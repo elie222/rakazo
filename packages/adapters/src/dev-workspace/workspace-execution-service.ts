@@ -35,6 +35,7 @@ import {
   parseCandidateFiles,
   parsePlanStringList,
   parseProjectCheckCommands,
+  publishTaskCandidateSnapshot,
   resolveApprovedPlanOperation,
   withTaskWriterLease,
   workspaceRequestId,
@@ -106,40 +107,7 @@ async function commitCandidateEdit(
         "Task plan or workspace state changed before this edit could commit.",
       );
     }
-    const lastCandidate = await tx.devTaskCandidate.findFirst({
-      where: { taskId: input.taskId },
-      orderBy: { sequence: "desc" },
-      select: { sequence: true },
-    });
-    const nextSequence = (lastCandidate?.sequence ?? 0) + 1;
-    const created = await tx.devTaskCandidate.create({
-      data: {
-        spaceId: input.spaceId,
-        taskId: input.taskId,
-        ownerUserId: input.ownerUserId,
-        sequence: nextSequence,
-        workspaceGeneration: input.workspaceGeneration,
-        planVersion: input.planVersion,
-        baseCommit: input.baseCommit,
-        treeDigest: input.snapshot.treeDigest,
-        patchText: input.snapshot.patchText,
-        changedFiles: input.snapshot.changedFiles,
-        summary: input.summary,
-        operationKey: input.operationKey,
-      },
-    });
-    await tx.devTask.update({
-      where: { id: input.taskId },
-      data: {
-        activeCandidateId: created.id,
-        activeOperationKey: null,
-        interruptionReason: null,
-        status: "review",
-        lastReconciledAt: new Date(),
-        version: { increment: 1 },
-      },
-    });
-    return created;
+    return publishTaskCandidateSnapshot(tx, input);
   });
 }
 

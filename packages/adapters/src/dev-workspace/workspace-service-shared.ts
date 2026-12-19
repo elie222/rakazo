@@ -546,6 +546,59 @@ export async function invalidatePendingTaskGrants(
   });
 }
 
+export async function publishTaskCandidateSnapshot(
+  tx: Pick<Prisma.TransactionClient, "devTaskCandidate" | "devTask">,
+  input: {
+    spaceId: string;
+    taskId: string;
+    ownerUserId: string;
+    workspaceGeneration: number;
+    planVersion: number;
+    baseCommit: string;
+    operationKey: string;
+    summary: string;
+    snapshot: {
+      treeDigest: string;
+      patchText: string;
+      changedFiles: DevCandidateFile[];
+    };
+  },
+) {
+  const latestCandidate = await tx.devTaskCandidate.findFirst({
+    where: { taskId: input.taskId },
+    orderBy: { sequence: "desc" },
+    select: { sequence: true },
+  });
+  const createdCandidate = await tx.devTaskCandidate.create({
+    data: {
+      spaceId: input.spaceId,
+      taskId: input.taskId,
+      ownerUserId: input.ownerUserId,
+      sequence: (latestCandidate?.sequence ?? 0) + 1,
+      workspaceGeneration: input.workspaceGeneration,
+      planVersion: input.planVersion,
+      baseCommit: input.baseCommit,
+      treeDigest: input.snapshot.treeDigest,
+      patchText: input.snapshot.patchText,
+      changedFiles: input.snapshot.changedFiles,
+      summary: input.summary,
+      operationKey: input.operationKey,
+    },
+  });
+  await tx.devTask.update({
+    where: { id: input.taskId },
+    data: {
+      activeCandidateId: createdCandidate.id,
+      activeOperationKey: null,
+      interruptionReason: null,
+      status: "review",
+      lastReconciledAt: new Date(),
+      version: { increment: 1 },
+    },
+  });
+  return createdCandidate;
+}
+
 export async function assertSpaceWorkspaceAccess(
   prisma: PrismaClient,
   actor: WorkspaceActor,

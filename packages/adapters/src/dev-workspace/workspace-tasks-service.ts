@@ -40,6 +40,7 @@ import {
   parseCandidateFiles,
   parsePinnedSkills,
   parseTaskPreferences,
+  publishTaskCandidateSnapshot,
   resolveEffectiveModelForTask,
   withTaskWriterLease,
   workspaceRequestId,
@@ -630,37 +631,16 @@ export async function recoverTaskWorkspace(
           await assertLeaseHeld(tx, lease);
           await tx.$queryRaw`SELECT id FROM dev_tasks WHERE id = ${task.id} FOR UPDATE`;
           await recoverOrphanedChecks({ tx, taskId: task.id });
-          const last = await tx.devTaskCandidate.findFirst({
-            where: { taskId: task.id },
-            orderBy: { sequence: "desc" },
-            select: { sequence: true },
-          });
-          const created = await tx.devTaskCandidate.create({
-            data: {
-              spaceId: task.spaceId,
-              taskId: task.id,
-              ownerUserId: task.ownerUserId,
-              sequence: (last?.sequence ?? 0) + 1,
-              workspaceGeneration: task.workspaceGeneration,
-              planVersion: task.activePlanVersion,
-              baseCommit: task.baseCommit,
-              treeDigest: snapshot.treeDigest,
-              patchText: snapshot.patchText,
-              changedFiles: snapshot.changedFiles,
-              summary: "Captured drifted workspace changes",
-              operationKey: input.operationKey,
-            },
-          });
-          await tx.devTask.update({
-            where: { id: task.id },
-            data: {
-              activeCandidateId: created.id,
-              activeOperationKey: null,
-              interruptionReason: null,
-              status: "review",
-              lastReconciledAt: new Date(),
-              version: { increment: 1 },
-            },
+          await publishTaskCandidateSnapshot(tx, {
+            spaceId: task.spaceId,
+            taskId: task.id,
+            ownerUserId: task.ownerUserId,
+            workspaceGeneration: task.workspaceGeneration,
+            planVersion: task.activePlanVersion,
+            baseCommit: task.baseCommit,
+            operationKey: input.operationKey,
+            summary: "Captured drifted workspace changes",
+            snapshot,
           });
         });
         writeRecoveryReceipt(deps.config.stateDir, task.spaceId, task.id, {
