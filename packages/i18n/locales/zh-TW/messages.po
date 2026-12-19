@@ -2420,6 +2420,7 @@ msgstr "API 金鑰標頭名稱"
 msgid "API keys"
 msgstr "API 金鑰"
 
+#: apps/web/src/components/cloud-accounts/CloudAccountSettings.tsx
 #: apps/web/src/components/computers/ComputerProviderSettings.tsx
 msgid "API token"
 msgstr "API 權杖"
@@ -4484,6 +4485,14 @@ msgstr "電腦已可使用。請重新載入或開啟機器人以繼續。"
 msgid "Computers are off on this server."
 msgstr "此伺服器未開啟電腦。"
 
+#: apps/web/src/components/cloud-accounts/CloudAccountSettings.tsx
+msgid "Computers, default model and apps"
+msgstr "電腦、預設模型和 App"
+
+#: apps/web/src/components/cloud-accounts/CloudAccountSettings.tsx
+msgid "Computers, the default model and apps go back to the server's own."
+msgstr "電腦、預設模型和 App 會恢復為伺服器自己的設定。"
+
 #: apps/web/src/pages/settings/SharedNotesSettings.tsx
 #: apps/web/src/pages/space/KnowledgeSection.tsx
 msgid "Confirm delete"
@@ -4521,6 +4530,7 @@ msgstr "確認移除"
 #: apps/mobile/components/vault/credential-provider-sheets.tsx
 #: apps/mobile/components/vault/credential-provider-vault.tsx
 #: apps/mobile/lib/cards/app-connect.ts
+#: apps/web/src/components/cloud-accounts/CloudAccountSettings.tsx
 #: apps/web/src/components/credential-providers/CredentialProvidersSection.tsx
 #: apps/web/src/components/integrations/IntegrationSetup.tsx
 #: apps/web/src/components/integrations/plugin-marketplace.tsx
@@ -4674,6 +4684,7 @@ msgstr "已連線"
 #: apps/mobile/components/cards/McpApprovalCard.tsx
 #: apps/mobile/lib/cards/app-connect.ts
 #: apps/web/src/components/bot-templates/bot-templates-dialog.tsx
+#: apps/web/src/components/cloud-accounts/CloudAccountSettings.tsx
 #: apps/web/src/components/computers/ComputerDeviceSettings.tsx
 #: apps/web/src/components/integrations/IntegrationSetup.tsx
 #: apps/web/src/components/integrations/plugin-marketplace.tsx
@@ -5210,7 +5221,9 @@ msgstr "無法完成更新，請再試一次。"
 msgid "Could not connect"
 msgstr "無法連線"
 
+#. placeholder {0}: account.name
 #. placeholder {0}: nameOf(failed.provider)
+#: apps/web/src/components/cloud-accounts/CloudAccountSettings.tsx
 #: apps/web/src/pages/settings/MemorySettingsOverlay.tsx
 msgid "Could not connect {0}"
 msgstr "無法連線 {0}"
@@ -5449,6 +5462,11 @@ msgstr "無法聽寫"
 #: apps/web/src/components/settings/McpClientsSettings.tsx
 msgid "Could not disconnect"
 msgstr "無法中斷連線"
+
+#. placeholder {0}: account.name
+#: apps/web/src/components/cloud-accounts/CloudAccountSettings.tsx
+msgid "Could not disconnect {0}"
+msgstr "無法中斷與 {0} 的連線"
 
 #: apps/web/src/pages/settings/MemorySettingsOverlay.tsx
 msgid "Could not disconnect memory provider"
@@ -7744,6 +7762,7 @@ msgstr "已捨棄"
 #: apps/mobile/components/models/model-providers.tsx
 #: apps/mobile/components/vault/credential-provider-sheets.tsx
 #: apps/mobile/lib/models/model-disconnect.ts
+#: apps/web/src/components/cloud-accounts/CloudAccountSettings.tsx
 #: apps/web/src/components/computers/ComputerProviderSettings.tsx
 #: apps/web/src/components/credential-providers/CredentialProvidersSection.tsx
 #: apps/web/src/components/settings/McpClientsSettings.tsx
@@ -7762,7 +7781,9 @@ msgstr "中斷"
 msgid "Disconnect {0}"
 msgstr "中斷與 {0} 的連線"
 
+#. placeholder {0}: account.name
 #. placeholder {0}: selected.label
+#: apps/web/src/components/cloud-accounts/CloudAccountSettings.tsx
 #: apps/web/src/components/settings/McpClientsSettings.tsx
 msgid "Disconnect {0}?"
 msgstr "要中斷 {0} 嗎？"
@@ -8873,8 +8894,8 @@ msgid "Forget"
 msgstr "清除"
 
 #: apps/web/src/pages/settings/PointAskSettings.tsx
-msgid "Forget to stop Live and ask again next time."
-msgstr "清除後 Live 會停止運作，下次會再詢問。"
+msgid "Forget this approval to choose hands-free or manual control next time."
+msgstr "清除此核准後，下次即可選擇免持或手動控制。"
 
 #: apps/mobile/app/sign-in.tsx
 #: apps/web/src/pages/auth/Auth.tsx
@@ -9160,6 +9181,10 @@ msgstr "訪客"
 #: apps/web/src/pages/shell/computers/computer-release-actions.tsx
 msgid "Hand back control"
 msgstr "交還控制權"
+
+#: apps/web/src/pages/settings/PointAskSettings.tsx
+msgid "Hands-free Live on this device"
+msgstr "在此裝置上使用免持 Live"
 
 #: apps/mobile/components/calls/CallCard.tsx
 #: apps/mobile/components/calls/floating-call.ios.tsx
@@ -14365,6 +14390,10 @@ msgstr "每 {0} 天重複"
 msgid "Repeats every {0} week(s)"
 msgstr "每 {0} 週重複"
 
+#: apps/web/src/components/cloud-accounts/CloudAccountSettings.tsx
+msgid "Replace"
+msgstr "取代"
+
 #: apps/mobile/app/(settings)/model-connection.tsx
 #: apps/mobile/components/models/model-providers.tsx
 #: apps/web/src/pages/model-settings/connection-controls.tsx
@@ -14378,11 +14407,23 @@ msgstr "替換 API 金鑰"
 msgid "Replace key"
 msgstr "替換金鑰"
 
+#: apps/web/src/components/cloud-accounts/CloudAccountSettings.tsx
+msgid "Replace the computer provider and default model?"
+msgstr "要取代電腦提供者和預設模型嗎？"
+
+#: apps/web/src/components/cloud-accounts/CloudAccountSettings.tsx
+msgid "Replace the computer provider?"
+msgstr "要取代電腦提供者嗎？"
+
 #. placeholder {0}: approvalText(approval.control)
 #. placeholder {1}: approvalText(approval.value)
 #: apps/web/src/pages/shell/point-ask/point-live.tsx
 msgid "Replace the contents of {0} with “{1}”?"
 msgstr "要將 {0} 的內容取代為「{1}」嗎？"
+
+#: apps/web/src/components/cloud-accounts/CloudAccountSettings.tsx
+msgid "Replace the default model?"
+msgstr "要取代預設模型嗎？"
 
 #. placeholder {0}: block.replaces.origin
 #. placeholder {0}: initial.replacedSite

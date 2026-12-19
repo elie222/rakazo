@@ -2419,6 +2419,7 @@ msgstr "API 키 헤더 이름"
 msgid "API keys"
 msgstr "API 키"
 
+#: apps/web/src/components/cloud-accounts/CloudAccountSettings.tsx
 #: apps/web/src/components/computers/ComputerProviderSettings.tsx
 msgid "API token"
 msgstr "API 토큰"
@@ -4483,6 +4484,14 @@ msgstr "컴퓨터를 사용할 수 있습니다. 계속하려면 새로고침하
 msgid "Computers are off on this server."
 msgstr "이 서버에서는 컴퓨터가 꺼져 있습니다."
 
+#: apps/web/src/components/cloud-accounts/CloudAccountSettings.tsx
+msgid "Computers, default model and apps"
+msgstr "컴퓨터, 기본 모델 및 앱"
+
+#: apps/web/src/components/cloud-accounts/CloudAccountSettings.tsx
+msgid "Computers, the default model and apps go back to the server's own."
+msgstr "컴퓨터, 기본 모델 및 앱이 서버 자체 설정으로 돌아갑니다."
+
 #: apps/web/src/pages/settings/SharedNotesSettings.tsx
 #: apps/web/src/pages/space/KnowledgeSection.tsx
 msgid "Confirm delete"
@@ -4520,6 +4529,7 @@ msgstr "삭제 확인"
 #: apps/mobile/components/vault/credential-provider-sheets.tsx
 #: apps/mobile/components/vault/credential-provider-vault.tsx
 #: apps/mobile/lib/cards/app-connect.ts
+#: apps/web/src/components/cloud-accounts/CloudAccountSettings.tsx
 #: apps/web/src/components/credential-providers/CredentialProvidersSection.tsx
 #: apps/web/src/components/integrations/IntegrationSetup.tsx
 #: apps/web/src/components/integrations/plugin-marketplace.tsx
@@ -4673,6 +4683,7 @@ msgstr "연결됨"
 #: apps/mobile/components/cards/McpApprovalCard.tsx
 #: apps/mobile/lib/cards/app-connect.ts
 #: apps/web/src/components/bot-templates/bot-templates-dialog.tsx
+#: apps/web/src/components/cloud-accounts/CloudAccountSettings.tsx
 #: apps/web/src/components/computers/ComputerDeviceSettings.tsx
 #: apps/web/src/components/integrations/IntegrationSetup.tsx
 #: apps/web/src/components/integrations/plugin-marketplace.tsx
@@ -5209,7 +5220,9 @@ msgstr "업데이트를 완료하지 못했습니다. 다시 시도하세요."
 msgid "Could not connect"
 msgstr "연결하지 못했습니다."
 
+#. placeholder {0}: account.name
 #. placeholder {0}: nameOf(failed.provider)
+#: apps/web/src/components/cloud-accounts/CloudAccountSettings.tsx
 #: apps/web/src/pages/settings/MemorySettingsOverlay.tsx
 msgid "Could not connect {0}"
 msgstr "{0}에 연결하지 못했습니다."
@@ -5448,6 +5461,11 @@ msgstr "받아쓰기를 하지 못했습니다"
 #: apps/web/src/components/settings/McpClientsSettings.tsx
 msgid "Could not disconnect"
 msgstr "연결을 해제하지 못했습니다"
+
+#. placeholder {0}: account.name
+#: apps/web/src/components/cloud-accounts/CloudAccountSettings.tsx
+msgid "Could not disconnect {0}"
+msgstr "{0}의 연결을 해제하지 못했습니다"
 
 #: apps/web/src/pages/settings/MemorySettingsOverlay.tsx
 msgid "Could not disconnect memory provider"
@@ -7743,6 +7761,7 @@ msgstr "버림"
 #: apps/mobile/components/models/model-providers.tsx
 #: apps/mobile/components/vault/credential-provider-sheets.tsx
 #: apps/mobile/lib/models/model-disconnect.ts
+#: apps/web/src/components/cloud-accounts/CloudAccountSettings.tsx
 #: apps/web/src/components/computers/ComputerProviderSettings.tsx
 #: apps/web/src/components/credential-providers/CredentialProvidersSection.tsx
 #: apps/web/src/components/settings/McpClientsSettings.tsx
@@ -7761,7 +7780,9 @@ msgstr "연결 해제"
 msgid "Disconnect {0}"
 msgstr "{0} 연결 해제"
 
+#. placeholder {0}: account.name
 #. placeholder {0}: selected.label
+#: apps/web/src/components/cloud-accounts/CloudAccountSettings.tsx
 #: apps/web/src/components/settings/McpClientsSettings.tsx
 msgid "Disconnect {0}?"
 msgstr "{0} 연결을 해제할까요?"
@@ -8872,8 +8893,8 @@ msgid "Forget"
 msgstr "해제"
 
 #: apps/web/src/pages/settings/PointAskSettings.tsx
-msgid "Forget to stop Live and ask again next time."
-msgstr "해제하면 Live가 중지되며 다음에 다시 확인합니다."
+msgid "Forget this approval to choose hands-free or manual control next time."
+msgstr "이 승인을 해제하면 다음에 핸즈프리 또는 수동 제어를 선택할 수 있습니다."
 
 #: apps/mobile/app/sign-in.tsx
 #: apps/web/src/pages/auth/Auth.tsx
@@ -9159,6 +9180,10 @@ msgstr "게스트"
 #: apps/web/src/pages/shell/computers/computer-release-actions.tsx
 msgid "Hand back control"
 msgstr "제어권 돌려주기"
+
+#: apps/web/src/pages/settings/PointAskSettings.tsx
+msgid "Hands-free Live on this device"
+msgstr "이 기기에서 핸즈프리 Live"
 
 #: apps/mobile/components/calls/CallCard.tsx
 #: apps/mobile/components/calls/floating-call.ios.tsx
@@ -14364,6 +14389,10 @@ msgstr "{0}일마다 반복"
 msgid "Repeats every {0} week(s)"
 msgstr "{0}주마다 반복"
 
+#: apps/web/src/components/cloud-accounts/CloudAccountSettings.tsx
+msgid "Replace"
+msgstr "교체"
+
 #: apps/mobile/app/(settings)/model-connection.tsx
 #: apps/mobile/components/models/model-providers.tsx
 #: apps/web/src/pages/model-settings/connection-controls.tsx
@@ -14377,11 +14406,23 @@ msgstr "API 키 교체"
 msgid "Replace key"
 msgstr "키 교체"
 
+#: apps/web/src/components/cloud-accounts/CloudAccountSettings.tsx
+msgid "Replace the computer provider and default model?"
+msgstr "컴퓨터 제공자와 기본 모델을 교체하시겠습니까?"
+
+#: apps/web/src/components/cloud-accounts/CloudAccountSettings.tsx
+msgid "Replace the computer provider?"
+msgstr "컴퓨터 제공자를 교체하시겠습니까?"
+
 #. placeholder {0}: approvalText(approval.control)
 #. placeholder {1}: approvalText(approval.value)
 #: apps/web/src/pages/shell/point-ask/point-live.tsx
 msgid "Replace the contents of {0} with “{1}”?"
 msgstr "{0}의 내용을 “{1}”(으)로 바꿀까요?"
+
+#: apps/web/src/components/cloud-accounts/CloudAccountSettings.tsx
+msgid "Replace the default model?"
+msgstr "기본 모델을 교체하시겠습니까?"
 
 #. placeholder {0}: block.replaces.origin
 #. placeholder {0}: initial.replacedSite

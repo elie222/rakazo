@@ -44,7 +44,7 @@ export const fleetTools: ConnectorTool[] = [
   {
     name: "skill_read",
     description:
-      "Load a skill (a reusable how-to recipe) by exact name. Call this when a catalog skill matches the user's request, then follow it immediately. When the result lists files, read one by calling again with its path in file.",
+      "Load a skill (a reusable how-to recipe) by exact name. Call this when a catalog skill matches the user's request, then follow it immediately. When the result lists files, read one by calling again with its path in file. A folder holds its files on your computer: run its scripts there.",
     inputSchema: {
       type: "object",
       properties: {

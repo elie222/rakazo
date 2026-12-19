@@ -907,6 +907,14 @@ describe("web markdown prose fences", () => {
     expect(html.querySelector("pre")?.className).toBe("");
   });
 
+  it.each(["┌─────┐\n│ Mac │\n└─────┘", "+-----+\n| Mac |\n+-----+"])(
+    "keeps columns aligned in a text diagram %j",
+    (diagram) => {
+      const html = renderMarkdown(`\`\`\`text\n${diagram}\n\`\`\``);
+      expect(html.querySelector("pre")?.className).toBe("");
+    },
+  );
+
   it("copies a text fence's code exactly as written", async () => {
     vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
     const writeText = vi.fn(async () => undefined);

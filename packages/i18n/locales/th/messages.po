@@ -2413,6 +2413,7 @@ msgstr "ชื่อ header ของ API key"
 msgid "API keys"
 msgstr "API key"
 
+#: apps/web/src/components/cloud-accounts/CloudAccountSettings.tsx
 #: apps/web/src/components/computers/ComputerProviderSettings.tsx
 msgid "API token"
 msgstr "API token"
@@ -4477,6 +4478,14 @@ msgstr "คอมพิวเตอร์พร้อมใช้งานแล
 msgid "Computers are off on this server."
 msgstr "คอมพิวเตอร์ปิดใช้งานอยู่บนเซิร์ฟเวอร์นี้"
 
+#: apps/web/src/components/cloud-accounts/CloudAccountSettings.tsx
+msgid "Computers, default model and apps"
+msgstr "คอมพิวเตอร์ โมเดลเริ่มต้น และแอป"
+
+#: apps/web/src/components/cloud-accounts/CloudAccountSettings.tsx
+msgid "Computers, the default model and apps go back to the server's own."
+msgstr "คอมพิวเตอร์ โมเดลเริ่มต้น และแอปจะกลับไปใช้ของเซิร์ฟเวอร์เอง"
+
 #: apps/web/src/pages/settings/SharedNotesSettings.tsx
 #: apps/web/src/pages/space/KnowledgeSection.tsx
 msgid "Confirm delete"
@@ -4514,6 +4523,7 @@ msgstr "ยืนยันการนำออก"
 #: apps/mobile/components/vault/credential-provider-sheets.tsx
 #: apps/mobile/components/vault/credential-provider-vault.tsx
 #: apps/mobile/lib/cards/app-connect.ts
+#: apps/web/src/components/cloud-accounts/CloudAccountSettings.tsx
 #: apps/web/src/components/credential-providers/CredentialProvidersSection.tsx
 #: apps/web/src/components/integrations/IntegrationSetup.tsx
 #: apps/web/src/components/integrations/plugin-marketplace.tsx
@@ -4667,6 +4677,7 @@ msgstr "เชื่อมต่อแล้ว"
 #: apps/mobile/components/cards/McpApprovalCard.tsx
 #: apps/mobile/lib/cards/app-connect.ts
 #: apps/web/src/components/bot-templates/bot-templates-dialog.tsx
+#: apps/web/src/components/cloud-accounts/CloudAccountSettings.tsx
 #: apps/web/src/components/computers/ComputerDeviceSettings.tsx
 #: apps/web/src/components/integrations/IntegrationSetup.tsx
 #: apps/web/src/components/integrations/plugin-marketplace.tsx
@@ -5203,7 +5214,9 @@ msgstr "อัปเดตไม่สำเร็จ ลองอีกคร�
 msgid "Could not connect"
 msgstr "เชื่อมต่อไม่สำเร็จ"
 
+#. placeholder {0}: account.name
 #. placeholder {0}: nameOf(failed.provider)
+#: apps/web/src/components/cloud-accounts/CloudAccountSettings.tsx
 #: apps/web/src/pages/settings/MemorySettingsOverlay.tsx
 msgid "Could not connect {0}"
 msgstr "เชื่อมต่อ {0} ไม่สำเร็จ"
@@ -5442,6 +5455,11 @@ msgstr "พิมพ์ด้วยเสียงไม่สำเร็จ"
 #: apps/web/src/components/settings/McpClientsSettings.tsx
 msgid "Could not disconnect"
 msgstr "ตัดการเชื่อมต่อไม่สำเร็จ"
+
+#. placeholder {0}: account.name
+#: apps/web/src/components/cloud-accounts/CloudAccountSettings.tsx
+msgid "Could not disconnect {0}"
+msgstr "ตัดการเชื่อมต่อ {0} ไม่สำเร็จ"
 
 #: apps/web/src/pages/settings/MemorySettingsOverlay.tsx
 msgid "Could not disconnect memory provider"
@@ -7737,6 +7755,7 @@ msgstr "ละทิ้งแล้ว"
 #: apps/mobile/components/models/model-providers.tsx
 #: apps/mobile/components/vault/credential-provider-sheets.tsx
 #: apps/mobile/lib/models/model-disconnect.ts
+#: apps/web/src/components/cloud-accounts/CloudAccountSettings.tsx
 #: apps/web/src/components/computers/ComputerProviderSettings.tsx
 #: apps/web/src/components/credential-providers/CredentialProvidersSection.tsx
 #: apps/web/src/components/settings/McpClientsSettings.tsx
@@ -7755,7 +7774,9 @@ msgstr "ตัดการเชื่อมต่อ"
 msgid "Disconnect {0}"
 msgstr "ตัดการเชื่อมต่อ {0}"
 
+#. placeholder {0}: account.name
 #. placeholder {0}: selected.label
+#: apps/web/src/components/cloud-accounts/CloudAccountSettings.tsx
 #: apps/web/src/components/settings/McpClientsSettings.tsx
 msgid "Disconnect {0}?"
 msgstr "ตัดการเชื่อมต่อ {0} หรือไม่"
@@ -8866,8 +8887,8 @@ msgid "Forget"
 msgstr "ลืม"
 
 #: apps/web/src/pages/settings/PointAskSettings.tsx
-msgid "Forget to stop Live and ask again next time."
-msgstr "เลือกลืมเพื่อหยุด Live และให้ถามอีกครั้งในครั้งถัดไป"
+msgid "Forget this approval to choose hands-free or manual control next time."
+msgstr "ลืมการอนุมัตินี้เพื่อเลือกการควบคุมแบบแฮนด์ฟรีหรือด้วยตนเองในครั้งถัดไป"
 
 #: apps/mobile/app/sign-in.tsx
 #: apps/web/src/pages/auth/Auth.tsx
@@ -9153,6 +9174,10 @@ msgstr "ผู้เยี่ยมชม"
 #: apps/web/src/pages/shell/computers/computer-release-actions.tsx
 msgid "Hand back control"
 msgstr "คืนการควบคุม"
+
+#: apps/web/src/pages/settings/PointAskSettings.tsx
+msgid "Hands-free Live on this device"
+msgstr "Live แบบแฮนด์ฟรีบนอุปกรณ์นี้"
 
 #: apps/mobile/components/calls/CallCard.tsx
 #: apps/mobile/components/calls/floating-call.ios.tsx
@@ -14358,6 +14383,10 @@ msgstr "ทำซ้ำทุก {0} วัน"
 msgid "Repeats every {0} week(s)"
 msgstr "ทำซ้ำทุก {0} สัปดาห์"
 
+#: apps/web/src/components/cloud-accounts/CloudAccountSettings.tsx
+msgid "Replace"
+msgstr "แทนที่"
+
 #: apps/mobile/app/(settings)/model-connection.tsx
 #: apps/mobile/components/models/model-providers.tsx
 #: apps/web/src/pages/model-settings/connection-controls.tsx
@@ -14371,11 +14400,23 @@ msgstr "แทนที่ API key"
 msgid "Replace key"
 msgstr "แทนที่ key"
 
+#: apps/web/src/components/cloud-accounts/CloudAccountSettings.tsx
+msgid "Replace the computer provider and default model?"
+msgstr "แทนที่ผู้ให้บริการคอมพิวเตอร์และโมเดลเริ่มต้นไหม?"
+
+#: apps/web/src/components/cloud-accounts/CloudAccountSettings.tsx
+msgid "Replace the computer provider?"
+msgstr "แทนที่ผู้ให้บริการคอมพิวเตอร์ไหม?"
+
 #. placeholder {0}: approvalText(approval.control)
 #. placeholder {1}: approvalText(approval.value)
 #: apps/web/src/pages/shell/point-ask/point-live.tsx
 msgid "Replace the contents of {0} with “{1}”?"
 msgstr "แทนที่เนื้อหาของ {0} ด้วย “{1}” ไหม?"
+
+#: apps/web/src/components/cloud-accounts/CloudAccountSettings.tsx
+msgid "Replace the default model?"
+msgstr "แทนที่โมเดลเริ่มต้นไหม?"
 
 #. placeholder {0}: block.replaces.origin
 #. placeholder {0}: initial.replacedSite

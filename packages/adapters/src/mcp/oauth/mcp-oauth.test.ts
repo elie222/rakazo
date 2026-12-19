@@ -4955,6 +4955,666 @@ describe("MCP sign-in on a loopback redirect", () => {
     await expect(server.begin(true)).rejects.toBeInstanceOf(McpOAuthRefusedError);
     expect(server.registrations).toEqual(["refused", "refused"]);
   });
+
+  /** Persisting in-memory store for multi-step DCR redirect compatibility tests. */
+  function persistingDcrServer(
+    options: {
+      visible?: () => boolean;
+      allowWeb?: () => boolean;
+      initialMaterial?: Record<string, unknown>;
+      defaultClients?: Parameters<typeof fixedMcpOAuthDefaultClients>[0];
+      mcpResponse?: (request: Request) => Response | undefined | Promise<Response | undefined>;
+      tokenResponse?: (params: URLSearchParams) => Response | undefined;
+    } = {},
+  ) {
+    const registrations: string[] = [];
+    const tokenRequests: URLSearchParams[] = [];
+    let webRegistrationCount = 0;
+    let loopbackRegistrationCount = 0;
+    const allowWeb = options.allowWeb ?? (() => false);
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (input: string | URL | Request, init?: RequestInit) => {
+        const request = input instanceof Request ? input : new Request(input, init);
+        const url = logicalHref(input, init);
+        if (url === "https://mcp.example.test/mcp" && request.method === "POST") {
+          const custom = await options.mcpResponse?.(request);
+          if (custom) return custom;
+          return new Response(null, {
+            status: 401,
+            headers: {
+              "WWW-Authenticate":
+                'Bearer resource_metadata="https://mcp.example.test/.well-known/oauth-protected-resource/mcp"',
+            },
+          });
+        }
+        if (url === "https://mcp.example.test/.well-known/oauth-protected-resource/mcp") {
+          return Response.json({
+            resource: "https://mcp.example.test/mcp",
+            authorization_servers: ["https://auth.example.test"],
+          });
+        }
+        if (url === "https://auth.example.test/.well-known/oauth-authorization-server") {
+          return Response.json({
+            issuer: "https://auth.example.test",
+            authorization_endpoint: "https://auth.example.test/authorize",
+            token_endpoint: "https://auth.example.test/token",
+            registration_endpoint: "https://auth.example.test/register",
+            response_types_supported: ["code"],
+            grant_types_supported: ["authorization_code", "refresh_token"],
+            code_challenge_methods_supported: ["S256"],
+          });
+        }
+        if (url === "https://auth.example.test/register" && request.method === "POST") {
+          const body = (await request.json()) as { redirect_uris: string[] };
+          const redirect = body.redirect_uris[0] ?? "";
+          registrations.push(redirect);
+          const isLoopback = new URL(redirect).hostname === "127.0.0.1";
+          if (!isLoopback && !allowWeb()) {
+            return Response.json(
+              { error: "invalid_redirect_uri", error_description: "Redirect is not allowed" },
+              { status: 400 },
+            );
+          }
+          const clientId = isLoopback
+            ? `loopback-client-${++loopbackRegistrationCount}`
+            : `web-client-${++webRegistrationCount}`;
+          return Response.json({ client_id: clientId, redirect_uris: [redirect] }, { status: 201 });
+        }
+        if (url === "https://auth.example.test/token" && request.method === "POST") {
+          const params = new URLSearchParams(await request.text());
+          tokenRequests.push(params);
+          const custom = options.tokenResponse?.(params);
+          if (custom) return custom;
+          return Response.json({
+            access_token: `access-for-${params.get("client_id")}`,
+            token_type: "Bearer",
+            refresh_token: `refresh-for-${params.get("client_id")}`,
+            expires_in: 3600,
+          });
+        }
+        throw new Error(`Unexpected request: ${request.method} ${url}`);
+      }),
+    );
+
+    const secretPayloads = new Map<string, string>();
+    const secretRows = new Map<string, { id: string; ciphertext: string }>();
+    const sessionRows = new Map<
+      string,
+      {
+        id: string;
+        serverId: string;
+        spaceId: string;
+        userId: string;
+        endpoint: string;
+        redirectUri: string;
+        oauthCiphertext: string;
+        botId: string | null;
+        createdAt: Date;
+      }
+    >();
+    let secretSeq = 0;
+    const serverRow: {
+      id: string;
+      endpoint: string;
+      secretId: string | null;
+      revision: number;
+      spaceId: string;
+      allSpaces: boolean;
+      organizationId: string | null;
+    } = {
+      id: "server-1",
+      endpoint: "https://mcp.example.test/mcp",
+      secretId: null,
+      revision: 1,
+      spaceId: "workspace-1",
+      allSpaces: false,
+      organizationId: null,
+    };
+    if (options.initialMaterial) {
+      secretSeq += 1;
+      const id = `secret-${secretSeq}`;
+      const ciphertext = `cipher-${secretSeq}`;
+      secretPayloads.set(ciphertext, JSON.stringify(options.initialMaterial));
+      secretRows.set(id, { id, ciphertext });
+      serverRow.secretId = id;
+    }
+
+    const mcpServer = {
+      findFirst: vi.fn(async () => (options.visible?.() === false ? null : { ...serverRow })),
+      update: vi.fn(
+        async ({
+          data,
+        }: {
+          data: { secretId?: string | null; revision?: { increment: number } };
+        }) => {
+          if (data.secretId !== undefined) serverRow.secretId = data.secretId;
+          if (data.revision?.increment) serverRow.revision += data.revision.increment;
+          return { ...serverRow };
+        },
+      ),
+    };
+    const secret = {
+      findFirst: vi.fn(async ({ where }: { where: { id?: string } }) =>
+        where.id ? (secretRows.get(where.id) ?? null) : null,
+      ),
+      create: vi.fn(async ({ data }: { data: { id: string; ciphertext: string } }) => {
+        secretRows.set(data.id, { id: data.id, ciphertext: data.ciphertext });
+        return data;
+      }),
+      deleteMany: vi.fn(async ({ where }: { where: { id?: string } }) => {
+        if (where.id && secretRows.delete(where.id)) return { count: 1 };
+        return { count: 0 };
+      }),
+    };
+    const mcpOAuthSession = {
+      count: vi.fn(async () => sessionRows.size),
+      findFirst: vi.fn(async ({ where }: { where: { id?: string } }) =>
+        where.id ? (sessionRows.get(where.id) ?? null) : null,
+      ),
+      create: vi.fn(
+        async ({
+          data,
+        }: {
+          data: Omit<typeof sessionRows extends Map<string, infer V> ? V : never, "createdAt">;
+        }) => {
+          const row = { ...data, createdAt: new Date() };
+          sessionRows.set(data.id, row);
+          return row;
+        },
+      ),
+      deleteMany: vi.fn(async ({ where }: { where?: { id?: string } }) => {
+        if (where?.id) return { count: sessionRows.delete(where.id) ? 1 : 0 };
+        return { count: 0 };
+      }),
+    };
+    const tx = {
+      $executeRaw: vi.fn().mockResolvedValue(1),
+      $queryRaw: vi.fn().mockResolvedValue([]),
+      mcpServer,
+      mcpServerSpace: { count: vi.fn().mockResolvedValue(0) },
+      secret,
+      mcpOAuthSession,
+    };
+    const prisma = {
+      mcpServer,
+      secret,
+      mcpOAuthSession,
+      $transaction: vi.fn(async (callback: (client: typeof tx) => unknown) => callback(tx)),
+    };
+    const secrets = {
+      load: vi.fn(async (ciphertext: string) => secretPayloads.get(ciphertext) ?? "{}"),
+      put: vi.fn(async (plaintext: string, _ctx: unknown, opts?: { recordId?: string }) => {
+        secretSeq += 1;
+        const id = opts?.recordId ?? `secret-${secretSeq}`;
+        const ciphertext = `cipher-${secretSeq}`;
+        secretPayloads.set(ciphertext, plaintext);
+        return { id, ciphertext };
+      }),
+    };
+    const newBroker = () =>
+      new McpOAuthBroker(
+        prisma as never,
+        secrets as never,
+        TEST_NETWORK,
+        false,
+        undefined,
+        options.defaultClients ? fixedMcpOAuthDefaultClients(options.defaultClients) : undefined,
+      );
+    const broker = newBroker();
+    const begin = (capturesLoopback?: boolean, redirectUri = WEB_CALLBACK) =>
+      broker.begin({
+        serverId: "server-1",
+        spaceId: "workspace-1",
+        userId: "user-1",
+        redirectUri,
+        capturesLoopback,
+      });
+    const complete = (sessionId: string, targetBroker = broker, code = "auth-code") =>
+      targetBroker.complete({
+        sessionId,
+        code,
+        state: sessionId,
+        spaceId: "workspace-1",
+        userId: "user-1",
+      });
+    const storedMaterial = () => {
+      if (!serverRow.secretId) return undefined;
+      const row = secretRows.get(serverRow.secretId);
+      if (!row) return undefined;
+      const raw = secretPayloads.get(row.ciphertext);
+      return raw
+        ? (JSON.parse(raw) as {
+            oauthClient?: { client_id?: string };
+            oauth?: {
+              redirectUri?: string;
+              clientInformation?: { client_id?: string; redirect_uris?: string[] };
+              tokens?: { access_token?: string; refresh_token?: string };
+            };
+          })
+        : undefined;
+    };
+    return { broker, newBroker, begin, complete, registrations, tokenRequests, storedMaterial };
+  }
+
+  it("stops before exchanging a code when the Space loses server access during sign-in", async () => {
+    let visible = true;
+    const server = persistingDcrServer({ visible: () => visible, allowWeb: () => true });
+    const started = await server.begin(false);
+    if (started.status !== "authorization_required") throw new Error("OAuth was not requested");
+    visible = false;
+    await expect(server.complete(started.sessionId)).rejects.toThrow("session is invalid");
+    expect(server.tokenRequests).toHaveLength(0);
+  });
+
+  it("registers a web client instead of reusing a loopback DCR client after an aborted desktop sign-in", async () => {
+    let webAllowed = false;
+    const server = persistingDcrServer({ allowWeb: () => webAllowed });
+
+    const desktopStarted = await server.begin(true);
+    expect(desktopStarted.status).toBe("authorization_required");
+    expect(server.storedMaterial()?.oauth?.clientInformation?.client_id).toBe("loopback-client-1");
+    expect(server.storedMaterial()?.oauth?.redirectUri).toBe(MCP_LOOPBACK_REDIRECT_URI);
+
+    webAllowed = true;
+    const webStarted = await server.begin(false);
+    expect(webStarted.status).toBe("authorization_required");
+    if (webStarted.status !== "authorization_required") throw new Error("OAuth was not requested");
+    const authorizationUrl = new URL(webStarted.authorizationUrl);
+    expect(authorizationUrl.searchParams.get("client_id")).toBe("web-client-1");
+    expect(authorizationUrl.searchParams.get("redirect_uri")).toBe(WEB_CALLBACK);
+    expect(server.registrations).toEqual([WEB_CALLBACK, MCP_LOOPBACK_REDIRECT_URI, WEB_CALLBACK]);
+    // Deferred until completion: an aborted web sign-in leaves the stored loopback client intact.
+    expect(server.storedMaterial()?.oauth?.clientInformation?.client_id).toBe("loopback-client-1");
+
+    await server.complete(webStarted.sessionId);
+    expect(server.tokenRequests.at(-1)?.get("client_id")).toBe("web-client-1");
+    expect(server.tokenRequests.at(-1)?.get("redirect_uri")).toBe(WEB_CALLBACK);
+    expect(server.storedMaterial()?.oauth?.clientInformation?.client_id).toBe("web-client-1");
+    expect(server.storedMaterial()?.oauth?.redirectUri).toBe(WEB_CALLBACK);
+    expect(server.storedMaterial()?.oauth?.tokens?.access_token).toBe("access-for-web-client-1");
+  });
+
+  it("re-registers when a stored loopback DCR client has a different port and reuses it when the redirect matches", async () => {
+    const server = persistingDcrServer({
+      allowWeb: () => false,
+      initialMaterial: {
+        oauth: {
+          redirectUri: MCP_LOOPBACK_REDIRECT_URI,
+          clientInformation: {
+            client_id: "loopback-client-old",
+            redirect_uris: [MCP_LOOPBACK_REDIRECT_URI],
+          },
+        },
+      },
+    });
+
+    const sameRedirect = await server.begin(true, MCP_LOOPBACK_REDIRECT_URI);
+    expect(sameRedirect.status).toBe("authorization_required");
+    if (sameRedirect.status !== "authorization_required")
+      throw new Error("OAuth was not requested");
+    expect(new URL(sameRedirect.authorizationUrl).searchParams.get("client_id")).toBe(
+      "loopback-client-old",
+    );
+    expect(server.registrations).toEqual([]);
+
+    const otherPort = "http://127.0.0.1:41234/callback";
+    const changedPort = await server.begin(true, otherPort);
+    expect(changedPort.status).toBe("authorization_required");
+    if (changedPort.status !== "authorization_required") throw new Error("OAuth was not requested");
+    const authorizationUrl = new URL(changedPort.authorizationUrl);
+    expect(authorizationUrl.searchParams.get("client_id")).toBe("loopback-client-1");
+    expect(authorizationUrl.searchParams.get("redirect_uri")).toBe(otherPort);
+    expect(server.registrations).toEqual([otherPort]);
+    expect(server.storedMaterial()?.oauth?.clientInformation?.client_id).toBe(
+      "loopback-client-old",
+    );
+  });
+
+  it("refuses web sign-in on a loopback-only server after an aborted desktop sign-in and reuses the loopback client on desktop retry", async () => {
+    const server = persistingDcrServer({ allowWeb: () => false });
+
+    const firstDesktop = await server.begin(true);
+    expect(firstDesktop.status).toBe("authorization_required");
+    expect(server.registrations).toEqual([WEB_CALLBACK, MCP_LOOPBACK_REDIRECT_URI]);
+
+    await expect(server.begin(false)).rejects.toThrow("invalid_redirect_uri");
+    expect(server.storedMaterial()?.oauth?.clientInformation?.client_id).toBe("loopback-client-1");
+
+    const secondDesktop = await server.begin(true);
+    expect(secondDesktop.status).toBe("authorization_required");
+    if (secondDesktop.status !== "authorization_required")
+      throw new Error("OAuth was not requested");
+    const authorizationUrl = new URL(secondDesktop.authorizationUrl);
+    expect(authorizationUrl.searchParams.get("client_id")).toBe("loopback-client-1");
+    expect(authorizationUrl.searchParams.get("redirect_uri")).toBe(MCP_LOOPBACK_REDIRECT_URI);
+    expect(server.registrations).toEqual([
+      WEB_CALLBACK,
+      MCP_LOOPBACK_REDIRECT_URI,
+      WEB_CALLBACK,
+      WEB_CALLBACK,
+    ]);
+  });
+
+  it("keeps a working loopback grant intact if a web re-authorization is aborted, and replaces both on completion", async () => {
+    let failTokenExchange = false;
+    const server = persistingDcrServer({
+      allowWeb: () => true,
+      initialMaterial: {
+        oauth: {
+          redirectUri: MCP_LOOPBACK_REDIRECT_URI,
+          clientInformation: {
+            client_id: "loopback-client-1",
+            redirect_uris: [MCP_LOOPBACK_REDIRECT_URI],
+            issuer: "https://auth.example.test",
+          },
+          tokens: {
+            access_token: "live-loopback-access",
+            token_type: "Bearer",
+            expires_in: 3600,
+            issuer: "https://auth.example.test",
+          },
+          obtainedAt: Date.now(),
+          discoveryState: {
+            authorizationServerUrl: "https://auth.example.test",
+            resourceMetadata: {
+              resource: "https://mcp.example.test/mcp",
+              authorization_servers: ["https://auth.example.test"],
+            },
+          },
+        },
+      },
+      mcpResponse: (request) => {
+        if (request.headers.get("authorization") === "Bearer live-loopback-access") {
+          return new Response(null, {
+            status: 403,
+            headers: {
+              "WWW-Authenticate":
+                'Bearer error="insufficient_scope", scope="write", resource_metadata="https://mcp.example.test/.well-known/oauth-protected-resource/mcp"',
+            },
+          });
+        }
+        return undefined;
+      },
+      tokenResponse: () =>
+        failTokenExchange
+          ? Response.json(
+              { error: "invalid_grant", error_description: "Code expired" },
+              { status: 400 },
+            )
+          : undefined,
+    });
+
+    const aborted = await server.begin(false);
+    expect(aborted.status).toBe("authorization_required");
+    if (aborted.status !== "authorization_required") throw new Error("OAuth was not requested");
+    expect(new URL(aborted.authorizationUrl).searchParams.get("client_id")).toBe("web-client-1");
+    expect(server.storedMaterial()?.oauth?.clientInformation?.client_id).toBe("loopback-client-1");
+    expect(server.storedMaterial()?.oauth?.redirectUri).toBe(MCP_LOOPBACK_REDIRECT_URI);
+    expect(server.storedMaterial()?.oauth?.tokens?.access_token).toBe("live-loopback-access");
+
+    // A failed cross-process completion also leaves the working loopback grant intact.
+    failTokenExchange = true;
+    await expect(server.complete(aborted.sessionId, server.newBroker())).rejects.toThrow();
+    expect(server.storedMaterial()?.oauth?.clientInformation?.client_id).toBe("loopback-client-1");
+    expect(server.storedMaterial()?.oauth?.tokens?.access_token).toBe("live-loopback-access");
+
+    // Completing a fresh web step-up on a restarted broker commits the new client and tokens together.
+    failTokenExchange = false;
+    const completed = await server.begin(false);
+    expect(completed.status).toBe("authorization_required");
+    if (completed.status !== "authorization_required") throw new Error("OAuth was not requested");
+    await server.complete(completed.sessionId, server.newBroker());
+    expect(server.storedMaterial()?.oauth?.clientInformation?.client_id).toBe("web-client-2");
+    expect(server.storedMaterial()?.oauth?.redirectUri).toBe(WEB_CALLBACK);
+    expect(server.storedMaterial()?.oauth?.tokens?.access_token).toBe("access-for-web-client-2");
+  });
+
+  it("detects a redirect mismatch when redirectUri was already overwritten or redirect_uris was omitted", async () => {
+    const overwritten = persistingDcrServer({
+      allowWeb: () => true,
+      initialMaterial: {
+        oauth: {
+          redirectUri: WEB_CALLBACK,
+          clientInformation: {
+            client_id: "stale-loopback",
+            redirect_uris: [MCP_LOOPBACK_REDIRECT_URI],
+          },
+        },
+      },
+    });
+    const healed = await overwritten.begin(false);
+    expect(healed.status).toBe("authorization_required");
+    if (healed.status !== "authorization_required") throw new Error("OAuth was not requested");
+    expect(new URL(healed.authorizationUrl).searchParams.get("client_id")).toBe("web-client-1");
+
+    const omitted = persistingDcrServer({
+      allowWeb: () => true,
+      initialMaterial: {
+        oauth: {
+          redirectUri: MCP_LOOPBACK_REDIRECT_URI,
+          clientInformation: { client_id: "minimal-loopback" },
+        },
+      },
+    });
+    const fresh = await omitted.begin(false);
+    expect(fresh.status).toBe("authorization_required");
+    if (fresh.status !== "authorization_required") throw new Error("OAuth was not requested");
+    expect(new URL(fresh.authorizationUrl).searchParams.get("client_id")).toBe("web-client-1");
+  });
+
+  it("keeps a manually configured client when the redirect URI differs", async () => {
+    const server = persistingDcrServer({
+      allowWeb: () => true,
+      initialMaterial: {
+        oauthClient: {
+          client_id: "static-client-1",
+          authorization_server: "https://auth.example.test/",
+        },
+        oauth: {
+          redirectUri: MCP_LOOPBACK_REDIRECT_URI,
+          clientInformation: {
+            client_id: "stored-client-1",
+            redirect_uris: [MCP_LOOPBACK_REDIRECT_URI],
+          },
+        },
+      },
+    });
+
+    const started = await server.begin(false, WEB_CALLBACK);
+    expect(started.status).toBe("authorization_required");
+    if (started.status !== "authorization_required") throw new Error("OAuth was not requested");
+    const authorizationUrl = new URL(started.authorizationUrl);
+    expect(authorizationUrl.searchParams.get("client_id")).toBe("static-client-1");
+    expect(authorizationUrl.searchParams.get("redirect_uri")).toBe(WEB_CALLBACK);
+    expect(server.registrations).toEqual([]);
+    expect(server.storedMaterial()?.oauthClient?.client_id).toBe("static-client-1");
+    expect(server.storedMaterial()?.oauth?.clientInformation?.client_id).toBe("stored-client-1");
+  });
+
+  it("lets an operator default client apply on web sign-in when only a loopback DCR client is stored", async () => {
+    const server = persistingDcrServer({
+      allowWeb: () => true,
+      initialMaterial: {
+        oauth: {
+          redirectUri: MCP_LOOPBACK_REDIRECT_URI,
+          clientInformation: {
+            client_id: "loopback-client-1",
+            redirect_uris: [MCP_LOOPBACK_REDIRECT_URI],
+          },
+        },
+      },
+      defaultClients: {
+        "https://auth.example.test/": {
+          client_id: "operator-web-client",
+          servers: ["https://mcp.example.test"],
+        },
+      },
+    });
+
+    const started = await server.begin(false);
+    expect(started.status).toBe("authorization_required");
+    if (started.status !== "authorization_required") throw new Error("OAuth was not requested");
+    const authorizationUrl = new URL(started.authorizationUrl);
+    expect(authorizationUrl.searchParams.get("client_id")).toBe("operator-web-client");
+    expect(authorizationUrl.searchParams.get("redirect_uri")).toBe(WEB_CALLBACK);
+    expect(server.registrations).toEqual([]);
+  });
+
+  it.each([
+    { name: "standard DCR", defaultClients: undefined },
+    {
+      name: "operator default client",
+      defaultClients: {
+        "https://auth.example.test/": {
+          client_id: "operator-web-client",
+          servers: ["https://mcp.example.test"],
+        },
+      },
+    },
+  ])(
+    "keeps the stored loopback client when a 401 refresh succeeds during web begin ($name)",
+    async ({ defaultClients }) => {
+      let accessAttempts = 0;
+      const server = persistingDcrServer({
+        allowWeb: () => true,
+        defaultClients,
+        initialMaterial: {
+          oauth: {
+            redirectUri: MCP_LOOPBACK_REDIRECT_URI,
+            clientInformation: {
+              client_id: "loopback-client-1",
+              redirect_uris: [MCP_LOOPBACK_REDIRECT_URI],
+              issuer: "https://auth.example.test",
+            },
+            tokens: {
+              access_token: "stale-loopback-access",
+              refresh_token: "stale-loopback-refresh",
+              token_type: "Bearer",
+              expires_in: 3600,
+              issuer: "https://auth.example.test",
+            },
+            obtainedAt: Date.now(),
+            discoveryState: {
+              authorizationServerUrl: "https://auth.example.test",
+              authorizationServerMetadata: {
+                issuer: "https://auth.example.test",
+                authorization_endpoint: "https://auth.example.test/authorize",
+                token_endpoint: "https://auth.example.test/token",
+                registration_endpoint: "https://auth.example.test/register",
+                response_types_supported: ["code"],
+                grant_types_supported: ["authorization_code", "refresh_token"],
+                code_challenge_methods_supported: ["S256"],
+              },
+              resourceMetadata: {
+                resource: "https://mcp.example.test/mcp",
+                authorization_servers: ["https://auth.example.test"],
+              },
+            },
+          },
+        },
+        mcpResponse: async (request) => {
+          const authHeader = request.headers.get("authorization");
+          if (authHeader === "Bearer stale-loopback-access") {
+            accessAttempts += 1;
+            return new Response(null, {
+              status: 401,
+              headers: {
+                "WWW-Authenticate":
+                  'Bearer resource_metadata="https://mcp.example.test/.well-known/oauth-protected-resource/mcp"',
+              },
+            });
+          }
+          if (authHeader === "Bearer access-for-loopback-client-1") {
+            const body = (await request.json()) as { id?: number; method: string };
+            if (body.method !== "initialize") return new Response(null, { status: 202 });
+            return Response.json({
+              jsonrpc: "2.0",
+              id: body.id,
+              result: {
+                protocolVersion: "2025-11-25",
+                capabilities: {},
+                serverInfo: { name: "fake", version: "1" },
+              },
+            });
+          }
+          return undefined;
+        },
+      });
+
+      const result = await server.begin(false);
+      expect(result.status).toBe("already_connected");
+      expect(accessAttempts).toBe(1);
+      expect(server.tokenRequests.at(-1)?.get("client_id")).toBe("loopback-client-1");
+      expect(server.storedMaterial()?.oauth?.clientInformation?.client_id).toBe(
+        "loopback-client-1",
+      );
+      expect(server.storedMaterial()?.oauth?.redirectUri).toBe(MCP_LOOPBACK_REDIRECT_URI);
+      expect(server.storedMaterial()?.oauth?.tokens?.refresh_token).toBe(
+        "refresh-for-loopback-client-1",
+      );
+    },
+  );
+
+  it("clears a rejected matching DCR client during cross-process completion when no grant is stored", async () => {
+    const server = persistingDcrServer({
+      allowWeb: () => true,
+      initialMaterial: {
+        oauth: {
+          redirectUri: WEB_CALLBACK,
+          clientInformation: {
+            client_id: "dead-dcr-client",
+            redirect_uris: [WEB_CALLBACK],
+            issuer: "https://auth.example.test",
+          },
+          discoveryState: {
+            authorizationServerUrl: "https://auth.example.test",
+            resourceMetadata: {
+              resource: "https://mcp.example.test/mcp",
+              authorization_servers: ["https://auth.example.test"],
+            },
+          },
+        },
+      },
+      tokenResponse: (params) => {
+        if (params.get("client_id") === "dead-dcr-client") {
+          return Response.json(
+            { error: "invalid_client", error_description: "Client no longer exists" },
+            { status: 400 },
+          );
+        }
+        if (params.get("code") === "stale-code") {
+          return Response.json(
+            { error: "invalid_grant", error_description: "Code expired" },
+            { status: 400 },
+          );
+        }
+        return undefined;
+      },
+    });
+
+    const started = await server.begin(false);
+    expect(started.status).toBe("authorization_required");
+    if (started.status !== "authorization_required") throw new Error("OAuth was not requested");
+    expect(new URL(started.authorizationUrl).searchParams.get("client_id")).toBe("dead-dcr-client");
+
+    await expect(
+      server.complete(started.sessionId, server.newBroker(), "stale-code"),
+    ).rejects.toThrow();
+    expect(server.storedMaterial()?.oauth?.clientInformation?.client_id).not.toBe(
+      "dead-dcr-client",
+    );
+
+    const retried = await server.begin(false);
+    expect(retried.status).toBe("authorization_required");
+    if (retried.status !== "authorization_required") throw new Error("OAuth was not requested");
+    expect(new URL(retried.authorizationUrl).searchParams.get("client_id")).toBe("web-client-1");
+    expect(server.registrations).toEqual([WEB_CALLBACK]);
+
+    await server.complete(retried.sessionId, server.newBroker(), "fresh-code");
+    expect(server.storedMaterial()?.oauth?.clientInformation?.client_id).toBe("web-client-1");
+    expect(server.storedMaterial()?.oauth?.tokens?.access_token).toBe("access-for-web-client-1");
+  });
 });
 
 describe("McpOAuthBroker.inspectOAuthRequirements", () => {

@@ -110,9 +110,11 @@ export function useSubscriptionSignIn({
       // Marked open before the sheet appears; the app may not re-render underneath it.
       if (Platform.OS === "android") showSheet(loginId);
       const sheet = await openProviderPage(login.verificationUri, () => {
+        reportSignInStep("sheet_closed", loginId);
         if (sheetLoginIdRef.current === loginId) showSheet(null);
       });
-      if (!sheet && sheetLoginIdRef.current === loginId) showSheet(null);
+      if (sheet) reportSignInStep("sheet_opened", loginId);
+      else if (sheetLoginIdRef.current === loginId) showSheet(null);
       reportSignInStep("page_opened", loginId);
     } catch {
       if (sheetLoginIdRef.current === loginId) showSheet(null);

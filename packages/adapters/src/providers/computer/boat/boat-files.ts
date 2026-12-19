@@ -122,6 +122,10 @@ export class BoatFiles {
     // One archive, not a request per file: Boat rate limits every API call by IP, and a
     // workspace can hold thousands of files.
     const archive = `${BOAT_ARCHIVE_PREFIX}${randomUUID()}.tar.gz`;
+    const started = performance.now();
+    let archivedAt: number | undefined;
+    let completed = false;
+    let archiveBytes: number | undefined;
     try {
       const result = await this.commands.runCommand(
         sandbox,
@@ -131,11 +135,18 @@ export class BoatFiles {
         context.signal,
         true,
       );
-      if (!result.timedOut && result.exitCode === BOAT_ARCHIVE_TOO_MANY_FILES) {
-        throw new WorkspaceTooLargeError("files");
-      }
-      if (!result.timedOut && result.exitCode === BOAT_ARCHIVE_TOO_MANY_BYTES) {
-        throw new WorkspaceTooLargeError("bytes");
+      if (
+        !result.timedOut &&
+        (result.exitCode === BOAT_ARCHIVE_TOO_MANY_FILES ||
+          result.exitCode === BOAT_ARCHIVE_TOO_MANY_BYTES)
+      ) {
+        const counts = /^(\d+) (\d+)$/.exec(result.stdout.trim());
+        const files = Number(counts?.[1]);
+        const bytes = Number(counts?.[2]);
+        throw new WorkspaceTooLargeError(
+          result.exitCode === BOAT_ARCHIVE_TOO_MANY_FILES ? "files" : "bytes",
+          Number.isSafeInteger(files) && Number.isSafeInteger(bytes) ? { files, bytes } : undefined,
+        );
       }
       if (result.exitCode !== 0 || result.timedOut) {
         const failure = new Error(`could not archive Boat workspace (${commandStatus(result)})`);
@@ -146,6 +157,7 @@ export class BoatFiles {
             : diskFailure(result.stderr);
         throw reason ? new WorkspaceSaveFailedError(reason, { cause: failure }) : failure;
       }
+      archivedAt = performance.now();
       const response = await this.signedDownload(
         sandbox,
         archive,
@@ -153,10 +165,23 @@ export class BoatFiles {
         BOAT_ARCHIVE_TRANSFER_TIMEOUT_MS,
       );
       if (!response.body) throw new Error("Boat returned an empty workspace archive");
+      const length = response.headers.get("content-length");
+      if (length && Number.isSafeInteger(Number(length))) archiveBytes = Number(length);
       for await (const file of readWorkspaceArchive(response.body, limits)) {
         if (!shouldSkipPortableWorkspaceFile(file.path)) yield file;
       }
+      completed = true;
     } finally {
+      const finished = performance.now();
+      getLogger().info("computer.workspace_archive", {
+        provider: "boat",
+        "sandbox.id": id,
+        completed,
+        archiveBytes,
+        archiveMs: Math.round((archivedAt ?? finished) - started),
+        downloadAndStageMs:
+          archivedAt === undefined ? undefined : Math.round(finished - archivedAt),
+      });
       await this.commands.removeFile(id, archive);
     }
   }
@@ -169,7 +194,7 @@ export class BoatFiles {
   ): Promise<void> {
     if (files instanceof RestoreFiles) {
       const parts = BOAT_ARCHIVE_PREFIX + randomUUID();
-      const run = async (command: string) => {
+      const run = async (step: "prepare" | "inventory" | "apply", command: string) => {
         const result = await this.commands.runCommand(
           sandbox,
           command,
@@ -177,15 +202,33 @@ export class BoatFiles {
           BOAT_ARCHIVE_TIMEOUT_MS,
           context.signal,
         );
-        if (result.exitCode !== 0 || result.timedOut)
-          throw new Error(`Boat restore failed (${commandStatus(result)})`);
+        if (result.exitCode === 0 && !result.timedOut) return;
+        // Guest output is untrusted. Only accept the unpacker's fixed phase and integers.
+        const detail =
+          step === "apply" && !result.timedOut
+            ? /^RKZH (stage|transfer|decode|reuse|verify|exchange|cleanup) (\d{1,5}) (\d{1,8})$/.exec(
+                result.stderr.trim(),
+              )
+            : null;
+        const phase = detail?.[1] ?? step;
+        getLogger().warn("computer.restore_command_failed", {
+          provider: "boat",
+          "sandbox.id": sandbox.id,
+          phase,
+          errno: detail ? Number(detail[2]) : undefined,
+          part: phase === "transfer" && detail ? Number(detail[3]) : undefined,
+          exitCode: result.exitCode,
+          timedOut: result.timedOut,
+        });
+        const status = result.timedOut ? "timed out" : `exit ${result.exitCode}`;
+        throw new Error(`Boat restore failed during ${phase} (${status})`);
       };
-      await run(`mkdir -m 700 -- ${shellQuote(parts)}`);
+      await run("prepare", `mkdir -m 700 -- ${shellQuote(parts)}`);
       try {
         let reuse: Set<string> | undefined;
         if (kept) {
           const index = `${parts}/index`;
-          await run(inventoryCommand(BOAT_WORKSPACE, index));
+          await run("inventory", inventoryCommand(BOAT_WORKSPACE, index));
           const bytes = await this.readRemoteFile(sandbox, index, context.signal, 6500000);
           reuse = new Set(
             Buffer.from(bytes)
@@ -200,7 +243,7 @@ export class BoatFiles {
           context.signal,
         );
         if (!count) throw new Error("Saved workspace unavailable for Boat restore");
-        await run(restoreCommand(BOAT_WORKSPACE, parts, count, digest));
+        await run("apply", restoreCommand(BOAT_WORKSPACE, parts, count, digest));
         getLogger().info("computer.restore_verified", {
           provider: "boat",
           "sandbox.id": sandbox.id,
@@ -765,8 +808,10 @@ export function archiveBoatWorkspaceCommand(
     "exec 3>&-",
     ...(limits
       ? [
-          `if [ "$(wc -l < "$archive.sizes")" -gt ${Math.floor(limits.maxFiles)} ]; then ${cleanup}; exit ${BOAT_ARCHIVE_TOO_MANY_FILES}; fi`,
-          `if [ "$(awk '{ total += $1 } END { printf "%.0f", total }' "$archive.sizes")" -gt ${Math.floor(limits.maxBytes)} ]; then ${cleanup}; exit ${BOAT_ARCHIVE_TOO_MANY_BYTES}; fi`,
+          `counts=$(awk '{ total += $1 } END { printf "%d %.0f", NR, total }' "$archive.sizes") || { ${cleanup}; exit 2; }`,
+          'read -r files bytes <<< "$counts"',
+          `if [ "$files" -gt ${Math.floor(limits.maxFiles)} ]; then echo "$counts"; ${cleanup}; exit ${BOAT_ARCHIVE_TOO_MANY_FILES}; fi`,
+          `if [ "$bytes" -gt ${Math.floor(limits.maxBytes)} ]; then echo "$counts"; ${cleanup}; exit ${BOAT_ARCHIVE_TOO_MANY_BYTES}; fi`,
         ]
       : []),
     'tar --create --format=pax --null --no-recursion --hard-dereference --files-from="$archive.list" --use-compress-program="gzip -1" --file="$archive" 2> "$archive.errors"',

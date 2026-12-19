@@ -220,7 +220,14 @@ export async function compactHistory(
   requesterId?: string,
 ): Promise<void> {
   const thread = await deps.prisma.thread.findUniqueOrThrow({ where: { id: threadId } });
-  const botId = thread.botId ?? thread.memberBotId;
+  const anchor = thread.sideChatOfMessageId
+    ? await deps.prisma.message.findUnique({
+        where: { id: thread.sideChatOfMessageId },
+        select: { thread: { select: { botId: true, memberBotId: true } } },
+      })
+    : null;
+  const botId =
+    thread.botId ?? thread.memberBotId ?? anchor?.thread.botId ?? anchor?.thread.memberBotId;
   if (!botId) return;
   const isPrivateMemberThread = Boolean(thread.memberUserId || thread.memberBotId);
   // The member whose turn asked for the summary pays for it, as for the turn. One who has since

@@ -10,7 +10,7 @@ import type {
 } from "@rakazo/adapter-kit";
 import { WorkspaceTooLargeError } from "@rakazo/adapter-kit";
 import { retry, settleWithTimeout } from "@rakazo/core";
-import { ContentDecryptionError, LeaseLostError, openArtifact, sealArtifact } from "@rakazo/db";
+import { ContentDecryptionError, LeaseLostError, openArtifact } from "@rakazo/db";
 import { bestEffort, getLogger } from "@rakazo/logging";
 import { sandboxKindCapabilities } from "../computers/sandbox/sandbox-kind-capabilities.js";
 import { LocalAgentHomeStore, newRevision } from "./home.js";
@@ -22,9 +22,10 @@ import {
   packHome,
   unpackHome,
 } from "./home-archive.js";
+import { decodeHome } from "./home-blocks.js";
 import type { HomeCacheOptions, HomeCacheState } from "./home-cache-lock.js";
 import { canDetachHome, sameComputer, withHomeEvictionLock } from "./home-cache-lock.js";
-import { HOMES_PREFIX, objectKey, sealedId } from "./home-object.js";
+import { HOMES_PREFIX, objectKey, sealedHome, sealedId } from "./home-object.js";
 import type { AgentHomeRecords, MountedHomeCheckpoint, StoredHome } from "./home-records.js";
 import { RemoteDiskAgentHomeStore } from "./home-remote-disk.js";
 import type { HomeVersion } from "./home-versions.js";
@@ -34,6 +35,7 @@ import {
   HomeVersionNotFoundError,
   proposalSuperseded,
 } from "./home-versions.js";
+import { stagingPeers } from "./workspace-staging.js";
 
 // Bot and profile deletion run back to back. Bound the index to one immutable
 // archive and fall back to scanning if a team has too many entries.
@@ -105,6 +107,7 @@ export class ObjectAgentHomeStore extends LocalAgentHomeStore {
     private readonly records: AgentHomeRecords,
     private readonly limits: HomeArchiveLimits = DEFAULT_HOME_ARCHIVE_LIMITS,
     saveLimits?: WorkspaceExportLimits,
+    private readonly compress = false,
   ) {
     super(root, saveLimits);
   }
@@ -500,12 +503,18 @@ export class ObjectAgentHomeStore extends LocalAgentHomeStore {
           await this.replaceHome(
             botId,
             async (staging) => {
-              await unpackHome(
-                this.download(stored, revision, signal),
-                staging,
-                this.limits,
-                signal,
-              );
+              const claim = await this.createStaging();
+              try {
+                await unpackHome(
+                  this.download(stored, revision, signal),
+                  staging,
+                  this.limits,
+                  signal,
+                  stagingPeers(claim.path),
+                );
+              } finally {
+                await claim.remove();
+              }
               signal?.throwIfAborted();
             },
             (install) =>
@@ -727,28 +736,37 @@ export class ObjectAgentHomeStore extends LocalAgentHomeStore {
     const signal = options.checkpoint?.lease.signal ?? options.signal;
     const discard = () => this.storage.delete([key]).catch(() => undefined);
     signal?.throwIfAborted();
-    await this.storage.put(
-      key,
-      sealArtifact(
-        stored.key,
-        sealedId(stored.storageId, revision),
-        hashHomeArchive(packHome(home, this.limits, this.saveLimits, index.record), digest, signal),
-      ),
+    const { archive, object } = sealedHome(
+      stored,
+      revision,
+      hashHomeArchive(packHome(home, this.limits, this.saveLimits, index.record), digest, signal),
+      this.compress,
     );
+    const started = performance.now();
+    await this.storage.put(key, object.stream);
+    const uploaded = performance.now();
     if (signal?.aborted) {
       await discard();
       signal.throwIfAborted();
     }
     const expected = digest.digest("hex");
-    if (options.verify) {
+    if (options.verify || this.compress) {
       try {
-        if ((await this.archiveDigest(stored, revision)) !== expected)
+        if ((await this.archiveDigest(stored, revision, signal)) !== expected)
           throw new Error("Stored home does not match what was uploaded");
       } catch (error) {
         await discard();
         throw error;
       }
     }
+    getLogger().info("home.storage.uploaded", {
+      "home.compression": this.compress ? "zstd" : "none",
+      "home.archive.bytes": archive.bytes(),
+      "home.object.bytes": object.bytes(),
+      "home.upload.ms": Math.round(uploaded - started),
+      "home.verify.ms":
+        options.verify || this.compress ? Math.round(performance.now() - uploaded) : undefined,
+    });
     // Only a confirmed refusal discards the upload. An error may hide a committed update, so
     // that object is left for the sweep, which keeps whatever revision the home points at.
     const advanced = await this.records
@@ -878,14 +896,17 @@ export class ObjectAgentHomeStore extends LocalAgentHomeStore {
     revision: string,
     signal?: AbortSignal,
   ): AsyncIterable<Uint8Array> {
-    return openArtifact(
-      async (keyId) => {
-        if (keyId !== stored.key.id)
-          throw new ContentDecryptionError("Stored home belongs to another home");
-        return stored.key;
-      },
-      sealedId(stored.storageId, revision),
-      this.storage.get(objectKey(stored.storageId, revision), signal),
+    return decodeHome(
+      openArtifact(
+        async (keyId) => {
+          if (keyId !== stored.key.id)
+            throw new ContentDecryptionError("Stored home belongs to another home");
+          return stored.key;
+        },
+        sealedId(stored.storageId, revision),
+        this.storage.get(objectKey(stored.storageId, revision), signal),
+      ),
+      signal,
     );
   }
 
@@ -947,9 +968,12 @@ export class ObjectAgentHomeStore extends LocalAgentHomeStore {
     });
   }
 
-  private async archiveDigest(stored: StoredHome, revision: string) {
+  private async archiveDigest(stored: StoredHome, revision: string, signal?: AbortSignal) {
     const digest = createHash("sha256");
-    await checkHomeArchive(hashHomeArchive(this.download(stored, revision), digest), this.limits);
+    await checkHomeArchive(
+      hashHomeArchive(this.download(stored, revision, signal), digest, signal),
+      this.limits,
+    );
     return digest.digest("hex");
   }
 }
