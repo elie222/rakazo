@@ -4,7 +4,7 @@ import { lazyChatAdapter } from "../../../messaging/lazy-chat-adapter.js";
 import {
   asRecord,
   defineMessagingPlatform,
-  MESSAGING_SEND_TIMEOUT_MS,
+  MESSAGING_PLATFORM_SEND_TIMEOUT_MS,
   stringField,
 } from "../../../messaging/messaging-platform-descriptor.js";
 
@@ -46,7 +46,7 @@ export const sendblueMessaging = defineMessagingPlatform({
           isDM,
           sdk: sendblue.getSdk().withOptions({
             maxRetries: 0,
-            timeout: MESSAGING_SEND_TIMEOUT_MS,
+            timeout: MESSAGING_PLATFORM_SEND_TIMEOUT_MS,
             ...options.sendblueTransport,
           }),
         });

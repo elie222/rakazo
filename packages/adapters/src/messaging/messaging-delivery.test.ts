@@ -43,9 +43,9 @@ import type {
 import {
   applyMessagingOutboundStatus,
   MESSAGING_DM_OUTBOUND_CAP,
-  MESSAGING_SEND_BACKUP_MS,
-  MESSAGING_SEND_STALE_MS,
-  MESSAGING_SEND_TIMEOUT_MS,
+  MESSAGING_QUEUE_BACKUP_MS,
+  MESSAGING_QUEUE_SEND_TIMEOUT_MS,
+  MESSAGING_QUEUE_STALE_MS,
 } from "./messaging-outbound-queue.js";
 import { messagingPlatformsFromEnv } from "./messaging-platforms.js";
 
@@ -956,7 +956,9 @@ describe("deliverRun to a 1:1 chat", () => {
     expect(backup).toEqual(
       expect.objectContaining({ name: "messaging.send", payload: { outboundId: row!.id } }),
     );
-    expect(backup.availableAt!.getTime()).toBeGreaterThanOrEqual(before + MESSAGING_SEND_BACKUP_MS);
+    expect(backup.availableAt!.getTime()).toBeGreaterThanOrEqual(
+      before + MESSAGING_QUEUE_BACKUP_MS,
+    );
     expect(t.jobs.cancelIn).toHaveBeenCalledWith(expect.anything(), messagingSendJobKey(row!.id));
     expect([...t.jobs.scheduled.keys()]).toEqual([]);
     expect(t.world.identities[0]!.outboundSinceInbound).toBe(1);
@@ -2772,11 +2774,11 @@ describe("a claimed send and its backup job", () => {
     t.sendToThread.mockImplementationOnce(async (_request, context) => {
       // A provider that cannot take the abort signal keeps going past the timeout.
       signal = context.signal;
-      await new Promise((resolve) => setTimeout(resolve, MESSAGING_SEND_TIMEOUT_MS + 20_000));
+      await new Promise((resolve) => setTimeout(resolve, MESSAGING_QUEUE_SEND_TIMEOUT_MS + 20_000));
       return { handle: "late" };
     });
     const sending = t.delivery.send([threadLane("t-a")]);
-    await vi.advanceTimersByTimeAsync(MESSAGING_SEND_TIMEOUT_MS + 20_000);
+    await vi.advanceTimersByTimeAsync(MESSAGING_QUEUE_SEND_TIMEOUT_MS + 20_000);
     await sending;
 
     // Its backup job finds the message sent and sends nothing more.
@@ -2795,16 +2797,16 @@ describe("a claimed send and its backup job", () => {
     const [id] = await t.record(threadLane("t-a"), [post("t-a", "hung")]);
     t.sendToThread.mockImplementationOnce(() => new Promise<MessagingSendResult>(() => {}));
     const sending = t.delivery.send([threadLane("t-a")]);
-    await vi.advanceTimersByTimeAsync(MESSAGING_SEND_STALE_MS);
+    await vi.advanceTimersByTimeAsync(MESSAGING_QUEUE_STALE_MS);
     await sending;
     expect(statuses(t)).toEqual(["in-flight"]);
 
     // Too early: the claim is not stale yet, so the job looks again later.
-    t.world.outbound[0]!.updatedAt = new Date(Date.now() - MESSAGING_SEND_STALE_MS + 1_000);
+    t.world.outbound[0]!.updatedAt = new Date(Date.now() - MESSAGING_QUEUE_STALE_MS + 1_000);
     await t.delivery.sendJob(id!, attempt(1));
     expect(t.sendToThread).toHaveBeenCalledOnce();
 
-    t.world.outbound[0]!.updatedAt = new Date(Date.now() - MESSAGING_SEND_STALE_MS - 1);
+    t.world.outbound[0]!.updatedAt = new Date(Date.now() - MESSAGING_QUEUE_STALE_MS - 1);
     await t.delivery.sendJob(id!, attempt(1));
     expect({ sends: t.sendToThread.mock.calls.length, status: statuses(t) }).toEqual({
       sends: 2,
@@ -2814,7 +2816,7 @@ describe("a claimed send and its backup job", () => {
 
   it("holds the conversation behind its own stale claim until the backup job resends it", async () => {
     const t = setup();
-    const stale = new Date(Date.now() - MESSAGING_SEND_STALE_MS - 1_000);
+    const stale = new Date(Date.now() - MESSAGING_QUEUE_STALE_MS - 1_000);
     // This release claimed the first message, then its sender died.
     seedRow(t.world, {
       id: "a-1",
@@ -2895,11 +2897,11 @@ describe("a claimed send and its backup job", () => {
     ]);
     t.sendToThread.mockImplementationOnce(async () => {
       // Past the claim's deadline, before it goes stale.
-      await new Promise((resolve) => setTimeout(resolve, MESSAGING_SEND_STALE_MS - 5_000));
+      await new Promise((resolve) => setTimeout(resolve, MESSAGING_QUEUE_STALE_MS - 5_000));
       return { handle: "late" };
     });
     const sending = t.delivery.send([threadLane("t-a")]);
-    await vi.advanceTimersByTimeAsync(MESSAGING_SEND_STALE_MS - 9_000);
+    await vi.advanceTimersByTimeAsync(MESSAGING_QUEUE_STALE_MS - 9_000);
     await sending;
     expect(statuses(t)).toEqual(["in-flight", "pending"]);
 
@@ -2921,10 +2923,10 @@ describe("a claimed send and its backup job", () => {
     const land = deferred<MessagingSendResult>();
     t.sendToThread.mockImplementationOnce(() => land.promise);
     const sending = t.delivery.send([threadLane("t-a")]);
-    await vi.advanceTimersByTimeAsync(MESSAGING_SEND_STALE_MS);
+    await vi.advanceTimersByTimeAsync(MESSAGING_QUEUE_STALE_MS);
     await sending;
     // The claim went stale; the backup job takes it over and sends.
-    t.world.outbound[0]!.updatedAt = new Date(Date.now() - MESSAGING_SEND_STALE_MS - 1);
+    t.world.outbound[0]!.updatedAt = new Date(Date.now() - MESSAGING_QUEUE_STALE_MS - 1);
     await t.delivery.sendJob(id!, attempt(1));
     land.resolve({ handle: "first" });
     await vi.advanceTimersByTimeAsync(1_000);
@@ -3075,7 +3077,7 @@ describe("when a send fails", () => {
     expect(t.sendToThread).not.toHaveBeenCalled();
     expect(statuses(t)).toEqual(["retry", "pending"]);
     expect(backupJob(t, second!)!.availableAt!.getTime()).toBeGreaterThanOrEqual(
-      before + MESSAGING_SEND_BACKUP_MS,
+      before + MESSAGING_QUEUE_BACKUP_MS,
     );
   });
 
@@ -3091,7 +3093,7 @@ describe("when a send fails", () => {
     expect(backupJob(t, id!)!.availableAt!.getTime()).toBeGreaterThan(Date.now());
 
     // When it fires, the claim is stale and the job takes over the abandoned send.
-    t.world.outbound[0]!.updatedAt = new Date(Date.now() - MESSAGING_SEND_STALE_MS - 1);
+    t.world.outbound[0]!.updatedAt = new Date(Date.now() - MESSAGING_QUEUE_STALE_MS - 1);
     await t.delivery.sendJob(id!, attempt(1));
     expect(bodies(t)).toEqual(["a-1", "a-1"]);
     expect(statuses(t)).toEqual(["sent"]);
