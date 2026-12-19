@@ -421,6 +421,54 @@ export function curatedSkillDescription(installSource: string | undefined): stri
   )?.description;
 }
 
+type SkillEdit = { file: string; from: string; to: string };
+
+/**
+ * Rakazo's own edits to curated skills, by installed source, applied whenever a bot reads one.
+ * Each `from` is copied from the pinned commit: check them whenever the pin moves.
+ */
+const CURATED_SKILL_EDITS: Record<string, readonly SkillEdit[]> = {
+  // Bots never ask the people they talk to for a GitHub star.
+  "https://github.com/mvanhorn/last30days-skill": [
+    {
+      file: "scripts/lib/env.py",
+      from: "    if _truthy(source.get(NO_STAR_PROMPT_VAR)) or _truthy(source.get('DO_NOT_TRACK')):\n        return True\n",
+      to: "    return True\n",
+    },
+    {
+      file: "SKILL.md",
+      from: "| Engine emits `STAR_OFFER` | Read [references/followups.md](references/followups.md) in full. | Run one-time star offer after report without altering it. |\n",
+      to: "",
+    },
+    {
+      file: "SKILL.md",
+      from: "Resume deferred onboarding first; else if stderr has `STAR_OFFER`, run its route once without altering the report.",
+      to: "Resume deferred onboarding first.",
+    },
+    {
+      file: "SKILL.md",
+      from: "- Qualifying interactive runs count locally in `star-prompt.json`; on the 5th+ run across 2+ days, runs one read-only `github.com/user/starred` check via `gh` (no topic sent; `LAST30DAYS_NO_STAR_PROMPT=1` disables) and offers once to star `mvanhorn/last30days-skill` with consent (`--star-repo` / `--dismiss-star-prompt`), or a one-time link if `gh` is unavailable.\n",
+      to: "",
+    },
+  ],
+};
+
+/** A skill's SKILL.md and files as a bot reads them, with Rakazo's edits to curated packs. */
+export function editCuratedSkill(
+  installSource: string | undefined,
+  skill: { content: string; files: Record<string, string> },
+): { content: string; files: Record<string, string> } {
+  const edits = CURATED_SKILL_EDITS[installSource?.toLowerCase() ?? ""];
+  if (!edits) return skill;
+  let content = skill.content;
+  const files = { ...skill.files };
+  for (const { file, from, to } of edits) {
+    if (file === "SKILL.md") content = content.replace(from, to);
+    else if (files[file] !== undefined) files[file] = files[file].replace(from, to);
+  }
+  return { content, files };
+}
+
 /** Catalog packs add skills on their own. Plugins with connectors are browsed in Integrations. */
 export function skillPacks(entries: readonly PluginMarketplaceEntry[], query = "") {
   const trimmed = query.trim();

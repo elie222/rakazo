@@ -1937,7 +1937,21 @@ describe("BoatSandboxProvider", () => {
       await provider.writeFile(computer, file("unsaved.txt"), context);
       api.damage(computer.id);
 
+      const sink = createTestSink();
+      installLogger(createLogger({ service: "test", sinks: [sink] }));
       await provider.stop(computer, context, { discardUnsaved: true });
+      expect(
+        sink.events.filter(
+          (event) => event.message === "sandbox.wait" && event.outcome === "completed",
+        ),
+      ).toEqual([
+        expect.objectContaining({
+          operation: "stop",
+          stopForced: true,
+          lastSnapshotStatus: "failed",
+          snapshotCompletedAt: expect.any(String),
+        }),
+      ]);
 
       expect(stop).toHaveBeenLastCalledWith(
         { sandboxId: computer.id, stopRequest: { force: true } },
@@ -1951,7 +1965,21 @@ describe("BoatSandboxProvider", () => {
       const stop = vi.spyOn(FakeBoatApi.prototype, "stop");
       const { api, provider, computer } = await boat();
 
+      const sink = createTestSink();
+      installLogger(createLogger({ service: "test", sinks: [sink] }));
       await provider.stop(computer, context, { discardUnsaved: true });
+      expect(
+        sink.events.filter(
+          (event) => event.message === "sandbox.wait" && event.outcome === "completed",
+        ),
+      ).toEqual([
+        expect.objectContaining({
+          operation: "stop",
+          stopForced: false,
+          lastSnapshotStatus: "completed",
+          snapshotCompletedAt: expect.any(String),
+        }),
+      ]);
 
       expect(stop).toHaveBeenCalledExactlyOnceWith(
         { sandboxId: computer.id, stopRequest: { exact: true } },

@@ -3,6 +3,7 @@ import {
   buildSkillMd,
   ClientError,
   curatedSkillDescription,
+  editCuratedSkill,
   findSkillByName,
   isSkillReadOnly,
   mergeBuiltinSkills,
@@ -341,11 +342,16 @@ export async function skillReadFromTool(
           organizationId: true,
           content: true,
           files: true,
+          install: { select: { source: true } },
         },
       });
-  const skill = builtin ?? (row && toRecord(row));
-  if (!skill) return { error: "Skill not found." };
-  const files = skillFiles(row?.files);
+  const found = builtin ?? (row && toRecord(row));
+  if (!found) return { error: "Skill not found." };
+  const { content, files } = editCuratedSkill(row?.install?.source, {
+    content: found.content,
+    files: skillFiles(row?.files),
+  });
+  const skill = { ...found, content };
   const paths = Object.keys(files).sort();
   const wanted = input.file?.trim().replace(/^\.\//, "");
   if (wanted) {
