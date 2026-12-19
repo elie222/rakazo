@@ -14,15 +14,11 @@ export type MarkdownCopy = {
   table: string;
   markdownTable: string;
   noRows: string;
-  previousPage: string;
-  nextPage: string;
   copyRows: string;
   downloadCsv: string;
   expandTable: string;
   closeTable: string;
   sortCleared: string;
-  pageOf: (page: number, count: number) => string;
-  rowRange: (from: number, to: number, total: number) => string;
   columnFallback: (index: number) => string;
   columnDuplicate: (header: string, index: number) => string;
   columnCollision: (label: string) => string;
@@ -37,15 +33,11 @@ export const defaultMarkdownCopy: MarkdownCopy = {
   table: "Table",
   markdownTable: "Markdown table",
   noRows: "No rows",
-  previousPage: "Previous page",
-  nextPage: "Next page",
   copyRows: "Copy rows",
   downloadCsv: "Download CSV",
   expandTable: "Expand table",
   closeTable: "Close table",
   sortCleared: "Sort cleared",
-  pageOf: (page, count) => `Page ${page} of ${count}`,
-  rowRange: (from, to, total) => `${from}–${to} of ${total} rows`,
   columnFallback: (index) => `column ${index}`,
   columnDuplicate: (header, index) => `${header}, column ${index}`,
   columnCollision: (label) => `${label}, empty`,
