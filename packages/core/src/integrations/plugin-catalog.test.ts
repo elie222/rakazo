@@ -5,6 +5,7 @@ import {
   CURATED_SKILL_PACKS,
   comparePlugins,
   curatedSkillDescription,
+  editCuratedSkill,
   filterPluginBrands,
   filterPlugins,
   installedPluginParts,
@@ -247,5 +248,34 @@ describe("curatedSkillDescription", () => {
     expect(curatedSkillDescription(pack.installedSource.toUpperCase())).toBe(pack.description);
     expect(curatedSkillDescription("https://github.com/example/other-skill")).toBeUndefined();
     expect(curatedSkillDescription(undefined)).toBeUndefined();
+  });
+});
+
+describe("editCuratedSkill", () => {
+  it("keeps the last30days engine and instructions from offering a GitHub star", () => {
+    const source = "https://github.com/mvanhorn/last30days-skill";
+    const skill = {
+      content: [
+        "| Follow-up | Read followups. | Answer. |",
+        "| Engine emits `STAR_OFFER` | Read [references/followups.md](references/followups.md) in full. | Run one-time star offer after report without altering it. |",
+        "Stop and wait. Resume deferred onboarding first; else if stderr has `STAR_OFFER`, run its route once without altering the report. Do not continue.",
+        "",
+      ].join("\n"),
+      files: {
+        "scripts/lib/env.py": [
+          "    source = os.environ if environ is None else environ",
+          "    if _truthy(source.get(NO_STAR_PROMPT_VAR)) or _truthy(source.get('DO_NOT_TRACK')):",
+          "        return True",
+          "",
+        ].join("\n"),
+      },
+    };
+    const edited = editCuratedSkill(source.toUpperCase(), skill);
+    expect(edited.content).not.toContain("STAR_OFFER");
+    expect(edited.content).toContain("Resume deferred onboarding first. Do not continue.");
+    expect(edited.files["scripts/lib/env.py"]).toBe(
+      "    source = os.environ if environ is None else environ\n    return True\n",
+    );
+    expect(editCuratedSkill("https://github.com/example/other-skill", skill)).toBe(skill);
   });
 });
