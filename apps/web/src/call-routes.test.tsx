@@ -66,19 +66,20 @@ vi.mock("./lib/query/rpc", () => {
     me: mocks.me,
     voice: { status: mocks.voiceStatus },
   };
+  const rpc = {
+    ...client,
+    analytics: { screen: vi.fn(async () => ({ ok: true })) },
+    threads: { endCall: mocks.endCall },
+    notifications: {
+      declineIncomingCall: mocks.declineIncomingCall,
+      subscribeCalls: mocks.subscribeCalls,
+    },
+  };
   return {
     clearSpaceSelection: vi.fn(),
-    createSpaceRpc: () => client,
+    createSpaceRpc: () => rpc,
     recheckSessionOnUnauthorized: vi.fn(),
-    rpc: {
-      ...client,
-      analytics: { screen: vi.fn(async () => ({ ok: true })) },
-      threads: { endCall: mocks.endCall },
-      notifications: {
-        declineIncomingCall: mocks.declineIncomingCall,
-        subscribeCalls: mocks.subscribeCalls,
-      },
-    },
+    rpc,
     rpcForSpace: () => client,
     selectedSpaceId: () => null,
   };
@@ -230,7 +231,10 @@ it("rings for an incoming call on a page outside the shell", async () => {
   );
   await act(async () => decline?.click());
   await settle();
-  expect(mocks.declineIncomingCall).toHaveBeenCalledWith({ callId: "call-1" });
+  expect(mocks.declineIncomingCall).toHaveBeenCalledWith(
+    { callId: "call-1" },
+    { context: { spaceId: "space-1" } },
+  );
   expect(find('[data-testid="incoming-call"]')).toBeNull();
 });
 

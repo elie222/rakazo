@@ -49,14 +49,18 @@ vi.mock("../calls/tts.js", () => ({
     subscribe: () => () => undefined,
   },
 }));
-vi.mock("../query/rpc", () => ({
-  clearSpaceSelection: vi.fn(),
-  recheckSessionOnUnauthorized: vi.fn(),
-  rpc: {
+vi.mock("../query/rpc", () => {
+  const client = {
     threads: { answerCall: mocks.answerCall, endCall: mocks.endCall, send: mocks.send },
-  },
-  selectedSpaceId: () => "space-1",
-}));
+  };
+  return {
+    clearSpaceSelection: vi.fn(),
+    createSpaceRpc: () => client,
+    recheckSessionOnUnauthorized: vi.fn(),
+    rpc: client,
+    selectedSpaceId: () => "space-1",
+  };
+});
 
 /** Listeners a previous test's module copy left on the shared window. */
 let listeners: Array<[string, EventListenerOrEventListenerObject]> = [];

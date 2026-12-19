@@ -390,6 +390,7 @@ it("keeps the transcript callback stable and opens the current voice settings", 
       phoneCallsEnabled: true,
       voiceStatus: null,
       openVoiceSettings: open,
+      spaceId: null,
     }).onCallBack;
     return null;
   }
