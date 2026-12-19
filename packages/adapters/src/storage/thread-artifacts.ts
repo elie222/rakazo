@@ -92,6 +92,8 @@ export async function attachWorkspaceFileToThread(
   const memberUserId = await runPrivateMember(deps.prisma, input.runId);
   const stored = await deps.artifacts.put({ name, mimeType, bytes: input.bytes }, context);
   const hash = createHash("sha256").update(input.bytes).digest("hex");
+  // Once the callback returns, a lost commit response can hide a committed row.
+  let mayHaveCommitted = false;
   // Concurrent runs in one thread contend for its sequence counters when onAttached posts
   // a message; Postgres aborts a deadlock victim, which commits nothing, so retry it.
   const row = await withTransactionRetry(() =>
@@ -125,6 +127,7 @@ export async function attachWorkspaceFileToThread(
           },
         });
         await input.onAttached?.(tx, artifact);
+        mayHaveCommitted = true;
         return artifact;
       },
       // onAttached may post a message, which waits for the thread row; a snapshot read can
@@ -132,6 +135,7 @@ export async function attachWorkspaceFileToThread(
       THREAD_LOCK_TRANSACTION_OPTIONS,
     ),
   ).catch(async (error) => {
+    if (mayHaveCommitted) throw error;
     await deps.artifacts.remove(stored.id, context).catch(() => undefined);
     throw error;
   });
