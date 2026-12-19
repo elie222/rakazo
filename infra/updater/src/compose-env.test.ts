@@ -111,6 +111,11 @@ const INDIRECT = {
     // core/secrets-guard.ts resolves these by name.
     "SANDBOX_SUPERVISOR_TOKEN",
     "MEETING_SIGNING_KEY",
+    // contracts/models/managed-model.ts reads these through a name map.
+    "RAKAZO_MANAGED_MODEL_PROVIDER",
+    "RAKAZO_MANAGED_MODEL",
+    "RAKAZO_MANAGED_MODEL_FOR",
+    "RAKAZO_MANAGED_MODEL_ONLY",
     // pi-local-provider.ts reads these through a small helper.
     "RAKAZO_LOCAL_CONTEXT_WINDOW",
     "RAKAZO_LOCAL_MAX_TOKENS",

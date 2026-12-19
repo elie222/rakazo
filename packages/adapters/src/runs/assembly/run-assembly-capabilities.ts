@@ -980,7 +980,6 @@ export async function selectRunTools(
     orderBy: APPROVED_EFFECT_REPLAY_ORDER,
     select: { kind: true, request: true, idempotencyKey: true },
   });
-  const approvedEffectReplays = createApprovedEffectReplayQueue(approvedEffects);
   return {
     teammates,
     myChatsAllowed,
@@ -994,7 +993,7 @@ export async function selectRunTools(
     unavailableToolReasons,
     taskCatalogInstruction,
     approvedEffects,
-    approvedEffectReplays,
+    approvedEffectReplays: createApprovedEffectReplayQueue(approvedEffects),
   };
 }
 
