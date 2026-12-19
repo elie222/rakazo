@@ -43,18 +43,17 @@ export function selectMemoryTools(
 }
 
 export function appendMemoryFact(existing: string, fact: string): string {
-  const current = existing.trimEnd().replace(/\r\n/g, "\n");
   const next = fact.trim();
-  const comparableFact = next.replace(/\r\n/g, "\n");
-  // The same fact saved on another day is still a duplicate.
-  const unstamped = withoutSavedDate(next);
-  if (
-    !next ||
-    `\n${current}\n`.includes(`\n${comparableFact}\n`) ||
-    (!next.includes("\n") &&
-      current.split("\n").some((line) => withoutSavedDate(line.trim()) === unstamped))
-  )
-    return existing;
+  if (!next) return existing;
+  // Compare complete lines without saved dates, preserving any end conditions.
+  const multiline = next.includes("\n");
+  const comparable = (text: string) =>
+    text
+      .replace(/\r\n/g, "\n")
+      .split("\n")
+      .map((line) => withoutSavedDate(multiline ? line : line.trim()))
+      .join("\n");
+  if (`\n${comparable(existing.trimEnd())}\n`.includes(`\n${comparable(next)}\n`)) return existing;
   return existing ? `${existing}${existing.endsWith("\n") ? "" : "\n"}${next}\n` : `${next}\n`;
 }
 

@@ -205,6 +205,11 @@ describe("multiline memory facts", () => {
     expect(appendMemoryFact(existing, fact)).toBe(existing);
   });
 
+  it("recognizes the same block saved on a different day across newline formats", () => {
+    const existing = "Before\r\nOffice:\r\nBerlin (saved 2026-03-01)\r\nAfter\r\n";
+    expect(appendMemoryFact(existing, "Office:\nBerlin (saved 2026-03-09)")).toBe(existing);
+  });
+
   it("does not match partial lines or nonconsecutive lines", () => {
     for (const existing of [
       "Main Office:\nBerlin\n",
