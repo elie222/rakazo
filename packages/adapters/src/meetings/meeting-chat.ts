@@ -1,3 +1,4 @@
+import { sliceWellFormed } from "@rakazo/core";
 import type { Message, Prisma, PrismaClient } from "@rakazo/db";
 import { mayBeChannelMessage } from "@rakazo/db";
 import {
@@ -123,11 +124,12 @@ export async function readChatMeeting(
   });
   if (meeting?.transcript == null) return null;
   const transcript = meetingTranscriptText(readMeetingTurns(meeting.id, meeting.transcript));
-  const end = offset + 8_000;
+  const chunk = sliceWellFormed(transcript.slice(offset), 8_000);
+  const end = offset + chunk.length;
   // Only the first page, so reading on does not repeat the list.
   const attendance = offset === 0 ? readMeetingAttendance(meeting.id, meeting.attendees) : null;
   return {
-    transcript: transcript.slice(offset, end),
+    transcript: chunk,
     next_offset: end < transcript.length ? end : null,
     ...(attendance && meetingAttendeesForModel(attendance)),
   };
