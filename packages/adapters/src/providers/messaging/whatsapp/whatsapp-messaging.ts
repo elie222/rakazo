@@ -20,16 +20,21 @@ export const whatsappMessaging = defineMessagingPlatform({
     whatsappPhoneNumberId: { name: "WHATSAPP_PHONE_NUMBER_ID", required: true },
     whatsappAppSecret: { name: "WHATSAPP_APP_SECRET", required: true },
     whatsappVerifyToken: { name: "WHATSAPP_VERIFY_TOKEN", required: true },
-    whatsappApiUrl: { name: "WHATSAPP_API_URL" },
+    // A blank override reaches the mount as "" so it is refused, not defaulted to Graph.
+    whatsappApiUrl: { name: "WHATSAPP_API_URL", preserveBlank: true },
     whatsappBotUsername: { name: "WHATSAPP_BOT_USERNAME" },
     /** Inbound files download up to the deployment's upload limit (MAX_UPLOAD_SIZE_MB). */
     whatsappMediaMaxBytes: { read: uploadSizeFromEnv },
   },
   mount(env) {
+    // The adapter sends the access token as a Bearer on every call to this base, so a plaintext
+    // or malformed URL would leak the token. Linq, Linq-WhatsApp and Azure Blob validate theirs
+    // the same way.
+    const apiUrl = validatedApiUrl(env.whatsappApiUrl);
     // The defaults createWhatsAppAdapter applies, which the subclass does not get for free.
     const adapter = new WhatsAppGraph({
       accessToken: env.whatsappAccessToken,
-      apiUrl: env.whatsappApiUrl,
+      apiUrl,
       appSecret: env.whatsappAppSecret,
       logger: new ConsoleLogger("info").child("whatsapp"),
       // Values built by hand rather than read from the environment may leave it out.
@@ -51,6 +56,36 @@ export const whatsappMessaging = defineMessagingPlatform({
     };
   },
 });
+
+/**
+ * The API base a deployment may override: unset keeps the adapter's Graph default, and anything
+ * else must be an https URL with no embedded credentials and no query or fragment. Every request
+ * carries the access token as a Bearer, so the base is never plaintext or a bare host, and media
+ * lookups append the media ID to it as a path segment.
+ */
+function validatedApiUrl(value: string | undefined): string | undefined {
+  if (value === undefined) return undefined;
+  const trimmed = value.trim();
+  if (!trimmed) throw new Error("WHATSAPP_API_URL must be an https URL when set.");
+  let url: URL;
+  try {
+    url = new URL(trimmed);
+  } catch {
+    throw new Error("WHATSAPP_API_URL must be an https URL when set.");
+  }
+  if (url.protocol !== "https:") {
+    throw new Error("WHATSAPP_API_URL must use https.");
+  }
+  if (url.username || url.password) {
+    throw new Error("WHATSAPP_API_URL must not contain credentials.");
+  }
+  // An empty query or fragment still reads as a delimiter on the string, even though the URL
+  // parser normalizes it away, so the check runs on the trimmed value too.
+  if (url.search || url.hash || trimmed.includes("?") || trimmed.includes("#")) {
+    throw new Error("WHATSAPP_API_URL must not contain a query or fragment.");
+  }
+  return trimmed;
+}
 
 /** WhatsApp's media hosts, which the adapter lets its token reach but does not export. */
 const WHATSAPP_MEDIA_HOSTS = ["fbcdn.net", "fbsbx.com"];

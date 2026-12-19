@@ -7,6 +7,11 @@ export interface MessagingEnvVariable {
   name: string;
   /** Without it the platform's default mount stays off. */
   required?: boolean;
+  /**
+   * Keep a blank provided value as an empty string instead of unsetting it, so a mount
+   * that validates its values can refuse a mistyped override instead of defaulting.
+   */
+  preserveBlank?: boolean;
 }
 
 /** A setting gathered from several variables, such as every `TELEGRAM_BOT_TOKEN_<NAME>`. */
