@@ -768,7 +768,7 @@ describe("web markdown code copy", () => {
           ...defaultMarkdownCopy,
           copyCode: "Copiar código",
           copyRows: "Copiar filas",
-          rowRange: (from, to, total) => `${from} a ${to} de ${total} filas`,
+          expandTable: "Ampliar tabla",
         }}
       >
         <ChatMarkdown>{markdown}</ChatMarkdown>
@@ -776,7 +776,7 @@ describe("web markdown code copy", () => {
     );
     expect(html).toContain('aria-label="Copiar código"');
     expect(html).toContain('aria-label="Copiar filas"');
-    expect(html).toContain("1 a 10 de 12 filas");
+    expect(html).toContain('aria-label="Ampliar tabla"');
   });
 });
 
