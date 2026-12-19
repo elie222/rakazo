@@ -229,6 +229,28 @@ describe("retryWhileDatabaseUnavailable", () => {
     expect({ waits, events }).toEqual({ waits: [], events: [] });
   });
 
+  it("does not start a retry when the backoff consumes the remaining wait", async () => {
+    vi.useFakeTimers();
+    try {
+      const { work, calls } = failingTimes(1);
+      await expect(
+        retryWhileDatabaseUnavailable(work, {
+          source: "test",
+          outage: new DatabaseOutage(),
+          waitMs: 100,
+          sleep: async (ms) => {
+            waits.push(ms);
+            vi.advanceTimersByTime(ms);
+          },
+        }),
+      ).rejects.toThrow("25006");
+      expect(waits).toEqual([100]);
+      expect(calls()).toBe(1);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it("gives up once the wait is spent or the process is stopping", async () => {
     const outage = new DatabaseOutage();
     await expect(
