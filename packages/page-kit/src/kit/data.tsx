@@ -283,10 +283,13 @@ function checklistKeys(items: ChecklistItem[]): string[] {
   const reserved = new Set(bases);
   const seen = new Map<string, number>();
   return bases.map((base) => {
-    let count = (seen.get(base) ?? 0) + 1;
-    while (count > 1 && reserved.has(`${base}#${count}`)) count++;
+    const count = (seen.get(base) ?? 0) + 1;
     seen.set(base, count);
-    return count === 1 ? base : `${base}#${count}`;
+    if (count === 1) return base;
+    // Keep later saved numbers intact. A trailing # cannot be a generated number.
+    let key = `${base}#${count}`;
+    while (reserved.has(key)) key += "#";
+    return key;
   });
 }
 
