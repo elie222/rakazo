@@ -228,6 +228,8 @@ export interface SandboxKindCapabilities {
   browsers?: readonly { id: ComputerBrowser; name: string; experimental?: boolean }[];
   /** The Linux browser helper can read guest VM memory from /proc/meminfo. */
   browserVmMemory?: boolean;
+  /** Enabled guest services start on cold resume from a provider disk. */
+  systemdOnResume?: boolean;
   /** A person can open a shell on the computer. */
   terminal: boolean;
   /** The computer can be replaced by one on the current image, keeping its files. */

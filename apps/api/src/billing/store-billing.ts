@@ -24,6 +24,7 @@ export function storeCheckoutOpen(account: BillingAccount): boolean {
 export function createStoreBilling(deps: {
   prisma: PrismaClient;
   activatePlan: (previous: BillingAccount, live: BillingSubscriptionSnapshot) => Promise<void>;
+  reportSync: (previous: BillingAccount, live: BillingSubscriptionSnapshot) => Promise<void>;
   provider: BillingProvider;
   store?: StoreBillingProvider;
   realtime?: RealtimeFanout;
@@ -94,6 +95,7 @@ export function createStoreBilling(deps: {
           );
         return;
       }
+      await deps.reportSync(result.previous, current.snapshot);
       if (hasBillingAccess(current.snapshot.status)) {
         await deps.activatePlan(result.previous, current.snapshot);
         if (!current.acknowledged) await store.acknowledge(token);

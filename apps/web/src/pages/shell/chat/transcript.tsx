@@ -13,9 +13,9 @@ import {
   continuedSenderMessageIds,
   expandPeerReplies,
   groupVoiceChats,
+  isComposingProgress,
   isPeerReceiptBlocks,
   liveActivityLine,
-  liveMessageComposing,
   peerExchangeLines,
   projectBotMentions,
   projectMessageReactions,
@@ -25,6 +25,7 @@ import {
   voiceChatHoldsMessage,
 } from "@rakazo/core";
 import { modelRetryLabel } from "@rakazo/i18n/run-error";
+import { workingFallback } from "@rakazo/i18n/working-label";
 import type { GroupAvatarMember } from "@rakazo/ui-web";
 import { Button, Spinner } from "@rakazo/ui-web";
 import { ArrowDown, Reply } from "lucide-react";
@@ -42,7 +43,7 @@ import {
   useState,
 } from "react";
 import { ActiveBotGlyph } from "../../../components/ai/CollaborationMarker";
-import { VoiceChatCard } from "../../../components/call/VoiceChatCard";
+import { LazyVoiceChatCard } from "../../../components/call/LazyVoiceChatCard";
 import {
   isDetachedRange,
   lastSelectedText,
@@ -100,6 +101,7 @@ export const Transcript = memo(function Transcript({
   running,
   workingBots,
   workingRoutine,
+  workingStartedAt,
   userBubble,
   onCallBack,
   onLoadOlder,
@@ -149,6 +151,7 @@ export const Transcript = memo(function Transcript({
   running: boolean;
   workingBots: GroupAvatarMember[];
   workingRoutine?: string;
+  workingStartedAt?: string | null;
   /** Your bubbles take the bot's color in its own chat. */
   userBubble?: { background: string; foreground: string };
   /** Calls the bot back from a missed call in the transcript. */
@@ -360,9 +363,8 @@ export const Transcript = memo(function Transcript({
   const continuedSenderIds = continuedSenderMessageIds(shownItems, separatorIds, unreadDividerId);
   const activity = liveActivityLine(messages);
   const retrying = activity?.modelRetry;
-  const activityLine = retrying ? modelRetryLabel() : activity?.text.trim() || undefined;
-  const workingLabel =
-    activityLine ?? (workingRoutine ? t`Running ${workingRoutine}…` : t`Thinking…`);
+  const activityLine = modelRetryLabel(activity) ?? (activity?.text.trim() || undefined);
+  const workingLabel = activityLine ?? workingFallback(messages, workingRoutine);
   const [quoteDraft, setQuoteDraft] = useState<{
     message: ThreadMessage;
     text: string;
@@ -556,7 +558,7 @@ export const Transcript = memo(function Transcript({
   // near-end follow re-arm only for the jump's own scroll events — scrollend
   // (or user input interrupting it, which also fires scrollend) ends the
   // suppression, with the timeout as fallback when no scroll happens.
-  useLayoutEffect(() => {
+  const scrollToRequestedMessage = useCallback(() => {
     if (!scrollRequest || scrolledJump.current === scrollRequest.nonce) return;
     const element = scrollRef.current;
     const row = element?.querySelector(
@@ -584,7 +586,8 @@ export const Transcript = memo(function Transcript({
       { duration: 1200 },
     );
     onScrollRequestHandled();
-  }, [messages, scrollRequest, scrollRef, onScrollRequestHandled, exchanges.lineOf]);
+  }, [scrollRequest, scrollRef, onScrollRequestHandled, exchanges.lineOf]);
+  useLayoutEffect(scrollToRequestedMessage, [messages, scrollToRequestedMessage]);
 
   const pageNearEnd = useCallback(() => {
     const element = scrollRef.current;
@@ -809,9 +812,10 @@ export const Transcript = memo(function Transcript({
                       )}
                     />
                   ) : null}
-                  <VoiceChatCard
+                  <LazyVoiceChatCard
                     group={item}
                     revealMessageId={scrollRequest?.messageId}
+                    onReveal={scrollToRequestedMessage}
                     onCallBack={onCallBack}
                   />
                 </div>
@@ -939,12 +943,11 @@ export const Transcript = memo(function Transcript({
               </Fragment>
             );
           })}
-          {running &&
-          (retrying ||
-            !messages.some(
-              (message) =>
-                message.id.startsWith("progress:") && liveMessageComposing(message.blocks),
-            )) ? (
+          {running && activity?.quotaRetryAt !== undefined ? (
+            <div role="status" className="px-1 text-body text-muted-foreground">
+              {activityLine}
+            </div>
+          ) : running && (retrying || !messages.some(isComposingProgress)) ? (
             pointPanel ? (
               <pointPanel.Working
                 bots={workingBots}
@@ -953,7 +956,11 @@ export const Transcript = memo(function Transcript({
                 messages={messages}
               />
             ) : (
-              <ActiveBotGlyph bots={workingBots} label={workingLabel} />
+              <ActiveBotGlyph
+                bots={workingBots}
+                label={workingLabel}
+                startedAt={workingStartedAt}
+              />
             )
           ) : null}
         </div>

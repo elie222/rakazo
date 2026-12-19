@@ -44,6 +44,7 @@ const autoReview = vi.hoisted(() => ({ get: vi.fn() }));
 
 vi.mock("../../lib/query/rpc", () => {
   const rpc = {
+    analytics: { starterCreditRecovery: vi.fn(async () => ({ attempt: null })) },
     models,
     autoReview,
     usage: { limits: vi.fn(async () => []) },
@@ -828,7 +829,8 @@ it("clears a refused key's message once a new key is typed", async () => {
   models.connect.mockRejectedValueOnce(new Error("Incorrect API key provided"));
   vi.mocked(rpc.me).mockResolvedValue({
     ...account("deepseek", "deepseek-chat"),
-    needsModel: true,
+    needsModel: false,
+    starterCredits: true,
   });
   const view = await renderSettings();
   try {
@@ -836,8 +838,10 @@ it("clears a refused key's message once a new key is typed", async () => {
     await typeInto(keyField(view.container), "sk-fixture-wrong");
     await click(buttons(view.container, "Connect API key")[0]);
     expect(view.container.textContent).toContain("Incorrect API key provided");
+    expect(buttons(view.container, "Try with Rakazo credits")).toHaveLength(1);
     await typeInto(keyField(view.container), "sk-fixture-right");
     expect(view.container.textContent).not.toContain("Incorrect API key provided");
+    expect(view.container.textContent).not.toContain("Try with Rakazo credits");
   } finally {
     await view.unmount();
   }

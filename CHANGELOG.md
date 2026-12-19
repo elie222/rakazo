@@ -6,6 +6,61 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+## [0.36.0] - 2026-12-19
+
+### Security
+
+- Local artifact reads, writes and removals check the space and file ID before touching disk.
+
+### Added
+
+- **Desktop:** Start Live from a desktop shortcut without opening a bot chat, speak or type across apps and answer actions by voice. Live can compare several named items, switch apps more than once in a request and, on Mac, type a dictated value into a named empty field.
+- Share a bot reply as a private [Page](docs/pages.md) from its More menu (long press on mobile), then use the existing Page sharing controls.
+- Hotel and shopping recommendations appear as cards. Tap one to open the listing or continue a hotel booking in chat.
+- Keep a cloud computer awake for 1, 4, 8 or 24 hours from bot settings, past the provider's auto-stop deadline.
+- Force restart a frozen bot computer, or restore its last save, from the **Computer actions** menu beside its screen.
+- New [routines](docs/routines.md) also send their final reply to the owner's linked messaging app. Existing routines keep their behavior until the owner turns delivery on.
+- Run a saved routine from the play button on its list row.
+- Choose separately whether a bot may speak in internal and external [meetings](docs/meetings.md). Both start off, including for existing bots. Recording and transcription continue either way.
+- Callers can answer approval requests inside the web and desktop call window.
+- Adding the bot's mention to an existing Slack message asks it to answer in that thread.
+- Bots can send email with formatted tables, lists and links. Plain text readers still get the original text.
+- When the browser reaches a new site, the bot sees the names of saved logins it may use there.
+- Question cards can show formatted details such as bold labels and bullet lists.
+- **Web and desktop:** Select several artifacts and delete them with one confirmation.
+- **Self-host:** One `DIGITALOCEAN_TOKEN` can power bot computers, app integrations and models. See [DigitalOcean computers](docs/self-host-sandbox-providers.md#digitalocean-computers).
+
+### Changed
+
+- Connect Apps offers one way to add an MCP server and lets you choose which spaces and bots can use it. The chat card shows the server name and address with **Connect** and **Not now**.
+- Chats show elapsed time and the last step while a reply is pending.
+- Pages render charts with the same renderer as chat.
+- Turning local computer access off and back on keeps the apps and commands already approved in that space.
+- In team chats such as Slack, each request is answered from the conversation as it stood when the request arrived, so later messages are left to their own runs.
+- Reading a bot reply on another device skips the phone alert for that reply.
+- Research source preferences are saved to the bot's instructions instead of proposing website blocks.
+- A live call uses recent messages in the current chat to understand follow-up questions.
+- Answered question cards stay readable instead of fading.
+- The **Manage other bots** switch is shown whether it is on or off.
+- **Mobile:** The chat list shows "Yesterday" and the year on older dates, and unread chats in Activity show a bold name and blue dot.
+- **Android:** Subscriptions are offered through Google Play regardless of install source.
+
+### Fixed
+
+- After a failed first model connection, the failure reason is kept and people with starter credits can keep chatting.
+- A spoken answer to a bot's question is passed on in full.
+- Scheduled routines can explain a missing connection in a regular reply.
+- A routine's custom time of day appears in order in the time picker.
+- **Windows:** Point and Ask picks and highlights correctly in browsers, Electron and WebView2 apps and over click-through overlays.
+- **Mobile:** Messages waiting for a connection show as saved instead of failed, and large text files preview without loading the whole file.
+- **Mobile:** Each paragraph of a mixed-direction message aligns by its own first letter.
+- **Self-host:** DigitalOcean computers start, show their screen, pause and resume on new accounts. Accounts that cannot get a standard size fall back to 2 vCPU / 4 GB.
+- **Self-host:** The worker heartbeat uses the system temporary directory.
+
+### Self-host upgrade notes
+
+- Installs that set `DIGITALOCEAN_TOKEN` for computers now also use it for app integrations. If the token lacks Action Gateway scopes, add them or its apps will not list.
+
 ## [0.35.0] - 2026-12-18
 
 ### Added

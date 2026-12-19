@@ -380,6 +380,49 @@ returns a temporary error, and background retries recover without restarting. Di
 on first use, refreshed in the background, and failures back off up to one minute. Availability
 reflects discovery, not a guarantee that the provider's token endpoint is currently reachable.
 
+### Provider setup
+
+Any OpenID Connect provider works the same way. These notes cover what differs for two common ones.
+Claims a provider sends can change with its version and tenant settings, so sign in once with a
+test account after setup, and once more through **Sign in again** in account settings.
+
+**Microsoft Entra ID**
+
+1. In **App registrations**, register an app for accounts in this organizational directory only,
+   with a **Web** redirect URI of `https://app.example.com/api/auth/callback/oidc`.
+2. Set `OIDC_ISSUER=https://login.microsoftonline.com/<tenant-id>/v2.0` with your directory
+   (tenant) ID. The `common` and `organizations` endpoints are not supported: their tokens don't
+   carry one fixed issuer.
+3. Under **Certificates & secrets**, create a client secret for `OIDC_CLIENT_SECRET`. It expires:
+   set a new one and restart the API before it does.
+4. Under **Token configuration**, add the optional ID token claims `email`, `xms_edov` and
+   `auth_time`, and set `OIDC_EMAIL_VERIFIED_CLAIM=xms_edov`. Without `auth_time`, **Sign in
+   again** fails and people confirm account deletion with an emailed code instead.
+5. To decide who may sign in, set **Assignment required** on the app's **Enterprise
+   application** and assign people or groups, then set `OIDC_ALLOW_SIGNUP_BYPASS=true`.
+   `OIDC_AUTHORIZATION_PARAMS=domain_hint=example.com` skips Microsoft's account picker.
+
+**Authentik**
+
+1. Create an application with an **OAuth2/OpenID Provider**, client type **Confidential**, and a
+   strict redirect URI of `https://app.example.com/api/auth/callback/oidc`.
+2. Copy the provider's **OpenID Configuration Issuer** into `OIDC_ISSUER` exactly, including the
+   trailing `/` (for example `https://auth.example.com/application/o/rakazo/`). Rakazo compares
+   the issuer exactly.
+3. Keep the default `openid`, `email` and `profile` scope mappings. Check that the email mapping
+   sends `email_verified: true` for people whose address you trust; otherwise their accounts stay
+   unverified and the signup allowlist refuses them.
+4. Choose the provider's **Subject mode** before anyone signs in, and keep it. Changing it later
+   gives everyone a new identity under the same issuer, so SSO no longer reaches their existing
+   accounts, and **Link SSO** stays hidden because the old link still counts.
+5. To decide who may sign in, bind groups or policies to the application, then set
+   `OIDC_ALLOW_SIGNUP_BYPASS=true`.
+
+**Removing people.** Signing in through the provider is checked only when a session starts.
+Turning someone off in Entra or Authentik ends their Rakazo access only through
+[SCIM](#directory-provisioning-scim): both providers can send it. Without SCIM, deactivate them
+with `account-status.js` as well. Signing out of Rakazo does not sign out of the provider.
+
 ### Sign-in hints
 
 `OIDC_AUTHORIZATION_PARAMS` adds default parameters to every request that sends someone to the

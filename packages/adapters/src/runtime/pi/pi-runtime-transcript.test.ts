@@ -1,10 +1,13 @@
 import type { AgentRunRequest } from "@rakazo/adapter-kit";
+import { createLogger, createTestSink, getLogger, installLogger } from "@rakazo/logging";
 import { describe, expect, it, vi } from "vitest";
 import {
   historyReplaysOutsideContent,
   historyToolResults,
   keptTurnTranscript,
 } from "../../runs/turn/tool-step-calls.js";
+import type { TurnDiagnostic } from "../context/turn-cache.js";
+import { turnCacheMiss } from "../context/turn-cache.js";
 import { PiAgentRuntime } from "./pi-runtime.js";
 import { toHistory } from "./pi-runtime-history.js";
 
@@ -14,7 +17,7 @@ type Body = {
   tools: Block[];
   messages: Array<{ role: string; content: string | Block[] }>;
 };
-type Step = string | Array<{ id: string; file: string }>;
+type Step = string | Array<{ id: string; file: string; viaBridge?: boolean }>;
 
 const sse = (events: Array<Record<string, unknown> & { type: string }>) =>
   new Response(
@@ -33,16 +36,26 @@ function reply(step: Step, toolName: string) {
           { type: "content_block_delta", index: 0, delta: { type: "text_delta", text: step } },
           { type: "content_block_stop", index: 0 },
         ]
-      : step.flatMap(({ id, file }, index) => [
+      : step.flatMap(({ id, file, viaBridge }, index) => [
           {
             type: "content_block_start",
             index,
-            content_block: { type: "tool_use", id, name: toolName, input: {} },
+            content_block: {
+              type: "tool_use",
+              id,
+              name: viaBridge ? "use_tool" : toolName,
+              input: {},
+            },
           },
           {
             type: "content_block_delta",
             index,
-            delta: { type: "input_json_delta", partial_json: JSON.stringify({ file }) },
+            delta: {
+              type: "input_json_delta",
+              partial_json: JSON.stringify(
+                viaBridge ? { name: toolName, arguments: { file } } : { file },
+              ),
+            },
           },
           { type: "content_block_stop", index },
         ]);
@@ -83,12 +96,19 @@ async function conversation(
   cacheCapabilities?: AgentRunRequest["model"]["cacheCapabilities"],
   toolName = "save_note",
 ) {
+  const withBridge = turns.some((t) =>
+    t.steps.some((step) => typeof step !== "string" && step.some((c) => c.viaBridge)),
+  );
   const bodies: Body[][] = [];
+  const diagnostics: TurnDiagnostic[] = [];
   const history: AgentRunRequest["history"] = [];
   for (const [turn, { ask, steps, delay, instructions }] of turns.entries()) {
     if (delay) vi.advanceTimersByTime(delay);
     const sent: Body[] = [];
     const runtime = new PiAgentRuntime({
+      onContextDecision: ({ turnReuse }) => {
+        if (turnReuse) diagnostics.push(turnReuse);
+      },
       modelFetch: async (_input, init) => {
         sent.push(JSON.parse(String(init?.body)));
         return reply(steps[sent.length - 1]!, toolName);
@@ -97,6 +117,7 @@ async function conversation(
     let transcript: string | undefined;
     for await (const _event of runtime.run(
       {
+        contextStrategy: "retrieval",
         botId: "bot",
         threadId: "thread",
         runId: `run-${turn}`,
@@ -106,6 +127,15 @@ async function conversation(
         instructions: instructions ?? "Save notes when asked.",
         history: [...history, { id: `ask-${turn}`, role: "user", content: ask }],
         tools: [
+          ...(withBridge
+            ? [
+                {
+                  name: "schedule_cancel",
+                  description: "Cancel a schedule.",
+                  inputSchema: { type: "object" },
+                },
+              ]
+            : []),
           {
             name: toolName,
             description: "Save one note.",
@@ -121,7 +151,7 @@ async function conversation(
           saved: String(args.file).repeat(resultSize),
         }),
         onTranscript: (value) => {
-          transcript = value;
+          transcript = keptTurnTranscript(value, []);
         },
         model: {
           cacheCapabilities,
@@ -154,7 +184,7 @@ async function conversation(
       },
     );
   }
-  return { bodies, history };
+  return { bodies, history, diagnostics };
 }
 
 describe("Pi turn transcript", () => {
@@ -204,13 +234,59 @@ describe("Pi turn transcript", () => {
     }
   });
 
+  it("keeps the provider prefix after use_tool runs a directly listed tool", async () => {
+    const { bodies, diagnostics } = await conversation([
+      { ask: "Save a.", steps: [[{ id: "toolu_a", file: "a", viaBridge: true }], "Saved."] },
+      { ask: "What did you save?", steps: ["A."] },
+    ]);
+    const sent = bodies[0]!.at(-1)!.messages;
+    expect(content(sent)).toContain("saved");
+    expect(content(bodies[1]![0]!.messages.slice(0, sent.length))).toBe(content(sent));
+    expect(diagnostics[1]?.reason).toBe("matched");
+  });
+
+  it("distinguishes a replayed transcript without a hint from a rejected transcript", async () => {
+    const { diagnostics } = await conversation(
+      [
+        { ask: "Save.", steps: ["Saved."] },
+        { ask: "Check.", steps: ["Checked."] },
+      ],
+      1,
+      { scope: "connection", retentionMode: "none" },
+    );
+    expect(diagnostics[1]).toMatchObject({ reason: "no-hint", hintMiss: "not-stored" });
+  });
+
+  it("logs only the opening decision with measured usage and no prompt or digest", async () => {
+    const previous = getLogger();
+    const sink = createTestSink();
+    installLogger(createLogger({ service: "test", sinks: [sink] }));
+    try {
+      await conversation([
+        { ask: "Private fixture", steps: [[{ id: "toolu_private", file: "private" }], "Saved."] },
+        { ask: "Check it", steps: ["Done."], instructions: "New fixture instructions" },
+      ]);
+      const events = sink.events.filter((e) => e.message === "model.turn_cache");
+      expect(events).toHaveLength(2);
+      expect(events[1]).toMatchObject({
+        reason: "digest",
+        systemChanged: true,
+        hasTranscript: true,
+        promptUsage: { uncached: 1 },
+      });
+      expect(JSON.stringify(events)).not.toMatch(/private|fixture|[a-f0-9]{64}/i);
+    } finally {
+      installLogger(previous);
+    }
+  });
+
   it.each([3, 4])(
     "keeps only recent page state on a warm follow-up after %i snapshots",
     async (count) => {
       const snapshots = Array.from({ length: count }, (_, i) => [
         { id: `toolu_${i}`, file: String(i) },
       ]);
-      const { bodies, history } = await conversation(
+      const { bodies, history, diagnostics } = await conversation(
         [
           { ask: "Inspect the pages.", steps: [...snapshots, "Done."] },
           { ask: "Compare them.", steps: ["Compared."] },
@@ -218,6 +294,18 @@ describe("Pi turn transcript", () => {
         4000,
         undefined,
         "browser_snapshot",
+      );
+      expect(diagnostics).toHaveLength(2);
+      expect(diagnostics[1]).toMatchObject(
+        count === 3
+          ? { reason: "matched" }
+          : {
+              reason: "digest",
+              historyChanged: true,
+              toolsChanged: false,
+              systemChanged: false,
+              routeChanged: false,
+            },
       );
       expect(historyReplaysOutsideContent(history)).toBe(true);
       const sent = bodies[0]!.at(-1)!.messages;
@@ -240,7 +328,7 @@ describe("Pi turn transcript", () => {
         steps: [[{ id: `toolu_${i}`, file: "a" }], "Saved."],
         delay: 60_000,
       }));
-      const { bodies } = await conversation(
+      const { bodies, diagnostics } = await conversation(
         [...turns, { ask: "Any updates?", steps: ["None."], delay: 300_000 }],
         9500,
       );
@@ -262,11 +350,36 @@ describe("Pi turn transcript", () => {
         9500,
         { scope: "connection", readCostPerMillion: 1, writeCostPerMillion: 1 },
       );
+      expect(diagnostics.at(-1)).toMatchObject({ reason: "expired", ageMs: 300_000 });
+      expect(diagnostics.some((d) => d.reason === "retained")).toBe(true);
+      expect(changed.diagnostics.at(-1)).toMatchObject({
+        reason: "digest",
+        systemChanged: true,
+        historyChanged: false,
+        toolsChanged: false,
+        routeChanged: false,
+      });
+      expect(expensiveReads.diagnostics.at(-1)?.reason).toBe("cost");
       expect(extendsPrevious(expensiveReads.bodies, turns.length)).toBe(false);
       expect(extendsPrevious(changed.bodies, turns.length)).toBe(false);
     } finally {
       vi.useRealTimers();
     }
+  });
+
+  it("extends the cached request after older exchanges fall out of history", async () => {
+    const { bodies } = await conversation(
+      Array.from({ length: 14 }, (_, i) => ({
+        ask: `Save note ${i}`,
+        steps: [[{ id: `toolu_${i}`, file: "a" }], "Saved."],
+      })),
+      9500,
+    );
+    const prior = bodies.at(-2)!.at(-1)!;
+    const next = bodies.at(-1)![0]!;
+    expect(content(prior.messages)).not.toContain("Save note 0");
+    expect(next.system).toEqual(prior.system);
+    expect(content(next.messages.slice(0, prior.messages.length))).toBe(content(prior.messages));
   });
 
   it("replays a turn from its stored reply when the message it answered is gone", async () => {
@@ -410,8 +523,20 @@ describe("stored turn safety", () => {
     expect(
       JSON.stringify(toHistory(bridged, "", undefined, offered, new Set(["fetch_page"]))),
     ).toContain("Page text");
-    expect(JSON.stringify(toHistory(bridged, "", undefined, offered, new Set()))).not.toContain(
-      "Page text",
-    );
+    const rejected = toHistory(bridged, "", undefined, offered);
+    expect(JSON.stringify(rejected)).not.toContain("Page text");
+    expect(Reflect.get(rejected.at(-1)!, turnCacheMiss)).toBe("tool-unavailable");
+    for (const name of ["use_tool", "find_tool", "read_tool_result", "code_mode", ["fetch_page"]]) {
+      const unavailable = bridged.map((entry) => ({
+        ...entry,
+        transcript: entry.transcript?.replace(
+          '"name":"fetch_page"',
+          `"name":${JSON.stringify(name)}`,
+        ),
+      }));
+      expect(
+        JSON.stringify(toHistory(unavailable, "", undefined, new Set(["use_tool", String(name)]))),
+      ).not.toContain("Page text");
+    }
   });
 });

@@ -55,7 +55,8 @@ export const ProductItemSchema = z.strictObject({
   href: z.string().max(2_048).optional(),
   /** The store's page for the order this item is in, once it is bought. */
   orderHref: z.string().max(2_048).optional(),
-  images: z.array(z.string().max(2_048)).min(1).max(5),
+  images: z.array(z.string().max(2_048)).max(5),
+  isHotel: z.boolean().optional(),
   price: z.string().max(80).optional(),
   badge: z.string().max(80).optional(),
   store: z.string().max(120).optional(),
@@ -335,6 +336,8 @@ export const MessageBlock = z.discriminatedUnion("kind", [
     /** Provider-generated tool status rather than assistant-authored narration. */
     activity: z.literal(true).optional(),
     modelRetry: z.literal(true).optional(),
+    /** Scheduled resumption after a provider usage limit. Epoch milliseconds. */
+    quotaRetryAt: z.number().int().positive().optional(),
     /** The person sees this text as the reply while it is written, so a call can say it then. */
     shown: z.literal(true).optional(),
     pendingToolNames: z.array(z.string()).optional(),

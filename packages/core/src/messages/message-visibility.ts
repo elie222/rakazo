@@ -246,3 +246,18 @@ export function canPinMessage(
     )
   );
 }
+
+/** A reply snapshot contains only what can be read without the original chat. */
+export function replyPageBlocks(message: { id: string; role: string; blocks: MessageBlock[] }) {
+  if (
+    message.role !== "bot" ||
+    !canReactToThreadMessage(message) ||
+    isDeliveryMessage(message.blocks) ||
+    isPeerReceiptBlocks(message.blocks)
+  )
+    return [];
+  return message.blocks.filter(
+    (block): block is Extract<MessageBlock, { kind: "text" | "chart" }> =>
+      block.kind === "chart" || (block.kind === "text" && Boolean(block.text.trim())),
+  );
+}

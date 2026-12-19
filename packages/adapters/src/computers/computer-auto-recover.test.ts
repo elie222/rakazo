@@ -57,6 +57,11 @@ async function damagedComputer(damage: "resume_heals" | "persists" = "resume_hea
   const resume = vi.spyOn(FakeBoatApi.prototype, "resume");
   const api = new FakeBoatApi();
   const sandbox = fakeBoatProvider(api);
+  vi.spyOn(globalThis, "fetch").mockImplementation(async (url, init) => {
+    if (init?.method !== "PUT") return api.serveDownload(String(url));
+    api.completeUpload(String(url), new Uint8Array(init.body as Buffer));
+    return new Response(null, { status: 204 });
+  });
   const home = new LocalAgentHomeStore(path.join(root, "homes"));
   const first = await sandbox.provision({ botId: "bot", homePath: root }, context);
   const write = (name: string) =>

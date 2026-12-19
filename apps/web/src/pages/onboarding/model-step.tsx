@@ -18,6 +18,7 @@ import { CreditAmountSelect } from "../../components/billing/PlanControls";
 import { FoundModelPicker } from "../../components/models/FoundModelPicker";
 import { ModelHeadersEditor } from "../../components/models/ModelHeadersEditor";
 import { ModelMarkIcon } from "../../components/models/ModelMarkIcon";
+import { StarterCreditRecoveryButton } from "../../components/models/StarterCreditRecoveryButton";
 import { SubscriptionSignInSteps } from "../../components/models/SubscriptionSignInSteps";
 import { Notice } from "../../components/Notice";
 import { CompatibleKeyField } from "../model-settings/compatible-key-field";
@@ -322,7 +323,16 @@ export function ModelStep({
           <CreditAmountSelect monthly value={amount} onChange={setAmount} />
         </div>
       ) : null}
-      {error ? <p className="mt-3 text-body text-destructive">{error}</p> : null}
+      {error ? (
+        <div className="mt-3">
+          <p role="alert" className="text-body text-destructive">
+            {error}
+          </p>
+          {starterCredits && !credits && provider && !model.oauthPending ? (
+            <StarterCreditRecoveryButton onClick={continueWithCredits} />
+          ) : null}
+        </div>
+      ) : null}
       <Button
         className="mt-6"
         disabled={funding.pending || (credits ? !offerCredits : !canSaveModel)}
