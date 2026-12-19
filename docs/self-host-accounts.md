@@ -412,8 +412,9 @@ test account after setup, and once more through **Sign in again** in account set
 3. Keep the default `openid`, `email` and `profile` scope mappings. Check that the email mapping
    sends `email_verified: true` for people whose address you trust; otherwise their accounts stay
    unverified and the signup allowlist refuses them.
-4. Choose the provider's **Subject mode** once. Changing it later gives everyone a new identity,
-   as changing the issuer does, and they must link SSO again.
+4. Choose the provider's **Subject mode** before anyone signs in, and keep it. Changing it later
+   gives everyone a new identity under the same issuer, so SSO no longer reaches their existing
+   accounts, and **Link SSO** stays hidden because the old link still counts.
 5. To decide who may sign in, bind groups or policies to the application, then set
    `OIDC_ALLOW_SIGNUP_BYPASS=true`.
 
