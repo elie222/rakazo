@@ -557,6 +557,57 @@ describe("schedule tool persistence", () => {
     },
   );
 
+  it("lets someone the private bot is shared with schedule only in their own chat", async () => {
+    const deps = {
+      prisma: {
+        bot: {
+          findFirst: async () => ({
+            id: "bot-1",
+            userId: "owner",
+            conversationMode: "private",
+            access: "selected",
+            spaceRole: "editor",
+            computer: null,
+          }),
+        },
+        spaceMember: { findUnique: async () => ({ role: "member" }) },
+        // Private chats offer people only "Can use".
+        botMember: { findFirst: async () => ({ role: "user" }) },
+        routine: {
+          create: async ({ data }: { data: Record<string, unknown> }) => ({
+            id: "routine-1",
+            ...data,
+          }),
+          findMany: noRoutines,
+        },
+      },
+      events: { append: vi.fn() },
+      jobs: { enqueue: vi.fn() },
+    } as unknown as Parameters<typeof createScheduleFromTool>[0];
+    const input = {
+      spaceId: "space-1",
+      botId: "bot-1",
+      userId: "bob",
+      threadId: "bob-thread",
+      ...scheduleCreateFields({
+        name: "Reminder",
+        prompt: "Remind me",
+        cron: "0 9 * * *",
+        timezone: "UTC",
+      }),
+    };
+    expect(await createScheduleFromTool(deps, { ...input, memberUserId: "bob" })).toMatchObject({
+      ok: true,
+    });
+    expect(
+      await createScheduleFromTool(deps, {
+        ...input,
+        memberUserId: "bob",
+        target: { botId: "bot-1", threadId: "shared-thread" },
+      }),
+    ).toEqual({ error: "You don't have permission to edit this bot." });
+  });
+
   it("refuses a new routine once the bot has the maximum active", async () => {
     const create = vi.fn();
     const deps = {
