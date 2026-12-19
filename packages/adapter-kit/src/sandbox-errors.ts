@@ -73,6 +73,14 @@ export class SandboxUnavailableError extends Error {
   }
 }
 
+/** A provider is still saving the disk. A timeout is not permission to discard that save. */
+export class SandboxSnapshotPendingError extends SandboxUnavailableError {
+  constructor() {
+    super();
+    this.name = "SandboxSnapshotPendingError";
+  }
+}
+
 /**
  * The command's working directory does not exist on the computer, so nothing ran. `workspace`
  * is the workspace root as commands on that computer see it.

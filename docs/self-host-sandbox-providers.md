@@ -720,7 +720,8 @@ the earliest next attempt. Preserve the saved workspace while investigating.
 Use disposable dev sandboxes for temporary checkouts and build output. Files left
 on the persistent computer, including runtime archives, can increase restore time.
 
-To exercise full and incremental restore outside CI, supply a development
+To test full and incremental restore, stop and resume on the same disk, and
+verify a new checkpoint outside CI, supply a development
 `BOAT_API_KEY` and run the following command. This creates a billable test machine
 and deletes it afterward. Add `--large` to generate 80,000 files and a random
 payload over 2 GiB on the local disk.

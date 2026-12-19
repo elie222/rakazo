@@ -725,7 +725,11 @@ export class BoatSandboxProvider extends LinuxDesktopSandbox implements SandboxP
       const { sandbox } = await this.client.get({ sandboxId: id }, { signal: context.signal });
       // A cancelled sandbox never got a machine, so there is nothing to stop.
       if (sandbox.state === "cancelled") return;
-      if (sandbox.state !== "archived" && sandbox.state !== "archiving") {
+      if (
+        sandbox.state !== "archived" &&
+        sandbox.state !== "archiving" &&
+        !boatStopInProgress(sandbox)
+      ) {
         await this.client.stop(
           { sandboxId: id, stopRequest: { exact: true } },
           { signal: context.signal },
