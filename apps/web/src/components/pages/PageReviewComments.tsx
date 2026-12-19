@@ -16,16 +16,16 @@ import {
   DropdownMenuItem,
   DropdownMenuTrigger,
   Input,
+  InputGroupTextarea,
   OptionSelect,
   Popover,
   PopoverContent,
   PopoverTitle,
   PopoverTrigger,
   Spinner,
-  Textarea,
 } from "@rakazo/ui-web";
 import { useInfiniteQuery } from "@tanstack/react-query";
-import { Ellipsis, MessageSquare } from "lucide-react";
+import { ArrowUp, Ellipsis, MessageSquare } from "lucide-react";
 import { useRef, useState } from "react";
 import { promptDataConsent } from "../../lib/calls/voice-consent";
 import { useSave, useSpaceQueries } from "../../lib/query/query";
@@ -212,18 +212,30 @@ export function PageReviewComments({
               onChange={(event) => setSectionName(event.target.value)}
             />
           )}
-          <Textarea
-            aria-label={t`Comment`}
-            placeholder={t`Write a comment`}
-            maxLength={maxLength}
-            autoFocus={Boolean(quote)}
-            value={body}
-            readOnly={save.pending}
-            onChange={(event) => setBody(event.target.value)}
-          />
-          <Button type="submit" className="self-end" disabled={!canPost}>
-            <Trans>Post comment</Trans>
-          </Button>
+          <div className="flex items-end gap-2 rounded-[18px] border border-border bg-background p-2 ps-3 transition-colors focus-within:border-input dark:bg-card">
+            <InputGroupTextarea
+              rows={1}
+              dir="auto"
+              className="min-h-0 max-h-32 min-w-0 px-0 py-1 leading-6"
+              aria-label={t`Comment`}
+              placeholder={t`Write a comment`}
+              maxLength={maxLength}
+              autoFocus={Boolean(quote)}
+              value={body}
+              readOnly={save.pending}
+              onChange={(event) => setBody(event.target.value)}
+            />
+            <Button
+              type="submit"
+              size="icon"
+              aria-label={t`Post comment`}
+              title={t`Post comment`}
+              className="shrink-0 rounded-full disabled:bg-primary-disabled disabled:text-foreground/30 disabled:opacity-100"
+              disabled={!canPost}
+            >
+              <ArrowUp className="size-4" strokeWidth={2.2} />
+            </Button>
+          </div>
         </form>
       ) : null}
       {save.error || comments.error ? (
