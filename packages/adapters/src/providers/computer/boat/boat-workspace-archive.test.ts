@@ -193,10 +193,24 @@ describe.skipIf(process.platform === "win32")("Boat restore", () => {
     expect(sent.slice(0, 3)).toEqual([0, 1, 1]);
     const apply = (sha: string) =>
       execFileSync("bash", ["-c", restoreCommand(target, parts, count, sha)], { stdio: "pipe" });
+    const failure = (sha: string) => {
+      const result = spawnSync("bash", ["-c", restoreCommand(target, parts, count, sha)], {
+        encoding: "utf8",
+      });
+      expect(result.status).toBe(1);
+      return result.stderr.trim();
+    };
+    const first = path.join(parts, "0");
+    const saved = await readFile(first);
+    await rm(first);
+    expect(failure(digest)).toBe("RKZH transfer 2 0");
+    await writeFile(first, "broken");
+    expect(failure(digest)).toBe("RKZH transfer 0 0");
+    await writeFile(first, saved);
     await writeFile(path.join(target, "unchanged"), "broken");
-    expect(() => apply(digest)).toThrow();
+    expect(failure(digest)).toMatch(/^RKZH reuse 0 \d+$/);
     await writeFile(path.join(target, "unchanged"), "cached");
-    expect(() => apply("0".repeat(64))).toThrow();
+    expect(failure("0".repeat(64))).toMatch(/^RKZH verify 0 \d+$/);
     expect(await readFile(path.join(target, "stale"), "utf8")).toBe("old");
     apply(digest);
     expect((await readdir(target)).sort()).toEqual(["bin", "changed", "empty", "unchanged"]);
