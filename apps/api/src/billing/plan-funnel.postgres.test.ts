@@ -1,5 +1,5 @@
 import type { ProductAnalytics } from "@rakazo/adapter-kit";
-import { BillingEmulator } from "@rakazo/adapters";
+import { BillingEmulator, GooglePlayBillingProvider, GooglePlayEmulator } from "@rakazo/adapters";
 import type { Actor, AnalyticsEvent, AnalyticsPersonProperties } from "@rakazo/contracts";
 import { BYOK_TIERS } from "@rakazo/contracts";
 import type { PrismaClient } from "@rakazo/db";
@@ -18,6 +18,7 @@ dbTests("plan choice funnel", () => {
   });
   const { userId, organizationId, spaceId } = owner("funnel");
   const failing = owner("failing");
+  const play = owner("play");
   const actor: Actor = {
     userId,
     spaceId,
@@ -49,7 +50,7 @@ dbTests("plan choice funnel", () => {
     db = createDb(process.env.DATABASE_URL!);
     prisma = asSystem(db.prisma);
     const createdAt = new Date();
-    for (const fixture of [{ userId, organizationId, spaceId }, failing]) {
+    for (const fixture of [{ userId, organizationId, spaceId }, failing, play]) {
       await prisma.user.create({
         data: {
           id: fixture.userId,
@@ -92,7 +93,7 @@ dbTests("plan choice funnel", () => {
     });
   });
   afterAll(async () => {
-    for (const fixture of [{ userId, organizationId }, failing]) {
+    for (const fixture of [{ userId, organizationId }, failing, play]) {
       await prisma.organization.delete({ where: { id: fixture.organizationId } });
       await prisma.user.delete({ where: { id: fixture.userId } });
     }
@@ -217,6 +218,40 @@ dbTests("plan choice funnel", () => {
       { name: "trial_ended", ...terms, converted: false, outcome: "payment_failed" },
       { name: "subscription_first_paid", ...terms, paymentDateEstimated: true },
       { name: "payment_recovered", ...terms },
+    ]);
+  });
+
+  it("reports a Play trial from its start through its first payment", async () => {
+    expectedUser = play.userId;
+    const before = events.length;
+    const store = new GooglePlayEmulator();
+    const billing = createBillingService({
+      prisma,
+      provider,
+      store: new GooglePlayBillingProvider(store.config()),
+      webOrigin: "https://example.test",
+      analytics,
+    });
+    const playActor = { ...actor, userId: play.userId, spaceId: play.spaceId };
+    const { accountId } = await billing.startStorePurchase(playActor);
+    store.buy("play-purchase", { accountId, trial: true });
+    await billing.verifyStorePurchase(playActor, "play-purchase");
+    await billing.syncStorePurchase("play-purchase");
+    store.update("play-purchase", { freeTrial: false });
+    await billing.syncStorePurchase("play-purchase");
+    await billing.syncStorePurchase("play-purchase");
+    const customer = (await billingAccountForOrganization(prisma, play.organizationId))!.customerId;
+    const terms = {
+      plan: "own_key",
+      tier: "standard",
+      interval: "month",
+      amountCents: BYOK_TIERS.standard.monthlyPriceCents,
+      billingCustomerId: customer,
+    };
+    expect(events.slice(before).filter((event) => event.name !== "model_credit_granted")).toEqual([
+      { name: "subscription_started", ...terms, trial: true },
+      { name: "subscription_first_paid", ...terms },
+      { name: "trial_ended", ...terms, converted: true, outcome: "paid" },
     ]);
   });
 });
