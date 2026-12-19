@@ -313,9 +313,27 @@ export function pageComments(
         },
       },
     });
-    const requestGrants = rows.flatMap(({ requests: [request] }) =>
-      request?.grantId ? [request.grantId] : [],
+    // A draft asked for several comments shows on each of them.
+    const shared = await tx.pageRevisionRequest.findMany({
+      where: { comment: { pageId }, commentIds: { hasSome: rows.map(({ id }) => id) } },
+      select: {
+        id: true,
+        status: true,
+        resultVersion: true,
+        grantId: true,
+        createdAt: true,
+        commentIds: true,
+      },
+    });
+    const latest = rows.map((row) =>
+      [...row.requests, ...shared.filter(({ commentIds }) => commentIds.includes(row.id))].reduce<
+        (typeof row.requests)[number] | undefined
+      >(
+        (newest, request) => (newest && newest.createdAt >= request.createdAt ? newest : request),
+        undefined,
+      ),
     );
+    const requestGrants = latest.flatMap((request) => (request?.grantId ? [request.grantId] : []));
     const active = new Set(
       (
         await tx.pageGrant.findMany({
@@ -326,31 +344,34 @@ export function pageComments(
     );
     const pendingCutoff = pageRevisionPendingCutoff();
     return {
-      items: rows.slice(0, LIST_SIZE).map(({ requests: [request], ...row }) => ({
-        id: row.id,
-        author: row.author?.name ?? null,
-        mine: row.authorId === actor.userId,
-        version: row.version,
-        section: row.section,
-        sectionOccurrence: row.sectionOccurrence ?? undefined,
-        body: row.body,
-        createdAt: row.createdAt.toISOString(),
-        resolvedAt: row.resolvedAt?.toISOString() ?? null,
-        revision: request
-          ? {
-              id: request.id,
-              status:
-                request.grantId &&
-                !active.has(request.grantId) &&
-                (request.status === "pending" || request.status === "ready")
-                  ? "cancelled"
-                  : request.status === "pending" && request.createdAt < pendingCutoff
-                    ? "failed"
-                    : PageRevisionStatus.parse(request.status),
-              resultVersion: request.resultVersion,
-            }
-          : null,
-      })),
+      items: rows.slice(0, LIST_SIZE).map(({ requests: _, ...row }, index) => {
+        const request = latest[index];
+        return {
+          id: row.id,
+          author: row.author?.name ?? null,
+          mine: row.authorId === actor.userId,
+          version: row.version,
+          section: row.section,
+          sectionOccurrence: row.sectionOccurrence ?? undefined,
+          body: row.body,
+          createdAt: row.createdAt.toISOString(),
+          resolvedAt: row.resolvedAt?.toISOString() ?? null,
+          revision: request
+            ? {
+                id: request.id,
+                status:
+                  request.grantId &&
+                  !active.has(request.grantId) &&
+                  (request.status === "pending" || request.status === "ready")
+                    ? "cancelled"
+                    : request.status === "pending" && request.createdAt < pendingCutoff
+                      ? "failed"
+                      : PageRevisionStatus.parse(request.status),
+                resultVersion: request.resultVersion,
+              }
+            : null,
+        };
+      }),
       nextCursor: rows.length > LIST_SIZE ? rows[LIST_SIZE - 1]!.id : null,
     };
   });
@@ -444,7 +465,10 @@ export async function resolvePageComment(
     });
     if (resolved) {
       await tx.pageRevisionRequest.updateMany({
-        where: { commentId, status: { in: ["pending", "ready"] } },
+        where: {
+          OR: [{ commentId }, { commentIds: { has: commentId } }],
+          status: { in: ["pending", "ready"] },
+        },
         data: { status: "cancelled", draftCode: null, draftSource: null },
       });
     }

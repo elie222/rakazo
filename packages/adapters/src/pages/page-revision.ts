@@ -51,6 +51,8 @@ const revisionKey = (id: string) => `page-revision:${id}`;
 
 const requestSelect = {
   id: true,
+  commentId: true,
+  commentIds: true,
   requesterId: true,
   consentSpaceId: true,
   createdAt: true,
@@ -115,6 +117,11 @@ export async function pageRevisionAuthorized(tx: Prisma.TransactionClient, row: 
 
 export const pageRevisionRequestSelect = requestSelect;
 
+/** The comments one draft answers: several when asked for all, otherwise its own. */
+export function pageRevisionCommentIds(row: { commentId: string; commentIds: string[] }) {
+  return row.commentIds.length ? row.commentIds : [row.commentId];
+}
+
 type Dependencies = {
   prisma: PrismaClient;
   jobs: JobPublisher;
@@ -158,7 +165,17 @@ export function createPageRevisions(deps: Dependencies) {
               where: { pageId_version: { pageId: page.id, version: comment.version } },
               select: { source: true },
             });
-            if (source && page.bot) {
+            const comments = await prisma.pageComment.findMany({
+              where: {
+                id: { in: pageRevisionCommentIds(row) },
+                pageId: page.id,
+                version: comment.version,
+                resolvedAt: null,
+              },
+              orderBy: [{ createdAt: "asc" }, { id: "asc" }],
+              select: { section: true, sectionOccurrence: true, body: true },
+            });
+            if (source && page.bot && comments.length) {
               const scope = { spaceId: page.spaceId, userId: page.userId, botId: page.bot.id };
               draft = await runAsTenant(scope, () =>
                 generateDraft(
@@ -166,7 +183,7 @@ export function createPageRevisions(deps: Dependencies) {
                   scope,
                   requestId,
                   source.source,
-                  comment,
+                  comments,
                   lease.signal,
                   (model) =>
                     runAsSystem(
@@ -274,7 +291,7 @@ async function generateDraft(
   scope: { spaceId: string; userId: string; botId: string },
   requestId: string,
   source: string,
-  comment: { section: string; sectionOccurrence: number | null; body: string },
+  comments: { section: string; sectionOccurrence: number | null; body: string }[],
   parentSignal: AbortSignal,
   authorized: (model: AgentRunRequest["model"]) => Promise<boolean>,
 ) {
@@ -299,7 +316,7 @@ async function generateDraft(
       runId: id,
       model,
       instructions: PAGE_REVISION_INSTRUCTIONS,
-      prompt: pageRevisionPrompt(source, comment.section, comment.body, comment.sectionOccurrence),
+      prompt: pageRevisionPrompt(source, comments),
       history: [],
       tools: [],
       allowSilentEmpty: true,

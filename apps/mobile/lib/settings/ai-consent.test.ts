@@ -69,7 +69,7 @@ describe("mobile AI consent prompt", () => {
     const pending = promptPageRevisionConsent(recipient);
     const shown = currentAlert();
     expect(shown.message).toBe(
-      "The page and selected comment are sent to draft a revision.\n\nTo turn this off, use Withdraw all permissions in Account → AI data sharing.",
+      "The page and the comments you ask about are sent to draft a revision.\n\nTo turn this off, use Withdraw all permissions in Account → AI data sharing.",
     );
     expect(shown.buttons.map((button) => button.text)).toEqual([t("Not now"), t("Allow")]);
     shown.buttons[0]?.onPress?.();
