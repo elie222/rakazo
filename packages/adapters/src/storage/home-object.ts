@@ -8,7 +8,7 @@ import { ByteReader, DEFAULT_HOME_ARCHIVE_LIMITS, packHome } from "./home-archiv
 import { compressHome, decodeHome } from "./home-blocks.js";
 import type { AgentHomeRecords, StoredHome } from "./home-records.js";
 import { createHomeKey } from "./home-records.js";
-import { HomeSaveConflictError } from "./home-versions.js";
+import { HomeSaveConflictError, homeVersionDay } from "./home-versions.js";
 
 export const HOMES_PREFIX = "homes/";
 
@@ -99,6 +99,11 @@ export async function reuseCheckpoint(
   previous: AsyncIterable<Uint8Array>,
   signal?: AbortSignal,
 ) {
+  // Pruning keeps the first revision of each UTC day. Give a new day its
+  // own recovery point without moving the date of an older one.
+  const history = await records.versions(homeKey);
+  const saved = history?.versions.find((v) => v.revision === stored.revision);
+  if (!saved || homeVersionDay(saved.savedAt) !== homeVersionDay(new Date())) return false;
   const reader = new ByteReader(previous, signal);
   const started = performance.now();
   let compared = 0;

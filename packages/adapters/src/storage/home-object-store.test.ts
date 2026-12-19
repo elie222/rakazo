@@ -425,6 +425,21 @@ describe("ObjectAgentHomeStore", () => {
     expect(await exported(await otherHost(), "bot-1")).toEqual({ file: "edit" });
   });
 
+  it("keeps the first save of a new UTC day even when its contents match an older revision", async () => {
+    const { root, storage, records, versions } = await setup();
+    const writer = new ObjectAgentHomeStore(root, storage, records, undefined, undefined, true);
+    const save = async (value: string) =>
+      writer.commit("bot-1", await staged({ file: value }), context);
+    const old = await save("same");
+    versions[0]!.savedAt = new Date(Date.now() - 8 * 86400000);
+    const today = await save("same");
+    expect(today).not.toBe(old);
+    expect(await save("same")).toBe(today);
+    await save("edit");
+    await save("another");
+    expect(versions.some((v) => v.revision === today)).toBe(true);
+  });
+
   it("rejects an unchanged checkpoint when another writer advances during verification", async () => {
     const { root, storage, records, otherHost } = await setup();
     const writer = new ObjectAgentHomeStore(root, storage, records, undefined, undefined, true);
