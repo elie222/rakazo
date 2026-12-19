@@ -28,7 +28,7 @@ import {
   withAbort,
 } from "@rakazo/core";
 import type { PrismaClient } from "@rakazo/db";
-import { IsolationError, listApprovalRules } from "@rakazo/db";
+import { IsolationError, listApprovalRules, usableMcpServerIn } from "@rakazo/db";
 import { getLogger } from "@rakazo/logging";
 import { pageLiveBindings } from "@rakazo/page-kit/compile";
 import { windowCounter } from "../http/window-counter.js";
@@ -92,6 +92,8 @@ type PageSourceDeps = {
   binding: (viewer: Viewer, input: PageSourceReadInput) => Promise<PageLiveBinding | null>;
   /** The connected apps the viewer may use in their own Space. */
   context: (viewer: Viewer) => Promise<Pick<AdapterContext, "connectedConnections">>;
+  /** Whether the viewer has any usable custom MCP server in their own Space. */
+  hasMcp?: (viewer: Viewer) => Promise<boolean>;
   /** The viewer's own approval rules. */
   rules: (viewer: Viewer) => Promise<ActionApprovalRule[]>;
 };
@@ -118,7 +120,10 @@ export function createPageSourceReader(
     const operationId = `page-source:${input.pageId}:${Date.now()}`;
     const signal = deadlineSignal(timeoutMs);
     const connected = await deps.context(viewer);
-    if (!connected.connectedConnections?.length) throw refuse("not_connected");
+    const hasConnected = Boolean(connected.connectedConnections?.length);
+    if (!hasConnected && !(binding.tool.startsWith("mcp__") && (await deps.hasMcp?.(viewer)))) {
+      throw refuse("not_connected");
+    }
     const ctx: AdapterContext = {
       operationId,
       traceId: operationId,
@@ -128,18 +133,9 @@ export function createPageSourceReader(
       ...connected,
     };
     const args = binding.args ?? {};
-    let tools: ConnectorTool[];
-    try {
-      tools = await withAbort(deps.connector.discoverTools(ctx), signal);
-    } catch {
-      throw refuse("failed");
-    }
     const call: ConnectorCall = { tool: binding.tool, args, executionId: operationId };
-    const tool = tools.find((candidate) => candidate.name === binding.tool);
-    let resolved: { call: ConnectorCall; tool: ConnectorTool } | undefined = tool
-      ? { call: { ...call, route: tool.route }, tool }
-      : undefined;
-    if (!resolved) {
+    let resolved: { call: ConnectorCall; tool: ConnectorTool } | undefined;
+    if (binding.tool.startsWith("mcp__")) {
       try {
         resolved = await withAbort(
           Promise.resolve(deps.connector.resolveCall?.(call, ctx)),
@@ -152,6 +148,30 @@ export function createPageSourceReader(
           reason: error instanceof Error ? error.name : "unknown",
         });
         throw refuse("failed");
+      }
+    } else {
+      let tools: ConnectorTool[];
+      try {
+        tools = await withAbort(deps.connector.discoverTools(ctx), signal);
+      } catch {
+        throw refuse("failed");
+      }
+      const tool = tools.find((candidate) => candidate.name === binding.tool);
+      resolved = tool ? { call: { ...call, route: tool.route }, tool } : undefined;
+      if (!resolved) {
+        try {
+          resolved = await withAbort(
+            Promise.resolve(deps.connector.resolveCall?.(call, ctx)),
+            signal,
+          );
+        } catch (error) {
+          getLogger().warn("page source lookup failed", {
+            "page.id": input.pageId,
+            "source.id": input.sourceId,
+            reason: error instanceof Error ? error.name : "unknown",
+          });
+          throw refuse("failed");
+        }
       }
     }
     if (!resolved) throw refuse("not_connected");
@@ -248,6 +268,10 @@ export function pageSourceReader(deps: { prisma: PrismaClient; connectors: Reade
       connector: deps.connectors,
       binding: storedPageBinding(deps.prisma),
       context: (viewer) => connectedContextFor(deps.prisma, viewer),
+      hasMcp: async (viewer) =>
+        (await deps.prisma.mcpServer.count({
+          where: { ...(await usableMcpServerIn(deps.prisma, viewer)), allBots: true },
+        })) > 0,
       rules: async (viewer) =>
         (await listApprovalRules(deps.prisma, viewer)) as ActionApprovalRule[],
     });
