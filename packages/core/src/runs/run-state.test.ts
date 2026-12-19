@@ -21,6 +21,7 @@ import {
   WAITING_ON_USER_RUN_STATUSES,
   WORKING_RUN_STATUSES,
   workingRoutineName,
+  workingRunPerBot,
 } from "./run-state.js";
 
 describe("run state machine", () => {
@@ -62,6 +63,19 @@ describe("run state machine", () => {
     expect(isRunWorking("running")).toBe(true);
     expect(isRunWorking("idle")).toBe(false);
     expect(isRunWorking(undefined)).toBe(false);
+  });
+
+  it("lists each working bot once, even behind its own newer question", () => {
+    const run = (id: string, botId: string, status: string) => ({ id, botId, status });
+    expect(
+      workingRunPerBot([
+        run("question", "bot-1", "waiting_input"),
+        run("queued", "bot-2", "queued"),
+        run("working", "bot-1", "running"),
+        run("queued-too", "bot-2", "queued"),
+        run("takeover", "bot-3", "waiting_takeover"),
+      ]).map(({ id }) => id),
+    ).toEqual(["queued", "working"]);
   });
 
   it("names the routine only when it is the one run in progress for one bot", () => {
