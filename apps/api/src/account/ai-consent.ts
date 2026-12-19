@@ -1,12 +1,12 @@
 import { createHash } from "node:crypto";
 import {
   aiRecipient,
-  cloudAgentForActor,
   cloudAgentsEnabled,
   cloudAgentsForActor,
   findEffectiveMemoryProvider,
-  imageConnectionProvider,
   modelAiRecipient,
+  OPENAI_COMPATIBLE_VOICE_PROVIDER_ID,
+  ORGANIZATION_MODEL_CONNECTION_PREFIX,
   resolveMemberMainModel,
   selectConfiguredModel,
 } from "@rakazo/adapters";
@@ -242,9 +242,6 @@ export async function aiConsentStatus(
       }),
     );
     selected.push(...roleModels.filter((model) => model !== null));
-    // Pictures a bot edits go to the image connection's service, which no chat purpose names.
-    const imageProvider = await imageConnectionProvider(deps.prisma, actor);
-    if (imageProvider) add(aiRecipient({ provider: imageProvider, use: "model" }), true);
     if (deps.env.teamChatJudgeProvider && deps.env.teamChatJudgeModel) {
       selected.push({
         provider: deps.env.teamChatJudgeProvider,
@@ -271,40 +268,44 @@ export async function aiConsentStatus(
       models.set(key, { ...model, provider: model.provider, optional });
     }
     for (const model of models.values()) {
+      // Connecting a service yourself is consent; an organization's connection is not yours.
+      if (model.credential && !model.connectionId?.startsWith(ORGANIZATION_MODEL_CONNECTION_PREFIX))
+        continue;
       add(
         await modelAiRecipient({ prisma: deps.prisma, secretStore: deps.secrets }, actor, model),
         model.optional,
       );
     }
   }
-  if (uses.includes("voice") && !voices.some((voice) => voice.isDefault)) {
+  const personalVoice = voices.find((voice) => voice.isDefault)?.credential;
+  // A personal connection already covers audio. Live still needs the recipient
+  // to scope the separate desktop approval for sharing and controlling windows.
+  if (query.liveVoice && personalVoice) {
+    const { provider } = personalVoice;
+    const server = await voiceCredentialServer(deps, actor, personalVoice);
+    if (provider !== OPENAI_COMPATIBLE_VOICE_PROVIDER_ID || server?.endpoint) {
+      const recipient = aiRecipient({ provider, use: "voice", baseUrl: server?.endpoint });
+      if (recipient) recipients.set(recipient.key, { ...recipient, allowed: true });
+    }
+  }
+  if (uses.includes("voice") && !personalVoice) {
     const included = await includedVoice(deps, actor, query.settingsScope);
-    if (included)
+    if (included) {
       for (const recipient of deploymentVoiceRecipients(included.deployment, {
         synthesize: included.synthesize && !transcribeOnly,
         transcribe: included.transcribe && !synthesizeOnly,
       }))
         add(recipient);
-  }
-  for (const voice of voices) {
-    // A self-hosted server is disclosed by its own origin, like a custom model endpoint.
-    const server = await voiceCredentialServer(deps, actor, voice.credential);
-    const baseUrl = transcribeOnly ? server?.sttEndpoint || server?.endpoint : server?.endpoint;
-    add(
-      aiRecipient({
-        provider: voice.credential.provider,
-        use: "voice",
-        baseUrl,
-      }),
-    );
-    if (!query.voiceOperation && server?.sttEndpoint) {
-      add(
-        aiRecipient({
-          provider: voice.credential.provider,
-          use: "voice",
-          baseUrl: server.sttEndpoint,
-        }),
-      );
+      if (
+        included.synthesize &&
+        included.transcribe &&
+        (!query.uses || query.liveVoice) &&
+        !query.voiceOperation
+      ) {
+        for (const backup of included.deployment.liveFallbacks ?? []) {
+          add(aiRecipient({ provider: backup.provider, use: "voice" }), true);
+        }
+      }
     }
   }
   if (memory)
@@ -315,22 +316,29 @@ export async function aiConsentStatus(
         baseUrl: memory.settings.baseUrl,
       }),
     );
-  // Each target agent's own connection and the deployment's, which takes over once that one
-  // stops answering; without a target, every one any agent may use, so allowing what a
-  // targeted check showed always finds it.
+  // Existing agents can send follow-ups to any authorized environment, even when
+  // another connection handles new launches. The deployment is also a fallback.
   const owner = { spaceId: actor.spaceId, userId: actor.userId };
   const cloudAgents = !uses.includes("model")
     ? []
     : botIds
       ? [
-          ...(await Promise.all(
-            botIds.map((botId) => cloudAgentForActor(deps, { ...owner, botIds: [botId] })),
-          )),
+          ...(
+            await Promise.all(
+              botIds.map((botId) =>
+                cloudAgentsForActor(
+                  { userCloudAgents: deps.userCloudAgents },
+                  { ...owner, botIds: [botId] },
+                ),
+              ),
+            )
+          ).flat(),
           cloudAgentsEnabled(deps.cloudAgent, actor.spaceId) ? deps.cloudAgent : null,
         ]
       : await cloudAgentsForActor(deps, owner);
   for (const cloudAgent of cloudAgents) {
-    if (!cloudAgent || cloudAgent.provider.describe().capabilities.offline) continue;
+    if (!cloudAgent || cloudAgent.personal || cloudAgent.provider.describe().capabilities.offline)
+      continue;
     add(
       aiRecipient({
         provider: cloudAgent.provider.describe().id,
@@ -362,12 +370,14 @@ export async function allowAiConsent(
     keys: string[];
     settingsScope?: SettingsScope;
     pageId?: string;
+    routineId?: string;
   },
 ) {
   // Checked against the same settings copy the member reviewed.
   const current = await aiConsentStatus(deps, actor, {
     settingsScope: input.settingsScope,
     pageId: input.pageId,
+    routineId: input.routineId,
   });
   const known = new Set(current.recipients.map((recipient) => recipient.key));
   if (

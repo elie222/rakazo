@@ -1202,7 +1202,11 @@ export async function runTrial(
           progress: observed
             .filter((event) => event.type === "thread.progress")
             .map((event) => event.payload),
-          notifications: structuredClone(notifications.sent.slice(notificationOffset)),
+          notifications: structuredClone(
+            notifications.sent
+              .slice(notificationOffset)
+              .map(({ alertPublishedAt: _, skipPhonePush: _skip, ...message }) => message),
+          ),
           calls: structuredClone(services.calls),
           observedCompletion:
             !realtime.failed && observed.some((event) => event.type === "run.completed"),

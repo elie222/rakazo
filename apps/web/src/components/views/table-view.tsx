@@ -2,7 +2,7 @@ import { Trans, useLingui } from "@lingui/react/macro";
 import type { CollectionField, CollectionRecord } from "@rakazo/contracts";
 import {
   Empty,
-  EmptyDescription,
+  EmptyContent,
   EmptyHeader,
   EmptyMedia,
   EmptyTitle,
@@ -14,16 +14,21 @@ import {
   TableRow,
 } from "@rakazo/ui-web";
 import { Table2 } from "lucide-react";
+import type { ReactNode } from "react";
 import { collectionRecordTitle, formatFieldValue } from "./record-format";
 
 export function CollectionTableView({
   fields,
   records,
   onSelectRecord,
+  filtered = false,
+  emptyAction,
 }: {
   fields: readonly CollectionField[];
   records: readonly CollectionRecord[];
   onSelectRecord: (record: CollectionRecord) => void;
+  filtered?: boolean;
+  emptyAction?: ReactNode;
 }) {
   const { t } = useLingui();
   const visibleFields = fields.filter((field) => field.type !== "relation");
@@ -39,12 +44,14 @@ export function CollectionTableView({
             <Table2 aria-hidden="true" />
           </EmptyMedia>
           <EmptyTitle>
-            <Trans>No records yet</Trans>
+            {filtered ? <Trans>No matching records</Trans> : <Trans>No records yet</Trans>}
           </EmptyTitle>
-          <EmptyDescription>
-            <Trans>Add a record to start filling this collection.</Trans>
-          </EmptyDescription>
         </EmptyHeader>
+        {emptyAction ? (
+          <EmptyContent className="flex-row flex-wrap justify-center gap-2">
+            {emptyAction}
+          </EmptyContent>
+        ) : null}
       </Empty>
     );
   }
@@ -71,7 +78,7 @@ export function CollectionTableView({
         </TableHeader>
         <TableBody>
           {records.map((record) => {
-            const title = collectionRecordTitle(fields, record);
+            const title = collectionRecordTitle(fields, record, t`Untitled`);
             return (
               <TableRow
                 key={record.id}
@@ -86,7 +93,7 @@ export function CollectionTableView({
                     key={field.id}
                     className="max-w-xs truncate px-4 py-2.5 text-muted-foreground"
                   >
-                    {formatFieldValue(field, record.values[field.id])}
+                    {formatFieldValue(field, record.values[field.id], t`Yes`, t`No`)}
                   </TableCell>
                 ))}
                 {hasDatedRecords ? (

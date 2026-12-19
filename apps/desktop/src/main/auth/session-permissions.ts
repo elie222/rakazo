@@ -10,9 +10,14 @@ type AppPermissionTarget = {
 export function installSessionPermissions(
   targetSession: Session,
   getApp: () => AppPermissionTarget | null,
+  notificationTarget?: (origin: string) => AppPermissionTarget | null,
+  microphoneTarget?: () => AppPermissionTarget | null,
 ) {
-  function currentApp() {
-    const app = getApp();
+  function currentApp(permission: string, requestUrl: string, contents: WebContents | null) {
+    const panel = permission === "media" ? microphoneTarget?.() : null;
+    const app =
+      (permission === "notifications" ? notificationTarget?.(requestUrl) : null) ??
+      (panel && panel.webContents === contents ? panel : getApp());
     if (!app || app.webContents.isDestroyed() || app.webContents.session !== targetSession) {
       return null;
     }
@@ -22,7 +27,7 @@ export function installSessionPermissions(
   }
 
   targetSession.setPermissionRequestHandler((contents, permission, callback, details) => {
-    const app = currentApp();
+    const app = currentApp(permission, details.requestingUrl, contents);
     if (
       !app ||
       contents !== app.webContents ||
@@ -44,11 +49,16 @@ export function installSessionPermissions(
       );
       return;
     }
-    callback(permission === "notifications" || permission === "clipboard-sanitized-write");
+    // Fullscreen is only requested here; the check handler never sees it.
+    callback(
+      permission === "notifications" ||
+        permission === "clipboard-sanitized-write" ||
+        permission === "fullscreen",
+    );
   });
 
   targetSession.setPermissionCheckHandler((contents, permission, requestingOrigin, details) => {
-    const app = currentApp();
+    const app = currentApp(permission, requestingOrigin, contents);
     if (!app || httpOrigin(requestingOrigin) !== app.origin) return false;
     if (
       (details.embeddingOrigin !== undefined &&

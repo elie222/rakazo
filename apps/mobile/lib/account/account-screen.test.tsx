@@ -1,7 +1,11 @@
 // @vitest-environment jsdom
 
+import "../bots/avatar-animation.test-support";
+import "../composer/composer-disk.test-support";
 import type { AccountSecurity } from "@rakazo/contracts";
 import { deferred, flush } from "@rakazo/core/test-async";
+import { avatarSetRequest } from "@rakazo/i18n/avatar-set-request";
+import { tokensForAppearance } from "@rakazo/ui-tokens";
 import { notifyManager } from "@tanstack/react-query";
 import * as SecureStore from "expo-secure-store";
 import type { ReactNode } from "react";
@@ -15,9 +19,10 @@ import General from "../../app/(settings)/general";
 import Labs from "../../app/(settings)/labs";
 import Profile from "../../app/(settings)/profile";
 import type * as Api from "../api/api";
-import { rpc } from "../api/api";
+import { rpc, setSelectedSpace } from "../api/api";
 import type * as ApiServer from "../api/api-server";
 import { recordSavedServer, removeSavedServer } from "../api/saved-servers";
+import { loadParkedAccounts } from "../api/server-sessions";
 import type * as Session from "../api/session";
 import { currentSessionGeneration } from "../api/session";
 import type * as ApiAuth from "../auth/api-auth";
@@ -29,8 +34,14 @@ import {
 } from "../auth/api-auth";
 import { replaceWithSignIn } from "../auth/auth-routing";
 import { endCallBeforeSessionEnd } from "../calls/call-session";
+import { failing, files } from "../composer/composer-disk.test-support";
+import {
+  composerDraftScope,
+  readComposerDraft,
+  writeComposerDraft,
+} from "../composer/composer-draft";
 import { setResponseStreamingPreference } from "../preferences/response-streaming";
-import { accountRpcQuery, queryClient } from "../query/query";
+import { accountRpcQuery, queryClient, rpcQuery } from "../query/query";
 import { registerSettingsSheet } from "../settings/settings-sheet";
 import type * as ThreadFeedback from "../thread/send/thread-feedback";
 import { hasUnsentSends } from "../thread/send/thread-feedback";
@@ -57,15 +68,18 @@ const { element, account } = vi.hoisted(() => ({
       string,
       unknown
     >,
+    copy: vi.fn(async () => true),
     push: vi.fn(),
     dismissTo: vi.fn(),
     focused: true,
     saveApiBase: vi.fn(),
+    switchAccount: vi.fn(async (..._args: unknown[]) => ({ ok: true }) as const),
     approvals: { mode: "ask", enabled: false, skipApprovals: false, checkerAvailable: true },
     rules: [] as { id: string }[],
     messaging: { enabled: true },
     plans: [] as unknown[],
     billing: {} as Record<string, unknown>,
+    usage: {} as Record<string, unknown>,
   },
 }));
 
@@ -80,6 +94,7 @@ vi.mock("../thread/send/thread-feedback", async (importOriginal) => ({
 vi.mock("../../components/composer/composer-keyboard", () => ({
   supportsComposerHardwareEnter: false,
 }));
+vi.mock("expo-clipboard", () => ({ setStringAsync: account.copy }));
 vi.mock("expo-notifications", () => ({
   getPermissionsAsync: vi.fn(async () => ({ status: "granted" })),
 }));
@@ -119,23 +134,28 @@ vi.mock("react-native", () => ({
     }),
   View: element("div"),
 }));
+type MenuAction = {
+  id: string;
+  title: string;
+  state?: string;
+  attributes?: { disabled?: boolean };
+  subactions?: MenuAction[];
+};
 vi.mock("@expo/ui/community/menu", () => ({
   MenuView: ({
+    title,
     children,
     actions,
     onPressAction,
   }: {
+    title?: string;
     children?: ReactNode;
-    actions: Array<{
-      id: string;
-      title: string;
-      subactions?: Array<{ id: string; title: string }>;
-    }>;
+    actions: MenuAction[];
     onPressAction: (event: { nativeEvent: { event: string } }) => void;
   }) =>
     createElement(
       "div",
-      null,
+      { "aria-label": title },
       children,
       actions
         .flatMap((action) => action.subactions ?? [action])
@@ -146,6 +166,8 @@ vi.mock("@expo/ui/community/menu", () => ({
               key: action.id,
               type: "button",
               "data-menu-action": action.id,
+              "data-state": action.state,
+              disabled: action.attributes?.disabled,
               onClick: () => onPressAction({ nativeEvent: { event: action.id } }),
             },
             action.title,
@@ -278,27 +300,32 @@ vi.mock("../api/api-server", async (importOriginal) => {
     ...original,
     saveApiBase: (...args: Parameters<typeof ApiServer.saveApiBase>) =>
       account.saveApiBase(...args),
+    switchAccount: (...args: Parameters<typeof ApiServer.switchAccount>) =>
+      account.switchAccount(...args),
   };
 });
 vi.mock("../api/api", async (importOriginal) => ({
   ...(await importOriginal<typeof Api>()),
   currentApiBase: () => "http://127.0.0.1:3100",
   rpc: vi.fn(async (method: string) =>
-    method === "me"
-      ? account.me
-      : method === "autoReview/get"
-        ? account.approvals
-        : method === "approvalRules/list"
-          ? account.rules
-          : method === "messaging/status"
-            ? account.messaging
-            : method === "usage/limits"
-              ? account.plans
-              : method === "billing/status"
-                ? account.billing
-                : {},
+    method === "botAvatars/generation"
+      ? { available: true }
+      : method === "me"
+        ? account.me
+        : method === "autoReview/get"
+          ? account.approvals
+          : method === "approvalRules/list"
+            ? account.rules
+            : method === "messaging/status"
+              ? account.messaging
+              : method === "usage/limits"
+                ? account.plans
+                : method === "billing/status"
+                  ? account.billing
+                  : method === "usage/summary"
+                    ? account.usage
+                    : {},
   ),
-  selectedSpaceId: () => "space-1",
   captureApiRequestContext: async (spaceId: string | null = "space-1") => ({
     apiBase: "http://127.0.0.1:3100",
     sessionGeneration: currentSessionGeneration(),
@@ -381,7 +408,7 @@ vi.mock("../notifications/live-notifications", () => ({
 const { styles } = vi.hoisted(() => ({ styles: new Proxy({}, { get: () => ({}) }) }));
 vi.mock("../native/native", () => ({
   native: new Proxy({}, { get: () => "#000" }),
-  useMobileTokens: () => ({}),
+  useMobileTokens: () => tokensForAppearance("light"),
   useResolvedAppearance: () => "light",
   useThemedStyles: () => styles,
 }));
@@ -421,7 +448,6 @@ vi.mock("../settings/trusted-link-sites", () => ({
   removeTrustedLinkSite: trusted.remove,
   useTrustedLinkSites: () => trusted.sites,
 }));
-vi.mock("../api/user-error", () => ({ errorText: (_: unknown, fallback: string) => fallback }));
 
 function security(overrides: Partial<AccountSecurity> = {}): AccountSecurity {
   return {
@@ -441,6 +467,7 @@ let container: HTMLDivElement | undefined;
 notifyManager.setScheduler((callback) => callback());
 
 beforeEach(() => {
+  setSelectedSpace("space-1");
   vi.clearAllMocks();
   queryClient.clear();
   account.me = {
@@ -454,6 +481,7 @@ beforeEach(() => {
   account.messaging = { enabled: true };
   account.plans = [];
   account.billing = {};
+  account.usage = {};
   haptics.enabled = true;
   storeUpdate.available = false;
   storeReview.url = null;
@@ -470,6 +498,22 @@ afterEach(() => {
   container = undefined;
   vi.useRealTimers();
   vi.unstubAllGlobals();
+});
+
+it("copies a standalone admin command only after the operator chooses Copy", async () => {
+  account.me.serverAdminSetup = {
+    role: "unconfigured",
+    standalone: true,
+    needsVerification: false,
+  };
+  const { press } = await renderAccount(General);
+  await press("No server admin configured");
+  expect(account.copy).not.toHaveBeenCalled();
+  const buttons = vi.mocked(Alert.alert).mock.lastCall?.[2];
+  await act(async () => buttons?.find((button) => button.text === "Copy command")?.onPress?.());
+  expect(account.copy).toHaveBeenCalledWith(
+    "sh /run/rakazo-secrets/start node dist/cli/admin.js server-admin grant 'tester@example.test'",
+  );
 });
 
 it("keeps bot style visible when the account has no saved style", async () => {
@@ -526,53 +570,196 @@ function holdPreferenceSave() {
   return { saving, reads };
 }
 
-function botStyleButton(screen: HTMLElement, label: string) {
-  const picker = screen.querySelector('[aria-label="Bot style"]')!;
-  return Array.from(picker.querySelectorAll("button")).find((node) => node.textContent === label)!;
+function botStyleButton(screen: HTMLElement, key = "organic") {
+  return screen.querySelector<HTMLButtonElement>(
+    `[aria-label="Bot style"] [data-menu-action="choice:${key}"]`,
+  )!;
 }
+
+it("rechecks Custom when the selected Space changes with General open", async () => {
+  const { screen } = await renderAccount(General);
+  expect(botStyleButton(screen, "custom")).not.toBeNull();
+  vi.mocked(rpc).mockResolvedValueOnce({ available: true, canCreateDesigner: false } as never);
+  await act(async () => {
+    setSelectedSpace("space-2");
+    await flush();
+  });
+  expect(botStyleButton(screen, "custom")).toBeNull();
+});
+
+it.each([{ available: false }, { available: true, canCreateDesigner: false }])(
+  "removes Custom when generation or bot creation is unavailable (%j)",
+  async (generation) => {
+    const { screen } = await renderAccount(General);
+    expect(botStyleButton(screen, "custom")).not.toBeNull();
+    await act(async () => {
+      queryClient.setQueryData(rpcQuery("botAvatars/generation").queryKey, generation);
+    });
+    expect(botStyleButton(screen, "custom")).toBeNull();
+    expect(botStyleButton(screen)).not.toBeNull();
+  },
+);
+
+it("sends a fresh request after reopening while the previous connection is still pending", async () => {
+  const { screen } = await renderAccount(General);
+  const previous = deferred<unknown>();
+  vi.mocked(rpc).mockImplementationOnce(async () => previous.promise as never);
+  await act(async () => botStyleButton(screen, "custom").click());
+  await act(async () => root?.render(null));
+  await act(async () => root?.render(<General />));
+  await act(flush);
+  const bot = { id: "designer", threadId: "reconnected" };
+  vi.mocked(rpc).mockResolvedValueOnce(bot as never);
+  await act(async () => botStyleButton(screen, "custom").click());
+  await act(flush);
+  const scope = composerDraftScope("user-1", bot.id, undefined, bot.threadId)!;
+  expect(readComposerDraft(scope).text).toBe(avatarSetRequest.message);
+  writeComposerDraft(scope, "My edits", []);
+  await act(async () => previous.resolve(bot));
+  await act(flush);
+  expect(readComposerDraft(scope).text).toBe("My edits");
+});
+
+it("retries the same designer when a closed picker succeeds and the current attempt fails", async () => {
+  const { screen } = await renderAccount(General);
+  const previous = deferred<unknown>();
+  const current = deferred<unknown>();
+  const bot = { id: "designer", threadId: "overlap" };
+  vi.mocked(rpc).mockImplementationOnce(async () => previous.promise as never);
+  await act(async () => botStyleButton(screen, "custom").click());
+  await act(async () => root?.render(null));
+  await act(async () => root?.render(<General />));
+  await act(flush);
+  vi.mocked(rpc).mockImplementationOnce(async () => current.promise as never);
+  await act(async () => botStyleButton(screen, "custom").click());
+  await act(async () => previous.resolve(bot));
+  await act(flush);
+  const reason = "Not enough media balance left this month for this image.";
+  await act(async () => current.reject(new Error(reason)));
+  await act(flush);
+  expect(Alert.alert).toHaveBeenCalledWith(reason);
+  vi.mocked(rpc).mockResolvedValueOnce(bot as never);
+  await act(async () => botStyleButton(screen, "custom").click());
+  await act(flush);
+  const requests = vi
+    .mocked(rpc)
+    .mock.calls.filter(([method]) => method === "botAvatars/createDesigner");
+  expect(requests).toHaveLength(3);
+  expect(requests[2]?.[1]).toEqual(requests[0]?.[1]);
+});
+
+it("keeps a lost designer request scoped to its Space across picker visits", async () => {
+  const { screen } = await renderAccount(General);
+  for (const [attempt, id] of ["space-1", "space-2", "space-1"].entries()) {
+    await act(async () => setSelectedSpace(id));
+    await act(flush);
+    if (attempt === 0) vi.mocked(rpc).mockRejectedValueOnce(new Error("offline"));
+    else vi.mocked(rpc).mockResolvedValueOnce({ id: "designer", threadId: id } as never);
+    await act(async () => botStyleButton(screen, "custom").click());
+    await act(async () => root?.render(null));
+    await act(async () => root?.render(<General />));
+    await act(flush);
+  }
+  const calls = vi
+    .mocked(rpc)
+    .mock.calls.filter(([method]) => method === "botAvatars/createDesigner");
+  expect(calls).toHaveLength(3);
+  expect(calls[1]?.[1]).not.toEqual(calls[0]?.[1]);
+  expect(calls[2]?.[1]).toEqual(calls[0]?.[1]);
+});
+
+it.each(["open", "blurred", "closed", "storage unavailable", "edited from roster"])(
+  "keeps the designer draft when General is %s",
+  async (state) => {
+    const { screen } = await renderAccount(General);
+    const created = deferred<unknown>();
+    vi.mocked(rpc).mockImplementationOnce(async () => created.promise as never);
+    const close = vi.fn();
+    const unregister = registerSettingsSheet(close);
+    try {
+      await act(async () => botStyleButton(screen, "custom").click());
+      expect(rpc).toHaveBeenCalledWith(
+        "botAvatars/createDesigner",
+        { requestId: expect.any(String) },
+        expect.anything(),
+      );
+      if (state === "closed") {
+        act(() => root?.unmount());
+        root = undefined;
+      }
+      if (state === "blurred") account.focused = false;
+      if (state === "storage unavailable") {
+        files.clear();
+        failing.create = true;
+      }
+      const threadId = `thread-${state}`;
+      const scope = composerDraftScope("user-1", "designer", undefined, threadId)!;
+      const edited = state === "edited from roster";
+      if (edited) writeComposerDraft(scope, "My own request", []);
+      await act(async () => created.resolve({ id: "designer", threadId }));
+      await act(flush);
+      expect(readComposerDraft(scope).text).toBe(
+        edited ? "My own request" : avatarSetRequest.message,
+      );
+      if (state === "storage unavailable") {
+        expect(Alert.alert).toHaveBeenCalled();
+        expect(readComposerDraft({ ...scope, userId: "other" }).text).toBe("");
+        writeComposerDraft(scope, "", []);
+        expect(readComposerDraft(scope).text).toBe("");
+      }
+      if (state === "open" || state === "storage unavailable" || edited) {
+        expect(close).toHaveBeenCalledBefore(account.push);
+        expect(account.push).toHaveBeenCalledWith({
+          pathname: "/thread",
+          params: { botId: "designer", threadId },
+        });
+      } else {
+        expect(close).not.toHaveBeenCalled();
+        expect(account.push).not.toHaveBeenCalled();
+      }
+    } finally {
+      failing.create = false;
+      account.focused = true;
+      unregister();
+    }
+  },
+);
 
 it("saves an Original choice even when the saved style is absent", async () => {
   const { screen } = await renderAccount(General);
-  const original = () => botStyleButton(screen, "Original");
-  expect(original().getAttribute("aria-pressed")).toBe("false");
+
   const { saving, reads } = holdPreferenceSave();
   const before = reads();
-  await act(async () => original().click());
+  await act(async () => botStyleButton(screen).click());
   expect(rpc).toHaveBeenCalledWith(
     "preferences/update",
     { botAvatarSet: "organic" },
     expect.anything(),
   );
-  expect(original().getAttribute("aria-pressed")).toBe("true");
-  expect(
-    screen.querySelector('[aria-label="Bot style"][data-disabled]')?.getAttribute("data-disabled"),
-  ).toBe("true");
+  expect(botStyleButton(screen).dataset.state).toBe("on");
+  expect(String(botStyleButton(screen).disabled)).toBe("true");
   account.me = { ...account.me, botAvatarSet: "organic" };
   await act(async () => saving.resolve({}));
   await act(flush);
   expect(reads()).toBe(before + 1);
-  expect(original().getAttribute("aria-pressed")).toBe("true");
-  expect(
-    screen.querySelector('[aria-label="Bot style"][data-disabled]')?.getAttribute("data-disabled"),
-  ).toBe("false");
+  expect(botStyleButton(screen).dataset.state).toBe("on");
+  expect(String(botStyleButton(screen).disabled)).toBe("false");
 });
 
 it("puts the bot style back and releases it when the save fails", async () => {
   account.me = { ...account.me, botAvatarSet: "rakazo" };
   const { screen } = await renderAccount(General);
   const { saving } = holdPreferenceSave();
-  await act(async () => botStyleButton(screen, "Original").click());
-  await act(async () => botStyleButton(screen, "Rakazo").click());
+  await act(async () => botStyleButton(screen).click());
+  await act(async () => botStyleButton(screen).click());
   expect(
     vi.mocked(rpc).mock.calls.filter(([method]) => method === "preferences/update"),
   ).toHaveLength(1);
   await act(async () => saving.reject(new Error("offline")));
   await act(flush);
   expect(Alert.alert).toHaveBeenCalledWith("Couldn't update bot style");
-  expect(botStyleButton(screen, "Rakazo").getAttribute("aria-pressed")).toBe("true");
-  expect(
-    screen.querySelector('[aria-label="Bot style"][data-disabled]')?.getAttribute("data-disabled"),
-  ).toBe("false");
+  expect(botStyleButton(screen, "rakazo").dataset.state).toBe("on");
+  expect(String(botStyleButton(screen).disabled)).toBe("false");
 });
 
 async function renderAccount(Screen: () => ReactNode = Account) {
@@ -639,6 +826,33 @@ it("navigates to sign-in while a silent server still owes the sign-out delivery"
     expect(JSON.parse(store.get("rakazo.pending_sign_out") ?? "[]")).toHaveLength(1);
   } finally {
     vi.useRealTimers();
+  }
+});
+
+it("switches to another signed-in account with one tap on its row", async () => {
+  const other = {
+    apiBase: "http://127.0.0.1:3100",
+    userId: "user-2",
+    email: "work@example.test",
+    headers: {},
+    leftAt: 1,
+  };
+  vi.mocked(SecureStore.getItemAsync).mockImplementation(async (key) =>
+    key === "rakazo.parked_accounts" ? JSON.stringify([other]) : null,
+  );
+  await loadParkedAccounts();
+  try {
+    const view = await renderAccount();
+    await view.press("work@example.test");
+    await act(flush);
+    expect(account.switchAccount).toHaveBeenCalledWith(
+      expect.objectContaining({ apiBase: other.apiBase }),
+      "user-2",
+    );
+    expect(account.dismissTo).toHaveBeenCalledWith("/");
+  } finally {
+    vi.mocked(SecureStore.getItemAsync).mockReset();
+    await loadParkedAccounts();
   }
 });
 
@@ -795,7 +1009,7 @@ it("asks for the current password, shows a failed delete, and signs out after a 
   await view.type("Current password", "hunter2");
   await view.press("Delete");
   expect(deleteAccount).toHaveBeenCalledWith("hunter2");
-  expect(view.alert()).toBe("Could not delete account");
+  expect(view.alert()).toBe("wrong password");
   expect(replaceWithSignIn).not.toHaveBeenCalled();
 
   await view.type("Current password", "correct horse");
@@ -913,10 +1127,6 @@ it.each([false, true])(
         (row) => row.textContent,
       );
       const links = [
-        "Integrations",
-        "Skills",
-        "Artifacts",
-        "Pages shared with you",
         "General",
         "Models",
         "Approvals",
@@ -926,10 +1136,20 @@ it.each([false, true])(
         "Memory",
         "Voice",
         "Messaging",
+        "Integrations",
+        "Skills",
+        "Bot templates",
+        "Artifacts",
+        "Pages shared with you",
+      ];
+      expect(titles).toEqual([
+        "tester@example.test",
+        ...links,
+        "Usage",
         "Labs",
         "Changelog",
-      ];
-      expect(titles).toEqual(["tester@example.test", "Usage", ...links]);
+        "Send feedback",
+      ]);
       const artifacts = view.button("Artifacts")!;
       expect(artifacts.getAttribute("role")).toBe("button");
       expect(artifacts.dataset.chevron).toBe("right");
@@ -1055,12 +1275,12 @@ it("shows the Board shortcut only to accounts that turned it on in Labs", async 
   account.me = { ...account.me, labs: [] };
   const off = await renderAccount();
   expect(titles(off)).toContain("Labs");
-  expect(titles(off)).not.toContain("Board");
+  expect(titles(off)).not.toContain("Tasks");
   act(() => root?.unmount());
 
   account.me = { ...account.me, labs: ["mail", "calendar", "board", "collections"] };
   const on = titles(await renderAccount());
-  expect(on).toEqual(expect.arrayContaining(["Mail", "Calendar", "Board", "CRM"]));
+  expect(on).toEqual(expect.arrayContaining(["Mail", "Calendar", "Tasks", "CRM"]));
   expect(on).not.toContain("mail");
   expect(on).not.toContain("calendar");
   expect(on).not.toContain("collections");
@@ -1073,7 +1293,7 @@ it.each([{ available: [] }, { available: ["future_lab"] }])(
     const view = await renderAccount();
     const titles = Array.from(view.screen.querySelectorAll("[data-row]"), (row) => row.textContent);
     expect(titles).not.toContain("Labs");
-    expect(titles).toContain("Board");
+    expect(titles).toContain("Tasks");
   },
 );
 
@@ -1083,14 +1303,14 @@ it("shows known Labs switches when the server advertises a newer feature", async
   const labels = Array.from(view.screen.querySelectorAll('[role="switch"]'), (control) =>
     control.getAttribute("aria-label"),
   );
-  expect(labels).toEqual(["Board"]);
+  expect(labels).toEqual(["Tasks"]);
 });
 
 it("holds a Labs switch while it saves, then reads the account again", async () => {
   account.me = { ...account.me, labs: [] };
   const view = await renderAccount(Labs);
   const board = () =>
-    view.screen.querySelector<HTMLButtonElement>('[role="switch"][aria-label="Board"]')!;
+    view.screen.querySelector<HTMLButtonElement>('[role="switch"][aria-label="Tasks"]')!;
   expect(board().getAttribute("aria-checked")).toBe("false");
 
   const { saving, reads } = holdPreferenceSave();
@@ -1115,7 +1335,7 @@ it("turns a Labs switch back and releases it when the save fails", async () => {
   account.me = { ...account.me, labs: ["board"] };
   const view = await renderAccount(Labs);
   const board = () =>
-    view.screen.querySelector<HTMLButtonElement>('[role="switch"][aria-label="Board"]')!;
+    view.screen.querySelector<HTMLButtonElement>('[role="switch"][aria-label="Tasks"]')!;
   const { saving } = holdPreferenceSave();
   await act(async () => board().click());
   expect(rpc).toHaveBeenLastCalledWith(
@@ -1128,7 +1348,7 @@ it("turns a Labs switch back and releases it when the save fails", async () => {
   await act(flush);
   expect(board().getAttribute("aria-checked")).toBe("true");
   expect(board().disabled).toBe(false);
-  expect(Alert.alert).toHaveBeenCalledWith("Labs", "Could not save");
+  expect(Alert.alert).toHaveBeenCalledWith("Labs", "offline");
 });
 
 it("starts one sign-out when Sign out is tapped again while the warning is open", async () => {
@@ -1217,6 +1437,18 @@ it("shows subscription allowances and credits only for members who have them", a
   expect(titles).toContain("Allowance unavailable right now.");
   expect(view.button("Session")!.dataset.value).toBe("62% left");
   expect(view.button("Credits")!.dataset.value).toBe("$12.50 left");
+});
+
+it("marks a cost some calls did not report as a lower bound", async () => {
+  account.usage = { costUsd: 0.001 };
+  let view = await renderAccount();
+  expect(view.button("Usage")!.dataset.value).toBe("<$0.01");
+
+  act(() => root?.unmount());
+  container?.remove();
+  account.usage = { ...account.usage, partial: ["costUsd"] };
+  view = await renderAccount();
+  expect(view.button("Usage")!.dataset.value).toBe("$0.00+");
 });
 
 it("shows the Server row in Account only when another server is saved or active", async () => {

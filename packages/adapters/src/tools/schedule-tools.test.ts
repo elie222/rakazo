@@ -1217,6 +1217,33 @@ describe("schedule_create with a watch", () => {
     expect(create).not.toHaveBeenCalled();
   });
 
+  it.each(["native", "installed"])(
+    "binds a new %s watch before its first check",
+    async (connectorId) => {
+      const { deps: d, create } = deps();
+      d.connector = {
+        discoverTools: async () => [
+          {
+            name: "list_items",
+            readOnly: true,
+            description: "Read",
+            inputSchema: {},
+            route: { connectorId, resourceId: "app", toolName: "list_items" },
+          },
+        ],
+      } as unknown as typeof d.connector;
+      const result = await createScheduleFromTool(d, {
+        ...base,
+        schedule: { watch: { kind: "tool", tool: "list_items" } },
+      });
+      expect(create.mock.calls[0]?.[0].data.watch).toMatchObject(
+        connectorId === "installed" ? { installId: "app" } : { routeKey: expect.any(String) },
+      );
+      expect(result).not.toHaveProperty("watch.installId");
+      expect(result).not.toHaveProperty("watch.routeKey");
+    },
+  );
+
   it("rejects a write tool before persisting", async () => {
     const { deps: d, create } = deps();
     d.connector = {
@@ -1502,6 +1529,9 @@ describe("updateScheduleFromTool", () => {
 
   it("refuses another member's change to what a schedule does", async () => {
     const { updateMany, update } = setup();
+    await expect(update({ userId: "user-2", sendToMessagingApp: true })).resolves.toHaveProperty(
+      "error",
+    );
     await expect(update({ userId: "user-2", prompt: "Order less" })).resolves.toMatchObject({
       error: expect.stringContaining("Only the person who owns this routine"),
     });
@@ -1509,6 +1539,14 @@ describe("updateScheduleFromTool", () => {
       update({ userId: "user-2", schedule: { cron: "0 9 * * 1" } }),
     ).resolves.toHaveProperty("error");
     expect(updateMany).not.toHaveBeenCalled();
+  });
+
+  it("can change only external delivery without retiming or pausing the routine", async () => {
+    const { updateMany, update } = setup();
+    await expect(update({ sendToMessagingApp: false })).resolves.toMatchObject({ ok: true });
+    expect(updateMany).toHaveBeenCalledWith(
+      expect.objectContaining({ data: { sendToMessagingApp: false } }),
+    );
   });
 
   it("lets another member pause a schedule, which stays its owner's", async () => {

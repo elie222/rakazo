@@ -12,17 +12,40 @@ SIGNUP_ALLOWLIST=you@example.com,@company.com
 
 `SIGNUPS_ENABLED` and `SIGNUP_ALLOWLIST` come from the operator's environment on every start. An empty allowlist clears any old stored list; signup order never grants privileges.
 
-Server configuration belongs in the operator's environment. App accounts cannot change signup policy,
-server integration credentials, or deployment updates, and cannot read deployment security logs.
+Set `BLOCK_DISPOSABLE_EMAILS=true` and restart the API to reject new registrations on known disposable email domains. The default is off. Password, email code and social or OIDC signup use the same exact domain check, even when OIDC bypasses the allowlist. Existing users can still sign in. A blocked email code request returns the usual success response without sending mail.
 
-The first account to sign up gets no special rights. Two kinds of admin exist, and neither can
-change server configuration:
+The API checks a bundled snapshot offline. A domain must appear on at least two of [Disposable Email Domains](https://github.com/disposable-email-domains/disposable-email-domains) (CC0), [Disposable](https://github.com/disposable/disposable-email-domains) (MIT) and [FakeFilter](https://github.com/7c/fakefilter) (BSD-3-Clause). The [protected domains](../packages/core/src/account/email-domains.ts) for major mailbox providers and privacy relays are excluded during both refresh and signup. Other registration restrictions still apply. Every Monday, a workflow proposes changes in a pull request for review. Updates take effect when you deploy a version containing the new snapshot. To refresh it manually, run `node packages/core/scripts/update-disposable-domains.mjs` and review the changes for false positives before committing.
 
-- **Server admins** are the accounts named in `RAKAZO_ADMIN_EMAILS`, comma-separated, once their
-  email is verified. They review plugin submissions, add stdio MCP servers
+Only the server operator can change signup policy or grant server admin access. Organization roles and signup order never grant server privileges.
+
+## Server admin setup
+
+The first account gets no special rights. In **Settings → General**, look under **Account**.
+Choose **Set up admin** if the server has none, or **How to get access** if someone else
+already has access. The command is for the signed-in account. Only an operator with shell
+access to the API container can run it. Confirm the email belongs to the intended admin first.
+
+```sh
+node dist/cli/admin.js server-admin grant you@example.com
+node dist/cli/admin.js server-admin revoke you@example.com
+```
+
+Run only the command you need. The standalone Compose installation needs
+`sh /run/rakazo-secrets/start` before `node`, which the copy button includes automatically.
+Verify the account email before granting access. If email delivery is unavailable,
+see [Installations without email](#installations-without-email). Reload Settings after a change.
+
+The grant follows the account. An operator can also list verified email addresses in
+`RAKAZO_ADMIN_EMAILS`, separated by commas. Revoking a CLI grant leaves that list unchanged.
+To remove access granted both ways, revoke the grant and remove the address from the list,
+then recreate the API container with the updated environment.
+
+- **Server admins** can choose **Open admin** in General settings. They review plugin submissions, add stdio MCP servers
   ([integrations](self-host-integrations.md)), choose the model for everyone
   ([models](self-host-models.md#default-for-everyone)), and, on deployments that sell model
-  credits, give free access at `/admin/access`. Nothing else.
+  credits, give free access at `/admin/access`. They can also manage
+  [server chat apps](./self-host-integrations.md#messaging-apps). The operator can grant that
+  permission alone to a verified account through the admin CLI.
 - **Organization admins** manage the members of their own organization
   ([Set up a team](#set-up-a-team)). They have no rights over the server or other organizations.
 
@@ -42,8 +65,9 @@ they choose.
 2. **Give everyone a model.** Teammates without a model of their own use the
    [deployment model](./self-host-models.md#deployment-model), billed to the operator's key. Each
    person can still connect their own.
-3. **Invite them to the organization.** In **Settings → Organization → Members**, enter an email
-   and choose **Invite**. The invitee signs in with that address and chooses **Join**. Without
+3. **Invite them to the organization.** In **Settings → Organization → Members**, paste up to 50 email
+   addresses separated by commas or line breaks and choose **Invite**. Check any addresses left
+   in the field before retrying. Search by name or email and filter by role or **Invited**. The invitee signs in with that address and chooses **Join**. Without
    [email](#verification-and-password-recovery-email), nothing is sent: choose **Copy invite link**
    on the pending invitation and send it yourself. Invitations expire after 7 days.
 4. **Share spaces.** In a space's **Settings**, **Invite** lists organization members to add
@@ -52,9 +76,40 @@ they choose.
 The owner and admins invite people, change roles and remove members; the owner can't be removed. A
 removed member's spaces that nobody else uses pass to whoever removed them.
 
-SSO and SCIM create accounts but don't add anyone to an organization: invite them after their first
-sign-in. A self-hosted server has no seats or billing unless you
-[set it up](./self-host-billing.md).
+By default, SSO and SCIM create accounts and you invite people separately. A self-hosted
+server has no seats or billing unless you [set it up](./self-host-billing.md).
+
+### Enroll new accounts in one organization
+
+Only enable this if **everyone** admitted by your configured OIDC provider or SCIM directory
+should join the same team. Restrict access at the identity provider and set the organization's
+allowed domains before enabling it. With both sources configured, either can qualify.
+
+Find the existing team's ID with a read-only database query and check the name and slug.
+
+```sql
+SELECT id, name, slug FROM "organization" ORDER BY name;
+```
+
+Set `AUTH_ENROLLMENT_ORGANIZATION_ID` to that exact ID in the API environment and recreate the
+API container. Leave it empty to disable enrollment. This setting does not open registration.
+
+Enrollment runs once, when a person's first admitted session creates their personal workspace.
+It requires a verified email and either an OIDC sign-in or an active SCIM record matching that
+account and email. SCIM provisioning alone grants no membership. A missing or deleting team,
+an unverified address or a domain mismatch leaves the person out. Invite them manually later.
+
+A valid pending invitation takes precedence. The recipient accepts it to join with the invited role.
+Otherwise the person joins as a member with a private space and gets access to active spaces
+explicitly shared with the whole organization. The audit
+log records `organization.member.joined`. Existing accounts keep their roles. Subsequent
+sign-ins do not restore removed members. Disabling enrollment does not remove anyone.
+
+If an enrollment attempt skips a person, check the API log for `organization.enrollment.skipped`.
+The event records the sign-in source and reason without an email address or account ID.
+For `organization_unavailable`, check the configured team ID, whether deletion has started,
+and whether the account was deactivated during sign-in.
+For `directory_mismatch`, check that the active SCIM record matches the verified email.
 
 ## Email verification and sign-in codes
 
@@ -242,6 +297,7 @@ keep password authentication alone. Configure all three credentials together on 
 
 ```env
 OIDC_ISSUER=https://identity.example.com
+OIDC_DISCOVERY_URL=
 OIDC_CLIENT_ID=replace-with-client-id
 OIDC_CLIENT_SECRET=replace-with-client-secret
 OIDC_NAME=SSO
@@ -259,6 +315,10 @@ may be space- or comma-separated; `openid email profile` are always requested. `
 is the button label, defaulting to “SSO”. Secrets remain on the API; Compose clears the worker's
 OIDC credentials. The capabilities endpoint exposes only the label, discovery availability,
 and enabled authentication methods.
+
+`OIDC_DISCOVERY_URL` overrides which discovery document Rakazo loads, for a provider that
+publishes client-scoped keys under a non-standard path. It must be HTTPS, and the document must
+still report `OIDC_ISSUER` as its issuer, so the ID token binding above is unchanged.
 
 Register this redirect URI at the provider (using your public `BETTER_AUTH_URL` origin):
 
@@ -320,6 +380,49 @@ returns a temporary error, and background retries recover without restarting. Di
 on first use, refreshed in the background, and failures back off up to one minute. Availability
 reflects discovery, not a guarantee that the provider's token endpoint is currently reachable.
 
+### Provider setup
+
+Any OpenID Connect provider works the same way. These notes cover what differs for two common ones.
+Claims a provider sends can change with its version and tenant settings, so sign in once with a
+test account after setup, and once more through **Sign in again** in account settings.
+
+**Microsoft Entra ID**
+
+1. In **App registrations**, register an app for accounts in this organizational directory only,
+   with a **Web** redirect URI of `https://app.example.com/api/auth/callback/oidc`.
+2. Set `OIDC_ISSUER=https://login.microsoftonline.com/<tenant-id>/v2.0` with your directory
+   (tenant) ID. The `common` and `organizations` endpoints are not supported: their tokens don't
+   carry one fixed issuer.
+3. Under **Certificates & secrets**, create a client secret for `OIDC_CLIENT_SECRET`. It expires:
+   set a new one and restart the API before it does.
+4. Under **Token configuration**, add the optional ID token claims `email`, `xms_edov` and
+   `auth_time`, and set `OIDC_EMAIL_VERIFIED_CLAIM=xms_edov`. Without `auth_time`, **Sign in
+   again** fails and people confirm account deletion with an emailed code instead.
+5. To decide who may sign in, set **Assignment required** on the app's **Enterprise
+   application** and assign people or groups, then set `OIDC_ALLOW_SIGNUP_BYPASS=true`.
+   `OIDC_AUTHORIZATION_PARAMS=domain_hint=example.com` skips Microsoft's account picker.
+
+**Authentik**
+
+1. Create an application with an **OAuth2/OpenID Provider**, client type **Confidential**, and a
+   strict redirect URI of `https://app.example.com/api/auth/callback/oidc`.
+2. Copy the provider's **OpenID Configuration Issuer** into `OIDC_ISSUER` exactly, including the
+   trailing `/` (for example `https://auth.example.com/application/o/rakazo/`). Rakazo compares
+   the issuer exactly.
+3. Keep the default `openid`, `email` and `profile` scope mappings. Check that the email mapping
+   sends `email_verified: true` for people whose address you trust; otherwise their accounts stay
+   unverified and the signup allowlist refuses them.
+4. Choose the provider's **Subject mode** before anyone signs in, and keep it. Changing it later
+   gives everyone a new identity under the same issuer, so SSO no longer reaches their existing
+   accounts, and **Link SSO** stays hidden because the old link still counts.
+5. To decide who may sign in, bind groups or policies to the application, then set
+   `OIDC_ALLOW_SIGNUP_BYPASS=true`.
+
+**Removing people.** Signing in through the provider is checked only when a session starts.
+Turning someone off in Entra or Authentik ends their Rakazo access only through
+[SCIM](#directory-provisioning-scim): both providers can send it. Without SCIM, deactivate them
+with `account-status.js` as well. Signing out of Rakazo does not sign out of the provider.
+
 ### Sign-in hints
 
 `OIDC_AUTHORIZATION_PARAMS` adds default parameters to every request that sends someone to the
@@ -353,6 +456,11 @@ deletion or create another account in that flow. A stale or borrowed session alo
 email configured, **Send deletion code** sends a single-use code to the account email, valid for ten
 minutes. Enter it in account settings to confirm deletion. Email-code requests are rate-limited;
 invalid, expired or wrong-account codes fail. No password needs to be created for deletion.
+
+Once account teardown begins, signing in cannot recreate a workspace or enroll the same
+account again. If deletion stops after removing the last workspace, an operator can
+[resume account deletion](./self-host.md) with the admin CLI. The command requires the
+database job runner (`WAKEUP_DRIVER=graphile`).
 
 ## Google and Apple sign-in
 

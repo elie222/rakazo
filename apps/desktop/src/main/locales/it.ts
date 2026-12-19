@@ -6,6 +6,7 @@ export const IT_MESSAGES: Record<string, string> = {
   "Revoke Local Computer Access": "Revoca accesso al computer locale",
   "Change Rakazo Server…": "Cambia server Rakazo…",
   "Switch Server": "Cambia server",
+  "Open Server in New Window": "Apri server in una nuova finestra",
   "Add Server…": "Aggiungi server…",
   "Hide {name}": "Nascondi {name}",
   "Hide Others": "Nascondi altre",
@@ -75,6 +76,26 @@ export const IT_MESSAGES: Record<string, string> = {
   "Could not reach the update server.": "Impossibile raggiungere il server degli aggiornamenti.",
 
   // Computer access
+  "your voice provider": "il tuo provider vocale",
+  "Allow {provider} to control apps when you start Live?":
+    "Consentire a {provider} di controllare le app quando avvii il controllo in tempo reale?",
+  "{provider} receives your commands as text and can read and control apps, including seeing images of their windows. Audio stays on this Mac unless you turn off local transcription. You can forget this approval in Live control settings.":
+    "{provider} riceve i tuoi comandi come testo e può leggere i contenuti delle app, controllarle e vedere immagini delle loro finestre. L’audio resta su questo Mac a meno che tu non disattivi la trascrizione locale. Puoi revocare questa autorizzazione nelle impostazioni del controllo in tempo reale.",
+  "{provider} receives your audio and can read and control apps you ask Live to open, including seeing images of their windows. You can forget this approval in Live control settings.":
+    "{provider} riceve il tuo audio e può leggere i contenuti delle app che chiedi al controllo in tempo reale di aprire, controllarle e vedere immagini delle loro finestre. Puoi revocare questa autorizzazione nelle impostazioni del controllo in tempo reale.",
+  "Live starts with {app} and can switch apps. {provider} receives your audio, window text and images of app windows. This applies to future Live sessions on this device. You can forget this approval in Live control settings.":
+    "Il controllo in tempo reale si avvia con {app} e può passare da un’app all’altra. {provider} riceve il tuo audio, il testo delle finestre e immagini delle finestre delle app. Questo vale anche per le future sessioni di controllo in tempo reale su questo dispositivo. Puoi revocare questa autorizzazione nelle impostazioni del controllo in tempo reale.",
+  "Allow and start Live": "Consenti e avvia il controllo in tempo reale",
+  "Let your voice provider read and control {app} while you talk?":
+    "Consentire al provider vocale di leggere i contenuti di {app} e controllare l’app mentre parli?",
+  "It will receive your audio and window text, and may see images of the whole app window.":
+    "Riceverà il tuo audio e il testo della finestra e potrà vedere immagini dell’intera finestra dell’app.",
+  "Allow your voice provider to read and control apps you switch to during this session, starting with {app}?":
+    "Consentire al fornitore vocale di leggere e controllare le app a cui passi durante questa sessione, a partire da {app}?",
+  "Live control": "Controllo in tempo reale",
+  "Click the app you want to control by voice.":
+    "Fai clic sull’app che vuoi controllare con la voce.",
+  "Start live control": "Avvia controllo in tempo reale",
   "Allow local computer access?": "Consentire l'accesso al computer locale?",
   "Allow bots to use this computer?": "Consentire ai bot di usare questo computer?",
   "Let a bot browse through this computer?":
@@ -157,8 +178,6 @@ export const IT_MESSAGES: Record<string, string> = {
   "Could not reach that address.": "Impossibile raggiungere questo indirizzo.",
   "A connection attempt is already running.": "Un tentativo di connessione è già in corso.",
   "Could not open that server. {detail}": "Impossibile aprire questo server. {detail}",
-  "Could not reconnect to the saved server. {detail}":
-    "Impossibile riconnettersi al server salvato. {detail}",
   "The server page did not become ready.": "La pagina del server non è diventata pronta.",
   "Page failed to load.": "Impossibile caricare la pagina.",
   "Renderer stopped ({reason}).": "Il renderer si è arrestato ({reason}).",
@@ -203,6 +222,8 @@ export const IT_MESSAGES: Record<string, string> = {
     "I servizi di Rakazo non si sono avviati. Controlla l'output qui sotto e riprova.",
   "The stack started but the web app did not answer. Retry, and check the output below.":
     "Lo stack è stato avviato ma l'app web non ha risposto. Riprova e controlla l'output qui sotto.",
+  "Check that the desktop stack’s .env file is readable and no larger than 4 MiB, then retry.":
+    "Verifica che il file .env dello stack locale dell’app desktop sia leggibile e non superi i 4 MiB, poi riprova.",
   "Could not prepare the local stack. Retry.": "Impossibile preparare lo stack locale. Riprova.",
   "Could not stop the local stack. Check that Docker is running, then try again.":
     "Impossibile arrestare lo stack locale. Verifica che Docker sia in esecuzione e riprova.",
@@ -275,4 +296,64 @@ export const IT_MESSAGES: Record<string, string> = {
   "Allow {name} to show notifications?": "Consentire a {name} di mostrare notifiche?",
   "{name} was removed.": "{name} è stato rimosso.",
   "Move to Trash": "Sposta nel Cestino",
+  Add: "Aggiungi",
+  "Add calendar event?": "Aggiungere un evento al calendario?",
+  "Add note?": "Aggiungere una nota?",
+  "Add reminder?": "Aggiungere un promemoria?",
+  "All conversations": "Tutte le conversazioni",
+  "All day": "Tutto il giorno",
+  Complete: "Completa",
+  "Complete reminder?": "Completare il promemoria?",
+  Create: "Crea",
+  "To: {addresses}": "A: {addresses}",
+  "Cc: {addresses}": "Cc: {addresses}",
+  "Create email draft?": "Creare una bozza di email?",
+  "Read calendar events?": "Leggere gli eventi del calendario?",
+  Inbox: "Posta in arrivo",
+  Sent: "Posta inviata",
+  "Read email?": "Leggere l’email?",
+  "Read note?": "Leggere la nota?",
+  "Read reminders?": "Leggere i promemoria?",
+  "Read your messages?": "Leggere i tuoi messaggi?",
+  "Repeats every {interval} day(s)": "Si ripete ogni {interval} giorni",
+  "Repeats every {interval} week(s)": "Si ripete ogni {interval} settimane",
+  "Search Mail?": "Cercare in Mail?",
+  "Search contacts?": "Cercare nei contatti?",
+  "Search notes?": "Cercare nelle note?",
+  Send: "Invia",
+  "Send this message?": "Inviare questo messaggio?",
+  Share: "Condividi",
+  "Share calendar names?": "Condividere i nomi dei calendari?",
+  "Share reminder list names?": "Condividere i nomi degli elenchi di promemoria?",
+  "Share your location?": "Condividere la tua posizione?",
+  "{count} occurrences": "{count} occorrenze",
+  "Can't read this part of the screen.": "Impossibile leggere questa parte dello schermo.",
+  "Click something to ask about it, or drag to select an area.":
+    "Fai clic su un elemento per fare una domanda al riguardo o trascina per selezionare un’area.",
+  "Drag the app into the list and turn it on.": "Trascina l’app nell’elenco e attivala.",
+  "Return to Rakazo": "Torna a Rakazo",
+  "Point and Ask works in other apps. Move Rakazo out of the way.":
+    "«Indica e chiedi» funziona nelle altre app. Sposta di lato la finestra di Rakazo.",
+  "Can't tell which window is on top here.":
+    "Impossibile capire quale finestra è in primo piano qui.",
+  "Password fields can't be picked.": "I campi password non possono essere selezionati.",
+  "Picking isn't available on this desktop. Press Enter to ask without picking.":
+    "La selezione non è disponibile su questo desktop. Premi Invio per chiedere senza selezionare.",
+  "Point and Ask": "Indica e chiedi",
+  "Region of {app}": "Area di {app}",
+  Screen: "Schermo",
+  "Screen region": "Area dello schermo",
+  "This looks like a password or key, so it can't be picked.":
+    "Sembra una password o una chiave, quindi non può essere selezionata.",
+  "This window is private, so it can't be picked.":
+    "Questa finestra è privata, quindi non può essere selezionata.",
+  "To pick a region, allow Rakazo in System Settings > Privacy & Security > Screen Recording.":
+    "Per selezionare un'area, consenti Rakazo in Impostazioni di Sistema > Privacy e sicurezza > Registrazione schermo.",
+  "To pick, allow Rakazo in System Settings > Privacy & Security > Accessibility.":
+    "Per selezionare, consenti Rakazo in Impostazioni di Sistema > Privacy e sicurezza > Accessibilità.",
+  "Turn on accessibility support to pick.": "Attiva il supporto all'accessibilità per selezionare.",
+  "Can’t reach Rakazo Cloud": "Impossibile raggiungere Rakazo Cloud",
+  "Can’t reach {host}": "Impossibile raggiungere {host}",
+  "Reconnecting…": "Riconnessione in corso…",
+  "Switch server": "Cambia server",
 };

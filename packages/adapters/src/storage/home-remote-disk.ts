@@ -197,6 +197,9 @@ export class PrismaRemoteDiskHomeRecords implements RemoteDiskHomeRecords {
       this.prisma.computer.findMany({
         where: {
           state: { in: ["stopped", "suspended"] },
+          // A retained guest can still have unflushed writes on this mount.
+          // Resume or destroy owns its token until the guest is gone.
+          providerRef: null,
           updatedAt: { lt: olderThan },
           homeDiskProvider: provider,
           homeDiskId: { not: null },
@@ -304,16 +307,16 @@ export class RemoteDiskAgentHomeStore extends LocalAgentHomeStore {
   async hydrate(
     homeKey: string,
     context: AdapterContext,
-    options?: { keepLiveCache?: boolean },
+    options?: { mount?: "fresh" | "reconnect" },
   ): Promise<void> {
     await this.withBotWrite(homeKey, async () => {
       const hasCache = await directoryExists(this.pathFor(homeKey));
-      if (options?.keepLiveCache && hasCache) return;
+      if (options?.mount === "reconnect" && hasCache) return;
       const record = await this.loadDisk(homeKey);
       if (!record) {
         if (this.migrationSource && "hydrate" in this.migrationSource) {
           const hydrator = this.migrationSource as {
-            hydrate?: (key: string, opts?: { keepLiveCache?: boolean }) => Promise<void>;
+            hydrate?: (key: string, opts?: { mount?: "fresh" | "reconnect" }) => Promise<void>;
           };
           await hydrator.hydrate?.(homeKey, options);
         }
@@ -327,7 +330,7 @@ export class RemoteDiskAgentHomeStore extends LocalAgentHomeStore {
         record.homeRevision !== "empty" &&
         (await this.localRevision(homeKey)) === record.homeRevision
       ) {
-        await this.touchRevision(homeKey);
+        await bestEffort("refresh mounted home timestamp", this.touchRevision(homeKey));
         return;
       }
       await this.replaceHome(homeKey, async (staging) => {
@@ -565,7 +568,9 @@ export class RemoteDiskAgentHomeStore extends LocalAgentHomeStore {
     context: AdapterContext,
     options: HomeExportOptions = {},
   ): AsyncIterable<PortableFile> {
+    context.signal.throwIfAborted();
     const record = await this.loadDisk(botId);
+    context.signal.throwIfAborted();
     if (!record) {
       if (this.migrationSource) yield* this.migrationSource.exportHome(botId, context, options);
       return;
@@ -668,13 +673,12 @@ export class RemoteDiskAgentHomeStore extends LocalAgentHomeStore {
   }
 
   /**
-   * Retries revoking any stale mount tokens left on stopped/suspended computers after transient
+   * Retries revoking any stale mount tokens left on computers without a guest after transient
    * errors, then deletes orphaned Rakazo-owned remote disks past grace age.
    */
-  async sweep(
-    now = Date.now(),
-    context: AdapterContext = defaultContext(SWEEP_TIMEOUT_MS),
-  ): Promise<number> {
+  async sweep(now = Date.now(), signal?: AbortSignal): Promise<number> {
+    const context = defaultContext(SWEEP_TIMEOUT_MS, signal);
+    context.signal.throwIfAborted();
     const opContext = () => ({
       ...context,
       signal: deadlineSignal(SWEEP_OP_TIMEOUT_MS, context.signal),
@@ -692,14 +696,17 @@ export class RemoteDiskAgentHomeStore extends LocalAgentHomeStore {
         );
       }
     }
+    context.signal.throwIfAborted();
     if (!this.diskProvider.listOwnedDiskIds) return 0;
     const candidates: string[] = [];
     for await (const entry of this.diskProvider.listOwnedDiskIds(context)) {
+      context.signal.throwIfAborted();
       // Never delete a disk whose age cannot be verified or that is still within the grace window.
       if (!entry.createdAt || now - entry.createdAt.getTime() < STALE_REMOTE_DISK_MS) continue;
       candidates.push(entry.diskId);
     }
     if (!candidates.length) return 0;
+    context.signal.throwIfAborted();
     const owned = await this.records.ownedDiskIds(candidates);
     let removed = 0;
     for (const diskId of candidates) {
@@ -806,14 +813,14 @@ async function directoryExists(dir: string): Promise<boolean> {
   );
 }
 
-function defaultContext(timeoutMs = 60_000): AdapterContext {
+function defaultContext(timeoutMs = 60_000, parent?: AbortSignal): AdapterContext {
   const id = randomUUID();
   return {
     operationId: id,
     traceId: id,
     spaceId: "system",
     userId: "system",
-    signal: AbortSignal.timeout(timeoutMs),
+    signal: deadlineSignal(timeoutMs, parent),
   };
 }
 

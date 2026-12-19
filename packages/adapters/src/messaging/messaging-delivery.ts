@@ -162,6 +162,17 @@ export class MessagingDelivery extends MessagingOutboundQueue {
             : await this.recordTeamChatAsks(teamRun);
           if (lane) lanes.push(lane);
         }
+      } else if (run.trigger === "routine") {
+        if (
+          !options.progress &&
+          run.status === "completed" &&
+          run.routineReplyMessageId &&
+          run.routineReplyIdentityId &&
+          (await this.deps.prisma.$transaction((tx) => isLinkedChat(tx, run)))
+        ) {
+          const lane = await this.recordDirectRun(run, false, false, true);
+          if (lane) lanes.push(lane);
+        }
       } else if (run.trigger === "messaging") {
         const source = run.sourceMessage ? readMessageBlocks(run.sourceMessage) : undefined;
         const channelBlock = source?.blocks.find(
@@ -193,23 +204,23 @@ export class MessagingDelivery extends MessagingOutboundQueue {
           if (lane) lanes.push(lane);
         }
       } else if (run.trigger === "bot_message" && !options.progress) {
-        // A delegated run answers its owner's 1:1 chat, and once it ends, the team-chat thread
-        // the delegation started in. Only a run in that conversation's own thread, by its bot,
+        // A delegated run answers its owner's 1:1 chat. A run in a team-chat conversation's own
+        // thread, by its bot, answers in the team-chat thread the delegation started in once it
+        // ends, and like team chat sends its 1:1 chat only a question it waits on. Only that run
         // runs with the shared chat's privacy: a continuation in the bot's private thread may
         // have read its owner's memory and stays in the app.
         // The chat app has no quiet message, so it gets what the app marks unread: a failure or
         // an answer to this bot's own request. Other bot-to-bot talk sends only a question the
         // run waits on the owner for.
+        const inTeamChat = run.thread.externalConversation?.botId === run.botId;
         const news =
-          run.status === "failed" ||
-          (await loadBotMessageContext(this.deps.prisma, run.sourceMessageId))?.repliesToRequest ===
-            true;
+          !inTeamChat &&
+          (run.status === "failed" ||
+            (await loadBotMessageContext(this.deps.prisma, run.sourceMessageId))
+              ?.repliesToRequest === true);
         const direct = await this.recordDirectRun(run, false, !news, true);
         if (direct) lanes.push(direct);
-        if (
-          (run.status === "completed" || run.status === "failed") &&
-          run.thread.externalConversation?.botId === run.botId
-        ) {
+        if ((run.status === "completed" || run.status === "failed") && inTeamChat) {
           const delegated = await this.recordDelegatedReply(run);
           if (delegated) lanes.push(delegated);
         }
@@ -221,12 +232,13 @@ export class MessagingDelivery extends MessagingOutboundQueue {
             data: { messagingMirroredAt: new Date() },
           });
         }
-        // Recorded: the rows carry their own backups now. Only chat runs get a reply job.
+        // Recorded: the rows carry their own backups now.
         if (
           terminal &&
           (run.trigger === "messaging" ||
             run.trigger === "bot_message" ||
-            run.trigger === "helper_result")
+            run.trigger === "helper_result" ||
+            run.routineReplyMessageId)
         )
           await this.deps.jobs.cancel(messagingReplyJobKey(runId));
       }
@@ -250,6 +262,9 @@ export class MessagingDelivery extends MessagingOutboundQueue {
       status: string;
       bot: { conversationMode: string };
       thread: { memberUserId: string | null };
+      threadId: string;
+      routineReplyMessageId?: string | null;
+      routineReplyIdentityId?: string | null;
     },
     progress: boolean,
     onlyAsks = false,
@@ -264,10 +279,17 @@ export class MessagingDelivery extends MessagingOutboundQueue {
       where: { botId_userId: { botId: run.botId, userId: member ?? run.userId } },
     });
     if (!identity || identity.userId !== run.userId) return undefined;
+    if (run.routineReplyIdentityId && identity.id !== run.routineReplyIdentityId) return undefined;
     const platform = await this.resolvePlatform(identity.provider);
     if (unsolicited && platform?.capabilities.replyOnly) return undefined;
     const messages = await this.deps.prisma.message.findMany({
-      where: { runId: run.id, role: "bot" },
+      where: {
+        runId: run.id,
+        role: "bot",
+        ...(run.routineReplyMessageId
+          ? { id: run.routineReplyMessageId, threadId: run.threadId }
+          : {}),
+      },
       orderBy: { seq: "asc" },
     });
     const linkedPages = linkedPageIds(messages);
@@ -284,15 +306,16 @@ export class MessagingDelivery extends MessagingOutboundQueue {
           new URL(`/app/${encodeURIComponent(run.botId)}`, this.deps.webOrigin).href,
       });
       const parts = body ? splitOutboundBody(platform?.outbound, body) : [];
+      const key = run.routineReplyMessageId ? `routine:${message.id}` : `msg:${message.id}`;
       return {
         parts: parts.map((part, index) => ({
-          idempotencyKey: index === 0 ? `msg:${message.id}` : `msg:${message.id}:${index + 1}`,
+          idempotencyKey: index === 0 ? key : `${key}:${index + 1}`,
           kind: "dm",
           identityId: identity.id,
           body: part,
           sourceMessageId: message.id,
         })),
-        files: (platform?.capabilities.files && !onlyAsks
+        files: (platform?.capabilities.files && !onlyAsks && !run.routineReplyMessageId
           ? extractArtifactIds(message.blocks)
           : []
         ).map((artifactId) => ({

@@ -1,6 +1,7 @@
 import { useLingui } from "@lingui/react/macro";
 import type { Collection, CollectionField, CollectionRecord } from "@rakazo/contracts";
 import { COLLECTION_NAME_MAX_LENGTH, defaultCollectionFields } from "@rakazo/contracts";
+import { localDateKey } from "@rakazo/core";
 import { useEffect, useRef, useState } from "react";
 import { Alert } from "react-native";
 import { FormModalSheet } from "../../components/native/form-modal-sheet";
@@ -17,7 +18,6 @@ import {
 import { MenuPicker } from "../../components/ui/menu-picker";
 import { errorText } from "../api/user-error";
 import { isValidCalendarDay } from "../calendar/calendar-event-draft";
-import { dayOfLocalDate } from "../native/calendar-day";
 import { rpcQuery, useSave } from "../query/query";
 import {
   buildRecordSubmitValues,
@@ -169,7 +169,7 @@ export function RecordSheet({
     onFailed: (cause) => Alert.alert(t`Could not save record`, errorText(cause, t`Try again.`)),
   });
 
-  const archive = useSave({
+  const remove = useSave({
     save: async (recordId: string, send) => {
       await send("collections/records/archive", {
         collectionId: collection.id,
@@ -182,10 +182,10 @@ export function RecordSheet({
       onChanged();
       onClose();
     },
-    onFailed: (cause) => Alert.alert(t`Could not archive record`, errorText(cause, t`Try again.`)),
+    onFailed: (cause) => Alert.alert(t`Could not delete record`, errorText(cause, t`Try again.`)),
   });
 
-  const busy = save.pending || archive.pending;
+  const busy = save.pending || remove.pending;
   const valid = isRecordDraftValid(collection.fields, draft);
 
   function setFieldValue(fieldId: string, value: unknown) {
@@ -202,11 +202,11 @@ export function RecordSheet({
     save.run(payload);
   }
 
-  function confirmArchive() {
+  function confirmDelete() {
     if (!record || busy) return;
-    Alert.alert(t`Archive record?`, t`Archived records are hidden from this list.`, [
+    Alert.alert(t`Delete record?`, t`This removes the record from this list.`, [
       { text: t`Cancel`, style: "cancel" },
-      { text: t`Archive`, style: "destructive", onPress: () => archive.run(record.id) },
+      { text: t`Delete`, style: "destructive", onPress: () => remove.run(record.id) },
     ]);
   }
 
@@ -250,7 +250,7 @@ export function RecordSheet({
             key={field.id}
             accessibilityRole="button"
             disabled={busy}
-            onPress={() => setFieldValue(field.id, dayOfLocalDate(new Date()))}
+            onPress={() => setFieldValue(field.id, localDateKey(new Date()))}
             title={field.name}
             value={t`Set date`}
           />,
@@ -347,10 +347,10 @@ export function RecordSheet({
         <SettingsGroup>
           <SettingsRow
             accessibilityRole="button"
-            title={t`Archive record`}
+            title={t`Delete record`}
             destructive
             disabled={busy}
-            onPress={confirmArchive}
+            onPress={confirmDelete}
           />
         </SettingsGroup>
       ) : null}

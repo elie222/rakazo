@@ -27,7 +27,7 @@ import {
   sanitizeModelConnectionError,
   savedCompatibleModelIds,
 } from "@rakazo/core";
-import { localizeModelEntry } from "@rakazo/i18n/model-provider";
+import { localizeModelEntry, modelApiKeyAdvice } from "@rakazo/i18n/model-provider";
 import { useFocusEffect, useIsFocused, useLocalSearchParams, useRouter } from "expo-router";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
@@ -514,7 +514,16 @@ export default function ModelConnection() {
   }
 
   const feedback = error ? (
-    <Text style={styles.error}>{error}</Text>
+    <>
+      <Text style={styles.error}>{error}</Text>
+      {me?.starterCredits && target.scope === "account" && makeDefault && !credentialId && !busy ? (
+        <NativeActionButton
+          label={t`Try with Rakazo credits`}
+          prominence="plain"
+          onPress={() => router.dismissTo("/")}
+        />
+      ) : null}
+    </>
   ) : savedNotice ? (
     <Text style={styles.secondary}>{savedNotice}</Text>
   ) : null;
@@ -576,6 +585,9 @@ export default function ModelConnection() {
             textContentType="none"
             value={apiKey}
           />
+        ) : null}
+        {compatibleKeyRequired || (showApiKey && apiKey.trim()) ? (
+          <Text style={styles.secondary}>{modelApiKeyAdvice()}</Text>
         ) : null}
       </View>
     ) : null;
@@ -779,6 +791,9 @@ export default function ModelConnection() {
                   textContentType="none"
                   value={apiKey}
                 />
+                {!subscriptionSignIn || apiKey.trim() ? (
+                  <Text style={styles.secondary}>{modelApiKeyAdvice()}</Text>
+                ) : null}
               </>
             ) : null}
             {!credential && acceptsKey && modelsForProvider.length ? (

@@ -3,7 +3,7 @@ import { act } from "react";
 import type { Root } from "react-dom/client";
 import { createRoot } from "react-dom/client";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
-import { useNow, useTimeout } from "./hooks";
+import { useNow, useRunElapsed, useTimeout, useVoiceChatDuration } from "./hooks";
 
 let root: Root;
 let container: HTMLDivElement;
@@ -70,6 +70,23 @@ it("never fires after unmount", () => {
   root = createRoot(container);
 });
 
+it("counts from the run start across status changes and hides the first five seconds", () => {
+  function Clock({ start }: { start?: string }) {
+    return useRunElapsed(start);
+  }
+  const start = new Date().toISOString();
+  act(() => root.render(<Clock start={start} />));
+  act(() => vi.advanceTimersByTime(4000));
+  expect(container.textContent).toBe("");
+  act(() => vi.advanceTimersByTime(1000));
+  expect(container.textContent).toBe("5s");
+  act(() => root.render(<Clock />));
+  expect(vi.getTimerCount()).toBe(0);
+  act(() => vi.advanceTimersByTime(60000));
+  act(() => root.render(<Clock start={start} />));
+  expect(container.textContent).toBe("1m 05s");
+});
+
 function Now({ ms, seen }: { ms: number | null; seen: number[] }) {
   seen.push(useNow(ms));
   return null;
@@ -98,4 +115,54 @@ it("stops ticking after unmount", () => {
   act(() => vi.advanceTimersByTime(1_000));
   expect(seen).toHaveLength(renders);
   root = createRoot(container);
+});
+
+it("ticks only the current voice chat between messages and returns to recorded time on hang-up", () => {
+  const started = Date.now();
+  let active = true;
+  const listeners = new Set<() => void>();
+  const clock = {
+    subscribe(listener: () => void) {
+      listeners.add(listener);
+      return () => listeners.delete(listener);
+    },
+    startedAt: (id: string) => (active && id === "current" ? started : null),
+  };
+  function Card({ id }: { id: string }) {
+    const seconds = useVoiceChatDuration(
+      {
+        kind: "voiceChat",
+        key: id,
+        callId: id,
+        messages: [],
+        marker:
+          active || id === "past"
+            ? undefined
+            : {
+                id: "end",
+                role: "bot",
+                blocks: [{ kind: "voice_call", title: "Call", farewell: "", durationSeconds: 12 }],
+              },
+      },
+      clock,
+    );
+    return <span>{seconds}</span>;
+  }
+  act(() =>
+    root.render(
+      <>
+        <Card id="past" />
+        <Card id="current" />
+      </>,
+    ),
+  );
+  act(() => vi.advanceTimersByTime(7000));
+  expect(container.lastElementChild?.textContent).toBe("7");
+  expect(container.firstElementChild?.textContent).toBe("0");
+  act(() => {
+    active = false;
+    for (const listener of listeners) listener();
+  });
+  act(() => vi.advanceTimersByTime(8000));
+  expect(container.lastElementChild?.textContent).toBe("12");
 });

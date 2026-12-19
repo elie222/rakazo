@@ -1,6 +1,7 @@
 import { oc } from "@orpc/contract";
 import * as z from "zod";
 import { TimeZoneSchema } from "../account/preferences.js";
+import { PageRoutineActionInput, PageRoutineActionRevision } from "../artifacts/page-abilities.js";
 import { Id, IsoDate, ThinkingLevelSchema } from "../ids.js";
 import { botId } from "../rpc/inputs.js";
 import {
@@ -55,6 +56,7 @@ export const routinesRpc = {
             active: z.boolean().optional(),
             notify: z.boolean().optional(),
             inChat: z.boolean().optional(),
+            sendToMessagingApp: z.boolean().optional(),
             rememberItems: z.boolean().optional(),
             /**
              * Only the owner of the routine and its bot, with a computer paired, may send it. Turning
@@ -112,6 +114,14 @@ export const routinesRpc = {
         }),
       )
       // groupId is the group chat the run went to, null when it ran in the bot's own chat.
+      .output(z.object({ runId: Id, groupId: Id.nullable() })),
+    runFromPage: oc
+      .input(
+        PageRoutineActionInput.extend({
+          revision: PageRoutineActionRevision,
+          clientNonce: z.uuid(),
+        }),
+      )
       .output(z.object({ runId: Id, groupId: Id.nullable() })),
   },
 };

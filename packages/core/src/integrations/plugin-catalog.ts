@@ -4,26 +4,16 @@ import type {
   PluginMarketplaceEntry,
   PluginPart,
 } from "@rakazo/contracts";
-import { PluginPartSchema, PluginPreviewSchema } from "@rakazo/contracts";
+import { PLUGIN_CATEGORIES, PluginPartSchema, PluginPreviewSchema } from "@rakazo/contracts";
 import { catalogItemKey } from "./connection-catalog.js";
 
-export const PLUGIN_CATEGORIES = [
-  "productivity",
-  "communication",
-  "sales",
-  "marketing",
-  "finance",
-  "people",
-  "design",
-  "code",
-  "data",
-  "ops",
-] as const;
-
+export { PLUGIN_CATEGORIES } from "@rakazo/contracts";
 export type PluginCategory = (typeof PLUGIN_CATEGORIES)[number];
 
 /** The chip-less filter behind the uncategorized section's View all. */
 export const OTHER_PLUGINS = "other";
+
+export const BUILD_A_PLUGIN_DOCS_URL = "https://rakazo.com/docs/build-a-plugin/";
 
 /** Registries use their own coarse labels; these are the ones that already say what a plugin is for. */
 const REGISTRY_CATEGORIES: Record<string, PluginCategory> = {
@@ -52,6 +42,7 @@ const NAMED_CATEGORIES: Record<PluginCategory, readonly string[]> = {
     "onedrive",
     "sharepoint",
     "todoist",
+    "taskaid",
     "calendly",
     "calcom",
     "smartsheet",
@@ -112,6 +103,7 @@ const NAMED_CATEGORIES: Record<PluginCategory, readonly string[]> = {
     "brevo",
     "semrush",
     "ahrefs",
+    "lucideseo",
     "similarweb",
     "x-ads",
     "meta-ads",
@@ -145,7 +137,7 @@ const NAMED_CATEGORIES: Record<PluginCategory, readonly string[]> = {
   ],
   people: ["ashby", "greenhouse", "juicebox", "upwork", "workable", "workday", "gusto"],
   design: ["figma", "framer", "excalidraw", "canva", "videogen", "html-css-to-image"],
-  code: ["github", "playwright"],
+  code: ["github", "playwright", "hydrafetch"],
   data: ["google-cloud-bigquery", "power-bi", "databricks-genie-one", "posthog-mcp", "statsig"],
   ops: ["vanta", "tailscale", "servicenow"],
 };
@@ -368,6 +360,38 @@ export function filterPluginBrands(
 /** Curated skill packs recommended by default in Skills. */
 export const CURATED_SKILL_PACKS: readonly PluginMarketplaceEntry[] = [
   {
+    id: "rakazo:find-skills",
+    name: "find-skills",
+    displayName: "Find Skills",
+    description: "Search skills.sh to find reusable skills for a task, or create a custom one.",
+    keywords: ["skills", "skills.sh", "discover", "search", "find", "marketplace"],
+    category: "productivity",
+    logo: null,
+    homepage: "https://skills.sh",
+    domains: ["skills.sh"],
+    registry: "Rakazo",
+    source: "rakazo://skills/find-skills",
+    installedSource: "rakazo://skills/find-skills",
+    hasConnector: false,
+    skillCount: 1,
+  },
+  {
+    id: "rakazo:find-a-domain",
+    name: "find-a-domain",
+    displayName: "Find a Domain",
+    description: "Search available domains and compare registration and renewal prices.",
+    keywords: ["domain", "domains", "dns", "registrar", "naming", "vercel", "website"],
+    category: "ops",
+    logo: null,
+    homepage: "https://vercel.com/domains",
+    domains: ["vercel.com"],
+    registry: "Rakazo",
+    source: "rakazo://skills/find-a-domain",
+    installedSource: "rakazo://skills/find-a-domain",
+    hasConnector: false,
+    skillCount: 1,
+  },
+  {
     id: "rakazo:last30days",
     name: "last30days",
     displayName: "last30days",
@@ -415,8 +439,9 @@ export function sortOwnSkills<T extends { source: string }>(skills: readonly T[]
 
 const SKILL_DIRECTORY_QUERY_MIN = 2;
 const SKILL_DIRECTORY_QUERY_MAX = 100;
+export const SKILL_DIRECTORY_DEBOUNCE_MS = 300;
 
-/** Shared query gating for opt-in skills.sh directory search on web and mobile. */
+/** Shared query gating for debounced skills.sh directory search on web and mobile. */
 export function skillDirectoryQuery(value: string, requestedTerm: string) {
   const term = value.trim();
   const eligible =

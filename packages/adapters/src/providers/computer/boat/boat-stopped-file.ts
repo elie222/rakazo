@@ -39,19 +39,18 @@ function fallBackToLiveRead(
   return undefined;
 }
 
-export async function readBoatStoppedFile(
-  client: SnapshotClient,
+function stoppedRead(
+  client: Pick<SnapshotClient, "get" | "getStop" | "getLatestSandboxSnapshot">,
   sandboxId: string,
-  path: string,
   callerSignal: AbortSignal,
-  { maxBytes, savedAt }: { maxBytes: number; savedAt?: Date },
-): Promise<Uint8Array | undefined> {
+  savedAt?: Date,
+) {
   const signal = deadlineSignal(STOPPED_READ_TIMEOUT_MS, callerSignal);
   const startedAt = Date.now();
   const stepMs: Partial<Record<Step, number>> = {};
   const unfinished = new Map<Step, number>();
   const cutOff = new Set<Step>();
-  const report: { reason?: string; status?: number; bytes?: number } = {};
+  const report: { reason?: string; status?: number; bytes?: number; count?: number } = {};
 
   const timed = <T>(step: Step, call: Promise<T>): Promise<T> => {
     unfinished.set(step, Date.now());
@@ -97,8 +96,11 @@ export async function readBoatStoppedFile(
     };
   };
 
-  let outcome: "read" | "fallback" | "too_large" | "aborted" | "error" = "error";
-  try {
+  async function verified<T>(
+    step: "file" | "tree",
+    load: (snapshotId: string, signal: AbortSignal) => Promise<T>,
+    release?: (value: T) => void,
+  ) {
     // Boat serves the latest snapshot by sandbox id, so it is asked for alongside the sandbox.
     const latest = startAside("latest", (aside) =>
       client.getLatestSandboxSnapshot({ sandboxId }, { signal: aside }),
@@ -124,7 +126,6 @@ export async function readBoatStoppedFile(
       (savedAt && savedAt > snapshotCompletedAt)
     ) {
       latest.drop();
-      outcome = "fallback";
       return fallBackToLiveRead(report, "unverified_stop");
     }
     const snapshot = (await latest.result()).snapshot;
@@ -134,16 +135,12 @@ export async function readBoatStoppedFile(
       snapshot.origin !== "captured" ||
       snapshot.completedAt?.getTime() !== snapshotCompletedAt.getTime()
     ) {
-      outcome = "fallback";
       return fallBackToLiveRead(report, "unverified_snapshot");
     }
 
     // A forced stop can retain an older snapshot. Verify the save was checked during this
     // stop, allowing Boat to reuse an unchanged snapshot when its disk check found no writes.
-    // The file is requested alongside that check but only returned once the check passes.
-    const file = startAside("file", (aside) =>
-      client.getSnapshotFileRaw({ snapshotId: snapshot.id, path }, { signal: aside }),
-    );
+    const pending = startAside(step, (aside) => load(snapshot.id, aside));
     let operation: Awaited<ReturnType<SnapshotClient["getStop"]>>["stop"];
     try {
       ({ stop: operation } = await timed(
@@ -151,7 +148,7 @@ export async function readBoatStoppedFile(
         client.getStop({ sandboxId, stopId: stop.id }, { signal }),
       ));
     } catch (error) {
-      file.drop(({ raw }) => cancelResponseBody(raw));
+      pending.drop(release);
       throw error;
     }
     const verifiedAt = snapshotVerifiedAt ?? snapshotCompletedAt;
@@ -161,12 +158,57 @@ export async function readBoatStoppedFile(
       !operation.requestedAt ||
       verifiedAt < operation.requestedAt
     ) {
-      file.drop(({ raw }) => cancelResponseBody(raw));
-      outcome = "fallback";
+      pending.drop(release);
       return fallBackToLiveRead(report, "unverified_snapshot");
     }
 
-    const { raw } = await file.result();
+    return { snapshotId: snapshot.id, value: await pending.result() };
+  }
+
+  function finish(
+    event: "computer.stopped_file_read" | "computer.stopped_file_list",
+    outcome: string,
+  ) {
+    const now = Date.now();
+    for (const [step, stepStartedAt] of unfinished) stepMs[step] = now - stepStartedAt;
+    getLogger().info(event, {
+      provider: "boat",
+      outcome,
+      ...report,
+      totalMs: now - startedAt,
+      stepMs,
+      unfinishedSteps:
+        unfinished.size + cutOff.size ? [...cutOff, ...unfinished.keys()] : undefined,
+    });
+  }
+  return { signal, report, timed, verified, finish };
+}
+
+export async function readBoatStoppedFile(
+  client: SnapshotClient,
+  sandboxId: string,
+  path: string,
+  callerSignal: AbortSignal,
+  { maxBytes, savedAt }: { maxBytes: number; savedAt?: Date },
+): Promise<Uint8Array | undefined> {
+  const { signal, report, timed, verified, finish } = stoppedRead(
+    client,
+    sandboxId,
+    callerSignal,
+    savedAt,
+  );
+  let outcome: "read" | "fallback" | "too_large" | "aborted" | "error" = "error";
+  try {
+    const result = await verified(
+      "file",
+      (snapshotId, aside) => client.getSnapshotFileRaw({ snapshotId, path }, { signal: aside }),
+      ({ raw }) => cancelResponseBody(raw),
+    );
+    if (!result) {
+      outcome = "fallback";
+      return undefined;
+    }
+    const { raw } = result.value;
     if (raw.headers.get("x-snapshot-entry-kind") !== "file") {
       cancelResponseBody(raw);
       outcome = "fallback";
@@ -198,17 +240,7 @@ export async function readBoatStoppedFile(
     outcome = "error";
     throw error;
   } finally {
-    const now = Date.now();
-    for (const [step, stepStartedAt] of unfinished) stepMs[step] = now - stepStartedAt;
-    getLogger().info("computer.stopped_file_read", {
-      provider: "boat",
-      outcome,
-      ...report,
-      totalMs: now - startedAt,
-      stepMs,
-      unfinishedSteps:
-        unfinished.size + cutOff.size ? [...cutOff, ...unfinished.keys()] : undefined,
-    });
+    finish("computer.stopped_file_read", outcome);
   }
 }
 
@@ -233,118 +265,23 @@ export async function listBoatStoppedFiles(
   callerSignal: AbortSignal,
   options?: { savedAt?: Date },
 ): Promise<ComputerFileEntry[] | undefined> {
-  const signal = deadlineSignal(STOPPED_READ_TIMEOUT_MS, callerSignal);
-  const startedAt = Date.now();
-  const stepMs: Partial<Record<Step, number>> = {};
-  const unfinished = new Map<Step, number>();
-  const cutOff = new Set<Step>();
-  const report: { reason?: string; status?: number; count?: number } = {};
-
-  const timed = <T>(step: Step, call: Promise<T>): Promise<T> => {
-    unfinished.set(step, Date.now());
-    const finish = () => {
-      stepMs[step] = Date.now() - (unfinished.get(step) ?? startedAt);
-      unfinished.delete(step);
-    };
-    return call.then(
-      (value) => {
-        finish();
-        return value;
-      },
-      (error: unknown) => {
-        finish();
-        if (signal.aborted && !callerSignal.aborted) cutOff.add(step);
-        throw error;
-      },
-    );
-  };
-
-  const startAside = <T>(step: Step, call: (signal: AbortSignal) => Promise<T>) => {
-    const controller = new AbortController();
-    const settled = timed(step, call(anySignal([signal, controller.signal]))).then(
-      (value) => ({ value }),
-      (error: unknown) => ({ error }),
-    );
-    return {
-      result: async (): Promise<T> => {
-        const outcome = await settled;
-        if ("error" in outcome) throw outcome.error;
-        return outcome.value;
-      },
-      drop: () => {
-        controller.abort();
-      },
-    };
-  };
-
+  const { signal, report, verified, finish } = stoppedRead(
+    client,
+    sandboxId,
+    callerSignal,
+    options?.savedAt,
+  );
   let outcome: "listed" | "fallback" | "aborted" | "error" = "error";
   try {
-    const latest = startAside("latest", (aside) =>
-      client.getLatestSandboxSnapshot({ sandboxId }, { signal: aside }),
+    const result = await verified("tree", (snapshotId, aside) =>
+      client.getSnapshotTree({ snapshotId }, { signal: aside }),
     );
-    let sandbox: Awaited<ReturnType<SnapshotClient["get"]>>["sandbox"];
-    try {
-      ({ sandbox } = await timed("get", client.get({ sandboxId }, { signal })));
-    } catch (error) {
-      latest.drop();
-      throw error;
-    }
-    const { stoppedAt, snapshotCompletedAt, snapshotVerifiedAt, stop } = sandbox;
-    const savedAt = options?.savedAt;
-    if (
-      sandbox.state !== "archived" ||
-      sandbox.dataExpiredAt ||
-      sandbox.wipePendingUntilRestart ||
-      !sandbox.snapshotAvailable ||
-      !stoppedAt ||
-      !snapshotCompletedAt ||
-      stop?.status !== "completed" ||
-      !stop.endedAt ||
-      stop.endedAt < stoppedAt ||
-      (savedAt && savedAt > snapshotCompletedAt)
-    ) {
-      latest.drop();
+    if (!result) {
       outcome = "fallback";
-      return fallBackToLiveRead(report, "unverified_stop");
+      return undefined;
     }
-    const snapshot = (await latest.result()).snapshot;
-    if (
-      snapshot?.sandboxId !== sandboxId ||
-      snapshot.status !== "completed" ||
-      snapshot.origin !== "captured" ||
-      snapshot.completedAt?.getTime() !== snapshotCompletedAt.getTime()
-    ) {
-      outcome = "fallback";
-      return fallBackToLiveRead(report, "unverified_snapshot");
-    }
-
-    const treeAside = startAside("tree", (aside) =>
-      client.getSnapshotTree({ snapshotId: snapshot.id }, { signal: aside }),
-    );
-    let operation: Awaited<ReturnType<SnapshotClient["getStop"]>>["stop"];
-    try {
-      ({ stop: operation } = await timed(
-        "stop",
-        client.getStop({ sandboxId, stopId: stop.id }, { signal }),
-      ));
-    } catch (error) {
-      treeAside.drop();
-      throw error;
-    }
-    const verifiedAt = snapshotVerifiedAt ?? snapshotCompletedAt;
-    if (
-      operation.status !== "completed" ||
-      operation.id !== stop.id ||
-      !operation.requestedAt ||
-      verifiedAt < operation.requestedAt
-    ) {
-      treeAside.drop();
-      outcome = "fallback";
-      return fallBackToLiveRead(report, "unverified_snapshot");
-    }
-
-    const tree = await treeAside.result();
-    if (tree.snapshotId !== snapshot.id || tree.sandboxId !== sandboxId) {
+    const tree = result.value;
+    if (tree.snapshotId !== result.snapshotId || tree.sandboxId !== sandboxId) {
       outcome = "fallback";
       return fallBackToLiveRead(report, "unverified_snapshot");
     }
@@ -418,16 +355,6 @@ export async function listBoatStoppedFiles(
     outcome = "error";
     throw error;
   } finally {
-    const now = Date.now();
-    for (const [step, stepStartedAt] of unfinished) stepMs[step] = now - stepStartedAt;
-    getLogger().info("computer.stopped_file_list", {
-      provider: "boat",
-      outcome,
-      ...report,
-      totalMs: now - startedAt,
-      stepMs,
-      unfinishedSteps:
-        unfinished.size + cutOff.size ? [...cutOff, ...unfinished.keys()] : undefined,
-    });
+    finish("computer.stopped_file_list", outcome);
   }
 }

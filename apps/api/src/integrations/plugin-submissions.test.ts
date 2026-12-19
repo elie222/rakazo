@@ -15,9 +15,11 @@ import {
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const preview = vi.hoisted(() => vi.fn());
+const remoteDetails = vi.hoisted(() => vi.fn());
 vi.mock("@rakazo/adapters", async (original) => ({
   ...(await original<typeof import("@rakazo/adapters")>()),
   previewPluginInstall: preview,
+  readRemoteMcpDetails: remoteDetails,
 }));
 
 const {
@@ -158,6 +160,7 @@ function fakePrisma(users: Array<{ id: string; email: string; emailVerified: boo
         ),
   };
   const user = {
+    findMany: async () => [],
     findUnique: async ({ where }: { where: { id: string } }) =>
       users.find((candidate) => candidate.id === where.id) ?? null,
   };
@@ -205,6 +208,7 @@ function routes(
 // A returned function would run as the test's cleanup, so the mock itself must not be returned.
 beforeEach(() => {
   preview.mockReset();
+  remoteDetails.mockReset();
 });
 
 describe("public plugin submissions", () => {
@@ -264,6 +268,34 @@ describe("public plugin submissions", () => {
     expect(preview).not.toHaveBeenCalled();
   });
 
+  it("refuses an MCP server URL with a credential in its query before reading or storing it", async () => {
+    const { rows, prisma } = fakePrisma();
+    const { submit, email } = routes(prisma);
+    const source = "https://mcp.example.test/mcp?api_key=sk-test-123";
+    const message = "Put api_key in a header instead of the server URL";
+    const previewed = await submit({ source }, PLUGIN_SUBMISSION_PREVIEW_PATH);
+    expect(previewed.status).toBe(400);
+    expect(await previewed.json()).toEqual({ error: message });
+    expect(remoteDetails).not.toHaveBeenCalled();
+
+    const submitted = await submit({ ...valid, source });
+    expect(submitted.status).toBe(400);
+    expect(await submitted.json()).toEqual({
+      error: "Invalid submission",
+      issues: [{ field: "source", message }],
+    });
+    expect(rows).toHaveLength(0);
+    expect(email.sent).toHaveLength(0);
+
+    remoteDetails.mockResolvedValue({ name: "Acme Tickets" });
+    const clean = await submit(
+      { source: "https://mcp.example.test/mcp" },
+      PLUGIN_SUBMISSION_PREVIEW_PATH,
+    );
+    expect(clean.status).toBe(200);
+    expect(remoteDetails).toHaveBeenCalledWith("https://mcp.example.test/mcp", expect.anything());
+  });
+
   it("accepts a plugin without reviewer notes, a logo or a testing declaration", async () => {
     const { rows, prisma } = fakePrisma();
     const { testing: _notes, logo: _logo, tested: _tested, ...input } = valid;
@@ -319,11 +351,11 @@ describe("public plugin submissions", () => {
   it("updates a pending submission for the same repository instead of queueing it twice", async () => {
     const { rows, prisma } = fakePrisma();
     const { submit, email } = routes(prisma);
-    await submit(valid);
+    await submit({ ...valid, category: "code" });
     const again = await submit({ ...valid, description: "Better words." });
     expect(again.status).toBe(200);
     expect(rows).toHaveLength(1);
-    expect(rows[0]!.description).toBe("Better words.");
+    expect(rows[0]).toMatchObject({ description: "Better words.", category: null });
     // Admins hear about the first one only.
     await vi.waitFor(() => expect(email.sent).toHaveLength(3));
     expect(email.sent.filter((message) => message.to === "admin@example.test")).toHaveLength(1);
@@ -394,9 +426,9 @@ describe("public plugin submissions", () => {
 });
 
 describe("reviewing submissions", () => {
-  async function submitted() {
+  async function submitted(category?: string) {
     const { rows, prisma } = fakePrisma();
-    await routes(prisma).submit(valid);
+    await routes(prisma).submit({ ...valid, category });
     const email = new EmailEmulator();
     const deps = {
       prisma,
@@ -427,6 +459,21 @@ describe("reviewing submissions", () => {
     expect(preview).not.toHaveBeenCalled();
   });
 
+  it("rejects silently without emailing the submitter when notify is false", async () => {
+    const { deps, email } = await submitted();
+    const result = await reviewPluginSubmission(deps, {
+      id: "sub-1",
+      decision: "reject",
+      reason: "Duplicate of approved submission",
+      notify: false,
+    });
+    expect(result).toMatchObject({
+      status: "rejected",
+      reason: "Duplicate of approved submission",
+    });
+    expect(email.sent).toHaveLength(0);
+  });
+
   it("approves the previewed commit and lists it in the marketplace", async () => {
     const { deps, prisma } = await submitted();
     preview.mockResolvedValue({
@@ -451,15 +498,16 @@ describe("reviewing submissions", () => {
   });
 
   it("publishes approved plugins by slug without exposing submitter emails", async () => {
-    const { deps, prisma, rows } = await submitted();
+    const { deps, prisma, rows } = await submitted("code");
     preview.mockResolvedValue({
       source: { gitUrl: "https://github.com/acme/plugins", subdir: "tickets" },
       resolvedSha: SHA,
       mcpServers: [],
-      skills: [{ name: "a" }],
+      skills: [{ name: "a", description: "Search tickets" }],
       skipped: [],
     });
     await reviewPluginSubmission(deps, { id: "sub-1", decision: "approve" });
+    expect(await approvedPluginEntries(prisma)).toMatchObject([{ category: "code" }]);
     rows.push(
       {
         ...rows[0]!,
@@ -483,9 +531,10 @@ describe("reviewing submissions", () => {
         description: valid.description,
         logo: valid.logo,
         website: null,
-        category: null,
+        category: "code",
         hasConnector: false,
         skillCount: 1,
+        actions: [{ name: "a", description: "Search tickets", readOnly: false }],
       },
     ]);
     expect(JSON.stringify(body)).not.toContain(valid.email);
@@ -795,11 +844,15 @@ describe("integration page claims", () => {
   });
 
   it.each([
-    ["a free mail address", "someone@mail.example"],
-    ["a lookalike domain", "owner@notacme.test"],
-  ])("refuses a claim from %s", async (_name, address) => {
+    ["a free mail address", "someone@mail.example", claim.website],
+    ["a registry suffix", "owner@co.uk", "https://acme.co.uk"],
+    ["a shared host", "owner@github.io", "https://acme.github.io"],
+    ["a tenant claiming its host", "owner@acme.github.io", "https://github.io"],
+    ["a sibling domain", "owner@team.acme.test", "https://docs.acme.test"],
+    ["a lookalike domain", "owner@notacme.test", claim.website],
+  ])("refuses a claim from %s", async (_name, address, website) => {
     const { rows, prisma } = fakePrisma();
-    const response = await routes(prisma).submit({ ...claim, email: address });
+    const response = await routes(prisma).submit({ ...claim, email: address, website });
     expect(response.status).toBe(400);
     const body = (await response.json()) as { issues: Array<{ field: string }> };
     expect(body.issues.map((issue) => issue.field)).toEqual(["email"]);
@@ -817,6 +870,7 @@ describe("integration page claims", () => {
 
   it.each([
     ["acme.test", "https://acme.test"],
+    ["docs.acme.test", "https://docs.acme.test"],
     ["acme.test:8443", "https://acme.test:8443"],
   ])("accepts the bare domain %s as the website", async (website, stored) => {
     const { rows, prisma } = fakePrisma();

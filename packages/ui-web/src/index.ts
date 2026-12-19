@@ -3,7 +3,6 @@ export {
   BOT_COLORS,
   BOT_MASCOT_SHAPES,
   BotAvatar,
-  BotShapePreview,
   DEFAULT_BOT_AVATAR_COLOR,
   defaultBotAvatarValue,
   parseBotAvatar,
@@ -18,6 +17,7 @@ export * from "./components/ui/button.js";
 export * from "./components/ui/button-group.js";
 export * from "./components/ui/card.js";
 export * from "./components/ui/checkbox.js";
+export * from "./components/ui/code-block.js";
 export * from "./components/ui/collapsible.js";
 export * from "./components/ui/command.js";
 export * from "./components/ui/context-menu.js";
@@ -57,6 +57,7 @@ export * from "./components/ui/tooltip.js";
 export { useCopyText, writeClipboard } from "./copy-text";
 export { CopyTextFallback } from "./copy-text-fallback";
 export { GroupAvatar, type GroupAvatarMember, type GroupAvatarProps } from "./group-avatar.js";
+export { useColumnDrag } from "./hooks/use-column-drag.js";
 export { cn } from "./lib/utils.js";
 export { LogoAvatar } from "./logo-avatar.js";
 export { ModelSettingsFields } from "./model-settings-fields.js";

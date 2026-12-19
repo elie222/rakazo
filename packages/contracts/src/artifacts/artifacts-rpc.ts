@@ -5,9 +5,10 @@ import { botId } from "../rpc/inputs.js";
 import {
   ARTIFACT_DESCRIPTION_MAX_LENGTH,
   ARTIFACT_NAME_MAX_LENGTH,
+  ARTIFACT_REMOVE_MANY_MAX,
 } from "../threads/attachments.js";
 import { threadTarget } from "../threads/thread-send.js";
-import { ArtifactSchema, ArtifactVersionSchema, ArtifactWithContentSchema } from "./artifacts.js";
+import { ArtifactSchema, ArtifactWithContentSchema } from "./artifacts.js";
 import {
   BoardSchema,
   CommentTicketInput,
@@ -54,7 +55,12 @@ import {
   SetMailThreadLabelsInput,
   SetMailThreadStateInput,
 } from "./mail.js";
-import { PageAskEventSchema, PageAskInputSchema } from "./page-abilities.js";
+import {
+  PageAskEventSchema,
+  PageAskInputSchema,
+  PageRoutineActionInput,
+  PageRoutineActionPreview,
+} from "./page-abilities.js";
 import { PageAppInstallInputSchema, PageAppInstallSchema } from "./page-apps.js";
 import {
   PageAccessInput,
@@ -116,7 +122,7 @@ export const artifactsRpc = {
           nextCursor: z.string().nullable(),
         }),
       ),
-    listVersions: oc.input(z.object({ familyId: Id })).output(z.array(ArtifactVersionSchema)),
+    listVersions: oc.input(z.object({ familyId: Id })).output(z.array(ArtifactSchema)),
     create: oc
       .input(
         threadTarget.and(
@@ -154,6 +160,10 @@ export const artifactsRpc = {
       )
       .output(ArtifactSchema),
     remove: oc.input(z.object({ artifactId: Id })).output(z.object({ ok: z.literal(true) })),
+    /** Deletes all versions of editable files. Only visible read-only files are reported. */
+    removeMany: oc
+      .input(z.object({ artifactIds: z.array(Id).min(1).max(ARTIFACT_REMOVE_MANY_MAX) }))
+      .output(z.object({ readOnlyIds: z.array(Id) })),
   },
   /** Review pages the caller owns or has been granted access to. */
   pageReviews: {
@@ -249,6 +259,8 @@ export const artifactsRpc = {
     ask: oc
       .input(PageAskInputSchema.extend({ pageId: Id }))
       .output(eventIterator(PageAskEventSchema)),
+    /** Read the current routine name and revision before offering confirmation. */
+    routineAction: oc.input(PageRoutineActionInput).output(PageRoutineActionPreview),
     /**
      * One live reading of a source the page declares, run with the caller's own connected apps.
      * The tool and arguments come from the stored page, never from the request.

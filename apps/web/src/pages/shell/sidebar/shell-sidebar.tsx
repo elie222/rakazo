@@ -1,55 +1,73 @@
-import { Trans, useLingui } from "@lingui/react/macro";
+import { useLingui } from "@lingui/react/macro";
 import type {
   Bot,
   Group,
+  Me,
   NavLink,
   SwitchableAccount,
   WorkspaceAppDescriptor,
 } from "@rakazo/contracts";
 import { MAX_SIGNED_IN_ACCOUNTS } from "@rakazo/contracts";
 import { accountDisplay } from "@rakazo/core";
-import { formatBillingDate } from "@rakazo/i18n/billing";
 import {
-  Button,
   InputGroup,
   InputGroupAddon,
   InputGroupButton,
   InputGroupInput,
   Sidebar,
+  TooltipProvider,
 } from "@rakazo/ui-web";
 import { Search, SlidersHorizontal } from "lucide-react";
 import type { ReactNode, Ref, UIEvent } from "react";
-import { useEffect, useState } from "react";
-import { OnboardingChecklist } from "../../../components/account/OnboardingChecklist";
+import { lazy, Suspense, useEffect, useState } from "react";
+import { FeedbackDialog } from "../../../components/account/FeedbackDialog";
 import { PasskeyOffer } from "../../../components/account/PasskeyOffer";
+
+const ProductChangelogCard = lazy(() =>
+  import("../../../components/account/ProductChangelogCard").then((m) => ({
+    default: m.ProductChangelogCard,
+  })),
+);
+
 import { useUsageHint } from "../../../components/billing/PlanUsage";
 import { useBilling } from "../../../components/billing/SubscriptionGate";
 import { ConfirmDialog } from "../../../components/ConfirmDialog";
-import { CreateOrganizationDialog } from "../../../components/spaces/CreateOrganizationDialog";
-import { InviteDialog } from "../../../components/spaces/InviteDialog";
+import { ErrorBoundary, SectionLoadFailed } from "../../../components/ErrorBoundary";
 import {
   addAccount,
   fetchSwitchableAccounts,
   switchAccount,
 } from "../../../lib/auth/account-switching";
 import { useSignOut } from "../../../lib/auth/sign-out";
-import { desktopBridge, windowChromeKind } from "../../../lib/platform/desktop";
+import { desktopBridge } from "../../../lib/platform/desktop";
+import { lazyComponent } from "../../../lib/platform/preload-recovery";
 import type { BotsSidebarDensity } from "../../../lib/preferences/bots-sidebar-density-pref";
 import type { SpaceQueries } from "../../../lib/query/query";
 import { useQueryUserId } from "../../../lib/query/query";
 import type { RpcClient } from "../../../lib/query/rpc";
 import { switchOrganization, useOrganizations } from "../../../lib/spaces/organizations";
 import { useWorkspaceApps } from "../../../lib/use-lab";
-import { ActivityList } from "../../space/ActivityList";
 import { SpaceSearchResults } from "../../space/SpaceSearch";
-import { useAppRail } from "../app-rail";
+import { isWideAppRail, SIDEBAR_TOOLTIP_DELAY_MS, useAppRail } from "../app-rail";
 import type { ChatMenuState } from "../chat/chat-context-menu";
+import { CreateOrganizationDialog, InviteDialog } from "../organization-dialogs";
 import type { Panel } from "../right-panel-state";
 import type { SettingsSection } from "../shell-overlay-url";
 import { SidebarFooter } from "./sidebar-footer";
 import { SidebarHeader } from "./sidebar-header";
 import { SidebarPins } from "./sidebar-pins";
+import { useDragEdgeScroll } from "./use-drag-edge-scroll-lazy";
 import type { SidebarSearch } from "./use-sidebar-search";
+
+const PointAskOffer = lazyComponent(() => import("./PointAskOffer").then((m) => m.PointAskOffer));
+
+const OnboardingChecklist = lazyComponent(() =>
+  import("../../../components/account/OnboardingChecklist").then((m) => m.OnboardingChecklist),
+);
+
+const ActivityList = lazyComponent(() =>
+  import("../../space/ActivityList").then((m) => m.ActivityList),
+);
 
 /** Focuses the search box once it renders, its text selected so typing replaces it. */
 export function focusSidebarSearch() {
@@ -104,10 +122,13 @@ export function ShellSidebar({
   archived,
   footerLogos,
   user,
+  changelog,
+  billingEnabled,
   navLinks,
   openSettings,
   openIntegrations,
   openSkills,
+  openTemplates,
   openSpaceChat,
 }: {
   scrollRef: Ref<HTMLDivElement>;
@@ -142,16 +163,21 @@ export function ShellSidebar({
   archived: ReactNode;
   footerLogos: Array<{ name: string; logo?: string | null }>;
   user: User | undefined;
+  changelog?: { me: Me | null | undefined; rpc: RpcClient; onMeUpdated: (next: Me) => void };
+  billingEnabled?: boolean;
   navLinks: NavLink[];
   openSettings: (section: SettingsSection) => void;
   openIntegrations: () => void;
   openSkills: () => void;
+  openTemplates: () => void;
   openSpaceChat: (spaceId: string, path: string) => void;
 }) {
   const { t } = useLingui();
   const rail = useAppRail();
-  const hasWindowChrome = windowChromeKind(desktopBridge()) !== "none";
+  const wideRail = isWideAppRail();
+  const [onboardingVisible, setOnboardingVisible] = useState(true);
   const workspaceApps = useWorkspaceApps();
+  const dragEdgeScroll = useDragEdgeScroll();
   const {
     query,
     setQuery,
@@ -185,216 +211,290 @@ export function ShellSidebar({
           mobileOpen ? "opacity-100" : "pointer-events-none opacity-0"
         }`}
       />
-      <Sidebar
-        collapsible={isMobile ? "none" : "icon"}
-        side={document.documentElement.dir === "rtl" ? "right" : "left"}
-        data-testid="bots-sidebar"
-        data-space-switch="sidebar"
-        inert={isMobile && !mobileOpen ? true : undefined}
-        aria-hidden={isMobile && !mobileOpen ? true : undefined}
-        data-bots-sidebar-density={density}
-        data-collapsed={collapsed ? "true" : "false"}
-        className={
-          isMobile
-            ? `absolute inset-y-0 start-0 z-40 flex w-[calc(100%-48px)] max-w-[316px] shrink-0 flex-col border-e border-sidebar-border bg-sidebar transition-transform duration-200 ease-out motion-reduce:transition-none ${mobileOpen ? "translate-x-0" : "-translate-x-full rtl:translate-x-full"}`
-            : // The sidebar is fixed to the window edge, so it steps aside for the rail there.
-              `h-full overflow-hidden border-sidebar-border ${
-                rail
-                  ? hasWindowChrome
-                    ? "data-[side=left]:left-18 data-[side=right]:right-18"
-                    : "data-[side=left]:left-13 data-[side=right]:right-13"
-                  : ""
-              }`
-        }
-      >
-        <SidebarHeader
-          mini={mini}
-          createMenuOpen={createMenuOpen}
-          setCreateMenuOpen={setCreateMenuOpen}
-          activityMode={activityMode}
-          toggleActivityMode={toggleActivityMode}
-          searchOpen={searchOpen}
-          onSearch={() => {
-            if (searchOpen) {
-              if (activityMode) setActivityFilters({ ...activityFilters, query: "" });
-              else setQuery("");
-              setSearchOpen(false);
-              return;
-            }
-            setSearchOpen(true);
-            focusSidebarSearch();
-          }}
-          setBotsSidebarCollapsedPref={setCollapsedPref}
-          bots={bots}
-          setMobileSidebarOpen={setMobileOpen}
-          setPanel={setPanel}
-          navigate={navigate}
-          openNewSection={openNewSection}
-          setNewSpaceOpen={setNewSpaceOpen}
-          openAgentImport={openAgentImport}
-          setCreateBotOpen={setCreateBotOpen}
-        />
-        {mini ||
-        !(
-          searchOpen ||
-          query ||
-          (activityMode && (activityFilterCount > 0 || activityFiltersExpanded))
-        ) ? null : (
-          <InputGroup
-            data-testid="sidebar-search"
-            className="mx-2.5 mb-3 w-auto rounded-xl bg-card dark:bg-input border border-border text-muted-foreground focus-within:border-ring"
-          >
-            <InputGroupAddon>
-              <Search size={16} strokeWidth={1.8} aria-hidden="true" />
-            </InputGroupAddon>
-            <InputGroupInput
-              value={activityMode ? activityFilters.query : query}
-              onChange={(e) => {
-                if (activityMode) setActivityFilters({ ...activityFilters, query: e.target.value });
-                else setQuery(e.target.value);
-              }}
-              onKeyDown={(event) => {
-                if (
-                  event.key !== "Escape" ||
-                  event.nativeEvent.isComposing ||
-                  event.keyCode === 229
-                )
-                  return;
-                // Handled here, so an open phone drawer stays open for this keypress.
-                event.preventDefault();
+      <TooltipProvider delay={SIDEBAR_TOOLTIP_DELAY_MS}>
+        <Sidebar
+          collapsible={isMobile ? "none" : "icon"}
+          side={document.documentElement.dir === "rtl" ? "right" : "left"}
+          data-testid="bots-sidebar"
+          data-space-switch="sidebar"
+          inert={isMobile && !mobileOpen ? true : undefined}
+          aria-hidden={isMobile && !mobileOpen ? true : undefined}
+          data-bots-sidebar-density={density}
+          data-collapsed={collapsed ? "true" : "false"}
+          className={
+            isMobile
+              ? `absolute inset-y-0 start-0 z-40 flex w-[calc(100%-48px)] max-w-[316px] shrink-0 flex-col border-e border-sidebar-border bg-sidebar transition-transform duration-200 ease-out motion-reduce:transition-none ${mobileOpen ? "translate-x-0" : "-translate-x-full rtl:translate-x-full"}`
+              : // The sidebar is fixed to the window edge, so it steps aside for the rail there.
+                `h-full overflow-hidden border-sidebar-border ${
+                  rail
+                    ? wideRail
+                      ? "data-[side=left]:left-18 data-[side=right]:right-18"
+                      : "data-[side=left]:left-13 data-[side=right]:right-13"
+                    : ""
+                }`
+          }
+        >
+          <SidebarHeader
+            mini={mini}
+            createMenuOpen={createMenuOpen}
+            setCreateMenuOpen={setCreateMenuOpen}
+            activityMode={activityMode}
+            toggleActivityMode={toggleActivityMode}
+            searchOpen={searchOpen}
+            onSearch={() => {
+              if (searchOpen) {
                 if (activityMode) setActivityFilters({ ...activityFilters, query: "" });
                 else setQuery("");
                 setSearchOpen(false);
-              }}
-              placeholder={activityMode ? t`Search runs` : t`Search`}
-              aria-label={activityMode ? t`Search runs` : t`Search`}
-              autoComplete="off"
-              name="sidebar-search"
-            />
-            {activityMode ? (
-              <InputGroupAddon align="inline-end">
-                <InputGroupButton
-                  size="icon-sm"
-                  aria-label={t`Filters`}
-                  aria-expanded={activityFiltersExpanded}
-                  aria-controls={activityFiltersId}
-                  onClick={() => setActivityFiltersExpanded((expanded) => !expanded)}
-                  className="relative rounded-lg"
-                >
-                  <SlidersHorizontal size={16} aria-hidden="true" />
-                  {activityFilterCount > 0 ? (
-                    <span
-                      data-testid="activity-filter-indicator"
-                      aria-hidden="true"
-                      className="absolute end-1 top-1 size-1.5 rounded-full bg-primary"
-                    />
-                  ) : null}
-                </InputGroupButton>
-              </InputGroupAddon>
-            ) : null}
-          </InputGroup>
-        )}
-        <div
-          ref={scrollRef}
-          onScroll={resetFadeWhenUnscrollable}
-          className="rk-scroll scroll-fade-y scroll-fade-12 flex min-h-0 flex-1 flex-col gap-0.5 overflow-y-auto px-2.5 pb-2.5"
-        >
-          {showSpaceSearch && !mini ? (
-            <SpaceSearchResults
-              hits={searchHits}
-              loading={searchLoading}
-              error={searchError}
-              onRetry={retrySearch}
-              onSelect={(hit) => jumpToSearchHit(hit)}
-              chatMenu={chatMenu}
-            />
-          ) : activityMode && !mini ? (
-            <ActivityList
-              bots={bots}
-              groups={groups}
-              toggledSections={collapsedSidebarSections}
-              onToggleSection={toggleSidebarSection}
-              onOpenBot={(bot) => {
-                setMobileOpen(false);
-                navigate(`/app/${bot.id}`);
-              }}
-              onOpenGroup={(group) => {
-                setMobileOpen(false);
-                navigate(`/app/g/${group.id}`);
-              }}
-              filters={activityFilters}
-              onFiltersChange={setActivityFilters}
-              filtersExpanded={activityFiltersExpanded}
-              filtersId={activityFiltersId}
-              onOpenRun={(run) => {
-                setMobileOpen(false);
-                if (run.groupId) navigate(`/app/g/${run.groupId}`);
-                else navigate(`/app/${run.botId}`);
-              }}
-            />
-          ) : (
-            <>
-              {pins ? (
-                <SidebarPins
-                  rpc={pins.rpc}
-                  queries={pins.queries}
-                  enabled={pins.enabled}
-                  includeCollections={workspaceApps.some((app) => app.id === "collections")}
-                  mini={mini}
-                  onNavigate={navigate}
-                  onOpenPage={pins.onOpenPage}
-                  onCloseMobileSidebar={() => setMobileOpen(false)}
-                />
-              ) : null}
-              {roster}
-            </>
-          )}
-        </div>
-        {/* One height limit for every shelf, so open shelves never squeeze out the chat list. */}
-        <div
-          className={
-            mini || activityMode
-              ? "hidden"
-              : "rk-scroll flex max-h-[40vh] shrink-0 flex-col overflow-y-auto px-2.5 pb-1"
-          }
-        >
-          {archived}
-        </div>
-        <div className={mini ? "hidden" : "flex flex-col gap-2"}>
-          <OnboardingChecklist
-            onWriteMessage={() => setMobileOpen(false)}
-            onOpenIntegrations={() => {
-              setMobileOpen(false);
-              openIntegrations();
-            }}
-            onOpenRoutines={() => {
-              setMobileOpen(false);
-              if (window.location.pathname.includes("/groups/") && bots[0]) {
-                navigate(`/app/${bots[0].id}`);
+                return;
               }
-              setPanel("routines");
+              setSearchOpen(true);
+              focusSidebarSearch();
             }}
-            onCreateBot={() => {
-              setMobileOpen(false);
-              setCreateBotOpen(true);
-            }}
+            setBotsSidebarCollapsedPref={setCollapsedPref}
+            bots={bots}
+            setMobileSidebarOpen={setMobileOpen}
+            setPanel={setPanel}
+            navigate={navigate}
+            openNewSection={openNewSection}
+            setNewSpaceOpen={setNewSpaceOpen}
+            openAgentImport={openAgentImport}
+            setCreateBotOpen={setCreateBotOpen}
           />
-          <PasskeyOffer />
-        </div>
-        <ShellSidebarFooter
-          mini={mini}
-          logos={footerLogos}
-          user={user}
-          workspaceApps={workspaceApps}
-          navLinks={navLinks}
-          closeMobileSidebar={() => setMobileOpen(false)}
-          navigate={navigate}
-          openSettings={openSettings}
-          openIntegrations={openIntegrations}
-          openSkills={openSkills}
-          openSpaceChat={openSpaceChat}
-        />
-      </Sidebar>
+          {mini ||
+          !(
+            searchOpen ||
+            query ||
+            (activityMode && (activityFilterCount > 0 || activityFiltersExpanded))
+          ) ? null : (
+            <InputGroup
+              data-testid="sidebar-search"
+              className="mx-2.5 mb-3 w-auto rounded-xl bg-card dark:bg-input border border-border text-muted-foreground focus-within:border-ring"
+            >
+              <InputGroupAddon>
+                <Search size={16} strokeWidth={1.8} aria-hidden="true" />
+              </InputGroupAddon>
+              <InputGroupInput
+                value={activityMode ? activityFilters.query : query}
+                onChange={(e) => {
+                  if (activityMode)
+                    setActivityFilters({ ...activityFilters, query: e.target.value });
+                  else setQuery(e.target.value);
+                }}
+                onKeyDown={(event) => {
+                  if (
+                    event.key !== "Escape" ||
+                    event.nativeEvent.isComposing ||
+                    event.keyCode === 229
+                  )
+                    return;
+                  // Handled here, so an open phone drawer stays open for this keypress.
+                  event.preventDefault();
+                  if (activityMode) setActivityFilters({ ...activityFilters, query: "" });
+                  else setQuery("");
+                  setSearchOpen(false);
+                }}
+                placeholder={activityMode ? t`Search runs` : t`Search`}
+                aria-label={activityMode ? t`Search runs` : t`Search`}
+                autoComplete="off"
+                name="sidebar-search"
+              />
+              {activityMode ? (
+                <InputGroupAddon align="inline-end">
+                  <InputGroupButton
+                    size="icon-sm"
+                    aria-label={t`Filters`}
+                    aria-expanded={activityFiltersExpanded}
+                    aria-controls={activityFiltersId}
+                    onClick={() => setActivityFiltersExpanded((expanded) => !expanded)}
+                    className="relative rounded-lg"
+                  >
+                    <SlidersHorizontal size={16} aria-hidden="true" />
+                    {activityFilterCount > 0 ? (
+                      <span
+                        data-testid="activity-filter-indicator"
+                        aria-hidden="true"
+                        className="absolute end-1 top-1 size-1.5 rounded-full bg-primary"
+                      />
+                    ) : null}
+                  </InputGroupButton>
+                </InputGroupAddon>
+              ) : null}
+            </InputGroup>
+          )}
+          {/* biome-ignore lint/a11y/noStaticElementInteractions: drag handlers only observe roster/pin HTML5 drags so the list can edge-scroll; rows keep the keyboard Move to path. */}
+          <div
+            ref={scrollRef}
+            onScroll={resetFadeWhenUnscrollable}
+            onDragStart={dragEdgeScroll.onDragStart}
+            onDragOver={dragEdgeScroll.onDragOver}
+            onDragLeave={dragEdgeScroll.onDragLeave}
+            onDrop={dragEdgeScroll.onDrop}
+            className="rk-scroll scroll-fade-y scroll-fade-12 flex min-h-0 flex-1 flex-col gap-0.5 overflow-y-auto px-2.5 pb-2.5"
+          >
+            {showSpaceSearch && !mini ? (
+              <SpaceSearchResults
+                hits={searchHits}
+                loading={searchLoading}
+                error={searchError}
+                onRetry={retrySearch}
+                onSelect={(hit) => jumpToSearchHit(hit)}
+                chatMenu={chatMenu}
+              />
+            ) : activityMode && !mini ? (
+              <Suspense fallback={null}>
+                <ActivityList
+                  bots={bots}
+                  groups={groups}
+                  toggledSections={collapsedSidebarSections}
+                  onToggleSection={toggleSidebarSection}
+                  onOpenBot={(bot) => {
+                    setMobileOpen(false);
+                    navigate(`/app/${bot.id}`);
+                  }}
+                  onOpenGroup={(group) => {
+                    setMobileOpen(false);
+                    navigate(`/app/g/${group.id}`);
+                  }}
+                  filters={activityFilters}
+                  onFiltersChange={setActivityFilters}
+                  filtersExpanded={activityFiltersExpanded}
+                  filtersId={activityFiltersId}
+                  onOpenRun={(run) => {
+                    setMobileOpen(false);
+                    const path = run.groupId ? `/app/g/${run.groupId}` : `/app/${run.botId}`;
+                    navigate(
+                      run.waitingMessageId
+                        ? `${path}?m=${encodeURIComponent(run.waitingMessageId)}`
+                        : path,
+                    );
+                  }}
+                />
+              </Suspense>
+            ) : (
+              <>
+                {pins ? (
+                  <SidebarPins
+                    rpc={pins.rpc}
+                    queries={pins.queries}
+                    enabled={pins.enabled}
+                    includeCollections={workspaceApps.some((app) => app.id === "collections")}
+                    mini={mini}
+                    onNavigate={navigate}
+                    onOpenPage={pins.onOpenPage}
+                    onCloseMobileSidebar={() => setMobileOpen(false)}
+                  />
+                ) : null}
+                {roster}
+              </>
+            )}
+          </div>
+          {/* One height limit for every shelf, so open shelves never squeeze out the chat list. */}
+          <div
+            className={
+              mini || activityMode
+                ? "hidden"
+                : "rk-scroll flex max-h-[40vh] shrink-0 flex-col overflow-y-auto px-2.5 pb-1"
+            }
+          >
+            {archived}
+          </div>
+          <div className={mini ? "hidden" : "flex flex-col gap-2"}>
+            <ErrorBoundary fallback={<SectionLoadFailed />}>
+              <Suspense>
+                <OnboardingChecklist
+                  shown={!mini && (!isMobile || mobileOpen)}
+                  onVisibleChange={setOnboardingVisible}
+                  onWriteMessage={() => setMobileOpen(false)}
+                  onOpenIntegrations={() => {
+                    setMobileOpen(false);
+                    openIntegrations();
+                  }}
+                  onOpenRoutines={() => {
+                    setMobileOpen(false);
+                    if (window.location.pathname.includes("/groups/") && bots[0]) {
+                      navigate(`/app/${bots[0].id}`);
+                    }
+                    setPanel("routines");
+                  }}
+                  onCreateBot={() => {
+                    setMobileOpen(false);
+                    setCreateBotOpen(true);
+                  }}
+                />
+              </Suspense>
+            </ErrorBoundary>
+            <PasskeyOffer />
+            {desktopBridge()?.pointAskSettings?.setup && (
+              <Suspense fallback={null}>
+                {/* Pause the sidebar promotion while keeping shortcut setup resumable. */}
+                <PointAskOffer visible={false} />
+              </Suspense>
+            )}
+            {changelog && !mini && !onboardingVisible ? (
+              <Suspense fallback={null}>
+                <ProductChangelogCard
+                  me={changelog.me}
+                  rpc={changelog.rpc}
+                  onMeUpdated={(next) =>
+                    changelog.onMeUpdated({
+                      ...(changelog.me ?? next),
+                      dismissedChangelogIds: [
+                        ...new Set([
+                          ...(changelog.me?.dismissedChangelogIds ?? []),
+                          ...(next.dismissedChangelogIds ?? []),
+                        ]),
+                      ],
+                    })
+                  }
+                  onOpenSettings={(section) => {
+                    setMobileOpen(false);
+                    openSettings(section);
+                  }}
+                  onOpenIntegrations={() => {
+                    setMobileOpen(false);
+                    openIntegrations();
+                  }}
+                  onOpenSkills={() => {
+                    setMobileOpen(false);
+                    openSkills();
+                  }}
+                  onOpenTemplates={() => {
+                    setMobileOpen(false);
+                    openTemplates();
+                  }}
+                  onCreateBot={() => {
+                    setMobileOpen(false);
+                    setCreateBotOpen(true);
+                  }}
+                  onOpenRoutines={() => {
+                    setMobileOpen(false);
+                    if (window.location.pathname.includes("/groups/") && bots[0]) {
+                      navigate(`/app/${bots[0].id}`);
+                    }
+                    setPanel("routines");
+                  }}
+                />
+              </Suspense>
+            ) : null}
+          </div>
+          <ShellSidebarFooter
+            mini={mini}
+            logos={footerLogos}
+            user={user}
+            billingEnabled={billingEnabled}
+            workspaceApps={workspaceApps}
+            navLinks={navLinks}
+            closeMobileSidebar={() => setMobileOpen(false)}
+            navigate={navigate}
+            openSettings={openSettings}
+            openIntegrations={openIntegrations}
+            openSkills={openSkills}
+            openTemplates={openTemplates}
+            openSpaceChat={openSpaceChat}
+          />
+        </Sidebar>
+      </TooltipProvider>
     </>
   );
 }
@@ -403,6 +503,7 @@ function ShellSidebarFooter({
   mini,
   logos,
   user,
+  billingEnabled,
   workspaceApps,
   navLinks,
   closeMobileSidebar,
@@ -410,11 +511,13 @@ function ShellSidebarFooter({
   openSettings,
   openIntegrations,
   openSkills,
+  openTemplates,
   openSpaceChat,
 }: {
   mini: boolean;
   logos: Array<{ name: string; logo?: string | null }>;
   user: User | undefined;
+  billingEnabled?: boolean;
   workspaceApps: readonly WorkspaceAppDescriptor[];
   navLinks: NavLink[];
   closeMobileSidebar: () => void;
@@ -422,18 +525,13 @@ function ShellSidebarFooter({
   openSettings: (section: SettingsSection) => void;
   openIntegrations: () => void;
   openSkills: () => void;
+  openTemplates: () => void;
   openSpaceChat: (spaceId: string, path: string) => void;
 }) {
-  const { t, i18n } = useLingui();
+  const { t } = useLingui();
   const userId = useQueryUserId();
   const { organizations, activeOrganizationId } = useOrganizations();
-  const { status: billing, showPlans } = useBilling();
-  const freeUntil =
-    billing?.funding === "byok" &&
-    billing.byokFreeUntil &&
-    new Date(billing.byokFreeUntil) > new Date()
-      ? billing.byokFreeUntil
-      : null;
+  const { status: billing } = useBilling();
   const usage = useUsageHint();
   const [menuOpen, setMenuOpen] = useState(false);
   const [accounts, setAccounts] = useState<SwitchableAccount[] | null>(null);
@@ -461,6 +559,7 @@ function ShellSidebarFooter({
     };
   }, [menuOpen]);
   const [inviteOpen, setInviteOpen] = useState(false);
+  const [feedbackOpen, setFeedbackOpen] = useState(false);
   const [creatingOrganization, setCreatingOrganization] = useState(false);
   const referral = billing?.referral;
   const [logOutError, setLogOutError] = useState<string | null>(null);
@@ -470,21 +569,8 @@ function ShellSidebarFooter({
     setLogOutError(message);
   });
   const { label: userName, initial: initials } = accountDisplay(user ?? {}, t`You`);
-  const day = freeUntil ? formatBillingDate(freeUntil, i18n.locale || "en") : "";
   return (
     <>
-      {freeUntil && !mini ? (
-        <div className="mx-2.5 flex items-center justify-between gap-2 ps-2.5 text-body text-muted-foreground">
-          <span className="min-w-0 truncate">
-            <Trans>Free plan ends {day}</Trans>
-          </span>
-          {billing?.canManage ? (
-            <Button variant="outline" size="sm" onClick={showPlans}>
-              <Trans>Upgrade</Trans>
-            </Button>
-          ) : null}
-        </div>
-      ) : null}
       <SidebarFooter
         mini={mini}
         logos={logos}
@@ -504,6 +590,10 @@ function ShellSidebarFooter({
         onSkills={() => {
           setMenuOpen(false);
           openSkills();
+        }}
+        onTemplates={() => {
+          setMenuOpen(false);
+          openTemplates();
         }}
         workspaceApps={workspaceApps}
         onWorkspaceApp={(app) => {
@@ -544,6 +634,14 @@ function ShellSidebarFooter({
               }
             : undefined
         }
+        onFeedback={
+          billingEnabled !== undefined
+            ? () => {
+                setMenuOpen(false);
+                setFeedbackOpen(true);
+              }
+            : undefined
+        }
         onLogOut={() => {
           setLogOutError(null);
           void logOut();
@@ -581,6 +679,14 @@ function ShellSidebarFooter({
             : undefined
         }
         servers={servers}
+        onOpenServerWindow={
+          desktopBridge()?.server?.openWindow
+            ? (serverUrl) => {
+                setMenuOpen(false);
+                void desktopBridge()?.server?.openWindow?.(serverUrl);
+              }
+            : undefined
+        }
         onSwitchServer={(serverUrl) => {
           setMenuOpen(false);
           void desktopBridge()?.server?.switch?.(serverUrl);
@@ -604,13 +710,25 @@ function ShellSidebarFooter({
           onConfirm={() => void addAccount(userId)}
         />
       ) : null}
-      <CreateOrganizationDialog
-        open={creatingOrganization}
-        onOpenChange={setCreatingOrganization}
-        openSpaceChat={openSpaceChat}
-      />
-      {referral ? (
-        <InviteDialog referral={referral} open={inviteOpen} onOpenChange={setInviteOpen} />
+      {creatingOrganization ? (
+        <Suspense>
+          <CreateOrganizationDialog
+            onClose={() => setCreatingOrganization(false)}
+            openSpaceChat={openSpaceChat}
+          />
+        </Suspense>
+      ) : null}
+      {referral && inviteOpen ? (
+        <Suspense>
+          <InviteDialog referral={referral} onClose={() => setInviteOpen(false)} />
+        </Suspense>
+      ) : null}
+      {billingEnabled !== undefined ? (
+        <FeedbackDialog
+          billingEnabled={billingEnabled}
+          open={feedbackOpen}
+          onOpenChange={setFeedbackOpen}
+        />
       ) : null}
     </>
   );

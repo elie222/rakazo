@@ -12,10 +12,6 @@ import { useScreenQuery } from "../../lib/query/screen-query";
 import { openFromSettings } from "../../lib/settings/back-to-settings";
 import { openFromSettingsSheet } from "../../lib/settings/settings-sheet";
 
-/**
- * One Space shows its members under its name, and its own settings only when some were customized
- * while there were others; several each open their own settings.
- */
 export default function SpacesSettings() {
   const { t } = useLingui();
   const router = useRouter();
@@ -23,12 +19,6 @@ export default function SpacesSettings() {
   const query = useScreenQuery(rpcQuery("spaces/list"));
   const spaces = query.data?.spaces;
   const only = spaces?.length === 1 ? spaces[0] : undefined;
-  const overrides = useScreenQuery(rpcQuery("spaceSettings/overrides", undefined, only?.id), {
-    enabled: Boolean(only),
-  });
-  // A failed read keeps the row, whose screen shows the failure and a retry.
-  const customized = (overrides.data?.length ?? 0) > 0 || overrides.isError;
-
   return (
     <SettingsScreen contentContainerStyle={styles.content}>
       {!spaces ? (
@@ -55,36 +45,20 @@ export default function SpacesSettings() {
                 }
               />
             ) : null}
-            {only && customized ? (
+            {spaces.map((space) => (
               <SettingsRow
-                key="space-settings"
+                key={space.id}
                 accessibilityRole="button"
                 chevron="right"
-                title={t`Settings for this Space`}
+                title={only ? t`Settings for this Space` : space.name}
                 onPress={() =>
                   router.push({
                     pathname: "/space",
-                    params: { spaceId: only.id, name: only.name },
+                    params: { spaceId: space.id, name: space.name },
                   })
                 }
               />
-            ) : null}
-            {only
-              ? null
-              : spaces.map((space) => (
-                  <SettingsRow
-                    key={space.id}
-                    accessibilityRole="button"
-                    chevron="right"
-                    title={space.name}
-                    onPress={() =>
-                      router.push({
-                        pathname: "/space",
-                        params: { spaceId: space.id, name: space.name },
-                      })
-                    }
-                  />
-                ))}
+            ))}
           </SettingsGroup>
           <SettingsGroup
             footer={t`Spaces keep work apart. Bots, chats, memory and computers never cross between them.`}

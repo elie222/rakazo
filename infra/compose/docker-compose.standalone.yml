@@ -6,9 +6,14 @@ services:
   postgres:
     image: ${POSTGRES_IMAGE:-postgres:16@sha256:e17e86066e5ef83e0952a9347f5c792b7ece00972e2aa787a6986f471b3dd3d5}
     restart: unless-stopped
+    logging:
+      driver: local
+      options:
+        max-size: 10m
+        max-file: "3"
     security_opt:
       - no-new-privileges:true
-    pids_limit: 200
+    pids_limit: 512
     mem_limit: ${POSTGRES_MEMORY_LIMIT:-2g}
     environment:
       POSTGRES_USER: ${POSTGRES_USER:-rakazo}
@@ -22,7 +27,7 @@ services:
     healthcheck:
       test:
         - CMD-SHELL
-        - pg_isready -U ${POSTGRES_USER:-rakazo} -d ${POSTGRES_DB:-rakazo}
+        - pg_isready -h 127.0.0.1 -U ${POSTGRES_USER:-rakazo} -d ${POSTGRES_DB:-rakazo}
       interval: 5s
       timeout: 5s
       retries: 20
@@ -42,6 +47,11 @@ services:
       - "true"
     network_mode: none
     restart: "no"
+    logging:
+      driver: local
+      options:
+        max-size: 10m
+        max-file: "3"
   data-init:
     image: ${BUSYBOX_IMAGE:-busybox:1}
     command:
@@ -62,11 +72,21 @@ services:
       - +
     network_mode: none
     restart: "no"
+    logging:
+      driver: local
+      options:
+        max-size: 10m
+        max-file: "3"
     volumes:
       - appdata:/data
   supervisor:
     image: ${RAKAZO_IMAGE:-ghcr.io/elie222/rakazo/app}:${RAKAZO_IMAGE_TAG:-latest}
     restart: unless-stopped
+    logging:
+      driver: local
+      options:
+        max-size: 10m
+        max-file: "3"
     command:
       - pnpm
       - --filter
@@ -76,6 +96,7 @@ services:
     user: root
     security_opt:
       - no-new-privileges:true
+      - label=disable
     pids_limit: 256
     mem_limit: 512m
     environment:
@@ -144,6 +165,11 @@ services:
       - pnpm
       - db:deploy
     restart: "no"
+    logging:
+      driver: local
+      options:
+        max-size: 10m
+        max-file: "3"
     security_opt:
       - no-new-privileges:true
     cap_drop:
@@ -153,6 +179,7 @@ services:
     environment:
       DATABASE_URL: postgres://rakazo_app:${POSTGRES_APP_PASSWORD:-}@postgres:5432/${POSTGRES_DB:-rakazo}
       DATABASE_MIGRATION_URL: postgres://${POSTGRES_USER:-rakazo}:${POSTGRES_PASSWORD:-}@postgres:5432/${POSTGRES_DB:-rakazo}
+      RAKAZO_DEPLOYED_MIGRATIONS:
     networks:
       - data
     depends_on:
@@ -169,11 +196,17 @@ services:
   api:
     image: ${RAKAZO_IMAGE:-ghcr.io/elie222/rakazo/app}:${RAKAZO_IMAGE_TAG:-latest}
     restart: unless-stopped
+    logging:
+      driver: local
+      options:
+        max-size: 10m
+        max-file: "3"
     working_dir: /app/apps/api
     command:
       - node
       - --enable-source-maps
       - dist/index.js
+    stop_grace_period: 30s
     init: true
     security_opt:
       - no-new-privileges:true
@@ -228,6 +261,10 @@ services:
       USER_DEVICES_ENABLED:
       RAKAZO_MESSAGE_USER_MAX_CHARS:
       RAKAZO_BOT_MEMORY_MAX_KB:
+      RAKAZO_EMBEDDING_MODEL:
+      RAKAZO_EMBEDDING_BASE_URL:
+      RAKAZO_EMBEDDING_API_KEY:
+      RAKAZO_MAX_PARALLEL_SUBAGENTS:
       TEACH_RECORDING_TTL_MS:
       STUCK_WORK_NOTIFY_AFTER_MS:
       STUCK_WORK_EXPIRE_AFTER_MS:
@@ -250,6 +287,7 @@ services:
       APNS_VOIP_PRIVATE_KEY:
       APNS_VOIP_ENVIRONMENT:
       APNS_VOIP_BUNDLE_ID:
+      APNS_VOIP_ADDITIONAL_BUNDLE_IDS:
       SECRET_STORE: ${SECRET_STORE:-encrypted}
       INFISICAL_URL: ${INFISICAL_URL:-}
       INFISICAL_ALLOW_INSECURE_HTTP: ${INFISICAL_ALLOW_INSECURE_HTTP:-false}
@@ -295,6 +333,7 @@ services:
       ANTHROPIC_API_KEY:
       TYPESAFE_API_KEY:
       MAX_TOOL_CALLS_PER_TURN:
+      CODE_MODE_DENO:
       MODEL_STREAM_MAX_RETRIES:
       MODEL_STREAM_TIMEOUT_MS:
       MODEL_CONNECT_TIMEOUT_MS:
@@ -343,6 +382,7 @@ services:
       MEETING_SIGNING_KEY:
       MEETING_PUBLIC_ORIGIN:
       MEETING_LIVE_VOICE:
+      MEETING_CALENDAR_PROVIDER:
       MEETING_CALENDAR_CLIENT_ID:
       MEETING_CALENDAR_CLIENT_SECRET:
       MEETING_CALENDAR_WEBHOOK_SECRET:
@@ -359,6 +399,7 @@ services:
       PAID_SERVICES_API_KEY:
       PAID_SERVICES_BASE_URL:
       CREDENTIAL_PROXY_PROVIDER:
+      CREDENTIAL_PROXY_ALLOW_INSECURE_HTTP:
       CREDENTIAL_PROXY_BASE_URL:
       AI_GATEWAY_API_KEY:
       ANTHROPIC_AUTH_TOKEN:
@@ -447,6 +488,7 @@ services:
       BOXD_API_KEY:
       BOXD_ORG:
       INSTABOX_API_KEY:
+      INTEGRATIONS_CATALOG_URL:
       DIGITALOCEAN_TOKEN:
       RAILWAY_API_TOKEN:
       RAILWAY_ENVIRONMENT_ID:
@@ -570,6 +612,7 @@ services:
       TRUSTED_PROXIES:
       CLIENT_IP_HEADER:
       OIDC_ISSUER: ${OIDC_ISSUER:-}
+      OIDC_DISCOVERY_URL: ${OIDC_DISCOVERY_URL:-}
       OIDC_CLIENT_ID: ${OIDC_CLIENT_ID:-}
       OIDC_CLIENT_SECRET: ${OIDC_CLIENT_SECRET:-}
       OIDC_NAME: ${OIDC_NAME:-SSO}
@@ -584,10 +627,12 @@ services:
       APPLE_KEY_ID: ${APPLE_KEY_ID:-}
       APPLE_PRIVATE_KEY: ${APPLE_PRIVATE_KEY:-}
       APPLE_PRIVATE_KEY_FILE: ${APPLE_PRIVATE_KEY_FILE:-}
+      AUTH_ENROLLMENT_ORGANIZATION_ID: ${AUTH_ENROLLMENT_ORGANIZATION_ID:-}
       SCIM_BEARER_TOKEN: ${SCIM_BEARER_TOKEN:-}
       SIGNUPS_ENABLED:
       RAKAZO_FIRST_ACCOUNT_SETUP:
       SIGNUP_ALLOWLIST:
+      BLOCK_DISPOSABLE_EMAILS:
       SCREEN_PROXY_SECRET: ${SCREEN_PROXY_SECRET:-}
       RAKAZO_DESKTOP_STACK_TOKEN: ${RAKAZO_DESKTOP_STACK_TOKEN:-}
       RAKAZO_DESKTOP_PHONE_PAIRING: ${RAKAZO_DESKTOP_PHONE_PAIRING:-}
@@ -595,12 +640,12 @@ services:
       SENTRY_BROWSER_DSN: ${SENTRY_BROWSER_DSN:-}
       PRIVACY_POLICY_URL:
       INBOUND_EMAIL_SECRET:
+      STORE_BILLING_CONFIG:
       STRIPE_SECRET_KEY:
       STRIPE_WEBHOOK_SECRET:
       STRIPE_PRICE_ID:
       DUB_API_KEY:
       CRISP_WEBSITE_ID:
-      INTEGRATIONS_CATALOG_URL:
       PLUGIN_SHARE_CARDS_URL:
       TEAM_CHAT_BOT_ID:
       SLACK_RAKAZO_BOT_ID:
@@ -651,6 +696,11 @@ services:
   worker:
     image: ${RAKAZO_IMAGE:-ghcr.io/elie222/rakazo/app}:${RAKAZO_IMAGE_TAG:-latest}
     restart: unless-stopped
+    logging:
+      driver: local
+      options:
+        max-size: 10m
+        max-file: "3"
     working_dir: /app/apps/worker
     command:
       - node
@@ -721,6 +771,10 @@ services:
       USER_DEVICES_ENABLED:
       RAKAZO_MESSAGE_USER_MAX_CHARS:
       RAKAZO_BOT_MEMORY_MAX_KB:
+      RAKAZO_EMBEDDING_MODEL:
+      RAKAZO_EMBEDDING_BASE_URL:
+      RAKAZO_EMBEDDING_API_KEY:
+      RAKAZO_MAX_PARALLEL_SUBAGENTS:
       TEACH_RECORDING_TTL_MS:
       STUCK_WORK_NOTIFY_AFTER_MS:
       STUCK_WORK_EXPIRE_AFTER_MS:
@@ -743,6 +797,7 @@ services:
       APNS_VOIP_PRIVATE_KEY:
       APNS_VOIP_ENVIRONMENT:
       APNS_VOIP_BUNDLE_ID:
+      APNS_VOIP_ADDITIONAL_BUNDLE_IDS:
       SECRET_STORE: ${SECRET_STORE:-encrypted}
       INFISICAL_URL: ${INFISICAL_URL:-}
       INFISICAL_ALLOW_INSECURE_HTTP: ${INFISICAL_ALLOW_INSECURE_HTTP:-false}
@@ -788,6 +843,7 @@ services:
       ANTHROPIC_API_KEY:
       TYPESAFE_API_KEY:
       MAX_TOOL_CALLS_PER_TURN:
+      CODE_MODE_DENO:
       MODEL_STREAM_MAX_RETRIES:
       MODEL_STREAM_TIMEOUT_MS:
       MODEL_CONNECT_TIMEOUT_MS:
@@ -836,6 +892,7 @@ services:
       MEETING_SIGNING_KEY:
       MEETING_PUBLIC_ORIGIN:
       MEETING_LIVE_VOICE:
+      MEETING_CALENDAR_PROVIDER:
       MEETING_CALENDAR_CLIENT_ID:
       MEETING_CALENDAR_CLIENT_SECRET:
       MEETING_CALENDAR_WEBHOOK_SECRET:
@@ -852,6 +909,7 @@ services:
       PAID_SERVICES_API_KEY:
       PAID_SERVICES_BASE_URL:
       CREDENTIAL_PROXY_PROVIDER:
+      CREDENTIAL_PROXY_ALLOW_INSECURE_HTTP:
       CREDENTIAL_PROXY_BASE_URL:
       AI_GATEWAY_API_KEY:
       ANTHROPIC_AUTH_TOKEN:
@@ -940,6 +998,7 @@ services:
       BOXD_API_KEY:
       BOXD_ORG:
       INSTABOX_API_KEY:
+      INTEGRATIONS_CATALOG_URL:
       DIGITALOCEAN_TOKEN:
       RAILWAY_API_TOKEN:
       RAILWAY_ENVIRONMENT_ID:
@@ -1075,6 +1134,11 @@ services:
   web:
     image: ${RAKAZO_IMAGE:-ghcr.io/elie222/rakazo/app}:${RAKAZO_IMAGE_TAG:-latest}
     restart: unless-stopped
+    logging:
+      driver: local
+      options:
+        max-size: 10m
+        max-file: "3"
     working_dir: /app/apps/web
     command:
       - node_modules/.bin/vite
@@ -1125,6 +1189,11 @@ services:
     profiles:
       - tailscale-ingress
     restart: unless-stopped
+    logging:
+      driver: local
+      options:
+        max-size: 10m
+        max-file: "3"
     security_opt:
       - no-new-privileges:true
     environment:
@@ -1147,6 +1216,11 @@ services:
     profiles:
       - tailscale
     restart: unless-stopped
+    logging:
+      driver: local
+      options:
+        max-size: 10m
+        max-file: "3"
     security_opt:
       - no-new-privileges:true
     environment:

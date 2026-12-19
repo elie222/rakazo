@@ -1,5 +1,6 @@
 import { parseArgs } from "node:util";
 import { accessGrantCommand } from "./access-grant.js";
+import { messagingAccessCommand, serverAdminCommand } from "./account-access.js";
 import { accountDeleteCommand } from "./account-delete.js";
 import { accountPasswordResetCommand } from "./account-password-reset.js";
 import type { AdminCommand, AdminContext, AdminResult } from "./admin-command.js";
@@ -15,7 +16,11 @@ import {
   messagingStatusCommand,
 } from "./messaging-commands.js";
 import { modelCreditRequeueCommand } from "./model-credit-requeue.js";
-import { pluginResendApprovalCommand, pluginReviewCommand } from "./plugin-review.js";
+import {
+  pluginRefreshActionsCommand,
+  pluginResendApprovalCommand,
+  pluginReviewCommand,
+} from "./plugin-review.js";
 import { signupSurveyAnalyticsBackfillCommand } from "./signup-survey-analytics-backfill.js";
 import { spacePauseCommand, spaceResumeCommand, spaceStatusCommand } from "./space-pause.js";
 import { webhooksCheckCommand, webhooksUnpublishCommand } from "./webhooks-commands.js";
@@ -29,14 +34,17 @@ export const ADMIN_COMMANDS: readonly AdminCommand[] = [
   billingRefundCommand,
   botWebhookKeyCommand,
   computerDeleteCommand,
+  messagingAccessCommand,
   messagingEnableCommand,
   messagingPauseCommand,
   messagingRemoveCommand,
   messagingSetCommand,
   messagingStatusCommand,
   modelCreditRequeueCommand,
+  pluginRefreshActionsCommand,
   pluginResendApprovalCommand,
   pluginReviewCommand,
+  serverAdminCommand,
   signupSurveyAnalyticsBackfillCommand,
   spacePauseCommand,
   spaceResumeCommand,

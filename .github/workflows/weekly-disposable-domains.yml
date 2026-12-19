@@ -1,0 +1,82 @@
+name: Weekly disposable email domains
+
+on:
+  schedule:
+    - cron: "17 6 * * 1"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pull-requests: read
+
+concurrency:
+  group: weekly-disposable-domains
+  cancel-in-progress: false
+
+jobs:
+  refresh:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    env:
+      SNAPSHOT: packages/auth/src/signup/disposable-domains.json
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+        with:
+          node-version: 24
+          package-manager-cache: false
+      - name: Refresh unless an update is awaiting review
+        id: refresh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          count=$(gh pr list --base main --state open --limit 1000 --json headRefName,isCrossRepository \
+            --jq '[.[] | select(.isCrossRepository == false and (.headRefName | startswith("deps/disposable-domains-")))] | length')
+          if [ "$count" -gt 0 ]; then
+            echo "An update is already awaiting review."
+            exit 0
+          fi
+          node --input-type=module <<'JS' > "$RUNNER_TEMP/domain-changes"
+          import { readFileSync } from "node:fs";
+          const snapshot = () => new Set(JSON.parse(readFileSync(process.env.SNAPSHOT, "utf8")));
+          const before = snapshot();
+          await import("./packages/core/scripts/update-disposable-domains.mjs");
+          const after = snapshot();
+          console.log(`Added ${after.difference(before).size} and removed ${before.difference(after).size}.`);
+          JS
+          if git diff --quiet -- "$SNAPSHOT"; then
+            echo "No domain changes."
+            exit 0
+          fi
+          echo "changed=true" >> "$GITHUB_OUTPUT"
+      - name: Open a snapshot PR for review
+        if: steps.refresh.outputs.changed == 'true'
+        env:
+          # Use the same publishing token as dependency updates so the PR triggers CI.
+          GH_TOKEN: ${{ secrets.GH_DEPENDENCY_UPDATES_PAT }}
+        run: |
+          set -euo pipefail
+          git config user.name 'github-actions[bot]'
+          git config user.email 'github-actions[bot]@users.noreply.github.com'
+          branch="deps/disposable-domains-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}"
+          git switch -c "$branch"
+          git commit -m 'Refresh disposable email domains' -- "$SNAPSHOT"
+          gh auth setup-git
+          git push origin "$branch"
+          gh pr create --base main --head "$branch" --title 'Refresh disposable email domains' --body-file - <<BODY
+          ## What
+          Refresh the bundled list of disposable email domains.
+
+          ## Why
+          Temporary mailbox providers change domains over time.
+
+          ## Changes
+          $(cat "$RUNNER_TEMP/domain-changes") Expand the file in the diff to review additions and removals for false positives.
+
+          ## Tested
+          Regenerated from all three sources using the two-list threshold and privacy relay exclusions.
+          BODY

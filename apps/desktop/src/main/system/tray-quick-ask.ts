@@ -52,20 +52,35 @@ export function focusDesktopComposer(win: BrowserWindow | null): void {
 
 export function registerDesktopTrayQuickAsk(
   reopen: (focusComposer: boolean, afterOpen?: (win: BrowserWindow) => void) => void,
-  { platform = process.platform, systemRelease = release() } = {},
+  {
+    platform = process.platform,
+    systemRelease = release(),
+    pointAsk,
+  }: {
+    platform?: NodeJS.Platform;
+    systemRelease?: string;
+    pointAsk?: {
+      activate: () => void;
+      startLive?: () => void;
+      liveShortcut: () => boolean;
+      accelerator: () => string | undefined;
+      inTray: () => boolean;
+      onChange: (refresh: () => void) => void;
+    };
+  } = {},
 ) {
   const isMac = platform === "darwin";
   // NSMenuItem badges began with macOS 14 (Darwin 23).
   const hasMenuBadges = isMac && Number.parseInt(systemRelease, 10) >= 23;
   let unreadCount = 0;
   let tray: Tray | undefined;
-  let recentBots: DesktopRecentBot[] = [];
-  let owner: WebContents | undefined;
-  let detachOwner: (() => void) | undefined;
+  const recentByWindow = new WeakMap<WebContents, DesktopRecentBot[]>();
 
-  function reveal(focusComposer: boolean) {
+  function reveal(
+    focusComposer: boolean,
+    win = secondInstanceWindow(desktop.setupWindow, desktop.mainWindow),
+  ) {
     if (desktop.quitting) return null;
-    const win = secondInstanceWindow(desktop.setupWindow, desktop.mainWindow);
     if (win) {
       if (win === desktop.mainWindow) clearTimeout(desktop.warmWindowTimer);
       revealSecondInstanceWindow(win);
@@ -90,8 +105,7 @@ export function registerDesktopTrayQuickAsk(
   function sendSettingsWhenLoaded(win: BrowserWindow) {
     const contents = win.webContents;
     if (openingSettings.has(contents)) return;
-    const send = () => {
-      openingSettings.delete(contents);
+    const deliver = () => {
       if (win === desktop.mainWindow && !contents.isDestroyed() && settingsAvailable())
         contents.send("desktop.settings.open");
     };
@@ -99,9 +113,32 @@ export function registerDesktopTrayQuickAsk(
     // The preload buffers settings until the Shell subscribes, but must exist before sending.
     if (contents.isLoadingMainFrame()) {
       openingSettings.add(contents);
-      contents.once("did-finish-load", send);
+      const cleanup = () => {
+        openingSettings.delete(contents);
+        contents.removeListener("did-finish-load", onLoad);
+        contents.removeListener("did-fail-load", onFail);
+        contents.removeListener("render-process-gone", cleanup);
+        contents.removeListener("destroyed", cleanup);
+      };
+      const onFail = (
+        _event: Electron.Event,
+        _errorCode: number,
+        _errorDescription: string,
+        _validatedURL: string,
+        isMainFrame: boolean,
+      ) => {
+        if (isMainFrame) cleanup();
+      };
+      const onLoad = () => {
+        cleanup();
+        deliver();
+      };
+      contents.once("did-finish-load", onLoad);
+      contents.on("did-fail-load", onFail);
+      contents.once("render-process-gone", cleanup);
+      contents.once("destroyed", cleanup);
     } else {
-      send();
+      deliver();
     }
   }
 
@@ -116,22 +153,39 @@ export function registerDesktopTrayQuickAsk(
     }
   }
 
-  function clearRecentBots() {
-    detachOwner?.();
-    detachOwner = undefined;
-    owner = undefined;
-    recentBots = [];
-    refreshMenu();
-  }
-
   function updateUnreadTitle() {
     tray?.setTitle(unreadCount > 99 ? "99+" : unreadCount ? String(unreadCount) : "");
+  }
+
+  function currentContents() {
+    const win = desktop.mainWindow;
+    return win && !win.isDestroyed() ? win.webContents : undefined;
   }
 
   function refreshMenu() {
     if (!tray) return;
     const menu: MenuItemConstructorOptions[] = [
       { label: t("Quick Ask"), click: () => reveal(true) },
+      ...(pointAsk?.inTray()
+        ? [
+            {
+              label: t("Point and Ask"),
+              accelerator: pointAsk.liveShortcut() ? undefined : pointAsk.accelerator(),
+              registerAccelerator: false,
+              click: () => pointAsk.activate(),
+            },
+            ...(pointAsk.startLive
+              ? [
+                  {
+                    label: t("Live control"),
+                    accelerator: pointAsk.liveShortcut() ? pointAsk.accelerator() : undefined,
+                    registerAccelerator: false,
+                    click: pointAsk.startLive,
+                  },
+                ]
+              : []),
+          ]
+        : []),
       { label: t("Open Rakazo"), click: () => reveal(false) },
       ...(isMac
         ? [
@@ -147,8 +201,9 @@ export function registerDesktopTrayQuickAsk(
       { type: "separator" },
       { role: "quit", label: t("Quit {name}", { name: app.name }) },
     ];
-    if (isMac && recentBots.length > 0) {
-      const menuOwner = owner;
+    const menuOwner = currentContents();
+    const recentBots = menuOwner && recentByWindow.get(menuOwner);
+    if (isMac && menuOwner && recentBots?.length) {
       menu.unshift(
         { label: t("Recent Bots"), enabled: false },
         ...recentBots.map<MenuItemConstructorOptions>((bot) => ({
@@ -157,16 +212,14 @@ export function registerDesktopTrayQuickAsk(
           badge: bot.unread && hasMenuBadges ? { content: "●" } : undefined,
           icon: menuAvatar(bot.icon),
           click: () => {
-            const win = secondInstanceWindow(desktop.setupWindow, desktop.mainWindow);
+            const win = secondInstanceWindow(null, desktop.mainWindow);
             if (
               !win ||
-              win !== desktop.mainWindow ||
               win.webContents !== menuOwner ||
-              owner !== menuOwner ||
-              !recentBots.some((current) => current.id === bot.id)
+              !recentByWindow.get(menuOwner)?.some((current) => current.id === bot.id)
             )
               return;
-            if (reveal(false)) win.webContents.send("desktop.tray.openBot", bot.id);
+            if (reveal(false, win)) win.webContents.send("desktop.tray.openBot", bot.id);
           },
         })),
         { type: "separator" },
@@ -194,6 +247,8 @@ export function registerDesktopTrayQuickAsk(
     tray.setContextMenu(contextMenu);
   }
 
+  pointAsk?.onChange(refreshMenu);
+
   handleIpc(
     "desktop.badge.set",
     createBadgeHandler((count) => {
@@ -215,24 +270,20 @@ export function registerDesktopTrayQuickAsk(
     if (!isMac || desktop.quitting) return;
     const bots = parseRecentBots(value);
     if (!bots) return;
-    if (owner !== sender) {
-      detachOwner?.();
-      owner = sender;
-      // A blocked external link leaves the current renderer and its menu in place.
-      sender.on("did-navigate", clearRecentBots);
-      sender.once("render-process-gone", clearRecentBots);
-      sender.once("destroyed", clearRecentBots);
-      detachOwner = () => {
-        sender.removeListener("did-navigate", clearRecentBots);
-        sender.removeListener("render-process-gone", clearRecentBots);
-        sender.removeListener("destroyed", clearRecentBots);
+    if (!recentByWindow.has(sender)) {
+      const clear = () => {
+        recentByWindow.set(sender, []);
+        if (!desktop.quitting) refreshMenu();
       };
+      sender.on("did-navigate", clear);
+      sender.on("render-process-gone", clear);
+      sender.once("destroyed", clear);
     }
-    recentBots = bots;
-    refreshMenu();
+    recentByWindow.set(sender, bots);
+    if (currentContents() === sender) refreshMenu();
   });
 
-  return function startTray() {
+  function startTray() {
     if (desktop.quitting) return;
     void bestEffort(
       "create desktop tray",
@@ -252,38 +303,44 @@ export function registerDesktopTrayQuickAsk(
           detachLocale();
           tray?.destroy();
           tray = undefined;
-          clearRecentBots();
         });
         tray.setToolTip("Rakazo");
         if (isMac) updateUnreadTitle();
         refreshMenu();
       })(),
     );
-  };
+  }
+  return { startTray, refreshMenu };
+}
+
+export function desktopBot(value: unknown) {
+  if (!value || typeof value !== "object") return;
+  const { id, name } = value as Record<string, unknown>;
+  if (
+    typeof id !== "string" ||
+    !isBotChatRouteId(id) ||
+    isReservedAppSegment(id.toLowerCase()) ||
+    typeof name !== "string"
+  )
+    return;
+  const clean = Array.from(
+    name
+      .slice(0, 160)
+      .replace(/[\p{Cc}\p{Bidi_Control}]/gu, " ")
+      .trim(),
+  )
+    .slice(0, 80)
+    .join("");
+  if (clean) return { id, name: clean };
 }
 
 function parseRecentBots(value: unknown): DesktopRecentBot[] | undefined {
   if (!Array.isArray(value) || value.length > DESKTOP_RECENT_BOTS_LIMIT) return;
   const bots: DesktopRecentBot[] = [];
   for (const bot of value) {
-    if (
-      !bot ||
-      typeof bot.id !== "string" ||
-      !isBotChatRouteId(bot.id) ||
-      isReservedAppSegment(bot.id.toLowerCase()) ||
-      typeof bot.name !== "string" ||
-      typeof bot.unread !== "boolean"
-    )
-      continue;
-    const name = Array.from(
-      bot.name
-        .slice(0, 160)
-        .replace(/[\p{Cc}\p{Bidi_Control}]/gu, " ")
-        .trim(),
-    )
-      .slice(0, 80)
-      .join("");
-    if (name) bots.push({ id: bot.id, name, unread: bot.unread, icon: validMenuPng(bot.icon) });
+    const identity = desktopBot(bot);
+    if (identity && typeof bot.unread === "boolean")
+      bots.push({ ...identity, unread: bot.unread, icon: validMenuPng(bot.icon) });
   }
   return bots;
 }

@@ -21,6 +21,10 @@ export const AnalyticsScreen = z.enum([
   "onboarding",
   "settings",
   "integrations",
+  "skills",
+  "templates",
+  "import",
+  "mcp",
   "artifacts",
   "board",
   "computer",
@@ -35,13 +39,103 @@ export const AnalyticsSurface = z.enum(["web", "desktop", "ios", "android"]);
 export const AnalyticsAppVersion = z
   .string()
   .max(40)
-  .regex(/^\d+(\.\d+){0,3}(\+[0-9a-f]{8})?$/);
+  .regex(/^\d+(\.\d+){0,3}(-(alpha|beta|rc)\.\d+)?(\+[0-9a-f]{8})?$/);
+export const AnalyticsOS = z.enum(["windows", "macos", "linux", "ios", "android", "chromeos"]);
+export const DesktopSsoEvent = z.enum([
+  "desktop_sso_started",
+  "desktop_sso_callback_received",
+  "desktop_sso_completed",
+  "desktop_sso_timed_out",
+  "desktop_sso_cancelled",
+  "desktop_sso_setup_failed",
+  "desktop_sso_rate_limited",
+  "desktop_sso_account_not_linked",
+  "desktop_sso_handoff_failed",
+  "desktop_sso_return_failed",
+  "desktop_sso_invalid_code",
+  "desktop_sso_return_ambiguous",
+]);
+export type DesktopSsoEvent = z.infer<typeof DesktopSsoEvent>;
+// Only relative times and fixed categories. No microphone data, words or call identifiers.
+const voiceMs = z.number().int().min(0).max(86_400_000);
+export const VoiceTiming = z
+  .object({
+    mode: z.enum(["live", "regular", "fallback", "live_turn"]),
+    outcome: z.enum([
+      "ended",
+      "error",
+      "no_audio",
+      "consent_blocked",
+      "startup_failed",
+      "playing",
+      "ducked",
+      "superseded",
+    ]),
+    provider: z.enum(["google", "openai", "other"]).optional(),
+    elapsedMs: voiceMs,
+    connectMs: voiceMs.optional(),
+    micStartMs: voiceMs.optional(),
+    micReadyMs: voiceMs.optional(),
+    readyMs: voiceMs.optional(),
+    firstFrameMs: voiceMs.optional(),
+    firstUploadMs: voiceMs.optional(),
+    firstTranscriptMs: voiceMs.optional(),
+    firstAudioReceivedMs: voiceMs.optional(),
+    replyReadyMs: voiceMs.optional(),
+    playbackStartMs: voiceMs.optional(),
+  })
+  .strict();
+export type VoiceTiming = z.infer<typeof VoiceTiming>;
+export const AnalyticsVoiceTimingInput = VoiceTiming.extend({ surface: AnalyticsSurface });
+
 export const AnalyticsScreenInput = z
   .object({
     screen: AnalyticsScreen,
     surface: AnalyticsSurface,
   })
   .strict();
+export const AnalyticsChangelogAction = z.enum([
+  "viewed",
+  "opened_details",
+  "cta_clicked",
+  "read_more_clicked",
+  "dismissed",
+]);
+export type AnalyticsChangelogAction = z.infer<typeof AnalyticsChangelogAction>;
+export const AnalyticsChangelogInput = z
+  .object({
+    entryId: z.string().regex(/^[a-z0-9][a-z0-9-]{0,119}$/),
+    action: AnalyticsChangelogAction,
+    surface: AnalyticsSurface,
+  })
+  .strict();
+export const AnalyticsOnboardingChecklistAction = z.enum([
+  "viewed",
+  "step_clicked",
+  "collapsed",
+  "expanded",
+  "dismissed",
+]);
+export type AnalyticsOnboardingChecklistAction = z.infer<typeof AnalyticsOnboardingChecklistAction>;
+export const AnalyticsOnboardingChecklistInput = z
+  .object({
+    action: AnalyticsOnboardingChecklistAction,
+    step: OnboardingChecklistStepIdSchema.optional(),
+    surface: AnalyticsSurface,
+  })
+  .strict();
+const AnalyticsBotCreateOrigin = z.enum(["custom", "template", "duplicate", "import"]);
+/** Where a routine was made: the routines page, a bot, or the first bot in its first days. */
+const AnalyticsRoutineOrigin = z.enum(["page", "bot", "first_bot"]);
+const AnalyticsRoutineTriggerKind = z.enum([
+  "schedule",
+  "webhook",
+  "github",
+  "email",
+  "watch",
+  "message",
+  "manual",
+]);
 export const AnalyticsBotSetting = z.enum([
   "name",
   "description",
@@ -158,8 +252,40 @@ export type LifecycleEmailKind = z.infer<typeof LifecycleEmailKind>;
 
 export const AnalyticsEvent = z.discriminatedUnion("name", [
   SignupAttribution.extend({ name: z.literal("account_created") }).strict(),
+  z.object({ name: z.literal("trial_model_picker_assigned") }).strict(),
   z.object({ name: z.literal("signed_in") }).strict(),
+  z.object({ name: DesktopSsoEvent }).strict(),
+  AnalyticsVoiceTimingInput.extend({ name: z.literal("voice_timing") }),
   z.object({ name: z.literal("screen_viewed"), ...AnalyticsScreenInput.shape }).strict(),
+  z.object({ name: z.literal("product_changelog"), ...AnalyticsChangelogInput.shape }).strict(),
+  z
+    .object({
+      name: z.literal("onboarding_checklist_interacted"),
+      ...AnalyticsOnboardingChecklistInput.shape,
+    })
+    .strict(),
+  // Named origin because the collector reserves source: "product".
+  z
+    .object({
+      name: z.literal("bot_created"),
+      origin: AnalyticsBotCreateOrigin,
+      templateId: z
+        .string()
+        .regex(/^[a-z0-9][a-z0-9-]{0,63}$/)
+        .optional(),
+    })
+    .strict(),
+  z.object({ name: z.literal("bot_archived") }).strict(),
+  z.object({ name: z.literal("bot_deleted") }).strict(),
+  z
+    .object({
+      name: z.literal("routine_created"),
+      triggerKind: AnalyticsRoutineTriggerKind,
+      origin: AnalyticsRoutineOrigin,
+    })
+    .strict(),
+  z.object({ name: z.literal("routine_toggled"), active: z.boolean() }).strict(),
+  z.object({ name: z.literal("routine_deleted") }).strict(),
   z.object({ name: z.literal("message_sent"), trigger: AnalyticsTrigger }).strict(),
   z.object({ name: z.literal("run_started"), trigger: AnalyticsTrigger }).strict(),
   z.object({ name: z.literal("run_completed"), trigger: AnalyticsTrigger }).strict(),
@@ -207,11 +333,30 @@ export const AnalyticsEvent = z.discriminatedUnion("name", [
       errorKind: AnalyticsErrorKind,
     })
     .strict(),
-  // An app connection turning connected. Only an id from the fixed integrations catalog, checked
-  // by the caller; never the account or its name.
+  // An app connection starting, turning connected, or being disconnected. Only an id from the
+  // fixed integrations catalog, checked by the caller; never the account or its name.
+  z
+    .object({
+      name: z.literal("tool_connect_started"),
+      app: z
+        .string()
+        .regex(/^[a-z0-9][a-z0-9-]{0,63}$/)
+        .optional(),
+      reconnect: z.boolean(),
+    })
+    .strict(),
   z
     .object({
       name: z.literal("tool_connected"),
+      app: z
+        .string()
+        .regex(/^[a-z0-9][a-z0-9-]{0,63}$/)
+        .optional(),
+    })
+    .strict(),
+  z
+    .object({
+      name: z.literal("tool_disconnected"),
       app: z
         .string()
         .regex(/^[a-z0-9][a-z0-9-]{0,63}$/)

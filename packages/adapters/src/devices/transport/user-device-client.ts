@@ -1,6 +1,7 @@
 import type { BrowserEgressConsentProof } from "@rakazo/contracts";
 import { BROWSER_EGRESS_DESKTOP_PATH, USER_DEVICE_CONNECT_PATH } from "@rakazo/contracts";
 import { secureHttpOrigin } from "@rakazo/contracts/network-host";
+import { bestEffort } from "@rakazo/logging";
 import WebSocket, { createWebSocketStream } from "ws";
 import {
   BrowserEgressRefusedError,
@@ -13,6 +14,7 @@ import type {
 import {
   HOST_COMPUTER_MAX_BYTES,
   hostComputerRequestPool,
+  isHostComputerLifecycle,
 } from "../../computers/host/host-computer-protocol.js";
 import type { HostComputerCall } from "../../computers/host/host-computer-runner.js";
 import { createHostComputerRunner } from "../../computers/host/host-computer-runner.js";
@@ -41,12 +43,12 @@ export interface UserDeviceClientOptions {
   serverHeaders?: (url: string) => Record<string, string>;
   token: string;
   root: string;
-  /** Drives this computer's apps. Owned by the caller, which closes it. */
+  /** Drives this computer's apps. Dedicated to this client and closed with it. */
   screen?: HostScreen;
   /** The server revoked the device or rejected its token. The client has already stopped. */
   onRevoked: (reason?: UserDeviceRevokeReason) => void;
   /** Whether this computer lets the server's bots run anything. Asked before every request. */
-  authorize: () => Promise<boolean>;
+  authorize: (lifecycle?: boolean) => Promise<boolean>;
   /** Sites separately confirmed in the native UI for this paired account. */
   browserEgress?: (
     botId: string,
@@ -119,6 +121,7 @@ export function startUserDeviceClient(options: UserDeviceClientOptions) {
     clearTimeout(reconnectTimer);
     runner.close();
     socket?.terminate();
+    if (options.screen) void bestEffort("close the device screen driver", options.screen.close());
   }
 
   function cancelAll() {
@@ -257,7 +260,7 @@ export function startUserDeviceClient(options: UserDeviceClientOptions) {
       const pool = hostComputerRequestPool(request);
       const allowed =
         pool === "command"
-          ? await options.authorize().catch(() => false)
+          ? await options.authorize(isHostComputerLifecycle(request)).catch(() => false)
           : options.browserEgress !== undefined;
       if (!authorizing.delete(id) || socket !== ws) return;
       if (!allowed) {

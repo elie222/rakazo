@@ -296,3 +296,113 @@ function scanningMatcher(values: readonly string[]): SecretMatcher {
     },
   };
 }
+
+/** Also match uninterrupted model text, mapping matches back to the displayed reply. */
+export function rangesAcrossBreaks(matcher: SecretMatcher, text: string, breaks: number[]) {
+  const ranges = matcher.ranges(text);
+  if (!breaks.length) return ranges;
+  let plain = "";
+  let offset = 0;
+  for (const at of breaks) {
+    plain += text.slice(offset, at);
+    offset = at + 2;
+  }
+  plain += text.slice(offset);
+
+  // Matches are ordered. Walk the removed breaks once to restore displayed coordinates.
+  let next = 0;
+  const displayed = (index: number) => {
+    while (next < breaks.length && breaks[next]! <= index + 2 * next) next++;
+    return index + 2 * next;
+  };
+  for (const [start, end] of matcher.ranges(plain)) {
+    ranges.push([displayed(start), displayed(end - 1) + 1]);
+  }
+  const merged: Array<[number, number]> = [];
+  for (const range of ranges.sort((a, b) => a[0] - b[0])) {
+    const last = merged.at(-1);
+    if (last && range[0] < last[1]) last[1] = Math.max(last[1], range[1]);
+    else merged.push(range);
+  }
+  return merged;
+}
+
+export function coordinateValues(values: string[]) {
+  const literals = new Set(values);
+  return new Set(
+    values
+      .filter((value) => /^-?\d{1,3}\.\d{3}$/.test(value) && literals.has(`${value}°`))
+      .map(Number),
+  );
+}
+
+// Unicode decimal digits come in consecutive sets of ten, sometimes adjacent.
+// Convert only matched numbers so redaction offsets stay in the original text.
+function coordinateNumber(value: string) {
+  return Number(
+    value.replace(/[,\u066b]/g, ".").replace(/\p{Nd}/gu, (digit) => {
+      const point = digit.codePointAt(0)!;
+      if (point <= 57) return digit;
+      let start = point;
+      while (/\p{Nd}/u.test(String.fromCodePoint(start - 1))) start--;
+      return String((point - start) % 10);
+    }),
+  );
+}
+
+export function protectedMatcher(
+  values: string[],
+  numeric = coordinateValues(values),
+): SecretMatcher {
+  const literal = createSecretMatcher(values);
+  if (!numeric.size) return literal;
+  function ranges(text: string, checkEncoding = true): Array<[number, number]> {
+    const spans = literal.ranges(text);
+    const count = spans.length;
+    for (const match of text.matchAll(
+      /(?<![\w.-])(?:[NSEW])?([+-]?\p{Nd}+(?:[.\u066b]\p{Nd}+)?(?:e[+-]?\p{Nd}+)?)(?:[NSEW])?(?!\w)/giu,
+    )) {
+      if (numeric.has(coordinateNumber(match[1]!)))
+        spans.push([match.index, match.index + match[0].length]);
+    }
+    // Keep comma decimals separate so the comma between two coordinates
+    // cannot consume the next value in a dot-decimal pair.
+    for (const match of text.matchAll(
+      /(?<![\w.-])(?:[NSEW])?([+-]?\p{Nd}+,\p{Nd}+(?:e[+-]?\p{Nd}+)?)(?:[NSEW])?(?!\w)/giu,
+    )) {
+      if (numeric.has(coordinateNumber(match[1]!)))
+        spans.push([match.index, match.index + match[0].length]);
+    }
+    // A shared fix is rounded to thousandths of a degree. Map minutes and
+    // seconds back to that precision before checking the same protected values.
+    for (const match of text.matchAll(
+      /(?<!\p{Nd})[+-]?(\p{Nd}{1,3})\s*°\s*(\p{Nd}{1,2}(?:[.,\u066b]\p{Nd}+)?)\s*['′’](?:\s*(\p{Nd}{1,2}(?:[.,\u066b]\p{Nd}+)?)\s*(?:"|″|”|''))?/gu,
+    )) {
+      const minutes = coordinateNumber(match[2]!);
+      const seconds = coordinateNumber(match[3] ?? "0");
+      if (minutes >= 60 || seconds >= 60) continue;
+      const degrees = Number(
+        (coordinateNumber(match[1]!) + minutes / 60 + seconds / 3600).toFixed(3),
+      );
+      if (numeric.has(degrees) || numeric.has(-degrees))
+        spans.push([match.index, match.index + match[0].length]);
+    }
+    if (checkEncoding && text.includes("%")) {
+      for (const part of text.matchAll(/[^\s?&#=]+/g)) {
+        if (!part[0].includes("%")) continue;
+        const decoded = new URLSearchParams(`q=${part[0]}`).get("q");
+        if (decoded && ranges(decoded, false).length)
+          spans.push([part.index, part.index + part[0].length]);
+      }
+    }
+    if (spans.length === count) return spans;
+    const merged: Array<[number, number]> = [];
+    for (const span of spans.sort((a, b) => a[0] - b[0])) {
+      const last = merged.at(-1);
+      if (last && span[0] < last[1]) last[1] = Math.max(last[1], span[1]);
+      else merged.push(span);
+    }
+    return merged;
+  }
+  return { empty: false, ranges, test: (text) => ranges(text).length > 0 };
+}

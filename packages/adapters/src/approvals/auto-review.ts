@@ -19,6 +19,7 @@ import { parseModelJson } from "../models/model-json.js";
 import { secretValuesToRedact } from "../models/model-secret.js";
 import { LOCAL_PROVIDER_ID } from "../runtime/pi/models/pi-local-provider.js";
 import { localModelIds } from "../runtime/pi/models/pi-local-provider-id.js";
+import { redactNumber } from "./approval-ask.js";
 import {
   autoReviewInstructions,
   buildAutoReviewPrompt,
@@ -192,7 +193,12 @@ export function isAutoReviewCheckerConfigured(input: {
   if (checker.provider === LOCAL_PROVIDER_ID) return localModelIds(env).length > 0;
 
   const decision = decisionModel(checker.provider, checker.model);
-  if (decision?.deploymentApiKey(env)) return true;
+  if (decision) {
+    return (
+      Boolean(decision.deploymentApiKey(env)) ||
+      Boolean(input.hasUserCredentialForProvider?.(checker.provider))
+    );
+  }
   const deployment = resolveDeploymentModel(env);
   if (checker.provider === deployment.provider && deployment.configured) return true;
   if (env.OPENROUTER_API_KEY?.trim() && checker.provider === "openrouter") return true;
@@ -215,7 +221,11 @@ export function redactToolArgsForReview(
       redacted[redactedKey] = redactSecrets(value, secrets);
       continue;
     }
-    if (value == null || typeof value === "number" || typeof value === "boolean") {
+    if (typeof value === "number") {
+      redacted[redactedKey] = redactNumber(value, secrets);
+      continue;
+    }
+    if (value == null || typeof value === "boolean") {
       redacted[redactedKey] = value;
       continue;
     }
@@ -237,6 +247,7 @@ function redactNestedReviewValue(value: unknown, secrets: string[]): unknown {
   if (Array.isArray(value)) {
     return value.map((item) => redactNestedReviewValue(item, secrets));
   }
+  if (typeof value === "number") return redactNumber(value, secrets);
   if (value == null || typeof value !== "object") return value;
   return Object.fromEntries(
     Object.entries(value).map(([key, nestedValue]) => [

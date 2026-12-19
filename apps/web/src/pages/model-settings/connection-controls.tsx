@@ -1,4 +1,5 @@
 import { Trans, useLingui } from "@lingui/react/macro";
+import { cliSelfHostSetupAdvice } from "@rakazo/i18n/model-provider";
 import {
   Button,
   Disclosure,
@@ -12,11 +13,12 @@ import {
   Switch,
 } from "@rakazo/ui-web";
 import { Check, Copy } from "lucide-react";
-import { useEffect, useState } from "react";
+import { useEffect, useId, useState } from "react";
 import { SubscriptionSignInSteps } from "../../components/models/SubscriptionSignInSteps";
 import { Notice } from "../../components/Notice";
 import { useCopyText } from "../../lib/copy-text";
 import { CompatibleKeyField } from "./compatible-key-field";
+import { ModelApiKeyAdvice } from "./ModelApiKeyAdvice";
 
 import type { ModelSettingsState } from "./use-model-settings";
 
@@ -113,6 +115,7 @@ export function ConnectionControls({
   | "zeroDataRetention"
 >) {
   const { t } = useLingui();
+  const adviceId = useId();
   const [commandCopied, copyCommand] = useCopyText();
   // Signed in with a subscription, a key is an alternative, so it stays folded until asked for.
   const [keyShownFor, setKeyShownFor] = useState<string | null>(null);
@@ -223,12 +226,17 @@ export function ConnectionControls({
               </FieldLabel>
               <Input
                 id="model-api-key"
+                aria-describedby={adviceId}
                 value={apiKey}
                 onChange={(event) => updateApiKey(event.target.value)}
                 placeholder={credential?.hasKey ? t`Paste a replacement key` : "sk-…"}
                 type="password"
                 autoComplete="new-password"
                 size="lg"
+              />
+              <ModelApiKeyAdvice
+                id={adviceId}
+                show={!subscriptionSignIn || Boolean(apiKey.trim())}
               />
             </Field>
           ) : null}
@@ -292,19 +300,22 @@ export function ConnectionControls({
         <div className="mt-5 first:mt-0 space-y-4">
           {cliProbeError ? <Notice tone="error">{cliProbeError}</Notice> : null}
           {cliProbeError && selected?.cliSetup?.signInCommand ? (
-            <div className="flex items-center gap-2 rounded-lg border border-border bg-muted/40 px-3 py-2">
-              <code className="min-w-0 flex-1 overflow-x-auto text-body-sm text-foreground">
-                {selected.cliSetup.signInCommand}
-              </code>
-              <Button
-                type="button"
-                variant="ghost"
-                size="icon"
-                aria-label={t`Copy command`}
-                onClick={() => void copyCommand(selected.cliSetup!.signInCommand)}
-              >
-                {commandCopied ? <Check className="size-4" /> : <Copy className="size-4" />}
-              </Button>
+            <div className="space-y-2">
+              <p className="text-body-sm text-muted-foreground">{cliSelfHostSetupAdvice()}</p>
+              <div className="flex items-center gap-2 rounded-lg border border-border bg-muted/40 px-3 py-2">
+                <code className="min-w-0 flex-1 overflow-x-auto text-body-sm text-foreground">
+                  {selected.cliSetup.signInCommand}
+                </code>
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="icon"
+                  aria-label={t`Copy command`}
+                  onClick={() => void copyCommand(selected.cliSetup!.signInCommand)}
+                >
+                  {commandCopied ? <Check className="size-4" /> : <Copy className="size-4" />}
+                </Button>
+              </div>
             </div>
           ) : null}
           {cliProbing && cliModels.length === 0 ? (
@@ -398,6 +409,7 @@ export function CompatibleKeyInput({
   updateApiKey,
 }: Pick<ModelSettingsState, "apiKey" | "credential" | "compatibleKeyRequired" | "updateApiKey">) {
   const { t } = useLingui();
+  const adviceId = useId();
   return (
     <div className="mt-5">
       <CompatibleKeyField
@@ -406,6 +418,7 @@ export function CompatibleKeyInput({
       >
         <Input
           aria-label={t`API key`}
+          aria-describedby={adviceId}
           value={apiKey}
           onChange={(event) => updateApiKey(event.target.value)}
           required={compatibleKeyRequired}
@@ -422,6 +435,7 @@ export function CompatibleKeyInput({
           className="mt-2 text-foreground"
         />
       </CompatibleKeyField>
+      <ModelApiKeyAdvice id={adviceId} show={compatibleKeyRequired || Boolean(apiKey.trim())} />
     </div>
   );
 }

@@ -40,6 +40,9 @@ type EnvRow = { id: number; name: string; value: string; file: boolean };
 
 /** Everything the add or edit form holds until it is saved. */
 export type McpServerDraft = {
+  catalogNote?: string;
+  spaceIds?: string[];
+  auth?: "none" | "bearer" | "header" | "oauth";
   access: AgentAccess;
   /** Added for the whole organization instead of only the member. */
   organization: boolean;
@@ -200,6 +203,7 @@ export function McpServerForm({
   draft,
   setDraft,
   editing,
+  spacePicker,
   canGoBack,
   saving,
   stdioEnabled,
@@ -215,6 +219,7 @@ export function McpServerForm({
   setDraft: Dispatch<SetStateAction<McpServerDraft>>;
   /** The server being edited, or null while adding one. */
   editing: McpServer | null;
+  spacePicker?: React.ReactNode;
   canGoBack: boolean;
   saving: boolean;
   stdioEnabled: boolean;
@@ -232,6 +237,25 @@ export function McpServerForm({
   const duplicateNames = duplicateEnvNames(draft.envRows);
   // An account signs in at its server's address, which only the server edits.
   const account = Boolean(editing?.accountOfId);
+  const tokenField = (
+    <Field>
+      <FieldLabel htmlFor="mcp-secret">
+        {!editing && draft.transport !== "stdio" ? (
+          <Trans>Bearer token</Trans>
+        ) : (
+          <Trans>Access token (optional)</Trans>
+        )}
+      </FieldLabel>
+      <Input
+        id="mcp-secret"
+        type="password"
+        autoComplete="new-password"
+        value={draft.secret}
+        onChange={(e) => update({ secret: e.target.value })}
+        placeholder={t`Stored encrypted`}
+      />
+    </Field>
+  );
 
   function update(patch: Partial<McpServerDraft>) {
     setDraft((current) => ({ ...current, ...patch }));
@@ -288,7 +312,7 @@ export function McpServerForm({
               onValueChange={(owner) => update({ organization: owner === "organization" })}
               options={[
                 { value: "me", label: t`Just me` },
-                { value: "organization", label: organizationName },
+                { value: "organization", label: t`Everyone in ${organizationName} Organization` },
               ]}
             />
           </Field>
@@ -296,7 +320,12 @@ export function McpServerForm({
         {account ? null : (
           <Tabs
             value={draft.transport}
-            onValueChange={(value) => update({ transport: value as McpTransport })}
+            onValueChange={(value) =>
+              update({
+                transport: value as McpTransport,
+                ...(!editing ? { secret: "", headerValue: "", auth: undefined } : {}),
+              })
+            }
           >
             <TabsList className="w-full">
               <TabsTrigger value="streamable_http">HTTP</TabsTrigger>
@@ -352,6 +381,12 @@ export function McpServerForm({
               onChange={(e) => update({ endpoint: e.target.value })}
               placeholder="https://api.mobbin.com/mcp"
             />
+            {draft.catalogNote !== undefined ? (
+              <FieldDescription>
+                <Trans>Not reviewed by Rakazo. Only add it if you trust this address.</Trans>{" "}
+                {draft.catalogNote}
+              </FieldDescription>
+            ) : null}
             {account ? (
               <FieldDescription id="mcp-endpoint-source">
                 {accountOfName ? (
@@ -363,6 +398,35 @@ export function McpServerForm({
             ) : null}
           </Field>
         )}
+        {!editing && draft.transport !== "stdio" ? (
+          <Field>
+            <FieldLabel htmlFor="mcp-auth">
+              <Trans>Authentication</Trans>
+            </FieldLabel>
+            <OptionSelect
+              id="mcp-auth"
+              value={draft.auth ?? "none"}
+              onValueChange={(auth) =>
+                update({
+                  auth: auth as McpServerDraft["auth"],
+                  secret: "",
+                  headerName: "x-api-key",
+                  headerValue: "",
+                })
+              }
+              options={[
+                { value: "none", label: t`No authentication` },
+                { value: "bearer", label: t`Bearer token` },
+                { value: "header", label: t`API key header` },
+                { value: "oauth", label: t`OAuth` },
+              ]}
+            />
+          </Field>
+        ) : null}
+        {!editing && draft.transport !== "stdio" && draft.auth === "bearer" ? tokenField : null}
+        {!editing && draft.transport !== "stdio" && draft.auth === "header" ? (
+          <McpHeaderFields draft={draft} update={update} />
+        ) : null}
         <Disclosure
           open={draft.advancedOpen}
           onOpenChange={(advancedOpen) => update({ advancedOpen })}
@@ -371,19 +435,7 @@ export function McpServerForm({
           summaryClassName="w-full flex items-center justify-between px-3 py-2.5 text-body text-foreground"
         >
           <div className="space-y-4 border-t border-border p-3">
-            <Field>
-              <FieldLabel htmlFor="mcp-secret">
-                <Trans>Access token (optional)</Trans>
-              </FieldLabel>
-              <Input
-                id="mcp-secret"
-                type="password"
-                autoComplete="new-password"
-                value={draft.secret}
-                onChange={(e) => update({ secret: e.target.value })}
-                placeholder={t`Stored encrypted`}
-              />
-            </Field>
+            {editing || draft.transport === "stdio" ? tokenField : null}
             {draft.transport === "stdio" ? (
               <Field>
                 <FieldTitle>
@@ -485,9 +537,9 @@ export function McpServerForm({
                   </p>
                 ) : null}
               </Field>
-            ) : (
+            ) : editing ? (
               <McpHeaderFields draft={draft} update={update} />
-            )}
+            ) : null}
             <McpOAuthClientFields
               draft={draft}
               update={update}
@@ -511,18 +563,27 @@ export function McpServerForm({
         </Disclosure>
       </FieldGroup>
       {draft.organization || editing?.organization ? null : (
-        <AgentAccessControl
-          bots={bots}
-          access={draft.access}
-          disabled={!assignmentsReady}
-          onChange={(access) => update({ access })}
-        />
+        <div className="flex flex-wrap items-center gap-x-5 gap-y-2 empty:hidden">
+          {spacePicker}
+          <AgentAccessControl
+            withOneBot
+            bots={bots}
+            access={draft.access}
+            disabled={saving || !assignmentsReady}
+            onChange={(access) => update({ access })}
+          />
+        </div>
       )}
       <Button
         type="button"
         className="w-full"
         disabled={
           saving ||
+          (!editing &&
+            draft.transport !== "stdio" &&
+            ((draft.auth === "bearer" && !draft.secret.trim()) ||
+              (draft.auth === "header" &&
+                (!draft.headerName.trim() || !draft.headerValue.trim())))) ||
           (draft.transport === "stdio" && duplicateNames.size > 0) ||
           (editing !== null &&
             !mcpHeaderEditValid(editing.headerKeys, draft.headerName, draft.headerValue))
@@ -537,6 +598,8 @@ export function McpServerForm({
           )
         ) : saving ? (
           <Trans>Adding…</Trans>
+        ) : draft.auth === "oauth" && draft.transport !== "stdio" ? (
+          <Trans>Save and sign in</Trans>
         ) : (
           <Trans>Add server</Trans>
         )}

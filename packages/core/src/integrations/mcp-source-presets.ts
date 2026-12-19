@@ -19,11 +19,116 @@ const LINEAR_LOGO = svgLogo(
 const NOTION_LOGO = svgLogo(
   '<svg viewBox="0 0 24 24" xmlns="http://www.w3.org/2000/svg"><path fill="#000000" d="M4.459 4.208c.746.606 1.026.56 2.428.466l13.215-.793c.28 0 .047-.28-.046-.326L17.86 1.968c-.42-.326-.981-.7-2.055-.607L3.01 2.295c-.466.046-.56.28-.374.466zm.793 3.08v13.904c0 .747.373 1.027 1.214.98l14.523-.84c.841-.046.935-.56.935-1.167V6.354c0-.606-.233-.933-.748-.887l-15.177.887c-.56.047-.747.327-.747.933zm14.337.745c.093.42 0 .84-.42.888l-.7.14v10.264c-.608.327-1.168.514-1.635.514-.748 0-.935-.234-1.495-.933l-4.577-7.186v6.952L12.21 19s0 .84-1.168.84l-3.222.186c-.093-.186 0-.653.327-.746l.84-.233V9.854L7.822 9.76c-.094-.42.14-1.026.793-1.073l3.456-.233 4.764 7.279v-6.44l-1.215-.139c-.093-.514.28-.887.747-.933zM1.936 1.035l13.31-.98c1.634-.14 2.055-.047 3.082.7l4.249 2.986c.7.513.934.653.934 1.213v16.378c0 1.026-.373 1.634-1.68 1.726l-15.458.934c-.98.047-1.448-.093-1.962-.747l-3.129-4.06c-.56-.747-.793-1.306-.793-1.96V2.667c0-.839.374-1.54 1.447-1.632z"/></svg>',
 );
+const STRIPE_LOGO = svgLogo(
+  '<svg viewBox="0 0 512 512" xmlns="http://www.w3.org/2000/svg"><rect width="512" height="512" rx="96" fill="#533AFD"/><path fill="#FFFFFF" d="M120 392L392 334.317V120L120 178.357V392Z"/></svg>',
+);
+
+const SIGN_IN_LOGOS: Record<string, string> = {
+  stripe: STRIPE_LOGO,
+};
 
 type PresetRow = [id: string, name: string, url: string, site: string, description: string];
 
 /** Services that sign the person in themselves, most widely used first. */
 const SIGN_IN_PRESETS: PresetRow[] = [
+  [
+    "meta-ads",
+    "Meta Ads",
+    "https://mcp.facebook.com/ads",
+    "https://meta.com",
+    "Manage Meta ad campaigns, audiences, and performance",
+  ],
+  [
+    "whatsapp-business",
+    "WhatsApp Business",
+    "https://mcp.facebook.com/whatsapp_business_tools",
+    "https://business.whatsapp.com",
+    "Manage WhatsApp Business accounts, templates, and messages",
+  ],
+  [
+    "meta-developer-tools",
+    "Meta Developer Tools",
+    "https://mcp.facebook.com/devtools",
+    "https://developers.facebook.com",
+    "Manage Meta apps, webhooks, and developer docs",
+  ],
+  [
+    "google-search-console",
+    "Google Search Console",
+    "https://searchconsole.googleapis.com/mcp",
+    "https://search.google.com",
+    "Query search performance and site data",
+  ],
+  [
+    "google-analytics",
+    "Google Analytics",
+    "https://analyticsdata.googleapis.com/mcp/v1",
+    "https://analytics.google.com",
+    "Query GA4 reports and realtime analytics",
+  ],
+  [
+    "google-bigquery",
+    "BigQuery",
+    "https://bigquery.googleapis.com/mcp",
+    "https://cloud.google.com",
+    "Explore datasets and run SQL queries",
+  ],
+  [
+    "google-maps",
+    "Google Maps",
+    "https://mapstools.googleapis.com/mcp",
+    "https://maps.google.com",
+    "Search places, routes, and weather",
+  ],
+  [
+    "figma",
+    "Figma",
+    "https://mcp.figma.com/mcp",
+    "https://figma.com",
+    "Inspect designs, components, and variables",
+  ],
+  [
+    "vercel",
+    "Vercel",
+    "https://mcp.vercel.com",
+    "https://vercel.com",
+    "Manage projects, deployments, and logs",
+  ],
+  [
+    "gitlab",
+    "GitLab",
+    "https://gitlab.com/api/v4/mcp",
+    "https://gitlab.com",
+    "Manage repositories, issues, and merge requests",
+  ],
+  [
+    "intercom",
+    "Intercom",
+    "https://mcp.intercom.com/mcp",
+    "https://intercom.com",
+    "Search conversations, contacts, and help articles",
+  ],
+  [
+    "dropbox",
+    "Dropbox",
+    "https://mcp.dropbox.com/mcp",
+    "https://dropbox.com",
+    "Search and manage files and folders",
+  ],
+  [
+    "mailchimp",
+    "Mailchimp",
+    "https://mcp.mailchimp.com/mcp",
+    "https://mailchimp.com",
+    "Manage audiences, campaigns, and reports",
+  ],
+  [
+    "square",
+    "Square",
+    "https://mcp.squareup.com/mcp",
+    "https://squareup.com",
+    "Manage payments, catalog, and orders",
+  ],
   [
     "atlassian",
     "Atlassian",
@@ -282,6 +387,62 @@ const SIGN_IN_PRESETS: PresetRow[] = [
     "Run web scrapers and automations",
   ],
   [
+    "dataforseo",
+    "DataForSEO",
+    "https://mcp.dataforseo.com/v3/mcp",
+    "https://dataforseo.com",
+    "Query SERP, keyword, backlink, and SEO data",
+  ],
+  [
+    "semrush",
+    "Semrush",
+    "https://mcp.semrush.com/v1/mcp",
+    "https://semrush.com",
+    "Query SEO, keyword, and domain analytics",
+  ],
+  [
+    "ahrefs",
+    "Ahrefs",
+    "https://api.ahrefs.com/mcp/mcp",
+    "https://ahrefs.com",
+    "Query backlinks, keywords, and site audits",
+  ],
+  [
+    "gong",
+    "Gong",
+    "https://mcp.gong.io/mcp",
+    "https://gong.io",
+    "Search sales calls and transcripts",
+  ],
+  [
+    "resend",
+    "Resend",
+    "https://mcp.resend.com/mcp",
+    "https://resend.com",
+    "Send emails and manage domains and audiences",
+  ],
+  [
+    "launchdarkly",
+    "LaunchDarkly",
+    "https://mcp.launchdarkly.com/mcp",
+    "https://launchdarkly.com",
+    "Manage feature flags and experiments",
+  ],
+  [
+    "honeycomb",
+    "Honeycomb",
+    "https://mcp.honeycomb.io/mcp",
+    "https://honeycomb.io",
+    "Query traces, events, and SLOs",
+  ],
+  [
+    "digitalocean",
+    "DigitalOcean",
+    "https://mcp.digitalocean.com/mcp",
+    "https://digitalocean.com",
+    "Manage droplets, apps, and databases",
+  ],
+  [
     "inbox-zero",
     "Inbox Zero",
     "https://www.getinboxzero.com/mcp",
@@ -368,6 +529,8 @@ export const MCP_SOURCE_PRESETS: SourcePreset[] = [
   google("google-docs", "Google Docs", "docs", "Read and edit documents"),
   google("google-sheets", "Google Sheets", "sheets", "Read and edit spreadsheets"),
   google("google-slides", "Google Slides", "slides", "Read and edit presentations"),
+  google("google-tasks", "Google Tasks", "tasks", "Manage task lists and to-dos"),
+  google("google-chat", "Google Chat", "chat", "Read and send Google Chat messages"),
   {
     id: "slack",
     name: "Slack",
@@ -380,13 +543,19 @@ export const MCP_SOURCE_PRESETS: SourcePreset[] = [
   {
     id: "github",
     name: "GitHub",
-    description: "Read repositories, issues, and pull requests",
+    description: "Manage repositories, issues, and pull requests",
     logo: GITHUB_LOGO,
     site: "https://github.com",
-    url: "https://api.githubcopilot.com/mcp/readonly",
+    url: "https://api.githubcopilot.com/mcp/",
     featured: true,
     credentialHelpUrl:
-      "https://github.com/settings/personal-access-tokens/new?name=Rakazo&description=Read+repositories%2C+issues%2C+and+pull+requests&expires_in=90&contents=read&issues=read&pull_requests=read",
+      "https://github.com/settings/personal-access-tokens/new?name=Rakazo&description=Manage+repositories%2C+issues%2C+and+pull+requests&expires_in=90&contents=write&issues=write&pull_requests=write",
+    deviceFlow: {
+      authorizationEndpoint: "https://github.com/login/device/code",
+      tokenEndpoint: "https://github.com/login/oauth/access_token",
+      clientId: "Ov23li7QR4sqJttWagER",
+      scope: "repo read:org",
+    },
   },
   {
     id: "linear",
@@ -408,14 +577,18 @@ export const MCP_SOURCE_PRESETS: SourcePreset[] = [
     signIn: true,
     featured: true,
   },
-  ...SIGN_IN_PRESETS.map(([id, name, url, site, description]) => ({
-    id,
-    name,
-    description,
-    site,
-    url,
-    signIn: true,
-  })),
+  ...SIGN_IN_PRESETS.map(([id, name, url, site, description]) => {
+    const logo = SIGN_IN_LOGOS[id] ?? mcpAppLogo(url);
+    return {
+      id,
+      name,
+      description,
+      ...(logo ? { logo } : {}),
+      site,
+      url,
+      signIn: true,
+    };
+  }),
   ...OPEN_PRESETS.map(([id, name, url, site, description]) => ({
     id,
     name,
@@ -432,6 +605,15 @@ export const MCP_SOURCE_PRESETS: SourcePreset[] = [
     url: "https://connect.composio.dev/mcp",
     signIn: true,
     replacedBy: "composio",
+  },
+  {
+    id: "treg",
+    name: "Treg",
+    description: "Search and call paid data APIs through one connection",
+    site: "https://treg.to",
+    url: "https://treg.to/mcp/",
+    signIn: true,
+    replacedBy: "treg",
   },
   {
     id: "postiz",
@@ -451,4 +633,55 @@ export const MCP_SOURCE_PRESETS: SourcePreset[] = [
     defaultUrl: "https://mcp.executor.sh/mcp",
     signIn: true,
   },
+  // Each user's T3 Code environment has its own /mcp URL (via T3 Connect or a private host).
+  {
+    id: "t3code",
+    name: "T3 Code",
+    description: "Run coding tasks in your T3 Code environment",
+    urlPlaceholder: "https://…/mcp",
+    connectHint:
+      "Copy the /mcp URL from T3 Code (Use T3 Code in another app) and choose Auto access when approving.",
+    signIn: true,
+  },
 ];
+
+function normalizedPresetUrl(raw: string): string | null {
+  try {
+    const parsed = new URL(raw);
+    return `${parsed.origin}${parsed.pathname.replace(/\/+$/, "")}`;
+  } catch {
+    return null;
+  }
+}
+
+const presetByEndpoint = new Map<string, SourcePreset>();
+for (const preset of MCP_SOURCE_PRESETS) {
+  for (const candidate of [preset.url, preset.defaultUrl]) {
+    const key = candidate ? normalizedPresetUrl(candidate) : null;
+    if (key && !presetByEndpoint.has(key)) presetByEndpoint.set(key, preset);
+  }
+}
+
+/** Built-in MCP preset whose URL matches `endpoint`. */
+export function mcpPresetForEndpoint(endpoint?: string | null): McpSourcePreset | undefined {
+  if (!endpoint) return undefined;
+  const key = normalizedPresetUrl(endpoint);
+  const preset = key ? presetByEndpoint.get(key) : undefined;
+  if (!preset) return undefined;
+  const { signInOrigins: _, replacedBy: __, ...publicPreset } = preset;
+  return publicPreset;
+}
+
+/** Homepage URL for a known MCP preset endpoint, so icons fall back to the brand's favicon. */
+export function mcpPresetSite(endpoint?: string | null): string | undefined {
+  if (!endpoint) return undefined;
+  const key = normalizedPresetUrl(endpoint);
+  return key ? presetByEndpoint.get(key)?.site : undefined;
+}
+
+/** Bundled artwork for a known MCP preset endpoint, when one ships with the app. */
+export function mcpPresetLogo(endpoint?: string | null): string | undefined {
+  if (!endpoint) return undefined;
+  const key = normalizedPresetUrl(endpoint);
+  return key ? presetByEndpoint.get(key)?.logo : undefined;
+}

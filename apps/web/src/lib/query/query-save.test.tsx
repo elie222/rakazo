@@ -39,6 +39,7 @@ const read = vi.fn<() => Promise<string>>();
 const save = vi.fn<(name: string, rpc: RpcClient) => Promise<string>>();
 const onSaved = vi.fn();
 const onFailed = vi.fn();
+let sensitive = false;
 let closesScreen = false;
 let failed: string | undefined;
 let stale: Parameters<typeof useSave<string, string>>[0]["stale"] = [READ];
@@ -47,7 +48,10 @@ let boundSpaceId: string | null | undefined;
 let screen: ReturnType<typeof useSave<string, string>> & { name: unknown };
 function Screen() {
   const { data } = useQuery({ queryKey: READ, queryFn: read });
-  screen = { ...useSave({ save, stale, onSaved, failed, onFailed, closesScreen }), name: data };
+  screen = {
+    ...useSave({ save, sensitive, stale, onSaved, failed, onFailed, closesScreen }),
+    name: data,
+  };
   return null;
 }
 
@@ -72,6 +76,7 @@ beforeEach(async () => {
   scope.writes = [];
   userId = "user-a";
   boundSpaceId = undefined;
+  sensitive = false;
   closesScreen = false;
   failed = undefined;
   toastError.mockReset();
@@ -421,3 +426,17 @@ it.each(outcomes)(
     expect(screen.error).toBeNull();
   },
 );
+
+it("keeps sensitive submissions out of the screen during and after a failed save", async () => {
+  sensitive = true;
+  await render();
+  const saving = deferred<string>();
+  save.mockReturnValueOnce(saving.promise);
+  act(() => screen.run("private-input"));
+  expect(screen.pending).toBe(true);
+  expect(screen.input).toBeUndefined();
+  await act(async () => saving.reject(new Error("failed")));
+  await settle();
+  expect(screen.pending).toBe(false);
+  expect(screen.input).toBeUndefined();
+});

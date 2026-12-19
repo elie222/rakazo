@@ -244,8 +244,8 @@ describe("builtin tools", () => {
     ).toBe(false);
   });
 
-  it("preserves paid-service opt-outs recorded under the old search tool", () => {
-    const disabledBuiltinTools = ["service_search"];
+  it("keeps paid service and archive opt-outs when loading retired tool names", () => {
+    const disabledBuiltinTools = ["service_search", "read_memory_archive", "scratchpad_complete"];
     const tools = selectBuiltinToolsForRun({
       graphicalToolsAllowed: false,
       groupId: null,
@@ -256,7 +256,10 @@ describe("builtin tools", () => {
       disabledBuiltinTools,
     });
     expect(tools.map((tool) => tool.name)).not.toContain("service_call");
-    expect(DisabledBuiltinToolsSchema.parse(disabledBuiltinTools)).toEqual(["service_call"]);
+    expect(DisabledBuiltinToolsSchema.parse(disabledBuiltinTools)).toEqual([
+      "service_call",
+      "read_memory_archive",
+    ]);
   });
 
   it("exposes the tools the executor actually applies", async () => {
@@ -339,18 +342,14 @@ describe("builtin tools", () => {
         disabledBuiltinTools: ["read_meeting_transcript"],
       }).map((tool) => tool.name),
     ).not.toContain("read_meeting_transcript");
-    expect(enabled).not.toContain("read_memory_archive");
+    const native = { ...options, nativeMemoryEnabled: true };
+    const available = selectBuiltinToolsForRun(native).map((tool) => tool.name);
+    expect(available).toContain("recall_memory");
+    expect(available).not.toContain("read_memory_archive");
     expect(
-      selectBuiltinToolsForRun({ ...options, memoryArchiveAvailable: true }).map(
+      selectBuiltinToolsForRun({ ...native, disabledBuiltinTools: ["recall_memory"] }).map(
         (tool) => tool.name,
       ),
-    ).toContain("read_memory_archive");
-    expect(
-      selectBuiltinToolsForRun({
-        ...options,
-        memoryArchiveAvailable: true,
-        disabledBuiltinTools: ["read_memory_archive"],
-      }).map((tool) => tool.name),
-    ).not.toContain("read_memory_archive");
+    ).not.toContain("recall_memory");
   });
 });

@@ -10,7 +10,7 @@ The iOS and Android app can also point at a self-hosted origin at runtime. On th
 The app accepts plain `http://` only for a private IP, `localhost`, or a `.local` name, but Docker Compose publishes the web port on loopback by default. For LAN access, follow [Connecting a phone on the same network](#connecting-a-phone-on-the-same-network). A hostname reached over a VPN such as WireGuard or Tailscale needs HTTPS with a certificate the phone trusts: see [Connecting a phone over Tailscale](#connecting-a-phone-over-tailscale), or use a real domain with a Let's Encrypt certificate issued through a DNS challenge.
 
 To pair with the desktop app's **This computer** server, enable **Phone access** in desktop
-**Settings → Computers** first. See
+**Settings → Computers & phones** first. See
 [Desktop "This computer" servers](#desktop-this-computer-servers).
 
 If a domain login gate redirects the server probe to a browser sign-in page, use the
@@ -80,7 +80,7 @@ The server the desktop app runs under **This computer** is loopback-only by defa
 accounts on it, so other devices can never register a new account.
 
 On an always-on computer, you can explicitly turn on **Phone access** in desktop
-**Settings → Computers**:
+**Settings → Computers & phones**:
 
 - **Same network**: binds only the web proxy port on your LAN (`0.0.0.0`) so phones on the same
   Wi-Fi can reach `http://<LAN-IP>:<port>` over plain HTTP. The API, database, Docker supervisor,
@@ -91,8 +91,10 @@ On an always-on computer, you can explicitly turn on **Phone access** in desktop
 
 Once enabled, choose **Pair phone** to generate a single-use QR code and `rakazo://pair` link
 (valid for 5 minutes, hashed at rest, and scoped to your signed-in account). Scan the QR code on
-iOS or Android, or paste the link in **Use a custom server → Pair with computer**, confirm the
-server address, and connect. You can disconnect individual phones from **Settings → Computers**, or
+iOS or Android, or paste the link in **Pair with computer** on the sign-in screen. If a custom
+server is already selected, tap its address on sign-in to find **Pair with computer** on the
+**Server** screen. Confirm the server address and connect. You can disconnect individual phones
+from **Settings → Computers & phones**, or
 switch **Phone access** back to **Off** to revoke all paired phones and return the stack to
 loopback-only.
 
@@ -125,13 +127,17 @@ Keys**, create a key with **Apple Push Notifications service (APNs)** enabled fo
 and download its `.p8` file. Configure these server secrets through your deployment's
 normal environment/secret manager:
 
-| Setting                 | Value                                                                              |
-| ----------------------- | ---------------------------------------------------------------------------------- |
-| `APNS_VOIP_KEY_ID`      | `<APNS_KEY_ID>`                                                                    |
-| `APNS_VOIP_TEAM_ID`     | `<APPLE_TEAM_ID>`                                                                  |
-| `APNS_VOIP_PRIVATE_KEY` | Contents of the `.p8` file; literal `\n` escapes are accepted                      |
-| `APNS_VOIP_ENVIRONMENT` | `sandbox` for development signing, `production` for TestFlight/App Store (default) |
-| `APNS_VOIP_BUNDLE_ID`   | Your iOS bundle identifier; defaults to `com.rakazo.app`                           |
+| Setting                           | Value                                                                                                                                      |
+| --------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------ |
+| `APNS_VOIP_KEY_ID`                | `<APNS_KEY_ID>`                                                                                                                            |
+| `APNS_VOIP_TEAM_ID`               | `<APPLE_TEAM_ID>`                                                                                                                          |
+| `APNS_VOIP_PRIVATE_KEY`           | Contents of the `.p8` file; literal `\n` escapes are accepted                                                                              |
+| `APNS_VOIP_ENVIRONMENT`           | `sandbox` for development signing, `production` for TestFlight/App Store (default)                                                         |
+| `APNS_VOIP_BUNDLE_ID`             | Your iOS bundle identifier; defaults to `com.rakazo.app`                                                                                   |
+| `APNS_VOIP_ADDITIONAL_BUNDLE_IDS` | Comma-separated additional bundle identifiers for call pushes. Defaults to `com.rakazo.exact`. An empty value disables additional bundles. |
+
+The APNs key must allow call pushes to each bundle you use. Sign the Exact iPhone build with
+an APNs-enabled provisioning profile. Its call push grant enables the VoIP background mode.
 
 Live Activities use the same APNs credentials for work-card updates. Self-hosters using the
 App Store build do not get Live Activities: sending updates requires APNs credentials authorized
@@ -155,11 +161,28 @@ second push that stops the ring. iOS stops ringing through the open app; a VoIP 
 again, so a backgrounded iPhone rings until the call expires. Declining from the lock screen uses the authenticated decline endpoint.
 Its session is kept in the device keychain with access after first unlock, on that device
 only, so a locked phone can reject the call; sign-out clears it and revokes delivery.
+With a live voice provider, answering on a locked iPhone starts the conversation without
+unlocking it, so the app's saved session and settings are also readable after the first
+unlock. Turn-based calls start once the app is open.
 Payloads contain only the call ID, bot ID/name, and expiry, never message content or credentials.
 
 Verify locked-screen delivery, answering, declining, token rotation, and multiple-device
 races on physical iOS and Android devices with the matching push credentials. Simulators
 and offline unit tests cannot validate APNs delivery or operating-system push throttling.
+
+## Desktop notifications while the app is closed
+
+The desktop app shows alerts while its chat page is loaded. Closing the last Mac window keeps that page loaded for 15 minutes by default.
+On macOS it can also get them after you quit it, through APNs. It signs with the same team key
+as [iOS VoIP ringing](#mobile-incoming-calls) (`APNS_VOIP_KEY_ID`, `APNS_VOIP_TEAM_ID`,
+`APNS_VOIP_PRIVATE_KEY`), so the desktop app must belong to that team, with Push Notifications
+enabled on the `dev.rakazo.desktop` App ID and in its provisioning profile.
+
+Use `RAKAZO_DESKTOP_PUSH=production` for both the desktop build and entitlement generation.
+For a development-signed build, use `development` and set the shared `APNS_VOIP_ENVIRONMENT`
+to `sandbox` on the API and worker. The Mac and iOS builds must use the same APNs environment.
+The server skips pushes while the desktop chat view can display the Space's live alerts.
+Sign out before switching accounts on the same Mac. Signing out or letting the session expire releases the registration for another account.
 
 ## Client updates
 

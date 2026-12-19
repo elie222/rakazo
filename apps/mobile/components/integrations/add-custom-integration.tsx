@@ -3,12 +3,17 @@ import { ph } from "@lingui/core/macro";
 import { useLingui } from "@lingui/react/macro";
 import type { McpSourcePreset } from "@rakazo/contracts";
 import type { ConnectionOwnerChoice } from "@rakazo/core";
+import { BUILD_A_PLUGIN_DOCS_URL } from "@rakazo/core";
 import { Text, TextInput, View } from "react-native";
+import { selectedSpaceId } from "../../lib/api/api";
 import { native, useResolvedAppearance, useThemedStyles } from "../../lib/native/native";
 import type { ScreenHeaderMenuProps } from "../../lib/navigation/screen-header";
 import { openExternalUrl } from "../../lib/platform/open-url";
+import { rpcQuery } from "../../lib/query/query";
+import { useScreenQuery } from "../../lib/query/screen-query";
 import { NativeActionButton } from "../native/native-action-button";
 import { NativeSymbol } from "../native/native-symbol";
+import { useOwnSpaces } from "../settings/space-availability";
 import { MenuPicker } from "../ui/menu-picker";
 import { ConnectionOwnerPicker } from "./connection-owner-picker";
 import { createIntegrationsStyles, LOGO_SIZE } from "./integrations-styles";
@@ -50,6 +55,10 @@ export function AddCustomMenu({ label, items, onSelect }: ScreenHeaderMenuProps)
 
 /** Adding a plugin from GitHub or a custom MCP, OpenAPI, or GraphQL source. */
 export function AddCustomForm({
+  spaceIds,
+  setSpaceIds,
+  botIds,
+  setBotIds,
   adding,
   gitUrl,
   setGitUrl,
@@ -74,6 +83,10 @@ export function AddCustomForm({
   onAdd,
   onClose,
 }: {
+  spaceIds?: string[];
+  botIds?: string[];
+  setSpaceIds: (ids: string[] | undefined) => void;
+  setBotIds: (ids: string[] | undefined) => void;
   adding: "github" | "source";
   gitUrl: string;
   setGitUrl: (next: string) => void;
@@ -117,6 +130,15 @@ export function AddCustomForm({
             keyboardType="url"
             maxLength={2048}
             style={styles.input}
+          />
+          <Text style={styles.explanation}>
+            {t`Public GitHub repository or subfolder with a plugin.json (Agent Plugins, Claude, or Cursor) or SKILL.md files.`}
+          </Text>
+          <NativeActionButton
+            fill={false}
+            label={t`Plugin format`}
+            prominence="secondary"
+            onPress={() => void openExternalUrl(BUILD_A_PLUGIN_DOCS_URL)}
           />
           <NativeActionButton
             disabled={!gitUrl.trim()}
@@ -170,22 +192,27 @@ export function AddCustomForm({
             />
           ) : null}
           {!sourcePreset?.url ? (
-            <TextInput
-              value={url}
-              onChangeText={setUrl}
-              autoCapitalize="none"
-              autoCorrect={false}
-              placeholder={
-                sourcePreset?.urlPlaceholder ??
-                (sourceKind === "mcp"
-                  ? t`https://example.com/mcp`
-                  : sourceKind === "graphql"
-                    ? t`https://example.com/graphql`
-                    : t`https://example.com/openapi.json`)
-              }
-              placeholderTextColor={native.tertiaryLabel}
-              style={styles.input}
-            />
+            <>
+              <TextInput
+                value={url}
+                onChangeText={setUrl}
+                autoCapitalize="none"
+                autoCorrect={false}
+                placeholder={
+                  sourcePreset?.urlPlaceholder ??
+                  (sourceKind === "mcp"
+                    ? t`https://example.com/mcp`
+                    : sourceKind === "graphql"
+                      ? t`https://example.com/graphql`
+                      : t`https://example.com/openapi.json`)
+                }
+                placeholderTextColor={native.tertiaryLabel}
+                style={styles.input}
+              />
+              {sourcePreset?.connectHint ? (
+                <Text style={styles.secondary}>{sourcePreset.connectHint}</Text>
+              ) : null}
+            </>
           ) : null}
           {organizationName ? (
             <ConnectionOwnerPicker
@@ -249,6 +276,14 @@ export function AddCustomForm({
               }}
             />
           ) : null}
+          {sourceKind === "mcp" && !sourcePreset && owner === "me" ? (
+            <McpAccessMenus
+              spaceIds={spaceIds}
+              botIds={botIds}
+              setSpaceIds={setSpaceIds}
+              setBotIds={setBotIds}
+            />
+          ) : null}
           <View style={styles.accountActions}>
             <NativeActionButton
               busy={busy}
@@ -265,5 +300,79 @@ export function AddCustomForm({
         </View>
       ) : null}
     </View>
+  );
+}
+
+function McpAccessMenus({
+  spaceIds,
+  botIds,
+  setSpaceIds,
+  setBotIds,
+}: {
+  spaceIds?: string[];
+  botIds?: string[];
+  setSpaceIds: (ids: string[] | undefined) => void;
+  setBotIds: (ids: string[] | undefined) => void;
+}) {
+  const { t } = useLingui();
+  const scheme = useResolvedAppearance();
+  const styles = useThemedStyles(createIntegrationsStyles);
+  const spaces = useOwnSpaces();
+  const current = selectedSpaceId();
+  const bots = useScreenQuery(rpcQuery("bots/list"));
+  function picker(
+    label: string,
+    all: string,
+    items: { id: string; name: string }[],
+    ids: string[] | undefined,
+    change: (ids: string[] | undefined) => void,
+    required?: string,
+  ) {
+    const chosen = ids ?? items.map((item) => item.id);
+    const summary = !ids
+      ? all
+      : ids.length
+        ? items
+            .filter((item) => ids.includes(item.id))
+            .map((item) => item.name)
+            .join(", ")
+        : t`No bots`;
+    return (
+      <MenuView
+        title={label}
+        colorScheme={scheme}
+        actions={[
+          { id: "*", title: all, state: ids ? "off" : "on" },
+          ...items.map((item) => ({
+            id: item.id,
+            title: item.name,
+            state: chosen.includes(item.id) ? ("on" as const) : ("off" as const),
+            attributes: { disabled: item.id === required },
+          })),
+        ]}
+        onPressAction={({ nativeEvent: { event: id } }) => {
+          if (id === "*") change(ids ? undefined : required ? [required] : []);
+          else if (id !== required)
+            change(chosen.includes(id) ? chosen.filter((other) => other !== id) : [...chosen, id]);
+        }}
+      >
+        <View accessible accessibilityRole="button" style={styles.accountActions}>
+          <Text style={styles.title}>{label}</Text>
+          <Text style={[styles.secondary, { flexShrink: 1 }]} numberOfLines={1}>
+            {summary}
+          </Text>
+          <NativeSymbol ios="chevron.up.chevron.down" android="chevron-down" size={16} />
+        </View>
+      </MenuView>
+    );
+  }
+  const active = (bots.data ?? []).filter((bot) => !bot.archivedAt);
+  return (
+    <>
+      {spaces.length > 1 && current
+        ? picker(t`Spaces`, t`All spaces`, spaces, spaceIds, setSpaceIds, current)
+        : null}
+      {active.length ? picker(t`Bots`, t`All bots`, active, botIds, setBotIds) : null}
+    </>
   );
 }

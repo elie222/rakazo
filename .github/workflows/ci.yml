@@ -7,14 +7,11 @@ on:
 permissions:
   contents: read
 
-# Superseded PR checks cancel together. On main, each job that leads to a deploy holds a per-job
-# lock: one revision runs while only the newest waits, so a burst of merges deploys its last commit
-# without stopping work already in progress. Release jobs queue in order instead and skip a
-# revision that is no longer main's head. Main reruns only what the deploy needs; the pull
-# request already ran the rest against the then-current main, and the nightly run refreshes the
-# E2E screenshot baseline.
+# Keep one complete main push running and replace only the waiting push. Separate queues for
+# each test shard and image build can leave every revision with a cancelled prerequisite.
+# An older manual rerun must not displace a waiting push. Release jobs still serialize writes.
 concurrency:
-  group: ci-${{ github.event.pull_request.number || github.run_id }}
+  group: ci-${{ github.event.pull_request.number || (github.run_attempt == '1' && 'main') || github.run_id }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
@@ -136,21 +133,44 @@ jobs:
       e2e: ${{ needs.changes.outputs.e2e }}
       www: ${{ needs.changes.outputs.www }}
 
-  # Publishes sha-<commit> and edge alongside the checks, so the production deploy pulls the
-  # image this run built instead of building on the production host.
-  publish-server-image:
-    name: Publish server images
-    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
-    concurrency:
-      group: ci-images-main
-    uses: ./.github/workflows/publish-server-image.yml
+  production-image:
+    name: Build production app (amd64)
+    if: >-
+      github.event_name == 'push' && github.ref == 'refs/heads/main' &&
+      vars.PRODUCTION_DEPLOY_ENABLED == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
     permissions:
       contents: read
       packages: write
       id-token: write
       attestations: write
-    secrets:
-      LEGACY_GHCR_TOKEN: ${{ secrets.LEGACY_GHCR_TOKEN }}
+    env:
+      DOCKER_METADATA_SHORT_SHA_LENGTH: 40
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          persist-credentials: false
+      - id: build
+        uses: ./.github/actions/build-native-image
+        with:
+          name: app
+          arch: amd64
+          context: .
+          dockerfile: infra/compose/Dockerfile
+      - name: Tag the checked production image
+        env:
+          IMAGE: ${{ steps.build.outputs.image }}
+          DIGEST: ${{ steps.build.outputs.digest }}
+        run: |
+          tag="$IMAGE:cloud-amd64-$GITHUB_SHA"
+          docker buildx imagetools create --tag "$tag" "$IMAGE@$DIGEST"
+          test "$(docker buildx imagetools inspect "$tag" --format '{{.Manifest.Digest}}')" = "$DIGEST"
+      - uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
+        with:
+          subject-name: ${{ steps.build.outputs.image }}
+          subject-digest: ${{ steps.build.outputs.digest }}
+          push-to-registry: true
 
   publish-mobile-update:
     name: Publish compatible mobile update
@@ -252,6 +272,7 @@ jobs:
         if: steps.ota.outputs.publish == 'true'
         with:
           node-version: 24
+          check-latest: true
           cache: pnpm
       - name: Install dependencies
         if: steps.ota.outputs.publish == 'true'
@@ -310,7 +331,7 @@ jobs:
       vars.PRODUCTION_DEPLOY_ENABLED == 'true'
     # The host pulls the image published for this commit; it builds only if that pull fails.
     # Only checks that catch a broken server gate the deploy; lint, E2E, and Docker drills report on their own.
-    needs: [tests, publish-server-image]
+    needs: [tests, production-image]
     runs-on: ubuntu-latest
     # Matches infra/compose/deploy-main.sh's own limits, including a fallback build, rollback, and
     # waiting twice for a replaced worker to finish its jobs.
@@ -326,23 +347,11 @@ jobs:
       contents: read
       id-token: write
     steps:
-      # A deploy that waited behind a newer merge leaves production to that merge's own deploy, so a
-      # burst of merges skips to its newest commit and a late older revision never rolls back.
-      - name: Check the revision is still main
-        id: head
-        run: |
-          head="$(git ls-remote "https://github.com/${GITHUB_REPOSITORY}" refs/heads/main | awk '{print $1}')"
-          test -n "$head"
-          if [[ "$head" == "$GITHUB_SHA" ]]; then
-            echo "current=true" >> "$GITHUB_OUTPUT"
-          else
-            echo "Skipped: main is now $head, which has its own deploy." >> "$GITHUB_STEP_SUMMARY"
-          fi
-
+      # Send the tested SHA even if main advanced during the build. The production launcher
+      # verifies main ancestry and skips revisions already included in the deployed commit.
       # Production SSH is reachable only over the tailnet; the runner joins with a short-lived
       # GitHub OIDC identity scoped to this environment, so no Tailscale secret is stored.
       - name: Join the tailnet
-        if: steps.head.outputs.current == 'true'
         uses: tailscale/github-action@064b10558093f38325e838ddea35486bdc6b1d5c # v4.4.0
         with:
           # 1.106 or newer adds a post-quantum key exchange to the tunnel; the action defaults to an older release.
@@ -354,7 +363,6 @@ jobs:
           ping: ${{ secrets.PRODUCTION_SSH_HOST }}
 
       - name: Configure production SSH identity
-        if: steps.head.outputs.current == 'true'
         env:
           SSH_PRIVATE_KEY: ${{ secrets.PRODUCTION_SSH_PRIVATE_KEY }}
           SSH_KNOWN_HOSTS: ${{ secrets.PRODUCTION_SSH_KNOWN_HOSTS }}
@@ -368,7 +376,6 @@ jobs:
           ssh-keygen -y -f "$HOME/.ssh/rakazo-production" >/dev/null
 
       - name: Deploy successful main revision
-        if: steps.head.outputs.current == 'true'
         env:
           SSH_HOST: ${{ secrets.PRODUCTION_SSH_HOST }}
           SSH_USER: ${{ secrets.PRODUCTION_SSH_USER }}

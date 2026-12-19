@@ -3,7 +3,8 @@ import type { Bot, BotAvatarSet, LabFeature, Me, Space } from "@rakazo/contracts
 import { parseLabs, withLab } from "@rakazo/contracts";
 import type { connectedAppMarks } from "@rakazo/core";
 import { chatThreadKey } from "@rakazo/core";
-import type { RefObject } from "react";
+import type { ComponentProps, RefObject } from "react";
+import { Suspense } from "react";
 import { lazyOverlay } from "../../components/ErrorBoundary";
 import { setLabs } from "../../lib/bootstrap";
 import { invalidateVoiceConsent } from "../../lib/calls/voice-consent";
@@ -11,8 +12,21 @@ import { appendComposerDraftText } from "../../lib/composer/composer-draft";
 import type { SpaceQueries } from "../../lib/query/query";
 import { queryClient } from "../../lib/query/query";
 import type { createSpaceRpc, RpcClient } from "../../lib/query/rpc";
+import { spaceSettingsScope, useOrganizations } from "../../lib/spaces/organizations";
 import { FALLBACK_BOT_COLOR } from "./chat/chat-shared";
 import type { ShellOverlay } from "./shell-overlay-url";
+
+const LazyComputerOverlay = lazyOverlay(() =>
+  import("./computers/computer-overlay").then((module) => module.ComputerOverlay),
+);
+
+export function ComputerOverlay(props: ComponentProps<typeof LazyComputerOverlay>) {
+  return (
+    <Suspense fallback={null}>
+      <LazyComputerOverlay {...props} />
+    </Suspense>
+  );
+}
 
 const SettingsOverlay = lazyOverlay(() =>
   import("../settings/SettingsOverlay").then((module) => module.SettingsOverlay),
@@ -78,7 +92,13 @@ export function AppOverlays({
           activeBotId={activeBotId}
           onClose={() => setOverlay(null)}
           onOpenMcp={() => setOverlay({ kind: "mcp" })}
-          onOpenTemplates={openTemplates}
+          renderMcpForm={(catalog, onBack) => (
+            <McpServersOverlay
+              stdioEnabled={stdioEnabled}
+              onClose={() => setOverlay(null)}
+              startAdding={{ botId: activeBotId, catalog, onBack }}
+            />
+          )}
           onOpenMessaging={
             messagingEnabled
               ? () => setOverlay({ kind: "settings", section: "messaging", spaceId: null })
@@ -176,9 +196,17 @@ export function SettingsOverlays({
   setPeerConversation: (peer: null) => void;
   active: Bot | undefined;
   peerBot: (botId: string) => { color: string; avatarSet?: BotAvatarSet } | undefined;
-  openNewSpace: () => void;
+  openNewSpace: (spaceId: string) => void;
   onOpenBot: (bot: Bot) => void;
 }) {
+  const { activeOrganizationId, organizations } = useOrganizations();
+  const { spaces: settingsSpaces, creationSpaceId } = spaceSettingsScope(
+    spaces,
+    settingsSpace,
+    activeOrganizationId,
+    bootstrapMe?.spaceId,
+    organizations,
+  );
   const voiceStatusKey = queries.voice.status.queryKey();
   return (
     <>
@@ -186,7 +214,7 @@ export function SettingsOverlays({
         <SettingsOverlay
           shellRpc={rpc}
           space={settingsSpace}
-          spaces={spaces}
+          spaces={settingsSpaces}
           onRenameSpace={renameSpace}
           onDeleteSpace={async (spaceId) => {
             await removeSpace(spaceId);
@@ -197,18 +225,25 @@ export function SettingsOverlays({
             void leftSpace(spaceId, activeSpaceId);
           }}
           onOpenSpace={(spaceId) => setOverlay({ ...overlay, section: "space", spaceId })}
-          onNewSpace={() => {
-            setOverlay(null);
-            openNewSpace();
-          }}
+          onNewSpace={
+            creationSpaceId
+              ? () => {
+                  setOverlay(null);
+                  openNewSpace(creationSpaceId);
+                }
+              : undefined
+          }
           name={user?.name ?? ""}
           onNameSaved={async () => {
             await refetchSession();
           }}
           email={user?.email}
           section={overlay.section}
-          onSectionChange={(section) => setOverlay({ ...overlay, section })}
+          initialModelProvider={overlay.provider}
+          onClearInitialModelProvider={() => setOverlay({ ...overlay, provider: null })}
+          onSectionChange={(section) => setOverlay({ ...overlay, section, provider: null })}
           billingEnabled={bootstrapMe?.billingEnabled === true}
+          showServerAdmin={Boolean(bootstrapMe?.serverAdminSetup)}
           sandboxProvider={bootstrapMe?.sandboxProvider}
           computerSettingsEnabled={bootstrapMe?.computerSettingsEnabled === true}
           onSandboxProviderChange={(sandboxProvider) =>
