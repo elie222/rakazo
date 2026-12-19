@@ -1,0 +1,57 @@
+# See ../../../../self-host-gitops.md before applying.
+# Every release pin, applied after the other components. An upgrade is one commit to this
+# file: move the current values to their previous entries, then set the new ones.
+apiVersion: kustomize.config.k8s.io/v1alpha1
+kind: Component
+images:
+  - name: ghcr.io/elie222/rakazo/app
+    digest: sha256:2cac746493c6595746802a68a7ce4d2ccf1f47585930071acd778500194f8fe5
+  # The last release that fully deployed. The migration Job reads its migration list.
+  # On a first install, the same digest as above.
+  - name: rakazo-previous-app
+    newName: ghcr.io/elie222/rakazo/app
+    digest: sha256:2cac746493c6595746802a68a7ce4d2ccf1f47585930071acd778500194f8fe5
+configMapGenerator:
+  - name: rakazo-computer-images
+    literals:
+      - CURRENT=ghcr.io/elie222/rakazo/computer@sha256:ec6722d995dfec5af92fd42afe1413a7a407fde1a4666578d66e572050e9893f
+      # Computers of the previous release stay allowed during a rollout. Empty on a first install.
+      - PREVIOUS=
+    options:
+      disableNameSuffixHash: true
+      annotations:
+        config.kubernetes.io/local-config: "true"
+replacements:
+  - source:
+      kind: ConfigMap
+      name: rakazo-computer-images
+      fieldPath: data.CURRENT
+    targets:
+      - select:
+          kind: ValidatingAdmissionPolicy
+          name: rakazo-example-computers
+        fieldPaths:
+          - spec.validations.0.expression
+        options:
+          delimiter: "'"
+          index: 1
+      - select:
+          kind: ConfigMap
+          name: rakazo-config
+        fieldPaths:
+          - data.KUBERNETES_SANDBOX_COMPUTER_IMAGE
+        options:
+          create: true
+  - source:
+      kind: ConfigMap
+      name: rakazo-computer-images
+      fieldPath: data.PREVIOUS
+    targets:
+      - select:
+          kind: ValidatingAdmissionPolicy
+          name: rakazo-example-computers
+        fieldPaths:
+          - spec.validations.0.expression
+        options:
+          delimiter: "'"
+          index: 3

@@ -57,3 +57,6 @@ apps/web/public/computer-screen/sdk/
 
 # Private marketing pages, cloned in by apps/www/scripts/clone-marketing.sh
 apps/www/src/marketing/
+
+# Copied from config.env.example while trying the Kubernetes GitOps example.
+docs/examples/kubernetes/gitops/app/config.env

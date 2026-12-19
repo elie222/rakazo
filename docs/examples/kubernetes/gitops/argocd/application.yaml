@@ -1,0 +1,46 @@
+# See ../../../../self-host-gitops.md before applying.
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: rakazo
+  namespace: argocd
+spec:
+  project: rakazo
+  source:
+    repoURL: https://git.example.com/you/your-config.git
+    targetRevision: main
+    path: kubernetes/gitops/argocd
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: rakazo
+  syncPolicy:
+    automated:
+      prune: true
+      selfHeal: true
+    retry:
+      limit: 5
+      # Retry with the newest commit, so a fix replaces a failing sync.
+      refresh: true
+---
+# The headless Service in kube-system that finds Traefik's Pods for TRUSTED_PROXIES.
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: rakazo-ingress
+  namespace: argocd
+spec:
+  project: rakazo-ingress
+  source:
+    repoURL: https://git.example.com/you/your-config.git
+    targetRevision: main
+    path: kubernetes/gitops/argocd/ingress
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: kube-system
+  syncPolicy:
+    automated:
+      prune: true
+      selfHeal: true
+    retry:
+      limit: 5
+      refresh: true

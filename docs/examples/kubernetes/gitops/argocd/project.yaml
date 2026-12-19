@@ -1,0 +1,62 @@
+# See ../../../../self-host-gitops.md before applying.
+# Lets the Application create only what the example needs. Add your secret manifest's kind, such as
+# SealedSecret or ExternalSecret, to namespaceResourceWhitelist.
+apiVersion: argoproj.io/v1alpha1
+kind: AppProject
+metadata:
+  name: rakazo
+  namespace: argocd
+spec:
+  sourceRepos:
+    - https://git.example.com/you/your-config.git
+  destinations:
+    - server: https://kubernetes.default.svc
+      namespace: rakazo
+    - server: https://kubernetes.default.svc
+      namespace: rakazo-sandboxes
+  clusterResourceWhitelist:
+    - group: ""
+      kind: Namespace
+    - group: admissionregistration.k8s.io
+      kind: ValidatingAdmissionPolicy
+    - group: admissionregistration.k8s.io
+      kind: ValidatingAdmissionPolicyBinding
+  namespaceResourceWhitelist:
+    - group: ""
+      kind: ConfigMap
+    - group: ""
+      kind: LimitRange
+    - group: ""
+      kind: PersistentVolumeClaim
+    - group: ""
+      kind: ResourceQuota
+    - group: ""
+      kind: Service
+    - group: ""
+      kind: ServiceAccount
+    - group: apps
+      kind: Deployment
+    - group: batch
+      kind: Job
+    - group: networking.k8s.io
+      kind: NetworkPolicy
+    - group: rbac.authorization.k8s.io
+      kind: Role
+    - group: rbac.authorization.k8s.io
+      kind: RoleBinding
+---
+# Lets the rakazo-ingress Application create one kind of object, a Service, and only in kube-system.
+apiVersion: argoproj.io/v1alpha1
+kind: AppProject
+metadata:
+  name: rakazo-ingress
+  namespace: argocd
+spec:
+  sourceRepos:
+    - https://git.example.com/you/your-config.git
+  destinations:
+    - server: https://kubernetes.default.svc
+      namespace: kube-system
+  namespaceResourceWhitelist:
+    - group: ""
+      kind: Service

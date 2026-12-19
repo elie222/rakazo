@@ -1,0 +1,53 @@
+# See ../../../../self-host-gitops.md before applying.
+apiVersion: kustomize.toolkit.fluxcd.io/v1
+kind: Kustomization
+metadata:
+  name: rakazo-foundation
+  namespace: flux-system
+spec:
+  sourceRef:
+    kind: GitRepository
+    name: flux-system
+  path: ./kubernetes/gitops/flux/foundation
+  interval: 10m
+  retryInterval: 2m
+  timeout: 10m
+  prune: true
+  wait: true
+---
+apiVersion: kustomize.toolkit.fluxcd.io/v1
+kind: Kustomization
+metadata:
+  name: rakazo-migrate
+  namespace: flux-system
+spec:
+  dependsOn:
+    - name: rakazo-foundation
+  sourceRef:
+    kind: GitRepository
+    name: flux-system
+  path: ./kubernetes/gitops/flux/migrate
+  interval: 10m
+  retryInterval: 2m
+  timeout: 30m
+  prune: true
+  wait: true
+---
+apiVersion: kustomize.toolkit.fluxcd.io/v1
+kind: Kustomization
+metadata:
+  name: rakazo-app
+  namespace: flux-system
+spec:
+  dependsOn:
+    - name: rakazo-migrate
+  sourceRef:
+    kind: GitRepository
+    name: flux-system
+  path: ./kubernetes/gitops/flux/app
+  interval: 10m
+  retryInterval: 2m
+  # Longer than the worker's 50-minute drain.
+  timeout: 60m
+  prune: true
+  wait: true

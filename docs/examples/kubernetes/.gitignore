@@ -1,6 +1,6 @@
-config.env
-installation.env
+/config.env
+/installation.env
+/migration.env
+/migration.env.next
 secrets.env
 rendered*.yaml
-migration.env
-migration.env.next

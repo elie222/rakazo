@@ -1,0 +1,64 @@
+# Git records the last deployed release, so the Job reads that release's migration list from
+# its image instead of from the running cluster.
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: rakazo-migrate
+  namespace: rakazo
+  annotations:
+    # A Job's Pod template is immutable, so an upgrade replaces the Job.
+    argocd.argoproj.io/hook: Sync
+    argocd.argoproj.io/hook-delete-policy: BeforeHookCreation
+    kustomize.toolkit.fluxcd.io/force: enabled
+spec:
+  template:
+    spec:
+      initContainers:
+        - name: previous-release
+          image: rakazo-previous-app
+          command:
+            - sh
+            - -euc
+            - |
+              find /app/packages/db/prisma/migrations -mindepth 1 -maxdepth 1 -type d -printf '%f\n' |
+                sort | paste -sd, > /previous-release/migrations
+              test -s /previous-release/migrations
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities:
+              drop:
+                - ALL
+            seccompProfile:
+              type: RuntimeDefault
+            runAsNonRoot: true
+            runAsUser: 1000
+            runAsGroup: 1000
+          resources:
+            requests:
+              cpu: 100m
+              memory: 128Mi
+            limits:
+              cpu: "1"
+              memory: 256Mi
+          volumeMounts:
+            - name: previous-release
+              mountPath: /previous-release
+      containers:
+        - name: migrate
+          env:
+            - name: RAKAZO_DEPLOYED_MIGRATIONS
+              $patch: delete
+          command:
+            - sh
+            - -euc
+            - |
+              RAKAZO_DEPLOYED_MIGRATIONS=$(cat /previous-release/migrations)
+              export RAKAZO_DEPLOYED_MIGRATIONS
+              exec node dist/cli/migrate-database.js
+          volumeMounts:
+            - name: previous-release
+              mountPath: /previous-release
+              readOnly: true
+      volumes:
+        - name: previous-release
+          emptyDir: {}

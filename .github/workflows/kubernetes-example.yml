@@ -1,0 +1,57 @@
+name: kubernetes-example
+
+# Renders docs/examples/kubernetes the way an operator, Argo CD and Flux do.
+on:
+  pull_request:
+    paths:
+      - ".github/workflows/kubernetes-example.yml"
+      - "docs/examples/kubernetes/**"
+
+permissions:
+  contents: read
+
+jobs:
+  render:
+    name: Render the Kubernetes example
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    defaults:
+      run:
+        working-directory: docs/examples/kubernetes
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with:
+          persist-credentials: false
+      - name: Render every layout
+        run: |
+          set -euo pipefail
+          for name in config installation migration; do cp "$name.env.example" "$name.env"; done
+          cp config.env.example gitops/app/config.env
+          echo "PLACEHOLDER=unused" > secrets.env
+          mkdir "$RUNNER_TEMP/rendered"
+          for layout in . gitops/argocd gitops/argocd/ingress gitops/flux/foundation gitops/flux/migrate gitops/flux/app; do
+            kubectl kustomize "$layout" > "$RUNNER_TEMP/rendered/$(echo "$layout" | tr ./ __).yaml"
+          done
+      - name: Check that every image is pinned
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP/rendered"
+          if grep -nE '^ *(- )?image: ' ./*.yaml | grep -v '@sha256:'; then
+            echo "::error::These images have no digest."; exit 1
+          fi
+          if grep -n 'REPLACED_BY_KUSTOMIZE\|PREVIOUS_IMAGE' ./*.yaml; then
+            echo "::error::A placeholder was not replaced."; exit 1
+          fi
+      # Only the current release: after an upgrade, the GitOps layouts also pin the previous one.
+      - name: Check that both layouts pin the same current release
+        run: |
+          set -euo pipefail
+          app() { sed -n '/name: ghcr.io\/elie222\/rakazo\/app$/{n;s/.*digest: //p}' "$1"; }
+          manual="$(app kustomization.yaml) $(sed -n 's/^KUBERNETES_SANDBOX_COMPUTER_IMAGE=//p' config.env.example)"
+          gitops="$(app gitops/versions/kustomization.yaml) $(sed -n 's/^ *- CURRENT=//p' gitops/versions/kustomization.yaml)"
+          echo "manual: $manual"
+          echo "gitops: $gitops"
+          [[ "$manual" =~ ^sha256:[0-9a-f]{64}\ ghcr.io/elie222/rakazo/computer@sha256:[0-9a-f]{64}$ ]] || {
+            echo "::error::Could not read the release pins."; exit 1
+          }
+          [[ "$manual" == "$gitops" ]] || { echo "::error::The layouts pin different releases."; exit 1; }
