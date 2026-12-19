@@ -197,19 +197,17 @@ dbTests("model credit grant", () => {
     expect(await click(1)).toBeNull();
     await click(2);
     const { id: runId } = await prisma.run.create({
-      data: { ...refs, taskId, status: "completed", trigger: "user" },
+      data: { ...refs, taskId, status: "completed", completedAt: new Date(), trigger: "user" },
     });
     const complete = () => captureRunAnalytics(prisma, analytics, runId, "run.completed");
     await prisma.message.create({
       data: { runId, threadId, botId, seq: 1, role: "bot", blocks: [{ kind: "text", text: "Hi" }] },
     });
-    await complete();
     const reservation = await reserveModelCredits(prisma, organizationId, 0.05, {
       userId,
       spaceId,
       runId,
     });
-    await complete();
     expect(events.filter((e) => e.name.startsWith("starter_"))).toEqual([
       { name: "starter_credits_recovery_shown", ...failure },
       { name: "starter_credits_recovery_clicked", ...failure },

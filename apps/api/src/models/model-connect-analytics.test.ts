@@ -13,6 +13,7 @@ import {
   recordCreditsChoice,
   recordSignInEnded,
   recordSignInStep,
+  rememberFailedSignIn,
   signInRecorder,
   startModelConnect,
 } from "./model-connect-analytics.js";
@@ -130,7 +131,7 @@ describe("model connect analytics", () => {
       surface: "web",
     });
     expect(updateMany).toHaveBeenCalledWith({
-      where: { id: actor.userId, modelConnectStarts: 1 },
+      where: expect.objectContaining({ id: actor.userId, modelConnectStarts: 1 }),
       data: {
         starterCreditRecovery: {
           step: "failed",
@@ -205,6 +206,32 @@ describe("model connect analytics", () => {
     startedAt: new Date(Date.now() - 5_000),
     measure: { surface: "android", attempt: 3 },
   };
+
+  it("carries a consumed OAuth failure into recovery only for an eligible measured attempt", async () => {
+    const { deps, updateMany } = measuredDeps();
+    const result = { provider: signIn.provider, measure: signIn.measure, error: "Sign-in failed." };
+    modelSetup
+      .mockResolvedValueOnce({ starterCredits: false })
+      .mockResolvedValue({ starterCredits: true });
+    await rememberFailedSignIn(deps, actor, result);
+    await rememberFailedSignIn(deps, actor, { ...result, measure: undefined });
+    expect(updateMany).not.toHaveBeenCalled();
+    await rememberFailedSignIn(deps, actor, result);
+    expect(updateMany).toHaveBeenCalledWith(
+      expect.objectContaining({
+        data: {
+          starterCreditRecovery: expect.objectContaining({
+            failure: expect.objectContaining({
+              attempt: 3,
+              surface: "android",
+              method: "oauth",
+              provider: signIn.provider,
+            }),
+          }),
+        },
+      }),
+    );
+  });
 
   it("reports sign-in steps and endings with fixed fields the contract accepts", () => {
     const capture = vi.fn();

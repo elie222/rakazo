@@ -21,12 +21,16 @@ export async function rememberStarterCreditFailure(
   failure: z.infer<typeof StarterCreditFailure>,
 ) {
   await prisma.user.updateMany({
-    where: { id: userId, modelConnectStarts: failure.attempt },
+    where: {
+      id: userId,
+      modelConnectStarts: failure.attempt,
+      starterCreditRecovery: { equals: Prisma.DbNull },
+    },
     data: { starterCreditRecovery: { failure, step: "failed", failedAt: Date.now() } },
   });
 }
 
-type Reply = { step: "succeeded"; runId: string; createdAt: Date };
+type Reply = { step: "succeeded"; runId: string };
 
 /** Only the server supplies the failure details and verifies the reply and its funding. */
 export async function trackStarterCreditRecovery(
@@ -48,20 +52,30 @@ export async function trackStarterCreditRecovery(
   );
   const { failure, step, failedAt, clickedAt } = previous;
   const now = Date.now();
-  if (failure.attempt !== user.modelConnectStarts || now - failedAt > windowMs) return null;
+  if (failure.attempt !== user.modelConnectStarts) return null;
+  if (input.step !== "succeeded" && now - failedAt > windowMs) return null;
+  let completedAt: Date | undefined;
   if (input.step === "shown") {
     if (failure.surface !== input.surface || step === "clicked") return null;
     if (step === "shown") return failure.attempt;
   } else if (input.step === "clicked") {
     if (step !== "shown" || input.attempt !== failure.attempt) return null;
   } else {
-    if (step !== "clicked" || !clickedAt || input.createdAt.getTime() < clickedAt) return null;
+    if (step !== "clicked" || !clickedAt) return null;
     const run = await prisma.run.findUnique({
-      where: { id: input.runId },
-      select: { space: { select: { organizationId: true } } },
+      where: {
+        id: input.runId,
+        userId,
+        trigger: "user",
+        status: "completed",
+        createdAt: { gte: new Date(clickedAt) },
+        completedAt: { lte: new Date(failedAt + windowMs) },
+      },
+      select: { completedAt: true, space: { select: { organizationId: true } } },
     });
     const organizationId = run?.space.organizationId;
-    if (!organizationId) return null;
+    if (!organizationId || !run?.completedAt) return null;
+    completedAt = run.completedAt;
     const [reply, charge] = await Promise.all([
       prisma.message.findFirst({
         where: { runId: input.runId, role: "bot" },
@@ -100,7 +114,12 @@ export async function trackStarterCreditRecovery(
             },
     },
   });
-  if (changed.count)
-    analytics.capture(userId, { name: `starter_credits_recovery_${input.step}`, ...failure });
+  if (changed.count) {
+    const event = { name: `starter_credits_recovery_${input.step}`, ...failure } as const;
+    // A delayed settlement still belongs to the time of the reply.
+    if (input.step === "succeeded" && completedAt)
+      analytics.capture(userId, event, { id: input.runId, at: completedAt });
+    else analytics.capture(userId, event);
+  }
   return failure.attempt;
 }

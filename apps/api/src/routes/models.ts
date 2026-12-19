@@ -69,6 +69,7 @@ import {
 } from "../models/deployment-model-settings.js";
 import {
   recordSignInStep,
+  rememberFailedSignIn,
   signInDurationMs,
   signInFlow,
   signInRecorder,
@@ -537,7 +538,10 @@ export function modelsRoutes(ctx: RouterContext) {
       completeOAuth: authed.models.completeOAuth.handler(async ({ context, input }) => {
         const result = await deps.oauthLogins.complete(input.loginId, context.actor);
         // The sign-in already reported how it ended, as model_connect_ended.
-        if (result.status === "error") return { status: "error" as const, error: result.error };
+        if (result.status === "error") {
+          await rememberFailedSignIn(deps, context.actor, result);
+          return { status: "error" as const, error: result.error };
+        }
         return result.status === "connected" ? { status: "ready" as const } : result;
       }),
       finishOAuth: authed.models.finishOAuth.handler(async ({ context, input }) => {
@@ -546,7 +550,10 @@ export function modelsRoutes(ctx: RouterContext) {
         if (result.status === "pending") {
           throw new ORPCError("CONFLICT", { message: "Sign-in has not finished yet." });
         }
-        if (result.status === "error") throw new ORPCError("NOT_FOUND", { message: result.error });
+        if (result.status === "error") {
+          await rememberFailedSignIn(deps, context.actor, result);
+          throw new ORPCError("NOT_FOUND", { message: result.error });
+        }
         // The save already counted the connection.
         return result.value;
       }),

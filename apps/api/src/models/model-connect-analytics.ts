@@ -224,6 +224,32 @@ export function recordSignInEnded(
   });
 }
 
+/** The client can read a failure on a different process before the end notification arrives. */
+export async function rememberFailedSignIn(
+  deps: RouterDeps,
+  actor: Actor,
+  result: { provider?: string; measure?: PiOAuthMeasure; error: string },
+) {
+  const { attempt, surface } = signInTry(result.measure);
+  if (
+    !deps.analytics ||
+    !attempt ||
+    !surface ||
+    !result.provider ||
+    !(await readSetup(deps, actor))?.starterCredits
+  )
+    return;
+  await bestEffort(
+    "remember failed starter sign-in",
+    rememberStarterCreditFailure(deps.prisma, actor.userId, {
+      ...modelConnectProperties(result.provider, "oauth"),
+      attempt,
+      surface,
+      errorKind: modelConnectErrorKind(new Error(result.error)),
+    }),
+  );
+}
+
 function signInProperties(signIn: PiOAuthPending) {
   return {
     ...modelConnectProperties(signIn.provider, "oauth"),

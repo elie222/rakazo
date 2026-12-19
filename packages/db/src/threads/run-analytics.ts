@@ -52,7 +52,6 @@ export async function captureRunAnalytics(
       await trackStarterCreditRecovery(prisma, analytics, run.userId, {
         step: "succeeded",
         runId,
-        createdAt: run.createdAt,
       });
     }
   } catch {
