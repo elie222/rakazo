@@ -8872,8 +8872,8 @@ msgid "Forget"
 msgstr "Xóa"
 
 #: apps/web/src/pages/settings/PointAskSettings.tsx
-msgid "Forget to stop Live and ask again next time."
-msgstr "Hãy xóa để dừng Live và hỏi lại vào lần sau."
+msgid "Forget this approval to choose hands-free or manual control next time."
+msgstr "Xóa phê duyệt này để chọn chế độ rảnh tay hoặc điều khiển thủ công vào lần sau."
 
 #: apps/mobile/app/sign-in.tsx
 #: apps/web/src/pages/auth/Auth.tsx
@@ -9159,6 +9159,10 @@ msgstr "Khách"
 #: apps/web/src/pages/shell/computers/computer-release-actions.tsx
 msgid "Hand back control"
 msgstr "Trả lại quyền điều khiển"
+
+#: apps/web/src/pages/settings/PointAskSettings.tsx
+msgid "Hands-free Live on this device"
+msgstr "Live rảnh tay trên thiết bị này"
 
 #: apps/mobile/components/calls/CallCard.tsx
 #: apps/mobile/components/calls/floating-call.ios.tsx

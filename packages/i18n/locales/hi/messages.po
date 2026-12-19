@@ -8872,8 +8872,8 @@ msgid "Forget"
 msgstr "हटाएँ"
 
 #: apps/web/src/pages/settings/PointAskSettings.tsx
-msgid "Forget to stop Live and ask again next time."
-msgstr "Live को रोकने के लिए हटाएँ; अगली बार फिर पूछा जाएगा।"
+msgid "Forget this approval to choose hands-free or manual control next time."
+msgstr "अगली बार हैंड्स-फ़्री या मैन्युअल नियंत्रण चुनने के लिए इस अनुमोदन को भुला दें।"
 
 #: apps/mobile/app/sign-in.tsx
 #: apps/web/src/pages/auth/Auth.tsx
@@ -9159,6 +9159,10 @@ msgstr "मेहमान"
 #: apps/web/src/pages/shell/computers/computer-release-actions.tsx
 msgid "Hand back control"
 msgstr "नियंत्रण वापस दें"
+
+#: apps/web/src/pages/settings/PointAskSettings.tsx
+msgid "Hands-free Live on this device"
+msgstr "इस डिवाइस पर हैंड्स-फ़्री Live"
 
 #: apps/mobile/components/calls/CallCard.tsx
 #: apps/mobile/components/calls/floating-call.ios.tsx

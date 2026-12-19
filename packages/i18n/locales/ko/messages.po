@@ -8872,8 +8872,8 @@ msgid "Forget"
 msgstr "해제"
 
 #: apps/web/src/pages/settings/PointAskSettings.tsx
-msgid "Forget to stop Live and ask again next time."
-msgstr "해제하면 Live가 중지되며 다음에 다시 확인합니다."
+msgid "Forget this approval to choose hands-free or manual control next time."
+msgstr "이 승인을 해제하면 다음에 핸즈프리 또는 수동 제어를 선택할 수 있습니다."
 
 #: apps/mobile/app/sign-in.tsx
 #: apps/web/src/pages/auth/Auth.tsx
@@ -9159,6 +9159,10 @@ msgstr "게스트"
 #: apps/web/src/pages/shell/computers/computer-release-actions.tsx
 msgid "Hand back control"
 msgstr "제어권 돌려주기"
+
+#: apps/web/src/pages/settings/PointAskSettings.tsx
+msgid "Hands-free Live on this device"
+msgstr "이 기기에서 핸즈프리 Live"
 
 #: apps/mobile/components/calls/CallCard.tsx
 #: apps/mobile/components/calls/floating-call.ios.tsx
