@@ -88,7 +88,10 @@ import {
 } from "../../providers/integration/pipedream/pipedream-connector.js";
 import { deleteStrandedEndedRoutines } from "../../routines/routine-end.js";
 import { createStrategicInitiativeReconciler } from "../../routines/strategic-initiative.js";
-import { localModelsApiKey } from "../../runtime/pi/models/pi-local-provider-id.js";
+import {
+  localModelHeaders,
+  localModelsApiKey,
+} from "../../runtime/pi/models/pi-local-provider-id.js";
 import type { SecretCleanupDeps } from "../../secrets/secret-cleanup.js";
 import { webOriginFromEnv } from "../../server/server-foundation.js";
 import { workspaceSaveLimits } from "../../storage/workspace-save-policy.js";
@@ -405,6 +408,7 @@ export function createRunRuntime(
     secrets: [
       env.deploymentModelKey ?? "",
       localModelsApiKey() ?? "",
+      ...Object.values(localModelHeaders() ?? {}),
       env.composioApiKey ?? "",
       env.cursorApiKey ?? "",
       process.env.TYPESAFE_API_KEY ?? "",

@@ -15,6 +15,8 @@ afterEach(() => {
 
 /** The Authorization header of the last request the fixture server received. */
 let lastAuthorization: string | undefined;
+/** All headers of the last request the fixture server received. */
+let lastRequestHeaders: Record<string, string | string[] | undefined> | undefined;
 
 /** Runs one real turn against a fake OpenAI-compatible server and returns the request it received. */
 async function wireRequest(
@@ -33,6 +35,7 @@ async function wireRequest(
       for await (const chunk of request) chunks.push(Buffer.from(chunk));
       requests.push(JSON.parse(Buffer.concat(chunks).toString("utf8")));
       lastAuthorization = request.headers.authorization;
+      lastRequestHeaders = request.headers;
       response.writeHead(200, { "content-type": "text/event-stream" });
       response.end(
         `data: ${JSON.stringify({ id: "fixture", choices: [{ index: 0, delta: { role: "assistant", content: "Ready" }, finish_reason: "stop" }] })}\n\ndata: [DONE]\n\n`,
@@ -163,5 +166,35 @@ describe("local model server key on the wire", () => {
       "openai-compatible",
     );
     expect(lastAuthorization).toBe("Bearer connection-test-key");
+  });
+});
+
+describe("local model server extra headers on the wire", () => {
+  it("sends RAKAZO_LOCAL_MODELS_HEADERS with the request", async () => {
+    await wireRequest(
+      {
+        ...localServer,
+        RAKAZO_LOCAL_MODELS_API_KEY: "local-server-test-key",
+        RAKAZO_LOCAL_MODELS_HEADERS: '{"api-key":"local-header-key","x-tenant":"ops"}',
+      },
+      {},
+      "local",
+    );
+    expect(lastRequestHeaders?.["api-key"]).toBe("local-header-key");
+    expect(lastRequestHeaders?.["x-tenant"]).toBe("ops");
+    // Extra headers never replace the bearer token the SDK sends.
+    expect(lastAuthorization).toBe("Bearer local-server-test-key");
+  });
+
+  it("never sends them to a user's own OpenAI-compatible connection", async () => {
+    await wireRequest(
+      {
+        ...localServer,
+        RAKAZO_LOCAL_MODELS_HEADERS: '{"api-key":"local-header-key"}',
+      },
+      { apiKey: "connection-test-key" },
+      "openai-compatible",
+    );
+    expect(lastRequestHeaders?.["api-key"]).toBeUndefined();
   });
 });
