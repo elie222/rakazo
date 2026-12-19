@@ -1,7 +1,8 @@
 # API, MCP and CLI
 
 Hand work to your bots from scripts and other agents. An API key acts as you: it can use the bots
-you can use, in every Space you belong to, and nothing else in your account.
+you can use in every Space you belong to, and manage the organizations, Spaces and bots your role
+allows. It can do nothing your own account cannot.
 
 The examples use `https://rakazo.example.com` for the address you open Rakazo at. Replace it with
 yours.
@@ -15,6 +16,55 @@ Send the key as `Authorization: Bearer <key>`. Delete a key in the same place to
 using it at once. By default each key may make 60 requests a minute (self-host operators can tune
 this with `API_KEY_REQUESTS_PER_MINUTE`, and the per-account key cap with `MAX_API_KEYS_PER_ACCOUNT`);
 past that, the answer is `429` with a `Retry-After` header.
+
+## Organizations, Spaces and bots
+
+The same key can provision and manage a multi-tenant deployment. Every call runs through the app's
+own permission checks, so a key can never do more than its person.
+
+| Request                                   | Does                                                           |
+| ----------------------------------------- | -------------------------------------------------------------- |
+| `GET /api/v1/organizations`               | Lists the organizations the person belongs to, with their role |
+| `POST /api/v1/organizations`              | Creates an organization; its creator becomes its owner         |
+| `GET /api/v1/organizations/<id>`          | Reads an organization the person belongs to                    |
+| `PATCH /api/v1/organizations/<id>`        | Renames an organization the person owns                        |
+| `DELETE /api/v1/organizations/<id>`       | Deletes an organization and its content; its owner only        |
+| `GET /api/v1/organizations/<id>/spaces`   | Lists the Spaces the person belongs to in the organization     |
+| `POST /api/v1/organizations/<id>/spaces`  | Creates a Space in the organization                            |
+| `GET /api/v1/spaces/<id>`                 | Reads a Space the person belongs to                            |
+| `PATCH /api/v1/spaces/<id>`               | Renames a Space the person owns                                |
+| `DELETE /api/v1/spaces/<id>`              | Deletes a Space and its content; its owner only                |
+| `GET /api/v1/spaces/<id>/bots`            | Lists the Space's bots                                         |
+| `POST /api/v1/spaces/<id>/bots`           | Creates a bot in the Space                                     |
+| `GET /api/v1/spaces/<id>/bots/<botId>`    | Reads a bot in the Space                                       |
+| `PATCH /api/v1/spaces/<id>/bots/<botId>`  | Changes a bot's general settings                               |
+| `DELETE /api/v1/spaces/<id>/bots/<botId>` | Deletes a bot; its creator or a Space owner only               |
+
+A member can create a Space in an organization they belong to. The Space's owner renames or deletes
+it, and only an organization's owner renames or deletes the organization. A member can create a bot;
+any member may change a shared bot's general settings, while a private bot's settings belong to its
+creator or a Space owner. A bot's creator or a Space owner may delete it, and `createdByYou` in a bot
+response says which bots a member may delete. The app's other rules still apply, such as a default
+Space not being deletable.
+
+`PATCH` on a bot accepts `name`, `description`, `instructions`, `notifyOnFinish` and `color`.
+`POST` accepts those and `computerMode`. A role the person does not have answers `403`; an
+organization, Space or bot outside their reach answers `404`. A delete answers `{ "ok": true }`.
+
+```sh
+curl -s https://rakazo.example.com/api/v1/organizations \
+  -H "Authorization: Bearer $RAKAZO_API_KEY"
+
+curl -s -X POST https://rakazo.example.com/api/v1/organizations/<id>/spaces \
+  -H "Authorization: Bearer $RAKAZO_API_KEY" \
+  -H "content-type: application/json" \
+  -d '{"name":"Customer support"}'
+
+curl -s -X POST https://rakazo.example.com/api/v1/spaces/<id>/bots \
+  -H "Authorization: Bearer $RAKAZO_API_KEY" \
+  -H "content-type: application/json" \
+  -d '{"name":"Support","description":"Answers customer questions."}'
+```
 
 ## How conversations work
 

@@ -119,6 +119,8 @@ export async function asTenant<T extends { output: unknown }>(
 export function createRouterContext(deps: RouterDeps) {
   const os = implement(appContract).$context<{
     actor: Actor | null;
+    /** 公开 API 请求的可信审计上下文；由服务端客户端注入，不来自用户输入。 */
+    publicApiAudit?: { keyId?: string; fields: string };
     /** Whether the actor's space was paused when membership was resolved, avoiding a second read. */
     spacePaused?: boolean;
     /** The signed-in user's labs flags from session auth, avoiding a second user read. */

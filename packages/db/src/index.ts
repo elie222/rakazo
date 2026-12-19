@@ -31,6 +31,7 @@ export * from "./bots/bot-email-address.js";
 export * from "./bots/bot-email-attachments.js";
 export * from "./bots/bot-email-sends.js";
 export * from "./bots/bot-instructions.js";
+export * from "./bots/bot-removal-lock.js";
 export * from "./bots/bot-repository.js";
 export * from "./bots/bot-update.js";
 export * from "./bots/member-threads.js";

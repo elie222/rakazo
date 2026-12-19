@@ -4,9 +4,12 @@ import { mcpOAuthConfig } from "@rakazo/auth/mcp-oauth-config";
 import type { PublicTask } from "@rakazo/contracts";
 import {
   BOT_MCP_PATH,
+  CreateManagedBotInputSchema,
   CreateTaskInputSchema,
+  ManagedNameInputSchema,
   TaskMessageInputSchema,
   taskSettled,
+  UpdateManagedBotInputSchema,
 } from "@rakazo/contracts";
 import { ClientError } from "@rakazo/core";
 import type { PrismaClient } from "@rakazo/db";
@@ -139,9 +142,11 @@ function eventStream(
   return new Response(body, { headers: { ...SSE_HEADERS, ...extraHeaders } });
 }
 
-const taskIdParam = (c: Context) => c.req.param("id") ?? "";
+const pathParam = (c: Context, name: string) => c.req.param(name) ?? "";
 
-const taskError = (status: number, message: string) => ({ error: { message, status } });
+const taskIdParam = (c: Context) => pathParam(c, "id");
+
+const apiError = (status: number, message: string) => ({ error: { message, status } });
 
 /**
  * `/api/v1`: the OpenAI-compatible chat endpoint and the task API, for scripts and other agents
@@ -161,13 +166,133 @@ export function mountPublicApiRoutes(
   );
 
   app.use("/api/v1/models", noStore);
-  for (const path of ["/api/v1/chat/*", "/api/v1/tasks", "/api/v1/tasks/*"])
+  for (const path of [
+    "/api/v1/chat/*",
+    "/api/v1/tasks",
+    "/api/v1/tasks/*",
+    "/api/v1/organizations",
+    "/api/v1/organizations/*",
+    "/api/v1/spaces/*",
+  ])
     app.use(path, noStore, requestBodyLimit(MAX_PUBLIC_API_BODY_BYTES));
 
   app.get(
     "/api/v1/models",
     withCaller(access, openAiError, async (c, caller) =>
       c.json(modelList(await access.listBots(caller))),
+    ),
+  );
+
+  app.get(
+    "/api/v1/organizations",
+    withCaller(access, apiError, async (c, caller) =>
+      c.json(await access.listOrganizations(caller)),
+    ),
+  );
+
+  app.post(
+    "/api/v1/organizations",
+    withCaller(access, apiError, async (c, caller) => {
+      const input = await readJson(c, ManagedNameInputSchema);
+      return c.json(await access.createOrganization(caller, input), 201);
+    }),
+  );
+
+  app.get(
+    "/api/v1/organizations/:id",
+    withCaller(access, apiError, async (c, caller) =>
+      c.json(await access.getOrganization(caller, pathParam(c, "id"))),
+    ),
+  );
+
+  app.patch(
+    "/api/v1/organizations/:id",
+    withCaller(access, apiError, async (c, caller) => {
+      const input = await readJson(c, ManagedNameInputSchema);
+      return c.json(await access.renameOrganization(caller, pathParam(c, "id"), input));
+    }),
+  );
+
+  app.delete(
+    "/api/v1/organizations/:id",
+    withCaller(access, apiError, async (c, caller) =>
+      c.json(await access.removeOrganization(caller, pathParam(c, "id"))),
+    ),
+  );
+
+  app.get(
+    "/api/v1/organizations/:id/spaces",
+    withCaller(access, apiError, async (c, caller) =>
+      c.json(await access.listSpaces(caller, pathParam(c, "id"))),
+    ),
+  );
+
+  app.post(
+    "/api/v1/organizations/:id/spaces",
+    withCaller(access, apiError, async (c, caller) => {
+      const input = await readJson(c, ManagedNameInputSchema);
+      return c.json(await access.createSpace(caller, pathParam(c, "id"), input), 201);
+    }),
+  );
+
+  app.get(
+    "/api/v1/spaces/:id",
+    withCaller(access, apiError, async (c, caller) =>
+      c.json(await access.getSpace(caller, pathParam(c, "id"))),
+    ),
+  );
+
+  app.patch(
+    "/api/v1/spaces/:id",
+    withCaller(access, apiError, async (c, caller) => {
+      const input = await readJson(c, ManagedNameInputSchema);
+      return c.json(await access.renameSpace(caller, pathParam(c, "id"), input));
+    }),
+  );
+
+  app.delete(
+    "/api/v1/spaces/:id",
+    withCaller(access, apiError, async (c, caller) =>
+      c.json(await access.removeSpace(caller, pathParam(c, "id"))),
+    ),
+  );
+
+  app.get(
+    "/api/v1/spaces/:id/bots",
+    withCaller(access, apiError, async (c, caller) =>
+      c.json(await access.listBotsInSpace(caller, pathParam(c, "id"))),
+    ),
+  );
+
+  app.post(
+    "/api/v1/spaces/:id/bots",
+    withCaller(access, apiError, async (c, caller) => {
+      const input = await readJson(c, CreateManagedBotInputSchema);
+      return c.json(await access.createBot(caller, pathParam(c, "id"), input), 201);
+    }),
+  );
+
+  app.get(
+    "/api/v1/spaces/:id/bots/:botId",
+    withCaller(access, apiError, async (c, caller) =>
+      c.json(await access.getBot(caller, pathParam(c, "id"), pathParam(c, "botId"))),
+    ),
+  );
+
+  app.patch(
+    "/api/v1/spaces/:id/bots/:botId",
+    withCaller(access, apiError, async (c, caller) => {
+      const input = await readJson(c, UpdateManagedBotInputSchema);
+      return c.json(
+        await access.updateBot(caller, pathParam(c, "id"), pathParam(c, "botId"), input),
+      );
+    }),
+  );
+
+  app.delete(
+    "/api/v1/spaces/:id/bots/:botId",
+    withCaller(access, apiError, async (c, caller) =>
+      c.json(await access.removeBot(caller, pathParam(c, "id"), pathParam(c, "botId"))),
     ),
   );
 
@@ -228,7 +353,7 @@ export function mountPublicApiRoutes(
 
   app.post(
     "/api/v1/tasks",
-    withCaller(access, taskError, async (c, caller) => {
+    withCaller(access, apiError, async (c, caller) => {
       const input = await readJson(c, CreateTaskInputSchema);
       const started = await access.createTask(caller, {
         bot: input.bot,
@@ -247,7 +372,7 @@ export function mountPublicApiRoutes(
 
   app.get(
     "/api/v1/tasks/:id",
-    withCaller(access, taskError, async (c, caller) =>
+    withCaller(access, apiError, async (c, caller) =>
       c.json((await access.getTask(caller, taskIdParam(c))).task),
     ),
   );
@@ -255,7 +380,7 @@ export function mountPublicApiRoutes(
   // The task each time it changes, as `task` events, until it settles.
   app.get(
     "/api/v1/tasks/:id/events",
-    withCaller(access, taskError, async (c, caller) => {
+    withCaller(access, apiError, async (c, caller) => {
       const started = await access.getTask(caller, taskIdParam(c));
       if (!taskSettled(started.task.status)) access.assertCanFollow(caller);
       return eventStream(
@@ -266,14 +391,14 @@ export function mountPublicApiRoutes(
             else ping();
           }
         },
-        (send, failure) => send(taskError(failure.status, failure.message), "error"),
+        (send, failure) => send(apiError(failure.status, failure.message), "error"),
       );
     }),
   );
 
   app.post(
     "/api/v1/tasks/:id/messages",
-    withCaller(access, taskError, async (c, caller) => {
+    withCaller(access, apiError, async (c, caller) => {
       const input = await readJson(c, TaskMessageInputSchema);
       return c.json((await access.sendToTask(caller, taskIdParam(c), input.input)).task, 201);
     }),

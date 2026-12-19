@@ -177,6 +177,7 @@ export async function createSpaceForMember(
     userId: string;
     name: string;
   },
+  expected?: string,
 ): Promise<{ id: string; name: string }> {
   const name = normalizeSpaceName(input.name);
   const spaceId = randomUUID();
@@ -191,6 +192,7 @@ export async function createSpaceForMember(
           userId: input.userId,
           spaceId: input.currentSpaceId,
         });
+        if (expected && expected !== organizationId) throw new SpaceCreationForbiddenError();
         await lockOrganizationSpaces(tx, organizationId);
         // Manual additions and automatic enrollment lock the same member. Count in
         // a fresh statement after the lock so a waiting creator sees the last slot taken.

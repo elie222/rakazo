@@ -1,9 +1,11 @@
 import type { Actor } from "@rakazo/contracts";
 import { displayName } from "@rakazo/core";
 import { getLogger } from "@rakazo/logging";
+import { recordAuditEventInTransaction } from "../account/audit-events.js";
 import type { Bot, Prisma, PrismaClient } from "../database/client.js";
 import { currentDbContext, runAsSystemInTransaction } from "../database/row-security.js";
 import { refuseLockedModelChange } from "../spaces/space-policy.js";
+import { lockSpaceForContentCreation } from "../spaces/spaces.js";
 import { appendEventInTransaction, THREAD_LOCK_TRANSACTION_OPTIONS } from "../threads/events.js";
 import { writeBotInstructions } from "./bot-instructions.js";
 import { assertBotIdleForModeSwitch, assertCanChangeLockedBot } from "./member-threads.js";
@@ -51,6 +53,10 @@ export async function commitBotUpdate(
     expectedUserAvatarSet?: { userId: string; botAvatarSet: string };
     instructionRestore?: { versionId: string; undo?: boolean };
     reason?: string;
+    /** 公开 API 的可信审计上下文，在更新事务内随已提交结果写入审计事件。 */
+    audit?: { keyId?: string; fields: string };
+    /** 公开 API 更新需在写事务内重新校验 Space 成员身份。 */
+    requireMember?: boolean;
     /**
      * Runs in a mode switch's transaction; what it returns runs once the switch has committed.
      */
@@ -91,6 +97,23 @@ export async function commitBotUpdate(
       ? { disabledBuiltinTools: { equals: options.expectedDisabledBuiltinTools } }
       : {}),
   };
+  const auditUpdate = async (
+    tx: Prisma.TransactionClient,
+    updated: { id: string; name: string },
+  ) => {
+    if (!options.audit || !options.actor) return;
+    await recordAuditEventInTransaction(tx, {
+      action: "bot.updated",
+      actor: { type: "user", id: options.actor.userId },
+      spaceId: options.spaceId,
+      target: { type: "bot", id: updated.id, label: updated.name },
+      metadata: {
+        via: "api_key",
+        key_id: options.audit.keyId,
+        fields: options.audit.fields,
+      },
+    });
+  };
   if (
     !options.emitBotUpdated &&
     options.data.conversationMode === undefined &&
@@ -104,16 +127,23 @@ export async function commitBotUpdate(
         select: { id: true, name: true, description: true },
       });
     const { actor } = options;
-    if (!actor && !setsModel) return write(options.prisma);
+    if (!actor && !setsModel && !options.audit) return write(options.prisma);
     return options.prisma.$transaction(async (tx) => {
-      if (actor) await assertCanChangeLockedBot(tx, actor, options.botId);
+      if (actor) {
+        if (options.requireMember) await lockSpaceForContentCreation(tx, actor);
+        await assertCanChangeLockedBot(tx, actor, options.botId);
+      }
       if (setsModel) await refuseLockedModel(tx);
-      return write(tx);
+      const updated = await write(tx);
+      await auditUpdate(tx, updated);
+      return updated;
     });
   }
 
   const { instructions, ...data } = options.data;
   const committed = await options.prisma.$transaction(async (tx) => {
+    if (options.actor && options.requireMember)
+      await lockSpaceForContentCreation(tx, options.actor);
     // The owner's share lock comes first: a timezone save holds the user row while it
     // moves routines, and a routine wake inserts a task whose foreign key waits for the
     // thread, so thread → user closes a cycle user → routines → thread around this write.
@@ -169,6 +199,7 @@ export async function commitBotUpdate(
       data,
       select: { id: true, name: true, description: true, userId: true },
     });
+    await auditUpdate(tx, updated);
     // A shared bot's chat reaches only its owner's chat app, so members' links end with their
     // private chats.
     if (data.conversationMode === "shared") {
