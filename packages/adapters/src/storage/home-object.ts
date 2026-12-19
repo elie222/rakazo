@@ -4,6 +4,8 @@ import type { DataKey } from "@rakazo/db";
 import { sealArtifact } from "@rakazo/db";
 import { newRevision } from "./home.js";
 import { DEFAULT_HOME_ARCHIVE_LIMITS, packHome } from "./home-archive.js";
+import { compressHome } from "./home-blocks.js";
+import type { StoredHome } from "./home-records.js";
 import { createHomeKey } from "./home-records.js";
 
 export const HOMES_PREFIX = "homes/";
@@ -35,4 +37,32 @@ export function exportLocalHome(
     path: objectKey(key.id, revision),
     body: sealArtifact(key, sealedId(key.id, revision), archive()),
   };
+}
+
+function measured(source: AsyncIterable<Buffer>) {
+  let bytes = 0;
+  async function* stream() {
+    for await (const chunk of source) {
+      bytes += chunk.length;
+      yield chunk;
+    }
+  }
+  return { stream: stream(), bytes: () => bytes };
+}
+
+export function sealedHome(
+  stored: StoredHome,
+  revision: string,
+  source: AsyncIterable<Buffer>,
+  compress: boolean,
+) {
+  const archive = measured(source);
+  const object = measured(
+    sealArtifact(
+      stored.key,
+      sealedId(stored.storageId, revision),
+      compress ? compressHome(archive.stream) : archive.stream,
+    ),
+  );
+  return { archive, object };
 }

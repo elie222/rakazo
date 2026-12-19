@@ -724,7 +724,10 @@ To test full and incremental restore, stop and resume on the same disk, and
 verify a new checkpoint outside CI, supply a development
 `BOAT_API_KEY` and run the following command. This creates a billable test machine
 and deletes it afterward. Add `--large` to generate 80,000 files and a random
-payload over 2 GiB on the local disk.
+payload over 2 GiB on the local disk. Alternatively, use `--above-limit` to restore
+an encrypted, compressed local checkpoint with 5 GiB of zeros and 32 MiB of random
+data onto a new guest, then verify the payload after stop, resume and export.
+Allow at least 20 GiB of local scratch space. The 6 GiB limit applies only to this test.
 
 ```sh
 pnpm exec tsx packages/adapters/src/providers/computer/boat/check-boat-restore.ts
