@@ -67,6 +67,19 @@ export function rethrowBake(error: unknown): void {
 /** A refusal the app itself words, shown to the person as written. */
 export class Refusal extends Error {}
 
+/**
+ * A percent-encoded value a server set, decoded. A malformed escape makes `decodeURIComponent`
+ * throw; that is a broken answer, not a reason to abandon the flow with a raw `URIError`, so it
+ * reads as an empty value and the caller falls back or refuses cleanly.
+ */
+export function decodedValue(value: string): string {
+  try {
+    return decodeURIComponent(value);
+  } catch {
+    return "";
+  }
+}
+
 function errorText(error: unknown): string {
   if (error instanceof ApiError || error instanceof Refusal) return error.message;
   return "Something went wrong. Try again.";
