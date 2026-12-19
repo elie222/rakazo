@@ -36,7 +36,8 @@ public class RakazoLiveAudioModule: Module {
 
   public func definition() -> ModuleDefinition {
     Name("RakazoLiveAudio")
-    Events("onAudio", "onPlaybackDrained", "onFailed", "onMeetingBlock", "onMeetingError")
+    Constant("supportsTurnTiming") { true }
+    Events("onAudio", "onPlaybackStarted", "onPlaybackDrained", "onFailed", "onMeetingBlock", "onMeetingError")
 
     OnCreate {
       self.meeting.onBlock = { [weak self] uri, index in
@@ -107,6 +108,7 @@ public class RakazoLiveAudioModule: Module {
     self.sampleRate = sampleRate
     self.captureFormat = captureFormat
     let player = LiveSpeechPlayer(format: playbackFormat, queue: queue)
+    player.onStarted = { [weak self] in self?.sendEvent("onPlaybackStarted", [:]) }
     player.onDrained = { [weak self] in self?.sendEvent("onPlaybackDrained", [:]) }
     self.player = player
     running = true
@@ -319,13 +321,19 @@ public class RakazoLiveAudioModule: Module {
       self.capturedAt = ProcessInfo.processInfo.systemUptime
       let unmuted = self.muteLock.withLock { !self.muted && self.muteGeneration == generation }
       guard !wasMuted, unmuted else {
+        self.player?.restoreVolume()
         // The call beats with the microphone, since timers slow down on a locked phone.
         self.sendEvent("onAudio", ["base64": ""])
         return
       }
       guard self.converter === converter, let data = pcm16(from: buffer, with: converter)
       else { return }
-      self.sendEvent("onAudio", ["base64": data.base64EncodedString()])
+      let activity = self.player?.microphone(data, at: self.capturedAt)
+      var event: [String: Any] = [
+        "base64": data.base64EncodedString(), "voiced": activity?.voiced ?? false,
+      ]
+      if let delay = activity?.duckedMs { event["duckedMs"] = delay }
+      self.sendEvent("onAudio", event)
     }
   }
 }

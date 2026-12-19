@@ -65,7 +65,7 @@ export function openOpenAILiveSession(
     );
   }
   const log = getLogger();
-  const conversation = new LiveConversation(onEvent);
+  const conversation = new LiveConversation(onEvent, { onCaption: request.onCaption });
 
   let started = false;
   let silenceTimer: ReturnType<typeof setInterval> | undefined;

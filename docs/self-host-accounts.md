@@ -12,6 +12,10 @@ SIGNUP_ALLOWLIST=you@example.com,@company.com
 
 `SIGNUPS_ENABLED` and `SIGNUP_ALLOWLIST` come from the operator's environment on every start. An empty allowlist clears any old stored list; signup order never grants privileges.
 
+Set `BLOCK_DISPOSABLE_EMAILS=true` and restart the API to reject new registrations on known disposable email domains. The default is off. Password, email code and social or OIDC signup use the same exact domain check, even when OIDC bypasses the allowlist. Existing users can still sign in. A blocked email code request returns the usual success response without sending mail.
+
+The API checks a bundled snapshot offline. A domain must appear on at least two of [Disposable Email Domains](https://github.com/disposable-email-domains/disposable-email-domains) (CC0), [Disposable](https://github.com/disposable/disposable-email-domains) (MIT) and [FakeFilter](https://github.com/7c/fakefilter) (BSD-3-Clause). The [protected domains](../packages/core/src/account/email-domains.ts) for major mailbox providers and privacy relays are excluded during both refresh and signup. Other registration restrictions still apply. Every Monday, a workflow proposes changes in a pull request for review. Updates take effect when you deploy a version containing the new snapshot. To refresh it manually, run `node packages/core/scripts/update-disposable-domains.mjs` and review the changes for false positives before committing.
+
 Only the server operator can change signup policy or grant server admin access. Organization roles and signup order never grant server privileges.
 
 ## Server admin setup
@@ -61,8 +65,9 @@ they choose.
 2. **Give everyone a model.** Teammates without a model of their own use the
    [deployment model](./self-host-models.md#deployment-model), billed to the operator's key. Each
    person can still connect their own.
-3. **Invite them to the organization.** In **Settings → Organization → Members**, enter an email
-   and choose **Invite**. The invitee signs in with that address and chooses **Join**. Without
+3. **Invite them to the organization.** In **Settings → Organization → Members**, paste up to 50 email
+   addresses separated by commas or line breaks and choose **Invite**. Check any addresses left
+   in the field before retrying. Search by name or email and filter by role or **Invited**. The invitee signs in with that address and chooses **Join**. Without
    [email](#verification-and-password-recovery-email), nothing is sent: choose **Copy invite link**
    on the pending invitation and send it yourself. Invitations expire after 7 days.
 4. **Share spaces.** In a space's **Settings**, **Invite** lists organization members to add
@@ -374,6 +379,49 @@ start while discovery is temporarily unavailable: the provider remains registere
 returns a temporary error, and background retries recover without restarting. Discovery is lazy
 on first use, refreshed in the background, and failures back off up to one minute. Availability
 reflects discovery, not a guarantee that the provider's token endpoint is currently reachable.
+
+### Provider setup
+
+Any OpenID Connect provider works the same way. These notes cover what differs for two common ones.
+Claims a provider sends can change with its version and tenant settings, so sign in once with a
+test account after setup, and once more through **Sign in again** in account settings.
+
+**Microsoft Entra ID**
+
+1. In **App registrations**, register an app for accounts in this organizational directory only,
+   with a **Web** redirect URI of `https://app.example.com/api/auth/callback/oidc`.
+2. Set `OIDC_ISSUER=https://login.microsoftonline.com/<tenant-id>/v2.0` with your directory
+   (tenant) ID. The `common` and `organizations` endpoints are not supported: their tokens don't
+   carry one fixed issuer.
+3. Under **Certificates & secrets**, create a client secret for `OIDC_CLIENT_SECRET`. It expires:
+   set a new one and restart the API before it does.
+4. Under **Token configuration**, add the optional ID token claims `email`, `xms_edov` and
+   `auth_time`, and set `OIDC_EMAIL_VERIFIED_CLAIM=xms_edov`. Without `auth_time`, **Sign in
+   again** fails and people confirm account deletion with an emailed code instead.
+5. To decide who may sign in, set **Assignment required** on the app's **Enterprise
+   application** and assign people or groups, then set `OIDC_ALLOW_SIGNUP_BYPASS=true`.
+   `OIDC_AUTHORIZATION_PARAMS=domain_hint=example.com` skips Microsoft's account picker.
+
+**Authentik**
+
+1. Create an application with an **OAuth2/OpenID Provider**, client type **Confidential**, and a
+   strict redirect URI of `https://app.example.com/api/auth/callback/oidc`.
+2. Copy the provider's **OpenID Configuration Issuer** into `OIDC_ISSUER` exactly, including the
+   trailing `/` (for example `https://auth.example.com/application/o/rakazo/`). Rakazo compares
+   the issuer exactly.
+3. Keep the default `openid`, `email` and `profile` scope mappings. Check that the email mapping
+   sends `email_verified: true` for people whose address you trust; otherwise their accounts stay
+   unverified and the signup allowlist refuses them.
+4. Choose the provider's **Subject mode** before anyone signs in, and keep it. Changing it later
+   gives everyone a new identity under the same issuer, so SSO no longer reaches their existing
+   accounts, and **Link SSO** stays hidden because the old link still counts.
+5. To decide who may sign in, bind groups or policies to the application, then set
+   `OIDC_ALLOW_SIGNUP_BYPASS=true`.
+
+**Removing people.** Signing in through the provider is checked only when a session starts.
+Turning someone off in Entra or Authentik ends their Rakazo access only through
+[SCIM](#directory-provisioning-scim): both providers can send it. Without SCIM, deactivate them
+with `account-status.js` as well. Signing out of Rakazo does not sign out of the provider.
 
 ### Sign-in hints
 

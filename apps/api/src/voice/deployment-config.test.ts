@@ -701,6 +701,10 @@ describe("interactive included speech consent", () => {
 describe("included live calls", () => {
   const compatible = {
     ...config,
+    pricing: {
+      ...config.pricing,
+      live: { ...price, model: "local/live", unit: "seconds", microsPerUnit: 90 },
+    },
     provider: "openai-compatible",
     connection: { ...config.connection, baseUrl: "https://speech.example.test/v1" },
   };
@@ -739,11 +743,55 @@ describe("included live calls", () => {
     vi.mocked(settleSpeech).mockClear();
     return { d, open, create };
   }
+  it("dispatches the priced Google call model without inheriting the default rate", async () => {
+    const { d, open } = setup();
+    const model = "gemini-live-duplex-1";
+    const connection = { ...primary.connection, realtimeModel: model };
+    const live = { ...backup.pricing, model, maxRequestMicros: 60000 };
+    const deployment = { ...primary, connection, pricing: { ...primary.pricing, live } };
+    d.env!.deploymentVoice = deploymentVoiceFromEnv(JSON.stringify(deployment));
+    const result = await openInAppRealtime(d, actor, request);
+    expect(open).toHaveBeenCalledWith(expect.objectContaining({ model }), expect.anything());
+    expect(admitSpeech).toHaveBeenCalledWith(d.prisma, actor, "google", "live", live);
+    await result.session.close();
+    const screen = await openInAppRealtime(d, actor, {
+      ...request,
+      tools: [{ name: "screen", description: "View", parameters: {} }],
+    });
+    expect(open).toHaveBeenLastCalledWith(
+      expect.objectContaining({ model: undefined }),
+      expect.anything(),
+    );
+    expect(admitSpeech).toHaveBeenLastCalledWith(d.prisma, actor, "google", "live", {
+      ...live,
+      ...adapters.defaultLiveRate("google"),
+    });
+    await screen.session.close();
+    expect(
+      deploymentVoiceFromEnv(JSON.stringify({ ...primary, connection }))?.pricing.live,
+    ).toBeUndefined();
+    expect(() =>
+      deploymentVoiceFromEnv(
+        JSON.stringify({
+          ...deployment,
+          connection: { ...connection, realtimeModel: "unknown" },
+          pricing: { ...primary.pricing, live: { ...live, model: "unknown" } },
+        }),
+      ),
+    ).toThrow();
+  });
+
   it("opts only the included compatible connection into live calls and charges its live model", async () => {
     const d = deps();
-    d.env!.deploymentVoice = deploymentVoiceFromEnv(JSON.stringify(compatible));
+    d.env!.deploymentVoice = deploymentVoiceFromEnv(
+      JSON.stringify({ ...compatible, pricing: config.pricing }),
+    );
     expect((await effectiveVoiceStatus(d, actor)).realtime).toBe(false);
     const connection = { ...compatible.connection, realtimeModel: "local/live" };
+    d.env!.deploymentVoice = deploymentVoiceFromEnv(
+      JSON.stringify({ ...compatible, connection, pricing: config.pricing }),
+    );
+    expect(await effectiveVoiceStatus(d, actor)).toMatchObject({ ready: true, realtime: false });
     d.env!.deploymentVoice = deploymentVoiceFromEnv(JSON.stringify({ ...compatible, connection }));
     expect((await effectiveVoiceStatus(d, actor)).realtime).toBe(true);
     const findMany = vi.fn().mockResolvedValue([]);
@@ -766,8 +814,8 @@ describe("included live calls", () => {
       compatible.provider,
       expect.objectContaining({ realtimeModel: "local/live" }),
     );
-    expect(admitSpeech).toHaveBeenCalledWith(d.prisma, actor, compatible.provider, "transcribe", {
-      ...config.pricing.transcribe,
+    expect(admitSpeech).toHaveBeenCalledWith(d.prisma, actor, compatible.provider, "live", {
+      ...compatible.pricing.live,
       model: "local/live",
     });
     await result.session.close();
@@ -808,6 +856,27 @@ describe("included live calls", () => {
       ).toThrow(/^Invalid DEPLOYMENT_VOICE connection or pricing policy$/);
     }
   });
+  it("reserves a live rate independently of transcription and settles reported usage once", async () => {
+    const { d, open } = setup();
+    const liveRate = adapters.defaultLiveRate("google")!;
+    const live = { model: liveRate.model, estimatedMicros: 987 };
+    open.mockResolvedValueOnce({ close: vi.fn(), liveUsage: () => live });
+    const result = await openInAppRealtime(d, actor, request);
+    expect(admitSpeech).toHaveBeenCalledWith(
+      d.prisma,
+      actor,
+      "google",
+      "live",
+      expect.objectContaining(liveRate),
+    );
+    await result.session.close();
+    await result.session.close();
+    expect(settleSpeech).toHaveBeenCalledExactlyOnceWith(
+      d.prisma,
+      "speech-call",
+      expect.objectContaining({ live, model: live.model }),
+    );
+  });
   it("uses the next connection and its own duration and rate on provider throttling", async () => {
     const { d, open, create } = setup();
     vi.mocked(admitSpeech).mockResolvedValueOnce("00000000-0000-4000-8000-000000000001");
@@ -821,20 +890,14 @@ describe("included live calls", () => {
     });
     expect(result).toMatchObject({ provider: "openai", maxDurationSeconds: 10 });
     expect(settleSpeech).toHaveBeenCalledWith(d.prisma, "00000000-0000-4000-8000-000000000001", {
-      model: price.model,
+      model: adapters.defaultLiveRate("google")!.model,
       unit: "seconds",
       units: 0,
     });
     expect(vi.mocked(settleSpeech).mock.invocationCallOrder[0]).toBeLessThan(
       vi.mocked(admitSpeech).mock.invocationCallOrder[1]!,
     );
-    expect(admitSpeech).toHaveBeenLastCalledWith(
-      d.prisma,
-      actor,
-      "openai",
-      "transcribe",
-      backup.pricing,
-    );
+    expect(admitSpeech).toHaveBeenLastCalledWith(d.prisma, actor, "openai", "live", backup.pricing);
     await result.session.close();
     await result.session.close();
     expect(settleSpeech).toHaveBeenCalledTimes(2);
@@ -909,7 +972,7 @@ describe("included live calls", () => {
     ).rejects.toMatchObject({ name: "AbortError" });
     expect(open).not.toHaveBeenCalled();
     expect(settleSpeech).toHaveBeenCalledWith(d.prisma, "00000000-0000-4000-8000-000000000002", {
-      model: price.model,
+      model: adapters.defaultLiveRate("google")!.model,
       unit: "seconds",
       units: 0,
     });

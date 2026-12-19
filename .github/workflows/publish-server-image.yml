@@ -1,8 +1,9 @@
 name: publish-server-image
 
 # Release tags publish the source-addressed image used by in-app updates plus the human-readable
-# semver tags. Nightly and manual main builds publish sha-<commit> and edge independently
-# of the production rollout. Pull requests build with a read-only token and isolated cache.
+# semver tags, and advance edge when the release is ahead of it. Scheduled (every 2 hours when
+# main changed) and manual main builds publish sha-<commit> and edge independently of the
+# production rollout. Pull requests build with a read-only token and isolated cache.
 #
 # Published builds run on Depot when the DEPOT_PROJECT_ID repository variable names a project, and
 # on GitHub's runners otherwise (forks) or when a Depot build fails. Pull requests never use Depot.
@@ -10,7 +11,7 @@ on:
   push:
     tags: ["v*"]
   schedule:
-    - cron: "37 3 * * *"
+    - cron: "37 */2 * * *"
   pull_request:
     paths:
       - ".dockerignore"
@@ -123,13 +124,57 @@ jobs:
             image-sbom.json
           if-no-files-found: warn
 
+  check:
+    name: Check whether edge needs a build
+    if: github.event_name != 'pull_request'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      packages: read
+    outputs:
+      should_build: ${{ steps.check.outputs.should_build }}
+    steps:
+      - name: Log in to GHCR
+        if: github.event_name == 'schedule'
+        uses: docker/login-action@c94ce9fb468520275223c153574b00df6fe4bcc9 # v3.7.0
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - id: check
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          REPO: ${{ github.repository }}
+          TARGET_SHA: ${{ github.sha }}
+        run: |
+          set -euo pipefail
+          if [[ "$EVENT_NAME" != schedule ]]; then
+            echo "should_build=true" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          repo_lower="${REPO,,}"
+          for name in app updater computer; do
+            revisions="$(docker buildx imagetools inspect "ghcr.io/${repo_lower}/${name}:edge" \
+              --format '{{range .Image}}{{or (index .Config.Labels "org.opencontainers.image.revision") "missing"}}{{println}}{{end}}' 2>/dev/null \
+              | tr '[:upper:]' '[:lower:]' | sort -u || true)"
+            if [[ "$revisions" != "${TARGET_SHA,,}" ]]; then
+              echo "${name}:edge is not at ${TARGET_SHA}; building."
+              echo "should_build=true" >> "$GITHUB_OUTPUT"
+              exit 0
+            fi
+          done
+          echo "All :edge images already match ${TARGET_SHA}; skipping scheduled build."
+          echo "should_build=false" >> "$GITHUB_OUTPUT"
+
   build:
     name: Build ${{ matrix.name }} ${{ matrix.arch }}
     # A Depot outage must not block publication, so any failed Depot build rebuilds every image here.
     if: >-
       !cancelled() && github.event_name != 'pull_request' &&
+      needs.check.outputs.should_build == 'true' &&
       (vars.DEPOT_PROJECT_ID == '' || contains(needs.build-depot.outputs.*, 'failed'))
-    needs: [build-depot]
+    needs: [check, build-depot]
     # Each architecture builds natively on its own runner and pushes by digest only.
     # No QEMU: GitHub hosts native arm64 runners, and emulated arm64 took hours for the
     # desktop-sized computer image. See docs/self-host-upgrading.md (Published images and tags).
@@ -186,7 +231,11 @@ jobs:
 
   build-depot:
     name: Build ${{ matrix.name }} on Depot
-    if: github.event_name != 'pull_request' && vars.DEPOT_PROJECT_ID != ''
+    if: >-
+      github.event_name != 'pull_request' &&
+      needs.check.outputs.should_build == 'true' &&
+      vars.DEPOT_PROJECT_ID != ''
+    needs: [check]
     # Each Depot image is checked, tagged, and attested in this job without a second runner.
     # Per-image locks bound builds and protect moving tags while other CI runs independently.
     runs-on: ubuntu-latest
@@ -203,7 +252,7 @@ jobs:
       updater: ${{ steps.depot.outputs.updater }}
       computer: ${{ steps.depot.outputs.computer }}
     concurrency:
-      group: publish-image-${{ github.ref }}-${{ matrix.name }}
+      group: publish-image-${{ matrix.name }}
       cancel-in-progress: false
       queue: max
     strategy:
@@ -307,7 +356,7 @@ jobs:
       id-token: write
       attestations: write
     concurrency:
-      group: publish-image-${{ github.ref }}-${{ matrix.name }}
+      group: publish-image-${{ matrix.name }}
       cancel-in-progress: false
       queue: max
     strategy:

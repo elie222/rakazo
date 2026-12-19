@@ -2,6 +2,7 @@ import { ORPCError } from "@orpc/server";
 import { routineJobKey, routineWakeupJob } from "@rakazo/adapter-kit";
 import {
   botsWithEventRoutines,
+  captureRoutineCreated,
   eventFiltersAfterUpdate,
   firstWatchCheck,
   hasRoutineEvents,
@@ -377,6 +378,7 @@ export function routinesRoutes(ctx: RouterContext) {
         if (binding && input.watch)
           data.watch = { ...input.watch, ...binding } as Prisma.InputJsonValue;
         const row = await deps.prisma.routine.create({ data });
+        captureRoutineCreated(deps.analytics, context.actor.userId, row, "page");
         await announceRoutine(context.actor, bot, row);
         await postRoutineNotice(deps, {
           ...routineNoticeTarget(row),
@@ -668,6 +670,7 @@ export function routinesRoutes(ctx: RouterContext) {
               ...(input.active !== undefined ? { resumeOnRestore: false } : {}),
               notify: input.notify,
               inChat,
+              sendToMessagingApp: input.sendToMessagingApp,
               rememberItems: input.rememberItems,
               // Changing the prompt without this clears it (see the routines table's trigger).
               ...(computerPromptHash === undefined ? {} : { computerPromptHash }),
@@ -747,6 +750,12 @@ export function routinesRoutes(ctx: RouterContext) {
             await deps.jobs.cancel(routineJobKey(row.id));
           }
         }
+        if (existing.active !== row.active) {
+          deps.analytics?.capture(context.actor.userId, {
+            name: "routine_toggled",
+            active: row.active,
+          });
+        }
         if (routineEdited(existing, row)) {
           await postRoutineNotice(deps, {
             ...routineNoticeTarget(existing),
@@ -773,6 +782,7 @@ export function routinesRoutes(ctx: RouterContext) {
           await assertCanChangeBot(deps.prisma, context.actor, bot, { ignorePrivateMode: true });
         }
         await deps.prisma.routine.delete({ where: { id: existing.id } });
+        deps.analytics?.capture(context.actor.userId, { name: "routine_deleted" });
         await deps.jobs.cancel(routineJobKey(existing.id));
         await postRoutineNotice(deps, {
           ...routineNoticeTarget(existing),

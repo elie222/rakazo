@@ -175,7 +175,13 @@ export function productionDeps({
         }),
       ),
     finishTurnTiming: () => turn?.finish("ended"),
-    endCall: async (botId, id) => closeCall(botId, id, await callContext()),
+    endCall: async (botId, callId, durationSeconds) => {
+      await rpc(
+        "threads/endCall",
+        { botId, callId, durationSeconds },
+        { requestContext: await callContext() },
+      );
+    },
     speak: (botId, text, queue) => {
       const current = turn;
       current?.mark("replyReadyMs");
@@ -224,6 +230,7 @@ export function productionDeps({
       return startMobileLiveVoiceSession(host, {
         reportTiming,
         loadNative: loadNativeLiveAudio,
+        warmMicrophone: Platform.OS === "ios",
         restartStalledCapture: Platform.OS === "ios",
         ensureConsent: (context) => ensureVoiceConsent(context, undefined, undefined, "live"),
         requestMicPermission: microphonePermission,
@@ -241,14 +248,6 @@ async function dictateTurn(handlers: DictationHandlers, signal: AbortSignal): Pr
   const lang = recognitionLocaleTag(getActiveUiLocale(), await deviceLanguage());
   await dictation.listen({ ...handlers, signal, lang, call: true });
   return true;
-}
-
-async function closeCall(
-  botId: string,
-  id: string,
-  requestContext: ApiRequestContext,
-): Promise<void> {
-  await rpc("threads/endCall", { botId, callId: id }, { requestContext });
 }
 
 async function speakReply(

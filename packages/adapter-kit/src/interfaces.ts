@@ -45,19 +45,14 @@ import type {
   ScreenRequest,
   ScreenSession,
   SnapshotRef,
+  StorageCap,
   StreamedPortableFile,
   TerminalRequest,
   UnreferencedMachine,
   WorkspaceDirectoryRequest,
   WorkspaceExportLimits,
 } from "./computers.js";
-import type {
-  ConnectorCall,
-  ConnectorCapabilities,
-  ConnectorCatalogItem,
-  ConnectorEvent,
-  ConnectorTool,
-} from "./connectors.js";
+import type { ConnectorCatalogItem, ConnectorProvider, ConnectorTool } from "./connectors.js";
 import type {
   MemoryCapabilities,
   MemoryCommitRequest,
@@ -86,7 +81,11 @@ import type {
   MessagingSendRequest,
   MessagingSendResult,
 } from "./messaging.js";
-import type { NotificationMessage, TransactionalEmail } from "./notifications.js";
+import type {
+  IncomingCallNotification,
+  NotificationMessage,
+  TransactionalEmail,
+} from "./notifications.js";
 import type { ConnectedCalendarProvider } from "./personal-calendar.js";
 import type {
   ArtifactPut,
@@ -165,9 +164,11 @@ export interface SandboxProvider extends DevSandboxProviderMethods {
       /**
        * When the saved workspace a replacement would restore was read from the computer. A
        * provider that can only bring `providerRef` back from an older snapshot of its own
-       * reports it gone instead, so the newer save wins.
+       * reports it gone unless the caller first marks it for a verified restore.
        */
       savedAt?: Date;
+      /** Before starting an older, healthy disk as a restore base, fence it from use and saves. */
+      beginWorkspaceRestore?: () => Promise<void>;
       /**
        * The size to start at. A computer already running keeps its size; without one, a stopped
        * computer resumes at its current size and a new one starts at the standard size. A size
@@ -206,6 +207,8 @@ export interface SandboxProvider extends DevSandboxProviderMethods {
   isStopped?(computer: ComputerRef, context: AdapterContext): Promise<boolean>;
   /** True only when this computer currently mounts the server's home directory. */
   hasMountedHome?(computer: ComputerRef, context: AdapterContext): Promise<boolean>;
+  /** Undefined when this computer has no cap of its own. */
+  storageCap?(computer: ComputerRef, context: AdapterContext): Promise<StorageCap | undefined>;
   /** Perform idempotent provider setup after the lifecycle has captured the reference. */
   prepare(computer: ComputerRef, context: AdapterContext): Promise<void>;
   execute(
@@ -313,20 +316,6 @@ export interface SandboxProvider extends DevSandboxProviderMethods {
   ): Promise<void>;
   /** Deletes an unreferenced machine by id. Resolves once the provider confirms it is absent. */
   deleteMachine?(machine: UnreferencedMachine, signal: AbortSignal): Promise<void>;
-}
-
-export interface ConnectorProvider {
-  describe(): AdapterDescriptor<ConnectorCapabilities>;
-  discoverTools(context: AdapterContext): Promise<ConnectorTool[]>;
-  /** Resolve a lazy catalog call to its authoritative authorized tool before approval. */
-  resolveCall?(
-    call: ConnectorCall,
-    context: AdapterContext,
-  ): Promise<{ call: ConnectorCall; tool: ConnectorTool } | undefined>;
-  execute(call: ConnectorCall, context: AdapterContext): AsyncIterable<ConnectorEvent>;
-  /** Release run-scoped state (open sessions) of a run that ended for good on
-   * this worker. A run that ended elsewhere is bounded by the provider itself. */
-  endRun?(runId: string): void;
 }
 
 export interface ConnectionAuthProvider {
@@ -705,15 +694,6 @@ export interface RealtimeFanout {
   watchConnection?(listener: (connected: boolean) => void): () => void;
   close(): Promise<void>;
 }
-
-export type IncomingCallNotification = {
-  callId: string;
-  botId: string;
-  botName: string;
-  expiresAt: string;
-  /** Stops a ring that is still going on Android devices for a call settled elsewhere. */
-  ended?: true;
-};
 
 export interface NotificationProvider {
   describe(): AdapterDescriptor<{ push: boolean; email: boolean }>;

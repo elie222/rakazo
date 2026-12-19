@@ -1,4 +1,5 @@
 import type { ComputerRef, SandboxProvider } from "@rakazo/adapter-kit";
+import { SandboxAllowanceUsedError } from "@rakazo/adapter-kit";
 import {
   DEV_SANDBOX_SIZE_HOURLY_COST_MICROS,
   DevSandboxSizeSchema,
@@ -71,4 +72,25 @@ export async function sandboxAllowanceUsedUp(
   if (!space) return false;
   const allowance = await sandboxAllowance(deps, space.organizationId);
   return allowance !== null && allowance.usedMicros >= allowance.limitMicros;
+}
+
+/**
+ * Refuses to start a computer that bills when its organization has spent this period's
+ * allowance. Returns whether it runs on its owner's own connection, for the later recheck.
+ */
+export async function assertComputerStartAllowance(
+  deps: AllowanceDeps,
+  computer: { homeKey: string; kind: string; spaceId: string },
+): Promise<boolean> {
+  const startKind = (await deps.sandbox.provisionKind?.(computer.homeKey)) ?? computer.kind;
+  const ownConnection = (await deps.sandbox.ownConnection?.(computer.homeKey)) ?? false;
+  if (
+    await sandboxAllowanceUsedUp(deps, {
+      spaceId: computer.spaceId,
+      kind: startKind,
+      ownConnection,
+    })
+  )
+    throw new SandboxAllowanceUsedError();
+  return ownConnection;
 }

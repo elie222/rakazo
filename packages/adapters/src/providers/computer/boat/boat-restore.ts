@@ -1,0 +1,181 @@
+import { createHash } from "node:crypto";
+import { promisify } from "node:util";
+import { gzip } from "node:zlib";
+import { SandboxRateLimitError, SandboxUnresponsiveError } from "@rakazo/adapter-kit";
+import { retry } from "@rakazo/core";
+import { getLogger } from "@rakazo/logging";
+import { shellQuote } from "../../../computers/screens/computer-support.js";
+
+const compress = promisify(gzip);
+
+// Each part has its own compression frame and signed PUT. A dropped connection
+// retries just that part without rewinding the home or replaying shell commands.
+export async function uploadRestore(
+  archive: AsyncIterable<Uint8Array>,
+  put: (index: number, bytes: Uint8Array) => Promise<void>,
+  signal: AbortSignal,
+  partSize = 16 * 1024 * 1024,
+) {
+  const hash = createHash("sha256");
+  const part = Buffer.allocUnsafe(partSize);
+  let used = 0;
+  let count = 0;
+  let uploadedBytes = 0;
+  const flush = async () => {
+    const bytes = await compress(part.subarray(0, used), { level: 1 });
+    await retry(
+      async () => {
+        signal.throwIfAborted();
+        await put(count, bytes);
+      },
+      {
+        signal,
+        attempts: 4,
+        retryable: (error) =>
+          error instanceof SandboxUnresponsiveError || error instanceof SandboxRateLimitError,
+        onRetry: () =>
+          getLogger().warn("computer.restore_part_retry", { provider: "boat", part: count }),
+      },
+    );
+    count++;
+    uploadedBytes += bytes.length;
+    used = 0;
+    if (count % 16 === 0)
+      getLogger().info("computer.restore_progress", {
+        provider: "boat",
+        parts: count,
+        uploadedBytes,
+      });
+  };
+  for await (const chunk of archive) {
+    signal.throwIfAborted();
+    hash.update(chunk);
+    for (let offset = 0; offset < chunk.length; ) {
+      const size = Math.min(partSize - used, chunk.length - offset);
+      part.set(chunk.subarray(offset, offset + size), used);
+      used += size;
+      offset += size;
+      if (used === partSize) await flush();
+    }
+  }
+  if (used) await flush();
+  return { digest: hash.digest("hex"), count, uploadedBytes };
+}
+
+// Decode the same directory/regular-file-only format as packHome. Run isolated
+// from guest Python modules and never extract into a tree containing old links.
+export function restoreCommand(home: string, parts: string, count: number, digest: string) {
+  return `python3 -I -c ${shellQuote(unpack)} ${shellQuote(home)} ${shellQuote(parts)} ${count} ${shellQuote(digest)}`;
+}
+
+const unpack = String.raw`
+import gzip, hashlib, os, shutil, struct, sys, tempfile
+from pathlib import Path
+home, parts = map(Path, sys.argv[1:3])
+home = home.parent.resolve() / home.name
+count, digest = int(sys.argv[3]), sys.argv[4]
+os.umask(0o077)
+def frames():
+    for part in range(count):
+        with gzip.open(parts / str(part), 'rb') as f:
+            while chunk := f.read(1024 * 1024):
+                yield memoryview(chunk)
+stream = frames()
+pending = memoryview(b'')
+verified = hashlib.sha256()
+def read(n, header=True):
+    global pending
+    out = bytearray()
+    while len(out) < n:
+        if not pending:
+            pending = next(stream)
+        take = min(n-len(out),len(pending))
+        out.extend(pending[:take])
+        pending = pending[take:]
+    if header:
+        verified.update(out)
+    return out
+with tempfile.TemporaryDirectory(dir=home.parent, prefix='.rakazo-restore-') as tmp:
+    stage = Path(tmp) / 'new'
+    stage.mkdir()
+    if read(5) != b'RKZH\x01':
+        raise ValueError('invalid archive')
+    while True:
+        kind = read(1)[0]
+        if kind == 0:
+            break
+        name = read(int.from_bytes(read(2),'big')).decode()
+        if any(p in ('','.','..') for p in name.split('/')):
+            raise ValueError('invalid path')
+        target = stage / name
+        if kind == 1:
+            target.mkdir()
+            continue
+        if kind not in (2,3):
+            raise ValueError('invalid entry')
+        mode,size = struct.unpack('>HQ',read(10))
+        with target.open('x+b') as f:
+            if kind == 3:
+                expected = read(32)
+                src = home / name
+                if src.resolve() != src:
+                    raise ValueError('linked restore base')
+                with src.open('rb') as existing:
+                    shutil.copyfileobj(existing, f, 1024*1024)
+                if f.tell() != size:
+                    raise ValueError('restore base changed')
+            else:
+                while size:
+                    data = read(min(size,1024*1024),False)
+                    f.write(data)
+                    size -= len(data)
+            os.fchmod(f.fileno(),0o700 if mode & 0o100 else 0o600)
+            f.seek(0)
+            check = hashlib.sha256(name.encode()+b'\x00') if kind == 3 else verified
+            while data := f.read(1024*1024):
+                check.update(data)
+            if kind == 3 and check.digest() != expected:
+                raise ValueError('restore base changed')
+    if pending or next(stream,None) or verified.hexdigest() != digest:
+        raise ValueError('restore verification failed')
+    if os.path.lexists(home):
+        # Swap in one operation. A kill between two renames must never lose the old home.
+        import ctypes
+        libc = ctypes.CDLL(None, use_errno=True)
+        if sys.platform == 'darwin':
+            rc = libc.renamex_np(bytes(stage),bytes(home),2)
+        else:
+            rc = libc.renameat2(-100,bytes(stage),-100,bytes(home),2)
+        if rc:
+            raise OSError(ctypes.get_errno(),'could not exchange workspace')
+    else:
+        stage.rename(home)
+`;
+
+// Only path-bound digests leave the guest. Limit the index to 100k files; a miss
+// just sends that file in full. Follow neither directory nor file links.
+export function inventoryCommand(home: string, index: string) {
+  return `python3 -I -c ${shellQuote(inventory)} ${shellQuote(home)} ${shellQuote(index)}`;
+}
+
+const inventory = String.raw`
+import hashlib, os, stat, sys
+home, index = sys.argv[1:]
+with open(index,'x') as out:
+    for base, _, names, fd in os.fwalk(home):
+        for name in names:
+            try:
+                info = os.stat(name, dir_fd=fd, follow_symlinks=False)
+                if not stat.S_ISREG(info.st_mode) or not info.st_size:
+                    continue
+                path = os.path.relpath(os.path.join(base,name),home)
+                h = hashlib.sha256(os.fsencode(path)+b'\x00')
+                with os.fdopen(os.open(name,os.O_RDONLY|os.O_NOFOLLOW|os.O_NONBLOCK,dir_fd=fd),'rb') as f:
+                    while data := f.read(1024*1024):
+                        h.update(data)
+                out.write(h.hexdigest()+'\n')
+                if out.tell() >= 6500000:
+                    sys.exit(0)
+            except OSError:
+                continue
+`;

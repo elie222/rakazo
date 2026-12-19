@@ -8,6 +8,7 @@ import {
   HELPER_RESULT_TRIGGER,
   isAppConnectionFollowUp,
   isCallClientNonce,
+  isConversationalRun,
   isOwnerStartedRun,
   messagingChannelPrivacyBlock,
   messagingDmSurfaceNote,
@@ -306,11 +307,9 @@ export async function prepareRunComputer(
       earlierFiles.computerStarted();
       computerUse.screenRelease = { computer, context, keepWarm: false };
       recordComputerDisk(deps, storedComputer.id, computer, context);
-      scheduleComputerSleep(
-        deps.jobs,
-        storedComputer.id,
-        run.trigger === "routine" && computer.started === true ? routineSleepNotAfter() : undefined,
-      );
+      const sleepAt =
+        !isConversationalRun(run.trigger) && computer.started ? routineSleepNotAfter() : undefined;
+      scheduleComputerSleep(deps.jobs, storedComputer.id, sleepAt);
       await prepareBrowserRouting(computer);
       // Earlier attachments wait for the computer's first use; every start copies them
       // again, so they need no checkpoint, and each copy logs and skips its own failure.

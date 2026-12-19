@@ -1,4 +1,5 @@
 import {
+  defaultLiveRate,
   isModelConnectionVoiceSecret,
   isSpeechModelId,
   isVoiceProviderId,
@@ -9,6 +10,8 @@ import {
 } from "@rakazo/adapters";
 import { MIN_VOICE_API_KEY_LENGTH } from "@rakazo/contracts";
 import { z } from "zod";
+
+export const MAX_DEPLOYMENT_LIVE_SECONDS = 600;
 
 const price = z
   .object({
@@ -24,12 +27,17 @@ const price = z
 
 const httpEndpoint = z.url({ protocol: /^https?$/ });
 
+const livePrice = price.extend({
+  unit: z.literal("seconds"),
+  model: z.string().trim().refine(isSpeechModelId),
+});
+
 const liveFallback = z
   .object({
     provider: z.string().min(1),
     connection: z.object({ plaintext: z.string().trim().min(MIN_VOICE_API_KEY_LENGTH) }).strict(),
     voiceId: z.string().trim().min(1),
-    pricing: price.extend({ unit: z.literal("seconds") }),
+    pricing: livePrice,
   })
   .strict();
 
@@ -50,7 +58,9 @@ const deploymentVoiceSchema = z
     voiceId: z.string().min(1),
     liveFallbacks: z.array(liveFallback).optional(),
     allowUnmeteredUsage: z.boolean().optional(),
-    pricing: z.object({ synthesize: price, transcribe: price }).strict(),
+    pricing: z
+      .object({ synthesize: price, transcribe: price, live: livePrice.optional() })
+      .strict(),
   })
   .strict();
 
@@ -60,7 +70,7 @@ export type DeploymentVoice = z.infer<typeof deploymentVoiceSchema>;
 export function deploymentSupportsRealtime(deployment: DeploymentVoice): boolean {
   return (
     deployment.allowUnmeteredUsage === true &&
-    deployment.pricing.transcribe.unit === "seconds" &&
+    Boolean(deployment.pricing.live) &&
     Boolean(deployment.connection.realtimeModel || voiceCatalogEntry(deployment.provider)?.realtime)
   );
 }
@@ -70,7 +80,12 @@ export function deploymentVoiceStatus<
   T extends { ready: boolean; transcribe: boolean; realtime?: boolean },
 >(
   status: T,
-  included: { deployment: DeploymentVoice; synthesize: boolean; transcribe: boolean },
+  included: {
+    deployment: DeploymentVoice;
+    synthesize: boolean;
+    transcribe: boolean;
+    live: boolean;
+  },
 ): T {
   return {
     ...status,
@@ -78,7 +93,10 @@ export function deploymentVoiceStatus<
     ready: status.ready && included.synthesize,
     transcribe: status.transcribe && included.transcribe,
     realtime:
-      included.synthesize && included.transcribe && deploymentSupportsRealtime(included.deployment),
+      included.live &&
+      included.synthesize &&
+      included.transcribe &&
+      deploymentSupportsRealtime(included.deployment),
   };
 }
 
@@ -90,6 +108,28 @@ export function deploymentVoiceFromEnv(
   if (!value) return undefined;
   try {
     const config = deploymentVoiceSchema.parse(JSON.parse(value));
+    const rate = defaultLiveRate(config.provider);
+    const live = config.pricing.live;
+    if (
+      live &&
+      (live.model !== (config.connection.realtimeModel ?? rate?.model) ||
+        live.microsPerUnit > live.maxRequestMicros)
+    )
+      throw new Error("Invalid live price");
+    if (!live && rate && !config.connection.realtimeModel && config.allowUnmeteredUsage) {
+      config.pricing.live = {
+        ...rate,
+        unit: "seconds",
+        maxRequestMicros: Math.ceil(rate.microsPerUnit * MAX_DEPLOYMENT_LIVE_SECONDS),
+      };
+    }
+    // Older custom servers had no separate live price. Keep recorded speech usable
+    // until their operator supplies one, without guessing a live rate.
+    const needsLivePrice =
+      config.connection.realtimeModel &&
+      !live &&
+      config.allowUnmeteredUsage &&
+      config.pricing.transcribe.unit === "seconds";
     const connection = {
       ...config.connection,
       ttsModel: config.pricing.synthesize.model,
@@ -98,7 +138,7 @@ export function deploymentVoiceFromEnv(
     if (
       !isVoiceProviderId(config.provider) ||
       !voiceDeploymentConnectionSupported(config.provider, connection, { allowPrivateEndpoint }) ||
-      (connection.realtimeModel && !deploymentSupportsRealtime(config)) ||
+      (connection.realtimeModel && !needsLivePrice && !deploymentSupportsRealtime(config)) ||
       !voiceDeploymentModelSupported(config.provider, config.pricing.synthesize.model) ||
       !voiceDeploymentModelSupported(
         config.provider,
@@ -112,7 +152,8 @@ export function deploymentVoiceFromEnv(
       throw new Error("Invalid deployment speech configuration");
     }
     if (config.liveFallbacks?.length) {
-      if (!deploymentSupportsRealtime(config)) throw new Error("Live fallbacks require live voice");
+      if (!needsLivePrice && !deploymentSupportsRealtime(config))
+        throw new Error("Live fallbacks require live voice");
       const seen = new Set<string>([config.provider]);
       for (const { provider, connection, pricing } of config.liveFallbacks) {
         if (
@@ -121,7 +162,6 @@ export function deploymentVoiceFromEnv(
           !voiceCatalogEntry(provider)?.realtime ||
           !voiceDeploymentConnectionSupported(provider, connection) ||
           isModelConnectionVoiceSecret(connection.plaintext) ||
-          !isSpeechModelId(pricing.model) ||
           pricing.microsPerUnit > pricing.maxRequestMicros
         )
           throw new Error("Invalid live fallback");

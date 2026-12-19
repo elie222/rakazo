@@ -7,7 +7,9 @@ export {
   visibleTranscriptBlock,
 } from "@rakazo/contracts";
 export * from "./account/ai-consent.js";
+export * from "./account/audit-filter.js";
 export * from "./account/auth-flow.js";
+export { filterDisposableDomains } from "./account/email-domains.js";
 export * from "./account/email-typo.js";
 export * from "./account/inbox.js";
 export * from "./account/organization-domains.js";
@@ -54,6 +56,7 @@ export { identitySource } from "./bots/identity-source.js";
 export * from "./bots/instruction-diff.js";
 export * from "./bots/open-work-list.js";
 export * from "./bots/room-settings.js";
+export * from "./calendar/local-day.js";
 export * from "./calendar/occurrences.js";
 export * from "./calls/auto-speak.js";
 export * from "./calls/barge-in.js";
@@ -126,6 +129,7 @@ export * from "./messages/message-text.js";
 export * from "./messages/message-visibility.js";
 export * from "./messages/page-links.js";
 export * from "./messages/point-sources.js";
+export * from "./messages/product-card.js";
 export * from "./messages/product-text.js";
 export * from "./messages/remote-images.js";
 export * from "./messages/restock-notify.js";

@@ -1,6 +1,6 @@
 import { createHash } from "node:crypto";
 import type * as TimersPromises from "node:timers/promises";
-import type { FileUrlResponse, SandboxStateEnum } from "@boatdev/sdk";
+import type { FileUrlResponse, SandboxStateEnum, StopOperation } from "@boatdev/sdk";
 import { FetchError, ResponseError } from "@boatdev/sdk";
 import type { ComputerRef, PortableFile, StreamedPortableFile } from "@rakazo/adapter-kit";
 import {
@@ -1140,6 +1140,31 @@ describe("BoatSandboxProvider", () => {
     expect(resume).toHaveBeenCalledOnce();
   });
 
+  it("replays an idempotent file write after an HTTP/2 GOAWAY but never a command", async () => {
+    const write = vi.spyOn(FakeBoatApi.prototype, "writeFile");
+    const command = vi.spyOn(FakeBoatApi.prototype, "command");
+    const { provider, computer } = await boat();
+    await provider.prepare(computer, context);
+    const closed = new FetchError(
+      new TypeError("fetch failed", {
+        cause: Object.assign(new Error("GOAWAY"), { code: "UND_ERR_INFO" }),
+      }),
+      "request failed",
+    );
+    write.mockClear().mockRejectedValueOnce(closed);
+    await provider.writeFile(
+      computer,
+      { path: "hello.txt", content: Buffer.from("hello") },
+      context,
+    );
+    expect(write).toHaveBeenCalledTimes(2);
+    command.mockClear().mockRejectedValueOnce(closed);
+    await expect(
+      drain(provider.execute(computer, { argv: ["echo", "once"] }, context)),
+    ).rejects.toBeInstanceOf(SandboxUnresponsiveError);
+    expect(command).toHaveBeenCalledOnce();
+  });
+
   it("retries a request that never reached Boat once, whatever the call", async () => {
     const run = vi.spyOn(FakeBoatApi.prototype, "command");
     const { provider, computer } = await boat();
@@ -1735,7 +1760,7 @@ describe("BoatSandboxProvider", () => {
         response.sandbox.lastSnapshotAttemptAt = attemptedAt;
         response.sandbox.stop = {
           id: "stop-1",
-          status: "pending",
+          status: response.sandbox.state === "ready" ? "superseded" : "pending",
           requestedAt: firstAttempt,
           lastAttemptAt: attemptedAt,
           endedAt: null,
@@ -1803,7 +1828,7 @@ describe("BoatSandboxProvider", () => {
       await expect(stopped).rejects.toThrow("did not reach archived");
 
       expect(stop).toHaveBeenCalledExactlyOnceWith(
-        { sandboxId: computer.id },
+        { sandboxId: computer.id, stopRequest: { exact: true } },
         { signal: context.signal },
       );
       expect(api.state(computer.id)).toBe("ready");
@@ -1853,7 +1878,7 @@ describe("BoatSandboxProvider", () => {
       await provider.stop(computer, context, { discardUnsaved: true });
 
       expect(stop).toHaveBeenCalledExactlyOnceWith(
-        { sandboxId: computer.id },
+        { sandboxId: computer.id, stopRequest: { exact: true } },
         { signal: context.signal },
       );
       expect(api.state(computer.id)).toBe("archived");
@@ -1912,6 +1937,40 @@ describe("BoatSandboxProvider", () => {
       }
     });
   });
+
+  it.each(["pending", "failing"] as const)(
+    "waits for a %s stop before reusing a ready sandbox",
+    async (status) => {
+      const api = new FakeBoatApi();
+      const read = vi.spyOn(api, "get");
+      const provider = new BoatSandboxProvider({ apiKey: "test-key" }, api);
+      const computer = await provider.provision({ botId: "bot-a", homePath: "/unused" }, context);
+      const ready = await api.get({ sandboxId: computer.id });
+      const stop: StopOperation = {
+        id: "stop-1",
+        status,
+        requestedAt: new Date(),
+        lastAttemptAt: new Date(),
+        endedAt: null,
+        error: null,
+      };
+      const stopping = { ...ready, sandbox: { ...ready.sandbox, stop } };
+      read.mockResolvedValueOnce(stopping);
+      await expect(provider.isRunning(computer, context)).rejects.toBeInstanceOf(
+        SandboxUnavailableError,
+      );
+
+      // The stop completes while reconnect waits. Reusing the answering guest would skip resume.
+      read.mockResolvedValueOnce(stopping);
+      api.setState(computer.id, "archived");
+      await expect(reconnect(provider, computer)).resolves.toMatchObject({
+        providerRef: computer.providerRef,
+        fresh: false,
+        started: true,
+      });
+      expect(api.state(computer.id)).toBe("ready");
+    },
+  );
 
   describe("a sandbox Boat already stopped", () => {
     it("is reported running only while it can run, without being started", async () => {
@@ -1987,6 +2046,27 @@ describe("BoatSandboxProvider", () => {
 
       expect(ref).toMatchObject({ providerRef: computer.providerRef, fresh: false, started: true });
       expect(api.state(computer.id)).toBe("ready");
+    });
+
+    it("fences a verified older snapshot before resuming it as a restore base", async () => {
+      const { api, provider, computer } = await boat();
+      await provider.stop(computer, context);
+      const beginWorkspaceRestore = vi.fn(async () => {
+        expect(api.state(computer.id)).toBe("archived");
+      });
+      const ref = await provider.provision(
+        {
+          botId: computer.botId,
+          homePath: "/unused",
+          providerRef: computer.providerRef,
+          providerKind: "boat",
+          savedAt: new Date(Date.now() + 60000),
+          beginWorkspaceRestore,
+        },
+        context,
+      );
+      expect(beginWorkspaceRestore).toHaveBeenCalledOnce();
+      expect(ref).toMatchObject({ providerRef: computer.providerRef, fresh: false, started: true });
     });
 
     it("is gone when the caller saved after its last good snapshot", async () => {
@@ -3678,7 +3758,10 @@ describe("BoatSandboxProvider", () => {
     const { api, provider, computer } = await boat();
 
     await provider.stop(computer, context);
-    expect(stop).toHaveBeenCalledWith({ sandboxId: computer.id }, { signal: context.signal });
+    expect(stop).toHaveBeenCalledWith(
+      { sandboxId: computer.id, stopRequest: { exact: true } },
+      { signal: context.signal },
+    );
     expect(api.state(computer.id)).toBe("archived");
     await provider.destroy(computer, context);
     expect(api.state(computer.id)).toBeUndefined();
@@ -4103,5 +4186,115 @@ describe("Boat computer snapshot", () => {
 
     expect(api.state(computer.providerRef)).toBeUndefined();
     await expect(provider.deleteMachine(machine, signal)).resolves.toBeUndefined();
+  });
+});
+
+it("keeps successive runs alive across Boat deadlines without extending a passive read", async () => {
+  const { api, provider, computer } = await boat();
+  const start = Date.now();
+  const read = () => api.get({ sandboxId: computer.id }).then((r) => r.sandbox);
+  for (const minute of [89, 90, 121, 179, 180, 211, 245]) {
+    vi.setSystemTime(start + minute * 60_000);
+    expect(await provider.isRunning(computer, { ...context, forExecution: true })).toBe(true);
+  }
+  const deadline = (await read()).archiveAfter!;
+  vi.setSystemTime(deadline.getTime() - 1);
+  expect(await provider.isRunning(computer, context)).toBe(true);
+  vi.setSystemTime(deadline);
+  expect((await read()).state).toBe("archived");
+  await api.resume({ sandboxId: computer.id });
+  expect((await read()).archiveAfter!.getTime()).toBe(Date.now() + 7200000);
+});
+
+it("records the old and new deadline and releases a failed renewal for the next run", async () => {
+  const sink = createTestSink();
+  installLogger(createLogger({ service: "test", sinks: [sink] }));
+  const update = vi
+    .spyOn(FakeBoatApi.prototype, "update")
+    .mockRejectedValueOnce(new Error("offline"));
+  const { provider, computer } = await boat();
+  const started = Date.now();
+  vi.setSystemTime(started + 90 * 60_000);
+  const check = () => provider.isRunning(computer, { ...context, forExecution: true });
+  expect(await check()).toBe(true);
+  await Promise.all([check(), check()]);
+  expect(update).toHaveBeenCalledTimes(2);
+  const events = sink.events.filter((e) => e.message === "sandbox.deadline");
+  expect(events.map((e) => e.outcome)).toEqual(["created", "failed", "renewed"]);
+  expect(events[2]).toMatchObject({
+    "sandbox.id": computer.id,
+    previousDeadline: new Date(started + 120 * 60_000).toISOString(),
+    archiveAfter: new Date(started + 210 * 60_000).toISOString(),
+  });
+});
+
+it.each([9, 10])(
+  "restores disk after %i minutes stopped and only retains warm processes",
+  async (minutes) => {
+    const { api, computer, provider } = await boat();
+    const sandboxId = computer.id;
+    api.detachedRunMs = 3600000;
+    const content = Uint8Array.of(1, 2, 3);
+    await provider.writeFile(computer, { path: "state", content }, context);
+    const result = await api.command({
+      sandboxId,
+      commandRequest: { command: "echo test", detached: true },
+    });
+    if (!("processId" in result)) throw new Error("Expected a detached process");
+    await provider.stop(computer, context);
+    vi.setSystemTime(Date.now() + minutes * 60_000);
+    await api.resume({ sandboxId });
+    expect(await provider.readFile(computer, "state", context)).toEqual(content);
+    const status = api.commandStatus({ sandboxId, processId: result.processId! });
+    if (minutes < 10) expect((await status).running).toBe(true);
+    else await expect(status).rejects.toMatchObject({ response: { status: 404 } });
+  },
+);
+
+describe("Boat unreferenced machines", () => {
+  it("records a new sandbox for its computer until the computer stores it", async () => {
+    const api = new FakeBoatApi();
+    const records = new MachineRecords();
+    const provider = new BoatSandboxProvider(
+      { apiKey: "test-key", unreferencedMachines: records },
+      api,
+    );
+
+    const computer = await provider.provision({ botId: "bot-a", homePath: "/unused" }, context);
+
+    const [recorded] = records.dueIn();
+    expect(recorded).toMatchObject({
+      provider: "boat",
+      machineId: computer.providerRef,
+      homeKey: "bot-a",
+    });
+    // Not due while the start that made it may still be storing it.
+    expect(recorded?.dueInMs).toBeGreaterThan(15 * 60_000);
+  });
+
+  it("does not record a sandbox it reconnects to", async () => {
+    const api = new FakeBoatApi();
+    const computer = await new BoatSandboxProvider({ apiKey: "test-key" }, api).provision(
+      { botId: "bot-a", homePath: "/unused" },
+      context,
+    );
+    const records = new MachineRecords();
+    const provider = new BoatSandboxProvider(
+      { apiKey: "test-key", unreferencedMachines: records },
+      api,
+    );
+
+    const reused = await provider.provision(
+      {
+        botId: "bot-a",
+        homePath: "/unused",
+        providerRef: computer.providerRef,
+        providerKind: "boat",
+      },
+      context,
+    );
+
+    expect(reused).toMatchObject({ providerRef: computer.providerRef, fresh: false });
+    expect(records.due.size).toBe(0);
   });
 });

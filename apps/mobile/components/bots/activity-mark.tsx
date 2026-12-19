@@ -1,7 +1,8 @@
-import { useTimeout } from "@rakazo/chat-ui/hooks";
+import { useRunElapsed, useTimeout } from "@rakazo/chat-ui/hooks";
 import type { BotAvatarSet } from "@rakazo/contracts";
 import { MAX_FONT_SCALE, typeScale } from "@rakazo/ui-tokens";
 import { useEffect, useState } from "react";
+import { Text } from "react-native";
 import Animated, {
   Easing,
   FadeIn,
@@ -49,15 +50,18 @@ export function ActivityMark({
   bots,
   atBottom,
   label,
+  startedAt,
 }: {
   bots: readonly ActivityMarkBot[];
   atBottom: boolean;
   label?: string;
+  startedAt?: string | null;
 }) {
   const tokens = useMobileTokens();
   const reducedMotion = useReducedMotion();
   // A covered screen or a backgrounded app neither cycles members nor pulses dots.
   const onScreen = useAvatarOnScreen();
+  const elapsed = useRunElapsed(onScreen ? startedAt : null);
   const [index, setIndex] = useState(0);
   const height = useSharedValue(reducedMotion ? ROW_HEIGHT : 0);
   const scale = useSharedValue(reducedMotion ? 1 : 0);
@@ -117,6 +121,17 @@ export function ActivityMark({
         >
           {label}
         </ShimmerText>
+      ) : null}
+      {elapsed ? (
+        <Text
+          maxFontSizeMultiplier={MAX_FONT_SCALE}
+          style={[
+            typeScale.secondary,
+            { color: tokens.mutedForeground, fontVariant: ["tabular-nums"] },
+          ]}
+        >
+          {elapsed}
+        </Text>
       ) : null}
     </Animated.View>
   );

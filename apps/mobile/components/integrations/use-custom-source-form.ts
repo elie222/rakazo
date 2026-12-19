@@ -49,6 +49,8 @@ export function useCustomSourceForm({
   const [credential, setCredential] = useState("");
   const [sourceAuth, setSourceAuth] = useState<SourceAuth>("none");
   const [authHeader, setAuthHeader] = useState("x-api-key");
+  const [spaceIds, setSpaceIds] = useState<string[]>();
+  const [botIds, setBotIds] = useState<string[]>();
   const [owner, setOwner] = useState<SourceOwner>("me");
   // Bumped whenever the form opens or closes, so an add only closes the form it was sent from.
   const formOpened = useRef(0);
@@ -72,15 +74,27 @@ export function useCustomSourceForm({
         sourceAuth === "header"
           ? { type: "header", name: authHeader.trim() }
           : { type: sourceAuth === "bearer" ? "bearer" : "none" };
-      if (kind === "mcp" && owner === "organization" && organizationName) {
+      const organization = owner === "organization" && organizationName;
+      if (kind === "mcp" && (organization || !sourcePreset)) {
         const secret = credential.trim();
-        const created = await send("mcp/servers/createForOrganization", {
+        const config = {
           ...customMcpServerInput(displayName, url),
           ...(sourceAuth === "bearer" && secret ? { secret } : {}),
           ...(sourceAuth === "header" && secret
             ? { headers: { [authHeader.trim()]: secret } }
             : {}),
-        });
+        };
+        const created = organization
+          ? await send("mcp/servers/createForOrganization", config)
+          : spaceIds
+            ? await send("mcp/servers/createInSpaces", {
+                config,
+                spaceIds,
+                access: { allBots: !botIds, botIds: botIds ?? [] },
+              })
+            : botIds
+              ? await send("mcp/servers/createForBots", { config, botIds })
+              : await send("mcp/servers/create", config);
         closeAfterAdding();
         return sourceAuth === "oauth" ? { serverId: created.id, focused } : null;
       }
@@ -150,6 +164,8 @@ export function useCustomSourceForm({
     setSourceAuth(presetAuth(preset));
     setAuthHeader("x-api-key");
     setOwner("me");
+    setSpaceIds(undefined);
+    setBotIds(undefined);
   }
 
   function startAdding(option: AddCustomOption | undefined) {
@@ -179,6 +195,10 @@ export function useCustomSourceForm({
     pending: add.pending ? "source" : null,
     /** The open form's fields and handlers, as AddCustomForm takes them. */
     formProps: {
+      spaceIds,
+      setSpaceIds,
+      botIds,
+      setBotIds,
       gitUrl,
       setGitUrl,
       sourceError,

@@ -1,15 +1,11 @@
 import { t } from "@lingui/core/macro";
 import type { ImperativeRouter, NativeStackNavigationOptions } from "expo-router";
-import { Pressable, View } from "react-native";
+import { Pressable, Text, View } from "react-native";
 import { iosAtLeast } from "../../../lib/native/native-controls";
 import type { BotProfileAction } from "../../bots/bot-actions-menu";
 import { BotProfileMenu, botActionsMenuItem } from "../../bots/bot-actions-menu";
 import { NativeSymbol } from "../../native/native-symbol";
 import { trailingHeaderOptions } from "../../native/sheet-header";
-
-export function openInvite(router: ImperativeRouter) {
-  router.push("/invite");
-}
 
 /**
  * What a one-to-one chat's "…" menu leads with, ahead of the bot's own actions. The route's
@@ -21,10 +17,27 @@ export function chatMenuLead(
     botId,
     threadId,
     name,
+    canInvite,
     onShowPins,
-  }: { botId: string; threadId?: string; name: string; onShowPins?: () => void },
+  }: {
+    botId: string;
+    threadId?: string;
+    name: string;
+    canInvite: boolean;
+    onShowPins?: () => void;
+  },
 ): BotProfileAction[] {
   return [
+    ...(canInvite
+      ? [
+          {
+            id: "invite",
+            text: t`Invite a friend`,
+            icon: "gift" as const,
+            onPress: () => router.push("/invite"),
+          },
+        ]
+      : []),
     {
       id: "profile",
       text: t`View profile`,
@@ -53,29 +66,29 @@ export function threadHeaderRight({
   readOnly,
   color,
   onGroupSettings,
-  onInvite,
   onShowPins,
   menu,
+  cart,
   restore,
 }: {
   inGroup: boolean;
   readOnly: boolean;
   color: string;
   onGroupSettings: () => void;
-  onInvite?: () => void;
   onShowPins?: () => void;
   menu?: readonly BotProfileAction[];
+  cart?: { count: number; onPress: () => void };
   restore?: { onPress: () => void; pending?: boolean };
 }): NativeStackNavigationOptions {
-  const onChatAction = readOnly ? undefined : inGroup ? onGroupSettings : onInvite;
-  const chatAction = onChatAction
-    ? ({
-        title: inGroup ? t`Group settings` : t`Invite a friend`,
-        ios: inGroup ? "gearshape" : "gift",
-        android: inGroup ? "settings-outline" : "gift-outline",
-        onPress: onChatAction,
-      } as const)
-    : null;
+  const groupAction =
+    inGroup && !readOnly
+      ? ({
+          title: t`Group settings`,
+          ios: "gearshape",
+          android: "settings-outline",
+          onPress: onGroupSettings,
+        } as const)
+      : null;
   const pinsAction =
     onShowPins && !menu
       ? ({
@@ -85,7 +98,16 @@ export function threadHeaderRight({
           onPress: onShowPins,
         } as const)
       : null;
-  const actions = [chatAction, pinsAction].filter((action) => action !== null);
+  const cartAction = cart
+    ? ({
+        title: t`Cart (${cart.count})`,
+        ios: "cart",
+        android: "cart-outline",
+        onPress: cart.onPress,
+        badge: String(cart.count),
+      } as const)
+    : null;
+  const actions = [groupAction, pinsAction, cartAction].filter((action) => action !== null);
   const restoreOptions = restore
     ? trailingHeaderOptions(t`Restore`, restore.onPress, restore.pending)
     : undefined;
@@ -97,31 +119,35 @@ export function threadHeaderRight({
     unstable_headerRightItems: iosAtLeast(26)
       ? () => [
           ...(restoreOptions?.unstable_headerRightItems?.() ?? []),
-          // Listed from the trailing edge, so the "…" menu sits rightmost.
           ...(menu?.length ? [botActionsMenuItem(menu, menuLabel)] : []),
           ...actions.map(
-            ({ title, ios, onPress }) =>
+            (action) =>
               ({
                 type: "button",
-                label: title,
-                accessibilityLabel: title,
-                icon: { type: "sfSymbol", name: ios },
-                onPress,
+                label: action.title,
+                accessibilityLabel: action.title,
+                icon: { type: "sfSymbol", name: action.ios },
+                onPress: action.onPress,
+                ...("badge" in action ? { badge: { value: action.badge } } : {}),
               }) as const,
           ),
         ]
       : undefined,
     headerRight: () => (
       <View style={{ flexDirection: "row", alignItems: "center", gap: 16 }}>
-        {actions.toReversed().map(({ title, ios, android, onPress }) => (
+        {actions.toReversed().map((action) => (
           <Pressable
-            key={ios}
+            key={action.ios}
             accessibilityRole="button"
-            accessibilityLabel={title}
+            accessibilityLabel={action.title}
             hitSlop={8}
-            onPress={onPress}
+            onPress={action.onPress}
+            style={{ flexDirection: "row", alignItems: "center", gap: 4 }}
           >
-            <NativeSymbol ios={ios} android={android} size={21} color={color} />
+            <NativeSymbol ios={action.ios} android={action.android} size={21} color={color} />
+            {"badge" in action ? (
+              <Text style={{ color, fontVariant: ["tabular-nums"] }}>{action.badge}</Text>
+            ) : null}
           </Pressable>
         ))}
         {menu?.length ? <BotProfileMenu actions={menu} label={menuLabel} color={color} /> : null}

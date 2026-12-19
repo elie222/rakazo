@@ -420,6 +420,8 @@ function LayoutContent() {
     return startIncomingCalls();
   }, [ready, callSession]);
   const pathname = usePathname();
+  const floatingCall =
+    Platform.OS === "ios" && (pathname === "/thread" || pathname === "/group-thread");
   const screen = analyticsScreen(pathname);
   const monitoringScreen = pathname === "/share" ? "share" : screen;
   useEffect(() => setMobileMonitoringScreen(monitoringScreen), [monitoringScreen]);
@@ -708,7 +710,8 @@ function LayoutContent() {
                       <Stack.Screen
                         name="page"
                         options={{
-                          headerShown: false,
+                          headerShown: Platform.OS === "ios",
+                          title: "",
                           // An iPad shows a page as a sheet over the chat; a phone shows it whole.
                           presentation:
                             Platform.OS === "ios" && Platform.isPad
@@ -816,7 +819,7 @@ function LayoutContent() {
                         backgroundColor: navigationTheme.colors.background,
                       }}
                     >
-                      <CallCard />
+                      {!floatingCall ? <CallCard /> : null}
                       <VoicePlayerBar style={{ marginTop: 8, marginBottom: insets.bottom + 8 }} />
                     </ScrollView>
                   </CallKeyboardFrame>

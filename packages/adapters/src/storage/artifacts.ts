@@ -129,6 +129,7 @@ export class LocalArtifactStore implements ArtifactStore {
   async putStream(artifact: ArtifactStreamPut, context: AdapterContext) {
     context.signal.throwIfAborted();
     const id = randomUUID();
+    assertLocalArtifactLocation(context.spaceId, id);
     const dir = path.join(this.root, "artifacts", context.spaceId);
     await mkdir(dir, { recursive: true });
     const key = this.keys?.encryptWrites ? await this.keys.current(context.spaceId) : undefined;
@@ -154,6 +155,7 @@ export class LocalArtifactStore implements ArtifactStore {
   }
 
   async *getStream(id: string, context: AdapterContext): AsyncGenerator<Uint8Array> {
+    assertLocalArtifactLocation(context.spaceId, id);
     context.signal.throwIfAborted();
     const handle = await open(this.file(context.spaceId, id), constants.O_RDONLY | O_NOFOLLOW);
     try {
@@ -183,6 +185,7 @@ export class LocalArtifactStore implements ArtifactStore {
   }
 
   async get(id: string, context: AdapterContext) {
+    assertLocalArtifactLocation(context.spaceId, id);
     const handle = await open(this.file(context.spaceId, id), constants.O_RDONLY | O_NOFOLLOW);
     try {
       if (!isSealedArtifact(await readHead(handle))) return new Uint8Array(await handle.readFile());
@@ -242,6 +245,7 @@ export class LocalArtifactStore implements ArtifactStore {
   }
 
   async remove(id: string, context: AdapterContext) {
+    assertLocalArtifactLocation(context.spaceId, id);
     await rm(this.file(context.spaceId, id), { force: true });
   }
 

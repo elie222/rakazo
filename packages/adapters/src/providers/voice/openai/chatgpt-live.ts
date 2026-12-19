@@ -145,7 +145,10 @@ async function openSession(
   };
 
   const log = getLogger();
-  const conversation = new LiveConversation(onEvent, { partyTurnsEnd: true });
+  const conversation = new LiveConversation(onEvent, {
+    partyTurnsEnd: true,
+    onCaption: request.onCaption,
+  });
   let socket: RealtimeSocketHandle | undefined;
   let audioReady = false;
   let sessionReady = false;

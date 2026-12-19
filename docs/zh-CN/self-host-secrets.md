@@ -60,7 +60,7 @@ openssl rand -hex 32   # BETTER_AUTH_SECRET、ENCRYPTION_KEY、SCREEN_PROXY_SECR
 | `OPENROUTER_API_KEY`                                                      | 部署级 OpenRouter 模型                                                                    |
 | `TYPESAFE_API_KEY`                                                        | 可选 TypeSafe Jev Auto Review 校验器（`RAKAZO_AUTO_REVIEW_PROVIDER=jev`）                 |
 | `COMPOSIO_API_KEY`                                                        | Composio 托管目录                                                                         |
-| `DIGITALOCEAN_ACTION_GATEWAY_TOKEN`                                       | DigitalOcean Action Gateway 托管目录                                                      |
+| `DIGITALOCEAN_ACTION_GATEWAY_TOKEN`                                       | DigitalOcean Action Gateway 托管目录；未设置时使用 `DIGITALOCEAN_TOKEN`                   |
 | `E2B_API_KEY` / `DAYTONA_API_KEY` / `BOAT_API_KEY` / `DIGITALOCEAN_TOKEN` | `SANDBOX_PROVIDER` 不是 `docker` 时的远程计算机                                           |
 | `EMAIL_PROVIDER` / `EMAIL_API_KEY` / `SMTP_URL` / `EMAIL_FROM`            | 可选账号邮件，通过 Resend API 或 SMTP                                                     |
 | `BOT_EMAIL_SMTP_URL`                                                      | 机器人发件使用的独立 TLS SMTP 连接；见[机器人邮件](../self-host-inbound-email.md#sending) |
