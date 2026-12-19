@@ -881,13 +881,15 @@ export class FakeBoatApi implements BoatSandboxSdk {
         // The real walk leaves skipped browser state out before counting or archiving it.
         .filter(([relative]) => !shouldSkipPortableWorkspaceFile(relative))
         .sort(([a], [b]) => a.localeCompare(b));
-      const maxFiles = command.match(/wc -l < "\$archive\.sizes"\)" -gt (\d+) /)?.[1];
-      const maxBytes = command.match(/ -gt (\d+) \]; then [^\n]*; exit 5; fi/)?.[1];
-      if (maxFiles !== undefined && files.length > Number(maxFiles)) {
-        return finished({ exitCode: 4 });
-      }
+      const maxFiles = command.match(/"\$files" -gt (\d+) /)?.[1];
+      const maxBytes = command.match(/"\$bytes" -gt (\d+) /)?.[1];
       const bytes = files.reduce((total, [, file]) => total + file.content.byteLength, 0);
-      if (maxBytes !== undefined && bytes > Number(maxBytes)) return finished({ exitCode: 5 });
+      const stdout = `${files.length} ${bytes}\n`;
+      if (maxFiles !== undefined && files.length > Number(maxFiles)) {
+        return finished({ exitCode: 4, stdout });
+      }
+      if (maxBytes !== undefined && bytes > Number(maxBytes))
+        return finished({ exitCode: 5, stdout });
       box.files.set(String(parse(archive)[0]), {
         content: workspaceArchive(files),
         executable: false,
