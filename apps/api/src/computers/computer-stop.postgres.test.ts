@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { mkdtemp, rm } from "node:fs/promises";
 import { join } from "node:path";
-import { createRouterClient } from "@orpc/server";
+import { createRouterClient, onError } from "@orpc/server";
 import { RPCHandler } from "@orpc/server/fetch";
 import type { AdapterContext, ComputerRef, JobPublisher, PortableFile } from "@rakazo/adapter-kit";
 import { SandboxDamagedError, SandboxRateLimitError } from "@rakazo/adapter-kit";
@@ -219,20 +219,59 @@ describePostgres("computer stop (PostgreSQL)", () => {
     const staleRead = (change: () => Promise<unknown>) => {
       afterRead = change;
     };
+    const afterStopped = (change: () => Promise<void>) => {
+      afterStoppedWrite = change;
+    };
     return {
       id,
+      bot,
       computer,
+      thread,
       sandbox,
       enqueue,
       jobs,
       stop,
+      restart,
       boot,
       staleRead,
+      afterStopped,
       router,
       actor,
-      bot,
       events,
     };
+  }
+
+  async function startRunningRun(input: {
+    spaceId: string;
+    userId: string;
+    botId: string;
+    threadId: string;
+  }) {
+    const task = await system.task.create({
+      data: {
+        spaceId: input.spaceId,
+        botId: input.botId,
+        threadId: input.threadId,
+        userId: input.userId,
+        prompt: "Restart fixture",
+        status: "running",
+      },
+    });
+    return system.run.create({
+      data: {
+        spaceId: input.spaceId,
+        botId: input.botId,
+        threadId: input.threadId,
+        taskId: task.id,
+        userId: input.userId,
+        status: "running",
+        trigger: "message",
+        leaseOwner: "worker-1",
+        leaseFence: 1,
+        leaseExpiresAt: new Date(Date.now() + 60_000),
+        computerUseStartedAt: new Date(),
+      },
+    });
   }
 
   it.each([
@@ -665,6 +704,99 @@ describePostgres("computer stop (PostgreSQL)", () => {
       state: row.state,
     });
   });
+
+  it("succeeds without a second boot when this bot's live run takes the lease during the stop", async () => {
+    const { id, bot, computer, thread, sandbox, restart, afterStopped } = await runningComputer();
+    const run = await startRunningRun({
+      spaceId: id,
+      userId: id,
+      botId: bot.id,
+      threadId: thread.id,
+    });
+    const provision = vi.spyOn(sandbox, "provision");
+    sandbox.onStop = async () => {
+      await system.computerExecutionLease.create({
+        data: {
+          computerId: computer.id,
+          botId: bot.id,
+          runId: run.id,
+          fence: 1,
+          expiresAt: new Date(Date.now() + 60_000),
+        },
+      });
+    };
+    // The live run claims the replacement boot after the stop is recorded, before the manual boot.
+    afterStopped(async () => {
+      const stopped = await system.computer.findUniqueOrThrow({ where: { id: computer.id } });
+      await system.computer.update({
+        where: { id: computer.id },
+        data: { state: "booting", updatedAt: new Date(stopped.updatedAt.getTime() + 1_000) },
+      });
+    });
+
+    expect(await restart()).toBe(200);
+
+    expect(sandbox.stopped).toHaveBeenCalledOnce();
+    expect(provision).not.toHaveBeenCalled();
+    expect(await system.computer.findUniqueOrThrow({ where: { id: computer.id } })).toMatchObject({
+      state: "booting",
+    });
+    expect(
+      await system.computerExecutionLease.findUniqueOrThrow({
+        where: { computerId_botId: { computerId: computer.id, botId: bot.id } },
+      }),
+    ).toMatchObject({ runId: run.id, fence: 1 });
+  });
+
+  it.each(["manual", "other bot"] as const)(
+    "still refuses a restart whose replacement boot meets a %s lease",
+    async (holder) => {
+      const { id, bot, computer, sandbox, restart } = await runningComputer();
+      const provision = vi.spyOn(sandbox, "provision");
+      const manualRunId = `boot:${randomUUID()}`;
+      sandbox.onStop = async () => {
+        let runId = manualRunId;
+        if (holder === "other bot") {
+          const other = await system.bot.create({
+            data: {
+              spaceId: id,
+              userId: id,
+              name: "Other",
+              color: "test",
+              computerId: computer.id,
+            },
+          });
+          const thread = await system.thread.create({
+            data: { spaceId: id, userId: id, botId: other.id },
+          });
+          const run = await startRunningRun({
+            spaceId: id,
+            userId: id,
+            botId: other.id,
+            threadId: thread.id,
+          });
+          runId = run.id;
+        }
+        await system.computerExecutionLease.create({
+          data: {
+            computerId: computer.id,
+            botId: bot.id,
+            runId,
+            fence: 1,
+            expiresAt: new Date(Date.now() + 60_000),
+          },
+        });
+      };
+
+      expect(await restart()).toBe(409);
+
+      expect(sandbox.stopped).toHaveBeenCalledOnce();
+      expect(provision).not.toHaveBeenCalled();
+      expect(await system.computer.findUniqueOrThrow({ where: { id: computer.id } })).toMatchObject(
+        { state: "stopped" },
+      );
+    },
+  );
 
   it.each([
     { kind: "fake", localMemoryGb: null },

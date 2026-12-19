@@ -1,8 +1,9 @@
-import type { ComputerRef } from "@rakazo/adapter-kit";
+import type { AdapterContext, ComputerRef, SandboxProvider } from "@rakazo/adapter-kit";
 import type { ComputerState } from "@rakazo/contracts";
-import { abortableDelay, anySignal, deadlineSignal, RELEASED_CONTROL } from "@rakazo/core";
+import { anySignal, deadlineSignal, RELEASED_CONTROL } from "@rakazo/core";
+import type { PrismaClient } from "@rakazo/db";
 import { bestEffort } from "@rakazo/logging";
-import { BOOT_CLAIM_STALE_MS, ComputerBusyError } from "./computer-execution-lease.js";
+import { ComputerBusyError, keepBootClaim } from "./computer-execution-lease.js";
 import { isSandboxDamagedError } from "./sandbox/sandbox-errors.js";
 import { sandboxKindCapabilities } from "./sandbox/sandbox-kind-capabilities.js";
 
@@ -154,7 +155,7 @@ export async function rollbackProvisionedComputer(
     ? deadlineSignal(ROLLBACK_TIMEOUT_MS, lost.signal)
     : anySignal([context.signal, lost.signal]);
   const cleanupContext = { ...context, signal };
-  const renewing = keepRollbackClaim(renew, finished.signal, lost);
+  const renewing = keepBootClaim(renew, finished.signal, lost);
   try {
     await bestEffort(
       "release screen during rollback",
@@ -192,26 +193,19 @@ export async function rollbackProvisionedComputer(
   }
 }
 
-async function keepRollbackClaim(
-  renew: () => Promise<boolean>,
-  finished: AbortSignal,
-  lost: AbortController,
-) {
-  try {
-    while (!finished.aborted) {
-      await abortableDelay(BOOT_CLAIM_STALE_MS / 5, finished);
-      if (finished.aborted) return;
-      // A stalled database must not leave provider calls running on an expired stamp.
-      const expire = () => lost.abort(new ComputerBusyError());
-      const timer = setTimeout(expire, BOOT_CLAIM_STALE_MS / 4);
-      try {
-        if (!(await renew())) expire();
-      } finally {
-        clearTimeout(timer);
-      }
-      if (lost.signal.aborted) return;
-    }
-  } catch (error) {
-    lost.abort(error);
-  }
+/**
+ * Takes the one automatic recovery a damaged computer gets until a later save shows it works
+ * again, so one that comes back damaged is not stopped and started on every use.
+ */
+export async function claimAutoRecovery(
+  prisma: PrismaClient,
+  computer: { id: string; autoRecoveredAt: Date | null },
+  claimStamp: Date,
+): Promise<boolean> {
+  const last = computer.autoRecoveredAt;
+  const claimed = await prisma.computer.updateMany({
+    where: { id: computer.id, state: "booting", updatedAt: claimStamp, autoRecoveredAt: last },
+    data: { autoRecoveredAt: new Date(), updatedAt: claimStamp },
+  });
+  return claimed.count === 1;
 }

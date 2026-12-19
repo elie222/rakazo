@@ -3010,7 +3010,7 @@ describe("archiveBot", () => {
             id: "c-1",
             state: { notIn: ["running", "quarantined"] },
           }),
-          data: { state: "stopped", runningSince: null },
+          data: { state: "stopped", awakeUntil: null, lastForegroundAt: null, runningSince: null },
         }),
       );
 

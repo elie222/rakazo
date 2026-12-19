@@ -3,6 +3,15 @@ import type {
   LocalComputerResourcesRequest,
   LocalComputerResourcesState,
 } from "../computers/local-resources.js";
+import type { MacMessagesOperation } from "../mac-messages/mac-messages.js";
+import type {
+  CalendarOperation,
+  CalendarResponse,
+} from "../personal-calendar/personal-calendar.js";
+import type { ContactsOperation } from "../personal-contacts/personal-contacts.js";
+import type { LocationOperation } from "../personal-location/personal-location.js";
+import type { MailOperation } from "../personal-mail/personal-mail.js";
+import type { NotesOperation } from "../personal-notes/personal-notes.js";
 import type { AppIcon } from "./app-icons.js";
 import type {
   RakazoDesktopPointAsk,

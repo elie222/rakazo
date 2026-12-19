@@ -863,10 +863,7 @@ app.whenReady().then(async () => {
       browser.clearCodeCaches({}),
     ]);
   });
-  registerLocalComputerIpc({
-    isSwitching: isSetupSaveInProgress,
-    stackDir: stackDir(app.getPath("userData")),
-  });
+  registerLocalComputerIpc({ isSwitching: isSetupSaveInProgress, stackDir: userStackDir });
   handleIpc(
     "desktop.computer.requestAccess",
     createComputerAccessHandler({

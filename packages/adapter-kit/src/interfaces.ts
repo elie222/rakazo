@@ -35,7 +35,7 @@ import type {
   ConfigureBrowserEgress,
   ControlLeaseRef,
   DevSandboxProviderMethods,
-  LocalComputerSizing,
+  LocalVmProvisionOptions,
   PortableFile,
   ProcessEvent,
   RemoteDiskCapabilities,
@@ -186,10 +186,7 @@ export interface SandboxProvider extends DevSandboxProviderMethods {
        */
       timezone?: string;
       language?: string;
-      localResources?: LocalComputerSizing;
-      /** Await before creating or replacing a local VM. Skip when reusing a running VM. */
-      beforeLocalVmCreate?: () => Promise<void>;
-    },
+    } & LocalVmProvisionOptions,
     context: AdapterContext,
   ): Promise<ComputerRef>;
   /**

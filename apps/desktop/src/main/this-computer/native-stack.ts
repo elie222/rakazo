@@ -853,8 +853,8 @@ export class NativeStackController extends StackLifecycle {
     this.background?.abort();
     this.background = null;
     const services = this.services;
-    this.services = [];
     const { live, failure } = await stopAllServices(services);
+    // A quit during shutdown must still see the database until it stops.
     this.services = live;
     if (failure !== undefined) throw failure.reason;
   }

@@ -513,6 +513,7 @@ describe("computer stop", () => {
   async function stopGuest(stop: ReturnType<typeof vi.fn>, paused = false, kind = "boat") {
     const computer = {
       id: "computer-1",
+      spaceId: actor.spaceId,
       state: "running",
       providerRef: "boat-1",
       kind,

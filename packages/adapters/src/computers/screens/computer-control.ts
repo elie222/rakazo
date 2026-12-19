@@ -5,6 +5,7 @@ import type { PrismaClient, ThreadEvents } from "@rakazo/db";
 import { recordComputerRunEnd } from "@rakazo/db";
 import { getLogger } from "@rakazo/logging";
 import { wakeRun } from "../../runs/wakeups/wake-run.js";
+import { isAbandonedLifecycleClaim } from "../computer-execution-lease.js";
 import { signalComputerStop } from "../computer-status-events.js";
 import { isSandboxGoneError } from "../sandbox/sandbox-errors.js";
 import { toComputerRef } from "./computer-support.js";

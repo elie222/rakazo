@@ -26,8 +26,6 @@ const result = await build({
   platform: "node",
   format: "esm",
   target: "node24",
-  // Syntax-only minification preserves identifiers and whitespace, keeping stack traces readable and source maps exact.
-  minifySyntax: true,
   sourcemap: true,
   minifySyntax: true,
   metafile: true,

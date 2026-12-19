@@ -30,6 +30,7 @@ import {
   scheduleHoldRenewal,
   screenLeaseIdForRun,
   signalComputerStop,
+  toComputerRef,
 } from "@rakazo/adapters";
 import type { Actor, AwakeHours, ComputerStatus } from "@rakazo/contracts";
 import { COMPUTER_CONTROL_ALREADY_HELD } from "@rakazo/contracts";

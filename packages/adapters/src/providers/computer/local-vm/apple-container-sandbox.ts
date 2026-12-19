@@ -6,6 +6,7 @@ import type {
   AdapterContext,
   ComputerRef,
   LocalComputerSizing,
+  LocalVmProvisionOptions,
   PageBrowserCommand,
   PageBrowserResult,
 } from "@rakazo/adapter-kit";
@@ -165,9 +166,7 @@ export class AppleContainerSandboxProvider extends ImageComputerSandbox {
       homePath: string;
       providerRef?: string;
       providerKind?: ComputerRef["kind"];
-      localResources?: LocalComputerSizing;
-      beforeLocalVmCreate?: () => Promise<void>;
-    },
+    } & LocalVmProvisionOptions,
     context: AdapterContext,
   ): Promise<ComputerRef> {
     const { signal } = context;
