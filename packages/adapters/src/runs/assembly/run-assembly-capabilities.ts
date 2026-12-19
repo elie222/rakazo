@@ -137,8 +137,12 @@ export async function startTurnModel(
       (await memberHoldsUnspentCreditGrant(deps.prisma, run)),
     ...(await managedModelDefaults(deps.prisma, run)),
   };
+  const managedOnly = Boolean(defaults.managedOnly && defaults.managedModel);
   const runtimeFallback = runtimeFallbackModel(deps.runtime);
+  // A managed-only account runs the managed model even when a routine or Space pinned another,
+  // so a saved pin neither needs that connection nor rejects the managed model.
   const pinError =
+    !managedOnly &&
     !pinnedTurnModels &&
     (run.modelPinned || modelLocked) &&
     !(
@@ -150,24 +154,25 @@ export async function startTurnModel(
     )
       ? pinnedModelCredentialError(modelChoice, overrideCredential)
       : undefined;
-  const selected = pinnedTurnModels
-    ? {
-        provider: pinnedTurnModels.main.provider,
-        id: pinnedTurnModels.main.id,
-        thinkingLevel: pinnedTurnModels.main.thinkingLevel,
-        credential: null,
-        connectionId: pinnedTurnModels.main.connectionId,
-        fixedPersonalConnection: pinnedTurnModels.main.fixedPersonalConnection,
-      }
-    : selectConfiguredModel({
-        override: modelChoice,
-        overrideCredential,
-        main,
-        hostedProvider: (await modelCreditBillingEnabled(deps))
-          ? resolveDeploymentModel().provider
-          : undefined,
-        defaults,
-      });
+  const selected =
+    pinnedTurnModels && !managedOnly
+      ? {
+          provider: pinnedTurnModels.main.provider,
+          id: pinnedTurnModels.main.id,
+          thinkingLevel: pinnedTurnModels.main.thinkingLevel,
+          credential: null,
+          connectionId: pinnedTurnModels.main.connectionId,
+          fixedPersonalConnection: pinnedTurnModels.main.fixedPersonalConnection,
+        }
+      : selectConfiguredModel({
+          override: modelChoice,
+          overrideCredential,
+          main,
+          hostedProvider: (await modelCreditBillingEnabled(deps))
+            ? resolveDeploymentModel().provider
+            : undefined,
+          defaults,
+        });
   const selectedProvider = selected.provider ?? runtimeFallback?.provider;
   const selectedModelId = selected.id ?? runtimeFallback?.id;
   // A missing or refused connection of the user's own fails every scheduled run alike.
@@ -199,6 +204,7 @@ export async function startTurnModel(
     return;
   }
   if (
+    !managedOnly &&
     !pinnedTurnModels &&
     (run.modelPinned || modelLocked) &&
     (selected.provider !== modelChoice.modelProvider || selected.id !== modelChoice.modelId)

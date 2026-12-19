@@ -225,7 +225,8 @@ export class ModelTeamChatEngagementJudge implements TeamChatEngagementJudge {
     });
     const scope = { userId: bot.userId, spaceId: bot.spaceId };
     const managedDefaults = await managedModelDefaults(this.deps.prisma, scope);
-    const member = managedDefaults.managedOnly
+    const managedOnly = Boolean(managedDefaults.managedOnly && managedDefaults.managedModel);
+    const member = managedOnly
       ? null
       : await resolveMemberMainModel(
           { prisma: this.deps.prisma, secretStore: this.deps.secrets },
@@ -238,7 +239,7 @@ export class ModelTeamChatEngagementJudge implements TeamChatEngagementJudge {
       provider != null && !modelProviderAllowed(allowlist, provider);
     // A member's own key for a refused provider is never read, even for the operator's judge.
     const overrideCredential =
-      requestedProvider && !refused(requestedProvider)
+      !managedOnly && requestedProvider && !refused(requestedProvider)
         ? ((!this.deps.providerOverride && bot.modelCredentialId
             ? await findModelCredentialById(
                 this.deps.prisma,
@@ -250,7 +251,8 @@ export class ModelTeamChatEngagementJudge implements TeamChatEngagementJudge {
         : null;
     const explicitJudgeOverride = Boolean(this.deps.providerOverride && this.deps.modelOverride);
     const useOverride = Boolean(
-      requestedProvider &&
+      !managedOnly &&
+        requestedProvider &&
         requestedModel &&
         (explicitJudgeOverride ||
           overrideCredential ||

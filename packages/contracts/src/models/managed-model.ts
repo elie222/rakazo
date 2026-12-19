@@ -3,9 +3,7 @@ import { canonicalPiProviderId } from "./model-provider.js";
 /** Sign-in methods an operator can name in RAKAZO_MANAGED_MODEL_FOR, as account provider ids. */
 const SIGN_IN_METHODS = new Set(["credential", "oidc", "google", "apple"]);
 
-type ManagedModelRule =
-  | { kind: "domain"; domain: string }
-  | { kind: "signIn"; method: string };
+type ManagedModelRule = { kind: "domain"; domain: string } | { kind: "signIn"; method: string };
 
 /** The deployment's managed model: one model for the accounts a rule matches. */
 export type ManagedModelPolicy = {
@@ -59,30 +57,35 @@ function parseBoolean(name: string, value: string): boolean {
 }
 
 function parseRules(value: string): ManagedModelRule[] {
-  if (!value || value === "*" || value.toLowerCase() === "everyone") return [];
-  return value
-    .split(",")
-    .map((raw) => {
-      const token = raw.trim().toLowerCase();
-      if (!token) throw new Error(`${MANAGED_MODEL_ENV.for} must not contain empty entries`);
-      if (token === "*" || token === "everyone") return null;
-      if (token.startsWith("@")) {
-        const domain = token.slice(1);
-        if (!/^[a-z0-9.-]+$/.test(domain) || domain.startsWith(".") || domain.endsWith(".")) {
-          throw new Error(
-            `${MANAGED_MODEL_ENV.for} expects an email domain like @example.com, received "${raw.trim()}"`,
-          );
-        }
-        return { kind: "domain", domain } satisfies ManagedModelRule;
-      }
-      if (!SIGN_IN_METHODS.has(token)) {
+  if (!value) return [];
+  let everyone = false;
+  const rules: ManagedModelRule[] = [];
+  for (const raw of value.split(",")) {
+    const token = raw.trim().toLowerCase();
+    if (!token) throw new Error(`${MANAGED_MODEL_ENV.for} must not contain empty entries`);
+    // A wildcard anywhere in the list still names every account, not only the other terms.
+    if (token === "*" || token === "everyone") {
+      everyone = true;
+      continue;
+    }
+    if (token.startsWith("@")) {
+      const domain = token.slice(1);
+      if (!/^[a-z0-9.-]+$/.test(domain) || domain.startsWith(".") || domain.endsWith(".")) {
         throw new Error(
-          `${MANAGED_MODEL_ENV.for} expects @domain, ${[...SIGN_IN_METHODS].join(", ")} or everyone, received "${raw.trim()}"`,
+          `${MANAGED_MODEL_ENV.for} expects an email domain like @example.com, received "${raw.trim()}"`,
         );
       }
-      return { kind: "signIn", method: token } satisfies ManagedModelRule;
-    })
-    .filter((rule): rule is ManagedModelRule => rule !== null);
+      rules.push({ kind: "domain", domain });
+      continue;
+    }
+    if (!SIGN_IN_METHODS.has(token)) {
+      throw new Error(
+        `${MANAGED_MODEL_ENV.for} expects @domain, ${[...SIGN_IN_METHODS].join(", ")} or everyone, received "${raw.trim()}"`,
+      );
+    }
+    rules.push({ kind: "signIn", method: token });
+  }
+  return everyone ? [] : rules;
 }
 
 /** Whether the account falls under the managed model, by its email domain or a sign-in method. */

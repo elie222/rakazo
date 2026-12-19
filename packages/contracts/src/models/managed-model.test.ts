@@ -56,6 +56,20 @@ describe("managed model policy", () => {
     );
   });
 
+  it("treats a wildcard mixed with other rules as matching everyone", () => {
+    for (const value of ["everyone,@company.com", "@company.com,*"]) {
+      const policy = managedModelPolicy({ ...base, [MANAGED_MODEL_ENV.for]: value });
+      expect(policy?.rules, value).toEqual([]);
+      expect(managedModelMatches(policy!, { email: "person@example.org" }), value).toBe(true);
+    }
+    expect(() =>
+      managedModelPolicy({ ...base, [MANAGED_MODEL_ENV.for]: "everyone,@company.com," }),
+    ).toThrow(/empty entries/);
+    expect(() =>
+      managedModelPolicy({ ...base, [MANAGED_MODEL_ENV.for]: "everyone,bogus" }),
+    ).toThrow(/RAKAZO_MANAGED_MODEL_FOR.*@domain/);
+  });
+
   it("matches every account when no rule is set, and only named accounts otherwise", () => {
     expect(managedModelMatches({ rules: [] }, { email: "anyone@example.org" })).toBe(true);
     const policy = { rules: [{ kind: "domain", domain: "company.com" } as const] };
