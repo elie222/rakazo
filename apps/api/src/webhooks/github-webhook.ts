@@ -4,7 +4,7 @@ import { storedRoutinesStartedBy } from "@rakazo/adapters";
 import type { EventFieldValue, RoutineEvent } from "@rakazo/core";
 import { INBOUND_ROUTINE_MAX } from "@rakazo/core";
 import { spacePaused } from "@rakazo/db";
-import type { Hono } from "hono";
+import type { Context, Hono } from "hono";
 import { readBoundedBytes } from "../http/http-body.js";
 import { githubEventMetadataPrompt } from "../messaging/inbound-delivery.prompt.js";
 import type { WebhookDeps, WebhookSecretCache } from "./webhook-inbound.js";
@@ -229,9 +229,12 @@ export function mountGithubWebhookRoute(
   app: Hono,
   deps: WebhookDeps,
   secretCache: WebhookSecretCache,
+  throttled: (c: Context) => boolean,
 ) {
   app.post("/api/v1/bots/:botId/github", async (c) => {
     const unauthorized = () => c.json({ error: "Unauthorized" }, 401);
+    // Counted before the body is read, so an unauthenticated caller cannot force work per request.
+    if (throttled(c)) return c.json({ error: "Too many requests" }, 429, { "retry-after": "60" });
 
     // Reject oversized bodies before target lookup so size limits do not reveal active bots.
     // The signature covers the bytes GitHub sent, so keep them: decoding first would let a

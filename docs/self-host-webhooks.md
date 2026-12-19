@@ -55,6 +55,14 @@ tailnet-only.
    ```
 
    If you already use a profile, list both: `COMPOSE_PROFILES=updater,tailscale-ingress`.
+   The tunnel is a hop in front of the API, so add `tailscale-ingress` to `TRUSTED_PROXIES`
+   beside whatever that deployment already lists (this stack starts with the value empty, and
+   `docker-compose.prod.yml` defaults to `caddy`). Without it, every delivery the tunnel forwards
+   arrives with the tunnel's own address instead of the sender's.
+
+   ```bash
+   TRUSTED_PROXIES=<the proxies you already list>,tailscale-ingress
+   ```
 5. Run `docker compose --env-file .env -f docker-compose.images.yml up -d`, then check it:
 
    ```bash

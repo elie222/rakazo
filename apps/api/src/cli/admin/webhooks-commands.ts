@@ -7,6 +7,9 @@ import { AdminCommandError } from "./admin-command.js";
 
 const PROBE_TIMEOUT_MS = 10_000;
 
+/** The body the app's own flood refusal carries; a proxy in front of it can answer 429 without it. */
+const TOO_MANY_REQUESTS_BODY = '"error":"Too many requests"';
+
 export const webhooksCheckCommand: AdminCommand = {
   path: ["webhooks", "check"],
   usage: "",
@@ -44,7 +47,8 @@ function ingress(): IngressProvider {
 
 /**
  * Prints the public address and whether a request through it reaches this instance: an unknown
- * bot's webhook answers 401 from the app, and any other path answers the ingress's own 404.
+ * bot's webhook answers 401 from the app, an address over its request budget answers the app's
+ * own 429, and any other path answers the ingress's own 404.
  */
 export async function webhooksCheck(
   provider: IngressProvider,
@@ -65,22 +69,26 @@ export async function webhooksCheck(
         redirect: "manual",
         signal: deadlineSignal(PROBE_TIMEOUT_MS, signal),
       });
-      return response.status;
+      // A proxy in front of the app can answer 429 too, so the body has to say the app answered:
+      // only its own flood refusal counts as proof the request arrived.
+      const body = response.status === 429 ? await response.text() : "";
+      return { status: response.status, appAnswered: body.includes(TOO_MANY_REQUESTS_BODY) };
     } catch (error) {
-      return error instanceof Error ? error.message : String(error);
+      return { status: error instanceof Error ? error.message : String(error), appAnswered: false };
     }
   };
   const [webhook, other] = await Promise.all([
     probe(botInboundUrl(origin, "ingress-check", "webhook"), "POST"),
     probe(`${origin}/api/auth/capabilities`, "GET"),
   ]);
-  const reaches = webhook === 401;
-  const refuses = other === 404;
+  // 401 is the app refusing the probe's unknown bot; 429 counts only with the app's own body.
+  const reaches = webhook.status === 401 || (webhook.status === 429 && webhook.appAnswered);
+  const refuses = other.status === 404;
   const lines = [
     origin,
     `Provider: ${provider.describe().id}, ${status.published ? "published" : `not published (${status.reason})`}`,
-    `Webhook route: ${reaches ? "reaches this instance" : `did not reach it (${webhook})`}`,
-    `Other paths: ${refuses ? "refused" : `not refused (${other})`}`,
+    `Webhook route: ${reaches ? "reaches this instance" : `did not reach it (${webhook.status})`}`,
+    `Other paths: ${refuses ? "refused" : `not refused (${other.status})`}`,
   ];
   const ok = status.published && reaches && refuses;
   if (!ok) throw new AdminCommandError(lines.join("\n"));

@@ -11,9 +11,13 @@ const provider = (published: boolean): IngressProvider => ({
 });
 const signal = new AbortController().signal;
 const answering =
-  (webhook: number, other: number): typeof fetch =>
-  async (input) =>
-    new Response(null, { status: String(input).includes("/webhook") ? webhook : other });
+  (webhook: number, other: number, webhookBody = ""): typeof fetch =>
+  async (input) => {
+    const isWebhook = String(input).includes("/webhook");
+    return new Response(isWebhook && webhookBody ? webhookBody : null, {
+      status: isWebhook ? webhook : other,
+    });
+  };
 
 describe("webhooksCheck", () => {
   it("passes when a webhook reaches the app and anything else is refused", async () => {
@@ -26,6 +30,21 @@ describe("webhooksCheck", () => {
         "Other paths: refused",
       ].join("\n"),
     );
+  });
+
+  it("passes when the app answers the probe with its own flood limit instead", async () => {
+    const result = await webhooksCheck(
+      provider(true),
+      signal,
+      answering(429, 404, '{"error":"Too many requests"}'),
+    );
+    expect(result.text).toContain("Webhook route: reaches this instance");
+  });
+
+  it("does not take a proxy's own 429 for the app answering", async () => {
+    await expect(
+      webhooksCheck(provider(true), signal, answering(429, 404, "<html>Too Many Requests</html>")),
+    ).rejects.toThrow("did not reach it (429)");
   });
 
   it("fails when the address exposes more than the inbound routes", async () => {
