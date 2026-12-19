@@ -30,6 +30,6 @@ Set this variable on the API and worker, then restart both services.
 RAKAZO_WORKSPACE_CHECK_IMAGE=rakazo/projects-checks:local
 ```
 
-Choose **lint** in the plan and approve checks separately. The runner streams a snapshot into an offline container with a read-only root and no host mounts. The wrapper splits `biome check .` into batches of up to 800 files to fit the 512 MiB memory limit. Other Biome commands run directly. Checks that exceed the time or memory limits need a separate build environment.
+Choose **lint** in the plan and approve checks separately. The runner streams a snapshot into an offline container with a read-only root and no host mounts. The wrapper splits `biome check .` into batches of up to 800 files to fit the 512 MiB memory limit. It stops at the first failing batch. Fix those errors and rerun to check the remaining files. Other Biome commands run directly. Checks that exceed the time or memory limits need a separate build environment.
 
 Run the full suite on the [exported patch](../../../docs/self-host-configuration.md#projects-for-local-git-repositories) before merging. Rebuild the image after a toolchain update.
