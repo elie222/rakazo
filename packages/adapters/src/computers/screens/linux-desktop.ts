@@ -663,7 +663,8 @@ const UV_SHA256 = {
 /**
  * Skills' scripts often need Python 3.12 or newer, which some provider images lack (Ubuntu 22.04
  * has 3.10). Adds uv and a Python 3.13 as `python3.13`, leaving the image's `python3` alone. The
- * desktop works without it, so a failure only warns.
+ * desktop works without it, so a failure only warns, and the downloads stay well inside a
+ * provider's preparation deadline.
  */
 const INSTALL_SKILL_PYTHON = [
   "modern_python() {",
@@ -681,14 +682,14 @@ const INSTALL_SKILL_PYTHON = [
   '  uv_dir="uv-$uv_arch-unknown-linux-gnu"',
   "  if ! command -v uv >/dev/null 2>&1; then",
   "    archive=$(mktemp) || return 1",
-  `    curl -fsSL "https://releases.astral.sh/github/uv/releases/download/${UV_VERSION}/$uv_dir.tar.gz" -o "$archive" &&`,
+  `    curl -fsSL --connect-timeout 10 --max-time 30 "https://releases.astral.sh/github/uv/releases/download/${UV_VERSION}/$uv_dir.tar.gz" -o "$archive" &&`,
   '      echo "$uv_sha  $archive" | sha256sum -c - >/dev/null &&',
   '      $root tar -xzf "$archive" -C /usr/local/bin --strip-components=1 "$uv_dir/uv" "$uv_dir/uvx"',
   "    status=$?",
   '    rm -f "$archive"',
   '    [ "$status" -eq 0 ] || return 1',
   "  fi",
-  "  $root env UV_PYTHON_INSTALL_DIR=/opt/uv/python UV_PYTHON_BIN_DIR=/usr/local/bin uv python install 3.13 >/dev/null",
+  "  $root env UV_PYTHON_INSTALL_DIR=/opt/uv/python UV_PYTHON_BIN_DIR=/usr/local/bin timeout 45 uv python install 3.13 >/dev/null",
   "}",
   'modern_python || install_python || echo "could not install Python 3.13" >&2',
 ];
