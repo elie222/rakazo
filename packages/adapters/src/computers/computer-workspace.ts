@@ -28,7 +28,7 @@ import {
   shouldSkipPortableWorkspaceFile,
   WORKSPACE_SAVE_LIMITS,
 } from "../storage/workspace-save-policy.js";
-import { workspaceStaging } from "../storage/workspace-staging.js";
+import { stagingPeers, workspaceStaging, writeStagedChunk } from "../storage/workspace-staging.js";
 import { isSandboxDamagedError, isSandboxPausedError } from "./sandbox/sandbox-errors.js";
 import { sandboxKindCapabilities } from "./sandbox/sandbox-kind-capabilities.js";
 import { normalizeWorkspacePath, teamBotWorkspaceDirectory } from "./screens/computer-support.js";
@@ -549,7 +549,7 @@ export async function checkpointComputerWorkspace(
   let stagingFull = false;
   let selected: WorkspaceTooLargeError["selected"];
   try {
-    const disk = await workspaceStaging(staging.path);
+    const disk = await workspaceStaging(staging.path, undefined, stagingPeers(staging.path));
     limits = { ...saveLimits, maxBytes: Math.min(saveLimits.maxBytes, disk.available) };
     const use = async (bytes?: number) => {
       if (!(await disk.fits(bytes))) {
@@ -847,11 +847,7 @@ async function writePortableFile(
   }
   try {
     for await (const chunk of "body" in file ? file.body : [file.content]) {
-      await count(chunk.byteLength);
-      for (let offset = 0; offset < chunk.byteLength; ) {
-        const { bytesWritten } = await handle.write(chunk, offset, chunk.byteLength - offset);
-        offset += bytesWritten;
-      }
+      await writeStagedChunk(handle, chunk, count);
     }
   } finally {
     await handle.close();

@@ -13,7 +13,7 @@ import {
   shouldSkipPortableWorkspaceFile,
   WORKSPACE_SAVE_LIMITS,
 } from "./workspace-save-policy.js";
-import { workspaceStaging } from "./workspace-staging.js";
+import { workspaceStaging, writeStagedChunk } from "./workspace-staging.js";
 
 /**
  * A home as one byte stream, so a revision is a single stored object however many files it
@@ -268,8 +268,9 @@ export async function unpackHome(
   dest: string,
   limits: HomeArchiveLimits = DEFAULT_HOME_ARCHIVE_LIMITS,
   signal?: AbortSignal,
+  peers?: () => Promise<number>,
 ): Promise<void> {
-  const disk = await workspaceStaging(dest);
+  const disk = await workspaceStaging(dest, undefined, peers);
   const reserve = async (bytes?: number) => {
     if (!(await disk.fits(bytes)))
       throw new HomeArchiveError("Insufficient disk space to restore home");
@@ -298,11 +299,7 @@ export async function unpackHome(
         );
         try {
           for await (const chunk of body) {
-            await reserve(chunk.length);
-            for (let offset = 0; offset < chunk.length; ) {
-              const { bytesWritten } = await handle.write(chunk, offset, chunk.length - offset);
-              offset += bytesWritten;
-            }
+            await writeStagedChunk(handle, chunk, reserve);
           }
           await handle.chmod(mode | 0o600);
         } finally {
