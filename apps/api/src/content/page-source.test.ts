@@ -206,6 +206,45 @@ describe("reading a live source", () => {
     expect(connector.execute).toHaveBeenCalledTimes(1);
   });
 
+  it("passes the page's owning botId when reading a custom MCP live source", async () => {
+    const mcpTool: ConnectorTool = {
+      name: "mcp__quiz__get_weak_stats",
+      description: "Read weak stats",
+      inputSchema: {},
+      readOnly: true,
+      route: { connectorId: "mcp", resourceId: "srv-1", toolName: "get_weak_stats" },
+    } as ConnectorTool;
+    let seenBotId: string | undefined;
+    const connector = {
+      describe: () => ({ id: "mcp", contractVersion: "1", adapterVersion: "1", capabilities: {} }),
+      discoverTools: vi.fn(async () => []),
+      resolveCall: vi.fn(async (call: ConnectorCall, ctx: { botId?: string }) => {
+        seenBotId = ctx.botId;
+        return {
+          call: { ...call, route: mcpTool.route },
+          tool: mcpTool,
+        };
+      }),
+      execute: vi.fn(async function* () {
+        yield { type: "result", data: { total: 3 } } as ConnectorEvent;
+      }),
+    };
+    const hasMcp = vi.fn(async (_viewer: Viewer, botId?: string) => botId === "bot-quiz");
+    const read = createPageSourceReader({
+      connector: connector as never,
+      binding: vi.fn(async () => ({ tool: "mcp__quiz__get_weak_stats", args: { days: 7 } })),
+      pageBotId: vi.fn(async () => "bot-quiz"),
+      context: vi.fn(async () => ({ connectedConnections: [] })),
+      hasMcp,
+      rules: vi.fn(async () => []),
+    });
+    const result = await read(ALICE, INPUT);
+    expect(result.value).toEqual({ total: 3 });
+    expect(seenBotId).toBe("bot-quiz");
+    expect(hasMcp).toHaveBeenCalledWith(ALICE, "bot-quiz");
+    expect(connector.discoverTools).not.toHaveBeenCalled();
+  });
+
   it("still refuses non-MCP live sources when the viewer only has MCP servers and no connected OAuth app", async () => {
     const connector = {
       describe: () => ({ id: "fake", contractVersion: "1", adapterVersion: "1", capabilities: {} }),
