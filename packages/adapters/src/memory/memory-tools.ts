@@ -45,7 +45,6 @@ export function selectMemoryTools(
 export function appendMemoryFact(existing: string, fact: string): string {
   const next = fact.trim();
   if (!next) return existing;
-  // Compare complete lines without saved dates, preserving any end conditions.
   const multiline = next.includes("\n");
   const comparable = (text: string) =>
     text
@@ -174,14 +173,19 @@ function findEntries(
     () => quoted(lines, target),
     () => {
       const span = target.split("\n").length;
-      const text = lines.map(normalized);
       const loose = normalized(target);
-      if (span === 1) return quoted(text, loose);
-      // Collapse blank lines for matching, but keep their positions in the edit range.
-      const indices = text.flatMap((line, i) => (line ? [i] : []));
-      return quoted(text.filter(Boolean), loose, true).flatMap((match) => {
-        const start = indices[match.start];
-        const end = indices[match.end];
+      if (span === 1) return quoted(lines.map(normalized), loose);
+      const nonEmptyLines: string[] = [];
+      const originalLineNumbers: number[] = [];
+      for (const [index, line] of lines.entries()) {
+        const value = normalized(line);
+        if (!value) continue;
+        nonEmptyLines.push(value);
+        originalLineNumbers.push(index);
+      }
+      return quoted(nonEmptyLines, loose, true).flatMap((match) => {
+        const start = originalLineNumbers[match.start];
+        const end = originalLineNumbers[match.end];
         return start !== undefined && end !== undefined && end - start < span
           ? [{ start, end }]
           : [];
@@ -211,14 +215,25 @@ function findEntries(
 }
 
 function quoted(lines: string[], target: string, allowWrapping = false): EntryRange[] {
-  const text = lines.join("\n");
-  // A wrapped quote may occupy fewer lines than the input. Use the actual match offsets.
-  const searchable = allowWrapping ? text.replace(/\n/g, " ") : text;
-  const lineAt = (offset: number) => text.slice(0, offset).split("\n").length - 1;
+  const searchable = lines.join(allowWrapping ? " " : "\n");
+  // Matches can overlap, but their starts and ends each move only forward.
+  function lineCursor() {
+    let index = 0;
+    let end = lines[0]?.length ?? 0;
+    return (offset: number) => {
+      while (end < offset) {
+        index++;
+        end += 1 + lines[index]!.length;
+      }
+      return index;
+    };
+  }
+  const startLine = lineCursor();
+  const endLine = lineCursor();
   const ranges = new Map<number, EntryRange>();
   for (let at = searchable.indexOf(target); at !== -1; at = searchable.indexOf(target, at + 1)) {
-    const start = lineAt(at);
-    if (!ranges.has(start)) ranges.set(start, { start, end: lineAt(at + target.length - 1) });
+    const start = startLine(at);
+    if (!ranges.has(start)) ranges.set(start, { start, end: endLine(at + target.length - 1) });
   }
   return [...ranges.values()];
 }
