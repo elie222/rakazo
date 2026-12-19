@@ -39,7 +39,7 @@ describe("verifyVoiceHttpGet", () => {
     vi.stubGlobal("fetch", vi.fn().mockResolvedValue(new Response(new ReadableStream({ cancel }))));
     await expect(
       verifyVoiceHttpGet({
-        url: "https://api.example/voices",
+        url: "http://127.0.0.1:9/voices",
         headers: {},
         signal: new AbortController().signal,
         provider: "Example",
@@ -85,7 +85,7 @@ describe("verifyVoiceHttpGet", () => {
 
     await expect(
       verifyVoiceHttpGet({
-        url: "https://api.example/voices",
+        url: "http://127.0.0.1:9/voices",
         headers: { authorization: "Bearer key" },
         signal: new AbortController().signal,
         provider: "Example",
@@ -103,7 +103,7 @@ describe("verifyVoiceHttpGet", () => {
 
     await expect(
       verifyVoiceHttpGet({
-        url: "https://api.example/voices",
+        url: "http://127.0.0.1:9/voices",
         headers: {},
         signal: new AbortController().signal,
         provider: "ElevenLabs",
@@ -127,7 +127,7 @@ describe("verifyVoiceHttpGet", () => {
 
     await expect(
       verifyVoiceHttpGet({
-        url: "https://api.example/voices",
+        url: "http://127.0.0.1:9/voices",
         headers: {},
         signal: new AbortController().signal,
         provider: "OpenAI",
@@ -143,7 +143,7 @@ describe("verifyVoiceHttpGet", () => {
 
     await expect(
       verifyVoiceHttpGet({
-        url: "https://api.example/voices",
+        url: "http://127.0.0.1:9/voices",
         headers: {},
         signal: new AbortController().signal,
         provider: "Cartesia",
@@ -152,6 +152,75 @@ describe("verifyVoiceHttpGet", () => {
       ok: false,
       message: "Couldn't reach Cartesia to check that key. Check your connection.",
     });
+  });
+});
+
+describe("verifyVoiceHttpGet destination guard", () => {
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+
+  it.each([
+    "http://api.example/voices",
+    "https://169.254.169.254/latest/meta-data/",
+    "https://10.0.0.5/voices",
+    "https://user:pass@api.example/voices",
+    "not a url",
+  ])("refuses %s without fetching", async (url) => {
+    const fetch = vi.fn().mockResolvedValue(new Response(null, { status: 200 }));
+    vi.stubGlobal("fetch", fetch);
+    const result = await verifyVoiceHttpGet({
+      url,
+      headers: {},
+      signal: new AbortController().signal,
+      provider: "Example",
+    });
+    expect(result.ok).toBe(false);
+    expect(fetch).not.toHaveBeenCalled();
+  });
+
+  it("refuses redirects instead of following them", async () => {
+    const fetch = vi.fn(async (_url: string, init?: RequestInit) => {
+      if (init?.redirect !== "error")
+        return Response.redirect("https://elsewhere.example/voices", 302);
+      throw new TypeError("redirect mode is 'error'");
+    });
+    vi.stubGlobal("fetch", fetch);
+    const result = await verifyVoiceHttpGet({
+      url: "http://127.0.0.1:9/voices",
+      headers: {},
+      signal: new AbortController().signal,
+      provider: "Example",
+    });
+    expect(result.ok).toBe(false);
+    expect(fetch).toHaveBeenCalledOnce();
+    expect(fetch.mock.calls[0]?.[1]?.redirect).toBe("error");
+  });
+
+  it("refuses a public name that resolves to a private address", async () => {
+    let hits = 0;
+    const server = createServer((_req, res) => {
+      hits += 1;
+      res.end("reached");
+    });
+    server.listen(0, "127.0.0.1");
+    await once(server, "listening");
+    const address = server.address();
+    if (!address || typeof address === "string") throw new Error("No test address");
+    try {
+      const result = await verifyVoiceHttpGet({
+        url: `https://api.example.test:${address.port}/voices`,
+        headers: { authorization: "Bearer key" },
+        signal: new AbortController().signal,
+        provider: "Example",
+        resolveHostname: async () => [{ address: "127.0.0.1", family: 4 }],
+      });
+      expect(result.ok).toBe(false);
+      expect(hits).toBe(0);
+    } finally {
+      server.closeAllConnections();
+      await new Promise<void>((resolve) => server.close(() => resolve()));
+    }
   });
 });
 

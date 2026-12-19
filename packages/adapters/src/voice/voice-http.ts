@@ -1,6 +1,7 @@
 import type { VoiceVerifyResult } from "@rakazo/adapter-kit";
 import { VoiceAccountError } from "@rakazo/adapter-kit";
 import type { VoiceAccountErrorCode } from "@rakazo/contracts";
+import { isCloudMetadataHost, isLoopbackAddress } from "@rakazo/contracts";
 import {
   ClientError,
   cancelResponseBody,
@@ -8,7 +9,8 @@ import {
   MAX_VOICE_AUDIO_BYTES,
   ResponseTooLargeError,
 } from "@rakazo/core";
-import { readBodyCapped } from "../web/web-ssrf.js";
+import type { ResolveHostname } from "../network/network-address.js";
+import { createPublicOnlyFetch, isBlockedHostname, readBodyCapped } from "../web/web-ssrf.js";
 
 export const MAX_SPEAK_CHARS = 2000;
 export const MAX_VOICE_JSON_BYTES = 1024 * 1024;
@@ -245,10 +247,40 @@ export async function verifyVoiceHttpGet(options: {
   headers: Record<string, string>;
   signal: AbortSignal;
   provider: string;
+  /** Hostname resolution for the checked transport; tests inject a fake DNS. */
+  resolveHostname?: ResolveHostname;
 }): Promise<VoiceVerifyResult> {
+  // The verify call carries the person's provider key, so its destination is part of the
+  // contract: HTTPS to a public host, no embedded credentials, no redirects. Loopback HTTP
+  // stays for local provider doubles in tests and development.
+  let target: URL;
   try {
-    const res = await fetch(options.url, {
+    target = new URL(options.url);
+  } catch {
+    return { ok: false, message: voiceUnreachable(options.provider) };
+  }
+  // Only a literal loopback address may use the plain transport. A loopback *name* can
+  // resolve elsewhere, so named loopback hosts take the checked path like any other name.
+  const loopback = isLoopbackAddress(target.hostname);
+  if (
+    (target.protocol !== "https:" && !(target.protocol === "http:" && loopback)) ||
+    target.username ||
+    target.password ||
+    // Blocked-hostname covers metadata names, internal names, and every non-public IP
+    // literal (link-local included). DNS answers are checked separately below: a public
+    // name that resolves private is refused at connect time by the checked transport.
+    (!loopback && (isCloudMetadataHost(target.hostname) || isBlockedHostname(target.hostname)))
+  ) {
+    return { ok: false, message: voiceUnreachable(options.provider) };
+  }
+  try {
+    // Public HTTPS goes through the shared checked egress fetch, which pins the connection
+    // to a validated public address. Loopback doubles keep the plain fetch: they are reached
+    // by literal loopback address, never by a name that could resolve elsewhere.
+    const doFetch = loopback ? fetch : createPublicOnlyFetch(options.resolveHostname);
+    const res = await doFetch(options.url, {
       headers: options.headers,
+      redirect: "error",
       signal: deadlineSignal(20_000, options.signal),
     });
     if (res.ok) {
