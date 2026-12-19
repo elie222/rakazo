@@ -21,6 +21,7 @@ import {
   mediaPromptSchema,
   UNKNOWN_MODEL_PRICES,
   validateGeneratedMedia,
+  videoDurationSchema,
 } from "../../../media/media-generation-provider.js";
 import type { ResolveHostname } from "../../../web/web-ssrf.js";
 import { readBodyCapped } from "../../../web/web-ssrf.js";
@@ -42,6 +43,7 @@ const IMAGE_MICROS = new Map([
   ["google/gemini-2.5-flash-image", 40_000],
 ]);
 const VIDEO_MICROS = new Map([
+  ["meta/muse-video-2", 320_000],
   ["google/veo-3.1-lite", 320_000],
   ["google/veo-3.1-fast", 480_000],
   ["google/veo-3.1", 1_600_000],
@@ -59,7 +61,7 @@ type PendingJob = Exclude<MediaVideoJob, { status: "completed" }>;
 
 /**
  * Images through `POST /images` (the Images API shape, with any pictures to edit as its input
- * references) and four-second videos through the
+ * references) and videos through the
  * asynchronous `POST /videos` job API, downloaded from the job's own content endpoint.
  */
 export class OpenRouterMediaGenerationProvider implements MediaGenerationProvider {
@@ -137,20 +139,33 @@ export class OpenRouterMediaGenerationProvider implements MediaGenerationProvide
       context,
     );
   }
+  async quoteVideo(seconds: number) {
+    if (seconds !== VIDEO_SECONDS && !this.options.baseUrl) {
+      const listed = await bestEffort(
+        "read the video model catalog",
+        openRouterMediaModels("video", this.options.fetch),
+      );
+      const model = listed?.find((entry) => entry.id === this.options.videoModel);
+      if (model?.durations && !model.durations.includes(seconds)) return undefined;
+    }
+    return Math.ceil((this.prices.videoMicros * seconds) / VIDEO_SECONDS);
+  }
   async generateVideo(
     input: MediaGenerationInput,
     context: AdapterContext,
   ): Promise<MediaVideoJob> {
     const model = this.options.videoModel;
     if (!model) throw new MediaGenerationError("unsupported");
-    const parsed = mediaPromptSchema.safeParse(input);
+    const parsed = mediaPromptSchema
+      .extend({ durationSeconds: videoDurationSchema.optional() })
+      .safeParse(input);
     if (!parsed.success) throw new MediaGenerationError("invalid_input");
     const job = this.job(
       await this.request("/videos", context, {
         ...this.routing(),
         model,
         prompt: parsed.data.prompt,
-        duration: VIDEO_SECONDS,
+        duration: parsed.data.durationSeconds ?? VIDEO_SECONDS,
       }),
     );
     // A job finished at submit is downloaded by the first poll.

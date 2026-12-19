@@ -14,6 +14,7 @@ import type { ResolveHostname } from "../web/web-ssrf.js";
 import { fetchSafeWebBytes } from "../web/web-ssrf.js";
 import { FAKE_VIDEO_BASE64 } from "./fake-media-assets.js";
 
+export const videoDurationSchema = z.number().int().positive();
 export const mediaPromptSchema = z.object({ prompt: z.string().trim().min(1).max(4000) });
 /** The image formats a generated image may arrive in; anything else is refused. */
 export const GENERATED_IMAGE_MIME_TYPES: ReadonlySet<string> = new Set<GeneratedMedia["mimeType"]>([
@@ -262,10 +263,15 @@ export class FalMediaGenerationProvider implements MediaGenerationProvider {
     }
     throw new MediaGenerationError("provider_failure");
   }
+  async quoteVideo(seconds: number) {
+    return seconds === 4 ? this.prices.videoMicros : undefined;
+  }
   async generateVideo(
     input: MediaGenerationInput,
     context: AdapterContext,
   ): Promise<MediaVideoJob> {
+    if (input.durationSeconds !== undefined && input.durationSeconds !== 4)
+      throw new MediaGenerationError("unsupported");
     return { id: await this.submit(input, true, context), status: "queued" };
   }
   async pollVideo(id: string, context: AdapterContext): Promise<MediaVideoJob> {

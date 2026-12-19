@@ -81,7 +81,9 @@ async function readCatalog(kind: "images" | "video", fetcher: typeof fetch) {
       {
         id: model.id,
         label: model.name,
-        ...(kind === "images" ? { acceptsImages } : {}),
+        ...("architecture" in model
+          ? { acceptsImages }
+          : { durations: model.supported_durations ?? [] }),
       },
     ];
   });

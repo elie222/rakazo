@@ -3,6 +3,7 @@ import { ATTACHMENT_MAX_BYTES } from "@rakazo/contracts";
 import { toolRequiresApproval } from "@rakazo/core";
 import type { PrismaClient } from "@rakazo/db";
 import { describe, expect, it, vi } from "vitest";
+import { OpenRouterMediaGenerationProvider } from "../providers/media/openrouter/openrouter-media.js";
 import { selectBuiltinToolsForRun } from "../runs/tools/run-tool-selection.js";
 import { FakeMediaGenerationProvider } from "./media-generation-provider.js";
 import { generateMediaFromTool, IMAGE_EDITS_UNAVAILABLE } from "./media-generation-tools.js";
@@ -81,6 +82,44 @@ describe("bot media tools", () => {
     expect(
       names({ mediaVideoEnabled: true, disabledBuiltinTools: ["generate_video"] }),
     ).not.toContain("generate_video");
+  });
+  it("checks the model's lengths before reserving a slot and prices and submits the requested clip", async () => {
+    const { options, externalEffect } = setup();
+    const fetch = vi
+      .fn<typeof globalThis.fetch>()
+      .mockResolvedValueOnce(
+        Response.json({
+          data: [{ id: "lab/clip", name: "Clip", supported_durations: [4, 30, 60] }],
+        }),
+      )
+      .mockResolvedValueOnce(Response.json({ id: "job", status: "pending" }));
+    const provider = new OpenRouterMediaGenerationProvider({
+      apiKey: "fake",
+      videoModel: "lab/clip",
+      fetch,
+    });
+    const price = vi.fn(async () => ({ charge: null }));
+    const submit = (durationSeconds: number) =>
+      generateMediaFromTool({
+        ...options,
+        provider,
+        price,
+        name: "generate_video",
+        args: { prompt: "move", durationSeconds },
+      });
+    for (const seconds of [0, 4.5, 31, 12]) expect(await submit(seconds)).toHaveProperty("error");
+    expect(externalEffect.create).not.toHaveBeenCalled();
+    expect(await submit(60)).toMatchObject({ status: "queued" });
+    expect(price).toHaveBeenCalledWith(
+      "video",
+      undefined,
+      0,
+      (provider.prices.videoMicros * 60) / 4,
+    );
+    expect(JSON.parse(fetch.mock.calls[1]![1]!.body as string)).toMatchObject({
+      prompt: "move",
+      duration: 60,
+    });
   });
   it("passes pictures to edit to the provider, and refuses them where it cannot edit", async () => {
     const { options, provider } = setup();
@@ -312,8 +351,21 @@ describe("bot media tools", () => {
   });
   it("resumes a saved job and posts completed video once", async () => {
     const { options, externalEffect, row, provider, publish, attach } = setup();
+    row.request = {
+      durationSeconds: 60,
+      videoMicros: 600_000,
+      charge: { organizationId: "org", micros: 600_000 },
+    };
     externalEffect.findFirst.mockResolvedValue(row);
-    const poll = vi.spyOn(provider, "pollVideo");
+    const poll = vi.spyOn(provider, "pollVideo").mockResolvedValue({
+      id: "remote-job",
+      status: "completed",
+      output: {
+        mimeType: "video/mp4",
+        bytes: new TextEncoder().encode("fake mp4"),
+        costMicros: 450_000,
+      },
+    });
     expect(
       await generateMediaFromTool({ ...options, name: "generate_video", args: { jobId: row.id } }),
     ).toMatchObject({ status: "completed", artifactId: "artifact" });
@@ -321,7 +373,10 @@ describe("bot media tools", () => {
     expect(attach).toHaveBeenCalledWith(
       expect.objectContaining({ mimeType: "video/mp4" }),
       "generated-local-job.mp4",
-      expect.objectContaining({ id: "local-job" }),
+      expect.objectContaining({
+        id: "local-job",
+        charge: { organizationId: "org", kind: "video", amountMicros: 450_000 },
+      }),
     );
     expect(publish).toHaveBeenCalledTimes(1);
     externalEffect.findFirst.mockResolvedValue({
