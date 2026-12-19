@@ -99,7 +99,7 @@ function PageApp({
     useReviewedPageContent(pageId, data),
     "card",
     false,
-    0,
+    undefined,
     false,
     undefined,
     savedState,

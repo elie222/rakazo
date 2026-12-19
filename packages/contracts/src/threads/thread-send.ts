@@ -46,7 +46,14 @@ const structuredMentionTarget = z.discriminatedUnion("kind", [
   z.object({ kind: z.literal("connector"), id: Id }),
 ]);
 
-const sendFields = threadTarget.safeExtend({
+export const chatTarget = threadTarget
+  .safeExtend({ sideThreadId: Id.optional() })
+  .superRefine((input, ctx) => {
+    if (input.sideThreadId && !input.botId)
+      ctx.addIssue({ code: "custom", path: ["sideThreadId"] });
+  });
+
+const sendFields = chatTarget.safeExtend({
   imageHandling: z.enum(["confirm", "file"]).optional(),
   text: z.string().max(THREAD_MESSAGE_TEXT_MAX_LENGTH).optional(),
   artifactIds: z.array(Id).max(ATTACHMENT_COUNT_CEILING).optional(),

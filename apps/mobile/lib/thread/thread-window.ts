@@ -77,10 +77,12 @@ export function showLatestThread(thread: ThreadWindow) {
 /** Opens the page around a message and pins the chat to it. */
 export async function applyThreadMessageJump(
   jump: ThreadJump,
-  target: { botId?: string; groupId?: string; messageId: string },
+  target: { sideThreadId?: string; botId?: string; groupId?: string; messageId: string },
   signal: AbortSignal,
 ) {
-  const threadTarget = target.groupId ? { groupId: target.groupId } : { botId: target.botId! };
+  const threadTarget = target.groupId
+    ? { groupId: target.groupId }
+    : { botId: target.botId!, sideThreadId: target.sideThreadId };
   jump.jumpGeneration.current += 1;
   const jumpId = jump.jumpGeneration.current;
   const isCurrent = () =>

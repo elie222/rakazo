@@ -16,11 +16,9 @@ export function memoryQueryTokens(query: string): string[] {
       .toLowerCase()
       .match(/[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}]+|[\p{L}\p{N}]+/gu) ?? [];
   for (const run of runs) {
-    if (CJK_CHAR.test(run) && run.length > 1) {
-      for (let i = 0; i < run.length - 1; i += 1) tokens.push(run.slice(i, i + 2));
-    } else {
-      tokens.push(run);
-    }
+    const chars = CJK_CHAR.test(run) ? Array.from(run) : [run];
+    if (chars.length === 1) tokens.push(run);
+    for (let i = 1; i < chars.length; i += 1) tokens.push(chars[i - 1]! + chars[i]!);
   }
   return [...new Set(tokens)];
 }

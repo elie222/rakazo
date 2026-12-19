@@ -38,6 +38,7 @@ import {
   SettingsSwitch,
 } from "../../components/settings/settings-group";
 import { SettingsScreen } from "../../components/settings/settings-screen";
+import { SpaceAvailabilityPicker } from "../../components/settings/space-availability";
 import { LoadFailure } from "../../components/ui/load-failure";
 import { LoadingIndicator } from "../../components/ui/loading-indicator";
 import { selectedSpaceId } from "../../lib/api/api";
@@ -75,6 +76,11 @@ function McpServerScreen({ id }: { id: string }) {
   const me = useScreenQuery(rpcQuery("me"), { enabled: !chosenSpaceId, onForeground: false });
   const actingSpaceId = chosenSpaceId ?? me.data?.spaceId;
   const server = servers.data?.find((item) => item.id === id) ?? null;
+  const accessRead = rpcQuery("mcp/servers/spaceAccess");
+  const access = useScreenQuery(accessRead, {
+    enabled: Boolean(server?.organization && server.manageable),
+  });
+  const shared = access.data?.servers.find((item) => item.id === id);
   // An older API leaves `manageable` out, and every server it lists is the member's own.
   const manageable = server?.manageable !== false;
   const bots = (botsQuery.data ?? []).filter((bot) => !bot.archivedAt);
@@ -409,6 +415,15 @@ function McpServerScreen({ id }: { id: string }) {
                 />
               </SettingsGroup>
             </>
+          ) : null}
+          {ready && manageable && server.organization && shared ? (
+            <SpaceAvailabilityPicker
+              kind="mcpServer"
+              id={server.id}
+              availability={shared.availability}
+              options={access.data?.spaces}
+              stale={[serversRead.queryKey, accessRead.queryKey]}
+            />
           ) : null}
           {/* An organization's server reaches every agent, so who can use it is not a choice. */}
           {ready && manageable && !server.organization ? (

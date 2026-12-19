@@ -103,6 +103,16 @@ describe("DatabaseOutage", () => {
 
   const logged = () => events.map((event) => `${event.level}:${event.message}`);
 
+  it("forgets a query that preceded a failure on the same clock tick", () => {
+    const outage = new DatabaseOutage(now);
+    outage.querySucceeded();
+    outage.failed(readOnlyPrismaError(), "test");
+    outage.succeeded();
+    expect(outage.recentlySucceeded(1_000)).toBe(false);
+    outage.querySucceeded();
+    expect(outage.recentlySucceeded(1_000)).toBe(true);
+  });
+
   it("logs an outage once when it starts and once when it ends, however often work fails", () => {
     const outage = new DatabaseOutage(now);
     for (let tick = 0; tick < 60; tick += 1) {
@@ -227,6 +237,28 @@ describe("retryWhileDatabaseUnavailable", () => {
       retryWhileDatabaseUnavailable(work, { source: "test", outage: new DatabaseOutage(), sleep }),
     ).rejects.toThrow("bad input");
     expect({ waits, events }).toEqual({ waits: [], events: [] });
+  });
+
+  it("does not start a retry when the backoff consumes the remaining wait", async () => {
+    vi.useFakeTimers();
+    try {
+      const { work, calls } = failingTimes(1);
+      await expect(
+        retryWhileDatabaseUnavailable(work, {
+          source: "test",
+          outage: new DatabaseOutage(),
+          waitMs: 100,
+          sleep: async (ms) => {
+            waits.push(ms);
+            vi.advanceTimersByTime(ms);
+          },
+        }),
+      ).rejects.toThrow("25006");
+      expect(waits).toEqual([100]);
+      expect(calls()).toBe(1);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it("gives up once the wait is spent or the process is stopping", async () => {
