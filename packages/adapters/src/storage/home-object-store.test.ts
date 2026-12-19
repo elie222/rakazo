@@ -392,6 +392,35 @@ describe("ObjectAgentHomeStore", () => {
     expect(await records.advance("bot-1", stored!.storageId, null, "rev-2")).toBe(false);
   });
 
+  it("restores compressed saves with writing disabled and can return to legacy writes", async () => {
+    const { root, storage, records, otherHost } = await setup();
+    const writer = new ObjectAgentHomeStore(root, storage, records, undefined, undefined, true);
+    const text = "compressible".repeat(200_000);
+    await writer.commit("bot-1", await staged({ "a.txt": text }), context);
+    expect([...storage.objects.values()][0]!.bytes.length).toBeLessThan(10_000);
+    const reader = await otherHost();
+    expect(await reader.readFile("bot-1", "a.txt", context)).toBe(text);
+    await reader.commit("bot-1", await staged({ "a.txt": "legacy" }), context);
+    expect(await writer.readFile("bot-1", "a.txt", context)).toBe("legacy");
+  });
+
+  it("keeps the last good backup when a compressed upload cannot be verified", async () => {
+    const { root, storage, records, store, otherHost } = await setup();
+    await store.commit("bot-1", await staged({ "a.txt": "safe" }), context);
+    const put = storage.put.bind(storage);
+    storage.put = async (...args) => {
+      await put(...args);
+      const { bytes } = storage.objects.get(args[0])!;
+      bytes[bytes.length - 1]! ^= 1;
+    };
+    const writer = new ObjectAgentHomeStore(root, storage, records, undefined, undefined, true);
+    await expect(writer.commit("bot-1", await staged({ "a.txt": "new" }), context)).rejects.toThrow(
+      ContentDecryptionError,
+    );
+    expect(storage.objects.size).toBe(1);
+    expect(await exported(await otherHost(), "bot-1")).toEqual({ "a.txt": "safe" });
+  });
+
   it("restores a home on a host whose cache is empty", async () => {
     const { store, otherHost } = await setup();
     await store.commit("bot-1", await staged({ "a.txt": "one", "dir/b.txt": "two" }), context);

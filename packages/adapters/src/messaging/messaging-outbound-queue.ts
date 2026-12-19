@@ -190,7 +190,7 @@ export class MessagingOutboundQueue {
     options: { replace?: boolean } = {},
   ): Promise<string[]> {
     if (rows.length === 0) return [];
-    await lockLane(tx, lane);
+    const [{ now }] = await lockLane(tx, lane);
     if (options.replace) {
       await tx.messagingOutbound.deleteMany({
         where: { idempotencyKey: { in: rows.map((row) => row.idempotencyKey) } },
@@ -200,7 +200,7 @@ export class MessagingOutboundQueue {
       _max: { createdAt: true },
       where: laneWhere(lane),
     });
-    const base = Math.max(Date.now(), (latest._max.createdAt?.getTime() ?? 0) + 1);
+    const base = Math.max(now.getTime(), (latest._max.createdAt?.getTime() ?? 0) + 1);
     const created = await tx.messagingOutbound.createManyAndReturn({
       data: rows.map((row, index) => ({ ...row, createdAt: new Date(base + index) })),
       skipDuplicates: true,
@@ -907,12 +907,14 @@ export class MessagingOutboundQueue {
  * identity or the group's channel row, which the previous release locks too, and on an advisory
  * lock for threads with no such row (team chat). Always in that order.
  */
-export async function lockLane(tx: Prisma.TransactionClient, lane: OutboundLane): Promise<void> {
+export async function lockLane(tx: Prisma.TransactionClient, lane: OutboundLane) {
   if (lane.identityId === null)
     await tx.$queryRaw`SELECT id FROM messaging_channels WHERE "threadId" = ${lane.threadId} FOR UPDATE`;
   else
     await tx.$queryRaw`SELECT id FROM messaging_identities WHERE id = ${lane.identityId} FOR UPDATE`;
-  await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtextextended(${`messaging_outbound:${laneKey(lane)}`}, 0))`;
+  // Stop receipts must use the same clock as inbound arrivals, even across different hosts.
+  return tx.$queryRaw<[{ now: Date }]>`SELECT clock_timestamp() AS "now"
+    FROM pg_advisory_xact_lock(hashtextextended(${`messaging_outbound:${laneKey(lane)}`}, 0))`;
 }
 
 function laneKey(lane: OutboundLane): string {

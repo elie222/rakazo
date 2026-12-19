@@ -860,6 +860,8 @@ export function threadsRoutes(ctx: RouterContext) {
         const target = await resolveThreadTarget(deps.prisma, context.actor, input);
         if (input.messageId) {
           await markThreadUnreadFrom(deps.prisma, context.actor, target, input.messageId);
+          // The read position moved back, so a waiting question past it is listed again.
+          await deps.events.publishSpaceChange?.(context.actor.spaceId, "runs");
         } else {
           await setThreadUnreadState(deps.prisma, context.actor, target, true);
         }

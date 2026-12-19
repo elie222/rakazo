@@ -371,7 +371,7 @@ export async function readHomeArchive(
 }
 
 /** Exact-length reads over a chunked stream, without holding more than one chunk. */
-class ByteReader {
+export class ByteReader {
   private readonly iterator: AsyncIterator<Uint8Array>;
   private pending = Buffer.alloc(0);
 
@@ -412,6 +412,13 @@ class ByteReader {
       this.pending = this.pending.subarray(take);
       remaining -= take;
       yield part;
+    }
+  }
+
+  async *rest() {
+    while (await this.fill()) {
+      yield this.pending;
+      this.pending = Buffer.alloc(0);
     }
   }
 

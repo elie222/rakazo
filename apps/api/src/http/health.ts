@@ -50,13 +50,13 @@ export function healthRoutes(
     return inFlight;
   };
   app.get("/ready", async (c) => {
-    const degraded = details().degraded === true;
     let databaseUp = true;
     if (check && !(verifiedOnce && recentlyHealthy?.())) {
       const outcome = await withinDeadline(probe(check));
       databaseUp =
         outcome === "ok" || (outcome === "timeout" && verifiedOnce && Boolean(recentlyHealthy?.()));
     }
+    const degraded = details().degraded === true;
     const ok = !degraded && databaseUp;
     return c.json(
       { ok, degraded, ...(databaseUp ? {} : { database: "unreachable" }) },

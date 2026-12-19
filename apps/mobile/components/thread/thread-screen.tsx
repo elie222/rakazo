@@ -702,11 +702,6 @@ export function Thread({ sessionEpoch, userId }: { sessionEpoch: number; userId:
         : [];
   const workingFooter = (
     <ThreadWorkingFooter
-      startedAt={
-        activity?.quotaRetryAt === undefined && workingRuns.length === 1
-          ? workingRuns[0]?.startedAt
-          : undefined
-      }
       bots={workingBots.map((bot) => ({
         ...bot,
         composing: composingBots.split(",").includes(bot.id),
