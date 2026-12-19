@@ -121,6 +121,17 @@ describe("MistralVoiceProvider", () => {
     ).rejects.toThrow("did not return audio");
   });
 
+  it("speaks clips too large for the shared JSON cap", async () => {
+    const longClip = new Uint8Array(900_000).fill(0xff);
+    stubFetch(() => Response.json({ audio_data: Buffer.from(longClip).toString("base64") }));
+    const clip = await new MistralVoiceProvider().synthesize(
+      { text: "Olá", voiceId: "voice_478", apiKey: "key" },
+      context,
+    );
+    expect(clip.bytes).toEqual(longClip);
+    expect(clip.mimeType).toBe("audio/mpeg");
+  });
+
   it("surfaces Mistral's refusal when speaking", async () => {
     stubFetch(() => Response.json({ message: "Voice not found" }, { status: 404 }));
     await expect(

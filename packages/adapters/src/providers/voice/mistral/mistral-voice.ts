@@ -11,7 +11,7 @@ import type {
   VoiceUsage,
   VoiceVerifyResult,
 } from "@rakazo/adapter-kit";
-import { deadlineSignal } from "@rakazo/core";
+import { deadlineSignal, MAX_VOICE_AUDIO_BYTES, ResponseTooLargeError } from "@rakazo/core";
 import {
   readVoiceJson,
   speechUploadName,
@@ -28,6 +28,12 @@ const STT_MODEL = "voxtral-mini-transcribe-3";
 const VOICE_PAGE_SIZE = 100;
 /** Bounds the catalog walk so a very large voice library cannot spin forever. */
 const VOICE_MAX_PAGES = 10;
+
+/**
+ * The `audio_data` JSON of the largest clip the shared audio cap allows, plus its wrapper:
+ * a 2,000-character utterance at a high MP3 bitrate far exceeds the 1 MiB JSON cap.
+ */
+const MAX_SPEECH_JSON_BYTES = Math.ceil((MAX_VOICE_AUDIO_BYTES * 4) / 3) + 64;
 
 export class MistralVoiceProvider implements VoiceProvider {
   describe(): AdapterDescriptor<VoiceCapabilities> {
@@ -99,7 +105,10 @@ export class MistralVoiceProvider implements VoiceProvider {
       }),
       signal,
     });
-    const body = await readVoiceJson(res, { requireValid: res.ok });
+    const body = await readVoiceJson(res, {
+      requireValid: res.ok,
+      maxBytes: res.ok ? MAX_SPEECH_JSON_BYTES : undefined,
+    });
     if (!res.ok) throw voiceRequestError(res.status, PROVIDER, "speaking", body);
     const audioData = (body as { audio_data?: unknown } | null)?.audio_data;
     // Mistral returns the clip base64-encoded in JSON instead of as raw audio bytes.
@@ -108,6 +117,9 @@ export class MistralVoiceProvider implements VoiceProvider {
         ? Uint8Array.from(Buffer.from(audioData, "base64"))
         : undefined;
     if (!bytes?.length) throw new Error("Mistral did not return audio.");
+    if (bytes.length > MAX_VOICE_AUDIO_BYTES) {
+      throw new ResponseTooLargeError("Voice response is too large.");
+    }
     const providerRequestId = res.headers.get("x-request-id") ?? undefined;
     return {
       ...(providerRequestId ? { providerRequestId } : {}),
