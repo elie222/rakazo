@@ -605,6 +605,30 @@ describe("durable direct run wakeups", () => {
     }
   });
 
+  it("keeps the next dispatch in flight when its predecessor fails before claiming", async () => {
+    const f = fixture();
+    const first = deferred();
+    const next = deferred();
+    const handler = vi.fn(async () => {
+      if (handler.mock.calls.length === 1) await first.promise;
+      else await next.promise;
+    });
+    try {
+      f.starter.attach({ "run.continue": handler } as unknown as BackgroundJobHandlers);
+      f.starter.start("chat");
+      f.starter.start("chat");
+      first.reject(new Error("failed before claim"));
+      await flush();
+      expect(handler).toHaveBeenCalledTimes(2);
+      f.starter.take("chat");
+      await flush();
+      expect(handler).toHaveBeenCalledTimes(2);
+    } finally {
+      next.resolve();
+      await f.starter.stop();
+    }
+  });
+
   it("starts a run again when it is made due while this process is still finishing it", async () => {
     const f = fixture();
     const finishing = deferred();
