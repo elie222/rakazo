@@ -74,12 +74,7 @@ export async function readThreadHistory(hold: RunHold, parts: { records: RunReco
       : null;
   const readable =
     cursor == null ? [...messages] : messages.filter((message) => message.seq > cursor);
-  if (
-    thread.sideChatOfMessageId &&
-    historyReach === "all" &&
-    !nonOwnerChatRun &&
-    !thread.historyCompactionSummary
-  ) {
+  if (thread.sideChatOfMessageId && historyReach === "all" && !nonOwnerChatRun) {
     const anchor = await deps.prisma.message.findUniqueOrThrow({
       where: { id: thread.sideChatOfMessageId },
       select: { threadId: true, seq: true },
@@ -205,6 +200,12 @@ export async function readThreadHistory(hold: RunHold, parts: { records: RunReco
     summary: threadContext.summary,
     historyCompactedUpToSeq: threadContext.historyCompactedUpToSeq,
   });
+  // The side thread's summary only covers its own turns, never the inherited prefix.
+  if (thread.sideChatOfMessageId && compactedHistory.usedLocalSummary) {
+    compactedHistory.history.unshift(
+      ...threadContext.messages.filter((message) => message.seq < 0 && !message.waiting),
+    );
+  }
   if (boundedReplay) {
     const earlierIds = new Set(
       readable.filter((message) => message.earlierRoutineResult).map((message) => message.id),

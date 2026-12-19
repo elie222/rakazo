@@ -13,7 +13,7 @@ import {
   unreadDividerMessageId,
   voiceChatHoldsMessage,
 } from "@rakazo/core";
-import { useCallback, useLayoutEffect, useMemo, useRef } from "react";
+import { Fragment, useCallback, useLayoutEffect, useMemo, useRef } from "react";
 import type { ListRenderItemInfo } from "react-native";
 import { StyleSheet, View } from "react-native";
 import type { MobileBot, MobileMessage, MobileSnapshot } from "../../lib/api/mobile-types";
@@ -290,14 +290,21 @@ export function useThreadRows({
         />
       );
       const links = receipts?.get(message.id);
-      // An inverted list flips sibling rows. Keep the links inside their message row.
-      return links ? (
+      if (!links) return row;
+      // Pinned rows measure their offset relative to the scroll content.
+      if (options?.enableJump)
+        return (
+          <Fragment key={message.id}>
+            {row}
+            {links}
+          </Fragment>
+        );
+      // Only the inverted list needs a wrapper to keep links below the message.
+      return (
         <View key={message.id} collapsable={false}>
           {row}
           {links}
         </View>
-      ) : (
-        row
       );
     },
     [
