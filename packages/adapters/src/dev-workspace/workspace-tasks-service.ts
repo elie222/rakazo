@@ -17,7 +17,7 @@ import { ClientError } from "@rakazo/core";
 import { assertLeaseHeld, canViewBot, IsolationError, isUniqueViolation } from "@rakazo/db";
 import * as z from "zod";
 import { publishTaskCandidateSnapshot } from "./workspace-candidates.js";
-import { recoverOrphanedChecks } from "./workspace-check-recovery.js";
+import { interruptRunningChecks, recoverOrphanedChecks } from "./workspace-check-recovery.js";
 import {
   captureWorkspaceSnapshot,
   cleanBaseTreeDigest,
@@ -32,6 +32,7 @@ import {
   assertSpaceWorkspaceAccess,
   captureBotPinnedSkills,
   invalidatePendingTaskGrants,
+  isTaskWriterActive,
   mapCandidate,
   mapCheck,
   mapFeedback,
@@ -251,8 +252,11 @@ export async function reconcileTaskWorkspace(
     includeArchived: true,
     authorizedRoots: deps.config.authorizedRoots,
   });
-  const writerLeaseHeld =
-    (await recoverOrphanedChecks({ deps, taskId: task.id })) === "writer-active";
+  let writerLeaseHeld = await isTaskWriterActive(deps.prisma, task.id);
+  if (!writerLeaseHeld) {
+    const recovery = await recoverOrphanedChecks(deps, { taskId: task.id });
+    writerLeaseHeld = recovery === "writer-active";
+  }
 
   const activeCandidate = task.activeCandidateId
     ? await deps.prisma.devTaskCandidate.findFirst({
@@ -630,7 +634,7 @@ export async function recoverTaskWorkspace(
         await deps.prisma.$transaction(async (tx) => {
           await assertLeaseHeld(tx, lease);
           await tx.$queryRaw`SELECT id FROM dev_tasks WHERE id = ${task.id} FOR UPDATE`;
-          await recoverOrphanedChecks({ tx, taskId: task.id });
+          await interruptRunningChecks(tx, task.id);
           await publishTaskCandidateSnapshot(tx, {
             task,
             operationKey: input.operationKey,
@@ -685,7 +689,7 @@ export async function recoverTaskWorkspace(
           task.id,
           `Workspace reset to generation ${nextGeneration}.`,
         );
-        await recoverOrphanedChecks({ tx, taskId: task.id });
+        await interruptRunningChecks(tx, task.id);
         await tx.devTask.update({
           where: { id: task.id },
           data: {
@@ -726,7 +730,7 @@ export async function recoverTaskWorkspace(
       await deps.prisma.$transaction(async (tx) => {
         await assertLeaseHeld(tx, lease);
         await tx.$queryRaw`SELECT id FROM dev_tasks WHERE id = ${task.id} FOR UPDATE`;
-        await recoverOrphanedChecks({ tx, taskId: task.id });
+        await interruptRunningChecks(tx, task.id);
         await tx.devTask.update({
           where: { id: task.id },
           data: {

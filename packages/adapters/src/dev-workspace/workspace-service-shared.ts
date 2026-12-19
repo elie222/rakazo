@@ -33,6 +33,7 @@ import { ClientError } from "@rakazo/core";
 import type { HeldLease, Prisma, PrismaClient, ThreadEvents } from "@rakazo/db";
 import {
   canViewBot,
+  heldLeases,
   IsolationError,
   LeaseHeldError,
   LeaseLostError,
@@ -69,8 +70,13 @@ const CandidateFilesSchema = z.array(DevCandidateFileSchema);
 
 const TASK_WRITER_LEASE_TTL_MS = 30_000;
 
-export function taskWriterLeaseKey(taskId: string): string {
+function taskWriterLeaseKey(taskId: string): string {
   return `dev-task-writer:${taskId}`;
+}
+
+export async function isTaskWriterActive(prisma: PrismaClient, taskId: string) {
+  const key = taskWriterLeaseKey(taskId);
+  return (await heldLeases(prisma, [key])).has(key);
 }
 
 export function workspaceStateDir(dataDir: string, override?: string): string {

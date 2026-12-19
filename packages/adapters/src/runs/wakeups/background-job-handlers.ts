@@ -627,7 +627,7 @@ export function createWorkspaceCheckRecoveryHandler(deps: {
       return check ? { spaceId: check.spaceId, userId: check.ownerUserId } : null;
     },
     async ({ checkId }) => {
-      if ((await recoverOrphanedChecks({ deps, checkId })) === "writer-active") {
+      if ((await recoverOrphanedChecks(deps, { checkId })) === "writer-active") {
         throw new RetryJobLaterError(30_000);
       }
     },

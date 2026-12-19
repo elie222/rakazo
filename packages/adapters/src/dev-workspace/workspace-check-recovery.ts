@@ -1,33 +1,23 @@
 import type { Prisma } from "@rakazo/db";
-import { heldLeases } from "@rakazo/db";
 import type { DevWorkspaceDeps } from "./workspace-service-shared.js";
-import { taskWriterLeaseKey } from "./workspace-service-shared.js";
+import { isTaskWriterActive } from "./workspace-service-shared.js";
 
-type RecoveryDeps = Pick<DevWorkspaceDeps, "prisma" | "events">;
+type CheckTarget = { taskId: string } | { checkId: string };
 
-type CheckRecovery =
-  | { tx: Prisma.TransactionClient; taskId: string }
-  | { deps: RecoveryDeps; taskId: string }
-  | { deps: RecoveryDeps; checkId: string };
-
-export async function recoverOrphanedChecks(input: CheckRecovery) {
-  const db = "tx" in input ? input.tx : input.deps.prisma;
-  const checks = await db.devTaskCheck.findMany({
+function runningChecks(db: Prisma.TransactionClient, target: CheckTarget) {
+  return db.devTaskCheck.findMany({
     where: {
       status: "running",
-      ...("checkId" in input ? { id: input.checkId } : { taskId: input.taskId }),
+      ...("checkId" in target ? { id: target.checkId } : { taskId: target.taskId }),
     },
     select: { id: true, taskId: true, spaceId: true, output: true },
   });
-  const taskId = "taskId" in input ? input.taskId : checks[0]?.taskId;
-  if (!taskId) return "idle";
+}
 
-  // Explicit workspace recovery already holds the writer lease and publishes after commit.
-  if ("deps" in input) {
-    const key = taskWriterLeaseKey(taskId);
-    if ((await heldLeases(db, [key])).has(key)) return "writer-active";
-  }
-
+async function markInterrupted(
+  db: Prisma.TransactionClient,
+  checks: Awaited<ReturnType<typeof runningChecks>>,
+) {
   const finishedAt = new Date();
   let changedSpaceId: string | undefined;
   for (const check of checks) {
@@ -43,8 +33,25 @@ export async function recoverOrphanedChecks(input: CheckRecovery) {
     });
     if (result.count) changedSpaceId = check.spaceId;
   }
-  if (changedSpaceId && "deps" in input) {
-    await input.deps.events?.publishSpaceChange?.(changedSpaceId, "projects");
-  }
+  return changedSpaceId;
+}
+
+// Explicit workspace recovery holds the writer lease and publishes after commit.
+export async function interruptRunningChecks(tx: Prisma.TransactionClient, taskId: string) {
+  await markInterrupted(tx, await runningChecks(tx, { taskId }));
+}
+
+export async function recoverOrphanedChecks(
+  deps: Pick<DevWorkspaceDeps, "prisma" | "events">,
+  target: CheckTarget,
+) {
+  const checks = await runningChecks(deps.prisma, target);
+  const first = checks[0];
+  if (!first) return "idle";
+
+  // A writer can start a check between the task's initial lease lookup and this read.
+  if (await isTaskWriterActive(deps.prisma, first.taskId)) return "writer-active";
+  const changedSpaceId = await markInterrupted(deps.prisma, checks);
+  if (changedSpaceId) await deps.events?.publishSpaceChange?.(changedSpaceId, "projects");
   return "idle";
 }
