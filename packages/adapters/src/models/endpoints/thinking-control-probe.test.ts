@@ -10,10 +10,10 @@ type Body = {
   chat_template_kwargs?: { enable_thinking?: boolean };
 };
 
-function stream(delta: Record<string, unknown>): Response {
+function stream(delta: Record<string, unknown>, finish = "stop"): Response {
   const chunk = (d: Record<string, unknown>, finish: string | null) =>
     `data: ${JSON.stringify({ id: "x", object: "chat.completion.chunk", created: 1, model: model.id, choices: [{ index: 0, delta: d, finish_reason: finish }] })}\n\n`;
-  return new Response(`${chunk(delta, null)}${chunk({}, "stop")}data: [DONE]\n\n`, {
+  return new Response(`${chunk(delta, null)}${chunk({}, finish)}data: [DONE]\n\n`, {
     headers: { "content-type": "text/event-stream" },
   });
 }
@@ -63,6 +63,11 @@ describe("detectThinkingControl", () => {
       reasoning: true,
       thinkingControl: "enable-thinking",
     });
+  });
+
+  it("leaves unchecked a model that used up its tokens without showing anything", async () => {
+    const hidden = vi.fn<typeof fetch>(async () => stream({ content: "" }, "length"));
+    await expect(detectThinkingControl(model, { fetch: hidden })).resolves.toBeUndefined();
   });
 
   it("marks a model that never thinks, in one request", async () => {

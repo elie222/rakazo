@@ -97,7 +97,8 @@ async function step(
   }
   options.signal?.throwIfAborted();
   const result = await stream.result();
-  if (result.stopReason === "aborted") return "unknown";
+  // Out of tokens with nothing shown: it may have spent them thinking where the stream hid it.
+  if (result.stopReason === "aborted" || result.stopReason === "length") return "unknown";
   // An answer that ended before any text or thinking still came back without thinking.
   return result.stopReason === "error" ? "refused" : "plain";
 }
