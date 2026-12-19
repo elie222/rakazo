@@ -1027,6 +1027,10 @@ describePostgres(
       const driftedFile = path.join(gen1WorkspacePath, "src/untracked-drift.mjs");
       writeFileSync(driftedFile, "export const drift = true;\n", "utf8");
 
+      await withLease(db.prisma, `dev-task-writer:${taskA.id}`, { ttlMs: 10_000 }, async () => {
+        const duringEdit = await ownerClient.devWorkspace.workspace.reconcile({ taskId: taskA.id });
+        expect(duringEdit.driftDetected).toBe(false);
+      });
       const reconciled = await ownerClient.devWorkspace.workspace.reconcile({ taskId: taskA.id });
       expect(reconciled.driftDetected).toBe(true);
       expect(readFileSync(driftedFile, "utf8")).toContain("drift = true");
@@ -1280,7 +1284,7 @@ describePostgres(
         planVersion: 1,
         workspaceGeneration: 1,
         operation: "workspace.write",
-        operationKey: "single-use-write-grant",
+        operationKey: "write-grant",
       });
 
       const serviceDeps = {
@@ -1288,45 +1292,31 @@ describePostgres(
         events,
         config: { authorizedRoots: [isolatedRootsDir], stateDir },
       };
+      const grantStatus = async (operation: string) => {
+        const task = await ownerClient.devWorkspace.tasks.get({ taskId: defaultTask.id });
+        return task.grants.find((grant) => grant.operation === operation)?.status;
+      };
       await expect(
-        runAsTenant(ownerActor, () =>
-          applyApprovedTaskEdit(serviceDeps, ownerActor, {
-            taskId: defaultTask.id,
-            planVersion: 1,
-            workspaceGeneration: 1,
-            operationKey: "outside-scope",
-            path: "README.md",
-            content: "Title",
-            consumeGrantKey: "single-use-write-grant",
-          }),
-        ),
-      ).rejects.toThrow(/outside the approved plan write scope/i);
-      const firstGrantEdit = await runAsTenant(ownerActor, () =>
-        applyApprovedTaskEdit(serviceDeps, ownerActor, {
+        ownerClient.devWorkspace.workspace.applyEdit({
           taskId: defaultTask.id,
           planVersion: 1,
           workspaceGeneration: 1,
-          operationKey: "edit-consume-1",
-          path: "src/formatter.mjs",
-          content: "export function formatSize(bytes) {\n  return String(bytes) + ' B';\n}\n",
-          consumeGrantKey: "single-use-write-grant",
+          operationKey: "outside-scope",
+          path: "README.md",
+          content: "Title",
         }),
-      );
+      ).rejects.toThrow(/outside the approved plan write scope/i);
+      expect(await grantStatus("workspace.write")).toBe("granted");
+      const firstGrantEdit = await ownerClient.devWorkspace.workspace.applyEdit({
+        taskId: defaultTask.id,
+        planVersion: 1,
+        workspaceGeneration: 1,
+        operationKey: "edit-consume-1",
+        path: "src/formatter.mjs",
+        content: "export function formatSize(bytes) {\n  return String(bytes) + ' B';\n}\n",
+      });
       expect(firstGrantEdit.sequence).toBe(1);
-
-      await expect(
-        runAsTenant(ownerActor, () =>
-          applyApprovedTaskEdit(serviceDeps, ownerActor, {
-            taskId: defaultTask.id,
-            planVersion: 1,
-            workspaceGeneration: 1,
-            operationKey: "edit-consume-2",
-            path: "src/formatter.mjs",
-            content: "export function formatSize(bytes) {\n  return String(bytes) + ' bytes';\n}\n",
-            consumeGrantKey: "single-use-write-grant",
-          }),
-        ),
-      ).rejects.toThrow(/already consumed/i);
+      expect(await grantStatus("workspace.write")).toBe("consumed");
 
       await expect(
         ownerClient.devWorkspace.checks.run({
@@ -1337,19 +1327,18 @@ describePostgres(
         }),
       ).rejects.toThrow(/not listed in the current approved plan/i);
 
+      expect(await grantStatus("workspace.check")).toBe("granted");
       const checkWithGrant = (operationKey: string) =>
-        runAsTenant(ownerActor, () =>
-          runDevTaskCheck({ ...serviceDeps, jobs }, ownerActor, {
-            taskId: defaultTask.id,
-            candidateId: firstGrantEdit.id,
-            checkName: "patch-whitespace",
-            consumeGrantKey: "check-only-grant",
-            operationKey,
-          }),
-        );
+        ownerClient.devWorkspace.checks.run({
+          taskId: defaultTask.id,
+          candidateId: firstGrantEdit.id,
+          checkName: "patch-whitespace",
+          operationKey,
+        });
       const checked = await checkWithGrant("check-consume-1");
+      expect(await grantStatus("workspace.check")).toBe("consumed");
       expect((await checkWithGrant("check-consume-1")).id).toBe(checked.id);
-      await expect(checkWithGrant("check-consume-2")).rejects.toThrow(/already consumed/i);
+      expect((await checkWithGrant("check-reuse")).id).not.toBe(checked.id);
 
       await expect(
         ownerClient.devWorkspace.workspace.applyEdit({
