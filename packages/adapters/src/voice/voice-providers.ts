@@ -7,6 +7,7 @@ import { openaiVoice } from "../providers/voice/openai/openai-voice.js";
 import { openAiCompatibleVoice } from "../providers/voice/openai-compatible/openai-compatible-voice.js";
 import { openRouterVoice } from "../providers/voice/openrouter/openrouter-voice.js";
 import { scriptedVoice } from "../providers/voice/scripted/scripted-voice.js";
+import { typecastVoice } from "../providers/voice/typecast/typecast-voice.js";
 import { xaiVoice } from "../providers/voice/xai/xai-voice.js";
 import type { VoiceProviderDefinition } from "./voice-provider-descriptor.js";
 
@@ -20,6 +21,7 @@ export const voiceProviders = {
   openai: openaiVoice,
   google: googleVoice,
   cartesia: cartesiaVoice,
+  typecast: typecastVoice,
   "fish-audio": fishAudioVoice,
   xai: xaiVoice,
   openrouter: openRouterVoice,
