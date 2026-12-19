@@ -1,4 +1,4 @@
-import type { ComputerRef } from "@rakazo/adapter-kit";
+import type { ComputerRef, SandboxProvider } from "@rakazo/adapter-kit";
 import type { PrismaClient } from "@rakazo/db";
 import { describe, expect, it, vi } from "vitest";
 import { FakeSandboxProvider } from "../../providers/computer/fake/fake-sandbox.js";
@@ -13,6 +13,7 @@ import {
 class TestDesktop {
   readonly calls: string[] = [];
   keepsDisk = true;
+  pageBrowser?: SandboxProvider["pageBrowser"];
   provider(desktopId = "ecd-fake") {
     const provider = new FakeSandboxProvider();
     const provision = provider.provision.bind(provider);
@@ -31,6 +32,7 @@ class TestDesktop {
       ownsReference: (computer: ComputerRef) =>
         computer.kind === "desktop" && computer.providerRef === desktopId,
       billsWhileRunning: () => true,
+      pageBrowser: this.pageBrowser,
       listFiles: async () => {
         this.calls.push("listFiles");
         return [];
@@ -138,6 +140,23 @@ describe("ConfiguredSandbox", () => {
     await sandbox.listFiles(mine, "", ctx);
     expect(ownDesktop.calls.some((call) => call === "listFiles")).toBe(true);
     expect(desktop.calls).toEqual([]);
+  });
+
+  it("offers page tools only for homes whose computers start on a provider that serves them", async () => {
+    const { sandbox, ownDesktop, own, select } = setup({ provider: "desktop", settings });
+    ownDesktop.pageBrowser = async () => ({ ok: true, url: "about:blank", title: "" });
+    own.set("mine", { ...settings, values: { ...values, desktopId: "ecd-own" } });
+    await sandbox.refresh();
+    expect(await sandbox.offersPageBrowser("mine")).toBe(true);
+    expect(await sandbox.offersPageBrowser("theirs")).toBe(false);
+    const theirs = await sandbox.provision({ botId: "theirs", homePath: "/h" }, ctx);
+    expect(await sandbox.pageBrowser(theirs, { command: "snapshot" }, ctx)).toMatchObject({
+      ok: false,
+      fallback: "computer_act",
+    });
+
+    await select({ provider: "default", settings: null });
+    expect(await sandbox.offersPageBrowser("theirs")).toBe(false);
   });
 
   it("marks a computer started on its owner's own connection, which pays for it", async () => {
