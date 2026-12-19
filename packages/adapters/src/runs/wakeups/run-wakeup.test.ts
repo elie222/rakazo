@@ -433,6 +433,21 @@ describe("durable direct run wakeups", () => {
     }
   });
 
+  it("releases a subscription that finishes opening during shutdown", async () => {
+    const f = fixture();
+    const pending = deferred();
+    const unsubscribe = vi.fn(async () => {});
+    vi.spyOn(f.realtime, "subscribe").mockImplementationOnce(async () => {
+      await pending.promise;
+      return unsubscribe;
+    });
+    const starting = f.host.start({} as BackgroundJobHandlers);
+    const stopping = f.host.stop();
+    pending.resolve();
+    await Promise.all([starting, stopping]);
+    expect(unsubscribe).toHaveBeenCalledOnce();
+  });
+
   it("can restart after notification subscription fails", async () => {
     const f = fixture();
     vi.spyOn(f.realtime, "subscribe").mockRejectedValueOnce(new Error("fixture subscribe failure"));

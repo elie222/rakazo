@@ -286,9 +286,11 @@ export class RunWorkerHost implements JobWorkerHost {
     this.eventLoopDelay.enable();
     try {
       // A release before handoffs carried a run id notifies with an empty payload.
-      this.unsubscribe = await this.realtime.subscribe(RUN_READY_TOPIC, (runId) =>
+      const unsubscribe = await this.realtime.subscribe(RUN_READY_TOPIC, (runId) =>
         runId ? this.starter.take(runId) : this.wake(),
       );
+      if (this.stopping) return unsubscribe();
+      this.unsubscribe = unsubscribe;
     } catch (error) {
       this.stopping = true;
       this.eventLoopDelay.disable();
