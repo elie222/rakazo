@@ -272,7 +272,7 @@ const ComposerBody = memo(function Composer({
   });
   const onCall = useCallSession() !== null;
   const pageSession = usePageSession();
-  const citations = usePageCitations(pageSession, markEdited);
+  const citations = usePageCitations(draftKey, pageSession, markEdited);
   const hasExtras =
     citations.items.length > 0 ||
     selectedSkills.length > 0 ||

@@ -3149,14 +3149,16 @@ it("keeps page citations as separate editable chips until one chat send succeeds
   renderComposer(onSend);
   const session = createPageSession();
   session.dock.set({ page: { id: "p1", title: "Plan" } });
-  act(() =>
-    root?.render(
-      <PagesProvider value={{ open: () => {}, session }}>
-        <Composer {...composerProps} />
-      </PagesProvider>,
-    ),
-  );
-  const field = container!.querySelector("textarea")!;
+  const showChat = (key: string) =>
+    act(() =>
+      root?.render(
+        <PagesProvider value={{ open: () => {}, session }}>
+          <Composer {...composerProps} key={key} draftKey={key} />
+        </PagesProvider>,
+      ),
+    );
+  showChat("bot:bot-1");
+  let field = container!.querySelector("textarea")!;
   type(field, "Revise both");
   for (const [text, comment] of [
     ["Monday", "Later"],
@@ -3170,6 +3172,12 @@ it("keeps page citations as separate editable chips until one chat send succeeds
     pressEnter(input);
   }
   expect(onSend).not.toHaveBeenCalled();
+  showChat("bot:bot-2");
+  expect(container!.querySelector('[data-testid="reply-chip"]')).toBeNull();
+  showChat("bot:bot-1");
+  field = container!.querySelector("textarea")!;
+  expect(field.value).toBe("Revise both");
+  expect(document.querySelector('[data-testid="quote-comment"]')).toBeNull();
   expect(container!.querySelectorAll('[data-testid="reply-chip"]')).toHaveLength(2);
   pressEnter(field);
   await act(async () => {});

@@ -2,17 +2,31 @@ import { useLingui } from "@lingui/react/macro";
 import { MAX_REPLY_QUOTES } from "@rakazo/contracts";
 import type { PageCitation } from "@rakazo/core";
 import { citationKey, pageCitationText } from "@rakazo/core";
-import { useEffect, useEffectEvent, useState } from "react";
+import { useEffect, useEffectEvent, useState, useSyncExternalStore } from "react";
+import {
+  readDraftCitations,
+  subscribeDraftCitations,
+  writeDraftCitations,
+} from "../../../lib/composer/composer-draft";
 import type { PageSession } from "../../../lib/pages/pages";
 
-export function usePageCitations(session: PageSession | null, markEdited: () => void) {
+export function usePageCitations(
+  draftKey: string,
+  session: PageSession | null,
+  markEdited: () => void,
+) {
   const { t } = useLingui();
-  const [quotes, setQuotes] = useState<PageCitation[]>([]);
+  const quotes =
+    useSyncExternalStore(
+      (notify) => subscribeDraftCitations(draftKey, notify),
+      () => readDraftCitations(draftKey),
+    ) ?? [];
+  const [added, setAdded] = useState<string>();
   const [full, setFull] = useState(false);
   function change(next: PageCitation[]) {
     markEdited();
     setFull(false);
-    setQuotes(next);
+    writeDraftCitations(draftKey, next);
   }
   const add = useEffectEvent((citation: PageCitation) => {
     if (quotes.some((q) => citationKey(q) === citationKey(citation))) return;
@@ -20,12 +34,14 @@ export function usePageCitations(session: PageSession | null, markEdited: () => 
       setFull(true);
       return;
     }
+    setAdded(citationKey(citation));
     change([...quotes, citation]);
   });
   useEffect(() => session?.subscribeCitations((citation) => add(citation)), [session]);
   return {
     items: quotes.map((q) => ({
       key: citationKey(q),
+      autoOpen: added === citationKey(q),
       author: q.anchor.section,
       text: q.text,
       comment: q.comment,
@@ -40,7 +56,12 @@ export function usePageCitations(session: PageSession | null, markEdited: () => 
     accepted() {
       if (!quotes.length) return;
       setFull(false);
-      setQuotes((current) => current.filter((q) => !quotes.includes(q)));
+      const current = readDraftCitations(draftKey);
+      if (current)
+        writeDraftCitations(
+          draftKey,
+          current.filter((q) => !quotes.includes(q)),
+        );
     },
   };
 }

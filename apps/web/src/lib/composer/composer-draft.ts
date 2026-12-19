@@ -1,4 +1,4 @@
-import type { ComposerMentionBinding } from "@rakazo/core";
+import type { ComposerMentionBinding, PageCitation } from "@rakazo/core";
 import {
   composerDraftKey,
   createKeyedListeners,
@@ -30,6 +30,25 @@ type MemoryDraft = Draft & {
 const unsavedDrafts = new Map<string, MemoryDraft>();
 const pendingSubmissions = new Map<string, ComposerDraftSubmission>();
 const acceptedListeners = new Map<string, Set<(text: string) => void>>();
+// Keep quoted page content in this tab only, including while another chat is open.
+const citationDrafts = new Map<string, PageCitation[]>();
+const citationChanges = createKeyedListeners<void>();
+export const subscribeDraftCitations = citationChanges.subscribe;
+
+export function readDraftCitations(key: string) {
+  return citationDrafts.get(key);
+}
+
+export function writeDraftCitations(key: string, quotes: PageCitation[]) {
+  if (quotes.length) {
+    if (!key || chatWasDeleted(key)) return;
+    citationDrafts.set(key, quotes);
+  } else {
+    citationDrafts.delete(key);
+  }
+  citationChanges.emit(key);
+}
+
 const replacedDrafts = createKeyedListeners<string>();
 
 /** The composer showing a chat follows its saved draft when something else rewrites it. */
@@ -179,7 +198,7 @@ export function setComposerUnsavedWork(work: { sending: boolean; attachments: bo
 
 /** A pending send, attachments or a draft that could not be saved. */
 export function composerHoldsUnsavedWork(): boolean {
-  return composerBlocksRequiredReload() || attachmentWork;
+  return composerBlocksRequiredReload() || attachmentWork || citationDrafts.size > 0;
 }
 
 /** A refused build can still save a draft locally while a send waits for its answer. */
@@ -260,6 +279,9 @@ function forgetChat(chat: string) {
   for (const key of pendingSubmissions.keys()) {
     if (belongs(key)) pendingSubmissions.delete(key);
   }
+  for (const key of citationDrafts.keys()) {
+    if (belongs(key)) writeDraftCitations(key, []);
+  }
   for (const key of unsavedDrafts.keys()) {
     if (belongs(key)) unsavedDrafts.delete(key);
   }
@@ -271,6 +293,7 @@ export function clearComposerDrafts(): void {
   deletedChats.clear();
   pendingSubmissions.clear();
   unsavedDrafts.clear();
+  for (const key of citationDrafts.keys()) writeDraftCitations(key, []);
   removeStoredDrafts(() => true);
 }
 

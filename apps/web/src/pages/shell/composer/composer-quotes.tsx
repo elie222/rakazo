@@ -14,7 +14,13 @@ export type QuoteActions = {
 };
 
 type Props = {
-  quotes: readonly { key: string; author: string; text: string; comment?: string }[];
+  quotes: readonly {
+    key: string;
+    author: string;
+    text: string;
+    comment?: string;
+    autoOpen?: boolean;
+  }[];
   actions: Pick<QuoteActions, "remove" | "comment">;
   onCancel: () => void;
   onSave: () => void;
@@ -51,7 +57,7 @@ function Citation({
   const quote = quotes[index]!;
   const excerpt = quote.text.replace(/\s+/gu, " ").slice(0, 120);
   const id = useId();
-  const [open, setOpen] = useState(index === quotes.length - 1);
+  const [open, setOpen] = useState(index === quotes.length - 1 && quote.autoOpen !== false);
   // A new citation has no saved version. Cancel removes it, or restores an edit.
   const [saved, setSaved] = useState<string | null>(open ? null : (quote.comment ?? ""));
   const remove = () => (quotes.length === 1 ? onCancel() : actions.remove(index));
