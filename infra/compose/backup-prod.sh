@@ -1,4 +1,7 @@
 #!/usr/bin/env bash
+# Production backup: verified Postgres dump + app data under /var/backups/rakazo, encrypted
+# to age recipients when configured, with retention. Development machines use
+# scripts/backup.sh instead (local plaintext copy for restore drills).
 set -euo pipefail
 umask 077
 

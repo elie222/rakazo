@@ -1,4 +1,7 @@
 #!/usr/bin/env bash
+# Development backup: plaintext dump + homes into ./backups/ for local restore practice.
+# Production servers use infra/compose/backup-prod.sh instead (age-encrypted, verified,
+# off-site capable, retention-managed). See docs/self-host-backups.md for both flows.
 set -euo pipefail
 umask 077
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
