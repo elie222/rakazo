@@ -61,6 +61,20 @@ dbTests("model credits ledger", () => {
     );
     expect(await balance()).toBe(10_000_000n);
   });
+  it("keeps an unchanged purchase ahead of a stale dispute while sync is incomplete", async () => {
+    const purchase = { id: `${organizationId}-unchanged`, amountCents: 2 };
+    const now = new Date();
+    await reconcileCreditPurchase(prisma, organizationId, purchase, now);
+    await reconcileCreditPurchase(prisma, organizationId, purchase, now, 2n);
+    await reconcileCreditPurchase(
+      prisma,
+      organizationId,
+      { ...purchase, disputedCents: 2 },
+      now,
+      1n,
+    );
+    expect(await balance()).toBe(20_000n);
+  });
   it("reconciles refunds without allowing an older read to restore refunded credits", async () => {
     const id = `${organizationId}-refund`;
     await reconcileCreditPurchase(prisma, organizationId, { id, amountCents: 2000 });
