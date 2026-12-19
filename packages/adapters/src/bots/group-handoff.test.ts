@@ -2,7 +2,11 @@ import { BOT_MESSAGE_MAX_HOPS } from "@rakazo/core";
 import type { PrismaClient } from "@rakazo/db";
 import { RunHistoryWriteError } from "@rakazo/db";
 import { describe, expect, it, vi } from "vitest";
-import { handoffToGroupBot, loadBotGroupDirectory } from "./group-handoff.js";
+import {
+  handoffToAddressedMembers,
+  handoffToGroupBot,
+  loadBotGroupDirectory,
+} from "./group-handoff.js";
 
 const run = {
   id: "run-a",
@@ -43,6 +47,7 @@ function harness(
       create: runCreate,
     },
     message: {
+      findFirst: vi.fn(async (_args: unknown) => ({ id: "reply-1" }) as { id: string } | null),
       findUnique: vi.fn(async (_args: unknown) => existing ?? null),
       create: messageCreate,
     },
@@ -59,6 +64,21 @@ function harness(
   };
   const prisma = {
     $transaction: vi.fn(async (callback: (value: typeof tx) => Promise<unknown>) => callback(tx)),
+    chatGroupMember: {
+      findMany: vi.fn(async () =>
+        ["bot-a", "bot-b", "bot-c"].map((id) => ({ bot: { id, name: id.toUpperCase() } })),
+      ),
+    },
+    // What the run itself posted: its handoffs, for the after-reply wake.
+    message: {
+      findMany: vi.fn(async (_args: unknown) => [] as unknown[]),
+      findFirst: vi.fn(async (_args: unknown) => null as unknown),
+    },
+    // The message the run answers, whose mentions a reply only copies.
+    run: {
+      findUnique: vi.fn(async (_args: unknown) => null as unknown),
+      count: vi.fn(async (_args: unknown) => 0),
+    },
   } as unknown as PrismaClient;
   return {
     deps: {
@@ -254,6 +274,119 @@ describe("group handoff ownership", () => {
         message: "Continue",
       }),
     ).resolves.toEqual({ error: "cannot verify the group handoff chain" });
+    expect(runCreate).not.toHaveBeenCalled();
+  });
+});
+
+describe("a group reply that addresses members", () => {
+  const reply = (text: string) => ({ messageId: "reply-1", bubbles: [text] });
+
+  it("hands each named member the next stage once the reply is posted", async () => {
+    const { deps, messageCreate, runCreate, tx } = harness([
+      { kind: "text", text: "user request" },
+    ]);
+
+    await expect(
+      handoffToAddressedMembers(
+        deps as never,
+        run,
+        "group-1",
+        reply("Draft above.\n\n@BOT-B, review it. @BOT-C, check the facts."),
+      ),
+    ).resolves.toMatchObject([
+      { ok: true, botId: "bot-b" },
+      { ok: true, botId: "bot-c" },
+    ]);
+    expect(tx.run.findFirst).toHaveBeenCalledWith(
+      expect.objectContaining({ where: expect.objectContaining({ status: "completed" }) }),
+    );
+    expect(runCreate).toHaveBeenCalledTimes(2);
+    expect(messageCreate).toHaveBeenCalledWith(
+      expect.objectContaining({
+        data: expect.objectContaining({
+          clientNonce: "group-handoff:run-a:bot-c",
+          blocks: [
+            expect.objectContaining({
+              kind: "handoff",
+              toBotId: "bot-c",
+              text: expect.stringContaining("@BOT-B, review it. @BOT-C, check the facts."),
+            }),
+          ],
+        }),
+      }),
+    );
+  });
+
+  it("wakes the others its handoff names, but not the member it handed to or itself", async () => {
+    const { deps, runCreate } = harness([{ kind: "text", text: "user request" }]);
+    (deps.prisma.message.findMany as ReturnType<typeof vi.fn>).mockResolvedValue([
+      {
+        id: "handoff-1",
+        blocks: [
+          {
+            kind: "handoff",
+            fromBotId: "bot-a",
+            toBotId: "bot-b",
+            text: "@BOT-B @BOT-C @BOT-A: go.",
+          },
+        ],
+      },
+    ]);
+
+    await expect(
+      handoffToAddressedMembers(deps as never, run, "group-1", { bubbles: [] }),
+    ).resolves.toMatchObject([{ ok: true, botId: "bot-c" }]);
+    expect(runCreate).toHaveBeenCalledTimes(1);
+  });
+
+  it("wakes nobody for mentions copied from the message it answers", async () => {
+    const { deps, runCreate } = harness([{ kind: "text", text: "user request" }]);
+    (deps.prisma.run.findUnique as ReturnType<typeof vi.fn>).mockResolvedValue({
+      task: { prompt: "@BOT-C turn the sources into a draft." },
+      sourceMessage: {
+        id: "handoff-0",
+        blocks: [
+          {
+            kind: "handoff",
+            fromBotId: "bot-c",
+            toBotId: "bot-a",
+            text: "@BOT-A\n\n@BOT-C turn the sources into a draft.",
+          },
+        ],
+      },
+    });
+
+    await expect(
+      handoffToAddressedMembers(
+        deps as never,
+        run,
+        "group-1",
+        reply("Done. I handled: @BOT-C turn the sources into a draft."),
+      ),
+    ).resolves.toEqual([]);
+    expect(runCreate).not.toHaveBeenCalled();
+  });
+
+  it("stops once the group turn has started its most bot turns", async () => {
+    const { deps, runCreate } = harness([{ kind: "text", text: "user request" }]);
+    (deps.prisma.run.count as ReturnType<typeof vi.fn>).mockResolvedValue(BOT_MESSAGE_MAX_HOPS - 1);
+
+    await expect(
+      handoffToAddressedMembers(deps as never, run, "group-1", reply("@BOT-B and @BOT-C, go.")),
+    ).resolves.toMatchObject([
+      { ok: true, botId: "bot-b" },
+      { error: "this group turn has started its most bot turns" },
+    ]);
+    expect(runCreate).toHaveBeenCalledTimes(1);
+  });
+
+  it("starts nothing once the reply has been cleared from the chat", async () => {
+    const { deps, runCreate, tx } = harness([{ kind: "text", text: "user request" }]);
+    tx.message.findFirst.mockResolvedValue(null);
+
+    await expect(
+      handoffToAddressedMembers(deps as never, run, "group-1", reply("@BOT-B, review it.")),
+    ).resolves.toEqual([{ error: "the reply is no longer in the chat" }]);
     expect(runCreate).not.toHaveBeenCalled();
   });
 });
