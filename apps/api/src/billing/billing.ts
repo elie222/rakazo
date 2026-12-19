@@ -185,10 +185,11 @@ export function createBillingService(deps: {
   );
 
   // A member refreshing the provider snapshot need not be the owner who made the purchase.
+  function asSystemClient<T>(work: () => Promise<T>): Promise<T> {
+    return runWithLogContext({ "client.os": undefined, "client.app_version": undefined }, work);
+  }
   function pull(customerId: string): Promise<void> {
-    return runWithLogContext({ "client.os": undefined, "client.app_version": undefined }, () =>
-      pullSnapshot(customerId),
-    );
+    return asSystemClient(() => pullSnapshot(customerId));
   }
 
   async function syncSnapshot(
@@ -960,8 +961,8 @@ export function createBillingService(deps: {
     async syncForActor(actor) {
       const { organizationId } = await organization(actor);
       const account = await billingAccountForOrganization(prisma, organizationId);
-      if (account?.storePurchaseToken)
-        await storeBilling.syncStorePurchase(account.storePurchaseToken);
+      const token = account?.storePurchaseToken;
+      if (token) await asSystemClient(() => storeBilling.syncStorePurchase(token));
       else if (account) await sync(account.customerId);
     },
 
