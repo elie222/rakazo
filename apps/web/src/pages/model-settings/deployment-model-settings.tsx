@@ -51,7 +51,7 @@ export function DeploymentModelSettings() {
           : { provider: null },
       ),
     // What members run without their own model is part of every model read and of the account.
-    stale: [queries.models.key(), queries.me.key()],
+    stale: [queries.models.key(), queries.me.key(), queries.cloudAccounts.key()],
     onSaved: () => {
       setEdited(null);
       toast.success(t`Saved`);

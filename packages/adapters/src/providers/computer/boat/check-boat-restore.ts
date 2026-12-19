@@ -2,23 +2,28 @@
 import assert from "node:assert/strict";
 import { createHash, randomBytes } from "node:crypto";
 import { createReadStream } from "node:fs";
-import { mkdir, mkdtemp, open, readFile, rm, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, open, readFile, rm, stat, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { WorkspaceTooLargeError } from "@rakazo/adapter-kit";
+import { openArtifact, sealArtifact } from "@rakazo/db";
 import {
   checkpointComputerWorkspace,
   restoreComputerWorkspace,
 } from "../../../computers/computer-workspace.js";
 import { LocalAgentHomeStore } from "../../../storage/home.js";
+import { packHome, unpackHome } from "../../../storage/home-archive.js";
+import { compressHome, decodeHome } from "../../../storage/home-blocks.js";
 import { BoatSandboxProvider } from "./boat-sandbox.js";
 
 const apiKey = process.env.BOAT_API_KEY?.trim();
 if (!apiKey) throw new Error("Set BOAT_API_KEY to a disposable test account's key");
-const large = process.argv.includes("--large");
+const aboveLimit = process.argv.includes("--above-limit");
+const large = !aboveLimit && process.argv.includes("--large");
 const provider = new BoatSandboxProvider({ apiKey });
 const root = await mkdtemp(path.join(tmpdir(), "boat-restore-"));
-const store = new LocalAgentHomeStore(root);
+const limits = aboveLimit ? { maxBytes: 6 * 1024 ** 3, maxFiles: 100_000 } : undefined;
+const store = new LocalAgentHomeStore(root, limits);
 const botId = "restore-test";
 const homePath = store.pathFor(botId);
 const context = {
@@ -43,22 +48,36 @@ try {
   const payload = await open(path.join(homePath, "payload"), "wx");
   const expected = createHash("sha256");
   try {
-    for (let i = 0; i < (large ? 132 : 2); i++) {
-      const chunk = randomBytes(16 * 1024 * 1024);
+    const randomChunks = large ? 132 : 2;
+    const zeros = Buffer.alloc(16 * 1024 ** 2);
+    for (let i = 0; i < randomChunks + (aboveLimit ? 320 : 0); i++) {
+      const chunk = i < randomChunks ? randomBytes(zeros.length) : zeros;
       expected.update(chunk);
       await payload.writeFile(chunk);
     }
   } finally {
     await payload.close();
   }
+  if (aboveLimit) {
+    const key = { id: botId, spaceId: botId, version: 1, key: randomBytes(32) };
+    const archive = path.join(root, "checkpoint");
+    const blocks = compressHome(packHome(homePath, undefined, limits));
+    await writeFile(archive, sealArtifact(key, botId, blocks), { signal: context.signal });
+    const cold = store.pathFor("cold");
+    await mkdir(cold);
+    const source = openArtifact(async () => key, botId, createReadStream(archive));
+    await unpackHome(decodeHome(source, context.signal), cold, undefined, context.signal);
+    process.stdout.write(`compressed checkpoint verified at ${(await stat(archive)).size} bytes\n`);
+  }
+  const restoreId = aboveLimit ? "cold" : botId;
   const guest = await provider.provision({ botId, homePath }, context);
   try {
     await provider.prepare(guest, context);
     for (const pass of ["full", "incremental"]) {
       const ref = pass === "full" ? guest : { ...guest, fresh: false };
-      await writeFile(path.join(homePath, "marker"), pass);
+      await writeFile(path.join(store.pathFor(restoreId), "marker"), pass);
       const start = performance.now();
-      await restoreComputerWorkspace(store, provider, botId, ref, context);
+      await restoreComputerWorkspace(store, provider, restoreId, ref, context);
       assert.equal(new TextDecoder().decode(await provider.readFile(ref, "marker", context)), pass);
       process.stdout.write(`${pass} verified in ${Math.round(performance.now() - start)} ms\n`);
     }
@@ -94,6 +113,11 @@ try {
     for await (const chunk of createReadStream(path.join(saved, "payload"))) actual.update(chunk);
     assert.equal(actual.digest("hex"), expected.digest("hex"));
     assert.equal(await readFile(path.join(saved, "marker"), "utf8"), "incremental");
+    if (aboveLimit) {
+      for (let i = 0; i < 100; i++) {
+        assert.equal(await readFile(path.join(saved, "0", String(i)), "utf8"), String(i));
+      }
+    }
     process.stdout.write(`checkpoint verified in ${Math.round(performance.now() - start)} ms\n`);
     await assert.rejects(
       checkpointComputerWorkspace(store, provider, backup, resumed, context, undefined, {
