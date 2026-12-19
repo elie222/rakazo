@@ -200,7 +200,21 @@ describePostgres("Team Computer takeover recovery (PostgreSQL)", () => {
           providerRef: first.providerRef,
           restorePending: true,
         });
-        const { homeRevisionAt: savedAt } = await row();
+        const { homeRevisionAt: savedAt, restoreRetryAt } = await row();
+        // A setup failure never started a restore. An explicit update clears the cooldown itself.
+        if (next !== "unprepared" && next !== "update") {
+          expect(restoreRetryAt?.getTime()).toBeGreaterThan(Date.now());
+          if (next === "start") {
+            await expect(provisionComputer(deps, computerId, context)).rejects.toBeInstanceOf(
+              ComputerBusyError,
+            );
+          }
+          // Simulate expiry without sleeping. Keep the timestamp so a second failure backs off.
+          await prisma.computer.update({
+            where: { id: computerId },
+            data: { restoreRetryAt: new Date(0) },
+          });
+        }
 
         const expected = ["a.txt", "b.txt"];
         if (next === "start") {
@@ -225,6 +239,9 @@ describePostgres("Team Computer takeover recovery (PostgreSQL)", () => {
           failRestore();
           await expect(provisionComputer(deps, computerId, context)).rejects.toThrow();
           expect(await row()).toMatchObject({ state: "error", restorePending: true });
+          expect((await row()).restoreRetryAt?.getTime()).toBeGreaterThan(
+            Date.now() + 5 * 60 * 60_000,
+          );
           // Idle sleep stops an abandoned claim on it without saving.
           await prisma.computer.update({
             where: { id: computerId },
@@ -261,6 +278,7 @@ describePostgres("Team Computer takeover recovery (PostgreSQL)", () => {
         }
         const replacement = await replaceComputer(deps, computerId, "update", context);
         expect(await homeFiles()).toEqual(expected);
+        expect((await row()).restoreRetryAt).toBeNull();
         if (next === "update") expect((await row()).homeRevisionAt).toEqual(savedAt);
         expect([...sandbox.boxes.get(replacement.id)!.files.keys()].sort()).toEqual(expected);
       } finally {
