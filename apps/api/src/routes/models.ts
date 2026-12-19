@@ -354,7 +354,7 @@ export function modelsRoutes(ctx: RouterContext) {
           );
           return saved;
         } catch (error) {
-          record(input.provider, { name: "model_connect_failed", error });
+          await record(input.provider, { name: "model_connect_failed", error });
           throw error;
         }
       }),
@@ -510,8 +510,8 @@ export function modelsRoutes(ctx: RouterContext) {
             );
             return started;
           })
-          .catch((error: unknown) => {
-            record(input.provider, { name: "model_connect_failed", error });
+          .catch(async (error: unknown) => {
+            await record(input.provider, { name: "model_connect_failed", error });
             // The provider's sign-in service is down or overloaded; the user tries again later.
             if (isTransientModelError(error) || isSignInRetryRequest(error)) {
               getLogger().warn("rpc models/beginOAuth provider unavailable", {

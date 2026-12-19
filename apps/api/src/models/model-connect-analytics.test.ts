@@ -112,11 +112,11 @@ describe("model connect analytics", () => {
   });
 
   it("reduces a failed try to its kind and keeps the key out", async () => {
-    const { deps, capture } = measuredDeps();
-    modelSetup.mockResolvedValue({ needsModel: true });
+    const { deps, capture, updateMany } = measuredDeps();
+    modelSetup.mockResolvedValue({ starterCredits: true });
 
-    const started = await startModelConnect(deps, actor, "api_key", "openai", {});
-    started.record("openai", {
+    const started = await startModelConnect(deps, actor, "api_key", "openai", { surface: "web" });
+    await started.record("openai", {
       name: "model_connect_failed",
       error: new Error(`${MODEL_KEY_REJECTED_ERROR} sk-private`),
     });
@@ -127,8 +127,25 @@ describe("model connect analytics", () => {
       provider: "openai",
       attempt: 1,
       errorKind: "other",
+      surface: "web",
     });
-    expect(JSON.stringify(capture.mock.calls)).not.toContain("sk-private");
+    expect(updateMany).toHaveBeenCalledWith({
+      where: { id: actor.userId, modelConnectStarts: 1 },
+      data: {
+        starterCreditRecovery: {
+          step: "failed",
+          failedAt: expect.any(Number),
+          failure: {
+            method: "api_key",
+            provider: "openai",
+            attempt: 1,
+            errorKind: "other",
+            surface: "web",
+          },
+        },
+      },
+    });
+    expect(JSON.stringify([capture.mock.calls, updateMany.mock.calls])).not.toContain("sk-private");
   });
 
   it("records a sign-in's outcome by how it began, not by what its person has since", () => {

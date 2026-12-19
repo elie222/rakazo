@@ -16,6 +16,7 @@ import {
   OPENAI_COMPATIBLE_PROVIDER_ID,
 } from "@rakazo/contracts";
 import { normalizeRunError } from "@rakazo/core";
+import { Prisma, rememberStarterCreditFailure } from "@rakazo/db";
 import { bestEffort } from "@rakazo/logging";
 import type { RouterDeps } from "../router.js";
 import { modelSetup } from "../routes/shared.js";
@@ -33,7 +34,10 @@ type ModelConnectTry = { surface?: AnalyticsSurface; attempt?: number };
 /** The app a try began in, as its client reports it. */
 export type ModelConnectClient = { surface?: AnalyticsSurface; appVersion?: string };
 
-type ModelConnectRecorder = (provider: string | undefined, outcome: ModelConnectOutcome) => void;
+type ModelConnectRecorder = (
+  provider: string | undefined,
+  outcome: ModelConnectOutcome,
+) => void | Promise<void>;
 
 function readSetup(deps: RouterDeps, actor: Actor) {
   return bestEffort("model connect measurement", modelSetup(deps, actor));
@@ -44,12 +48,25 @@ function recorder(
   userId: string,
   method: ConnectMethod,
   attempted: ModelConnectTry,
+  starter?: RouterDeps["prisma"],
 ): ModelConnectRecorder {
   return (provider, outcome) => {
     const properties = { ...modelConnectProperties(provider, method), ...attempted };
     if (outcome.name === "model_connect_failed") {
       const errorKind = modelConnectErrorKind(outcome.error);
       analytics.capture(userId, { name: outcome.name, ...properties, errorKind });
+      const { attempt, surface } = attempted;
+      if (starter && attempt && surface) {
+        return bestEffort(
+          "remember starter credit failure",
+          rememberStarterCreditFailure(starter, userId, {
+            ...properties,
+            attempt,
+            surface,
+            errorKind,
+          }),
+        );
+      }
     } else analytics.capture(userId, { ...outcome, ...properties });
   };
 }
@@ -88,7 +105,11 @@ export async function startModelConnect(
     deps.prisma.user.update({
       where: { id: actor.userId },
       // A newer try replaces a credits choice still waiting for its purchase.
-      data: { modelConnectStarts: { increment: 1 }, pendingCreditsConnect: null },
+      data: {
+        modelConnectStarts: { increment: 1 },
+        pendingCreditsConnect: null,
+        starterCreditRecovery: Prisma.DbNull,
+      },
       select: { modelConnectStarts: true },
     }),
   );
@@ -96,7 +117,13 @@ export async function startModelConnect(
   if (!counted) return { record: () => {} };
   const attempt = counted.modelConnectStarts;
   const tried = { ...(surface ? { surface } : {}), attempt };
-  const record = recorder(analytics, actor.userId, method, tried);
+  const record = recorder(
+    analytics,
+    actor.userId,
+    method,
+    tried,
+    setup.starterCredits ? deps.prisma : undefined,
+  );
   record(provider, { name: "model_connect_started", ...(appVersion ? { appVersion } : {}) });
   return { record, measure: tried };
 }
