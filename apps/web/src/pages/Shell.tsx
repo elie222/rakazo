@@ -811,6 +811,8 @@ function SpaceShell({ inbox }: { inbox: ReturnType<typeof useInboxNavigation> })
           <NewBotPrompt onCreate={() => dialogs.setCreateBotOpen(true)} />
         ) : (
           <Transcript
+            mentionTargets={composerMentionTargets}
+            agentSkills={agentSkills}
             key={activeSnapshot?.threadId}
             meId={userId}
             scrollRef={thread.messageScroll}

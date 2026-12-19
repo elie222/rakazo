@@ -15,7 +15,6 @@ import {
   updateComposerMentionBindings,
 } from "@rakazo/core";
 import { Button } from "@rakazo/ui-web";
-import { Box } from "lucide-react";
 import type { ClipboardEvent, ComponentProps, ReactNode, RefObject } from "react";
 import {
   memo,
@@ -55,7 +54,7 @@ import type { PendingAttachment } from "../chat/chat-shared";
 import { previewMessageText } from "../chat/chat-shared";
 import { isApplePlatform, isEditableTarget, primaryModifier } from "../shell-shortcuts";
 import { ComposerError } from "./composer-error";
-import { ComposerChip, ComposerMentionHighlights } from "./composer-mentions";
+import { ComposerMentionHighlights, SkillChip } from "./composer-mentions";
 import {
   ComposerActions,
   ComposerAttach,
@@ -77,7 +76,6 @@ import { useComposerTriggers } from "./use-composer-triggers";
 export const LARGE_PASTE_THRESHOLD = 4_000;
 
 const ATTACHMENT_ACCEPT = attachmentPickerAccept(navigator.userAgent);
-const COMPOSER_TEXT = "rk-scroll whitespace-pre-wrap break-words px-0.5 py-0.5 text-body-lg";
 const ComposerBody = memo(function Composer({
   artifactTarget,
   activeName,
@@ -195,6 +193,7 @@ const ComposerBody = memo(function Composer({
   } | null>(null);
   const draft = composition.text;
   const mentionBindings = composition.bindings;
+  const fieldText = "rk-scroll whitespace-pre-wrap break-words py-0.5 text-body-lg";
   const compositionRef = useRef(composition);
   compositionRef.current = composition;
   const selectedMentions = useMemo(
@@ -646,7 +645,7 @@ const ComposerBody = memo(function Composer({
     setReplyAnnouncement(t`Reply cancelled`);
     textareaRef.current?.focus();
   };
-
+  const surface = docked ? "bg-card" : point ? "bg-popover" : "bg-background dark:bg-card";
   return (
     <fieldset
       ref={setFieldset}
@@ -762,7 +761,7 @@ const ComposerBody = memo(function Composer({
         className={`grid content-end items-center rounded-[26px] border pe-2.5 ps-3 transition-colors data-[expanded=true]:rounded-[18px] [&_button:disabled]:pointer-events-auto ${
           point === "pill"
             ? "point-pill border-transparent bg-transparent"
-            : `border-border focus-within:border-input ${docked ? "bg-card" : point ? "bg-popover" : "bg-background dark:bg-card"}`
+            : `border-border focus-within:border-input ${surface}`
         } ${grid.bar}`}
       >
         <input
@@ -786,14 +785,9 @@ const ComposerBody = memo(function Composer({
           className={`flex min-w-0 flex-wrap items-end gap-1.5 ${grid.field}`}
         >
           {selectedSkills.map((selectedSkill) => (
-            <ComposerChip
+            <SkillChip
               key={selectedSkill.id}
-              data-testid="skill-chip"
-              icon={
-                <Box size={13} strokeWidth={1.7} className="shrink-0 text-muted-foreground/70" />
-              }
-              label={selectedSkill.name}
-              removeLabel={t`Remove skill ${selectedSkill.name}`}
+              name={selectedSkill.name}
               onRemove={() => removeSkill(selectedSkill)}
             />
           ))}
@@ -930,14 +924,15 @@ const ComposerBody = memo(function Composer({
               autoComplete="off"
               dir="auto"
               rows={1}
-              className={`${COMPOSER_TEXT} block max-h-25 min-h-[24px] w-full resize-none overflow-y-auto bg-transparent caret-foreground outline-none placeholder:text-muted-foreground selection:bg-ring/30 disabled:opacity-40 forced-colors:text-[CanvasText] ${imeComposing ? "text-foreground" : "text-transparent selection:text-transparent"}`}
+              className={`${fieldText} px-0.5 block max-h-25 min-h-[24px] w-full resize-none overflow-y-auto bg-transparent caret-foreground outline-none placeholder:text-muted-foreground selection:bg-ring/30 disabled:opacity-40 forced-colors:text-[CanvasText] ${imeComposing ? "text-foreground" : "text-transparent selection:text-transparent"}`}
             />
             <ComposerMentionHighlights
               ref={mirrorRef}
               text={draft}
               bindings={mentionBindings}
               targets={mentionTargets ?? []}
-              className={`${COMPOSER_TEXT} pointer-events-none absolute inset-0 overflow-y-hidden text-foreground [unicode-bidi:plaintext] forced-colors:hidden ${disabled ? "opacity-40" : ""} ${imeComposing ? "invisible" : ""}`}
+              mask={imeComposing ? surface : undefined}
+              className={`${fieldText} -mx-1.5 px-2 pointer-events-none absolute inset-0 overflow-y-hidden [unicode-bidi:plaintext] forced-colors:hidden ${disabled ? "opacity-40" : ""} ${imeComposing ? "text-transparent *:text-foreground" : "text-foreground"}`}
             />
           </div>
         </div>
