@@ -469,10 +469,12 @@ function parseDirectNodeTestScript(
   };
 }
 
-async function inspectAuthorizedChecksAtCommit(repoPath: string, commit: string) {
+export async function detectAuthorizedChecksAtCommit(
+  repoPath: string,
+  commit: string,
+  savedChecks: readonly ProjectCheckCommand[] = [],
+): Promise<ProjectCheckCommand[]> {
   const authorizedChecks: ProjectCheckCommand[] = [{ ...BUILTIN_PATCH_WHITESPACE_CHECK }];
-  const legacyOversizedPnpmLockChecks: ProjectCheckCommand[] = [];
-  const catalog = { authorizedChecks, legacyOversizedPnpmLockChecks };
   const sizes = new Map<string, number>();
   let scripts: Record<string, unknown>;
   try {
@@ -493,7 +495,7 @@ async function inspectAuthorizedChecksAtCommit(repoPath: string, commit: string)
       if (match) sizes.set(match[2]!, Number(match[1]));
     }
     const packageSize = sizes.get("package.json");
-    if (!packageSize || packageSize > MAX_REGULAR_BLOB_BYTES) return catalog;
+    if (!packageSize || packageSize > MAX_REGULAR_BLOB_BYTES) return authorizedChecks;
     const { stdout } = await execFileAsync(
       "git",
       safeGitArgs(repoPath, ["show", `${safeCommit}:package.json`]),
@@ -501,7 +503,7 @@ async function inspectAuthorizedChecksAtCommit(repoPath: string, commit: string)
     );
     scripts = JSON.parse(stdout)?.scripts ?? {};
   } catch {
-    return catalog;
+    return authorizedChecks;
   }
   const lockSize = sizes.get("pnpm-lock.yaml");
   const packageRunner = lockSize === undefined ? "npm" : "pnpm";
@@ -515,18 +517,14 @@ async function inspectAuthorizedChecksAtCommit(repoPath: string, commit: string)
       const check = { name: scriptName, command: packageRunner, args: ["run", scriptName] };
       authorizedChecks.push(check);
       if (lockSize !== undefined && lockSize > MAX_REGULAR_BLOB_BYTES) {
-        legacyOversizedPnpmLockChecks.push({ ...check, command: "npm" });
+        // Older releases read the lockfile into a 1 MiB buffer and saved npm on overflow.
+        const legacy = { ...check, command: "npm" };
+        if (savedChecks.some((saved) => checkCommandsEqual(saved, legacy))) {
+          authorizedChecks.push(legacy);
+        }
       }
     }
   }
-  return catalog;
-}
-
-export async function detectAuthorizedChecksAtCommit(
-  repoPath: string,
-  commit: string,
-): Promise<ProjectCheckCommand[]> {
-  const { authorizedChecks } = await inspectAuthorizedChecksAtCommit(repoPath, commit);
   return authorizedChecks;
 }
 
@@ -535,11 +533,7 @@ export async function resolveSavedProjectCheckAtCommit(
   commit: string,
   savedCheck: ProjectCheckCommand,
 ): Promise<ProjectCheckCommand> {
-  const { authorizedChecks, legacyOversizedPnpmLockChecks } = await inspectAuthorizedChecksAtCommit(
-    repoPath,
-    commit,
-  );
-  const allowedChecks = [...authorizedChecks, ...legacyOversizedPnpmLockChecks];
+  const allowedChecks = await detectAuthorizedChecksAtCommit(repoPath, commit, [savedCheck]);
   const [trustedCheck] = resolveAuthorizedProjectChecks(allowedChecks, [savedCheck]);
   return trustedCheck!;
 }

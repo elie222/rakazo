@@ -45,12 +45,18 @@ function hasLocalDockerImage(image: string): boolean {
       timeout: 5_000,
     });
     return true;
-  } catch {
+  } catch (cause) {
+    if (process.env.REQUIRE_WORKSPACE_CHECK_DOCKER === "1") {
+      throw new Error(`Required local Docker image ${image} is unavailable`, { cause });
+    }
     return false;
   }
 }
 
-const gitAuthorEnv = {
+const gitEnv = {
+  PATH: process.env.PATH,
+  GIT_CONFIG_GLOBAL: "/dev/null",
+  GIT_CONFIG_NOSYSTEM: "1",
   GIT_AUTHOR_NAME: "Workspace Test",
   GIT_AUTHOR_EMAIL: "workspace@example.test",
   GIT_COMMITTER_NAME: "Workspace Test",
@@ -81,12 +87,12 @@ function createTempRepo(parentDir: string, name: string) {
     `import assert from "node:assert/strict";\nimport { test } from "node:test";\nimport { formatSize } from "./formatter.mjs";\ntest("formats bytes", () => {\n  assert.equal(formatSize(512), "512 B");\n});\n`,
     "utf8",
   );
-  const gitEnv = { ...process.env, ...gitAuthorEnv };
   execFileSync("git", ["init", "-b", "main"], { cwd: repoPath, env: gitEnv });
   execFileSync("git", ["add", "."], { cwd: repoPath, env: gitEnv });
   execFileSync("git", ["commit", "-m", "initial commit"], { cwd: repoPath, env: gitEnv });
   const head = execFileSync("git", ["rev-parse", "HEAD"], {
     cwd: repoPath,
+    env: gitEnv,
     encoding: "utf8",
   }).trim();
   return { repoPath, head };
@@ -320,6 +326,37 @@ describePostgres(
         });
       return wrap(raw);
     }
+
+    it("round-trips an existing oversized-lockfile npm check without authorizing a new one", async () => {
+      const { ownerActor } = await seedSpaceAndBot();
+      const { repoPath } = createTempRepo(rootTmp, "legacy-check");
+      writeFileSync(path.join(repoPath, "pnpm-lock.yaml"), "x".repeat(1024 * 1024 + 1));
+      writeFileSync(
+        path.join(repoPath, "package.json"),
+        JSON.stringify({ scripts: { lint: "biome check ." } }),
+      );
+      const options = { cwd: repoPath, env: gitEnv };
+      execFileSync("git", ["add", "package.json", "pnpm-lock.yaml"], options);
+      execFileSync("git", ["commit", "-qm", "add pnpm"], options);
+      const client = makeClient(ownerActor, { workspaceRoots: [repoPath] });
+      const [repository] = (await client.devWorkspace.capabilities()).authorizedRepositories;
+      const project = await client.devWorkspace.projects.create({
+        name: "Legacy checks",
+        repositoryKey: repository!.repositoryKey,
+      });
+      const checkCommands = [{ name: "lint", command: "npm", args: ["run", "lint"] }];
+      const update = { projectId: project.id, checkCommands };
+      await expect(client.devWorkspace.projects.update(update)).rejects.toThrow();
+      await system.devProject.update({ where: { id: project.id }, data: { checkCommands } });
+      expect((await client.devWorkspace.projects.update(update)).checkCommands).toEqual(
+        checkCommands,
+      );
+      await client.devWorkspace.projects.update({
+        projectId: project.id,
+        checkCommands: project.checkCommands,
+      });
+      await expect(client.devWorkspace.projects.update(update)).rejects.toThrow();
+    });
 
     it("reuses the stored task and its original message on retries from the same owner", async () => {
       const { ownerActor, bot } = await seedSpaceAndBot();
@@ -940,10 +977,10 @@ describePostgres(
         candidateId: candidate1.id,
       });
       const freshClone = path.join(rootTmp, "fresh-clone");
-      execFileSync("git", ["clone", repoPath, freshClone]);
+      execFileSync("git", ["clone", repoPath, freshClone], { env: gitEnv });
       const patchPath = path.join(rootTmp, exported.filename);
       writeFileSync(patchPath, exported.patchText, "utf8");
-      execFileSync("git", ["apply", "--check", patchPath], { cwd: freshClone });
+      execFileSync("git", ["apply", "--check", patchPath], { cwd: freshClone, env: gitEnv });
 
       const candidate2 = await ownerClient.devWorkspace.workspace.applyEdit({
         taskId: taskA.id,
@@ -1133,11 +1170,11 @@ describePostgres(
       expect(project.defaultBaseCommit).toBe(commitV1);
 
       writeFileSync(path.join(regRepoPath, "src/later.mjs"), "export const v2 = true;\n", "utf8");
-      const gitEnv = { ...process.env, ...gitAuthorEnv };
       execFileSync("git", ["add", "src/later.mjs"], { cwd: regRepoPath, env: gitEnv });
       execFileSync("git", ["commit", "-m", "advance main"], { cwd: regRepoPath, env: gitEnv });
       const commitV2 = execFileSync("git", ["rev-parse", "HEAD"], {
         cwd: regRepoPath,
+        env: gitEnv,
         encoding: "utf8",
       }).trim();
       expect(commitV2).not.toBe(commitV1);

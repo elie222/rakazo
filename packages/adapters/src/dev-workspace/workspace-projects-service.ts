@@ -18,6 +18,7 @@ import {
   assertAuthorizedDevTask,
   assertSpaceWorkspaceAccess,
   mapProject,
+  parseProjectCheckCommands,
   parseProjectPreferences,
 } from "./workspace-service-shared.js";
 
@@ -183,6 +184,9 @@ export async function updateDevProject(
     const authorizedChecks = await detectAuthorizedChecksAtCommit(
       repo.canonicalPath,
       nextBaseCommit,
+      nextBaseCommit === existing.defaultBaseCommit
+        ? parseProjectCheckCommands(existing.id, existing.checkCommands)
+        : [],
     );
     nextChecks = resolveAuthorizedProjectChecks(authorizedChecks, input.checkCommands);
   }

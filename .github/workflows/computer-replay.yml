@@ -4,6 +4,7 @@ on:
   pull_request:
     paths:
       - .github/workflows/computer-replay.yml
+      - apps/api/src/routes/dev-workspace.postgres.test.ts
       - biome.jsonc
       - package.json
       - scripts/biome/**
@@ -35,6 +36,7 @@ jobs:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
         with:
           persist-credentials: false
+      - uses: ./.github/actions/start-postgres
       - uses: ./.github/actions/setup-workspace
       - run: pnpm db:generate
         env:
@@ -46,4 +48,10 @@ jobs:
         env:
           REQUIRE_WORKSPACE_CHECK_DOCKER: "1"
         run: pnpm exec vitest run packages/adapters/src/dev-workspace/workspace-checks.test.ts
+      - name: Verify isolated checks through Projects RPC
+        env:
+          REQUIRE_WORKSPACE_CHECK_DOCKER: "1"
+        run: |
+          bash .github/actions/start-postgres/wait.sh
+          pnpm test:integration --spec=dev-workspace.postgres.test.ts
       - run: pnpm test:computer-replay
