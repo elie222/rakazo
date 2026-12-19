@@ -42,17 +42,17 @@ import {
   ACCOUNT_IMPORT_LIMITS,
   AccountImportError,
   invalidEntry,
+  missingRecord,
+  outOfOrder,
   parseExecutables,
   parseManifest,
   RecordDecoder,
   readArchive,
   unreadable,
 } from "./account-import-archive.js";
+import { ImportedTicketFields } from "./account-import-ticket-fields.js";
 
 const MESSAGE_BATCH_SIZE = 500;
-
-const outOfOrder = () => new AccountImportError("The export's files are out of order.");
-const missingRecord = () => new AccountImportError("The export refers to a missing record.");
 
 export type AccountImportDeps = SpaceDeletionDeps & { maxArtifactBytes: number };
 
@@ -130,6 +130,7 @@ class SpaceImport {
   readonly receivedHomeFiles = new Set<string>();
   boardId: string | null = null;
   maxTicketNumber = 0;
+  readonly ticketFields = new ImportedTicketFields();
   recordsDone = false;
   executablesDone = false;
   messages: WriteStream | null = null;
@@ -715,6 +716,8 @@ class AccountImporter implements ArchiveSink {
           },
         });
         return;
+      case "ticket_field":
+        return space.ticketFields.write(prisma, record, newId(), space.boardId, spaceId);
       case "ticket": {
         if (!space.boardId) throw missingRecord();
         space.maxTicketNumber = Math.max(space.maxTicketNumber, record.number);
@@ -735,6 +738,7 @@ class AccountImporter implements ArchiveSink {
             updatedAt: new Date(record.updatedAt),
             completedAt: date(record.completedAt),
             archivedAt: date(record.archivedAt ?? null),
+            fieldValues: { createMany: { data: space.ticketFields.values(record, spaceId) } },
           },
         });
         return;
