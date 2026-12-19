@@ -115,8 +115,8 @@ export function ChatComposerArea({
       toast.error(t`Send a message before starting a side chat.`);
       return false;
     }
-    if (composer.activePendingAttachments.length) {
-      toast.error(t`Open Side chat first to attach files.`);
+    if (composer.activePendingAttachments.length || replyTarget || composer.replyQuotes.length) {
+      toast.error(t`Open Side chat first to attach files or reply.`);
       return false;
     }
     return startSideChat(question, rest[1]);

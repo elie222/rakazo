@@ -579,7 +579,7 @@ export function Thread({ sessionEpoch, userId }: { sessionEpoch: number; userId:
     groupId,
     inGroup,
     readOnly,
-    displayName,
+    displayName: sideThreadId ? t`Side chat` : displayName,
     titleBot,
     titleName,
     groupMembers,

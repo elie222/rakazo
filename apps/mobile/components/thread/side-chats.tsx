@@ -1,7 +1,7 @@
 import { useLingui } from "@lingui/react/macro";
 import { isDurableMessage, newClientId } from "@rakazo/core";
 import { useRouter } from "expo-router";
-import { useMemo } from "react";
+import { useMemo, useRef } from "react";
 import { Alert, Pressable, Text } from "react-native";
 
 import { errorText } from "../../lib/api/user-error";
@@ -50,21 +50,30 @@ export function useSideChats(botId: string | undefined, messages: readonly { id:
       }
     return rows;
   }, [botId, data, router, t, tokens]);
+  const retry = useRef<{ question: string; nonce: string } | null>(null);
   const create = useSave({
     sensitive: true,
     save: async ({ question }: { question: string; onSent?: () => void }, send) => {
-      const { id } = await send("threads/startSideChat", { botId: botId!, messageId: messageId! });
+      const clientNonce =
+        retry.current?.question === question ? retry.current.nonce : newClientId();
+      retry.current = { question, nonce: clientNonce };
+      const { id } = await send("threads/startSideChat", {
+        botId: botId!,
+        messageId: messageId!,
+        clientNonce,
+      });
       if (question)
         await send("threads/send", {
           botId: botId!,
           sideThreadId: id,
           expectedThreadId: id,
           text: question,
-          clientNonce: newClientId(),
+          clientNonce,
         });
       return id;
     },
     onSaved: (id, input) => {
+      retry.current = null;
       input.onSent?.();
       router.push({ pathname: "/thread", params: { botId, sideThreadId: id } });
     },

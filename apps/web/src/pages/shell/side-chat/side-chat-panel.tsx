@@ -3,6 +3,7 @@ import type { Bot } from "@rakazo/contracts";
 import {
   isThreadSnapshotEvent,
   needsThreadSnapshotAfterEvent,
+  reconcileRefreshedThread,
   reduceThreadSnapshot,
   runThreadSubscription,
 } from "@rakazo/core";
@@ -45,7 +46,7 @@ export function SideChatPanel({
   const [jump, setJump] = useState<{ messageId: string; nonce: number } | null>(null);
   const refresh = async () => {
     const next = await rpc.threads.get(target);
-    if (!snapshotRef.current || next.cursor >= snapshotRef.current.cursor) commitSnapshot(next);
+    commitSnapshot(reconcileRefreshedThread(snapshotRef.current, next, null, true).snapshot);
     return next;
   };
   const refreshThreadRef = useRef(refresh);
@@ -97,12 +98,18 @@ export function SideChatPanel({
     clearReadBoundary: () => {},
   });
 
-  async function older() {
+  async function older(until?: string) {
     if (loadingOlder || snapshot?.olderCursor == null) return;
     setLoadingOlder(true);
     try {
-      const page = await rpc.threads.messages({ ...target, before: snapshot.olderCursor });
-      thread.updateSnapshot((prev) => prependThreadMessagePage(prev, page));
+      let before: number | null | undefined = snapshot.olderCursor;
+      do {
+        const page = await rpc.threads.messages({ ...target, before });
+        thread.updateSnapshot((prev) => prependThreadMessagePage(prev, page));
+        if (!until || page.messages.some((message) => message.id === until)) break;
+        if (page.olderCursor == null || page.olderCursor >= before) return;
+        before = page.olderCursor;
+      } while (before != null);
     } catch (error) {
       toast.error(errorText(error, t`Couldn’t load older messages.`));
     } finally {
@@ -134,13 +141,17 @@ export function SideChatPanel({
             unreadAfterSeq={null}
             onMarkUnread={undefined}
             loadingOlder={loadingOlder}
-            onLoadOlder={older}
+            onLoadOlder={() => older()}
             onLoadNewer={undefined}
             onShowLatest={undefined}
             onReply={composer.replyToMessage}
             onQuote={composer.addQuote}
             onQuoteShortcutChange={undefined}
-            onJumpToMessage={(messageId) => setJump({ messageId, nonce: Date.now() })}
+            onJumpToMessage={async (messageId) => {
+              if (!snapshot.messages.some((message) => message.id === messageId))
+                await older(messageId);
+              setJump({ messageId, nonce: Date.now() });
+            }}
             onRefresh={async () => {
               await refresh();
             }}

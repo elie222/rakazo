@@ -238,59 +238,66 @@ export function useThreadRows({
         ? (snap?.activeRuns?.find((run) => run.botId === activityBotId)?.status ??
           (snap?.run?.botId === activityBotId ? snap.run.status : currentBotStatus))
         : undefined;
-      return (
-        <>
-          <MessageRow
-            key={message.id}
-            message={message}
-            separateAnswers={separateAnswers.get(message.id)}
-            actions={rowActions}
-            botId={botId}
-            bubbleBotId={botId ?? snap?.members?.[0]?.botId ?? ""}
-            groupId={groupId}
-            botName={displayName}
-            hideSenderLabel={!options?.enableJump && continuedSenderIds.has(message.id)}
-            showBotSenderName={showBotSenderName}
-            bots={mentionBots}
-            members={snap?.members}
-            readOnly={readOnly}
-            canSkipImage={Boolean(userId && message.author?.id === userId)}
-            onCall={onCall}
-            canAnswer={!readOnly && answerableAskIds.has(message.id)}
-            canDismiss={dismissableAskIds.has(message.id)}
-            highlighted={highlightedMessageId === message.id}
-            separator={separatorIds.has(message.id)}
-            headerAdjacent={threadHeaderFloats() && message.id === visibleMessages[0]?.id}
-            unreadDivider={message.id === unreadDividerId}
-            markedUnread={message.id === markedUnreadMessageId}
-            pinned={pinnedIds?.has(message.id)}
-            authorName={
-              message.role === "user" ? otherAuthor(message.author, userId)?.name : undefined
-            }
-            replyAuthor={replyAuthor}
-            replyFallbackText={parent ? previewMessageText(parent) : undefined}
-            waitingForUser={[...(snap?.activeRuns ?? []), ...(snap?.run ? [snap.run] : [])].some(
-              (run) =>
-                run.id === message.runId &&
-                (run.status === "waiting_input" || run.status === "waiting_takeover"),
-            )}
-            messageReactions={messageReactions}
-            mentions={reactionView.mentions.get(message.id)}
-            peerExchange={exchanges.lines.get(message.id)}
-            activityBotId={activityBotId}
-            activityColor={activityBot?.color}
-            activityAvatarSet={activityBot?.avatarSet}
-            activityStatus={activityStatus}
-            userBubble={userBubble}
-            inGroup={inGroup}
-            columnWidth={columnWidth}
-            enableJump={options?.enableJump ?? false}
-            index={options?.index ?? 0}
-            selecting={selectedIds !== null}
-            selected={selectedIds?.has(message.id) ?? false}
-          />
-          {receipts?.get(message.id)}
-        </>
+      const row = (
+        <MessageRow
+          key={message.id}
+          message={message}
+          separateAnswers={separateAnswers.get(message.id)}
+          actions={rowActions}
+          botId={botId}
+          bubbleBotId={botId ?? snap?.members?.[0]?.botId ?? ""}
+          groupId={groupId}
+          botName={displayName}
+          hideSenderLabel={!options?.enableJump && continuedSenderIds.has(message.id)}
+          showBotSenderName={showBotSenderName}
+          bots={mentionBots}
+          members={snap?.members}
+          readOnly={readOnly}
+          canSkipImage={Boolean(userId && message.author?.id === userId)}
+          onCall={onCall}
+          canAnswer={!readOnly && answerableAskIds.has(message.id)}
+          canDismiss={dismissableAskIds.has(message.id)}
+          highlighted={highlightedMessageId === message.id}
+          separator={separatorIds.has(message.id)}
+          headerAdjacent={threadHeaderFloats() && message.id === visibleMessages[0]?.id}
+          unreadDivider={message.id === unreadDividerId}
+          markedUnread={message.id === markedUnreadMessageId}
+          pinned={pinnedIds?.has(message.id)}
+          authorName={
+            message.role === "user" ? otherAuthor(message.author, userId)?.name : undefined
+          }
+          replyAuthor={replyAuthor}
+          replyFallbackText={parent ? previewMessageText(parent) : undefined}
+          waitingForUser={[...(snap?.activeRuns ?? []), ...(snap?.run ? [snap.run] : [])].some(
+            (run) =>
+              run.id === message.runId &&
+              (run.status === "waiting_input" || run.status === "waiting_takeover"),
+          )}
+          messageReactions={messageReactions}
+          mentions={reactionView.mentions.get(message.id)}
+          peerExchange={exchanges.lines.get(message.id)}
+          activityBotId={activityBotId}
+          activityColor={activityBot?.color}
+          activityAvatarSet={activityBot?.avatarSet}
+          activityStatus={activityStatus}
+          userBubble={userBubble}
+          inGroup={inGroup}
+          columnWidth={columnWidth}
+          enableJump={options?.enableJump ?? false}
+          index={options?.index ?? 0}
+          selecting={selectedIds !== null}
+          selected={selectedIds?.has(message.id) ?? false}
+        />
+      );
+      const links = receipts?.get(message.id);
+      // An inverted list flips sibling rows. Keep the links inside their message row.
+      return links ? (
+        <View key={message.id} collapsable={false}>
+          {row}
+          {links}
+        </View>
+      ) : (
+        row
       );
     },
     [

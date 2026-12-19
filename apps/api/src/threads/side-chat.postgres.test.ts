@@ -3,6 +3,7 @@ import { createRouterClient } from "@orpc/server";
 import type { PrismaClient } from "@rakazo/db";
 import {
   asSystem,
+  clearThread,
   createDb,
   createThreadMessage,
   IsolationError,
@@ -85,7 +86,9 @@ describe.skipIf(!enabled)("side questions (PostgreSQL)", () => {
       env: { webOrigin: "http://localhost:5173", defaultProvider: "fake", defaultModel: "fake" },
     } as unknown as RouterDeps);
     const { threads } = createRouterClient(router, { context: { actor } });
-    const side = await threads.startSideChat({ botId, messageId: before[1]!.id });
+    const start = { botId, messageId: before[1]!.id, clientNonce: randomUUID() };
+    const side = await threads.startSideChat(start);
+    expect(await threads.startSideChat(start)).toEqual(side);
     const target = { botId, sideThreadId: side.id };
     const resolved = await runAsTenant(actor, () => resolveThreadTarget(prisma, actor, target));
     expect(resolved.threadId).toBe(side.id);
@@ -145,7 +148,10 @@ describe.skipIf(!enabled)("side questions (PostgreSQL)", () => {
       system.message.findMany({ where: { threadId }, orderBy: { seq: "asc" } }),
     ).resolves.toEqual(before);
     expect(await system.event.count({ where: { threadId } })).toBe(eventsBefore);
-    await system.message.delete({ where: { id: before[1]!.id } });
+    const cleared = await runAsTenant(actor, () =>
+      clearThread(prisma, { threadId, botId, spaceId }),
+    );
+    expect(cleared.cancelledRunIds).toHaveLength(1);
     expect(await system.thread.findUnique({ where: { id: side.id } })).toBeNull();
     expect(await system.message.count({ where: { threadId: side.id } })).toBe(0);
   });

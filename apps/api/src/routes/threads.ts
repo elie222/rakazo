@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import { ORPCError } from "@orpc/server";
 import { createAdapterContext, runJobKey } from "@rakazo/adapter-kit";
 import {
@@ -277,13 +278,21 @@ export function threadsRoutes(ctx: RouterContext) {
         });
         if (!anchor || !canReadThreadBlocks(anchor.blocks, actor.userId))
           throw new IsolationError();
-        return deps.prisma.thread.create({
-          data: {
-            spaceId: actor.spaceId,
-            userId: actor.userId,
-            memberUserId: actor.userId,
-            sideChatOfMessageId: anchor.id,
-          },
+        const data = {
+          spaceId: actor.spaceId,
+          userId: actor.userId,
+          memberUserId: actor.userId,
+          sideChatOfMessageId: anchor.id,
+        };
+        if (!input.clientNonce) return deps.prisma.thread.create({ data, select: { id: true } });
+        // A retry must reach the same thread for the send receipt to deduplicate it.
+        const id = createHash("sha256")
+          .update(JSON.stringify([threadId, actor.userId, input.clientNonce]))
+          .digest("hex");
+        return deps.prisma.thread.upsert({
+          where: { id },
+          create: { id, ...data },
+          update: {},
           select: { id: true },
         });
       }),

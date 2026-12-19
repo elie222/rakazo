@@ -73,7 +73,7 @@ export function useSideChats(
       botId && threadId && messageId
         ? async (question: string, clientNonce?: string) => {
             try {
-              const { id } = await rpc.threads.startSideChat({ botId, messageId });
+              const { id } = await rpc.threads.startSideChat({ botId, messageId, clientNonce });
               show({ threadId, sideThreadId: id });
               if (question) {
                 await rpc.threads.send({

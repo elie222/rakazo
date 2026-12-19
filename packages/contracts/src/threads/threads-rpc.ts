@@ -73,7 +73,9 @@ export const threadsRpc = {
     sideChats: oc
       .input(botId)
       .output(z.array(z.object({ id: Id, messageId: Id, question: z.string() }))),
-    startSideChat: oc.input(botId.extend({ messageId: Id })).output(z.object({ id: Id })),
+    startSideChat: oc
+      .input(botId.extend({ messageId: Id, clientNonce: Id.max(200).optional() }))
+      .output(z.object({ id: Id })),
     head: oc.input(chatTarget).output(
       z.object({
         threadId: Id,
