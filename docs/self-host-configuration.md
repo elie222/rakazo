@@ -159,6 +159,8 @@ Projects is an opt-in web and desktop feature. A server operator chooses reposit
 
 ### Running repository checks
 
+For Rakazo lint, [build and test the offline check image](../infra/sandboxes/workspace-checks/README.md).
+
 Repository scripts are off until the operator sets `RAKAZO_WORKSPACE_CHECK_IMAGE` on the API and worker. Use a trusted local Linux image with a shell, tar, and the required toolchain and dependencies available offline. The runner never pulls images or installs packages. It streams a snapshot into a disposable container with no network or host mounts. The snapshot excludes Git metadata, symlinks, submodules, ignored files and sensitive paths. The container runs as UID 65534 with a read-only root and temporary writable storage. The Docker client must work for the service account. Access to a host Docker daemon is privileged.
 
 A stock Node image does not include this monorepo's dependencies. For Rakazo, start with the built-in check and run the full suite on the exported patch in a prepared checkout. Checks that require a package install, more than 512 MiB of RAM, or more than 60 seconds need a separate build environment. Keep the state directory when restarting or recovering. A reset starts a new generation and leaves the previous directory on disk.

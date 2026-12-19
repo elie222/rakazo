@@ -4,9 +4,14 @@ on:
   pull_request:
     paths:
       - .github/workflows/computer-replay.yml
+      - biome.jsonc
+      - package.json
+      - scripts/biome/**
       - infra/sandboxes/computer/**
       - infra/sandboxes/supervisor/**
+      - infra/sandboxes/workspace-checks/**
       - packages/core/src/node/**
+      - packages/adapters/src/dev-workspace/**
       - packages/adapters/src/providers/computer/docker/docker-sandbox.ts
       - packages/adapters/src/computers/screens/computer-browser.ts
       - packages/testkit/src/computers/computer-*.ts
@@ -25,7 +30,7 @@ jobs:
   replay:
     name: Docker computer replay
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
         with:
@@ -35,4 +40,10 @@ jobs:
         env:
           DATABASE_URL: postgres://rakazo:rakazo@127.0.0.1:5433/rakazo
       - run: pnpm sandbox:build
+      - name: Build offline workspace check image
+        run: bash infra/sandboxes/workspace-checks/build.sh
+      - name: Run isolated workspace check tests
+        env:
+          REQUIRE_WORKSPACE_CHECK_DOCKER: "1"
+        run: pnpm exec vitest run packages/adapters/src/dev-workspace/workspace-checks.test.ts
       - run: pnpm test:computer-replay

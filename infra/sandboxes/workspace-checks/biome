@@ -1,0 +1,70 @@
+#!/usr/bin/python3
+import os
+import pathlib
+import subprocess
+import sys
+
+BIOME_REAL_BIN = "/usr/local/bin/biome-real"
+MAX_FILES_PER_BATCH = 800
+SKIPPED_DIRECTORY_NAMES = frozenset({".git", "node_modules"})
+
+
+def count_regular_files(entry: pathlib.Path) -> int:
+    if entry.is_symlink():
+        return 0
+    if not entry.is_dir():
+        return 1
+    total = 0
+    for root, dir_names, file_names in os.walk(entry, followlinks=False):
+        dir_names[:] = [name for name in dir_names if name not in SKIPPED_DIRECTORY_NAMES]
+        total += len(file_names)
+    return total
+
+
+def iter_batches(directory: pathlib.Path):
+    entries = sorted(directory.iterdir())
+    batch_paths: list[str] = []
+    batch_file_count = 0
+    for entry in entries:
+        if entry.name in SKIPPED_DIRECTORY_NAMES or entry.is_symlink():
+            continue
+        file_count = count_regular_files(entry)
+        if file_count == 0:
+            continue
+        if batch_file_count + file_count > MAX_FILES_PER_BATCH and batch_paths:
+            yield batch_paths
+            batch_paths = []
+            batch_file_count = 0
+        if file_count > MAX_FILES_PER_BATCH and entry.is_dir():
+            yield from iter_batches(entry)
+        else:
+            batch_paths.append("./" + entry.as_posix())
+            batch_file_count += file_count
+    if batch_paths:
+        yield batch_paths
+
+
+def main() -> int:
+    if sys.argv[1:] != ["check", "."]:
+        os.execv(BIOME_REAL_BIN, [BIOME_REAL_BIN, *sys.argv[1:]])
+
+    print("Running Biome in batches for the 512 MiB sandbox", flush=True)
+    failed_batches = 0
+    for batch_paths in iter_batches(pathlib.Path(".")):
+        result = subprocess.run(
+            [
+                BIOME_REAL_BIN,
+                "check",
+                "--no-errors-on-unmatched",
+                "--diagnostic-level=error",
+                *batch_paths,
+            ]
+        )
+        if result.returncode != 0:
+            failed_batches += 1
+    print(f"Failed batches: {failed_batches}", flush=True)
+    return 1 if failed_batches > 0 else 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

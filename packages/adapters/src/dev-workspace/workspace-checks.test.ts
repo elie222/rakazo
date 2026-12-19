@@ -1,5 +1,13 @@
 import { execFileSync } from "node:child_process";
-import { existsSync, mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import {
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  symlinkSync,
+  writeFileSync,
+} from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
@@ -10,9 +18,15 @@ import {
   ensureTaskWorktree,
   removeTaskWorktree,
 } from "./workspace-git.js";
-import { BUILTIN_PATCH_WHITESPACE_CHECK } from "./workspace-security.js";
+import {
+  BUILTIN_PATCH_WHITESPACE_CHECK,
+  detectAuthorizedChecksAtCommit,
+  resolveSavedProjectCheckAtCommit,
+} from "./workspace-security.js";
 
 const LOCAL_CHECK_IMAGE = "rakazo/computer:local";
+
+const LINT_IMAGE = "rakazo/projects-checks:local";
 
 function hasLocalDockerImage(image: string): boolean {
   try {
@@ -21,7 +35,10 @@ function hasLocalDockerImage(image: string): boolean {
       timeout: 5_000,
     });
     return true;
-  } catch {
+  } catch (cause) {
+    if (process.env.REQUIRE_WORKSPACE_CHECK_DOCKER === "1") {
+      throw new Error(`Required local Docker image ${image} is unavailable`, { cause });
+    }
     return false;
   }
 }
@@ -81,6 +98,10 @@ function createCheckRepo(parentDir: string, name: string): { repoPath: string; h
   symlinkSync("AGENTS.md", path.join(repoPath, "CLAUDE.md"));
   writeFileSync(path.join(repoPath, ".env"), "SECRET_TOKEN=must-not-enter-container\n", "utf8");
 
+  return commitFixture(repoPath, [".gitignore", "package.json", "src", "AGENTS.md", "CLAUDE.md"]);
+}
+
+function commitFixture(repoPath: string, files: string[]) {
   const gitEnv = {
     ...process.env,
     GIT_AUTHOR_NAME: "Test Dev",
@@ -89,19 +110,7 @@ function createCheckRepo(parentDir: string, name: string): { repoPath: string; h
     GIT_COMMITTER_EMAIL: "test@example.com",
   };
   execFileSync("git", ["init", "-b", "main"], { cwd: repoPath, env: gitEnv });
-  execFileSync(
-    "git",
-    [
-      "add",
-      ".gitignore",
-      "package.json",
-      "src/math.mjs",
-      "src/check.test.mjs",
-      "AGENTS.md",
-      "CLAUDE.md",
-    ],
-    { cwd: repoPath, env: gitEnv },
-  );
+  execFileSync("git", ["add", ...files], { cwd: repoPath, env: gitEnv });
   execFileSync("git", ["commit", "-m", "initial commit"], { cwd: repoPath, env: gitEnv });
   const head = execFileSync("git", ["rev-parse", "HEAD"], {
     cwd: repoPath,
@@ -283,6 +292,92 @@ describeDocker("dev-workspace isolated Docker check runner (rakazo/computer:loca
     } finally {
       if (originalDbUrl === undefined) delete process.env.DATABASE_URL;
       else process.env.DATABASE_URL = originalDbUrl;
+      await removeTaskWorktree(repoPath, worktreePath);
+    }
+  });
+});
+
+describe.skipIf(!hasLocalDockerImage(LINT_IMAGE))("offline Projects lint image", () => {
+  it("checks the candidate with pnpm and the saved npm command, and identifies the file with a regression", async () => {
+    const repoPath = makeTempDir("rakazo-lint-");
+    const { packageManager } = JSON.parse(
+      readFileSync(path.resolve(import.meta.dirname, "../../../../package.json"), "utf8"),
+    );
+    writeFileSync(
+      path.join(repoPath, "package.json"),
+      `${JSON.stringify(
+        {
+          name: "lint-fixture",
+          packageManager,
+          scripts: { lint: "biome check ." },
+        },
+        null,
+        2,
+      )}\n`,
+    );
+    writeFileSync(
+      path.join(repoPath, "biome.json"),
+      `${JSON.stringify(
+        {
+          formatter: { indentStyle: "space", indentWidth: 2 },
+        },
+        null,
+        2,
+      )}\n`,
+    );
+    writeFileSync(
+      path.join(repoPath, "pnpm-lock.yaml"),
+      `lockfileVersion: '9.0'\n#${"x".repeat(1024 * 1024)}`,
+    );
+    writeFileSync(path.join(repoPath, "value.ts"), 'export const greeting = "hello";\n');
+    const { head } = commitFixture(repoPath, [
+      "package.json",
+      "biome.json",
+      "pnpm-lock.yaml",
+      "value.ts",
+    ]);
+    const checks = await detectAuthorizedChecksAtCommit(repoPath, head);
+    const lint = checks.find((check) => check.name === "lint")!;
+    expect(lint.command).toBe("pnpm");
+    const saved = await resolveSavedProjectCheckAtCommit(repoPath, head, {
+      name: "lint",
+      command: "npm",
+      args: ["run", "lint"],
+    });
+    const worktreePath = await ensureTaskWorktree({
+      stateDir: makeTempDir("rakazo-lint-state-"),
+      spaceId: "space",
+      taskId: "lint",
+      generation: 1,
+      repoPath,
+      baseCommit: head,
+    });
+    const run = async (checkCommand: typeof lint) => {
+      const snapshot = await captureWorkspaceSnapshot({ worktreePath, baseCommit: head });
+      return runNamedProjectCheck({
+        worktreePath,
+        baseCommit: head,
+        patchText: snapshot.patchText,
+        expectedTreeDigest: snapshot.treeDigest,
+        checkCommand,
+        checkRunnerImage: LINT_IMAGE,
+      });
+    };
+    try {
+      for (const command of [lint, saved]) {
+        const result = await run(command);
+        expect(result.status, result.output).toBe("passed");
+      }
+      await applyWorkspaceFileEdit({
+        worktreePath,
+        relativePath: "value.ts",
+        writeScope: ["value.ts"],
+        content: "debugger;\nexport const greeting='bad'\n",
+      });
+      const failed = await run(lint);
+      expect(failed.status).toBe("failed");
+      expect(failed.output).toContain("value.ts");
+    } finally {
       await removeTaskWorktree(repoPath, worktreePath);
     }
   });
