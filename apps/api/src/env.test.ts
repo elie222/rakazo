@@ -532,6 +532,22 @@ describe("OIDC environment", () => {
       );
     },
   );
+  it("accepts a logout endpoint only on the issuer's origin", () => {
+    expect(
+      loadEnv({ ...base, ...oidc, OIDC_LOGOUT_URL: `${oidc.OIDC_ISSUER}/logout` }).oidc,
+    ).toMatchObject({ logoutUrl: `${oidc.OIDC_ISSUER}/logout` });
+    for (const logoutUrl of [
+      "http://identity.example.test/logout",
+      "https://elsewhere.example.test/logout",
+      "not a url",
+    ])
+      expect(() => loadEnv({ ...base, ...oidc, OIDC_LOGOUT_URL: logoutUrl })).toThrow(
+        "OIDC_LOGOUT_URL must be an HTTPS URL on the OIDC_ISSUER origin",
+      );
+    expect(() =>
+      loadEnv({ ...base, OIDC_LOGOUT_URL: "https://identity.example.test/logout" }),
+    ).toThrow("OIDC_LOGOUT_URL requires OIDC_ISSUER, OIDC_CLIENT_ID and OIDC_CLIENT_SECRET");
+  });
   it("refuses a discovery document without OIDC credentials", () => {
     expect(() =>
       loadEnv({

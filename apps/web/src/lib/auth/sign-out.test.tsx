@@ -77,6 +77,38 @@ describe("signOut", () => {
     expect(selectedSpaceId()).toBeNull();
   });
 
+  it.each([
+    ["browser", undefined, ["https://identity.example.test/logout?client_id=c"], []],
+    ["desktop", {}, ["/sign-in"], ["https://identity.example.test/logout?client_id=c"]],
+  ])("signs out at the identity provider in the %s", async (_surface, bridge, assigned, opened) => {
+    const open = vi.fn();
+    vi.stubGlobal("open", open);
+    (window as { rakazoDesktop?: unknown }).rakazoDesktop = bridge;
+    requestSignOut.mockResolvedValue({
+      data: { success: true, url: "https://identity.example.test/logout?client_id=c" },
+      error: null,
+    });
+    try {
+      await signOut("/sign-in");
+    } finally {
+      delete (window as { rakazoDesktop?: unknown }).rakazoDesktop;
+    }
+    expect(requestSignOut).toHaveBeenCalledWith({
+      fetchOptions: { body: { disableRedirect: true } },
+    });
+    expect(location.assign.mock.calls.flat()).toEqual(assigned);
+    expect(open.mock.calls.map(([url]) => url)).toEqual(opened);
+  });
+
+  it("ignores a provider address that is not HTTPS", async () => {
+    requestSignOut.mockResolvedValue({
+      data: { success: true, url: "javascript:alert(1)" },
+      error: null,
+    });
+    await signOut("/sign-in");
+    expect(location.assign).toHaveBeenCalledExactlyOnceWith("/sign-in");
+  });
+
   it("keeps sign-in from starting SSO by itself even when the answer is lost", async () => {
     requestSignOut.mockRejectedValue(new Error("Network"));
     await signOut("/sign-in");

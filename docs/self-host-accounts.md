@@ -306,6 +306,7 @@ AUTH_PASSWORD_ENABLED=true
 OIDC_ALLOW_SIGNUP_BYPASS=false
 OIDC_EMAIL_VERIFIED_CLAIM=
 OIDC_AUTHORIZATION_PARAMS=
+OIDC_LOGOUT_URL=
 ```
 
 The issuer must be HTTPS and exactly match the discovery document's issuer. Rakazo loads
@@ -461,6 +462,37 @@ Once account teardown begins, signing in cannot recreate a workspace or enroll t
 account again. If deletion stops after removing the last workspace, an operator can
 [resume account deletion](./self-host.md) with the admin CLI. The command requires the
 database job runner (`WAKEUP_DRIVER=graphile`).
+
+### Sign out at the provider
+
+Signing out of Rakazo ends the Rakazo session only, so on a shared computer the next person can
+choose SSO and be signed in by the provider without a password. To sign out at the provider too,
+set its logout endpoint:
+
+```env
+OIDC_LOGOUT_URL=https://identity.example.com/logout
+```
+
+It must be HTTPS on the `OIDC_ISSUER` origin. Rakazo sends the person there with their ID token
+as a hint, then the provider returns them to sign-in. Register this return address at the
+provider, as another allowed redirect URI:
+
+```text
+https://app.example.com/api/auth/oidc/signed-out
+```
+
+| Provider           | `OIDC_LOGOUT_URL`                                                        |
+| ------------------ | ------------------------------------------------------------------------ |
+| Microsoft Entra ID | `https://login.microsoftonline.com/<tenant-id>/oauth2/v2.0/logout`       |
+| Authentik          | `https://auth.example.com/application/o/<slug>/end-session/`             |
+| Keycloak           | `https://auth.example.com/realms/<realm>/protocol/openid-connect/logout` |
+
+Other providers list it as `end_session_endpoint` in their discovery document. It applies to
+anyone whose account has an SSO link, however they signed in this time. The browser app goes to
+the provider in the same tab. Desktop opens it in the default browser, where its SSO sign-in
+happens, and shows sign-in in the app. The mobile app does not sign out at the provider yet: it
+sends its sign-out in the background so an unresponsive server cannot keep the phone signed in.
+Signing out ends every account kept in that browser, but only the current one at the provider.
 
 ## Google and Apple sign-in
 

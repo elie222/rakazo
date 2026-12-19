@@ -288,6 +288,24 @@ export function loadEnv(source: NodeJS.ProcessEnv = process.env): AppEnv {
         "OIDC_DISCOVERY_URL requires OIDC_ISSUER, OIDC_CLIENT_ID and OIDC_CLIENT_SECRET",
       );
   }
+  // Signing out at the provider is on only when the operator names its logout endpoint. It must be
+  // the provider's own, so the ID token sent along as a hint never leaves the provider's origin.
+  const logoutUrl = optional(source.OIDC_LOGOUT_URL);
+  if (logoutUrl) {
+    if (!issuer || !clientId || !clientSecret)
+      throw new Error(
+        "OIDC_LOGOUT_URL requires OIDC_ISSUER, OIDC_CLIENT_ID and OIDC_CLIENT_SECRET",
+      );
+    const url = URL.parse(logoutUrl);
+    if (
+      url?.protocol !== "https:" ||
+      url.username ||
+      url.password ||
+      url.hash ||
+      url.origin !== new URL(issuer).origin
+    )
+      throw new Error("OIDC_LOGOUT_URL must be an HTTPS URL on the OIDC_ISSUER origin");
+  }
   for (const key of [
     "RAKAZO_FIRST_ACCOUNT_SETUP",
     "AUTH_PASSWORD_ENABLED",
@@ -331,6 +349,7 @@ export function loadEnv(source: NodeJS.ProcessEnv = process.env): AppEnv {
           clientId,
           clientSecret,
           discoveryUrl,
+          logoutUrl,
           name: optional(source.OIDC_NAME) ?? "SSO",
           scopes: (optional(source.OIDC_SCOPES) ?? "openid email profile")
             .split(/[\s,]+/)

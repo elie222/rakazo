@@ -553,6 +553,66 @@ describe("OIDC callbacks", () => {
     expect(await openIdToken(secret, String(stored().idToken))).toMatch(/^ey/);
     expect(await (await request("/account-security")).json()).toMatchObject({ ssoLinked: true });
   });
+  describe("signing out at the provider", () => {
+    const oidc = {
+      issuer,
+      clientId: "test-client",
+      clientSecret: "test-client-secret",
+      name: "SSO",
+      scopes: ["openid", "email", "profile"],
+      allowSignupBypass: false,
+    };
+    const signOut = async () => {
+      const response = await request("/sign-out", {
+        disableRedirect: true,
+        callbackURL: `${origin}/landing`,
+      });
+      expect(response.status, await response.clone().text()).toBe(200);
+      const { url } = (await response.json()) as { url?: string };
+      return url ? new URL(url) : undefined;
+    };
+
+    it("stays off until the operator names the provider's logout endpoint", async () => {
+      setup();
+      await signIn();
+      expect(await signOut()).toBeUndefined();
+      expect((await request("/oidc/signed-out")).status).toBe(404);
+    });
+
+    it("sends a fixed return address with the current issuer's ID token as the hint", async () => {
+      setup({ oidc: { ...oidc, logoutUrl: `${issuer}/logout` } });
+      await signIn();
+      const url = await signOut();
+      expect(url?.origin + url!.pathname).toBe(`${issuer}/logout`);
+      expect(url?.searchParams.get("client_id")).toBe("test-client");
+      expect(url?.searchParams.get("post_logout_redirect_uri")).toBe(
+        `${origin}/api/auth/oidc/signed-out`,
+      );
+      const hint = url?.searchParams.get("id_token_hint") ?? "";
+      expect(JSON.parse(Buffer.from(hint.split(".")[1]!, "base64url").toString())).toMatchObject({
+        iss: issuer,
+        sub: "subject-1",
+      });
+      const back = await request("/oidc/signed-out?state=https://elsewhere.example.test");
+      expect(back.status).toBe(302);
+      expect(back.headers.get("location")).toBe(`${origin}/sign-in`);
+    });
+
+    it("leaves out the hint when the stored token came from an earlier issuer", async () => {
+      setup({ oidc: { ...oidc, logoutUrl: `${issuer}/logout` } });
+      await signIn();
+      activeIssuer = "https://old-identity.example.test";
+      rows("account").find((account) => account.providerId === "oidc")!.idToken = jwt({
+        sub: "subject-1",
+      });
+      activeIssuer = issuer;
+      const url = await signOut();
+      expect(url?.searchParams.has("id_token_hint")).toBe(false);
+      expect(url?.searchParams.get("post_logout_redirect_uri")).toBe(
+        `${origin}/api/auth/oidc/signed-out`,
+      );
+    });
+  });
   it("keeps accounts stored before token encryption working, then encrypts them", async () => {
     setup();
     await signIn();

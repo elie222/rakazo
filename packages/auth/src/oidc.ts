@@ -1,6 +1,6 @@
 import { createHash } from "node:crypto";
 import type { BetterAuthPlugin } from "better-auth";
-import { APIError, getOAuthState } from "better-auth/api";
+import { APIError, createAuthEndpoint, getOAuthState } from "better-auth/api";
 import { genericOAuth } from "better-auth/plugins";
 import type { TokenKey } from "./token-storage.js";
 import { openIdToken } from "./token-storage.js";
@@ -14,6 +14,8 @@ export interface OidcConfig {
   clientSecret: string;
   /** Discovery document to load when it is not `<issuer>/.well-known/openid-configuration`. */
   discoveryUrl?: string;
+  /** The provider's logout endpoint. Set, signing out of Rakazo also signs out at the provider. */
+  logoutUrl?: string;
   name: string;
   scopes: string[];
   allowSignupBypass: boolean;
@@ -59,8 +61,11 @@ export function oidcEmailVerified(profile: Record<string, unknown>, fallbackClai
   return claim === true || (typeof claim === "string" && claim.toLowerCase() === "true");
 }
 
+/** Where the provider returns after signing someone out, under the auth base path. */
+const OIDC_SIGNED_OUT_PATH = "/oidc/signed-out";
+
 /** Discovery never gates API startup. Failed attempts share exponential backoff. */
-export function oidcDiscovery(config: OidcConfig) {
+export function oidcDiscovery(config: OidcConfig, options: { webOrigin: string }) {
   const generic = genericOAuth({
     config: [
       {
@@ -245,6 +250,23 @@ export function oidcDiscovery(config: OidcConfig) {
           }
           return info;
         },
+        // The return address is fixed, so the operator registers one for every app, and a
+        // client's callbackURL never reaches the provider.
+        createEndSessionURL: config.logoutUrl
+          ? async (data) => {
+              const url = new URL(config.logoutUrl!);
+              const idToken = await openIdToken(ctx.secretConfig, data.idToken);
+              // A token from an earlier issuer would only be refused as the hint.
+              if (idToken && idTokenIssuer(idToken) === config.issuer)
+                url.searchParams.set("id_token_hint", idToken);
+              url.searchParams.set("client_id", config.clientId);
+              url.searchParams.set(
+                "post_logout_redirect_uri",
+                `${ctx.baseURL}${OIDC_SIGNED_OUT_PATH}`,
+              );
+              return url;
+            }
+          : undefined,
         accountSubject: async (data) => {
           const resolved = await getProvider();
           if (!resolved.accountSubject) throw unavailable();
@@ -258,6 +280,20 @@ export function oidcDiscovery(config: OidcConfig) {
       };
       return { context: { socialProviders: [lazy, ...ctx.socialProviders] } };
     },
+    ...(config.logoutUrl
+      ? {
+          endpoints: {
+            oidcSignedOut: createAuthEndpoint(
+              OIDC_SIGNED_OUT_PATH,
+              { method: "GET" },
+              // A fixed destination: nothing the provider sends back picks where this goes.
+              async (ctx) => {
+                throw ctx.redirect(new URL("/sign-in", options.webOrigin).href);
+              },
+            ),
+          },
+        }
+      : {}),
   };
   return {
     plugin,
@@ -284,6 +320,14 @@ export function oidcAccountSubject(issuer: string, subject: string) {
   return createHash("sha256")
     .update(JSON.stringify([issuer, subject]))
     .digest("hex");
+}
+
+function idTokenIssuer(idToken: string): unknown {
+  try {
+    return JSON.parse(Buffer.from(idToken.split(".")[1] ?? "", "base64url").toString())?.iss;
+  } catch {
+    return undefined;
+  }
 }
 
 /** Stored ID tokens were verified during linking; bind their subject to the stored account ID. */
