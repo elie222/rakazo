@@ -51,6 +51,7 @@ export const PL_MESSAGES: Record<string, string> = {
   "Checking for Updates…": "Sprawdzanie aktualizacji…",
   "Downloading Update…": "Pobieranie aktualizacji…",
   "Restart to Update…": "Uruchom ponownie, aby zaktualizować…",
+  "Installing Update…": "Instalowanie aktualizacji…",
   "Downloading Rakazo {version}…": "Pobieranie Rakazo {version}…",
   "Rakazo {version} is ready to install.": "Rakazo {version} jest gotowe do zainstalowania.",
   Restart: "Uruchom ponownie",
