@@ -10,6 +10,10 @@ The Compose and Railway app images include Deno. Code mode is off by default. Se
 CODE_MODE_DENO=/usr/local/bin/deno
 ```
 
+To try Code Mode with selected bots, set `CODE_MODE_BOT_IDS` to a comma-separated list of exact bot IDs alongside the Deno path on every API and worker. For example, use `CODE_MODE_BOT_IDS=bot-a,bot-b`. Other bots keep their direct tools. A blank list allows all bots when Deno is configured. To disable Code Mode for everyone, clear `CODE_MODE_DENO` on all run servers and restart them.
+
+The runtime reserves the name `code_mode` even when disabled, so a pending script cannot be handed to a connector after a rollout change. A connector with that name gets a distinct tool name.
+
 For an installation outside Docker, install a trusted Deno 2 binary on each server that executes runs. Set `CODE_MODE_DENO` to its absolute path and restart those processes. Custom images also need the adapter's `code-mode/runner.mjs` and production dependencies.
 
 Test from the repository root with Deno on the path.
