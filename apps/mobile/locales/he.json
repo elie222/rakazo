@@ -3,6 +3,7 @@
     "NSCameraUsageDescription": "Rakazo משתמשת במצלמה כדי שתוכלו לצרף תמונות להודעה לבוט.",
     "NSPhotoLibraryUsageDescription": "Rakazo משתמשת בספריית התמונות שלכם כדי שתוכלו לצרף תמונות להודעה לבוט.",
     "NSPhotoLibraryAddUsageDescription": "Rakazo שומרת בספריית התמונות שלכם תמונות וסרטונים שהורדתם מהתוצרים.",
+    "NSLocationWhenInUseUsageDescription": "המיקום הנוכחי שלך ישמש לתזכורת חד־פעמית ביציאה או בחזרה. המיקום נשאר ב-iPhone הזה.",
     "NSLocalNetworkUsageDescription": "Rakazo מתחברת לשרת Rakazo באירוח עצמי ברשת המקומית שלכם.",
     "NSMicrophoneUsageDescription": "Rakazo משתמשת במיקרופון לשיחות קוליות עם הבוטים שלכם.",
     "NSSpeechRecognitionUsageDescription": "Rakazo הופכת את הדיבור שלכם להודעות במהלך שיחות קוליות.",

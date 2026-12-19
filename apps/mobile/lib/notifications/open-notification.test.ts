@@ -13,6 +13,7 @@ vi.mock("expo-notifications", () => ({
 vi.mock("expo-router/react-navigation", () => ({
   CommonActions: { reset: (payload: unknown) => ({ type: "RESET", payload }) },
 }));
+vi.mock("../artifacts/artifact-cache-session", () => ({ artifactCacheSession: vi.fn() }));
 vi.mock("../api/session", () => ({
   currentSessionGeneration: vi.fn(() => 1),
   snapshotSessionToken: vi.fn(),
@@ -21,6 +22,7 @@ vi.mock("../api/session", () => ({
 import * as Notifications from "expo-notifications";
 import { router } from "expo-router";
 import { currentSessionGeneration, snapshotSessionToken } from "../api/session";
+import { artifactCacheSession } from "../artifacts/artifact-cache-session";
 import { threadRouteId } from "./notification-open";
 import { openNotificationResponse as openResponse } from "./open-notification";
 
@@ -105,6 +107,25 @@ beforeEach(() => {
 });
 
 describe("opening a notification tap", () => {
+  it("only opens a place reminder in its original device session, once", async () => {
+    vi.mocked(snapshotSessionToken).mockResolvedValue(signedIn);
+    vi.mocked(artifactCacheSession).mockResolvedValue("active");
+    const params = { groupId: "group-1", spaceId: "space-1", messageId: "message-1" };
+    const data = { ...params, kind: "placeReminder" };
+    for (const reminderSession of [undefined, "old"]) {
+      const stale = tap(`place-${reminderSession}`, { ...data, reminderSession });
+      await expect(openNotificationResponse(stale)).resolves.toBe(false);
+    }
+    expect(router.push).not.toHaveBeenCalled();
+    const current = tap("place-current", { ...data, reminderSession: "active" });
+    await expect(openNotificationResponse(current)).resolves.toBe(true);
+    await expect(openNotificationResponse(current)).resolves.toBe(false);
+    expect(router.push).toHaveBeenCalledExactlyOnceWith(
+      { pathname: "/group-thread", params },
+      { dangerouslySingular: threadRouteId, withAnchor: true },
+    );
+  });
+
   it("opens a different chat with the list as its back route", async () => {
     vi.mocked(snapshotSessionToken).mockResolvedValue(signedIn);
     const inbox = { name: "index", key: "inbox" };

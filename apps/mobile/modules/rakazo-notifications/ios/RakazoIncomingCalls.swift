@@ -347,6 +347,13 @@ public class RakazoNotificationsModule: Module {
         name: Notification.Name("RakazoWatchChatChanged"), object: kind,
         userInfo: spaceId.map { ["spaceId": $0] })
     }
+    AsyncFunction("hasPlaceReminder") { (promise: Promise) in
+      PlaceReminder.shared.pending { promise.resolve($0) }
+    }.runOnQueue(.main)
+    AsyncFunction("cancelPlaceReminder") { PlaceReminder.shared.cancel() }.runOnQueue(.main)
+    AsyncFunction("schedulePlaceReminder") { (onEntry: Bool, body: String, data: [String: String], promise: Promise) in
+      PlaceReminder.shared.schedule(onEntry: onEntry, body: body, data: data) { promise.resolve($0) }
+    }.runOnQueue(.main)
     AsyncFunction("configureIncomingSession") { (base: String, headers: [String: String]) in IncomingCalls.shared.configure(base, headers: headers) }.runOnQueue(.main)
     AsyncFunction("incomingState") { () -> [String: Any] in IncomingCalls.shared.state() }.runOnQueue(.main)
     AsyncFunction("reportIncomingCall") { (call: [String: String]) in IncomingCalls.shared.report(call) }.runOnQueue(.main)
