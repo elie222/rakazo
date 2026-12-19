@@ -391,12 +391,7 @@ describe("unreadDividerMessageId", () => {
       blocks: [{ kind: "text" as const, text: "👍" }],
     };
     expect(
-      unreadDividerMessageId(
-        [{ id: "prior", role: "bot", seq: 0 }, outside],
-        0,
-        null,
-        "me",
-      ),
+      unreadDividerMessageId([{ id: "prior", role: "bot", seq: 0 }, outside], 0, null, "me"),
     ).toBe("outside");
 
     const ask = {

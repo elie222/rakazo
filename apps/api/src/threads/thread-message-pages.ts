@@ -178,6 +178,10 @@ type UnreadSummaryRow = {
   blocks: Prisma.JsonValue;
 };
 
+type ReactionParentContext = {
+  isReaction: boolean;
+};
+
 function unreadCandidate(
   row: UnreadSummaryRow,
   blocks: readonly MessageBlock[],
@@ -202,11 +206,17 @@ function unreadCandidate(
 function reactionIsVisible(
   row: Pick<UnreadSummaryRow, "id" | "role" | "replyToMessageId">,
   blocks: readonly MessageBlock[],
-  loadedMessageIds: ReadonlySet<string>,
   linkedAnswerIds: ReadonlySet<string>,
+  reactionParents: ReadonlyMap<string, ReactionParentContext>,
 ): boolean {
   if (!messageReaction({ ...row, blocks: [...blocks] })) return false;
-  return linkedAnswerIds.has(row.id) || !loadedMessageIds.has(row.replyToMessageId ?? "");
+  if (linkedAnswerIds.has(row.id)) return true;
+  const parentId = row.replyToMessageId;
+  if (!parentId) return false;
+  const parent = reactionParents.get(parentId);
+  // A parent outside the loaded history stays a standalone reply. When the parent is known,
+  // match projectMessageReactions and fold into ordinary visible parents only.
+  return !parent || (parent.isReaction && !linkedAnswerIds.has(parentId));
 }
 
 function isFoldablePeerReply(
@@ -365,8 +375,8 @@ export async function findFirstUnreadMessageId(
   let boundaryCheckOpen = unreadAfterSeq >= 0;
   let boundaryBotId: string | null | undefined;
   let boundaryProseBotId: string | null | undefined;
-  const loadedMessageIds = new Set<string>();
   const linkedAnswerIds = new Set<string>();
+  const reactionParents = new Map<string, ReactionParentContext>();
   let pendingPageCards: Array<{ id: string; seq: number; botId: string | null }> = [];
 
   const knownPeerRunIds = new Set<string>();
@@ -390,10 +400,35 @@ export async function findFirstUnreadMessageId(
     if (rows.length === 0) break;
     cursor = rows[rows.length - 1]!.seq;
     for (const row of rows) {
-      loadedMessageIds.add(row.id);
-      for (const block of storedMessageBlocks(row)) {
+      const blocks = storedMessageBlocks(row);
+      reactionParents.set(row.id, {
+        isReaction: Boolean(messageReaction({ ...row, blocks: [...blocks] })),
+      });
+      for (const block of blocks) {
         if (block.kind === "ask" && block.status === "answered" && block.answerMessageId) {
           linkedAnswerIds.add(block.answerMessageId);
+        }
+      }
+    }
+
+    const parentIdsToLoad = rows
+      .filter((row) => messageReaction({ ...row, blocks: storedMessageBlocks(row) }))
+      .map((row) => row.replyToMessageId)
+      .filter((id): id is string => id !== null && !reactionParents.has(id));
+    if (parentIdsToLoad.length > 0) {
+      const parentRows = await prisma.message.findMany({
+        where: { threadId, id: { in: [...new Set(parentIdsToLoad)] } },
+        select: unreadSummarySelect,
+      });
+      for (const parentRow of parentRows) {
+        const blocks = storedMessageBlocks(parentRow);
+        reactionParents.set(parentRow.id, {
+          isReaction: Boolean(messageReaction({ ...parentRow, blocks: [...blocks] })),
+        });
+        for (const block of blocks) {
+          if (block.kind === "ask" && block.status === "answered" && block.answerMessageId) {
+            linkedAnswerIds.add(block.answerMessageId);
+          }
         }
       }
     }
@@ -455,16 +490,25 @@ export async function findFirstUnreadMessageId(
 
       for (const { row, blocks } of decoded) {
         if (isPageCardMessage(blocks) && row.role === "bot") {
+          if (
+            pendingPageCards.length > 0 &&
+            row.botId !== pendingPageCards[0]!.botId &&
+            firstUnread === null
+          ) {
+            firstUnread = pendingPageCards[0]!;
+            pendingPageCards = [];
+          }
           pendingPageCards.push({ id: row.id, seq: row.seq, botId: row.botId });
           continue;
         }
-        if (
-          pendingPageCards.length > 0 &&
-          row.role === "bot" &&
-          row.botId === pendingPageCards[0]!.botId &&
-          blocks.some(isBotProseBlock)
-        ) {
-          pendingPageCards = [];
+        if (pendingPageCards.length > 0) {
+          const sameBot = row.role === "bot" && row.botId === pendingPageCards[0]!.botId;
+          if (sameBot && blocks.some(isBotProseBlock)) {
+            pendingPageCards = [];
+          } else if (!sameBot && firstUnread === null) {
+            firstUnread = pendingPageCards[0]!;
+            pendingPageCards = [];
+          }
         }
         if (
           isDeliveryMessage(blocks) ||
@@ -509,7 +553,7 @@ export async function findFirstUnreadMessageId(
           row,
           blocks,
           knownAuthors,
-          reactionIsVisible(row, blocks, loadedMessageIds, linkedAnswerIds),
+          reactionIsVisible(row, blocks, linkedAnswerIds, reactionParents),
         );
         if (isUnreadSubstantiveMessage(candidate, userId)) {
           firstUnread = { id: row.id, seq: row.seq };

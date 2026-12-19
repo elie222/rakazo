@@ -125,7 +125,7 @@ export function unreadDividerMessageId(
       ),
     ),
   );
-  const withReactionContext = (message: DividerCandidate): DividerCandidate => ({
+  const withReactionContext = (message: DividerCandidate) => ({
     ...message,
     reactionVisible: reactionVisibleInTranscript(message, messageIds, linkedAnswerIds),
   });
