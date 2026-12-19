@@ -12,6 +12,8 @@ import {
   settledSessionSnapshot,
   subscribeSessionGeneration,
 } from "../api/session";
+import { explicitSignInRoute } from "../auth/auth-routing";
+import { hasSignedInBefore } from "../auth/returning-user";
 import { useAppForeground } from "../platform/app-foreground";
 import { formRead, queryClient, rpcQuery } from "../query/query";
 import { forgetReferrals, rememberReferral } from "./referral";
@@ -28,7 +30,7 @@ export function useAppAccess() {
       queryFn: async (context) => {
         const token = await settledSessionSnapshot();
         if (!token.ok) throw new Error("Session unavailable");
-        if (!token.value) return "signed-out";
+        if (!token.value) return (await hasSignedInBefore()) ? "sign-in" : "sign-up";
         return (await me.queryFn(context)).billingEnabled ? "billing" : "self-hosted";
       },
     },
@@ -52,7 +54,8 @@ export function useAppAccess() {
   }, [space, session.data, billing.data]);
   if (session.isError) return { state: "error", retry: session.refetch } as const;
   if (!session.data) return { state: "loading" } as const;
-  if (session.data === "signed-out") return { state: "signed-out" } as const;
+  if (session.data === "sign-in" || session.data === "sign-up")
+    return { state: session.data } as const;
   if (session.data === "self-hosted") return { state: "allowed" } as const;
   if (billing.isError && !billing.data) return { state: "error", retry: billing.refetch } as const;
   if (!billing.data) return { state: "loading" } as const;
@@ -80,11 +83,11 @@ export function AccessGate({ children, route }: { children: ReactNode; route: st
     useCallback(() => {
       if (exempt) return;
       if (access.state === "blocked") router.push("/paywall");
-      if (access.state === "signed-out" && route !== "index") router.replace("/sign-in");
-    }, [access.state, exempt, route, router]),
+      if (access.state === "sign-in") router.replace(explicitSignInRoute);
+      if (access.state === "sign-up") router.replace("/sign-in");
+    }, [access.state, exempt, router]),
   );
-  if (exempt || access.state === "allowed" || (access.state === "signed-out" && route === "index"))
-    return children;
+  if (exempt || access.state === "allowed") return children;
   return (
     <View style={{ flex: 1, alignItems: "center", justifyContent: "center" }}>
       {access.state === "error" ? (

@@ -18,6 +18,9 @@ const mocks = vi.hoisted(() => ({
   locale: "en-US",
   rpc: vi.fn(),
   push: vi.fn(),
+  replace: vi.fn(),
+  snapshot: vi.fn(async () => ({ ok: true, value: "test" })),
+  returning: vi.fn(),
   alert: vi.fn(),
   openAuthSessionAsync: vi.fn(async () => ({ type: "dismiss" })),
   platform: { OS: "ios" },
@@ -30,7 +33,7 @@ vi.mock("./referral", () => ({ rememberReferral: vi.fn(), forgetReferrals: vi.fn
 vi.mock("../settings/settings-sheet", () => ({ openFromSettingsSheet: vi.fn() }));
 vi.mock("expo-web-browser", () => ({ openAuthSessionAsync: mocks.openAuthSessionAsync }));
 vi.mock("expo-router", () => ({
-  useRouter: () => ({ replace: vi.fn(), push: mocks.push }),
+  useRouter: () => ({ replace: mocks.replace, push: mocks.push }),
   useIsFocused: () => mocks.focused,
   useFocusEffect: (callback: () => undefined | (() => void)) => {
     useEffect(() => callback(), [callback]);
@@ -50,8 +53,9 @@ vi.mock("../api/api", () => ({
 vi.mock("../api/session", () => ({
   currentSessionGeneration: () => 1,
   subscribeSessionGeneration: () => () => {},
-  settledSessionSnapshot: async () => ({ ok: true, value: "test" }),
+  settledSessionSnapshot: mocks.snapshot,
 }));
+vi.mock("../auth/returning-user", () => ({ hasSignedInBefore: mocks.returning }));
 vi.mock("../platform/app-foreground", () => ({ useAppForeground: () => true }));
 vi.mock("@expo/ui/community/menu", () => ({
   MenuView: ({ children }: { children?: ReactNode }) => <div>{children}</div>,
@@ -264,11 +268,11 @@ vi.mock("../../components/ui/load-failure", () => ({
   ),
 }));
 
-function DirectChat() {
+function ProtectedRoute({ route = "thread" }: { route?: string }) {
   const access = useAppAccess();
   return (
     <AppAccess.Provider value={access}>
-      <AccessGate route="thread">chat</AccessGate>
+      <AccessGate route={route}>chat</AccessGate>
     </AppAccess.Provider>
   );
 }
@@ -278,7 +282,7 @@ it("keeps a direct chat closed through an unavailable billing read and checkout 
   mocks.rpc.mockImplementation(async (method: string) =>
     method === "me" ? { billingEnabled: true } : pending.promise,
   );
-  await act(async () => root.render(<DirectChat />));
+  await act(async () => root.render(<ProtectedRoute />));
   expect(container.textContent).toBe("");
   await act(async () => pending.reject(new Error("offline")));
   mocks.rpc.mockResolvedValue({ ...status, access: false, funding: null });
@@ -294,13 +298,27 @@ it("keeps a direct chat closed through an unavailable billing read and checkout 
     method === "me" ? { billingEnabled: true } : { ...status, access: false, funding: null },
   );
   mocks.selectedSpace = "other";
-  await act(async () => root.render(<DirectChat />));
+  await act(async () => root.render(<ProtectedRoute />));
   expect(container.textContent).toBe("");
 });
 
 it("opens self-hosted chats without requesting billing", async () => {
   mocks.rpc.mockResolvedValue({ billingEnabled: false });
-  await act(async () => root.render(<DirectChat />));
+  await act(async () => root.render(<ProtectedRoute />));
   expect(container.textContent).toBe("chat");
   expect(sent("billing/status")).toHaveLength(0);
 });
+
+it.each([true, false])(
+  "redirects a signed-out index without relying on the inbox sidebar (returning %s)",
+  async (returning) => {
+    mocks.snapshot.mockResolvedValueOnce({ ok: true, value: "" });
+    mocks.returning.mockResolvedValueOnce(returning);
+    await act(async () => root.render(<ProtectedRoute route="index" />));
+    expect(container.textContent).toBe("");
+    expect(mocks.replace).toHaveBeenCalledWith(
+      returning ? { pathname: "/sign-in", params: { mode: "in" } } : "/sign-in",
+    );
+    expect(mocks.rpc).not.toHaveBeenCalled();
+  },
+);
