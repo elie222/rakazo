@@ -21,6 +21,7 @@ type SubstantiveUnreadCandidate = {
   blocks: readonly MessageBlock[];
   replyToMessageId?: string | null;
   replyQuotes?: unknown;
+  reactionVisible?: boolean;
 };
 
 /**
@@ -50,10 +51,11 @@ export function hasVisibleMessageContent(
 export function isVisibleTranscriptMessage(
   message: Pick<SubstantiveUnreadCandidate, "role" | "blocks" | "replyToMessageId" | "replyQuotes">,
   showToolActivity = false,
+  reactionVisible = false,
 ): boolean {
   return (
     hasVisibleMessageContent(message, showToolActivity) &&
-    !messageReaction({ ...message, blocks: [...message.blocks] })
+    (reactionVisible || !messageReaction({ ...message, blocks: [...message.blocks] }))
   );
 }
 
@@ -66,10 +68,21 @@ export function isUnreadSubstantiveMessage(
   meId?: string,
 ): boolean {
   return (
-    isVisibleTranscriptMessage(message, false) &&
+    isVisibleTranscriptMessage(message, false, message.reactionVisible ?? false) &&
     (!isPeerReceiptBlocks(message.blocks) || peerReceiptMarksUnread(message.blocks)) &&
     messageUnreadFor(message, meId)
   );
+}
+
+function reactionVisibleInTranscript(
+  message: DividerCandidate,
+  messageIds: ReadonlySet<string>,
+  linkedAnswerIds: ReadonlySet<string>,
+): boolean {
+  if (!message.blocks || !messageReaction({ ...message, blocks: [...message.blocks] })) {
+    return false;
+  }
+  return linkedAnswerIds.has(message.id) || !messageIds.has(message.replyToMessageId ?? "");
 }
 
 function isDividerUnreadCandidate(message: DividerCandidate, meId?: string): boolean {
@@ -102,8 +115,22 @@ export function unreadDividerMessageId(
   if (readUpToSeq === null || knownFirstUnreadId === null) return null;
   let index = -1;
   const missingReadPosition = olderCursor !== null && olderCursor > readUpToSeq + 1;
+  const messageIds = new Set(messages.map((message) => message.id));
+  const linkedAnswerIds = new Set(
+    messages.flatMap((message) =>
+      (message.blocks ?? []).flatMap((block) =>
+        block.kind === "ask" && block.status === "answered" && block.answerMessageId
+          ? [block.answerMessageId]
+          : [],
+      ),
+    ),
+  );
+  const withReactionContext = (message: DividerCandidate): DividerCandidate => ({
+    ...message,
+    reactionVisible: reactionVisibleInTranscript(message, messageIds, linkedAnswerIds),
+  });
   const firstUnreadCandidate = (message: DividerCandidate) =>
-    isDividerUnreadCandidate(message, meId) && message.seq! > readUpToSeq;
+    isDividerUnreadCandidate(withReactionContext(message), meId) && message.seq! > readUpToSeq;
   if (typeof knownFirstUnreadId === "string") {
     index = messages.findIndex(
       (message) => message.id === knownFirstUnreadId && firstUnreadCandidate(message),
@@ -125,7 +152,15 @@ export function unreadDividerMessageId(
   if (olderCursor === null) {
     const hasEarlierVisible = messages
       .slice(0, index)
-      .some((c) => !c.blocks || isVisibleTranscriptMessage({ ...c, blocks: c.blocks }, false));
+      .some(
+        (c) =>
+          !c.blocks ||
+          isVisibleTranscriptMessage(
+            { ...withReactionContext(c), blocks: c.blocks },
+            false,
+            withReactionContext(c).reactionVisible ?? false,
+          ),
+      );
     if (!hasEarlierVisible) return null;
   }
   return messages[index]?.id ?? null;

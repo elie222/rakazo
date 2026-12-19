@@ -1451,7 +1451,7 @@ describe("findFirstUnreadMessageId", () => {
         { id: "rp", trigger: "bot_message" },
         { id: "bg", trigger: "tickets" },
       ]),
-    ).toBe("m11");
+    ).toBe("m7");
 
     const peerRows = [
       u0,
@@ -1663,5 +1663,29 @@ describe("findFirstUnreadMessageId", () => {
         "u1",
       ),
     );
+  });
+
+  it("keeps an emoji reply with an unloaded parent and skips page-only rows folded into text", async () => {
+    const u0 = row(0, { role: "user", authorUserId: "u1" });
+    expect(
+      await summary([
+        u0,
+        row(1, {
+          role: "user",
+          authorUserId: "u2",
+          replyToMessageId: "older-parent",
+          blocks: [{ kind: "text", text: "👍" }],
+        }),
+      ], 0),
+    ).toBe("m1");
+
+    const page = row(1, {
+      blocks: [{ kind: "page", pageId: "page-1", version: 1, title: "Plan" }],
+    });
+    const file = row(2, {
+      blocks: [{ kind: "file", name: "plan.pdf", mimeType: "application/pdf", size: 1 }],
+    });
+    const text = row(3, { blocks: [{ kind: "text", text: "The plan is attached." }] });
+    expect(await summary([u0, page, file, text], 0)).toBe("m2");
   });
 });
