@@ -82,7 +82,7 @@ export function restoreCommand(home: string, parts: string, count: number, diges
 }
 
 const unpack = String.raw`
-import gzip, hashlib, os, shutil, struct, sys, tempfile
+import errno, gzip, hashlib, os, shutil, struct, sys, tempfile
 from pathlib import Path
 phase = 'stage'
 part = 0
@@ -168,8 +168,14 @@ with tempfile.TemporaryDirectory(dir=home.parent, prefix='.rakazo-restore-') as 
     if pending or next(stream,None) or verified.hexdigest() != digest:
         raise ValueError('restore verification failed')
     phase = 'exchange'
-    if os.path.lexists(home):
-        # Swap in one operation. A kill between two renames must never lose the old home.
+    # A single rename atomically installs over a missing or empty directory,
+    # even on filesystems that reject RENAME_EXCHANGE. Never remove the old home.
+    try:
+        stage.replace(home)
+    except OSError as error:
+        if error.errno not in (errno.ENOTEMPTY, errno.EEXIST):
+            raise
+        # A populated directory requires an atomic swap.
         import ctypes
         libc = ctypes.CDLL(None, use_errno=True)
         if sys.platform == 'darwin':
@@ -178,8 +184,6 @@ with tempfile.TemporaryDirectory(dir=home.parent, prefix='.rakazo-restore-') as 
             rc = libc.renameat2(-100,bytes(stage),-100,bytes(home),2)
         if rc:
             raise OSError(ctypes.get_errno(),'could not exchange workspace')
-    else:
-        stage.rename(home)
     phase = 'cleanup'
 `;
 

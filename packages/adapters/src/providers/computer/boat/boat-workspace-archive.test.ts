@@ -183,6 +183,29 @@ describe.skipIf(process.platform === "win32")("Boat restore", () => {
     expect(Buffer.concat(parts.map((part) => gunzipSync(part)))).toEqual(input);
   });
 
+  it("restores an empty home without exchange support and preserves a populated one", async () => {
+    const { dir, home, put } = await workspace();
+    await put("saved", "restored");
+    const target = path.join(dir, "target");
+    await mkdir(target);
+    const { count, digest } = await uploadRestore(
+      packHome(home),
+      (index, bytes) => writeFile(path.join(dir, String(index)), bytes),
+      new AbortController().signal,
+    );
+    // An unsupported exchange flag returns EINVAL on both guest platforms.
+    const command = restoreCommand(target, dir, count, digest).replaceAll(
+      "bytes(home),2)",
+      "bytes(home),1073741824)",
+    );
+    const apply = () => spawnSync("bash", ["-c", command], { encoding: "utf8" });
+    expect(apply().status).toBe(0);
+    expect(await readFile(path.join(target, "saved"), "utf8")).toBe("restored");
+    await writeFile(path.join(target, "saved"), "unsaved");
+    expect(apply().stderr.trim()).toBe("RKZH exchange 22 0");
+    expect(await readFile(path.join(target, "saved"), "utf8")).toBe("unsaved");
+  });
+
   it("retries only an interrupted chunk and verifies the staged home before replacing the disk", async () => {
     const { dir, home, put } = await workspace();
     await put("bin/run me", "hello", 0o700);
