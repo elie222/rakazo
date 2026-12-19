@@ -157,6 +157,8 @@ Projects is an opt-in web and desktop feature. A server operator chooses reposit
 
 4. Review **Changes**, select a line to send feedback, then run the planned checks in **Checks**. The built-in `patch-whitespace` check looks for whitespace and merge markers in the patch. It does not run the project test suite. **Export patch** downloads the selected changes. Apply the patch in a clean checkout of the recorded base with `git apply --check path/to/change.patch` followed by `git apply path/to/change.patch`. Review, test and commit there. The source checkout stays on its current branch.
 
+[Back up the dedicated repositories and task worktrees](./self-host-backups.md#projects-repositories-and-worktrees) alongside Postgres and application data.
+
 ### Running repository checks
 
 For Rakazo lint, [build and test the offline check image](../infra/sandboxes/workspace-checks/README.md).

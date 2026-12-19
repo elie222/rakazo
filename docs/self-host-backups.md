@@ -1,7 +1,8 @@
 # Backup and restore
 
 Back up the database and application data, keep encrypted copies off the server, and recover to
-a snapshot or a moment in time.
+a snapshot or a moment in time. If you use Projects, back up the
+[repositories and worktrees](#projects-repositories-and-worktrees) in the same window.
 
 English | [简体中文](./zh-CN/self-host-backups.md)
 
@@ -428,6 +429,100 @@ ssh deploy@app.example.com \
 To turn it off, remove `pitr` from `COMPOSE_PROFILES`, then run `sudo infra/compose/pitr.sh disable`.
 It removes the sidecar, the slot (so Postgres stops keeping WAL for it), the login and the
 settings. Uploaded backups stay in the bucket.
+
+## Projects repositories and worktrees
+
+A task needs its database records, the dedicated repository including `.git/worktrees`,
+and the task files on disk. The clone holds pinned commits even after the branch advances.
+The state directory holds uncommitted edits, prior `gen-*` directories and
+`.recovery-ops.json` receipts. Keep the entire directory, including dotfiles.
+A fresh clone and an exported patch cannot reconstruct this state.
+
+### Take a matching backup
+
+1. Record the application version, repository paths, state path, mount mappings and
+   service user and group IDs. Keep the [keys](#keep-the-encryption-key) separately.
+2. Let tasks finish and stop all writers, including the API, workers, supervisor,
+   bot computers and any tools editing the repositories. Keep Postgres running.
+3. Dump the database as its owner and back up the application data while writers
+   remain stopped. For source Compose use [the source backup](#source-checkout-backups)
+   with homes included. For production use a manual `pg_dump -Fc` and an archive of
+   the data volume. The production backup job needs a running API and omits external
+   Projects paths.
+4. In the same stopped interval, archive every dedicated clone and any external
+   `RAKAZO_WORKSPACE_STATE_DIR`. The default `<DATA_DIR>/dev-workspaces` is already
+   in a complete data backup. Include it only once.
+
+This Bash example uses GNU tar and one clone with external state. Set both paths to
+absolute host directories. Use real directories, since tar stores symlinks as links.
+Keep the destination outside all source trees.
+
+```bash
+(
+  set -eu
+  umask 077
+  clone=/srv/code/demo
+  state=/srv/rakazo-state
+  for path in "$clone" "$state"; do
+    test -d "$path"
+    test ! -L "$path"
+  done
+  backup_dir=$(mktemp -d /var/backups/projects.XXXXXXXX)
+  echo "$backup_dir"
+  snapshot="$backup_dir/projects.tgz"
+  tar -czf "$snapshot" --numeric-owner -C / "${clone#/}" "${state#/}"
+  tar -dzf "$snapshot" -C /
+  cd "$backup_dir"
+  sha256sum projects.tgz > SHA256SUMS
+)
+```
+
+Check every step before restarting writers. Store the archive and its checksum with
+the matching database and data backup, encrypted off-site. A database restored to
+a later point in time may refer to edits or worktrees absent from this snapshot.
+
+### Rehearse the restore
+
+Use an isolated machine with the same paths and no access to production mounts.
+Git stores absolute links in both directions. Running `git worktree repair` in a
+copy can rewrite the original checkout. Running `git worktree prune` while a mount
+is missing can delete the registrations. Keep Git away from staged copies.
+
+1. Stop writers. Verify the trusted archive with `sha256sum -c SHA256SUMS`.
+   Extract into an empty staging directory with `tar -xzpf projects.tgz --numeric-owner -C "$stage"`.
+   Compare with `tar -dzf projects.tgz -C "$stage"`. Use an account that can restore ownership.
+2. Keep existing trees intact for rollback. Move them aside before placing the
+   restored trees at their original absolute paths. Preserve owners, permissions
+   and mount points as seen by the service. Restore all external paths before
+   using [the source restore script](#restore), which starts services automatically.
+   For a manual restore, restore application data and import the dump into an empty
+   database with the required roles and keys before starting any service.
+3. As the database owner, compare the following inventory with the backup. Run
+   Git checks as the service user in the same mount namespace as the API.
+
+```sql
+COPY (SELECT t.id, t."workspacePath", t."baseCommit", p."repositoryPath"
+  FROM dev_tasks t JOIN dev_projects p ON p.id = t."projectId"
+  WHERE t."workspacePath" IS NOT NULL ORDER BY t.id) TO STDOUT;
+```
+
+For each row, use the repository and workspace paths as `repo` and `worktree`.
+Confirm the registration, matching base commit and expected edits.
+
+```bash
+git -C "$repo" worktree list --porcelain
+git -C "$worktree" rev-parse HEAD
+GIT_OPTIONAL_LOCKS=0 git -C "$worktree" status --short --untracked-files=all
+```
+
+Resume two tasks and compare their plans, diffs, feedback and checks. If anything
+disagrees, stop writers, preserve the evidence and restore a matching set together.
+Avoid resetting or cleaning a task to dismiss a warning.
+
+Run [the filesystem drill](../scripts/projects-recovery-drill.sh) with
+`./scripts/projects-recovery-drill.sh` on Linux. It creates temporary repositories,
+detects a missing generation and a changed untracked file, then restores the original
+edits and registrations. Test your database and keys separately on the isolated host.
 
 ## Moving an account between installs
 
