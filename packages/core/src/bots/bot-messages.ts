@@ -16,13 +16,19 @@ export const BOT_MESSAGE_TOO_LONG = `message exceeds the ${BOT_MESSAGE_MAX_LENGT
  */
 export const BOT_MESSAGE_MAX_HOPS = 100;
 
-/** Cap total description characters across the rendered teammate directory. */
+/** Cap total description and source characters across the rendered teammate directory. */
 export const BOT_DIRECTORY_DESCRIPTIONS_MAX_LENGTH = 8_000;
+
+/** How many connected sources one teammate lists, and how long each name may be. */
+export const BOT_DIRECTORY_SOURCES_PER_BOT = 6;
+export const BOT_DIRECTORY_SOURCE_NAME_MAX_LENGTH = 32;
 
 export interface BotAddress {
   id: string;
   name: string;
   description?: string;
+  /** Names of the connected tool sources (MCP servers) the bot can use. */
+  sources?: readonly string[];
 }
 
 export function clampBotMessage(text: string): string {
