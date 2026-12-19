@@ -135,26 +135,43 @@ describe.runIf(Boolean(codeModeRuntime("bot")))("isolated code mode", () => {
     host.request.routineScript = { code, save };
     const events = vi.spyOn(host.queue, "push");
     const tools = mailTools(host);
-    const agent = new Agent({ streamFn: vi.fn() });
+    host.request.history = [
+      { role: "user", content: "Check for updates" },
+      { role: "assistant", content: "Yesterday's report" },
+    ];
+    const turn = await preparePiTurn(host, tools);
+    const agent = new Agent({ initialState: { messages: turn.history }, streamFn: vi.fn() });
+    expect(agent.state.messages.at(-1)?.role).toBe("assistant");
     const next = vi.spyOn(agent, "continue").mockResolvedValue(undefined);
     const output = createTurnOutput(host);
-    await (await preparePiTurn(host, tools)).start(agent, output, () => tools);
+    await turn.start(agent, output, () => tools);
     expect(events).toHaveBeenCalledWith(
       expect.objectContaining({ name: "inbox", viaCodeMode: true }),
     );
     expect(next).not.toHaveBeenCalled();
-    expect(output.terminatedReply).toBe("NO_RESPONSE");
+    const final = await output.finish(agent, {
+      ignoredWrapUp: false,
+      fallbackState: { getActive: () => host.activeModel } as Parameters<
+        typeof output.finish
+      >[1]["fallbackState"],
+      providerFailures: new WeakMap(),
+      rejectedRequests: [],
+    });
+    expect(final.streamed).toBe("NO_RESPONSE");
     expect(save).toHaveBeenCalledWith(code);
   });
 
   it("does not silence failed checks or treat returned data as a control signal", async () => {
-    for (const failed of [false, true]) {
-      const host = hostFor(async () =>
-        failed ? { error: "offline" } : { quiet: true, value: null },
-      );
+    for (const data of [
+      { quiet: true, value: null },
+      { error: "offline" },
+      { code: 1, stdout: "", stderr: "failed" },
+    ]) {
+      const failed = !("quiet" in data);
+      const host = hostFor(async () => data);
       const save = vi.fn();
       const code =
-        'const data = await tools.call({name:"inbox"}); return data.error ? await tools.finishQuietly({}) : data;';
+        'const data = await tools.call({name:"inbox"}); return data.quiet ? data : await tools.finishQuietly({});';
       host.request.routineScript = { code, save };
       const tools = mailTools(host);
       const turn = await preparePiTurn(host, tools);

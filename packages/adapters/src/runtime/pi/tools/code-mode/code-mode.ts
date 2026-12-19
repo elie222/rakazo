@@ -9,6 +9,7 @@ import { anySignal, deadlineSignal, isRecord, redactSecrets } from "@rakazo/core
 import { z } from "zod";
 import { terminatingToolResult } from "../../../../approvals/approval-effect.js";
 import { NO_RESPONSE } from "../../../../runs/assembly/silent-reply.js";
+import { toolCompletionOutcome } from "../../../../runs/turn/tool-completion-audit.js";
 import { toolResultError } from "../../../../runs/turn/tool-result-error.js";
 import { clipToolResultText } from "../../pi-runtime-limits.js";
 import type { ToolHost } from "../pi-runtime-tools.js";
@@ -157,7 +158,7 @@ export function codeModeAgentTool(
           )
             return response;
           deadline.throwIfAborted();
-          const failed = toolResultError(response) !== undefined;
+          const failed = toolCompletionOutcome({ result: response }) === "failed";
           if (failed) reusable = false;
           script.completed.push({ name: data.call.name, failed });
           const text = response.content
