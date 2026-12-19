@@ -19,11 +19,12 @@ import {
   isPeerReplyBlock,
   isUnreadSubstantiveMessage,
   isVisibleTranscriptMessage,
+  messageReaction,
   peerReceiptHasFiles,
   startsPeerWork,
   visibleTranscriptBlock,
 } from "@rakazo/core";
-import { messageReplyPreview } from "@rakazo/core/message-quote";
+import { isPageCardMessage, messageReplyPreview } from "@rakazo/core/message-quote";
 import type { PrismaClient } from "@rakazo/db";
 import {
   currentDbContext,
@@ -181,6 +182,7 @@ function unreadCandidate(
   row: UnreadSummaryRow,
   blocks: readonly MessageBlock[],
   authors?: ReadonlyMap<string, MessageAuthor | undefined>,
+  reactionVisible = false,
 ) {
   const author = row.authorUserId
     ? authors
@@ -193,7 +195,18 @@ function unreadCandidate(
     blocks,
     replyToMessageId: row.replyToMessageId,
     replyQuotes: storedReplyQuotes(row),
+    reactionVisible,
   };
+}
+
+function reactionIsVisible(
+  row: Pick<UnreadSummaryRow, "id" | "role" | "replyToMessageId">,
+  blocks: readonly MessageBlock[],
+  loadedMessageIds: ReadonlySet<string>,
+  linkedAnswerIds: ReadonlySet<string>,
+): boolean {
+  if (!messageReaction({ ...row, blocks: [...blocks] })) return false;
+  return linkedAnswerIds.has(row.id) || !loadedMessageIds.has(row.replyToMessageId ?? "");
 }
 
 function isFoldablePeerReply(
@@ -352,6 +365,9 @@ export async function findFirstUnreadMessageId(
   let boundaryCheckOpen = unreadAfterSeq >= 0;
   let boundaryBotId: string | null | undefined;
   let boundaryProseBotId: string | null | undefined;
+  const loadedMessageIds = new Set<string>();
+  const linkedAnswerIds = new Set<string>();
+  let pendingPageCards: Array<{ id: string; seq: number; botId: string | null }> = [];
 
   const knownPeerRunIds = new Set<string>();
   const checkedPeerMarkerRuns = new Set<string>();
@@ -373,6 +389,14 @@ export async function findFirstUnreadMessageId(
     if (signal?.aborted) return undefined;
     if (rows.length === 0) break;
     cursor = rows[rows.length - 1]!.seq;
+    for (const row of rows) {
+      loadedMessageIds.add(row.id);
+      for (const block of storedMessageBlocks(row)) {
+        if (block.kind === "ask" && block.status === "answered" && block.answerMessageId) {
+          linkedAnswerIds.add(block.answerMessageId);
+        }
+      }
+    }
 
     const readableRows = rows.filter((row) => canReadThreadBlocks(row.blocks, userId));
     if (readableRows.length > 0) {
@@ -430,6 +454,18 @@ export async function findFirstUnreadMessageId(
       }
 
       for (const { row, blocks } of decoded) {
+        if (isPageCardMessage(blocks) && row.role === "bot") {
+          pendingPageCards.push({ id: row.id, seq: row.seq, botId: row.botId });
+          continue;
+        }
+        if (
+          pendingPageCards.length > 0 &&
+          row.role === "bot" &&
+          row.botId === pendingPageCards[0]!.botId &&
+          blocks.some(isBotProseBlock)
+        ) {
+          pendingPageCards = [];
+        }
         if (
           isDeliveryMessage(blocks) ||
           (row.runId &&
@@ -469,11 +505,19 @@ export async function findFirstUnreadMessageId(
           continue;
         }
 
-        const candidate = unreadCandidate(row, blocks, knownAuthors);
+        const candidate = unreadCandidate(
+          row,
+          blocks,
+          knownAuthors,
+          reactionIsVisible(row, blocks, loadedMessageIds, linkedAnswerIds),
+        );
         if (isUnreadSubstantiveMessage(candidate, userId)) {
           firstUnread = { id: row.id, seq: row.seq };
           if (pendingMentions.length === 0 && !boundaryCheckOpen) break;
-        } else if (pendingMentions.length === 0 && isVisibleTranscriptMessage(candidate)) {
+        } else if (
+          pendingMentions.length === 0 &&
+          isVisibleTranscriptMessage(candidate, false, candidate.reactionVisible ?? false)
+        ) {
           hasEarlierVisible = true;
           boundaryCheckOpen = false;
         }
@@ -493,6 +537,11 @@ export async function findFirstUnreadMessageId(
     firstUnread = pendingMentions[0]!;
     pendingMentions = [];
   }
+  if (!forwardTruncated && firstUnread === null && pendingPageCards.length > 0) {
+    firstUnread = pendingPageCards[0]!;
+    pendingPageCards = [];
+  }
+  if (pendingPageCards.length > 0) hasEarlierVisible = true;
   if (forwardTruncated && (firstUnread === null || pendingMentions.length > 0)) {
     return undefined;
   }

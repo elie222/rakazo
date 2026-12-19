@@ -380,6 +380,49 @@ describe("unreadDividerMessageId", () => {
         ?.firstUnreadMessageId,
     ).toBe("m3");
   });
+
+  it("keeps emoji replies visible when their parent is outside the page or links an answer", () => {
+    const outside = {
+      id: "outside",
+      role: "user",
+      author: { id: "other", name: "Other" },
+      seq: 1,
+      replyToMessageId: "older-parent",
+      blocks: [{ kind: "text" as const, text: "👍" }],
+    };
+    expect(
+      unreadDividerMessageId(
+        [{ id: "prior", role: "bot", seq: 0 }, outside],
+        0,
+        null,
+        "me",
+      ),
+    ).toBe("outside");
+
+    const ask = {
+      id: "ask",
+      role: "bot",
+      seq: 0,
+      blocks: [
+        {
+          kind: "ask" as const,
+          text: "Ready?",
+          status: "answered" as const,
+          answer: "👍",
+          answerMessageId: "answer",
+        },
+      ],
+    };
+    const answer = {
+      id: "answer",
+      role: "user",
+      author: { id: "other", name: "Other" },
+      seq: 1,
+      replyToMessageId: "ask",
+      blocks: [{ kind: "text" as const, text: "👍" }],
+    };
+    expect(unreadDividerMessageId([ask, answer], 0, null, "me")).toBe("answer");
+  });
 });
 
 describe("voiceChatHoldsMessage", () => {
