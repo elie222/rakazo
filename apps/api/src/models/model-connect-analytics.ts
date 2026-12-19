@@ -201,21 +201,26 @@ export function recordSignInStep(
   const properties = signInProperties(signIn);
   switch (step) {
     case "code_issued":
-      return analytics.capture(signIn.userId, { name: "model_connect_code_issued", ...properties });
+      analytics.capture(signIn.userId, { name: "model_connect_code_issued", ...properties });
+      return;
     case "page_opened":
-      return analytics.capture(signIn.userId, { name: "model_connect_page_opened", ...properties });
+      analytics.capture(signIn.userId, { name: "model_connect_page_opened", ...properties });
+      return;
     case "code_copied":
-      return analytics.capture(signIn.userId, { name: "model_connect_code_copied", ...properties });
+      analytics.capture(signIn.userId, { name: "model_connect_code_copied", ...properties });
+      return;
     case "sheet_opened":
-      return analytics.capture(signIn.userId, {
+      analytics.capture(signIn.userId, {
         name: "model_connect_sheet_opened",
         ...properties,
       });
+      return;
     case "sheet_closed":
-      return analytics.capture(signIn.userId, {
+      analytics.capture(signIn.userId, {
         name: "model_connect_sheet_closed",
         ...properties,
       });
+      return;
   }
 }
 
