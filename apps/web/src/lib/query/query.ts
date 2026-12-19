@@ -195,8 +195,9 @@ export function useSave<Input = void, Saved = unknown>(options: {
       const shown = () => mounted.current && shownScope.current().key === key;
       const finish = (error: Error | null) => {
         inFlight.current.delete(key);
-        if (mounted.current)
-          setSaves((now) => ({ ...now, [key]: { input: visibleInput, pending: false, error } }));
+        const result = { input: visibleInput, pending: false, error };
+        if (mounted.current) setSaves((now) => ({ ...now, [key]: result }));
+        return result;
       };
       const rpc = spaceId ? rpcForSpace(spaceId) : createSpaceRpc(null);
       void (async () => save(input, rpc))().then(
@@ -205,14 +206,19 @@ export function useSave<Input = void, Saved = unknown>(options: {
           await Promise.allSettled(
             reads.map((queryKey) => queryClient.invalidateQueries({ queryKey })),
           );
-          if (!closesScreen || !shown()) finish(null);
+          const finished = !closesScreen || !shown() ? finish(null) : null;
           if (!shown()) return;
           try {
             await onSaved?.(saved, input);
           } catch (error) {
-            // The save went through; what failed came after it, such as leaving the screen. The
-            // controls come back with the reason instead of staying held.
-            finish(error as Error);
+            // A newer save may already own the controls while this follow-up was running.
+            if (!finished) finish(error as Error);
+            else if (mounted.current)
+              setSaves((now) =>
+                now[key] === finished
+                  ? { ...now, [key]: { ...finished, error: error as Error } }
+                  : now,
+              );
             if (failed && shown()) toast.error(errorText(error, failed));
           }
         },
