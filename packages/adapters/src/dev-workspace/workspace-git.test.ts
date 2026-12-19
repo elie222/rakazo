@@ -35,6 +35,7 @@ import {
   matchesWriteScope,
   resolveAuthorizedProjectChecks,
   resolveAuthorizedRepository,
+  resolveSavedProjectCheckAtCommit,
   validateProjectCheckCommand,
 } from "./workspace-security.js";
 
@@ -182,6 +183,62 @@ describe("dev-workspace security and real git operations", () => {
     expect(() =>
       validateProjectCheckCommand({ name: "push", command: "git", args: ["push"] }),
     ).toThrow(/read-only git/i);
+  });
+
+  it("detects regular pnpm lockfiles at the pinned commit and confines legacy npm to saved checks", async () => {
+    const { repoPath } = createSampleGitRepo(makeTempDir("rakazo-package-"), "scripts");
+    const git = (...args: string[]) =>
+      execFileSync("git", args, { cwd: repoPath, encoding: "utf8" }).trim();
+    const commit = () => {
+      git("add", "package.json", "pnpm-lock.yaml");
+      git(
+        "-c",
+        "user.name=Fixture",
+        "-c",
+        "user.email=test@example.com",
+        "commit",
+        "-qm",
+        "fixture",
+      );
+      return git("rev-parse", "HEAD");
+    };
+    const manifest = path.join(repoPath, "package.json");
+    const lock = path.join(repoPath, "pnpm-lock.yaml");
+    const limit = 1024 * 1024;
+    const scripts = { lint: "biome check .", test: "node --test src/format.test.mjs" };
+    const npm = { name: "lint", command: "npm", args: ["run", "lint"] };
+    const pnpm = { ...npm, command: "pnpm" };
+    writeFileSync(manifest, JSON.stringify({ scripts }));
+    writeFileSync(lock, "a".repeat(limit));
+    const atLimit = commit();
+    writeFileSync(lock, "a".repeat(limit + 1));
+    const large = commit();
+    rmSync(lock);
+    symlinkSync("package.json", lock);
+    const linked = commit();
+    expect(await detectAuthorizedChecksAtCommit(repoPath, linked)).toContainEqual(npm);
+    expect(await detectAuthorizedChecksAtCommit(repoPath, atLimit)).toContainEqual(pnpm);
+    await expect(resolveSavedProjectCheckAtCommit(repoPath, atLimit, npm)).rejects.toMatchObject({
+      code: "FORBIDDEN",
+    });
+    const detected = await detectAuthorizedChecksAtCommit(repoPath, large);
+    expect(detected).toContainEqual(pnpm);
+    expect(() => resolveAuthorizedProjectChecks(detected, [npm])).toThrow(/custom check/i);
+    await expect(resolveSavedProjectCheckAtCommit(repoPath, large, npm)).resolves.toEqual(npm);
+    for (const invalid of [
+      { ...npm, cwd: "src" },
+      { ...npm, args: ["run", "lint", "--write"] },
+      { ...npm, name: "test", args: ["run", "test"] },
+      { ...npm, name: "check", args: ["run", "check"] },
+    ]) {
+      await expect(
+        resolveSavedProjectCheckAtCommit(repoPath, large, invalid),
+      ).rejects.toMatchObject({ code: "FORBIDDEN" });
+    }
+    writeFileSync(manifest, JSON.stringify({ scripts, pad: "x".repeat(limit) }));
+    expect(await detectAuthorizedChecksAtCommit(repoPath, commit())).toEqual([
+      BUILTIN_PATCH_WHITESPACE_CHECK,
+    ]);
   });
 
   it("blocks escaping, in-repo, and dangling symlinks as well as sensitive paths and out-of-scope edits", async () => {
@@ -485,6 +542,7 @@ describe("dev-workspace security and real git operations", () => {
     const head = await resolveBaseCommit(rakazoRoot, "HEAD");
     const checks = await detectAuthorizedChecksAtCommit(rakazoRoot, head);
     expect(checks[0]?.name).toBe(BUILTIN_PATCH_WHITESPACE_CHECK_NAME);
+    expect(checks).toContainEqual({ name: "lint", command: "pnpm", args: ["run", "lint"] });
 
     await expect(
       readWorkspaceFile({

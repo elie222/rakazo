@@ -111,6 +111,7 @@ const SAFE_GIT_CONFIG_ARGS: readonly string[] = [
 ];
 
 const SHELL_METACHAR_PATTERN = /[;&|$`()><\r\n"'\\*?[\]{}~]/;
+const MAX_REGULAR_BLOB_BYTES = 1024 * 1024;
 
 export function safeGitEnv(extra?: Record<string, string>): NodeJS.ProcessEnv {
   return {
@@ -468,67 +469,79 @@ function parseDirectNodeTestScript(
   };
 }
 
-async function readRegularBlobAtCommit(
-  repoPath: string,
-  commit: string,
-  fileName: string,
-): Promise<string | null> {
+async function inspectAuthorizedChecksAtCommit(repoPath: string, commit: string) {
+  const authorizedChecks: ProjectCheckCommand[] = [{ ...BUILTIN_PATCH_WHITESPACE_CHECK }];
+  const legacyOversizedPnpmLockChecks: ProjectCheckCommand[] = [];
+  const catalog = { authorizedChecks, legacyOversizedPnpmLockChecks };
+  const sizes = new Map<string, number>();
+  let scripts: Record<string, unknown>;
   try {
-    const { stdout: treeOutput } = await execFileAsync(
+    const safeCommit = assertSafeGitRef(commit);
+    const { stdout: tree } = await execFileAsync(
       "git",
-      safeGitArgs(repoPath, ["ls-tree", "-z", commit, "--", fileName], { literalPathspecs: true }),
-      { env: safeGitEnv(), timeout: 5_000, maxBuffer: 1024 * 1024 },
+      safeGitArgs(
+        repoPath,
+        ["ls-tree", "-l", "-z", safeCommit, "--", "package.json", "pnpm-lock.yaml"],
+        { literalPathspecs: true },
+      ),
+      { env: safeGitEnv(), timeout: 5_000, maxBuffer: 64 * 1024 },
     );
-    const entry = treeOutput.split("\0").find(Boolean);
-    if (!entry) return null;
-    const mode = entry.split(" ")[0];
-    if (mode !== "100644" && mode !== "100755") return null;
+    for (const entry of tree.split("\0")) {
+      const match = /^100(?:644|755) blob [0-9a-f]+ +(\d+)\t(package\.json|pnpm-lock\.yaml)$/.exec(
+        entry,
+      );
+      if (match) sizes.set(match[2]!, Number(match[1]));
+    }
+    const packageSize = sizes.get("package.json");
+    if (!packageSize || packageSize > MAX_REGULAR_BLOB_BYTES) return catalog;
     const { stdout } = await execFileAsync(
       "git",
-      safeGitArgs(repoPath, ["show", `${commit}:${fileName}`]),
-      { env: safeGitEnv(), timeout: 5_000, maxBuffer: 1024 * 1024 },
+      safeGitArgs(repoPath, ["show", `${safeCommit}:package.json`]),
+      { env: safeGitEnv(), timeout: 5_000, maxBuffer: MAX_REGULAR_BLOB_BYTES },
     );
-    return stdout;
+    scripts = JSON.parse(stdout)?.scripts ?? {};
   } catch {
-    return null;
+    return catalog;
   }
+  const lockSize = sizes.get("pnpm-lock.yaml");
+  const packageRunner = lockSize === undefined ? "npm" : "pnpm";
+  for (const scriptName of ["test", "check", "typecheck", "lint", "checks"]) {
+    const scriptBody = scripts[scriptName];
+    if (typeof scriptBody !== "string" || scriptBody.trim().length === 0) continue;
+    const directNodeTest = parseDirectNodeTestScript(scriptName, scriptBody);
+    if (directNodeTest) {
+      authorizedChecks.push(directNodeTest);
+    } else {
+      const check = { name: scriptName, command: packageRunner, args: ["run", scriptName] };
+      authorizedChecks.push(check);
+      if (lockSize !== undefined && lockSize > MAX_REGULAR_BLOB_BYTES) {
+        legacyOversizedPnpmLockChecks.push({ ...check, command: "npm" });
+      }
+    }
+  }
+  return catalog;
 }
 
 export async function detectAuthorizedChecksAtCommit(
   repoPath: string,
   commit: string,
 ): Promise<ProjectCheckCommand[]> {
-  const detected: ProjectCheckCommand[] = [{ ...BUILTIN_PATCH_WHITESPACE_CHECK }];
-  const packageJsonText = await readRegularBlobAtCommit(repoPath, commit, "package.json");
-  if (!packageJsonText) return detected;
+  const { authorizedChecks } = await inspectAuthorizedChecksAtCommit(repoPath, commit);
+  return authorizedChecks;
+}
 
-  let scripts: Record<string, unknown> = {};
-  try {
-    const parsed = JSON.parse(packageJsonText) as { scripts?: Record<string, unknown> };
-    scripts = parsed.scripts ?? {};
-  } catch {
-    return detected;
-  }
-
-  const hasPnpmLock = (await readRegularBlobAtCommit(repoPath, commit, "pnpm-lock.yaml")) !== null;
-  const packageRunner = hasPnpmLock ? "pnpm" : "npm";
-  const preferredScripts = ["test", "check", "typecheck", "lint", "checks"];
-
-  for (const scriptName of preferredScripts) {
-    const scriptBody = scripts[scriptName];
-    if (typeof scriptBody !== "string" || scriptBody.trim().length === 0) continue;
-    const directNodeTest = parseDirectNodeTestScript(scriptName, scriptBody);
-    if (directNodeTest) {
-      detected.push(directNodeTest);
-    } else {
-      detected.push({
-        name: scriptName,
-        command: packageRunner,
-        args: ["run", scriptName],
-      });
-    }
-  }
-  return detected;
+export async function resolveSavedProjectCheckAtCommit(
+  repoPath: string,
+  commit: string,
+  savedCheck: ProjectCheckCommand,
+): Promise<ProjectCheckCommand> {
+  const { authorizedChecks, legacyOversizedPnpmLockChecks } = await inspectAuthorizedChecksAtCommit(
+    repoPath,
+    commit,
+  );
+  const allowedChecks = [...authorizedChecks, ...legacyOversizedPnpmLockChecks];
+  const [trustedCheck] = resolveAuthorizedProjectChecks(allowedChecks, [savedCheck]);
+  return trustedCheck!;
 }
 
 async function inspectGitRepository(

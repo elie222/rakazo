@@ -14,9 +14,8 @@ import {
 } from "./workspace-checks.js";
 import { captureWorkspaceSnapshot } from "./workspace-git.js";
 import {
-  detectAuthorizedChecksAtCommit,
-  resolveAuthorizedProjectChecks,
   resolveAuthorizedRepository,
+  resolveSavedProjectCheckAtCommit,
 } from "./workspace-security.js";
 import type { DevWorkspaceDeps, WorkspaceActor } from "./workspace-service-shared.js";
 import {
@@ -132,9 +131,7 @@ async function resolveTrustedProjectCheck(
       `Check "${checkName}" is not configured on project "${projectName}".`,
     );
   }
-  const authorizedCatalog = await detectAuthorizedChecksAtCommit(repoPath, baseCommit);
-  const [trusted] = resolveAuthorizedProjectChecks(authorizedCatalog, [configuredCheck]);
-  return trusted!;
+  return resolveSavedProjectCheckAtCommit(repoPath, baseCommit, configuredCheck);
 }
 
 function assertCheckReplayMatches(
