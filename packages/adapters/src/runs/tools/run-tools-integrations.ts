@@ -182,7 +182,7 @@ export const integrationTools: ToolHandlers = {
       ctx.providers.web,
       context,
       args,
-      ctx.run.modelId ?? undefined,
+      ctx.turnModelId ?? ctx.run.modelId ?? undefined,
     );
     // A result's exact URL was chosen by the search index, not by text in this run.
     for (const hit of ("results" in found && found.results) || []) {
@@ -200,7 +200,7 @@ export const integrationTools: ToolHandlers = {
         context,
         args,
         ctx.computer.modelSeesImages,
-        ctx.run.modelId ?? undefined,
+        ctx.turnModelId ?? ctx.run.modelId ?? undefined,
       ),
     );
   },

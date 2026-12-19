@@ -2,7 +2,7 @@ import type { ConnectorEvent } from "@rakazo/adapter-kit";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { RunContext } from "../assembly/run-context.js";
 import type { ToolCall } from "./run-tool-gate.js";
-import { connectorTool } from "./run-tools-integrations.js";
+import { connectorTool, integrationTools } from "./run-tools-integrations.js";
 
 const executed: Array<{ withApp?: boolean }> = [];
 const publishMessage = vi.fn(async (..._args: unknown[]) => null);
@@ -154,5 +154,43 @@ describe("connector tool with an MCP app", () => {
     );
     await connectorTool(ctx, call);
     expect(storeMcpAppHtml).not.toHaveBeenCalled();
+  });
+});
+
+describe("web tools tell the web provider which model is running", () => {
+  const web = (modelId: string | null, turnModelId?: string) => {
+    const search = vi.fn(async (_input: { clientModel?: string }) => []);
+    const fetchPage = vi.fn(async (_input: { clientModel?: string }) => ({
+      url: "https://example.test",
+      text: "page",
+    }));
+    const ctx = {
+      providers: { web: { search, fetch: fetchPage } },
+      run: { modelId },
+      turnModelId,
+      context: {},
+      computer: { modelSeesImages: false },
+      trust: { searchResultUrls: new Set<string>() },
+    } as unknown as RunContext;
+    const call = (args: Record<string, unknown>) =>
+      ({ args, finish: async (result: unknown) => result }) as unknown as ToolCall;
+    return { ctx, call, search, fetchPage };
+  };
+
+  it("prefers the model the turn started with over the run's earlier record", async () => {
+    const { ctx, call, search, fetchPage } = web(null, "model-from-turn");
+    await integrationTools.web_search!(ctx, call({ query: "q" }));
+    await integrationTools.web_fetch!(ctx, call({ url: "https://example.test" }));
+    expect(search.mock.calls[0]![0]).toMatchObject({ clientModel: "model-from-turn" });
+    expect(fetchPage.mock.calls[0]![0]).toMatchObject({ clientModel: "model-from-turn" });
+  });
+
+  it("falls back to the run's recorded model, and sends none when there is none", async () => {
+    const pinned = web("model-from-run");
+    await integrationTools.web_search!(pinned.ctx, pinned.call({ query: "q" }));
+    expect(pinned.search.mock.calls[0]![0]).toMatchObject({ clientModel: "model-from-run" });
+    const none = web(null);
+    await integrationTools.web_search!(none.ctx, none.call({ query: "q" }));
+    expect(none.search.mock.calls[0]![0].clientModel).toBeUndefined();
   });
 });
