@@ -1,8 +1,18 @@
+import type { MessageBlock } from "@rakazo/contracts";
+import {
+  foldPeerReplies,
+  hasVisibleMessageContent,
+  peerExchangeLines,
+  projectBotMentions,
+  projectMessageReactions,
+  unreadDividerMessageId,
+} from "@rakazo/core";
 import type { PrismaClient } from "@rakazo/db";
 import { describe, expect, it, vi } from "vitest";
 import {
   createThreadRunClassifier,
   exportMessagePages,
+  findFirstUnreadMessageId,
   loadMessagePage,
   shouldForwardBackgroundThreadEvent,
   shouldForwardPeerThreadEvent,
@@ -1293,4 +1303,365 @@ it("derives attachment metadata from a validated parent outside the loaded page"
   } as unknown as PrismaClient;
   const page = await loadMessagePage(prisma, "thread", undefined, 1);
   expect(page.messages[0]?.replyPreview).toEqual({ role: "user", text: "", attachment: image });
+});
+
+describe("findFirstUnreadMessageId", () => {
+  const users = [
+    { id: "u1", name: "Ada" },
+    { id: "u2", name: "Bea" },
+  ];
+  const baseRow = {
+    threadId: "t1",
+    runId: null as string | null,
+    authorUserId: null as string | null,
+    replyToMessageId: null as string | null,
+    replyQuotes: null as unknown,
+  };
+  const row = (seq: number, over: Record<string, unknown> = {}) => {
+    const role = (over.role as string) ?? "bot";
+    return {
+      ...baseRow,
+      id: `m${seq}`,
+      seq,
+      role,
+      botId: role === "bot" ? "b1" : null,
+      blocks: [{ kind: "text", text: `m${seq}` }] as unknown,
+      ...over,
+    };
+  };
+  const blk = {
+    step: [{ kind: "steps", steps: [{ label: "T", count: 1 }] }],
+    child: [{ kind: "child_bot", botId: "b2", name: "H", status: "created" }],
+    sent: (markUnread?: true) => [
+      {
+        kind: "bot_message_sent",
+        toBotId: "b2",
+        toBotName: "P",
+        text: "Go",
+        ...(markUnread ? { markUnread } : {}),
+      },
+    ],
+    recv: (intent?: string, markUnread?: true) => [
+      {
+        kind: "bot_message_received",
+        fromBotId: "b2",
+        fromBotName: "P",
+        text: "Ok",
+        ...(intent ? { intent } : {}),
+        ...(markUnread ? { markUnread } : {}),
+      },
+    ],
+    appConnect: (requestedByUserId: string) => [
+      {
+        kind: "app_connect",
+        provider: "gmail",
+        label: "Gmail",
+        status: "pending",
+        requestedByUserId,
+      },
+    ],
+  };
+  type Row = ReturnType<typeof row>;
+  type Run = { id: string; trigger: string };
+
+  function mockDb(rows: Row[], runs: Run[] = []) {
+    type Q = {
+      where: {
+        threadId: string;
+        role?: string;
+        seq?: { gt?: number; lte?: number };
+        runId?: { in: string[] };
+        blocks?: { array_contains?: Array<{ kind?: string }> };
+      };
+      orderBy?: { seq: "asc" | "desc" };
+      take?: number;
+    };
+    const findMany = vi.fn(async ({ where, orderBy, take }: Q) => {
+      let out = rows.filter((r) => r.threadId === where.threadId);
+      if (where.role !== undefined) out = out.filter((r) => r.role === where.role);
+      if (where.runId?.in) out = out.filter((r) => r.runId && where.runId!.in.includes(r.runId));
+      if (where.seq?.gt !== undefined) out = out.filter((r) => r.seq > where.seq!.gt!);
+      if (where.seq?.lte !== undefined) out = out.filter((r) => r.seq <= where.seq!.lte!);
+      if (where.blocks?.array_contains) {
+        const wanted = where.blocks.array_contains;
+        out = out.filter(
+          (r) =>
+            Array.isArray(r.blocks) &&
+            wanted.every((needle) =>
+              (r.blocks as Array<Record<string, unknown>>).some((block) =>
+                Object.entries(needle).every(([key, value]) => block?.[key] === value),
+              ),
+            ),
+        );
+      }
+      if (orderBy) out.sort((a, b) => (orderBy.seq === "asc" ? a.seq - b.seq : b.seq - a.seq));
+      return take === undefined ? out : out.slice(0, take);
+    });
+    const runMany = vi.fn(
+      async ({ where }: { where: { id: { in: string[] }; trigger: { in: string[] } } }) =>
+        runs.filter((r) => where.id.in.includes(r.id) && where.trigger.in.includes(r.trigger)),
+    );
+    const userMany = vi.fn(async ({ where }: { where: { id: { in: string[] } } }) =>
+      users.filter((u) => where.id.in.includes(u.id)),
+    );
+    return {
+      findMany,
+      prisma: {
+        message: { findMany },
+        run: { findMany: runMany },
+        user: { findMany: userMany },
+      } as unknown as PrismaClient,
+    };
+  }
+  const summary = (rows: Row[], readSeq: number, runs: Run[] = [], signal?: AbortSignal) =>
+    findFirstUnreadMessageId(mockDb(rows, runs).prisma, "t1", readSeq, "u1", { signal });
+
+  it("filters hidden rows, cross-batch peer work, child_bot folds, early stops, and truncation", async () => {
+    const u0 = row(0, { role: "user", authorUserId: "u1" });
+    const filtered = [
+      u0,
+      row(1, { role: "user", blocks: [{ kind: "delivery" }] }),
+      row(2, { runId: "rp", blocks: blk.step }),
+      row(3, { blocks: blk.sent() }),
+      row(4, { role: "user", blocks: blk.recv() }),
+      row(5, { runId: "bg" }),
+      row(6, { role: "user", authorUserId: "u1" }),
+      row(7, {
+        role: "user",
+        authorUserId: "u2",
+        replyToMessageId: "m0",
+        blocks: [{ kind: "text", text: "👍" }],
+      }),
+      row(8, { blocks: [{ kind: "import_setup", items: [], undone: true }] }),
+      row(9, {
+        blocks: [
+          {
+            kind: "choice",
+            question: "Q",
+            options: [{ id: "a", letter: "A", label: "A" }],
+            answerId: "_dismissed",
+          },
+        ],
+      }),
+      row(10, { role: "user", authorUserId: "deleted" }),
+      row(11, { role: "user", authorUserId: "u2" }),
+    ];
+    expect(
+      await summary(filtered, 0, [
+        { id: "rp", trigger: "bot_message" },
+        { id: "bg", trigger: "tickets" },
+      ]),
+    ).toBe("m11");
+
+    const peerRows = [
+      u0,
+      row(1, { role: "user", runId: "rp1", blocks: blk.recv("request") }),
+      row(2, { role: "user", authorUserId: "u1" }),
+      row(3, { runId: "rp1" }),
+      row(4, { role: "user", runId: "rp2", blocks: blk.recv("question") }),
+      row(5, { runId: "rp2" }),
+      row(6, { runId: "rp2", blocks: [{ kind: "text", text: "Inline", peerInline: true }] }),
+    ];
+    expect(
+      await summary(peerRows, 2, [
+        { id: "rp1", trigger: "bot_message" },
+        { id: "rp2", trigger: "bot_message" },
+      ]),
+    ).toBe("m6");
+
+    const ask = [{ kind: "ask", text: "?" }];
+    expect(await summary([u0, row(1, { blocks: blk.child }), row(2)], 0)).toBe("m2");
+    expect(await summary([u0, row(1, { blocks: blk.child })], 0)).toBe("m1");
+    expect(
+      await summary(
+        [
+          u0,
+          row(1, { blocks: blk.child }),
+          row(2, { blocks: ask }),
+          row(3, { role: "user", authorUserId: "u2" }),
+        ],
+        0,
+      ),
+    ).toBe("m1");
+    expect(
+      await summary([u0, row(1, { blocks: blk.child }), row(2, { blocks: ask }), row(3)], 0),
+    ).toBe("m2");
+    expect(await summary([row(0, { blocks: blk.child }), row(1)], 0)).toBeNull();
+    // Cross-boundary child_bot folds across an unread non-prose ask into the following prose.
+    expect(
+      await summary([row(0, { blocks: blk.child }), row(1, { blocks: ask }), row(2)], 0),
+    ).toBeNull();
+
+    const many = mockDb([u0, ...Array.from({ length: 160 }, (_, i) => row(i + 1))]);
+    expect(await findFirstUnreadMessageId(many.prisma, "t1", 0, "u1")).toBe("m1");
+    expect(many.findMany).toHaveBeenCalledTimes(2);
+    expect([await summary([row(0)], -1), await summary([u0, row(1)], -1)]).toEqual([null, "m1"]);
+    const hidden = [
+      u0,
+      ...Array.from({ length: 1_200 }, (_, i) => row(i + 1, { blocks: blk.step })),
+    ];
+    expect([await summary(hidden, 0), await summary([...hidden, row(1_201)], 1_200)]).toEqual([
+      undefined,
+      undefined,
+    ]);
+  });
+
+  it("skips foreign app_connect cards in both forward and earlier-visible scans while keeping viewer cards", async () => {
+    const u0 = row(0, { role: "user", authorUserId: "u1" });
+    // Foreign app_connect after readSeq is skipped; viewer's own app_connect is returned.
+    expect(await summary([u0, row(1, { blocks: blk.appConnect("u2") }), row(2)], 0)).toBe("m2");
+    expect(await summary([u0, row(1, { blocks: blk.appConnect("u1") }), row(2)], 0)).toBe("m1");
+    // Only a foreign app_connect before readSeq does not count as an earlier visible message.
+    expect(await summary([row(0, { blocks: blk.appConnect("u2") }), row(1)], 0)).toBeNull();
+    expect(await summary([row(0, { blocks: blk.appConnect("u1") }), row(1)], 0)).toBe("m1");
+  });
+
+  it("returns markUnread peer receipts while skipping silent receipts inside and outside peer runs", async () => {
+    const u0 = row(0, { role: "user", authorUserId: "u1" });
+    const runs = [{ id: "rp", trigger: "bot_message" }];
+    // Silent sent/received skipped; markUnread received returned.
+    expect(
+      await summary(
+        [
+          u0,
+          row(1, { runId: "rp", blocks: blk.sent() }),
+          row(2, { role: "user", runId: "rp", blocks: blk.recv("request") }),
+          row(3, { runId: "rp" }),
+          row(4, { role: "user", blocks: blk.recv("result", true) }),
+        ],
+        0,
+        runs,
+      ),
+    ).toBe("m4");
+    // markUnread sent inside peer run survives filtering and is returned.
+    expect(
+      await summary(
+        [
+          u0,
+          row(1, { role: "user", runId: "rp", blocks: blk.recv("request") }),
+          row(2, { runId: "rp", blocks: blk.sent(true) }),
+          row(3, { runId: "rp" }),
+        ],
+        0,
+        runs,
+      ),
+    ).toBe("m2");
+  });
+
+  it("returns undefined immediately and stops issuing queries when signal aborts", async () => {
+    const u0 = row(0, { role: "user", authorUserId: "u1" });
+    const rows = [u0, ...Array.from({ length: 120 }, (_, i) => row(i + 1, { blocks: blk.step }))];
+
+    // Pre-aborted signal issues zero queries.
+    const preAborted = mockDb(rows);
+    expect(
+      await findFirstUnreadMessageId(preAborted.prisma, "t1", 0, "u1", {
+        signal: AbortSignal.abort(),
+      }),
+    ).toBeUndefined();
+    expect(preAborted.findMany).not.toHaveBeenCalled();
+
+    // Aborting during the first batch stops before querying the second batch.
+    const controller = new AbortController();
+    const midAbort = mockDb(rows);
+    midAbort.findMany.mockImplementationOnce(async () => {
+      controller.abort();
+      return rows.slice(1, 51);
+    });
+    expect(
+      await findFirstUnreadMessageId(midAbort.prisma, "t1", 0, "u1", { signal: controller.signal }),
+    ).toBeUndefined();
+    expect(midAbort.findMany).toHaveBeenCalledTimes(1);
+  });
+
+  it("paginates peer-marker lookback with bounded batches, degrades to undefined over budget, and honors abort", async () => {
+    const u0 = row(0, { role: "user", authorUserId: "u1" });
+    const runs = [{ id: "rp", trigger: "bot_message" }];
+    const unreadableMarker = (seq: number) =>
+      row(seq, {
+        role: "user",
+        runId: "rp",
+        blocks: [...blk.recv("request"), ...blk.appConnect("u2")],
+      });
+
+    // Paginates across batches while skipping markers blocked by canReadThreadBlocks.
+    const paginatedRows = [
+      u0,
+      ...Array.from({ length: 60 }, (_, i) => unreadableMarker(i + 1)),
+      row(61, { role: "user", runId: "rp", blocks: blk.recv("request") }),
+      row(62, { runId: "rp" }),
+      row(63),
+    ];
+    const paginated = mockDb(paginatedRows, runs);
+    expect(await findFirstUnreadMessageId(paginated.prisma, "t1", 61, "u1")).toBe("m63");
+    expect(paginated.findMany.mock.calls.every(([query]) => query.take === 50)).toBe(true);
+
+    // Exceeding the bounded lookback budget degrades cleanly to undefined.
+    const overBudgetRows = [
+      u0,
+      ...Array.from({ length: 1_050 }, (_, i) => unreadableMarker(i + 1)),
+      row(1_051, { runId: "rp" }),
+      row(1_052),
+    ];
+    const overBudget = mockDb(overBudgetRows, runs);
+    expect(await findFirstUnreadMessageId(overBudget.prisma, "t1", 1_050, "u1")).toBeUndefined();
+    expect(overBudget.findMany).toHaveBeenCalledTimes(21);
+    expect(overBudget.findMany.mock.calls.every(([query]) => query.take === 50)).toBe(true);
+
+    // Aborting during a lookback batch stops before issuing the next batch.
+    const controller = new AbortController();
+    const aborted = mockDb(paginatedRows, runs);
+    const defaultImpl = aborted.findMany.getMockImplementation()!;
+    let calls = 0;
+    aborted.findMany.mockImplementation(async (query) => {
+      calls += 1;
+      const result = await defaultImpl(query);
+      if (calls === 2) controller.abort();
+      return result;
+    });
+    expect(
+      await findFirstUnreadMessageId(aborted.prisma, "t1", 61, "u1", { signal: controller.signal }),
+    ).toBeUndefined();
+    expect(aborted.findMany).toHaveBeenCalledTimes(2);
+  });
+
+  it("matches the client divider for a visible reply after hidden rows and reactions", async () => {
+    const u0 = row(0, { role: "user", authorUserId: "u1" });
+    const rows = [
+      u0,
+      row(1, { role: "user", blocks: [{ kind: "delivery" }] }),
+      row(2),
+      row(3, {
+        role: "user",
+        authorUserId: "u2",
+        replyToMessageId: "m2",
+        blocks: [{ kind: "text", text: "👍" }],
+      }),
+    ];
+    const firstId = await summary(rows, 0);
+    const clientBase = rows.map((r) => ({
+      id: r.id,
+      seq: r.seq,
+      role: r.role,
+      botId: r.botId ?? undefined,
+      runId: r.runId ?? undefined,
+      replyToMessageId: r.replyToMessageId ?? undefined,
+      replyQuotes: undefined,
+      author: users.find((u) => u.id === r.authorUserId),
+      blocks: r.blocks as MessageBlock[],
+    }));
+    const peer = foldPeerReplies(clientBase, { includePeerReceipts: true });
+    const vis = projectMessageReactions(
+      projectBotMentions(peer.messages).visibleMessages,
+    ).visibleMessages.filter((m) => hasVisibleMessageContent(m, false));
+    const ex = peerExchangeLines({ ...peer, messages: vis });
+    expect(firstId ?? null).toBe(
+      unreadDividerMessageId(
+        vis.filter((m) => !ex.lineOf.has(m.id) || ex.lines.has(m.id)),
+        0,
+        null,
+        "u1",
+      ),
+    );
+  });
 });

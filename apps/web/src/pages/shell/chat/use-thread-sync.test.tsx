@@ -1089,7 +1089,10 @@ it.each(["matching", "dismissed", "new", "leave"])(
       expect(queryClient.getQueryData(["thread"])).toEqual(cached);
       return;
     }
-    const initial = await subscription.loadInitial();
+    let initial: unknown;
+    await act(async () => {
+      initial = await subscription.loadInitial();
+    });
     expect(head).toHaveBeenCalledTimes(1);
     expect(get).toHaveBeenCalledTimes(stale ? 1 : 0);
     if (stale) expect(input.computerState.computerRef.current).toEqual(cached.computer);
@@ -1125,7 +1128,10 @@ it("refetches threads.get on revisit when threads.head has moved ahead of the ca
   const root = createRoot(document.createElement("div"));
   await act(async () => root.render(createElement(Probe)));
   const subscription = vi.mocked(runThreadSubscription).mock.calls[0]![0];
-  const initial = await subscription.loadInitial();
+  let initial: unknown;
+  await act(async () => {
+    initial = await subscription.loadInitial();
+  });
   expect(head).toHaveBeenCalledTimes(1);
   expect(get).toHaveBeenCalledTimes(1);
   expect(initial).toBe(fresh);
@@ -1189,6 +1195,86 @@ it.each([true, false])(
       replaced ? [1, 4, 5] : [1, 2, 3, 4, 5],
     );
     expect(input.thread.pinnedAroundRef.current).toEqual(replaced ? pin : null);
+    act(() => root.unmount());
+  },
+);
+
+it.each([false, true])(
+  "calls clearReadBoundary and invalidates sidebar on thread.cleared (group: %s)",
+  async (inGroup) => {
+    vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+    vi.mocked(runThreadSubscription).mockClear();
+    const refreshBots = vi.fn(async () => {});
+    const clearReadBoundary = vi.fn();
+    const input = syncInput({ inGroup, get: vi.fn(), refreshBots, commitSnapshot: vi.fn() });
+    input.clearReadBoundary = clearReadBoundary;
+    function Probe() {
+      useThreadSync(input);
+      return null;
+    }
+    const root = createRoot(document.createElement("div"));
+    await act(async () => root.render(createElement(Probe)));
+    const subscription = vi.mocked(runThreadSubscription).mock.calls[0]![0];
+    const initial = { threadId: "thread-1", cursor: 5, messages: [], olderCursor: null, run: null };
+    await act(async () => {
+      subscription.onEvent(
+        { type: "thread.cleared", payload: {} } as unknown as ProductEvent,
+        initial as ThreadSnapshot,
+      );
+    });
+    expect(input.thread.resetHistory).toHaveBeenCalledTimes(1);
+    expect(clearReadBoundary).toHaveBeenCalledTimes(1);
+    expect(refreshBots).toHaveBeenCalledTimes(1);
+    act(() => root.unmount());
+  },
+);
+
+it.each(["head-hit", "refresh", "refresh-error"] as const)(
+  "clears viewingCachedSnapshot on %s so cached opens never stay permanently gated",
+  async (outcome) => {
+    vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+    vi.mocked(runThreadSubscription).mockClear();
+    const cached = {
+      botId: "bot-1",
+      threadId: "thread-1",
+      cursor: 42,
+      messages: [],
+      olderCursor: null,
+      run: null,
+    } as unknown as ThreadSnapshot;
+    const fresh = { ...cached, cursor: 45 } as unknown as ThreadSnapshot;
+    queryClient.setQueryData(["thread"], cached);
+    const get = vi.fn(async () => {
+      if (outcome === "refresh-error") throw new Error("offline");
+      return fresh;
+    });
+    const head = vi.fn(async () => ({
+      threadId: "thread-1",
+      cursor: outcome === "head-hit" ? 42 : 45,
+    }));
+    const input = syncInput({ inGroup: false, get, commitSnapshot: vi.fn() });
+    input.active = { ...input.active!, threadId: "thread-1" };
+    input.rpc = { threads: { get, head } } as never;
+    let controls!: ReturnType<typeof useThreadSync>;
+    function Probe() {
+      controls = useThreadSync(input);
+      return null;
+    }
+    const root = createRoot(document.createElement("div"));
+    await act(async () => root.render(createElement(Probe)));
+    expect(controls.viewingCachedSnapshot).toBe(true);
+
+    const subscription = vi.mocked(runThreadSubscription).mock.calls[0]![0];
+    if (outcome === "refresh-error") {
+      await act(async () => {
+        await expect(subscription.loadInitial()).rejects.toThrow("offline");
+      });
+    } else {
+      await act(async () => {
+        await subscription.loadInitial();
+      });
+    }
+    expect(controls.viewingCachedSnapshot).toBe(false);
     act(() => root.unmount());
   },
 );

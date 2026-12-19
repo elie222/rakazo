@@ -1,6 +1,7 @@
 import type { Bot, Group, ThreadSnapshot } from "@rakazo/contracts";
 import type { ReadBoundary } from "@rakazo/core";
 import { chatWoke, createChatQueues, newestMessageSeq, settleReadBoundary } from "@rakazo/core";
+import { bestEffort } from "@rakazo/logging/best-effort";
 import type { Dispatch, SetStateAction } from "react";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { autoReadStillWanted } from "../../../lib/chat/auto-read";
@@ -39,6 +40,11 @@ export function useChatRead({
   // What the user had read up to when the open chat was opened; the "New" divider
   // follows it until they write in the chat or leave it. Each open of a chat is a new visit.
   const readVisit = useRef<{ chat: string | null; visit: number }>({ chat: null, visit: 0 });
+  const visitReadOrder = useRef(0);
+  const sidebarReadOrder = useRef(0);
+  const settledSidebarOrder = useRef(new Map<string, number>());
+  const firstUnreadRequestedVisit = useRef<number | null>(null);
+  const readBoundaryRef = useRef<ReadBoundary | null>(null);
   const [readBoundary, setReadBoundary] = useState<ReadBoundary | null>(null);
   // A chat's markRead calls run one at a time so the request that opened it answers first.
   const [readInOrder] = useState(createChatQueues);
@@ -46,15 +52,27 @@ export function useChatRead({
   const openChat = hidden ? null : selectedChat;
   if (readVisit.current.chat !== openChat) {
     readVisit.current = { chat: openChat, visit: readVisit.current.visit + 1 };
+    visitReadOrder.current = 0;
   }
-  const captureReadBoundary = useCallback((visit: number, seq: number | null) => {
-    setReadBoundary((current) =>
-      settleReadBoundary(current, readVisit.current.visit, { visit, seq }),
+  const captureReadBoundary = useCallback((boundary: ReadBoundary) => {
+    readBoundaryRef.current = settleReadBoundary(
+      readBoundaryRef.current,
+      readVisit.current.visit,
+      boundary,
     );
+    setReadBoundary((current) => {
+      const next = settleReadBoundary(current, readVisit.current.visit, boundary);
+      readBoundaryRef.current = next;
+      return next;
+    });
   }, []);
   // Writing in the chat means the user has caught up, so the divider goes.
   const clearReadBoundary = useCallback(() => {
-    setReadBoundary({ visit: readVisit.current.visit, seq: null });
+    const visit = readVisit.current.visit;
+    const cleared: ReadBoundary = { visit, seq: null, firstUnreadMessageId: null, order: 0 };
+    firstUnreadRequestedVisit.current = visit;
+    readBoundaryRef.current = cleared;
+    setReadBoundary(cleared);
   }, []);
   const updateBotUnread = useCallback((id: string, unread: boolean) => {
     setBots((current) => {
@@ -65,6 +83,12 @@ export function useChatRead({
       );
     });
   }, []);
+  const acceptSidebarOrder = useCallback((chatKey: string, order: number): boolean => {
+    const previous = settledSidebarOrder.current.get(chatKey) ?? 0;
+    if (order < previous) return false;
+    settledSidebarOrder.current.set(chatKey, order);
+    return true;
+  }, []);
   // A read ends a snooze that has woken, as the server does.
   const endBotWake = useCallback((id: string) => {
     setBots((current) => endWake(current, id));
@@ -74,16 +98,19 @@ export function useChatRead({
     async (id: string) => {
       manuallyUnread.current.delete(id);
       if (readVisit.current.chat === `bot:${id}`) setMarkedUnread(null);
+      const sidebarOrder = ++sidebarReadOrder.current;
       const answer = await readInOrder(`bot:${id}`, () => rpc.threads.markRead({ botId: id }));
+      if (!acceptSidebarOrder(`bot:${id}`, sidebarOrder)) return;
       endBotWake(id);
       if (!manuallyUnread.current.has(id)) updateBotUnread(id, answer.unread ?? false);
     },
-    [readInOrder, rpc, updateBotUnread, endBotWake],
+    [acceptSidebarOrder, readInOrder, rpc, updateBotUnread, endBotWake],
   );
   const markBotUnread = useCallback(
     async (id: string, messageId?: string) => {
       manuallyUnread.current.add(id);
       const visit = readVisit.current.visit;
+      const sidebarOrder = ++sidebarReadOrder.current;
       try {
         // Through the chat's read queue, so a read already sent lands first and this one wins.
         await readInOrder(`bot:${id}`, () =>
@@ -94,9 +121,9 @@ export function useChatRead({
         throw err;
       }
       if (messageId && readVisit.current.visit === visit) setMarkedUnread({ visit, messageId });
-      updateBotUnread(id, true);
+      if (acceptSidebarOrder(`bot:${id}`, sidebarOrder)) updateBotUnread(id, true);
     },
-    [readInOrder, updateBotUnread],
+    [acceptSidebarOrder, readInOrder, updateBotUnread],
   );
   // A jump loads the latest messages alongside an older window. Only the committed
   // window advances the read position, never an incoming event or the hidden tail.
@@ -116,26 +143,66 @@ export function useChatRead({
       !manuallyUnread.current.has(id) && autoReadStillWanted(readVisit.current.visit, visit);
     if (!wanted()) return;
     const target = groupId ? { groupId } : { botId: id };
-    void readInOrder(openChat, () =>
-      wanted() ? rpc.threads.markRead({ ...target, displayedSeq }) : Promise.resolve(null),
-    )
-      .then((answer) => {
-        if (!answer) return;
-        captureReadBoundary(visit, answer.unreadAfterSeq);
-        if (manuallyUnread.current.has(id)) return;
-        const unread = answer.unread ?? false;
-        if (groupId) {
-          setGroups((current) =>
-            endWake(current, id).map((group) =>
-              group.id === id && group.unread !== unread ? { ...group, unread } : group,
-            ),
-          );
-        } else {
-          endBotWake(id);
-          updateBotUnread(id, unread);
+    const order = ++visitReadOrder.current;
+    const sidebarOrder = ++sidebarReadOrder.current;
+    const chatKey = openChat;
+    let askedFirstUnread = false;
+    const releaseFirstUnreadClaim = () => {
+      if (
+        askedFirstUnread &&
+        firstUnreadRequestedVisit.current === visit &&
+        readBoundaryRef.current?.visit !== visit
+      ) {
+        firstUnreadRequestedVisit.current = null;
+      }
+    };
+    void bestEffort(
+      "mark thread read",
+      readInOrder(openChat, async () => {
+        if (!wanted()) return null;
+        const includeFirstUnread = firstUnreadRequestedVisit.current !== visit;
+        if (includeFirstUnread) {
+          askedFirstUnread = true;
+          firstUnreadRequestedVisit.current = visit;
         }
-      })
-      .catch(() => undefined);
+        try {
+          return await rpc.threads.markRead({
+            ...target,
+            displayedSeq,
+            ...(includeFirstUnread ? { includeFirstUnread: true } : {}),
+          });
+        } catch (error) {
+          releaseFirstUnreadClaim();
+          throw error;
+        }
+      }),
+    ).then((answer) => {
+      if (!answer) {
+        releaseFirstUnreadClaim();
+        return;
+      }
+      captureReadBoundary({
+        visit,
+        seq: answer.unreadAfterSeq,
+        order,
+        ...(answer.firstUnreadMessageId !== undefined
+          ? { firstUnreadMessageId: answer.firstUnreadMessageId }
+          : {}),
+      });
+      if (manuallyUnread.current.has(id)) return;
+      if (!acceptSidebarOrder(chatKey, sidebarOrder)) return;
+      const unread = answer.unread ?? false;
+      if (groupId) {
+        setGroups((current) =>
+          endWake(current, id).map((group) =>
+            group.id === id && group.unread !== unread ? { ...group, unread } : group,
+          ),
+        );
+      } else {
+        endBotWake(id);
+        updateBotUnread(id, unread);
+      }
+    });
   };
   useEffect(markVisibleRead, [openChat, id, displayedSeq, woke]);
   useEventListener(openChat ? window : null, "focus", markVisibleRead);
@@ -146,18 +213,21 @@ export function useChatRead({
     (groupId: string, messageId: string) => {
       manuallyUnread.current.add(groupId);
       const visit = readVisit.current.visit;
+      const sidebarOrder = ++sidebarReadOrder.current;
       void readInOrder(`group:${groupId}`, () => rpc.threads.markUnread({ groupId, messageId }))
         .then(() => {
           if (readVisit.current.visit === visit) {
             setMarkedUnread({ visit, messageId });
           }
-          setGroups((current) =>
-            current.map((group) => (group.id === groupId ? { ...group, unread: true } : group)),
-          );
+          if (acceptSidebarOrder(`group:${groupId}`, sidebarOrder)) {
+            setGroups((current) =>
+              current.map((group) => (group.id === groupId ? { ...group, unread: true } : group)),
+            );
+          }
         })
         .catch(() => manuallyUnread.current.delete(groupId));
     },
-    [readInOrder, rpc, setGroups],
+    [acceptSidebarOrder, readInOrder, rpc, setGroups],
   );
 
   /** Mark as Read or Unread from the chat list. */
@@ -167,17 +237,19 @@ export function useChatRead({
       manuallyUnread.current.delete(groupId);
       if (readVisit.current.chat === `group:${groupId}`) setMarkedUnread(null);
     }
+    const sidebarOrder = ++sidebarReadOrder.current;
     const request = readInOrder(`group:${groupId}`, () =>
       unread ? rpc.threads.markUnread({ groupId }) : rpc.threads.markRead({ groupId }),
     );
     void request
-      .then(() =>
+      .then(() => {
+        if (!acceptSidebarOrder(`group:${groupId}`, sidebarOrder)) return;
         setGroups((current) =>
           (unread ? current : endWake(current, groupId)).map((group) =>
             group.id === groupId ? { ...group, unread } : group,
           ),
-        ),
-      )
+        );
+      })
       .catch(() => {
         // A failed Mark as Unread leaves the group as it was, readable again.
         if (unread) manuallyUnread.current.delete(groupId);
@@ -189,7 +261,8 @@ export function useChatRead({
     manuallyUnread.current.has(groupId ?? active?.id ?? "")
       ? markedUnread.messageId
       : undefined;
-  const unreadAfterSeq = readBoundary?.visit === readVisit.current.visit ? readBoundary.seq : null;
+  const activeReadBoundary = readBoundary?.visit === readVisit.current.visit ? readBoundary : null;
+  const unreadAfterSeq = activeReadBoundary?.seq ?? null;
 
   return {
     clearReadBoundary,
@@ -198,7 +271,14 @@ export function useChatRead({
     markGroupUnreadFrom,
     toggleGroupUnread,
     markedUnreadMessageId,
+    readBoundary: activeReadBoundary,
     unreadAfterSeq,
+    transcriptProps: {
+      markedUnreadMessageId,
+      readBoundary: activeReadBoundary,
+      readVisit: readVisit.current.visit,
+      unreadAfterSeq,
+    },
   };
 }
 

@@ -3,9 +3,11 @@ import {
   foldPeerReplies,
   jumpTargetId,
   openThreadWindow,
+  projectBotMentions,
   searchHitThreadTarget,
 } from "@rakazo/core";
 import { fetchFresh } from "@rakazo/core/query";
+import { bestEffort } from "@rakazo/logging/best-effort";
 import type { Dispatch, RefObject, SetStateAction } from "react";
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import type { SetURLSearchParams } from "react-router-dom";
@@ -16,6 +18,15 @@ import type { Panel } from "../right-panel-state";
 import type { ThreadState } from "./use-thread-state";
 
 type JumpTarget = { botId?: string; groupId?: string; messageId: string };
+
+export type LandedJump = {
+  ids: readonly string[];
+  nonce: number;
+};
+
+function uniqueIds(...ids: readonly string[]): string[] {
+  return [...new Set(ids)];
+}
 
 /**
  * Opening a chat at a message: search hits and deep links (`?m=`, `?routine=`), reply quotes,
@@ -69,6 +80,23 @@ export function useMessageJump({
     pinnedAroundRef,
   } = thread;
   const jumpGeneration = useRef(0);
+  const activeChat = inGroup
+    ? groupId
+      ? `group:${groupId}`
+      : null
+    : active
+      ? `bot:${active.id}`
+      : null;
+  const chatVisitRef = useRef<{ chat: string | null; visit: number }>({ chat: null, visit: 0 });
+  if (chatVisitRef.current.chat !== activeChat) {
+    chatVisitRef.current = { chat: activeChat, visit: chatVisitRef.current.visit + 1 };
+  }
+  const [landedJump, setLandedJump] = useState<{
+    chatVisit: number;
+    epoch: number;
+    ids: readonly string[];
+    nonce: number;
+  } | null>(null);
   const [scrollRequest, setScrollRequest] = useState<{
     messageId: string;
     nonce: number;
@@ -103,9 +131,10 @@ export function useMessageJump({
     setSearchParams(next, { replace: true });
   }
 
-  async function jumpToMessage(target: JumpTarget) {
+  async function jumpToMessage(target: JumpTarget): Promise<boolean> {
     const threadTarget = searchHitThreadTarget(target);
     const epoch = historyEpoch.current;
+    const chatVisit = chatVisitRef.current.visit;
     jumpGeneration.current += 1;
     const jumpId = jumpGeneration.current;
     const [snap, page] = await Promise.all([
@@ -115,13 +144,16 @@ export function useMessageJump({
     // The epoch check drops a jump that raced a conversation clear (or a bot switch): applying
     // the fetched page would pin deleted messages that every later refresh keeps restoring.
     // jumpId drops an older jump that finished after a newer click.
-    if (epoch !== historyEpoch.current || jumpId !== jumpGeneration.current) return;
-    if (target.groupId && activeGroupId.current !== target.groupId) return;
-    if (target.botId && activeBotId.current !== target.botId) return;
+    if (epoch !== historyEpoch.current || jumpId !== jumpGeneration.current) return false;
+    if (target.groupId && activeGroupId.current !== target.groupId) return false;
+    if (target.botId && activeBotId.current !== target.botId) return false;
     // A reply folded under its peer marker counts: the transcript expands the marker to show it.
     const pageTranscript = foldPeerReplies(page.messages, { includePeerReceipts: true });
     // A relay's dropped marker (e.g. a search hit) lands on its "Messaged X" receipt.
-    const messageId = jumpTargetId(pageTranscript, target.messageId);
+    const receiptId = jumpTargetId(pageTranscript, target.messageId);
+    // A standalone child_bot announcement folded onto its prose host lands on that host.
+    const messageId =
+      projectBotMentions(pageTranscript.messages).foldedInto.get(receiptId) ?? receiptId;
     const targetInPage =
       page.threadId === snap.threadId &&
       (pageTranscript.markerOf.has(messageId) ||
@@ -162,6 +194,12 @@ export function useMessageJump({
       // The transcript owns the scroll: it retries until the pinned row is
       // mounted and unfollows the tail, so live commits cannot cancel it.
       setScrollRequest({ messageId, nonce: jumpId });
+      setLandedJump({
+        chatVisit,
+        epoch,
+        ids: uniqueIds(target.messageId, receiptId, messageId),
+        nonce: jumpId,
+      });
     } else {
       window.requestAnimationFrame(() => {
         if (epoch !== historyEpoch.current || jumpId !== jumpGeneration.current) return;
@@ -172,6 +210,7 @@ export function useMessageJump({
         }
       });
     }
+    return targetInPage;
   }
 
   // The routine panel copies a routine's data into local draft state at click time
@@ -244,7 +283,14 @@ export function useMessageJump({
     if (inTranscript) {
       // Cancel any in-flight around-fetch so it cannot overwrite this scroll.
       jumpGeneration.current += 1;
-      setScrollRequest({ messageId, nonce: jumpGeneration.current });
+      const nonce = jumpGeneration.current;
+      setScrollRequest({ messageId, nonce });
+      setLandedJump({
+        chatVisit: chatVisitRef.current.visit,
+        epoch: historyEpoch.current,
+        ids: uniqueIds(replyId, messageId),
+        nonce,
+      });
       return;
     }
     const groupId = activeGroupId.current;
@@ -256,5 +302,60 @@ export function useMessageJump({
     if (botId) void jumpToMessageRef.current({ botId, messageId }).catch(() => undefined);
   }, []);
 
-  return { scrollRequest, clearScrollRequest, jumpToReplyMessage };
+  const jumpToUnread = useCallback(
+    async (mode: "in-page" | "cross-page", messageId: string): Promise<boolean> => {
+      if (mode === "in-page") {
+        const targetId = jumpTargetId(transcriptRef.current, messageId);
+        const targetInTranscript =
+          transcriptRef.current.markerOf.has(targetId) ||
+          transcriptRef.current.messages.some((message) => message.id === targetId) ||
+          Boolean(document.querySelector(`[data-message-id="${CSS.escape(targetId)}"]`));
+        if (!targetInTranscript) return false;
+        jumpGeneration.current += 1;
+        const nonce = jumpGeneration.current;
+        setScrollRequest({ messageId: targetId, nonce });
+        setLandedJump({
+          chatVisit: chatVisitRef.current.visit,
+          epoch: historyEpoch.current,
+          ids: uniqueIds(messageId, targetId),
+          nonce,
+        });
+        return true;
+      }
+      const groupId = activeGroupId.current;
+      const botId = activeBotId.current;
+      const target = groupId ? { groupId } : botId ? { botId } : null;
+      if (!target) return false;
+      return (
+        (await bestEffort(
+          "jump to unread message",
+          jumpToMessageRef.current({ ...target, messageId }),
+        )) ?? false
+      );
+    },
+    [],
+  );
+
+  const activeLandedJump: LandedJump | null =
+    landedJump &&
+    landedJump.chatVisit === chatVisitRef.current.visit &&
+    landedJump.epoch === historyEpoch.current
+      ? { ids: landedJump.ids, nonce: landedJump.nonce }
+      : null;
+
+  return {
+    scrollRequest,
+    clearScrollRequest,
+    landedJump: activeLandedJump,
+    jumpToReplyMessage,
+    jumpToUnread,
+    transcriptProps: {
+      scrollRequest,
+      onScrollRequestHandled: clearScrollRequest,
+      landedJump: activeLandedJump,
+      onJumpToMessage: jumpToReplyMessage,
+      onJumpToUnread: jumpToUnread,
+      pendingJump: Boolean(searchParams.get("m")),
+    },
+  };
 }
