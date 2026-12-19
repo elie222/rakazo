@@ -110,8 +110,8 @@ test("cite two page passages in a single chat draft", async ({ page }, testInfo)
   const card = await makePackingPage(page, "citations");
   await card.getByRole("button", { name: `Open ${title}` }).click();
   const frame = page
+    .getByTestId("page-view")
     .locator(`iframe[title="${title}"]`)
-    .last()
     .contentFrame()
     .locator("iframe#preview")
     .contentFrame();
@@ -119,7 +119,7 @@ test("cite two page passages in a single chat draft", async ({ page }, testInfo)
     ["Passport", "Check expiry"],
     ["Charger", "Add an adapter"],
   ] as const) {
-    await frame.getByText(text, { exact: true }).selectText();
+    await frame.getByText(text, { exact: true }).dblclick();
     await frame.getByRole("button", { name: "Cite", exact: true }).click();
     const field = page.getByTestId("quote-comment");
     await field.fill(note);
