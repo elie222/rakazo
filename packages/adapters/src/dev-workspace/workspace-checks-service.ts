@@ -161,7 +161,6 @@ export async function runDevTaskCheck(
     checkName: string;
     operationKey: string;
     extraSecrets?: readonly string[];
-    consumeGrantKey?: string;
   },
 ): Promise<DevTaskCheck> {
   await assertAuthorizedDevTask(deps.prisma, actor, input.taskId, {
@@ -218,7 +217,6 @@ export async function runDevTaskCheck(
       actorUserId: actor.userId,
       operation: "workspace.check",
       planVersion: task.activePlanVersion,
-      consumeGrantKey: input.consumeGrantKey,
     });
     const plannedChecks = parsePlanStringList(plan.id, "namedChecks", plan.namedChecks);
     if (!plannedChecks.includes(input.checkName)) {

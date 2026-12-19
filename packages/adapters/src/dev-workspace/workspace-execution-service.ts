@@ -382,7 +382,6 @@ export async function applyApprovedTaskEdit(
     deleteFile?: boolean;
     summary?: string;
     extraSecrets?: readonly string[];
-    consumeGrantKey?: string;
   },
 ): Promise<DevTaskCandidate> {
   await assertAuthorizedDevTask(deps.prisma, actor, input.taskId, {
@@ -425,7 +424,6 @@ export async function applyApprovedTaskEdit(
       actorUserId: actor.userId,
       operation: "workspace.write",
       planVersion: input.planVersion,
-      consumeGrantKey: input.consumeGrantKey,
     });
 
     const writeScope = parsePlanStringList(plan.id, "writeScope", plan.writeScope);
