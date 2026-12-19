@@ -355,9 +355,14 @@ describe("Pi runtime transient model retries", () => {
 
   it.each([
     ['{"error":{"code":"context_length_exceeded","message":"Limit exceeded."}}', "body only"],
+    ['400: {"detail":"maximum context length exceeded"}', "size limit in detail"],
     [
       '400: {"message":"Provider returned error","metadata":{"raw":"Upstream maximum context length exceeded"}}',
       "gateway metadata",
+    ],
+    [
+      '400: {"message":"The model refused to complete the request","metadata":{"raw":"Upstream maximum context length exceeded"}}',
+      "upstream size limit behind a gateway refusal",
     ],
     [
       '400: {"error":{"message":"Provider returned error","metadata":{"raw":{"error":{"code":"context_length_exceeded"}}}}}',
