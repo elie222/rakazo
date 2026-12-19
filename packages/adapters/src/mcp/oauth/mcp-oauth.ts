@@ -7,7 +7,7 @@ import type { RpcInput, RpcOutput } from "@rakazo/contracts";
 import { mcpOAuthStatePrefix } from "@rakazo/contracts";
 import { canReuseMcpOAuthClient, normalizeMcpEndpoint } from "@rakazo/core";
 import type { Prisma, PrismaClient } from "@rakazo/db";
-import { personalOrOrganizationItemIn, runAsSystem, serverSecretIn } from "@rakazo/db";
+import { mcpServerIn, runAsSystem, serverSecretIn } from "@rakazo/db";
 import { bestEffort, getLogger } from "@rakazo/logging";
 import { commitMaterial, lockMcpOAuthMaterial, snapshotMaterial } from "./mcp-oauth-storage.js";
 
@@ -181,7 +181,7 @@ export class McpOAuthBroker {
       enabled: true,
       endpoint: server.endpoint,
       accountOfId: null,
-      ...personalOrOrganizationItemIn(context),
+      ...mcpServerIn(context),
     };
     const parent = await this.prisma.mcpServer.findFirst({ where: parentWhere });
     if (!parent?.secretId) return;
@@ -260,7 +260,7 @@ export class McpOAuthBroker {
     const server = await this.prisma.mcpServer.findFirst({
       where: {
         id: input.serverId,
-        ...personalOrOrganizationItemIn(input),
+        ...mcpServerIn(input),
         enabled: true,
       },
     });
@@ -469,7 +469,7 @@ export class McpOAuthBroker {
       const server = await this.prisma.mcpServer.findFirst({
         where: {
           id: session.serverId,
-          ...personalOrOrganizationItemIn(input),
+          ...mcpServerIn(input),
           enabled: true,
         },
       });
@@ -534,19 +534,15 @@ export class McpOAuthBroker {
     // The exchange sends the client secret: check it against the binding stored now, not
     // the one this flow started with, in case an overlapping flow bound the client first.
     const current = await this.prisma.mcpServer.findFirst({
-      where: { id: pending.serverId, ...personalOrOrganizationItemIn(input) },
+      where: { id: pending.serverId, ...mcpServerIn(input) },
       select: { id: true, endpoint: true, secretId: true },
     });
-    let deferPreGrant = true;
-    if (current) {
-      const stored = await this.loadMaterial(current, input);
-      pending.provider.adoptClientBinding(stored.material.oauthClient);
-      deferPreGrant = shouldDeferPreGrantOnComplete(
-        stored.material,
-        pending.provider.sessionClientInformation,
-      );
-    }
-    pending.provider.prepareForCompletion(deferPreGrant);
+    if (!current) throw new McpOAuthRefusedError(SESSION_INVALID);
+    const stored = await this.loadMaterial(current, input);
+    pending.provider.adoptClientBinding(stored.material.oauthClient);
+    pending.provider.prepareForCompletion(
+      shouldDeferPreGrantOnComplete(stored.material, pending.provider.sessionClientInformation),
+    );
     const networkFetch = oauthFetch(
       pending.endpoint,
       this.network,
@@ -644,7 +640,7 @@ export class McpOAuthBroker {
       where: { serverId: input.serverId, spaceId: input.spaceId, userId: input.userId },
     });
     const server = await this.prisma.mcpServer.findFirst({
-      where: { id: input.serverId, ...personalOrOrganizationItemIn(input) },
+      where: { id: input.serverId, ...mcpServerIn(input) },
     });
     if (!server) return undefined;
     // With no stored credential the generation is still raised, so a first authorization

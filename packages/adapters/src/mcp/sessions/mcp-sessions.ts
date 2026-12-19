@@ -12,7 +12,7 @@ import {
 } from "@rakazo/contracts";
 import { withAbort } from "@rakazo/core";
 import type { McpServer, PrismaClient, ThreadEvents } from "@rakazo/db";
-import { personalOrOrganizationItemIn, serverSecretIn } from "@rakazo/db";
+import { mcpServerIn, serverSecretIn } from "@rakazo/db";
 import { bestEffort, getLogger } from "@rakazo/logging";
 import { sanitizeConnectorError } from "../../integrations/connector-safety.js";
 import { closeMcpResource } from "../mcp-close.js";
@@ -413,7 +413,7 @@ export class McpSessions {
       where: {
         id: server.id,
         revision: server.revision,
-        ...personalOrOrganizationItemIn(context),
+        ...mcpServerIn(context),
       },
       select: { secretId: true },
     });
