@@ -83,6 +83,33 @@ describe("shared model role settings lifecycle", () => {
     expect(transport.save).toHaveBeenCalledTimes(2);
     expect(reopened.snapshot().settings).toEqual(saved);
   });
+  it("keeps the catalogue it showed last time when only the catalogue read fails", async () => {
+    const transport = {
+      load: vi.fn(async () => empty),
+      catalog: vi.fn(async () => [
+        { provider: "openrouter", id: "chat", label: "Chat", billing: "" },
+      ]),
+      save: vi.fn(async (_patch: Partial<ModelRoleSettings>) => saved),
+    };
+    const controller = createModelRoleSettings(transport, crypto.randomUUID());
+    await controller.load();
+    transport.catalog.mockRejectedValueOnce(new Error("Request timed out"));
+    transport.load.mockResolvedValueOnce(saved);
+    await controller.load();
+    expect(controller.snapshot()).toMatchObject({
+      settings: saved,
+      busy: false,
+      stale: false,
+      error: "Request timed out",
+    });
+    expect(controller.snapshot().catalog).toHaveLength(1);
+    // The list still saves: only the catalogue read failed.
+    await controller.save({ backups: [] });
+    expect(transport.save).toHaveBeenCalledTimes(1);
+    transport.catalog.mockResolvedValueOnce([]);
+    await controller.load();
+    expect(controller.snapshot()).toMatchObject({ error: null, catalog: [] });
+  });
   it("applies a save issued during a load once the load settles, against the loaded settings", async () => {
     const { transport, controller } = setup();
     const loaded: ModelRoleSettings = {
