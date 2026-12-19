@@ -8,6 +8,7 @@ import { FishAudioVoiceProvider } from "../providers/voice/fish-audio/fish-audio
 import { GoogleVoiceProvider } from "../providers/voice/google/google-voice.js";
 import type { SayRunner } from "../providers/voice/macos/macos-voice.js";
 import { MacOsVoiceProvider } from "../providers/voice/macos/macos-voice.js";
+import { MistralVoiceProvider } from "../providers/voice/mistral/mistral-voice.js";
 import { OpenAIVoiceProvider } from "../providers/voice/openai/openai-voice.js";
 import {
   OpenAiCompatibleVoiceProvider,
@@ -229,6 +230,38 @@ const fixtures: Record<VoiceProviderId, VoiceConformanceFixture> = {
         Response.json({ voices: [{ voice_id: "voice-1", name: "Eve" }] }),
       "POST https://api.x.ai/v1/tts": { answer: audio, json: ["text", "voice_id"] },
       "POST https://api.x.ai/v1/stt": { answer: transcript, form: ["file"] },
+    },
+  },
+  mistral: {
+    provider: () => new MistralVoiceProvider(),
+    apiKey: TEST_KEY,
+    auth: bearer,
+    routes: {
+      "GET https://api.mistral.ai/v1/models": () => Response.json({ data: [] }),
+      "GET https://api.mistral.ai/v2/audio/voices": {
+        answer: () =>
+          Response.json({
+            data: [
+              {
+                id: "voice-1",
+                slug: "voice_slug",
+                name: "Sheila",
+                languages: ["en"],
+                gender: "female",
+              },
+            ],
+            next_page_token: null,
+          }),
+        query: ["page_size", "type"],
+      },
+      "POST https://api.mistral.ai/v1/audio/speech": {
+        answer: () => Response.json({ audio_data: Buffer.from(MPEG).toString("base64") }),
+        json: ["model", "voice_id", "input"],
+      },
+      "POST https://api.mistral.ai/v1/audio/transcriptions": {
+        answer: () => Response.json({ text: TRANSCRIPT, usage: { prompt_audio_seconds: 34 } }),
+        form: ["model", "file"],
+      },
     },
   },
   openrouter: {
