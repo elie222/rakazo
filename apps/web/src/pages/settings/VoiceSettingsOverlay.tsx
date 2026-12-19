@@ -375,12 +375,13 @@ export function VoiceSettingsOverlay({
   // Connections are managed from the account; a Space can still connect one it lacks.
   const managesConnection = scope === "account" || !credential;
   const keyless = Boolean(selected?.keyless);
-  const { linked, canConnect, modelConnections, modelSignIn } = voiceConnectionForm({
-    entry: selected && { ...selected, serverEndpoint: selfHosted },
-    credential,
-    apiKey,
-    baseUrl,
-  });
+  const { linked, canConnect, modelConnections, modelSignIn, modelSignInProvider } =
+    voiceConnectionForm({
+      entry: selected && { ...selected, serverEndpoint: selfHosted },
+      credential,
+      apiKey,
+      baseUrl,
+    });
   const offersModelConnection = modelConnections.length > 0 || Boolean(modelSignIn);
   const keyFolded =
     !linked && !credential?.hasKey && offersModelConnection && keyShownFor !== selected?.id;
@@ -673,6 +674,7 @@ export function VoiceSettingsOverlay({
                       provider={selected.id}
                       choices={modelConnections}
                       signInLabel={modelSignIn}
+                      signInProvider={modelSignInProvider}
                       linked={linked}
                       disabled={busy || signingIn}
                       signIn={signIn}
@@ -927,7 +929,7 @@ export function VoiceSettingsOverlay({
                       />
                     )}
                   </div>
-                  {sampleButton}
+                  {credential.realtimeOnly ? null : sampleButton}
                 </>
               }
             >
@@ -943,7 +945,7 @@ export function VoiceSettingsOverlay({
               ) : null}
             </SettingsRow>
           ) : null}
-          {selected?.realtimeModels && credential ? (
+          {selected?.realtimeModels && credential && !credential.realtimeOnly ? (
             <VoiceCallModelRow
               models={selected.realtimeModels}
               value={credential.realtimeModel}

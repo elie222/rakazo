@@ -240,6 +240,59 @@ it("offers the call models of a provider and follows the new model's voices", as
   }
 });
 
+it("hides the call model picker and sample button on a ChatGPT-only live connection", async () => {
+  vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+  const openai = {
+    ...fish,
+    id: "cred-openai",
+    provider: "openai",
+    hasKey: false,
+    modelCredentialId: "codex-1",
+    voiceId: "cove",
+    realtimeModel: "gpt-live-chatgpt",
+    realtimeOnly: true,
+  };
+  voice.catalog.mockReset().mockResolvedValue([
+    {
+      id: "openai",
+      name: "OpenAI",
+      description: "",
+      transcribe: true,
+      realtime: true,
+      modelConnection: true,
+      modelConnections: [{ id: "codex-1", label: "OpenAI Codex" }],
+      realtimeModels: [
+        { id: "gpt-realtime", label: "GPT Realtime" },
+        { id: "gpt-live", label: "GPT Live" },
+        { id: "gpt-live-chatgpt", label: "GPT Live (ChatGPT)", modelProvider: "openai-codex" },
+      ],
+    },
+  ]);
+  voice.credentials.mockReset().mockResolvedValue([openai]);
+  voice.status
+    .mockReset()
+    .mockResolvedValue({ ready: true, provider: "openai", realtime: true, realtimeOnly: true });
+  voice.voices.mockReset().mockResolvedValue([{ id: "cove", label: "Cove" }]);
+  const container = document.createElement("div");
+  document.body.append(container);
+  const root = createRoot(container);
+  try {
+    await act(async () => {
+      root.render(
+        withQueries(<VoiceSettingsOverlay embedded scope="account" onClose={() => undefined} />),
+      );
+    });
+    const selects = () => [...container.querySelectorAll<HTMLElement>('[role="combobox"]')];
+    await vi.waitFor(() => expect(selects()).toHaveLength(2));
+    expect(selects()[1]?.textContent).toContain("Cove");
+    expect(container.querySelector('[aria-label="Hear a sample"]')).toBeNull();
+  } finally {
+    await act(async () => root.unmount());
+    container.remove();
+    vi.unstubAllGlobals();
+  }
+});
+
 it("names the default speech model and lets a voice ID be checked and confirmed", async () => {
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
   voice.catalog.mockReset().mockResolvedValue([

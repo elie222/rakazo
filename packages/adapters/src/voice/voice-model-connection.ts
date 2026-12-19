@@ -15,24 +15,28 @@ import {
 import { listPiCatalog } from "../runtime/pi/models/pi-models.js";
 import { isRetiredModelCredentialError } from "../runtime/pi/models/pi-oauth.js";
 import type { SecretCleanupDeps } from "../secrets/secret-cleanup.js";
-import { voiceCatalogEntry } from "./voice-factory.js";
+import { voiceCallModelForProvider, voiceCatalogEntry } from "./voice-factory.js";
 
 /**
  * A voice connection's secret when it authenticates with one of the account's model connections
- * to the same provider instead of a key of its own. It holds no token: each request reads the
- * model connection, so a refresh or reconnect there carries over. Without `credentialId`, as
- * saved before a connection could be chosen, it uses the provider's preferred connection.
+ * instead of a key of its own. It holds no token: each request reads the model connection, so a
+ * refresh or reconnect there carries over. Without `credentialId`, as saved before a connection
+ * could be chosen, it uses the provider's preferred connection. `provider` is set only when the
+ * model connection belongs to a different provider than the voice provider (such as a ChatGPT
+ * sign-in backing OpenAI live calls).
  */
-export function modelConnectionVoiceSecret(credentialId?: string): string {
-  return JSON.stringify(
-    credentialId ? { kind: "model_connection", credentialId } : { kind: "model_connection" },
-  );
+export function modelConnectionVoiceSecret(credentialId?: string, provider?: string): string {
+  return JSON.stringify({
+    kind: "model_connection",
+    ...(provider ? { provider } : {}),
+    ...(credentialId ? { credentialId } : {}),
+  });
 }
 
 /** The model connection a voice secret names, or undefined when the secret is a key. */
 export function parseModelConnectionVoiceSecret(
   plaintext: string,
-): { credentialId?: string } | undefined {
+): { credentialId?: string; provider?: string } | undefined {
   // A pasted key is never parsed: only the exact shape written above counts.
   if (!plaintext.startsWith('{"kind":"model_connection"')) return undefined;
   let parsed: unknown;
@@ -43,17 +47,43 @@ export function parseModelConnectionVoiceSecret(
   }
   if (!parsed || typeof parsed !== "object" || !("kind" in parsed)) return undefined;
   if (parsed.kind !== "model_connection") return undefined;
+  const provider = "provider" in parsed ? parsed.provider : undefined;
+  if (provider !== undefined && (typeof provider !== "string" || !provider)) {
+    return undefined;
+  }
   const credentialId = "credentialId" in parsed ? parsed.credentialId : undefined;
   if (credentialId !== undefined && (typeof credentialId !== "string" || !credentialId)) {
     return undefined;
   }
   // Anything but exactly what modelConnectionVoiceSecret writes, such as an extra field, is a key.
-  if (plaintext !== modelConnectionVoiceSecret(credentialId)) return undefined;
-  return credentialId ? { credentialId } : {};
+  if (plaintext !== modelConnectionVoiceSecret(credentialId, provider)) return undefined;
+  return {
+    ...(provider ? { provider } : {}),
+    ...(credentialId ? { credentialId } : {}),
+  };
 }
 
 export function isModelConnectionVoiceSecret(plaintext: string): boolean {
   return parseModelConnectionVoiceSecret(plaintext) !== undefined;
+}
+
+/**
+ * When a voice secret links to a call-model provider (like ChatGPT for OpenAI), returns that
+ * provider and its live call model; undefined for a key or same-provider model connection.
+ */
+export function voiceCallModelSecret(
+  provider: string,
+  plaintext: string,
+): { modelProvider: string; realtimeModel: string; credentialId?: string } | undefined {
+  const link = parseModelConnectionVoiceSecret(plaintext);
+  if (!link?.provider) return undefined;
+  const realtimeModel = voiceCallModelForProvider(provider, link.provider);
+  if (!realtimeModel) return undefined;
+  return {
+    modelProvider: link.provider,
+    realtimeModel,
+    ...(link.credentialId ? { credentialId: link.credentialId } : {}),
+  };
 }
 
 export type VoiceKeyDeps = {
@@ -73,9 +103,17 @@ export async function resolveVoiceKey(
   plaintext: string,
   signal?: AbortSignal,
 ): Promise<string> {
+  const callModel = voiceCallModelSecret(provider, plaintext);
+  if (callModel) {
+    const { apiKey } = await resolveModelConnectionKey(deps, scope, callModel.modelProvider, {
+      credentialId: callModel.credentialId,
+      signal,
+    });
+    return apiKey;
+  }
   // Only a provider the catalog lets use the model connection may; elsewhere it is a pasted key.
   const link = parseModelConnectionVoiceSecret(plaintext);
-  if (!link || !voiceCatalogEntry(provider)?.modelConnection) return plaintext;
+  if (!link || link.provider || !voiceCatalogEntry(provider)?.modelConnection) return plaintext;
   const { apiKey } = await resolveModelConnectionKey(deps, scope, provider, {
     credentialId: link.credentialId,
     signal,

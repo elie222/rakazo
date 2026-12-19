@@ -6,14 +6,19 @@ import {
   OPENAI_COMPATIBLE_VOICE_PROVIDER_ID,
   openAiCompatibleVoiceServer,
   parseModelConnectionVoiceSecret,
+  voiceCallModelProviders,
+  voiceCallModelSecret,
   voiceCatalogEntry,
 } from "@rakazo/adapters";
 import type { Actor, VoiceCatalogEntry } from "@rakazo/contracts";
-import { connectionDisplayName } from "@rakazo/contracts";
+import { connectionDisplayName, storedPiProviderIds } from "@rakazo/contracts";
+import type { Prisma } from "@rakazo/db";
 import {
+  findModelCredential,
   newestModelCredentialOrder,
   organizationPolicyForSpace,
   personalModelIn,
+  runAsSystemInTransaction,
 } from "@rakazo/db";
 import { getLogger } from "@rakazo/logging";
 import type { VoiceDeps } from "./voice.js";
@@ -29,6 +34,7 @@ export async function accountVoiceCatalog(
   const catalog = listVoiceCatalog({ allowPrivateEndpoint: deps.env?.mcpAllowPrivateEndpoint });
   const allowlist = modelProviderAllowlist();
   const { allowPersonalModels } = await organizationPolicyForSpace(deps.prisma, actor.spaceId);
+  const piCatalog = listPiCatalog();
   return Promise.all(
     catalog.map(async ({ modelConnection, ...listed }) => {
       const realtimeModels = listed.realtimeModels?.filter(
@@ -37,25 +43,55 @@ export async function accountVoiceCatalog(
       );
       const entry = { ...listed, ...(realtimeModels ? { realtimeModels } : {}) };
       // A model provider the deployment refuses can't lend voice a connection or a sign-in.
-      if (!allowPersonalModels || !modelConnection || !modelProviderAllowed(allowlist, entry.id))
-        return entry;
+      const sameProviderAllowed =
+        allowPersonalModels &&
+        Boolean(modelConnection) &&
+        modelProviderAllowed(allowlist, entry.id);
+      const callModelProviders = [
+        ...new Set(
+          (realtimeModels ?? []).flatMap(({ modelProvider }) =>
+            modelProvider ? [modelProvider] : [],
+          ),
+        ),
+      ];
+      const providers = [
+        ...(sameProviderAllowed ? [entry.id] : []),
+        ...callModelProviders.filter((id) => !sameProviderAllowed || id !== entry.id),
+      ];
+      if (!providers.length) return entry;
+      const storedProviders = [...new Set(providers.flatMap(storedPiProviderIds))];
       const rows = await deps.prisma.userModelCredential.findMany({
-        where: personalModelIn(actor, entry.id),
+        where: {
+          ...personalModelIn(actor),
+          provider: storedProviders.length === 1 ? storedProviders[0] : { in: storedProviders },
+        },
         orderBy: newestModelCredentialOrder,
         select: { id: true, provider: true, label: true },
       });
-      const models = listPiCatalog().filter((model) => model.provider === entry.id);
       if (rows.length) {
         // Named as Models names them, so a connection reads the same in both places.
-        const providerName = models[0]?.providerName ?? entry.name;
-        const modelConnections = rows.map((row) => ({
-          id: row.id,
-          label: connectionDisplayName(row, providerName),
-        }));
-        return { ...entry, modelConnection, modelConnections };
+        const modelConnections = rows.map((row) => {
+          const providerName =
+            piCatalog.find((model) => model.provider === row.provider)?.providerName ??
+            (row.provider === entry.id ? entry.name : row.provider);
+          return {
+            id: row.id,
+            label: connectionDisplayName(row, providerName),
+          };
+        });
+        return { ...entry, modelConnection: true, modelConnections };
       }
-      const modelSignIn = models.find((model) => model.signIn)?.oauthLabel;
-      return modelSignIn ? { ...entry, modelSignIn } : entry;
+      for (const providerId of providers) {
+        const modelSignIn = piCatalog.find(
+          (model) => model.provider === providerId && model.signIn,
+        )?.oauthLabel;
+        if (modelSignIn) {
+          return providerId === entry.id
+            ? { ...entry, modelSignIn }
+            : { ...entry, modelSignIn, modelSignInProvider: providerId };
+        }
+      }
+      return entry;
     }),
   );
 }
@@ -68,7 +104,8 @@ export async function voiceCredentialDetails(
 ) {
   const kinds = rows.map(({ provider }) => {
     if (provider === OPENAI_COMPATIBLE_VOICE_PROVIDER_ID) return "server";
-    if (voiceCatalogEntry(provider)?.modelConnection) return "link";
+    if (voiceCatalogEntry(provider)?.modelConnection || voiceCallModelProviders(provider).length)
+      return "link";
     return null;
   });
   const ids = rows.flatMap((row, index) => (kinds[index] ? [row.secretId] : []));
@@ -94,7 +131,7 @@ export async function voiceCredentialDetails(
         const plaintext = await deps.secrets.load(secret.ciphertext, secret.id);
         return kind === "server"
           ? { hasKey: true, server: openAiCompatibleVoiceServer(plaintext) }
-          : voiceLinkOf(plaintext);
+          : voiceLinkOf(row.provider, plaintext);
       } catch (error) {
         if (kind === "link")
           getLogger().warn("could not read voice credential link", {
@@ -107,7 +144,101 @@ export async function voiceCredentialDetails(
   );
 }
 
-export function voiceLinkOf(plaintext: string): { hasKey: boolean; modelCredentialId?: string } {
+export function voiceLinkOf(
+  provider: string,
+  plaintext: string,
+): { hasKey: boolean; modelCredentialId?: string; realtimeOnly?: boolean } {
   const link = parseModelConnectionVoiceSecret(plaintext);
-  return link ? { hasKey: false, modelCredentialId: link.credentialId } : { hasKey: true };
+  if (!link) return { hasKey: true };
+  const realtimeOnly = Boolean(voiceCallModelSecret(provider, plaintext));
+  return {
+    hasKey: false,
+    modelCredentialId: link.credentialId,
+    ...(realtimeOnly ? { realtimeOnly: true } : {}),
+  };
+}
+
+/** Resolves which model provider backs a keyless voice connection for this account. */
+export async function linkedVoiceModelProvider(
+  deps: VoiceDeps,
+  actor: Pick<Actor, "userId" | "spaceId">,
+  provider: string,
+  modelCredentialId?: string,
+): Promise<string | undefined> {
+  const entry = voiceCatalogEntry(provider);
+  const callModelProviders = voiceCallModelProviders(provider);
+  const candidates = [
+    ...(entry?.modelConnection ? [provider] : []),
+    ...callModelProviders.filter((id) => !entry?.modelConnection || id !== provider),
+  ];
+  if (!candidates.length) return undefined;
+  if (candidates.length === 1) return candidates[0];
+  if (modelCredentialId) {
+    const storedProviders = [...new Set(candidates.flatMap(storedPiProviderIds))];
+    const row = await deps.prisma.userModelCredential.findFirst({
+      where: {
+        ...personalModelIn(actor),
+        id: modelCredentialId,
+        provider: storedProviders.length === 1 ? storedProviders[0] : { in: storedProviders },
+      },
+      select: { provider: true },
+    });
+    return row?.provider;
+  }
+  for (const candidate of candidates) {
+    if (await findModelCredential(deps.prisma, actor, candidate)) return candidate;
+  }
+  return candidates[0];
+}
+
+/**
+ * A self-hosted connection's editable settings, read from its secret. Undefined for
+ * hosted providers and for a secret that cannot be read, which still lists the connection.
+ */
+export async function voiceCredentialServer(
+  deps: VoiceDeps,
+  actor: Actor,
+  row: { provider: string; secretId: string },
+) {
+  if (row.provider !== OPENAI_COMPATIBLE_VOICE_PROVIDER_ID) return undefined;
+  try {
+    const secret = await deps.prisma.secret.findFirst({
+      where: { id: row.secretId, userId: actor.userId, spaceId: null },
+    });
+    if (!secret) return undefined;
+    return openAiCompatibleVoiceServer(await deps.secrets.load(secret.ciphertext, secret.id));
+  } catch {
+    // Reconnecting replaces an unreadable secret.
+    return undefined;
+  }
+}
+
+/**
+ * Keeps every settings copy of a replaced voice credential on its linked call model so
+ * customized Spaces do not send a call-model link's token to an API-key-only endpoint.
+ */
+export async function syncLinkedCallModelPreferences(
+  tx: Prisma.TransactionClient,
+  actor: Pick<Actor, "userId" | "spaceId">,
+  scope: "account" | "space",
+  credentialId: string,
+  callModel: string,
+) {
+  const where = { userId: actor.userId, credentialId };
+  if (scope === "space") {
+    await tx.userVoicePreference.updateMany({ where, data: { realtimeModel: callModel } });
+  }
+  await runAsSystemInTransaction(
+    tx,
+    "move a voice connection's other Spaces onto its linked call model",
+    () =>
+      tx.spaceVoicePreference.updateMany({
+        where: {
+          ...where,
+          spaceMember: { settingOverrides: { some: { setting: "voice" } } },
+          ...(scope === "space" ? { spaceId: { not: actor.spaceId } } : {}),
+        },
+        data: { realtimeModel: callModel },
+      }),
+  );
 }

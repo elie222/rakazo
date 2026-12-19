@@ -8,9 +8,13 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { openInAppRealtime } from "./app-live-voice.js";
 import type { VoiceDeps } from "./voice.js";
 import {
+  effectiveVoiceStatus,
+  loadDefaultVoiceCredential,
   mountVoiceHttpRoutes,
   persistVoiceCredential,
   synthesizeVoice,
+  transcribeInboundVoice,
+  transcribeVoice,
   withVoiceConnection,
 } from "./voice.js";
 import { accountVoiceCatalog, voiceCredentialDetails } from "./voice-model-connection.js";
@@ -365,8 +369,33 @@ describe("accountVoiceCatalog", () => {
       );
       expect(xai?.modelSignIn).toBeTruthy();
     }
-    const others = (await catalogFor([])).filter((entry) => entry.id !== "xai");
+    const others = (await catalogFor([])).filter(
+      (entry) => entry.id !== "xai" && entry.id !== "openai",
+    );
     expect(others.some((entry) => entry.modelSignIn || entry.modelConnections)).toBe(false);
+  });
+
+  it("offers ChatGPT sign-in and existing OpenAI Codex connections under OpenAI voice", async () => {
+    const emptyCatalog = await catalogFor([]);
+    const openaiSignIn = emptyCatalog.find((entry) => entry.id === "openai");
+    expect(openaiSignIn?.modelSignIn).toBe(
+      adapters.listPiCatalog().find((model) => model.provider === "openai-codex" && model.signIn)
+        ?.oauthLabel,
+    );
+    expect(openaiSignIn?.modelSignInProvider).toBe("openai-codex");
+
+    const codexCred = {
+      ...xaiModelCredential,
+      id: "codex-1",
+      provider: "openai-codex",
+      label: "ChatGPT",
+    };
+    const withCodex = (await catalogFor([codexCred])).find((entry) => entry.id === "openai");
+    expect(withCodex).toMatchObject({
+      modelConnection: true,
+      modelConnections: [{ id: "codex-1", label: "OpenAI Codex (ChatGPT)" }],
+    });
+    expect(withCodex).not.toHaveProperty("modelSignIn");
   });
 
   it("offers neither connections nor a sign-in for a model provider the deployment refuses", async () => {
@@ -551,6 +580,147 @@ describe("persistVoiceCredential through a model connection", () => {
     await expect(
       persistVoiceCredential(deps, actor, { provider: "xai", plaintext: "" }),
     ).rejects.toMatchObject({ message });
+  });
+
+  it("connects OpenAI voice directly with a ChatGPT sign-in without an API key", async () => {
+    const jwtPayload = Buffer.from(
+      JSON.stringify({ "https://api.openai.com/auth": { chatgpt_account_id: "acct-123" } }),
+    ).toString("base64url");
+    const token = `eyJhbGciOiJub25lIn0.${jwtPayload}.sig`;
+    const signIn = adapters.serializeModelSecret({
+      kind: "oauth",
+      credential: {
+        type: "oauth",
+        access: token,
+        refresh: "chatgpt-refresh",
+        expires: Date.now() + 60 * 60_000,
+      },
+    });
+    const codexCred = {
+      ...xaiModelCredential,
+      id: "codex-1",
+      provider: "openai-codex",
+      label: "ChatGPT",
+      secretId: "codex-secret",
+    };
+    const select = vi.spyOn(db, "selectVoicePreference").mockResolvedValue(undefined as never);
+    const { deps, put } = linkedDeps([codexCred], { "codex-secret": signIn });
+    const saved = await persistVoiceCredential(deps, actor, {
+      provider: "openai",
+      plaintext: "",
+      modelCredentialId: "codex-1",
+    });
+    expect(put).toHaveBeenCalledWith(
+      adapters.modelConnectionVoiceSecret("codex-1", "openai-codex"),
+      expect.anything(),
+    );
+    expect(select).toHaveBeenCalledWith(
+      expect.anything(),
+      { userId: actor.userId, spaceId: actor.spaceId, scope: "account" },
+      "cred-1",
+      "cove",
+      undefined,
+      "gpt-live-chatgpt",
+    );
+    expect(saved).toMatchObject({
+      hasKey: false,
+      modelCredentialId: "codex-1",
+      realtimeModel: "gpt-live-chatgpt",
+      realtimeOnly: true,
+      voiceId: "cove",
+    });
+  });
+
+  it("refuses speech and dictation on a ChatGPT-only link and skips inbound voice notes", async () => {
+    const signIn = adapters.serializeModelSecret({
+      kind: "oauth",
+      credential: {
+        type: "oauth",
+        access: "chatgpt-access-token",
+        refresh: "chatgpt-refresh",
+        expires: Date.now() + 60 * 60_000,
+      },
+    });
+    const codexCred = {
+      ...xaiModelCredential,
+      id: "codex-1",
+      provider: "openai-codex",
+      secretId: "codex-secret",
+    };
+    const deps = modelConnectionDeps(
+      {
+        "voice-secret": adapters.modelConnectionVoiceSecret("codex-1", "openai-codex"),
+        "codex-secret": signIn,
+      },
+      {
+        spaceSettingOverride: { findUnique: vi.fn().mockResolvedValue(null) },
+        userVoicePreference: {
+          findFirst: vi.fn().mockResolvedValue({
+            isDefault: true,
+            voiceId: "cove",
+            speechModel: null,
+            realtimeModel: "gpt-live-chatgpt",
+            credential: { id: "cred-1", provider: "openai", secretId: "voice-secret" },
+          }),
+        },
+      },
+      [codexCred],
+    ) as unknown as VoiceDeps;
+    await expect(synthesizeVoice(deps, actor, { text: "hello" })).rejects.toThrow(
+      "only supports live calls",
+    );
+    await expect(
+      transcribeVoice(deps, actor, { audio: new Uint8Array([1, 2]), mimeType: "audio/webm" }),
+    ).rejects.toThrow("only supports live calls");
+    await expect(
+      transcribeInboundVoice(deps, actor, { audio: new Uint8Array([1, 2]), mimeType: "audio/ogg" }),
+    ).resolves.toBeNull();
+    await expect(effectiveVoiceStatus(deps, actor)).resolves.toMatchObject({
+      provider: "openai",
+      realtime: true,
+      realtimeOnly: true,
+      transcribe: false,
+    });
+  });
+
+  it("derives the linked ChatGPT call model even when a Space override kept an older call model", async () => {
+    const signIn = adapters.serializeModelSecret({
+      kind: "oauth",
+      credential: {
+        type: "oauth",
+        access: "chatgpt-access-token",
+        refresh: "chatgpt-refresh",
+        expires: Date.now() + 60 * 60_000,
+      },
+    });
+    const codexCred = {
+      ...xaiModelCredential,
+      id: "codex-1",
+      provider: "openai-codex",
+      secretId: "codex-secret",
+    };
+    const deps = modelConnectionDeps(
+      {
+        "voice-secret": adapters.modelConnectionVoiceSecret("codex-1", "openai-codex"),
+        "codex-secret": signIn,
+      },
+      {
+        spaceSettingOverride: { findUnique: vi.fn().mockResolvedValue({ setting: "voice" }) },
+        spaceVoicePreference: {
+          findFirst: vi.fn().mockResolvedValue({
+            isDefault: true,
+            voiceId: "cove",
+            speechModel: null,
+            realtimeModel: "gpt-live",
+            credential: { id: "cred-1", provider: "openai", secretId: "voice-secret" },
+          }),
+        },
+      },
+      [codexCred],
+    ) as unknown as VoiceDeps;
+    const loaded = await loadDefaultVoiceCredential(deps, actor);
+    expect(loaded?.realtimeOnly).toBe(true);
+    expect(loaded?.cred.realtimeModel).toBe("gpt-live-chatgpt");
   });
 });
 

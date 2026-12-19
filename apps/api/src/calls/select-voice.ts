@@ -1,3 +1,4 @@
+import { voiceCallModelProvider } from "@rakazo/adapters";
 import type { Actor, RpcInput } from "@rakazo/contracts";
 import { ClientError } from "@rakazo/core";
 import {
@@ -12,6 +13,7 @@ import {
 import { bestEffort } from "@rakazo/logging";
 import type { VoiceDeps } from "./voice.js";
 import { includedVoice, toVoiceStatus } from "./voice.js";
+import { voiceCredentialDetails } from "./voice-model-connection.js";
 
 export async function selectVoice(
   deps: VoiceDeps,
@@ -51,6 +53,7 @@ export async function selectVoice(
         const saved = await selectVoicePreference(tx, target, found.id, input.voiceId);
         return {
           provider: found.provider,
+          secretId: found.secretId,
           voiceId: input.voiceId,
           realtimeModel: saved.realtimeModel,
         };
@@ -58,5 +61,13 @@ export async function selectVoice(
       { isolationLevel: Prisma.TransactionIsolationLevel.Serializable },
     ),
   );
-  return toVoiceStatus(selected, included);
+  const [detail] =
+    selected && voiceCallModelProvider(selected.provider, selected.realtimeModel)
+      ? await voiceCredentialDetails(deps, actor, [selected]).catch(() => [undefined])
+      : [];
+  const realtimeOnly = Boolean(detail && "realtimeOnly" in detail && detail.realtimeOnly);
+  return toVoiceStatus(
+    selected && realtimeOnly ? { ...selected, realtimeOnly: true } : selected,
+    included,
+  );
 }

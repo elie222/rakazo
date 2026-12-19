@@ -9,6 +9,7 @@ export function VoiceModelConnectionActions({
   provider,
   choices,
   signInLabel,
+  signInProvider,
   linked,
   disabled,
   signIn,
@@ -17,6 +18,7 @@ export function VoiceModelConnectionActions({
   provider: string;
   choices: NonNullable<VoiceCatalogEntry["modelConnections"]>;
   signInLabel?: string;
+  signInProvider?: string;
   linked: boolean;
   disabled: boolean;
   signIn: ReturnType<typeof useModelOAuthSignIn>;
@@ -26,7 +28,11 @@ export function VoiceModelConnectionActions({
   const [codeCopied, copyOAuthCode] = useCopyText();
 
   function start() {
-    void signIn.startSubscriptionSignIn({ provider, credentialId: null, makeDefault: false });
+    void signIn.startSubscriptionSignIn({
+      provider: signInProvider ?? provider,
+      credentialId: null,
+      makeDefault: false,
+    });
   }
 
   if (signInLabel) {
