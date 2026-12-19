@@ -2419,6 +2419,7 @@ msgstr "API anahtarı başlık adı"
 msgid "API keys"
 msgstr "API anahtarları"
 
+#: apps/web/src/components/cloud-accounts/CloudAccountSettings.tsx
 #: apps/web/src/components/computers/ComputerProviderSettings.tsx
 msgid "API token"
 msgstr "API belirteci"
@@ -4483,6 +4484,14 @@ msgstr "Bilgisayarlar hazır. Devam etmek için sayfayı yenile veya bir bot aç
 msgid "Computers are off on this server."
 msgstr "Bu sunucuda bilgisayarlar kapalı."
 
+#: apps/web/src/components/cloud-accounts/CloudAccountSettings.tsx
+msgid "Computers, default model and apps"
+msgstr "Bilgisayarlar, varsayılan model ve uygulamalar"
+
+#: apps/web/src/components/cloud-accounts/CloudAccountSettings.tsx
+msgid "Computers, the default model and apps go back to the server's own."
+msgstr "Bilgisayarlar, varsayılan model ve uygulamalar sunucunun kendi ayarlarına döner."
+
 #: apps/web/src/pages/settings/SharedNotesSettings.tsx
 #: apps/web/src/pages/space/KnowledgeSection.tsx
 msgid "Confirm delete"
@@ -4520,6 +4529,7 @@ msgstr "Kaldırmayı onayla"
 #: apps/mobile/components/vault/credential-provider-sheets.tsx
 #: apps/mobile/components/vault/credential-provider-vault.tsx
 #: apps/mobile/lib/cards/app-connect.ts
+#: apps/web/src/components/cloud-accounts/CloudAccountSettings.tsx
 #: apps/web/src/components/credential-providers/CredentialProvidersSection.tsx
 #: apps/web/src/components/integrations/IntegrationSetup.tsx
 #: apps/web/src/components/integrations/plugin-marketplace.tsx
@@ -4673,6 +4683,7 @@ msgstr "Bağlı"
 #: apps/mobile/components/cards/McpApprovalCard.tsx
 #: apps/mobile/lib/cards/app-connect.ts
 #: apps/web/src/components/bot-templates/bot-templates-dialog.tsx
+#: apps/web/src/components/cloud-accounts/CloudAccountSettings.tsx
 #: apps/web/src/components/computers/ComputerDeviceSettings.tsx
 #: apps/web/src/components/integrations/IntegrationSetup.tsx
 #: apps/web/src/components/integrations/plugin-marketplace.tsx
@@ -5209,7 +5220,9 @@ msgstr "Güncelleme tamamlanamadı. Tekrar dene."
 msgid "Could not connect"
 msgstr "Bağlanılamadı"
 
+#. placeholder {0}: account.name
 #. placeholder {0}: nameOf(failed.provider)
+#: apps/web/src/components/cloud-accounts/CloudAccountSettings.tsx
 #: apps/web/src/pages/settings/MemorySettingsOverlay.tsx
 msgid "Could not connect {0}"
 msgstr "{0} bağlanamadı"
@@ -5448,6 +5461,11 @@ msgstr "Dikte edilemedi"
 #: apps/web/src/components/settings/McpClientsSettings.tsx
 msgid "Could not disconnect"
 msgstr "Bağlantı kesilemedi"
+
+#. placeholder {0}: account.name
+#: apps/web/src/components/cloud-accounts/CloudAccountSettings.tsx
+msgid "Could not disconnect {0}"
+msgstr "{0} bağlantısı kesilemedi"
 
 #: apps/web/src/pages/settings/MemorySettingsOverlay.tsx
 msgid "Could not disconnect memory provider"
@@ -7743,6 +7761,7 @@ msgstr "Vazgeçildi"
 #: apps/mobile/components/models/model-providers.tsx
 #: apps/mobile/components/vault/credential-provider-sheets.tsx
 #: apps/mobile/lib/models/model-disconnect.ts
+#: apps/web/src/components/cloud-accounts/CloudAccountSettings.tsx
 #: apps/web/src/components/computers/ComputerProviderSettings.tsx
 #: apps/web/src/components/credential-providers/CredentialProvidersSection.tsx
 #: apps/web/src/components/settings/McpClientsSettings.tsx
@@ -7761,7 +7780,9 @@ msgstr "Bağlantıyı kes"
 msgid "Disconnect {0}"
 msgstr "{0} bağlantısını kes"
 
+#. placeholder {0}: account.name
 #. placeholder {0}: selected.label
+#: apps/web/src/components/cloud-accounts/CloudAccountSettings.tsx
 #: apps/web/src/components/settings/McpClientsSettings.tsx
 msgid "Disconnect {0}?"
 msgstr "{0} bağlantısı kesilsin mi?"
@@ -14368,6 +14389,10 @@ msgstr "Her {0} günde bir tekrarlanır"
 msgid "Repeats every {0} week(s)"
 msgstr "Her {0} haftada bir tekrarlanır"
 
+#: apps/web/src/components/cloud-accounts/CloudAccountSettings.tsx
+msgid "Replace"
+msgstr "Değiştir"
+
 #: apps/mobile/app/(settings)/model-connection.tsx
 #: apps/mobile/components/models/model-providers.tsx
 #: apps/web/src/pages/model-settings/connection-controls.tsx
@@ -14381,11 +14406,23 @@ msgstr "API anahtarını değiştir"
 msgid "Replace key"
 msgstr "Anahtarı değiştir"
 
+#: apps/web/src/components/cloud-accounts/CloudAccountSettings.tsx
+msgid "Replace the computer provider and default model?"
+msgstr "Bilgisayar sağlayıcısı ve varsayılan model değiştirilsin mi?"
+
+#: apps/web/src/components/cloud-accounts/CloudAccountSettings.tsx
+msgid "Replace the computer provider?"
+msgstr "Bilgisayar sağlayıcısı değiştirilsin mi?"
+
 #. placeholder {0}: approvalText(approval.control)
 #. placeholder {1}: approvalText(approval.value)
 #: apps/web/src/pages/shell/point-ask/point-live.tsx
 msgid "Replace the contents of {0} with “{1}”?"
 msgstr "{0} içeriği “{1}” ile değiştirilsin mi?"
+
+#: apps/web/src/components/cloud-accounts/CloudAccountSettings.tsx
+msgid "Replace the default model?"
+msgstr "Varsayılan model değiştirilsin mi?"
 
 #. placeholder {0}: block.replaces.origin
 #. placeholder {0}: initial.replacedSite
