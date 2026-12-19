@@ -86,6 +86,7 @@ export function createPageSourceFollower<Reading extends object>(options: {
       generation += 1;
       for (const stop of follows.values()) stop();
       follows.clear();
+      feeds.clear();
     },
     /**
      * The page's own read. Given `push`, the source is also followed, and each reading a tick
