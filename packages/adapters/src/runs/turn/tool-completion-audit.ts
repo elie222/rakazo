@@ -12,6 +12,15 @@ import { isFailedToolResult, toolResultError } from "./tool-result-error.js";
 /** Tools whose results or errors may carry secret values or their names are not kept or logged. */
 export const SECRET_TOOL = /secret/i;
 
+/**
+ * Whether later turns replay none of a tool's result. secret_request is the exception: its answer is
+ * the API's response, with the credential already redacted, and a bot that can't see in a later turn
+ * what its authenticated calls returned only sees "Succeeded." and loses track of its own work.
+ */
+export function secretToolResultHidden(name: string): boolean {
+  return SECRET_TOOL.test(name) && name !== "secret_request";
+}
+
 function isAuditableToolResult(value: unknown): value is {
   kind: "agent_tool_result";
   content: unknown[];

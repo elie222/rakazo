@@ -16,7 +16,11 @@ import {
 } from "../../runtime/pi/pi-runtime-transcript.js";
 import { storeStepScreenshot } from "../../storage/thread-artifacts.js";
 import type { ReplyState, RunContext } from "../assembly/run-context.js";
-import { SECRET_TOOL, toolCompletionOutcome } from "./tool-completion-audit.js";
+import {
+  SECRET_TOOL,
+  secretToolResultHidden,
+  toolCompletionOutcome,
+} from "./tool-completion-audit.js";
 
 /**
  * The most of one call's result, or of any one text in its arguments, kept for later turns. The
@@ -87,7 +91,7 @@ export function keptToolArguments(args: unknown, secrets: string[]): ToolStepCal
 // Re-read meeting transcripts through their access policy, including after deletion.
 const resultNeverKept = (completion: AgentToolCompletion) =>
   Boolean(completion.paused) ||
-  SECRET_TOOL.test(completion.name) ||
+  secretToolResultHidden(completion.name) ||
   completion.name === READ_MEETING_TRANSCRIPT ||
   completion.name === READ_TOOL_RESULT;
 
@@ -165,7 +169,7 @@ export function keptTurnTranscript(transcript: string, secrets: string[]): strin
       kind === "arguments" || kind === "result"
         ? redactKeptToolText(text, secrets)
         : redactSecrets(text, secrets),
-    (name) => !SECRET_TOOL.test(name),
+    (name) => !secretToolResultHidden(name),
     (args) => redactToolArgsForReview(args, secrets),
   );
 }
