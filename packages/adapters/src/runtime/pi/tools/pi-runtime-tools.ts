@@ -622,9 +622,10 @@ function toAgentTool(
                 details: { error: "no executor" },
               };
             })();
+            const reported = markSoftFailure(result as AgentToolResult<unknown>);
             const finished = keepToolResultWhole(tool.name, args)
-              ? (result as AgentToolResult<unknown>)
-              : boundAgentToolResult(result as AgentToolResult<unknown>);
+              ? reported
+              : boundAgentToolResult(reported);
             // Counted when the call finishes, so parallel siblings have taken their slots.
             const budgetWarning = host.steersBudgetWarning
               ? undefined
@@ -956,4 +957,14 @@ export function createQueue(): EventQueue {
       }
     },
   };
+}
+
+/**
+ * A tool that returns `{ error }` or `isError: true` instead of throwing has failed. Mark the
+ * result so the model gets a failed call, as for a thrown error, rather than ordinary output.
+ */
+function markSoftFailure(result: AgentToolResult<unknown>): AgentToolResult<unknown> {
+  return result.isError !== true && toolResultError(result) !== undefined
+    ? { ...result, isError: true }
+    : result;
 }
