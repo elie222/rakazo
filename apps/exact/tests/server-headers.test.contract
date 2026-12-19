@@ -1,0 +1,87 @@
+// The sign-in form's access-proxy headers: entered before signing in, saved for the server's
+// origin, and shown again on the form only for that server. One walk through the flow, since each
+// step edits what the previous one saved: a draft another address drops, an added header, another
+// server shown none, a reserved name refused in place, and the last header cleared.
+size 1100x760
+fail fetch "http://127.0.0.1"
+answer fetch "https://rakazo.test/api/auth/capabilities" with 200 {"passwordAuth": true, "passwordReset": false, "resetUrl": null, "demoAccount": null}
+answer fetch "https://other.test/api/auth/capabilities" with 200 {"passwordAuth": true, "passwordReset": false, "resetUrl": null, "demoAccount": null}
+
+test "a header is saved for the server, a reserved name is refused, and the last one clears it"
+  type "server" "rakazo.test"
+  tap "sign-in-title"
+  clock data
+  clock settle
+  expect tree has "server-headers-empty"
+  // A draft belongs to the address it was entered for: another address drops it.
+  tap "server-header-add"
+  type "server-header-name-0" "Draft-Name"
+  type "server-header-value-0" "draft-value"
+  type "server" "https://other.test"
+  tap "sign-in-title"
+  clock data
+  clock settle
+  expect tree missing "server-header-name-0"
+  expect tree missing "server-headers-save"
+  expect tree has "server-headers-empty"
+  type "server" "rakazo.test"
+  tap "sign-in-title"
+  clock data
+  clock settle
+  tap "server-header-add"
+  type "server-header-name-0" "CF-Access-Client-Id"
+  type "server-header-value-0" "id.access"
+  clock data
+  expect enabled "server-headers-save"
+  tap "server-headers-save"
+  clock data
+  clock settle
+  expect text "server-header-name-0" == "CF-Access-Client-Id"
+  expect text "server-headers-saved" == "Saved"
+  expect tree missing "server-headers-save"
+  expect tree missing "server-headers-empty"
+  // Another server is shown no rows of this one, and coming back shows them again.
+  type "server" "https://other.test"
+  tap "sign-in-title"
+  clock data
+  clock settle
+  expect tree missing "server-header-name-0"
+  expect tree has "server-headers-empty"
+  type "server" "rakazo.test"
+  tap "sign-in-title"
+  clock data
+  clock settle
+  expect text "server-header-name-0" == "CF-Access-Client-Id"
+  type "server-header-name-0" "X-Forwarded-For"
+  clock data
+  clock settle
+  expect text "server-header-error-0" == "Enter an HTTP header name that isn’t reserved."
+  expect disabled "server-headers-save"
+  tap "server-header-remove-0"
+  clock data
+  tap "server-headers-save"
+  clock data
+  clock settle
+  expect tree missing "server-header-name-0"
+  expect tree has "server-headers-empty"
+
+test "the headers are entered while the server's probe is blocked"
+  fail fetch "https://blocked.test/api/auth/capabilities"
+  type "server" "blocked.test"
+  tap "sign-in-title"
+  clock data
+  clock settle
+  expect tree has "server-headers-empty"
+  tap "server-header-add"
+  type "server-header-name-0" "CF-Access-Client-Id"
+  type "server-header-value-0" "id.access"
+  clock data
+  expect enabled "server-headers-save"
+  tap "server-headers-save"
+  clock data
+  clock settle
+  expect text "server-headers-saved" == "Saved"
+  pass fetch "https://blocked.test/api/auth/capabilities"
+  answer fetch "https://blocked.test/api/auth/capabilities" with 200 {"passwordAuth": true, "passwordReset": false, "resetUrl": null, "demoAccount": null}
+  clock data
+  clock settle

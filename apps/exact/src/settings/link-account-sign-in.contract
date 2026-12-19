@@ -10,7 +10,8 @@ component LinkAccountSignIn
     platform: string
   inject
     accountSessionRevision: number
-  resource options = signInOptions(security.providerLinksAvailable ? server : "") as shape SignInOptions else empty()
+  // No proxy headers are entered after sign-in, so this read never has to be asked again.
+  resource options = signInOptions(security.providerLinksAvailable ? server : "", 0) as shape SignInOptions else empty()
   state requested = -1
   mutation linking as shape ProviderStart then afterLink
   mutation browser as shape BrowserResult

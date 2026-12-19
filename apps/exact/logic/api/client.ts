@@ -1,5 +1,10 @@
 import type { RpcInput, RpcOutput, RpcPath } from "@rakazo/contracts";
 import { isLoopbackAddress, normalizeServerUrl } from "@rakazo/contracts/network-host";
+import type { SavedServerHeaders } from "@rakazo/contracts/server-headers";
+import {
+  parseSavedServerHeaders,
+  serverRequestWithHeaders,
+} from "@rakazo/contracts/server-headers";
 import type { Store } from "../../app.contract.d.ts";
 
 /** Names kept in the platform's secret store; each needs a `secret.keep` grant. */
@@ -12,6 +17,7 @@ export const KEPT = {
   callAutoLanguage: "voice-call.auto-language",
   deviceBotVoices: "device-voice.bots",
   server: "session.server",
+  serverHeaders: "session.server-headers",
   profile: "session.profile",
   space: "session.space",
   chats: "session.chats",
@@ -107,14 +113,41 @@ type RequestOptions = {
   maxResponseBytes?: number;
 };
 
-function requestHeaders(store: Store, options: RequestOptions): Record<string, string> {
-  const headers: Record<string, string> = { "content-type": "application/json" };
+function requestHeaders(
+  store: Store,
+  options: RequestOptions,
+  saved: Record<string, string>,
+): Record<string, string> {
+  const headers: Record<string, string> = { ...saved, "content-type": "application/json" };
   if (exactHost() === "native") headers.origin = NATIVE_ORIGIN;
   const token = options.token === undefined ? store.get(KEPT.token) : options.token;
   if (token) headers.authorization = `Bearer ${token}`;
   const space = options.space === undefined ? store.get(KEPT.space) : options.space;
   if (space) headers["x-rakazo-space-id"] = space;
   return { ...headers, ...options.headers };
+}
+
+/**
+ * The headers this device saved for the server at `url`, and the redirect rule that keeps them
+ * there. Both are empty for another origin, so a request to anything else is unchanged.
+ */
+function savedHeadersFor(
+  store: Store,
+  url: string,
+): { headers: Record<string, string>; redirect: "error" | null } {
+  return serverRequestWithHeaders(keptServerHeaders(store), url);
+}
+
+/** The headers one server was given, kept for the origin they were entered for. */
+export function keptServerHeaders(store: Store): SavedServerHeaders | null {
+  const kept = store.get(KEPT.serverHeaders);
+  if (!kept) return null;
+  try {
+    return parseSavedServerHeaders(JSON.parse(kept));
+  } catch (error) {
+    if (!(error instanceof SyntaxError)) throw error;
+    return null;
+  }
 }
 
 type ErrorDetail = { message?: unknown; code?: unknown; data?: Record<string, unknown> };
@@ -169,12 +202,15 @@ async function rpcRequest<Path extends RpcPath>(
   options: RequestOptions,
 ): Promise<RpcOutput<Path>> {
   let response: Response;
+  const url = `${options.base ?? serverBase(store)}/rpc/${path}`;
+  const saved = savedHeadersFor(store, url);
   try {
-    response = await fetch(`${options.base ?? serverBase(store)}/rpc/${path}`, {
+    response = await fetch(url, {
       method: "POST",
-      headers: requestHeaders(store, options),
+      headers: requestHeaders(store, options, saved.headers),
       ...body(),
       exactTimeout: options.timeout ?? RPC_TIMEOUT_MS,
+      ...(saved.redirect ? { redirect: saved.redirect } : {}),
       ...(options.signal ? { signal: options.signal } : {}),
     });
   } catch (error) {
@@ -207,14 +243,20 @@ export async function serverRequest(
   },
   options: RequestOptions = {},
 ): Promise<Response> {
+  const url = `${options.base ?? serverBase(store)}${path}`;
+  const saved = savedHeadersFor(store, url);
   try {
-    return await fetch(`${options.base ?? serverBase(store)}${path}`, {
+    return await fetch(url, {
       method: init.method,
-      headers: requestHeaders(store, options),
+      headers: requestHeaders(store, options, saved.headers),
       ...(init.body === undefined ? {} : { body: JSON.stringify(init.body) }),
       ...(init.exactBodyFrom ? { exactBodyFrom: init.exactBodyFrom } : {}),
       ...(init.exactBodyTo ? { exactBodyTo: init.exactBodyTo } : {}),
-      ...(init.redirect ? { redirect: init.redirect } : {}),
+      ...(saved.redirect
+        ? { redirect: saved.redirect }
+        : init.redirect
+          ? { redirect: init.redirect }
+          : {}),
       ...(options.maxResponseBytes === undefined
         ? {}
         : { exactIndependentHttp: { maxResponseBytes: options.maxResponseBytes } }),
@@ -256,10 +298,13 @@ export function rpcStream<Path extends RpcPath, Value>(
   },
   options: Pick<RequestOptions, "space"> = {},
 ): Promise<Value> {
-  return fetch(`${serverBase(store)}/rpc/${path}`, {
+  const url = `${serverBase(store)}/rpc/${path}`;
+  const saved = savedHeadersFor(store, url);
+  return fetch(url, {
     method: "POST",
-    headers: { ...requestHeaders(store, options), accept: "text/event-stream" },
+    headers: { ...requestHeaders(store, options, saved.headers), accept: "text/event-stream" },
     body: JSON.stringify({ json: input ?? {} }),
+    ...(saved.redirect ? { redirect: saved.redirect } : {}),
     exactStream: (event) => {
       let json: Record<string, unknown> | undefined;
       if (typeof event.data === "string" && event.data) {
