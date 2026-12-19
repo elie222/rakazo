@@ -954,6 +954,9 @@ describe("a schedule_update that needs an approval preview", () => {
     const ctx = {
       deps: {
         prisma: {
+          $transaction(run: (tx: unknown) => Promise<unknown>) {
+            return run(this);
+          },
           routine: {
             findFirst: vi.fn(async () => stored()),
             updateMany: vi.fn(async () => ({ count: 1 })),
@@ -961,7 +964,12 @@ describe("a schedule_update that needs an approval preview", () => {
           bot: { findFirst: vi.fn(async () => ({ id: "bot-1", userId: owner })) },
           steeringMessage: { findFirst: vi.fn(async () => null) },
         },
-        jobs: { enqueue: vi.fn(async () => undefined), cancel: vi.fn(async () => undefined) },
+        jobs: {
+          enqueue: vi.fn(async () => undefined),
+          cancel: vi.fn(async () => undefined),
+          enqueueIn: vi.fn(async () => undefined),
+          cancelIn: vi.fn(async () => undefined),
+        },
         events: { append: vi.fn(async () => undefined) },
         secretStore: { put: vi.fn(async () => undefined) },
       },
@@ -1198,6 +1206,8 @@ describe("a schedule_update that needs an approval preview", () => {
     expect(deps.events.append).not.toHaveBeenCalled();
     expect(deps.jobs.enqueue).not.toHaveBeenCalled();
     expect(deps.jobs.cancel).not.toHaveBeenCalled();
+    expect(deps.jobs.enqueueIn).not.toHaveBeenCalled();
+    expect(deps.jobs.cancelIn).not.toHaveBeenCalled();
   });
 
   it.each([
