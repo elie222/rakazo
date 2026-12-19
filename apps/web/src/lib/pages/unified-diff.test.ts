@@ -73,6 +73,14 @@ describe("parseUnifiedDiff", () => {
     expect(files?.map((f) => f.path)).toEqual(["one.ts", "two.ts"]);
   });
 
+  it("keeps the entire path when a mode-only diff contains a directory ending in b", () => {
+    const patch = `diff --git a/project b/notes b/project b/notes
+old mode 100644
+new mode 100755
+`;
+    expect(parseUnifiedDiff(patch)?.[0]?.path).toBe("project b/notes");
+  });
+
   it("preserves non-hunk git file changes and decodes quoted UTF-8 paths", () => {
     const patch = `diff --git "a/caf\\303\\251.txt" "b/caf\\303\\251.txt"
 rename from old.txt

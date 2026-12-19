@@ -71,7 +71,13 @@ function parseGitDiffPath(line: string): { oldPath: string | null; newPath: stri
       return { oldPath: decodeDiffPath(oldRaw), newPath: decodeDiffPath(newRaw) };
     }
   }
-  const splitIdx = rest.lastIndexOf(" b/");
+  // Git leaves spaces unquoted. A path like "project b/notes" contains its own delimiter.
+  const middle = Math.floor(rest.length / 2);
+  const repeated =
+    rest.startsWith("a/") &&
+    rest.startsWith(" b/", middle) &&
+    rest.slice(2, middle) === rest.slice(middle + 3);
+  const splitIdx = repeated ? middle : rest.lastIndexOf(" b/");
   if (splitIdx !== -1) {
     return {
       oldPath: decodeDiffPath(rest.slice(0, splitIdx)),
