@@ -181,4 +181,16 @@ describe("selectable bot icon sets", () => {
     await click("Minimal");
     expect(changed).toHaveBeenLastCalledWith("#00C972", "rakazo");
   });
+
+  it("offers one-click undo for a try-on and names the default action plainly", async () => {
+    await render("#FF781C", "graphic");
+    await click("Customize bot avatar");
+    expect(document.body.textContent).toContain("Use default");
+    expect(document.body.textContent).not.toContain("Undo changes");
+    await click("Color #00C972");
+    expect(changed).toHaveBeenLastCalledWith("#00C972", undefined);
+    await click("Undo changes");
+    expect(changed).toHaveBeenLastCalledWith("#FF781C", "graphic");
+    expect(document.body.textContent).not.toContain("Undo changes");
+  });
 });
