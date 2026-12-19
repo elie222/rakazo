@@ -1,44 +1,10 @@
-import type { MenuAction } from "@expo/ui/community/menu";
-import { MenuView } from "@expo/ui/community/menu";
 import type { ReactNode } from "react";
-import { useMemo } from "react";
 import type { ColorSchemeName, GestureResponderEvent } from "react-native";
-import { Platform, Pressable, View } from "react-native";
-import { createDoubleTapDetector } from "../../lib/messages/double-tap";
-import type { MessageMenuEntry, MessageMenuSymbol } from "../../lib/messages/message-context-menu";
+import { Pressable } from "react-native";
+import type { MessageMenuEntry } from "../../lib/messages/message-context-menu";
+import { useMessageTaps } from "./use-message-taps";
 
-const symbols = {
-  reply: "arrowshape.turn.up.left",
-  copy: "doc.on.doc",
-  copyId: "number",
-  react: "face.smiling",
-  quote: "text.quote",
-  speak: "speaker.wave.2",
-  select: "character.cursor.ibeam",
-  selectMessages: "checkmark.circle",
-  unread: "message.badge",
-  pin: "pin",
-  unpin: "pin.slash",
-} as const satisfies Record<MessageMenuSymbol, Extract<NonNullable<MenuAction["image"]>, string>>;
-
-const tapPoint = (event: GestureResponderEvent) => ({
-  x: event.nativeEvent.pageX,
-  y: event.nativeEvent.pageY,
-  time: event.nativeEvent.timestamp,
-});
-
-export function MessageContextMenu({
-  actions,
-  children,
-  colorScheme,
-  maxWidth,
-  fullWidth = false,
-  onAction,
-  onLongPress,
-  onDoubleTap,
-  onSwipeStart,
-  onSwipeCancel,
-}: {
+export type MessageContextMenuProps = {
   actions: readonly MessageMenuEntry[];
   children: ReactNode;
   colorScheme: ColorSchemeName;
@@ -50,67 +16,24 @@ export function MessageContextMenu({
   onSwipeCancel?: () => void;
   /** Double tapping the message, used to react with a thumbs up. */
   onDoubleTap?: () => void;
-}) {
-  const detector = useMemo(() => createDoubleTapDetector(), [onDoubleTap]);
-  // Touches reach these handlers only when no inner link, image or control claimed them,
-  // so inner taps stay immediate and never count toward a double tap.
-  const start = (event: GestureResponderEvent) => {
-    if (onDoubleTap) detector.start(tapPoint(event));
-    onSwipeStart?.(event);
-  };
-  const release = (event: GestureResponderEvent) => {
-    if (detector.end(tapPoint(event))) onDoubleTap?.();
-  };
-  if (Platform.OS !== "ios") {
-    return (
-      <Pressable
-        accessible={false}
-        onLongPress={onLongPress}
-        onPressIn={onDoubleTap || onSwipeStart ? start : undefined}
-        // A touch that slides is not a tap, so movement and cancellation end it here
-        // as they do in the iOS responder below.
-        onTouchMove={onDoubleTap ? (event) => detector.move(tapPoint(event)) : undefined}
-        onTouchCancel={onDoubleTap ? () => detector.cancel() : undefined}
-        onPress={onDoubleTap ? release : undefined}
-        style={{ maxWidth: "100%", width: fullWidth ? maxWidth : undefined, flexShrink: 1 }}
-      >
-        {children}
-      </Pressable>
-    );
-  }
-  return (
-    <MenuView
-      actions={actions.map(toMenuAction)}
-      colorScheme={colorScheme}
-      onPressAction={(event) => onAction(event.nativeEvent.event)}
-      shouldOpenOnLongPress
-      style={{ maxWidth: "100%", flexShrink: 1 }}
-    >
-      {/* The SwiftUI bridge measures its trigger without a horizontal constraint. */}
-      <View
-        style={{ maxWidth, width: fullWidth ? maxWidth : undefined, flexShrink: 1 }}
-        onStartShouldSetResponder={() => Boolean(onDoubleTap || onSwipeStart)}
-        onResponderGrant={start}
-        onResponderMove={(event) => detector.move(tapPoint(event))}
-        onResponderRelease={release}
-        onResponderTerminationRequest={() => true}
-        onResponderTerminate={() => {
-          detector.cancel();
-          onSwipeCancel?.();
-        }}
-      >
-        {children}
-      </View>
-    </MenuView>
-  );
-}
+};
 
-function toMenuAction(entry: MessageMenuEntry): MenuAction {
-  return {
-    id: entry.id,
-    title: entry.title,
-    image: entry.symbol ? symbols[entry.symbol] : undefined,
-    displayInline: entry.displayInline,
-    subactions: entry.subactions?.map(toMenuAction),
-  };
+export function MessageContextMenu(props: MessageContextMenuProps) {
+  const { children, maxWidth, fullWidth, onLongPress, onDoubleTap, onSwipeStart } = props;
+  const { start, release, move, cancel } = useMessageTaps(props);
+  return (
+    <Pressable
+      accessible={false}
+      onLongPress={onLongPress}
+      onPressIn={onDoubleTap || onSwipeStart ? start : undefined}
+      // A touch that slides is not a tap, so movement and cancellation end it here
+      // as they do in the iOS responder.
+      onTouchMove={onDoubleTap ? move : undefined}
+      onTouchCancel={onDoubleTap ? cancel : undefined}
+      onPress={onDoubleTap ? release : undefined}
+      style={{ maxWidth: "100%", width: fullWidth ? maxWidth : undefined, flexShrink: 1 }}
+    >
+      {children}
+    </Pressable>
+  );
 }
