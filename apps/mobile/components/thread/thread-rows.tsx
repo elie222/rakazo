@@ -96,6 +96,7 @@ export function useLatestRowActions(current: MessageRowActions): MessageRowActio
       jump: (id) => rowActionsRef.current.jump(id),
       dismissChoice: (id, question) => rowActionsRef.current.dismissChoice(id, question),
       openPeerChat: (peer) => rowActionsRef.current.openPeerChat(peer),
+      sharePage: (id, hasChart) => rowActionsRef.current.sharePage(id, hasChart),
       layout: (id, y, index, height) => rowActionsRef.current.layout(id, y, index, height),
       dividerLayout: (id, y, height) => rowActionsRef.current.dividerLayout(id, y, height),
     }),
