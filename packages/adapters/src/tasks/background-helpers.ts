@@ -421,6 +421,16 @@ export async function returnHelperOutcome(
       },
       select: { id: true },
     });
+    // The last model turn may already have started when the user replied.
+    // Let this helper's result turn take any reply the helper missed.
+    await tx.steeringMessage.updateMany({
+      where: {
+        runId: run.id,
+        message: { threadId: card.threadId, replyToMessageId: card.id },
+        ...(outcome.status === "completed" ? { claimedAt: null } : {}),
+      },
+      data: { runId: wake.id, claimedAt: null },
+    });
     // Only the helper's own thread: whatever it already posted to this chat (an ask) is there.
     const replies = await tx.message.findMany({
       where: { runId: run.id, role: "bot", threadId: { not: card.threadId } },

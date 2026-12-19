@@ -599,6 +599,24 @@ function replyCandidate(id: string): ThreadMessage {
   return { id, role: "user", blocks: [] } as unknown as ThreadMessage;
 }
 
+it("targets a saved running helper through the normal reply action", async () => {
+  act(() =>
+    latest.replyToMessage({
+      ...replyCandidate("card"),
+      role: "bot",
+      blocks: [
+        { kind: "subagent", agentId: "a", name: "Scout", task: "Find venues", status: "running" },
+      ],
+    }),
+  );
+  await act(async () => {
+    await latest.sendMessage("For twelve", [], "nonce-1");
+  });
+  expect(rpc.threads.send).toHaveBeenCalledWith(
+    expect.objectContaining({ replyToMessageId: "card", helperReply: true }),
+  );
+});
+
 it("keeps a reply picked while an older message send is in flight", async () => {
   act(() => latest.replyToMessage(replyCandidate("m-1")));
   let finishSend!: () => void;

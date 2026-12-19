@@ -317,6 +317,21 @@ it("does not confirm a card answer accepted after navigation leaves the mounted 
   }
 });
 
+it("targets a saved running helper from the ordinary Reply action", async () => {
+  const helper = {
+    id: "card",
+    role: "bot",
+    blocks: [
+      { kind: "subagent", agentId: "a", name: "Scout", task: "Find venues", status: "running" },
+    ],
+  };
+  const view = await chat([helper]);
+  await act(async () => view.sender().replyToMessage(helper as never));
+  await act(async () => view.sender().composerRef.current?.addReply("For twelve"));
+  expect(await view.sent()).toMatchObject({ replyToMessageId: "card", helperReply: true });
+  await act(async () => view.root.unmount());
+});
+
 it("sends a page's reply about that page: its card here, else a link, over an earlier pick", async () => {
   // Two pages in the chat; the older one's reply answers its own card, not the newest page.
   const twoPages = await chat([card("m1", "p-old"), card("m2", "p-new"), said("m3", "hi")]);
