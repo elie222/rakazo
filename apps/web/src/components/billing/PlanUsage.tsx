@@ -1,12 +1,14 @@
 import { Trans, useLingui } from "@lingui/react/macro";
 import type { BillingStatus, PlanLimits, PlanLimitWindow } from "@rakazo/contracts";
 import { modelCreditsUsd, planUsagePercent, planWindowRemainingPercent } from "@rakazo/contracts";
+import { modelMark } from "@rakazo/core";
 import { writeSaved } from "@rakazo/core/query";
 import { formatResetWait } from "@rakazo/i18n/billing";
 import { Button, Progress } from "@rakazo/ui-web";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { RefreshCw } from "lucide-react";
 import { useSave, useSpaceQueries } from "../../lib/query/query";
+import { ModelMarkIcon } from "../models/ModelMarkIcon";
 import { SettingsGroup } from "../settings/SettingsRows";
 import { useBilling } from "./SubscriptionGate";
 
@@ -39,15 +41,39 @@ function useFormatUsd() {
 }
 
 /** What the account menu shows beside Usage, or null when there is nothing to watch. */
-export function useUsageHint(): string | null {
+export function useUsageHint() {
   const { t } = useLingui();
   const { plans, planUsage, creditsUsd } = usePlanUsage();
   const usd = useFormatUsd();
   if (planUsage) return t`${Math.round(planUsage.usedPercent)}% used`;
-  const used = planUsagePercent(plans);
-  if (used !== null) return t`${Math.round(Math.max(0, 100 - used))}% left`;
+  if (plans.some((plan) => plan.windows.length)) return <ProviderAllowances plans={plans} />;
   if (creditsUsd !== null) return t`${usd(creditsUsd)} left`;
   return null;
+}
+
+/** Show each provider once, even when the member has several sign-ins. */
+export function ProviderAllowances({ plans }: { plans: readonly PlanLimits[] }) {
+  const { t } = useLingui();
+  const names = new Set(plans.filter((plan) => plan.windows.length).map((plan) => plan.name));
+  return (
+    <span className="flex flex-wrap items-center justify-end gap-x-3 gap-y-1">
+      {Array.from(names, (name) => {
+        const used = planUsagePercent(plans.filter((plan) => plan.name === name));
+        if (used === null) return null;
+        const left = t`${Math.round(Math.max(0, 100 - used))}% left`;
+        return (
+          <span key={name} title={`${name} ${left}`} className="inline-flex items-center gap-1">
+            <ModelMarkIcon
+              mark={modelMark({ provider: name })}
+              className="size-4 text-foreground"
+            />
+            <span className="sr-only">{name} </span>
+            {left}
+          </span>
+        );
+      })}
+    </span>
+  );
 }
 
 function WindowUsage({ window }: { window: PlanLimitWindow }) {
