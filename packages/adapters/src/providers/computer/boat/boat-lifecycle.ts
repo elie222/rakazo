@@ -9,7 +9,7 @@ import {
   SandboxUnresponsiveError,
 } from "@rakazo/adapter-kit";
 import type { ComputerSize } from "@rakazo/contracts";
-import { retry } from "@rakazo/core";
+import { deadlineSignal, retry } from "@rakazo/core";
 import { getLogger } from "@rakazo/logging";
 import type { BoatSandboxSdk } from "./boat-client.js";
 import { boatSandboxGone, nextPoll } from "./boat-client.js";
@@ -21,6 +21,7 @@ import {
   boatRetryableRefusal,
 } from "./boat-errors.js";
 
+const SNAPSHOT_STOP_TTL_SECONDS = 60;
 const BOAT_READY_TIMEOUT_MS = 5 * 60_000;
 const BOAT_RECOVER_POLL_MAX_MS = 15_000;
 const BOAT_RESTORE_RETRY_MS = 1_000;
@@ -86,27 +87,29 @@ export class BoatLifecycle {
       previousDeadline: previous?.toISOString(),
       ttlSeconds: BOAT_TTL_SECONDS,
     });
-    const renewal = this.client
-      .update(
-        {
-          sandboxId,
-          updateSandboxRequest: { ttlSeconds: BOAT_TTL_SECONDS },
-        },
-        { signal: AbortSignal.timeout(10_000) },
-      )
-      .then(
-        ({ sandbox }) => {
-          log.info("sandbox.deadline", {
-            outcome: "renewed",
-            archiveAfter: sandbox.archiveAfter?.toISOString(),
-            state: sandbox.state,
-          });
-        },
-        (error: unknown) => {
-          log.warn("sandbox.deadline", { outcome: "failed", error });
-          throw error;
-        },
-      )
+    const renew = async () => {
+      const signal = AbortSignal.timeout(10_000);
+      // Execution already checked the live stop state. A separate heartbeat can
+      // arrive from a different worker after the stop deadline was shortened.
+      if (reason === "heartbeat") {
+        const { sandbox } = await this.client.get({ sandboxId }, { signal });
+        if (boatStopInProgress(sandbox) || !RUNNABLE_STATES.has(sandbox.state)) return;
+      }
+      const { sandbox } = await this.client.update(
+        { sandboxId, updateSandboxRequest: { ttlSeconds: BOAT_TTL_SECONDS } },
+        { signal },
+      );
+      log.info("sandbox.deadline", {
+        outcome: "renewed",
+        archiveAfter: sandbox.archiveAfter?.toISOString(),
+        state: sandbox.state,
+      });
+    };
+    const renewal = renew()
+      .catch((error: unknown) => {
+        log.warn("sandbox.deadline", { outcome: "failed", error });
+        throw error;
+      })
       .finally(() => this.renewals.delete(sandboxId));
     this.renewals.set(sandboxId, renewal);
     return renewal;
@@ -390,6 +393,41 @@ export class BoatLifecycle {
     }
   }
 
+  // Only a stop caller can shorten the deadline. A reconnect must never
+  // change it. Auto-stop leaves the provider responsible for saving the disk.
+  private async boundPendingStop(sandbox: BoatMachine, signal: AbortSignal) {
+    if (!RUNNABLE_STATES.has(sandbox.state)) return;
+    const deadline = sandbox.archiveAfter?.getTime();
+    const now = Date.now();
+    const log = getLogger().child({ provider: "boat", "sandbox.id": sandbox.id });
+    if (deadline !== undefined && deadline <= now + SNAPSHOT_STOP_TTL_SECONDS * 1000) {
+      if (deadline <= now) log.error("sandbox.stop_overdue", new SandboxSnapshotPendingError());
+      return;
+    }
+    try {
+      const result = await this.client.update(
+        { sandboxId: sandbox.id, updateSandboxRequest: { ttlSeconds: SNAPSHOT_STOP_TTL_SECONDS } },
+        { signal: deadlineSignal(10_000, signal) },
+      );
+      if (
+        RUNNABLE_STATES.has(result.sandbox.state) &&
+        (!result.sandbox.archiveAfter ||
+          result.sandbox.archiveAfter.getTime() >
+            Date.now() + (SNAPSHOT_STOP_TTL_SECONDS + 5) * 1000)
+      ) {
+        log.error("sandbox.stop_deadline_failed", new SandboxSnapshotPendingError());
+        return;
+      }
+      log.info("sandbox.deadline", {
+        outcome: "stop_requested",
+        archiveAfter: result.sandbox.archiveAfter?.toISOString(),
+      });
+    } catch (error) {
+      // A refused deadline must not turn a pending save into a forced stop.
+      log.error("sandbox.stop_deadline_failed", error);
+    }
+  }
+
   async waitForState(
     id: string,
     states: Set<BoatMachine["state"]>,
@@ -411,6 +449,7 @@ export class BoatLifecycle {
         throw error;
       }
       if (snapshotWaitExpired(response.sandbox, deadline)) {
+        await this.boundPendingStop(response.sandbox, context.signal);
         const error = new SandboxSnapshotPendingError();
         logWait(response.sandbox, "failed", error);
         throw error;

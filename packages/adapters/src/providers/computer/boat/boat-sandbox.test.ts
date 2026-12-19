@@ -1680,6 +1680,7 @@ describe("BoatSandboxProvider", () => {
       const read = api.get.bind(api);
       const stop = vi.spyOn(api, "stop");
       const resume = vi.spyOn(api, "resume");
+      const update = vi.spyOn(api, "update");
       const started = Date.now();
       const attempt = new Date(started - 295_000);
       const get = vi.spyOn(api, "get").mockImplementation(async (request) => {
@@ -1707,10 +1708,48 @@ describe("BoatSandboxProvider", () => {
       expect(Date.now()).toBe(retry);
       expect(resume).not.toHaveBeenCalled();
       expect(api.creates).toHaveLength(1);
+      await worker.keepAlive(computer);
+      vi.setSystemTime(Date.now() + 30_000);
+      await expect(worker.stop(computer, context)).rejects.toMatchObject({
+        name: "SandboxSnapshotPendingError",
+      });
+      expect(update).toHaveBeenCalledOnce();
       get.mockImplementation(read);
-      api.setState(computer.id, "archived");
+      vi.setSystemTime(Date.now() + 31_000);
+      expect(await worker.isStopped(computer, context)).toBe(true);
       await expect(reconnect(worker, computer)).resolves.toMatchObject({ id: computer.id });
       expect(resume).toHaveBeenCalledOnce();
+    });
+
+    it("keeps the pending snapshot safe and reports a refused auto-stop deadline", async () => {
+      const api = new FakeBoatApi();
+      const read = api.get.bind(api);
+      vi.spyOn(api, "get").mockImplementation(async (request) => {
+        const response = await read(request);
+        Object.assign(response.sandbox, {
+          state: "running",
+          lastSnapshotStatus: "in_progress",
+          lastSnapshotAttemptAt: new Date(Date.now() - 360_000),
+          stop: { id: "stop-1", status: "pending" },
+        });
+        return response;
+      });
+      vi.spyOn(api, "update").mockRejectedValue(boatError(409, "busy", "stop pending"));
+      const stop = vi.spyOn(api, "stop");
+      const provider = new BoatSandboxProvider({ apiKey: "test-key" }, api);
+      const computer = await provider.provision({ botId: "bot-a", homePath: "/unused" }, context);
+      const sink = createTestSink();
+      installLogger(createLogger({ service: "test", sinks: [sink] }));
+      await expect(provider.stop(computer, context)).rejects.toMatchObject({
+        name: "SandboxSnapshotPendingError",
+      });
+      expect(stop).not.toHaveBeenCalled();
+      expect(sink.events).toContainEqual(
+        expect.objectContaining({
+          message: "sandbox.stop_deadline_failed",
+          level: "error",
+        }),
+      );
     });
 
     it("reports a stuck start once with safe provider state and keeps the same failure", async () => {
