@@ -111,6 +111,24 @@ function rewriteProse(
 const MODEL_MENTION_LINK = /\[([^\]\n]*)\]\(\s*<?rakazo-mention:[^)\n]*\)/gi;
 const OPENS_WITH_BLOCK = /^\s*(#|>|\||```|~~~|[$]{2,}|\\\[|[-*+]\s|\d+[.)]\s)/;
 
+function mentionMarkdown(name: string, id: string) {
+  return `[${name.replace(/[\\[\]*_`<>]/g, "\\$&")}](${MENTION_URL_PREFIX}${encodeURIComponent(id)})`;
+}
+
+/** Link explicit tags only in prose, leaving existing links, images and code intact. */
+export function linkBotTags(
+  text: string,
+  tag: (prose: string, link: typeof mentionMarkdown) => string,
+): string {
+  return rewriteProse(
+    text,
+    (part) => (part.includes("@") ? tag(part, mentionMarkdown) : part),
+    new Map(),
+    mentionParser,
+    true,
+  );
+}
+
 function linkFirstName(
   text: string,
   name: string,
@@ -155,7 +173,7 @@ export function withMentions(
   for (const mention of mentions) {
     const name = mention.name.trim();
     if (!name) continue;
-    const link = `[${name.replace(/[\\[\]*_`<>]/g, "\\$&")}](${MENTION_URL_PREFIX}${encodeURIComponent(mention.id)})`;
+    const link = mentionMarkdown(name, mention.id);
     const placed = result.some((text, index) => {
       const linked = linkFirstName(text, name, link, trees, parser);
       if (linked !== undefined) result[index] = linked;

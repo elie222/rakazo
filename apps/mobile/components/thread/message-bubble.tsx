@@ -23,7 +23,11 @@ import type { MobileArtifactTarget } from "../../lib/artifacts/artifact-open";
 import { openMobileArtifact } from "../../lib/artifacts/artifact-open";
 import { attachmentGroups } from "../../lib/messages/attachment-groups";
 import { isInlineImageBlock } from "../../lib/messages/inline-image";
-import { UserMentionsContext, userMentionTargets } from "../../lib/messages/message-mentions";
+import {
+  replyMentions,
+  UserMentionsContext,
+  userMentionTargets,
+} from "../../lib/messages/message-mentions";
 import {
   askOptions,
   hasMessageSenderContent,
@@ -251,6 +255,7 @@ const MessageBubbleContent = memo(function MessageBubbleContent({
   onPreviewImage,
   imageStackMaxWidth,
   peerExchange,
+  onOpenBot,
   onOpenPeerChat,
   actionProps,
   attachmentSwipe,
@@ -671,6 +676,7 @@ const MessageBubbleContent = memo(function MessageBubbleContent({
                 role={message.role}
                 received={!outgoing}
                 text={caption}
+                reply={message.role === "bot" ? replyMentions(caption, bots, onOpenBot) : undefined}
                 tokens={tokens}
                 colorScheme={colorScheme}
                 streaming={message.id.startsWith("progress:")}
@@ -815,6 +821,8 @@ const MessageBubbleContent = memo(function MessageBubbleContent({
     <View style={{ gap: 8, width: "100%" }}>
       {segments.map((segment, index) => (
         <MessageTextCard
+          bots={bots}
+          onOpenBot={onOpenBot}
           key={`${message.id}-content-${index}`}
           quoteLines={index === firstContent ? quoteLines : undefined}
           message={{ ...message, blocks: segment.blocks }}

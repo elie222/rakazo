@@ -4,11 +4,12 @@ import { typeScale } from "@rakazo/ui-tokens";
 import type { ReactNode } from "react";
 import { useContext } from "react";
 import { Pressable, Text, View } from "react-native";
-import type { MobileMessage } from "../../lib/api/mobile-types";
+import type { MobileBot, MobileMessage } from "../../lib/api/mobile-types";
 import { blockText } from "../../lib/api/mobile-types";
 import { mobileTokens } from "../../lib/appearance/appearance";
 import {
   mentionedBots,
+  replyMentions,
   textWithMentions,
   UserMentionsContext,
 } from "../../lib/messages/message-mentions";
@@ -23,6 +24,8 @@ const OPEN_BOT_ACTION = "open-bot:";
 export function MessageTextCard({
   quoteLines,
   message,
+  bots: roster,
+  onOpenBot,
   outgoing,
   speaker,
   speakerColor,
@@ -32,6 +35,8 @@ export function MessageTextCard({
 }: {
   quoteLines?: ReactNode;
   message: MobileMessage;
+  bots: readonly MobileBot[];
+  onOpenBot: (id: string, name: string) => void;
   outgoing: boolean;
   speaker?: string;
   speakerColor?: string;
@@ -45,11 +50,12 @@ export function MessageTextCard({
   const { t } = useLingui();
   const userMentions = useContext(UserMentionsContext);
   if (!contentText && !quoteLines) return null;
+  const reply = message.role === "bot" ? replyMentions(contentText, roster, onOpenBot) : undefined;
   // Offer mentioned bots alongside message actions on the element that reads the caption.
   const bots =
     message.role === "user" && userMentions
       ? mentionedBots(textWithMentions(contentText, userMentions.targets))
-      : [];
+      : (reply?.bots ?? []);
   const accessibilityActions = bots.length
     ? [
         ...(actionProps.accessibilityActions ?? []),
@@ -64,7 +70,7 @@ export function MessageTextCard({
     onAccessibilityAction: (event) => {
       const actionName = event.nativeEvent.actionName;
       const bot = bots.find((candidate) => `${OPEN_BOT_ACTION}${candidate.id}` === actionName);
-      if (bot) userMentions?.onOpenBot(bot.id, bot.name);
+      if (bot) onOpenBot(bot.id, bot.name);
       else actionProps.onAccessibilityAction?.(event);
     },
   };
@@ -73,6 +79,7 @@ export function MessageTextCard({
       role={message.role}
       received={!outgoing}
       text={contentText}
+      reply={reply}
       tokens={tokens}
       colorScheme={colorScheme}
       streaming={message.id.startsWith("progress:")}
