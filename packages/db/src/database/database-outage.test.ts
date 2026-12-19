@@ -103,6 +103,16 @@ describe("DatabaseOutage", () => {
 
   const logged = () => events.map((event) => `${event.level}:${event.message}`);
 
+  it("forgets a query that preceded a failure on the same clock tick", () => {
+    const outage = new DatabaseOutage(now);
+    outage.querySucceeded();
+    outage.failed(readOnlyPrismaError(), "test");
+    outage.succeeded();
+    expect(outage.recentlySucceeded(1_000)).toBe(false);
+    outage.querySucceeded();
+    expect(outage.recentlySucceeded(1_000)).toBe(true);
+  });
+
   it("logs an outage once when it starts and once when it ends, however often work fails", () => {
     const outage = new DatabaseOutage(now);
     for (let tick = 0; tick < 60; tick += 1) {
