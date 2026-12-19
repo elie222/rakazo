@@ -59,6 +59,7 @@ describe("mobile i18n", () => {
     ["ru", "Аккаунт", "Удалить Scout?"],
     ["de", "Konto", "Scout löschen?"],
     ["pl", "Konto", "Usunąć Scout?"],
+    ["sv", "Konto", "Ta bort Scout?"],
     ["th", "บัญชี", "ลบ Scout ไหม?"],
     ["vi", "Tài khoản", "Xoá Scout?"],
   ] as const)(
@@ -281,6 +282,8 @@ describe("plural rules without Intl.PluralRules", () => {
     expect(pluralCategory("vi", 1)).toBe("other");
     expect(pluralCategory("de", 1)).toBe("one");
     expect(pluralCategory("es", 2)).toBe("other");
+    expect(pluralCategory("sv", 1)).toBe("one");
+    expect(pluralCategory("sv", 2)).toBe("other");
   });
 
   it("picks the same whole-number form as Intl.PluralRules in every shipped language", async () => {

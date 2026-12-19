@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+  <string name="rakazo_channel_live">Agentstatus i realtid</string>
+  <string name="rakazo_channel_messages">Agentmeddelanden</string>
+  <string name="rakazo_channel_scheduled">Schemalagda uppgifter</string>
+  <string name="rakazo_channel_attention">Kräver uppmärksamhet</string>
+
+  <string name="rakazo_live_one">%1$s arbetar</string>
+  <string name="rakazo_live_many">%1$s och %2$d till arbetar</string>
+  <string name="rakazo_live_working">Arbetar</string>
+
+  <string name="rakazo_scheduled_title">%1$s · Schemalagd uppgift</string>
+  <string name="rakazo_replied_group">%1$s svarade i %2$s</string>
+  <string name="rakazo_replied">%1$s svarade</string>
+
+  <string name="rakazo_attention_failed">%1$s stötte på ett problem</string>
+  <string name="rakazo_attention_takeover">%1$s behöver dig på skärmen</string>
+  <string name="rakazo_attention_input">%1$s behöver din inmatning</string>
+</resources>

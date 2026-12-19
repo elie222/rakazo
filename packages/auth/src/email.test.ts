@@ -122,16 +122,18 @@ describe("email languages", () => {
   it("writes in the saved app language, else the asking browser's, else English", () => {
     expect(emailLocale("es", headers("de-DE,de;q=0.9"))).toBe("es");
     expect(emailLocale(null, headers("es-CL,es;q=0.9,en;q=0.8"))).toBe("es");
-    expect(emailLocale(undefined, headers("sv-SE"))).toBe("en");
-    expect(emailLocale("sv", headers("es-ES"))).toBe("en");
-    expect(emailLocale(null, headers("sv-SE,es;q=0.9"))).toBe("es");
+    expect(emailLocale(undefined, headers("fi-FI"))).toBe("en");
+    expect(emailLocale("fi", headers("es-ES"))).toBe("en");
+    expect(emailLocale(null, headers("fi-FI,es;q=0.9"))).toBe("es");
     expect(emailLocale(null, headers("it-IT,es;q=0.9"))).toBe("it");
     expect(emailLocale(null, headers("en-US,es;q=0.9"))).toBe("en");
     expect(emailLocale(null, headers("*"))).toBe("en");
     expect(emailLocale(null, null)).toBe("en");
     expect(emailLocale("pl-PL", headers("es-ES,es;q=0.9"))).toBe("pl");
     expect(emailLocale(null, headers("pl-PL,pl;q=0.9,en;q=0.8"))).toBe("pl");
-    expect(emailLocale(null, headers("sv-SE,pl;q=0.9,en;q=0.8"))).toBe("pl");
+    expect(emailLocale(null, headers("fi-FI,pl;q=0.9,en;q=0.8"))).toBe("pl");
+    expect(emailLocale("sv-SE", headers("es-ES,es;q=0.9"))).toBe("sv");
+    expect(emailLocale(null, headers("sv-SE,sv;q=0.9,en;q=0.8"))).toBe("sv");
     expect(emailLocale(null, headers("en-US,pl;q=0.9"))).toBe("en");
   });
 
@@ -140,7 +142,7 @@ describe("email languages", () => {
     expect(emailLocale(null, headers("de;q=0.1,es;q=0.9"))).toBe("es");
     expect(emailLocale(null, headers("de;q=0.5,fr"))).toBe("fr");
     expect(emailLocale(null, headers("fr;q=0.8,de;q=0.8"))).toBe("fr");
-    expect(emailLocale(null, headers("sv;q=1,ES-cl;Q=0.9,en;q=0.8"))).toBe("es");
+    expect(emailLocale(null, headers("fi;q=1,ES-cl;Q=0.9,en;q=0.8"))).toBe("es");
     expect(emailLocale(null, headers("zh-Hant-TW;q=0.9,pt-PT;q=0.8"))).toBe("zh-TW");
     expect(emailLocale(null, headers("en-US;q=0.8,fr;q=0.7"))).toBe("en");
     expect(emailLocale(null, headers("fr;q=0.,de;q=1."))).toBe("de");
@@ -167,7 +169,7 @@ describe("email languages", () => {
     expect(emailLocale(null, headers("en;q=0"))).toBe("en");
     expect(emailLocale(null, headers("*;q=1,fr;q=0.5"))).toBe("fr");
     expect(emailLocale("es", headers("en;q=1,es;q=0"))).toBe("es");
-    expect(emailLocale("sv", headers("fr;q=1"))).toBe("en");
+    expect(emailLocale("fi", headers("fr;q=1"))).toBe("en");
   });
 
   it("renders Polish account emails with exact links, escaped codes and names", async () => {

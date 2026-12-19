@@ -19,6 +19,7 @@ import { CATALOGS } from "./locale-catalogs.js";
 import { ES_MESSAGES } from "./locales/es.js";
 import { HE_MESSAGES } from "./locales/he.js";
 import { PL_MESSAGES } from "./locales/pl.js";
+import { SV_MESSAGES } from "./locales/sv.js";
 import { TH_MESSAGES } from "./locales/th.js";
 import { VI_MESSAGES } from "./locales/vi.js";
 import { readUiLocale, writeUiLocale } from "./setup/setup-store.js";
@@ -76,9 +77,11 @@ describe("desktop language", () => {
     [null, "vi-VN", "vi"],
     ["it", "en-US", "it"],
     [null, "it-IT", "it"],
+    ["sv", "en-US", "sv"],
+    [null, "sv-SE", "sv"],
     // A language the desktop has no catalog for reads English.
-    ["sv", "es-CL", "en"],
-    [null, "sv-SE", "en"],
+    ["fi", "es-CL", "en"],
+    [null, "fi-FI", "en"],
     [null, undefined, "en"],
   ] as const)("resolves reported %s on a %s system to %s", (reported, system, expected) => {
     expect(resolveDesktopLocale(reported, system)).toBe(expected);
@@ -103,6 +106,15 @@ describe("desktop language", () => {
     expect(t("Check for Updates…")).toBe("Sprawdź aktualizacje…");
     expect(t("Rakazo {version} is ready to install.", { version: "1.2.0" })).toBe(
       "Rakazo 1.2.0 jest gotowe do zainstalowania.",
+    );
+  });
+
+  it("uses the Swedish catalog at startup and interpolates native messages", () => {
+    expect(startDesktopLocale("sv-SE", "en-US")).toBe("sv");
+    expect(desktopMessages()).toBe(SV_MESSAGES);
+    expect(t("Check for Updates…")).toBe("Sök efter uppdateringar…");
+    expect(t("Rakazo {version} is ready to install.", { version: "1.2.0" })).toBe(
+      "Rakazo 1.2.0 är redo att installeras.",
     );
   });
 
@@ -151,9 +163,9 @@ describe("desktop language", () => {
     await handle(event, "es-MX");
     expect(save).toHaveBeenCalledTimes(2);
 
-    await handle(event, "sv");
+    await handle(event, "fi");
     expect(desktopLocale()).toBe("en");
-    expect(save).toHaveBeenLastCalledWith("sv");
+    expect(save).toHaveBeenLastCalledWith("fi");
     expect(onChange).toHaveBeenCalledTimes(2);
   });
 

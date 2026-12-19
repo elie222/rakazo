@@ -20,6 +20,7 @@ describe("lingui catalogs", () => {
       "pl",
       "pt-BR",
       "ru",
+      "sv",
       "tr",
       "zh-CN",
       "zh-TW",
@@ -116,6 +117,7 @@ describe("lingui catalogs", () => {
       "pl",
       "pt-BR",
       "ru",
+      "sv",
       "tr",
       "zh-CN",
       "zh-TW",
@@ -211,6 +213,7 @@ describe("lingui catalogs", () => {
       "pl",
       "pt-BR",
       "ru",
+      "sv",
       "tr",
       "zh-CN",
       "zh-TW",
@@ -346,7 +349,7 @@ it("renders Polish plural categories and interpolated values in every counted me
   }
 });
 
-it.each(["zh-CN", "zh-TW", "pl"])(
+it.each(["zh-CN", "zh-TW", "pl", "sv"])(
   "keeps source placeholders and JSX markers in %s translations",
   async (locale) => {
     const readCatalog = async (locale: string) => {

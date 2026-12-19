@@ -118,6 +118,10 @@
           "to": "pl.lproj"
         },
         {
+          "from": "assets/sv.lproj",
+          "to": "sv.lproj"
+        },
+        {
           "from": "build/server-bundle.json",
           "to": "server-bundle.json"
         }

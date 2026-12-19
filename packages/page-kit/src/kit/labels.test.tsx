@@ -87,6 +87,7 @@ describe("page words", () => {
     expect(pageLocaleOf("pt-PT")).toBe("pt-BR");
     expect(pageLocaleOf("JA")).toBe("ja");
     expect(pageLocaleOf("pl-PL")).toBe("pl");
+    expect(pageLocaleOf("sv-SE")).toBe("sv");
     expect(pageLocaleOf("in")).toBe("id");
     expect(pageLocaleOf("in-ID")).toBe("id");
     expect(pageLocaleOf("sw")).toBe("en");
