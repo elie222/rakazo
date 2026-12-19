@@ -52,7 +52,7 @@ import {
   sessionKey,
   takeReplyElsewhere,
 } from "./acp-sessions.js";
-import { contentHash, turnText, withClaimedSteering } from "./acp-turn.js";
+import { contentHash, markSteeringSent, turnText, withClaimedSteering } from "./acp-turn.js";
 import { unknownToolText } from "./acp-turn.prompt.js";
 
 /** The MCP server name the CLI sees Rakazo's tools under. */
@@ -555,6 +555,7 @@ async function runAcpTurn(
       includeOwnReplies || besideChat,
       seesImages && takesImages,
     );
+    markSteeringSent(current, steering, seesImages && takesImages);
     if (turn.leftOut) {
       getLogger().warn("The agent CLI does not take images; the message's images were left out", {
         agent: descriptor.id,

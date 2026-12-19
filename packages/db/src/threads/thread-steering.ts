@@ -281,14 +281,17 @@ export async function discardAnsweredSteering(
 export async function settleCompletedRunSteering(tx: Prisma.TransactionClient, runId: string) {
   const { sourceMessage } = await tx.run.findUniqueOrThrow({
     where: { id: runId },
-    select: { sourceMessage: { select: { seq: true } } },
+    select: { sourceMessage: { select: { threadId: true, seq: true } } },
   });
   await tx.steeringMessage.deleteMany({
     where: {
       runId,
       OR: [
         { claimedAt: { not: null } },
-        ...(sourceMessage ? [{ message: { seq: { lte: sourceMessage.seq } } }] : []),
+        // A helper run's source is in its parent thread, and seq counts within one thread.
+        ...(sourceMessage
+          ? [{ message: { threadId: sourceMessage.threadId, seq: { lte: sourceMessage.seq } } }]
+          : []),
       ],
     },
   });

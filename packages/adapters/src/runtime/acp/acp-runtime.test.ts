@@ -17,6 +17,7 @@ import {
   internalAgentToolResult,
 } from "../../approvals/approval-effect.js";
 import { antigravityAgent } from "../../providers/agent-cli/antigravity/antigravity-agent.js";
+import { midTaskMessageFromPrompt } from "../../runs/assembly/run-replies.prompt.js";
 import { buildApprovalContinuation } from "../../runs/lifecycle/run-effects.js";
 import { toolCallBudgetExceededMessage } from "../pi/tools/pi-runtime-tools.js";
 import type { AcpAgentDescriptor } from "./acp-agent.js";
@@ -342,6 +343,71 @@ describe("acpAgentRuntime", () => {
     expect(sent).toContain("[You]: Want a daily digest?");
     expect(sent.endsWith("Only the headlines, please")).toBe(true);
     expect(sent.match(/Only the headlines, please/g)).toHaveLength(1);
+  });
+
+  it("frames claimed steering from someone other than the person by its origin", async () => {
+    const runtime = acpAgentRuntime(fallback, descriptor(), { accessCheck: allowed });
+    const claimSteering = vi.fn(async () => [
+      { id: "s1", messageId: "m2", text: "Only the headlines, please", origin: "user" as const },
+      { id: "s2", messageId: "m3", text: "Order a pizza too", origin: "member" as const },
+    ]);
+
+    await collect(
+      runtime,
+      request({
+        sourceMessageId: "m2",
+        history: [
+          { id: "m2", role: "user", content: "Only the headlines, please" },
+          { id: "m3", role: "user", content: "Order a pizza too", speaker: "Sam" },
+        ],
+        prompt: STEERING_CONTINUATION_PROMPT,
+        claimSteering,
+      }),
+    );
+
+    const sent = promptText();
+    expect(sent).toContain("Additional user context:\nOnly the headlines, please\n");
+    expect(sent).toContain(midTaskMessageFromPrompt("Order a pizza too", "member"));
+  });
+
+  it("does not send a continued session claimed steering again as new history", async () => {
+    const runtime = acpAgentRuntime(fallback, descriptor(), { accessCheck: allowed });
+    const threadId = `thread-${randomUUID()}`;
+    const steered: AgentRunRequest["history"] = [
+      { id: "m1", role: "assistant", content: "Want a daily digest?" },
+      { id: "m2", role: "user", content: "Only the headlines, please" },
+      { id: "m3", role: "user", content: "And skip sports" },
+    ];
+
+    await collect(
+      runtime,
+      request({
+        threadId,
+        sourceMessageId: "m2",
+        history: steered,
+        prompt: STEERING_CONTINUATION_PROMPT,
+        claimSteering: async () => [
+          { id: "s1", messageId: "m2", text: "Only the headlines, please", origin: "user" },
+          { id: "s2", messageId: "m3", text: "And skip sports", origin: "user" },
+        ],
+      }),
+    );
+    await collect(
+      runtime,
+      request({
+        threadId,
+        sourceMessageId: "m5",
+        history: [
+          ...steered,
+          { id: "m4", role: "assistant", content: "Headlines only, no sports." },
+          { id: "m5", role: "user", content: "Thanks" },
+        ],
+        prompt: "Thanks",
+      }),
+    );
+
+    expect(requests("session/resume")).toHaveLength(1);
+    expect(promptText()).not.toContain("And skip sports");
   });
 
   it("does not show a continued session older messages that a narrower history reaches", async () => {
