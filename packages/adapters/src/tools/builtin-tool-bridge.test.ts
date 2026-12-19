@@ -65,19 +65,14 @@ describe("built-in tool bridge", () => {
       "message_bot",
       "message_user",
       "read_file",
-      "read_history",
       "remember",
       "request_secret",
       "request_takeover",
       "run_subagent",
-      "schedule_create",
-      "schedule_list",
-      "search_history",
       "shell",
       "skill_read",
       "stop_subagent",
       "update_bot",
-      "update_preferences",
       "use_tool",
       "web_fetch",
       "web_search",
@@ -107,9 +102,13 @@ describe("built-in tool bridge", () => {
     // restock; handoff_to_bot is listed for a bot that can work in a group, where it is the only
     // way to start a teammate's turn. Web search describes publication dates, and stop_subagent
     // sits beside run_subagent so a cancellation needs no lookup.
-    expect(definitionBytes(listed)).toBeLessThanOrEqual(40_930);
+    // Preferences, schedules, history, meeting transcripts and email are found with find_tool;
+    // schedule_create alone was ~16 KB on every model step.
+    expect(definitionBytes(listed)).toBeLessThanOrEqual(19_700);
     expect(deferred.map((tool) => tool.name)).toEqual(
       expect.arrayContaining([
+        "schedule_create",
+        "update_preferences",
         "render_plot",
         "show_products",
         "create_space",
