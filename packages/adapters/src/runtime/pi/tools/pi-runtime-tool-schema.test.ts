@@ -348,6 +348,16 @@ describe("jsonSchemaParameters", () => {
     }
   });
 
+  it.each([
+    ["ticket_create", { title: "Ship", fields: { Team: "Core", Estimate: 3 } }],
+    ["ticket_update", { id: "t1", fields: { Team: "Core", Estimate: 3, Due: null } }],
+  ] as const)("keeps %s custom field values keyed by name on the model wire", (name, input) => {
+    const tool = builtinAgentTools.find((entry) => entry.name === name)!;
+    const wire = JSON.parse(JSON.stringify(parametersFor(tool)));
+    for (const schema of [tool.inputSchema, wire])
+      expect(parseConnectorToolArgs(schema, input)).toEqual(input);
+  });
+
   it("exposes fields from a locally referenced allOf branch", () => {
     const tool = {
       name: "catalog_search",

@@ -330,6 +330,12 @@ export const workTools: ConnectorTool[] = [
           type: "string",
           description: "Bot in this space to own it. Defaults to you.",
         },
+        fields: {
+          type: "object",
+          description:
+            "Custom field values keyed by field name. Board fields are listed by board_tickets and ticket_get. Dates are YYYY-MM-DD.",
+          additionalProperties: { anyOf: [{ type: "string" }, { type: "number" }] },
+        },
       },
       required: ["title"],
     },
@@ -350,6 +356,13 @@ export const workTools: ConnectorTool[] = [
           description: "True to archive, false to restore. Keeps the ticket status and history.",
         },
         ownerBotId: { type: "string" },
+        fields: {
+          type: "object",
+          description: "Custom field values to change, keyed by field name. null clears one.",
+          additionalProperties: {
+            anyOf: [{ type: "string" }, { type: "number" }, { type: "null" }],
+          },
+        },
       },
       required: ["id"],
     },
