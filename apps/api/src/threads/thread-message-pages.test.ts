@@ -1368,6 +1368,7 @@ describe("findFirstUnreadMessageId", () => {
     type Q = {
       where: {
         threadId: string;
+        id?: { in: string[] };
         role?: string;
         seq?: { gt?: number; lte?: number };
         runId?: { in: string[] };
@@ -1378,6 +1379,7 @@ describe("findFirstUnreadMessageId", () => {
     };
     const findMany = vi.fn(async ({ where, orderBy, take }: Q) => {
       let out = rows.filter((r) => r.threadId === where.threadId);
+      if (where.id?.in) out = out.filter((r) => where.id!.in.includes(r.id));
       if (where.role !== undefined) out = out.filter((r) => r.role === where.role);
       if (where.runId?.in) out = out.filter((r) => r.runId && where.runId!.in.includes(r.runId));
       if (where.seq?.gt !== undefined) out = out.filter((r) => r.seq > where.seq!.gt!);
@@ -1451,7 +1453,7 @@ describe("findFirstUnreadMessageId", () => {
         { id: "rp", trigger: "bot_message" },
         { id: "bg", trigger: "tickets" },
       ]),
-    ).toBe("m7");
+    ).toBe("m11");
 
     const peerRows = [
       u0,
@@ -1668,15 +1670,18 @@ describe("findFirstUnreadMessageId", () => {
   it("keeps an emoji reply with an unloaded parent and skips page-only rows folded into text", async () => {
     const u0 = row(0, { role: "user", authorUserId: "u1" });
     expect(
-      await summary([
-        u0,
-        row(1, {
-          role: "user",
-          authorUserId: "u2",
-          replyToMessageId: "older-parent",
-          blocks: [{ kind: "text", text: "👍" }],
-        }),
-      ], 0),
+      await summary(
+        [
+          u0,
+          row(1, {
+            role: "user",
+            authorUserId: "u2",
+            replyToMessageId: "older-parent",
+            blocks: [{ kind: "text", text: "👍" }],
+          }),
+        ],
+        0,
+      ),
     ).toBe("m1");
 
     const page = row(1, {
@@ -1687,5 +1692,26 @@ describe("findFirstUnreadMessageId", () => {
     });
     const text = row(3, { blocks: [{ kind: "text", text: "The plan is attached." }] });
     expect(await summary([u0, page, file, text], 0)).toBe("m2");
+  });
+
+  it("folds a reaction whose read parent is outside the forward scan", async () => {
+    const parent = row(0);
+    const reaction = row(1, {
+      role: "user",
+      authorUserId: "u2",
+      replyToMessageId: parent.id,
+      blocks: [{ kind: "text", text: "👍" }],
+    });
+    const later = row(2);
+    expect(await summary([parent, reaction, later], 0)).toBe(later.id);
+  });
+
+  it("keeps a page card when another bot breaks the fold", async () => {
+    const u0 = row(0, { role: "user", authorUserId: "u1" });
+    const page = row(1, {
+      blocks: [{ kind: "page", pageId: "page-1", version: 1, title: "Plan" }],
+    });
+    const otherBot = row(2, { botId: "b2" });
+    expect(await summary([u0, page, otherBot], 0)).toBe(page.id);
   });
 });
