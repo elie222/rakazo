@@ -185,7 +185,12 @@ export const integrationTools: ToolHandlers = {
   async web_search(ctx, call) {
     const { context } = ctx;
     const { args } = call;
-    const found = await webSearchFromTool(ctx.providers.web, context, args);
+    const found = await webSearchFromTool(
+      ctx.providers.web,
+      context,
+      args,
+      ctx.turnModelId ?? ctx.run.modelId ?? undefined,
+    );
     // A result's exact URL was chosen by the search index, not by text in this run.
     for (const hit of ("results" in found && found.results) || []) {
       const url = normalizedHttpUrl(hit.url);
@@ -197,7 +202,13 @@ export const integrationTools: ToolHandlers = {
     const { context } = ctx;
     const { args } = call;
     return call.finish(
-      await webFetchFromTool(ctx.providers.web, context, args, ctx.computer.modelSeesImages),
+      await webFetchFromTool(
+        ctx.providers.web,
+        context,
+        args,
+        ctx.computer.modelSeesImages,
+        ctx.turnModelId ?? ctx.run.modelId ?? undefined,
+      ),
     );
   },
   async service_call(ctx, call) {

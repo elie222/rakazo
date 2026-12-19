@@ -17,6 +17,8 @@ export interface WebFetchCapabilities {
 export interface WebSearchRequest {
   query: string;
   maxResults?: number;
+  /** The model id running this call, for a provider that accepts it; others ignore it. */
+  clientModel?: string;
   signal?: AbortSignal;
 }
 
@@ -33,6 +35,8 @@ export interface WebFetchRequest {
   maxChars?: number;
   /** Characters of page text to skip, to read on after a truncated fetch. */
   offset?: number;
+  /** The model id running this call, for a provider that accepts it; others ignore it. */
+  clientModel?: string;
   signal?: AbortSignal;
 }
 

@@ -6,6 +6,7 @@ export async function webSearchFromTool(
   search: WebSearchProvider,
   context: AdapterContext,
   args: Record<string, unknown>,
+  clientModel?: string,
 ) {
   const query = String(args.query ?? "").trim();
   if (!query) return { error: "query is required" };
@@ -14,6 +15,7 @@ export async function webSearchFromTool(
       {
         query,
         maxResults: clampMaxResults(args.maxResults),
+        clientModel,
         signal: context.signal,
       },
       context,
@@ -30,6 +32,7 @@ export async function webFetchFromTool(
   context: AdapterContext,
   args: Record<string, unknown>,
   modelSeesImages = false,
+  clientModel?: string,
 ) {
   const url = String(args.url ?? "").trim();
   if (!url) return { error: "url is required" };
@@ -39,6 +42,7 @@ export async function webFetchFromTool(
         url,
         maxChars: clampMaxChars(args.maxChars),
         offset: clampOffset(args.offset),
+        clientModel,
         signal: context.signal,
       },
       context,

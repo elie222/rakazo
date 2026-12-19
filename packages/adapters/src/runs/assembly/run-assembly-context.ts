@@ -120,7 +120,7 @@ export async function createRunContext(
   const { connectedPlugins, context, memoryScope, runAbortController, semanticMemory } =
     parts.connected;
   const { allowSilentEmptyRun, emptyResponseText, groupReplyOptional } = parts.turnContext;
-  const { scripted } = parts.model;
+  const { runModelId, scripted } = parts.model;
   const {
     computerAvailable,
     computerKind,
@@ -214,6 +214,7 @@ export async function createRunContext(
       cloudAgent,
     },
     run,
+    turnModelId: runModelId,
     runId,
     workerId,
     fence,
