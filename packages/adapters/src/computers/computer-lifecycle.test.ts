@@ -1565,8 +1565,8 @@ describe("computer provisioning", () => {
             .fn()
             .mockResolvedValueOnce({ count: 1 })
             .mockImplementation(async ({ data }) => {
-              // Only the mark comes before the restore.
-              if (data.restorePending !== true)
+              // Lease renewals can happen during a restore. Activation must wait.
+              if (data.state === "running")
                 expect(await sandbox.readFile(ref, "notes/keep.txt", context)).toEqual(saved);
               return { count: 1 };
             }),
@@ -1577,7 +1577,8 @@ describe("computer provisioning", () => {
       try {
         await home.writeFile("bot-1", "notes/keep.txt", "saved work", context);
         // A dedicated takeover first waits out the abandoned boot.
-        vi.useFakeTimers({ toFake: ["setTimeout"] });
+        const waitForTakeover = state === "booting" && !team;
+        if (waitForTakeover) vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
         const started = provisionComputer(
           {
             prisma,
@@ -1590,14 +1591,10 @@ describe("computer provisioning", () => {
           "computer-1",
           bootContext,
         );
-        let settled = false;
-        const onSettled = () => {
-          settled = true;
-        };
-        void started.then(onSettled, onSettled);
-        while (!settled) {
-          await vi.advanceTimersByTimeAsync(250);
-          await new Promise((resolve) => setImmediate(resolve));
+        if (waitForTakeover) {
+          // Stop advancing time before the restore starts its lease heartbeat.
+          await vi.advanceTimersByTimeAsync(10_000);
+          vi.useRealTimers();
         }
         await expect(started).resolves.toEqual({ ...ref, startSize: "standard" });
         if (team) {
