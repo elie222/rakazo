@@ -158,6 +158,8 @@ export interface AppEnv extends MessagingEnvironmentValues {
   /** Every computer provider's options, read through the provider's own environment bindings. */
   sandboxOptions: SandboxProviderOptions;
   composioApiKey: string | undefined;
+  /** Keep native Composio tool results whole (COMPOSIO_VERBATIM_RESULTS=true). */
+  composioVerbatimResults: boolean;
   /** Optional integrations.sh-compatible catalog base URL. */
   integrationsCatalogUrl: string | undefined;
   pluginShareCardsUrl: string | undefined;
@@ -454,6 +456,7 @@ export function loadEnv(source: NodeJS.ProcessEnv = process.env): AppEnv {
       return sandboxOptions;
     },
     composioApiKey: source.COMPOSIO_API_KEY,
+    composioVerbatimResults: source.COMPOSIO_VERBATIM_RESULTS === "true",
     integrationsCatalogUrl: optional(source.INTEGRATIONS_CATALOG_URL),
     pluginShareCardsUrl: optional(source.PLUGIN_SHARE_CARDS_URL),
     pipedreamClientId: optional(source.PIPEDREAM_CLIENT_ID),

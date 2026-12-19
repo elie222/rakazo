@@ -1,7 +1,7 @@
 import type { AgentToolResult } from "@earendil-works/pi-agent-core";
 import type { AgentRunRequest } from "@rakazo/adapter-kit";
 import { DEFAULT_CONTEXT_STRATEGY } from "@rakazo/adapter-kit";
-import { isVerbatimMcpResult } from "../../../mcp/verbatim-mcp-result.js";
+import { isVerbatimToolResult } from "../../../mcp/verbatim-mcp-result.js";
 import { shortenToolResultText } from "../../context/context-selection.js";
 import { VERBATIM_TOOL_RESULTS } from "../../context/replayed-tool-results.js";
 import {
@@ -26,12 +26,16 @@ export function serializeToolResult(
   args: Record<string, unknown>,
   verbatimMcpServers?: AgentRunRequest["verbatimMcpServers"],
   handling?: ResultHandling,
+  verbatimManagedResults?: boolean,
 ) {
   try {
     const text = JSON.stringify(result);
     if (!text) return "ok";
     // skill-tools.ts already bounds skill content; the context budget selector may still shorten it.
-    if (VERBATIM_TOOL_RESULTS.has(name) || isVerbatimMcpResult(name, args, verbatimMcpServers))
+    if (
+      VERBATIM_TOOL_RESULTS.has(name) ||
+      isVerbatimToolResult(name, args, verbatimMcpServers, verbatimManagedResults)
+    )
       return text;
     const shortening = text.length > TOOL_RESULT_TEXT_LIMIT;
     const recoveryNotice = handling && recoveryNoticeFor(handling, text, shortening);

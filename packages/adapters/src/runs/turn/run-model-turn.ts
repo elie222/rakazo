@@ -171,6 +171,7 @@ function modelTurnRequest(
     fallbackModelKeys,
     fallbackModels,
     verbatimMcpServers,
+    verbatimManagedResults,
   } = turn.fallbacks;
   const { ctx } = turn;
   const { script, state } = turn.ctx;
@@ -195,6 +196,7 @@ function modelTurnRequest(
   return {
     botId: bot.id,
     verbatimMcpServers,
+    verbatimManagedResults,
     threadId: thread.id,
     runId,
     userTriggered: run.trigger === "user",

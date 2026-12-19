@@ -1,7 +1,7 @@
 import { createHash } from "node:crypto";
 import type { Context, Message } from "@earendil-works/pi-ai";
 import type { AgentRunRequest } from "@rakazo/adapter-kit";
-import { isVerbatimMcpResult, toolCallIdentity } from "../../mcp/verbatim-mcp-result.js";
+import { isVerbatimToolResult, toolCallIdentity } from "../../mcp/verbatim-mcp-result.js";
 import { withoutThinkingFrom } from "../thinking-signatures.js";
 import type { ToolResultRecovery } from "./tool-result-recovery.js";
 
@@ -18,8 +18,9 @@ export const UNSHORTENED_TOOL_RESULTS = new Set([
 export function verbatimToolResults(
   messages: Message[],
   servers: AgentRunRequest["verbatimMcpServers"],
+  composio?: boolean,
 ): boolean[] {
-  if (!servers) return [];
+  if (!servers && !composio) return [];
   const latestCalls = new Map<string, unknown>();
   return messages.map((message) => {
     if (message.role === "assistant")
@@ -27,7 +28,7 @@ export function verbatimToolResults(
         if (part.type === "toolCall") latestCalls.set(part.id, part);
     if (message.role !== "toolResult") return false;
     const call = toolCallIdentity(latestCalls.get(message.toolCallId), message.toolName);
-    return isVerbatimMcpResult(call.name, call.arguments, servers);
+    return isVerbatimToolResult(call.name, call.arguments, servers, composio);
   });
 }
 
@@ -37,8 +38,13 @@ export function projectReplayedToolResults(
   recovery: ToolResultRecovery,
   budgetBytes: number,
   verbatimMcpServers: AgentRunRequest["verbatimMcpServers"],
+  verbatimManagedResults?: boolean,
 ): Context {
-  const verbatim = verbatimToolResults(context.messages, verbatimMcpServers);
+  const verbatim = verbatimToolResults(
+    context.messages,
+    verbatimMcpServers,
+    verbatimManagedResults,
+  );
 
   let remaining = budgetBytes;
   let first = context.messages.length;

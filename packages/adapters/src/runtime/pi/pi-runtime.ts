@@ -316,6 +316,7 @@ export class PiAgentRuntime implements AgentRuntime {
                   host.toolResultRecovery,
                   replayBudget,
                   request.verbatimMcpServers,
+                  request.verbatimManagedResults,
                 )
               : prepared,
           );
