@@ -138,6 +138,7 @@ export function modelList(bots: PublicBot[]) {
       created: 0,
       owned_by: bot.space.name,
       name: bot.name,
+      avatar: bot.avatar,
     })),
   };
 }

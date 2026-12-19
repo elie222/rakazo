@@ -34,6 +34,11 @@ tools that read OpenAPI.
 Point any OpenAI SDK at `https://rakazo.example.com/api/v1` with your key. Models are your bots:
 `GET /models` lists them, and `model` takes a bot's id or its exact name.
 
+Both `GET /models` and MCP `list_bots` can include an `avatar` path alongside each bot's name.
+Fetch it from the same Rakazo origin with the same key or MCP access token in the request header.
+The path is not a public link. Each request checks access and returns the current PNG or JPEG
+thumbnail. Fall back to initials if the field is absent or the image is unavailable.
+
 ```ts
 import OpenAI from "openai";
 
