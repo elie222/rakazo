@@ -78,6 +78,11 @@ describe("combineTranscript", () => {
     expect(combineTranscript("Are you coming?", "coming tonight")).toBe("Are you coming tonight");
   });
 
+  it("compares replayed words after lowercasing even when their lengths change", () => {
+    expect(combineTranscript("Visit İstanbul?", "i\u0307stanbul")).toBe("Visit İstanbul?");
+    expect(combineTranscript("Visit i\u0307stanbul?", "İstanbul.")).toBe("Visit İstanbul.");
+  });
+
   it("still requires a whole Latin word before merging into an unspaced script", () => {
     expect(combineTranscript("cat", "category")).toBe("cat category");
   });
