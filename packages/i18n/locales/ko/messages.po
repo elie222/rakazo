@@ -1266,6 +1266,11 @@ msgstr "문자를 주고받듯 짧은 메시지 몇 개로 답장하고, 작업 
 msgid "A command's output"
 msgstr "명령 출력"
 
+#: apps/mobile/app/(settings)/general.tsx
+#: apps/web/src/pages/settings/AccountSettingsOverlay.tsx
+msgid "A link from a bot can lead somewhere other than it shows."
+msgstr "봇이 보낸 링크는 표시된 주소와 다른 곳으로 연결될 수 있습니다."
+
 #: apps/mobile/components/settings/approval-settings-rows.tsx
 #: apps/web/src/components/settings/ApprovalRulesSettings.tsx
 msgid "A model approves routine actions and asks you about the rest."
@@ -12601,6 +12606,11 @@ msgstr "Rakazo에서 열기"
 #: apps/web/src/components/pages/SharePopover.tsx
 msgid "Open link"
 msgstr "링크 열기"
+
+#: apps/mobile/app/(settings)/general.tsx
+#: apps/web/src/pages/settings/AccountSettingsOverlay.tsx
+msgid "Open links without asking"
+msgstr "확인 없이 링크 열기"
 
 #: apps/web/src/pages/shell/chat/chat-header.tsx
 msgid "Open navigation"

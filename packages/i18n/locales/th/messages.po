@@ -1260,6 +1260,11 @@ msgstr "การตั้งค่าบอทให้ตอบเป็นข
 msgid "A command's output"
 msgstr "ผลลัพธ์ของคำสั่ง"
 
+#: apps/mobile/app/(settings)/general.tsx
+#: apps/web/src/pages/settings/AccountSettingsOverlay.tsx
+msgid "A link from a bot can lead somewhere other than it shows."
+msgstr "ลิงก์จากบอทอาจพาไปยังที่อื่นที่ไม่ตรงกับที่แสดง"
+
 #: apps/mobile/components/settings/approval-settings-rows.tsx
 #: apps/web/src/components/settings/ApprovalRulesSettings.tsx
 msgid "A model approves routine actions and asks you about the rest."
@@ -12595,6 +12600,11 @@ msgstr "เปิดใน Rakazo"
 #: apps/web/src/components/pages/SharePopover.tsx
 msgid "Open link"
 msgstr "เปิดลิงก์"
+
+#: apps/mobile/app/(settings)/general.tsx
+#: apps/web/src/pages/settings/AccountSettingsOverlay.tsx
+msgid "Open links without asking"
+msgstr "เปิดลิงก์โดยไม่ต้องถาม"
 
 #: apps/web/src/pages/shell/chat/chat-header.tsx
 msgid "Open navigation"

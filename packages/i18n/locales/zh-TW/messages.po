@@ -1267,6 +1267,11 @@ msgstr "機器人設定：像傳簡訊一樣用幾則簡短訊息回覆，處理
 msgid "A command's output"
 msgstr "命令的輸出"
 
+#: apps/mobile/app/(settings)/general.tsx
+#: apps/web/src/pages/settings/AccountSettingsOverlay.tsx
+msgid "A link from a bot can lead somewhere other than it shows."
+msgstr "機器人傳來的連結可能會前往與顯示內容不同的地方。"
+
 #: apps/mobile/components/settings/approval-settings-rows.tsx
 #: apps/web/src/components/settings/ApprovalRulesSettings.tsx
 msgid "A model approves routine actions and asks you about the rest."
@@ -12602,6 +12607,11 @@ msgstr "在 Rakazo 中開啟"
 #: apps/web/src/components/pages/SharePopover.tsx
 msgid "Open link"
 msgstr "開啟連結"
+
+#: apps/mobile/app/(settings)/general.tsx
+#: apps/web/src/pages/settings/AccountSettingsOverlay.tsx
+msgid "Open links without asking"
+msgstr "不經詢問直接開啟連結"
 
 #: apps/web/src/pages/shell/chat/chat-header.tsx
 msgid "Open navigation"

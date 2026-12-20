@@ -1266,6 +1266,11 @@ msgstr "一项 Bot 设置：像发短信一样分几条简短消息回复，处�
 msgid "A command's output"
 msgstr "命令的输出"
 
+#: apps/mobile/app/(settings)/general.tsx
+#: apps/web/src/pages/settings/AccountSettingsOverlay.tsx
+msgid "A link from a bot can lead somewhere other than it shows."
+msgstr "Bot 发出的链接可能指向与显示内容不同的地址。"
+
 #: apps/mobile/components/settings/approval-settings-rows.tsx
 #: apps/web/src/components/settings/ApprovalRulesSettings.tsx
 msgid "A model approves routine actions and asks you about the rest."
@@ -12601,6 +12606,11 @@ msgstr "在 Rakazo 中打开"
 #: apps/web/src/components/pages/SharePopover.tsx
 msgid "Open link"
 msgstr "打开链接"
+
+#: apps/mobile/app/(settings)/general.tsx
+#: apps/web/src/pages/settings/AccountSettingsOverlay.tsx
+msgid "Open links without asking"
+msgstr "无需询问直接打开链接"
 
 #: apps/web/src/pages/shell/chat/chat-header.tsx
 msgid "Open navigation"

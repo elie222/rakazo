@@ -1266,6 +1266,11 @@ msgstr "बॉट सेटिंग जो टेक्स्ट मैसे�
 msgid "A command's output"
 msgstr "कमांड का आउटपुट"
 
+#: apps/mobile/app/(settings)/general.tsx
+#: apps/web/src/pages/settings/AccountSettingsOverlay.tsx
+msgid "A link from a bot can lead somewhere other than it shows."
+msgstr "बॉट का भेजा लिंक वहाँ न ले जाकर कहीं और ले जा सकता है जहाँ वह दिखता है।"
+
 #: apps/mobile/components/settings/approval-settings-rows.tsx
 #: apps/web/src/components/settings/ApprovalRulesSettings.tsx
 msgid "A model approves routine actions and asks you about the rest."
@@ -12601,6 +12606,11 @@ msgstr "Rakazo में खोलें"
 #: apps/web/src/components/pages/SharePopover.tsx
 msgid "Open link"
 msgstr "लिंक खोलें"
+
+#: apps/mobile/app/(settings)/general.tsx
+#: apps/web/src/pages/settings/AccountSettingsOverlay.tsx
+msgid "Open links without asking"
+msgstr "बिना पूछे लिंक खोलें"
 
 #: apps/web/src/pages/shell/chat/chat-header.tsx
 msgid "Open navigation"
