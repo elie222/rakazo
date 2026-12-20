@@ -45,6 +45,7 @@ export * from "./bots/scratchpad.js";
 export * from "./bots/update-bot.js";
 export * from "./clients/app-icons.js";
 export * from "./clients/client-build.js";
+export * from "./clients/cloud-accounts.js";
 export * from "./clients/desktop.js";
 export * from "./clients/desktop-point-ask.js";
 export * from "./clients/local-settings.js";

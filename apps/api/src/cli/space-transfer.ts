@@ -3,7 +3,6 @@
 // disk and no key appears in an argument or the environment.
 import { randomUUID } from "node:crypto";
 import { Readable } from "node:stream";
-import { parseArgs } from "node:util";
 import {
   contentKeyProviderFromEnv,
   createArtifactStore,
@@ -23,6 +22,7 @@ import {
   runAsSystem,
 } from "@rakazo/db";
 import { bestEffort } from "@rakazo/logging";
+import { parseCommand } from "./space-transfer/transfer-command.js";
 import { deleteSource } from "./space-transfer/transfer-delete.js";
 import { exportSpaces } from "./space-transfer/transfer-export.js";
 import { formatFollowUps } from "./space-transfer/transfer-follow-ups.js";
@@ -51,40 +51,7 @@ const USAGE = `Usage: space-transfer <command>
     | ssh destination 'space-transfer import'
 `;
 
-type Command =
-  | { command: "keys" }
-  | { command: "import"; dryRun: boolean; rehearsal: boolean }
-  | { command: "export"; ids: string[]; rehearsal: boolean }
-  | { command: "verify"; ids: string[] }
-  | { command: "delete-source"; ids: string[]; receipt: string; confirm: boolean };
-
-function parseCommand(): Command | undefined {
-  try {
-    const { values, positionals } = parseArgs({
-      allowPositionals: true,
-      options: {
-        "dry-run": { type: "boolean" },
-        rehearsal: { type: "boolean" },
-        confirm: { type: "boolean" },
-        receipt: { type: "string" },
-      },
-    });
-    const [command, ...ids] = positionals;
-    if (command === "keys" && !ids.length) return { command };
-    const rehearsal = values.rehearsal === true;
-    if (command === "import" && !ids.length)
-      return { command, dryRun: values["dry-run"] === true, rehearsal };
-    if (command === "export" && ids.length) return { command, ids, rehearsal };
-    if (command === "verify" && ids.length) return { command, ids };
-    if (command === "delete-source" && ids.length && values.receipt)
-      return { command, ids, receipt: values.receipt, confirm: values.confirm === true };
-  } catch {
-    // Falls through to the usage text.
-  }
-  return undefined;
-}
-
-const parsed = parseCommand();
+const parsed = parseCommand(process.argv.slice(2));
 if (!parsed) {
   process.stderr.write(USAGE);
   process.exit(2);

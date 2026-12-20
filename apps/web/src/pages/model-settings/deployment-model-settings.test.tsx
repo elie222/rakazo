@@ -38,6 +38,7 @@ const { deployment } = vi.hoisted(() => ({ deployment: { get: vi.fn(), update: v
 vi.mock("../../lib/query/rpc", () => {
   const rpc = {
     me: vi.fn(),
+    cloudAccounts: { list: vi.fn() },
     get models() {
       return {
         get deployment() {

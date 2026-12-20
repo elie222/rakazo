@@ -11,8 +11,12 @@ import { messageBlockForArtifact } from "@rakazo/core";
 import type { ExternalEffect, Prisma, PrismaClient } from "@rakazo/db";
 import { isUniqueViolation, readJsonColumn } from "@rakazo/db";
 import { z } from "zod";
-import { mediaPromptSchema, validateGeneratedMedia } from "./media-generation-provider.js";
-import type { HeldImage } from "./media-queued.js";
+import {
+  mediaPromptSchema,
+  validateGeneratedMedia,
+  videoDurationSchema,
+} from "./media-generation-provider.js";
+import type { HeldMedia } from "./media-queued.js";
 import type { MediaSourceRecord } from "./media-sources.js";
 import type { OwnKeyMediaSpend } from "./media-spend.js";
 import type { MediaCharge } from "./media-usage.js";
@@ -35,6 +39,7 @@ const savedJob = z.object({
   artifactId: z.string().optional(),
 });
 const savedCharge = z.object({
+  videoMicros: z.number().int().nonnegative().optional(),
   charge: z.object({ organizationId: z.string(), micros: z.number().int().positive() }).optional(),
 });
 
@@ -43,16 +48,20 @@ export type StoredMediaCharge = { organizationId: string; kind: string; amountMi
 
 /** The price a generation saved when it was submitted; none where nothing is metered. */
 export function savedMediaCharge(effect: Pick<ExternalEffect, "id" | "request">) {
+  return savedMediaPrice(effect).charge;
+}
+
+function savedMediaPrice(effect: Pick<ExternalEffect, "id" | "request">) {
   return readJsonColumn(
     savedCharge,
     effect.request,
     { table: "external_effects", column: "request", id: effect.id },
     "reject",
-  ).charge;
+  );
 }
 
-/** An image that failed stops holding its price on the balance. */
-async function failImage(prisma: PrismaClient, id: string) {
+/** A failed submission stops holding its price on the balance. */
+async function failSubmission(prisma: PrismaClient, id: string) {
   await prisma.externalEffect.updateMany({
     where: { id, status: "media_submitting" },
     data: { status: "media_failed" },
@@ -91,8 +100,9 @@ export async function generateMediaFromTool(options: {
   /** Prices a new submission, or refuses it; without one nothing is charged. */
   price?: (
     kind: "image" | "video",
-    heldBy?: HeldImage,
+    heldBy?: HeldMedia,
     inputImages?: number,
+    videoMicros?: number,
   ) => Promise<{ charge: MediaCharge | null } | { error: string }>;
 }) {
   const { provider, prisma, context, run, args } = options;
@@ -111,10 +121,15 @@ export async function generateMediaFromTool(options: {
         typeof args.jobId !== "string" ||
         !args.jobId ||
         args.jobId.length > 200 ||
+        args.durationSeconds !== undefined ||
         args.prompt !== undefined)
     ) {
       return { error: "Use a prompt to submit or jobId alone to poll a video." };
     }
+    const duration = videoDurationSchema.optional().safeParse(args.durationSeconds);
+    if (!duration.success || (!video && duration.data !== undefined))
+      return { error: "Video duration must be a positive whole number of seconds." };
+    const durationSeconds = duration.data;
     let reservation: ExternalEffect | null = null;
     let polling = false;
     if (video && typeof args.jobId === "string") {
@@ -169,8 +184,15 @@ export async function generateMediaFromTool(options: {
         if (options.recoverOnly) return undefined;
         const input = mediaPromptSchema.safeParse(args);
         if (!input.success) return { error: "A prompt of 1–4000 characters is required." };
+        const videoMicros = video ? await provider.quoteVideo?.(durationSeconds) : undefined;
+        if (
+          video &&
+          (provider.quoteVideo || durationSeconds !== undefined) &&
+          videoMicros === undefined
+        )
+          return { error: "The selected video model does not support that duration." };
         const priced = options.price
-          ? await options.price(video ? "video" : "image", undefined, images.length)
+          ? await options.price(video ? "video" : "image", undefined, images.length, videoMicros)
           : { charge: null };
         if ("error" in priced) return { error: priced.error };
         // A unique slot makes the per-run cap durable even across concurrent calls/restarts.
@@ -187,6 +209,7 @@ export async function generateMediaFromTool(options: {
                 request: {
                   tool: options.name,
                   prompt: input.data.prompt,
+                  ...(durationSeconds === undefined ? {} : { durationSeconds, videoMicros }),
                   executionId: options.executionId,
                   ...(priced.charge ? { charge: priced.charge } : {}),
                   mediaSource: options.source,
@@ -204,11 +227,11 @@ export async function generateMediaFromTool(options: {
         }
         if (!reservation)
           return { error: `Media generation limit reached (${limit} submissions per run).` };
-        if (!video && priced.charge && options.price) {
+        if (priced.charge && options.price) {
           const held = reservation;
           const release = () => prisma.externalEffect.delete({ where: { id: held.id } });
           const confirmed = await options
-            .price("image", held, images.length)
+            .price(video ? "video" : "image", held, images.length, videoMicros)
             .catch(async (error: unknown) => {
               await release();
               throw error;
@@ -230,7 +253,7 @@ export async function generateMediaFromTool(options: {
       return { status: "completed", artifactId: artifact.id };
     }
     // Read before the provider is asked, so a request that cannot be read discards no output.
-    const charge = savedMediaCharge(reservation);
+    const { charge, videoMicros } = savedMediaPrice(reservation);
     if (video && typeof args.jobId === "string") {
       const claim = await prisma.externalEffect.updateMany({
         where: {
@@ -256,7 +279,10 @@ export async function generateMediaFromTool(options: {
       output = video
         ? saved.jobId
           ? await provider.pollVideo(saved.jobId, context)
-          : await provider.generateVideo(mediaPromptSchema.parse(args), context)
+          : await provider.generateVideo(
+              { ...mediaPromptSchema.parse(args), durationSeconds },
+              context,
+            )
         : {
             status: "completed" as const,
             output: await provider.generateImage(
@@ -271,7 +297,13 @@ export async function generateMediaFromTool(options: {
           where: { id: reservation.id, status: "media_polling" },
           data: { status: "media_pending" },
         });
-      if (!video) await failImage(prisma, reservation.id);
+      // A lost response can still mean a billable video job was accepted.
+      else if (
+        !video ||
+        (error instanceof MediaGenerationError &&
+          ["invalid_input", "unsupported", "authentication", "rate_limit"].includes(error.code))
+      )
+        await failSubmission(prisma, reservation.id);
       throw error;
     }
     if (video && "id" in output) {
@@ -337,7 +369,7 @@ export async function generateMediaFromTool(options: {
                     output.output.costMicros ??
                     (provider.pricesListed?.[video ? "video" : "image"]
                       ? video
-                        ? provider.prices.videoMicros
+                        ? (videoMicros ?? provider.prices.videoMicros)
                         : provider.prices.imageMicros * (1 + images.length)
                       : undefined),
                   estimated: output.output.costMicros === undefined,
@@ -354,7 +386,7 @@ export async function generateMediaFromTool(options: {
           where: { id: reservation.id, status: "media_polling", result: { equals: fetched } },
           data: { status: "media_pending" },
         });
-      if (!video) await failImage(prisma, reservation.id);
+      if (!video) await failSubmission(prisma, reservation.id);
       throw error;
     }
     await options.publish(attached.block, reservation.id, attached.artifactId);

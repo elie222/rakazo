@@ -638,6 +638,11 @@ describe("approval card arguments", () => {
     ["createIssue", "Create issue"],
     ["mcp__tasklog__add_task", "Tasklog add task"],
     ["installed__srv_fastmail__read_email", "Read email"],
+    ["github_check_starred__7709252c948b25bf", "Github check starred"],
+    [
+      "account_7709252c948b25bf__github_list_repositories_for_the_authenticated_user",
+      "Github list repositories for the authenticated user",
+    ],
   ])("reads the tool name %s as words", (name, words) => {
     expect(readableToolName(name)).toBe(words);
   });

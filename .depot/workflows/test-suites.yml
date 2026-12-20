@@ -30,6 +30,7 @@ jobs:
     timeout-minutes: 5
     outputs:
       compose: ${{ steps.areas.outputs.compose }}
+      computer_lifecycle: ${{ steps.areas.outputs.computer_lifecycle }}
       web: ${{ steps.areas.outputs.web }}
       www: ${{ steps.areas.outputs.www }}
     steps:
@@ -353,13 +354,32 @@ jobs:
   # The required check and the deploy gate, under one stable name.
   test-integration:
     name: Postgres journeys
-    needs: test-integration-shard
+    needs: [changes, test-integration-shard]
     if: always()
     runs-on: ${{ inputs.runner }}
+    timeout-minutes: 10
+    env:
+      # Main already ran the full suite. On a PR, fail open to running the focused
+      # suite if classifying the diff failed.
+      CHECK_COMPUTER: ${{ github.event_name == 'pull_request' && needs.changes.outputs.computer_lifecycle != 'false' }}
     steps:
       - run: >-
           test "${{ needs.test-integration-shard.result }}" = success ||
           test "${{ github.event_name }}/${{ needs.test-integration-shard.result }}" = pull_request/skipped
+
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        if: env.CHECK_COMPUTER == 'true'
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/start-postgres
+        if: env.CHECK_COMPUTER == 'true'
+      - uses: ./.github/actions/setup-workspace
+        if: env.CHECK_COMPUTER == 'true'
+      - name: Test computer lifecycle against PostgreSQL
+        if: env.CHECK_COMPUTER == 'true'
+        run: |
+          bash .github/actions/start-postgres/wait.sh
+          pnpm test:integration --spec=computer-lifecycle.postgres.test.ts
 
   test-postgres-upgrade:
     name: Postgres upgrade

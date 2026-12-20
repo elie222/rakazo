@@ -51,6 +51,7 @@ export const ES_MESSAGES: Record<string, string> = {
   "Checking for Updates…": "Buscando actualizaciones…",
   "Downloading Update…": "Descargando actualización…",
   "Restart to Update…": "Reiniciar para actualizar…",
+  "Installing Update…": "Instalando actualización…",
   "Downloading Rakazo {version}…": "Descargando Rakazo {version}…",
   "Rakazo {version} is ready to install.": "Rakazo {version} está listo para instalarse.",
   Restart: "Reiniciar",
@@ -85,6 +86,10 @@ export const ES_MESSAGES: Record<string, string> = {
     "{provider} recibe tu audio y puede leer el contenido de las aplicaciones que le pidas al control en vivo que abra, controlarlas y ver imágenes de sus ventanas. Puedes revocar este permiso en la configuración de Control en vivo.",
   "Live starts with {app} and can switch apps. {provider} receives your audio, window text and images of app windows. This applies to future Live sessions on this device. You can forget this approval in Live control settings.":
     "El control en vivo empieza en {app} y puede cambiar de aplicación. {provider} recibe tu audio, el texto de las ventanas e imágenes de las ventanas de las aplicaciones. Esto también se aplica a las futuras sesiones de control en vivo en este dispositivo. Puedes revocar este permiso en la configuración de Control en vivo.",
+  "Allow hands-free Live on this device":
+    "Permitir el control en vivo sin manos en este dispositivo",
+  "Hands-free Live can switch apps, click and fill empty fields without asking. Nearby voices or misleading screens could trigger actions.":
+    "En modo manos libres, el control en vivo puede cambiar de aplicación, hacer clic y rellenar campos vacíos sin pedir permiso. Las voces cercanas o el contenido engañoso en pantalla podrían activar acciones.",
   "Allow and start Live": "Permitir e iniciar el control en vivo",
   "Let your voice provider read and control {app} while you talk?":
     "¿Permitir que tu proveedor de voz lea el contenido de {app} y controle la aplicación mientras hablas?",

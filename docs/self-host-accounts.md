@@ -16,11 +16,12 @@ Set `BLOCK_DISPOSABLE_EMAILS=true` and restart the API to reject new registratio
 
 The API checks a bundled snapshot offline. A domain must appear on at least two of [Disposable Email Domains](https://github.com/disposable-email-domains/disposable-email-domains) (CC0), [Disposable](https://github.com/disposable/disposable-email-domains) (MIT) and [FakeFilter](https://github.com/7c/fakefilter) (BSD-3-Clause). The [protected domains](../packages/core/src/account/email-domains.ts) for major mailbox providers and privacy relays are excluded during both refresh and signup. Other registration restrictions still apply. Every Monday, a workflow proposes changes in a pull request for review. Updates take effect when you deploy a version containing the new snapshot. To refresh it manually, run `node packages/core/scripts/update-disposable-domains.mjs` and review the changes for false positives before committing.
 
-Only the server operator can change signup policy or grant server admin access. Organization roles and signup order never grant server privileges.
+Only the server operator can change signup policy or grant server admin access. Organization roles and signup order never grant server privileges. The one exception is the account created through the [first-account setup link](#first-account-setup-link), because only someone with shell access to the server can make that link.
 
 ## Server admin setup
 
-The first account gets no special rights. In **Settings → General**, look under **Account**.
+An account created through the [first-account setup link](#first-account-setup-link) is already a
+server admin. Any other account gets no special rights. In **Settings → General**, look under **Account**.
 Choose **Set up admin** if the server has none, or **How to get access** if someone else
 already has access. The command is for the signed-in account. Only an operator with shell
 access to the API container can run it. Confirm the email belongs to the intended admin first.
@@ -35,7 +36,8 @@ Run only the command you need. The standalone Compose installation needs
 Verify the account email before granting access. If email delivery is unavailable,
 see [Installations without email](#installations-without-email). Reload Settings after a change.
 
-The grant follows the account. An operator can also list verified email addresses in
+The grant follows the account. The setup link gives the same grant, so the revoke command above
+removes it too. An operator can also list verified email addresses in
 `RAKAZO_ADMIN_EMAILS`, separated by commas. Revoking a CLI grant leaves that list unchanged.
 To remove access granted both ways, revoke the grant and remove the address from the list,
 then recreate the API container with the updated environment.
@@ -159,7 +161,9 @@ If your hosting panel has a terminal for the `api` container, run
 Open the link in your browser and set your email and password. The link grants permission to create
 the first account. Keep it private and out of shared logs. It expires after 15 minutes. Running the
 command again replaces the previous link. Setup closes permanently after the account is created.
-Public signups remain closed. The first account has its own workspace and no server privileges.
+Public signups remain closed. The first account has its own workspace and is a
+[server admin](#server-admin-setup), so it can open **Admin** without running the admin CLI. Anyone
+who can run the command above already has that access.
 Open setup in a browser, then use the same account to sign in on desktop or mobile.
 
 ## Installations without email

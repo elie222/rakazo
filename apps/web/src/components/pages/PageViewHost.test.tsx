@@ -95,6 +95,9 @@ it("docks the chat's composer over a tablet's page sheet, so its reply goes to t
       </QueryClientProvider>,
     ),
   );
+  await act(async () => {
+    await vi.dynamicImportSettled();
+  });
   await act(flush);
   expect(session.dock.get().node).not.toBeNull();
   const card = {
@@ -130,6 +133,9 @@ it("shows the link when Share opens on a page that is already shared", async () 
       </QueryClientProvider>,
     ),
   );
+  await act(async () => {
+    await vi.dynamicImportSettled();
+  });
   await act(flush);
   const share = document.querySelector('[data-testid="page-share"]');
   expect(share?.textContent).toContain("Open link");

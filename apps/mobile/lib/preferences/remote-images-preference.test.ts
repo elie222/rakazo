@@ -1,4 +1,5 @@
 import { REMOTE_IMAGES_STORAGE_KEY } from "@rakazo/core";
+import { deferred } from "@rakazo/core/test-async";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const store = new Map<string, string>();
@@ -16,25 +17,43 @@ describe("mobile remote images preference", () => {
     vi.resetModules();
   });
 
-  it("keeps web images behind a tap until the reader turns loading on", async () => {
-    const { getCachedRemoteImagesEnabled, setRemoteImagesPreference } = await import(
+  it("respects a saved opt-out from startup", async () => {
+    const { getCachedRemoteImagesEnabled, loadRemoteImagesPreference } = await import(
       "./remote-images-preference"
     );
     expect(getCachedRemoteImagesEnabled()).toBe(false);
-    await setRemoteImagesPreference("on");
-    expect(getCachedRemoteImagesEnabled()).toBe(true);
-    expect(store.get(REMOTE_IMAGES_STORAGE_KEY)).toBe("on");
+    store.set(REMOTE_IMAGES_STORAGE_KEY, "off");
+    await loadRemoteImagesPreference();
+    expect(getCachedRemoteImagesEnabled()).toBe(false);
   });
 
-  it("loads a saved choice and notifies subscribers", async () => {
+  it("enables images when storage returns no saved choice", async () => {
     const { getCachedRemoteImagesEnabled, loadRemoteImagesPreference, subscribeRemoteImages } =
       await import("./remote-images-preference");
-    store.set(REMOTE_IMAGES_STORAGE_KEY, "on");
     const listener = vi.fn();
     subscribeRemoteImages(listener);
 
     await expect(loadRemoteImagesPreference()).resolves.toBe("on");
     expect(getCachedRemoteImagesEnabled()).toBe(true);
     expect(listener).toHaveBeenCalledOnce();
+  });
+
+  it("keeps a choice made while startup is reading storage", async () => {
+    const { loadRemoteImagesPreference, setRemoteImagesPreference, getCachedRemoteImagesEnabled } =
+      await import("./remote-images-preference");
+    const { getItemAsync } = await import("expo-secure-store");
+    const read = deferred<string | null>();
+    const started = deferred();
+    vi.mocked(getItemAsync).mockImplementationOnce(() => {
+      started.resolve();
+      return read.promise;
+    });
+    const loading = loadRemoteImagesPreference();
+    await started.promise;
+    await setRemoteImagesPreference("off");
+    read.resolve(null);
+    await expect(loading).resolves.toBe("off");
+    expect(getCachedRemoteImagesEnabled()).toBe(false);
+    expect(store.get(REMOTE_IMAGES_STORAGE_KEY)).toBe("off");
   });
 });

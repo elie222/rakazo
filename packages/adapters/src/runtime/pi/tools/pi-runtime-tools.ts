@@ -100,7 +100,7 @@ export function toAgentTools(toolDefs: readonly ConnectorTool[], host: ToolHost)
   const { listed, deferred } = partitionTools(toolDefs);
   if (toolDefs.some(supportsResultRecovery))
     host.toolResultRecovery = new ToolResultRecovery(host.request.secrets);
-  const named = namedAgentTools(listed, deferred);
+  const named = namedAgentTools(listed, deferred, host.request.botId);
   const listedByExposedName = named.map(({ tool, name }) => ({ ...tool, name }));
   const tools = named.map(({ tool, name }) =>
     toAgentTool(tool, host, name, { deferred, listed: listedByExposedName }),
@@ -155,18 +155,19 @@ export function toAgentTools(toolDefs: readonly ConnectorTool[], host: ToolHost)
 }
 
 /** Each tool's definition under the name the model calls it, as toAgentTools exposes it. */
-export function agentToolDefinitions(toolDefs: readonly ConnectorTool[]) {
+export function agentToolDefinitions(toolDefs: readonly ConnectorTool[], botId: string) {
   const { listed, deferred } = partitionTools(toolDefs);
   return new Map([
     ...deferred.map((tool) => [tool.name, tool] as const),
-    ...namedAgentTools(listed, deferred).map(({ tool, name }) => [name, tool] as const),
+    ...namedAgentTools(listed, deferred, botId).map(({ tool, name }) => [name, tool] as const),
   ]);
 }
 
 /** Shared canonical mapping for checkpoint validation and runtime exposure. */
 export function namedAgentTools(
   toolDefs: readonly ConnectorTool[],
-  deferred: readonly ConnectorTool[] = [],
+  deferred: readonly ConnectorTool[],
+  botId: string,
 ) {
   // Registration order is incidental. Canonicalize before allocating collision suffixes
   // so both provider-visible names and JSON schema serialization stay stable.
@@ -204,9 +205,13 @@ export function namedAgentTools(
   // The notice must name the local reader even if a connector claims that name.
   if (toolDefs.some(supportsResultRecovery) || deferred.some(supportsResultRecovery))
     ordered.unshift(readToolResult);
-  if (codeModeRuntime() && ordered.length) ordered.unshift(codeModeTool);
+  // Reserve the script name even after rollback. A paused script must never
+  // become a connector call when the bot leaves the cohort.
+  if (!ordered.length) return [];
+  ordered.unshift(codeModeTool);
   const names = normalizeAgentToolNames(ordered);
-  return ordered.map((tool, index) => ({ tool, name: names[index]! }));
+  const named = ordered.map((tool, index) => ({ tool, name: names[index]! }));
+  return codeModeRuntime(botId) ? named : named.slice(1);
 }
 
 /**
@@ -617,9 +622,10 @@ function toAgentTool(
                 details: { error: "no executor" },
               };
             })();
+            const reported = markSoftFailure(result as AgentToolResult<unknown>);
             const finished = keepToolResultWhole(tool.name, args)
-              ? (result as AgentToolResult<unknown>)
-              : boundAgentToolResult(result as AgentToolResult<unknown>);
+              ? reported
+              : boundAgentToolResult(reported);
             // Counted when the call finishes, so parallel siblings have taken their slots.
             const budgetWarning = host.steersBudgetWarning
               ? undefined
@@ -951,4 +957,14 @@ export function createQueue(): EventQueue {
       }
     },
   };
+}
+
+/**
+ * A tool that returns `{ error }` or `isError: true` instead of throwing has failed. Mark the
+ * result so the model gets a failed call, as for a thrown error, rather than ordinary output.
+ */
+function markSoftFailure(result: AgentToolResult<unknown>): AgentToolResult<unknown> {
+  return result.isError !== true && toolResultError(result) !== undefined
+    ? { ...result, isError: true }
+    : result;
 }
