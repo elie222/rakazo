@@ -97,7 +97,9 @@ export function recordPiTelemetryContent(
 
 // Visit the actual JSON payload so custom serializers and repeated references are covered.
 // The reviver sees decoded strings and keys, before JSON escaping can hide a match.
-function redactContent(json: string, secrets: readonly string[]): string {
+function redactContent(json: string, runSecrets: readonly string[]): string {
+  // Tool text can itself contain JSON, even after decoding the outer span payload.
+  const secrets = runSecrets.flatMap((secret) => [secret, JSON.stringify(secret).slice(1, -1)]);
   const content: unknown = JSON.parse(json, (_key, value: unknown) => {
     if (typeof value === "string") return redactSecrets(value, secrets);
     if (typeof value === "number") {

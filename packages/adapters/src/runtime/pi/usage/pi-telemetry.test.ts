@@ -182,6 +182,7 @@ describe("Pi OpenTelemetry", () => {
       secrets.push("123456");
       recordPiTelemetryContent(span, "pi.agent.tool.result", {
         [secret]: [result, result],
+        text: JSON.stringify(result),
         custom: { toJSON: () => ({ code: 123456, count: 2 }) },
       });
     });
@@ -189,6 +190,7 @@ describe("Pi OpenTelemetry", () => {
     const captured = output.getFinishedSpans()[0]!.attributes["pi.agent.tool.result"];
     expect(JSON.parse(String(captured))).toEqual({
       "[redacted]": [{ token: "[redacted]" }, { token: "[redacted]" }],
+      text: JSON.stringify({ token: "[redacted]" }),
       custom: { code: "[redacted]", count: 2 },
     });
   });
