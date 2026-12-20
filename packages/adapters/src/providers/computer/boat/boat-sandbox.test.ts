@@ -4354,6 +4354,48 @@ describe("Boat computer snapshot", () => {
   });
 });
 
+it("keeps a long dev command alive only while it runs using the short sandbox deadline", async () => {
+  vi.useRealTimers();
+  vi.useFakeTimers({ toFake: ["Date", "setInterval", "clearInterval"] });
+  const api = new FakeBoatApi();
+  const command = api.command.bind(api);
+  vi.spyOn(api, "command").mockImplementationOnce(async (input) => {
+    expect(await read()).toBe(Date.now() + ttlSeconds * 1000);
+    await vi.advanceTimersByTimeAsync(20 * 60_000);
+    expect(await read()).toBeGreaterThan(Date.now());
+    return command(input);
+  });
+  const provider = new BoatSandboxProvider({ apiKey: "test-key" }, api);
+  const ttlSeconds = 900;
+  const ref = {
+    id: "dev",
+    ...(await provider.createDevSandbox(
+      {
+        botId: "bot-a",
+        userId: "user",
+        connectionUserId: null,
+        size: "small",
+        ttlSeconds,
+      },
+      context,
+    )),
+  };
+  const read = async () =>
+    (await api.get({ sandboxId: ref.providerRef })).sandbox.archiveAfter?.getTime();
+  vi.advanceTimersByTime(14 * 60_000);
+  await drain(
+    provider.execDevSandbox(
+      ref,
+      { command: "echo ok", timeoutMs: 30 * 60_000, ttlSeconds },
+      context,
+    ),
+  );
+  expect(api.command).toHaveBeenCalledOnce();
+  const deadline = await read();
+  await vi.advanceTimersByTimeAsync(8 * 60_000);
+  expect(await read()).toBe(deadline);
+});
+
 it("keeps successive runs alive across Boat deadlines without extending a passive read", async () => {
   const { api, provider, computer } = await boat();
   const start = Date.now();
