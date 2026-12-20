@@ -5,6 +5,7 @@ import {
   approvalPausedToolResult,
   internalAgentToolResult,
 } from "../../../../approvals/approval-effect.js";
+import { deliverFinishedShells } from "../../../../computers/sandbox/shell-command-stream.js";
 import { routineTimerNonce } from "../../../../routines/routine-coalescing.js";
 import { prepareRoutineScript } from "../../../../routines/routine-script.js";
 import type { RunContext } from "../../../../runs/assembly/run-context.js";
@@ -184,6 +185,34 @@ describe.runIf(Boolean(codeModeRuntime("bot")))("isolated code mode", () => {
       expect(agent.state.messages.at(-1)).toMatchObject({ role: "toolResult", isError: failed });
       expect(save).toHaveBeenCalledTimes(failed ? 0 : 1);
     }
+  });
+
+  it("keeps the turn open for a shell result that arrives after a quiet check", async () => {
+    const host = hostFor(async (_name, _args, _id, _route, observer) => {
+      observer?.onShellStillRunning?.(
+        Promise.resolve({ code: 1, stdout: "", stderr: "late failure" }),
+      );
+      return { running: true, code: null, stdout: "", stderr: "" };
+    });
+    const save = vi.fn();
+    host.request.routineScript = {
+      code: 'const check = await tools.call({name:"shell"}); if (!check.stdout) return await tools.finishQuietly({}); return check.stdout;',
+      save,
+    };
+    host.request.tools = [
+      { name: "shell", description: "shell", inputSchema: { type: "object", properties: {} } },
+    ];
+    const tools = toAgentTools(host.request.tools, host);
+    const agent = new Agent({ streamFn: vi.fn() });
+    const next = vi.spyOn(agent, "continue").mockResolvedValue(undefined);
+    const output = createTurnOutput(host);
+    await (await preparePiTurn(host, tools)).start(agent, output, () => tools);
+    expect(next).toHaveBeenCalledOnce();
+    expect(output.terminatedReply).toBeUndefined();
+    expect(save).not.toHaveBeenCalled();
+    const deliver = vi.fn();
+    await deliverFinishedShells(deliver, host.pendingShells, { toolResults: [] });
+    expect(deliver).toHaveBeenCalledWith(expect.stringContaining("late failure"));
   });
 
   it("reports a script exception as a failed result during saved replay", async () => {

@@ -8,6 +8,7 @@ import type { JsonValue } from "@earendil-works/pi-ai";
 import { anySignal, deadlineSignal, isRecord, redactSecrets } from "@rakazo/core";
 import { z } from "zod";
 import { terminatingToolResult } from "../../../../approvals/approval-effect.js";
+import { isRunningShellCommand } from "../../../../computers/sandbox/shell-command-stream.js";
 import { NO_RESPONSE } from "../../../../runs/assembly/silent-reply.js";
 import { toolCompletionOutcome } from "../../../../runs/turn/tool-completion-audit.js";
 import { toolResultError } from "../../../../runs/turn/tool-result-error.js";
@@ -131,6 +132,7 @@ export function codeModeAgentTool(
             const canSave =
               reusable &&
               count > 0 &&
+              host.pendingShells.length === 0 &&
               toolResultError(data.value) === undefined &&
               clipToolResultText(text) === text;
             if (canSave) host.request.routineScript?.save(code);
@@ -159,7 +161,7 @@ export function codeModeAgentTool(
             return response;
           deadline.throwIfAborted();
           const failed = toolCompletionOutcome({ result: response }) === "failed";
-          if (failed) reusable = false;
+          if (failed || isRunningShellCommand(response.details)) reusable = false;
           script.completed.push({ name: data.call.name, failed });
           const text = response.content
             .filter((part) => part.type === "text")
