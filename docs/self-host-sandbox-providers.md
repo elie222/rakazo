@@ -722,7 +722,11 @@ on the persistent computer, including runtime archives, can increase restore tim
 To test full and incremental restore, stop and resume on the same disk, and
 verify a new checkpoint outside CI, supply a development
 `BOAT_API_KEY` and run the following command. This creates a billable test machine
-and deletes it afterward. Add `--large` to generate 80,000 files and a random
+and deletes it afterward. The test checks that the incremental restore skips the
+unchanged random payload. The default run also makes a one-byte edit and reports
+both checkpoint archive sizes when Boat supplies the download lengths. These
+measure transfers between Boat and the test runner, excluding object storage.
+Add `--large` to generate 80,000 files and a random
 payload over 2 GiB on the local disk. Alternatively, use `--above-limit` to restore
 an encrypted, compressed local checkpoint with 5 GiB of zeros and 32 MiB of random
 data onto a new guest, then verify the payload after stop, resume and export.
