@@ -43,7 +43,7 @@ test("a retrying computer can be closed and keeps booting without a stale error 
           unit: "bytes",
           selected: 14 * 1024 ** 3,
           maximum: 12 * 1024 ** 3,
-          lastSavedAt: "2026-01-02T10:20:00.000Z",
+          groups: [{ kind: "archives", files: 1, bytes: 3 * 1024 ** 3 }],
         },
       });
     }
@@ -58,7 +58,9 @@ test("a retrying computer can be closed and keeps booting without a stale error 
   const preview = page.getByTestId("computer-preview");
   await expect(preview).toContainText("Computer failed to boot");
   await expect(
-    page.getByText("Backup skipped. Reduce the workspace to 12 GB or less."),
+    page.getByText(
+      "Backup skipped. Move at least 2 GB out of the workspace. Check archives first.",
+    ),
   ).toBeVisible();
   await captureScreenshot(page, testInfo, "computer-backup-limit");
   await expect(page.getByText("error", { exact: true })).toHaveCount(0);

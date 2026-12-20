@@ -60,12 +60,7 @@ export function ComputerPanel({
             strokeWidth={1.9}
             className="mt-0.5 shrink-0 text-warning"
           />
-          <div className="min-w-0">
-            <p>{backup.reason}</p>
-            {backup.detail && (
-              <p className="mt-1 text-caption text-muted-foreground">{backup.detail}</p>
-            )}
-          </div>
+          <p className="min-w-0">{backup}</p>
         </div>
       )}
       {warn && (

@@ -612,14 +612,7 @@ export default function Computer() {
           />
         )}
       </View>
-      {backup ? (
-        <View style={{ marginTop: 16, gap: 4 }}>
-          <Text style={{ color: tokens.warning }}>{backup.reason}</Text>
-          {backup.detail ? (
-            <Text style={{ color: tokens.mutedForeground }}>{backup.detail}</Text>
-          ) : null}
-        </View>
-      ) : null}
+      {backup ? <Text style={{ marginTop: 16, color: tokens.warning }}>{backup}</Text> : null}
       {computer?.diskFullPercent !== undefined ? (
         <View
           style={{
