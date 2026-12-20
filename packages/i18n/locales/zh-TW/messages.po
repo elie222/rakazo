@@ -485,10 +485,6 @@ msgstr "{count, plural, other {# 個機器人使用各自的模型：{names}}}"
 msgid "{count, plural, one {# message with {peer}} other {# messages with {peer}}}"
 msgstr "{count, plural, other {與{peer}的 # 則訊息}}"
 
-#: apps/web/src/components/messages/markdown-copy.tsx
-msgid "{count, plural, one {# row} other {# rows}}"
-msgstr "{count, plural, one {# 列} other {# 列}}"
-
 #: apps/mobile/components/thread/selection-bar.tsx
 msgid "{count, plural, one {# selected} other {# selected}}"
 msgstr "{count, plural, other {已選取 # 項}}"
@@ -597,10 +593,6 @@ msgstr "{from} 已向 {to} 發訊息"
 #: packages/i18n/src/cron.ts
 msgid "{from} to {to}"
 msgstr "{from}至{to}"
-
-#: apps/web/src/components/messages/markdown-copy.tsx
-msgid "{from}–{to} of {total} rows"
-msgstr "第 {from}–{to} 列，共 {total} 列"
 
 #: apps/web/src/components/messages/markdown-copy.tsx
 msgid "{header}, column {index}"
@@ -2778,6 +2770,7 @@ msgstr "可用額度"
 
 #: apps/mobile/components/settings/space-availability.tsx
 #: apps/web/src/components/integrations/space-availability.tsx
+#: apps/web/src/pages/integrations/McpServersOverlay.tsx
 msgid "Available in"
 msgstr "可用範圍"
 
@@ -4228,6 +4221,10 @@ msgstr "關閉面板"
 #: apps/web/src/components/messages/ArtifactFileCard.tsx
 msgid "Close preview"
 msgstr "關閉預覽"
+
+#: apps/web/src/pages/shell/side-chat/side-chat-panel.tsx
+msgid "Close side chat"
+msgstr "關閉側邊聊天"
 
 #: apps/web/src/components/integrations/skills-dialog.tsx
 msgid "Close skills"
@@ -6801,6 +6798,10 @@ msgstr "無法載入信箱"
 msgid "Couldn't load messaging settings"
 msgstr "無法載入訊息設定"
 
+#: apps/web/src/pages/shell/side-chat/side-chat-panel.tsx
+msgid "Couldn’t load older messages."
+msgstr "無法載入較早的訊息。"
+
 #: apps/web/src/components/pages/PagesList.tsx
 msgid "Couldn't load pages."
 msgstr "無法載入頁面。"
@@ -6816,6 +6817,10 @@ msgstr "無法載入共享的機器人"
 #: apps/web/src/pages/plugins/PluginSubmissionsPanel.tsx
 msgid "Couldn't load submissions"
 msgstr "無法載入提交記錄"
+
+#: apps/web/src/pages/shell/side-chat/side-chat-panel.tsx
+msgid "Couldn’t load the side chat."
+msgstr "無法載入側邊聊天。"
 
 #: apps/web/src/pages/SharedPage.tsx
 msgid "Couldn't load this page. Try again."
@@ -6869,6 +6874,11 @@ msgstr "無法開始即時控制。請檢查語音設定後再試一次。"
 #: apps/mobile/app/computer.tsx
 msgid "Couldn't start the computer"
 msgstr "無法啟動電腦"
+
+#: apps/mobile/components/thread/side-chats.tsx
+#: apps/web/src/pages/shell/side-chat/use-side-chats.tsx
+msgid "Couldn’t start the side chat."
+msgstr "無法開始側邊聊天。"
 
 #: apps/mobile/components/cards/OutgoingDraftCard.tsx
 #: apps/web/src/components/messages/OutgoingDraftCard.tsx
@@ -8001,6 +8011,10 @@ msgstr "下載 CSV"
 #: apps/web/src/components/pages/PageView.tsx
 msgid "Download PDF"
 msgstr "下載 PDF"
+
+#: apps/web/src/pages/shell/sidebar/sidebar-footer.tsx
+msgid "Downloading update… {percent}%"
+msgstr "正在下載更新… {percent}%"
 
 #: apps/web/src/components/DesktopUpdates.tsx
 msgid "Downloading…"
@@ -11647,10 +11661,6 @@ msgstr "下個月"
 msgid "Next or previous bot"
 msgstr "下一個或上一個機器人"
 
-#: apps/web/src/components/messages/markdown-copy.tsx
-msgid "Next page"
-msgstr "下一頁"
-
 #: apps/web/src/pages/shell/chat/products-block.tsx
 msgid "Next products"
 msgstr "下一組商品"
@@ -12609,6 +12619,11 @@ msgstr "開啟「螢幕錄製」"
 msgid "Open settings"
 msgstr "開啟設定"
 
+#: apps/mobile/lib/thread/send/thread-send.ts
+#: apps/web/src/pages/shell/composer/chat-composer-area.tsx
+msgid "Open Side chat first to attach files or reply."
+msgstr "請先開啟側邊聊天，再附加檔案或回覆。"
+
 #: apps/web/src/pages/shell/sidebar/PointAskOffer.tsx
 msgid "Open System Settings"
 msgstr "開啟系統設定"
@@ -12621,6 +12636,11 @@ msgstr "未完成任務"
 #: packages/i18n/src/products/cart-checkout.ts
 msgid "Open the chat composer before checking out."
 msgstr "結帳前，請先開啟聊天輸入框。"
+
+#: apps/mobile/lib/thread/send/thread-send.ts
+#: apps/web/src/pages/shell/composer/use-composer-actions.ts
+msgid "Open the main chat to send to a group or run a routine."
+msgstr "請開啟主聊天，再傳送到群組或執行例行任務。"
 
 #: apps/web/src/pages/auth/Auth.tsx
 msgid "Open the setup link from your server."
@@ -12866,10 +12886,6 @@ msgstr "頁面 · 已刪除"
 #: apps/web/src/components/pages/PageCard.tsx
 msgid "Page · Updated below"
 msgstr "頁面 · 已在下方更新"
-
-#: apps/web/src/components/messages/markdown-copy.tsx
-msgid "Page {page} of {count}"
-msgstr "第 {page} 頁，共 {count} 頁"
 
 #: apps/web/src/components/pages/PublicPageShell.tsx
 msgid "Page actions"
@@ -13457,10 +13473,6 @@ msgstr "上一個相符項目"
 #: apps/web/src/components/views/calendar-view.tsx
 msgid "Previous month"
 msgstr "上個月"
-
-#: apps/web/src/components/messages/markdown-copy.tsx
-msgid "Previous page"
-msgstr "上一頁"
 
 #: apps/web/src/pages/shell/chat/products-block.tsx
 msgid "Previous products"
@@ -14601,7 +14613,12 @@ msgstr "重新啟動以更新"
 msgid "Restarting interrupts work and loses unsaved changes. If the computer is gone, only the last saved workspace can be restored."
 msgstr "重新啟動會中斷工作，且未儲存的變更將會遺失。如果電腦已不存在，則只能還原上次儲存的工作區。"
 
+#: apps/web/src/pages/shell/sidebar/sidebar-footer.tsx
+msgid "Restarting to update…"
+msgstr "正在重新啟動以進行更新…"
+
 #: apps/web/src/components/computers/ComputerRestartButton.tsx
+#: apps/web/src/components/DesktopUpdates.tsx
 msgid "Restarting…"
 msgstr "正在重新啟動…"
 
@@ -14864,10 +14881,6 @@ msgstr "例行任務"
 #: apps/web/src/pages/auth/Paywall.tsx
 msgid "Routines that run while you're away"
 msgstr "在你離線時執行的例行任務"
-
-#: apps/web/src/components/messages/markdown-copy.tsx
-msgid "Row"
-msgstr "列"
 
 #. js-lingui-explicit-id
 #: packages/i18n/src/vault.ts
@@ -15546,6 +15559,11 @@ msgstr "請在 10 分鐘內從 {app} 傳送 <0>{code}</0>。"
 msgid "Send <0>{code}</0> to <1>{address}</1> from {app} within 10 minutes."
 msgstr "請在 10 分鐘內從 {app} 將 <0>{code}</0> 傳送到 <1>{address}</1>。"
 
+#: apps/mobile/lib/thread/send/thread-send.ts
+#: apps/web/src/pages/shell/composer/chat-composer-area.tsx
+msgid "Send a message before starting a side chat."
+msgstr "請先傳送一則訊息，再開始側邊聊天。"
+
 #: apps/web/src/pages/auth/Redeem.tsx
 msgid "Send a new code"
 msgstr "傳送新驗證碼"
@@ -16126,6 +16144,16 @@ msgstr "顯示上次取得的資料"
 #: apps/mobile/components/thread/thread-error-notice.tsx
 msgid "Showing the last loaded messages."
 msgstr "正在顯示最後載入的訊息。"
+
+#: apps/mobile/components/composer/thread-composer.tsx
+#: apps/mobile/components/thread/header/chat-route-header.tsx
+#: apps/mobile/components/thread/side-chats.tsx
+#: apps/mobile/components/thread/thread-screen.tsx
+#: apps/web/src/pages/shell/composer/composer-mentions.tsx
+#: apps/web/src/pages/shell/side-chat/side-chat-panel.tsx
+#: apps/web/src/pages/shell/side-chat/use-side-chats.tsx
+msgid "Side chat"
+msgstr "側邊聊天"
 
 #: apps/web/src/pages/settings/AccountSettingsOverlay.tsx
 #: apps/web/src/pages/settings/settings-search.ts

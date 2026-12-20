@@ -2,6 +2,7 @@ import { useLingui } from "@lingui/react/macro";
 import { PageIcon } from "@rakazo/chat-ui/web";
 import type { PageSectionAnchor, PageState } from "@rakazo/contracts";
 import { PAGE_TITLE_MAX_LENGTH } from "@rakazo/contracts";
+import type { PageSelection } from "@rakazo/core";
 import {
   Button,
   cn,
@@ -39,6 +40,7 @@ export function PageView({
   onRunRoutine,
   routineVersion,
   onSource,
+  onComment,
   onSections,
   onSaveState,
   returnFocus,
@@ -62,6 +64,7 @@ export function PageView({
   onRunRoutine?: (id: string) => void;
   /** Reads one of the page's live sources as the person viewing it. */
   onSource?: ComponentProps<typeof PageDrawing>["onSource"];
+  onComment?: (selection: PageSelection) => void;
   onSections?: (sections: PageSectionAnchor[]) => void;
   onSaveState?: (values: PageState) => void;
   /** Puts focus back on close; false tells the dialog it is done. */
@@ -212,6 +215,7 @@ export function PageView({
                   onRunRoutine={onRunRoutine}
                   routineVersion={routineVersion}
                   onSource={onSource}
+                  onComment={onComment}
                   onSections={onSections}
                   onSaveState={onSaveState}
                   onClose={() => onOpenChange(false)}

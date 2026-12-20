@@ -63,6 +63,8 @@ const sendFields = chatTarget.safeExtend({
     .max(64)
     .optional(),
   replyToMessageId: Id.optional(),
+  /** A direct reply to a working helper must never fall back to an ordinary send. */
+  helperReply: z.literal(true).optional(),
   replyQuote: z.string().trim().min(1).max(REPLY_QUOTE_MAX_LENGTH).optional(),
   /** Passages picked from messages in this chat, in order, each with an optional comment. */
   replyQuotes: z.array(ReplyQuoteInputSchema).min(1).max(MAX_REPLY_QUOTES).optional(),

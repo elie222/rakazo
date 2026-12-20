@@ -411,11 +411,7 @@ export function sanitizeMarkdownImageUrl(url: string): string | undefined {
 const inlineImagePattern = /^data:image\/(?:png|gif|jpe?g|webp);base64,[a-z\d+/=]+$/i;
 const MAX_INLINE_IMAGE_URL_LENGTH = 1024 * 1024;
 
-/**
- * Markdown images in bot output never fetch on their own: an image URL can carry conversation
- * data to any host the moment a reply renders. Only embedded raster data renders at once; a
- * remote image waits for the reader's tap unless they turned on loading web images.
- */
+/** Embedded raster images need no network request, so the web image setting does not apply. */
 export function inlineMarkdownImageSrc(url: string): string | undefined {
   const value = url.trim();
   return value.length <= MAX_INLINE_IMAGE_URL_LENGTH && inlineImagePattern.test(value)
@@ -645,10 +641,13 @@ export function closeUnterminatedFence(markdown: string): string {
   return openFence ? `${markdown}\n${openFence.marker.repeat(openFence.length)}` : markdown;
 }
 
-/**
- * A fence explicitly marked as plain text, such as a draft email: it wraps in the body font. Every
- * other fence, including one with no language, keeps the monospaced font and sideways scrolling.
- */
-export function isProseFence(language: string): boolean {
-  return ["text", "txt", "plaintext"].includes(language.toLowerCase());
+/** Plain-text drafts wrap, but diagrams need fixed-width columns and horizontal scrolling. */
+export function isProseFence(language: string, code: string): boolean {
+  if (!["text", "txt", "plaintext"].includes(language.toLowerCase())) return false;
+
+  let drawingLines = 0;
+  for (const line of code.split("\n")) {
+    if (/[\u2500-\u257f]|\+[-=]{2,}\+|\|.*\|/.test(line) && ++drawingLines === 2) return false;
+  }
+  return true;
 }

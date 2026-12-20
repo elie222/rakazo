@@ -484,10 +484,6 @@ msgstr "{count, plural, one {بوت واحد له نموذجه الخاص: {name
 msgid "{count, plural, one {# message with {peer}} other {# messages with {peer}}}"
 msgstr "{count, plural, one {رسالة واحدة مع {peer}} two {# رسالة مع {peer}} few {# رسائل مع {peer}} many {# رسالة مع {peer}} other {# رسالة مع {peer}}}"
 
-#: apps/web/src/components/messages/markdown-copy.tsx
-msgid "{count, plural, one {# row} other {# rows}}"
-msgstr "{count, plural, one {صف واحد} two {صفان} few {# صفوف} many {# صفًا} other {# صف}}"
-
 #: apps/mobile/components/thread/selection-bar.tsx
 msgid "{count, plural, one {# selected} other {# selected}}"
 msgstr "{count, plural, one {عنصر واحد محدد} two {عنصران محددان} few {# عناصر محددة} many {# عنصرًا محددًا} other {# عنصر محدد}}"
@@ -596,10 +592,6 @@ msgstr "راسل {from} {to}"
 #: packages/i18n/src/cron.ts
 msgid "{from} to {to}"
 msgstr "من {from} إلى {to}"
-
-#: apps/web/src/components/messages/markdown-copy.tsx
-msgid "{from}–{to} of {total} rows"
-msgstr "{from}–{to} من {total} صف"
 
 #: apps/web/src/components/messages/markdown-copy.tsx
 msgid "{header}, column {index}"
@@ -2777,6 +2769,7 @@ msgstr "الرصيد المتاح"
 
 #: apps/mobile/components/settings/space-availability.tsx
 #: apps/web/src/components/integrations/space-availability.tsx
+#: apps/web/src/pages/integrations/McpServersOverlay.tsx
 msgid "Available in"
 msgstr "متاح في"
 
@@ -4227,6 +4220,10 @@ msgstr "إغلاق اللوحة الجانبية"
 #: apps/web/src/components/messages/ArtifactFileCard.tsx
 msgid "Close preview"
 msgstr "إغلاق المعاينة"
+
+#: apps/web/src/pages/shell/side-chat/side-chat-panel.tsx
+msgid "Close side chat"
+msgstr "إغلاق الدردشة الجانبية"
 
 #: apps/web/src/components/integrations/skills-dialog.tsx
 msgid "Close skills"
@@ -6800,6 +6797,10 @@ msgstr "تعذّر تحميل صناديق البريد"
 msgid "Couldn't load messaging settings"
 msgstr "تعذّر تحميل إعدادات المراسلة"
 
+#: apps/web/src/pages/shell/side-chat/side-chat-panel.tsx
+msgid "Couldn’t load older messages."
+msgstr "تعذّر تحميل الرسائل الأقدم."
+
 #: apps/web/src/components/pages/PagesList.tsx
 msgid "Couldn't load pages."
 msgstr "تعذّر تحميل الصفحات."
@@ -6815,6 +6816,10 @@ msgstr "تعذّر تحميل البوتات المشتركة"
 #: apps/web/src/pages/plugins/PluginSubmissionsPanel.tsx
 msgid "Couldn't load submissions"
 msgstr "تعذّر تحميل الطلبات المقدّمة"
+
+#: apps/web/src/pages/shell/side-chat/side-chat-panel.tsx
+msgid "Couldn’t load the side chat."
+msgstr "تعذّر تحميل الدردشة الجانبية."
 
 #: apps/web/src/pages/SharedPage.tsx
 msgid "Couldn't load this page. Try again."
@@ -6868,6 +6873,11 @@ msgstr "تعذّر بدء التحكم المباشر. تحقق من إعداد�
 #: apps/mobile/app/computer.tsx
 msgid "Couldn't start the computer"
 msgstr "تعذّر تشغيل الحاسوب"
+
+#: apps/mobile/components/thread/side-chats.tsx
+#: apps/web/src/pages/shell/side-chat/use-side-chats.tsx
+msgid "Couldn’t start the side chat."
+msgstr "تعذّر بدء الدردشة الجانبية."
 
 #: apps/mobile/components/cards/OutgoingDraftCard.tsx
 #: apps/web/src/components/messages/OutgoingDraftCard.tsx
@@ -8000,6 +8010,10 @@ msgstr "تنزيل CSV"
 #: apps/web/src/components/pages/PageView.tsx
 msgid "Download PDF"
 msgstr "تنزيل PDF"
+
+#: apps/web/src/pages/shell/sidebar/sidebar-footer.tsx
+msgid "Downloading update… {percent}%"
+msgstr "جارٍ تنزيل التحديث… {percent}%"
 
 #: apps/web/src/components/DesktopUpdates.tsx
 msgid "Downloading…"
@@ -11646,10 +11660,6 @@ msgstr "الشهر التالي"
 msgid "Next or previous bot"
 msgstr "البوت التالي أو السابق"
 
-#: apps/web/src/components/messages/markdown-copy.tsx
-msgid "Next page"
-msgstr "الصفحة التالية"
-
 #: apps/web/src/pages/shell/chat/products-block.tsx
 msgid "Next products"
 msgstr "المنتجات التالية"
@@ -12608,6 +12618,11 @@ msgstr "فتح تسجيل الشاشة"
 msgid "Open settings"
 msgstr "فتح الإعدادات"
 
+#: apps/mobile/lib/thread/send/thread-send.ts
+#: apps/web/src/pages/shell/composer/chat-composer-area.tsx
+msgid "Open Side chat first to attach files or reply."
+msgstr "افتح الدردشة الجانبية أولاً لإرفاق الملفات أو الرد."
+
 #: apps/web/src/pages/shell/sidebar/PointAskOffer.tsx
 msgid "Open System Settings"
 msgstr "فتح إعدادات النظام"
@@ -12620,6 +12635,11 @@ msgstr "المهام المفتوحة"
 #: packages/i18n/src/products/cart-checkout.ts
 msgid "Open the chat composer before checking out."
 msgstr "افتح محرر المحادثة قبل إتمام الشراء."
+
+#: apps/mobile/lib/thread/send/thread-send.ts
+#: apps/web/src/pages/shell/composer/use-composer-actions.ts
+msgid "Open the main chat to send to a group or run a routine."
+msgstr "افتح الدردشة الرئيسية للإرسال إلى مجموعة أو لتشغيل روتين."
 
 #: apps/web/src/pages/auth/Auth.tsx
 msgid "Open the setup link from your server."
@@ -12865,10 +12885,6 @@ msgstr "صفحة · محذوفة"
 #: apps/web/src/components/pages/PageCard.tsx
 msgid "Page · Updated below"
 msgstr "صفحة · محدَّثة أدناه"
-
-#: apps/web/src/components/messages/markdown-copy.tsx
-msgid "Page {page} of {count}"
-msgstr "الصفحة {page} من {count}"
 
 #: apps/web/src/components/pages/PublicPageShell.tsx
 msgid "Page actions"
@@ -13456,10 +13472,6 @@ msgstr "المطابقة السابقة"
 #: apps/web/src/components/views/calendar-view.tsx
 msgid "Previous month"
 msgstr "الشهر السابق"
-
-#: apps/web/src/components/messages/markdown-copy.tsx
-msgid "Previous page"
-msgstr "الصفحة السابقة"
 
 #: apps/web/src/pages/shell/chat/products-block.tsx
 msgid "Previous products"
@@ -14600,7 +14612,12 @@ msgstr "أعد التشغيل للتحديث"
 msgid "Restarting interrupts work and loses unsaved changes. If the computer is gone, only the last saved workspace can be restored."
 msgstr "تؤدي إعادة التشغيل إلى مقاطعة العمل وفقدان التغييرات غير المحفوظة. وإذا لم يعد الحاسوب موجودًا، فلا يمكن استعادة سوى آخر مساحة عمل محفوظة."
 
+#: apps/web/src/pages/shell/sidebar/sidebar-footer.tsx
+msgid "Restarting to update…"
+msgstr "جارٍ إعادة التشغيل للتحديث…"
+
 #: apps/web/src/components/computers/ComputerRestartButton.tsx
+#: apps/web/src/components/DesktopUpdates.tsx
 msgid "Restarting…"
 msgstr "جارٍ إعادة التشغيل…"
 
@@ -14863,10 +14880,6 @@ msgstr "الروتينات"
 #: apps/web/src/pages/auth/Paywall.tsx
 msgid "Routines that run while you're away"
 msgstr "روتينات تعمل أثناء غيابك"
-
-#: apps/web/src/components/messages/markdown-copy.tsx
-msgid "Row"
-msgstr "صف"
 
 #. js-lingui-explicit-id
 #: packages/i18n/src/vault.ts
@@ -15545,6 +15558,11 @@ msgstr "أرسل <0>{code}</0> من {app} خلال 10 دقائق."
 msgid "Send <0>{code}</0> to <1>{address}</1> from {app} within 10 minutes."
 msgstr "أرسل <0>{code}</0> إلى <1>{address}</1> من {app} خلال 10 دقائق."
 
+#: apps/mobile/lib/thread/send/thread-send.ts
+#: apps/web/src/pages/shell/composer/chat-composer-area.tsx
+msgid "Send a message before starting a side chat."
+msgstr "أرسل رسالة قبل بدء دردشة جانبية."
+
 #: apps/web/src/pages/auth/Redeem.tsx
 msgid "Send a new code"
 msgstr "إرسال رمز جديد"
@@ -16125,6 +16143,16 @@ msgstr "عرض آخر قراءة"
 #: apps/mobile/components/thread/thread-error-notice.tsx
 msgid "Showing the last loaded messages."
 msgstr "عرض آخر الرسائل التي تم تحميلها."
+
+#: apps/mobile/components/composer/thread-composer.tsx
+#: apps/mobile/components/thread/header/chat-route-header.tsx
+#: apps/mobile/components/thread/side-chats.tsx
+#: apps/mobile/components/thread/thread-screen.tsx
+#: apps/web/src/pages/shell/composer/composer-mentions.tsx
+#: apps/web/src/pages/shell/side-chat/side-chat-panel.tsx
+#: apps/web/src/pages/shell/side-chat/use-side-chats.tsx
+msgid "Side chat"
+msgstr "دردشة جانبية"
 
 #: apps/web/src/pages/settings/AccountSettingsOverlay.tsx
 #: apps/web/src/pages/settings/settings-search.ts

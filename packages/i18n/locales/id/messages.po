@@ -478,10 +478,6 @@ msgstr "{count, plural, other {# bot memiliki modelnya sendiri: {names}}}"
 msgid "{count, plural, one {# message with {peer}} other {# messages with {peer}}}"
 msgstr "{count, plural, other {# pesan dengan {peer}}}"
 
-#: apps/web/src/components/messages/markdown-copy.tsx
-msgid "{count, plural, one {# row} other {# rows}}"
-msgstr "{count, plural, other {# baris}}"
-
 #: apps/mobile/components/thread/selection-bar.tsx
 msgid "{count, plural, one {# selected} other {# selected}}"
 msgstr "{count, plural, other {# dipilih}}"
@@ -590,10 +586,6 @@ msgstr "{from} mengirim pesan ke {to}"
 #: packages/i18n/src/cron.ts
 msgid "{from} to {to}"
 msgstr "{from} ke {to}"
-
-#: apps/web/src/components/messages/markdown-copy.tsx
-msgid "{from}–{to} of {total} rows"
-msgstr "{from}–{to} dari {total} baris"
 
 #: apps/web/src/components/messages/markdown-copy.tsx
 msgid "{header}, column {index}"
@@ -2771,6 +2763,7 @@ msgstr "Kredit tersedia"
 
 #: apps/mobile/components/settings/space-availability.tsx
 #: apps/web/src/components/integrations/space-availability.tsx
+#: apps/web/src/pages/integrations/McpServersOverlay.tsx
 msgid "Available in"
 msgstr "Tersedia di"
 
@@ -4221,6 +4214,10 @@ msgstr "Tutup panel"
 #: apps/web/src/components/messages/ArtifactFileCard.tsx
 msgid "Close preview"
 msgstr "Tutup pratinjau"
+
+#: apps/web/src/pages/shell/side-chat/side-chat-panel.tsx
+msgid "Close side chat"
+msgstr "Tutup obrolan samping"
 
 #: apps/web/src/components/integrations/skills-dialog.tsx
 msgid "Close skills"
@@ -6794,6 +6791,10 @@ msgstr "Tidak dapat memuat kotak surat"
 msgid "Couldn't load messaging settings"
 msgstr "Tidak dapat memuat pengaturan pesan"
 
+#: apps/web/src/pages/shell/side-chat/side-chat-panel.tsx
+msgid "Couldn’t load older messages."
+msgstr "Tidak dapat memuat pesan yang lebih lama."
+
 #: apps/web/src/components/pages/PagesList.tsx
 msgid "Couldn't load pages."
 msgstr "Tidak dapat memuat halaman."
@@ -6809,6 +6810,10 @@ msgstr "Tidak dapat memuat bot yang dibagikan"
 #: apps/web/src/pages/plugins/PluginSubmissionsPanel.tsx
 msgid "Couldn't load submissions"
 msgstr "Tidak dapat memuat kiriman"
+
+#: apps/web/src/pages/shell/side-chat/side-chat-panel.tsx
+msgid "Couldn’t load the side chat."
+msgstr "Tidak dapat memuat obrolan samping."
 
 #: apps/web/src/pages/SharedPage.tsx
 msgid "Couldn't load this page. Try again."
@@ -6862,6 +6867,11 @@ msgstr "Tidak dapat memulai kontrol langsung. Periksa pengaturan Suara dan coba 
 #: apps/mobile/app/computer.tsx
 msgid "Couldn't start the computer"
 msgstr "Tidak dapat memulai komputer"
+
+#: apps/mobile/components/thread/side-chats.tsx
+#: apps/web/src/pages/shell/side-chat/use-side-chats.tsx
+msgid "Couldn’t start the side chat."
+msgstr "Tidak dapat memulai obrolan samping."
 
 #: apps/mobile/components/cards/OutgoingDraftCard.tsx
 #: apps/web/src/components/messages/OutgoingDraftCard.tsx
@@ -7994,6 +8004,10 @@ msgstr "Unduh CSV"
 #: apps/web/src/components/pages/PageView.tsx
 msgid "Download PDF"
 msgstr "Unduh PDF"
+
+#: apps/web/src/pages/shell/sidebar/sidebar-footer.tsx
+msgid "Downloading update… {percent}%"
+msgstr "Mengunduh pembaruan… {percent}%"
 
 #: apps/web/src/components/DesktopUpdates.tsx
 msgid "Downloading…"
@@ -11640,10 +11654,6 @@ msgstr "Bulan berikutnya"
 msgid "Next or previous bot"
 msgstr "Bot berikutnya atau sebelumnya"
 
-#: apps/web/src/components/messages/markdown-copy.tsx
-msgid "Next page"
-msgstr "Halaman berikutnya"
-
 #: apps/web/src/pages/shell/chat/products-block.tsx
 msgid "Next products"
 msgstr "Produk berikutnya"
@@ -12602,6 +12612,11 @@ msgstr "Buka Perekaman Layar"
 msgid "Open settings"
 msgstr "Buka pengaturan"
 
+#: apps/mobile/lib/thread/send/thread-send.ts
+#: apps/web/src/pages/shell/composer/chat-composer-area.tsx
+msgid "Open Side chat first to attach files or reply."
+msgstr "Buka Obrolan samping terlebih dahulu untuk melampirkan file atau membalas."
+
 #: apps/web/src/pages/shell/sidebar/PointAskOffer.tsx
 msgid "Open System Settings"
 msgstr "Buka Pengaturan Sistem"
@@ -12614,6 +12629,11 @@ msgstr "Tugas terbuka"
 #: packages/i18n/src/products/cart-checkout.ts
 msgid "Open the chat composer before checking out."
 msgstr "Buka kotak penulis obrolan sebelum checkout."
+
+#: apps/mobile/lib/thread/send/thread-send.ts
+#: apps/web/src/pages/shell/composer/use-composer-actions.ts
+msgid "Open the main chat to send to a group or run a routine."
+msgstr "Buka obrolan utama untuk mengirim ke grup atau menjalankan rutinitas."
 
 #: apps/web/src/pages/auth/Auth.tsx
 msgid "Open the setup link from your server."
@@ -12859,10 +12879,6 @@ msgstr "Halaman · Dihapus"
 #: apps/web/src/components/pages/PageCard.tsx
 msgid "Page · Updated below"
 msgstr "Halaman · Diperbarui di bawah"
-
-#: apps/web/src/components/messages/markdown-copy.tsx
-msgid "Page {page} of {count}"
-msgstr "Halaman {page} dari {count}"
 
 #: apps/web/src/components/pages/PublicPageShell.tsx
 msgid "Page actions"
@@ -13450,10 +13466,6 @@ msgstr "Kecocokan sebelumnya"
 #: apps/web/src/components/views/calendar-view.tsx
 msgid "Previous month"
 msgstr "Bulan sebelumnya"
-
-#: apps/web/src/components/messages/markdown-copy.tsx
-msgid "Previous page"
-msgstr "Halaman sebelumnya"
 
 #: apps/web/src/pages/shell/chat/products-block.tsx
 msgid "Previous products"
@@ -14594,7 +14606,12 @@ msgstr "Mulai ulang untuk memperbarui"
 msgid "Restarting interrupts work and loses unsaved changes. If the computer is gone, only the last saved workspace can be restored."
 msgstr "Memulai ulang akan menghentikan pekerjaan dan menghilangkan perubahan yang belum disimpan. Jika komputer sudah hilang, hanya workspace yang terakhir disimpan yang dapat dipulihkan."
 
+#: apps/web/src/pages/shell/sidebar/sidebar-footer.tsx
+msgid "Restarting to update…"
+msgstr "Memulai ulang untuk memperbarui…"
+
 #: apps/web/src/components/computers/ComputerRestartButton.tsx
+#: apps/web/src/components/DesktopUpdates.tsx
 msgid "Restarting…"
 msgstr "Memulai ulang…"
 
@@ -14857,10 +14874,6 @@ msgstr "Rutinitas"
 #: apps/web/src/pages/auth/Paywall.tsx
 msgid "Routines that run while you're away"
 msgstr "Rutinitas yang berjalan saat Anda tidak ada"
-
-#: apps/web/src/components/messages/markdown-copy.tsx
-msgid "Row"
-msgstr "Baris"
 
 #. js-lingui-explicit-id
 #: packages/i18n/src/vault.ts
@@ -15539,6 +15552,11 @@ msgstr "Kirim <0>{code}</0> dari {app} dalam 10 menit."
 msgid "Send <0>{code}</0> to <1>{address}</1> from {app} within 10 minutes."
 msgstr "Kirim <0>{code}</0> ke <1>{address}</1> dari {app} dalam 10 menit."
 
+#: apps/mobile/lib/thread/send/thread-send.ts
+#: apps/web/src/pages/shell/composer/chat-composer-area.tsx
+msgid "Send a message before starting a side chat."
+msgstr "Kirim pesan sebelum memulai obrolan samping."
+
 #: apps/web/src/pages/auth/Redeem.tsx
 msgid "Send a new code"
 msgstr "Kirim kode baru"
@@ -16119,6 +16137,16 @@ msgstr "Menampilkan hasil pengukuran terakhir"
 #: apps/mobile/components/thread/thread-error-notice.tsx
 msgid "Showing the last loaded messages."
 msgstr "Menampilkan pesan terakhir yang dimuat."
+
+#: apps/mobile/components/composer/thread-composer.tsx
+#: apps/mobile/components/thread/header/chat-route-header.tsx
+#: apps/mobile/components/thread/side-chats.tsx
+#: apps/mobile/components/thread/thread-screen.tsx
+#: apps/web/src/pages/shell/composer/composer-mentions.tsx
+#: apps/web/src/pages/shell/side-chat/side-chat-panel.tsx
+#: apps/web/src/pages/shell/side-chat/use-side-chats.tsx
+msgid "Side chat"
+msgstr "Obrolan samping"
 
 #: apps/web/src/pages/settings/AccountSettingsOverlay.tsx
 #: apps/web/src/pages/settings/settings-search.ts

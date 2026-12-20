@@ -484,10 +484,6 @@ msgstr "{count, plural, other {#個のボットが独自のモデルを使用し
 msgid "{count, plural, one {# message with {peer}} other {# messages with {peer}}}"
 msgstr "{count, plural, other {{peer}とのメッセージ#件}}"
 
-#: apps/web/src/components/messages/markdown-copy.tsx
-msgid "{count, plural, one {# row} other {# rows}}"
-msgstr "{count, plural, one {# 行} other {# 行}}"
-
 #: apps/mobile/components/thread/selection-bar.tsx
 msgid "{count, plural, one {# selected} other {# selected}}"
 msgstr "{count, plural, other {#件を選択中}}"
@@ -596,10 +592,6 @@ msgstr "{from}が{to}にメッセージを送信しました"
 #: packages/i18n/src/cron.ts
 msgid "{from} to {to}"
 msgstr "{from}〜{to}"
-
-#: apps/web/src/components/messages/markdown-copy.tsx
-msgid "{from}–{to} of {total} rows"
-msgstr "{total} 行中 {from}–{to}"
 
 #: apps/web/src/components/messages/markdown-copy.tsx
 msgid "{header}, column {index}"
@@ -2777,6 +2769,7 @@ msgstr "利用可能なクレジット"
 
 #: apps/mobile/components/settings/space-availability.tsx
 #: apps/web/src/components/integrations/space-availability.tsx
+#: apps/web/src/pages/integrations/McpServersOverlay.tsx
 msgid "Available in"
 msgstr "利用可能な場所"
 
@@ -4227,6 +4220,10 @@ msgstr "パネルを閉じる"
 #: apps/web/src/components/messages/ArtifactFileCard.tsx
 msgid "Close preview"
 msgstr "プレビューを閉じる"
+
+#: apps/web/src/pages/shell/side-chat/side-chat-panel.tsx
+msgid "Close side chat"
+msgstr "サイドチャットを閉じる"
 
 #: apps/web/src/components/integrations/skills-dialog.tsx
 msgid "Close skills"
@@ -6800,6 +6797,10 @@ msgstr "メールボックスを読み込めませんでした"
 msgid "Couldn't load messaging settings"
 msgstr "メッセージ設定を読み込めませんでした"
 
+#: apps/web/src/pages/shell/side-chat/side-chat-panel.tsx
+msgid "Couldn’t load older messages."
+msgstr "以前のメッセージを読み込めませんでした。"
+
 #: apps/web/src/components/pages/PagesList.tsx
 msgid "Couldn't load pages."
 msgstr "ページを読み込めませんでした。"
@@ -6815,6 +6816,10 @@ msgstr "共有ボットを読み込めませんでした"
 #: apps/web/src/pages/plugins/PluginSubmissionsPanel.tsx
 msgid "Couldn't load submissions"
 msgstr "申請を読み込めませんでした"
+
+#: apps/web/src/pages/shell/side-chat/side-chat-panel.tsx
+msgid "Couldn’t load the side chat."
+msgstr "サイドチャットを読み込めませんでした。"
 
 #: apps/web/src/pages/SharedPage.tsx
 msgid "Couldn't load this page. Try again."
@@ -6868,6 +6873,11 @@ msgstr "ライブ操作を開始できませんでした。音声設定を確認
 #: apps/mobile/app/computer.tsx
 msgid "Couldn't start the computer"
 msgstr "コンピューターを起動できませんでした"
+
+#: apps/mobile/components/thread/side-chats.tsx
+#: apps/web/src/pages/shell/side-chat/use-side-chats.tsx
+msgid "Couldn’t start the side chat."
+msgstr "サイドチャットを開始できませんでした。"
 
 #: apps/mobile/components/cards/OutgoingDraftCard.tsx
 #: apps/web/src/components/messages/OutgoingDraftCard.tsx
@@ -8000,6 +8010,10 @@ msgstr "CSV をダウンロード"
 #: apps/web/src/components/pages/PageView.tsx
 msgid "Download PDF"
 msgstr "PDF をダウンロード"
+
+#: apps/web/src/pages/shell/sidebar/sidebar-footer.tsx
+msgid "Downloading update… {percent}%"
+msgstr "アップデートをダウンロード中… {percent}%"
 
 #: apps/web/src/components/DesktopUpdates.tsx
 msgid "Downloading…"
@@ -11646,10 +11660,6 @@ msgstr "翌月"
 msgid "Next or previous bot"
 msgstr "次・前のボット"
 
-#: apps/web/src/components/messages/markdown-copy.tsx
-msgid "Next page"
-msgstr "次のページ"
-
 #: apps/web/src/pages/shell/chat/products-block.tsx
 msgid "Next products"
 msgstr "次の商品"
@@ -12608,6 +12618,11 @@ msgstr "画面収録を開く"
 msgid "Open settings"
 msgstr "設定を開く"
 
+#: apps/mobile/lib/thread/send/thread-send.ts
+#: apps/web/src/pages/shell/composer/chat-composer-area.tsx
+msgid "Open Side chat first to attach files or reply."
+msgstr "ファイルを添付したり返信したりするには、先にサイドチャットを開いてください。"
+
 #: apps/web/src/pages/shell/sidebar/PointAskOffer.tsx
 msgid "Open System Settings"
 msgstr "システム設定を開く"
@@ -12620,6 +12635,11 @@ msgstr "未完了のタスク"
 #: packages/i18n/src/products/cart-checkout.ts
 msgid "Open the chat composer before checking out."
 msgstr "購入手続きの前に、チャットの入力欄を開いてください。"
+
+#: apps/mobile/lib/thread/send/thread-send.ts
+#: apps/web/src/pages/shell/composer/use-composer-actions.ts
+msgid "Open the main chat to send to a group or run a routine."
+msgstr "グループに送信したりルーティンを実行したりするには、メインチャットを開いてください。"
 
 #: apps/web/src/pages/auth/Auth.tsx
 msgid "Open the setup link from your server."
@@ -12865,10 +12885,6 @@ msgstr "ページ · 削除済み"
 #: apps/web/src/components/pages/PageCard.tsx
 msgid "Page · Updated below"
 msgstr "ページ · 下で更新済み"
-
-#: apps/web/src/components/messages/markdown-copy.tsx
-msgid "Page {page} of {count}"
-msgstr "{page} / {count} ページ"
 
 #: apps/web/src/components/pages/PublicPageShell.tsx
 msgid "Page actions"
@@ -13456,10 +13472,6 @@ msgstr "前の一致"
 #: apps/web/src/components/views/calendar-view.tsx
 msgid "Previous month"
 msgstr "前月"
-
-#: apps/web/src/components/messages/markdown-copy.tsx
-msgid "Previous page"
-msgstr "前のページ"
 
 #: apps/web/src/pages/shell/chat/products-block.tsx
 msgid "Previous products"
@@ -14600,7 +14612,12 @@ msgstr "再起動してアップデート"
 msgid "Restarting interrupts work and loses unsaved changes. If the computer is gone, only the last saved workspace can be restored."
 msgstr "再起動すると作業が中断され、未保存の変更は失われます。コンピューターが失われている場合は、最後に保存されたワークスペースのみ復元できます。"
 
+#: apps/web/src/pages/shell/sidebar/sidebar-footer.tsx
+msgid "Restarting to update…"
+msgstr "アップデートのため再起動中…"
+
 #: apps/web/src/components/computers/ComputerRestartButton.tsx
+#: apps/web/src/components/DesktopUpdates.tsx
 msgid "Restarting…"
 msgstr "再起動中…"
 
@@ -14863,10 +14880,6 @@ msgstr "ルーティン"
 #: apps/web/src/pages/auth/Paywall.tsx
 msgid "Routines that run while you're away"
 msgstr "不在中に実行されるルーティン"
-
-#: apps/web/src/components/messages/markdown-copy.tsx
-msgid "Row"
-msgstr "行"
 
 #. js-lingui-explicit-id
 #: packages/i18n/src/vault.ts
@@ -15545,6 +15558,11 @@ msgstr "10分以内に{app}から<0>{code}</0>を送信してください。"
 msgid "Send <0>{code}</0> to <1>{address}</1> from {app} within 10 minutes."
 msgstr "10分以内に{app}から<1>{address}</1>へ<0>{code}</0>を送信してください。"
 
+#: apps/mobile/lib/thread/send/thread-send.ts
+#: apps/web/src/pages/shell/composer/chat-composer-area.tsx
+msgid "Send a message before starting a side chat."
+msgstr "サイドチャットを開始する前に、メッセージを送信してください。"
+
 #: apps/web/src/pages/auth/Redeem.tsx
 msgid "Send a new code"
 msgstr "新しいコードを送信"
@@ -16125,6 +16143,16 @@ msgstr "前回取得した値を表示しています"
 #: apps/mobile/components/thread/thread-error-notice.tsx
 msgid "Showing the last loaded messages."
 msgstr "最後に読み込まれたメッセージを表示しています。"
+
+#: apps/mobile/components/composer/thread-composer.tsx
+#: apps/mobile/components/thread/header/chat-route-header.tsx
+#: apps/mobile/components/thread/side-chats.tsx
+#: apps/mobile/components/thread/thread-screen.tsx
+#: apps/web/src/pages/shell/composer/composer-mentions.tsx
+#: apps/web/src/pages/shell/side-chat/side-chat-panel.tsx
+#: apps/web/src/pages/shell/side-chat/use-side-chats.tsx
+msgid "Side chat"
+msgstr "サイドチャット"
 
 #: apps/web/src/pages/settings/AccountSettingsOverlay.tsx
 #: apps/web/src/pages/settings/settings-search.ts

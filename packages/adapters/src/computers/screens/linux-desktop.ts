@@ -653,6 +653,47 @@ export function linkPythonCommand(root = ""): string {
   return `command -v python >/dev/null 2>&1 || ${root}ln -s "$(command -v python3)" /usr/local/bin/python || echo "could not link python to python3" >&2`;
 }
 
+/** The release infra/sandboxes/computer/Dockerfile installs, so every computer runs the same uv. */
+const UV_VERSION = "0.12.19";
+const UV_SHA256 = {
+  x86_64: "23bf5552d220e0842b65c862097b2ebaeba0064b74eda5e565e77fd25969d8c8",
+  aarch64: "0804e9b164c64b6914182d5920c08551958a095986f10a3731056df701126436",
+};
+
+/**
+ * Skills' scripts often need Python 3.12 or newer, which some provider images lack (Ubuntu 22.04
+ * has 3.10). Adds uv and a Python 3.13 as `python3.13`, leaving the image's `python3` alone. The
+ * desktop works without it, so a failure only warns, and the downloads stay well inside a
+ * provider's preparation deadline.
+ */
+const INSTALL_SKILL_PYTHON = [
+  "modern_python() {",
+  "  for py in python3.14 python3.13 python3.12 python3; do",
+  `    command -v "$py" >/dev/null 2>&1 && "$py" -c 'import sys; sys.exit(sys.version_info < (3, 12))' 2>/dev/null && return 0`,
+  "  done",
+  "  return 1",
+  "}",
+  "install_python() {",
+  '  case "$(uname -m)" in',
+  `    x86_64|amd64) uv_arch=x86_64; uv_sha=${UV_SHA256.x86_64} ;;`,
+  `    aarch64|arm64) uv_arch=aarch64; uv_sha=${UV_SHA256.aarch64} ;;`,
+  '    *) echo "no uv build for $(uname -m)" >&2; return 1 ;;',
+  "  esac",
+  '  uv_dir="uv-$uv_arch-unknown-linux-gnu"',
+  "  if ! command -v uv >/dev/null 2>&1; then",
+  "    archive=$(mktemp) || return 1",
+  `    curl -fsSL --connect-timeout 10 --max-time 30 "https://releases.astral.sh/github/uv/releases/download/${UV_VERSION}/$uv_dir.tar.gz" -o "$archive" &&`,
+  '      echo "$uv_sha  $archive" | sha256sum -c - >/dev/null &&',
+  '      $root tar -xzf "$archive" -C /usr/local/bin --strip-components=1 "$uv_dir/uv" "$uv_dir/uvx"',
+  "    status=$?",
+  '    rm -f "$archive"',
+  '    [ "$status" -eq 0 ] || return 1',
+  "  fi",
+  "  $root env UV_PYTHON_INSTALL_DIR=/opt/uv/python UV_PYTHON_BIN_DIR=/usr/local/bin timeout 45 uv python install 3.13 >/dev/null",
+  "}",
+  'modern_python || install_python || echo "could not install Python 3.13" >&2',
+];
+
 export const PREPARE_LINUX_DESKTOP = [
   "set -eu",
   // Two processes can prepare the same computer at once, and their package installs would
@@ -694,6 +735,7 @@ export const PREPARE_LINUX_DESKTOP = [
   '  if [ -n "$missing" ]; then echo "desktop tools still missing after install:$missing" >&2; exit 1; fi',
   "fi",
   linkPythonCommand("$root "),
+  ...INSTALL_SKILL_PYTHON,
   // Bots read pages visually; without a color emoji font every emoji is an empty box. The
   // desktop works without it, so an image whose package manager is broken still runs.
   "if [ ! -e /usr/share/fonts/truetype/noto/NotoColorEmoji.ttf ]; then",

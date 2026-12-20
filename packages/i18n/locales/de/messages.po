@@ -484,10 +484,6 @@ msgstr "{count, plural, one {# Bot hat ein eigenes Modell: {names}} other {# Bot
 msgid "{count, plural, one {# message with {peer}} other {# messages with {peer}}}"
 msgstr "{count, plural, one {# Nachricht mit {peer}} other {# Nachrichten mit {peer}}}"
 
-#: apps/web/src/components/messages/markdown-copy.tsx
-msgid "{count, plural, one {# row} other {# rows}}"
-msgstr "{count, plural, one {# Zeile} other {# Zeilen}}"
-
 #: apps/mobile/components/thread/selection-bar.tsx
 msgid "{count, plural, one {# selected} other {# selected}}"
 msgstr "{count, plural, one {# ausgewählt} other {# ausgewählt}}"
@@ -596,10 +592,6 @@ msgstr "{from} hat {to} geschrieben"
 #: packages/i18n/src/cron.ts
 msgid "{from} to {to}"
 msgstr "{from} bis {to}"
-
-#: apps/web/src/components/messages/markdown-copy.tsx
-msgid "{from}–{to} of {total} rows"
-msgstr "{from}–{to} von {total} Zeilen"
 
 #: apps/web/src/components/messages/markdown-copy.tsx
 msgid "{header}, column {index}"
@@ -2777,6 +2769,7 @@ msgstr "Verfügbares Guthaben"
 
 #: apps/mobile/components/settings/space-availability.tsx
 #: apps/web/src/components/integrations/space-availability.tsx
+#: apps/web/src/pages/integrations/McpServersOverlay.tsx
 msgid "Available in"
 msgstr "Verfügbar in"
 
@@ -4227,6 +4220,10 @@ msgstr "Panel schließen"
 #: apps/web/src/components/messages/ArtifactFileCard.tsx
 msgid "Close preview"
 msgstr "Vorschau schließen"
+
+#: apps/web/src/pages/shell/side-chat/side-chat-panel.tsx
+msgid "Close side chat"
+msgstr "Nebenchat schließen"
 
 #: apps/web/src/components/integrations/skills-dialog.tsx
 msgid "Close skills"
@@ -6800,6 +6797,10 @@ msgstr "Postfächer konnten nicht geladen werden"
 msgid "Couldn't load messaging settings"
 msgstr "Messaging-Einstellungen konnten nicht geladen werden"
 
+#: apps/web/src/pages/shell/side-chat/side-chat-panel.tsx
+msgid "Couldn’t load older messages."
+msgstr "Ältere Nachrichten konnten nicht geladen werden."
+
 #: apps/web/src/components/pages/PagesList.tsx
 msgid "Couldn't load pages."
 msgstr "Seiten konnten nicht geladen werden."
@@ -6815,6 +6816,10 @@ msgstr "Geteilte Bots konnten nicht geladen werden"
 #: apps/web/src/pages/plugins/PluginSubmissionsPanel.tsx
 msgid "Couldn't load submissions"
 msgstr "Einreichungen konnten nicht geladen werden"
+
+#: apps/web/src/pages/shell/side-chat/side-chat-panel.tsx
+msgid "Couldn’t load the side chat."
+msgstr "Der Nebenchat konnte nicht geladen werden."
 
 #: apps/web/src/pages/SharedPage.tsx
 msgid "Couldn't load this page. Try again."
@@ -6868,6 +6873,11 @@ msgstr "Live-Steuerung konnte nicht gestartet werden. Prüfe die Stimmeinstellun
 #: apps/mobile/app/computer.tsx
 msgid "Couldn't start the computer"
 msgstr "Der Computer konnte nicht gestartet werden"
+
+#: apps/mobile/components/thread/side-chats.tsx
+#: apps/web/src/pages/shell/side-chat/use-side-chats.tsx
+msgid "Couldn’t start the side chat."
+msgstr "Der Nebenchat konnte nicht gestartet werden."
 
 #: apps/mobile/components/cards/OutgoingDraftCard.tsx
 #: apps/web/src/components/messages/OutgoingDraftCard.tsx
@@ -8000,6 +8010,10 @@ msgstr "CSV herunterladen"
 #: apps/web/src/components/pages/PageView.tsx
 msgid "Download PDF"
 msgstr "PDF herunterladen"
+
+#: apps/web/src/pages/shell/sidebar/sidebar-footer.tsx
+msgid "Downloading update… {percent}%"
+msgstr "Update wird heruntergeladen… {percent} %"
 
 #: apps/web/src/components/DesktopUpdates.tsx
 msgid "Downloading…"
@@ -11646,10 +11660,6 @@ msgstr "Nächster Monat"
 msgid "Next or previous bot"
 msgstr "Nächster oder vorheriger Bot"
 
-#: apps/web/src/components/messages/markdown-copy.tsx
-msgid "Next page"
-msgstr "Nächste Seite"
-
 #: apps/web/src/pages/shell/chat/products-block.tsx
 msgid "Next products"
 msgstr "Nächste Produkte"
@@ -12608,6 +12618,11 @@ msgstr "Bildschirmaufnahme öffnen"
 msgid "Open settings"
 msgstr "Einstellungen öffnen"
 
+#: apps/mobile/lib/thread/send/thread-send.ts
+#: apps/web/src/pages/shell/composer/chat-composer-area.tsx
+msgid "Open Side chat first to attach files or reply."
+msgstr "Öffne zuerst den Nebenchat, um Dateien anzuhängen oder zu antworten."
+
 #: apps/web/src/pages/shell/sidebar/PointAskOffer.tsx
 msgid "Open System Settings"
 msgstr "Systemeinstellungen öffnen"
@@ -12620,6 +12635,11 @@ msgstr "Offene Aufgaben"
 #: packages/i18n/src/products/cart-checkout.ts
 msgid "Open the chat composer before checking out."
 msgstr "Öffne das Chat-Eingabefeld, bevor du zur Kasse gehst."
+
+#: apps/mobile/lib/thread/send/thread-send.ts
+#: apps/web/src/pages/shell/composer/use-composer-actions.ts
+msgid "Open the main chat to send to a group or run a routine."
+msgstr "Öffne den Hauptchat, um an eine Gruppe zu senden oder eine Routine auszuführen."
 
 #: apps/web/src/pages/auth/Auth.tsx
 msgid "Open the setup link from your server."
@@ -12865,10 +12885,6 @@ msgstr "Seite · Gelöscht"
 #: apps/web/src/components/pages/PageCard.tsx
 msgid "Page · Updated below"
 msgstr "Seite · Unten aktualisiert"
-
-#: apps/web/src/components/messages/markdown-copy.tsx
-msgid "Page {page} of {count}"
-msgstr "Seite {page} von {count}"
 
 #: apps/web/src/components/pages/PublicPageShell.tsx
 msgid "Page actions"
@@ -13456,10 +13472,6 @@ msgstr "Vorheriger Treffer"
 #: apps/web/src/components/views/calendar-view.tsx
 msgid "Previous month"
 msgstr "Vorheriger Monat"
-
-#: apps/web/src/components/messages/markdown-copy.tsx
-msgid "Previous page"
-msgstr "Vorherige Seite"
 
 #: apps/web/src/pages/shell/chat/products-block.tsx
 msgid "Previous products"
@@ -14600,7 +14612,12 @@ msgstr "Neu starten zum Aktualisieren"
 msgid "Restarting interrupts work and loses unsaved changes. If the computer is gone, only the last saved workspace can be restored."
 msgstr "Ein Neustart unterbricht die Arbeit, und nicht gespeicherte Änderungen gehen verloren. Ist der Computer nicht mehr vorhanden, kann nur der zuletzt gespeicherte Arbeitsbereich wiederhergestellt werden."
 
+#: apps/web/src/pages/shell/sidebar/sidebar-footer.tsx
+msgid "Restarting to update…"
+msgstr "Neustart für das Update…"
+
 #: apps/web/src/components/computers/ComputerRestartButton.tsx
+#: apps/web/src/components/DesktopUpdates.tsx
 msgid "Restarting…"
 msgstr "Wird neu gestartet…"
 
@@ -14863,10 +14880,6 @@ msgstr "Routinen"
 #: apps/web/src/pages/auth/Paywall.tsx
 msgid "Routines that run while you're away"
 msgstr "Routinen, die laufen, während du weg bist"
-
-#: apps/web/src/components/messages/markdown-copy.tsx
-msgid "Row"
-msgstr "Zeile"
 
 #. js-lingui-explicit-id
 #: packages/i18n/src/vault.ts
@@ -15545,6 +15558,11 @@ msgstr "Sende <0>{code}</0> innerhalb von 10 Minuten aus {app}."
 msgid "Send <0>{code}</0> to <1>{address}</1> from {app} within 10 minutes."
 msgstr "Sende <0>{code}</0> innerhalb von 10 Minuten aus {app} an <1>{address}</1>."
 
+#: apps/mobile/lib/thread/send/thread-send.ts
+#: apps/web/src/pages/shell/composer/chat-composer-area.tsx
+msgid "Send a message before starting a side chat."
+msgstr "Sende eine Nachricht, bevor du einen Nebenchat startest."
+
 #: apps/web/src/pages/auth/Redeem.tsx
 msgid "Send a new code"
 msgstr "Neuen Code senden"
@@ -16125,6 +16143,16 @@ msgstr "Zuletzt abgerufener Stand"
 #: apps/mobile/components/thread/thread-error-notice.tsx
 msgid "Showing the last loaded messages."
 msgstr "Die zuletzt geladenen Nachrichten werden angezeigt."
+
+#: apps/mobile/components/composer/thread-composer.tsx
+#: apps/mobile/components/thread/header/chat-route-header.tsx
+#: apps/mobile/components/thread/side-chats.tsx
+#: apps/mobile/components/thread/thread-screen.tsx
+#: apps/web/src/pages/shell/composer/composer-mentions.tsx
+#: apps/web/src/pages/shell/side-chat/side-chat-panel.tsx
+#: apps/web/src/pages/shell/side-chat/use-side-chats.tsx
+msgid "Side chat"
+msgstr "Nebenchat"
 
 #: apps/web/src/pages/settings/AccountSettingsOverlay.tsx
 #: apps/web/src/pages/settings/settings-search.ts
