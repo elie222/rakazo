@@ -324,13 +324,25 @@ function withUpdates(messages: Message[], interim: HistoryEntry[]) {
   if (!interim.length) return messages;
   const reply = messages.at(-1)!;
   if (reply.role !== "assistant") return messages;
-  const spoken = new Set<string>();
+  const spoken: string[] = [];
   for (const message of messages) {
     if (message.role !== "assistant") continue;
-    for (const part of message.content) if (part.type === "text") spoken.add(part.text.trim());
+    for (const part of message.content) if (part.type === "text") spoken.push(part.text.trim());
   }
+  // A published progress row can join several consecutive working notes.
+  const narrated = (text: string) =>
+    spoken.some((part, index) => {
+      let end = part.length;
+      if (!text.startsWith(part)) return false;
+      while (end < text.length) {
+        const next = spoken[++index];
+        if (next === undefined || !text.startsWith(`\n\n${next}`, end)) return false;
+        end += 2 + next.length;
+      }
+      return true;
+    });
   const notes = interim
-    .filter((m) => m.turn?.kind !== "progress" || !spoken.has(m.content.trim()))
+    .filter((m) => m.turn?.kind !== "progress" || !narrated(m.content.trim()))
     .map((m) => m.content);
   if (!notes.length) return messages;
   const content = [...reply.content];

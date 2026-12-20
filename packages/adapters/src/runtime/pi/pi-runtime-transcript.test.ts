@@ -496,12 +496,24 @@ describe("stored turn safety", () => {
 
   it("keeps unrelated progress outside a tool transcript and repeats no promoted narration", () => {
     const recorded = JSON.parse(turn("fetch_page", "Page text"));
-    recorded.messages[1].content.unshift({ type: "text", text: "Working." });
-    const replay = (runId: string, kind: "approval" | "progress" = "progress") =>
+    recorded.messages[1].content.unshift(
+      { type: "text", text: "Starting." },
+      { type: "text", text: "Working." },
+    );
+    const replay = (
+      runId: string,
+      kind: "approval" | "progress" = "progress",
+      content = "Starting.\n\nWorking.",
+    ) =>
       toHistory(
         [
           { id: "ask", role: "user", content: "Check it." },
-          { id: "progress", role: "assistant", content: "Working.", turn: { runId, kind } },
+          {
+            id: "progress",
+            role: "assistant",
+            content,
+            turn: { runId, kind },
+          },
           {
             id: "reply",
             role: "assistant",
@@ -518,6 +530,9 @@ describe("stored turn safety", () => {
     expect(own).toContain("Page text");
     expect(own.match(/Working\./g)).toHaveLength(1);
     expect(JSON.stringify(replay("own", "approval")).match(/Working\./g)).toHaveLength(2);
+    expect(JSON.stringify(replay("own", "progress", "Starting.\n\nNew detail."))).toContain(
+      "New detail.",
+    );
     const other = JSON.stringify(replay("other"));
     expect(other).toContain("Working.");
     expect(other).not.toContain("Page text");

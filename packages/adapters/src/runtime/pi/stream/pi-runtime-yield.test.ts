@@ -173,6 +173,47 @@ describe("a turn whose process starts stopping", () => {
     expect(resumedEvents.at(-1)).toEqual({ type: "done", text: "Done." });
   });
 
+  it("keeps the original request and tool result when new steering follows an approval", async () => {
+    const input = request(new AbortController(), "a");
+    input.sourceMessageId = "ask";
+    input.history = [{ id: "old", role: "user", content: "Earlier request" }];
+    script(["a", undefined]);
+    const yielded = (await run(input)).find((event) => event.type === "yielded");
+    const transcripts: string[] = [];
+    await run({
+      ...request(new AbortController()),
+      runId: input.runId,
+      sourceMessageId: input.sourceMessageId,
+      turnCheckpoint: yielded?.checkpoint,
+      history: [
+        ...input.history,
+        {
+          id: "card",
+          role: "assistant",
+          content: "Approved",
+          turn: { runId: input.runId, kind: "approval" },
+        },
+      ],
+      claimSteering: async (seen) =>
+        seen.length
+          ? []
+          : [{ id: "steer", messageId: "new", text: "Also check c", origin: "user" }],
+      onTranscript: (value) => {
+        transcripts.push(value);
+      },
+    });
+    expect(JSON.parse(transcripts[0]!)).toMatchObject({
+      represents: ["ask", "new"],
+      messages: [
+        { role: "user", content: [{ text: input.prompt }] },
+        { role: "assistant" },
+        { role: "toolResult", toolCallId: "call-a" },
+        { role: "user", content: expect.stringContaining("Also check c") },
+        { role: "assistant" },
+      ],
+    });
+  });
+
   it("hands back after a step during which an earlier shell command finished", async () => {
     const stopping = new AbortController();
     const input = request(stopping);
