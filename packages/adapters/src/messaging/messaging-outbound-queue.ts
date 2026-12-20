@@ -4,7 +4,6 @@ import type {
   ArtifactStore,
   BackgroundJobAttempt,
   JobPublisher,
-  MessagingOutboundAttachment,
   MessagingSurface,
 } from "@rakazo/adapter-kit";
 import { messagingSendJob, messagingSendJobKey, RetryJobLaterError } from "@rakazo/adapter-kit";
@@ -27,6 +26,7 @@ import {
   peekEarlyDeliveryReceipt,
   pruneStaleDeliveryReceipts,
 } from "./messaging-delivery-status.js";
+import { attachmentLoader, fileArtifactId } from "./outbound-files.js";
 
 /**
  * Margin under vendor consecutive-outbound caps (sendblue enforces one hard):
@@ -574,7 +574,10 @@ export class MessagingOutboundQueue {
         await tx.messagingDeliveryReceipt.delete({ where: { id: consumedReceiptId } });
       }
       await this.deps.jobs.cancelIn(tx, messagingSendJobKey(row.id));
-      if (outcome.kind === "failed" && attachmentName) {
+      if (
+        outcome.kind === "failed" &&
+        (attachmentName || (row.kind === "team" && fileArtifactId(row.idempotencyKey)))
+      ) {
         // The reply's text went out on its own rows; say the file did not follow instead of
         // dropping it silently. Keyed so it is recorded once, and given the file's place so the
         // rows queued behind the file still wait for it.
@@ -585,7 +588,9 @@ export class MessagingOutboundQueue {
               kind: row.kind,
               identityId: row.identityId,
               threadId: row.threadId,
-              body: `Could not send "${attachmentName}".`,
+              body: attachmentName
+                ? `Could not send "${attachmentName}".`
+                : "Could not send a file.",
               sourceMessageId: row.sourceMessageId,
               createdAt: row.createdAt,
             },
@@ -656,24 +661,9 @@ export class MessagingOutboundQueue {
       userId: "",
       signal: AbortSignal.timeout(MESSAGING_SEND_TIMEOUT_MS),
     };
-    // The row's file, read from the Space it must belong to: undefined for a text row, null when
-    // the file is gone or not in that Space.
-    const attach = async (spaceId: string, markdown: boolean | undefined) => {
-      const artifactId = fileArtifactId(row.idempotencyKey);
-      if (!artifactId) return undefined;
-      const artifact = await this.deps.prisma.artifact.findFirst({
-        where: { id: artifactId, spaceId },
-        select: { name: true, mimeType: true, storageKey: true, userId: true },
-      });
-      if (!artifact) return null;
-      attachmentName = markdown ? escapeAttachmentName(artifact.name) : artifact.name;
-      const data = await this.deps.artifacts.get(artifact.storageKey, {
-        ...context,
-        spaceId,
-        userId: artifact.userId,
-      });
-      return { name: artifact.name, mimeType: artifact.mimeType, data };
-    };
+    const attach = attachmentLoader(this.deps, context, row.idempotencyKey, (name) => {
+      attachmentName = name;
+    });
     const work = (async (): Promise<SendOutcome> => {
       if (row.kind !== "dm") return this.sendToThread(row, context, attach);
       const identity = row.identityId
@@ -787,10 +777,7 @@ export class MessagingOutboundQueue {
   private async sendToThread(
     row: LaneRow,
     context: AdapterContext,
-    attach: (
-      spaceId: string,
-      markdown: boolean | undefined,
-    ) => Promise<MessagingOutboundAttachment | null | undefined>,
+    attach: ReturnType<typeof attachmentLoader>,
   ): Promise<SendOutcome> {
     if (!row.threadId) return { kind: "failed" };
     const provider = providerOfThreadId(row.threadId);
@@ -1007,21 +994,3 @@ function isUnsolicitedDirectKey(idempotencyKey: string): boolean {
 }
 
 export { applyMessagingOutboundStatus };
-
-function escapeAttachmentName(name: string): string {
-  // Slack rewrites bare @mentions before rendering Markdown.
-  return name
-    .replace(/[\r\n]+/g, " ")
-    .replace(/[\\`*_~[\]()|:!<>&]/g, "\\$&")
-    .replace(/@/g, "&#64;");
-}
-
-/**
- * The artifact a reply's file row sends, from the end of its key: `msg:<message>:file:<artifact>`
- * in a 1:1 chat, `<reply key>:file:<artifact>` in a team-chat thread.
- */
-function fileArtifactId(idempotencyKey: string): string | null {
-  return (
-    /^(?:msg|external-message|team-chat-run):[^:]+:file:([^:]+)$/.exec(idempotencyKey)?.[1] ?? null
-  );
-}

@@ -3791,6 +3791,33 @@ describe("files", () => {
     return t;
   }
 
+  it("retries only the failed thread upload and continues past a missing file", async () => {
+    const t = withFiles();
+    addRun(t.world, { replies: [reply] });
+    const lane = { identityId: null, threadId: "slack:C1:1700.1" };
+    const ids = await t.record(
+      lane,
+      ["art-1", "missing", "art-2"].map((id) => ({
+        kind: "team",
+        threadId: lane.threadId,
+        sourceMessageId: reply.id,
+        body: "",
+        idempotencyKey: `external-message:em-1:file:${id}`,
+      })),
+    );
+    t.sendToThread.mockRejectedValueOnce(new Error("temporary upload failure"));
+    await t.delivery.send([lane]);
+    expect(statuses(t)).toEqual(["retry", "pending", "pending"]);
+    await t.delivery.sendJob(ids[0]!, attempt(1));
+    await t.delivery.sendJob(ids[0]!, attempt(2));
+    expect(bodies(t)).toEqual([
+      "file:chart.png",
+      "file:chart.png",
+      "Could not send a file.",
+      "file:report.pdf",
+    ]);
+  });
+
   it("sends a reply's image and file after its text, one message each", async () => {
     const t = withFiles();
     addRun(t.world, { replies: [reply] });
