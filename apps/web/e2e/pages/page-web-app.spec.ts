@@ -123,7 +123,7 @@ test("cite two page passages in a single chat draft", async ({ page }, testInfo)
     ["Pack your passport.", "Check expiry"],
     ["Bring a charger.", "Add an adapter"],
   ] as const) {
-    await frame.getByText(text, { exact: true }).selectText();
+    await frame.getByText(text, { exact: true }).click({ clickCount: 3 });
     await frame.getByRole("button", { name: "Cite", exact: true }).click();
     const field = page.getByTestId("quote-comment");
     await field.fill(note);

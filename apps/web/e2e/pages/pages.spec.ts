@@ -1507,7 +1507,7 @@ test("specific people review a version and lose access when removed", async ({
     ).toHaveCount(2);
     const report = pageFrame(reviewer, title);
     const passage = "The rollout date is still open.";
-    await report.getByText(passage, { exact: true }).selectText();
+    await report.getByText(passage, { exact: true }).click({ clickCount: 3 });
     const comment = report.getByRole("button", { name: "Comment", exact: true });
     await expect(comment).toBeVisible();
     await captureScreenshot(reviewer, testInfo, "page-select-text");

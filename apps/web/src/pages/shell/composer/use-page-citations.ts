@@ -21,7 +21,8 @@ export function usePageCitations(
       (notify) => subscribeDraftCitations(draftKey, notify),
       () => readDraftCitations(draftKey),
     ) ?? [];
-  const [added, setAdded] = useState<string>();
+  // The draft store can render a new chip before a separate state update reaches it.
+  const [restored] = useState(quotes);
   const [full, setFull] = useState(false);
   function change(next: PageCitation[]) {
     markEdited();
@@ -34,14 +35,13 @@ export function usePageCitations(
       setFull(true);
       return;
     }
-    setAdded(citationKey(citation));
     change([...quotes, citation]);
   });
   useEffect(() => session?.subscribeCitations((citation) => add(citation)), [session]);
   return {
     items: quotes.map((q) => ({
       key: citationKey(q),
-      autoOpen: added === citationKey(q),
+      autoOpen: !restored.includes(q),
       author: q.anchor.section,
       text: q.text,
       comment: q.comment,

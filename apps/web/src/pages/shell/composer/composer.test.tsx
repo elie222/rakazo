@@ -7,7 +7,7 @@ import { MODEL_REQUIRED_SEND_ERROR, resolveComposerSendPlan } from "@rakazo/core
 import type { Deferred } from "@rakazo/core/test-async";
 import { deferred } from "@rakazo/core/test-async";
 import type { ComponentProps } from "react";
-import { act, createRef } from "react";
+import { act, createRef, startTransition } from "react";
 import type { Root } from "react-dom/client";
 import { createRoot } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from "vitest";
@@ -3165,9 +3165,13 @@ it("keeps page citations as separate editable chips until one chat send succeeds
     ["Tuesday", "Earlier"],
   ] as const) {
     act(() => {
-      session.offerCitation({ anchor: { section: "Schedule" }, text });
+      // A selection from the frame is delivered outside a discrete React click.
+      startTransition(() => {
+        session.offerCitation({ anchor: { section: "Schedule" }, text });
+      });
     });
     const input = document.querySelector<HTMLTextAreaElement>('[data-testid="quote-comment"]')!;
+    expect(input).not.toBeNull();
     type(input, comment);
     pressEnter(input);
   }
