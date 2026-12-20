@@ -1,7 +1,10 @@
 import type { MessageBlock } from "@rakazo/contracts";
 import type { PrismaClient } from "@rakazo/db";
-import { storedMessageBlocks } from "@rakazo/db";
+import { readJsonColumn, storedMessageBlocks } from "@rakazo/db";
+import { z } from "zod";
 import { isNoResponseReply } from "../../runs/assembly/silent-reply.js";
+
+const Completion = z.object({ explicitSilence: z.boolean().optional() });
 
 export type TeamChatReply = NonNullable<Awaited<ReturnType<typeof loadTeamChatReply>>>;
 
@@ -10,7 +13,10 @@ export type TeamChatReply = NonNullable<Awaited<ReturnType<typeof loadTeamChatRe
  * pages, each once with its newest card, wherever in the run it was shown, and the files it
  * attached, in order. `attach_file` posts each file as its own message before the reply.
  */
-export async function loadTeamChatReply(prisma: Pick<PrismaClient, "message">, runId: string) {
+export async function loadTeamChatReply(
+  prisma: Pick<PrismaClient, "message" | "event">,
+  runId: string,
+) {
   const rows = await prisma.message.findMany({
     where: { runId, role: "bot" },
     orderBy: { seq: "asc" },
@@ -32,11 +38,27 @@ export async function loadTeamChatReply(prisma: Pick<PrismaClient, "message">, r
       }
     }
   const blocks = storedMessageBlocks(reply);
+  // Older completions cannot distinguish a stripped sentinel from a file-only reply.
+  const completion = files.length
+    ? await prisma.event.findFirst({
+        where: { runId, type: "run.completed" },
+        orderBy: { seq: "desc" },
+        select: { id: true, payload: true },
+      })
+    : null;
+  const explicitSilence =
+    completion &&
+    readJsonColumn(
+      Completion,
+      completion.payload,
+      { table: "events", column: "payload", id: completion.id },
+      "reject",
+    ).explicitSilence;
   return {
     id: reply.id,
-    silent: isNoResponseReply("", blocks),
+    silent: explicitSilence === true || isNoResponseReply("", blocks),
     blocks: [...products, ...blocks],
     pages: [...pages.values()],
-    files,
+    files: explicitSilence === false ? files : [],
   };
 }

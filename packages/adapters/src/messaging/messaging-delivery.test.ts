@@ -402,6 +402,9 @@ function createPrisma(world: World, jobs: ReturnType<typeof createJobs>) {
       }),
     },
     event: {
+      findFirst: vi.fn(async ({ where }: { where: Where }) =>
+        copy(world.events.findLast((event) => matches(event, where))),
+      ),
       findMany: vi.fn(async ({ where }: { where: Where }) =>
         world.events.filter((event) => matches(event, where)).map(copy),
       ),
@@ -2233,6 +2236,12 @@ describe("deliverRun for team chat", () => {
     input: { kind?: string; status?: string; replies?: Reply[]; messageStatus?: string } = {},
   ) {
     addRun(world, { status: input.status ?? "completed", replies: input.replies ?? [] });
+    world.events.push({
+      id: "completion",
+      type: "run.completed",
+      runId: "run-1",
+      payload: { explicitSilence: false },
+    });
     world.externalMessages.push({
       id: "em-1",
       runId: "run-1",
@@ -2465,19 +2474,22 @@ describe("deliverRun for team chat", () => {
     expect(bodies(t)).toEqual(["Here is the chart.", "file:chart.png"]);
   });
 
-  it("keeps earlier attachments private when the final reply explicitly requests silence", async () => {
-    const t = setup();
-    teamChatRun(t.world, {
-      kind: "ambient",
-      replies: [
-        { id: "m-1", blocks: [{ kind: "file", artifactId: "art-1", name: "draft.pdf" }] },
-        text("m-2", "NO_RESPONSE"),
-      ],
-    });
-    await t.delivery.deliverRun("run-1");
-    expect(t.world.outbound).toEqual([]);
-    expect(t.world.externalMessages[0]!.status).toBe("delivered");
-  });
+  it.each([{ explicitSilence: true }, {}])(
+    "keeps attachments private for silent or legacy completions %j",
+    async (payload) => {
+      const t = setup();
+      teamChatRun(t.world, {
+        kind: "ambient",
+        replies: [
+          { id: "m-1", blocks: [{ kind: "file", artifactId: "art-1", name: "draft.pdf" }] },
+        ],
+      });
+      t.world.events[0]!.payload = payload;
+      await t.delivery.deliverRun("run-1");
+      expect(t.world.outbound).toEqual([]);
+      expect(t.world.externalMessages[0]!.status).toBe("delivered");
+    },
+  );
 
   it("keeps a file from another Space out of the thread", async () => {
     const t = setup();
@@ -2764,6 +2776,12 @@ describe("delegated team-chat replies", () => {
         { id: "c-file", blocks: [{ kind: "file", artifactId: "art-1", name: "flights.csv" }] },
         text("c-msg", "Helper found three flights."),
       ],
+    });
+    t.world.events.push({
+      id: "completion",
+      type: "run.completed",
+      runId: "run-c",
+      payload: { explicitSilence: false },
     });
     t.world.externalMessages[0]!.externalConversation.provider = "slack";
     await t.delivery.deliverRun("run-c");

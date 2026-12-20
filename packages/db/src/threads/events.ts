@@ -205,6 +205,8 @@ export type FinalizeRunInput = FinalizeRunBase &
         /** Steps may carry their tool and kept calls; they are stored apart from the blocks. */
         blocks: MessageBlock[];
         markUnread?: boolean;
+        /** Only an explicit false permits team-chat files. Older completions lack this decision. */
+        explicitSilence?: boolean;
         routineScript?: string;
         routineItemNotes?: readonly RoutineItemNote[];
         /** The runtime's record of the turn as sent, kept with the reply's tool history. */
@@ -968,14 +970,12 @@ async function finalizeRunOnce(
     if (itemScope && routineItems)
       await finalizeRoutineItems(tx, itemScope, routineItems, replyBlocks, now);
     const lastEvent = await appendEventInTransaction(tx, {
-      spaceId: input.spaceId,
-      threadId: input.threadId,
-      botId: input.botId,
+      ...scope,
       type: input.outcome === "completed" ? "run.completed" : "run.failed",
       runId: input.runId,
       payload:
         input.outcome === "completed"
-          ? {}
+          ? { explicitSilence: input.explicitSilence }
           : { error: input.error, ...(retryable ? { retryable: true } : {}) },
     });
     await tx.event.deleteMany({
