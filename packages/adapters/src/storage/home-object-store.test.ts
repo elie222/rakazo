@@ -1,4 +1,4 @@
-import { randomBytes } from "node:crypto";
+import { createHash, randomBytes } from "node:crypto";
 import {
   chmod,
   mkdir,
@@ -272,6 +272,26 @@ async function exported(store: LocalAgentHomeStore, homeKey: string) {
 }
 
 describe("ObjectAgentHomeStore", () => {
+  it("limits incremental saves to enrolled homes and keeps the pilot readable after rollback", async () => {
+    const { root, storage, records, otherHost, store } = await setup(["bot-1", "bot-2"]);
+    const digest = createHash("sha256").update("bot-1").digest("hex");
+    const pilot = new ObjectAgentHomeStore(
+      root,
+      storage,
+      records,
+      undefined,
+      undefined,
+      true,
+      `sha256:${digest}`,
+    );
+    const dir = await staged({ marker: "pilot" });
+    expect(await pilot.commit("bot-2", dir, context)).not.toContain("-b1-");
+    expect(await pilot.commit("bot-1", dir, context)).toContain("-b1-");
+    expect((await exported(await otherHost(), "bot-1")).marker).toBe("pilot");
+    await writeFile(path.join(dir, "marker"), "rollback");
+    expect(await store.commit("bot-1", dir, context)).not.toContain("-b1-");
+    expect((await exported(await otherHost(), "bot-1")).marker).toBe("rollback");
+  });
   it("reuses encrypted payloads across remote saves and restores after pruning and sweep", async ({
     onTestFinished,
   }) => {
@@ -288,7 +308,7 @@ describe("ObjectAgentHomeStore", () => {
       undefined,
       undefined,
       true,
-      true,
+      "true",
     );
     const dir = await staged({ marker: "a" });
     await store.commit("bot-1", dir, context);
@@ -339,7 +359,7 @@ describe("ObjectAgentHomeStore", () => {
       undefined,
       undefined,
       true,
-      true,
+      "true",
     );
     const dir = await staged({ marker: "a", payload: "p".repeat(2 * 1024 ** 2) });
     const previous = await writer.commit("bot-1", dir, context);

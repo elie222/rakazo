@@ -8,6 +8,14 @@ import { HomeArchiveError, READ_CHUNK } from "./home-archive.js";
 import { compressHome, decodeHome } from "./home-blocks.js";
 import type { StoredHome } from "./home-records.js";
 
+/** Restrict new-format writes to one workspace during a pilot. Readers always support both formats. */
+export function incrementalHomes(setting: string | undefined) {
+  if (setting === "true") return () => true;
+  if (!setting || !/^sha256:[0-9a-f]{64}$/.test(setting)) return () => false;
+  return (homeKey: string) =>
+    setting === `sha256:${createHash("sha256").update(homeKey).digest("hex")}`;
+}
+
 // Each revision depends only on its own parts and one daily baseline. No chains.
 // The sweep can protect both owners from revision names without decrypting homes.
 export function blockOwners(revision: string) {
