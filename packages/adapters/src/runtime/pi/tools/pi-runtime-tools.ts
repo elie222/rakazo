@@ -624,6 +624,8 @@ function toAgentTool(
               };
             })();
             const reported = markSoftFailure(result as AgentToolResult<unknown>);
+            // The sandbox needs intact data without model-facing budget warnings.
+            if (host.scriptExecution) return reported;
             const finished = keepToolResultWhole(tool.name, args)
               ? reported
               : boundAgentToolResult(reported);

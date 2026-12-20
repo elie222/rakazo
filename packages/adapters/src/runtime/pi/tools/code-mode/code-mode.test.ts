@@ -41,6 +41,19 @@ function script(host: ToolHost) {
   return mailTools(host).find((tool) => tool.name === "code_mode");
 }
 
+it("keeps nested pages intact even near the tool budget without exposing them to the model", async () => {
+  const page = { body: "x".repeat(45_000), cursor: "next" };
+  const host = hostFor(async () => page);
+  const inbox = mailTools(host).find((tool) => tool.name === "inbox")!;
+  host.toolCallBudget.limit = 5;
+  host.scriptExecution = { id: "script", completed: [] };
+  const nested = await inbox.execute("page", {});
+  expect(nested.content).toEqual([{ type: "text", text: JSON.stringify(page) }]);
+  host.scriptExecution = undefined;
+  const direct = await inbox.execute("direct", {});
+  expect(JSON.stringify(direct.content)).not.toContain(page.body);
+});
+
 describe.runIf(Boolean(codeModeRuntime("bot")))("isolated code mode", () => {
   it("runs a saved inbox script before the next model choice with fresh data and matching scope", async () => {
     const run = {
@@ -373,9 +386,9 @@ describe.runIf(Boolean(codeModeRuntime("bot")))("isolated code mode", () => {
     expect(execute).toHaveBeenCalledTimes(1);
   });
   it.each(["JSON", "text"] as const)(
-    "stops before a write can use a clipped %s result",
+    "stops before a write can use a %s result exceeding the sandbox limit",
     async (kind) => {
-      const large = "x".repeat(45_000);
+      const large = "x".repeat(270_000);
       const execute = vi.fn(async () => {
         if (kind === "JSON") return { subject: large };
         return internalAgentToolResult({
