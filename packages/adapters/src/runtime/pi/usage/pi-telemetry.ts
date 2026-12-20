@@ -1,7 +1,7 @@
 import { AsyncLocalStorage } from "node:async_hooks";
 import type { SpanAttributes, TelemetryContext, TelemetrySpan } from "@earendil-works/pi-telemetry";
 import type { AgentRunRequest } from "@rakazo/adapter-kit";
-import { redactSecrets } from "@rakazo/core";
+import { REDACTED_MARKER, redactSecrets } from "@rakazo/core";
 
 const current = new AsyncLocalStorage<{
   span: TelemetryContext;
@@ -100,18 +100,19 @@ export function recordPiTelemetryContent(
 function redactContent(json: string, runSecrets: readonly string[]): string {
   // Tool text can itself contain JSON, even after decoding the outer span payload.
   const secrets = runSecrets.flatMap((secret) => [secret, JSON.stringify(secret).slice(1, -1)]);
+
   function redactText(text: string): string {
-    // Tool results can wrap other JSON results. Decode each layer before matching,
-    // but keep matching literal and escaped secrets in ordinary or truncated text.
-    if (text.includes("\\") && /^\s*["{[]/.test(text)) {
-      try {
-        const nested: unknown = JSON.parse(text, revive);
-        text = JSON.stringify(nested);
-      } catch (error) {
-        if (!(error instanceof SyntaxError)) throw error;
-      }
+    // A credential can itself be JSON. Match it before parsing changes its formatting.
+    const clean = redactSecrets(text, secrets);
+    if (!clean.includes("\\") || !/^\s*["{[]/.test(clean)) return clean;
+    try {
+      // Tool results can wrap other JSON results, each with its own escaping.
+      return redactSecrets(JSON.stringify(JSON.parse(clean, revive)), secrets);
+    } catch (error) {
+      if (!(error instanceof SyntaxError)) throw error;
+      // Truncation or replacing a numeric code can leave deeper escapes unreadable.
+      return REDACTED_MARKER;
     }
-    return redactSecrets(text, secrets);
   }
 
   function revive(_key: string, value: unknown): unknown {

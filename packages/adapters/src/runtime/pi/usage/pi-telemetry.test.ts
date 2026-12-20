@@ -177,13 +177,16 @@ describe("Pi OpenTelemetry", () => {
       token = secret;
     }
     const result = new Result();
-    const secrets = [secret];
+    const credential = JSON.stringify({ token: "fixture\ncredential" }, null, 2);
+    const secrets = [secret, credential];
     await withPiTelemetry({ ...ids, secrets }, async (span) => {
       secrets.push("123456");
       recordPiTelemetryContent(span, "pi.agent.tool.result", {
         [secret]: [result, result],
         text: JSON.stringify(result),
         nested: JSON.stringify({ body: JSON.stringify(result) }),
+        credentials: JSON.stringify({ [credential]: credential }),
+        mixed: JSON.stringify({ code: 123456, body: JSON.stringify(result) }),
         custom: { toJSON: () => ({ code: 123456, count: 2 }) },
       });
     });
@@ -193,6 +196,8 @@ describe("Pi OpenTelemetry", () => {
       "[redacted]": [{ token: "[redacted]" }, { token: "[redacted]" }],
       text: JSON.stringify({ token: "[redacted]" }),
       nested: JSON.stringify({ body: JSON.stringify({ token: "[redacted]" }) }),
+      credentials: JSON.stringify({ "[redacted]": "[redacted]" }),
+      mixed: "[redacted]",
       custom: { code: "[redacted]", count: 2 },
     });
   });
