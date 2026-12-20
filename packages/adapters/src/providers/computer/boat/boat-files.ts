@@ -25,6 +25,7 @@ import {
   ARCHIVE_TOLERATED_ERRORS,
   FIND_ENTRY_FORMAT,
   grepLineEndings,
+  onlyArchiveErrors,
   parseFindEntries,
   VANISHED_ENTRY_ERROR,
 } from "../../../computers/sandbox/workspace-shell.js";
@@ -131,6 +132,8 @@ export class BoatFiles {
     let archivedAt: number | undefined;
     let completed = false;
     let archiveBytes: number | undefined;
+    let guestAvailableBytes: number | undefined;
+    let selectedBytes: number | undefined;
     try {
       const result = await this.commands.runCommand(
         sandbox,
@@ -155,6 +158,11 @@ export class BoatFiles {
       }
       if (result.exitCode !== 0 || result.timedOut) {
         if (plan?.candidates.size && result.exitCode === 86) throw new ExportCacheMiss();
+        const space = /^RKZSPACE (\d{1,15}) (\d{1,15})$/m.exec(result.stderr);
+        if (space) {
+          guestAvailableBytes = Number(space[1]);
+          selectedBytes = Number(space[2]);
+        }
         const failure = new Error(`could not archive Boat workspace (${commandStatus(result)})`);
         const reason = result.timedOut
           ? "timed_out"
@@ -186,6 +194,8 @@ export class BoatFiles {
         "sandbox.id": id,
         completed,
         archiveBytes,
+        guestAvailableBytes,
+        selectedBytes,
         reusedBytes: plan?.reusedBytes,
         archiveMs: Math.round((archivedAt ?? finished) - started),
         downloadAndStageMs:
@@ -798,7 +808,8 @@ export function archiveBoatWorkspaceCommand(
   const { limits, workspace = BOAT_WORKSPACE } = options;
   const plan = limits && WorkspaceExport.plans.get(limits);
   // Boat has always accepted a file that shrank mid-archive.
-  const tolerated = grepLineEndings([...ARCHIVE_TOLERATED_ERRORS, "padding with zeros"]);
+  const allowed = [...ARCHIVE_TOLERATED_ERRORS, "padding with zeros"];
+
   const cleanup =
     'rm -f -- "$archive.list" "$archive.list.delta" "$archive.sizes" "$archive.errors"';
   return [
@@ -826,12 +837,14 @@ export function archiveBoatWorkspaceCommand(
         ]
       : []),
     ...(plan?.candidates.size ? [`${filterExport(plan)} || { ${cleanup}; exit 86; }`] : []),
+    'available=$(df -B1 --output=avail /tmp 2>/dev/null | tail -1 | tr -d " ")',
     `tar --create ${workspaceTarOptions.join(" ")} --null --no-recursion --files-from="$archive.list" --use-compress-program="gzip -1" --file="$archive" 2> "$archive.errors"`,
     "status=$?",
     'if [ "$status" -eq 1 ]; then status=0;',
-    `elif [ "$status" -eq 2 ] && ! grep -qv ${tolerated} "$archive.errors"; then status=0;`,
-    `elif grep -q 'Permission denied$' "$archive.errors"; then status=${BOAT_LISTING_UNREADABLE}; fi`,
-    'if [ "$status" -ne 0 ]; then cat "$archive.errors" >&2; fi',
+    `elif [ "$status" -eq 2 ] && ${onlyArchiveErrors("errors", allowed)}; then status=0;`,
+    "fi",
+    `if [ "$status" -ne 0 ] && grep -q 'Permission denied$' "$archive.errors"; then status=${BOAT_LISTING_UNREADABLE}; fi`,
+    'if [ "$status" -ne 0 ]; then echo "RKZSPACE $available $bytes" >&2; cat "$archive.errors" >&2; fi',
     cleanup,
     'exit "$status"',
   ].join("\n");

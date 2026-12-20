@@ -141,6 +141,18 @@ describe.skipIf(!gnuTools)("Boat workspace archive script", () => {
     expect(await read(archive)).toEqual([]);
   });
 
+  it("rejects a fatal tar exit when the disk could not record diagnostics", async () => {
+    const { dir, home, put, archive } = await workspace();
+    await put("notes", "abc");
+    await writeFile(path.join(dir, "tar"), "#!/bin/sh\nexit 2\n", { mode: 0o755 });
+    const result = archiveScript(home, archive, {
+      tarWrapper: dir,
+      limits: { maxFiles: 1, maxBytes: 3 },
+    });
+    expect(result.status).toBe(2);
+    expect(result.stderr).toMatch(/^RKZSPACE \d+ 3$/m);
+  });
+
   it("keeps the rest of the workspace when a file vanishes before tar reads it", async () => {
     const { dir, home, put, archive } = await workspace();
     await put("kept.txt", "kept");
