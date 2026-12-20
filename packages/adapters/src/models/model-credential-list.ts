@@ -93,7 +93,7 @@ export async function listModelCredentials(
     const display =
       runsMain &&
       own.defaultModel &&
-      (source?.kind === "openai_compatible" || source?.kind === "cli") &&
+      (source?.kind === "openai_compatible" || (source?.kind === "cli" && !source.profileId)) &&
       source.enabledModelIds &&
       !source.enabledModelIds.includes(own.defaultModel)
         ? { ...source, enabledModelIds: [...source.enabledModelIds, own.defaultModel] }
