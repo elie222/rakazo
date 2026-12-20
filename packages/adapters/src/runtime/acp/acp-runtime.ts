@@ -416,6 +416,7 @@ async function runAcpTurn(
     const mcpServers = toolServer ? [toolServer.entry] : [];
 
     const launch = await descriptor.launch({
+      cwd,
       files,
       instructions: request.instructions || fallbackSystemPrompt(false),
       toolServer: ACP_TOOL_SERVER,

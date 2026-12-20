@@ -745,6 +745,7 @@ it.skipIf(process.platform !== "linux")(
         await rename(root, join(work, "mounted"));
         await mkdir(root, { mode: 0o700 });
         const { env } = await agent.launch({
+          cwd: work,
           files: work,
           instructions: "",
           toolServer: "",

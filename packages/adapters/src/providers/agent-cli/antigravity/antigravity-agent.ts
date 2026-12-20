@@ -1,3 +1,5 @@
+import { randomUUID } from "node:crypto";
+import { mkdir, rename, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { privateProfile } from "../../../cli-models/cli-process.js";
 import { ownerCliEnvironment } from "../../../cli-models/owner-cli-profile.js";
@@ -29,19 +31,18 @@ export const antigravityAgent: AcpAgentDescriptor = {
     return {
       ...antigravityAgent,
       signIn: "Connect your account in model settings.",
-      async launch({ env }) {
+      async launch({ cwd, env }) {
         return {
-          args: ["acp", "--gemini-dir", join(home, ".gemini"), "--process-per-session"],
+          args: await launchArgs(cwd, join(home, ".gemini")),
           env: ownerCliEnvironment(home, withCliPath(env)),
         };
       },
     };
   },
-  async launch({ env }) {
+  async launch({ cwd, env }) {
     const profile = await privateProfile(PROFILE_DIRECTORY, "Antigravity");
-    // The CLI advertises HTTP MCP support only with a process per session.
     return {
-      args: ["acp", "--gemini-dir", profile, "--process-per-session"],
+      args: await launchArgs(cwd, profile),
       env: withCliPath(env),
     };
   },
@@ -66,3 +67,17 @@ export const antigravityAgent: AcpAgentDescriptor = {
     return name?.replace(/^mcp_/, "");
   },
 };
+
+async function launchArgs(cwd: string, profile: string) {
+  // Antigravity 1.6.1 still runs native tools with enabledTools: [] alone.
+  // Publish the workspace agent atomically because parallel turns share this directory.
+  const agents = join(cwd, ".agents", "agents");
+  await mkdir(agents, { recursive: true, mode: 0o700 });
+  const temporary = join(agents, randomUUID());
+  await writeFile(temporary, "---\nname: rakazo\ndescription: Rakazo\ntools: []\n---\n", {
+    mode: 0o600,
+  });
+  await rename(temporary, join(agents, "rakazo.md"));
+  // The CLI advertises HTTP MCP support only with a process per session.
+  return ["acp", "--gemini-dir", profile, "--process-per-session", "--agent", "rakazo"];
+}
