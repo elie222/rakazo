@@ -1,3 +1,4 @@
+import { ROUTINE_NAME_MAX_LENGTH } from "@rakazo/contracts";
 import { describe, expect, it } from "vitest";
 import { fitRoutineList, readRoutine } from "./routine-list-view.js";
 
@@ -13,6 +14,15 @@ const routine = (routineId: string, prompt: string) => ({
 });
 
 describe("a routine list too long for one result", () => {
+  it("keeps a whole character at the end of shortened routine names", () => {
+    const prefix = "a".repeat(ROUTINE_NAME_MAX_LENGTH - 1);
+    const routines = Array.from({ length: 60 }, (_, index) => ({
+      ...routine(String(index), longPrompt),
+      name: `${prefix}😀`,
+    }));
+    expect(fitRoutineList({ routines }).routines[0]?.name).toBe(prefix);
+  });
+
   it("previews each long prompt with its length and says how to read one", () => {
     const short = routine("short", "Say hi.");
     const listed = fitRoutineList({ routines: [routine("long", longPrompt), short] });

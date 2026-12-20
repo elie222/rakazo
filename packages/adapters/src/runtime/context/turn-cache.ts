@@ -32,7 +32,9 @@ export const TurnCacheSchema = z.object({
 });
 export type TurnCache = z.infer<typeof TurnCacheSchema>;
 export const turnCache = Symbol("turnCache");
-type CachedReply = Message & { [turnCache]?: TurnCache };
+export const turnCacheMiss = Symbol("turnCacheMiss");
+export type TurnCacheMiss = "unreadable" | "tool-unavailable" | "history-gap" | "not-stored";
+type CachedReply = Message & { [turnCache]?: TurnCache; [turnCacheMiss]?: TurnCacheMiss };
 
 function digest(value: unknown) {
   return createHash("sha256").update(JSON.stringify(value)).digest("hex");
@@ -93,6 +95,7 @@ export interface TurnDiagnostic {
     | "stale"
     | "matched"
     | "retained";
+  hintMiss?: TurnCacheMiss;
   ageMs?: number;
   previousInputTokens?: number;
   routeChanged?: boolean;
@@ -205,11 +208,13 @@ export function warmHistory(
   if (strategy !== "retrieval" && strategy !== "cache-aware") return { reason: "strategy" };
   const config = request.model;
   const end = ctx.messages.findLastIndex((message) => message.role === "assistant");
-  const prior = (ctx.messages[end] as CachedReply | undefined)?.[turnCache];
-  if (!prior) return { reason: end < 0 ? "no-assistant" : "no-hint" };
+  const reply = ctx.messages[end] as CachedReply | undefined;
+  if (!reply) return { reason: "no-assistant" };
+  const prior = reply[turnCache];
+  if (!prior) return { reason: "no-hint", hintMiss: reply[turnCacheMiss] };
   if (built.cacheRequest.startedAt === undefined) return { reason: "no-clock" };
   const age = built.cacheRequest.startedAt - prior.startedAt;
-  // For unknown protocols only a measured read creates a hint. Limit speculation to
+  // For unknown protocols only a measured read or write creates a hint. Limit speculation to
   // a short follow-up, without advertising a provider retention guarantee.
   const retention = turnRetentionMs(model, config.cacheCapabilities) ?? 300_000;
   const stats = { ageMs: age, previousInputTokens: prior.diagnostics?.inputTokens };

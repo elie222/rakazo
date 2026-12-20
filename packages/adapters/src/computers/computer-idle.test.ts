@@ -13,6 +13,7 @@ import {
   SandboxDiskTooLargeError,
   SandboxProviderAccountError,
   SandboxRateLimitError,
+  SandboxSnapshotPendingError,
   SandboxUnavailableError,
   SandboxUnresponsiveError,
   WorkspaceSaveFailedError,
@@ -1370,6 +1371,15 @@ describe("maximum active lifetime", () => {
     );
   });
 
+  it("defers an active provider snapshot without forcing a stop past the billing limit", async () => {
+    const harness = idleHarness({ billsWhileRunning: true, runningSince: longAgo });
+    harness.sandbox.stop.mockRejectedValueOnce(new SandboxSnapshotPendingError());
+    await sleepComputerIfIdle(harness.deps, harness.computer.id);
+    expect(harness.sandbox.stop).toHaveBeenCalledOnce();
+    expect(harness.computer.state).toBe("running");
+    expect(harness.jobs.enqueue).toHaveBeenCalledOnce();
+  });
+
   it("forces a refused stop past the limit", async () => {
     const harness = idleHarness({ billsWhileRunning: true, runningSince: longAgo });
     harness.sandbox.stop.mockRejectedValueOnce(
@@ -2489,7 +2499,7 @@ function idleHarness(
     },
     computer: {
       findFirst: vi.fn(async () => ({
-        state: "running",
+        ...computer,
         restorePending: false,
         screenGeneration: 0,
       })),

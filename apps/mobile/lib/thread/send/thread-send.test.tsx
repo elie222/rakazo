@@ -69,6 +69,7 @@ async function chat(
   messages: object[],
   shown: { botId: string; threadId: string } | object = {},
   onScreen?: string,
+  sideThreadId?: string,
 ) {
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
   const payloads: unknown[] = [];
@@ -86,6 +87,7 @@ async function chat(
   };
   function Harness() {
     sender = useThreadSend({
+      sideThreadId,
       botId: "bot-1",
       readOnly: false,
       threadKey: "bot-1",
@@ -315,6 +317,21 @@ it("does not confirm a card answer accepted after navigation leaves the mounted 
   }
 });
 
+it("targets a saved running helper from the ordinary Reply action", async () => {
+  const helper = {
+    id: "card",
+    role: "bot",
+    blocks: [
+      { kind: "subagent", agentId: "a", name: "Scout", task: "Find venues", status: "running" },
+    ],
+  };
+  const view = await chat([helper]);
+  await act(async () => view.sender().replyToMessage(helper as never));
+  await act(async () => view.sender().composerRef.current?.addReply("For twelve"));
+  expect(await view.sent()).toMatchObject({ replyToMessageId: "card", helperReply: true });
+  await act(async () => view.root.unmount());
+});
+
 it("sends a page's reply about that page: its card here, else a link, over an earlier pick", async () => {
   // Two pages in the chat; the older one's reply answers its own card, not the newest page.
   const twoPages = await chat([card("m1", "p-old"), card("m2", "p-new"), said("m3", "hi")]);
@@ -338,7 +355,7 @@ it("sends a page's reply about that page: its card here, else a link, over an ea
   await act(async () => noCard.sender().replyToMessage(said("m3", "hi") as never));
   await noCard.tapOnPage("p-old", "Q3 [draft]", "Use option B");
   const linked = await noCard.sent();
-  expect(linked).toMatchObject({ text: "[Q3 \\[draft\\]](page:p-old)\nUse option B" });
+  expect(linked).toMatchObject({ text: "> [Q3 \\[draft\\]](page:p-old)\n\nUse option B" });
   expect([linked?.replyToMessageId, linked?.fromPage]).toEqual([undefined, undefined]);
 
   // Once sent, the next message is the user's own again.
@@ -442,6 +459,22 @@ it("refuses text over the message limit with an alert and keeps the draft", asyn
     view.sender().composerRef.current?.addReply("a".repeat(THREAD_MESSAGE_TEXT_MAX_LENGTH));
     expect(await view.sent()).toMatchObject({ text: "a".repeat(THREAD_MESSAGE_TEXT_MAX_LENGTH) });
     expect(Alert.alert).toHaveBeenCalledTimes(1);
+  } finally {
+    await act(async () => view.root.unmount());
+  }
+});
+
+it("keeps a side chat follow-up in its own outbox and thread", async () => {
+  const view = await chat([], { botId: "bot-1", threadId: "side" }, "side", "side");
+  try {
+    view.sender().composerRef.current!.addReply("What about tomorrow?");
+    expect(await view.sent()).toMatchObject({
+      botId: "bot-1",
+      sideThreadId: "side",
+      expectedThreadId: "side",
+      text: "What about tomorrow?",
+    });
+    expect(view.payloads[0]).toMatchObject({ originThreadKey: "side" });
   } finally {
     await act(async () => view.root.unmount());
   }

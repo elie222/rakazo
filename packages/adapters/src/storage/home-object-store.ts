@@ -5,14 +5,12 @@ import path from "node:path";
 import type {
   AdapterContext,
   AgentHomeStore,
-  HomeExportOptions,
   ObjectStorage,
-  PortableFile,
   WorkspaceExportLimits,
 } from "@rakazo/adapter-kit";
 import { WorkspaceTooLargeError } from "@rakazo/adapter-kit";
 import { retry, settleWithTimeout } from "@rakazo/core";
-import { ContentDecryptionError, LeaseLostError, openArtifact, sealArtifact } from "@rakazo/db";
+import { LeaseLostError } from "@rakazo/db";
 import { bestEffort, getLogger } from "@rakazo/logging";
 import { sandboxKindCapabilities } from "../computers/sandbox/sandbox-kind-capabilities.js";
 import { LocalAgentHomeStore, newRevision } from "./home.js";
@@ -26,7 +24,13 @@ import {
 } from "./home-archive.js";
 import type { HomeCacheOptions, HomeCacheState } from "./home-cache-lock.js";
 import { canDetachHome, sameComputer, withHomeEvictionLock } from "./home-cache-lock.js";
-import { HOMES_PREFIX, objectKey, sealedId } from "./home-object.js";
+import {
+  downloadHome,
+  HOMES_PREFIX,
+  objectKey,
+  reuseCheckpoint,
+  sealedHome,
+} from "./home-object.js";
 import type { AgentHomeRecords, MountedHomeCheckpoint, StoredHome } from "./home-records.js";
 import { RemoteDiskAgentHomeStore } from "./home-remote-disk.js";
 import type { HomeVersion } from "./home-versions.js";
@@ -36,6 +40,7 @@ import {
   HomeVersionNotFoundError,
   proposalSuperseded,
 } from "./home-versions.js";
+import { stagingPeers } from "./workspace-staging.js";
 
 // Bot and profile deletion run back to back. Bound the index to one immutable
 // archive and fall back to scanning if a team has too many entries.
@@ -107,6 +112,7 @@ export class ObjectAgentHomeStore extends LocalAgentHomeStore {
     private readonly records: AgentHomeRecords,
     private readonly limits: HomeArchiveLimits = DEFAULT_HOME_ARCHIVE_LIMITS,
     saveLimits?: WorkspaceExportLimits,
+    private readonly compress = false,
   ) {
     super(root, saveLimits);
   }
@@ -124,17 +130,12 @@ export class ObjectAgentHomeStore extends LocalAgentHomeStore {
     return this.reading(botId, () => super.checkout(botId, dest, context));
   }
 
-  override async *exportHome(
-    botId: string,
-    context: AdapterContext,
-    options?: HomeExportOptions,
-  ): AsyncGenerator<PortableFile> {
-    context.signal.throwIfAborted();
+  override async *exportRoot(botId: string, signal: AbortSignal) {
+    signal.throwIfAborted();
     const done = this.startReading(botId);
     try {
-      await this.hydrate(botId, { signal: context.signal });
-      context.signal.throwIfAborted();
-      yield* super.exportHome(botId, context, options);
+      await this.hydrate(botId, { signal });
+      yield* super.exportRoot(botId, signal);
     } finally {
       done();
     }
@@ -238,7 +239,7 @@ export class ObjectAgentHomeStore extends LocalAgentHomeStore {
         const index = teamEntries(key);
         const wanted = new Set(targets);
         present = false;
-        await checkHomeArchive(this.download(home, stored), this.limits, (entry) => {
+        await checkHomeArchive(downloadHome(this.storage, home, stored), this.limits, (entry) => {
           index.record(entry);
           if (wanted.has(entry)) present = true;
         });
@@ -298,10 +299,10 @@ export class ObjectAgentHomeStore extends LocalAgentHomeStore {
    * Saves a remote computer's exported files from `src` without copying them into the cache.
    * A cached copy this makes stale is downloaded again when next read, and removed once idle.
    */
-  override async commit(botId: string, src: string, _context: AdapterContext): Promise<string> {
+  override async commit(botId: string, src: string, context: AdapterContext): Promise<string> {
     return this.withBotWrite(
       botId,
-      async () => (await this.upload(botId, { source: src })).revision,
+      async () => (await this.upload(botId, { source: src, signal: context.signal })).revision,
     );
   }
 
@@ -507,12 +508,18 @@ export class ObjectAgentHomeStore extends LocalAgentHomeStore {
           await this.replaceHome(
             botId,
             async (staging) => {
-              await unpackHome(
-                this.download(stored, revision, signal),
-                staging,
-                this.limits,
-                signal,
-              );
+              const claim = await this.createStaging();
+              try {
+                await unpackHome(
+                  downloadHome(this.storage, stored, revision, signal),
+                  staging,
+                  this.limits,
+                  signal,
+                  stagingPeers(claim.path),
+                );
+              } finally {
+                await claim.remove();
+              }
               signal?.throwIfAborted();
             },
             (install) =>
@@ -734,28 +741,53 @@ export class ObjectAgentHomeStore extends LocalAgentHomeStore {
     const signal = options.checkpoint?.lease.signal ?? options.signal;
     const discard = () => this.storage.delete([key]).catch(() => undefined);
     signal?.throwIfAborted();
-    await this.storage.put(
-      key,
-      sealArtifact(
-        stored.key,
-        sealedId(stored.storageId, revision),
-        hashHomeArchive(packHome(home, this.limits, this.saveLimits, index.record), digest, signal),
-      ),
+    if (
+      this.compress &&
+      options.source &&
+      base &&
+      (await reuseCheckpoint(
+        this.records,
+        botId,
+        stored,
+        packHome(home, this.limits, this.saveLimits),
+        downloadHome(this.storage, stored, base, signal),
+        signal,
+      ))
+    ) {
+      await bestEffort("home version pruning", this.pruneVersions(botId, stored.storageId));
+      return { revision: base };
+    }
+    const { archive, object } = sealedHome(
+      stored,
+      revision,
+      hashHomeArchive(packHome(home, this.limits, this.saveLimits, index.record), digest, signal),
+      this.compress,
     );
+    const started = performance.now();
+    await this.storage.put(key, object.stream);
+    const uploaded = performance.now();
     if (signal?.aborted) {
       await discard();
       signal.throwIfAborted();
     }
     const expected = digest.digest("hex");
-    if (options.verify) {
+    if (options.verify || this.compress) {
       try {
-        if ((await this.archiveDigest(stored, revision)) !== expected)
+        if ((await this.archiveDigest(stored, revision, signal)) !== expected)
           throw new Error("Stored home does not match what was uploaded");
       } catch (error) {
         await discard();
         throw error;
       }
     }
+    getLogger().info("home.storage.uploaded", {
+      "home.compression": this.compress ? "zstd" : "none",
+      "home.archive.bytes": archive.bytes(),
+      "home.object.bytes": object.bytes(),
+      "home.upload.ms": Math.round(uploaded - started),
+      "home.verify.ms":
+        options.verify || this.compress ? Math.round(performance.now() - uploaded) : undefined,
+    });
     // Only a confirmed refusal discards the upload. An error may hide a committed update, so
     // that object is left for the sweep, which keeps whatever revision the home points at.
     const advanced = await this.records
@@ -879,23 +911,6 @@ export class ObjectAgentHomeStore extends LocalAgentHomeStore {
     return present;
   }
 
-  /** Decrypted archive bytes of one revision; any tampering fails authentication. */
-  private download(
-    stored: StoredHome,
-    revision: string,
-    signal?: AbortSignal,
-  ): AsyncIterable<Uint8Array> {
-    return openArtifact(
-      async (keyId) => {
-        if (keyId !== stored.key.id)
-          throw new ContentDecryptionError("Stored home belongs to another home");
-        return stored.key;
-      },
-      sealedId(stored.storageId, revision),
-      this.storage.get(objectKey(stored.storageId, revision), signal),
-    );
-  }
-
   /**
    * Deletes objects whose home no longer exists (its computer, bot, space or account was
    * deleted, which also deleted its key), and revisions neither current nor kept as a version
@@ -954,9 +969,12 @@ export class ObjectAgentHomeStore extends LocalAgentHomeStore {
     });
   }
 
-  private async archiveDigest(stored: StoredHome, revision: string) {
+  private async archiveDigest(stored: StoredHome, revision: string, signal?: AbortSignal) {
     const digest = createHash("sha256");
-    await checkHomeArchive(hashHomeArchive(this.download(stored, revision), digest), this.limits);
+    await checkHomeArchive(
+      hashHomeArchive(downloadHome(this.storage, stored, revision, signal), digest, signal),
+      this.limits,
+    );
     return digest.digest("hex");
   }
 }

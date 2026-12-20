@@ -392,6 +392,91 @@ describe("ObjectAgentHomeStore", () => {
     expect(await records.advance("bot-1", stored!.storageId, null, "rev-2")).toBe(false);
   });
 
+  it("restores compressed saves with writing disabled and can return to legacy writes", async () => {
+    const { root, storage, records, otherHost } = await setup();
+    const writer = new ObjectAgentHomeStore(root, storage, records, undefined, undefined, true);
+    const text = "compressible".repeat(200_000);
+    await writer.commit("bot-1", await staged({ "a.txt": text }), context);
+    expect([...storage.objects.values()][0]!.bytes.length).toBeLessThan(10_000);
+    const reader = await otherHost();
+    expect(await reader.readFile("bot-1", "a.txt", context)).toBe(text);
+    await reader.commit("bot-1", await staged({ "a.txt": "legacy" }), context);
+    expect(await writer.readFile("bot-1", "a.txt", context)).toBe("legacy");
+  });
+
+  it("reuses only a readable, byte-identical remote checkpoint", async () => {
+    const { root, storage, records, otherHost } = await setup();
+    const writer = new ObjectAgentHomeStore(root, storage, records, undefined, undefined, true);
+    const save = async (value: string) =>
+      writer.commit("bot-1", await staged({ file: value }), context);
+    const first = await save("same");
+    const put = vi.spyOn(storage, "put");
+    expect(await save("same")).toBe(first);
+    expect(put).not.toHaveBeenCalled();
+    const bytes = [...storage.objects.values()][0]!.bytes;
+    bytes[bytes.length - 1]! ^= 1;
+    const repaired = await save("same");
+    expect(repaired).not.toBe(first);
+    expect(await exported(await otherHost(), "bot-1")).toEqual({ file: "same" });
+    storage.objects.clear();
+    expect(await save("same")).not.toBe(repaired);
+    expect(await exported(await otherHost(), "bot-1")).toEqual({ file: "same" });
+    await save("edit");
+    expect(await exported(await otherHost(), "bot-1")).toEqual({ file: "edit" });
+  });
+
+  it("keeps the first save of a new UTC day even when its contents match an older revision", async () => {
+    const { root, storage, records, versions } = await setup();
+    const writer = new ObjectAgentHomeStore(root, storage, records, undefined, undefined, true);
+    const save = async (value: string) =>
+      writer.commit("bot-1", await staged({ file: value }), context);
+    const old = await save("same");
+    versions[0]!.savedAt = new Date(Date.now() - 8 * 86400000);
+    const today = await save("same");
+    expect(today).not.toBe(old);
+    expect(await save("same")).toBe(today);
+    await save("edit");
+    await save("another");
+    expect(versions.some((v) => v.revision === today)).toBe(true);
+  });
+
+  it("rejects an unchanged checkpoint when another writer advances during verification", async () => {
+    const { root, storage, records, otherHost } = await setup();
+    const writer = new ObjectAgentHomeStore(root, storage, records, undefined, undefined, true);
+    await writer.commit("bot-1", await staged({ file: "old" }), context);
+    const winner = await otherHost();
+    const get = storage.get.bind(storage);
+    let advanced = false;
+    storage.get = async function* (key) {
+      yield* get(key);
+      if (!advanced) {
+        advanced = true;
+        await winner.commit("bot-1", await staged({ file: "new" }), context);
+      }
+    };
+    await expect(writer.commit("bot-1", await staged({ file: "old" }), context)).rejects.toThrow(
+      HomeSaveConflictError,
+    );
+    expect(await exported(await otherHost(), "bot-1")).toEqual({ file: "new" });
+  });
+
+  it("keeps the last good backup when a compressed upload cannot be verified", async () => {
+    const { root, storage, records, store, otherHost } = await setup();
+    await store.commit("bot-1", await staged({ "a.txt": "safe" }), context);
+    const put = storage.put.bind(storage);
+    storage.put = async (...args) => {
+      await put(...args);
+      const { bytes } = storage.objects.get(args[0])!;
+      bytes[bytes.length - 1]! ^= 1;
+    };
+    const writer = new ObjectAgentHomeStore(root, storage, records, undefined, undefined, true);
+    await expect(writer.commit("bot-1", await staged({ "a.txt": "new" }), context)).rejects.toThrow(
+      ContentDecryptionError,
+    );
+    expect(storage.objects.size).toBe(1);
+    expect(await exported(await otherHost(), "bot-1")).toEqual({ "a.txt": "safe" });
+  });
+
   it("restores a home on a host whose cache is empty", async () => {
     const { store, otherHost } = await setup();
     await store.commit("bot-1", await staged({ "a.txt": "one", "dir/b.txt": "two" }), context);

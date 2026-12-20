@@ -17,9 +17,12 @@ import {
   toolNotAvailableNote,
 } from "../context/history-replay.prompt.js";
 import { neutralizeSpeakerLabels } from "../context/history-speakers.js";
-import { turnCache } from "../context/turn-cache.js";
+import type { TurnCacheMiss } from "../context/turn-cache.js";
+import { turnCache, turnCacheMiss } from "../context/turn-cache.js";
 import { readTurnTranscript } from "./pi-runtime-transcript.js";
+import { codeModeTool } from "./tools/code-mode/code-mode.tool-definition.js";
 import { normalizeAgentToolName } from "./tools/pi-runtime-tool-names.js";
+import { isBridgeTarget } from "./tools/pi-runtime-use-tool.js";
 
 export function toPiImages(images: AgentRunRequest["currentTurnImages"]) {
   return (images ?? []).map((image) => ({
@@ -33,7 +36,7 @@ export function toPiImages(images: AgentRunRequest["currentTurnImages"]) {
  * Bump when the shape of replayed history changes (roles, labels, tool steps, images), so runs
  * record which replay format they used. Part of the prompt version.
  */
-export const HISTORY_FORMAT_VERSION = 7;
+export const HISTORY_FORMAT_VERSION = 8;
 
 /**
  * Provider, api and model stamped on replayed own replies. None matches a real model, so Pi
@@ -292,26 +295,42 @@ function storedTurns(
 ) {
   const turns = new Map<number, NonNullable<ReturnType<typeof readTurnTranscript>>>();
   const covered = new Set<number>();
+  const misses = new Map<number, TurnCacheMiss>();
   for (const [index, entry] of prior.entries()) {
     if (entry.role !== "assistant" || entry.speaker || !entry.transcript) continue;
     const turn = readTurnTranscript(entry.transcript);
-    if (!turn) continue;
+    if (!turn) {
+      misses.set(index, "unreadable");
+      continue;
+    }
     // A tool the run no longer offers as it was called replays with a note, from the reply.
     const calls = turn.messages.flatMap((message) =>
       message.role === "assistant"
         ? message.content.flatMap((part) => (part.type === "toolCall" ? [part] : []))
         : [],
     );
-    if (
-      calls.some((call) =>
-        call.name === USE_TOOL
-          ? !offered.has(USE_TOOL) || !deferred.has(String(call.arguments?.name))
-          : !offered.has(call.name),
-      )
-    )
+    const unavailable = calls.some((call) => {
+      if (!offered.has(call.name)) return true;
+      if (call.name !== USE_TOOL) return false;
+      // The bridge can also run a directly listed tool. A catalog hit from a previous run
+      // alone is not proof that the tool is still available.
+      const name = call.arguments.name;
+      return (
+        typeof name !== "string" ||
+        !isBridgeTarget(name) ||
+        name === codeModeTool.name ||
+        (!deferred.has(name) && !offered.has(name))
+      );
+    });
+    if (unavailable) {
+      misses.set(index, "tool-unavailable");
       continue;
+    }
     const first = index - turn.represents.length;
-    if (first < 0) continue;
+    if (first < 0) {
+      misses.set(index, "history-gap");
+      continue;
+    }
     const before = prior.slice(first, index);
     const ids = new Set(turn.represents);
     if (
@@ -319,12 +338,15 @@ function storedTurns(
       !before.every(
         (message, offset) => message.id && ids.has(message.id) && !covered.has(first + offset),
       )
-    )
+    ) {
+      misses.set(index, "history-gap");
       continue;
+    }
+    if (!turn.cache) misses.set(index, "not-stored");
     for (let at = first; at <= index; at += 1) covered.add(at);
     turns.set(index, turn);
   }
-  return { turns, covered };
+  return { turns, covered, misses };
 }
 
 /** What the model reads for a message by someone other than this bot or the human of a direct chat. */
@@ -370,7 +392,9 @@ export function toHistory(
   const stored = storedTurns(prior, offered, deferred);
   return prior.flatMap((m, index): HistoryMessage[] => {
     const created = m.createdAt ? Date.parse(m.createdAt) : Number.NaN;
+    const miss = stored.misses.get(index);
     const common = {
+      ...(miss ? { [turnCacheMiss]: miss } : {}),
       timestamp: Number.isNaN(created) ? 0 : created,
       rakazoHistory: true as const,
       rakazoMessageId: m.id,

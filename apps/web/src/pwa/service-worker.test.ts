@@ -82,6 +82,18 @@ afterEach(() => {
 });
 
 describe("service worker", () => {
+  it.each(["/instance-theme.css", "/assets/app.js"])(
+    "serves %s online when cache storage is unavailable",
+    async (path) => {
+      const sw = setup();
+      sw.scope.caches.open = async () => {
+        throw new Error("Storage unavailable");
+      };
+      network = async () => new Response("online");
+      expect(await (await sw.fetch(path))!.text()).toBe("online");
+    },
+  );
+
   it("never handles live data, auth callbacks or the screen proxy", async () => {
     network = vi.fn(async () => new Response("live"));
     const sw = setup();

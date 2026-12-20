@@ -19,12 +19,16 @@ const SPECIAL_TEACH_KEYS = new Set([
   "ArrowDown",
 ]);
 
+export function isTypedCharacter(key: string): boolean {
+  return [...key].length === 1;
+}
+
 export function teachCaptureKey(
   key: string,
   modifiers?: { metaKey?: boolean; ctrlKey?: boolean; altKey?: boolean },
 ): string | null {
   if (modifiers?.metaKey || modifiers?.ctrlKey || modifiers?.altKey) return null;
-  if (key.length === 1) return key;
+  if (isTypedCharacter(key)) return key;
   return SPECIAL_TEACH_KEYS.has(key) ? key : null;
 }
 
@@ -52,7 +56,7 @@ const X11_KEYSYM_BY_DOM_KEY: Record<string, string> = {
 export function computerInputForDomKey(
   key: string,
 ): { kind: "clipboard"; text: string } | { kind: "key"; key: string } {
-  if (key.length === 1) return { kind: "clipboard", text: key };
+  if (isTypedCharacter(key)) return { kind: "clipboard", text: key };
   return { kind: "key", key: X11_KEYSYM_BY_DOM_KEY[key] ?? key };
 }
 

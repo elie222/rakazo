@@ -194,6 +194,11 @@ Run `pg_dump` as the owner. The app login would only dump rows it is allowed to 
 The API and worker each keep a pool of 8 Postgres connections by default. `DB_POOL_MAX` sets both
 to the same value, so size it for the worker: Graphile Worker needs at least 6, and the worker also
 holds three listening connections and a leadership connection.
+
+Idle pooled connections stay open by default, so a burst of work never waits on new connections.
+`DB_POOL_IDLE_MS` closes a connection after it has been idle that many milliseconds, in the API and
+the worker. Set it (for example `30000`) when many quiet deployments share one Postgres and their
+idle connections count against `max_connections`.
 On migrated databases, billing uses durable seat updates even with in-memory run wakeups.
 With billing enabled, each API reserves one additional connection for the seat worker’s
 listener. When `REALTIME_DATABASE_URL` differs, only that listener uses the separate address.

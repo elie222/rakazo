@@ -31,7 +31,7 @@ name: Compose
     timeout: 3000
 - takeScreenshot: 03-new-group
 - tapOn: "Next"
-- assertVisible: "Skip"
+- assertVisible: "Create without a name"
 - waitForAnimationToEnd:
     timeout: 3000
 - takeScreenshot: 04-new-group-name

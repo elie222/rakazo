@@ -27,6 +27,7 @@ vi.mock("@rakazo/db", async (importOriginal) => ({
 function fixture(tools: ConnectorTool[] = []) {
   return {
     runId: "run-1",
+    run: { botId: "bot" },
     tools: { offered: tools },
     state: {
       effects: {
@@ -65,6 +66,24 @@ function checkpoint(name: string, mode?: "main" | "computer") {
     ],
   });
 }
+it("never redirects a saved code call to a same-named connector after rollout changes", () => {
+  const blob = checkpoint("code_mode");
+  const ctx = fixture([
+    { ...tool("code_mode"), route: { connectorId: "external", toolName: "code_mode" } },
+  ]);
+  vi.stubEnv("CODE_MODE_DENO", "/example/deno");
+  vi.stubEnv("CODE_MODE_BOT_IDS", "bot");
+  try {
+    expect(restoreTurnCheckpointEffects(ctx, blob, model)).toBe(blob);
+    vi.stubEnv("CODE_MODE_BOT_IDS", "other");
+    expect(restoreTurnCheckpointEffects(ctx, blob, model)).toBeUndefined();
+    vi.stubEnv("CODE_MODE_DENO", "");
+    expect(restoreTurnCheckpointEffects(ctx, blob, model)).toBeUndefined();
+  } finally {
+    vi.unstubAllEnvs();
+  }
+});
+
 it.each([
   ["main", "enter_computer_mode"],
   ["computer", "leave_computer_mode"],
@@ -105,7 +124,9 @@ it.each(["enter_computer_mode", "leave_computer_mode", "leave.computer.mode"])(
 );
 it("keeps canonical wire names and saved effect occurrences unchanged", () => {
   const tools = [tool("destination.write"), tool("destination_write")];
-  const named = namedAgentTools(tools).find((entry) => entry.tool.name === "destination.write")!;
+  const named = namedAgentTools(tools, [], "bot").find(
+    (entry) => entry.tool.name === "destination.write",
+  )!;
   const ctx = fixture(tools);
   const saved = JSON.parse(checkpoint(named.name, "computer"));
   const executionId = JSON.stringify(["pi-tool", "main", "pending"]);

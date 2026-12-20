@@ -702,6 +702,37 @@ A missing key disables computers without preventing startup. A present but inval
 a missing template, or a quota failure surfaces when a computer starts; an authentication
 or network error does not authorize replacing an existing computer.
 
+### Restoring a Boat workspace
+
+When the saved workspace is newer than the Boat snapshot, Rakazo restores the saved files.
+A verified, cleanly stopped disk can supply unchanged files after their paths and contents
+match. Failed or forced snapshots are skipped in favor of a fresh machine.
+Local and object-backed saves transfer as independently compressed parts. The guest
+checks a staged copy before swapping it into place. Leave room on the guest for the
+compressed parts and the restored files alongside any existing workspace.
+
+After a failed restore, automatic starts pause for 15 minutes, then six hours on
+repeated failures. A successful start clears the delay. Check the logs for
+`sandbox.restore_source`, `computer.restore_part_retry`, `computer.restore_progress`,
+`computer.restore_verified` and `computer.restore_backoff`. The last event gives
+the earliest next attempt. Preserve the saved workspace while investigating.
+
+Use disposable dev sandboxes for temporary checkouts and build output. Files left
+on the persistent computer, including runtime archives, can increase restore time.
+
+To test full and incremental restore, stop and resume on the same disk, and
+verify a new checkpoint outside CI, supply a development
+`BOAT_API_KEY` and run the following command. This creates a billable test machine
+and deletes it afterward. Add `--large` to generate 80,000 files and a random
+payload over 2 GiB on the local disk. Alternatively, use `--above-limit` to restore
+an encrypted, compressed local checkpoint with 5 GiB of zeros and 32 MiB of random
+data onto a new guest, then verify the payload after stop, resume and export.
+Allow at least 20 GiB of local scratch space. The 6 GiB limit applies only to this test.
+
+```sh
+pnpm exec tsx packages/adapters/src/providers/computer/boat/check-boat-restore.ts
+```
+
 ### Boat computer snapshot
 
 Boat computers start from a named snapshot, `rakazo-computer-<hash>`, that already has the

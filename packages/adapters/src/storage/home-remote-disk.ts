@@ -567,7 +567,7 @@ export class RemoteDiskAgentHomeStore extends LocalAgentHomeStore {
     botId: string,
     context: AdapterContext,
     options: HomeExportOptions = {},
-  ): AsyncIterable<PortableFile> {
+  ): AsyncGenerator<PortableFile> {
     context.signal.throwIfAborted();
     const record = await this.loadDisk(botId);
     context.signal.throwIfAborted();
