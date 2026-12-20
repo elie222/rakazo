@@ -358,6 +358,26 @@ describe("NativeStackController.restartLocalRuntime", () => {
     expect(controller.hasProcesses()).toBe(false);
   });
 
+  it("does not stop the new services again for a start requested during a restart", async () => {
+    const { controller, runtime, children, callsBefore } = await started();
+    const serviceCount = children.length;
+    const gate = deferred();
+    runtime.stopGate = gate.promise;
+
+    const restart = controller.restartLocalRuntime();
+    await vi.waitFor(() =>
+      expect(system({ calls: runtime.calls.slice(callsBefore) }, "stop")).toHaveLength(1),
+    );
+    const queued = controller.start();
+    gate.resolve();
+    await restart;
+
+    expect((await queued).phase).toBe("ready");
+    expect(children).toHaveLength(serviceCount * 2);
+    expect(children.slice(serviceCount).every((child) => child.exitCode === null)).toBe(true);
+    await controller.stop();
+  });
+
   it.each(["stop", "quit"])("cancels blocked startup and queued starts on %s", async (action) => {
     const { controller, runtime, callsBefore } = await started();
     const gate = deferred();

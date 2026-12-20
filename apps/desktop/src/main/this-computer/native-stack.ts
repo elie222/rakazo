@@ -242,8 +242,10 @@ export class NativeStackController extends StackLifecycle {
   override start(): Promise<DesktopLocalStackState> {
     if (this.restarting === null) return super.start();
     const { promise, cancel } = this.restarting;
-    const start = () => (cancel.signal.aborted ? this.state() : super.start());
-    return promise.then(start, start);
+    // Services the restart brought back are current; starting again would stop them once more.
+    const settle = () =>
+      cancel.signal.aborted || this.current.phase === "ready" ? this.state() : super.start();
+    return promise.then(settle, settle);
   }
 
   override stop(): Promise<DesktopLocalStackState> {
@@ -852,8 +854,7 @@ export class NativeStackController extends StackLifecycle {
   private async stopServices() {
     this.background?.abort();
     this.background = null;
-    const services = this.services;
-    const { live, failure } = await stopAllServices(services);
+    const { live, failure } = await stopAllServices(this.services);
     // A quit during shutdown must still see the database until it stops.
     this.services = live;
     if (failure !== undefined) throw failure.reason;
