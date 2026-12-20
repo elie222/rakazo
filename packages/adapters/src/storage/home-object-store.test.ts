@@ -343,6 +343,44 @@ describe("ObjectAgentHomeStore", () => {
     );
   });
 
+  it("reuses a block still in flight and publishes only after it finishes", async () => {
+    const { root, storage, records, otherHost } = await setup();
+    const writer = new ObjectAgentHomeStore(
+      root,
+      storage,
+      records,
+      undefined,
+      undefined,
+      true,
+      "true",
+    );
+    const payload = "p".repeat(2 * 1024 ** 2);
+    const dir = await staged({ a: payload, b: payload, c: "tail" });
+    const release = deferred();
+    const put = storage.put.bind(storage);
+    const writes = vi
+      .spyOn(storage, "put")
+      .mockImplementationOnce(put)
+      .mockImplementationOnce(async (...args) => {
+        await release.promise;
+        await put(...args);
+      });
+    const commit = writer.commit("bot-1", dir, context);
+    try {
+      // Headers for a, b and the tail plus one shared payload.
+      await vi.waitFor(() => expect(storage.objects.size).toBe(3));
+      expect(writes).toHaveBeenCalledTimes(4);
+      expect((await records.load("bot-1"))?.revision).toBeFalsy();
+    } finally {
+      release.resolve();
+      await commit;
+    }
+    const reader = await otherHost();
+    await reader.hydrate("bot-1");
+    for (const name of ["a", "b"])
+      expect(await readFile(path.join(reader.pathFor("bot-1"), name), "utf8")).toBe(payload);
+  });
+
   it("keeps the published backup on interruption and repairs a corrupted shared block from staging", async ({
     onTestFinished,
   }) => {

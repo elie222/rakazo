@@ -7,6 +7,7 @@ import { z } from "zod";
 import { HomeArchiveError, READ_CHUNK } from "./home-archive.js";
 import { compressHome, decodeHome } from "./home-blocks.js";
 import type { StoredHome } from "./home-records.js";
+import { uploadParts } from "./object-storage-common.js";
 
 /** Restrict new-format writes to one workspace during a pilot. Readers always support both formats. */
 export function incrementalHomes(setting: string | undefined) {
@@ -122,18 +123,16 @@ export async function writeBlocks(
     for (const part of (await bestEffort("read previous workspace index", index(previous))) ?? [])
       if (part.baseline) known.set(part.hash, part);
   }
-  const entries: Part[] = [];
   let bytes = 0;
   let reused = 0;
-  for await (const chunks of homePartGroups(source)) {
+  const upload = async (chunks: Buffer[]) => {
     const chunk = Buffer.concat(chunks);
     signal?.throwIfAborted();
     const hash = createHash("sha256").update(chunk).digest("hex");
     const existing = known.get(hash);
     if (existing) {
-      entries.push(existing);
       reused += chunk.length;
-      continue;
+      return existing;
     }
     const id = randomUUID();
     const key = path(stored, owners.own, id);
@@ -144,11 +143,21 @@ export async function writeBlocks(
         yield piece;
       }
     }
-    await storage.put(key, measured(), signal);
     const part = { id, hash, baseline: owners.own === owners.base };
-    entries.push(part);
+    // Reserve the hash before yielding. A failed write rejects the entire
+    // upload, so a duplicate can safely reference this in-flight part.
     known.set(hash, part);
+    await storage.put(key, measured(), signal);
+    return part;
+  };
+  const groups = homePartGroups(source);
+  let entries: Part[];
+  try {
+    entries = await uploadParts([], groups, upload);
+  } finally {
+    await groups.return(undefined);
   }
+  signal?.throwIfAborted();
   return {
     bytes,
     reused,
