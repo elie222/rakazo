@@ -1,6 +1,6 @@
 import { constants } from "node:fs";
 import type { FileHandle } from "node:fs/promises";
-import { mkdir, open, rm, statfs } from "node:fs/promises";
+import { mkdir, open, rm } from "node:fs/promises";
 import path from "node:path";
 import type {
   AdapterContext,
@@ -12,7 +12,14 @@ import type {
   WorkspaceDirectoryRequest,
   WorkspaceExportLimits,
 } from "@rakazo/adapter-kit";
-import { WorkspaceTooLargeError } from "@rakazo/adapter-kit";
+import {
+  SandboxRateLimitError,
+  SandboxSnapshotPendingError,
+  SandboxUnavailableError,
+  SandboxUnresponsiveError,
+  WorkspaceSaveFailedError,
+  WorkspaceTooLargeError,
+} from "@rakazo/adapter-kit";
 import type { ComputerMode } from "@rakazo/contracts";
 import { browserProfilePathForScreen } from "@rakazo/core/node/desktop-runtime";
 import { parseScreenLeaseId } from "@rakazo/core/node/screen-lease";
@@ -22,14 +29,20 @@ import { bestEffort, getLogger } from "@rakazo/logging";
 import { z } from "zod";
 import { createStagingDirectory, LocalAgentHomeStore } from "../storage/home.js";
 import { DEFAULT_HOME_ARCHIVE_LIMITS, packHome } from "../storage/home-archive.js";
-import { ObjectAgentHomeStore } from "../storage/home-object-store.js";
+import { HomeSaveConflictError, ObjectAgentHomeStore } from "../storage/home-object-store.js";
 import { RemoteDiskAgentHomeStore } from "../storage/home-remote-disk.js";
 import {
   shouldSkipPortableWorkspaceFile,
   WORKSPACE_SAVE_LIMITS,
 } from "../storage/workspace-save-policy.js";
-import { isSandboxDamagedError, isSandboxPausedError } from "./sandbox/sandbox-errors.js";
+import { stagingPeers, workspaceStaging, writeStagedChunk } from "../storage/workspace-staging.js";
+import {
+  isSandboxDamagedError,
+  isSandboxGoneError,
+  isSandboxPausedError,
+} from "./sandbox/sandbox-errors.js";
 import { sandboxKindCapabilities } from "./sandbox/sandbox-kind-capabilities.js";
+import { BrowserStillRunningError } from "./screens/computer-screens.js";
 import { normalizeWorkspacePath, teamBotWorkspaceDirectory } from "./screens/computer-support.js";
 
 export {
@@ -121,13 +134,6 @@ export async function writePortableFilesInBatches(
   signal?.throwIfAborted();
   await flush(batcher.take());
 }
-
-/** Disk a save leaves free for everything else on the data volume. */
-const SAVE_DISK_RESERVE_BYTES = 2 * 1024 ** 3;
-/** How often, in bytes written, a save checks the volume's free space again. */
-const FREE_DISK_CHECK_BYTES = 256 * 1024 * 1024;
-/** Disk a file costs beyond its contents, so many small files still trigger the check. */
-const FILE_DISK_OVERHEAD_BYTES = 4096;
 
 /** The computer already reads and writes the stored home directly, so there is nothing to copy. */
 async function homeIsMounted(
@@ -541,27 +547,28 @@ export async function checkpointComputerWorkspace(
       return undefined;
     }
   }
-  // On the data volume, never a container's own disk, and removed later if this process dies.
-  const staging =
-    home instanceof LocalAgentHomeStore
-      ? await home.createStaging()
-      : await createStagingDirectory();
+  let stagingDirectory: Awaited<ReturnType<typeof createStagingDirectory>> | undefined;
   const started = performance.now();
-  const copied = { bytes: 0, files: 0, unchecked: 0 };
+  const copied = { bytes: 0, files: 0 };
   let exportedAt: number | undefined;
   let commitStarted: number | undefined;
   let outcome: "failed" | "superseded" | "committed" = "failed";
   let limits = saveLimits;
   let stagingFull = false;
+  let reason: string | undefined;
+  let stage: "staging" | "export" | "prepare_commit" | "commit" = "staging";
   let selected: WorkspaceTooLargeError["selected"];
   try {
-    limits = await withinFreeDisk(saveLimits, staging.path);
-    // Other saves share the volume, so free space is checked again as the disk use grows.
-    const use = async (diskBytes: number) => {
-      copied.unchecked += diskBytes;
-      if (copied.unchecked < FREE_DISK_CHECK_BYTES) return;
-      copied.unchecked = 0;
-      if ((await freeDisk(staging.path)) < 0) {
+    // On the data volume, never a container's own disk, and removed later if this process dies.
+    const staging =
+      home instanceof LocalAgentHomeStore
+        ? await home.createStaging()
+        : await createStagingDirectory();
+    stagingDirectory = staging;
+    const disk = await workspaceStaging(staging.path, undefined, stagingPeers(staging.path));
+    limits = { ...saveLimits, maxBytes: Math.min(saveLimits.maxBytes, disk.available) };
+    const use = async (bytes?: number) => {
+      if (!(await disk.fits(bytes))) {
         stagingFull = true;
         throw new WorkspaceTooLargeError("bytes");
       }
@@ -571,18 +578,19 @@ export async function checkpointComputerWorkspace(
       if (copied.bytes > limits.maxBytes) throw new WorkspaceTooLargeError("bytes");
       await use(bytes);
     };
+    stage = "export";
     await getLogger().withContext(
       { "computer.id": record?.computer.id, "run.id": context.runId },
       async () => {
         for await (const file of sandbox.exportWorkspace(computer, context, limits)) {
           if (shouldSkipPortableWorkspaceFile(file.path)) continue;
           if (++copied.files > limits.maxFiles) throw new WorkspaceTooLargeError("files");
-          // Even an empty file takes an inode and usually a block.
-          await use(FILE_DISK_OVERHEAD_BYTES);
+          await use();
           await writePortableFile(staging.path, file, count);
         }
       },
     );
+    stage = "prepare_commit";
     exportedAt = performance.now();
     record?.onExported?.();
     if ((await lifecycle())?.screenGeneration !== before?.screenGeneration) {
@@ -593,6 +601,7 @@ export async function checkpointComputerWorkspace(
     for (const folder of excluded ?? []) {
       await rm(path.join(staging.path, folder), { recursive: true, force: true });
     }
+    stage = "commit";
     commitStarted = performance.now();
     const revision = await home.commit(homeKey, staging.path, context);
     if (
@@ -605,14 +614,20 @@ export async function checkpointComputerWorkspace(
     return revision;
   } catch (error) {
     if (error instanceof WorkspaceTooLargeError) selected = error.selected;
+    const diskLimited =
+      stagingFull ||
+      (error instanceof WorkspaceTooLargeError &&
+        error.limit === "bytes" &&
+        limits.maxBytes < saveLimits.maxBytes &&
+        commitStarted === undefined);
+    reason = diskLimited ? "staging_full" : checkpointFailureReason(error, context.signal);
     // A full staging disk is transient. Don't attribute its reduced budget to the workspace.
     if (
       record &&
       before &&
       error instanceof WorkspaceTooLargeError &&
-      !stagingFull &&
-      commitStarted === undefined &&
-      (error.limit === "files" || limits.maxBytes === saveLimits.maxBytes)
+      !diskLimited &&
+      commitStarted === undefined
     ) {
       const attemptedAt = Date.now();
       // updatedAt also fences the sleep claim. Never renew or overwrite a changed claim.
@@ -647,13 +662,14 @@ export async function checkpointComputerWorkspace(
     throw error;
   } finally {
     const finished = performance.now();
-    await staging.remove();
+    await stagingDirectory?.remove();
     getLogger().info("computer.checkpoint", {
       "computer.id": record?.computer.id,
       "run.id": context.runId,
       provider: computer.kind,
       screenGeneration: before?.screenGeneration,
       outcome,
+      ...(reason && { failureStage: stage, reason }),
       exportMs: Math.round((exportedAt ?? finished) - started),
       commitMs: commitStarted === undefined ? undefined : Math.round(finished - commitStarted),
       durationMs: Math.round(performance.now() - started),
@@ -667,20 +683,35 @@ export async function checkpointComputerWorkspace(
   }
 }
 
-/** The save limits, lowered to the disk space left on the volume that stages the files. */
-async function withinFreeDisk(
-  limits: WorkspaceExportLimits,
-  directory: string,
-): Promise<WorkspaceExportLimits> {
-  const free = await freeDisk(directory);
-  return { ...limits, maxBytes: Math.max(0, Math.min(limits.maxBytes, free)) };
+/** Why a save or stop that failed with `error` left the computer up, to be tried again later. */
+export function sleepDeferReason(error: unknown): string | undefined {
+  if (error instanceof SandboxSnapshotPendingError) return "snapshot_pending";
+  return error instanceof SandboxRateLimitError
+    ? "rate_limited"
+    : error instanceof SandboxUnresponsiveError
+      ? "unresponsive"
+      : error instanceof SandboxUnavailableError
+        ? "unavailable"
+        : error instanceof WorkspaceTooLargeError
+          ? error.limit === "bytes"
+            ? "too_large"
+            : "too_many_files"
+          : error instanceof WorkspaceSaveFailedError
+            ? error.reason
+            : error instanceof HomeSaveConflictError
+              ? "saved_elsewhere"
+              : error instanceof BrowserStillRunningError
+                ? "browser_running"
+                : undefined;
 }
 
-/** Bytes free on the volume beyond the reserve; unlimited where the platform cannot tell. */
-async function freeDisk(directory: string) {
-  const disk = await statfs(directory).catch(() => undefined);
-  if (!disk) return Number.POSITIVE_INFINITY;
-  return Number(disk.bavail) * Number(disk.bsize) - SAVE_DISK_RESERVE_BYTES;
+function checkpointFailureReason(error: unknown, signal: AbortSignal) {
+  if (signal.aborted) return "aborted";
+  if (isSandboxPausedError(error)) return "paused";
+  if (isSandboxDamagedError(error)) return "damaged";
+  if (error instanceof Error && isSandboxGoneError(error)) return "gone";
+  if (error instanceof Error && "code" in error && error.code === "ENOSPC") return "disk_full";
+  return sleepDeferReason(error) ?? "unknown";
 }
 
 const TEAM_HOME_SAVE_INTERVAL_MS = 30 * 60_000;
@@ -873,11 +904,7 @@ async function writePortableFile(
   }
   try {
     for await (const chunk of "body" in file ? file.body : [file.content]) {
-      await count(chunk.byteLength);
-      for (let offset = 0; offset < chunk.byteLength; ) {
-        const { bytesWritten } = await handle.write(chunk, offset, chunk.byteLength - offset);
-        offset += bytesWritten;
-      }
+      await writeStagedChunk(handle, chunk, count);
     }
   } finally {
     await handle.close();

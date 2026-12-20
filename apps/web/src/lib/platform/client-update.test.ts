@@ -5,7 +5,11 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 vi.mock("../query/rpc", () => ({ onRpcResponse: () => () => {} }));
 vi.mock("../calls/call-session", () => ({ getSnapshot: () => null }));
 
-import { composerBlocksRequiredReload, writeComposerDraft } from "../composer/composer-draft";
+import {
+  composerBlocksRequiredReload,
+  writeComposerDraft,
+  writeDraftCitations,
+} from "../composer/composer-draft";
 import type { ClientUpdateDeps } from "./client-update";
 import {
   CLIENT_UPDATE_CHECK_SPACING_MS,
@@ -263,21 +267,36 @@ describe("client updates", () => {
     expect(deps.reload).toHaveBeenCalledOnce();
   });
 
-  it("offers a manual reload while an unfocused draft exists only in memory", async () => {
-    const { deps, reply, idleTick } = setup({ blocksRequiredReload: composerBlocksRequiredReload });
-    writeComposerDraft("unsaved", "keep me", null);
-    try {
-      reply(426);
+  it.each(["text", "citation"])(
+    "offers a manual reload while an unfocused %s draft exists only in memory",
+    async (kind) => {
+      const { deps, reply, idleTick } = setup({
+        blocksRequiredReload: composerBlocksRequiredReload,
+      });
+      if (kind === "text") writeComposerDraft("unsaved", "keep me", null);
+      else
+        writeDraftCitations("unsaved", [
+          {
+            page: { id: "p1", title: "Plan" },
+            anchor: { section: "Schedule" },
+            text: "Monday",
+            comment: "Later",
+          },
+        ]);
+      try {
+        reply(426);
+        await flush();
+        expect(deps.reload).not.toHaveBeenCalled();
+        expect(deps.offerReload).toHaveBeenCalledOnce();
+      } finally {
+        writeComposerDraft("unsaved", "", null);
+        writeDraftCitations("unsaved", []);
+      }
+      idleTick();
       await flush();
-      expect(deps.reload).not.toHaveBeenCalled();
-      expect(deps.offerReload).toHaveBeenCalledOnce();
-    } finally {
-      writeComposerDraft("unsaved", "", null);
-    }
-    idleTick();
-    await flush();
-    expect(deps.reload).toHaveBeenCalledOnce();
-  });
+      expect(deps.reload).toHaveBeenCalledOnce();
+    },
+  );
 
   it("reloads a refused build despite attachments, which the refused build cannot send", async () => {
     const { deps, reply } = setup({ holdsUnsavedWork: vi.fn(() => true) });

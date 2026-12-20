@@ -484,10 +484,6 @@ msgstr "{count, plural, one {# bot ma własny model: {names}} few {# boty mają 
 msgid "{count, plural, one {# message with {peer}} other {# messages with {peer}}}"
 msgstr "{count, plural, one {# wiadomość z {peer}} few {# wiadomości z {peer}} many {# wiadomości z {peer}} other {# wiadomości z {peer}}}"
 
-#: apps/web/src/components/messages/markdown-copy.tsx
-msgid "{count, plural, one {# row} other {# rows}}"
-msgstr "{count, plural, one {# wiersz} few {# wiersze} many {# wierszy} other {# wiersza}}"
-
 #: apps/mobile/components/thread/selection-bar.tsx
 msgid "{count, plural, one {# selected} other {# selected}}"
 msgstr "{count, plural, one {Wybrano #} few {Wybrano #} many {Wybrano #} other {Wybrano #}}"
@@ -596,10 +592,6 @@ msgstr "{from} wysyła wiadomość do {to}"
 #: packages/i18n/src/cron.ts
 msgid "{from} to {to}"
 msgstr "{from}-{to}"
-
-#: apps/web/src/components/messages/markdown-copy.tsx
-msgid "{from}–{to} of {total} rows"
-msgstr "{from}-{to} z {total} wierszy"
 
 #: apps/web/src/components/messages/markdown-copy.tsx
 msgid "{header}, column {index}"
@@ -1274,6 +1266,11 @@ msgstr "Ustawienie bota, aby odpowiadał kilkoma krótkimi wiadomościami, jak w
 msgid "A command's output"
 msgstr "Wynik polecenia"
 
+#: apps/mobile/app/(settings)/general.tsx
+#: apps/web/src/pages/settings/AccountSettingsOverlay.tsx
+msgid "A link from a bot can lead somewhere other than it shows."
+msgstr "Link od bota może prowadzić gdzie indziej, niż się wydaje."
+
 #: apps/mobile/components/settings/approval-settings-rows.tsx
 #: apps/web/src/components/settings/ApprovalRulesSettings.tsx
 msgid "A model approves routine actions and asks you about the rest."
@@ -1283,8 +1280,10 @@ msgstr "Model zatwierdza rutynowe działania, a o resztę pyta ciebie."
 msgid "A product restock"
 msgstr "Ponowna dostępność produktu"
 
+#: apps/mobile/app/page.tsx
 #: apps/mobile/lib/thread/send/thread-send.ts
 #: apps/web/src/pages/shell/composer/use-composer-actions.ts
+#: apps/web/src/pages/shell/composer/use-page-citations.ts
 msgid "A reply can quote up to {MAX_REPLY_QUOTES} passages."
 msgstr "Odpowiedź może cytować maksymalnie {MAX_REPLY_QUOTES} fragmenty."
 
@@ -2777,6 +2776,7 @@ msgstr "Dostępne środki"
 
 #: apps/mobile/components/settings/space-availability.tsx
 #: apps/web/src/components/integrations/space-availability.tsx
+#: apps/web/src/pages/integrations/McpServersOverlay.tsx
 msgid "Available in"
 msgstr "Dostępne w"
 
@@ -3841,9 +3841,9 @@ msgstr "Sprawdź samodzielnie"
 msgid "Check with me before"
 msgstr "Zapytaj mnie, zanim"
 
+#: apps/web/src/components/pages/OpenPage.tsx
 #: apps/web/src/components/pages/PageDrawing.tsx
 #: apps/web/src/components/pages/PageReviewHost.tsx
-#: apps/web/src/components/pages/PageViewHost.tsx
 #: apps/web/src/pages/PageAppPage.tsx
 msgid "Check your connection and try again."
 msgstr "Sprawdź połączenie i spróbuj ponownie."
@@ -4034,8 +4034,10 @@ msgstr "Wybrane boty"
 msgid "CI result"
 msgstr "wynik CI"
 
+#: apps/mobile/app/page.tsx
 #: apps/mobile/components/thread/message-row.tsx
 #: apps/mobile/components/thread/quote-sheet.tsx
+#: apps/web/src/lib/pages/pages.ts
 #: apps/web/src/pages/shell/chat/quote-selection-button.tsx
 msgid "Cite"
 msgstr "Zacytuj"
@@ -4228,6 +4230,10 @@ msgstr "Zamknij panel"
 msgid "Close preview"
 msgstr "Zamknij podgląd"
 
+#: apps/web/src/pages/shell/side-chat/side-chat-panel.tsx
+msgid "Close side chat"
+msgstr "Zamknij czat boczny"
+
 #: apps/web/src/components/integrations/skills-dialog.tsx
 msgid "Close skills"
 msgstr "Zamknij umiejętności"
@@ -4334,8 +4340,11 @@ msgstr "Polecenie"
 msgid "Command menu"
 msgstr "Menu poleceń"
 
+#: apps/mobile/app/page-review.tsx
+#: apps/mobile/app/page.tsx
 #: apps/mobile/lib/pages/page-review-comments.tsx
 #: apps/web/src/components/pages/PageReviewComments.tsx
+#: apps/web/src/lib/pages/pages.ts
 #: apps/web/src/pages/space/Board.tsx
 msgid "Comment"
 msgstr "Komentarz"
@@ -5160,7 +5169,7 @@ msgid "Could not change where this is available"
 msgstr "Nie udało się zmienić dostępności"
 
 #: apps/mobile/app/page-share.tsx
-#: apps/web/src/components/pages/PageViewHost.tsx
+#: apps/web/src/components/pages/OpenPage.tsx
 msgid "Could not change who can view this page. Try again."
 msgstr "Nie udało się zmienić uprawnień do wyświetlania tej strony. Spróbuj ponownie."
 
@@ -6142,8 +6151,8 @@ msgstr "Nie udało się zmienić nazwy przestrzeni"
 msgid "Could not rename the page."
 msgstr "Nie udało się zmienić nazwy strony."
 
+#: apps/web/src/components/pages/OpenPage.tsx
 #: apps/web/src/components/pages/PagesList.tsx
-#: apps/web/src/components/pages/PageViewHost.tsx
 msgid "Could not rename this page. Try again."
 msgstr "Nie udało się zmienić nazwy tej strony. Spróbuj ponownie."
 
@@ -6677,7 +6686,7 @@ msgstr "Nie udało się zaktualizować powiadomień"
 msgid "Could not update phone access"
 msgstr "Nie udało się zmienić dostępu z telefonów"
 
-#: apps/web/src/components/pages/PageViewHost.tsx
+#: apps/web/src/components/pages/OpenPage.tsx
 #: apps/web/src/pages/space/Collections.tsx
 msgid "Could not update pin"
 msgstr "Nie udało się zmienić przypięcia do paska bocznego"
@@ -6800,6 +6809,10 @@ msgstr "Nie udało się wczytać skrzynek pocztowych"
 msgid "Couldn't load messaging settings"
 msgstr "Nie udało się wczytać ustawień komunikacji"
 
+#: apps/web/src/pages/shell/side-chat/side-chat-panel.tsx
+msgid "Couldn’t load older messages."
+msgstr "Nie udało się wczytać starszych wiadomości."
+
 #: apps/web/src/components/pages/PagesList.tsx
 msgid "Couldn't load pages."
 msgstr "Nie udało się wczytać stron."
@@ -6815,6 +6828,10 @@ msgstr "Nie udało się wczytać udostępnionych botów"
 #: apps/web/src/pages/plugins/PluginSubmissionsPanel.tsx
 msgid "Couldn't load submissions"
 msgstr "Nie udało się wczytać zgłoszeń"
+
+#: apps/web/src/pages/shell/side-chat/side-chat-panel.tsx
+msgid "Couldn’t load the side chat."
+msgstr "Nie udało się wczytać czatu bocznego."
 
 #: apps/web/src/pages/SharedPage.tsx
 msgid "Couldn't load this page. Try again."
@@ -6868,6 +6885,11 @@ msgstr "Nie udało się uruchomić sterowania na żywo. Sprawdź ustawienia gło
 #: apps/mobile/app/computer.tsx
 msgid "Couldn't start the computer"
 msgstr "Nie udało się uruchomić komputera"
+
+#: apps/mobile/components/thread/side-chats.tsx
+#: apps/web/src/pages/shell/side-chat/use-side-chats.tsx
+msgid "Couldn’t start the side chat."
+msgstr "Nie udało się rozpocząć czatu bocznego."
 
 #: apps/mobile/components/cards/OutgoingDraftCard.tsx
 #: apps/web/src/components/messages/OutgoingDraftCard.tsx
@@ -8001,6 +8023,10 @@ msgstr "Pobierz CSV"
 msgid "Download PDF"
 msgstr "Pobierz PDF"
 
+#: apps/web/src/pages/shell/sidebar/sidebar-footer.tsx
+msgid "Downloading update… {percent}%"
+msgstr "Pobieranie aktualizacji… {percent}%"
+
 #: apps/web/src/components/DesktopUpdates.tsx
 msgid "Downloading…"
 msgstr "Pobieranie…"
@@ -8079,7 +8105,9 @@ msgstr "Edytuj awatar"
 msgid "Edit budget"
 msgstr "Edytuj budżet"
 
+#. placeholder {0}: q.text
 #. placeholder {0}: quote.text
+#: apps/mobile/app/page.tsx
 #: apps/mobile/components/thread/thread-composer-dock.tsx
 msgid "Edit citation: {0}"
 msgstr "Edytuj cytat: {0}"
@@ -9873,7 +9901,7 @@ msgstr "Może:"
 msgid "It could not be opened. Try again from the sidebar."
 msgstr "Nie udało się otworzyć. Spróbuj ponownie z paska bocznego."
 
-#: apps/web/src/components/pages/PageViewHost.tsx
+#: apps/web/src/components/pages/OpenPage.tsx
 #: apps/web/src/pages/PageAppPage.tsx
 msgid "It may have been deleted, or it belongs to someone else."
 msgstr "Mogła zostać usunięta lub należy do kogoś innego."
@@ -11646,10 +11674,6 @@ msgstr "Następny miesiąc"
 msgid "Next or previous bot"
 msgstr "Następny lub poprzedni bot"
 
-#: apps/web/src/components/messages/markdown-copy.tsx
-msgid "Next page"
-msgstr "Następna strona"
-
 #: apps/web/src/pages/shell/chat/products-block.tsx
 msgid "Next products"
 msgstr "Następne produkty"
@@ -12539,6 +12563,7 @@ msgstr "Otwórz komputer"
 msgid "Open computer settings"
 msgstr "Otwórz ustawienia komputera"
 
+#: apps/mobile/app/page.tsx
 #: apps/mobile/app/routine.tsx
 msgid "Open conversation"
 msgstr "Otwórz rozmowę"
@@ -12582,6 +12607,11 @@ msgstr "Otwórz w Rakazo"
 msgid "Open link"
 msgstr "Otwórz link"
 
+#: apps/mobile/app/(settings)/general.tsx
+#: apps/web/src/pages/settings/AccountSettingsOverlay.tsx
+msgid "Open links without asking"
+msgstr "Otwieraj linki bez pytania"
+
 #: apps/web/src/pages/shell/chat/chat-header.tsx
 msgid "Open navigation"
 msgstr "Otwórz nawigację"
@@ -12608,6 +12638,11 @@ msgstr "Otwórz Nagrywanie ekranu"
 msgid "Open settings"
 msgstr "Otwórz ustawienia"
 
+#: apps/mobile/lib/thread/send/thread-send.ts
+#: apps/web/src/pages/shell/composer/chat-composer-area.tsx
+msgid "Open Side chat first to attach files or reply."
+msgstr "Najpierw otwórz czat boczny, aby dołączyć pliki lub odpowiedzieć."
+
 #: apps/web/src/pages/shell/sidebar/PointAskOffer.tsx
 msgid "Open System Settings"
 msgstr "Otwórz Ustawienia systemowe"
@@ -12620,6 +12655,11 @@ msgstr "Otwarte zadania"
 #: packages/i18n/src/products/cart-checkout.ts
 msgid "Open the chat composer before checking out."
 msgstr "Otwórz edytor czatu przed przejściem do kasy."
+
+#: apps/mobile/lib/thread/send/thread-send.ts
+#: apps/web/src/pages/shell/composer/use-composer-actions.ts
+msgid "Open the main chat to send to a group or run a routine."
+msgstr "Otwórz główny czat, aby wysłać do grupy lub uruchomić rutynę."
 
 #: apps/web/src/pages/auth/Auth.tsx
 msgid "Open the setup link from your server."
@@ -12865,10 +12905,6 @@ msgstr "Strona · Usunięta"
 #: apps/web/src/components/pages/PageCard.tsx
 msgid "Page · Updated below"
 msgstr "Strona · Zaktualizowana poniżej"
-
-#: apps/web/src/components/messages/markdown-copy.tsx
-msgid "Page {page} of {count}"
-msgstr "Strona {page} z {count}"
 
 #: apps/web/src/components/pages/PublicPageShell.tsx
 msgid "Page actions"
@@ -13248,7 +13284,7 @@ msgid "Pin message"
 msgstr "Przypnij wiadomość"
 
 #: apps/mobile/app/collections/index.tsx
-#: apps/web/src/components/pages/PageViewHost.tsx
+#: apps/web/src/components/pages/OpenPage.tsx
 #: apps/web/src/pages/space/Collections.tsx
 msgid "Pin to sidebar"
 msgstr "Przypnij do paska bocznego"
@@ -13456,10 +13492,6 @@ msgstr "Poprzednie dopasowanie"
 #: apps/web/src/components/views/calendar-view.tsx
 msgid "Previous month"
 msgstr "Poprzedni miesiąc"
-
-#: apps/web/src/components/messages/markdown-copy.tsx
-msgid "Previous page"
-msgstr "Poprzednia strona"
 
 #: apps/web/src/pages/shell/chat/products-block.tsx
 msgid "Previous products"
@@ -14600,7 +14632,12 @@ msgstr "Uruchom ponownie, aby zaktualizować"
 msgid "Restarting interrupts work and loses unsaved changes. If the computer is gone, only the last saved workspace can be restored."
 msgstr "Ponowne uruchomienie przerywa pracę i powoduje utratę niezapisanych zmian. Jeśli komputer już nie istnieje, można przywrócić tylko ostatnio zapisaną przestrzeń roboczą."
 
+#: apps/web/src/pages/shell/sidebar/sidebar-footer.tsx
+msgid "Restarting to update…"
+msgstr "Ponowne uruchamianie w celu aktualizacji…"
+
 #: apps/web/src/components/computers/ComputerRestartButton.tsx
+#: apps/web/src/components/DesktopUpdates.tsx
 msgid "Restarting…"
 msgstr "Ponowne uruchamianie…"
 
@@ -14863,10 +14900,6 @@ msgstr "Rutyny"
 #: apps/web/src/pages/auth/Paywall.tsx
 msgid "Routines that run while you're away"
 msgstr "Rutyny działające podczas Twojej nieobecności"
-
-#: apps/web/src/components/messages/markdown-copy.tsx
-msgid "Row"
-msgstr "Wiersz"
 
 #. js-lingui-explicit-id
 #: packages/i18n/src/vault.ts
@@ -15545,6 +15578,11 @@ msgstr "Wyślij <0>{code}</0> z aplikacji {app} w ciągu 10 minut."
 msgid "Send <0>{code}</0> to <1>{address}</1> from {app} within 10 minutes."
 msgstr "Wyślij <0>{code}</0> na <1>{address}</1> z aplikacji {app} w ciągu 10 minut."
 
+#: apps/mobile/lib/thread/send/thread-send.ts
+#: apps/web/src/pages/shell/composer/chat-composer-area.tsx
+msgid "Send a message before starting a side chat."
+msgstr "Wyślij wiadomość, zanim rozpoczniesz czat boczny."
+
 #: apps/web/src/pages/auth/Redeem.tsx
 msgid "Send a new code"
 msgstr "Wyślij nowy kod"
@@ -16125,6 +16163,16 @@ msgstr "Wyświetlany jest ostatni odczyt"
 #: apps/mobile/components/thread/thread-error-notice.tsx
 msgid "Showing the last loaded messages."
 msgstr "Wyświetlane są ostatnio wczytane wiadomości."
+
+#: apps/mobile/components/composer/thread-composer.tsx
+#: apps/mobile/components/thread/header/chat-route-header.tsx
+#: apps/mobile/components/thread/side-chats.tsx
+#: apps/mobile/components/thread/thread-screen.tsx
+#: apps/web/src/pages/shell/composer/composer-mentions.tsx
+#: apps/web/src/pages/shell/side-chat/side-chat-panel.tsx
+#: apps/web/src/pages/shell/side-chat/use-side-chats.tsx
+msgid "Side chat"
+msgstr "Czat boczny"
 
 #: apps/web/src/pages/settings/AccountSettingsOverlay.tsx
 #: apps/web/src/pages/settings/settings-search.ts
@@ -17676,10 +17724,10 @@ msgid "This page couldn't be shown."
 msgstr "Nie udało się wyświetlić tej strony."
 
 #: apps/mobile/lib/pages/page-card.tsx
+#: apps/web/src/components/pages/OpenPage.tsx
 #: apps/web/src/components/pages/PageCard.tsx
 #: apps/web/src/components/pages/PageDrawing.tsx
 #: apps/web/src/components/pages/PageReviewHost.tsx
-#: apps/web/src/components/pages/PageViewHost.tsx
 #: apps/web/src/pages/PageAppPage.tsx
 msgid "This page couldn't load"
 msgstr "Nie udało się wczytać tej strony"
@@ -17687,8 +17735,8 @@ msgstr "Nie udało się wczytać tej strony"
 #: apps/mobile/app/page-review.tsx
 #: apps/mobile/app/page-share.tsx
 #: apps/mobile/app/page.tsx
+#: apps/web/src/components/pages/OpenPage.tsx
 #: apps/web/src/components/pages/PageReviewHost.tsx
-#: apps/web/src/components/pages/PageViewHost.tsx
 #: apps/web/src/pages/PageAppPage.tsx
 #: apps/web/src/pages/SharedPage.tsx
 msgid "This page isn't available"
@@ -18341,7 +18389,7 @@ msgid "Unpin"
 msgstr "Odepnij"
 
 #: apps/mobile/app/collections/index.tsx
-#: apps/web/src/components/pages/PageViewHost.tsx
+#: apps/web/src/components/pages/OpenPage.tsx
 #: apps/web/src/pages/space/Collections.tsx
 msgid "Unpin from sidebar"
 msgstr "Odepnij od paska bocznego"
@@ -19536,8 +19584,8 @@ msgstr "Twoja karta nie została obciążona"
 
 #: apps/mobile/app/page-review.tsx
 #: apps/mobile/app/page.tsx
+#: apps/web/src/components/pages/OpenPage.tsx
 #: apps/web/src/components/pages/PageReviewHost.tsx
-#: apps/web/src/components/pages/PageViewHost.tsx
 #: apps/web/src/pages/PageAppPage.tsx
 msgid "Your changes aren't saved. Check your connection."
 msgstr "Twoje zmiany nie zostały zapisane. Sprawdź połączenie."

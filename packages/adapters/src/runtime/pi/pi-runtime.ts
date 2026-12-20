@@ -14,6 +14,7 @@ import { getLogger } from "@rakazo/logging";
 import { deliverFinishedShells } from "../../computers/sandbox/shell-command-stream.js";
 import { withAutomatedLabels } from "../../messaging/automated-messages.js";
 import { withCloudflareAuth } from "../../models/endpoints/cloudflare-ai-gateway.js";
+import { turnMedia } from "../../models/endpoints/turn-media.js";
 import { CUT_REPLY_CONTINUATION_PROMPT } from "../../runs/assembly/continuation.prompt.js";
 import { uniqueToolCallIdStream } from "../../runs/turn/tool-call-ids.js";
 import type { ComputerModeCheckpoint } from "../../runs/turn/turn-checkpoint.js";
@@ -233,6 +234,7 @@ export class PiAgentRuntime implements AgentRuntime {
           typeof saved?.toolCallCount === "number" ? saved.toolCallCount : 0,
         );
         const initialModelTarget: RuntimeModelTarget = {
+          media: request.loadTurnMedia && turnMedia(request.loadTurnMedia, model, request.model),
           config: request.model,
           models,
           model: completionModel,
@@ -411,11 +413,21 @@ export class PiAgentRuntime implements AgentRuntime {
                 () => target.credentials?.accessToken ?? target.apiKey,
                 (preparedOptions) => {
                   preparedOptions.signal?.throwIfAborted();
+                  const preparedContext = prepareContext(ctx, target, preparedOptions.maxTokens);
                   return observedPiStream(
                     target.models,
                     target.model,
-                    prepareContext(ctx, target, preparedOptions.maxTokens),
-                    preparedOptions,
+                    preparedContext,
+                    target.media && prepared.currentPrompt
+                      ? target.media(
+                          preparedOptions,
+                          prepared.currentPrompt,
+                          contextPolicy.remainingInputTokens(
+                            target.model,
+                            preparedOptions.maxTokens,
+                          ),
+                        )
+                      : preparedOptions,
                     (event) => queue.push(event),
                     target.config.callObserver ?? this.modelCallObserver,
                     {

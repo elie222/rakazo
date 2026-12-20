@@ -28,7 +28,6 @@ import {
 } from "@rakazo/db";
 import { getLogger } from "@rakazo/logging";
 import { activeCodingAgent } from "../cloud-agents/coding-agent-activity.js";
-import { HomeSaveConflictError } from "../storage/home-object-store.js";
 import { RemoteDiskAgentHomeStore } from "../storage/home-remote-disk.js";
 import { diskUpdate, measureComputerDisk } from "./computer-disk.js";
 import { activeLimitReached, idleState, sandboxIdleMs } from "./computer-idle-policy.js";
@@ -46,7 +45,7 @@ import {
 } from "./computer-lifecycle.js";
 import { announceUnsavedHome, postComputerNote, reportStuckComputer } from "./computer-notes.js";
 import { announceComputerStatus } from "./computer-status-events.js";
-import { checkpointComputerWorkspace } from "./computer-workspace.js";
+import { checkpointComputerWorkspace, sleepDeferReason } from "./computer-workspace.js";
 import { sandboxAllowanceUsedUp } from "./sandbox/sandbox-allowance.js";
 import {
   isSandboxDamagedError,
@@ -59,7 +58,6 @@ import {
   expireComputerControl,
   hasActiveComputerControl,
 } from "./screens/computer-control.js";
-import { BrowserStillRunningError } from "./screens/computer-screens.js";
 
 export {
   computerMaxActiveMs,
@@ -75,6 +73,7 @@ export {
   scheduleComputerSleep,
   scheduleHoldRenewal,
 } from "./computer-idle-schedule.js";
+export { sleepDeferReason } from "./computer-workspace.js";
 
 /**
  * Routine-triggered wakes have no human in chat about to send a follow-up, so suspend them
@@ -944,28 +943,6 @@ function deferSleep(error: unknown, computer: { id: string; kind: string }): boo
     error,
   });
   return true;
-}
-
-/** Why a save or stop that failed with `error` left the computer up, to be tried again later. */
-export function sleepDeferReason(error: unknown): string | undefined {
-  if (error instanceof SandboxSnapshotPendingError) return "snapshot_pending";
-  return error instanceof SandboxRateLimitError
-    ? "rate_limited"
-    : error instanceof SandboxUnresponsiveError
-      ? "unresponsive"
-      : error instanceof SandboxUnavailableError
-        ? "unavailable"
-        : error instanceof WorkspaceTooLargeError
-          ? error.limit === "bytes"
-            ? "too_large"
-            : "too_many_files"
-          : error instanceof WorkspaceSaveFailedError
-            ? error.reason
-            : error instanceof HomeSaveConflictError
-              ? "saved_elsewhere"
-              : error instanceof BrowserStillRunningError
-                ? "browser_running"
-                : undefined;
 }
 
 function loadComputer(prisma: PrismaClient, computerId: string) {

@@ -164,7 +164,7 @@ describe("page replies", () => {
       replyToMessageId: "m2",
     });
     expect(pageReply("B", messages, { id: "p9", title: "Q3 [draft]" })).toEqual({
-      text: "[Q3 \\[draft\\]](page:p9)\nB",
+      text: "> [Q3 \\[draft\\]](page:p9)\n\nB",
     });
     expect(pageReply("B", messages, { id: "p1", title: "Plan" }, "m4")).toEqual({ text: "B" });
     expect(pageReply("B", messages, null)).toEqual({ text: "B" });

@@ -1,5 +1,5 @@
 import type { PageDetail, PageImages, PageState } from "@rakazo/contracts";
-import type { PageShown } from "@rakazo/core";
+import type { PageSelection, PageShown } from "@rakazo/core";
 import { isServerUnreachable, pageViewerDocument } from "@rakazo/core";
 import { bestEffort } from "@rakazo/logging/best-effort";
 import { rpc } from "../api/api";
@@ -96,6 +96,18 @@ export function takePageReply(threadKey: string | undefined): PageReply | null {
   const { text, page } = pendingReply;
   pendingReply = null;
   return { text, page };
+}
+
+// Keep selected page content out of the navigation URL.
+let pendingComment: { pageId: string; version: number; selection: PageSelection } | undefined;
+export function offerPageComment(pageId: string, version: number, selection: PageSelection) {
+  pendingComment = { pageId, version, selection };
+}
+export function takePageComment(pageId: string) {
+  if (pendingComment?.pageId !== pageId) return;
+  const comment = pendingComment;
+  pendingComment = undefined;
+  return comment;
 }
 
 /** A message a page's kit posted through the WebView; anything unreadable is null. */
@@ -206,6 +218,7 @@ export async function pageDocument(
     /** The screen answers the page's live source reads. */
     live?: boolean;
     review?: boolean;
+    commentLabel?: string;
     reviewAnchor?: string;
     reviewAnchorOccurrence?: number;
     state?: PageState;
