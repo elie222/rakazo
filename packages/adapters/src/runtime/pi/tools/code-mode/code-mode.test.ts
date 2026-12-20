@@ -1,5 +1,6 @@
 import { Agent } from "@earendil-works/pi-agent-core";
 import { AssistantMessageEventStream } from "@earendil-works/pi-ai/utils/event-stream";
+import { createLogger, createTestSink, getLogger, installLogger } from "@rakazo/logging";
 import { describe, expect, it, vi } from "vitest";
 import {
   approvalPausedToolResult,
@@ -246,7 +247,11 @@ describe.runIf(Boolean(codeModeRuntime("bot")))("isolated code mode", () => {
     expect(save).not.toHaveBeenCalled();
   });
 
-  it("does not promote failed, one-off or later scripts", async () => {
+  it("does not promote failed, one-off or later scripts", async ({ onTestFinished }) => {
+    const previous = getLogger();
+    const sink = createTestSink();
+    installLogger(createLogger({ service: "test", sinks: [sink] }));
+    onTestFinished(() => installLogger(previous));
     for (const [save, code] of [
       [true, 'await tools.call({name:"inbox"});throw Error("oops")'],
       [false, 'return tools.call({name:"inbox"})'],
@@ -259,6 +264,9 @@ describe.runIf(Boolean(codeModeRuntime("bot")))("isolated code mode", () => {
       await tool.execute("later", { code: 'return tools.call({name:"inbox"})', save: true });
       expect(record).not.toHaveBeenCalled();
     }
+    const attempts = sink.events.filter((e) => e.message === "routine.script_attempt");
+    expect(attempts.map((e) => e.outcome)).toEqual(["script_error", "late", "one_off", "late"]);
+    expect(JSON.stringify(attempts)).not.toMatch(/oops|hello|inbox|tools.call/);
   });
   it("runs an unstarted timer script after approval without promoting it", async () => {
     const calls: string[] = [];
