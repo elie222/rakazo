@@ -1,4 +1,5 @@
 import * as z from "zod";
+import { DeviceTokenInput } from "../devices/device-actions.js";
 import { Id } from "../ids.js";
 import { meetingTranscriptMessage } from "../meetings/meeting-transcript.prompt.js";
 import { NativeCalendarDeviceKey } from "../native-device/device-key.js";
@@ -104,6 +105,8 @@ export function sendHasContent(input: {
 
 export const threadSendInput = threadSendFields
   .safeExtend({
+    // Malformed optional evidence must never reject an otherwise valid chat message.
+    deviceToken: DeviceTokenInput.shape.deviceToken.optional().catch(undefined),
     // A space at the boundary between transcript parts belongs to the recording.
     meetingTranscript: z.string().max(THREAD_MESSAGE_TEXT_MAX_LENGTH).regex(/\S/).optional(),
   })

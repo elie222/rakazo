@@ -201,6 +201,29 @@ describe("scoped mobile outbox", () => {
     clearFailedSends();
     vi.unstubAllGlobals();
   });
+  it("drops phone evidence across an uncertain delivery without changing the nonce", async () => {
+    const phoneOrigin = () => "a".repeat(64);
+    const attempt = feedback.sendAttempt({
+      ...payload(),
+      attachments: [],
+      replyTargetId: undefined,
+      replyQuotes: undefined,
+      replyPreview: null,
+    });
+    request.mockRejectedValueOnce(new Error("Response lost"));
+    await act(async () => {
+      await feedback.send(attempt, false, phoneOrigin);
+    });
+    expect(request.mock.calls[0]?.[2]?.phoneOrigin).toBe(phoneOrigin);
+    expect(attempt).not.toHaveProperty("phoneOrigin");
+    expect(attempt.payload).not.toHaveProperty("phoneOrigin");
+    await act(async () => {
+      await feedback.send(attempt, true);
+    });
+    expect(request.mock.calls[1]?.[2]?.phoneOrigin).toBeUndefined();
+    expect(request.mock.calls[1]?.[1].clientNonce).toBe(attempt.clientNonce);
+  });
+
   it("sends immediately after the haptics baseline exceeds its deadline", async () => {
     vi.useFakeTimers();
     noteServerReachable(true);

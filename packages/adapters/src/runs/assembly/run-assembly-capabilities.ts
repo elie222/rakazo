@@ -39,6 +39,7 @@ import { resolveComputerRunModel } from "../../computers/computer-model-settings
 import { checkpointRunComputerWorkspace } from "../../computers/computer-workspace.js";
 import { sandboxKindCapabilities } from "../../computers/sandbox/sandbox-kind-capabilities.js";
 import { grantedPhones } from "../../devices/registry/paired-phones.js";
+import { offersDeviceDirectory } from "../../devices/tools/list-devices.js";
 import { PHONE_APP_USAGE_TOOL } from "../../devices/tools/phone-app-usage.tool-definition.js";
 import type { RunMediaSources } from "../../media/media-sources.js";
 import { teamChatRunCapabilities } from "../../messaging/team-chat/team-chat-tools.js";
@@ -869,6 +870,7 @@ export async function selectRunTools(
       followUpFromUser: sourceMessage?.role === "user",
       userComputer: userComputerShell,
       userComputerScreen,
+      deviceDirectory: myChatsAllowed && offersDeviceDirectory(run, parts.records, sourceMessage),
       phoneAppUsage,
       emailInbox,
       emailClaimable: Boolean(deps.inboundEmailDomain) && !emailName && run.userId === bot.userId,

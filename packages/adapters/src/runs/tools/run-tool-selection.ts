@@ -21,6 +21,7 @@ import {
   CONNECT_CREDENTIAL_PROXY,
   connectCredentialProxyTool,
 } from "../../credential-proxy/credential-proxy.tool-definition.js";
+import { LIST_DEVICES } from "../../devices/tools/list-devices.tool-definition.js";
 import { PHONE_APP_USAGE_TOOL } from "../../devices/tools/phone-app-usage.tool-definition.js";
 import { READ_MEETING_TRANSCRIPT } from "../../meetings/meeting-chat.tool-definition.js";
 import { selectMemoryTools } from "../../memory/memory-tools.js";
@@ -66,6 +67,7 @@ import { USER_COMPUTER_SCREEN_TOOLS, USER_COMPUTER_TOOLS } from "./run-tools-use
 
 export const READ_ONLY_AGENT_TOOLS = new Set([
   "computer_observe",
+  LIST_DEVICES,
   "list_files",
   "list_fleet",
   "read_file",
@@ -193,6 +195,7 @@ const PERSON_TRIGGERS: ReadonlySet<string> = new Set(PERSON_RUN_TRIGGERS);
 
 /** Delegation stays one level deep; account settings and direct replies remain the parent's. */
 export const SUBAGENT_HIDDEN_TOOLS: ReadonlySet<string> = new Set([
+  LIST_DEVICES,
   "run_subagent",
   "stop_subagent",
   "spawn_bot",
@@ -307,6 +310,7 @@ export function selectBuiltinToolsForRun(options: {
   /** One of their paired phones lets bots read its app usage. */
   macApps?: boolean;
   phoneAppUsage?: boolean;
+  deviceDirectory?: boolean;
   /** The bot has an email address and this run is its owner's own, outside any group or channel. */
   emailInbox?: boolean;
   /** This server receives email and the bot has no address yet. */
@@ -421,6 +425,7 @@ export function selectBuiltinToolsForRun(options: {
         (options.trigger === "user" || options.trigger === "follow_up") &&
         !options.voiceCall) ||
         !MAC_APP_NAMES.has(tool.name)) &&
+      (options.deviceDirectory || tool.name !== LIST_DEVICES) &&
       (options.phoneAppUsage || tool.name !== PHONE_APP_USAGE_TOOL) &&
       (options.routineItemsEnabled || tool.name !== ROUTINE_ITEMS_TOOL) &&
       ((options.phoneCallsEnabled && ownChatRun && !options.voiceCall) ||

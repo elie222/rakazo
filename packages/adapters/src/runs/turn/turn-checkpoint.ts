@@ -1,7 +1,8 @@
 import type { AgentMessage } from "@earendil-works/pi-agent-core";
 import type { Message, ToolCall } from "@earendil-works/pi-ai";
 import type { AgentRunModel } from "@rakazo/adapter-kit";
-import { containsSecret, redactSecrets } from "@rakazo/core";
+import { containsSecret, isRecord, redactSecrets } from "@rakazo/core";
+import { LIST_DEVICES } from "../../devices/tools/list-devices.tool-definition.js";
 import { redactConnectorPayload } from "../../integrations/connector-safety.js";
 import { TRANSCRIPT_RESULT_OMITTED } from "../../meetings/meeting-chat.prompt.js";
 import { READ_MEETING_TRANSCRIPT } from "../../meetings/meeting-chat.tool-definition.js";
@@ -10,8 +11,9 @@ import {
   TOOL_RESULT_UNAVAILABLE,
 } from "../../runtime/context/tool-result-recovery.prompt.js";
 import { READ_TOOL_RESULT } from "../../runtime/context/tool-result-recovery.tool-definition.js";
+import { codeModeTool } from "../../runtime/pi/tools/code-mode/code-mode.tool-definition.js";
 import { withoutThinkingFrom } from "../../runtime/thinking-signatures.js";
-import { isAnsweredOnResumeCall } from "./answered-on-resume.js";
+import { isAnsweredOnResumeCall, toolTargetName } from "./answered-on-resume.js";
 
 export interface TurnModelSelection {
   provider: string;
@@ -80,7 +82,7 @@ export function serializeTurnCheckpoint(
   checkpoint: TurnCheckpoint,
   coordinates?: string[],
 ): string {
-  const sanitized = checkpoint.messages.map(withoutSavedToolEvidence);
+  const sanitized = checkpoint.messages.map(savedMessageFilter());
   if (!coordinates?.length) return JSON.stringify({ ...checkpoint, messages: sanitized });
 
   // Redaction can change both a signed block and the conversation prefix it authenticates.
@@ -120,13 +122,55 @@ export function serializeTurnCheckpoint(
   });
 }
 
+export function directoryScriptChild(call: ToolCall) {
+  return "fromDeviceDirectory" in call && call.fromDeviceDirectory === true;
+}
+
+/** Keep the pending child's approved input separate from what another model request can see. */
+export function withoutDirectoryInputs<T extends AgentMessage>(message: T): T {
+  if (
+    message.role !== "assistant" ||
+    !message.content.some((part) => part.type === "toolCall" && directoryScriptChild(part))
+  )
+    return message;
+  const content = message.content.map((part) =>
+    part.type === "toolCall" && directoryScriptChild(part) ? { ...part, arguments: {} } : part,
+  );
+  return { ...message, content };
+}
+
+/** A use_tool result only names the wrapper. Match it in order, since later calls can reuse ids. */
+export function savedMessageFilter() {
+  const directoryCalls = new Set<string>();
+  return <T extends AgentMessage>(message: T): T => {
+    if (message.role === "assistant") {
+      for (const part of message.content) {
+        if (part.type !== "toolCall") continue;
+        if (toolTargetName(part) === LIST_DEVICES || directoryScriptChild(part))
+          directoryCalls.add(part.id);
+        else directoryCalls.delete(part.id);
+      }
+    }
+    const directory =
+      message.role === "toolResult" &&
+      (directoryCalls.delete(message.toolCallId) ||
+        message.toolName === LIST_DEVICES ||
+        (message.toolName === codeModeTool.name &&
+          isRecord(message.details) &&
+          message.details.containsDeviceDirectory === true));
+    return withoutSavedToolEvidence(message, directory);
+  };
+}
+
 /** Keep the wire result paired with its call without saving the evidence the tool read. */
-export function withoutSavedToolEvidence<T extends AgentMessage>(message: T): T {
+function withoutSavedToolEvidence<T extends AgentMessage>(message: T, directory: boolean): T {
   if (message.role !== "toolResult") return message;
   const note =
     message.toolName === READ_MEETING_TRANSCRIPT
       ? TRANSCRIPT_RESULT_OMITTED
-      : message.toolName === READ_TOOL_RESULT || message.toolName === "get_current_location"
+      : directory ||
+          message.toolName === READ_TOOL_RESULT ||
+          message.toolName === "get_current_location"
         ? TOOL_RESULT_UNAVAILABLE
         : undefined;
   if (!note) {
@@ -170,7 +214,7 @@ export function restoreTurnCheckpoint(
   ) {
     throw new Error("Unsupported turn checkpoint");
   }
-  const messages = checkpoint.messages.map(withoutSavedToolEvidence);
+  const messages = checkpoint.messages.map(savedMessageFilter());
   while (messages.at(-1)?.role === "assistant") {
     const tail = messages.at(-1)!;
     if (tail.role !== "assistant" || (tail.stopReason !== "aborted" && tail.stopReason !== "error"))

@@ -3,6 +3,7 @@ import type {
   AssistantMessageEvent,
   ModelsSimpleStreamOptions,
   ModelThinkingLevel,
+  ProviderResponse,
   ThinkingLevelMap,
   TranscriptContext,
 } from "@earendil-works/pi-ai";
@@ -24,6 +25,7 @@ import {
   MODEL_OUTPUT_CUT_ERROR,
   MODEL_OUTPUT_LIMIT_ERROR,
   MODEL_REQUEST_LIMIT_ERROR,
+  parseRetryAfter,
   providerRejection,
 } from "@rakazo/core";
 import { getLogger } from "@rakazo/logging";
@@ -46,6 +48,7 @@ import { assistantText, messageHasToolCall, sanitizeProviderError } from "./pi-r
 import {
   cappedRequestedOutput,
   effectiveOutputReserve,
+  modelStreamMaxRetries,
   modelStreamTimeoutMs,
   operatorMaxTokens,
   resolveCompletionMaxTokens,
@@ -59,10 +62,20 @@ import {
   withOutputBudget,
 } from "./pi-runtime-models.js";
 import { MODEL_STREAM_IDLE_TIMEOUT_MESSAGE } from "./stream/pi-runtime-stream.js";
+import type { PiContextProjection } from "./usage/pi-usage.js";
 
 const MODEL_PROVIDER_RETRY_DELAYS_MS = [2_000, 8_000, 20_000] as const;
 /** Same-model repeats of a call that ended normally with nothing to show, before a backup. */
 const EMPTY_REPLY_RETRIES = 2;
+
+/** Only an explicit wait makes a conflict transient. Keep Pi's default server-delay ceiling. */
+function conflictRetryDelay({ status, headers }: ProviderResponse, maxDelayMs = 60_000) {
+  if (status !== 409 || headers["x-should-retry"] === "false") return;
+  const wait = headers["retry-after"];
+  // Pi also accepts fractional seconds, which Date.parse can mistake for a date.
+  const delay = wait && /^\d+\.\d+$/.test(wait) ? Number(wait) * 1000 : parseRetryAfter(wait);
+  if (delay !== undefined && (!maxDelayMs || delay <= maxDelayMs)) return delay;
+}
 
 /** Why a reply ended before the model finished it. */
 export type CutReplyReason = "connection" | "limit";
@@ -92,6 +105,12 @@ export interface FallbackStreamState {
    */
   retriesEmptyReply?(): boolean;
   requiresImageInput(): boolean;
+  hasRuntimeObserver?: boolean;
+  beforeRequest?(context: TranscriptContext): Promise<{
+    context: TranscriptContext;
+    recheckOnRetry?: boolean;
+    project?: PiContextProjection;
+  }>;
   onRetrying?(active: boolean): void;
   onSwitch(target: RuntimeModelTarget): Promise<void>;
   onContextLimit(contextWindow: number): void;
@@ -122,6 +141,7 @@ export interface FallbackStreamState {
     target: RuntimeModelTarget,
     context: TranscriptContext,
     options: ModelsSimpleStreamOptions | undefined,
+    project?: PiContextProjection,
   ): AssistantMessageEventStream;
 }
 
@@ -328,6 +348,7 @@ export function fallbackAwareModelStream(
   const run = async () => {
     let buffered: AssistantMessageEvent[] = [];
     let retries = 0;
+    let recheckOnRetry = false;
     let recoveredIdle = false;
     let sizingFailure: Extract<AssistantMessageEvent, { type: "error" }> | undefined;
     // Bound same-model retries. Explicit backups retain their per-model header
@@ -346,6 +367,7 @@ export function fallbackAwareModelStream(
     const resetForBackup = () => {
       startedAt = Date.now();
       retries = 0;
+      recheckOnRetry = false;
       recoveredIdle = false;
       firstRetryableError = undefined;
       outputBudget = undefined;
@@ -385,6 +407,7 @@ export function fallbackAwareModelStream(
       const blankIsEmpty = state.retriesEmptyReply?.() === true;
       let restart = false;
       let stream: AssistantMessageEventStream;
+      let conflictDelay: number | undefined;
       // A backup runs at its own effort, never the main model's.
       const runsRequestModel = sameModelTarget(target.config, state.request.model);
       const requestedThinking =
@@ -426,15 +449,35 @@ export function fallbackAwareModelStream(
       try {
         const apiKey = target.credentials?.accessToken ?? target.apiKey;
         const reasoning = thinkingLevel === "off" ? undefined : thinkingLevel;
+        const context = requestContext();
+        const prepared = state.beforeRequest ? await state.beforeRequest(context) : undefined;
+        // Once this loop owns retries, redacting the body must not restart the SDK's budget.
+        recheckOnRetry ||= prepared?.recheckOnRetry === true;
+        if (recheckOnRetry) {
+          // Only replace a retry the SDK could have made without backups or a billing reservation.
+          if (
+            !state.request.fallbackModels?.length &&
+            !state.hasRuntimeObserver &&
+            !target.config.callObserver &&
+            retries < (attemptOptions.maxRetries ?? modelStreamMaxRetries())
+          ) {
+            attemptOptions.onResponse = (response, model) => {
+              conflictDelay = conflictRetryDelay(response, options?.maxRetryDelayMs);
+              return options?.onResponse?.(response, model);
+            };
+          }
+          attemptOptions.maxRetries = 0;
+        }
         stream = state.stream(
           sentTarget,
-          requestContext(),
+          prepared?.context ?? context,
           // With backups the switch replaces the SDK's retry, so a hung model is not waited on twice.
           state.request.fallbackModels?.length
             ? { ...attemptOptions, apiKey, reasoning, maxRetries: 0 }
             : thinkingOverride
               ? { ...attemptOptions, reasoning }
               : attemptOptions,
+          prepared?.project,
         );
       } catch (error) {
         paceSlot?.release();
@@ -611,6 +654,10 @@ export function fallbackAwareModelStream(
             }
             const requiresDifferentModel =
               requestLimitTooSmall || requestTooLarge || pausedEndpoint;
+            const retryConflict =
+              status === 409 &&
+              conflictDelay !== undefined &&
+              !isModelCredentialRejected(event.error);
             if (
               !sawVisibleOutput &&
               !hasTerminalVisibleOutput &&
@@ -618,6 +665,7 @@ export function fallbackAwareModelStream(
               !signalAborted() &&
               state.isProviderFailure(event.error) &&
               (requiresDifferentModel ||
+                retryConflict ||
                 isRetryableProviderUnavailable(providerError) ||
                 isModelCredentialRejected(event.error))
             ) {
@@ -636,7 +684,10 @@ export function fallbackAwareModelStream(
               }
               // A paused endpoint or a request that cannot fit needs a different model.
               // Other failures retry the same model only when they are transient.
-              if (!requiresDifferentModel && isTransientModelError(providerError)) {
+              if (
+                !requiresDifferentModel &&
+                (retryConflict || isTransientModelError(providerError))
+              ) {
                 firstRetryableError ??= event;
                 const idle = event.error.errorMessage === MODEL_STREAM_IDLE_TIMEOUT_MESSAGE;
                 const backoff = idle
@@ -653,7 +704,7 @@ export function fallbackAwareModelStream(
                 // A rate window can outlast this call even when it resets within the hour.
                 const now = Date.now();
                 const reset = status === 429 ? providerRateLimitResetAt(reason, now) : undefined;
-                const delay = Math.max(backoff ?? 0, (reset ?? now) - now);
+                const delay = Math.max(backoff ?? 0, (reset ?? now) - now, conflictDelay ?? 0);
                 if (backoff !== undefined && now - startedAt + delay < timeoutMs) {
                   retries += 1;
                   getLogger().info("model.retry_scheduled", {

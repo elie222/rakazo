@@ -1,7 +1,7 @@
 import type { Message } from "@earendil-works/pi-ai";
 import { getLogger } from "@rakazo/logging";
 import { z } from "zod";
-import { withoutSavedToolEvidence } from "../../runs/turn/turn-checkpoint.js";
+import { savedMessageFilter } from "../../runs/turn/turn-checkpoint.js";
 import { USE_TOOL } from "../../tools/builtin.tool-definition.js";
 import { RECALLED_MEMORY_LEAD } from "../context/runtime-context.prompt.js";
 import type { TurnCache } from "../context/turn-cache.js";
@@ -51,9 +51,8 @@ function sentForm(message: Message): Message {
   void rakazoHistory;
   void rakazoMessageId;
   void rakazoCreatedAt;
-  const kept = withoutSavedToolEvidence(rest as Message);
-  if (kept.role !== "toolResult") return kept;
-  const { details, ...result } = kept as Message & { details?: unknown };
+  if (rest.role !== "toolResult") return rest as Message;
+  const { details, ...result } = rest;
   void details;
   return result as Message;
 }
@@ -83,7 +82,7 @@ export function captureTurnTranscript(
   if (start < 0 || tagged[start]?.role !== "user") return undefined;
   const promptAt = start;
   if (start > 0 && isRecall(tagged[start - 1]!)) start -= 1;
-  const messages = [...sent.slice(start), reply].map(sentForm);
+  const messages = [...sent.slice(start), reply].map(savedMessageFilter()).map(sentForm);
   const hasImage = messages.some(
     (message) =>
       typeof message.content !== "string" && message.content.some((part) => part.type === "image"),
@@ -163,7 +162,7 @@ export function readTurnTranscript(serialized: string | undefined): StoredTurn |
     ? {
         represents: parsed.data.represents,
         cache: parsed.data.cache,
-        messages: parsed.data.messages as unknown as Message[],
+        messages: (parsed.data.messages as unknown as Message[]).map(savedMessageFilter()),
         ...(parsed.data.prompt ? { prompt: parsed.data.prompt } : {}),
       }
     : undefined;

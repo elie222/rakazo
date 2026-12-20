@@ -20,7 +20,20 @@ const navigation = vi.hoisted(() => ({
   },
 }));
 
-vi.mock("react-native", () => ({ Alert: { alert: vi.fn() } }));
+vi.mock("react-native", () => ({
+  Alert: { alert: vi.fn() },
+  Platform: { OS: "android" },
+  AppState: { currentState: "active" },
+}));
+const phone = vi.hoisted(() => ({
+  id: "original",
+  selection: null as string | null,
+  outbox: "space" as string | null,
+}));
+vi.mock("../../devices/paired-phone", () => ({
+  phoneCredentialId: () => phone.id,
+  phoneCredentialToken: () => (phone.id === "original" ? "a" : "b").repeat(64),
+}));
 vi.mock("../../native/haptics", () => ({ hapticImpact: vi.fn(), hapticSuccess: vi.fn() }));
 vi.mock("expo-router", () => ({
   useRouter: () => ({ push: vi.fn() }),
@@ -29,7 +42,9 @@ vi.mock("expo-router", () => ({
 vi.mock("../../api/api", () => ({
   currentApiBase: () => "https://app.example",
   rpc: vi.fn(),
-  selectedSpaceId: () => null,
+  selectedSpaceId: () => phone.selection,
+  isServerReachable: () => true,
+  spaceSelectionSeq: () => 0,
 }));
 vi.mock("../../notifications/live-notifications", () => ({
   resumeLiveNotifications: async () => undefined,
@@ -38,7 +53,19 @@ vi.mock("../../notifications/focus-prompt", () => ({ cancelFocusPrompt: () => un
 const { prepareUnsentSends } = vi.hoisted(() => ({
   prepareUnsentSends: vi.fn(async (): Promise<void> => undefined),
 }));
-vi.mock("./unsent-sends", () => ({ prepareUnsentSends }));
+vi.mock("./unsent-sends", () => ({
+  prepareUnsentSends,
+  currentSendScope: () =>
+    phone.outbox === null
+      ? null
+      : {
+          apiBase: "https://app.example",
+          spaceId: phone.outbox,
+          userId: "owner",
+          cacheSession: "cache",
+          generation: 1,
+        },
+}));
 vi.mock("../../api/session", () => ({
   loadSessionToken: async () => "token",
 
@@ -73,6 +100,7 @@ async function chat(
 ) {
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
   const payloads: unknown[] = [];
+  const origins: Array<(() => string | undefined) | undefined> = [];
   let sender!: Sender;
   let draft = "";
   const snapRef = { current: { messages, ...shown } as object };
@@ -83,7 +111,8 @@ async function chat(
       payloads.push(payload);
       return { payload, clientNonce: "n1", artifactIds: new Map(), state: "queued" };
     },
-    send: async () => undefined,
+    send: async (_attempt: unknown, _force: boolean, origin?: () => string | undefined) =>
+      origins.push(origin),
   };
   function Harness() {
     sender = useThreadSend({
@@ -155,6 +184,7 @@ async function chat(
     sent,
     snapRef,
     payloads,
+    origins,
     moveChat: (key: string) =>
       act(async () => {
         attachmentKey = key;
@@ -237,6 +267,56 @@ it("taps only valid sends and confirms delivery only for the visible chat", asyn
     navigation.focused = true;
     await act(async () => view.root.unmount());
     subscription.mockRestore();
+  }
+});
+
+it.each([
+  { change: "switching Spaces", outbox: "space" },
+  { change: "returning to a login before its outbox is ready", outbox: null },
+])("keeps the sending phone on the first message after $change", async ({ outbox }) => {
+  phone.selection = "next";
+  phone.outbox = outbox;
+  const view = await chat([], {
+    botId: "bot-1",
+    threadId: "chat",
+    spaceId: "next",
+    acceptsPhoneOrigin: true,
+  });
+  try {
+    view.sender().composerRef.current?.addReply("First in this Space");
+    prepareUnsentSends.mockImplementationOnce(async () => {
+      phone.outbox = "next";
+    });
+    await view.sent();
+    expect(view.origins[0]?.()).toBe("a".repeat(64));
+  } finally {
+    phone.selection = null;
+    phone.outbox = "space";
+    await act(async () => view.root.unmount());
+  }
+});
+
+it("never substitutes a pairing acquired while the composer waits for the outbox", async () => {
+  const view = await chat([], {
+    botId: "bot-1",
+    threadId: "chat",
+    spaceId: "space",
+    acceptsPhoneOrigin: true,
+  });
+  try {
+    view.sender().composerRef.current?.addReply("First");
+    await view.sent();
+    expect(view.origins[0]?.()).toBe("a".repeat(64));
+    view.sender().composerRef.current?.addReply("Second");
+    prepareUnsentSends.mockImplementationOnce(async () => {
+      phone.id = "replacement";
+    });
+    await view.sent();
+    expect(view.origins[1]?.()).toBeUndefined();
+    expect(view.payloads).toHaveLength(1);
+  } finally {
+    phone.id = "original";
+    await act(async () => view.root.unmount());
   }
 });
 

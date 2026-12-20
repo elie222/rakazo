@@ -10,6 +10,7 @@ import type {
 } from "@rakazo/adapter-kit";
 import { MemoryRevisionConflictError } from "@rakazo/adapter-kit";
 import type {
+  MessageBlock,
   ModelRoleSettings,
   ReplyMode,
   ScopedBatchAction,
@@ -26,10 +27,11 @@ import {
   expandSkillReferencesInPrompt,
   inboundRoutineBlock,
   meetingTranscriptMessage,
+  splitToolHistory,
 } from "@rakazo/core";
 import { approvalEffectKey, toolEffectIdempotencyKey } from "@rakazo/core/node/approval-effect-key";
 import type { PrismaClient } from "@rakazo/db";
-import { createPendingSteeringRun, sendUserMessage } from "@rakazo/db";
+import { createPendingSteeringRun, runAsTenant, sendUserMessage } from "@rakazo/db";
 import { createLogger, createTestSink, installLogger } from "@rakazo/logging";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
@@ -50,6 +52,7 @@ import {
   routineRestockNote,
   routineWatchNote,
 } from "../../routines/routine-watch.prompt.js";
+import { toHistory } from "../../runtime/pi/pi-runtime-history.js";
 import { LocalArtifactStore } from "../../storage/artifacts.js";
 import { fleetTools } from "../../tools/builtin-fleet.tool-definition.js";
 import type * as FleetToolsModule from "../../tools/fleet-tools.js";
@@ -5288,6 +5291,212 @@ describe("retry of an action a person denied in the same run", () => {
   });
 });
 
+describe("list_devices", () => {
+  const device = { id: "paired-a", name: "Fixture Laptop", kind: "computer", platform: "win32" };
+  function ownerChat({
+    authorUserId = "user-1",
+    ...options
+  }: Parameters<typeof fixture>[0] & { authorUserId?: string } = {}) {
+    const f = fixture({ name: "list_devices", builtin: true, sourceRole: "user", ...options });
+    const thread = {
+      id: "thread-1",
+      groupId: null,
+      botId: "bot-1",
+      space: { memberships: [{ userId: "user-1" }] },
+    };
+    f.prisma.thread.findUniqueOrThrow.mockResolvedValue(thread);
+    const source = {
+      id: "source-1",
+      threadId: thread.id,
+      authorUserId,
+      role: "user",
+      blocks: [{ kind: "text", text: "My devices" }],
+    };
+    f.prisma.message.findUnique.mockResolvedValue(source);
+    const directory = vi.fn(
+      async (): Promise<Array<typeof device | { id: null }>> => [{ id: null }],
+    );
+    Object.assign(f.prisma, {
+      $queryRaw: async (query: unknown) =>
+        String(query).includes("user_devices") ? directory() : [],
+    });
+    f.setCalls([{ name: "list_devices", args: {}, executionId: "directory" }]);
+    return { f, thread, directory, run: () => runAsTenant(f.storedRun, () => f.run()) };
+  }
+
+  it("offers a read without a desktop gateway or phone grant and creates no approval effect", async () => {
+    const { f, run } = ownerChat();
+    await run();
+    expect(f.offeredTools()).toContain("list_devices");
+    expect(f.offeredTools()).not.toContain("user_computer_list");
+    expect(f.offeredTools()).not.toContain("phone_app_usage");
+    expect(f.results).toEqual([{ devices: [] }]);
+    expect(f.effects).toEqual([]);
+  });
+
+  it("rejects a guessed tool name when the requester did not write the source", async () => {
+    const { f, directory, run } = ownerChat({ authorUserId: "other" });
+    await run();
+    expect(f.offeredTools()).not.toContain("list_devices");
+    expect(f.results[0]).toMatchObject({ error: expect.any(String) });
+    expect(directory).not.toHaveBeenCalled();
+  });
+
+  it("refuses an offered read once the run receives outside steering", async () => {
+    const { f, directory, run } = ownerChat();
+    f.claimedOutsideSteering(true);
+    await run();
+    expect(f.offeredTools()).toContain("list_devices");
+    expect(f.results[0]).toMatchObject({ error: expect.any(String) });
+    expect(directory).not.toHaveBeenCalled();
+  });
+
+  it("rechecks the live audience of a resumed directory result after tools were offered", async () => {
+    const { f, directory, run } = ownerChat();
+    const visible: (boolean | { sourceDeviceId: string })[] = [];
+    f.runtimeRun.mockImplementationOnce(async function* (request) {
+      visible.push(await request.canReplayDeviceDirectory!());
+      f.claimedOutsideSteering(true);
+      visible.push(await request.canReplayDeviceDirectory!());
+      yield { type: "done" as const, text: "Done" };
+    });
+    await run();
+    expect(visible).toEqual([true, false]);
+    expect(directory).toHaveBeenCalledOnce();
+  });
+
+  it("does not let an inline helper borrow the parent chat's access", async () => {
+    const { f, directory, run } = ownerChat();
+    f.setCalls([{ args: {}, executionId: JSON.stringify(["pi-tool", "helper", "call"]) }]);
+    await run();
+    expect(f.results[0]).toMatchObject({ error: expect.any(String) });
+    expect(directory).not.toHaveBeenCalled();
+  });
+
+  it("rejects arguments instead of accepting an account from the model", async () => {
+    const { f, directory, run } = ownerChat();
+    f.setCalls([{ args: { userId: "other" }, executionId: "directory" }]);
+    await run();
+    expect(f.results[0]).toMatchObject({ error: expect.any(String) });
+    expect(directory).not.toHaveBeenCalled();
+  });
+
+  it.each(["user", "webhook"])(
+    "keeps private step results out of a subsequent restricted %s turn",
+    async (trigger) => {
+      const first = ownerChat({ reportCompletions: "after_all" });
+      first.directory.mockResolvedValueOnce([device]);
+      await first.run();
+      expect(first.f.results[0]).toMatchObject({
+        devices: [{ deviceId: device.id, name: device.name }],
+      });
+      const [{ blocks }] = first.f.finalizeRun.mock.calls[0] as unknown as [
+        { blocks: MessageBlock[] },
+      ];
+      const saved = splitToolHistory(blocks);
+      expect(saved.toolHistory?.steps[0]?.tool).toBe("list_devices");
+      expect(saved.toolHistory?.steps[0]?.calls[0]?.result).toBeUndefined();
+
+      // Include an ordinary result, and on webhook replay a step saved before omission.
+      const steps = saved.toolHistory!.steps;
+      if (trigger === "webhook") steps[0]!.calls[0]!.result = JSON.stringify(first.f.results[0]);
+      steps.push({ tool: "read_file", calls: [{ arguments: "{}", result: "ordinary result" }] });
+      saved.blocks.push({ kind: "steps", steps: [{ label: "Read file", count: 1 }] });
+
+      const { f, thread, run } = ownerChat({ trigger });
+      if (trigger === "user") thread.space.memberships.push({ userId: "user-2" });
+      Object.assign(f.prisma.spaceMember, { findMany: async () => [] });
+      Object.assign(f.prisma.user, { findMany: async () => [] });
+      Object.assign(f.prisma.run, { findMany: async () => [{ id: "prior", userId: "user-1" }] });
+      f.prisma.message.findMany.mockResolvedValue([
+        {
+          id: "reply",
+          threadId: thread.id,
+          seq: 1,
+          role: "bot",
+          botId: thread.botId,
+          runId: "prior",
+          steeringMessages: [],
+          blocks: saved.blocks,
+          toolHistory: JSON.stringify(saved.toolHistory),
+        },
+      ] as never);
+      f.setCalls([]);
+      await run();
+      expect(f.offeredTools()).not.toContain("list_devices");
+      const { history } = f.runtimeRun.mock.calls[0]![0];
+      const replay = JSON.stringify(toHistory(history, "", undefined, new Set(f.offeredTools())));
+      expect(replay).toContain("Done");
+      expect(replay).toContain("ordinary result");
+      expect(replay).not.toContain(device.id);
+      expect(replay).not.toContain(device.name);
+    },
+  );
+
+  it.each(["revocation", "outside steering"])(
+    "rechecks an approved call resumed from its old checkpoint after %s",
+    async (change) => {
+      const { f, directory, run } = ownerChat({
+        rules: [{ effect: "require_approval", matchKind: "tool", matchValue: "list_devices" }],
+      });
+      const executionId = JSON.stringify(["pi-tool", "main", "pending"]);
+      f.setCalls([{ args: {}, executionId }]);
+      f.pauseWithTurnCheckpoint(executionId, {
+        version: 1,
+        systemPrompt: "Fixture",
+        pendingToolCallId: "pending",
+        executionMode: "sequential",
+        messages: [
+          {
+            role: "assistant",
+            content: [
+              {
+                type: "toolCall",
+                id: "pending",
+                name: "use_tool",
+                arguments: { name: "list_devices", arguments: {} },
+              },
+            ],
+            stopReason: "toolUse",
+          },
+        ] as never,
+      });
+      await run();
+      expect(directory).not.toHaveBeenCalled();
+      const checkpoint = { ...f.turnCheckpoints[0]! };
+      f.effects[0]!.status = "approved";
+      directory.mockResolvedValueOnce([device]);
+      await run();
+      expect(f.effects[0]?.status).toBe("completed");
+      expect(f.results.at(-1)).toMatchObject({ devices: [{ deviceId: device.id }] });
+
+      // A worker lost after completing the effect leaves the same pending call for its successor.
+      const outside = change === "outside steering";
+      f.claimedOutsideSteering(outside);
+      f.turnCheckpoints.splice(0, f.turnCheckpoints.length, checkpoint);
+      await run();
+      expect(f.runtimeRun.mock.calls.at(-1)?.[0].turnCheckpoint).toBeDefined();
+      expect(f.results.at(-1)).toEqual(outside ? { error: expect.any(String) } : { devices: [] });
+      expect(directory).toHaveBeenCalledTimes(outside ? 1 : 2);
+      expect(f.pauseRunForInput).toHaveBeenCalledOnce();
+      expect(f.effects).toHaveLength(1);
+      expect(JSON.stringify(f.effects[0]?.result)).not.toContain(device.id);
+    },
+  );
+
+  it("does not rerun a denied directory read", async () => {
+    const { f, directory, run } = ownerChat({
+      rules: [{ effect: "require_approval", matchKind: "tool", matchValue: "list_devices" }],
+    });
+    await run();
+    f.effects[0]!.status = "denied";
+    await run();
+    expect(f.results.at(-1)).toEqual({ error: DENIED_ACTION_ERROR });
+    expect(directory).not.toHaveBeenCalled();
+    expect(f.pauseRunForInput).toHaveBeenCalledOnce();
+  });
+});
+
 describe("user_computer_shell", () => {
   const device = { deviceId: "device-1", name: "Laptop", platform: "darwin" };
   function devices(connected = true, paired = connected, pairedAt = new Date(0)) {
@@ -5335,6 +5544,31 @@ describe("user_computer_shell", () => {
       expect(f.instructions()).not.toContain(offlineLine);
     }
     expect(gateway.connected).toHaveBeenCalledWith("user-1", undefined);
+  });
+
+  it("keeps the directory private when a helper result inherits the owner's computer access", async () => {
+    const f = fixture({ ...ownRun, trigger: "helper_result", userDevices: devices().gateway });
+    Object.assign(f.storedRun, { delegatedFromRunId: "helper" });
+    const parent = {
+      id: "original",
+      trigger: "user",
+      threadId: "thread-1",
+      delegatedFromRunId: null,
+      sourceMessage: {
+        id: "original-request",
+        role: "user",
+        authorUserId: "user-1",
+        threadId: "thread-1",
+        blocks: [{ kind: "text", text: "Check my computer" }],
+      },
+    };
+    const helper = { id: "helper", trigger: "helper", delegatedFromRunId: parent.id };
+    f.prisma.run.findFirst.mockResolvedValueOnce(helper).mockResolvedValueOnce(parent);
+    f.setCalls([{ name: "list_devices", args: {}, executionId: "directory" }]);
+    await f.run();
+    expect(f.offeredTools()).toContain("user_computer_list");
+    expect(f.offeredTools()).not.toContain("list_devices");
+    expect(f.results[0]).toMatchObject({ error: expect.any(String) });
   });
 
   it("tells the bot how to connect the owner's computer when none is paired", async () => {
@@ -5426,7 +5660,13 @@ describe("user_computer_shell", () => {
       f.setCalls([call("ls")]);
       await f.run();
       expect(f.offeredTools()).toContain("user_computer_shell");
-      for (const read of ["read_history", "search_history", "schedule_list", "skill_read"])
+      for (const read of [
+        "read_history",
+        "search_history",
+        "schedule_list",
+        "skill_read",
+        "list_devices",
+      ])
         expect(f.offeredTools()).not.toContain(read);
       expect(f.instructions()).toContain(line);
       expect(isApprovalPausedResult(f.results[0])).toBe(true);

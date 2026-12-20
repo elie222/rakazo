@@ -310,6 +310,12 @@ model UserDevice {
   kind        String                 @default("computer")
   tokenHash   String                 @unique
   sessionId   String?
+  /// The last app_usage.today observation. An observation without a version means unknown support.
+  appUsageVersion Int?
+  appUsageObservedAt DateTime?
+  /// Last explicit Android usage-access check, independent of support and grants.
+  appUsageAccessAllowed Boolean?
+  appUsageAccessObservedAt DateTime?
   createdAt   DateTime               @default(now())
   lastSeenAt  DateTime?
   revokedAt   DateTime?
@@ -1674,6 +1680,10 @@ model Message {
   clientNonce      String?
   nativeCalendarSessionId String?
   nativeCalendarDeviceDigest String?
+  /// Private evidence for the original user message. Never load it in ordinary message reads.
+  sourceDeviceId   String?   @ignore
+  /// A pairing can survive a login replacement. The original message cannot follow it.
+  sourceDeviceSessionId String? @ignore
   searchTokens     Int[]
   /// A bot reply's tool calls as sent and returned (JSON, see ToolHistorySchema), encrypted like
   /// the blocks. Only the bot's runs read it: message reads leave it out unless they select it.

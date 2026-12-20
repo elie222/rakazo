@@ -396,7 +396,9 @@ export class PiAgentRuntime implements AgentRuntime {
           retriesEmptyReply: output.wouldEndEmpty,
           onRetrying: output.onRetrying,
           requiresImageInput: () => prepared.hasCurrentImages,
-          stream: (target, ctx, options) => {
+          hasRuntimeObserver: Boolean(this.modelCallObserver),
+          beforeRequest: prepared.beforeRequest,
+          stream: (target, ctx, options, project) => {
             let accepted = false;
             if (prepared.hasCurrentImages && !target.model.input.includes("image")) {
               throw new Error(MODEL_IMAGE_INPUT_ERROR);
@@ -436,6 +438,7 @@ export class PiAgentRuntime implements AgentRuntime {
                     },
                     {
                       ...usageHooks,
+                      prepareContext: project,
                       onProviderError: (message) => providerFailures.set(message.content, accepted),
                       onRejectedRequest: (rejection, model) => {
                         accepted = !rejection;

@@ -94,6 +94,21 @@ export async function rotatedArtifactCacheToken(stored: string): Promise<string 
   return entry?.retired === stored ? entry.token : undefined;
 }
 
+/** Only a verified rotation keeps the namespace. An independent sign-in clears it. */
+export async function matchesStoredLogin(
+  activeToken: string,
+  keptToken: string,
+  namespace?: string,
+) {
+  if (activeToken === keptToken) return true;
+  try {
+    const entry = parseEntry(await SecureStore.getItemAsync(KEY), activeToken);
+    return !!entry?.retired && (entry.retired === keptToken || entry.namespace === namespace);
+  } catch {
+    return undefined;
+  }
+}
+
 /**
  * Moves the namespace to a new token of the same account, so files saved under it stay usable.
  * Rejects when the namespace could not be saved; until a later call saves it, reads return it
