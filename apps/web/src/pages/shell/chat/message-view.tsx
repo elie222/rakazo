@@ -1,6 +1,6 @@
 import { plural } from "@lingui/core/macro";
 import { Trans, useLingui } from "@lingui/react/macro";
-import { ChatMarkdown, LinkifiedText, withBlockMentions } from "@rakazo/chat-ui/web";
+import { ChatMarkdown, withBlockMentions } from "@rakazo/chat-ui/web";
 import type {
   BotAvatarSet,
   ComputerReleaseReason,
@@ -18,12 +18,10 @@ import {
   messageAuthorName,
   otherAuthor,
   productOffset,
-  splitMentionText,
 } from "@rakazo/core";
 import { skippedImageLabel } from "@rakazo/i18n/image-skip";
 import { BotAvatar, cn, resolvePersonaColorDef } from "@rakazo/ui-web";
 import { UserRound } from "lucide-react";
-import type { ReactNode } from "react";
 import { memo, Suspense, use, useCallback, useMemo } from "react";
 import { CollaborationMarker } from "../../../components/ai/CollaborationMarker";
 import { BuiCard } from "../../../components/ai/primitives";
@@ -59,7 +57,6 @@ import type { createSpaceRpc } from "../../../lib/query/rpc";
 import { AvatarDownloadMenu } from "../bots/avatar-download-menu";
 import type { ImportSetupTarget } from "../bots/import-setup-card";
 import { ImportSetupCard } from "../bots/import-setup-card";
-import { MentionChip, mentionChipSpacing, SkillChip } from "../composer/composer-mentions";
 import { PointSourceCard } from "../point-ask/point-ask-lazy";
 import { PointPanelContext } from "../point-ask/point-panel-context";
 import { QuoteWells, ReplyLine } from "./chat-context";
@@ -75,6 +72,7 @@ import {
 } from "./message-cards";
 import { MessageHoverActions } from "./message-hover-actions";
 import { RoutineEventRow } from "./routine-event-row";
+import { SentPromptText } from "./sent-prompt-text";
 
 const ProductMessage = lazyComponent(() =>
   import("./product-message").then((module) => module.ProductMessage),
@@ -765,18 +763,9 @@ export const MessageView = memo(function MessageView({
             );
           }
           if (block.kind === "text" && message.role === "user") {
-            // serializeComposerPrompt writes one leading line per selected skill.
-            const chips: ReactNode[] = [];
-            let offset = 0;
-            while (i === firstTextIndex && agentSkills?.length && block.text[offset] === "/") {
-              const newline = block.text.indexOf("\n", offset);
-              const end = newline === -1 ? block.text.length : newline;
-              const name = block.text.slice(offset + 1, end);
-              if (!agentSkills.some((skill) => skill.name === name)) break;
-              chips.push(<SkillChip key={offset} name={name} />);
-              if (newline !== -1) chips.push("\n");
-              offset = end + 1;
-            }
+            // User bubbles stay literal text on web and mobile. Only explicit URLs,
+            // email addresses and page links are links, so a sent address is tappable
+            // without formatting bold or headings.
             return (
               <div
                 key={i}
@@ -796,34 +785,12 @@ export const MessageView = memo(function MessageView({
                   dir="auto"
                 >
                   {i === firstTextIndex ? quoteWells : null}
-                  {chips}
-                  <LinkifiedText
+                  <SentPromptText
+                    text={block.text}
+                    mentionTargets={mentionTargets}
+                    agentSkills={i === firstTextIndex ? agentSkills : undefined}
                     onOpenPage={openPage}
-                    renderText={
-                      mentionTargets && block.text.includes("@")
-                        ? (text) => {
-                            let end = 0;
-                            return splitMentionText(text, mentionTargets).map((part, index) => {
-                              const start = end;
-                              end += part.text.length;
-                              return part.target ? (
-                                <MentionChip
-                                  key={index}
-                                  sent
-                                  mention={part.target}
-                                  text={part.text}
-                                  spacing={mentionChipSpacing(text, start, end)}
-                                />
-                              ) : (
-                                part.text
-                              );
-                            });
-                          }
-                        : undefined
-                    }
-                  >
-                    {block.text.slice(offset)}
-                  </LinkifiedText>
+                  />
                 </div>
                 {i === hoverAnchorIndex ? hoverActions : null}
               </div>
