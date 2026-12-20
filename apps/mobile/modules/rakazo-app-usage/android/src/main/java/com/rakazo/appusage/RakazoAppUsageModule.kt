@@ -17,10 +17,22 @@ import java.time.ZonedDateTime
 import java.time.format.DateTimeFormatter
 
 private const val LOOKBACK_DAYS = 3L
+private const val MIN_USAGE_READER_SDK = Build.VERSION_CODES.O
 
 class RakazoAppUsageModule : Module() {
   override fun definition() = ModuleDefinition {
     Name("RakazoAppUsage")
+
+    // Describe the reader without checking permission or opening any usage events.
+    Function("usageVersion") {
+      if (Build.VERSION.SDK_INT < MIN_USAGE_READER_SDK) return@Function null
+      val service = try {
+        appContext.reactContext?.getSystemService(UsageStatsManager::class.java)
+      } catch (_: SecurityException) {
+        null
+      }
+      if (service == null) null else 1
+    }
 
     Function("hasUsageAccess") { hasUsageAccess() }
 
@@ -31,11 +43,21 @@ class RakazoAppUsageModule : Module() {
     }
 
     AsyncFunction("todayUsage") { app: String?, limit: Int ->
-      todayUsage(app?.trim()?.takeIf { it.isNotEmpty() }, limit.coerceIn(1, 50))
+      todayUsage(app, limit)
+    }
+
+    AsyncFunction("todayUsageWithAccess") { app: String?, limit: Int ->
+      val answer = mutableMapOf<String, Any>()
+      answer["result"] = todayUsage(app, limit) { allowed ->
+        // A refusal must also work on API 24 and 25, before java.time is available.
+        answer["appUsageAccess"] =
+          mapOf("allowed" to allowed, "observedAt" to System.currentTimeMillis().toDouble())
+      }
+      answer
     }
   }
 
-  private fun hasUsageAccess(): Boolean {
+  private fun hasUsageAccess(observe: ((Boolean) -> Unit)? = null): Boolean {
     val context = appContext.reactContext ?: return false
     val appOps = context.getSystemService(Context.APP_OPS_SERVICE) as AppOpsManager
     val mode =
@@ -45,6 +67,11 @@ class RakazoAppUsageModule : Module() {
         @Suppress("DEPRECATION")
         appOps.checkOpNoThrow(AppOpsManager.OPSTR_GET_USAGE_STATS, Process.myUid(), context.packageName)
       }
+    // A default or unrecognized mode still blocks the read, but is not an explicit denial.
+    when (mode) {
+      AppOpsManager.MODE_ALLOWED -> observe?.invoke(true)
+      AppOpsManager.MODE_IGNORED, AppOpsManager.MODE_ERRORED -> observe?.invoke(false)
+    }
     return mode == AppOpsManager.MODE_ALLOWED
   }
 
@@ -53,9 +80,16 @@ class RakazoAppUsageModule : Module() {
    * still open counts up to now. Without Usage access Android returns nothing, which would read as
    * an empty day, so the permission is checked first and reported on its own.
    */
-  private fun todayUsage(app: String?, limit: Int): Map<String, Any> {
+  private fun todayUsage(
+    query: String?,
+    count: Int,
+    observe: ((Boolean) -> Unit)? = null,
+  ): Map<String, Any> {
     val context = appContext.reactContext ?: return mapOf("status" to "unavailable")
-    if (!hasUsageAccess()) return mapOf("status" to "permission_required")
+    if (!hasUsageAccess(observe)) return mapOf("status" to "permission_required")
+    if (Build.VERSION.SDK_INT < MIN_USAGE_READER_SDK) return mapOf("status" to "unavailable")
+    val app = query?.trim()?.takeIf { it.isNotEmpty() }
+    val limit = count.coerceIn(1, 50)
     val manager =
       context.getSystemService(Context.USAGE_STATS_SERVICE) as? UsageStatsManager
         ?: return mapOf("status" to "unavailable")

@@ -12,7 +12,7 @@ import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { hashUserDeviceToken } from "../../computers/host/user-device-gateway.js";
 import { InMemoryRealtimeFanout } from "../../notifications/realtime.js";
 import type { PairedPhone } from "../registry/paired-phones.js";
-import { pairedPhone, setPhoneGrant } from "../registry/paired-phones.js";
+import { pairedPhone, reportPhoneCapability, setPhoneGrant } from "../registry/paired-phones.js";
 import {
   claimDeviceWork,
   expireDeviceInvocation,
@@ -44,11 +44,15 @@ describe.skipIf(!url)("paired phone invocations", () => {
     events: ReturnType<typeof createThreadEvents>;
   };
 
-  beforeAll(async () => {
-    db = createDb(url as string, {
+  function openDb(connectionString: string) {
+    return createDb(connectionString, {
       keyProvider: new LocalKeyProvider([{ id: "test-key", key: Buffer.alloc(32, 1) }]),
       encryptContent: true,
     });
+  }
+
+  beforeAll(async () => {
+    db = openDb(url as string);
     system = asSystem(db.prisma);
     deps = {
       prisma: db.prisma,
@@ -60,23 +64,31 @@ describe.skipIf(!url)("paired phone invocations", () => {
       address: `phone-${randomUUID()}@example.test`,
     });
     identity = { userId, spaceId, botId, threadId };
-    sessionId = randomUUID();
+    sessionId = await newSession();
+  });
+
+  async function newSession() {
+    const id = randomUUID();
     await system.session.create({
       data: {
-        id: sessionId,
+        id,
         userId: identity.userId,
         token: randomUUID(),
         expiresAt: new Date(Date.now() + 60_000),
       },
     });
-  });
+    return id;
+  }
 
   afterAll(async () => {
     if (identity) await system.user.delete({ where: { id: identity.userId } });
     if (db) await db.pool.end();
   });
 
-  async function phone(granted = true): Promise<PairedPhone & { token: string }> {
+  async function phone(
+    granted = true,
+    login = sessionId,
+  ): Promise<PairedPhone & { token: string }> {
     const token = randomUUID();
     const device = await system.userDevice.create({
       data: {
@@ -85,11 +97,17 @@ describe.skipIf(!url)("paired phone invocations", () => {
         platform: "android",
         kind: "mobile",
         tokenHash: hashUserDeviceToken(token),
-        sessionId,
+        sessionId: login,
         ...(granted ? { grants: { create: { action: APP_USAGE_TODAY } } } : {}),
       },
     });
-    return { id: device.id, userId: device.userId, platform: device.platform, sessionId, token };
+    return {
+      id: device.id,
+      userId: device.userId,
+      platform: device.platform,
+      sessionId: login,
+      token,
+    };
   }
 
   async function runWithEffect() {
@@ -148,23 +166,45 @@ describe.skipIf(!url)("paired phone invocations", () => {
 
   const effect = (id: string) => system.externalEffect.findUniqueOrThrow({ where: { id } });
 
+  async function withPhoneDbIn(
+    timeZone: string,
+    work: (prisma: typeof db.prisma) => Promise<void>,
+  ) {
+    const connection = new URL(url as string);
+    const options = connection.searchParams.get("options");
+    connection.searchParams.set(
+      "options",
+      [options, `-c TimeZone=${timeZone}`].filter(Boolean).join(" "),
+    );
+    const { prisma, pool } = openDb(connection.href);
+    try {
+      await work(prisma);
+    } finally {
+      await prisma.$disconnect();
+      await pool.end();
+    }
+  }
+
   it("hands claimed work to its phone and settles the run with the phone's answer", async () => {
     const mine = await phone();
     const { effectId, answer } = await invoke(mine.id);
     const recorded = await invocation(effectId);
     expect(jobs.enqueueIn).toHaveBeenCalled();
 
-    const work = await claimDeviceWork(db.prisma, mine);
-    expect(work).toEqual([
-      expect.objectContaining({
-        invocationId: recorded.id,
-        action: APP_USAGE_TODAY,
-        actionVersion: 1,
-        input: { app: "Chat" },
-      }),
-    ]);
-    expect(await claimDeviceWork(db.prisma, mine)).toEqual([]);
-    expect(await submitDeviceResult(deps, mine, recorded.id, USAGE)).toBe(true);
+    // A session east of UTC skips fresh work if it reads the UTC deadline as local time.
+    await withPhoneDbIn("Asia/Kolkata", async (prisma) => {
+      const work = await claimDeviceWork(prisma, mine);
+      expect(work).toEqual([
+        expect.objectContaining({
+          invocationId: recorded.id,
+          action: APP_USAGE_TODAY,
+          actionVersion: 1,
+          input: { app: "Chat" },
+        }),
+      ]);
+      expect(await claimDeviceWork(prisma, mine)).toEqual([]);
+      expect(await submitDeviceResult({ ...deps, prisma }, mine, recorded.id, USAGE)).toBe(true);
+    });
 
     expect(await answer).toEqual(USAGE);
     expect(await effect(effectId)).toMatchObject({ status: "completed", result: USAGE });
@@ -173,6 +213,24 @@ describe.skipIf(!url)("paired phone invocations", () => {
     ).toMatchObject({ phase: "succeeded", result: USAGE });
     expect(jobs.cancelIn).toHaveBeenCalled();
   });
+
+  async function queueUsage(deviceId: string) {
+    const { run, effectId } = await runWithEffect();
+    return system.deviceInvocation.create({
+      data: {
+        effectId,
+        runId: run.id,
+        userId: run.userId,
+        spaceId: run.spaceId,
+        deviceId,
+        action: APP_USAGE_TODAY,
+        actionVersion: 1,
+        input: {},
+        phase: "queued",
+        deadline: new Date(Date.now() + 90_000),
+      },
+    });
+  }
 
   it("ignores a repeated or malformed answer", async () => {
     const mine = await phone();
@@ -231,7 +289,9 @@ describe.skipIf(!url)("paired phone invocations", () => {
       where: { id: recorded.id },
       data: { deadline: new Date(Date.now() - 1_000) },
     });
-    expect(await submitDeviceResult(deps, mine, recorded.id, USAGE)).toBe(false);
+    await withPhoneDbIn("America/New_York", async (prisma) => {
+      expect(await submitDeviceResult({ ...deps, prisma }, mine, recorded.id, USAGE)).toBe(false);
+    });
     expect(await expire(recorded.id)).toEqual(NO_ANSWER);
   });
 
@@ -255,6 +315,69 @@ describe.skipIf(!url)("paired phone invocations", () => {
     expect(
       await pairedPhone(db.prisma, mine.token, { ...session, sessionId: randomUUID() }),
     ).toBeNull();
+  });
+
+  it("only replaces the observation read before probing this phone", async () => {
+    const mine = await phone(false);
+    const timestamp = Date.now() - 5000;
+    const supported = {
+      actionId: APP_USAGE_TODAY,
+      actionVersion: 1,
+      support: "supported",
+      observedAt: new Date(timestamp).toISOString(),
+    } as const;
+    const unknown = {
+      ...supported,
+      support: "unknown",
+      observedAt: new Date(timestamp + 1).toISOString(),
+    } as const;
+    const report = (
+      capability: typeof supported | typeof unknown,
+      previousObservedAt: string | null,
+    ) =>
+      reportPhoneCapability(db.prisma, mine, {
+        deviceToken: mine.token,
+        capability,
+        previousObservedAt,
+      });
+    const snapshot = () => system.userDevice.findUniqueOrThrow({ where: { id: mine.id } });
+    const results = await Promise.all([report(supported, null), report(supported, null)]);
+    expect(results.sort()).toEqual([false, true]);
+    expect(await snapshot()).toMatchObject({
+      appUsageVersion: 1,
+      appUsageObservedAt: new Date(supported.observedAt),
+    });
+    expect(await report(unknown, null)).toBe(false);
+    expect(await report(unknown, supported.observedAt)).toBe(true);
+    expect(await report(supported, unknown.observedAt)).toBe(false);
+    expect(await snapshot()).toMatchObject({
+      appUsageVersion: null,
+      appUsageObservedAt: new Date(unknown.observedAt),
+    });
+    expect(await system.deviceGrant.count({ where: { deviceId: mine.id } })).toBe(0);
+  });
+
+  it("fences a report when the sign-in ends after device authentication", async () => {
+    const mine = await phone(false, await newSession());
+    const paired = await pairedPhone(db.prisma, mine.token, mine);
+    expect(paired?.id).toBe(mine.id);
+    await system.session.delete({ where: { id: mine.sessionId } });
+    expect(
+      await reportPhoneCapability(db.prisma, paired, {
+        deviceToken: mine.token,
+        previousObservedAt: null,
+        capability: {
+          actionId: APP_USAGE_TODAY,
+          actionVersion: 1,
+          support: "supported",
+          observedAt: new Date().toISOString(),
+        },
+      }),
+    ).toBe(false);
+    expect(await system.userDevice.findUniqueOrThrow({ where: { id: mine.id } })).toMatchObject({
+      appUsageObservedAt: null,
+      appUsageVersion: null,
+    });
   });
 
   it("settles unanswered work without sending it again", async () => {
@@ -288,5 +411,82 @@ describe.skipIf(!url)("paired phone invocations", () => {
     });
     expect(await submitDeviceResult(deps, mine, claimedRow.id, USAGE)).toBe(false);
     expect(await claimDeviceWork(db.prisma, mine)).toEqual([]);
+  });
+
+  it("keeps the newest usage check when a batch answers concurrently and an older reply arrives last", async () => {
+    const mine = await phone();
+    const older = await queueUsage(mine.id);
+    const allowed = await queueUsage(mine.id);
+    const denied = await queueUsage(mine.id);
+    await claimDeviceWork(db.prisma, mine);
+    const { updatedAt } = await system.deviceInvocation.findUniqueOrThrow({
+      where: { id: older.id },
+    });
+    const checked = (offset: number) => new Date(updatedAt.getTime() + offset).toISOString();
+    const latest = checked(2);
+    await vi.waitFor(() => expect(Date.now()).toBeGreaterThan(Date.parse(latest)));
+    const ok = { ...USAGE, apps: [], to: latest };
+    const results = await Promise.all([
+      submitDeviceResult(deps, mine, allowed.id, ok, { allowed: true, observedAt: checked(1) }),
+      submitDeviceResult(
+        deps,
+        mine,
+        denied.id,
+        { status: "permission_required" },
+        { allowed: false, observedAt: latest },
+      ),
+    ]);
+    expect(results).toEqual([true, true]);
+    expect(
+      await submitDeviceResult(deps, mine, older.id, ok, { allowed: true, observedAt: checked(0) }),
+    ).toBe(true);
+    expect(await system.userDevice.findUniqueOrThrow({ where: { id: mine.id } })).toMatchObject({
+      appUsageAccessAllowed: false,
+      appUsageAccessObservedAt: new Date(latest),
+      appUsageObservedAt: null,
+    });
+    expect((await effect(allowed.effectId)).result).toEqual(ok);
+  });
+
+  it("accepts usage without inventing an access check from an empty day or invalid metadata", async () => {
+    const mine = await phone();
+    const empty = { ...USAGE, apps: [] };
+    for (const sample of [
+      undefined,
+      { allowed: true },
+      { allowed: true, observedAt: new Date(0).toISOString() },
+      { allowed: true, observedAt: new Date(Date.now() + 60_000).toISOString() },
+    ]) {
+      const row = await queueUsage(mine.id);
+      await claimDeviceWork(db.prisma, mine);
+      expect(await submitDeviceResult(deps, mine, row.id, empty, sample)).toBe(true);
+    }
+    const row = await queueUsage(mine.id);
+    await claimDeviceWork(db.prisma, mine);
+    const observedAt = new Date().toISOString();
+    expect(
+      await submitDeviceResult(deps, mine, row.id, empty, { allowed: false, observedAt }),
+    ).toBe(true);
+    const snapshot = () => system.userDevice.findUniqueOrThrow({ where: { id: mine.id } });
+    expect(await snapshot()).toMatchObject({
+      appUsageAccessAllowed: null,
+      appUsageAccessObservedAt: null,
+    });
+    const valid = await queueUsage(mine.id);
+    await claimDeviceWork(db.prisma, mine);
+    const at = new Date().toISOString();
+    expect(
+      await submitDeviceResult(
+        deps,
+        mine,
+        valid.id,
+        { ...empty, to: at },
+        { allowed: true, observedAt: at },
+      ),
+    ).toBe(true);
+    expect(await snapshot()).toMatchObject({
+      appUsageAccessAllowed: true,
+      appUsageAccessObservedAt: new Date(at),
+    });
   });
 });
