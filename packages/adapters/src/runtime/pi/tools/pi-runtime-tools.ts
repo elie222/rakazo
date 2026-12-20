@@ -914,7 +914,7 @@ function beginToolCall(host: ToolHost): boolean {
 }
 
 export function toolCallBudgetWarningFor(budget: ToolCallBudget): string | undefined {
-  const remaining = budget.limit - budget.count;
+  const remaining = Math.max(0, budget.limit - budget.count);
   if (budget.limit <= 0 || remaining >= TOOL_CALL_BUDGET_WARNING_AT) return undefined;
   return toolCallBudgetWarning(remaining, budget.limit);
 }
