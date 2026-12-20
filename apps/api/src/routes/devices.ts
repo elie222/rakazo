@@ -29,12 +29,7 @@ export function devicesRoutes(ctx: RouterContext) {
         ),
       })),
       grant: authed.devices.grant.handler(async ({ context, input }) =>
-        setPhoneGrant(
-          deps.prisma,
-          await phone(context, input.deviceToken),
-          input.action,
-          input.granted,
-        ),
+        setPhoneGrant(deps, await phone(context, input.deviceToken), input.action, input.granted),
       ),
       claim: authed.devices.claim.handler(async ({ context, input }) => {
         const paired = await phone(context, input.deviceToken);
