@@ -3673,6 +3673,7 @@ msgid "Change bot"
 msgstr "Змінити бота"
 
 #: apps/mobile/lib/cards/run-error-presentation.ts
+#: apps/web/src/pages/shell/composer/chat-composer-area.tsx
 #: apps/web/src/pages/shell/composer/composer-error.tsx
 msgid "Change model"
 msgstr "Змінити модель"

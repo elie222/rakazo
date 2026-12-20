@@ -44,6 +44,20 @@ vi.mock("../../lib/query/query", async (importOriginal) => ({
       },
     },
     models: {
+      credentials: {
+        queryOptions: () => ({
+          queryKey: ["models-credentials"],
+          queryFn: async () => [
+            {
+              provider: "openai-compatible",
+              modelId: "local-1",
+              enabledModelIds: ["local-1", "local-2", "shared"],
+              modelLabels: { "local-1": "Local Chat", shared: "East" },
+            },
+            { provider: "openai-compatible", modelId: "shared", modelLabels: { shared: "West" } },
+          ],
+        }),
+      },
       list: {
         queryOptions: () => ({
           queryKey: ["models-list"],
@@ -541,6 +555,31 @@ it("keeps a known provider name when the recorded model is no longer listed", as
     );
     expect(panel.container.textContent).not.toContain("retired-opaque-id");
     expect(await panel.options("Model")).toEqual(["All models", "Unlisted model"]);
+  } finally {
+    await panel.unmount();
+  }
+});
+
+it("names custom usage without guessing a server or changing the model filter", async () => {
+  const provider = "openai-compatible";
+  const options = ["local-1", "local-2", "shared"].map((model) => ({ provider, model }));
+  const panel = await renderPanel([], [], (input) => ({
+    ...usageFor(input),
+    modelOptions: options,
+    models: options.map((option) => ({ ...option, ...point(1, 10, 0.001), cachedTokens: 0 })),
+  }));
+  try {
+    await settle();
+    expect(panel.container.textContent).toContain("Custom models use current names");
+    const names = ["Local Chat", "local-2", "shared"];
+    expect(
+      [...panel.container.querySelectorAll("tbody tr td:first-child")].map(
+        (cell) => cell.textContent,
+      ),
+    ).toEqual(names);
+    expect(await panel.options("Model")).toEqual(["All models", ...names]);
+    await panel.choose("Model", "Local Chat");
+    expect(breakdown.fetch).toHaveBeenLastCalledWith({ range: "30d", provider, model: "local-1" });
   } finally {
     await panel.unmount();
   }

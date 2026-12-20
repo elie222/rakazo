@@ -3678,6 +3678,7 @@ msgid "Change bot"
 msgstr "Changer de bot"
 
 #: apps/mobile/lib/cards/run-error-presentation.ts
+#: apps/web/src/pages/shell/composer/chat-composer-area.tsx
 #: apps/web/src/pages/shell/composer/composer-error.tsx
 msgid "Change model"
 msgstr "Changer de modèle"
