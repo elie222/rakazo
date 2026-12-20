@@ -37,7 +37,10 @@ import {
 } from "../../../computers/screens/computer-support.js";
 import { ExportCacheMiss, WorkspaceExport } from "../../../computers/workspace-export.js";
 import { TLS_CERTIFICATE_CODES } from "../../../mcp/remote-mcp.js";
-import { readWorkspaceArchive } from "../../../storage/workspace-archive.js";
+import {
+  readWorkspaceArchive,
+  workspaceArchiveBudget,
+} from "../../../storage/workspace-archive.js";
 import {
   shouldSkipPortableWorkspaceFile,
   workspaceSaveFindCommand,
@@ -162,6 +165,8 @@ export class BoatFiles {
           available: guestAvailableBytes,
           bytes: selectedBytes,
         } = parseParts(result.stdout, limits));
+      // Files can grow after listing. Charge actual decompressed bytes across all parts.
+      const budget = limits && workspaceArchiveBudget(limits);
       for (let index = 0; index < (parts?.length ?? 1); index++) {
         const part = parts?.[index];
         if (part) result = await run(archivePartCommand(archive, index, part.digest));
@@ -210,7 +215,7 @@ export class BoatFiles {
           (index === 0 || archiveBytes !== undefined)
             ? (archiveBytes ?? 0) + Number(length)
             : undefined;
-        for await (const file of readWorkspaceArchive(response.body, part ?? limits)) {
+        for await (const file of readWorkspaceArchive(response.body, budget)) {
           if (!shouldSkipPortableWorkspaceFile(file.path))
             yield plan && "body" in file ? { ...file, body: plan.track(file) } : file;
         }
