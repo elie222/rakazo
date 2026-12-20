@@ -3924,6 +3924,11 @@ describe("Pi runtime reasoning efforts an endpoint refuses", () => {
     '400: {"message":"reasoning_effort must be one of: low, medium, high, max","type":"invalid_request_error","param":"","code":null}';
 
   it.each([
+    [
+      '400: {"message":"`reasoning_effort` is not supported with this model"}',
+      "medium",
+      ["medium", "off", "off"],
+    ],
     [refused, "minimal", ["minimal", "low", "low"]],
     [refused, "off", ["off", "off", "off"]],
     [
