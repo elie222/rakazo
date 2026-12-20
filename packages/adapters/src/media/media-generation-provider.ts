@@ -14,6 +14,18 @@ import type { ResolveHostname } from "../web/web-ssrf.js";
 import { fetchSafeWebBytes } from "../web/web-ssrf.js";
 import { FAKE_VIDEO_BASE64 } from "./fake-media-assets.js";
 
+export function mediaHttpError(status: number, submitting = false): MediaGenerationError {
+  if (submitting && (status === 400 || status === 422))
+    return new MediaGenerationError("invalid_input");
+  return new MediaGenerationError(
+    status === 429
+      ? "rate_limit"
+      : [401, 403].includes(status)
+        ? "authentication"
+        : "provider_failure",
+  );
+}
+
 export const videoDurationSchema = z.number().int().positive();
 export const mediaPromptSchema = z.object({ prompt: z.string().trim().min(1).max(4000) });
 /** The image formats a generated image may arrive in; anything else is refused. */
@@ -160,13 +172,7 @@ export class FalMediaGenerationProvider implements MediaGenerationProvider {
       });
       if (!response.ok) {
         await response.body?.cancel();
-        throw new MediaGenerationError(
-          response.status === 429
-            ? "rate_limit"
-            : [401, 403].includes(response.status)
-              ? "authentication"
-              : "provider_failure",
-        );
+        throw mediaHttpError(response.status, body !== undefined);
       }
       return JSON.parse(new TextDecoder().decode(await boundedBytes(response, 100_000)));
     } catch (error) {
