@@ -17,8 +17,9 @@ import {
   truncatePlainText,
   userRunError,
 } from "@rakazo/core";
-import type { Prisma, PrismaClient } from "@rakazo/db";
+import type { Bot, Prisma, PrismaClient } from "@rakazo/db";
 import {
+  appendEventInTransaction,
   databaseOutage,
   retryWhileDatabaseUnavailable,
   spaceTakesWork,
@@ -66,27 +67,54 @@ import { RunOriginUnauthorizedError } from "./run-origin.js";
  * sleep checkpoints them again before stopping it. Only cancelling the run stops it.
  */
 export function createRunWorkspaceCheckpoint(
-  checkpoint: () => Promise<unknown>,
+  checkpoint: (target?: string) => Promise<unknown>,
   computer: { id: string; kind: string },
   signal?: AbortSignal,
+  cancellationState?: () => { shuttingDown: boolean; leaseValid: boolean },
 ) {
-  let dirty = false;
+  type Save = "clean" | "local" | { target: string };
+  let save: Save = "clean";
+  function logCancellation(phase: "before_start" | "in_progress") {
+    getLogger().info("computer.checkpoint_cancelled", {
+      "computer.id": computer.id,
+      provider: computer.kind,
+      phase,
+      ...cancellationState?.(),
+    });
+  }
   return {
+    pendingTarget() {
+      return typeof save === "object" ? save.target : undefined;
+    },
+    hasLocalChanges() {
+      return save === "local";
+    },
+    resume(target: string) {
+      if (save === "clean") save = { target };
+    },
     markDirty() {
-      dirty = true;
+      save = "local";
     },
     markFiles(files: readonly unknown[]) {
-      if (files.length > 0) dirty = true;
+      if (files.length > 0) save = "local";
     },
     async flush() {
-      if (!dirty) return false;
-      dirty = false;
+      if (save === "clean") return false;
+      if (signal?.aborted) {
+        logCancellation("before_start");
+        signal.throwIfAborted();
+      }
+      const pending = save;
+      save = "clean";
       try {
-        await checkpoint();
+        await checkpoint(pending === "local" ? undefined : pending.target);
         return true;
       } catch (error) {
-        dirty = true;
-        if (signal?.aborted) throw error;
+        if (save === "clean") save = pending;
+        if (signal?.aborted) {
+          logCancellation("in_progress");
+          throw error;
+        }
         getLogger().warn("computer.checkpoint_deferred", {
           "computer.id": computer.id,
           provider: computer.kind,
@@ -376,24 +404,78 @@ export async function requeueInterruptedRun(
   workerId: string,
   fence: number,
   wakeAt = new Date(),
+  quotaWait?: {
+    threadId: string;
+    bot: Pick<Bot, "id" | "spaceId" | "modelProvider" | "modelId" | "modelCredentialId">;
+  },
 ): Promise<boolean> {
-  const released = await deps.prisma.run.updateMany({
-    where: {
-      id: runId,
-      status: "running",
-      leaseOwner: workerId,
-      leaseFence: fence,
-    },
-    data: {
-      status: "queued",
-      error: null,
-      leaseOwner: null,
-      leaseExpiresAt: null,
-      wakeAt,
-    },
-  });
-  if (released.count !== 1) return false;
-  await wakeRun(deps.jobs, runId, { at: wakeAt });
+  const release = (db: Prisma.TransactionClient, at: Date, waiting = false) =>
+    db.run.updateMany({
+      where: {
+        id: runId,
+        status: "running",
+        leaseOwner: workerId,
+        leaseFence: fence,
+      },
+      data: {
+        status: "queued",
+        error: null,
+        leaseOwner: null,
+        leaseExpiresAt: null,
+        wakeAt: at,
+        ...(waiting && { checkpoint: "quota" }),
+      },
+    });
+
+  if (quotaWait) {
+    const result = await deps.prisma.$transaction(async (tx) => {
+      await tx.$queryRaw`SELECT id FROM threads WHERE id = ${quotaWait.threadId} FOR UPDATE`;
+      // A switch before this lock has already tried to wake the still-running turn.
+      // A later switch waits for commit and can see the queued quota wait.
+      const { bot } = quotaWait;
+      const [current] = await tx.$queryRaw<
+        Array<Pick<Bot, "modelProvider" | "modelId" | "modelCredentialId">>
+      >`
+        SELECT "modelProvider", "modelId", "modelCredentialId" FROM bots
+        WHERE id = ${bot.id} FOR SHARE`;
+      if (!current) return null;
+      const waiting =
+        current.modelProvider === bot.modelProvider &&
+        current.modelId === bot.modelId &&
+        current.modelCredentialId === bot.modelCredentialId;
+      const at = waiting ? wakeAt : new Date();
+      const released = await release(tx, at, waiting);
+      if (released.count !== 1) return null;
+
+      if (!waiting) return { at };
+      const event = await appendEventInTransaction(tx, {
+        spaceId: bot.spaceId,
+        threadId: quotaWait.threadId,
+        botId: bot.id,
+        runId,
+        type: "thread.progress",
+        payload: {
+          text: "Waiting for model usage limit",
+          activity: true,
+          quotaRetryAt: wakeAt.getTime(),
+        },
+      });
+      return { at, event };
+    }, THREAD_LOCK_TRANSACTION_OPTIONS);
+
+    if (!result) return false;
+    wakeAt = result.at;
+    if (result.event)
+      await bestEffort(
+        "run.quota_wait.notify",
+        deps.events.notify(quotaWait.threadId, result.event.seq),
+      );
+  } else {
+    const released = await release(deps.prisma, wakeAt);
+    if (released.count !== 1) return false;
+  }
+
+  await wakeRun(deps.jobs, runId, { at: wakeAt, keepExisting: true });
   return true;
 }
 

@@ -12,14 +12,21 @@ import {
   enabledWorkspaceApps,
   FEEDBACK_ISSUE_URL,
   modelCreditsUsd,
+  OPENAI_COMPATIBLE_PROVIDER_ID,
   parseLabs,
   planWindowRemainingPercent,
   SELF_HOST_URL,
   SUPPORT_EMAIL,
 } from "@rakazo/contracts";
 import { accountDisplay, formatCompactCount } from "@rakazo/core";
-import { formatUsageCost } from "@rakazo/core/usage-model-labels";
-import { formatResetWait } from "@rakazo/i18n/billing";
+import {
+  customUsageNames,
+  formatUsageCost,
+  usageModelCatalog,
+  usageModelKey,
+  usageModelLabels,
+} from "@rakazo/core/usage-model-labels";
+import { customUsageNote, formatResetWait } from "@rakazo/i18n/billing";
 import type { Href } from "expo-router";
 import { useFocusEffect, useLocalSearchParams, useRouter } from "expo-router";
 import type { ComponentProps } from "react";
@@ -75,7 +82,8 @@ import { formatUpdateLabel, getAppVersionInfo } from "../../lib/platform/app-ver
 import { openExternalUrl, openMailto } from "../../lib/platform/open-url";
 import { openWriteReview, writeReviewUrl } from "../../lib/platform/store-review";
 import { openStoreListing, useStoreUpdateAvailable } from "../../lib/platform/store-update";
-import { useSave } from "../../lib/query/query";
+import { rpcQuery, useSave } from "../../lib/query/query";
+import { useScreenQuery } from "../../lib/query/screen-query";
 import { ACCOUNT_SETTINGS } from "../../lib/query/settings-target";
 import { useApprovalSettings } from "../../lib/settings/approval-settings";
 import {
@@ -317,17 +325,41 @@ export default function Account() {
       </SettingsGroup>
     );
   });
+  const enabled = focus === "usage" && !!usage?.models?.length;
+  const credentials = useScreenQuery(rpcQuery("models/credentials"), {
+    enabled:
+      enabled && !!usage?.models?.some((row) => row.provider === OPENAI_COMPATIBLE_PROVIDER_ID),
+  });
+  const catalog = useScreenQuery(rpcQuery("models/list"), { enabled });
+  const mediaCatalog = useScreenQuery(rpcQuery("models/media", {}), { enabled });
+  const customNames = customUsageNames(credentials.data);
+  const labels = usageModelLabels(
+    usage?.models ?? [],
+    usageModelCatalog(catalog.data, mediaCatalog.data),
+    catalog.isError || mediaCatalog.isError
+      ? t`Model name unavailable`
+      : catalog.data && mediaCatalog.data
+        ? t`Unlisted model`
+        : t`Loading model name…`,
+    customNames,
+    t`All models`,
+  );
   const usageModels = usage?.models?.length ? (
-    <SettingsGroup>
-      {usage.models.map((row) => (
-        <SettingsRow
-          key={`${row.provider}:${row.model}`}
-          accessible
-          title={row.model}
-          detail={`${row.provider}, ${t`${ph({ calls: count.format(row.modelCalls) })} calls, ${ph({ tokens: tokenCount(row) })} tokens`}`}
-          value={cost(row)}
-        />
-      ))}
+    <SettingsGroup footer={customUsageNote(usage.models, customNames)}>
+      {usage.models.map((row) => {
+        const key = usageModelKey(row);
+        const { label, providerLabel } = labels.byKey.get(key)!;
+        const totals = t`${ph({ calls: count.format(row.modelCalls) })} calls, ${ph({ tokens: tokenCount(row) })} tokens`;
+        return (
+          <SettingsRow
+            key={key}
+            accessible
+            title={label}
+            detail={providerLabel ? `${providerLabel}, ${totals}` : totals}
+            value={cost(row)}
+          />
+        );
+      })}
     </SettingsGroup>
   ) : null;
 

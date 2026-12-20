@@ -1103,6 +1103,46 @@ describe("tickRoutineWatch on a computer", () => {
     );
   });
 
+  it.each([
+    ["curl -fsS https://example.test/private", "private response", "match"],
+    ["curl https://example.test/private", '{"z": 1,"a": 2}', "different"],
+    ["curl https://example.test/private", "[".repeat(70) + "]".repeat(70), "unsupported"],
+    ["curl https://127.0.0.1/private", "private response", undefined],
+    ["curl -d private https://example.test", "private response", undefined],
+    ["curl https://example.test/private | sh", "private response", undefined],
+  ])(
+    "observes a command watch without replaying it or exposing its input or output (%s)",
+    async (command, stdout, comparison) => {
+      const previous = Logging.getLogger();
+      const sink = Logging.createTestSink();
+      Logging.installLogger(Logging.createLogger({ service: "test", sinks: [sink] }));
+      const { deps, routine, execute } = setupComputer({ kind: "command", command }, { stdout });
+      const fetch = vi.fn();
+      deps.http = { fetch };
+      vi.mocked(provisionComputer).mockResolvedValueOnce({
+        id: "computer-1",
+        kind: "fake",
+        botId: "bot-1",
+        providerRef: "guest",
+      });
+      try {
+        const result = await checkRoutineWatch(deps, routine);
+        expect(result.state.detail).toBe(stdout);
+        expect(execute).toHaveBeenCalledOnce();
+        expect(fetch).not.toHaveBeenCalled();
+        const observations = sink.events.filter(
+          (event) => event.message === "routine.watch_http_comparison",
+        );
+        expect(observations.map((event) => event.comparison)).toEqual(
+          comparison ? [comparison] : [],
+        );
+        expect(JSON.stringify(observations)).not.toContain("private");
+      } finally {
+        Logging.installLogger(previous);
+      }
+    },
+  );
+
   it("gives a command watch the vault's command credentials", async () => {
     const secret = "ghp_fakefakeRoutineWatchToken";
     const vault = fakeDatabase();

@@ -702,6 +702,50 @@ A missing key disables computers without preventing startup. A present but inval
 a missing template, or a quota failure surfaces when a computer starts; an authentication
 or network error does not authorize replacing an existing computer.
 
+### Restoring a Boat workspace
+
+When the saved workspace is newer than the Boat snapshot, Rakazo restores the saved files.
+A verified, cleanly stopped disk can supply unchanged files after their paths and contents
+match. Failed or forced snapshots are skipped in favor of a fresh machine.
+Local and object-backed saves transfer as independently compressed parts. The guest
+checks a staged copy before swapping it into place. Leave room on the guest for the
+compressed parts and the restored files alongside any existing workspace.
+
+After a failed workspace restore, the next start can retry once. If that restore
+also fails, the computer stops until its owner uses Recover. Check
+`computer.provision_failed` and `computer.restore_command_failed` for the failure
+phase and error number. Preserve the saved workspace while investigating.
+
+Use disposable dev sandboxes for temporary checkouts and build output. Files left
+on the persistent computer, including runtime archives, can increase restore time.
+
+To test full and incremental restore, stop and resume on the same disk, and
+verify a new checkpoint outside CI, supply a development
+`BOAT_API_KEY` and run the following command. This creates a billable test machine
+and deletes it afterward. The test checks that the incremental restore skips the
+unchanged random payload. The default run also makes a one-byte edit and reports
+both checkpoint archive sizes when Boat supplies the download lengths. These
+measure transfers between Boat and the test runner, excluding object storage.
+The default run also saves both exports as independently compressed, encrypted
+blocks in a temporary local directory. It reports the bytes written for each
+revision and restores both from their ordered block lists. This experiment
+does not change the hosted storage format or reduce the guest download.
+Add `--low-space` to test batched exports with two 32 MiB random files. The test
+reports 48 MiB free to the guest archive command and enforces a 48 MiB file
+size limit for that command. It checks both files and the small fixtures after
+a stop and resume without filling the guest disk. Run this separately from the
+other size options.
+
+Add `--large` to generate 80,000 files and a random
+payload over 2 GiB on the local disk. Alternatively, use `--above-limit` to restore
+an encrypted, compressed local checkpoint with 5 GiB of zeros and 32 MiB of random
+data onto a new guest, then verify the payload after stop, resume and export.
+Allow at least 20 GiB of local scratch space. The 6 GiB limit applies only to this test.
+
+```sh
+pnpm exec tsx packages/adapters/src/providers/computer/boat/check-boat-restore.ts
+```
+
 ### Boat computer snapshot
 
 Boat computers start from a named snapshot, `rakazo-computer-<hash>`, that already has the

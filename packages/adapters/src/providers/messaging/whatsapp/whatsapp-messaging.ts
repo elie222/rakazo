@@ -29,7 +29,7 @@ export const whatsappMessaging = defineMessagingPlatform({
     // The defaults createWhatsAppAdapter applies, which the subclass does not get for free.
     const adapter = new WhatsAppGraph({
       accessToken: env.whatsappAccessToken,
-      apiUrl: env.whatsappApiUrl,
+      apiUrl: validatedApiUrl(env.whatsappApiUrl),
       appSecret: env.whatsappAppSecret,
       logger: new ConsoleLogger("info").child("whatsapp"),
       // Values built by hand rather than read from the environment may leave it out.
@@ -51,6 +51,25 @@ export const whatsappMessaging = defineMessagingPlatform({
     };
   },
 });
+
+// The SDK appends the API version and sends the bearer token to this base.
+function validatedApiUrl(value: string | undefined) {
+  const base = value?.trim();
+  if (!base) return undefined;
+  const url = URL.parse(base);
+  if (
+    url?.protocol !== "https:" ||
+    url.username ||
+    url.password ||
+    base.includes("?") ||
+    base.includes("#")
+  ) {
+    throw new Error(
+      "WHATSAPP_API_URL must be an HTTPS URL without credentials, a query or a fragment.",
+    );
+  }
+  return base;
+}
 
 /** WhatsApp's media hosts, which the adapter lets its token reach but does not export. */
 const WHATSAPP_MEDIA_HOSTS = ["fbcdn.net", "fbsbx.com"];

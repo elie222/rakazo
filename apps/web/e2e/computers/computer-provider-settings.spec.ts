@@ -60,7 +60,27 @@ test("an admin selects a computer provider and sees its fields", async ({ page }
       },
     }),
   );
+  await page.route(/\/rpc\/cloudAccounts\/list(\?|$)/, (route) =>
+    route.fulfill({
+      json: {
+        json: [
+          {
+            id: "test-cloud",
+            name: "Test cloud",
+            keyPlaceholder: "test_…",
+            connected: false,
+            inUse: false,
+            replaces: [],
+          },
+        ],
+      },
+    }),
+  );
   await page.goto("/admin/defaults");
+  const cloud = page.getByTestId("cloud-accounts");
+  await cloud.getByRole("button", { name: "Connect" }).click();
+  await expect(cloud.getByLabel("API token")).toHaveAttribute("placeholder", "test_…");
+  await captureScreenshot(page, testInfo, "cloud-account-settings");
   const form = page
     .getByTestId("deployment-computer-settings")
     .getByTestId("computer-provider-settings");

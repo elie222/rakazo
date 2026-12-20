@@ -66,7 +66,9 @@ function unmatchedSends(
 ) {
   const claimed = new Set<string>();
   const claim = (matches: (message: ThreadMessage) => boolean) => {
-    const message = messages.find((candidate) => !claimed.has(candidate.id) && matches(candidate));
+    const message = messages.find(
+      (candidate) => !isLiveMessage(candidate) && !claimed.has(candidate.id) && matches(candidate),
+    );
     if (message) claimed.add(message.id);
     return Boolean(message);
   };
@@ -131,9 +133,13 @@ export function withoutDeliveredSends(
   threadKey: string | undefined,
 ) {
   const newest = newestMessageSeq(messages);
+  const threadId = messages[0]?.threadId;
   const next = pending.filter(
     (send) =>
-      send.threadKey !== threadKey || send.acceptedSeq === undefined || newest < send.acceptedSeq,
+      send.threadKey !== threadKey ||
+      (send.threadId !== undefined && send.threadId !== threadId) ||
+      send.acceptedSeq === undefined ||
+      newest < send.acceptedSeq,
   );
   return next.length === pending.length ? pending : next;
 }

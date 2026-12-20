@@ -72,6 +72,20 @@ const LAST_ATTEMPT = { number: 1, max: 1 };
 const WHERE = { spaceId: "space-1", botId: "bot-1", receivedAt: 0 };
 
 describe("InMemoryJobQueue", () => {
+  it("keeps a distant routine scheduled across the timer limit", async () => {
+    vi.useFakeTimers();
+    const queue = new InMemoryJobQueue();
+    const target = handlers();
+    await queue.start(target);
+    const delay = 30 * 24 * 60 * 60 * 1000;
+    await queue.enqueue(routineWakeupJob("routine", new Date(Date.now() + delay)));
+    await vi.advanceTimersByTimeAsync(delay - 1);
+    expect(target["routine.wakeup"]).not.toHaveBeenCalled();
+    await vi.advanceTimersByTimeAsync(1);
+    expect(target["routine.wakeup"]).toHaveBeenCalledTimes(1);
+    await queue.close();
+  });
+
   afterEach(() => vi.useRealTimers());
 
   it("reports failed descendants after draining without exposing payloads or errors", async () => {
@@ -338,6 +352,28 @@ describe("InMemoryJobQueue", () => {
     await queue.cancel("computer.sleep:2");
     await vi.advanceTimersByTimeAsync(1_000);
     expect(target["computer.sleep"]).toHaveBeenCalledTimes(1);
+    await queue.close();
+  });
+
+  it("replaces concurrent jobs atomically and cancels the entire pending key", async () => {
+    const queue = new InMemoryJobQueue();
+    const target = handlers();
+    await queue.start(target);
+    const enqueue = (replaceKey: string, computerId: string) =>
+      queue.enqueue({ name: "computer.sleep", payload: { computerId }, replaceKey });
+    await Promise.all([
+      enqueue("keep", "old"),
+      enqueue("keep", "new"),
+      enqueue("cancel", "first"),
+      enqueue("cancel", "second"),
+    ]);
+    await queue.cancel("cancel");
+    await queue.awaitIdle();
+    expect(target["computer.sleep"]).toHaveBeenCalledExactlyOnceWith(
+      { computerId: "new" },
+      undefined,
+      LAST_ATTEMPT,
+    );
     await queue.close();
   });
 
@@ -613,50 +649,28 @@ describe("InMemoryJobQueue", () => {
     await queue.close();
   });
 
-  it("rejects a keyed enqueue that resumes after close", async () => {
-    const queue = new InMemoryJobQueue();
-    let releaseCancel: Deferred | undefined;
-    const cancelling = deferred();
-    vi.spyOn(queue, "cancel").mockImplementationOnce(async () => {
-      cancelling.resolve();
-      releaseCancel = deferred();
-      await releaseCancel.promise;
-    });
-
-    const enqueue = queue.enqueue({
-      name: "computer.sleep",
-      payload: { computerId: "computer-1" },
-      replaceKey: "computer:computer-1",
-    });
-    await cancelling.promise;
-    await queue.close();
-    releaseCancel?.resolve();
-
-    await expect(enqueue).rejects.toThrow("Background job publisher is closed");
-  });
-
-  it("rejects a keyed enqueue that resumes after stop", async () => {
-    const queue = new InMemoryJobQueue();
-    await queue.start(handlers());
-    let releaseCancel: Deferred | undefined;
-    const cancelling = deferred();
-    vi.spyOn(queue, "cancel").mockImplementationOnce(async () => {
-      cancelling.resolve();
-      releaseCancel = deferred();
-      await releaseCancel.promise;
-    });
-
-    const enqueue = queue.enqueue({
-      name: "computer.sleep",
-      payload: { computerId: "computer-1" },
-      replaceKey: "computer:computer-1",
-    });
-    await cancelling.promise;
-    await queue.stop();
-    releaseCancel?.resolve();
-
-    await expect(enqueue).rejects.toThrow("Background job publisher is stopped");
-  });
+  it.each(["stop", "close"] as const)(
+    "drains a keyed enqueue started just before %s",
+    async (action) => {
+      const queue = new InMemoryJobQueue();
+      const target = handlers();
+      await queue.start(target);
+      const job = {
+        name: "computer.sleep",
+        payload: { computerId: "first" },
+        replaceKey: "sleep",
+      } as const;
+      const first = queue.enqueue(job);
+      const last = queue.enqueue({ ...job, payload: { computerId: "last" } });
+      await Promise.all([first, last, queue[action]()]);
+      expect(target["computer.sleep"]).toHaveBeenCalledExactlyOnceWith(
+        { computerId: "last" },
+        undefined,
+        LAST_ATTEMPT,
+      );
+      await expect(queue.enqueue(job)).rejects.toThrow(action === "stop" ? "stopped" : "closed");
+    },
+  );
 
   it("drains an accepted immediate timer during close", async () => {
     const queue = new InMemoryJobQueue();

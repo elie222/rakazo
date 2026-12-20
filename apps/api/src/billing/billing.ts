@@ -185,10 +185,11 @@ export function createBillingService(deps: {
   );
 
   // A member refreshing the provider snapshot need not be the owner who made the purchase.
+  function asSystemClient<T>(work: () => Promise<T>): Promise<T> {
+    return runWithLogContext({ "client.os": undefined, "client.app_version": undefined }, work);
+  }
   function pull(customerId: string): Promise<void> {
-    return runWithLogContext({ "client.os": undefined, "client.app_version": undefined }, () =>
-      pullSnapshot(customerId),
-    );
+    return asSystemClient(() => pullSnapshot(customerId));
   }
 
   async function syncSnapshot(
@@ -259,16 +260,7 @@ export function createBillingService(deps: {
     const { previous, snapshot: live, applied } = result;
     if (applied && previous.seats !== (live?.seats ?? null))
       await publishOrganizationChange(prisma, deps.realtime, previous.organizationId);
-    // Measurement never decides whether a paid plan activates.
-    if (live)
-      try {
-        await reportCancellation(previous, live);
-        await reportPlanChange(previous, live);
-      } catch (error) {
-        getLogger().warn("billing analytics failed", {
-          "error.message": error instanceof Error ? error.message : String(error),
-        });
-      }
+    if (live) await reportSync(previous, live, provider.firstPaymentAt?.bind(provider));
     if (live && hasBillingAccess(live.status)) {
       await activatePlan(previous, live);
       await referrals.settle(previous.organizationId, live.cardFingerprint);
@@ -295,6 +287,18 @@ export function createBillingService(deps: {
         previous.organizationId,
         live,
       );
+  }
+
+  /** Measurement never decides whether a paid plan activates. */
+  async function reportSync(
+    previous: BillingAccount,
+    live: BillingSubscriptionSnapshot,
+    paymentDate?: (subscriptionId: string) => Promise<Date | null>,
+  ) {
+    await bestEffort(
+      "billing analytics",
+      reportCancellation(previous, live).then(() => reportPlanChange(previous, live, paymentDate)),
+    );
   }
 
   async function reportCancellation(previous: BillingAccount, live: BillingSubscriptionSnapshot) {
@@ -324,7 +328,11 @@ export function createBillingService(deps: {
    * Concurrent syncs can both see the change, so each event carries the subscription and a time
    * from its snapshot, which the analytics provider deduplicates on.
    */
-  async function reportPlanChange(previous: BillingAccount, live: BillingSubscriptionSnapshot) {
+  async function reportPlanChange(
+    previous: BillingAccount,
+    live: BillingSubscriptionSnapshot,
+    paymentDate?: (subscriptionId: string) => Promise<Date | null>,
+  ) {
     const { analytics } = deps;
     const same = live.subscriptionId === previous.subscriptionId;
     const started = subscriptionStarted(previous, live);
@@ -337,8 +345,8 @@ export function createBillingService(deps: {
     const billing = { ...terms, billingCustomerId: previous.customerId };
     const id = live.subscriptionId;
     if (firstPaidAt) {
-      const firstPaymentAt = provider.firstPaymentAt
-        ? await bestEffort("first subscription payment date", provider.firstPaymentAt(id))
+      const firstPaymentAt = paymentDate
+        ? await bestEffort("first subscription payment date", paymentDate(id))
         : firstPaidAt;
       analytics.capture(
         owner,
@@ -568,6 +576,7 @@ export function createBillingService(deps: {
     organizationBeingDeleted,
     billingAccountFor,
     activatePlan,
+    reportSync,
     syncSnapshot,
     sync,
   });
@@ -952,8 +961,8 @@ export function createBillingService(deps: {
     async syncForActor(actor) {
       const { organizationId } = await organization(actor);
       const account = await billingAccountForOrganization(prisma, organizationId);
-      if (account?.storePurchaseToken)
-        await storeBilling.syncStorePurchase(account.storePurchaseToken);
+      const token = account?.storePurchaseToken;
+      if (token) await asSystemClient(() => storeBilling.syncStorePurchase(token));
       else if (account) await sync(account.customerId);
     },
 

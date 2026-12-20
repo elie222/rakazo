@@ -19,6 +19,7 @@ import { dismissThreadNotifications } from "../notifications/live-notifications"
  */
 export function useThreadRead({
   botId,
+  sideThreadId,
   groupId,
   focused,
   readOnly,
@@ -27,6 +28,7 @@ export function useThreadRead({
   hasNewerMessages = false,
 }: {
   botId?: string;
+  sideThreadId?: string;
   groupId?: string;
   focused: boolean;
   readOnly: boolean;
@@ -85,12 +87,12 @@ export function useThreadRead({
     heldUnread.current = visit;
     // Through the chat's read queue, so a read already sent lands first and this one wins.
     void writeInboxRead(
-      unreadOverrideKey(groupId ? "group" : "bot", target),
+      unreadOverrideKey(groupId ? "group" : "bot", sideThreadId ?? target),
       true,
       () =>
         current()
           ? rpc("threads/markUnread", {
-              ...(groupId ? { groupId } : { botId: botId! }),
+              ...(groupId ? { groupId } : { botId: botId!, sideThreadId }),
               messageId: message.id,
             })
           : Promise.resolve(null),
@@ -138,7 +140,7 @@ export function useThreadRead({
     const space = selectedSpaceId();
     const current = () => session === currentSessionGeneration() && space === selectedSpaceId();
     void writeInboxRead(
-      unreadOverrideKey(groupId ? "group" : "bot", target),
+      unreadOverrideKey(groupId ? "group" : "bot", sideThreadId ?? target),
       hasNewerMessages ? undefined : false,
       () =>
         current() &&
@@ -148,7 +150,7 @@ export function useThreadRead({
             AppState.currentState === "active" &&
             navigation.isFocused()))
           ? rpc("threads/markRead", {
-              ...(groupId ? { groupId } : { botId: botId! }),
+              ...(groupId ? { groupId } : { botId: botId!, sideThreadId }),
               ...(cap !== undefined ? { displayedSeq: cap } : {}),
             })
           : Promise.resolve(null),
@@ -173,7 +175,7 @@ export function useThreadRead({
         if (readVisibleTarget.current === target) readVisibleTarget.current = null;
         if (readAckedSeq.current === cap) readAckedSeq.current = undefined;
       });
-  }, [botId, groupId, hasNewerMessages, navigation, readOnly]);
+  }, [botId, sideThreadId, groupId, hasNewerMessages, navigation, readOnly]);
 
   // Once the snapshot is ready, and again when a refreshed/longer transcript renders a new
   // frontier while the chat stays open, acknowledge through it so the capped read advances and

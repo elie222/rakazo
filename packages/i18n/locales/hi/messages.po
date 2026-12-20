@@ -484,10 +484,6 @@ msgstr "{count, plural, one {# बॉट का अपना मॉडल है
 msgid "{count, plural, one {# message with {peer}} other {# messages with {peer}}}"
 msgstr "{count, plural, one {{peer} के साथ # संदेश} other {{peer} के साथ # संदेश}}"
 
-#: apps/web/src/components/messages/markdown-copy.tsx
-msgid "{count, plural, one {# row} other {# rows}}"
-msgstr "{count, plural, one {# पंक्ति} other {# पंक्तियाँ}}"
-
 #: apps/mobile/components/thread/selection-bar.tsx
 msgid "{count, plural, one {# selected} other {# selected}}"
 msgstr "{count, plural, one {# चुना गया} other {# चुने गए}}"
@@ -596,10 +592,6 @@ msgstr "{from} ने {to} को संदेश भेजा"
 #: packages/i18n/src/cron.ts
 msgid "{from} to {to}"
 msgstr "{from} से {to} तक"
-
-#: apps/web/src/components/messages/markdown-copy.tsx
-msgid "{from}–{to} of {total} rows"
-msgstr "{total} पंक्तियों में से {from}–{to}"
 
 #: apps/web/src/components/messages/markdown-copy.tsx
 msgid "{header}, column {index}"
@@ -992,6 +984,14 @@ msgstr "{schedule}, आपके चालू करने तक रुका �
 msgid "{seats, plural, one {# seat} other {# seats}}"
 msgstr "{seats, plural, one {# सीट} other {# सीटें}}"
 
+#: packages/i18n/src/computer-preview.ts
+msgid "{selected} files selected"
+msgstr "{selected} फ़ाइलें चुनी गईं"
+
+#: packages/i18n/src/computer-preview.ts
+msgid "{selected} selected"
+msgstr "{selected} चुनी गईं"
+
 #: apps/mobile/app/(settings)/team-conversation.tsx
 msgid "{sender} rollup hours"
 msgstr "{sender} रोलअप घंटे"
@@ -1274,6 +1274,11 @@ msgstr "बॉट सेटिंग जो टेक्स्ट मैसे�
 msgid "A command's output"
 msgstr "कमांड का आउटपुट"
 
+#: apps/mobile/app/(settings)/general.tsx
+#: apps/web/src/pages/settings/AccountSettingsOverlay.tsx
+msgid "A link from a bot can lead somewhere other than it shows."
+msgstr "बॉट का भेजा लिंक वहाँ न ले जाकर कहीं और ले जा सकता है जहाँ वह दिखता है।"
+
 #: apps/mobile/components/settings/approval-settings-rows.tsx
 #: apps/web/src/components/settings/ApprovalRulesSettings.tsx
 msgid "A model approves routine actions and asks you about the rest."
@@ -1283,8 +1288,10 @@ msgstr "एक मॉडल सामान्य कार्यों को �
 msgid "A product restock"
 msgstr "किसी उत्पाद का फिर से स्टॉक में आना"
 
+#: apps/mobile/app/page.tsx
 #: apps/mobile/lib/thread/send/thread-send.ts
 #: apps/web/src/pages/shell/composer/use-composer-actions.ts
+#: apps/web/src/pages/shell/composer/use-page-citations.ts
 msgid "A reply can quote up to {MAX_REPLY_QUOTES} passages."
 msgstr "एक उत्तर में अधिकतम {MAX_REPLY_QUOTES} अंश उद्धृत किए जा सकते हैं।"
 
@@ -1463,6 +1470,7 @@ msgid "Active: {name}"
 msgstr "सक्रिय: {name}"
 
 #: apps/mobile/components/inbox/inbox-header.tsx
+#: apps/mobile/components/thread/special-message-card.tsx
 #: apps/mobile/components/vault/vault-item-sheet.tsx
 #: apps/mobile/lib/inbox/use-inbox-header.ts
 #: apps/web/src/components/vault/VaultItemActivity.tsx
@@ -1956,6 +1964,7 @@ msgstr "पूरे दिन"
 msgid "All files"
 msgstr "सभी फ़ाइलें"
 
+#: apps/mobile/app/(settings)/account.tsx
 #: apps/web/src/pages/settings/UsageSettingsPanel.tsx
 msgid "All models"
 msgstr "सभी मॉडल"
@@ -2419,6 +2428,7 @@ msgstr "API कुंजी हेडर नाम"
 msgid "API keys"
 msgstr "API कुंजियाँ"
 
+#: apps/web/src/components/cloud-accounts/CloudAccountSettings.tsx
 #: apps/web/src/components/computers/ComputerProviderSettings.tsx
 msgid "API token"
 msgstr "API टोकन"
@@ -2776,6 +2786,7 @@ msgstr "उपलब्ध क्रेडिट"
 
 #: apps/mobile/components/settings/space-availability.tsx
 #: apps/web/src/components/integrations/space-availability.tsx
+#: apps/web/src/pages/integrations/McpServersOverlay.tsx
 msgid "Available in"
 msgstr "इसमें उपलब्ध"
 
@@ -2894,6 +2905,22 @@ msgstr "मीटिंग पर वापस जाएं"
 #: apps/web/src/pages/auth/Auth.tsx
 msgid "Back to sign in"
 msgstr "साइन इन पर वापस जाएँ"
+
+#: packages/i18n/src/computer-preview.ts
+msgid "Backup skipped. Check for large files in the workspace."
+msgstr "बैकअप छोड़ दिया गया। वर्कस्पेस में बड़ी फ़ाइलें जाँचें।"
+
+#: packages/i18n/src/computer-preview.ts
+msgid "Backup skipped. Reduce the number of files in the workspace."
+msgstr "बैकअप छोड़ दिया गया। वर्कस्पेस में फ़ाइलों की संख्या घटाएँ।"
+
+#: packages/i18n/src/computer-preview.ts
+msgid "Backup skipped. Reduce the workspace to {maximum} files or fewer."
+msgstr "बैकअप छोड़ दिया गया। वर्कस्पेस को {maximum} या उससे कम फ़ाइलों तक सीमित करें।"
+
+#: packages/i18n/src/computer-preview.ts
+msgid "Backup skipped. Reduce the workspace to {maximum} or less."
+msgstr "बैकअप छोड़ दिया गया। वर्कस्पेस को {maximum} या उससे कम तक सीमित करें।"
 
 #: apps/mobile/app/(settings)/organization/models.tsx
 #: apps/web/src/components/models/ProviderSettingsForm.tsx
@@ -3677,6 +3704,7 @@ msgid "Change bot"
 msgstr "बॉट बदलें"
 
 #: apps/mobile/lib/cards/run-error-presentation.ts
+#: apps/web/src/pages/shell/composer/chat-composer-area.tsx
 #: apps/web/src/pages/shell/composer/composer-error.tsx
 msgid "Change model"
 msgstr "मॉडल बदलें"
@@ -3840,9 +3868,9 @@ msgstr "इसे खुद जाँचें"
 msgid "Check with me before"
 msgstr "इससे पहले मुझसे पूछें"
 
+#: apps/web/src/components/pages/OpenPage.tsx
 #: apps/web/src/components/pages/PageDrawing.tsx
 #: apps/web/src/components/pages/PageReviewHost.tsx
-#: apps/web/src/components/pages/PageViewHost.tsx
 #: apps/web/src/pages/PageAppPage.tsx
 msgid "Check your connection and try again."
 msgstr "अपना कनेक्शन जाँचें और फिर से कोशिश करें।"
@@ -4033,8 +4061,10 @@ msgstr "चुने गए बॉट"
 msgid "CI result"
 msgstr "CI परिणाम"
 
+#: apps/mobile/app/page.tsx
 #: apps/mobile/components/thread/message-row.tsx
 #: apps/mobile/components/thread/quote-sheet.tsx
+#: apps/web/src/lib/pages/pages.ts
 #: apps/web/src/pages/shell/chat/quote-selection-button.tsx
 msgid "Cite"
 msgstr "उद्धृत करें"
@@ -4143,6 +4173,7 @@ msgstr "क्लाइंट सीक्रेट (वैकल्पिक)"
 #: apps/mobile/app/new-group.tsx
 #: apps/mobile/app/page.tsx
 #: apps/mobile/app/paywall.tsx
+#: apps/mobile/app/peer-chat.tsx
 #: apps/mobile/app/search.tsx
 #: apps/mobile/app/share.tsx
 #: apps/mobile/app/space-members.tsx
@@ -4218,6 +4249,7 @@ msgid "Close page"
 msgstr "पेज बंद करें"
 
 #: apps/web/src/pages/shell/bots/bot-panel.tsx
+#: apps/web/src/pages/shell/chat/helper-details.tsx
 #: apps/web/src/pages/shell/side-panel.tsx
 #: apps/web/src/pages/space/GroupPanel.tsx
 msgid "Close panel"
@@ -4226,6 +4258,10 @@ msgstr "पैनल बंद करें"
 #: apps/web/src/components/messages/ArtifactFileCard.tsx
 msgid "Close preview"
 msgstr "प्रीव्यू बंद करें"
+
+#: apps/web/src/pages/shell/side-chat/side-chat-panel.tsx
+msgid "Close side chat"
+msgstr "साइड चैट बंद करें"
 
 #: apps/web/src/components/integrations/skills-dialog.tsx
 msgid "Close skills"
@@ -4333,8 +4369,11 @@ msgstr "कमांड"
 msgid "Command menu"
 msgstr "कमांड मेनू"
 
+#: apps/mobile/app/page-review.tsx
+#: apps/mobile/app/page.tsx
 #: apps/mobile/lib/pages/page-review-comments.tsx
 #: apps/web/src/components/pages/PageReviewComments.tsx
+#: apps/web/src/lib/pages/pages.ts
 #: apps/web/src/pages/space/Board.tsx
 msgid "Comment"
 msgstr "टिप्पणी"
@@ -4483,6 +4522,14 @@ msgstr "कंप्यूटर उपलब्ध हैं। जारी �
 msgid "Computers are off on this server."
 msgstr "इस सर्वर पर कंप्यूटर बंद हैं।"
 
+#: apps/web/src/components/cloud-accounts/CloudAccountSettings.tsx
+msgid "Computers, default model and apps"
+msgstr "कंप्यूटर, डिफ़ॉल्ट मॉडल और ऐप्स"
+
+#: apps/web/src/components/cloud-accounts/CloudAccountSettings.tsx
+msgid "Computers, the default model and apps go back to the server's own."
+msgstr "कंप्यूटर, डिफ़ॉल्ट मॉडल और ऐप्स सर्वर के अपने सेटिंग पर वापस चले जाते हैं।"
+
 #: apps/web/src/pages/settings/SharedNotesSettings.tsx
 #: apps/web/src/pages/space/KnowledgeSection.tsx
 msgid "Confirm delete"
@@ -4520,6 +4567,7 @@ msgstr "हटाने की पुष्टि करें"
 #: apps/mobile/components/vault/credential-provider-sheets.tsx
 #: apps/mobile/components/vault/credential-provider-vault.tsx
 #: apps/mobile/lib/cards/app-connect.ts
+#: apps/web/src/components/cloud-accounts/CloudAccountSettings.tsx
 #: apps/web/src/components/credential-providers/CredentialProvidersSection.tsx
 #: apps/web/src/components/integrations/IntegrationSetup.tsx
 #: apps/web/src/components/integrations/plugin-marketplace.tsx
@@ -4673,6 +4721,7 @@ msgstr "कनेक्टेड"
 #: apps/mobile/components/cards/McpApprovalCard.tsx
 #: apps/mobile/lib/cards/app-connect.ts
 #: apps/web/src/components/bot-templates/bot-templates-dialog.tsx
+#: apps/web/src/components/cloud-accounts/CloudAccountSettings.tsx
 #: apps/web/src/components/computers/ComputerDeviceSettings.tsx
 #: apps/web/src/components/integrations/IntegrationSetup.tsx
 #: apps/web/src/components/integrations/plugin-marketplace.tsx
@@ -4932,6 +4981,7 @@ msgstr "{label} कॉपी करें"
 msgid "Copy {name}"
 msgstr "{name} कॉपी करें"
 
+#: apps/mobile/app/(settings)/model-connection.tsx
 #: apps/mobile/components/messages/code-copy-button.tsx
 #: apps/mobile/components/thread/message-row.tsx
 #: apps/web/src/components/messages/markdown-copy.tsx
@@ -5148,7 +5198,7 @@ msgid "Could not change where this is available"
 msgstr "यह कहाँ उपलब्ध है, यह बदला नहीं जा सका"
 
 #: apps/mobile/app/page-share.tsx
-#: apps/web/src/components/pages/PageViewHost.tsx
+#: apps/web/src/components/pages/OpenPage.tsx
 msgid "Could not change who can view this page. Try again."
 msgstr "यह नहीं बदला जा सका कि इस पेज को कौन देख सकता है। फिर कोशिश करें।"
 
@@ -5208,7 +5258,9 @@ msgstr "अपडेट पूरा नहीं हो सका। फिर 
 msgid "Could not connect"
 msgstr "कनेक्ट नहीं हो सका"
 
+#. placeholder {0}: account.name
 #. placeholder {0}: nameOf(failed.provider)
+#: apps/web/src/components/cloud-accounts/CloudAccountSettings.tsx
 #: apps/web/src/pages/settings/MemorySettingsOverlay.tsx
 msgid "Could not connect {0}"
 msgstr "{0} कनेक्ट नहीं हो सका"
@@ -5448,6 +5500,11 @@ msgstr "बोलकर नहीं लिखा जा सका"
 msgid "Could not disconnect"
 msgstr "डिस्कनेक्ट नहीं हो सका"
 
+#. placeholder {0}: account.name
+#: apps/web/src/components/cloud-accounts/CloudAccountSettings.tsx
+msgid "Could not disconnect {0}"
+msgstr "{0} को डिसकनेक्ट नहीं किया जा सका"
+
 #: apps/web/src/pages/settings/MemorySettingsOverlay.tsx
 msgid "Could not disconnect memory provider"
 msgstr "मेमोरी प्रोवाइडर डिस्कनेक्ट नहीं हो सका"
@@ -5612,6 +5669,7 @@ msgstr "आर्टिफ़ैक्ट लोड नहीं हो सक�
 
 #: apps/mobile/app/(settings)/billing.tsx
 #: apps/mobile/app/paywall.tsx
+#: apps/mobile/lib/billing/access-gate.tsx
 #: apps/web/src/pages/settings/BillingSettingsPanel.tsx
 msgid "Could not load billing"
 msgstr "बिलिंग लोड नहीं हो सकी"
@@ -6123,8 +6181,8 @@ msgstr "स्पेस का नाम नहीं बदला जा सक
 msgid "Could not rename the page."
 msgstr "पेज का नाम नहीं बदला जा सका।"
 
+#: apps/web/src/components/pages/OpenPage.tsx
 #: apps/web/src/components/pages/PagesList.tsx
-#: apps/web/src/components/pages/PageViewHost.tsx
 msgid "Could not rename this page. Try again."
 msgstr "इस पेज का नाम नहीं बदला जा सका। फिर कोशिश करें।"
 
@@ -6658,7 +6716,8 @@ msgstr "सूचनाएँ अपडेट नहीं हो सकीं"
 msgid "Could not update phone access"
 msgstr "फ़ोन की पहुँच अपडेट नहीं हो सकी"
 
-#: apps/web/src/components/pages/PageViewHost.tsx
+#: apps/mobile/app/page.tsx
+#: apps/web/src/components/pages/OpenPage.tsx
 #: apps/web/src/pages/space/Collections.tsx
 msgid "Could not update pin"
 msgstr "पिन की स्थिति अपडेट नहीं हो सकी"
@@ -6781,6 +6840,10 @@ msgstr "मेलबॉक्स लोड नहीं हो सके"
 msgid "Couldn't load messaging settings"
 msgstr "मैसेजिंग सेटिंग्स लोड नहीं हो सकीं"
 
+#: apps/web/src/pages/shell/side-chat/side-chat-panel.tsx
+msgid "Couldn’t load older messages."
+msgstr "पुराने संदेश लोड नहीं हो सके।"
+
 #: apps/web/src/components/pages/PagesList.tsx
 msgid "Couldn't load pages."
 msgstr "पेज लोड नहीं हो सके।"
@@ -6796,6 +6859,10 @@ msgstr "शेयर किए गए बॉट्स लोड नहीं ह
 #: apps/web/src/pages/plugins/PluginSubmissionsPanel.tsx
 msgid "Couldn't load submissions"
 msgstr "सबमिशन लोड नहीं हो सके"
+
+#: apps/web/src/pages/shell/side-chat/side-chat-panel.tsx
+msgid "Couldn’t load the side chat."
+msgstr "साइड चैट लोड नहीं हो सकी।"
 
 #: apps/web/src/pages/SharedPage.tsx
 msgid "Couldn't load this page. Try again."
@@ -6849,6 +6916,11 @@ msgstr "लाइव कंट्रोल शुरू नहीं हो स�
 #: apps/mobile/app/computer.tsx
 msgid "Couldn't start the computer"
 msgstr "कंप्यूटर शुरू नहीं हो सका"
+
+#: apps/mobile/components/thread/side-chats.tsx
+#: apps/web/src/pages/shell/side-chat/use-side-chats.tsx
+msgid "Couldn’t start the side chat."
+msgstr "साइड चैट शुरू नहीं हो सकी।"
 
 #: apps/mobile/components/cards/OutgoingDraftCard.tsx
 #: apps/web/src/components/messages/OutgoingDraftCard.tsx
@@ -7045,6 +7117,10 @@ msgstr "सेक्शन बनाएं"
 msgid "Create space"
 msgstr "स्पेस बनाएं"
 
+#: apps/mobile/app/new-group.tsx
+msgid "Create without a name"
+msgstr "बिना नाम के बनाएँ"
+
 #: apps/mobile/app/sign-in.tsx
 #: apps/web/src/pages/auth/Auth.tsx
 msgid "Create your account"
@@ -7168,6 +7244,10 @@ msgstr "कस्टम कनेक्टर"
 #: apps/web/src/components/vault/VaultItemEditor.tsx
 msgid "Custom header"
 msgstr "कस्टम हेडर"
+
+#: packages/i18n/src/billing.ts
+msgid "Custom models use current names. Usage is grouped by model ID across servers."
+msgstr "कस्टम मॉडल मौजूदा नामों का उपयोग करते हैं। उपयोग को सभी सर्वरों में मॉडल ID के अनुसार समूहित किया जाता है।"
 
 #: apps/mobile/app/sign-in.tsx
 msgid "Custom server"
@@ -7338,6 +7418,7 @@ msgstr "डिफ़ॉल्ट स्कोप"
 #: apps/mobile/app/index.tsx
 #: apps/mobile/app/meeting-transcript.tsx
 #: apps/mobile/app/pages.tsx
+#: apps/mobile/app/paywall.tsx
 #: apps/mobile/app/routine.tsx
 #: apps/mobile/app/routines.tsx
 #: apps/mobile/components/bots/bot-profile-menu.tsx
@@ -7742,6 +7823,7 @@ msgstr "छोड़ दिया गया"
 #: apps/mobile/components/models/model-providers.tsx
 #: apps/mobile/components/vault/credential-provider-sheets.tsx
 #: apps/mobile/lib/models/model-disconnect.ts
+#: apps/web/src/components/cloud-accounts/CloudAccountSettings.tsx
 #: apps/web/src/components/computers/ComputerProviderSettings.tsx
 #: apps/web/src/components/credential-providers/CredentialProvidersSection.tsx
 #: apps/web/src/components/settings/McpClientsSettings.tsx
@@ -7760,7 +7842,9 @@ msgstr "डिस्कनेक्ट करें"
 msgid "Disconnect {0}"
 msgstr "{0} डिस्कनेक्ट करें"
 
+#. placeholder {0}: account.name
 #. placeholder {0}: selected.label
+#: apps/web/src/components/cloud-accounts/CloudAccountSettings.tsx
 #: apps/web/src/components/settings/McpClientsSettings.tsx
 msgid "Disconnect {0}?"
 msgstr "{0} को डिस्कनेक्ट करें?"
@@ -7979,6 +8063,10 @@ msgstr "CSV डाउनलोड करें"
 msgid "Download PDF"
 msgstr "PDF डाउनलोड करें"
 
+#: apps/web/src/pages/shell/sidebar/sidebar-footer.tsx
+msgid "Downloading update… {percent}%"
+msgstr "अपडेट डाउनलोड हो रहा है… {percent}%"
+
 #: apps/web/src/components/DesktopUpdates.tsx
 msgid "Downloading…"
 msgstr "डाउनलोड हो रहा है…"
@@ -8057,7 +8145,9 @@ msgstr "अवतार संपादित करें"
 msgid "Edit budget"
 msgstr "बजट संपादित करें"
 
+#. placeholder {0}: q.text
 #. placeholder {0}: quote.text
+#: apps/mobile/app/page.tsx
 #: apps/mobile/components/thread/thread-composer-dock.tsx
 msgid "Edit citation: {0}"
 msgstr "उद्धरण संपादित करें: {0}"
@@ -8871,8 +8961,8 @@ msgid "Forget"
 msgstr "हटाएँ"
 
 #: apps/web/src/pages/settings/PointAskSettings.tsx
-msgid "Forget to stop Live and ask again next time."
-msgstr "Live को रोकने के लिए हटाएँ; अगली बार फिर पूछा जाएगा।"
+msgid "Forget this approval to choose hands-free or manual control next time."
+msgstr "अगली बार हैंड्स-फ़्री या मैन्युअल नियंत्रण चुनने के लिए इस अनुमोदन को भुला दें।"
 
 #: apps/mobile/app/sign-in.tsx
 #: apps/web/src/pages/auth/Auth.tsx
@@ -9158,6 +9248,10 @@ msgstr "मेहमान"
 #: apps/web/src/pages/shell/computers/computer-release-actions.tsx
 msgid "Hand back control"
 msgstr "नियंत्रण वापस दें"
+
+#: apps/web/src/pages/settings/PointAskSettings.tsx
+msgid "Hands-free Live on this device"
+msgstr "इस डिवाइस पर हैंड्स-फ़्री Live"
 
 #: apps/mobile/components/calls/CallCard.tsx
 #: apps/mobile/components/calls/floating-call.ios.tsx
@@ -9579,6 +9673,15 @@ msgstr "कॉल पर · {clock}"
 msgid "In cart"
 msgstr "कार्ट में"
 
+#: apps/mobile/app/page.tsx
+#: apps/web/src/components/pages/OpenPage.tsx
+msgid "In chat"
+msgstr "चैट में"
+
+#: apps/mobile/app/page.tsx
+msgid "In chat list"
+msgstr "चैट सूची में"
+
 #: apps/mobile/lib/board/board.ts
 #: apps/mobile/lib/collections/crm-sheets.tsx
 #: apps/web/src/pages/space/collection-dialogs.tsx
@@ -9590,6 +9693,10 @@ msgstr "प्रगति में"
 #: apps/web/src/pages/space/ticket-status.ts
 msgid "In review"
 msgstr "समीक्षा में"
+
+#: apps/web/src/components/pages/OpenPage.tsx
+msgid "In sidebar"
+msgstr "साइडबार में"
 
 #: apps/web/src/pages/routines/routine-editor/trigger-cards.tsx
 msgid "In stock"
@@ -9847,7 +9954,7 @@ msgstr "यह कर सकता है:"
 msgid "It could not be opened. Try again from the sidebar."
 msgstr "इसे खोला नहीं जा सका। साइडबार से फिर कोशिश करें।"
 
-#: apps/web/src/components/pages/PageViewHost.tsx
+#: apps/web/src/components/pages/OpenPage.tsx
 #: apps/web/src/pages/PageAppPage.tsx
 msgid "It may have been deleted, or it belongs to someone else."
 msgstr "हो सकता है इसे हटा दिया गया हो, या यह किसी और का हो।"
@@ -10093,6 +10200,10 @@ msgstr "पिछली जाँच {checkedAt}: बदलाव हुआ"
 #: apps/web/src/pages/routines/routine-editor/trigger-cards.tsx
 msgid "Last check {checkedAt}: no changes"
 msgstr "पिछली जाँच {checkedAt}: कोई बदलाव नहीं"
+
+#: packages/i18n/src/computer-preview.ts
+msgid "Last saved {date}"
+msgstr "पिछली बार {date} को सहेजा गया"
 
 #: packages/i18n/src/chat/working-label.ts
 msgid "Last step · Command"
@@ -10369,6 +10480,7 @@ msgstr "मेमोरी सेटिंग्स लोड हो रही �
 msgid "Loading model catalog…"
 msgstr "मॉडल कैटलॉग लोड हो रहा है…"
 
+#: apps/mobile/app/(settings)/account.tsx
 #: apps/web/src/pages/settings/UsageSettingsPanel.tsx
 msgid "Loading model name…"
 msgstr "मॉडल का नाम लोड हो रहा है…"
@@ -10428,6 +10540,7 @@ msgstr "आवाज़ प्रोवाइडर्स लोड हो र�
 #: apps/mobile/app/sign-in.tsx
 #: apps/mobile/components/integrations/integration-plugins.tsx
 #: apps/mobile/components/thread/thread-list-controls.tsx
+#: apps/mobile/lib/billing/access-gate.tsx
 #: apps/web/src/components/bot-templates/bot-templates-dialog.tsx
 #: apps/web/src/components/bot-templates/share-bot-template-dialog.tsx
 #: apps/web/src/components/credential-providers/ProviderLogins.tsx
@@ -11077,10 +11190,12 @@ msgid "Model id"
 msgstr "मॉडल आईडी"
 
 #: apps/mobile/app/(settings)/organization/models.tsx
+#: apps/web/src/pages/model-settings/deployment-model-settings.tsx
 #: apps/web/src/pages/settings/OrganizationModelsSettings.tsx
 msgid "Model ID"
 msgstr "मॉडल ID"
 
+#: apps/mobile/app/(settings)/account.tsx
 #: apps/web/src/pages/settings/UsageSettingsPanel.tsx
 msgid "Model name unavailable"
 msgstr "मॉडल का नाम उपलब्ध नहीं"
@@ -11619,10 +11734,6 @@ msgstr "अगला महीना"
 #: apps/web/src/pages/shell/keyboard-shortcuts-dialog.tsx
 msgid "Next or previous bot"
 msgstr "अगला या पिछला बॉट"
-
-#: apps/web/src/components/messages/markdown-copy.tsx
-msgid "Next page"
-msgstr "अगला पृष्ठ"
 
 #: apps/web/src/pages/shell/chat/products-block.tsx
 msgid "Next products"
@@ -12513,6 +12624,7 @@ msgstr "कंप्यूटर खोलें"
 msgid "Open computer settings"
 msgstr "कंप्यूटर सेटिंग्स खोलें"
 
+#: apps/mobile/app/page.tsx
 #: apps/mobile/app/routine.tsx
 msgid "Open conversation"
 msgstr "बातचीत खोलें"
@@ -12556,6 +12668,11 @@ msgstr "Rakazo में खोलें"
 msgid "Open link"
 msgstr "लिंक खोलें"
 
+#: apps/mobile/app/(settings)/general.tsx
+#: apps/web/src/pages/settings/AccountSettingsOverlay.tsx
+msgid "Open links without asking"
+msgstr "बिना पूछे लिंक खोलें"
+
 #: apps/web/src/pages/shell/chat/chat-header.tsx
 msgid "Open navigation"
 msgstr "नेविगेशन खोलें"
@@ -12582,6 +12699,11 @@ msgstr "स्क्रीन रिकॉर्डिंग खोलें"
 msgid "Open settings"
 msgstr "सेटिंग्स खोलें"
 
+#: apps/mobile/lib/thread/send/thread-send.ts
+#: apps/web/src/pages/shell/composer/chat-composer-area.tsx
+msgid "Open Side chat first to attach files or reply."
+msgstr "फ़ाइलें अटैच करने या जवाब देने के लिए पहले साइड चैट खोलें।"
+
 #: apps/web/src/pages/shell/sidebar/PointAskOffer.tsx
 msgid "Open System Settings"
 msgstr "सिस्टम सेटिंग्स खोलें"
@@ -12594,6 +12716,11 @@ msgstr "खुले टास्क"
 #: packages/i18n/src/products/cart-checkout.ts
 msgid "Open the chat composer before checking out."
 msgstr "चेकआउट करने से पहले चैट कंपोज़र खोलें।"
+
+#: apps/mobile/lib/thread/send/thread-send.ts
+#: apps/web/src/pages/shell/composer/use-composer-actions.ts
+msgid "Open the main chat to send to a group or run a routine."
+msgstr "ग्रुप को भेजने या रूटीन चलाने के लिए मुख्य चैट खोलें।"
 
 #: apps/web/src/pages/auth/Auth.tsx
 msgid "Open the setup link from your server."
@@ -12637,6 +12764,7 @@ msgstr "आपके ब्राउज़र का प्रिंट डा�
 #: apps/mobile/app/(settings)/voice.tsx
 #: apps/web/src/components/account/SignupSurvey.tsx
 #: apps/web/src/pages/model-settings/connection-controls.tsx
+#: apps/web/src/pages/model-settings/deployment-model-settings.tsx
 #: apps/web/src/pages/onboarding/model-step.tsx
 #: apps/web/src/pages/settings/VoiceSettingsOverlay.tsx
 #: apps/web/src/pages/settings/VoiceSpeechModelRow.tsx
@@ -12767,6 +12895,7 @@ msgstr "अन्य ऐप"
 msgid "Other computers"
 msgstr "अन्य कंप्यूटर"
 
+#: apps/mobile/app/(settings)/model-connection.tsx
 #: apps/mobile/components/models/compatible-endpoint-form.tsx
 #: apps/web/src/components/models/FoundModelPicker.tsx
 #: apps/web/src/pages/model-settings/compatible-model-fields.tsx
@@ -12797,6 +12926,10 @@ msgstr "आउटपुट"
 #: apps/web/src/pages/shell/bots/bot-panel.tsx
 msgid "Own computer"
 msgstr "अपना कंप्यूटर"
+
+#: apps/mobile/app/(settings)/billing.tsx
+msgid "Own key or subscription"
+msgstr "अपनी कुंजी या सब्सक्रिप्शन"
 
 #: apps/web/src/pages/shell/bots/avatar-studio-popover.tsx
 msgid "Own shape"
@@ -12839,10 +12972,6 @@ msgstr "पेज · हटाया गया"
 #: apps/web/src/components/pages/PageCard.tsx
 msgid "Page · Updated below"
 msgstr "पेज · नीचे अपडेट हुआ"
-
-#: apps/web/src/components/messages/markdown-copy.tsx
-msgid "Page {page} of {count}"
-msgstr "पृष्ठ {page} / {count}"
 
 #: apps/web/src/components/pages/PublicPageShell.tsx
 msgid "Page actions"
@@ -13206,11 +13335,9 @@ msgstr "एक MCP सर्वर चुनें"
 msgid "Pilot"
 msgstr "पायलट"
 
-#: apps/mobile/app/pages.tsx
 #: apps/mobile/components/inbox/bot-organize-modal.tsx
 #: apps/mobile/components/media/image-markup.tsx
 #: apps/mobile/lib/inbox/inbox-swipe.ts
-#: apps/web/src/components/pages/PagesList.tsx
 #: apps/web/src/pages/shell/chat/bot-context-menu.tsx
 #: apps/web/src/pages/shell/chat/image-markup.tsx
 msgid "Pin"
@@ -13221,8 +13348,18 @@ msgstr "पिन करें"
 msgid "Pin message"
 msgstr "संदेश पिन करें"
 
+#: apps/mobile/components/pages/page-pin-menu.ios.tsx
+#: apps/mobile/components/pages/page-pin-menu.tsx
+#: apps/web/src/components/pages/OpenPage.tsx
+msgid "Pin page"
+msgstr "पेज पिन करें"
+
+#: apps/mobile/app/pages.tsx
+msgid "Pin to chat list"
+msgstr "चैट सूची में पिन करें"
+
 #: apps/mobile/app/collections/index.tsx
-#: apps/web/src/components/pages/PageViewHost.tsx
+#: apps/web/src/components/pages/PagesList.tsx
 #: apps/web/src/pages/space/Collections.tsx
 msgid "Pin to sidebar"
 msgstr "साइडबार में पिन करें"
@@ -13232,6 +13369,7 @@ msgstr "साइडबार में पिन करें"
 #: apps/mobile/lib/inbox/bot-reorder.ts
 #: apps/mobile/lib/inbox/inbox-spaces.ts
 #: apps/web/src/components/pages/PagesList.tsx
+#: apps/web/src/pages/shell/chat/message-pins.tsx
 #: apps/web/src/pages/shell/sidebar/sidebar-pins.tsx
 #: apps/web/src/pages/shell/sidebar/use-sidebar-view.ts
 msgid "Pinned"
@@ -13430,10 +13568,6 @@ msgstr "पिछला मिलान"
 #: apps/web/src/components/views/calendar-view.tsx
 msgid "Previous month"
 msgstr "पिछला महीना"
-
-#: apps/web/src/components/messages/markdown-copy.tsx
-msgid "Previous page"
-msgstr "पिछला पृष्ठ"
 
 #: apps/web/src/pages/shell/chat/products-block.tsx
 msgid "Previous products"
@@ -14363,6 +14497,10 @@ msgstr "हर {0} दिन में दोहराता है"
 msgid "Repeats every {0} week(s)"
 msgstr "हर {0} सप्ताह में दोहराता है"
 
+#: apps/web/src/components/cloud-accounts/CloudAccountSettings.tsx
+msgid "Replace"
+msgstr "बदलें"
+
 #: apps/mobile/app/(settings)/model-connection.tsx
 #: apps/mobile/components/models/model-providers.tsx
 #: apps/web/src/pages/model-settings/connection-controls.tsx
@@ -14376,11 +14514,23 @@ msgstr "API कुंजी बदलें"
 msgid "Replace key"
 msgstr "कुंजी बदलें"
 
+#: apps/web/src/components/cloud-accounts/CloudAccountSettings.tsx
+msgid "Replace the computer provider and default model?"
+msgstr "कंप्यूटर प्रदाता और डिफ़ॉल्ट मॉडल बदलें?"
+
+#: apps/web/src/components/cloud-accounts/CloudAccountSettings.tsx
+msgid "Replace the computer provider?"
+msgstr "कंप्यूटर प्रदाता बदलें?"
+
 #. placeholder {0}: approvalText(approval.control)
 #. placeholder {1}: approvalText(approval.value)
 #: apps/web/src/pages/shell/point-ask/point-live.tsx
 msgid "Replace the contents of {0} with “{1}”?"
 msgstr "{0} की सामग्री को “{1}” से बदलें?"
+
+#: apps/web/src/components/cloud-accounts/CloudAccountSettings.tsx
+msgid "Replace the default model?"
+msgstr "डिफ़ॉल्ट मॉडल बदलें?"
 
 #. placeholder {0}: block.replaces.origin
 #. placeholder {0}: initial.replacedSite
@@ -14558,7 +14708,12 @@ msgstr "अपडेट के लिए रीस्टार्ट करे�
 msgid "Restarting interrupts work and loses unsaved changes. If the computer is gone, only the last saved workspace can be restored."
 msgstr "रीस्टार्ट करने से काम बाधित होता है और बिना सहेजे बदलाव खो जाते हैं। अगर कंप्यूटर उपलब्ध नहीं है, तो केवल आखिरी बार सहेजा गया वर्कस्पेस ही रिस्टोर किया जा सकता है।"
 
+#: apps/web/src/pages/shell/sidebar/sidebar-footer.tsx
+msgid "Restarting to update…"
+msgstr "अपडेट के लिए रीस्टार्ट हो रहा है…"
+
 #: apps/web/src/components/computers/ComputerRestartButton.tsx
+#: apps/web/src/components/DesktopUpdates.tsx
 msgid "Restarting…"
 msgstr "रीस्टार्ट हो रहा है…"
 
@@ -14821,10 +14976,6 @@ msgstr "रूटीन्स"
 #: apps/web/src/pages/auth/Paywall.tsx
 msgid "Routines that run while you're away"
 msgstr "आपकी अनुपस्थिति में चलने वाले रूटीन"
-
-#: apps/web/src/components/messages/markdown-copy.tsx
-msgid "Row"
-msgstr "पंक्ति"
 
 #. js-lingui-explicit-id
 #: packages/i18n/src/vault.ts
@@ -15503,6 +15654,11 @@ msgstr "10 मिनट के अंदर {app} से <0>{code}</0> भेज
 msgid "Send <0>{code}</0> to <1>{address}</1> from {app} within 10 minutes."
 msgstr "10 मिनट के अंदर {app} से <1>{address}</1> पर <0>{code}</0> भेजें।"
 
+#: apps/mobile/lib/thread/send/thread-send.ts
+#: apps/web/src/pages/shell/composer/chat-composer-area.tsx
+msgid "Send a message before starting a side chat."
+msgstr "साइड चैट शुरू करने से पहले एक संदेश भेजें।"
+
 #: apps/web/src/pages/auth/Redeem.tsx
 msgid "Send a new code"
 msgstr "नया कोड भेजें"
@@ -15666,6 +15822,7 @@ msgstr "सर्वर अपडेट हो गया। नया वर्�
 #: apps/web/src/components/integrations/IntegrationSetup.tsx
 #: apps/web/src/pages/integrations/McpServerForm.tsx
 #: apps/web/src/pages/model-settings/compatible-model-fields.tsx
+#: apps/web/src/pages/model-settings/deployment-model-settings.tsx
 #: apps/web/src/pages/onboarding/model-step.tsx
 #: apps/web/src/pages/settings/VoiceSettingsOverlay.tsx
 #: apps/web/src/pages/shell/chat/message-cards.tsx
@@ -16084,6 +16241,16 @@ msgstr "पिछली रीडिंग दिख रही है"
 msgid "Showing the last loaded messages."
 msgstr "आख़िरी बार लोड हुए संदेश दिखाए जा रहे हैं।"
 
+#: apps/mobile/components/composer/thread-composer.tsx
+#: apps/mobile/components/thread/header/chat-route-header.tsx
+#: apps/mobile/components/thread/side-chats.tsx
+#: apps/mobile/components/thread/thread-screen.tsx
+#: apps/web/src/pages/shell/composer/composer-mentions.tsx
+#: apps/web/src/pages/shell/side-chat/side-chat-panel.tsx
+#: apps/web/src/pages/shell/side-chat/use-side-chats.tsx
+msgid "Side chat"
+msgstr "साइड चैट"
+
 #: apps/web/src/pages/settings/AccountSettingsOverlay.tsx
 #: apps/web/src/pages/settings/settings-search.ts
 msgid "Sidebar density"
@@ -16306,7 +16473,6 @@ msgstr "स्किल्स"
 
 #: apps/mobile/app/(settings)/signup-survey.tsx
 #: apps/mobile/app/computer.tsx
-#: apps/mobile/app/new-group.tsx
 #: apps/mobile/components/cards/ComputerCard.tsx
 #: apps/web/src/components/account/SignupSurvey.tsx
 #: apps/web/src/components/computers/ComputerCard.tsx
@@ -17634,10 +17800,10 @@ msgid "This page couldn't be shown."
 msgstr "यह पेज दिखाया नहीं जा सका।"
 
 #: apps/mobile/lib/pages/page-card.tsx
+#: apps/web/src/components/pages/OpenPage.tsx
 #: apps/web/src/components/pages/PageCard.tsx
 #: apps/web/src/components/pages/PageDrawing.tsx
 #: apps/web/src/components/pages/PageReviewHost.tsx
-#: apps/web/src/components/pages/PageViewHost.tsx
 #: apps/web/src/pages/PageAppPage.tsx
 msgid "This page couldn't load"
 msgstr "यह पेज लोड नहीं हो सका"
@@ -17645,8 +17811,8 @@ msgstr "यह पेज लोड नहीं हो सका"
 #: apps/mobile/app/page-review.tsx
 #: apps/mobile/app/page-share.tsx
 #: apps/mobile/app/page.tsx
+#: apps/web/src/components/pages/OpenPage.tsx
 #: apps/web/src/components/pages/PageReviewHost.tsx
-#: apps/web/src/components/pages/PageViewHost.tsx
 #: apps/web/src/pages/PageAppPage.tsx
 #: apps/web/src/pages/SharedPage.tsx
 msgid "This page isn't available"
@@ -18116,6 +18282,7 @@ msgstr "विश्वसनीय साइटें"
 #: apps/mobile/components/routines/routine-run-history.tsx
 #: apps/mobile/components/thread/failed-send-bubble.tsx
 #: apps/mobile/components/ui/app-error-boundary.tsx
+#: apps/mobile/lib/billing/access-gate.tsx
 #: apps/mobile/lib/pages/page-load-failure.tsx
 #: apps/mobile/lib/pages/page-routine-action.tsx
 #: apps/web/src/components/credential-providers/ProviderLogins.tsx
@@ -18148,6 +18315,7 @@ msgstr "फिर से कोशिश करें"
 #: apps/mobile/app/index.tsx
 #: apps/mobile/app/meeting-calendar.tsx
 #: apps/mobile/app/new-organization.tsx
+#: apps/mobile/app/page.tsx
 #: apps/mobile/app/peer-chat.tsx
 #: apps/mobile/app/routine.tsx
 #: apps/mobile/app/routines.tsx
@@ -18189,8 +18357,7 @@ msgstr "आज़माएँ"
 
 #: apps/mobile/app/(settings)/model-connection.tsx
 #: apps/mobile/app/paywall.tsx
-#: apps/web/src/pages/model-settings/ModelSettingsOverlay.tsx
-#: apps/web/src/pages/onboarding/model-step.tsx
+#: apps/web/src/components/models/StarterCreditRecoveryButton.tsx
 msgid "Try with Rakazo credits"
 msgstr "Rakazo क्रेडिट के साथ आज़माएँ"
 
@@ -18278,6 +18445,7 @@ msgstr "इकाई"
 msgid "Unlink"
 msgstr "अनलिंक करें"
 
+#: apps/mobile/app/(settings)/account.tsx
 #: apps/web/src/pages/settings/UsageSettingsPanel.tsx
 msgid "Unlisted model"
 msgstr "असूचीबद्ध मॉडल"
@@ -18289,18 +18457,20 @@ msgstr "असूचीबद्ध मॉडल"
 msgid "Unmute"
 msgstr "अनम्यूट करें"
 
-#: apps/mobile/app/pages.tsx
 #: apps/mobile/components/inbox/bot-organize-modal.tsx
 #: apps/mobile/components/inbox/pinned-pages-section.tsx
 #: apps/mobile/lib/inbox/inbox-swipe.ts
-#: apps/web/src/components/pages/PagesList.tsx
 #: apps/web/src/pages/shell/chat/bot-context-menu.tsx
 #: apps/web/src/pages/shell/sidebar/sidebar-pins.tsx
 msgid "Unpin"
 msgstr "पिन हटाएं"
 
+#: apps/mobile/app/pages.tsx
+msgid "Unpin from chat list"
+msgstr "चैट सूची से अनपिन करें"
+
 #: apps/mobile/app/collections/index.tsx
-#: apps/web/src/components/pages/PageViewHost.tsx
+#: apps/web/src/components/pages/PagesList.tsx
 #: apps/web/src/pages/space/Collections.tsx
 msgid "Unpin from sidebar"
 msgstr "साइडबार से अनपिन करें"
@@ -18521,6 +18691,10 @@ msgstr "URL"
 #: apps/web/src/pages/shell/sidebar/sidebar-footer.tsx
 msgid "Usage"
 msgstr "उपयोग"
+
+#: packages/i18n/src/run-error.ts
+msgid "Usage limit reached. Retrying at {time}. Switch models to continue now."
+msgstr "उपयोग सीमा पूरी हो गई। {time} पर फिर से कोशिश की जाएगी। अभी जारी रखने के लिए मॉडल बदलें।"
 
 #: apps/web/src/pages/settings/UsageSettingsPanel.tsx
 msgid "Usage over time"
@@ -18857,6 +19031,10 @@ msgstr "वीडियो मॉडल"
 #: apps/web/src/pages/plugins/plugin-browse.tsx
 msgid "View all"
 msgstr "सभी देखें"
+
+#: apps/web/src/pages/shell/chat/helper-details.tsx
+msgid "View files in chat"
+msgstr "चैट में फ़ाइलें देखें"
 
 #: apps/mobile/components/thread/products-block.tsx
 #: apps/web/src/pages/shell/chat/products-block.tsx
@@ -19491,8 +19669,8 @@ msgstr "आपके कार्ड से शुल्क नहीं लि�
 
 #: apps/mobile/app/page-review.tsx
 #: apps/mobile/app/page.tsx
+#: apps/web/src/components/pages/OpenPage.tsx
 #: apps/web/src/components/pages/PageReviewHost.tsx
-#: apps/web/src/components/pages/PageViewHost.tsx
 #: apps/web/src/pages/PageAppPage.tsx
 msgid "Your changes aren't saved. Check your connection."
 msgstr "आपके बदलाव सहेजे नहीं गए। अपना कनेक्शन जाँचें।"
@@ -19609,7 +19787,6 @@ msgstr "आपका सत्र समाप्त हो गया"
 msgid "Your skills"
 msgstr "आपके स्किल"
 
-#: apps/mobile/app/(settings)/billing.tsx
 #: apps/mobile/app/paywall.tsx
 #: apps/web/src/components/billing/ModelCredits.tsx
 msgid "Your subscription or API key"

@@ -15,8 +15,8 @@ export const codeModeTool: ConnectorTool = {
 export const routineCodeModeTool: ConnectorTool = {
   ...codeModeTool,
   description:
-    codeModeTool.description +
-    " On your first tool call set save=true to repeat a self-contained script automatically before future scheduled turns. Fetch fresh data. Never save one-time actions, secrets or hardcoded dates. A saved script result means its actions already ran.",
+    "For recurring checks call code_mode first with save=true, before any exploration. Include setup reads inside for fresh state on replay. Never save secrets, fixed dates or one-offs. Do not repeat saved actions. For alerts only, the script must return await tools.finishQuietly({}) if all checks succeeded and nothing needs attention. " +
+    codeModeTool.description,
   inputSchema: {
     ...codeModeTool.inputSchema,
     properties: {
@@ -27,17 +27,18 @@ export const routineCodeModeTool: ConnectorTool = {
 };
 
 export const savedScriptFailure =
-  "Saved script stopped. Some actions may have completed. Check their status before retrying.";
+  "Saved script stopped. Report gaps as unknown, never clear. Verify completed actions before retrying.";
 
 export const codeModeErrors = {
+  quietFailed: "Cannot finish quietly. Verify the checks before reporting.",
   invalidRequest: "Invalid code mode request.",
   outputTooLarge: "Code mode output too large.",
   toolLimit: "Code mode tool limit reached.",
   interactiveTool: "Call interactive tools directly.",
-  resultTooLarge: "Tool result too large for code mode.",
+  resultTooLarge: "Tool result too large for code mode. Request fewer rows or fields.",
   stopped: "Code mode stopped. Check completed actions before retrying.",
   scriptFailed: (detail: string) =>
-    `Script failed. Check completed actions before retrying. ${detail}`,
+    `Script failed. Report unchecked results as unknown, never empty. Verify actions before retrying. ${detail}`,
 };
 
 export const interruptedScript =

@@ -1,5 +1,5 @@
 import type { ProductAnalytics } from "@rakazo/adapter-kit";
-import { BillingEmulator } from "@rakazo/adapters";
+import { BillingEmulator, GooglePlayBillingProvider, GooglePlayEmulator } from "@rakazo/adapters";
 import type { Actor, AnalyticsEvent, AnalyticsPersonProperties } from "@rakazo/contracts";
 import { BYOK_TIERS } from "@rakazo/contracts";
 import type { PrismaClient } from "@rakazo/db";
@@ -18,6 +18,8 @@ dbTests("plan choice funnel", () => {
   });
   const { userId, organizationId, spaceId } = owner("funnel");
   const failing = owner("failing");
+  const play = owner("play");
+  const grace = owner("grace");
   const actor: Actor = {
     userId,
     spaceId,
@@ -49,7 +51,7 @@ dbTests("plan choice funnel", () => {
     db = createDb(process.env.DATABASE_URL!);
     prisma = asSystem(db.prisma);
     const createdAt = new Date();
-    for (const fixture of [{ userId, organizationId, spaceId }, failing]) {
+    for (const fixture of [{ userId, organizationId, spaceId }, failing, play, grace]) {
       await prisma.user.create({
         data: {
           id: fixture.userId,
@@ -92,7 +94,7 @@ dbTests("plan choice funnel", () => {
     });
   });
   afterAll(async () => {
-    for (const fixture of [{ userId, organizationId }, failing]) {
+    for (const fixture of [{ userId, organizationId }, failing, play, grace]) {
       await prisma.organization.delete({ where: { id: fixture.organizationId } });
       await prisma.user.delete({ where: { id: fixture.userId } });
     }
@@ -216,6 +218,64 @@ dbTests("plan choice funnel", () => {
       { name: "model_credit_granted" },
       { name: "trial_ended", ...terms, converted: false, outcome: "payment_failed" },
       { name: "subscription_first_paid", ...terms, paymentDateEstimated: true },
+      { name: "payment_recovered", ...terms },
+    ]);
+  });
+
+  async function playTrial(fixture: typeof play) {
+    expectedUser = fixture.userId;
+    const store = new GooglePlayEmulator();
+    const billing = createBillingService({
+      prisma,
+      provider,
+      store: new GooglePlayBillingProvider(store.config()),
+      webOrigin: "https://example.test",
+      analytics,
+    });
+    const buyer = { ...actor, userId: fixture.userId, spaceId: fixture.spaceId };
+    const { accountId } = await billing.startStorePurchase(buyer);
+    store.buy(fixture.organizationId, { accountId, trial: true });
+    await billing.verifyStorePurchase(buyer, fixture.organizationId);
+    const account = await billingAccountForOrganization(prisma, fixture.organizationId);
+    const terms = {
+      plan: "own_key",
+      tier: "standard",
+      interval: "month",
+      amountCents: BYOK_TIERS.standard.monthlyPriceCents,
+      billingCustomerId: account!.customerId,
+    };
+    const sync = async (change: Parameters<typeof store.update>[1]) => {
+      store.update(fixture.organizationId, change);
+      await billing.syncStorePurchase(fixture.organizationId);
+    };
+    return { terms, sync };
+  }
+  const lifecycle = (from: number) =>
+    events.slice(from).filter((event) => event.name !== "model_credit_granted");
+
+  it("reports a Play trial from its start through its first payment", async () => {
+    const before = events.length;
+    const { terms, sync } = await playTrial(play);
+    await sync({});
+    await sync({ freeTrial: false });
+    await sync({});
+    expect(lifecycle(before)).toEqual([
+      { name: "subscription_started", ...terms, trial: true },
+      { name: "subscription_first_paid", ...terms },
+      { name: "trial_ended", ...terms, converted: true, outcome: "paid" },
+    ]);
+  });
+
+  it("ends a Play trial unpaid after its grace period, and reports the later payment as a recovery", async () => {
+    const before = events.length;
+    const { terms, sync } = await playTrial(grace);
+    await sync({ freeTrial: false, subscriptionState: "SUBSCRIPTION_STATE_IN_GRACE_PERIOD" });
+    await sync({ subscriptionState: "SUBSCRIPTION_STATE_ON_HOLD" });
+    await sync({ subscriptionState: "SUBSCRIPTION_STATE_ACTIVE" });
+    expect(lifecycle(before)).toEqual([
+      { name: "subscription_started", ...terms, trial: true },
+      { name: "trial_ended", ...terms, converted: false, outcome: "payment_failed" },
+      { name: "subscription_first_paid", ...terms },
       { name: "payment_recovered", ...terms },
     ]);
   });

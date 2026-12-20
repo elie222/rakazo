@@ -6,6 +6,7 @@ import { ChevronLeft, ChevronRight, Download, Pencil, X } from "lucide-react";
 import type { ReactNode } from "react";
 import {
   createContext,
+  Suspense,
   useCallback,
   useContext,
   useEffect,
@@ -17,10 +18,12 @@ import type { ArtifactTarget } from "../../../lib/pages/artifact-open";
 import { downloadArtifactUrl } from "../../../lib/pages/artifact-open";
 import type { ArtifactImageKeeper } from "../../../lib/pages/use-artifact-image";
 import { useArtifactImage, useArtifactImageKeeper } from "../../../lib/pages/use-artifact-image";
+import { lazyComponent } from "../../../lib/platform/preload-recovery";
 import { useEventListener } from "../../../lib/use-event-listener";
 import { useNearViewport } from "../../../lib/use-near-viewport";
 import { isEditableTarget } from "../shell-shortcuts";
-import { ImageMarkup } from "./image-markup";
+
+const ImageMarkup = lazyComponent(() => import("./image-markup").then((mod) => mod.ImageMarkup));
 
 export type GalleryImage = {
   artifactId: string;
@@ -206,12 +209,14 @@ function LightboxPicture({
   const src = useArtifactImage(image.target, image.artifactId, true, keeper);
   if (marking && src)
     return (
-      <ImageMarkup
-        image={image}
-        src={src}
-        onCancel={() => onMarked(false)}
-        onSent={() => onMarked(true)}
-      />
+      <Suspense>
+        <ImageMarkup
+          image={image}
+          src={src}
+          onCancel={() => onMarked(false)}
+          onSent={() => onMarked(true)}
+        />
+      </Suspense>
     );
   return src ? (
     <>
@@ -230,6 +235,7 @@ function LightboxPicture({
           <Download strokeWidth={1.8} />
         </Button>
         {image.mimeType &&
+        !("sideThreadId" in image.target && image.target.sideThreadId) &&
         isMarkableImageMimeType(image.mimeType) &&
         !image.messageId?.startsWith("progress:") ? (
           <Button variant="floating" size="icon-sm" aria-label={t`Mark up`} onClick={onMark}>

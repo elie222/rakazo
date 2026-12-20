@@ -24,7 +24,7 @@ import { SandboxDamagedError, WorkspaceTooLargeError } from "@rakazo/adapter-kit
 import { deferred, flush } from "@rakazo/core/test-async";
 import type { PrismaClient } from "@rakazo/db";
 import * as Logging from "@rakazo/logging";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it, onTestFinished, vi } from "vitest";
 import { FakeSandboxProvider } from "../providers/computer/fake/fake-sandbox.js";
 import { LocalAgentHomeStore } from "../storage/home.js";
 import {
@@ -51,6 +51,14 @@ const context = {
   signal: new AbortController().signal,
 };
 const roots: string[] = [];
+
+function checkpointLog() {
+  const previous = Logging.getLogger();
+  const sink = Logging.createTestSink();
+  Logging.installLogger(Logging.createLogger({ service: "test", sinks: [sink] }));
+  onTestFinished(() => Logging.installLogger(previous));
+  return () => sink.events.find((event) => event.message === "computer.checkpoint");
+}
 
 afterEach(async () => {
   await Promise.all(roots.splice(0).map((root) => rm(root, { recursive: true, force: true })));
@@ -101,11 +109,37 @@ describe("provider-neutral computer workspace", () => {
       seen = limits;
       return original(ref, ctx);
     };
+    const logged = checkpointLog();
     const home = new LocalAgentHomeStore(root, { maxBytes: 20 * 1024 ** 3, maxFiles: 1 });
     await expect(
       checkpointComputerWorkspace(home, provider, "configured", computer, context),
     ).rejects.toEqual(new WorkspaceTooLargeError("files"));
     expect(seen?.maxFiles).toBe(1);
+    expect(logged()).toMatchObject({
+      outcome: "failed",
+      failureStage: "export",
+      reason: "too_many_files",
+    });
+  });
+
+  it("reports an unknown commit failure without copying its message into the checkpoint", async () => {
+    const logged = checkpointLog();
+    const root = await mkdtemp(path.join(tmpdir(), "rakazo-workspace-commit-"));
+    roots.push(root);
+    const home = new LocalAgentHomeStore(root);
+    const provider = new FakeSandboxProvider();
+    const computer = await provider.provision({ botId: "test", homePath: "/ignored" }, context);
+    const error = new Error("private filename");
+    vi.spyOn(home, "commit").mockRejectedValueOnce(error);
+    await expect(
+      checkpointComputerWorkspace(home, provider, "test", computer, context),
+    ).rejects.toBe(error);
+    expect(logged()).toMatchObject({
+      outcome: "failed",
+      failureStage: "commit",
+      reason: "unknown",
+    });
+    expect(JSON.stringify(logged())).not.toContain(error.message);
   });
 
   it("skips dependencies and caches before counting a remote export", async () => {
@@ -652,6 +686,7 @@ describe("checkpointAndStopComputer", () => {
   it.each([new SandboxDamagedError(), new SandboxPausedError("paused")])(
     "stops without a save for %s",
     async (error) => {
+      const logged = checkpointLog();
       const sandbox = sandboxFailingWith(error);
       const deps = {
         sandbox,
@@ -671,6 +706,11 @@ describe("checkpointAndStopComputer", () => {
       const reason = await checkpointAndStopComputer(deps as never, record, ref, context, onStop);
       expect(reason).toBe(error instanceof SandboxPausedError ? "gone" : "stopped");
       expect(onStop).toHaveBeenCalledOnce();
+      expect(logged()).toMatchObject({
+        outcome: "failed",
+        failureStage: "export",
+        reason: error instanceof SandboxPausedError ? "paused" : "damaged",
+      });
 
       if (error instanceof SandboxPausedError)
         expect(sandbox.stop).toHaveBeenCalledWith(ref, context);

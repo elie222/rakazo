@@ -291,3 +291,27 @@ describe("home archive", () => {
     expect((await stat(path.join(dest, "locked"))).mode & 0o7777).toBe(0o600);
   });
 });
+
+it("keeps large payload blocks reusable after a one-byte edit in an earlier file", async () => {
+  const root = await tempDir();
+  const size = 1024 * 1024;
+  const payload = Buffer.alloc(size * 2, 7);
+  await writeFile(path.join(root, "marker"), "a");
+  await writeFile(path.join(root, "payload"), payload);
+  const previous: Buffer[] = [];
+  for await (const block of packHome(root)) previous.push(block);
+  await writeFile(path.join(root, "marker"), "b");
+  let written = 0;
+  async function* rebuild() {
+    for await (const block of packHome(root)) {
+      const reused = previous.find((old) => old.equals(block));
+      if (!reused) written += block.length;
+      yield reused ?? block;
+    }
+  }
+  const restored = await tempDir();
+  await unpackHome(rebuild(), restored);
+  expect(written).toBeLessThan(1024);
+  expect(await readFile(path.join(restored, "marker"), "utf8")).toBe("b");
+  expect((await readFile(path.join(restored, "payload"))).equals(payload)).toBe(true);
+});

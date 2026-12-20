@@ -3,6 +3,7 @@ import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import type { AdapterContext, JobPublisher } from "@rakazo/adapter-kit";
+import { WorkspaceTooLargeError } from "@rakazo/adapter-kit";
 import { deferred } from "@rakazo/core/test-async";
 import type { Prisma, PrismaClient, ThreadEvents } from "@rakazo/db";
 import { asSystem, createDb, provisionMessagingIdentity, runAsSystem } from "@rakazo/db";
@@ -14,6 +15,7 @@ import { sleepComputerIfIdle } from "./computer-idle.js";
 import {
   acquireComputerExecutionLease,
   ComputerBusyError,
+  ComputerRecoveryRequiredError,
   holdComputerExecutionLeaseForTakeover,
   provisionComputer,
   releaseComputerExecutionLease,
@@ -61,11 +63,71 @@ describePostgres("Team Computer takeover recovery (PostgreSQL)", () => {
 
   afterAll(async () => close?.());
 
+  it("backs off oversized run saves across workers but still checkpoints before stop", async () => {
+    const root = await mkdtemp(path.join(tmpdir(), "rakazo-save-limit-"));
+    const sandbox = new FakeSandboxProvider();
+    const limits = { maxBytes: 2, maxFiles: 10 };
+    const home = new LocalAgentHomeStore(root, limits);
+    const deps = { prisma, sandbox, home };
+    const context = {
+      operationId: "save",
+      traceId: "save",
+      spaceId: identity.spaceId,
+      userId: identity.userId,
+      botId: identity.botId,
+      signal: new AbortController().signal,
+    };
+    const key = randomUUID();
+    const ref = await sandbox.provision({ botId: key, homePath: home.pathFor(key) }, context);
+    const row = await prisma.computer.create({
+      data: {
+        spaceId: identity.spaceId,
+        userId: identity.userId,
+        kind: ref.kind,
+        scope: "team",
+        scopeKey: key,
+        diskUsedBytes: 100n,
+        homeKey: key,
+        providerRef: ref.providerRef,
+        state: "running",
+      },
+    });
+    const save = () => checkpointRunComputerWorkspace(deps, row, ref, context);
+    const exports = vi.spyOn(sandbox, "exportWorkspace");
+    try {
+      await sandbox.writeFile(ref, { path: "file", content: Buffer.from("abc") }, context);
+      await expect(save()).rejects.toBeInstanceOf(WorkspaceTooLargeError);
+      await expect(save()).resolves.toBeUndefined();
+      expect(exports).toHaveBeenCalledTimes(1);
+      await prisma.computer.update({ where: { id: row.id }, data: { diskUsedBytes: 50n } });
+      await expect(save()).rejects.toBeInstanceOf(WorkspaceTooLargeError);
+      limits.maxBytes = 3;
+      await expect(save()).resolves.toBeTruthy();
+      limits.maxBytes = 2;
+      await expect(save()).rejects.toBeInstanceOf(WorkspaceTooLargeError);
+      const now = Date.now();
+      const clock = vi.spyOn(Date, "now").mockReturnValue(now + 31 * 60_000);
+      try {
+        await expect(save()).rejects.toBeInstanceOf(WorkspaceTooLargeError);
+        await sandbox.writeFile(ref, { path: "file", content: Buffer.from("a") }, context);
+        await expect(save()).resolves.toBeUndefined();
+        await expect(checkpointAndStopComputer(deps, row, ref, context)).resolves.toBe("stopped");
+        expect(exports).toHaveBeenCalledTimes(6);
+      } finally {
+        clock.mockRestore();
+      }
+    } finally {
+      await prisma.computer.delete({ where: { id: row.id } });
+      await rm(root, { recursive: true, force: true });
+    }
+  });
+
   it.each([
     "update",
     "start",
     "stop",
     "reconnect",
+    "abandoned",
     "running",
     "vanished",
     "crashed",
@@ -200,7 +262,10 @@ describePostgres("Team Computer takeover recovery (PostgreSQL)", () => {
           providerRef: first.providerRef,
           restorePending: true,
         });
-        const { homeRevisionAt: savedAt } = await row();
+        const { homeRevisionAt: savedAt, restoreRetryAt } = await row();
+        if (next !== "unprepared" && next !== "update") {
+          expect(restoreRetryAt).toBeInstanceOf(Date);
+        }
 
         const expected = ["a.txt", "b.txt"];
         if (next === "start") {
@@ -223,8 +288,18 @@ describePostgres("Team Computer takeover recovery (PostgreSQL)", () => {
             data: { state: "suspending", updatedAt: new Date(0) },
           });
           failRestore();
-          await expect(provisionComputer(deps, computerId, context)).rejects.toThrow();
-          expect(await row()).toMatchObject({ state: "error", restorePending: true });
+          await expect(provisionComputer(deps, computerId, context)).rejects.toBeInstanceOf(
+            ComputerRecoveryRequiredError,
+          );
+          expect(await row()).toMatchObject({ state: "quarantined", restorePending: true });
+          await expect(provisionComputer(deps, computerId, context)).rejects.toBeInstanceOf(
+            ComputerRecoveryRequiredError,
+          );
+          expect(await homeFiles()).toEqual(expected);
+          await replaceComputer(deps, computerId, "recover", context);
+          expect((await row()).restoreRetryAt).toBeNull();
+          return;
+        } else if (next === "abandoned") {
           // Idle sleep stops an abandoned claim on it without saving.
           await prisma.computer.update({
             where: { id: computerId },
@@ -261,6 +336,7 @@ describePostgres("Team Computer takeover recovery (PostgreSQL)", () => {
         }
         const replacement = await replaceComputer(deps, computerId, "update", context);
         expect(await homeFiles()).toEqual(expected);
+        expect((await row()).restoreRetryAt).toBeNull();
         if (next === "update") expect((await row()).homeRevisionAt).toEqual(savedAt);
         expect([...sandbox.boxes.get(replacement.id)!.files.keys()].sort()).toEqual(expected);
       } finally {

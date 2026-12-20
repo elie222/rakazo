@@ -185,6 +185,15 @@ describe("thread event reduction", () => {
     expect(started?.activeRuns?.map((run) => run.id)).toEqual(["paused", "new"]);
   });
 
+  it("keeps a late receipt from requeuing a second run already waiting for input", () => {
+    const first = { ...threadRun("first"), status: "waiting_input" as const };
+    const second = { ...threadRun("second"), status: "waiting_input" as const };
+    const shown = { ...snapshot([]), run: first, activeRuns: [first, second] };
+    const receipt = { botId: "bot-1", runId: second.id, taskId: second.taskId };
+
+    expect(applyThreadSendReceipt(shown, receipt)).toBe(shown);
+  });
+
   it("does not replace authoritative active or group run state with a send receipt", () => {
     const active = threadRun("run-active");
     const direct: ThreadSnapshot = { ...snapshot([]), run: active, activeRuns: [active] };

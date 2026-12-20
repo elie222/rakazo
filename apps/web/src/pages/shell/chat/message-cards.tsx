@@ -1,7 +1,7 @@
 import { Trans, useLingui } from "@lingui/react/macro";
-import { useAppConnectAccount } from "@rakazo/chat-ui/hooks";
+import { mcpApprovalSetup, useAppConnectAccount } from "@rakazo/chat-ui/hooks";
 import { useLinkPrompt } from "@rakazo/chat-ui/web";
-import type { MessageBlock } from "@rakazo/contracts";
+import type { McpServer, MessageBlock } from "@rakazo/contracts";
 import {
   appConnectedInput,
   appConnectRequest,
@@ -694,7 +694,10 @@ export function McpApprovalCard({
   const state =
     savedStatus === "connected" || savedStatus === "dismissed" ? savedStatus : localStatus;
 
-  async function authorize() {
+  const [setup, setSetup] = useState<McpServer | null>(null);
+  const card = botId && threadId && messageId ? { botId, threadId, messageId } : undefined;
+
+  async function authorize(signedIn = false) {
     if (!botId || busy) {
       if (!botId) setError(errorDetails(t`This server cannot be assigned without a bot.`));
       return;
@@ -703,17 +706,20 @@ export function McpApprovalCard({
     setLocalStatus("connecting");
     setError(null);
     try {
-      if (needsOAuth) {
-        const result = await connectMcpOauth(
-          serverId,
-          spaceId,
-          threadId && messageId ? { botId, threadId, messageId } : undefined,
-        );
-        if (result === "cancelled") {
+      if (needsOAuth && !signedIn) {
+        try {
+          const result = await connectMcpOauth(serverId, spaceId, card);
+          if (result === "cancelled") {
+            setLocalStatus("pending");
+            return;
+          }
+        } catch (err) {
+          setSetup(await mcpApprovalSetup(err, block, () => client.mcp.servers.list()));
           setLocalStatus("pending");
           return;
         }
       }
+      setSetup(null);
       await client.mcp.assignments.approve({ botId, serverId, threadId, messageId });
       setLocalStatus("connected");
     } catch (err) {
@@ -755,7 +761,7 @@ export function McpApprovalCard({
       action={
         state === "connected" ? (
           <SuccessPop label={t`Connected`} />
-        ) : state === "dismissed" ? null : (
+        ) : state === "dismissed" || setup ? null : (
           <div className="flex shrink-0 flex-col items-center gap-1">
             <Button disabled={busy} onClick={() => void authorize()}>
               {busy ? t`Waiting…` : t`Connect`}
@@ -767,6 +773,16 @@ export function McpApprovalCard({
         )
       }
     >
+      {state === "pending" && setup ? (
+        <Suspense fallback={null}>
+          <LazyMcpOAuthClientSetup
+            server={setup}
+            card={card}
+            onSaved={() => authorize(true)}
+            onCancel={() => setSetup(null)}
+          />
+        </Suspense>
+      ) : null}
       {error ? (
         <div className="mt-2">
           <ErrorNotice error={error} />

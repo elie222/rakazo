@@ -356,7 +356,12 @@ export function memoryRoutes(ctx: RouterContext) {
             where: { id: existing.id },
             data: {
               ...(input.title !== undefined ? { title: input.title.trim() } : {}),
-              ...(input.status !== undefined ? { status: input.status } : {}),
+              ...(input.status !== undefined && input.status !== existing.status
+                ? {
+                    status: input.status,
+                    userCompletedAt: input.status === "done" ? new Date() : null,
+                  }
+                : {}),
               ...(input.notes !== undefined ? { notes: input.notes.trim() } : {}),
             },
           });

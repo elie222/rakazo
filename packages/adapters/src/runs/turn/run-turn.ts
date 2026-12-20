@@ -6,12 +6,15 @@ import {
   redactSecretsAfter,
 } from "@rakazo/core";
 import { RunHistoryWriteError, recordUsage, runLeaseTopic } from "@rakazo/db";
-import { bestEffort } from "@rakazo/logging";
+import { bestEffort, getLogger } from "@rakazo/logging";
+import { computerIdleSleepEnabled, providerKeepsHome } from "../../computers/computer-idle.js";
+import { sandboxKindCapabilities } from "../../computers/sandbox/sandbox-kind-capabilities.js";
 import { isStrategicInitiativeRun } from "../../routines/strategic-initiative.js";
 import { withRuntimeCleanup } from "../../runtime/runtime-stream.js";
 import { snapshotReply } from "../assembly/reply-snapshot.js";
+import { workspaceSaveTarget } from "../assembly/run-computer.js";
 import type { RunContext } from "../assembly/run-context.js";
-import { saveTurnCheckpoint } from "../assembly/run-context.js";
+import { saveTurnForHandback } from "../assembly/run-context.js";
 import { publishMessage } from "../assembly/run-messages.js";
 import { isExactNoResponse } from "../assembly/silent-reply.js";
 import { requeueComputerRun, requeueInterruptedRun } from "../lifecycle/run-lifecycle.js";
@@ -188,7 +191,7 @@ export async function consumeRunEvents(
         if (await onToolCalled(ctx, event)) return true;
         resetHeldTurn(reply, heldTurn);
       } else if (event.type === "yielded") {
-        const ended = await handBackBetweenSteps(ctx, event.checkpoint);
+        const ended = await handBackBetweenSteps(ctx, event.checkpoint, event.retryAt);
         event.answer(ended);
         if (ended) return true;
       } else if (event.type === "subagent") {
@@ -485,18 +488,47 @@ async function onSteered(ctx: RunContext, event: RuntimeEvent<"steered">) {
  * Returns whether the turn ends here; when any part fails the turn goes on in this process, and
  * the shutdown path hands it back if it is still running at the drain limit.
  */
-async function handBackBetweenSteps(ctx: RunContext, checkpoint: string): Promise<boolean> {
+async function handBackBetweenSteps(
+  ctx: RunContext,
+  checkpoint: string,
+  retryAt?: number,
+): Promise<boolean> {
   const { deps, runId, workerId, fence } = ctx;
   const ended = await bestEffort(
     "run.hand_back",
     (async () => {
-      await publishMidTurnNarration(ctx);
-      // Saved before the flush, so a shutdown that cuts the flush short still resumes after
-      // this step.
-      await saveTurnCheckpoint(ctx, checkpoint, snapshotReply(ctx.state.reply));
-      await ctx.computer.checkpoint.flush();
-      ctx.state.lease.handedBack = await requeueInterruptedRun(deps, runId, workerId, fence);
-      return true;
+      if (!retryAt) await publishMidTurnNarration(ctx);
+      // A draining worker may have only seconds left. Hand off the save with the
+      // transcript when the disk survives and idle sleep can still back it up.
+      const ref = ctx.computer.lazy.ready;
+      const draining = !retryAt && deps.stoppingSignal?.aborted;
+      const inherited = draining ? ctx.computer.checkpoint.pendingTarget() : undefined;
+      const target =
+        inherited ??
+        (draining &&
+        ref &&
+        ctx.computer.checkpoint.hasLocalChanges() &&
+        computerIdleSleepEnabled() &&
+        sandboxKindCapabilities(ref.kind).serverHomeMount === "never" &&
+        (await bestEffort("run.check_home_persistence", providerKeepsHome(deps.sandbox, ref)))
+          ? workspaceSaveTarget(ctx.computer.stored.id, ref)
+          : undefined);
+      await saveTurnForHandback(ctx, checkpoint, snapshotReply(ctx.state.reply), target);
+      ctx.state.lease.handedBack = await requeueInterruptedRun(
+        deps,
+        runId,
+        workerId,
+        fence,
+        retryAt ? new Date(retryAt) : undefined,
+        retryAt ? { threadId: ctx.thread.id, bot: ctx.bot } : undefined,
+      );
+      if (target && ctx.state.lease.handedBack)
+        getLogger().info("computer.checkpoint_handed_off", {
+          provider: ref?.kind ?? ctx.computer.stored.kind,
+          inherited: Boolean(inherited),
+          "computer.id": ctx.computer.stored.id,
+        });
+      return ctx.state.lease.handedBack;
     })(),
   );
   return ended ?? false;

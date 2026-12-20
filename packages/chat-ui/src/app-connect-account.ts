@@ -1,7 +1,9 @@
-import type { McpServer, RpcInput, RpcOutput } from "@rakazo/contracts";
+import type { McpServer, MessageBlock, RpcInput, RpcOutput } from "@rakazo/contracts";
+import { MCP_OAUTH_CLIENT_REQUIRED } from "@rakazo/contracts";
 import type { AppConnectBlock } from "@rakazo/core";
 import {
   appOAuthRequest,
+  errorCode,
   mcpEndpointRequiresOAuthClient,
   remoteMcpServerEdit,
   remoteMcpServerUpdate,
@@ -126,10 +128,27 @@ export function useAppConnectAccount(
   };
 }
 
+export async function mcpApprovalSetup(
+  error: unknown,
+  block: Extract<MessageBlock, { kind: "mcp_approval" }>,
+  list: () => Promise<McpServer[]>,
+) {
+  if (errorCode(error) !== MCP_OAUTH_CLIENT_REQUIRED) throw error;
+  const server = (await list()).find((item) => item.id === block.serverId);
+  if (
+    !server ||
+    server.manageable === false ||
+    !server.endpoint ||
+    server.endpoint !== block.endpoint
+  )
+    throw error;
+  return server;
+}
+
 /** Pin edits to the version shown by the form, including after a saved but cancelled sign-in. */
 export function useOAuthClientSignIn(
   initial: McpServer,
-  card?: RpcInput<"mcp/servers/connect">["card"],
+  card?: RpcInput<"mcp/oauth/begin">["card"],
 ) {
   const [server, setServer] = useState(initial);
   const attempt = useRef<AbortController | null>(null);
@@ -153,7 +172,7 @@ export function useOAuthClientSignIn(
         id: server.id,
         config,
         expectedRevision: server.revision,
-        ...(card ? { card } : {}),
+        ...(card?.appProvider ? { card: { ...card, appProvider: card.appProvider } } : {}),
       });
       setServer(saved);
     }
