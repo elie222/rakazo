@@ -86,7 +86,7 @@ describePostgres("Team Computer takeover recovery (PostgreSQL)", () => {
         kind: ref.kind,
         scope: "team",
         scopeKey: key,
-        diskUsedBytes: 100n,
+        diskUsedBytes: 100n * 1024n,
         homeKey: key,
         providerRef: ref.providerRef,
         state: "running",
@@ -99,7 +99,7 @@ describePostgres("Team Computer takeover recovery (PostgreSQL)", () => {
       await expect(save()).rejects.toBeInstanceOf(WorkspaceTooLargeError);
       await expect(save()).resolves.toBeUndefined();
       expect(exports).toHaveBeenCalledTimes(1);
-      await prisma.computer.update({ where: { id: row.id }, data: { diskUsedBytes: 50n } });
+      await prisma.computer.update({ where: { id: row.id }, data: { diskUsedBytes: 50n * 1024n } });
       await expect(save()).rejects.toBeInstanceOf(WorkspaceTooLargeError);
       limits.maxBytes = 3;
       await expect(save()).resolves.toBeTruthy();
@@ -111,8 +111,17 @@ describePostgres("Team Computer takeover recovery (PostgreSQL)", () => {
         await expect(save()).rejects.toBeInstanceOf(WorkspaceTooLargeError);
         await sandbox.writeFile(ref, { path: "file", content: Buffer.from("a") }, context);
         await expect(save()).resolves.toBeUndefined();
+        // Cleanup during a run happens after its initial disk measurement.
+        vi.spyOn(sandbox, "execute").mockImplementationOnce(async function* () {
+          yield { type: "stdout", data: "disk 100 20 80 20% /" };
+          yield { type: "exit", code: 0 };
+        });
+        await expect(save()).resolves.toBeTruthy();
+        await sandbox.writeFile(ref, { path: "file", content: Buffer.from("abc") }, context);
+        await expect(save()).rejects.toBeInstanceOf(WorkspaceTooLargeError);
+        await sandbox.writeFile(ref, { path: "file", content: Buffer.from("a") }, context);
         await expect(checkpointAndStopComputer(deps, row, ref, context)).resolves.toBe("stopped");
-        expect(exports).toHaveBeenCalledTimes(6);
+        expect(exports).toHaveBeenCalledTimes(8);
       } finally {
         clock.mockRestore();
       }
