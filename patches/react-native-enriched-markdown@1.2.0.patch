@@ -165,7 +165,7 @@ index 5397c9bad8d88c07d825fc74c57ad45384c6061c..09c40f5d2ac0b40724195640dbbf56a4
            if (includeBottomMargin) {
              totalHeightPx += style.tableStyle.marginBottom.toInt()
 diff --git a/android/src/main/java/com/swmansion/enriched/markdown/segments/TableContainerView.kt b/android/src/main/java/com/swmansion/enriched/markdown/segments/TableContainerView.kt
-index 3139c3dda1c5c46fd24e91edca489e60d18b5e4b..561dc6f8615c6f2d21bacaf0170c0ea3a2d19ab6 100644
+index 3139c3dda1c5c46fd24e91edca489e60d18b5e4b..32933e3a1efa011cf3674064f45dff67023f4d1e 100644
 --- a/android/src/main/java/com/swmansion/enriched/markdown/segments/TableContainerView.kt
 +++ b/android/src/main/java/com/swmansion/enriched/markdown/segments/TableContainerView.kt
 @@ -19,7 +19,6 @@ import android.view.Gravity
@@ -221,7 +221,7 @@ index 3139c3dda1c5c46fd24e91edca489e60d18b5e4b..561dc6f8615c6f2d21bacaf0170c0ea3
          val cellBg =
            CellBackgroundView(context).apply {
 -            configure(rowBg, tableStyle.borderColor, tableStyle.borderWidth)
-+            configure(rowBg, tableStyle.borderColor, tableStyle.borderWidth, rowIndex == 0)
++            configure(rowBg, tableStyle.borderColor, tableStyle.borderWidth, rowIndex == 0, columnWidth)
              setOnLongClickListener { view -> showContextMenu(view) }
              importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS
            }
@@ -343,22 +343,25 @@ index 3139c3dda1c5c46fd24e91edca489e60d18b5e4b..561dc6f8615c6f2d21bacaf0170c0ea3
        }
      }
    }
-@@ -588,22 +605,26 @@ class TableContainerView(
+@@ -588,22 +605,29 @@ class TableContainerView(
    ) : FrameLayout(context) {
      private val backgroundPaint = Paint(Paint.ANTI_ALIAS_FLAG)
      private val borderPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE }
 +    private var isFirstRow = false
++    private var lineEnd = 0f
  
      fun configure(
        backgroundColor: Int,
        borderColor: Int,
        borderWidth: Float,
 +      firstRow: Boolean,
++      columnWidth: Float,
      ) {
        backgroundPaint.color = backgroundColor
        borderPaint.color = borderColor
        borderPaint.strokeWidth = borderWidth
 +      isFirstRow = firstRow
++      lineEnd = columnWidth
      }
  
      override fun dispatchDraw(canvas: Canvas) {
@@ -369,7 +372,7 @@ index 3139c3dda1c5c46fd24e91edca489e60d18b5e4b..561dc6f8615c6f2d21bacaf0170c0ea3
 +      // Rakazo: each row after the first has a line along its top, with no column lines or frame.
 +      if (borderPaint.strokeWidth > 0f && !isFirstRow) {
 +        val lineY = borderPaint.strokeWidth / 2
-+        canvas.drawLine(0f, lineY, width.toFloat(), lineY, borderPaint)
++        canvas.drawLine(0f, lineY, lineEnd, lineY, borderPaint)
        }
        super.dispatchDraw(canvas)
      }
@@ -412,7 +415,7 @@ index 2fecee700b7e2b87df22aac519316dd4000244dc..0bed4b9b7faec6bbcd8f79e6f54b34f9
                                                    allowFontScaling:allowFontScaling
                                               maxFontSizeMultiplier:config.maxFontSizeMultiplier
 diff --git a/ios/segments/ENRMTableIOSGridView.m b/ios/segments/ENRMTableIOSGridView.m
-index 7a49023fe493438ee84dd42c10535d1506f6ca4e..9826e48f48565e4ace901c97d14b32752034bf8c 100644
+index 7a49023fe493438ee84dd42c10535d1506f6ca4e..807cdf4eab444ca8ebf01ef60c6091b39f94ab53 100644
 --- a/ios/segments/ENRMTableIOSGridView.m
 +++ b/ios/segments/ENRMTableIOSGridView.m
 @@ -98,10 +98,16 @@ - (void)drawRect:(CGRect)dirtyRect
@@ -429,7 +432,7 @@ index 7a49023fe493438ee84dd42c10535d1506f6ca4e..9826e48f48565e4ace901c97d14b3275
 +        [_borderColor setStroke];
 +        UIBezierPath *divider = [UIBezierPath bezierPath];
 +        [divider moveToPoint:CGPointMake(xOffset, lineY)];
-+        [divider addLineToPoint:CGPointMake(CGRectGetMaxX(cellRect), lineY)];
++        [divider addLineToPoint:CGPointMake(xOffset + columnWidth, lineY)];
 +        divider.lineWidth = _borderWidth;
 +        [divider stroke];
 +      }
