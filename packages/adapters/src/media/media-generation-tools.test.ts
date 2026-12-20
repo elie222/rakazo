@@ -122,6 +122,33 @@ describe("bot media tools", () => {
       duration: 60,
     });
   });
+  it.each([400, 422, 502])(
+    "releases a video hold only on definite rejection (HTTP %i)",
+    async (status) => {
+      const { options, externalEffect } = setup();
+      const provider = new OpenRouterMediaGenerationProvider({
+        apiKey: "fake",
+        videoModel: "lab/clip",
+        baseUrl: "https://media.example.test/v1",
+        fetch: async () => new Response(null, { status }),
+      });
+      const result = await generateMediaFromTool({
+        ...options,
+        provider,
+        name: "generate_video",
+        args: { prompt: "move", durationSeconds: 5 },
+        price: async () => ({ charge: { organizationId: "org", micros: 1_000_000 } }),
+      });
+      expect(result).toHaveProperty("error");
+      expect(externalEffect.create).toHaveBeenCalledOnce();
+      if (status === 502) expect(externalEffect.updateMany).not.toHaveBeenCalled();
+      else
+        expect(externalEffect.updateMany).toHaveBeenCalledWith({
+          where: { id: "local-job", status: "media_submitting" },
+          data: { status: "media_failed" },
+        });
+    },
+  );
   it("passes pictures to edit to the provider, and refuses them where it cannot edit", async () => {
     const { options, provider } = setup();
     const generate = vi.spyOn(provider, "generateImage");

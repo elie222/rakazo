@@ -243,6 +243,8 @@ export class OpenRouterMediaGenerationProvider implements MediaGenerationProvide
       if (!response.ok) {
         // Not awaited: a cancel that never settles must not hold the error back.
         void bestEffort("cancel media response", response.body?.cancel());
+        if (body && (response.status === 400 || response.status === 422))
+          throw new MediaGenerationError("invalid_input");
         throw mediaHttpError(response.status);
       }
       return response;

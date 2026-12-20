@@ -60,8 +60,8 @@ function savedMediaPrice(effect: Pick<ExternalEffect, "id" | "request">) {
   );
 }
 
-/** An image that failed stops holding its price on the balance. */
-async function failImage(prisma: PrismaClient, id: string) {
+/** A failed submission stops holding its price on the balance. */
+async function failSubmission(prisma: PrismaClient, id: string) {
   await prisma.externalEffect.updateMany({
     where: { id, status: "media_submitting" },
     data: { status: "media_failed" },
@@ -297,7 +297,13 @@ export async function generateMediaFromTool(options: {
           where: { id: reservation.id, status: "media_polling" },
           data: { status: "media_pending" },
         });
-      if (!video) await failImage(prisma, reservation.id);
+      // A lost response can still mean a billable video job was accepted.
+      else if (
+        !video ||
+        (error instanceof MediaGenerationError &&
+          ["invalid_input", "unsupported", "authentication", "rate_limit"].includes(error.code))
+      )
+        await failSubmission(prisma, reservation.id);
       throw error;
     }
     if (video && "id" in output) {
@@ -380,7 +386,7 @@ export async function generateMediaFromTool(options: {
           where: { id: reservation.id, status: "media_polling", result: { equals: fetched } },
           data: { status: "media_pending" },
         });
-      if (!video) await failImage(prisma, reservation.id);
+      if (!video) await failSubmission(prisma, reservation.id);
       throw error;
     }
     await options.publish(attached.block, reservation.id, attached.artifactId);
