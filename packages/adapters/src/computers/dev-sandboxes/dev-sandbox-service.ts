@@ -213,13 +213,14 @@ async function claimSandboxOperation(
       if (!row?.providerRef) {
         throw new DevSandboxError(`Dev sandbox "${sandboxId}" was not found or is not active.`);
       }
-      const nextActiveOps = isOperationBusy(row, now) ? row.activeOperations + 1 : 1;
+      const busy = isOperationBusy(row, now);
       const claimExpiry = new Date(now.getTime() + claimDurationMs);
       const nextBusyUntil =
         row.busyUntil && row.busyUntil > claimExpiry ? row.busyUntil : claimExpiry;
 
       const idleCutoff = row.lastUsedAt.getTime() + DEV_SANDBOX_IDLE_TTL_SECONDS * 1000;
-      const stretchExpired = !row.runningSince || now.getTime() > idleCutoff;
+      // Match the reconciler: a live command can outlast the idle window.
+      const stretchExpired = !row.runningSince || (!busy && now.getTime() >= idleCutoff);
       const previousStretch =
         stretchExpired && row.runningSince
           ? {
@@ -234,7 +235,7 @@ async function claimSandboxOperation(
       await tx.devSandbox.update({
         where: { id: row.id },
         data: {
-          activeOperations: nextActiveOps,
+          activeOperations: busy ? row.activeOperations + 1 : 1,
           busyUntil: nextBusyUntil,
           runningSince,
           lastUsedAt: now,
