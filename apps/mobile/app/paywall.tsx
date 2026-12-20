@@ -239,18 +239,33 @@ export default function Paywall() {
       ) : (
         <MenuView
           actions={[
-            ...organizationSwitchActions(organizations),
-            ...(deletableOrganization
+            ...(organizationSwitchActions(organizations).length
               ? [
                   {
-                    id: "delete-organization",
-                    title: t`Delete organization`,
-                    attributes: { destructive: true },
+                    id: "organizations",
+                    title: "",
+                    displayInline: true,
+                    subactions: organizationSwitchActions(organizations),
                   },
                 ]
               : []),
             { id: "sign-out", title: t`Sign out` },
-            { id: "delete", title: t`Delete account` },
+            {
+              id: "delete-menu",
+              title: t`Delete`,
+              subactions: [
+                ...(deletableOrganization
+                  ? [
+                      {
+                        id: "delete-organization",
+                        title: t`Delete organization`,
+                        attributes: { destructive: true },
+                      },
+                    ]
+                  : []),
+                { id: "delete", title: t`Delete account`, attributes: { destructive: true } },
+              ],
+            },
           ]}
           onPressAction={({ nativeEvent }) => {
             if (pending || deletion.pending) return;

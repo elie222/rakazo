@@ -7,6 +7,7 @@ import {
   PAGE_SOURCE_ID_MAX_LENGTH,
   PAGE_STATE_MAX_BYTES,
   PAGE_STATE_MAX_KEYS,
+  PageSection,
   PageSectionOccurrence,
   PageStateSchema,
   pageStateBytes,
@@ -119,8 +120,10 @@ export function pageViewerDocument(input: {
   /** The host reads live sources for the viewer; without it a page shows its snapshots. */
   live?: boolean;
   review?: boolean;
+  commentLabel?: string;
   reviewAnchor?: string;
   reviewAnchorOccurrence?: number;
+  topInset?: number;
   /** Pixels the host covers at the bottom (a docked composer); bottom bars and the end clear it. */
   bottomInset?: number;
   /** The reader's app language, for the kit's own words when the page does not set `lang`. */
@@ -135,14 +138,14 @@ export function pageViewerDocument(input: {
     errorTitle: input.errorTitle,
     lang: input.lang,
     review: input.review || undefined,
+    commentLabel: input.commentLabel,
     reviewAnchor: input.review ? input.reviewAnchor : undefined,
     reviewAnchorOccurrence: input.review ? input.reviewAnchorOccurrence : undefined,
     state: input.state,
   }).replace(/</g, "\\u003c");
-  const inset =
-    input.bottomInset !== undefined && Number.isFinite(input.bottomInset) && input.bottomInset > 0
-      ? `<style>:root{--rk-bottom-inset:${Math.round(input.bottomInset)}px}</style>`
-      : "";
+  const inset = (edge: "top" | "bottom", pixels = 0) =>
+    Number.isFinite(pixels) && pixels > 0 ? `--rk-${edge}-inset:${Math.round(pixels)}px;` : "";
+  const insets = inset("top", input.topInset) + inset("bottom", input.bottomInset);
   return [
     `<!DOCTYPE html><html${input.touch ? " data-touch" : ""}${input.reply ? " data-reply" : ""}${input.ask ? " data-ask" : ""}${input.runRoutine ? " data-run-routine" : ""}${input.confirmActions ? " data-confirm-actions" : ""}${input.live ? " data-live" : ""}><head><meta charset="utf-8">`,
     '<meta name="viewport" content="width=device-width, initial-scale=1">',
@@ -151,7 +154,7 @@ export function pageViewerDocument(input: {
     input.surface !== undefined && HEX_COLOR.test(input.surface)
       ? `<style>@media screen{:root[data-theme]{--background:${input.surface}}}</style>`
       : "",
-    inset,
+    insets ? `<style>@media screen{:root{${insets}}}</style>` : "",
     "</head>",
     `<body><div id="root"></div><script>RakazoPage.mount(${boot})</script></body></html>`,
   ].join("");
@@ -280,6 +283,30 @@ export function pageStateRequest(data: unknown): PageState | null {
 /** The answer a page's copy button waits for. */
 export function pageCopyResult(id: string, ok: boolean) {
   return { type: "rakazo-page:copied", id, ok };
+}
+
+/** A frame can suggest a quote. Only the host form can submit a comment. */
+export function pageSelectionRequest(message: unknown) {
+  if (
+    !message ||
+    typeof message !== "object" ||
+    !("type" in message) ||
+    message.type !== "rakazo-page:comment" ||
+    !("text" in message) ||
+    typeof message.text !== "string" ||
+    message.text.length > 1000 ||
+    !message.text.trim()
+  )
+    return;
+  const section = PageSection.safeParse("section" in message ? message.section : undefined);
+  const occurrence = PageSectionOccurrence.optional().safeParse(
+    "sectionOccurrence" in message ? message.sectionOccurrence : undefined,
+  );
+  if (!section.success || !occurrence.success) return;
+  return {
+    anchor: { section: section.data, sectionOccurrence: occurrence.data },
+    text: message.text.trim(),
+  };
 }
 
 /** Untrusted labels from the shown frame, used only as choices in the host's comment form. */

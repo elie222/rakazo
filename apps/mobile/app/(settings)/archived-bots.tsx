@@ -1,8 +1,9 @@
 import { useLingui } from "@lingui/react/macro";
 import { useFocusEffect, useLocalSearchParams, useRouter } from "expo-router";
 import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from "react";
-import { Alert, ScrollView, Text, View } from "react-native";
+import { Alert, ScrollView, View } from "react-native";
 import { ArchivedBotList } from "../../components/inbox/archived-bot-list";
+import { EmptyState } from "../../components/ui/empty-state";
 import { LoadFailure } from "../../components/ui/load-failure";
 import { LoadingIndicator } from "../../components/ui/loading-indicator";
 import { captureApiRequestContext, rpc } from "../../lib/api/api";
@@ -275,7 +276,7 @@ export default function ArchivedBots() {
       >
         {failure ??
           (bots ? (
-            <Text style={{ color: tokens.mutedForeground }}>{t`No archived chats`}</Text>
+            <EmptyState message={t`No archived chats`} />
           ) : (
             <LoadingIndicator color={tokens.foreground} />
           ))}

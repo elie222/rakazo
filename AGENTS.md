@@ -10,7 +10,6 @@ Rules a check cannot hold. `pnpm checks`, `pnpm lint`, typecheck and the PR meta
 - Configure providers and models through the shared connection settings and standard protocol capabilities, never provider- or model-specific environment variables.
 - A/B tests: register in `packages/contracts/src/experiments.ts` (first variant is the control), read with `experiments.variant(key, subjectId)`, tag judged events with `experiments.tags(...)`. They run only when `EXPERIMENTS` lists the key.
 - Lifecycle email wording never lives here, only keys and `{placeholders}` (`packages/auth/src/email-copy/email-keys.ts`).
-- In-product changelog (`packages/core/src/changelog/product-changelog.ts`): never add entries unasked; for a major user-facing feature, ask whether to add it and follow the `product-changelog` skill.
 
 ## UI
 

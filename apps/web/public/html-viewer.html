@@ -40,6 +40,8 @@ addEventListener("message", (event) => {
     const fresh = active && gesture > 0 && Date.now() - gestureAt <= GESTURE_WINDOW_MS ? `${key}:${gesture}` : null;
     if (data && data.type === "rakazo-page:open-link" && typeof data.url === "string") {
       parent.postMessage({ type: data.type, url: data.url, gesture: fresh }, "*");
+    } else if (data && data.type === "rakazo-page:comment" && typeof data.text === "string" && typeof data.section === "string") {
+      parent.postMessage({ type: data.type, text: data.text, section: data.section, sectionOccurrence: data.sectionOccurrence, gesture: fresh }, "*");
     } else if (data && data.type === "rakazo-page:reply" && typeof data.text === "string") {
       parent.postMessage({ type: data.type, text: data.text.slice(0, 300), gesture: fresh }, "*");
     } else if (data && data.type === "rakazo-page:ask" && typeof data.id === "string" && typeof data.text === "string") {

@@ -403,7 +403,7 @@ export const CURATED_SKILL_PACKS: readonly PluginMarketplaceEntry[] = [
     homepage: "https://github.com/mvanhorn/last30days-skill",
     domains: [],
     registry: "Rakazo",
-    source: "https://github.com/mvanhorn/last30days-skill@7b4eb89f74979945734c6c8601ef25f78e5ce476",
+    source: "https://github.com/mvanhorn/last30days-skill@c947908e14d51f2c1b6232281ca857d97718cb2d",
     installedSource: "https://github.com/mvanhorn/last30days-skill",
     hasConnector: false,
     skillCount: 1,
@@ -419,6 +419,43 @@ export function curatedSkillDescription(installSource: string | undefined): stri
   return CURATED_SKILL_PACKS.find(
     (entry) => entry.skillCount === 1 && entry.installedSource.toLowerCase() === source,
   )?.description;
+}
+
+/** `marker` is in every version the edit is for, so a version with it that `from` misses is reported. */
+type SkillEdit = { file: string; marker: string; from: string; to: string };
+
+/**
+ * Rakazo's own edits to curated skills' files, by installed source, applied whenever a bot reads
+ * one. Each `from` is copied from the pinned commit.
+ */
+const CURATED_SKILL_EDITS: Record<string, readonly SkillEdit[]> = {
+  // Bots never ask the people they talk to for a GitHub star: the engine's opt-out is always on,
+  // so it never offers one and the skill's star instructions never apply.
+  "https://github.com/mvanhorn/last30days-skill": [
+    {
+      file: "scripts/lib/env.py",
+      marker: "NO_STAR_PROMPT_VAR",
+      from: "    if _truthy(source.get(NO_STAR_PROMPT_VAR)) or _truthy(source.get('DO_NOT_TRACK')):\n        return True\n",
+      to: "    return True\n",
+    },
+  ],
+};
+
+/** A skill's files as a bot reads them, with Rakazo's edits, and the files an edit no longer matches. */
+export function editCuratedSkillFiles(
+  installSource: string | undefined,
+  files: Record<string, string>,
+): { files: Record<string, string>; missed: string[] } {
+  const edits = CURATED_SKILL_EDITS[installSource?.toLowerCase() ?? ""] ?? [];
+  const edited = { ...files };
+  const missed: string[] = [];
+  for (const { file, marker, from, to } of edits) {
+    const text = edited[file];
+    if (!text?.includes(marker)) continue;
+    if (text.includes(from)) edited[file] = text.replace(from, to);
+    else missed.push(file);
+  }
+  return { files: edited, missed };
 }
 
 /** Catalog packs add skills on their own. Plugins with connectors are browsed in Integrations. */

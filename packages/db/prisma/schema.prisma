@@ -79,6 +79,8 @@ model User {
   streamReplies                Boolean?
   unifiedInbox                 Boolean                       @default(true)
   notificationSounds           Boolean                       @default(false)
+  /// Chat links leave the app without the external-link prompt.
+  openLinksWithoutPrompt       Boolean                       @default(true)
   /// IANA timezone such as "Pacific/Auckland". Null until set; bots then get UTC only.
   timezone                    String?
   /// The app language last chosen, such as "es" or "pt-BR". Null until an app reports it;
@@ -1098,6 +1100,7 @@ model Space {
   ticketComments              TicketComment[]
   agentSkillSpaces            AgentSkillSpace[]
   mcpServerSpaces             McpServerSpace[]
+  organizationMcpServerSpaces OrganizationMcpServerSpace[]
   capabilityInstallSpaces     CapabilityInstallSpace[]
   phoneLines                  PhoneLine[]
   phoneCalls                  PhoneCall[]
@@ -1590,6 +1593,8 @@ model Thread {
   space                       Space      @relation(fields: [spaceId], references: [id], onDelete: Cascade)
   botId                       String?    @unique
   bot                         Bot?       @relation("BotThread", fields: [botId], references: [id], onDelete: Cascade)
+  sideChatOfMessageId         String?
+  sideChatOfMessage           Message?   @relation("SideChats", fields: [sideChatOfMessageId], references: [id], onDelete: Cascade)
   helperBotId                 String?
   helperBot                   Bot?       @relation("BotHelperThreads", fields: [helperBotId], references: [id], onDelete: Cascade)
   groupId                     String?    @unique
@@ -1620,6 +1625,7 @@ model Thread {
 
   @@index([spaceId])
   @@index([spaceId, userId])
+  @@index([sideChatOfMessageId])
   @@index([helperBotId])
   @@unique([memberBotId, memberUserId])
   @@index([spaceId, memberUserId])
@@ -1647,6 +1653,7 @@ model ThreadRead {
 }
 
 model Message {
+  sideChats        Thread[]  @relation("SideChats")
   id               String    @id @default(cuid())
   threadId         String
   thread           Thread    @relation(fields: [threadId], references: [id], onDelete: Cascade)
@@ -2278,6 +2285,7 @@ model ScratchpadItem {
   notes     String   @default("")
   /// Set on notes from a member's private chat; only that member's runs see them.
   memberUserId String?
+  userCompletedAt DateTime?
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
 
@@ -2874,6 +2882,7 @@ model Page {
   shareSecretId  String?       @unique
   shareSecret    Secret?       @relation(fields: [shareSecretId], references: [id], onDelete: SetNull)
   pinnedAt       DateTime?
+  chatPinnedAt   DateTime?
   currentVersion Int           @default(1)
   createdAt      DateTime      @default(now())
   /// Set when the page's content or title changes; pinning or sharing it is not an update.
@@ -3282,6 +3291,9 @@ model McpServer {
   createdAt     DateTime          @default(now())
   updatedAt     DateTime          @updatedAt
   assignments   BotMcpServer[]
+  /// When false, only linked Spaces have access, even if none remain.
+  organizationWide Boolean @default(true)
+  organizationSpaces OrganizationMcpServerSpace[]
   oauthSessions McpOAuthSession[]
   allSpaces     Boolean           @default(false)
   availableIn   McpServerSpace[]
@@ -4030,6 +4042,18 @@ model McpServerSpace {
   @@id([serverId, spaceId])
   @@index([spaceId, userId])
   @@map("mcp_server_spaces")
+}
+
+/// A Space an organization's MCP server is limited to, chosen by the organization's admins.
+model OrganizationMcpServerSpace {
+  serverId       String
+  server         McpServer @relation(fields: [serverId], references: [id], onDelete: Cascade)
+  spaceId        String
+  space          Space     @relation(fields: [spaceId], references: [id], onDelete: Cascade)
+
+  @@id([serverId, spaceId])
+  @@index([spaceId])
+  @@map("organization_mcp_server_spaces")
 }
 
 model CapabilityInstallSpace {

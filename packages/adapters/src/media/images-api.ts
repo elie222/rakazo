@@ -9,6 +9,7 @@ import { fetchSafeWebBytes, readBodyCapped } from "../web/web-ssrf.js";
 import { detectImageMimeType } from "./image-mime-type.js";
 import {
   GENERATED_IMAGE_MIME_TYPES,
+  mediaHttpError,
   mediaPromptSchema,
   validateGeneratedMedia,
 } from "./media-generation-provider.js";
@@ -65,16 +66,6 @@ export const isMediaModelId = (model: string) => MODEL_ID_PATTERN.test(model);
 
 export function checkMediaModelId(model: string) {
   if (!isMediaModelId(model)) throw new Error("Invalid media model id");
-}
-
-export function mediaHttpError(status: number): MediaGenerationError {
-  return new MediaGenerationError(
-    status === 429
-      ? "rate_limit"
-      : [401, 403].includes(status)
-        ? "authentication"
-        : "provider_failure",
-  );
 }
 
 /**

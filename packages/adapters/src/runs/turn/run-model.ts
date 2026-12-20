@@ -27,7 +27,7 @@ import {
 } from "../../models/credits/model-credit-observer.js";
 import type { SavedDeploymentModel } from "../../models/deployment-model.js";
 import {
-  loadAdminDeploymentModelKey,
+  loadAdminDeploymentConnection,
   matchingAdminDeploymentModel,
   resolveDeploymentModel,
 } from "../../models/deployment-model.js";
@@ -560,13 +560,15 @@ async function resolveModelKeyMaterial(
   }
   cloudflareProviderEnv({ provider });
   const admin = !operatorFunded && matchingAdminDeploymentModel(adminSettings, provider, modelId);
-  return {
-    apiKey:
-      admin && !(await modelCreditBillingEnabled(deps))
-        ? await loadAdminDeploymentModelKey(deps.secretStore, admin.cipher)
-        : operatorModelKey(deps, provider),
-    redact: [],
-  };
+  if (admin && !(await modelCreditBillingEnabled(deps))) {
+    const connection = await loadAdminDeploymentConnection(deps.secretStore, admin.cipher);
+    return {
+      ...connection,
+      allowPrivateEndpoint: connection.baseUrl ? deps.mcpAllowPrivateEndpoint === true : undefined,
+      redact: [],
+    };
+  }
+  return { apiKey: operatorModelKey(deps, provider), redact: [] };
 }
 
 /**

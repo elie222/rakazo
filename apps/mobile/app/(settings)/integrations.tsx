@@ -8,6 +8,7 @@ import {
   browseMcpPresets,
   buildFeaturedConnectorTiles,
   CONNECTION_CATALOG_PAGE_SIZE,
+  canShareWithOrganization,
   catalogItemAccounts,
   catalogItemKey,
   catalogWithOrganizationConnections,
@@ -46,6 +47,8 @@ import { useConnectionActions } from "../../components/integrations/use-connecti
 import { useCustomSourceForm } from "../../components/integrations/use-custom-source-form";
 import { NativeActionButton } from "../../components/native/native-action-button";
 import { NativeMenuPicker } from "../../components/native/native-menu-picker";
+import { SpaceAvailabilityPicker } from "../../components/settings/space-availability";
+import { EmptyState } from "../../components/ui/empty-state";
 import { LoadFailure } from "../../components/ui/load-failure";
 import { selectedSpaceId } from "../../lib/api/api";
 import { useLiveStream } from "../../lib/api/roster-signals";
@@ -106,9 +109,10 @@ export default function Integrations() {
       return listRead.queryFn(context);
     },
   };
-  const organizationName = connectionSharingOrganization(
-    activeOrganization(useOrganizations().data),
-  );
+  const organization = activeOrganization(useOrganizations().data);
+  const organizationName = connectionSharingOrganization(organization);
+  const accessRead = rpcQuery("mcp/servers/spaceAccess");
+  const access = useScreenQuery(accessRead, { enabled: canShareWithOrganization(organization) });
   const serversRead = rpcQuery("mcp/servers/list");
   const installsRead = rpcQuery("capabilities/list");
   const presetsRead = rpcQuery("capabilities/sourcePresets");
@@ -500,6 +504,22 @@ export default function Integrations() {
                 onRetry={retry}
               />
             ) : null}
+            {!detailItem && !filtering && serversQuery.data
+              ? access.data?.servers
+                  .filter((item) => !serverIds.has(item.id))
+                  .map((item) => (
+                    <View key={item.id} style={styles.catalogStack}>
+                      <Text style={styles.sectionTitle}>{item.name}</Text>
+                      <SpaceAvailabilityPicker
+                        kind="mcpServer"
+                        id={item.id}
+                        availability={item.availability}
+                        options={access.data?.spaces}
+                        stale={[serversRead.queryKey, accessRead.queryKey]}
+                      />
+                    </View>
+                  ))
+              : null}
             {!detailItem && savedServerMatches.length ? (
               <View testID="connected-apps" style={styles.catalogStack}>
                 {savedServerMatches.map((server) => (
@@ -643,7 +663,7 @@ export default function Integrations() {
                 ) : null}
 
                 {noMatch && category ? (
-                  <Text style={styles.secondary}>{t`No apps match your search.`}</Text>
+                  <EmptyState message={t`No apps match your search.`} />
                 ) : null}
                 {catalogsReady && directReady ? (
                   <IntegrationCatalogSearch

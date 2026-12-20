@@ -80,7 +80,7 @@ export function captureTurnTranscript(
     (message, index) =>
       index > lastHistory && !message.rakazoHistory && (message.role as string) !== "system",
   );
-  if (start < 0) return undefined;
+  if (start < 0 || tagged[start]?.role !== "user") return undefined;
   const promptAt = start;
   if (start > 0 && isRecall(tagged[start - 1]!)) start -= 1;
   const messages = [...sent.slice(start), reply].map(sentForm);

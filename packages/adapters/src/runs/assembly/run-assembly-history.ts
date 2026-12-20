@@ -9,6 +9,7 @@ import {
 import {
   isPartialReplyClientNonce,
   loadCurrentRunImageMessages,
+  loadRunHistoryMessages,
   storedMessageBlocks,
 } from "@rakazo/db";
 import { loadAgentMemory } from "../../memory/memory-context.js";
@@ -71,7 +72,36 @@ export async function readThreadHistory(hold: RunHold, parts: { records: RunReco
           })
         ).historyCompactedUpToSeq
       : null;
-  const readable = cursor == null ? messages : messages.filter((message) => message.seq > cursor);
+  const readable =
+    cursor == null ? [...messages] : messages.filter((message) => message.seq > cursor);
+  if (thread.sideChatOfMessageId && historyReach === "all" && !nonOwnerChatRun) {
+    const anchor = await deps.prisma.message.findUniqueOrThrow({
+      where: { id: thread.sideChatOfMessageId },
+      select: { threadId: true, seq: true },
+    });
+    const parent = await loadRunHistoryMessages(
+      deps.prisma,
+      { ...run, threadId: anchor.threadId },
+      40,
+      undefined,
+      undefined,
+      { throughSeq: anchor.seq, includeToolHistory: false },
+    );
+    // Keep inherited context before the side thread's own zero-based sequence.
+    for (const message of parent) {
+      if (
+        message.role === "system" ||
+        storedMessageBlocks(message).some(
+          (block) =>
+            block.kind === "app_connect" &&
+            block.requestedByUserId &&
+            block.requestedByUserId !== run.userId,
+        )
+      )
+        continue;
+      readable.push({ ...message, seq: message.seq - anchor.seq - 1 });
+    }
+  }
   const boundedReplay = historyReach === "recent";
   const request = await teamChatRequest(deps.prisma, run, conversationRun, thread, messages);
   // In a team-chat conversation every request gets a run of its own, so a run reads the
@@ -170,6 +200,12 @@ export async function readThreadHistory(hold: RunHold, parts: { records: RunReco
     summary: threadContext.summary,
     historyCompactedUpToSeq: threadContext.historyCompactedUpToSeq,
   });
+  // The side thread's summary only covers its own turns, never the inherited prefix.
+  if (thread.sideChatOfMessageId && compactedHistory.usedLocalSummary) {
+    compactedHistory.history.unshift(
+      ...threadContext.messages.filter((message) => message.seq < 0 && !message.waiting),
+    );
+  }
   if (boundedReplay) {
     const earlierIds = new Set(
       readable.filter((message) => message.earlierRoutineResult).map((message) => message.id),
@@ -362,6 +398,11 @@ export async function loadTurnContext(
       savedContextHidden
         ? Promise.resolve("")
         : loadAgentScratchpadContext(deps, {
+            userTurnAt:
+              run.trigger === "user" ||
+              (run.trigger === "follow_up" && parts.records.sourceMessage?.role === "user")
+                ? run.createdAt
+                : undefined,
             spaceId: run.spaceId,
             botId: bot.id,
             memberUserId: parts.records.privateMemberUserId,

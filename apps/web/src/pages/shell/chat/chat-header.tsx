@@ -60,7 +60,6 @@ export function ChatHeader({
         >
           <Menu strokeWidth={1.75} className="size-4" />
         </Button>
-        <MessagePinsMenu />
       </div>
       {/* With no bot or group the chip has nothing to open, so it is left out. */}
       {inGroup || active ? (
@@ -100,6 +99,7 @@ export function ChatHeader({
         <div />
       )}
       <div className="flex items-center justify-self-end gap-2">
+        <MessagePinsMenu />
         <ChatCartButton />
         {!inGroup && active ? (
           <MeetingsControl

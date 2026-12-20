@@ -33,7 +33,7 @@ const LOCAL_API_PORT = 3110;
 const DEFAULT_METRO_PORT = 8081;
 const APP_ID = "com.rakazo.app";
 // The local API names this as the web origin, which computer screens load through, as in production.
-const SCREEN_RELAY_PORT = 5180;
+const DEFAULT_SCREEN_RELAY_PORT = 5180;
 const LOCAL_PASSWORD = "ios-screenshot-password-1234";
 
 async function main() {
@@ -72,20 +72,24 @@ async function main() {
   if (requested.length === 0) await rm(outDir, { recursive: true, force: true });
   await mkdir(outDir, { recursive: true });
 
+  const screenRelayPort = await freeScreenRelayPort();
   const backend = await startIosScreenshotBackend({
     root: ROOT,
     serverUrl,
     port: LOCAL_API_PORT,
+    webOrigin: `http://127.0.0.1:${screenRelayPort}`,
     dataDir: path.join(ROOT, ".tmp", "ios-screenshots-data"),
   });
   const { apiUrl, databaseUrl } = backend;
-  const metroPort = await freeMetroPort();
+  const metroPort = await freeMetroPort(udid);
   const metro = await startMetro(apiUrl, outDir, metroPort);
-  const screenRelay = await startScreenRelay(apiUrl, outDir).catch(async (error: unknown) => {
-    metro.stop();
-    await backend.stop();
-    throw error;
-  });
+  const screenRelay = await startScreenRelay(apiUrl, outDir, screenRelayPort).catch(
+    async (error: unknown) => {
+      metro.stop();
+      await backend.stop();
+      throw error;
+    },
+  );
   try {
     await pointAppAtMetro(udid, metroPort);
     await firstLaunch(udid, outDir);
@@ -281,7 +285,12 @@ function startMetro(apiUrl: string, outDir: string, port: number) {
     ],
     port,
     log: path.join(outDir, "metro.log"),
-    env: { EXPO_PUBLIC_API_URL: apiUrl, EXPO_NO_TELEMETRY: "1", CI: "1" },
+    env: {
+      EXPO_PUBLIC_API_URL: apiUrl,
+      EXPO_PUBLIC_HIDE_LOGBOX: "1",
+      EXPO_NO_TELEMETRY: "1",
+      CI: "1",
+    },
     ready: () =>
       fetch(`http://localhost:${port}/status`).then(
         async (response) => (await response.text()).includes("packager-status:running"),
@@ -290,12 +299,40 @@ function startMetro(apiUrl: string, outDir: string, port: number) {
   });
 }
 
+async function appBundledMetroPort(udid: string): Promise<number | null> {
+  try {
+    const exec = promisify(execFile);
+    const { stdout: appDir } = await exec("xcrun", [
+      "simctl",
+      "get_app_container",
+      udid,
+      APP_ID,
+      "app",
+    ]);
+    const { stdout: raw } = await exec("plutil", [
+      "-extract",
+      "RCTMetroPort",
+      "raw",
+      path.join(appDir.trim(), "Info.plist"),
+    ]);
+    const port = Number.parseInt(raw.trim(), 10);
+    return Number.isInteger(port) && port > 0 ? port : null;
+  } catch {
+    return null;
+  }
+}
+
 /**
- * The first port from 8081 that nothing answers on, so a bundler from another checkout or
- * another account on this Mac never serves its code to the screenshots.
+ * The installed build's configured RCTMetroPort if free, otherwise the first free port from 8081,
+ * so a bundler from another checkout or account on this Mac never serves its code to the screenshots.
  */
-async function freeMetroPort() {
-  for (let port = DEFAULT_METRO_PORT; port < DEFAULT_METRO_PORT + 20; port += 1) {
+async function freeMetroPort(udid: string) {
+  const bundled = await appBundledMetroPort(udid);
+  const candidates = [
+    ...(bundled ? [bundled] : []),
+    ...Array.from({ length: 20 }, (_, i) => DEFAULT_METRO_PORT + i).filter((p) => p !== bundled),
+  ];
+  for (const port of candidates) {
     const answered = await fetch(`http://localhost:${port}/status`).then(
       () => true,
       () => false,
@@ -305,11 +342,21 @@ async function freeMetroPort() {
   throw new Error(`No free port for Metro from ${DEFAULT_METRO_PORT}; stop another bundler.`);
 }
 
-function canListen(port: number) {
+/** The first free port from 5180 so a local web dev server does not block screenshots. */
+async function freeScreenRelayPort() {
+  for (let port = DEFAULT_SCREEN_RELAY_PORT; port < DEFAULT_SCREEN_RELAY_PORT + 20; port += 1) {
+    if (await canListen(port, "127.0.0.1")) return port;
+  }
+  throw new Error(
+    `No free port for the screen relay from ${DEFAULT_SCREEN_RELAY_PORT}; stop another web server.`,
+  );
+}
+
+function canListen(port: number, host = "localhost") {
   return new Promise<boolean>((resolve) => {
     const server = createServer()
       .once("error", () => resolve(false))
-      .listen(port, "localhost", () => server.close(() => resolve(true)));
+      .listen(port, host, () => server.close(() => resolve(true)));
   });
 }
 
@@ -344,22 +391,22 @@ function restoreAppMetro(udid: string) {
 }
 
 /** The web dev server relays computer screens, as it does for the web app. */
-function startScreenRelay(apiUrl: string, outDir: string) {
+function startScreenRelay(apiUrl: string, outDir: string, port: number) {
   return startServer({
     name: "The screen relay",
     args: ["--filter", "@rakazo/web", "exec", "vite"],
-    port: SCREEN_RELAY_PORT,
+    port,
     log: path.join(outDir, "screen-relay.log"),
     // These win over any values in the repository's .env.
     env: {
       API_PROXY_TARGET: apiUrl,
-      WEB_PORT: String(SCREEN_RELAY_PORT),
+      WEB_PORT: String(port),
       RAKAZO_DEV_HOST: "127.0.0.1",
       SCREEN_PROXY_SECRET: process.env.SCREEN_PROXY_SECRET ?? "",
       BETTER_AUTH_SECRET: process.env.BETTER_AUTH_SECRET ?? "",
     },
     ready: () =>
-      fetch(`http://127.0.0.1:${SCREEN_RELAY_PORT}/`).then(
+      fetch(`http://127.0.0.1:${port}/`).then(
         (response) => response.ok,
         () => false,
       ),

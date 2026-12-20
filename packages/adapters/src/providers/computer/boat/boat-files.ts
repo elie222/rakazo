@@ -34,11 +34,13 @@ import {
   workspacePath,
   workspaceRelativePath,
 } from "../../../computers/screens/computer-support.js";
+import { ExportCacheMiss, WorkspaceExport } from "../../../computers/workspace-export.js";
 import { TLS_CERTIFICATE_CODES } from "../../../mcp/remote-mcp.js";
 import { readWorkspaceArchive } from "../../../storage/workspace-archive.js";
 import {
   shouldSkipPortableWorkspaceFile,
   workspaceSaveFindCommand,
+  workspaceTarOptions,
 } from "../../../storage/workspace-save-policy.js";
 import type { BoatSandboxSdk } from "./boat-client.js";
 import {
@@ -49,6 +51,7 @@ import {
 } from "./boat-command-result.js";
 import type { BoatCommands } from "./boat-commands.js";
 import { BoatApiError } from "./boat-errors.js";
+import { filterExport } from "./boat-export.js";
 import type { BoatLifecycle, BoatTarget } from "./boat-lifecycle.js";
 import { waitWithSignal } from "./boat-lifecycle.js";
 
@@ -122,6 +125,8 @@ export class BoatFiles {
     // One archive, not a request per file: Boat rate limits every API call by IP, and a
     // workspace can hold thousands of files.
     const archive = `${BOAT_ARCHIVE_PREFIX}${randomUUID()}.tar.gz`;
+    const plan = limits && WorkspaceExport.plans.get(limits);
+    await plan?.prepare(context.signal);
     const started = performance.now();
     let archivedAt: number | undefined;
     let completed = false;
@@ -149,6 +154,7 @@ export class BoatFiles {
         );
       }
       if (result.exitCode !== 0 || result.timedOut) {
+        if (plan?.candidates.size && result.exitCode === 86) throw new ExportCacheMiss();
         const failure = new Error(`could not archive Boat workspace (${commandStatus(result)})`);
         const reason = result.timedOut
           ? "timed_out"
@@ -158,6 +164,7 @@ export class BoatFiles {
         throw reason ? new WorkspaceSaveFailedError(reason, { cause: failure }) : failure;
       }
       archivedAt = performance.now();
+      if (plan?.candidates.size) yield* plan.recover(result.stdout, context.signal);
       const response = await this.signedDownload(
         sandbox,
         archive,
@@ -168,7 +175,8 @@ export class BoatFiles {
       const length = response.headers.get("content-length");
       if (length && Number.isSafeInteger(Number(length))) archiveBytes = Number(length);
       for await (const file of readWorkspaceArchive(response.body, limits)) {
-        if (!shouldSkipPortableWorkspaceFile(file.path)) yield file;
+        if (!shouldSkipPortableWorkspaceFile(file.path))
+          yield plan && "body" in file ? { ...file, body: plan.track(file) } : file;
       }
       completed = true;
     } finally {
@@ -178,6 +186,7 @@ export class BoatFiles {
         "sandbox.id": id,
         completed,
         archiveBytes,
+        reusedBytes: plan?.reusedBytes,
         archiveMs: Math.round((archivedAt ?? finished) - started),
         downloadAndStageMs:
           archivedAt === undefined ? undefined : Math.round(finished - archivedAt),
@@ -787,9 +796,11 @@ export function archiveBoatWorkspaceCommand(
   options: { limits?: WorkspaceExportLimits; workspace?: string } = {},
 ): string {
   const { limits, workspace = BOAT_WORKSPACE } = options;
+  const plan = limits && WorkspaceExport.plans.get(limits);
   // Boat has always accepted a file that shrank mid-archive.
   const tolerated = grepLineEndings([...ARCHIVE_TOLERATED_ERRORS, "padding with zeros"]);
-  const cleanup = 'rm -f -- "$archive.list" "$archive.sizes" "$archive.errors"';
+  const cleanup =
+    'rm -f -- "$archive.list" "$archive.list.delta" "$archive.sizes" "$archive.errors"';
   return [
     `archive=${shellQuote(archive)}`,
     // Archives an interrupted export left behind.
@@ -814,7 +825,8 @@ export function archiveBoatWorkspaceCommand(
           `if [ "$bytes" -gt ${Math.floor(limits.maxBytes)} ]; then echo "$counts"; ${cleanup}; exit ${BOAT_ARCHIVE_TOO_MANY_BYTES}; fi`,
         ]
       : []),
-    'tar --create --format=pax --null --no-recursion --hard-dereference --files-from="$archive.list" --use-compress-program="gzip -1" --file="$archive" 2> "$archive.errors"',
+    ...(plan?.candidates.size ? [`${filterExport(plan)} || { ${cleanup}; exit 86; }`] : []),
+    `tar --create ${workspaceTarOptions.join(" ")} --null --no-recursion --files-from="$archive.list" --use-compress-program="gzip -1" --file="$archive" 2> "$archive.errors"`,
     "status=$?",
     'if [ "$status" -eq 1 ]; then status=0;',
     `elif [ "$status" -eq 2 ] && ! grep -qv ${tolerated} "$archive.errors"; then status=0;`,

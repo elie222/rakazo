@@ -3,6 +3,7 @@ import {
   buildSkillMd,
   ClientError,
   curatedSkillDescription,
+  editCuratedSkillFiles,
   findSkillByName,
   isSkillReadOnly,
   mergeBuiltinSkills,
@@ -21,6 +22,7 @@ import {
   runAsSystemInTransaction,
   spaceAvailability,
 } from "@rakazo/db";
+import { getLogger } from "@rakazo/logging";
 import { BUILTIN_AGENT_SKILLS } from "./builtin-skills.prompt.js";
 
 export const SKILL_TOOL_NAMES = new Set([
@@ -341,11 +343,14 @@ export async function skillReadFromTool(
           organizationId: true,
           content: true,
           files: true,
+          install: { select: { source: true } },
         },
       });
   const skill = builtin ?? (row && toRecord(row));
   if (!skill) return { error: "Skill not found." };
-  const files = skillFiles(row?.files);
+  const { files, missed } = editCuratedSkillFiles(row?.install?.source, skillFiles(row?.files));
+  if (missed.length)
+    getLogger().warn("skill.curated_edit_missed", { skill: skill.name, files: missed });
   const paths = Object.keys(files).sort();
   const wanted = input.file?.trim().replace(/^\.\//, "");
   if (wanted) {

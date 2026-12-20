@@ -567,6 +567,25 @@ describe("native markdown block direction", () => {
     return nativeProps().markdown;
   };
 
+  it("reads mostly Arabic paragraphs from the right even with a Latin label", () => {
+    const markdown = "API: هذه هي الخطوات التالية.\n\nEnglish with مرحبا.";
+    expect(rendered(markdown)).toBe(`\u200F${markdown}`);
+    expect(rendered("## API شرح الإعدادات")).toBe("## \u200FAPI شرح الإعدادات");
+  });
+
+  it("counts visible link labels and inline code when choosing the majority script", async () => {
+    const href = "https://example.com/x?tracking=abcdefghijklmnopqrstuvwxyz";
+    const bare = `API: هذه صفحة التعليمات الخاصة بالفريق بالكامل ${href}`;
+    const view = await mount(<ChatMarkdown>{bare}</ChatMarkdown>);
+    await reportLinks([link(href)]);
+    expect(nativeProps().markdown).toBe(`\u200F${bare}`);
+    await view.cleanup();
+    const authored = `API: [شرح مفصل](${href})`;
+    expect(rendered(authored)).toBe(`\u200F${authored}`);
+    const code = "API: شرح الإعدادات `longEnglishIdentifier`";
+    expect(rendered(code)).toBe(code);
+  });
+
   it("lets a block's words, not its opening inline code, decide its direction", () => {
     const markdown = [
       "English intro.",
@@ -886,19 +905,17 @@ describe("native website links", () => {
   });
 
   it("keeps a link's own text when the same address is also written bare", async () => {
+    const href = "https://native-z.example.test/a?tracking=abcdefghijklmnopqrstuvwxyz";
+    const markdown = `API: هذه صفحة التعليمات الخاصة بالفريق بالكامل ${href}\n\n[Docs](${href})`;
     const view = await mount(
       withFavicons(
         { load: async () => ({ icon: null }), globe },
-        <ChatMarkdown>
-          {"[Docs](https://native-z.example.test/a) https://native-z.example.test/a"}
-        </ChatMarkdown>,
+        <ChatMarkdown>{markdown}</ChatMarkdown>,
       ),
     );
-    await reportLinks([
-      link("https://native-z.example.test/a", "Docs"),
-      link("https://native-z.example.test/a"),
-    ]);
-    expect(nativeProps().linkPillContent).toEqual({ "https://native-z.example.test/a": {} });
+    await reportLinks([link(href), link(href, "Docs")]);
+    expect(nativeProps().linkPillContent).toEqual({ [href]: {} });
+    expect(nativeProps().markdown).toBe(markdown);
     await view.cleanup();
   });
 

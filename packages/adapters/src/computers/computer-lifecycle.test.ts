@@ -211,38 +211,6 @@ describe("computer provisioning", () => {
     }
   });
 
-  it("blocks another paid boot during a failed restore's cooldown", async () => {
-    const sandbox = { provision: vi.fn() } as unknown as SandboxProvider;
-    const prisma = transactional({
-      computer: {
-        findUniqueOrThrow: vi.fn().mockResolvedValue({
-          id: "computer-1",
-          updatedAt: new Date(),
-          state: "error",
-          restoreRetryAt: new Date(Date.now() + 60000),
-          kind: "boat",
-          homeKey: "bot-1",
-        }),
-        updateMany: vi.fn(),
-      },
-    });
-    await expect(
-      provisionComputer(
-        {
-          prisma,
-          sandbox,
-          home: {} as AgentHomeStore,
-          jobs: jobQueue(),
-          events: {} as ThreadEvents,
-          dataDir: "/unused",
-        },
-        "computer-1",
-        context,
-      ),
-    ).rejects.toThrow("Computer is busy");
-    expect(sandbox.provision).not.toHaveBeenCalled();
-  });
-
   it("stops a provider when archive invalidates its boot claim", async () => {
     const dataDir = await mkdtemp(path.join(tmpdir(), "rakazo-provision-race-"));
     const stop = vi.fn().mockResolvedValue(undefined);

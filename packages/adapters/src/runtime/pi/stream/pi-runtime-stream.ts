@@ -10,7 +10,7 @@ import type {
   ProviderHeaders,
 } from "@earendil-works/pi-ai";
 import { AssistantMessageEventStream } from "@earendil-works/pi-ai/utils/event-stream";
-import { isAbortError } from "@rakazo/core";
+import { isAbortError, requestDeadline } from "@rakazo/core";
 import { bestEffort } from "@rakazo/logging";
 import type { Dispatcher } from "undici";
 import { createNodeFetchDispatcher } from "../../../network/proxy-dispatcher.js";
@@ -253,8 +253,28 @@ function modelRequestFetch(
   };
 }
 
-// These Pi adapters reject fetch overrides other than globalThis.fetch.
-const APIS_WITHOUT_CUSTOM_FETCH = new Set<Api>(["google-generative-ai", "google-vertex"]);
+// Pi forwards fetch but not timeoutMs to the Google SDK. Share the remaining
+// model budget across SDK attempts, then let the idle watchdog own the body.
+function googleRequestFetch(
+  transport: typeof fetch,
+  streamSignal: AbortSignal,
+  timeoutMs: number,
+): typeof fetch {
+  const expires = Date.now() + timeoutMs;
+  return async (input, init) => {
+    const remaining = expires - Date.now();
+    const message = "Model request timed out";
+    if (remaining <= 0) throw new Error(message);
+    const deadline = requestDeadline(remaining, message);
+    const parent = init?.signal ?? (input instanceof Request ? input.signal : undefined);
+    const signal = AbortSignal.any([streamSignal, deadline.signal, ...(parent ? [parent] : [])]);
+    try {
+      return await transport(input, { ...init, signal });
+    } finally {
+      deadline.dispose();
+    }
+  };
+}
 
 export function reliableModelStream(
   models: Models,
@@ -268,14 +288,20 @@ export function reliableModelStream(
 ): AssistantMessageEventStream {
   const watchdog = modelStreamIdleWatchdog(options?.signal);
   try {
+    const request = modelRequestFetch(options?.fetch, modelStreamIdleTimeoutMs(), watchdog.signal);
     const preparedOptions = reliableStreamOptions(
       model,
       {
         ...options,
         signal: watchdog.signal,
-        fetch: APIS_WITHOUT_CUSTOM_FETCH.has(model.api)
-          ? options?.fetch
-          : modelRequestFetch(options?.fetch, modelStreamIdleTimeoutMs(), watchdog.signal),
+        fetch:
+          model.api === "google-generative-ai" || model.api === "google-vertex"
+            ? googleRequestFetch(
+                request,
+                watchdog.signal,
+                options?.timeoutMs ?? modelStreamTimeoutMs(),
+              )
+            : request,
         // Only a 2xx arms the shared watchdog. Error bodies are bounded by
         // the fetch wrapper where supported; caller hooks still see every status.
         onResponse: (response, requestModel) => {
