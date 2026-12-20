@@ -275,9 +275,10 @@ describePostgres("a stopping process and the runs it is executing (PostgreSQL)",
         yield { type: "done" as const, text: `Hello from ${workerId}.` };
       },
     };
+    const events = createThreadEvents(prisma, realtime);
     const executor = createRunExecutor({
       prisma,
-      events: createThreadEvents(prisma, realtime),
+      events,
       realtime: leaseSignals,
       jobs,
       sandbox,
@@ -319,6 +320,7 @@ describePostgres("a stopping process and the runs it is executing (PostgreSQL)",
     };
     processes.push({ turns, exit });
     return {
+      events,
       jobs,
       continueRun,
       start: () =>
@@ -642,6 +644,12 @@ describePostgres("a stopping process and the runs it is executing (PostgreSQL)",
       const turn = await runInFlight(leaving, run);
       turn.finish.resolve();
       const saving = await entered.promise;
+      if (outcome === "finishes") {
+        // The reply must still retry a brief outage after the ordinary deadline.
+        vi.spyOn(leaving.events, "finalizeRun").mockRejectedValueOnce(
+          Object.assign(new Error("terminating connection"), { code: "57P01" }),
+        );
+      }
       try {
         vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
         leaving.signalStop();
