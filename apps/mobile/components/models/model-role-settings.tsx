@@ -498,7 +498,25 @@ export function ModelRoleSettings({
       {primary || organizationId || !settings ? null : (
         <SettingsRow
           key="empty"
-          leading={ordered ? number(0) : undefined}
+          chevron="right"
+          leading={
+            deployment ? (
+              <View style={styles.leading}>
+                {ordered ? number(0) : null}
+                <ModelMarkIcon
+                  mark={modelMark({
+                    provider: deployment.provider,
+                    modelId: deployment.modelId,
+                    modelLabel: deploymentName ?? undefined,
+                  })}
+                  size={18}
+                  color={tokens.foreground}
+                />
+              </View>
+            ) : ordered ? (
+              number(0)
+            ) : undefined
+          }
           title={deploymentName ?? defaultLabel}
           detail={deployment ? (included ?? namesFor(deployment).providerName) : undefined}
           disabled={locked}
@@ -608,6 +626,7 @@ export function ModelRoleSettings({
         <SettingsRow
           key="add"
           title={t`Add fallback`}
+          tinted
           disabled={locked}
           onPress={() => pick("add")}
         />

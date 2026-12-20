@@ -145,7 +145,7 @@ export function ActivitySection({
         </Fold>
       ) : null}
       {unreadCount > 0 ? (
-        <Fold {...fold("unread", t`Unread`, unreadCount, false)}>
+        <Fold {...fold("unread", t`Unread`, unreadCount, true)}>
           {sections.unreadGroups.map((group) =>
             swipeable({ kind: "group", chat: group }, (actions) => (
               <ConversationRow

@@ -75,7 +75,9 @@ export default function ComputersSettings() {
         </SettingsGroup>
       ) : null}
       {devices?.length === 0 && cloud === null ? (
-        <Text style={styles.secondary}>{t`No paired computers`}</Text>
+        <Text style={[styles.secondary, { textAlign: "center", paddingVertical: 32 }]}>
+          {t`No paired computers`}
+        </Text>
       ) : null}
       {devices?.length ? (
         <SettingsGroup label={cloud ? t`Your devices` : undefined}>

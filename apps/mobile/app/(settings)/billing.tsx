@@ -213,7 +213,7 @@ export default function BillingScreen() {
             status.state === "trialing" || status.byokFreeUntil
               ? t`Free trial`
               : plan === "byok"
-                ? t`Your subscription or API key`
+                ? t`Own key or subscription`
                 : plan === "credits"
                   ? status.planUsage
                     ? t`AI included`

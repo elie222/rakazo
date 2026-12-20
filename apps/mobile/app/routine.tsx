@@ -555,18 +555,14 @@ function RoutineEditor({
           ),
           ...(iosAtLeast(26)
             ? {
-                ...(base
-                  ? {
-                      unstable_headerLeftItems: () => [
-                        {
-                          type: "button" as const,
-                          label: t`Cancel`,
-                          icon: { type: "sfSymbol" as const, name: "xmark" },
-                          onPress: onCancel,
-                        },
-                      ],
-                    }
-                  : {}),
+                unstable_headerLeftItems: () => [
+                  {
+                    type: "button" as const,
+                    label: t`Cancel`,
+                    icon: { type: "sfSymbol" as const, name: "xmark" },
+                    onPress: onCancel,
+                  },
+                ],
                 unstable_headerRightItems: () => [
                   {
                     type: "button" as const,

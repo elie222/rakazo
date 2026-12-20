@@ -133,7 +133,7 @@ export function ModelProviders({
           </RowMenu>
         );
       })}
-      <SettingsRow key="add" title={t`Add provider`} onPress={onAdd} />
+      <SettingsRow key="add" title={t`Add provider`} tinted onPress={onAdd} />
     </SettingsGroup>
   );
 }
