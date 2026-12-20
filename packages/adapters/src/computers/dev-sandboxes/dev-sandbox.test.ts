@@ -1,5 +1,5 @@
 import type { AdapterContext, BackgroundJob, JobPublisher } from "@rakazo/adapter-kit";
-import { devSandboxTemplateDeleteJobKey } from "@rakazo/adapter-kit";
+import { DEV_SANDBOX_IDLE_TTL_SECONDS, devSandboxTemplateDeleteJobKey } from "@rakazo/adapter-kit";
 import type { PrismaClient } from "@rakazo/db";
 import { describe, expect, it, vi } from "vitest";
 import { BoatSandboxProvider } from "../../providers/computer/boat/boat-sandbox.js";
@@ -14,7 +14,6 @@ import { DEV_SANDBOX_TOOL } from "./dev-sandbox.tool-definition.js";
 import { cleanupDevSandbox } from "./dev-sandbox-cleanup.js";
 import {
   createDevSandboxForBot,
-  DEV_SANDBOX_IDLE_TTL_SECONDS,
   DEV_SANDBOX_SPACE_CAP,
   deleteDevSandboxForBot,
   deleteDevSandboxTemplate,

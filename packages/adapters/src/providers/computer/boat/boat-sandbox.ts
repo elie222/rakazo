@@ -26,6 +26,7 @@ import type {
   WorkspaceExportLimits,
 } from "@rakazo/adapter-kit";
 import {
+  DEV_SANDBOX_IDLE_TTL_SECONDS,
   SandboxCwdMissingError,
   SandboxUnavailableError,
   SandboxUnresponsiveError,
@@ -855,7 +856,7 @@ export class BoatSandboxProvider extends LinuxDesktopSandbox implements SandboxP
     const target: BoatTarget = {
       id: sandbox.providerRef,
       devType: boatDevSandboxMachineType(sandbox.size),
-      devTtlSeconds: request.ttlSeconds,
+      devTtlSeconds: request.ttlSeconds ?? DEV_SANDBOX_IDLE_TTL_SECONDS,
     };
     const timeoutMs = boundedSandboxCommandTimeoutMs(request.timeoutMs);
     const argv = ["bash", "-c", request.command].map(shellQuote).join(" ");
@@ -898,6 +899,7 @@ export class BoatSandboxProvider extends LinuxDesktopSandbox implements SandboxP
       signal,
       undefined,
       boatDevSandboxMachineType(sandbox.size),
+      DEV_SANDBOX_IDLE_TTL_SECONDS,
     );
     await this.client.saveSavedSnapshot(
       { savedSnapshotSaveRequest: { sandboxId: sandbox.providerRef, name: templateRef } },
