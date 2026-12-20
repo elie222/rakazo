@@ -517,8 +517,8 @@ describe("OIDC environment", () => {
       loadEnv({ ...base, ...oidc, OIDC_AUTHORIZATION_PARAMS: "prompt=select_account&prompt=none" }),
     ).toThrow("OIDC_AUTHORIZATION_PARAMS sets prompt twice");
   });
-  it("reads a discovery document outside the issuer's standard path", () => {
-    const discoveryUrl = "https://identity.example.test/client/.well-known/openid-configuration";
+  it("accepts an explicitly configured discovery host", () => {
+    const discoveryUrl = "https://metadata.example.test/client/.well-known/openid-configuration";
     expect(loadEnv({ ...base, ...oidc, OIDC_DISCOVERY_URL: discoveryUrl }).oidc?.discoveryUrl).toBe(
       discoveryUrl,
     );
@@ -532,15 +532,6 @@ describe("OIDC environment", () => {
       );
     },
   );
-  it("refuses a discovery document on another origin", () => {
-    expect(() =>
-      loadEnv({
-        ...base,
-        ...oidc,
-        OIDC_DISCOVERY_URL: "https://other.example.test/.well-known/openid-configuration",
-      }),
-    ).toThrow("OIDC_DISCOVERY_URL must use the OIDC_ISSUER origin");
-  });
   it("refuses a discovery document without OIDC credentials", () => {
     expect(() =>
       loadEnv({

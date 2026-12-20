@@ -28,7 +28,7 @@ let discoveryDown: boolean;
 let discoveryCalls: string[];
 /** Hides the default keys so a sign-in can only succeed through the configured document. */
 let scopedKeysOnly: boolean;
-/** Requests that reached the redirect target, which no sign-in may make. */
+/** Requests to the separate host, allowed only when explicitly configured. */
 let otherOriginCalls: number;
 let activeIssuer = issuer;
 let sequence: number;
@@ -280,21 +280,8 @@ beforeEach(() => {
     "fetch",
     vi.fn(async (input: string | URL | Request, init?: RequestInit) => {
       const url = new URL(input instanceof Request ? input.url : String(input));
-      // A valid document for the redirect target proves the origin check refuses it rather than
-      // failing to fetch it.
-      if (url.origin === OTHER_ORIGIN) {
-        otherOriginCalls += 1;
-        if (url.pathname !== "/openid-configuration") throw new Error("Unexpected offline request");
-        return json({
-          issuer: activeIssuer,
-          authorization_endpoint: `${activeIssuer}/authorize`,
-          token_endpoint: `${activeIssuer}/token`,
-          userinfo_endpoint: `${activeIssuer}/userinfo`,
-          jwks_uri: `${activeIssuer}/jwks`,
-          id_token_signing_alg_values_supported: ["RS256"],
-        });
-      }
-      if (url.origin !== activeIssuer) throw new Error("Unexpected offline request");
+      if (url.origin === OTHER_ORIGIN) otherOriginCalls += 1;
+      else if (url.origin !== activeIssuer) throw new Error("Unexpected offline request");
       if (url.pathname === "/redirect/.well-known/openid-configuration") {
         const location = `${OTHER_ORIGIN}/openid-configuration`;
         // Real fetch follows a redirect unless the caller asks to handle it.
@@ -423,13 +410,13 @@ describe("OIDC callbacks", () => {
         name: "SSO",
         scopes: ["openid", "email", "profile"],
         allowSignupBypass: false,
-        discoveryUrl: `${issuer}${scoped}`,
+        discoveryUrl: `${OTHER_ORIGIN}${scoped}`,
       },
     });
     // The default key set is empty, so only the configured document's keys can sign this in.
     scopedKeysOnly = true;
     expect((await request(await start())).headers.get("location")).toBe(`${origin}/app`);
-    expect(discoveryCalls.length).toBeGreaterThan(0);
+    expect(otherOriginCalls).toBeGreaterThan(0);
     expect(discoveryCalls.every((path) => path === scoped)).toBe(true);
   });
   it("refuses a discovery document that redirects to another origin", async () => {

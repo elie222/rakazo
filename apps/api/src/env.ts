@@ -276,16 +276,9 @@ export function loadEnv(source: NodeJS.ProcessEnv = process.env): AppEnv {
   // issuer above still binds the verified ID token.
   const discoveryUrl = optional(source.OIDC_DISCOVERY_URL);
   if (discoveryUrl) {
-    let discovery: URL;
     try {
-      discovery = new URL(discoveryUrl);
-      if (
-        discovery.protocol !== "https:" ||
-        discovery.username ||
-        discovery.password ||
-        discovery.search ||
-        discovery.hash
-      )
+      const url = new URL(discoveryUrl);
+      if (url.protocol !== "https:" || url.username || url.password || url.search || url.hash)
         throw new Error();
     } catch {
       throw new Error("OIDC_DISCOVERY_URL must be an HTTPS URL");
@@ -294,9 +287,6 @@ export function loadEnv(source: NodeJS.ProcessEnv = process.env): AppEnv {
       throw new Error(
         "OIDC_DISCOVERY_URL requires OIDC_ISSUER, OIDC_CLIENT_ID and OIDC_CLIENT_SECRET",
       );
-    // The document supplies the signing keys, so it must come from the issuer's own origin.
-    if (discovery.origin !== new URL(issuer).origin)
-      throw new Error("OIDC_DISCOVERY_URL must use the OIDC_ISSUER origin");
   }
   for (const key of [
     "RAKAZO_FIRST_ACCOUNT_SETUP",
