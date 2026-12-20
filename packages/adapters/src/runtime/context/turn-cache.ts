@@ -3,6 +3,7 @@ import type { Api, Context, Message, Model } from "@earendil-works/pi-ai";
 import type { AgentRunModel, AgentRunRequest } from "@rakazo/adapter-kit";
 import { z } from "zod";
 import { turnRetentionMs } from "../pi/usage/pi-cache-retention.js";
+import { removedThinking, withoutSignedThinking } from "../thinking-signatures.js";
 import {
   normalizedImageLimit,
   pruneStalePageStateContext,
@@ -31,6 +32,7 @@ export const TurnCacheSchema = z.object({
     })
     .optional()
     .catch(undefined),
+  stripped: z.array(z.number().int().nonnegative()).optional(),
   shortened: z.array(z.number().int().nonnegative()),
 });
 export type TurnCache = z.infer<typeof TurnCacheSchema>;
@@ -166,6 +168,7 @@ export function makeTurnCache(
   shortenedResults: Iterable<Message>,
 ): TurnCache {
   const shortened = new Set(shortenedResults);
+  const stripped = sent.messages.flatMap((message, i) => (removedThinking in message ? [i] : []));
   const hashes = sent.messages.map(hash);
   const lastHistory = lastHistoryIndex(sent.messages);
   const latest = hashes.filter((_, i) => i > lastHistory && sent.messages[i]?.role !== "system");
@@ -178,6 +181,7 @@ export function makeTurnCache(
       latest: latest.length ? { count: latest.length, digest: digest(latest) } : undefined,
       inputTokens: lastRequest.inputTokens,
     },
+    ...(stripped.length ? { stripped } : {}),
     shortened: sent.messages.flatMap((message, i) => (shortened.has(message) ? [i] : [])),
   };
 }
@@ -253,6 +257,12 @@ export function warmHistory(
       return { ...stats, reason: "shortening" };
     messages[index] = shortenResult(result, recoveryNotice);
   }
+  // A rebuild may have removed signatures from older turns. Their stored
+  // transcripts still contain the originals. Verify the exact edited prefix.
+  const kept = new Set(messages);
+  for (const index of prior.stripped ?? []) {
+    if (index < prior.count) messages[index] = withoutSignedThinking(messages[index]!);
+  }
   const hashes = messages.slice(0, prior.count).map(hash);
   if (turnDigest(config, model, head, hashes) !== prior.digest) {
     const old = prior.diagnostics;
@@ -280,7 +290,6 @@ export function warmHistory(
       decision: { ...built.decision, turnReuse: { ...stats, reason: "matched" } },
     };
   // Retaining a prefix must not displace a summary, new evidence or newly selected history.
-  const kept = new Set(messages);
   const source = new Set(ctx.messages);
   const results = new Set(messages.flatMap((m) => (m.role === "toolResult" ? [m.toolCallId] : [])));
   for (const message of fresh) {
