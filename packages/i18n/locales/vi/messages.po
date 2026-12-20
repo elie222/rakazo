@@ -2777,6 +2777,7 @@ msgstr "Tín dụng khả dụng"
 
 #: apps/mobile/components/settings/space-availability.tsx
 #: apps/web/src/components/integrations/space-availability.tsx
+#: apps/web/src/pages/integrations/McpServersOverlay.tsx
 msgid "Available in"
 msgstr "Khả dụng trong"
 
@@ -4227,6 +4228,10 @@ msgstr "Đóng bảng"
 #: apps/web/src/components/messages/ArtifactFileCard.tsx
 msgid "Close preview"
 msgstr "Đóng xem trước"
+
+#: apps/web/src/pages/shell/side-chat/side-chat-panel.tsx
+msgid "Close side chat"
+msgstr "Đóng hội thoại phụ"
 
 #: apps/web/src/components/integrations/skills-dialog.tsx
 msgid "Close skills"
@@ -6800,6 +6805,10 @@ msgstr "Không thể tải hộp thư"
 msgid "Couldn't load messaging settings"
 msgstr "Không tải được cài đặt nhắn tin"
 
+#: apps/web/src/pages/shell/side-chat/side-chat-panel.tsx
+msgid "Couldn’t load older messages."
+msgstr "Không thể tải các tin nhắn cũ hơn."
+
 #: apps/web/src/components/pages/PagesList.tsx
 msgid "Couldn't load pages."
 msgstr "Không tải được trang."
@@ -6815,6 +6824,10 @@ msgstr "Không tải được trợ lý đã chia sẻ"
 #: apps/web/src/pages/plugins/PluginSubmissionsPanel.tsx
 msgid "Couldn't load submissions"
 msgstr "Không tải được các mục đã gửi"
+
+#: apps/web/src/pages/shell/side-chat/side-chat-panel.tsx
+msgid "Couldn’t load the side chat."
+msgstr "Không thể tải hội thoại phụ."
 
 #: apps/web/src/pages/SharedPage.tsx
 msgid "Couldn't load this page. Try again."
@@ -6868,6 +6881,11 @@ msgstr "Không bắt đầu được điều khiển trực tiếp. Hãy kiểm 
 #: apps/mobile/app/computer.tsx
 msgid "Couldn't start the computer"
 msgstr "Không khởi động được máy tính"
+
+#: apps/mobile/components/thread/side-chats.tsx
+#: apps/web/src/pages/shell/side-chat/use-side-chats.tsx
+msgid "Couldn’t start the side chat."
+msgstr "Không thể bắt đầu hội thoại phụ."
 
 #: apps/mobile/components/cards/OutgoingDraftCard.tsx
 #: apps/web/src/components/messages/OutgoingDraftCard.tsx
@@ -8000,6 +8018,10 @@ msgstr "Tải CSV"
 #: apps/web/src/components/pages/PageView.tsx
 msgid "Download PDF"
 msgstr "Tải PDF"
+
+#: apps/web/src/pages/shell/sidebar/sidebar-footer.tsx
+msgid "Downloading update… {percent}%"
+msgstr "Đang tải bản cập nhật… {percent}%"
 
 #: apps/web/src/components/DesktopUpdates.tsx
 msgid "Downloading…"
@@ -12608,6 +12630,11 @@ msgstr "Mở Ghi màn hình"
 msgid "Open settings"
 msgstr "Mở cài đặt"
 
+#: apps/mobile/lib/thread/send/thread-send.ts
+#: apps/web/src/pages/shell/composer/chat-composer-area.tsx
+msgid "Open Side chat first to attach files or reply."
+msgstr "Hãy mở Hội thoại phụ trước để đính kèm tệp hoặc trả lời."
+
 #: apps/web/src/pages/shell/sidebar/PointAskOffer.tsx
 msgid "Open System Settings"
 msgstr "Mở Cài đặt hệ thống"
@@ -12620,6 +12647,11 @@ msgstr "Tác vụ đang mở"
 #: packages/i18n/src/products/cart-checkout.ts
 msgid "Open the chat composer before checking out."
 msgstr "Hãy mở khung soạn tin nhắn trước khi thanh toán."
+
+#: apps/mobile/lib/thread/send/thread-send.ts
+#: apps/web/src/pages/shell/composer/use-composer-actions.ts
+msgid "Open the main chat to send to a group or run a routine."
+msgstr "Hãy mở hội thoại chính để gửi đến một nhóm hoặc chạy một tác vụ định kỳ."
 
 #: apps/web/src/pages/auth/Auth.tsx
 msgid "Open the setup link from your server."
@@ -14600,7 +14632,12 @@ msgstr "Khởi động lại để cập nhật"
 msgid "Restarting interrupts work and loses unsaved changes. If the computer is gone, only the last saved workspace can be restored."
 msgstr "Khởi động lại sẽ làm gián đoạn công việc và mất các thay đổi chưa lưu. Nếu máy tính không còn nữa, chỉ có thể khôi phục không gian làm việc được lưu gần nhất."
 
+#: apps/web/src/pages/shell/sidebar/sidebar-footer.tsx
+msgid "Restarting to update…"
+msgstr "Đang khởi động lại để cập nhật…"
+
 #: apps/web/src/components/computers/ComputerRestartButton.tsx
+#: apps/web/src/components/DesktopUpdates.tsx
 msgid "Restarting…"
 msgstr "Đang khởi động lại…"
 
@@ -15545,6 +15582,11 @@ msgstr "Gửi <0>{code}</0> từ {app} trong vòng 10 phút."
 msgid "Send <0>{code}</0> to <1>{address}</1> from {app} within 10 minutes."
 msgstr "Gửi <0>{code}</0> tới <1>{address}</1> từ {app} trong vòng 10 phút."
 
+#: apps/mobile/lib/thread/send/thread-send.ts
+#: apps/web/src/pages/shell/composer/chat-composer-area.tsx
+msgid "Send a message before starting a side chat."
+msgstr "Hãy gửi một tin nhắn trước khi bắt đầu hội thoại phụ."
+
 #: apps/web/src/pages/auth/Redeem.tsx
 msgid "Send a new code"
 msgstr "Gửi mã mới"
@@ -16125,6 +16167,16 @@ msgstr "Đang hiển thị số liệu gần nhất"
 #: apps/mobile/components/thread/thread-error-notice.tsx
 msgid "Showing the last loaded messages."
 msgstr "Đang hiển thị các tin nhắn đã tải gần nhất."
+
+#: apps/mobile/components/composer/thread-composer.tsx
+#: apps/mobile/components/thread/header/chat-route-header.tsx
+#: apps/mobile/components/thread/side-chats.tsx
+#: apps/mobile/components/thread/thread-screen.tsx
+#: apps/web/src/pages/shell/composer/composer-mentions.tsx
+#: apps/web/src/pages/shell/side-chat/side-chat-panel.tsx
+#: apps/web/src/pages/shell/side-chat/use-side-chats.tsx
+msgid "Side chat"
+msgstr "Hội thoại phụ"
 
 #: apps/web/src/pages/settings/AccountSettingsOverlay.tsx
 #: apps/web/src/pages/settings/settings-search.ts

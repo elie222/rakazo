@@ -2777,6 +2777,7 @@ msgstr "קרדיטים זמינים"
 
 #: apps/mobile/components/settings/space-availability.tsx
 #: apps/web/src/components/integrations/space-availability.tsx
+#: apps/web/src/pages/integrations/McpServersOverlay.tsx
 msgid "Available in"
 msgstr "זמין ב"
 
@@ -4227,6 +4228,10 @@ msgstr "סגירת החלונית"
 #: apps/web/src/components/messages/ArtifactFileCard.tsx
 msgid "Close preview"
 msgstr "סגירת התצוגה המקדימה"
+
+#: apps/web/src/pages/shell/side-chat/side-chat-panel.tsx
+msgid "Close side chat"
+msgstr "סגירת הצ׳אט הצדדי"
 
 #: apps/web/src/components/integrations/skills-dialog.tsx
 msgid "Close skills"
@@ -6800,6 +6805,10 @@ msgstr "לא ניתן לטעון את תיבות הדואר"
 msgid "Couldn't load messaging settings"
 msgstr "לא ניתן לטעון את הגדרות ההודעות"
 
+#: apps/web/src/pages/shell/side-chat/side-chat-panel.tsx
+msgid "Couldn’t load older messages."
+msgstr "לא ניתן היה לטעון הודעות ישנות יותר."
+
 #: apps/web/src/components/pages/PagesList.tsx
 msgid "Couldn't load pages."
 msgstr "לא ניתן לטעון את הדפים."
@@ -6815,6 +6824,10 @@ msgstr "לא ניתן לטעון את הבוטים המשותפים"
 #: apps/web/src/pages/plugins/PluginSubmissionsPanel.tsx
 msgid "Couldn't load submissions"
 msgstr "לא ניתן לטעון את ההגשות"
+
+#: apps/web/src/pages/shell/side-chat/side-chat-panel.tsx
+msgid "Couldn’t load the side chat."
+msgstr "לא ניתן היה לטעון את הצ׳אט הצדדי."
 
 #: apps/web/src/pages/SharedPage.tsx
 msgid "Couldn't load this page. Try again."
@@ -6868,6 +6881,11 @@ msgstr "לא ניתן להתחיל שליטה חיה. יש לבדוק את הג�
 #: apps/mobile/app/computer.tsx
 msgid "Couldn't start the computer"
 msgstr "לא ניתן להפעיל את המחשב"
+
+#: apps/mobile/components/thread/side-chats.tsx
+#: apps/web/src/pages/shell/side-chat/use-side-chats.tsx
+msgid "Couldn’t start the side chat."
+msgstr "לא ניתן היה להתחיל את הצ׳אט הצדדי."
 
 #: apps/mobile/components/cards/OutgoingDraftCard.tsx
 #: apps/web/src/components/messages/OutgoingDraftCard.tsx
@@ -8000,6 +8018,10 @@ msgstr "הורדת CSV"
 #: apps/web/src/components/pages/PageView.tsx
 msgid "Download PDF"
 msgstr "הורדת PDF"
+
+#: apps/web/src/pages/shell/sidebar/sidebar-footer.tsx
+msgid "Downloading update… {percent}%"
+msgstr "מוריד עדכון… {percent}%"
 
 #: apps/web/src/components/DesktopUpdates.tsx
 msgid "Downloading…"
@@ -12608,6 +12630,11 @@ msgstr "פתיחת הקלטת מסך"
 msgid "Open settings"
 msgstr "פתיחת ההגדרות"
 
+#: apps/mobile/lib/thread/send/thread-send.ts
+#: apps/web/src/pages/shell/composer/chat-composer-area.tsx
+msgid "Open Side chat first to attach files or reply."
+msgstr "יש לפתוח קודם את הצ׳אט הצדדי כדי לצרף קבצים או להשיב."
+
 #: apps/web/src/pages/shell/sidebar/PointAskOffer.tsx
 msgid "Open System Settings"
 msgstr "פתיחת הגדרות המערכת"
@@ -12620,6 +12647,11 @@ msgstr "משימות פתוחות"
 #: packages/i18n/src/products/cart-checkout.ts
 msgid "Open the chat composer before checking out."
 msgstr "יש לפתוח את תיבת הכתיבה של הצ'אט לפני המעבר לתשלום."
+
+#: apps/mobile/lib/thread/send/thread-send.ts
+#: apps/web/src/pages/shell/composer/use-composer-actions.ts
+msgid "Open the main chat to send to a group or run a routine."
+msgstr "יש לפתוח את הצ׳אט הראשי כדי לשלוח לקבוצה או להפעיל רוטינה."
 
 #: apps/web/src/pages/auth/Auth.tsx
 msgid "Open the setup link from your server."
@@ -14600,7 +14632,12 @@ msgstr "הפעלה מחדש לעדכון"
 msgid "Restarting interrupts work and loses unsaved changes. If the computer is gone, only the last saved workspace can be restored."
 msgstr "הפעלה מחדש מפסיקה את העבודה ומאבדת שינויים שלא נשמרו. אם המחשב אינו קיים עוד, ניתן לשחזר רק את סביבת העבודה האחרונה שנשמרה."
 
+#: apps/web/src/pages/shell/sidebar/sidebar-footer.tsx
+msgid "Restarting to update…"
+msgstr "מפעיל מחדש לצורך עדכון…"
+
 #: apps/web/src/components/computers/ComputerRestartButton.tsx
+#: apps/web/src/components/DesktopUpdates.tsx
 msgid "Restarting…"
 msgstr "מפעיל מחדש…"
 
@@ -15545,6 +15582,11 @@ msgstr "יש לשלוח <0>{code}</0> מ-{app} תוך 10 דקות."
 msgid "Send <0>{code}</0> to <1>{address}</1> from {app} within 10 minutes."
 msgstr "יש לשלוח <0>{code}</0> אל <1>{address}</1> מ-{app} תוך 10 דקות."
 
+#: apps/mobile/lib/thread/send/thread-send.ts
+#: apps/web/src/pages/shell/composer/chat-composer-area.tsx
+msgid "Send a message before starting a side chat."
+msgstr "יש לשלוח הודעה לפני שמתחילים צ׳אט צדדי."
+
 #: apps/web/src/pages/auth/Redeem.tsx
 msgid "Send a new code"
 msgstr "שליחת קוד חדש"
@@ -16125,6 +16167,16 @@ msgstr "מוצגת המדידה האחרונה"
 #: apps/mobile/components/thread/thread-error-notice.tsx
 msgid "Showing the last loaded messages."
 msgstr "מוצגות ההודעות האחרונות שנטענו."
+
+#: apps/mobile/components/composer/thread-composer.tsx
+#: apps/mobile/components/thread/header/chat-route-header.tsx
+#: apps/mobile/components/thread/side-chats.tsx
+#: apps/mobile/components/thread/thread-screen.tsx
+#: apps/web/src/pages/shell/composer/composer-mentions.tsx
+#: apps/web/src/pages/shell/side-chat/side-chat-panel.tsx
+#: apps/web/src/pages/shell/side-chat/use-side-chats.tsx
+msgid "Side chat"
+msgstr "צ׳אט צדדי"
 
 #: apps/web/src/pages/settings/AccountSettingsOverlay.tsx
 #: apps/web/src/pages/settings/settings-search.ts
