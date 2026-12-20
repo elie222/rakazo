@@ -163,12 +163,25 @@ async function breakdown(
     ${input.model ? Prisma.sql`AND u.model = ${input.model}` : Prisma.empty}
     ${input.botId ? Prisma.sql`AND u."botId" = ${input.botId}` : Prisma.empty}
   `;
+  // A thread's calls include those of its subagent runs, which name their parent run.
+  const threadJoins = input.threadId
+    ? Prisma.sql`
+        LEFT JOIN runs r_run
+          ON r_run.id = u."runId" AND r_run."spaceId" = ${inSpaces} AND r_run."userId" = ${userId}
+        LEFT JOIN runs r_parent
+          ON r_parent.id = u."parentRunId" AND r_parent."spaceId" = ${inSpaces} AND r_parent."userId" = ${userId}
+      `
+    : Prisma.empty;
+  const threadFilter = input.threadId
+    ? Prisma.sql`AND COALESCE(r_run."threadId", r_parent."threadId") = ${input.threadId}`
+    : Prisma.empty;
 
   let firstDay = lastDay;
   if (input.range === "all" && !windowDays) {
     const [first] = await prisma.$queryRaw<{ at: Date | null }[]>(Prisma.sql`
       SELECT MIN(u."createdAt") AS at FROM usage_records u
-      WHERE ${owned} AND u."createdAt" <= ${now}::timestamp(3) ${selection}
+      ${threadJoins}
+      WHERE ${owned} AND u."createdAt" <= ${now}::timestamp(3) ${selection} ${threadFilter}
     `);
     if (first?.at) firstDay = localDay(first.at);
   } else {
@@ -221,7 +234,8 @@ async function breakdown(
         -- as measured only where the row's total is; any other count was measured.
         BOOL_AND(COALESCE(u."cacheReadTokens" > 0 OR (u."cacheReadTokens" = 0 AND u."totalTokens" IS NOT NULL), false) OR ${isMedia}) AS "cachedComplete"
       FROM usage_records u
-      WHERE ${owned} AND u."createdAt" <= ${now}::timestamp(3) ${since}
+      ${threadJoins}
+      WHERE ${owned} AND u."createdAt" <= ${now}::timestamp(3) ${since} ${threadFilter}
       GROUP BY 1, 2, 3, 4, 5
     ), selected AS (
       SELECT * FROM calls u WHERE true ${selection}

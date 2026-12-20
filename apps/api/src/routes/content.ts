@@ -1,5 +1,4 @@
 import { planLimitsReader, readMemberPlanLimits } from "@rakazo/adapters";
-import type { UsageRecord } from "@rakazo/contracts";
 import {
   ACCOUNT_EXPORT_PAGE_PATH,
   ACCOUNT_IMPORT_PAGE_PATH,
@@ -11,6 +10,7 @@ import {
   IsolationError,
   knownFigures,
   LISTED_ARTIFACT,
+  listUsageRecords,
   MEDIA_OPERATION_KINDS,
   memberVisibleWhere,
   readUsageBreakdown,
@@ -154,41 +154,9 @@ export function contentRoutes(ctx: RouterContext) {
       }),
     },
     usage: {
-      list: authed.usage.list.handler(async ({ context }) => {
-        const rows = await deps.prisma.usageRecord.findMany({
-          where: {
-            spaceId: context.actor.spaceId,
-            userId: context.actor.userId,
-            fundingSource: "customer",
-          },
-          orderBy: { createdAt: "desc" },
-          take: 100,
-        });
-        return rows.map((row) => ({
-          id: row.id,
-          botId: row.botId,
-          runId: row.runId,
-          provider: row.provider,
-          model: row.model,
-          inputTokens: row.inputTokens,
-          outputTokens: row.outputTokens,
-          cacheReadTokens: row.cacheReadTokens,
-          cacheWriteTokens: row.cacheWriteTokens,
-          cacheWrite1hTokens: row.cacheWrite1hTokens,
-          reasoningTokens: row.reasoningTokens,
-          totalTokens: row.totalTokens,
-          costUsd: row.costUsd,
-          costSource: row.costSource,
-          pricingVersion: row.pricingVersion,
-          usageSource: row.usageSource,
-          callId: row.callId,
-          operationId: row.operationId,
-          operationKind: row.operationKind as UsageRecord["operationKind"],
-          parentRunId: row.parentRunId,
-          agentId: row.agentId,
-          createdAt: row.createdAt.toISOString(),
-        }));
-      }),
+      list: authed.usage.list.handler(({ context, input }) =>
+        listUsageRecords(deps.prisma, context.actor, input),
+      ),
       limits: authed.usage.limits.handler(({ context, input }) =>
         readMemberPlanLimits(
           deps.prisma,
