@@ -100,17 +100,29 @@ export function recordPiTelemetryContent(
 function redactContent(json: string, runSecrets: readonly string[]): string {
   // Tool text can itself contain JSON, even after decoding the outer span payload.
   const secrets = runSecrets.flatMap((secret) => [secret, JSON.stringify(secret).slice(1, -1)]);
-  const content: unknown = JSON.parse(json, (_key, value: unknown) => {
-    if (typeof value === "string") return redactSecrets(value, secrets);
+  function redactText(text: string): string {
+    // Tool results can wrap other JSON results. Decode each layer before matching,
+    // but keep matching literal and escaped secrets in ordinary or truncated text.
+    if (text.includes("\\") && /^\s*["{[]/.test(text)) {
+      try {
+        const nested: unknown = JSON.parse(text, revive);
+        text = JSON.stringify(nested);
+      } catch (error) {
+        if (!(error instanceof SyntaxError)) throw error;
+      }
+    }
+    return redactSecrets(text, secrets);
+  }
+
+  function revive(_key: string, value: unknown): unknown {
+    if (typeof value === "string") return redactText(value);
     if (typeof value === "number") {
       const text = String(value);
       const clean = redactSecrets(text, secrets);
       return clean === text ? value : clean;
     }
     if (!value || typeof value !== "object" || Array.isArray(value)) return value;
-    return Object.fromEntries(
-      Object.entries(value).map(([key, item]) => [redactSecrets(key, secrets), item]),
-    );
-  });
-  return JSON.stringify(content);
+    return Object.fromEntries(Object.entries(value).map(([key, item]) => [redactText(key), item]));
+  }
+  return JSON.stringify(JSON.parse(json, revive));
 }
