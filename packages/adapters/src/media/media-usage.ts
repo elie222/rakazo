@@ -2,7 +2,7 @@ import type { MediaGenerationProvider } from "@rakazo/adapter-kit";
 import { MEDIA_ALLOWANCE_CENTS } from "@rakazo/contracts";
 import type { PrismaClient } from "@rakazo/db";
 import { mediaAllowancePlan, mediaChargedMicros } from "@rakazo/db";
-import type { HeldImage } from "./media-queued.js";
+import type { HeldMedia } from "./media-queued.js";
 import { queuedMediaHolds } from "./media-queued.js";
 import type { MediaSourceDeps, ResolvedMediaSource } from "./media-sources.js";
 import { resolveRunMediaSources } from "./media-sources.js";
@@ -23,7 +23,7 @@ type MediaPrisma = Pick<
 export async function mediaBalance(
   prisma: MediaPrisma,
   organizationId: string,
-  heldBy?: HeldImage,
+  heldBy?: HeldMedia,
 ) {
   const plan = await mediaAllowancePlan(prisma, organizationId);
   if (!plan) return null;
@@ -36,7 +36,7 @@ export async function mediaBalance(
 /**
  * What a new hosted generation will charge the Space's organization, or why it cannot be
  * submitted. Nothing is charged where billing is off or the provider costs nothing. `heldBy`
- * checks again once the image's own price holds the balance, so images started together cannot
+ * checks again once the submission holds its price, so concurrent requests cannot
  * overspend.
  */
 export async function priceMediaGeneration(
@@ -44,7 +44,7 @@ export async function priceMediaGeneration(
   provider: MediaGenerationProvider,
   spaceId: string,
   kind: "image" | "video",
-  heldBy?: HeldImage,
+  heldBy?: HeldMedia,
   inputImages = 0,
   videoMicros = provider.prices.videoMicros,
 ): Promise<{ charge: MediaCharge | null } | { error: string }> {
@@ -78,7 +78,7 @@ export function hostedMediaPrice(
   if (source.record.kind !== "hosted") return undefined;
   return (
     kind: "image" | "video",
-    heldBy?: HeldImage,
+    heldBy?: HeldMedia,
     inputImages?: number,
     videoMicros?: number,
   ) =>

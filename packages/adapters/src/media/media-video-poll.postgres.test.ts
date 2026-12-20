@@ -490,7 +490,7 @@ describePostgres("background video delivery (PostgreSQL)", () => {
     expect((await queuedMediaHolds(prisma, h.user.id)).micros).toBe(0);
   });
 
-  it("counts only the image holds made before the one being checked", async () => {
+  it("orders submitting video and image holds together", async () => {
     const h = await setup();
     const hold = (slot: number, createdAt: Date) =>
       runAsSystem("test fixture", () =>
@@ -503,10 +503,10 @@ describePostgres("background video delivery (PostgreSQL)", () => {
             status: "media_submitting",
             createdAt,
             request: {
-              tool: "generate_image",
+              tool: slot === 1 ? "generate_image" : "generate_video",
               prompt: "a lighthouse",
               executionId: `image-${slot}`,
-              charge: { organizationId: h.user.id, micros: 40_000 },
+              charge: { organizationId: h.user.id, micros: slot === 1 ? 40_000 : 600_000 },
             },
             result: { provider: h.media.id },
           },
@@ -516,7 +516,8 @@ describePostgres("background video delivery (PostgreSQL)", () => {
     await hold(0, new Date(now - 2_000));
     const middle = await hold(1, new Date(now - 1_000));
     await hold(2, new Date(now));
-    expect((await queuedMediaHolds(prisma, h.user.id, middle)).micros).toBe(80_000);
+    expect((await queuedMediaHolds(prisma, h.user.id, middle)).micros).toBe(640_000);
+    expect((await queuedMediaHolds(prisma, h.user.id)).micros).toBe(1_240_000);
   });
 
   it("still delivers when the turn that asked was stopped or closed", async () => {

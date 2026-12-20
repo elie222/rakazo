@@ -474,24 +474,28 @@ describe("bot media tools", () => {
       data: { status: "media_pending" },
     });
   });
-  it("backs out an image whose hold leaves the balance short once images started together count", async () => {
-    const { options, provider, externalEffect } = setup();
-    const generate = vi.spyOn(provider, "generateImage");
-    const charge = { organizationId: "org", micros: 40_000 };
-    const price = vi.fn(async (_kind: string, heldBy?: unknown) =>
-      heldBy ? { error: "No balance left." } : { charge },
-    );
-    expect(await generateMediaFromTool({ ...options, price })).toEqual({
-      error: "No balance left.",
-    });
-    expect(price).toHaveBeenLastCalledWith(
-      "image",
-      expect.objectContaining({ id: "local-job" }),
-      0,
-    );
-    expect(externalEffect.delete).toHaveBeenCalledWith({ where: { id: "local-job" } });
-    expect(generate).not.toHaveBeenCalled();
-  });
+  it.each(["image", "video"] as const)(
+    "backs out a %s submission when the holds exceed the balance",
+    async (kind) => {
+      const { options, provider, externalEffect } = setup();
+      const generate = vi.spyOn(provider, kind === "video" ? "generateVideo" : "generateImage");
+      const charge = { organizationId: "org", micros: 40_000 };
+      const price = vi.fn(async (_kind: string, heldBy?: unknown) =>
+        heldBy ? { error: "No balance left." } : { charge },
+      );
+      expect(await generateMediaFromTool({ ...options, name: `generate_${kind}`, price })).toEqual({
+        error: "No balance left.",
+      });
+      expect(price).toHaveBeenLastCalledWith(
+        kind,
+        expect.objectContaining({ id: "local-job" }),
+        0,
+        undefined,
+      );
+      expect(externalEffect.delete).toHaveBeenCalledWith({ where: { id: "local-job" } });
+      expect(generate).not.toHaveBeenCalled();
+    },
+  );
   it("backs out an image whose second balance check fails", async () => {
     const { options, provider, externalEffect } = setup();
     const generate = vi.spyOn(provider, "generateImage");

@@ -16,7 +16,7 @@ import {
   validateGeneratedMedia,
   videoDurationSchema,
 } from "./media-generation-provider.js";
-import type { HeldImage } from "./media-queued.js";
+import type { HeldMedia } from "./media-queued.js";
 import type { MediaSourceRecord } from "./media-sources.js";
 import type { OwnKeyMediaSpend } from "./media-spend.js";
 import type { MediaCharge } from "./media-usage.js";
@@ -100,7 +100,7 @@ export async function generateMediaFromTool(options: {
   /** Prices a new submission, or refuses it; without one nothing is charged. */
   price?: (
     kind: "image" | "video",
-    heldBy?: HeldImage,
+    heldBy?: HeldMedia,
     inputImages?: number,
     videoMicros?: number,
   ) => Promise<{ charge: MediaCharge | null } | { error: string }>;
@@ -227,11 +227,11 @@ export async function generateMediaFromTool(options: {
         }
         if (!reservation)
           return { error: `Media generation limit reached (${limit} submissions per run).` };
-        if (!video && priced.charge && options.price) {
+        if (priced.charge && options.price) {
           const held = reservation;
           const release = () => prisma.externalEffect.delete({ where: { id: held.id } });
           const confirmed = await options
-            .price("image", held, images.length)
+            .price(video ? "video" : "image", held, images.length, videoMicros)
             .catch(async (error: unknown) => {
               await release();
               throw error;
