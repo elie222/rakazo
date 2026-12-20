@@ -1,5 +1,8 @@
+import { UnauthorizedError } from "@modelcontextprotocol/sdk/client/auth.js";
+import { SseError } from "@modelcontextprotocol/sdk/client/sse.js";
 import { StreamableHTTPError } from "@modelcontextprotocol/sdk/client/streamableHttp.js";
 import type { CallToolResult, Tool } from "@modelcontextprotocol/sdk/types.js";
+import { McpError } from "@modelcontextprotocol/sdk/types.js";
 import type {
   AdapterContext,
   ConnectorCall,
@@ -8,10 +11,10 @@ import type {
   ConnectorTool,
   SecretStore,
 } from "@rakazo/adapter-kit";
-import { mcpApprovalProvider } from "@rakazo/core";
+import { isRecord, mcpApprovalProvider } from "@rakazo/core";
 import type { McpServer, PrismaClient } from "@rakazo/db";
 import { usableMcpServerIn } from "@rakazo/db";
-import { getLogger } from "@rakazo/logging";
+import { bestEffort, getLogger } from "@rakazo/logging";
 import { sanitizedError } from "@rakazo/logging/monitoring";
 import { catalogToolPrefix } from "../approvals/approval-effect.js";
 import {
@@ -59,6 +62,7 @@ import type { McpSession } from "./mcp-transport.js";
 import type { McpOAuthBroker, OAuthMaterial } from "./oauth/mcp-oauth.js";
 import {
   expectedFailure,
+  isRejectedTokenError,
   keepsMcpSession,
   McpDiscoveryTimeoutError,
   McpSecretChangedError,
@@ -78,6 +82,22 @@ export {
   DEFAULT_MCP_STDIO_STARTUP_TIMEOUT_MS,
   type McpConnectorOptions,
 } from "./sessions/mcp-sessions.js";
+
+const TOOL_AUTH_FAILURE = "The server rejected the connection credentials.";
+
+// Some servers return the same credential rejection as text in a tool
+// error or as a JSON-RPC error instead of an HTTP challenge.
+const MISSING_CREDENTIAL = "Request is missing required authentication credential.";
+
+function toolAuthenticationFailed(result: CallToolResult) {
+  if (!result.isError) return false;
+  const error = result.structuredContent?.error ?? result.structuredContent;
+  return (
+    Boolean(result._meta?.["mcp/www_authenticate"]) ||
+    (isRecord(error) && (error.code === 401 || error.status === "UNAUTHENTICATED")) ||
+    result.content.some((block) => block.type === "text" && block.text.includes(MISSING_CREDENTIAL))
+  );
+}
 
 /** A probe's health plus, when the server answered, the tools it listed under their approval names. */
 export type McpServerProbe = McpServerHealthUpdate & {
@@ -354,7 +374,7 @@ export class McpConnector implements ConnectorProvider {
           this.discoveryBackoff.delete(key);
           this.unavailable.delete(key);
           // Only a listing the server answered says it is healthy; a cached one says nothing.
-          if (!listed.cached)
+          if (!listed.cached && server.healthMessage !== TOOL_AUTH_FAILURE)
             void this.sessions.recordHealth(
               assignment.server.id,
               { status: "ok", message: null, toolCount: listed.tools.length },
@@ -653,6 +673,21 @@ export class McpConnector implements ConnectorProvider {
       ...(material ? this.sessions.oauthSecrets(material) : []),
       ...launchSecrets,
     ];
+    const recordAuth = async (failed: boolean) => {
+      await this.sessions.recordHealth(
+        server.id,
+        failed
+          ? { status: "error", message: TOOL_AUTH_FAILURE }
+          : { status: "ok", toolCount: server.healthToolCount },
+        { revision: server.revision },
+      );
+      const events = this.options.events;
+      if (events?.publishSpaceChange)
+        await bestEffort(
+          "signal MCP connection change",
+          events.publishSpaceChange(context.spaceId, "capabilities"),
+        );
+    };
     try {
       return await this.sessions.withSession(server, context, async (session) => {
         used = session;
@@ -661,8 +696,12 @@ export class McpConnector implements ConnectorProvider {
         const entry = this.sessions.get(key);
         material = entry?.material;
         launchSecrets = entry?.launchSecrets ?? [];
+        const result = await invoke(session);
+        if (toolAuthenticationFailed(result)) await recordAuth(true);
+        else if (!result.isError && server.healthMessage === TOOL_AUTH_FAILURE)
+          await recordAuth(false);
         return {
-          result: await invoke(session),
+          result,
           binding: session,
           secrets: secrets(),
         };
@@ -672,6 +711,17 @@ export class McpConnector implements ConnectorProvider {
       // Drop broken connections. Leave a replacement session or an open session with a
       // cancellation or protocol error alone.
       const replaced = used !== undefined && this.sessions.get(key)?.session !== used;
+      if (
+        !replaced &&
+        !context.signal.aborted &&
+        (error instanceof UnauthorizedError ||
+          ((error instanceof StreamableHTTPError || error instanceof SseError) &&
+            error.code === 401) ||
+          (error instanceof McpError && error.message.includes(MISSING_CREDENTIAL)) ||
+          isRejectedTokenError(error) ||
+          needsMcpReauthorization(error))
+      )
+        await recordAuth(true);
       if (!replaced && !keepsMcpSession(used, error, context.signal))
         await this.sessions.evictOnFailure(key, error, context.signal);
       return { error: sanitizeConnectorError(error, secrets()) };
@@ -726,6 +776,9 @@ export class McpConnector implements ConnectorProvider {
     probe: Promise<McpServerProbe>,
   ): Promise<McpServerProbe> {
     const update = await probe;
+    // Listing tools is insufficient evidence that a rejected tool call will work.
+    if (update.status === "ok" && server.healthMessage === TOOL_AUTH_FAILURE)
+      return { ...update, status: "error", message: TOOL_AUTH_FAILURE };
     if (update.status === "unknown") {
       // Save marks stdio servers installing even when the package is already present.
       if (recordHealth && server.transport === "stdio")
