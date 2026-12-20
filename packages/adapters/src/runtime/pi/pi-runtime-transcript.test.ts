@@ -96,6 +96,7 @@ async function conversation(
     steps: Step[];
     delay?: number;
     instructions?: string;
+    speaker?: string;
     queuedBefore?: number;
     update?: "progress" | "approval";
   }>,
@@ -109,7 +110,10 @@ async function conversation(
   const bodies: Body[][] = [];
   const diagnostics: TurnDiagnostic[] = [];
   const history: AgentRunRequest["history"] = [];
-  for (const [turn, { ask, steps, delay, instructions, queuedBefore, update }] of turns.entries()) {
+  for (const [
+    turn,
+    { ask, steps, delay, instructions, speaker, queuedBefore, update },
+  ] of turns.entries()) {
     if (delay) vi.advanceTimersByTime(delay);
     const position =
       queuedBefore === undefined
@@ -120,6 +124,7 @@ async function conversation(
       id: `ask-${turn}`,
       role: "user",
       content: ask,
+      speaker,
     });
     const sent: Body[] = [];
     const runtime = new PiAgentRuntime({
@@ -139,6 +144,7 @@ async function conversation(
         threadId: "thread",
         runId: `run-${turn}`,
         sourceMessageId: `ask-${turn}`,
+        promptSpeaker: speaker,
         // Notes that change every turn ride on the prompt, as the app's current time does.
         prompt: `${ask}\n\n<current_time>\nTurn ${turn}\n</current_time>`,
         instructions: instructions ?? "Save notes when asked.",
@@ -256,27 +262,31 @@ describe("Pi turn transcript", () => {
     }
   });
 
-  it("sends the same requests for queued and sequential exchanges across history selection", async () => {
-    const turns = Array.from({ length: 16 }, (_, i) => ({
-      ask: `Save note ${i}`,
-      steps: i % 3 === 1 ? ["Noted."] : [[{ id: `toolu_${i}`, file: "a" }], "Saved."],
-      update: (["progress", "approval", undefined] as const)[i % 3],
-    }));
-    const sequential = await conversation(turns, 9500);
-    // Four requests arrive together. Each model call sees the replies that
-    // finished before it started, but the next replay reads chat arrival order.
-    const queued = await conversation(
-      turns.map((t, i) => ({
-        ...t,
-        queuedBefore: i % 4 ? i - (i % 4) : undefined,
-      })),
-      9500,
-    );
-    for (const [i, calls] of queued.bodies.entries()) {
-      if (i > 0) expect(queued.diagnostics[i]?.reason).toMatch(/^(matched|retained)$/);
-      expect(calls, `provider requests for turn ${i}`).toEqual(sequential.bodies[i]);
-    }
-  });
+  it.each([undefined, "Sam"])(
+    "sends identical queued and sequential requests with speaker %s",
+    async (speaker) => {
+      const turns = Array.from({ length: 16 }, (_, i) => ({
+        ask: `Save note ${i}`,
+        speaker,
+        steps: i % 3 === 1 ? ["Noted."] : [[{ id: `toolu_${i}`, file: "a" }], "Saved."],
+        update: (["progress", "approval", undefined] as const)[i % 3],
+      }));
+      const sequential = await conversation(turns, 9500);
+      // Four requests arrive together. Each model call sees the replies that
+      // finished before it started, but the next replay reads chat arrival order.
+      const queued = await conversation(
+        turns.map((t, i) => ({
+          ...t,
+          queuedBefore: i % 4 ? i - (i % 4) : undefined,
+        })),
+        9500,
+      );
+      for (const [i, calls] of queued.bodies.entries()) {
+        if (i > 0) expect(queued.diagnostics[i]?.reason).toMatch(/^(matched|retained)$/);
+        expect(calls, `provider requests for turn ${i}`).toEqual(sequential.bodies[i]);
+      }
+    },
+  );
 
   it("does not move queued input across unrelated messages", async () => {
     const { history } = await conversation([

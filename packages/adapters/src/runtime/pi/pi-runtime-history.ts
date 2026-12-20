@@ -375,7 +375,9 @@ function replayOrder(history: HistoryEntry[]) {
     const after = positions.get(prompt.afterReply);
     if (source === undefined || after === undefined || source >= after || after >= index) continue;
     const message = prior[source]!;
-    if (message.role !== "user" || message.speaker) continue;
+    // Shared spaces label even the sender's own prompt. Its stored ID identifies
+    // the input. A speaker label only disqualifies a reply from another bot.
+    if (message.role !== "user") continue;
     // Only cross saved replies and the updates belonging to each one.
     let boundary = after;
     while (boundary > source && records.get(prior[boundary]!)) {
