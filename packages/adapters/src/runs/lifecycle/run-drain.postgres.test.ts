@@ -206,7 +206,7 @@ describePostgres("a stopping process and the runs it is executing (PostgreSQL)",
    */
   function startProcess(
     workerId: string,
-    options: { drains: boolean; steps?: number; writeOnce?: boolean },
+    options: { drains: boolean; steps?: number; writeOnce?: boolean; textOnly?: boolean },
   ) {
     const steps = options.steps ?? 1;
     const stopping = new AbortController();
@@ -240,7 +240,7 @@ describePostgres("a stopping process and the runs it is executing (PostgreSQL)",
               { path: "notes.txt", content: "saved" },
               "drain-write",
             );
-        } else
+        } else if (!options.textOnly)
           await request.executeTool!("list_files", { path: "drain-fixture" }, "drain-computer-use");
         const resumedAt = request.turnCheckpoint
           ? (JSON.parse(request.turnCheckpoint) as TurnCheckpoint).messages.length
@@ -420,9 +420,10 @@ describePostgres("a stopping process and the runs it is executing (PostgreSQL)",
     expect(replacement.turnsOf(run.id)).toHaveLength(0);
   });
 
+  const savedTurns = (runId: string) =>
+    system.externalEffect.count({ where: { runId, kind: "runtime_checkpoint" } });
+
   describe("a turn of several steps", () => {
-    const savedTurns = (runId: string) =>
-      system.externalEffect.count({ where: { runId, kind: "runtime_checkpoint" } });
     const stepsOf = (on: ReturnType<typeof startProcess>, runId: string) =>
       on.turnsOf(runId).map((turn) => turn.step);
     /** The reply's steps, and the calls later turns replay from its tool history. */
@@ -633,14 +634,14 @@ describePostgres("a stopping process and the runs it is executing (PostgreSQL)",
       const entered = deferred<AbortSignal>();
       const release = deferred();
       const original = sandbox.exportWorkspace.bind(sandbox);
-      vi.spyOn(sandbox, "exportWorkspace").mockImplementationOnce(
-        async function* (computer, context) {
+      const exportSpy = vi
+        .spyOn(sandbox, "exportWorkspace")
+        .mockImplementationOnce(async function* (computer, context) {
           entered.resolve(context.signal);
           await release.promise;
           context.signal.throwIfAborted();
           yield* original(computer, context);
-        },
-      );
+        });
       await leaving.start();
       const turn = await runInFlight(leaving, run);
       turn.finish.resolve();
@@ -669,6 +670,18 @@ describePostgres("a stopping process and the runs it is executing (PostgreSQL)",
         expect(await attemptsOf(run.id)).toEqual([{ fence: 1, status: "interrupted" }]);
         expect((await runRow(run.id)).status).toBe("queued");
         expect(await repliesOf(run.id)).toBe(0);
+        const starts = vi.spyOn(sandbox, "provision");
+        const next = startProcess("next", { drains: false, textOnly: true });
+        await next.start();
+        (await runInFlight(next, run)).finish.resolve();
+        await wait(async () => expect((await runRow(run.id)).status).toBe("completed"));
+        expect(await repliesOf(run.id)).toBe(1);
+        expect(starts).not.toHaveBeenCalled();
+        expect(exportSpy).toHaveBeenCalledTimes(2);
+        expect(exportSpy.mock.calls[1]![0].providerRef).toBe(
+          exportSpy.mock.calls[0]![0].providerRef,
+        );
+        expect(await savedTurns(run.id)).toBe(0);
         return;
       }
       expect(await attemptsOf(run.id)).toEqual([{ fence: 1, status: "completed" }]);
