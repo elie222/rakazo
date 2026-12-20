@@ -1,12 +1,14 @@
 import { lstat } from "node:fs/promises";
-import type { WorkspaceExportLimits } from "@rakazo/adapter-kit";
+import type { ObjectStorage, WorkspaceExportLimits } from "@rakazo/adapter-kit";
 import type { DataKey } from "@rakazo/db";
-import { sealArtifact } from "@rakazo/db";
+import { ContentDecryptionError, openArtifact, sealArtifact } from "@rakazo/db";
+import { bestEffort, getLogger } from "@rakazo/logging";
 import { newRevision } from "./home.js";
-import { DEFAULT_HOME_ARCHIVE_LIMITS, packHome } from "./home-archive.js";
-import { compressHome } from "./home-blocks.js";
-import type { StoredHome } from "./home-records.js";
+import { ByteReader, DEFAULT_HOME_ARCHIVE_LIMITS, packHome } from "./home-archive.js";
+import { compressHome, decodeHome } from "./home-blocks.js";
+import type { AgentHomeRecords, StoredHome } from "./home-records.js";
 import { createHomeKey } from "./home-records.js";
+import { HomeSaveConflictError, homeVersionDay } from "./home-versions.js";
 
 export const HOMES_PREFIX = "homes/";
 
@@ -15,7 +17,7 @@ export function objectKey(storageId: string, revision: string) {
 }
 
 /** Bound into every sealed segment, so an object moved to another home or revision fails. */
-export function sealedId(storageId: string, revision: string) {
+function sealedId(storageId: string, revision: string) {
   return `home/${storageId}/${revision}`;
 }
 
@@ -65,4 +67,70 @@ export function sealedHome(
     ),
   );
   return { archive, object };
+}
+
+/** Decrypted archive bytes of one revision; any tampering fails authentication. */
+export function downloadHome(
+  storage: ObjectStorage,
+  stored: StoredHome,
+  revision: string,
+  signal?: AbortSignal,
+): AsyncIterable<Uint8Array> {
+  return decodeHome(
+    openArtifact(
+      async (keyId) => {
+        if (keyId !== stored.key.id)
+          throw new ContentDecryptionError("Stored home belongs to another home");
+        return stored.key;
+      },
+      sealedId(stored.storageId, revision),
+      storage.get(objectKey(stored.storageId, revision), signal),
+    ),
+    signal,
+  );
+}
+
+/** Only compare a completed remote export. A mounted home can still change as we read it. */
+export async function reuseCheckpoint(
+  records: AgentHomeRecords,
+  homeKey: string,
+  stored: StoredHome,
+  source: AsyncIterable<Buffer>,
+  previous: AsyncIterable<Uint8Array>,
+  signal?: AbortSignal,
+) {
+  // Pruning keeps the first revision of each UTC day. Give a new day its
+  // own recovery point without moving the date of an older one.
+  const history = await records.versions(homeKey);
+  const saved = history?.versions.find((v) => v.revision === stored.revision);
+  if (!saved || homeVersionDay(saved.savedAt) !== homeVersionDay(new Date())) return false;
+  const reader = new ByteReader(previous, signal);
+  const started = performance.now();
+  let compared = 0;
+  try {
+    for await (const chunk of source) {
+      const matches = await bestEffort("compare saved workspace", reader.matches(chunk));
+      signal?.throwIfAborted();
+      if (!matches) return false;
+      compared += chunk.length;
+    }
+    const complete = await bestEffort("verify saved workspace", reader.atEnd());
+    signal?.throwIfAborted();
+    if (!complete) return false;
+  } finally {
+    await reader.close();
+  }
+  const current = await records.cacheState(homeKey);
+  signal?.throwIfAborted();
+  if (
+    current?.storageId !== stored.storageId ||
+    current.storedRevision !== stored.revision ||
+    current.restoreId !== stored.restoreId
+  )
+    throw new HomeSaveConflictError();
+  getLogger().info("home.storage.reused", {
+    "home.archive.bytes": compared,
+    "home.verify.ms": Math.round(performance.now() - started),
+  });
+  return true;
 }
