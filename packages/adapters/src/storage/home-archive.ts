@@ -196,7 +196,7 @@ function skipVanished<T>(fallback: T) {
 }
 
 /** Opens a regular file and checks the opened object, not the name, is inside the home. */
-async function openContained(root: string, file: string): Promise<FileHandle | undefined> {
+export async function openContained(root: string, file: string): Promise<FileHandle | undefined> {
   const handle = await open(
     file,
     constants.O_RDONLY | (constants.O_NOFOLLOW ?? 0) | (constants.O_NONBLOCK ?? 0),
