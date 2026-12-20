@@ -1269,8 +1269,10 @@ msgstr "โมเดลอนุมัติการทำงานของร
 msgid "A product restock"
 msgstr "สินค้ากลับมามีในสต็อก"
 
+#: apps/mobile/app/page.tsx
 #: apps/mobile/lib/thread/send/thread-send.ts
 #: apps/web/src/pages/shell/composer/use-composer-actions.ts
+#: apps/web/src/pages/shell/composer/use-page-citations.ts
 msgid "A reply can quote up to {MAX_REPLY_QUOTES} passages."
 msgstr "การตอบกลับสามารถอ้างอิงข้อความได้สูงสุด {MAX_REPLY_QUOTES} ช่วง"
 
@@ -3828,9 +3830,9 @@ msgstr "ตรวจสอบส่วนนี้ด้วยตนเอง"
 msgid "Check with me before"
 msgstr "ถามฉันก่อนเมื่อ"
 
+#: apps/web/src/components/pages/OpenPage.tsx
 #: apps/web/src/components/pages/PageDrawing.tsx
 #: apps/web/src/components/pages/PageReviewHost.tsx
-#: apps/web/src/components/pages/PageViewHost.tsx
 #: apps/web/src/pages/PageAppPage.tsx
 msgid "Check your connection and try again."
 msgstr "ตรวจสอบการเชื่อมต่อ แล้วลองอีกครั้ง"
@@ -4021,8 +4023,10 @@ msgstr "บอทที่เลือก"
 msgid "CI result"
 msgstr "ผลลัพธ์ CI"
 
+#: apps/mobile/app/page.tsx
 #: apps/mobile/components/thread/message-row.tsx
 #: apps/mobile/components/thread/quote-sheet.tsx
+#: apps/web/src/lib/pages/pages.ts
 #: apps/web/src/pages/shell/chat/quote-selection-button.tsx
 msgid "Cite"
 msgstr "อ้างอิง"
@@ -4325,8 +4329,11 @@ msgstr "คำสั่ง"
 msgid "Command menu"
 msgstr "เมนูคำสั่ง"
 
+#: apps/mobile/app/page-review.tsx
+#: apps/mobile/app/page.tsx
 #: apps/mobile/lib/pages/page-review-comments.tsx
 #: apps/web/src/components/pages/PageReviewComments.tsx
+#: apps/web/src/lib/pages/pages.ts
 #: apps/web/src/pages/space/Board.tsx
 msgid "Comment"
 msgstr "ความคิดเห็น"
@@ -5151,7 +5158,7 @@ msgid "Could not change where this is available"
 msgstr "เปลี่ยนสเปซที่พร้อมใช้งานไม่สำเร็จ"
 
 #: apps/mobile/app/page-share.tsx
-#: apps/web/src/components/pages/PageViewHost.tsx
+#: apps/web/src/components/pages/OpenPage.tsx
 msgid "Could not change who can view this page. Try again."
 msgstr "เปลี่ยนผู้ที่ดูหน้านี้ได้ไม่สำเร็จ ลองอีกครั้ง"
 
@@ -6133,8 +6140,8 @@ msgstr "เปลี่ยนชื่อสเปซไม่สำเร็จ
 msgid "Could not rename the page."
 msgstr "เปลี่ยนชื่อหน้าไม่สำเร็จ"
 
+#: apps/web/src/components/pages/OpenPage.tsx
 #: apps/web/src/components/pages/PagesList.tsx
-#: apps/web/src/components/pages/PageViewHost.tsx
 msgid "Could not rename this page. Try again."
 msgstr "เปลี่ยนชื่อหน้านี้ไม่สำเร็จ ลองอีกครั้ง"
 
@@ -6668,7 +6675,7 @@ msgstr "อัปเดตการแจ้งเตือนไม่สำเ
 msgid "Could not update phone access"
 msgstr "อัปเดตสิทธิ์การเข้าถึงจากโทรศัพท์ไม่ได้"
 
-#: apps/web/src/components/pages/PageViewHost.tsx
+#: apps/web/src/components/pages/OpenPage.tsx
 #: apps/web/src/pages/space/Collections.tsx
 msgid "Could not update pin"
 msgstr "อัปเดตการปักหมุดไม่ได้"
@@ -8087,7 +8094,9 @@ msgstr "แก้ไขอวตาร"
 msgid "Edit budget"
 msgstr "แก้ไขงบประมาณ"
 
+#. placeholder {0}: q.text
 #. placeholder {0}: quote.text
+#: apps/mobile/app/page.tsx
 #: apps/mobile/components/thread/thread-composer-dock.tsx
 msgid "Edit citation: {0}"
 msgstr "แก้ไขการอ้างอิง: {0}"
@@ -9881,7 +9890,7 @@ msgstr "แอปนี้สามารถ:"
 msgid "It could not be opened. Try again from the sidebar."
 msgstr "เปิดไม่สำเร็จ ลองอีกครั้งจากแถบด้านข้าง"
 
-#: apps/web/src/components/pages/PageViewHost.tsx
+#: apps/web/src/components/pages/OpenPage.tsx
 #: apps/web/src/pages/PageAppPage.tsx
 msgid "It may have been deleted, or it belongs to someone else."
 msgstr "อาจถูกลบไปแล้ว หรือเป็นของผู้อื่น"
@@ -12543,6 +12552,7 @@ msgstr "เปิดคอมพิวเตอร์"
 msgid "Open computer settings"
 msgstr "เปิดการตั้งค่าคอมพิวเตอร์"
 
+#: apps/mobile/app/page.tsx
 #: apps/mobile/app/routine.tsx
 msgid "Open conversation"
 msgstr "เปิดบทสนทนา"
@@ -13258,7 +13268,7 @@ msgid "Pin message"
 msgstr "ปักหมุดข้อความ"
 
 #: apps/mobile/app/collections/index.tsx
-#: apps/web/src/components/pages/PageViewHost.tsx
+#: apps/web/src/components/pages/OpenPage.tsx
 #: apps/web/src/pages/space/Collections.tsx
 msgid "Pin to sidebar"
 msgstr "ปักหมุดในแถบด้านข้าง"
@@ -17698,10 +17708,10 @@ msgid "This page couldn't be shown."
 msgstr "ไม่สามารถแสดงหน้านี้ได้"
 
 #: apps/mobile/lib/pages/page-card.tsx
+#: apps/web/src/components/pages/OpenPage.tsx
 #: apps/web/src/components/pages/PageCard.tsx
 #: apps/web/src/components/pages/PageDrawing.tsx
 #: apps/web/src/components/pages/PageReviewHost.tsx
-#: apps/web/src/components/pages/PageViewHost.tsx
 #: apps/web/src/pages/PageAppPage.tsx
 msgid "This page couldn't load"
 msgstr "โหลดหน้านี้ไม่สำเร็จ"
@@ -17709,8 +17719,8 @@ msgstr "โหลดหน้านี้ไม่สำเร็จ"
 #: apps/mobile/app/page-review.tsx
 #: apps/mobile/app/page-share.tsx
 #: apps/mobile/app/page.tsx
+#: apps/web/src/components/pages/OpenPage.tsx
 #: apps/web/src/components/pages/PageReviewHost.tsx
-#: apps/web/src/components/pages/PageViewHost.tsx
 #: apps/web/src/pages/PageAppPage.tsx
 #: apps/web/src/pages/SharedPage.tsx
 msgid "This page isn't available"
@@ -18363,7 +18373,7 @@ msgid "Unpin"
 msgstr "ยกเลิกการปักหมุด"
 
 #: apps/mobile/app/collections/index.tsx
-#: apps/web/src/components/pages/PageViewHost.tsx
+#: apps/web/src/components/pages/OpenPage.tsx
 #: apps/web/src/pages/space/Collections.tsx
 msgid "Unpin from sidebar"
 msgstr "เลิกปักหมุดจากแถบด้านข้าง"
@@ -19558,8 +19568,8 @@ msgstr "ยังไม่มีการตัดเงินจากบัต
 
 #: apps/mobile/app/page-review.tsx
 #: apps/mobile/app/page.tsx
+#: apps/web/src/components/pages/OpenPage.tsx
 #: apps/web/src/components/pages/PageReviewHost.tsx
-#: apps/web/src/components/pages/PageViewHost.tsx
 #: apps/web/src/pages/PageAppPage.tsx
 msgid "Your changes aren't saved. Check your connection."
 msgstr "การเปลี่ยนแปลงของคุณยังไม่ได้บันทึก ตรวจสอบการเชื่อมต่อ"

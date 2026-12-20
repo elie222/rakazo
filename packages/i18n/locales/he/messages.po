@@ -1275,8 +1275,10 @@ msgstr "מודל מאשר פעולות שגרתיות ושואל אותך לגב
 msgid "A product restock"
 msgstr "חזרה של מוצר למלאי"
 
+#: apps/mobile/app/page.tsx
 #: apps/mobile/lib/thread/send/thread-send.ts
 #: apps/web/src/pages/shell/composer/use-composer-actions.ts
+#: apps/web/src/pages/shell/composer/use-page-citations.ts
 msgid "A reply can quote up to {MAX_REPLY_QUOTES} passages."
 msgstr "תגובה יכולה לצטט עד {MAX_REPLY_QUOTES} קטעים."
 
@@ -3834,9 +3836,9 @@ msgstr "יש לבדוק בעצמך"
 msgid "Check with me before"
 msgstr "לבדוק איתי לפני"
 
+#: apps/web/src/components/pages/OpenPage.tsx
 #: apps/web/src/components/pages/PageDrawing.tsx
 #: apps/web/src/components/pages/PageReviewHost.tsx
-#: apps/web/src/components/pages/PageViewHost.tsx
 #: apps/web/src/pages/PageAppPage.tsx
 msgid "Check your connection and try again."
 msgstr "בדקו את החיבור ונסו שוב."
@@ -4027,8 +4029,10 @@ msgstr "בוטים נבחרים"
 msgid "CI result"
 msgstr "תוצאת CI"
 
+#: apps/mobile/app/page.tsx
 #: apps/mobile/components/thread/message-row.tsx
 #: apps/mobile/components/thread/quote-sheet.tsx
+#: apps/web/src/lib/pages/pages.ts
 #: apps/web/src/pages/shell/chat/quote-selection-button.tsx
 msgid "Cite"
 msgstr "ציטוט"
@@ -4331,8 +4335,11 @@ msgstr "פקודה"
 msgid "Command menu"
 msgstr "תפריט פקודות"
 
+#: apps/mobile/app/page-review.tsx
+#: apps/mobile/app/page.tsx
 #: apps/mobile/lib/pages/page-review-comments.tsx
 #: apps/web/src/components/pages/PageReviewComments.tsx
+#: apps/web/src/lib/pages/pages.ts
 #: apps/web/src/pages/space/Board.tsx
 msgid "Comment"
 msgstr "תגובה"
@@ -5157,7 +5164,7 @@ msgid "Could not change where this is available"
 msgstr "לא ניתן לשנות איפה זה זמין"
 
 #: apps/mobile/app/page-share.tsx
-#: apps/web/src/components/pages/PageViewHost.tsx
+#: apps/web/src/components/pages/OpenPage.tsx
 msgid "Could not change who can view this page. Try again."
 msgstr "לא ניתן היה לשנות מי יכול לצפות בדף הזה. נסו שוב."
 
@@ -6139,8 +6146,8 @@ msgstr "לא ניתן לשנות את שם המרחב"
 msgid "Could not rename the page."
 msgstr "לא ניתן לשנות את שם הדף."
 
+#: apps/web/src/components/pages/OpenPage.tsx
 #: apps/web/src/components/pages/PagesList.tsx
-#: apps/web/src/components/pages/PageViewHost.tsx
 msgid "Could not rename this page. Try again."
 msgstr "לא ניתן היה לשנות את שם הדף. נסו שוב."
 
@@ -6674,7 +6681,7 @@ msgstr "לא ניתן לעדכן את ההתראות"
 msgid "Could not update phone access"
 msgstr "לא ניתן לעדכן את הגישה לטלפונים"
 
-#: apps/web/src/components/pages/PageViewHost.tsx
+#: apps/web/src/components/pages/OpenPage.tsx
 #: apps/web/src/pages/space/Collections.tsx
 msgid "Could not update pin"
 msgstr "לא ניתן לעדכן את ההצמדה"
@@ -8093,7 +8100,9 @@ msgstr "עריכת תמונת פרופיל"
 msgid "Edit budget"
 msgstr "עריכת תקציב"
 
+#. placeholder {0}: q.text
 #. placeholder {0}: quote.text
+#: apps/mobile/app/page.tsx
 #: apps/mobile/components/thread/thread-composer-dock.tsx
 msgid "Edit citation: {0}"
 msgstr "עריכת ציטוט: {0}"
@@ -9887,7 +9896,7 @@ msgstr "היא תוכל:"
 msgid "It could not be opened. Try again from the sidebar."
 msgstr "לא ניתן לפתוח אותו. כדאי לנסות שוב מהסרגל הצדדי."
 
-#: apps/web/src/components/pages/PageViewHost.tsx
+#: apps/web/src/components/pages/OpenPage.tsx
 #: apps/web/src/pages/PageAppPage.tsx
 msgid "It may have been deleted, or it belongs to someone else."
 msgstr "ייתכן שהוא נמחק או שהוא שייך למישהו אחר."
@@ -12549,6 +12558,7 @@ msgstr "פתיחת המחשב"
 msgid "Open computer settings"
 msgstr "פתיחת הגדרות המחשב"
 
+#: apps/mobile/app/page.tsx
 #: apps/mobile/app/routine.tsx
 msgid "Open conversation"
 msgstr "פתיחת השיחה"
@@ -13264,7 +13274,7 @@ msgid "Pin message"
 msgstr "הצמדת הודעה"
 
 #: apps/mobile/app/collections/index.tsx
-#: apps/web/src/components/pages/PageViewHost.tsx
+#: apps/web/src/components/pages/OpenPage.tsx
 #: apps/web/src/pages/space/Collections.tsx
 msgid "Pin to sidebar"
 msgstr "הצמדה לסרגל הצד"
@@ -17704,10 +17714,10 @@ msgid "This page couldn't be shown."
 msgstr "לא ניתן היה להציג את הדף הזה."
 
 #: apps/mobile/lib/pages/page-card.tsx
+#: apps/web/src/components/pages/OpenPage.tsx
 #: apps/web/src/components/pages/PageCard.tsx
 #: apps/web/src/components/pages/PageDrawing.tsx
 #: apps/web/src/components/pages/PageReviewHost.tsx
-#: apps/web/src/components/pages/PageViewHost.tsx
 #: apps/web/src/pages/PageAppPage.tsx
 msgid "This page couldn't load"
 msgstr "לא ניתן לטעון את הדף הזה"
@@ -17715,8 +17725,8 @@ msgstr "לא ניתן לטעון את הדף הזה"
 #: apps/mobile/app/page-review.tsx
 #: apps/mobile/app/page-share.tsx
 #: apps/mobile/app/page.tsx
+#: apps/web/src/components/pages/OpenPage.tsx
 #: apps/web/src/components/pages/PageReviewHost.tsx
-#: apps/web/src/components/pages/PageViewHost.tsx
 #: apps/web/src/pages/PageAppPage.tsx
 #: apps/web/src/pages/SharedPage.tsx
 msgid "This page isn't available"
@@ -18369,7 +18379,7 @@ msgid "Unpin"
 msgstr "ביטול הצמדה"
 
 #: apps/mobile/app/collections/index.tsx
-#: apps/web/src/components/pages/PageViewHost.tsx
+#: apps/web/src/components/pages/OpenPage.tsx
 #: apps/web/src/pages/space/Collections.tsx
 msgid "Unpin from sidebar"
 msgstr "ביטול הצמדה לסרגל הצד"
@@ -19564,8 +19574,8 @@ msgstr "הכרטיס שלך לא חויב"
 
 #: apps/mobile/app/page-review.tsx
 #: apps/mobile/app/page.tsx
+#: apps/web/src/components/pages/OpenPage.tsx
 #: apps/web/src/components/pages/PageReviewHost.tsx
-#: apps/web/src/components/pages/PageViewHost.tsx
 #: apps/web/src/pages/PageAppPage.tsx
 msgid "Your changes aren't saved. Check your connection."
 msgstr "השינויים לא נשמרו. בדקו את החיבור."
