@@ -1,8 +1,9 @@
 // @vitest-environment jsdom
 
-import { MOBILE_MCP_OAUTH_CALLBACK_URL } from "@rakazo/contracts";
+import { MCP_OAUTH_CLIENT_REQUIRED, MOBILE_MCP_OAUTH_CALLBACK_URL } from "@rakazo/contracts";
 import type { Deferred } from "@rakazo/core/test-async";
 import { deferred } from "@rakazo/core/test-async";
+import { router } from "expo-router";
 import type { ComponentProps, ReactNode } from "react";
 import { act } from "react";
 import type { Root } from "react-dom/client";
@@ -199,6 +200,26 @@ it("does not start sign-in until the card can identify its thread", async () => 
   await act(async () => button("Connect")!.click());
   expect(rpc).not.toHaveBeenCalled();
   await render({ block: oauthBlock });
+  expect(button("Connect")!.disabled).toBe(false);
+});
+
+it("offers the saved server's settings when sign-in needs an OAuth client", async () => {
+  rpc.mockRejectedValueOnce(
+    Object.assign(new Error("Registration unavailable"), { code: MCP_OAUTH_CLIENT_REQUIRED }),
+  );
+  await render({ block: oauthBlock });
+  await act(async () => button("Connect")!.click());
+  expect(alert).toHaveBeenCalledWith("Could not approve this server", "Needs an OAuth client ID", [
+    { text: "Cancel", style: "cancel" },
+    { text: "Open settings", onPress: expect.any(Function) },
+  ]);
+  expect(router.push).not.toHaveBeenCalled();
+  alert.mock.calls[0]![2][1].onPress();
+  expect(router.push).toHaveBeenCalledWith({
+    pathname: "/mcp-server",
+    params: { id: oauthBlock.serverId },
+  });
+  expect(rpc.mock.calls.map(([path]) => path)).toEqual(["mcp/oauth/begin"]);
   expect(button("Connect")!.disabled).toBe(false);
 });
 

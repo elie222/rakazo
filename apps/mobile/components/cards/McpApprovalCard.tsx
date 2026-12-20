@@ -1,8 +1,10 @@
 import { ph } from "@lingui/core/macro";
 import { useLingui } from "@lingui/react/macro";
 import type { MessageBlock } from "@rakazo/contracts";
-import { mcpAppLogo, mcpPresetLogo, mcpPresetSite } from "@rakazo/core";
+import { MCP_OAUTH_CLIENT_REQUIRED } from "@rakazo/contracts";
+import { errorCode, mcpAppLogo, mcpPresetLogo, mcpPresetSite } from "@rakazo/core";
 import { typeScale } from "@rakazo/ui-tokens";
+import { router } from "expo-router";
 import { useEffect, useRef, useState } from "react";
 import type { ViewProps } from "react-native";
 import { Alert, StyleSheet, Text, View } from "react-native";
@@ -69,11 +71,26 @@ export function McpApprovalCard({
       return "connected";
     },
     onSaved: setLocalStatus,
-    onFailed: (reason, action) =>
-      Alert.alert(
-        action === "approve" ? t`Could not approve this server` : t`Could not complete action`,
-        errorText(reason, t`Please try again.`),
-      ),
+    onFailed: (reason, action) => {
+      const title =
+        action === "approve" ? t`Could not approve this server` : t`Could not complete action`;
+      const message = errorText(reason, t`Please try again.`);
+      if (
+        action === "approve" &&
+        block.needsOAuth &&
+        errorCode(reason) === MCP_OAUTH_CLIENT_REQUIRED
+      ) {
+        Alert.alert(title, message, [
+          { text: t`Cancel`, style: "cancel" },
+          {
+            text: t`Open settings`,
+            onPress: () => router.push({ pathname: "/mcp-server", params: { id: block.serverId } }),
+          },
+        ]);
+      } else {
+        Alert.alert(title, message);
+      }
+    },
   });
   useEffect(() => {
     if (block.status === "connected" || block.status === "dismissed") return;
