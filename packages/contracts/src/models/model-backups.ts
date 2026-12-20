@@ -34,7 +34,7 @@ function labelAllocator(reserved: Set<string>, keyOf = visibleModelLabel) {
 }
 
 /** Number duplicate server headings once per connection, reserving real names first. */
-function distinctConnectionNames(
+export function distinctConnectionNames(
   entries: readonly (readonly [string, string])[],
   fixed: readonly string[] = [],
 ) {
