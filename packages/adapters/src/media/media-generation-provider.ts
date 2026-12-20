@@ -263,7 +263,7 @@ export class FalMediaGenerationProvider implements MediaGenerationProvider {
     }
     throw new MediaGenerationError("provider_failure");
   }
-  async quoteVideo(seconds: number) {
+  async quoteVideo(seconds = 4) {
     return seconds === 4 ? this.prices.videoMicros : undefined;
   }
   async generateVideo(

@@ -25,7 +25,7 @@ import {
 } from "../../../media/media-generation-provider.js";
 import type { ResolveHostname } from "../../../web/web-ssrf.js";
 import { readBodyCapped } from "../../../web/web-ssrf.js";
-import { openRouterMediaModels, VIDEO_SECONDS } from "./openrouter-media-models.js";
+import { openRouterMediaCatalog, VIDEO_SECONDS } from "./openrouter-media-models.js";
 
 const API = "https://openrouter.ai/api/v1";
 const REQUEST_TIMEOUT_MS = 30_000;
@@ -110,7 +110,7 @@ export class OpenRouterMediaGenerationProvider implements MediaGenerationProvide
     if (this.options.baseUrl) return true;
     const listed = await bestEffort(
       "read the image model catalog",
-      openRouterMediaModels("images", this.options.fetch),
+      openRouterMediaCatalog("images", this.options.fetch),
     );
     return listed?.find((entry) => entry.id === model)?.acceptsImages !== false;
   }
@@ -139,11 +139,11 @@ export class OpenRouterMediaGenerationProvider implements MediaGenerationProvide
       context,
     );
   }
-  async quoteVideo(seconds: number) {
-    if (seconds !== VIDEO_SECONDS && !this.options.baseUrl) {
+  async quoteVideo(seconds = VIDEO_SECONDS) {
+    if (!this.options.baseUrl) {
       const listed = await bestEffort(
         "read the video model catalog",
-        openRouterMediaModels("video", this.options.fetch),
+        openRouterMediaCatalog("video", this.options.fetch),
       );
       const model = listed?.find((entry) => entry.id === this.options.videoModel);
       if (model?.durations && !model.durations.includes(seconds)) return undefined;

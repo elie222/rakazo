@@ -89,7 +89,7 @@ describe("bot media tools", () => {
       .fn<typeof globalThis.fetch>()
       .mockResolvedValueOnce(
         Response.json({
-          data: [{ id: "lab/clip", name: "Clip", supported_durations: [4, 30, 60] }],
+          data: [{ id: "lab/clip", name: "Clip", supported_durations: [30, 60] }],
         }),
       )
       .mockResolvedValueOnce(Response.json({ id: "job", status: "pending" }));
@@ -99,7 +99,7 @@ describe("bot media tools", () => {
       fetch,
     });
     const price = vi.fn(async () => ({ charge: null }));
-    const submit = (durationSeconds: number) =>
+    const submit = (durationSeconds?: number) =>
       generateMediaFromTool({
         ...options,
         provider,
@@ -107,7 +107,8 @@ describe("bot media tools", () => {
         name: "generate_video",
         args: { prompt: "move", durationSeconds },
       });
-    for (const seconds of [0, 4.5, 31, 12]) expect(await submit(seconds)).toHaveProperty("error");
+    for (const seconds of [undefined, 0, 4, 4.5, 31, 12])
+      expect(await submit(seconds)).toHaveProperty("error");
     expect(externalEffect.create).not.toHaveBeenCalled();
     expect(await submit(60)).toMatchObject({ status: "queued" });
     expect(price).toHaveBeenCalledWith(

@@ -184,9 +184,12 @@ export async function generateMediaFromTool(options: {
         if (options.recoverOnly) return undefined;
         const input = mediaPromptSchema.safeParse(args);
         if (!input.success) return { error: "A prompt of 1–4000 characters is required." };
-        const videoMicros =
-          durationSeconds === undefined ? undefined : await provider.quoteVideo?.(durationSeconds);
-        if (durationSeconds !== undefined && videoMicros === undefined)
+        const videoMicros = video ? await provider.quoteVideo?.(durationSeconds) : undefined;
+        if (
+          video &&
+          (provider.quoteVideo || durationSeconds !== undefined) &&
+          videoMicros === undefined
+        )
           return { error: "The selected video model does not support that duration." };
         const priced = options.price
           ? await options.price(video ? "video" : "image", undefined, images.length, videoMicros)
