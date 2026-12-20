@@ -1,7 +1,9 @@
 import type { AdapterContext, ComputerRef, SandboxProvider } from "@rakazo/adapter-kit";
 import { deadlineSignal } from "@rakazo/core";
 import type { PrismaClient } from "@rakazo/db";
+import { readJsonColumn } from "@rakazo/db";
 import { getLogger } from "@rakazo/logging";
+import { z } from "zod";
 import { DISK_NOTE_INSTRUCTION } from "./computer-disk.prompt.js";
 import { sandboxKindCapabilities } from "./sandbox/sandbox-kind-capabilities.js";
 
@@ -129,4 +131,43 @@ export function diskNoteInstruction(disk: StoredDisk): string | undefined {
   const percent = diskUsedPercent(disk);
   if (percent === null || percent < DISK_NOTE_PERCENT) return undefined;
   return DISK_NOTE_INSTRUCTION;
+}
+
+const saveLimitSchema = z.object({
+  limit: z.enum(["files", "bytes"]),
+  selected: z
+    .object({ bytes: z.number().int().nonnegative(), files: z.number().int().nonnegative() })
+    .optional(),
+  maxBytes: z.number(),
+  maxFiles: z.number(),
+  generation: z.number(),
+  revision: z.string(),
+  savedAt: z.number().nullable(),
+  diskUsedBytes: z.number().nullable(),
+  attemptedAt: z.number(),
+  retryAt: z.number(),
+});
+
+/** An older refusal no longer describes a replacement or a later save of identical content. */
+export function currentSaveLimit(computer: {
+  id?: string;
+  homeSaveLimit?: unknown;
+  homeRevision: string;
+  homeRevisionAt?: Date | null;
+  screenGeneration?: number;
+}) {
+  if (!computer.id || !computer.homeSaveLimit) return;
+  const last = readJsonColumn(
+    saveLimitSchema.nullable(),
+    computer.homeSaveLimit,
+    { table: "computers", column: "homeSaveLimit", id: computer.id },
+    { fallback: null },
+  );
+  if (
+    last &&
+    last.generation === computer.screenGeneration &&
+    last.revision === computer.homeRevision &&
+    last.savedAt === (computer.homeRevisionAt?.getTime() ?? null)
+  )
+    return last;
 }

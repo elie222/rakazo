@@ -1,4 +1,5 @@
 import {
+  currentSaveLimit,
   DISK_WARNING_PERCENT,
   diskUsedPercent,
   holdsUserControl,
@@ -79,6 +80,9 @@ export function toComputerStatus(
     controlHolder: string;
     controlBotId?: string | null;
     homeRevision: string;
+    homeSaveLimit?: unknown;
+    homeRevisionAt?: Date | null;
+    screenGeneration?: number;
     providerRef?: string | null;
     maintenanceId?: string | null;
     diskUsedBytes?: bigint | null;
@@ -121,6 +125,7 @@ export function toComputerStatus(
               computer?.state === "error"
             ? computer.state
             : "stopped";
+  const limit = computer && currentSaveLimit(computer);
   const diskPercent = computer ? diskUsedPercent(computer) : null;
   const diskFull =
     diskPercent !== null &&
@@ -157,6 +162,16 @@ export function toComputerStatus(
     ...(forceRestartUnavailable ? { forceRestartUnavailable: true } : {}),
     terminalAvailable: capabilities.terminal,
     ...(capabilities.runsOnUserMachine ? { runsOnUserMachine: true } : {}),
+    ...(limit
+      ? {
+          backupLimit: {
+            unit: limit.limit,
+            maximum: limit.limit === "bytes" ? limit.maxBytes : limit.maxFiles,
+            selected: limit.selected?.[limit.limit],
+            lastSavedAt: computer?.homeRevisionAt?.toISOString(),
+          },
+        }
+      : {}),
     ...(diskFull ? { diskFullPercent: diskPercent } : {}),
   };
 }

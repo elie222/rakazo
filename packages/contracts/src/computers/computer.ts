@@ -88,6 +88,14 @@ export const ComputerStatusSchema = z.object({
   runsOnUserMachine: z.boolean().optional(),
   /** Set only while the user should see that the disk is nearly full. */
   diskFullPercent: z.number().int().min(0).max(100).optional(),
+  backupLimit: z
+    .object({
+      unit: z.enum(["bytes", "files"]),
+      maximum: z.number().int().nonnegative(),
+      selected: z.number().int().nonnegative().optional(),
+      lastSavedAt: IsoDate.optional(),
+    })
+    .optional(),
   /** True when other people share the Space, and with it this computer and its browser sign-ins. */
   shared: z.boolean().optional(),
   /** True when another person in the Space has control, so this viewer only watches. */

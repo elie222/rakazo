@@ -24,9 +24,8 @@ import type { ComputerMode } from "@rakazo/contracts";
 import { browserProfilePathForScreen } from "@rakazo/core/node/desktop-runtime";
 import { parseScreenLeaseId } from "@rakazo/core/node/screen-lease";
 import type { PrismaClient } from "@rakazo/db";
-import { assertLeaseHeld, LeaseHeldError, readJsonColumn, withLease } from "@rakazo/db";
+import { assertLeaseHeld, LeaseHeldError, withLease } from "@rakazo/db";
 import { bestEffort, getLogger } from "@rakazo/logging";
-import { z } from "zod";
 import { createStagingDirectory, LocalAgentHomeStore } from "../storage/home.js";
 import { DEFAULT_HOME_ARCHIVE_LIMITS, packHome } from "../storage/home-archive.js";
 import { HomeSaveConflictError, ObjectAgentHomeStore } from "../storage/home-object-store.js";
@@ -36,6 +35,7 @@ import {
   WORKSPACE_SAVE_LIMITS,
 } from "../storage/workspace-save-policy.js";
 import { stagingPeers, workspaceStaging, writeStagedChunk } from "../storage/workspace-staging.js";
+import { currentSaveLimit } from "./computer-disk.js";
 import {
   isSandboxDamagedError,
   isSandboxGoneError,
@@ -460,18 +460,6 @@ export async function deletedTeamBotFolders(
 }
 
 const SAVE_LIMIT_RETRY_MS = 30 * 60_000;
-const saveLimitSchema = z.object({
-  limit: z.enum(["files", "bytes"]),
-  maxBytes: z.number(),
-  maxFiles: z.number(),
-  generation: z.number(),
-  revision: z.string(),
-  savedAt: z.number().nullable(),
-  diskUsedBytes: z.number().nullable(),
-  attemptedAt: z.number(),
-  retryAt: z.number(),
-});
-
 export async function checkpointComputerWorkspace(
   home: AgentHomeStore,
   sandbox: SandboxProvider,
@@ -518,18 +506,10 @@ export async function checkpointComputerWorkspace(
   // Only background run checkpoints can wait. Sleep, replacement and explicit saves
   // always recheck the live workspace, even if the last export was over the limit.
   if (record?.opportunistic && before?.homeSaveLimit) {
-    const last = readJsonColumn(
-      saveLimitSchema.nullable(),
-      before.homeSaveLimit,
-      { table: "computers", column: "homeSaveLimit", id: record.computer.id },
-      { fallback: null },
-    );
+    const last = currentSaveLimit({ ...before, id: record.computer.id });
     const now = Date.now();
     if (
       last &&
-      last.generation === before.screenGeneration &&
-      last.revision === before.homeRevision &&
-      last.savedAt === (before.homeRevisionAt?.getTime() ?? null) &&
       last.maxBytes === saveLimits.maxBytes &&
       last.maxFiles === saveLimits.maxFiles &&
       (last.diskUsedBytes === null ||
