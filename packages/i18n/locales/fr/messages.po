@@ -984,6 +984,14 @@ msgstr "{schedule}, en pause jusqu'à ce que vous l'activiez"
 msgid "{seats, plural, one {# seat} other {# seats}}"
 msgstr "{seats, plural, one {# siège} other {# sièges}}"
 
+#: packages/i18n/src/computer-preview.ts
+msgid "{selected} files selected"
+msgstr "{selected} fichiers sélectionnés"
+
+#: packages/i18n/src/computer-preview.ts
+msgid "{selected} selected"
+msgstr "{selected} sélectionné(s)"
+
 #: apps/mobile/app/(settings)/team-conversation.tsx
 msgid "{sender} rollup hours"
 msgstr "{sender} heures de regroupement"
@@ -2897,6 +2905,22 @@ msgstr "Retour aux réunions"
 #: apps/web/src/pages/auth/Auth.tsx
 msgid "Back to sign in"
 msgstr "Retour à la connexion"
+
+#: packages/i18n/src/computer-preview.ts
+msgid "Backup skipped. Check for large files in the workspace."
+msgstr "Sauvegarde ignorée. Vérifiez la présence de fichiers volumineux dans l’espace de travail."
+
+#: packages/i18n/src/computer-preview.ts
+msgid "Backup skipped. Reduce the number of files in the workspace."
+msgstr "Sauvegarde ignorée. Réduisez le nombre de fichiers dans l’espace de travail."
+
+#: packages/i18n/src/computer-preview.ts
+msgid "Backup skipped. Reduce the workspace to {maximum} files or fewer."
+msgstr "Sauvegarde ignorée. Réduisez l’espace de travail à {maximum} fichiers maximum."
+
+#: packages/i18n/src/computer-preview.ts
+msgid "Backup skipped. Reduce the workspace to {maximum} or less."
+msgstr "Sauvegarde ignorée. Réduisez l’espace de travail à {maximum} maximum."
 
 #: apps/mobile/app/(settings)/organization/models.tsx
 #: apps/web/src/components/models/ProviderSettingsForm.tsx
@@ -5645,6 +5669,7 @@ msgstr "Impossible de charger les artefacts."
 
 #: apps/mobile/app/(settings)/billing.tsx
 #: apps/mobile/app/paywall.tsx
+#: apps/mobile/lib/billing/access-gate.tsx
 #: apps/web/src/pages/settings/BillingSettingsPanel.tsx
 msgid "Could not load billing"
 msgstr "Impossible de charger la facturation"
@@ -10176,6 +10201,10 @@ msgstr "Dernière vérification {checkedAt} : modifié"
 msgid "Last check {checkedAt}: no changes"
 msgstr "Dernière vérification {checkedAt} : aucun changement"
 
+#: packages/i18n/src/computer-preview.ts
+msgid "Last saved {date}"
+msgstr "Dernier enregistrement : {date}"
+
 #: packages/i18n/src/chat/working-label.ts
 msgid "Last step · Command"
 msgstr "Dernière étape · Commande"
@@ -10511,6 +10540,7 @@ msgstr "Chargement des fournisseurs vocaux…"
 #: apps/mobile/app/sign-in.tsx
 #: apps/mobile/components/integrations/integration-plugins.tsx
 #: apps/mobile/components/thread/thread-list-controls.tsx
+#: apps/mobile/lib/billing/access-gate.tsx
 #: apps/web/src/components/bot-templates/bot-templates-dialog.tsx
 #: apps/web/src/components/bot-templates/share-bot-template-dialog.tsx
 #: apps/web/src/components/credential-providers/ProviderLogins.tsx
@@ -18252,6 +18282,7 @@ msgstr "Sites de confiance"
 #: apps/mobile/components/routines/routine-run-history.tsx
 #: apps/mobile/components/thread/failed-send-bubble.tsx
 #: apps/mobile/components/ui/app-error-boundary.tsx
+#: apps/mobile/lib/billing/access-gate.tsx
 #: apps/mobile/lib/pages/page-load-failure.tsx
 #: apps/mobile/lib/pages/page-routine-action.tsx
 #: apps/web/src/components/credential-providers/ProviderLogins.tsx

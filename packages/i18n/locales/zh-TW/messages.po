@@ -985,6 +985,14 @@ msgstr "{schedule}，開啟前保持暫停"
 msgid "{seats, plural, one {# seat} other {# seats}}"
 msgstr "{seats, plural, one {# 個席位} other {# 個席位}}"
 
+#: packages/i18n/src/computer-preview.ts
+msgid "{selected} files selected"
+msgstr "已選取 {selected} 個檔案"
+
+#: packages/i18n/src/computer-preview.ts
+msgid "{selected} selected"
+msgstr "已選取 {selected} 項"
+
 #: apps/mobile/app/(settings)/team-conversation.tsx
 msgid "{sender} rollup hours"
 msgstr "{sender} 合併間隔（小時）"
@@ -2898,6 +2906,22 @@ msgstr "返回會議"
 #: apps/web/src/pages/auth/Auth.tsx
 msgid "Back to sign in"
 msgstr "返回登入"
+
+#: packages/i18n/src/computer-preview.ts
+msgid "Backup skipped. Check for large files in the workspace."
+msgstr "已略過備份。請檢查工作區中是否有大型檔案。"
+
+#: packages/i18n/src/computer-preview.ts
+msgid "Backup skipped. Reduce the number of files in the workspace."
+msgstr "已略過備份。請減少工作區中的檔案數量。"
+
+#: packages/i18n/src/computer-preview.ts
+msgid "Backup skipped. Reduce the workspace to {maximum} files or fewer."
+msgstr "已略過備份。請將工作區縮減至 {maximum} 個檔案以內。"
+
+#: packages/i18n/src/computer-preview.ts
+msgid "Backup skipped. Reduce the workspace to {maximum} or less."
+msgstr "已略過備份。請將工作區縮減至 {maximum} 以內。"
 
 #: apps/mobile/app/(settings)/organization/models.tsx
 #: apps/web/src/components/models/ProviderSettingsForm.tsx
@@ -5646,6 +5670,7 @@ msgstr "無法載入成品。"
 
 #: apps/mobile/app/(settings)/billing.tsx
 #: apps/mobile/app/paywall.tsx
+#: apps/mobile/lib/billing/access-gate.tsx
 #: apps/web/src/pages/settings/BillingSettingsPanel.tsx
 msgid "Could not load billing"
 msgstr "無法載入帳務資訊"
@@ -10177,6 +10202,10 @@ msgstr "上次檢查 {checkedAt}：有變更"
 msgid "Last check {checkedAt}: no changes"
 msgstr "上次檢查 {checkedAt}：無變更"
 
+#: packages/i18n/src/computer-preview.ts
+msgid "Last saved {date}"
+msgstr "上次儲存於 {date}"
+
 #: packages/i18n/src/chat/working-label.ts
 msgid "Last step · Command"
 msgstr "上一步 · 命令"
@@ -10512,6 +10541,7 @@ msgstr "正在載入語音供應商…"
 #: apps/mobile/app/sign-in.tsx
 #: apps/mobile/components/integrations/integration-plugins.tsx
 #: apps/mobile/components/thread/thread-list-controls.tsx
+#: apps/mobile/lib/billing/access-gate.tsx
 #: apps/web/src/components/bot-templates/bot-templates-dialog.tsx
 #: apps/web/src/components/bot-templates/share-bot-template-dialog.tsx
 #: apps/web/src/components/credential-providers/ProviderLogins.tsx
@@ -18253,6 +18283,7 @@ msgstr "受信任的網站"
 #: apps/mobile/components/routines/routine-run-history.tsx
 #: apps/mobile/components/thread/failed-send-bubble.tsx
 #: apps/mobile/components/ui/app-error-boundary.tsx
+#: apps/mobile/lib/billing/access-gate.tsx
 #: apps/mobile/lib/pages/page-load-failure.tsx
 #: apps/mobile/lib/pages/page-routine-action.tsx
 #: apps/web/src/components/credential-providers/ProviderLogins.tsx

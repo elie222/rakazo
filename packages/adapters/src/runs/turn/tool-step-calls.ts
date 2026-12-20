@@ -180,6 +180,7 @@ export function keepToolStepResult(
   secrets: string[],
 ): void {
   const call = reply.toolStepCalls.get(completion.executionId);
+  if (call?.viaCodeMode) return;
   if (!call) {
     // A fast call can finish before its own call event is handled; that handler keeps it then.
     reply.earlyCompletions ??= new Map();

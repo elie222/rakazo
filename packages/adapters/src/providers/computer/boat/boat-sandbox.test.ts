@@ -3153,6 +3153,43 @@ describe("BoatSandboxProvider", () => {
     expect(archivesLeft(api, computer)).toEqual([]);
   });
 
+  it("shares spare capacity across batches when a file grows after listing", async () => {
+    const mib = 1024 ** 2;
+    const token = `1:${mib}:${"a".repeat(64)}`;
+    const run = FakeBoatApi.prototype.command;
+    vi.spyOn(FakeBoatApi.prototype, "command").mockImplementation(async function (
+      this: FakeBoatApi,
+      request,
+    ) {
+      const command = request.commandRequest.command;
+      if (!command.includes("archive=")) return run.call(this, request);
+      const index = command.match(/archive\.part\.(\d+)/)?.[1];
+      if (!index)
+        return {
+          ok: true,
+          type: "command.finished",
+          success: false,
+          exitCode: 87,
+          stdout: `RKZPARTS 1000000 ${token} ${token} END`,
+          stderr: "",
+          timedOut: false,
+        };
+      files.delete("/home/user/rakazo-home/0");
+      files.delete("/home/user/rakazo-home/1");
+      files.set(`/home/user/rakazo-home/${index}`, {
+        content: Buffer.alloc(index === "0" ? mib : 3 * mib),
+        executable: false,
+      });
+      return run.call(this, request);
+    });
+    const { api, provider, computer } = await boat();
+    const files = api.files(computer.id);
+    const read = (maxBytes: number) =>
+      readExport(provider.exportWorkspace(computer, context, { maxBytes, maxFiles: 2 }));
+    expect((await read(4 * mib)).map((file) => file.content.length)).toEqual([mib, 3 * mib]);
+    await expect(read(2 * mib)).rejects.toMatchObject({ limit: "bytes" });
+  });
+
   it("refuses a workspace over the save limits from its listing, before archiving it", async () => {
     const createDownloadUrl = vi.spyOn(FakeBoatApi.prototype, "createDownloadUrl");
     const { api, provider, computer } = await boat();

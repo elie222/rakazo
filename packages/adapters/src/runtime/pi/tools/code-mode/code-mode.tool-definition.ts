@@ -16,7 +16,7 @@ export const routineCodeModeTool: ConnectorTool = {
   ...codeModeTool,
   description:
     codeModeTool.description +
-    " On your first tool call set save=true to repeat a self-contained script automatically before future scheduled turns. Fetch fresh data. Never save one-time actions, secrets or hardcoded dates. A saved script result means its actions already ran.",
+    " To save, set save=true on your first tool call, before any exploration. Scheduled replays fetch fresh data. Never save secrets, fixed dates or one-time actions. Do not repeat saved actions. For requested silence after successful checks with nothing to report, return await tools.finishQuietly({}).",
   inputSchema: {
     ...codeModeTool.inputSchema,
     properties: {
@@ -30,6 +30,7 @@ export const savedScriptFailure =
   "Saved script stopped. Some actions may have completed. Check their status before retrying.";
 
 export const codeModeErrors = {
+  quietFailed: "Cannot finish quietly. Verify the checks before reporting.",
   invalidRequest: "Invalid code mode request.",
   outputTooLarge: "Code mode output too large.",
   toolLimit: "Code mode tool limit reached.",

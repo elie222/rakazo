@@ -436,6 +436,8 @@ export type AgentRuntimeEvent =
       executionId: string;
       /** The model reached this deferred built-in through use_tool. */
       viaUseTool?: boolean;
+      /** Recorded for activity and approvals, never replayed as a direct call. */
+      viaCodeMode?: boolean;
       /** Which model response made the call; calls from one response share it. */
       response?: number;
     }

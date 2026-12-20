@@ -24,6 +24,8 @@ import { LocalAgentHomeStore } from "../../../storage/home.js";
 import { packHome } from "../../../storage/home-archive.js";
 import { readWorkspaceArchive } from "../../../storage/workspace-archive.js";
 import { filterExport } from "./boat-export.js";
+import { PARTS_READY, parseParts } from "./boat-export-parts.js";
+import { archivePartCommand } from "./boat-files.js";
 import { inventoryCommand, restoreCommand, uploadRestore } from "./boat-restore.js";
 import { archiveBoatWorkspaceCommand } from "./boat-sandbox.js";
 import { FakeBoatApi, fakeBoatProvider } from "./boat-sandbox.test-support.js";
@@ -81,6 +83,17 @@ async function read(archive: string): Promise<[string, string, boolean][]> {
   return files.sort(([a], [b]) => a.localeCompare(b));
 }
 
+it("rejects truncated or over-budget multi-part inventories before downloading", () => {
+  const part = `1:3:${"a".repeat(64)}`;
+  const limits = { maxFiles: 2, maxBytes: 6 };
+  for (const report of [
+    `${part} ${part} END`,
+    `RKZPARTS 5 ${part} ${part}`,
+    `RKZPARTS 5 ${part} ${part} ${part} END`,
+  ])
+    expect(() => parseParts(report, limits)).toThrow();
+});
+
 describe.skipIf(!gnuTools)("Boat workspace archive script", () => {
   it("archives regular files, hard links as copies, and no caches or links", async () => {
     const { dir, home, put, archive } = await workspace();
@@ -135,10 +148,41 @@ describe.skipIf(!gnuTools)("Boat workspace archive script", () => {
     );
   });
 
+  it("stages one archive at a time on a tight disk and rejects a changed list", async () => {
+    const { dir, put, home, archive } = await workspace();
+    await writeFile(path.join(dir, "df"), "#!/bin/sh\necho 5\n", { mode: 0o755 });
+    await put("a\nfile", "one");
+    await put("b", "two");
+    const limits = { maxFiles: 2, maxBytes: 6 };
+    const result = archiveScript(home, archive, { limits, tarWrapper: dir });
+    expect(result.status).toBe(PARTS_READY);
+    const { parts } = parseParts(result.stdout, limits);
+    expect(parts).toHaveLength(2);
+    const run = (i: number) =>
+      spawnSync("bash", ["-c", archivePartCommand(archive, i, parts[i]!.digest, home)]);
+    expect(run(0).status).toBe(0);
+    const first = await read(archive);
+    expect(first).toHaveLength(1);
+    await writeFile(`${archive}.part.1`, "./replacement\0");
+    expect(run(1).status).not.toBe(0);
+  });
+
   it("archives an empty workspace", async () => {
     const { home, archive } = await workspace();
     expect(archiveScript(home, archive).status).toBe(0);
     expect(await read(archive)).toEqual([]);
+  });
+
+  it("rejects a fatal tar exit when the disk could not record diagnostics", async () => {
+    const { dir, home, put, archive } = await workspace();
+    await put("notes", "abc");
+    await writeFile(path.join(dir, "tar"), "#!/bin/sh\nexit 2\n", { mode: 0o755 });
+    const result = archiveScript(home, archive, {
+      tarWrapper: dir,
+      limits: { maxFiles: 1, maxBytes: 3 },
+    });
+    expect(result.status).toBe(2);
+    expect(result.stderr).toMatch(/^RKZSPACE \d+ 3$/m);
   });
 
   it("keeps the rest of the workspace when a file vanishes before tar reads it", async () => {

@@ -33,6 +33,7 @@ import {
   MAX_CONTINUATION_OVERLAP,
   MAX_SELF_RECOVERIES_PER_RUN,
 } from "./pi-runtime-fallback.js";
+import { isHistoryReply } from "./pi-runtime-history.js";
 import { modelTargetKey, sameModelTarget } from "./pi-runtime-models.js";
 import type { PiSessionHandle } from "./pi-session.js";
 import type { agentToolDefinitions, ToolHost } from "./tools/pi-runtime-tools.js";
@@ -325,7 +326,9 @@ export function createTurnOutput(host: ToolHost, quotaContinuation?: { text: str
     // errorMessage set. Treat that as a soft stop so the turn still ends
     // with a durable assistant message instead of a failed run.
     let budgetExceeded = host.toolCallBudget.exceeded || options.ignoredWrapUp;
-    const terminalMessage = agent.state.messages.at(-1);
+    // A saved script can finish before this turn appends any messages.
+    const last = agent.state.messages.at(-1);
+    const terminalMessage = isHistoryReply(last) ? undefined : last;
     // pi-agent-core records provider failures as an empty assistant message and
     // still resolves the run; state.errorMessage misses length stops and failures
     // that never landed on state.
@@ -438,8 +441,7 @@ export function createTurnOutput(host: ToolHost, quotaContinuation?: { text: str
       }
     } else if (!streamed.trim() && !host.pausePending) {
       streamed = "";
-      const lastMessage = agent.state.messages.at(-1);
-      const fallback = lastMessage?.role === "assistant" ? assistantText(lastMessage) : "";
+      const fallback = terminalMessage?.role === "assistant" ? assistantText(terminalMessage) : "";
       if (fallback.trim()) {
         queue.push({ type: "text", text: fallback });
         streamed = fallback;

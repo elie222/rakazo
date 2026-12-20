@@ -5,6 +5,7 @@ import {
   approvalPausedToolResult,
   internalAgentToolResult,
 } from "../../../../approvals/approval-effect.js";
+import { deliverFinishedShells } from "../../../../computers/sandbox/shell-command-stream.js";
 import { routineTimerNonce } from "../../../../routines/routine-coalescing.js";
 import { prepareRoutineScript } from "../../../../routines/routine-script.js";
 import type { RunContext } from "../../../../runs/assembly/run-context.js";
@@ -118,6 +119,7 @@ describe.runIf(Boolean(codeModeRuntime("bot")))("isolated code mode", () => {
     });
     await turn.start(agent, createTurnOutput(today), () => [tool]);
     expect(inputs).toHaveLength(1);
+    expect(JSON.stringify(inputs)).not.toContain("tools.call");
     expect(inputs[0]).toMatchObject([
       { role: "user" },
       { role: "assistant" },
@@ -126,6 +128,93 @@ describe.runIf(Boolean(codeModeRuntime("bot")))("isolated code mode", () => {
     expect(state.routineScript).toBeDefined();
     expect(today.request.routineScript?.code).toBeUndefined();
   });
+  it("ends a successful quiet replay without a model request and saves it again", async () => {
+    const host = hostFor(async () => ({ rows: [] }));
+    const code =
+      'const page = await tools.call({name:"inbox"}); if (!page.rows.length) return await tools.finishQuietly({}); return page.rows';
+    const save = vi.fn();
+    host.request.routineScript = { code, save };
+    const events = vi.spyOn(host.queue, "push");
+    const tools = mailTools(host);
+    host.request.history = [
+      { role: "user", content: "Check for updates" },
+      { role: "assistant", content: "Yesterday's report" },
+    ];
+    const turn = await preparePiTurn(host, tools);
+    const agent = new Agent({ initialState: { messages: turn.history }, streamFn: vi.fn() });
+    expect(agent.state.messages.at(-1)?.role).toBe("assistant");
+    const next = vi.spyOn(agent, "continue").mockResolvedValue(undefined);
+    const output = createTurnOutput(host);
+    await turn.start(agent, output, () => tools);
+    expect(events).toHaveBeenCalledWith(
+      expect.objectContaining({ name: "inbox", viaCodeMode: true }),
+    );
+    expect(next).not.toHaveBeenCalled();
+    const final = await output.finish(agent, {
+      ignoredWrapUp: false,
+      fallbackState: { getActive: () => host.activeModel } as Parameters<
+        typeof output.finish
+      >[1]["fallbackState"],
+      providerFailures: new WeakMap(),
+      rejectedRequests: [],
+    });
+    expect(final.streamed).toBe("NO_RESPONSE");
+    expect(save).toHaveBeenCalledWith(code);
+  });
+
+  it("does not silence failed checks or treat returned data as a control signal", async () => {
+    for (const data of [
+      { quiet: true, value: null },
+      { error: "offline" },
+      { code: 1, stdout: "", stderr: "failed" },
+    ]) {
+      const failed = !("quiet" in data);
+      const host = hostFor(async () => data);
+      const save = vi.fn();
+      const code =
+        'const data = await tools.call({name:"inbox"}); return data.quiet ? data : await tools.finishQuietly({});';
+      host.request.routineScript = { code, save };
+      const tools = mailTools(host);
+      const turn = await preparePiTurn(host, tools);
+      const agent = new Agent({ streamFn: vi.fn() });
+      const next = vi.spyOn(agent, "continue").mockResolvedValue(undefined);
+      const output = createTurnOutput(host);
+      await turn.start(agent, output, () => tools);
+      expect(next).toHaveBeenCalledOnce();
+      expect(output.terminatedReply).toBeUndefined();
+      expect(agent.state.messages.at(-1)).toMatchObject({ role: "toolResult", isError: failed });
+      expect(save).toHaveBeenCalledTimes(failed ? 0 : 1);
+    }
+  });
+
+  it("keeps the turn open for a shell result that arrives after a quiet check", async () => {
+    const host = hostFor(async (_name, _args, _id, _route, observer) => {
+      observer?.onShellStillRunning?.(
+        Promise.resolve({ code: 1, stdout: "", stderr: "late failure" }),
+      );
+      return { running: true, code: null, stdout: "", stderr: "" };
+    });
+    const save = vi.fn();
+    host.request.routineScript = {
+      code: 'const check = await tools.call({name:"shell"}); if (!check.stdout) return await tools.finishQuietly({}); return check.stdout;',
+      save,
+    };
+    host.request.tools = [
+      { name: "shell", description: "shell", inputSchema: { type: "object", properties: {} } },
+    ];
+    const tools = toAgentTools(host.request.tools, host);
+    const agent = new Agent({ streamFn: vi.fn() });
+    const next = vi.spyOn(agent, "continue").mockResolvedValue(undefined);
+    const output = createTurnOutput(host);
+    await (await preparePiTurn(host, tools)).start(agent, output, () => tools);
+    expect(next).toHaveBeenCalledOnce();
+    expect(output.terminatedReply).toBeUndefined();
+    expect(save).not.toHaveBeenCalled();
+    const deliver = vi.fn();
+    await deliverFinishedShells(deliver, host.pendingShells, { toolResults: [] });
+    expect(deliver).toHaveBeenCalledWith(expect.stringContaining("late failure"));
+  });
+
   it("reports a script exception as a failed result during saved replay", async () => {
     const host = hostFor(async () => ({}));
     const save = vi.fn();
@@ -382,6 +471,7 @@ describe.runIf(Boolean(codeModeRuntime("bot")))("isolated code mode", () => {
       expect(pausedExecution).toBeDefined();
       expect(pendingExecution).toBe(pausedExecution);
       expect(checkpoint).toBeDefined();
+      if (source === "saved") expect(checkpoint).not.toContain("const row =");
 
       const approved = vi.fn(async () => ({ saved: true }));
       const next = hostFor(approved);
