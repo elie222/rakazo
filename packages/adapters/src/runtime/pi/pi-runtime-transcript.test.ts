@@ -464,9 +464,11 @@ describe("stored turn safety", () => {
     expect(historyReplaysOutsideContent(history)).toBe(true);
   });
 
-  it("keeps prompt notes and tool steps on their own sides of an intervening message", () => {
+  it("preserves a plain prompt across progress without expanding interrupted tool results", () => {
+    const recorded = JSON.parse(turn("fetch_page", "Page text"));
     const transcript = JSON.stringify({
-      ...JSON.parse(turn("fetch_page", "Page text")),
+      ...recorded,
+      messages: [recorded.messages[0], recorded.messages.at(-1)],
       prompt: { at: 0, id: "ask" },
     });
     const history: AgentRunRequest["history"] = [
@@ -481,10 +483,14 @@ describe("stored turn safety", () => {
       { role: "user", content: "Check it." },
       { role: "assistant", content: [{ text: "Working." }] },
       { role: "user", content: expect.stringContaining("Update.") },
-      { role: "assistant", content: [{ type: "toolCall" }] },
-      { role: "toolResult", content: [{ text: "Page text" }] },
       { role: "assistant", content: [{ text: "Done." }] },
     ]);
+    const interrupted = JSON.stringify({ ...recorded, prompt: { at: 0, id: "ask" } });
+    expect(
+      JSON.stringify(
+        replay([...history.slice(0, -1), { ...history[3]!, transcript: interrupted }]),
+      ),
+    ).not.toContain("Page text");
     expect(Reflect.get(replay(history.slice(1)).at(-1)!, turnCacheMiss)).toBe("history-gap");
   });
 

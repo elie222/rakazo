@@ -340,8 +340,8 @@ function storedTurns(
       )
     ) {
       // A progress update or system note can land between the prompt and reply.
-      // Only a single-source turn has an unambiguous split. Never move steering
-      // across other messages or separate a tool call from its result.
+      // Only split a plain reply. Moving tool results past an intervening message
+      // would rewrite the cached prefix and could replay much more than the reply.
       const prompt = turn.prompt;
       const source = prompt && positions.get(prompt.id);
       if (
@@ -354,7 +354,8 @@ function storedTurns(
         turn.represents[0] !== prompt.id ||
         turn.messages[prompt.at]?.role !== "user" ||
         !turn.messages.slice(0, prompt.at).every((message) => message.role === "user") ||
-        turn.messages[prompt.at + 1]?.role !== "assistant"
+        prompt.at !== turn.messages.length - 2 ||
+        calls.length > 0
       ) {
         misses.set(index, "history-gap");
         continue;
