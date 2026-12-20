@@ -19,6 +19,13 @@ its connection.
 
 Introduced in #2703.
 
+## `expo-audio@58.0.12.patch`
+
+On iOS, switching to playback with mixing enabled preserves the previous
+call’s voice chat mode. Reset that mode when entering playback and keep the
+requested options. Drop once expo-audio restores default mode itself. Verify
+by switching from voice chat to mixed playback and checking the session mode.
+
 ## `expo-speech@58.0.4.patch`
 
 Mobile speech: `Speech.speak` started the native call and dropped its promise,
