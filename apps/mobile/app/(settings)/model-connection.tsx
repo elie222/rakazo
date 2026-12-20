@@ -814,17 +814,21 @@ export default function ModelConnection() {
               </>
             ) : null}
             {!credential && acceptsKey && modelsForProvider.length ? (
-              <MenuPicker
-                label={t`Model`}
-                choices={modelsForProvider.map((entry) => ({ key: entry.id, label: entry.label }))}
-                value={modelId}
-                onChange={(id) => {
-                  setModelId(id);
-                  setThinkingLevel(null);
-                }}
-                disabled={busy}
-                plain
-              />
+              <SettingsGroup>
+                <MenuPicker
+                  label={t`Model`}
+                  choices={modelsForProvider.map((entry) => ({
+                    key: entry.id,
+                    label: entry.label,
+                  }))}
+                  value={modelId}
+                  onChange={(id) => {
+                    setModelId(id);
+                    setThinkingLevel(null);
+                  }}
+                  disabled={busy}
+                />
+              </SettingsGroup>
             ) : null}
             {selected.dataRetentionControl ? (
               <SettingsGroup>

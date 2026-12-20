@@ -30,6 +30,7 @@ import { SheetCloseButton } from "../components/native/sheet-close-button";
 import { errorText } from "../lib/api/user-error";
 import { mobileTokens } from "../lib/appearance/appearance";
 import { openMobileArtifact } from "../lib/artifacts/artifact-open";
+import { useFloatingHeaderInset } from "../lib/layout/floating-header";
 import { useSideInsets } from "../lib/layout/side-insets";
 import { isInlineImageBlock } from "../lib/messages/inline-image";
 import { native, useResolvedAppearance, useThemedStyles } from "../lib/native/native";
@@ -44,6 +45,7 @@ export default function PeerChat() {
   useChatOnScreen();
   const router = useRouter();
   const close = () => router.back();
+  const headerInset = useFloatingHeaderInset();
   const sideInsets = useSideInsets();
   const { t } = useLingui();
   const styles = useThemedStyles(createStyles);
@@ -155,8 +157,8 @@ export default function PeerChat() {
           userScrolled.current = true;
         }}
         style={styles.screen}
-        contentContainerStyle={styles.content}
-        contentInsetAdjustmentBehavior="automatic"
+        contentContainerStyle={[styles.content, { paddingTop: headerInset + 16 }]}
+        contentInsetAdjustmentBehavior="never"
       >
         {state.kind === "loading" ? (
           <View style={styles.center}>

@@ -45,8 +45,7 @@ name: Organizations
 - takeScreenshot: 04-organization-paywall-menu
 - tapOn: "Personal"
 - extendedWaitUntil:
-    visible:
-      id: "home-search-button"
+    visible: "Search|.*Researcher.*"
     timeout: 20000
 - waitForAnimationToEnd:
     timeout: 3000

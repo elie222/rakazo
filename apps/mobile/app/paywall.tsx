@@ -250,7 +250,7 @@ export default function Paywall() {
                 ]
               : []),
             { id: "sign-out", title: t`Sign out` },
-            { id: "delete", title: t`Delete account` },
+            { id: "delete", title: t`Delete account`, attributes: { destructive: true } },
           ]}
           onPressAction={({ nativeEvent }) => {
             if (pending || deletion.pending) return;

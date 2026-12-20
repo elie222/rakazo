@@ -142,7 +142,12 @@ function nativeMarkdownStyle(
       borderWidth: 1,
       borderRadius: 0,
     },
-    taskList: { checkedColor: palette.foreground, borderColor: palette.faintForeground },
+    taskList: {
+      checkedColor: palette.foreground,
+      borderColor: palette.faintForeground,
+      checkmarkColor: palette.background,
+      checkedTextColor: palette.mutedForeground,
+    },
     thematicBreak: { color: palette.border },
   };
 }

@@ -33,7 +33,7 @@ import * as Clipboard from "expo-clipboard";
 import type { NativeStackNavigationOptions } from "expo-router";
 import { useFocusEffect, useLocalSearchParams, useNavigation } from "expo-router";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
-import { Alert, ScrollView, StyleSheet, Text, View } from "react-native";
+import { Alert, Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { BotEmailAddressesGroup } from "../../components/bots/bot-email";
 import { NativeSegmentedControl } from "../../components/native/native-segmented-control";
@@ -508,7 +508,35 @@ function VaultItems({ spaceId }: { spaceId: string | undefined }) {
         {items && (items.length >= VAULT_SEARCH_MIN_ITEMS || query.trim()) ? (
           <ListSearchInput query={query} setQuery={setQuery} />
         ) : null}
-        {kinds.length > 1 ? (
+        {kinds.length > 3 ? (
+          <ScrollView
+            horizontal
+            contentInsetAdjustmentBehavior="never"
+            showsHorizontalScrollIndicator={false}
+            style={styles.chipsScroll}
+            contentContainerStyle={styles.chipsRow}
+          >
+            {[
+              { value: "all" as const, label: t`All` },
+              ...kinds.map((kind) => ({ value: kind, label: filterLabel(kind) })),
+            ].map((option) => {
+              const active = option.value === activeFilter;
+              return (
+                <Pressable
+                  key={option.value}
+                  accessibilityRole="tab"
+                  accessibilityState={{ selected: active }}
+                  onPress={() => setFilter(option.value)}
+                  style={[styles.chip, active && styles.chipActive]}
+                >
+                  <Text style={[styles.chipText, active && styles.chipTextActive]}>
+                    {option.label}
+                  </Text>
+                </Pressable>
+              );
+            })}
+          </ScrollView>
+        ) : kinds.length > 1 ? (
           <NativeSegmentedControl
             accessibilityLabel={t`Kind`}
             value={activeFilter}
@@ -665,5 +693,16 @@ function createStyles() {
       backgroundColor: native.fill,
       marginEnd: 12,
     },
+    chipsScroll: { marginHorizontal: -20 },
+    chipsRow: { flexDirection: "row", gap: 8, paddingHorizontal: 20 },
+    chip: {
+      paddingHorizontal: 14,
+      paddingVertical: 7,
+      borderRadius: 999,
+      backgroundColor: native.fill,
+    },
+    chipActive: { backgroundColor: tokens.primary },
+    chipText: { color: native.label, fontSize: 14, fontWeight: "500" },
+    chipTextActive: { color: tokens.primaryForeground, fontWeight: "600" },
   });
 }

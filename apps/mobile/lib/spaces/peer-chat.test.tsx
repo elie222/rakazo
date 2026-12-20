@@ -51,6 +51,7 @@ vi.mock("../../components/media/inline-image-attachment", () => ({
   InlineImageAttachment: () => null,
 }));
 vi.mock("../artifacts/artifact-open", () => ({ openMobileArtifact: vi.fn() }));
+vi.mock("../layout/floating-header", () => ({ useFloatingHeaderInset: () => 56 }));
 vi.mock("../api/api", () => ({
   rpc,
   currentApiBase: () => "https://app.example.test",

@@ -10,11 +10,12 @@ appId: com.rakazo.app
     when:
       visible: "Account|Settings"
     commands:
-      - tapOn: "Account|Settings"
+      - openLink: "rakazo:///account"
       - scrollUntilVisible:
           element: "Sign out"
           direction: DOWN
-          timeout: 15000
+          speed: 85
+          timeout: 30000
       - tapOn: "Sign out"
 - extendedWaitUntil:
     visible: "Sign up for Rakazo|Sign in to Rakazo"
