@@ -1462,6 +1462,7 @@ msgid "Active: {name}"
 msgstr "सक्रिय: {name}"
 
 #: apps/mobile/components/inbox/inbox-header.tsx
+#: apps/mobile/components/thread/special-message-card.tsx
 #: apps/mobile/components/vault/vault-item-sheet.tsx
 #: apps/mobile/lib/inbox/use-inbox-header.ts
 #: apps/web/src/components/vault/VaultItemActivity.tsx
@@ -1955,6 +1956,7 @@ msgstr "पूरे दिन"
 msgid "All files"
 msgstr "सभी फ़ाइलें"
 
+#: apps/mobile/app/(settings)/account.tsx
 #: apps/web/src/pages/settings/UsageSettingsPanel.tsx
 msgid "All models"
 msgstr "सभी मॉडल"
@@ -4223,6 +4225,7 @@ msgid "Close page"
 msgstr "पेज बंद करें"
 
 #: apps/web/src/pages/shell/bots/bot-panel.tsx
+#: apps/web/src/pages/shell/chat/helper-details.tsx
 #: apps/web/src/pages/shell/side-panel.tsx
 #: apps/web/src/pages/space/GroupPanel.tsx
 msgid "Close panel"
@@ -7216,6 +7219,10 @@ msgstr "कस्टम कनेक्टर"
 #: apps/web/src/components/vault/VaultItemEditor.tsx
 msgid "Custom header"
 msgstr "कस्टम हेडर"
+
+#: packages/i18n/src/billing.ts
+msgid "Custom models use current names. Usage is grouped by model ID across servers."
+msgstr "कस्टम मॉडल मौजूदा नामों का उपयोग करते हैं। उपयोग को सभी सर्वरों में मॉडल ID के अनुसार समूहित किया जाता है।"
 
 #: apps/mobile/app/sign-in.tsx
 msgid "Custom server"
@@ -10444,6 +10451,7 @@ msgstr "मेमोरी सेटिंग्स लोड हो रही �
 msgid "Loading model catalog…"
 msgstr "मॉडल कैटलॉग लोड हो रहा है…"
 
+#: apps/mobile/app/(settings)/account.tsx
 #: apps/web/src/pages/settings/UsageSettingsPanel.tsx
 msgid "Loading model name…"
 msgstr "मॉडल का नाम लोड हो रहा है…"
@@ -11157,6 +11165,7 @@ msgstr "मॉडल आईडी"
 msgid "Model ID"
 msgstr "मॉडल ID"
 
+#: apps/mobile/app/(settings)/account.tsx
 #: apps/web/src/pages/settings/UsageSettingsPanel.tsx
 msgid "Model name unavailable"
 msgstr "मॉडल का नाम उपलब्ध नहीं"
@@ -12856,6 +12865,7 @@ msgstr "अन्य ऐप"
 msgid "Other computers"
 msgstr "अन्य कंप्यूटर"
 
+#: apps/mobile/app/(settings)/model-connection.tsx
 #: apps/mobile/components/models/compatible-endpoint-form.tsx
 #: apps/web/src/components/models/FoundModelPicker.tsx
 #: apps/web/src/pages/model-settings/compatible-model-fields.tsx
@@ -18400,6 +18410,7 @@ msgstr "इकाई"
 msgid "Unlink"
 msgstr "अनलिंक करें"
 
+#: apps/mobile/app/(settings)/account.tsx
 #: apps/web/src/pages/settings/UsageSettingsPanel.tsx
 msgid "Unlisted model"
 msgstr "असूचीबद्ध मॉडल"
@@ -18985,6 +18996,10 @@ msgstr "वीडियो मॉडल"
 #: apps/web/src/pages/plugins/plugin-browse.tsx
 msgid "View all"
 msgstr "सभी देखें"
+
+#: apps/web/src/pages/shell/chat/helper-details.tsx
+msgid "View files in chat"
+msgstr "चैट में फ़ाइलें देखें"
 
 #: apps/mobile/components/thread/products-block.tsx
 #: apps/web/src/pages/shell/chat/products-block.tsx

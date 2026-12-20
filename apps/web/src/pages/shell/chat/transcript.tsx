@@ -65,6 +65,7 @@ import type { ImportSetupTarget } from "../bots/import-setup-card";
 import { PointPanelContext } from "../point-ask/point-panel-context";
 import { isEditableTarget } from "../shell-shortcuts";
 import { TimeSeparator, UnreadDivider } from "./chat-context";
+import { helperRowKey } from "./helper-details";
 import type { GalleryImage } from "./image-gallery";
 import { galleryImageKey, ImageGalleryProvider } from "./image-gallery";
 import { MessageReactionChips } from "./message-reaction-chips";
@@ -826,7 +827,7 @@ export const Transcript = memo(function Transcript({
             const swipe = peerReceipt ? undefined : replySwipe(message);
             const messageReactions = reactionView.reactions.get(message.id);
             return (
-              <Fragment key={message.id}>
+              <Fragment key={helperRowKey(message)}>
                 {separatorIds.has(message.id) ? (
                   <TimeSeparator createdAt={message.createdAt} locale={i18n.locale || "en"} />
                 ) : null}

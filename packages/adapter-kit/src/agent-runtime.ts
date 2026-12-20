@@ -201,6 +201,8 @@ export interface AgentRunRequest {
   usageOperationKind?: UsageOperationKind;
   /** Distinguishes user turns from automatic work in cache measurements. */
   userTriggered?: boolean;
+  /** A standalone request to compact the live session, before adding turn context. */
+  compactSession?: boolean;
   botId: string;
   threadId: string;
   runId: string;

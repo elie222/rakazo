@@ -137,6 +137,51 @@ afterEach(() => {
 });
 
 describe("acpAgentRuntime", () => {
+  it("sends an advertised compact command alone and keeps unseen history for the next answer", async () => {
+    const runtime = acpAgentRuntime(fallback, descriptor(), { accessCheck: allowed });
+    const threadId = randomUUID();
+    await collect(runtime, request({ threadId, prompt: "advertise compact" }));
+    const history: AgentRunRequest["history"] = [{ id: "new", role: "user", content: "Keep this" }];
+    const result = await collect(
+      runtime,
+      request({
+        threadId,
+        history,
+        promptSpeaker: "User",
+        compactSession: true,
+        prompt: "/compact\n\nTurn context",
+        sourceMessageId: "command",
+      }),
+    );
+    expect(result.error).toBeUndefined();
+    expect(result.text).toBeTruthy();
+    expect(promptText()).toBe("/compact");
+    await collect(
+      runtime,
+      request({
+        threadId,
+        history: [...history, { id: "command", role: "user", content: "/compact" }],
+      }),
+    );
+    expect(promptText()).toContain("Keep this");
+    expect(promptText()).not.toContain("/compact");
+    expect(requests("session/new")).toHaveLength(1);
+    expect(requests("session/resume")).toHaveLength(2);
+  });
+
+  it("does not send a command as a model prompt when the session lacks it", async () => {
+    const runtime = acpAgentRuntime(fallback, descriptor(), { accessCheck: allowed });
+    const threadId = randomUUID();
+    await collect(runtime, request({ threadId }));
+    const result = await collect(
+      runtime,
+      request({ threadId, compactSession: true, prompt: "/compact" }),
+    );
+    expect(result.error).toBeUndefined();
+    expect(requests("session/prompt")).toHaveLength(1);
+    expect(requests("session/delete")).toHaveLength(0);
+  });
+
   it("runs a Rakazo tool the agent calls and streams its reply", async () => {
     const runtime = acpAgentRuntime(fallback, descriptor(), { accessCheck: allowed });
     const input = request({ prompt: "What is the weather?" });

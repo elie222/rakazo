@@ -91,6 +91,13 @@ async function callTool(sessionId, name, args) {
 async function prompt(params) {
   const { sessionId } = params;
   const text = params.prompt.map((block) => block.text ?? "").join("\n");
+  if (text === "advertise compact") {
+    update(sessionId, {
+      sessionUpdate: "available_commands_update",
+      availableCommands: [{ name: "compact", description: "Compact conversation" }],
+    });
+  }
+  if (text === "/compact") return { stopReason: "end_turn" };
   if (text.includes("unheard")) await cancelled;
   if (text.includes("fail"))
     throw Object.assign(new Error("Model is overloaded"), { code: -32603 });

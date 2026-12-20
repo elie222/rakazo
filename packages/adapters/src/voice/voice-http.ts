@@ -248,6 +248,7 @@ export async function verifyVoiceHttpGet(options: {
 }): Promise<VoiceVerifyResult> {
   try {
     const res = await fetch(options.url, {
+      redirect: "error",
       headers: options.headers,
       signal: deadlineSignal(20_000, options.signal),
     });

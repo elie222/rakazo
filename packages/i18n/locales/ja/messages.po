@@ -1462,6 +1462,7 @@ msgid "Active: {name}"
 msgstr "有効: {name}"
 
 #: apps/mobile/components/inbox/inbox-header.tsx
+#: apps/mobile/components/thread/special-message-card.tsx
 #: apps/mobile/components/vault/vault-item-sheet.tsx
 #: apps/mobile/lib/inbox/use-inbox-header.ts
 #: apps/web/src/components/vault/VaultItemActivity.tsx
@@ -1955,6 +1956,7 @@ msgstr "終日"
 msgid "All files"
 msgstr "すべてのファイル"
 
+#: apps/mobile/app/(settings)/account.tsx
 #: apps/web/src/pages/settings/UsageSettingsPanel.tsx
 msgid "All models"
 msgstr "すべてのモデル"
@@ -4223,6 +4225,7 @@ msgid "Close page"
 msgstr "ページを閉じる"
 
 #: apps/web/src/pages/shell/bots/bot-panel.tsx
+#: apps/web/src/pages/shell/chat/helper-details.tsx
 #: apps/web/src/pages/shell/side-panel.tsx
 #: apps/web/src/pages/space/GroupPanel.tsx
 msgid "Close panel"
@@ -7216,6 +7219,10 @@ msgstr "カスタムコネクタ"
 #: apps/web/src/components/vault/VaultItemEditor.tsx
 msgid "Custom header"
 msgstr "カスタムヘッダー"
+
+#: packages/i18n/src/billing.ts
+msgid "Custom models use current names. Usage is grouped by model ID across servers."
+msgstr "カスタムモデルには現在の名前が使われます。使用量はサーバーをまたいでモデルIDごとに集計されます。"
 
 #: apps/mobile/app/sign-in.tsx
 msgid "Custom server"
@@ -10444,6 +10451,7 @@ msgstr "メモリ設定を読み込み中…"
 msgid "Loading model catalog…"
 msgstr "モデルカタログを読み込み中…"
 
+#: apps/mobile/app/(settings)/account.tsx
 #: apps/web/src/pages/settings/UsageSettingsPanel.tsx
 msgid "Loading model name…"
 msgstr "モデル名を読み込み中…"
@@ -11157,6 +11165,7 @@ msgstr "モデルID"
 msgid "Model ID"
 msgstr "モデルID"
 
+#: apps/mobile/app/(settings)/account.tsx
 #: apps/web/src/pages/settings/UsageSettingsPanel.tsx
 msgid "Model name unavailable"
 msgstr "モデル名を取得できません"
@@ -12856,6 +12865,7 @@ msgstr "その他のアプリ"
 msgid "Other computers"
 msgstr "その他のコンピューター"
 
+#: apps/mobile/app/(settings)/model-connection.tsx
 #: apps/mobile/components/models/compatible-endpoint-form.tsx
 #: apps/web/src/components/models/FoundModelPicker.tsx
 #: apps/web/src/pages/model-settings/compatible-model-fields.tsx
@@ -18400,6 +18410,7 @@ msgstr "単位"
 msgid "Unlink"
 msgstr "リンクを解除"
 
+#: apps/mobile/app/(settings)/account.tsx
 #: apps/web/src/pages/settings/UsageSettingsPanel.tsx
 msgid "Unlisted model"
 msgstr "未掲載のモデル"
@@ -18985,6 +18996,10 @@ msgstr "動画モデル"
 #: apps/web/src/pages/plugins/plugin-browse.tsx
 msgid "View all"
 msgstr "すべて表示"
+
+#: apps/web/src/pages/shell/chat/helper-details.tsx
+msgid "View files in chat"
+msgstr "チャット内のファイルを表示"
 
 #: apps/mobile/components/thread/products-block.tsx
 #: apps/web/src/pages/shell/chat/products-block.tsx

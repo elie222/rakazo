@@ -1456,6 +1456,7 @@ msgid "Active: {name}"
 msgstr "Attivo: {name}"
 
 #: apps/mobile/components/inbox/inbox-header.tsx
+#: apps/mobile/components/thread/special-message-card.tsx
 #: apps/mobile/components/vault/vault-item-sheet.tsx
 #: apps/mobile/lib/inbox/use-inbox-header.ts
 #: apps/web/src/components/vault/VaultItemActivity.tsx
@@ -1949,6 +1950,7 @@ msgstr "Tutto il giorno"
 msgid "All files"
 msgstr "Tutti i file"
 
+#: apps/mobile/app/(settings)/account.tsx
 #: apps/web/src/pages/settings/UsageSettingsPanel.tsx
 msgid "All models"
 msgstr "Tutti i modelli"
@@ -4217,6 +4219,7 @@ msgid "Close page"
 msgstr "Chiudi pagina"
 
 #: apps/web/src/pages/shell/bots/bot-panel.tsx
+#: apps/web/src/pages/shell/chat/helper-details.tsx
 #: apps/web/src/pages/shell/side-panel.tsx
 #: apps/web/src/pages/space/GroupPanel.tsx
 msgid "Close panel"
@@ -7210,6 +7213,10 @@ msgstr "Connettore personalizzato"
 #: apps/web/src/components/vault/VaultItemEditor.tsx
 msgid "Custom header"
 msgstr "Header personalizzato"
+
+#: packages/i18n/src/billing.ts
+msgid "Custom models use current names. Usage is grouped by model ID across servers."
+msgstr "I modelli personalizzati usano i nomi attuali. L'utilizzo è raggruppato per ID modello su tutti i server."
 
 #: apps/mobile/app/sign-in.tsx
 msgid "Custom server"
@@ -10438,6 +10445,7 @@ msgstr "Caricamento impostazioni memoria…"
 msgid "Loading model catalog…"
 msgstr "Caricamento catalogo modelli…"
 
+#: apps/mobile/app/(settings)/account.tsx
 #: apps/web/src/pages/settings/UsageSettingsPanel.tsx
 msgid "Loading model name…"
 msgstr "Caricamento nome modello…"
@@ -11151,6 +11159,7 @@ msgstr "ID modello"
 msgid "Model ID"
 msgstr "ID modello"
 
+#: apps/mobile/app/(settings)/account.tsx
 #: apps/web/src/pages/settings/UsageSettingsPanel.tsx
 msgid "Model name unavailable"
 msgstr "Nome modello non disponibile"
@@ -12850,6 +12859,7 @@ msgstr "Altre app"
 msgid "Other computers"
 msgstr "Altri computer"
 
+#: apps/mobile/app/(settings)/model-connection.tsx
 #: apps/mobile/components/models/compatible-endpoint-form.tsx
 #: apps/web/src/components/models/FoundModelPicker.tsx
 #: apps/web/src/pages/model-settings/compatible-model-fields.tsx
@@ -18394,6 +18404,7 @@ msgstr "Unità"
 msgid "Unlink"
 msgstr "Scollega"
 
+#: apps/mobile/app/(settings)/account.tsx
 #: apps/web/src/pages/settings/UsageSettingsPanel.tsx
 msgid "Unlisted model"
 msgstr "Modello non in elenco"
@@ -18979,6 +18990,10 @@ msgstr "Modello video"
 #: apps/web/src/pages/plugins/plugin-browse.tsx
 msgid "View all"
 msgstr "Vedi tutto"
+
+#: apps/web/src/pages/shell/chat/helper-details.tsx
+msgid "View files in chat"
+msgstr "Visualizza i file in chat"
 
 #: apps/mobile/components/thread/products-block.tsx
 #: apps/web/src/pages/shell/chat/products-block.tsx

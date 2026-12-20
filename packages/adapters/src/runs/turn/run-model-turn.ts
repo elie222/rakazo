@@ -200,6 +200,12 @@ function modelTurnRequest(
     runId,
     runLease: { owner: workerId, fence },
     userTriggered: run.trigger === "user",
+    ...(run.trigger === "user" &&
+    !turnCheckpoint &&
+    !currentTurnImages?.length &&
+    taskPrompt.trim() === "/compact"
+      ? { compactSession: true }
+      : {}),
     usageOperationKind: run.trigger === BACKGROUND_HELPER_TRIGGER ? "subagent" : "answer",
     routineId: run.routineId,
     // Runtimes replay the original request because the new prompt only announces the connection.

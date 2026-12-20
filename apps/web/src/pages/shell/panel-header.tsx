@@ -1,3 +1,5 @@
+import { Button } from "@rakazo/ui-web";
+import { X } from "lucide-react";
 import type { ReactNode } from "react";
 
 /** Fills what is left of the panel under the 62px row, for a body that scrolls inside itself. */
@@ -22,5 +24,26 @@ export function PanelHeader({
     >
       {children}
     </div>
+  );
+}
+
+export function ChatPanelHeader({
+  children,
+  closeLabel,
+  onClose,
+}: {
+  children: ReactNode;
+  closeLabel: string;
+  onClose: () => void;
+}) {
+  return (
+    <PanelHeader>
+      <div className="flex min-w-0 items-center gap-2 text-body text-muted-foreground">
+        {children}
+      </div>
+      <Button variant="floating" size="icon-lg" aria-label={closeLabel} onClick={onClose}>
+        <X className="size-4.5" />
+      </Button>
+    </PanelHeader>
   );
 }
