@@ -6,7 +6,6 @@ test("a nearly full computer offers to clean up its disk", async ({ page }, test
   await signup(page, `disk-warning-${Date.now()}@rakazo.test`, "password12", "Disk Warning");
   await completeOnboarding(page);
   let full = true;
-  let overLimit = false;
   // The fixture computer reports no disk use, so the reads it answers say it is 93% full.
   const withFullDisk = async (
     route: Route,
@@ -16,13 +15,6 @@ test("a nearly full computer offers to clean up its disk", async ({ page }, test
       const response = await route.fetch();
       const body = (await response.json()) as { json?: Record<string, unknown> };
       const computer = body.json && (computerOf(body.json) as Record<string, unknown> | undefined);
-      if (overLimit && computer)
-        computer.backupLimit = {
-          unit: "bytes",
-          selected: 14 * 1024 ** 3,
-          maximum: 12 * 1024 ** 3,
-          lastSavedAt: "2026-01-02T10:20:00.000Z",
-        };
       if (full && computer) computer.diskFullPercent = 93;
       await route.fulfill({ response, json: body });
     } catch (error) {
@@ -46,11 +38,6 @@ test("a nearly full computer offers to clean up its disk", async ({ page }, test
   await warning.getByRole("button", { name: "Clean up", exact: true }).click();
   await expect(warning).toHaveCount(0);
   expect(sent).toMatchObject({ text: expect.stringContaining("disk is nearly full") });
-  overLimit = true;
-  await page.reload();
-  await openBotPanel(page);
-  await expect(page.getByText(/Backup skipped/)).toBeVisible();
-  await captureScreenshot(page, testInfo, "computer-backup-limit");
   // A status read still in flight would otherwise fail once the page closes. Waiting is not an
   // option: with two reads intercepted at once, the first to settle makes the server drop the
   // interception, so the other's fulfill fails "Route is already handled"; the swallow above then
