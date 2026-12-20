@@ -984,6 +984,14 @@ msgstr "{schedule}, tạm dừng cho đến khi bạn bật lại"
 msgid "{seats, plural, one {# seat} other {# seats}}"
 msgstr "{seats, plural, other {# chỗ}}"
 
+#: packages/i18n/src/computer-preview.ts
+msgid "{selected} files selected"
+msgstr "Đã chọn {selected} tệp"
+
+#: packages/i18n/src/computer-preview.ts
+msgid "{selected} selected"
+msgstr "Đã chọn {selected}"
+
 #: apps/mobile/app/(settings)/team-conversation.tsx
 msgid "{sender} rollup hours"
 msgstr "Giờ tổng hợp {sender}"
@@ -2897,6 +2905,22 @@ msgstr "Quay lại cuộc họp"
 #: apps/web/src/pages/auth/Auth.tsx
 msgid "Back to sign in"
 msgstr "Quay lại đăng nhập"
+
+#: packages/i18n/src/computer-preview.ts
+msgid "Backup skipped. Check for large files in the workspace."
+msgstr "Đã bỏ qua sao lưu. Hãy kiểm tra các tệp lớn trong không gian làm việc."
+
+#: packages/i18n/src/computer-preview.ts
+msgid "Backup skipped. Reduce the number of files in the workspace."
+msgstr "Đã bỏ qua sao lưu. Hãy giảm số lượng tệp trong không gian làm việc."
+
+#: packages/i18n/src/computer-preview.ts
+msgid "Backup skipped. Reduce the workspace to {maximum} files or fewer."
+msgstr "Đã bỏ qua sao lưu. Hãy giảm không gian làm việc xuống tối đa {maximum} tệp."
+
+#: packages/i18n/src/computer-preview.ts
+msgid "Backup skipped. Reduce the workspace to {maximum} or less."
+msgstr "Đã bỏ qua sao lưu. Hãy giảm không gian làm việc xuống tối đa {maximum}."
 
 #: apps/mobile/app/(settings)/organization/models.tsx
 #: apps/web/src/components/models/ProviderSettingsForm.tsx
@@ -10176,6 +10200,10 @@ msgstr "Lần kiểm tra cuối {checkedAt}: có thay đổi"
 #: apps/web/src/pages/routines/routine-editor/trigger-cards.tsx
 msgid "Last check {checkedAt}: no changes"
 msgstr "Lần kiểm tra cuối {checkedAt}: không thay đổi"
+
+#: packages/i18n/src/computer-preview.ts
+msgid "Last saved {date}"
+msgstr "Lưu lần cuối {date}"
 
 #: packages/i18n/src/chat/working-label.ts
 msgid "Last step · Command"

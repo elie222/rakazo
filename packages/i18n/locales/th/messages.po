@@ -978,6 +978,14 @@ msgstr "{schedule}, หยุดชั่วคราวจนกว่าจะ
 msgid "{seats, plural, one {# seat} other {# seats}}"
 msgstr "{seats, plural, other {# ที่นั่ง}}"
 
+#: packages/i18n/src/computer-preview.ts
+msgid "{selected} files selected"
+msgstr "เลือกแล้ว {selected} ไฟล์"
+
+#: packages/i18n/src/computer-preview.ts
+msgid "{selected} selected"
+msgstr "เลือกแล้ว {selected} รายการ"
+
 #: apps/mobile/app/(settings)/team-conversation.tsx
 msgid "{sender} rollup hours"
 msgstr "จำนวนชั่วโมงสรุปอัปเดตของ {sender}"
@@ -2891,6 +2899,22 @@ msgstr "กลับไปที่การประชุม"
 #: apps/web/src/pages/auth/Auth.tsx
 msgid "Back to sign in"
 msgstr "กลับไปเข้าสู่ระบบ"
+
+#: packages/i18n/src/computer-preview.ts
+msgid "Backup skipped. Check for large files in the workspace."
+msgstr "ข้ามการสำรองข้อมูล ตรวจสอบไฟล์ขนาดใหญ่ในเวิร์กสเปซ"
+
+#: packages/i18n/src/computer-preview.ts
+msgid "Backup skipped. Reduce the number of files in the workspace."
+msgstr "ข้ามการสำรองข้อมูล ลดจำนวนไฟล์ในเวิร์กสเปซ"
+
+#: packages/i18n/src/computer-preview.ts
+msgid "Backup skipped. Reduce the workspace to {maximum} files or fewer."
+msgstr "ข้ามการสำรองข้อมูล ลดไฟล์ในเวิร์กสเปซให้เหลือ {maximum} ไฟล์หรือน้อยกว่า"
+
+#: packages/i18n/src/computer-preview.ts
+msgid "Backup skipped. Reduce the workspace to {maximum} or less."
+msgstr "ข้ามการสำรองข้อมูล ลดขนาดเวิร์กสเปซให้เหลือ {maximum} หรือน้อยกว่า"
 
 #: apps/mobile/app/(settings)/organization/models.tsx
 #: apps/web/src/components/models/ProviderSettingsForm.tsx
@@ -10170,6 +10194,10 @@ msgstr "ตรวจสอบล่าสุด {checkedAt}: มีการเ�
 #: apps/web/src/pages/routines/routine-editor/trigger-cards.tsx
 msgid "Last check {checkedAt}: no changes"
 msgstr "ตรวจสอบล่าสุด {checkedAt}: ไม่มีการเปลี่ยนแปลง"
+
+#: packages/i18n/src/computer-preview.ts
+msgid "Last saved {date}"
+msgstr "บันทึกล่าสุด {date}"
 
 #: packages/i18n/src/chat/working-label.ts
 msgid "Last step · Command"

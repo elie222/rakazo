@@ -984,6 +984,14 @@ msgstr "{schedule}, 직접 켤 때까지 일시 중지됨"
 msgid "{seats, plural, one {# seat} other {# seats}}"
 msgstr "{seats, plural, other {좌석 #개}}"
 
+#: packages/i18n/src/computer-preview.ts
+msgid "{selected} files selected"
+msgstr "파일 {selected}개 선택됨"
+
+#: packages/i18n/src/computer-preview.ts
+msgid "{selected} selected"
+msgstr "{selected}개 선택됨"
+
 #: apps/mobile/app/(settings)/team-conversation.tsx
 msgid "{sender} rollup hours"
 msgstr "{sender} 요약 간격(시간)"
@@ -2897,6 +2905,22 @@ msgstr "회의로 돌아가기"
 #: apps/web/src/pages/auth/Auth.tsx
 msgid "Back to sign in"
 msgstr "로그인으로 돌아가기"
+
+#: packages/i18n/src/computer-preview.ts
+msgid "Backup skipped. Check for large files in the workspace."
+msgstr "백업을 건너뛰었습니다. 작업 공간에 큰 파일이 있는지 확인하세요."
+
+#: packages/i18n/src/computer-preview.ts
+msgid "Backup skipped. Reduce the number of files in the workspace."
+msgstr "백업을 건너뛰었습니다. 작업 공간의 파일 수를 줄이세요."
+
+#: packages/i18n/src/computer-preview.ts
+msgid "Backup skipped. Reduce the workspace to {maximum} files or fewer."
+msgstr "백업을 건너뛰었습니다. 작업 공간을 파일 {maximum}개 이하로 줄이세요."
+
+#: packages/i18n/src/computer-preview.ts
+msgid "Backup skipped. Reduce the workspace to {maximum} or less."
+msgstr "백업을 건너뛰었습니다. 작업 공간을 {maximum} 이하로 줄이세요."
 
 #: apps/mobile/app/(settings)/organization/models.tsx
 #: apps/web/src/components/models/ProviderSettingsForm.tsx
@@ -10176,6 +10200,10 @@ msgstr "마지막 확인 {checkedAt}: 변경됨"
 #: apps/web/src/pages/routines/routine-editor/trigger-cards.tsx
 msgid "Last check {checkedAt}: no changes"
 msgstr "마지막 확인 {checkedAt}: 변경 없음"
+
+#: packages/i18n/src/computer-preview.ts
+msgid "Last saved {date}"
+msgstr "마지막 저장 {date}"
 
 #: packages/i18n/src/chat/working-label.ts
 msgid "Last step · Command"

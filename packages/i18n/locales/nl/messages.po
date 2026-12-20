@@ -984,6 +984,14 @@ msgstr "{schedule}, gepauzeerd tot je hem aanzet"
 msgid "{seats, plural, one {# seat} other {# seats}}"
 msgstr "{seats, plural, one {# plaats} other {# plaatsen}}"
 
+#: packages/i18n/src/computer-preview.ts
+msgid "{selected} files selected"
+msgstr "{selected} bestanden geselecteerd"
+
+#: packages/i18n/src/computer-preview.ts
+msgid "{selected} selected"
+msgstr "{selected} geselecteerd"
+
 #: apps/mobile/app/(settings)/team-conversation.tsx
 msgid "{sender} rollup hours"
 msgstr "Bundeluren voor {sender}"
@@ -2897,6 +2905,22 @@ msgstr "Terug naar meetings"
 #: apps/web/src/pages/auth/Auth.tsx
 msgid "Back to sign in"
 msgstr "Terug naar aanmelden"
+
+#: packages/i18n/src/computer-preview.ts
+msgid "Backup skipped. Check for large files in the workspace."
+msgstr "Back-up overgeslagen. Controleer de werkruimte op grote bestanden."
+
+#: packages/i18n/src/computer-preview.ts
+msgid "Backup skipped. Reduce the number of files in the workspace."
+msgstr "Back-up overgeslagen. Verminder het aantal bestanden in de werkruimte."
+
+#: packages/i18n/src/computer-preview.ts
+msgid "Backup skipped. Reduce the workspace to {maximum} files or fewer."
+msgstr "Back-up overgeslagen. Verklein de werkruimte tot maximaal {maximum} bestanden."
+
+#: packages/i18n/src/computer-preview.ts
+msgid "Backup skipped. Reduce the workspace to {maximum} or less."
+msgstr "Back-up overgeslagen. Verklein de werkruimte tot maximaal {maximum}."
 
 #: apps/mobile/app/(settings)/organization/models.tsx
 #: apps/web/src/components/models/ProviderSettingsForm.tsx
@@ -10176,6 +10200,10 @@ msgstr "Laatste controle {checkedAt}: gewijzigd"
 #: apps/web/src/pages/routines/routine-editor/trigger-cards.tsx
 msgid "Last check {checkedAt}: no changes"
 msgstr "Laatste controle {checkedAt}: geen wijzigingen"
+
+#: packages/i18n/src/computer-preview.ts
+msgid "Last saved {date}"
+msgstr "Laatst opgeslagen {date}"
 
 #: packages/i18n/src/chat/working-label.ts
 msgid "Last step · Command"

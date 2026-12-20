@@ -984,6 +984,14 @@ msgstr "{schedule}, מושהית עד שתפעילו אותה"
 msgid "{seats, plural, one {# seat} other {# seats}}"
 msgstr "{seats, plural, one {# מושב} other {# מושבים}}"
 
+#: packages/i18n/src/computer-preview.ts
+msgid "{selected} files selected"
+msgstr "{selected} קבצים נבחרו"
+
+#: packages/i18n/src/computer-preview.ts
+msgid "{selected} selected"
+msgstr "{selected} נבחרו"
+
 #: apps/mobile/app/(settings)/team-conversation.tsx
 msgid "{sender} rollup hours"
 msgstr "שעות סיכום של {sender}"
@@ -2897,6 +2905,22 @@ msgstr "חזרה לפגישות"
 #: apps/web/src/pages/auth/Auth.tsx
 msgid "Back to sign in"
 msgstr "חזרה להתחברות"
+
+#: packages/i18n/src/computer-preview.ts
+msgid "Backup skipped. Check for large files in the workspace."
+msgstr "הגיבוי דולג. בדקו אם יש קבצים גדולים בסביבת העבודה."
+
+#: packages/i18n/src/computer-preview.ts
+msgid "Backup skipped. Reduce the number of files in the workspace."
+msgstr "הגיבוי דולג. הפחיתו את מספר הקבצים בסביבת העבודה."
+
+#: packages/i18n/src/computer-preview.ts
+msgid "Backup skipped. Reduce the workspace to {maximum} files or fewer."
+msgstr "הגיבוי דולג. הקטינו את סביבת העבודה ל-{maximum} קבצים או פחות."
+
+#: packages/i18n/src/computer-preview.ts
+msgid "Backup skipped. Reduce the workspace to {maximum} or less."
+msgstr "הגיבוי דולג. הקטינו את סביבת העבודה ל-{maximum} או פחות."
 
 #: apps/mobile/app/(settings)/organization/models.tsx
 #: apps/web/src/components/models/ProviderSettingsForm.tsx
@@ -10176,6 +10200,10 @@ msgstr "בדיקה אחרונה {checkedAt}: היה שינוי"
 #: apps/web/src/pages/routines/routine-editor/trigger-cards.tsx
 msgid "Last check {checkedAt}: no changes"
 msgstr "בדיקה אחרונה {checkedAt}: אין שינויים"
+
+#: packages/i18n/src/computer-preview.ts
+msgid "Last saved {date}"
+msgstr "נשמר לאחרונה {date}"
 
 #: packages/i18n/src/chat/working-label.ts
 msgid "Last step · Command"

@@ -984,6 +984,14 @@ msgstr "{schedule}、オンにするまで一時停止中"
 msgid "{seats, plural, one {# seat} other {# seats}}"
 msgstr "{seats, plural, one {#席} other {#席}}"
 
+#: packages/i18n/src/computer-preview.ts
+msgid "{selected} files selected"
+msgstr "{selected} 件のファイルを選択中"
+
+#: packages/i18n/src/computer-preview.ts
+msgid "{selected} selected"
+msgstr "{selected} 件選択中"
+
 #: apps/mobile/app/(settings)/team-conversation.tsx
 msgid "{sender} rollup hours"
 msgstr "{sender}のまとめ間隔（時間）"
@@ -2897,6 +2905,22 @@ msgstr "会議に戻る"
 #: apps/web/src/pages/auth/Auth.tsx
 msgid "Back to sign in"
 msgstr "ログインに戻る"
+
+#: packages/i18n/src/computer-preview.ts
+msgid "Backup skipped. Check for large files in the workspace."
+msgstr "バックアップをスキップしました。ワークスペース内に大きなファイルがないか確認してください。"
+
+#: packages/i18n/src/computer-preview.ts
+msgid "Backup skipped. Reduce the number of files in the workspace."
+msgstr "バックアップをスキップしました。ワークスペース内のファイル数を減らしてください。"
+
+#: packages/i18n/src/computer-preview.ts
+msgid "Backup skipped. Reduce the workspace to {maximum} files or fewer."
+msgstr "バックアップをスキップしました。ワークスペースを{maximum}個以下のファイルに減らしてください。"
+
+#: packages/i18n/src/computer-preview.ts
+msgid "Backup skipped. Reduce the workspace to {maximum} or less."
+msgstr "バックアップをスキップしました。ワークスペースを{maximum}以下に減らしてください。"
 
 #: apps/mobile/app/(settings)/organization/models.tsx
 #: apps/web/src/components/models/ProviderSettingsForm.tsx
@@ -10176,6 +10200,10 @@ msgstr "前回の確認 {checkedAt}: 変更あり"
 #: apps/web/src/pages/routines/routine-editor/trigger-cards.tsx
 msgid "Last check {checkedAt}: no changes"
 msgstr "前回の確認 {checkedAt}: 変更なし"
+
+#: packages/i18n/src/computer-preview.ts
+msgid "Last saved {date}"
+msgstr "最終保存: {date}"
 
 #: packages/i18n/src/chat/working-label.ts
 msgid "Last step · Command"

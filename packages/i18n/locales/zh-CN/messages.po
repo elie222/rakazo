@@ -984,6 +984,14 @@ msgstr "{schedule}，开启前保持暂停"
 msgid "{seats, plural, one {# seat} other {# seats}}"
 msgstr "{seats, plural, one {# 个席位} other {# 个席位}}"
 
+#: packages/i18n/src/computer-preview.ts
+msgid "{selected} files selected"
+msgstr "已选择 {selected} 个文件"
+
+#: packages/i18n/src/computer-preview.ts
+msgid "{selected} selected"
+msgstr "已选择 {selected} 项"
+
 #: apps/mobile/app/(settings)/team-conversation.tsx
 msgid "{sender} rollup hours"
 msgstr "{sender} 合并间隔（小时）"
@@ -2897,6 +2905,22 @@ msgstr "返回会议"
 #: apps/web/src/pages/auth/Auth.tsx
 msgid "Back to sign in"
 msgstr "返回登录"
+
+#: packages/i18n/src/computer-preview.ts
+msgid "Backup skipped. Check for large files in the workspace."
+msgstr "已跳过备份。请检查工作区中是否有大文件。"
+
+#: packages/i18n/src/computer-preview.ts
+msgid "Backup skipped. Reduce the number of files in the workspace."
+msgstr "已跳过备份。请减少工作区中的文件数量。"
+
+#: packages/i18n/src/computer-preview.ts
+msgid "Backup skipped. Reduce the workspace to {maximum} files or fewer."
+msgstr "已跳过备份。请将工作区减少到 {maximum} 个文件或更少。"
+
+#: packages/i18n/src/computer-preview.ts
+msgid "Backup skipped. Reduce the workspace to {maximum} or less."
+msgstr "已跳过备份。请将工作区减小到 {maximum} 或更小。"
 
 #: apps/mobile/app/(settings)/organization/models.tsx
 #: apps/web/src/components/models/ProviderSettingsForm.tsx
@@ -10176,6 +10200,10 @@ msgstr "上次检查 {checkedAt}：有变化"
 #: apps/web/src/pages/routines/routine-editor/trigger-cards.tsx
 msgid "Last check {checkedAt}: no changes"
 msgstr "上次检查 {checkedAt}：无变化"
+
+#: packages/i18n/src/computer-preview.ts
+msgid "Last saved {date}"
+msgstr "上次保存于 {date}"
 
 #: packages/i18n/src/chat/working-label.ts
 msgid "Last step · Command"
