@@ -61,6 +61,7 @@ function teamEntries(key: string) {
 }
 
 type FileEdit = { filePath: string; content: string };
+type ExportCounts = { bytes: number; files: number };
 
 /** A remote computer's cached copy nothing has read for this long is removed. */
 export const IDLE_CACHE_MS = 60 * 60_000;
@@ -97,6 +98,7 @@ export { HomeSaveConflictError } from "./home-versions.js";
  * checkout and workspace import.
  */
 export class ObjectAgentHomeStore extends LocalAgentHomeStore {
+  private readonly recentExports = new Map<string, ExportCounts & { revision: string }>();
   /** Exports in progress per home, which eviction waits out. */
   private lastTeamEntries?: ReturnType<typeof teamEntries>;
   private readonly readers = new Map<string, number>();
@@ -298,11 +300,26 @@ export class ObjectAgentHomeStore extends LocalAgentHomeStore {
    * Saves a remote computer's exported files from `src` without copying them into the cache.
    * A cached copy this makes stale is downloaded again when next read, and removed once idle.
    */
-  override async commit(botId: string, src: string, context: AdapterContext): Promise<string> {
-    return this.withBotWrite(
-      botId,
-      async () => (await this.upload(botId, { source: src, signal: context.signal })).revision,
-    );
+  override async commit(
+    botId: string,
+    src: string,
+    context: AdapterContext,
+    counts?: ExportCounts,
+  ): Promise<string> {
+    return this.withBotWrite(botId, async () => {
+      const { revision } = await this.upload(botId, {
+        source: src,
+        signal: context.signal,
+        counts,
+      });
+      if (this.compress && counts) {
+        this.recentExports.delete(botId);
+        if (this.recentExports.size >= 1024)
+          this.recentExports.delete(this.recentExports.keys().next().value!);
+        this.recentExports.set(botId, { ...counts, revision });
+      }
+      return revision;
+    });
   }
 
   /**
@@ -674,6 +691,7 @@ export class ObjectAgentHomeStore extends LocalAgentHomeStore {
       signal?: AbortSignal;
       verify?: boolean;
       source?: string;
+      counts?: ExportCounts;
       checkpoint?: MountedHomeCheckpoint;
     } = {},
   ): Promise<{ revision: string }> {
@@ -740,10 +758,18 @@ export class ObjectAgentHomeStore extends LocalAgentHomeStore {
     const signal = options.checkpoint?.lease.signal ?? options.signal;
     const discard = () => this.storage.delete([key]).catch(() => undefined);
     signal?.throwIfAborted();
+    // Counts can rule out reuse. Only an authenticated byte comparison can confirm it.
+    const hint = this.recentExports.get(botId);
+    const changed =
+      hint &&
+      hint.revision === base &&
+      options.counts &&
+      (hint.bytes !== options.counts.bytes || hint.files !== options.counts.files);
     if (
       this.compress &&
       options.source &&
       base &&
+      !changed &&
       (await reuseCheckpoint(
         this.records,
         botId,
@@ -780,6 +806,7 @@ export class ObjectAgentHomeStore extends LocalAgentHomeStore {
       }
     }
     getLogger().info("home.storage.uploaded", {
+      ...(changed && { comparisonSkipped: true }),
       "home.compression": this.compress ? "zstd" : "none",
       "home.archive.bytes": archive.bytes(),
       "home.object.bytes": object.bytes(),
