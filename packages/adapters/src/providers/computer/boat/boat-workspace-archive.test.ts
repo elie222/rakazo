@@ -19,8 +19,11 @@ import type { WorkspaceExportLimits } from "@rakazo/adapter-kit";
 import { SandboxUnresponsiveError } from "@rakazo/adapter-kit";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { RestoreFiles } from "../../../computers/computer-workspace.js";
+import { ExportCacheMiss, WorkspaceExport } from "../../../computers/workspace-export.js";
+import { LocalAgentHomeStore } from "../../../storage/home.js";
 import { packHome } from "../../../storage/home-archive.js";
 import { readWorkspaceArchive } from "../../../storage/workspace-archive.js";
+import { filterExport } from "./boat-export.js";
 import { inventoryCommand, restoreCommand, uploadRestore } from "./boat-restore.js";
 import { archiveBoatWorkspaceCommand } from "./boat-sandbox.js";
 import { FakeBoatApi, fakeBoatProvider } from "./boat-sandbox.test-support.js";
@@ -323,3 +326,57 @@ describe.skipIf(process.platform === "win32")("Boat restore", () => {
     expect((await stat(path.join(target, "empty"))).size).toBe(0);
   });
 });
+
+it.skipIf(process.platform === "win32")(
+  "only reuses unchanged regular files from the current inventory",
+  async () => {
+    const { dir, home, archive } = await workspace();
+    const store = new LocalAgentHomeStore(dir);
+    const name = "payload 'with\nnewline";
+    const bytes = Buffer.alloc(16 * 1024 ** 2, 42);
+    const file = path.join(home, name);
+    const cached = path.join(store.pathFor("backup"), name);
+    await mkdir(path.dirname(cached), { recursive: true });
+    await writeFile(cached, bytes);
+    await writeFile(file, bytes, { mode: 0o600 });
+    const plan = () =>
+      new WorkspaceExport({ maxBytes: bytes.length, maxFiles: 1 }, store, "backup", "guest");
+    const signal = new AbortController().signal;
+    const first = plan();
+    await first.prepare(signal);
+    const drain = async (body: AsyncIterable<Uint8Array>) => {
+      for await (const _chunk of body) {
+        /* consume streamed file */
+      }
+    };
+    await drain(first.track({ path: name, body: createReadStream(file) }));
+    first.remember();
+    const second = plan();
+    await second.prepare(signal);
+    const filter = async (entry: string) => {
+      await writeFile(`${archive}.list`, entry);
+      const report = execFileSync(
+        "bash",
+        ["-c", `archive="$1"; ${filterExport(second)}`, "bash", archive],
+        { cwd: home, encoding: "utf8" },
+      );
+      return { report, list: await readFile(`${archive}.list`, "utf8") };
+    };
+    const entry = `./${name}\0`;
+    const hit = await filter(entry);
+    expect(hit.list).toBe("");
+    expect((await filter("")).report.trim()).toBe("RKZ1 END");
+    await chmod(file, 0o700);
+    expect((await filter(entry)).list).toBe(entry);
+    await chmod(file, 0o600);
+    bytes[0] = 43;
+    await writeFile(file, bytes);
+    expect((await filter(entry)).list).toBe(entry);
+    await writeFile(cached, bytes);
+    const recover = async (report: string) => {
+      for await (const f of second.recover(report, signal)) await drain(f.body);
+    };
+    await expect(recover("RKZ1")).rejects.toThrow(ExportCacheMiss);
+    await expect(recover(hit.report)).rejects.toThrow(ExportCacheMiss);
+  },
+);

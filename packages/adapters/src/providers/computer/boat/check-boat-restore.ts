@@ -163,9 +163,22 @@ try {
         await verifyCheckpoint(marker);
       });
       assert.equal(downloads.length, 2);
+      assert.ok((downloads[1] ?? Infinity) < 1024 ** 2, "unchanged guest payload downloaded again");
       process.stdout.write(
         `checkpoint download bytes before and after a one-byte edit: ${downloads[0] ?? "unknown"}, ${downloads[1] ?? "unknown"}\n`,
       );
+      const stale = await open(path.join(saved, "payload"), "r+");
+      try {
+        const byte = Buffer.alloc(1);
+        await stale.read(byte, 0, 1, 0);
+        byte[0] = byte[0]! ^ 255;
+        await stale.write(byte, 0, 1, 0);
+      } finally {
+        await stale.close();
+      }
+      await verifyCheckpoint(marker);
+      assert.ok((downloads[2] ?? 0) >= 32 * 1024 ** 2);
+      process.stdout.write("stale cache fallback verified\n");
     }
     await assert.rejects(
       checkpointComputerWorkspace(store, provider, backup, resumed, context, undefined, {
