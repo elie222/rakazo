@@ -3,6 +3,7 @@ import { isModelImageBlock } from "@rakazo/contracts";
 import {
   botMessageAllowsSilence,
   expandSkillReferencesInPrompt,
+  isApprovalAskBlock,
   sliceWellFormed,
   userTurnMessageForRun,
 } from "@rakazo/core";
@@ -10,6 +11,7 @@ import {
   isPartialReplyClientNonce,
   loadCurrentRunImageMessages,
   loadRunHistoryMessages,
+  readMessageBlocks,
   storedMessageBlocks,
 } from "@rakazo/db";
 import { loadAgentMemory } from "../../memory/memory-context.js";
@@ -32,6 +34,7 @@ import { loadAgentScratchpadContext } from "../../runtime/context/scratchpad-con
 import { mapTurnTranscript } from "../../runtime/pi/pi-runtime-transcript.js";
 import { loadAgentTicketContext } from "../../tasks/ticket-context.js";
 import type { RunHold } from "../lifecycle/run-attempt.js";
+import { isUserProgressClientNonce } from "../lifecycle/user-progress.js";
 import { loadCurrentTurnImages } from "../turn/run-turn-images.js";
 import {
   messageToAgentHistorySegments,
@@ -171,7 +174,16 @@ export async function readThreadHistory(hold: RunHold, parts: { records: RunReco
                 kind === "result" || kind === "reply" ? neutral(value) : value,
               )
             : stored;
+        // Only these standalone rows can accompany this bot's replayed turn.
+        // Keep their visible text, including the decision on an approval.
+        const row =
+          m.role === "bot" && m.runId && !speaker && !transcript ? readMessageBlocks(m) : undefined;
+        const only = row?.intact && row.blocks.length === 1 ? row.blocks[0] : undefined;
+        const interim =
+          (only?.kind === "text" && isUserProgressClientNonce(m.clientNonce)) ||
+          (only?.kind === "ask" && only.status === "answered" && isApprovalAskBlock(only));
         return {
+          ...(m.runId && (transcript || interim) ? { turnRunId: m.runId } : {}),
           id: m.id,
           createdAt: m.createdAt?.toISOString(),
           seq: m.seq,
@@ -293,7 +305,8 @@ export async function loadTurnContext(
   const { context, discoveredPromise, memoryScope, semanticMemory } = parts.connected;
   const { compactedHistory, threadContext } = parts.thread;
   let history = compactedHistory.history.map(
-    ({ id, role, content, createdAt, speaker, segments, transcript }) => ({
+    ({ id, role, content, createdAt, speaker, segments, transcript, turnRunId }) => ({
+      ...(turnRunId ? { turnRunId } : {}),
       id,
       createdAt,
       role,

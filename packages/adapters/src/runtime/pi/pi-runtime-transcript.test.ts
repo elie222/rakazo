@@ -494,6 +494,34 @@ describe("stored turn safety", () => {
     expect(Reflect.get(replay(history.slice(1)).at(-1)!, turnCacheMiss)).toBe("history-gap");
   });
 
+  it("keeps unrelated progress outside a tool transcript and repeats no promoted narration", () => {
+    const recorded = JSON.parse(turn("fetch_page", "Page text"));
+    recorded.messages[1].content.unshift({ type: "text", text: "Working." });
+    const replay = (turnRunId: string) =>
+      toHistory(
+        [
+          { id: "ask", role: "user", content: "Check it." },
+          { id: "progress", role: "assistant", content: "Working.", turnRunId },
+          {
+            id: "reply",
+            role: "assistant",
+            content: "Done.",
+            turnRunId: "own",
+            transcript: JSON.stringify(recorded),
+          },
+        ],
+        "",
+        undefined,
+        new Set(["fetch_page"]),
+      );
+    const own = JSON.stringify(replay("own"));
+    expect(own).toContain("Page text");
+    expect(own.match(/Working\./g)).toHaveLength(1);
+    const other = JSON.stringify(replay("other"));
+    expect(other).toContain("Working.");
+    expect(other).not.toContain("Page text");
+  });
+
   it("replays a turn without the usage its own request recorded", () => {
     // Pi estimates the next request from the last recorded usage; a stored turn's usage measured
     // an earlier, possibly much longer, request and left room for a one-token reply.

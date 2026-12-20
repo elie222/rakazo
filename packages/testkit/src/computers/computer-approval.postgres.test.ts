@@ -2,7 +2,13 @@ import { randomUUID } from "node:crypto";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { ComposioConnector, FakeComposioClient, FakeSandboxProvider } from "@rakazo/adapters";
+import {
+  ComposioConnector,
+  FakeComposioClient,
+  FakeSandboxProvider,
+  PiAgentRuntime,
+} from "@rakazo/adapters";
+import { createThreadMessage } from "@rakazo/db";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { discardBotIntroRun } from "../discard-bot-intro.js";
 import { sessionCookieHeader } from "../index.js";
@@ -68,6 +74,39 @@ describe.skipIf(!databaseAvailable)("offline Pi computer approval", () => {
             // Restore the original pending call before another model choice.
             expect: resultStep("pending-action"),
             response: { type: "text", text: "Finished the approval fixture." },
+            usage: {
+              prompt_tokens: 2000,
+              completion_tokens: 20,
+              total_tokens: 2020,
+              prompt_tokens_details: { cached_tokens: 1024 },
+            },
+          },
+          {
+            expect() {},
+            response: {
+              type: "tool",
+              id: "pick",
+              name: "ask_user",
+              arguments: { question: "Which folder?", options: ["First", "Second"] },
+            },
+          },
+          {
+            expect(request) {
+              const result = request.messages.findLast((message) => message.role === "tool");
+              expect(result?.tool_call_id).toBe("pick");
+              expect(result?.content).toContain("Second");
+            },
+            response: { type: "text", text: "Folder selected." },
+            usage: {
+              prompt_tokens: 3000,
+              completion_tokens: 20,
+              total_tokens: 3020,
+              prompt_tokens_details: { cached_tokens: 2048 },
+            },
+          },
+          {
+            expect() {},
+            response: { type: "text", text: "All done." },
           },
         ],
       });
@@ -75,6 +114,7 @@ describe.skipIf(!databaseAvailable)("offline Pi computer approval", () => {
       let stop: (() => Promise<void>) | undefined;
       try {
         const { createApp } = await import("@rakazo/api/app");
+        const reuse: string[] = [];
         const handles = await createApp({
           databaseUrl: process.env.DATABASE_URL!,
           realtimeDatabaseUrl: process.env.DATABASE_URL!,
@@ -83,6 +123,11 @@ describe.skipIf(!databaseAvailable)("offline Pi computer approval", () => {
           dataDir,
           sandboxProvider: "fake",
           agentRuntime: "pi",
+          runtime: new PiAgentRuntime({
+            onContextDecision({ turnReuse }) {
+              if (turnReuse) reuse.push(turnReuse.reason);
+            },
+          }),
           wakeupDriver: "memory",
           signupsEnabled: "true",
           composio: new ComposioConnector({ client: new FakeComposioClient() }),
@@ -140,12 +185,12 @@ describe.skipIf(!databaseAvailable)("offline Pi computer approval", () => {
           botId: bot.id,
           text: "Put approved clipboard content on the computer clipboard.",
         });
-        const waitForRun = async (status: string) => {
+        const waitForRun = async (status: string, runId = sent.runId) => {
           await expect
             .poll(
               async () => {
                 const run = await db.run.findUniqueOrThrow({
-                  where: { id: sent.runId },
+                  where: { id: runId },
                 });
                 if (run.status === "failed") model.assertComplete();
                 return run.status;
@@ -187,7 +232,66 @@ describe.skipIf(!databaseAvailable)("offline Pi computer approval", () => {
           answer,
         });
         await waitForRun("completed");
+        const ask = async (text: string) =>
+          rpc<{ runId: string }>(handles.app, cookie, "threads/send", { botId: bot.id, text });
+        const second = await ask("Choose a folder.");
+        await waitForRun("waiting_input", second.runId);
+        const question = await db.message.findFirstOrThrow({
+          where: { runId: second.runId, role: "bot" },
+          orderBy: { seq: "desc" },
+        });
+        // Seed the durable progress row a long run publishes, without a wall-clock wait.
+        if (answer === "allow")
+          await createThreadMessage(db, {
+            threadId: question.threadId,
+            botId: bot.id,
+            runId: second.runId,
+            role: "bot",
+            clientNonce: "user-progress:fixture",
+            blocks: [{ kind: "text", text: "Checking available folders." }],
+          });
+        await rpc(handles.app, cookie, "threads/answer", {
+          botId: bot.id,
+          runId: second.runId,
+          messageId: question.id,
+          answer: "choice-2",
+        });
+        await waitForRun("completed", second.runId);
+        const third = await ask("Continue.");
+        await waitForRun("completed", third.runId);
         model.assertComplete();
+        for (const [index, runId] of [
+          [1, sent.runId],
+          [3, second.runId],
+        ] as const) {
+          const reply = await db.message.findFirstOrThrow({
+            where: { runId, role: "bot" },
+            orderBy: { seq: "desc" },
+            select: { toolHistory: true },
+          });
+          const saved = JSON.parse(reply.toolHistory ?? "{}");
+          expect(saved.transcript, "completed turn persists the model request").toBeTypeOf(
+            "string",
+          );
+          const transcript = JSON.parse(saved.transcript);
+          expect(transcript.cache).toBeDefined();
+          expect(model.requests[index + 1]!.tools).toEqual(model.requests[index]!.tools);
+          const before = model.requests[index]!.messages;
+          const after = model.requests[index + 1]!.messages;
+          expect(after.slice(0, before.length)).toEqual(before);
+          const tail = JSON.stringify(after.slice(before.length));
+          if (index === 1) expect(tail).toContain("Answer:");
+          else {
+            expect(transcript.represents).toContain(question.id);
+            expect(tail).toContain("Folder selected.");
+            if (answer === "allow")
+              expect(tail.match(/Checking available folders/g)).toHaveLength(1);
+          }
+        }
+        expect(
+          reuse.filter((reason) => reason === "matched" || reason === "retained"),
+          JSON.stringify(reuse),
+        ).toHaveLength(2);
         expect(act).toHaveBeenCalledTimes(answer === "allow" ? 1 : 0);
         if (answer === "allow") {
           expect(act.mock.calls[0]![1]).toEqual({

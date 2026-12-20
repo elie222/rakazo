@@ -28,6 +28,7 @@ import { sanitizeError } from "./pi-runtime-errors.js";
 import {
   HISTORY_ASSISTANT,
   isHistoryReply,
+  isTurnInterim,
   NO_USAGE,
   speakerText,
   toHistory,
@@ -377,7 +378,8 @@ export async function preparePiTurn(
     );
     // Interleaved history belongs to other turns. Never claim it or save just the suffix
     // after it, even if the run checkpoints again.
-    if (addedHistory.length) turnMessageIds = undefined;
+    if (addedHistory.some((message) => !isTurnInterim(message, request.runId)))
+      turnMessageIds = undefined;
     const replayed = toHistory(addedHistory, "", undefined, offeredToolNames, deferredToolNames);
     for (const id of runToolCallIds(replayed as Message[]).used) toolCallIds.used.add(id);
     // A checkpoint saved by a run that loaded no thread history (for
