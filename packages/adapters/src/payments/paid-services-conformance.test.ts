@@ -76,3 +76,19 @@ it("refuses an over-budget fake lookup without recording a call", async () => {
   expect(result).toEqual({ outcome: "refused", reason: "over_max_cost" });
   expect(provider.calls).toHaveLength(0);
 });
+
+it("replays a fake lookup once per customer and operation key", async () => {
+  const provider = new FakePaidServiceProvider();
+  const service = await provider.describe("maps.places");
+  const lookup = (customer: string, idempotencyKey: string) =>
+    provider.call(
+      service!,
+      { body: { q: "parks" } },
+      { customer, idempotencyKey, maxCostUsd: 0.002 },
+    );
+  const first = await lookup("demo", "first");
+  expect(await lookup("demo", "second")).not.toEqual(first);
+  expect(await lookup("other", "first")).not.toEqual(first);
+  expect(await lookup("demo", "first")).toEqual(first);
+  expect(provider.calls).toHaveLength(3);
+});
