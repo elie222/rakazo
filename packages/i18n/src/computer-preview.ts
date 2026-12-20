@@ -1,5 +1,5 @@
 import { i18n } from "@lingui/core";
-import { t } from "@lingui/core/macro";
+import { plural, t } from "@lingui/core/macro";
 import type { ComputerStatus } from "@rakazo/contracts";
 import { formatFileSize } from "@rakazo/core";
 
@@ -43,4 +43,19 @@ export function backupLimitNotice(limit: NonNullable<ComputerStatus["backupLimit
       new Date(limit.lastSavedAt),
     );
   return { reason, detail: [size, date && t`Last saved ${date}`].filter(Boolean).join(" · ") };
+}
+
+export function computerBackupDetails(backup: NonNullable<ComputerStatus["backup"]>) {
+  const locale = i18n.locale || "en";
+  const size = formatFileSize(backup.bytes, locale);
+  const largest = formatFileSize(backup.largestFileBytes, locale);
+  const date = new Intl.DateTimeFormat(locale, { dateStyle: "medium", timeStyle: "short" }).format(
+    new Date(backup.verifiedAt),
+  );
+  const files = plural(backup.files, { one: "# file", other: "# files" });
+  return {
+    summary: t`Saved backup · ${size}`,
+    detail: backup.files > 1 ? t`${files} · Largest file ${largest}` : files,
+    verified: t`Verified ${date}`,
+  };
 }

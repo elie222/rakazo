@@ -13,13 +13,18 @@ import {
   screenProbeUrl,
   waitForScreenPage,
 } from "@rakazo/core";
-import { backupLimitNotice, computerPreviewPlaceholder } from "@rakazo/i18n/computer-preview";
+import {
+  backupLimitNotice,
+  computerBackupDetails,
+  computerPreviewPlaceholder,
+} from "@rakazo/i18n/computer-preview";
 import { computerLabel } from "@rakazo/i18n/computer-usage";
 import { useLocalSearchParams, useRouter } from "expo-router";
 import type { RefObject } from "react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   ActivityIndicator,
+  Alert,
   AppState,
   Modal,
   Pressable,
@@ -370,6 +375,7 @@ export default function Computer() {
     }
   }
 
+  const saved = computer?.backup && computerBackupDetails(computer.backup);
   const backup = computer?.backupLimit && backupLimitNotice(computer.backupLimit);
 
   function dismissDiskWarning() {
@@ -619,6 +625,13 @@ export default function Computer() {
             <Text style={{ color: tokens.mutedForeground }}>{backup.detail}</Text>
           ) : null}
         </View>
+      ) : null}
+      {saved ? (
+        <NativeActionButton
+          label={saved.summary}
+          prominence="plain"
+          onPress={() => Alert.alert(saved.summary, [saved.detail, saved.verified].join("\n"))}
+        />
       ) : null}
       {computer?.diskFullPercent !== undefined ? (
         <View

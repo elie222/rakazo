@@ -39,6 +39,12 @@ test("a retrying computer can be closed and keeps booting without a stale error 
     if (staleError && body.json?.computer) {
       Object.assign(body.json.computer, {
         state: "error",
+        backup: {
+          bytes: 4 * 1024 ** 3,
+          files: 8200,
+          largestFileBytes: 2 * 1024 ** 3,
+          verifiedAt: "2026-01-02T10:20:00.000Z",
+        },
         backupLimit: {
           unit: "bytes",
           selected: 14 * 1024 ** 3,
@@ -60,6 +66,9 @@ test("a retrying computer can be closed and keeps booting without a stale error 
   await expect(
     page.getByText("Backup skipped. Reduce the workspace to 12 GB or less."),
   ).toBeVisible();
+  await page.getByRole("button", { name: "Saved backup · 4 GB" }).click();
+  await expect(page.getByText(/Largest file 2 GB/)).toBeVisible();
+  expect(held).toHaveLength(0);
   await captureScreenshot(page, testInfo, "computer-backup-limit");
   await expect(page.getByText("error", { exact: true })).toHaveCount(0);
   await preview.getByRole("button", { name: "Restart computer", exact: true }).click();
