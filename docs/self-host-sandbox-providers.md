@@ -730,6 +730,11 @@ The default run also saves both exports as independently compressed, encrypted
 blocks in a temporary local directory. It reports the bytes written for each
 revision and restores both from their ordered block lists. This experiment
 does not change the hosted storage format or reduce the guest download.
+Add `--cold-recovery` to delete the first guest before restoring the latest
+encrypted revision to a second billable guest. The test exports that guest's
+workspace into an empty checkout, compares the full digest and removes the guest.
+Use this option with the default fixture or `--low-space`.
+
 Add `--low-space` to test batched exports with two 32 MiB random files. The test
 reports 48 MiB free to the guest archive command and enforces a 48 MiB file
 size limit for that command. It checks both files and the small fixtures after

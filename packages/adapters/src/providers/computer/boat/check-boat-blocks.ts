@@ -40,8 +40,7 @@ export async function checkBoatBlocks(root: string, saved: string, edit: () => P
   const after = await save("after");
   assert.ok(after.written < 1024 * 1024, "unchanged payload was uploaded again");
   assert.notEqual(before.digest, after.digest);
-  for (const { label, revision, written, digest } of [after, before]) {
-    const dest = path.join(root, label);
+  const restore = async (dest: string, { label, revision, written, digest }: typeof after) => {
     await mkdir(dest);
     await unpackHome(downloadHome(storage, stored, revision), dest);
     const hash = createHash("sha256");
@@ -50,5 +49,10 @@ export async function checkBoatBlocks(root: string, saved: string, edit: () => P
     process.stdout.write(
       `${label} edit: ${written} encrypted bytes written, full restore verified\n`,
     );
-  }
+  };
+  await restore(path.join(root, before.label), before);
+  return async (dest: string) => {
+    await restore(dest, after);
+    return after.digest;
+  };
 }
