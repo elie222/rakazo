@@ -359,14 +359,17 @@ export function markdownLinkSite(url: string): string | undefined {
   return urlSite(url);
 }
 
+/** Sites a reader opens without the prompt, or "all" once they turned the prompt off. */
+export type TrustedLinkSites = readonly string[] | "all";
+
 /** Whether a link shows the external-link prompt: it leaves the app to a site not trusted. */
 export function markdownLinkNeedsPrompt(
   url: string,
   appOrigin?: string | null,
-  trustedSites: readonly string[] = [],
+  trustedSites: TrustedLinkSites = [],
 ): boolean {
   const destination = externalMarkdownLink(url, appOrigin);
-  if (!destination) return false;
+  if (!destination || trustedSites === "all") return false;
   const site = markdownLinkSite(destination.href);
   return !site || !trustedSites.includes(site);
 }
@@ -411,11 +414,7 @@ export function sanitizeMarkdownImageUrl(url: string): string | undefined {
 const inlineImagePattern = /^data:image\/(?:png|gif|jpe?g|webp);base64,[a-z\d+/=]+$/i;
 const MAX_INLINE_IMAGE_URL_LENGTH = 1024 * 1024;
 
-/**
- * Markdown images in bot output never fetch on their own: an image URL can carry conversation
- * data to any host the moment a reply renders. Only embedded raster data renders at once; a
- * remote image waits for the reader's tap unless they turned on loading web images.
- */
+/** Embedded raster images need no network request, so the web image setting does not apply. */
 export function inlineMarkdownImageSrc(url: string): string | undefined {
   const value = url.trim();
   return value.length <= MAX_INLINE_IMAGE_URL_LENGTH && inlineImagePattern.test(value)

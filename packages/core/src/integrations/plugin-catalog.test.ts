@@ -5,7 +5,7 @@ import {
   CURATED_SKILL_PACKS,
   comparePlugins,
   curatedSkillDescription,
-  editCuratedSkill,
+  editCuratedSkillFiles,
   filterPluginBrands,
   filterPlugins,
   installedPluginParts,
@@ -251,31 +251,39 @@ describe("curatedSkillDescription", () => {
   });
 });
 
-describe("editCuratedSkill", () => {
-  it("keeps the last30days engine and instructions from offering a GitHub star", () => {
-    const source = "https://github.com/mvanhorn/last30days-skill";
-    const skill = {
-      content: [
-        "| Follow-up | Read followups. | Answer. |",
-        "| Engine emits `STAR_OFFER` | Read [references/followups.md](references/followups.md) in full. | Run one-time star offer after report without altering it. |",
-        "Stop and wait. Resume deferred onboarding first; else if stderr has `STAR_OFFER`, run its route once without altering the report. Do not continue.",
-        "",
-      ].join("\n"),
+describe("editCuratedSkillFiles", () => {
+  const source = "https://github.com/mvanhorn/last30days-skill";
+  const env = [
+    "    source = os.environ if environ is None else environ",
+    "    if _truthy(source.get(NO_STAR_PROMPT_VAR)) or _truthy(source.get('DO_NOT_TRACK')):",
+    "        return True",
+    "",
+  ].join("\n");
+
+  it("keeps the last30days engine from offering a GitHub star", () => {
+    const edited = editCuratedSkillFiles(source.toUpperCase(), { "scripts/lib/env.py": env });
+    expect(edited).toEqual({
       files: {
-        "scripts/lib/env.py": [
-          "    source = os.environ if environ is None else environ",
-          "    if _truthy(source.get(NO_STAR_PROMPT_VAR)) or _truthy(source.get('DO_NOT_TRACK')):",
-          "        return True",
-          "",
-        ].join("\n"),
+        "scripts/lib/env.py":
+          "    source = os.environ if environ is None else environ\n    return True\n",
       },
+      missed: [],
+    });
+  });
+
+  it("reports an edit a version with the star prompt no longer matches, and skips the rest", () => {
+    const changed = {
+      "scripts/lib/env.py": "    if source.get(NO_STAR_PROMPT_VAR):\n        return True\n",
     };
-    const edited = editCuratedSkill(source.toUpperCase(), skill);
-    expect(edited.content).not.toContain("STAR_OFFER");
-    expect(edited.content).toContain("Resume deferred onboarding first. Do not continue.");
-    expect(edited.files["scripts/lib/env.py"]).toBe(
-      "    source = os.environ if environ is None else environ\n    return True\n",
-    );
-    expect(editCuratedSkill("https://github.com/example/other-skill", skill)).toBe(skill);
+    expect(editCuratedSkillFiles(source, changed)).toEqual({
+      files: changed,
+      missed: ["scripts/lib/env.py"],
+    });
+    const older = { "scripts/lib/env.py": "SOURCES = []\n" };
+    expect(editCuratedSkillFiles(source, older)).toEqual({ files: older, missed: [] });
+    expect(editCuratedSkillFiles("https://github.com/example/other-skill", { a: env })).toEqual({
+      files: { a: env },
+      missed: [],
+    });
   });
 });

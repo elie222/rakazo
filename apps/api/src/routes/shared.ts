@@ -50,6 +50,7 @@ export async function meDto(deps: RouterDeps, actor: Actor): Promise<Me> {
         botAvatarSet: true,
         ...chatPreferencesSelect,
         notificationSounds: true,
+        openLinksWithoutPrompt: true,
         unifiedInbox: true,
         labs: true,
         createdAt: true,

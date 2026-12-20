@@ -37,7 +37,7 @@ describe("OpenRouter media model catalogs", () => {
       { id: "lab/upscale", name: "Lab: Upscale", supported_durations: null },
     ]);
     expect(await openRouterMediaModels("video", fetcher)).toEqual([
-      { id: "lab/clip", label: "Lab: Clip" },
+      { id: "lab/clip", label: "Lab: Clip", durations: [4, 6, 8] },
     ]);
   });
 

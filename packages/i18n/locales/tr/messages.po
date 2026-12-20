@@ -1266,6 +1266,11 @@ msgstr "Botun, mesajlaşır gibi birkaç kısa mesajla yanıt vermesini ve çal�
 msgid "A command's output"
 msgstr "Bir komutun çıktısı"
 
+#: apps/mobile/app/(settings)/general.tsx
+#: apps/web/src/pages/settings/AccountSettingsOverlay.tsx
+msgid "A link from a bot can lead somewhere other than it shows."
+msgstr "Bir bottan gelen bağlantı, göründüğünden farklı bir yere götürebilir."
+
 #: apps/mobile/components/settings/approval-settings-rows.tsx
 #: apps/web/src/components/settings/ApprovalRulesSettings.tsx
 msgid "A model approves routine actions and asks you about the rest."
@@ -1275,8 +1280,10 @@ msgstr "Bir model rutin işlemleri onaylar, geri kalanını sana sorar."
 msgid "A product restock"
 msgstr "Bir ürünün yeniden stoğa girmesi"
 
+#: apps/mobile/app/page.tsx
 #: apps/mobile/lib/thread/send/thread-send.ts
 #: apps/web/src/pages/shell/composer/use-composer-actions.ts
+#: apps/web/src/pages/shell/composer/use-page-citations.ts
 msgid "A reply can quote up to {MAX_REPLY_QUOTES} passages."
 msgstr "Bir yanıt en fazla {MAX_REPLY_QUOTES} bölümü alıntılayabilir."
 
@@ -3834,9 +3841,9 @@ msgstr "Bunu kendin kontrol et"
 msgid "Check with me before"
 msgstr "Şunlardan önce bana sor"
 
+#: apps/web/src/components/pages/OpenPage.tsx
 #: apps/web/src/components/pages/PageDrawing.tsx
 #: apps/web/src/components/pages/PageReviewHost.tsx
-#: apps/web/src/components/pages/PageViewHost.tsx
 #: apps/web/src/pages/PageAppPage.tsx
 msgid "Check your connection and try again."
 msgstr "Bağlantınızı kontrol edip yeniden deneyin."
@@ -4027,8 +4034,10 @@ msgstr "Seçili botlar"
 msgid "CI result"
 msgstr "CI sonucu"
 
+#: apps/mobile/app/page.tsx
 #: apps/mobile/components/thread/message-row.tsx
 #: apps/mobile/components/thread/quote-sheet.tsx
+#: apps/web/src/lib/pages/pages.ts
 #: apps/web/src/pages/shell/chat/quote-selection-button.tsx
 msgid "Cite"
 msgstr "Alıntıla"
@@ -4331,8 +4340,11 @@ msgstr "Komut"
 msgid "Command menu"
 msgstr "Komut menüsü"
 
+#: apps/mobile/app/page-review.tsx
+#: apps/mobile/app/page.tsx
 #: apps/mobile/lib/pages/page-review-comments.tsx
 #: apps/web/src/components/pages/PageReviewComments.tsx
+#: apps/web/src/lib/pages/pages.ts
 #: apps/web/src/pages/space/Board.tsx
 msgid "Comment"
 msgstr "Yorum"
@@ -5157,7 +5169,7 @@ msgid "Could not change where this is available"
 msgstr "Kullanılabilir alanlar değiştirilemedi"
 
 #: apps/mobile/app/page-share.tsx
-#: apps/web/src/components/pages/PageViewHost.tsx
+#: apps/web/src/components/pages/OpenPage.tsx
 msgid "Could not change who can view this page. Try again."
 msgstr "Bu sayfayı kimin görebileceği değiştirilemedi. Tekrar deneyin."
 
@@ -6139,8 +6151,8 @@ msgstr "Space yeniden adlandırılamadı"
 msgid "Could not rename the page."
 msgstr "Sayfa yeniden adlandırılamadı."
 
+#: apps/web/src/components/pages/OpenPage.tsx
 #: apps/web/src/components/pages/PagesList.tsx
-#: apps/web/src/components/pages/PageViewHost.tsx
 msgid "Could not rename this page. Try again."
 msgstr "Bu sayfa yeniden adlandırılamadı. Tekrar deneyin."
 
@@ -6674,7 +6686,7 @@ msgstr "Bildirimler güncellenemedi"
 msgid "Could not update phone access"
 msgstr "Telefon erişimi güncellenemedi"
 
-#: apps/web/src/components/pages/PageViewHost.tsx
+#: apps/web/src/components/pages/OpenPage.tsx
 #: apps/web/src/pages/space/Collections.tsx
 msgid "Could not update pin"
 msgstr "Sabitleme durumu güncellenemedi"
@@ -8093,7 +8105,9 @@ msgstr "Avatarı düzenle"
 msgid "Edit budget"
 msgstr "Bütçeyi düzenle"
 
+#. placeholder {0}: q.text
 #. placeholder {0}: quote.text
+#: apps/mobile/app/page.tsx
 #: apps/mobile/components/thread/thread-composer-dock.tsx
 msgid "Edit citation: {0}"
 msgstr "Alıntıyı düzenle: {0}"
@@ -9887,7 +9901,7 @@ msgstr "Şunları yapabilir:"
 msgid "It could not be opened. Try again from the sidebar."
 msgstr "Açılamadı. Kenar çubuğundan tekrar dene."
 
-#: apps/web/src/components/pages/PageViewHost.tsx
+#: apps/web/src/components/pages/OpenPage.tsx
 #: apps/web/src/pages/PageAppPage.tsx
 msgid "It may have been deleted, or it belongs to someone else."
 msgstr "Silinmiş veya başka birine ait olabilir."
@@ -12549,6 +12563,7 @@ msgstr "Bilgisayarı aç"
 msgid "Open computer settings"
 msgstr "Bilgisayar ayarlarını aç"
 
+#: apps/mobile/app/page.tsx
 #: apps/mobile/app/routine.tsx
 msgid "Open conversation"
 msgstr "Sohbeti aç"
@@ -12591,6 +12606,11 @@ msgstr "Rakazo'da aç"
 #: apps/web/src/components/pages/SharePopover.tsx
 msgid "Open link"
 msgstr "Bağlantıyı aç"
+
+#: apps/mobile/app/(settings)/general.tsx
+#: apps/web/src/pages/settings/AccountSettingsOverlay.tsx
+msgid "Open links without asking"
+msgstr "Bağlantıları sormadan aç"
 
 #: apps/web/src/pages/shell/chat/chat-header.tsx
 msgid "Open navigation"
@@ -13264,7 +13284,7 @@ msgid "Pin message"
 msgstr "Mesajı sabitle"
 
 #: apps/mobile/app/collections/index.tsx
-#: apps/web/src/components/pages/PageViewHost.tsx
+#: apps/web/src/components/pages/OpenPage.tsx
 #: apps/web/src/pages/space/Collections.tsx
 msgid "Pin to sidebar"
 msgstr "Kenar çubuğuna sabitle"
@@ -17704,10 +17724,10 @@ msgid "This page couldn't be shown."
 msgstr "Bu sayfa gösterilemedi."
 
 #: apps/mobile/lib/pages/page-card.tsx
+#: apps/web/src/components/pages/OpenPage.tsx
 #: apps/web/src/components/pages/PageCard.tsx
 #: apps/web/src/components/pages/PageDrawing.tsx
 #: apps/web/src/components/pages/PageReviewHost.tsx
-#: apps/web/src/components/pages/PageViewHost.tsx
 #: apps/web/src/pages/PageAppPage.tsx
 msgid "This page couldn't load"
 msgstr "Bu sayfa yüklenemedi"
@@ -17715,8 +17735,8 @@ msgstr "Bu sayfa yüklenemedi"
 #: apps/mobile/app/page-review.tsx
 #: apps/mobile/app/page-share.tsx
 #: apps/mobile/app/page.tsx
+#: apps/web/src/components/pages/OpenPage.tsx
 #: apps/web/src/components/pages/PageReviewHost.tsx
-#: apps/web/src/components/pages/PageViewHost.tsx
 #: apps/web/src/pages/PageAppPage.tsx
 #: apps/web/src/pages/SharedPage.tsx
 msgid "This page isn't available"
@@ -18369,7 +18389,7 @@ msgid "Unpin"
 msgstr "Sabitlemeyi kaldır"
 
 #: apps/mobile/app/collections/index.tsx
-#: apps/web/src/components/pages/PageViewHost.tsx
+#: apps/web/src/components/pages/OpenPage.tsx
 #: apps/web/src/pages/space/Collections.tsx
 msgid "Unpin from sidebar"
 msgstr "Kenar çubuğundan kaldır"
@@ -19564,8 +19584,8 @@ msgstr "Kartından ücret alınmadı"
 
 #: apps/mobile/app/page-review.tsx
 #: apps/mobile/app/page.tsx
+#: apps/web/src/components/pages/OpenPage.tsx
 #: apps/web/src/components/pages/PageReviewHost.tsx
-#: apps/web/src/components/pages/PageViewHost.tsx
 #: apps/web/src/pages/PageAppPage.tsx
 msgid "Your changes aren't saved. Check your connection."
 msgstr "Değişikliklerin kaydedilmedi. Bağlantını kontrol et."

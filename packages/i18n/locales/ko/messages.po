@@ -1266,6 +1266,11 @@ msgstr "문자를 주고받듯 짧은 메시지 몇 개로 답장하고, 작업 
 msgid "A command's output"
 msgstr "명령 출력"
 
+#: apps/mobile/app/(settings)/general.tsx
+#: apps/web/src/pages/settings/AccountSettingsOverlay.tsx
+msgid "A link from a bot can lead somewhere other than it shows."
+msgstr "봇이 보낸 링크는 표시된 주소와 다른 곳으로 연결될 수 있습니다."
+
 #: apps/mobile/components/settings/approval-settings-rows.tsx
 #: apps/web/src/components/settings/ApprovalRulesSettings.tsx
 msgid "A model approves routine actions and asks you about the rest."
@@ -1275,8 +1280,10 @@ msgstr "모델이 일상적인 작업은 승인하고 나머지는 사용자에�
 msgid "A product restock"
 msgstr "상품 재입고"
 
+#: apps/mobile/app/page.tsx
 #: apps/mobile/lib/thread/send/thread-send.ts
 #: apps/web/src/pages/shell/composer/use-composer-actions.ts
+#: apps/web/src/pages/shell/composer/use-page-citations.ts
 msgid "A reply can quote up to {MAX_REPLY_QUOTES} passages."
 msgstr "답장에는 최대 {MAX_REPLY_QUOTES}개의 구절까지 인용할 수 있습니다."
 
@@ -3834,9 +3841,9 @@ msgstr "직접 확인하세요"
 msgid "Check with me before"
 msgstr "먼저 확인받을 일"
 
+#: apps/web/src/components/pages/OpenPage.tsx
 #: apps/web/src/components/pages/PageDrawing.tsx
 #: apps/web/src/components/pages/PageReviewHost.tsx
-#: apps/web/src/components/pages/PageViewHost.tsx
 #: apps/web/src/pages/PageAppPage.tsx
 msgid "Check your connection and try again."
 msgstr "연결을 확인하고 다시 시도하세요."
@@ -4027,8 +4034,10 @@ msgstr "선택한 봇"
 msgid "CI result"
 msgstr "CI 결과"
 
+#: apps/mobile/app/page.tsx
 #: apps/mobile/components/thread/message-row.tsx
 #: apps/mobile/components/thread/quote-sheet.tsx
+#: apps/web/src/lib/pages/pages.ts
 #: apps/web/src/pages/shell/chat/quote-selection-button.tsx
 msgid "Cite"
 msgstr "인용"
@@ -4331,8 +4340,11 @@ msgstr "실행 명령"
 msgid "Command menu"
 msgstr "명령 메뉴"
 
+#: apps/mobile/app/page-review.tsx
+#: apps/mobile/app/page.tsx
 #: apps/mobile/lib/pages/page-review-comments.tsx
 #: apps/web/src/components/pages/PageReviewComments.tsx
+#: apps/web/src/lib/pages/pages.ts
 #: apps/web/src/pages/space/Board.tsx
 msgid "Comment"
 msgstr "댓글"
@@ -5157,7 +5169,7 @@ msgid "Could not change where this is available"
 msgstr "사용 가능한 곳을 변경하지 못했습니다"
 
 #: apps/mobile/app/page-share.tsx
-#: apps/web/src/components/pages/PageViewHost.tsx
+#: apps/web/src/components/pages/OpenPage.tsx
 msgid "Could not change who can view this page. Try again."
 msgstr "이 페이지를 볼 수 있는 사람을 변경하지 못했습니다. 다시 시도하세요."
 
@@ -6139,8 +6151,8 @@ msgstr "스페이스 이름을 바꿀 수 없습니다"
 msgid "Could not rename the page."
 msgstr "페이지 이름을 바꾸지 못했습니다."
 
+#: apps/web/src/components/pages/OpenPage.tsx
 #: apps/web/src/components/pages/PagesList.tsx
-#: apps/web/src/components/pages/PageViewHost.tsx
 msgid "Could not rename this page. Try again."
 msgstr "이 페이지의 이름을 바꾸지 못했습니다. 다시 시도하세요."
 
@@ -6674,7 +6686,7 @@ msgstr "알림 설정을 업데이트하지 못했습니다"
 msgid "Could not update phone access"
 msgstr "휴대전화 접근 설정을 업데이트하지 못했습니다"
 
-#: apps/web/src/components/pages/PageViewHost.tsx
+#: apps/web/src/components/pages/OpenPage.tsx
 #: apps/web/src/pages/space/Collections.tsx
 msgid "Could not update pin"
 msgstr "사이드바 고정 상태를 변경하지 못했습니다"
@@ -8093,7 +8105,9 @@ msgstr "아바타 편집"
 msgid "Edit budget"
 msgstr "예산 편집"
 
+#. placeholder {0}: q.text
 #. placeholder {0}: quote.text
+#: apps/mobile/app/page.tsx
 #: apps/mobile/components/thread/thread-composer-dock.tsx
 msgid "Edit citation: {0}"
 msgstr "인용 수정: {0}"
@@ -9887,7 +9901,7 @@ msgstr "가능한 작업:"
 msgid "It could not be opened. Try again from the sidebar."
 msgstr "열 수 없습니다. 사이드바에서 다시 시도하세요."
 
-#: apps/web/src/components/pages/PageViewHost.tsx
+#: apps/web/src/components/pages/OpenPage.tsx
 #: apps/web/src/pages/PageAppPage.tsx
 msgid "It may have been deleted, or it belongs to someone else."
 msgstr "삭제되었거나 다른 사람의 페이지일 수 있습니다."
@@ -12549,6 +12563,7 @@ msgstr "컴퓨터 열기"
 msgid "Open computer settings"
 msgstr "컴퓨터 설정 열기"
 
+#: apps/mobile/app/page.tsx
 #: apps/mobile/app/routine.tsx
 msgid "Open conversation"
 msgstr "대화 열기"
@@ -12591,6 +12606,11 @@ msgstr "Rakazo에서 열기"
 #: apps/web/src/components/pages/SharePopover.tsx
 msgid "Open link"
 msgstr "링크 열기"
+
+#: apps/mobile/app/(settings)/general.tsx
+#: apps/web/src/pages/settings/AccountSettingsOverlay.tsx
+msgid "Open links without asking"
+msgstr "확인 없이 링크 열기"
 
 #: apps/web/src/pages/shell/chat/chat-header.tsx
 msgid "Open navigation"
@@ -13264,7 +13284,7 @@ msgid "Pin message"
 msgstr "메시지 고정"
 
 #: apps/mobile/app/collections/index.tsx
-#: apps/web/src/components/pages/PageViewHost.tsx
+#: apps/web/src/components/pages/OpenPage.tsx
 #: apps/web/src/pages/space/Collections.tsx
 msgid "Pin to sidebar"
 msgstr "사이드바에 고정"
@@ -17704,10 +17724,10 @@ msgid "This page couldn't be shown."
 msgstr "이 페이지를 표시할 수 없습니다."
 
 #: apps/mobile/lib/pages/page-card.tsx
+#: apps/web/src/components/pages/OpenPage.tsx
 #: apps/web/src/components/pages/PageCard.tsx
 #: apps/web/src/components/pages/PageDrawing.tsx
 #: apps/web/src/components/pages/PageReviewHost.tsx
-#: apps/web/src/components/pages/PageViewHost.tsx
 #: apps/web/src/pages/PageAppPage.tsx
 msgid "This page couldn't load"
 msgstr "이 페이지를 불러오지 못했습니다"
@@ -17715,8 +17735,8 @@ msgstr "이 페이지를 불러오지 못했습니다"
 #: apps/mobile/app/page-review.tsx
 #: apps/mobile/app/page-share.tsx
 #: apps/mobile/app/page.tsx
+#: apps/web/src/components/pages/OpenPage.tsx
 #: apps/web/src/components/pages/PageReviewHost.tsx
-#: apps/web/src/components/pages/PageViewHost.tsx
 #: apps/web/src/pages/PageAppPage.tsx
 #: apps/web/src/pages/SharedPage.tsx
 msgid "This page isn't available"
@@ -18369,7 +18389,7 @@ msgid "Unpin"
 msgstr "고정 해제"
 
 #: apps/mobile/app/collections/index.tsx
-#: apps/web/src/components/pages/PageViewHost.tsx
+#: apps/web/src/components/pages/OpenPage.tsx
 #: apps/web/src/pages/space/Collections.tsx
 msgid "Unpin from sidebar"
 msgstr "사이드바 고정 해제"
@@ -19564,8 +19584,8 @@ msgstr "카드로 결제되지 않았습니다"
 
 #: apps/mobile/app/page-review.tsx
 #: apps/mobile/app/page.tsx
+#: apps/web/src/components/pages/OpenPage.tsx
 #: apps/web/src/components/pages/PageReviewHost.tsx
-#: apps/web/src/components/pages/PageViewHost.tsx
 #: apps/web/src/pages/PageAppPage.tsx
 msgid "Your changes aren't saved. Check your connection."
 msgstr "변경 사항이 저장되지 않았습니다. 연결을 확인하세요."

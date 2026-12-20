@@ -1266,6 +1266,11 @@ msgstr "Thiết lập trợ lý trả lời bằng vài tin nhắn ngắn như n
 msgid "A command's output"
 msgstr "Kết quả đầu ra của một lệnh"
 
+#: apps/mobile/app/(settings)/general.tsx
+#: apps/web/src/pages/settings/AccountSettingsOverlay.tsx
+msgid "A link from a bot can lead somewhere other than it shows."
+msgstr "Liên kết từ trợ lý có thể dẫn đến nơi khác với những gì được hiển thị."
+
 #: apps/mobile/components/settings/approval-settings-rows.tsx
 #: apps/web/src/components/settings/ApprovalRulesSettings.tsx
 msgid "A model approves routine actions and asks you about the rest."
@@ -1275,8 +1280,10 @@ msgstr "Một mô hình tự duyệt các hành động thường lệ và hỏi
 msgid "A product restock"
 msgstr "Sản phẩm có hàng lại"
 
+#: apps/mobile/app/page.tsx
 #: apps/mobile/lib/thread/send/thread-send.ts
 #: apps/web/src/pages/shell/composer/use-composer-actions.ts
+#: apps/web/src/pages/shell/composer/use-page-citations.ts
 msgid "A reply can quote up to {MAX_REPLY_QUOTES} passages."
 msgstr "Một câu trả lời có thể trích dẫn tối đa {MAX_REPLY_QUOTES} đoạn."
 
@@ -3834,9 +3841,9 @@ msgstr "Tự bạn kiểm tra"
 msgid "Check with me before"
 msgstr "Hỏi tôi trước khi"
 
+#: apps/web/src/components/pages/OpenPage.tsx
 #: apps/web/src/components/pages/PageDrawing.tsx
 #: apps/web/src/components/pages/PageReviewHost.tsx
-#: apps/web/src/components/pages/PageViewHost.tsx
 #: apps/web/src/pages/PageAppPage.tsx
 msgid "Check your connection and try again."
 msgstr "Kiểm tra kết nối và thử lại."
@@ -4027,8 +4034,10 @@ msgstr "Trợ lý đã chọn"
 msgid "CI result"
 msgstr "kết quả CI"
 
+#: apps/mobile/app/page.tsx
 #: apps/mobile/components/thread/message-row.tsx
 #: apps/mobile/components/thread/quote-sheet.tsx
+#: apps/web/src/lib/pages/pages.ts
 #: apps/web/src/pages/shell/chat/quote-selection-button.tsx
 msgid "Cite"
 msgstr "Trích dẫn"
@@ -4331,8 +4340,11 @@ msgstr "Lệnh"
 msgid "Command menu"
 msgstr "Menu lệnh"
 
+#: apps/mobile/app/page-review.tsx
+#: apps/mobile/app/page.tsx
 #: apps/mobile/lib/pages/page-review-comments.tsx
 #: apps/web/src/components/pages/PageReviewComments.tsx
+#: apps/web/src/lib/pages/pages.ts
 #: apps/web/src/pages/space/Board.tsx
 msgid "Comment"
 msgstr "Bình luận"
@@ -5157,7 +5169,7 @@ msgid "Could not change where this is available"
 msgstr "Không đổi được phạm vi khả dụng của mục này"
 
 #: apps/mobile/app/page-share.tsx
-#: apps/web/src/components/pages/PageViewHost.tsx
+#: apps/web/src/components/pages/OpenPage.tsx
 msgid "Could not change who can view this page. Try again."
 msgstr "Không đổi được ai có thể xem trang này. Thử lại."
 
@@ -6139,8 +6151,8 @@ msgstr "Không đổi tên được không gian"
 msgid "Could not rename the page."
 msgstr "Không đổi tên được trang."
 
+#: apps/web/src/components/pages/OpenPage.tsx
 #: apps/web/src/components/pages/PagesList.tsx
-#: apps/web/src/components/pages/PageViewHost.tsx
 msgid "Could not rename this page. Try again."
 msgstr "Không đổi tên được trang này. Thử lại."
 
@@ -6674,7 +6686,7 @@ msgstr "Không cập nhật được thông báo"
 msgid "Could not update phone access"
 msgstr "Không thể cập nhật quyền truy cập từ điện thoại"
 
-#: apps/web/src/components/pages/PageViewHost.tsx
+#: apps/web/src/components/pages/OpenPage.tsx
 #: apps/web/src/pages/space/Collections.tsx
 msgid "Could not update pin"
 msgstr "Không thể cập nhật trạng thái ghim"
@@ -8093,7 +8105,9 @@ msgstr "Sửa ảnh đại diện"
 msgid "Edit budget"
 msgstr "Sửa ngân sách"
 
+#. placeholder {0}: q.text
 #. placeholder {0}: quote.text
+#: apps/mobile/app/page.tsx
 #: apps/mobile/components/thread/thread-composer-dock.tsx
 msgid "Edit citation: {0}"
 msgstr "Sửa trích dẫn: {0}"
@@ -9887,7 +9901,7 @@ msgstr "Nó có thể:"
 msgid "It could not be opened. Try again from the sidebar."
 msgstr "Không mở được. Thử lại từ thanh bên."
 
-#: apps/web/src/components/pages/PageViewHost.tsx
+#: apps/web/src/components/pages/OpenPage.tsx
 #: apps/web/src/pages/PageAppPage.tsx
 msgid "It may have been deleted, or it belongs to someone else."
 msgstr "Có thể nó đã bị xoá, hoặc thuộc về người khác."
@@ -12549,6 +12563,7 @@ msgstr "Mở máy tính"
 msgid "Open computer settings"
 msgstr "Mở cài đặt máy tính"
 
+#: apps/mobile/app/page.tsx
 #: apps/mobile/app/routine.tsx
 msgid "Open conversation"
 msgstr "Mở hội thoại"
@@ -12591,6 +12606,11 @@ msgstr "Mở trong Rakazo"
 #: apps/web/src/components/pages/SharePopover.tsx
 msgid "Open link"
 msgstr "Mở link"
+
+#: apps/mobile/app/(settings)/general.tsx
+#: apps/web/src/pages/settings/AccountSettingsOverlay.tsx
+msgid "Open links without asking"
+msgstr "Mở liên kết mà không hỏi"
 
 #: apps/web/src/pages/shell/chat/chat-header.tsx
 msgid "Open navigation"
@@ -13264,7 +13284,7 @@ msgid "Pin message"
 msgstr "Ghim tin nhắn"
 
 #: apps/mobile/app/collections/index.tsx
-#: apps/web/src/components/pages/PageViewHost.tsx
+#: apps/web/src/components/pages/OpenPage.tsx
 #: apps/web/src/pages/space/Collections.tsx
 msgid "Pin to sidebar"
 msgstr "Ghim vào thanh bên"
@@ -17704,10 +17724,10 @@ msgid "This page couldn't be shown."
 msgstr "Không hiển thị được trang này."
 
 #: apps/mobile/lib/pages/page-card.tsx
+#: apps/web/src/components/pages/OpenPage.tsx
 #: apps/web/src/components/pages/PageCard.tsx
 #: apps/web/src/components/pages/PageDrawing.tsx
 #: apps/web/src/components/pages/PageReviewHost.tsx
-#: apps/web/src/components/pages/PageViewHost.tsx
 #: apps/web/src/pages/PageAppPage.tsx
 msgid "This page couldn't load"
 msgstr "Không tải được trang này"
@@ -17715,8 +17735,8 @@ msgstr "Không tải được trang này"
 #: apps/mobile/app/page-review.tsx
 #: apps/mobile/app/page-share.tsx
 #: apps/mobile/app/page.tsx
+#: apps/web/src/components/pages/OpenPage.tsx
 #: apps/web/src/components/pages/PageReviewHost.tsx
-#: apps/web/src/components/pages/PageViewHost.tsx
 #: apps/web/src/pages/PageAppPage.tsx
 #: apps/web/src/pages/SharedPage.tsx
 msgid "This page isn't available"
@@ -18369,7 +18389,7 @@ msgid "Unpin"
 msgstr "Bỏ ghim"
 
 #: apps/mobile/app/collections/index.tsx
-#: apps/web/src/components/pages/PageViewHost.tsx
+#: apps/web/src/components/pages/OpenPage.tsx
 #: apps/web/src/pages/space/Collections.tsx
 msgid "Unpin from sidebar"
 msgstr "Bỏ ghim khỏi thanh bên"
@@ -19564,8 +19584,8 @@ msgstr "Thẻ của bạn chưa bị trừ tiền"
 
 #: apps/mobile/app/page-review.tsx
 #: apps/mobile/app/page.tsx
+#: apps/web/src/components/pages/OpenPage.tsx
 #: apps/web/src/components/pages/PageReviewHost.tsx
-#: apps/web/src/components/pages/PageViewHost.tsx
 #: apps/web/src/pages/PageAppPage.tsx
 msgid "Your changes aren't saved. Check your connection."
 msgstr "Thay đổi của bạn chưa được lưu. Hãy kiểm tra kết nối."

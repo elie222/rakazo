@@ -9,6 +9,7 @@ import type { SlashActionId } from "@rakazo/core";
 import {
   applyThreadSendReceipt,
   attachmentsForThread,
+  isRunningHelperCard,
   newClientId,
   pageReply,
   replyTextWithComments,
@@ -336,6 +337,8 @@ export function useThreadSend({
         reroutedToGroup,
         plan: { ...plan, trimmed: fromPage.text },
         attachments,
+        helperReply:
+          !pageCard && !sentQuotes.length && isRunningHelperCard(replyTarget) ? true : undefined,
         replyTargetId: pageCard?.id ?? (sentQuotes.length ? undefined : replyTarget?.id),
         ...(sentQuotes.length ? { replyQuotes: sentQuotes } : {}),
         fromPage: pageCard ? true : undefined,
