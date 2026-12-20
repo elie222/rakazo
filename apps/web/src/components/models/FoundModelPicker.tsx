@@ -1,5 +1,7 @@
-import { Trans, useLingui } from "@lingui/react/macro";
+import { useLingui } from "@lingui/react/macro";
 import { useListSearch } from "@rakazo/chat-ui/hooks";
+import { modelMenuLabels } from "@rakazo/contracts";
+import { compatibleModelLabel, compatibleModelSearchText } from "@rakazo/core";
 import {
   Button,
   Command,
@@ -16,19 +18,25 @@ import { useRef, useState } from "react";
 
 export function FoundModelPicker({
   models,
+  labels: serverLabels,
   value,
   onChange,
   otherValue,
 }: {
   models: readonly string[];
+  labels?: Record<string, string>;
   value: string;
   onChange: (value: string) => void;
   otherValue: string;
 }) {
   const { t } = useLingui();
+  const manual = t`Other model…`;
+  const labels = modelMenuLabels(models, serverLabels, manual);
   const searchRef = useRef<HTMLInputElement>(null);
   const [open, setOpen] = useState(false);
-  const { query, setQuery, showSearch, visible } = useListSearch(models, { text: (id) => id });
+  const { query, setQuery, showSearch, visible } = useListSearch(models, {
+    text: (id) => compatibleModelSearchText(labels, id),
+  });
   const pick = (id: string) => {
     onChange(id);
     setOpen(false);
@@ -43,11 +51,16 @@ export function FoundModelPicker({
       }}
     >
       <PopoverTrigger
-        render={<Button variant="outline" className="mt-2 w-full justify-between" />}
+        render={
+          <Button
+            variant="outline"
+            className="mt-2 h-auto w-full justify-between py-2 text-start whitespace-normal"
+          />
+        }
         aria-label={value ? t`Models from server` : t`Choose a model`}
       >
-        <span className={value ? "min-w-0 truncate" : "min-w-0 truncate text-muted-foreground"}>
-          {value || t`Choose a model`}
+        <span className={`min-w-0 wrap-anywhere ${value ? "" : "text-muted-foreground"}`}>
+          {compatibleModelLabel(labels, value) || t`Choose a model`}
         </span>
         <ChevronDown aria-hidden="true" className="size-4 text-muted-foreground" />
       </PopoverTrigger>
@@ -72,16 +85,16 @@ export function FoundModelPicker({
             />
           ) : null}
           <CommandList label={t`Model options`}>
-            <CommandGroup>
+            <CommandGroup className="wrap-anywhere">
               {visible.map((id) => (
                 <CommandItem key={id} value={id} onSelect={() => pick(id)}>
-                  {id}
+                  {compatibleModelLabel(labels, id)}
                 </CommandItem>
               ))}
             </CommandGroup>
-            <CommandGroup>
+            <CommandGroup className="wrap-anywhere">
               <CommandItem value={otherValue} onSelect={() => pick(otherValue)}>
-                <Trans>Other model…</Trans>
+                {manual}
               </CommandItem>
             </CommandGroup>
           </CommandList>
