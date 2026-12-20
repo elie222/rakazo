@@ -40,12 +40,12 @@ name: Skills
 - takeScreenshot: 04-plugin
 - openLink: "rakazo:///bot-templates"
 - extendedWaitUntil:
-    visible: "Morning briefing"
+    visible: ".*Morning briefing.*"
     timeout: 15000
 - waitForAnimationToEnd:
     timeout: 3000
 - takeScreenshot: 05-bot-templates
-- tapOn: "Morning briefing"
+- tapOn: ".*Morning briefing.*"
 - extendedWaitUntil:
     visible: "Create bot"
     timeout: 15000

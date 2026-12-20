@@ -17,7 +17,7 @@ name: Pages
 - takeScreenshot: 02-page-screen
 - tapOn: "Share"
 - extendedWaitUntil:
-    visible: ".*Who can view.*|Only you"
+    visible: ".*Only you.*|.*Specific people.*"
     timeout: 15000
 - takeScreenshot: 03-share-sheet
 - tapOn: "Specific people"

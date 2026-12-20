@@ -58,7 +58,6 @@ name: Settings
 - inputText: "replacement-1"
 - tapOn: "Confirm password"
 - inputText: "replacement-2"
-- hideKeyboard
 - tapOn:
     text: "Change password"
     index: 1

@@ -285,7 +285,12 @@ function startMetro(apiUrl: string, outDir: string, port: number) {
     ],
     port,
     log: path.join(outDir, "metro.log"),
-    env: { EXPO_PUBLIC_API_URL: apiUrl, EXPO_NO_TELEMETRY: "1", CI: "1" },
+    env: {
+      EXPO_PUBLIC_API_URL: apiUrl,
+      EXPO_PUBLIC_HIDE_LOGBOX: "1",
+      EXPO_NO_TELEMETRY: "1",
+      CI: "1",
+    },
     ready: () =>
       fetch(`http://localhost:${port}/status`).then(
         async (response) => (await response.text()).includes("packager-status:running"),
