@@ -1,3 +1,4 @@
+import { AnswerMentionTargets } from "@rakazo/chat-ui/hooks";
 import type { Bot } from "@rakazo/contracts";
 import { shownBotThreadId } from "@rakazo/core";
 import { bestEffort } from "@rakazo/logging/best-effort";
@@ -816,7 +817,6 @@ function SpaceShell({ inbox }: { inbox: ReturnType<typeof useInboxNavigation> })
         openSpaceChat={openSpaceChat}
       />
       <ChatColumn
-        mentionTargets={composerMentionTargets}
         pinTarget={groupId ? { groupId } : active ? { botId: active.id } : undefined}
         cartThreadId={view.shownThreadId}
         onJumpToMessage={jumpToReplyMessage}
@@ -989,11 +989,11 @@ function SpaceShell({ inbox }: { inbox: ReturnType<typeof useInboxNavigation> })
       ) : null}
     </BotsSidebarLayout>
   );
-
+  const chat = <AnswerMentionTargets value={composerMentionTargets}>{shell}</AnswerMentionTargets>;
   return (
     <SpaceRpcProvider spaceId={openSpaceId}>
       <InboundOriginProvider value={bootstrapMe?.inboundOrigin}>
-        <PagesProvider value={pages}>{shell}</PagesProvider>
+        <PagesProvider value={pages}>{chat}</PagesProvider>
       </InboundOriginProvider>
     </SpaceRpcProvider>
   );
