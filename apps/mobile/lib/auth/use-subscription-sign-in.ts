@@ -10,7 +10,7 @@ import { clampCatalogThinkingLevel } from "@rakazo/core";
 import * as Clipboard from "expo-clipboard";
 import type { RefObject } from "react";
 import { useCallback, useRef, useState } from "react";
-import { Linking, Platform } from "react-native";
+import { Platform } from "react-native";
 import type { rpc as apiRpc } from "../api/api";
 import type { MobileModel, MobileModelCredential } from "../api/mobile-types";
 import { errorText } from "../api/user-error";
@@ -20,6 +20,7 @@ import {
   waitForModelOAuth,
 } from "../models/model-auth";
 import { analyticsClient } from "../native/analytics-surface";
+import { openProviderPage } from "../platform/open-url";
 import type { SettingsTarget } from "../query/settings-target";
 
 type SubscriptionSignInOptions = {
@@ -65,6 +66,13 @@ export function useSubscriptionSignIn({
   const oauthLoginIdRef = useRef<string | null>(null);
   const oauthCodeSubmittingRef = useRef(false);
   const openingLoginIdRef = useRef<string | null>(null);
+  // The sign-in whose page is open in a sheet below Rakazo; copying its code must not reopen it.
+  const [sheetLoginId, setSheetLoginId] = useState<string | null>(null);
+  const sheetLoginIdRef = useRef<string | null>(null);
+  const showSheet = (loginId: string | null) => {
+    sheetLoginIdRef.current = loginId;
+    setSheetLoginId(loginId);
+  };
 
   const reportedStepsRef = useRef(new Set<string>());
 
@@ -96,16 +104,20 @@ export function useSubscriptionSignIn({
           return;
         }
         reportSignInStep("code_copied", loginId);
+        if (sheetLoginIdRef.current === loginId) return;
       }
       error = t`Could not open the sign-in page. Try again.`;
-      // Android hands provider links to the provider's own app (auth.openai.com opens the
-      // ChatGPT app), which cannot finish this sign-in, so open a browser tab there.
-      if (Platform.OS === "android") {
-        const browser = await import("expo-web-browser");
-        await browser.openBrowserAsync(login.verificationUri);
-      } else await Linking.openURL(login.verificationUri);
+      // Marked open before the sheet appears; the app may not re-render underneath it.
+      if (Platform.OS === "android") showSheet(loginId);
+      const sheet = await openProviderPage(login.verificationUri, () => {
+        reportSignInStep("sheet_closed", loginId);
+        if (sheetLoginIdRef.current === loginId) showSheet(null);
+      });
+      if (sheet) reportSignInStep("sheet_opened", loginId);
+      else if (sheetLoginIdRef.current === loginId) showSheet(null);
       reportSignInStep("page_opened", loginId);
     } catch {
+      if (sheetLoginIdRef.current === loginId) showSheet(null);
       if (oauthLoginIdRef.current === loginId) publishFeedback("connection", { error });
     } finally {
       if (openingLoginIdRef.current === loginId) openingLoginIdRef.current = null;
@@ -267,6 +279,7 @@ export function useSubscriptionSignIn({
     pasteCode,
     setPasteCode,
     oauthPending,
+    pageOpen: oauth !== null && sheetLoginId === oauth.loginId,
     cancelOAuth,
     leaveSignIn,
     openSignInPage,

@@ -48,6 +48,7 @@ export const PT_BR_MESSAGES: Record<string, string> = {
   "Checking for Updates…": "Buscando Atualizações…",
   "Downloading Update…": "Baixando Atualização…",
   "Restart to Update…": "Reiniciar para Atualizar…",
+  "Installing Update…": "Instalando Atualização…",
   "Downloading Rakazo {version}…": "Baixando o Rakazo {version}…",
   "Rakazo {version} is ready to install.": "O Rakazo {version} está pronto para ser instalado.",
   Restart: "Reiniciar",
@@ -79,6 +80,10 @@ export const PT_BR_MESSAGES: Record<string, string> = {
     "{provider} recebe seu áudio e pode ler o conteúdo dos aplicativos que você pedir ao controle ao vivo para abrir, controlá-los e ver imagens das janelas. Você pode revogar essa permissão nas configurações de Controle ao vivo.",
   "Live starts with {app} and can switch apps. {provider} receives your audio, window text and images of app windows. This applies to future Live sessions on this device. You can forget this approval in Live control settings.":
     "O controle ao vivo começa com {app} e pode alternar entre aplicativos. {provider} recebe seu áudio, o texto das janelas e imagens das janelas dos aplicativos. Isso também se aplica às próximas sessões de controle ao vivo neste dispositivo. Você pode revogar essa permissão nas configurações de Controle ao vivo.",
+  "Allow hands-free Live on this device":
+    "Permitir o controle ao vivo sem usar as mãos neste dispositivo",
+  "Hands-free Live can switch apps, click and fill empty fields without asking. Nearby voices or misleading screens could trigger actions.":
+    "No modo mãos livres, o controle ao vivo pode alternar entre apps, clicar e preencher campos vazios sem pedir confirmação. Vozes próximas ou conteúdo enganoso na tela podem acionar comandos.",
   "Allow and start Live": "Permitir e iniciar o controle ao vivo",
   "Let your voice provider read and control {app} while you talk?":
     "Permitir que seu provedor de voz leia o conteúdo de {app} e controle o aplicativo enquanto você fala?",

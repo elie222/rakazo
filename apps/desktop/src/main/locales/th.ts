@@ -48,6 +48,7 @@ export const TH_MESSAGES: Record<string, string> = {
   "Checking for Updates…": "กำลังตรวจสอบการอัปเดต…",
   "Downloading Update…": "กำลังดาวน์โหลดการอัปเดต…",
   "Restart to Update…": "เริ่มใหม่เพื่ออัปเดต…",
+  "Installing Update…": "กำลังติดตั้งอัปเดต…",
   "Downloading Rakazo {version}…": "กำลังดาวน์โหลด Rakazo {version}…",
   "Rakazo {version} is ready to install.": "Rakazo {version} พร้อมติดตั้งแล้ว",
   Restart: "เริ่มใหม่",
@@ -83,6 +84,9 @@ export const TH_MESSAGES: Record<string, string> = {
     "{provider} จะได้รับเสียงของคุณ และสามารถอ่านเนื้อหาและควบคุมแอปที่คุณขอให้เปิดผ่านการควบคุมแบบเรียลไทม์ รวมถึงดูภาพหน้าต่างแอปเหล่านั้นได้ คุณเพิกถอนสิทธิ์นี้ได้ในการตั้งค่าการควบคุมแบบเรียลไทม์",
   "Live starts with {app} and can switch apps. {provider} receives your audio, window text and images of app windows. This applies to future Live sessions on this device. You can forget this approval in Live control settings.":
     "การควบคุมแบบเรียลไทม์จะเริ่มที่ {app} และสามารถสลับไปยังแอปอื่นได้ {provider} จะได้รับเสียงของคุณ ข้อความในหน้าต่าง และภาพหน้าต่างแอป การอนุญาตนี้จะมีผลกับเซสชันการควบคุมแบบเรียลไทม์ในครั้งต่อไปบนอุปกรณ์นี้ด้วย คุณเพิกถอนสิทธิ์นี้ได้ในการตั้งค่าการควบคุมแบบเรียลไทม์",
+  "Allow hands-free Live on this device": "อนุญาตให้ควบคุมแบบเรียลไทม์โดยไม่ต้องใช้มือบนอุปกรณ์นี้",
+  "Hands-free Live can switch apps, click and fill empty fields without asking. Nearby voices or misleading screens could trigger actions.":
+    "ในโหมดแฮนด์ฟรี ระบบควบคุมแบบเรียลไทม์สามารถสลับแอป คลิก และกรอกช่องว่างได้โดยไม่ต้องขออนุญาต เสียงพูดที่อยู่ใกล้หรือเนื้อหาบนหน้าจอที่ทำให้เข้าใจผิดอาจทำให้ระบบดำเนินการได้",
   "Allow and start Live": "อนุญาตและเริ่มควบคุมแบบเรียลไทม์",
   "Start live control": "เริ่มควบคุมแบบเรียลไทม์",
   "Allow local computer access?": "อนุญาตให้เข้าถึงคอมพิวเตอร์ในเครื่องไหม",

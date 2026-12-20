@@ -14,7 +14,12 @@ import {
   MODEL_CREDIT_AMOUNTS,
   ModelCreditAmountSchema,
 } from "@rakazo/contracts";
-import { ownKeySubscriptionCents, subscribedTier, tierPriceCents } from "@rakazo/core";
+import {
+  formatComputerHoursLeft,
+  ownKeySubscriptionCents,
+  subscribedTier,
+  tierPriceCents,
+} from "@rakazo/core";
 import { writeSaved } from "@rakazo/core/query";
 import {
   formatBillingAmount,
@@ -290,7 +295,10 @@ export default function BillingScreen() {
                 : undefined
           }
         >
-          <SettingsRow title={t`Computer hours left`} value={String(status.computerHoursLeft)} />
+          <SettingsRow
+            title={t`Computer hours left`}
+            value={formatComputerHoursLeft(status.computerHoursLeft, locale)}
+          />
           {status.computerHoursResetAt ? (
             <SettingsRow title={t`Resets`} value={formatDate(status.computerHoursResetAt)} />
           ) : null}

@@ -211,7 +211,9 @@ function leaveOutOldestResults(
   newest: string,
 ): void {
   for (const [executionId, call] of reply.toolStepCalls) {
-    if (reply.keptResultChars <= TOOL_REPLY_RESULTS_MAX_CHARS || executionId === newest) return;
+    if (reply.keptResultChars <= TOOL_REPLY_RESULTS_MAX_CHARS) return;
+    // Calls are inserted in start order, so the latest completion can be anywhere.
+    if (executionId === newest) continue;
     const kept = call.result;
     if (kept === undefined || kept === RESULT_NOT_KEPT || kept === IMAGE_NOT_KEPT) continue;
     const stand = kept.includes(IMAGE_NOT_KEPT) ? IMAGE_NOT_KEPT : RESULT_NOT_KEPT;

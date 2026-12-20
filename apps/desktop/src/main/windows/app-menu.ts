@@ -1,6 +1,5 @@
 import type { DesktopMenuCommand, DesktopSetup, DesktopUpdateState } from "@rakazo/contracts";
-import type { BrowserWindow } from "electron";
-import { app, dialog, Menu } from "electron";
+import { app, BrowserWindow, dialog, Menu } from "electron";
 import { desktop } from "../desktop-state.js";
 import { desktopLocale, t } from "../i18n.js";
 import {
@@ -89,9 +88,9 @@ export async function installUpdate() {
     return desktop.desktopUpdater.state();
   }
   const state = await desktop.desktopUpdater.install();
-  // A failed install stays ready for retry but reports a message. Restore normal
+  // A failed install returns to ready for retry and reports a message. Restore normal
   // window behavior while the user keeps working after that failure.
-  if (state.phase !== "ready" || state.message !== null) desktop.quitting = false;
+  if (state.phase !== "installing" || state.message !== null) desktop.quitting = false;
   return state;
 }
 /** Keeps the menu item's label and the Dock or taskbar progress bar in step with the updater. */
@@ -105,7 +104,16 @@ export function followUpdateState(rebuildMenu: () => void) {
       progressWindow.setProgressBar(-1);
     progressWindow = window;
     if (window && !window.isDestroyed()) {
-      window.setProgressBar(state.phase === "downloading" ? (state.percent ?? 0) / 100 : -1);
+      window.setProgressBar(
+        state.phase === "downloading"
+          ? (state.percent ?? 0) / 100
+          : state.phase === "installing"
+            ? 2
+            : -1,
+      );
+    }
+    for (const win of BrowserWindow.getAllWindows()) {
+      if (!win.isDestroyed()) win.webContents.send("desktop.update.changed");
     }
     if (state.phase !== phase) {
       phase = state.phase;
@@ -117,6 +125,7 @@ function updateMenuLabel(phase: DesktopUpdateState["phase"] | undefined) {
   if (phase === "checking") return t("Checking for Updates…");
   if (phase === "available" || phase === "downloading") return t("Downloading Update…");
   if (phase === "ready") return t("Restart to Update…");
+  if (phase === "installing") return t("Installing Update…");
   return t("Check for Updates…");
 }
 /**
@@ -235,7 +244,10 @@ export function applicationMenuInstaller({
     const checkForUpdates: Electron.MenuItemConstructorOptions = {
       label: updateMenuLabel(updatePhase),
       enabled:
-        updatePhase !== "checking" && updatePhase !== "available" && updatePhase !== "downloading",
+        updatePhase !== "checking" &&
+        updatePhase !== "available" &&
+        updatePhase !== "downloading" &&
+        updatePhase !== "installing",
       visible: updaterSupport(updaterEnvironment).supported,
       click: () => void checkForUpdatesFromMenu(),
     };

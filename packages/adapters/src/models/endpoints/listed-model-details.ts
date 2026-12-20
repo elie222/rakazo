@@ -79,12 +79,14 @@ function usdPerMillion(value: unknown): number | undefined {
     units <= 0
   )
     return undefined;
-  return (usd / units) * 1_000_000;
+  return perTokenToPerMillion(usd / units);
 }
 
 function perTokenToPerMillion(value: unknown): number | undefined {
-  const num = typeof value === "string" ? Number(value) : value;
-  return typeof num === "number" && Number.isFinite(num) && num >= 0 ? num * 1_000_000 : undefined;
+  const num = typeof value === "string" && value.trim() ? Number(value) : value;
+  if (typeof num !== "number" || num < 0) return undefined;
+  const price = num * 1_000_000;
+  return Number.isFinite(price) ? price : undefined;
 }
 
 /**
