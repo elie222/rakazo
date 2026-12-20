@@ -532,6 +532,17 @@ describe("runtime context policy", () => {
       expect(policy.getDecision()!.estimatedInputTokens).toBeLessThanOrEqual(contextWindow - 1024);
     },
   );
+  it("sizes local prompts to the discovered window even with a larger saved window", () => {
+    const { request, context } = fixture(1);
+    request.model = { ...request.model, provider: "local", contextWindow: 80_000 };
+    const policy = createRuntimeContextPolicy({ ...request, contextStrategy: "retrieval" });
+    const selected = { ...model, provider: "local", contextWindow: 24_000 };
+    policy.prepareContext(context, selected);
+    expect(policy.remainingInputTokens(selected)).toBe(
+      24_000 - selected.maxTokens - policy.getDecision()!.estimatedInputTokens,
+    );
+  });
+
   it("leaves the baseline provider payload untouched", () => {
     const { request, context } = fixture();
     const policy = createRuntimeContextPolicy({ ...request, contextStrategy: "current" });
