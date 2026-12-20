@@ -1,7 +1,7 @@
 import { pageSourceErrorOf } from "@rakazo/contracts";
 import { createPageSourceFollower, followStream } from "@rakazo/core";
 import { errorCode } from "@rakazo/core/user-error";
-import { rpc } from "../api/api";
+import { captureApiRequestContext, rpc } from "../api/api";
 import { pageSourceTicks } from "../api/api-live";
 import {
   currentForeground,
@@ -15,7 +15,7 @@ import {
  * Failures are reduced to a code, and nothing is kept: the next read asks again.
  */
 export async function readPageSource(
-  page: { id: string; version: number },
+  page: { id: string; version: number; viewerSpaceId?: string },
   sourceId: string,
   signal: AbortSignal,
 ): Promise<{ value: unknown; asOf: string } | { error: string }> {
@@ -23,7 +23,12 @@ export async function readPageSource(
     return await rpc(
       "pages/readSource",
       { pageId: page.id, version: page.version, sourceId },
-      { signal },
+      {
+        signal,
+        requestContext: page.viewerSpaceId
+          ? await captureApiRequestContext(page.viewerSpaceId)
+          : undefined,
+      },
     );
   } catch (error) {
     return { error: pageSourceErrorOf(errorCode(error)) };
@@ -50,7 +55,7 @@ const appForeground: Foreground = {
  * page. The stream is open only while the app is in the foreground. Nothing here schedules a read.
  */
 export function createPageSourceReader(
-  page: { id: string; version: number },
+  page: { id: string; version: number; viewerSpaceId?: string },
   signal: AbortSignal,
   options: {
     ticks?: typeof pageSourceTicks;

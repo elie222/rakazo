@@ -1,36 +1,27 @@
 import { useLingui } from "@lingui/react/macro";
 import { BOT_SECTION_NAME_MAX_LENGTH } from "@rakazo/contracts";
-import { chooseSpaceId } from "@rakazo/core";
-import { Stack, useRouter } from "expo-router";
-import { useEffect, useState } from "react";
+import { Stack, useLocalSearchParams, useRouter } from "expo-router";
+import { useState } from "react";
 import { AccessibilityInfo, ScrollView, Text, TextInput, View } from "react-native";
 import { NativeActionButton } from "../components/native/native-action-button";
 import { cancelHeaderOptions } from "../components/native/sheet-header";
 import { MenuPicker } from "../components/ui/menu-picker";
-import { selectedSpaceId } from "../lib/api/api";
 import { errorText } from "../lib/api/user-error";
+import { useCreationSpace } from "../lib/inbox/use-creation-space";
 import { useSideInsets } from "../lib/layout/side-insets";
 import { hapticSuccess } from "../lib/native/haptics";
 import { native, useMobileTokens } from "../lib/native/native";
-import { rpcQuery, useSave } from "../lib/query/query";
-import { useScreenQuery } from "../lib/query/screen-query";
-
-const NO_SPACES: never[] = [];
+import { useSave } from "../lib/query/query";
 
 export default function NewSection() {
   const sideInsets = useSideInsets();
   const { t } = useLingui();
   const tokens = useMobileTokens();
   const router = useRouter();
-  const spacesRead = useScreenQuery(rpcQuery("spaces/list"));
-  const spaces = spacesRead.data?.spaces ?? NO_SPACES;
-  const spacesReady = spacesRead.data !== undefined || spacesRead.isError;
-  const [spaceId, setSpaceId] = useState(() => selectedSpaceId() ?? undefined);
-  useEffect(() => {
-    const available = spacesRead.data?.spaces ?? [];
-    if (available.length === 0) return;
-    setSpaceId((current) => chooseSpaceId(current, available, spacesRead.data?.current.id));
-  }, [spacesRead.data]);
+  const params = useLocalSearchParams<{ spaceId?: string }>();
+  const { spaces, spaceId, setSpaceId, spacesReady, targetMissing, loading } = useCreationSpace(
+    params.spaceId,
+  );
   const [name, setName] = useState("");
   const creationError = (failure: Error) => errorText(failure, t`Could not create section`);
   const creation = useSave({
@@ -46,7 +37,12 @@ export default function NewSection() {
     closesScreen: true,
   });
   const pending = creation.pending;
-  const error = creation.error ? creationError(creation.error) : null;
+  const error =
+    targetMissing && !loading
+      ? t`Could not switch spaces`
+      : creation.error
+        ? creationError(creation.error)
+        : null;
 
   function create() {
     const trimmed = name.trim();

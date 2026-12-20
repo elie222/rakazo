@@ -7,6 +7,8 @@ import type { Root } from "react-dom/client";
 import { createRoot } from "react-dom/client";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { rpc } from "../../../lib/query/rpc";
+import { PointPanelContext } from "../point-ask/point-panel-context";
+import { pointPanelParts } from "../point-ask/point-panel-parts";
 import { MessageView } from "./message-view";
 
 const skills = vi.hoisted(() => ({
@@ -60,6 +62,7 @@ function renderView(
   role: ThreadMessage["role"],
   blocks: ThreadMessage["blocks"],
   props: Partial<ComponentProps<typeof MessageView>> = {},
+  panel = false,
 ) {
   const message: ThreadMessage = {
     id: "message",
@@ -69,33 +72,42 @@ function renderView(
     createdAt: new Date().toISOString(),
     blocks,
   };
+  const view = (
+    <MessageView
+      rpc={rpc}
+      artifactTarget={{ botId: "parent" }}
+      canAnswer={false}
+      canDismiss={false}
+      message={message}
+      onAnswer={vi.fn()}
+      onOpenBot={vi.fn()}
+      onOpenPeerMessages={vi.fn()}
+      peerBot={existingBot}
+      onRefresh={vi.fn()}
+      onBotChanged={vi.fn()}
+      onAddRoutine={vi.fn()}
+      voiceReady={false}
+      speaking={false}
+      callHoldsSpeaker={false}
+      onSpeak={vi.fn()}
+      onOpenComputer={vi.fn()}
+      onReleaseComputer={vi.fn()}
+      showToolActivity={false}
+      onReply={vi.fn()}
+      onMarkUnread={vi.fn()}
+      onReact={vi.fn()}
+      {...props}
+    />
+  );
   act(() =>
     root.render(
-      <MessageView
-        rpc={rpc}
-        artifactTarget={{ botId: "parent" }}
-        canAnswer={false}
-        canDismiss={false}
-        message={message}
-        onAnswer={vi.fn()}
-        onOpenBot={vi.fn()}
-        onOpenPeerMessages={vi.fn()}
-        peerBot={existingBot}
-        onRefresh={vi.fn()}
-        onBotChanged={vi.fn()}
-        onAddRoutine={vi.fn()}
-        voiceReady={false}
-        speaking={false}
-        callHoldsSpeaker={false}
-        onSpeak={vi.fn()}
-        onOpenComputer={vi.fn()}
-        onReleaseComputer={vi.fn()}
-        showToolActivity={false}
-        onReply={vi.fn()}
-        onMarkUnread={vi.fn()}
-        onReact={vi.fn()}
-        {...props}
-      />,
+      panel ? (
+        <PointPanelContext value={{ icons: new Map(), since: null, ...pointPanelParts }}>
+          {view}
+        </PointPanelContext>
+      ) : (
+        view
+      ),
     ),
   );
 }
@@ -232,6 +244,7 @@ it("keeps an edit made after a save when the saved status arrives late", async (
       />,
     );
   act(() => render(draft));
+  await act(() => vi.dynamicImportSettled());
   const card = () => container.querySelector('[data-testid="skill-draft-card"]')!;
   const button = () =>
     [...card().querySelectorAll("button")].find((b) => /^Save/.test(b.textContent ?? ""))!;
@@ -472,4 +485,22 @@ it("draws a reply's pictures in one row instead of one under another", async () 
     "Show c.png",
   ]);
   expect(new Set(tiles.map((tile) => tile.parentElement)).size).toBe(1);
+});
+
+it("shows a point capture only as the app icon in the point panel, without hover actions", () => {
+  const blocks: ThreadMessage["blocks"] = [
+    { kind: "point_source", app: "Files", role: "region", label: "Region", imageArtifactId: "cap" },
+    { kind: "image", artifactId: "cap", mimeType: "image/png", name: "screen-region.png" },
+    { kind: "image", artifactId: "own", mimeType: "image/png", name: "mine.png" },
+    { kind: "text", text: "What is this?" },
+  ];
+  const actions = () => container.querySelector('[data-testid="message-hover-actions"]');
+  renderView("user", blocks);
+  expect(container.textContent).toContain("screen-region.png");
+  expect(actions()).not.toBeNull();
+  renderView("user", blocks, {}, true);
+  expect(container.textContent).not.toContain("screen-region.png");
+  expect(container.textContent).toContain("mine.png");
+  expect(container.querySelector('[aria-label="Files"]')).not.toBeNull();
+  expect(actions()).toBeNull();
 });

@@ -11,9 +11,10 @@ import { bootstrapI18n, i18n } from "../../src/lib/locale/i18n";
 import type { ResolvedAppearance } from "../../src/lib/preferences/ui-appearance";
 import { applyResolvedAppearance } from "../../src/lib/preferences/ui-appearance";
 import { queryClient } from "../../src/lib/query/query";
+import { toolApproval } from "./tool-approval";
 import "../../src/styles.css";
 import { emailDraftAsk, postDraftAsk } from "./draft-fixtures";
-import { productCards, restockChat } from "./product-fixtures";
+import { hotelCards, productCards, restockChat } from "./product-fixtures";
 import { BOT, FixtureTranscript } from "./thread-fixture";
 
 // Every chat surface over fake data, so consistency can be checked without a backend.
@@ -174,6 +175,21 @@ const questions: Scenario = {
     ]),
     bot([
       {
+        kind: "ask",
+        text: "Acme Deals (deals@example.test): “Spring sale”, today 10:01 AM. What should happen?",
+        detail:
+          "**Sender verified:** SPF, DKIM and DMARC pass.\n\nNothing happens unless you pick an option.\n- **Delete:** moves this newsletter to Deleted Items\n- **Approve:** adds deals@example.test to your approved list",
+        detailFormat: "text",
+        detailMarkdown: true,
+        status: "pending",
+        actions: [
+          { id: "choice-1", label: "Delete" },
+          { id: "choice-2", label: "Approve" },
+        ],
+      },
+    ]),
+    bot([
+      {
         kind: "choice",
         question: "What do you want me on first?",
         options: [
@@ -272,6 +288,7 @@ const approvals: Scenario = {
         publicKey: "gallery-key",
       },
     ]),
+    bot([toolApproval]),
     bot([
       {
         kind: "ask",
@@ -430,6 +447,7 @@ const approvals: Scenario = {
         kind: "ask",
         approvalEffectId: "effect-4",
         text: "Delete 12 archived files?",
+        detail: "These files are in the Archive folder. This action cannot be undone.",
         status: "answered",
         answer: "deny",
         actions: approvalActions,
@@ -603,7 +621,7 @@ const team: Scenario = {
         kind: "handoff",
         fromBotId: BOT.botId,
         toBotId: LEDGER.botId,
-        text: "Budget check",
+        text: "## Budget check\nCan you confirm the **offsite budget**?\n\n1. Review `venues.csv`.\n2. Share the three best options.",
       },
     ]),
     say("The Loft fits the budget.", { botId: LEDGER.botId }),
@@ -687,6 +705,7 @@ const rich: Scenario = {
       },
     ]),
     bot([productCards]),
+    bot([hotelCards]),
     bot([
       {
         kind: "app_connect",

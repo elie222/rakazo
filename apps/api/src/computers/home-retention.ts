@@ -75,7 +75,7 @@ const candidate = {
   kind: { notIn: sandboxKindsWhere((capabilities) => capabilities.storedHomeIsBackup) },
 } satisfies Prisma.ComputerWhereInput;
 
-interface HomeRetentionDeps {
+export interface HomeRetentionDeps {
   prisma: PrismaClient;
   email: TransactionalEmailProvider;
   appUrl: string;

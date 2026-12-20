@@ -177,7 +177,7 @@ function relativeLuminance(hex: string): number {
   return 0.2126 * (r ?? 0) + 0.7152 * (g ?? 0) + 0.0722 * (b ?? 0);
 }
 
-function expandHex(hex: string): string {
+export function expandHex(hex: string): string {
   const c = hex.replace("#", "");
   if (c.length === 3) {
     const r = c[0] ?? "0";

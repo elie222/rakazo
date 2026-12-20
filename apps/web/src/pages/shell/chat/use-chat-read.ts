@@ -1,6 +1,6 @@
-import type { Bot, Group } from "@rakazo/contracts";
+import type { Bot, Group, ThreadSnapshot } from "@rakazo/contracts";
 import type { ReadBoundary } from "@rakazo/core";
-import { chatWoke, createChatQueues, settleReadBoundary } from "@rakazo/core";
+import { chatWoke, createChatQueues, newestMessageSeq, settleReadBoundary } from "@rakazo/core";
 import type { Dispatch, SetStateAction } from "react";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { autoReadStillWanted } from "../../../lib/chat/auto-read";
@@ -13,16 +13,22 @@ import { useEventListener } from "../../../lib/use-event-listener";
  */
 export function useChatRead({
   rpc,
+  snapshot,
   active,
   groupId,
   activeGroup,
+  hidden,
+  snoozeNow,
   setBots,
   setGroups,
 }: {
   rpc: ReturnType<typeof createSpaceRpc>;
+  snapshot: Pick<ThreadSnapshot, "threadId" | "messages"> | null;
   active: Bot | undefined;
   groupId: string | undefined;
   activeGroup: Group | undefined;
+  hidden?: boolean;
+  snoozeNow: number;
   setBots: Dispatch<SetStateAction<Bot[]>>;
   setGroups: Dispatch<SetStateAction<Group[]>>;
 }) {
@@ -30,14 +36,14 @@ export function useChatRead({
   const [markedUnread, setMarkedUnread] = useState<{ visit: number; messageId: string } | null>(
     null,
   );
-  const readVisibleGroups = useRef(new Set<string>());
   // What the user had read up to when the open chat was opened; the "New" divider
   // follows it until they write in the chat or leave it. Each open of a chat is a new visit.
   const readVisit = useRef<{ chat: string | null; visit: number }>({ chat: null, visit: 0 });
   const [readBoundary, setReadBoundary] = useState<ReadBoundary | null>(null);
   // A chat's markRead calls run one at a time so the request that opened it answers first.
   const [readInOrder] = useState(createChatQueues);
-  const openChat = groupId ? `group:${groupId}` : active ? `bot:${active.id}` : null;
+  const selectedChat = groupId ? `group:${groupId}` : active ? `bot:${active.id}` : null;
+  const openChat = hidden ? null : selectedChat;
   if (readVisit.current.chat !== openChat) {
     readVisit.current = { chat: openChat, visit: readVisit.current.visit + 1 };
   }
@@ -63,24 +69,16 @@ export function useChatRead({
   const endBotWake = useCallback((id: string) => {
     setBots((current) => endWake(current, id));
   }, []);
-  // `stillWanted` makes it an automatic read: one that waited in the queue skips once the user
-  // has left. Only an explicit read clears a Mark as Unread hold, and it does so up front, so an
-  // automatic read answering after the user marked the chat unread can't undo the hold.
+  // An explicit Mark as Read covers the whole chat, including messages outside the window.
   const markBotRead = useCallback(
-    async (id: string, stillWanted?: () => boolean) => {
-      if (!stillWanted) {
-        manuallyUnread.current.delete(id);
-        if (readVisit.current.chat === `bot:${id}`) setMarkedUnread(null);
-      }
-      const answer = await readInOrder(`bot:${id}`, () =>
-        !stillWanted || stillWanted() ? rpc.threads.markRead({ botId: id }) : Promise.resolve(null),
-      );
-      if (!answer) return undefined;
+    async (id: string) => {
+      manuallyUnread.current.delete(id);
+      if (readVisit.current.chat === `bot:${id}`) setMarkedUnread(null);
+      const answer = await readInOrder(`bot:${id}`, () => rpc.threads.markRead({ botId: id }));
       endBotWake(id);
-      if (!manuallyUnread.current.has(id)) updateBotUnread(id, false);
-      return answer.unreadAfterSeq;
+      if (!manuallyUnread.current.has(id)) updateBotUnread(id, answer.unread ?? false);
     },
-    [readInOrder, updateBotUnread, endBotWake],
+    [readInOrder, rpc, updateBotUnread, endBotWake],
   );
   const markBotUnread = useCallback(
     async (id: string, messageId?: string) => {
@@ -100,97 +98,48 @@ export function useChatRead({
     },
     [readInOrder, updateBotUnread],
   );
-  // A bot the user marked unread by hand stays unread until they open it again,
-  // otherwise the auto-read below would undo the action on the next window focus.
-  const markBotReadIfVisible = useCallback(
-    (id: string) => {
-      if (manuallyUnread.current.has(id)) return;
-      if (document.visibilityState === "visible" && document.hasFocus()) {
-        const visit = readVisit.current.visit;
-        void markBotRead(
-          id,
-          () =>
-            !manuallyUnread.current.has(id) && autoReadStillWanted(readVisit.current.visit, visit),
-        )
-          .then((seq) => {
-            if (seq !== undefined) captureReadBoundary(visit, seq);
-          })
-          .catch(() => undefined);
-      }
-    },
-    [markBotRead, captureReadBoundary],
-  );
-  const markGroupReadIfVisible = useCallback(
-    (groupId: string) => {
-      if (
-        document.visibilityState !== "visible" ||
-        !document.hasFocus() ||
-        readVisibleGroups.current.has(groupId) ||
-        // A group the user marked unread stays unread until they open it again.
-        manuallyUnread.current.has(groupId)
-      )
-        return;
-      readVisibleGroups.current.add(groupId);
-      const visit = readVisit.current.visit;
-      void readInOrder(`group:${groupId}`, () =>
-        !manuallyUnread.current.has(groupId) && autoReadStillWanted(readVisit.current.visit, visit)
-          ? rpc.threads.markRead({ groupId })
-          : Promise.resolve(null),
-      )
-        .then((answer) => {
-          if (!answer) {
-            readVisibleGroups.current.delete(groupId);
-            return;
-          }
-          captureReadBoundary(visit, answer.unreadAfterSeq);
-          setGroups((current) => {
-            current = endWake(current, groupId);
-            const group = current.find((candidate) => candidate.id === groupId);
-            if (!group?.unread) return current;
-            return current.map((candidate) =>
-              candidate.id === groupId ? { ...candidate, unread: false } : candidate,
-            );
-          });
-        })
-        .catch(() => {
-          readVisibleGroups.current.delete(groupId);
-        });
-    },
-    [readInOrder, captureReadBoundary],
-  );
-  /** A new bot reply in an open group is read again, once per reply. */
-  const markGroupReadOnReply = useCallback(
-    (groupId: string) => {
-      readVisibleGroups.current.delete(groupId);
-      markGroupReadIfVisible(groupId);
-    },
-    [markGroupReadIfVisible],
-  );
-
+  // A jump loads the latest messages alongside an older window. Only the committed
+  // window advances the read position, never an incoming event or the hidden tail.
+  const chat = groupId ? activeGroup : active;
+  const id = chat?.id;
+  const displayedSeq =
+    snapshot && snapshot.threadId === chat?.threadId ? newestMessageSeq(snapshot.messages) : null;
+  const woke = chat && chatWoke(chat, snoozeNow);
   useEffect(() => {
-    if (!active) return;
-    // Opening a bot clears the manual unread flag so it can auto-read again.
-    manuallyUnread.current.delete(active.id);
-    markBotReadIfVisible(active.id);
-  }, [active?.id, markBotReadIfVisible]);
-  const markVisibleBotRead = () => {
-    if (active) markBotReadIfVisible(active.id);
-  };
-  useEventListener(active ? window : null, "focus", markVisibleBotRead);
-  useEventListener(active ? document : null, "visibilitychange", markVisibleBotRead);
+    if (openChat && id) manuallyUnread.current.delete(id);
+  }, [openChat, id]);
 
-  useEffect(() => {
-    if (!groupId || !activeGroup) return;
-    manuallyUnread.current.delete(activeGroup.id);
-    readVisibleGroups.current.delete(groupId);
-    markGroupReadIfVisible(groupId);
-  }, [activeGroup?.id, groupId, markGroupReadIfVisible]);
-  const groupOpen = Boolean(groupId && activeGroup);
-  const markVisibleGroupRead = () => {
-    if (groupId) markGroupReadIfVisible(groupId);
+  const markVisibleRead = () => {
+    if (!openChat || !id || displayedSeq === null) return;
+    const visit = readVisit.current.visit;
+    const wanted = () =>
+      !manuallyUnread.current.has(id) && autoReadStillWanted(readVisit.current.visit, visit);
+    if (!wanted()) return;
+    const target = groupId ? { groupId } : { botId: id };
+    void readInOrder(openChat, () =>
+      wanted() ? rpc.threads.markRead({ ...target, displayedSeq }) : Promise.resolve(null),
+    )
+      .then((answer) => {
+        if (!answer) return;
+        captureReadBoundary(visit, answer.unreadAfterSeq);
+        if (manuallyUnread.current.has(id)) return;
+        const unread = answer.unread ?? false;
+        if (groupId) {
+          setGroups((current) =>
+            endWake(current, id).map((group) =>
+              group.id === id && group.unread !== unread ? { ...group, unread } : group,
+            ),
+          );
+        } else {
+          endBotWake(id);
+          updateBotUnread(id, unread);
+        }
+      })
+      .catch(() => undefined);
   };
-  useEventListener(groupOpen ? window : null, "focus", markVisibleGroupRead);
-  useEventListener(groupOpen ? document : null, "visibilitychange", markVisibleGroupRead);
+  useEffect(markVisibleRead, [openChat, id, displayedSeq, woke]);
+  useEventListener(openChat ? window : null, "focus", markVisibleRead);
+  useEventListener(openChat ? document : null, "visibilitychange", markVisibleRead);
 
   /** Mark as Unread from a group message: the next open starts the New divider there. */
   const markGroupUnreadFrom = useCallback(
@@ -246,8 +195,6 @@ export function useChatRead({
     clearReadBoundary,
     markBotRead,
     markBotUnread,
-    markBotReadIfVisible,
-    markGroupReadOnReply,
     markGroupUnreadFrom,
     toggleGroupUnread,
     markedUnreadMessageId,

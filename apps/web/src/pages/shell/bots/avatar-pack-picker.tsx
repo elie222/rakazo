@@ -1,3 +1,5 @@
+import { t } from "@lingui/core/macro";
+import { Trans } from "@lingui/react/macro";
 import type { BotAvatarSet } from "@rakazo/contracts";
 import { avatarPackSamples as samples } from "@rakazo/core/illustrated-avatar";
 import { avatarPackOptions } from "@rakazo/i18n/avatar-label";
@@ -5,7 +7,13 @@ import { BotAvatar } from "@rakazo/ui-web";
 import { Popover, PopoverContent, PopoverTrigger } from "@rakazo/ui-web/components/ui/popover";
 import { Check, ChevronsUpDown } from "lucide-react";
 import type { ReactNode } from "react";
-import { useState } from "react";
+import { useId, useState } from "react";
+
+const CUSTOM_AVATAR_SAMPLES = [
+  "/avatar-custom/pixar.webp",
+  "/avatar-custom/anime.webp",
+  "/avatar-custom/pixel.webp",
+] as const;
 export function AvatarPackPicker({
   value,
   onChange,
@@ -69,5 +77,46 @@ export function AvatarPackPicker({
         {children}
       </PopoverContent>
     </Popover>
+  );
+}
+
+export function CustomAvatarAction({
+  onClick,
+  disabled,
+  children,
+}: {
+  onClick: () => void;
+  disabled?: boolean;
+  children: ReactNode;
+}) {
+  const description = useId();
+  return (
+    <button
+      type="button"
+      aria-label={t`Custom`}
+      aria-describedby={description}
+      disabled={disabled}
+      onClick={onClick}
+      className="flex items-center gap-2 rounded-lg p-2 text-left text-label font-medium hover:bg-accent disabled:opacity-50"
+    >
+      <div className="flex shrink-0 gap-1" aria-hidden="true">
+        {CUSTOM_AVATAR_SAMPLES.map((src) => (
+          <img
+            key={src}
+            src={src}
+            alt=""
+            width={36}
+            height={36}
+            className="size-9 rounded-full border border-border bg-secondary object-cover"
+          />
+        ))}
+      </div>
+      <span className="min-w-0">
+        <Trans>Custom</Trans>
+        <span id={description} className="block text-caption font-normal text-muted-foreground">
+          {children}
+        </span>
+      </span>
+    </button>
   );
 }

@@ -29,7 +29,7 @@ import {
 } from "@rakazo/ui-web";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import type { ReactNode } from "react";
-import { useEffect, useId, useRef, useState } from "react";
+import { lazy, Suspense, useEffect, useId, useRef, useState } from "react";
 import { AccountAccess, LinkSsoRow } from "../../components/account/AccountAccess";
 import { PasskeySettings } from "../../components/account/PasskeySettings";
 import { ComputerProviderSettings } from "../../components/computers/ComputerProviderSettings";
@@ -68,10 +68,12 @@ import { remoteImagesPreference } from "../../lib/preferences/remote-images-pref
 import { useQueryUserId, useSave, useSpaceQueries } from "../../lib/query/query";
 import type { RpcClient } from "../../lib/query/rpc";
 import { authErrorText } from "../../lib/query/user-error";
+import { useOrganizations } from "../../lib/spaces/organizations";
 import { AvatarPackPicker } from "../shell/bots/avatar-pack-picker";
 import { CustomAvatarsOption } from "../shell/bots/custom-avatars-option";
 import { AppearancePicker } from "./AppearancePicker";
 import { AppIconPicker } from "./AppIconPicker";
+import { ServerAdminRow } from "./ServerAdminRow";
 
 export type SettingsGeneralProps = {
   email?: string | null;
@@ -175,6 +177,7 @@ export function GeneralSettingsPanels({
   const queries = useSpaceQueries();
   const queryUserId = useQueryUserId();
   const queryClient = useQueryClient();
+  const { organizations } = useOrganizations();
   const meRead = chatPreferencesQuery(queries, queryUserId);
   const { data: me, isLoading: loadingAccount } = useQuery(meRead);
   const chat = useChatPreferences(me?.chatPreferences);
@@ -309,6 +312,9 @@ export function GeneralSettingsPanels({
             }
           />
         )}
+        {me?.serverAdminSetup ? (
+          <ServerAdminRow setup={me.serverAdminSetup} email={me.email} />
+        ) : null}
       </SettingsGroup>
 
       <SettingsGroup title={<Trans>Preferences</Trans>}>
@@ -404,6 +410,16 @@ export function GeneralSettingsPanels({
         ) : null}
       </SettingsGroup>
 
+      {organizations.length > 1 && me?.chatPreferences?.unifiedInbox !== undefined ? (
+        <SettingsGroup title={<Trans>Inbox</Trans>}>
+          <SettingsSwitchRow
+            label={<Trans>Unified inbox</Trans>}
+            checked={me.chatPreferences.unifiedInbox}
+            disabled={chatSaveDisabled}
+            onCheckedChange={(unifiedInbox) => chatSave.run({ unifiedInbox })}
+          />
+        </SettingsGroup>
+      ) : null}
       <SettingsGroup title={<Trans>Chat</Trans>}>
         <SettingsSwitchRow
           label={<Trans>Send with Enter</Trans>}
@@ -437,6 +453,16 @@ export function GeneralSettingsPanels({
           checked={loadRemoteImages}
           onCheckedChange={(checked) => remoteImagesPreference.set(checked)}
         />
+        {me?.chatPreferences?.openLinksWithoutPrompt !== undefined ? (
+          <SettingsSwitchRow
+            label={<Trans>Open links without asking</Trans>}
+            description={<Trans>A link from a bot can lead somewhere other than it shows.</Trans>}
+            data-testid="open-links-without-prompt-toggle"
+            checked={me.chatPreferences.openLinksWithoutPrompt}
+            disabled={chatSaveDisabled}
+            onCheckedChange={(openLinksWithoutPrompt) => chatSave.run({ openLinksWithoutPrompt })}
+          />
+        ) : null}
       </SettingsGroup>
 
       {desktopBridge() && me?.chatPreferences?.notificationSounds !== undefined ? (
@@ -475,6 +501,7 @@ export function GeneralSettingsPanels({
 
       <SettingsGroup title={<Trans>Data</Trans>} data-testid="account-data">
         <AccountDataSettings onImported={onAccountImported} onImportAgent={onImportAgent} />
+        <RecordingSettings />
         <AccountAccess onSecurity={setAccountSecurity} />
       </SettingsGroup>
     </div>
@@ -704,5 +731,29 @@ function UiLocalePicker({
       value={value}
       onValueChange={onChange}
     />
+  );
+}
+
+const Recordings = lazy(async () => ({
+  default: (await import("../shell/meetings/in-person-meeting")).InPersonMeeting,
+}));
+function RecordingSettings() {
+  const [open, setOpen] = useState(false);
+  return (
+    <>
+      <SettingsRow
+        label={<Trans>Meeting recordings</Trans>}
+        control={
+          <Button variant="secondary" size="sm" onClick={() => setOpen(true)}>
+            <Trans>Manage</Trans>
+          </Button>
+        }
+      />
+      {open ? (
+        <Suspense>
+          <Recordings onClose={() => setOpen(false)} />
+        </Suspense>
+      ) : null}
+    </>
   );
 }

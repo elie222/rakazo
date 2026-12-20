@@ -105,6 +105,22 @@ describePostgres("provisionMessagingIdentity (PostgreSQL)", () => {
     expect(pref).toBeTruthy();
   });
 
+  it("does not recreate a messaging Space during account teardown", async () => {
+    const from = "+15550001234";
+    const { userId, spaceId } = await provision(from);
+    const system = asSystem(prisma);
+    try {
+      await system.user.update({ where: { id: userId }, data: { accountTeardownStarted: true } });
+      await system.messagingIdentity.deleteMany({ where: { userId } });
+      await system.organization.delete({ where: { id: spaceId } });
+
+      await expect(provision(from)).rejects.toMatchObject({ code: "ACCOUNT_BEING_DELETED" });
+      expect(await system.spaceMember.count({ where: { userId } })).toBe(0);
+    } finally {
+      await system.user.delete({ where: { id: userId } });
+    }
+  });
+
   it("does not let a texter claim deployment ownership", async () => {
     const settings = await asSystem(prisma).deploymentSettings.findUnique({
       where: { id: "default" },

@@ -159,6 +159,58 @@ describe("buildApprovalAskBlock", () => {
     ).not.toHaveProperty("outgoingDraft");
   });
 
+  it("previews array-recipient Gmail MCP replies and falls back on hidden fields", () => {
+    const outgoingDraft = {
+      kind: "email" as const,
+      source: "Gmail",
+      keys: { to: "to", subject: "subject", body: "body" },
+      defaults: { cc: [] as const, bcc: [] as const, attachments: [] as const },
+      preservedKeys: ["replyThreadId", "includeSignature"],
+    };
+    const options = { outgoingDraft, allowOutgoingDraft: true };
+    expect(
+      buildApprovalAskBlock(
+        "effect",
+        "mcp__gmail__send_message",
+        {
+          to: ["sam@example.test"],
+          subject: "Re: Intro",
+          body: "Book here",
+          cc: [],
+          bcc: [],
+          attachments: [],
+          replyThreadId: "thread-42",
+          includeSignature: true,
+        },
+        [],
+        options,
+      ),
+    ).toMatchObject({
+      outgoingDraft: {
+        source: "Gmail",
+        keys: { to: "to", subject: "subject", body: "body" },
+        values: {
+          kind: "email",
+          to: "sam@example.test",
+          subject: "Re: Intro",
+          body: "Book here",
+        },
+      },
+    });
+    // Omitted subject, multiple recipients, non-empty cc, draftId, or htmlBody stay on the full card.
+    for (const extra of [
+      { to: ["sam@example.test"], body: "Book here", replyThreadId: "thread-42" },
+      { to: ["a@example.test", "b@example.test"], subject: "Hi", body: "Hello" },
+      { to: ["a@example.test"], cc: ["b@example.test"], subject: "Hi", body: "Hello" },
+      { to: ["a@example.test"], subject: "Hi", body: "Hello", draftId: "draft-1" },
+      { to: ["a@example.test"], subject: "Hi", body: "Hello", htmlBody: "<p>Hi</p>" },
+    ]) {
+      expect(
+        buildApprovalAskBlock("effect", "mcp__gmail__send_message", extra, [], options),
+      ).not.toHaveProperty("outgoingDraft");
+    }
+  });
+
   it("drafts a public post or reply with no recipient and keeps other post options on the full card", () => {
     const options = {
       outgoingDraft: composioOutgoingDraft("TWITTER_CREATION_OF_A_POST"),
@@ -586,6 +638,11 @@ describe("approval card arguments", () => {
     ["createIssue", "Create issue"],
     ["mcp__tasklog__add_task", "Tasklog add task"],
     ["installed__srv_fastmail__read_email", "Read email"],
+    ["github_check_starred__7709252c948b25bf", "Github check starred"],
+    [
+      "account_7709252c948b25bf__github_list_repositories_for_the_authenticated_user",
+      "Github list repositories for the authenticated user",
+    ],
   ])("reads the tool name %s as words", (name, words) => {
     expect(readableToolName(name)).toBe(words);
   });

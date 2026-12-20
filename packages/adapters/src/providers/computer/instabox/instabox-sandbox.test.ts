@@ -14,7 +14,8 @@ import {
   settleMachineCleanup,
 } from "../../../computers/sandbox/sandbox-test-support.js";
 import { ComputerBrowserProvider } from "../../../computers/screens/computer-browser.js";
-import { INSTABOX_COMPUTER_TEMPLATE } from "./instabox-sandbox.js";
+import type { InstaboxApi } from "./instabox-sandbox.js";
+import { INSTABOX_COMPUTER_TEMPLATE, instaboxSdk } from "./instabox-sandbox.js";
 import { emulatedInstabox, InstaboxEmulator } from "./instabox-sandbox.test-support.js";
 
 const ctx = {
@@ -52,6 +53,24 @@ async function run(
 }
 
 describe("instabox computer backend", () => {
+  it("retries instaboxSdk lazy loading after a transient load failure", async () => {
+    let attempts = 0;
+    const sdk = instaboxSdk("fake-key", undefined, async () => {
+      attempts += 1;
+      if (attempts === 1) throw new Error("sdk load failed");
+      return {
+        connect: vi.fn(async () => ({
+          sandboxId: "box-1",
+          getInfo: vi.fn(async () => ({ state: "running" })),
+        })),
+      } as unknown as InstaboxApi;
+    });
+    const options = { apiKey: "fake-key", signal: new AbortController().signal };
+    await expect(sdk.isRunning!("box-1", options)).rejects.toThrow("sdk load failed");
+    await expect(sdk.isRunning!("box-1", options)).resolves.toBe(true);
+    expect(attempts).toBe(2);
+  });
+
   it("starts a desktop computer with its home linked and its gateway published", async () => {
     const { emulator, provider, computer } = await started();
     expect(provider.describe()).toMatchObject({

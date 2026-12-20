@@ -1,4 +1,5 @@
 import type { MessageBlock } from "@rakazo/contracts";
+import { visibleTranscriptBlock } from "@rakazo/contracts";
 import { identitySource, preserveIdentitySource } from "./identity-source.js";
 
 /** Deliberately narrow: complete tokens only, never substrings of prose or short handles. */
@@ -43,7 +44,7 @@ export function accountDisplay(
   };
 }
 
-/** Only identity metadata changes; message text, filenames and tool identifiers stay literal. */
+/** Keep the source block intact for storage and model history. */
 export function displayMessageBlock(
   block: MessageBlock,
   labels = { bot: "Bot", member: "Member", subagent: "subagent" },
@@ -52,6 +53,9 @@ export function displayMessageBlock(
   block = identitySource(block);
   const named = (next: MessageBlock) => preserveIdentitySource(source, next);
   switch (block.kind) {
+    case "text": {
+      return named(visibleTranscriptBlock(block));
+    }
     case "bot_message_sent":
       return named({ ...block, toBotName: displayName(block.toBotName, labels.bot) });
     case "bot_message_received":

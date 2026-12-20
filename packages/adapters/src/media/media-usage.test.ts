@@ -2,8 +2,11 @@ import type { MediaGenerationProvider } from "@rakazo/adapter-kit";
 import type { PrismaClient } from "@rakazo/db";
 import { describe, expect, it, vi } from "vitest";
 import {
+  avatarDesignerRefusal,
   hostedMediaPrice,
   hostedMediaWithinAllowance,
+  imageGenerationAvailable,
+  mediaBalance,
   priceMediaGeneration,
 } from "./media-usage.js";
 
@@ -17,6 +20,7 @@ function prisma(input: {
   pendingCharged?: boolean;
 }) {
   return {
+    userModelCredential: { findMany: vi.fn().mockResolvedValue([]) },
     externalEffect: {
       findMany: vi.fn().mockResolvedValue(
         input.pendingMicros
@@ -91,6 +95,16 @@ describe("hosted media pricing", () => {
   it("counts videos still running against the balance", async () => {
     const busy = prisma({ billing: true, status: "active", pendingMicros: 980_000 });
     expect(await priceMediaGeneration(busy, provider, "space", "image")).toHaveProperty("error");
+    const mediaGeneration = {
+      ...provider,
+      capabilities: { images: true, video: false, offline: false },
+    };
+    expect(
+      await imageGenerationAvailable(
+        { prisma: busy, mediaGeneration, secretStore: { load: vi.fn() } },
+        { userId: "member", spaceId: "space" },
+      ),
+    ).toBe(true);
   });
 
   it("counts a running video once its charge is written", async () => {
@@ -105,6 +119,29 @@ describe("hosted media pricing", () => {
     );
   });
 
+  it.each(["before", "after"])("counts a job settling %s the hold lookup once", async (timing) => {
+    let settled = false;
+    const db = prisma({ billing: true, status: "active", pendingMicros: 980_000 });
+    const balance = await mediaBalance(
+      {
+        ...db,
+        mediaCharge: {
+          findMany: async () => {
+            settled = true;
+            return timing === "before" ? [{ source: "media:job" }] : [];
+          },
+          aggregate: async ({ where }: { where: { source?: { notIn: string[] } } }) => ({
+            _sum: {
+              amountMicros: settled && !where.source?.notIn.includes("media:job") ? 980_000 : 0,
+            },
+          }),
+        },
+      } as unknown as PrismaClient,
+      "org",
+    );
+    expect(balance?.usedMicros).toBe(980_000);
+  });
+
   it("refuses during a trial", async () => {
     const trial = prisma({ billing: true, status: "trialing" });
     expect(await priceMediaGeneration(trial, provider, "space", "image")).toHaveProperty("error");
@@ -114,6 +151,31 @@ describe("hosted media pricing", () => {
     const none = prisma({ billing: true });
     expect(await priceMediaGeneration(none, provider, "space", "image")).toHaveProperty("error");
   });
+
+  it.each([
+    ["active", 0, true],
+    ["trialing", 0, false],
+    ["active", 100_000_000, false],
+    [undefined, 0, false],
+  ] as const)(
+    "checks hosted image availability for %s with %s micros used",
+    async (status, chargedMicros, expected) => {
+      const mediaGeneration = {
+        ...provider,
+        capabilities: { images: true, video: false, offline: false },
+      };
+      expect(
+        (await avatarDesignerRefusal(
+          {
+            prisma: prisma({ billing: true, status, chargedMicros }),
+            mediaGeneration,
+            secretStore: { load: vi.fn() },
+          },
+          { userId: "member", spaceId: "space" },
+        )) === undefined,
+      ).toBe(expected);
+    },
+  );
 
   it("never refuses what the provider gives away", async () => {
     const trial = prisma({ billing: true, status: "trialing" });

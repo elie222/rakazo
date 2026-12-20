@@ -46,7 +46,6 @@ import {
   deleteUnreferencedCredentialSecret,
   deploymentModelChangesScope,
   findModelCredential,
-  getModelRole,
   modelCredentialProviderFilter,
   modelRoleTarget,
   Prisma,
@@ -70,6 +69,7 @@ import {
 } from "../models/deployment-model-settings.js";
 import {
   recordSignInStep,
+  rememberFailedSignIn,
   signInDurationMs,
   signInFlow,
   signInRecorder,
@@ -81,6 +81,7 @@ import {
   persistModelCredential,
   prepareAllowedThinkingLevels,
   prepareModelReconnectSettings,
+  requirePersonalModels,
   saveConnectionModelSettings,
   throwIfAborted,
 } from "../models/model-credentials.js";
@@ -178,7 +179,8 @@ export function modelsRoutes(ctx: RouterContext) {
         return saved;
       } catch (error) {
         // The member is told why a save was refused; anything else is reported generically.
-        if (error instanceof ORPCError) throw new ModelSignInError(error.message);
+        if (error instanceof ORPCError || error instanceof ClientError)
+          throw new ModelSignInError(error.message);
         throw error;
       }
     };
@@ -212,9 +214,7 @@ export function modelsRoutes(ctx: RouterContext) {
         const { actor } = context;
         const { role, scope } = input;
         const [settings, deployment] = await Promise.all([
-          modelRoleTarget(deps.prisma, actor, scope).then((target) =>
-            getModelRole(deps.prisma, target, role),
-          ),
+          appliedModelRole(deps.prisma, actor, role, scope),
           deploymentDefault(actor, role, scope),
         ]);
         return withImageInput(actor, role, { ...settings, ...deployment });
@@ -291,7 +291,7 @@ export function modelsRoutes(ctx: RouterContext) {
             requireActiveOverride: input.requireActiveOverride,
           },
           role,
-          { credentialId, modelId },
+          credentialId && modelId ? { credentialId, modelId } : null,
         );
         await deps.events?.publishSpaceChange?.(
           accountPreferencesChangesScope(actor.userId),
@@ -355,12 +355,13 @@ export function modelsRoutes(ctx: RouterContext) {
           );
           return saved;
         } catch (error) {
-          record(input.provider, { name: "model_connect_failed", error });
+          await record(input.provider, { name: "model_connect_failed", error });
           throw error;
         }
       }),
       probeOpenAiCompatible: authed.models.probeOpenAiCompatible.handler(
         async ({ context, input }) => {
+          await requirePersonalModels(deps, context.actor);
           assertModelProviderAllowed(OPENAI_COMPATIBLE_PROVIDER_ID);
           const preset = compatibleEndpointPreset(input.baseUrl);
           let apiKey = input.apiKey;
@@ -420,19 +421,27 @@ export function modelsRoutes(ctx: RouterContext) {
             }
           }
           try {
+            const modelLabels: Record<string, string> = Object.create(null);
             const models = await probeOpenAiCompatibleModels(
               { ...input, apiKey, headers },
               preset ? deps.modelConnectionFetch : undefined,
               context.signal,
-              { allowPrivate: mayUsePrivateEndpoint(deps), catalogProbe: preset !== undefined },
+              {
+                allowPrivate: mayUsePrivateEndpoint(deps),
+                catalogProbe: preset !== undefined,
+                onLabel: (id, name) => {
+                  modelLabels[id] = name;
+                },
+              },
             );
-            return { models };
+            return Object.keys(modelLabels).length ? { models, modelLabels } : { models };
           } catch (error) {
             throw probeRefusal(error, { apiKey, headers });
           }
         },
       ),
       probeCatalog: authed.models.probeCatalog.handler(async ({ context, input }) => {
+        await requirePersonalModels(deps, context.actor);
         assertModelProviderAllowed(input.provider);
         try {
           const models = await probeCatalogProviderModels(
@@ -446,6 +455,7 @@ export function modelsRoutes(ctx: RouterContext) {
         }
       }),
       probeCli: authed.models.probeCli.handler(async ({ context, input }) => {
+        await requirePersonalModels(deps, context.actor);
         try {
           return await probePersonalCliModels(
             input.provider,
@@ -508,8 +518,8 @@ export function modelsRoutes(ctx: RouterContext) {
             );
             return started;
           })
-          .catch((error: unknown) => {
-            record(input.provider, { name: "model_connect_failed", error });
+          .catch(async (error: unknown) => {
+            await record(input.provider, { name: "model_connect_failed", error });
             // The provider's sign-in service is down or overloaded; the user tries again later.
             if (isTransientModelError(error) || isSignInRetryRequest(error)) {
               getLogger().warn("rpc models/beginOAuth provider unavailable", {
@@ -535,7 +545,10 @@ export function modelsRoutes(ctx: RouterContext) {
       completeOAuth: authed.models.completeOAuth.handler(async ({ context, input }) => {
         const result = await deps.oauthLogins.complete(input.loginId, context.actor);
         // The sign-in already reported how it ended, as model_connect_ended.
-        if (result.status === "error") return { status: "error" as const, error: result.error };
+        if (result.status === "error") {
+          await rememberFailedSignIn(deps, context.actor, result);
+          return { status: "error" as const, error: result.error };
+        }
         return result.status === "connected" ? { status: "ready" as const } : result;
       }),
       finishOAuth: authed.models.finishOAuth.handler(async ({ context, input }) => {
@@ -544,7 +557,10 @@ export function modelsRoutes(ctx: RouterContext) {
         if (result.status === "pending") {
           throw new ORPCError("CONFLICT", { message: "Sign-in has not finished yet." });
         }
-        if (result.status === "error") throw new ORPCError("NOT_FOUND", { message: result.error });
+        if (result.status === "error") {
+          await rememberFailedSignIn(deps, context.actor, result);
+          throw new ORPCError("NOT_FOUND", { message: result.error });
+        }
         // The save already counted the connection.
         return result.value;
       }),
@@ -553,6 +569,7 @@ export function modelsRoutes(ctx: RouterContext) {
         return { ok: true as const };
       }),
       setDefault: authed.models.setDefault.handler(async ({ context, input }) => {
+        await requirePersonalModels(deps, context.actor);
         assertModelProviderAllowed(input.provider);
         const modelId = usableModelId(input.modelId);
         if (!modelId) throw new ORPCError("BAD_REQUEST", { message: "Choose a model" });
@@ -746,6 +763,7 @@ export function modelsRoutes(ctx: RouterContext) {
         return { ok: true as const };
       }),
       saveModelSettings: authed.models.saveModelSettings.handler(async ({ context, input }) => {
+        await requirePersonalModels(deps, context.actor);
         await saveConnectionModelSettings(deps, context.actor, input).catch((error: unknown) => {
           throw secretStoreOutage(error);
         });

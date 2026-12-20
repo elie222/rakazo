@@ -7,7 +7,7 @@ import { MODEL_REQUIRED_SEND_ERROR, resolveComposerSendPlan } from "@rakazo/core
 import type { Deferred } from "@rakazo/core/test-async";
 import { deferred } from "@rakazo/core/test-async";
 import type { ComponentProps } from "react";
-import { act, createRef } from "react";
+import { act, createRef, startTransition } from "react";
 import type { Root } from "react-dom/client";
 import { createRoot } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from "vitest";
@@ -91,6 +91,7 @@ function renderComposer(
     onRunErrorPresented: () => {},
     onDismissError: () => {},
     sending: false,
+    stopping: false,
     fileInputRef: createRef(),
     onAttachmentPick: () => true,
     onRemoveAttachment: () => {},
@@ -137,11 +138,63 @@ it("switches between voice chat and sending text or attachments without hiding d
   expect(send()?.disabled).toBe(false);
   rerenderComposer({ pendingAttachments: [], running: true, sending: true });
   expect(call()?.disabled).toBe(true);
-  expect(container?.querySelector('button[aria-label="Stop"]')).not.toBeNull();
+  // A send under way never holds back stopping the reply.
+  expect(container?.querySelector<HTMLButtonElement>('button[aria-label="Stop"]')?.disabled).toBe(
+    false,
+  );
   rerenderComposer({ sending: false, voiceCall: undefined });
   expect(call()).toBeNull();
   expect(send()?.disabled).toBe(true);
 });
+
+it("sends a pick without a caption and renews the nonce only when the pick changes", async () => {
+  const send = vi.fn(async (_text: string, _mentions: ComposerMention[], _nonce: string) => false);
+  renderComposer(send, { draftKey: "", pickKeys: "first" });
+  const click = async () =>
+    act(async () => {
+      container?.querySelector<HTMLButtonElement>('button[aria-label="Send"]')?.click();
+    });
+  await click();
+  await click();
+  rerenderComposer({ pickKeys: "second" });
+  await click();
+  const nonces = send.mock.calls.map(([, , nonce]) => nonce);
+  expect(nonces).toHaveLength(3);
+  expect(nonces[1]).toBe(nonces[0]);
+  expect(nonces[2]).not.toBe(nonces[1]);
+});
+
+it.each(["pill", "panel"] as const)(
+  "in the %s, shows the voice button with a pick until text is typed",
+  (point) => {
+    const textarea = renderComposer(async () => true, {
+      draftKey: "",
+      pickKeys: "first",
+      point,
+      phoneCallsEnabled: true,
+    });
+    const shown = () =>
+      [...(container?.querySelectorAll<HTMLButtonElement>("button[aria-label]") ?? [])]
+        .map((button) => button.getAttribute("aria-label"))
+        .filter((label) => label === "Send" || label === "Talk hands-free");
+    expect(shown()).toEqual(["Talk hands-free"]);
+    type(textarea, "why");
+    expect(shown()).toEqual(["Send"]);
+  },
+);
+
+it.each(["pill", "panel"] as const)(
+  "in the %s, sends a pick without a caption when voice is unavailable",
+  async (point) => {
+    const send = vi.fn(async () => true);
+    renderComposer(send, { draftKey: "", pickKeys: "first", point, phoneCallsEnabled: false });
+    expect(container?.querySelector('button[aria-label="Talk hands-free"]')).toBeNull();
+    await act(async () => {
+      container?.querySelector<HTMLButtonElement>('button[aria-label="Send"]')?.click();
+    });
+    expect(send).toHaveBeenCalledTimes(1);
+  },
+);
 
 it("colors the send button like the bot's user bubbles", () => {
   renderComposer(async () => true, {
@@ -1142,7 +1195,7 @@ describe("Composer", () => {
     expect(textarea.value).toBe("@Bob please ");
     expect(textarea.selectionStart).toBe(12);
     expect(container?.querySelector("[data-testid='skill-chip']")?.textContent).toBe("summarize");
-    // One skill per message: another / offers nothing once the draft has one.
+    // A skill already on the message is not offered again.
     type(textarea, "@Bob please /s");
     expect(picker()).toBeNull();
     type(textarea, "@Bob please check the notes");
@@ -1153,6 +1206,64 @@ describe("Composer", () => {
       [bob],
       expect.any(String),
     );
+  });
+
+  it("attaches a skill for every / pick and removes them one at a time", async () => {
+    let finishSend: Deferred<boolean> | undefined;
+    const onSend = vi.fn(() => {
+      finishSend = deferred();
+      return finishSend.promise;
+    });
+    const textarea = renderComposer(onSend, {
+      agentSkills: [
+        summarize,
+        { ...summarize, id: "skill-2", name: "release-notes" },
+        { ...summarize, id: "skill-3", name: "review" },
+      ],
+    });
+    const chips = () =>
+      Array.from(
+        container?.querySelectorAll("[data-testid='skill-chip']") ?? [],
+        (chip) => chip.textContent,
+      );
+    const offered = () =>
+      Array.from(
+        container?.querySelectorAll('[data-testid="slash-picker"] [role="option"]') ?? [],
+        (option) => option.getAttribute("aria-label"),
+      );
+    type(textarea, "/sum");
+    pressEnter(textarea);
+    type(textarea, "/");
+    expect(offered()).toEqual(expect.arrayContaining(["Skill release-notes", "Skill review"]));
+    expect(offered()).not.toContain("Skill summarize");
+    type(textarea, "/rev");
+    pressEnter(textarea);
+    type(textarea, "draft /rel");
+    pressEnter(textarea);
+    expect(textarea.value).toBe("draft ");
+    expect(chips()).toEqual(["summarize", "review", "release-notes"]);
+
+    act(() =>
+      container?.querySelector<HTMLButtonElement>('[aria-label="Remove skill review"]')?.click(),
+    );
+    expect(chips()).toEqual(["summarize", "release-notes"]);
+
+    type(textarea, "draft the notes");
+    pressEnter(textarea);
+    expect(onSend).toHaveBeenCalledWith(
+      "/summarize\n/release-notes\ndraft the notes",
+      [],
+      expect.any(String),
+    );
+    expect(chips()).toEqual([]);
+    await act(async () => finishSend?.resolve(false));
+    expect(chips()).toEqual(["summarize", "release-notes"]);
+
+    type(textarea, "");
+    act(() =>
+      textarea.dispatchEvent(new KeyboardEvent("keydown", { key: "Backspace", bubbles: true })),
+    );
+    expect(chips()).toEqual(["summarize"]);
   });
 
   it("sends a / in ordinary prose as typed instead of picking a row", async () => {
@@ -3031,4 +3142,55 @@ describe("composer growth motion", () => {
     ).toBe("true");
     expect(animate).not.toHaveBeenCalled();
   });
+});
+
+it("keeps page citations as separate editable chips until one chat send succeeds", async () => {
+  const onSend = vi.fn().mockResolvedValueOnce(false).mockResolvedValueOnce(true);
+  renderComposer(onSend);
+  const session = createPageSession();
+  session.dock.set({ page: { id: "p1", title: "Plan" } });
+  const showChat = (key: string) =>
+    act(() =>
+      root?.render(
+        <PagesProvider value={{ open: () => {}, session }}>
+          <Composer {...composerProps} key={key} draftKey={key} />
+        </PagesProvider>,
+      ),
+    );
+  showChat("bot:bot-1");
+  let field = container!.querySelector("textarea")!;
+  type(field, "Revise both");
+  for (const [text, comment] of [
+    ["Monday", "Later"],
+    ["Tuesday", "Earlier"],
+  ] as const) {
+    act(() => {
+      // A selection from the frame is delivered outside a discrete React click.
+      startTransition(() => {
+        session.offerCitation({ anchor: { section: "Schedule" }, text });
+      });
+    });
+    const input = document.querySelector<HTMLTextAreaElement>('[data-testid="quote-comment"]')!;
+    expect(input).not.toBeNull();
+    type(input, comment);
+    pressEnter(input);
+  }
+  expect(onSend).not.toHaveBeenCalled();
+  showChat("bot:bot-2");
+  expect(container!.querySelector('[data-testid="reply-chip"]')).toBeNull();
+  showChat("bot:bot-1");
+  field = container!.querySelector("textarea")!;
+  expect(field.value).toBe("Revise both");
+  expect(document.querySelector('[data-testid="quote-comment"]')).toBeNull();
+  expect(container!.querySelectorAll('[data-testid="reply-chip"]')).toHaveLength(2);
+  pressEnter(field);
+  await act(async () => {});
+  expect(onSend.mock.calls[0]?.[0]).toBe(
+    "Revise both\n\n> Schedule\n> Monday\n\nLater\n\n> Schedule\n> Tuesday\n\nEarlier",
+  );
+  expect(container!.querySelectorAll('[data-testid="reply-chip"]')).toHaveLength(2);
+  pressEnter(field);
+  await act(async () => {});
+  expect(onSend.mock.calls[1]?.[0]).toBe(onSend.mock.calls[0]?.[0]);
+  expect(container!.querySelectorAll('[data-testid="reply-chip"]')).toHaveLength(0);
 });

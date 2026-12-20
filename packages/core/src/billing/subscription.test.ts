@@ -2,11 +2,19 @@ import type { BillingStatus } from "@rakazo/contracts";
 import { describe, expect, it } from "vitest";
 import {
   billingDate,
+  formatComputerHoursLeft,
   ownKeySubscriptionCents,
   subscribedTier,
   subscriptionLive,
   tierPriceCents,
 } from "./subscription.js";
+
+it("distinguishes less than a tenth of an hour from no time left", () => {
+  expect(formatComputerHoursLeft(0, "en")).toBe("0");
+  expect(formatComputerHoursLeft(0.000005, "en")).toBe("<0.1");
+  expect(formatComputerHoursLeft(0.099, "fr")).toBe("<0,1");
+  expect(formatComputerHoursLeft(0.1, "en")).toBe("0.1");
+});
 
 type TierOffer = NonNullable<BillingStatus["byokTiers"]>[number];
 
@@ -62,6 +70,7 @@ describe("ownKeySubscriptionCents", () => {
   });
 
   it("is null for credits, a free period or a lapsed plan", () => {
+    expect(ownKeySubscriptionCents(status({ storeManaged: true }))).toBeNull();
     expect(ownKeySubscriptionCents(status({ funding: "credits" }))).toBeNull();
     expect(ownKeySubscriptionCents(status({ monthlyAmountCents: 3000 }))).toBeNull();
     expect(ownKeySubscriptionCents(status({ byokFreeUntil: "2026-12-01T00:00:00Z" }))).toBeNull();

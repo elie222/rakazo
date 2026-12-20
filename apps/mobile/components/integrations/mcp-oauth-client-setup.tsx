@@ -1,13 +1,8 @@
 import { ph } from "@lingui/core/macro";
 import { useLingui } from "@lingui/react/macro";
-import { useTimeout } from "@rakazo/chat-ui/hooks";
-import type { McpServer } from "@rakazo/contracts";
-import {
-  MCP_OAUTH_CLIENT_GUIDE_URL,
-  mcpOAuthIssuerHint,
-  remoteMcpServerEdit,
-  remoteMcpServerUpdate,
-} from "@rakazo/core";
+import { useOAuthClientSignIn, useTimeout } from "@rakazo/chat-ui/hooks";
+import type { McpServer, RpcInput } from "@rakazo/contracts";
+import { MCP_OAUTH_CLIENT_GUIDE_URL, mcpOAuthIssuerHint } from "@rakazo/core";
 import { bestEffort } from "@rakazo/logging/best-effort";
 import type { QueryKey } from "@tanstack/react-query";
 import * as Clipboard from "expo-clipboard";
@@ -27,12 +22,16 @@ const COPY_CONFIRMATION_MS = 1500;
 /** Inline setup form for a plugin MCP server whose authorization server requires a pre-registered client. */
 export function McpOAuthClientSetup({
   server,
+  botId,
+  card,
   authorizationServer,
   stale,
   onDone,
   onCancel,
 }: {
   server: McpServer;
+  botId?: string;
+  card?: RpcInput<"mcp/oauth/begin">["card"];
   authorizationServer?: string | null;
   stale: readonly QueryKey[];
   onDone: () => void;
@@ -40,6 +39,7 @@ export function McpOAuthClientSetup({
 }) {
   const { t } = useLingui();
   const styles = useThemedStyles(createStyles);
+  const { saveClient, storedClientId } = useOAuthClientSignIn(server, card);
   const [clientId, setClientId] = useState(server.oauthClientId ?? "");
   const [clientSecret, setClientSecret] = useState("");
   const [copied, copy] = useCopyConfirmation();
@@ -48,20 +48,17 @@ export function McpOAuthClientSetup({
   // Only the API knows the web origin its callback is served from; an older one leaves it out.
   const redirectUri = server.oauthRedirectUri;
   const trimmedId = clientId.trim();
-  const keepsStoredSecret = Boolean(server.oauthClientId && trimmedId === server.oauthClientId);
+  const keepsStoredSecret = Boolean(storedClientId && trimmedId === storedClientId);
   const missingSecret = Boolean(hint?.requiresClientSecret && !clientSecret && !keepsStoredSecret);
 
   const saveAndSignIn = useSave({
+    sensitive: true,
     save: async (input: { clientId: string; clientSecret: string }, send) => {
-      const config = remoteMcpServerUpdate(server, {
-        ...remoteMcpServerEdit(server),
-        oauthClientId: input.clientId,
-        oauthClientSecret: input.clientSecret,
+      const result = await saveClient(input, {
+        update: (edit) => send("mcp/servers/update", edit),
+        signIn: (signal) =>
+          signInToMcpServer(send, server.id, server.endpoint ?? undefined, signal, botId, card),
       });
-      if (config && config.oauthClient !== undefined) {
-        await send("mcp/servers/update", { id: server.id, config });
-      }
-      const result = await signInToMcpServer(send, server.id);
       if (result === "authorization_not_requested") {
         throw new Error(t`This server did not request browser authorization.`);
       }
@@ -189,7 +186,7 @@ export function McpOAuthClientSetup({
           <NativeActionButton
             disabled={saveAndSignIn.pending}
             fill={false}
-            label={t`Cancel`}
+            label={card && server.accountOfId ? t`Close` : t`Cancel`}
             onPress={onCancel}
             prominence="secondary"
           />

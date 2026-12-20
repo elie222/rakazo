@@ -11,7 +11,11 @@ import {
   updateScheduleFromTool,
 } from "@rakazo/adapters";
 import type { Actor } from "@rakazo/contracts";
-import { callRequestClientNonce, messageBlockForArtifact } from "@rakazo/core";
+import {
+  callRequestClientNonce,
+  messageBlockForArtifact,
+  routineSkillSnapshot,
+} from "@rakazo/core";
 import type { PrismaClient } from "@rakazo/db";
 import {
   asSystem,
@@ -402,14 +406,30 @@ describe.skipIf(!enabled)("private chats per member (API, PostgreSQL)", () => {
         userId: alice,
         threadId: sharedThreadId,
         name: "Older",
-        prompt: "Check in",
+        prompt: "Run morning check",
         crons: [],
+      },
+    });
+    const skill = await system.taughtSkill.create({
+      data: {
+        spaceId,
+        botId,
+        userId: alice,
+        memberUserId: alice,
+        name: "morning check",
+        goal: "Review updates",
+        status: "saved",
+        playbook: { steps: ["Review the overnight report."] },
       },
     });
     await setMode(alice, "private");
     try {
       const { runId } = await as(alice).routines.testRun({ routineId: routine.id });
-      const run = await system.run.findUniqueOrThrow({ where: { id: runId } });
+      const run = await system.run.findUniqueOrThrow({
+        where: { id: runId },
+        include: { task: true },
+      });
+      expect(run.task.prompt).toContain("Review the overnight report.");
       expect(run.threadId).toBe(await chatOf(alice));
       expect(run.threadId).not.toBe(sharedThreadId);
     } finally {
@@ -417,6 +437,7 @@ describe.skipIf(!enabled)("private chats per member (API, PostgreSQL)", () => {
         where: { routineId: routine.id },
         data: { status: "cancelled" },
       });
+      await system.taughtSkill.delete({ where: { id: skill.id } });
       await setMode(alice, "shared");
       await system.routine.delete({ where: { id: routine.id } });
     }
@@ -439,7 +460,13 @@ describe.skipIf(!enabled)("private chats per member (API, PostgreSQL)", () => {
       await expect(
         runAsTenant(actor(bob), () =>
           db.$transaction((tx) =>
-            createRoutineTestRun(tx, actor(bob), target, "Mine only", undefined),
+            createRoutineTestRun(
+              tx,
+              actor(bob),
+              target,
+              routineSkillSnapshot("Mine only", []),
+              undefined,
+            ),
           ),
         ),
       ).rejects.toBeInstanceOf(ChatMovedError);

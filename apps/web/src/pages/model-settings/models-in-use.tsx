@@ -1,10 +1,16 @@
 import { Trans, useLingui } from "@lingui/react/macro";
 import type { ListedBot, Routine, SettingsScope, ThinkingLevel } from "@rakazo/contracts";
-import { backupChoiceKey, ROUTINE_MENTION_BATCH_MAX } from "@rakazo/contracts";
 import {
+  backupChoiceKey,
+  connectedModelLabel,
+  OPENAI_COMPATIBLE_PROVIDER_ID,
+  ROUTINE_MENTION_BATCH_MAX,
+} from "@rakazo/contracts";
+import {
+  botModelSelection,
   catalogEntryFor,
   connectedModelChoices,
-  credentialForModel,
+  connectionForModelChoice,
   modelThinkingLevels,
 } from "@rakazo/core";
 import { localizeModelEntry } from "@rakazo/i18n/model-provider";
@@ -22,8 +28,8 @@ import {
   DropdownMenuTrigger,
   Spinner,
 } from "@rakazo/ui-web";
-import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { MoreHorizontal, RefreshCw } from "lucide-react";
+import { useQuery } from "@tanstack/react-query";
+import { MoreHorizontal } from "lucide-react";
 import { useState } from "react";
 import { Notice } from "../../components/Notice";
 import { SettingsGroup } from "../../components/settings/SettingsRows";
@@ -57,7 +63,7 @@ export function ModelsInUse(props: Props) {
       onOpenChange={setOpen}
       summary={
         <span className="text-body text-muted-foreground">
-          <Trans>Configured models</Trans>
+          <Trans>Bot models</Trans>
         </span>
       }
       contentClassName="pt-3"
@@ -69,7 +75,6 @@ export function ModelsInUse(props: Props) {
 
 function ModelsInUseList({ userId, spaceId, scope, ...rest }: Props) {
   const { t } = useLingui();
-  const cache = useQueryClient();
   const spacesQuery = useQuery({
     ...spaceQueries(userId, spaceId).spaces.list.queryOptions({ input: {} }),
     enabled: scope === "account",
@@ -81,32 +86,6 @@ function ModelsInUseList({ userId, spaceId, scope, ...rest }: Props) {
       : [{ id: spaceId, name: "" }];
   return (
     <div>
-      <div className="mb-3 flex justify-end">
-        <Button
-          variant="ghost"
-          size="xs"
-          className="text-muted-foreground"
-          onClick={() => {
-            for (const space of spaces ?? []) {
-              const q = spaceQueries(userId, space.id);
-              for (const queryKey of [
-                q.bots.list.key(),
-                q.me.key(),
-                q.models.role.key({ input: { role: "main" } }),
-                q.models.credentials.key(),
-                q.models.list.key(),
-                q.routines.listForMentions.key(),
-                q.spacePolicy.get.key(),
-              ])
-                void cache.refetchQueries({ queryKey, type: "active" });
-            }
-            if (scope === "account") void spacesQuery.refetch();
-          }}
-        >
-          <RefreshCw aria-hidden />
-          <Trans>Refresh</Trans>
-        </Button>
-      </div>
       {spacesQuery.error ? (
         <Notice tone="error">{errorText(spacesQuery.error, t`Could not load Spaces`)}</Notice>
       ) : !spaces ? (
@@ -190,15 +169,24 @@ function SpaceModels({
   );
   const credentials = credentialsQuery.data ?? [];
   const catalog = (catalogQuery.data ?? []).map(localizeModelEntry);
-  const label = (model: Model) =>
-    catalogEntryFor(catalog, model.provider, model.modelId)?.label ?? t`Saved model`;
+  // A shared bot can be pinned to another member's connection. Show the viewer's route.
+  const servingConnection = (model: Model) =>
+    connectionForModelChoice(credentials, model) ??
+    connectionForModelChoice(credentials, { provider: model.provider, modelId: model.modelId });
+  const label = (model: Model, sharedDefault = false) => {
+    const entry = catalogEntryFor(catalog, model.provider, model.modelId);
+    return model.provider === OPENAI_COMPATIBLE_PROVIDER_ID
+      ? connectedModelLabel(
+          sharedDefault ? undefined : servingConnection(model),
+          model.modelId,
+          entry,
+        )
+      : (entry?.label ?? t`Saved model`);
+  };
   // Bots can run on one connection of a provider that has several; routines run on the provider's.
-  const optionsFor = (target: "bot" | "routine"): RoleModelOption[] =>
-    connectedModelChoices(
-      credentials,
-      catalog,
-      target === "bot" ? { byConnection: true } : { connectedOnly: true },
-    ).map((choice) => ({
+  const botChoices = connectedModelChoices(credentials, catalog, { byConnection: true });
+  const optionsFor = (choices: typeof botChoices): RoleModelOption[] =>
+    choices.map((choice) => ({
       ...(catalogEntryFor(catalog, choice.provider, choice.modelId) ?? { billing: "" }),
       provider: choice.provider,
       id: choice.modelId,
@@ -206,15 +194,32 @@ function SpaceModels({
       providerName: choice.providerLabel ?? providerLabel(choice.provider),
       ...(choice.credentialId ? { credentialId: choice.credentialId } : {}),
     }));
-  const botOptions = optionsFor("bot");
-  const routineOptions = optionsFor("routine");
+  const botOptions = optionsFor(botChoices);
+  const routineChoices = connectedModelChoices(credentials, catalog, { connectedOnly: true });
+  const routineKeys = new Set(routineChoices.map(backupChoiceKey));
+  const routineOptions = optionsFor(routineChoices);
+  function withSavedPin(
+    options: RoleModelOption[],
+    current: Model,
+    name: string,
+  ): RoleModelOption[] {
+    return [
+      {
+        provider: current.provider,
+        id: current.modelId,
+        credentialId: current.credentialId,
+        label: t`Saved model`,
+        providerName: name,
+        billing: "",
+      },
+      ...options,
+    ];
+  }
   const levelsFor = (model: Model, inherited = false) =>
     modelThinkingLevels(
-      model.credentialId
+      inherited
         ? credentials.find((credential) => credential.id === model.credentialId)
-        : inherited
-          ? undefined
-          : credentialForModel(credentials, model.provider, model.modelId),
+        : servingConnection(model),
       catalogEntryFor(catalog, model.provider, model.modelId),
       model.modelId,
     ).filter((level) => level !== "off");
@@ -229,7 +234,9 @@ function SpaceModels({
           ...(me.defaultCredentialId ? { credentialId: me.defaultCredentialId } : {}),
         }
       : null;
-  const lockedLabel = locked ? label({ provider: locked.provider, modelId: locked.modelId }) : null;
+  const lockedLabel = locked
+    ? (catalogEntryFor(catalog, locked.provider, locked.modelId)?.label ?? t`Saved model`)
+    : null;
 
   const primary = role.data?.primary;
   const mainThinking =
@@ -282,7 +289,17 @@ function SpaceModels({
           const own = ownModel(bot);
           const botModel = own ?? mainModel;
           const botThinking = displayedThinking(own, bot.thinkingLevel);
-          const botModelLabel = botModel ? label(botModel) : t`No model`;
+          // Keep missing pins selected so Enter cannot silently switch to the main model.
+          const current = botModelSelection(botChoices, credentials, own);
+          const savedPin =
+            current?.provider === OPENAI_COMPATIBLE_PROVIDER_ID &&
+            !botChoices.some(
+              (choice) =>
+                choice.credentialId === current.credentialId && choice.modelId === current.modelId,
+            );
+          const botModelLabel = botModel
+            ? label(botModel, !own && me.defaultCredentialId === null)
+            : t`No model`;
           return (
             <SettingsGroup key={bot.id} as="ul" data-testid={`models-in-use-bot-${bot.id}`}>
               <UsageRow
@@ -291,8 +308,8 @@ function SpaceModels({
                 modelLabel={botModelLabel}
                 source={own ? undefined : t`Follows main model`}
                 followLabel={t`Follow main model`}
-                options={botOptions}
-                current={own}
+                options={savedPin ? withSavedPin(botOptions, current, botModelLabel) : botOptions}
+                current={current}
                 thinking={bot.thinkingLevel}
                 displayedThinking={botThinking}
                 levels={botModel && !locked ? levelsFor(botModel, !own) : []}
@@ -300,15 +317,20 @@ function SpaceModels({
               />
               {(routinesByBot.get(bot.id) ?? []).map((routine: Routine) => {
                 const routineOwn = ownModel(routine);
+                const routineLabel = routineOwn ? label(routineOwn) : botModelLabel;
                 return (
                   <UsageRow
                     key={routine.id}
                     name={routine.name}
                     lockedLabel={lockedLabel}
-                    modelLabel={routineOwn ? label(routineOwn) : botModelLabel}
+                    modelLabel={routineLabel}
                     source={routineOwn ? undefined : t`Follows bot`}
                     followLabel={t`Follow bot`}
-                    options={routineOptions}
+                    options={
+                      routineOwn && !routineKeys.has(backupChoiceKey(routineOwn))
+                        ? withSavedPin(routineOptions, routineOwn, routineLabel)
+                        : routineOptions
+                    }
                     current={routineOwn}
                     thinking={routine.thinkingLevel}
                     displayedThinking={

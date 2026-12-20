@@ -6,6 +6,7 @@ import type {
 import { teamChatEngageJob } from "@rakazo/adapter-kit";
 import type { TeamChat, TranscriptFiles } from "@rakazo/adapters";
 import {
+  mentionEditFileKey,
   TEAM_CHAT_ENGAGE_BACKUP_MS,
   TEAM_CHAT_ROUTING_MS,
   teamChatAttachmentNonce,
@@ -25,6 +26,19 @@ import {
   VOICE_TRANSCRIBE_BUDGET_MS,
 } from "./inbound-attachments.js";
 import type { MessagingReceipts } from "./messaging-receipts.js";
+
+function messageFields(externalConversationId: string, message: TeamChatInboundMessage) {
+  return {
+    externalConversationId,
+    providerEventId: message.eventId,
+    kind: message.kind,
+    senderId: message.senderId,
+    senderName: message.senderName,
+    senderIsBot: message.senderIsBot ?? false,
+    content: message.content,
+    replyThreadId: message.replyThreadId,
+  };
+}
 
 export interface TeamChatBridgeDeps {
   prisma: PrismaClient;
@@ -112,7 +126,7 @@ export class TeamChatBridge {
       : message.kind === "ambient"
         ? "observed"
         : "received";
-    const recorded = await this.record(conversation, message, status);
+    const { recorded, editFiles, accepted } = await this.record(conversation, message, status);
     if (message.kind !== "ambient") {
       const externalMessageId = recorded.id;
       this.deps.acknowledge?.(message.conversationId, message.eventId, () =>
@@ -126,11 +140,17 @@ export class TeamChatBridge {
       threadId: conversation.thread.id,
       externalMessageId: recorded.id,
     };
+    // Only the delivery that promoted the message may route the edited text.
+    if (
+      recorded.kind !== message.kind ||
+      (!accepted && (message.editId || mentionEditFileKey(recorded)))
+    )
+      return { ...target, deferred: false };
     const live = { ...recorded, externalConversation: conversation };
     // A voice note mirrored without its words, by thread history or a backup job, still needs them.
     const needsWords = recorded.voiceTranscripts === null && this.hearsVoice(message);
-    let files: TranscriptFiles | undefined;
-    if (!recorded.threadMessageId || needsWords) {
+    let files = editFiles;
+    if (!files && (!recorded.threadMessageId || needsWords)) {
       try {
         files = await withLease(
           this.deps.prisma,
@@ -226,9 +246,15 @@ export class TeamChatBridge {
     );
     const files = { artifacts, unavailable: kept.unavailable };
     // Kept even when empty, so a later redelivery does not transcribe it again.
-    await updateUnderLease(this.deps.prisma, lease, live.id, {
-      voiceTranscripts: voiceTranscriptsFor(files),
-    });
+    await updateUnderLease(
+      this.deps.prisma,
+      lease,
+      live.id,
+      {
+        voiceTranscripts: voiceTranscriptsFor(files),
+      },
+      live.kind,
+    );
     live.voiceTranscripts = voiceTranscriptsFor(files);
     return files;
   }
@@ -275,44 +301,78 @@ export class TeamChatBridge {
 
   /**
    * Records a live message and its backup job together. A redelivered message keeps its row; a
-   * message an earlier thread backfill recorded as history becomes live.
+   * message an earlier thread backfill recorded as history becomes live, and an unanswered
+   * ambient message that an edit makes mention the bot becomes that mention.
    */
   private async record(
-    conversation: { id: string },
+    conversation: { id: string; spaceId: string; userId: string; botId: string },
     message: TeamChatInboundMessage,
     status: "received" | "observed" | "deferred",
   ) {
-    const write = () =>
-      this.deps.prisma.$transaction(async (tx) => {
-        const key = {
+    const write = async () => {
+      const existing = await this.deps.prisma.externalMessage.findUnique({
+        where: {
           externalConversationId_providerEventId: {
             externalConversationId: conversation.id,
             providerEventId: message.eventId,
           },
+        },
+      });
+      const history = existing?.engagementReason === "thread_history";
+      const unanswered = {
+        kind: "ambient",
+        status: { in: ["observed", "ignored", "deferred"] },
+        engagementReason: null,
+      };
+      if (
+        existing &&
+        !history &&
+        !(
+          message.editId &&
+          existing.kind === "ambient" &&
+          unanswered.status.in.includes(existing.status) &&
+          existing.engagementReason === null
+        )
+      )
+        return { recorded: existing, accepted: false, editFiles: undefined };
+
+      // Concurrent edits may both store files before one claims the row. Commit only
+      // the winning file key with its text, so recovery cannot pick up another edit's files.
+      const editKey =
+        existing && message.editId ? `mention_edit:${existing.id}:${message.editId}` : null;
+      const editFiles = editKey
+        ? await this.storeFiles(editKey, conversation, message.attachments ?? [], {
+            transcribe: true,
+          })
+        : undefined;
+      return this.deps.prisma.$transaction(async (tx) => {
+        const live = {
+          kind: message.kind,
+          status,
+          content: message.content,
+          judgedAt: null,
+          engagementReason: editKey,
+          ...(editFiles ? { voiceTranscripts: voiceTranscriptsFor(editFiles) } : {}),
         };
-        const existing = await tx.externalMessage.findUnique({ where: key });
-        if (existing && existing.engagementReason !== "thread_history") return existing;
+        if (existing) {
+          const claimed = await tx.externalMessage.updateMany({
+            where: {
+              id: existing.id,
+              ...(history ? { engagementReason: "thread_history" } : unanswered),
+            },
+            data: live,
+          });
+          if (!claimed.count) return { recorded: existing, accepted: false, editFiles: undefined };
+        }
         const recorded = existing
-          ? await tx.externalMessage.update({
-              where: { id: existing.id },
-              data: { kind: message.kind, status, engagementReason: null, judgedAt: null },
-            })
+          ? { ...existing, ...live }
           : await tx.externalMessage.create({
-              data: {
-                externalConversationId: conversation.id,
-                providerEventId: message.eventId,
-                kind: message.kind,
-                senderId: message.senderId,
-                senderName: message.senderName,
-                senderIsBot: message.senderIsBot ?? false,
-                content: message.content,
-                replyThreadId: message.replyThreadId,
-                status,
-              },
+              data: { ...messageFields(conversation.id, message), status },
             });
         await this.scheduleIn(tx, recorded.id, conversation.id, status, message);
-        return recorded;
+        return { recorded, accepted: true, editFiles };
       });
+    };
     // Two deliveries of one event can both miss the row; the second then finds the first's.
     return write().catch((error: unknown) => {
       if (isUniqueViolation(error)) return write();
@@ -455,30 +515,28 @@ export class TeamChatBridge {
     if (!first) return;
     const conversation = await this.upsertConversation(first);
     const fileLimits = newestFirstFileLimits(messages, ATTACHMENT_MAX_COUNT);
+    // A concurrent live delivery wins its row. Read the whole batch back in one query, then
+    // mirror it in provider order, including any earlier attempt that stopped before mirroring.
+    await this.deps.prisma.externalMessage.createMany({
+      skipDuplicates: true,
+      data: messages.map((message) => ({
+        ...messageFields(conversation.id, message),
+        status: "ignored",
+        engagementReason: "thread_history",
+        judgedAt: new Date(),
+      })),
+    });
+    const rows = await this.deps.prisma.externalMessage.findMany({
+      where: {
+        externalConversationId: conversation.id,
+        providerEventId: { in: messages.map((message) => message.eventId) },
+      },
+    });
+    const byEvent = new Map(rows.map((row) => [row.providerEventId, row]));
     for (const [index, message] of messages.entries()) {
-      const recorded = await this.deps.prisma.externalMessage.upsert({
-        where: {
-          externalConversationId_providerEventId: {
-            externalConversationId: conversation.id,
-            providerEventId: message.eventId,
-          },
-        },
-        create: {
-          externalConversationId: conversation.id,
-          providerEventId: message.eventId,
-          kind: message.kind,
-          senderId: message.senderId,
-          senderName: message.senderName,
-          senderIsBot: message.senderIsBot ?? false,
-          content: message.content,
-          replyThreadId: message.replyThreadId,
-          status: "ignored",
-          engagementReason: "thread_history",
-          judgedAt: new Date(),
-        },
-        update: {},
-      });
-      if (recorded.threadMessageId) continue;
+      const recorded = byEvent.get(message.eventId);
+      if (!recorded || recorded.threadMessageId) continue;
+      byEvent.delete(message.eventId);
       const files = await this.storeFiles(recorded.id, conversation, message.attachments ?? [], {
         limit: fileLimits[index],
         downloadDeadline,

@@ -3,16 +3,53 @@ import {
   ACTIVE_RUN_STATUSES,
   BACKGROUND_HELPER_TRIGGER,
   BACKGROUND_RUN_TRIGGERS,
+  groupRunHeadline,
   projectMessages,
   runFailureError,
 } from "@rakazo/core";
-import type { Prisma, PrismaClient } from "@rakazo/db";
-import { botRunStatuses, isPrivateBot, memberComputerScopeKey, spaceIsShared } from "@rakazo/db";
+import type { PrismaClient } from "@rakazo/db";
+import {
+  botRunStatuses,
+  isPrivateBot,
+  memberComputerScopeKey,
+  Prisma,
+  spaceIsShared,
+} from "@rakazo/db";
 import { resolveComputerWork, toComputerStatus } from "../computers/computer-status.js";
 import { THREAD_INITIAL_PAGE_SIZE } from "../routes/shared.js";
 import { loadMessagePage } from "./thread-message-pages.js";
 import { findRetryableReplySource } from "./thread-retry.js";
 import type { ThreadTarget } from "./thread-target.js";
+
+// Generic plans can use runs_thread_terminal_idx only with literal trigger exclusions.
+// Extending the catalog requires a corresponding SQL literal and an index migration.
+const hiddenTriggers = ["bot_message", ...BACKGROUND_RUN_TRIGGERS] as const;
+const triggerLiterals = {
+  bot_message: Prisma.sql`'bot_message'`,
+  tickets: Prisma.sql`'tickets'`,
+} satisfies Record<(typeof hiddenTriggers)[number], Prisma.Sql>;
+const hiddenTriggerSql = Prisma.join(hiddenTriggers.map((trigger) => triggerLiterals[trigger]));
+
+function loadLiveEvents(tx: Prisma.TransactionClient, threadId: string, runs: { id: string }[]) {
+  if (!runs.length) return [];
+  return tx.event.findMany({
+    where: {
+      threadId,
+      runId: { in: runs.map((run) => run.id) },
+      type: {
+        in: [
+          "thread.progress",
+          "thread.subagent",
+          "run.started",
+          "run.waiting_input",
+          "computer.takeover.requested",
+          "agent.tool.called",
+        ],
+      },
+    },
+    orderBy: { seq: "asc" },
+  });
+}
 
 export async function threadSnapshot(
   deps: { prisma: PrismaClient },
@@ -106,31 +143,15 @@ export async function threadSnapshot(
           pickPrimaryPrivateActiveRun(activeRuns) ??
           (newestTerminal?.status === "failed" ? newestTerminal : null);
         const liveRuns = activeRuns.filter((run) => run.trigger !== "bot_message");
-        const liveEvents =
-          liveRuns.length > 0
-            ? await tx.event.findMany({
-                where: {
-                  threadId: target.threadId,
-                  runId: { in: liveRuns.map((run) => run.id) },
-                  type: {
-                    in: [
-                      "thread.progress",
-                      "thread.subagent",
-                      "run.waiting_input",
-                      "computer.takeover.requested",
-                      "agent.tool.called",
-                      "agent.tool.completed",
-                    ],
-                  },
-                },
-                orderBy: { seq: "asc" },
-              })
-            : [];
+        const [liveEvents, helperQuestionRuns] = await Promise.all([
+          loadLiveEvents(tx, target.threadId, liveRuns),
+          loadPendingToolQuestionHelperRuns(tx, target.threadId, messagePage.messages, activeRuns),
+        ]);
         return {
           messagePage,
           last,
           run: currentRun ? await mapRunWithRetryEligibility(tx, currentRun, viewerId) : null,
-          activeRuns,
+          activeRuns: [...activeRuns, ...helperQuestionRuns],
           liveEvents,
           shared,
           computer,
@@ -154,7 +175,7 @@ export async function threadSnapshot(
   const core = await deps.prisma.$transaction(
     async (tx) => {
       await tx.$queryRaw`SELECT id FROM threads WHERE id = ${target.threadId} FOR SHARE`;
-      const [messagePage, last, activeRuns, recentTerminals, memberStatuses] = await Promise.all([
+      const [messagePage, last, activeRuns, [terminalRun], memberStatuses] = await Promise.all([
         loadMessagePage(tx, target.threadId, undefined, THREAD_INITIAL_PAGE_SIZE),
         tx.event.findFirst({
           where: { threadId: target.threadId },
@@ -179,51 +200,40 @@ export async function threadSnapshot(
             // Waiting peer and ticket asks stay answerable. Busy ticket runs stay off
             // the transcript; only their waiting_input / waiting_takeover states surface.
             OR: [
-              { trigger: { notIn: ["bot_message", ...BACKGROUND_RUN_TRIGGERS] } },
+              { trigger: { notIn: [...hiddenTriggers] } },
               { status: { in: ["waiting_input", "waiting_takeover"] } },
             ],
           },
           orderBy: { createdAt: "desc" },
           include: { routine: { select: { name: true } } },
         }),
-        // Recently updated terminals (completion bumps updatedAt). pickLatestTerminalRun then
-        // ranks by completedAt ?? createdAt so null timestamps cannot revive a stale failure.
-        tx.run.findMany({
-          where: {
-            threadId: target.threadId,
-            trigger: { notIn: ["bot_message", ...BACKGROUND_RUN_TRIGGERS] },
-            status: { in: ["failed", "completed", "cancelled"] },
-          },
-          orderBy: [{ updatedAt: "desc" }, { id: "desc" }],
-          take: 50,
-        }),
+        // A late metadata write must not change which run ended last. Older cancellations
+        // lack a completion timestamp, so rank them by creation time in the same query.
+        tx.$queryRaw<Array<Parameters<typeof mapRunWithRetryEligibility>[1]>>`
+          SELECT id, "userId", "botId", "threadId", "taskId", status, trigger, "routineId",
+                 "modelProvider", "modelId", error, "startedAt", "completedAt", "createdAt", "sourceMessageId"
+          FROM runs
+          WHERE "threadId" = ${target.threadId}
+            AND trigger NOT IN (${hiddenTriggerSql})
+            AND status IN ('failed', 'completed', 'cancelled')
+          ORDER BY COALESCE("completedAt", "createdAt") DESC, "createdAt" DESC, id DESC
+          LIMIT 1`,
         botRunStatuses(tx, target.memberBotIds),
       ]);
-      const liveEvents =
-        activeRuns.length > 0
-          ? await tx.event.findMany({
-              where: {
-                threadId: target.threadId,
-                runId: { in: activeRuns.map((run) => run.id) },
-                type: {
-                  in: [
-                    "thread.progress",
-                    "thread.subagent",
-                    "run.waiting_input",
-                    "computer.takeover.requested",
-                    "agent.tool.called",
-                    "agent.tool.completed",
-                  ],
-                },
-              },
-              orderBy: { seq: "asc" },
-            })
-          : [];
-      const terminalRun = pickLatestTerminalRun(recentTerminals);
+      const [liveEvents, helperQuestionRuns] = await Promise.all([
+        loadLiveEvents(tx, target.threadId, activeRuns),
+        loadPendingToolQuestionHelperRuns(tx, target.threadId, messagePage.messages, activeRuns),
+      ]);
       return {
         messagePage,
         last,
         activeRuns,
+        helperQuestionRuns,
+        latestTerminal: terminalRun && {
+          id: terminalRun.id,
+          createdAt: terminalRun.createdAt.toISOString(),
+          completedAt: terminalRun.completedAt?.toISOString() ?? null,
+        },
         failedRun:
           terminalRun?.status === "failed" &&
           !activeRuns.some((run) => run.retryOfRunId === terminalRun.id)
@@ -239,7 +249,8 @@ export async function threadSnapshot(
     },
     { timeout: 15_000, maxWait: 5_000 },
   );
-  const primaryActiveRun = pickPrimaryActiveRun(core.activeRuns);
+  const primaryActiveRuns = core.activeRuns.map(mapRun);
+  const activeRuns = [...primaryActiveRuns, ...core.helperQuestionRuns.map(mapRun)];
   return {
     groupId: target.groupId,
     groupName: target.groupName,
@@ -251,19 +262,44 @@ export async function threadSnapshot(
     cursor: core.last?.seq ?? -1,
     messages: messagesWithLiveEvents(core.messagePage.messages, core.liveEvents, core.activeRuns),
     olderCursor: core.messagePage.olderCursor,
-    // Match the live reducer: a failed latest terminal stays in run even while siblings are
-    // still active or start late. A newer completed/cancelled terminal clears it.
-    run: core.failedRun ?? (primaryActiveRun ? mapRun(primaryActiveRun) : null),
-    activeRuns: core.activeRuns.map(mapRun),
+    run: groupRunHeadline(primaryActiveRuns, core.failedRun),
+    latestTerminal: core.latestTerminal,
+    activeRuns,
   };
 }
 
-/** Keep waiting asks and takeovers in the group headline ahead of newer busy runs. */
-function pickPrimaryActiveRun<T extends { status: string }>(runs: readonly T[]): T | undefined {
-  return (
-    runs.find((run) => run.status === "waiting_input" || run.status === "waiting_takeover") ??
-    runs[0]
-  );
+/**
+ * Running background helpers that posted a pending tool_question card in this thread. Included in
+ * activeRuns so the card is answerable, without promoting the helper to the thread's primary run.
+ */
+function loadPendingToolQuestionHelperRuns(
+  tx: Prisma.TransactionClient,
+  threadId: string,
+  messages: ThreadSnapshot["messages"],
+  activeRuns: readonly { id: string }[],
+) {
+  const known = new Set(activeRuns.map((run) => run.id));
+  const missingIds = [
+    ...new Set(
+      messages.flatMap((message) =>
+        message.runId &&
+        !known.has(message.runId) &&
+        message.blocks.some((block) => block.kind === "tool_question" && block.status === "pending")
+          ? [message.runId]
+          : [],
+      ),
+    ),
+  ];
+  if (missingIds.length === 0) return Promise.resolve([]);
+  return tx.run.findMany({
+    where: {
+      id: { in: missingIds },
+      trigger: BACKGROUND_HELPER_TRIGGER,
+      status: "running",
+      sourceMessage: { threadId },
+    },
+    include: { routine: { select: { name: true } } },
+  });
 }
 
 /** Private threads prioritize takeover, then live work, while pending cards stay active. */
@@ -276,21 +312,6 @@ function pickPrimaryPrivateActiveRun<T extends { status: string }>(
     runs.find((run) => run.status === "leased") ??
     runs[0]
   );
-}
-
-function pickLatestTerminalRun<T extends { id: string; createdAt: Date; completedAt: Date | null }>(
-  runs: T[],
-): T | null {
-  if (runs.length === 0) return null;
-  return runs.reduce((best, run) => {
-    const bestEnd = (best.completedAt ?? best.createdAt).getTime();
-    const runEnd = (run.completedAt ?? run.createdAt).getTime();
-    if (runEnd !== bestEnd) return runEnd > bestEnd ? run : best;
-    if (run.createdAt.getTime() !== best.createdAt.getTime()) {
-      return run.createdAt > best.createdAt ? run : best;
-    }
-    return run.id > best.id ? run : best;
-  });
 }
 
 function messagesWithLiveEvents(

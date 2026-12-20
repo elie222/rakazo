@@ -7,7 +7,6 @@ import type {
   ThinkingLevelMap,
 } from "@earendil-works/pi-ai";
 import { clampThinkingLevel } from "@earendil-works/pi-ai";
-import { builtinModels } from "@earendil-works/pi-ai/providers/all";
 import type { AgentRunRequest } from "@rakazo/adapter-kit";
 import {
   canonicalPiProviderId,
@@ -18,6 +17,8 @@ import {
 import { DEFAULT_OPENROUTER_MODEL_ID } from "../../models/deployment-model.js";
 import { withDataRetention } from "../../models/endpoints/data-retention.js";
 import { withVertexRouting } from "../../models/endpoints/google-vertex-routing.js";
+import type { turnMedia } from "../../models/endpoints/turn-media.js";
+import { piBuiltinModels } from "./models/pi-builtin-models.js";
 import { PiRuntimeCredentialStore, toOAuthCredential } from "./models/pi-credentials.js";
 import {
   resolveLiveModelSibling,
@@ -46,7 +47,7 @@ import { scopedRuntimeModels } from "./pi-runtime-scope.js";
 let catalogModelsCache: Models | undefined;
 export function createRuntimeModels(): MutableModels {
   return registerOpenAiCompatibleCatalog(
-    registerLocalProvider(applyPiModelCompatibility(builtinModels())),
+    registerLocalProvider(applyPiModelCompatibility(piBuiltinModels())),
   );
 }
 function catalogModels(): Models {
@@ -180,7 +181,7 @@ export function modelsForRequest(
   const store = credentials ?? credentialStoreForRequest(request, provider);
   if (store) {
     return registerOpenAiCompatibleCatalog(
-      registerLocalProvider(applyPiModelCompatibility(builtinModels({ credentials: store }))),
+      registerLocalProvider(applyPiModelCompatibility(piBuiltinModels({ credentials: store }))),
     );
   }
   if (
@@ -189,7 +190,7 @@ export function modelsForRequest(
     request.model.id.trim()
   ) {
     const models = registerOpenAiCompatibleCatalog(
-      registerLocalProvider(applyPiModelCompatibility(builtinModels())),
+      registerLocalProvider(applyPiModelCompatibility(piBuiltinModels())),
     );
     return registerOpenAiCompatibleRuntime(models, {
       modelId: request.model.id,
@@ -226,6 +227,8 @@ export function modelForCompletion(
 }
 
 export interface RuntimeModelTarget {
+  /** Only the selected target and its budget-adjusted retries may send the attachment. */
+  media?: ReturnType<typeof turnMedia>;
   config: AgentRunRequest["model"];
   models: Models;
   model: Model<Api>;
@@ -306,6 +309,10 @@ export function acceptedReasoningEfforts(
     .match(/\w+/g);
   const current = model.thinkingLevelMap ?? {};
   if (!listed) {
+    // An explicit rejection of the field itself leaves only a request without effort.
+    if (/\breasoning_effort`? is not supported with this model\b/i.test(errorMessage ?? "")) {
+      return { minimal: null, low: null, medium: null, high: null, xhigh: null, max: null };
+    }
     // Some gateways refuse an effort without naming the accepted ones ("Unsupported reasoning
     // effort"). The off value is the one a model most often lacks, so off then sends no effort.
     return typeof current.off === "string" && UNSUPPORTED_REASONING_EFFORT.test(errorMessage ?? "")

@@ -88,6 +88,7 @@ vi.mock("../api/api", () => ({
     }
     if (
       [
+        "bots/distribute",
         "bots/setComputer",
         "scratchpad/create",
         "scratchpad/update",
@@ -97,6 +98,17 @@ vi.mock("../api/api", () => ({
       ].includes(procedure)
     )
       return mocks.rpc(procedure, input);
+    if (procedure === "bots/getAccess")
+      return {
+        access: "space",
+        members: [],
+        spaceMembers: [],
+        updatedAt: "revision",
+        organizationSharing: {
+          spaceName: "Support",
+          people: [{ userId: "colleague", name: "Alex", email: "alex@example.com" }],
+        },
+      };
     if (procedure === "bots/get") {
       await mocks.loadBot();
       return {
@@ -398,7 +410,26 @@ describe("bot settings device voice menu", () => {
   };
   const menu = () => container.querySelector('[data-menu="Device voice"]');
 
-  it("hides read aloud and permission switches for a bot on the defaults", async () => {
+  it("adds a colleague only after confirming the Space and email", async () => {
+    mocks.saved = { canManageAccess: true, conversationMode: "private" };
+    await render();
+    const choice = container.querySelector<HTMLButtonElement>(
+      '[data-menu="Organization members"] button[data-state]',
+    );
+    await act(async () => choice!.click());
+    expect(mocks.rpc).not.toHaveBeenCalledWith("bots/distribute", expect.anything());
+    const [title, , actions] = mocks.alert.mock.calls.at(-1)!;
+    expect(title).toContain("alex@example.com");
+    expect(title).toContain("Support");
+    await act(async () => actions[1].onPress());
+    expect(mocks.rpc).toHaveBeenCalledWith("bots/distribute", {
+      botId: "bot-fixture",
+      userId: "colleague",
+      expectedUpdatedAt: "revision",
+    });
+  });
+
+  it("hides retired switches at defaults and lets the user turn off bot management", async () => {
     mocks.crossSpaceCommunication = true;
     mocks.fleetManagement = true;
     await render();
@@ -406,11 +437,30 @@ describe("bot settings device voice menu", () => {
       "Read replies aloud",
       "Daily check-ins on unfinished work",
       "Allow cross-space bot communication",
-      "Manage other bots",
     ])
       expect(container.querySelector(`[aria-label="${label}"]`)).toBeNull();
-    expect(container.textContent).not.toContain("Permissions");
+    expect(container.textContent).toContain("Permissions");
+    const toggle = container.querySelector<HTMLButtonElement>('[aria-label="Manage other bots"]')!;
+    expect(toggle.getAttribute("aria-checked")).toBe("true");
+    await act(async () => toggle.click());
+    expect(mocks.rpc).toHaveBeenCalledExactlyOnceWith("bots/update", {
+      botId: "bot-fixture",
+      fleetManagement: false,
+    });
     expect(menu()).not.toBeNull();
+  });
+
+  it("does not offer Manage other bots until the bot has loaded", async () => {
+    mocks.fleetManagement = false;
+    const pending = deferred();
+    mocks.loadBot.mockReturnValue(pending.promise);
+    await render();
+    expect(container.textContent).not.toContain("Permissions");
+    expect(container.querySelector('[aria-label="Manage other bots"]')).toBeNull();
+    expect(mocks.rpc).not.toHaveBeenCalled();
+    await act(async () => pending.resolve());
+    const toggle = container.querySelector<HTMLButtonElement>('[aria-label="Manage other bots"]')!;
+    expect(toggle.getAttribute("aria-checked")).toBe("false");
   });
 
   it("keeps a turned-off daily check-ins switch so it can be turned back on", async () => {
@@ -653,7 +703,7 @@ describe("bot settings device voice menu", () => {
       )!;
     expect(option("Original").dataset.state).toBe("on");
     expect(mocks.rpc).not.toHaveBeenCalled();
-    await act(async () => option("Rakazo").click());
+    await act(async () => option("Minimal").click());
     mocks.rpc.mockResolvedValueOnce({ avatarSet: "rakazo" });
     await act(async () => headerButton("Save")!.click());
     expect(mocks.rpc).toHaveBeenCalledWith("bots/update", {
@@ -667,7 +717,7 @@ describe("bot settings device voice menu", () => {
     await act(async () =>
       container.querySelector<HTMLButtonElement>('[aria-label="Edit avatar"]')!.click(),
     );
-    expect(option("Rakazo").dataset.state).toBe("on");
+    expect(option("Minimal").dataset.state).toBe("on");
     await act(async () => option("Original").click());
     mocks.rpc.mockResolvedValueOnce({ avatarSet: "organic" });
     await act(async () => headerButton("Save")!.click());

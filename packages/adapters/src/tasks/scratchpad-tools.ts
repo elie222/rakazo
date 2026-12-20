@@ -181,23 +181,6 @@ export async function updateScratchpadItemFromTool(
   return { item: mapScratchpadItem(row) };
 }
 
-export async function completeScratchpadItemFromTool(
-  deps: ScratchpadToolDeps,
-  input: {
-    spaceId: string;
-    botId: string;
-    /** A member's private chat keeps its own notes; null is the bot's shared scratchpad. */
-    memberUserId?: string | null;
-    userId: string;
-    itemId: string;
-  },
-) {
-  return updateScratchpadItemFromTool(deps, {
-    ...input,
-    status: "done",
-  });
-}
-
 export async function removeScratchpadItemFromTool(
   deps: ScratchpadToolDeps,
   input: {

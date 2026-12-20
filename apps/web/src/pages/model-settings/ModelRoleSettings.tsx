@@ -16,6 +16,7 @@ import {
   modelConnectionNames,
   modelRoleChoiceKey,
   modelSupportsRole,
+  roleModelLabel,
 } from "@rakazo/contracts";
 import {
   catalogEntryFor,
@@ -230,11 +231,10 @@ export function ModelRoleSettings({
     ...(entryFor(choice) ?? {
       provider: choice.provider,
       id: choice.modelId,
-      label: choice.label,
       billing: "",
     }),
     creditOfferingId: choice.creditOfferingId,
-    ...(choice.creditOfferingId ? { label: choice.label } : {}),
+    label: choice.label,
     providerName: choice.creditOfferingId ? t`Included` : choice.connectionName,
     ...(choice.credentialId ? { credentialId: choice.credentialId } : {}),
   });
@@ -338,15 +338,13 @@ export function ModelRoleSettings({
       ? t`Included`
       : providerName(deployment)
     : undefined;
-  const usesOfferingLabel = (choice: ModelBackupChoice & { creditOfferingId?: string }) =>
-    Boolean(
-      choice.creditOfferingId ||
-        (choice === deployment && (role === "main" || settings?.deploymentIncluded)),
+  const modelLabel = (choice: ModelRoleChoice) =>
+    roleModelLabel(
+      choice,
+      entryFor(choice),
+      connectionFor(choice),
+      choice === deployment && (role === "main" || !!settings?.deploymentIncluded),
     );
-  const modelLabel = (choice: ModelBackupChoice & { creditOfferingId?: string }) =>
-    (usesOfferingLabel(choice) ? entryFor(choice)?.offeringLabel : undefined) ??
-    entryFor(choice)?.label ??
-    choice.modelId;
   const busy = state.busy || state.stale || !settings;
   // Picks build their change from the settings loaded when they save, so a reload in flight
   // does not lock them; moves and removals use the rows on screen and wait for it.

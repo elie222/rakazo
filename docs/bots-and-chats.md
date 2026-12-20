@@ -49,6 +49,10 @@ the current run.
   send the picture as a file for the bot to work with.
 - Type **@** to mention another bot, a group, a routine or a connected app.
 - Type **/** at the start of a message to use a [skill](./skills.md).
+- Type **/btw** and a question to ask on the side. The bot answers in a
+  **Side chat** panel using the conversation up to that point. Click the private **Side chat**
+  link below the message to reopen it and continue. Each **/btw** starts a separate conversation.
+  Clearing the original conversation removes its side chats.
 - Hover a message to **React**, **Reply**, **Copy**, or **Pin** (up to 20 pinned messages per chat,
   accessible from the chat header). Select text in a reply to quote just that part; you can quote
   several passages in one reply. On an image message, you can skip the image in future model turns
@@ -64,8 +68,9 @@ For shopping questions, bots can show up to ten products in the chat, each with 
 and with prices, ratings, stores and links when available. Products appear as cards that scroll
 sideways, and if a product's photos fail to load, its card shows the store's letter instead. On the
 web, you can flip through up to five photos on each card. The mobile app shows the first photo that
-loads. Photos follow **Load web images automatically**: while it is off, cards show the store's
-letter and a **Show photos** button loads the photos that are waiting.
+loads. By default, your device loads web images directly, so image hosts receive your IP address
+and the requested URL. Turn off **Load web images automatically** to see a store icon or letter
+until you tap **Show photos**.
 
 When something is left open until a known time ("I'll send the contract on Friday"), the bot may
 set itself a follow-up for then. It stays quiet if the item is already done.

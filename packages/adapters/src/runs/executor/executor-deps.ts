@@ -24,6 +24,7 @@ import type {
 } from "@rakazo/adapter-kit";
 import type { IntegrationCatalogResult, LabFeature, McpSourcePreset } from "@rakazo/contracts";
 import type { PrismaClient, RunLease, ThreadEvents } from "@rakazo/db";
+import type { Experiments } from "../../analytics/experiments.js";
 import type {
   CloudAgentConnection,
   UserCloudAgents,
@@ -32,13 +33,14 @@ import type { BrowserEgressRouteIssuer } from "../../computers/browser-egress-ru
 import type { UserDeviceGateway } from "../../computers/host/user-device-protocol.js";
 import type { McpEventClient } from "../../mcp/events/event-client.js";
 import type { RemoteTransportDependencies } from "../../mcp/remote-mcp.js";
+import type { MeetingCalendarService } from "../../meetings/calendar/calendar-service.js";
 import type { MemoryProviderResolver } from "../../memory/memory-provider-factory.js";
 import type { MessagingDelivery } from "../../messaging/messaging-delivery.js";
 import type { PhoneCallService } from "../../phone-calls/phone-call-service.js";
 import type { CodexLiveCatalog } from "../../runtime/pi/models/pi-codex-catalog.js";
 import type { TicketChangeNotifier } from "../../tasks/ticket-changes.js";
-
 export interface ExecutorDeps {
+  meetingCalendar?: Pick<MeetingCalendarService, "sync" | "prepareCalendarCleanup">;
   /** The present moment the agent is told; evals move it to a follow-up's due time. */
   now?: () => Date;
   maxUploadSizeBytes?: number;
@@ -75,6 +77,8 @@ export interface ExecutorDeps {
   billingEnabled?: boolean;
   /** Measures when a run first spends an own-key plan's credit grant. */
   analytics?: ProductAnalytics;
+  /** Which A/B variant a person gets; every test is at its control without it. */
+  experiments?: Pick<Experiments, "variant">;
   deploymentModelKey?: string;
   /** The deployment default model can run; see resolveDeploymentModel. */
   deploymentModelConfigured?: boolean;
@@ -150,5 +154,5 @@ export interface ExecutorDeps {
   /** Tells running attempts their run or computer lease changed; without it they poll as before. */
   realtime?: RealtimeFanout;
   /** Set by withRunLease for one attempt; that run's history writes carry its lease. */
-  runLease?: RunLease & { runId: string };
+  runLease?: RunLease & { runId: string; requestThreadId?: string };
 }

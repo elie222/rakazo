@@ -10,7 +10,6 @@ import {
   productTextLines,
 } from "@rakazo/core";
 import { typeScale } from "@rakazo/ui-tokens";
-import type { DataTag, QueryKey } from "@tanstack/react-query";
 import { Stack, useLocalSearchParams, useRouter } from "expo-router";
 import { useRef } from "react";
 import type { ScrollViewInstance } from "react-native";
@@ -24,24 +23,29 @@ import {
   View,
 } from "react-native";
 import { InlineImageAttachment } from "../components/media/inline-image-attachment";
+import { GlassSurface } from "../components/native/glass-surface";
 import { glassHeaderOptions } from "../components/native/glass-title";
 import { NativeActionButton } from "../components/native/native-action-button";
 import { SheetCloseButton } from "../components/native/sheet-close-button";
 import { errorText } from "../lib/api/user-error";
 import { mobileTokens } from "../lib/appearance/appearance";
 import { openMobileArtifact } from "../lib/artifacts/artifact-open";
+import { useFloatingHeaderInset } from "../lib/layout/floating-header";
 import { useSideInsets } from "../lib/layout/side-insets";
 import { isInlineImageBlock } from "../lib/messages/inline-image";
 import { native, useResolvedAppearance, useThemedStyles } from "../lib/native/native";
+import { HEADER_CONTROL_SIZE, iosAtLeast } from "../lib/native/native-controls";
 import { NewestPageCards, PageCard } from "../lib/pages/page-card";
 import { useChatOnScreen } from "../lib/pages/page-card-detail";
-import { queryClient, rpcQuery } from "../lib/query/query";
+import { queryClient, rpcQuery, taggedQueryKey } from "../lib/query/query";
 import { useScreenQuery } from "../lib/query/screen-query";
 
 /** View-only bot-to-bot exchange, opened from a Messaged / Message from chip in a bot's chat. */
 export default function PeerChat() {
   useChatOnScreen();
   const router = useRouter();
+  const close = () => router.back();
+  const headerInset = useFloatingHeaderInset();
   const sideInsets = useSideInsets();
   const { t } = useLingui();
   const styles = useThemedStyles(createStyles);
@@ -63,11 +67,7 @@ export default function PeerChat() {
   const pageRead = (before?: number) =>
     rpcQuery("threads/messages", { botId, before, includePeerRuns: true });
   const historyRead = {
-    queryKey: [...pageRead().queryKey, "peer", peerBotId] as unknown as DataTag<
-      QueryKey,
-      PeerConversation | null,
-      Error
-    >,
+    queryKey: taggedQueryKey<PeerConversation | null>([...pageRead().queryKey, "peer", peerBotId]),
     queryFn: async ({ signal }: { signal: AbortSignal }) => {
       const messages = await loadPeerHistory({
         signal,
@@ -121,9 +121,21 @@ export default function PeerChat() {
           ...glassHeaderOptions(""),
           headerBackVisible: false,
           headerTitleAlign: "center",
-          headerLeft: () => <SheetCloseButton onPress={() => router.back()} />,
+          // Keep the SwiftUI button in the title row. A standalone bar item moves to the Duo side rail.
+          headerLeft: () =>
+            iosAtLeast(26) ? (
+              <NativeActionButton
+                accessibilityLabel={t`Close`}
+                icon={{ ios: "xmark", android: "close" }}
+                prominence="quiet"
+                style={{ minWidth: 40, minHeight: HEADER_CONTROL_SIZE }}
+                onPress={close}
+              />
+            ) : (
+              <SheetCloseButton onPress={close} />
+            ),
           headerTitle: () => (
-            <View style={styles.pill}>
+            <GlassSurface style={styles.pill} fallbackStyle={styles.pillFallback}>
               <Text numberOfLines={1} style={[styles.name, { color: botTint }]}>
                 {botName}
               </Text>
@@ -131,7 +143,7 @@ export default function PeerChat() {
               <Text numberOfLines={1} style={[styles.name, { color: peerTint }]}>
                 {peerName}
               </Text>
-            </View>
+            </GlassSurface>
           ),
         }}
       />
@@ -145,8 +157,8 @@ export default function PeerChat() {
           userScrolled.current = true;
         }}
         style={styles.screen}
-        contentContainerStyle={styles.content}
-        contentInsetAdjustmentBehavior="automatic"
+        contentContainerStyle={[styles.content, { paddingTop: headerInset + 16 }]}
+        contentInsetAdjustmentBehavior="never"
       >
         {state.kind === "loading" ? (
           <View style={styles.center}>
@@ -267,11 +279,13 @@ function createStyles() {
       flexDirection: "row",
       alignItems: "center",
       gap: 8,
-      borderRadius: 24,
-      backgroundColor: tokens.muted,
       paddingHorizontal: 16,
-      paddingVertical: 8,
+      // Match the native glass around the leading toolbar button.
+      ...(iosAtLeast(26)
+        ? { height: iosAtLeast(27) ? 48 : HEADER_CONTROL_SIZE }
+        : { paddingVertical: 8 }),
     },
+    pillFallback: { borderRadius: 24, backgroundColor: tokens.muted },
     name: { ...typeScale.footnote, fontWeight: "600", flexShrink: 1 },
     screen: { flex: 1, backgroundColor: native.page },
     content: { flexGrow: 1, paddingHorizontal: 16, paddingVertical: 16, gap: 10 },

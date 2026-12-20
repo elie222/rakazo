@@ -183,8 +183,16 @@ objects within the hour, along with any revision an interrupted save left behind
 **The cache.** `DATA_DIR/homes` holds a copy of homes in use. A copy whose revision matches the
 bucket is downloaded again whenever it is missing, so you can remove it. Docker computers work
 directly in their copy until their next save, so only remove the copy of a Docker computer that
-is stopped. Remote computers save straight from their files to the bucket; the worker removes
-their copies after an hour unread. Homes never saved to the bucket keep their only copy.
+is stopped. Remote computers save straight from their files to the bucket. Each API and worker
+cleans its local cache at startup and every ten minutes. The idle cutoff is an hour, or fifteen
+minutes when less than 25% of the disk is free. Homes never saved to the bucket keep their only copy.
+
+If a remote checkpoint wins a race with an import, the server keeps the conflicting import in
+version history before opening the checkpoint or clearing the idle copy. If saving fails, cleanup
+leaves the edit in place for a later attempt. If the rejected import is too large to save,
+the server sets its local copy aside in `DATA_DIR/homes/.recovery-*/<home key>` instead.
+An operator can recover files there until the next cleanup after the same idle cutoff.
+Import staging lives beside the homes so that scratch storage can use a separate volume.
 
 **Saving large homes.** A save streams files through `DATA_DIR/staging` on the data volume,
 so memory use does not grow with file or home size. A computer with more than 5 GiB (the
@@ -202,6 +210,19 @@ number up to `100`, such as `20` or `0.5`; `0`, negative, non-numeric and larger
 API and worker at start. 100 GiB is the most a saved home can be restored from. The file limit
 stays one million. Set it in `.env` for both the API and the worker, then restart them. The
 volume's free space still applies, so keep the data volume larger than the limit.
+
+### Compressed home backups
+
+Deploy a release with the compressed home reader to every API, worker and recovery host
+before setting `HOME_STORAGE_COMPRESSION=zstd`. Leave it unset during a rolling upgrade.
+New object storage saves then compress blocks of up to 2 MiB before encryption, keeping
+incompressible blocks raw. Each save reads the uploaded object back and verifies the
+uncompressed archive digest before publishing it. Budget for that extra download.
+The save limit still applies to the original file bytes. Each revision remains a full copy.
+
+Unset the variable to resume writing the original format. Both formats remain readable.
+Keep reader support while any compressed revision is retained, including older versions
+and copies transferred to another deployment.
 
 ### Moving existing homes
 

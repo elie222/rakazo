@@ -1,6 +1,7 @@
 import { createRouterClient } from "@orpc/server";
 import type { Actor } from "@rakazo/contracts";
 import { IDENTITY_CONFIRMATION_REQUIRED } from "@rakazo/contracts";
+import { deferred } from "@rakazo/core/test-async";
 import type { PrismaClient } from "@rakazo/db";
 import { describe, expect, it, vi } from "vitest";
 import type { RouterDeps } from "../router.js";
@@ -33,8 +34,18 @@ function setup({
     start: "rkz_se",
     createdAt: new Date("2026-11-25T00:00:00Z"),
   }));
+  const held = new Set<string>();
   const deps = {
     prisma: {
+      $queryRaw: async (sql: TemplateStringsArray, key: string) => {
+        if (sql[0]?.includes("DELETE")) {
+          held.delete(key);
+          return [];
+        }
+        if (held.has(key)) return [];
+        held.add(key);
+        return [{ fence: 1n }];
+      },
       apiKey: {
         findMany: vi.fn(async () => []),
         count: vi.fn(async () => existing),
@@ -76,6 +87,29 @@ describe("API key procedures", () => {
       code: IDENTITY_CONFIRMATION_REQUIRED,
     });
     expect(createApiKey).not.toHaveBeenCalled();
+  });
+
+  it("keeps two requests from taking the last slot together", async () => {
+    const { client, createApiKey } = setup({ maxApiKeysPerAccount: 1 });
+    const started = deferred<void>();
+    const finish = deferred<void>();
+    const create = createApiKey.getMockImplementation()!;
+    createApiKey.mockImplementationOnce(async (userId, name) => {
+      started.resolve();
+      await finish.promise;
+      return create(userId, name);
+    });
+    const first = client.apiKeys.create({ name: "first" });
+    await started.promise;
+    try {
+      await expect(client.apiKeys.create({ name: "second" })).rejects.toMatchObject({
+        kind: "CONFLICT",
+      });
+      expect(createApiKey).toHaveBeenCalledTimes(1);
+    } finally {
+      finish.resolve();
+      await first;
+    }
   });
 
   it("stops at the per-account limit", async () => {

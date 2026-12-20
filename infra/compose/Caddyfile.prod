@@ -35,7 +35,10 @@
 		dynamic a api 3100 {
 			refresh 1s
 		}
-		lb_policy least_conn
+		# Live call state belongs to one process, even when the resume URL changes.
+		lb_policy query callId {
+			fallback least_conn
+		}
 		fail_duration 2s
 		import deploy_retry
 		header_up X-Forwarded-For {client_ip}

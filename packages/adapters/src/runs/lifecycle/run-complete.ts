@@ -196,6 +196,9 @@ export async function completeRun(ctx: RunContext) {
     leaseFence: ctx.fence,
     outcome: "completed",
     blocks: visibleBlocks,
+    ...(ctx.state.routineScript && !containsSecret(ctx.state.routineScript, ctx.secrets)
+      ? { routineScript: ctx.state.routineScript }
+      : {}),
     routineItemNotes: ctx.state.routineItemNotes?.filter(
       ({ key }) => !containsSecret(key, ctx.secrets),
     ),
@@ -292,7 +295,7 @@ async function quietPeerUpdateBlocks(
 async function applyScriptedTurns(ctx: RunContext) {
   const { deps, run, runId, bot, thread, context } = ctx;
   for (const turn of isStrategicInitiativeRun(run) ? [] : (ctx.script ?? [])) {
-    for (const file of turn.files ?? []) {
+    for (const file of ctx.computer.available ? (turn.files ?? []) : []) {
       ctx.computer.checkpoint.markDirty();
       await deps.sandbox.writeFile(
         await ctx.computer.get("script"),

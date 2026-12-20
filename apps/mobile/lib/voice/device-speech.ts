@@ -21,6 +21,7 @@ export async function speakOneUtterance(
   voice: string | undefined,
   current: () => boolean,
   paused?: () => boolean,
+  onPlaybackStart?: () => void,
 ): Promise<void> {
   let remaining = text;
   while (remaining && current()) {
@@ -31,7 +32,9 @@ export async function speakOneUtterance(
         ...(voice ? { voice } : {}),
         rate,
         onStart: () => {
-          if (current() && paused?.()) void Speech.pause();
+          if (!current()) return;
+          if (paused?.()) void Speech.pause();
+          else onPlaybackStart?.();
         },
         // Native speech cannot retime an utterance. Continue at the next reported word.
         onBoundary: ({ charIndex }: { charIndex: number }) => {

@@ -6,7 +6,7 @@ import { fetchFresh } from "@rakazo/core/query";
 import { useLocalSearchParams, usePreventRemove, useRouter } from "expo-router";
 import { useEffect, useState } from "react";
 import { Alert, StyleSheet, Text, TextInput } from "react-native";
-import { NativeActionButton } from "../../components/native/native-action-button";
+import { SettingsGroup, SettingsRow } from "../../components/settings/settings-group";
 import { SettingsScreen } from "../../components/settings/settings-screen";
 import { LoadFailure } from "../../components/ui/load-failure";
 import { LoadingIndicator } from "../../components/ui/loading-indicator";
@@ -14,7 +14,7 @@ import { errorText } from "../../lib/api/user-error";
 import { mobileTokens } from "../../lib/appearance/appearance";
 import { native, useThemedStyles } from "../../lib/native/native";
 import { useScreenHeader } from "../../lib/navigation/screen-header";
-import { formRead, queryClient, rpcQuery, useSave } from "../../lib/query/query";
+import { formRead, queryClient, rpcQuery, taggedQueryKey, useSave } from "../../lib/query/query";
 import { useScreenQuery } from "../../lib/query/screen-query";
 
 function errorCode(error: unknown): unknown {
@@ -48,7 +48,10 @@ export default function MemoryNoteScreen() {
   // Each note reads the list afresh: another note's read is not this one as it is now.
   const listRead = {
     ...botList,
-    queryKey: [...botList.queryKey, id] as unknown as typeof botList.queryKey,
+    queryKey: taggedQueryKey<Awaited<ReturnType<typeof botList.queryFn>>>([
+      ...botList.queryKey,
+      id,
+    ]),
   };
   const listQuery = useScreenQuery(listRead, { onForeground: false });
   const { refetch } = listQuery;
@@ -218,13 +221,15 @@ export default function MemoryNoteScreen() {
         </Text>
       ) : null}
       {note && state !== "gone" && !locked && isDeletableMemoryDocument(note.path) ? (
-        <NativeActionButton
-          disabled={busy || closing}
-          fill={false}
-          label={t`Delete`}
-          onPress={confirmDelete}
-          prominence="destructive"
-        />
+        <SettingsGroup>
+          <SettingsRow
+            accessibilityRole="button"
+            destructive
+            disabled={busy || closing}
+            onPress={confirmDelete}
+            title={t`Delete`}
+          />
+        </SettingsGroup>
       ) : null}
     </SettingsScreen>
   );

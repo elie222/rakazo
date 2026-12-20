@@ -38,6 +38,7 @@ import { WindowChrome } from "../../../components/WindowChrome";
 import { desktopBridge } from "../../../lib/platform/desktop";
 import { useSave } from "../../../lib/query/query";
 import { EmailBodyFrame } from "./EmailBodyFrame";
+import { parseRecipientInput } from "./recipient-input";
 
 export function formatMailTimestamp(iso: string): string {
   const date = new Date(iso);
@@ -56,19 +57,6 @@ export function formatMailTimestamp(iso: string): string {
     day: "numeric",
     ...(sameYear ? {} : { year: "numeric" }),
   });
-}
-
-/** Takes the address out of a pasted `Name <address>`; the server accepts bare addresses only. */
-function parseRecipientInput(raw: string): string[] {
-  return raw
-    .replace(/"[^"]*"/g, "")
-    .split(/[,;]/)
-    .flatMap((entry) => {
-      const named = [...entry.matchAll(/<([^<>]*)>/g)].map((match) => match[1]!);
-      return named.length > 0 ? named : entry.split(/\s+/);
-    })
-    .map((entry) => entry.trim())
-    .filter(Boolean);
 }
 
 export function ThreadViewer({
@@ -383,7 +371,7 @@ export function ComposeMailDialog({
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="max-h-[calc(100%-2rem)] overflow-y-auto sm:max-w-[600px]">
+      <DialogContent className="max-h-[calc(100%-2rem)] overflow-y-auto pointer-fine:max-h-[calc(100%-5rem)] sm:max-w-[600px]">
         <DialogHeader>
           <DialogTitle>
             <Trans>New email</Trans>

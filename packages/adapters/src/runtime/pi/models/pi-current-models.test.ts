@@ -37,6 +37,48 @@ describe("current model compatibility", () => {
     });
   });
 
+  it.each([
+    [
+      "mistral-5-nano",
+      "Mistral 5 Nano",
+      { input: 0.105, output: 0.3, cacheRead: 0.0125, cacheWrite: 0 },
+    ],
+    [
+      "mistral-5-flash",
+      "Mistral 5 Flash",
+      { input: 0.21, output: 0.6, cacheRead: 0.025, cacheWrite: 0 },
+    ],
+  ] as const)("offers %s through mistral ahead of Pi's catalog", (id, name, cost) => {
+    const provider = "mistral";
+    const entries = listPiCatalog().filter(
+      (entry) => entry.provider === provider && entry.id === id,
+    );
+    expect(entries).toHaveLength(1);
+    expect(entries[0]).toMatchObject({
+      label: name,
+      images: true,
+      reasoning: true,
+      thinkingLevels: ["low", "high", "max"],
+      contextWindow: 1_048_576,
+      maxTokens: 256_000,
+      recommended: false,
+    });
+    const model = modelsForRequest({ model: { provider, id } }, provider).getModel(provider, id);
+    expect(model).toMatchObject({
+      id,
+      name,
+      api: "mistral-conversations",
+      provider,
+      baseUrl: "https://api.mistral.ai",
+      reasoning: true,
+      contextWindow: 1_048_576,
+      maxTokens: 256_000,
+      cost,
+    });
+    expect(model?.input).toContain("image");
+    expect(getSupportedThinkingLevels(model!)).toEqual(["low", "high", "max"]);
+  });
+
   it("disables strict tools for Bedrock Haiku in India", () => {
     const provider = "amazon-bedrock";
     const id = "in.anthropic.claude-haiku-4-5-20251001-v1:0";

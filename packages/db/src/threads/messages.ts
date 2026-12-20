@@ -123,6 +123,7 @@ export async function loadRunHistoryMessages(
      * Skip selecting and decrypting `toolHistory` (and its run-owner lookup) when the caller
      * already knows this run will not replay earlier tool calls. Defaults to `true`.
      */
+    throughSeq?: number;
     includeToolHistory?: boolean;
   },
 ) {
@@ -147,6 +148,7 @@ export async function loadRunHistoryMessages(
     : undefined;
   const recentLimit = limit > 0 ? limit + (routine?.ownerMessages ?? 0) : 0;
   const recentWhere = {
+    ...(options?.throughSeq === undefined ? {} : { seq: { lte: options.throughSeq } }),
     threadId: run.threadId,
     ...(readableIds ? { id: { in: readableIds } } : {}),
     ...(groupTurn
@@ -513,16 +515,7 @@ export async function assertRunCanWriteHistory(
   tx: Prisma.TransactionClient,
   runId?: string,
   options?: { allowCancelled?: boolean; lease?: RunLease },
-): Promise<
-  | {
-      status: string;
-      startedAt: Date | null;
-      firstResponseAt: Date | null;
-      userId: string;
-      leaseOwner: string | null;
-    }
-  | undefined
-> {
+) {
   if (!runId) return;
   const lease = options?.lease;
   if (lease) await tx.$queryRaw`SELECT id FROM runs WHERE id = ${runId} FOR SHARE`;
@@ -535,6 +528,10 @@ export async function assertRunCanWriteHistory(
       userId: true,
       leaseOwner: true,
       leaseFence: true,
+      trigger: true,
+      routineId: true,
+      createdAt: true,
+      completedAt: true,
     },
   });
   if (!run || (run.status === "cancelled" && !options?.allowCancelled)) {
@@ -555,16 +552,10 @@ export async function assertRunCanWriteHistory(
  * The event must name its run (clients key off it) and the row must already be
  * cancelled, so it can never announce a cancellation nothing committed.
  */
-export async function assertRunIsCancelled(
-  tx: Prisma.TransactionClient,
-  runId?: string,
-): Promise<void> {
-  if (!runId) throw new RunHistoryWriteError();
-  const run = await tx.run.findUnique({
-    where: { id: runId },
-    select: { status: true },
-  });
+export async function assertRunIsCancelled(tx: Prisma.TransactionClient, runId?: string) {
+  const run = await assertRunCanWriteHistory(tx, runId, { allowCancelled: true });
   if (run?.status !== "cancelled") {
     throw new RunHistoryWriteError();
   }
+  return run;
 }

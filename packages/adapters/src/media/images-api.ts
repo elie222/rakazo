@@ -9,6 +9,7 @@ import { fetchSafeWebBytes, readBodyCapped } from "../web/web-ssrf.js";
 import { detectImageMimeType } from "./image-mime-type.js";
 import {
   GENERATED_IMAGE_MIME_TYPES,
+  mediaHttpError,
   mediaPromptSchema,
   validateGeneratedMedia,
 } from "./media-generation-provider.js";
@@ -65,16 +66,6 @@ export const isMediaModelId = (model: string) => MODEL_ID_PATTERN.test(model);
 
 export function checkMediaModelId(model: string) {
   if (!isMediaModelId(model)) throw new Error("Invalid media model id");
-}
-
-export function mediaHttpError(status: number): MediaGenerationError {
-  return new MediaGenerationError(
-    status === 429
-      ? "rate_limit"
-      : [401, 403].includes(status)
-        ? "authentication"
-        : "provider_failure",
-  );
 }
 
 /**
@@ -178,6 +169,22 @@ async function download(
       error instanceof ResponseTooLargeError ? "output_limit" : "provider_failure",
     );
   }
+}
+
+/** Decodes a base64 image string, checks its bytes and format, and validates attachment limits. */
+export function decodeGeneratedImage(raw: string, costMicros?: number): GeneratedMedia {
+  const bytes = decodeImage(raw);
+  // The format is read from the bytes: servers differ in what they return and how they label it.
+  const mimeType = detectImageMimeType(bytes);
+  if (!mimeType || !GENERATED_IMAGE_MIME_TYPES.has(mimeType))
+    throw new MediaGenerationError("provider_failure");
+  const output = {
+    bytes,
+    mimeType,
+    ...(costMicros === undefined ? {} : { costMicros }),
+  } as GeneratedMedia;
+  validateGeneratedMedia(output, "image");
+  return output;
 }
 
 function decodeImage(raw: string): Uint8Array {

@@ -1,5 +1,5 @@
 import type { OnboardingChecklist, SpaceChangeKind } from "@rakazo/contracts";
-import { CAPABILITY_READ_PATHS } from "@rakazo/contracts";
+import { affectsAvatarGeneration, CAPABILITY_READ_PATHS } from "@rakazo/contracts";
 import { refreshQueriesAfterInFlight, refreshQueriesAfterSignal } from "@rakazo/core";
 import type { QueryFilters } from "@tanstack/react-query";
 import { queryClient } from "./query";
@@ -12,7 +12,10 @@ type Procedure = {
 }[keyof RpcClient & string];
 
 const READS: Record<ReadChangeKind, readonly Procedure[]> = {
-  browserRouting: [["bots", "browserEgress"]],
+  browserRouting: [
+    ["bots", "browserEgress"],
+    ["spaceSettings", "browser"],
+  ],
   deploymentModel: [],
   botTemplates: [
     ["bots", "templates"],
@@ -20,6 +23,7 @@ const READS: Record<ReadChangeKind, readonly Procedure[]> = {
     ["bots", "templateShares"],
   ],
   capabilities: [],
+  integrationInventory: [["organizations", "integrations"]],
   integrations: [
     ["connections", "catalog"],
     ["connections", "list"],
@@ -55,6 +59,7 @@ const READS: Record<ReadChangeKind, readonly Procedure[]> = {
   ],
   routines: [
     ["routines", "list"],
+    ["routines", "listForMentions"],
     ["calendar", "range"],
   ],
   nativeCalendar: [],
@@ -70,12 +75,14 @@ const READS: Record<ReadChangeKind, readonly Procedure[]> = {
   ],
   artifacts: [["artifacts", "listSpace"]],
   messagePins: [["threads", "pins"]],
+  cart: [["threads", "cart"]],
   board: [
     ["tickets", "list"],
     ["tickets", "comments"],
   ],
   vault: [["vault", "list"]],
   pages: [
+    ["pages", "chatPins"],
     ["pages", "get"],
     ["pages", "list"],
     ["pins", "list"],
@@ -143,6 +150,14 @@ const hasScopeInput = (options: unknown) => {
   return Boolean(input && typeof input === "object" && "scope" in input && input.scope);
 };
 
+export function refreshSpaceMembers() {
+  const filters: QueryFilters = {
+    predicate: ({ queryKey: [path] }) =>
+      Array.isArray(path) && path.slice(-3).join(".") === "spaces.members.list",
+  };
+  return refreshQueriesAfterInFlight(queryClient, filters);
+}
+
 /** Reads again what the server says may have changed; only screens showing it refetch. */
 export async function spaceChanged(kind: ReadChangeKind, client = queryClient): Promise<void> {
   const procedures = READS[kind].map((procedure) => procedure.join("."));
@@ -151,7 +166,8 @@ export async function spaceChanged(kind: ReadChangeKind, client = queryClient): 
       if (!Array.isArray(path)) return false;
       // The credential provider reads, kept under their own key in the space's.
       if (kind === "vault" && segment === "credential-providers") return true;
-      if (kind === "deploymentModel") return path[2] === "me" || path[2] === "models";
+      if (kind === "deploymentModel")
+        return path[2] === "me" || path[2] === "models" || path[2] === "cloudAccounts";
       if (
         kind === "preferences" &&
         (path[2] === "me" ||
@@ -162,6 +178,8 @@ export async function spaceChanged(kind: ReadChangeKind, client = queryClient): 
       // refetch; a role read for an explicit scope belongs to an editor that keeps its own copy.
       if (kind === "preferences" && path.slice(-2).join(".") === "models.role")
         return !hasScopeInput(options);
+      if (path.slice(-2).join("/") === "botAvatars/generation")
+        return affectsAvatarGeneration(kind);
       if (kind === "capabilities") {
         return CAPABILITY_READ_PATHS.some(
           (procedure) => path.slice(-procedure.split("/").length).join("/") === procedure,

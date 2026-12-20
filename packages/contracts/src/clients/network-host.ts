@@ -362,3 +362,9 @@ export function normalizeServerUrl(input: string): string | null {
   // user-supplied path would make the setup probe and the loaded app disagree.
   return url.origin;
 }
+
+export function isBlockedHostname(hostname: string): boolean {
+  const host = normalizeHost(hostname);
+  if (isInternalHostname(host) || isCloudMetadataHost(host)) return true;
+  return ipVersion(host) !== 0 && isNonPublicAddress(host);
+}
