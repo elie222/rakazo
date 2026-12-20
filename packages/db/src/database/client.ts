@@ -241,6 +241,13 @@ export function withAdapterQuerySuccess<T extends Pick<PrismaPg, "connect">>(
   return factory;
 }
 
+function isConnectionLimitMessage(message: string): boolean {
+  return (
+    message.includes("Too many database connections opened") ||
+    message.includes("sorry, too many clients already")
+  );
+}
+
 export function isTooManyDatabaseConnections(error: unknown): boolean {
   const seen = new Set<unknown>();
   let current: unknown = error;
@@ -249,12 +256,7 @@ export function isTooManyDatabaseConnections(error: unknown): boolean {
     const code = "code" in current ? current.code : undefined;
     if (code === "P2037" || code === "53300") return true;
     const message = current instanceof Error ? current.message : String(current);
-    if (
-      message.includes("Too many database connections opened") ||
-      message.includes("sorry, too many clients already")
-    ) {
-      return true;
-    }
+    if (isConnectionLimitMessage(message)) return true;
     current = current instanceof Error ? current.cause : undefined;
   }
   return false;
@@ -325,7 +327,11 @@ export function isDatabaseUnavailable(
       if (options.fromDatabaseConnection && SOCKET_CODES.has(code)) return true;
     }
     if (typeof fields.kind === "string" && UNAVAILABLE_KINDS.has(fields.kind)) return true;
-    if (current instanceof Error && UNAVAILABLE_MESSAGE.test(current.message)) return true;
+    if (
+      current instanceof Error &&
+      (isConnectionLimitMessage(current.message) || UNAVAILABLE_MESSAGE.test(current.message))
+    )
+      return true;
     pending.push(fields.cause, fields.meta, fields.driverAdapterError);
     if (Array.isArray(fields.errors)) pending.push(...fields.errors);
   }
