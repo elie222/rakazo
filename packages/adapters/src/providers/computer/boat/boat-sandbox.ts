@@ -859,7 +859,7 @@ export class BoatSandboxProvider extends LinuxDesktopSandbox implements SandboxP
     };
     const timeoutMs = boundedSandboxCommandTimeoutMs(request.timeoutMs);
     const argv = ["bash", "-c", request.command].map(shellQuote).join(" ");
-    const result = await this.commands.runCommand(
+    const result = await this.commands.runDevCommand(
       target,
       argv,
       request.cwd,
