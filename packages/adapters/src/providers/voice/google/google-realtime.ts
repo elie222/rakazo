@@ -124,6 +124,9 @@ export function openGoogleRealtimeSession(
       onOpen: (handle) => {
         const setup: Record<string, unknown> = {
           model,
+          ...(request.initialHistory
+            ? { historyConfig: { initialHistoryInClientContent: true } }
+            : {}),
           realtimeInputConfig: { automaticActivityDetection: { silenceDurationMs: 350 } },
           generationConfig: {
             responseModalities: ["AUDIO"],
@@ -169,6 +172,14 @@ export function openGoogleRealtimeSession(
           meter?.started(turn);
         if (msg.usageMetadata !== undefined) meter?.record(msg.usageMetadata);
         if (msg.setupComplete !== undefined) {
+          if (request.initialHistory) {
+            handle.send({
+              clientContent: {
+                turns: [{ role: "user", parts: [{ text: request.initialHistory }] }],
+                turnComplete: true,
+              },
+            });
+          }
           handle.markOpened();
           return;
         }
@@ -254,6 +265,7 @@ export function openGoogleRealtimeSession(
     },
     context,
     (handle) => ({
+      historySeeded: !!request.initialHistory,
       liveUsage: meter?.read,
       appendAudio: (payload, boundedReplay) => {
         return handle.send(
