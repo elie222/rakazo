@@ -13,6 +13,7 @@ import {
 } from "@rakazo/contracts";
 import { botMemoryBudget } from "@rakazo/core/node/bot-memory-limit";
 import { z } from "zod";
+import { phoneRequestParameters } from "../devices/tools/phone-app-usage.tool-definition.js";
 import {
   SUGGEST_TEAM_LEARNING_CONTENT_DESCRIPTION,
   SUGGEST_TEAM_LEARNING_DESCRIPTION,
@@ -160,6 +161,16 @@ export const conversationTools: ConnectorTool[] = [
         question: { type: "string", maxLength: 240 },
         detail: { type: "string", maxLength: 4_000 },
         detail_markdown: { type: "boolean" },
+        phone_request: {
+          ...phoneRequestParameters,
+          description:
+            "For a phone choice, specify the intended tool and its arguments without deviceId. This keeps separate requests independent.",
+        },
+        select_phone: {
+          type: "boolean",
+          description:
+            "Only for choosing a phone. Read list_devices before each question and use exact, unique names or aliases.",
+        },
         options: {
           type: "array",
           items: { type: "string", minLength: 1, maxLength: 80 },

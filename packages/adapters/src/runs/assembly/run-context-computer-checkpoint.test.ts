@@ -5,12 +5,15 @@ import type * as DbModule from "@rakazo/db";
 import type { PrismaClient } from "@rakazo/db";
 import { loadRunTurnState, retireIntroTurnCheckpoint } from "@rakazo/db";
 import { expect, it, vi } from "vitest";
+import { createApprovedEffectReplayQueue } from "../../approvals/approval-effect.js";
+import { phoneAppUsageTool } from "../../devices/tools/phone-app-usage.tool-definition.js";
 import { namedAgentTools } from "../../runtime/pi/tools/pi-runtime-tools.js";
 import { PausedTurnToolsUnavailableError } from "../lifecycle/run-lifecycle.js";
 import { resumingTurnCheckpointCalls } from "../turn/turn-checkpoint.js";
 import type { RunContext } from "./run-context.js";
 import {
   nextMutatingEffectOccurrence,
+  restorePhoneUsageCall,
   restoreTurnCheckpointEffects,
   saveTurnCheckpoint,
   seedIntroEffectOccurrences,
@@ -84,6 +87,50 @@ it("never redirects a saved code call to a same-named connector after rollout ch
   }
 });
 
+it("resumes a pre-upgrade phone approval with its bound id before deferred input validation", async () => {
+  const ctx = fixture([tool("use_tool"), phoneAppUsageTool]);
+  const approved = { phone: "phone-1", app: "Reader" };
+  ctx.tools.approvedReplays = createApprovedEffectReplayQueue([
+    { kind: phoneAppUsageTool.name, request: approved },
+  ]);
+  const saved = JSON.parse(checkpoint("use_tool"));
+  const call = saved.messages[0].content[0];
+  call.arguments = { name: phoneAppUsageTool.name, arguments: { phone: "Pixel", app: "Reader" } };
+  const blob = restoreTurnCheckpointEffects(ctx, JSON.stringify(saved), model)!;
+  const resumed = await restorePhoneUsageCall(ctx, blob, model);
+  expect(JSON.parse(resumed).messages[0].content[0].arguments).toEqual({
+    name: phoneAppUsageTool.name,
+    arguments: { deviceId: "phone-1", app: "Reader" },
+  });
+  expect(ctx.tools.approvedReplays.nextRequest()).toEqual(approved);
+});
+it("recovers an already dispatched phone call by its saved occurrence with no approval left", async () => {
+  const name = phoneAppUsageTool.name;
+  const ctx = fixture([tool("use_tool"), phoneAppUsageTool]);
+  ctx.tools.approvedReplays = createApprovedEffectReplayQueue([]);
+  const request = { phone: "device-a", app: "Reader" };
+  const fingerprint = toolEffectIdempotencyKey(ctx.runId, name, request);
+  const executionId = JSON.stringify(["pi-tool", "main", "pending"]);
+  const saved = JSON.parse(checkpoint("use_tool"));
+  saved.effectOccurrences = [{ executionId, fingerprint, occurrence: 1 }];
+  saved.messages[0].content[0].arguments = { name, arguments: { app: "Reader" } };
+  const idempotencyKey = toolEffectIdempotencyKey(ctx.runId, name, request, 1);
+  const findUnique = vi.fn(async ({ where }) =>
+    where.idempotencyKey === idempotencyKey ? { id: "second", request } : null,
+  );
+  const run = {
+    ...ctx,
+    run: { spaceId: "space" },
+    deps: { prisma: { externalEffect: { findUnique } } },
+  } as unknown as RunContext;
+  const blob = restoreTurnCheckpointEffects(run, JSON.stringify(saved), model)!;
+  const resumed = await restorePhoneUsageCall(run, blob, model);
+  expect(JSON.parse(resumed).messages[0].content[0].arguments).toEqual({
+    name,
+    arguments: { deviceId: "device-a", app: "Reader" },
+  });
+  expect(nextMutatingEffectOccurrence(run, name, request, executionId)).toBe(1);
+});
 it.each([
   ["main", "enter_computer_mode"],
   ["computer", "leave_computer_mode"],

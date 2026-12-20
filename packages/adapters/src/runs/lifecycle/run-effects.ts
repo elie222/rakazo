@@ -25,6 +25,10 @@ import {
   completeExternalEffect,
   parseCatalogApprovalTarget,
 } from "../../approvals/approval-effect.js";
+import {
+  PHONE_APP_USAGE_TOOL,
+  phoneUsageReplay,
+} from "../../devices/tools/phone-app-usage.tool-definition.js";
 import { USE_TOOL } from "../../tools/builtin.tool-definition.js";
 import { connectRemoteApp } from "../../tools/builtin-computer.tool-definition.js";
 import { uniquifyInstalledToolName } from "../../tools/lazy-tool-catalog.js";
@@ -156,9 +160,13 @@ export function buildApprovalContinuation(
           })}`;
         }
       }
+      const request =
+        effect.kind === PHONE_APP_USAGE_TOOL
+          ? phoneUsageReplay.parse(effect.request)
+          : effect.request;
       return exposed && !exposed.has(effect.kind) && exposed.has(USE_TOOL)
-        ? `${USE_TOOL}: ${formatRequest({ name: effect.kind, arguments: effect.request })}`
-        : `${effect.kind}: ${formatRequest(effect.request)}`;
+        ? `${USE_TOOL}: ${formatRequest({ name: effect.kind, arguments: request })}`
+        : `${effect.kind}: ${formatRequest(request)}`;
     }),
   ].join("\n");
 }

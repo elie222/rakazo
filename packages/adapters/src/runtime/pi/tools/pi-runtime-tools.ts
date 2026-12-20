@@ -20,6 +20,7 @@ import {
 } from "../../../approvals/approval-effect.js";
 import type { FinishedShellCommand } from "../../../computers/sandbox/shell-command-stream.js";
 import { LIST_DEVICES } from "../../../devices/tools/list-devices.tool-definition.js";
+import { phoneRequestSchema } from "../../../devices/tools/phone-app-usage.tool-definition.js";
 import { liftMcpResultImages } from "../../../mcp/mcp-result-images.js";
 import { isVerbatimMcpResult } from "../../../mcp/verbatim-mcp-result.js";
 import { WRAP_UP_SKIPPED_TOOL_RESULT } from "../../../runs/assembly/continuation.prompt.js";
@@ -293,6 +294,8 @@ function toAgentTool(
             : {}),
           // Opted in by the bot: only a literal true renders the detail as Markdown.
           ...(raw.detail_markdown === true ? { detail_markdown: true as const } : {}),
+          ...(raw.select_phone === true ? { select_phone: true as const } : {}),
+          ...(raw.phone_request != null ? { phone_request: raw.phone_request } : {}),
           // Keep a missing/invalid options value as-is so schema minItems can reject it;
           // coercing to [] would look like a valid empty list upstream.
           options,
@@ -477,9 +480,14 @@ function toAgentTool(
                     `ask_user requires a question for the person. To finish without a message where staying silent is allowed, reply exactly ${NO_RESPONSE} instead.`,
                   );
                 }
-                // Schema filler such as "placeholder" with "x"/"y" pauses the run on a card
-                // that asks nothing; a real question has more than one word or real choices.
+                const request = args.phone_request;
+                const phoneRequest =
+                  request == null ? undefined : phoneRequestSchema.parse(request);
+                const selectPhone = args.select_phone === true || !!phoneRequest;
+                // Single characters can be real phone aliases. Otherwise keep
+                // blocking placeholder questions with filler like "x"/"y".
                 if (
+                  !selectPhone &&
                   !/\s/.test(args.question.trim()) &&
                   options.every((option) => option.length === 1)
                 ) {
@@ -499,6 +507,8 @@ function toAgentTool(
                 host.pausePending = true;
                 host.queue.push({
                   type: "ask",
+                  ...(selectPhone ? { selectPhone: true as const } : {}),
+                  ...(phoneRequest ? { phoneRequest } : {}),
                   ...(host.request.onCheckpoint ? { executionId } : {}),
                   text: String(args.question ?? "What should I use?"),
                   ...(typeof args.detail === "string" && args.detail

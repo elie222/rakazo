@@ -1,4 +1,4 @@
-import { APP_USAGE_TODAY } from "@rakazo/contracts";
+import { APP_USAGE_TODAY, DeviceActions } from "@rakazo/contracts";
 import { toolEffectIdempotencyKey } from "@rakazo/core/node/approval-effect-key";
 import { JsonColumnMismatchError, readJsonColumn, reportJsonColumnOnce } from "@rakazo/db";
 import { approvedEffectOccurrence } from "../../approvals/approval-effect.js";
@@ -6,46 +6,77 @@ import type { RunContext } from "../../runs/assembly/run-context.js";
 import type { ToolCall } from "../../runs/tools/run-tool-gate.js";
 import { refusal } from "../../runs/turn/tool-refusal.js";
 import { invokeDevice } from "../execution/device-invocations.js";
-import { PHONE_UNAVAILABLE } from "../execution/device-results.prompt.js";
+import {
+  PHONE_GRANT_REQUIRED,
+  PHONE_PLATFORM_UNAVAILABLE,
+  PHONE_UNAVAILABLE,
+} from "../execution/device-results.prompt.js";
 import { grantedPhones } from "../registry/paired-phones.js";
-import { choosePhoneError, NO_GRANTED_PHONE } from "./phone-app-usage.prompt.js";
-import { PHONE_APP_USAGE_TOOL, phoneAppUsageArgs } from "./phone-app-usage.tool-definition.js";
+import { currentDirectory } from "./list-devices.js";
+import { PHONE_CHOICE_REQUIRED, PHONE_TARGET_REQUIRED } from "./phone-app-usage.prompt.js";
+import {
+  PHONE_APP_USAGE_TOOL,
+  phoneAppUsageArgs,
+  storedPhoneUsage,
+} from "./phone-app-usage.tool-definition.js";
+import { appFilter, chosenPhones, phoneChoiceForRequest, phoneRequestKey } from "./phone-choice.js";
 
-const storedPhoneUsage = phoneAppUsageArgs.required({ phone: true });
+const selectedPhoneUsage = phoneAppUsageArgs.transform(({ deviceId, ...rest }) => ({
+  phone: deviceId,
+  ...rest,
+}));
 
-// Android compares individual characters ignoring case. Whole-string casing can
-// expand one character into several or change how the final letter is folded.
-function appFilter(app: string | undefined) {
-  if (app === undefined) return undefined;
-  return Array.from(app, (letter) => {
-    const upper = letter.toUpperCase();
-    return (upper.length === letter.length ? upper : letter).toLowerCase().slice(0, letter.length);
-  }).join("");
-}
-
-/** A retry can have a new tool-call ID. The saved request has the resolved ID, not the
- * original name, so a different grant cannot safely disambiguate that name on a retry. */
+/** The executor restores an approved request before preparation. All other calls use live input. */
 export async function preparePhoneUsage(
   ctx: RunContext,
   owner: string,
   args: Record<string, unknown>,
   approved: boolean,
 ) {
-  const input = phoneAppUsageArgs.safeParse(args);
-  if (!input.success) return refusal("phone_args_invalid", input.error.issues[0]!.message);
-  const { phone, app } = input.data;
-  const phones = await grantedPhones(ctx.deps.prisma, owner, APP_USAGE_TODAY);
-  if (approved) {
-    return phone && phones.some((device) => device.id === phone)
-      ? { ...input.data, phone }
-      : refusal("phone_unavailable", PHONE_UNAVAILABLE.error);
+  const input = (approved ? storedPhoneUsage : selectedPhoneUsage).safeParse(args);
+  if (!input.success) return refusal("phone_args_invalid", PHONE_TARGET_REQUIRED);
+  const query = input.data;
+  const choice = ctx.state.phoneChoice;
+  const request =
+    choice &&
+    phoneRequestKey(ctx.runId, {
+      name: PHONE_APP_USAGE_TOOL,
+      arguments: query.app === undefined ? {} : { app: query.app },
+    });
+  const binding = choice && request ? phoneChoiceForRequest(choice, request) : undefined;
+  let selected = false;
+  if (choice) {
+    const directory = await currentDirectory(ctx);
+    if (!directory) return refusal("phone_choice_changed", PHONE_CHOICE_REQUIRED);
+    if (binding) {
+      const targets = chosenPhones(ctx.runId, directory, binding);
+      selected = query.phone === targets.deviceId;
+      if (!selected && !targets.compareWith?.includes(query.phone))
+        return refusal("phone_choice_changed", PHONE_CHOICE_REQUIRED);
+    }
   }
-  const target = resolvePhoneTarget(phones, phone);
-  if ("error" in target) return refusal("phone_unavailable", target.error);
-  const query = { ...input.data, phone: target.deviceId };
+  const phones = await grantedPhones(ctx.deps.prisma, owner, APP_USAGE_TODAY);
+  if (!phones.some((device) => device.id === query.phone)) {
+    // Recheck visibility after the grant lookup: the phone may have been unpaired since selection.
+    const directory = ctx.run.userId === owner ? await currentDirectory(ctx) : null;
+    if (!directory) return refusal("phone_unavailable", PHONE_UNAVAILABLE.error);
+    const paired = directory.devices.find((d) => d.kind === "phone" && d.deviceId === query.phone);
+    if (!paired) return refusal("phone_choice_changed", PHONE_CHOICE_REQUIRED);
+    const platforms: readonly string[] = DeviceActions[APP_USAGE_TODAY].platforms;
+    if (!platforms.includes(paired.platform))
+      return refusal("phone_platform_unavailable", PHONE_PLATFORM_UNAVAILABLE);
+    return refusal("phone_grant_required", PHONE_GRANT_REQUIRED);
+  }
+  if (selected && binding && request) {
+    binding.request ??= request;
+    // After an approval pause the old directory is gone. Keep both identities
+    // available together until the next question, regardless of call order.
+    if (binding === choice && !binding.compareWith?.length) choice.choiceId = null;
+  }
+  if (approved) return query;
   if (ctx.fence > 1) {
     const { consumedIds, counts, restoredPending } = ctx.state.effects;
-    const filter = appFilter(app);
+    const filter = appFilter(query.app);
     const prior = await ctx.deps.prisma.externalEffect.findMany({
       where: { runId: ctx.runId, spaceId: ctx.run.spaceId, kind: PHONE_APP_USAGE_TOOL },
       select: { id: true, request: true, idempotencyKey: true },
@@ -69,15 +100,7 @@ export async function preparePhoneUsage(
         unreadable = true;
         continue;
       }
-      if (appFilter(saved.app) !== filter) continue;
-      // A unique name distinguishes a new target only while the old phone
-      // was also considered. Losing a grant can make a shared name unique.
-      if (
-        saved.phone !== target.deviceId &&
-        phone &&
-        (phone === target.deviceId || phones.some(({ id }) => id === saved.phone))
-      )
-        continue;
+      if (saved.phone !== query.phone || appFilter(saved.app) !== filter) continue;
       // Checkpoints reserve both answered calls and the pending call. Only the latter
       // can still be the query we are about to resume.
       const key = toolEffectIdempotencyKey(ctx.runId, PHONE_APP_USAGE_TOOL, saved);
@@ -88,34 +111,13 @@ export async function preparePhoneUsage(
         !(restoredPending?.fingerprint === key && restoredPending.occurrence === occurrence)
       )
         continue;
-      if (saved.phone !== target.deviceId)
-        return refusal("phone_unavailable", PHONE_UNAVAILABLE.error);
       // Reuse the exact spelling that keyed the effect, even if the model changed case.
-      if (!replay || saved.app === app) replay = saved;
+      if (!replay || saved.app === query.app) replay = saved;
     }
     if (replay) return replay;
-    // A missing binding cannot justify starting a new query on another phone.
     if (unreadable) return refusal("phone_unavailable", PHONE_UNAVAILABLE.error);
   }
   return query;
-}
-
-/**
- * The phone a call names, by id or by name, or the only granted one. Resolved before approval so
- * the card and the effect name one device, and a phone that goes away never falls back to another.
- */
-export function resolvePhoneTarget(
-  phones: readonly { id: string; name: string }[],
-  requested: string | undefined,
-): { deviceId: string } | { error: string } {
-  if (!phones.length) return { error: NO_GRANTED_PHONE };
-  const wanted = requested?.trim().toLowerCase();
-  const matches = wanted
-    ? phones.filter((phone) => phone.id === requested || phone.name.trim().toLowerCase() === wanted)
-    : phones;
-  return matches.length === 1
-    ? { deviceId: matches[0]!.id }
-    : { error: choosePhoneError(phones, requested) };
 }
 
 export async function phoneAppUsage(ctx: RunContext, call: ToolCall) {

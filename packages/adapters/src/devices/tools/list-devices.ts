@@ -12,6 +12,7 @@ import {
   LIST_DEVICES,
   listDevicesArgs,
 } from "./list-devices.tool-definition.js";
+import { chosenPhones, rememberPhoneReferences } from "./phone-choice.js";
 
 /** A direct request to the owner's bot, in their own member chat or a single-member Space. */
 export function offersDeviceDirectory(
@@ -52,18 +53,30 @@ export async function canReplayDeviceDirectory(ctx: RunContext) {
   );
 }
 
-export async function listDevices(ctx: RunContext, call: ToolCall) {
-  const unavailable = { error: DIRECTORY_UNAVAILABLE };
-  if (isSubagentToolExecution(call.executionId) || !(await directoryEnabled(ctx)))
-    return call.finish(unavailable);
-  if (!listDevicesArgs.safeParse(call.args).success)
-    return call.finish({ error: DIRECTORY_ARGS_ERROR });
+export async function currentDirectory(ctx: RunContext) {
+  if (!(await directoryEnabled(ctx))) return null;
   const directory = await readPairedDeviceDirectory(ctx.deps.prisma, ctx.run, {
     owner: ctx.workerId,
     fence: ctx.fence,
   });
   ctx.context.signal.throwIfAborted();
+  return directory;
+}
+
+export async function listDevices(ctx: RunContext, call: ToolCall) {
+  const unavailable = { error: DIRECTORY_UNAVAILABLE };
+  if (isSubagentToolExecution(call.executionId)) return call.finish(unavailable);
+  if (!listDevicesArgs.safeParse(call.args).success)
+    return call.finish({ error: DIRECTORY_ARGS_ERROR });
+  const directory = await currentDirectory(ctx);
   if (!directory) return call.finish(unavailable);
   // An explicit approval needs a completion receipt, never a cached directory.
-  return (await call.persistEffectResult({ ok: true })) ? directory : unavailable;
+  if (!(await call.persistEffectResult({ ok: true }))) return unavailable;
+  rememberPhoneReferences(ctx, directory);
+  const choice = ctx.state.phoneChoice;
+  if (!choice?.choiceId) return directory;
+  return {
+    ...directory,
+    phoneChoice: { choiceId: choice.choiceId, ...chosenPhones(ctx.runId, directory, choice) },
+  };
 }

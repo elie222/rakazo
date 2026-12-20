@@ -442,6 +442,8 @@ export type AgentRuntimeEvent =
   | {
       type: "ask";
       executionId?: string;
+      selectPhone?: true;
+      phoneRequest?: { name: string; arguments: Record<string, unknown>; compare_with?: string[] };
       text: string;
       detail?: string;
       detailMarkdown?: true;

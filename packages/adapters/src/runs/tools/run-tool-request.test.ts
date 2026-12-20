@@ -903,10 +903,16 @@ describe("the user's phone after a routine or webhook joined the run", () => {
     });
   });
 
-  it("names the granted phone in the owner's own run", async () => {
+  it("binds the selected device to the existing approval and effect format", async () => {
     const { ctx, request } = phoneCall(null);
+    request.args = { deviceId: "phone-1" };
+    ctx.deps.prisma.userDevice.findMany.mockResolvedValue([
+      { id: "phone-2", name: "Pixel" },
+      { id: "phone-1", name: "Pixel" },
+    ]);
     await expect(prepareToolRequest(ctx as never, request)).resolves.toBeUndefined();
     expect(request.args).toEqual({ phone: "phone-1" });
+    expect(request.effectRequest).toEqual(request.args);
   });
 
   function resumedPhoneCall() {
@@ -937,8 +943,9 @@ describe("the user's phone after a routine or webhook joined the run", () => {
     await expect(prepareToolRequest(resumed as never, request)).resolves.toHaveProperty("error");
   });
 
-  it("lets the resumed turn ask for a different phone by its distinct name", async () => {
+  it("lets the resumed turn explicitly ask about another paired phone", async () => {
     const { resumed, request } = resumedPhoneCall();
+    request.args = { deviceId: "phone-1", app: "Reader" };
     resumed.deps.prisma.userDevice.findMany.mockResolvedValue([
       { id: "phone-1", name: "Pixel" },
       { id: "phone-2", name: "Work" },
@@ -949,7 +956,7 @@ describe("the user's phone after a routine or webhook joined the run", () => {
 
   it("keeps the original query spelling for the effect key on the same phone", async () => {
     const { resumed, request, key } = resumedPhoneCall();
-    request.args = { phone: "phone-2", app: "READER" };
+    request.args = { deviceId: "phone-2", app: "READER" };
     resumed.deps.prisma.userDevice.findMany.mockResolvedValue([{ id: "phone-2", name: "Pixel" }]);
     await expect(prepareToolRequest(resumed as never, request)).resolves.toBeUndefined();
     expect(toolEffectIdempotencyKey(resumed.runId, request.name, request.args)).toBe(key);
@@ -957,7 +964,7 @@ describe("the user's phone after a routine or webhook joined the run", () => {
 
   it("preserves a matching replay even when another saved phone request is unreadable", async () => {
     const { resumed, request, key } = resumedPhoneCall();
-    request.args = { phone: "phone-2", app: "reader" };
+    request.args = { deviceId: "phone-2", app: "reader" };
     resumed.deps.prisma.userDevice.findMany.mockResolvedValue([{ id: "phone-2", name: "Pixel" }]);
     const effects = resumed.deps.prisma.externalEffect;
     const prior = await effects.findMany();
@@ -969,8 +976,9 @@ describe("the user's phone after a routine or webhook joined the run", () => {
     expect(toolEffectIdempotencyKey(resumed.runId, request.name, request.args)).toBe(key);
   });
 
-  it("refuses to guess a target from a name when the old binding is unreadable", async () => {
+  it("does not start a new read when a prior binding cannot be restored", async () => {
     const { resumed, request, key } = resumedPhoneCall();
+    request.args = { deviceId: "phone-1", app: "Reader" };
     resumed.deps.prisma.externalEffect.findMany = async () => [
       { id: "prior", request: { phone: "", app: "Reader" }, idempotencyKey: key },
     ];
@@ -980,6 +988,7 @@ describe("the user's phone after a routine or webhook joined the run", () => {
   it("allows another phone query after the first was answered in the saved turn", async () => {
     const { resumed, request, key } = resumedPhoneCall();
     resumed.state.effects.counts.set(key, 1);
+    request.args = { deviceId: "phone-1", app: "Reader" };
     await expect(prepareToolRequest(resumed as never, request)).resolves.toBeUndefined();
     expect(request.args).toEqual({ phone: "phone-1", app: "Reader" });
   });

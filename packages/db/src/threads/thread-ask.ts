@@ -47,9 +47,11 @@ import {
 import { THREAD_LOCK_TRANSACTION_OPTIONS } from "../database/transaction-retry.js";
 import { contentEncryptionOf } from "../encryption/content-encryption.js";
 import { deleteRunSecretsInTransaction } from "../runs/run-secrets.js";
+import type { PhoneChoice } from "../runs/run-turn-checkpoint.js";
 import {
   RUN_TURN_CHECKPOINT_KIND,
   retireIntroTurnCheckpoint,
+  savePhoneChoice,
 } from "../runs/run-turn-checkpoint.js";
 import { publishSpaceChange } from "../spaces/space-changes.js";
 import { notifyCommittedEvent, notifyRealtime } from "./event-stream.js";
@@ -91,36 +93,32 @@ export interface PauseRunForInput {
    * Choice actions for resume, with one-time location removed. Persisted only on the run checkpoint
    * (not in message blocks) so clients still see redacted labels.
    */
-  offeredActions?: Array<{ id: string; label: string }>;
+  offeredActions?: ResumeAction[];
   /** Commits with the pause, as a job that must exist once the run waits. */
   onPaused?: (tx: Prisma.TransactionClient) => Promise<void>;
 }
 
 const CHOICE_ASK_CHECKPOINT_KIND = "choice_ask_v1";
 
-function choiceAskCheckpoint(actions: Array<{ id: string; label: string }>): string {
+type ResumeAction = { id: string; label: string; phone?: Omit<PhoneChoice, "choiceId"> };
+
+function choiceAskCheckpoint(actions: ResumeAction[]): string {
   return JSON.stringify({ kind: CHOICE_ASK_CHECKPOINT_KIND, actions });
 }
 
-function resumeChoiceLabel(
-  selected: { id: string; label: string },
-  checkpoint: string | null | undefined,
-): string {
-  if (!checkpoint) return selected.label;
+function resumeChoice(selected: ResumeAction, checkpoint?: string | null): ResumeAction {
+  if (!checkpoint) return selected;
   try {
-    const parsed = JSON.parse(checkpoint) as {
-      kind?: string;
-      actions?: Array<{ id?: unknown; label?: unknown }>;
-    };
+    const parsed = JSON.parse(checkpoint) as { kind?: string; actions?: ResumeAction[] };
     if (parsed.kind !== CHOICE_ASK_CHECKPOINT_KIND || !Array.isArray(parsed.actions)) {
-      return selected.label;
+      return selected;
     }
     const offered = parsed.actions.find((action) => action.id === selected.id);
     return typeof offered?.label === "string" && offered.label.length > 0
-      ? offered.label
-      : selected.label;
+      ? { ...selected, label: offered.label, phone: offered.phone }
+      : selected;
   } catch {
-    return selected.label;
+    return selected;
   }
 }
 
@@ -555,16 +553,17 @@ async function commitAnswerRunInput(
       },
     });
   } else {
-    const resumeLabel = selectedChoice
-      ? resumeChoiceLabel(selectedChoice, run.checkpoint)
-      : undefined;
+    const choice = selectedChoice ? resumeChoice(selectedChoice, run.checkpoint) : undefined;
+    if (choice?.phone) {
+      await savePhoneChoice(tx, input, { ...choice.phone, choiceId: choice.id });
+    }
     await tx.task.update({
       where: { id: run.taskId },
       data: {
         prompt: resumePrompt(
           { ...run, trigger: resumedTrigger },
           pendingAsk.text,
-          selectedChoice ? `Selected choice ${selectedChoice.id}: ${resumeLabel}` : input.answer,
+          choice ? `Selected choice ${choice.id}: ${choice.label}` : input.answer,
         ),
       },
       select: { id: true },

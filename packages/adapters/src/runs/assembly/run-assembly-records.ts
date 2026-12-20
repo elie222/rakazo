@@ -142,6 +142,7 @@ export async function loadSavedTurn(services: RunExecutorServices, hold: RunHold
   return {
     turnCheckpoint,
     introEffects: saved?.introEffects ?? [],
+    phoneChoice: saved?.phoneChoice,
     checkpointLoadError,
     storedTurnCheckpoint,
     resolveCheckpointModel,

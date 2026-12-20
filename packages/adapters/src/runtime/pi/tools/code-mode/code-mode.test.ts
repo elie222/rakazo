@@ -77,7 +77,7 @@ it("omits a script's result from checkpoints only when it read the device direct
 it.each([true, false])(
   "keeps directory inputs out of the next model request after access changes (child available: %s)",
   async (available) => {
-    const phone = "Fixture phone";
+    const deviceId = "fixture-phone-id";
     const execute = vi.fn(async (_name: string, args: unknown, _id: string) => args);
     const host = hostFor(execute);
     // A different deferred tool keeps use_tool available after the phone tool disappears.
@@ -104,7 +104,7 @@ it.each([true, false])(
       scriptExecution: {
         id: "script",
         completed: [{ name: "list_devices", failed: false }],
-        pending: { name: "phone_app_usage", arguments: { phone } },
+        pending: { name: "phone_app_usage", arguments: { deviceId } },
       },
       restoringCalls: false,
       tools: [],
@@ -138,11 +138,11 @@ it.each([true, false])(
     if (available)
       expect(execute.mock.calls[0]?.slice(0, 3)).toEqual([
         "phone_app_usage",
-        { phone },
+        { deviceId },
         JSON.stringify(["pi-tool", "main", executionKey]),
       ]);
     expect(requests).toHaveLength(1);
-    expect(JSON.stringify(requests)).not.toContain(phone);
+    expect(JSON.stringify(requests)).not.toContain(deviceId);
   },
 );
 
