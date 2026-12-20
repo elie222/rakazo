@@ -48,15 +48,21 @@ export function withMcpOutputSchemas<T>(list: () => Promise<T>): Promise<T> {
  * expressions. A schema that cannot be compiled is checked without the patterns
  * that failed, and if it still cannot be compiled that tool's output is accepted
  * and the failure is logged.
+ *
+ * Some servers declare protobuf enum names (`SITE_OWNER`, `BY_PROPERTY`) and
+ * then return the JSON encoding of those names (`siteOwner`, `byProperty`).
+ * Results that already match the declared schema stay on the strict check.
+ * A failed check is retried with those JSON aliases added; any other mismatch
+ * still fails.
  */
 export function createMcpJsonSchemaValidator(): jsonSchemaValidator {
   return {
     getValidator<T>(schema: JsonSchemaType): JsonSchemaValidator<T> {
       try {
         const strict = listingCompiler.getStore() ?? new AjvJsonSchemaValidator();
-        return strict.getValidator(schema);
+        return withJsonEnumAliases(schema, strict.getValidator(schema));
       } catch (error) {
-        return compileWithoutInvalidPatterns(schema, error);
+        return withJsonEnumAliases(schema, compileWithoutInvalidPatterns(schema, error));
       }
     },
   };
@@ -133,6 +139,88 @@ function withoutNonObjectOutputSchemas(result: unknown): unknown {
     toolCount: dropped.length,
   });
   return { ...result, tools };
+}
+
+const PROTO_ENUM_NAME = /^[A-Z][A-Z0-9]*(?:_[A-Z0-9]+)*$/;
+
+/**
+ * Keep the declared output check, and if it fails accept protobuf enum names
+ * written in JSON form. The original result is returned unchanged.
+ */
+function withJsonEnumAliases<T>(
+  schema: JsonSchemaType,
+  validate: JsonSchemaValidator<T>,
+): JsonSchemaValidator<T> {
+  let relaxed: JsonSchemaValidator<T> | null | undefined;
+  return (input: unknown): JsonSchemaValidatorResult<T> => {
+    const result = validate(input);
+    if (result.valid) return result;
+    if (relaxed === undefined) relaxed = compileJsonEnumAliasValidator<T>(schema);
+    if (relaxed == null) return result;
+    const aliased = relaxed(input);
+    if (!aliased.valid) return result;
+    return { valid: true, data: input as T, errorMessage: undefined };
+  };
+}
+
+function compileJsonEnumAliasValidator<T>(schema: JsonSchemaType): JsonSchemaValidator<T> | null {
+  const expanded: string[] = [];
+  let aliased: JsonSchemaType;
+  try {
+    aliased = withJsonEnumAliasValues(schema, expanded);
+  } catch {
+    return null;
+  }
+  if (expanded.length === 0) return null;
+  try {
+    // A separate compiler keeps this schema's $id from resolving to the strict copy.
+    return new AjvJsonSchemaValidator().getValidator<T>(aliased);
+  } catch {
+    return null;
+  }
+}
+
+/** A copy of `schema` whose protobuf-style string enums also allow the JSON alias. */
+function withJsonEnumAliasValues(schema: JsonSchemaType, expanded: string[]): JsonSchemaType {
+  const copy = structuredClone(schema);
+  addJsonEnumAliasValues(copy, expanded);
+  return copy;
+}
+
+function addJsonEnumAliasValues(value: unknown, expanded: string[]): void {
+  if (Array.isArray(value)) {
+    for (const item of value) addJsonEnumAliasValues(item, expanded);
+    return;
+  }
+  if (!isRecord(value)) return;
+  if (Array.isArray(value.enum)) {
+    const aliases: string[] = [];
+    for (const entry of value.enum) {
+      if (typeof entry !== "string") continue;
+      const alias = jsonEnumAlias(entry);
+      if (alias == null || value.enum.includes(alias) || aliases.includes(alias)) continue;
+      aliases.push(alias);
+      expanded.push(entry);
+    }
+    if (aliases.length > 0) value.enum = [...value.enum, ...aliases];
+  }
+  for (const [key, child] of Object.entries(value)) {
+    if (LITERAL_KEYWORDS.has(key)) continue;
+    if (SCHEMA_MAP_KEYWORDS.has(key) && isRecord(child)) {
+      for (const schema of Object.values(child)) addJsonEnumAliasValues(schema, expanded);
+    } else {
+      addJsonEnumAliasValues(child, expanded);
+    }
+  }
+}
+
+/** `SITE_OWNER` → `siteOwner`, `BY_PROPERTY` → `byProperty`, `AUTO` → `auto`. */
+function jsonEnumAlias(value: string): string | undefined {
+  if (!PROTO_ENUM_NAME.test(value)) return undefined;
+  const alias = value
+    .toLowerCase()
+    .replace(/_([a-z0-9])/g, (_match, char: string) => char.toUpperCase());
+  return alias === value ? undefined : alias;
 }
 
 function compileWithoutInvalidPatterns<T>(
