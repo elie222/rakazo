@@ -1261,6 +1261,11 @@ msgstr "Налаштування бота, щоб він відповідав к
 msgid "A command's output"
 msgstr "Вивід команди"
 
+#: apps/mobile/app/(settings)/general.tsx
+#: apps/web/src/pages/settings/AccountSettingsOverlay.tsx
+msgid "A link from a bot can lead somewhere other than it shows."
+msgstr "Посилання від бота може вести не туди, куди здається."
+
 #: apps/mobile/components/settings/approval-settings-rows.tsx
 #: apps/web/src/components/settings/ApprovalRulesSettings.tsx
 msgid "A model approves routine actions and asks you about the rest."
@@ -12596,6 +12601,11 @@ msgstr "Відкрити в Rakazo"
 #: apps/web/src/components/pages/SharePopover.tsx
 msgid "Open link"
 msgstr "Відкрити посилання"
+
+#: apps/mobile/app/(settings)/general.tsx
+#: apps/web/src/pages/settings/AccountSettingsOverlay.tsx
+msgid "Open links without asking"
+msgstr "Відкривати посилання без запиту"
 
 #: apps/web/src/pages/shell/chat/chat-header.tsx
 msgid "Open navigation"

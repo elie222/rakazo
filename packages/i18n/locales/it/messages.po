@@ -1260,6 +1260,11 @@ msgstr "Un'impostazione del bot per rispondere con pochi messaggi brevi, come ne
 msgid "A command's output"
 msgstr "L'output di un comando"
 
+#: apps/mobile/app/(settings)/general.tsx
+#: apps/web/src/pages/settings/AccountSettingsOverlay.tsx
+msgid "A link from a bot can lead somewhere other than it shows."
+msgstr "Un link inviato da un bot può portare altrove rispetto a quanto mostra."
+
 #: apps/mobile/components/settings/approval-settings-rows.tsx
 #: apps/web/src/components/settings/ApprovalRulesSettings.tsx
 msgid "A model approves routine actions and asks you about the rest."
@@ -12595,6 +12600,11 @@ msgstr "Apri in Rakazo"
 #: apps/web/src/components/pages/SharePopover.tsx
 msgid "Open link"
 msgstr "Apri link"
+
+#: apps/mobile/app/(settings)/general.tsx
+#: apps/web/src/pages/settings/AccountSettingsOverlay.tsx
+msgid "Open links without asking"
+msgstr "Apri i link senza chiedere"
 
 #: apps/web/src/pages/shell/chat/chat-header.tsx
 msgid "Open navigation"

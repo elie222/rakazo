@@ -1266,6 +1266,11 @@ msgstr "Ustawienie bota, aby odpowiadał kilkoma krótkimi wiadomościami, jak w
 msgid "A command's output"
 msgstr "Wynik polecenia"
 
+#: apps/mobile/app/(settings)/general.tsx
+#: apps/web/src/pages/settings/AccountSettingsOverlay.tsx
+msgid "A link from a bot can lead somewhere other than it shows."
+msgstr "Link od bota może prowadzić gdzie indziej, niż się wydaje."
+
 #: apps/mobile/components/settings/approval-settings-rows.tsx
 #: apps/web/src/components/settings/ApprovalRulesSettings.tsx
 msgid "A model approves routine actions and asks you about the rest."
@@ -12601,6 +12606,11 @@ msgstr "Otwórz w Rakazo"
 #: apps/web/src/components/pages/SharePopover.tsx
 msgid "Open link"
 msgstr "Otwórz link"
+
+#: apps/mobile/app/(settings)/general.tsx
+#: apps/web/src/pages/settings/AccountSettingsOverlay.tsx
+msgid "Open links without asking"
+msgstr "Otwieraj linki bez pytania"
 
 #: apps/web/src/pages/shell/chat/chat-header.tsx
 msgid "Open navigation"
