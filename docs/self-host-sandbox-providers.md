@@ -726,6 +726,10 @@ and deletes it afterward. The test checks that the incremental restore skips the
 unchanged random payload. The default run also makes a one-byte edit and reports
 both checkpoint archive sizes when Boat supplies the download lengths. These
 measure transfers between Boat and the test runner, excluding object storage.
+The default run also saves both exports as independently compressed, encrypted
+blocks in a temporary local directory. It reports the bytes written for each
+revision and restores both from their ordered block lists. This experiment
+does not change the hosted storage format or reduce the guest download.
 Add `--large` to generate 80,000 files and a random
 payload over 2 GiB on the local disk. Alternatively, use `--above-limit` to restore
 an encrypted, compressed local checkpoint with 5 GiB of zeros and 32 MiB of random

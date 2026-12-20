@@ -17,6 +17,8 @@ import { packHome, unpackHome } from "../../../storage/home-archive.js";
 import { compressHome, decodeHome } from "../../../storage/home-blocks.js";
 import { BoatSandboxProvider } from "./boat-sandbox.js";
 
+import { checkBoatBlocks } from "./check-boat-blocks.js";
+
 const apiKey = process.env.BOAT_API_KEY?.trim();
 if (!apiKey) throw new Error("Set BOAT_API_KEY to a disposable test account's key");
 const aboveLimit = process.argv.includes("--above-limit");
@@ -151,9 +153,15 @@ try {
     }
     process.stdout.write(`checkpoint verified in ${Math.round(performance.now() - start)} ms\n`);
     if (!large && !aboveLimit) {
-      marker = "Incremental";
-      await provider.writeFile(resumed, { path: "marker", content: Buffer.from(marker) }, context);
-      await verifyCheckpoint(marker);
+      await checkBoatBlocks(root, saved, async () => {
+        marker = "Incremental";
+        await provider.writeFile(
+          resumed,
+          { path: "marker", content: Buffer.from(marker) },
+          context,
+        );
+        await verifyCheckpoint(marker);
+      });
       assert.equal(downloads.length, 2);
       process.stdout.write(
         `checkpoint download bytes before and after a one-byte edit: ${downloads[0] ?? "unknown"}, ${downloads[1] ?? "unknown"}\n`,
