@@ -460,6 +460,15 @@ export default function General() {
           value={loadRemoteImages}
           onChange={(checked) => void setRemoteImagesPreference(checked ? "on" : "off")}
         />
+        {me?.chatPreferences?.openLinksWithoutPrompt === undefined ? null : (
+          <SettingsSwitch
+            label={t`Open links without asking`}
+            detail={t`A link from a bot can lead somewhere other than it shows.`}
+            value={me.chatPreferences.openLinksWithoutPrompt}
+            disabled={chatSaveDisabled}
+            onChange={(openLinksWithoutPrompt) => chatSave.run({ openLinksWithoutPrompt })}
+          />
+        )}
         <SettingsRow
           accessibilityRole="button"
           chevron="right"
