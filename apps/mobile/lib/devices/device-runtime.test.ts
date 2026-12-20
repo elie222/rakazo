@@ -71,15 +71,37 @@ afterEach(() => {
 function runtime() {
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
   const root = createRoot(document.createElement("div"));
-  function Runtime() {
-    useDeviceRuntime();
+  function Runtime({ ready }: { ready: boolean }) {
+    useDeviceRuntime(ready);
     return null;
   }
   return {
-    render: () => act(async () => root.render(createElement(Runtime))),
+    render: (ready = true) => act(async () => root.render(createElement(Runtime, { ready }))),
     close: () => act(() => root.unmount()),
   };
 }
+
+it("waits for the saved server and login before subscribing to phone work", async () => {
+  const app = runtime();
+  vi.mocked(subscribePhoneCredential).mockClear();
+  rpc.mockImplementation(async (path: string) =>
+    path === "devices/phone" ? { paired: true, grants: [] } : { work: [] },
+  );
+  try {
+    await app.render(false);
+    expect(subscribePhoneCredential).not.toHaveBeenCalled();
+    expect(rpc).not.toHaveBeenCalled();
+    await app.render();
+    expect(subscribePhoneCredential).toHaveBeenCalledOnce();
+    expect(rpc.mock.calls.filter(([path]) => path === "devices/claim")).toEqual([
+      ["devices/claim", { deviceToken: "device-token" }],
+    ]);
+  } finally {
+    app.close();
+    vi.mocked(subscribePhoneCredential).mockClear();
+    vi.unstubAllGlobals();
+  }
+});
 
 it("reports on pairing and resume without reading usage or requiring a grant", async () => {
   const app = runtime();
