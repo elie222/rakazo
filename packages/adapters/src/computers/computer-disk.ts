@@ -1,4 +1,5 @@
 import type { AdapterContext, ComputerRef, SandboxProvider } from "@rakazo/adapter-kit";
+import { BackupGroupSchema } from "@rakazo/contracts";
 import { deadlineSignal } from "@rakazo/core";
 import type { PrismaClient } from "@rakazo/db";
 import { readJsonColumn } from "@rakazo/db";
@@ -136,7 +137,11 @@ export function diskNoteInstruction(disk: StoredDisk): string | undefined {
 const saveLimitSchema = z.object({
   limit: z.enum(["files", "bytes"]),
   selected: z
-    .object({ bytes: z.number().int().nonnegative(), files: z.number().int().nonnegative() })
+    .object({
+      bytes: z.number().int().nonnegative(),
+      files: z.number().int().nonnegative(),
+      groups: z.array(BackupGroupSchema).max(4).optional(),
+    })
     .optional(),
   maxBytes: z.number(),
   maxFiles: z.number(),

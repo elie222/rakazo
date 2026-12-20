@@ -56,7 +56,13 @@ import {
 import type { BoatCommands } from "./boat-commands.js";
 import { BoatApiError } from "./boat-errors.js";
 import { filterExport } from "./boat-export.js";
-import { PARTS_READY, parseParts, prepareParts } from "./boat-export-parts.js";
+import {
+  PARTS_READY,
+  parseParts,
+  parseSelection,
+  prepareParts,
+  reportLimit,
+} from "./boat-export-parts.js";
 import type { BoatLifecycle, BoatTarget } from "./boat-lifecycle.js";
 import { waitWithSignal } from "./boat-lifecycle.js";
 
@@ -175,14 +181,9 @@ export class BoatFiles {
           (result.exitCode === BOAT_ARCHIVE_TOO_MANY_FILES ||
             result.exitCode === BOAT_ARCHIVE_TOO_MANY_BYTES)
         ) {
-          const counts = /^(\d+) (\d+)$/.exec(result.stdout.trim());
-          const files = Number(counts?.[1]);
-          const bytes = Number(counts?.[2]);
           throw new WorkspaceTooLargeError(
             result.exitCode === BOAT_ARCHIVE_TOO_MANY_FILES ? "files" : "bytes",
-            Number.isSafeInteger(files) && Number.isSafeInteger(bytes)
-              ? { files, bytes }
-              : undefined,
+            parseSelection(result.stdout),
           );
         }
         if (result.exitCode !== 0 || result.timedOut) {
@@ -863,8 +864,8 @@ export function archiveBoatWorkspaceCommand(
       ? [
           `counts=$(awk '{ total += $1 } END { printf "%d %.0f", NR, total }' "$archive.sizes") || { ${cleanup}; exit 2; }`,
           'read -r files bytes <<< "$counts"',
-          `if [ "$files" -gt ${Math.floor(limits.maxFiles)} ]; then echo "$counts"; ${cleanup}; exit ${BOAT_ARCHIVE_TOO_MANY_FILES}; fi`,
-          `if [ "$bytes" -gt ${Math.floor(limits.maxBytes)} ]; then echo "$counts"; ${cleanup}; exit ${BOAT_ARCHIVE_TOO_MANY_BYTES}; fi`,
+          `if [ "$files" -gt ${Math.floor(limits.maxFiles)} ]; then refusal=${BOAT_ARCHIVE_TOO_MANY_FILES}; elif [ "$bytes" -gt ${Math.floor(limits.maxBytes)} ]; then refusal=${BOAT_ARCHIVE_TOO_MANY_BYTES}; else refusal=0; fi`,
+          `if [ "$refusal" -ne 0 ]; then ${reportLimit}; ${cleanup}; exit "$refusal"; fi`,
         ]
       : []),
     ...(plan?.candidates.size ? [`${filterExport(plan)} || { ${cleanup}; exit 86; }`] : []),
