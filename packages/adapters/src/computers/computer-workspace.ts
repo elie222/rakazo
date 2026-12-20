@@ -35,7 +35,7 @@ import {
   WORKSPACE_SAVE_LIMITS,
 } from "../storage/workspace-save-policy.js";
 import { stagingPeers, workspaceStaging, writeStagedChunk } from "../storage/workspace-staging.js";
-import { currentSaveLimit } from "./computer-disk.js";
+import { currentSaveLimit, measureComputerDisk } from "./computer-disk.js";
 import {
   isSandboxDamagedError,
   isSandboxGoneError,
@@ -492,6 +492,7 @@ export async function checkpointComputerWorkspace(
         homeRevisionAt: true,
         homeSaveLimit: true,
         diskUsedBytes: true,
+        providerRef: true,
         updatedAt: true,
       },
     });
@@ -505,6 +506,7 @@ export async function checkpointComputerWorkspace(
   }
   // Only background run checkpoints can wait. Sleep, replacement and explicit saves
   // always recheck the live workspace, even if the last export was over the limit.
+  let diskUsedBytes = before?.diskUsedBytes == null ? null : Number(before.diskUsedBytes);
   if (record?.opportunistic && before?.homeSaveLimit) {
     const last = currentSaveLimit({ ...before, id: record.computer.id });
     const now = Date.now();
@@ -512,20 +514,33 @@ export async function checkpointComputerWorkspace(
       last &&
       last.maxBytes === saveLimits.maxBytes &&
       last.maxFiles === saveLimits.maxFiles &&
-      (last.diskUsedBytes === null ||
-        before.diskUsedBytes === null ||
-        Number(before.diskUsedBytes) >= last.diskUsedBytes) &&
       last.attemptedAt <= now &&
       last.retryAt > now &&
       last.retryAt <= last.attemptedAt + SAVE_LIMIT_RETRY_MS
     ) {
-      getLogger().info("computer.checkpoint_backoff", {
-        "computer.id": record.computer.id,
-        provider: computer.kind,
-        limit: last.limit,
-        retryAt: last.retryAt,
-      });
-      return undefined;
+      // The run-start reading predates any cleanup done by this run. Only
+      // probe an already active guest when we'd otherwise skip its backup.
+      const shrank = () =>
+        last.diskUsedBytes !== null && diskUsedBytes !== null && diskUsedBytes < last.diskUsedBytes;
+      if (
+        last.diskUsedBytes !== null &&
+        !shrank() &&
+        before.providerRef === computer.providerRef &&
+        (before.state === "running" || before.state === "suspending")
+      ) {
+        const disk = await measureComputerDisk(sandbox, computer, context);
+        context.signal.throwIfAborted();
+        if (disk) diskUsedBytes = Number(disk.diskUsedBytes);
+      }
+      if (!shrank()) {
+        getLogger().info("computer.checkpoint_backoff", {
+          "computer.id": record.computer.id,
+          provider: computer.kind,
+          limit: last.limit,
+          retryAt: last.retryAt,
+        });
+        return undefined;
+      }
     }
   }
   let stagingDirectory: Awaited<ReturnType<typeof createStagingDirectory>> | undefined;
@@ -657,7 +672,7 @@ export async function checkpointComputerWorkspace(
               revision: before.homeRevision,
               savedAt: before.homeRevisionAt?.getTime() ?? null,
               generation: before.screenGeneration,
-              diskUsedBytes: before.diskUsedBytes == null ? null : Number(before.diskUsedBytes),
+              diskUsedBytes,
               attemptedAt,
               retryAt: attemptedAt + SAVE_LIMIT_RETRY_MS,
             },
