@@ -1275,8 +1275,10 @@ msgstr "モデルが日常的な操作を承認し、それ以外はあなたに
 msgid "A product restock"
 msgstr "商品の再入荷"
 
+#: apps/mobile/app/page.tsx
 #: apps/mobile/lib/thread/send/thread-send.ts
 #: apps/web/src/pages/shell/composer/use-composer-actions.ts
+#: apps/web/src/pages/shell/composer/use-page-citations.ts
 msgid "A reply can quote up to {MAX_REPLY_QUOTES} passages."
 msgstr "返信で引用できる箇所は最大{MAX_REPLY_QUOTES}件までです。"
 
@@ -3834,9 +3836,9 @@ msgstr "ご自身で確認してください"
 msgid "Check with me before"
 msgstr "事前に確認が必要なこと"
 
+#: apps/web/src/components/pages/OpenPage.tsx
 #: apps/web/src/components/pages/PageDrawing.tsx
 #: apps/web/src/components/pages/PageReviewHost.tsx
-#: apps/web/src/components/pages/PageViewHost.tsx
 #: apps/web/src/pages/PageAppPage.tsx
 msgid "Check your connection and try again."
 msgstr "接続を確認して、もう一度お試しください。"
@@ -4027,8 +4029,10 @@ msgstr "選択したボット"
 msgid "CI result"
 msgstr "CI結果"
 
+#: apps/mobile/app/page.tsx
 #: apps/mobile/components/thread/message-row.tsx
 #: apps/mobile/components/thread/quote-sheet.tsx
+#: apps/web/src/lib/pages/pages.ts
 #: apps/web/src/pages/shell/chat/quote-selection-button.tsx
 msgid "Cite"
 msgstr "引用"
@@ -4331,8 +4335,11 @@ msgstr "コマンド"
 msgid "Command menu"
 msgstr "コマンドメニュー"
 
+#: apps/mobile/app/page-review.tsx
+#: apps/mobile/app/page.tsx
 #: apps/mobile/lib/pages/page-review-comments.tsx
 #: apps/web/src/components/pages/PageReviewComments.tsx
+#: apps/web/src/lib/pages/pages.ts
 #: apps/web/src/pages/space/Board.tsx
 msgid "Comment"
 msgstr "コメント"
@@ -5157,7 +5164,7 @@ msgid "Could not change where this is available"
 msgstr "利用可能な場所を変更できませんでした"
 
 #: apps/mobile/app/page-share.tsx
-#: apps/web/src/components/pages/PageViewHost.tsx
+#: apps/web/src/components/pages/OpenPage.tsx
 msgid "Could not change who can view this page. Try again."
 msgstr "このページを閲覧できる人を変更できませんでした。もう一度お試しください。"
 
@@ -6139,8 +6146,8 @@ msgstr "スペースの名前を変更できませんでした"
 msgid "Could not rename the page."
 msgstr "ページの名前を変更できませんでした。"
 
+#: apps/web/src/components/pages/OpenPage.tsx
 #: apps/web/src/components/pages/PagesList.tsx
-#: apps/web/src/components/pages/PageViewHost.tsx
 msgid "Could not rename this page. Try again."
 msgstr "このページの名前を変更できませんでした。もう一度お試しください。"
 
@@ -6674,7 +6681,7 @@ msgstr "通知を更新できませんでした"
 msgid "Could not update phone access"
 msgstr "スマートフォンのアクセス設定を更新できませんでした"
 
-#: apps/web/src/components/pages/PageViewHost.tsx
+#: apps/web/src/components/pages/OpenPage.tsx
 #: apps/web/src/pages/space/Collections.tsx
 msgid "Could not update pin"
 msgstr "サイドバーのピン留めを更新できませんでした"
@@ -8093,7 +8100,9 @@ msgstr "アバターを編集"
 msgid "Edit budget"
 msgstr "予算を編集"
 
+#. placeholder {0}: q.text
 #. placeholder {0}: quote.text
+#: apps/mobile/app/page.tsx
 #: apps/mobile/components/thread/thread-composer-dock.tsx
 msgid "Edit citation: {0}"
 msgstr "引用を編集: {0}"
@@ -9887,7 +9896,7 @@ msgstr "できること:"
 msgid "It could not be opened. Try again from the sidebar."
 msgstr "開けませんでした。サイドバーからもう一度お試しください。"
 
-#: apps/web/src/components/pages/PageViewHost.tsx
+#: apps/web/src/components/pages/OpenPage.tsx
 #: apps/web/src/pages/PageAppPage.tsx
 msgid "It may have been deleted, or it belongs to someone else."
 msgstr "削除されたか、別のユーザーのページの可能性があります。"
@@ -12549,6 +12558,7 @@ msgstr "コンピューターを開く"
 msgid "Open computer settings"
 msgstr "コンピューター設定を開く"
 
+#: apps/mobile/app/page.tsx
 #: apps/mobile/app/routine.tsx
 msgid "Open conversation"
 msgstr "会話を開く"
@@ -13264,7 +13274,7 @@ msgid "Pin message"
 msgstr "メッセージをピン留め"
 
 #: apps/mobile/app/collections/index.tsx
-#: apps/web/src/components/pages/PageViewHost.tsx
+#: apps/web/src/components/pages/OpenPage.tsx
 #: apps/web/src/pages/space/Collections.tsx
 msgid "Pin to sidebar"
 msgstr "サイドバーにピン留め"
@@ -17704,10 +17714,10 @@ msgid "This page couldn't be shown."
 msgstr "このページを表示できませんでした。"
 
 #: apps/mobile/lib/pages/page-card.tsx
+#: apps/web/src/components/pages/OpenPage.tsx
 #: apps/web/src/components/pages/PageCard.tsx
 #: apps/web/src/components/pages/PageDrawing.tsx
 #: apps/web/src/components/pages/PageReviewHost.tsx
-#: apps/web/src/components/pages/PageViewHost.tsx
 #: apps/web/src/pages/PageAppPage.tsx
 msgid "This page couldn't load"
 msgstr "このページを読み込めませんでした"
@@ -17715,8 +17725,8 @@ msgstr "このページを読み込めませんでした"
 #: apps/mobile/app/page-review.tsx
 #: apps/mobile/app/page-share.tsx
 #: apps/mobile/app/page.tsx
+#: apps/web/src/components/pages/OpenPage.tsx
 #: apps/web/src/components/pages/PageReviewHost.tsx
-#: apps/web/src/components/pages/PageViewHost.tsx
 #: apps/web/src/pages/PageAppPage.tsx
 #: apps/web/src/pages/SharedPage.tsx
 msgid "This page isn't available"
@@ -18369,7 +18379,7 @@ msgid "Unpin"
 msgstr "ピン留めを解除"
 
 #: apps/mobile/app/collections/index.tsx
-#: apps/web/src/components/pages/PageViewHost.tsx
+#: apps/web/src/components/pages/OpenPage.tsx
 #: apps/web/src/pages/space/Collections.tsx
 msgid "Unpin from sidebar"
 msgstr "サイドバーのピン留めを解除"
@@ -19564,8 +19574,8 @@ msgstr "カードへの請求は行われていません"
 
 #: apps/mobile/app/page-review.tsx
 #: apps/mobile/app/page.tsx
+#: apps/web/src/components/pages/OpenPage.tsx
 #: apps/web/src/components/pages/PageReviewHost.tsx
-#: apps/web/src/components/pages/PageViewHost.tsx
 #: apps/web/src/pages/PageAppPage.tsx
 msgid "Your changes aren't saved. Check your connection."
 msgstr "変更は保存されていません。接続を確認してください。"
