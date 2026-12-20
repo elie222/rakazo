@@ -205,7 +205,15 @@ export async function preparePiTurn(
             : midTaskMessageFromPrompt(steeringText(item), item.origin),
         request.promptSpeaker ? speakerText(request.promptSpeaker, request.prompt) : request.prompt,
       );
-      if (initialSteering.length || images?.length) request.routineScript = undefined;
+      if (request.routineScript) {
+        const interrupted = Boolean(initialSteering.length || images?.length);
+        getLogger().info("routine.script_offer", {
+          available: offeredToolNames.has("code_mode"),
+          interrupted,
+          cached: Boolean(request.routineScript.code),
+        });
+        if (interrupted) request.routineScript = undefined;
+      }
       const script = request.routineScript;
       const tool = script?.code && getTools().find((t) => t.name === "code_mode");
       if (!tool || !script?.code) {

@@ -6,6 +6,7 @@ import { isAbsolute, join } from "node:path";
 import type { AgentTool, AgentToolResult } from "@earendil-works/pi-agent-core";
 import type { JsonValue } from "@earendil-works/pi-ai";
 import { anySignal, deadlineSignal, isRecord, redactSecrets } from "@rakazo/core";
+import { getLogger } from "@rakazo/logging";
 import { z } from "zod";
 import { terminatingToolResult } from "../../../../approvals/approval-effect.js";
 import { isRunningShellCommand } from "../../../../computers/sandbox/shell-command-stream.js";
@@ -66,7 +67,14 @@ export function codeModeAgentTool(
     async execute(parentId, params, signal, update) {
       const deno = codeModeRuntime(host.request.botId);
       const { code, save } = params as { code: string; save?: boolean };
-      let reusable = !resuming && save === true && host.toolCallBudget.count === 1;
+      let refusal = resuming
+        ? "resumed"
+        : save !== true
+          ? "one_off"
+          : host.toolCallBudget.count !== 1
+            ? "late"
+            : undefined;
+      let outcome = "interrupted";
       if (!deno || typeof code !== "string" || !code || code.length > 16000)
         throw new Error(codeModeErrors.invalidRequest);
       const deadline = deadlineSignal(
@@ -120,21 +128,24 @@ export function codeModeAgentTool(
           if (!pending.includes("\n")) continue;
           const data = message.parse(JSON.parse(pending));
           pending = "";
-          if ("error" in data)
+          if ("error" in data) {
+            outcome = "script_error";
             return {
               ...result(
                 codeModeErrors.scriptFailed(redactSecrets(data.error, host.request.secrets ?? [])),
               ),
               isError: true,
             };
+          }
           if ("value" in data) {
             const text = redactSecrets(JSON.stringify(data.value), host.request.secrets ?? []);
             const canSave =
-              reusable &&
+              !refusal &&
               count > 0 &&
               host.pendingShells.length === 0 &&
               toolResultError(data.value) === undefined &&
               clipToolResultText(text) === text;
+            outcome = canSave ? "eligible" : "invalid_result";
             if (canSave) host.request.routineScript?.save(code);
             if (data.quiet && data.value === null && host.request.routineScript) {
               if (!canSave) return { ...result(codeModeErrors.quietFailed), isError: true };
@@ -161,7 +172,7 @@ export function codeModeAgentTool(
             return response;
           deadline.throwIfAborted();
           const failed = toolCompletionOutcome({ result: response }) === "failed";
-          if (failed || isRunningShellCommand(response.details)) reusable = false;
+          if (failed || isRunningShellCommand(response.details)) refusal ??= "tool_incomplete";
           script.completed.push({ name: data.call.name, failed });
           const text = response.content
             .filter((part) => part.type === "text")
@@ -184,6 +195,12 @@ export function codeModeAgentTool(
         deadline.removeEventListener("abort", stop);
         stop();
         await closed;
+        if (host.request.routineScript) {
+          getLogger().info("routine.script_attempt", {
+            replay: Boolean(script.start),
+            outcome: refusal ?? outcome,
+          });
+        }
       }
     },
   };
