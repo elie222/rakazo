@@ -33,6 +33,7 @@ import { createRunExecutor } from "../executor/executor.js";
 import type { TurnCheckpoint } from "../turn/turn-checkpoint.js";
 import { serializeTurnCheckpoint } from "../turn/turn-checkpoint.js";
 import {
+  CHECKPOINT_DRAIN_MS,
   drainRuns,
   RUN_DRAIN_MS,
   RunJobPublisher,
@@ -211,7 +212,7 @@ describePostgres("a stopping process and the runs it is executing (PostgreSQL)",
     const stopping = new AbortController();
     const drain = options.drains ? drainRuns(stopping.signal) : undefined;
     const checkpointDrain = options.drains
-      ? drainRuns(stopping.signal, 2 * RUN_DRAIN_MS)
+      ? drainRuns(stopping.signal, CHECKPOINT_DRAIN_MS)
       : undefined;
     const starter = new RunStarter(realtime, { signal: stopping.signal });
     const jobs = new RunJobPublisher(
@@ -653,10 +654,10 @@ describePostgres("a stopping process and the runs it is executing (PostgreSQL)",
       try {
         vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
         leaving.signalStop();
-        vi.advanceTimersByTime(RUN_DRAIN_MS);
+        vi.advanceTimersByTime(30 * 60_000 - 1);
         expect(saving.aborted).toBe(false);
         if (outcome === "times out") {
-          vi.advanceTimersByTime(RUN_DRAIN_MS);
+          vi.advanceTimersByTime(1);
           expect(saving.aborted).toBe(true);
         }
       } finally {
