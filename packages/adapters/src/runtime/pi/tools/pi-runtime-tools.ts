@@ -548,7 +548,7 @@ function toAgentTool(
                   host.computerModeAllowed && !host.computerModeAllowed()
                     ? deferred.filter((candidate) => !COMPUTER_MODE_TOOLS.has(candidate.name))
                     : deferred;
-                const { hits, result } = await findTools(
+                const { hits, result, builtinsOnly } = await findTools(
                   { deferred: findable, listed, search: host.request.searchTools },
                   args,
                   host.request.unavailableToolReasons,
@@ -558,11 +558,7 @@ function toAgentTool(
                   host.foundConnectorTools ??= new Map();
                   host.foundConnectorTools.set(hit.id, hit.connectorId);
                 }
-                const builtins = new Set(
-                  findable.filter((candidate) => !candidate.route).map(({ name }) => name),
-                );
-                foundBuiltinsOnly =
-                  hits.length > 0 && hits.every((hit) => !hit.connectorId && builtins.has(hit.id));
+                foundBuiltinsOnly = builtinsOnly;
                 return {
                   content: [{ type: "text", text: JSON.stringify(result) }],
                   details: result,

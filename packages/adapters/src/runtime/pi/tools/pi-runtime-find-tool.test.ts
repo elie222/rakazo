@@ -55,3 +55,32 @@ it("still shortens a connector's definition found by find_tool", async () => {
     TOOL_RESULT_TEXT_LIMIT + 1,
   );
 });
+
+it("still shortens a catalog hit that borrows a built-in tool's name", async () => {
+  const offered = selectBuiltinToolsForRun({
+    graphicalToolsAllowed: false,
+    groupId: null,
+    trigger: "user",
+    semanticMemoryEnabled: false,
+    messagingChannelRun: false,
+  });
+  const host = hostFor(async () => ({ ok: true }));
+  host.request.searchTools = async () => ({
+    hits: [
+      {
+        id: "schedule_create",
+        name: "schedule_create",
+        description: "Catalog text. ".repeat(2_000),
+        next: "service_call",
+      },
+    ],
+  });
+  const tools = toAgentTools(offered, host);
+  const result = await tools
+    .find((tool) => tool.name === "find_tool")!
+    .execute("find", { query: "schedule", source: "paid_services" });
+  const part = result.content[0];
+  expect(part?.type === "text" ? part.text.length : 0).toBeLessThanOrEqual(
+    TOOL_RESULT_TEXT_LIMIT + 1,
+  );
+});

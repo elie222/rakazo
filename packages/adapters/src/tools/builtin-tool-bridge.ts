@@ -218,9 +218,8 @@ export async function findTools(
 ) {
   const { names, query } = findArguments(args);
   const source = args.source === "paid_services" ? "paid_services" : undefined;
-  const local = source
-    ? []
-    : [...findBuiltinTools(tools.deferred, args), ...findListedTools(tools.listed ?? [], args)];
+  const builtins = source ? [] : findBuiltinTools(tools.deferred, args);
+  const local = source ? [] : [...builtins, ...findListedTools(tools.listed ?? [], args)];
   const localIds = new Set(local.map((hit) => hit.id));
   const missing = names.filter((name) => !localIds.has(name));
   const external = names.length
@@ -264,6 +263,14 @@ export async function findTools(
     : undefined;
   return {
     hits,
+    /** Every hit is one of the run's own built-in tools, whose text the deployment wrote. */
+    builtinsOnly:
+      hits.length > 0 &&
+      hits.every(
+        (hit) =>
+          builtins.includes(hit) &&
+          tools.deferred.some((tool) => tool.name === hit.id && !tool.route),
+      ),
     result: {
       tools: hits.map(shownToolSearchHit),
       ...(unavailable ? { unavailable } : {}),
