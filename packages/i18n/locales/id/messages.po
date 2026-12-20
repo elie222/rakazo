@@ -12891,6 +12891,10 @@ msgstr "Output"
 msgid "Own computer"
 msgstr "Komputer sendiri"
 
+#: apps/mobile/app/(settings)/billing.tsx
+msgid "Own key or subscription"
+msgstr "Kunci sendiri atau langganan"
+
 #: apps/web/src/pages/shell/bots/avatar-studio-popover.tsx
 msgid "Own shape"
 msgstr "Bentuk sendiri"
@@ -19746,7 +19750,6 @@ msgstr "Sesi Anda telah berakhir"
 msgid "Your skills"
 msgstr "Keterampilan Anda"
 
-#: apps/mobile/app/(settings)/billing.tsx
 #: apps/mobile/app/paywall.tsx
 #: apps/web/src/components/billing/ModelCredits.tsx
 msgid "Your subscription or API key"

@@ -12891,6 +12891,10 @@ msgstr "Output"
 msgid "Own computer"
 msgstr "Proprio computer"
 
+#: apps/mobile/app/(settings)/billing.tsx
+msgid "Own key or subscription"
+msgstr "Chiave propria o abbonamento"
+
 #: apps/web/src/pages/shell/bots/avatar-studio-popover.tsx
 msgid "Own shape"
 msgstr "Forma propria"
@@ -19746,7 +19750,6 @@ msgstr "La tua sessione è scaduta"
 msgid "Your skills"
 msgstr "Le tue skill"
 
-#: apps/mobile/app/(settings)/billing.tsx
 #: apps/mobile/app/paywall.tsx
 #: apps/web/src/components/billing/ModelCredits.tsx
 msgid "Your subscription or API key"

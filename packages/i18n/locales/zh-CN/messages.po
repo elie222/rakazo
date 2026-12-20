@@ -12897,6 +12897,10 @@ msgstr "输出"
 msgid "Own computer"
 msgstr "专属电脑"
 
+#: apps/mobile/app/(settings)/billing.tsx
+msgid "Own key or subscription"
+msgstr "自有密钥或订阅"
+
 #: apps/web/src/pages/shell/bots/avatar-studio-popover.tsx
 msgid "Own shape"
 msgstr "专属形状"
@@ -19752,7 +19756,6 @@ msgstr "会话已过期"
 msgid "Your skills"
 msgstr "你的技能"
 
-#: apps/mobile/app/(settings)/billing.tsx
 #: apps/mobile/app/paywall.tsx
 #: apps/web/src/components/billing/ModelCredits.tsx
 msgid "Your subscription or API key"

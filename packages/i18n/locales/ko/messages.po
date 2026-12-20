@@ -12897,6 +12897,10 @@ msgstr "출력"
 msgid "Own computer"
 msgstr "전용 컴퓨터"
 
+#: apps/mobile/app/(settings)/billing.tsx
+msgid "Own key or subscription"
+msgstr "내 키 또는 구독"
+
 #: apps/web/src/pages/shell/bots/avatar-studio-popover.tsx
 msgid "Own shape"
 msgstr "원래 모양"
@@ -19752,7 +19756,6 @@ msgstr "세션이 만료되었습니다"
 msgid "Your skills"
 msgstr "내 스킬"
 
-#: apps/mobile/app/(settings)/billing.tsx
 #: apps/mobile/app/paywall.tsx
 #: apps/web/src/components/billing/ModelCredits.tsx
 msgid "Your subscription or API key"
