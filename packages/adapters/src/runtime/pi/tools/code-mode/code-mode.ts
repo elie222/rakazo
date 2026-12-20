@@ -23,6 +23,7 @@ const message = z.union([
   z.strictObject({
     call: z.strictObject({
       name: z.string().min(1).max(128),
+      onOversize: z.literal("returnError").optional(),
       arguments: z.record(z.string(), z.unknown()).default({}),
     }),
   }),
@@ -208,7 +209,8 @@ export function codeModeAgentTool(
           const call = { name: data.call.name, status: "failed" };
           calls.push(call);
           execution = "tool_error";
-          const response = await useTool.execute(id, data.call, deadline, update);
+          const { onOversize, ...toolCall } = data.call;
+          const response = await useTool.execute(id, toolCall, deadline, update);
           if (
             host.pausePending ||
             response.terminate ||
@@ -236,7 +238,13 @@ export function codeModeAgentTool(
             .filter((part) => part.type === "text")
             .map((part) => part.text)
             .join("\n");
-          if (text.length > 256 * 1024) rejectScript("too_large", codeModeErrors.resultTooLarge);
+          if (text.length > 256 * 1024) {
+            if (!onOversize) rejectScript("too_large", codeModeErrors.resultTooLarge);
+            reuseOutcome ??= "too_large";
+            call.status = "too_large";
+            child.stdin.write(`${JSON.stringify({ error: "result_too_large" })}\n`);
+            continue;
+          }
           const safe = redactSecrets(text, host.request.secrets ?? []);
           inputBytes += Buffer.byteLength(safe);
           let value: unknown = safe;
