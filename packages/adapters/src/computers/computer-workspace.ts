@@ -603,7 +603,10 @@ export async function checkpointComputerWorkspace(
     }
     stage = "commit";
     commitStarted = performance.now();
-    const revision = await home.commit(homeKey, staging.path, context);
+    const revision =
+      home instanceof ObjectAgentHomeStore && !excluded?.size
+        ? await home.commit(homeKey, staging.path, context, copied)
+        : await home.commit(homeKey, staging.path, context);
     if (
       home instanceof RemoteDiskAgentHomeStore &&
       sandboxKindCapabilities(computer.kind).serverHomeMount === "always"

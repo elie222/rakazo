@@ -2032,6 +2032,35 @@ describe("the local cache of object-backed homes", () => {
     return { sandbox, restored };
   }
 
+  it("skips comparison only for a known different export of the current revision", async ({
+    onTestFinished,
+  }) => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    onTestFinished(() => {
+      vi.useRealTimers();
+    });
+    const { root, storage, records, otherHost } = await setup();
+    const store = new ObjectAgentHomeStore(root, storage, records, undefined, undefined, true);
+    let value = "a";
+    const { sandbox } = remoteSandbox(async function* () {
+      yield { path: "notes", content: Buffer.from(value) };
+    });
+    const save = (host = store) =>
+      checkpointComputerWorkspace(host, sandbox, "bot-1", boatComputer, context);
+    await save();
+    const downloads = vi.spyOn(storage, "get");
+    value = "longer";
+    const changed = await save();
+    expect(downloads.mock.calls.map(([key]) => key.split("/").pop())).toEqual([changed]);
+    value = "edited";
+    const edited = await save();
+    expect(edited).not.toBe(changed);
+    expect(await exported(await otherHost(), "bot-1")).toEqual({ notes: "edited" });
+    value = "another host wrote this";
+    const remote = await save(await otherHost());
+    expect(await save()).toBe(remote);
+  });
+
   it("saves a remote computer straight from its staged files and keeps no copy", async () => {
     const { root, store, otherHost } = await setup();
     const { sandbox } = remoteSandbox(async function* () {
