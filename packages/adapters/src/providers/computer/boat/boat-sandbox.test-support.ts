@@ -44,7 +44,7 @@ import type {
   UpdateRequest,
   WriteFileRequest,
 } from "@boatdev/sdk";
-import { ResponseError } from "@boatdev/sdk";
+import { CreateSandboxResponseFromJSON, ResponseError } from "@boatdev/sdk";
 import { parse } from "shell-quote";
 import { vi } from "vitest";
 import { shouldSkipPortableWorkspaceFile } from "../../../computers/computer-workspace.js";
@@ -244,7 +244,23 @@ export class FakeBoatApi implements BoatSandboxSdk {
     }
   }
 
+  private readonly createdByKey = new Map<string, CreateSandboxResponse>();
+  /** Simulate an accepted create whose response lost the sandbox object. */
+  incompleteCreateResponses = 0;
+
   async create(request: CreateRequest = {}): Promise<CreateSandboxResponse> {
+    const key = request.idempotencyKey;
+    const previous = key && this.createdByKey.get(key);
+    const result = previous || this.allocate(request);
+    if (key) this.createdByKey.set(key, result);
+    if (this.incompleteCreateResponses > 0) {
+      this.incompleteCreateResponses--;
+      return CreateSandboxResponseFromJSON({ ok: true, type: result.type, status: result.status });
+    }
+    return result;
+  }
+
+  private allocate(request: CreateRequest): CreateSandboxResponse {
     this.start();
     this.checkType(request.createSandboxRequest?.type);
     const from = request.createSandboxRequest?.from;

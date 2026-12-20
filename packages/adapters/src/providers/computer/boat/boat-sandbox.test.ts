@@ -637,6 +637,29 @@ describe("BoatSandboxProvider", () => {
     }
   });
 
+  it("recovers an incomplete create response without allocating a second sandbox", async () => {
+    const api = new FakeBoatApi();
+    api.incompleteCreateResponses = 1;
+    const provider = new BoatSandboxProvider({ apiKey: "test-key" }, api);
+    const request = { botId: "bot-a", homePath: "/unused" };
+    const first = await provider.provision(request, context);
+    expect(api.creates).toHaveLength(1);
+    expect(api.files(first.id)).toBeDefined();
+    const next = await provider.provision(request, context);
+    expect(next.id).not.toBe(first.id);
+  });
+
+  it("reports a provider outage after one incomplete create replay", async () => {
+    const api = new FakeBoatApi();
+    api.incompleteCreateResponses = 2;
+    const provider = new BoatSandboxProvider({ apiKey: "test-key" }, api);
+    await expect(
+      provider.provision({ botId: "bot-a", homePath: "/unused" }, context),
+    ).rejects.toBeInstanceOf(SandboxUnresponsiveError);
+    expect(api.incompleteCreateResponses).toBe(0);
+    expect(api.creates).toHaveLength(1);
+  });
+
   it("creates no-env sandboxes and implements execution and file operations", async () => {
     const api = new FakeBoatApi();
     const create = vi.spyOn(api, "create");
@@ -652,6 +675,7 @@ describe("BoatSandboxProvider", () => {
     });
     expect(create).toHaveBeenCalledWith(
       {
+        idempotencyKey: expect.any(String),
         createSandboxRequest: {
           ttlSeconds: 7200,
           noEnv: true,
