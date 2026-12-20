@@ -67,3 +67,12 @@ describe.each(providers)("paid service provider conformance: %s", (_name, create
     expect(await create().describe("nobody.knows", context)).toBeNull();
   });
 });
+
+it("refuses an over-budget fake lookup without recording a call", async () => {
+  const provider = new FakePaidServiceProvider();
+  const service = await provider.describe("maps.places");
+  const options = { customer: "demo", idempotencyKey: "lookup", maxCostUsd: 0.001 };
+  const result = await provider.call(service!, { body: { q: "parks" } }, options);
+  expect(result).toEqual({ outcome: "refused", reason: "over_max_cost" });
+  expect(provider.calls).toHaveLength(0);
+});
