@@ -34,6 +34,14 @@ export class BoatCommands {
     );
   }
 
+  async removeArchive(id: string, archive: string): Promise<void> {
+    const file = shellQuote(archive);
+    await bestEffort(
+      "remove workspace archive and batch lists",
+      this.rawCommand(id, `rm -f -- ${file} ${file}.list ${file}.part.[0-9]*`, 10),
+    );
+  }
+
   async removeFile(id: string, file: string): Promise<void> {
     await this.rawCommand(id, `rm -f -- ${shellQuote(file)}`, 10).catch(() => undefined);
   }
