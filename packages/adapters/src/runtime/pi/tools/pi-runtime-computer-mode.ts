@@ -11,6 +11,7 @@ import {
   cardOutputCeiling,
   modelForCompletion,
   resolveRuntimeModel,
+  resolveRuntimeModelForRun,
   sameModelTarget,
 } from "../pi-runtime-models.js";
 import { parametersFor } from "./pi-runtime-tool-parameters.js";
@@ -98,11 +99,11 @@ export async function restoreTurnModel(
 export function computerTarget(
   config: AgentRunModel,
   contextBudgetTokens?: number,
+  selected = resolveRuntimeModel(config),
 ): RuntimeModelTarget {
   // Explicit configuration only: never borrow the main role's or environment credentials.
   if (!config.oauth && !config.apiKey && config.provider !== "openai-compatible")
     throw new Error("Computer model requires an explicitly authenticated configuration");
-  const selected = resolveRuntimeModel(config);
   if (!selected.model) throw new Error("Computer model is unavailable");
   if (!selected.model.input.includes("image") || config.acceptsImages === false)
     throw new Error("Computer model must support image input");
@@ -114,6 +115,15 @@ export function computerTarget(
     apiKey: selected.apiKey,
     credentials: selected.credentials,
   };
+}
+
+export async function computerTargetForRun(
+  config: AgentRunModel,
+  contextBudgetTokens: number | undefined,
+  signal: AbortSignal,
+): Promise<RuntimeModelTarget> {
+  const selected = await resolveRuntimeModelForRun(config, signal);
+  return computerTarget(config, contextBudgetTokens, selected);
 }
 
 export function computerTransitionTool(

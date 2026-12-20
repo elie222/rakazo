@@ -1,9 +1,12 @@
 import { builtinModels } from "@earendil-works/pi-ai/providers/all";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import * as transport from "../../../network/undici-fetch.js";
 import {
   LOCAL_PROVIDER_ID,
   localBaseUrl,
+  localModelLimits,
   localProvider,
+  readLocalModelDetails,
   registerLocalProvider,
 } from "./pi-local-provider.js";
 import { localModelIds } from "./pi-local-provider-id.js";
@@ -11,6 +14,7 @@ import { localModelIds } from "./pi-local-provider-id.js";
 const ENV_KEYS = [
   "RAKAZO_LOCAL_MODELS",
   "RAKAZO_LOCAL_MODELS_URL",
+  "RAKAZO_LOCAL_MODELS_API_KEY",
   "RAKAZO_LOCAL_CONTEXT_WINDOW",
   "RAKAZO_LOCAL_MAX_TOKENS",
   "RAKAZO_LOCAL_TOKENS_PER_MINUTE",
@@ -22,6 +26,7 @@ const saved = new Map<string, string | undefined>();
 for (const key of ENV_KEYS) saved.set(key, process.env[key]);
 
 afterEach(() => {
+  vi.restoreAllMocks();
   for (const key of ENV_KEYS) {
     const value = saved.get(key);
     if (value === undefined) delete process.env[key];
@@ -188,5 +193,98 @@ describe("local model provider", () => {
     setModels("qwen3:4b");
     const withLocal = registerLocalProvider(builtinModels());
     expect(withLocal.getModel(LOCAL_PROVIDER_ID, "qwen3:4b")).toBeDefined();
+  });
+
+  it("keeps the automatic cap on the model used for length recovery", () => {
+    delete process.env.RAKAZO_LOCAL_MAX_TOKENS;
+    delete process.env.RAKAZO_LOCAL_CONTEXT_WINDOW;
+    expect(localModelLimits({}, { contextWindow: 200_000, maxTokens: 100_000 })).toEqual({
+      contextWindow: 200_000,
+      maxTokens: 32_768,
+    });
+    expect(localModelLimits({}, { contextWindow: 64_000 })).toEqual({
+      contextWindow: 64_000,
+      maxTokens: 4096,
+    });
+  });
+
+  it("uses auto values only as per-field fallbacks and keeps connection limits", () => {
+    process.env.RAKAZO_LOCAL_CONTEXT_WINDOW = "auto:48000";
+    process.env.RAKAZO_LOCAL_MAX_TOKENS = "auto:3072";
+    const listed = { contextWindow: 196_608, maxTokens: 49_152 };
+    expect(localModelLimits({}, listed)).toEqual(listed);
+    expect(localModelLimits({})).toEqual({ contextWindow: 48_000, maxTokens: 3072 });
+    expect(localModelLimits({}, { contextWindow: 16_000 })).toEqual({
+      contextWindow: 16_000,
+      maxTokens: 3072,
+    });
+    expect(localModelLimits({ maxTokens: 512 }, listed).maxTokens).toBe(512);
+    process.env.RAKAZO_LOCAL_CONTEXT_WINDOW = "auto:0";
+    expect(() => localModelLimits({}, listed)).toThrow(/positive integer/);
+  });
+
+  it("reads bounded metadata for configured ids and shares concurrent probes", async () => {
+    setModels("example-model");
+    process.env.RAKAZO_LOCAL_MODELS_URL = "http://127.0.0.1:19001/v1";
+    process.env.RAKAZO_LOCAL_MODELS_API_KEY = "operator-key";
+    const fetcher = vi.fn<typeof fetch>(async (_input, init) => {
+      expect(init?.headers).toEqual({
+        Accept: "application/json",
+        Authorization: "Bearer operator-key",
+      });
+      return Response.json({
+        data: [
+          { id: "example-model", metadata: { context_window: 100_000, max_output_tokens: 20_000 } },
+          {
+            id: "not-configured",
+            metadata: { context_window: 999_999, max_output_tokens: 999_999 },
+          },
+        ],
+      });
+    });
+    vi.spyOn(transport, "fetchPairedWithDispatcher").mockReturnValue(fetcher);
+
+    const [first, second] = await Promise.all([readLocalModelDetails(), readLocalModelDetails()]);
+    expect(fetcher).toHaveBeenCalledOnce();
+    expect(first).toEqual(
+      new Map([["example-model", { contextWindow: 100_000, maxTokens: 20_000 }]]),
+    );
+    expect(second).toEqual(first);
+    expect(fetcher.mock.calls[0]?.[1]?.redirect).toBe("error");
+    expect(fetcher.mock.calls[0]?.[1]?.signal).toBeInstanceOf(AbortSignal);
+    process.env.RAKAZO_LOCAL_MODELS_API_KEY = "changed";
+    fetcher.mockResolvedValueOnce(Response.json({ data: [] }));
+    expect((await readLocalModelDetails()).size).toBe(0);
+    expect(fetcher).toHaveBeenCalledTimes(2);
+  });
+
+  it.each([
+    [
+      "duplicate",
+      {
+        data: [
+          { id: "example", max_tokens: 8000 },
+          { id: "example", max_tokens: 4000 },
+        ],
+      },
+    ],
+    ["invalid", { data: [{ id: "example", max_tokens: -1, context_window: 0 }] }],
+    ["oversize", { data: [{ id: "example", max_tokens: 8000 }], padding: "x".repeat(262144) }],
+    ["malformed", { data: "broken" }],
+    ["unavailable", null],
+  ] as const)("ignores an unusable list and caches the result (%s)", async (name, body) => {
+    setModels("example");
+    process.env.RAKAZO_LOCAL_MODELS_URL = `http://127.0.0.1:19002/${name}/v1`;
+    const fetcher = vi.fn(async () => {
+      if (!body) throw new Error("offline");
+      return Response.json(body);
+    });
+    vi.spyOn(transport, "fetchPairedWithDispatcher").mockReturnValue(fetcher);
+    expect((await readLocalModelDetails()).size).toBe(0);
+    expect((await readLocalModelDetails()).size).toBe(0);
+    expect(fetcher).toHaveBeenCalledOnce();
+    vi.spyOn(Date, "now").mockReturnValue(Date.now() + 11_000);
+    await readLocalModelDetails();
+    expect(fetcher).toHaveBeenCalledTimes(2);
   });
 });

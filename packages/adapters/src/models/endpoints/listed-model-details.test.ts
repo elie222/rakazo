@@ -35,6 +35,7 @@ describe("listedModelDetails", () => {
         id: "fixture",
         context_length: 200_000,
         top_provider: { max_completion_tokens: 64_000 },
+        metadata: { context_window: 96_000, max_output_tokens: 16_000 },
         architecture: { input_modalities: ["text", "image"] },
         supported_parameters: ["tools"],
       }),
@@ -49,6 +50,15 @@ describe("listedModelDetails", () => {
         capabilities: { image_input: { supported: true } },
       }),
     ).toEqual({ contextWindow: 8_000, images: true });
+  });
+
+  it("reads context and output limits from model metadata", () => {
+    expect(
+      listedModelDetails({
+        id: "fixture",
+        metadata: { context_window: 100_000, max_output_tokens: 20_000 },
+      }),
+    ).toEqual({ contextWindow: 100_000, maxTokens: 20_000 });
   });
 });
 

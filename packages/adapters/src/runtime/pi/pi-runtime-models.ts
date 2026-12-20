@@ -25,7 +25,12 @@ import {
   withLiveImageInput,
   withModelCapabilities,
 } from "./models/pi-live-model.js";
-import { registerLocalProvider } from "./models/pi-local-provider.js";
+import {
+  localModelLimits,
+  readLocalModelDetails,
+  registerLocalProvider,
+} from "./models/pi-local-provider.js";
+import { LOCAL_PROVIDER_ID, localModelIds } from "./models/pi-local-provider-id.js";
 import { applyPiModelCompatibility } from "./models/pi-model-compat.js";
 import { CHATGPT_OAUTH_PROVIDER } from "./models/pi-oauth.js";
 import {
@@ -155,6 +160,23 @@ export function resolveRuntimeModel(modelConfig: AgentRunRequest["model"]): {
   if (model) model = withVertexRouting(model, modelConfig);
   if (model) model = withDataRetention(model, modelConfig);
   return { provider, modelId, models, model, hasCardCeiling, apiKey, credentials };
+}
+
+/** Resolve only the requested local model. Never modify a shared catalog entry. */
+export async function resolveRuntimeModelForRun(
+  config: AgentRunRequest["model"],
+  signal: AbortSignal,
+) {
+  const resolved = resolveRuntimeModel(config);
+  if (
+    resolved.provider !== LOCAL_PROVIDER_ID ||
+    !resolved.model ||
+    !localModelIds().includes(resolved.modelId)
+  )
+    return resolved;
+  const details = await readLocalModelDetails(signal);
+  const limits = localModelLimits(config, details.get(resolved.modelId));
+  return { ...resolved, model: { ...resolved.model, ...limits } };
 }
 
 function credentialStoreForRequest(

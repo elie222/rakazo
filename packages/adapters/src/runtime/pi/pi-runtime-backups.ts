@@ -24,7 +24,7 @@ import {
   cardOutputCeiling,
   modelForCompletion,
   modelTargetKey,
-  resolveRuntimeModel,
+  resolveRuntimeModelForRun,
   sameModelTarget,
 } from "./pi-runtime-models.js";
 
@@ -159,7 +159,7 @@ export function createBackupSelector(
           skip("No credential is available for the backup model.");
           continue;
         }
-        const resolved = resolveRuntimeModel(config);
+        const resolved = await resolveRuntimeModelForRun(config, signal);
         if (
           !resolved.model ||
           resolved.model.provider !== config.provider ||
