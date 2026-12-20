@@ -126,6 +126,8 @@ export function toComputerStatus(
             ? computer.state
             : "stopped";
   const limit = computer && currentSaveLimit(computer);
+  const selected = limit?.selected?.[limit.limit];
+  const maximum = limit?.limit === "bytes" ? limit.maxBytes : limit?.maxFiles;
   const diskPercent = computer ? diskUsedPercent(computer) : null;
   const diskFull =
     diskPercent !== null &&
@@ -166,8 +168,12 @@ export function toComputerStatus(
       ? {
           backupLimit: {
             unit: limit.limit,
-            maximum: limit.limit === "bytes" ? limit.maxBytes : limit.maxFiles,
-            selected: limit.selected?.[limit.limit],
+            // Individual file caps can also reject an export below the workspace budget.
+            maximum:
+              selected !== undefined && maximum !== undefined && selected > maximum
+                ? maximum
+                : undefined,
+            selected,
             lastSavedAt: computer?.homeRevisionAt?.toISOString(),
           },
         }

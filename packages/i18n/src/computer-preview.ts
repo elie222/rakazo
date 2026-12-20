@@ -21,11 +21,14 @@ export function computerPreviewPlaceholder(
 export function backupLimitNotice(limit: NonNullable<ComputerStatus["backupLimit"]>) {
   const locale = i18n.locale || "en";
   const format = (n: number) =>
-    limit.unit === "bytes" ? formatFileSize(n, locale) : n.toLocaleString(locale);
-  const maximum = format(limit.maximum);
+    limit.unit === "bytes" ? formatFileSize(n, locale, "limit") : n.toLocaleString(locale);
+  const maximum = limit.maximum === undefined ? undefined : format(limit.maximum);
   const selected = limit.selected === undefined ? undefined : format(limit.selected);
-  const reason =
-    limit.unit === "files"
+  const reason = !maximum
+    ? limit.unit === "files"
+      ? t`Backup skipped. Reduce the number of files in the workspace.`
+      : t`Backup skipped. Check for large files in the workspace.`
+    : limit.unit === "files"
       ? t`Backup skipped. Reduce the workspace to ${maximum} files or fewer.`
       : t`Backup skipped. Reduce the workspace to ${maximum} or less.`;
   const size =

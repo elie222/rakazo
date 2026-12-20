@@ -91,7 +91,7 @@ export const ComputerStatusSchema = z.object({
   backupLimit: z
     .object({
       unit: z.enum(["bytes", "files"]),
-      maximum: z.number().int().nonnegative(),
+      maximum: z.number().int().nonnegative().optional(),
       selected: z.number().int().nonnegative().optional(),
       lastSavedAt: IsoDate.optional(),
     })

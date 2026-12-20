@@ -331,6 +331,12 @@ it("reports the rejected backup separately from disk use until the next save or 
     selected: 120,
     lastSavedAt: saved.toISOString(),
   });
+  for (const selected of [undefined, { bytes: 720, files: 1 }]) {
+    expect(
+      status({ homeSaveLimit: { ...computer.homeSaveLimit, limit: "bytes", selected } }).backupLimit
+        ?.maximum,
+    ).toBeUndefined();
+  }
   expect(status({ screenGeneration: 2 }).backupLimit).toBeUndefined();
   expect(status({ homeRevisionAt: new Date(saved.getTime() + 1) }).backupLimit).toBeUndefined();
   expect(status({ homeRevision: "new" }).backupLimit).toBeUndefined();
