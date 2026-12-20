@@ -4,7 +4,7 @@ import type { ThreadMessage } from "@rakazo/contracts";
 import { flushSync } from "react-dom";
 import { createRoot } from "react-dom/client";
 import { describe, expect, it, vi } from "vitest";
-import { selectedHelper } from "../../pages/shell/chat/helper-details";
+import { helperRowKey, selectedHelper } from "../../pages/shell/chat/helper-details";
 
 vi.mock("@rakazo/chat-ui/web", () => ({
   ChatMarkdown: ({ children }: { children: string }) => <p>{children}</p>,
@@ -124,6 +124,8 @@ describe("SubagentCard", () => {
       { ...saved, runId: "earlier" },
       { ...saved, threadId: "other" },
     ];
+    expect(helperRowKey({ ...saved, id: selected.id })).toBe(helperRowKey(saved));
+    expect(others.map(helperRowKey)).not.toContain(helperRowKey(saved));
     expect(selectedHelper(others, selected)).toBeUndefined();
     expect(selectedHelper([...others, saved], selected)).toBe(finished);
   });
