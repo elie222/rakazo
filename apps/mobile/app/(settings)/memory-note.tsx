@@ -6,7 +6,7 @@ import { fetchFresh } from "@rakazo/core/query";
 import { useLocalSearchParams, usePreventRemove, useRouter } from "expo-router";
 import { useEffect, useState } from "react";
 import { Alert, StyleSheet, Text, TextInput } from "react-native";
-import { NativeActionButton } from "../../components/native/native-action-button";
+import { SettingsGroup, SettingsRow } from "../../components/settings/settings-group";
 import { SettingsScreen } from "../../components/settings/settings-screen";
 import { LoadFailure } from "../../components/ui/load-failure";
 import { LoadingIndicator } from "../../components/ui/loading-indicator";
@@ -221,13 +221,15 @@ export default function MemoryNoteScreen() {
         </Text>
       ) : null}
       {note && state !== "gone" && !locked && isDeletableMemoryDocument(note.path) ? (
-        <NativeActionButton
-          disabled={busy || closing}
-          fill={false}
-          label={t`Delete`}
-          onPress={confirmDelete}
-          prominence="destructive"
-        />
+        <SettingsGroup>
+          <SettingsRow
+            accessibilityRole="button"
+            destructive
+            disabled={busy || closing}
+            onPress={confirmDelete}
+            title={t`Delete`}
+          />
+        </SettingsGroup>
       ) : null}
     </SettingsScreen>
   );

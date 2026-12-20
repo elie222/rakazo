@@ -230,7 +230,8 @@ export default function BillingScreen() {
                 : [
                     {
                       id: offer.tier,
-                      title: `${offer.name} · ${tierPrice(cents)}`,
+                      title: offer.name,
+                      subtitle: tierPrice(cents),
                       state: offer.tier === currentTier.tier ? ("on" as const) : ("off" as const),
                     },
                   ];
@@ -280,7 +281,7 @@ export default function BillingScreen() {
         {canBuy || offersPlayPlan(status) ? (
           <SettingsRow
             title={plan && !status.byokFreeUntil ? t`Change plan` : t`Choose a plan`}
-            prominent
+            chevron="right"
             onPress={() => openFromSettingsSheet(router, "/paywall?dismissible=1")}
           />
         ) : null}
