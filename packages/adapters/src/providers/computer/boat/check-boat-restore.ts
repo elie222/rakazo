@@ -26,6 +26,8 @@ const aboveLimit = process.argv.includes("--above-limit");
 const large = !aboveLimit && process.argv.includes("--large");
 const lowSpace = process.argv.includes("--low-space");
 if (lowSpace && (large || aboveLimit)) throw new Error("Run --low-space separately");
+const coldRecovery = process.argv.includes("--cold-recovery");
+if (coldRecovery && (large || aboveLimit)) throw new Error("Run --cold-recovery separately");
 const batches: number[] = [];
 const uploads: number[] = [];
 const downloads: (number | undefined)[] = [];
@@ -120,6 +122,7 @@ try {
     process.stdout.write(`compressed checkpoint verified at ${(await stat(archive)).size} bytes\n`);
   }
   const restoreId = aboveLimit ? "cold" : botId;
+  let recover: Awaited<ReturnType<typeof checkBoatBlocks>> | undefined;
   const guest = await provider.provision({ botId, homePath }, context);
   try {
     await provider.prepare(guest, context);
@@ -186,7 +189,7 @@ try {
     }
     process.stdout.write(`checkpoint verified in ${Math.round(performance.now() - start)} ms\n`);
     if (!large && !aboveLimit) {
-      await checkBoatBlocks(root, saved, async () => {
+      recover = await checkBoatBlocks(root, saved, async () => {
         marker = "Incremental";
         await provider.writeFile(
           resumed,
@@ -195,6 +198,7 @@ try {
         );
         await verifyCheckpoint(marker);
       });
+      if (!coldRecovery) await recover(path.join(root, "after"));
       assert.equal(downloads.length, 2);
       assert.ok((downloads[1] ?? Infinity) < 1024 ** 2, "unchanged guest payload downloaded again");
       process.stdout.write(
@@ -234,6 +238,31 @@ try {
       { ...context, signal: AbortSignal.timeout(120000) },
       { requireRemoval: true },
     );
+  }
+  if (coldRecovery) {
+    assert.ok(recover);
+    // Start with an empty checkout after the original provider disk has gone.
+    const restored = "recovered";
+    const dest = store.pathFor(restored);
+    const digest = await recover(dest);
+    const replacement = await provider.provision({ botId, homePath: dest }, context);
+    try {
+      assert.notEqual(replacement.id, guest.id);
+      await provider.prepare(replacement, context);
+      await restoreComputerWorkspace(store, provider, restored, replacement, context);
+      const exported = "replacement-export";
+      assert.ok(await checkpointComputerWorkspace(store, provider, exported, replacement, context));
+      const hash = createHash("sha256");
+      for await (const block of packHome(store.pathFor(exported))) hash.update(block);
+      assert.equal(hash.digest("hex"), digest);
+      process.stdout.write("cold recovery verified on a replacement guest\n");
+    } finally {
+      await provider.destroy(
+        replacement,
+        { ...context, signal: AbortSignal.timeout(120000) },
+        { requireRemoval: true },
+      );
+    }
   }
 } finally {
   await rm(root, { recursive: true, force: true });
