@@ -1275,8 +1275,10 @@ msgstr "एक मॉडल सामान्य कार्यों को �
 msgid "A product restock"
 msgstr "किसी उत्पाद का फिर से स्टॉक में आना"
 
+#: apps/mobile/app/page.tsx
 #: apps/mobile/lib/thread/send/thread-send.ts
 #: apps/web/src/pages/shell/composer/use-composer-actions.ts
+#: apps/web/src/pages/shell/composer/use-page-citations.ts
 msgid "A reply can quote up to {MAX_REPLY_QUOTES} passages."
 msgstr "एक उत्तर में अधिकतम {MAX_REPLY_QUOTES} अंश उद्धृत किए जा सकते हैं।"
 
@@ -3834,9 +3836,9 @@ msgstr "इसे खुद जाँचें"
 msgid "Check with me before"
 msgstr "इससे पहले मुझसे पूछें"
 
+#: apps/web/src/components/pages/OpenPage.tsx
 #: apps/web/src/components/pages/PageDrawing.tsx
 #: apps/web/src/components/pages/PageReviewHost.tsx
-#: apps/web/src/components/pages/PageViewHost.tsx
 #: apps/web/src/pages/PageAppPage.tsx
 msgid "Check your connection and try again."
 msgstr "अपना कनेक्शन जाँचें और फिर से कोशिश करें।"
@@ -4027,8 +4029,10 @@ msgstr "चुने गए बॉट"
 msgid "CI result"
 msgstr "CI परिणाम"
 
+#: apps/mobile/app/page.tsx
 #: apps/mobile/components/thread/message-row.tsx
 #: apps/mobile/components/thread/quote-sheet.tsx
+#: apps/web/src/lib/pages/pages.ts
 #: apps/web/src/pages/shell/chat/quote-selection-button.tsx
 msgid "Cite"
 msgstr "उद्धृत करें"
@@ -4331,8 +4335,11 @@ msgstr "कमांड"
 msgid "Command menu"
 msgstr "कमांड मेनू"
 
+#: apps/mobile/app/page-review.tsx
+#: apps/mobile/app/page.tsx
 #: apps/mobile/lib/pages/page-review-comments.tsx
 #: apps/web/src/components/pages/PageReviewComments.tsx
+#: apps/web/src/lib/pages/pages.ts
 #: apps/web/src/pages/space/Board.tsx
 msgid "Comment"
 msgstr "टिप्पणी"
@@ -5157,7 +5164,7 @@ msgid "Could not change where this is available"
 msgstr "यह कहाँ उपलब्ध है, यह बदला नहीं जा सका"
 
 #: apps/mobile/app/page-share.tsx
-#: apps/web/src/components/pages/PageViewHost.tsx
+#: apps/web/src/components/pages/OpenPage.tsx
 msgid "Could not change who can view this page. Try again."
 msgstr "यह नहीं बदला जा सका कि इस पेज को कौन देख सकता है। फिर कोशिश करें।"
 
@@ -6139,8 +6146,8 @@ msgstr "स्पेस का नाम नहीं बदला जा सक
 msgid "Could not rename the page."
 msgstr "पेज का नाम नहीं बदला जा सका।"
 
+#: apps/web/src/components/pages/OpenPage.tsx
 #: apps/web/src/components/pages/PagesList.tsx
-#: apps/web/src/components/pages/PageViewHost.tsx
 msgid "Could not rename this page. Try again."
 msgstr "इस पेज का नाम नहीं बदला जा सका। फिर कोशिश करें।"
 
@@ -6674,7 +6681,7 @@ msgstr "सूचनाएँ अपडेट नहीं हो सकीं"
 msgid "Could not update phone access"
 msgstr "फ़ोन की पहुँच अपडेट नहीं हो सकी"
 
-#: apps/web/src/components/pages/PageViewHost.tsx
+#: apps/web/src/components/pages/OpenPage.tsx
 #: apps/web/src/pages/space/Collections.tsx
 msgid "Could not update pin"
 msgstr "पिन की स्थिति अपडेट नहीं हो सकी"
@@ -8093,7 +8100,9 @@ msgstr "अवतार संपादित करें"
 msgid "Edit budget"
 msgstr "बजट संपादित करें"
 
+#. placeholder {0}: q.text
 #. placeholder {0}: quote.text
+#: apps/mobile/app/page.tsx
 #: apps/mobile/components/thread/thread-composer-dock.tsx
 msgid "Edit citation: {0}"
 msgstr "उद्धरण संपादित करें: {0}"
@@ -9887,7 +9896,7 @@ msgstr "यह कर सकता है:"
 msgid "It could not be opened. Try again from the sidebar."
 msgstr "इसे खोला नहीं जा सका। साइडबार से फिर कोशिश करें।"
 
-#: apps/web/src/components/pages/PageViewHost.tsx
+#: apps/web/src/components/pages/OpenPage.tsx
 #: apps/web/src/pages/PageAppPage.tsx
 msgid "It may have been deleted, or it belongs to someone else."
 msgstr "हो सकता है इसे हटा दिया गया हो, या यह किसी और का हो।"
@@ -12549,6 +12558,7 @@ msgstr "कंप्यूटर खोलें"
 msgid "Open computer settings"
 msgstr "कंप्यूटर सेटिंग्स खोलें"
 
+#: apps/mobile/app/page.tsx
 #: apps/mobile/app/routine.tsx
 msgid "Open conversation"
 msgstr "बातचीत खोलें"
@@ -13264,7 +13274,7 @@ msgid "Pin message"
 msgstr "संदेश पिन करें"
 
 #: apps/mobile/app/collections/index.tsx
-#: apps/web/src/components/pages/PageViewHost.tsx
+#: apps/web/src/components/pages/OpenPage.tsx
 #: apps/web/src/pages/space/Collections.tsx
 msgid "Pin to sidebar"
 msgstr "साइडबार में पिन करें"
@@ -17704,10 +17714,10 @@ msgid "This page couldn't be shown."
 msgstr "यह पेज दिखाया नहीं जा सका।"
 
 #: apps/mobile/lib/pages/page-card.tsx
+#: apps/web/src/components/pages/OpenPage.tsx
 #: apps/web/src/components/pages/PageCard.tsx
 #: apps/web/src/components/pages/PageDrawing.tsx
 #: apps/web/src/components/pages/PageReviewHost.tsx
-#: apps/web/src/components/pages/PageViewHost.tsx
 #: apps/web/src/pages/PageAppPage.tsx
 msgid "This page couldn't load"
 msgstr "यह पेज लोड नहीं हो सका"
@@ -17715,8 +17725,8 @@ msgstr "यह पेज लोड नहीं हो सका"
 #: apps/mobile/app/page-review.tsx
 #: apps/mobile/app/page-share.tsx
 #: apps/mobile/app/page.tsx
+#: apps/web/src/components/pages/OpenPage.tsx
 #: apps/web/src/components/pages/PageReviewHost.tsx
-#: apps/web/src/components/pages/PageViewHost.tsx
 #: apps/web/src/pages/PageAppPage.tsx
 #: apps/web/src/pages/SharedPage.tsx
 msgid "This page isn't available"
@@ -18369,7 +18379,7 @@ msgid "Unpin"
 msgstr "पिन हटाएं"
 
 #: apps/mobile/app/collections/index.tsx
-#: apps/web/src/components/pages/PageViewHost.tsx
+#: apps/web/src/components/pages/OpenPage.tsx
 #: apps/web/src/pages/space/Collections.tsx
 msgid "Unpin from sidebar"
 msgstr "साइडबार से अनपिन करें"
@@ -19564,8 +19574,8 @@ msgstr "आपके कार्ड से शुल्क नहीं लि�
 
 #: apps/mobile/app/page-review.tsx
 #: apps/mobile/app/page.tsx
+#: apps/web/src/components/pages/OpenPage.tsx
 #: apps/web/src/components/pages/PageReviewHost.tsx
-#: apps/web/src/components/pages/PageViewHost.tsx
 #: apps/web/src/pages/PageAppPage.tsx
 msgid "Your changes aren't saved. Check your connection."
 msgstr "आपके बदलाव सहेजे नहीं गए। अपना कनेक्शन जाँचें।"

@@ -1275,8 +1275,10 @@ msgstr "Un modelo aprueba las acciones rutinarias y te pregunta por el resto."
 msgid "A product restock"
 msgstr "La reposición de un producto"
 
+#: apps/mobile/app/page.tsx
 #: apps/mobile/lib/thread/send/thread-send.ts
 #: apps/web/src/pages/shell/composer/use-composer-actions.ts
+#: apps/web/src/pages/shell/composer/use-page-citations.ts
 msgid "A reply can quote up to {MAX_REPLY_QUOTES} passages."
 msgstr "Una respuesta puede citar hasta {MAX_REPLY_QUOTES} fragmentos."
 
@@ -3834,9 +3836,9 @@ msgstr "Compruébalo tú"
 msgid "Check with me before"
 msgstr "Consúltame antes de"
 
+#: apps/web/src/components/pages/OpenPage.tsx
 #: apps/web/src/components/pages/PageDrawing.tsx
 #: apps/web/src/components/pages/PageReviewHost.tsx
-#: apps/web/src/components/pages/PageViewHost.tsx
 #: apps/web/src/pages/PageAppPage.tsx
 msgid "Check your connection and try again."
 msgstr "Comprueba tu conexión e inténtalo de nuevo."
@@ -4027,8 +4029,10 @@ msgstr "Bots elegidos"
 msgid "CI result"
 msgstr "resultado de CI"
 
+#: apps/mobile/app/page.tsx
 #: apps/mobile/components/thread/message-row.tsx
 #: apps/mobile/components/thread/quote-sheet.tsx
+#: apps/web/src/lib/pages/pages.ts
 #: apps/web/src/pages/shell/chat/quote-selection-button.tsx
 msgid "Cite"
 msgstr "Citar"
@@ -4331,8 +4335,11 @@ msgstr "Comando"
 msgid "Command menu"
 msgstr "Menú de comandos"
 
+#: apps/mobile/app/page-review.tsx
+#: apps/mobile/app/page.tsx
 #: apps/mobile/lib/pages/page-review-comments.tsx
 #: apps/web/src/components/pages/PageReviewComments.tsx
+#: apps/web/src/lib/pages/pages.ts
 #: apps/web/src/pages/space/Board.tsx
 msgid "Comment"
 msgstr "Comentar"
@@ -5157,7 +5164,7 @@ msgid "Could not change where this is available"
 msgstr "No se pudo cambiar dónde está disponible"
 
 #: apps/mobile/app/page-share.tsx
-#: apps/web/src/components/pages/PageViewHost.tsx
+#: apps/web/src/components/pages/OpenPage.tsx
 msgid "Could not change who can view this page. Try again."
 msgstr "No se pudo cambiar quién puede ver esta página. Inténtalo de nuevo."
 
@@ -6139,8 +6146,8 @@ msgstr "No se pudo renombrar el space"
 msgid "Could not rename the page."
 msgstr "No se pudo cambiar el nombre de la página."
 
+#: apps/web/src/components/pages/OpenPage.tsx
 #: apps/web/src/components/pages/PagesList.tsx
-#: apps/web/src/components/pages/PageViewHost.tsx
 msgid "Could not rename this page. Try again."
 msgstr "No se pudo cambiar el nombre de esta página. Inténtalo de nuevo."
 
@@ -6674,7 +6681,7 @@ msgstr "No se pudieron actualizar las notificaciones"
 msgid "Could not update phone access"
 msgstr "No se pudo actualizar el acceso de los teléfonos"
 
-#: apps/web/src/components/pages/PageViewHost.tsx
+#: apps/web/src/components/pages/OpenPage.tsx
 #: apps/web/src/pages/space/Collections.tsx
 msgid "Could not update pin"
 msgstr "No se pudo actualizar la ubicación en la barra lateral"
@@ -8093,7 +8100,9 @@ msgstr "Editar avatar"
 msgid "Edit budget"
 msgstr "Editar presupuesto"
 
+#. placeholder {0}: q.text
 #. placeholder {0}: quote.text
+#: apps/mobile/app/page.tsx
 #: apps/mobile/components/thread/thread-composer-dock.tsx
 msgid "Edit citation: {0}"
 msgstr "Editar cita: {0}"
@@ -9887,7 +9896,7 @@ msgstr "Puede:"
 msgid "It could not be opened. Try again from the sidebar."
 msgstr "No se pudo abrir. Vuelve a intentarlo desde la barra lateral."
 
-#: apps/web/src/components/pages/PageViewHost.tsx
+#: apps/web/src/components/pages/OpenPage.tsx
 #: apps/web/src/pages/PageAppPage.tsx
 msgid "It may have been deleted, or it belongs to someone else."
 msgstr "Puede que se haya eliminado o que pertenezca a otra persona."
@@ -12549,6 +12558,7 @@ msgstr "Abrir computadora"
 msgid "Open computer settings"
 msgstr "Abrir la configuración de computadoras"
 
+#: apps/mobile/app/page.tsx
 #: apps/mobile/app/routine.tsx
 msgid "Open conversation"
 msgstr "Abrir conversación"
@@ -13264,7 +13274,7 @@ msgid "Pin message"
 msgstr "Fijar mensaje"
 
 #: apps/mobile/app/collections/index.tsx
-#: apps/web/src/components/pages/PageViewHost.tsx
+#: apps/web/src/components/pages/OpenPage.tsx
 #: apps/web/src/pages/space/Collections.tsx
 msgid "Pin to sidebar"
 msgstr "Fijar en la barra lateral"
@@ -17704,10 +17714,10 @@ msgid "This page couldn't be shown."
 msgstr "No se pudo mostrar esta página."
 
 #: apps/mobile/lib/pages/page-card.tsx
+#: apps/web/src/components/pages/OpenPage.tsx
 #: apps/web/src/components/pages/PageCard.tsx
 #: apps/web/src/components/pages/PageDrawing.tsx
 #: apps/web/src/components/pages/PageReviewHost.tsx
-#: apps/web/src/components/pages/PageViewHost.tsx
 #: apps/web/src/pages/PageAppPage.tsx
 msgid "This page couldn't load"
 msgstr "No se pudo cargar esta página"
@@ -17715,8 +17725,8 @@ msgstr "No se pudo cargar esta página"
 #: apps/mobile/app/page-review.tsx
 #: apps/mobile/app/page-share.tsx
 #: apps/mobile/app/page.tsx
+#: apps/web/src/components/pages/OpenPage.tsx
 #: apps/web/src/components/pages/PageReviewHost.tsx
-#: apps/web/src/components/pages/PageViewHost.tsx
 #: apps/web/src/pages/PageAppPage.tsx
 #: apps/web/src/pages/SharedPage.tsx
 msgid "This page isn't available"
@@ -18369,7 +18379,7 @@ msgid "Unpin"
 msgstr "Desfijar"
 
 #: apps/mobile/app/collections/index.tsx
-#: apps/web/src/components/pages/PageViewHost.tsx
+#: apps/web/src/components/pages/OpenPage.tsx
 #: apps/web/src/pages/space/Collections.tsx
 msgid "Unpin from sidebar"
 msgstr "Desfijar de la barra lateral"
@@ -19564,8 +19574,8 @@ msgstr "No se hizo ningún cargo a tu tarjeta"
 
 #: apps/mobile/app/page-review.tsx
 #: apps/mobile/app/page.tsx
+#: apps/web/src/components/pages/OpenPage.tsx
 #: apps/web/src/components/pages/PageReviewHost.tsx
-#: apps/web/src/components/pages/PageViewHost.tsx
 #: apps/web/src/pages/PageAppPage.tsx
 msgid "Your changes aren't saved. Check your connection."
 msgstr "Tus cambios no se guardaron. Comprueba tu conexión."

@@ -1270,8 +1270,10 @@ msgstr "Модель схвалює звичайні дії, а про решт�
 msgid "A product restock"
 msgstr "Поповнення товару"
 
+#: apps/mobile/app/page.tsx
 #: apps/mobile/lib/thread/send/thread-send.ts
 #: apps/web/src/pages/shell/composer/use-composer-actions.ts
+#: apps/web/src/pages/shell/composer/use-page-citations.ts
 msgid "A reply can quote up to {MAX_REPLY_QUOTES} passages."
 msgstr "Відповідь може цитувати до {MAX_REPLY_QUOTES} уривків."
 
@@ -3829,9 +3831,9 @@ msgstr "Перевірте це самі"
 msgid "Check with me before"
 msgstr "Питати мене перед"
 
+#: apps/web/src/components/pages/OpenPage.tsx
 #: apps/web/src/components/pages/PageDrawing.tsx
 #: apps/web/src/components/pages/PageReviewHost.tsx
-#: apps/web/src/components/pages/PageViewHost.tsx
 #: apps/web/src/pages/PageAppPage.tsx
 msgid "Check your connection and try again."
 msgstr "Перевірте з'єднання й спробуйте ще раз."
@@ -4022,8 +4024,10 @@ msgstr "Вибрані боти"
 msgid "CI result"
 msgstr "Результат CI"
 
+#: apps/mobile/app/page.tsx
 #: apps/mobile/components/thread/message-row.tsx
 #: apps/mobile/components/thread/quote-sheet.tsx
+#: apps/web/src/lib/pages/pages.ts
 #: apps/web/src/pages/shell/chat/quote-selection-button.tsx
 msgid "Cite"
 msgstr "Цитувати"
@@ -4326,8 +4330,11 @@ msgstr "Команда"
 msgid "Command menu"
 msgstr "Меню команд"
 
+#: apps/mobile/app/page-review.tsx
+#: apps/mobile/app/page.tsx
 #: apps/mobile/lib/pages/page-review-comments.tsx
 #: apps/web/src/components/pages/PageReviewComments.tsx
+#: apps/web/src/lib/pages/pages.ts
 #: apps/web/src/pages/space/Board.tsx
 msgid "Comment"
 msgstr "Коментар"
@@ -5152,7 +5159,7 @@ msgid "Could not change where this is available"
 msgstr "Не вдалося змінити, де це доступно"
 
 #: apps/mobile/app/page-share.tsx
-#: apps/web/src/components/pages/PageViewHost.tsx
+#: apps/web/src/components/pages/OpenPage.tsx
 msgid "Could not change who can view this page. Try again."
 msgstr "Не вдалося змінити, хто може переглядати цю сторінку. Спробуйте ще раз."
 
@@ -6134,8 +6141,8 @@ msgstr "Не вдалося перейменувати простір"
 msgid "Could not rename the page."
 msgstr "Не вдалося перейменувати сторінку."
 
+#: apps/web/src/components/pages/OpenPage.tsx
 #: apps/web/src/components/pages/PagesList.tsx
-#: apps/web/src/components/pages/PageViewHost.tsx
 msgid "Could not rename this page. Try again."
 msgstr "Не вдалося перейменувати цю сторінку. Спробуйте ще раз."
 
@@ -6669,7 +6676,7 @@ msgstr "Не вдалося оновити сповіщення"
 msgid "Could not update phone access"
 msgstr "Не вдалося змінити доступ для телефонів"
 
-#: apps/web/src/components/pages/PageViewHost.tsx
+#: apps/web/src/components/pages/OpenPage.tsx
 #: apps/web/src/pages/space/Collections.tsx
 msgid "Could not update pin"
 msgstr "Не вдалося змінити закріплення"
@@ -8088,7 +8095,9 @@ msgstr "Редагувати аватар"
 msgid "Edit budget"
 msgstr "Редагувати бюджет"
 
+#. placeholder {0}: q.text
 #. placeholder {0}: quote.text
+#: apps/mobile/app/page.tsx
 #: apps/mobile/components/thread/thread-composer-dock.tsx
 msgid "Edit citation: {0}"
 msgstr "Редагувати цитату: {0}"
@@ -9882,7 +9891,7 @@ msgstr "Він уміє:"
 msgid "It could not be opened. Try again from the sidebar."
 msgstr "Не вдалося відкрити. Спробуйте ще раз із бічної панелі."
 
-#: apps/web/src/components/pages/PageViewHost.tsx
+#: apps/web/src/components/pages/OpenPage.tsx
 #: apps/web/src/pages/PageAppPage.tsx
 msgid "It may have been deleted, or it belongs to someone else."
 msgstr "Можливо, його видалено або він належить комусь іншому."
@@ -12544,6 +12553,7 @@ msgstr "Відкрити комп'ютер"
 msgid "Open computer settings"
 msgstr "Відкрити налаштування комп'ютера"
 
+#: apps/mobile/app/page.tsx
 #: apps/mobile/app/routine.tsx
 msgid "Open conversation"
 msgstr "Відкрити розмову"
@@ -13259,7 +13269,7 @@ msgid "Pin message"
 msgstr "Закріпити повідомлення"
 
 #: apps/mobile/app/collections/index.tsx
-#: apps/web/src/components/pages/PageViewHost.tsx
+#: apps/web/src/components/pages/OpenPage.tsx
 #: apps/web/src/pages/space/Collections.tsx
 msgid "Pin to sidebar"
 msgstr "Закріпити на бічній панелі"
@@ -17699,10 +17709,10 @@ msgid "This page couldn't be shown."
 msgstr "Цю сторінку не вдалося показати."
 
 #: apps/mobile/lib/pages/page-card.tsx
+#: apps/web/src/components/pages/OpenPage.tsx
 #: apps/web/src/components/pages/PageCard.tsx
 #: apps/web/src/components/pages/PageDrawing.tsx
 #: apps/web/src/components/pages/PageReviewHost.tsx
-#: apps/web/src/components/pages/PageViewHost.tsx
 #: apps/web/src/pages/PageAppPage.tsx
 msgid "This page couldn't load"
 msgstr "Цю сторінку не вдалося завантажити"
@@ -17710,8 +17720,8 @@ msgstr "Цю сторінку не вдалося завантажити"
 #: apps/mobile/app/page-review.tsx
 #: apps/mobile/app/page-share.tsx
 #: apps/mobile/app/page.tsx
+#: apps/web/src/components/pages/OpenPage.tsx
 #: apps/web/src/components/pages/PageReviewHost.tsx
-#: apps/web/src/components/pages/PageViewHost.tsx
 #: apps/web/src/pages/PageAppPage.tsx
 #: apps/web/src/pages/SharedPage.tsx
 msgid "This page isn't available"
@@ -18364,7 +18374,7 @@ msgid "Unpin"
 msgstr "Відкріпити"
 
 #: apps/mobile/app/collections/index.tsx
-#: apps/web/src/components/pages/PageViewHost.tsx
+#: apps/web/src/components/pages/OpenPage.tsx
 #: apps/web/src/pages/space/Collections.tsx
 msgid "Unpin from sidebar"
 msgstr "Відкріпити від бічної панелі"
@@ -19559,8 +19569,8 @@ msgstr "З вашої картки нічого не списали"
 
 #: apps/mobile/app/page-review.tsx
 #: apps/mobile/app/page.tsx
+#: apps/web/src/components/pages/OpenPage.tsx
 #: apps/web/src/components/pages/PageReviewHost.tsx
-#: apps/web/src/components/pages/PageViewHost.tsx
 #: apps/web/src/pages/PageAppPage.tsx
 msgid "Your changes aren't saved. Check your connection."
 msgstr "Ваші зміни не збережено. Перевірте з'єднання."
