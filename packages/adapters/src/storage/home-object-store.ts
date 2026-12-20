@@ -24,11 +24,12 @@ import {
 } from "./home-archive.js";
 import type { HomeCacheOptions, HomeCacheState } from "./home-cache-lock.js";
 import { canDetachHome, sameComputer, withHomeEvictionLock } from "./home-cache-lock.js";
-import { blockOwners, blockRevision, incrementalHomes } from "./home-incremental.js";
+import { blockOwners, incrementalHomes } from "./home-incremental.js";
 import {
   downloadHome,
   HOMES_PREFIX,
   objectKey,
+  planHomeBlocks,
   reuseCheckpoint,
   teamEntries,
   uploadHome,
@@ -693,13 +694,40 @@ export class ObjectAgentHomeStore extends LocalAgentHomeStore {
     const stored = options.recovery ?? (await this.records.create(botId));
     if (!stored) throw new Error("Agent home has no computer");
     const base = options.base === undefined ? stored.revision : options.base;
-    const revision =
-      this.incremental(botId) && options.source && !options.full
-        ? blockRevision(base)
-        : newRevision();
+    const signal = options.checkpoint?.lease.signal ?? options.signal;
     const restoreId = stored.restoreId;
     if (options.restoreId !== undefined && options.restoreId !== restoreId)
       throw new HomeSaveConflictError();
+    signal?.throwIfAborted();
+    // Counts can rule out reuse. Only an authenticated byte comparison can confirm it.
+    const hint = this.recentExports.get(botId);
+    const changed =
+      hint &&
+      hint.revision === base &&
+      options.counts &&
+      (hint.bytes !== options.counts.bytes || hint.files !== options.counts.files);
+    if (
+      this.compress &&
+      options.source &&
+      base &&
+      !changed &&
+      (await reuseCheckpoint(
+        this.records,
+        botId,
+        stored,
+        packHome(options.source, this.limits, this.saveLimits),
+        downloadHome(this.storage, stored, base, signal),
+        signal,
+      ))
+    ) {
+      await bestEffort("home version pruning", this.pruneVersions(botId, stored.storageId));
+      return { revision: base };
+    }
+    const blocks =
+      this.incremental(botId) && options.source && !options.full
+        ? await planHomeBlocks(this.storage, stored, base, signal)
+        : undefined;
+    const revision = blocks?.revision ?? newRevision();
     const save = {
       version: 1,
       storageId: stored.storageId,
@@ -753,38 +781,13 @@ export class ObjectAgentHomeStore extends LocalAgentHomeStore {
     if (!base && !options.source && !options.recovery) await mkdir(home, { recursive: true });
     if ((base || options.recovery) && !options.source && !(await this.hasCache(botId)))
       throw new StaleHomeCacheError();
-    const signal = options.checkpoint?.lease.signal ?? options.signal;
     const discard = () => this.storage.delete([key]).catch(() => undefined);
     signal?.throwIfAborted();
-    // Counts can rule out reuse. Only an authenticated byte comparison can confirm it.
-    const hint = this.recentExports.get(botId);
-    const changed =
-      hint &&
-      hint.revision === base &&
-      options.counts &&
-      (hint.bytes !== options.counts.bytes || hint.files !== options.counts.files);
-    if (
-      this.compress &&
-      options.source &&
-      base &&
-      !changed &&
-      (await reuseCheckpoint(
-        this.records,
-        botId,
-        stored,
-        packHome(home, this.limits, this.saveLimits),
-        downloadHome(this.storage, stored, base, signal),
-        signal,
-      ))
-    ) {
-      await bestEffort("home version pruning", this.pruneVersions(botId, stored.storageId));
-      return { revision: base };
-    }
     const started = performance.now();
     const { archive, bytes, reused } = await uploadHome(
       this.storage,
       stored,
-      revision,
+      blocks ?? revision,
       hashHomeArchive(packHome(home, this.limits, this.saveLimits, index.record), digest, signal),
       this.compress,
       signal,

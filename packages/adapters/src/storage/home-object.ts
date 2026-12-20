@@ -6,7 +6,8 @@ import { bestEffort, getLogger } from "@rakazo/logging";
 import { newRevision } from "./home.js";
 import { ByteReader, DEFAULT_HOME_ARCHIVE_LIMITS, packHome } from "./home-archive.js";
 import { compressHome, decodeHome } from "./home-blocks.js";
-import { blockOwners, readBlocks, writeBlocks } from "./home-incremental.js";
+import type { BlockPlan } from "./home-incremental.js";
+import { planBlocks, readBlocks, writeBlocks } from "./home-incremental.js";
 import type { AgentHomeRecords, StoredHome } from "./home-records.js";
 import { createHomeKey } from "./home-records.js";
 import { HomeSaveConflictError, homeVersionDay } from "./home-versions.js";
@@ -93,26 +94,32 @@ export function downloadHome(
   );
 }
 
+export function planHomeBlocks(
+  storage: Pick<ObjectStorage, "get" | "put">,
+  stored: StoredHome,
+  previous: string | null,
+  signal?: AbortSignal,
+) {
+  return planBlocks(
+    previous,
+    previous ? downloadObject(storage, stored, previous, signal) : undefined,
+  );
+}
+
 export async function uploadHome(
   storage: Pick<ObjectStorage, "get" | "put">,
   stored: StoredHome,
-  revision: string,
+  plan: string | BlockPlan,
   source: AsyncIterable<Buffer>,
   compress: boolean,
   signal?: AbortSignal,
 ) {
   const archive = measured(source);
-  const previous = stored.revision;
-  const blocks = blockOwners(revision)
-    ? await writeBlocks(
-        storage,
-        stored,
-        revision,
-        archive.stream,
-        previous ? downloadObject(storage, stored, previous, signal) : undefined,
-        signal,
-      )
-    : undefined;
+  const revision = typeof plan === "string" ? plan : plan.revision;
+  const blocks =
+    typeof plan === "string"
+      ? undefined
+      : await writeBlocks(storage, stored, plan, archive.stream, signal);
   const body = blocks?.source ?? archive.stream;
   const object = measured(
     sealArtifact(
