@@ -21,7 +21,10 @@ import {
   CONNECT_CREDENTIAL_PROXY,
   connectCredentialProxyTool,
 } from "../../credential-proxy/credential-proxy.tool-definition.js";
-import { LIST_DEVICES } from "../../devices/tools/list-devices.tool-definition.js";
+import {
+  LIST_DEVICES,
+  listDevicesWithPhoneChoice,
+} from "../../devices/tools/list-devices.tool-definition.js";
 import { PHONE_APP_USAGE_TOOL } from "../../devices/tools/phone-app-usage.tool-definition.js";
 import { READ_MEETING_TRANSCRIPT } from "../../meetings/meeting-chat.tool-definition.js";
 import { selectMemoryTools } from "../../memory/memory-tools.js";
@@ -41,6 +44,7 @@ import {
   attachFileWithScreenshot,
   shellDescription,
 } from "../../tools/builtin-computer.tool-definition.js";
+import { askUserWithPhoneChoice } from "../../tools/builtin-conversation.tool-definition.js";
 import {
   EMAIL_ADDRESS_SETUP,
   searchHistoryThisChat,
@@ -460,12 +464,17 @@ export function selectBuiltinToolsForRun(options: {
           !tool.name.startsWith("scratchpad_") &&
           !tool.name.startsWith("ticket_"))),
   );
-  const routed =
-    options.hasTeammates !== false && offered.some((tool) => tool.name === "create_child_routine")
-      ? offered.map((tool) =>
-          tool.name === "schedule_create" ? scheduleCreateWithTeammates : tool,
-        )
-      : offered;
+  const withTeammates =
+    options.hasTeammates !== false && offered.some((tool) => tool.name === "create_child_routine");
+  const phoneChoice =
+    offered.some((tool) => tool.name === LIST_DEVICES) &&
+    offered.some((tool) => tool.name === PHONE_APP_USAGE_TOOL);
+  const routed = offered.map((tool) => {
+    if (withTeammates && tool.name === "schedule_create") return scheduleCreateWithTeammates;
+    if (phoneChoice && tool.name === "ask_user") return askUserWithPhoneChoice;
+    if (phoneChoice && tool.name === LIST_DEVICES) return listDevicesWithPhoneChoice;
+    return tool;
+  });
   return withShellScreenTool(routed);
 }
 

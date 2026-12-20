@@ -88,7 +88,7 @@ vi.mock("./models/pi-openai-compatible-provider.js", () => ({
   registerOpenAiCompatibleRuntime: (models: unknown) => models,
 }));
 
-import { conversationTools } from "../../tools/builtin-conversation.tool-definition.js";
+import { selectBuiltinToolsForRun } from "../../runs/tools/run-tool-selection.js";
 import { PiAgentRuntime } from "./pi-runtime.js";
 
 const runContext = {
@@ -99,6 +99,17 @@ const runContext = {
   signal: new AbortController().signal,
 };
 
+const choiceTools = (deviceDirectory: boolean, phoneAppUsage: boolean) =>
+  selectBuiltinToolsForRun({
+    graphicalToolsAllowed: false,
+    groupId: null,
+    trigger: "user",
+    semanticMemoryEnabled: false,
+    messagingChannelRun: false,
+    deviceDirectory,
+    phoneAppUsage,
+  }).filter((tool) => tool.name === "ask_user");
+
 const runRequest = {
   botId: "bot",
   threadId: "thread",
@@ -106,7 +117,7 @@ const runRequest = {
   prompt: "ask me which city to use",
   instructions: "Use ask_user for a short list of options.",
   history: [],
-  tools: conversationTools.filter((tool) => tool.name === "ask_user"),
+  tools: choiceTools(false, false),
   model: { provider: "test", id: "choice-pi-model" },
 };
 
@@ -140,17 +151,29 @@ describe("Pi choice asks", () => {
     ).toBe(false);
   });
 
+  it("keeps phone choices out of questions without both discovery and usage", () => {
+    for (const [ask] of [choiceTools(true, false), choiceTools(false, true)]) {
+      expect(ask?.inputSchema.properties).not.toHaveProperty("phone_request");
+      expect(ask?.inputSchema.properties).not.toHaveProperty("select_phone");
+    }
+  });
+
   it("offers and preserves an explicit phone choice through argument preparation", async () => {
     fakeAgentState.selectPhone = true;
     fakeAgentState.question = "哪台手机？";
     fakeAgentState.options = ["主", "副"];
     const events: AgentRuntimeEvent[] = [];
-    for await (const event of new PiAgentRuntime().run(runRequest, runContext)) events.push(event);
+    const request = { ...runRequest, tools: choiceTools(true, true) };
+    for await (const event of new PiAgentRuntime().run(request, runContext)) events.push(event);
 
-    expect(fakeAgentState.tools.find((tool) => tool.name === "ask_user")).toHaveProperty(
-      "parameters.properties.select_phone.type",
-      "boolean",
-    );
+    expect(fakeAgentState.tools.find((tool) => tool.name === "ask_user")).toMatchObject({
+      parameters: {
+        properties: {
+          select_phone: { type: "boolean" },
+          phone_request: { properties: { compare_with: { type: "array" } } },
+        },
+      },
+    });
     expect(events).toContainEqual(
       expect.objectContaining({
         type: "ask",

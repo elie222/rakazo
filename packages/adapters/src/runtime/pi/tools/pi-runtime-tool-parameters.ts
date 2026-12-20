@@ -8,9 +8,7 @@ import {
 } from "@rakazo/contracts";
 import { getLogger } from "@rakazo/logging";
 import { Type } from "typebox";
-import { MAX_APPROVAL_DETAIL_LENGTH } from "../../../approvals/approval-ask.js";
 import { argumentGiven } from "../../../bots/update-bot-patch.js";
-import { phoneRequestParameters } from "../../../devices/tools/phone-app-usage.tool-definition.js";
 import {
   localSchemaReference,
   normalizeOpenAiToolParameters,
@@ -73,20 +71,6 @@ function builtinParameters(tool: ConnectorTool) {
   }
   if (tool.name === "request_takeover") {
     return Type.Object({ reason: Type.String() });
-  }
-  if (tool.name === "ask_user") {
-    return Type.Object({
-      question: Type.String({ maxLength: 240 }),
-      detail: Type.Optional(Type.String({ maxLength: MAX_APPROVAL_DETAIL_LENGTH })),
-      detail_markdown: Type.Optional(Type.Boolean()),
-      select_phone: Type.Optional(Type.Boolean()),
-      phone_request: Type.Optional(jsonSchemaParameters(phoneRequestParameters)),
-      options: Type.Array(Type.String({ minLength: 1, maxLength: 80 }), {
-        minItems: 2,
-        maxItems: 4,
-        uniqueItems: true,
-      }),
-    });
   }
   if (tool.name === "shell" || tool.name === "user_computer_shell") {
     return Type.Object({
