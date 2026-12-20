@@ -1462,6 +1462,7 @@ msgid "Active: {name}"
 msgstr "활성: {name}"
 
 #: apps/mobile/components/inbox/inbox-header.tsx
+#: apps/mobile/components/thread/special-message-card.tsx
 #: apps/mobile/components/vault/vault-item-sheet.tsx
 #: apps/mobile/lib/inbox/use-inbox-header.ts
 #: apps/web/src/components/vault/VaultItemActivity.tsx
@@ -1955,6 +1956,7 @@ msgstr "종일"
 msgid "All files"
 msgstr "모든 파일"
 
+#: apps/mobile/app/(settings)/account.tsx
 #: apps/web/src/pages/settings/UsageSettingsPanel.tsx
 msgid "All models"
 msgstr "모든 모델"
@@ -4223,6 +4225,7 @@ msgid "Close page"
 msgstr "페이지 닫기"
 
 #: apps/web/src/pages/shell/bots/bot-panel.tsx
+#: apps/web/src/pages/shell/chat/helper-details.tsx
 #: apps/web/src/pages/shell/side-panel.tsx
 #: apps/web/src/pages/space/GroupPanel.tsx
 msgid "Close panel"
@@ -7216,6 +7219,10 @@ msgstr "사용자 지정 커넥터"
 #: apps/web/src/components/vault/VaultItemEditor.tsx
 msgid "Custom header"
 msgstr "사용자 지정 헤더"
+
+#: packages/i18n/src/billing.ts
+msgid "Custom models use current names. Usage is grouped by model ID across servers."
+msgstr "사용자 지정 모델은 현재 이름을 사용합니다. 사용량은 서버 전반에서 모델 ID별로 집계됩니다."
 
 #: apps/mobile/app/sign-in.tsx
 msgid "Custom server"
@@ -10444,6 +10451,7 @@ msgstr "기억 설정을 불러오는 중…"
 msgid "Loading model catalog…"
 msgstr "모델 목록을 불러오는 중…"
 
+#: apps/mobile/app/(settings)/account.tsx
 #: apps/web/src/pages/settings/UsageSettingsPanel.tsx
 msgid "Loading model name…"
 msgstr "모델 이름 불러오는 중…"
@@ -11157,6 +11165,7 @@ msgstr "모델 ID"
 msgid "Model ID"
 msgstr "모델 ID"
 
+#: apps/mobile/app/(settings)/account.tsx
 #: apps/web/src/pages/settings/UsageSettingsPanel.tsx
 msgid "Model name unavailable"
 msgstr "모델 이름을 사용할 수 없음"
@@ -12856,6 +12865,7 @@ msgstr "기타 앱"
 msgid "Other computers"
 msgstr "기타 컴퓨터"
 
+#: apps/mobile/app/(settings)/model-connection.tsx
 #: apps/mobile/components/models/compatible-endpoint-form.tsx
 #: apps/web/src/components/models/FoundModelPicker.tsx
 #: apps/web/src/pages/model-settings/compatible-model-fields.tsx
@@ -18400,6 +18410,7 @@ msgstr "단위"
 msgid "Unlink"
 msgstr "연결 해제"
 
+#: apps/mobile/app/(settings)/account.tsx
 #: apps/web/src/pages/settings/UsageSettingsPanel.tsx
 msgid "Unlisted model"
 msgstr "목록에 없는 모델"
@@ -18985,6 +18996,10 @@ msgstr "동영상 모델"
 #: apps/web/src/pages/plugins/plugin-browse.tsx
 msgid "View all"
 msgstr "모두 보기"
+
+#: apps/web/src/pages/shell/chat/helper-details.tsx
+msgid "View files in chat"
+msgstr "채팅에서 파일 보기"
 
 #: apps/mobile/components/thread/products-block.tsx
 #: apps/web/src/pages/shell/chat/products-block.tsx

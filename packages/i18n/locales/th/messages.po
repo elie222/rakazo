@@ -1456,6 +1456,7 @@ msgid "Active: {name}"
 msgstr "เปิดใช้งาน: {name}"
 
 #: apps/mobile/components/inbox/inbox-header.tsx
+#: apps/mobile/components/thread/special-message-card.tsx
 #: apps/mobile/components/vault/vault-item-sheet.tsx
 #: apps/mobile/lib/inbox/use-inbox-header.ts
 #: apps/web/src/components/vault/VaultItemActivity.tsx
@@ -1949,6 +1950,7 @@ msgstr "ทั้งวัน"
 msgid "All files"
 msgstr "ไฟล์ทั้งหมด"
 
+#: apps/mobile/app/(settings)/account.tsx
 #: apps/web/src/pages/settings/UsageSettingsPanel.tsx
 msgid "All models"
 msgstr "โมเดลทั้งหมด"
@@ -4217,6 +4219,7 @@ msgid "Close page"
 msgstr "ปิดหน้า"
 
 #: apps/web/src/pages/shell/bots/bot-panel.tsx
+#: apps/web/src/pages/shell/chat/helper-details.tsx
 #: apps/web/src/pages/shell/side-panel.tsx
 #: apps/web/src/pages/space/GroupPanel.tsx
 msgid "Close panel"
@@ -7210,6 +7213,10 @@ msgstr "คอนเนกเตอร์แบบกำหนดเอง"
 #: apps/web/src/components/vault/VaultItemEditor.tsx
 msgid "Custom header"
 msgstr "ส่วนหัวแบบกำหนดเอง"
+
+#: packages/i18n/src/billing.ts
+msgid "Custom models use current names. Usage is grouped by model ID across servers."
+msgstr "โมเดลแบบกำหนดเองใช้ชื่อปัจจุบัน การใช้งานจะจัดกลุ่มตาม ID ของโมเดลในทุกเซิร์ฟเวอร์"
 
 #: apps/mobile/app/sign-in.tsx
 msgid "Custom server"
@@ -10438,6 +10445,7 @@ msgstr "กำลังโหลดการตั้งค่าความจ
 msgid "Loading model catalog…"
 msgstr "กำลังโหลดแคตตาล็อกโมเดล…"
 
+#: apps/mobile/app/(settings)/account.tsx
 #: apps/web/src/pages/settings/UsageSettingsPanel.tsx
 msgid "Loading model name…"
 msgstr "กำลังโหลดชื่อโมเดล…"
@@ -11151,6 +11159,7 @@ msgstr "ID โมเดล"
 msgid "Model ID"
 msgstr "Model ID"
 
+#: apps/mobile/app/(settings)/account.tsx
 #: apps/web/src/pages/settings/UsageSettingsPanel.tsx
 msgid "Model name unavailable"
 msgstr "ไม่มีชื่อโมเดล"
@@ -12850,6 +12859,7 @@ msgstr "แอปอื่นๆ"
 msgid "Other computers"
 msgstr "คอมพิวเตอร์อื่น ๆ"
 
+#: apps/mobile/app/(settings)/model-connection.tsx
 #: apps/mobile/components/models/compatible-endpoint-form.tsx
 #: apps/web/src/components/models/FoundModelPicker.tsx
 #: apps/web/src/pages/model-settings/compatible-model-fields.tsx
@@ -18394,6 +18404,7 @@ msgstr "หน่วย"
 msgid "Unlink"
 msgstr "ยกเลิกการเชื่อมโยง"
 
+#: apps/mobile/app/(settings)/account.tsx
 #: apps/web/src/pages/settings/UsageSettingsPanel.tsx
 msgid "Unlisted model"
 msgstr "โมเดลที่ไม่อยู่ในรายการ"
@@ -18979,6 +18990,10 @@ msgstr "โมเดลวิดีโอ"
 #: apps/web/src/pages/plugins/plugin-browse.tsx
 msgid "View all"
 msgstr "ดูทั้งหมด"
+
+#: apps/web/src/pages/shell/chat/helper-details.tsx
+msgid "View files in chat"
+msgstr "ดูไฟล์ในแชท"
 
 #: apps/mobile/components/thread/products-block.tsx
 #: apps/web/src/pages/shell/chat/products-block.tsx
