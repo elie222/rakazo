@@ -112,7 +112,6 @@
   "apps/mobile/lib/composer/composer-draft.ts:ComposerDraft",
   "apps/mobile/lib/computers/computer.ts:SCREEN_URL_RETRY_DELAY_MS",
   "apps/mobile/lib/computers/computer.ts:screenStreamBase",
-  "apps/mobile/lib/devices/paired-phone.ts:PhoneCredential",
   "apps/mobile/lib/i18n/i18n.ts:subscribeI18n",
   "apps/mobile/lib/inbox/inbox-spaces.ts:InboxSpaceItem",
   "apps/mobile/lib/inbox/saved-chats.ts:SAVED_INBOXES",
