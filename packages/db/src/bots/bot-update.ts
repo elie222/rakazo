@@ -1,10 +1,11 @@
-import type { Actor } from "@rakazo/contracts";
+import type { Actor, MessageBlock } from "@rakazo/contracts";
 import { displayName } from "@rakazo/core";
 import { getLogger } from "@rakazo/logging";
 import type { Bot, Prisma, PrismaClient } from "../database/client.js";
 import { currentDbContext, runAsSystemInTransaction } from "../database/row-security.js";
 import { refuseLockedModelChange } from "../spaces/space-policy.js";
 import { appendEventInTransaction, THREAD_LOCK_TRANSACTION_OPTIONS } from "../threads/events.js";
+import { createThreadMessageInTransaction } from "../threads/messages.js";
 import { writeBotInstructions } from "./bot-instructions.js";
 import { assertBotIdleForModeSwitch, assertCanChangeLockedBot } from "./member-threads.js";
 
@@ -27,6 +28,7 @@ export async function commitBotUpdate(
     emitBotUpdated: boolean;
     expectedInstructions?: string;
     expectedDisabledBuiltinTools?: string[];
+    modelChange?: Extract<MessageBlock, { kind: "model_change" }>;
     expectedModel?: Pick<Bot, "modelProvider" | "modelId" | "modelCredentialId" | "thinkingLevel">;
     /** Write only while these settings hold; otherwise Prisma throws P2025. */
     expectedSettings?: Partial<
@@ -91,12 +93,12 @@ export async function commitBotUpdate(
       ? { disabledBuiltinTools: { equals: options.expectedDisabledBuiltinTools } }
       : {}),
   };
-  if (
-    !options.emitBotUpdated &&
-    options.data.conversationMode === undefined &&
-    options.data.instructions === undefined &&
-    !options.instructionRestore
-  ) {
+  const broadcastUpdate =
+    options.emitBotUpdated ||
+    options.data.conversationMode !== undefined ||
+    options.data.instructions !== undefined ||
+    options.instructionRestore;
+  if (!broadcastUpdate && !options.modelChange) {
     const write = (db: Pick<PrismaClient, "bot">) =>
       db.bot.update({
         where,
@@ -126,7 +128,7 @@ export async function commitBotUpdate(
     // the bot row. Locking every chat thread of this bot (its shared chat plus members' private
     // chats) lets bot.updated reach every member subscribed to a private chat as well.
     const forAllBotThreads = <T>(fn: () => Promise<T>) =>
-      currentDbContext()?.kind === "tenant"
+      broadcastUpdate && currentDbContext()?.kind === "tenant"
         ? runAsSystemInTransaction(tx, "bot.updated fanout to bot threads", fn)
         : fn();
     const lockedThreads = await forAllBotThreads(
@@ -178,6 +180,7 @@ export async function commitBotUpdate(
     }
     const notified = await forAllBotThreads(async () => {
       const results: Array<{ threadId: string; seq: number }> = [];
+      if (!broadcastUpdate) return results;
       for (const threadId of targetThreadIds) {
         const event = await appendEvent(tx, {
           spaceId: options.spaceId,
@@ -194,6 +197,25 @@ export async function commitBotUpdate(
       }
       return results;
     });
+    // Only the editor's visible chat gets a row, never the other members' private threads.
+    if (options.modelChange) {
+      const { threadId, botId, spaceId } = options;
+      const blocks = [options.modelChange];
+      const message = await createThreadMessageInTransaction(tx, {
+        threadId,
+        botId,
+        role: "system",
+        blocks,
+      });
+      const event = await appendEvent(tx, {
+        spaceId,
+        threadId,
+        botId,
+        type: "thread.message.created",
+        payload: { messageId: message.id, role: "system", blocks },
+      });
+      notified.push({ threadId, seq: event.seq });
+    }
     return { updated, notified, afterModeSwitch };
   }, THREAD_LOCK_TRANSACTION_OPTIONS);
 

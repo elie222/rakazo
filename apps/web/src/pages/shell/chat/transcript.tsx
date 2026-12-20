@@ -842,7 +842,9 @@ export const Transcript = memo(function Transcript({
                     className={
                       peerReceipt
                         ? undefined
-                        : `relative flex ${message.role === "user" ? "justify-end" : "justify-start"}`
+                        : message.blocks[0]?.kind === "model_change"
+                          ? "relative flex justify-center"
+                          : `relative flex ${message.role === "user" ? "justify-end" : "justify-start"}`
                     }
                   >
                     <div

@@ -10,6 +10,7 @@ import {
   messagingProviderLabel,
   productOffset,
 } from "@rakazo/core";
+import { modelChangeLabel } from "@rakazo/i18n/model-provider";
 import { fontWeight, typeScale } from "@rakazo/ui-tokens";
 import type { ComponentProps, ReactNode } from "react";
 import { memo, useMemo, useState } from "react";
@@ -420,6 +421,22 @@ const MessageBubbleContent = memo(function MessageBubbleContent({
           {channelMessage.fromLabel}: {channelMessage.text}
         </Text>
       </Surface>
+    );
+  }
+  const [first] = message.blocks;
+  if (first?.kind === "model_change" && message.blocks.length === 1) {
+    return (
+      <Pressable {...actionProps} style={{ width: "100%", paddingVertical: 4 }}>
+        <Text
+          style={{
+            color: tokens.mutedForeground,
+            textAlign: "center",
+            ...typeScale.caption,
+          }}
+        >
+          {modelChangeLabel(first.name)}
+        </Text>
+      </Pressable>
     );
   }
   const routineEvents = message.blocks.filter(

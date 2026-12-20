@@ -1,6 +1,6 @@
-import { validateBotModelChange } from "@rakazo/adapters";
+import { listPiCatalog, validateBotModelChange } from "@rakazo/adapters";
 import type { Actor } from "@rakazo/contracts";
-import { ClientError } from "@rakazo/core";
+import { ClientError, catalogEntryFor } from "@rakazo/core";
 import type { Bot, PrismaClient } from "@rakazo/db";
 import { botModelCredentialAfter, readSpacePolicy } from "@rakazo/db";
 
@@ -32,8 +32,8 @@ export async function validateBotModelUpdate(
       modelCredentialId: input.modelCredentialId,
     },
   );
-  const sameModel =
-    provider === modelProvider && model === modelId && credentialId === savedConnection;
+  const sameSelection = provider === modelProvider && model === modelId;
+  const sameModel = sameSelection && credentialId === savedConnection;
   // Profile forms can resend the saved level. An unchanged override needs neither
   // a credential lookup nor another write.
   const level =
@@ -56,7 +56,16 @@ export async function validateBotModelUpdate(
     },
   });
   if (!result.ok) throw new InvalidBotModelSettingsError(result.error);
+  // Never publish a private connection name or a custom endpoint's model ID to a shared chat.
+  const modelChange =
+    locked || sameSelection
+      ? undefined
+      : {
+          kind: "model_change" as const,
+          name: provider && model ? catalogEntryFor(listPiCatalog(), provider, model)?.label : null,
+        };
   return {
+    modelChange,
     modelPatch: sameModel
       ? undefined
       : { modelProvider: provider, modelId: model, modelCredentialId: credentialId },

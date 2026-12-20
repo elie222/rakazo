@@ -1,7 +1,13 @@
 import { i18n } from "@lingui/core";
+import { t } from "@lingui/core/macro";
 import type { ModelCatalogEntry } from "@rakazo/contracts";
 import { organizationModelProviders, providerDisplayName } from "@rakazo/contracts";
 import { popularModelProvidersFirst } from "@rakazo/core";
+
+export function modelChangeLabel(name?: string | null) {
+  if (name === null) return t`Switched to the default model`;
+  return name ? t`Switched to ${name}` : t`Model changed`;
+}
 
 export function localizeModelEntry<
   T extends Pick<ModelCatalogEntry, "provider" | "subscriptionName" | "subscriptionNameId">,
