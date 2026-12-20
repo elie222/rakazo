@@ -15,6 +15,7 @@ import {
 import { LocalAgentHomeStore } from "../../../storage/home.js";
 import { packHome, unpackHome } from "../../../storage/home-archive.js";
 import { compressHome, decodeHome } from "../../../storage/home-blocks.js";
+import { createBoatClient } from "./boat-client.js";
 import { BoatSandboxProvider } from "./boat-sandbox.js";
 
 import { checkBoatBlocks } from "./check-boat-blocks.js";
@@ -23,6 +24,9 @@ const apiKey = process.env.BOAT_API_KEY?.trim();
 if (!apiKey) throw new Error("Set BOAT_API_KEY to a disposable test account's key");
 const aboveLimit = process.argv.includes("--above-limit");
 const large = !aboveLimit && process.argv.includes("--large");
+const lowSpace = process.argv.includes("--low-space");
+if (lowSpace && (large || aboveLimit)) throw new Error("Run --low-space separately");
+const batches: number[] = [];
 const uploads: number[] = [];
 const downloads: (number | undefined)[] = [];
 installLogger(
@@ -36,14 +40,35 @@ installLogger(
             typeof event.uploadedBytes === "number"
           )
             uploads.push(event.uploadedBytes);
-          if (event.message === "computer.workspace_archive" && event.completed)
+          if (event.message === "computer.workspace_archive" && event.completed) {
+            batches.push(Number(event.archiveParts));
             downloads.push(typeof event.archiveBytes === "number" ? event.archiveBytes : undefined);
+          }
         },
       },
     ],
   }),
 );
-const provider = new BoatSandboxProvider({ apiKey });
+// Only the disposable guest's archive commands see the simulated free space.
+// Enforce the same per-file ceiling in Bash so one full archive cannot succeed.
+function constrainedClient(key: string) {
+  const client = createBoatClient({ apiKey: key });
+  const command = client.command.bind(client);
+  client.command = (request, init) => {
+    if (!("commandRequest" in request)) return command(request, init);
+    const input = request.commandRequest;
+    const script = input.command.replace(
+      "archive=",
+      "ulimit -f 49152 || exit 2; df() { echo 50331648; }; archive=",
+    );
+    return command({ ...request, commandRequest: { ...input, command: script } }, init);
+  };
+  return client;
+}
+const provider = new BoatSandboxProvider(
+  { apiKey },
+  lowSpace ? constrainedClient(apiKey) : undefined,
+);
 const root = await mkdtemp(path.join(tmpdir(), "boat-restore-"));
 const limits = aboveLimit ? { maxBytes: 6 * 1024 ** 3, maxFiles: 100_000 } : undefined;
 const store = new LocalAgentHomeStore(root, limits);
@@ -68,6 +93,8 @@ try {
       ),
     );
   }
+  const extra = lowSpace ? randomBytes(32 * 1024 ** 2) : undefined;
+  if (extra) await writeFile(path.join(homePath, "extra"), extra);
   const payload = await open(path.join(homePath, "payload"), "wx");
   const expected = createHash("sha256");
   try {
@@ -142,11 +169,16 @@ try {
       const actual = createHash("sha256");
       for await (const chunk of createReadStream(path.join(saved, "payload"))) actual.update(chunk);
       assert.equal(actual.digest("hex"), payloadDigest);
+      if (extra) assert.ok((await readFile(path.join(saved, "extra"))).equals(extra));
       assert.equal(await readFile(path.join(saved, "marker"), "utf8"), marker);
     };
     let marker = "incremental";
     await verifyCheckpoint(marker);
-    if (aboveLimit) {
+    if (lowSpace) {
+      assert.equal(batches[0], 2);
+      process.stdout.write("two archive batches verified under a 48 MiB file limit\n");
+    }
+    if (aboveLimit || lowSpace) {
       for (let i = 0; i < 100; i++) {
         assert.equal(await readFile(path.join(saved, "0", String(i)), "utf8"), String(i));
       }
