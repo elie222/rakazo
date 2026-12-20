@@ -81,7 +81,7 @@ async function main() {
     dataDir: path.join(ROOT, ".tmp", "ios-screenshots-data"),
   });
   const { apiUrl, databaseUrl } = backend;
-  const metroPort = await freeMetroPort();
+  const metroPort = await freeMetroPort(udid);
   const metro = await startMetro(apiUrl, outDir, metroPort);
   const screenRelay = await startScreenRelay(apiUrl, outDir, screenRelayPort).catch(
     async (error: unknown) => {
@@ -294,12 +294,40 @@ function startMetro(apiUrl: string, outDir: string, port: number) {
   });
 }
 
+async function appBundledMetroPort(udid: string): Promise<number | null> {
+  try {
+    const exec = promisify(execFile);
+    const { stdout: appDir } = await exec("xcrun", [
+      "simctl",
+      "get_app_container",
+      udid,
+      APP_ID,
+      "app",
+    ]);
+    const { stdout: raw } = await exec("plutil", [
+      "-extract",
+      "RCTMetroPort",
+      "raw",
+      path.join(appDir.trim(), "Info.plist"),
+    ]);
+    const port = Number.parseInt(raw.trim(), 10);
+    return Number.isInteger(port) && port > 0 ? port : null;
+  } catch {
+    return null;
+  }
+}
+
 /**
- * The first port from 8081 that nothing answers on, so a bundler from another checkout or
- * another account on this Mac never serves its code to the screenshots.
+ * The installed build's configured RCTMetroPort if free, otherwise the first free port from 8081,
+ * so a bundler from another checkout or account on this Mac never serves its code to the screenshots.
  */
-async function freeMetroPort() {
-  for (let port = DEFAULT_METRO_PORT; port < DEFAULT_METRO_PORT + 20; port += 1) {
+async function freeMetroPort(udid: string) {
+  const bundled = await appBundledMetroPort(udid);
+  const candidates = [
+    ...(bundled ? [bundled] : []),
+    ...Array.from({ length: 20 }, (_, i) => DEFAULT_METRO_PORT + i).filter((p) => p !== bundled),
+  ];
+  for (const port of candidates) {
     const answered = await fetch(`http://localhost:${port}/status`).then(
       () => true,
       () => false,
