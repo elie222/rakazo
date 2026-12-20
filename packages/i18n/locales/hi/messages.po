@@ -6687,6 +6687,7 @@ msgstr "सूचनाएँ अपडेट नहीं हो सकीं"
 msgid "Could not update phone access"
 msgstr "फ़ोन की पहुँच अपडेट नहीं हो सकी"
 
+#: apps/mobile/app/page.tsx
 #: apps/web/src/components/pages/OpenPage.tsx
 #: apps/web/src/pages/space/Collections.tsx
 msgid "Could not update pin"
@@ -9639,6 +9640,15 @@ msgstr "कॉल पर · {clock}"
 msgid "In cart"
 msgstr "कार्ट में"
 
+#: apps/mobile/app/page.tsx
+#: apps/web/src/components/pages/OpenPage.tsx
+msgid "In chat"
+msgstr "चैट में"
+
+#: apps/mobile/app/page.tsx
+msgid "In chat list"
+msgstr "चैट सूची में"
+
 #: apps/mobile/lib/board/board.ts
 #: apps/mobile/lib/collections/crm-sheets.tsx
 #: apps/web/src/pages/space/collection-dialogs.tsx
@@ -9650,6 +9660,10 @@ msgstr "प्रगति में"
 #: apps/web/src/pages/space/ticket-status.ts
 msgid "In review"
 msgstr "समीक्षा में"
+
+#: apps/web/src/components/pages/OpenPage.tsx
+msgid "In sidebar"
+msgstr "साइडबार में"
 
 #: apps/web/src/pages/routines/routine-editor/trigger-cards.tsx
 msgid "In stock"
@@ -13274,11 +13288,9 @@ msgstr "एक MCP सर्वर चुनें"
 msgid "Pilot"
 msgstr "पायलट"
 
-#: apps/mobile/app/pages.tsx
 #: apps/mobile/components/inbox/bot-organize-modal.tsx
 #: apps/mobile/components/media/image-markup.tsx
 #: apps/mobile/lib/inbox/inbox-swipe.ts
-#: apps/web/src/components/pages/PagesList.tsx
 #: apps/web/src/pages/shell/chat/bot-context-menu.tsx
 #: apps/web/src/pages/shell/chat/image-markup.tsx
 msgid "Pin"
@@ -13289,8 +13301,18 @@ msgstr "पिन करें"
 msgid "Pin message"
 msgstr "संदेश पिन करें"
 
-#: apps/mobile/app/collections/index.tsx
+#: apps/mobile/components/pages/page-pin-menu.ios.tsx
+#: apps/mobile/components/pages/page-pin-menu.tsx
 #: apps/web/src/components/pages/OpenPage.tsx
+msgid "Pin page"
+msgstr "पेज पिन करें"
+
+#: apps/mobile/app/pages.tsx
+msgid "Pin to chat list"
+msgstr "चैट सूची में पिन करें"
+
+#: apps/mobile/app/collections/index.tsx
+#: apps/web/src/components/pages/PagesList.tsx
 #: apps/web/src/pages/space/Collections.tsx
 msgid "Pin to sidebar"
 msgstr "साइडबार में पिन करें"
@@ -13300,6 +13322,7 @@ msgstr "साइडबार में पिन करें"
 #: apps/mobile/lib/inbox/bot-reorder.ts
 #: apps/mobile/lib/inbox/inbox-spaces.ts
 #: apps/web/src/components/pages/PagesList.tsx
+#: apps/web/src/pages/shell/chat/message-pins.tsx
 #: apps/web/src/pages/shell/sidebar/sidebar-pins.tsx
 #: apps/web/src/pages/shell/sidebar/use-sidebar-view.ts
 msgid "Pinned"
@@ -18243,6 +18266,7 @@ msgstr "फिर से कोशिश करें"
 #: apps/mobile/app/index.tsx
 #: apps/mobile/app/meeting-calendar.tsx
 #: apps/mobile/app/new-organization.tsx
+#: apps/mobile/app/page.tsx
 #: apps/mobile/app/peer-chat.tsx
 #: apps/mobile/app/routine.tsx
 #: apps/mobile/app/routines.tsx
@@ -18383,18 +18407,20 @@ msgstr "असूचीबद्ध मॉडल"
 msgid "Unmute"
 msgstr "अनम्यूट करें"
 
-#: apps/mobile/app/pages.tsx
 #: apps/mobile/components/inbox/bot-organize-modal.tsx
 #: apps/mobile/components/inbox/pinned-pages-section.tsx
 #: apps/mobile/lib/inbox/inbox-swipe.ts
-#: apps/web/src/components/pages/PagesList.tsx
 #: apps/web/src/pages/shell/chat/bot-context-menu.tsx
 #: apps/web/src/pages/shell/sidebar/sidebar-pins.tsx
 msgid "Unpin"
 msgstr "पिन हटाएं"
 
+#: apps/mobile/app/pages.tsx
+msgid "Unpin from chat list"
+msgstr "चैट सूची से अनपिन करें"
+
 #: apps/mobile/app/collections/index.tsx
-#: apps/web/src/components/pages/OpenPage.tsx
+#: apps/web/src/components/pages/PagesList.tsx
 #: apps/web/src/pages/space/Collections.tsx
 msgid "Unpin from sidebar"
 msgstr "साइडबार से अनपिन करें"
