@@ -1,6 +1,7 @@
 import type { ModelCatalogEntry, ModelCredential } from "@rakazo/contracts";
 import { describe, expect, it } from "vitest";
-import { botModelPick, botModelState } from "./bot-model.js";
+import { connectedModelChoices } from "../models/model-providers.js";
+import { botModelPick, botModelSelection, botModelState } from "./bot-model.js";
 
 const credentials = [{ provider: "acme", label: "Acme" }] as unknown as ModelCredential[];
 const catalog = [
@@ -225,18 +226,27 @@ describe("botModelState", () => {
 
   it("can switch an automatic model to a legacy server listing it", () => {
     const base = { provider: "openai-compatible", hasKey: true, isDefault: false };
+    const credentials = [
+      { ...base, id: "a", label: "A", preferenceRank: 0, enabledModelIds: ["main"] },
+      {
+        ...base,
+        id: "b",
+        label: "B",
+        preferenceRank: 1,
+        modelId: "chat",
+        preferenceModelId: "other",
+      },
+    ];
+    const model = { provider: base.provider, modelId: "chat" };
+    expect(
+      botModelSelection(
+        connectedModelChoices(credentials, [], { byConnection: true }),
+        credentials,
+        model,
+      ),
+    ).toEqual(model);
     const state = botModelState({
-      credentials: [
-        { ...base, id: "a", label: "A", preferenceRank: 0, enabledModelIds: ["main"] },
-        {
-          ...base,
-          id: "b",
-          label: "B",
-          preferenceRank: 1,
-          modelId: "chat",
-          preferenceModelId: "other",
-        },
-      ],
+      credentials,
       catalog: [],
       me: null,
       modelKey: "openai-compatible::chat",

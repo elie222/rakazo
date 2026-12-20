@@ -293,7 +293,6 @@ function SpaceModels({
           const current = botModelSelection(botChoices, credentials, own);
           const savedPin =
             current?.provider === OPENAI_COMPATIBLE_PROVIDER_ID &&
-            current.credentialId &&
             !botChoices.some(
               (choice) =>
                 choice.credentialId === current.credentialId && choice.modelId === current.modelId,

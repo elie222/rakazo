@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 
-import { MOBILE_MCP_OAUTH_CALLBACK_URL } from "@rakazo/contracts";
+import { MCP_OAUTH_CLIENT_REQUIRED, MOBILE_MCP_OAUTH_CALLBACK_URL } from "@rakazo/contracts";
 import type { Deferred } from "@rakazo/core/test-async";
 import { deferred } from "@rakazo/core/test-async";
 import type { ComponentProps, ReactNode } from "react";
@@ -15,6 +15,9 @@ const { rpc, alert, openAuthSessionAsync } = vi.hoisted(() => ({
   alert: vi.fn(),
   openAuthSessionAsync: vi.fn(),
 }));
+vi.mock("expo-clipboard", () => ({ setStringAsync: vi.fn() }));
+vi.mock("../native/native-symbol", () => ({ NativeSymbol: () => null }));
+vi.mock("../../lib/appearance/appearance", () => ({ mobileTokens: () => ({}) }));
 vi.mock("expo-web-browser", () => ({ openAuthSessionAsync }));
 vi.mock("../../lib/api/api", () => ({
   rpc,
@@ -27,10 +30,18 @@ vi.mock("../../lib/api/api", () => ({
   }),
 }));
 vi.mock("../../lib/api/session", () => ({ currentSessionGeneration: () => 1 }));
-vi.mock("../../lib/native/native", () => ({ native: {}, useMobileTokens: () => ({}) }));
+vi.mock("../../lib/native/native", () => ({
+  native: {},
+  useThemedStyles: (create: () => unknown) => create(),
+  useMobileTokens: () => ({}),
+}));
 vi.mock("react-native", () => ({
   StyleSheet: { create: <T,>(styles: T) => styles },
   Alert: { alert },
+  Pressable: "div",
+  TextInput: ({ onChangeText }: { onChangeText: (text: string) => void }) => (
+    <input onChange={(event) => onChangeText(event.target.value)} />
+  ),
   View: ({ children }: { children?: ReactNode }) => <div>{children}</div>,
   Text: ({ children }: { children?: ReactNode }) => <span>{children}</span>,
 }));
@@ -200,6 +211,56 @@ it("does not start sign-in until the card can identify its thread", async () => 
   expect(rpc).not.toHaveBeenCalled();
   await render({ block: oauthBlock });
   expect(button("Connect")!.disabled).toBe(false);
+});
+
+it("sets up the matching server inline before approving the original card", async () => {
+  const server = {
+    id: block.serverId,
+    name: block.name,
+    endpoint: block.endpoint,
+    transport: block.transport,
+    headerKeys: [],
+    revision: 3,
+  };
+  rpc
+    .mockRejectedValueOnce(Object.assign(new Error(), { code: MCP_OAUTH_CLIENT_REQUIRED }))
+    .mockResolvedValueOnce([server])
+    .mockResolvedValueOnce({ ...server, oauthClientId: "demo" })
+    .mockResolvedValueOnce({ status: "already_connected" })
+    .mockResolvedValueOnce({ ok: true });
+  await render({ block: oauthBlock });
+  await act(async () => button("Connect")!.click());
+  expect(button("Connect")).toBeUndefined();
+  const input = container.querySelector("input")!;
+  await act(async () => {
+    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")?.set?.call(input, "demo");
+    input.dispatchEvent(new Event("input", { bubbles: true }));
+  });
+  await act(async () => button("Save and sign in")!.click());
+  expect(rpc.mock.calls.map(([path]) => path)).toEqual([
+    "mcp/oauth/begin",
+    "mcp/servers/list",
+    "mcp/servers/update",
+    "mcp/oauth/begin",
+    "mcp/assignments/approve",
+  ]);
+  expect(rpc.mock.calls[2]![1]).not.toHaveProperty("card");
+  expect(rpc.mock.calls[3]![1]).toMatchObject({ card, serverId: block.serverId });
+  expect(container.textContent).toContain("Connected");
+});
+
+it.each([
+  { id: block.serverId, endpoint: "https://changed.example.test" },
+  { id: block.serverId, endpoint: block.endpoint, manageable: false },
+])("keeps setup closed for a changed or read-only server %o", async (server) => {
+  rpc
+    .mockRejectedValueOnce(Object.assign(new Error(), { code: MCP_OAUTH_CLIENT_REQUIRED }))
+    .mockResolvedValueOnce([server]);
+  await render({ block: oauthBlock });
+  await act(async () => button("Connect")!.click());
+  expect(alert).toHaveBeenCalled();
+  expect(button("Connect")!.disabled).toBe(false);
+  expect(container.querySelector("input")).toBeNull();
 });
 
 it("reports a failed sign-in without approving the card", async () => {

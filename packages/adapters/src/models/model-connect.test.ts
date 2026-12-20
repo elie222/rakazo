@@ -4,6 +4,7 @@ import {
   ModelConnectInputSchema,
 } from "@rakazo/contracts";
 import { canUseCompatibleModelAsDefault } from "@rakazo/core";
+import { customUsageNames, usageModelKey, usageModelLabels } from "@rakazo/core/usage-model-labels";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import {
   CLOUDFLARE_AI_GATEWAY_CONFIG_MESSAGE,
@@ -511,6 +512,46 @@ describe("modelCredentialDto", () => {
       },
     );
     expect(dto.modelLabels).toEqual({ a: "Chat (a)", b: "Chat (b)" });
+  });
+
+  it("compares server names before disambiguating usage across connections", () => {
+    const provider = "openai-compatible";
+    const server = (id: string, names: Record<string, string>) =>
+      modelCredentialDto(
+        { id, label: id, provider, defaultModel: "a" },
+        {
+          kind: "openai_compatible",
+          baseUrl: "http://localhost:8000/v1",
+          enabledModelIds: Object.keys(names),
+          listedModels: Object.fromEntries(
+            Object.entries(names).map(([key, displayName]) => [key, { displayName }]),
+          ),
+        },
+      );
+    const east = server("east", { a: "Chat", b: "Chat" });
+    const west = server("west", { a: "Chat" });
+    const key = usageModelKey({ provider, model: "a" });
+    for (const pair of [
+      [east, west],
+      [west, east],
+    ]) {
+      expect(customUsageNames(pair).get(key)).toBe("Chat (a)");
+    }
+    const displayOnly = { ...server("old", {}), displayOnlyModelId: "a", enabledModelIds: ["a"] };
+    expect(customUsageNames([displayOnly, west]).get(key)).toBe("Chat");
+    expect(customUsageNames([displayOnly]).has(key)).toBe(false);
+    const retired = { provider, model: "Chat" };
+    const { byKey } = usageModelLabels(
+      [{ provider, model: "a" }, retired],
+      [],
+      "Unlisted model",
+      customUsageNames([west]),
+      "All models",
+    );
+    expect(byKey.get(key)?.label).toBe("Chat");
+    expect(byKey.get(usageModelKey(retired))?.label).toBe("Unlisted model");
+    // A server can also supply the literal text of another server's picker label.
+    expect(customUsageNames([east, server("other", { a: "Chat (a)" })]).get(key)).toBe("a");
   });
 
   it("returns stored baseUrl and modelId for openai-compatible credentials", () => {

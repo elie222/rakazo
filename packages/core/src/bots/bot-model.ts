@@ -285,8 +285,8 @@ export function botModelSelection(
   const { provider, modelId, credentialId } = model;
   const key = connectionRowKey(connected, credentials, provider, modelId, credentialId);
   const row = parseModelOptionKey(key);
-  if (credentialId && row && connectionForModelChoice(credentials, row)?.id !== credentialId)
-    return model;
+  const savedConnection = credentialId ?? connectionForModelChoice(credentials, model)?.id;
+  if (row && connectionForModelChoice(credentials, row)?.id !== savedConnection) return model;
   return row;
 }
 
