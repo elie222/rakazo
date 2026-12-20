@@ -53,6 +53,7 @@ describe("kimiCodeAgent", () => {
     mkdirSync(files);
 
     const launch = await kimiCodeAgent.launch({
+      cwd: files,
       files,
       instructions: "You are Pip.",
       toolServer: "rakazo",
@@ -107,7 +108,7 @@ describe("kimiCodeAgent", () => {
       chmodSync(profile, 0o755);
 
       await expect(
-        kimiCodeAgent.launch({ files: home, instructions: "", toolServer: "", env: {} }),
+        kimiCodeAgent.launch({ cwd: home, files: home, instructions: "", toolServer: "", env: {} }),
       ).rejects.toThrow("private directory before using Kimi Code");
     },
   );
