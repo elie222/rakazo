@@ -153,6 +153,9 @@ vi.mock("../api/api", () => ({
   }),
   rpc: vi.fn(
     async (proc: string, input: { requestId?: string; destination?: string; pinned?: boolean }) => {
+      if (proc === "pages/get") return { pinned: true, chatPinned: true };
+      if (proc === "pages/pin" && input.destination === "sidebar" && input.pinned)
+        throw new Error("Lost reply");
       if (proc === "pages/pin")
         return {
           pinned: input.destination === "sidebar" && input.pinned,
@@ -728,6 +731,10 @@ it("closes, pins and shares the page with the native icon buttons", async () => 
   const pins = container.querySelectorAll<HTMLInputElement>('input[type="checkbox"]');
   await act(async () => pins[0]!.click());
   expect([...pins].map((pin) => pin.checked)).toEqual([true, false]);
+  await act(async () => pins[1]!.click());
+  expect([...pins].map((pin) => pin.checked)).toEqual([true, true]);
+  await act(async () => pins[1]!.click());
+  expect(pins[1]!.checked).toBe(false);
   await act(async () => buttons[2]!.click());
   expect(host.went).toEqual([
     "back",

@@ -18,6 +18,7 @@ import {
   pageSourceRequest,
   pageStateRequest,
 } from "@rakazo/core";
+import { bestEffort } from "@rakazo/logging/best-effort";
 import { webTokensForAppearance } from "@rakazo/ui-tokens";
 import * as Clipboard from "expo-clipboard";
 import { Stack, useFocusEffect, useLocalSearchParams, useNavigation, useRouter } from "expo-router";
@@ -85,8 +86,18 @@ function PageReader({ pageId, widgetOpen }: { pageId: string; widgetOpen?: strin
   const pageBackground = webTokensForAppearance(theme).background;
   const [loaded, setLoaded] = useState<Loaded>({ status: "loading" });
   const pin = useSave({
-    save: (input: { destination: "chat" | "sidebar"; pinned: boolean }, send) =>
-      send("pages/pin", { pageId, ...input }),
+    save: async (input: { destination: "chat" | "sidebar"; pinned: boolean }, send) => {
+      try {
+        return await send("pages/pin", { pageId, ...input });
+      } catch (error) {
+        // The write may have committed before the reply was lost.
+        const current = await bestEffort("check page pins", send("pages/get", { pageId }));
+        if (!current) throw error;
+        const checked = input.destination === "chat" ? !!current.chatPinned : current.pinned;
+        if (checked !== input.pinned) throw error;
+        return current;
+      }
+    },
     stale: [
       rpcQuery("pins/list", {}).queryKey.slice(0, -1),
       rpcQuery("pages/chatPins", {}).queryKey.slice(0, -1),

@@ -10,8 +10,6 @@ import { notifyArchivedChatsChanged } from "../../lib/inbox/archived/archived-ch
 import { useMobileTokens } from "../../lib/native/native";
 import { chatTitleRoute } from "../../lib/navigation/chat-settings-route";
 import { useScreenHeader } from "../../lib/navigation/screen-header";
-import { rpcQuery } from "../../lib/query/query";
-import { useScreenQuery } from "../../lib/query/screen-query";
 import { onConversationCleared } from "../../lib/thread/conversation-cleared";
 import { threadEdgeOptions } from "../../lib/thread/scroll/thread-edges";
 import { useBotProfileActions } from "../bots/bot-profile-menu";
@@ -38,7 +36,7 @@ export function useThreadHeader({
   canManageAccess,
   composingBots,
   onCleared,
-  sideThreadId,
+  pinnedPages,
   onShowPins,
   onShowCart,
   cartCount,
@@ -59,7 +57,7 @@ export function useThreadHeader({
   composingBots: string;
   /** Runs once the server has cleared the conversation, from the bot's profile. */
   onCleared: () => void;
-  sideThreadId?: string;
+  pinnedPages?: readonly { id: string; title: string }[];
   onShowPins?: () => void;
   onShowCart?: () => void;
   cartCount?: number;
@@ -94,12 +92,6 @@ export function useThreadHeader({
     [actionLabels],
   );
 
-  const { data: pages } = useScreenQuery(
-    rpcQuery("pages/chatPins", groupId ? { groupId } : { botId }),
-    {
-      enabled: !sideThreadId && Boolean(botId || groupId),
-    },
-  );
   const showPins = useRef(onShowPins);
   showPins.current = onShowPins;
   const hasPins = Boolean(onShowPins);
@@ -162,14 +154,12 @@ export function useThreadHeader({
       headerTitleAlign: "center" as const,
       ...threadEdgeOptions(),
       ...threadHeaderRight({
-        pinnedPages: !sideThreadId
-          ? pages?.map((page) => ({
-              id: `page-${page.id}`,
-              text: page.title,
-              icon: "pin",
-              onPress: () => router.push({ pathname: "/page", params: { pageId: page.id } }),
-            }))
-          : undefined,
+        pinnedPages: pinnedPages?.map((page) => ({
+          id: `page-${page.id}`,
+          text: page.title,
+          icon: "pin",
+          onPress: () => router.push({ pathname: "/page", params: { pageId: page.id } }),
+        })),
         inGroup,
         readOnly,
         color: foreground,
@@ -205,8 +195,7 @@ export function useThreadHeader({
       canInvite,
       botId,
       threadId,
-      pages,
-      sideThreadId,
+      pinnedPages,
       hasPins,
       hasCart,
       cartCount,

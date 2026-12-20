@@ -586,7 +586,7 @@ export function Thread({ sessionEpoch, userId }: { sessionEpoch: number; userId:
     currentBotStatus,
     canManageAccess: currentBot?.canManageAccess,
     composingBots,
-    sideThreadId,
+    pinnedPages: pins.pages,
     onShowPins: pins.show,
     onShowCart: cart.show,
     cartCount: cart.count,
