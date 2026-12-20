@@ -6687,6 +6687,7 @@ msgstr "Não foi possível atualizar as notificações"
 msgid "Could not update phone access"
 msgstr "Não foi possível atualizar o acesso dos telefones"
 
+#: apps/mobile/app/page.tsx
 #: apps/web/src/components/pages/OpenPage.tsx
 #: apps/web/src/pages/space/Collections.tsx
 msgid "Could not update pin"
@@ -9639,6 +9640,15 @@ msgstr "Em ligação · {clock}"
 msgid "In cart"
 msgstr "No carrinho"
 
+#: apps/mobile/app/page.tsx
+#: apps/web/src/components/pages/OpenPage.tsx
+msgid "In chat"
+msgstr "No chat"
+
+#: apps/mobile/app/page.tsx
+msgid "In chat list"
+msgstr "Na lista de chats"
+
 #: apps/mobile/lib/board/board.ts
 #: apps/mobile/lib/collections/crm-sheets.tsx
 #: apps/web/src/pages/space/collection-dialogs.tsx
@@ -9650,6 +9660,10 @@ msgstr "Em andamento"
 #: apps/web/src/pages/space/ticket-status.ts
 msgid "In review"
 msgstr "Em revisão"
+
+#: apps/web/src/components/pages/OpenPage.tsx
+msgid "In sidebar"
+msgstr "Na barra lateral"
 
 #: apps/web/src/pages/routines/routine-editor/trigger-cards.tsx
 msgid "In stock"
@@ -13274,11 +13288,9 @@ msgstr "Escolha um servidor MCP"
 msgid "Pilot"
 msgstr "Piloto"
 
-#: apps/mobile/app/pages.tsx
 #: apps/mobile/components/inbox/bot-organize-modal.tsx
 #: apps/mobile/components/media/image-markup.tsx
 #: apps/mobile/lib/inbox/inbox-swipe.ts
-#: apps/web/src/components/pages/PagesList.tsx
 #: apps/web/src/pages/shell/chat/bot-context-menu.tsx
 #: apps/web/src/pages/shell/chat/image-markup.tsx
 msgid "Pin"
@@ -13289,8 +13301,18 @@ msgstr "Fixar"
 msgid "Pin message"
 msgstr "Fixar mensagem"
 
-#: apps/mobile/app/collections/index.tsx
+#: apps/mobile/components/pages/page-pin-menu.ios.tsx
+#: apps/mobile/components/pages/page-pin-menu.tsx
 #: apps/web/src/components/pages/OpenPage.tsx
+msgid "Pin page"
+msgstr "Fixar página"
+
+#: apps/mobile/app/pages.tsx
+msgid "Pin to chat list"
+msgstr "Fixar na lista de chats"
+
+#: apps/mobile/app/collections/index.tsx
+#: apps/web/src/components/pages/PagesList.tsx
 #: apps/web/src/pages/space/Collections.tsx
 msgid "Pin to sidebar"
 msgstr "Fixar na barra lateral"
@@ -13300,6 +13322,7 @@ msgstr "Fixar na barra lateral"
 #: apps/mobile/lib/inbox/bot-reorder.ts
 #: apps/mobile/lib/inbox/inbox-spaces.ts
 #: apps/web/src/components/pages/PagesList.tsx
+#: apps/web/src/pages/shell/chat/message-pins.tsx
 #: apps/web/src/pages/shell/sidebar/sidebar-pins.tsx
 #: apps/web/src/pages/shell/sidebar/use-sidebar-view.ts
 msgid "Pinned"
@@ -18243,6 +18266,7 @@ msgstr "Tentar novamente"
 #: apps/mobile/app/index.tsx
 #: apps/mobile/app/meeting-calendar.tsx
 #: apps/mobile/app/new-organization.tsx
+#: apps/mobile/app/page.tsx
 #: apps/mobile/app/peer-chat.tsx
 #: apps/mobile/app/routine.tsx
 #: apps/mobile/app/routines.tsx
@@ -18383,18 +18407,20 @@ msgstr "Modelo não listado"
 msgid "Unmute"
 msgstr "Reativar som"
 
-#: apps/mobile/app/pages.tsx
 #: apps/mobile/components/inbox/bot-organize-modal.tsx
 #: apps/mobile/components/inbox/pinned-pages-section.tsx
 #: apps/mobile/lib/inbox/inbox-swipe.ts
-#: apps/web/src/components/pages/PagesList.tsx
 #: apps/web/src/pages/shell/chat/bot-context-menu.tsx
 #: apps/web/src/pages/shell/sidebar/sidebar-pins.tsx
 msgid "Unpin"
 msgstr "Desafixar"
 
+#: apps/mobile/app/pages.tsx
+msgid "Unpin from chat list"
+msgstr "Desafixar da lista de chats"
+
 #: apps/mobile/app/collections/index.tsx
-#: apps/web/src/components/pages/OpenPage.tsx
+#: apps/web/src/components/pages/PagesList.tsx
 #: apps/web/src/pages/space/Collections.tsx
 msgid "Unpin from sidebar"
 msgstr "Desafixar da barra lateral"

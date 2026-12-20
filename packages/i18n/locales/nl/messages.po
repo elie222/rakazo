@@ -6687,6 +6687,7 @@ msgstr "Meldingen bijwerken mislukt"
 msgid "Could not update phone access"
 msgstr "Kan toegang voor telefoons niet wijzigen"
 
+#: apps/mobile/app/page.tsx
 #: apps/web/src/components/pages/OpenPage.tsx
 #: apps/web/src/pages/space/Collections.tsx
 msgid "Could not update pin"
@@ -9639,6 +9640,15 @@ msgstr "In gesprek · {clock}"
 msgid "In cart"
 msgstr "In winkelwagen"
 
+#: apps/mobile/app/page.tsx
+#: apps/web/src/components/pages/OpenPage.tsx
+msgid "In chat"
+msgstr "In chat"
+
+#: apps/mobile/app/page.tsx
+msgid "In chat list"
+msgstr "In chatlijst"
+
 #: apps/mobile/lib/board/board.ts
 #: apps/mobile/lib/collections/crm-sheets.tsx
 #: apps/web/src/pages/space/collection-dialogs.tsx
@@ -9650,6 +9660,10 @@ msgstr "Bezig"
 #: apps/web/src/pages/space/ticket-status.ts
 msgid "In review"
 msgstr "In beoordeling"
+
+#: apps/web/src/components/pages/OpenPage.tsx
+msgid "In sidebar"
+msgstr "In zijbalk"
 
 #: apps/web/src/pages/routines/routine-editor/trigger-cards.tsx
 msgid "In stock"
@@ -13274,11 +13288,9 @@ msgstr "Kies een MCP-server"
 msgid "Pilot"
 msgstr "Piloot"
 
-#: apps/mobile/app/pages.tsx
 #: apps/mobile/components/inbox/bot-organize-modal.tsx
 #: apps/mobile/components/media/image-markup.tsx
 #: apps/mobile/lib/inbox/inbox-swipe.ts
-#: apps/web/src/components/pages/PagesList.tsx
 #: apps/web/src/pages/shell/chat/bot-context-menu.tsx
 #: apps/web/src/pages/shell/chat/image-markup.tsx
 msgid "Pin"
@@ -13289,8 +13301,18 @@ msgstr "Vastzetten"
 msgid "Pin message"
 msgstr "Bericht vastzetten"
 
-#: apps/mobile/app/collections/index.tsx
+#: apps/mobile/components/pages/page-pin-menu.ios.tsx
+#: apps/mobile/components/pages/page-pin-menu.tsx
 #: apps/web/src/components/pages/OpenPage.tsx
+msgid "Pin page"
+msgstr "Pagina vastzetten"
+
+#: apps/mobile/app/pages.tsx
+msgid "Pin to chat list"
+msgstr "Vastzetten in chatlijst"
+
+#: apps/mobile/app/collections/index.tsx
+#: apps/web/src/components/pages/PagesList.tsx
 #: apps/web/src/pages/space/Collections.tsx
 msgid "Pin to sidebar"
 msgstr "Vastzetten in zijbalk"
@@ -13300,6 +13322,7 @@ msgstr "Vastzetten in zijbalk"
 #: apps/mobile/lib/inbox/bot-reorder.ts
 #: apps/mobile/lib/inbox/inbox-spaces.ts
 #: apps/web/src/components/pages/PagesList.tsx
+#: apps/web/src/pages/shell/chat/message-pins.tsx
 #: apps/web/src/pages/shell/sidebar/sidebar-pins.tsx
 #: apps/web/src/pages/shell/sidebar/use-sidebar-view.ts
 msgid "Pinned"
@@ -18243,6 +18266,7 @@ msgstr "Opnieuw proberen"
 #: apps/mobile/app/index.tsx
 #: apps/mobile/app/meeting-calendar.tsx
 #: apps/mobile/app/new-organization.tsx
+#: apps/mobile/app/page.tsx
 #: apps/mobile/app/peer-chat.tsx
 #: apps/mobile/app/routine.tsx
 #: apps/mobile/app/routines.tsx
@@ -18383,18 +18407,20 @@ msgstr "Niet-vermeld model"
 msgid "Unmute"
 msgstr "Dempen opheffen"
 
-#: apps/mobile/app/pages.tsx
 #: apps/mobile/components/inbox/bot-organize-modal.tsx
 #: apps/mobile/components/inbox/pinned-pages-section.tsx
 #: apps/mobile/lib/inbox/inbox-swipe.ts
-#: apps/web/src/components/pages/PagesList.tsx
 #: apps/web/src/pages/shell/chat/bot-context-menu.tsx
 #: apps/web/src/pages/shell/sidebar/sidebar-pins.tsx
 msgid "Unpin"
 msgstr "Vastzetten opheffen"
 
+#: apps/mobile/app/pages.tsx
+msgid "Unpin from chat list"
+msgstr "Losmaken uit chatlijst"
+
 #: apps/mobile/app/collections/index.tsx
-#: apps/web/src/components/pages/OpenPage.tsx
+#: apps/web/src/components/pages/PagesList.tsx
 #: apps/web/src/pages/space/Collections.tsx
 msgid "Unpin from sidebar"
 msgstr "Losmaken uit zijbalk"
