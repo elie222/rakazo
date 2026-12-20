@@ -339,6 +339,18 @@ async function readComputer(
       );
     }
   }
+  // The bot may have moved to a team computer since the watch was created.
+  const botFolder = watchFolder(mode, bot.id);
+  const paths = (watch.kind === "files" ? (watch.paths ?? []) : []).map((path) => {
+    const resolved = resolveWatchPath(mode, bot.id, path);
+    const relative = posix.relative(botFolder, resolved);
+    // Inside the workspace, pass the path relative to the provider's working
+    // directory so a desktop computer resolves it under its own home.
+    const outside = relative === ".." || relative.startsWith("../");
+    if (mode !== "team" && (outside || posix.isAbsolute(relative))) return resolved;
+    // `./` keeps a name such as `-reports` from being read as a `find` option.
+    return !relative ? "." : outside ? relative : `./${relative}`;
+  });
   // Loaded before the computer wakes, so a key manager outage defers the check without waking it.
   const secrets = new Set<string>();
   const secretStore = watch.kind === "command" ? deps.secretStore : undefined;
@@ -394,7 +406,6 @@ async function readComputer(
     computer.started === true ? routineSleepNotAfter() : undefined,
   );
   // The check's own time budget starts once the computer is up.
-  const botFolder = watchFolder(mode, bot.id);
   const cwd = resolveBotWorkspaceCwd(mode, bot.id, undefined);
   ctx.signal = AbortSignal.timeout(CHECK_TIMEOUT_MS);
 
@@ -449,16 +460,6 @@ async function readComputer(
     return reading;
   }
 
-  const paths = (watch.paths ?? []).map((path) => {
-    const resolved = resolveWatchPath(mode, bot.id, path);
-    const relative = posix.relative(botFolder, resolved);
-    // Inside the workspace, pass the path relative to the provider's working
-    // directory so a desktop computer resolves it under its own home.
-    const outside = relative === ".." || relative.startsWith("../");
-    if (mode !== "team" && (outside || posix.isAbsolute(relative))) return resolved;
-    // `./` keeps a name such as `-reports` from being read as a `find` option.
-    return !relative ? "." : outside ? relative : `./${relative}`;
-  });
   const result = await run(
     deps,
     computer,
