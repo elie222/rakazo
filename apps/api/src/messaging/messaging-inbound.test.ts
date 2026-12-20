@@ -4707,6 +4707,15 @@ describe("teamChatSenderCanWakeMessageRoutines", () => {
         isDirect: true,
       }),
     ).resolves.toBe(true);
+    await expect(
+      teamChatSenderCanWakeMessageRoutines(linked, {
+        ...dmEvent,
+        provider: "slack",
+        from: "U123",
+        isDirect: true,
+        onBehalfOf: "U555",
+      }),
+    ).resolves.toBe(false);
 
     const stranger = createDeps({ identity: null });
     await expect(

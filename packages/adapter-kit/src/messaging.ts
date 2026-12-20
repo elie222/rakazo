@@ -133,6 +133,7 @@ export interface MessagingInboundMessage {
   /** Provider thread id for in-channel replies (Slack thread_ts); null for channel root. */
   replyThreadId?: string | null;
   senderIsBot?: boolean;
+  onBehalfOf?: string;
   /** Display names for room participants when the platform reports them. */
   participantNames?: string[];
 }

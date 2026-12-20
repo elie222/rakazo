@@ -29,7 +29,7 @@ export function createTeamChatInboundHandler(
     }
     const mapped = toTeamChatInbound(event);
     if (!mapped) {
-      await inbound(event);
+      if (event.onBehalfOf === undefined) await inbound(event);
       return;
     }
     if (!(await teamChatSenderCanWakeMessageRoutines(inboundDeps, event))) {

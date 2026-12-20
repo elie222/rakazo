@@ -25,6 +25,7 @@ const TelegramDeploymentSchema = z.object({
   botToken: secretString,
   webhookSecret: secretString,
   groups: z.boolean().optional(),
+  business: z.boolean().optional(),
 });
 
 const SlackDeploymentSchema = z.object({
@@ -87,6 +88,7 @@ const telegramDeploymentCodec: DeploymentMessagingProviderCodec<
         telegramBotToken: config.botToken,
         telegramWebhookSecret: config.webhookSecret,
         telegramGroups: config.groups === false ? "off" : "on",
+        telegramBusiness: config.business ? "on" : "off",
         telegramBots: [],
       },
       context,

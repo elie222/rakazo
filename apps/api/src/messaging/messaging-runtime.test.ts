@@ -5,6 +5,7 @@ import type { InboundAttachmentStore } from "./inbound-attachments.js";
 import { DOWNLOAD_BUDGET_FILES } from "./intake/limits.js";
 import {
   createInboundAttachmentStores,
+  ownerChat,
   startMessagingRuntime,
   workspaceChannelBot,
 } from "./messaging-runtime.js";
@@ -58,6 +59,48 @@ describe("startMessagingRuntime", () => {
     expect(directMessages.prepareHandOff.mock.invocationCallOrder[0]).toBeLessThan(
       directMessages.handOffPending.mock.invocationCallOrder[0]!,
     );
+  });
+});
+
+describe("ownerChat", () => {
+  it("answers for a bot's owner on their own shared bot, once, in that bot's own conversations", async () => {
+    const prisma = {
+      messagingIdentity: {
+        findUnique: async ({ where }: { where: { provider_address: { address: string } } }) =>
+          ({
+            "555": { botId: "bot-1", userId: "owner" },
+            "556": { botId: "bot-1", userId: "member" },
+          })[where.provider_address.address] ?? null,
+      },
+      bot: { findUnique: async () => ({ userId: "owner", conversationMode: null }) },
+      user: { findUnique: async () => ({ deactivatedAt: null }) },
+      externalMessage: {
+        findFirst: async ({ where }: { where: { providerEventId: string } }) =>
+          where.providerEventId === "answered" ? { id: "external-1" } : null,
+      },
+    } as never;
+    const message = (onBehalfOf: string, handle = "1") => ({
+      type: "message" as const,
+      provider: "telegram",
+      handle,
+      threadId: "telegram:biz:bc-1:777",
+      isDirect: true,
+      from: "777",
+      fromLabel: "Grace",
+      channelName: null,
+      participants: [],
+      content: "hello",
+      mediaUrl: null,
+      onBehalfOf,
+    });
+
+    expect(await ownerChat(prisma, message("555"), "555")).toEqual({
+      botId: "bot-1",
+      event: { ...message("555"), workspaceId: "bot-1" },
+    });
+    expect(await ownerChat(prisma, message("556"), "556")).toBeNull();
+    expect(await ownerChat(prisma, message(""), "")).toBeNull();
+    expect(await ownerChat(prisma, message("555", "answered"), "555")).toBeNull();
   });
 });
 

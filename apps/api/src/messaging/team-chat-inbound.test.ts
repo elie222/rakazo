@@ -81,6 +81,15 @@ describe("TeamChat routine routing", () => {
     expect(chat.bridge.receive).not.toHaveBeenCalled();
   });
 
+  it("drops an empty message from someone else's business chat instead of passing it on", async () => {
+    const chat = setup();
+
+    await chat.handle(event({ content: " ", isDirect: true, onBehalfOf: "555" }));
+
+    expect(chat.inbound).not.toHaveBeenCalled();
+    expect(chat.bridge.receive).not.toHaveBeenCalled();
+  });
+
   it("gives a sender who cannot wake routines straight to the agent", async () => {
     routing.canWake = false;
     const chat = setup();

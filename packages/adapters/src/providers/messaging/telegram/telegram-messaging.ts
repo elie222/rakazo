@@ -1,4 +1,5 @@
 import { createHash } from "node:crypto";
+import type { TelegramBusinessConnection } from "@chat-adapter/telegram";
 import { TelegramAdapter, TelegramFormatConverter } from "@chat-adapter/telegram";
 import type { MessagingOutbound } from "@rakazo/adapter-kit";
 import { deadlineSignal, withAbort } from "@rakazo/core";
@@ -31,13 +32,14 @@ export const telegramMessaging = defineMessagingPlatform({
     telegramWebhookSecret: { name: "TELEGRAM_WEBHOOK_SECRET_TOKEN", required: true },
     /** "off" ignores group and supergroup chats on every Telegram bot, leaving direct chats only. */
     telegramGroups: { name: "TELEGRAM_GROUPS" },
+    telegramBusiness: { name: "TELEGRAM_BUSINESS" },
     /** Extra named Telegram bots (TELEGRAM_BOT_TOKEN_<NAME>), e.g. one per space. */
     telegramBots: { read: telegramBotsFromEnv },
   },
   mount(env, options) {
     return telegramPlatform("telegram", env.telegramBotToken, env.telegramWebhookSecret, {
       ...options,
-      groups: telegramGroupsEnabled(env.telegramGroups),
+      ...telegramSwitches(env),
     });
   },
   // Same rules as the default bot; each named bot has its own token and so
@@ -56,7 +58,7 @@ export const telegramMessaging = defineMessagingPlatform({
       tokens.add(bot.botToken.trim());
       const platform = telegramPlatform(provider, bot.botToken, bot.webhookSecret, {
         ...options,
-        groups: telegramGroupsEnabled(env.telegramGroups),
+        ...telegramSwitches(env),
       });
       platform.adapterName = "telegram";
       platforms.push(platform);
@@ -102,23 +104,34 @@ export function telegramBotsFromEnv(
   return bots;
 }
 
-/** Unset or blank keeps group chats on. Any other value must be one of these, or startup fails. */
-function telegramGroupsEnabled(setting: string | undefined): boolean {
+function telegramSwitches(env: {
+  telegramGroups: string | undefined;
+  telegramBusiness: string | undefined;
+}) {
+  return {
+    groups: telegramSwitch("TELEGRAM_GROUPS", env.telegramGroups, true),
+    business: telegramSwitch("TELEGRAM_BUSINESS", env.telegramBusiness, false),
+  };
+}
+
+function telegramSwitch(name: string, setting: string | undefined, fallback: boolean): boolean {
   const value = setting?.trim().toLowerCase();
-  if (!value || value === "on" || value === "true" || value === "1") return true;
+  if (!value) return fallback;
+  if (value === "on" || value === "true" || value === "1") return true;
   if (value === "off" || value === "false" || value === "0") return false;
-  throw new Error("TELEGRAM_GROUPS must be on or off");
+  throw new Error(`${name} must be on or off`);
 }
 
 function telegramPlatform(
   provider: string,
   botToken: string,
   secretToken: string,
-  options: MessagingMountContext & { groups: boolean },
+  options: MessagingMountContext & { groups: boolean; business: boolean },
 ): MessagingPlatform {
   const adapter = new TelegramAdapterWithLinkAddresses({
     botToken,
     secretToken,
+    businessMode: options.business,
     // Auto mode long-polls when no webhook is registered, for deployments
     // without a public HTTPS endpoint. Only the API process may poll: it
     // owns the inbound sink, and Telegram allows one getUpdates per bot.
@@ -134,6 +147,7 @@ function telegramPlatform(
     capabilities: { direct: true, groups: options.groups, receipt: null, files: true },
     ...withTelegramRedelivery(adapter),
     ...telegramGroupHooks(adapter),
+    enrichTeamRoom: (raw) => adapter.businessOwner(raw),
     isPermanentSendError: isTelegramBlocked,
   };
 }
@@ -198,6 +212,20 @@ class TelegramAdapterWithLinkAddresses extends TelegramAdapter {
   private addressLookup: Promise<string | undefined> | undefined;
   private nextAddressLookupAt = 0;
   private identityLookupVersion = 0;
+  private readonly businessOwners = new Map<string, string>();
+
+  businessOwner(raw: unknown): { onBehalfOf?: string } {
+    const connection = stringField(asRecord(raw) ?? {}, "business_connection_id");
+    return connection ? { onBehalfOf: this.businessOwners.get(connection) ?? "" } : {};
+  }
+
+  protected override async resolveBusinessConnection(
+    connectionId: string,
+  ): Promise<TelegramBusinessConnection> {
+    const connection = await super.resolveBusinessConnection(connectionId);
+    this.businessOwners.set(connectionId, String(connection.user.id));
+    return connection;
+  }
 
   async resolveLinkAddress(signal?: AbortSignal): Promise<string | undefined> {
     signal?.throwIfAborted();

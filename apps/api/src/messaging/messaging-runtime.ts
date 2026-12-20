@@ -3,6 +3,7 @@ import type {
   JobPublisher,
   JobQueueOrder,
   MessagingInboundEvent,
+  MessagingInboundMessage,
   MessagingSurface,
   SandboxProvider,
   SecretStore,
@@ -15,7 +16,13 @@ import {
   messagingAddresses,
 } from "@rakazo/adapters";
 import type { PrismaClient, ThreadEvents } from "@rakazo/db";
-import { provisionMessagingIdentity, runAsSystem } from "@rakazo/db";
+import {
+  accountDeactivated,
+  isSharedBotIdentity,
+  provisionMessagingIdentity,
+  runAsSystem,
+  withLease,
+} from "@rakazo/db";
 import { getLogger } from "@rakazo/logging";
 import type { Hono } from "hono";
 import { transcribeInboundVoice } from "../calls/voice.js";
@@ -63,6 +70,35 @@ export async function workspaceChannelBot(
   });
   // Moved meanwhile by a bot change: answer as wherever it went.
   return moved.count ? event.installationBotId : workspaceChannelBot(prisma, event);
+}
+
+export async function ownerChat(
+  prisma: Pick<PrismaClient, "messagingIdentity" | "bot" | "user" | "externalMessage">,
+  event: MessagingInboundMessage,
+  ownerAddress: string,
+): Promise<{ botId: string; event: MessagingInboundMessage } | null> {
+  const owner = await prisma.messagingIdentity.findUnique({
+    where: { provider_address: { provider: event.provider, address: ownerAddress } },
+    select: { botId: true, userId: true },
+  });
+  if (
+    !owner ||
+    !(await isSharedBotIdentity(prisma, owner)) ||
+    (await accountDeactivated(prisma, owner.userId))
+  )
+    return null;
+  const taken = await prisma.externalMessage.findFirst({
+    where: {
+      providerEventId: event.handle,
+      externalConversation: {
+        provider: event.provider,
+        externalKey: event.threadId,
+        botId: { not: owner.botId },
+      },
+    },
+    select: { id: true },
+  });
+  return taken ? null : { botId: owner.botId, event: { ...event, workspaceId: owner.botId } };
 }
 
 /** Status view of the mounted messaging surface passed into the RPC router. */
@@ -158,9 +194,13 @@ export async function startMessagingRuntime({
   const handleTeamChatInbound = createTeamChatInboundHandler(inboundDeps, inbound, teamChat);
   const bridges = new Map<string, TeamChatBridge>();
   /** One bridge per bot and connected workspace; it holds no timers, so it is never stopped. */
-  const bridgeFor = (botId: string, installation?: { id: string; workspaceId: string }) => {
+  const bridgeFor = (
+    botId: string,
+    installation?: { id: string; workspaceId: string },
+    providerId = "slack",
+  ) => {
     // A workspace moved to another bot gets a new bridge: each holds its bot.
-    const key = installation ? `${installation.id}:${botId}` : `static:${botId}`;
+    const key = installation ? `${installation.id}:${botId}` : `${providerId}:${botId}`;
     let bridge = bridges.get(key);
     if (!bridge) {
       bridge = new TeamChatBridge({
@@ -182,7 +222,7 @@ export async function startMessagingRuntime({
               })
             : null;
         },
-        providerId: "slack",
+        providerId,
         botId,
         workspaceId: installation?.workspaceId,
         isAvailable: installation
@@ -197,6 +237,16 @@ export async function startMessagingRuntime({
   const handleInbound = async (event: MessagingInboundEvent) => {
     if (event.type !== "message") {
       await applyMessagingOutboundStatus(prisma, event);
+      return;
+    }
+    if (event.onBehalfOf !== undefined) {
+      const ownerAddress = event.onBehalfOf;
+      const key = `business-message:${event.provider}:${event.threadId}:${event.handle}`;
+      await withLease(prisma, key, { ttlMs: 30_000 }, async () => {
+        const chat = await ownerChat(prisma, event, ownerAddress);
+        if (chat)
+          await handleTeamChatInbound(bridgeFor(chat.botId, undefined, event.provider), chat.event);
+      });
       return;
     }
     if (event.installationBotId && !event.isDirect) {

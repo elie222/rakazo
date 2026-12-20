@@ -1120,3 +1120,107 @@ describe("Telegram redelivery", () => {
     },
   );
 });
+
+describe("Telegram Business", () => {
+  function createBusinessSurface(telegramBusiness?: string) {
+    const calls: { method: string; payload: Record<string, unknown> }[] = [];
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (input: string, init: RequestInit) => {
+        const method = new URL(input).pathname.split("/").at(-1)!;
+        const payload = init.body ? (JSON.parse(String(init.body)) as Record<string, unknown>) : {};
+        calls.push({ method, payload });
+        const result: Record<string, unknown> = {
+          getMe: { id: 999, is_bot: true, username: "testbot" },
+          getBusinessConnection: {
+            id: "bc-1",
+            user: { id: 555, is_bot: false, first_name: "Owner" },
+            user_chat_id: 555,
+            date: 1_700_000_000,
+            rights: { can_reply: true },
+            is_enabled: true,
+          },
+          sendChatAction: true,
+          sendMessage: {
+            message_id: 42,
+            date: 1_700_000_000,
+            chat: { id: 777, type: "private" },
+            text: payload.text,
+          },
+        };
+        if (method === "sendRichMessage") {
+          return Response.json(
+            { ok: false, error_code: 404, description: "Not Found" },
+            { status: 404 },
+          );
+        }
+        if (!(method in result)) throw new Error(`Unexpected Telegram method: ${method}`);
+        return Response.json({ ok: true, result: result[method] });
+      }),
+    );
+    const surface = new ChatSdkMessagingSurface(
+      messagingPlatformsFromEnv({
+        telegramBotToken: "test-token",
+        telegramWebhookSecret: "test-webhook-secret",
+        telegramBusiness,
+      }),
+    );
+    const inbound: MessagingInboundEvent[] = [];
+    surface.onInbound(async (event) => {
+      inbound.push(event);
+    });
+    const deliver = (from: { id: number; first_name: string }) =>
+      surface.handleWebhook(
+        "telegram",
+        new Request("https://rakazo.test/api/v1/messaging/webhook/telegram", {
+          method: "POST",
+          headers: {
+            "content-type": "application/json",
+            "x-telegram-bot-api-secret-token": "test-webhook-secret",
+          },
+          body: JSON.stringify({
+            update_id: from.id,
+            business_message: {
+              message_id: from.id,
+              business_connection_id: "bc-1",
+              date: 1_700_000_000,
+              chat: { id: 777, type: "private", first_name: "Grace" },
+              from: { ...from, is_bot: false },
+              text: `hello from ${from.first_name}`,
+            },
+          }),
+        }),
+      );
+    return { surface, inbound, calls, deliver };
+  }
+
+  it("delivers a contact's message in the owner's chat on the owner's behalf and replies there", async () => {
+    const { surface, inbound, calls, deliver } = createBusinessSurface("on");
+
+    expect((await deliver({ id: 777, first_name: "Grace" }))?.status).toBe(200);
+    expect((await deliver({ id: 555, first_name: "Owner" }))?.status).toBe(200);
+
+    expect(inbound).toEqual([
+      expect.objectContaining({
+        threadId: "telegram:biz:bc-1:777",
+        isDirect: true,
+        from: "777",
+        onBehalfOf: "555",
+        content: "hello from Grace",
+      }),
+    ]);
+    await surface.sendToThread({ threadId: "telegram:biz:bc-1:777", body: "Hi Grace" }, context);
+    expect(calls.find(({ method }) => method === "sendMessage")?.payload).toMatchObject({
+      business_connection_id: "bc-1",
+      chat_id: "777",
+    });
+  });
+
+  it("leaves business chats alone unless turned on", async () => {
+    const { inbound, deliver } = createBusinessSurface();
+
+    expect((await deliver({ id: 777, first_name: "Grace" }))?.status).toBe(200);
+
+    expect(inbound).toEqual([]);
+  });
+});
