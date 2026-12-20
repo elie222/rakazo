@@ -7087,6 +7087,10 @@ msgstr "Abschnitt erstellen"
 msgid "Create space"
 msgstr "Space erstellen"
 
+#: apps/mobile/app/new-group.tsx
+msgid "Create without a name"
+msgstr "Ohne Namen erstellen"
+
 #: apps/mobile/app/sign-in.tsx
 #: apps/web/src/pages/auth/Auth.tsx
 msgid "Create your account"
@@ -7380,6 +7384,7 @@ msgstr "Standardbereich"
 #: apps/mobile/app/index.tsx
 #: apps/mobile/app/meeting-transcript.tsx
 #: apps/mobile/app/pages.tsx
+#: apps/mobile/app/paywall.tsx
 #: apps/mobile/app/routine.tsx
 #: apps/mobile/app/routines.tsx
 #: apps/mobile/components/bots/bot-profile-menu.tsx
@@ -16397,7 +16402,6 @@ msgstr "Skills"
 
 #: apps/mobile/app/(settings)/signup-survey.tsx
 #: apps/mobile/app/computer.tsx
-#: apps/mobile/app/new-group.tsx
 #: apps/mobile/components/cards/ComputerCard.tsx
 #: apps/web/src/components/account/SignupSurvey.tsx
 #: apps/web/src/components/computers/ComputerCard.tsx

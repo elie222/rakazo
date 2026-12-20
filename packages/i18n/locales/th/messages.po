@@ -7081,6 +7081,10 @@ msgstr "สร้างส่วน"
 msgid "Create space"
 msgstr "สร้างสเปซ"
 
+#: apps/mobile/app/new-group.tsx
+msgid "Create without a name"
+msgstr "สร้างโดยไม่ตั้งชื่อ"
+
 #: apps/mobile/app/sign-in.tsx
 #: apps/web/src/pages/auth/Auth.tsx
 msgid "Create your account"
@@ -7374,6 +7378,7 @@ msgstr "ขอบเขตเริ่มต้น"
 #: apps/mobile/app/index.tsx
 #: apps/mobile/app/meeting-transcript.tsx
 #: apps/mobile/app/pages.tsx
+#: apps/mobile/app/paywall.tsx
 #: apps/mobile/app/routine.tsx
 #: apps/mobile/app/routines.tsx
 #: apps/mobile/components/bots/bot-profile-menu.tsx
@@ -16391,7 +16396,6 @@ msgstr "สกิล"
 
 #: apps/mobile/app/(settings)/signup-survey.tsx
 #: apps/mobile/app/computer.tsx
-#: apps/mobile/app/new-group.tsx
 #: apps/mobile/components/cards/ComputerCard.tsx
 #: apps/web/src/components/account/SignupSurvey.tsx
 #: apps/web/src/components/computers/ComputerCard.tsx
