@@ -730,6 +730,12 @@ The default run also saves both exports as independently compressed, encrypted
 blocks in a temporary local directory. It reports the bytes written for each
 revision and restores both from their ordered block lists. This experiment
 does not change the hosted storage format or reduce the guest download.
+Add `--low-space` to test batched exports with two 32 MiB random files. The test
+reports 48 MiB free to the guest archive command and enforces a 48 MiB file
+size limit for that command. It checks both files and the small fixtures after
+a stop and resume without filling the guest disk. Run this separately from the
+other size options.
+
 Add `--large` to generate 80,000 files and a random
 payload over 2 GiB on the local disk. Alternatively, use `--above-limit` to restore
 an encrypted, compressed local checkpoint with 5 GiB of zeros and 32 MiB of random
