@@ -22,6 +22,7 @@ import {
   LeaseLostError,
   LocalKeyProvider,
 } from "@rakazo/db";
+import { createLogger, createTestSink, getLogger, installLogger } from "@rakazo/logging";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import {
   checkpointAndStopComputer,
@@ -1566,7 +1567,7 @@ describe("ObjectAgentHomeStore", () => {
   });
 
   it("deletes the objects of a deleted computer, and stale revisions, when sweeping", async () => {
-    const { store, storage, rows, versions } = await setup(["bot-1", "bot-2"]);
+    const { store, storage, rows, versions, records } = await setup(["bot-1", "bot-2"]);
     await store.commit("bot-1", await staged({ "a.txt": "keep" }), context);
     await store.commit("bot-2", await staged({ "a.txt": "delete" }), context);
     const kept = `homes/${rows[0]!.homeStorageId}/${rows[0]!.homeStorageRevision}`;
@@ -1585,10 +1586,40 @@ describe("ObjectAgentHomeStore", () => {
     const inProgress = `homes/${rows[0]!.homeStorageId}/rev-in-progress`;
     storage.objects.set(inProgress, { bytes: Buffer.from("x"), lastModified: new Date() });
     // Deleting the bot deletes its computer row, and with it the wrapped data key.
+    const deleted = `homes/${rows[1]!.homeStorageId}/${rows[1]!.homeStorageRevision}`;
+    const deletedSize = storage.objects.get(deleted)!.bytes.length;
     rows.splice(1, 1);
 
-    expect(await store.sweep()).toBe(2);
-    expect([...storage.objects.keys()].sort()).toEqual([kept, earlier, inProgress].sort());
+    // A long-running save publishes its revision after the first reference scan.
+    const published = `homes/${rows[0]!.homeStorageId}/rev-published`;
+    storage.objects.set(published, { bytes: Buffer.from("saved"), lastModified: new Date(0) });
+    const revisions = records.revisions.bind(records);
+    vi.spyOn(records, "revisions").mockImplementationOnce(async (ids) => {
+      const snapshot = await revisions(ids);
+      rows[0]!.homeStorageRevision = "rev-published";
+      return snapshot;
+    });
+    const previous = getLogger();
+    const sink = createTestSink();
+    installLogger(createLogger({ service: "test", sinks: [sink] }));
+    try {
+      expect(await store.sweep()).toBe(2);
+      expect(sink.events.find((event) => event.message === "home.storage.inventory")).toMatchObject(
+        {
+          objects: 6,
+          retainedBytes: storage.objects.get(kept)!.bytes.length + 1 + 5,
+          pendingBytes: 1,
+          removableBytes: deletedSize + 1,
+          unknownSizes: 0,
+          removableObjects: 2,
+        },
+      );
+    } finally {
+      installLogger(previous);
+    }
+    expect([...storage.objects.keys()].sort()).toEqual(
+      [kept, earlier, inProgress, published].sort(),
+    );
   });
 
   it("removes folders from the stored copy, so another host never gets them back", async () => {
