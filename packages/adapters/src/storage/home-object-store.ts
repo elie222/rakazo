@@ -30,6 +30,7 @@ import {
   HOMES_PREFIX,
   objectKey,
   reuseCheckpoint,
+  teamEntries,
   uploadHome,
 } from "./home-object.js";
 import { sweepHomeObjects } from "./home-object-sweep.js";
@@ -43,23 +44,6 @@ import {
   proposalSuperseded,
 } from "./home-versions.js";
 import { stagingPeers } from "./workspace-staging.js";
-
-// Bot and profile deletion run back to back. Bound the index to one immutable
-// archive and fall back to scanning if a team has too many entries.
-function teamEntries(key: string) {
-  const entries = new Set<string>();
-  const isTeamEntry = (name: string) => /^(bots|\.browser-profiles)\/[^/]+$/.test(name);
-  return {
-    key,
-    record(name: string) {
-      if (entries.size < 4096 && isTeamEntry(name)) entries.add(name);
-    },
-    contains(targets: string[]) {
-      if (entries.size >= 4096 || !targets.every(isTeamEntry)) return undefined;
-      return targets.some((name) => entries.has(name));
-    },
-  };
-}
 
 type FileEdit = { filePath: string; content: string };
 type ExportCounts = { bytes: number; files: number };
@@ -800,7 +784,8 @@ export class ObjectAgentHomeStore extends LocalAgentHomeStore {
       signal.throwIfAborted();
     }
     const expected = digest.digest("hex");
-    if (options.verify || this.compress) {
+    const verify = options.verify || this.compress;
+    if (verify) {
       try {
         if ((await this.archiveDigest(stored, revision, signal)) !== expected)
           throw new Error("Stored home does not match what was uploaded");
@@ -820,8 +805,7 @@ export class ObjectAgentHomeStore extends LocalAgentHomeStore {
       "home.object.bytes": bytes,
       "home.reused.bytes": reused,
       "home.upload.ms": Math.round(uploaded - started),
-      "home.verify.ms":
-        options.verify || this.compress ? Math.round(performance.now() - uploaded) : undefined,
+      "home.verify.ms": verify ? Math.round(performance.now() - uploaded) : undefined,
     });
     // Only a confirmed refusal discards the upload. An error may hide a committed update, so
     // that object is left for the sweep, which keeps whatever revision the home points at.
@@ -845,6 +829,7 @@ export class ObjectAgentHomeStore extends LocalAgentHomeStore {
                 options.edit ? proposal : super.writeRevision(botId, proposal, !!options.recovery),
               checkpoint: options.checkpoint,
             },
+        verify ? { ...index.inventory, verifiedAt: new Date().toISOString() } : undefined,
       )
       .catch(async (error: unknown) => {
         if (error instanceof LeaseLostError) {
