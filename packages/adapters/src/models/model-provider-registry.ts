@@ -63,6 +63,8 @@ export interface ModelProviderDefinition {
   recommendedModel?: string;
   /** A small, cheap model that checks actions in Auto when nobody chose an approval model. */
   reviewModel?: string;
+  /** How the provider's keys start, shown in an empty key field. */
+  keyPlaceholder?: string;
   /** What a new subscription sign-in runs, where the plan covers a stronger model than a key. */
   subscriptionModel?: { id: string; thinkingLevel: ThinkingLevel };
   /** Bundled or live-listed ids the provider refuses agent runs for every new account. */
@@ -332,6 +334,7 @@ export const modelProviders = {
   [DIGITALOCEAN_MODEL_PROVIDER_ID]: {
     recommendedModel: "kimi-k2.6",
     reviewModel: "glm-5.3-flash",
+    keyPlaceholder: "dop_v1_…",
     keyCheck: {
       url: "https://inference.do-ai.run/v1/models",
       headers: bearer,

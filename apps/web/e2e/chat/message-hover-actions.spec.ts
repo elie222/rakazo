@@ -502,6 +502,7 @@ test("a reaction receipt refreshes live work and exposes Stop", async ({ page },
     const response = await route.fetch();
     const body = await response.json();
     if (reacted) {
+      const startedAt = new Date(Date.now() - 12_000).toISOString();
       const run = {
         id: "reaction-run",
         botId,
@@ -513,12 +514,22 @@ test("a reaction receipt refreshes live work and exposes Stop", async ({ page },
         modelProvider: null,
         modelId: null,
         error: null,
-        startedAt: new Date().toISOString(),
+        startedAt,
         completedAt: null,
-        createdAt: new Date().toISOString(),
+        createdAt: startedAt,
       };
       body.json.run = run;
       body.json.activeRuns = [run];
+      body.json.messages.push({
+        id: `progress:${run.id}`,
+        threadId: run.threadId,
+        runId: run.id,
+        botId,
+        role: "bot",
+        seq: 0,
+        createdAt: startedAt,
+        blocks: [{ kind: "steps", steps: [{ label: "Web search", count: 2 }] }],
+      });
     }
     await route.fulfill({ response, json: body });
   });
@@ -526,6 +537,9 @@ test("a reaction receipt refreshes live work and exposes Stop", async ({ page },
   await rail.getByRole("button", { name: "React" }).click();
   await page.getByRole("button", { name: "🎉", exact: true }).click();
   await expect(page.getByRole("button", { name: "Stop", exact: true })).toBeVisible();
+  await expect(page.getByRole("status").filter({ hasText: "Web searches" })).toHaveText(
+    "Web searches · 2",
+  );
   await captureScreenshot(page, testInfo, "reaction-run-working");
 });
 

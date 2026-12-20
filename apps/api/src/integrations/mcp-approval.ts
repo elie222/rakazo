@@ -9,9 +9,9 @@ import {
   lockApprovalMessages,
   lockApprovalThreads,
   lockOwner,
+  mcpServerIn,
   otherMembersRuns,
   otherMembersRunsInThreads,
-  personalOrOrganizationItemIn,
   readMessageBlocks,
   storedMessageBlocks,
   withMcpApprovalTransaction,
@@ -72,7 +72,7 @@ async function threadsForDecision(
   // Threads are shared by the space, but a card is about a server the member can use:
   // their own or their organization's.
   const server = await deps.prisma.mcpServer.findFirst({
-    where: { id: input.serverId, ...personalOrOrganizationItemIn(actor) },
+    where: { id: input.serverId, ...mcpServerIn(actor) },
     select: { id: true },
   });
   if (!server) return [];
@@ -510,7 +510,7 @@ export async function queueMcpConnectedRun(
       select: { id: true },
     }),
     tx.mcpServer.findFirst({
-      where: { id: input.serverId, ...personalOrOrganizationItemIn(actor) },
+      where: { id: input.serverId, ...mcpServerIn(actor) },
       select: { name: true },
     }),
   ]);

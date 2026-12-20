@@ -6,6 +6,107 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+## [0.37.0] - 2026-12-19
+
+### Added
+
+- **Self-host:** Connect DigitalOcean once from **Admin → Server defaults** with one token. Rakazo uses it for bot computers, the default model for everyone (Kimi K2.6) and the Action Gateway for apps. **Disconnect** puts all three back to the server's defaults. See [models](docs/self-host-models.md).
+- When a model hits a usage limit during a direct chat, pick another model to continue the same reply or wait for the reported reset, without starting over.
+- **Desktop:** Opt into hands-free Live to compare named tabs or rows, switch to a named app and fill an empty field in one spoken request. A batch that presses a button still asks for approval.
+- **Android:** The ChatGPT sign-in page opens as a sheet, so the Rakazo sign-in code stays visible above it.
+- Mistral 5 Nano and Mistral 5 Flash are available in model pickers.
+- **Self-host:** Try Code Mode with selected bots by setting `CODE_MODE_BOT_IDS`. The Compose and Railway app images now include Deno at `/usr/local/bin/deno` for `CODE_MODE_DENO`. See [Code Mode](docs/code-mode.md).
+- **Self-host:** Optional compressed computer backups with `HOME_STORAGE_COMPRESSION=zstd`. See [storage](docs/self-host-storage.md).
+- **Self-host:** Optional byte budget for tool text replayed from earlier turns, `RAKAZO_REPLAYED_TOOL_TEXT_BUDGET_BYTES`, for gateways that limit request size.
+
+### Changed
+
+- **Self-host:** The account created through the first-account setup link is a server admin, so it can open Admin right away.
+- Bots are offered page browser tools only when their own computer can run them.
+- Large Boat computers restore from verified compressed parts, and repeated restore failures pause new starts.
+- Chat activity shows the bot and its current step without a ticking timer.
+- Pinned chats in the web and desktop sidebar are centered and fill the sidebar width.
+- **Mobile:** Sign-in buttons share one style across Google, Apple, email and passkey.
+- **Mobile:** Markdown tables fill the message width and wrap long cells before scrolling sideways.
+
+### Fixed
+
+- Bots running on an agent CLI no longer reply to a mid-run message again and again.
+- **Web:** Voice calls stay in the Space where they started when another tab switches Spaces.
+- Stopping a bot can no longer be overtaken by an earlier message when a server's clock lags behind the database.
+- Memory edits no longer delete a neighboring fact when a quote wraps across lines, and saving the same multiline fact on a later day no longer adds a duplicate.
+- Pending sends stay visible until their chat catches up, and a late receipt no longer shows a waiting run twice.
+- Deleting a chat removes its saved drafts.
+- Realtime updates keep flowing when one listener fails, and reconnects respect the server's requested delay.
+- Routine schedules with extra cron fields keep them when opened.
+- Git diff previews keep full file names for mode changes, renames and copies.
+- The weekly files filter no longer includes files from later weeks.
+- Teaching recordings keep characters such as 𠮷 as typed text.
+- Live speech keeps punctuation when the recognizer repeats a word.
+- Page links after a code block resolve again when text uses carriage returns.
+- Search results no longer show empty links such as `https://`.
+- Prompt cache hints survive tool replay, so follow-up turns rebuild less history.
+- Context limits written with separators, such as 8,192, are no longer misread in model errors.
+- Computers stop retrying background saves of an oversized workspace for 30 minutes, and Boat computers no longer wait twice on the same snapshot.
+- Readiness probes report a store outage that begins during the check.
+- Calendar dates in years before 100 keep their year.
+- A failed dispatch no longer lets a third handler start the same run.
+
+## [0.36.0] - 2026-12-19
+
+### Security
+
+- Local artifact reads, writes and removals check the space and file ID before touching disk.
+
+### Added
+
+- **Desktop:** Start Live from a desktop shortcut without opening a bot chat, speak or type across apps and answer actions by voice. Live can compare several named items, switch apps more than once in a request and, on Mac, type a dictated value into a named empty field.
+- Share a bot reply as a private [Page](docs/pages.md) from its More menu (long press on mobile), then use the existing Page sharing controls.
+- Hotel and shopping recommendations appear as cards. Tap one to open the listing or continue a hotel booking in chat.
+- Keep a cloud computer awake for 1, 4, 8 or 24 hours from bot settings, past the provider's auto-stop deadline.
+- Force restart a frozen bot computer, or restore its last save, from the **Computer actions** menu beside its screen.
+- New [routines](docs/routines.md) also send their final reply to the owner's linked messaging app. Existing routines keep their behavior until the owner turns delivery on.
+- Run a saved routine from the play button on its list row.
+- Choose separately whether a bot may speak in internal and external [meetings](docs/meetings.md). Both start off, including for existing bots. Recording and transcription continue either way.
+- Callers can answer approval requests inside the web and desktop call window.
+- Adding the bot's mention to an existing Slack message asks it to answer in that thread.
+- Bots can send email with formatted tables, lists and links. Plain text readers still get the original text.
+- When the browser reaches a new site, the bot sees the names of saved logins it may use there.
+- Question cards can show formatted details such as bold labels and bullet lists.
+- **Web and desktop:** Select several artifacts and delete them with one confirmation.
+- **Self-host:** One `DIGITALOCEAN_TOKEN` can power bot computers, app integrations and models. See [DigitalOcean computers](docs/self-host-sandbox-providers.md#digitalocean-computers).
+
+### Changed
+
+- Connect Apps offers one way to add an MCP server and lets you choose which spaces and bots can use it. The chat card shows the server name and address with **Connect** and **Not now**.
+- Chats show elapsed time and the last step while a reply is pending.
+- Pages render charts with the same renderer as chat.
+- Turning local computer access off and back on keeps the apps and commands already approved in that space.
+- In team chats such as Slack, each request is answered from the conversation as it stood when the request arrived, so later messages are left to their own runs.
+- Reading a bot reply on another device skips the phone alert for that reply.
+- Research source preferences are saved to the bot's instructions instead of proposing website blocks.
+- A live call uses recent messages in the current chat to understand follow-up questions.
+- Answered question cards stay readable instead of fading.
+- The **Manage other bots** switch is shown whether it is on or off.
+- **Mobile:** The chat list shows "Yesterday" and the year on older dates, and unread chats in Activity show a bold name and blue dot.
+- **Android:** Subscriptions are offered through Google Play regardless of install source.
+
+### Fixed
+
+- After a failed first model connection, the failure reason is kept and people with starter credits can keep chatting.
+- A spoken answer to a bot's question is passed on in full.
+- Scheduled routines can explain a missing connection in a regular reply.
+- A routine's custom time of day appears in order in the time picker.
+- **Windows:** Point and Ask picks and highlights correctly in browsers, Electron and WebView2 apps and over click-through overlays.
+- **Mobile:** Messages waiting for a connection show as saved instead of failed, and large text files preview without loading the whole file.
+- **Mobile:** Each paragraph of a mixed-direction message aligns by its own first letter.
+- **Self-host:** DigitalOcean computers start, show their screen, pause and resume on new accounts. Accounts that cannot get a standard size fall back to 2 vCPU / 4 GB.
+- **Self-host:** The worker heartbeat uses the system temporary directory.
+
+### Self-host upgrade notes
+
+- Installs that set `DIGITALOCEAN_TOKEN` for computers now also use it for app integrations. If the token lacks Action Gateway scopes, add them or its apps will not list.
+
 ## [0.35.0] - 2026-12-18
 
 ### Added

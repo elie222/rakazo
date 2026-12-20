@@ -40,7 +40,7 @@ function script(host: ToolHost) {
   return mailTools(host).find((tool) => tool.name === "code_mode");
 }
 
-describe.runIf(Boolean(codeModeRuntime()))("isolated code mode", () => {
+describe.runIf(Boolean(codeModeRuntime("bot")))("isolated code mode", () => {
   it("runs a saved inbox script before the next model choice with fresh data and matching scope", async () => {
     const run = {
       trigger: "routine",
@@ -72,6 +72,12 @@ describe.runIf(Boolean(codeModeRuntime()))("isolated code mode", () => {
     expect(state.routineScript).toBeDefined();
     expect(state.routineScript).not.toContain("Yesterday");
     const today = hostFor(async () => ({ subject: "Today" }));
+    vi.stubEnv("CODE_MODE_BOT_IDS", "other");
+    try {
+      expect(await prepareRoutineScript(ctx, today.request, ctx.task.prompt)).toBeUndefined();
+    } finally {
+      vi.unstubAllEnvs();
+    }
     run.userId = "two";
     expect((await prepareRoutineScript(ctx, today.request, ctx.task.prompt))?.code).toBeUndefined();
     run.userId = "one";
@@ -428,6 +434,24 @@ it("reserves code_mode for the sandbox even when a connector claims the name", (
     );
     expect(tools.find((tool) => tool.name === "code_mode")?.description).not.toBe("external");
     expect(tools.find((tool) => tool.description === "external")?.name).toMatch(/^code_mode_/);
+  } finally {
+    vi.unstubAllEnvs();
+  }
+});
+
+it("limits code mode to exact bot IDs and rechecks access before executing", async () => {
+  const host = hostFor(async () => ({}));
+  vi.stubEnv("CODE_MODE_DENO", "/example/deno");
+  vi.stubEnv("CODE_MODE_BOT_IDS", "bot-2, bot");
+  try {
+    const tool = script(host)!;
+    expect(tool).toBeDefined();
+    vi.stubEnv("CODE_MODE_BOT_IDS", "bot-2");
+    expect(script(host)).toBeUndefined();
+    expect(mailTools(host).some((tool) => tool.name === "inbox")).toBe(true);
+    await expect(tool.execute("revoked", { code: "return 1" })).rejects.toThrow(
+      "Invalid code mode request",
+    );
   } finally {
     vi.unstubAllEnvs();
   }

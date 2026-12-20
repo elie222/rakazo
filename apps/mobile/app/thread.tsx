@@ -53,9 +53,10 @@ function ThreadContent({ focused }: { focused: boolean }) {
   const tokens = useMobileTokens();
   const { t } = useLingui();
   const router = useRouter();
-  const { spaceId, botId, widget, widgetOpen } = useLocalSearchParams<{
+  const { spaceId, botId, widget, widgetOpen, sideThreadId } = useLocalSearchParams<{
     spaceId?: string | string[];
     botId?: string;
+    sideThreadId?: string;
     widget?: string;
     widgetOpen?: string;
   }>();
@@ -183,7 +184,13 @@ function ThreadContent({ focused }: { focused: boolean }) {
       <>
         {owner?.generation !== generation ? <ActivityIndicator color={tokens.foreground} /> : null}
         <View style={{ flex: 1, display: owner?.generation === generation ? "flex" : "none" }}>
-          {owner ? <Thread key={owner.key} sessionEpoch={ready} userId={owner.userId} /> : null}
+          {owner ? (
+            <Thread
+              key={JSON.stringify([owner.key, sideThreadId])}
+              sessionEpoch={ready}
+              userId={owner.userId}
+            />
+          ) : null}
         </View>
       </>
     );

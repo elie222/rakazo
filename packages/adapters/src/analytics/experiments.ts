@@ -56,6 +56,9 @@ const trialModelPickerEvents = new Set<AnalyticsEvent["name"]>([
   "model_connect_page_opened",
   "model_connect_ended",
   "model_connect_failed",
+  "starter_credits_recovery_shown",
+  "starter_credits_recovery_clicked",
+  "starter_credits_recovery_succeeded",
 ]);
 
 // Judged on a routine made in the first days and on whether people come back to message.

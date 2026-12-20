@@ -3,7 +3,7 @@ import { MEDIA_ALLOWANCE_CENTS } from "@rakazo/contracts";
 import type { PrismaClient } from "@rakazo/db";
 import { mediaAllowancePlan, mediaChargedMicros } from "@rakazo/db";
 import type { HeldImage } from "./media-queued.js";
-import { queuedMediaMicros } from "./media-queued.js";
+import { queuedMediaHolds } from "./media-queued.js";
 import type { MediaSourceDeps, ResolvedMediaSource } from "./media-sources.js";
 import { resolveRunMediaSources } from "./media-sources.js";
 import { MEDIA_REFUSALS } from "./media-usage.prompt.js";
@@ -27,11 +27,10 @@ export async function mediaBalance(
 ) {
   const plan = await mediaAllowancePlan(prisma, organizationId);
   if (!plan) return null;
-  const [charged, queued] = await Promise.all([
-    mediaChargedMicros(prisma, organizationId, plan.since),
-    queuedMediaMicros(prisma, organizationId, heldBy),
-  ]);
-  return { limitMicros: plan.limitMicros, usedMicros: charged + queued, trial: plan.trial };
+  // Read holds first. A job settling between reads still counts as its hold, never twice.
+  const queued = await queuedMediaHolds(prisma, organizationId, heldBy);
+  const charged = await mediaChargedMicros(prisma, organizationId, plan.since, queued.sources);
+  return { limitMicros: plan.limitMicros, usedMicros: charged + queued.micros, trial: plan.trial };
 }
 
 /**

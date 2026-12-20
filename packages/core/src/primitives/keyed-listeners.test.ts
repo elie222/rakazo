@@ -26,3 +26,15 @@ it("does not drop a newer listener when a stale unsubscribe runs again", () => {
   channel.emit("bot:a", "hello");
   expect(second).toHaveBeenCalledExactlyOnceWith("hello");
 });
+
+it("ignores stale cleanup when a peer keeps the set alive and the callback is reused", () => {
+  const channel = createKeyedListeners<string>();
+  const first = vi.fn();
+  channel.subscribe("bot:a", vi.fn());
+  const stopFirst = channel.subscribe("bot:a", first);
+  stopFirst();
+  channel.subscribe("bot:a", first);
+  stopFirst();
+  channel.emit("bot:a", "hello");
+  expect(first).toHaveBeenCalledExactlyOnceWith("hello");
+});

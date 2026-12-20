@@ -331,25 +331,25 @@ vi.mock("@earendil-works/pi-agent-core", () => ({
 
       if (fakeAgentState.mode === "parallel-steps") {
         const result = { content: [] };
-        const start = (toolCallId: string, command: string) =>
+        const start = (toolCallId: string, toolName: string) =>
           this.emit({
             type: "tool_execution_start",
             toolCallId,
-            toolName: "shell",
-            args: { command },
+            toolName,
+            args: {},
           });
-        const end = (toolCallId: string) =>
+        const end = (toolCallId: string, toolName: string) =>
           this.emit({
             type: "tool_execution_end",
             toolCallId,
-            toolName: "shell",
+            toolName,
             result,
             isError: false,
           });
-        start("call-a", "echo a");
-        start("call-b", "echo b");
-        end("call-b");
-        end("call-a");
+        start("call-a", "shell");
+        start("call-b", "web_search");
+        end("call-b", "web_search");
+        end("call-a", "shell");
         return;
       }
 
@@ -2491,7 +2491,7 @@ describe("Pi connector tool dispatch", () => {
       if (event.type === "progress" && event.activity) steps.push(event.text);
     }
 
-    expect(steps).toEqual(["Running: echo a", "Running: echo b", "Running: echo a", ""]);
+    expect(steps).toEqual(["Running a command", "Searching the web", "Running a command", ""]);
   });
 
   it("ends the run with the reply a terminating tool result carries", async () => {

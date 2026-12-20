@@ -13,9 +13,9 @@ import {
   continuedSenderMessageIds,
   expandPeerReplies,
   groupVoiceChats,
+  isComposingProgress,
   isPeerReceiptBlocks,
   liveActivityLine,
-  liveMessageComposing,
   peerExchangeLines,
   projectBotMentions,
   projectMessageReactions,
@@ -25,6 +25,7 @@ import {
   voiceChatHoldsMessage,
 } from "@rakazo/core";
 import { modelRetryLabel } from "@rakazo/i18n/run-error";
+import { workingFallback } from "@rakazo/i18n/working-label";
 import type { GroupAvatarMember } from "@rakazo/ui-web";
 import { Button, Spinner } from "@rakazo/ui-web";
 import { ArrowDown, Reply } from "lucide-react";
@@ -114,6 +115,7 @@ export const Transcript = memo(function Transcript({
   onQuoteShortcutChange,
   onReact,
   onJumpToMessage,
+  sideChats,
   onOpenPeerMessages,
   memberName,
   peerBot,
@@ -165,12 +167,13 @@ export const Transcript = memo(function Transcript({
     remember?: false,
   ) => Promise<void>;
   onReply: (message: ThreadMessage) => void;
-  onMarkUnread: (message: ThreadMessage) => void;
+  onMarkUnread?: (message: ThreadMessage) => void;
   markedUnreadMessageId?: string;
   onQuote: (message: ThreadMessage, quote: string) => void;
   onQuoteShortcutChange?: (handler: (() => boolean) | null) => void;
   onReact: (message: ThreadMessage, reaction: MessageReaction) => Promise<void>;
   onJumpToMessage: (messageId: string) => void;
+  sideChats?: ReadonlyMap<string, React.ReactNode[]>;
   onOpenPeerMessages: (peer: { peerBotId: string; peerBotName: string }) => void;
   memberName?: (botId: string | undefined) => string | undefined;
   peerBot: (
@@ -360,9 +363,8 @@ export const Transcript = memo(function Transcript({
   const continuedSenderIds = continuedSenderMessageIds(shownItems, separatorIds, unreadDividerId);
   const activity = liveActivityLine(messages);
   const retrying = activity?.modelRetry;
-  const activityLine = retrying ? modelRetryLabel() : activity?.text.trim() || undefined;
-  const workingLabel =
-    activityLine ?? (workingRoutine ? t`Running ${workingRoutine}…` : t`Thinking…`);
+  const activityLine = modelRetryLabel(activity) ?? (activity?.text.trim() || undefined);
+  const workingLabel = activityLine ?? workingFallback(messages, workingRoutine);
   const [quoteDraft, setQuoteDraft] = useState<{
     message: ThreadMessage;
     text: string;
@@ -931,6 +933,7 @@ export const Transcript = memo(function Transcript({
                       />
                     </div>
                   </div>
+                  {sideChats?.get(message.id)}
                   {!peerReceipt ? (
                     <MessageReactionChips
                       reactions={messageReactions}
@@ -941,12 +944,11 @@ export const Transcript = memo(function Transcript({
               </Fragment>
             );
           })}
-          {running &&
-          (retrying ||
-            !messages.some(
-              (message) =>
-                message.id.startsWith("progress:") && liveMessageComposing(message.blocks),
-            )) ? (
+          {running && activity?.quotaRetryAt !== undefined ? (
+            <div role="status" className="px-1 text-body text-muted-foreground">
+              {activityLine}
+            </div>
+          ) : running && (retrying || !messages.some(isComposingProgress)) ? (
             pointPanel ? (
               <pointPanel.Working
                 bots={workingBots}

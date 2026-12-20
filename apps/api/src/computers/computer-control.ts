@@ -23,12 +23,15 @@ import {
   releaseComputerExecutionLease,
   replaceComputer,
   revokeOnResume,
+  sandboxAllowanceUsedUp,
   sandboxKindCapabilities,
   scheduleComputerControlExpiry,
   scheduleComputerSleep,
+  scheduleHoldRenewal,
   screenLeaseIdForRun,
+  toComputerRef,
 } from "@rakazo/adapters";
-import type { Actor, ComputerStatus } from "@rakazo/contracts";
+import type { Actor, AwakeHours, ComputerStatus } from "@rakazo/contracts";
 import { COMPUTER_CONTROL_ALREADY_HELD } from "@rakazo/contracts";
 import {
   ACTIVE_RUN_STATUSES,
@@ -40,6 +43,7 @@ import {
 } from "@rakazo/core";
 import type { PrismaClient } from "@rakazo/db";
 import {
+  assertCanChangeBot,
   createRepos,
   IsolationError,
   PrivateChatComputerOffError,
@@ -47,7 +51,7 @@ import {
   runsOnComputer,
   spaceIsShared,
 } from "@rakazo/db";
-import { getLogger } from "@rakazo/logging";
+import { bestEffort, getLogger } from "@rakazo/logging";
 import type { RouterDeps } from "../router.js";
 import { computerContext } from "../routes/shared.js";
 import { resolveComputerWork, toComputerStatus } from "./computer-status.js";
@@ -169,6 +173,16 @@ export async function computerStatus(
       ),
   ]);
   const status = toComputerStatus(botId, computer, work, shared, actor.userId);
+  if (
+    bot.computer?.state === "running" &&
+    bot.computer.providerRef &&
+    !bot.computer.maintenanceId &&
+    !status.controlledByOther &&
+    deps.sandbox.billsWhileRunning?.(bot.computer)
+  ) {
+    const until = bot.computer.awakeUntil;
+    status.awakeUntil = until && until.getTime() > Date.now() ? until.toISOString() : null;
+  }
   const otherBotControls = status.controlHolder === "user" && status.controlBotId !== botId;
   const revokePending =
     bot.computer?.controlLeaseId &&
@@ -625,6 +639,49 @@ export async function takeComputerControl(
   }
   scheduleComputerSleep(deps.jobs, computerId);
   return { leaseId, expiresAt: expiresAt.toISOString() };
+}
+
+export async function setComputerWake(
+  deps: RouterDeps,
+  actor: Actor,
+  input: { botId: string; computerId: string; hours: AwakeHours },
+) {
+  const bot = await getComputerBot(deps, actor, input.botId);
+  await assertCanChangeBot(deps.prisma, actor, bot);
+  const { computer } = bot;
+  if (!computer || computer.id !== input.computerId) throw new IsolationError();
+  assertNotAnotherPersonsControl(computer, actor);
+  if (!computer.providerRef || !deps.sandbox.billsWhileRunning?.(computer))
+    throw new ClientError("BAD_REQUEST", "Timed wake is unavailable for this computer");
+  if (input.hours && (await sandboxAllowanceUsedUp(deps, computer)))
+    throw new ClientError("CONFLICT", "Computer allowance used up");
+  const awakeUntil = input.hours ? new Date(Date.now() + input.hours * 3600000) : null;
+  const changed = await deps.prisma.computer.updateMany({
+    where: {
+      id: computer.id,
+      state: "running",
+      maintenanceId: null,
+      providerRef: computer.providerRef,
+      runningSince: computer.runningSince,
+      controlLeaseId: computer.controlLeaseId,
+    },
+    data: { awakeUntil },
+  });
+  if (!changed.count) throw new ClientError("CONFLICT", "Computer state changed");
+  getLogger().info("computer.wake_preference", {
+    "computer.id": computer.id,
+    awakeUntil: awakeUntil?.toISOString() ?? null,
+  });
+  scheduleComputerSleep(deps.jobs, computer.id, awakeUntil ?? undefined);
+  if (awakeUntil) {
+    scheduleHoldRenewal(deps.jobs, computer.id, awakeUntil);
+    await bestEffort(
+      "extend requested computer wake",
+      deps.sandbox.keepAlive?.(toComputerRef(computer)),
+    );
+  }
+  await deps.events.publishSpaceChange?.(actor.spaceId, "computerUpdates");
+  return computerStatus(deps, actor, input.botId);
 }
 
 /** The first active run of another bot using this computer, when there is one. */

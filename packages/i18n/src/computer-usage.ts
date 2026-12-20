@@ -7,7 +7,7 @@ import type {
   ComputerSize,
   RpcOutput,
 } from "@rakazo/contracts";
-import { COMPUTER_SIZE_SPECS, computerSizeUsageRate } from "@rakazo/contracts";
+import { AWAKE_HOURS, COMPUTER_SIZE_SPECS, computerSizeUsageRate } from "@rakazo/contracts";
 
 export function tierComputerDescription(offer: NonNullable<BillingStatus["byokTiers"]>[number]) {
   const { vcpus, memoryGb } = COMPUTER_SIZE_SPECS[offer.computerSize];
@@ -126,5 +126,25 @@ export function computerBrowserPicker(
         key === "default" ? null : setting.choices.find((choice) => choice.id === key)?.id;
       if (!change.pending && next !== undefined && next !== setting.current) change.run(next);
     },
+  };
+}
+
+export function awakeChoices(until: string | null) {
+  const time =
+    until &&
+    new Intl.DateTimeFormat(i18n.locale || "en", {
+      weekday: "short",
+      hour: "numeric",
+      minute: "2-digit",
+    }).format(new Date(until));
+  return {
+    label: t`Keep computer awake`,
+    detail: t`Uses computer hours while idle.`,
+    current: time ? t`Until ${time}` : t`Automatic sleep`,
+    options: AWAKE_HOURS.map((hours) => ({
+      hours,
+      value: String(hours),
+      label: hours === 0 ? t`Automatic sleep` : hours === 1 ? t`1 hour` : t`${hours} hours`,
+    })),
   };
 }

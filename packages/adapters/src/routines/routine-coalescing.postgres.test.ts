@@ -243,15 +243,15 @@ describePostgres("routine timer coalescing (PostgreSQL)", () => {
       status: "queued",
     });
   });
-  it("drains a bounded recurring batch within the default transaction deadline", async () => {
+  it("coalesces a full batch of matches across pages within the default transaction deadline", async () => {
     const { routine, config } = await fixture();
-    const rows = Array.from({ length: 100 }, () => ({ id: randomUUID(), taskId: randomUUID() }));
+    const rows = Array.from({ length: 102 }, () => ({ id: randomUUID(), taskId: randomUUID() }));
     await system.task.createMany({
-      data: rows.map(({ taskId }) => ({
+      data: rows.map(({ taskId }, index) => ({
         ...identity,
         id: taskId,
         status: "queued",
-        prompt: "fixture",
+        prompt: index === 1 ? "previous" : "fixture",
       })),
     });
     await system.run.createMany({
@@ -262,15 +262,18 @@ describePostgres("routine timer coalescing (PostgreSQL)", () => {
         routineId: routine.id,
         trigger: "routine",
         status: "queued",
+        createdAt: new Date(Date.UTC(2026, 0, 1, 0, 0, index)),
         clientNonce: routineTimerNonce(routine.id, `tick-${index}`),
       })),
     });
     const reused = await system.$transaction((tx) => findPendingRoutineTick(tx, config));
     expect(reused?.cancelledEvents).toHaveLength(99);
-    expect(await system.run.count({ where: { routineId: routine.id, status: "queued" } })).toBe(1);
-    expect(await system.run.count({ where: { routineId: routine.id, status: "cancelled" } })).toBe(
-      99,
-    );
+    const pending = await system.run.findMany({
+      where: { routineId: routine.id, status: "queued" },
+      orderBy: { createdAt: "asc" },
+      select: { id: true },
+    });
+    expect(pending.map(({ id }) => id)).toEqual([rows[0]!.id, rows[1]!.id, rows[101]!.id]);
   });
   it("finds pending recurring work behind over a page of ambiguous legacy rows", async () => {
     const { routine, config, create } = await fixture();

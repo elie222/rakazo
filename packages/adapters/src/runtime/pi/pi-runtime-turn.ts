@@ -49,7 +49,7 @@ export async function preparePiTurn(
 ) {
   const { request, signal, context } = host;
   const toolDefs = request.tools;
-  const toolsByAgentName = agentToolDefinitions(toolDefs);
+  const toolsByAgentName = agentToolDefinitions(toolDefs, request.botId);
   // Replayed calls to tools the model no longer has say so in their results.
   const offeredToolNames = new Set(allTools.map((tool) => tool.name));
   // Tools the run can call but does not list are reached through use_tool, and replay so.

@@ -284,7 +284,13 @@ describe("computer screen url", () => {
     await expect(response.json()).resolves.toEqual({ json: { url: null } });
     expect(updateMany).toHaveBeenCalledWith({
       where: { id: "computer-1", providerRef: "sandbox-ref-1" },
-      data: { state: "stopped", runningSince: null, providerRef: null },
+      data: {
+        state: "stopped",
+        runningSince: null,
+        awakeUntil: null,
+        lastForegroundAt: null,
+        providerRef: null,
+      },
     });
     expect(endRun.mock.calls.map(([, , reason]) => reason)).toEqual(["gone"]);
   });
@@ -443,6 +449,47 @@ describe("computer terminal and file transfer", () => {
     };
     return { sandbox, prisma, deps, call };
   }
+
+  it.each(["space", "selected"])("denies timed holds to a %s bot viewer", async (access) => {
+    const { sandbox, call, prisma } = setup({ kind: "e2b", ownConnection: true });
+    Object.assign(sandbox, { billsWhileRunning: () => true });
+    const viewer = { role: "user" };
+    Object.assign(prisma, { botMember: { findFirst: async () => viewer } });
+    Object.assign((await prisma.bot.findFirst())!, {
+      userId: "another-user",
+      access,
+      spaceRole: "user",
+      members: access === "selected" ? [viewer] : [],
+    });
+    expect((await call("keepAwake", { computerId: "computer-1", hours: 4 })).status).toBe(403);
+    expect(prisma.computer.updateMany).not.toHaveBeenCalled();
+  });
+
+  it("bounds a timed hold to the running computer and refuses a stale request", async () => {
+    const { sandbox, call, prisma } = setup({
+      kind: "e2b",
+      ownConnection: true,
+      homeRevision: "rev",
+    });
+    Object.assign(sandbox, { billsWhileRunning: () => true });
+    const before = Date.now();
+    const request = { computerId: "computer-1", hours: 4 };
+    expect((await call("keepAwake", request)).status).toBe(200);
+    const write = vi.mocked(prisma.computer.updateMany).mock.calls[0]![0];
+    expect(write.where).toMatchObject({
+      state: "running",
+      providerRef: "sandbox-ref-1",
+      maintenanceId: null,
+    });
+    expect((write.data.awakeUntil as Date).getTime()).toBeGreaterThanOrEqual(before + 4 * 3600000);
+    expect((write.data.awakeUntil as Date).getTime()).toBeLessThanOrEqual(Date.now() + 4 * 3600000);
+    expect((await call("keepAwake", { ...request, hours: 0 })).status).toBe(200);
+    expect(vi.mocked(prisma.computer.updateMany).mock.calls[1]![0].data.awakeUntil).toBeNull();
+    vi.mocked(prisma.computer.updateMany).mockResolvedValueOnce({ count: 0 });
+    expect((await call("keepAwake", request)).status).toBe(409);
+    expect((await call("keepAwake", { ...request, computerId: "other" })).status).not.toBe(200);
+    expect(prisma.computer.updateMany).toHaveBeenCalledTimes(3);
+  });
 
   it("prepares an unused bot's folders before listing a running Team Computer", async () => {
     const { sandbox, call } = setup();
@@ -609,6 +656,23 @@ describe("computer terminal and file transfer", () => {
     });
   });
 
+  it("records input only for the current controller and the lease that saw it", async () => {
+    const { prisma, call } = setup({ ...controlled, controlUserId: "user-1" });
+    const activity = () =>
+      vi
+        .mocked(prisma.computer.updateMany)
+        .mock.calls.filter(([write]) => write.data.lastForegroundAt);
+    const input = { controlLeaseId: "lease-1", userInput: true };
+    expect((await call("heartbeat", { controlLeaseId: input.controlLeaseId })).status).toBe(200);
+    expect((await call("heartbeat", { ...input, controlLeaseId: "old" })).status).not.toBe(200);
+    expect(activity()).toHaveLength(0);
+    expect((await call("heartbeat", input)).status).toBe(200);
+    expect(activity()).toHaveLength(1);
+    const watcher = setup({ ...controlled, controlUserId: "user-2" });
+    expect((await watcher.call("heartbeat", input)).status).not.toBe(200);
+    expect(watcher.prisma.computer.updateMany).not.toHaveBeenCalled();
+  });
+
   it("does not renew someone else's control from a watcher's check-in", async () => {
     const { prisma, call } = setup({ ...controlled, controlUserId: "user-2" });
     await expect(call("heartbeat", {})).resolves.toMatchObject({ status: 200 });
@@ -669,7 +733,13 @@ describe("computer terminal and file transfer", () => {
     await expect(call("boot", {})).resolves.toMatchObject({ status: 409 });
     expect(prisma.computer.updateMany).toHaveBeenCalledWith({
       where: { id: "computer-1", providerRef: "sandbox-ref-1" },
-      data: { state: "stopped", runningSince: null, providerRef: null },
+      data: {
+        state: "stopped",
+        runningSince: null,
+        awakeUntil: null,
+        lastForegroundAt: null,
+        providerRef: null,
+      },
     });
     expect(findUniqueOrThrow).toHaveBeenCalledWith({ where: { id: "computer-1" } });
   });
@@ -717,7 +787,13 @@ describe("computer terminal and file transfer", () => {
     });
     expect(gone.prisma.computer.updateMany).toHaveBeenCalledWith({
       where: { id: "computer-1", providerRef: "sandbox-ref-1" },
-      data: { state: "stopped", runningSince: null, providerRef: null },
+      data: {
+        state: "stopped",
+        runningSince: null,
+        awakeUntil: null,
+        lastForegroundAt: null,
+        providerRef: null,
+      },
     });
 
     const blip = setup(controlled);
@@ -725,7 +801,13 @@ describe("computer terminal and file transfer", () => {
     await expect(blip.call("terminalUrl", {})).resolves.toMatchObject({ status: 500 });
     expect(blip.prisma.computer.updateMany).not.toHaveBeenCalledWith(
       expect.objectContaining({
-        data: { state: "stopped", runningSince: null, providerRef: null },
+        data: {
+          state: "stopped",
+          runningSince: null,
+          awakeUntil: null,
+          lastForegroundAt: null,
+          providerRef: null,
+        },
       }),
     );
   });

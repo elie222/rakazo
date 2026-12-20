@@ -254,7 +254,7 @@ describe("current-turn thread files", () => {
     expect(writeFile).not.toHaveBeenCalled();
   });
 
-  it.each([false, true])(
+  it.each(["none", "checkpoint", "commit"])(
     "checkpoints attachment creation in its transaction (failure: %s)",
     async (fail) => {
       const row = {
@@ -273,14 +273,18 @@ describe("current-turn thread files", () => {
       const onAttached = vi.fn(async (client, attached) => {
         expect(client).toBe(tx);
         expect(attached).toBe(row);
-        if (fail) throw new Error("checkpoint failed");
+        if (fail === "checkpoint") throw new Error("checkpoint failed");
       });
       const result = attachWorkspaceFileToThread(
         {
           prisma: {
             run: { findUnique: vi.fn(async () => null) },
             artifact,
-            $transaction: async (work: (client: typeof tx) => Promise<unknown>) => work(tx),
+            $transaction: async (work: (client: typeof tx) => Promise<unknown>) => {
+              const result = await work(tx);
+              if (fail === "commit") throw new Error("lost commit response");
+              return result;
+            },
           } as unknown as PrismaClient,
           artifacts: {
             put: vi.fn().mockResolvedValue({ id: "stored" }),
@@ -298,7 +302,10 @@ describe("current-turn thread files", () => {
           onAttached,
         },
       );
-      if (fail) {
+      if (fail === "commit") {
+        await expect(result).rejects.toThrow("lost commit response");
+        expect(remove).not.toHaveBeenCalled();
+      } else if (fail === "checkpoint") {
         await expect(result).rejects.toThrow("checkpoint failed");
         expect(remove).toHaveBeenCalledWith("stored", expect.anything());
       } else {

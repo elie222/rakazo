@@ -9,6 +9,16 @@ const MAX_NOTIFY_PAYLOAD_BYTES = 7_900;
 
 type Subscriber = (payload: string) => void;
 
+function notifySubscribers<T>(subscribers: Iterable<(value: T) => void>, payload: T): void {
+  for (const subscriber of [...subscribers]) {
+    try {
+      subscriber(payload);
+    } catch {
+      // One broken local subscriber must not block the others.
+    }
+  }
+}
+
 export interface RealtimeListenerClient {
   connect(): Promise<unknown>;
   query(sql: string): Promise<unknown>;
@@ -96,14 +106,14 @@ export class PostgresRealtimeFanout implements RealtimeFanout {
   /** Reports current and subsequent listener availability for transient events. */
   watchConnection(listener: (connected: boolean) => void) {
     this.connectionListeners.add(listener);
-    listener(Boolean(this.client));
+    notifySubscribers([listener], Boolean(this.client));
     return () => this.connectionListeners.delete(listener);
   }
 
   async close(): Promise<void> {
     if (this.closed) return;
     this.closed = true;
-    for (const listener of this.connectionListeners) listener(false);
+    notifySubscribers(this.connectionListeners, false);
     this.connectionListeners.clear();
     this.subscribers.clear();
     if (this.reconnectTimer) clearTimeout(this.reconnectTimer);
@@ -144,7 +154,7 @@ export class PostgresRealtimeFanout implements RealtimeFanout {
       this.connectingClient = undefined;
       this.client = candidate;
       this.reconnectAttempt = 0;
-      for (const listener of this.connectionListeners) listener(true);
+      notifySubscribers(this.connectionListeners, true);
       this.notifySubscribersToCatchUp();
     } catch (error) {
       if (this.connectingClient === candidate) this.connectingClient = undefined;
@@ -160,7 +170,7 @@ export class PostgresRealtimeFanout implements RealtimeFanout {
       if (typeof envelope.topic !== "string" || typeof envelope.payload !== "string") return;
       const subscribers = this.subscribers.get(envelope.topic);
       if (!subscribers) return;
-      this.notifySubscribers(subscribers, envelope.payload);
+      notifySubscribers(subscribers, envelope.payload);
     } catch {
       // Ignore malformed signals. Durable events remain in the database.
     }
@@ -168,17 +178,7 @@ export class PostgresRealtimeFanout implements RealtimeFanout {
 
   private notifySubscribersToCatchUp(): void {
     for (const subscribers of this.subscribers.values()) {
-      this.notifySubscribers(subscribers, "");
-    }
-  }
-
-  private notifySubscribers(subscribers: Iterable<Subscriber>, payload: string): void {
-    for (const subscriber of [...subscribers]) {
-      try {
-        subscriber(payload);
-      } catch {
-        // One broken local subscriber must not block the others.
-      }
+      notifySubscribers(subscribers, "");
     }
   }
 
@@ -186,7 +186,7 @@ export class PostgresRealtimeFanout implements RealtimeFanout {
     if (candidate === this.connectingClient) this.connectingClient = undefined;
     else if (candidate === this.client) {
       this.client = undefined;
-      for (const listener of this.connectionListeners) listener(false);
+      notifySubscribers(this.connectionListeners, false);
     } else return;
     void this.disposeClient(candidate);
     this.scheduleReconnect();
@@ -228,7 +228,7 @@ export class InMemoryRealtimeFanout implements RealtimeFanout {
 
   async publish(topic: string, payload: string): Promise<void> {
     if (this.closed) return;
-    for (const subscriber of [...(this.subscribers.get(topic) ?? [])]) subscriber(payload);
+    notifySubscribers(this.subscribers.get(topic) ?? [], payload);
   }
 
   async subscribe(topic: string, onMessage: Subscriber): Promise<() => Promise<void>> {
