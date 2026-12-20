@@ -1,7 +1,9 @@
 import { randomUUID } from "node:crypto";
 import { APP_USAGE_TODAY } from "@rakazo/contracts";
+import { deferred } from "@rakazo/core/test-async";
 import {
   asSystem,
+  assertRunCanWriteHistory,
   createDb,
   createThreadEvents,
   LocalKeyProvider,
@@ -9,6 +11,7 @@ import {
   runAsTenant,
 } from "@rakazo/db";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
+import { resolveDuplicateEffectGate } from "../../approvals/approval-effect.js";
 import { hashUserDeviceToken } from "../../computers/host/user-device-gateway.js";
 import { InMemoryRealtimeFanout } from "../../notifications/realtime.js";
 import type { PairedPhone } from "../registry/paired-phones.js";
@@ -17,6 +20,7 @@ import {
   claimDeviceWork,
   expireDeviceInvocation,
   invokeDevice,
+  resumeDeviceInvocation,
   submitDeviceResult,
 } from "./device-invocations.js";
 import { NO_ANSWER, NOT_STARTED, PHONE_UNAVAILABLE } from "./device-results.prompt.js";
@@ -174,6 +178,24 @@ describe.skipIf(!url)("paired phone invocations", () => {
     expect(jobs.cancelIn).toHaveBeenCalled();
   });
 
+  async function queueUsage(deviceId: string) {
+    const { run, effectId } = await runWithEffect();
+    return system.deviceInvocation.create({
+      data: {
+        effectId,
+        runId: run.id,
+        userId: run.userId,
+        spaceId: run.spaceId,
+        deviceId,
+        action: APP_USAGE_TODAY,
+        actionVersion: 1,
+        input: {},
+        phase: "queued",
+        deadline: new Date(Date.now() + 90_000),
+      },
+    });
+  }
+
   it("ignores a repeated or malformed answer", async () => {
     const mine = await phone();
     const { effectId, answer } = await invoke(mine.id);
@@ -222,6 +244,198 @@ describe.skipIf(!url)("paired phone invocations", () => {
     await expire(recorded.id);
   });
 
+  it("does not revive an unclaimed request when the phone grants the action again", async () => {
+    const mine = await phone();
+    const old = await invoke(mine.id);
+    const queued = await invocation(old.effectId);
+    await setPhoneGrant(deps, mine, APP_USAGE_TODAY, false);
+    expect(await invocation(old.effectId)).toMatchObject({
+      phase: "expired",
+      deadline: queued.deadline,
+    });
+    await setPhoneGrant(deps, mine, APP_USAGE_TODAY, true);
+
+    const fresh = await invoke(mine.id);
+    const next = await invocation(fresh.effectId);
+    const work = await claimDeviceWork(db.prisma, mine);
+    expect(work.map((item) => item.invocationId)).toEqual([next.id]);
+    expect(await submitDeviceResult(deps, mine, next.id, USAGE)).toBe(true);
+    expect(await fresh.answer).toEqual(USAGE);
+    expect(await old.answer).toEqual(PHONE_UNAVAILABLE);
+  });
+
+  // compat-shim(after v0.38.0): retire only the unlocked-read guard in check_device_invocation_grant
+  // once all writers lock grants before enqueueing. Keep mark_device_grant_activation.
+  async function insertAfterGrantRead(mine: PairedPhone, afterRead: () => Promise<void>) {
+    const { run, effectId } = await runWithEffect();
+    const row = await runAsTenant(identity, () =>
+      db.prisma.$transaction(async (tx) => {
+        await assertRunCanWriteHistory(tx, run.id, { lease });
+        const target = await tx.userDevice.findFirstOrThrow({
+          where: { id: mine.id, grants: { some: { action: APP_USAGE_TODAY } } },
+        });
+        await afterRead();
+        return tx.deviceInvocation.create({
+          data: {
+            effectId,
+            runId: run.id,
+            userId: run.userId,
+            spaceId: run.spaceId,
+            deviceId: target.id,
+            action: APP_USAGE_TODAY,
+            actionVersion: 1,
+            input: {},
+            deadline: new Date(Date.now() + 60_000),
+            phase: "queued",
+          },
+        });
+      }),
+    );
+    expect(await claimDeviceWork(db.prisma, mine)).toEqual([]);
+    expect(await submitDeviceResult(deps, mine, row.id, USAGE)).toBe(false);
+    expect(await expire(row.id)).toEqual(NOT_STARTED);
+    expect(await invocation(effectId)).toMatchObject({ phase: "expired", result: null });
+  }
+
+  const waitForBlocked = (pid: number) =>
+    vi.waitFor(async () => {
+      const blocked = await db.pool.query(
+        "SELECT 1 FROM pg_stat_activity WHERE $1 = ANY(pg_blocking_pids(pid))",
+        [pid],
+      );
+      expect(blocked.rowCount).toBeGreaterThan(0);
+    });
+
+  it("rejects a previous worker's insert if its grant changed after the unlocked read", async () => {
+    const mine = await phone();
+    await insertAfterGrantRead(mine, async () => {
+      await setPhoneGrant(deps, mine, APP_USAGE_TODAY, false);
+      await setPhoneGrant(deps, mine, APP_USAGE_TODAY, true);
+    });
+  });
+
+  it("rejects work that read the old grant while reopening waited for revocation", async () => {
+    const mine = await phone();
+    const deleted = deferred<number>();
+    const release = deferred();
+    const closed = system.$transaction(async (tx) => {
+      await tx.deviceGrant.deleteMany({ where: { deviceId: mine.id, action: APP_USAGE_TODAY } });
+      const [holder] = await tx.$queryRaw<{ pid: number }[]>`SELECT pg_backend_pid() AS pid`;
+      deleted.resolve(holder!.pid);
+      await release.promise;
+    });
+    const pid = await deleted.promise;
+    const opened = setPhoneGrant(deps, mine, APP_USAGE_TODAY, true);
+    try {
+      await waitForBlocked(pid);
+      await insertAfterGrantRead(mine, async () => {
+        release.resolve();
+        await closed;
+        await opened;
+      });
+    } finally {
+      release.resolve();
+      await Promise.all([closed, opened]);
+    }
+
+    const fresh = await invoke(mine.id);
+    const next = await invocation(fresh.effectId);
+    expect(await claimDeviceWork(db.prisma, mine)).toMatchObject([{ invocationId: next.id }]);
+    expect(await submitDeviceResult(deps, mine, next.id, USAGE)).toBe(true);
+    expect(await fresh.answer).toEqual(USAGE);
+  });
+
+  it("can revoke while a phone already holds the invocation lock", async () => {
+    const mine = await phone();
+    const { effectId, answer } = await invoke(mine.id);
+    const row = await invocation(effectId);
+    let revoke: ReturnType<typeof setPhoneGrant> | undefined;
+    await system.$transaction(async (tx) => {
+      const [holder] = await tx.$queryRaw<{ pid: number }[]>`
+        SELECT pg_backend_pid() AS pid FROM device_invocations WHERE id = ${row.id} FOR UPDATE`;
+      revoke = setPhoneGrant(deps, mine, APP_USAGE_TODAY, false);
+      await waitForBlocked(holder!.pid);
+      // A previous phone API locks the invocation before checking the grant and phone.
+      await tx.$queryRaw`
+        SELECT d.id FROM device_grants g JOIN user_devices d ON d.id = g."deviceId"
+        WHERE d.id = ${mine.id} AND g.action = ${APP_USAGE_TODAY} FOR SHARE NOWAIT`;
+    });
+    await revoke;
+    expect(await answer).toEqual(PHONE_UNAVAILABLE);
+  });
+
+  // compat-shim(after v0.38.0): previous servers only change the grant in both transactions.
+  it("retires outstanding usage when a previous server both removes and restores the grant", async () => {
+    const mine = await phone();
+    const grant = { deviceId: mine.id, action: APP_USAGE_TODAY };
+    const enable = () => system.deviceGrant.createMany({ data: grant, skipDuplicates: true });
+    const claimed = await queueUsage(mine.id);
+    expect(await claimDeviceWork(db.prisma, mine)).toMatchObject([{ invocationId: claimed.id }]);
+    const queued = await queueUsage(mine.id);
+    await system.deviceGrant.deleteMany({ where: grant });
+    await enable();
+
+    expect(await submitDeviceResult(deps, mine, claimed.id, USAGE)).toBe(false);
+    for (const item of [claimed, queued]) {
+      expect(await invocation(item.effectId)).toMatchObject({
+        phase: item === claimed ? "uncertain" : "expired",
+        deadline: item.deadline,
+        result: null,
+      });
+      const saved = await effect(item.effectId);
+      expect(saved.status).toBe("completed");
+      expect(saved.result).toEqual({ error: expect.stringMatching(/\S/) });
+      expect([PHONE_UNAVAILABLE, NOT_STARTED, NO_ANSWER]).not.toContainEqual(saved.result);
+      const resumed = await runAsTenant(identity, () =>
+        resumeDeviceInvocation(deps, item.effectId, new AbortController().signal),
+      );
+      expect(resumed).toEqual(saved.result);
+      expect(resolveDuplicateEffectGate(saved, saved.kind)).toEqual({
+        action: "return",
+        result: saved.result,
+      });
+    }
+    expect(await claimDeviceWork(db.prisma, mine)).toEqual([]);
+
+    const fresh = await queueUsage(mine.id);
+    await enable();
+    expect(await claimDeviceWork(db.prisma, mine)).toMatchObject([{ invocationId: fresh.id }]);
+    expect(await submitDeviceResult(deps, mine, fresh.id, USAGE)).toBe(true);
+  });
+
+  it("refuses an old answer when a previous server removed only the grant", async () => {
+    const mine = await phone();
+    const { effectId, answer } = await invoke(mine.id);
+    const recorded = await invocation(effectId);
+    expect(await claimDeviceWork(db.prisma, mine)).toHaveLength(1);
+    await system.deviceGrant.deleteMany({ where: { deviceId: mine.id, action: APP_USAGE_TODAY } });
+    await setPhoneGrant(deps, mine, APP_USAGE_TODAY, true);
+
+    expect(await submitDeviceResult(deps, mine, recorded.id, USAGE)).toBe(false);
+    expect(await answer).toEqual(PHONE_UNAVAILABLE);
+    expect(await expire(recorded.id)).toEqual(PHONE_UNAVAILABLE);
+    expect(await invocation(effectId)).toMatchObject({
+      phase: "uncertain",
+      deadline: recorded.deadline,
+      result: null,
+    });
+  });
+
+  it("keeps pending work on an unchanged grant when another phone loses access", async () => {
+    const mine = await phone();
+    const other = await phone();
+    const { effectId, answer } = await invoke(mine.id);
+    const recorded = await invocation(effectId);
+    await setPhoneGrant(deps, mine, APP_USAGE_TODAY, true);
+    await setPhoneGrant(deps, other, APP_USAGE_TODAY, false);
+    const work = await claimDeviceWork(db.prisma, mine);
+    expect(work).toMatchObject([
+      { invocationId: recorded.id, deadline: recorded.deadline.toISOString() },
+    ]);
+    expect(await submitDeviceResult(deps, mine, recorded.id, USAGE)).toBe(true);
+    expect(await answer).toEqual(USAGE);
+  });
+
   it("refuses an answer that arrives after the deadline", async () => {
     const mine = await phone();
     const { effectId } = await invoke(mine.id);
@@ -241,7 +455,7 @@ describe.skipIf(!url)("paired phone invocations", () => {
     const recorded = await invocation(effectId);
     await system.userDevice.update({ where: { id: mine.id }, data: { revokedAt: new Date() } });
     expect(await claimDeviceWork(db.prisma, mine)).toEqual([]);
-    expect(await setPhoneGrant(db.prisma, mine, APP_USAGE_TODAY, true)).toEqual({
+    expect(await setPhoneGrant(deps, mine, APP_USAGE_TODAY, true)).toEqual({
       paired: false,
       grants: [],
     });
