@@ -1275,8 +1275,10 @@ msgstr "由模型批准常规操作，其余操作会询问你。"
 msgid "A product restock"
 msgstr "商品补货"
 
+#: apps/mobile/app/page.tsx
 #: apps/mobile/lib/thread/send/thread-send.ts
 #: apps/web/src/pages/shell/composer/use-composer-actions.ts
+#: apps/web/src/pages/shell/composer/use-page-citations.ts
 msgid "A reply can quote up to {MAX_REPLY_QUOTES} passages."
 msgstr "一条回复最多只能引用 {MAX_REPLY_QUOTES} 段内容。"
 
@@ -3834,9 +3836,9 @@ msgstr "请自行检查"
 msgid "Check with me before"
 msgstr "执行前先问我"
 
+#: apps/web/src/components/pages/OpenPage.tsx
 #: apps/web/src/components/pages/PageDrawing.tsx
 #: apps/web/src/components/pages/PageReviewHost.tsx
-#: apps/web/src/components/pages/PageViewHost.tsx
 #: apps/web/src/pages/PageAppPage.tsx
 msgid "Check your connection and try again."
 msgstr "请检查网络连接后重试。"
@@ -4027,8 +4029,10 @@ msgstr "指定的 Bot"
 msgid "CI result"
 msgstr "CI 结果"
 
+#: apps/mobile/app/page.tsx
 #: apps/mobile/components/thread/message-row.tsx
 #: apps/mobile/components/thread/quote-sheet.tsx
+#: apps/web/src/lib/pages/pages.ts
 #: apps/web/src/pages/shell/chat/quote-selection-button.tsx
 msgid "Cite"
 msgstr "引用"
@@ -4331,8 +4335,11 @@ msgstr "命令"
 msgid "Command menu"
 msgstr "命令菜单"
 
+#: apps/mobile/app/page-review.tsx
+#: apps/mobile/app/page.tsx
 #: apps/mobile/lib/pages/page-review-comments.tsx
 #: apps/web/src/components/pages/PageReviewComments.tsx
+#: apps/web/src/lib/pages/pages.ts
 #: apps/web/src/pages/space/Board.tsx
 msgid "Comment"
 msgstr "评论"
@@ -5157,7 +5164,7 @@ msgid "Could not change where this is available"
 msgstr "无法更改可用范围"
 
 #: apps/mobile/app/page-share.tsx
-#: apps/web/src/components/pages/PageViewHost.tsx
+#: apps/web/src/components/pages/OpenPage.tsx
 msgid "Could not change who can view this page. Try again."
 msgstr "无法更改谁可以查看此页面。请重试。"
 
@@ -6139,8 +6146,8 @@ msgstr "无法重命名空间"
 msgid "Could not rename the page."
 msgstr "无法重命名页面。"
 
+#: apps/web/src/components/pages/OpenPage.tsx
 #: apps/web/src/components/pages/PagesList.tsx
-#: apps/web/src/components/pages/PageViewHost.tsx
 msgid "Could not rename this page. Try again."
 msgstr "无法重命名此页面。请重试。"
 
@@ -6674,7 +6681,7 @@ msgstr "无法更新通知"
 msgid "Could not update phone access"
 msgstr "无法更新手机访问权限"
 
-#: apps/web/src/components/pages/PageViewHost.tsx
+#: apps/web/src/components/pages/OpenPage.tsx
 #: apps/web/src/pages/space/Collections.tsx
 msgid "Could not update pin"
 msgstr "无法更新侧栏固定状态"
@@ -8093,7 +8100,9 @@ msgstr "编辑头像"
 msgid "Edit budget"
 msgstr "编辑预算"
 
+#. placeholder {0}: q.text
 #. placeholder {0}: quote.text
+#: apps/mobile/app/page.tsx
 #: apps/mobile/components/thread/thread-composer-dock.tsx
 msgid "Edit citation: {0}"
 msgstr "编辑引用:{0}"
@@ -9887,7 +9896,7 @@ msgstr "它可以："
 msgid "It could not be opened. Try again from the sidebar."
 msgstr "无法打开。请从侧边栏重试。"
 
-#: apps/web/src/components/pages/PageViewHost.tsx
+#: apps/web/src/components/pages/OpenPage.tsx
 #: apps/web/src/pages/PageAppPage.tsx
 msgid "It may have been deleted, or it belongs to someone else."
 msgstr "它可能已被删除，或属于其他人。"
@@ -12549,6 +12558,7 @@ msgstr "打开电脑"
 msgid "Open computer settings"
 msgstr "打开电脑设置"
 
+#: apps/mobile/app/page.tsx
 #: apps/mobile/app/routine.tsx
 msgid "Open conversation"
 msgstr "打开对话"
@@ -13264,7 +13274,7 @@ msgid "Pin message"
 msgstr "置顶消息"
 
 #: apps/mobile/app/collections/index.tsx
-#: apps/web/src/components/pages/PageViewHost.tsx
+#: apps/web/src/components/pages/OpenPage.tsx
 #: apps/web/src/pages/space/Collections.tsx
 msgid "Pin to sidebar"
 msgstr "固定到侧栏"
@@ -17704,10 +17714,10 @@ msgid "This page couldn't be shown."
 msgstr "无法显示此页面。"
 
 #: apps/mobile/lib/pages/page-card.tsx
+#: apps/web/src/components/pages/OpenPage.tsx
 #: apps/web/src/components/pages/PageCard.tsx
 #: apps/web/src/components/pages/PageDrawing.tsx
 #: apps/web/src/components/pages/PageReviewHost.tsx
-#: apps/web/src/components/pages/PageViewHost.tsx
 #: apps/web/src/pages/PageAppPage.tsx
 msgid "This page couldn't load"
 msgstr "无法加载此页面"
@@ -17715,8 +17725,8 @@ msgstr "无法加载此页面"
 #: apps/mobile/app/page-review.tsx
 #: apps/mobile/app/page-share.tsx
 #: apps/mobile/app/page.tsx
+#: apps/web/src/components/pages/OpenPage.tsx
 #: apps/web/src/components/pages/PageReviewHost.tsx
-#: apps/web/src/components/pages/PageViewHost.tsx
 #: apps/web/src/pages/PageAppPage.tsx
 #: apps/web/src/pages/SharedPage.tsx
 msgid "This page isn't available"
@@ -18369,7 +18379,7 @@ msgid "Unpin"
 msgstr "取消置顶"
 
 #: apps/mobile/app/collections/index.tsx
-#: apps/web/src/components/pages/PageViewHost.tsx
+#: apps/web/src/components/pages/OpenPage.tsx
 #: apps/web/src/pages/space/Collections.tsx
 msgid "Unpin from sidebar"
 msgstr "从侧栏取消固定"
@@ -19564,8 +19574,8 @@ msgstr "你的银行卡未被扣款"
 
 #: apps/mobile/app/page-review.tsx
 #: apps/mobile/app/page.tsx
+#: apps/web/src/components/pages/OpenPage.tsx
 #: apps/web/src/components/pages/PageReviewHost.tsx
-#: apps/web/src/components/pages/PageViewHost.tsx
 #: apps/web/src/pages/PageAppPage.tsx
 msgid "Your changes aren't saved. Check your connection."
 msgstr "你的更改尚未保存。请检查网络连接。"
