@@ -47,6 +47,7 @@ export function useToolAgentTool(
         host.queue.push({
           type: "tool",
           name: USE_TOOL,
+          ...(host.scriptExecution ? { viaCodeMode: true } : {}),
           args: params as Record<string, unknown>,
           executionId: JSON.stringify([
             "pi-tool",
