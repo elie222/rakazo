@@ -380,7 +380,7 @@ function LayoutContent() {
   const [ready, setReady] = useState(false);
   useNavigatorMounted(ready);
   useNotificationResponses(ready);
-  useDeviceRuntime();
+  useDeviceRuntime(ready);
   useEffect(() => {
     if (Platform.OS !== "ios") return;
     let active = true;
