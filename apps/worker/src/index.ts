@@ -142,10 +142,9 @@ async function main() {
   // A stop lets the runs this worker is executing end their turn before they are handed back.
   // Only where the deployment says a stopping worker is left alone that long: one killed
   // within seconds would leave a run mid-turn waiting for its lease to expire.
-  const runDrain = drainRuns(
-    shutdown.signal,
-    process.env.RUN_DRAIN_ENABLED === "true" ? RUN_DRAIN_MS : 0,
-  );
+  const drainMs = process.env.RUN_DRAIN_ENABLED === "true" ? RUN_DRAIN_MS : 0;
+  const runDrain = drainRuns(shutdown.signal, drainMs);
+  const checkpointDrain = drainRuns(shutdown.signal, 2 * drainMs);
   const runs = new RunStarter(realtime, { signal: shutdown.signal });
   const jobs: JobPublisher & JobQueueOrder =
     inMemoryJobs ?? new RunJobPublisher(prisma, new GraphileJobPublisher(pool, prisma), runs);
@@ -269,6 +268,7 @@ async function main() {
     realtime,
     stoppingSignal: shutdown.signal,
     shutdownSignal: runDrain.signal,
+    checkpointShutdownSignal: checkpointDrain.signal,
   });
 
   const jobHost: JobWorkerHost =
@@ -334,6 +334,7 @@ async function main() {
     })());
   const stopNow = () => {
     runDrain.end();
+    checkpointDrain.end();
     return stop();
   };
   // Exit rather than wait on a hung job that was handed back, which another worker now retries.

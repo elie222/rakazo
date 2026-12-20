@@ -31,6 +31,7 @@ import {
   runReplyGuidance,
 } from "../assembly/run-replies.prompt.js";
 import type { RunExecutorServices, RunHold } from "../lifecycle/run-attempt.js";
+import { bindRunShutdown } from "../lifecycle/run-attempt.js";
 import { completeRun } from "../lifecycle/run-complete.js";
 import { failRun, handoffEndedTurn, requeueRunAfterDatabaseOutage } from "../lifecycle/run-fail.js";
 import { searchRunTools } from "../tools/run-tool-search.js";
@@ -58,6 +59,18 @@ export async function runModelTurn(
   const { activeModel } = turn.fallbacks;
   const { ctx } = turn;
   const { state } = turn.ctx;
+  const finish = () => {
+    const checkpoint = ctx.computer.checkpoint;
+    if (
+      deps.checkpointShutdownSignal &&
+      !deps.shutdownSignal?.aborted &&
+      state.lease.valid &&
+      (checkpoint.hasLocalChanges() || checkpoint.pendingTarget())
+    ) {
+      bindRunShutdown(hold, deps.checkpointShutdownSignal);
+    }
+    return completeRun(ctx);
+  };
   // Shutdown must not finalize the attempt. The finally block queues the run
   // when this worker still owns it.
   const interruptedByShutdown = async () => {
@@ -87,13 +100,13 @@ export async function runModelTurn(
     });
     if (await consumeRunEvents(ctx, runtimeEvents)) return;
     if (await interruptedByShutdown()) return;
-    await completeRun(ctx);
+    await finish();
   } catch (turnError) {
     if (await interruptedByShutdown()) return;
     let caughtError = turnError;
     if (handoffEndedTurn(state, caughtError)) {
       try {
-        await completeRun(ctx);
+        await finish();
         return;
       } catch (completionError) {
         caughtError = completionError;

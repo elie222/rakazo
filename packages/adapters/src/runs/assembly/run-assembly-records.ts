@@ -73,6 +73,7 @@ import {
 import { listAgentSkillRecords } from "../../tools/skill-tools.js";
 import { mayContainSkillBody } from "../lifecycle/routine-skills.js";
 import type { RunExecutorServices, RunHold } from "../lifecycle/run-attempt.js";
+import { bindRunShutdown } from "../lifecycle/run-attempt.js";
 import { PausedTurnModelUnlistedError } from "../lifecycle/run-lifecycle.js";
 import {
   isDelegatedRun,
@@ -526,10 +527,7 @@ export async function connectRun(
   const runAbortController = new AbortController();
   hold.abort.controller = runAbortController;
   if (!lease.valid) runAbortController.abort();
-  if (deps.shutdownSignal?.aborted) runAbortController.abort(deps.shutdownSignal.reason);
-  const onShutdown = () => runAbortController?.abort(deps.shutdownSignal?.reason);
-  deps.shutdownSignal?.addEventListener("abort", onShutdown);
-  hold.detachShutdown = () => deps.shutdownSignal?.removeEventListener("abort", onShutdown);
+  bindRunShutdown(hold, deps.shutdownSignal);
   const composioRows = personalComposioConnections(storedConnections);
   let liveSlugs: string[] = [];
   if (needsLivePluginSync(composioRows)) {
