@@ -219,23 +219,25 @@ export class LocalAgentHomeStore implements AgentHomeStore {
     botId: string,
     { signal }: AdapterContext,
     options: HomeExportOptions = {},
-  ): AsyncIterable<PortableFile> {
-    const directory = options.directory ?? "";
+  ): AsyncGenerator<PortableFile> {
+    for await (const home of this.exportRoot(botId, signal)) {
+      const expected = safeJoin(home, options.directory ?? "");
+      if ((await resolveExportPath(expected)) !== expected) return;
+      yield* walkFiles(expected, expected, options, signal);
+    }
+  }
+
+  async *exportRoot(botId: string, signal: AbortSignal, _cachedOnly = false) {
     signal.throwIfAborted();
     await this.waitForBotWrite(botId);
     signal.throwIfAborted();
     await this.recoverInterruptedCommit(botId);
-    signal.throwIfAborted();
-    const dir = this.botDir(botId);
     // Resolve the configured store first so a linked home cannot redefine containment.
     const storeRoot = await resolveExportPath(this.root);
     if (!storeRoot) return;
-    const home = await resolveExportPath(dir);
+    const home = await resolveExportPath(this.botDir(botId));
     if (home !== safeJoin(storeRoot, `homes/${botId}`)) return;
-    const expected = safeJoin(home, directory);
-    const root = await resolveExportPath(expected);
-    if (root !== expected) return;
-    yield* walkFiles(root, root, options, signal);
+    yield home;
   }
 
   async readFile(
@@ -891,7 +893,7 @@ function recoveryPrefix(botId: string) {
   return `.recovery-${createHash("sha256").update(botId).digest("hex")}-`;
 }
 
-function isStagingName(name: string) {
+export function isStagingName(name: string) {
   return name.startsWith(STAGING_PREFIX);
 }
 

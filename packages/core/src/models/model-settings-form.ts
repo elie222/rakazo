@@ -18,6 +18,7 @@ import {
 } from "@rakazo/contracts";
 import {
   clampCatalogThinkingLevel,
+  compatibleModelLabel,
   compatibleThinkingLevels,
   newestModelsFirst,
 } from "./model-providers.js";
@@ -95,6 +96,7 @@ type ListedCredential = Pick<
   | "authKind"
   | "modelId"
   | "enabledModelIds"
+  | "modelLabels"
   | "modelSettings"
   | "maxTokens"
   | "contextWindow"
@@ -108,7 +110,7 @@ type ListedEntry = Pick<
 function servedModels(credential: ListedCredential, catalog: readonly ListedEntry[]) {
   return credential.provider === OPENAI_COMPATIBLE_PROVIDER_ID || credential.authKind === "cli"
     ? (credential.enabledModelIds ?? (credential.modelId ? [credential.modelId] : [])).map(
-        (id) => ({ id, label: id, entry: undefined }),
+        (id) => ({ id, label: compatibleModelLabel(credential.modelLabels, id), entry: undefined }),
       )
     : catalog
         .filter(

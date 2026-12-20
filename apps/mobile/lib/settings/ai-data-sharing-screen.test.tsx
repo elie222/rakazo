@@ -17,6 +17,9 @@ const mocks = vi.hoisted(() => ({
   focused: true,
 }));
 vi.mock("../layout/side-insets", () => ({ useSideInsets: () => ({}) }));
+vi.mock("../../components/native/native-action-button", () => ({
+  NativeActionButton: () => null,
+}));
 vi.mock("../native/native", () => ({
   native: {},
   useThemedStyles: (create: () => unknown) => create(),
@@ -84,6 +87,8 @@ vi.mock("react-native", () => ({
   Linking: { openURL: vi.fn() },
   ScrollView: ({ children }: { children?: ReactNode }) => <div>{children}</div>,
   StyleSheet: { create: (styles: unknown) => styles },
+  Text: ({ children }: { children?: ReactNode }) => <span>{children}</span>,
+  View: ({ children }: { children?: ReactNode }) => <div>{children}</div>,
 }));
 
 const recipient = (key: string, allowed: boolean) => ({

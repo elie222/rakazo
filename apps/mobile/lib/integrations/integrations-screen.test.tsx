@@ -292,7 +292,9 @@ beforeEach(() => {
         ? catalog.promise
         : proc === "capabilities/catalogSearch"
           ? Promise.resolve({ enabled: true, results: [] })
-          : Promise.resolve(proc === "connections/list" ? [account] : []),
+          : proc === "mcp/servers/spaceAccess"
+            ? Promise.resolve({ servers: [], spaces: [] })
+            : Promise.resolve(proc === "connections/list" ? [account] : []),
     );
   container = document.createElement("div");
   document.body.append(container);

@@ -19,7 +19,6 @@ const OUTAGE_LOG_INTERVAL_MS = 5 * 60_000;
 export class DatabaseOutage {
   private startedAt: number | undefined;
   private lastFailureAt = 0;
-  private lastFailureMonotonicAt = Number.NEGATIVE_INFINITY;
   private lastQuerySucceededAt = Number.NEGATIVE_INFINITY;
   private failures = 0;
   private logged = false;
@@ -51,7 +50,7 @@ export class DatabaseOutage {
     const now = this.now();
     this.failures += 1;
     this.lastFailureAt = now;
-    this.lastFailureMonotonicAt = this.monotonic();
+    this.lastQuerySucceededAt = Number.NEGATIVE_INFINITY;
     if (this.startedAt === undefined) this.startedAt = now;
     if (now - this.lastLoggedAt < OUTAGE_LOG_INTERVAL_MS) return true;
     this.lastLoggedAt = now;
@@ -86,12 +85,7 @@ export class DatabaseOutage {
   /** Whether a real query succeeded within `withinMs` and after the latest outage failure. */
   recentlySucceeded(withinMs: number): boolean {
     const age = this.monotonic() - this.lastQuerySucceededAt;
-    return (
-      !this.unavailable &&
-      this.lastQuerySucceededAt >= this.lastFailureMonotonicAt &&
-      age >= 0 &&
-      age < withinMs
-    );
+    return !this.unavailable && age >= 0 && age < withinMs;
   }
 
   /**
@@ -141,8 +135,10 @@ export async function retryWhileDatabaseUnavailable<T>(
         !outage.failed(error, options.source, { fromDatabaseConnection: true })
       )
         throw error;
-      await sleep(Math.min(5_000, databaseCapacityBackoffMs(attempt)));
-      if (options.signal?.aborted) throw error;
+      const remaining = deadline - Date.now();
+      if (remaining <= 0) throw error;
+      await sleep(Math.min(remaining, 5_000, databaseCapacityBackoffMs(attempt)));
+      if (options.signal?.aborted || Date.now() >= deadline) throw error;
     }
   }
 }

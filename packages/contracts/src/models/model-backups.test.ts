@@ -3,15 +3,42 @@ import { expectLinearTime } from "../testing/timing.test-support.js";
 import {
   connectedBackupOptions,
   connectionDisplayName,
+  distinctModelLabels,
+  modelMenuLabels,
   modelRoleChoiceKey,
   moveBackupChoice,
   providerDisplayName,
+  roleConnectionNames,
+  roleModelLabel,
   sameBackupChoices,
   withConnectionName,
 } from "./model-backups.js";
 import type { ModelBackupChoice, ModelCatalogEntry, ModelCredential } from "./model-connections.js";
 import { organizationModelProviders } from "./model-connections.js";
 import { ModelRoleSettingsSchema } from "./model-roles.js";
+
+it("reserves the translated manual option even for raw IDs", () => {
+  expect(modelMenuLabels(["其他模型…", "其他模型… (2)"], undefined, "其他模型…")).toEqual({
+    "其他模型…": "其他模型… (3)",
+  });
+});
+
+it("reserves real model names before qualifying duplicates", () => {
+  const labels = distinctModelLabels(["a", "b", "c", "Chat (a) (2)"], {
+    a: "Chat",
+    b: "Chat",
+    c: "Chat (a)",
+  });
+  expect(labels).toEqual({ a: "Chat (a) (3)", b: "Chat (b)", c: "Chat (a)" });
+});
+
+it("distinguishes models whose names look identical when spaces collapse", () => {
+  const labels = distinctModelLabels(["a", "b", "Local Chat (a)"], {
+    a: "Local  Chat",
+    b: "Local Chat",
+  });
+  expect(labels).toEqual({ a: "Local  Chat (a) (2)", b: "Local Chat (b)" });
+});
 
 const catalog: ModelCatalogEntry[] = [
   {
@@ -73,6 +100,53 @@ const choices: ModelBackupChoice[] = [
 ];
 
 describe("connected backup model choices", () => {
+  it("omits the display-only Space model from role choices", () => {
+    const server = {
+      ...credentials[1]!,
+      enabledModelIds: ["custom-model", "active"],
+      displayOnlyModelId: "custom-model",
+    };
+    expect(connectedBackupOptions(catalog, [server]).map((row) => row.modelId)).toEqual(["active"]);
+  });
+
+  it("uses the compatible server label for a role without changing the model id", () => {
+    const server = { ...credentials[1]!, modelLabels: { "custom-model": "Local Chat" } };
+    expect(connectedBackupOptions(catalog, [server])).toMatchObject([
+      { modelId: "custom-model", label: "Local Chat" },
+    ]);
+  });
+
+  it("keeps deployment labels independent of a personal connection for the same model", () => {
+    const server = { ...credentials[1]!, modelLabels: { "custom-model": "Personal chat" } };
+    const choice = { provider: server.provider, modelId: "custom-model" };
+    expect(roleModelLabel(choice, undefined, server, true)).toBe("custom-model");
+    expect(roleModelLabel(choice, undefined, server, false)).toBe("Personal chat");
+  });
+
+  it("distinguishes identical compatible server names in role menus", () => {
+    const server = { ...credentials[1]!, modelLabels: { "custom-model": "Local Chat" } };
+    const newer = { ...server, id: "second", visionModelIds: ["custom-model"] };
+    const rows = connectedBackupOptions(catalog, [newer, server]);
+    expect(rows.map((row) => row.connectionName)).toEqual([
+      "OpenAI-compatible (Local server) (2)",
+      "OpenAI-compatible (Local server)",
+    ]);
+    expect(connectedBackupOptions(catalog, [newer, server], true)).toEqual([rows[0]]);
+    expect(connectedBackupOptions(catalog, [server])).toEqual([rows[1]]);
+    expect(connectedBackupOptions(catalog, [server, newer])).toEqual([rows[1], rows[0]]);
+    const defaults = (providerName = "Provider") => ({
+      providerName,
+      connectionName: providerName,
+    });
+    const choice = { provider: server.provider, modelId: "custom-model" };
+    const name = (extra: { credentialId?: string; creditOfferingId?: string }) =>
+      roleConnectionNames({ ...choice, ...extra }, rows, "Included", defaults).connectionName;
+    expect(name({ credentialId: "second" })).toBe("OpenAI-compatible (Local server) (2)");
+    expect(name({})).toBe("OpenAI-compatible");
+    expect(name({ credentialId: "removed" })).toBe("Provider");
+    expect(name({ creditOfferingId: "credit" })).toBe("Included");
+  });
+
   it("treats the catalog's provider name as a default label", () => {
     const credential = { provider: "anthropic", label: "Anthropic", baseUrl: undefined };
     expect(connectionDisplayName(credential, "Claude subscription", ["Anthropic"])).toBe(
@@ -538,4 +612,16 @@ it("hides saved CLI connections when the catalog stops offering them and exclude
       { id: "custom", baseUrl: "https://example.test/v1" },
     ]),
   ).toEqual([{ id: "anthropic", auth: "both" }]);
+});
+
+it("allocates suffixes once for many IDs with the same visible title", () => {
+  const ids = Array.from(
+    { length: 12000 },
+    (_, i) => `a${i.toString(2).replaceAll("0", " ").replaceAll("1", "\t")}b`,
+  );
+  const labels = Object.fromEntries(ids.map((id) => [id, "Chat"]));
+  expectLinearTime(() => {
+    const names = distinctModelLabels(ids, labels);
+    expect(names[ids.at(-1)!]).toBe(`Chat (${ids.at(-1)}) (12000)`);
+  });
 });

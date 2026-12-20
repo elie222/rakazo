@@ -205,9 +205,9 @@ export async function iconCandidates(html: string, pageUrl: string): Promise<str
     }
     if (url.protocol !== "http:" && url.protocol !== "https:") continue;
     if (url.pathname.toLowerCase().endsWith(".svg")) continue;
-    if (!icons.includes(url.href) && !touchIcons.includes(url.href)) list.push(url.href);
+    list.push(url.href);
   }
-  return [...icons, ...touchIcons];
+  return [...new Set([...icons, ...touchIcons])];
 }
 
 /**

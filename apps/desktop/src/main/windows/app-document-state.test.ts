@@ -84,17 +84,24 @@ describe("waiting for the app document", () => {
     ).resolves.toBe("pending");
   });
 
-  it("ends at the deadline when the renderer never answers", async () => {
-    const executeJavaScript = vi.fn(() => new Promise<never>(() => {}));
-    const startedAt = Date.now();
-    await expect(
-      waitForMountedAppDocument(
-        { executeJavaScript, isCrashed: () => false, isDestroyed: () => false },
-        200,
-      ),
-    ).resolves.toBe("pending");
-    expect(executeJavaScript).toHaveBeenCalled();
-    expect(Date.now() - startedAt).toBeLessThan(2_000);
+  it("does not add a polling interval after the renderer times out", async () => {
+    vi.useFakeTimers();
+    try {
+      const settled = vi.fn();
+      const waiting = waitForMountedAppDocument(
+        {
+          executeJavaScript: () => new Promise<never>(() => {}),
+          isCrashed: () => false,
+          isDestroyed: () => false,
+        },
+        125,
+      ).then(settled);
+      await vi.advanceTimersByTimeAsync(125);
+      expect(settled).toHaveBeenCalledWith("pending");
+      await waiting;
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it("gives up at once when the window is gone", async () => {

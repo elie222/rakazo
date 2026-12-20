@@ -180,7 +180,7 @@ export type LiveWindowTarget = {
   session?: (
     signal: AbortSignal,
     switchTo?: ScreenDestination,
-  ) => Promise<{ app: string; name: string } | undefined>;
+  ) => Promise<{ app: string; name: string; handsFree?: boolean } | undefined>;
   application?: HostScreenScope["application"];
   fill?: HostScreenScope["fill"];
 };
@@ -272,7 +272,9 @@ export function createDesktopHostScreen(options: {
     act: async (scope, app, actions) => {
       unlocked();
       const target = selected(scope, app);
-      return screen.act(target.scope, target.app, actions);
+      const result = await screen.act(target.scope, target.app, actions);
+      if (result.observation && target.scope.fill) result.observation.canFill = true;
+      return result;
     },
     close: () => screen.close(),
   };

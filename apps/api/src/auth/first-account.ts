@@ -44,6 +44,8 @@ async function claimFirstAccount(
         name: "Account",
         email,
         emailVerified: true,
+        // The setup link is issued from a server shell, the same trust as the admin CLI grant.
+        serverAdmin: true,
         accounts: {
           create: { id: randomUUID(), accountId: id, providerId: "credential", password: hash },
         },
@@ -126,7 +128,7 @@ export function mountFirstAccount(
           await recordSecurityEvent({
             type: "auth.sign_up",
             userId: claim.userId,
-            metadata: { via: "/first-account" },
+            metadata: { via: "/first-account", serverAdmin: true },
           });
         }
         return c.body(null, claim.status);

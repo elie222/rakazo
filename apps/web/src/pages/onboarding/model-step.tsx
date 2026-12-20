@@ -18,6 +18,7 @@ import { CreditAmountSelect } from "../../components/billing/PlanControls";
 import { FoundModelPicker } from "../../components/models/FoundModelPicker";
 import { ModelHeadersEditor } from "../../components/models/ModelHeadersEditor";
 import { ModelMarkIcon } from "../../components/models/ModelMarkIcon";
+import { StarterCreditRecoveryButton } from "../../components/models/StarterCreditRecoveryButton";
 import { SubscriptionSignInSteps } from "../../components/models/SubscriptionSignInSteps";
 import { Notice } from "../../components/Notice";
 import { CompatibleKeyField } from "../model-settings/compatible-key-field";
@@ -260,7 +261,7 @@ export function ModelStep({
                   aria-describedby={`${fieldId}-key-advice`}
                   value={apiKey}
                   onChange={(e) => updateApiKey(e.target.value)}
-                  placeholder="sk-…"
+                  placeholder={selected?.keyPlaceholder ?? "sk-…"}
                   type="password"
                   autoComplete="new-password"
                   className="mt-2"
@@ -328,9 +329,7 @@ export function ModelStep({
             {error}
           </p>
           {starterCredits && !credits && provider && !model.oauthPending ? (
-            <Button variant="text" onClick={continueWithCredits}>
-              <Trans>Try with Rakazo credits</Trans>
-            </Button>
+            <StarterCreditRecoveryButton onClick={continueWithCredits} />
           ) : null}
         </div>
       ) : null}
@@ -375,6 +374,7 @@ function CompatibleModelSelection({ model }: { model: OnboardingModel }) {
     modelId,
     discoverModels,
     probeError,
+    probeLabels,
     probeModels,
     probing,
     resetOpenAiCompatibleProbe,
@@ -392,6 +392,7 @@ function CompatibleModelSelection({ model }: { model: OnboardingModel }) {
         {probeModels.length && !manualModelId ? (
           <FoundModelPicker
             models={probeModels}
+            labels={probeLabels}
             value={modelId}
             onChange={(next) => {
               setManualModelId(next === CUSTOM_MODEL_OPTION);

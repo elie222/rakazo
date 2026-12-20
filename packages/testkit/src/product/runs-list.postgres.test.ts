@@ -84,6 +84,37 @@ describeRunsList("runs.list activity tracker", () => {
     expect(recent.runs.some((run) => run.botName === "Beta")).toBe(false);
   });
 
+  it("reads through hidden steps only after the last visible peer reply is displayed", async () => {
+    const cookie = await signup(app, `peer-read-${stamp}@rakazo.test`, "Reader");
+    const { id: botId } = await rpc<{ id: string }>(app, cookie, "bots/create", {
+      name: "Assistant",
+    });
+    const run = await seedRun(prisma, botId, "completed", "Peer work");
+    await prisma.run.update({ where: { id: run.id }, data: { trigger: "bot_message" } });
+    const message = { threadId: run.threadId, role: "bot" as const, botId, runId: run.id };
+    const first = await createThreadMessage(prisma, {
+      ...message,
+      blocks: [{ kind: "text", text: "First reply" }],
+    });
+    const last = await createThreadMessage(prisma, {
+      ...message,
+      blocks: [{ kind: "text", text: "Second reply" }],
+    });
+    await createThreadMessage(prisma, {
+      ...message,
+      blocks: [{ kind: "steps", steps: [] }],
+      markUnread: false,
+    });
+    const snapshot = await rpc<{ messages: { seq: number }[] }>(app, cookie, "threads/get", {
+      botId,
+    });
+    expect(snapshot.messages.at(-1)?.seq).toBe(last.seq);
+    const read = (displayedSeq: number) =>
+      rpc(app, cookie, "threads/markRead", { botId, displayedSeq });
+    await expect(read(first.seq)).resolves.toMatchObject({ unread: true });
+    await expect(read(last.seq)).resolves.toMatchObject({ unread: false });
+  });
+
   it("clears a waiting card once read and only resurfaces a new request", async () => {
     const cookie = await signup(app, `runs-read-${stamp}@rakazo.test`, "Reader");
     const { id: botId } = await rpc<{ id: string }>(app, cookie, "bots/create", {

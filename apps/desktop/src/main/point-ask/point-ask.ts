@@ -106,10 +106,10 @@ function registerPointAsk(deps: {
 
   function liveDeviceId(url: string | undefined) {
     if (!url || (platform !== "darwin" && platform !== "win32")) return;
-    if (desktop.currentSetup?.mode === "new")
-      return desktop.hostComputer?.isEnabled() && url === desktop.localStack.webUrl()
-        ? "this-computer"
-        : undefined;
+    if (desktop.currentSetup?.mode === "new") {
+      if (url !== desktop.localStack.webUrl()) return;
+      if (desktop.hostComputer?.isEnabled()) return "this-computer";
+    }
     const device = desktop.userDevices?.state(new URL(url).origin);
     return device?.allowed ? device.deviceId : undefined;
   }
@@ -170,8 +170,8 @@ function registerPointAsk(deps: {
         owner,
         standalone ? consent : undefined,
       );
-      if (remembered) return true;
-      const { response } = await dialog.showMessageBox(win, {
+      if (remembered) return prefs.handsFree ? "handsFree" : true;
+      const { response, checkboxChecked } = await dialog.showMessageBox(win, {
         type: "question",
         message:
           key || !app
@@ -183,7 +183,7 @@ function registerPointAsk(deps: {
                 )
               : t("Let your voice provider read and control {app} while you talk?", { app }),
         detail:
-          standalone && supportsLocalSpeech && prefs.localSpeech
+          (standalone && supportsLocalSpeech && prefs.localSpeech
             ? t(
                 "{provider} receives your commands as text and can read and control apps, including seeing images of their windows. Audio stays on this Mac unless you turn off local transcription. You can forget this approval in Live control settings.",
                 { provider: names },
@@ -200,15 +200,28 @@ function registerPointAsk(deps: {
                   )
                 : t(
                     "It will receive your audio and window text, and may see images of the whole app window.",
-                  ),
+                  )) +
+          (key
+            ? "\n\n" +
+              t(
+                "Hands-free Live can switch apps, click and fill empty fields without asking. Nearby voices or misleading screens could trigger actions.",
+              )
+            : ""),
+        ...(key
+          ? {
+              checkboxLabel: t("Allow hands-free Live on this device"),
+              checkboxChecked: false,
+            }
+          : {}),
         buttons: [t("Cancel"), key ? t("Allow and start Live") : t("Start live control")],
         cancelId: 0,
         defaultId: 0,
         noLink: true,
       });
       if (response !== 1 || win.isDestroyed() || !win.isVisible() || panel() !== win) return false;
-      if (key) await updatePrefs("settings", { ...prefs, liveConsent: key });
-      return true;
+      const handsFree = !!key && checkboxChecked === true;
+      if (key) await updatePrefs("settings", { ...prefs, liveConsent: key, handsFree });
+      return handsFree ? "handsFree" : true;
     },
     locked: () => powerMonitor.getSystemIdleState(1) === "locked",
     enabled: () => prefs.shortcut,
@@ -260,6 +273,7 @@ function registerPointAsk(deps: {
       liveShortcut,
       localSpeech: supportsLocalSpeech ? !!prefs.localSpeech : undefined,
       liveRemembered: Boolean(prefs.liveConsent),
+      liveHandsFree: prefs.handsFree,
       registered: hotkey.active,
       setup: prefs.setup,
       ...(platform === "darwin"
@@ -316,7 +330,7 @@ function registerPointAsk(deps: {
   handleIpc("desktop.pointAskSettings.setup", async (event, action, accelerator) => {
     if (action === "forgetLive") {
       if (point.state()?.startLive) point.close("closed");
-      return updatePrefs("settings", { ...prefs, liveConsent: undefined });
+      return updatePrefs("settings", { ...prefs, liveConsent: undefined, handsFree: undefined });
     }
     if (action === "close") {
       closePointPermission();

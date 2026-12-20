@@ -53,7 +53,7 @@ type MessageHoverActionsProps = {
   /** Names whose message this is, when the chat names speakers. */
   speakerName?: string;
   onReply: (message: ThreadMessage) => void;
-  onMarkUnread: (message: ThreadMessage) => void;
+  onMarkUnread?: (message: ThreadMessage) => void;
   markedUnread?: boolean;
   pageTarget?: ArtifactTarget;
   skipImageTarget?: ArtifactTarget;
@@ -266,7 +266,7 @@ function MessageActions({
           >
             {moreOpen ? (
               <>
-                {canMarkMessageUnread(message) && !markedUnread ? (
+                {onMarkUnread && canMarkMessageUnread(message) && !markedUnread ? (
                   <DropdownMenuItem
                     onClick={() => {
                       setMoreOpen(false);

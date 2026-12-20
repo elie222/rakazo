@@ -12,7 +12,6 @@ import {
   SandboxUnavailableError,
   SandboxUnresponsiveError,
   WorkspaceSaveFailedError,
-  WorkspaceTooLargeError,
 } from "@rakazo/adapter-kit";
 import {
   desktopWorkCommand,
@@ -638,6 +637,29 @@ describe("BoatSandboxProvider", () => {
     }
   });
 
+  it("recovers an incomplete create response without allocating a second sandbox", async () => {
+    const api = new FakeBoatApi();
+    api.incompleteCreateResponses = 1;
+    const provider = new BoatSandboxProvider({ apiKey: "test-key" }, api);
+    const request = { botId: "bot-a", homePath: "/unused" };
+    const first = await provider.provision(request, context);
+    expect(api.creates).toHaveLength(1);
+    expect(api.files(first.id)).toBeDefined();
+    const next = await provider.provision(request, context);
+    expect(next.id).not.toBe(first.id);
+  });
+
+  it("reports a provider outage after one incomplete create replay", async () => {
+    const api = new FakeBoatApi();
+    api.incompleteCreateResponses = 2;
+    const provider = new BoatSandboxProvider({ apiKey: "test-key" }, api);
+    await expect(
+      provider.provision({ botId: "bot-a", homePath: "/unused" }, context),
+    ).rejects.toBeInstanceOf(SandboxUnresponsiveError);
+    expect(api.incompleteCreateResponses).toBe(0);
+    expect(api.creates).toHaveLength(1);
+  });
+
   it("creates no-env sandboxes and implements execution and file operations", async () => {
     const api = new FakeBoatApi();
     const create = vi.spyOn(api, "create");
@@ -653,6 +675,7 @@ describe("BoatSandboxProvider", () => {
     });
     expect(create).toHaveBeenCalledWith(
       {
+        idempotencyKey: expect.any(String),
         createSandboxRequest: {
           ttlSeconds: 7200,
           noEnv: true,
@@ -1138,6 +1161,31 @@ describe("BoatSandboxProvider", () => {
       SandboxDiskTooLargeError,
     );
     expect(resume).toHaveBeenCalledOnce();
+  });
+
+  it("replays an idempotent file write after an HTTP/2 GOAWAY but never a command", async () => {
+    const write = vi.spyOn(FakeBoatApi.prototype, "writeFile");
+    const command = vi.spyOn(FakeBoatApi.prototype, "command");
+    const { provider, computer } = await boat();
+    await provider.prepare(computer, context);
+    const closed = new FetchError(
+      new TypeError("fetch failed", {
+        cause: Object.assign(new Error("GOAWAY"), { code: "UND_ERR_INFO" }),
+      }),
+      "request failed",
+    );
+    write.mockClear().mockRejectedValueOnce(closed);
+    await provider.writeFile(
+      computer,
+      { path: "hello.txt", content: Buffer.from("hello") },
+      context,
+    );
+    expect(write).toHaveBeenCalledTimes(2);
+    command.mockClear().mockRejectedValueOnce(closed);
+    await expect(
+      drain(provider.execute(computer, { argv: ["echo", "once"] }, context)),
+    ).rejects.toBeInstanceOf(SandboxUnresponsiveError);
+    expect(command).toHaveBeenCalledOnce();
   });
 
   it("retries a request that never reached Boat once, whatever the call", async () => {
@@ -1651,6 +1699,83 @@ describe("BoatSandboxProvider", () => {
   );
 
   describe("wait diagnostics", () => {
+    it("shares an active snapshot's wait budget across a stop and a new worker's reconnect", async () => {
+      const api = new FakeBoatApi();
+      const read = api.get.bind(api);
+      const stop = vi.spyOn(api, "stop");
+      const resume = vi.spyOn(api, "resume");
+      const update = vi.spyOn(api, "update");
+      const started = Date.now();
+      const attempt = new Date(started - 295_000);
+      const get = vi.spyOn(api, "get").mockImplementation(async (request) => {
+        const response = await read(request);
+        Object.assign(response.sandbox, {
+          state: "ready",
+          lastSnapshotStatus: "in_progress",
+          lastSnapshotAttemptAt: attempt,
+          stop: { id: "stop-1", status: "pending", requestedAt: attempt },
+        });
+        return response;
+      });
+      const provider = new BoatSandboxProvider({ apiKey: "test-key" }, api);
+      const computer = await provider.provision({ botId: "bot-a", homePath: "/unused" }, context);
+      await expect(provider.stop(computer, context)).rejects.toMatchObject({
+        name: "SandboxSnapshotPendingError",
+      });
+      expect(get.mock.calls.length).toBeLessThan(10);
+      expect(stop).not.toHaveBeenCalled();
+      const worker = new BoatSandboxProvider({ apiKey: "test-key" }, api);
+      const retry = Date.now();
+      await expect(reconnect(worker, computer)).rejects.toMatchObject({
+        name: "SandboxSnapshotPendingError",
+      });
+      expect(Date.now()).toBe(retry);
+      expect(resume).not.toHaveBeenCalled();
+      expect(api.creates).toHaveLength(1);
+      await worker.keepAlive(computer);
+      vi.setSystemTime(Date.now() + 30_000);
+      await expect(worker.stop(computer, context)).rejects.toMatchObject({
+        name: "SandboxSnapshotPendingError",
+      });
+      expect(update).toHaveBeenCalledOnce();
+      get.mockImplementation(read);
+      vi.setSystemTime(Date.now() + 31_000);
+      expect(await worker.isStopped(computer, context)).toBe(true);
+      await expect(reconnect(worker, computer)).resolves.toMatchObject({ id: computer.id });
+      expect(resume).toHaveBeenCalledOnce();
+    });
+
+    it("keeps the pending snapshot safe and reports a refused auto-stop deadline", async () => {
+      const api = new FakeBoatApi();
+      const read = api.get.bind(api);
+      vi.spyOn(api, "get").mockImplementation(async (request) => {
+        const response = await read(request);
+        Object.assign(response.sandbox, {
+          state: "running",
+          lastSnapshotStatus: "in_progress",
+          lastSnapshotAttemptAt: new Date(Date.now() - 360_000),
+          stop: { id: "stop-1", status: "pending" },
+        });
+        return response;
+      });
+      vi.spyOn(api, "update").mockRejectedValue(boatError(409, "busy", "stop pending"));
+      const stop = vi.spyOn(api, "stop");
+      const provider = new BoatSandboxProvider({ apiKey: "test-key" }, api);
+      const computer = await provider.provision({ botId: "bot-a", homePath: "/unused" }, context);
+      const sink = createTestSink();
+      installLogger(createLogger({ service: "test", sinks: [sink] }));
+      await expect(provider.stop(computer, context)).rejects.toMatchObject({
+        name: "SandboxSnapshotPendingError",
+      });
+      expect(stop).not.toHaveBeenCalled();
+      expect(sink.events).toContainEqual(
+        expect.objectContaining({
+          message: "sandbox.stop_deadline_failed",
+          level: "error",
+        }),
+      );
+    });
+
     it("reports a stuck start once with safe provider state and keeps the same failure", async () => {
       const api = new FakeBoatApi();
       const read = api.get.bind(api);
@@ -1702,7 +1827,7 @@ describe("BoatSandboxProvider", () => {
         hydrated: false,
         lastSnapshotStatus: "in_progress",
         stopStatus: "pending",
-        error: { name: "SandboxUnavailableError" },
+        error: { name: "SandboxSnapshotPendingError" },
       });
       expect(events[1]?.durationMs).toBeGreaterThanOrEqual(5 * 60_000);
       expect(events[1]).toMatchObject({
@@ -1836,7 +1961,21 @@ describe("BoatSandboxProvider", () => {
       await provider.writeFile(computer, file("unsaved.txt"), context);
       api.damage(computer.id);
 
+      const sink = createTestSink();
+      installLogger(createLogger({ service: "test", sinks: [sink] }));
       await provider.stop(computer, context, { discardUnsaved: true });
+      expect(
+        sink.events.filter(
+          (event) => event.message === "sandbox.wait" && event.outcome === "completed",
+        ),
+      ).toEqual([
+        expect.objectContaining({
+          operation: "stop",
+          stopForced: true,
+          lastSnapshotStatus: "failed",
+          snapshotCompletedAt: expect.any(String),
+        }),
+      ]);
 
       expect(stop).toHaveBeenLastCalledWith(
         { sandboxId: computer.id, stopRequest: { force: true } },
@@ -1850,7 +1989,21 @@ describe("BoatSandboxProvider", () => {
       const stop = vi.spyOn(FakeBoatApi.prototype, "stop");
       const { api, provider, computer } = await boat();
 
+      const sink = createTestSink();
+      installLogger(createLogger({ service: "test", sinks: [sink] }));
       await provider.stop(computer, context, { discardUnsaved: true });
+      expect(
+        sink.events.filter(
+          (event) => event.message === "sandbox.wait" && event.outcome === "completed",
+        ),
+      ).toEqual([
+        expect.objectContaining({
+          operation: "stop",
+          stopForced: false,
+          lastSnapshotStatus: "completed",
+          snapshotCompletedAt: expect.any(String),
+        }),
+      ]);
 
       expect(stop).toHaveBeenCalledExactlyOnceWith(
         { sandboxId: computer.id, stopRequest: { exact: true } },
@@ -2021,6 +2174,27 @@ describe("BoatSandboxProvider", () => {
 
       expect(ref).toMatchObject({ providerRef: computer.providerRef, fresh: false, started: true });
       expect(api.state(computer.id)).toBe("ready");
+    });
+
+    it("fences a verified older snapshot before resuming it as a restore base", async () => {
+      const { api, provider, computer } = await boat();
+      await provider.stop(computer, context);
+      const beginWorkspaceRestore = vi.fn(async () => {
+        expect(api.state(computer.id)).toBe("archived");
+      });
+      const ref = await provider.provision(
+        {
+          botId: computer.botId,
+          homePath: "/unused",
+          providerRef: computer.providerRef,
+          providerKind: "boat",
+          savedAt: new Date(Date.now() + 60000),
+          beginWorkspaceRestore,
+        },
+        context,
+      );
+      expect(beginWorkspaceRestore).toHaveBeenCalledOnce();
+      expect(ref).toMatchObject({ providerRef: computer.providerRef, fresh: false, started: true });
     });
 
     it("is gone when the caller saved after its last good snapshot", async () => {
@@ -2979,6 +3153,43 @@ describe("BoatSandboxProvider", () => {
     expect(archivesLeft(api, computer)).toEqual([]);
   });
 
+  it("shares spare capacity across batches when a file grows after listing", async () => {
+    const mib = 1024 ** 2;
+    const token = `1:${mib}:${"a".repeat(64)}`;
+    const run = FakeBoatApi.prototype.command;
+    vi.spyOn(FakeBoatApi.prototype, "command").mockImplementation(async function (
+      this: FakeBoatApi,
+      request,
+    ) {
+      const command = request.commandRequest.command;
+      if (!command.includes("archive=")) return run.call(this, request);
+      const index = command.match(/archive\.part\.(\d+)/)?.[1];
+      if (!index)
+        return {
+          ok: true,
+          type: "command.finished",
+          success: false,
+          exitCode: 87,
+          stdout: `RKZPARTS 1000000 ${token} ${token} END`,
+          stderr: "",
+          timedOut: false,
+        };
+      files.delete("/home/user/rakazo-home/0");
+      files.delete("/home/user/rakazo-home/1");
+      files.set(`/home/user/rakazo-home/${index}`, {
+        content: Buffer.alloc(index === "0" ? mib : 3 * mib),
+        executable: false,
+      });
+      return run.call(this, request);
+    });
+    const { api, provider, computer } = await boat();
+    const files = api.files(computer.id);
+    const read = (maxBytes: number) =>
+      readExport(provider.exportWorkspace(computer, context, { maxBytes, maxFiles: 2 }));
+    expect((await read(4 * mib)).map((file) => file.content.length)).toEqual([mib, 3 * mib]);
+    await expect(read(2 * mib)).rejects.toMatchObject({ limit: "bytes" });
+  });
+
   it("refuses a workspace over the save limits from its listing, before archiving it", async () => {
     const createDownloadUrl = vi.spyOn(FakeBoatApi.prototype, "createDownloadUrl");
     const { api, provider, computer } = await boat();
@@ -2993,10 +3204,10 @@ describe("BoatSandboxProvider", () => {
 
     await expect(
       readExport(provider.exportWorkspace(computer, context, { maxBytes: 29, maxFiles: 10 })),
-    ).rejects.toEqual(new WorkspaceTooLargeError("bytes"));
+    ).rejects.toMatchObject({ limit: "bytes", selected: { files: 3, bytes: 30 } });
     await expect(
       readExport(provider.exportWorkspace(computer, context, { maxBytes: 100, maxFiles: 2 })),
-    ).rejects.toEqual(new WorkspaceTooLargeError("files"));
+    ).rejects.toMatchObject({ limit: "files", selected: { files: 3, bytes: 30 } });
     expect(createDownloadUrl).not.toHaveBeenCalled();
     expect(fetchMock).not.toHaveBeenCalled();
     expect(archivesLeft(api, computer)).toEqual([]);

@@ -287,3 +287,10 @@ it("dismisses the active sheet when its chat closes", async () => {
     }),
   ).toEqual({ status: "unavailable" });
 });
+
+it("keeps a combining mark with its space when wrapping a review page", () => {
+  const detail = "a".repeat(360) + " \u0301" + "b".repeat(140);
+  const pages = reviewPages(detail);
+  expect(pages.join("")).toBe(detail);
+  expect(pages[1]).not.toMatch(/^\p{Mark}/u);
+});

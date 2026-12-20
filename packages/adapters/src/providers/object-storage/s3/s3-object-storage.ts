@@ -4,7 +4,7 @@ import type { Socket } from "node:net";
 import type { Duplex, Readable } from "node:stream";
 import { addAbortSignal } from "node:stream";
 import type * as S3Sdk from "@aws-sdk/client-s3";
-import type { ObjectStorage } from "@rakazo/adapter-kit";
+import type { ListedObject, ObjectStorage } from "@rakazo/adapter-kit";
 import { warnExpectedFailure } from "@rakazo/logging";
 import type { ObjectStorageConnection } from "../../../storage/object-storage-common.js";
 import {
@@ -192,7 +192,8 @@ export class S3ObjectStorage implements ObjectStorage {
     return `${this.config.prefix}${key}`;
   }
 
-  async put(key: string, body: AsyncIterable<Uint8Array>): Promise<void> {
+  async put(key: string, body: AsyncIterable<Uint8Array>, signal?: AbortSignal): Promise<void> {
+    signal?.throwIfAborted();
     const { sdk, client } = await this.connect();
     const Bucket = this.config.bucket;
     const Key = this.key(key);
@@ -201,20 +202,24 @@ export class S3ObjectStorage implements ObjectStorage {
     try {
       const first = await source.next();
       const second = first.done ? first : await source.next();
+      signal?.throwIfAborted();
       if (second.done) {
         const bytes = first.done ? Buffer.alloc(0) : first.value;
         await this.send(
           client.send(
             new sdk.PutObjectCommand({ Bucket, Key, Body: bytes, ContentLength: bytes.length }),
+            { abortSignal: signal },
           ),
         );
         return;
       }
+      // Finish opening the upload so even a cancelled caller can retire its upload ID.
       const { UploadId } = await this.send(
         client.send(new sdk.CreateMultipartUploadCommand({ Bucket, Key })),
       );
       if (!UploadId) throw new Error("Object storage did not start a multipart upload");
       const upload = async (bytes: Buffer, PartNumber: number) => {
+        signal?.throwIfAborted();
         const { ETag } = await this.send(
           client.send(
             new sdk.UploadPartCommand({
@@ -225,6 +230,7 @@ export class S3ObjectStorage implements ObjectStorage {
               Body: bytes,
               ContentLength: bytes.length,
             }),
+            { abortSignal: signal },
           ),
         );
         if (!ETag) throw new Error("Object storage did not acknowledge an upload part");
@@ -237,6 +243,8 @@ export class S3ObjectStorage implements ObjectStorage {
           source,
           upload,
         );
+        // Once completion starts, wait for its outcome so the caller can discard a late object.
+        signal?.throwIfAborted();
         await this.send(
           client.send(
             new sdk.CompleteMultipartUploadCommand({
@@ -253,6 +261,9 @@ export class S3ObjectStorage implements ObjectStorage {
           .catch(() => undefined);
         throw error;
       }
+    } catch (error) {
+      signal?.throwIfAborted();
+      throw error;
     } finally {
       await source.return?.(undefined);
     }
@@ -276,10 +287,7 @@ export class S3ObjectStorage implements ObjectStorage {
     }
   }
 
-  async *list(
-    prefix: string,
-    signal?: AbortSignal,
-  ): AsyncGenerator<{ key: string; lastModified: Date }> {
+  async *list(prefix: string, signal?: AbortSignal): AsyncGenerator<ListedObject> {
     const { sdk, client } = await this.connect();
     let ContinuationToken: string | undefined;
     do {
@@ -298,6 +306,7 @@ export class S3ObjectStorage implements ObjectStorage {
         if (!object.Key?.startsWith(this.config.prefix)) continue;
         yield {
           key: object.Key.slice(this.config.prefix.length),
+          size: object.Size,
           lastModified: object.LastModified ?? new Date(0),
         };
       }

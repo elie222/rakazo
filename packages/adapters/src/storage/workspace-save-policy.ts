@@ -157,6 +157,15 @@ export async function isTaggedCacheDirectory(directory: string): Promise<boolean
   }
 }
 
+// Portable files keep paths, content and executability. Without these options GNU tar
+// adds a timestamp-only PAX record (1 KiB) to nearly every file.
+export const workspaceTarOptions = [
+  "--format=pax",
+  "--mtime=@0",
+  "--pax-option=delete=atime,delete=ctime",
+  "--hard-dereference",
+] as const;
+
 /**
  * A shell command run from the home that walks the files a save keeps; append find actions such
  * as `-printf '%P\\0'`. Excluded directories are never descended into. Tagged cache directories

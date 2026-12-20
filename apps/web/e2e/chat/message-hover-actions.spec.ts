@@ -537,7 +537,9 @@ test("a reaction receipt refreshes live work and exposes Stop", async ({ page },
   await rail.getByRole("button", { name: "React" }).click();
   await page.getByRole("button", { name: "🎉", exact: true }).click();
   await expect(page.getByRole("button", { name: "Stop", exact: true })).toBeVisible();
-  await expect(page.getByRole("status").filter({ hasText: "Web searches" })).toContainText(/\d+s/);
+  await expect(page.getByRole("status").filter({ hasText: "Web searches" })).toHaveText(
+    "Web searches · 2",
+  );
   await captureScreenshot(page, testInfo, "reaction-run-working");
 });
 

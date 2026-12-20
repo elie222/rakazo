@@ -13,6 +13,7 @@ import {
   SandboxDiskTooLargeError,
   SandboxProviderAccountError,
   SandboxRateLimitError,
+  SandboxSnapshotPendingError,
   SandboxUnavailableError,
   SandboxUnresponsiveError,
   WorkspaceSaveFailedError,
@@ -1370,6 +1371,15 @@ describe("maximum active lifetime", () => {
     );
   });
 
+  it("defers an active provider snapshot without forcing a stop past the billing limit", async () => {
+    const harness = idleHarness({ billsWhileRunning: true, runningSince: longAgo });
+    harness.sandbox.stop.mockRejectedValueOnce(new SandboxSnapshotPendingError());
+    await sleepComputerIfIdle(harness.deps, harness.computer.id);
+    expect(harness.sandbox.stop).toHaveBeenCalledOnce();
+    expect(harness.computer.state).toBe("running");
+    expect(harness.jobs.enqueue).toHaveBeenCalledOnce();
+  });
+
   it("forces a refused stop past the limit", async () => {
     const harness = idleHarness({ billsWhileRunning: true, runningSince: longAgo });
     harness.sandbox.stop.mockRejectedValueOnce(
@@ -2040,15 +2050,48 @@ describe("background work launch and probe", () => {
     markers.clear();
   });
 
-  function probeBackgroundWork(markerId: string, setup = ""): Promise<number> {
-    const child = spawn(
-      "bash",
-      ["-c", `${setup}\n${BACKGROUND_WORK_PROBE}`, "rakazo-background-probe", markerId],
-      { stdio: "ignore", detached: true },
-    );
+  function probeBackgroundWork(
+    markerId: string,
+    setup = "",
+    probe = BACKGROUND_WORK_PROBE,
+  ): Promise<number> {
+    const child = spawn("bash", ["-c", `${setup}\n${probe}`, "rakazo-background-probe", markerId], {
+      stdio: "ignore",
+      detached: true,
+    });
     children.push(child);
     return processExit(child);
   }
+
+  it.skipIf(process.platform === "win32")(
+    "lets an idle computer sleep when only the clipboard helper holds a marker",
+    async () => {
+      const id = randomUUID();
+      const marker = `/tmp/rakazo-background-${id}-run-active`;
+      const proc = `/tmp/rakazo-proc-${id}`;
+      markers.add(marker);
+      markers.add(proc);
+      writeFileSync(marker, "");
+      const hold = (pid: number, executable: string) => {
+        mkdirSync(`${proc}/${pid}/fd`, { recursive: true });
+        symlinkSync(marker, `${proc}/${pid}/fd/9`);
+        symlinkSync(executable, `${proc}/${pid}/exe`);
+      };
+      const probe = BACKGROUND_WORK_PROBE.replaceAll("/proc", proc);
+      hold(3, "/usr/bin/xclip");
+      writeFileSync(`${proc}/3/status`, "PPid:\t2\n");
+      writeFileSync(`${proc}/3/wchan`, "do_poll");
+      expect(await probeBackgroundWork(id, "", probe)).toBe(0);
+      writeFileSync(`${proc}/3/status`, "PPid:\t1\n");
+      writeFileSync(`${proc}/3/wchan`, "pipe_read");
+      expect(await probeBackgroundWork(id, "", probe)).toBe(0);
+      writeFileSync(`${proc}/3/wchan`, "do_poll");
+      expect(await probeBackgroundWork(id, "", probe)).toBe(1);
+      expect(existsSync(marker)).toBe(true);
+      hold(2, "/usr/bin/sleep");
+      expect(await probeBackgroundWork(id, "", probe)).toBe(0);
+    },
+  );
 
   it.skipIf(process.platform === "win32")(
     "detects active work only for the literal launch marker id, including glob characters",
@@ -2463,7 +2506,7 @@ function idleHarness(
     },
     computer: {
       findFirst: vi.fn(async () => ({
-        state: "running",
+        ...computer,
         restorePending: false,
         screenGeneration: 0,
       })),
