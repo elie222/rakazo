@@ -1462,6 +1462,7 @@ msgid "Active: {name}"
 msgstr "Etkin: {name}"
 
 #: apps/mobile/components/inbox/inbox-header.tsx
+#: apps/mobile/components/thread/special-message-card.tsx
 #: apps/mobile/components/vault/vault-item-sheet.tsx
 #: apps/mobile/lib/inbox/use-inbox-header.ts
 #: apps/web/src/components/vault/VaultItemActivity.tsx
@@ -1955,6 +1956,7 @@ msgstr "Tüm gün"
 msgid "All files"
 msgstr "Tüm dosyalar"
 
+#: apps/mobile/app/(settings)/account.tsx
 #: apps/web/src/pages/settings/UsageSettingsPanel.tsx
 msgid "All models"
 msgstr "Tüm modeller"
@@ -4223,6 +4225,7 @@ msgid "Close page"
 msgstr "Sayfayı kapat"
 
 #: apps/web/src/pages/shell/bots/bot-panel.tsx
+#: apps/web/src/pages/shell/chat/helper-details.tsx
 #: apps/web/src/pages/shell/side-panel.tsx
 #: apps/web/src/pages/space/GroupPanel.tsx
 msgid "Close panel"
@@ -7216,6 +7219,10 @@ msgstr "Özel bağlayıcı"
 #: apps/web/src/components/vault/VaultItemEditor.tsx
 msgid "Custom header"
 msgstr "Özel başlık"
+
+#: packages/i18n/src/billing.ts
+msgid "Custom models use current names. Usage is grouped by model ID across servers."
+msgstr "Özel modeller güncel adları kullanır. Kullanım, sunucular genelinde model kimliğine göre gruplanır."
 
 #: apps/mobile/app/sign-in.tsx
 msgid "Custom server"
@@ -10444,6 +10451,7 @@ msgstr "Hafıza ayarları yükleniyor…"
 msgid "Loading model catalog…"
 msgstr "Model kataloğu yükleniyor…"
 
+#: apps/mobile/app/(settings)/account.tsx
 #: apps/web/src/pages/settings/UsageSettingsPanel.tsx
 msgid "Loading model name…"
 msgstr "Model adı yükleniyor…"
@@ -11157,6 +11165,7 @@ msgstr "Model kimliği"
 msgid "Model ID"
 msgstr "Model kimliği"
 
+#: apps/mobile/app/(settings)/account.tsx
 #: apps/web/src/pages/settings/UsageSettingsPanel.tsx
 msgid "Model name unavailable"
 msgstr "Model adı kullanılamıyor"
@@ -12856,6 +12865,7 @@ msgstr "Diğer uygulamalar"
 msgid "Other computers"
 msgstr "Diğer bilgisayarlar"
 
+#: apps/mobile/app/(settings)/model-connection.tsx
 #: apps/mobile/components/models/compatible-endpoint-form.tsx
 #: apps/web/src/components/models/FoundModelPicker.tsx
 #: apps/web/src/pages/model-settings/compatible-model-fields.tsx
@@ -18400,6 +18410,7 @@ msgstr "Birim"
 msgid "Unlink"
 msgstr "Bağlantıyı kaldır"
 
+#: apps/mobile/app/(settings)/account.tsx
 #: apps/web/src/pages/settings/UsageSettingsPanel.tsx
 msgid "Unlisted model"
 msgstr "Listede olmayan model"
@@ -18985,6 +18996,10 @@ msgstr "Video modeli"
 #: apps/web/src/pages/plugins/plugin-browse.tsx
 msgid "View all"
 msgstr "Tümünü gör"
+
+#: apps/web/src/pages/shell/chat/helper-details.tsx
+msgid "View files in chat"
+msgstr "Sohbetteki dosyaları görüntüle"
 
 #: apps/mobile/components/thread/products-block.tsx
 #: apps/web/src/pages/shell/chat/products-block.tsx
