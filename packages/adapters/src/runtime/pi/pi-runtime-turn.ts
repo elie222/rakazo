@@ -1,5 +1,5 @@
 import type { Agent, AgentTool, AgentToolResult } from "@earendil-works/pi-agent-core";
-import type { JsonValue, Message } from "@earendil-works/pi-ai";
+import type { Context, JsonValue, Message, TranscriptContext } from "@earendil-works/pi-ai";
 import { validateToolArguments } from "@earendil-works/pi-ai";
 import type { AgentSteeringMessage } from "@rakazo/adapter-kit";
 import { getLogger } from "@rakazo/logging";
@@ -8,6 +8,8 @@ import {
   terminatingReplyText,
   uncertainEffectResult,
 } from "../../approvals/approval-effect.js";
+import { directoryWithMessageOrigin } from "../../devices/tools/list-devices.prompt.js";
+import { LIST_DEVICES } from "../../devices/tools/list-devices.tool-definition.js";
 import {
   midTaskMessageFromPrompt,
   midTaskMessagePrompt,
@@ -18,11 +20,14 @@ import {
 } from "../../runs/turn/answered-on-resume.js";
 import { runToolCallIds } from "../../runs/turn/tool-call-ids.js";
 import {
+  directoryScriptChild,
   restoreTurnCheckpoint,
+  savedMessageFilter,
   unresolvedTurnCheckpointCalls,
-  withoutSavedToolEvidence,
+  withoutDirectoryInputs,
 } from "../../runs/turn/turn-checkpoint.js";
 import { neutralizeSpeakerLabels } from "../context/history-speakers.js";
+import { TOOL_RESULT_UNAVAILABLE } from "../context/tool-result-recovery.prompt.js";
 import { fallbackSystemPrompt, withInitialSteering } from "../runtime.prompt.js";
 import { sanitizeError } from "./pi-runtime-errors.js";
 import {
@@ -40,7 +45,42 @@ import type { PiSessionHandle, PiSessionRecorder } from "./pi-session.js";
 import { savedScriptFailure } from "./tools/code-mode/code-mode.tool-definition.js";
 import type { ToolHost } from "./tools/pi-runtime-tools.js";
 import { agentToolDefinitions } from "./tools/pi-runtime-tools.js";
+import { ToolUnavailableError } from "./tools/pi-runtime-use-tool.js";
 import { omitRunContent } from "./usage/pi-telemetry.js";
+
+// Add the fact only to the provider copy, after budgeting, recovery and checkpoint selection.
+function projectMessageOrigin(
+  { toolCallId, devices }: NonNullable<ToolHost["directDirectory"]>,
+  sourceDeviceId: string,
+) {
+  const text = directoryWithMessageOrigin(devices, sourceDeviceId);
+  if (!text) return;
+  const original = JSON.stringify({ devices });
+  return (context: Context): Context => ({
+    ...context,
+    messages: context.messages.map((message) => {
+      if (message.role !== "toolResult" || message.toolCallId !== toolCallId || message.isError)
+        return message;
+      const [first, ...rest] = message.content;
+      if (first?.type !== "text" || first.text !== original) return message;
+      return { ...message, content: [{ ...first, text }, ...rest] };
+    }),
+  });
+}
+
+function withoutDirectory<T extends Context>(ctx: T, ids: Set<string>): T {
+  const messages = ctx.messages.map(
+    (message): Message =>
+      message.role === "toolResult" && ids.has(message.toolCallId)
+        ? {
+            ...message,
+            content: [{ type: "text", text: TOOL_RESULT_UNAVAILABLE }],
+            details: undefined,
+          }
+        : message,
+  );
+  return { ...ctx, messages };
+}
 
 export async function preparePiTurn(
   host: ToolHost,
@@ -120,7 +160,8 @@ export async function preparePiTurn(
   // callers without an authenticated context simply skip optional recording.
   if (sessionRecorder && context?.userId && !omitRunContent(request)) {
     try {
-      piSession = await sessionRecorder.start({
+      const savedMessage = savedMessageFilter();
+      const session = await sessionRecorder.start({
         runId: request.runId,
         threadId: request.threadId,
         botId: request.botId,
@@ -134,8 +175,9 @@ export async function preparePiTurn(
           host.activeModel.config.thinkingLevel,
         ),
         systemPrompt,
-        initialMessages: history.map(withoutSavedToolEvidence),
+        initialMessages: history.map(savedMessage).map(withoutDirectoryInputs),
       });
+      piSession = { appendMessage: (message) => session.appendMessage(savedMessage(message)) };
     } catch (error) {
       getLogger().warn("Pi session recording could not start", {
         runId: request.runId,
@@ -146,6 +188,48 @@ export async function preparePiTurn(
 
   const toolCallIds = runToolCallIds(history as Message[], host.providerToolCallIds);
   let restoringCalls = false;
+  if (request.canReplayDeviceDirectory || request.claimSteering)
+    host.directoryResultIds = new Set();
+
+  // The audience can change on steering or between two attempts at one model step.
+  async function beforeRequest(ctx: TranscriptContext) {
+    const ids = host.directoryResultIds;
+    if (!ids?.size) return { context: ctx };
+    const access = await request.canReplayDeviceDirectory?.();
+    if (access) {
+      const directory = host.directDirectory;
+      const markOrigin =
+        access !== true &&
+        directory &&
+        request.sourceMessageId &&
+        !restored &&
+        !seenSteeringIds.length
+          ? projectMessageOrigin(directory, access.sourceDeviceId)
+          : undefined;
+      const project = (context: Context) => {
+        const prepared = markOrigin?.(context) ?? context;
+        const redacted = withoutDirectory(context, ids);
+        return {
+          context: prepared,
+          redacted,
+          async afterReservation() {
+            const current = await request.canReplayDeviceDirectory?.();
+            if (!current) return redacted;
+            // A reservation can outlive the original login or the last user message.
+            if (
+              current === true ||
+              access === true ||
+              current.sourceDeviceId !== access.sourceDeviceId
+            )
+              return context;
+            return prepared;
+          },
+        };
+      };
+      return { context: ctx, recheckOnRetry: true, project };
+    }
+    return { context: withoutDirectory(ctx, ids) };
+  }
 
   async function claimSteering() {
     if (!request.claimSteering) return;
@@ -253,7 +337,7 @@ export async function preparePiTurn(
       });
       for (const message of messages) {
         agent.state.messages.push(message);
-        await piSession?.appendMessage(withoutSavedToolEvidence(message));
+        await piSession?.appendMessage(message);
       }
       output.recordReplayedCall();
       output.expectFinalReply();
@@ -296,6 +380,7 @@ export async function preparePiTurn(
       }
     }
     restoringCalls = true;
+    const directoryOffered = toolDefs.some((tool) => tool.name === LIST_DEVICES && !tool.route);
     for (const message of [...history]) {
       if (message.role !== "assistant") continue;
       for (const call of message.content) {
@@ -305,6 +390,7 @@ export async function preparePiTurn(
         const interaction = call.id === restored.pendingToolCallId && isAnsweredOnResumeCall(call);
         if (interaction) resumedAnsweredInteraction = true;
         let result: AgentToolResult<JsonValue | undefined>;
+        let directoryResult = directoryScriptChild(call);
         try {
           signal.throwIfAborted();
           // Already answered: do not validate or run it again. A use_tool wrapper may
@@ -325,6 +411,7 @@ export async function preparePiTurn(
           }
         } catch (error) {
           signal.throwIfAborted();
+          if (error instanceof ToolUnavailableError) directoryResult = false;
           result = {
             content: [
               {
@@ -336,18 +423,21 @@ export async function preparePiTurn(
             isError: true,
           };
         }
+        const omitResult = directoryResult && !directoryOffered;
+        // A resumed child can echo its approved input even on failure.
+        if (directoryResult && !omitResult) host.directoryResultIds?.add(call.id);
         agent.state.messages.push({
           role: "toolResult",
           toolCallId: call.id,
           toolName: call.name,
-          content: result.content,
-          details: result.details,
+          content: omitResult ? [{ type: "text", text: TOOL_RESULT_UNAVAILABLE }] : result.content,
+          details: omitResult ? undefined : result.details,
           isError: result.isError ?? false,
           timestamp: Date.now(),
         });
         unresolved.delete(call);
         output.recordReplayedCall();
-        await piSession?.appendMessage(withoutSavedToolEvidence(agent.state.messages.at(-1)!));
+        await piSession?.appendMessage(agent.state.messages.at(-1)!);
         if (host.pausePending || isTerminatingReplyResult(result)) {
           if (!host.pausePending) {
             // Replay must not run more calls or another model turn after the
@@ -365,6 +455,9 @@ export async function preparePiTurn(
       representedHistoryIds.add(id);
 
     if (host.pausePending || replayTerminated) return;
+    // A repeated pause must checkpoint the approved input again. Only project it away once
+    // execution has settled and before the model sees the restored calls.
+    agent.state.messages = agent.state.messages.map(withoutDirectoryInputs);
     const addedHistory = withoutSteeringMessages(request.history, initialSteering).filter(
       (message) => message.id && !representedHistoryIds.has(message.id),
     );
@@ -439,6 +532,7 @@ export async function preparePiTurn(
   }
   return {
     start,
+    beforeRequest: host.directoryResultIds ? beforeRequest : undefined,
     toolsByAgentName,
     claimSteering,
     get currentPrompt() {

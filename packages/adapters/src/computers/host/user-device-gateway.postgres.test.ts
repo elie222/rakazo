@@ -1,12 +1,13 @@
 import { EventEmitter } from "node:events";
 import type { PrismaClient } from "@rakazo/db";
 import { asSystem, createDb, installSecurityEventStore } from "@rakazo/db";
-import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
+import { afterAll, beforeAll, describe, expect, it, onTestFinished, vi } from "vitest";
 import type { UserDeviceSocket } from "./user-device-gateway.js";
 import {
   createUserDeviceToken,
   hashUserDeviceToken,
   UserDeviceHub,
+  UserDeviceOfflineError,
   UserDevices,
   userDeviceForwardSecret,
 } from "./user-device-gateway.js";
@@ -127,36 +128,78 @@ describePostgres("user devices (PostgreSQL)", () => {
     await expect(hub.authenticate(`Bearer ${token}`)).resolves.toBeNull();
   });
 
-  it("keeps the earliest-paired connected computer as the default across reconnects", async () => {
-    const hub = new UserDeviceHub({ prisma: raw, address: "http://127.0.0.1:1" });
-    hubs.push(hub);
-    const pair = (name: string, createdAt: Date) =>
+  async function connectTwoComputers() {
+    const session = await prisma.session.create({
+      data: {
+        id: createUserDeviceToken(),
+        token: createUserDeviceToken(),
+        userId,
+        expiresAt: new Date(Date.now() + 60_000),
+      },
+    });
+    const pair = (name: string, createdAt: Date, sessionId: string | null) =>
       prisma.userDevice.create({
         data: {
           userId,
+          sessionId,
           name,
           platform: "linux",
           tokenHash: hashUserDeviceToken(createUserDeviceToken()),
           createdAt,
         },
       });
-    const laptop = await pair("Laptop", new Date(Date.now() - 2000));
-    const desk = await pair("Desk PC", new Date(Date.now() - 1000));
+    // A saved desktop can reconnect before it ties its legacy pairing to the current sign-in.
+    const laptop = await pair("Laptop", new Date(Date.now() - 2000), null);
+    const desk = await pair("Desk PC", new Date(Date.now() - 1000), session.id);
+    const hub = new UserDeviceHub({
+      prisma: raw,
+      address: "http://127.0.0.1:1",
+      // Keep the hub from refreshing the deliberately stale row during the test.
+      pingIntervalMs: 60_000,
+    });
+    onTestFinished(async () => {
+      await hub.close();
+      await prisma.userDevice.deleteMany({ where: { id: { in: [laptop.id, desk.id] } } });
+      await prisma.session.delete({ where: { id: session.id } });
+    });
     const gateway = new UserDevices({ prisma: raw, forwardSecret: "k", hub });
+    const deskSocket = new Socket();
     await hub.attach(laptop, new Socket());
-    await hub.attach(desk, new Socket());
+    await hub.attach(desk, deskSocket);
+    const expireLaptop = () =>
+      prisma.userDeviceConnection.update({
+        where: { deviceId: laptop.id },
+        data: { heartbeatAt: new Date(Date.now() - 10 * 60_000) },
+      });
+    return { hub, gateway, laptop, desk, deskSocket, expireLaptop };
+  }
+
+  it("keeps the earliest-paired connected computer as the default across reconnects", async () => {
+    const { hub, gateway, laptop, desk, expireLaptop } = await connectTwoComputers();
     for (const reconnecting of [desk, laptop, desk]) {
       await hub.attach(reconnecting, new Socket());
       await expect(gateway.connected(userId)).resolves.toMatchObject({ deviceId: laptop.id });
     }
-    await prisma.userDeviceConnection.update({
-      where: { deviceId: laptop.id },
-      data: { heartbeatAt: new Date(Date.now() - 10 * 60_000) },
-    });
+    await expireLaptop();
     await expect(gateway.connected(userId)).resolves.toMatchObject({ deviceId: desk.id });
     await hub.attach(laptop, new Socket());
     await expect(gateway.connected(userId)).resolves.toMatchObject({ deviceId: laptop.id });
-    await prisma.userDevice.deleteMany({ where: { id: { in: [laptop.id, desk.id] } } });
+  });
+
+  it("does not reroute a request for a computer with a stale heartbeat to the default", async () => {
+    const { gateway, laptop, desk, deskSocket, expireLaptop } = await connectTwoComputers();
+    await expireLaptop();
+    await expect(gateway.connected(userId)).resolves.toMatchObject({ deviceId: desk.id });
+    const request = gateway.request(
+      userId,
+      { method: "environment", botId: "fixture" },
+      new AbortController().signal,
+      laptop.id,
+    );
+    await expect(request[Symbol.asyncIterator]().next()).rejects.toBeInstanceOf(
+      UserDeviceOfflineError,
+    );
+    expect(deskSocket.sent).toEqual([]);
   });
 
   it("keeps mobile rows out of the legacy computer gateway", async () => {

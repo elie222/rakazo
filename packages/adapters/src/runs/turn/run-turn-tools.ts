@@ -50,14 +50,15 @@ function showToolStep(ctx: RunContext, event: RuntimeEvent<"tool">) {
   const stepNames = connectorStepNames(ctx.tools.connector.get(event.name), event.args);
   const callSteps = stepNames.length > 0 ? stepNames : [event.name];
   reply.pendingToolNames.push(...callSteps);
-  // A call that shows as its own step keeps what it was called with, for later turns to replay.
   const ownStep = callSteps.length === 1 && callSteps[0] === event.name;
   const early = reply.earlyCompletions?.get(event.executionId);
   reply.earlyCompletions?.delete(event.executionId);
   if (ownStep) {
-    reply.toolStepCalls.set(event.executionId, {
-      arguments: keptToolArguments(event.args, ctx.secrets),
-    });
+    // Keep a call even when its payload is private. A missing call disables replay of the whole reply.
+    reply.toolStepCalls.set(
+      event.executionId,
+      event.omitFromHistory ? {} : { arguments: keptToolArguments(event.args, ctx.secrets) },
+    );
     if (early) keepToolStepResult(reply, early, ctx.secrets);
   }
   reply.toolCalls.push(

@@ -408,6 +408,22 @@ describe("user device gateway in the holding process", () => {
     }
   });
 
+  it("marks the default from the connections the list saw even if a heartbeat arrives", async () => {
+    const { hub, devices, deviceRows, connections } = setup();
+    const next = { ...device, id: "device-2", name: "Desk PC" };
+    deviceRows.set(next.id, { ...deviceRows.get(device.id)!, ...next, createdAt: new Date(1) });
+    await hub.attach(device, new FakeSocket());
+    await hub.attach(next, new FakeSocket());
+    const first = connections.get(device.id)!;
+    first.heartbeatAt = new Date(0);
+
+    const listing = devices.list(device.userId);
+    first.heartbeatAt = new Date();
+    expect((await listing).filter((row) => row.bound)).toMatchObject([
+      { deviceId: next.id, connected: true },
+    ]);
+  });
+
   it("falls back to the next computer while the default is offline and returns to it", async () => {
     const { hub, devices, deviceRows, connections } = setup();
     const next = { ...device, id: "device-2", name: "Desk PC" };

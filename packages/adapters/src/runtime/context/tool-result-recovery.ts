@@ -48,7 +48,7 @@ export function shortenToolResultPage(source: string, size: number): string | un
 
 /** One store per runtime invocation, shared by neither other agents nor resumed attempts. */
 export class ToolResultRecovery {
-  private readonly results = new Map<string, string>();
+  private readonly results = new Map<string, { callId: string; text: string }>();
   private readonly ids = new Map<string, string>();
   private readonly candidates = new Set<string>();
   private bytes = 0;
@@ -69,7 +69,7 @@ export class ToolResultRecovery {
     const safeBytes = Buffer.byteLength(safe, "utf8");
     if (safeBytes > RESULT_MAX_BYTES || this.bytes + safeBytes > ATTEMPT_MAX_BYTES) return;
     const id = randomBytes(9).toString("base64url");
-    this.results.set(id, safe);
+    this.results.set(id, { callId, text: safe });
     this.ids.set(callId, id);
     this.bytes += Math.max(bytes, safeBytes);
   }
@@ -81,8 +81,12 @@ export class ToolResultRecovery {
     return id === undefined ? undefined : toolResultRecoveryNotice(id);
   };
 
+  sourceCallId(id: unknown) {
+    return typeof id === "string" ? this.results.get(id)?.callId : undefined;
+  }
+
   read({ id, offset = 0 }: Record<string, unknown>): string {
-    const text = typeof id === "string" ? this.results.get(id) : undefined;
+    const text = typeof id === "string" ? this.results.get(id)?.text : undefined;
     if (text === undefined) return JSON.stringify({ error: TOOL_RESULT_UNAVAILABLE });
     if (
       typeof offset !== "number" ||

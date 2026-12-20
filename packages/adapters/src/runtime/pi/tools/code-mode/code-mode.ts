@@ -7,7 +7,9 @@ import type { AgentTool, AgentToolResult } from "@earendil-works/pi-agent-core";
 import type { JsonValue } from "@earendil-works/pi-ai";
 import { anySignal, deadlineSignal, isRecord, redactSecrets } from "@rakazo/core";
 import { z } from "zod";
+import { LIST_DEVICES } from "../../../../devices/tools/list-devices.tool-definition.js";
 import { toolResultError } from "../../../../runs/turn/tool-result-error.js";
+import type { ScriptExecution } from "../../pi-runtime-checkpoint.js";
 import { clipToolResultText } from "../../pi-runtime-limits.js";
 import type { ToolHost } from "../pi-runtime-tools.js";
 import { codeModeErrors, routineCodeModeTool } from "./code-mode.tool-definition.js";
@@ -31,8 +33,19 @@ export function codeModeRuntime(botId: string) {
   return path;
 }
 
-function result(text: string): AgentToolResult<unknown> {
-  return { content: [{ type: "text", text: clipToolResultText(text) }], details: undefined };
+export function scriptReadDirectory(script: ScriptExecution | undefined) {
+  return script?.completed.some((call) => call.name === LIST_DEVICES) ?? false;
+}
+
+export function codeModeResult(
+  text: string,
+  script: ScriptExecution,
+): AgentToolResult<JsonValue | undefined> {
+  // The outer call does not identify the tools a script read. Its output can include their data.
+  return {
+    content: [{ type: "text", text: clipToolResultText(text) }],
+    details: scriptReadDirectory(script) ? { containsDeviceDirectory: true } : undefined,
+  };
 }
 
 export function codeModeAgentTool(
@@ -118,8 +131,9 @@ export function codeModeAgentTool(
           pending = "";
           if ("error" in data)
             return {
-              ...result(
+              ...codeModeResult(
                 codeModeErrors.scriptFailed(redactSecrets(data.error, host.request.secrets ?? [])),
+                script,
               ),
               isError: true,
             };
@@ -132,7 +146,7 @@ export function codeModeAgentTool(
               clipToolResultText(text) === text
             )
               host.request.routineScript?.save(code);
-            return result(text);
+            return codeModeResult(text, script);
           }
           if (++count > 32) throw new Error(codeModeErrors.toolLimit);
           if (["ask_user", "request_takeover", "request_secret"].includes(data.call.name))
@@ -144,7 +158,14 @@ export function codeModeAgentTool(
             name: data.call.name,
             arguments: data.call.arguments as Record<string, JsonValue>,
           };
-          const response = await useTool.execute(id, data.call, deadline, update);
+          let response: AgentToolResult<unknown>;
+          try {
+            response = await useTool.execute(id, data.call, deadline, update);
+          } catch (error) {
+            // Validation errors echo the arguments. Pi stores thrown errors without tool details.
+            if (deadline.aborted || host.pausePending || !scriptReadDirectory(script)) throw error;
+            throw new Error(codeModeErrors.stopped);
+          }
           if (
             host.pausePending ||
             response.terminate ||

@@ -1,6 +1,7 @@
 import type { Deferred } from "@rakazo/core/test-async";
 import { deferred } from "@rakazo/core/test-async";
 
+vi.mock("expo/fetch", () => ({ fetch: vi.fn() }));
 vi.mock("../settings/ai-consent", () => ({
   promptAiConsent: vi.fn(),
   promptPageRevisionConsent: vi.fn(),
@@ -59,6 +60,34 @@ describe("mobile API requests", () => {
     vi.mocked(SecureStore.deleteItemAsync).mockReset();
     vi.mocked(resumeLiveNotifications).mockClear();
     await restoreSessionToken("");
+  });
+
+  it("keeps the paired phone out of consent and the ordinary request transport", async () => {
+    const apiBase = "https://app.example.test";
+    setCachedApiBase(apiBase);
+    const requestContext = { apiBase, headers: { authorization: "Bearer example" } };
+    const plain = vi.fn(async (_url: unknown, _init?: RequestInit) =>
+      jsonResponse({ json: { scope: "account-space", version: "test", recipients: [] } }),
+    );
+    vi.stubGlobal("fetch", plain);
+    const token = "a".repeat(64);
+    const body = { botId: "bot", text: "Hello", clientNonce: "nonce", expectedThreadId: "chat" };
+    const phoneOrigin = vi.fn(() => token);
+    const receipt = { seq: 3, taskId: "task", runId: "run" };
+    const send = vi.mocked((await import("expo/fetch")).fetch);
+    send.mockResolvedValueOnce(jsonResponse({ json: receipt }) as Awaited<ReturnType<typeof send>>);
+    expect(await rpc("threads/send", body, { requestContext, phoneOrigin })).toEqual(receipt);
+    expect(plain).toHaveBeenCalledOnce();
+    expect(plain.mock.calls[0]?.[0]).toBe(`${apiBase}/rpc/aiConsent/status`);
+    expect(JSON.stringify([plain.mock.calls, requestContext, body])).not.toContain(token);
+    expect(send).toHaveBeenCalledExactlyOnceWith(
+      `${apiBase}/rpc/threads/send`,
+      expect.objectContaining({
+        credentials: "omit",
+        redirect: "error",
+        body: JSON.stringify({ json: { ...body, deviceToken: token } }),
+      }),
+    );
   });
 
   it("rejects an expired account session without sending the selected Space", async () => {

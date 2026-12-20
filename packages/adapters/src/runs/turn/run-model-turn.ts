@@ -8,6 +8,7 @@ import {
 } from "@rakazo/core";
 import { isDatabaseUnavailable, recordUsage } from "@rakazo/db";
 import { bestEffort, getLogger } from "@rakazo/logging";
+import { canReplayDeviceDirectory } from "../../devices/tools/list-devices.js";
 import { buildAgentMemoryPrompt } from "../../memory/memory-context.prompt.js";
 import { prepareRoutineScript } from "../../routines/routine-script.js";
 import { isStrategicInitiativeRun } from "../../routines/strategic-initiative.js";
@@ -413,6 +414,7 @@ function modelTurnRequest(
       );
       return audited;
     },
+    canReplayDeviceDirectory: () => canReplayDeviceDirectory(ctx),
     claimSteering: async (seenIds) => {
       const messages = await claimRunSteering(
         deps,

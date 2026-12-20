@@ -249,6 +249,10 @@ export function subscribePhoneCredential(listener: () => void): () => void {
   };
 }
 
+export function phoneCredentialId(): string | null {
+  return credential()?.deviceId ?? null;
+}
+
 export function phoneCredentialToken(): string | null {
   return credential()?.token ?? null;
 }

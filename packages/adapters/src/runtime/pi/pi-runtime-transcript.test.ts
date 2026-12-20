@@ -441,6 +441,32 @@ describe("stored turn safety", () => {
     expect(kept).not.toContain('"abc"');
   });
 
+  it("keeps a bridged directory call paired with its result without replaying device data", () => {
+    const raw = turn("use_tool", "paired-a Fixture Laptop").replace(
+      '{"token":"abc"}',
+      '{"name":"list_devices","arguments":{}}',
+    );
+    const transcript = keptTurnTranscript(raw, []);
+    expect(transcript).toBeDefined();
+    expect(transcript).not.toContain("paired-a");
+    const replay = toHistory(
+      [
+        { id: "ask", role: "user", content: "Check it." },
+        { id: "reply", role: "assistant", content: "Done.", transcript },
+      ],
+      "",
+      undefined,
+      new Set(["use_tool"]),
+      new Set(["list_devices"]),
+    );
+    expect(replay[2]).toMatchObject({
+      role: "toolResult",
+      toolCallId: "call",
+      toolName: "use_tool",
+    });
+    expect(JSON.stringify(replay)).not.toContain("Fixture Laptop");
+  });
+
   it("drops reasoning that had to be cleaned, since its signature no longer matches", () => {
     const thought = turn("fetch_page", "Page text").replace(
       '"content":[{"type":"text","text":"Done."}]',

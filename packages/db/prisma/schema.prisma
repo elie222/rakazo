@@ -1680,6 +1680,10 @@ model Message {
   clientNonce      String?
   nativeCalendarSessionId String?
   nativeCalendarDeviceDigest String?
+  /// Private evidence for the original user message. Never load it in ordinary message reads.
+  sourceDeviceId   String?   @ignore
+  /// A pairing can survive a login replacement. The original message cannot follow it.
+  sourceDeviceSessionId String? @ignore
   searchTokens     Int[]
   /// A bot reply's tool calls as sent and returned (JSON, see ToolHistorySchema), encrypted like
   /// the blocks. Only the bot's runs read it: message reads leave it out unless they select it.

@@ -52,6 +52,7 @@ import {
 } from "../../approvals/auto-review.js";
 import { pagePaymentPrecheck, paysWithWallet } from "../../billing/spending-gate.js";
 import { resumeDeviceInvocation } from "../../devices/execution/device-invocations.js";
+import * as devices from "../../devices/tools/list-devices.tool-definition.js";
 import { PHONE_APP_USAGE_TOOL } from "../../devices/tools/phone-app-usage.tool-definition.js";
 import { reportBotMessageWait } from "../../messaging/bot-messages.js";
 import { findConnectedModelCredential } from "../../models/model-selection.js";
@@ -567,7 +568,7 @@ export async function gateToolCall(
     siteGate !== "new" &&
     nextApprovedTool !== name &&
     !approvedEffectKey;
-  const applied = transient
+  let applied = transient
     ? undefined
     : await recordEffect(
         deps,
@@ -596,6 +597,8 @@ export async function gateToolCall(
             : []),
       );
 
+  // Only the approval survives a retry. Directory reads must recheck the audience and pairings.
+  if (name === devices.LIST_DEVICES && applied?.effect.status === "completed") applied = undefined;
   if (
     approvalScope?.connectionRevision !== undefined &&
     applied?.duplicate &&
@@ -871,6 +874,8 @@ function createToolCall(
         where: { id: applied!.effect.id },
       });
       if (current) {
+        if (name === devices.LIST_DEVICES && current.status === "completed")
+          return { error: devices.DIRECTORY_UNAVAILABLE };
         const retryGate = resolveDuplicateEffectGate(current, name);
         if (retryGate.action === "return") return retryGate.result;
         if (retryGate.action === "uncertain") {

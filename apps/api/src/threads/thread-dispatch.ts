@@ -5,6 +5,7 @@ import type {
   ProductAnalytics,
   SandboxProvider,
 } from "@rakazo/adapter-kit";
+import type { PairedPhone } from "@rakazo/adapters";
 import {
   cancelThreadRuns,
   finishThreadStop,
@@ -62,6 +63,7 @@ import {
   resolveSendAttachments,
 } from "../content/artifacts.js";
 import { sendHelperReply } from "./helper-reply.js";
+import { recordPhoneOrigin } from "./phone-origin.js";
 import { assertPointChat, PointSourcesNeedPrivateChatError } from "./point-chat.js";
 import { pickReplyQuotes, verifiedQuote } from "./reply-quotes.js";
 import {
@@ -253,6 +255,7 @@ export async function sendThreadMessage(
     clientNonce?: string;
     nativeCalendarSessionId?: string;
     nativeCalendarDeviceDigest?: string;
+    originPhone?: PairedPhone;
     /** No model to start a turn: the send may only stop active work. */
     noModel?: boolean;
   },
@@ -630,6 +633,8 @@ export async function sendThreadMessage(
           },
         });
         await tx.message.update({ where: { id: message.id }, data: { runId: run.id } });
+        if (input.originPhone)
+          await recordPhoneOrigin(tx, actor, message.id, target.botId, input.originPhone);
         await cancelSupersededQueuedRuns(tx, {
           threadId: target.threadId,
           botIds: [target.botId],

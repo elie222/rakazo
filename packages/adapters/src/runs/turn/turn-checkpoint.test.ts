@@ -151,6 +151,48 @@ describe("turn checkpoint", () => {
     });
     expect(JSON.stringify(messages[1])).not.toContain("fixture-id");
   });
+  it("removes only the directory result when use_tool reuses a wire id across a pause", () => {
+    const messages = [checkpoint.messages[0]!];
+    for (const [name, text] of [
+      ["list_devices", "paired-a Fixture Laptop"],
+      ["read_file", "ordinary result"],
+    ] as const) {
+      messages.push(
+        {
+          ...assistant,
+          content: [
+            { type: "toolCall", id: "same", name: "use_tool", arguments: { name, arguments: {} } },
+          ],
+        } as Message,
+        {
+          role: "toolResult",
+          toolName: "use_tool",
+          toolCallId: "same",
+          content: [{ type: "text", text }],
+          details: { text },
+          isError: false,
+          timestamp: 0,
+        },
+      );
+    }
+    const turn = { ...checkpoint, messages: [...messages, assistant] };
+    const serialized = serializeTurnCheckpoint(turn);
+    const resumed = restoreTurnCheckpoint(JSON.stringify(turn), {
+      provider: "fixture",
+      id: "first",
+    });
+    expect(serialized).not.toContain("paired-a");
+    expect(JSON.stringify(resumed)).toBe(serialized);
+    expect(resumed.messages[2]).toMatchObject({
+      role: "toolResult",
+      toolName: "use_tool",
+      toolCallId: "same",
+    });
+    expect(resumed.messages[4]).toEqual(messages[4]);
+    expect(resumingTurnCheckpointCalls(resumed)).toMatchObject([{ id: "pending" }]);
+    expect(JSON.stringify(turn)).toContain("Fixture Laptop");
+  });
+
   it("omits meeting transcript evidence from new and previously saved checkpoints", () => {
     const transcript: Message = {
       role: "toolResult",

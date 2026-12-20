@@ -3,6 +3,7 @@ import { FLEET_TOOL_NAMES } from "@rakazo/contracts";
 import { readUsageTool } from "../billing/read-usage.tool-definition.js";
 import { devSandboxToolDefinition } from "../computers/dev-sandboxes/dev-sandbox.tool-definition.js";
 import { connectCredentialProxyTool } from "../credential-proxy/credential-proxy.tool-definition.js";
+import { listDevicesTool } from "../devices/tools/list-devices.tool-definition.js";
 import { phoneAppUsageTool } from "../devices/tools/phone-app-usage.tool-definition.js";
 import { macMessagesTools } from "../mac-messages/mac-messages.tool-definition.js";
 import { meetingTranscriptTool } from "../meetings/meeting-chat.tool-definition.js";
@@ -53,6 +54,7 @@ export const builtinAgentTools: ConnectorTool[] = [
   ...workTools,
   ...collectionToolDefinitions,
   ...personalCalendarTools,
+  listDevicesTool,
   phoneAppUsageTool,
   readUsageTool,
   ...macAppTools,

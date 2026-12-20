@@ -11,7 +11,7 @@ type ResumeCall = { name: string; arguments?: unknown };
  * themselves be an object or a JSON string. Any other wrapped tool still runs again.
  */
 export function isAnsweredOnResumeCall(call: ResumeCall): boolean {
-  return ANSWERED_ON_RESUME.has(interactionName(call));
+  return ANSWERED_ON_RESUME.has(toolTargetName(call));
 }
 
 /** Whether this tool result is the answer already given for a question or takeover. */
@@ -26,7 +26,7 @@ export function isAnsweredOnResumeResult(
   return call ? isAnsweredOnResumeCall(call) : false;
 }
 
-function interactionName(call: ResumeCall): string {
+export function toolTargetName(call: ResumeCall): string {
   if (call.name !== USE_TOOL) return call.name;
   return useToolTargetName(call.arguments) ?? call.name;
 }

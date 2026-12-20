@@ -14,6 +14,7 @@ import {
   unresolvedTurnCheckpointCalls,
 } from "../../runs/turn/turn-checkpoint.js";
 import { USE_TOOL } from "../../tools/builtin.tool-definition.js";
+import { scriptReadDirectory } from "./tools/code-mode/code-mode.js";
 import { interruptedScript } from "./tools/code-mode/code-mode.tool-definition.js";
 import { turnModelSelection } from "./tools/pi-runtime-computer-mode.js";
 
@@ -111,6 +112,7 @@ export function buildTurnCheckpoint(input: {
       type: "toolCall",
       id: pendingToolCallId,
       ...(!script.start && { providerCallId: input.pendingToolCallId }),
+      ...(scriptReadDirectory(script) && { fromDeviceDirectory: true }),
       name: direct ? call.name : USE_TOOL,
       arguments: direct ? call.arguments : call,
     });

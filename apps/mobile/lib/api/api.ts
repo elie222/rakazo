@@ -27,6 +27,8 @@ import { clearUnsentSends } from "../thread/send/thread-feedback";
 import type { EndpointResult } from "./endpoint";
 import { defaultApiBase, normalizeApiBase } from "./endpoint";
 import { ensureMobileRequestConsent } from "./request-consent";
+import type { PhoneOrigin } from "./rpc-fetch";
+import { phoneTransport, postRpc } from "./rpc-fetch";
 import { fetchServer } from "./server-headers";
 import { forgetServerSession, noteSessionAccount } from "./server-sessions";
 import {
@@ -679,6 +681,7 @@ export type RpcOptions = {
   timeoutMs?: number | null;
   requestContext?: ApiRequestContext;
   skipSpaceAuthRecovery?: boolean;
+  phoneOrigin?: PhoneOrigin;
 };
 /** The body may be left out when the procedure takes none or every field is optional. */
 export type RpcArgs<P extends RpcPath> =
@@ -740,6 +743,10 @@ async function request(
     // belongs to a stale request and must not touch the current selection.
     const requestHeaders = consentContext?.headers ?? (await authHeaders());
     const requestSpaceId = requestHeaders["x-rakazo-space-id"];
+    const phone =
+      proc === "threads/send" && options.phoneOrigin
+        ? await phoneTransport(options.phoneOrigin)
+        : undefined;
     if (
       consentContext?.sessionGeneration !== undefined &&
       consentContext.sessionGeneration !== currentSessionGeneration()
@@ -748,20 +755,13 @@ async function request(
     let res: Response;
     const correlation = clientCorrelationHeaders();
     try {
-      res = await fetchServer(
-        `${consentContext?.apiBase ?? currentApiBase()}/rpc/${proc}`,
-        {
-          method: "POST",
-          headers: {
-            "content-type": "application/json",
-            origin: "rakazo://",
-            ...requestHeaders,
-            ...correlation,
-          },
-          body: JSON.stringify({ json: body }),
-          signal: controller.signal,
-        },
+      res = await postRpc(
+        proc,
         consentContext?.apiBase ?? currentApiBase(),
+        { ...requestHeaders, ...correlation },
+        body,
+        controller.signal,
+        phone,
       );
     } catch (error) {
       // The native fetch reports an aborted request with an implementation detail
