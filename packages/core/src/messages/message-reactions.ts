@@ -38,6 +38,7 @@ export function projectMessageReactions<Message extends ReactionMessage>(
     }
   }
   const reactions = new Map<string, Map<MessageReaction, number>>();
+  const foldedReactions = new Map<string, string>();
   const visibleMessages = messages.filter((message) => {
     // A linked answer belongs in its own bubble even when it consists of one emoji.
     if (answerMessageIds.has(message.id)) return true;
@@ -55,8 +56,9 @@ export function projectMessageReactions<Message extends ReactionMessage>(
       return true;
     const counts = reactions.get(parentId) ?? new Map<MessageReaction, number>();
     counts.set(emoji, (counts.get(emoji) ?? 0) + 1);
+    foldedReactions.set(message.id, parentId);
     reactions.set(parentId, counts);
     return false;
   });
-  return { visibleMessages, reactions };
+  return { visibleMessages, reactions, foldedReactions };
 }

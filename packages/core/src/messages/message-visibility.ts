@@ -1,7 +1,10 @@
 import type { MessageBlock } from "@rakazo/contracts";
 import { canReactToThreadMessage, peerReceiptMarksUnread } from "@rakazo/contracts";
+import { projectBotMentions } from "../bots/bot-mentions.js";
 import { isPeerReplyBlock } from "../peers/peer-exchanges.js";
-import { messageReaction } from "./message-reactions.js";
+import { isRetiredImportSetup, isToolActivityBlock } from "../runs/tool-activity.js";
+import type { LiveThreadMessage } from "../threads/thread-snapshot-events.js";
+import { messageReaction, projectMessageReactions } from "./message-reactions.js";
 
 type PresentableMessage = {
   id: string;
@@ -260,4 +263,28 @@ export function replyPageBlocks(message: { id: string; role: string; blocks: Mes
     (block): block is Extract<MessageBlock, { kind: "text" | "chart" }> =>
       block.kind === "chart" || (block.kind === "text" && Boolean(block.text.trim())),
   );
+}
+
+/** The answer id the server stores when the focus card is dismissed without a choice. */
+export const DISMISSED_CHOICE_ANSWER_ID = "_dismissed";
+
+function isDismissedChoice(block: MessageBlock): boolean {
+  return block.kind === "choice" && block.answerId === DISMISSED_CHOICE_ANSWER_ID;
+}
+
+export function hasVisibleMessagePresentation(blocks: readonly MessageBlock[]): boolean {
+  return blocks.some(
+    (block) =>
+      !isToolActivityBlock(block) && !isDismissedChoice(block) && !isRetiredImportSetup(block),
+  );
+}
+
+/** Native rows exclude tool steps before folding and display their own page cards. */
+export function projectMobileMessages<T extends LiveThreadMessage>(messages: readonly T[]) {
+  const { mentions, foldedInto, visibleMessages } = projectBotMentions(
+    messages.filter(
+      (m) => hasVisibleMessagePresentation(m.blocks) || Boolean(m.replyQuotes?.length),
+    ),
+  );
+  return { ...projectMessageReactions(visibleMessages), mentions, foldedInto };
 }

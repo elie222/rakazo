@@ -1,12 +1,15 @@
 import type { ThreadScrollState } from "@rakazo/core";
 import {
+  expandPeerReplies,
   foldPeerReplies,
   isRetryableError,
-  jumpTargetId,
   leaveThreadWindow,
+  messageRowId,
   openThreadWindow,
   peerExchangeLines,
+  projectMobileMessages,
   spaceAvailabilityGeneration,
+  threadWindowMessages,
   waitForSpaceChange,
 } from "@rakazo/core";
 import type { Dispatch, RefObject, SetStateAction } from "react";
@@ -166,12 +169,30 @@ export async function applyThreadMessageJump(
   }
   const snap = snapResult.value;
   const page = pageResult.value;
-  // A relay's dropped marker (e.g. a search hit) lands on its "Messaged X" receipt.
-  const transcript = foldPeerReplies(page.messages, { includePeerReceipts: true });
-  const receiptId = jumpTargetId(transcript, target.messageId);
-  const messageId = peerExchangeLines(transcript).lineOf.get(receiptId) ?? receiptId;
+  let messageId = target.messageId;
+  let markerId: string | undefined;
   const targetInPage = page.messages.some((message) => message.id === messageId);
   const opened = targetInPage ? openThreadWindow(snap, page) : null;
+  if (opened) {
+    const peers = foldPeerReplies(
+      threadWindowMessages(opened.snapshot.messages, opened.newerCursor),
+      {
+        includePeerReceipts: true,
+      },
+    );
+    markerId = peers.markerOf.get(messageId);
+    const rows = markerId ? expandPeerReplies(peers, new Set([markerId])) : peers.messages;
+    const view = projectMobileMessages(rows);
+    const exchanges = peerExchangeLines({ ...peers, messages: view.visibleMessages });
+    messageId = messageRowId(
+      messageId,
+      peers.mergedInto,
+      view.foldedInto,
+      view.foldedReactions,
+      exchanges.lineOf,
+    );
+  }
+
   jump.expandedHistoryThread.current = targetInPage ? page.threadId : null;
   jump.pinnedAroundRef.current = opened
     ? {
@@ -190,17 +211,12 @@ export async function applyThreadMessageJump(
   // Publish the jump refs even when the opened snapshot is already visible.
   jump.setThreadScrollState(jump.scrollBehavior.current.state());
   jump.snapshotOrigin.current = scope;
-  const next = opened?.snapshot ?? snap;
-  // A reply folded under its peer marker is only drawn once the marker is expanded.
-  const markerId = targetInPage
-    ? foldPeerReplies(next.messages, { includePeerReceipts: true }).markerOf.get(messageId)
-    : undefined;
   if (markerId) {
     jump.setExpandedPeerMarkers((expanded) =>
       expanded.has(markerId) ? expanded : new Set(expanded).add(markerId),
     );
   }
-  jump.commitSnap(next);
+  jump.commitSnap(opened?.snapshot ?? snap);
   jump.setShowingSaved(false);
 }
 

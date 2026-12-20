@@ -2,16 +2,12 @@ import {
   expandPeerReplies,
   foldPeerReplies,
   peerExchangeLines,
-  projectBotMentions,
-  projectMessageReactions,
+  projectMobileMessages,
   shouldShowBotSenderName,
 } from "@rakazo/core";
 import { useMemo, useRef, useState } from "react";
 import type { MobileMessage } from "../api/mobile-types";
-import {
-  applyLocalChoiceDismissals,
-  hasVisibleMessagePresentation,
-} from "../messages/message-presentation";
+import { applyLocalChoiceDismissals } from "../messages/message-presentation";
 
 function equalValues(a: unknown, b: unknown): boolean {
   if (Object.is(a, b)) return true;
@@ -82,35 +78,25 @@ export function useThreadTranscript(messages: MobileMessage[] | undefined, inGro
     () => foldPeerReplies(messages ?? [], { includePeerReceipts: true }),
     [messages],
   );
-  const prevReactionsRef = useRef<ReturnType<typeof projectMessageReactions>["reactions"]>(
-    new Map(),
-  );
-  const prevMentionsRef = useRef<ReturnType<typeof projectBotMentions>["mentions"]>(new Map());
+  const prevReactionsRef = useRef<ReturnType<typeof projectMobileMessages>["reactions"]>(new Map());
+  const prevMentionsRef = useRef<ReturnType<typeof projectMobileMessages>["mentions"]>(new Map());
   const reactionView = useMemo(() => {
-    const mentionView = projectBotMentions(
-      expandPeerReplies(peerTranscript, expandedPeerMarkers)
-        .map((message) => {
-          const dismissed = dismissedChoiceQuestions.get(message.id);
-          if (!dismissed) return message;
-          const blocks = applyLocalChoiceDismissals(message.blocks, dismissed);
-          return blocks === message.blocks ? message : { ...message, blocks: [...blocks] };
-        })
-        // A reply made only of quotes has no blocks of its own to show.
-        .filter(
-          (message) =>
-            hasVisibleMessagePresentation(message.blocks) || Boolean(message.replyQuotes?.length),
-        ),
+    const projected = projectMobileMessages(
+      expandPeerReplies(peerTranscript, expandedPeerMarkers).map((message) => {
+        const dismissed = dismissedChoiceQuestions.get(message.id);
+        if (!dismissed) return message;
+        const blocks = applyLocalChoiceDismissals(message.blocks, dismissed);
+        return blocks === message.blocks ? message : { ...message, blocks: [...blocks] };
+      }),
     );
-    const projected = projectMessageReactions(mentionView.visibleMessages);
     const reactions = retainMap(prevReactionsRef.current, projected.reactions);
     prevReactionsRef.current = reactions;
-    const mentions = retainMap(prevMentionsRef.current, mentionView.mentions);
+    const mentions = retainMap(prevMentionsRef.current, projected.mentions);
     prevMentionsRef.current = mentions;
     return {
       ...projected,
       reactions,
       mentions,
-      foldedInto: mentionView.foldedInto,
     };
   }, [dismissedChoiceQuestions, expandedPeerMarkers, peerTranscript]);
 
@@ -136,21 +122,15 @@ export function useThreadTranscript(messages: MobileMessage[] | undefined, inGro
     prevExchangeLinesRef.current = lines;
     return lines === next.lines ? next : { ...next, lines };
   }, [peerTranscript, reactionView]);
-  const visibleMessages = useMemo(
-    () =>
-      reactionView.visibleMessages.filter(
-        (message) => !exchanges.lineOf.has(message.id) || exchanges.lines.has(message.id),
-      ),
-    [reactionView, exchanges],
-  );
 
   return {
     showBotSenderName,
     peerTranscript,
+    expandedPeerMarkers,
     reactionView,
     setExpandedPeerMarkers,
     dismissChoice,
     exchanges,
-    visibleMessages,
+    visibleMessages: exchanges.visibleMessages,
   };
 }
