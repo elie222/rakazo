@@ -132,7 +132,10 @@ export default function RoutineDetail() {
           botName={botName ?? ""}
           routine={routine}
           template={template}
-          onCancel={() => setEditing(false)}
+          onCancel={() => {
+            if (creating) router.back();
+            else setEditing(false);
+          }}
           onSaved={(saved) => {
             if (creating) router.setParams({ routineId: saved.id });
             setEditing(false);
