@@ -66,6 +66,15 @@ export type ComputerHomeVersion = z.infer<typeof ComputerHomeVersionSchema>;
 export const AWAKE_HOURS = [0, 1, 4, 8, 24] as const;
 export type AwakeHours = (typeof AWAKE_HOURS)[number];
 
+export const ComputerBackupSchema = z.object({
+  verifiedAt: IsoDate,
+  files: z.number().int().nonnegative(),
+  bytes: z.number().int().nonnegative(),
+  largestFileBytes: z.number().int().nonnegative(),
+});
+
+export type ComputerBackup = z.infer<typeof ComputerBackupSchema>;
+
 export const ComputerStatusSchema = z.object({
   /** Omitted when a timed hold isn't available. Null means automatic sleep. */
   awakeUntil: IsoDate.nullable().optional(),
@@ -88,6 +97,7 @@ export const ComputerStatusSchema = z.object({
   runsOnUserMachine: z.boolean().optional(),
   /** Set only while the user should see that the disk is nearly full. */
   diskFullPercent: z.number().int().min(0).max(100).optional(),
+  backup: ComputerBackupSchema.optional(),
   backupLimit: z
     .object({
       unit: z.enum(["bytes", "files"]),

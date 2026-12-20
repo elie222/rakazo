@@ -1,4 +1,5 @@
 import { randomBytes } from "node:crypto";
+import type { ComputerBackup } from "@rakazo/contracts";
 import { retry } from "@rakazo/core";
 import type {
   ContentKeyRing,
@@ -44,6 +45,7 @@ export interface StoredHome {
 }
 
 export type MountedHomeCheckpoint = { lease: HeldLease; at: Date; screenGeneration: number };
+
 type HomePublication = {
   /** Keep a competing import as a restorable version without changing the current revision. */
   recoveryOf?: string;
@@ -69,6 +71,7 @@ export interface AgentHomeRecords {
     from: string | null,
     to: string,
     publication?: HomePublication,
+    inventory?: ComputerBackup,
   ): Promise<boolean>;
   /** Forgets the versions no longer kept and returns their revisions, never the current one. */
   prune(homeKey: string, storageId: string, now: Date): Promise<string[]>;
@@ -210,6 +213,7 @@ export class PrismaAgentHomeRecords implements AgentHomeRecords {
     from: string | null,
     to: string,
     publication?: HomePublication,
+    inventory?: ComputerBackup,
   ) {
     const checkpoint = publication?.checkpoint;
     // Prisma can expire a transaction while a filesystem rename is still running.
@@ -244,6 +248,8 @@ export class PrismaAgentHomeRecords implements AgentHomeRecords {
       },
       {
         homeStorageRevision: publication?.recoveryOf ? from : to,
+        ...(inventory &&
+          !publication?.recoveryOf && { homeInventory: { ...inventory, revision: to } }),
         ...(checkpoint && { homeRevision: to, homeRevisionAt: checkpoint.at }),
       },
       async (tx, before) => {

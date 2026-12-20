@@ -6,9 +6,10 @@ import {
   sandboxKindCapabilities,
 } from "@rakazo/adapters";
 import type { ComputerStatus } from "@rakazo/contracts";
+import { ComputerBackupSchema, Id } from "@rakazo/contracts";
 import { ACTIVE_RUN_STATUSES } from "@rakazo/core";
 import type { PrismaClient } from "@rakazo/db";
-import { runsOnComputer } from "@rakazo/db";
+import { readJsonColumn, runsOnComputer } from "@rakazo/db";
 
 /** What this bot is doing with its computer: which run holds it, and whether one waits for a person. */
 export async function resolveComputerWork(
@@ -70,6 +71,10 @@ export function providerAllowsForceRestart(computer: {
   );
 }
 
+const inventorySchema = ComputerBackupSchema.extend({
+  revision: Id,
+});
+
 export function toComputerStatus(
   botId: string,
   computer: {
@@ -81,6 +86,8 @@ export function toComputerStatus(
     controlBotId?: string | null;
     homeRevision: string;
     homeSaveLimit?: unknown;
+    homeStorageRevision?: string | null;
+    homeInventory?: unknown;
     homeRevisionAt?: Date | null;
     screenGeneration?: number;
     providerRef?: string | null;
@@ -125,6 +132,15 @@ export function toComputerStatus(
               computer?.state === "error"
             ? computer.state
             : "stopped";
+  const inventory =
+    computer?.id && computer.homeStorageRevision && computer.homeInventory
+      ? readJsonColumn(
+          inventorySchema.nullable(),
+          computer.homeInventory,
+          { table: "computers", column: "homeInventory", id: computer.id },
+          { fallback: null },
+        )
+      : null;
   const limit = computer && currentSaveLimit(computer);
   const selected = limit?.selected?.[limit.limit];
   const maximum = limit?.limit === "bytes" ? limit.maxBytes : limit?.maxFiles;
@@ -164,6 +180,9 @@ export function toComputerStatus(
     ...(forceRestartUnavailable ? { forceRestartUnavailable: true } : {}),
     terminalAvailable: capabilities.terminal,
     ...(capabilities.runsOnUserMachine ? { runsOnUserMachine: true } : {}),
+    ...(inventory && inventory.revision === computer?.homeStorageRevision
+      ? { backup: ComputerBackupSchema.parse(inventory) }
+      : {}),
     ...(limit
       ? {
           backupLimit: {

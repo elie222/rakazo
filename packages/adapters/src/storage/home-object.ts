@@ -13,6 +13,30 @@ import { HomeSaveConflictError, homeVersionDay } from "./home-versions.js";
 
 export const HOMES_PREFIX = "homes/";
 
+// Bot and profile deletion run back to back. Bound the index to one immutable
+// archive and fall back to scanning if a team has too many entries.
+export function teamEntries(key: string) {
+  const inventory = { bytes: 0, files: 0, largestFileBytes: 0 };
+  const entries = new Set<string>();
+  const isTeamEntry = (name: string) => /^(bots|\.browser-profiles)\/[^/]+$/.test(name);
+  return {
+    key,
+    inventory,
+    record(name: string, size?: number) {
+      if (size !== undefined) {
+        inventory.files++;
+        inventory.bytes += size;
+        inventory.largestFileBytes = Math.max(inventory.largestFileBytes, size);
+      }
+      if (entries.size < 4096 && isTeamEntry(name)) entries.add(name);
+    },
+    contains(targets: string[]) {
+      if (entries.size >= 4096 || !targets.every(isTeamEntry)) return undefined;
+      return targets.some((name) => entries.has(name));
+    },
+  };
+}
+
 export function objectKey(storageId: string, revision: string) {
   return `${HOMES_PREFIX}${storageId}/${revision}`;
 }

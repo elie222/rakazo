@@ -69,7 +69,7 @@ export async function* packHome(
   limits: HomeArchiveLimits = DEFAULT_HOME_ARCHIVE_LIMITS,
   /** What a save may hold; the read bounds above never raise it. */
   saveLimits: WorkspaceExportLimits = WORKSPACE_SAVE_LIMITS,
-  onEntry?: (relative: string) => void,
+  onEntry?: (relative: string, fileBytes?: number) => void,
   reuse?: ReadonlySet<string>,
 ): AsyncGenerator<Buffer> {
   limits = {
@@ -124,7 +124,7 @@ async function* packDirectory(
   counts: { bytes: number; entries: number; files: number },
   limits: HomeArchiveLimits,
   maxFiles: number,
-  onEntry?: (relative: string) => void,
+  onEntry?: (relative: string, fileBytes?: number) => void,
   reuse?: ReadonlySet<string>,
 ): AsyncGenerator<Buffer> {
   const entries = await readdir(directory).catch(skipVanished([] as string[]));
@@ -158,7 +158,7 @@ async function* packDirectory(
       try {
         const opened = await handle.stat();
         countEntry(counts, opened.size, limits);
-        onEntry?.(relative);
+        onEntry?.(relative, opened.size);
         const header = entryHeader(FILE, relative);
         const meta = Buffer.alloc(10);
         meta.writeUInt16BE(opened.mode & 0o777, 0);

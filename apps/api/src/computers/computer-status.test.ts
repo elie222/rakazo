@@ -341,3 +341,28 @@ it("reports the rejected backup separately from disk use until the next save or 
   expect(status({ homeRevisionAt: new Date(saved.getTime() + 1) }).backupLimit).toBeUndefined();
   expect(status({ homeRevision: "new" }).backupLimit).toBeUndefined();
 });
+
+it("shows inventory only for the published backup, even while asleep", () => {
+  const backup = {
+    files: 3,
+    bytes: 5,
+    largestFileBytes: 3,
+    verifiedAt: "2026-01-01T00:00:00.000Z",
+  };
+  const status = (revision: string | null) =>
+    ComputerStatusSchema.parse(
+      toComputerStatus("bot", {
+        id: "computer",
+        kind: "boat",
+        state: "suspended",
+        scope: "team",
+        controlHolder: "none",
+        homeRevision: "v1",
+        homeStorageRevision: revision,
+        homeInventory: { ...backup, revision: "v1", path: "private" },
+      }),
+    );
+  expect(status("v1").backup).toEqual(backup);
+  expect(status("restored").backup).toBeUndefined();
+  expect(status(null).backup).toBeUndefined();
+});

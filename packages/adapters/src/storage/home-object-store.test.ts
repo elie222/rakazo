@@ -2145,6 +2145,26 @@ describe("the local cache of object-backed homes", () => {
     return { sandbox, restored };
   }
 
+  it("publishes verified logical file sizes without keeping paths or counting directories", async () => {
+    const { root, storage, records, rows } = await setup();
+    const store = new ObjectAgentHomeStore(root, storage, records, undefined, undefined, true);
+    const revision = await store.commit(
+      "bot-1",
+      await staged({ "folder/a": "abc", b: "é", empty: "" }),
+      context,
+    );
+    expect(rows[0]).toMatchObject({
+      homeStorageRevision: revision,
+      homeInventory: {
+        revision,
+        files: 3,
+        bytes: 5,
+        largestFileBytes: 3,
+        verifiedAt: expect.any(String),
+      },
+    });
+  });
+
   it("skips comparison only for a known different export of the current revision", async ({
     onTestFinished,
   }) => {
