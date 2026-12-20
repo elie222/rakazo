@@ -213,6 +213,7 @@ test("bot creation, editing, and deletion persist", async ({ page }, testInfo) =
   await captureScreenshot(page, testInfo, "open-work-compact");
   await review.click();
   await expect(notes).toBeVisible();
+  await openWork.scrollIntoViewIfNeeded();
   await captureScreenshot(page, testInfo, "open-work-expanded");
   await review.click();
   await expect(notes).toBeHidden();

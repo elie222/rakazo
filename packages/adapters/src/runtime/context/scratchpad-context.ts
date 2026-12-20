@@ -36,8 +36,8 @@ async function completedForTurn(prisma: PrismaClient, scope: ScratchpadScope, at
     where: {
       spaceId: scope.spaceId,
       botId: scope.botId,
-      ...(scope.memberUserId ? { userId: scope.memberUserId } : {}),
-      trigger: "user",
+      thread: { memberUserId: scope.memberUserId ?? null },
+      OR: [{ trigger: "user" }, { trigger: "follow_up", sourceMessage: { role: "user" } }],
       status: "completed",
       createdAt: { lt: at },
     },

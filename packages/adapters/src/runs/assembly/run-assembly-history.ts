@@ -398,7 +398,11 @@ export async function loadTurnContext(
       savedContextHidden
         ? Promise.resolve("")
         : loadAgentScratchpadContext(deps, {
-            userTurnAt: run.trigger === "user" ? run.createdAt : undefined,
+            userTurnAt:
+              run.trigger === "user" ||
+              (run.trigger === "follow_up" && parts.records.sourceMessage?.role === "user")
+                ? run.createdAt
+                : undefined,
             spaceId: run.spaceId,
             botId: bot.id,
             memberUserId: parts.records.privateMemberUserId,
