@@ -13,6 +13,7 @@ import {
   encodeLoginSecret,
   loginAnswerValue,
   normalizeOneTimeCode,
+  PHONE_APP_USAGE_TOOL,
 } from "@rakazo/contracts";
 import {
   ACTIVE_RUN_STATUSES,
@@ -66,6 +67,7 @@ import {
 } from "./message-blocks.js";
 import { createThreadMessageInTransaction, loadMessageAuthor } from "./messages.js";
 import { editOutgoingDraft } from "./outgoing-draft.js";
+import { phoneApprovalDetail, verifyPhoneApproval } from "./phone-approval.js";
 import { createPendingSteeringRun, releaseUnreadHandovers } from "./thread-steering.js";
 
 export const STRATEGIC_INITIATIVE_NONCE_PREFIX = "strategic-initiative";
@@ -140,6 +142,7 @@ function resumePrompt(
 
 export interface AnswerRunInput {
   approvalEffectId?: string;
+  phoneReview?: string;
   /** A composer message already accepted in this transaction, never client-supplied. */
   answerMessageId?: string;
   spaceId: string;
@@ -356,6 +359,7 @@ async function commitAnswerRunInput(
       },
     });
     if (!approvalEffect) return null;
+    await verifyPhoneApproval(tx, input, approvalEffect, pendingAsk, approvalAnswer);
     if (pendingAsk.outgoingDraft && approvalAnswer === "allow") {
       editedDraft = editOutgoingDraft(approvalEffect, pendingAsk.outgoingDraft, input.answer);
       if (!editedDraft) return null;
@@ -576,6 +580,9 @@ async function commitAnswerRunInput(
     block === pendingAskEntry
       ? {
           ...block,
+          ...(approvalEffect && approvalEffect.kind === PHONE_APP_USAGE_TOOL
+            ? { detail: phoneApprovalDetail(pendingAsk, approvalEffect), phoneReview: undefined }
+            : {}),
           status: "answered" as const,
           answer: recordedAnswer,
           ...(!secretAsk && input.answerMessageId

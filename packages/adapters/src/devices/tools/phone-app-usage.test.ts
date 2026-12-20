@@ -1,5 +1,7 @@
+import { threadCardAnswer } from "@rakazo/core";
 import { runAsTenant, savePhoneChoice } from "@rakazo/db";
 import { describe, expect, it } from "vitest";
+import { buildApprovalAskBlock } from "../../approvals/approval-ask.js";
 import type { RunContext } from "../../runs/assembly/run-context.js";
 import type { ToolCall } from "../../runs/tools/run-tool-gate.js";
 import { pauseForAnswer, resumeActions } from "../../runs/turn/run-turn-pause.js";
@@ -39,6 +41,22 @@ describe("phone app usage target", () => {
     await expect(
       prepare({ deviceId: "phone-1" }, [{ id: "phone-2", name: "phone-1" }]),
     ).resolves.toHaveProperty("error");
+  });
+
+  it("returns the effect and review from the phone usage card the user approved", () => {
+    const phoneReview = "a".repeat(64);
+    const block = buildApprovalAskBlock(
+      "usage-effect",
+      phoneAppUsageTool.name,
+      { phone: "phone-2" },
+      [],
+      { phoneReview },
+    );
+    const message = { id: "message", runId: "run", blocks: [block] };
+    expect(threadCardAnswer(message, "allow")).toMatchObject({
+      approvalEffectId: "usage-effect",
+      phoneReview,
+    });
   });
 
   it("rejects a legacy selector alongside a device id", async () => {

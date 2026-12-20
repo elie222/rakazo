@@ -1,4 +1,4 @@
-import { connectionToolRuleValue } from "@rakazo/contracts";
+import { connectionToolRuleValue, PHONE_APP_USAGE_TOOL } from "@rakazo/contracts";
 import { describe, expect, it } from "vitest";
 import type { ActionApprovalRule, ApprovalMode } from "./approval/action-approval.js";
 import {
@@ -1399,6 +1399,18 @@ describe("repeatsDeniedAction", () => {
       }),
     ).toBe(true);
     expect(repeatsDeniedAction({ toolName: "shell", args: {}, denied: [] })).toBe(false);
+  });
+
+  const work = { phone: "work", app: "Reader" };
+  const personal = { phone: "personal", app: "Reader" };
+  it.each([
+    ["allows a separate approval for the other phone", [work], false],
+    ["blocks a repeat on a denied phone", [work, personal], true],
+    ["keeps a denial whose phone is unknown", [{ app: "Reader" }], true],
+  ] as const)("%s", (_, denied, repeat) => {
+    expect(
+      repeatsDeniedAction({ toolName: PHONE_APP_USAGE_TOOL, args: personal, denied: [...denied] }),
+    ).toBe(repeat);
   });
 
   it("allows a file attachment after a screenshot was denied", () => {

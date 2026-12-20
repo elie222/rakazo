@@ -20,8 +20,8 @@ import {
   storedMessageBlocks,
   storedReplyQuotes,
 } from "@rakazo/db";
-
 import { exportBatches } from "../http/export-budget.js";
+import { showPhoneApprovals } from "./phone-approvals.js";
 
 type MessageDb = PrismaClient | Prisma.TransactionClient;
 
@@ -215,7 +215,7 @@ export async function* exportMessagePages(
       signal?.throwIfAborted();
       const visible = markdown ? await withoutPeerRunMessages(prisma, rows) : rows;
       signal?.throwIfAborted();
-      const messages = await toThreadMessages(prisma, visible, signal);
+      const messages = await toThreadMessages(prisma, visible, signal, true);
       signal?.throwIfAborted();
       yield messages;
     }
@@ -373,6 +373,7 @@ async function toThreadMessages(
   prisma: MessageDb,
   rows: MessageRow[],
   signal?: AbortSignal,
+  exporting = false,
 ): Promise<ThreadMessage[]> {
   const context = currentDbContext();
   const viewerId = context?.kind === "tenant" ? context.userId : undefined;
@@ -409,7 +410,13 @@ async function toThreadMessages(
     resolvedRows.flatMap((row) => [row.authorUserId, row.replyTo?.authorUserId]),
   );
   signal?.throwIfAborted();
-  return resolvedRows.map((row) => toThreadMessage(row, authors));
+  const messages = resolvedRows.map((row) => toThreadMessage(row, authors));
+  await showPhoneApprovals(
+    prisma,
+    messages,
+    !exporting && context?.kind === "tenant" ? context : undefined,
+  );
+  return messages;
 }
 
 function toThreadMessage(row: MessageRow, authors: Map<string, MessageAuthor>): ThreadMessage {

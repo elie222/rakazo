@@ -34,6 +34,7 @@ import {
 const answerFields = {
   /** A tap applies only to the approval the caller saw. */
   approvalEffectId: Id.optional(),
+  phoneReview: z.string().max(64).optional(),
   runId: Id,
   messageId: Id,
   answer: z.string(),

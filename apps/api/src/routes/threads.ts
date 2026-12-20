@@ -50,6 +50,7 @@ import {
 } from "../routines/routines.js";
 import { exportChat } from "../threads/chat-export.js";
 import { assertShownThread } from "../threads/chat-moved.js";
+import { showPhoneApprovals } from "../threads/phone-approvals.js";
 import { mobileSession, sendingPhone } from "../threads/phone-origin.js";
 import {
   addThreadCartItem,
@@ -213,6 +214,7 @@ export function threadsRoutes(ctx: RouterContext) {
         messageId: input.messageId,
         answeredByUserId: actor.userId,
         approvalEffectId: input.approvalEffectId,
+        phoneReview: input.phoneReview,
         answer: input.answer,
         clientNonce: input.clientNonce,
         fields: input.fields,
@@ -420,7 +422,20 @@ export function threadsRoutes(ctx: RouterContext) {
             };
             continue;
           }
-          yield event;
+          if (
+            Array.isArray(event.payload.blocks) &&
+            event.payload.blocks.some((block) => block?.approvalEffectId)
+          ) {
+            const blocks = [...event.payload.blocks];
+            await runAsTenant(context.actor, () =>
+              showPhoneApprovals(
+                deps.prisma,
+                [{ threadId: target.threadId, runId: event.runId, blocks }],
+                context.actor,
+              ),
+            );
+            yield { ...event, payload: { ...event.payload, blocks } };
+          } else yield event;
         }
       }),
       send: authed.threads.send.handler(async ({ context, input }) => {

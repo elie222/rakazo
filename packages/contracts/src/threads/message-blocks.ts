@@ -162,6 +162,8 @@ export const MessageBlock = z.discriminatedUnion("kind", [
     kind: z.literal("ask"),
     text: z.string(),
     approvalEffectId: Id.optional(),
+    /** An opaque revision of a phone approval. Only a verified owner sees it with the target. */
+    phoneReview: z.string().optional(),
     outgoingDraft: OutgoingDraft.optional(),
     instructionUpdate: z
       .object({

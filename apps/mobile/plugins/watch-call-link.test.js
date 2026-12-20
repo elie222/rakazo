@@ -11,22 +11,28 @@ it.skipIf(process.platform !== "darwin").each([
   [
     "keeps a live call through a lost connection",
     "6",
-    "ios-watch/WatchCallLink.swift",
+    ["ios-watch/WatchCallLink.swift"],
     "watch-call-link",
   ],
   [
     "lowers queued iOS speech during an interruption",
     "5",
-    "modules/rakazo-live-audio/ios/LiveSpeechPlayer.swift",
+    ["modules/rakazo-live-audio/ios/LiveSpeechPlayer.swift"],
     "voice-overlap",
+  ],
+  [
+    "leaves approvals that require a phone review on the iPhone",
+    "6",
+    ["ios-watch/WatchExchange.swift", "native/watch/WatchThread.swift"],
+    "watch-thread",
   ],
 ])(
   "%s",
-  (_name, version, source, fixture) => {
+  (_name, version, files, fixture) => {
     const directory = fs.mkdtempSync(path.join(os.tmpdir(), `${fixture}-`));
     try {
       const binary = path.join(directory, "test");
-      const sources = [source, `native/${fixture}/main.swift`];
+      const sources = [...files, `native/${fixture}/main.swift`];
       execFileSync("xcrun", ["swiftc", "-swift-version", version, ...sources, "-o", binary], {
         cwd: mobile,
       });

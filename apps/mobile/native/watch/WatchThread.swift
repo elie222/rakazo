@@ -22,7 +22,7 @@ struct WatchThread: Decodable {
 
       private enum CodingKeys: String, CodingKey {
         case kind, text, status, input, detail, detailFormat, actions, approvalEffectId
-        case receipt, instructionUpdate, settingsUpdate, credential, oneTimeCode, loginFields
+        case receipt, instructionUpdate, settingsUpdate, credential, oneTimeCode, loginFields, phoneReview
       }
 
       init(from decoder: Decoder) throws {
@@ -37,6 +37,7 @@ struct WatchThread: Decodable {
         approvalEffectId = try values.decodeIfPresent(String.self, forKey: .approvalEffectId)
         requiresPhone = [
           .receipt, .instructionUpdate, .settingsUpdate, .credential, .oneTimeCode, .loginFields,
+          .phoneReview,
         ].contains { values.contains($0) }
       }
 

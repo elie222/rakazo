@@ -28,14 +28,10 @@ import {
 import { normalizedHttpUrl, urlSite } from "@rakazo/core/egress";
 import { approvalEffectKey, toolEffectIdempotencyKey } from "@rakazo/core/node/approval-effect-key";
 import type { Prisma } from "@rakazo/db";
-import { organizationPolicyForSpace, readJsonColumn, runSecretKind } from "@rakazo/db";
+import { readJsonColumn, runSecretKind } from "@rakazo/db";
 import { z } from "zod";
 import type { ApprovalCardOptions } from "../../approvals/approval-ask.js";
-import {
-  approvalActionName,
-  buildApprovalAskBlock,
-  MAX_FETCH_URL_LENGTH,
-} from "../../approvals/approval-ask.js";
+import { approvalActionName, MAX_FETCH_URL_LENGTH } from "../../approvals/approval-ask.js";
 import {
   approvalRequestRoute,
   approvalRoutesMatch,
@@ -50,6 +46,7 @@ import {
   isAutoReviewCheckerConfigured,
   resolveAutoReviewChecker,
 } from "../../approvals/auto-review.js";
+import { runApprovalCard } from "../../approvals/run-approval-card.js";
 import { pagePaymentPrecheck, paysWithWallet } from "../../billing/spending-gate.js";
 import { resumeDeviceInvocation } from "../../devices/execution/device-invocations.js";
 import * as devices from "../../devices/tools/list-devices.tool-definition.js";
@@ -964,20 +961,7 @@ async function showApprovalCard(ctx: RunContext, call: ToolCall, card: ApprovalC
         effectId: applied!.effect.id,
       });
     },
-    blocks: [
-      buildApprovalAskBlock(
-        applied!.effect.id,
-        name,
-        name === "update_bot" && "previousInstructions" in args ? { ...args, botId: bot.id } : args,
-        ctx.secrets,
-        {
-          ...card,
-          onceOnly:
-            card.onceOnly ||
-            !(await organizationPolicyForSpace(deps.prisma, run.spaceId)).allowPermanentApprovals,
-        },
-      ),
-    ],
+    blocks: [await runApprovalCard(ctx, call, card)],
   });
   // pauseRunForInput returning false after a successful renew means the run row no
   // longer matches this worker. Exiting via pauseForApproval() would leave the run

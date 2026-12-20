@@ -1,15 +1,18 @@
 import { randomUUID } from "node:crypto";
-import { APP_USAGE_TODAY } from "@rakazo/contracts";
+import { APP_USAGE_TODAY, PHONE_APP_USAGE_TOOL } from "@rakazo/contracts";
 import type { PrismaClient } from "@rakazo/db";
 import {
+  answerRunInput,
   asSystem,
   createDb,
   createOrganizationWithDefaultSpace,
   ensureMemberThread,
+  phoneApprovalTarget,
   runAsTenant,
   sendUserMessage,
 } from "@rakazo/db";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest";
+import { buildApprovalAskBlock } from "../../approvals/approval-ask.js";
 import { hashUserDeviceToken } from "../../computers/host/user-device-gateway.js";
 import {
   canReadPairedDeviceDirectory,
@@ -196,6 +199,100 @@ describe.skipIf(!url)("paired device directory", () => {
     expect(phone?.id).toBe(device.id);
     return { phone, deviceToken, device, sessionId };
   }
+
+  async function waitingPhoneApproval(alias?: string) {
+    const { run } = await start();
+    const { device } = await signInPhone();
+    if (alias) await system.userDevice.update({ where: { id: device.id }, data: { alias } });
+    const grant = { deviceId: device.id, action: APP_USAGE_TODAY };
+    await system.deviceGrant.create({ data: grant });
+    const scope = { spaceId, userId, threadId: run.threadId, runId: run.id };
+    const request = { phone: device.id, app: "Reader" };
+    const effect = await system.externalEffect.create({
+      data: {
+        runId: run.id,
+        spaceId,
+        kind: PHONE_APP_USAGE_TOOL,
+        status: "intended",
+        request,
+        idempotencyKey: randomUUID(),
+      },
+    });
+    const target = await runAsTenant(scope, () =>
+      phoneApprovalTarget(db.prisma, scope, effect, "issue"),
+    );
+    if (!target) throw new Error("Expected an identifiable phone");
+    const block = buildApprovalAskBlock(effect.id, effect.kind, request, [], {
+      phoneReview: target.revision,
+    });
+    const message = await system.message.create({
+      data: {
+        threadId: run.threadId,
+        runId: run.id,
+        botId: run.botId,
+        role: "bot",
+        seq: 2,
+        blocks: [block],
+      },
+    });
+    await system.run.update({ where: { id: run.id }, data: { status: "waiting_input" } });
+    const display = () =>
+      runAsTenant(scope, () => phoneApprovalTarget(db.prisma, scope, effect, "display"));
+    const answer = (decision: string, phoneReview?: string) =>
+      runAsTenant(scope, () =>
+        answerRunInput(db.prisma, {
+          ...scope,
+          answeredByUserId: userId,
+          messageId: message.id,
+          approvalEffectId: effect.id,
+          answer: decision,
+          phoneReview,
+        }),
+      );
+    return { answer, target, display, grant, effect };
+  }
+
+  it("approves only the phone revision seen by the owner", async () => {
+    const { answer, display, target, effect } = await waitingPhoneApproval("Work");
+    expect((await display())?.label).toBe("Work (Phone)");
+    await expect(answer("allow")).rejects.toMatchObject({ kind: "CONFLICT" });
+    expect(await answer("allow", target.revision)).toBe(true);
+    expect(await system.externalEffect.findUnique({ where: { id: effect.id } })).toMatchObject({
+      status: "approved",
+      request: effect.request,
+    });
+  });
+
+  it.each([
+    [
+      "a second ungranted phone becomes indistinguishable",
+      async () => {
+        await signInPhone();
+      },
+    ],
+    ["someone joins the shared chat", addPeer],
+    [
+      "the phone is renamed",
+      async (grant: { deviceId: string }) => {
+        await system.userDevice.update({ where: { id: grant.deviceId }, data: { alias: "Work" } });
+      },
+    ],
+    [
+      "access is revoked and granted again",
+      async (grant: { deviceId: string; action: string }) => {
+        await system.deviceGrant.deleteMany({ where: grant });
+        await system.deviceGrant.create({ data: grant });
+      },
+    ],
+  ] as const)("blocks a stale Always allow when %s", async (_, change) => {
+    const { answer, target, grant, effect } = await waitingPhoneApproval();
+    await change(grant);
+    await expect(answer("always", target.revision)).rejects.toMatchObject({ kind: "CONFLICT" });
+    expect(await answer("deny")).toBe(true);
+    expect(await system.externalEffect.findUnique({ where: { id: effect.id } })).toMatchObject({
+      status: "denied",
+    });
+  });
 
   it("stops attributing the source when the same paired phone moves to a replacement login", async () => {
     const { run } = await start(true);

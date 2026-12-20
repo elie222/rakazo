@@ -23,3 +23,10 @@ export const ownerChatScope = (
           WHERE sm."runId" = r.id AND sm."claimedAt" IS NOT NULL
             AND (sm."originTrigger" IS NOT NULL OR sm."userId" <> u.id)
         )`;
+
+// Keep full database precision. The inserting transaction distinguishes even equal timestamps
+// and legacy grants without an activation time. The version also pins the labels the owner saw.
+export const phoneGrantVersionSql = Prisma.sql`encode(sha256(convert_to(jsonb_build_array(
+  d.id, d."sessionId", d.name, d.alias, g.action, g.xmin::text,
+  extract(epoch FROM g."activatedAt")
+)::text, 'UTF8')), 'hex')`;
