@@ -83,6 +83,9 @@ export function createRunWorkspaceCheckpoint(
     });
   }
   return {
+    pendingTarget() {
+      return typeof save === "object" ? save.target : undefined;
+    },
     hasLocalChanges() {
       return save === "local";
     },

@@ -626,7 +626,8 @@ export async function saveTurnCheckpoint(
   const { deps, run, workerId, fence } = ctx;
   const effects = ctx.state.effects;
   const saved = JSON.parse(checkpoint);
-  saved.pendingWorkspaceSave = pendingWorkspaceSave;
+  // An intermediate pause can replace the transcript before the inherited save runs.
+  saved.pendingWorkspaceSave = pendingWorkspaceSave ?? ctx.computer.checkpoint.pendingTarget();
   saved.effectOccurrences = effects.occurrences;
   saved.ownInstructionsBaseline = ctx.state.ownInstructionsBaseline;
   if (reply) saved.reply = reply;
@@ -637,6 +638,21 @@ export async function saveTurnCheckpoint(
     : JSON.stringify(saved);
   await saveRunTurnCheckpoint(deps.prisma, run, workerId, fence, blob);
   effects.storedTurnCheckpoint = true;
+}
+
+export async function saveTurnForHandback(
+  ctx: RunContext,
+  checkpoint: string,
+  reply: ReplySnapshot | undefined,
+  target: string | undefined,
+) {
+  await saveTurnCheckpoint(ctx, checkpoint, reply, target);
+  if (target) return;
+  // Persist progress first so an interrupted export remains retryable. Clear the
+  // inherited target under the same lease before another worker can resume.
+  const workspace = ctx.computer.checkpoint;
+  const inherited = workspace.pendingTarget();
+  if ((await workspace.flush()) && inherited) await saveTurnCheckpoint(ctx, checkpoint, reply);
 }
 
 export async function persistTurnCheckpoint(ctx: RunContext, executionId?: string) {
