@@ -482,6 +482,20 @@ async function onSteered(ctx: RunContext, event: RuntimeEvent<"steered">) {
   reply.narrationStatus = undefined;
 }
 
+export async function handbackSaveTarget(ctx: RunContext) {
+  const ref = ctx.computer.lazy.ready;
+  const checkpoint = ctx.computer.checkpoint;
+  if (!checkpoint.hasLocalChanges()) return checkpoint.pendingTarget();
+  if (
+    ref &&
+    computerIdleSleepEnabled() &&
+    sandboxKindCapabilities(ref.kind).serverHomeMount === "never" &&
+    (await bestEffort("run.check_home_persistence", providerKeepsHome(ctx.deps.sandbox, ref)))
+  )
+    return workspaceSaveTarget(ctx.computer.stored.id, ref);
+  return undefined;
+}
+
 /**
  * The process is stopping and the turn finished a step: keep its narration, save the turn and
  * queue the run, so another process resumes with the next model call instead of repeating one.
@@ -503,16 +517,7 @@ async function handBackBetweenSteps(
       const ref = ctx.computer.lazy.ready;
       const draining = !retryAt && deps.stoppingSignal?.aborted;
       const inherited = draining ? ctx.computer.checkpoint.pendingTarget() : undefined;
-      const target =
-        inherited ??
-        (draining &&
-        ref &&
-        ctx.computer.checkpoint.hasLocalChanges() &&
-        computerIdleSleepEnabled() &&
-        sandboxKindCapabilities(ref.kind).serverHomeMount === "never" &&
-        (await bestEffort("run.check_home_persistence", providerKeepsHome(deps.sandbox, ref)))
-          ? workspaceSaveTarget(ctx.computer.stored.id, ref)
-          : undefined);
+      const target = draining ? await handbackSaveTarget(ctx) : undefined;
       await saveTurnForHandback(ctx, checkpoint, snapshotReply(ctx.state.reply), target);
       ctx.state.lease.handedBack = await requeueInterruptedRun(
         deps,
