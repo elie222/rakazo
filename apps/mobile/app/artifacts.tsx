@@ -304,65 +304,69 @@ export default function ArtifactsScreen() {
     <View style={[styles.screen, { paddingBottom: contentBottomInset }]}>
       <FlatList<MobileArtifactSummary>
         ListHeaderComponent={
-          showFilters ? (
+          showFilters || (items !== null && refreshError) ? (
             <View>
-              <View style={styles.sourceControl}>
-                <NativeSegmentedControl
-                  accessibilityLabel={t`Filter by who made it`}
-                  value={madeByBots ? "bots" : "all"}
-                  onChange={(value) => setMadeByBots(value === "bots")}
-                  options={[
-                    { value: "all" as const, label: t`All files` },
-                    { value: "bots" as const, label: t`Made by bots` },
-                  ]}
-                />
-              </View>
-              <ScrollView
-                ref={chipsScrollRef}
-                onLayout={(event) => {
-                  initialChipLayout.current.viewportWidth = event.nativeEvent.layout.width;
-                  revealInitialChip();
-                }}
-                onContentSizeChange={(width) => {
-                  initialChipLayout.current.contentWidth = width;
-                  revealInitialChip();
-                }}
-                horizontal
-                contentInsetAdjustmentBehavior="never"
-                showsHorizontalScrollIndicator={false}
-                style={styles.chipsScroll}
-                contentContainerStyle={styles.chipsRow}
-              >
-                <Chip
-                  label={t`All bots`}
-                  active={activeBotId === null}
-                  onPress={() => setActiveBotId(null)}
-                />
-                {(bots ?? []).map((bot) => (
-                  <Chip
-                    key={bot.id}
-                    onLayout={
-                      bot.id === botId && activeBotId === botId
-                        ? (event) => {
-                            initialChipLayout.current.chip = event.nativeEvent.layout;
-                            revealInitialChip();
-                          }
-                        : undefined
-                    }
-                    label={bot.name}
-                    active={activeBotId === bot.id}
-                    onPress={() => setActiveBotId(bot.id)}
-                    avatar={
-                      <BotAvatar
-                        color={bot.color}
-                        avatarSet={bot.avatarSet}
-                        identity={bot.id}
-                        size={16}
+              {showFilters ? (
+                <>
+                  <View style={styles.sourceControl}>
+                    <NativeSegmentedControl
+                      accessibilityLabel={t`Filter by who made it`}
+                      value={madeByBots ? "bots" : "all"}
+                      onChange={(value) => setMadeByBots(value === "bots")}
+                      options={[
+                        { value: "all" as const, label: t`All files` },
+                        { value: "bots" as const, label: t`Made by bots` },
+                      ]}
+                    />
+                  </View>
+                  <ScrollView
+                    ref={chipsScrollRef}
+                    onLayout={(event) => {
+                      initialChipLayout.current.viewportWidth = event.nativeEvent.layout.width;
+                      revealInitialChip();
+                    }}
+                    onContentSizeChange={(width) => {
+                      initialChipLayout.current.contentWidth = width;
+                      revealInitialChip();
+                    }}
+                    horizontal
+                    contentInsetAdjustmentBehavior="never"
+                    showsHorizontalScrollIndicator={false}
+                    style={styles.chipsScroll}
+                    contentContainerStyle={styles.chipsRow}
+                  >
+                    <Chip
+                      label={t`All bots`}
+                      active={activeBotId === null}
+                      onPress={() => setActiveBotId(null)}
+                    />
+                    {(bots ?? []).map((bot) => (
+                      <Chip
+                        key={bot.id}
+                        onLayout={
+                          bot.id === botId && activeBotId === botId
+                            ? (event) => {
+                                initialChipLayout.current.chip = event.nativeEvent.layout;
+                                revealInitialChip();
+                              }
+                            : undefined
+                        }
+                        label={bot.name}
+                        active={activeBotId === bot.id}
+                        onPress={() => setActiveBotId(bot.id)}
+                        avatar={
+                          <BotAvatar
+                            color={bot.color}
+                            avatarSet={bot.avatarSet}
+                            identity={bot.id}
+                            size={16}
+                          />
+                        }
                       />
-                    }
-                  />
-                ))}
-              </ScrollView>
+                    ))}
+                  </ScrollView>
+                </>
+              ) : null}
               {items !== null && refreshError ? (
                 <Text accessibilityRole="alert" style={[styles.empty, styles.refreshError]}>
                   {refreshError}
