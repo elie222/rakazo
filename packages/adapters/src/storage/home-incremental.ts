@@ -17,19 +17,42 @@ export function incrementalHomes(setting: string | undefined) {
     setting === `sha256:${createHash("sha256").update(homeKey).digest("hex")}`;
 }
 
-// Each revision depends only on its own parts and one daily baseline. No chains.
+// Each revision depends only on its own parts and one same-day baseline. No chains.
 // The sweep can protect both owners from revision names without decrypting homes.
 export function blockOwners(revision: string) {
   const match = /^(rev-\d+-[a-f0-9]{32})-b1-(rev-\d+-[a-f0-9]{32})$/.exec(revision);
   if (match) return { own: match[1]!, base: match[2]! };
 }
 
-export function blockRevision(previous: string | null) {
-  const revision = `rev-${Date.now()}-${randomUUID().replaceAll("-", "")}`;
-  const base = previous && blockOwners(previous)?.base;
+export async function planBlocks(previous: string | null, source?: AsyncIterable<Uint8Array>) {
+  const own = `rev-${Date.now()}-${randomUUID().replaceAll("-", "")}`;
+  const owners = previous && blockOwners(previous);
   const day = (id: string) => Math.floor(Number(id.split("-")[1]) / 86400000);
-  return `${revision}-b1-${base && day(base) === day(revision) ? base : revision}`;
+  const known = new Map<string, Part>();
+  let base = own;
+  if (owners && source && day(owners.base) === day(own)) {
+    const parts = (await bestEffort("read previous workspace index", index(source))) ?? [];
+    // A large file added after the first save would otherwise upload on every edit.
+    // Keep the current owner for small edits and manifests without sizes.
+    for (const part of parts) known.set(part.hash, part);
+    let balance = 0;
+    for (const part of known.values()) {
+      if (part.bytes === undefined) {
+        balance = 0;
+        break;
+      }
+      balance += part.baseline ? part.bytes : -part.bytes;
+    }
+    base = balance <= -READ_CHUNK ? owners.own : owners.base;
+    for (const part of known.values()) {
+      if ((part.baseline ? owners.base : owners.own) === base) part.baseline = true;
+      else known.delete(part.hash);
+    }
+  }
+  return { revision: `${own}-b1-${base}`, known };
 }
+
+export type BlockPlan = Awaited<ReturnType<typeof planBlocks>>;
 
 const maxPart = 8 * 1024 ** 2;
 const manifest = z
@@ -38,6 +61,7 @@ const manifest = z
       id: z.string().uuid(),
       hash: z.string().regex(/^[0-9a-f]{64}$/),
       baseline: z.boolean(),
+      bytes: z.number().int().positive().max(maxPart).optional(),
     }),
   )
   .max(200000);
@@ -126,17 +150,11 @@ export async function* homePartGroups(source: AsyncIterable<Buffer>) {
 export async function writeBlocks(
   storage: Pick<ObjectStorage, "get" | "put">,
   stored: StoredHome,
-  revision: string,
+  { revision, known }: BlockPlan,
   source: AsyncIterable<Buffer>,
-  previous: AsyncIterable<Uint8Array> | undefined,
   signal?: AbortSignal,
 ) {
   const owners = blockOwners(revision)!;
-  const known = new Map<string, Part>();
-  if (previous && owners.own !== owners.base) {
-    for (const part of (await bestEffort("read previous workspace index", index(previous))) ?? [])
-      if (part.baseline) known.set(part.hash, part);
-  }
   let bytes = 0;
   let reused = 0;
   const upload = async (chunks: Buffer[]) => {
@@ -146,6 +164,7 @@ export async function writeBlocks(
     const existing = known.get(hash);
     if (existing) {
       reused += chunk.length;
+      existing.bytes ??= chunk.length;
       return existing;
     }
     const id = randomUUID();
@@ -157,7 +176,7 @@ export async function writeBlocks(
         yield piece;
       }
     }
-    const part = { id, hash, baseline: owners.own === owners.base };
+    const part = { id, hash, bytes: chunk.length, baseline: owners.own === owners.base };
     // Reserve the hash before yielding. A failed write rejects the entire
     // upload, so a duplicate can safely reference this in-flight part.
     known.set(hash, part);

@@ -5,8 +5,7 @@ import { mkdir, writeFile } from "node:fs/promises";
 import path from "node:path";
 import type { ObjectStorage } from "@rakazo/adapter-kit";
 import { hashHomeArchive, packHome, unpackHome } from "../../../storage/home-archive.js";
-import { blockRevision } from "../../../storage/home-incremental.js";
-import { downloadHome, uploadHome } from "../../../storage/home-object.js";
+import { downloadHome, planHomeBlocks, uploadHome } from "../../../storage/home-object.js";
 import type { StoredHome } from "../../../storage/home-records.js";
 
 // Exercise the same encrypted object format in a disposable local directory.
@@ -22,19 +21,24 @@ export async function checkBoatBlocks(root: string, saved: string, edit: () => P
     put: (id, body) => writeFile(file(id), body, { flag: "wx" }),
     get: (id) => createReadStream(file(id)),
   };
-  const save = async (label: string) => {
-    const revision = blockRevision(stored.revision);
+  const save = async (label: string, directory = saved) => {
+    const plan = await planHomeBlocks(storage, stored, stored.revision);
+    const { revision } = plan;
     const hash = createHash("sha256");
     const { bytes } = await uploadHome(
       storage,
       stored,
-      revision,
-      hashHomeArchive(packHome(saved), hash),
+      plan,
+      hashHomeArchive(packHome(directory), hash),
       true,
     );
     stored.revision = revision;
     return { label, revision, written: bytes, digest: hash.digest("hex") };
   };
+  // The payload arrives after the first backup of the day.
+  const empty = path.join(root, "empty-baseline");
+  await mkdir(empty);
+  await save("initial", empty);
   const before = await save("before");
   await edit();
   const after = await save("after");

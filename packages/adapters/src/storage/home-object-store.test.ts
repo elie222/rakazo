@@ -312,6 +312,9 @@ describe("ObjectAgentHomeStore", () => {
     );
     const dir = await staged({ marker: "a" });
     await store.commit("bot-1", dir, context);
+    // The day's first incremental save predates the large file.
+    await writeFile(path.join(dir, "marker"), "initial");
+    await writer.commit("bot-1", dir, context);
     const payload = randomBytes(2 * 1024 ** 2);
     await writeFile(path.join(dir, "payload"), payload);
     await writer.commit("bot-1", dir, context);
