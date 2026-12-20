@@ -101,9 +101,7 @@ in the screenshot: more than ink, gray, one accent and (rarely) one red is noise
 One kind of button per job. Do not mix floating pills, full-width filled buttons, tinted text
 rows and header buttons on one screen. On mobile, prefer the platform's places: header buttons
 for Save/Cancel/Edit and icons, list rows for navigation, native menus for choices, swipe or a
-menu for per-item actions. Empty states in mobile lists and sheets always use the shared
-`EmptyState` component (`apps/mobile/components/ui/empty-state.tsx`) so they stay centered with
-consistent spacing instead of bare left-aligned text.
+menu for per-item actions.
 
 ### 6. Read it as a newcomer
 

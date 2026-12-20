@@ -82,9 +82,13 @@ name: Organizations
     timeout: 15000
 - tapOn: "Organization.*"
 - extendedWaitUntil:
-    visible: "Members.*"
+    visible: "Organization settings"
     timeout: 15000
-- tapOn: "Members.*"
+- tapOn: "Organization settings"
+- extendedWaitUntil:
+    visible: ".*Members.*"
+    timeout: 15000
+- tapOn: ".*Members.*"
 - extendedWaitUntil:
     visible: "Invite"
     timeout: 15000
