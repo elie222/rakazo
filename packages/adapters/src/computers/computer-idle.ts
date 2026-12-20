@@ -46,6 +46,7 @@ import {
 import { announceUnsavedHome, postComputerNote, reportStuckComputer } from "./computer-notes.js";
 import { announceComputerStatus } from "./computer-status-events.js";
 import { checkpointComputerWorkspace, sleepDeferReason } from "./computer-workspace.js";
+import { LINUX_BACKGROUND_HOLDERS } from "./linux-background-holders.js";
 import { sandboxAllowanceUsedUp } from "./sandbox/sandbox-allowance.js";
 import {
   isSandboxDamagedError,
@@ -107,69 +108,6 @@ export const BACKGROUND_WORK_LAUNCH = [
   'exec 9>"$marker" || exit 1',
   "set +o noclobber",
   'exec bash -lc "$4"',
-].join("\n");
-
-// Unobservable proc entries are skipped; unexpected errors invalidate the whole scan.
-// --sweep removes only unheld markers after a successful scan, before returning holders.
-const LINUX_BACKGROUND_HOLDERS = [
-  "linux_background_holders() {",
-  '  python3 -I - "$prefix" "$@" <<\'PY\'',
-  "import errno",
-  "import os",
-  "import sys",
-  "",
-  "prefix = sys.argv[1]",
-  "unobservable = {errno.ENOENT, errno.ESRCH, errno.EACCES, errno.EPERM}",
-  "holders = set()",
-  "held_markers = set()",
-  "",
-  "def inspect(pid):",
-  "    try:",
-  '        with os.scandir("/proc/" + pid + "/fd") as entries:',
-  "            for entry in entries:",
-  "                if not entry.name.isascii() or not entry.name.isdigit():",
-  "                    continue",
-  "                try:",
-  "                    target = os.readlink(entry.path)",
-  "                except OSError as error:",
-  "                    if error.errno in unobservable:",
-  "                        continue",
-  "                    raise",
-  "                if target.startswith(prefix):",
-  "                    holders.add(int(pid))",
-  "                    held_markers.add(target)",
-  "    except OSError as error:",
-  "        if error.errno not in unobservable:",
-  "            raise",
-  "",
-  "try:",
-  '    if not os.access("/proc", os.R_OK | os.X_OK):',
-  "        sys.exit(2)",
-  '    if len(sys.argv) > 2 and sys.argv[2] != "--sweep":',
-  "        pid = sys.argv[2]",
-  "        if not pid.isascii() or not pid.isdigit() or int(pid) <= 0:",
-  "            sys.exit(2)",
-  "        inspect(pid)",
-  "    else:",
-  '        with os.scandir("/proc") as entries:',
-  "            for entry in entries:",
-  "                if entry.name.isascii() and entry.name.isdigit() and int(entry.name) > 0:",
-  "                    inspect(entry.name)",
-  "except OSError:",
-  "    sys.exit(2)",
-  "",
-  'if len(sys.argv) > 2 and sys.argv[2] == "--sweep":',
-  "    for marker in sys.argv[3:]:",
-  "        if marker not in held_markers:",
-  "            try:",
-  "                os.unlink(marker)",
-  "            except OSError:",
-  "                pass",
-  "",
-  "for pid in sorted(holders):",
-  "    print(pid)",
-  "PY",
-  "}",
 ].join("\n");
 
 /** Terminate background shell wrappers for one cancelled run. Browser teardown stays screen-scoped. */
