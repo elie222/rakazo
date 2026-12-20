@@ -12892,6 +12892,10 @@ msgstr "Вихідні дані"
 msgid "Own computer"
 msgstr "Власний комп'ютер"
 
+#: apps/mobile/app/(settings)/billing.tsx
+msgid "Own key or subscription"
+msgstr "Власний ключ або підписка"
+
 #: apps/web/src/pages/shell/bots/avatar-studio-popover.tsx
 msgid "Own shape"
 msgstr "Власна форма"
@@ -19747,7 +19751,6 @@ msgstr "Ваш сеанс завершився"
 msgid "Your skills"
 msgstr "Ваші навички"
 
-#: apps/mobile/app/(settings)/billing.tsx
 #: apps/mobile/app/paywall.tsx
 #: apps/web/src/components/billing/ModelCredits.tsx
 msgid "Your subscription or API key"

@@ -12897,6 +12897,10 @@ msgstr "פלט"
 msgid "Own computer"
 msgstr "מחשב משלו"
 
+#: apps/mobile/app/(settings)/billing.tsx
+msgid "Own key or subscription"
+msgstr "מפתח עצמי או מנוי"
+
 #: apps/web/src/pages/shell/bots/avatar-studio-popover.tsx
 msgid "Own shape"
 msgstr "צורה משלו"
@@ -19752,7 +19756,6 @@ msgstr "פג תוקף הסשן"
 msgid "Your skills"
 msgstr "המיומנויות שלך"
 
-#: apps/mobile/app/(settings)/billing.tsx
 #: apps/mobile/app/paywall.tsx
 #: apps/web/src/components/billing/ModelCredits.tsx
 msgid "Your subscription or API key"

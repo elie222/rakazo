@@ -12891,6 +12891,10 @@ msgstr "ผลลัพธ์"
 msgid "Own computer"
 msgstr "คอมพิวเตอร์ของตัวเอง"
 
+#: apps/mobile/app/(settings)/billing.tsx
+msgid "Own key or subscription"
+msgstr "key ของคุณเอง หรือการสมัครใช้งาน"
+
 #: apps/web/src/pages/shell/bots/avatar-studio-popover.tsx
 msgid "Own shape"
 msgstr "รูปทรงของตัวเอง"
@@ -19746,7 +19750,6 @@ msgstr "เซสชันหมดอายุแล้ว"
 msgid "Your skills"
 msgstr "สกิลของคุณ"
 
-#: apps/mobile/app/(settings)/billing.tsx
 #: apps/mobile/app/paywall.tsx
 #: apps/web/src/components/billing/ModelCredits.tsx
 msgid "Your subscription or API key"

@@ -12897,6 +12897,10 @@ msgstr "Uitvoer"
 msgid "Own computer"
 msgstr "Eigen computer"
 
+#: apps/mobile/app/(settings)/billing.tsx
+msgid "Own key or subscription"
+msgstr "Eigen sleutel of abonnement"
+
 #: apps/web/src/pages/shell/bots/avatar-studio-popover.tsx
 msgid "Own shape"
 msgstr "Eigen vorm"
@@ -19752,7 +19756,6 @@ msgstr "Je sessie is verlopen"
 msgid "Your skills"
 msgstr "Je skills"
 
-#: apps/mobile/app/(settings)/billing.tsx
 #: apps/mobile/app/paywall.tsx
 #: apps/web/src/components/billing/ModelCredits.tsx
 msgid "Your subscription or API key"

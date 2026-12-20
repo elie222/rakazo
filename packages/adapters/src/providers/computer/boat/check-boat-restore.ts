@@ -7,6 +7,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { WorkspaceTooLargeError } from "@rakazo/adapter-kit";
 import { openArtifact, sealArtifact } from "@rakazo/db";
+import { createLogger, installLogger } from "@rakazo/logging";
 import {
   checkpointComputerWorkspace,
   restoreComputerWorkspace,
@@ -16,10 +17,32 @@ import { packHome, unpackHome } from "../../../storage/home-archive.js";
 import { compressHome, decodeHome } from "../../../storage/home-blocks.js";
 import { BoatSandboxProvider } from "./boat-sandbox.js";
 
+import { checkBoatBlocks } from "./check-boat-blocks.js";
+
 const apiKey = process.env.BOAT_API_KEY?.trim();
 if (!apiKey) throw new Error("Set BOAT_API_KEY to a disposable test account's key");
 const aboveLimit = process.argv.includes("--above-limit");
 const large = !aboveLimit && process.argv.includes("--large");
+const uploads: number[] = [];
+const downloads: (number | undefined)[] = [];
+installLogger(
+  createLogger({
+    service: "boat-restore-test",
+    sinks: [
+      {
+        write(event) {
+          if (
+            event.message === "computer.restore_verified" &&
+            typeof event.uploadedBytes === "number"
+          )
+            uploads.push(event.uploadedBytes);
+          if (event.message === "computer.workspace_archive" && event.completed)
+            downloads.push(typeof event.archiveBytes === "number" ? event.archiveBytes : undefined);
+        },
+      },
+    ],
+  }),
+);
 const provider = new BoatSandboxProvider({ apiKey });
 const root = await mkdtemp(path.join(tmpdir(), "boat-restore-"));
 const limits = aboveLimit ? { maxBytes: 6 * 1024 ** 3, maxFiles: 100_000 } : undefined;
@@ -79,8 +102,13 @@ try {
       const start = performance.now();
       await restoreComputerWorkspace(store, provider, restoreId, ref, context);
       assert.equal(new TextDecoder().decode(await provider.readFile(ref, "marker", context)), pass);
-      process.stdout.write(`${pass} verified in ${Math.round(performance.now() - start)} ms\n`);
+      process.stdout.write(
+        `${pass} uploaded ${uploads.at(-1)} bytes, verified in ${Math.round(performance.now() - start)} ms\n`,
+      );
     }
+    assert.equal(uploads.length, 2);
+    // The unchanged random payload cannot compress away. Its absence proves reuse.
+    assert.ok(uploads[0]! >= 32 * 1024 ** 2 && uploads[1]! < 32 * 1024 ** 2);
     const stopStarted = performance.now();
     await provider.stop(guest, context);
     assert.ok(await provider.isStopped(guest, context));
@@ -107,18 +135,38 @@ try {
     );
     const backup = "round-trip";
     const start = performance.now();
-    assert.ok(await checkpointComputerWorkspace(store, provider, backup, resumed, context));
     const saved = store.pathFor(backup);
-    const actual = createHash("sha256");
-    for await (const chunk of createReadStream(path.join(saved, "payload"))) actual.update(chunk);
-    assert.equal(actual.digest("hex"), expected.digest("hex"));
-    assert.equal(await readFile(path.join(saved, "marker"), "utf8"), "incremental");
+    const payloadDigest = expected.digest("hex");
+    const verifyCheckpoint = async (marker: string) => {
+      assert.ok(await checkpointComputerWorkspace(store, provider, backup, resumed, context));
+      const actual = createHash("sha256");
+      for await (const chunk of createReadStream(path.join(saved, "payload"))) actual.update(chunk);
+      assert.equal(actual.digest("hex"), payloadDigest);
+      assert.equal(await readFile(path.join(saved, "marker"), "utf8"), marker);
+    };
+    let marker = "incremental";
+    await verifyCheckpoint(marker);
     if (aboveLimit) {
       for (let i = 0; i < 100; i++) {
         assert.equal(await readFile(path.join(saved, "0", String(i)), "utf8"), String(i));
       }
     }
     process.stdout.write(`checkpoint verified in ${Math.round(performance.now() - start)} ms\n`);
+    if (!large && !aboveLimit) {
+      await checkBoatBlocks(root, saved, async () => {
+        marker = "Incremental";
+        await provider.writeFile(
+          resumed,
+          { path: "marker", content: Buffer.from(marker) },
+          context,
+        );
+        await verifyCheckpoint(marker);
+      });
+      assert.equal(downloads.length, 2);
+      process.stdout.write(
+        `checkpoint download bytes before and after a one-byte edit: ${downloads[0] ?? "unknown"}, ${downloads[1] ?? "unknown"}\n`,
+      );
+    }
     await assert.rejects(
       checkpointComputerWorkspace(store, provider, backup, resumed, context, undefined, {
         maxBytes: 1024,
@@ -129,7 +177,7 @@ try {
         error.limit === "bytes" &&
         (error.selected?.bytes ?? 0) >= 32 * 1024 * 1024,
     );
-    assert.equal(await readFile(path.join(saved, "marker"), "utf8"), "incremental");
+    assert.equal(await readFile(path.join(saved, "marker"), "utf8"), marker);
     process.stdout.write("over-limit protection verified\n");
   } finally {
     await provider.destroy(

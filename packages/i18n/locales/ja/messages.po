@@ -12897,6 +12897,10 @@ msgstr "出力"
 msgid "Own computer"
 msgstr "専用コンピューター"
 
+#: apps/mobile/app/(settings)/billing.tsx
+msgid "Own key or subscription"
+msgstr "自分のキーまたはサブスクリプション"
+
 #: apps/web/src/pages/shell/bots/avatar-studio-popover.tsx
 msgid "Own shape"
 msgstr "元の形"
@@ -19752,7 +19756,6 @@ msgstr "セッションの有効期限が切れました"
 msgid "Your skills"
 msgstr "あなたのスキル"
 
-#: apps/mobile/app/(settings)/billing.tsx
 #: apps/mobile/app/paywall.tsx
 #: apps/web/src/components/billing/ModelCredits.tsx
 msgid "Your subscription or API key"

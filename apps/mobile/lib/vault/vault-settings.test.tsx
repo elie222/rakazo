@@ -50,6 +50,9 @@ const { element } = vi.hoisted(() => ({
 }));
 
 vi.mock("../layout/side-insets", () => ({ useSideInsets: () => ({}) }));
+vi.mock("../../components/native/native-action-button", () => ({
+  NativeActionButton: () => null,
+}));
 vi.mock("../appearance/appearance", () => ({ mobileTokens: () => ({}) }));
 vi.mock("../native/native", () => ({
   native: { tertiaryLabel: "tertiary-label" },

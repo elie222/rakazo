@@ -20,9 +20,14 @@ name: Memory
     timeout: 3000
 - takeScreenshot: 02-shared-note
 - openLink: "rakazo:///bot-settings?botId=${RAKAZO_SCREENSHOT_BOT_ID}"
+- extendedWaitUntil:
+    visible: "Advanced"
+    timeout: 15000
+- tapOn: "Advanced"
 - scrollUntilVisible:
     element: "preferences.md"
     direction: DOWN
+    speed: 80
     timeout: 15000
 - tapOn: "preferences.md"
 - extendedWaitUntil:

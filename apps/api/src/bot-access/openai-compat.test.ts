@@ -113,6 +113,7 @@ describe("OpenAI-compatible chat", () => {
     expect(unsentText("", "Hello")).toBe("Hello");
     expect(unsentText("Hello", "Hello\n\nworld")).toBe("\n\nworld");
     expect(unsentText("Done.\n\nShall I post it?", "Done.\n\nPosted it.")).toBe("\n\nPosted it.");
+    expect(unsentText("Result 😀", "Result 😃")).toBe("\n\n😃");
     expect(unsentText("Hello there", "Hello")).toBe("");
   });
 

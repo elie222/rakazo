@@ -97,6 +97,14 @@ export async function* packHome(
   let held: Buffer[] = [];
   let length = 0;
   for await (const part of entries()) {
+    // Keep a full file block independent of preceding headers and small edits.
+    if (part.length === READ_CHUNK) {
+      if (length) yield Buffer.concat(held);
+      held = [];
+      length = 0;
+      yield part;
+      continue;
+    }
     held.push(part);
     length += part.length;
     if (length >= READ_CHUNK) {

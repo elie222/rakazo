@@ -726,10 +726,10 @@ export async function checkpointRunComputerWorkspace(
   computer: ComputerRef,
   context: AdapterContext,
   /** Saves only while no person has the screen, and lets nobody take it until the save ends. */
-  options: { requireNoUserControl?: boolean } = {},
+  options: { requireNoUserControl?: boolean; resumedSave?: boolean } = {},
 ): Promise<string | undefined> {
   const shared = computerRecord.scope === "team";
-  if (!shared && !options.requireNoUserControl)
+  if (!shared && !options.requireNoUserControl && !options.resumedSave)
     return checkpointAndRecordComputerWorkspace(deps, computerRecord, computer, context, {
       opportunistic: true,
     });
@@ -793,7 +793,7 @@ export async function checkpointRunComputerWorkspace(
       id: computerRecord.id,
       state: "running",
       providerRef: computer.providerRef,
-      ...(shared
+      ...(shared || options.resumedSave
         ? {
             executionLeases: {
               none: {

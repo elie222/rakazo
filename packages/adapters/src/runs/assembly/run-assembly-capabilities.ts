@@ -112,7 +112,7 @@ import { historyReplaysOutsideContent, historyToolResults } from "../turn/tool-s
 import type { ThreadHistory, TurnContext } from "./run-assembly-history.js";
 import type { ConnectedRun, RunRecords, SavedTurn } from "./run-assembly-records.js";
 import { runBrowserRouting } from "./run-browser-routing.js";
-import { lazyRunComputer } from "./run-computer.js";
+import { lazyRunComputer, workspaceSaveTarget } from "./run-computer.js";
 import { BOT_DIRECTORY_LIMIT } from "./run-instructions.prompt.js";
 import { runReplyMode } from "./run-replies.prompt.js";
 import { createRunTrustLoaders } from "./run-trust.js";
@@ -326,12 +326,12 @@ export async function prepareRunComputer(
     (await deps.sandbox.provisionKind?.(storedComputer.homeKey)) ?? storedComputer.kind;
   const computerAvailable = !computerOff && !sandboxKindCapabilities(computerKind).unavailable;
   const workspaceCheckpoint = createRunWorkspaceCheckpoint(
-    async () => {
+    async (target) => {
       // A save would close the browsers on the user who has the screen.
       if (hold.takeover.heldForTakeover) return;
       let computer = runComputer.ready;
-      if (!computer && hold.takeover.resumeCheckpoint) {
-        // A resumed turn that used no tools still saves the takeover, but never starts a computer.
+      if (!computer && (target || hold.takeover.resumeCheckpoint)) {
+        // A resumed turn that used no tools still saves pending work, but never starts a computer.
         const current = await deps.prisma.computer.findUnique({
           where: { id: storedComputer.id },
           select: {
@@ -352,9 +352,11 @@ export async function prepareRunComputer(
         )
           computer = toComputerRef(current);
       }
-      if (!computer) return;
+      if (!computer || (target && workspaceSaveTarget(storedComputer.id, computer) !== target))
+        return;
       await checkpointRunComputerWorkspace(deps, storedComputer, computer, context, {
         requireNoUserControl: Boolean(hold.takeover.resumeCheckpoint),
+        resumedSave: Boolean(target),
       });
     },
     { id: storedComputer.id, kind: computerKind },
