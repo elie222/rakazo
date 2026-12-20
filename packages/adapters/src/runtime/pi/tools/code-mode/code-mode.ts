@@ -67,14 +67,18 @@ export function codeModeAgentTool(
     async execute(parentId, params, signal, update) {
       const deno = codeModeRuntime(host.request.botId);
       const { code, save } = params as { code: string; save?: boolean };
-      let refusal = resuming
+      let reuseOutcome = resuming
         ? "resumed"
         : save !== true
           ? "one_off"
           : host.toolCallBudget.count !== 1
             ? "late"
             : undefined;
-      let outcome = "interrupted";
+      let execution = "runner_error";
+      function rejectScript(reason: string, message: string): never {
+        execution = reason;
+        throw new Error(message);
+      }
       if (!deno || typeof code !== "string" || !code || code.length > 16000)
         throw new Error(codeModeErrors.invalidRequest);
       const deadline = deadlineSignal(
@@ -124,12 +128,12 @@ export function codeModeAgentTool(
         for await (const chunk of child.stdout) {
           deadline.throwIfAborted();
           pending += chunk;
-          if (pending.length > 256 * 1024) throw new Error(codeModeErrors.outputTooLarge);
+          if (pending.length > 256 * 1024) rejectScript("too_large", codeModeErrors.outputTooLarge);
           if (!pending.includes("\n")) continue;
           const data = message.parse(JSON.parse(pending));
           pending = "";
           if ("error" in data) {
-            outcome = "script_error";
+            execution = "script_error";
             return {
               ...result(
                 codeModeErrors.scriptFailed(redactSecrets(data.error, host.request.secrets ?? [])),
@@ -140,12 +144,13 @@ export function codeModeAgentTool(
           if ("value" in data) {
             const text = redactSecrets(JSON.stringify(data.value), host.request.secrets ?? []);
             const canSave =
-              !refusal &&
+              !reuseOutcome &&
               count > 0 &&
               host.pendingShells.length === 0 &&
               toolResultError(data.value) === undefined &&
               clipToolResultText(text) === text;
-            outcome = canSave ? "eligible" : "invalid_result";
+            execution = "returned";
+            reuseOutcome ??= canSave ? "eligible" : "invalid_result";
             if (canSave) host.request.routineScript?.save(code);
             if (data.quiet && data.value === null && host.request.routineScript) {
               if (!canSave) return { ...result(codeModeErrors.quietFailed), isError: true };
@@ -153,9 +158,9 @@ export function codeModeAgentTool(
             }
             return result(text);
           }
-          if (++count > 32) throw new Error(codeModeErrors.toolLimit);
+          if (++count > 32) rejectScript("tool_limit", codeModeErrors.toolLimit);
           if (["ask_user", "request_takeover", "request_secret"].includes(data.call.name))
-            throw new Error(codeModeErrors.interactiveTool);
+            rejectScript("interactive", codeModeErrors.interactiveTool);
           const id = script.start
             ? `${parentId}_${count}`
             : JSON.stringify(["code", parentId, count]);
@@ -163,22 +168,30 @@ export function codeModeAgentTool(
             name: data.call.name,
             arguments: data.call.arguments as Record<string, JsonValue>,
           };
+          execution = "tool_error";
           const response = await useTool.execute(id, data.call, deadline, update);
           if (
             host.pausePending ||
             response.terminate ||
             (isRecord(response.details) && response.details.skipped === true)
-          )
+          ) {
+            execution = host.pausePending
+              ? "paused"
+              : response.terminate
+                ? "terminated"
+                : "skipped";
             return response;
+          }
+          execution = "runner_error";
           deadline.throwIfAborted();
           const failed = toolCompletionOutcome({ result: response }) === "failed";
-          if (failed || isRunningShellCommand(response.details)) refusal ??= "tool_incomplete";
+          if (failed || isRunningShellCommand(response.details)) reuseOutcome ??= "tool_incomplete";
           script.completed.push({ name: data.call.name, failed });
           const text = response.content
             .filter((part) => part.type === "text")
             .map((part) => part.text)
             .join("\n");
-          if (text.length > 256 * 1024) throw new Error(codeModeErrors.resultTooLarge);
+          if (text.length > 256 * 1024) rejectScript("too_large", codeModeErrors.resultTooLarge);
           const safe = redactSecrets(text, host.request.secrets ?? []);
           let value: unknown = safe;
           try {
@@ -190,6 +203,10 @@ export function codeModeAgentTool(
         }
         deadline.throwIfAborted();
         throw new Error(codeModeErrors.stopped);
+      } catch (error) {
+        if (deadline.aborted)
+          execution = signal?.aborted || host.signal.aborted ? "cancelled" : "timed_out";
+        throw error;
       } finally {
         host.scriptExecution = undefined;
         deadline.removeEventListener("abort", stop);
@@ -198,7 +215,8 @@ export function codeModeAgentTool(
         if (host.request.routineScript) {
           getLogger().info("routine.script_attempt", {
             replay: Boolean(script.start),
-            outcome: refusal ?? outcome,
+            outcome: reuseOutcome ?? execution,
+            execution,
           });
         }
       }

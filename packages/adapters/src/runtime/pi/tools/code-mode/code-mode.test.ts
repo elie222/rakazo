@@ -264,8 +264,29 @@ describe.runIf(Boolean(codeModeRuntime("bot")))("isolated code mode", () => {
       await tool.execute("later", { code: 'return tools.call({name:"inbox"})', save: true });
       expect(record).not.toHaveBeenCalled();
     }
+    const approval = hostFor(async () => approvalPausedToolResult());
+    approval.request.routineScript = { save: vi.fn() };
+    await script(approval)!.execute("pause", {
+      code: 'return tools.call({name:"save_draft",arguments:{body:"hello"}})',
+      save: true,
+    });
+    expect(approval.pausePending).toBe(true);
+    expect(approval.request.routineScript.save).not.toHaveBeenCalled();
     const attempts = sink.events.filter((e) => e.message === "routine.script_attempt");
-    expect(attempts.map((e) => e.outcome)).toEqual(["script_error", "late", "one_off", "late"]);
+    expect(attempts.map((e) => e.outcome)).toEqual([
+      "script_error",
+      "late",
+      "one_off",
+      "late",
+      "paused",
+    ]);
+    expect(attempts.map((e) => e.execution)).toEqual([
+      "script_error",
+      "returned",
+      "returned",
+      "returned",
+      "paused",
+    ]);
     expect(JSON.stringify(attempts)).not.toMatch(/oops|hello|inbox|tools.call/);
   });
   it("runs an unstarted timer script after approval without promoting it", async () => {
