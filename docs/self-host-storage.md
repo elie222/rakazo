@@ -237,8 +237,12 @@ of the UTC day. Parts added later that day may be written again. A new day
 starts an independent baseline. The sweep keeps baseline parts while any
 retained revision depends on them. Include the entire home prefix in copies.
 
-This reduces writes for largely unchanged workspaces. It still downloads the
-guest export and reads back the complete result to verify it before publication.
+On supported guests the same worker can also skip downloading up to eight files
+of at least 16 MiB each. Both the guest and the worker must verify the contents
+against a previous save. A cold cache uses a full export. A stale copy triggers
+a fresh export before publication. The full workspace still counts toward save
+limits. Track guest transfer savings with `computer.workspace_archive` and its
+`reusedBytes` field. The complete backup is read back before publication.
 Allow for more object requests. Monitor `home.reused.bytes` for the uncompressed
 bytes reused and `home.object.bytes` for bytes written on uploaded revisions.
 

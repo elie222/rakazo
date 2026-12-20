@@ -113,7 +113,7 @@ export class ObjectAgentHomeStore extends LocalAgentHomeStore {
     private readonly limits: HomeArchiveLimits = DEFAULT_HOME_ARCHIVE_LIMITS,
     saveLimits?: WorkspaceExportLimits,
     private readonly compress = false,
-    private readonly incremental = false,
+    readonly incremental = false,
   ) {
     super(root, saveLimits);
   }
@@ -131,11 +131,11 @@ export class ObjectAgentHomeStore extends LocalAgentHomeStore {
     return this.reading(botId, () => super.checkout(botId, dest, context));
   }
 
-  override async *exportRoot(botId: string, signal: AbortSignal) {
+  override async *exportRoot(botId: string, signal: AbortSignal, cachedOnly = false) {
     signal.throwIfAborted();
     const done = this.startReading(botId);
     try {
-      await this.hydrate(botId, { signal });
+      if (!cachedOnly) await this.hydrate(botId, { signal });
       yield* super.exportRoot(botId, signal);
     } finally {
       done();

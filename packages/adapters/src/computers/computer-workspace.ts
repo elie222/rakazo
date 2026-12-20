@@ -44,6 +44,7 @@ import {
 import { sandboxKindCapabilities } from "./sandbox/sandbox-kind-capabilities.js";
 import { BrowserStillRunningError } from "./screens/computer-screens.js";
 import { normalizeWorkspacePath, teamBotWorkspaceDirectory } from "./screens/computer-support.js";
+import { ExportCacheMiss, WorkspaceExport } from "./workspace-export.js";
 
 export {
   shouldSkipPortableWorkspaceFile,
@@ -559,37 +560,58 @@ export async function checkpointComputerWorkspace(
   let stage: "staging" | "export" | "prepare_commit" | "commit" = "staging";
   let selected: WorkspaceTooLargeError["selected"];
   try {
-    // On the data volume, never a container's own disk, and removed later if this process dies.
-    const staging =
-      home instanceof LocalAgentHomeStore
-        ? await home.createStaging()
-        : await createStagingDirectory();
-    stagingDirectory = staging;
-    const disk = await workspaceStaging(staging.path, undefined, stagingPeers(staging.path));
-    limits = { ...saveLimits, maxBytes: Math.min(saveLimits.maxBytes, disk.available) };
-    const use = async (bytes?: number) => {
-      if (!(await disk.fits(bytes))) {
-        stagingFull = true;
-        throw new WorkspaceTooLargeError("bytes");
+    for (const reuse of [true, false]) {
+      try {
+        // On the data volume, never a container's own disk, and removed later if this process dies.
+        stagingDirectory =
+          home instanceof LocalAgentHomeStore
+            ? await home.createStaging()
+            : await createStagingDirectory();
+        const staging = stagingDirectory;
+        const disk = await workspaceStaging(staging.path, undefined, stagingPeers(staging.path));
+        limits = { ...saveLimits, maxBytes: Math.min(saveLimits.maxBytes, disk.available) };
+        if (
+          reuse &&
+          home instanceof LocalAgentHomeStore &&
+          (!(home instanceof ObjectAgentHomeStore) || home.incremental)
+        )
+          new WorkspaceExport(limits, home, homeKey, computer.providerRef);
+        const use = async (bytes?: number) => {
+          if (!(await disk.fits(bytes))) {
+            stagingFull = true;
+            throw new WorkspaceTooLargeError("bytes");
+          }
+        };
+        const count = async (bytes: number) => {
+          copied.bytes += bytes;
+          if (copied.bytes > limits.maxBytes) throw new WorkspaceTooLargeError("bytes");
+          await use(bytes);
+        };
+        stage = "export";
+        await getLogger().withContext(
+          { "computer.id": record?.computer.id, "run.id": context.runId },
+          async () => {
+            for await (const file of sandbox.exportWorkspace(computer, context, limits)) {
+              if (shouldSkipPortableWorkspaceFile(file.path)) continue;
+              if (++copied.files > limits.maxFiles) throw new WorkspaceTooLargeError("files");
+              await use();
+              await writePortableFile(staging.path, file, count);
+            }
+          },
+        );
+        break;
+      } catch (error) {
+        if (!reuse || !(error instanceof ExportCacheMiss)) throw error;
+        WorkspaceExport.plans.get(limits)?.invalidate();
+        context.signal.throwIfAborted();
+        await stagingDirectory?.remove();
+        stagingDirectory = undefined;
+        copied.bytes = copied.files = 0;
+        getLogger().info("computer.export_cache_miss");
       }
-    };
-    const count = async (bytes: number) => {
-      copied.bytes += bytes;
-      if (copied.bytes > limits.maxBytes) throw new WorkspaceTooLargeError("bytes");
-      await use(bytes);
-    };
-    stage = "export";
-    await getLogger().withContext(
-      { "computer.id": record?.computer.id, "run.id": context.runId },
-      async () => {
-        for await (const file of sandbox.exportWorkspace(computer, context, limits)) {
-          if (shouldSkipPortableWorkspaceFile(file.path)) continue;
-          if (++copied.files > limits.maxFiles) throw new WorkspaceTooLargeError("files");
-          await use();
-          await writePortableFile(staging.path, file, count);
-        }
-      },
-    );
+    }
+    const staging = stagingDirectory;
+    if (!staging) throw new Error("Missing workspace staging directory");
     stage = "prepare_commit";
     exportedAt = performance.now();
     record?.onExported?.();
@@ -613,6 +635,7 @@ export async function checkpointComputerWorkspace(
     ) {
       await home.markHostCacheRevision(homeKey, revision);
     }
+    if (!excluded?.size) WorkspaceExport.plans.get(limits)?.remember();
     outcome = "committed";
     return revision;
   } catch (error) {
