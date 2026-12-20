@@ -4436,10 +4436,9 @@ describe("MCP connector tool list cache", () => {
       expect(manual).toMatchObject({ status: "ok", observedAt });
       expect(writes).toHaveBeenCalledWith({
         where: {
-          AND: [
-            expect.anything(),
+          AND: expect.arrayContaining([
             { OR: [{ healthCheckedAt: null }, { healthCheckedAt: { lte: observedAt } }] },
-          ],
+          ]),
         },
         data: expect.objectContaining({ healthCheckedAt: observedAt }),
       });

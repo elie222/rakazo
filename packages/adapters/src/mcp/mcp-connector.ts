@@ -48,6 +48,7 @@ import {
 import { DEFAULT_MCP_INSTALL_TIMEOUT_MS, defaultMcpPackagesRoot } from "./mcp-package-installer.js";
 import { needsMcpReauthorization, reportExpiredMcpSignIn } from "./mcp-reconnect-card.js";
 import type { McpServerHealthUpdate } from "./mcp-server-health.js";
+import { MCP_TOOL_AUTH_FAILURE } from "./mcp-server-health.js";
 import { withoutDuplicatedStructuredText } from "./mcp-structured-text.js";
 import {
   currentMcpAssignment,
@@ -82,8 +83,6 @@ export {
   DEFAULT_MCP_STDIO_STARTUP_TIMEOUT_MS,
   type McpConnectorOptions,
 } from "./sessions/mcp-sessions.js";
-
-const TOOL_AUTH_FAILURE = "The server rejected the connection credentials.";
 
 // Some servers return the same credential rejection as text in a tool
 // error or as a JSON-RPC error instead of an HTTP challenge.
@@ -374,7 +373,7 @@ export class McpConnector implements ConnectorProvider {
           this.discoveryBackoff.delete(key);
           this.unavailable.delete(key);
           // Only a listing the server answered says it is healthy; a cached one says nothing.
-          if (!listed.cached && server.healthMessage !== TOOL_AUTH_FAILURE)
+          if (!listed.cached && server.healthMessage !== MCP_TOOL_AUTH_FAILURE)
             void this.sessions.recordHealth(
               assignment.server.id,
               { status: "ok", message: null, toolCount: listed.tools.length },
@@ -677,8 +676,8 @@ export class McpConnector implements ConnectorProvider {
       await this.sessions.recordHealth(
         server.id,
         failed
-          ? { status: "error", message: TOOL_AUTH_FAILURE }
-          : { status: "ok", toolCount: server.healthToolCount },
+          ? { status: "error", message: MCP_TOOL_AUTH_FAILURE }
+          : { status: "ok", toolCount: server.healthToolCount, toolSucceeded: true },
         { revision: server.revision },
       );
       const events = this.options.events;
@@ -698,7 +697,7 @@ export class McpConnector implements ConnectorProvider {
         launchSecrets = entry?.launchSecrets ?? [];
         const result = await invoke(session);
         if (toolAuthenticationFailed(result)) await recordAuth(true);
-        else if (!result.isError && server.healthMessage === TOOL_AUTH_FAILURE)
+        else if (!result.isError && server.healthMessage === MCP_TOOL_AUTH_FAILURE)
           await recordAuth(false);
         return {
           result,
@@ -777,8 +776,8 @@ export class McpConnector implements ConnectorProvider {
   ): Promise<McpServerProbe> {
     const update = await probe;
     // Listing tools is insufficient evidence that a rejected tool call will work.
-    if (update.status === "ok" && server.healthMessage === TOOL_AUTH_FAILURE)
-      return { ...update, status: "error", message: TOOL_AUTH_FAILURE };
+    if (recordHealth && update.status === "ok" && server.healthMessage === MCP_TOOL_AUTH_FAILURE)
+      return { ...update, status: "error", message: MCP_TOOL_AUTH_FAILURE };
     if (update.status === "unknown") {
       // Save marks stdio servers installing even when the package is already present.
       if (recordHealth && server.transport === "stdio")

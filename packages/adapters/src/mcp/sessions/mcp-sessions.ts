@@ -279,6 +279,7 @@ export class McpSessions {
       update.status,
       update.message ?? null,
       update.toolCount ?? null,
+      update.toolSucceeded ?? false,
       options.revision ?? null,
     ]);
     const last = this.healthWrites.get(serverId);
