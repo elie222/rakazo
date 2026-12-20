@@ -23,6 +23,12 @@ export async function schedulePlanStartEmails(
 ): Promise<void> {
   const { schedule } = deps;
   if (!schedule) return;
+  const remind = deps.modelCredits && live.byokPlan && !live.creditAmountCents;
+  // If the first mail is already due, shift both together to keep them a day apart.
+  const now = Date.now();
+  const start = live.currentPeriodStartsAt?.getTime() ?? now;
+  const firstDelay = remind ? MODEL_CONNECTION_EMAIL_DELAY_MS : AGENT_IMPORT_EMAIL_DELAY_MS;
+  const base = start + firstDelay > now ? start : now;
   // The owner is looked up inside the guarded call: a failed read must not stop the sync either.
   const queue = (kind: Parameters<ScheduleLifecycleEmail>[0], delayMs: number) =>
     bestEffort(
@@ -30,28 +36,15 @@ export async function schedulePlanStartEmails(
       retry(
         async () => {
           const userId = await deps.ownerUserId(organizationId);
-          if (userId)
-            await schedule(kind, { organizationId, userId }, dueAfterStart(live, delayMs));
+          if (userId) await schedule(kind, { organizationId, userId }, new Date(base + delayMs));
         },
         { attempts: 3 },
       ),
     );
-  // An own-key plan runs nothing until its owner connects a model, so a day in, if they still
-  // have not, they are given a one-time credit to try it with. Without model credits the
-  // deployment's own model serves everyone, so nobody needs one.
-  if (deps.modelCredits && live.byokPlan && !live.creditAmountCents)
-    await queue("model-credit", MODEL_CONNECTION_EMAIL_DELAY_MS);
+  // Remind trial owners about unused starter credits. Plans without a trial
+  // still get their one-time grant at reminder time.
+  if (remind) await queue("model-credit", MODEL_CONNECTION_EMAIL_DELAY_MS);
   // Two days into any plan its owner is shown how to bring an assistant over, unless they
   // already have: a day after the model reminder, so the two never arrive together.
   await queue("agent-import", AGENT_IMPORT_EMAIL_DELAY_MS);
-}
-
-/**
- * From the plan's own start, so every sync that sees it names the same time. A start recorded
- * later than the delay still leaves the owner the whole delay.
- */
-function dueAfterStart(live: BillingSubscriptionSnapshot, delayMs: number): Date {
-  const now = Date.now();
-  const fromStart = (live.currentPeriodStartsAt?.getTime() ?? now) + delayMs;
-  return new Date(fromStart > now ? fromStart : now + delayMs);
 }

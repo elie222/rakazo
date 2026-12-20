@@ -5,6 +5,7 @@ export const JA_MESSAGES: Record<string, string> = {
   "Revoke Local Computer Access": "ローカルコンピュータへのアクセスを取り消す",
   "Change Rakazo Server…": "Rakazoサーバを変更…",
   "Switch Server": "サーバを切り替え",
+  "Open Server in New Window": "サーバーを新しいウィンドウで開く",
   "Add Server…": "サーバを追加…",
   "Hide {name}": "{name}を非表示",
   "Hide Others": "ほかを非表示",
@@ -47,6 +48,7 @@ export const JA_MESSAGES: Record<string, string> = {
   "Checking for Updates…": "アップデートを確認中…",
   "Downloading Update…": "アップデートをダウンロード中…",
   "Restart to Update…": "再起動してアップデート…",
+  "Installing Update…": "アップデートをインストール中…",
   "Downloading Rakazo {version}…": "Rakazo {version}をダウンロード中…",
   "Rakazo {version} is ready to install.": "Rakazo {version}をインストールする準備ができました。",
   Restart: "再起動",
@@ -70,6 +72,28 @@ export const JA_MESSAGES: Record<string, string> = {
   "The update could not be completed. Try again later.":
     "アップデートを完了できませんでした。しばらくしてからもう一度お試しください。",
   "Could not reach the update server.": "アップデートサーバに接続できませんでした。",
+  "Let your voice provider read and control {app} while you talk?":
+    "会話中に音声サービスの提供元が {app} の内容を読み取り、操作することを許可しますか？",
+  "It will receive your audio and window text, and may see images of the whole app window.":
+    "音声とウィンドウ内のテキストが提供元に送信されます。アプリのウィンドウ全体の画像も提供元に表示される場合があります。",
+  "Allow your voice provider to read and control apps you switch to during this session, starting with {app}?":
+    "このセッション中、音声プロバイダーが {app} をはじめ、切り替え先のアプリを読み取って操作することを許可しますか？",
+  "Live control": "ライブ操作",
+  "Click the app you want to control by voice.": "音声で操作したいアプリをクリックしてください。",
+  "your voice provider": "音声サービスの提供元",
+  "Allow {provider} to control apps when you start Live?":
+    "ライブ操作の開始時に、{provider} にアプリの操作を許可しますか？",
+  "{provider} receives your commands as text and can read and control apps, including seeing images of their windows. Audio stays on this Mac unless you turn off local transcription. You can forget this approval in Live control settings.":
+    "{provider} には指示がテキストで送信されます。提供元はアプリの内容を読み取って操作でき、ウィンドウの画像も確認できます。ローカル文字起こしをオフにしない限り、音声はこのMacの外に送信されません。この許可は「ライブ操作」の設定で取り消せます。",
+  "{provider} receives your audio and can read and control apps you ask Live to open, including seeing images of their windows. You can forget this approval in Live control settings.":
+    "{provider} には音声が送信されます。提供元は、ライブ操作で開くよう指示したアプリの内容を読み取って操作でき、ウィンドウの画像も確認できます。この許可は「ライブ操作」の設定で取り消せます。",
+  "Live starts with {app} and can switch apps. {provider} receives your audio, window text and images of app windows. This applies to future Live sessions on this device. You can forget this approval in Live control settings.":
+    "ライブ操作は {app} から始まり、他のアプリにも切り替えられます。{provider} には音声、ウィンドウ内のテキスト、アプリのウィンドウの画像が送信されます。この許可は、このデバイスで次回以降にライブ操作を使うときにも適用されます。この許可は「ライブ操作」の設定で取り消せます。",
+  "Allow hands-free Live on this device": "このデバイスでハンズフリーのライブ操作を許可",
+  "Hands-free Live can switch apps, click and fill empty fields without asking. Nearby voices or misleading screens could trigger actions.":
+    "ハンズフリーのライブ操作では、確認なしでアプリの切り替え、クリック、空欄への入力ができます。周囲の声や誤解を招く画面表示によって操作が実行されることがあります。",
+  "Allow and start Live": "許可してライブ操作を開始",
+  "Start live control": "ライブ操作を開始",
   "Allow local computer access?": "ローカルコンピュータへのアクセスを許可しますか？",
   "Allow bots to use this computer?": "ボットにこのコンピュータの使用を許可しますか？",
   "Let a bot browse through this computer?":
@@ -147,8 +171,6 @@ export const JA_MESSAGES: Record<string, string> = {
   "Could not reach that address.": "そのアドレスに接続できませんでした。",
   "A connection attempt is already running.": "接続の試行がすでに進行中です。",
   "Could not open that server. {detail}": "そのサーバを開けませんでした。{detail}",
-  "Could not reconnect to the saved server. {detail}":
-    "保存したサーバに再接続できませんでした。{detail}",
   "The server page did not become ready.": "サーバのページが準備完了になりませんでした。",
   "Page failed to load.": "ページを読み込めませんでした。",
   "Renderer stopped ({reason}).": "レンダラが停止しました（{reason}）。",
@@ -191,6 +213,8 @@ export const JA_MESSAGES: Record<string, string> = {
     "Rakazoのサービスが起動しませんでした。下の出力を確認してから再試行してください。",
   "The stack started but the web app did not answer. Retry, and check the output below.":
     "スタックは起動しましたが、Webアプリが応答しませんでした。再試行して、下の出力を確認してください。",
+  "Check that the desktop stack’s .env file is readable and no larger than 4 MiB, then retry.":
+    "デスクトップアプリのローカルスタックの .env ファイルが読み取り可能で、サイズが 4 MiB 以下であることを確認してから、再試行してください。",
   "Could not prepare the local stack. Retry.":
     "ローカルスタックを準備できませんでした。再試行してください。",
   "Could not stop the local stack. Check that Docker is running, then try again.":
@@ -263,4 +287,63 @@ export const JA_MESSAGES: Record<string, string> = {
   "Allow {name} to show notifications?": "{name}に通知の表示を許可しますか？",
   "{name} was removed.": "{name}は削除されました。",
   "Move to Trash": "ゴミ箱に入れる",
+  "Share calendar names?": "カレンダー名を共有しますか？",
+  "Share reminder list names?": "リマインダーのリスト名を共有しますか？",
+  "Read calendar events?": "カレンダーの予定を読み取りますか？",
+  "Add calendar event?": "カレンダーの予定を追加しますか？",
+  Add: "追加",
+  "All day": "終日",
+  "Repeats every {interval} day(s)": "{interval}日ごとに繰り返し",
+  "Repeats every {interval} week(s)": "{interval}週間ごとに繰り返し",
+  "{count} occurrences": "{count}回",
+  "Read reminders?": "リマインダーを読み取りますか？",
+  "Add reminder?": "リマインダーを追加しますか？",
+  "Complete reminder?": "リマインダーを完了しますか？",
+  Complete: "完了",
+  "Search notes?": "メモを検索しますか？",
+  "Read note?": "メモを読み取りますか？",
+  "Add note?": "メモを追加しますか？",
+  "Read your messages?": "メッセージを読みますか？",
+  "All conversations": "すべての会話",
+  "Send this message?": "このメッセージを送信しますか？",
+  Send: "送信",
+  "Search contacts?": "連絡先を検索しますか？",
+  "Search Mail?": "メールを検索しますか？",
+  Inbox: "受信",
+  Sent: "送信済み",
+  "Read email?": "メールを読みますか？",
+  "To: {addresses}": "宛先：{addresses}",
+  "Cc: {addresses}": "Cc：{addresses}",
+  "Create email draft?": "メールの下書きを作成しますか？",
+  Create: "作成",
+  "Share your location?": "現在地を共有しますか？",
+  Share: "共有",
+  "Can't read this part of the screen.": "画面のこの部分は読み取れません。",
+  "Click something to ask about it, or drag to select an area.":
+    "質問したい項目をクリックするか、ドラッグして範囲を選択してください。",
+  "Drag the app into the list and turn it on.": "アプリをリストにドラッグしてオンにしてください。",
+  "Return to Rakazo": "Rakazo に戻る",
+  "Point and Ask works in other apps. Move Rakazo out of the way.":
+    "「指して質問」は他のアプリで使えます。Rakazo のウインドウを横に移動してください。",
+  "Can't tell which window is on top here.": "ここでどのウインドウが最前面か判断できません。",
+  "Password fields can't be picked.": "パスワード欄は選択できません。",
+  "Picking isn't available on this desktop. Press Enter to ask without picking.":
+    "このデスクトップでは選択できません。選択せずに質問するには Enter キーを押してください。",
+  "Point and Ask": "指して質問",
+  "Region of {app}": "{app} の領域",
+  Screen: "画面",
+  "Screen region": "画面の領域",
+  "This looks like a password or key, so it can't be picked.":
+    "パスワードまたはキーのようなので選択できません。",
+  "This window is private, so it can't be picked.": "このウインドウは非公開のため選択できません。",
+  "To pick a region, allow Rakazo in System Settings > Privacy & Security > Screen Recording.":
+    "領域を選択するには、システム設定 > プライバシーとセキュリティ > 画面収録 で Rakazo を許可してください。",
+  "To pick, allow Rakazo in System Settings > Privacy & Security > Accessibility.":
+    "選択するには、システム設定 > プライバシーとセキュリティ > アクセシビリティ で Rakazo を許可してください。",
+  "Turn on accessibility support to pick.":
+    "選択するには、アクセシビリティのサポートをオンにしてください。",
+  "Can’t reach Rakazo Cloud": "Rakazo Cloudに接続できません",
+  "Can’t reach {host}": "{host}に接続できません",
+  "Reconnecting…": "再接続しています…",
+  "Switch server": "サーバーを切り替え",
 };

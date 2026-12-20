@@ -1,4 +1,5 @@
 @import "tailwindcss";
+@import "./components/header-fade.css";
 @import "@rakazo/ui-web/styles.css";
 
 @source "../../packages/ui-web/src/**/*.{ts,tsx}";

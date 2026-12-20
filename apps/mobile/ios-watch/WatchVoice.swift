@@ -100,10 +100,11 @@ final class WatchRecorder {
     do {
       try session.setCategory(.record, mode: .default)
       try session.setActive(true)
+      WatchAudioSession.owner = self
     } catch {
       return nil
     }
-    defer { try? session.setActive(false, options: .notifyOthersOnDeactivation) }
+    defer { WatchAudioSession.release(self) }
     guard
       let recorder = try? AVAudioRecorder(
         url: file,

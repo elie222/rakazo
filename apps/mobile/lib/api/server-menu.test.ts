@@ -2,9 +2,7 @@ import { describe, expect, it } from "vitest";
 import { defaultApiBase, displaySavedServer } from "./endpoint";
 import type { SavedServer } from "./saved-servers";
 import {
-  ACCOUNT_ACTION_PREFIX,
-  accountFromAction,
-  accountSwitchActions,
+  accountTitle,
   accountToDropForNew,
   otherAccounts,
   serverMenuActions,
@@ -65,16 +63,11 @@ describe("server menu", () => {
     },
   ];
 
-  it("lists parked accounts with their server when not the default", () => {
-    const others = otherAccounts(defaultApiBase(), me, parked);
-    const actions = accountSwitchActions(others);
-    expect(actions.map((a) => [a.title, a.state])).toEqual([
-      ["work@example.com", "off"],
-      ["home@example.com on rakazo.example.com", "off"],
+  it("names an account by its server only when not the default", () => {
+    expect(parked.map(accountTitle)).toEqual([
+      "work@example.com",
+      "home@example.com on rakazo.example.com",
     ]);
-    const id = actions[1]?.id ?? "";
-    expect(id.startsWith(ACCOUNT_ACTION_PREFIX)).toBe(true);
-    expect(accountFromAction(id, parked)).toBe(parked[1]);
   });
 
   it("does not count a parked copy of the account in use as another account", () => {

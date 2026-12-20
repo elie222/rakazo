@@ -15,7 +15,10 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 vi.mock("../../../lib/query/rpc", () => {
   const rpc = {
     // No earlier versions of the computer's files to restore.
-    computer: { homeVersions: vi.fn(async () => []) },
+    computer: {
+      status: vi.fn(async () => ({ state: "stopped" })),
+      homeVersions: vi.fn(async () => []),
+    },
     bots: {
       get: vi.fn(),
       update: vi.fn(),
@@ -146,15 +149,18 @@ vi.mock("./avatar-studio-popover", () => ({
     value,
     avatarSet,
     onChange,
+    disabled,
   }: {
     value: string;
     avatarSet?: BotAvatarSet;
     onChange: (value: string, avatarSet?: BotAvatarSet) => void;
+    disabled?: boolean;
   }) => (
     <>
       <button
         type="button"
         aria-label="Avatar color"
+        disabled={disabled}
         data-color={value}
         onClick={() => onChange(value === "blue" ? "ink" : "blue")}
       />
@@ -347,7 +353,7 @@ it("shows the profile and folds the settings away", async () => {
     [...card.querySelectorAll('label, button[id$="-model"]')].map(
       (node) => node.firstChild?.textContent,
     ),
-  ).toEqual(["Model", "Notifications", "Own computer"]);
+  ).toEqual(["Model", "Notifications", "Own computer", "Manage other bots"]);
 });
 
 it.each([
@@ -514,8 +520,12 @@ describe("BotSettings thinking options", () => {
     ]);
     await render("Billing", { modelProvider: "openai-compatible", modelId: "beta" });
     await act(() => flush());
-    const checked = (await openModelPicker()).find((option) => option.dataset.checked === "true");
-    expect(checked?.dataset.value).toBe("openai-compatible::beta");
+    const options = await openModelPicker();
+    expect(options.map((option) => option.dataset.value)).toContain(
+      "openai-compatible@newer::beta",
+    );
+    const checked = options.find((option) => option.dataset.checked === "true");
+    expect(checked?.dataset.value).toBe("openai-compatible@cred-compatible::beta");
     expect((await openOptions(thinkingField())).map((option) => option.textContent)).toEqual([
       "Minimal",
       "Low",
@@ -682,6 +692,18 @@ describe("BotSettings description saves", () => {
       description: "Invoices",
     });
     expect(onSave.mock.lastCall?.[0]).not.toHaveProperty("instructions");
+  });
+});
+
+describe("BotSettings for someone who can only use the bot", () => {
+  it("locks the picture, description and tools like the other settings", async () => {
+    await render("Billing", { canEdit: false, disabledBuiltinTools: ["remember"] });
+    const locked = (selector: string) =>
+      container.querySelector<HTMLButtonElement | HTMLTextAreaElement>(selector)?.disabled;
+    expect(locked('[aria-label="Avatar color"]')).toBe(true);
+    expect(descriptionField().disabled).toBe(true);
+    expect(locked('[id$="-fleet-management"]')).toBe(true);
+    expect(locked('[aria-label="Enable Remember"]')).toBe(true);
   });
 });
 

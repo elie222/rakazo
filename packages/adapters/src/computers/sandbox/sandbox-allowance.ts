@@ -1,6 +1,8 @@
 import type { ComputerRef, SandboxProvider } from "@rakazo/adapter-kit";
+import { SandboxAllowanceUsedError } from "@rakazo/adapter-kit";
 import {
-  ComputerSizeSchema,
+  DEV_SANDBOX_SIZE_HOURLY_COST_MICROS,
+  DevSandboxSizeSchema,
   SANDBOX_HOURLY_COST_MICROS,
   SANDBOX_SIZE_HOURLY_COST_MICROS,
 } from "@rakazo/contracts";
@@ -17,8 +19,8 @@ export function sandboxHourlyCostMicros(
 ): number {
   if (computer.ownConnection || sandboxKindCapabilities(computer.kind).runsOnUserMachine) return 0;
   if (!sandbox.billsWhileRunning?.(computer)) return 0;
-  const size = ComputerSizeSchema.safeParse(computer.size).data;
-  return size ? SANDBOX_SIZE_HOURLY_COST_MICROS[size] : SANDBOX_HOURLY_COST_MICROS;
+  const size = DevSandboxSizeSchema.safeParse(computer.size).data;
+  return size ? DEV_SANDBOX_SIZE_HOURLY_COST_MICROS[size] : SANDBOX_HOURLY_COST_MICROS;
 }
 
 /** Standard-hour equivalents keep the allowance and its breakdown in the same units. */
@@ -48,12 +50,13 @@ export async function sandboxAllowance(
   };
 }
 
-/** Whole hours, or tenths under one hour, so time that is left never reads as zero. */
+/** Preserve the final fraction so clients can distinguish it from an exhausted allowance. */
 export function sandboxHoursLeft(
   allowance: { limitMicros: number; usedMicros: number },
   hourMicros = SANDBOX_HOURLY_COST_MICROS,
 ): number {
   const hours = Math.max(0, allowance.limitMicros - allowance.usedMicros) / hourMicros;
+  if (hours < 0.1) return hours;
   return hours >= 1 ? Math.floor(hours) : Math.floor(hours * 10) / 10;
 }
 
@@ -70,4 +73,25 @@ export async function sandboxAllowanceUsedUp(
   if (!space) return false;
   const allowance = await sandboxAllowance(deps, space.organizationId);
   return allowance !== null && allowance.usedMicros >= allowance.limitMicros;
+}
+
+/**
+ * Refuses to start a computer that bills when its organization has spent this period's
+ * allowance. Returns whether it runs on its owner's own connection, for the later recheck.
+ */
+export async function assertComputerStartAllowance(
+  deps: AllowanceDeps,
+  computer: { homeKey: string; kind: string; spaceId: string },
+): Promise<boolean> {
+  const startKind = (await deps.sandbox.provisionKind?.(computer.homeKey)) ?? computer.kind;
+  const ownConnection = (await deps.sandbox.ownConnection?.(computer.homeKey)) ?? false;
+  if (
+    await sandboxAllowanceUsedUp(deps, {
+      spaceId: computer.spaceId,
+      kind: startKind,
+      ownConnection,
+    })
+  )
+    throw new SandboxAllowanceUsedError();
+  return ownConnection;
 }

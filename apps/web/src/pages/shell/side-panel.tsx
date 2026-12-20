@@ -5,6 +5,7 @@ import { X } from "lucide-react";
 import type { ComponentProps, Dispatch, ReactNode, SetStateAction } from "react";
 import { memo, Suspense } from "react";
 import { ErrorBoundary, SectionLoadFailed } from "../../components/ErrorBoundary";
+import { forgetUnsavedDrafts } from "../../lib/composer/composer-draft";
 import { lazyComponent } from "../../lib/platform/preload-recovery";
 import type { createSpaceRpc } from "../../lib/query/rpc";
 import type { RoutineEditor as RoutineEditorComponent } from "../routines/RoutineEditor";
@@ -13,6 +14,7 @@ import { PanelHeader } from "./panel-header";
 import { ResizableSidePanel } from "./resizable-side-panel";
 import type { Panel } from "./right-panel-state";
 import { panelClosesOnEscape } from "./right-panel-state";
+import type { SideChatProps } from "./side-chat/side-chat-panel";
 import { firstThreadRoute } from "./use-shell-navigation";
 
 const PagesList = lazyComponent(() =>
@@ -27,6 +29,9 @@ const CreateGroupForm = lazyComponent(() =>
 const GroupSettings = lazyComponent(() =>
   import("../space/GroupPanel").then((module) => module.GroupSettings),
 );
+const SideChatPanel = lazyComponent(() =>
+  import("./side-chat/side-chat-panel").then((module) => module.SideChatPanel),
+);
 const BotSettings = lazyComponent(() =>
   import("./bots/bot-panel").then((module) => module.BotSettings),
 );
@@ -34,6 +39,8 @@ const BotSettings = lazyComponent(() =>
 /** The panel beside the chat: a bot, a routine, a group, or an import. */
 export const ShellSidePanel = memo(function ShellSidePanel({
   rpc,
+  sideChat,
+  helperPanel,
   panel,
   setPanel,
   active,
@@ -50,6 +57,7 @@ export const ShellSidePanel = memo(function ShellSidePanel({
   routineList,
   routineEditorProps,
   openBot,
+  onConnectModelProvider,
   modelFocusRequest,
   onClearBot,
   discardChatAttachments,
@@ -57,6 +65,8 @@ export const ShellSidePanel = memo(function ShellSidePanel({
   onOverlays,
 }: {
   rpc: ReturnType<typeof createSpaceRpc>;
+  helperPanel?: ReactNode;
+  sideChat?: SideChatProps;
   panel: Panel;
   setPanel: (panel: Panel) => void;
   active: Bot | undefined;
@@ -73,6 +83,7 @@ export const ShellSidePanel = memo(function ShellSidePanel({
   routineList: Omit<ComponentProps<typeof RoutineList>, "preview">;
   routineEditorProps: ComponentProps<typeof RoutineEditorComponent> | null;
   openBot: (botId: string) => void;
+  onConnectModelProvider?: (provider: string) => void;
   modelFocusRequest: number;
   onClearBot: (bot: Bot) => void;
   /** Drops a deleted chat's pending attachments with their previews. */
@@ -81,7 +92,7 @@ export const ShellSidePanel = memo(function ShellSidePanel({
   onOverlays: (overlays: boolean) => void;
 }) {
   const { t } = useLingui();
-  const open = Boolean(panel && (active || activeGroup));
+  const open = Boolean(panel && (active || activeGroup) && (panel !== "helper" || helperPanel));
   const botView = panel === "routines" || panel === "pages" || panel === "settings" ? panel : null;
 
   async function createGroup(input: { name: string; botIds: string[] }) {
@@ -107,7 +118,9 @@ export const ShellSidePanel = memo(function ShellSidePanel({
           {!(botView && active) &&
           panel !== "routine" &&
           panel !== "create-group" &&
-          panel !== "group-settings" ? (
+          panel !== "group-settings" &&
+          panel !== "helper" &&
+          panel !== "side-chat" ? (
             <PanelHeader>
               {!active && panel !== "settings" ? (
                 <span className="text-body text-muted-foreground">
@@ -162,6 +175,7 @@ export const ShellSidePanel = memo(function ShellSidePanel({
                 </PanelHeader>
               }
             >
+              {panel === "helper" ? helperPanel : null}
               {panel === "create-group" ? (
                 <CreateGroupForm
                   bots={bots}
@@ -190,6 +204,7 @@ export const ShellSidePanel = memo(function ShellSidePanel({
                   }}
                   onRemove={async () => {
                     await rpc.groups.remove({ groupId: activeGroup.id });
+                    forgetUnsavedDrafts({ groupId: activeGroup.id });
                     discardChatAttachments(activeGroup.id);
                     const remainingGroups = groups.filter((group) => group.id !== activeGroup.id);
                     setGroups(remainingGroups);
@@ -209,6 +224,7 @@ export const ShellSidePanel = memo(function ShellSidePanel({
                   view={botView}
                   onViewChange={setPanel}
                   onClose={() => setPanel(null)}
+                  onConnectProvider={onConnectModelProvider}
                   computer={computerPanel}
                   routines={routineList}
                   focusModel={modelFocusRequest}
@@ -239,6 +255,14 @@ export const ShellSidePanel = memo(function ShellSidePanel({
                     URL.revokeObjectURL(url);
                   }}
                   onClear={() => onClearBot(active)}
+                />
+              ) : null}
+              {panel === "side-chat" && active && sideChat ? (
+                <SideChatPanel
+                  key={sideChat.sideThreadId}
+                  {...sideChat}
+                  bot={active}
+                  onClose={() => setPanel(null)}
                 />
               ) : null}
               {panel === "routine" && routineEditorProps ? (

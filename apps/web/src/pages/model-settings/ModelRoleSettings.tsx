@@ -16,11 +16,14 @@ import {
   modelConnectionNames,
   modelRoleChoiceKey,
   modelSupportsRole,
+  roleModelLabel,
 } from "@rakazo/contracts";
 import {
   catalogEntryFor,
   connectionForModelChoice,
   createModelRoleSettings,
+  modelDefaultThinkingLevel,
+  modelMark,
   modelRoleListPatch,
   modelRoleThinkingPatch,
   modelSettingsEditable,
@@ -36,7 +39,9 @@ import {
   Button,
   DropdownMenu,
   DropdownMenuContent,
+  DropdownMenuGroup,
   DropdownMenuItem,
+  DropdownMenuLabel,
   DropdownMenuRadioGroup,
   DropdownMenuRadioItem,
   DropdownMenuSeparator,
@@ -46,6 +51,7 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { GripVertical, MoreHorizontal, Plus } from "lucide-react";
 import type { ReactNode } from "react";
 import { useEffect, useMemo, useState, useSyncExternalStore } from "react";
+import { ModelMarkIcon } from "../../components/models/ModelMarkIcon";
 import { Notice } from "../../components/Notice";
 import { SettingsGroup } from "../../components/settings/SettingsRows";
 import { spaceQueries, useSave } from "../../lib/query/query";
@@ -225,11 +231,10 @@ export function ModelRoleSettings({
     ...(entryFor(choice) ?? {
       provider: choice.provider,
       id: choice.modelId,
-      label: choice.label,
       billing: "",
     }),
     creditOfferingId: choice.creditOfferingId,
-    ...(choice.creditOfferingId ? { label: choice.label } : {}),
+    label: choice.label,
     providerName: choice.creditOfferingId ? t`Included` : choice.connectionName,
     ...(choice.credentialId ? { credentialId: choice.credentialId } : {}),
   });
@@ -333,15 +338,13 @@ export function ModelRoleSettings({
       ? t`Included`
       : providerName(deployment)
     : undefined;
-  const usesOfferingLabel = (choice: ModelBackupChoice & { creditOfferingId?: string }) =>
-    Boolean(
-      choice.creditOfferingId ||
-        (choice === deployment && (role === "main" || settings?.deploymentIncluded)),
+  const modelLabel = (choice: ModelRoleChoice) =>
+    roleModelLabel(
+      choice,
+      entryFor(choice),
+      connectionFor(choice),
+      choice === deployment && (role === "main" || !!settings?.deploymentIncluded),
     );
-  const modelLabel = (choice: ModelBackupChoice & { creditOfferingId?: string }) =>
-    (usesOfferingLabel(choice) ? entryFor(choice)?.offeringLabel : undefined) ??
-    entryFor(choice)?.label ??
-    choice.modelId;
   const busy = state.busy || state.stale || !settings;
   // Picks build their change from the settings loaded when they save, so a reload in flight
   // does not lock them; moves and removals use the rows on screen and wait for it.
@@ -460,6 +463,24 @@ export function ModelRoleSettings({
               trigger={rolePickerTrigger(
                 organizationId ? organizationName : defaultName,
                 organizationId ? organizationSource : deploymentSource,
+                organizationChoice || deployment ? (
+                  <ModelMarkIcon
+                    mark={modelMark(
+                      organizationChoice
+                        ? {
+                            provider: organizationChoice.provider,
+                            modelId: organizationChoice.modelId,
+                            modelLabel: organizationChoice.label,
+                          }
+                        : {
+                            provider: deployment?.provider,
+                            modelId: deployment?.modelId,
+                            modelLabel: defaultName,
+                          },
+                    )}
+                    className="size-4 shrink-0 text-foreground"
+                  />
+                ) : undefined,
               )}
               label={hideHeading && !organizationId ? defaultLabel : t`Change ${title}`}
               options={primaryOptions}
@@ -511,10 +532,19 @@ export function ModelRoleSettings({
           const name = modelLabel(choice);
           const offset = primary ? 0 : 1;
           const connection = connectionFor(choice);
-          const thinkingLevels = thinkingLevelsFor(choice);
-          const thinkingLabel = choice.thinkingLevel
-            ? thinkingLevelLabel(choice.thinkingLevel)
-            : t`Default`;
+          const onLevels = thinkingLevelsFor(choice);
+          const defaultThinking = onLevels.length
+            ? modelDefaultThinkingLevel(connection, choice.modelId, onLevels)
+            : null;
+          const thinkingLevels: ThinkingLevel[] =
+            onLevels.length && defaultThinking === "off" ? ["off", ...onLevels] : onLevels;
+          const effectiveThinking = choice.thinkingLevel ?? defaultThinking;
+          const thinkingLabel = effectiveThinking ? thinkingLevelLabel(effectiveThinking) : "";
+          const mark = modelMark({
+            provider: choice.provider,
+            modelId: choice.modelId,
+            modelLabel: name,
+          });
           return (
             <li
               key={modelRoleChoiceKey(choice)}
@@ -550,7 +580,11 @@ export function ModelRoleSettings({
                 </>
               ) : null}
               <RoleModelPicker
-                trigger={rolePickerTrigger(name, providerName(choice))}
+                trigger={rolePickerTrigger(
+                  name,
+                  providerName(choice),
+                  <ModelMarkIcon mark={mark} className="size-4 shrink-0 text-foreground" />,
+                )}
                 label={t`Change ${name}`}
                 options={isPrimary ? primaryOptions : options}
                 current={choice}
@@ -581,28 +615,31 @@ export function ModelRoleSettings({
                       <Button
                         variant="secondary"
                         size="xs"
-                        className="rounded-full font-normal text-muted-foreground"
+                        className="shrink-0 rounded-full font-normal text-muted-foreground"
                       />
                     }
                   >
-                    <Trans>Thinking: {thinkingLabel}</Trans>
+                    {thinkingLabel}
                   </DropdownMenuTrigger>
                   <DropdownMenuContent align="end">
-                    <DropdownMenuRadioGroup
-                      value={choice.thinkingLevel ?? ""}
-                      onValueChange={(value) =>
-                        void setThinking(choice, (value || null) as ThinkingLevel | null)
-                      }
-                    >
-                      <DropdownMenuRadioItem value="">
-                        <Trans>Default</Trans>
-                      </DropdownMenuRadioItem>
-                      {thinkingLevels.map((level) => (
-                        <DropdownMenuRadioItem key={level} value={level}>
-                          {thinkingLevelLabel(level)}
-                        </DropdownMenuRadioItem>
-                      ))}
-                    </DropdownMenuRadioGroup>
+                    <DropdownMenuGroup>
+                      <DropdownMenuLabel>
+                        <Trans>Thinking</Trans>
+                      </DropdownMenuLabel>
+                      <DropdownMenuRadioGroup
+                        value={effectiveThinking ?? ""}
+                        onValueChange={(value) => {
+                          const next = value as ThinkingLevel;
+                          void setThinking(choice, next === defaultThinking ? null : next);
+                        }}
+                      >
+                        {thinkingLevels.map((level) => (
+                          <DropdownMenuRadioItem key={level} value={level}>
+                            {thinkingLevelLabel(level)}
+                          </DropdownMenuRadioItem>
+                        ))}
+                      </DropdownMenuRadioGroup>
+                    </DropdownMenuGroup>
                   </DropdownMenuContent>
                 </DropdownMenu>
               ) : null}

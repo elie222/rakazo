@@ -15,6 +15,7 @@ import {
   normalizeOpenAiCompatibleBaseUrl,
   OPENAI_COMPATIBLE_PROVIDER_ID,
 } from "../models/endpoints/openai-compatible-url.js";
+import { readModelCredential } from "../models/model-credential-read.js";
 import { modelProviderDefinition } from "../models/model-provider-registry.js";
 import { parseModelSecret, secretValuesToRedact } from "../models/model-secret.js";
 import { connectionModelSettings } from "../models/model-settings.js";
@@ -115,7 +116,7 @@ async function loadCreditConnection(
         if (!stored) throw new ModelCreditConnectionUnavailableError();
         let plaintext: string;
         try {
-          plaintext = await secrets.load(stored.ciphertext, stored.id);
+          plaintext = await readModelCredential(secrets, stored.ciphertext, stored.id, "credits");
         } catch (error) {
           getLogger().warn("approved model credit connection secret is unavailable", {
             offeringId: offering.id,

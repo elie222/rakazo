@@ -4,7 +4,7 @@ import { bestEffort } from "@rakazo/logging/best-effort";
 import { useFocusEffect } from "expo-router";
 import type { Dispatch, RefObject, SetStateAction } from "react";
 import { useCallback, useEffect, useRef } from "react";
-import { rpc, selectedSpaceId } from "../api/api";
+import { captureApiRequestContext, rpc, selectedSpaceId } from "../api/api";
 import { mobileThreadRefreshResult } from "../api/mobile-types";
 import { currentSessionGeneration } from "../api/session";
 import { errorText } from "../api/user-error";
@@ -40,6 +40,7 @@ export function useThreadSync({
   history,
   scroll,
   botId,
+  sideThreadId,
   chatThreadId,
   groupId,
   messageId,
@@ -60,6 +61,7 @@ export function useThreadSync({
   history: ThreadHistory;
   scroll: ThreadListScroll;
   botId?: string;
+  sideThreadId?: string;
   /** The bot's chat for this person, which changes when the bot switches to private chats. */
   chatThreadId?: string;
   groupId?: string;
@@ -110,6 +112,7 @@ export function useThreadSync({
   }
 
   function showSavedFromScope(scope: SavedChatsScope) {
+    if (sideThreadId) return;
     const target = savedChatTarget({ botId, groupId });
     const onScreen = snapRef.current;
     if (onScreen && savedChatTarget(onScreen) === target) return;
@@ -122,6 +125,7 @@ export function useThreadSync({
 
   /** Shows the chat's saved copy until live data for it arrives; never under a search jump. */
   function showSavedThread(signal: AbortSignal): Promise<void> {
+    if (sideThreadId) return Promise.resolve();
     const target = savedChatTarget({ botId, groupId });
     // Another chat's messages must never stay on screen under this chat's name.
     if (snapRef.current && !matchesSavedChat(snapRef.current, target, chatThreadId)) {
@@ -146,6 +150,14 @@ export function useThreadSync({
     });
   }
 
+  // A reconnect must follow the open chat even if the server now chooses
+  // a different default Space for an unscoped request.
+  function threadContext() {
+    const scope = snapshotOrigin.current ?? currentSavedChatsScope();
+    if (scope && isVerifiedScopeCurrent(scope)) return captureApiRequestContext(scope.spaceId);
+    return captureApiRequestContext();
+  }
+
   async function refresh() {
     if (!botId && !groupId) return;
     const targetBotId = botId;
@@ -158,7 +170,8 @@ export function useThreadSync({
     const generation = ++refreshGeneration.current;
     const next = await rpc(
       "threads/get",
-      targetGroupId ? { groupId: targetGroupId } : { botId: targetBotId! },
+      targetGroupId ? { groupId: targetGroupId } : { botId: targetBotId!, sideThreadId },
+      { requestContext: await threadContext() },
     );
     if (
       origin.sessionGeneration !== currentSessionGeneration() ||
@@ -203,10 +216,10 @@ export function useThreadSync({
           .snapshot,
       );
       setShowingSaved(false);
-      writeSavedThread(scope, savedChatTarget(next), next);
+      if (!sideThreadId) writeSavedThread(scope, savedChatTarget(next), next);
     }
     if (isCurrentTarget(targetBotId, targetGroupId)) {
-      onRefreshed(targetGroupId ?? targetBotId);
+      onRefreshed(sideThreadId ?? targetGroupId ?? targetBotId);
     }
     return result.snapshot ?? undefined;
   }
@@ -221,8 +234,17 @@ export function useThreadSync({
     showSavedFallback: showSavedFromScope,
   };
 
+  const pendingJump = useRef<AbortController | null>(null);
+  useEffect(() => () => pendingJump.current?.abort(), [botId, groupId, sessionEpoch]);
+
   function applyMessageJump(target: { botId?: string; groupId?: string; messageId: string }) {
-    return applyThreadMessageJump(threadJump, target);
+    pendingJump.current?.abort();
+    pendingJump.current = new AbortController();
+    return applyThreadMessageJump(
+      threadJump,
+      { ...target, sideThreadId },
+      pendingJump.current.signal,
+    );
   }
 
   function startMessageJump(targetMessageId: string) {
@@ -237,10 +259,12 @@ export function useThreadSync({
   }
 
   function showLatest() {
+    pendingJump.current?.abort();
     showLatestThread(threadJump);
   }
 
   const liveSubscribed = useThreadLiveSubscription({
+    sideThreadId,
     botId,
     chatThreadId,
     groupId,
@@ -260,6 +284,7 @@ export function useThreadSync({
     terminalRunIds: history.terminalRunIds,
     readVisibleTarget,
     showSavedThread,
+    threadContext,
     refresh,
     commitSnap,
     setError,
@@ -283,6 +308,7 @@ export function useThreadSync({
       return;
     }
     handledNotificationJump.current = null;
+    pendingJump.current?.abort();
     jumpGeneration.current += 1;
     jumpAnchor.current.release();
     if (!jumpScrollTarget.current && !expandedHistoryThread.current) {
@@ -294,6 +320,7 @@ export function useThreadSync({
   // or firing a focus cycle; jump or refresh directly so the announced message opens immediately.
   useEffect(() => {
     if (!botId && !groupId) return;
+    if (sideThreadId) return;
     return onNotificationThreadOpened((target) => {
       if (groupId ? target.groupId !== groupId : target.botId !== botId) return;
       onNotificationOpenRef.current(target);
@@ -313,6 +340,7 @@ export function useThreadSync({
   // Save the latest messages of the live chat (not a jump or loaded history) once updates settle.
   useEffect(() => {
     if (
+      sideThreadId ||
       !snap ||
       showingSaved ||
       jumpScrollTarget.current ||

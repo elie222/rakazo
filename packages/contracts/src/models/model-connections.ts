@@ -134,6 +134,10 @@ export const ModelCredentialSchema = z.object({
   preserveModelOrder: z.boolean().optional(),
   /** Computed space preference order; credentials themselves remain newest first. */
   preferenceRank: z.number().int().nonnegative().optional(),
+  /** The saved routing preference when modelId shows the Space main model instead. */
+  preferenceModelId: z.string().nullable().optional(),
+  /** Space pin shown in the picker but absent from the server's enabled list. */
+  displayOnlyModelId: z.string().optional(),
   ...ModelContextLimitsSchema.shape,
   id: Id,
   provider: z.string(),
@@ -160,12 +164,17 @@ export const ModelCredentialSchema = z.object({
   thinkingLevels: z.array(ThinkingLevelSchema).optional(),
   /** Openai-compatible only; always contains `modelId` when set. */
   enabledModelIds: z.array(z.string()).optional(),
+  modelLabels: z.record(z.string(), z.string()).optional(),
+  /** Original names only where the connection picker added an ID to distinguish models. */
+  originalModelNames: z.record(z.string(), z.string()).optional(),
   /** The connection's enabled models that accept images, where it declares them per model. */
   visionModelIds: z.array(z.string()).optional(),
   /** Settings saved for individual models on this connection. */
   modelSettings: z.record(z.string(), ModelSettingsSchema).optional(),
   /** What each compatible model does where its own settings say nothing. */
   modelDefaults: z.record(z.string(), ModelSettingsSchema).optional(),
+  /** Thinking levels each offered model supports, for connections whose models come from a CLI. */
+  modelThinkingLevels: z.record(z.string(), z.array(ThinkingLevelSchema)).optional(),
   /** Stored secret kind. Absent when the secret could not be read. */
   authKind: z.enum(["api_key", "oauth", "openai_compatible", "cli"]).optional(),
   /**
@@ -491,6 +500,8 @@ export const ModelCatalogEntrySchema = z.object({
   auth: z.enum(["api-key", "oauth", "both", "cli"]).optional(),
   oauthLabel: z.string().optional(),
   authHint: z.string().optional(),
+  /** How the provider's keys start, for an empty key field. */
+  keyPlaceholder: z.string().optional(),
   subscription: z.boolean().optional(),
   signIn: ModelOAuthSignInModeSchema.optional(),
   /** A setting the provider makes the user turn on before its sign-in can work; shown before the sign-in starts. */

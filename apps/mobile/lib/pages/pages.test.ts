@@ -83,7 +83,7 @@ describe("pageMessage", () => {
 });
 
 describe("getLatestPage", () => {
-  it("reads again for a card newer than the cached page, and forgets pages on a session change", async () => {
+  it("shares one refresh across cards newer than the cached page, and forgets pages on a session change", async () => {
     const { rpc } = await import("../api/api");
     const read = vi.mocked(rpc);
     const { getLatestPage } = await import("./pages");
@@ -93,8 +93,12 @@ describe("getLatestPage", () => {
     // A card for version 1 uses the cache; one for version 2 must not show version 1.
     expect((await getLatestPage("p1", { atLeastVersion: 1 })).currentVersion).toBe(1);
     expect(read).toHaveBeenCalledTimes(1);
-    read.mockResolvedValueOnce(at(2) as never);
-    expect((await getLatestPage("p1", { atLeastVersion: 2 })).currentVersion).toBe(2);
+    read.mockResolvedValue(at(2) as never);
+    const cards = await Promise.all([
+      getLatestPage("p1", { atLeastVersion: 2 }),
+      getLatestPage("p1", { atLeastVersion: 2 }),
+    ]);
+    expect(cards.map((page) => page.currentVersion)).toEqual([2, 2]);
     expect(read).toHaveBeenCalledTimes(2);
 
     for (const clear of sessionCaches) clear();

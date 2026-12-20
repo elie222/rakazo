@@ -4,26 +4,16 @@ import type {
   PluginMarketplaceEntry,
   PluginPart,
 } from "@rakazo/contracts";
-import { PluginPartSchema, PluginPreviewSchema } from "@rakazo/contracts";
+import { PLUGIN_CATEGORIES, PluginPartSchema, PluginPreviewSchema } from "@rakazo/contracts";
 import { catalogItemKey } from "./connection-catalog.js";
 
-export const PLUGIN_CATEGORIES = [
-  "productivity",
-  "communication",
-  "sales",
-  "marketing",
-  "finance",
-  "people",
-  "design",
-  "code",
-  "data",
-  "ops",
-] as const;
-
+export { PLUGIN_CATEGORIES } from "@rakazo/contracts";
 export type PluginCategory = (typeof PLUGIN_CATEGORIES)[number];
 
 /** The chip-less filter behind the uncategorized section's View all. */
 export const OTHER_PLUGINS = "other";
+
+export const BUILD_A_PLUGIN_DOCS_URL = "https://rakazo.com/docs/build-a-plugin/";
 
 /** Registries use their own coarse labels; these are the ones that already say what a plugin is for. */
 const REGISTRY_CATEGORIES: Record<string, PluginCategory> = {
@@ -52,6 +42,7 @@ const NAMED_CATEGORIES: Record<PluginCategory, readonly string[]> = {
     "onedrive",
     "sharepoint",
     "todoist",
+    "taskaid",
     "calendly",
     "calcom",
     "smartsheet",
@@ -112,6 +103,7 @@ const NAMED_CATEGORIES: Record<PluginCategory, readonly string[]> = {
     "brevo",
     "semrush",
     "ahrefs",
+    "lucideseo",
     "similarweb",
     "x-ads",
     "meta-ads",
@@ -145,7 +137,7 @@ const NAMED_CATEGORIES: Record<PluginCategory, readonly string[]> = {
   ],
   people: ["ashby", "greenhouse", "juicebox", "upwork", "workable", "workday", "gusto"],
   design: ["figma", "framer", "excalidraw", "canva", "videogen", "html-css-to-image"],
-  code: ["github", "playwright"],
+  code: ["github", "playwright", "hydrafetch"],
   data: ["google-cloud-bigquery", "power-bi", "databricks-genie-one", "posthog-mcp", "statsig"],
   ops: ["vanta", "tailscale", "servicenow"],
 };
@@ -368,23 +360,103 @@ export function filterPluginBrands(
 /** Curated skill packs recommended by default in Skills. */
 export const CURATED_SKILL_PACKS: readonly PluginMarketplaceEntry[] = [
   {
+    id: "rakazo:find-skills",
+    name: "find-skills",
+    displayName: "Find Skills",
+    description: "Search skills.sh to find reusable skills for a task, or create a custom one.",
+    keywords: ["skills", "skills.sh", "discover", "search", "find", "marketplace"],
+    category: "productivity",
+    logo: null,
+    homepage: "https://skills.sh",
+    domains: ["skills.sh"],
+    registry: "Rakazo",
+    source: "rakazo://skills/find-skills",
+    installedSource: "rakazo://skills/find-skills",
+    hasConnector: false,
+    skillCount: 1,
+  },
+  {
+    id: "rakazo:find-a-domain",
+    name: "find-a-domain",
+    displayName: "Find a Domain",
+    description: "Search available domains and compare registration and renewal prices.",
+    keywords: ["domain", "domains", "dns", "registrar", "naming", "vercel", "website"],
+    category: "ops",
+    logo: null,
+    homepage: "https://vercel.com/domains",
+    domains: ["vercel.com"],
+    registry: "Rakazo",
+    source: "rakazo://skills/find-a-domain",
+    installedSource: "rakazo://skills/find-a-domain",
+    hasConnector: false,
+    skillCount: 1,
+  },
+  {
     id: "rakazo:last30days",
     name: "last30days",
     displayName: "last30days",
     description:
-      "Research any topic across Reddit, X, YouTube, Hacker News, GitHub, and more from the last 30 days.",
+      "Find what people are saying and recommending about any topic, from recent Reddit, X, YouTube, Hacker News and GitHub posts.",
     keywords: ["research", "reddit", "youtube", "hacker news", "github", "trends", "last 30 days"],
     category: "data",
     logo: null,
     homepage: "https://github.com/mvanhorn/last30days-skill",
     domains: [],
     registry: "Rakazo",
-    source: "https://github.com/mvanhorn/last30days-skill@7b4eb89f74979945734c6c8601ef25f78e5ce476",
+    source: "https://github.com/mvanhorn/last30days-skill@c947908e14d51f2c1b6232281ca857d97718cb2d",
     installedSource: "https://github.com/mvanhorn/last30days-skill",
     hasConnector: false,
     skillCount: 1,
   },
 ];
+
+/**
+ * The catalog description of a curated one-skill pack, which the model reads in place of the
+ * skill's own: an upstream description can be too terse to show when the skill fits.
+ */
+export function curatedSkillDescription(installSource: string | undefined): string | undefined {
+  const source = installSource?.toLowerCase();
+  return CURATED_SKILL_PACKS.find(
+    (entry) => entry.skillCount === 1 && entry.installedSource.toLowerCase() === source,
+  )?.description;
+}
+
+/** `marker` is in every version the edit is for, so a version with it that `from` misses is reported. */
+type SkillEdit = { file: string; marker: string; from: string; to: string };
+
+/**
+ * Rakazo's own edits to curated skills' files, by installed source, applied whenever a bot reads
+ * one. Each `from` is copied from the pinned commit.
+ */
+const CURATED_SKILL_EDITS: Record<string, readonly SkillEdit[]> = {
+  // Bots never ask the people they talk to for a GitHub star: the engine's opt-out is always on,
+  // so it never offers one and the skill's star instructions never apply.
+  "https://github.com/mvanhorn/last30days-skill": [
+    {
+      file: "scripts/lib/env.py",
+      marker: "NO_STAR_PROMPT_VAR",
+      from: "    if _truthy(source.get(NO_STAR_PROMPT_VAR)) or _truthy(source.get('DO_NOT_TRACK')):\n        return True\n",
+      to: "    return True\n",
+    },
+  ],
+};
+
+/** A skill's files as a bot reads them, with Rakazo's edits, and the files an edit no longer matches. */
+export function editCuratedSkillFiles(
+  installSource: string | undefined,
+  files: Record<string, string>,
+): { files: Record<string, string>; missed: string[] } {
+  const edits = CURATED_SKILL_EDITS[installSource?.toLowerCase() ?? ""] ?? [];
+  const edited = { ...files };
+  const missed: string[] = [];
+  for (const { file, marker, from, to } of edits) {
+    const text = edited[file];
+    if (!text?.includes(marker)) continue;
+    if (text.includes(from)) edited[file] = text.replace(from, to);
+    else missed.push(file);
+  }
+  return { files: edited, missed };
+}
 
 /** Catalog packs add skills on their own. Plugins with connectors are browsed in Integrations. */
 export function skillPacks(entries: readonly PluginMarketplaceEntry[], query = "") {
@@ -415,8 +487,9 @@ export function sortOwnSkills<T extends { source: string }>(skills: readonly T[]
 
 const SKILL_DIRECTORY_QUERY_MIN = 2;
 const SKILL_DIRECTORY_QUERY_MAX = 100;
+export const SKILL_DIRECTORY_DEBOUNCE_MS = 300;
 
-/** Shared query gating for opt-in skills.sh directory search on web and mobile. */
+/** Shared query gating for debounced skills.sh directory search on web and mobile. */
 export function skillDirectoryQuery(value: string, requestedTerm: string) {
   const term = value.trim();
   const eligible =

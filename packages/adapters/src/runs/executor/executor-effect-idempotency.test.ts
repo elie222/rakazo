@@ -444,7 +444,7 @@ describe("mutating tool effect idempotency keys", () => {
       expect(f.results[0]).toEqual(
         name === "generate_video"
           ? { jobId: "saved-media", status: "queued" }
-          : { status: "completed", artifactId: "saved-image" },
+          : { status: "completed", artifactId: "saved-image", path: "attachments/saved-image.png" },
       );
       expect(f.effects[0]?.status).toBe("completed");
       f.setCalls([{ name, args, executionId: "another-call-after-restart" }]);
@@ -885,6 +885,18 @@ describe("mutating tool effect idempotency keys", () => {
 });
 
 describe("add_mcp_server", () => {
+  it("routes a connection URL through the server approval path", async () => {
+    const f = fixture();
+    f.setCalls([
+      {
+        name: "connect_app",
+        args: { app: "https://mcp.example.test/mcp", transport: "stdio" },
+        executionId: "call_0",
+      },
+    ]);
+    await f.run();
+    expect(f.results[0]).toMatchObject({ error: expect.stringContaining("stdio") });
+  });
   it("never adds a local (stdio) server", async () => {
     const f = fixture();
     f.setCalls([

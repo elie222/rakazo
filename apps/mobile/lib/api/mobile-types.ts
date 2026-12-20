@@ -40,11 +40,27 @@ export type MobileBot = Pick<
   | "crossSpaceCommunication"
   | "dailyCheckIns"
   | "meetingsEnabled"
+  | "meetingVoiceAvailable"
+  | "speakInInternalMeetings"
+  | "speakInExternalMeetings"
 > &
-  Partial<Pick<Bot, "parentBotId" | "spaceId" | "instructions" | "snoozedUntil">>;
+  Partial<
+    Pick<
+      Bot,
+      | "conversationMode"
+      | "parentBotId"
+      | "spaceId"
+      | "instructions"
+      | "snoozedUntil"
+      | "access"
+      | "canEdit"
+      | "canManageAccess"
+    >
+  >;
 export type MobileBotSection = BotSection;
 export type MobileMe = Pick<
   Me,
+  | "serverAdminSetup"
   | "userId"
   | "name"
   | "email"
@@ -55,6 +71,7 @@ export type MobileMe = Pick<
   | "hostCredentialProvider"
   | "hostCredentialSource"
   | "needsModel"
+  | "starterCredits"
   | "isDeploymentOwner"
   | "needsSignupSurvey"
   | "billingEnabled"
@@ -63,6 +80,8 @@ export type MobileMe = Pick<
   | "labsAvailable"
   | "botAvatarSet"
   | "chatPreferences"
+  | "accountCreatedAt"
+  | "dismissedChangelogIds"
 >;
 export type MobileModel = ModelCatalogEntry;
 /** Shared DTO includes headerNames only; header values remain in the server secret. */
@@ -164,6 +183,7 @@ export function blockText(message: MobileMessage) {
       if (block.kind === "tool_question") return `[question: ${block.question.source}]`;
       if (block.kind === "page") return `[page: ${block.title}]`;
       if (block.kind === "image") return `[image: ${block.name ?? "attachment"}]`;
+      if (block.kind === "point_source") return `[${block.app}: ${block.label}]`;
       if (block.kind === "file") {
         return `[file: ${block.name ?? "attachment"}${block.size ? ` (${block.size} bytes)` : ""}]`;
       }

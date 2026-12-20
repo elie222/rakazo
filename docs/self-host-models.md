@@ -15,6 +15,7 @@ picks the provider and `PI_DEFAULT_MODEL` the model:
 | `openrouter` (default) | `OPENROUTER_API_KEY` | `anthropic/claude-haiku-5.5` |
 | `anthropic`            | `ANTHROPIC_API_KEY`  | `claude-sonnet-5`            |
 | `deepseek`             | `DEEPSEEK_API_KEY`   | `deepseek-flash`             |
+| `digitalocean`         | `DIGITALOCEAN_TOKEN` | `kimi-k2.6`                  |
 
 Pick a vision-capable model so screenshot computer tools stay available.
 
@@ -37,9 +38,12 @@ the API and worker, for models that have no stored credential.
 
 ### Default for everyone
 
-Admins (`RAKAZO_ADMIN_EMAILS`) can set the deployment model in **Settings → Models → Default for
-everyone** instead: choose a provider that connects with an API key, paste the key and pick the
-model. It replaces `PI_DEFAULT_PROVIDER` and `PI_DEFAULT_MODEL` for everyone without a model of
+[Server admins](./self-host-accounts.md#server-admin-setup) can set the deployment model in **Settings → General → Open admin → Server defaults**. Choose a provider, paste the key and pick the model.
+For **OpenAI-compatible**, enter the server URL, the exact model ID and an optional API key.
+The [same endpoint restrictions](#openai-compatible-connections) apply as for personal connections.
+Changing the server URL discards the saved key. Enter a new one if the new server needs it.
+
+The saved choice replaces `PI_DEFAULT_PROVIDER` and `PI_DEFAULT_MODEL` for everyone without a model of
 their own, from their next run and without a restart; **Default** goes back to the environment's.
 The key is stored encrypted, is never shown again, and is redacted from run output like the
 environment's. Each change is recorded in the security audit log.
@@ -52,6 +56,14 @@ deployment's approval checker, keep using the environment's keys. Messaging apps
 are turned on at startup only when the environment configures a model.
 
 `RAKAZO_LIVE_MODEL_CATALOG=off` (or `false`, `0`, `no`) disables provider and Codex live catalog probing; the default is on, and an unrecognized value stops the API at startup.
+
+### DigitalOcean models
+
+DigitalOcean serverless inference runs models from several makers through one DigitalOcean API
+token. With `PI_DEFAULT_PROVIDER=digitalocean`, the deployment model uses `DIGITALOCEAN_TOKEN`, the
+same token as [DigitalOcean computers](./self-host-sandbox-providers.md#digitalocean-computers)
+and Action Gateway. People can also connect DigitalOcean in **Settings → Models** with their own
+token, and the model list comes from their account.
 
 ## Approvals
 
@@ -102,6 +114,16 @@ RAKAZO_LOCAL_TOKENS_PER_MINUTE=200000
 RAKAZO_LOCAL_PROMPT_CACHE=off
 ```
 
+To show friendly names in model pickers and role settings, replace the comma-separated list
+with a single-quoted JSON array. Keep every model in the same order. Omit `name` to show its ID.
+
+```env
+RAKAZO_LOCAL_MODELS='[{"id":"qwen3:4b","name":"Qwen 3 4B"},{"id":"llama3.1:8b"},{"id":"qwen3-vl","name":"Qwen 3 Vision"}]'
+```
+
+Use the original IDs in all other settings. Restart the API and worker together after changing
+the list. Older versions require the comma-separated list, so restore it before rolling back.
+
 Set `RAKAZO_LOCAL_MODELS_API_KEY` when the server requires a key, such as LiteLLM, vLLM started
 with `--api-key`, or a company gateway. Every request to `RAKAZO_LOCAL_MODELS_URL` then sends it as
 `Authorization: Bearer`; unset, requests carry the placeholder `local`. Like the other deployment
@@ -145,6 +167,61 @@ bots run, or firewall / block that path. Linux does not get `host.docker.interna
 way by default.
 Only configure an endpoint you control: prompts, attachments, and tool results sent to that model
 leave Rakazo through this URL. Leave `RAKAZO_LOCAL_MODELS` blank to disable the provider.
+
+## Optional memory embeddings
+
+Memory uses keyword search by default. To add semantic matches to the same
+`recall_memory` tool, set both `RAKAZO_EMBEDDING_MODEL` and
+`RAKAZO_EMBEDDING_BASE_URL` on the API and workers. Set
+`RAKAZO_EMBEDDING_API_KEY` when the endpoint requires bearer authentication.
+Embedding credentials are independent of chat credentials. The same OpenAI-compatible
+endpoint policy applies, including `RAKAZO_OPENAI_COMPAT_ALLOW_PUBLIC`.
+
+The endpoint receives search queries and current notes the caller can read, including
+private member notes and notes unrelated to the question. Known secrets are redacted
+first. Choose a trusted endpoint and review its retention settings before enabling it.
+Use HTTPS for hosted services. For example, to use a hosted embedding API, supply
+the corresponding key through your deployment's secret store and set
+
+```dotenv
+RAKAZO_EMBEDDING_MODEL=text-embedding-3-large
+RAKAZO_EMBEDDING_BASE_URL=https://api.openai.com/v1
+```
+
+For OpenRouter, set `RAKAZO_EMBEDDING_API_KEY` to an OpenRouter key and use
+the provider-qualified model ID. Review which upstream providers the key allows.
+
+```dotenv
+RAKAZO_EMBEDDING_MODEL=openai/text-embedding-3-large
+RAKAZO_EMBEDDING_BASE_URL=https://openrouter.ai/api/v1
+```
+
+Other OpenAI-compatible servers must support `POST /v1/embeddings` with batches of 32
+strings, indexed float vectors and up to 4,096 dimensions. The client sends raw text
+without model-specific retrieval prefixes. Check retrieval quality when switching models.
+
+For the x86-64 Linux images stack, add
+[`docker-compose.embeddings.yml`](../infra/compose/docker-compose.embeddings.yml)
+as an additional Compose file. For example, from `infra/compose` use
+`docker compose -f docker-compose.images.yml -f docker-compose.embeddings.yml up -d`
+with your usual project and environment options. Keep both files on subsequent updates.
+The optional service downloads the pinned multilingual MiniLM weights on first start,
+keeps them in a Docker volume and publishes no host port. Set these values before starting
+the API and worker for a local deployment. Leave the embedding key unset.
+
+```dotenv
+RAKAZO_EMBEDDING_MODEL=sentence-transformers/paraphrase-multilingual-MiniLM-L12-v2
+RAKAZO_EMBEDDING_BASE_URL=http://memory-embeddings:80/v1
+# Append this name to any existing list of private model hosts.
+RAKAZO_OPENAI_COMPAT_PRIVATE_HOSTS=memory-embeddings
+```
+
+The first search embeds current notes in batches. Each process reuses vectors for unchanged
+notes in the same Space, bot and user context. A restart or eviction requires re-embedding.
+Queries are embedded on demand. The server falls back to keyword search on errors, after
+three seconds or above 2,048 note lines. Only the first 500 characters of each line go to
+the embedding server. The model may truncate further. To disable this, unset the embedding
+settings and restart the API and workers.
 
 ## Claude Code CLI
 
@@ -508,8 +585,8 @@ posts the finished video to the chat that asked for it, once; the bot then gets 
 turn to follow up. A video that fails, or is still unfinished after an hour, is
 marked failed and the bot gets a turn to say so. The bot can also call the tool
 again with `jobId` to check progress. Use the existing per-bot tool switches and action approval rules to
-control access. Both tools require approval by default. Ticket board runs keep
-these chat-only media tools unavailable so ticket work stays on the board.
+control access. Both tools require approval by default. Task runs keep
+these chat-only media tools unavailable so task work stays in Tasks.
 
 Each run allows at most two submissions (including failures). Submissions are
 never retried automatically: a lost response can mean the provider accepted and
@@ -539,11 +616,31 @@ Off by default. Set `VOICE_SUMMARY_MIN_CHARS` (for example `600`) to have a voic
 `s2.1-pro`), and `FISH_ASR_MODEL` the transcription model (default `transcribe-1-pro`). Set them on
 the API and worker.
 
-### Calls
+### Live voice chat and calls
 
-Bots can call a user in the app, and users can hold to talk, when `PHONE_CALLS_ENABLED=true` is set on
-the API and worker. `PHONE_CALL_COOLDOWN_MINUTES` (default `2`) is the minimum time between a bot's
-calls to the same person, and `PHONE_CALL_RING_SECONDS` (default `45`) how long an unanswered call
-rings.
+In-app live voice chat, bot calls, and hold-to-talk are enabled by default (`PHONE_CALLS_ENABLED=true`).
+Set `PHONE_CALLS_ENABLED=false` on both the API and worker to turn them off. `PHONE_CALL_COOLDOWN_MINUTES`
+(default `2`) is the minimum time between a bot's calls to the same person, and `PHONE_CALL_RING_SECONDS`
+(default `45`) is how long an unanswered call rings.
 
-For native mobile ringing and optional APNs VoIP configuration, see [Mobile incoming calls](./self-host-clients.md#mobile-incoming-calls).
+When a user connects **OpenAI**, **Google Gemini**, or **xAI** in **Settings → Voice** (either with an
+API key or by reusing their existing connection from **Settings → Models**), web and desktop calls
+stream bidirectional audio over `/api/voice/live` using that provider's realtime speech-to-speech API,
+with automatic tool handoff back to the bot when actions or lookups are needed. Other voice providers
+and mobile calls use turn-based speech recognition and text-to-speech.
+
+- To supply a shared server-wide default voice provider for users without their own key, see
+  [Deployment speech](./deployment-voice.md) (`DEPLOYMENT_VOICE`).
+- To point **Settings → Voice → Self-hosted** at a local Kokoro or Whisper server on loopback, LAN, or
+  the Docker network, set `MCP_ALLOW_PRIVATE_ENDPOINT=true` on the API and worker.
+- For outbound PSTN phone calls to businesses via Twilio (`TELEPHONY_PROVIDER=twilio`), see
+  [Phone calls](./self-host-phone-calls.md).
+- For native mobile ringing and optional APNs VoIP configuration, see
+  [Mobile incoming calls](./self-host-clients.md#mobile-incoming-calls).
+
+## Restrict personal model connections
+
+Under **Settings → Organization → Policies**, turn off **Allow personal model connections**
+to keep personal keys out of this organization's spaces. Configure an organization or deployment
+model first. Personal connections remain saved for other organizations. This setting governs
+Rakazo model connections. Use network controls separately to restrict other outbound traffic.

@@ -44,7 +44,7 @@ export function compatibleModelDefaults(
   secret: Extract<StoredModelSecret, { kind: "openai_compatible" }>,
   modelId: string,
 ): ModelSettings {
-  const listed = secret.listedModels?.[modelId.trim()] ?? {};
+  const { displayName: _displayName, ...listed } = secret.listedModels?.[modelId.trim()] ?? {};
   const url = URL.parse(secret.baseUrl);
   if (url && isPrivateOpenAiCompatibleHostname(url.hostname)) return listed;
   return { images: true, reasoning: true, ...listed };

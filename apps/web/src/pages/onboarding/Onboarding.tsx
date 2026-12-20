@@ -28,12 +28,17 @@ export function OnboardingPage() {
   const [creatingBot, setCreatingBot] = useState(false);
   const [surveyDone, setSurveyDone] = useState(false);
   const step = creatingBot ? "bot" : surveyDone ? "loading" : (linkedStep ?? "loading");
+  const [classicModelPicker, setClassicModelPicker] = useState(false);
+  const [starterCredits, setStarterCredits] = useState(false);
   const [billingEnabled, setBillingEnabled] = useState(false);
   const [afterSurvey, setAfterSurvey] = useState<"model" | "bot" | null>(null);
   const [catalog, setCatalog] = useState<ModelCatalogEntry[]>([]);
+  const [catalogFailed, setCatalogFailed] = useState(false);
+  const catalogRead = useRef<AbortController | null>(null);
   const model = useOnboardingModel({
     catalog,
     billingEnabled,
+    starterCredits,
     onConnected: () => goTo("bot"),
   });
   const { error, modelProbe, setError } = model;
@@ -43,15 +48,13 @@ export function OnboardingPage() {
   useEffect(() => {
     const leaving = new AbortController();
     const { signal } = leaving;
-    void Promise.all([
-      rpc.me(undefined, { signal }),
-      rpc.models.list(undefined, { signal }).catch(() => []),
-    ])
-      .then(([me, models]) => {
+    void Promise.all([rpc.me(undefined, { signal }), loadCatalog()])
+      .then(([me]) => {
         if (signal.aborted) return;
         setBillingEnabled(me.billingEnabled);
-        setCatalog(models);
-        const next = me.needsModel ? "model" : "bot";
+        setClassicModelPicker(Boolean(me.classicModelPicker));
+        setStarterCredits(Boolean(me.starterCredits));
+        const next = me.needsModel || me.starterCredits ? "model" : "bot";
         setAfterSurvey(next);
         if (!linkedStep) goTo(me.needsSignupSurvey ? "survey" : next);
         else if (linkedStep === "survey" && !me.needsSignupSurvey) goTo(next);
@@ -63,6 +66,8 @@ export function OnboardingPage() {
       });
     return () => {
       leaving.abort();
+      catalogRead.current?.abort();
+      catalogRead.current = null;
       modelProbe.invalidate();
     };
   }, []);
@@ -72,6 +77,24 @@ export function OnboardingPage() {
     setSurveyDone(false);
     goTo(afterSurvey);
   }, [surveyDone, afterSurvey]);
+
+  // Without the catalog the model step has no providers to offer. One read at a time, so a
+  // second click cannot cancel or overrule the read already running.
+  async function loadCatalog() {
+    if (catalogRead.current) return;
+    const read = new AbortController();
+    catalogRead.current = read;
+    try {
+      const models = await rpc.models.list(undefined, { signal: read.signal });
+      if (read.signal.aborted) return;
+      setCatalog(models);
+      setCatalogFailed(false);
+    } catch {
+      if (!read.signal.aborted) setCatalogFailed(true);
+    } finally {
+      if (catalogRead.current === read) catalogRead.current = null;
+    }
+  }
 
   function goTo(next: "survey" | "model" | "bot") {
     if (next === "bot") setCreatingBot(true);
@@ -107,14 +130,22 @@ export function OnboardingPage() {
     void createFirstBot();
   }, [step]);
 
-  if (step === "loading" || (step === "bot" && !error)) return <PageLoading />;
+  if ((step === "model" && !afterSurvey) || step === "loading" || (step === "bot" && !error))
+    return <PageLoading />;
 
   return (
     <div className="min-h-full bg-background px-6 py-12" data-rakazo-surface="onboarding">
       <AccountMenu signingOut={signingOut} onLogOut={() => void logOut()} />
       <div className="mx-auto w-full max-w-[560px]">
         {step === "survey" ? <SignupSurvey onDone={() => setSurveyDone(true)} /> : null}
-        {step === "model" ? <ModelStep model={model} fieldId={fieldId} /> : null}
+        {step === "model" ? (
+          <ModelStep
+            classic={classicModelPicker}
+            model={model}
+            fieldId={fieldId}
+            onRetryCatalog={catalogFailed ? () => void loadCatalog() : undefined}
+          />
+        ) : null}
         {step === "bot" ? (
           <FirstBotRetry error={error} onRetry={() => void createFirstBot()} />
         ) : null}

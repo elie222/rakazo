@@ -1,12 +1,10 @@
 // @vitest-environment jsdom
 
+import type { ThreadMessage } from "@rakazo/contracts";
 import { flushSync } from "react-dom";
 import { createRoot } from "react-dom/client";
 import { describe, expect, it, vi } from "vitest";
-
-vi.mock("@rakazo/chat-ui/web", () => ({
-  ChatMarkdown: ({ children }: { children: string }) => <p>{children}</p>,
-}));
+import { helperRowKey, selectedHelper } from "../../pages/shell/chat/helper-details";
 
 import { SubagentCard } from "./SubagentCard";
 
@@ -56,18 +54,19 @@ describe("SubagentCard", () => {
       card.unmount();
     },
   );
-  it("starts folded to one line of the task, without the result", () => {
+  it("starts folded to a single quiet line, without the task or result", () => {
     const card = mountCard({ ...finished, agentId: "agent-folded" });
     expect(card.toggle()?.getAttribute("aria-expanded")).toBe("false");
-    expect(card.get("subagent-task")?.textContent).toBe("A long brief");
+    expect(card.get("subagent-task")).toBeNull();
     expect(card.get("subagent-body")).toBeNull();
     card.unmount();
   });
 
   it("opens to the full task and result, and folds again", async () => {
     const card = mountCard({ ...finished, agentId: "agent-toggle" });
-    flushSync(() => (card.get("subagent-task") as HTMLElement).click());
+    card.click();
     expect(card.toggle()?.getAttribute("aria-expanded")).toBe("true");
+    expect(card.get("subagent-task")?.textContent).toBe("A long brief");
     expect(card.get("subagent-body")?.textContent).toBe("A long report");
 
     card.click();
@@ -104,27 +103,35 @@ describe("SubagentCard", () => {
     card.unmount();
   });
 
-  it("stays open when the saved message replaces the live card", () => {
-    const running = mountCard({
-      ...finished,
-      agentId: "agent-saved",
-      status: "running",
-      result: undefined,
-      progress: "Reading files",
-    });
-    running.click();
-    running.unmount();
-
-    const saved = mountCard({ ...finished, agentId: "agent-saved" });
-    expect(saved.toggle()?.getAttribute("aria-expanded")).toBe("true");
-    expect(saved.get("subagent-body")?.textContent).toBe("A long report");
-    saved.unmount();
+  it("follows the saved helper only within its original turn and thread", () => {
+    const selected = {
+      id: "subagent:agent-1",
+      agentId: finished.agentId,
+      threadId: "chat",
+      runId: "turn",
+    };
+    const saved = {
+      id: "saved",
+      threadId: "chat",
+      runId: "turn",
+      blocks: [finished],
+    } as ThreadMessage;
+    const others = [
+      { ...saved, runId: "earlier" },
+      { ...saved, threadId: "other" },
+    ];
+    expect(helperRowKey({ ...saved, id: selected.id })).toBe(helperRowKey(saved));
+    expect(others.map(helperRowKey)).not.toContain(helperRowKey(saved));
+    expect(selectedHelper(others, selected)).toBeUndefined();
+    expect(selectedHelper([...others, saved], selected)).toBe(finished);
   });
 
   it("offers Stop only while a background helper runs", () => {
     const onStop = vi.fn(async () => ({ ok: true }));
     const stopButton = () =>
-      [...document.querySelectorAll("button")].find((button) => button.textContent === "Stop");
+      [...document.querySelectorAll("button")].find(
+        (button) => button.getAttribute("aria-label") === "Stop",
+      );
     const running = mountCard({ ...finished, agentId: "bg-1", status: "running" }, onStop);
     flushSync(() => stopButton()?.click());
     expect(onStop).toHaveBeenCalledOnce();

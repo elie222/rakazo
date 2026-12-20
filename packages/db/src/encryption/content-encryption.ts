@@ -17,7 +17,7 @@ import {
   searchTokens,
 } from "./content-crypto.js";
 import type { ContentKeyRing, RowContext, SpaceSource } from "./content-keys.js";
-import { ROW_OWNER } from "./content-keys.js";
+import { OUTBOUND_KEY_SCOPE, OUTBOUND_OWNER_COLUMNS, ROW_OWNER } from "./content-keys.js";
 
 /**
  * Scalars that stay readable beside each sealed block because queries filter on
@@ -56,14 +56,13 @@ interface FieldSpec {
 interface ModelSpec {
   table: SpaceSource;
   fields: Record<string, FieldSpec>;
-  /** Where the owning space comes from: a column on the row, or a parent row. */
-  space: { column: "spaceId" } | { parent: SpaceSource };
+  /** Where the owning space comes from: the row, a parent, or a fixed key scope. */
+  space: { column: "spaceId" } | { parent: SpaceSource } | { scope: string };
   /** Relation field for the owner column (ROW_OWNER), for `connect` writes. */
   ownerRelation: string;
   searchTokens?: "prefix" | "han-pairs";
 }
 
-/** Further content columns (external messages, steering, skills, …) add an entry here. */
 export const ENCRYPTED_MODELS: Record<string, ModelSpec> = {
   Message: {
     table: "messages",
@@ -162,15 +161,33 @@ export const ENCRYPTED_MODELS: Record<string, ModelSpec> = {
   /** The text that starts a run: often the person's own words, answers to a bot's questions included. */
   Task: {
     table: "tasks",
-    fields: { prompt: {} },
+    fields: { prompt: {}, routineScript: { hidden: true } },
     space: { column: "spaceId" },
     ownerRelation: "thread",
+  },
+  MessagingOutbound: {
+    table: "messaging_outbound",
+    fields: { body: {} },
+    space: { scope: OUTBOUND_KEY_SCOPE },
+    ownerRelation: "idempotencyKey",
   },
   PageReaderState: {
     table: "page_reader_states",
     fields: { values: { plainKeys: NO_PLAINTEXT_KEYS } },
     space: { column: "spaceId" },
     ownerRelation: "user",
+  },
+  /** Ambient prompts and the judge's reason can repeat the message text. */
+  ExternalMessage: {
+    table: "external_messages",
+    fields: {
+      content: {},
+      batchContext: {},
+      engagementReason: {},
+      voiceTranscripts: { plainKeys: NO_PLAINTEXT_KEYS },
+    },
+    space: { parent: "external_conversations" },
+    ownerRelation: "externalConversation",
   },
   CollectionRecord: {
     table: "collection_records",
@@ -195,6 +212,7 @@ const PARENT_SOURCES: Record<string, SpaceSource> = {
   MemoryDocument: "memory_documents",
   MemberMemoryDocument: "member_memory_documents",
   Event: "events",
+  ExternalConversation: "external_conversations",
 };
 
 type RecordValue = Record<string, unknown>;
@@ -222,8 +240,14 @@ function stringsIn(value: unknown, out: string[] = []): string[] {
 
 const ownerOf = (spec: ModelSpec) => ROW_OWNER[spec.table];
 
+// Match OUTBOUND_OWNER_SQL, including absent destinations on create.
+function outboundOwner(row: RecordValue): string {
+  return JSON.stringify(OUTBOUND_OWNER_COLUMNS.map((column) => row[column]));
+}
+
 /** Columns a row needs beside its encrypted fields to be decrypted and verified. */
 function contextColumns(spec: ModelSpec): string[] {
+  if (spec.table === "messaging_outbound") return ["id", ...OUTBOUND_OWNER_COLUMNS];
   return ["id", ownerOf(spec), ...("column" in spec.space ? [spec.space.column] : [])];
 }
 
@@ -437,6 +461,7 @@ export function withContentEncryption(prisma: PrismaClient, ring: ContentKeyRing
 
   /** The space the row belongs to now: its own column, or its parent's. */
   function rowSpace(spec: ModelSpec, row: RecordValue, owner: string): Promise<string> | string {
+    if ("scope" in spec.space) return spec.space.scope;
     if ("parent" in spec.space) return ring.spaceOf(spec.space.parent, owner);
     const spaceId = row[spec.space.column];
     if (typeof spaceId !== "string")
@@ -452,7 +477,7 @@ export function withContentEncryption(prisma: PrismaClient, ring: ContentKeyRing
     );
     for (const { row, spec } of encrypted) {
       const rowKeyIds = keyIdsOf({ row, spec });
-      const owner = row[ownerOf(spec)];
+      const owner = spec.table === "messaging_outbound" ? outboundOwner(row) : row[ownerOf(spec)];
       if (typeof row.id !== "string" || typeof owner !== "string")
         throw new ContentDecryptionError("Encrypted rows need their id and owner");
       const rowId = row.id;
@@ -480,7 +505,17 @@ export function withContentEncryption(prisma: PrismaClient, ring: ContentKeyRing
   }
 
   async function seal(spec: ModelSpec, data: RecordValue, rowId: string, context: RowContext) {
-    const fields = Object.keys(spec.fields).filter((field) => writable(data[field]));
+    let fields = Object.keys(spec.fields).filter((field) => writable(data[field]));
+    // Activating the queue key marks the end of the rolling upgrade for both directions.
+    // Voice transcripts already had encryption before this upgrade.
+    if (
+      spec.table === "external_messages" &&
+      fields.some((field) => !spec.fields[field]!.plainKeys) &&
+      !(await ring.all(OUTBOUND_KEY_SCOPE)).length
+    ) {
+      data = inertPlaintext(spec, { data }).data as RecordValue;
+      fields = fields.filter((field) => spec.fields[field]!.plainKeys);
+    }
     if (!fields.length) return data;
     const key: DataKey = await ring.current(context.spaceId);
     const next = { ...data };
@@ -560,6 +595,7 @@ export function withContentEncryption(prisma: PrismaClient, ring: ContentKeyRing
   }
 
   async function createContext(spec: ModelSpec, data: RecordValue): Promise<RowContext> {
+    if ("scope" in spec.space) return { spaceId: spec.space.scope, owner: outboundOwner(data) };
     const owner = connected(data, ownerOf(spec), spec.ownerRelation);
     if (typeof owner !== "string")
       throw new Error(`Encrypted ${spec.table} writes must name their ${ownerOf(spec)}`);
@@ -635,6 +671,22 @@ export function withContentEncryption(prisma: PrismaClient, ring: ContentKeyRing
     }
     const spec = ENCRYPTED_MODELS[model];
     if (!spec) return args;
+    if (spec.table === "messaging_outbound") {
+      // Only migrate creates the first queue key, once old senders have drained.
+      // Broadcast retries update receipt metadata only. Seal just the insert branch.
+      const upsert = operation === "upsert";
+      if (upsert && touches(spec, args.update))
+        throw new Error("Cannot replace an encrypted outbound body on conflict");
+      const data = upsert ? args.create : args.data;
+      if (!touches(spec, data)) return args;
+      const active = ring.encryptWrites && (await ring.all(OUTBOUND_KEY_SCOPE)).length > 0;
+      if (upsert)
+        return {
+          ...args,
+          create: active ? await sealCreate(spec, data) : inertPlaintext(spec, { data }).data,
+        };
+      if (!active) return plainWrite(spec, operation, args);
+    }
     if (operation === "upsert") {
       if (touches(spec, args.create) || touches(spec, args.update))
         throw new Error(`Upserts of encrypted ${model} content are not supported`);
@@ -668,6 +720,8 @@ export function withContentEncryption(prisma: PrismaClient, ring: ContentKeyRing
       return rows;
     },
     async sealRow(model, row) {
+      if (model === "MessagingOutbound")
+        return (await sealWrites(model, "create", { data: row })).data as typeof row;
       if (!ring.encryptWrites) return row;
       return (await sealCreate(ENCRYPTED_MODELS[model]!, row)) as typeof row;
     },

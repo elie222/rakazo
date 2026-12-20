@@ -42,6 +42,19 @@ describe("attachment helpers", () => {
     ).toBe("[products: Kettle with lid: $32 (Shop West); Mug]");
   });
 
+  it("shows a handoff as its own words, with no ids for a bot to copy", () => {
+    expect(
+      blocksToAgentHistoryText([
+        {
+          kind: "handoff",
+          fromBotId: "bot_writer",
+          toBotId: "bot_critic",
+          text: "@Critic, review it.",
+        },
+      ]),
+    ).toBe("@Critic, review it.");
+  });
+
   it("keeps the stored feedback receipt in both history formats", () => {
     const receipt = {
       kind: "feedback_receipt",
@@ -850,6 +863,12 @@ describe("matchesArtifactDateFilter", () => {
     expect(matchesArtifactDateFilter(day(4), wednesday, "week", 0)).toBe(true);
     expect(matchesArtifactDateFilter(day(4), wednesday, "week", 1)).toBe(false);
     expect(matchesArtifactDateFilter(day(5), wednesday, "week", 1)).toBe(true);
+  });
+
+  it("excludes the next week even if the viewer's clock is behind", () => {
+    expect(matchesArtifactDateFilter(day(11), wednesday, "week", 0)).toBe(false);
+    expect(matchesArtifactDateFilter(day(11), wednesday, "week", 1)).toBe(true);
+    expect(matchesArtifactDateFilter(day(12), wednesday, "week", 1)).toBe(false);
   });
 
   it("counts days across a month boundary", () => {

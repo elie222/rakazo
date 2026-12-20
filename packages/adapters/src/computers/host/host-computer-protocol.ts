@@ -5,7 +5,7 @@ import {
 } from "@rakazo/contracts";
 import { boundedSandboxCommandTimeoutMs } from "@rakazo/core/node/sandbox-command";
 import { z } from "zod";
-import { hostScreenMethods } from "../screens/host-screen.js";
+import { hostScreenMethods, hostWireActions, screenDestination } from "../screens/host-screen.js";
 
 export const HOST_COMPUTER_MAX_BYTES = 12 * 1024 * 1024;
 export const HOST_COMPUTER_MAX_FILE_BYTES = 8 * 1024 * 1024;
@@ -68,8 +68,32 @@ export const hostComputerRequest = z.discriminatedUnion("method", [
     maxBytes: z.number().int().positive().max(HOST_COMPUTER_MAX_FILE_BYTES).optional(),
   }),
   z.object({ ...base, method: z.literal("writeFile"), file }),
+  z.object({
+    ...base,
+    method: z.literal("screenCheck"),
+    app: hostScreenMethods.screenObserve.app,
+    liveGrant: z.string().min(1).max(64),
+  }),
+  z.object({
+    ...base,
+    method: z.literal("screenSession"),
+    liveGrant: z.string().min(1).max(64),
+    switchTo: screenDestination.optional(),
+  }),
   z.object({ ...base, method: z.literal("screenObserve"), ...hostScreenMethods.screenObserve }),
-  z.object({ ...base, method: z.literal("screenAct"), ...hostScreenMethods.screenAct }),
+  z.object({
+    ...base,
+    method: z.literal("screenWatch"),
+    liveGrant: z.string().min(1).max(64),
+    app: hostScreenMethods.screenObserve.app,
+    snapshot: z.string().min(1).max(512),
+  }),
+  z.object({
+    ...base,
+    method: z.literal("screenAct"),
+    ...hostScreenMethods.screenAct,
+    actions: hostWireActions,
+  }),
   z.object({
     ...base,
     method: z.literal("browserEgress"),
@@ -86,6 +110,10 @@ export const hostComputerRequest = z.discriminatedUnion("method", [
   }),
 ]);
 export type HostComputerRequest = z.infer<typeof hostComputerRequest>;
+
+export function isHostComputerLifecycle({ method }: HostComputerRequest) {
+  return method === "cancelRunWork" || method === "stop" || method === "destroy";
+}
 
 export function hostComputerRequestPool(request: HostComputerRequest) {
   switch (request.method) {
@@ -122,6 +150,7 @@ export function hostComputerFileTooLargeLimit(message: string): number | undefin
 
 /** Leave time for the command timeout event and final response to cross the bridge. */
 export function hostComputerDeadlineMs(request: HostComputerRequest) {
+  if (request.method === "screenWatch") return 10_000;
   if (request.method === "execute")
     return boundedSandboxCommandTimeoutMs(request.command.timeoutMs) + 30_000;
   return request.method.startsWith("screen") ? 2 * 60_000 : 10 * 60_000;

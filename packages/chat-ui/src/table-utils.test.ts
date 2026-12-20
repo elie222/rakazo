@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { HastNode } from "./table-utils";
 import {
+  columnMinWidths,
   columnSortLabel,
   compareCellText,
   extractTable,
@@ -491,5 +492,20 @@ describe("compareCellText", () => {
   it("compares numerically when both parse", () => {
     expect(compareCellText("2", "10")).toBeLessThan(0);
     expect(compareCellText("$5", "5")).toBe(0);
+  });
+});
+
+describe("columnMinWidths", () => {
+  it("counts CJK and fullwidth characters as 2ch and caps at 16ch", () => {
+    const widths = columnMinWidths(
+      ["项目", "English", "超长中文内容".repeat(10)],
+      [["简体中文", "value", "日本語と한국어"]],
+    );
+    // 4 wide CJK characters => 8ch
+    expect(widths[0]).toBe("calc(8ch + 1rem)");
+    // 7 ASCII characters => 7ch
+    expect(widths[1]).toBe("calc(7ch + 1rem)");
+    // 60 wide characters (120ch) capped at 16ch
+    expect(widths[2]).toBe("calc(16ch + 1rem)");
   });
 });

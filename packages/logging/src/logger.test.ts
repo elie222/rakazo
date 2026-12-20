@@ -18,6 +18,7 @@ describe("logger", () => {
       },
     });
     expect(() => logger.warn("run.setup_failed", { broken })).not.toThrow();
+    expect(() => logger.error("run.setup_failed", broken)).not.toThrow();
     logger.warn("run.failed");
     expect(sink.events.map((event) => event.message)).toEqual(["run.failed"]);
     error.mockRestore();
@@ -41,6 +42,13 @@ describe("logger", () => {
       droppedLines: before.droppedLines + 1,
     });
     error.mockRestore();
+  });
+
+  it("keeps explicit bindings when the error is undefined", () => {
+    const sink = createTestSink();
+    const logger = createLogger({ service: "test", sinks: [sink] });
+    logger.error("job.completed", undefined, { "job.outcome": "error", "error.report": false });
+    expect(sink.events[0]).toMatchObject({ "job.outcome": "error", "error.report": false });
   });
 
   it("filters levels including off", () => {
@@ -206,6 +214,15 @@ describe("error serialization", () => {
   it("redacts secrets in error names", () => {
     const error = Object.assign(new Error("failed"), { name: "Bearer supersecret" });
     expect(serializeError(error).name).not.toContain("supersecret");
+    const sink = createTestSink();
+    const logger = createLogger({ service: "test", sinks: [sink] });
+    const cause = Object.assign(new Error("connection failed"), { name: "DriverAdapterError" });
+    logger.warn("query.failed", { detail: Object.assign(error, { cause }) });
+    expect(sink.events[0]?.detail).toMatchObject({
+      name: "Bearer [Redacted]",
+      message: "failed",
+      cause: { name: "DriverAdapterError", message: "connection failed" },
+    });
   });
 
   it("redacts user profile paths in error messages and stacks", () => {

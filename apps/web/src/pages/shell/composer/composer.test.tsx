@@ -7,7 +7,7 @@ import { MODEL_REQUIRED_SEND_ERROR, resolveComposerSendPlan } from "@rakazo/core
 import type { Deferred } from "@rakazo/core/test-async";
 import { deferred } from "@rakazo/core/test-async";
 import type { ComponentProps } from "react";
-import { act, createRef } from "react";
+import { act, createRef, startTransition } from "react";
 import type { Root } from "react-dom/client";
 import { createRoot } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from "vitest";
@@ -18,7 +18,12 @@ vi.mock("../../../components/billing/SubscriptionGate", () => ({
 }));
 
 import { dictation } from "../../../lib/calls/dictation";
-import { replaceComposerDraft } from "../../../lib/composer/composer-draft";
+import {
+  composerHoldsUnsavedWork,
+  forgetUnsavedDrafts,
+  readComposerDraft,
+  replaceComposerDraft,
+} from "../../../lib/composer/composer-draft";
 import { createPageSession, PagesProvider } from "../../../lib/pages/pages";
 import { Composer, LARGE_PASTE_THRESHOLD } from "./composer";
 import { FileDropZoneContext } from "./use-composer-file-drop";
@@ -86,6 +91,7 @@ function renderComposer(
     onRunErrorPresented: () => {},
     onDismissError: () => {},
     sending: false,
+    stopping: false,
     fileInputRef: createRef(),
     onAttachmentPick: () => true,
     onRemoveAttachment: () => {},
@@ -107,6 +113,88 @@ function rerenderComposer(overrides: Partial<ComponentProps<typeof Composer>>) {
   composerProps = { ...composerProps, ...overrides };
   act(() => root?.render(<Composer {...composerProps} />));
 }
+
+it("switches between voice chat and sending text or attachments without hiding dictation", () => {
+  const open = vi.fn();
+  const field = renderComposer(vi.fn(), {
+    phoneCallsEnabled: true,
+    voiceCall: { open, ready: false, active: false },
+  });
+  const call = () => container?.querySelector<HTMLButtonElement>('[data-testid="call-button"]');
+  const send = () => container?.querySelector<HTMLButtonElement>('button[aria-label="Send"]');
+  expect(send()).toBeNull();
+  act(() => call()?.click());
+  expect(open).toHaveBeenCalledOnce();
+  type(field, "hello");
+  expect(call()).toBeNull();
+  expect(send()?.disabled).toBe(false);
+  expect(container?.querySelector('button[aria-label="Hold to talk"]')).not.toBeNull();
+  type(field, "");
+  expect(call()).toBeTruthy();
+  rerenderComposer({
+    pendingAttachments: [{ id: "file", file: new File(["text"], "note.txt"), threadKey: "bot-1" }],
+  });
+  expect(call()).toBeNull();
+  expect(send()?.disabled).toBe(false);
+  rerenderComposer({ pendingAttachments: [], running: true, sending: true });
+  expect(call()?.disabled).toBe(true);
+  // A send under way never holds back stopping the reply.
+  expect(container?.querySelector<HTMLButtonElement>('button[aria-label="Stop"]')?.disabled).toBe(
+    false,
+  );
+  rerenderComposer({ sending: false, voiceCall: undefined });
+  expect(call()).toBeNull();
+  expect(send()?.disabled).toBe(true);
+});
+
+it("sends a pick without a caption and renews the nonce only when the pick changes", async () => {
+  const send = vi.fn(async (_text: string, _mentions: ComposerMention[], _nonce: string) => false);
+  renderComposer(send, { draftKey: "", pickKeys: "first" });
+  const click = async () =>
+    act(async () => {
+      container?.querySelector<HTMLButtonElement>('button[aria-label="Send"]')?.click();
+    });
+  await click();
+  await click();
+  rerenderComposer({ pickKeys: "second" });
+  await click();
+  const nonces = send.mock.calls.map(([, , nonce]) => nonce);
+  expect(nonces).toHaveLength(3);
+  expect(nonces[1]).toBe(nonces[0]);
+  expect(nonces[2]).not.toBe(nonces[1]);
+});
+
+it.each(["pill", "panel"] as const)(
+  "in the %s, shows the voice button with a pick until text is typed",
+  (point) => {
+    const textarea = renderComposer(async () => true, {
+      draftKey: "",
+      pickKeys: "first",
+      point,
+      phoneCallsEnabled: true,
+    });
+    const shown = () =>
+      [...(container?.querySelectorAll<HTMLButtonElement>("button[aria-label]") ?? [])]
+        .map((button) => button.getAttribute("aria-label"))
+        .filter((label) => label === "Send" || label === "Talk hands-free");
+    expect(shown()).toEqual(["Talk hands-free"]);
+    type(textarea, "why");
+    expect(shown()).toEqual(["Send"]);
+  },
+);
+
+it.each(["pill", "panel"] as const)(
+  "in the %s, sends a pick without a caption when voice is unavailable",
+  async (point) => {
+    const send = vi.fn(async () => true);
+    renderComposer(send, { draftKey: "", pickKeys: "first", point, phoneCallsEnabled: false });
+    expect(container?.querySelector('button[aria-label="Talk hands-free"]')).toBeNull();
+    await act(async () => {
+      container?.querySelector<HTMLButtonElement>('button[aria-label="Send"]')?.click();
+    });
+    expect(send).toHaveBeenCalledTimes(1);
+  },
+);
 
 it("colors the send button like the bot's user bubbles", () => {
   renderComposer(async () => true, {
@@ -913,6 +1001,20 @@ describe("Composer", () => {
     createdAt: "2026-01-01T00:00:00.000Z",
   };
   const quoted = { replyTarget: reply, replyQuotes: [{ message: reply, text: "original" }] };
+  it("offers voice chat for an empty reply and Send for a sendable quote", () => {
+    renderComposer(vi.fn(), {
+      phoneCallsEnabled: true,
+      voiceCall: { open: vi.fn(), ready: true, active: false },
+      replyTarget: reply,
+    });
+    expect(container?.querySelector('[data-testid="call-button"]')).toBeTruthy();
+    rerenderComposer(quoted);
+    expect(container?.querySelector('[data-testid="call-button"]')).toBeNull();
+    expect(container?.querySelector<HTMLButtonElement>('button[aria-label="Send"]')?.disabled).toBe(
+      false,
+    );
+  });
+
   const replyChanges = [
     { name: "cancelled reply", props: { replyTarget: null, replyQuotes: undefined } },
     { name: "different reply", props: { replyTarget: { ...reply, id: "message-2" } } },
@@ -1093,7 +1195,7 @@ describe("Composer", () => {
     expect(textarea.value).toBe("@Bob please ");
     expect(textarea.selectionStart).toBe(12);
     expect(container?.querySelector("[data-testid='skill-chip']")?.textContent).toBe("summarize");
-    // One skill per message: another / offers nothing once the draft has one.
+    // A skill already on the message is not offered again.
     type(textarea, "@Bob please /s");
     expect(picker()).toBeNull();
     type(textarea, "@Bob please check the notes");
@@ -1104,6 +1206,64 @@ describe("Composer", () => {
       [bob],
       expect.any(String),
     );
+  });
+
+  it("attaches a skill for every / pick and removes them one at a time", async () => {
+    let finishSend: Deferred<boolean> | undefined;
+    const onSend = vi.fn(() => {
+      finishSend = deferred();
+      return finishSend.promise;
+    });
+    const textarea = renderComposer(onSend, {
+      agentSkills: [
+        summarize,
+        { ...summarize, id: "skill-2", name: "release-notes" },
+        { ...summarize, id: "skill-3", name: "review" },
+      ],
+    });
+    const chips = () =>
+      Array.from(
+        container?.querySelectorAll("[data-testid='skill-chip']") ?? [],
+        (chip) => chip.textContent,
+      );
+    const offered = () =>
+      Array.from(
+        container?.querySelectorAll('[data-testid="slash-picker"] [role="option"]') ?? [],
+        (option) => option.getAttribute("aria-label"),
+      );
+    type(textarea, "/sum");
+    pressEnter(textarea);
+    type(textarea, "/");
+    expect(offered()).toEqual(expect.arrayContaining(["Skill release-notes", "Skill review"]));
+    expect(offered()).not.toContain("Skill summarize");
+    type(textarea, "/rev");
+    pressEnter(textarea);
+    type(textarea, "draft /rel");
+    pressEnter(textarea);
+    expect(textarea.value).toBe("draft ");
+    expect(chips()).toEqual(["summarize", "review", "release-notes"]);
+
+    act(() =>
+      container?.querySelector<HTMLButtonElement>('[aria-label="Remove skill review"]')?.click(),
+    );
+    expect(chips()).toEqual(["summarize", "release-notes"]);
+
+    type(textarea, "draft the notes");
+    pressEnter(textarea);
+    expect(onSend).toHaveBeenCalledWith(
+      "/summarize\n/release-notes\ndraft the notes",
+      [],
+      expect.any(String),
+    );
+    expect(chips()).toEqual([]);
+    await act(async () => finishSend?.resolve(false));
+    expect(chips()).toEqual(["summarize", "release-notes"]);
+
+    type(textarea, "");
+    act(() =>
+      textarea.dispatchEvent(new KeyboardEvent("keydown", { key: "Backspace", bubbles: true })),
+    );
+    expect(chips()).toEqual(["summarize"]);
   });
 
   it("sends a / in ordinary prose as typed instead of picking a row", async () => {
@@ -1500,6 +1660,35 @@ it("restores dictation to the previous chat after switching draft keys", async (
   }
 });
 
+it("drops late dictation when its bot was deleted during transcription", () => {
+  let finish!: (text: string) => void;
+  const listen = vi.spyOn(dictation, "listen").mockImplementation(async (options) => {
+    finish = options.onFinal;
+  });
+  const key = "bot:deleted:thread";
+  const blocked = vi.spyOn(Storage.prototype, "setItem").mockImplementation(() => {
+    throw new Error("full");
+  });
+  try {
+    renderComposer(
+      vi.fn(async () => true),
+      { phoneCallsEnabled: true, draftKey: key },
+    );
+    const mic = container?.querySelector<HTMLButtonElement>('button[aria-label="Hold to talk"]');
+    act(() => mic?.dispatchEvent(new MouseEvent("click", { bubbles: true, detail: 0 })));
+    act(() => root?.unmount());
+    root = null;
+    forgetUnsavedDrafts({ botId: "deleted" });
+    act(() => finish("late words"));
+    expect(readComposerDraft(key)).toBe("");
+    expect(composerHoldsUnsavedWork()).toBe(false);
+  } finally {
+    blocked.mockRestore();
+    listen.mockRestore();
+    forgetUnsavedDrafts({ botId: "deleted" });
+  }
+});
+
 it("keeps a dictation still being transcribed in the chat it was recorded in", async () => {
   const onSend = vi.fn(async () => true);
   let onFinal!: (text: string) => void;
@@ -1786,7 +1975,7 @@ it.each([
   }
 });
 
-it.each(["a typed draft", "a chosen skill", "a pending attachment"])(
+it.each(["a typed draft", "a cleared draft", "a chosen skill", "a pending attachment"])(
   "leaves a dictation over %s in the field to review",
   async (content) => {
     const onSend = vi.fn().mockResolvedValue(true);
@@ -1810,9 +1999,10 @@ it.each(["a typed draft", "a chosen skill", "a pending attachment"])(
             ?.click(),
         );
       }
+      if (content === "a cleared draft") type(textarea, "original draft");
       const mic = container?.querySelector<HTMLButtonElement>('button[aria-label="Hold to talk"]');
       act(() => mic?.dispatchEvent(new MouseEvent("click", { bubbles: true, detail: 0 })));
-      // The draft is already there when the words arrive.
+      if (content === "a cleared draft") type(textarea, "");
       if (content === "a typed draft") type(textarea, "half typed");
       act(() => onFinal("dictated words"));
       await act(async () => {});
@@ -1988,36 +2178,73 @@ it("sends a dictation that finishes while an earlier send is in flight", async (
   }
 });
 
-it("keeps a dictation queued behind a send that fails with that send's words", async () => {
-  let finish!: Deferred<boolean>;
-  const onSend = vi.fn((_text: string) => {
-    finish = deferred();
-    return finish.promise;
-  });
+it.each([true, false])(
+  "recovers dictation behind a failed send (started with draft: %s)",
+  async (startedWithDraft) => {
+    let finish!: Deferred<boolean>;
+    const onSend = vi.fn((_text: string) => {
+      finish = deferred();
+      return finish.promise;
+    });
+    let onFinal!: (text: string) => void;
+    const listen = vi.spyOn(dictation, "listen").mockImplementation(async (options) => {
+      onFinal = options.onFinal;
+    });
+    try {
+      const textarea = renderComposer(onSend, { phoneCallsEnabled: true });
+      if (startedWithDraft) type(textarea, "please book the flight");
+      const mic = container?.querySelector<HTMLButtonElement>('button[aria-label="Hold to talk"]');
+      act(() => mic?.dispatchEvent(new MouseEvent("click", { bubbles: true, detail: 0 })));
+      if (startedWithDraft) pressEnter(textarea);
+      else act(() => onFinal("please book the flight"));
+      await act(async () => {});
+      rerenderComposer({ sending: true });
+      act(() => onFinal("and a hotel"));
+      await act(async () => {});
+      expect(onSend).toHaveBeenCalledTimes(1);
+      // The first send fails; the dictation queued behind it must not go out alone.
+      await act(async () => finish.resolve(false));
+      rerenderComposer({ sending: false });
+      await act(async () => {});
+      expect(onSend).toHaveBeenCalledTimes(1);
+      expect(textarea.value).toBe("please book the flight and a hotel");
+      expect(localStorage.getItem("rakazo.composerDraft.bot:bot-1")).toBe(
+        "please book the flight and a hotel",
+      );
+    } finally {
+      listen.mockRestore();
+    }
+  },
+);
+
+it("does not restore queued speech when a deleted chat is still mounted", async () => {
+  const finish = deferred<boolean>();
   let onFinal!: (text: string) => void;
   const listen = vi.spyOn(dictation, "listen").mockImplementation(async (options) => {
     onFinal = options.onFinal;
   });
+  const blocked = vi.spyOn(Storage.prototype, "setItem").mockImplementation(() => {
+    throw new Error("full");
+  });
   try {
-    const textarea = renderComposer(onSend, { phoneCallsEnabled: true });
+    const draftKey = "bot:gone:thread";
+    const onSend = vi.fn(() => finish.promise);
+    const textarea = renderComposer(onSend, { phoneCallsEnabled: true, draftKey });
+    type(textarea, "first");
     const mic = container?.querySelector<HTMLButtonElement>('button[aria-label="Hold to talk"]');
     act(() => mic?.dispatchEvent(new MouseEvent("click", { bubbles: true, detail: 0 })));
-    act(() => onFinal("please book the flight"));
-    await act(async () => {});
+    pressEnter(textarea);
     rerenderComposer({ sending: true });
-    act(() => onFinal("and a hotel"));
-    await act(async () => {});
-    expect(onSend).toHaveBeenCalledTimes(1);
-    // The first send fails; the dictation queued behind it must not go out alone.
+    act(() => onFinal("second"));
+    expect(readComposerDraft(draftKey)).toBe("second");
+    forgetUnsavedDrafts({ botId: "gone" });
     await act(async () => finish.resolve(false));
     rerenderComposer({ sending: false });
-    await act(async () => {});
     expect(onSend).toHaveBeenCalledTimes(1);
-    expect(textarea.value).toBe("please book the flight and a hotel");
-    expect(localStorage.getItem("rakazo.composerDraft.bot:bot-1")).toBe(
-      "please book the flight and a hotel",
-    );
+    expect(readComposerDraft(draftKey)).toBe("");
+    expect(composerHoldsUnsavedWork()).toBe(false);
   } finally {
+    blocked.mockRestore();
     listen.mockRestore();
   }
 });
@@ -2915,4 +3142,55 @@ describe("composer growth motion", () => {
     ).toBe("true");
     expect(animate).not.toHaveBeenCalled();
   });
+});
+
+it("keeps page citations as separate editable chips until one chat send succeeds", async () => {
+  const onSend = vi.fn().mockResolvedValueOnce(false).mockResolvedValueOnce(true);
+  renderComposer(onSend);
+  const session = createPageSession();
+  session.dock.set({ page: { id: "p1", title: "Plan" } });
+  const showChat = (key: string) =>
+    act(() =>
+      root?.render(
+        <PagesProvider value={{ open: () => {}, session }}>
+          <Composer {...composerProps} key={key} draftKey={key} />
+        </PagesProvider>,
+      ),
+    );
+  showChat("bot:bot-1");
+  let field = container!.querySelector("textarea")!;
+  type(field, "Revise both");
+  for (const [text, comment] of [
+    ["Monday", "Later"],
+    ["Tuesday", "Earlier"],
+  ] as const) {
+    act(() => {
+      // A selection from the frame is delivered outside a discrete React click.
+      startTransition(() => {
+        session.offerCitation({ anchor: { section: "Schedule" }, text });
+      });
+    });
+    const input = document.querySelector<HTMLTextAreaElement>('[data-testid="quote-comment"]')!;
+    expect(input).not.toBeNull();
+    type(input, comment);
+    pressEnter(input);
+  }
+  expect(onSend).not.toHaveBeenCalled();
+  showChat("bot:bot-2");
+  expect(container!.querySelector('[data-testid="reply-chip"]')).toBeNull();
+  showChat("bot:bot-1");
+  field = container!.querySelector("textarea")!;
+  expect(field.value).toBe("Revise both");
+  expect(document.querySelector('[data-testid="quote-comment"]')).toBeNull();
+  expect(container!.querySelectorAll('[data-testid="reply-chip"]')).toHaveLength(2);
+  pressEnter(field);
+  await act(async () => {});
+  expect(onSend.mock.calls[0]?.[0]).toBe(
+    "Revise both\n\n> Schedule\n> Monday\n\nLater\n\n> Schedule\n> Tuesday\n\nEarlier",
+  );
+  expect(container!.querySelectorAll('[data-testid="reply-chip"]')).toHaveLength(2);
+  pressEnter(field);
+  await act(async () => {});
+  expect(onSend.mock.calls[1]?.[0]).toBe(onSend.mock.calls[0]?.[0]);
+  expect(container!.querySelectorAll('[data-testid="reply-chip"]')).toHaveLength(0);
 });

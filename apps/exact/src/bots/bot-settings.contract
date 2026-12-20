@@ -272,9 +272,8 @@ component BotSettings
               SwitchRow(label="Allow cross-space bot communication", first=false,
                 checked=(switching == "crossSpace" ? switchingTo : bot.crossSpace), enabled=(not switchBusy),
                 native=shares, toggle=flip("crossSpace"), testId="bot-cross-space")
-            if bot.offers.includes("fleet")
-              SwitchRow(label="Manage other bots", first=false, checked=(switching == "fleet" ? switchingTo : bot.fleet),
-                enabled=(not switchBusy), native=shares, toggle=flip("fleet"), testId="bot-fleet")
+            SwitchRow(label="Manage other bots", first=false, checked=(switching == "fleet" ? switchingTo : bot.fleet),
+              enabled=(not switchBusy), native=shares, toggle=flip("fleet"), testId="bot-fleet")
           if modelError != "" and not modelBusy
             SettingsError(message=modelError, testId="bot-model-error")
           if deviceVoiceSettings.enabled and deviceVoiceError != ""

@@ -28,7 +28,13 @@ const {
 } = vi.hoisted(() => ({
   rpc: vi.fn(),
   hapticSuccess: vi.fn(),
-  session: { generation: 4, apiBase: "http://api.test", focused: true, selectedSpace: "space-1" },
+  session: {
+    target: undefined as string | undefined,
+    generation: 4,
+    apiBase: "http://api.test",
+    focused: true,
+    selectedSpace: "space-1",
+  },
   groupPreview: vi.fn(),
   addToSearchInbox: vi.fn(),
   back: vi.fn(),
@@ -59,6 +65,7 @@ vi.mock("../search/search-inbox", () => ({
 }));
 vi.mock("expo-router/react-navigation", () => ({ useHeaderHeight: () => 56 }));
 vi.mock("expo-router", () => ({
+  useLocalSearchParams: () => ({ spaceId: session.target }),
   useNavigation: () => ({ isFocused: () => session.focused }),
   Stack: {
     Screen: ({
@@ -108,7 +115,6 @@ vi.mock("expo-router", () => ({
     ),
   },
   useRouter: () => ({ back, push, replace, canDismiss: () => false, canGoBack: () => false }),
-  useLocalSearchParams: () => ({ groupId: "group-1" }),
 }));
 vi.mock("react-native", () => {
   const View = ({ children }: { children?: ReactNode }) => <div>{children}</div>;
@@ -251,6 +257,7 @@ beforeEach(() => {
   queryClient.clear();
   nativeHeader.current = false;
   Object.assign(session, {
+    target: undefined,
     generation: 4,
     apiBase: "http://api.test",
     focused: true,
@@ -377,12 +384,12 @@ it.each([false, true])("disables Next below two picks (native header: %s)", asyn
   await click("Researcher");
   expect(button("Next")?.disabled).toBe(true);
   await click("Next");
-  expect(button("Skip")).toBeUndefined();
+  expect(button("Create without a name")).toBeUndefined();
   await click("Writer");
   expect(button("Next")?.disabled).toBe(false);
   await click("Next");
   expect(button("Next")).toBeUndefined();
-  expect(button("Skip")).toBeDefined();
+  expect(button("Create without a name")).toBeDefined();
 });
 it("enforces ten picks with only an accessibility announcement and permits removal", async () => {
   rpc.mockResolvedValue(
@@ -401,10 +408,23 @@ it("enforces ten picks with only an accessibility announcement and permits remov
   await click("Bot 10");
   expect(button("Remove Bot 10")).toBeDefined();
 });
+it("reads members, creates and opens a group in the filtered Space", async () => {
+  session.target = "work";
+  await start();
+  await pickPair();
+  await click("Create without a name");
+  expect(rpc).toHaveBeenCalledWith("bots/list", undefined, sentFor("work"));
+  expect(rpc).toHaveBeenCalledWith("groups/create", expect.anything(), sentFor("work"));
+  expect(replace).toHaveBeenCalledWith({
+    pathname: "/group-thread",
+    params: { groupId: "group-1", name: "Created", spaceId: "work" },
+  });
+});
+
 it("Skip posts the default name in pick order and routes to the group", async () => {
   await start();
   await pickPair();
-  await click("Skip");
+  await click("Create without a name");
   expect(rpc).toHaveBeenCalledWith(
     "groups/create",
     { name: "Writer, Researcher", botIds: ["bot-2", "bot-1"] },
@@ -426,7 +446,7 @@ it("Create posts a trimmed name with the keyboard done action", async () => {
   await start();
   await pickPair();
   await type("  Project Falcon  ");
-  expect(button("Skip")).toBeUndefined();
+  expect(button("Create without a name")).toBeUndefined();
   expect(button("Create")).toBeDefined();
   await act(async () => {
     container
@@ -463,12 +483,12 @@ it("disables submission while pending and shows errors inline for retry", async 
   });
   await start();
   await pickPair();
-  await click("Skip");
+  await click("Create without a name");
   expect(button("Creating…")?.disabled).toBe(true);
   expect(hapticSuccess).not.toHaveBeenCalled();
   await act(async () => held.reject(new Error("Could not create group")));
   expect(container.textContent).toContain("Could not create group");
-  expect(button("Skip")?.disabled).toBe(false);
+  expect(button("Create without a name")?.disabled).toBe(false);
   expect(hapticSuccess).not.toHaveBeenCalled();
 });
 
@@ -481,9 +501,10 @@ it("does not confirm group creation after the session changes", async () => {
   });
   await start();
   await pickPair();
-  await click("Skip");
+  await click("Create without a name");
   session.generation += 1;
   await act(async () => finish.resolve({ id: "group-1", name: "Created" }));
+  expect(replace).not.toHaveBeenCalled();
   expect(hapticSuccess).not.toHaveBeenCalled();
 });
 it.each(["header", "native header", "hardware"])(
@@ -498,7 +519,7 @@ it.each(["header", "native header", "hardware"])(
     });
     await start();
     await pickPair();
-    await click("Skip");
+    await click("Create without a name");
     const pressBack = async () => {
       if (control === "hardware") {
         await act(async () => {
@@ -535,7 +556,7 @@ it("does not confirm group creation after its screen loses focus", async () => {
   });
   await start();
   await pickPair();
-  await click("Skip");
+  await click("Create without a name");
   session.focused = false;
   await act(async () => finish.resolve({ id: "group-1", name: "Created" }));
   expect(hapticSuccess).not.toHaveBeenCalled();
@@ -562,8 +583,8 @@ it("creates one group when Create is tapped twice in one tick", async () => {
   await start();
   await pickPair();
   await act(async () => {
-    button("Skip")!.click();
-    button("Skip")!.click();
+    button("Create without a name")!.click();
+    button("Create without a name")!.click();
   });
   expect(creations()).toHaveLength(1);
   await act(async () => finish());
@@ -577,7 +598,7 @@ it.each(["button", "header", "hardware"])(
     const finish = pendingCreation();
     await start();
     await pickPair();
-    await click("Skip");
+    await click("Create without a name");
     await act(async () => finish());
     expect(replace).toHaveBeenCalledOnce();
     expect(button("Creating…")?.disabled).toBe(true);
@@ -597,7 +618,7 @@ it("opens the new group even when the sheet was closed before the answer", async
   const finish = pendingCreation();
   await start();
   await pickPair();
-  await click("Skip");
+  await click("Create without a name");
   await act(async () => root.unmount());
   root = createRoot(container);
   await act(async () => finish());

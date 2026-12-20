@@ -23,7 +23,7 @@ import { getLogger } from "@rakazo/logging";
 import { ExpoPushProvider } from "../../notifications/expo-push.js";
 import { notificationIdentity } from "../../notifications/notification-identity.js";
 import { wakeRun } from "../wakeups/wake-run.js";
-import { publishChatAlert } from "./run-notifications.js";
+import { notificationChat, publishChatAlert } from "./run-notifications.js";
 
 type StuckCursor = { at: Date; id: string };
 
@@ -31,6 +31,7 @@ const STUCK_CANDIDATE_SELECT = {
   id: true,
   status: true,
   updatedAt: true,
+  wakeAt: true,
   spaceId: true,
   threadId: true,
   botId: true,
@@ -44,6 +45,7 @@ type StuckCandidate<Status extends ExpirableWaitStatus = StuckWorkStatus> = {
   id: string;
   status: Status;
   updatedAt: Date;
+  wakeAt?: Date | null;
   spaceId: string;
   threadId: string;
   botId: string;
@@ -87,10 +89,16 @@ export async function reconcileStuckWork(deps: {
     where: {
       AND: [
         {
-          OR: STUCK_WORK_STATUSES.map((status) => ({
-            status,
-            updatedAt: { lte: new Date(deps.now.getTime() - stuckWorkDueAfterMs(status)) },
-          })),
+          OR: STUCK_WORK_STATUSES.map((status) => {
+            const cutoff = new Date(deps.now.getTime() - stuckWorkDueAfterMs(status));
+            return {
+              status,
+              updatedAt: { lte: cutoff },
+              ...(status === "queued"
+                ? { OR: [{ wakeAt: null }, { wakeAt: { lte: cutoff } }] }
+                : {}),
+            };
+          }),
         },
         ...(cursorFilter ? [cursorFilter] : []),
       ],
@@ -121,7 +129,7 @@ export async function reconcileStuckWork(deps: {
     );
     const action = stuckWorkAction({
       status: run.status,
-      ageMs: stuckWorkAgeMs(run.updatedAt, deps.now),
+      ageMs: stuckWorkAgeMs(stuckSince(run), deps.now),
       alreadyNotified,
     });
     try {
@@ -137,19 +145,33 @@ export async function reconcileStuckWork(deps: {
   return { at: last.updatedAt, id: last.id };
 }
 
+// A scheduled run is not stuck before it becomes eligible to execute.
+function stuckSince(run: { status: string; updatedAt: Date; wakeAt?: Date | null }): Date {
+  return run.status === "queued" && run.wakeAt && run.wakeAt > run.updatedAt
+    ? run.wakeAt
+    : run.updatedAt;
+}
+
 function readyStuckRun(
   run: Omit<Partial<StuckCandidate>, "status"> & { id: string; status?: string },
   now: Date,
 ): StuckCandidate | null {
   if (!run.status || !isStuckWorkStatus(run.status)) return null;
   if (!(run.updatedAt instanceof Date)) return null;
-  if (stuckWorkAgeMs(run.updatedAt, now) < stuckWorkDueAfterMs(run.status)) return null;
+  if (
+    stuckWorkAgeMs(
+      stuckSince({ status: run.status, updatedAt: run.updatedAt, wakeAt: run.wakeAt }),
+      now,
+    ) < stuckWorkDueAfterMs(run.status)
+  )
+    return null;
   if (!run.spaceId || !run.threadId || !run.botId || !run.userId || !run.taskId) return null;
   if (!run.bot || !run.thread) return null;
   return {
     id: run.id,
     status: run.status,
     updatedAt: run.updatedAt,
+    wakeAt: run.wakeAt,
     spaceId: run.spaceId,
     threadId: run.threadId,
     botId: run.botId,
@@ -216,7 +238,7 @@ async function remindStuckRun(
   // A skipped push (notices off, no provider, or no push token yet) stays unmarked
   // so a later sweep can still remind during this same wait.
   if (!deps.notifications || !noticesEnabled(run)) return;
-  if (!(await pushCanDeliver(deps.notifications, run.userId))) return;
+  if (!(await pushCanDeliver(deps.notifications, run.userId, run.spaceId))) return;
   const claimId = await withTransactionRetry(() =>
     deps.prisma.$transaction(
       (tx) => claimStuckReminder(tx, run, deps.now),
@@ -256,9 +278,10 @@ async function remindStuckRun(
 async function pushCanDeliver(
   notifications: NotificationProvider,
   userId: string,
+  spaceId: string,
 ): Promise<boolean> {
   if (!(notifications instanceof ExpoPushProvider)) return true;
-  return notifications.hasPushRecipient(userId);
+  return notifications.hasPushRecipient(userId, spaceId);
 }
 
 async function claimStuckReminder(
@@ -427,6 +450,7 @@ async function expireOne(
           status: run.status,
           updatedAt: run.updatedAt,
           now: deps.now,
+          respectScheduledWake: true,
         }),
       THREAD_LOCK_TRANSACTION_OPTIONS,
     ),
@@ -473,7 +497,7 @@ async function sendStuckNotice(
     const notice = {
       ...message,
       sender: await notificationIdentity({ id: run.botId, ...run.bot }),
-      ...(run.thread.groupId ? { groupId: run.thread.groupId } : {}),
+      ...notificationChat(message.kind, run.thread.groupId, run.thread.externalConversationId),
     };
     if (notifications instanceof ExpoPushProvider) {
       return await notifications.deliver(notice, context);

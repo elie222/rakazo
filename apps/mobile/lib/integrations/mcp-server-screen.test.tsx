@@ -217,6 +217,7 @@ beforeEach(() => {
         { id: "bot-2", name: "Scout", archivedAt: null },
         { id: "bot-old", name: "Retired", archivedAt: "2026-10-01T00:00:00.000Z" },
       ];
+    if (path === "mcp/servers/spaceAccess") return { spaces: [], servers: [] };
     if (path === "mcp/assignments/all") return [];
     if (path === "mcp/servers/tools")
       return [
@@ -279,6 +280,7 @@ const writes = () =>
         ![
           "mcp/servers/list",
           "bots/list",
+          "mcp/servers/spaceAccess",
           "mcp/assignments/all",
           "approvalRules/effective",
         ].includes(path),
@@ -353,6 +355,73 @@ it("lists the server's tools for their approvals only once they are opened", asy
   expect(writes()).toEqual([["mcp/servers/tools", { id: "srv-1" }]]);
   expect(container.textContent).toContain("Create issue");
   expect(container.textContent).toContain("Default");
+});
+
+it("saves an explicit organization selection without changing personal approvals", async () => {
+  server = { ...remote, organization: true, manageable: true, organizationTools: null };
+  await render();
+  await tap("Tool permissions");
+  await act(flush);
+  await tap("Edit organization access");
+  for (const label of ["Allow all current and future tools", "Create issue"]) {
+    await act(async () =>
+      container.querySelector<HTMLInputElement>(`input[aria-label="${label}"]`)!.click(),
+    );
+  }
+  await tap("Save organization access");
+  await act(flush);
+  expect(writes()).toEqual([
+    ["mcp/servers/tools", { id: "srv-1" }],
+    [
+      "mcp/servers/organizationTools",
+      { id: "srv-1", expectedRevision: 1, tools: ["create_issue"] },
+    ],
+  ]);
+});
+
+it("retains unsaved choices after a server refresh without overwriting newer grants", async () => {
+  server = { ...remote, organization: true, manageable: true, organizationTools: [] };
+  await render();
+  await tap("Tool permissions");
+  await act(flush);
+  await tap("Edit organization access");
+  const choice = () =>
+    container.querySelector<HTMLInputElement>('input[aria-label="Create issue"]');
+  await act(async () => choice()!.click());
+  server = { ...server, revision: 2, organizationTools: ["other"] };
+  await act(async () => {
+    await queryClient.invalidateQueries({ queryKey: rpcQuery("mcp/servers/list").queryKey });
+    await flush();
+  });
+  expect(choice()?.checked).toBe(true);
+  await tap("Save organization access");
+  expect(writes().some(([path]) => path === "mcp/servers/organizationTools")).toBe(false);
+  await tap("Cancel");
+  await tap("Edit organization access");
+  expect(choice()?.checked).toBe(false);
+});
+
+it("blocks future tools without probing a shared server with no tools", async () => {
+  server = {
+    ...remote,
+    organization: true,
+    manageable: true,
+    organizationTools: null,
+    health: { ...remote.health, toolCount: 0 },
+  };
+  await render();
+  await tap("Tool permissions");
+  await tap("Edit organization access");
+  await act(async () =>
+    container
+      .querySelector<HTMLInputElement>('input[aria-label="Allow all current and future tools"]')!
+      .click(),
+  );
+  await tap("Save organization access");
+  await act(flush);
+  expect(writes()).toEqual([
+    ["mcp/servers/organizationTools", { id: "srv-1", expectedRevision: 1, tools: [] }],
+  ]);
 });
 
 it("lets the server's startup deadline govern the tools request", async () => {

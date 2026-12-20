@@ -231,7 +231,7 @@ test("create group from + and see two bots in one transcript", async ({ page }, 
   const answeredQuestion = page
     .getByTestId("question-card")
     .filter({ hasText: "Which city should I use?" });
-  await expect(answeredQuestion).toHaveClass(/opacity-50/);
+  await expect(answeredQuestion).toHaveCSS("opacity", "1");
   await expect(answeredQuestion).not.toContainText("Paris");
   await captureScreenshot(page, testInfo, "answered-question-composer-reply");
 
@@ -255,7 +255,7 @@ test("create group from + and see two bots in one transcript", async ({ page }, 
   const reviewSnapshotIntercepted = new Promise<void>((resolve) => {
     sawReviewSnapshot = resolve;
   });
-  await page.route("**/rpc/threads/get", async (route) => {
+  await page.route("**/rpc/threads/{get,head}", async (route) => {
     if (route.request().postData()?.includes(reviewGroup.id) !== true) {
       await route.continue();
       return;
@@ -270,7 +270,7 @@ test("create group from + and see two bots in one transcript", async ({ page }, 
   await expect(page.getByTestId("transcript").getByTestId("ask-answer")).toHaveCount(0);
   releaseReviewSnapshot();
   await expect(page.getByRole("combobox", { name: "Message Review team" })).toBeVisible();
-  await page.unroute("**/rpc/threads/get");
+  await page.unroute("**/rpc/threads/{get,head}");
   await sidebar.getByRole("button", { name: /^Draft team/ }).click();
   await expect(cityAnswer).toBeVisible();
 

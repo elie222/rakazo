@@ -15,9 +15,13 @@ async function makePackingPage(page: Page, use: string) {
   await page.setViewportSize({ width: 1280, height: 860 });
   await signup(page, `page-${use}-${Date.now()}@rakazo.test`, "password12", "App Maker");
   await completeOnboarding(page);
+  const contents =
+    use === "citations"
+      ? "<Text>Pack your passport.</Text><Text>Bring a charger.</Text>"
+      : '<Checklist items={[{ text: "Passport", done: false }, { text: "Charger", done: true }]} />';
   const source = `function Packing() {
     return <Page title="Packing list">
-      <Section heading="Bags"><Checklist items={[{ text: "Passport", done: false }, { text: "Charger", done: true }]} /></Section>
+      <Section heading="Bags">${contents}</Section>
     </Page>;
   }
   export default Packing;`;
@@ -44,7 +48,7 @@ test("a page opens on its own window, ready to install as an app", async ({ page
 
   const [app] = await Promise.all([
     page.waitForEvent("popup"),
-    page.getByRole("button", { name: "Install app" }).click(),
+    page.getByRole("button", { name: "Install as app" }).click(),
   ]);
   expect(appUrl).toMatch(/\/page\/[^/?]+\?space=[^&]+$/);
   const launch = new URL(appUrl!);
@@ -104,4 +108,28 @@ test("a private page opens its own print view in its Space", async ({ page }, te
       .contentFrame()
       .getByText("Passport"),
   ).toBeVisible();
+});
+
+test("cite two page passages in a single chat draft", async ({ page }, testInfo) => {
+  const card = await makePackingPage(page, "citations");
+  await card.getByRole("button", { name: `Open ${title}` }).click();
+  const frame = page
+    .getByTestId("page-view")
+    .locator(`iframe[title="${title}"]`)
+    .contentFrame()
+    .locator("iframe#preview")
+    .contentFrame();
+  for (const [text, note] of [
+    ["Pack your passport.", "Check expiry"],
+    ["Bring a charger.", "Add an adapter"],
+  ] as const) {
+    await frame.getByText(text, { exact: true }).click({ clickCount: 3 });
+    await frame.getByRole("button", { name: "Cite", exact: true }).click();
+    const field = page.getByTestId("quote-comment");
+    await field.fill(note);
+    await field.press("Enter");
+    await expect(field).toBeHidden();
+  }
+  await expect(page.getByTestId("composer-quotes").getByTestId("reply-chip")).toHaveCount(2);
+  await captureScreenshot(page, testInfo, "page-citations");
 });
