@@ -1,6 +1,10 @@
 import { Trans, useLingui } from "@lingui/react/macro";
 import type { ModelCatalogEntry, ModelCredential } from "@rakazo/contracts";
-import { credentialForModel, modelDefaultThinkingLevel, modelThinkingLevels } from "@rakazo/core";
+import {
+  connectionForModelChoice,
+  modelDefaultThinkingLevel,
+  modelThinkingLevels,
+} from "@rakazo/core";
 import { thinkingLevelLabel } from "@rakazo/i18n/thinking-level";
 import {
   Button,
@@ -25,12 +29,14 @@ export function RoutineModelSettings({
   draft,
   onChange,
   fieldId,
+  messagingApp,
   computerOffered = false,
 }: {
   draft: RoutineDraftState;
   onChange: (next: RoutineDraftState) => void;
   fieldId: string;
   /** The viewer owns the routine and its bot and has a computer paired. */
+  messagingApp?: string;
   computerOffered?: boolean;
 }) {
   const { t } = useLingui();
@@ -51,11 +57,9 @@ export function RoutineModelSettings({
         (entry) => entry.provider === selectedModel.provider && entry.id === selectedModel.modelId,
       )
     : undefined;
-  const selectedCredential = credentialForModel(
-    credentials,
-    selectedModel?.provider,
-    selectedModel?.modelId,
-  );
+  const selectedCredential = selectedModel
+    ? connectionForModelChoice(credentials, selectedModel)
+    : undefined;
   const thinkingOptions = modelThinkingLevels(
     selectedCredential,
     selectedEntry,
@@ -130,6 +134,21 @@ export function RoutineModelSettings({
           </Field>
         ) : null}
 
+        {messagingApp ? (
+          <Field orientation="horizontal">
+            <Switch
+              id={`${fieldId}-messaging-app`}
+              checked={draft.sendToMessagingApp ?? true}
+              onCheckedChange={(sendToMessagingApp) => onChange({ ...draft, sendToMessagingApp })}
+            />
+            <FieldLabel
+              htmlFor={`${fieldId}-messaging-app`}
+              className="font-normal text-muted-foreground"
+            >
+              <Trans>Also send replies to {messagingApp}</Trans>
+            </FieldLabel>
+          </Field>
+        ) : null}
         {draft.watch ? null : (
           <Field orientation="horizontal">
             <Switch

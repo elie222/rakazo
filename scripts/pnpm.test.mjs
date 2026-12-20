@@ -8,6 +8,11 @@ import { test } from "node:test";
 import { fileURLToPath } from "node:url";
 import { runPnpm, spawnPnpm } from "./pnpm.mjs";
 
+function removeFixture(dir) {
+  // Windows can briefly keep the executable or its working directory locked after exit.
+  rmSync(dir, { recursive: true, force: true, maxRetries: 5 });
+}
+
 test("Windows pnpm script entry preserves arguments and process behavior", {
   skip: process.platform !== "win32",
 }, async () => {
@@ -95,7 +100,7 @@ test("Windows pnpm script entry preserves arguments and process behavior", {
     assert.deepEqual(JSON.parse(launched), expected);
     assert.equal(existsSync(marker), false);
   } finally {
-    rmSync(dir, { recursive: true, force: true });
+    removeFixture(dir);
   }
 });
 
@@ -121,6 +126,6 @@ test("Windows standalone pnpm executable runs directly with its arguments", {
     });
     assert.deepEqual(JSON.parse(output), ["space value", "%literal%"]);
   } finally {
-    rmSync(dir, { recursive: true, force: true });
+    removeFixture(dir);
   }
 });

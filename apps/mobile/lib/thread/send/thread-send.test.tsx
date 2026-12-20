@@ -7,6 +7,8 @@ import { createRoot } from "react-dom/client";
 import { Alert } from "react-native";
 import { expect, it, vi } from "vitest";
 import { rpc } from "../../api/api";
+import { handOffCart } from "../../composer/cart-composer";
+import { offerComposerText } from "../../composer/composer-offer";
 import { hapticImpact, hapticSuccess } from "../../native/haptics";
 import { startWorkActivity } from "../../notifications/work-activity";
 import * as feedbackModule from "./thread-feedback";
@@ -67,6 +69,7 @@ async function chat(
   messages: object[],
   shown: { botId: string; threadId: string } | object = {},
   onScreen?: string,
+  sideThreadId?: string,
 ) {
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
   const payloads: unknown[] = [];
@@ -84,6 +87,7 @@ async function chat(
   };
   function Harness() {
     sender = useThreadSend({
+      sideThreadId,
       botId: "bot-1",
       readOnly: false,
       threadKey: "bot-1",
@@ -115,11 +119,13 @@ async function chat(
   }
   const root = createRoot(document.createElement("div"));
   await act(async () => root.render(createElement(Harness)));
+  const focus = vi.fn();
   sender.composerRef.current = {
+    focus,
     snapshot: () => ({
       promptText: draft,
       mentions: [],
-      skill: null,
+      skills: [],
       replyTargetId: sender.replyTarget?.id,
       replyQuotes: [],
       attachmentIds: [],
@@ -144,6 +150,7 @@ async function chat(
   };
   return {
     sender: () => sender,
+    focus,
     root,
     sent,
     snapRef,
@@ -160,6 +167,38 @@ async function chat(
       }),
   };
 }
+
+it("keeps purchase offers out of a dictation send even when dictation starts during checkout", async () => {
+  const view = await chat([], { botId: "bot-1", threadId: "chat" });
+  try {
+    const handle = view.sender().composerRef.current!;
+    handle.addReply("Voice draft");
+    const checkout = () => view.sender().checkoutComposer("chat");
+    await expect(
+      handOffCart(
+        ["entry"],
+        async () => {
+          handle.dictationPending = true;
+          return [
+            {
+              entryId: "entry",
+              messageId: "card",
+              index: 0,
+              item: { title: "Tea", href: "https://shop.example.test/tea", images: [] },
+            },
+          ];
+        },
+        checkout,
+      ),
+    ).rejects.toThrow();
+    offerComposerText("bot-1", "Buy tea");
+    expect(handle.snapshot().promptText).toBe("Voice draft");
+    handle.dictationPending = false;
+    expect(checkout()).toBeDefined();
+  } finally {
+    await act(async () => view.root.unmount());
+  }
+});
 
 it("taps only valid sends and confirms delivery only for the visible chat", async () => {
   let delivered!: Parameters<typeof feedbackModule.subscribeDelivered>[0];
@@ -278,6 +317,21 @@ it("does not confirm a card answer accepted after navigation leaves the mounted 
   }
 });
 
+it("targets a saved running helper from the ordinary Reply action", async () => {
+  const helper = {
+    id: "card",
+    role: "bot",
+    blocks: [
+      { kind: "subagent", agentId: "a", name: "Scout", task: "Find venues", status: "running" },
+    ],
+  };
+  const view = await chat([helper]);
+  await act(async () => view.sender().replyToMessage(helper as never));
+  await act(async () => view.sender().composerRef.current?.addReply("For twelve"));
+  expect(await view.sent()).toMatchObject({ replyToMessageId: "card", helperReply: true });
+  await act(async () => view.root.unmount());
+});
+
 it("sends a page's reply about that page: its card here, else a link, over an earlier pick", async () => {
   // Two pages in the chat; the older one's reply answers its own card, not the newest page.
   const twoPages = await chat([card("m1", "p-old"), card("m2", "p-new"), said("m3", "hi")]);
@@ -301,7 +355,7 @@ it("sends a page's reply about that page: its card here, else a link, over an ea
   await act(async () => noCard.sender().replyToMessage(said("m3", "hi") as never));
   await noCard.tapOnPage("p-old", "Q3 [draft]", "Use option B");
   const linked = await noCard.sent();
-  expect(linked).toMatchObject({ text: "[Q3 \\[draft\\]](page:p-old)\nUse option B" });
+  expect(linked).toMatchObject({ text: "> [Q3 \\[draft\\]](page:p-old)\n\nUse option B" });
   expect([linked?.replyToMessageId, linked?.fromPage]).toEqual([undefined, undefined]);
 
   // Once sent, the next message is the user's own again.
@@ -341,6 +395,21 @@ it("forgets the page once the user clears its reply from the composer", async ()
   await act(async () => cleared.root.unmount());
 });
 
+it("focuses the draft each time Reply is chosen, but not when dismissed", async () => {
+  const message = said("m1", "hello");
+  const view = await chat([message]);
+  try {
+    await act(async () => view.sender().replyToMessage(message as never));
+    expect(view.focus).toHaveBeenCalledTimes(1);
+    await act(async () => view.sender().replyToMessage(message as never));
+    expect(view.focus).toHaveBeenCalledTimes(2);
+    await act(async () => view.sender().replyToMessage(null));
+    expect(view.focus).toHaveBeenCalledTimes(2);
+  } finally {
+    await act(async () => view.root.unmount());
+  }
+});
+
 it("drops a picked reply and quotes when the bot moves this person to its other chat", async () => {
   const view = await chat([said("m1", "private words"), said("m2", "more")]);
   await act(async () => view.sender().replyToMessage(said("m1", "private words") as never));
@@ -353,14 +422,19 @@ it("drops a picked reply and quotes when the bot moves this person to its other 
 
 it("stacks picked passages and sends them alone, each with its comment", async () => {
   const view = await chat([said("m1", "first words"), said("m2", "second words")]);
-  await act(async () => view.sender().addQuote(said("m1", "first words") as never, "first"));
+  await act(async () =>
+    view.sender().addQuote(said("m1", "first words") as never, "first", "how?"),
+  );
   await act(async () => view.sender().addQuote(said("m2", "second words") as never, "second"));
+  await act(async () =>
+    view.sender().addQuote(said("m1", "first words") as never, "first", "when?"),
+  );
   await act(async () => view.sender().setQuoteComment(1, " why? "));
   expect(await view.sent()).toMatchObject({
     text: undefined,
     replyToMessageId: undefined,
     replyQuotes: [
-      { messageId: "m1", text: "first" },
+      { messageId: "m1", text: "first", comment: "when?" },
       { messageId: "m2", text: "second", comment: "why?" },
     ],
   });
@@ -385,6 +459,22 @@ it("refuses text over the message limit with an alert and keeps the draft", asyn
     view.sender().composerRef.current?.addReply("a".repeat(THREAD_MESSAGE_TEXT_MAX_LENGTH));
     expect(await view.sent()).toMatchObject({ text: "a".repeat(THREAD_MESSAGE_TEXT_MAX_LENGTH) });
     expect(Alert.alert).toHaveBeenCalledTimes(1);
+  } finally {
+    await act(async () => view.root.unmount());
+  }
+});
+
+it("keeps a side chat follow-up in its own outbox and thread", async () => {
+  const view = await chat([], { botId: "bot-1", threadId: "side" }, "side", "side");
+  try {
+    view.sender().composerRef.current!.addReply("What about tomorrow?");
+    expect(await view.sent()).toMatchObject({
+      botId: "bot-1",
+      sideThreadId: "side",
+      expectedThreadId: "side",
+      text: "What about tomorrow?",
+    });
+    expect(view.payloads[0]).toMatchObject({ originThreadKey: "side" });
   } finally {
     await act(async () => view.root.unmount());
   }

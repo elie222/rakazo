@@ -701,6 +701,19 @@ describe("remote MCP tool result", () => {
     });
   });
 
+  it("accepts array structuredContent and drops the text block that repeats it", async () => {
+    const pulls = [{ number: 1 }, { number: 2 }];
+    const fetch = toolResultFetch({
+      content: [{ type: "text", text: JSON.stringify(pulls) }],
+      structuredContent: pulls,
+    });
+    await expect(callTool(fetch)).resolves.toEqual({
+      content: [],
+      structuredContent: pulls,
+      isError: false,
+    });
+  });
+
   it("drops a duplicate text block however the server formatted the JSON", async () => {
     const fetch = toolResultFetch({
       content: [{ type: "text", text: JSON.stringify(memory, null, 2) }],

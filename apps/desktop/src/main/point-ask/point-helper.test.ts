@@ -71,6 +71,21 @@ describe("native helper line protocol", () => {
     await expect(pending).resolves.toMatchObject({ name: "€" });
   });
 
+  it("stops an interrupted field write before another app can use the helper", async () => {
+    const { helper, started } = fakeHelper(() => null);
+    const controller = new AbortController();
+    const pending = helperBackend(helper, null).fill!(
+      42,
+      8,
+      "Supplier",
+      "Birch",
+      controller.signal,
+    );
+    controller.abort();
+    await expect(pending).rejects.toThrow();
+    expect(started[0]?.killed).toBe(true);
+  });
+
   it("keeps the helper when an aborted request answers late, and kills one that stays stuck", async () => {
     vi.useFakeTimers();
     const { helper, started } = fakeHelper((request) =>
@@ -172,6 +187,14 @@ describe("helper backend scaling", () => {
       width: 100,
       height: 100,
     });
+  });
+
+  it("rejects an application reply for a different process", async () => {
+    const { helper } = fakeHelper(() => ({ status: "ok", pid: 9, appId: "mail", app: "Mail" }));
+    const backend = helperBackend(helper, null);
+    const signal = new AbortController().signal;
+    expect(await backend.application!(8, signal)).toBeUndefined();
+    expect(await backend.application!(9, signal)).toEqual({ appId: "mail", name: "Mail" });
   });
 
   it("keeps the geometry and the protected mark of each covered window", async () => {

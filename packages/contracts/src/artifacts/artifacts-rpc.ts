@@ -5,6 +5,7 @@ import { botId } from "../rpc/inputs.js";
 import {
   ARTIFACT_DESCRIPTION_MAX_LENGTH,
   ARTIFACT_NAME_MAX_LENGTH,
+  ARTIFACT_REMOVE_MANY_MAX,
 } from "../threads/attachments.js";
 import { threadTarget } from "../threads/thread-send.js";
 import { ArtifactSchema, ArtifactWithContentSchema } from "./artifacts.js";
@@ -159,6 +160,10 @@ export const artifactsRpc = {
       )
       .output(ArtifactSchema),
     remove: oc.input(z.object({ artifactId: Id })).output(z.object({ ok: z.literal(true) })),
+    /** Deletes all versions of editable files. Only visible read-only files are reported. */
+    removeMany: oc
+      .input(z.object({ artifactIds: z.array(Id).min(1).max(ARTIFACT_REMOVE_MANY_MAX) }))
+      .output(z.object({ readOnlyIds: z.array(Id) })),
   },
   /** Review pages the caller owns or has been granted access to. */
   pageReviews: {
@@ -248,7 +253,18 @@ export const artifactsRpc = {
       .output(
         z.strictObject({ visibility: PageVisibilitySchema, shareUrl: z.string().nullable() }),
       ),
-    pin: oc.input(z.strictObject({ pageId: Id, pinned: z.boolean() })).output(PageSummarySchema),
+    chatPins: oc
+      .input(z.strictObject({ botId: Id.optional(), groupId: Id.optional() }))
+      .output(z.array(PageSummarySchema.pick({ id: true, title: true }))),
+    pin: oc
+      .input(
+        z.strictObject({
+          pageId: Id,
+          pinned: z.boolean(),
+          destination: z.enum(["chat", "sidebar"]).optional(),
+        }),
+      )
+      .output(PageSummarySchema),
     remove: oc.input(z.strictObject({ pageId: Id })).output(z.object({ ok: z.literal(true) })),
     /** A page's question to its bot, sent in the page's chat; ends with the bot's answer. */
     ask: oc

@@ -1,18 +1,25 @@
 import type { AgentRunRequest } from "@rakazo/adapter-kit";
 import { isModelImageBlock, modelRoleConnectionId } from "@rakazo/contracts";
-import { BACKGROUND_HELPER_TRIGGER, isAppConnectionFollowUp, redactSecrets } from "@rakazo/core";
+import {
+  BACKGROUND_HELPER_TRIGGER,
+  containsMeetingTranscript,
+  isAppConnectionFollowUp,
+  redactSecrets,
+} from "@rakazo/core";
 import { isDatabaseUnavailable, recordUsage } from "@rakazo/db";
 import { bestEffort, getLogger } from "@rakazo/logging";
 import { buildAgentMemoryPrompt } from "../../memory/memory-context.prompt.js";
+import { prepareRoutineScript } from "../../routines/routine-script.js";
 import { isStrategicInitiativeRun } from "../../routines/strategic-initiative.js";
 import { personSpeaker } from "../../runtime/context/history-speakers.js";
+import { turnMediaLoader } from "../../storage/thread-artifacts.js";
 import { backgroundHelpersAllowed, HELPER_RUN_LIMITS } from "../../tasks/background-helpers.js";
 import { builtinAgentTools } from "../../tools/builtin.tool-definition.js";
 import { promptVersion } from "../assembly/prompt-version.js";
 import { snapshotReply } from "../assembly/reply-snapshot.js";
 import type { AssembledTurn } from "../assembly/run-assembly.js";
 import type { RunContext } from "../assembly/run-context.js";
-import { saveTurnCheckpoint } from "../assembly/run-context.js";
+import { markReadOutsideContent, saveTurnCheckpoint } from "../assembly/run-context.js";
 import {
   botEmailInstruction,
   currentTurnDataPrompt,
@@ -72,7 +79,9 @@ export async function runModelTurn(
         }),
       )
       .catch((error: unknown) => getLogger().warn("run.prompt_version_failed", { error }));
-    const runtimeEvents = deps.runtime.run(modelTurnRequest(services, hold, turn), {
+    const request = modelTurnRequest(services, hold, turn);
+    request.routineScript = await prepareRoutineScript(ctx, request, turn.prompt.basePrompt);
+    const runtimeEvents = deps.runtime.run(request, {
       ...context,
       signal: AbortSignal.any([context.signal, ctx.runtimeAbortController.signal]),
     });
@@ -168,11 +177,13 @@ function modelTurnRequest(
   const { script, state } = turn.ctx;
   const { effects } = turn.ctx.state;
   // The scripted runtime interprets the prompt as fixture commands.
-  const currentTurnDataInPrompt =
-    !scripted && (run.trigger === "user" || run.trigger === "follow_up");
+  const currentTurnDataInPrompt = !scripted;
   // Each document is hidden whole before it is cut to fit; the rest covers headings.
-  const memoryText = buildAgentMemoryPrompt(memoryDocuments, undefined, (content) =>
-    redactSecrets(content, runSecrets),
+  const memoryText = buildAgentMemoryPrompt(
+    memoryDocuments,
+    undefined,
+    (content) => redactSecrets(content, runSecrets),
+    taskPrompt,
   ).text;
   const redactedMemoryContext = memoryText ? redactSecrets(memoryText, runSecrets) : undefined;
   const redactedScratchpadContext = scratchpadContext
@@ -187,6 +198,7 @@ function modelTurnRequest(
     verbatimMcpServers,
     threadId: thread.id,
     runId,
+    userTriggered: run.trigger === "user",
     usageOperationKind: run.trigger === BACKGROUND_HELPER_TRIGGER ? "subagent" : "answer",
     routineId: run.routineId,
     // Runtimes replay the original request because the new prompt only announces the connection.
@@ -229,8 +241,6 @@ function modelTurnRequest(
         ? [groupContext, GROUP_UNADDRESSED_REPLY_GUIDANCE].filter(Boolean).join("\n")
         : groupContext,
       messagingContext,
-      redactedMemoryContext,
-      redactedScratchpadContext,
       currentTurnDataInPrompt,
       redactedTicketContext: ticketContext ? redactSecrets(ticketContext, runSecrets) : undefined,
       hasHistoricalContext,
@@ -264,13 +274,20 @@ function modelTurnRequest(
       backgroundHelpersAllowed: backgroundHelpersAllowed({
         trigger: run.trigger,
       }),
-      memoryArchiveOffered: tools.some((tool) => tool.name === "read_memory_archive"),
+      memoryRecallOffered: tools.some((tool) => tool.name === "recall_memory"),
       userComputer,
     })
       .filter((instruction): instruction is string => Boolean(instruction))
       .join("\n\n"),
     history: runtimeHistory,
     currentTurnImages,
+    loadTurnMedia:
+      run.trigger === "user" &&
+      ownerStartedRun &&
+      !turnCheckpoint &&
+      !turn.records.conversationThread.groupId
+        ? turnMediaLoader(deps, turnBlocks, context)
+        : undefined,
     currentRunRequiresImageInput,
     currentTurnImageFileFallback: Boolean(
       currentTurnImages?.length &&
@@ -343,6 +360,8 @@ function modelTurnRequest(
     resumeFromCheckpoint: takeoverResume?.checkpoint,
     turnCheckpoint,
     yieldSignal: deps.stoppingSignal,
+    allowQuotaWait:
+      run.trigger === "user" && !run.modelPinned && !turn.records.modelLocked && !thread.groupId,
     onCheckpoint: async (capture, executionId) => {
       effects.pendingTurnCheckpoints.set(executionId, capture);
     },
@@ -394,8 +413,8 @@ function modelTurnRequest(
       );
       return audited;
     },
-    claimSteering: (seenIds) =>
-      claimRunSteering(
+    claimSteering: async (seenIds) => {
+      const messages = await claimRunSteering(
         deps,
         {
           threadId: thread.id,
@@ -413,7 +432,13 @@ function modelTurnRequest(
           computerAvailable: turn.computer.computerAvailable,
           resumeAnswerReplyContexts,
         },
-      ),
+      );
+      for (const message of messages) {
+        if (containsMeetingTranscript(message.text))
+          await markReadOutsideContent(ctx, message.text);
+      }
+      return messages;
+    },
   };
 }
 

@@ -18,14 +18,11 @@ import {
   Textarea,
   ToggleGroup,
   ToggleGroupItem,
-  toast,
 } from "@rakazo/ui-web";
 import { useQuery } from "@tanstack/react-query";
 import { useId, useState } from "react";
 import { useSearchParams } from "react-router-dom";
-import { useSignOut } from "../../lib/auth/sign-out";
 import { useSave, useSpaceQueries } from "../../lib/query/query";
-import { AccountMenu } from "./AccountMenu";
 
 type Use = NonNullable<SignupSurveyAnswers["use"]>;
 type TeamSize = NonNullable<SignupSurveyAnswers["teamSize"]>;
@@ -415,18 +412,6 @@ function WalkthroughSignupSurvey({ onDone }: { onDone: () => void }) {
             <Trans>Skip</Trans>
           </button>
         )}
-      </div>
-    </div>
-  );
-}
-
-export function PrePaymentSignupSurvey({ onDone }: { onDone: () => void }) {
-  const { signingOut, logOut } = useSignOut("/sign-in", toast.error);
-  return (
-    <div className="min-h-full bg-background px-6 py-12" data-rakazo-surface="onboarding">
-      <AccountMenu signingOut={signingOut} onLogOut={() => void logOut()} />
-      <div className="mx-auto w-full max-w-[560px]">
-        <SignupSurvey onDone={onDone} />
       </div>
     </div>
   );

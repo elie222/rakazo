@@ -240,6 +240,7 @@ export const TABLE_PLANS: Readonly<Record<string, TablePlan>> = {
   mcp_server_spaces: {
     space: `${IN_SPACES} AND "serverId" IN (${sharedItemIds("mcp_servers")})`,
   },
+  organization_mcp_server_spaces: bySpace,
   agent_skills: SHARED_ITEM,
   agent_skill_spaces: {
     space: `${IN_SPACES} AND "skillId" IN (${sharedItemIds("agent_skills")})`,
@@ -265,7 +266,10 @@ export const TABLE_PLANS: Readonly<Record<string, TablePlan>> = {
   },
   meeting_sessions: bySpace,
   meeting_allowance_uses: bySpace,
-  meeting_calendar_connections: bySpace,
+  meeting_calendar_connections: {
+    ...bySpace,
+    secrets: [{ column: "accountCiphertext", recordId: (row) => `meeting-calendar:${row.id}` }],
+  },
   meeting_calendar_rules: {
     space: `"connectionId" IN (SELECT mcc.id FROM meeting_calendar_connections mcc WHERE mcc."spaceId" = ANY($1))`,
   },

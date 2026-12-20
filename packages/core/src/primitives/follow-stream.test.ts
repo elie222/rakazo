@@ -1,6 +1,10 @@
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { deferred } from "./async.test-support.js";
-import { followStream } from "./follow-stream.js";
+import {
+  followStream,
+  readWhenSpaceAvailable,
+  signalSpaceAvailabilityChange,
+} from "./follow-stream.js";
 
 // Retry waits are jittered; pin them to their unjittered values.
 beforeEach(() => {
@@ -130,4 +134,85 @@ it("retries a server error instead of giving up", async () => {
   stop();
   expect(open.mock.calls.length).toBeGreaterThan(1);
   expect(onRefused).not.toHaveBeenCalled();
+});
+
+it("waits for an organization change after a pause and stops on a real refusal", async () => {
+  vi.useFakeTimers();
+  const refused = vi.fn();
+  const open = vi
+    .fn()
+    .mockRejectedValueOnce({ status: 403, code: "SPACE_PAUSED" })
+    .mockRejectedValue({ status: 403, code: "FORBIDDEN" });
+  const stop = followStream(open, () => {}, refused);
+  try {
+    await vi.advanceTimersByTimeAsync(60_000);
+    expect(open).toHaveBeenCalledOnce();
+    expect(refused).not.toHaveBeenCalled();
+    signalSpaceAvailabilityChange();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(open).toHaveBeenCalledTimes(2);
+    expect(refused).toHaveBeenCalledOnce();
+  } finally {
+    stop();
+  }
+});
+
+it("retries a paused read when resume raced the response and stops waiting on abort", async () => {
+  const controller = new AbortController();
+  const read = vi.fn(async () => {
+    if (read.mock.calls.length === 1) signalSpaceAvailabilityChange();
+    throw { code: "SPACE_PAUSED" };
+  });
+  const pending = readWhenSpaceAvailable(read, controller.signal);
+  await vi.waitFor(() => expect(read).toHaveBeenCalledTimes(2));
+  controller.abort();
+  await expect(pending).rejects.toMatchObject({ name: "AbortError" });
+  signalSpaceAvailabilityChange();
+  expect(read).toHaveBeenCalledTimes(2);
+});
+
+it.each(["opening", "frame"] as const)(
+  "does not pull another frame after stopping during %s",
+  async (when) => {
+    vi.useFakeTimers();
+    const pulled = vi.fn();
+    async function* stream() {
+      pulled();
+      yield 1;
+      pulled();
+      yield 2;
+    }
+    const stop = followStream(
+      async () => stream(),
+      () => stop(),
+    );
+    if (when === "opening") stop();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(pulled).toHaveBeenCalledTimes(when === "opening" ? 0 : 1);
+  },
+);
+
+it("resets failed opens when a live stream pauses before the next attempt", async () => {
+  vi.useFakeTimers();
+  async function* paused() {
+    yield 1;
+    throw { code: "SPACE_PAUSED", status: 403 };
+  }
+  const open = vi
+    .fn()
+    .mockRejectedValueOnce(new Error("Down"))
+    .mockResolvedValueOnce(paused())
+    .mockRejectedValue(new Error("Down"));
+  const stop = followStream(open, () => {});
+  try {
+    await vi.advanceTimersByTimeAsync(1_000);
+    expect(open).toHaveBeenCalledTimes(2);
+    signalSpaceAvailabilityChange();
+    await vi.advanceTimersByTimeAsync(999);
+    expect(open).toHaveBeenCalledTimes(3);
+    await vi.advanceTimersByTimeAsync(1);
+    expect(open).toHaveBeenCalledTimes(4);
+  } finally {
+    stop();
+  }
 });

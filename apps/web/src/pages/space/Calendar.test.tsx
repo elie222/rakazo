@@ -1,6 +1,8 @@
 // @vitest-environment jsdom
 
+import { i18n } from "@lingui/core";
 import type { CalendarEntry, CreateCalendarEntryInput } from "@rakazo/contracts";
+import { deferred, flush } from "@rakazo/core/test-async";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { act } from "react";
 import { createRoot } from "react-dom/client";
@@ -25,6 +27,7 @@ vi.mock("../../components/WindowChrome", () => ({ WindowChrome: () => null }));
 import { CalendarPage } from "./Calendar";
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
+i18n.loadAndActivate({ locale: "en", messages: {} });
 
 afterEach(() => vi.useRealTimers());
 
@@ -107,6 +110,12 @@ it("keeps the last day of an all-day entry, on the calendar and when editing it"
     await click("Offsite");
     await click("Edit");
     expect(input("cal-edit-end").value).toBe("2026-06-03");
+    const update = deferred<void>();
+    api.calendar.updateEntry.mockReturnValue(update.promise);
+    await act(async () => input("cal-edit-title").form!.requestSubmit());
+    await act(flush);
+    expect(input("cal-edit-title").matches(":disabled")).toBe(true);
+    await act(async () => update.resolve());
   } finally {
     unmount();
   }
@@ -115,13 +124,17 @@ it("keeps the last day of an all-day entry, on the calendar and when editing it"
 it("starts each new event without the times of the one before", async () => {
   vi.useFakeTimers({ toFake: ["Date"], now: new Date(2026, 5, 10, 9) });
   api.calendar.range.mockResolvedValue([]);
-  api.calendar.createEntry.mockReset().mockResolvedValue({});
+  const create = deferred<void>();
+  api.calendar.createEntry.mockReset().mockResolvedValue({}).mockReturnValueOnce(create.promise);
   const unmount = await mount();
   try {
     await click("New");
     await fill("cal-new-title", "Offsite");
     await fill("cal-new-end", "2026-06-12T17:00");
     await act(async () => input("cal-new-title").form!.requestSubmit());
+    await act(flush);
+    expect(input("cal-new-title").matches(":disabled")).toBe(true);
+    await act(async () => create.resolve());
     await vi.waitFor(() => expect(input("cal-new-title")).toBeNull());
 
     vi.setSystemTime(new Date(2026, 5, 10, 14));
@@ -137,5 +150,40 @@ it("starts each new event without the times of the one before", async () => {
     );
   } finally {
     unmount();
+  }
+});
+
+it("names weekdays in the app's language and statuses by their label", async () => {
+  vi.useFakeTimers({ toFake: ["Date"], now: new Date(2026, 5, 10, 9) });
+  i18n.loadAndActivate({ locale: "es", messages: {} });
+  api.calendar.range.mockResolvedValue([
+    {
+      id: "rec:1",
+      source: "collection",
+      title: "Offsite",
+      startsAt: new Date(2026, 5, 10).toISOString(),
+      endsAt: null,
+      allDay: true,
+      status: "planned",
+      notes: null,
+      editable: false,
+      collectionId: null,
+      recordId: "1",
+      routineId: null,
+      botId: null,
+      meetingSessionId: null,
+    },
+  ]);
+  const unmount = await mount();
+  try {
+    await click("Offsite");
+    const text = document.body.textContent ?? "";
+    expect(text).toContain(["dom", "lun", "mar", "mié", "jue", "vie", "sáb"].join(""));
+    // Tests render English copy, so this checks the status label instead of the raw value.
+    expect(text).toContain("Planned");
+    expect(text).not.toMatch(/\bplanned\b/);
+  } finally {
+    unmount();
+    i18n.loadAndActivate({ locale: "en", messages: {} });
   }
 });

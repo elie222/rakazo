@@ -1,7 +1,11 @@
 import { ph } from "@lingui/core/macro";
 import { useLingui } from "@lingui/react/macro";
 import type { ModelSettings, ThinkingLevel } from "@rakazo/contracts";
-import { MAX_MODEL_CONTEXT_WINDOW, MAX_MODEL_MAX_TOKENS } from "@rakazo/contracts";
+import {
+  connectedModelLabel,
+  MAX_MODEL_CONTEXT_WINDOW,
+  MAX_MODEL_MAX_TOKENS,
+} from "@rakazo/contracts";
 import type { ModelSettingsFields } from "@rakazo/core";
 import {
   catalogEntryFor,
@@ -156,7 +160,7 @@ function ModelSettingsForm(route: ModelRoute) {
   const pending = change.pending;
 
   const entry = loaded?.entry;
-  const title = entry?.label ?? modelId;
+  const title = connectedModelLabel(loaded?.credential, modelId, entry);
   const form = loaded ? settingsForm(loaded) : undefined;
   useScreenHeader({
     title: title || undefined,

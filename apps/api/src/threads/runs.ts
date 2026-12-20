@@ -13,6 +13,8 @@ import {
   botMessageContext,
   displayName,
   HELPER_RESULT_TRIGGER,
+  isRunWaitingOnUser,
+  plainTextFromMarkdown,
   truncatePlainText,
 } from "@rakazo/core";
 import type { PrismaClient } from "@rakazo/db";
@@ -22,6 +24,7 @@ import {
   safeIsSpaceOwner,
   visibleBotSql,
   visibleBotWhere,
+  waitingCardMessages,
 } from "@rakazo/db";
 
 const RECENT_LIMIT = 20;
@@ -67,12 +70,14 @@ export function activityPreview(
       ? "update"
       : "request";
   const label = kind === "update" ? `Update from ${name}` : `${name} asked`;
+  // A peer bot writes Markdown. Its preview is one plain line, like the chat list's preview of it.
+  const text = plainTextFromMarkdown(message.text);
   return {
-    promptSnippet: promptSnippet(message.text.trim() ? `${label}: ${message.text}` : label, max),
+    promptSnippet: promptSnippet(text.trim() ? `${label}: ${text}` : label, max),
     agentMessage: {
       fromBotName: displayName(message.fromBotName, ""),
       kind,
-      text: promptSnippet(message.text, max),
+      text: promptSnippet(text, max),
     },
   };
 }
@@ -131,6 +136,8 @@ export async function listSpaceRuns(
       sourceMessage: { select: { blocks: true } },
       thread: {
         select: {
+          externalConversationId: true,
+          reads: { where: { userId: actor.userId }, select: { lastReadSeq: true, unread: true } },
           groupId: true,
           group: { select: { name: true } },
         },
@@ -142,7 +149,19 @@ export async function listSpaceRuns(
         : [{ completedAt: "desc" }, { updatedAt: "desc" }, { id: "desc" }],
   });
 
-  return rows.map((row) => ({
+  const cards = await waitingCardMessages(
+    prisma,
+    rows.filter((row) => !row.thread.externalConversationId && row.thread.reads[0]?.unread),
+  );
+  // Later unread replies must not bring a question the member already read back to the top.
+  const actionable = rows.filter((row) => {
+    if (!isRunWaitingOnUser(row.status)) return true;
+    const card = cards.get(row.id);
+    const read = row.thread.reads[0];
+    return card && read && card.seq > read.lastReadSeq;
+  });
+  return actionable.map((row) => ({
+    waitingMessageId: cards.get(row.id)?.id,
     runId: row.id,
     botId: row.botId,
     botName: row.bot.name,

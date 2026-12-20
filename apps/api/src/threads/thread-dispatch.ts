@@ -5,7 +5,12 @@ import type {
   ProductAnalytics,
   SandboxProvider,
 } from "@rakazo/adapter-kit";
-import { notifyMemberMessage } from "@rakazo/adapters";
+import {
+  cancelThreadRuns,
+  finishThreadStop,
+  isStopMessage,
+  notifyMemberMessage,
+} from "@rakazo/adapters";
 import type {
   Actor,
   MessageBlock,
@@ -13,7 +18,7 @@ import type {
   ReplyPreview,
   ReplyQuoteInput,
 } from "@rakazo/contracts";
-import { MessageBlock as MessageBlockSchema } from "@rakazo/contracts";
+import { MessageBlock as MessageBlockSchema, messageTextFits } from "@rakazo/contracts";
 import {
   ACTIVE_RUN_STATUSES,
   BACKGROUND_HELPER_TRIGGER,
@@ -22,6 +27,7 @@ import {
   isConversationalRun,
   isQuestionAskBlock,
   MODEL_REQUIRED_SEND_ERROR,
+  meetingTranscriptMessage,
   memberMessageAlerts,
   messageBypassesTakeoverWait,
   pointSourceBlocks,
@@ -55,6 +61,7 @@ import {
   resolveGroupSendAttachments,
   resolveSendAttachments,
 } from "../content/artifacts.js";
+import { sendHelperReply } from "./helper-reply.js";
 import { assertPointChat, PointSourcesNeedPrivateChatError } from "./point-chat.js";
 import { pickReplyQuotes, verifiedQuote } from "./reply-quotes.js";
 import {
@@ -64,8 +71,7 @@ import {
   sendRunClientNonce,
 } from "./send-receipt.js";
 import type { ImageAdmissionRun } from "./thread-image-admission.js";
-import { assertThreadImageInput } from "./thread-image-admission.js";
-import { cancelThreadRuns, finishThreadStop, isStopMessage } from "./thread-stop.js";
+import { assertThreadImageInput, sendAttachmentBlocks } from "./thread-image-admission.js";
 
 import type { MentionTargetInput, ThreadTarget } from "./thread-target.js";
 import {
@@ -219,24 +225,6 @@ async function assertImageRecipients(
   }
 }
 
-/** Intent changes the message representation, never the owned artifact. */
-function sendAttachmentBlocks(
-  blocks: Extract<MessageBlock, { kind: "image" | "file" }>[],
-  artifacts: Array<{ id: string; size: number }>,
-  handling: "confirm" | "file" | undefined,
-): Extract<MessageBlock, { kind: "image" | "file" }>[] {
-  return blocks.map((block) => {
-    if (block.kind !== "image") return block;
-    if (handling === "file")
-      return {
-        ...block,
-        kind: "file",
-        size: artifacts.find((artifact) => artifact.id === block.artifactId)!.size,
-      };
-    return handling === "confirm" ? { ...block, imageHandling: "confirm" } : block;
-  });
-}
-
 export async function sendThreadMessage(
   deps: {
     prisma: PrismaClient;
@@ -252,9 +240,11 @@ export async function sendThreadMessage(
   target: ThreadTarget,
   input: {
     text?: string;
+    meetingTranscript?: string;
     artifactIds?: string[];
     imageHandling?: "confirm" | "file";
     mentions?: MentionTargetInput[];
+    helperReply?: true;
     replyToMessageId?: string;
     replyQuote?: string;
     replyQuotes?: ReplyQuoteInput[];
@@ -270,12 +260,19 @@ export async function sendThreadMessage(
   /** Runs saved with the message, after the thread lock and before the message is routed. */
   startRoutines?: (tx: Prisma.TransactionClient) => Promise<Array<{ id: string; status: string }>>,
 ) {
-  const existing = await replayExistingSend(
-    deps,
-    target.threadId,
-    input.clientNonce,
-    releaseTakeover,
-  );
+  if (input.meetingTranscript) {
+    const text = meetingTranscriptMessage(input.meetingTranscript);
+    if (!messageTextFits(text))
+      throw new ClientError("BAD_REQUEST", "The transcript is too long for one message.");
+    input = { ...input, text };
+  }
+  // A transcript is reference material, including when a retry replays an earlier send.
+  const replay = () =>
+    replayExistingSend(deps, target.threadId, input.clientNonce, {
+      releaseTakeover,
+      preserveTakeover: Boolean(input.meetingTranscript || input.helperReply),
+    });
+  const existing = await replay();
   if (existing) return existing;
   // Live events carry the call id so a spoken turn joins the call card on first
   // paint; without it the bubble shows loose until a refetch reads the nonce.
@@ -371,6 +368,17 @@ export async function sendThreadMessage(
             replyQuote = verifiedQuote(parsed.data, reply.role, requestedReplyQuote);
           }
         }
+      }
+
+      if (input.helperReply) {
+        return sendHelperReply(tx, actor, target, input, {
+          author,
+          replyToMessageId,
+          repliedBotId,
+          replyQuote,
+          replyPreview,
+          withRoutines: Boolean(startRoutines),
+        });
       }
 
       const composerAnswerInput = (message: { id: string; seq: number }) => ({
@@ -480,7 +488,11 @@ export async function sendThreadMessage(
         const targetedRunId = targetedQuestionRun(activeRuns);
         // Someone else's question stays on its card; this message starts the sender's own run.
         for (const run of activeRuns.filter(
-          (run) => !stopping && run.status === "waiting_input" && run.userId === actor.userId,
+          (run) =>
+            !input.meetingTranscript &&
+            !stopping &&
+            run.status === "waiting_input" &&
+            run.userId === actor.userId,
         )) {
           if (targetedRunId && run.id !== targetedRunId) continue;
           if (
@@ -541,7 +553,7 @@ export async function sendThreadMessage(
           : activeRuns.filter(
               (run) =>
                 QUEUE_HOLDING_RUN_STATUSES.some((status) => status === run.status) &&
-                !messageBypassesTakeoverWait(run) &&
+                !messageBypassesTakeoverWait(run, !input.meetingTranscript) &&
                 runHoldsChat(run),
             );
         const active =
@@ -933,12 +945,7 @@ export async function sendThreadMessage(
     }, THREAD_LOCK_TRANSACTION_OPTIONS);
 
   const committed = await withTransactionRetry(commit).catch(async (error) => {
-    const winner = await replayExistingSend(
-      deps,
-      target.threadId,
-      input.clientNonce,
-      releaseTakeover,
-    );
+    const winner = await replay();
     if (winner) return { replay: winner } as const;
     throw error;
   });
@@ -971,7 +978,7 @@ export async function sendThreadMessage(
       text: text?.trim() ?? "",
     }).catch((error) => getLogger().error("member message notification", error));
   }
-  if (releaseTakeover) {
+  if (releaseTakeover && !input.meetingTranscript && !input.helperReply) {
     for (const run of committed.runs) {
       if (steersMessageFrom(run, actor)) await releaseTakeover(run.id);
     }

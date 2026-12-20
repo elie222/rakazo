@@ -27,14 +27,14 @@ and remote providers. This stack credential does not replace a remote provider's
 ## Settings configuration
 
 Set `COMPUTER_SETTINGS_ENABLED=true` on the API to turn this on. Admins can then choose
-**Settings → Computers → New computers run on** and save a supported provider's fields.
+**Admin → Server defaults → Bot computers** and save a supported provider's fields.
 The API supplies the provider's field descriptors and validates values server-side. Credentials are encrypted in the secret store and
 never returned; a blank secret field keeps its saved value for the same provider and destination.
 Changing a URL requires credentials again. **Default** uses `SANDBOX_PROVIDER`.
 Docker, Kubernetes, Incus, exe.dev, desktop, fake, and none remain environment-only. Settings overrides are disabled
 for desktop and fake deployments.
 
-The account form offers only providers that declare support for account-owned computers.
+The account form under **Settings → Computers → Cloud computer → Provider** offers only providers that declare support for account-owned computers.
 Team Computers follow their owner's account choice; Private Computers use the deployment choice. See [Wuying setup](./wuying-computers.md) for that adapter's fields and requirements.
 
 A computer on an account's own provider connection is billed by that provider to the account.
@@ -185,10 +185,12 @@ The API and worker talk to the Kubernetes API with their own service account (or
 | `KUBERNETES_SANDBOX_COMPUTER_IMAGE`                  | `ghcr.io/elie222/rakazo/computer:edge` | Pin a digest in production                                            |
 | `KUBERNETES_SANDBOX_RUNTIME_CLASS_NAME`              | unset                                  | For example `kata` or `gvisor` for a VM or user-space kernel boundary |
 | `KUBERNETES_SANDBOX_CPU_LIMIT` / `_MEMORY_LIMIT`     | unset                                  | Container limits, such as `2` and `4Gi`                               |
+| `KUBERNETES_SANDBOX_EPHEMERAL_STORAGE_LIMIT`         | unset                                  | Files a pod may write, such as `8Gi`; see below                       |
 | `KUBERNETES_SANDBOX_POD_LABELS` / `_POD_ANNOTATIONS` | unset                                  | JSON objects of strings, merged into every pod                        |
 | `KUBERNETES_SANDBOX_READY_TIMEOUT_MS`                | `120000`                               | How long a new pod has to become ready                                |
 
-Each pod runs the image's own user (uid 1000) with no service account token and no service links,
+Each pod runs the image's own user (uid 1000; a custom image must name a non-root user by number)
+with no service account token and no service links,
 with all Linux capabilities dropped, privilege escalation off and the runtime's default seccomp
 profile, like a Docker computer (these apply to newly created pods; a pod that was already running
 keeps its old spec until it is stopped and recreated),
@@ -201,6 +203,11 @@ saved workspace is the persistence boundary, as with the remote providers. Kuber
 not bill while running, so `COMPUTER_MAX_ACTIVE_MS` does not apply to them;
 `COMPUTER_MAX_ACTIVE_UNBILLED_MS` caps them when set.
 
+Kubernetes evicts a pod that writes more than its storage limit, and files changed since the last
+save are lost. The home, temporary files and caches all count, except a mounted home. Rakazo warns
+the bot at 85% of the limit and you at 90%, whether the limit comes from this setting or from the
+namespace's `LimitRange`.
+
 ### Mounted home (optional)
 
 A bot can finish its reply while its computer is still saving a large workspace. Without a
@@ -211,7 +218,8 @@ If the computer writes directly to the server's workspace directory, those files
 saved. This is a **mounted home**: only `DATA_DIR/homes/<home key>` is mounted at `/home/rakazo`.
 Run checkpoints record a revision without exporting files or changing the computer to
 `suspending`, so they do not interrupt its screen. An intentional stop or idle shutdown still
-closes the screen.
+closes the screen. A stop closes the browsers and waits for the pod to finish, so a new pod
+never writes to the same home at the same time.
 
 This option applies to the local home store. With `OBJECT_STORAGE_BUCKET` configured, Rakazo
 ignores the home claim and continues copying workspaces. A mounted home retains the latest files;
@@ -569,14 +577,18 @@ the web UI. They require egress to the provider. For air-gapped hosts prefer
 `docker` with pre-loaded images, or `none`.
 
 A run starts its computer only when it first uses a computer tool. With idle sleep on,
-a computer suspends after `SANDBOX_IDLE_MS` idle. On providers that bill while running
-(E2B, Daytona, Boat, boxd, instabox, DigitalOcean, CreateOS, Railway, exe.dev), it also suspends after `COMPUTER_MAX_ACTIVE_MS`
-(default 2 hours) up in one stretch, even with background work or an open screen, unless
-a run is executing on it, a user is in control of its screen, or a coding agent CLI (Codex,
-Claude Code, OpenCode) wrote its session within the last `SANDBOX_IDLE_MS`. An agent waiting
-at its prompt writes nothing, so it does not hold the computer. `0` turns the cap off.
-That exception lifts only the uptime cap; idle suspension after `SANDBOX_IDLE_MS` still
-applies once nothing holds the computer.
+a computer suspends after `SANDBOX_IDLE_MS` idle. On providers that bill while running,
+`COMPUTER_MAX_ACTIVE_MS` limits passive viewing to two hours by default. Set it to
+`0` to disable that cap. Active runs, recent desktop input while in control, and
+coding agents writing session data can keep working past the cap. A coding agent
+waiting at a prompt stops counting as active after `SANDBOX_IDLE_MS`.
+
+Detected background commands get up to two hours from the latest foreground activity.
+`COMPUTER_BACKGROUND_WORK_MAX_ACTIVE_MS` sets this window, bounded by a positive
+`COMPUTER_MAX_ACTIVE_MS`. Setting the background window to `0` removes the separate
+window and leaves the uptime cap in effect. A timed Keep awake selection allows
+1, 4, 8 or 24 hours of billed uptime. The organization's usage allowance still applies.
+
 Docker, Kubernetes and Incus computers are capped only when `COMPUTER_MAX_ACTIVE_UNBILLED_MS` is set
 (off by default; minimum 60000), with the same exceptions, so an abandoned background command
 cannot keep one running for days. Like every cap, it needs idle sleep on: `SANDBOX_IDLE_MS=0`
@@ -690,6 +702,36 @@ A missing key disables computers without preventing startup. A present but inval
 a missing template, or a quota failure surfaces when a computer starts; an authentication
 or network error does not authorize replacing an existing computer.
 
+### Restoring a Boat workspace
+
+When the saved workspace is newer than the Boat snapshot, Rakazo restores the saved files.
+A verified, cleanly stopped disk can supply unchanged files after their paths and contents
+match. Failed or forced snapshots are skipped in favor of a fresh machine.
+Local and object-backed saves transfer as independently compressed parts. The guest
+checks a staged copy before swapping it into place. Leave room on the guest for the
+compressed parts and the restored files alongside any existing workspace.
+
+After a failed workspace restore, the next start can retry once. If that restore
+also fails, the computer stops until its owner uses Recover. Check
+`computer.provision_failed` and `computer.restore_command_failed` for the failure
+phase and error number. Preserve the saved workspace while investigating.
+
+Use disposable dev sandboxes for temporary checkouts and build output. Files left
+on the persistent computer, including runtime archives, can increase restore time.
+
+To test full and incremental restore, stop and resume on the same disk, and
+verify a new checkpoint outside CI, supply a development
+`BOAT_API_KEY` and run the following command. This creates a billable test machine
+and deletes it afterward. Add `--large` to generate 80,000 files and a random
+payload over 2 GiB on the local disk. Alternatively, use `--above-limit` to restore
+an encrypted, compressed local checkpoint with 5 GiB of zeros and 32 MiB of random
+data onto a new guest, then verify the payload after stop, resume and export.
+Allow at least 20 GiB of local scratch space. The 6 GiB limit applies only to this test.
+
+```sh
+pnpm exec tsx packages/adapters/src/providers/computer/boat/check-boat-restore.ts
+```
+
 ### Boat computer snapshot
 
 Boat computers start from a named snapshot, `rakazo-computer-<hash>`, that already has the
@@ -757,6 +799,10 @@ Stopping a computer pauses it with its memory. Rakazo's own idle sleep decides w
 sandboxes are created with DigitalOcean's idle pause off. New
 computers start at 4 vCPUs and 8 GB, or 16 vCPUs and 32 GB on an xlarge plan; DigitalOcean has
 no large size, so those start at standard. A command runs for at most 15 minutes.
+
+`DIGITALOCEAN_TOKEN` also turns on Action Gateway integrations and DigitalOcean models, but it
+never picks the computer provider: computers stay on `SANDBOX_PROVIDER`. See
+[Everything on DigitalOcean](./self-host.md#everything-on-digitalocean).
 
 ## Verify a provider change
 

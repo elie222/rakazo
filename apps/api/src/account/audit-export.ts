@@ -36,11 +36,12 @@ export function mountAuditExportRoute(
     const parsed = AuditEventFilterSchema.safeParse(c.req.query());
     if (!parsed.success) return c.text("Invalid filter", 400, headers);
     const filter = auditLogScope(access, parsed.data);
+    const { actorLabel: _actorLabel, ...metadata } = filter;
     await recordAuditEvent({
       action: "audit_log.exported",
       actor: { type: "user", id: actor.userId },
       organizationId: access.organizationId,
-      metadata: filter,
+      metadata,
     });
     const lines = exportAuditEvents(deps.prisma, access.organizationId, filter);
     const encoder = new TextEncoder();

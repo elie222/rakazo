@@ -351,6 +351,14 @@ describe("shared Linux desktop lifecycle", () => {
     expect(ensureScreenCommand(0, "bot", "view")).not.toMatch(/-wait 5|-defer 5/);
   });
 
+  it("sends keypad keys as digits while a person has control", () => {
+    const control = interactiveScreenCommand(true, "control");
+    expect(control).toMatch(/x11vnc -display [^\n]* -skip_lockkeys /);
+    // A lock an older server left on would turn KP_End into a digit.
+    expect(control).toContain("xdotool key --clearmodifiers Num_Lock");
+    expect(ensureScreenCommand(0, "bot", "view")).not.toContain("-skip_lockkeys");
+  });
+
   it("leaves key autorepeat to the process a person types into", () => {
     const view = ensureScreenCommand(0, "bot", "view");
     expect(view).toMatch(/nohup x11vnc [^\n]* -viewonly -repeat /);
@@ -1248,6 +1256,9 @@ describe("shared Linux desktop lifecycle", () => {
         const close =
           mode === "replacement"
             ? [
+                // A process can disappear during discovery. A failed scan must still
+                // find the untracked replacement before removing any profile locks.
+                'grep() { if [ "$1" = -aFl ]; then return 2; fi; command grep "$@"; }',
                 "python3() {",
                 '  case "$1" in -I) shift ;; esac',
                 `  rm -f ${shellQuote(ready)}`,

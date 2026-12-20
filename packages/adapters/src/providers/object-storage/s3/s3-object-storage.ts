@@ -4,7 +4,7 @@ import type { Socket } from "node:net";
 import type { Duplex, Readable } from "node:stream";
 import { addAbortSignal } from "node:stream";
 import type * as S3Sdk from "@aws-sdk/client-s3";
-import type { ObjectStorage } from "@rakazo/adapter-kit";
+import type { ListedObject, ObjectStorage } from "@rakazo/adapter-kit";
 import { warnExpectedFailure } from "@rakazo/logging";
 import type { ObjectStorageConnection } from "../../../storage/object-storage-common.js";
 import {
@@ -149,25 +149,33 @@ export class S3ObjectStorage implements ObjectStorage {
 
   /** The SDK loads on first use, so deployments without object storage never load it. */
   private connect() {
-    this.s3 ??= import("@aws-sdk/client-s3").then((sdk) => ({
-      sdk,
-      client:
-        this.client ??
-        new sdk.S3Client({
-          region: this.config.region,
-          endpoint: this.config.endpoint,
-          forcePathStyle: this.config.pathStyle,
-          credentials: {
-            accessKeyId: this.config.accessKeyId,
-            secretAccessKey: this.config.secretAccessKey,
-          },
-          // Checksums only where the protocol requires them; not every S3-compatible service
-          // accepts the newer optional ones.
-          requestChecksumCalculation: "WHEN_REQUIRED",
-          responseChecksumValidation: "WHEN_REQUIRED",
-          requestHandler: objectStorageRequestHandler(),
-        }),
-    }));
+    if (!this.s3) {
+      const pending = import("@aws-sdk/client-s3")
+        .then((sdk) => ({
+          sdk,
+          client:
+            this.client ??
+            new sdk.S3Client({
+              region: this.config.region,
+              endpoint: this.config.endpoint,
+              forcePathStyle: this.config.pathStyle,
+              credentials: {
+                accessKeyId: this.config.accessKeyId,
+                secretAccessKey: this.config.secretAccessKey,
+              },
+              // Checksums only where the protocol requires them; not every S3-compatible service
+              // accepts the newer optional ones.
+              requestChecksumCalculation: "WHEN_REQUIRED",
+              responseChecksumValidation: "WHEN_REQUIRED",
+              requestHandler: objectStorageRequestHandler(),
+            }),
+        }))
+        .catch((error: unknown) => {
+          if (this.s3 === pending) this.s3 = undefined;
+          throw error;
+        });
+      this.s3 = pending;
+    }
     return this.s3;
   }
 
@@ -268,10 +276,7 @@ export class S3ObjectStorage implements ObjectStorage {
     }
   }
 
-  async *list(
-    prefix: string,
-    signal?: AbortSignal,
-  ): AsyncGenerator<{ key: string; lastModified: Date }> {
+  async *list(prefix: string, signal?: AbortSignal): AsyncGenerator<ListedObject> {
     const { sdk, client } = await this.connect();
     let ContinuationToken: string | undefined;
     do {
@@ -290,6 +295,7 @@ export class S3ObjectStorage implements ObjectStorage {
         if (!object.Key?.startsWith(this.config.prefix)) continue;
         yield {
           key: object.Key.slice(this.config.prefix.length),
+          size: object.Size,
           lastModified: object.LastModified ?? new Date(0),
         };
       }

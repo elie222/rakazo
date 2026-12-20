@@ -9,6 +9,7 @@ import {
   assertHeaderSafeApiKey,
   OPENAI_COMPATIBLE_PROVIDER_ID as CONTRACT_OPENAI_COMPAT,
   canonicalPiProviderId,
+  distinctModelLabels,
   MAX_ENABLED_MODEL_IDS,
   modelOutputLeavesInputRoom,
 } from "@rakazo/contracts";
@@ -118,8 +119,6 @@ export function buildModelConnectPlaintext(
       input.maxImagesPerPrompt === null
         ? undefined
         : (input.maxImagesPerPrompt ?? (sameEndpoint ? previous.maxImagesPerPrompt : undefined));
-    // A model's effort is chosen where it is used; only older apps still send one here.
-    const thinkingLevel = input.thinkingLevel;
     const maxTokens = connectMaxTokens(
       input.maxTokens,
       sameEndpoint ? previous.maxTokens : undefined,
@@ -163,7 +162,6 @@ export function buildModelConnectPlaintext(
         ? { cacheCapabilities: compatibleCacheCapabilities }
         : {}),
       ...(reasoning !== undefined ? { reasoning } : {}),
-      ...(thinkingLevel !== undefined ? { thinkingLevel } : {}),
       ...(maxTokens !== undefined ? { maxTokens } : {}),
       ...(contextWindow !== undefined ? { contextWindow } : {}),
       ...(prepared.apiKey ? { apiKey: prepared.apiKey } : {}),
@@ -177,8 +175,14 @@ export function buildModelConnectPlaintext(
           : enabledModelIds,
       ...(maxImagesPerPrompt !== undefined ? { maxImagesPerPrompt } : {}),
       ...listedEnabledModels(
-        options?.listedModels ?? compatiblePrevious?.listedModels,
+        options?.listedModels,
+        compatiblePrevious?.listedModels,
         enabledModelIds,
+        prepared.apiKey === compatiblePrevious?.apiKey &&
+          JSON.stringify([...new Headers(headers)]) ===
+            JSON.stringify([...new Headers(compatiblePrevious?.headers)]) &&
+          (input.apiProtocol ?? compatiblePrevious?.apiProtocol ?? "chat-completions") ===
+            (compatiblePrevious?.apiProtocol ?? "chat-completions"),
       ),
       // Settings follow the models the connection still serves.
       ...keptCompatibleModels(
@@ -381,10 +385,22 @@ function connectMaxTokens(
 }
 
 function listedEnabledModels(
-  listed: Record<string, ListedModelDetails> | undefined,
+  fresh: Record<string, ListedModelDetails> | undefined,
+  previous: Record<string, ListedModelDetails> | undefined,
   enabledModelIds: readonly string[],
+  sameAccess: boolean,
 ): { listedModels?: Record<string, ListedModelDetails> } {
-  const kept = enabledModelIds.flatMap((id) => (listed?.[id] ? [[id, listed[id]] as const] : []));
+  const kept = enabledModelIds.flatMap<readonly [string, ListedModelDetails]>((id) => {
+    if (fresh && Object.hasOwn(fresh, id)) {
+      const entry = fresh[id]!;
+      return Object.keys(entry).length ? [[id, entry] as const] : [];
+    }
+    const prior = previous?.[id];
+    if (!prior) return [];
+    const { displayName, ...capabilities } = prior;
+    if (fresh) return sameAccess && displayName ? [[id, { displayName }] as const] : [];
+    return [[id, sameAccess ? prior : capabilities] as const];
+  });
   return kept.length > 0 ? { listedModels: Object.fromEntries(kept) } : {};
 }
 
@@ -497,8 +513,17 @@ export function modelCredentialDto(
     return { ...compatibleCredential, authKind: parsed.kind };
   }
   const operatorVisionModels = openAiCompatibleVisionModelIds();
+  const enabled = enabledOpenAiCompatibleModelIds(parsed, row.defaultModel);
+  const labels = enabled.flatMap((id) => {
+    const name = parsed.listedModels?.[id]?.displayName;
+    return name ? [[id, name] as const] : [];
+  });
+  const modelLabels = distinctModelLabels(enabled, Object.fromEntries(labels));
+  const originals = labels.filter(([id, name]) => modelLabels[id] !== name);
   return {
     ...compatibleCredential,
+    ...(labels.length ? { modelLabels } : {}),
+    ...(originals.length ? { originalModelNames: Object.fromEntries(originals) } : {}),
     authKind: "openai_compatible",
     supportsImages:
       parsed.visionModelIds !== undefined
@@ -519,10 +544,8 @@ export function modelCredentialDto(
     ...(parsed.maxImagesPerPrompt !== undefined
       ? { maxImagesPerPrompt: parsed.maxImagesPerPrompt }
       : {}),
-    ...(parsed.enabledModelIds !== undefined
-      ? { enabledModelIds: enabledOpenAiCompatibleModelIds(parsed, row.defaultModel) }
-      : {}),
-    visionModelIds: enabledOpenAiCompatibleModelIds(parsed, row.defaultModel).filter(
+    ...(parsed.enabledModelIds !== undefined ? { enabledModelIds: enabled } : {}),
+    visionModelIds: enabled.filter(
       (id) =>
         connectionModelSettings(parsed, row.provider, id, row).images ??
         operatorVisionModels.has(id),

@@ -42,6 +42,8 @@ vi.mock("react-native", () => ({
   View: ({ children }: { children?: ReactNode }) => createElement("div", null, children),
   Text: ({ children }: { children?: ReactNode }) => createElement("span", null, children),
   Image: () => null,
+  AccessibilityInfo: { announceForAccessibility: vi.fn() },
+  ActivityIndicator: () => createElement("progress"),
   Pressable: ({
     children,
     onPress,
@@ -123,7 +125,7 @@ describe("composer settlement", () => {
   const submitted: ComposerSnapshot = {
     promptText: "Hello",
     mentions: [{ kind: "bot", id: "bot-1", name: "Bot" }],
-    skill: null,
+    skills: [],
     replyTargetId: "reply-1",
     replyQuotes: [{ messageId: "reply-1", text: "Quoted message" }],
     attachmentIds: ["attachment-1"],
@@ -135,7 +137,9 @@ describe("composer settlement", () => {
   it.each<Partial<ComposerSnapshot>>([
     { promptText: "Edited" },
     { mentions: [{ kind: "bot", id: "bot-2", name: "Bot" }] },
-    { skill: { id: "skill-1", name: "Skill", description: "", source: "user", readOnly: false } },
+    {
+      skills: [{ id: "skill-1", name: "Skill", description: "", source: "user", readOnly: false }],
+    },
     { replyTargetId: "reply-2" },
     { replyQuotes: [{ messageId: "reply-1", text: "Edited quote" }] },
     { attachmentIds: ["attachment-1", "attachment-2"] },
@@ -193,6 +197,7 @@ describe("scoped mobile outbox", () => {
   });
   afterEach(() => {
     act(() => root.unmount());
+    noteServerReachable(true);
     clearFailedSends();
     vi.unstubAllGlobals();
   });
@@ -789,8 +794,52 @@ describe("scoped mobile outbox", () => {
     const saved = feedback.sendAttempt(payload());
     expect(disk.save).toHaveBeenLastCalledWith([saved]);
   });
+  it("updates both a pending photo and the text behind it when the connection drops", async () => {
+    const upload = deferred<{ id: string }>();
+    request.mockImplementationOnce(() => upload.promise);
+    const photo = feedback.sendAttempt(payload("Photo"));
+    const text = feedback.sendAttempt({ ...payload("Next"), attachments: [] });
+    let sending!: Promise<boolean>;
+    act(() => {
+      sending = feedback.send(photo);
+      void feedback.send(text);
+    });
+    await vi.waitFor(() => expect(request).toHaveBeenCalledOnce());
+    const captions = () => Array.from(container.querySelectorAll("button"), (b) => b.textContent);
+    expect(captions()).toEqual([
+      expect.stringContaining("Sending…"),
+      expect.stringContaining("Queued"),
+    ]);
+    act(() => noteServerReachable(false));
+    expect(captions()).toEqual(
+      Array(2).fill(expect.stringContaining("Saved on device. Will retry when connected")),
+    );
+    expect(container.textContent).not.toContain("Tap to retry");
+    await act(async () => {
+      reachable = false;
+      upload.reject(new TypeError("Network request failed"));
+      await sending;
+    });
+    expect(photo.state).toBe("queued");
+    expect(text.state).toBe("queued");
+  });
+  it("warns when an offline message only exists in memory", async () => {
+    reachable = false;
+    noteServerReachable(false);
+    disk.save.mockImplementation(() => {
+      throw new Error("OUTBOX_STORAGE_UNAVAILABLE");
+    });
+    const attempt = feedback.sendAttempt(payload());
+    await act(async () => {
+      await feedback.send(attempt);
+    });
+    expect(container.textContent).toContain("Not saved");
+    expect(container.textContent).not.toContain("Saved on device");
+    disk.save.mockReset();
+  });
   it("keeps sends ordered, persisted and scoped while offline, and retries on reconnect", async () => {
     reachable = false;
+    noteServerReachable(false);
     const first = feedback.sendAttempt(payload("First"));
     const second = feedback.sendAttempt(payload("Second"));
     await act(async () => {
@@ -798,7 +847,7 @@ describe("scoped mobile outbox", () => {
       await feedback.send(second);
     });
     expect(request).not.toHaveBeenCalled();
-    expect(container.textContent).toContain("Not sent. Tap to retry");
+    expect(container.textContent).toContain("Saved on device. Will retry when connected");
     expect(disk.save).toHaveBeenLastCalledWith([first, second]);
     reachable = true;
     await act(async () => {
@@ -1297,8 +1346,12 @@ describe("scoped mobile outbox", () => {
         Object.assign(new Error("Slow down"), { status: 429, retryAfterMs: 2_000 }),
       );
       const attempt = feedback.sendAttempt({ ...payload("First"), attachments: [] });
-      await act(async () => void (await feedback.send(attempt)));
       reachable = false;
+      await act(async () => {
+        await feedback.send(attempt);
+        await feedback.send(attempt, true);
+      });
+      expect(container.textContent).toContain("Queued");
       await sendWaitingMessages(true);
       expect(request).toHaveBeenCalledOnce();
 
@@ -1576,6 +1629,7 @@ describe("a send and its echo", () => {
   });
   afterEach(() => {
     act(() => root.unmount());
+    noteServerReachable(true);
     clearFailedSends();
     vi.unstubAllGlobals();
   });
@@ -1618,13 +1672,73 @@ describe("a send and its echo", () => {
     expect(container.textContent).not.toContain("Sending…");
   });
 
+  it("distinguishes a retry waiting behind another send from a server rejection", async () => {
+    reachable = false;
+    const first = feedback.sendAttempt(textPayload("First"));
+    const second = feedback.sendAttempt(textPayload("Second"));
+    await act(async () => {
+      await feedback.send(first);
+      await feedback.send(second);
+    });
+    request.mockRejectedValueOnce(new TypeError("Network request failed"));
+    const button = container.querySelectorAll("button")[1]!;
+    await act(async () => button.click());
+    expect(button.textContent).toContain("Queued");
+    expect(request).toHaveBeenCalledOnce();
+    expect(request.mock.calls[0]?.[1].text).toBe("First");
+    reachable = true;
+    request
+      .mockResolvedValueOnce({ seq: 42 })
+      .mockRejectedValueOnce(Object.assign(new Error("Server error"), { status: 500 }));
+    await act(async () => sendWaitingMessages());
+    expect(button.textContent).toContain("Retry 1 failed. Tap to retry");
+    expect(button.disabled).toBe(false);
+  });
+
+  it("reports each immediate retry failure and sends once on a slow reconnect", async () => {
+    reachable = false;
+    noteServerReachable(false);
+    const attempt = feedback.sendAttempt(textPayload());
+    await act(async () => void (await feedback.send(attempt)));
+    const button = container.querySelector("button")!;
+    for (let i = 0; i < 2; i++) {
+      request.mockRejectedValueOnce(new TypeError("Network request failed"));
+      await act(async () => button.click());
+      expect(button.getAttribute("aria-label")).toContain("Will retry when connected");
+      expect(button.disabled).toBe(false);
+      expect(container.querySelector("progress")).toBeNull();
+    }
+    act(() => noteServerReachable(true));
+    const accept = heldSend();
+    await act(async () => {
+      button.click();
+      button.click();
+    });
+    expect(button.disabled).toBe(true);
+    expect(button.textContent).toContain("Retrying…");
+    expect(container.querySelector("progress")).not.toBeNull();
+    reachable = true;
+    await act(async () => {
+      await accept({ seq: 42 });
+      await sendWaitingMessages();
+    });
+    expect(request).toHaveBeenCalledTimes(3);
+    expect(request.mock.calls[2]).toEqual(request.mock.calls[0]);
+    expect(container.querySelector("progress")).toBeNull();
+    expect(container.textContent).not.toContain("Retrying…");
+    echo();
+    expect(copies()).toBe(1);
+    expect(container.querySelector("button")).toBeNull();
+  });
+
   it("shows a send held offline once when the reconnect replays its echo", async () => {
     reachable = false;
+    noteServerReachable(false);
     const attempt = feedback.sendAttempt(textPayload());
     await act(async () => {
       await feedback.send(attempt);
     });
-    expect(container.textContent).toContain("Not sent. Tap to retry");
+    expect(container.textContent).toContain("Saved on device. Will retry when connected");
     reachable = true;
     await act(async () => {
       await sendWaitingMessages();

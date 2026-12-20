@@ -21,6 +21,7 @@ import {
   parseGrokBotBundle,
   resolveGrokBotGroups,
 } from "@rakazo/core";
+import { importSkipMessage } from "@rakazo/i18n/import-need";
 import * as Clipboard from "expo-clipboard";
 import { useRouter } from "expo-router";
 import { useMemo, useRef, useState } from "react";
@@ -60,7 +61,7 @@ type BotRow = {
  * reply), review bots, explicit groups, and optional workspace files, then import into this space.
  */
 export default function AgentImportScreen() {
-  const { t } = useLingui();
+  const { t, i18n } = useLingui();
   const router = useRouter();
   const sideInsets = useSideInsets();
   const tokens = useMobileTokens();
@@ -585,11 +586,7 @@ export default function AgentImportScreen() {
                 <SettingsRow
                   key={`${index}:${entry.path}`}
                   title={entry.path}
-                  detail={
-                    entry.reason === "contains_key"
-                      ? t`Looks like it contains a key`
-                      : t`Not supported in Rakazo`
-                  }
+                  detail={i18n._(importSkipMessage(entry, plan.source))}
                 />
               ))}
             </SettingsGroup>

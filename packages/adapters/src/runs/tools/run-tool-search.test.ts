@@ -5,6 +5,7 @@ import { searchRunTools } from "./run-tool-search.js";
 
 function makeCtx(
   searchPublicMcpCatalog: NonNullable<RunContext["deps"]["searchPublicMcpCatalog"]>,
+  allowPersonalMcp = true,
 ) {
   return {
     runId: "run-1",
@@ -19,13 +20,14 @@ function makeCtx(
     deps: {
       prisma: {
         bot: { findFirst: vi.fn(async () => null) },
+        space: { findUniqueOrThrow: async () => ({ organization: { allowPersonalMcp } }) },
         spacePolicy: { findUnique: vi.fn(async () => null) },
       },
       searchPublicMcpCatalog,
     },
     providers: {},
     tools: {
-      offered: [{ name: "add_mcp_server" }, { name: "sandbox" }],
+      offered: [{ name: "connect_app" }, { name: "add_mcp_server" }, { name: "sandbox" }],
     },
     state: {
       readOutsideContent: false,
@@ -73,6 +75,13 @@ describe("searchRunTools", () => {
     expect(result.hits).toEqual([sandboxHit]);
   });
 
+  it("keeps the query out of the public directory when personal MCP is disabled", async () => {
+    const search = vi.fn(async () => []);
+    const result = await searchRunTools(makeCtx(search, false), { query: "docs", limit: 5 });
+    expect(search).not.toHaveBeenCalled();
+    expect(result.hits).toEqual([]);
+  });
+
   it("still queries the public MCP directory when no local tool or catalog app matched", async () => {
     const searchPublicMcpCatalog = vi.fn(async () => [
       {
@@ -99,6 +108,6 @@ describe("searchRunTools", () => {
 
     expect(searchPublicMcpCatalog).toHaveBeenCalledWith("linear", expect.any(AbortSignal));
     expect(result.hits).toHaveLength(1);
-    expect(result.hits[0]?.next).toBe("add_mcp_server");
+    expect(result.hits[0]).toMatchObject({ next: "connect_app", id: "https://mcp.linear.app/mcp" });
   });
 });

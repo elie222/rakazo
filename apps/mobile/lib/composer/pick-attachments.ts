@@ -67,29 +67,31 @@ async function prepareImage(
   const needsConversion = mimeType === "image/heic" || mimeType === "image/heif";
   const unconverted = needsConversion ? null : mimeType;
   // Preserve animation and transparency in GIF and WebP images.
-  if (mimeType === "image/gif" || mimeType === "image/webp") return { uri, name, mimeType };
+  if (mimeType === "image/gif" || mimeType === "image/webp") {
+    return { uri, name, mimeType, width, height };
+  }
   const needsResize = width && height && Math.max(width, height) > ATTACHMENT_IMAGE_MAX_EDGE;
   // Photo formats that viewers cannot open (such as HEIC) convert even when already small.
   if (!needsResize && mimeType && !needsConversion) {
-    return { uri, name, mimeType };
+    return { uri, name, mimeType, width, height };
   }
   if (mimeType === "image/png") {
     try {
       const handle = new File(uri).open(FileMode.ReadOnly);
       try {
         if (!isStaticPng(await handle.readBytes(PNG_ANIMATION_HEADER_BYTES))) {
-          return { uri, name, mimeType };
+          return { uri, name, mimeType, width, height };
         }
       } finally {
         handle.close();
       }
     } catch {
       // Never flatten a PNG when its animation metadata cannot be inspected.
-      return { uri, name, mimeType };
+      return { uri, name, mimeType, width, height };
     }
   }
   const manipulator = loadImageManipulator();
-  if (!manipulator) return { uri, name, mimeType: unconverted };
+  if (!manipulator) return { uri, name, mimeType: unconverted, width, height };
   const format =
     mimeType === "image/png" ? manipulator.SaveFormat.PNG : manipulator.SaveFormat.JPEG;
   try {
@@ -107,10 +109,12 @@ async function prepareImage(
       uri: saved.uri,
       name: compressedImageName(name, format),
       mimeType: format === "png" ? "image/png" : "image/jpeg",
+      width: saved.width ?? width,
+      height: saved.height ?? height,
     };
   } catch {
     // An unreadable or unsupported image should not block the whole picker.
-    return { uri, name, mimeType: unconverted };
+    return { uri, name, mimeType: unconverted, width, height };
   }
 }
 
@@ -124,7 +128,7 @@ async function readUriAsBase64(
     return { contentBase64: "", size: knownSize };
   }
   const contentBase64 = await file.base64();
-  const size = knownSize ?? Math.floor((contentBase64.length * 3) / 4);
+  const size = knownSize ?? Math.floor((contentBase64.replace(/={1,2}$/, "").length * 3) / 4);
   return { contentBase64, size };
 }
 
@@ -144,47 +148,76 @@ export async function pickFromLibrary(
   if (result.canceled) return { attachments: [], skipped: [] };
   const attachments: PickedAttachment[] = [];
   const skipped: PickSkip[] = [];
-  for (const asset of result.assets) {
+  const prepareAsset = async (asset: ImagePicker.ImagePickerAsset) => {
     const originalName = photoName(asset, asset.assetId ?? Date.now());
-    // Once full, let the filter report the skip without processing the file.
-    let candidate: Parameters<typeof filterPickedAttachments>[1][number] = {
-      name: originalName,
-      mimeType: inferAttachmentMimeType(originalName, asset.mimeType ?? undefined),
-      size: 0,
-      contentBase64: "",
-      previewUri: asset.uri,
-    };
-    if (existingCount + attachments.length < maxCount) {
-      try {
-        const prepared = await prepareImage(
-          asset.uri,
-          originalName,
-          asset.mimeType,
-          asset.width,
-          asset.height,
-        );
-        const { contentBase64, size } = await readUriAsBase64(prepared.uri, maxBytes);
-        candidate = {
+    try {
+      const prepared = await prepareImage(
+        asset.uri,
+        originalName,
+        asset.mimeType,
+        asset.width,
+        asset.height,
+      );
+      const { contentBase64, size } = await readUriAsBase64(prepared.uri, maxBytes);
+      return {
+        ok: true as const,
+        candidate: {
           name: prepared.name,
           mimeType: prepared.mimeType,
           size,
           contentBase64,
           previewUri: prepared.uri,
-        };
-      } catch {
+          width: prepared.width,
+          height: prepared.height,
+        },
+      };
+    } catch {
+      return { ok: false as const, name: originalName };
+    }
+  };
+  let offset = 0;
+  while (offset < result.assets.length) {
+    const room = Math.max(0, maxCount - (existingCount + attachments.length));
+    if (room === 0) {
+      // Once full, report the rest without decoding or reading them.
+      for (const asset of result.assets.slice(offset)) {
+        const originalName = photoName(asset, asset.assetId ?? Date.now());
+        const filtered = filterPickedAttachments(
+          existingCount + attachments.length,
+          [
+            {
+              name: originalName,
+              mimeType: inferAttachmentMimeType(originalName, asset.mimeType ?? undefined),
+              size: 0,
+              contentBase64: "",
+              previewUri: asset.uri,
+            },
+          ],
+          maxBytes,
+          maxCount,
+        );
+        skipped.push(...filtered.skipped);
+      }
+      break;
+    }
+    const batch = result.assets.slice(offset, offset + room);
+    offset += batch.length;
+    const prepared = await Promise.all(batch.map(prepareAsset));
+    for (const item of prepared) {
+      if (!item.ok) {
         // One unreadable photo must not discard the rest of the selection.
-        skipped.push({ name: originalName, reason: "could not read" });
+        skipped.push({ name: item.name, reason: "could not read" });
         continue;
       }
+      const filtered = filterPickedAttachments(
+        existingCount + attachments.length,
+        [item.candidate],
+        maxBytes,
+        maxCount,
+      );
+      attachments.push(...filtered.attachments);
+      skipped.push(...filtered.skipped);
     }
-    const filtered = filterPickedAttachments(
-      existingCount + attachments.length,
-      [candidate],
-      maxBytes,
-      maxCount,
-    );
-    attachments.push(...filtered.attachments);
-    skipped.push(...filtered.skipped);
   }
   return { attachments, skipped };
 }
@@ -224,6 +257,8 @@ export async function takePhoto(
           size,
           contentBase64,
           previewUri: prepared.uri,
+          width: prepared.width,
+          height: prepared.height,
         },
       ],
       maxBytes,
@@ -266,9 +301,10 @@ export async function pickDocuments(
       skipped.push({ name, reason: "could not read" });
       continue;
     }
+    const previewUri = mimeType?.startsWith("image/") ? asset.uri : undefined;
     const filtered = filterPickedAttachments(
       existingCount + attachments.length,
-      [{ name, mimeType, size, contentBase64 }],
+      [{ name, mimeType, size, contentBase64, previewUri }],
       maxBytes,
       maxCount,
     );

@@ -1,6 +1,15 @@
 import { Trans, useLingui } from "@lingui/react/macro";
 import type { CalendarEntry, CalendarEntryStatus } from "@rakazo/contracts";
-import { ClientError, followStream } from "@rakazo/core";
+import {
+  addDaysLocal,
+  ClientError,
+  entryDayKeys,
+  entryLastDay,
+  followStream,
+  localDateKey,
+  monthGridDays,
+  startOfDayLocal,
+} from "@rakazo/core";
 import {
   Badge,
   Button,
@@ -44,14 +53,6 @@ import { ConfirmDialog } from "../../components/ConfirmDialog";
 import { IconTooltip } from "../../components/IconTooltip";
 import { Notice } from "../../components/Notice";
 import { AskBotButton } from "../../components/spaces/AskBotButton";
-import {
-  addDaysLocal,
-  entryDayKeys,
-  entryLastDay,
-  localDateKey,
-  monthGridDays,
-  startOfDayLocal,
-} from "../../components/views/record-format";
 import { WindowChrome } from "../../components/WindowChrome";
 import { desktopBridge } from "../../lib/platform/desktop";
 import { useSave, useSpaceQueries } from "../../lib/query/query";
@@ -62,20 +63,17 @@ import { useAppRail } from "../shell/app-rail";
 
 type CalendarMode = "month" | "agenda";
 
-const WEEKDAY_LABELS = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"] as const;
-
 function toLocalDateTimeInput(iso: string): string {
   const date = new Date(iso);
   if (Number.isNaN(date.getTime())) return "";
   const pad = (n: number) => String(n).padStart(2, "0");
-  return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}T${pad(date.getHours())}:${pad(date.getMinutes())}`;
+  return `${localDateKey(date)}T${pad(date.getHours())}:${pad(date.getMinutes())}`;
 }
 
 function toLocalDateInput(iso: string): string {
   const date = new Date(iso);
   if (Number.isNaN(date.getTime())) return "";
-  const pad = (n: number) => String(n).padStart(2, "0");
-  return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}`;
+  return localDateKey(date);
 }
 
 function parseLocalInputToIso(value: string, allDay: boolean): string | null {
@@ -90,8 +88,8 @@ function parseEndInputToIso(value: string, allDay: boolean): string | null {
   return iso && allDay ? addDaysLocal(new Date(iso), 1).toISOString() : iso;
 }
 
-function formatEntryTime(entry: CalendarEntry): string {
-  if (entry.allDay) return "All day";
+function formatEntryTime(entry: CalendarEntry, allDayLabel: string): string {
+  if (entry.allDay) return allDayLabel;
   const start = new Date(entry.startsAt);
   const startLabel = start.toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit" });
   if (!entry.endsAt) return startLabel;
@@ -129,7 +127,7 @@ function entryDotClasses(entry: CalendarEntry): string {
 }
 
 export function CalendarPage() {
-  const { t } = useLingui();
+  const { t, i18n } = useLingui();
   const rail = useAppRail();
   const workspaceApps = useWorkspaceApps();
   const collectionsEnabled = workspaceApps.some((app) => app.id === "collections");
@@ -308,9 +306,12 @@ export function CalendarPage() {
         ) : mode === "month" ? (
           <div className="flex min-h-0 flex-1 flex-col bg-background">
             <div className="grid shrink-0 grid-cols-7 border-b border-border bg-muted/30">
-              {WEEKDAY_LABELS.map((day) => (
-                <div key={day} className="px-2.5 py-2 text-label font-medium text-muted-foreground">
-                  {day}
+              {range.days.slice(0, 7).map((day) => (
+                <div
+                  key={day.getDay()}
+                  className="px-2.5 py-2 text-label font-medium text-muted-foreground"
+                >
+                  {i18n.date(day, { weekday: "short" })}
                 </div>
               ))}
             </div>
@@ -424,7 +425,7 @@ export function CalendarPage() {
                                 : t`Entry`}
                           </Badge>
                           <span className="text-body-sm tabular-nums text-muted-foreground">
-                            {formatEntryTime(entry)}
+                            {formatEntryTime(entry, t`All day`)}
                           </span>
                         </div>
                       </button>
@@ -521,81 +522,83 @@ function CreateCalendarEntryDialog({
             create.run(undefined);
           }}
         >
-          <FieldGroup>
-            <Field>
-              <FieldLabel htmlFor="cal-new-title">
-                <Trans>Title</Trans>
-              </FieldLabel>
-              <Input
-                id="cal-new-title"
-                value={title}
-                onChange={(e) => setTitle(e.target.value)}
-                placeholder={t`Entry title`}
-                required
-              />
-            </Field>
-            <Field orientation="horizontal">
-              <FieldLabel htmlFor="cal-new-allday">
-                <Trans>All day</Trans>
-              </FieldLabel>
-              <Switch
-                id="cal-new-allday"
-                checked={allDay}
-                onCheckedChange={(checked) => {
-                  setAllDay(checked);
-                  const currentIso =
-                    parseLocalInputToIso(startsAt, allDay) ?? new Date().toISOString();
-                  setStartsAt(
-                    checked ? toLocalDateInput(currentIso) : toLocalDateTimeInput(currentIso),
-                  );
-                  setEndsAt("");
-                }}
-              />
-            </Field>
-            <Field>
-              <FieldLabel htmlFor="cal-new-start">
-                <Trans>Starts</Trans>
-              </FieldLabel>
-              <Input
-                id="cal-new-start"
-                type={allDay ? "date" : "datetime-local"}
-                value={startsAt}
-                onChange={(e) => setStartsAt(e.target.value)}
-                required
-              />
-            </Field>
-            <Field>
-              <FieldLabel htmlFor="cal-new-end">
-                <Trans>Ends</Trans>
-              </FieldLabel>
-              <Input
-                id="cal-new-end"
-                type={allDay ? "date" : "datetime-local"}
-                min={startsAt}
-                value={endsAt}
-                onChange={(e) => setEndsAt(e.target.value)}
-              />
-            </Field>
-            <Field>
-              <FieldLabel htmlFor="cal-new-notes">
-                <Trans>Notes</Trans>
-              </FieldLabel>
-              <Textarea
-                id="cal-new-notes"
-                value={notes}
-                onChange={(e) => setNotes(e.target.value)}
-                rows={3}
-              />
-            </Field>
-            <DialogFooter>
-              <Button type="button" variant="secondary" onClick={() => onOpenChange(false)}>
-                <Trans>Cancel</Trans>
-              </Button>
-              <Button type="submit" disabled={create.pending || !title.trim()}>
-                <Trans>Save</Trans>
-              </Button>
-            </DialogFooter>
-          </FieldGroup>
+          <fieldset className="min-w-0" disabled={create.pending}>
+            <FieldGroup>
+              <Field>
+                <FieldLabel htmlFor="cal-new-title">
+                  <Trans>Title</Trans>
+                </FieldLabel>
+                <Input
+                  id="cal-new-title"
+                  value={title}
+                  onChange={(e) => setTitle(e.target.value)}
+                  placeholder={t`Entry title`}
+                  required
+                />
+              </Field>
+              <Field orientation="horizontal">
+                <FieldLabel htmlFor="cal-new-allday">
+                  <Trans>All day</Trans>
+                </FieldLabel>
+                <Switch
+                  id="cal-new-allday"
+                  checked={allDay}
+                  onCheckedChange={(checked) => {
+                    setAllDay(checked);
+                    const currentIso =
+                      parseLocalInputToIso(startsAt, allDay) ?? new Date().toISOString();
+                    setStartsAt(
+                      checked ? toLocalDateInput(currentIso) : toLocalDateTimeInput(currentIso),
+                    );
+                    setEndsAt("");
+                  }}
+                />
+              </Field>
+              <Field>
+                <FieldLabel htmlFor="cal-new-start">
+                  <Trans>Starts</Trans>
+                </FieldLabel>
+                <Input
+                  id="cal-new-start"
+                  type={allDay ? "date" : "datetime-local"}
+                  value={startsAt}
+                  onChange={(e) => setStartsAt(e.target.value)}
+                  required
+                />
+              </Field>
+              <Field>
+                <FieldLabel htmlFor="cal-new-end">
+                  <Trans>Ends</Trans>
+                </FieldLabel>
+                <Input
+                  id="cal-new-end"
+                  type={allDay ? "date" : "datetime-local"}
+                  min={startsAt}
+                  value={endsAt}
+                  onChange={(e) => setEndsAt(e.target.value)}
+                />
+              </Field>
+              <Field>
+                <FieldLabel htmlFor="cal-new-notes">
+                  <Trans>Notes</Trans>
+                </FieldLabel>
+                <Textarea
+                  id="cal-new-notes"
+                  value={notes}
+                  onChange={(e) => setNotes(e.target.value)}
+                  rows={3}
+                />
+              </Field>
+              <DialogFooter>
+                <Button type="button" variant="secondary" onClick={() => onOpenChange(false)}>
+                  <Trans>Cancel</Trans>
+                </Button>
+                <Button type="submit" disabled={create.pending || !title.trim()}>
+                  <Trans>Save</Trans>
+                </Button>
+              </DialogFooter>
+            </FieldGroup>
+          </fieldset>
         </form>
       </DialogContent>
     </Dialog>
@@ -614,6 +617,11 @@ function CalendarEntryDetailDialog({
   onChanged: () => void;
 }) {
   const { t } = useLingui();
+  const statusLabels: Record<CalendarEntryStatus, string> = {
+    planned: t`Planned`,
+    done: t`Done`,
+    cancelled: t`Cancelled`,
+  };
   const [editing, setEditing] = useState(false);
   const [confirmDelete, setConfirmDelete] = useState(false);
   const [title, setTitle] = useState(entry.title);
@@ -686,8 +694,10 @@ function CalendarEntryDetailDialog({
                     year: "numeric",
                   })}
                 </span>
-                <span>{formatEntryTime(entry)}</span>
-                {entry.status ? <Badge variant="secondary">{entry.status}</Badge> : null}
+                <span>{formatEntryTime(entry, t`All day`)}</span>
+                {entry.status ? (
+                  <Badge variant="secondary">{statusLabels[entry.status]}</Badge>
+                ) : null}
               </div>
 
               {entry.notes ? (
@@ -734,105 +744,106 @@ function CalendarEntryDetailDialog({
                 update.run(undefined);
               }}
             >
-              <FieldGroup>
-                <Field>
-                  <FieldLabel htmlFor="cal-edit-title">
-                    <Trans>Title</Trans>
-                  </FieldLabel>
-                  <Input
-                    id="cal-edit-title"
-                    value={title}
-                    onChange={(e) => setTitle(e.target.value)}
-                    required
-                  />
-                </Field>
-                <Field>
-                  <FieldLabel htmlFor="cal-edit-status">
-                    <Trans>Status</Trans>
-                  </FieldLabel>
-                  <OptionSelect<CalendarEntryStatus>
-                    id="cal-edit-status"
-                    value={status}
-                    onValueChange={(value) => value && setStatus(value)}
-                    options={[
-                      { value: "planned", label: t`Planned` },
-                      { value: "done", label: t`Done` },
-                      { value: "cancelled", label: t`Cancelled` },
-                    ]}
-                  />
-                </Field>
-                <Field orientation="horizontal">
-                  <FieldLabel htmlFor="cal-edit-allday">
-                    <Trans>All day</Trans>
-                  </FieldLabel>
-                  <Switch
-                    id="cal-edit-allday"
-                    checked={allDay}
-                    onCheckedChange={(checked) => {
-                      setAllDay(checked);
-                      const currentIso = parseLocalInputToIso(startsAt, allDay) ?? entry.startsAt;
-                      setStartsAt(
-                        checked ? toLocalDateInput(currentIso) : toLocalDateTimeInput(currentIso),
-                      );
-                      setEndsAt("");
-                    }}
-                  />
-                </Field>
-                <Field>
-                  <FieldLabel htmlFor="cal-edit-start">
-                    <Trans>Starts</Trans>
-                  </FieldLabel>
-                  <Input
-                    id="cal-edit-start"
-                    type={allDay ? "date" : "datetime-local"}
-                    value={startsAt}
-                    onChange={(e) => setStartsAt(e.target.value)}
-                    required
-                  />
-                </Field>
-                <Field>
-                  <FieldLabel htmlFor="cal-edit-end">
-                    <Trans>Ends</Trans>
-                  </FieldLabel>
-                  <Input
-                    id="cal-edit-end"
-                    type={allDay ? "date" : "datetime-local"}
-                    min={startsAt}
-                    value={endsAt}
-                    onChange={(e) => setEndsAt(e.target.value)}
-                  />
-                </Field>
-                <Field>
-                  <FieldLabel htmlFor="cal-edit-notes">
-                    <Trans>Notes</Trans>
-                  </FieldLabel>
-                  <Textarea
-                    id="cal-edit-notes"
-                    value={notes}
-                    onChange={(e) => setNotes(e.target.value)}
-                    rows={3}
-                  />
-                </Field>
-                <div className="flex items-center justify-between pt-2">
-                  <Button
-                    type="button"
-                    variant="destructive-secondary"
-                    size="sm"
-                    onClick={() => setConfirmDelete(true)}
-                  >
-                    <Trash2 data-icon="inline-start" aria-hidden="true" />
-                    <Trans>Delete</Trans>
-                  </Button>
-                  <div className="flex gap-2">
-                    <Button type="button" variant="secondary" onClick={() => setEditing(false)}>
-                      <Trans>Cancel</Trans>
+              <fieldset className="min-w-0" disabled={update.pending}>
+                <FieldGroup>
+                  <Field>
+                    <FieldLabel htmlFor="cal-edit-title">
+                      <Trans>Title</Trans>
+                    </FieldLabel>
+                    <Input
+                      id="cal-edit-title"
+                      value={title}
+                      onChange={(e) => setTitle(e.target.value)}
+                      required
+                    />
+                  </Field>
+                  <Field>
+                    <FieldLabel htmlFor="cal-edit-status">
+                      <Trans>Status</Trans>
+                    </FieldLabel>
+                    <OptionSelect<CalendarEntryStatus>
+                      id="cal-edit-status"
+                      value={status}
+                      onValueChange={(value) => value && setStatus(value)}
+                      options={Object.entries(statusLabels).map(([value, label]) => ({
+                        value: value as CalendarEntryStatus,
+                        label,
+                      }))}
+                    />
+                  </Field>
+                  <Field orientation="horizontal">
+                    <FieldLabel htmlFor="cal-edit-allday">
+                      <Trans>All day</Trans>
+                    </FieldLabel>
+                    <Switch
+                      id="cal-edit-allday"
+                      checked={allDay}
+                      onCheckedChange={(checked) => {
+                        setAllDay(checked);
+                        const currentIso = parseLocalInputToIso(startsAt, allDay) ?? entry.startsAt;
+                        setStartsAt(
+                          checked ? toLocalDateInput(currentIso) : toLocalDateTimeInput(currentIso),
+                        );
+                        setEndsAt("");
+                      }}
+                    />
+                  </Field>
+                  <Field>
+                    <FieldLabel htmlFor="cal-edit-start">
+                      <Trans>Starts</Trans>
+                    </FieldLabel>
+                    <Input
+                      id="cal-edit-start"
+                      type={allDay ? "date" : "datetime-local"}
+                      value={startsAt}
+                      onChange={(e) => setStartsAt(e.target.value)}
+                      required
+                    />
+                  </Field>
+                  <Field>
+                    <FieldLabel htmlFor="cal-edit-end">
+                      <Trans>Ends</Trans>
+                    </FieldLabel>
+                    <Input
+                      id="cal-edit-end"
+                      type={allDay ? "date" : "datetime-local"}
+                      min={startsAt}
+                      value={endsAt}
+                      onChange={(e) => setEndsAt(e.target.value)}
+                    />
+                  </Field>
+                  <Field>
+                    <FieldLabel htmlFor="cal-edit-notes">
+                      <Trans>Notes</Trans>
+                    </FieldLabel>
+                    <Textarea
+                      id="cal-edit-notes"
+                      value={notes}
+                      onChange={(e) => setNotes(e.target.value)}
+                      rows={3}
+                    />
+                  </Field>
+                  <div className="flex items-center justify-between pt-2">
+                    <Button
+                      type="button"
+                      variant="destructive-secondary"
+                      size="sm"
+                      onClick={() => setConfirmDelete(true)}
+                    >
+                      <Trash2 data-icon="inline-start" aria-hidden="true" />
+                      <Trans>Delete</Trans>
                     </Button>
-                    <Button type="submit" disabled={update.pending || !title.trim()}>
-                      <Trans>Save</Trans>
-                    </Button>
+                    <div className="flex gap-2">
+                      <Button type="button" variant="secondary" onClick={() => setEditing(false)}>
+                        <Trans>Cancel</Trans>
+                      </Button>
+                      <Button type="submit" disabled={update.pending || !title.trim()}>
+                        <Trans>Save</Trans>
+                      </Button>
+                    </div>
                   </div>
-                </div>
-              </FieldGroup>
+                </FieldGroup>
+              </fieldset>
             </form>
           )}
         </DialogContent>

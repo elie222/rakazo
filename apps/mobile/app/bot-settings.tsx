@@ -32,6 +32,8 @@ import { AvatarPackPicker } from "../components/bots/avatar-pack-picker";
 import { BotAvatar } from "../components/bots/bot-avatar";
 import { BotContextCards } from "../components/bots/bot-context-cards";
 import { BotLookPicker } from "../components/bots/bot-look-picker";
+import { BotSharing } from "../components/bots/bot-sharing";
+import { useMeetingSpeechSettings } from "../components/bots/meeting-speech-settings";
 import { MemorySuggestions } from "../components/bots/memory-suggestions";
 import { ProfileEditDialog } from "../components/bots/profile-edit-dialog";
 import { useComputerHomeVersionRows } from "../components/computers/computer-home-versions";
@@ -109,7 +111,6 @@ function BotSettings() {
     readAloud: boolean;
     dailyCheckIns: boolean;
     crossSpaceCommunication: boolean;
-    fleetManagement: boolean;
     replyMode: boolean;
   } | null>(null);
   const meQuery = useScreenQuery(rpcQuery("me"));
@@ -130,7 +131,8 @@ function BotSettings() {
   const [error, setError] = useState<string | null>(null);
   const shownError =
     error ?? (botQuery.error && !bot ? errorText(botQuery.error, t`Could not load bot`) : null);
-  const computerMaintenanceRows = useComputerMaintenanceRows(botId);
+  const canEdit = bot?.canEdit ?? true;
+  const computerMaintenanceRows = useComputerMaintenanceRows(botId, canEdit);
   const computerHomeVersionRows = useComputerHomeVersionRows(botId);
   const [deviceVoiceEnabled, setDeviceVoiceEnabled] = useState(false);
   const [voices, setVoices] = useState<Voice[]>([]);
@@ -146,6 +148,7 @@ function BotSettings() {
   const notify = useNotifyOnFinish(botId, bot?.notifyOnFinish ?? true, (failure) =>
     setError(errorText(failure)),
   );
+  const speech = useMeetingSpeechSettings(botId, bot, saveFailed);
   const dailyCheckIns = useBotSetting(botId, "dailyCheckIns", bot?.dailyCheckIns ?? true, {
     onFailed: saveFailed,
   });
@@ -171,6 +174,7 @@ function BotSettings() {
   const settingsSaving =
     nameSetting.pending ||
     notify.pending ||
+    speech.pending ||
     dailyCheckIns.pending ||
     crossSpace.pending ||
     fleet.pending ||
@@ -202,7 +206,6 @@ function BotSettings() {
           readAloud: next.autoSpeak,
           dailyCheckIns: next.dailyCheckIns === false,
           crossSpaceCommunication: next.crossSpaceCommunication === false,
-          fleetManagement: !next.fleetManagement,
           replyMode: next.replyMode === "messages",
         },
     );
@@ -249,7 +252,7 @@ function BotSettings() {
     const connectChoice = connectChoices.find((choice) => choice.key === key);
     if (connectChoice) {
       const href = connectableCliHref(connectChoice, {
-        needsModel: me?.needsModel,
+        needsModel: me?.needsModel || me?.starterCredits,
         credentialCount: credentials.length,
       });
       if (href) router.push(href);
@@ -528,7 +531,6 @@ function BotSettings() {
     voiceRowContent
   );
 
-  const canEdit = bot?.canEdit ?? true;
   const visibleModelChoices =
     canEdit && connectChoices.length ? [...modelChoices, ...connectChoices] : modelChoices;
   return (
@@ -736,6 +738,14 @@ function BotSettings() {
                 />
               </SettingsGroup>
             ) : null}
+            {bot?.canManageAccess ? (
+              <BotSharing
+                key={bot.conversationMode}
+                botId={botId}
+                privateChats={conversationMode.value === "private"}
+                onFailed={saveFailed}
+              />
+            ) : null}
             {changed?.readAloud || deviceVoiceEnabled ? (
               <SettingsGroup label={t`Voice`}>
                 {changed?.readAloud ? (
@@ -763,11 +773,10 @@ function BotSettings() {
                 />
               </SettingsGroup>
             ) : null}
-            {changed?.dailyCheckIns ||
-            changed?.crossSpaceCommunication ||
-            changed?.fleetManagement ? (
+            {speech.rows}
+            {bot ? (
               <SettingsGroup label={t`Permissions`}>
-                {changed.dailyCheckIns ? (
+                {changed?.dailyCheckIns ? (
                   <SettingsSwitch
                     label={t`Daily check-ins on unfinished work`}
                     value={dailyCheckIns.value}
@@ -779,7 +788,7 @@ function BotSettings() {
                     }}
                   />
                 ) : null}
-                {changed.crossSpaceCommunication ? (
+                {changed?.crossSpaceCommunication ? (
                   <SettingsSwitch
                     label={t`Allow cross-space bot communication`}
                     value={crossSpace.value}
@@ -791,18 +800,16 @@ function BotSettings() {
                     }}
                   />
                 ) : null}
-                {changed.fleetManagement ? (
-                  <SettingsSwitch
-                    label={t`Manage other bots`}
-                    onChange={(value) => {
-                      if (!botId) return;
-                      setError(null);
-                      fleet.set(value);
-                    }}
-                    value={fleet.value}
-                    disabled={saving.pending || !canEdit}
-                  />
-                ) : null}
+                <SettingsSwitch
+                  label={t`Manage other bots`}
+                  onChange={(value) => {
+                    if (!botId) return;
+                    setError(null);
+                    fleet.set(value);
+                  }}
+                  value={fleet.value}
+                  disabled={saving.pending || !canEdit}
+                />
               </SettingsGroup>
             ) : null}
             <View style={{ gap: 7 }}>

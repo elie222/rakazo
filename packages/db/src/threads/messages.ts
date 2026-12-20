@@ -123,6 +123,7 @@ export async function loadRunHistoryMessages(
      * Skip selecting and decrypting `toolHistory` (and its run-owner lookup) when the caller
      * already knows this run will not replay earlier tool calls. Defaults to `true`.
      */
+    throughSeq?: number;
     includeToolHistory?: boolean;
   },
 ) {
@@ -147,6 +148,7 @@ export async function loadRunHistoryMessages(
     : undefined;
   const recentLimit = limit > 0 ? limit + (routine?.ownerMessages ?? 0) : 0;
   const recentWhere = {
+    ...(options?.throughSeq === undefined ? {} : { seq: { lte: options.throughSeq } }),
     threadId: run.threadId,
     ...(readableIds ? { id: { in: readableIds } } : {}),
     ...(groupTurn
@@ -527,6 +529,7 @@ export async function assertRunCanWriteHistory(
       leaseOwner: true,
       leaseFence: true,
       trigger: true,
+      routineId: true,
       createdAt: true,
       completedAt: true,
     },

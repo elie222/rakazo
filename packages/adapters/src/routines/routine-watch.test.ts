@@ -18,6 +18,7 @@ import {
   describeEntryChanges,
   FILES_SCRIPT,
   parseRoutineWatch,
+  RoutineWatchToolFailure,
   readItems,
   resolveWatchPath,
   stableStringify,
@@ -240,7 +241,12 @@ describe("tickRoutineWatch", () => {
     const deps = {
       prisma: {
         routine: { updateMany },
-        space: { findFirst: vi.fn(async () => null) },
+        space: {
+          findFirst: vi.fn(async () => null),
+          findUniqueOrThrow: async () => ({
+            organization: { allowPersonalMcp: true, allowCustomApis: true },
+          }),
+        },
         connection: { findMany: vi.fn(async () => []) },
         spacePolicy: { findUnique: async () => null },
         spaceSettingOverride: { findUnique: vi.fn(async () => null) },
@@ -798,6 +804,29 @@ describe("tickRoutineWatch", () => {
     expect(tick.nextRunAt.getTime()).toBeGreaterThan(Date.now() + 14 * 60_000);
   });
 
+  it("pins an unbound watch before a failed first call and refuses a replacement on retry", async () => {
+    const { deps, routine, updateMany } = setup({ error: "temporary failure" });
+    const tool = (resourceId: string) => ({
+      name: "brain_changed",
+      description: "Read",
+      inputSchema: {},
+      readOnly: true,
+      route: { connectorId: "installed", resourceId, toolName: "brain_changed" },
+    });
+    const connector = deps.connector!;
+    vi.mocked(connector.discoverTools)
+      .mockResolvedValueOnce([tool("first")])
+      .mockResolvedValue([tool("second")]);
+    await tickRoutineWatch(deps, routine, target, scheduledAt);
+    expect(updateMany).toHaveBeenCalledBefore(vi.mocked(connector.execute));
+    const [{ data }] = updateMany.mock.calls[0] as unknown as [
+      { data: { watch: typeof routine.watch } },
+    ];
+    expect(data.watch).toMatchObject({ installId: "first" });
+    await tickRoutineWatch(deps, { ...routine, watch: data.watch }, target, scheduledAt);
+    expect(connector.execute).toHaveBeenCalledOnce();
+  });
+
   it("checks a failed tool once more, then pauses the routine and has the bot say why", async () => {
     const { deps, routine: base, updateMany, messages } = setup({ error: "401 unauthorized" });
     const lastReading = { fingerprint: "last-known", entries: { "task-1": "open" } };
@@ -905,7 +934,12 @@ describe("tool results", () => {
     async (_case, data, reported) => {
       const deps = {
         prisma: {
-          space: { findFirst: vi.fn(async () => null) },
+          space: {
+            findFirst: vi.fn(async () => null),
+            findUniqueOrThrow: async () => ({
+              organization: { allowPersonalMcp: true, allowCustomApis: true },
+            }),
+          },
           connection: { findMany: vi.fn(async () => []) },
           spacePolicy: { findUnique: async () => null },
           spaceSettingOverride: { findUnique: vi.fn(async () => null) },
@@ -1068,6 +1102,46 @@ describe("tickRoutineWatch on a computer", () => {
       expect.anything(),
     );
   });
+
+  it.each([
+    ["curl -fsS https://example.test/private", "private response", "match"],
+    ["curl https://example.test/private", '{"z": 1,"a": 2}', "different"],
+    ["curl https://example.test/private", "[".repeat(70) + "]".repeat(70), "unsupported"],
+    ["curl https://127.0.0.1/private", "private response", undefined],
+    ["curl -d private https://example.test", "private response", undefined],
+    ["curl https://example.test/private | sh", "private response", undefined],
+  ])(
+    "observes a command watch without replaying it or exposing its input or output (%s)",
+    async (command, stdout, comparison) => {
+      const previous = Logging.getLogger();
+      const sink = Logging.createTestSink();
+      Logging.installLogger(Logging.createLogger({ service: "test", sinks: [sink] }));
+      const { deps, routine, execute } = setupComputer({ kind: "command", command }, { stdout });
+      const fetch = vi.fn();
+      deps.http = { fetch };
+      vi.mocked(provisionComputer).mockResolvedValueOnce({
+        id: "computer-1",
+        kind: "fake",
+        botId: "bot-1",
+        providerRef: "guest",
+      });
+      try {
+        const result = await checkRoutineWatch(deps, routine);
+        expect(result.state.detail).toBe(stdout);
+        expect(execute).toHaveBeenCalledOnce();
+        expect(fetch).not.toHaveBeenCalled();
+        const observations = sink.events.filter(
+          (event) => event.message === "routine.watch_http_comparison",
+        );
+        expect(observations.map((event) => event.comparison)).toEqual(
+          comparison ? [comparison] : [],
+        );
+        expect(JSON.stringify(observations)).not.toContain("private");
+      } finally {
+        Logging.installLogger(previous);
+      }
+    },
+  );
 
   it("gives a command watch the vault's command credentials", async () => {
     const secret = "ghp_fakefakeRoutineWatchToken";
@@ -1845,6 +1919,15 @@ describe("watchFolder", () => {
 });
 
 describe("toolResultText", () => {
+  it("keeps array structured data beside supplemental text", () => {
+    expect(
+      toolResultText({
+        content: [{ type: "text", text: "1 item" }],
+        structuredContent: [{ id: "item-1" }],
+      }),
+    ).toBe('1 item\n[{"id":"item-1"}]');
+  });
+
   // The shape the VEC brain's brain_changed returned live through an installed MCP server.
   const envelope = {
     content: [{ type: "text", text: '{\n  "changes": [{"what": "add test note"}]\n}' }],
@@ -1965,6 +2048,15 @@ describe("readItems", () => {
     expect(reading).toEqual(readItems([{ id: "item-1", version: 2 }], ["id", "version"]));
   });
 
+  it("reads array structured results beside display text", () => {
+    const items = [{ id: "item-1" }, { id: "item-2" }];
+    const reading = readItems(
+      { structuredContent: items, content: [{ type: "text", text: "2 items" }] },
+      ["id"],
+    );
+    expect(reading).toEqual(readItems(items, ["id"]));
+  });
+
   it("reads every JSON text block of an unstructured MCP result", () => {
     const items = [
       { id: "item-1", version: 1 },
@@ -2077,7 +2169,12 @@ describe("watch tool guard", () => {
     });
     const deps = {
       prisma: {
-        space: { findFirst: vi.fn(async () => null) },
+        space: {
+          findFirst: vi.fn(async () => null),
+          findUniqueOrThrow: async () => ({
+            organization: { allowPersonalMcp: true, allowCustomApis: true },
+          }),
+        },
         connection: { findMany: vi.fn(async () => []) },
         spacePolicy: { findUnique: async () => null },
         spaceSettingOverride: { findUnique: vi.fn(async () => null) },
@@ -2085,7 +2182,12 @@ describe("watch tool guard", () => {
         userActionApprovalRule: { findMany: vi.fn(async () => rules) },
       },
       connector: {
-        discoverTools: vi.fn(async () => [{ ...tool, route: { connectorId: "installed" } }]),
+        discoverTools: vi.fn(async () => [
+          {
+            ...tool,
+            route: { connectorId: "installed", resourceId: "original", toolName: tool.name },
+          },
+        ]),
         execute,
       },
     } as unknown as RoutineWatchTickDeps;
@@ -2099,6 +2201,79 @@ describe("watch tool guard", () => {
     };
     return { deps, routine, execute };
   }
+
+  it("does not rebind a missing watched source to another install with the same operation", async () => {
+    const { deps, routine, execute } = setupTool({ name: "read_note" }, {});
+    const replacement = {
+      name: "installed__other__read_note",
+      readOnly: true,
+      description: "Read",
+      inputSchema: {},
+      route: { connectorId: "installed", resourceId: "other", toolName: "query_readNote" },
+    };
+    vi.mocked(deps.connector!.discoverTools).mockResolvedValue([replacement]);
+    await expect(checkRoutineWatch(deps, routine)).rejects.toThrow(/No connected integration/);
+    expect(execute).not.toHaveBeenCalled();
+    routine.watch.tool = replacement.name;
+    await checkRoutineWatch(deps, routine);
+    expect(execute).toHaveBeenCalledWith(
+      expect.objectContaining({ tool: replacement.name, route: replacement.route }),
+      expect.anything(),
+    );
+  });
+
+  it("does not resolve a transferred watch against the new owner's same-named tool", async () => {
+    const { deps, routine, execute } = setupTool(
+      { name: "list_items", readOnly: true },
+      { list: "old" },
+    );
+    await expect(
+      checkRoutineWatch(deps, { ...routine, watch: { ...routine.watch, routeKey: "transferred" } }),
+    ).rejects.toThrow(/new owner/);
+    expect(deps.connector!.discoverTools).not.toHaveBeenCalled();
+    expect(execute).not.toHaveBeenCalled();
+  });
+
+  it("keeps a pinned installation when the registry drops its collision prefix", async () => {
+    const { deps, routine, execute } = setupTool({ name: "list_items", readOnly: true }, {});
+    const watch = { ...routine.watch, tool: "installed.list_items" };
+    const discover = vi.mocked(deps.connector!.discoverTools);
+    discover.mockResolvedValueOnce([
+      {
+        name: watch.tool,
+        providerName: "list_items",
+        description: "Read",
+        inputSchema: {},
+        readOnly: true,
+        route: { connectorId: "installed", resourceId: "original", toolName: "list_items" },
+      },
+    ]);
+    const binding = await validateRoutineWatch(deps, RoutineWatchSchema.parse(watch), routine);
+    await checkRoutineWatch(deps, { ...routine, watch: { ...watch, ...binding } });
+    expect(execute).toHaveBeenCalledOnce();
+  });
+
+  it("never sends the first watch check to a replacement installation", async () => {
+    const { deps, routine, execute } = setupTool({ name: "list_items", readOnly: true }, {});
+    const binding = await validateRoutineWatch(
+      deps,
+      RoutineWatchSchema.parse(routine.watch),
+      routine,
+    );
+    vi.mocked(deps.connector!.discoverTools).mockResolvedValue([
+      {
+        name: "list_items",
+        readOnly: true,
+        description: "Read",
+        inputSchema: {},
+        route: { connectorId: "installed", resourceId: "other", toolName: "list_items" },
+      },
+    ]);
+    await expect(
+      checkRoutineWatch(deps, { ...routine, watch: { ...routine.watch, ...binding } }),
+    ).rejects.toBeInstanceOf(RoutineWatchToolFailure);
+    expect(execute).not.toHaveBeenCalled();
+  });
 
   it("refuses a tool that changes things, without calling it", async () => {
     const { deps, routine, execute } = setupTool({ name: "send_email" }, {});
@@ -2179,6 +2354,14 @@ describe("watch tool guard", () => {
             inputSchema: { type: "object" },
             readOnly: true,
           },
+          {
+            id: "notes",
+            name: "list_notes",
+            method: "GET",
+            path: "/notes",
+            readOnly: true,
+            inputSchema: { type: "object" },
+          },
           ...Array.from({ length: extraCount }, (_, index) => ({
             id: `extra_${index}`,
             method: "GET",
@@ -2193,7 +2376,12 @@ describe("watch tool guard", () => {
       const install = makeInstall(extraCount);
       const fetch = vi.fn(async () => Response.json([{ id: "m1" }]));
       const prisma = {
-        space: { findFirst: vi.fn(async () => null) },
+        space: {
+          findUniqueOrThrow: async () => ({
+            organization: { allowPersonalMcp: true, allowCustomApis: true },
+          }),
+          findFirst: vi.fn(async () => null),
+        },
         connection: { findMany: vi.fn(async () => []) },
         spacePolicy: { findUnique: async () => null },
         spaceSettingOverride: { findUnique: vi.fn(async () => null) },
@@ -2217,6 +2405,18 @@ describe("watch tool guard", () => {
       await validateRoutineWatch(deps, RoutineWatchSchema.parse(routine.watch), routine);
       await expect(checkRoutineWatch(deps, routine)).resolves.toMatchObject({ changed: false });
       expect(fetch).toHaveBeenCalledOnce();
+
+      // A newly visible installation qualifies the previously bare action in both catalogs.
+      const notes = { ...routine, watch: { kind: "tool", tool: "list_notes", args: {} } };
+      prisma.capabilityInstall.findMany.mockResolvedValue([makeInstall(0)]);
+      const { state } = await checkRoutineWatch(deps, notes);
+      prisma.capabilityInstall.findMany.mockResolvedValue([{ ...install, id: "other" }, install]);
+      await expect(checkRoutineWatch(deps, { ...notes, watchState: state })).resolves.toMatchObject(
+        {
+          changed: false,
+          state: { installId: install.id },
+        },
+      );
     }
   });
 });
@@ -2274,7 +2474,13 @@ it("loads authorized connection context for discovery, creation validation and c
   });
   const deps = {
     prisma: {
-      space: { findFirst: vi.fn(async () => null) },
+      space: {
+        findFirst: vi.fn(async () => null),
+        findUniqueOrThrow: async () => ({
+          organization: { allowPersonalMcp: true, allowCustomApis: true },
+        }),
+      },
+      capabilityInstall: { findMany: async () => [] },
       spacePolicy: { findUnique: async () => policy },
       connection: {
         findMany: vi.fn(async () => [

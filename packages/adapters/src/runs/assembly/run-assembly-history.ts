@@ -1,9 +1,15 @@
 import type { SemanticMemoryResult } from "@rakazo/adapter-kit";
 import { isModelImageBlock } from "@rakazo/contracts";
-import { botMessageAllowsSilence, sliceWellFormed, userTurnMessageForRun } from "@rakazo/core";
+import {
+  botMessageAllowsSilence,
+  expandSkillReferencesInPrompt,
+  sliceWellFormed,
+  userTurnMessageForRun,
+} from "@rakazo/core";
 import {
   isPartialReplyClientNonce,
   loadCurrentRunImageMessages,
+  loadRunHistoryMessages,
   storedMessageBlocks,
 } from "@rakazo/db";
 import { loadAgentMemory } from "../../memory/memory-context.js";
@@ -47,8 +53,15 @@ function clipRoutineReplay(text: string): string {
 
 export async function readThreadHistory(hold: RunHold, parts: { records: RunRecords }) {
   const { deps, run } = hold;
-  const { bot, historyReach, messages, nonOwnerChatRun, replaysToolHistory, thread } =
-    parts.records;
+  const {
+    bot,
+    conversationRun,
+    historyReach,
+    messages,
+    nonOwnerChatRun,
+    replaysToolHistory,
+    thread,
+  } = parts.records;
   // Compaction can advance while the routine's history and thread records are loading.
   const cursor =
     run.trigger === "routine" && messages.length > 0
@@ -59,8 +72,47 @@ export async function readThreadHistory(hold: RunHold, parts: { records: RunReco
           })
         ).historyCompactedUpToSeq
       : null;
-  const readable = cursor == null ? messages : messages.filter((message) => message.seq > cursor);
+  const readable =
+    cursor == null ? [...messages] : messages.filter((message) => message.seq > cursor);
+  if (thread.sideChatOfMessageId && historyReach === "all" && !nonOwnerChatRun) {
+    const anchor = await deps.prisma.message.findUniqueOrThrow({
+      where: { id: thread.sideChatOfMessageId },
+      select: { threadId: true, seq: true },
+    });
+    const parent = await loadRunHistoryMessages(
+      deps.prisma,
+      { ...run, threadId: anchor.threadId },
+      40,
+      undefined,
+      undefined,
+      { throughSeq: anchor.seq, includeToolHistory: false },
+    );
+    // Keep inherited context before the side thread's own zero-based sequence.
+    for (const message of parent) {
+      if (
+        message.role === "system" ||
+        storedMessageBlocks(message).some(
+          (block) =>
+            block.kind === "app_connect" &&
+            block.requestedByUserId &&
+            block.requestedByUserId !== run.userId,
+        )
+      )
+        continue;
+      readable.push({ ...message, seq: message.seq - anchor.seq - 1 });
+    }
+  }
   const boundedReplay = historyReach === "recent";
+  const request = await teamChatRequest(deps.prisma, run, conversationRun, thread, messages);
+  // In a team-chat conversation every request gets a run of its own, so a run reads the
+  // conversation as it stood at its request, plus what that request's runs wrote. What came later
+  // is another run's to answer, even when this one resumes after a wait.
+  const laterTurn = (message: { seq: number; runId: string | null }) =>
+    request !== null &&
+    message.seq > request.seq &&
+    (message.runId === null || !request.runIds.includes(message.runId));
+  // A summary written past the request would bring those later turns back in.
+  const summaryReadable = request === null || (thread.historyCompactedUpToSeq ?? 0) <= request.seq;
   // Group threads and spaces several people share: who wrote each message, so the model can
   // tell the bots and the people apart. A personal space's direct chat stays plain turns.
   const people = await loadSpacePeople(
@@ -128,7 +180,7 @@ export async function readThreadHistory(hold: RunHold, parts: { records: RunReco
             | "assistant"
             | "system",
           ...(speaker ? { speaker } : {}),
-          waiting: m.steeringMessages.length > 0,
+          waiting: m.steeringMessages.length > 0 || laterTurn(m),
           content: boundedReplay ? clipRoutineReplay(content) : content,
           ...(segments
             ? { segments: partial ? [...segments, { text: PARTIAL_REPLY_NOTE }] : segments }
@@ -136,8 +188,8 @@ export async function readThreadHistory(hold: RunHold, parts: { records: RunReco
           ...(transcript ? { transcript } : {}),
         };
       }),
-      summary: thread.historyCompactionSummary,
-      historyCompactedUpToSeq: thread.historyCompactedUpToSeq,
+      summary: summaryReadable ? thread.historyCompactionSummary : null,
+      historyCompactedUpToSeq: summaryReadable ? thread.historyCompactedUpToSeq : null,
     },
     nonOwnerChatRun,
     run.sourceMessageId,
@@ -148,6 +200,12 @@ export async function readThreadHistory(hold: RunHold, parts: { records: RunReco
     summary: threadContext.summary,
     historyCompactedUpToSeq: threadContext.historyCompactedUpToSeq,
   });
+  // The side thread's summary only covers its own turns, never the inherited prefix.
+  if (thread.sideChatOfMessageId && compactedHistory.usedLocalSummary) {
+    compactedHistory.history.unshift(
+      ...threadContext.messages.filter((message) => message.seq < 0 && !message.waiting),
+    );
+  }
   if (boundedReplay) {
     const earlierIds = new Set(
       readable.filter((message) => message.earlierRoutineResult).map((message) => message.id),
@@ -170,6 +228,41 @@ export async function readThreadHistory(hold: RunHold, parts: { records: RunReco
 
 export type ThreadHistory = Awaited<ReturnType<typeof readThreadHistory>>;
 
+/**
+ * Where a request in a team-chat conversation's thread was asked, and the runs that answer it:
+ * this run, the run it continues for that request, and a helper whose result woke it. The
+ * position is the transcript copy of the chat message the request's run answers, which is written
+ * before routing and the run's own prompt, else that run's source message.
+ */
+async function teamChatRequest(
+  prisma: RunHold["deps"]["prisma"],
+  run: { id: string; delegatedFromRunId: string | null },
+  conversationRun: { id: string; sourceMessageId: string | null },
+  thread: { id: string; externalConversationId: string | null },
+  messages: ReadonlyArray<{ id: string; seq: number }>,
+): Promise<{ seq: number; runIds: string[] } | null> {
+  if (!thread.externalConversationId || !conversationRun.sourceMessageId) return null;
+  const runIds = [run.id, conversationRun.id, run.delegatedFromRunId].filter(
+    (id): id is string => id !== null,
+  );
+  const answered = await prisma.externalMessage.findUnique({
+    where: { runId: conversationRun.id },
+    select: { threadMessage: { select: { seq: true, threadId: true } } },
+  });
+  if (answered?.threadMessage?.threadId === thread.id)
+    return { seq: answered.threadMessage.seq, runIds };
+  const sourceMessageId = conversationRun.sourceMessageId;
+  const seq =
+    messages.find((message) => message.id === sourceMessageId)?.seq ??
+    (
+      await prisma.message.findUnique({
+        where: { id: sourceMessageId, threadId: thread.id },
+        select: { seq: true },
+      })
+    )?.seq;
+  return seq === undefined ? null : { seq, runIds };
+}
+
 export async function loadTurnContext(
   hold: RunHold,
   parts: { records: RunRecords; connected: ConnectedRun; thread: ThreadHistory },
@@ -182,6 +275,7 @@ export async function loadTurnContext(
     nonOwnerChatRun,
     ownerComputerRoutine,
     peerMessage,
+    routineInstructions,
     task,
     thread,
     ticketBoardEnabled,
@@ -189,6 +283,13 @@ export async function loadTurnContext(
   // Memory, the scratchpad and tickets hold text other runs and members wrote, which a routine
   // with its owner's computer never reads.
   const savedContextHidden = nonOwnerChatRun || ownerComputerRoutine;
+  // Expand only the saved instructions. A watch's event data cannot select skills.
+  const routinePrompt = task.routinePromptSnapshot
+    ? task.prompt
+    : routineInstructions !== undefined && !savedContextHidden
+      ? expandSkillReferencesInPrompt(routineInstructions, parts.records.agentSkills) +
+        task.prompt.slice(routineInstructions.length)
+      : undefined;
   const { context, discoveredPromise, memoryScope, semanticMemory } = parts.connected;
   const { compactedHistory, threadContext } = parts.thread;
   let history = compactedHistory.history.map(
@@ -289,7 +390,7 @@ export async function loadTurnContext(
       discoveredPromise,
       loadCurrentTurnImages(deps, turnBlocks, context),
       savedContextHidden
-        ? Promise.resolve({ documents: [], hasArchive: false })
+        ? Promise.resolve({ documents: [] })
         : loadAgentMemory(deps.memory, bot.id, context, {
             today: latestEndedDate(deps.now?.() ?? new Date()),
             memberUserId: parts.records.privateMemberUserId,
@@ -305,7 +406,7 @@ export async function loadTurnContext(
         ? Promise.resolve(undefined)
         : loadAgentTicketContext(deps, {
             spaceId: run.spaceId,
-            text: task.prompt,
+            text: routinePrompt ?? task.prompt,
           }),
       recallPromise,
     ]);
@@ -344,9 +445,10 @@ export async function loadTurnContext(
     discovered,
     currentTurnImages,
     memoryDocuments: memoryResult.documents,
-    memoryArchiveAvailable: memoryResult.hasArchive,
+    nativeMemoryEnabled: !savedContextHidden,
     scratchpadContext,
     ticketContext,
+    routinePrompt,
     semanticMemoryEnabled,
     recalledMemories,
   };

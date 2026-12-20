@@ -36,7 +36,9 @@ import {
   OPENAI_COMPATIBLE_CATALOG_MODEL_ID,
   openAiCompatibleCatalogProvider,
   prepareOpenAiCompatibleConnect,
+  probeOpenAiCompatibleModelDetails,
   probeOpenAiCompatibleModels,
+  readBoundedJson,
   registerOpenAiCompatibleCatalog,
   registerOpenAiCompatibleRuntime,
   verifyOpenAiCompatibleApiKey,
@@ -770,6 +772,122 @@ describe("openai-compatible provider", () => {
     expect(model?.api).toBe("openai-completions");
     expect(model?.maxTokens).toBe(8192);
     expect(model?.contextWindow).toBe(65536);
+  });
+
+  it("rejects short credential echoes without dropping names containing short keys", async () => {
+    const onLabel = vi.fn();
+    const details = await probeOpenAiCompatibleModelDetails(
+      {
+        baseUrl: "https://127.0.0.1:8000/v1",
+        apiKey: "1",
+        headers: {
+          "x-pin": "123456",
+          "x-flag": "on",
+          "x-auth": "Bearer abc",
+          "x-key": "Token secret",
+        },
+      },
+      async () =>
+        Response.json({
+          data: [
+            { id: "a", display_name: "123456", name: "Chat 3.1" },
+            { id: "b", name: "on" },
+            { id: "c", name: "1" },
+            { id: "d", name: "Chat 123456" },
+            { id: "e", name: "abc" },
+            { id: "f", name: "secret" },
+            { id: "g", display_name: "Bearer 1" },
+          ],
+        }),
+      undefined,
+      { ...OWNER, onLabel },
+    );
+    expect(details).toEqual({
+      a: { displayName: "Chat 3.1" },
+      b: {},
+      c: {},
+      d: {},
+      e: {},
+      f: {},
+      g: {},
+    });
+    expect(onLabel.mock.calls).toEqual([["a", "Chat 3.1"]]);
+  });
+
+  it("filters a header token without hiding versions that contain short flags", async () => {
+    const details = await probeOpenAiCompatibleModelDetails(
+      {
+        baseUrl: "https://127.0.0.1:8000/v1",
+        headers: {
+          "x-session": "Bearer fake-session-token",
+          "x-debug": "1",
+          "x-auth": "Bearer abc1",
+        },
+      },
+      async () =>
+        Response.json({
+          data: [
+            { id: "a", display_name: "Chat fake-session-token", name: "Chat 3.1" },
+            { id: "b", name: "fake-session-token" },
+            { id: "c", name: "Chat abc1" },
+          ],
+        }),
+      undefined,
+      OWNER,
+    );
+    expect(details).toEqual({ a: { displayName: "Chat 3.1" }, b: {}, c: {} });
+  });
+
+  it("drops echoed credentials before returning or storing server names", async () => {
+    const onLabel = vi.fn();
+    const details = await probeOpenAiCompatibleModelDetails(
+      {
+        baseUrl: "https://127.0.0.1:8000/v1",
+        apiKey: "fake-api-key",
+        headers: { "x-session": "fake-session-secret" },
+      },
+      async () =>
+        Response.json({
+          data: [
+            { id: "a", display_name: "Chat fake-api-key", max_tokens: 1024 },
+            { id: "b", name: "fake-session-secret" },
+            { id: "c", display_name: "fake-session-secret", name: "Local Chat" },
+          ],
+        }),
+      undefined,
+      { ...OWNER, onLabel },
+    );
+    expect(details).toEqual({ a: { maxTokens: 1024 }, b: {}, c: { displayName: "Local Chat" } });
+    expect(onLabel.mock.calls).toEqual([["c", "Local Chat"]]);
+  });
+
+  it("keeps limits when a repeated id adds a name", async () => {
+    const fetchImpl = async () =>
+      Response.json({
+        data: [
+          { id: "a", max_tokens: 1000 },
+          { id: "a", name: "Local Chat" },
+          { id: "b", max_input_tokens: 4096 },
+          { id: "b", name: "Small", max_tokens: 8192 },
+          { id: "c", max_tokens: 8192 },
+          { id: "c", max_input_tokens: 4096 },
+          { id: "c", max_input_tokens: 16384 },
+          { id: "unnamed" },
+        ],
+      });
+    await expect(
+      probeOpenAiCompatibleModelDetails(
+        { baseUrl: "http://127.0.0.1:8000/v1" },
+        fetchImpl,
+        undefined,
+        OWNER,
+      ),
+    ).resolves.toEqual({
+      a: { maxTokens: 1000, displayName: "Local Chat" },
+      b: { contextWindow: 4096, displayName: "Small" },
+      c: { contextWindow: 16384, maxTokens: 8192 },
+      unnamed: {},
+    });
   });
 
   it("probes /v1/models with mocked fetch", async () => {
@@ -2019,5 +2137,54 @@ describe("compatible gateway connection reuse", () => {
         expect(connections()).toBe(1);
       },
     );
+  });
+
+  it("releases the response body reader after completion, oversize body, and read error", async () => {
+    const encoder = new TextEncoder();
+
+    const okResponse = new Response(
+      new ReadableStream<Uint8Array>({
+        start(controller) {
+          controller.enqueue(encoder.encode('{"data":[{"id":"local-model"}]}'));
+          controller.close();
+        },
+      }),
+    );
+    await expect(readBoundedJson(okResponse)).resolves.toEqual({
+      data: [{ id: "local-model" }],
+    });
+    expect(okResponse.body?.locked).toBe(false);
+
+    const oversizeCancel = vi.fn();
+    const oversizeResponse = new Response(
+      new ReadableStream<Uint8Array>({
+        start(controller) {
+          controller.enqueue(new Uint8Array(2 * 1024 * 1024 + 1));
+        },
+        cancel: oversizeCancel,
+      }),
+    );
+    await expect(readBoundedJson(oversizeResponse)).rejects.toThrow(/too large/);
+    expect(oversizeCancel).toHaveBeenCalledOnce();
+    expect(oversizeResponse.body?.locked).toBe(false);
+
+    const errorResponse = new Response(
+      new ReadableStream<Uint8Array>({
+        pull() {
+          throw new Error("stream read failed");
+        },
+      }),
+    );
+    const body = errorResponse.body!;
+    const originalGetReader = body.getReader.bind(body);
+    let cancelSpy: ReturnType<typeof vi.spyOn> | undefined;
+    vi.spyOn(body, "getReader").mockImplementation(() => {
+      const reader = originalGetReader();
+      cancelSpy = vi.spyOn(reader, "cancel");
+      return reader;
+    });
+    await expect(readBoundedJson(errorResponse)).rejects.toThrow(/stream read failed/);
+    expect(cancelSpy).toHaveBeenCalledOnce();
+    expect(errorResponse.body?.locked).toBe(false);
   });
 });

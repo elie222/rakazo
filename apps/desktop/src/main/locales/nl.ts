@@ -48,6 +48,7 @@ export const NL_MESSAGES: Record<string, string> = {
   "Checking for Updates…": "Zoeken naar updates…",
   "Downloading Update…": "Update downloaden…",
   "Restart to Update…": "Herstart om bij te werken…",
+  "Installing Update…": "Update installeren…",
   "Downloading Rakazo {version}…": "Rakazo {version} downloaden…",
   "Rakazo {version} is ready to install.": "Rakazo {version} is klaar om te installeren.",
   Restart: "Herstart",
@@ -70,6 +71,28 @@ export const NL_MESSAGES: Record<string, string> = {
   "The update could not be completed. Try again later.":
     "De update kon niet worden voltooid. Probeer het later opnieuw.",
   "Could not reach the update server.": "De updateserver is niet bereikbaar.",
+  "your voice provider": "je spraakdienst",
+  "Allow {provider} to control apps when you start Live?":
+    "Mag {provider} apps bedienen wanneer je Livebediening start?",
+  "{provider} receives your commands as text and can read and control apps, including seeing images of their windows. Audio stays on this Mac unless you turn off local transcription. You can forget this approval in Live control settings.":
+    "{provider} ontvangt je opdrachten als tekst en kan de inhoud van apps lezen, de apps bedienen en afbeeldingen van hun vensters zien. Je audio blijft op deze Mac, tenzij je lokale transcriptie uitschakelt. Je kunt deze toestemming intrekken in de instellingen voor Livebediening.",
+  "{provider} receives your audio and can read and control apps you ask Live to open, including seeing images of their windows. You can forget this approval in Live control settings.":
+    "{provider} ontvangt je audio en kan de apps die je Livebediening laat openen bedienen, de inhoud ervan lezen en afbeeldingen van hun vensters zien. Je kunt deze toestemming intrekken in de instellingen voor Livebediening.",
+  "Live starts with {app} and can switch apps. {provider} receives your audio, window text and images of app windows. This applies to future Live sessions on this device. You can forget this approval in Live control settings.":
+    "Livebediening begint met {app} en kan tussen apps schakelen. {provider} ontvangt je audio, de tekst in de vensters en afbeeldingen van de appvensters. Dit geldt ook voor toekomstige sessies met Livebediening op dit apparaat. Je kunt deze toestemming intrekken in de instellingen voor Livebediening.",
+  "Allow hands-free Live on this device": "Handsfree livebediening toestaan op dit apparaat",
+  "Hands-free Live can switch apps, click and fill empty fields without asking. Nearby voices or misleading screens could trigger actions.":
+    "Met handsfree livebediening kan Rakazo zonder toestemming te vragen van app wisselen, klikken en lege velden invullen. Stemmen in de buurt of misleidende informatie op het scherm kunnen acties activeren.",
+  "Allow and start Live": "Toestaan en Livebediening starten",
+  "Let your voice provider read and control {app} while you talk?":
+    "Mag je spraakdienst tijdens het gesprek de inhoud van {app} lezen en de app bedienen?",
+  "It will receive your audio and window text, and may see images of the whole app window.":
+    "De dienst ontvangt je audio en de tekst in het venster en kan afbeeldingen van het hele appvenster zien.",
+  "Allow your voice provider to read and control apps you switch to during this session, starting with {app}?":
+    "Mag je spraakprovider tijdens deze sessie de apps waarnaar je overschakelt lezen en bedienen, te beginnen met {app}?",
+  "Live control": "Livebediening",
+  "Click the app you want to control by voice.": "Klik op de app die je met je stem wilt bedienen.",
+  "Start live control": "Livebediening starten",
   "Allow local computer access?": "Toegang tot de lokale computer toestaan?",
   "Allow bots to use this computer?": "Bots toestaan deze computer te gebruiken?",
   "Let a bot browse through this computer?": "Een bot toestaan om via deze computer te surfen?",
@@ -147,8 +170,6 @@ export const NL_MESSAGES: Record<string, string> = {
   "Could not reach that address.": "Dat adres is niet bereikbaar.",
   "A connection attempt is already running.": "Er loopt al een verbindingspoging.",
   "Could not open that server. {detail}": "Die server kon niet worden geopend. {detail}",
-  "Could not reconnect to the saved server. {detail}":
-    "Kon niet opnieuw verbinden met de bewaarde server. {detail}",
   "The server page did not become ready.": "De serverpagina werd niet gereed.",
   "Page failed to load.": "De pagina kon niet worden geladen.",
   "Renderer stopped ({reason}).": "De renderer is gestopt ({reason}).",
@@ -266,7 +287,44 @@ export const NL_MESSAGES: Record<string, string> = {
   "Allow {name} to show notifications?": "{name} toestaan meldingen te tonen?",
   "{name} was removed.": "{name} is verwijderd.",
   "Move to Trash": "Verplaats naar prullenmand",
+  "Share calendar names?": "Agendanamen delen?",
+  "Share reminder list names?": "Namen van herinneringenlijsten delen?",
+  "Read calendar events?": "Agenda-afspraken lezen?",
+  "Add calendar event?": "Agenda-afspraak toevoegen?",
+  Add: "Toevoegen",
+  "All day": "Hele dag",
+  "Repeats every {interval} day(s)": "Herhaalt elke {interval} dag(en)",
+  "Repeats every {interval} week(s)": "Herhaalt elke {interval} week/weken",
+  "{count} occurrences": "{count} keer",
+  "Read reminders?": "Herinneringen lezen?",
+  "Add reminder?": "Herinnering toevoegen?",
+  "Complete reminder?": "Herinnering voltooien?",
+  Complete: "Voltooien",
+  "Search notes?": "Notities doorzoeken?",
+  "Read note?": "Notitie lezen?",
+  "Add note?": "Notitie toevoegen?",
+  "Read your messages?": "Je berichten lezen?",
+  "All conversations": "Alle gesprekken",
+  "Send this message?": "Dit bericht versturen?",
+  Send: "Versturen",
+  "Search contacts?": "Contacten doorzoeken?",
+  "Search Mail?": "Zoeken in Mail?",
+  Inbox: "Postvak IN",
+  Sent: "Verzonden",
+  "Read email?": "E-mail lezen?",
+  "To: {addresses}": "Aan: {addresses}",
+  "Cc: {addresses}": "Cc: {addresses}",
+  "Create email draft?": "E-mailconcept maken?",
+  Create: "Maken",
+  "Share your location?": "Je locatie delen?",
+  Share: "Delen",
   "Can't read this part of the screen.": "Dit deel van het scherm kan niet worden gelezen.",
+  "Click something to ask about it, or drag to select an area.":
+    "Klik op iets om er een vraag over te stellen of sleep om een gebied te selecteren.",
+  "Drag the app into the list and turn it on.": "Sleep de app naar de lijst en schakel deze in.",
+  "Return to Rakazo": "Terug naar Rakazo",
+  "Point and Ask works in other apps. Move Rakazo out of the way.":
+    "‘Aanwijzen en vragen’ werkt in andere apps. Schuif het Rakazo-venster opzij.",
   "Can't tell which window is on top here.": "Hier is niet te zien welk venster bovenaan ligt.",
   "Password fields can't be picked.": "Wachtwoordvelden kunnen niet worden gekozen.",
   "Picking isn't available on this desktop. Press Enter to ask without picking.":
@@ -285,4 +343,8 @@ export const NL_MESSAGES: Record<string, string> = {
     "Sta Rakazo toe in Systeeminstellingen > Privacy en beveiliging > Toegankelijkheid om te kiezen.",
   "Turn on accessibility support to pick.":
     "Zet ondersteuning voor toegankelijkheid aan om te kiezen.",
+  "Can’t reach Rakazo Cloud": "Kan Rakazo Cloud niet bereiken",
+  "Can’t reach {host}": "Kan {host} niet bereiken",
+  "Reconnecting…": "Opnieuw verbinden…",
+  "Switch server": "Server wisselen",
 };

@@ -34,7 +34,10 @@ export async function replayExistingSend(
   deps: { prisma: PrismaClient; events: ThreadEvents; jobs: JobPublisher },
   threadId: string,
   clientNonce: string | undefined,
-  releaseTakeover?: (runId: string) => Promise<void>,
+  {
+    releaseTakeover,
+    preserveTakeover,
+  }: { releaseTakeover?: (runId: string) => Promise<void>; preserveTakeover: boolean },
 ) {
   if (!clientNonce) return null;
   const message = await findSendReceipt(deps.prisma, threadId, clientNonce);
@@ -66,14 +69,18 @@ export async function replayExistingSend(
     : message.sourceRuns.length
       ? message.sourceRuns
       : [linkedRun!];
-  const pendingSteering = releaseTakeover
-    ? await deps.prisma.steeringMessage.findFirst({
-        where: { messageId: message.id, claimedAt: null },
-        select: { runId: true },
-      })
-    : null;
+  const pendingSteering =
+    !preserveTakeover && releaseTakeover
+      ? await deps.prisma.steeringMessage.findFirst({
+          where: { messageId: message.id, claimedAt: null },
+          select: { runId: true },
+        })
+      : null;
   if (releaseTakeover && pendingSteering?.runId) await releaseTakeover(pendingSteering.runId);
-  await enqueueRunsNeedingContinue(deps.jobs, runs);
+  await enqueueRunsNeedingContinue(
+    deps.jobs,
+    preserveTakeover ? runs.filter((run) => run.status !== "waiting_takeover") : runs,
+  );
   const latestEvent = await deps.prisma.event.findFirst({
     where: { threadId },
     orderBy: { seq: "desc" },

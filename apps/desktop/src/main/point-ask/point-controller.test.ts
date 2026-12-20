@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { PointBackend } from "./point-backend.js";
 import type { PointHost } from "./point-controller.js";
-import { createPointController } from "./point-controller.js";
+import { createPointController, liveWindowTarget } from "./point-controller.js";
 import type { OverlayFrame } from "./point-overlays.js";
 import type { RawHit } from "./point-target.js";
 
@@ -34,7 +34,7 @@ const cell = (x: number): RawHit => ({
 const bots = (count: number) =>
   Array.from({ length: count }, (_, index) => ({ id: `bot-${index}`, name: `Bot ${index}` }));
 
-function setup(options: { enabled?: boolean; wayland?: boolean } = {}) {
+function setup(options: { enabled?: boolean; wayland?: boolean; mac?: boolean } = {}) {
   let enabled = options.enabled ?? true;
   let panel: Panel | null = null;
   const opened: Panel[] = [];
@@ -64,6 +64,8 @@ function setup(options: { enabled?: boolean; wayland?: boolean } = {}) {
     return win;
   }
   const backend = {
+    switchApp: vi.fn(async () => ({ pid: 4123, appId: "example.notes", name: "Notes" })),
+    highlight: vi.fn(async () => ({ x: 450, y: 110, width: 50, height: 18 })),
     hit: vi.fn(async (at: { x: number }) => cell(Math.floor(at.x / 100) * 100)),
     windowsIn: vi.fn(async () => [{ ...cell(0).window!, title: "Budget" }]),
     remember: vi.fn(async () => {}),
@@ -81,8 +83,10 @@ function setup(options: { enabled?: boolean; wayland?: boolean } = {}) {
     render: (frame: (on: typeof display) => OverlayFrame) => void frames.push(frame(display)),
     hide: () => restore,
   };
+  const confirmLive = vi.fn<PointHost["confirmLive"]>(async () => true);
   const host: PointHost = {
-    platform: "win32",
+    confirmLive,
+    platform: options.mac ? "darwin" : "win32",
     wayland: options.wayland ?? false,
     ownPids: new Set([1]),
     permissions: {
@@ -129,6 +133,8 @@ function setup(options: { enabled?: boolean; wayland?: boolean } = {}) {
   }
   return {
     point,
+    confirmLive,
+    permissions: host.permissions,
     backend,
     overlays,
     opened,
@@ -148,6 +154,192 @@ beforeEach(() => void vi.useFakeTimers());
 afterEach(() => void vi.useRealTimers());
 
 describe("Point and Ask controller", () => {
+  it("keeps the first-use hint through hover and clears it on selection", async () => {
+    const { point, frames, pick } = setup();
+    await point.activate(true);
+    await flush();
+    expect(frames.at(-1)?.hover?.kind).toBe("target");
+    expect(frames.at(-1)?.notice).toBeTruthy();
+    await pick(150);
+    expect(frames.at(-1)?.notice).toBeNull();
+    point.invalidate();
+    await point.activate();
+    await flush();
+    expect(frames.at(-1)?.notice).toBeNull();
+  });
+
+  it("leaves the Mac permission prompt clickable before opening any picker", async () => {
+    const { point, permissions, overlays, backend } = setup({ mac: true });
+    permissions.isTrustedAccessibilityClient = vi.fn(() => false);
+    await point.activate();
+    expect(permissions.isTrustedAccessibilityClient).toHaveBeenCalledWith(true);
+    expect(overlays.open).not.toHaveBeenCalled();
+    expect(backend.hit).not.toHaveBeenCalled();
+    expect(point.phase).toBeNull();
+  });
+
+  it("launches Live at the top of the display without copying the field under the pointer", async () => {
+    const { point, opened, confirmLive, frames, overlays, backend } = setup({ mac: true });
+    Object.assign(backend, { focusedApp: async () => cell(100) });
+    backend.hit.mockResolvedValue({ status: "ambiguous" });
+    point.setBots([], null, "me");
+    await point.activate(false, "pointer");
+    await flush();
+    const state = point.state()!;
+    expect(overlays.open).toHaveBeenCalledWith([display], null, true);
+    expect(state).toMatchObject({ phase: "composing", startLive: true });
+    expect(state.sources[0]?.source).toMatchObject({ app: "Sheets", text: "Sheets" });
+    expect(frames.at(-1)?.picks).toEqual([]);
+    expect(confirmLive).not.toHaveBeenCalled();
+    const grant = await point.shareWindow(state.session, true);
+    expect(confirmLive).toHaveBeenCalledWith("Sheets", true, "me", undefined);
+    const win = opened.at(-1)!;
+    point.layout(184);
+    expect(win.bounds.x + win.bounds.width / 2).toBe(800);
+    expect(win.bounds.y).toBeLessThan(30);
+    point.invalidate();
+    expect(liveWindowTarget(grant!)).toBeUndefined();
+  });
+
+  it("binds hands-free mode to the approved desktop grant only", async () => {
+    const { point, confirmLive } = setup({ mac: true });
+    point.setBots([], null, "me");
+    await point.activate(false, "pointer");
+    await flush();
+    confirmLive.mockResolvedValueOnce("handsFree");
+    const session = point.state()!.session;
+    const grant = (await point.shareWindow(session, true))!;
+    const target = liveWindowTarget(grant)!;
+    const signal = new AbortController().signal;
+    expect(await target.session?.(signal)).toMatchObject({ handsFree: true });
+    const renewed = (await point.shareWindow(session, true))!;
+    expect(await target.session?.(signal)).toBeUndefined();
+    expect(await liveWindowTarget(renewed)?.session?.(signal)).not.toHaveProperty("handsFree");
+    point.close("closed");
+  });
+
+  it("runs without bots and retires the old process when changing apps", async () => {
+    const { point, backend } = setup({ mac: true });
+    point.setBots([], null, "me");
+    await point.activate(false, "pointer");
+    await flush();
+    const state = point.state()!;
+    expect(state.botId).toBeNull();
+    expect(state.sources).toHaveLength(1);
+    const grant = (await point.shareWindow(state.session, true))!;
+    const original = liveWindowTarget(grant)!;
+    const previous = original.signal;
+    const signal = new AbortController().signal;
+    expect(await original.session?.(signal, "Notes")).toEqual({
+      app: "example.notes",
+      name: "Notes",
+    });
+    expect(previous.aborted).toBe(true);
+    const next = liveWindowTarget(grant)!;
+    expect(next.pid).toBe(4123);
+    await point.highlight(state.session, "New", "8");
+    expect(backend.highlight).toHaveBeenCalledWith(4123, "New", expect.any(AbortSignal), "8");
+    point.close("locked");
+    expect(next.signal.aborted).toBe(true);
+    expect(await next.session?.(signal, "Sheets")).toBeUndefined();
+    expect(backend.switchApp).toHaveBeenCalledOnce();
+  });
+
+  it.each(["own", "none"] as const)(
+    "starts Live without sharing a window on %s",
+    async (status) => {
+      const { point, backend, frames } = setup({ mac: true });
+      point.setBots([], null, "me");
+      Object.assign(backend, { focusedApp: async () => ({ status }) });
+      await point.activate(false, "pointer");
+      const state = point.state()!;
+      expect(state).toMatchObject({ phase: "composing", startLive: true, sources: [] });
+      const grant = await point.shareWindow(state.session, true);
+      const target = liveWindowTarget(grant!)!;
+      expect(target.appId).toBe("");
+      const signal = new AbortController().signal;
+      await target.session?.(signal, "Notes");
+      expect(target).toMatchObject({ pid: 4123, appId: "example.notes" });
+      await point.highlight(state.session, "New", "8");
+      expect(frames.at(-1)?.picks).toMatchObject([{ app: "Notes", label: "New" }]);
+      point.close("closed");
+      expect(target.signal.aborted).toBe(true);
+    },
+  );
+
+  it("dismisses a blocked Live shortcut without requiring another click", async () => {
+    const { point, backend, pick, confirmLive } = setup({ mac: true });
+    point.setBots(bots(1), null, "me");
+    backend.hit.mockResolvedValueOnce({
+      ...cell(100),
+      chain: [{ role: "AXTextField", protected: true }],
+    });
+    await point.activate(false, "pointer");
+    await flush();
+    expect(point.phase).toBe("picking");
+    expect(confirmLive).not.toHaveBeenCalled();
+    await vi.advanceTimersByTimeAsync(2500);
+    expect(point.phase).toBeNull();
+    await point.activate(false, "pointer");
+    expect(point.state()).toMatchObject({ phase: "composing", startLive: true });
+    point.invalidate();
+    await point.activate();
+    await pick(210);
+    expect(point.state()?.startLive).toBeUndefined();
+  });
+
+  it("ties image access to the panel session and selected process", async () => {
+    const { point, ask, confirmLive } = setup({ mac: true });
+    const { session } = await ask(150);
+    expect(await point.shareWindow(session - 1, true)).toBeUndefined();
+    expect(confirmLive).not.toHaveBeenCalled();
+    confirmLive.mockResolvedValueOnce(false);
+    expect(await point.shareWindow(session, true)).toBeUndefined();
+    const pending = point.shareWindow(session, true);
+    await point.shareWindow(session, false);
+    expect(await pending).toBeUndefined();
+    const grant = (await point.shareWindow(session, true))!;
+    const signal = liveWindowTarget(grant)?.signal;
+    expect(signal?.aborted).toBe(false);
+    expect(liveWindowTarget(grant)).toMatchObject({ pid: 4242, appId: "sheets" });
+    expect(liveWindowTarget(grant)?.session).toBeUndefined();
+    expect(point.liveApp()).toBe("sheets");
+    expect(point.liveAlternate()).toBeUndefined();
+    expect(liveWindowTarget("wrong")).toBeUndefined();
+    point.invalidate();
+    expect(signal?.aborted).toBe(true);
+  });
+
+  it("guides within a Windows window whose title exceeds 512 characters", async () => {
+    const { point, backend, ask, frames } = setup();
+    const { session } = await ask(150);
+    await point.shareWindow(session, true);
+    const title = "A".repeat(1024);
+    await point.highlight(session, "File", title);
+    expect(backend.highlight).toHaveBeenCalledWith(4242, "File", expect.any(AbortSignal), title);
+    expect(frames.at(-1)?.picks[0]?.label).toBe("File");
+    await point.shareWindow(session, false);
+  });
+
+  it("guides within the selected process without changing the source or applying stale requests", async () => {
+    const { point, backend, ask, frames } = setup({ mac: true });
+    const state = await ask(150);
+    await point.highlight(state.session, "File", "8");
+    await point.shareWindow(state.session, true);
+    await point.highlight(state.session - 1, "File", "8");
+    expect(backend.highlight).not.toHaveBeenCalled();
+    await point.highlight(state.session, "File", "8");
+    expect(backend.highlight).toHaveBeenCalledWith(4242, "File", expect.any(AbortSignal), "8");
+    expect(frames.at(-1)?.picks[0]).toMatchObject({ label: "File", rect: { x: 450 } });
+    expect(point.state()).toEqual(state);
+    await point.shareWindow(state.session, false);
+    await point.highlight(state.session, "File", "8");
+    expect(backend.highlight).toHaveBeenCalledTimes(1);
+    expect(frames.at(-1)?.picks[0]?.rect.x).toBe(100);
+    await vi.advanceTimersByTimeAsync(3000);
+    expect(frames.at(-1)?.picks[0]?.rect.x).toBe(100);
+  });
+
   it("highlights what is under the pointer, then hands a click to the composer", async () => {
     const { point, frames, pick, opened } = setup();
     await point.activate();
@@ -179,6 +371,39 @@ describe("Point and Ask controller", () => {
     expect(opened[0]!.bounds.y).toBeGreaterThan(84);
     point.sent(point.state()!.session);
     expect(frames.at(-1)).toMatchObject({ picks: [], cursor: { x: 320, y: 110 }, held: true });
+  });
+
+  it("dismisses the no-bot notice on blur without taking focus back", async () => {
+    const { point, pick, opened, backend } = setup();
+    await point.activate();
+    point.setBots([], null, "me");
+    await pick(320);
+    expect(point.phase).toBe("composing");
+    point.panelBlurred(opened[0]!);
+    expect(point.phase).toBeNull();
+    expect(backend.restore).not.toHaveBeenCalled();
+  });
+
+  it("refuses a Rakazo window over a previous target", async () => {
+    const { point, pick, frames, backend } = setup({ mac: true });
+    await point.activate();
+    await flush();
+    expect(frames.at(-1)?.hover?.kind).toBe("target");
+    backend.hit.mockResolvedValue({ status: "own" });
+    await pick(150);
+    expect(frames.at(-1)?.hover?.kind).toBe("refused");
+    expect(point.phase).toBe("picking");
+    expect(point.state()?.sources).toEqual([]);
+  });
+
+  it("clears stale screen markings on app switch without losing the selection", async () => {
+    const { point, ask, frames, opened } = setup();
+    await ask(320);
+    const before = point.state();
+    expect(frames.at(-1)?.picks).toHaveLength(1);
+    point.panelBlurred(opened[0]!);
+    expect(frames.at(-1)).toMatchObject({ picks: [], cursor: null, hover: null });
+    expect(point.state()).toEqual(before);
   });
 
   it("on Wayland, keeps the pick marked while composing and clears the screen once sent", async () => {

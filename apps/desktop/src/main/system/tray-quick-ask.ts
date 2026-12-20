@@ -61,6 +61,8 @@ export function registerDesktopTrayQuickAsk(
     systemRelease?: string;
     pointAsk?: {
       activate: () => void;
+      startLive?: () => void;
+      liveShortcut: () => boolean;
       accelerator: () => string | undefined;
       inTray: () => boolean;
       onChange: (refresh: () => void) => void;
@@ -103,8 +105,7 @@ export function registerDesktopTrayQuickAsk(
   function sendSettingsWhenLoaded(win: BrowserWindow) {
     const contents = win.webContents;
     if (openingSettings.has(contents)) return;
-    const send = () => {
-      openingSettings.delete(contents);
+    const deliver = () => {
       if (win === desktop.mainWindow && !contents.isDestroyed() && settingsAvailable())
         contents.send("desktop.settings.open");
     };
@@ -112,9 +113,32 @@ export function registerDesktopTrayQuickAsk(
     // The preload buffers settings until the Shell subscribes, but must exist before sending.
     if (contents.isLoadingMainFrame()) {
       openingSettings.add(contents);
-      contents.once("did-finish-load", send);
+      const cleanup = () => {
+        openingSettings.delete(contents);
+        contents.removeListener("did-finish-load", onLoad);
+        contents.removeListener("did-fail-load", onFail);
+        contents.removeListener("render-process-gone", cleanup);
+        contents.removeListener("destroyed", cleanup);
+      };
+      const onFail = (
+        _event: Electron.Event,
+        _errorCode: number,
+        _errorDescription: string,
+        _validatedURL: string,
+        isMainFrame: boolean,
+      ) => {
+        if (isMainFrame) cleanup();
+      };
+      const onLoad = () => {
+        cleanup();
+        deliver();
+      };
+      contents.once("did-finish-load", onLoad);
+      contents.on("did-fail-load", onFail);
+      contents.once("render-process-gone", cleanup);
+      contents.once("destroyed", cleanup);
     } else {
-      send();
+      deliver();
     }
   }
 
@@ -146,10 +170,20 @@ export function registerDesktopTrayQuickAsk(
         ? [
             {
               label: t("Point and Ask"),
-              accelerator: pointAsk.accelerator(),
+              accelerator: pointAsk.liveShortcut() ? undefined : pointAsk.accelerator(),
               registerAccelerator: false,
               click: () => pointAsk.activate(),
             },
+            ...(pointAsk.startLive
+              ? [
+                  {
+                    label: t("Live control"),
+                    accelerator: pointAsk.liveShortcut() ? pointAsk.accelerator() : undefined,
+                    registerAccelerator: false,
+                    click: pointAsk.startLive,
+                  },
+                ]
+              : []),
           ]
         : []),
       { label: t("Open Rakazo"), click: () => reveal(false) },

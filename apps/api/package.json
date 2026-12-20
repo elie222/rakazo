@@ -23,9 +23,9 @@
     "wrap-env": "tsx src/cli/wrap-env.ts"
   },
   "dependencies": {
-    "@hono/node-server": "2.1.11",
+    "@hono/node-server": "2.1.13",
     "@modelcontextprotocol/sdk": "1.32.2",
-    "@orpc/server": "1.16.2",
+    "@orpc/server": "1.17.4",
     "@rakazo/adapter-kit": "workspace:*",
     "@rakazo/adapters": "workspace:*",
     "@rakazo/auth": "workspace:*",
@@ -37,14 +37,14 @@
     "@rakazo/page-kit": "workspace:*",
     "@rakazo/ui-tokens": "workspace:*",
     "fflate": "0.8.3",
-    "hono": "4.13.24",
+    "hono": "4.13.27",
     "mermaid": "11.17.2",
-    "sharp": "0.35.5",
-    "tsx": "4.23.15",
+    "sharp": "0.35.6",
+    "tsx": "4.23.16",
     "zod": "4.6.7"
   },
   "devDependencies": {
     "typescript": "7.0.2",
-    "vitest": "5.1.0"
+    "vitest": "5.1.2"
   }
 }

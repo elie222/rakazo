@@ -677,3 +677,61 @@ it("announces the first reply in a thread that opened empty", () => {
   render(baseProps([{ ...textMessage("m1", "bot", "Hello there"), botId: "bot" }]));
   expect(liveRegion()).toBe("Atlas: Hello there");
 });
+
+it("reads forward from a search hit without following the live tail until requested", () => {
+  const messages = history();
+  const onLoadNewer = vi.fn(async () => {});
+  const onShowLatest = vi.fn();
+  render({ ...baseProps(messages), onLoadNewer, onShowLatest });
+  const { transcript, size, scrollTo } = measuredTranscript({});
+  size.content = 2_000;
+  act(() => {
+    transcript.dispatchEvent(new Event("scroll"));
+  });
+  expect(onLoadNewer).not.toHaveBeenCalled();
+  transcript.scrollTop = 1_500;
+  act(() => {
+    transcript.dispatchEvent(new Event("scroll"));
+  });
+  expect(onLoadNewer).toHaveBeenCalledOnce();
+  scrollTo.mockClear();
+  size.content = 3_000;
+  render({
+    ...baseProps([...messages, textMessage("later", "bot", "More options")]),
+    onShowLatest,
+  });
+  expect(scrollTo).not.toHaveBeenCalled();
+  const latest = container.querySelector<HTMLButtonElement>('[aria-label="Jump to latest"]');
+  expect(latest?.tabIndex).toBe(0);
+  act(() => latest?.click());
+  expect(onShowLatest).toHaveBeenCalledOnce();
+  expect(scrollTo).toHaveBeenCalledWith(expect.objectContaining({ top: 3_000 }));
+});
+
+it("follows an attachment send past existing replies when leaving older history", () => {
+  const older = [textMessage("hit", "bot", "Search result")];
+  const latest = history();
+  const onShowLatest = () => [...older, ...latest];
+  render({ ...baseProps(older), onShowLatest });
+  const { size, scrollTo } = measuredTranscript({ m2: 0 });
+  render({ ...baseProps(older), onShowLatest, followRequest: 1 });
+  size.content = 2_000;
+  render({ ...baseProps(latest), followRequest: 1 });
+  expect(scrollTo).toHaveBeenLastCalledWith({ top: 2_000, behavior: "auto" });
+});
+
+it("centers a linked call message when the lazy transcript first mounts", async () => {
+  const messages = history().map((message) => ({ ...message, callId: "call-1" }));
+  const props = { ...baseProps(messages), scrollRequest: { messageId: "m2", nonce: 1 } };
+  vi.stubGlobal("CSS", { ...globalThis.CSS, escape: (id: string) => id });
+  HTMLElement.prototype.animate = vi.fn();
+  await act(async () => {
+    flushSync(() => root.render(<Transcript {...props} />));
+    expect(container.querySelector('[data-message-id="m2"]')).toBeNull();
+    await import("../../../components/call/VoiceChatCard");
+  });
+  const row = container.querySelector('[data-message-id="m2"]');
+  expect(row).not.toBeNull();
+  expect(vi.mocked(HTMLElement.prototype.scrollIntoView).mock.contexts).toEqual([row]);
+  expect(props.onScrollRequestHandled).toHaveBeenCalledTimes(1);
+});
