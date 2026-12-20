@@ -597,6 +597,33 @@ describe("dev sandbox service, templates, billing and cleanup", () => {
     );
   });
 
+  it.each([true, false])(
+    "meters an overlapping command past the idle cutoff (live claim: %s)",
+    async (live) => {
+      const harness = createInMemoryHarness();
+      const deps = {
+        prisma: harness.prisma,
+        sandbox: new FakeSandboxProvider(),
+        jobs: harness.jobs,
+      };
+      const scope = { spaceId: "space-1", botId: "bot-a", userId: "user-1" };
+      const { sandboxId } = await createDevSandboxForBot(deps, scope, {}, adapterContext());
+      const row = harness.sandboxes.get(sandboxId)!;
+      const started = new Date(Date.now() - (DEV_SANDBOX_IDLE_TTL_SECONDS + 60) * 1000);
+      row.runningSince = started;
+      row.lastUsedAt = started;
+      row.activeOperations = 1;
+      row.busyUntil = new Date(Date.now() + (live ? 60_000 : -60_000));
+
+      await execInDevSandbox(deps, scope, { sandboxId, command: "pwd" }, adapterContext());
+      expect(harness.runs).toHaveLength(live ? 1 : 2);
+      expect(harness.runs[0]?.endedAt).toEqual(
+        live ? null : new Date(started.getTime() + DEV_SANDBOX_IDLE_TTL_SECONDS * 1000),
+      );
+      expect(row.activeOperations).toBe(live ? 1 : 0);
+    },
+  );
+
   it("defers expiry cleanup while an operation is active and deletes once idle past expiresAt", async () => {
     const harness = createInMemoryHarness();
     const sandbox = new FakeSandboxProvider();
