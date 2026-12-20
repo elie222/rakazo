@@ -31,6 +31,7 @@ import {
   reuseCheckpoint,
   sealedHome,
 } from "./home-object.js";
+import { sweepHomeObjects } from "./home-object-sweep.js";
 import type { AgentHomeRecords, MountedHomeCheckpoint, StoredHome } from "./home-records.js";
 import { RemoteDiskAgentHomeStore } from "./home-remote-disk.js";
 import type { HomeVersion } from "./home-versions.js";
@@ -65,8 +66,6 @@ type FileEdit = { filePath: string; content: string };
 export const IDLE_CACHE_MS = 60 * 60_000;
 /** An export in progress marks its copy as used this often. */
 const READER_HEARTBEAT_MS = 5 * 60_000;
-/** Revisions left by a crashed save are removed once they are clearly not in progress. */
-const STALE_REVISION_MS = 24 * 60 * 60_000;
 /** Folder removal starts over this many times when another process saves the home meanwhile. */
 const REMOVE_FOLDERS_ATTEMPTS = 3;
 
@@ -919,35 +918,7 @@ export class ObjectAgentHomeStore extends LocalAgentHomeStore {
    * none of the stored homes.
    */
   async sweep(now = Date.now(), signal?: AbortSignal): Promise<number> {
-    signal?.throwIfAborted();
-    const found = new Map<string, Array<{ key: string; revision: string; lastModified: Date }>>();
-    for await (const object of this.storage.list(HOMES_PREFIX, signal)) {
-      signal?.throwIfAborted();
-      const [storageId, revision, extra] = object.key.slice(HOMES_PREFIX.length).split("/");
-      if (!storageId || !revision || extra !== undefined) continue;
-      found.set(storageId, [...(found.get(storageId) ?? []), { ...object, revision }]);
-    }
-    signal?.throwIfAborted();
-    const kept = await this.records.revisions([...found.keys()]);
-    // A database that knows none of the stored homes is more likely the wrong database (or
-    // one this process cannot read) than one whose every home was deleted.
-    if (found.size > 0 && kept.size === 0) {
-      getLogger().warn("home.storage.sweep_skipped", { "home.objects.unknown": found.size });
-      return 0;
-    }
-    const doomed = [...found].flatMap(([storageId, objects]) =>
-      objects
-        .filter(
-          (object) =>
-            !kept.has(storageId) ||
-            (!kept.get(storageId)?.has(object.revision) &&
-              now - object.lastModified.getTime() > STALE_REVISION_MS),
-        )
-        .map((object) => object.key),
-    );
-    signal?.throwIfAborted();
-    await this.storage.delete(doomed, signal);
-    return doomed.length;
+    return sweepHomeObjects(this.storage, this.records, now, signal);
   }
 
   /**
