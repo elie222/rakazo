@@ -4293,6 +4293,23 @@ describe("MCP connector tool list cache", () => {
     },
   );
 
+  it("reports the HTTP status when a rejected tools/list looks like a successful result", async () => {
+    const { connector, server, state } = credentialedConnector();
+    state.sessionNotFound = 1;
+    state.sessionNotFoundResponse = {
+      status: 400,
+      body: JSON.stringify({ jsonrpc: "2.0", id: 1, result: { tools: [] } }),
+    };
+    try {
+      expect(await connector.probe(server as never, context)).toMatchObject({
+        status: "error",
+        message: expect.stringContaining("HTTP 400"),
+      });
+    } finally {
+      await connector.close();
+    }
+  });
+
   it("persists a probe failure observed before shutdown begins", async () => {
     const { connector, server, state, health } = credentialedConnector();
     await connector.discoverTools(context);
