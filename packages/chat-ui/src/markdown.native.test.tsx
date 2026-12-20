@@ -573,6 +573,16 @@ describe("native markdown block direction", () => {
     expect(rendered("## API شرح الإعدادات")).toBe("## \u200FAPI شرح الإعدادات");
   });
 
+  it("counts visible link labels and inline code when choosing the majority script", () => {
+    const href = "https://example.com/x?tracking=abcdefghijklmnopqrstuvwxyz";
+    const bare = `API: هذه صفحة التعليمات الخاصة بالفريق بالكامل ${href}`;
+    expect(rendered(bare)).toBe(`\u200F${bare}`);
+    const authored = `API: [شرح مفصل](${href})`;
+    expect(rendered(authored)).toBe(`\u200F${authored}`);
+    const code = "API: شرح الإعدادات `longEnglishIdentifier`";
+    expect(rendered(code)).toBe(code);
+  });
+
   it("lets a block's words, not its opening inline code, decide its direction", () => {
     const markdown = [
       "English intro.",
