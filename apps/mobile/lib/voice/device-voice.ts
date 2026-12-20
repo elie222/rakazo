@@ -37,7 +37,7 @@ export async function loadDeviceVoiceEnabled(): Promise<boolean> {
   try {
     ready = (await rpc("voice/status", { scope: "account" })).ready;
   } catch {
-    return true;
+    return choices !== seen ? loadDeviceVoiceEnabled() : true;
   }
   if (choices !== seen) return loadDeviceVoiceEnabled();
   await bestEffort("migrate legacy device voice preference", write(ready ? "1" : "0"));
