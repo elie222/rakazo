@@ -376,8 +376,16 @@ function replayOrder(history: HistoryEntry[]) {
     if (source === undefined || after === undefined || source >= after || after >= index) continue;
     const message = prior[source]!;
     if (message.role !== "user" || message.speaker) continue;
-    // Never move past a different person's input, a system note or an unsaved reply.
-    if (!prior.slice(source + 1, after + 1).every((m) => records.get(m))) continue;
+    // Only cross saved replies and the updates belonging to each one.
+    let boundary = after;
+    while (boundary > source && records.get(prior[boundary]!)) {
+      const owner = prior[boundary]!.turn;
+      boundary--;
+      if (owner?.kind === "reply") {
+        while (boundary > source && isTurnInterim(prior[boundary]!, owner.runId)) boundary--;
+      }
+    }
+    if (boundary !== source) continue;
     prior.splice(source, 1);
     prior.splice(after, 0, message);
     for (let i = source; i <= after; i++) positions.set(prior[i]!.id, i);

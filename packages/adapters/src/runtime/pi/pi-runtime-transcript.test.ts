@@ -96,7 +96,8 @@ async function conversation(
     steps: Step[];
     delay?: number;
     instructions?: string;
-    queued?: boolean;
+    queuedBefore?: number;
+    update?: "progress" | "approval";
   }>,
   resultSize = 1,
   cacheCapabilities?: AgentRunRequest["model"]["cacheCapabilities"],
@@ -108,9 +109,14 @@ async function conversation(
   const bodies: Body[][] = [];
   const diagnostics: TurnDiagnostic[] = [];
   const history: AgentRunRequest["history"] = [];
-  for (const [turn, { ask, steps, delay, instructions, queued }] of turns.entries()) {
+  for (const [turn, { ask, steps, delay, instructions, queuedBefore, update }] of turns.entries()) {
     if (delay) vi.advanceTimersByTime(delay);
-    history.splice(queued ? -1 : history.length, 0, {
+    const position =
+      queuedBefore === undefined
+        ? history.length
+        : history.findIndex((m) => m.turn?.runId === `run-${queuedBefore}`);
+    expect(position).toBeGreaterThanOrEqual(0);
+    history.splice(position, 0, {
       id: `ask-${turn}`,
       role: "user",
       content: ask,
@@ -185,7 +191,15 @@ async function conversation(
     }
     expect(sent).toHaveLength(steps.length);
     bodies.push(sent);
+    if (update)
+      history.push({
+        id: `update-${turn}`,
+        role: "assistant",
+        content: `Update ${turn}`,
+        turn: { kind: update, runId: `run-${turn}` },
+      });
     history.push({
+      turn: { kind: "reply", runId: `run-${turn}` },
       id: `reply-${turn}`,
       role: "assistant",
       content: String(steps.at(-1)),
@@ -242,28 +256,41 @@ describe("Pi turn transcript", () => {
     }
   });
 
-  it("replays queued prompts after the replies already seen by the model", async () => {
-    const { bodies, diagnostics } = await conversation([
-      { ask: "Save a.", steps: [[{ id: "toolu_a", file: "a" }], "Saved a."] },
-      { ask: "What changed?", queued: true, steps: ["One note."] },
-      { ask: "Save b.", queued: true, steps: [[{ id: "toolu_b", file: "b" }], "Saved b."] },
-      { ask: "Anything left?", steps: ["No."] },
-    ]);
-    for (const i of [2, 3]) {
-      const last = bodies[i - 1]!.at(-1)!.messages;
-      expect(content(bodies[i]![0]!.messages.slice(0, last.length))).toEqual(content(last));
-      expect(diagnostics[i - 1]?.reason).toMatch(/^(matched|retained)$/);
+  it("sends the same requests for queued and sequential exchanges across history selection", async () => {
+    const turns = Array.from({ length: 16 }, (_, i) => ({
+      ask: `Save note ${i}`,
+      steps: i % 3 === 1 ? ["Noted."] : [[{ id: `toolu_${i}`, file: "a" }], "Saved."],
+      update: (["progress", "approval", undefined] as const)[i % 3],
+    }));
+    const sequential = await conversation(turns, 9500);
+    // Four requests arrive together. Each model call sees the replies that
+    // finished before it started, but the next replay reads chat arrival order.
+    const queued = await conversation(
+      turns.map((t, i) => ({
+        ...t,
+        queuedBefore: i % 4 ? i - (i % 4) : undefined,
+      })),
+      9500,
+    );
+    for (const [i, calls] of queued.bodies.entries()) {
+      if (i > 0) expect(queued.diagnostics[i]?.reason).toMatch(/^(matched|retained)$/);
+      expect(calls, `provider requests for turn ${i}`).toEqual(sequential.bodies[i]);
     }
   });
 
-  it("does not move queued input across a system note or a different user message", async () => {
+  it("does not move queued input across unrelated messages", async () => {
     const { history } = await conversation([
       { ask: "Save a.", steps: [[{ id: "toolu_a", file: "a" }], "Saved a."] },
-      { ask: "What changed?", queued: true, steps: ["One note."] },
+      { ask: "What changed?", queuedBefore: 0, steps: ["One note."] },
     ]);
-    for (const role of ["system", "user"] as const) {
+    for (const role of ["system", "user", "assistant"] as const) {
       const interrupted = [...history];
-      interrupted.splice(2, 0, { id: "other", role, content: "Interruption." });
+      interrupted.splice(2, 0, {
+        id: "other",
+        role,
+        content: "Interruption.",
+        ...(role === "assistant" && { turn: { kind: "progress" as const, runId: "unrelated" } }),
+      });
       const replay = toHistory(interrupted, "", undefined, new Set(["save_note"]));
       expect(replay.map((m) => m.rakazoMessageId)).toEqual([
         "ask-0",
