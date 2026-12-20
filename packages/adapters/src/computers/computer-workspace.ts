@@ -497,7 +497,14 @@ export async function checkpointComputerWorkspace(
       },
     });
   const before = await lifecycle();
-  if (before?.restorePending || before?.state === "booting") return undefined;
+  if (before?.restorePending || before?.state === "booting") {
+    getLogger().info("computer.checkpoint_skipped", {
+      "computer.id": record?.computer.id,
+      provider: computer.kind,
+      reason: before.restorePending ? "restore_pending" : "booting",
+    });
+    return undefined;
+  }
   if (
     home instanceof LocalAgentHomeStore &&
     (await homeIsMounted(home, sandbox, computer, context))
@@ -831,7 +838,15 @@ export async function checkpointRunComputerWorkspace(
     data: { state: "suspending", updatedAt: now },
   });
   // The last finishing run or the already scheduled idle job will checkpoint the home.
-  if (claimed.count !== 1) return undefined;
+  if (claimed.count !== 1) {
+    getLogger().info("computer.checkpoint_skipped", {
+      "computer.id": computerRecord.id,
+      provider: computer.kind,
+      reason: "claim_unavailable",
+      resumedSave: Boolean(options.resumedSave),
+    });
+    return undefined;
+  }
   try {
     return await checkpointAndRecordComputerWorkspace(deps, computerRecord, computer, context, {
       opportunistic: true,
