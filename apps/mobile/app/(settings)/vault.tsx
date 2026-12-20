@@ -39,6 +39,7 @@ import { BotEmailAddressesGroup } from "../../components/bots/bot-email";
 import { NativeSegmentedControl } from "../../components/native/native-segmented-control";
 import { NativeSymbol } from "../../components/native/native-symbol";
 import { SettingsGroup, SettingsRow } from "../../components/settings/settings-group";
+import { EmptyState } from "../../components/ui/empty-state";
 import { ListSearchInput } from "../../components/ui/list-search-input";
 import { LoadFailure } from "../../components/ui/load-failure";
 import { LongPressMenu } from "../../components/ui/long-press-menu";
@@ -548,9 +549,7 @@ function VaultItems({ spaceId }: { spaceId: string | undefined }) {
           />
         ) : null}
         {ownVault ? <Text style={styles.note}>{vaultOwnSpaceNote()}</Text> : null}
-        {items && items.length === 0 ? (
-          <Text style={styles.empty}>{t`Nothing saved yet.`}</Text>
-        ) : null}
+        {items && items.length === 0 ? <EmptyState message={t`Nothing saved yet.`} /> : null}
         {shown.length ? (
           <SettingsGroup>
             {shown.map((item) => {
@@ -681,7 +680,6 @@ function createStyles() {
     content: { width: "100%", padding: 20, gap: 16, paddingBottom: 40 },
     error: { color: tokens.destructive, fontSize: 14 },
     note: { color: native.secondaryLabel, fontSize: 14 },
-    empty: { color: native.secondaryLabel, fontSize: 15, textAlign: "center", paddingVertical: 24 },
     add: { flexDirection: "row", alignItems: "center", gap: 8, alignSelf: "flex-end", padding: 8 },
     addLabel: { color: native.label, fontSize: 17 },
     tile: {
