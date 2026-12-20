@@ -116,6 +116,22 @@ describe.skipIf(!gnuTools)("Boat workspace archive script", () => {
     );
   });
 
+  it("keeps long paths without paying an extra timestamp header for every small file", async () => {
+    const { home, put, archive } = await workspace();
+    const long = "x".repeat(150);
+    await put(long, "long");
+    for (let i = 0; i < 32; i++) await put(String(i), "x");
+    expect(archiveScript(home, archive).status).toBe(0);
+    const files = await read(archive);
+    expect(files).toHaveLength(33);
+    expect(files).toContainEqual([long, "long", false]);
+    // One 512-byte header and one payload block each, one extended path,
+    // two end blocks and at most one tar record of padding.
+    expect(gunzipSync(await readFile(archive)).length).toBeLessThanOrEqual(
+      33 * 1024 + 2048 + 10240,
+    );
+  });
+
   it("archives an empty workspace", async () => {
     const { home, archive } = await workspace();
     expect(archiveScript(home, archive).status).toBe(0);

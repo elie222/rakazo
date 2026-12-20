@@ -24,6 +24,7 @@ import { readWorkspaceArchive } from "../../storage/workspace-archive.js";
 import {
   shouldSkipPortableWorkspaceFile,
   workspaceSaveFindCommand,
+  workspaceTarOptions,
 } from "../../storage/workspace-save-policy.js";
 import { sandboxIdleMs } from "../computer-idle.js";
 import { writePortableFilesInBatches } from "../computer-workspace.js";
@@ -960,7 +961,7 @@ export function archiveRemoteWorkspaceCommand(
     `${workspaceSaveFindCommand()} -print0 > "$archive.list" 2> "$archive.find-errors" || { [ $? -eq 1 ] && ! grep -qv ${grepLineEndings([VANISHED_ENTRY_ERROR])} "$archive.find-errors"; } || exit 2`,
     "set -o pipefail",
     // tar's own status tells a vanished file (1, or 2 with only tolerated errors) from a failure.
-    `{ tar --create --format=pax --null --no-recursion --hard-dereference --files-from="$archive.list" --file=- 2> "$archive.errors"; echo $? > "$archive.status"; } | gzip -1 | split -b ${REMOTE_ARCHIVE_PART_BYTES} -d -a 4 - "$archive.part." || exit 1`,
+    `{ tar --create ${workspaceTarOptions.join(" ")} --null --no-recursion --files-from="$archive.list" --file=- 2> "$archive.errors"; echo $? > "$archive.status"; } | gzip -1 | split -b ${REMOTE_ARCHIVE_PART_BYTES} -d -a 4 - "$archive.part." || exit 1`,
     'tar_status=$(cat "$archive.status")',
     `if [ "$tar_status" -eq 2 ] && ! grep -qv ${tolerated} "$archive.errors"; then tar_status=0; fi`,
     'if [ "$tar_status" -gt 1 ]; then exit 1; fi',
