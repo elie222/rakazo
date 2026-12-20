@@ -711,11 +711,10 @@ Local and object-backed saves transfer as independently compressed parts. The gu
 checks a staged copy before swapping it into place. Leave room on the guest for the
 compressed parts and the restored files alongside any existing workspace.
 
-After a failed restore, automatic starts pause for 15 minutes, then six hours on
-repeated failures. A successful start clears the delay. Check the logs for
-`sandbox.restore_source`, `computer.restore_part_retry`, `computer.restore_progress`,
-`computer.restore_verified` and `computer.restore_backoff`. The last event gives
-the earliest next attempt. Preserve the saved workspace while investigating.
+After a failed workspace restore, the next start can retry once. If that restore
+also fails, the computer stops until its owner uses Recover. Check
+`computer.provision_failed` and `computer.restore_command_failed` for the failure
+phase and error number. Preserve the saved workspace while investigating.
 
 Use disposable dev sandboxes for temporary checkouts and build output. Files left
 on the persistent computer, including runtime archives, can increase restore time.

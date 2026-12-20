@@ -356,6 +356,7 @@ export async function prepareRunComputer(
     },
     { id: storedComputer.id, kind: computerKind },
     context.signal,
+    () => ({ shuttingDown: Boolean(deps.shutdownSignal?.aborted), leaseValid: hold.lease.valid }),
   );
   const pendingTurnFiles: MessageBlock[][] = computerAvailable ? [turnBlocks ?? []] : [];
   let copyingTurnFiles = Promise.resolve();
