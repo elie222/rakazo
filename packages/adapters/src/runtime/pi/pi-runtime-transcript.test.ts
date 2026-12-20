@@ -293,6 +293,11 @@ describe("Pi turn transcript", () => {
       { ask: "Save a.", steps: [[{ id: "toolu_a", file: "a" }], "Saved a."] },
       { ask: "What changed?", queuedBefore: 0, steps: ["One note."] },
     ]);
+    const replay = (entries: AgentRunRequest["history"]) =>
+      toHistory(entries, "", undefined, new Set(["save_note"]));
+    const notice = { id: "notice", role: "system" as const, content: "" };
+    expect(replay(history.toSpliced(2, 0, notice))).toEqual(replay(history));
+
     for (const role of ["system", "user", "assistant"] as const) {
       const interrupted = [...history];
       interrupted.splice(2, 0, {
@@ -301,15 +306,15 @@ describe("Pi turn transcript", () => {
         content: "Interruption.",
         ...(role === "assistant" && { turn: { kind: "progress" as const, runId: "unrelated" } }),
       });
-      const replay = toHistory(interrupted, "", undefined, new Set(["save_note"]));
-      expect(replay.map((m) => m.rakazoMessageId)).toEqual([
+      const messages = replay(interrupted);
+      expect(messages.map((m) => m.rakazoMessageId)).toEqual([
         "ask-0",
         "ask-1",
         "other",
         "reply-0",
         "reply-1",
       ]);
-      expect(JSON.stringify(replay)).not.toContain("toolu_a");
+      expect(JSON.stringify(messages)).not.toContain("toolu_a");
     }
   });
 
