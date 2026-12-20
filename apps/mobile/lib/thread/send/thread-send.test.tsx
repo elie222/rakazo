@@ -340,7 +340,7 @@ it("sends a page's reply about that page: its card here, else a link, over an ea
   await act(async () => noCard.sender().replyToMessage(said("m3", "hi") as never));
   await noCard.tapOnPage("p-old", "Q3 [draft]", "Use option B");
   const linked = await noCard.sent();
-  expect(linked).toMatchObject({ text: "[Q3 \\[draft\\]](page:p-old)\nUse option B" });
+  expect(linked).toMatchObject({ text: "> [Q3 \\[draft\\]](page:p-old)\n\nUse option B" });
   expect([linked?.replyToMessageId, linked?.fromPage]).toEqual([undefined, undefined]);
 
   // Once sent, the next message is the user's own again.

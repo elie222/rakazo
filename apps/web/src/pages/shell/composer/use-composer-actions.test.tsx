@@ -566,11 +566,11 @@ it("names the open page only on text the chat itself sends", async () => {
 
   await send("bigger", []);
   expect(rpc.threads.send).toHaveBeenLastCalledWith(
-    expect.objectContaining({ botId: "bot-1", text: "[Sales](page:p1)\nbigger" }),
+    expect.objectContaining({ botId: "bot-1", text: "> [Sales](page:p1)\n\nbigger" }),
   );
   await send("@digest and notes", [digest]);
   expect(rpc.threads.sendWithRoutines).toHaveBeenLastCalledWith(
-    expect.objectContaining({ botId: "bot-1", text: "[Sales](page:p1)\nand notes" }),
+    expect.objectContaining({ botId: "bot-1", text: "> [Sales](page:p1)\n\nand notes" }),
   );
 });
 
