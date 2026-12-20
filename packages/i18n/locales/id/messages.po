@@ -478,10 +478,6 @@ msgstr "{count, plural, other {# bot memiliki modelnya sendiri: {names}}}"
 msgid "{count, plural, one {# message with {peer}} other {# messages with {peer}}}"
 msgstr "{count, plural, other {# pesan dengan {peer}}}"
 
-#: apps/web/src/components/messages/markdown-copy.tsx
-msgid "{count, plural, one {# row} other {# rows}}"
-msgstr "{count, plural, other {# baris}}"
-
 #: apps/mobile/components/thread/selection-bar.tsx
 msgid "{count, plural, one {# selected} other {# selected}}"
 msgstr "{count, plural, other {# dipilih}}"
@@ -590,10 +586,6 @@ msgstr "{from} mengirim pesan ke {to}"
 #: packages/i18n/src/cron.ts
 msgid "{from} to {to}"
 msgstr "{from} ke {to}"
-
-#: apps/web/src/components/messages/markdown-copy.tsx
-msgid "{from}–{to} of {total} rows"
-msgstr "{from}–{to} dari {total} baris"
 
 #: apps/web/src/components/messages/markdown-copy.tsx
 msgid "{header}, column {index}"
@@ -11662,10 +11654,6 @@ msgstr "Bulan berikutnya"
 msgid "Next or previous bot"
 msgstr "Bot berikutnya atau sebelumnya"
 
-#: apps/web/src/components/messages/markdown-copy.tsx
-msgid "Next page"
-msgstr "Halaman berikutnya"
-
 #: apps/web/src/pages/shell/chat/products-block.tsx
 msgid "Next products"
 msgstr "Produk berikutnya"
@@ -12892,10 +12880,6 @@ msgstr "Halaman · Dihapus"
 msgid "Page · Updated below"
 msgstr "Halaman · Diperbarui di bawah"
 
-#: apps/web/src/components/messages/markdown-copy.tsx
-msgid "Page {page} of {count}"
-msgstr "Halaman {page} dari {count}"
-
 #: apps/web/src/components/pages/PublicPageShell.tsx
 msgid "Page actions"
 msgstr "Tindakan halaman"
@@ -13482,10 +13466,6 @@ msgstr "Kecocokan sebelumnya"
 #: apps/web/src/components/views/calendar-view.tsx
 msgid "Previous month"
 msgstr "Bulan sebelumnya"
-
-#: apps/web/src/components/messages/markdown-copy.tsx
-msgid "Previous page"
-msgstr "Halaman sebelumnya"
 
 #: apps/web/src/pages/shell/chat/products-block.tsx
 msgid "Previous products"
@@ -14894,10 +14874,6 @@ msgstr "Rutinitas"
 #: apps/web/src/pages/auth/Paywall.tsx
 msgid "Routines that run while you're away"
 msgstr "Rutinitas yang berjalan saat Anda tidak ada"
-
-#: apps/web/src/components/messages/markdown-copy.tsx
-msgid "Row"
-msgstr "Baris"
 
 #. js-lingui-explicit-id
 #: packages/i18n/src/vault.ts

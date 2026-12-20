@@ -484,10 +484,6 @@ msgstr "{count, plural, other {#個のボットが独自のモデルを使用し
 msgid "{count, plural, one {# message with {peer}} other {# messages with {peer}}}"
 msgstr "{count, plural, other {{peer}とのメッセージ#件}}"
 
-#: apps/web/src/components/messages/markdown-copy.tsx
-msgid "{count, plural, one {# row} other {# rows}}"
-msgstr "{count, plural, one {# 行} other {# 行}}"
-
 #: apps/mobile/components/thread/selection-bar.tsx
 msgid "{count, plural, one {# selected} other {# selected}}"
 msgstr "{count, plural, other {#件を選択中}}"
@@ -596,10 +592,6 @@ msgstr "{from}が{to}にメッセージを送信しました"
 #: packages/i18n/src/cron.ts
 msgid "{from} to {to}"
 msgstr "{from}〜{to}"
-
-#: apps/web/src/components/messages/markdown-copy.tsx
-msgid "{from}–{to} of {total} rows"
-msgstr "{total} 行中 {from}–{to}"
 
 #: apps/web/src/components/messages/markdown-copy.tsx
 msgid "{header}, column {index}"
@@ -11668,10 +11660,6 @@ msgstr "翌月"
 msgid "Next or previous bot"
 msgstr "次・前のボット"
 
-#: apps/web/src/components/messages/markdown-copy.tsx
-msgid "Next page"
-msgstr "次のページ"
-
 #: apps/web/src/pages/shell/chat/products-block.tsx
 msgid "Next products"
 msgstr "次の商品"
@@ -12898,10 +12886,6 @@ msgstr "ページ · 削除済み"
 msgid "Page · Updated below"
 msgstr "ページ · 下で更新済み"
 
-#: apps/web/src/components/messages/markdown-copy.tsx
-msgid "Page {page} of {count}"
-msgstr "{page} / {count} ページ"
-
 #: apps/web/src/components/pages/PublicPageShell.tsx
 msgid "Page actions"
 msgstr "ページの操作"
@@ -13488,10 +13472,6 @@ msgstr "前の一致"
 #: apps/web/src/components/views/calendar-view.tsx
 msgid "Previous month"
 msgstr "前月"
-
-#: apps/web/src/components/messages/markdown-copy.tsx
-msgid "Previous page"
-msgstr "前のページ"
 
 #: apps/web/src/pages/shell/chat/products-block.tsx
 msgid "Previous products"
@@ -14900,10 +14880,6 @@ msgstr "ルーティン"
 #: apps/web/src/pages/auth/Paywall.tsx
 msgid "Routines that run while you're away"
 msgstr "不在中に実行されるルーティン"
-
-#: apps/web/src/components/messages/markdown-copy.tsx
-msgid "Row"
-msgstr "行"
 
 #. js-lingui-explicit-id
 #: packages/i18n/src/vault.ts

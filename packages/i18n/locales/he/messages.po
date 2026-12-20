@@ -484,10 +484,6 @@ msgstr "{count, plural, one {ל-# בוט יש מודל משלו: {names}} two {�
 msgid "{count, plural, one {# message with {peer}} other {# messages with {peer}}}"
 msgstr "{count, plural, one {הודעה אחת עם {peer}} two {# הודעות עם {peer}} other {# הודעות עם {peer}}}"
 
-#: apps/web/src/components/messages/markdown-copy.tsx
-msgid "{count, plural, one {# row} other {# rows}}"
-msgstr "{count, plural, one {# שורה} other {# שורות}}"
-
 #: apps/mobile/components/thread/selection-bar.tsx
 msgid "{count, plural, one {# selected} other {# selected}}"
 msgstr "{count, plural, one {# נבחר} two {# נבחרו} other {# נבחרו}}"
@@ -596,10 +592,6 @@ msgstr "{from} שלח הודעה אל {to}"
 #: packages/i18n/src/cron.ts
 msgid "{from} to {to}"
 msgstr "{from} עד {to}"
-
-#: apps/web/src/components/messages/markdown-copy.tsx
-msgid "{from}–{to} of {total} rows"
-msgstr "{from}–{to} מתוך {total} שורות"
 
 #: apps/web/src/components/messages/markdown-copy.tsx
 msgid "{header}, column {index}"
@@ -11668,10 +11660,6 @@ msgstr "החודש הבא"
 msgid "Next or previous bot"
 msgstr "הבוט הבא או הקודם"
 
-#: apps/web/src/components/messages/markdown-copy.tsx
-msgid "Next page"
-msgstr "העמוד הבא"
-
 #: apps/web/src/pages/shell/chat/products-block.tsx
 msgid "Next products"
 msgstr "המוצרים הבאים"
@@ -12898,10 +12886,6 @@ msgstr "דף · נמחק"
 msgid "Page · Updated below"
 msgstr "דף · עודכן למטה"
 
-#: apps/web/src/components/messages/markdown-copy.tsx
-msgid "Page {page} of {count}"
-msgstr "עמוד {page} מתוך {count}"
-
 #: apps/web/src/components/pages/PublicPageShell.tsx
 msgid "Page actions"
 msgstr "פעולות דף"
@@ -13488,10 +13472,6 @@ msgstr "התוצאה הקודמת"
 #: apps/web/src/components/views/calendar-view.tsx
 msgid "Previous month"
 msgstr "החודש הקודם"
-
-#: apps/web/src/components/messages/markdown-copy.tsx
-msgid "Previous page"
-msgstr "העמוד הקודם"
 
 #: apps/web/src/pages/shell/chat/products-block.tsx
 msgid "Previous products"
@@ -14900,10 +14880,6 @@ msgstr "רוטינות"
 #: apps/web/src/pages/auth/Paywall.tsx
 msgid "Routines that run while you're away"
 msgstr "רוטינות שרצות גם כשלא נמצאים"
-
-#: apps/web/src/components/messages/markdown-copy.tsx
-msgid "Row"
-msgstr "שורה"
 
 #. js-lingui-explicit-id
 #: packages/i18n/src/vault.ts
