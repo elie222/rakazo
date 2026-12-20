@@ -464,6 +464,36 @@ describe("stored turn safety", () => {
     expect(historyReplaysOutsideContent(history)).toBe(true);
   });
 
+  it("preserves a plain prompt across progress without expanding interrupted tool results", () => {
+    const recorded = JSON.parse(turn("fetch_page", "Page text"));
+    const transcript = JSON.stringify({
+      ...recorded,
+      messages: [recorded.messages[0], recorded.messages.at(-1)],
+      prompt: { at: 0, id: "ask" },
+    });
+    const history: AgentRunRequest["history"] = [
+      { id: "ask", role: "user", content: "Plain request" },
+      { id: "progress", role: "assistant", content: "Working." },
+      { id: "note", role: "system", content: "Update." },
+      { id: "reply", role: "assistant", content: "Done.", transcript },
+    ];
+    const replay = (entries: AgentRunRequest["history"]) =>
+      toHistory(entries, "", undefined, new Set(["fetch_page"]));
+    expect(replay(history)).toMatchObject([
+      { role: "user", content: "Check it." },
+      { role: "assistant", content: [{ text: "Working." }] },
+      { role: "user", content: expect.stringContaining("Update.") },
+      { role: "assistant", content: [{ text: "Done." }] },
+    ]);
+    const interrupted = JSON.stringify({ ...recorded, prompt: { at: 0, id: "ask" } });
+    expect(
+      JSON.stringify(
+        replay([...history.slice(0, -1), { ...history[3]!, transcript: interrupted }]),
+      ),
+    ).not.toContain("Page text");
+    expect(Reflect.get(replay(history.slice(1)).at(-1)!, turnCacheMiss)).toBe("history-gap");
+  });
+
   it("replays a turn without the usage its own request recorded", () => {
     // Pi estimates the next request from the last recorded usage; a stored turn's usage measured
     // an earlier, possibly much longer, request and left room for a one-token reply.
