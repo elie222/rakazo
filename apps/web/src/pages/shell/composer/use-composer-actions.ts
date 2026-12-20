@@ -26,6 +26,7 @@ import {
   foldPeerReplies,
   inferAttachmentMimeType,
   isImageInputConfirmation,
+  isRunningHelperCard,
   isTimeoutError,
   newClientId,
   replyTextWithComments,
@@ -763,6 +764,13 @@ export function useComposerActions({
               ? undefined
               : (replyToMessageId ?? replyAtSend?.id),
           replyQuotes: sentQuotes.length ? sentQuotes : undefined,
+          helperReply:
+            !reroutedToGroup &&
+            !sentQuotes.length &&
+            !replyToMessageId &&
+            isRunningHelperCard(replyAtSend)
+              ? true
+              : undefined,
           fromPage: !reroutedToGroup && replyToMessageId ? true : undefined,
           expectedThreadId,
           nativeCalendarDeviceKey: groupTarget ? undefined : foregroundMacAppsDeviceKey(),

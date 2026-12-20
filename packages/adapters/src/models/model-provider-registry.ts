@@ -52,6 +52,7 @@ import { OpenRouterUsageLookup } from "./endpoints/openrouter-usage.js";
  * without an entry is used exactly as the registry describes it.
  */
 export interface ModelProviderDefinition {
+  inlineMedia?: (modelId: string, api: string) => readonly string[] | undefined;
   preserveModelOrder?: true;
   /** Kept where the registry renamed a provider, so existing names stay. */
   displayName?: string;
@@ -193,6 +194,10 @@ export const modelProviders = {
     },
   },
   openai: {
+    inlineMedia: (id, api) =>
+      api === "openai-responses" && id === "gpt-6.3-astra"
+        ? ["audio/mpeg", "audio/wav"]
+        : undefined,
     recommendedModel: "gpt-6-luna",
     reviewModel: "gpt-6-luna",
     media: {
@@ -244,6 +249,24 @@ export const modelProviders = {
     planLimits: claudePlanLimitsProvider,
   },
   google: {
+    inlineMedia: (id, api) =>
+      api === "google-generative-ai" &&
+      [
+        "gemini-4-hydrogen",
+        "gemini-3.8-flash",
+        "gemini-3.7-flash",
+        "gemini-3.6-flash",
+        "gemini-3.5-flash",
+        "gemini-3.5-flash-lite",
+        "gemini-3.1-flash-lite",
+        "gemini-3.1-pro-preview",
+        "gemini-3-flash-preview",
+        "gemini-2.5-flash",
+        "gemini-2.5-flash-lite",
+        "gemini-2.5-pro",
+      ].includes(id)
+        ? ["audio/mpeg", "audio/wav", "audio/ogg", "video/mp4", "video/quicktime", "video/3gpp"]
+        : undefined,
     recommendedModel: "gemini-4-hydrogen",
     // "No longer available to new users" (the 2.5 family).
     unservedModels: ["gemini-2.5-flash", "gemini-2.5-flash-lite", "gemini-2.5-pro"],
