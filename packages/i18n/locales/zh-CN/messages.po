@@ -484,10 +484,6 @@ msgstr "{count, plural, other {# 个 Bot 使用各自的模型：{names}}}"
 msgid "{count, plural, one {# message with {peer}} other {# messages with {peer}}}"
 msgstr "{count, plural, other {与 {peer} 的 # 条消息}}"
 
-#: apps/web/src/components/messages/markdown-copy.tsx
-msgid "{count, plural, one {# row} other {# rows}}"
-msgstr "{count, plural, one {# 行} other {# 行}}"
-
 #: apps/mobile/components/thread/selection-bar.tsx
 msgid "{count, plural, one {# selected} other {# selected}}"
 msgstr "{count, plural, other {已选择 # 项}}"
@@ -596,10 +592,6 @@ msgstr "{from} 已向 {to} 发消息"
 #: packages/i18n/src/cron.ts
 msgid "{from} to {to}"
 msgstr "{from}至{to}"
-
-#: apps/web/src/components/messages/markdown-copy.tsx
-msgid "{from}–{to} of {total} rows"
-msgstr "第 {from}–{to} 行，共 {total} 行"
 
 #: apps/web/src/components/messages/markdown-copy.tsx
 msgid "{header}, column {index}"
@@ -11668,10 +11660,6 @@ msgstr "下个月"
 msgid "Next or previous bot"
 msgstr "下一个或上一个 Bot"
 
-#: apps/web/src/components/messages/markdown-copy.tsx
-msgid "Next page"
-msgstr "下一页"
-
 #: apps/web/src/pages/shell/chat/products-block.tsx
 msgid "Next products"
 msgstr "下一组商品"
@@ -12898,10 +12886,6 @@ msgstr "页面 · 已删除"
 msgid "Page · Updated below"
 msgstr "页面 · 已在下方更新"
 
-#: apps/web/src/components/messages/markdown-copy.tsx
-msgid "Page {page} of {count}"
-msgstr "第 {page} 页，共 {count} 页"
-
 #: apps/web/src/components/pages/PublicPageShell.tsx
 msgid "Page actions"
 msgstr "页面操作"
@@ -13488,10 +13472,6 @@ msgstr "上一个匹配项"
 #: apps/web/src/components/views/calendar-view.tsx
 msgid "Previous month"
 msgstr "上个月"
-
-#: apps/web/src/components/messages/markdown-copy.tsx
-msgid "Previous page"
-msgstr "上一页"
 
 #: apps/web/src/pages/shell/chat/products-block.tsx
 msgid "Previous products"
@@ -14900,10 +14880,6 @@ msgstr "例行任务"
 #: apps/web/src/pages/auth/Paywall.tsx
 msgid "Routines that run while you're away"
 msgstr "你不在时也会运行的例行任务"
-
-#: apps/web/src/components/messages/markdown-copy.tsx
-msgid "Row"
-msgstr "行"
 
 #. js-lingui-explicit-id
 #: packages/i18n/src/vault.ts

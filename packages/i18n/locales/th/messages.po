@@ -478,10 +478,6 @@ msgstr "{count, plural, other {บอท # ตัวมีโมเดลขอ�
 msgid "{count, plural, one {# message with {peer}} other {# messages with {peer}}}"
 msgstr "{count, plural, other {# ข้อความกับ {peer}}}"
 
-#: apps/web/src/components/messages/markdown-copy.tsx
-msgid "{count, plural, one {# row} other {# rows}}"
-msgstr "{count, plural, other {# แถว}}"
-
 #: apps/mobile/components/thread/selection-bar.tsx
 msgid "{count, plural, one {# selected} other {# selected}}"
 msgstr "{count, plural, one {เลือกแล้ว # รายการ} other {เลือกแล้ว # รายการ}}"
@@ -590,10 +586,6 @@ msgstr "{from} ส่งข้อความถึง {to}"
 #: packages/i18n/src/cron.ts
 msgid "{from} to {to}"
 msgstr "{from} ถึง {to}"
-
-#: apps/web/src/components/messages/markdown-copy.tsx
-msgid "{from}–{to} of {total} rows"
-msgstr "{from}–{to} จาก {total} แถว"
 
 #: apps/web/src/components/messages/markdown-copy.tsx
 msgid "{header}, column {index}"
@@ -11662,10 +11654,6 @@ msgstr "เดือนถัดไป"
 msgid "Next or previous bot"
 msgstr "บอทถัดไปหรือก่อนหน้า"
 
-#: apps/web/src/components/messages/markdown-copy.tsx
-msgid "Next page"
-msgstr "หน้าถัดไป"
-
 #: apps/web/src/pages/shell/chat/products-block.tsx
 msgid "Next products"
 msgstr "สินค้าถัดไป"
@@ -12892,10 +12880,6 @@ msgstr "เพจ · ลบแล้ว"
 msgid "Page · Updated below"
 msgstr "เพจ · อัปเดตด้านล่างแล้ว"
 
-#: apps/web/src/components/messages/markdown-copy.tsx
-msgid "Page {page} of {count}"
-msgstr "หน้า {page} จาก {count}"
-
 #: apps/web/src/components/pages/PublicPageShell.tsx
 msgid "Page actions"
 msgstr "การทำงานของเพจ"
@@ -13482,10 +13466,6 @@ msgstr "รายการที่ตรงกันก่อนหน้า"
 #: apps/web/src/components/views/calendar-view.tsx
 msgid "Previous month"
 msgstr "เดือนก่อนหน้า"
-
-#: apps/web/src/components/messages/markdown-copy.tsx
-msgid "Previous page"
-msgstr "หน้าก่อนหน้า"
 
 #: apps/web/src/pages/shell/chat/products-block.tsx
 msgid "Previous products"
@@ -14894,10 +14874,6 @@ msgstr "รูทีน"
 #: apps/web/src/pages/auth/Paywall.tsx
 msgid "Routines that run while you're away"
 msgstr "รูทีนที่รันตอนคุณไม่อยู่"
-
-#: apps/web/src/components/messages/markdown-copy.tsx
-msgid "Row"
-msgstr "แถว"
 
 #. js-lingui-explicit-id
 #: packages/i18n/src/vault.ts

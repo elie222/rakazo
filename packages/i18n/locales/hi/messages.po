@@ -484,10 +484,6 @@ msgstr "{count, plural, one {# बॉट का अपना मॉडल है
 msgid "{count, plural, one {# message with {peer}} other {# messages with {peer}}}"
 msgstr "{count, plural, one {{peer} के साथ # संदेश} other {{peer} के साथ # संदेश}}"
 
-#: apps/web/src/components/messages/markdown-copy.tsx
-msgid "{count, plural, one {# row} other {# rows}}"
-msgstr "{count, plural, one {# पंक्ति} other {# पंक्तियाँ}}"
-
 #: apps/mobile/components/thread/selection-bar.tsx
 msgid "{count, plural, one {# selected} other {# selected}}"
 msgstr "{count, plural, one {# चुना गया} other {# चुने गए}}"
@@ -596,10 +592,6 @@ msgstr "{from} ने {to} को संदेश भेजा"
 #: packages/i18n/src/cron.ts
 msgid "{from} to {to}"
 msgstr "{from} से {to} तक"
-
-#: apps/web/src/components/messages/markdown-copy.tsx
-msgid "{from}–{to} of {total} rows"
-msgstr "{total} पंक्तियों में से {from}–{to}"
 
 #: apps/web/src/components/messages/markdown-copy.tsx
 msgid "{header}, column {index}"
@@ -11668,10 +11660,6 @@ msgstr "अगला महीना"
 msgid "Next or previous bot"
 msgstr "अगला या पिछला बॉट"
 
-#: apps/web/src/components/messages/markdown-copy.tsx
-msgid "Next page"
-msgstr "अगला पृष्ठ"
-
 #: apps/web/src/pages/shell/chat/products-block.tsx
 msgid "Next products"
 msgstr "अगले उत्पाद"
@@ -12898,10 +12886,6 @@ msgstr "पेज · हटाया गया"
 msgid "Page · Updated below"
 msgstr "पेज · नीचे अपडेट हुआ"
 
-#: apps/web/src/components/messages/markdown-copy.tsx
-msgid "Page {page} of {count}"
-msgstr "पृष्ठ {page} / {count}"
-
 #: apps/web/src/components/pages/PublicPageShell.tsx
 msgid "Page actions"
 msgstr "पेज कार्रवाइयाँ"
@@ -13488,10 +13472,6 @@ msgstr "पिछला मिलान"
 #: apps/web/src/components/views/calendar-view.tsx
 msgid "Previous month"
 msgstr "पिछला महीना"
-
-#: apps/web/src/components/messages/markdown-copy.tsx
-msgid "Previous page"
-msgstr "पिछला पृष्ठ"
 
 #: apps/web/src/pages/shell/chat/products-block.tsx
 msgid "Previous products"
@@ -14900,10 +14880,6 @@ msgstr "रूटीन्स"
 #: apps/web/src/pages/auth/Paywall.tsx
 msgid "Routines that run while you're away"
 msgstr "आपकी अनुपस्थिति में चलने वाले रूटीन"
-
-#: apps/web/src/components/messages/markdown-copy.tsx
-msgid "Row"
-msgstr "पंक्ति"
 
 #. js-lingui-explicit-id
 #: packages/i18n/src/vault.ts

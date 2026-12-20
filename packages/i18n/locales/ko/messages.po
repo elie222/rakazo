@@ -484,10 +484,6 @@ msgstr "{count, plural, other {봇 #개가 자체 모델을 사용합니다: {na
 msgid "{count, plural, one {# message with {peer}} other {# messages with {peer}}}"
 msgstr "{count, plural, other {{peer}님과 메시지 #개}}"
 
-#: apps/web/src/components/messages/markdown-copy.tsx
-msgid "{count, plural, one {# row} other {# rows}}"
-msgstr "{count, plural, one {# 행} other {# 행}}"
-
 #: apps/mobile/components/thread/selection-bar.tsx
 msgid "{count, plural, one {# selected} other {# selected}}"
 msgstr "{count, plural, other {#개 선택됨}}"
@@ -596,10 +592,6 @@ msgstr "{from}님이 {to}님에게 메시지를 보냄"
 #: packages/i18n/src/cron.ts
 msgid "{from} to {to}"
 msgstr "{from}~{to}"
-
-#: apps/web/src/components/messages/markdown-copy.tsx
-msgid "{from}–{to} of {total} rows"
-msgstr "{total}개 행 중 {from}–{to}"
 
 #: apps/web/src/components/messages/markdown-copy.tsx
 msgid "{header}, column {index}"
@@ -11668,10 +11660,6 @@ msgstr "다음 달"
 msgid "Next or previous bot"
 msgstr "다음 또는 이전 Bot"
 
-#: apps/web/src/components/messages/markdown-copy.tsx
-msgid "Next page"
-msgstr "다음 페이지"
-
 #: apps/web/src/pages/shell/chat/products-block.tsx
 msgid "Next products"
 msgstr "다음 상품"
@@ -12898,10 +12886,6 @@ msgstr "페이지 · 삭제됨"
 msgid "Page · Updated below"
 msgstr "페이지 · 아래에서 업데이트됨"
 
-#: apps/web/src/components/messages/markdown-copy.tsx
-msgid "Page {page} of {count}"
-msgstr "{page} / {count}페이지"
-
 #: apps/web/src/components/pages/PublicPageShell.tsx
 msgid "Page actions"
 msgstr "페이지 작업"
@@ -13488,10 +13472,6 @@ msgstr "이전 항목"
 #: apps/web/src/components/views/calendar-view.tsx
 msgid "Previous month"
 msgstr "지난달"
-
-#: apps/web/src/components/messages/markdown-copy.tsx
-msgid "Previous page"
-msgstr "이전 페이지"
 
 #: apps/web/src/pages/shell/chat/products-block.tsx
 msgid "Previous products"
@@ -14900,10 +14880,6 @@ msgstr "자동 실행"
 #: apps/web/src/pages/auth/Paywall.tsx
 msgid "Routines that run while you're away"
 msgstr "자리를 비운 동안 실행되는 루틴"
-
-#: apps/web/src/components/messages/markdown-copy.tsx
-msgid "Row"
-msgstr "행"
 
 #. js-lingui-explicit-id
 #: packages/i18n/src/vault.ts

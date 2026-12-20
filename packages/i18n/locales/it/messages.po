@@ -478,10 +478,6 @@ msgstr "{count, plural, one {# bot ha il proprio modello: {names}} other {# bot 
 msgid "{count, plural, one {# message with {peer}} other {# messages with {peer}}}"
 msgstr "{count, plural, one {# messaggio con {peer}} other {# messaggi con {peer}}}"
 
-#: apps/web/src/components/messages/markdown-copy.tsx
-msgid "{count, plural, one {# row} other {# rows}}"
-msgstr "{count, plural, one {# riga} other {# righe}}"
-
 #: apps/mobile/components/thread/selection-bar.tsx
 msgid "{count, plural, one {# selected} other {# selected}}"
 msgstr "{count, plural, one {# selezionato} other {# selezionati}}"
@@ -590,10 +586,6 @@ msgstr "{from} ha scritto a {to}"
 #: packages/i18n/src/cron.ts
 msgid "{from} to {to}"
 msgstr "Da {from} a {to}"
-
-#: apps/web/src/components/messages/markdown-copy.tsx
-msgid "{from}–{to} of {total} rows"
-msgstr "{from}–{to} di {total} righe"
 
 #: apps/web/src/components/messages/markdown-copy.tsx
 msgid "{header}, column {index}"
@@ -11662,10 +11654,6 @@ msgstr "Mese successivo"
 msgid "Next or previous bot"
 msgstr "Bot successivo o precedente"
 
-#: apps/web/src/components/messages/markdown-copy.tsx
-msgid "Next page"
-msgstr "Pagina successiva"
-
 #: apps/web/src/pages/shell/chat/products-block.tsx
 msgid "Next products"
 msgstr "Prodotti successivi"
@@ -12892,10 +12880,6 @@ msgstr "Pagina · Eliminata"
 msgid "Page · Updated below"
 msgstr "Pagina · Aggiornata qui sotto"
 
-#: apps/web/src/components/messages/markdown-copy.tsx
-msgid "Page {page} of {count}"
-msgstr "Pagina {page} di {count}"
-
 #: apps/web/src/components/pages/PublicPageShell.tsx
 msgid "Page actions"
 msgstr "Azioni pagina"
@@ -13482,10 +13466,6 @@ msgstr "Corrispondenza precedente"
 #: apps/web/src/components/views/calendar-view.tsx
 msgid "Previous month"
 msgstr "Mese precedente"
-
-#: apps/web/src/components/messages/markdown-copy.tsx
-msgid "Previous page"
-msgstr "Pagina precedente"
 
 #: apps/web/src/pages/shell/chat/products-block.tsx
 msgid "Previous products"
@@ -14894,10 +14874,6 @@ msgstr "Routine"
 #: apps/web/src/pages/auth/Paywall.tsx
 msgid "Routines that run while you're away"
 msgstr "Routine eseguite in tua assenza"
-
-#: apps/web/src/components/messages/markdown-copy.tsx
-msgid "Row"
-msgstr "Riga"
 
 #. js-lingui-explicit-id
 #: packages/i18n/src/vault.ts
