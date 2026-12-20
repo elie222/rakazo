@@ -136,23 +136,6 @@ export function markdownStyles(palette: ColorTokens) {
     bullet_list_icon: {
       color: palette.faintForeground,
     },
-    table: {
-      borderColor: palette.input,
-      borderWidth: StyleSheet.hairlineWidth,
-    },
-    tr: {
-      borderColor: palette.input,
-      borderBottomWidth: StyleSheet.hairlineWidth,
-    },
-    th: {
-      ...typeScale.caption,
-      color: palette.foreground,
-      fontWeight: fontWeight.medium,
-    },
-    td: {
-      ...typeScale.caption,
-      color: palette.mutedForeground,
-    },
     bullet_list: {
       gap: BLOCK_GAP,
     },
