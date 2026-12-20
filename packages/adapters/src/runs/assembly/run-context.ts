@@ -621,10 +621,12 @@ export async function saveTurnCheckpoint(
   ctx: RunContext,
   checkpoint: string,
   reply?: ReplySnapshot,
+  pendingWorkspaceSave?: string,
 ) {
   const { deps, run, workerId, fence } = ctx;
   const effects = ctx.state.effects;
   const saved = JSON.parse(checkpoint);
+  saved.pendingWorkspaceSave = pendingWorkspaceSave;
   saved.effectOccurrences = effects.occurrences;
   saved.ownInstructionsBaseline = ctx.state.ownInstructionsBaseline;
   if (reply) saved.reply = reply;
@@ -760,6 +762,8 @@ export function restoreTurnCheckpointEffects(
     ctx.state.ownInstructionsBaseline = saved.ownInstructionsBaseline;
     const { reply } = ctx.state;
     restoreReply(reply, saved.reply, ctx.runId);
+    if (typeof saved.pendingWorkspaceSave === "string")
+      ctx.computer.checkpoint.resume(saved.pendingWorkspaceSave);
     // The first progress event replaces the wait status. The runtime only streams the suffix.
     if (saved.quotaContinuation) reply.pendingProgress = reply.redactor.push(reply.assembled);
     if (ctx.tools.routineItems) {
