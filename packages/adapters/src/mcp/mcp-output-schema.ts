@@ -31,12 +31,20 @@ const SCHEMA_MAP_KEYWORDS = new Set([
 // A backslash before one of these is significant in a unicode regular expression.
 const REGEX_SYNTAX = new Set("\\^$.*+?()[]{}|".split(""));
 
-// Ajv retains every schema it compiles. Share it across pages of one listing for
-// $refs, but not across refreshes (which can even redefine the same $id).
-const listingCompiler = new AsyncLocalStorage<AjvJsonSchemaValidator>();
+// Ajv retains every schema it compiles. Share compilers across pages of one
+// listing for $refs, but not across refreshes (which can even redefine the same
+// $id). Alias-expanded schemas keep the same $id, so they need their own set.
+type ListingCompilers = {
+  strict: AjvJsonSchemaValidator;
+  aliases: AjvJsonSchemaValidator;
+};
+const listingCompiler = new AsyncLocalStorage<ListingCompilers>();
 
 export function withMcpOutputSchemas<T>(list: () => Promise<T>): Promise<T> {
-  return listingCompiler.run(new AjvJsonSchemaValidator(), list);
+  return listingCompiler.run(
+    { strict: new AjvJsonSchemaValidator(), aliases: new AjvJsonSchemaValidator() },
+    list,
+  );
 }
 
 /**
@@ -53,16 +61,19 @@ export function withMcpOutputSchemas<T>(list: () => Promise<T>): Promise<T> {
  * then return the JSON encoding of those names (`siteOwner`, `byProperty`).
  * Results that already match the declared schema stay on the strict check.
  * A failed check is retried with those JSON aliases added; any other mismatch
- * still fails.
+ * still fails. The retry uses the same repaired schema as the first check, and
+ * during listing it shares alias-expanded copies so `$ref` can reach them.
  */
 export function createMcpJsonSchemaValidator(): jsonSchemaValidator {
   return {
     getValidator<T>(schema: JsonSchemaType): JsonSchemaValidator<T> {
+      const listing = listingCompiler.getStore();
       try {
-        const strict = listingCompiler.getStore() ?? new AjvJsonSchemaValidator();
-        return withJsonEnumAliases(schema, strict.getValidator(schema));
+        const strict = listing?.strict ?? new AjvJsonSchemaValidator();
+        return withJsonEnumAliases(schema, strict.getValidator(schema), listing?.aliases);
       } catch (error) {
-        return withJsonEnumAliases(schema, compileWithoutInvalidPatterns(schema, error));
+        const repaired = compileWithoutInvalidPatterns<T>(schema, error);
+        return withJsonEnumAliases(repaired.schema, repaired.validator, listing?.aliases);
       }
     },
   };
@@ -150,8 +161,12 @@ const PROTO_ENUM_NAME = /^[A-Z][A-Z0-9]*(?:_[A-Z0-9]+)*$/;
 function withJsonEnumAliases<T>(
   schema: JsonSchemaType,
   validate: JsonSchemaValidator<T>,
+  aliasCompiler?: AjvJsonSchemaValidator,
 ): JsonSchemaValidator<T> {
-  let relaxed: JsonSchemaValidator<T> | null | undefined;
+  // Listing compiles every schema up front so a later `$ref` can resolve to the
+  // alias-expanded copy, including schemas that added no aliases of their own.
+  let relaxed: JsonSchemaValidator<T> | null | undefined =
+    aliasCompiler == null ? undefined : compileJsonEnumAliasValidator<T>(schema, aliasCompiler);
   return (input: unknown): JsonSchemaValidatorResult<T> => {
     const result = validate(input);
     if (result.valid) return result;
@@ -163,7 +178,10 @@ function withJsonEnumAliases<T>(
   };
 }
 
-function compileJsonEnumAliasValidator<T>(schema: JsonSchemaType): JsonSchemaValidator<T> | null {
+function compileJsonEnumAliasValidator<T>(
+  schema: JsonSchemaType,
+  compiler?: AjvJsonSchemaValidator,
+): JsonSchemaValidator<T> | null {
   const expanded: string[] = [];
   let aliased: JsonSchemaType;
   try {
@@ -171,10 +189,10 @@ function compileJsonEnumAliasValidator<T>(schema: JsonSchemaType): JsonSchemaVal
   } catch {
     return null;
   }
-  if (expanded.length === 0) return null;
+  if (compiler == null && expanded.length === 0) return null;
   try {
     // A separate compiler keeps this schema's $id from resolving to the strict copy.
-    return new AjvJsonSchemaValidator().getValidator<T>(aliased);
+    return (compiler ?? new AjvJsonSchemaValidator()).getValidator<T>(aliased);
   } catch {
     return null;
   }
@@ -226,13 +244,13 @@ function jsonEnumAlias(value: string): string | undefined {
 function compileWithoutInvalidPatterns<T>(
   schema: JsonSchemaType,
   error: unknown,
-): JsonSchemaValidator<T> {
+): { schema: JsonSchemaType; validator: JsonSchemaValidator<T> } {
   const dropped: string[] = [];
   let degraded: JsonSchemaType;
   try {
     degraded = withoutInvalidUnicodePatterns(schema, dropped);
   } catch (cloneError) {
-    return skipOutputValidation(cloneError);
+    return { schema, validator: skipOutputValidation(cloneError) };
   }
   try {
     // A failed compile stays cached under the schema's $id, so the repaired
@@ -250,9 +268,9 @@ function compileWithoutInvalidPatterns<T>(
         },
       );
     }
-    return validator;
+    return { schema: degraded, validator };
   } catch (retryError) {
-    return skipOutputValidation(retryError);
+    return { schema: degraded, validator: skipOutputValidation(retryError) };
   }
 }
 

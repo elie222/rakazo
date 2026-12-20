@@ -689,6 +689,33 @@ describe("MCP output schema JSON enum aliases", () => {
       false,
     );
   });
+
+  it("accepts JSON enum aliases after repairing an illegal unicode pattern", () => {
+    const schema: JsonSchemaType = {
+      type: "object",
+      properties: {
+        href: { type: "string", pattern: PAYPAL_STYLE_PATTERN },
+        permissionLevel: {
+          type: "string",
+          enum: ["SITE_OWNER", "SITE_UNVERIFIED_USER"],
+        },
+      },
+      required: ["href", "permissionLevel"],
+      additionalProperties: false,
+    };
+    const original = structuredClone(schema);
+    const validate = createMcpJsonSchemaValidator().getValidator(schema);
+
+    expect(schema).toEqual(original);
+    expect(
+      validate({ href: "https://example.test/", permissionLevel: "SITE_OWNER" }),
+    ).toMatchObject({ valid: true });
+    expect(validate({ href: "not-a-url", permissionLevel: "siteOwner" })).toMatchObject({
+      valid: true,
+    });
+    expect(validate({ href: "https://example.test/", permissionLevel: "admin" }).valid).toBe(false);
+    expect(validate({ href: "https://example.test/", permissionLevel: 1 }).valid).toBe(false);
+  });
 });
 
 describe("MCP tool calls with JSON enum aliases", () => {
@@ -766,6 +793,109 @@ describe("MCP tool calls with JSON enum aliases", () => {
     await expect(callWith("run_report", report)).resolves.toMatchObject({
       structuredContent: report,
     });
+  });
+});
+
+describe("MCP tool calls with referenced JSON enum aliases", () => {
+  const siteSchema = {
+    $id: "https://example.test/schemas/wmx-site",
+    type: "object",
+    properties: {
+      permissionLevel: {
+        type: "string",
+        enum: ["SITE_OWNER", "SITE_UNVERIFIED_USER"],
+      },
+      siteUrl: { type: "string" },
+    },
+  };
+  const tools = [
+    {
+      name: "site",
+      inputSchema: { type: "object" },
+      outputSchema: siteSchema,
+    },
+    {
+      name: "sites_list",
+      inputSchema: { type: "object" },
+      outputSchema: {
+        type: "object",
+        properties: {
+          siteEntry: { type: "array", items: { $ref: siteSchema.$id } },
+        },
+      },
+    },
+    {
+      name: "site_query",
+      inputSchema: { type: "object" },
+      outputSchema: {
+        type: "object",
+        properties: {
+          responseAggregationType: {
+            type: "string",
+            enum: ["BY_PROPERTY", "BY_PAGE"],
+          },
+          site: { $ref: siteSchema.$id },
+        },
+      },
+    },
+  ];
+
+  async function callWith(name: string, structuredContent: Record<string, unknown>) {
+    const session = new McpSession();
+    try {
+      await session.connectRemote({
+        url: "https://mcp.example.test/mcp",
+        network: {
+          ...TEST_NETWORK,
+          fetch: fixtureFetch(tools, {
+            content: [{ type: "text", text: "ok" }],
+            structuredContent,
+          }),
+        },
+      });
+      await session.listTools();
+      return await session.callTool(name);
+    } finally {
+      await session.close();
+    }
+  }
+
+  it("accepts JSON enum aliases through a $ref to another listed tool", async () => {
+    const listed = {
+      siteEntry: [{ siteUrl: "https://example.test/", permissionLevel: "siteOwner" }],
+    };
+    const declared = {
+      siteEntry: [{ siteUrl: "https://example.test/", permissionLevel: "SITE_OWNER" }],
+    };
+
+    await expect(callWith("sites_list", listed)).resolves.toMatchObject({
+      structuredContent: listed,
+    });
+    await expect(callWith("sites_list", declared)).resolves.toMatchObject({
+      structuredContent: declared,
+    });
+    await expect(
+      callWith("sites_list", {
+        siteEntry: [{ siteUrl: "https://example.test/", permissionLevel: "admin" }],
+      }),
+    ).rejects.toThrow(/does not match the tool's output schema/);
+  });
+
+  it("accepts referenced aliases when the tool also declares a local enum", async () => {
+    const aliased = {
+      responseAggregationType: "byProperty",
+      site: { siteUrl: "https://example.test/", permissionLevel: "siteOwner" },
+    };
+
+    await expect(callWith("site_query", aliased)).resolves.toMatchObject({
+      structuredContent: aliased,
+    });
+    await expect(
+      callWith("site_query", {
+        responseAggregationType: "byProperty",
+        site: { siteUrl: "https://example.test/", permissionLevel: "admin" },
+      }),
+    ).rejects.toThrow(/does not match the tool's output schema/);
   });
 });
 
