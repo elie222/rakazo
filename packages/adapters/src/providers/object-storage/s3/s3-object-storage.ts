@@ -4,7 +4,7 @@ import type { Socket } from "node:net";
 import type { Duplex, Readable } from "node:stream";
 import { addAbortSignal } from "node:stream";
 import type * as S3Sdk from "@aws-sdk/client-s3";
-import type { ObjectStorage } from "@rakazo/adapter-kit";
+import type { ListedObject, ObjectStorage } from "@rakazo/adapter-kit";
 import { warnExpectedFailure } from "@rakazo/logging";
 import type { ObjectStorageConnection } from "../../../storage/object-storage-common.js";
 import {
@@ -276,10 +276,7 @@ export class S3ObjectStorage implements ObjectStorage {
     }
   }
 
-  async *list(
-    prefix: string,
-    signal?: AbortSignal,
-  ): AsyncGenerator<{ key: string; lastModified: Date }> {
+  async *list(prefix: string, signal?: AbortSignal): AsyncGenerator<ListedObject> {
     const { sdk, client } = await this.connect();
     let ContinuationToken: string | undefined;
     do {
@@ -298,6 +295,7 @@ export class S3ObjectStorage implements ObjectStorage {
         if (!object.Key?.startsWith(this.config.prefix)) continue;
         yield {
           key: object.Key.slice(this.config.prefix.length),
+          size: object.Size,
           lastModified: object.LastModified ?? new Date(0),
         };
       }

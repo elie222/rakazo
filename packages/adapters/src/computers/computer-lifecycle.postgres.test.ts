@@ -15,6 +15,7 @@ import { sleepComputerIfIdle } from "./computer-idle.js";
 import {
   acquireComputerExecutionLease,
   ComputerBusyError,
+  ComputerRecoveryRequiredError,
   holdComputerExecutionLeaseForTakeover,
   provisionComputer,
   releaseComputerExecutionLease,
@@ -126,6 +127,7 @@ describePostgres("Team Computer takeover recovery (PostgreSQL)", () => {
     "start",
     "stop",
     "reconnect",
+    "abandoned",
     "running",
     "vanished",
     "crashed",
@@ -261,19 +263,8 @@ describePostgres("Team Computer takeover recovery (PostgreSQL)", () => {
           restorePending: true,
         });
         const { homeRevisionAt: savedAt, restoreRetryAt } = await row();
-        // A setup failure never started a restore. An explicit update clears the cooldown itself.
         if (next !== "unprepared" && next !== "update") {
-          expect(restoreRetryAt?.getTime()).toBeGreaterThan(Date.now());
-          if (next === "start") {
-            await expect(provisionComputer(deps, computerId, context)).rejects.toBeInstanceOf(
-              ComputerBusyError,
-            );
-          }
-          // Simulate expiry without sleeping. Keep the timestamp so a second failure backs off.
-          await prisma.computer.update({
-            where: { id: computerId },
-            data: { restoreRetryAt: new Date(0) },
-          });
+          expect(restoreRetryAt).toBeInstanceOf(Date);
         }
 
         const expected = ["a.txt", "b.txt"];
@@ -297,11 +288,18 @@ describePostgres("Team Computer takeover recovery (PostgreSQL)", () => {
             data: { state: "suspending", updatedAt: new Date(0) },
           });
           failRestore();
-          await expect(provisionComputer(deps, computerId, context)).rejects.toThrow();
-          expect(await row()).toMatchObject({ state: "error", restorePending: true });
-          expect((await row()).restoreRetryAt?.getTime()).toBeGreaterThan(
-            Date.now() + 5 * 60 * 60_000,
+          await expect(provisionComputer(deps, computerId, context)).rejects.toBeInstanceOf(
+            ComputerRecoveryRequiredError,
           );
+          expect(await row()).toMatchObject({ state: "quarantined", restorePending: true });
+          await expect(provisionComputer(deps, computerId, context)).rejects.toBeInstanceOf(
+            ComputerRecoveryRequiredError,
+          );
+          expect(await homeFiles()).toEqual(expected);
+          await replaceComputer(deps, computerId, "recover", context);
+          expect((await row()).restoreRetryAt).toBeNull();
+          return;
+        } else if (next === "abandoned") {
           // Idle sleep stops an abandoned claim on it without saving.
           await prisma.computer.update({
             where: { id: computerId },

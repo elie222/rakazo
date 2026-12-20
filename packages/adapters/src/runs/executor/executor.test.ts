@@ -584,20 +584,33 @@ describe("run workspace checkpoint", () => {
     }
   });
 
-  it("still stops a cancelled run whose checkpoint fails", async () => {
+  it("does not restart an interrupted checkpoint during cancelled run cleanup", async () => {
     const controller = new AbortController();
     const aborted = new DOMException("Aborted", "AbortError");
-    const checkpoint = createRunWorkspaceCheckpoint(
-      async () => {
-        controller.abort(aborted);
-        throw aborted;
-      },
-      computer,
-      controller.signal,
-    );
+    const persist = vi.fn(async () => {
+      controller.abort(aborted);
+      throw aborted;
+    });
+    const checkpoint = createRunWorkspaceCheckpoint(persist, computer, controller.signal, () => ({
+      shuttingDown: true,
+      leaseValid: true,
+    }));
     checkpoint.markDirty();
-
-    await expect(checkpoint.flush()).rejects.toBe(aborted);
+    const sink = createTestSink();
+    installLogger(createLogger({ service: "test", sinks: [sink] }));
+    try {
+      await expect(checkpoint.flush()).rejects.toBe(aborted);
+      await expect(checkpoint.flush()).rejects.toBe(aborted);
+      expect(persist).toHaveBeenCalledOnce();
+      expect(
+        sink.events.filter((event) => event.message === "computer.checkpoint_cancelled"),
+      ).toMatchObject([
+        { phase: "in_progress", shuttingDown: true, leaseValid: true },
+        { phase: "before_start", shuttingDown: true, leaseValid: true },
+      ]);
+    } finally {
+      installLogger(createLogger({ service: "test", level: "off", sinks: [] }));
+    }
   });
 });
 

@@ -1462,6 +1462,7 @@ msgid "Active: {name}"
 msgstr "Đang hoạt động: {name}"
 
 #: apps/mobile/components/inbox/inbox-header.tsx
+#: apps/mobile/components/thread/special-message-card.tsx
 #: apps/mobile/components/vault/vault-item-sheet.tsx
 #: apps/mobile/lib/inbox/use-inbox-header.ts
 #: apps/web/src/components/vault/VaultItemActivity.tsx
@@ -1955,6 +1956,7 @@ msgstr "Cả ngày"
 msgid "All files"
 msgstr "Tất cả tệp"
 
+#: apps/mobile/app/(settings)/account.tsx
 #: apps/web/src/pages/settings/UsageSettingsPanel.tsx
 msgid "All models"
 msgstr "Tất cả mô hình"
@@ -3678,6 +3680,7 @@ msgid "Change bot"
 msgstr "Đổi trợ lý"
 
 #: apps/mobile/lib/cards/run-error-presentation.ts
+#: apps/web/src/pages/shell/composer/chat-composer-area.tsx
 #: apps/web/src/pages/shell/composer/composer-error.tsx
 msgid "Change model"
 msgstr "Đổi mô hình"
@@ -4222,6 +4225,7 @@ msgid "Close page"
 msgstr "Đóng trang"
 
 #: apps/web/src/pages/shell/bots/bot-panel.tsx
+#: apps/web/src/pages/shell/chat/helper-details.tsx
 #: apps/web/src/pages/shell/side-panel.tsx
 #: apps/web/src/pages/space/GroupPanel.tsx
 msgid "Close panel"
@@ -7215,6 +7219,10 @@ msgstr "Đầu nối tuỳ chỉnh"
 #: apps/web/src/components/vault/VaultItemEditor.tsx
 msgid "Custom header"
 msgstr "Header tuỳ chỉnh"
+
+#: packages/i18n/src/billing.ts
+msgid "Custom models use current names. Usage is grouped by model ID across servers."
+msgstr "Các mô hình tùy chỉnh dùng tên hiện tại. Mức sử dụng được nhóm theo ID mô hình trên các máy chủ."
 
 #: apps/mobile/app/sign-in.tsx
 msgid "Custom server"
@@ -10443,6 +10451,7 @@ msgstr "Đang tải cài đặt bộ nhớ…"
 msgid "Loading model catalog…"
 msgstr "Đang tải danh mục mô hình…"
 
+#: apps/mobile/app/(settings)/account.tsx
 #: apps/web/src/pages/settings/UsageSettingsPanel.tsx
 msgid "Loading model name…"
 msgstr "Đang tải tên mô hình…"
@@ -11156,6 +11165,7 @@ msgstr "ID mô hình"
 msgid "Model ID"
 msgstr "ID mô hình"
 
+#: apps/mobile/app/(settings)/account.tsx
 #: apps/web/src/pages/settings/UsageSettingsPanel.tsx
 msgid "Model name unavailable"
 msgstr "Không có tên mô hình"
@@ -12855,6 +12865,7 @@ msgstr "Ứng dụng khác"
 msgid "Other computers"
 msgstr "Máy tính khác"
 
+#: apps/mobile/app/(settings)/model-connection.tsx
 #: apps/mobile/components/models/compatible-endpoint-form.tsx
 #: apps/web/src/components/models/FoundModelPicker.tsx
 #: apps/web/src/pages/model-settings/compatible-model-fields.tsx
@@ -18399,6 +18410,7 @@ msgstr "Đơn vị"
 msgid "Unlink"
 msgstr "Huỷ liên kết"
 
+#: apps/mobile/app/(settings)/account.tsx
 #: apps/web/src/pages/settings/UsageSettingsPanel.tsx
 msgid "Unlisted model"
 msgstr "Mô hình không có trong danh sách"
@@ -18984,6 +18996,10 @@ msgstr "Mô hình video"
 #: apps/web/src/pages/plugins/plugin-browse.tsx
 msgid "View all"
 msgstr "Xem tất cả"
+
+#: apps/web/src/pages/shell/chat/helper-details.tsx
+msgid "View files in chat"
+msgstr "Xem tệp trong hội thoại"
 
 #: apps/mobile/components/thread/products-block.tsx
 #: apps/web/src/pages/shell/chat/products-block.tsx

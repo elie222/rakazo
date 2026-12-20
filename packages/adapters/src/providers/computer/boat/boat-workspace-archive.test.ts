@@ -17,11 +17,13 @@ import path from "node:path";
 import { gunzipSync } from "node:zlib";
 import type { WorkspaceExportLimits } from "@rakazo/adapter-kit";
 import { SandboxUnresponsiveError } from "@rakazo/adapter-kit";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { RestoreFiles } from "../../../computers/computer-workspace.js";
 import { packHome } from "../../../storage/home-archive.js";
 import { readWorkspaceArchive } from "../../../storage/workspace-archive.js";
 import { inventoryCommand, restoreCommand, uploadRestore } from "./boat-restore.js";
 import { archiveBoatWorkspaceCommand } from "./boat-sandbox.js";
+import { FakeBoatApi, fakeBoatProvider } from "./boat-sandbox.test-support.js";
 
 /** The export script needs GNU find and tar, as the Boat image has; macOS ships BSD ones. */
 function gnu(tool: string): boolean {
@@ -183,27 +185,68 @@ describe.skipIf(process.platform === "win32")("Boat restore", () => {
     expect(Buffer.concat(parts.map((part) => gunzipSync(part)))).toEqual(input);
   });
 
-  it("restores an empty home without exchange support and preserves a populated one", async () => {
+  it("restores without exchange support and rolls back a failed install", async () => {
     const { dir, home, put } = await workspace();
     await put("saved", "restored");
     const target = path.join(dir, "target");
     await mkdir(target);
-    const { count, digest } = await uploadRestore(
-      packHome(home),
-      (index, bytes) => writeFile(path.join(dir, String(index)), bytes),
-      new AbortController().signal,
-    );
-    // An unsupported exchange flag returns EINVAL on both guest platforms.
-    const command = restoreCommand(target, dir, count, digest).replaceAll(
-      "bytes(home),2)",
-      "bytes(home),1073741824)",
-    );
-    const apply = () => spawnSync("bash", ["-c", command], { encoding: "utf8" });
-    expect(apply().status).toBe(0);
-    expect(await readFile(path.join(target, "saved"), "utf8")).toBe("restored");
-    await writeFile(path.join(target, "saved"), "unsaved");
-    expect(apply().stderr.trim()).toBe("RKZH exchange 22 0");
-    expect(await readFile(path.join(target, "saved"), "utf8")).toBe("unsaved");
+    const api = new FakeBoatApi();
+    const provider = fakeBoatProvider(api);
+    const context = {
+      operationId: "test",
+      traceId: "trace",
+      spaceId: "space",
+      userId: "user",
+      botId: "bot",
+      signal: new AbortController().signal,
+    };
+    const computer = await provider.provision({ botId: "bot", homePath: "/unused" }, context);
+    const upload = vi.spyOn(globalThis, "fetch").mockImplementation(async (url, init) => {
+      api.completeUpload(String(url), new Uint8Array(init?.body as Buffer));
+      return new Response(null, { status: 204 });
+    });
+    let failInstall = false;
+    api.installRestore = async (parts, digest) => {
+      for (const [index, part] of parts.entries())
+        await writeFile(path.join(dir, String(index)), part);
+      // An unsupported exchange flag returns EINVAL on both guest platforms.
+      let command = restoreCommand(target, dir, parts.length, digest).replaceAll(
+        "bytes(home),2)",
+        "bytes(home),1073741824)",
+      );
+      if (failInstall)
+        command = command.replace(
+          "home.replace(old)",
+          'home.replace(old); stage.rename(stage.parent / "missing")',
+        );
+      const result = spawnSync("bash", ["-c", command], { encoding: "utf8" });
+      return { exitCode: result.status ?? 1, stderr: result.stderr };
+    };
+    async function* roots() {
+      yield home;
+    }
+    async function* files() {}
+    const apply = () =>
+      provider.importWorkspace(
+        computer,
+        new RestoreFiles(files(), roots(), context.signal),
+        context,
+      );
+    try {
+      await apply();
+      const saved = path.join(target, "saved");
+      expect(await readFile(saved, "utf8")).toBe("restored");
+      await writeFile(saved, "unsaved");
+      failInstall = true;
+      await expect(apply()).rejects.toThrow("Boat restore failed during exchange");
+      expect(await readFile(saved, "utf8")).toBe("unsaved");
+      failInstall = false;
+      await apply();
+      expect(await readFile(saved, "utf8")).toBe("restored");
+      expect((await readdir(dir)).filter((name) => name.startsWith(".rakazo-"))).toEqual([]);
+    } finally {
+      upload.mockRestore();
+    }
   });
 
   it("retries only an interrupted chunk and verifies the staged home before replacing the disk", async () => {

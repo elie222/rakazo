@@ -1462,6 +1462,7 @@ msgid "Active: {name}"
 msgstr "Aktiv: {name}"
 
 #: apps/mobile/components/inbox/inbox-header.tsx
+#: apps/mobile/components/thread/special-message-card.tsx
 #: apps/mobile/components/vault/vault-item-sheet.tsx
 #: apps/mobile/lib/inbox/use-inbox-header.ts
 #: apps/web/src/components/vault/VaultItemActivity.tsx
@@ -1955,6 +1956,7 @@ msgstr "Ganztägig"
 msgid "All files"
 msgstr "Alle Dateien"
 
+#: apps/mobile/app/(settings)/account.tsx
 #: apps/web/src/pages/settings/UsageSettingsPanel.tsx
 msgid "All models"
 msgstr "Alle Modelle"
@@ -3678,6 +3680,7 @@ msgid "Change bot"
 msgstr "Bot wechseln"
 
 #: apps/mobile/lib/cards/run-error-presentation.ts
+#: apps/web/src/pages/shell/composer/chat-composer-area.tsx
 #: apps/web/src/pages/shell/composer/composer-error.tsx
 msgid "Change model"
 msgstr "Modell wechseln"
@@ -4222,6 +4225,7 @@ msgid "Close page"
 msgstr "Seite schließen"
 
 #: apps/web/src/pages/shell/bots/bot-panel.tsx
+#: apps/web/src/pages/shell/chat/helper-details.tsx
 #: apps/web/src/pages/shell/side-panel.tsx
 #: apps/web/src/pages/space/GroupPanel.tsx
 msgid "Close panel"
@@ -7215,6 +7219,10 @@ msgstr "Eigener Connector"
 #: apps/web/src/components/vault/VaultItemEditor.tsx
 msgid "Custom header"
 msgstr "Benutzerdefinierter Header"
+
+#: packages/i18n/src/billing.ts
+msgid "Custom models use current names. Usage is grouped by model ID across servers."
+msgstr "Eigene Modelle verwenden aktuelle Namen. Die Nutzung wird serverübergreifend nach Modell-ID gruppiert."
 
 #: apps/mobile/app/sign-in.tsx
 msgid "Custom server"
@@ -10443,6 +10451,7 @@ msgstr "Erinnerungseinstellungen werden geladen…"
 msgid "Loading model catalog…"
 msgstr "Modellkatalog wird geladen…"
 
+#: apps/mobile/app/(settings)/account.tsx
 #: apps/web/src/pages/settings/UsageSettingsPanel.tsx
 msgid "Loading model name…"
 msgstr "Modellname wird geladen…"
@@ -11156,6 +11165,7 @@ msgstr "Modell-ID"
 msgid "Model ID"
 msgstr "Modell-ID"
 
+#: apps/mobile/app/(settings)/account.tsx
 #: apps/web/src/pages/settings/UsageSettingsPanel.tsx
 msgid "Model name unavailable"
 msgstr "Modellname nicht verfügbar"
@@ -12855,6 +12865,7 @@ msgstr "Andere Apps"
 msgid "Other computers"
 msgstr "Andere Computer"
 
+#: apps/mobile/app/(settings)/model-connection.tsx
 #: apps/mobile/components/models/compatible-endpoint-form.tsx
 #: apps/web/src/components/models/FoundModelPicker.tsx
 #: apps/web/src/pages/model-settings/compatible-model-fields.tsx
@@ -18399,6 +18410,7 @@ msgstr "Einheit"
 msgid "Unlink"
 msgstr "Verknüpfung aufheben"
 
+#: apps/mobile/app/(settings)/account.tsx
 #: apps/web/src/pages/settings/UsageSettingsPanel.tsx
 msgid "Unlisted model"
 msgstr "Nicht gelistetes Modell"
@@ -18984,6 +18996,10 @@ msgstr "Videomodell"
 #: apps/web/src/pages/plugins/plugin-browse.tsx
 msgid "View all"
 msgstr "Alle ansehen"
+
+#: apps/web/src/pages/shell/chat/helper-details.tsx
+msgid "View files in chat"
+msgstr "Dateien im Chat anzeigen"
 
 #: apps/mobile/components/thread/products-block.tsx
 #: apps/web/src/pages/shell/chat/products-block.tsx

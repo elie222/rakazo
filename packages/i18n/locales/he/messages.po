@@ -1462,6 +1462,7 @@ msgid "Active: {name}"
 msgstr "פעילה: {name}"
 
 #: apps/mobile/components/inbox/inbox-header.tsx
+#: apps/mobile/components/thread/special-message-card.tsx
 #: apps/mobile/components/vault/vault-item-sheet.tsx
 #: apps/mobile/lib/inbox/use-inbox-header.ts
 #: apps/web/src/components/vault/VaultItemActivity.tsx
@@ -1955,6 +1956,7 @@ msgstr "כל היום"
 msgid "All files"
 msgstr "כל הקבצים"
 
+#: apps/mobile/app/(settings)/account.tsx
 #: apps/web/src/pages/settings/UsageSettingsPanel.tsx
 msgid "All models"
 msgstr "כל המודלים"
@@ -3678,6 +3680,7 @@ msgid "Change bot"
 msgstr "החלפת בוט"
 
 #: apps/mobile/lib/cards/run-error-presentation.ts
+#: apps/web/src/pages/shell/composer/chat-composer-area.tsx
 #: apps/web/src/pages/shell/composer/composer-error.tsx
 msgid "Change model"
 msgstr "החלפת מודל"
@@ -4222,6 +4225,7 @@ msgid "Close page"
 msgstr "סגירת הדף"
 
 #: apps/web/src/pages/shell/bots/bot-panel.tsx
+#: apps/web/src/pages/shell/chat/helper-details.tsx
 #: apps/web/src/pages/shell/side-panel.tsx
 #: apps/web/src/pages/space/GroupPanel.tsx
 msgid "Close panel"
@@ -7215,6 +7219,10 @@ msgstr "חיבור מותאם"
 #: apps/web/src/components/vault/VaultItemEditor.tsx
 msgid "Custom header"
 msgstr "כותרת מותאמת אישית"
+
+#: packages/i18n/src/billing.ts
+msgid "Custom models use current names. Usage is grouped by model ID across servers."
+msgstr "מודלים מותאמים אישית משתמשים בשמות הנוכחיים. השימוש מקובץ לפי מזהה מודל בכל השרתים."
 
 #: apps/mobile/app/sign-in.tsx
 msgid "Custom server"
@@ -10443,6 +10451,7 @@ msgstr "טוען הגדרות זיכרון…"
 msgid "Loading model catalog…"
 msgstr "טוען קטלוג מודלים…"
 
+#: apps/mobile/app/(settings)/account.tsx
 #: apps/web/src/pages/settings/UsageSettingsPanel.tsx
 msgid "Loading model name…"
 msgstr "טוען את שם המודל…"
@@ -11156,6 +11165,7 @@ msgstr "מזהה מודל"
 msgid "Model ID"
 msgstr "מזהה מודל"
 
+#: apps/mobile/app/(settings)/account.tsx
 #: apps/web/src/pages/settings/UsageSettingsPanel.tsx
 msgid "Model name unavailable"
 msgstr "שם המודל לא זמין"
@@ -12855,6 +12865,7 @@ msgstr "אפליקציות אחרות"
 msgid "Other computers"
 msgstr "מחשבים אחרים"
 
+#: apps/mobile/app/(settings)/model-connection.tsx
 #: apps/mobile/components/models/compatible-endpoint-form.tsx
 #: apps/web/src/components/models/FoundModelPicker.tsx
 #: apps/web/src/pages/model-settings/compatible-model-fields.tsx
@@ -18399,6 +18410,7 @@ msgstr "יחידה"
 msgid "Unlink"
 msgstr "ביטול קישור"
 
+#: apps/mobile/app/(settings)/account.tsx
 #: apps/web/src/pages/settings/UsageSettingsPanel.tsx
 msgid "Unlisted model"
 msgstr "מודל שאינו ברשימה"
@@ -18984,6 +18996,10 @@ msgstr "מודל וידאו"
 #: apps/web/src/pages/plugins/plugin-browse.tsx
 msgid "View all"
 msgstr "הצגת הכול"
+
+#: apps/web/src/pages/shell/chat/helper-details.tsx
+msgid "View files in chat"
+msgstr "הצגת קבצים בצ׳אט"
 
 #: apps/mobile/components/thread/products-block.tsx
 #: apps/web/src/pages/shell/chat/products-block.tsx

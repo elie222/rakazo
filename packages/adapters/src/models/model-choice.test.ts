@@ -222,7 +222,15 @@ function customServer(
     ],
   };
   const prisma = {
-    userModelCredential: { findMany: vi.fn(async () => [credential]) },
+    userModelCredential: {
+      findMany: vi.fn(async () => [credential]),
+      findFirst: async () => credential,
+    },
+    spaceMember: { findUnique: async () => null },
+    spaceSettingOverride: { findUnique: async () => null },
+    userModelRoleChoice: {
+      findMany: async () => [{ position: 0, provider, modelId: "0", credentialId: credential.id }],
+    },
     secret: {
       findMany: vi.fn(async () => [stored]),
       updateMany: async ({ data }: { data: { modelDisplay: unknown } }) =>
@@ -239,6 +247,7 @@ const secret = JSON.stringify({
   kind: "openai_compatible",
   baseUrl: "http://models.example.test/v1",
   enabledModelIds: ["local-llama", "local-qwen"],
+  listedModels: { "local-llama": { displayName: "Untrusted server label" } },
 });
 
 it("upgrades old API keys once, without trusting display settings for runs or after replacement", async () => {
@@ -291,9 +300,14 @@ it("retains hosted endpoint header names without keys, header values or arbitrar
     apiKey: "fixture-private-key",
     headers: { "X-Account": "fixture-private-value" },
     enabledModelIds: ["local-llama"],
+    listedModels: { "local-llama": { displayName: "Local Chat" } },
   };
   const display = modelDisplay(hosted, "v2:fake");
-  expect(display).toMatchObject({ hasKey: true, headerNames: ["X-Account"] });
+  expect(display).toMatchObject({
+    hasKey: true,
+    headerNames: ["X-Account"],
+    listedModels: hosted.listedModels,
+  });
   expect(JSON.stringify(display)).not.toContain("fixture-private");
   expect(
     modelDisplay({ ...hosted, baseUrl: "https://example.test/private" }, "v2:fake"),
@@ -311,6 +325,29 @@ it("retains hosted endpoint header names without keys, header values or arbitrar
 });
 
 describe("custom server models", () => {
+  it("marks a pinned main model added only for display", async () => {
+    const [shown] = await listModelCredentials(customServer(), scope, { showMainModel: true });
+    expect(shown?.displayOnlyModelId).toBe("0");
+    expect(shown?.modelId).toBe("0");
+    expect(shown?.enabledModelIds).toEqual(["local-llama", "local-qwen"]);
+  });
+
+  it("keeps the implicit connection model named when the main model changes at the limit", async () => {
+    const ids = Array.from({ length: 500 }, (_, i) => String(i));
+    const deps = customServer(async () =>
+      JSON.stringify({
+        ...JSON.parse(secret),
+        enabledModelIds: ids,
+        listedModels: { "local-llama": { displayName: "Chat" }, "0": { displayName: "Chat" } },
+      }),
+    );
+    const [shown] = await listModelCredentials(deps, scope, { showMainModel: true });
+    expect(shown?.displayOnlyModelId).toBeUndefined();
+    expect(shown?.preferenceModelId).toBe("local-llama");
+    expect(shown?.enabledModelIds).toEqual([...ids, "local-llama"]);
+    expect(shown?.modelLabels).toEqual({ "0": "Chat (0)", "local-llama": "Chat (local-llama)" });
+  });
+
   it("lists the ids a custom connection serves under its own name", async () => {
     expect(await connectedModelChoices(customServer(), scope)).toEqual([
       {

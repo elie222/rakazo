@@ -1462,6 +1462,7 @@ msgid "Active: {name}"
 msgstr "النشط: {name}"
 
 #: apps/mobile/components/inbox/inbox-header.tsx
+#: apps/mobile/components/thread/special-message-card.tsx
 #: apps/mobile/components/vault/vault-item-sheet.tsx
 #: apps/mobile/lib/inbox/use-inbox-header.ts
 #: apps/web/src/components/vault/VaultItemActivity.tsx
@@ -1955,6 +1956,7 @@ msgstr "طوال اليوم"
 msgid "All files"
 msgstr "كل الملفات"
 
+#: apps/mobile/app/(settings)/account.tsx
 #: apps/web/src/pages/settings/UsageSettingsPanel.tsx
 msgid "All models"
 msgstr "كل النماذج"
@@ -3678,6 +3680,7 @@ msgid "Change bot"
 msgstr "تغيير البوت"
 
 #: apps/mobile/lib/cards/run-error-presentation.ts
+#: apps/web/src/pages/shell/composer/chat-composer-area.tsx
 #: apps/web/src/pages/shell/composer/composer-error.tsx
 msgid "Change model"
 msgstr "تغيير النموذج"
@@ -4222,6 +4225,7 @@ msgid "Close page"
 msgstr "إغلاق الصفحة"
 
 #: apps/web/src/pages/shell/bots/bot-panel.tsx
+#: apps/web/src/pages/shell/chat/helper-details.tsx
 #: apps/web/src/pages/shell/side-panel.tsx
 #: apps/web/src/pages/space/GroupPanel.tsx
 msgid "Close panel"
@@ -7215,6 +7219,10 @@ msgstr "موصل مخصص"
 #: apps/web/src/components/vault/VaultItemEditor.tsx
 msgid "Custom header"
 msgstr "ترويسة مخصصة"
+
+#: packages/i18n/src/billing.ts
+msgid "Custom models use current names. Usage is grouped by model ID across servers."
+msgstr "تستخدم النماذج المخصصة الأسماء الحالية. يتم تجميع الاستخدام حسب معرّف النموذج عبر الخوادم."
 
 #: apps/mobile/app/sign-in.tsx
 msgid "Custom server"
@@ -10443,6 +10451,7 @@ msgstr "جارٍ تحميل إعدادات الذاكرة…"
 msgid "Loading model catalog…"
 msgstr "جارٍ تحميل كتالوج النماذج…"
 
+#: apps/mobile/app/(settings)/account.tsx
 #: apps/web/src/pages/settings/UsageSettingsPanel.tsx
 msgid "Loading model name…"
 msgstr "جارٍ تحميل اسم النموذج…"
@@ -11156,6 +11165,7 @@ msgstr "معرّف النموذج"
 msgid "Model ID"
 msgstr "معرّف النموذج"
 
+#: apps/mobile/app/(settings)/account.tsx
 #: apps/web/src/pages/settings/UsageSettingsPanel.tsx
 msgid "Model name unavailable"
 msgstr "اسم النموذج غير متاح"
@@ -12855,6 +12865,7 @@ msgstr "تطبيقات أخرى"
 msgid "Other computers"
 msgstr "حواسيب أخرى"
 
+#: apps/mobile/app/(settings)/model-connection.tsx
 #: apps/mobile/components/models/compatible-endpoint-form.tsx
 #: apps/web/src/components/models/FoundModelPicker.tsx
 #: apps/web/src/pages/model-settings/compatible-model-fields.tsx
@@ -18399,6 +18410,7 @@ msgstr "الوحدة"
 msgid "Unlink"
 msgstr "إلغاء الربط"
 
+#: apps/mobile/app/(settings)/account.tsx
 #: apps/web/src/pages/settings/UsageSettingsPanel.tsx
 msgid "Unlisted model"
 msgstr "نموذج غير مُدرج"
@@ -18984,6 +18996,10 @@ msgstr "نموذج الفيديو"
 #: apps/web/src/pages/plugins/plugin-browse.tsx
 msgid "View all"
 msgstr "عرض الكل"
+
+#: apps/web/src/pages/shell/chat/helper-details.tsx
+msgid "View files in chat"
+msgstr "عرض الملفات في الدردشة"
 
 #: apps/mobile/components/thread/products-block.tsx
 #: apps/web/src/pages/shell/chat/products-block.tsx

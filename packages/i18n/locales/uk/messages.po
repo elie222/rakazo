@@ -1457,6 +1457,7 @@ msgid "Active: {name}"
 msgstr "Активний: {name}"
 
 #: apps/mobile/components/inbox/inbox-header.tsx
+#: apps/mobile/components/thread/special-message-card.tsx
 #: apps/mobile/components/vault/vault-item-sheet.tsx
 #: apps/mobile/lib/inbox/use-inbox-header.ts
 #: apps/web/src/components/vault/VaultItemActivity.tsx
@@ -1950,6 +1951,7 @@ msgstr "Увесь день"
 msgid "All files"
 msgstr "Усі файли"
 
+#: apps/mobile/app/(settings)/account.tsx
 #: apps/web/src/pages/settings/UsageSettingsPanel.tsx
 msgid "All models"
 msgstr "Усі моделі"
@@ -3673,6 +3675,7 @@ msgid "Change bot"
 msgstr "Змінити бота"
 
 #: apps/mobile/lib/cards/run-error-presentation.ts
+#: apps/web/src/pages/shell/composer/chat-composer-area.tsx
 #: apps/web/src/pages/shell/composer/composer-error.tsx
 msgid "Change model"
 msgstr "Змінити модель"
@@ -4217,6 +4220,7 @@ msgid "Close page"
 msgstr "Закрити сторінку"
 
 #: apps/web/src/pages/shell/bots/bot-panel.tsx
+#: apps/web/src/pages/shell/chat/helper-details.tsx
 #: apps/web/src/pages/shell/side-panel.tsx
 #: apps/web/src/pages/space/GroupPanel.tsx
 msgid "Close panel"
@@ -7210,6 +7214,10 @@ msgstr "Власний конектор"
 #: apps/web/src/components/vault/VaultItemEditor.tsx
 msgid "Custom header"
 msgstr "Власний заголовок"
+
+#: packages/i18n/src/billing.ts
+msgid "Custom models use current names. Usage is grouped by model ID across servers."
+msgstr "Користувацькі моделі використовують поточні назви. Використання групується за ідентифікатором моделі на всіх серверах."
 
 #: apps/mobile/app/sign-in.tsx
 msgid "Custom server"
@@ -10438,6 +10446,7 @@ msgstr "Завантажуємо налаштування пам'яті…"
 msgid "Loading model catalog…"
 msgstr "Завантажуємо каталог моделей…"
 
+#: apps/mobile/app/(settings)/account.tsx
 #: apps/web/src/pages/settings/UsageSettingsPanel.tsx
 msgid "Loading model name…"
 msgstr "Завантажуємо назву моделі…"
@@ -11151,6 +11160,7 @@ msgstr "Ідентифікатор моделі"
 msgid "Model ID"
 msgstr "Ідентифікатор моделі"
 
+#: apps/mobile/app/(settings)/account.tsx
 #: apps/web/src/pages/settings/UsageSettingsPanel.tsx
 msgid "Model name unavailable"
 msgstr "Назва моделі недоступна"
@@ -12850,6 +12860,7 @@ msgstr "Інші застосунки"
 msgid "Other computers"
 msgstr "Інші комп'ютери"
 
+#: apps/mobile/app/(settings)/model-connection.tsx
 #: apps/mobile/components/models/compatible-endpoint-form.tsx
 #: apps/web/src/components/models/FoundModelPicker.tsx
 #: apps/web/src/pages/model-settings/compatible-model-fields.tsx
@@ -18394,6 +18405,7 @@ msgstr "Одиниця"
 msgid "Unlink"
 msgstr "Відв'язати"
 
+#: apps/mobile/app/(settings)/account.tsx
 #: apps/web/src/pages/settings/UsageSettingsPanel.tsx
 msgid "Unlisted model"
 msgstr "Модель поза списком"
@@ -18979,6 +18991,10 @@ msgstr "Модель відео"
 #: apps/web/src/pages/plugins/plugin-browse.tsx
 msgid "View all"
 msgstr "Переглянути все"
+
+#: apps/web/src/pages/shell/chat/helper-details.tsx
+msgid "View files in chat"
+msgstr "Переглянути файли в чаті"
 
 #: apps/mobile/components/thread/products-block.tsx
 #: apps/web/src/pages/shell/chat/products-block.tsx

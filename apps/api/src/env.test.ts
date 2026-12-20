@@ -517,8 +517,8 @@ describe("OIDC environment", () => {
       loadEnv({ ...base, ...oidc, OIDC_AUTHORIZATION_PARAMS: "prompt=select_account&prompt=none" }),
     ).toThrow("OIDC_AUTHORIZATION_PARAMS sets prompt twice");
   });
-  it("reads a discovery document outside the issuer's standard path", () => {
-    const discoveryUrl = "https://identity.example.test/client/.well-known/openid-configuration";
+  it("accepts an explicitly configured discovery host", () => {
+    const discoveryUrl = "https://metadata.example.test/client/.well-known/openid-configuration";
     expect(loadEnv({ ...base, ...oidc, OIDC_DISCOVERY_URL: discoveryUrl }).oidc?.discoveryUrl).toBe(
       discoveryUrl,
     );
@@ -650,17 +650,35 @@ describe("social sign-in environment", () => {
     });
   });
 
-  it("turns Google and Apple off when SSO is the only way in", () => {
-    const ssoOnly = {
+  it("allows Google alone without passwords and refuses to disable the last provider", () => {
+    const google = {
+      ...base,
+      AUTH_PASSWORD_ENABLED: "false",
+      GOOGLE_CLIENT_ID: "c",
+      GOOGLE_CLIENT_SECRET: "s",
+    };
+    expect(loadEnv(google)).toMatchObject({
+      passwordAuth: false,
+      social: { providers: [{ id: "google" }] },
+    });
+    expect(() => loadEnv({ ...google, AUTH_SOCIAL_ENABLED: "false" })).toThrow(/requires OIDC/);
+  });
+
+  it("requires an explicit opt-in to add social providers to SSO-only servers", () => {
+    const server = {
+      ...base,
+      ...apple,
+      GOOGLE_CLIENT_ID: "c",
+      GOOGLE_CLIENT_SECRET: "s",
       OIDC_ISSUER: "https://identity.example.test",
       OIDC_CLIENT_ID: "client",
       OIDC_CLIENT_SECRET: "secret",
       AUTH_PASSWORD_ENABLED: "false",
     };
+    expect(loadEnv(server).social).toBeUndefined();
     expect(
-      loadEnv({ ...base, ...apple, ...ssoOnly, GOOGLE_CLIENT_ID: "c", GOOGLE_CLIENT_SECRET: "s" })
-        .social,
-    ).toBeUndefined();
+      loadEnv({ ...server, AUTH_SOCIAL_ENABLED: "true" }).social?.providers.map((p) => p.id),
+    ).toEqual(["google", "apple"]);
   });
 
   it("reads the Apple private key from a file", () => {
