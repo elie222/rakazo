@@ -74,6 +74,8 @@ describe("MCP server health", () => {
         if (key === "OR") return (value as Row[]).some(matches);
         if (key === "AND") return (value as Row[]).every(matches);
         const current = (server as Row)[key];
+        if (key === "healthMessage" && value && typeof value === "object" && "not" in value)
+          return current !== null && current !== value.not;
         if (key === "healthCheckedAt" && value && typeof value === "object" && "lte" in value) {
           return current instanceof Date && value.lte instanceof Date && current <= value.lte;
         }
