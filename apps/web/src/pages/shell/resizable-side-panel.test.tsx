@@ -192,6 +192,16 @@ describe("ResizableSidePanel keyboard", () => {
     expect(document.activeElement).toBe(byId("opener"));
   });
 
+  it("accepts Escape from the focused row controlling the open panel", () => {
+    openFromButton("settings");
+    const row = byId("opener");
+    row.focus();
+    byId("close").id = "details";
+    row.setAttribute("aria-controls", "details");
+    expect(pressEscape(row).defaultPrevented).toBe(true);
+    expect(panelOpen()).toBe(false);
+  });
+
   it("returns focus to the opener when the close button is used", () => {
     openFromButton("settings");
     act(() => byId("close").click());

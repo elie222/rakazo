@@ -190,6 +190,8 @@ export interface AgentRunRequest {
   usageOperationKind?: UsageOperationKind;
   /** Distinguishes user turns from automatic work in cache measurements. */
   userTriggered?: boolean;
+  /** A standalone request to compact the live session, before adding turn context. */
+  compactSession?: boolean;
   botId: string;
   threadId: string;
   runId: string;
@@ -228,6 +230,9 @@ export interface AgentRunRequest {
     transcript?: string;
   }>;
   currentTurnImages?: AgentInputImage[];
+  loadTurnMedia?: (
+    mimeTypes: readonly string[],
+  ) => Promise<Array<{ mimeType: string; data: Uint8Array }>>;
   /** A confirmed image belongs to this run, including a resumed waiting-input reply. */
   currentRunRequiresImageInput?: boolean;
   /** Server verified legacy attachment bytes remain available to file tools. */

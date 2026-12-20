@@ -48,6 +48,7 @@ export const JA_MESSAGES: Record<string, string> = {
   "Checking for Updates…": "アップデートを確認中…",
   "Downloading Update…": "アップデートをダウンロード中…",
   "Restart to Update…": "再起動してアップデート…",
+  "Installing Update…": "アップデートをインストール中…",
   "Downloading Rakazo {version}…": "Rakazo {version}をダウンロード中…",
   "Rakazo {version} is ready to install.": "Rakazo {version}をインストールする準備ができました。",
   Restart: "再起動",

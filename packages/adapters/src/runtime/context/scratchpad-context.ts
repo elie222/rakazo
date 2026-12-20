@@ -6,6 +6,7 @@ import {
   SCRATCHPAD_CLOSING,
   SCRATCHPAD_CUT_HINT,
   SCRATCHPAD_PREAMBLE,
+  scratchpadCompletedNote,
   scratchpadMoreItemsNote,
   scratchpadParkedNote,
 } from "./scratchpad-context.prompt.js";
@@ -15,13 +16,50 @@ const MAX_OPEN_ITEMS = 40;
 const NOTES_SEPARATOR = " — ";
 const CUT = "…";
 
+type ScratchpadScope = { spaceId: string; botId: string; memberUserId?: string | null };
+
+async function completedForTurn(prisma: PrismaClient, scope: ScratchpadScope, at: Date) {
+  const done = await prisma.scratchpadItem.findMany({
+    where: {
+      ...scope,
+      memberUserId: scope.memberUserId ?? null,
+      status: "done",
+      userCompletedAt: { lte: at },
+    },
+    orderBy: { userCompletedAt: "desc" },
+    select: { title: true, userCompletedAt: true },
+    take: 5,
+  });
+  if (!done.length) return "";
+  // Use the previous successful turn as the boundary so failed attempts don't consume check-offs.
+  const previous = await prisma.run.findFirst({
+    where: {
+      spaceId: scope.spaceId,
+      botId: scope.botId,
+      thread: { memberUserId: scope.memberUserId ?? null },
+      OR: [{ trigger: "user" }, { trigger: "follow_up", sourceMessage: { role: "user" } }],
+      status: "completed",
+      createdAt: { lt: at },
+    },
+    orderBy: { createdAt: "desc" },
+    select: { createdAt: true },
+  });
+  const titles = done
+    .filter(
+      (item) => item.userCompletedAt && (!previous || item.userCompletedAt > previous.createdAt),
+    )
+    .map((item) => escapePromptData(item.title));
+  return titles.length ? scratchpadCompletedNote(titles) : "";
+}
+
 export async function loadAgentScratchpadContext(
   deps: ScratchpadToolDeps | { prisma: PrismaClient },
-  input: { spaceId: string; botId: string; memberUserId?: string | null },
+  { userTurnAt, ...input }: ScratchpadScope & { userTurnAt?: Date },
   maxBytes = MAX_SCRATCHPAD_CONTEXT_BYTES,
 ): Promise<string | undefined> {
   // Parked work is set aside: it is counted here and read on demand, so it never crowds out open work.
-  const [items, parked] = await Promise.all([
+  const [completed, items, parked] = await Promise.all([
+    userTurnAt ? completedForTurn(deps.prisma, input, userTurnAt) : "",
     listScratchpadItems(deps, { ...input, status: "open" }),
     deps.prisma.scratchpadItem.count({
       where: {
@@ -32,8 +70,16 @@ export async function loadAgentScratchpadContext(
       },
     }),
   ]);
-  if (items.length === 0 && parked === 0) return undefined;
+  const notice = truncateUtf8(completed, Math.floor(maxBytes / 3));
+  if (items.length === 0 && parked === 0) return notice || undefined;
+  return notice + formatOpenItems(items, parked, maxBytes - byteLength(notice));
+}
 
+function formatOpenItems(
+  items: Awaited<ReturnType<typeof listScratchpadItems>>,
+  parked: number,
+  maxBytes: number,
+) {
   const fixedBytes = byteLength(SCRATCHPAD_PREAMBLE) + byteLength(SCRATCHPAD_CLOSING);
   if (maxBytes <= fixedBytes)
     return truncateUtf8(`${SCRATCHPAD_PREAMBLE}${SCRATCHPAD_CLOSING}`, maxBytes);

@@ -1,6 +1,7 @@
 import { useLingui } from "@lingui/react/macro";
 import { useTimeout } from "@rakazo/chat-ui/hooks";
 import type { PageSectionAnchor, PageState } from "@rakazo/contracts";
+import type { PageSelection } from "@rakazo/core";
 import type { ComponentProps } from "react";
 import { useCallback, useState } from "react";
 import { PageFrame } from "./PageFrame";
@@ -49,6 +50,7 @@ export function PageDrawing({
   onRunRoutine,
   routineVersion,
   onSource,
+  onComment,
   onSections,
   onSaveState,
   onClose,
@@ -60,6 +62,7 @@ export function PageDrawing({
   onRunRoutine?: (id: string) => void;
   onAsk?: ComponentProps<typeof PageFrame>["onAsk"];
   onSource?: ComponentProps<typeof PageFrame>["onSource"];
+  onComment?: (selection: PageSelection) => void;
   onSections?: (sections: PageSectionAnchor[]) => void;
   onSaveState?: (values: PageState) => void;
   onClose?: () => void;
@@ -81,6 +84,7 @@ export function PageDrawing({
             onAsk={onAsk}
             onRunRoutine={onRunRoutine}
             onSource={onSource}
+            onComment={onComment}
             onSections={onSections}
             onSaveState={onSaveState}
             onHeight={onDrawn}

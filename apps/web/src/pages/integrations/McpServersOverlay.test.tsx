@@ -14,6 +14,7 @@ import { McpServersOverlay } from "./McpServersOverlay";
 
 const mocks = vi.hoisted(() => ({
   list: vi.fn(),
+  spaceAccess: vi.fn().mockResolvedValue({ servers: [], spaces: [] }),
   create: vi.fn(),
   createForBots: vi.fn(),
   createInSpaces: vi.fn(),
@@ -1214,6 +1215,49 @@ it("shows an organization server the member cannot manage without its actions", 
     expect(host.querySelector("#mcp-name")).toBeNull();
     expect(host.querySelector('button[aria-label="Actions for Shared"]')).toBeNull();
     expect(host.textContent).not.toContain("Reconnect OAuth");
+  } finally {
+    await act(async () => root.unmount());
+  }
+});
+
+it("offers an organization admin only the organization's Spaces for its server", async () => {
+  api.me.mockReset().mockResolvedValue({ spaceId: "space_1" });
+  organizations.current = {
+    organizations: [
+      {
+        id: "org_1",
+        name: "Acme",
+        role: "admin",
+        memberCount: 3,
+        spaceIds: ["space_1"],
+      },
+      { id: "org_2", name: "Globex", role: "admin", memberCount: 3, spaceIds: ["space_2"] },
+    ],
+    activeOrganizationId: "org_1",
+  };
+  const shared = { ...oauthServer("Shared"), organization: true, manageable: true };
+  mocks.list.mockReset().mockResolvedValue([shared, oauthServer("Mine")]);
+  const spaces = [
+    { id: "space_1", name: "Team" },
+    { id: "space_3", name: "Support" },
+  ];
+  mocks.spaceAccess.mockResolvedValueOnce({
+    spaces,
+    servers: [
+      { ...shared, availability: { allSpaces: true, spaceIds: [] } },
+      { id: "hidden", name: "Orders", availability: { allSpaces: false, spaceIds: ["space_3"] } },
+    ],
+  });
+  const host = document.createElement("div");
+  const root = createRoot(host);
+  try {
+    await act(async () =>
+      root.render(<SpaceRpcProvider spaceId="space_1">{overlay()}</SpaceRpcProvider>),
+    );
+    await vi.waitFor(() => expect(host.textContent).toContain("Orders"));
+    expect(host.textContent).toContain("Support");
+    expect(host.textContent).toContain("Team");
+    expect(host.textContent).toContain("All spaces");
   } finally {
     await act(async () => root.unmount());
   }

@@ -363,6 +363,7 @@ describe("BoatSandboxProvider dev sandboxes", () => {
     expect(created.size).toBe("small");
     expect(createSpy).toHaveBeenCalledWith(
       {
+        idempotencyKey: expect.any(String),
         createSandboxRequest: expect.objectContaining({
           type: "small",
           noEnv: true,

@@ -227,7 +227,7 @@ function OwnerPages({
               pin.mutate({ pageId: page.id, pinned: !page.pinned });
             }}
           >
-            {page.pinned ? <Trans>Unpin</Trans> : <Trans>Pin</Trans>}
+            {page.pinned ? <Trans>Unpin from sidebar</Trans> : <Trans>Pin to sidebar</Trans>}
           </DropdownMenuItem>
           <DropdownMenuItem variant="destructive" onClick={() => setDeleting(page)}>
             <Trans>Delete</Trans>

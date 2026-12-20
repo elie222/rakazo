@@ -1,6 +1,10 @@
 import { Trans, useLingui } from "@lingui/react/macro";
 import type { ModelCatalogEntry, ModelCredential } from "@rakazo/contracts";
-import { credentialForModel, modelDefaultThinkingLevel, modelThinkingLevels } from "@rakazo/core";
+import {
+  connectionForModelChoice,
+  modelDefaultThinkingLevel,
+  modelThinkingLevels,
+} from "@rakazo/core";
 import { thinkingLevelLabel } from "@rakazo/i18n/thinking-level";
 import {
   Button,
@@ -53,11 +57,9 @@ export function RoutineModelSettings({
         (entry) => entry.provider === selectedModel.provider && entry.id === selectedModel.modelId,
       )
     : undefined;
-  const selectedCredential = credentialForModel(
-    credentials,
-    selectedModel?.provider,
-    selectedModel?.modelId,
-  );
+  const selectedCredential = selectedModel
+    ? connectionForModelChoice(credentials, selectedModel)
+    : undefined;
   const thinkingOptions = modelThinkingLevels(
     selectedCredential,
     selectedEntry,

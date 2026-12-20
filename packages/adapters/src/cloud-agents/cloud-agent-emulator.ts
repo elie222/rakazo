@@ -6,6 +6,8 @@ const ACTIVE_RUN = new Set(["CREATING", "RUNNING"]);
 interface WireRun {
   id: string;
   status: string;
+  branch?: string;
+  prUrl?: string;
 }
 
 interface WireAgent {
@@ -17,8 +19,6 @@ interface WireAgent {
   latestRunId: string;
   runs: Map<string, WireRun>;
   runningGets: number;
-  branch?: string;
-  prUrl?: string;
 }
 
 /**
@@ -118,8 +118,9 @@ export class CursorCloudAgentEmulator {
   complete(id: string, options: { failed?: boolean; prUrl?: string } = {}) {
     const agent = this.agents.get(id)!;
     this.setRunStatus(id, options.failed ? "ERROR" : "FINISHED");
-    agent.branch = "emulator/task";
-    agent.prUrl =
+    const run = agent.runs.get(agent.latestRunId)!;
+    run.branch = "emulator/task";
+    run.prUrl =
       options.prUrl ??
       (agent.autoCreatePR && agent.repository
         ? `${agent.repository.replace(/\.git$/, "")}/pull/1`
@@ -164,10 +165,10 @@ export class CursorCloudAgentEmulator {
       id: run.id,
       agentId: agent.id,
       status: run.status,
-      ...(agent.branch
+      ...(run.branch
         ? {
             git: {
-              branches: [{ repoUrl: agent.repository, branch: agent.branch, prUrl: agent.prUrl }],
+              branches: [{ repoUrl: agent.repository, branch: run.branch, prUrl: run.prUrl }],
             },
           }
         : {}),

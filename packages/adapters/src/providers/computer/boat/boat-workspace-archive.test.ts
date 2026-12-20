@@ -17,11 +17,16 @@ import path from "node:path";
 import { gunzipSync } from "node:zlib";
 import type { WorkspaceExportLimits } from "@rakazo/adapter-kit";
 import { SandboxUnresponsiveError } from "@rakazo/adapter-kit";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { RestoreFiles } from "../../../computers/computer-workspace.js";
+import { ExportCacheMiss, WorkspaceExport } from "../../../computers/workspace-export.js";
+import { LocalAgentHomeStore } from "../../../storage/home.js";
 import { packHome } from "../../../storage/home-archive.js";
 import { readWorkspaceArchive } from "../../../storage/workspace-archive.js";
+import { filterExport } from "./boat-export.js";
 import { inventoryCommand, restoreCommand, uploadRestore } from "./boat-restore.js";
 import { archiveBoatWorkspaceCommand } from "./boat-sandbox.js";
+import { FakeBoatApi, fakeBoatProvider } from "./boat-sandbox.test-support.js";
 
 /** The export script needs GNU find and tar, as the Boat image has; macOS ships BSD ones. */
 function gnu(tool: string): boolean {
@@ -114,6 +119,22 @@ describe.skipIf(!gnuTools)("Boat workspace archive script", () => {
     );
   });
 
+  it("keeps long paths without paying an extra timestamp header for every small file", async () => {
+    const { home, put, archive } = await workspace();
+    const long = "x".repeat(150);
+    await put(long, "long");
+    for (let i = 0; i < 32; i++) await put(String(i), "x");
+    expect(archiveScript(home, archive).status).toBe(0);
+    const files = await read(archive);
+    expect(files).toHaveLength(33);
+    expect(files).toContainEqual([long, "long", false]);
+    // One 512-byte header and one payload block each, one extended path,
+    // two end blocks and at most one tar record of padding.
+    expect(gunzipSync(await readFile(archive)).length).toBeLessThanOrEqual(
+      33 * 1024 + 2048 + 10240,
+    );
+  });
+
   it("archives an empty workspace", async () => {
     const { home, archive } = await workspace();
     expect(archiveScript(home, archive).status).toBe(0);
@@ -183,6 +204,70 @@ describe.skipIf(process.platform === "win32")("Boat restore", () => {
     expect(Buffer.concat(parts.map((part) => gunzipSync(part)))).toEqual(input);
   });
 
+  it("restores without exchange support and rolls back a failed install", async () => {
+    const { dir, home, put } = await workspace();
+    await put("saved", "restored");
+    const target = path.join(dir, "target");
+    await mkdir(target);
+    const api = new FakeBoatApi();
+    const provider = fakeBoatProvider(api);
+    const context = {
+      operationId: "test",
+      traceId: "trace",
+      spaceId: "space",
+      userId: "user",
+      botId: "bot",
+      signal: new AbortController().signal,
+    };
+    const computer = await provider.provision({ botId: "bot", homePath: "/unused" }, context);
+    const upload = vi.spyOn(globalThis, "fetch").mockImplementation(async (url, init) => {
+      api.completeUpload(String(url), new Uint8Array(init?.body as Buffer));
+      return new Response(null, { status: 204 });
+    });
+    let failInstall = false;
+    api.installRestore = async (parts, digest) => {
+      for (const [index, part] of parts.entries())
+        await writeFile(path.join(dir, String(index)), part);
+      // An unsupported exchange flag returns EINVAL on both guest platforms.
+      let command = restoreCommand(target, dir, parts.length, digest).replaceAll(
+        "bytes(home),2)",
+        "bytes(home),1073741824)",
+      );
+      if (failInstall)
+        command = command.replace(
+          "home.replace(old)",
+          'home.replace(old); stage.rename(stage.parent / "missing")',
+        );
+      const result = spawnSync("bash", ["-c", command], { encoding: "utf8" });
+      return { exitCode: result.status ?? 1, stderr: result.stderr };
+    };
+    async function* roots() {
+      yield home;
+    }
+    async function* files() {}
+    const apply = () =>
+      provider.importWorkspace(
+        computer,
+        new RestoreFiles(files(), roots(), context.signal),
+        context,
+      );
+    try {
+      await apply();
+      const saved = path.join(target, "saved");
+      expect(await readFile(saved, "utf8")).toBe("restored");
+      await writeFile(saved, "unsaved");
+      failInstall = true;
+      await expect(apply()).rejects.toThrow("Boat restore failed during exchange");
+      expect(await readFile(saved, "utf8")).toBe("unsaved");
+      failInstall = false;
+      await apply();
+      expect(await readFile(saved, "utf8")).toBe("restored");
+      expect((await readdir(dir)).filter((name) => name.startsWith(".rakazo-"))).toEqual([]);
+    } finally {
+      upload.mockRestore();
+    }
+  });
+
   it("retries only an interrupted chunk and verifies the staged home before replacing the disk", async () => {
     const { dir, home, put } = await workspace();
     await put("bin/run me", "hello", 0o700);
@@ -241,3 +326,57 @@ describe.skipIf(process.platform === "win32")("Boat restore", () => {
     expect((await stat(path.join(target, "empty"))).size).toBe(0);
   });
 });
+
+it.skipIf(process.platform === "win32")(
+  "only reuses unchanged regular files from the current inventory",
+  async () => {
+    const { dir, home, archive } = await workspace();
+    const store = new LocalAgentHomeStore(dir);
+    const name = "payload 'with\nnewline";
+    const bytes = Buffer.alloc(16 * 1024 ** 2, 42);
+    const file = path.join(home, name);
+    const cached = path.join(store.pathFor("backup"), name);
+    await mkdir(path.dirname(cached), { recursive: true });
+    await writeFile(cached, bytes);
+    await writeFile(file, bytes, { mode: 0o600 });
+    const plan = () =>
+      new WorkspaceExport({ maxBytes: bytes.length, maxFiles: 1 }, store, "backup", "guest");
+    const signal = new AbortController().signal;
+    const first = plan();
+    await first.prepare(signal);
+    const drain = async (body: AsyncIterable<Uint8Array>) => {
+      for await (const _chunk of body) {
+        /* consume streamed file */
+      }
+    };
+    await drain(first.track({ path: name, body: createReadStream(file) }));
+    first.remember();
+    const second = plan();
+    await second.prepare(signal);
+    const filter = async (entry: string) => {
+      await writeFile(`${archive}.list`, entry);
+      const report = execFileSync(
+        "bash",
+        ["-c", `archive="$1"; ${filterExport(second)}`, "bash", archive],
+        { cwd: home, encoding: "utf8" },
+      );
+      return { report, list: await readFile(`${archive}.list`, "utf8") };
+    };
+    const entry = `./${name}\0`;
+    const hit = await filter(entry);
+    expect(hit.list).toBe("");
+    expect((await filter("")).report.trim()).toBe("RKZ1 END");
+    await chmod(file, 0o700);
+    expect((await filter(entry)).list).toBe(entry);
+    await chmod(file, 0o600);
+    bytes[0] = 43;
+    await writeFile(file, bytes);
+    expect((await filter(entry)).list).toBe(entry);
+    await writeFile(cached, bytes);
+    const recover = async (report: string) => {
+      for await (const f of second.recover(report, signal)) await drain(f.body);
+    };
+    await expect(recover("RKZ1")).rejects.toThrow(ExportCacheMiss);
+    await expect(recover(hit.report)).rejects.toThrow(ExportCacheMiss);
+  },
+);

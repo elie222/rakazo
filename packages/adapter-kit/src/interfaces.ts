@@ -619,16 +619,23 @@ export interface RemoteDiskProvider {
   listOwnedDiskIds?(context: AdapterContext): AsyncIterable<{ diskId: string; createdAt?: Date }>;
 }
 
+export interface ListedObject {
+  key: string;
+  lastModified: Date;
+  /** Physical object length when provided by the listing. */
+  size?: number;
+}
+
 /**
  * A bucket of opaque objects on an S3-compatible service (or a test fake). Only the API and
  * worker hold one; sandboxes never receive its credentials or object URLs.
  */
 export interface ObjectStorage {
   /** Writes the whole stream as one object, replacing any object with that key. */
-  put(key: string, body: AsyncIterable<Uint8Array>): Promise<void>;
+  put(key: string, body: AsyncIterable<Uint8Array>, signal?: AbortSignal): Promise<void>;
   /** Throws when the object does not exist. */
   get(key: string, signal?: AbortSignal): AsyncIterable<Uint8Array>;
-  list(prefix: string, signal?: AbortSignal): AsyncIterable<{ key: string; lastModified: Date }>;
+  list(prefix: string, signal?: AbortSignal): AsyncIterable<ListedObject>;
   /** Missing keys are not an error. */
   delete(keys: readonly string[], signal?: AbortSignal): Promise<void>;
 }

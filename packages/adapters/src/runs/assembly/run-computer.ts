@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import type { ComputerRef } from "@rakazo/adapter-kit";
 import {
   COMPUTER_DAMAGED_ERROR,
@@ -8,8 +9,20 @@ import {
   COMPUTER_UNRESPONSIVE_ERROR,
   isComputerAllowanceUsed,
 } from "@rakazo/contracts";
-import { ComputerRecoveryRequiredError } from "../../computers/computer-lifecycle.js";
+import type { PrismaClient } from "@rakazo/db";
+import { hasActiveComputerControl } from "@rakazo/db";
+import {
+  ComputerRecoveryRequiredError,
+  toComputerRef,
+} from "../../computers/computer-lifecycle.js";
 import { isSandboxDamagedError } from "../../computers/sandbox/sandbox-errors.js";
+
+/** Bind a resumed save to the original guest without putting its provider reference in the turn. */
+export function workspaceSaveTarget(id: string, ref: ComputerRef) {
+  return createHash("sha256")
+    .update(JSON.stringify([id, ref.kind, ref.providerRef]))
+    .digest("hex");
+}
 
 const COMPUTER_RUN_ERRORS = new Set([
   COMPUTER_RATE_LIMIT_ERROR,
@@ -80,4 +93,22 @@ export function lazyRunComputer(start: () => Promise<ComputerRef>, onFailure?: (
       if (failed) throw failure;
     },
   };
+}
+
+/** Resume a pending save without waking the computer or taking a user's screen. */
+export async function runningComputerForSave(prisma: Pick<PrismaClient, "computer">, id: string) {
+  const current = await prisma.computer.findUnique({
+    where: { id },
+    select: {
+      state: true,
+      providerRef: true,
+      kind: true,
+      homeKey: true,
+      controlHolder: true,
+      controlLeaseId: true,
+      controlLeaseExpiresAt: true,
+    },
+  });
+  if (current?.state === "running" && current.providerRef && !hasActiveComputerControl(current))
+    return toComputerRef(current);
 }

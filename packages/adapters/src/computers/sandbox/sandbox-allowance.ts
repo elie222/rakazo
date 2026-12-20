@@ -50,12 +50,13 @@ export async function sandboxAllowance(
   };
 }
 
-/** Whole hours, or tenths under one hour, so time that is left never reads as zero. */
+/** Preserve the final fraction so clients can distinguish it from an exhausted allowance. */
 export function sandboxHoursLeft(
   allowance: { limitMicros: number; usedMicros: number },
   hourMicros = SANDBOX_HOURLY_COST_MICROS,
 ): number {
   const hours = Math.max(0, allowance.limitMicros - allowance.usedMicros) / hourMicros;
+  if (hours < 0.1) return hours;
   return hours >= 1 ? Math.floor(hours) : Math.floor(hours * 10) / 10;
 }
 

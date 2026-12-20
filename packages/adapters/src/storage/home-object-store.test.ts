@@ -22,6 +22,7 @@ import {
   LeaseLostError,
   LocalKeyProvider,
 } from "@rakazo/db";
+import { createLogger, createTestSink, getLogger, installLogger } from "@rakazo/logging";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import {
   checkpointAndStopComputer,
@@ -271,6 +272,99 @@ async function exported(store: LocalAgentHomeStore, homeKey: string) {
 }
 
 describe("ObjectAgentHomeStore", () => {
+  it("reuses encrypted payloads across remote saves and restores after pruning and sweep", async ({
+    onTestFinished,
+  }) => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(new Date("2026-05-10T12:00:00Z"));
+    onTestFinished(() => {
+      vi.useRealTimers();
+    });
+    const { root, storage, records, otherHost, store } = await setup();
+    const writer = new ObjectAgentHomeStore(
+      root,
+      storage,
+      records,
+      undefined,
+      undefined,
+      true,
+      true,
+    );
+    const dir = await staged({ marker: "a" });
+    await store.commit("bot-1", dir, context);
+    const payload = randomBytes(2 * 1024 ** 2);
+    await writeFile(path.join(dir, "payload"), payload);
+    await writer.commit("bot-1", dir, context);
+    const first = new Set(storage.objects.keys());
+    for (const marker of ["b", "c", "d"]) {
+      await writeFile(path.join(dir, "marker"), marker);
+      await writer.commit("bot-1", dir, context);
+    }
+    const written = [...storage.objects]
+      .filter(([key]) => !first.has(key))
+      .reduce((n, [, v]) => n + v.bytes.length, 0);
+    expect(written).toBeLessThan(32768);
+    await writer.sweep(Date.now() + 48 * 3600000);
+    const reader = await otherHost();
+    await reader.hydrate("bot-1");
+    expect((await readFile(path.join(reader.pathFor("bot-1"), "payload"))).equals(payload)).toBe(
+      true,
+    );
+    expect(await readFile(path.join(reader.pathFor("bot-1"), "marker"), "utf8")).toBe("d");
+
+    // A new UTC day must not depend on the previous baseline, even with identical bytes.
+    vi.setSystemTime(new Date("2026-05-11T12:00:00Z"));
+    await writer.commit("bot-1", dir, context);
+    await storage.delete([...first].filter((key) => key.includes("/blocks/")));
+    const fresh = await otherHost();
+    await fresh.hydrate("bot-1");
+    expect((await readFile(path.join(fresh.pathFor("bot-1"), "payload"))).equals(payload)).toBe(
+      true,
+    );
+  });
+
+  it("keeps the published backup on interruption and repairs a corrupted shared block from staging", async ({
+    onTestFinished,
+  }) => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(new Date("2026-05-10T12:00:00Z"));
+    onTestFinished(() => {
+      vi.useRealTimers();
+    });
+    const { root, storage, records, otherHost } = await setup();
+    const writer = new ObjectAgentHomeStore(
+      root,
+      storage,
+      records,
+      undefined,
+      undefined,
+      true,
+      true,
+    );
+    const dir = await staged({ marker: "a", payload: "p".repeat(2 * 1024 ** 2) });
+    const previous = await writer.commit("bot-1", dir, context);
+    await writeFile(path.join(dir, "marker"), "b");
+    const put = storage.put.bind(storage);
+    const stop = new AbortController();
+    vi.spyOn(storage, "put").mockImplementationOnce(async (...args) => {
+      await put(...args);
+      stop.abort();
+    });
+    await expect(
+      writer.commit("bot-1", dir, { ...context, signal: stop.signal }),
+    ).rejects.toThrow();
+    expect((await records.load("bot-1"))?.revision).toBe(previous);
+    expect((await exported(await otherHost(), "bot-1")).marker).toBe("a");
+    const parts = [...storage.objects].filter(([key]) => key.includes("/blocks/"));
+    for (const [, part] of parts) part.bytes.fill(0);
+    await expect((await otherHost()).hydrate("bot-1")).rejects.toThrow();
+    const repaired = await writer.commit("bot-1", dir, context);
+    expect(repaired).not.toContain("-b1-");
+    expect((await exported(await otherHost(), "bot-1")).marker).toBe("b");
+    await writer.sweep(Date.now() + 48 * 3600000);
+    expect([...storage.objects.keys()]).not.toContain(parts.at(-1)![0]);
+  });
+
   it("closes a cancelled export download and preserves the prior cache", async () => {
     const { store, storage, otherHost } = await setup();
     await store.commit("bot-1", await staged({ "notes.txt": "previous" }), context);
@@ -402,6 +496,62 @@ describe("ObjectAgentHomeStore", () => {
     expect(await reader.readFile("bot-1", "a.txt", context)).toBe(text);
     await reader.commit("bot-1", await staged({ "a.txt": "legacy" }), context);
     expect(await writer.readFile("bot-1", "a.txt", context)).toBe("legacy");
+  });
+
+  it("reuses only a readable, byte-identical remote checkpoint", async () => {
+    const { root, storage, records, otherHost } = await setup();
+    const writer = new ObjectAgentHomeStore(root, storage, records, undefined, undefined, true);
+    const save = async (value: string) =>
+      writer.commit("bot-1", await staged({ file: value }), context);
+    const first = await save("same");
+    const put = vi.spyOn(storage, "put");
+    expect(await save("same")).toBe(first);
+    expect(put).not.toHaveBeenCalled();
+    const bytes = [...storage.objects.values()][0]!.bytes;
+    bytes[bytes.length - 1]! ^= 1;
+    const repaired = await save("same");
+    expect(repaired).not.toBe(first);
+    expect(await exported(await otherHost(), "bot-1")).toEqual({ file: "same" });
+    storage.objects.clear();
+    expect(await save("same")).not.toBe(repaired);
+    expect(await exported(await otherHost(), "bot-1")).toEqual({ file: "same" });
+    await save("edit");
+    expect(await exported(await otherHost(), "bot-1")).toEqual({ file: "edit" });
+  });
+
+  it("keeps the first save of a new UTC day even when its contents match an older revision", async () => {
+    const { root, storage, records, versions } = await setup();
+    const writer = new ObjectAgentHomeStore(root, storage, records, undefined, undefined, true);
+    const save = async (value: string) =>
+      writer.commit("bot-1", await staged({ file: value }), context);
+    const old = await save("same");
+    versions[0]!.savedAt = new Date(Date.now() - 8 * 86400000);
+    const today = await save("same");
+    expect(today).not.toBe(old);
+    expect(await save("same")).toBe(today);
+    await save("edit");
+    await save("another");
+    expect(versions.some((v) => v.revision === today)).toBe(true);
+  });
+
+  it("rejects an unchanged checkpoint when another writer advances during verification", async () => {
+    const { root, storage, records, otherHost } = await setup();
+    const writer = new ObjectAgentHomeStore(root, storage, records, undefined, undefined, true);
+    await writer.commit("bot-1", await staged({ file: "old" }), context);
+    const winner = await otherHost();
+    const get = storage.get.bind(storage);
+    let advanced = false;
+    storage.get = async function* (key) {
+      yield* get(key);
+      if (!advanced) {
+        advanced = true;
+        await winner.commit("bot-1", await staged({ file: "new" }), context);
+      }
+    };
+    await expect(writer.commit("bot-1", await staged({ file: "old" }), context)).rejects.toThrow(
+      HomeSaveConflictError,
+    );
+    expect(await exported(await otherHost(), "bot-1")).toEqual({ file: "new" });
   });
 
   it("keeps the last good backup when a compressed upload cannot be verified", async () => {
@@ -1510,7 +1660,7 @@ describe("ObjectAgentHomeStore", () => {
   });
 
   it("deletes the objects of a deleted computer, and stale revisions, when sweeping", async () => {
-    const { store, storage, rows, versions } = await setup(["bot-1", "bot-2"]);
+    const { store, storage, rows, versions, records } = await setup(["bot-1", "bot-2"]);
     await store.commit("bot-1", await staged({ "a.txt": "keep" }), context);
     await store.commit("bot-2", await staged({ "a.txt": "delete" }), context);
     const kept = `homes/${rows[0]!.homeStorageId}/${rows[0]!.homeStorageRevision}`;
@@ -1529,10 +1679,40 @@ describe("ObjectAgentHomeStore", () => {
     const inProgress = `homes/${rows[0]!.homeStorageId}/rev-in-progress`;
     storage.objects.set(inProgress, { bytes: Buffer.from("x"), lastModified: new Date() });
     // Deleting the bot deletes its computer row, and with it the wrapped data key.
+    const deleted = `homes/${rows[1]!.homeStorageId}/${rows[1]!.homeStorageRevision}`;
+    const deletedSize = storage.objects.get(deleted)!.bytes.length;
     rows.splice(1, 1);
 
-    expect(await store.sweep()).toBe(2);
-    expect([...storage.objects.keys()].sort()).toEqual([kept, earlier, inProgress].sort());
+    // A long-running save publishes its revision after the first reference scan.
+    const published = `homes/${rows[0]!.homeStorageId}/rev-published`;
+    storage.objects.set(published, { bytes: Buffer.from("saved"), lastModified: new Date(0) });
+    const revisions = records.revisions.bind(records);
+    vi.spyOn(records, "revisions").mockImplementationOnce(async (ids) => {
+      const snapshot = await revisions(ids);
+      rows[0]!.homeStorageRevision = "rev-published";
+      return snapshot;
+    });
+    const previous = getLogger();
+    const sink = createTestSink();
+    installLogger(createLogger({ service: "test", sinks: [sink] }));
+    try {
+      expect(await store.sweep()).toBe(2);
+      expect(sink.events.find((event) => event.message === "home.storage.inventory")).toMatchObject(
+        {
+          objects: 6,
+          retainedBytes: storage.objects.get(kept)!.bytes.length + 1 + 5,
+          pendingBytes: 1,
+          removableBytes: deletedSize + 1,
+          unknownSizes: 0,
+          removableObjects: 2,
+        },
+      );
+    } finally {
+      installLogger(previous);
+    }
+    expect([...storage.objects.keys()].sort()).toEqual(
+      [kept, earlier, inProgress, published].sort(),
+    );
   });
 
   it("removes folders from the stored copy, so another host never gets them back", async () => {
@@ -1944,6 +2124,35 @@ describe("the local cache of object-backed homes", () => {
     } as unknown as SandboxProvider;
     return { sandbox, restored };
   }
+
+  it("skips comparison only for a known different export of the current revision", async ({
+    onTestFinished,
+  }) => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    onTestFinished(() => {
+      vi.useRealTimers();
+    });
+    const { root, storage, records, otherHost } = await setup();
+    const store = new ObjectAgentHomeStore(root, storage, records, undefined, undefined, true);
+    let value = "a";
+    const { sandbox } = remoteSandbox(async function* () {
+      yield { path: "notes", content: Buffer.from(value) };
+    });
+    const save = (host = store) =>
+      checkpointComputerWorkspace(host, sandbox, "bot-1", boatComputer, context);
+    await save();
+    const downloads = vi.spyOn(storage, "get");
+    value = "longer";
+    const changed = await save();
+    expect(downloads.mock.calls.map(([key]) => key.split("/").pop())).toEqual([changed]);
+    value = "edited";
+    const edited = await save();
+    expect(edited).not.toBe(changed);
+    expect(await exported(await otherHost(), "bot-1")).toEqual({ notes: "edited" });
+    value = "another host wrote this";
+    const remote = await save(await otherHost());
+    expect(await save()).toBe(remote);
+  });
 
   it("saves a remote computer straight from its staged files and keeps no copy", async () => {
     const { root, store, otherHost } = await setup();

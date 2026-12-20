@@ -106,15 +106,18 @@ describe("object artifacts", () => {
     await expect(local.get(old.id, context())).rejects.toThrow();
   });
 
-  it("does not fall back to an unbounded object or derived artifact read", async () => {
+  it("bounds decrypted object reads and refuses derived artifacts", async () => {
     const root = await mkdtemp(path.join(tmpdir(), "artifact-routing-"));
     dirs.push(root);
     const local = new LocalArtifactStore(root);
     const { store: remote } = setup();
     const defaultRead = vi.spyOn(remote, "get");
     const router = new DeploymentArtifactStore(local, remote);
-    const saved = await router.put(artifact(), context());
-    await expect(router.getBounded(saved.id, context(), 32)).rejects.toThrow("bounded reads");
+    const bytes = randomBytes(150_000);
+    const saved = await router.put(artifact(bytes), context());
+    const result = await router.getBounded(saved.id, context(), bytes.length);
+    expect(bytes.equals(result)).toBe(true);
+    await expect(router.getBounded(saved.id, context(), bytes.length - 1)).rejects.toThrow("limit");
     await expect(
       router.getBounded(`${MEETING_TRANSCRIPT_STORAGE_PREFIX}fixture`, context(), 32),
     ).rejects.toThrow("Derived artifacts");

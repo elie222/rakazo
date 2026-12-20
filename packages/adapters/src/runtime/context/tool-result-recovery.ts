@@ -11,6 +11,27 @@ const RESULT_MAX_BYTES = 1_000_000;
 const ATTEMPT_MAX_BYTES = 4_000_000;
 const PAGE_MAX_BYTES = 4_096;
 
+// A JSON escape is one unit of the retained text, even when a page
+// only contains a fragment of the JSON. Keep escaped surrogate pairs together.
+function pageBoundary(text: string, limit: number): number {
+  const end = textBoundary(text, limit);
+  if (end === 0 || end === text.length) return end;
+  // A pair of Unicode escapes spans at most 12 code units. If the window
+  // starts inside a run of backslashes, skip the one escaped from outside.
+  const start = Math.max(0, end - 11);
+  let run = start;
+  while (run > 0 && text[run - 1] === "\\") run--;
+  const from = start + ((start - run) % 2);
+  const escapes =
+    /\\(?:u[dD][89a-bA-B][0-9a-fA-F]{2}\\u[dD][c-fC-F][0-9a-fA-F]{2}|u[0-9a-fA-F]{4}|[\s\S])/g;
+  for (const match of text.slice(from, end + 11).matchAll(escapes)) {
+    const index = from + match.index;
+    if (index >= end) break;
+    if (index + match[0].length > end) return index;
+  }
+  return end;
+}
+
 function encodePage(text: string, offset: number, size: number, hasMore = false): string {
   const encode = (length: number) => {
     const part = sliceWellFormed(text, length);
@@ -28,7 +49,7 @@ function encodePage(text: string, offset: number, size: number, hasMore = false)
     if (Buffer.byteLength(encode(middle), "utf8") <= size) low = middle;
     else high = middle - 1;
   }
-  return encode(low);
+  return encode(pageBoundary(text, low));
 }
 
 /** Keep the cursor aligned with the text the model actually receives under context pressure. */
@@ -89,7 +110,7 @@ export class ToolResultRecovery {
       !Number.isSafeInteger(offset) ||
       offset < 0 ||
       offset >= text.length ||
-      textBoundary(text, offset) !== offset
+      pageBoundary(text, offset) !== offset
     )
       return JSON.stringify({ error: TOOL_RESULT_BAD_OFFSET });
     return encodePage(text.slice(offset), offset, PAGE_MAX_BYTES);

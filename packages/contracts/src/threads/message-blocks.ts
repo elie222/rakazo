@@ -376,6 +376,10 @@ export const MessageBlock = z.discriminatedUnion("kind", [
     agentId: z.string(),
     name: z.string(),
     task: z.string(),
+    activity: z
+      .array(z.object({ label: z.string(), count: z.number().int().positive() }))
+      .optional(),
+    filesMessageId: Id.optional(),
     status: z.enum(["running", "completed", "failed"]),
     progress: z.string().optional(),
     result: z.string().optional(),

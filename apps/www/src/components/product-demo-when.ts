@@ -38,7 +38,7 @@ export function parseWhen(when: string): DemoTrigger {
     trigger.cron = cron[1]?.trim() ?? "";
     return trigger;
   }
-  if (/hourly/i.test(when)) {
+  if (/hourly|^every hour$/i.test(when)) {
     trigger.freq = "Every hour";
     return trigger;
   }
