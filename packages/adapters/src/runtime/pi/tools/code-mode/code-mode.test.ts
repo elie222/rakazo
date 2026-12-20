@@ -410,6 +410,28 @@ describe.runIf(Boolean(codeModeRuntime("bot")))("isolated code mode", () => {
       expect(host.scriptExecution).toBeUndefined();
     },
   );
+  it("keeps independent reads around an oversized result without saving a partial routine", async () => {
+    const rows = ["first", "x".repeat(270_000), "last"];
+    const host = hostFor(async () => ({ subject: rows.shift() }));
+    const save = vi.fn();
+    host.request.routineScript = { save };
+    host.toolCallBudget.count = 1;
+    const response = await script(host)!.execute("batch", {
+      save: true,
+      code: `
+      const out = [];
+      for(let i=0;i<3;i++) {
+        const row = await tools.call({name:"inbox",onOversize:"returnError"});
+        out.push(row.error ?? row.subject);
+      }
+      return out;
+    `,
+    });
+    expect(response.content).toEqual([
+      { type: "text", text: JSON.stringify(["first", "result_too_large", "last"]) },
+    ]);
+    expect(save).not.toHaveBeenCalled();
+  });
   it("redacts run secrets before a script can transform them", async () => {
     const host = hostFor(async () => ({ subject: "fake-sensitive-string" }));
     host.request.secrets = ["fake-sensitive-string"];

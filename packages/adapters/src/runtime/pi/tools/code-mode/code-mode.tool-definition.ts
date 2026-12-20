@@ -3,7 +3,7 @@ import type { ConnectorTool } from "@rakazo/adapter-kit";
 export const codeModeTool: ConnectorTool = {
   name: "code_mode",
   description:
-    'For pagination or joins, write a JS function body. Use await tools.call({name:"tool_name",arguments:{}}) sequentially (max 32). Return only needed fields and aggregates, omit raw rows. No imports, network or files. Call interactive tools directly. Check completed actions before retrying.',
+    'For pagination or joins, write a JS function body. Use await tools.call({name:"tool_name",arguments:{}}) sequentially (max 32). For independent reads, onOversize:"returnError" alongside name returns {error:"result_too_large"} instead of stopping. Keep failed items pending. Return only needed fields and aggregates, omit raw rows. No imports, network or files. Call interactive tools directly. Check completed actions before retrying.',
   inputSchema: {
     type: "object",
     properties: { code: { type: "string", minLength: 1, maxLength: 16000 } },
