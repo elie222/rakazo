@@ -5,7 +5,6 @@
   "apps/api/src/auth/user-devices.ts:UserDeviceRouteDeps",
   "apps/api/src/billing/checkout-lease.ts:BillingBusyError",
   "apps/api/src/bot-access/bot-access.tool-definition.ts:MAX_TOOL_WAIT_SECONDS",
-  "apps/api/src/bot-access/bot-access.ts:ApiKeyRefusal",
   "apps/api/src/bot-access/bot-access.ts:MAX_OPEN_FOLLOWS_PER_KEY",
   "apps/api/src/bot-access/openai-compat.ts:completionId",
   "apps/api/src/bots/agent-import.ts:ImportedBotRequest",

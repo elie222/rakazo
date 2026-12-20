@@ -465,6 +465,8 @@ export function botsRoutes(ctx: RouterContext) {
             : undefined;
         const updated = await commitBotUpdate({
           onModeSwitch: memberComputersOnModeSwitch(deps, context.actor, input),
+          audit: context.publicApiAudit,
+          requireMember: context.publicApiAudit !== undefined,
           actor: context.actor,
           prisma: deps.prisma,
           notify: (threadId, seq) => deps.events.notify(threadId, seq),
