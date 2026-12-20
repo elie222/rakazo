@@ -36,6 +36,7 @@ export type SendPayload = {
   originThreadKey: string;
   displayText: string;
   replyPreview: string | null;
+  sideThreadId?: string;
   initialBotTarget?: string;
   botTarget?: string;
   groupTarget?: string;
@@ -43,6 +44,7 @@ export type SendPayload = {
   plan: ReturnType<typeof resolveComposerSendPlan>;
   attachments: PickedAttachment[];
   replyTargetId?: string;
+  helperReply?: true;
   /** Only in sends saved by an earlier release, which quoted one passage. */
   replyQuote?: string | null;
   replyQuotes?: ReplyQuoteInput[];
@@ -67,7 +69,7 @@ export type SendAttempt = {
   /** The signed-in session the attempt began in; a failure after sign-out is dropped. */
   session: number;
   error?: string;
-  retry?: { count: number; outcome: "waiting" | "unreachable" | "failed" };
+  retry?: number;
   imageConfirmation?: boolean;
   imageHandling?: "file";
 };
@@ -156,11 +158,13 @@ export async function deliverSend(
   const deviceKey = groupTarget ? undefined : foregroundCalendarDeviceKey?.();
   const message = {
     ...target,
+    ...(payload.sideThreadId && { sideThreadId: payload.sideThreadId }),
     clientNonce: attempt.clientNonce,
     imageHandling: attempt.imageHandling ?? "confirm",
     text: plan.trimmed || undefined,
     mentions: plan.mentionPayload.length ? plan.mentionPayload : undefined,
     artifactIds: artifactIds.length ? artifactIds : undefined,
+    helperReply: reroutedToGroup ? undefined : payload.helperReply,
     replyToMessageId: reroutedToGroup ? undefined : payload.replyTargetId,
     replyQuote: reroutedToGroup ? undefined : (payload.replyQuote ?? undefined),
     replyQuotes: reroutedToGroup ? undefined : payload.replyQuotes,
@@ -426,6 +430,9 @@ export function clearUnsentSends() {
 export function hasUnsentSends() {
   return waiting().length > 0;
 }
+export function isMemoryOnlySend(attempt: SendAttempt) {
+  return memoryOnly.has(attempt);
+}
 /** False after a restore could not read the saved queue: an empty list then proves nothing. */
 export function unsentSendsReadable() {
   return diskReadable;
@@ -530,12 +537,6 @@ export function sendWaitingMessages(force = false): Promise<void> {
                 : "failed";
           attempt.imageConfirmation = isImageInputConfirmation(error);
           attempt.error = config.errorText(error);
-          if (attempt.retry)
-            attempt.retry.outcome = waitingForRetry
-              ? "waiting"
-              : unreachable
-                ? "unreachable"
-                : "failed";
           changed();
           if (attempt.state === "queued") break;
           if (!attempt.retry) config.notDelivered(attempt);
@@ -648,7 +649,7 @@ export function useThreadFeedback(
         return false;
       if (!unsentSends.includes(attempt)) unsentSends.push(attempt);
       else if (force) {
-        attempt.retry = { count: (attempt.retry?.count ?? 0) + 1, outcome: "waiting" };
+        attempt.retry = (attempt.retry ?? 0) + 1;
       }
       attempt.state = "queued";
       changed();

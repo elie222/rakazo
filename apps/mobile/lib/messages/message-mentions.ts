@@ -90,19 +90,24 @@ export function mentionedBots(
   return [...bots.values()];
 }
 
+// Archived names can block a shorter match but never become destinations.
+export const ArchivedReplyBots = createContext<readonly Pick<MobileBot, "name">[] | null>([]);
+
 /** Only tags found in this caption can open a chat, not arbitrary IDs in a reply. */
 export function replyMentions(
   text: string,
   bots: readonly MobileBot[],
   onOpenBot: (id: string, name: string) => void,
+  archived: readonly Pick<MobileBot, "name">[] | null,
 ) {
-  if (!text.includes("@") || !bots.length) return undefined;
+  if (!archived || !text.includes("@") || !bots.length) return undefined;
   // Keep ambiguous and archived names in the match so a shorter prefix cannot win.
   const byName = new Map<string, MobileBot | undefined>();
   for (const bot of bots) {
     const name = bot.name.trim().toLowerCase();
     byName.set(name, bot.archivedAt || name === "everyone" || byName.has(name) ? undefined : bot);
   }
+  for (const bot of archived) byName.set(bot.name.trim().toLowerCase(), undefined);
   const targets = Array.from(byName.keys(), (name) => ({ name }));
   const tagged = new Map<string, MobileBot>();
   const markdown = linkBotTags(text, (part, link) =>

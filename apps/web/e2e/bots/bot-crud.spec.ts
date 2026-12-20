@@ -176,28 +176,47 @@ test("bot creation, editing, and deletion persist", async ({ page }, testInfo) =
   await expect(openWork).toHaveCount(0);
   await expect(modelRow).toBeVisible();
   await expect(settings.getByRole("switch", { name: "Own computer", exact: true })).toBeVisible();
+  await expect(
+    settings.getByRole("switch", { name: "Manage other bots", exact: true }),
+  ).toBeVisible();
   // Rarely changed settings show only once the bot has them changed from the default.
   for (const name of [
     "Read replies aloud",
     "Daily check-ins on unfinished work",
     "Allow cross-space bot communication",
-    "Manage other bots",
   ])
     await expect(settings.getByRole("switch", { name, exact: true })).toHaveCount(0);
   await expect(settings.getByLabel("Disable a tool")).toHaveCount(0);
   await captureScreenshot(page, testInfo, "bot-settings-sections-advanced");
+  await settings
+    .getByRole("switch", { name: "Manage other bots", exact: true })
+    .scrollIntoViewIfNeeded();
+  await captureScreenshot(page, testInfo, "bot-settings-manage-other-bots");
   await rpc(page, "scratchpad/create", {
     botId: deletedBotPath.split("/").at(-1),
-    title: "First fixture task",
+    title: "Review the launch checklist",
+    notes: "Confirm the release date with the team.\n\nCheck the final build before publishing.",
   });
   await page.getByRole("button", { name: "Close panel" }).click();
   await openBotSettings(page);
-  await expect(openWork.getByText("First fixture task", { exact: true })).toBeVisible();
+  await expect(openWork.getByText("Review the launch checklist", { exact: true })).toBeVisible();
   await openWork.getByRole("button", { name: "Add open work" }).click();
-  await openWork.getByRole("textbox", { name: "New open-work item" }).fill("Second fixture task");
+  await openWork
+    .getByRole("textbox", { name: "New open-work item" })
+    .fill("Send the weekly update");
   await openWork.getByRole("button", { name: "Add", exact: true }).click();
   const workRows = openWork.locator(".group");
   await expect(workRows).toHaveCount(2);
+  const review = openWork.getByRole("button", { name: "Review the launch checklist" });
+  const notes = openWork.getByText("Confirm the release date", { exact: false });
+  await expect(notes).toBeHidden();
+  await captureScreenshot(page, testInfo, "open-work-compact");
+  await review.click();
+  await expect(notes).toBeVisible();
+  await openWork.scrollIntoViewIfNeeded();
+  await captureScreenshot(page, testInfo, "open-work-expanded");
+  await review.click();
+  await expect(notes).toBeHidden();
   // Long open work can fold behind its heading, which keeps a count, so Settings stays in reach.
   const openWorkToggle = openWork.getByRole("button", { name: /^Open work/ });
   await openWorkToggle.click();
@@ -205,7 +224,7 @@ test("bot creation, editing, and deletion persist", async ({ page }, testInfo) =
   await expect(openWorkToggle).toHaveText("Open work2");
   await expect(workRows.first()).toBeHidden();
   // Nothing of the list's box stays on screen while folded.
-  await expect(openWork.locator("[data-slot=collapsible-content] > div")).toBeHidden();
+  await expect(openWork.locator(":scope > [data-slot=collapsible-content] > div")).toBeHidden();
   await captureScreenshot(page, testInfo, "open-work-folded");
   await openWorkToggle.click();
   await expect(workRows.first()).toBeVisible();

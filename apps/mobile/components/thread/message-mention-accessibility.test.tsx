@@ -74,6 +74,7 @@ vi.mock("../native/native-symbol", () => ({ NativeSymbol: () => null }));
 vi.mock("../../lib/pages/page-card", () => ({ PageCard: () => null }));
 vi.mock("./mcp-app-card", () => ({ McpAppCard: () => null }));
 
+import { ArchivedReplyBots } from "../../lib/messages/message-mentions";
 import { MessageBubble } from "./message-bubble";
 import { QuoteLines } from "./reply-line";
 
@@ -148,7 +149,7 @@ describe("bots named in a message", () => {
 
   it("opens a tagged bot from a direct reply's list, prose and VoiceOver actions", () => {
     const root = createRoot(container);
-    const text = "- @Design Lead — layout\n\nAsk @design lead and `@Lee`.";
+    const text = "- @Design Lead — layout\n\nAsk _@design lead_ and `@Lee`.";
     const bots = [
       { id: "design", name: "Design Lead", color: "#112233" },
       { id: "lee", name: "Lee", color: "#445566" },
@@ -180,7 +181,7 @@ describe("bots named in a message", () => {
   it("keeps unknown, ambiguous and archived names, code and links out of navigation", () => {
     const root = createRoot(container);
     const text =
-      "@Unknown @Lee West @Old @everyone `@Ada` [@Ada](page:notes) https://example.test/@Ada\n\n```\n@Ada\n```";
+      "\\@Ada @Unknown @Lee West @Old @everyone `@Ada` [@Ada](page:notes) https://example.test/@Ada\n\n```\n@Ada\n```";
     const bots = [
       { id: "ada", name: "Ada" },
       { id: "lee", name: "Lee" },
@@ -197,6 +198,26 @@ describe("bots named in a message", () => {
       ),
     );
     expect(markdown.mock.lastCall![0].markdown).toBe(text);
+    act(() => root.unmount());
+  });
+
+  it("does not open a shorter active name while archived names load or match", () => {
+    const root = createRoot(container);
+    const text = "Ask @Lee West.";
+    const bots = [{ id: "lee", name: "Lee" }] as BubbleProps["bots"];
+    for (const archived of [null, [{ name: "Lee West" }]]) {
+      act(() =>
+        root.render(
+          <ArchivedReplyBots value={archived}>
+            <Bubble
+              bots={bots}
+              message={{ id: "message", role: "bot", blocks: [{ kind: "text", text }] }}
+            />
+          </ArchivedReplyBots>,
+        ),
+      );
+      expect(markdown.mock.lastCall![0].markdown).toBe(text);
+    }
     act(() => root.unmount());
   });
 

@@ -1,6 +1,6 @@
 import type { ProductAnalytics } from "@rakazo/adapter-kit";
 import type { PiOAuthEnded, PiOAuthMeasure, PiOAuthPending } from "@rakazo/adapters";
-import { listPiCatalog } from "@rakazo/adapters";
+import { listPiCatalog, ModelCheckError } from "@rakazo/adapters";
 import type {
   Actor,
   AnalyticsErrorKind,
@@ -16,6 +16,7 @@ import {
   OPENAI_COMPATIBLE_PROVIDER_ID,
 } from "@rakazo/contracts";
 import { normalizeRunError } from "@rakazo/core";
+import { Prisma, rememberStarterCreditFailure } from "@rakazo/db";
 import { bestEffort } from "@rakazo/logging";
 import type { RouterDeps } from "../router.js";
 import { modelSetup } from "../routes/shared.js";
@@ -33,7 +34,10 @@ type ModelConnectTry = { surface?: AnalyticsSurface; attempt?: number };
 /** The app a try began in, as its client reports it. */
 export type ModelConnectClient = { surface?: AnalyticsSurface; appVersion?: string };
 
-type ModelConnectRecorder = (provider: string | undefined, outcome: ModelConnectOutcome) => void;
+type ModelConnectRecorder = (
+  provider: string | undefined,
+  outcome: ModelConnectOutcome,
+) => void | Promise<void>;
 
 function readSetup(deps: RouterDeps, actor: Actor) {
   return bestEffort("model connect measurement", modelSetup(deps, actor));
@@ -44,12 +48,25 @@ function recorder(
   userId: string,
   method: ConnectMethod,
   attempted: ModelConnectTry,
+  starter?: RouterDeps["prisma"],
 ): ModelConnectRecorder {
   return (provider, outcome) => {
     const properties = { ...modelConnectProperties(provider, method), ...attempted };
     if (outcome.name === "model_connect_failed") {
       const errorKind = modelConnectErrorKind(outcome.error);
       analytics.capture(userId, { name: outcome.name, ...properties, errorKind });
+      const { attempt, surface } = attempted;
+      if (starter && attempt && surface) {
+        return bestEffort(
+          "remember starter credit failure",
+          rememberStarterCreditFailure(starter, userId, {
+            ...properties,
+            attempt,
+            surface,
+            errorKind,
+          }),
+        );
+      }
     } else analytics.capture(userId, { ...outcome, ...properties });
   };
 }
@@ -88,7 +105,11 @@ export async function startModelConnect(
     deps.prisma.user.update({
       where: { id: actor.userId },
       // A newer try replaces a credits choice still waiting for its purchase.
-      data: { modelConnectStarts: { increment: 1 }, pendingCreditsConnect: null },
+      data: {
+        modelConnectStarts: { increment: 1 },
+        pendingCreditsConnect: null,
+        starterCreditRecovery: Prisma.DbNull,
+      },
       select: { modelConnectStarts: true },
     }),
   );
@@ -96,7 +117,13 @@ export async function startModelConnect(
   if (!counted) return { record: () => {} };
   const attempt = counted.modelConnectStarts;
   const tried = { ...(surface ? { surface } : {}), attempt };
-  const record = recorder(analytics, actor.userId, method, tried);
+  const record = recorder(
+    analytics,
+    actor.userId,
+    method,
+    tried,
+    setup.starterCredits ? deps.prisma : undefined,
+  );
   record(provider, { name: "model_connect_started", ...(appVersion ? { appVersion } : {}) });
   return { record, measure: tried };
 }
@@ -136,6 +163,7 @@ export function modelConnectProperties(
 }
 
 export function modelConnectErrorKind(error: unknown): AnalyticsErrorKind {
+  if (error instanceof ModelCheckError) return error.probeKind;
   const message = error instanceof Error ? error.message : "";
   if (message === MODEL_KEY_REJECTED_ERROR || message === GOOGLE_KEY_AUTHENTICATION_ERROR)
     return "auth";
@@ -171,14 +199,29 @@ export function recordSignInStep(
 ): void {
   if (!analytics || !signIn.measure) return;
   const properties = signInProperties(signIn);
-  analytics.capture(
-    signIn.userId,
-    step === "code_issued"
-      ? { name: "model_connect_code_issued", ...properties }
-      : step === "page_opened"
-        ? { name: "model_connect_page_opened", ...properties }
-        : { name: "model_connect_code_copied", ...properties },
-  );
+  switch (step) {
+    case "code_issued":
+      analytics.capture(signIn.userId, { name: "model_connect_code_issued", ...properties });
+      return;
+    case "page_opened":
+      analytics.capture(signIn.userId, { name: "model_connect_page_opened", ...properties });
+      return;
+    case "code_copied":
+      analytics.capture(signIn.userId, { name: "model_connect_code_copied", ...properties });
+      return;
+    case "sheet_opened":
+      analytics.capture(signIn.userId, {
+        name: "model_connect_sheet_opened",
+        ...properties,
+      });
+      return;
+    case "sheet_closed":
+      analytics.capture(signIn.userId, {
+        name: "model_connect_sheet_closed",
+        ...properties,
+      });
+      return;
+  }
 }
 
 /** Reports a sign-in that gave the person a link or code and did not connect. */
@@ -194,6 +237,32 @@ export function recordSignInEnded(
     ...(ended.errorClass ? { errorClass: ended.errorClass } : {}),
     durationMs: signInDurationMs(ended.startedAt),
   });
+}
+
+/** The client can read a failure on a different process before the end notification arrives. */
+export async function rememberFailedSignIn(
+  deps: RouterDeps,
+  actor: Actor,
+  result: { provider?: string; measure?: PiOAuthMeasure; error: string },
+) {
+  const { attempt, surface } = signInTry(result.measure);
+  if (
+    !deps.analytics ||
+    !attempt ||
+    !surface ||
+    !result.provider ||
+    !(await readSetup(deps, actor))?.starterCredits
+  )
+    return;
+  await bestEffort(
+    "remember failed starter sign-in",
+    rememberStarterCreditFailure(deps.prisma, actor.userId, {
+      ...modelConnectProperties(result.provider, "oauth"),
+      attempt,
+      surface,
+      errorKind: modelConnectErrorKind(new Error(result.error)),
+    }),
+  );
 }
 
 function signInProperties(signIn: PiOAuthPending) {

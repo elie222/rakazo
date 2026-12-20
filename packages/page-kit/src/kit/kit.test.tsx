@@ -59,14 +59,6 @@ describe("page kit", () => {
     expect(() => html(<Looping />)).toThrow(/rendered inside another <Page>/);
   });
 
-  it("marks a lone point, which draws no line, with a dot and its value", () => {
-    const one = html(<LineChart points={[{ label: "06:00", value: 1840 }]} />);
-    expect(one).toContain('class="rk-line-dot"');
-    expect(one).toContain(">1,840</text>");
-    // Joined points draw a line and no dots on a single series.
-    expect(html(<LineChart points={[{ value: 1 }, { value: 2 }]} />)).not.toContain("rk-line-dot");
-  });
-
   it("lists only web sources as links and otherwise falls back to the column width", () => {
     const markup = html(
       <Page

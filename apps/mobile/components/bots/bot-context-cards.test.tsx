@@ -137,6 +137,20 @@ describe("bot context cards", () => {
     expect(container.textContent).not.toContain(other);
   });
 
+  it("reveals the full notes only when the title is pressed", async () => {
+    const notes = "First paragraph.\n\nSecond paragraph.";
+    rpc.mockResolvedValue([{ ...work[0], notes }]);
+    await render();
+    const title = [...container.querySelectorAll("button")].find(
+      (button) => button.textContent === "Review draft",
+    )!;
+    expect(container.textContent).not.toContain(notes);
+    await act(async () => title.click());
+    expect(container.textContent).toContain(notes);
+    await act(async () => title.click());
+    expect(container.textContent).not.toContain(notes);
+  });
+
   it("keeps parked work behind Show more", async () => {
     rpc.mockResolvedValue([
       { id: "parked", title: "Old idea", notes: "", status: "parked" },

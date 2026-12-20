@@ -1,4 +1,4 @@
-import { splitSentences } from "@rakazo/core";
+import { parseModelFallbackFailure, providerRejection, splitSentences } from "@rakazo/core";
 import { LIVE_VOICE_DELEGATION_REPLIES, LIVE_VOICE_TOOL_REPLIES } from "./live-voice.prompt.js";
 
 /** One result has to fit the 500 tokens the model takes at once, in any language. */
@@ -14,7 +14,24 @@ export type LiveVoiceNews =
   | { kind: "aside"; text: string }
   /** The words joined work under way, whose answer comes with a newer delegation. */
   | { kind: "joined" }
-  | { kind: "needs_user" | "long" | "failed" | "queued" | "unreachable" };
+  | { kind: "failed"; billing?: "primary" | "backup" }
+  | { kind: "needs_user" | "long" | "queued" | "unreachable" };
+
+/** Only pass a classification to the live model, never provider diagnostics. */
+export function liveVoiceFailure(error: string | null): LiveVoiceNews {
+  if (error) {
+    const fallback = parseModelFallbackFailure(error);
+    if (providerRejection(fallback?.primaryError ?? error).status === 402)
+      return { kind: "failed", billing: "primary" };
+    if (
+      fallback?.backups.some(
+        (b) => b.status === "failed" && providerRejection(b.reason).status === 402,
+      )
+    )
+      return { kind: "failed", billing: "backup" };
+  }
+  return { kind: "failed" };
+}
 
 /** The bot's answer as plain sentences that fit one spoken result. */
 function spokenAnswer(text: string, cut = false): string {
@@ -62,6 +79,8 @@ export function liveVoiceNewsText(news: LiveVoiceNews): string {
     case "long":
       return LIVE_VOICE_TOOL_REPLIES.stillWorking;
     case "failed":
+      if (news.billing === "backup") return LIVE_VOICE_TOOL_REPLIES.backupBilling;
+      if (news.billing === "primary") return LIVE_VOICE_TOOL_REPLIES.modelBilling;
       return LIVE_VOICE_TOOL_REPLIES.actionFailed;
     case "queued":
       return LIVE_VOICE_TOOL_REPLIES.queued;

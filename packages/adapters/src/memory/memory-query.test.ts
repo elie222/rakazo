@@ -1,6 +1,6 @@
 import { deferred } from "@rakazo/core/test-async";
 import { afterEach, expect, it, vi } from "vitest";
-import { searchMemoryNotes, selectMemoryLines } from "./memory-query.js";
+import { memoryQueryTokens, searchMemoryNotes, selectMemoryLines } from "./memory-query.js";
 
 afterEach(() => vi.unstubAllEnvs());
 
@@ -180,4 +180,8 @@ it("shares a cold index until the last waiting search is cancelled", async () =>
   expect(build.aborted).toBe(true);
   expect(builds).toBe(1);
   release.resolve();
+});
+
+it("keeps supplementary Han characters whole in search bigrams", () => {
+  expect(memoryQueryTokens("山𠮷田")).toEqual(["山𠮷", "𠮷田"]);
 });

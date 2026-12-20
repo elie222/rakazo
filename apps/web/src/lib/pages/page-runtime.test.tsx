@@ -71,7 +71,7 @@ it("rebuilds the review document when only its section changes", async () => {
   vi.stubGlobal("fetch", async () => new Response("/*kit*/"));
   let shown: string | null = null;
   function Page({ occurrence }: { occurrence: number }) {
-    shown = usePageDocument(content(), "card", false, 0, true, {
+    shown = usePageDocument(content(), "card", false, undefined, true, {
       section: "Summary",
       sectionOccurrence: occurrence,
     }).document;
@@ -175,7 +175,7 @@ it("uses current reader values when a Page revision replaces its iframe", async 
       sameContent,
       "card",
       false,
-      0,
+      undefined,
       false,
       undefined,
       { done },

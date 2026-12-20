@@ -1,5 +1,6 @@
 import { randomUUID } from "node:crypto";
 import type {
+  LiveConsent,
   RakazoDesktopPointAskState,
   RakazoDesktopPointBot,
   RakazoDesktopPointSource,
@@ -40,6 +41,7 @@ import type { HitOutcome, PickTarget, Refusal } from "./point-target.js";
 import { acceptHit } from "./point-target.js";
 
 const MAX_BOTS = 50;
+const LIVE_BAR_SIZE = { ...COMPOSER_SIZE, width: 400 };
 
 // Only the active Point and Ask panel can issue a grant. A remote screen request cannot.
 let sharing: { target: LiveWindowTarget; grant: string; controller: AbortController } | undefined;
@@ -74,7 +76,12 @@ export type PointHost = {
   ownFrames(): Rect[];
   pointer(): Point;
   locked(): boolean;
-  confirmLive(app: string): Promise<boolean>;
+  confirmLive(
+    app: string,
+    standalone: boolean,
+    owner: string,
+    consent?: LiveConsent,
+  ): Promise<boolean | "handsFree">;
   enabled(): boolean;
   targetUrl(): string | null;
   backend(): PointBackend;
@@ -125,9 +132,11 @@ export function createPointController(host: PointHost) {
   let sessionWindow: PanelWindow | null = null;
   let session: ReturnType<typeof createPointSession> | null = null;
   let sessionId = 0;
+  let liveLaunch = false;
   let confirming = false;
   let shareRequest = 0;
-  let guide: PickTarget | undefined;
+  let activeApp = "";
+  let guide: { rect: Rect; app: string; label: string } | undefined;
   let guideTimer: NodeJS.Timeout | undefined;
   let lookup: AbortController | undefined;
   let hover: HitOutcome | null = null;
@@ -149,19 +158,22 @@ export function createPointController(host: PointHost) {
   let layout = "";
   let lastDisplayId: number | null = null;
   let lastSnap: string | null = null;
-  let askedForAccess = false;
   let askedForScreen = false;
   const icons = new Map<string, string | undefined>();
 
   function render() {
     const found = bots.find((candidate) => candidate.id === botId);
-    const bot = found ? { name: found.name, color: found.color } : null;
+    const bot = !liveLaunch && found ? { name: found.name, color: found.color } : null;
     const picking = phase === "picking";
-    const at = picking ? pointerAt : guide ? null : heldAt;
+    const at = picking ? pointerAt : guide || !showSelection ? null : heldAt;
     overlays.render((display): OverlayFrame => {
       const local = (rect: Rect) => {
         const clipped = clipTo(rect, display.bounds);
         return clipped ? globalToOverlay(display, clipped) : null;
+      };
+      const clipGuide = (mark: NonNullable<typeof guide>) => {
+        const rect = local(mark.rect);
+        return rect ? [{ ...mark, rect }] : [];
       };
       const described = (target: PickTarget) => {
         const rect = local(target.rect);
@@ -183,9 +195,11 @@ export function createPointController(host: PointHost) {
       return {
         bot: picking || !bot ? bot : { ...bot, name: "" },
         hover: shown,
-        picks: (guide ? [guide] : picking || showSelection ? picks : []).flatMap(
-          (pick) => described(pick) ?? [],
-        ),
+        picks: guide
+          ? clipGuide(guide)
+          : picking || showSelection
+            ? picks.flatMap((pick) => described(pick) ?? [])
+            : [],
         below: !picking && !resumed && composerAbove,
         notice: picking && display.id === lastDisplayId ? notice : null,
         cursor:
@@ -227,11 +241,12 @@ export function createPointController(host: PointHost) {
     if (phase === null) return null;
     return {
       session: sessionId,
+      ...(liveLaunch ? { startLive: true } : {}),
       phase: resumed ? "panel" : phase,
-      botId,
+      botId: liveLaunch ? null : botId,
       ...(typed ? { typed } : {}),
       sources:
-        phase !== "picking" && owner && botId
+        phase !== "picking" && owner && (liveLaunch || botId)
           ? picks.map(
               (pick): RakazoDesktopPointSource => ({
                 key: pick.key,
@@ -304,8 +319,8 @@ export function createPointController(host: PointHost) {
     if (composeNext) compose();
   }
 
-  function activate(firstUse = false) {
-    const pending = startPicking(firstUse);
+  function activate(firstUse = false, launch?: "pointer" | "pick") {
+    const pending = startPicking(firstUse, launch);
     const id = sessionId;
     void bestEffort(
       "point.start",
@@ -317,16 +332,22 @@ export function createPointController(host: PointHost) {
     return pending;
   }
 
-  async function startPicking(firstUse = false) {
+  async function startPicking(firstUse: boolean, launch?: "pointer" | "pick") {
     if (host.locked()) return;
     if (phase === "picking") return resumed ? session?.compose() : close("cancelled");
     const url = host.targetUrl();
     if (!url) return;
     const panel = host.panel();
-    const again = phase === "panel" && panel !== null;
+    const again = !launch && phase === "panel" && panel !== null;
     if (phase && !again) close("closed");
+    if (platform === "darwin" && !permissions.isTrustedAccessibilityClient(false)) {
+      if (again) close("closed");
+      permissions.isTrustedAccessibilityClient(true);
+      return;
+    }
     if (again) endSession();
     const id = ++sessionId;
+    liveLaunch = !!launch;
     phase = "picking";
     resumed = again ? cardNow(panel.getBounds(), placedCard, wayland) : null;
     const kept = again ? backend : null;
@@ -346,13 +367,28 @@ export function createPointController(host: PointHost) {
       };
     };
     session = createPointSession({
-      hitTest: async (point, signal) =>
-        backend
-          ? acceptHit(await backend.hit(point, signal), { ownPids, newKey: randomUUID, point })
-          : { kind: "refused", reason: "uncertain" },
+      hitTest: async (point, signal) => {
+        if (!backend) return { kind: "refused", reason: "uncertain" };
+        const raw =
+          launch === "pointer" && backend.focusedApp
+            ? await backend.focusedApp(signal)
+            : await backend.hit(point, signal);
+        return acceptHit(raw, { ownPids, newKey: randomUUID, point, appOnly: !!launch });
+      },
       timeoutMs: platform === "win32" ? 3000 : platform === "linux" ? 1200 : 500,
       events: {
-        hover: live(onHover),
+        hover: live((outcome) => {
+          if (launch !== "pointer") onHover(outcome);
+          else if (outcome && outcome.kind !== "target") {
+            // Start listening without reading Rakazo or guessing which window is underneath.
+            if (outcome.kind === "none" || outcome.reason === "own") return session?.compose();
+            showNotice(refusalMessage(outcome.reason, platform));
+            noticeTimer = setTimeout(
+              live(() => close("closed")),
+              2500,
+            );
+          }
+        }),
         picks: live((next) => {
           if (firstUseHint) showNotice(null);
           picks = next;
@@ -372,10 +408,26 @@ export function createPointController(host: PointHost) {
     pointerAt = wayland ? (at ?? null) : host.pointer();
     lastDisplayId = displayAt(all, pointerAt ?? cursor())?.id ?? all[0]?.id ?? null;
     if (!again) sessionWindow = host.panelFor(url, false);
+    // A Live shortcut performs one hit test. It must never own the mouse or keyboard,
+    // even while the helper is loading or when it cannot read the target.
+    if (launch === "pointer") {
+      const at = pointerAt;
+      pointerAt = null;
+      if (!at) return close("closed");
+      overlays.open(all, null, true);
+      sendState();
+      await session.pointer(at, false);
+      return;
+    }
     overlays.open(all, lastDisplayId);
     sendState();
-    if (pointerAt) session.pointer(pointerAt);
-    const unavailable = readiness();
+    const unavailable =
+      backend?.available === false ? refusalMessage("unsupported", platform) : null;
+    if (pointerAt) void session.pointer(pointerAt);
+    if (!unavailable && launch) {
+      firstUseHint = true;
+      return showNotice(t("Click the app you want to control by voice."));
+    }
     if (!unavailable && firstUse) {
       showNotice(t("Click something to ask about it, or drag to select an area."), 5000);
       firstUseHint = true;
@@ -392,14 +444,6 @@ export function createPointController(host: PointHost) {
     };
   }
 
-  function readiness(): string | null {
-    if (backend?.available === false) return refusalMessage("unsupported", platform);
-    if (platform !== "darwin" || permissions.isTrustedAccessibilityClient(false)) return null;
-    if (!askedForAccess) permissions.isTrustedAccessibilityClient(true);
-    askedForAccess = true;
-    return refusalMessage("denied", platform);
-  }
-
   function anchorDisplay(): PointDisplay | null {
     const all = host.displays();
     const last = picks.at(-1)?.rect;
@@ -411,25 +455,27 @@ export function createPointController(host: PointHost) {
   function openComposer() {
     phase = resumed ? "panel" : "composing";
     hover = null;
-    showSelection = true;
-    heldAt = picks.length ? pointerAt : null;
+    showSelection = !liveLaunch;
+    heldAt = picks.length && !liveLaunch ? pointerAt : null;
     pointerAt = null;
-    if (!picks.length) overlays.close();
+    if (!picks.length && !liveLaunch) overlays.close();
     const win = host.panel();
     const display = anchorDisplay();
     if (!win || !display || host.targetUrl() !== host.panelUrl(win)) return close("cancelled");
     let card = resumed;
     if (!card) {
       const area = cardOf(display.workArea);
-      const picked = union(picks.flatMap((pick) => clipTo(pick.rect, display.bounds) ?? []));
+      const picked = liveLaunch
+        ? null
+        : union(picks.flatMap((pick) => clipTo(pick.rect, display.bounds) ?? []));
       anchor = picked ? { rect: picked, display } : null;
-      const size = picked ? COMPOSER_SIZE : PROMPT_BAR_SIZE;
+      const size = liveLaunch ? LIVE_BAR_SIZE : picked ? COMPOSER_SIZE : PROMPT_BAR_SIZE;
       const at = picked ? placeBeneath(picked, size, area) : placeTopCentre(size, area);
       composerAbove = picked !== null && at.y < picked.y + picked.height;
       card = { ...at, ...size };
       win.setBounds(frameOf(card));
     }
-    if (picks.length) {
+    if (picks.length || liveLaunch) {
       overlays.hold();
       render();
     }
@@ -447,12 +493,10 @@ export function createPointController(host: PointHost) {
   }
 
   async function highlight(id: unknown, label: unknown, window?: unknown) {
-    const pick = picks[0];
     if (
       id !== sessionId ||
       phase !== "composing" ||
-      picks.length !== 1 ||
-      !pick ||
+      !sharing ||
       typeof label !== "string" ||
       label.length > 160 ||
       !backend?.highlight
@@ -467,19 +511,21 @@ export function createPointController(host: PointHost) {
       window.length > 4096
     )
       return;
-    const pid = Number(pick.windowKey.split(":")[0]);
+    const pid = sharing.target.pid;
     if (!Number.isSafeInteger(pid) || pid <= 0 || ownPids.has(pid)) return;
-    if (sharing?.target.pid !== pid || host.locked()) return;
+    if (host.locked()) return;
     lookup = new AbortController();
-    const signal = AbortSignal.any([
-      lookup.signal,
-      sharing.controller.signal,
-      deadlineSignal(1500),
-    ]);
+    const signal = AbortSignal.any([lookup.signal, sharing.target.signal, deadlineSignal(1500)]);
     const rect = await bestEffort("point.highlight", backend.highlight(pid, label, signal, window));
-    if (!rect || signal.aborted || host.locked() || phase !== "composing" || picks[0] !== pick)
+    if (
+      !rect ||
+      signal.aborted ||
+      host.locked() ||
+      phase !== "composing" ||
+      sharing?.target.pid !== pid
+    )
       return;
-    guide = { ...pick, rect, source: { ...pick.source, label } };
+    guide = { rect, app: activeApp, label };
     render();
     guideTimer = setTimeout(() => {
       clearGuide();
@@ -492,6 +538,7 @@ export function createPointController(host: PointHost) {
     clearGuide();
     capture?.abort();
     capture = null;
+    liveLaunch = false;
     typed = "";
     composeNext = false;
     lastSnap = null;
@@ -674,11 +721,12 @@ export function createPointController(host: PointHost) {
     state,
     sendState,
     sent,
-    async shareWindow(id: unknown, enabled: unknown) {
+    async shareWindow(id: unknown, enabled: unknown, consent?: LiveConsent) {
       if (id !== sessionId || (platform !== "darwin" && platform !== "win32")) return;
       const request = ++shareRequest;
       stopSharing();
-      if (guide || lookup) {
+      if (enabled === false || guide || lookup) {
+        if (enabled === false && !liveLaunch && heldAt) showSelection = true;
         clearGuide();
         render();
       }
@@ -686,17 +734,26 @@ export function createPointController(host: PointHost) {
         confirming ||
         enabled !== true ||
         phase !== "composing" ||
-        picks.length !== 1 ||
-        !picks[0] ||
+        (picks.length !== 1 && !(liveLaunch && picks.length === 0)) ||
         host.locked()
       )
         return;
       const pick = picks[0];
-      const pid = Number(pick.windowKey.split(":")[0]);
-      if (!Number.isSafeInteger(pid) || pid <= 0 || ownPids.has(pid)) return;
+      // An empty app id can only authorize a switch. The screen driver rejects it.
+      const pid = pick ? Number(pick.windowKey.split(":")[0]) : 0;
+      if (pick && (!Number.isSafeInteger(pid) || pid <= 0 || ownPids.has(pid))) return;
+      if (!owner) return;
       confirming = true;
+      let handsFree = false;
       try {
-        if (!(await host.confirmLive(pick.source.app))) return;
+        const permission = await host.confirmLive(
+          pick?.source.app ?? "",
+          liveLaunch,
+          owner,
+          consent,
+        );
+        if (!permission) return;
+        handsFree = permission === "handsFree";
       } finally {
         confirming = false;
       }
@@ -704,7 +761,7 @@ export function createPointController(host: PointHost) {
         request !== shareRequest ||
         id !== sessionId ||
         phase !== "composing" ||
-        picks.length !== 1 ||
+        picks.length !== (pick ? 1 : 0) ||
         picks[0] !== pick ||
         host.locked() ||
         !sessionWindow ||
@@ -712,17 +769,58 @@ export function createPointController(host: PointHost) {
         sessionWindow.isDestroyed()
       )
         return;
+      const display = anchorDisplay();
+      if (!display) return;
+      const size = { ...LIVE_BAR_SIZE, height: cardOf(sessionWindow.getBounds()).height };
+      composerAbove = false;
+      showSelection = false;
+      render();
+      placeWindow(
+        sessionWindow,
+        { ...size, ...placeTopCentre(size, cardOf(display.workArea)) },
+        false,
+      );
       const controller = new AbortController();
-      sharing = {
-        target: {
-          appId: pick.windowKey.split(":")[1]!,
-          pid,
-          signal: controller.signal,
-          application: backend?.application,
-        },
-        grant: randomUUID(),
-        controller,
+      activeApp = pick?.source.app ?? "";
+      let currentWindow = new AbortController();
+      const target: LiveWindowTarget = {
+        appId: pick?.windowKey.split(":")[1] ?? "",
+        pid,
+        signal: AbortSignal.any([controller.signal, currentWindow.signal]),
+        application: backend?.application,
+        fill: backend?.fill,
       };
+      if (liveLaunch) {
+        target.session = async (signal, switchTo) => {
+          if (host.locked() || controller.signal.aborted || signal.aborted) return;
+          if (switchTo) {
+            const previous = currentWindow;
+            const next = await backend?.switchApp?.(
+              switchTo,
+              AbortSignal.any([signal, target.signal]),
+            );
+            if (
+              !next ||
+              ownPids.has(next.pid) ||
+              signal.aborted ||
+              controller.signal.aborted ||
+              previous !== currentWindow ||
+              host.locked()
+            )
+              return;
+            previous.abort();
+            clearGuide();
+            render();
+            currentWindow = new AbortController();
+            target.signal = AbortSignal.any([controller.signal, currentWindow.signal]);
+            target.pid = next.pid;
+            target.appId = next.appId;
+            activeApp = next.name;
+          }
+          return { app: target.appId, name: activeApp, ...(handsFree ? { handsFree: true } : {}) };
+        };
+      }
+      sharing = { target, grant: randomUUID(), controller };
       return sharing.grant;
     },
     liveAlternate() {
@@ -738,7 +836,7 @@ export function createPointController(host: PointHost) {
     },
     panelBlurred(win: PanelWindow) {
       if (sessionWindow !== win || (phase !== "composing" && phase !== "panel")) return;
-      if (phase === "composing" && owner && !bots.length) return close("closed");
+      if (phase === "composing" && !liveLaunch && owner && !bots.length) return close("closed");
       clearGuide();
       showSelection = false;
       heldAt = null;
@@ -759,11 +857,13 @@ export function createPointController(host: PointHost) {
         overlays.focusOn(display.id);
         render();
       }
-      void session.pointer(point, typeof add === "boolean" ? add : undefined)?.then(settled);
+      void session
+        .pointer(point, typeof add === "boolean" ? !liveLaunch && add : undefined)
+        ?.then(settled);
     },
     region(display: PointDisplay | null, values: unknown[]) {
       const [x, y, width, height, add] = values;
-      if (!display || ![x, y, width, height].every(Number.isFinite)) return;
+      if (liveLaunch || !display || ![x, y, width, height].every(Number.isFinite)) return;
       const start = overlayToGlobal(display, { x: x as number, y: y as number });
       const rect =
         start &&
@@ -774,6 +874,7 @@ export function createPointController(host: PointHost) {
     key(key: unknown, text: unknown) {
       if (!phase) return;
       if (key === "Escape") return close("cancelled");
+      if (liveLaunch) return;
       if (key === "Type") {
         const one = typeof text === "string" && [...text].length === 1 && !/\p{C}/u.test(text);
         if (!one || typed.length >= MAX_TYPED) return;
@@ -805,6 +906,10 @@ export function createPointController(host: PointHost) {
         const { color } = bot;
         return [{ ...identity, color: typeof color === "string" && HEX.test(color) ? color : "" }];
       });
+      if (liveLaunch) {
+        sendState();
+        return;
+      }
       if (wanted && bots.some((bot) => bot.id === wanted)) botId = wanted;
       else if (botId && !bots.some((bot) => bot.id === botId)) return invalidate();
       else botId ??= bots[0]?.id ?? null;

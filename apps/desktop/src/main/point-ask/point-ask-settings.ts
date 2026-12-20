@@ -1,6 +1,11 @@
+import { createHash } from "node:crypto";
 import { mkdir } from "node:fs/promises";
 import path from "node:path";
-import type { RakazoDesktopPointAskPrefs, RakazoDesktopPointAskSettings } from "@rakazo/contracts";
+import type {
+  LiveConsent,
+  RakazoDesktopPointAskPrefs,
+  RakazoDesktopPointAskSettings,
+} from "@rakazo/contracts";
 import { isPointAccelerator } from "@rakazo/contracts";
 import { readPrivateFile, writePrivateFile } from "../setup/setup-store.js";
 import type { Point } from "./point-geometry.js";
@@ -8,6 +13,8 @@ import type { Point } from "./point-geometry.js";
 const FILE_NAME = "point-ask.json";
 
 export type PointAskPrefs = RakazoDesktopPointAskPrefs & {
+  liveConsent?: string;
+  handsFree?: boolean;
   panel?: Point;
   setup?: RakazoDesktopPointAskSettings["setup"];
 };
@@ -34,8 +41,23 @@ export function parsePointPrefs(raw: string | null, fallback: PointAskPrefs): Po
     return fallback;
   }
   if (!value || typeof value !== "object") return fallback;
-  const { shortcut, accelerator, tray, panel, setup } = value as Record<string, unknown>;
+  const {
+    shortcut,
+    accelerator,
+    tray,
+    panel,
+    setup,
+    liveShortcut,
+    liveConsent,
+    handsFree,
+    localSpeech,
+  } = value as Record<string, unknown>;
   return {
+    ...(typeof liveConsent === "string" && /^[a-f0-9]{64}$/.test(liveConsent)
+      ? { liveConsent, ...(handsFree === true ? { handsFree: true } : {}) }
+      : {}),
+    ...(localSpeech === true ? { localSpeech } : {}),
+    ...(liveShortcut === true ? { liveShortcut } : {}),
     shortcut: typeof shortcut === "boolean" ? shortcut : fallback.shortcut,
     accelerator: isPointAccelerator(accelerator) ? accelerator : fallback.accelerator,
     tray: typeof tray === "boolean" ? tray : fallback.tray,
@@ -92,4 +114,21 @@ export function launchCommand(env: NodeJS.ProcessEnv, execPath: string): string 
   const file = env.APPIMAGE || execPath;
   const quoted = /^[\w@%+=:,./-]+$/.test(file) ? file : `'${file.replaceAll("'", `'\\''`)}'`;
   return `${quoted} --point-ask`;
+}
+
+export function liveApproval(
+  prefs: PointAskPrefs,
+  origin: string,
+  owner: string,
+  consent?: LiveConsent,
+) {
+  if (!consent?.recipients.length) return { key: undefined, remembered: false };
+  const recipients = consent.recipients.map(({ key, name }) => JSON.stringify([key, name])).sort();
+  const key = createHash("sha256")
+    .update(JSON.stringify([origin, owner, consent.scope, consent.version, recipients]))
+    .digest("hex");
+  return {
+    key,
+    remembered: prefs.liveConsent === key && consent.recipients.every((r) => r.allowed),
+  };
 }

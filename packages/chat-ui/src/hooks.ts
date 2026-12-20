@@ -1,9 +1,35 @@
-export { useAppConnectAccount, useOAuthClientSignIn } from "./app-connect-account.js";
+export {
+  mcpApprovalSetup,
+  useAppConnectAccount,
+  useOAuthClientSignIn,
+} from "./app-connect-account.js";
 export { usePageRoutineConfirmation } from "./page-routine-action.js";
 
+import type { AnalyticsSurface, StarterCreditRecoveryInput } from "@rakazo/contracts";
 import type { ListSearchOptions, VoiceChatGroup } from "@rakazo/core";
 import { listSearch, voiceChatDuration } from "@rakazo/core";
-import { useEffect, useEffectEvent, useState, useSyncExternalStore } from "react";
+import { bestEffort } from "@rakazo/logging/best-effort";
+import { useEffect, useEffectEvent, useRef, useState, useSyncExternalStore } from "react";
+
+/** Mount with the recovery button. A quick tap can precede the impression response. */
+export function useStarterCreditRecovery(
+  surface: AnalyticsSurface | undefined,
+  send: (input: StarterCreditRecoveryInput) => Promise<{ attempt: number | null }>,
+) {
+  const shown = useRef<Promise<{ attempt: number | null } | undefined> | null>(null);
+  const show = useEffectEvent((surface: AnalyticsSurface) => send({ step: "shown", surface }));
+  useEffect(() => {
+    if (surface) shown.current = bestEffort("report credit recovery offer", show(surface));
+  }, [surface]);
+  return () => {
+    void bestEffort(
+      "report credit recovery click",
+      shown.current?.then((result) =>
+        result?.attempt ? send({ step: "clicked", attempt: result.attempt }) : undefined,
+      ),
+    );
+  };
+}
 
 /**
  * Calls `callback` once, `ms` after mount. A new `ms` or `restartKey` starts the wait again and

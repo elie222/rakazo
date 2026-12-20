@@ -17,12 +17,17 @@ const scheduleCreateProperties = {
   prompt: {
     type: "string",
     description:
-      'Concrete steps for when the schedule fires: what to use, what to extract, and how to report. Name the connected plugin tools to call when one covers the data (e.g. GITHUB_LIST_RELEASES for owner/repo), preferring them over the computer browser or web search; for a website without one, describe the pages and actions to take in the computer\'s browser. Write the prompt so it makes sense without this chat. It runs in new circumstances: write the user\'s lasting request in full, keeping every standing item and preference, including their swap and skip rules. A decision that only fit this time, such as an item swapped or skipped because it was out of stock or anything the user said "this week" or "this time" about, becomes a condition, never a permanent change ("skip sourdough if it is out of stock", not "skip sourdough").',
+      "Write standalone steps: data, actions, report. Prefer named connected tools, otherwise specify browser steps. Keep all standing preferences and swap/skip rules. Make temporary decisions conditional, e.g. skip an item only if out of stock.",
   },
   timezone: { type: "string", description: "IANA timezone (default: the user's timezone)." },
+  sendToMessagingApp: {
+    type: "boolean",
+    description: "Also send final replies to the owner's linked messaging app (default on).",
+  },
   inChat: {
     type: "boolean",
-    description: "Run as a turn in this chat.",
+    description:
+      "False for reminders and independent jobs: run on time with recent messages and prior results. True only to continue work in this chat, which waits for the current turn.",
   },
 };
 
@@ -48,7 +53,7 @@ const mcpEventSpec = {
 
 const scheduleTimingSpecs = {
   cron: { type: "string", description: "5-field cron for repeating schedules." },
-  every: { type: "number", description: "Repeat interval amount for repeating schedules." },
+  every: { type: "number", description: "Repeat interval." },
   unit: {
     type: "string",
     enum: ["minutes", "hours", "days"],
@@ -60,16 +65,16 @@ const scheduleTimingSpecs = {
   },
   delayMinutes: {
     type: "number",
-    description: "Minutes from now for a one-shot schedule.",
+    description: "Minutes from now.",
   },
   delaySeconds: {
     type: "number",
-    description: "Seconds from now for a one-shot schedule (may be under one minute).",
+    description: "Seconds from now, including under a minute.",
   },
   watch: {
     type: "object",
     description:
-      'Run on change. Quiet checks use no model. everyMinutes: 5–1440, default 15. No cron/every/startAt. files: computer paths. command: repeat a shell command in your folder without per-run approval. tool: read-only tool with args ({{today}} and {{today+2d}} work). http: public HTTPS GET without headers or redirects. mcp: use find_tool for schedule_events to discover event inputs. restock: product page url, optional variant; runs when back in stock. Watch one resource. For JSON lists, track names the identity then changed fields, e.g. ["id","modifiedTime"]. contains/where as for on, by item. Prefer tool/http for network checks.',
+      "One resource, no timing or startAt. Quiet checks use no model. everyMinutes 5–1440, default 15. Prefer read-only tool (args allow {{today}}, {{today+2d}}) or public HTTPS GET without redirects or headers. files: computer paths. command: runs in your folder without per-run approval. mcp: find schedule_events. restock: product URL, optional variant. Filter items as for on.",
     properties: {
       kind: { type: "string", enum: ["files", "command", "tool", "http", "mcp", "restock"] },
       paths: { type: "array", items: { type: "string" } },
@@ -130,9 +135,9 @@ const endAtSpec = { type: "string", description: endAtDescription };
  * One way to time a routine. Repeats and watches also take events (`on`); the cron branch leaves
  * cron optional, so a routine that only events start matches it alone.
  */
-export function scheduleCreateBranch(
+function scheduleCreateBranch(
   active: readonly (keyof typeof scheduleTimingSpecs)[],
-  extraProperties: Record<string, unknown> = {},
+  extraProperties?: Record<string, unknown>,
 ) {
   const activeNames = new Set<string>(active);
   const properties: Record<string, unknown> = { ...extraProperties, ...scheduleCreateProperties };
@@ -165,20 +170,22 @@ export function scheduleCreateBranch(
 /** Another bot in this space whose routines the call reaches; needs bot management. */
 const otherBotRoutineProperties = { bot_id: { type: "string" }, bot_name: { type: "string" } };
 
-/** Exactly one timing method. Null or blank leftovers stay valid so callers can ignore them. */
+export function scheduleTimingBranches(target: Record<string, unknown> = {}) {
+  return [
+    scheduleCreateBranch(["cron"], target),
+    scheduleCreateBranch(["every", "unit"], target),
+    scheduleCreateBranch(["runAt"], target),
+    scheduleCreateBranch(["delayMinutes"], target),
+    scheduleCreateBranch(["delaySeconds"], target),
+  ];
+}
+
 const scheduleCreateInputSchema = {
-  oneOf: [
-    scheduleCreateBranch(["cron"]),
-    scheduleCreateBranch(["every", "unit"]),
-    scheduleCreateBranch(["runAt"]),
-    scheduleCreateBranch(["delayMinutes"]),
-    scheduleCreateBranch(["delaySeconds"]),
-    scheduleCreateBranch(["watch"]),
-  ],
+  oneOf: [...scheduleTimingBranches(), scheduleCreateBranch(["watch"])],
 };
 
 const SCHEDULE_CREATE_USE =
-  'Use for "remind me in 10 minutes" or "every morning send a joke". Repeats: cron or every/unit (min 1 minute), optionally from startAt and until endAt, when it is deleted; for a limited stretch, one routine with endAt, not one per run. One-shot: runAt, delayMinutes, or delaySeconds. A repeating job carries out the user\'s lasting request each time, not a copy of what was decided today. inChat true only when each run continues work this chat is doing, such as updating a draft or plan written here or fixing something started here; it then waits for work under way here. Otherwise false: it runs on time, seeing this chat\'s latest messages and its own earlier results. on: run on events too, or only (no timing); each run receives the event: webhook, git (a GitHub repo webhook the user adds with the routine URL and key; needs no connected app), chat (your connected chat app, by name), email (to your address from the owner or their domain). Webhook/git true; narrow any as {contains:[phrases],where:{field:[values]}}, beside app (chat) or senders (email).';
+  "Repeat with cron or every/unit, once with runAt, delayMinutes or delaySeconds. For a limited period use one routine with endAt. Events (on) alone or with repeats/watches: webhook or git true (user adds GitHub webhook with routine URL and key, no app needed), chat app name, email owner/domain. Filter with {contains:[phrases],where:{field:[values]}} alongside app or senders.";
 
 function scheduleCreateTool(teammates: boolean): ConnectorTool {
   const routing = teammates
@@ -257,17 +264,6 @@ export const workTools: ConnectorTool[] = [
           maxLength: SCRATCHPAD_NOTES_MAX_LENGTH,
           description: "Replaces the current notes.",
         },
-      },
-      required: ["itemId"],
-    },
-  },
-  {
-    name: "scratchpad_complete",
-    description: "Mark a scratchpad item done.",
-    inputSchema: {
-      type: "object",
-      properties: {
-        itemId: { type: "string" },
       },
       required: ["itemId"],
     },

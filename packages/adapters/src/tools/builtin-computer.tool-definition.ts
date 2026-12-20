@@ -2,6 +2,22 @@ import type { ConnectorTool } from "@rakazo/adapter-kit";
 import { PURCHASE_CARD_FIELDS } from "@rakazo/contracts";
 import { BROWSER_ACT_KINDS } from "../browser/browser-tools.js";
 
+export const connectRemoteApp: ConnectorTool = {
+  name: "connect_app",
+  description:
+    "Show a connection card, then wait. Use an app name or ID for sign-in, retry or another account, or a remote MCP URL supplied by the user or find_tool. A saved connection does not prove access.",
+  inputSchema: {
+    type: "object",
+    properties: {
+      app: { type: "string", minLength: 1, maxLength: 2048 },
+      name: { type: "string", description: "Optional server label." },
+      transport: { type: "string", enum: ["streamable_http", "sse"] },
+    },
+    required: ["app"],
+    additionalProperties: false,
+  },
+};
+
 const attachFileTool = {
   name: "attach_file",
   description:
@@ -72,11 +88,12 @@ export const computerTools: ConnectorTool[] = [
   {
     name: "generate_video",
     description:
-      "Submit a short video from a prompt (may incur charges). It is attached to the chat when ready, without polling; pass jobId only to check progress. Do not resubmit failed or uncertain jobs automatically.",
+      "Submit a video from a prompt (may incur charges). Set durationSeconds for a requested length. Do not claim an exact runtime without verifying the output. It is attached to the chat when ready, without polling; pass jobId only to check progress. Do not resubmit failed or uncertain jobs automatically.",
     inputSchema: {
       type: "object",
       properties: {
         prompt: { type: "string", minLength: 1, maxLength: 4000 },
+        durationSeconds: { type: "integer", minimum: 1 },
         jobId: { type: "string", minLength: 1, maxLength: 200 },
       },
     },

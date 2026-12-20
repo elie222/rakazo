@@ -1,4 +1,5 @@
 // @vitest-environment jsdom
+import { googlePlaySubscriptionsUrl } from "@rakazo/contracts";
 import { deferred } from "@rakazo/core/test-async";
 import { notifyManager } from "@tanstack/react-query";
 import type { ReactNode } from "react";
@@ -7,26 +8,32 @@ import type { Root } from "react-dom/client";
 import { createRoot } from "react-dom/client";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import BillingScreen from "../../app/(settings)/billing";
-import { queryClient } from "../query/query";
+import { formRead, queryClient, rpcQuery } from "../query/query";
+import { openFromSettingsSheet } from "../settings/settings-sheet";
+import { AccessGate, AppAccess, useAppAccess } from "./access-gate";
 
 const mocks = vi.hoisted(() => ({
   selectedSpace: "space-1",
   focused: true,
   locale: "en-US",
   rpc: vi.fn(),
+  push: vi.fn(),
+  replace: vi.fn(),
+  snapshot: vi.fn(async () => ({ ok: true, value: "test" })),
+  returning: vi.fn(),
   alert: vi.fn(),
   openAuthSessionAsync: vi.fn(async () => ({ type: "dismiss" })),
-  purchasesAllowed: true,
+  platform: { OS: "ios" },
+  openURL: vi.fn(),
 }));
 vi.mock("../platform/app-version", () => ({ analyticsAppVersion: () => undefined }));
 vi.mock("../layout/side-insets", () => ({ useSideInsets: () => ({}) }));
 vi.mock("../i18n/i18n", () => ({ useDateLocale: () => mocks.locale }));
-vi.mock("./referral", () => ({ rememberReferral: vi.fn() }));
-vi.mock("./store-billing", () => ({ usePurchasesAllowed: () => mocks.purchasesAllowed }));
+vi.mock("./referral", () => ({ rememberReferral: vi.fn(), forgetReferrals: vi.fn() }));
 vi.mock("../settings/settings-sheet", () => ({ openFromSettingsSheet: vi.fn() }));
 vi.mock("expo-web-browser", () => ({ openAuthSessionAsync: mocks.openAuthSessionAsync }));
 vi.mock("expo-router", () => ({
-  useRouter: () => ({ replace: vi.fn() }),
+  useRouter: () => ({ replace: mocks.replace, push: mocks.push }),
   useIsFocused: () => mocks.focused,
   useFocusEffect: (callback: () => undefined | (() => void)) => {
     useEffect(() => callback(), [callback]);
@@ -34,6 +41,7 @@ vi.mock("expo-router", () => ({
 }));
 vi.mock("../api/api", () => ({
   rpc: mocks.rpc,
+  subscribeSpaceSelection: () => () => {},
   currentApiBase: () => "https://app.example.test",
   selectedSpaceId: () => mocks.selectedSpace,
   captureApiRequestContext: async (spaceId: string | null = mocks.selectedSpace) => ({
@@ -42,7 +50,12 @@ vi.mock("../api/api", () => ({
     headers: spaceId ? { "x-rakazo-space-id": spaceId } : {},
   }),
 }));
-vi.mock("../api/session", () => ({ currentSessionGeneration: () => 1 }));
+vi.mock("../api/session", () => ({
+  currentSessionGeneration: () => 1,
+  subscribeSessionGeneration: () => () => {},
+  settledSessionSnapshot: mocks.snapshot,
+}));
+vi.mock("../auth/returning-user", () => ({ hasSignedInBefore: mocks.returning }));
 vi.mock("../platform/app-foreground", () => ({ useAppForeground: () => true }));
 vi.mock("@expo/ui/community/menu", () => ({
   MenuView: ({ children }: { children?: ReactNode }) => <div>{children}</div>,
@@ -75,9 +88,11 @@ vi.mock("../../components/settings/settings-group", () => ({
 vi.mock("react-native", () => {
   const View = ({ children }: { children?: ReactNode }) => <div>{children}</div>;
   return {
+    View,
     ScrollView: View,
     Alert: { alert: mocks.alert },
-    Linking: { openURL: vi.fn() },
+    Linking: { openURL: mocks.openURL },
+    Platform: mocks.platform,
     Share: { share: vi.fn() },
     StyleSheet: { create: (styles: unknown) => styles },
   };
@@ -106,7 +121,7 @@ beforeEach(() => {
   mocks.selectedSpace = "space-1";
   mocks.focused = true;
   mocks.locale = "en-US";
-  mocks.purchasesAllowed = true;
+  mocks.platform.OS = "ios";
   container = document.createElement("div");
   document.body.appendChild(container);
   root = createRoot(container);
@@ -194,14 +209,116 @@ it("does not alert over another page when the status read fails after leaving", 
   expect(mocks.alert).not.toHaveBeenCalled();
 });
 
-it("offers no purchases on a Google Play install", async () => {
-  mocks.purchasesAllowed = false;
+it.each(["none", "trialing"])("hides web billing on Android with plan state %s", async (state) => {
+  mocks.platform.OS = "android";
   mocks.rpc.mockImplementation(async (method: string) => {
     if (method === "billing/status")
-      return { ...status, state: "trialing", monthlyAmountCents: 2000 };
+      return {
+        ...status,
+        state,
+        access: state !== "none",
+        monthlyAmountCents: state === "none" ? null : 2000,
+      };
     throw new Error(`Unexpected ${method}`);
   });
   await render();
   expect(container.textContent).toContain("Available credits");
   expect(container.querySelectorAll("button")).toHaveLength(0);
 });
+
+it.each([
+  [googlePlaySubscriptionsUrl("com.example.app"), true],
+  ["https://billing.example.test/portal", false],
+] as const)("only opens the Play subscription manager on Android (%s)", async (url, opens) => {
+  mocks.platform.OS = "android";
+  mocks.rpc.mockImplementation(async (method: string) => {
+    if (method === "billing/status") return { ...status, storeManaged: true };
+    if (method === "billing/portal") return { url };
+    if (method === "billing/refresh") return status;
+    throw new Error(`Unexpected ${method}`);
+  });
+  await render();
+  await act(async () => button("Manage billing").click());
+  await vi.waitFor(() => expect(sent("billing/refresh")).toHaveLength(1));
+  expect(mocks.openAuthSessionAsync).not.toHaveBeenCalled();
+  expect(mocks.openURL.mock.calls).toEqual(opens ? [[url]] : []);
+});
+
+it("lets Android owners choose a Play plan without offering web billing or top-ups", async () => {
+  mocks.platform.OS = "android";
+  mocks.rpc.mockImplementation(async (method: string) => {
+    if (method === "billing/status")
+      return { ...status, access: false, state: "none", storeBilling: "google-play" };
+    throw new Error(`Unexpected ${method}`);
+  });
+  await render();
+  const actions = container.querySelectorAll("button");
+  expect(actions).toHaveLength(1);
+  await act(async () => actions[0]!.click());
+  expect(openFromSettingsSheet).toHaveBeenCalledWith(expect.anything(), "/paywall?dismissible=1");
+  expect(mocks.openAuthSessionAsync).not.toHaveBeenCalled();
+});
+
+vi.mock("../../components/ui/loading-indicator", () => ({ LoadingIndicator: () => null }));
+vi.mock("../../components/ui/load-failure", () => ({
+  LoadFailure: ({ onRetry }: { onRetry: () => void }) => (
+    <button type="button" onClick={onRetry}>
+      retry
+    </button>
+  ),
+}));
+
+function ProtectedRoute({ route = "thread" }: { route?: string }) {
+  const access = useAppAccess();
+  return (
+    <AppAccess.Provider value={access}>
+      <AccessGate route={route}>chat</AccessGate>
+    </AppAccess.Provider>
+  );
+}
+
+it("keeps a direct chat closed through an unavailable billing read and checkout until access lands", async () => {
+  const pending = deferred<typeof status>();
+  mocks.rpc.mockImplementation(async (method: string) =>
+    method === "me" ? { billingEnabled: true } : pending.promise,
+  );
+  await act(async () => root.render(<ProtectedRoute />));
+  expect(container.textContent).toBe("");
+  await act(async () => pending.reject(new Error("offline")));
+  mocks.rpc.mockResolvedValue({ ...status, access: false, funding: null });
+  await act(async () => button("retry").click());
+  expect(mocks.push).toHaveBeenCalledWith("/paywall");
+  expect(container.textContent).toBe("");
+  await act(async () => {
+    mocks.rpc.mockResolvedValue(status);
+    await queryClient.refetchQueries({ queryKey: formRead(rpcQuery("billing/status")).queryKey });
+  });
+  expect(container.textContent).toBe("chat");
+  mocks.rpc.mockImplementation(async (method: string) =>
+    method === "me" ? { billingEnabled: true } : { ...status, access: false, funding: null },
+  );
+  mocks.selectedSpace = "other";
+  await act(async () => root.render(<ProtectedRoute />));
+  expect(container.textContent).toBe("");
+});
+
+it("opens self-hosted chats without requesting billing", async () => {
+  mocks.rpc.mockResolvedValue({ billingEnabled: false });
+  await act(async () => root.render(<ProtectedRoute />));
+  expect(container.textContent).toBe("chat");
+  expect(sent("billing/status")).toHaveLength(0);
+});
+
+it.each([true, false])(
+  "redirects a signed-out index without relying on the inbox sidebar (returning %s)",
+  async (returning) => {
+    mocks.snapshot.mockResolvedValueOnce({ ok: true, value: "" });
+    mocks.returning.mockResolvedValueOnce(returning);
+    await act(async () => root.render(<ProtectedRoute route="index" />));
+    expect(container.textContent).toBe("");
+    expect(mocks.replace).toHaveBeenCalledWith(
+      returning ? { pathname: "/sign-in", params: { mode: "in" } } : "/sign-in",
+    );
+    expect(mocks.rpc).not.toHaveBeenCalled();
+  },
+);

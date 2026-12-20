@@ -67,7 +67,8 @@ vi.mock("react-native", async () => {
         },
         children,
       ),
-    StyleSheet: { create: <T,>(styles: T) => styles },
+    StyleSheet: { create: <T,>(styles: T) => styles, hairlineWidth: 1 },
+    useWindowDimensions: () => ({ width: 390, height: 844, scale: 3, fontScale: 1 }),
     View: ({ children, style }: { children?: ReactNode; style?: unknown }) =>
       createElement("div", { style: flatten(style) }, children),
     Text: ({
@@ -576,7 +577,7 @@ it("fills the message column only for secret asks, including answered and login 
     false,
   );
   await render({});
-  expect((container.firstElementChild as HTMLElement).style.width).toBe("90%");
+  expect((container.firstElementChild as HTMLElement).style.width).toBe("315px");
 });
 
 it("uses the full column for wide asks and reserves only the visible avatar gutter", () => {

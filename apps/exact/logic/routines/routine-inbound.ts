@@ -164,7 +164,7 @@ export const routineInboundSources: Pick<
       rpc(store, "models/list", {}),
       rpc(store, "models/credentials", {}),
     ]);
-    const state = botModelState({ credentials, catalog, me: null, modelKey });
+    const state = botModelState({ credentials, catalog, me: null, modelKey, byConnection: false });
     const groups = groupModelChoices(state.choices, "").map((group) => ({
       key: group.key,
       heading: group.heading ?? "",

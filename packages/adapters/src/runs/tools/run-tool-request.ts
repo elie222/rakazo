@@ -642,7 +642,7 @@ export async function prepareToolRequest(
   // The card shows the rule as it would be saved; an approved replay writes exactly that.
   if (name === SUGGEST_APPROVAL_RULE && nextApprovedTool !== name) {
     const prepared = await prepareApprovalRuleSuggestion(ctx, args);
-    if ("error" in prepared) return refusal("approval_rule_suggestion_refused", prepared.error);
+    if ("error" in prepared) return refusal(prepared.code, prepared.error);
     args = prepared.args;
     request.fleetSummary = prepared.summary;
   }

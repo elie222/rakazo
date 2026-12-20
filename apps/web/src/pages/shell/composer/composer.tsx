@@ -26,9 +26,9 @@ import {
   useState,
   useSyncExternalStore,
 } from "react";
-import { createPortal } from "react-dom";
 import { useCallSession } from "../../../lib/calls/call-session";
 import { attachmentPickerAccept } from "../../../lib/composer/attachment-picker-accept";
+import { appendOfferText, useComposerOffers } from "../../../lib/composer/cart-composer";
 import {
   appendComposerDraftText,
   beginComposerDraftSubmission,
@@ -41,7 +41,6 @@ import {
   settleComposerDraftSubmission,
   subscribeComposerDraftAccepted,
   subscribeComposerDraftReplaced,
-  subscribeComposerOffer,
   writeComposerDraft,
   writeComposerRetryNonce,
 } from "../../../lib/composer/composer-draft";
@@ -54,6 +53,7 @@ import { ComposerReplyPreview } from "../chat/chat-context";
 import type { PendingAttachment } from "../chat/chat-shared";
 import { previewMessageText } from "../chat/chat-shared";
 import { isApplePlatform, isEditableTarget, primaryModifier } from "../shell-shortcuts";
+import { ComposerDock, noDock } from "./composer-dock";
 import { ComposerError } from "./composer-error";
 import { ComposerChip, ComposerMentionHighlights } from "./composer-mentions";
 import {
@@ -73,6 +73,7 @@ import type { ArmedQuote } from "./use-composer-actions";
 import { useComposerFileDrop } from "./use-composer-file-drop";
 import { useComposerLayout } from "./use-composer-layout";
 import { useComposerTriggers } from "./use-composer-triggers";
+import { usePageCitations } from "./use-page-citations";
 
 export const LARGE_PASTE_THRESHOLD = 4_000;
 
@@ -115,7 +116,9 @@ const ComposerBody = memo(function Composer({
   agentSkills,
   onSlashOpen,
   onSlashAction,
+  hiddenSlashActions,
   draftKey,
+  groupMembers,
   pickKeys,
   point,
   leading,
@@ -167,7 +170,9 @@ const ComposerBody = memo(function Composer({
   agentSkills?: AgentSkillCatalogEntry[];
   onSlashOpen?: () => void;
   onSlashAction?: (action: SlashActionId) => void;
+  hiddenSlashActions?: readonly SlashActionId[];
   draftKey: string;
+  groupMembers?: readonly { botId: string; name: string }[];
   pickKeys?: string;
   point?: "pill" | "panel";
   leading?: ReactNode;
@@ -266,9 +271,15 @@ const ComposerBody = memo(function Composer({
     commitComposition,
     onSlashOpen,
     onSlashAction,
+    hiddenSlashActions,
   });
   const onCall = useCallSession() !== null;
-  const hasExtras = selectedSkills.length > 0 || Boolean(pickKeys || pendingAttachments.length);
+  const pageSession = usePageSession();
+  const citations = usePageCitations(draftKey, pageSession, markEdited);
+  const hasExtras =
+    citations.items.length > 0 ||
+    selectedSkills.length > 0 ||
+    Boolean(pickKeys || pendingAttachments.length);
   const hasDraft = draft.trim().length > 0 || hasExtras;
   const talk = useHoldToTalk({
     draftKey,
@@ -318,7 +329,6 @@ const ComposerBody = memo(function Composer({
     updatePickers(text, text.length, text.length, bindings);
   };
   // An open page rewrites what this chat sends (pageReply), so it is part of the payload.
-  const pageSession = usePageSession();
   const dock = pageSession?.dock ?? noDock;
   const openPageId = useSyncExternalStore(dock.subscribe, () => dock.get().page?.id ?? null);
   // A draft reloaded without edits may still belong to a send whose answer never
@@ -403,28 +413,23 @@ const ComposerBody = memo(function Composer({
     textareaRef.current?.setSelectionRange(selection.start, selection.end);
     textareaRef.current?.focus();
   });
-  // A reply button on the open page adds its text here for the user to send, about that page
-  // rather than a message picked before it.
-  const clearReply = useRef(onClearReply);
-  clearReply.current = onClearReply;
-  const appendOffered = useRef((_text: string) => {});
-  appendOffered.current = (text: string) => {
-    clearReply.current?.();
-    const current = compositionRef.current.text;
-    editSelections.current = [{ start: current.length, end: current.length }];
-    const next = current.trim() ? `${current.trimEnd()} ${text}` : text;
-    updateDraft(next);
-    pendingCaret.current = { start: next.length, end: next.length };
-  };
-  useEffect(
-    () => pageSession?.subscribeReply((text) => appendOffered.current(text)),
-    [pageSession],
-  );
-  // An app card in this chat offers its text the same way.
-  useEffect(
-    () => subscribeComposerOffer(draftKey, (text) => appendOffered.current(text)),
-    [draftKey],
-  );
+  useComposerOffers({
+    draftKey,
+    groupMembers,
+    pageSession,
+    composition: compositionRef,
+    blocked: Boolean(
+      disabled || sending || talk.recording || openPageId || hasExtras || replyTarget || point,
+    ),
+    append(text) {
+      onClearReply?.();
+      const current = compositionRef.current.text;
+      editSelections.current = [{ start: current.length, end: current.length }];
+      const next = appendOfferText(current, text);
+      updateDraft(next);
+      pendingCaret.current = { start: next.length, end: next.length };
+    },
+  });
   const [replyAnnouncement, setReplyAnnouncement] = useState("");
   // What the live region currently holds — a send disarming the reply clears
   // "reply" text, while an explicit cancel must keep "Reply cancelled".
@@ -509,7 +514,10 @@ const ComposerBody = memo(function Composer({
       newClientId();
     retryNonce.current = null;
     const submitted = compositionRef.current;
-    const text = serializeComposerPrompt(submitted.text, selectedSkills);
+    const text = citations.appendTo(
+      serializeComposerPrompt(submitted.text, selectedSkills),
+      replyTarget ? undefined : (openPageId ?? undefined),
+    );
     const mentions = composerMentionsForPrompt(submitted.text, selectedSkills, submitted.bindings);
     const submission = beginComposerDraftSubmission(draftKey, draft);
     commitComposition({ text: "", bindings: [] }, false);
@@ -524,15 +532,15 @@ const ComposerBody = memo(function Composer({
           : onSend(text, mentions, clientNonce))) !== false;
       settleComposerDraftSubmission(draftKey, submission, accepted);
       if (accepted) {
+        citations.accepted();
         recordMessageSent();
         return;
       }
     } catch {
       settleComposerDraftSubmission(draftKey, submission, false);
-      // A rejected callback leaves acceptance unknown; do not restore a possible
-      // send. The saved draft still holds the words; only a recoverable plain
-      // text send keeps its nonce with them, so the retry is not mistaken for
-      // a reply-linked or otherwise different message.
+      // A rejected callback leaves acceptance unknown; do not restore a possible send. The saved
+      // draft still holds the words; only a recoverable plain text send keeps its nonce with
+      // them, so the retry is not mistaken for a reply-linked or otherwise different message.
       if (nonceRecoverable) keepComposerRetryNonce(draftKey, submission, clientNonce);
       return;
     }
@@ -674,9 +682,29 @@ const ComposerBody = memo(function Composer({
         onRetryRun={onRetryRun}
         textareaRef={textareaRef}
       />
+      {citations.items.length ? (
+        <ComposerQuotes
+          quotes={citations.items}
+          actions={citations}
+          onCancel={citations.clear}
+          onSave={() => textareaRef.current?.focus()}
+          onSend={() => void send()}
+          disabled={disabled || sending}
+        />
+      ) : null}
+      {citations.limit ? (
+        <p role="alert" className="mb-2 text-body-sm text-muted-foreground">
+          {citations.limit}
+        </p>
+      ) : null}
       {quoted && quoteActions ? (
         <ComposerQuotes
-          quotes={replyQuotes!}
+          quotes={replyQuotes!.map(({ message, text, comment }) => ({
+            key: `${message.id}:${text}`,
+            author: quoteActions.authorOf(message),
+            text,
+            comment,
+          }))}
           actions={quoteActions}
           onCancel={cancelReply}
           onSave={() => textareaRef.current?.focus()}
@@ -965,34 +993,6 @@ const ComposerBody = memo(function Composer({
   );
 });
 
-const noDockState = { node: null, page: null };
-const noDock = { subscribe: () => () => {}, get: () => noDockState };
-
-/**
- * The chat's composer, floated over the open page while one is open. It stays one mount: its
- * element moves between the chat and the page, so a draft's chips, focus and dictation carry over.
- */
 export function Composer(props: Omit<ComponentProps<typeof ComposerBody>, "docked">) {
-  const dock = usePageSession()?.dock ?? noDock;
-  const { node: dockNode } = useSyncExternalStore(dock.subscribe, dock.get);
-  const [host] = useState(() => {
-    const element = document.createElement("div");
-    element.style.display = "contents";
-    return element;
-  });
-  const slot = useRef<HTMLDivElement>(null);
-  useLayoutEffect(() => {
-    const target = dockNode ?? slot.current;
-    if (!target || host.parentNode === target) return;
-    const focused = host.contains(document.activeElement) ? document.activeElement : null;
-    target.append(host);
-    if (focused instanceof HTMLElement) focused.focus({ preventScroll: true });
-  }, [dockNode, host]);
-  useEffect(() => () => host.remove(), [host]);
-  return (
-    <>
-      <div ref={slot} className="contents" />
-      {createPortal(<ComposerBody {...props} docked={dockNode !== null} />, host)}
-    </>
-  );
+  return <ComposerDock>{(docked) => <ComposerBody {...props} docked={docked} />}</ComposerDock>;
 }

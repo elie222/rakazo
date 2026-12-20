@@ -267,6 +267,7 @@ async function buildApp(overrides: CreateAppOverrides): Promise<AppHandles> {
     ? { prisma: prismaOverride, pool: undefined }
     : createDb(env.databaseUrl, {
         poolMax: poolMax + seatListener,
+        idleTimeoutMillis: parsePositiveInteger(process.env.DB_POOL_IDLE_MS, 0),
         applicationName: "rakazo-api",
         keyProvider: contentKeyProviderFromEnv(),
         encryptContent: env.contentEncryption,
@@ -598,6 +599,7 @@ async function buildApp(overrides: CreateAppOverrides): Promise<AppHandles> {
   const reconciler = inMemoryJobs
     ? createRunReconciler(
         {
+          analytics,
           prisma,
           secretStore: secrets,
           phoneCalls: phoneCalls.service,

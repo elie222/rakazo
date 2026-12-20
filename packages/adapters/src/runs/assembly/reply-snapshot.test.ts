@@ -2,14 +2,16 @@ import type { Run } from "@rakazo/db";
 import * as Logging from "@rakazo/logging";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { ExecutorDeps } from "../executor/executor-deps.js";
-import { createReplyState } from "../lifecycle/run-progress.js";
+import { createReplyState, flushProgress } from "../lifecycle/run-progress.js";
 import { restoreReply, snapshotReply } from "./reply-snapshot.js";
+import type { RunContext } from "./run-context.js";
+import { restoreTurnCheckpointEffects } from "./run-context.js";
 
-const freshReply = () =>
+const freshReply = (secrets: string[] = []) =>
   createReplyState(
     { prisma: { message: { findMany: async () => [] } } } as unknown as ExecutorDeps,
     { id: "run-1", startedAt: new Date("2026-01-01T00:00:00Z") } as unknown as Run,
-    [],
+    secrets,
   );
 
 function captureLogs() {
@@ -49,6 +51,38 @@ describe("a reply saved with a handed-back turn", () => {
     expect(after.narrationSoFar).toBe("Looking at the files.");
     expect(after.assistantTurnBreakPending).toBe(true);
     expect(after.latestScreenshot).toEqual(before.latestScreenshot);
+  });
+
+  it("streams the whole resumed answer and redacts a secret split by the quota wait", async () => {
+    const before = await freshReply();
+    before.assembled = before.currentTextSegment = "The key is abc";
+    const reply = await freshReply(["abcdef"]);
+    const append = vi.fn();
+    const ctx = {
+      deps: { events: { append } },
+      run: { trigger: "message" },
+      thread: {},
+      bot: {},
+      tools: { offered: [] },
+      state: { reply, effects: {} },
+    } as unknown as RunContext;
+    const blob = JSON.stringify({
+      version: 1,
+      provider: "fixture",
+      model: "first",
+      systemPrompt: "",
+      pendingToolCallId: "",
+      messages: [],
+      executionMode: "sequential",
+      quotaContinuation: { text: before.assembled },
+      reply: snapshotReply(before),
+    });
+    expect(restoreTurnCheckpointEffects(ctx, blob, { provider: "fixture", id: "second" })).toBe(
+      blob,
+    );
+    reply.pendingProgress += reply.redactor.push("def and more text");
+    await flushProgress(ctx);
+    expect(append.mock.calls[0]?.[0].payload.text).toBe("The key is [redacted] and more");
   });
 
   it("keeps the answer allowance, steering limits and turn clock of the saved turn", async () => {

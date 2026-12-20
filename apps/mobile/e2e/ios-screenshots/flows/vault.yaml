@@ -9,9 +9,9 @@ name: Vault logins
 - extendedWaitUntil:
     visible: ".*Help desk.*"
     timeout: 15000
-- tapOn: "Help desk"
+- tapOn: ".*Help desk.*"
 - extendedWaitUntil:
-    visible: "Also on"
+    visible: ".*Also on.*"
     timeout: 10000
 - waitForAnimationToEnd:
     timeout: 3000

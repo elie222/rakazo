@@ -1,11 +1,11 @@
 // @vitest-environment jsdom
 
-import type { ReactElement } from "react";
 import { act, Fragment, StrictMode } from "react";
 import { createRoot } from "react-dom/client";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { Bars, LineChart, Pie } from "./charts.js";
 import { Metrics, Status, Table } from "./data.js";
+import { columnBounds, mount, mounted } from "./dataviz/mount-chart.test-helper.js";
 import {
   CalendarHeatmap,
   ColumnSeries,
@@ -21,28 +21,6 @@ import {
 } from "./dataviz.js";
 import { wordsFor } from "./labels.js";
 import { Page } from "./layout.js";
-
-(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
-
-const mounted: (() => void)[] = [];
-afterEach(() => {
-  for (const unmount of mounted.splice(0)) unmount();
-  vi.useRealTimers();
-  vi.unstubAllGlobals();
-  vi.restoreAllMocks();
-});
-
-function mount(element: ReactElement) {
-  const container = document.createElement("div");
-  document.body.append(container);
-  const root = createRoot(container);
-  act(() => root.render(element));
-  mounted.push(() => {
-    act(() => root.unmount());
-    container.remove();
-  });
-  return container;
-}
 
 const key = (target: Element, name: string) =>
   act(() => {
@@ -79,7 +57,7 @@ describe("charts", () => {
       { label: "Mar", value: 20 },
     ];
     const root = mount(<Columns points={points} />);
-    const groups = [...root.querySelectorAll("svg > g")];
+    const groups = [...root.querySelectorAll("svg > g:has(.rk-column-value)")];
     expect(groups.map((g) => g.hasAttribute("data-emphasis"))).toEqual([false, true, false]);
     expect(root.textContent).toContain("$35k");
     const svg = root.querySelector('svg[role="img"]')!;
@@ -198,12 +176,12 @@ describe("charts", () => {
         ]}
       />,
     );
-    const widths = [...dense.querySelectorAll("path[d^='M']")].flatMap((path) => {
-      const match = /^M(-?[\d.]+) [-\d.]+H(-?[\d.]+)/.exec(path.getAttribute("d")!);
-      return match ? [Number(match[2]) - Number(match[1])] : [];
-    });
-    expect(widths.length).toBeGreaterThan(0);
-    expect(widths.filter((width) => width < -1e-9)).toEqual([]);
+    const paths = dense.querySelectorAll(".rk-column path");
+    expect(paths).toHaveLength(900);
+    for (const path of paths) {
+      const { left, right } = columnBounds(path);
+      expect(right).toBeGreaterThan(left);
+    }
   });
 
   it("draws a comparison series in quiet grey with a dashed key without consuming palette hues", () => {
@@ -230,7 +208,7 @@ describe("charts", () => {
     ]);
 
     const firstGroupPaths = [...root.querySelectorAll<SVGPathElement>("svg g path")].slice(0, 3);
-    expect(firstGroupPaths.map((path) => path.style.fill)).toEqual([
+    expect(firstGroupPaths.map((path) => path.getAttribute("fill"))).toEqual([
       "var(--rk-other)",
       "var(--rk-c1)",
       "var(--rk-c2)",
@@ -292,7 +270,7 @@ describe("charts", () => {
     const plain = mount(<Scatter points={points} x={{ name: "Spend" }} y={{ name: "Revenue" }} />);
     expect(plain.querySelector(".rk-trend")).toBeNull();
     expect(plain.querySelector(".rk-outlier")).toBeNull();
-    const radii = [...plain.querySelectorAll("circle.rk-dot")].map((c) => c.getAttribute("r"));
+    const radii = [...plain.querySelectorAll(".rk-dot circle")].map((c) => c.getAttribute("r"));
     expect(radii).toContain("8");
     expect(radii.filter((r) => r === "3")).toHaveLength(6);
     const fitted = mount(<Scatter points={points} trend />);
@@ -630,9 +608,9 @@ describe("line chart", () => {
       "Plan B",
       "Last year",
     ]);
-    const [first] = [...root.querySelectorAll("path.rk-line")].map((p) => p.getAttribute("d")!);
+    const [first] = [...root.querySelectorAll(".rk-line path")].map((p) => p.getAttribute("d")!);
     expect(first!.match(/M/g)).toHaveLength(2);
-    expect(root.querySelectorAll("circle.rk-line-dot")).toHaveLength(5);
+    expect(root.querySelectorAll(".rk-line-dot circle")).toHaveLength(5);
     expect(root.querySelector(".rk-line-secondary")).not.toBeNull();
     expect(root.querySelector(".rk-line-area")).toBeNull();
     expect(root.querySelector(".rk-annotation")!.textContent).toBe("Launch");
@@ -711,7 +689,7 @@ describe("line chart sparse labels", () => {
         .filter((text) => text?.startsWith("W")),
     ).toEqual(["W1", "W2", "W3", "W4"]);
     // The line stops at the last value instead of dropping to the baseline.
-    const line = root.querySelector("path.rk-line")!.getAttribute("d")!;
+    const line = root.querySelector(".rk-line path")!.getAttribute("d")!;
     expect(line.match(/[ML]/g)).toHaveLength(7);
     // A note on a missing value still shows, and one at the right edge reads inward.
     const noted = mount(

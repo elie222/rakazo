@@ -24,6 +24,7 @@ import { readWorkspaceArchive } from "../../storage/workspace-archive.js";
 import {
   shouldSkipPortableWorkspaceFile,
   workspaceSaveFindCommand,
+  workspaceTarOptions,
 } from "../../storage/workspace-save-policy.js";
 import { sandboxIdleMs } from "../computer-idle.js";
 import { writePortableFilesInBatches } from "../computer-workspace.js";
@@ -36,6 +37,7 @@ import {
   workspaceRelativePath,
 } from "../screens/computer-support.js";
 import {
+  INSTALL_LINUX_BROWSER,
   LinuxDesktop,
   LinuxDesktopSandbox,
   onBotScreen,
@@ -50,7 +52,7 @@ import {
 import {
   ARCHIVE_TOLERATED_ERRORS,
   FIND_ENTRY_FORMAT,
-  grepLineEndings,
+  onlyArchiveErrors,
   parseFindEntries,
   VANISHED_ENTRY_ERROR,
 } from "./workspace-shell.js";
@@ -255,6 +257,8 @@ export class RemoteDesktopSandboxProvider extends LinuxDesktopSandbox implements
       template: string;
       fallbackTemplate?: string;
       isTimeoutError: (error: unknown) => boolean;
+      /** The provider's stock image has no browser, so setup installs one. */
+      installsBrowser?: boolean;
       /** Installs and serves the page tools; set only where they were verified on its computers. */
       pageBrowser?: boolean;
     },
@@ -455,7 +459,10 @@ export class RemoteDesktopSandboxProvider extends LinuxDesktopSandbox implements
   async prepare(computer: ComputerRef, context: AdapterContext): Promise<void> {
     if (computer.fresh)
       await this.use(computer, (desktop) => desktop.files.makeDir(REMOTE_WORKSPACE));
-    const result = await this.runSetupCommand(computer, PREPARE_LINUX_DESKTOP, context.signal);
+    const setup = this.config.installsBrowser
+      ? [PREPARE_LINUX_DESKTOP, INSTALL_LINUX_BROWSER].join("\n")
+      : PREPARE_LINUX_DESKTOP;
+    const result = await this.runSetupCommand(computer, setup, context.signal);
     if (result.exitCode !== 0)
       throw new Error(result.stderr || "could not prepare computer desktop tools");
     if (this.config.pageBrowser) await this.installPageBrowser(computer, context);
@@ -944,20 +951,20 @@ export function archiveRemoteWorkspaceCommand(
   archive: string,
   workspace = REMOTE_WORKSPACE,
 ): string {
-  const tolerated = grepLineEndings(ARCHIVE_TOLERATED_ERRORS);
+  const tolerated = onlyArchiveErrors("errors", ARCHIVE_TOLERATED_ERRORS);
   return [
     `archive=${archive}`,
     // Archives an interrupted export left behind.
     `find /tmp -maxdepth 1 -name '${path.posix.basename(REMOTE_ARCHIVE_PREFIX)}*' -mmin +60 -delete 2>/dev/null`,
     `cd ${shellQuote(workspace)} || exit 2`,
     // An entry that vanishes mid-walk, as a bot's own command can remove one, is left out.
-    `${workspaceSaveFindCommand()} -print0 > "$archive.list" 2> "$archive.find-errors" || { [ $? -eq 1 ] && ! grep -qv ${grepLineEndings([VANISHED_ENTRY_ERROR])} "$archive.find-errors"; } || exit 2`,
+    `${workspaceSaveFindCommand()} -print0 > "$archive.list" 2> "$archive.find-errors" || { [ $? -eq 1 ] && ${onlyArchiveErrors("find-errors", [VANISHED_ENTRY_ERROR])}; } || exit 2`,
     "set -o pipefail",
     // tar's own status tells a vanished file (1, or 2 with only tolerated errors) from a failure.
-    `{ tar --create --format=pax --null --no-recursion --hard-dereference --files-from="$archive.list" --file=- 2> "$archive.errors"; echo $? > "$archive.status"; } | gzip -1 | split -b ${REMOTE_ARCHIVE_PART_BYTES} -d -a 4 - "$archive.part." || exit 1`,
+    `{ tar --create ${workspaceTarOptions.join(" ")} --null --no-recursion --files-from="$archive.list" --file=- 2> "$archive.errors"; echo $? > "$archive.status"; } | gzip -1 | split -b ${REMOTE_ARCHIVE_PART_BYTES} -d -a 4 - "$archive.part." || exit 1`,
     'tar_status=$(cat "$archive.status")',
-    `if [ "$tar_status" -eq 2 ] && ! grep -qv ${tolerated} "$archive.errors"; then tar_status=0; fi`,
-    'if [ "$tar_status" -gt 1 ]; then exit 1; fi',
+    `if [ "$tar_status" -eq 2 ] && ${tolerated}; then tar_status=0; fi`,
+    'case "$tar_status" in 0|1) ;; *) exit 1 ;; esac',
     'ls -1 "$archive".part.* | wc -l',
   ].join("\n");
 }

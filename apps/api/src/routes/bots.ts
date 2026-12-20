@@ -18,6 +18,7 @@ import {
   refreshProviderLogins,
   relabelVaultItem,
   releaseCalendarAutoJoin,
+  resumeQuotaWait,
   revealBotSecret,
   SpaceVaultNotInUseError,
   stopCancelledGroupRuns,
@@ -474,6 +475,8 @@ export function botsRoutes(ctx: RouterContext) {
             botProfileLabelsChanged({ ...input, avatarSet }) ||
             input.expectedSettings !== undefined ||
             input.dailyCheckIns !== undefined ||
+            input.speakInInternalMeetings !== undefined ||
+            input.speakInExternalMeetings !== undefined ||
             input.replyMode !== undefined ||
             modeChange,
           expectedInstructions: input.expectedInstructions,
@@ -500,6 +503,8 @@ export function botsRoutes(ctx: RouterContext) {
             sectionId: input.sectionId,
             voiceId: input.voiceId,
             autoSpeak: input.autoSpeak,
+            speakInInternalMeetings: input.speakInInternalMeetings,
+            speakInExternalMeetings: input.speakInExternalMeetings,
             ...modelPatch,
             thinkingLevel,
             ...(input.teamChatAmbientEnabled !== undefined
@@ -534,6 +539,7 @@ export function botsRoutes(ctx: RouterContext) {
           throw error;
         });
         if (!updated) throw new ClientError("CONFLICT", "Avatar changed. Open the editor again.");
+        if (modelPatch) await resumeQuotaWait(deps, context.actor, input.botId);
         for (const setting of changedBotSettings(existing, input)) {
           deps.analytics?.capture(context.actor.userId, { name: "bot_setting_changed", setting });
         }

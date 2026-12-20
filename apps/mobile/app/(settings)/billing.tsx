@@ -14,7 +14,12 @@ import {
   MODEL_CREDIT_AMOUNTS,
   ModelCreditAmountSchema,
 } from "@rakazo/contracts";
-import { ownKeySubscriptionCents, subscribedTier, tierPriceCents } from "@rakazo/core";
+import {
+  formatComputerHoursLeft,
+  ownKeySubscriptionCents,
+  subscribedTier,
+  tierPriceCents,
+} from "@rakazo/core";
 import { writeSaved } from "@rakazo/core/query";
 import {
   formatBillingAmount,
@@ -34,7 +39,7 @@ import {
 import { selectedSpaceId } from "../../lib/api/api";
 import { currentPlan, openBillingPage, planEndsAt } from "../../lib/billing/billing";
 import { rememberReferral } from "../../lib/billing/referral";
-import { usePurchasesAllowed } from "../../lib/billing/store-billing";
+import { allowsWebCheckout, offersPlayPlan } from "../../lib/billing/store-billing";
 import { useDateLocale } from "../../lib/i18n/i18n";
 import { useSideInsets } from "../../lib/layout/side-insets";
 import { analyticsClient } from "../../lib/native/analytics-surface";
@@ -59,7 +64,7 @@ export default function BillingScreen() {
   const statusQuery = useScreenQuery(statusRead);
   const status = (statusQuery.isFetchedAfterMount && statusQuery.data) || null;
   const [showComputerUsage, setShowComputerUsage] = useState(false);
-  const purchasesAllowed = usePurchasesAllowed();
+  const webCheckout = allowsWebCheckout();
   const usageRead = rpcQuery("billing/computerUsage", undefined, space);
   const computerUsage = useScreenQuery(usageRead, {
     enabled: showComputerUsage && status?.canManage === true && status.computerHoursLeft != null,
@@ -104,7 +109,7 @@ export default function BillingScreen() {
   const formatDate = (iso: string) => formatBillingDate(iso, locale);
 
   const plan = currentPlan(status);
-  const canBuy = status.canManage && purchasesAllowed && !status.storeManaged;
+  const canBuy = status.canManage && webCheckout && !status.storeManaged;
   const endsAt = planEndsAt(status);
   const ownKeyCents = ownKeySubscriptionCents(status);
   const recurring = Boolean(
@@ -115,12 +120,12 @@ export default function BillingScreen() {
   const referral = status.referral;
   const endTrial = canBuy && status.state === "trialing" && !status.cancelAtPeriodEnd;
   const cancelledTrial = isCancelledTrial(status);
-  const yearlySavings = purchasesAllowed ? byokYearlySwitchSavings(status) : null;
+  const yearlySavings = webCheckout ? byokYearlySwitchSavings(status) : null;
   const annualCents = status.byokAnnualPriceCents;
   const tiers = status.byokTiers ?? [];
   type TierOffer = (typeof tiers)[number];
   const currentTier = ownKeyCents ? subscribedTier(status) : undefined;
-  const tierChange = purchasesAllowed && byokTierChangeOffered(status);
+  const tierChange = webCheckout && byokTierChangeOffered(status);
   const interval = status.byokInterval ?? "month";
   const tierCents = (offer: TierOffer) => tierPriceCents(offer, interval);
   /** "$49 / month", at the plan's interval. */
@@ -208,7 +213,7 @@ export default function BillingScreen() {
             status.state === "trialing" || status.byokFreeUntil
               ? t`Free trial`
               : plan === "byok"
-                ? t`Your subscription or API key`
+                ? t`Own key or subscription`
                 : plan === "credits"
                   ? status.planUsage
                     ? t`AI included`
@@ -225,7 +230,8 @@ export default function BillingScreen() {
                 : [
                     {
                       id: offer.tier,
-                      title: `${offer.name} · ${tierPrice(cents)}`,
+                      title: offer.name,
+                      subtitle: tierPrice(cents),
                       state: offer.tier === currentTier.tier ? ("on" as const) : ("off" as const),
                     },
                   ];
@@ -272,10 +278,10 @@ export default function BillingScreen() {
             }
           />
         ) : null}
-        {canBuy ? (
+        {canBuy || offersPlayPlan(status) ? (
           <SettingsRow
             title={plan && !status.byokFreeUntil ? t`Change plan` : t`Choose a plan`}
-            prominent
+            chevron="right"
             onPress={() => openFromSettingsSheet(router, "/paywall?dismissible=1")}
           />
         ) : null}
@@ -290,7 +296,10 @@ export default function BillingScreen() {
                 : undefined
           }
         >
-          <SettingsRow title={t`Computer hours left`} value={String(status.computerHoursLeft)} />
+          <SettingsRow
+            title={t`Computer hours left`}
+            value={formatComputerHoursLeft(status.computerHoursLeft, locale)}
+          />
           {status.computerHoursResetAt ? (
             <SettingsRow title={t`Resets`} value={formatDate(status.computerHoursResetAt)} />
           ) : null}

@@ -95,6 +95,13 @@ describe("desktop phone access config", () => {
     ).toBe("192.168.1.42");
   });
 
+  it.each(["enp3s0", "ens33", "eno1"])("prefers %s over a fallback USB interface", (name) => {
+    const fallback = [{ address: "10.0.0.2", family: "IPv4", internal: false } as never];
+    const wired = [{ address: "192.168.1.42", family: "IPv4", internal: false } as never];
+    expect(detectLanIpv4({ usb0: fallback, [name]: wired })).toBe("192.168.1.42");
+    expect(detectLanIpv4({ [name]: wired, usb0: fallback })).toBe("192.168.1.42");
+  });
+
   it("builds state accurately for each mode and merges comma lists", () => {
     expect(
       buildPhoneAccessState({

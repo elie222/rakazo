@@ -8,6 +8,7 @@ import type { MobileBot, MobileMessage } from "../../lib/api/mobile-types";
 import { blockText } from "../../lib/api/mobile-types";
 import { mobileTokens } from "../../lib/appearance/appearance";
 import {
+  ArchivedReplyBots,
   mentionedBots,
   replyMentions,
   textWithMentions,
@@ -48,9 +49,11 @@ export function MessageTextCard({
   const tokens = withUserBubble(mobileTokens(), userBubble);
   const contentText = blockText(message);
   const { t } = useLingui();
+  const archived = useContext(ArchivedReplyBots);
   const userMentions = useContext(UserMentionsContext);
   if (!contentText && !quoteLines) return null;
-  const reply = message.role === "bot" ? replyMentions(contentText, roster, onOpenBot) : undefined;
+  const reply =
+    message.role === "bot" ? replyMentions(contentText, roster, onOpenBot, archived) : undefined;
   // Offer mentioned bots alongside message actions on the element that reads the caption.
   const bots =
     message.role === "user" && userMentions

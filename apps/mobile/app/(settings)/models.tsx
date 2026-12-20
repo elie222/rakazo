@@ -522,6 +522,7 @@ export default function Models() {
                   <SettingsRow
                     accessibilityRole="button"
                     accessibilityState={{ expanded: moreModelsOpen }}
+                    chevron={moreModelsOpen ? "down" : "right"}
                     title={t`More models`}
                     detail={moreModelSummary}
                     onPress={() => setMoreModelsOpen((open) => !open)}

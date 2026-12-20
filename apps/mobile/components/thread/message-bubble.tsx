@@ -3,10 +3,16 @@ import { ChatMarkdown, MarkdownLongPressContext, withBlockMentions } from "@raka
 import type { LoginFieldInput, MessageBlock } from "@rakazo/contracts";
 import { isAttachmentAudioMimeType } from "@rakazo/contracts";
 import type { ChildBotBlock, PeerExchange } from "@rakazo/core";
-import { isApprovalAskBlock, isQuestionAskBlock, messagingProviderLabel } from "@rakazo/core";
+import {
+  askDetailIsMarkdown,
+  isApprovalAskBlock,
+  isQuestionAskBlock,
+  messagingProviderLabel,
+  productOffset,
+} from "@rakazo/core";
 import { fontWeight, typeScale } from "@rakazo/ui-tokens";
 import type { ComponentProps, ReactNode } from "react";
-import { memo, useMemo, useState } from "react";
+import { memo, useContext, useMemo, useState } from "react";
 import type { PressableProps, TextProps } from "react-native";
 import { Alert, Pressable, Text, View } from "react-native";
 import type { MobileBot, MobileMessage, MobileSnapshot } from "../../lib/api/mobile-types";
@@ -18,6 +24,7 @@ import { openMobileArtifact } from "../../lib/artifacts/artifact-open";
 import { attachmentGroups } from "../../lib/messages/attachment-groups";
 import { isInlineImageBlock } from "../../lib/messages/inline-image";
 import {
+  ArchivedReplyBots,
   replyMentions,
   UserMentionsContext,
   userMentionTargets,
@@ -180,6 +187,10 @@ function MessageBubbleBody(props: ComponentProps<typeof MessageBubbleContent>) {
           items={first.items}
           actionProps={props.actionProps}
           target={target}
+          cart={{
+            messageId: message.id,
+            offset: productOffset(message.blocks, message.blocks.indexOf(first)),
+          }}
         />
       );
     if (first.kind === "app")
@@ -289,6 +300,7 @@ const MessageBubbleContent = memo(function MessageBubbleContent({
   userBubble?: UserBubble;
   quoteLines?: ReactNode;
 }) {
+  const archived = useContext(ArchivedReplyBots);
   const colorScheme = useResolvedAppearance();
   const tokens = withUserBubble(mobileTokens(), userBubble);
   const { t } = useLingui();
@@ -509,6 +521,12 @@ const MessageBubbleContent = memo(function MessageBubbleContent({
                   <RoutineApprovalDetail review={askBlock.routineUpdate} />
                 ) : askBlock.receipt ? (
                   <AskReceiptView receipt={askBlock.receipt} />
+                ) : askBlock.detail && askDetailIsMarkdown(askBlock) ? (
+                  <View style={{ marginTop: askBlock.text ? 8 : 0 }}>
+                    <ChatMarkdown palette={tokens} colorScheme={colorScheme}>
+                      {askBlock.detail}
+                    </ChatMarkdown>
+                  </View>
                 ) : askBlock.detail ? (
                   <Text
                     {...(askBlock.text ? {} : actionProps)}
@@ -660,7 +678,11 @@ const MessageBubbleContent = memo(function MessageBubbleContent({
                 role={message.role}
                 received={!outgoing}
                 text={caption}
-                reply={message.role === "bot" ? replyMentions(caption, bots, onOpenBot) : undefined}
+                reply={
+                  message.role === "bot"
+                    ? replyMentions(caption, bots, onOpenBot, archived)
+                    : undefined
+                }
                 tokens={tokens}
                 colorScheme={colorScheme}
                 streaming={message.id.startsWith("progress:")}
