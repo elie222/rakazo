@@ -179,11 +179,8 @@ export function mcpOAuthAccess(
   const jwksCacheKey = {};
   const denied = () => new APIError("UNAUTHORIZED", { message: "MCP sign-in required" });
   const verify = async (request: Request): Promise<McpOAuthGrant> => {
-    // DPoP binds to the requested path on the public origin, not the proxy's internal URL.
-    const url = new URL(resource);
-    url.pathname = new URL(request.url).pathname;
     const claims = await verifyAccessTokenRequest(
-      { ...requestToResourceInput(request), url: url.href },
+      { ...requestToResourceInput(request), url: resource },
       {
         jwksFetch: () => auth.api.getJwks(),
         jwksCacheKey,

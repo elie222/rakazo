@@ -11,7 +11,7 @@ import {
 import type { Auth } from "@rakazo/auth";
 import type { McpOAuthGrant } from "@rakazo/auth/mcp-oauth";
 import type { Actor, PublicBot, PublicTask } from "@rakazo/contracts";
-import { BOT_AVATAR_FILE_PATH, BOT_MCP_PATH, taskSettled } from "@rakazo/contracts";
+import { taskSettled } from "@rakazo/contracts";
 import { ClientError, deadlineSignal } from "@rakazo/core";
 import type { PrismaClient } from "@rakazo/db";
 import {
@@ -182,14 +182,12 @@ export function createBotAccess(deps: BotAccessDeps) {
 
   /** The bots of the caller's Spaces that are not paused. */
   async function listBots(caller: BotCaller): Promise<Array<PublicBot & { actor: Actor }>> {
-    const avatars = "keyId" in caller ? BOT_AVATAR_FILE_PATH : `${BOT_MCP_PATH}/avatars`;
     const spaces = (await spaceActors(caller)).filter((space) => !space.paused);
     const listed = await Promise.all(
       spaces.map(async ({ actor, spaceName }) =>
         (await client(caller, actor).bots.list()).map((bot) => ({
           id: bot.id,
           name: bot.name,
-          avatar: `${avatars}/${encodeURIComponent(actor.spaceId)}/${encodeURIComponent(bot.id)}`,
           space: { id: actor.spaceId, name: spaceName },
           actor,
         })),

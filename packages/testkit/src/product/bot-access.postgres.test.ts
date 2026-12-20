@@ -1,4 +1,4 @@
-import { createHash, generateKeyPairSync, randomUUID, sign } from "node:crypto";
+import { createHash } from "node:crypto";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
@@ -72,12 +72,11 @@ describe.skipIf(!databaseUrl)("bot access with an API key, through the composed 
       method: "POST",
       body: JSON.stringify({ model, stream, messages: [{ role: "user", content }] }),
     });
-  const mcp = (bearer?: string, dpop?: string) =>
+  const mcp = (bearer?: string) =>
     handles.app.request("/api/mcp", {
       method: "POST",
       headers: {
-        ...(bearer ? { authorization: `${dpop ? "DPoP" : "Bearer"} ${bearer}` } : {}),
-        ...(dpop ? { dpop } : {}),
+        ...(bearer ? { authorization: `Bearer ${bearer}` } : {}),
         "content-type": "application/json",
         accept: "application/json, text/event-stream",
       },
@@ -187,7 +186,7 @@ describe.skipIf(!databaseUrl)("bot access with an API key, through the composed 
     });
     expect(registration.status).toBe(201);
     const { client_id: clientId } = (await registration.json()) as { client_id: string };
-    async function authorize({ omitResource = false, dpop = "" } = {}) {
+    async function authorize({ omitResource = false } = {}) {
       const verifier = "v".repeat(43);
       const request = new URL(endpoints.authorization_endpoint);
       const resourceParameter: Record<string, string> = omitResource ? {} : { resource };
@@ -216,7 +215,6 @@ describe.skipIf(!databaseUrl)("bot access with an API key, through the composed 
       const code = callback.searchParams.get("code");
       expect(code).toBeTruthy();
       const exchange = await handles.app.request(endpoints.token_endpoint, {
-        headers: dpop ? { dpop } : {},
         method: "POST",
         body: new URLSearchParams({
           client_id: clientId,
@@ -231,18 +229,6 @@ describe.skipIf(!databaseUrl)("bot access with an API key, through the composed 
       return (await exchange.json()) as { access_token: string; refresh_token: string };
     }
     return { clientId, authorize, tokenUrl: endpoints.token_endpoint, resource };
-  }
-
-  async function listedAvatar(token: string, dpop?: string) {
-    const list = await mcp(token, dpop);
-    expect(list.status).toBe(200);
-    const result = (await list.json()) as {
-      result: { structuredContent: { bots: Array<{ id: string; avatar: string }> } };
-    };
-    expect(result.result.structuredContent.bots.map(({ id }) => id)).toEqual([botId]);
-    const { avatar } = result.result.structuredContent.bots[0]!;
-    expect(avatar).toMatch(/^\/api\/mcp\//);
-    return avatar;
   }
 
   it("authorizes an MCP client with PKCE and restricts its token to MCP", async () => {
@@ -260,43 +246,13 @@ describe.skipIf(!databaseUrl)("bot access with an API key, through the composed 
     });
     const { authorize } = await connectMcpClient();
     const { access_token: token } = await authorize();
-    const avatar = await listedAvatar(token);
-    const headers = { authorization: `Bearer ${token}` };
-    const image = await handles.app.request(avatar, { headers });
-    expect(image.status).toBe(200);
-    expect(image.headers.get("content-type")).toBe("image/png");
+    const list = await mcp(token);
+    expect(list.status).toBe(200);
+    const result = (await list.json()) as {
+      result: { structuredContent: { bots: Array<{ id: string }> } };
+    };
+    expect(result.result.structuredContent.bots.map(({ id }) => id)).toEqual([botId]);
     expect((await api("/models", {}, token)).status).toBe(401);
-  });
-
-  it("accepts a proof for the avatar URL but not one for the MCP root", async () => {
-    const { privateKey, publicKey } = generateKeyPairSync("ec", { namedCurve: "P-256" });
-    const jwk = publicKey.export({ format: "jwk" });
-    function proof(htm: string, htu: string, token?: string) {
-      const encode = (value: object) => Buffer.from(JSON.stringify(value)).toString("base64url");
-      const header = encode({ typ: "dpop+jwt", alg: "ES256", jwk });
-      const payload = encode({
-        htm,
-        htu,
-        jti: randomUUID(),
-        iat: Math.floor(Date.now() / 1000),
-        ath: token && createHash("sha256").update(token).digest("base64url"),
-      });
-      const data = `${header}.${payload}`;
-      const signature = sign("sha256", Buffer.from(data), {
-        key: privateKey,
-        dsaEncoding: "ieee-p1363",
-      });
-      return `${data}.${signature.toString("base64url")}`;
-    }
-    const { authorize, tokenUrl, resource } = await connectMcpClient();
-    const { access_token: token } = await authorize({ dpop: proof("POST", tokenUrl) });
-    const avatar = await listedAvatar(token, proof("POST", resource, token));
-    const get = (url: string) =>
-      handles.app.request(avatar, {
-        headers: { authorization: `DPoP ${token}`, dpop: proof("GET", url, token) },
-      });
-    expect((await get(`${origin}${avatar}`)).status).toBe(200);
-    expect((await get(resource)).status).toBe(401);
   });
 
   it("binds omitted resource indicators to MCP through authorization and refresh", async () => {
