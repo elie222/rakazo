@@ -37,7 +37,7 @@ export function toPiImages(images: AgentRunRequest["currentTurnImages"]) {
  * Bump when the shape of replayed history changes (roles, labels, tool steps, images), so runs
  * record which replay format they used. Part of the prompt version.
  */
-export const HISTORY_FORMAT_VERSION = 9;
+export const HISTORY_FORMAT_VERSION = 10;
 
 /**
  * Provider, api and model stamped on replayed own replies. None matches a real model, so Pi
@@ -355,22 +355,63 @@ function withUpdates(messages: Message[], interim: HistoryEntry[]) {
 }
 
 /**
+ * A queued prompt can arrive before the previous reply but be sent to the model
+ * after it. Restore that order before matching either turn. Work backwards so
+ * a later queued prompt moves out of the way of an earlier one.
+ */
+function replayOrder(history: HistoryEntry[]) {
+  const prior = [...history];
+  const records = new Map<HistoryEntry, ReturnType<typeof readTurnTranscript>>();
+  for (const entry of prior) {
+    if (entry.role === "assistant" && !entry.speaker && entry.transcript)
+      records.set(entry, readTurnTranscript(entry.transcript));
+  }
+  const positions = new Map(prior.map((m, i) => [m.id, i]));
+  for (let index = prior.length - 1; index >= 0; index--) {
+    const turn = records.get(prior[index]!);
+    const prompt = turn?.prompt;
+    if (!prompt?.afterReply || turn?.represents[0] !== prompt.id) continue;
+    const source = positions.get(prompt.id);
+    const after = positions.get(prompt.afterReply);
+    if (source === undefined || after === undefined || source >= after || after >= index) continue;
+    const message = prior[source]!;
+    // Shared spaces label even the sender's own prompt. Its stored ID identifies
+    // the input. A speaker label only disqualifies a reply from another bot.
+    if (message.role !== "user") continue;
+    // Only cross saved replies and the updates belonging to each one.
+    let boundary = after;
+    while (boundary > source && records.get(prior[boundary]!)) {
+      const owner = prior[boundary]!.turn;
+      boundary--;
+      if (owner?.kind === "reply") {
+        while (boundary > source && isTurnInterim(prior[boundary]!, owner.runId)) boundary--;
+      }
+    }
+    if (boundary !== source) continue;
+    prior.splice(source, 1);
+    prior.splice(after, 0, message);
+    for (let i = source; i <= after; i++) positions.set(prior[i]!.id, i);
+  }
+  return { prior, records, positions };
+}
+
+/**
  * Earlier turns stored as they were sent, by the index of the reply that ended each, with the
  * indexes of the messages it stands for. Only replay tools still offered under the same name.
  * Keep the prompt at its original position when other messages separate it from the reply.
  */
 function storedTurns(
-  prior: AgentRunRequest["history"],
+  history: AgentRunRequest["history"],
   offered: ReadonlySet<string>,
   deferred: ReadonlySet<string>,
 ) {
+  const { prior, records, positions } = replayOrder(history);
   const turns = new Map<number, NonNullable<ReturnType<typeof readTurnTranscript>>>();
-  const positions = new Map(prior.map((message, index) => [message.id, index]));
   const covered = new Set<number>();
   const misses = new Map<number, TurnCacheMiss>();
   for (const [index, entry] of prior.entries()) {
-    if (entry.role !== "assistant" || entry.speaker || !entry.transcript) continue;
-    const turn = readTurnTranscript(entry.transcript);
+    if (!records.has(entry)) continue;
+    const turn = records.get(entry);
     if (!turn) {
       misses.set(index, "unreadable");
       continue;
@@ -440,7 +481,7 @@ function storedTurns(
     for (let at = match.first; at <= index; at += 1) covered.add(at);
     turns.set(index, { ...turn, messages: withUpdates(turn.messages, match.interim) });
   }
-  return { turns, covered, misses };
+  return { prior, turns, covered, misses };
 }
 
 /** What the model reads for a message by someone other than this bot or the human of a direct chat. */
@@ -484,7 +525,7 @@ export function toHistory(
       ? history
       : history.filter((_, index) => index !== duplicatePromptIndex);
   const stored = storedTurns(prior, offered, deferred);
-  return prior.flatMap((m, index): HistoryMessage[] => {
+  return stored.prior.flatMap((m, index): HistoryMessage[] => {
     const created = m.createdAt ? Date.parse(m.createdAt) : Number.NaN;
     const miss = stored.misses.get(index);
     const common = {
