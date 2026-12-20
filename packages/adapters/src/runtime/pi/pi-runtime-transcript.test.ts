@@ -98,6 +98,7 @@ async function conversation(
     instructions?: string;
     speaker?: string;
     queuedBefore?: number;
+    secrets?: string[];
     update?: "progress" | "approval";
   }>,
   resultSize = 1,
@@ -112,7 +113,7 @@ async function conversation(
   const history: AgentRunRequest["history"] = [];
   for (const [
     turn,
-    { ask, steps, delay, instructions, speaker, queuedBefore, update },
+    { ask, steps, delay, instructions, speaker, queuedBefore, update, secrets },
   ] of turns.entries()) {
     if (delay) vi.advanceTimersByTime(delay);
     const position =
@@ -174,7 +175,7 @@ async function conversation(
           saved: String(args.file).repeat(resultSize),
         }),
         onTranscript: (value) => {
-          transcript = keptTurnTranscript(value, []);
+          transcript = keptTurnTranscript(value, secrets ?? []);
         },
         model: {
           cacheCapabilities,
@@ -452,6 +453,39 @@ describe("Pi turn transcript", () => {
       vi.useRealTimers();
     }
   });
+
+  it.each([false, true])(
+    "reuses only verified history after redaction (changed instructions: %s)",
+    async (changed) => {
+      const turns = Array.from({ length: 7 }, (_, i) => ({
+        ask: `Save note ${i}`,
+        steps: [[{ id: `toolu_${i}`, file: "a" }], "Saved."],
+      }));
+      const { bodies, diagnostics } = await conversation(
+        [
+          ...turns,
+          {
+            ask: "Save the last note",
+            secrets: ["z".repeat(9500)],
+            steps: [[{ id: "toolu_final", file: "z" }], "Saved."],
+          },
+          {
+            ask: "Any updates?",
+            steps: ["None."],
+            instructions: changed ? "Use the updated notebook." : undefined,
+          },
+        ],
+        9500,
+      );
+      const before = bodies.at(-2)![0]!.messages;
+      const after = bodies.at(-1)![0]!.messages;
+      expect(content(bodies.at(-2)!.at(-1)!.messages)).toContain("z".repeat(9500));
+      expect(content(after)).not.toContain("z".repeat(9500));
+      expect(content(after)).toContain("[redacted]");
+      expect(diagnostics.at(-1)?.reason).toBe(changed ? "digest" : "partial");
+      expect(content(after.slice(0, before.length)) === content(before)).toBe(!changed);
+    },
+  );
 
   it("extends the cached request after older exchanges fall out of history", async () => {
     const { bodies } = await conversation(
