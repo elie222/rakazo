@@ -6,10 +6,6 @@ import { createRoot } from "react-dom/client";
 import { describe, expect, it, vi } from "vitest";
 import { helperRowKey, selectedHelper } from "../../pages/shell/chat/helper-details";
 
-vi.mock("@rakazo/chat-ui/web", () => ({
-  ChatMarkdown: ({ children }: { children: string }) => <p>{children}</p>,
-}));
-
 import { SubagentCard } from "./SubagentCard";
 
 function mountCard(

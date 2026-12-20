@@ -31,7 +31,8 @@ test("a completed helper opens read-only details beside the chat", async ({ page
 
   await header.click();
   await expect(header).toHaveAttribute("aria-expanded", "true");
-  await expect(body).toContainText("helper result:");
+  await expect(body.getByTestId("message-bot-bubble")).toContainText("helper result:");
+  await expect(panel.getByTestId("message-user-bubble")).toBeVisible();
   await expect(panel.getByRole("textbox")).toHaveCount(0);
   const task = panel.getByTestId("subagent-task");
   expect(await task.evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(true);

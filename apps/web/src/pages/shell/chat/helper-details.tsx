@@ -1,11 +1,11 @@
 import { Trans, useLingui } from "@lingui/react/macro";
 import type { ThreadMessage } from "@rakazo/contracts";
-import { Button, SectionHeading } from "@rakazo/ui-web";
-import { FileText, GitBranch, X } from "lucide-react";
+import { Button } from "@rakazo/ui-web";
+import { FileText } from "lucide-react";
 import { useMemo, useState } from "react";
 import type { SubagentBlock } from "../../../components/messages/SubagentCard";
 import { HelperDetails, HelperStatus } from "../../../components/messages/SubagentCard";
-import { PanelHeader } from "../panel-header";
+import { ChatPanelHeader } from "../panel-header";
 import type { Panel } from "../right-panel-state";
 
 export { HelperDetailsContext } from "../../../components/messages/SubagentCard";
@@ -91,18 +91,12 @@ function HelperPanel({
   const { filesMessageId } = block;
   return (
     <section id="helper-panel" data-testid="helper-panel">
-      <PanelHeader>
-        <div className="flex min-w-0 items-center gap-2">
-          <GitBranch aria-hidden className="size-4 shrink-0 text-muted-foreground" />
-          <SectionHeading as="h2" dir="auto" className="truncate text-body">
-            {block.name}
-          </SectionHeading>
-          <HelperStatus block={block} />
-        </div>
-        <Button variant="floating" size="icon-lg" aria-label={t`Close panel`} onClick={close}>
-          <X className="size-4.5" strokeWidth={1.75} />
-        </Button>
-      </PanelHeader>
+      <ChatPanelHeader closeLabel={t`Close panel`} onClose={close}>
+        <span className="truncate" dir="auto">
+          {block.name}
+        </span>
+        <HelperStatus block={block} />
+      </ChatPanelHeader>
       <HelperDetails block={block} />
       {filesMessageId ? (
         <Button

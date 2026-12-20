@@ -1,11 +1,15 @@
 import { Trans, useLingui } from "@lingui/react/macro";
-import { ChatMarkdown } from "@rakazo/chat-ui/web";
+import { ChatMarkdown, LinkifiedText } from "@rakazo/chat-ui/web";
 import type { ThreadMessage } from "@rakazo/contracts";
 import { helperCardState } from "@rakazo/core";
-import { Button, SectionHeading, Spinner } from "@rakazo/ui-web";
+import { Button, Spinner } from "@rakazo/ui-web";
 import { ChevronRight, GitBranch, Square } from "lucide-react";
 import { createContext, use, useState } from "react";
+import { toolActivityPreference } from "../../lib/chat/tool-activity-preference";
+import { toolStepCount } from "../../lib/chat/tool-activity-view";
 import { IconTooltip } from "../IconTooltip";
+import { ChatBubble } from "./ChatBubble";
+import { StandaloneToolActivity } from "./ToolActivityDisclosure";
 
 export type SubagentBlock = Extract<ThreadMessage["blocks"][number], { kind: "subagent" }>;
 
@@ -33,41 +37,27 @@ export function HelperStatus({ block }: { block: SubagentBlock }) {
 
 export function HelperDetails({ block }: { block: SubagentBlock }) {
   const { body } = helperCardState(block);
+  const showActivity = toolActivityPreference.use();
   return (
-    <div className="space-y-5 text-body wrap-anywhere">
-      <p data-testid="subagent-task" dir="auto">
-        {block.task}
-      </p>
-      {block.activity?.length ? (
-        <section>
-          <SectionHeading variant="label" className="mb-2">
-            <Trans>Activity</Trans>
-          </SectionHeading>
-          <ol className="space-y-1.5">
-            {block.activity.map((step, i) => (
-              <li key={i} className="flex items-center gap-2 text-body-sm">
-                <span
-                  aria-hidden
-                  className="size-1.5 shrink-0 rounded-full bg-muted-foreground/50"
-                />
-                <span dir="auto">{step.label}</span>
-                {step.count > 1 ? (
-                  <span className="text-muted-foreground">×{step.count}</span>
-                ) : null}
-              </li>
-            ))}
-          </ol>
-        </section>
+    <div className="flex flex-col gap-2">
+      <div data-testid="subagent-task" className="w-fit max-w-[84%] self-end">
+        <ChatBubble speaker="user">
+          <LinkifiedText>{block.task}</LinkifiedText>
+        </ChatBubble>
+      </div>
+      {showActivity && block.activity?.length ? (
+        <StandaloneToolActivity
+          live={false}
+          steps={block.activity}
+          stepCount={toolStepCount(block.activity)}
+        />
       ) : null}
       {body ? (
-        <section>
-          <SectionHeading variant="label" className="mb-2">
-            {block.result ? <Trans>Result</Trans> : <Trans>Progress</Trans>}
-          </SectionHeading>
-          <div data-testid="subagent-body">
+        <div data-testid="subagent-body" className="w-fit max-w-[88%] self-start wrap-anywhere">
+          <ChatBubble speaker="bot">
             <ChatMarkdown streaming={block.status === "running"}>{body}</ChatMarkdown>
-          </div>
-        </section>
+          </ChatBubble>
+        </div>
       ) : null}
     </div>
   );
