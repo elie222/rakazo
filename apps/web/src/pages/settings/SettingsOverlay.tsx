@@ -25,8 +25,8 @@ import {
 } from "../../components/computers/ComputerDeviceSettings";
 import { computersAreUnavailable } from "../../components/computers/ComputersUnavailableHint";
 import {
-  globalLocalResourcesQuery,
   LocalComputerResourcesSettings,
+  useGlobalLocalResources,
 } from "../../components/computers/LocalComputerResources";
 import { PhonePairingSettings } from "../../components/computers/PhonePairingSettings";
 import { DesktopUpdateSection } from "../../components/DesktopUpdates";
@@ -157,7 +157,7 @@ export function SettingsOverlay({
   const cloud = useCloudComputers();
   const devices = useQuery(userDevicesQuery(useQueryUserId()));
   const { thisComputer, plainHttp } = useThisComputer();
-  const localResources = useQuery(globalLocalResourcesQuery());
+  const localResources = useGlobalLocalResources();
   // With computer settings on, the tab always shows, so someone with none can see how to add one.
   const showComputer =
     computerSettingsEnabled ||

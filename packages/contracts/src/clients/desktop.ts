@@ -2,7 +2,7 @@ import type { PageAbility } from "../artifacts/page-abilities.js";
 import type {
   LocalComputerResourcesRequest,
   LocalComputerResourcesState,
-} from "../computers/local-resources.js";
+} from "../computers/local-resources-host.js";
 import type { MacMessagesOperation } from "../mac-messages/mac-messages.js";
 import type {
   CalendarOperation,

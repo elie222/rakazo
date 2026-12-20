@@ -2,10 +2,9 @@ import { plural } from "@lingui/core/macro";
 import { Trans, useLingui } from "@lingui/react/macro";
 import type { LocalComputerResources, LocalComputerResourcesState } from "@rakazo/contracts";
 import { LOCAL_CPU_COUNTS, LOCAL_MEMORY_GB, LOCAL_SCREEN_TIMEOUT_SECONDS } from "@rakazo/contracts";
-import { writeSaved } from "@rakazo/core/query";
 import { Button, FormActions, Label, OptionSelect, Switch, toast } from "@rakazo/ui-web";
 import type { QueryClient, QueryKey } from "@tanstack/react-query";
-import { queryOptions, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import type { FormEvent } from "react";
 import { useId, useState } from "react";
 import { GLOBAL_LOCAL_RESOURCES_KEY } from "../../lib/computers/local-resources";
@@ -88,9 +87,9 @@ function LocalResourcesLoadError({
   );
 }
 
-export function globalLocalResourcesQuery() {
+export function useGlobalLocalResources() {
   const computer = desktopBridge()?.computer;
-  return queryOptions({
+  return useQuery({
     queryKey: GLOBAL_LOCAL_RESOURCES_KEY,
     refetchOnWindowFocus: "always",
     queryFn: async (): Promise<LocalComputerResourcesState | null> =>
@@ -115,7 +114,7 @@ async function rememberBotResources(
  * defaults; a bot can inherit them or keep its own values.
  */
 export function LocalComputerResourcesSettings() {
-  const listing = useQuery(globalLocalResourcesQuery());
+  const listing = useGlobalLocalResources();
   if (!listing.data) {
     if (!listing.isError) return null;
     return (
@@ -231,7 +230,11 @@ function LocalComputerResourcesEditor(props: EditorProps) {
         const previous = props.state.defaults;
         const next = await computer.localResources({ resources });
         if (!next) throw new Error(t`Local resources are unavailable`);
-        await writeSaved(queryClient, globalLocalResourcesQuery().queryKey, () => next);
+        await queryClient.cancelQueries({ queryKey: GLOBAL_LOCAL_RESOURCES_KEY, exact: true });
+        queryClient.setQueryData<LocalComputerResourcesState | null>(
+          GLOBAL_LOCAL_RESOURCES_KEY,
+          next,
+        );
         return { previous, effective: next.defaults };
       }
       const previous = props.state.override ?? props.state.defaults;
