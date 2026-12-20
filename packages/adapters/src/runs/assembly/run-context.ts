@@ -640,6 +640,21 @@ export async function saveTurnCheckpoint(
   effects.storedTurnCheckpoint = true;
 }
 
+export async function saveTurnForHandback(
+  ctx: RunContext,
+  checkpoint: string,
+  reply: ReplySnapshot | undefined,
+  target: string | undefined,
+) {
+  await saveTurnCheckpoint(ctx, checkpoint, reply, target);
+  if (target) return;
+  // Persist progress first so an interrupted export remains retryable. Clear the
+  // inherited target under the same lease before another worker can resume.
+  const workspace = ctx.computer.checkpoint;
+  const inherited = workspace.pendingTarget();
+  if ((await workspace.flush()) && inherited) await saveTurnCheckpoint(ctx, checkpoint, reply);
+}
+
 export async function persistTurnCheckpoint(ctx: RunContext, executionId?: string) {
   const { deps, run, workerId, fence } = ctx;
   const effects = ctx.state.effects;

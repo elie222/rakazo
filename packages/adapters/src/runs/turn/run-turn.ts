@@ -14,7 +14,7 @@ import { withRuntimeCleanup } from "../../runtime/runtime-stream.js";
 import { snapshotReply } from "../assembly/reply-snapshot.js";
 import { workspaceSaveTarget } from "../assembly/run-computer.js";
 import type { RunContext } from "../assembly/run-context.js";
-import { saveTurnCheckpoint } from "../assembly/run-context.js";
+import { saveTurnForHandback } from "../assembly/run-context.js";
 import { publishMessage } from "../assembly/run-messages.js";
 import { isExactNoResponse } from "../assembly/silent-reply.js";
 import { requeueComputerRun, requeueInterruptedRun } from "../lifecycle/run-lifecycle.js";
@@ -513,8 +513,7 @@ async function handBackBetweenSteps(
         (await bestEffort("run.check_home_persistence", providerKeepsHome(deps.sandbox, ref)))
           ? workspaceSaveTarget(ctx.computer.stored.id, ref)
           : undefined);
-      await saveTurnCheckpoint(ctx, checkpoint, snapshotReply(ctx.state.reply), target);
-      if (!target) await ctx.computer.checkpoint.flush();
+      await saveTurnForHandback(ctx, checkpoint, snapshotReply(ctx.state.reply), target);
       ctx.state.lease.handedBack = await requeueInterruptedRun(
         deps,
         runId,

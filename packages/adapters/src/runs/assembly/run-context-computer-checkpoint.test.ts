@@ -16,6 +16,7 @@ import {
   nextMutatingEffectOccurrence,
   restoreTurnCheckpointEffects,
   saveTurnCheckpoint,
+  saveTurnForHandback,
   seedIntroEffectOccurrences,
 } from "./run-context.js";
 
@@ -299,9 +300,19 @@ it("carries a deferred save through another turn checkpoint until it is flushed"
   expect(restoreTurnCheckpointEffects(resumed, saved.blob, model)).toBe(saved.blob);
   await saveTurnCheckpoint(resumed, turn);
   const final = attempt();
+  const persist = vi.fn(async () => undefined).mockRejectedValueOnce(new Error("offline"));
+  final.computer.checkpoint = createRunWorkspaceCheckpoint(persist, {
+    id: "computer",
+    kind: "remote",
+  });
   expect(restoreTurnCheckpointEffects(final, saved.blob, model)).toBe(saved.blob);
-  expect(final.computer.checkpoint.pendingTarget()).toBe("original-disk");
-  expect(await final.computer.checkpoint.flush()).toBe(true);
-  await saveTurnCheckpoint(final, turn);
+  await saveTurnForHandback(final, turn, undefined, undefined);
+  expect(JSON.parse(saved.blob).pendingWorkspaceSave).toBe("original-disk");
+  const next = attempt();
+  expect(restoreTurnCheckpointEffects(next, saved.blob, model)).toBe(saved.blob);
+  await saveTurnForHandback(next, turn, undefined, undefined);
+  const retry = attempt();
+  expect(restoreTurnCheckpointEffects(retry, saved.blob, model)).toBe(saved.blob);
+  expect(await retry.computer.checkpoint.flush()).toBe(false);
   expect(JSON.parse(saved.blob).pendingWorkspaceSave).toBeUndefined();
 });
