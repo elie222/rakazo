@@ -317,7 +317,7 @@ it("reports the rejected backup separately from disk use until the next save or 
       limit: "files",
       maxBytes: 1024,
       maxFiles: 100,
-      selected: { files: 120, bytes: 720 },
+      selected: { files: 120, bytes: 720, groups: [{ kind: "git", files: 120, bytes: 720 }] },
       diskUsedBytes: null,
       attemptedAt: 1,
       retryAt: 2,
@@ -329,6 +329,7 @@ it("reports the rejected backup separately from disk use until the next save or 
     unit: "files",
     maximum: 100,
     selected: 120,
+    groups: [{ kind: "git", files: 120, bytes: 720 }],
     lastSavedAt: saved.toISOString(),
   });
   for (const selected of [undefined, { bytes: 720, files: 1 }]) {

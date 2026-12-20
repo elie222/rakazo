@@ -95,7 +95,7 @@ try {
   }
   const extra = lowSpace ? randomBytes(32 * 1024 ** 2) : undefined;
   if (extra) await writeFile(path.join(homePath, "extra"), extra);
-  const payload = await open(path.join(homePath, "payload"), "wx");
+  const payload = await open(path.join(homePath, "payload.tar"), "wx");
   const expected = createHash("sha256");
   try {
     const randomChunks = large ? 132 : 2;
@@ -167,7 +167,8 @@ try {
     const verifyCheckpoint = async (marker: string) => {
       assert.ok(await checkpointComputerWorkspace(store, provider, backup, resumed, context));
       const actual = createHash("sha256");
-      for await (const chunk of createReadStream(path.join(saved, "payload"))) actual.update(chunk);
+      for await (const chunk of createReadStream(path.join(saved, "payload.tar")))
+        actual.update(chunk);
       assert.equal(actual.digest("hex"), payloadDigest);
       if (extra) assert.ok((await readFile(path.join(saved, "extra"))).equals(extra));
       assert.equal(await readFile(path.join(saved, "marker"), "utf8"), marker);
@@ -199,7 +200,7 @@ try {
       process.stdout.write(
         `checkpoint download bytes before and after a one-byte edit: ${downloads[0] ?? "unknown"}, ${downloads[1] ?? "unknown"}\n`,
       );
-      const stale = await open(path.join(saved, "payload"), "r+");
+      const stale = await open(path.join(saved, "payload.tar"), "r+");
       try {
         const byte = Buffer.alloc(1);
         await stale.read(byte, 0, 1, 0);
@@ -220,7 +221,10 @@ try {
       (error: unknown) =>
         error instanceof WorkspaceTooLargeError &&
         error.limit === "bytes" &&
-        (error.selected?.bytes ?? 0) >= 32 * 1024 * 1024,
+        (error.selected?.bytes ?? 0) >= 32 * 1024 * 1024 &&
+        !!error.selected?.groups?.some(
+          (group) => group.kind === "archives" && group.bytes >= 32 * 1024 ** 2,
+        ),
     );
     assert.equal(await readFile(path.join(saved, "marker"), "utf8"), marker);
     process.stdout.write("over-limit protection verified\n");

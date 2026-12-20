@@ -4,14 +4,7 @@ import { shellQuote } from "../../../computers/screens/computer-support.js";
 const MAX_PARTS = 32;
 export const PARTS_READY = 87;
 
-// Split the original inventory, never a fresh walk per part. A single large file
-// still gets a chance to fit compressed. Keep the normal path for tiny disks
-// that would otherwise require hundreds of API requests.
-export const prepareParts = `python3 -I -c ${shellQuote(String.raw`
-import hashlib, sys
-archive, available = sys.argv[1], int(sys.argv[2])
-budget = available * 3 // 4
-def names(src):
+const inventoryNames = String.raw`def names(src):
     tail = b''
     for chunk in iter(lambda: src.read(65536), b''):
         items = (tail + chunk).split(b'\0')
@@ -19,6 +12,57 @@ def names(src):
         if len(tail) > 4096: raise ValueError()
         yield from items
     if tail: raise ValueError()
+`;
+
+// Only on refusal. The guest reports fixed counters, never paths or file contents.
+export const reportLimit = `echo "$counts"; python3 -I -c ${shellQuote(String.raw`
+import sys
+${inventoryNames}
+counts = [0] * 8
+with open(sys.argv[1]+'.list','rb') as src, open(sys.argv[1]+'.sizes','rb') as sizes:
+    for name in names(src):
+        if name.startswith(b'./.browser-profiles/'): i = 4
+        elif b'/.git/' in name: i = 2
+        elif name.lower().endswith((b'.tar', b'.tar.gz', b'.tar.xz', b'.tar.zst', b'.tgz', b'.zip', b'.7z', b'.rar')): i = 0
+        else: i = 6
+        counts[i] += 1
+        counts[i+1] += int(next(sizes))
+    if sizes.read(1): raise ValueError()
+print(*counts)
+`)} "$archive" 2>/dev/null || :`;
+
+export function parseSelection(output: string) {
+  const [total, report] = output.trim().split("\n");
+  const counts = /^(\d+) (\d+)$/.exec(total ?? "");
+  const files = Number(counts?.[1]);
+  const bytes = Number(counts?.[2]);
+  if (!Number.isSafeInteger(files) || !Number.isSafeInteger(bytes)) return;
+  const selected = { files, bytes };
+  if (!report || !/^(?:\d{1,16} ){7}\d{1,16}$/.test(report)) return selected;
+  const values = report.split(" ").map(Number);
+  const kinds = ["archives", "git", "browser", "other"] as const;
+  const groups = kinds.map((kind, index) => ({
+    kind,
+    files: values[2 * index]!,
+    bytes: values[2 * index + 1]!,
+  }));
+  if (
+    groups.some((g) => !g.files && g.bytes) ||
+    groups.reduce((n, g) => n + g.files, 0) !== files ||
+    groups.reduce((n, g) => n + g.bytes, 0) !== bytes
+  )
+    return selected;
+  return { ...selected, groups: groups.filter((g) => g.files > 0) };
+}
+
+// Split the original inventory, never a fresh walk per part. A single large file
+// still gets a chance to fit compressed. Keep the normal path for tiny disks
+// that would otherwise require hundreds of API requests.
+export const prepareParts = `python3 -I -c ${shellQuote(String.raw`
+import hashlib, sys
+archive, available = sys.argv[1], int(sys.argv[2])
+budget = available * 3 // 4
+${inventoryNames}
 parts = []
 def finish():
     out.close()
