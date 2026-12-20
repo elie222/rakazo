@@ -293,6 +293,11 @@ function replayedToolReply(
   return messages;
 }
 
+// A UI-only system notice has no model message and cannot interrupt a saved turn.
+export function isEmptySystemNotice(message: HistoryEntry) {
+  return message.role === "system" && !message.content.trim();
+}
+
 export function isTurnInterim(message: HistoryEntry, runId: string) {
   return message.turn?.runId === runId && message.turn.kind !== "reply";
 }
@@ -520,10 +525,9 @@ export function toHistory(
       break;
     }
   }
-  const prior =
-    duplicatePromptIndex < 0
-      ? history
-      : history.filter((_, index) => index !== duplicatePromptIndex);
+  const prior = history.filter(
+    (message, index) => index !== duplicatePromptIndex && !isEmptySystemNotice(message),
+  );
   const stored = storedTurns(prior, offered, deferred);
   return stored.prior.flatMap((m, index): HistoryMessage[] => {
     const created = m.createdAt ? Date.parse(m.createdAt) : Number.NaN;
@@ -569,7 +573,6 @@ export function toHistory(
         },
       ];
     }
-    if (m.role === "system" && !m.content.trim()) return [];
     const text =
       m.role === "system"
         ? `System note: ${neutralizeSpeakerLabels(m.content)}`

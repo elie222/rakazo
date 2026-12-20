@@ -27,6 +27,7 @@ import { fallbackSystemPrompt, withInitialSteering } from "../runtime.prompt.js"
 import { sanitizeError } from "./pi-runtime-errors.js";
 import {
   HISTORY_ASSISTANT,
+  isEmptySystemNotice,
   isHistoryReply,
   isTurnInterim,
   NO_USAGE,
@@ -382,7 +383,8 @@ export async function preparePiTurn(
 
     if (host.pausePending || replayTerminated) return;
     const addedHistory = withoutSteeringMessages(request.history, initialSteering).filter(
-      (message) => message.id && !representedHistoryIds.has(message.id),
+      (message) =>
+        message.id && !representedHistoryIds.has(message.id) && !isEmptySystemNotice(message),
     );
     // Interleaved history belongs to other turns. Never claim it or save just the suffix
     // after it, even if the run checkpoints again.
