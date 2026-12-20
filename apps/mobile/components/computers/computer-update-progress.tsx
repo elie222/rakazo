@@ -35,11 +35,12 @@ export function ComputerUpdateProgress() {
     computerUpdates.subscribe,
     computerUpdates.getSnapshot,
   );
-  const [error, setError] = useState(false);
-  const [busy, setBusy] = useState(false);
+  const [errorId, setErrorId] = useState<string | null>(null);
+  const [recovering, setRecovering] = useState<string[]>([]);
   // The alert text is not announced when it appears, so each failure is announced here.
-  const fail = () => {
-    setError(true);
+  const fail = (id: string) => {
+    if (computerUpdates.getSnapshot().openId !== id) return;
+    setErrorId(id);
     AccessibilityInfo.announceForAccessibility(t`Could not complete action`);
   };
   const authenticated = !["/sign-in"].includes(pathname);
@@ -75,7 +76,7 @@ export function ComputerUpdateProgress() {
             key={update.id}
             accessibilityRole="button"
             onPress={() => {
-              setError(false);
+              setErrorId(null);
               computerUpdates.open(update.id);
             }}
           >
@@ -153,7 +154,7 @@ export function ComputerUpdateProgress() {
                 );
               })
             )}
-            {error ? (
+            {errorId === selected.id ? (
               <Text accessibilityRole="alert" style={{ color: tokens.destructive }}>
                 {t`Could not complete action`}
               </Text>
@@ -161,14 +162,14 @@ export function ComputerUpdateProgress() {
             {selected.status === "failed" ? (
               <NativeActionButton
                 label={t`Restore last save`}
-                busy={busy}
+                busy={recovering.includes(selected.id)}
                 onPress={() => {
-                  setBusy(true);
-                  setError(false);
+                  setRecovering((ids) => [...ids, selected.id]);
+                  setErrorId(null);
                   void computerUpdates
                     .start(selected.botId, "recover")
-                    .catch(fail)
-                    .finally(() => setBusy(false));
+                    .catch(() => fail(selected.id))
+                    .finally(() => setRecovering((ids) => ids.filter((id) => id !== selected.id)));
                 }}
               />
             ) : null}
@@ -178,7 +179,7 @@ export function ComputerUpdateProgress() {
               fill
               onPress={() => {
                 if (selected.status === "failed")
-                  void computerUpdates.dismiss(selected.id).catch(fail);
+                  void computerUpdates.dismiss(selected.id).catch(() => fail(selected.id));
                 else computerUpdates.open(null);
               }}
             />
