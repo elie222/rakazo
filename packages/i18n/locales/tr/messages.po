@@ -12897,6 +12897,10 @@ msgstr "Çıktı"
 msgid "Own computer"
 msgstr "Kendi bilgisayarı"
 
+#: apps/mobile/app/(settings)/billing.tsx
+msgid "Own key or subscription"
+msgstr "Kendi anahtarınız veya abonelik"
+
 #: apps/web/src/pages/shell/bots/avatar-studio-popover.tsx
 msgid "Own shape"
 msgstr "Kendi şekli"
@@ -19752,7 +19756,6 @@ msgstr "Oturumunun süresi doldu"
 msgid "Your skills"
 msgstr "Becerilerin"
 
-#: apps/mobile/app/(settings)/billing.tsx
 #: apps/mobile/app/paywall.tsx
 #: apps/web/src/components/billing/ModelCredits.tsx
 msgid "Your subscription or API key"

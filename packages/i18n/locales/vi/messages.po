@@ -12897,6 +12897,10 @@ msgstr "Đầu ra"
 msgid "Own computer"
 msgstr "Máy tính riêng"
 
+#: apps/mobile/app/(settings)/billing.tsx
+msgid "Own key or subscription"
+msgstr "API key riêng hoặc gói đăng ký"
+
 #: apps/web/src/pages/shell/bots/avatar-studio-popover.tsx
 msgid "Own shape"
 msgstr "Hình dạng riêng"
@@ -19752,7 +19756,6 @@ msgstr "Phiên của bạn đã hết hạn"
 msgid "Your skills"
 msgstr "Kỹ năng của bạn"
 
-#: apps/mobile/app/(settings)/billing.tsx
 #: apps/mobile/app/paywall.tsx
 #: apps/web/src/components/billing/ModelCredits.tsx
 msgid "Your subscription or API key"

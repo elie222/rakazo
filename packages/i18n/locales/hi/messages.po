@@ -12897,6 +12897,10 @@ msgstr "आउटपुट"
 msgid "Own computer"
 msgstr "अपना कंप्यूटर"
 
+#: apps/mobile/app/(settings)/billing.tsx
+msgid "Own key or subscription"
+msgstr "अपनी कुंजी या सब्सक्रिप्शन"
+
 #: apps/web/src/pages/shell/bots/avatar-studio-popover.tsx
 msgid "Own shape"
 msgstr "अपना आकार"
@@ -19752,7 +19756,6 @@ msgstr "आपका सत्र समाप्त हो गया"
 msgid "Your skills"
 msgstr "आपके स्किल"
 
-#: apps/mobile/app/(settings)/billing.tsx
 #: apps/mobile/app/paywall.tsx
 #: apps/web/src/components/billing/ModelCredits.tsx
 msgid "Your subscription or API key"
