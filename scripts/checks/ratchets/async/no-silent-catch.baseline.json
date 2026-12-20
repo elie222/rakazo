@@ -75,7 +75,7 @@
   "apps/mobile/lib/inbox/saved-chats.ts": 1,
   "apps/mobile/lib/inbox/sections/collapsed-sections.ts": 1,
   "apps/mobile/lib/inbox/use-inbox-chat-actions.ts": 2,
-  "apps/mobile/lib/inbox/use-inbox.ts": 3,
+  "apps/mobile/lib/inbox/use-inbox.ts": 2,
   "apps/mobile/lib/layout/fold-regions.ts": 1,
   "apps/mobile/lib/layout/split-view.ts": 1,
   "apps/mobile/lib/native/haptics.ts": 2,

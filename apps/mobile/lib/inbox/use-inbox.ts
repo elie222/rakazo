@@ -2,7 +2,7 @@ import { useLingui } from "@lingui/react/macro";
 import { createRefreshCoalescer, isRetryableError, reportUiLocale } from "@rakazo/core";
 import { needsFirstBot } from "@rakazo/core/first-bot";
 import { bestEffort } from "@rakazo/logging/best-effort";
-import { useFocusEffect, useRouter } from "expo-router";
+import { useFocusEffect } from "expo-router";
 import type { RefObject } from "react";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { currentApiBase, currentSpaceSelectionGeneration, rpc, selectedSpaceId } from "../api/api";
@@ -19,7 +19,7 @@ import type { LoadFailureKind } from "../api/user-error";
 import { errorText, loadFailureKind } from "../api/user-error";
 import { offerPasskeyOnce } from "../auth/passkey";
 import { isPaywallShown } from "../billing/billing";
-import { forgetReferrals, rememberReferral } from "../billing/referral";
+
 import { offerSelfHostedSupportOnce } from "../billing/self-hosted-support";
 import { checkDeviceTimezone } from "../i18n/device-timezone";
 import { getActiveUiLocale } from "../i18n/i18n";
@@ -37,14 +37,10 @@ import { saveInbox } from "./saved-chats";
 let localeReportedFor: string | null = null;
 
 /** Runs one-time passkey, support, and rating prompts only while the inbox is visible and ready. */
-export function useInboxPrompts(
-  visible: boolean,
-  userId: string | undefined,
-  billingReady: boolean,
-) {
+export function useInboxPrompts(visible: boolean, userId: string | undefined) {
   useFocusEffect(
     useCallback(() => {
-      if (!visible || !userId || !billingReady || isPaywallShown()) return;
+      if (!visible || !userId || isPaywallShown()) return;
       let active = true;
       void bestEffort(
         "inbox prompts",
@@ -57,7 +53,7 @@ export function useInboxPrompts(
       return () => {
         active = false;
       };
-    }, [visible, userId, billingReady]),
+    }, [visible, userId]),
   );
 }
 
@@ -67,9 +63,6 @@ export function useInbox(
   visible = true,
 ) {
   const { t } = useLingui();
-  const router = useRouter();
-  const visibleRef = useRef(visible);
-  visibleRef.current = visible;
   const [bots, setBots] = useState<MobileBot[]>([]);
   const [groups, setGroups] = useState<MobileGroup[]>([]);
   const [botSections, setBotSections] = useState<MobileBotSection[]>([]);
@@ -89,7 +82,7 @@ export function useInbox(
     null,
   );
   const [refreshing, setRefreshing] = useState(false);
-  const [billingReady, setBillingReady] = useState(false);
+
   // While the server makes a new account's first bot, the empty inbox offers no New bot.
   const [creatingFirstBot, setCreatingFirstBot] = useState(false);
   const [badgeLoad, setBadgeLoad] = useState<{ generation: number } | null>(null);
@@ -131,32 +124,6 @@ export function useInbox(
       }
       if (!isCurrent() || navigation.current.id !== selectedSpaceId()) return;
       dispatch({ type: "refreshed" });
-      if (!nextMe.billingEnabled) {
-        forgetReferrals();
-        setBillingReady(true);
-      } else {
-        // Filed under the Space it was fetched for, so a late answer never shows in another.
-        const spaceId = selectedSpaceId();
-        void rpc("billing/status")
-          .then((billing) => {
-            const current = isCurrent();
-            // Only while this session is still the live one: a reply after sign-out must not
-            // restore the previous owner's link.
-            if (current) {
-              rememberReferral(spaceId, billing.referral);
-              setBillingReady(Boolean(billing.access));
-            }
-            if (
-              current &&
-              visibleRef.current &&
-              billing.funding !== undefined &&
-              !billing.access &&
-              !isPaywallShown()
-            )
-              router.push("/paywall");
-          })
-          .catch(() => undefined);
-      }
       publish(navigation);
       setBots((current) => retainInboxValue(current, navigation.current.bots));
       setBotSections((current) => retainInboxValue(current, navigation.current.botSections));
@@ -276,7 +243,6 @@ export function useInbox(
     inboxLoading,
     loadFailure,
     refreshing,
-    billingReady,
     creatingFirstBot,
     badgeLoad,
     inboxRequestId,

@@ -553,7 +553,7 @@ export async function checkpointComputerWorkspace(
         if (
           reuse &&
           home instanceof LocalAgentHomeStore &&
-          (!(home instanceof ObjectAgentHomeStore) || home.incremental)
+          (!(home instanceof ObjectAgentHomeStore) || home.incremental(homeKey))
         )
           new WorkspaceExport(limits, home, homeKey, computer.providerRef);
         const use = async (bytes?: number) => {
