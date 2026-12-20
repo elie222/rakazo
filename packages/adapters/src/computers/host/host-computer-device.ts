@@ -26,7 +26,7 @@ export function withHostComputerScreen(
   // Forgotten whenever access is found off, so a new access period lists it only once it answers.
   let lastPlatform: string | undefined;
 
-  // Approvals count from when access was turned on, so turning it off and on asks again.
+  // Only use remembered approvals while local access is on.
   async function enabledSince() {
     const settings = await prisma.deploymentSettings.findUnique({
       where: { id: "default" },
@@ -88,7 +88,9 @@ export function withHostComputerScreen(
           ]
         : paired;
     },
-    async pairedSince(userId) {
+    async pairedSince(userId, deviceId) {
+      if (deviceId === HOST_COMPUTER_DEVICE_ID) return enabledSince();
+      if (deviceId !== undefined) return devices?.pairedSince(userId, deviceId) ?? null;
       return (await devices?.pairedSince(userId)) ?? enabledSince();
     },
     async *request<T>(
@@ -102,7 +104,13 @@ export function withHostComputerScreen(
         yield* devices.request<T>(userId, request, signal, deviceId);
         return;
       }
-      if (request.method !== "screenObserve" && request.method !== "screenAct")
+      if (
+        request.method !== "screenSession" &&
+        request.method !== "screenCheck" &&
+        request.method !== "screenObserve" &&
+        request.method !== "screenAct" &&
+        request.method !== "screenWatch"
+      )
         throw new Error("Only screen control reaches this computer this way");
       if (!(await enabledSince())) throw new UserDeviceOfflineError();
       yield* host.stream<T>(request, signal);

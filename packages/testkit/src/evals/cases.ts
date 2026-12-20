@@ -42,7 +42,9 @@ export type Step =
   /** A request from the case's peer bot, delivered through message_bot's product path. */
   | { fromPeer: string; setup?: true }
   /** A member posts a handoff through the real group delivery path. */
-  | { fromMember: string; text: string };
+  | { fromMember: string; text: string }
+  /** Wait for the bot's real creation-intro run (`trigger: "created"`). */
+  | { createdIntro: true };
 export type Evidence = {
   text: string;
   /** The final step's chat messages from the subject's run, in order; tool-only ones are empty. */
@@ -174,6 +176,8 @@ export type EvalCase = {
   /** With `webhook`, the routine runs on webhook deliveries instead of a schedule. */
   routine?: { prompt: string; name?: string; webhook?: true };
   teammates?: Array<{ name: string; description: string }>; // Other bots in the space; never run.
+  /** Skills the user added before the first step: a SKILL.md, or one with files beside it. */
+  skills?: Array<string | { content: string; files: Record<string, string> }>;
   wallet?: true; // The owner connected the offline wallet emulator, so purchase tools appear.
   /**
    * The only website the bot's page browser reaches; it emails a sign-in code to the address typed,

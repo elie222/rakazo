@@ -9,14 +9,14 @@ import { useChatRead } from "./use-chat-read";
 
 type Request = {
   kind: "markRead" | "markUnread";
-  input: { botId?: string; groupId?: string; messageId?: string };
-  resolve: () => void;
+  input: { botId?: string; groupId?: string; messageId?: string; displayedSeq?: number };
+  resolve: (unread?: boolean) => void;
   reject: (error: Error) => void;
 };
 
-const botA = { id: "bot-a", unread: true } as Bot;
-const botB = { id: "bot-b", unread: false } as Bot;
-const groupG = { id: "group-g", unread: true } as Group;
+const botA = { id: "bot-a", threadId: "thread-bot-a", unread: true } as Bot;
+const botB = { id: "bot-b", threadId: "thread-bot-b", unread: false } as Bot;
+const groupG = { id: "group-g", threadId: "thread-group-g", unread: true } as Group;
 
 let requests: Request[];
 let focused: boolean;
@@ -33,7 +33,8 @@ function request(kind: Request["kind"]) {
       requests.push({
         kind,
         input,
-        resolve: () => resolve(kind === "markRead" ? { unreadAfterSeq: 5 } : {}),
+        resolve: (unread = false) =>
+          resolve(kind === "markRead" ? { unreadAfterSeq: 5, unread } : {}),
         reject,
       });
     });
@@ -43,14 +44,34 @@ const rpc = {
   threads: { markRead: request("markRead"), markUnread: request("markUnread") },
 } as unknown as ReturnType<typeof createSpaceRpc>;
 
-function Harness({ active, group }: { active?: Bot; group?: Group }) {
+type Chat = { active?: Bot; group?: Group; hidden?: boolean; seq?: number | null };
+function Harness({ active, group, hidden, seq = 10 }: Chat) {
   const [bots, setBots] = useState([botA, botB]);
   const [groups, setGroups] = useState([groupG]);
+  const threadId = (active ?? group)!.threadId;
   const read = useChatRead({
+    snapshot:
+      seq === null
+        ? null
+        : {
+            threadId,
+            messages: [
+              {
+                id: "message",
+                threadId,
+                seq,
+                role: "bot",
+                blocks: [],
+                createdAt: "2026-01-01T00:00:00Z",
+              },
+            ],
+          },
     rpc,
     active,
     groupId: group?.id,
     activeGroup: group,
+    hidden,
+    snoozeNow: 0,
     setBots,
     setGroups,
   });
@@ -64,7 +85,7 @@ async function flush() {
   });
 }
 
-async function open(chat: { active?: Bot; group?: Group }) {
+async function open(chat: Chat) {
   act(() => root.render(<Harness {...chat} />));
   await flush();
 }
@@ -98,6 +119,33 @@ afterEach(() => {
 });
 
 describe("useChatRead automatic reads", () => {
+  it("waits for the transcript to open when only the composer has focus", async () => {
+    await open({ active: botA, hidden: true });
+    await focus();
+    await flush();
+    expect(sent()).toEqual([]);
+    await open({ active: botA });
+    expect(sent()).toEqual([["markRead", botA.id]]);
+  });
+
+  it.each([{ active: botA }, { group: groupG }])(
+    "reads only the displayed page after a jump, then catches up",
+    async (chat) => {
+      await open({ ...chat, seq: null });
+      await focus();
+      expect(requests).toHaveLength(0);
+      await open({ ...chat, seq: 7 });
+      expect(requests[0]?.input.displayedSeq).toBe(7);
+      requests[0]!.resolve(true);
+      await flush();
+      expect(("group" in chat ? latest.groups : latest.bots)[0]?.unread).toBe(true);
+      await open({ ...chat, seq: 42 });
+      expect(requests[1]?.input.displayedSeq).toBe(42);
+      await settle(1);
+      expect(("group" in chat ? latest.groups : latest.bots)[0]?.unread).toBe(false);
+    },
+  );
+
   it("reads an open bot and clears its unread flag", async () => {
     await open({ active: botA });
     expect(sent()).toEqual([["markRead", "bot-a"]]);
@@ -127,7 +175,7 @@ describe("useChatRead automatic reads", () => {
 
   it("skips a queued group read once the window loses focus", async () => {
     await open({ group: groupG });
-    act(() => latest.read.markGroupReadOnReply("group-g"));
+    await open({ group: groupG, seq: 11 });
     focused = false;
     await settle(0);
     expect(sent()).toEqual([["markRead", "group-g"]]);
@@ -135,7 +183,7 @@ describe("useChatRead automatic reads", () => {
 
   it("skips a queued group read once the user opens another chat", async () => {
     await open({ group: groupG });
-    act(() => latest.read.markGroupReadOnReply("group-g"));
+    await open({ group: groupG, seq: 11 });
     await open({ active: botB });
     await settle(0);
     expect(sent()).toEqual([
@@ -154,7 +202,7 @@ describe("useChatRead Mark as Unread", () => {
     expect(latest.groups[0]?.unread).toBe(true);
     expect(latest.read.markedUnreadMessageId).toBe("message-1");
 
-    act(() => latest.read.markGroupReadOnReply("group-g"));
+    await open({ group: groupG, seq: 11 });
     await flush();
     expect(sent()).toEqual([
       ["markRead", "group-g"],
@@ -186,7 +234,7 @@ describe("useChatRead Mark as Unread", () => {
 
   it("queues a group's unread write behind its read and skips reads queued before the hold", async () => {
     await open({ group: groupG });
-    act(() => latest.read.markGroupReadOnReply("group-g"));
+    await open({ group: groupG, seq: 11 });
     act(() => latest.read.markGroupUnreadFrom("group-g", "message-1"));
     await flush();
     expect(sent()).toEqual([["markRead", "group-g"]]);
@@ -228,7 +276,7 @@ describe("useChatRead Mark as Unread", () => {
     await flush();
     expect(latest.groups[0]?.unread).toBe(false);
 
-    act(() => latest.read.markGroupReadOnReply("group-g"));
+    await open({ group: groupG, seq: 11 });
     await flush();
     expect(sent().at(-1)).toEqual(["markRead", "group-g"]);
   });
@@ -241,7 +289,7 @@ describe("useChatRead Mark as Unread", () => {
     await settle(1);
     expect(latest.groups[0]?.unread).toBe(true);
 
-    act(() => latest.read.markGroupReadOnReply("group-g"));
+    await open({ group: groupG, seq: 11 });
     await flush();
     expect(sent()).toHaveLength(2);
   });

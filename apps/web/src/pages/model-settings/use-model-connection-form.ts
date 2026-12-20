@@ -175,6 +175,7 @@ export function useModelConnectionForm({
 
   function updateApiKey(nextApiKey: string) {
     setApiKey(nextApiKey);
+    setError(null);
     if (!matchedEndpoint?.publicModels && nextApiKey.trim() !== apiKey.trim()) {
       resetOpenAiCompatibleProbe();
     }
@@ -206,6 +207,7 @@ export function useModelConnectionForm({
       ? { baseUrl, apiKey, apiProtocol, headerRows, preset: matchedEndpoint, credential }
       : null,
     {
+      enabledModelIds,
       request: (input) => rpc.models.probeOpenAiCompatible(input),
       onModels: (models) => onModelsFound?.(models, modelIdRef.current.trim()),
       errorMessage: (err) => connectionErrorText(err, t`Could not reach this model server`),

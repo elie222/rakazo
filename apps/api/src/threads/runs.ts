@@ -13,10 +13,19 @@ import {
   botMessageContext,
   displayName,
   HELPER_RESULT_TRIGGER,
+  isRunWaitingOnUser,
+  plainTextFromMarkdown,
   truncatePlainText,
 } from "@rakazo/core";
 import type { PrismaClient } from "@rakazo/db";
-import { memberVisibleWhere, Prisma } from "@rakazo/db";
+import {
+  memberVisibleWhere,
+  Prisma,
+  safeIsSpaceOwner,
+  visibleBotSql,
+  visibleBotWhere,
+  waitingCardMessages,
+} from "@rakazo/db";
 
 const RECENT_LIMIT = 20;
 // Background ticket work belongs on the board, not in the activity list. A background helper and
@@ -61,12 +70,14 @@ export function activityPreview(
       ? "update"
       : "request";
   const label = kind === "update" ? `Update from ${name}` : `${name} asked`;
+  // A peer bot writes Markdown. Its preview is one plain line, like the chat list's preview of it.
+  const text = plainTextFromMarkdown(message.text);
   return {
-    promptSnippet: promptSnippet(message.text.trim() ? `${label}: ${message.text}` : label, max),
+    promptSnippet: promptSnippet(text.trim() ? `${label}: ${text}` : label, max),
     agentMessage: {
       fromBotName: displayName(message.fromBotName, ""),
       kind,
-      text: promptSnippet(message.text, max),
+      text: promptSnippet(text, max),
     },
   };
 }
@@ -89,10 +100,11 @@ export async function listSpaceRuns(
     filter === "active" ? ACTIVE_RUN_STATUSES : TERMINAL_STATUSES;
   if (status && !sectionStatuses.includes(status)) return [];
   const statuses = status ? [status] : [...sectionStatuses];
+  const spaceOwner = await safeIsSpaceOwner(prisma, actor);
   const rows = await prisma.run.findMany({
     where: {
       spaceId: actor.spaceId,
-      bot: { archivedAt: null },
+      bot: { archivedAt: null, AND: [visibleBotWhere(actor.userId, spaceOwner)] },
       // Another member's private chat never shows up in anyone else's activity, nor a direct
       // chat the bot's current mode hides.
       thread: memberVisibleWhere(actor.userId),
@@ -108,7 +120,7 @@ export async function listSpaceRuns(
       trigger: { notIn: [...ACTIVITY_HIDDEN_TRIGGERS] },
       status: { in: statuses },
       ...(filter === "recent"
-        ? { id: { in: await latestFinishedRunPerChat(prisma, actor, statuses, chats) } }
+        ? { id: { in: await latestFinishedRunPerChat(prisma, actor, statuses, spaceOwner, chats) } }
         : chats
           ? {
               OR: [
@@ -124,6 +136,8 @@ export async function listSpaceRuns(
       sourceMessage: { select: { blocks: true } },
       thread: {
         select: {
+          externalConversationId: true,
+          reads: { where: { userId: actor.userId }, select: { lastReadSeq: true, unread: true } },
           groupId: true,
           group: { select: { name: true } },
         },
@@ -135,7 +149,19 @@ export async function listSpaceRuns(
         : [{ completedAt: "desc" }, { updatedAt: "desc" }, { id: "desc" }],
   });
 
-  return rows.map((row) => ({
+  const cards = await waitingCardMessages(
+    prisma,
+    rows.filter((row) => !row.thread.externalConversationId && row.thread.reads[0]?.unread),
+  );
+  // Later unread replies must not bring a question the member already read back to the top.
+  const actionable = rows.filter((row) => {
+    if (!isRunWaitingOnUser(row.status)) return true;
+    const card = cards.get(row.id);
+    const read = row.thread.reads[0];
+    return card && read && card.seq > read.lastReadSeq;
+  });
+  return actionable.map((row) => ({
+    waitingMessageId: cards.get(row.id)?.id,
     runId: row.id,
     botId: row.botId,
     botName: row.bot.name,
@@ -167,6 +193,7 @@ async function latestFinishedRunPerChat(
   prisma: PrismaClient,
   actor: Actor,
   statuses: RunStatus[],
+  spaceOwner: boolean,
   chats?: RunActivityChatFilter,
 ): Promise<string[]> {
   const rows = await prisma.$queryRaw<Array<{ id: string }>>`
@@ -177,6 +204,7 @@ async function latestFinishedRunPerChat(
       JOIN bots b ON b.id = r."botId"
       WHERE r."spaceId" = ${actor.spaceId}
         AND b."archivedAt" IS NULL
+        AND ${visibleBotSql(actor.userId, spaceOwner, "b")}
         AND (
           t."groupId" IS NOT NULL
           OR (t."memberUserId" IS NULL AND b."conversationMode" <> 'private')

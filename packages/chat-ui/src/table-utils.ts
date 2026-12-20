@@ -1,6 +1,7 @@
 import { droppedTableHtmlText } from "@rakazo/contracts";
 import type { MarkdownCopy } from "./markdown-copy";
 import { defaultMarkdownCopy } from "./markdown-copy";
+import { tableTextDirection } from "./text-direction";
 
 /** Structural hast subset — avoids a direct @types/hast dependency. */
 export interface HastNode {
@@ -27,11 +28,11 @@ export type ExtractedTable = {
   minWidths: Record<number, string>;
   /** Content-derived React keys; stable across re-parses and sort order. */
   rowKeys: Map<string[], string>;
+  /** Reading direction derived from the table's header/body text. */
+  direction: "rtl" | "ltr";
 };
 
 export type TableSortDirection = "asc" | "desc";
-
-export const TABLE_PAGE_SIZE = 10;
 
 /** First tr's header cells become columns; later trs become rows. */
 export function extractTable(node: HastNode | undefined): ExtractedTable | null {
@@ -73,6 +74,7 @@ export function extractTable(node: HastNode | undefined): ExtractedTable | null 
     numericColumns,
     minWidths: columnMinWidths(columns, rows),
     rowKeys,
+    direction: tableTextDirection(columns, rows),
   };
 }
 
@@ -211,19 +213,45 @@ export function nextSort(
   return null;
 }
 
-// The .rk-table-cell-text max-width, so min-width never outgrows it.
-const MAX_WIDTH_CHARS = 60;
+// Longer cells wrap, so a prose column cannot squeeze the others to one word per line.
+const MAX_WIDTH_CHARS = 16;
+
+function isWideCodePoint(code: number): boolean {
+  return (
+    (code >= 0x1100 && code <= 0x115f) || // Hangul Jamo
+    (code >= 0x2e80 && code <= 0x303e) || // CJK Radicals, Symbols & Punctuation
+    (code >= 0x3040 && code <= 0x33ff) || // Hiragana, Katakana, Bopomofo, CJK Compat
+    (code >= 0x3400 && code <= 0x4dbf) || // CJK Unified Ideographs Extension A
+    (code >= 0x4e00 && code <= 0xa4cf) || // CJK Unified Ideographs, Yi
+    (code >= 0xac00 && code <= 0xd7a3) || // Hangul Syllables
+    (code >= 0xf900 && code <= 0xfaff) || // CJK Compatibility Ideographs
+    (code >= 0xfe10 && code <= 0xfe6f) || // Vertical & CJK Compatibility Forms
+    (code >= 0xff01 && code <= 0xff60) || // Fullwidth ASCII & Punctuation
+    (code >= 0xffe0 && code <= 0xffe6) || // Fullwidth Symbols
+    (code >= 0x20000 && code <= 0x3fffd) // CJK Extensions B-I
+  );
+}
+
+/** Approximate width in `ch` units, counting East Asian fullwidth/CJK characters as 2ch. */
+function cellDisplayWidth(text: string): number {
+  let width = 0;
+  for (const ch of text) {
+    const code = ch.codePointAt(0) ?? 0;
+    width += isWideCodePoint(code) ? 2 : 1;
+  }
+  return width;
+}
 
 /** ch-based min-width per column from the longest cell, capped. */
 export function columnMinWidths(columns: string[], rows: string[][]): Record<number, string> {
   const widths: Record<number, string> = {};
   columns.forEach((column, i) => {
-    let maxChars = column.length;
+    let maxChars = cellDisplayWidth(column);
     for (const row of rows) {
-      const chars = (row[i] ?? "").length;
+      const chars = cellDisplayWidth(row[i] ?? "");
       if (chars > maxChars) maxChars = chars;
     }
-    widths[i] = `calc(${Math.min(maxChars, MAX_WIDTH_CHARS)}ch + 1.5rem)`;
+    widths[i] = `calc(${Math.min(maxChars, MAX_WIDTH_CHARS)}ch + 1rem)`;
   });
   return widths;
 }

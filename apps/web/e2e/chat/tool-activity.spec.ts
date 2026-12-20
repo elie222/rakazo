@@ -5,6 +5,7 @@ import { captureScreenshot } from "../helpers/helpers";
 const fixture = "/e2e/fixtures/tool-activity.html";
 const REPLY_TEXT = "Tuesday at 2 pm is free.";
 const NOTE_TEXT = "Anna is free all Tuesday afternoon.";
+const THINKING_TEXT = "Checking Anna's calendar and comparing Tuesday afternoon slots.";
 const STORAGE_KEY = "rakazo.showToolActivity";
 
 const viewports = [
@@ -62,8 +63,21 @@ test("tool activity shows for live and finished runs when the user turned it on"
     await expect(page.getByTestId("tool-rows")).not.toContainText("Open calendar");
     await expect(page.getByTestId("tool-rows")).toContainText("Check conflicts");
     await expect(page.getByTestId("tool-step-note")).toHaveCount(0);
+    const thinkingCard = page.getByTestId("thinking-activity");
+    await expect(thinkingCard).toHaveCount(1);
+    await expect(thinkingCard.locator("button[aria-expanded]")).toHaveAttribute(
+      "aria-expanded",
+      "false",
+    );
     await expect(page.locator("body")).toHaveJSProperty("scrollWidth", viewport.width);
     await captureScreenshot(page, testInfo, `default-live-${viewport.name}`);
+
+    await thinkingCard.locator("button[aria-expanded]").click();
+    await expect(thinkingCard.locator("button[aria-expanded]")).toHaveAttribute(
+      "aria-expanded",
+      "true",
+    );
+    await expect(page.getByTestId("thinking-content")).toContainText(THINKING_TEXT);
 
     await liveCard.locator("button[aria-expanded]").click();
     await expect(liveCard.locator("button[aria-expanded]")).toHaveAttribute(
@@ -121,6 +135,7 @@ test("the settings toggle hides and restores tool activity", async ({ page }, te
   await openThread(page, "live");
   await expect(page.getByTestId("tool-activity")).toHaveCount(0);
   await expect(page.getByTestId("tool-activity-line")).toHaveCount(0);
+  await expect(page.getByTestId("thinking-activity")).toHaveCount(0);
   await expect(page.getByTestId("message-bot-bubble")).toHaveCount(0);
   await captureScreenshot(page, testInfo, "off-live");
 

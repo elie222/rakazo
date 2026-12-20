@@ -1,7 +1,7 @@
 import { Hono } from "hono";
 import { describe, expect, it } from "vitest";
 import { runWithLogContext } from "./context.js";
-import { markExpectedFailure, requestLogging } from "./hono.js";
+import { logRouteMiss, markExpectedFailure, requestLogging } from "./hono.js";
 import { outgoingCorrelationHeaders, parseTraceparent } from "./index.js";
 import { createLogger } from "./logger.js";
 import { createTestSink } from "./test-sink.js";
@@ -72,6 +72,78 @@ describe("hono request logging", () => {
     });
     expect(typeof sink.events[0]?.["http.duration_ms"]).toBe("number");
     expect(JSON.stringify(sink.events[0])).not.toContain("secret=1");
+  });
+
+  it("keeps unmatched requests traceable without logging the supplied path", async () => {
+    const sink = createTestSink();
+    const app = appWith(createLogger({ service: "rakazo-api", sinks: [sink] }));
+    app.use("*", logRouteMiss);
+    const response = await app.request("/unknown/private-segment?token=private-query");
+    expect(sink.events[0]).toMatchObject({
+      level: "warn",
+      "http.route": "unmatched",
+      "http.method": "GET",
+      "http.status": 404,
+      "request.id": response.headers.get("x-request-id"),
+      "trace.id": expect.any(String),
+      "http.duration_ms": expect.any(Number),
+    });
+    expect(JSON.stringify(sink.events)).not.toContain("private-");
+  });
+
+  it("retains the endpoint template when the handler explicitly calls notFound", async () => {
+    const sink = createTestSink();
+    const app = appWith(createLogger({ service: "rakazo-api", sinks: [sink] }));
+    app.get("/optional/:id", (c) => c.notFound());
+    app.use("*", logRouteMiss);
+    await app.request("/optional/private-segment");
+    expect(sink.events[0]).toMatchObject({ "http.route": "/optional/:id", "http.status": 404 });
+    expect(sink.events[0]).not.toHaveProperty("http.route_prefix");
+    expect(JSON.stringify(sink.events)).not.toContain("private-segment");
+  });
+
+  it("lets a webhook registered after the logging middleware handle its request", async () => {
+    const sink = createTestSink();
+    const app = appWith(createLogger({ service: "rakazo-api", sinks: [sink] }));
+    app.use("*", logRouteMiss);
+    app.post("/calls/:id", (c) => c.body(null, 204));
+    const response = await app.request("/calls/private-segment", { method: "POST" });
+    expect(response.status).toBe(204);
+    expect(sink.events[0]).toMatchObject({ "http.route": "/calls/:id", "http.status": 204 });
+    expect(sink.events[0]).not.toHaveProperty("http.route_prefix");
+    expect(JSON.stringify(sink.events)).not.toContain("private-segment");
+  });
+
+  it("logs a method miss after exact-path middleware as unmatched", async () => {
+    const sink = createTestSink();
+    const app = appWith(createLogger({ service: "rakazo-api", sinks: [sink] }));
+    app.use("/models", (_, next) => next());
+    app.get("/models", (c) => c.json([]));
+    app.use("*", logRouteMiss);
+    await app.request("/models", { method: "POST" });
+    expect(sink.events[0]).toMatchObject({
+      "http.route": "unmatched",
+      "http.route_prefix": "/models",
+      "http.status": 404,
+    });
+  });
+
+  it("distinguishes a routing miss from a wildcard handler returning its own 404", async () => {
+    const sink = createTestSink();
+    const app = appWith(createLogger({ service: "rakazo-api", sinks: [sink] }));
+    app.use("/rpc/*", async (c, next) =>
+      c.req.method === "POST" ? c.json({ error: "missing" }, 404) : next(),
+    );
+    app.use("*", logRouteMiss);
+    await app.request("/rpc/private-segment");
+    await app.request("/rpc/private-segment", { method: "POST" });
+    expect(sink.events[0]).toMatchObject({
+      "http.route": "unmatched",
+      "http.route_prefix": "/rpc/*",
+      "http.status": 404,
+    });
+    expect(sink.events[1]).toMatchObject({ "http.route": "/rpc/*", "http.status": 404 });
+    expect(JSON.stringify(sink.events)).not.toContain("private-segment");
   });
 
   it("uses info, warn, and error by status class", async () => {

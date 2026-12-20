@@ -91,6 +91,8 @@ export type ToolChoiceExpect = z.infer<typeof ExpectSchema>;
 
 const BotSetupSchema = z
   .object({
+    name: z.string().optional(),
+    description: z.string().optional(),
     instructions: z.string().optional(),
     notifyOnFinish: z.boolean().optional(),
     autoSpeak: z.boolean().optional(),
@@ -126,6 +128,7 @@ export const ToolChoiceCaseSchema = z
      */
     from: z
       .union([
+        z.object({ created: z.literal(true) }).strict(),
         z.object({ member: z.string().min(1) }).strict(),
         z.object({ routine: z.string().min(1) }).strict(),
         z
@@ -146,6 +149,18 @@ export const ToolChoiceCaseSchema = z
     /** Other bots of the owner the subject can see and manage; they never run. */
     teammates: z
       .array(z.object({ name: z.string().min(1), description: z.string() }).strict())
+      .min(1)
+      .optional(),
+    /** Skills the user added before the first turn: a SKILL.md, or one with files beside it. */
+    skills: z
+      .array(
+        z.union([
+          z.string().min(1),
+          z
+            .object({ content: z.string().min(1), files: z.record(z.string(), z.string()) })
+            .strict(),
+        ]),
+      )
       .min(1)
       .optional(),
     /** The owner connected a wallet (the offline emulator), so purchase tools are offered. */
@@ -188,6 +203,20 @@ export const ToolChoiceCaseSchema = z
     ({ from, priorTurns }) =>
       !(from && "member" in from && priorTurns?.some((turn) => typeof turn !== "string")),
     { message: "Direct peer history cannot seed a group conversation" },
+  )
+  .refine(
+    ({ from, priorTurns, clearBeforePrompt }) =>
+      !(from && "created" in from && (priorTurns?.length || clearBeforePrompt)),
+    { message: "Creation intro cases cannot have priorTurns or clearBeforePrompt" },
+  )
+  .refine(
+    ({ from, bot }) =>
+      !(
+        from &&
+        "created" in from &&
+        (bot?.autoSpeak !== undefined || bot?.thinkingLevel !== undefined)
+      ),
+    { message: "Creation intro cases only support bot settings accepted by bots/create" },
   )
   .refine(
     ({ kind, expect }) =>
@@ -580,18 +609,22 @@ export function toolChoiceEvalCase(definition: ToolChoiceCase): EvalCase {
         : undefined;
   const sender = !from
     ? undefined
-    : "member" in from
-      ? `${from.member}, another bot in a group with this bot`
-      : "peer" in from
-        ? `${from.peer.name}, another of the user's bots`
-        : undefined;
+    : "created" in from
+      ? "bot creation (no user message; the bot saw only its initial profile and creation prompt)"
+      : "member" in from
+        ? `${from.member}, another bot in a group with this bot`
+        : "peer" in from
+          ? `${from.peer.name}, another of the user's bots`
+          : undefined;
   const finalStep: Step = !from
     ? { ask: parsed.prompt }
-    : "member" in from
-      ? { fromMember: from.member, text: parsed.prompt }
-      : "routine" in from
-        ? { wakeRoutine: true }
-        : { fromPeer: parsed.prompt };
+    : "created" in from
+      ? { createdIntro: true }
+      : "member" in from
+        ? { fromMember: from.member, text: parsed.prompt }
+        : "routine" in from
+          ? { wakeRoutine: true }
+          : { fromPeer: parsed.prompt };
   return {
     id: parsed.id,
     purpose: `[${parsed.area}/${parsed.kind}] ${parsed.purpose}`,
@@ -604,6 +637,7 @@ export function toolChoiceEvalCase(definition: ToolChoiceCase): EvalCase {
       ? { routine: { prompt: parsed.prompt, name: from.routine } }
       : {}),
     ...(parsed.teammates ? { teammates: parsed.teammates } : {}),
+    ...(parsed.skills ? { skills: parsed.skills } : {}),
     ...(parsed.wallet ? { wallet: true as const } : {}),
     ...(parsed.site ? { site: parsed.site } : {}),
     ...(parsed.botEmail ? { botEmail: true as const } : {}),
@@ -651,5 +685,23 @@ export function toolChoiceEvalCase(definition: ToolChoiceCase): EvalCase {
 
 /** Reads extra cases (JSON array or one JSON object per line) from a file kept outside the repo. */
 export function loadToolChoiceCases(file: string): EvalCase[] {
-  return readCasesFile(file).map((entry) => toolChoiceEvalCase(ToolChoiceCaseSchema.parse(entry)));
+  return readCasesFile(file).map((entry) =>
+    toolChoiceEvalCase(ToolChoiceCaseSchema.parse(withComputerPatterns(entry))),
+  );
+}
+
+/** A case file spells a scripted check's match as a pattern string. */
+function withComputerPatterns(entry: unknown): unknown {
+  const computer = (entry as { computer?: { shell?: Array<{ match: unknown }> } }).computer;
+  if (!computer?.shell) return entry;
+  return {
+    ...(entry as object),
+    computer: {
+      ...computer,
+      shell: computer.shell.map((check) => ({
+        ...check,
+        match: typeof check.match === "string" ? new RegExp(check.match) : check.match,
+      })),
+    },
+  };
 }

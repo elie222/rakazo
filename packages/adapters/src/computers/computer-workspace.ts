@@ -1,5 +1,6 @@
 import { constants } from "node:fs";
-import { mkdir, open, rm, statfs } from "node:fs/promises";
+import type { FileHandle } from "node:fs/promises";
+import { mkdir, open, rm } from "node:fs/promises";
 import path from "node:path";
 import type {
   AdapterContext,
@@ -11,22 +12,37 @@ import type {
   WorkspaceDirectoryRequest,
   WorkspaceExportLimits,
 } from "@rakazo/adapter-kit";
-import { WorkspaceTooLargeError } from "@rakazo/adapter-kit";
+import {
+  SandboxRateLimitError,
+  SandboxSnapshotPendingError,
+  SandboxUnavailableError,
+  SandboxUnresponsiveError,
+  WorkspaceSaveFailedError,
+  WorkspaceTooLargeError,
+} from "@rakazo/adapter-kit";
 import type { ComputerMode } from "@rakazo/contracts";
 import { browserProfilePathForScreen } from "@rakazo/core/node/desktop-runtime";
 import { parseScreenLeaseId } from "@rakazo/core/node/screen-lease";
 import type { PrismaClient } from "@rakazo/db";
-import { assertLeaseHeld, LeaseHeldError, withLease } from "@rakazo/db";
-import { getLogger } from "@rakazo/logging";
+import { assertLeaseHeld, LeaseHeldError, readJsonColumn, withLease } from "@rakazo/db";
+import { bestEffort, getLogger } from "@rakazo/logging";
+import { z } from "zod";
 import { createStagingDirectory, LocalAgentHomeStore } from "../storage/home.js";
-import { ObjectAgentHomeStore } from "../storage/home-object-store.js";
+import { DEFAULT_HOME_ARCHIVE_LIMITS, packHome } from "../storage/home-archive.js";
+import { HomeSaveConflictError, ObjectAgentHomeStore } from "../storage/home-object-store.js";
 import { RemoteDiskAgentHomeStore } from "../storage/home-remote-disk.js";
 import {
   shouldSkipPortableWorkspaceFile,
   WORKSPACE_SAVE_LIMITS,
 } from "../storage/workspace-save-policy.js";
-import { isSandboxDamagedError } from "./sandbox/sandbox-errors.js";
+import { stagingPeers, workspaceStaging, writeStagedChunk } from "../storage/workspace-staging.js";
+import {
+  isSandboxDamagedError,
+  isSandboxGoneError,
+  isSandboxPausedError,
+} from "./sandbox/sandbox-errors.js";
 import { sandboxKindCapabilities } from "./sandbox/sandbox-kind-capabilities.js";
+import { BrowserStillRunningError } from "./screens/computer-screens.js";
 import { normalizeWorkspacePath, teamBotWorkspaceDirectory } from "./screens/computer-support.js";
 
 export {
@@ -119,13 +135,6 @@ export async function writePortableFilesInBatches(
   await flush(batcher.take());
 }
 
-/** Disk a save leaves free for everything else on the data volume. */
-const SAVE_DISK_RESERVE_BYTES = 2 * 1024 ** 3;
-/** How often, in bytes written, a save checks the volume's free space again. */
-const FREE_DISK_CHECK_BYTES = 256 * 1024 * 1024;
-/** Disk a file costs beyond its contents, so many small files still trigger the check. */
-const FILE_DISK_OVERHEAD_BYTES = 4096;
-
 /** The computer already reads and writes the stored home directly, so there is nothing to copy. */
 async function homeIsMounted(
   home: AgentHomeStore,
@@ -166,7 +175,37 @@ export async function restoreComputerWorkspace(
     return;
   }
   if (await homeIsMounted(home, sandbox, computer, context)) return;
-  await sandbox.importWorkspace(computer, home.exportHome(homeKey, context), context);
+  const files = home.exportHome(homeKey, context);
+  // Only stores that have a complete local checkout can stream the packed revision.
+  const source =
+    home instanceof LocalAgentHomeStore && !(home instanceof RemoteDiskAgentHomeStore)
+      ? new RestoreFiles(files, home.exportRoot(homeKey, context.signal), context.signal)
+      : files;
+  await sandbox.importWorkspace(computer, source, context);
+}
+
+export class RestoreFiles implements AsyncIterable<PortableFile> {
+  constructor(
+    private readonly files: AsyncIterable<PortableFile>,
+    private readonly roots: AsyncIterable<string>,
+    private readonly signal: AbortSignal,
+  ) {}
+  async *archive(reuse?: ReadonlySet<string>) {
+    for await (const root of this.roots) {
+      // A lower save cap must never truncate a previously accepted revision.
+      const limits = DEFAULT_HOME_ARCHIVE_LIMITS;
+      yield* packHome(
+        root,
+        limits,
+        { maxBytes: limits.maxBytes, maxFiles: limits.maxEntries },
+        () => this.signal.throwIfAborted(),
+        reuse,
+      );
+    }
+  }
+  [Symbol.asyncIterator]() {
+    return this.files[Symbol.asyncIterator]();
+  }
 }
 
 export async function ensureComputerWorkspaceLayout(
@@ -419,6 +458,19 @@ export async function deletedTeamBotFolders(
   return folders;
 }
 
+const SAVE_LIMIT_RETRY_MS = 30 * 60_000;
+const saveLimitSchema = z.object({
+  limit: z.enum(["files", "bytes"]),
+  maxBytes: z.number(),
+  maxFiles: z.number(),
+  generation: z.number(),
+  revision: z.string(),
+  savedAt: z.number().nullable(),
+  diskUsedBytes: z.number().nullable(),
+  attemptedAt: z.number(),
+  retryAt: z.number(),
+});
+
 export async function checkpointComputerWorkspace(
   home: AgentHomeStore,
   sandbox: SandboxProvider,
@@ -431,6 +483,7 @@ export async function checkpointComputerWorkspace(
     computer: { id: string; scope: string; spaceId: string };
     /** Called once the export has finished, just before the files are stored. */
     onExported?: () => void;
+    opportunistic?: boolean;
   },
   /** Defaults to the home store's configured limits. */
   saveLimits: WorkspaceExportLimits = home.saveLimits ?? WORKSPACE_SAVE_LIMITS,
@@ -442,7 +495,16 @@ export async function checkpointComputerWorkspace(
   const lifecycle = () =>
     record?.prisma.computer.findFirst({
       where: { id: record.computer.id },
-      select: { state: true, restorePending: true, screenGeneration: true },
+      select: {
+        state: true,
+        restorePending: true,
+        screenGeneration: true,
+        homeRevision: true,
+        homeRevisionAt: true,
+        homeSaveLimit: true,
+        diskUsedBytes: true,
+        updatedAt: true,
+      },
     });
   const before = await lifecycle();
   if (before?.restorePending || before?.state === "booting") return undefined;
@@ -452,39 +514,95 @@ export async function checkpointComputerWorkspace(
   ) {
     return home.revise(homeKey);
   }
-  // On the data volume, never a container's own disk, and removed later if this process dies.
-  const staging =
-    home instanceof LocalAgentHomeStore
-      ? await home.createStaging()
-      : await createStagingDirectory();
+  // Only background run checkpoints can wait. Sleep, replacement and explicit saves
+  // always recheck the live workspace, even if the last export was over the limit.
+  if (record?.opportunistic && before?.homeSaveLimit) {
+    const last = readJsonColumn(
+      saveLimitSchema.nullable(),
+      before.homeSaveLimit,
+      { table: "computers", column: "homeSaveLimit", id: record.computer.id },
+      { fallback: null },
+    );
+    const now = Date.now();
+    if (
+      last &&
+      last.generation === before.screenGeneration &&
+      last.revision === before.homeRevision &&
+      last.savedAt === (before.homeRevisionAt?.getTime() ?? null) &&
+      last.maxBytes === saveLimits.maxBytes &&
+      last.maxFiles === saveLimits.maxFiles &&
+      (last.diskUsedBytes === null ||
+        before.diskUsedBytes === null ||
+        Number(before.diskUsedBytes) >= last.diskUsedBytes) &&
+      last.attemptedAt <= now &&
+      last.retryAt > now &&
+      last.retryAt <= last.attemptedAt + SAVE_LIMIT_RETRY_MS
+    ) {
+      getLogger().info("computer.checkpoint_backoff", {
+        "computer.id": record.computer.id,
+        provider: computer.kind,
+        limit: last.limit,
+        retryAt: last.retryAt,
+      });
+      return undefined;
+    }
+  }
+  let stagingDirectory: Awaited<ReturnType<typeof createStagingDirectory>> | undefined;
+  const started = performance.now();
+  const copied = { bytes: 0, files: 0 };
+  let exportedAt: number | undefined;
+  let commitStarted: number | undefined;
+  let outcome: "failed" | "superseded" | "committed" = "failed";
+  let limits = saveLimits;
+  let stagingFull = false;
+  let reason: string | undefined;
+  let stage: "staging" | "export" | "prepare_commit" | "commit" = "staging";
+  let selected: WorkspaceTooLargeError["selected"];
   try {
-    const limits = await withinFreeDisk(saveLimits, staging.path);
-    const copied = { bytes: 0, files: 0, unchecked: 0 };
-    // Other saves share the volume, so free space is checked again as the disk use grows.
-    const use = async (diskBytes: number) => {
-      copied.unchecked += diskBytes;
-      if (copied.unchecked < FREE_DISK_CHECK_BYTES) return;
-      copied.unchecked = 0;
-      if ((await freeDisk(staging.path)) < 0) throw new WorkspaceTooLargeError("bytes");
+    // On the data volume, never a container's own disk, and removed later if this process dies.
+    const staging =
+      home instanceof LocalAgentHomeStore
+        ? await home.createStaging()
+        : await createStagingDirectory();
+    stagingDirectory = staging;
+    const disk = await workspaceStaging(staging.path, undefined, stagingPeers(staging.path));
+    limits = { ...saveLimits, maxBytes: Math.min(saveLimits.maxBytes, disk.available) };
+    const use = async (bytes?: number) => {
+      if (!(await disk.fits(bytes))) {
+        stagingFull = true;
+        throw new WorkspaceTooLargeError("bytes");
+      }
     };
     const count = async (bytes: number) => {
       copied.bytes += bytes;
       if (copied.bytes > limits.maxBytes) throw new WorkspaceTooLargeError("bytes");
       await use(bytes);
     };
-    for await (const file of sandbox.exportWorkspace(computer, context, limits)) {
-      if (shouldSkipPortableWorkspaceFile(file.path)) continue;
-      if (++copied.files > limits.maxFiles) throw new WorkspaceTooLargeError("files");
-      // Even an empty file takes an inode and usually a block.
-      await use(FILE_DISK_OVERHEAD_BYTES);
-      await writePortableFile(staging.path, file, count);
-    }
+    stage = "export";
+    await getLogger().withContext(
+      { "computer.id": record?.computer.id, "run.id": context.runId },
+      async () => {
+        for await (const file of sandbox.exportWorkspace(computer, context, limits)) {
+          if (shouldSkipPortableWorkspaceFile(file.path)) continue;
+          if (++copied.files > limits.maxFiles) throw new WorkspaceTooLargeError("files");
+          await use();
+          await writePortableFile(staging.path, file, count);
+        }
+      },
+    );
+    stage = "prepare_commit";
+    exportedAt = performance.now();
     record?.onExported?.();
-    if ((await lifecycle())?.screenGeneration !== before?.screenGeneration) return undefined;
+    if ((await lifecycle())?.screenGeneration !== before?.screenGeneration) {
+      outcome = "superseded";
+      return undefined;
+    }
     const excluded = record && (await deletedTeamBotFolders(record.prisma, record.computer));
     for (const folder of excluded ?? []) {
       await rm(path.join(staging.path, folder), { recursive: true, force: true });
     }
+    stage = "commit";
+    commitStarted = performance.now();
     const revision = await home.commit(homeKey, staging.path, context);
     if (
       home instanceof RemoteDiskAgentHomeStore &&
@@ -492,26 +610,108 @@ export async function checkpointComputerWorkspace(
     ) {
       await home.markHostCacheRevision(homeKey, revision);
     }
+    outcome = "committed";
     return revision;
+  } catch (error) {
+    if (error instanceof WorkspaceTooLargeError) selected = error.selected;
+    const diskLimited =
+      stagingFull ||
+      (error instanceof WorkspaceTooLargeError &&
+        error.limit === "bytes" &&
+        limits.maxBytes < saveLimits.maxBytes &&
+        commitStarted === undefined);
+    reason = diskLimited ? "staging_full" : checkpointFailureReason(error, context.signal);
+    // A full staging disk is transient. Don't attribute its reduced budget to the workspace.
+    if (
+      record &&
+      before &&
+      error instanceof WorkspaceTooLargeError &&
+      !diskLimited &&
+      commitStarted === undefined
+    ) {
+      const attemptedAt = Date.now();
+      // updatedAt also fences the sleep claim. Never renew or overwrite a changed claim.
+      await bestEffort(
+        "remember oversized computer save",
+        record.prisma.computer.updateMany({
+          where: {
+            id: record.computer.id,
+            screenGeneration: before.screenGeneration,
+            homeRevision: before.homeRevision,
+            homeRevisionAt: before.homeRevisionAt,
+            updatedAt: before.updatedAt,
+          },
+          data: {
+            updatedAt: before.updatedAt,
+            homeSaveLimit: {
+              limit: error.limit,
+              ...(selected ? { selected } : {}),
+              maxBytes: saveLimits.maxBytes,
+              maxFiles: saveLimits.maxFiles,
+              revision: before.homeRevision,
+              savedAt: before.homeRevisionAt?.getTime() ?? null,
+              generation: before.screenGeneration,
+              diskUsedBytes: before.diskUsedBytes == null ? null : Number(before.diskUsedBytes),
+              attemptedAt,
+              retryAt: attemptedAt + SAVE_LIMIT_RETRY_MS,
+            },
+          },
+        }),
+      );
+    }
+    throw error;
   } finally {
-    await staging.remove();
+    const finished = performance.now();
+    await stagingDirectory?.remove();
+    getLogger().info("computer.checkpoint", {
+      "computer.id": record?.computer.id,
+      "run.id": context.runId,
+      provider: computer.kind,
+      screenGeneration: before?.screenGeneration,
+      outcome,
+      ...(reason && { failureStage: stage, reason }),
+      exportMs: Math.round((exportedAt ?? finished) - started),
+      commitMs: commitStarted === undefined ? undefined : Math.round(finished - commitStarted),
+      durationMs: Math.round(performance.now() - started),
+      selectedBytes: selected?.bytes,
+      selectedFiles: selected?.files,
+      exportedBytes: copied.bytes,
+      exportedFiles: copied.files,
+      maxBytes: limits.maxBytes,
+      maxFiles: limits.maxFiles,
+    });
   }
 }
 
-/** The save limits, lowered to the disk space left on the volume that stages the files. */
-async function withinFreeDisk(
-  limits: WorkspaceExportLimits,
-  directory: string,
-): Promise<WorkspaceExportLimits> {
-  const free = await freeDisk(directory);
-  return { ...limits, maxBytes: Math.max(0, Math.min(limits.maxBytes, free)) };
+/** Why a save or stop that failed with `error` left the computer up, to be tried again later. */
+export function sleepDeferReason(error: unknown): string | undefined {
+  if (error instanceof SandboxSnapshotPendingError) return "snapshot_pending";
+  return error instanceof SandboxRateLimitError
+    ? "rate_limited"
+    : error instanceof SandboxUnresponsiveError
+      ? "unresponsive"
+      : error instanceof SandboxUnavailableError
+        ? "unavailable"
+        : error instanceof WorkspaceTooLargeError
+          ? error.limit === "bytes"
+            ? "too_large"
+            : "too_many_files"
+          : error instanceof WorkspaceSaveFailedError
+            ? error.reason
+            : error instanceof HomeSaveConflictError
+              ? "saved_elsewhere"
+              : error instanceof BrowserStillRunningError
+                ? "browser_running"
+                : undefined;
 }
 
-/** Bytes free on the volume beyond the reserve; unlimited where the platform cannot tell. */
-async function freeDisk(directory: string) {
-  const disk = await statfs(directory).catch(() => undefined);
-  if (!disk) return Number.POSITIVE_INFINITY;
-  return Number(disk.bavail) * Number(disk.bsize) - SAVE_DISK_RESERVE_BYTES;
+function checkpointFailureReason(error: unknown, signal: AbortSignal) {
+  if (signal.aborted) return "aborted";
+  if (isSandboxPausedError(error)) return "paused";
+  if (isSandboxDamagedError(error)) return "damaged";
+  if (error instanceof Error && isSandboxGoneError(error)) return "gone";
+  if (error instanceof Error && "code" in error && error.code === "ENOSPC") return "disk_full";
+  return sleepDeferReason(error) ?? "unknown";
 }
 
 const TEAM_HOME_SAVE_INTERVAL_MS = 30 * 60_000;
@@ -527,7 +727,9 @@ export async function checkpointRunComputerWorkspace(
 ): Promise<string | undefined> {
   const shared = computerRecord.scope === "team";
   if (!shared && !options.requireNoUserControl)
-    return checkpointAndRecordComputerWorkspace(deps, computerRecord, computer, context);
+    return checkpointAndRecordComputerWorkspace(deps, computerRecord, computer, context, {
+      opportunistic: true,
+    });
   const { home, prisma } = deps;
   const { id, homeKey } = computerRecord;
   if (
@@ -610,7 +812,9 @@ export async function checkpointRunComputerWorkspace(
   // The last finishing run or the already scheduled idle job will checkpoint the home.
   if (claimed.count !== 1) return undefined;
   try {
-    return await checkpointAndRecordComputerWorkspace(deps, computerRecord, computer, context);
+    return await checkpointAndRecordComputerWorkspace(deps, computerRecord, computer, context, {
+      opportunistic: true,
+    });
   } finally {
     await deps.prisma.computer.updateMany({
       where: { id: computerRecord.id, state: "suspending", providerRef: computer.providerRef },
@@ -624,6 +828,7 @@ export async function checkpointAndRecordComputerWorkspace(
   computerRecord: { id: string; homeKey: string; scope: string; spaceId: string },
   computer: ComputerRef,
   context: AdapterContext,
+  options: { opportunistic?: boolean } = {},
 ): Promise<string | undefined> {
   const checkpointedAt = new Date();
   const revision = await checkpointComputerWorkspace(
@@ -632,7 +837,7 @@ export async function checkpointAndRecordComputerWorkspace(
     computerRecord.homeKey,
     computer,
     context,
-    { prisma: deps.prisma, computer: computerRecord },
+    { prisma: deps.prisma, computer: computerRecord, ...options },
   );
   if (revision === undefined) return undefined;
   await deps.prisma.computer.updateMany({
@@ -643,9 +848,8 @@ export async function checkpointAndRecordComputerWorkspace(
 }
 
 /**
- * Saves the computer's workspace, then stops it. Nothing on a damaged computer can be read, so it
- * stops without the save and keeps the provider's last good copy; any other save failure throws
- * before anything is stopped. `onStop` runs just before the provider is asked to stop it.
+ * A paused computer keeps its current disk. Only a damaged one falls back to its last good copy.
+ * Other save failures abort the stop. `onStop` runs just before asking the provider to stop.
  */
 export async function checkpointAndStopComputer(
   deps: { home: AgentHomeStore; sandbox: SandboxProvider; prisma: PrismaClient },
@@ -653,17 +857,22 @@ export async function checkpointAndStopComputer(
   computer: ComputerRef,
   context: AdapterContext,
   onStop?: () => void,
-): Promise<void> {
+): Promise<"gone" | "stopped"> {
+  let paused = false;
   try {
     await checkpointAndRecordComputerWorkspace(deps, computerRecord, computer, context);
   } catch (error) {
-    if (!isSandboxDamagedError(error)) throw error;
-    onStop?.();
-    await deps.sandbox.stop(computer, context, { discardUnsaved: true });
-    return;
+    if (isSandboxDamagedError(error)) {
+      onStop?.();
+      await deps.sandbox.stop(computer, context, { discardUnsaved: true });
+      return "stopped";
+    }
+    if (!isSandboxPausedError(error)) throw error;
+    paused = true;
   }
   onStop?.();
-  await deps.sandbox.stop(computer, context);
+  const result = await deps.sandbox.stop(computer, context);
+  return paused || result === "paused" ? "gone" : "stopped";
 }
 
 /** Writes one exported file; a streamed one goes to disk chunk by chunk. */
@@ -680,18 +889,22 @@ async function writePortableFile(
     throw new Error("Workspace snapshot path escapes its staging directory");
   }
   await mkdir(path.dirname(target), { recursive: true });
-  const handle = await open(
-    target,
-    constants.O_WRONLY | constants.O_CREAT | constants.O_TRUNC | (constants.O_NOFOLLOW ?? 0),
-    file.executable ? 0o700 : 0o600,
-  );
+  let handle: FileHandle;
+  try {
+    handle = await open(
+      target,
+      constants.O_WRONLY | constants.O_CREAT | constants.O_TRUNC | (constants.O_NOFOLLOW ?? 0),
+      file.executable ? 0o700 : 0o600,
+    );
+  } catch (error) {
+    // A Unix workspace can yield a path whose normalized form collides with a directory already
+    // staged for sibling files (e.g. a trailing backslash); keep the directory and skip the entry.
+    if ((error as NodeJS.ErrnoException).code === "EISDIR") return;
+    throw error;
+  }
   try {
     for await (const chunk of "body" in file ? file.body : [file.content]) {
-      await count(chunk.byteLength);
-      for (let offset = 0; offset < chunk.byteLength; ) {
-        const { bytesWritten } = await handle.write(chunk, offset, chunk.byteLength - offset);
-        offset += bytesWritten;
-      }
+      await writeStagedChunk(handle, chunk, count);
     }
   } finally {
     await handle.close();

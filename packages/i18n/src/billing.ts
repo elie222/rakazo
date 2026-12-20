@@ -1,12 +1,24 @@
 import { i18n } from "@lingui/core";
-import type { BillingStatus } from "@rakazo/contracts";
-import { billingDate, formatMinorAmount } from "@rakazo/core";
+import { msg, plural } from "@lingui/core/macro";
+import type { BillingStatus, UsageBreakdown } from "@rakazo/contracts";
+import { planUsageMultiple } from "@rakazo/contracts";
+import { billingDate, formatMinorAmount, futureTimeUntilParts } from "@rakazo/core";
+import { usageModelKey } from "@rakazo/core/usage-model-labels";
 
 /**
  * Prices and billing dates both apps show, kept here so they read the same on each. Static
  * descriptors keep the copy in Lingui extraction, under the macro-generated catalog IDs so the
  * existing translations still apply.
  */
+
+export function customUsageNote(
+  models: UsageBreakdown["modelOptions"],
+  names: ReadonlyMap<string, string>,
+) {
+  return models.some((row) => (names.get(usageModelKey(row)) ?? row.model) !== row.model)
+    ? i18n._(msg`Custom models use current names. Usage is grouped by model ID across servers.`)
+    : undefined;
+}
 
 type Price = NonNullable<BillingStatus["price"]>;
 
@@ -32,6 +44,17 @@ export function formatMonthlyPrice(cents: number, locale: string): string {
     { amount: cents, currency: "usd", interval: "month", intervalCount: 1 },
     locale,
   );
+}
+
+/** "2.5× usage" beside a monthly plan, against the smallest one; none for the smallest. */
+export function planUsageLabel(cents: number, locale: string): string | null {
+  const multiple = planUsageMultiple(cents);
+  if (multiple <= 1) return null;
+  return i18n._({
+    id: "B9XMpo",
+    message: "{multiple}× usage",
+    values: { multiple: new Intl.NumberFormat(locale).format(multiple) },
+  });
 }
 
 function billingPeriod(interval: Price["interval"], count: number): string {
@@ -69,4 +92,18 @@ export function billingDateLabel(status: BillingStatus, locale: string): string 
   return date.kind === "ends"
     ? i18n._({ id: "NHSZCc", message: "Ends {day}", values: { day } })
     : i18n._({ id: "0oKxPe", message: "Renews {day}", values: { day } });
+}
+
+/** A single-unit wait until a future reset ("6 days", "12 hours", "50 minutes"); empty once past. */
+export function formatResetWait(iso: string | null, now = Date.now()): string {
+  const wait = futureTimeUntilParts(iso, now);
+  if (!wait) return "";
+  switch (wait.unit) {
+    case "day":
+      return plural(wait.value, { one: "# day", other: "# days" });
+    case "hour":
+      return plural(wait.value, { one: "# hour", other: "# hours" });
+    case "minute":
+      return plural(wait.value, { one: "# minute", other: "# minutes" });
+  }
 }

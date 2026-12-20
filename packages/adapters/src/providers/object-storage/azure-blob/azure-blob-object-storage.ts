@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 import type * as AzureSdk from "@azure/storage-blob";
-import type { ObjectStorage } from "@rakazo/adapter-kit";
+import type { ListedObject, ObjectStorage } from "@rakazo/adapter-kit";
 import {
   objectStorageTargetFromEnv,
   PART_BYTES,
@@ -154,7 +154,8 @@ export class AzureBlobObjectStorage implements ObjectStorage {
     }
   }
 
-  async *get(key: string): AsyncGenerator<Uint8Array> {
+  async *get(key: string, signal?: AbortSignal): AsyncGenerator<Uint8Array> {
+    signal?.throwIfAborted();
     const { client } = await this.connect();
     const controller = new AbortController();
     let idle: NodeJS.Timeout | undefined;
@@ -174,10 +175,13 @@ export class AzureBlobObjectStorage implements ObjectStorage {
     try {
       const { readableStreamBody } = await client
         .getBlobClient(this.key(key))
-        .download(0, undefined, { abortSignal: controller.signal });
+        .download(0, undefined, {
+          abortSignal: signal ? AbortSignal.any([signal, controller.signal]) : controller.signal,
+        });
       if (!readableStreamBody) throw new Error("Object storage returned no body");
       for await (const chunk of readableStreamBody) {
         clearTimeout(idle);
+        signal?.throwIfAborted();
         yield chunk as Uint8Array;
         arm();
       }
@@ -186,26 +190,34 @@ export class AzureBlobObjectStorage implements ObjectStorage {
     }
   }
 
-  async *list(prefix: string): AsyncGenerator<{ key: string; lastModified: Date }> {
+  async *list(prefix: string, signal?: AbortSignal): AsyncGenerator<ListedObject> {
     const { client } = await this.connect();
-    for await (const blob of client.listBlobsFlat({ prefix: this.key(prefix) })) {
+    for await (const blob of client.listBlobsFlat({
+      prefix: this.key(prefix),
+      abortSignal: signal,
+    })) {
       if (!blob.name.startsWith(this.config.prefix)) continue;
       yield {
         key: blob.name.slice(this.config.prefix.length),
+        size: blob.properties.contentLength,
         lastModified: blob.properties.lastModified ?? new Date(0),
       };
     }
   }
 
-  async delete(keys: readonly string[]): Promise<void> {
+  async delete(keys: readonly string[], signal?: AbortSignal): Promise<void> {
     const { client } = await this.connect();
-    for (let start = 0; start < keys.length; start += DELETE_CONCURRENCY)
+    for (let start = 0; start < keys.length; start += DELETE_CONCURRENCY) {
+      signal?.throwIfAborted();
       await Promise.all(
         keys
           .slice(start, start + DELETE_CONCURRENCY)
           .map((key) =>
-            client.getBlobClient(this.key(key)).deleteIfExists({ deleteSnapshots: "include" }),
+            client
+              .getBlobClient(this.key(key))
+              .deleteIfExists({ deleteSnapshots: "include", abortSignal: signal }),
           ),
       );
+    }
   }
 }

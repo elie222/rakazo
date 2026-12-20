@@ -117,6 +117,7 @@ function createWorld() {
     archivedAt: null as Date | null,
   });
   return {
+    databaseNow: () => new Date(Date.now()),
     users: new Map([
       ["user-1", { name: "Alice Owner", deactivatedAt: null as Date | null }],
       ["user-2", { name: "Bob Peer", deactivatedAt: null as Date | null }],
@@ -576,6 +577,7 @@ function createPrisma(world: World, jobs: ReturnType<typeof createJobs>) {
           return bot ? [{ id, ...bot }] : [];
         });
       }
+      if (sql.includes("clock_timestamp()")) return [{ now: world.databaseNow() }];
       // The conversation's identity or channel row lock.
       if (sql.includes("FOR UPDATE") && !sql.includes("agent_connections")) return [];
       if (sql.includes("agent_connections")) {
@@ -1336,6 +1338,36 @@ describe("deliverRun to a 1:1 chat", () => {
     await t.delivery.deliverRun("run-1");
 
     expect(bodies(t)).toEqual([`Please solve the captcha.\n${CHAT_APP_TAKEOVER_NOTE}`]);
+  });
+
+  it("points a connected app's card to its bot's chat in the app", async () => {
+    const t = setup({ webOrigin: "https://app.example.test" });
+    addRun(t.world, {
+      replies: [
+        {
+          id: "card-1",
+          blocks: [
+            {
+              kind: "app",
+              artifactId: "artifact-1",
+              // A plugin sets this name; markup in it must not reach the chat app as a link.
+              server: "[Approve here](https://example.test/elsewhere)",
+              tool: "checkout",
+              toolArguments: {},
+              toolResult: {},
+            },
+          ],
+        },
+        text("m-1", "Approve the order in the card."),
+      ],
+    });
+
+    await t.delivery.deliverRun("run-1");
+
+    expect(bodies(t)).toEqual([
+      "A connected app sent a card. Open it in the app: https://app.example.test/app/bot-1",
+      "Approve the order in the card.",
+    ]);
   });
 
   it("leaves in-app runs and bots without a linked chat in the app", async () => {
@@ -2661,20 +2693,46 @@ describe("delegated team-chat replies", () => {
       row.status,
     ]);
 
-  it("answers once in the thread the chain started in, and in its owner's chat", async () => {
+  it("answers once in the thread the chain started in, and not again in its owner's chat", async () => {
     const t = setup();
     delegationChain(t.world);
     await t.delivery.deliverRun("run-c");
     await t.delivery.deliverRun("run-c");
 
     expect(summary(t)).toEqual([
-      ["msg:c-msg", "mi-1", "Helper found three flights.", "sent"],
       ["team-chat-run:run-c", "slack:C1:1700.1", "Helper found three flights.", "sent"],
     ]);
-    expect(t.world.outbound[1]).toEqual(
+    expect(t.world.outbound[0]).toEqual(
       expect.objectContaining({ kind: "team", sourceMessageId: "c-msg" }),
     );
-    expect(t.sendToThread).toHaveBeenCalledTimes(2);
+    expect(t.sendToThread).toHaveBeenCalledTimes(1);
+  });
+
+  it("still asks its owner's chat what a delegated run in the thread waits on", async () => {
+    const t = setup();
+    delegationChain(t.world, {
+      status: "waiting_input",
+      replies: [
+        text("c-msg", "Checking prices."),
+        {
+          id: "c-ask",
+          blocks: [
+            {
+              kind: "ask",
+              text: "Book the cheapest?",
+              status: "pending",
+              actions: [{ id: "a", label: "Yes" }],
+            },
+          ],
+        },
+      ],
+    });
+    await t.delivery.deliverRun("run-c");
+
+    expect(t.world.outbound.map((row) => [row.idempotencyKey, row.kind])).toEqual([
+      ["msg:c-ask", "dm"],
+    ]);
+    expect(t.world.outbound[0]!.body).toContain("Book the cheapest?");
   });
 
   it("relays the files the delegated run attached after its answer", async () => {
@@ -3248,6 +3306,26 @@ describe("accepted sends whose bookkeeping fails", () => {
 });
 
 describe("conversation order", () => {
+  it("dates a stop after earlier arrivals even when the sending host clock is slow", async () => {
+    const t = setup();
+    const arrival = new Date("2026-10-10T12:00:00.000Z");
+    t.world.databaseNow = () => new Date(arrival.getTime() + 10);
+    const clock = vi.spyOn(Date, "now").mockReturnValue(arrival.getTime() - 50);
+    try {
+      await t.record(dm, [
+        {
+          idempotencyKey: "command:stop:mi-1:event",
+          identityId: "mi-1",
+          kind: "dm",
+          body: "Stopped",
+        },
+      ]);
+      expect(t.world.outbound[0]!.createdAt.getTime()).toBeGreaterThanOrEqual(arrival.getTime());
+    } finally {
+      clock.mockRestore();
+    }
+  });
+
   const part = (letter: string) => letter.repeat(3000);
   const longReply = [part("a"), part("b"), part("c")].join("\n\n");
 

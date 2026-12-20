@@ -5,6 +5,7 @@ export const HI_MESSAGES: Record<string, string> = {
   "Revoke Local Computer Access": "लोकल कंप्यूटर एक्सेस वापस लें",
   "Change Rakazo Server…": "Rakazo सर्वर बदलें…",
   "Switch Server": "सर्वर बदलें",
+  "Open Server in New Window": "सर्वर को नई विंडो में खोलें",
   "Add Server…": "सर्वर जोड़ें…",
   "Hide {name}": "{name} छिपाएँ",
   "Hide Others": "अन्य छिपाएँ",
@@ -47,6 +48,7 @@ export const HI_MESSAGES: Record<string, string> = {
   "Checking for Updates…": "अपडेट देखे जा रहे हैं…",
   "Downloading Update…": "अपडेट डाउनलोड हो रहा है…",
   "Restart to Update…": "अपडेट के लिए रीस्टार्ट करें…",
+  "Installing Update…": "अपडेट इंस्टॉल हो रहा है…",
   "Downloading Rakazo {version}…": "Rakazo {version} डाउनलोड हो रहा है…",
   "Rakazo {version} is ready to install.": "Rakazo {version} इंस्टॉल होने के लिए तैयार है।",
   Restart: "रीस्टार्ट करें",
@@ -68,6 +70,29 @@ export const HI_MESSAGES: Record<string, string> = {
   "The update could not be completed. Try again later.":
     "अपडेट पूरा नहीं हो सका। बाद में फिर से कोशिश करें।",
   "Could not reach the update server.": "अपडेट सर्वर तक नहीं पहुँच सके।",
+  "Let your voice provider read and control {app} while you talk?":
+    "क्या बोलते समय अपनी वॉइस सेवा के प्रदाता को {app} का कॉन्टेंट पढ़ने और ऐप को नियंत्रित करने की अनुमति दें?",
+  "It will receive your audio and window text, and may see images of the whole app window.":
+    "प्रदाता को आपका ऑडियो और विंडो का टेक्स्ट मिलेगा। वह ऐप की पूरी विंडो की तस्वीरें भी देख सकता है।",
+  "Allow hands-free Live on this device": "इस डिवाइस पर हैंड्स-फ़्री Live की अनुमति दें",
+  "Hands-free Live can switch apps, click and fill empty fields without asking. Nearby voices or misleading screens could trigger actions.":
+    "हैंड्स-फ़्री Live बिना पूछे ऐप बदल सकता है, क्लिक कर सकता है और खाली फ़ील्ड भर सकता है। आस-पास की आवाज़ों या स्क्रीन पर भ्रामक सामग्री से भी कार्रवाइयाँ शुरू हो सकती हैं।",
+  "Allow and start Live": "अनुमति दें और Live शुरू करें",
+  "Allow {provider} to control apps when you start Live?":
+    "Live शुरू करने पर क्या {provider} को ऐप्स नियंत्रित करने की अनुमति दें?",
+  "Live starts with {app} and can switch apps. {provider} receives your audio, window text and images of app windows. This applies to future Live sessions on this device. You can forget this approval in Live control settings.":
+    "Live की शुरुआत {app} से होती है और यह दूसरे ऐप्स पर स्विच कर सकता है। {provider} को आपका ऑडियो, विंडो का टेक्स्ट और ऐप्स की विंडो की तस्वीरें मिलती हैं। यह अनुमति इस डिवाइस पर आने वाले Live सत्रों पर भी लागू होगी। आप लाइव नियंत्रण की सेटिंग में यह अनुमति वापस ले सकते हैं।",
+  "your voice provider": "आपका वॉइस प्रदाता",
+  "{provider} receives your audio and can read and control apps you ask Live to open, including seeing images of their windows. You can forget this approval in Live control settings.":
+    "{provider} को आपका ऑडियो मिलता है। आप जिन ऐप्स को खोलने के लिए Live से कहते हैं, वह उनका कॉन्टेंट पढ़ सकता है, उन्हें नियंत्रित कर सकता है और उनकी विंडो की तस्वीरें देख सकता है। आप लाइव नियंत्रण की सेटिंग में यह अनुमति वापस ले सकते हैं।",
+  "{provider} receives your commands as text and can read and control apps, including seeing images of their windows. Audio stays on this Mac unless you turn off local transcription. You can forget this approval in Live control settings.":
+    "{provider} को आपके निर्देश टेक्स्ट के रूप में मिलते हैं। वह ऐप्स का कॉन्टेंट पढ़ सकता है, उन्हें नियंत्रित कर सकता है और उनकी विंडो की तस्वीरें देख सकता है। जब तक आप स्थानीय ट्रांसक्रिप्शन बंद नहीं करते, ऑडियो इसी Mac पर रहता है। आप लाइव नियंत्रण की सेटिंग में यह अनुमति वापस ले सकते हैं।",
+  "Allow your voice provider to read and control apps you switch to during this session, starting with {app}?":
+    "क्या इस सत्र में आपके वॉइस प्रदाता को {app} से शुरू करके उन ऐप्स को पढ़ने और नियंत्रित करने की अनुमति दें जिन पर आप स्विच करते हैं?",
+  "Live control": "लाइव नियंत्रण",
+  "Click the app you want to control by voice.":
+    "जिस ऐप को आप आवाज़ से नियंत्रित करना चाहते हैं, उस पर क्लिक करें।",
+  "Start live control": "लाइव नियंत्रण शुरू करें",
   "Allow local computer access?": "लोकल कंप्यूटर एक्सेस की अनुमति दें?",
   "Allow bots to use this computer?": "बॉट को इस कंप्यूटर का इस्तेमाल करने दें?",
   "Let a bot browse through this computer?": "क्या बॉट को इस कंप्यूटर के ज़रिए वेब ब्राउज़ करने दें?",
@@ -139,8 +164,6 @@ export const HI_MESSAGES: Record<string, string> = {
   "Could not reach that address.": "उस पते तक नहीं पहुँच सके।",
   "A connection attempt is already running.": "कनेक्शन की एक कोशिश पहले से चल रही है।",
   "Could not open that server. {detail}": "वह सर्वर नहीं खुल सका। {detail}",
-  "Could not reconnect to the saved server. {detail}":
-    "सेव किए गए सर्वर से फिर से कनेक्ट नहीं हो सका। {detail}",
   "The server page did not become ready.": "सर्वर पेज तैयार नहीं हुआ।",
   "Page failed to load.": "पेज लोड नहीं हो सका।",
   "Renderer stopped ({reason}).": "रेंडरर रुक गया ({reason})।",
@@ -182,6 +205,8 @@ export const HI_MESSAGES: Record<string, string> = {
     "Rakazo सेवाएँ शुरू नहीं हुईं। नीचे दिया आउटपुट देखें, फिर से कोशिश करें।",
   "The stack started but the web app did not answer. Retry, and check the output below.":
     "स्टैक शुरू हो गया, लेकिन वेब ऐप ने जवाब नहीं दिया। फिर से कोशिश करें और नीचे दिया आउटपुट देखें।",
+  "Check that the desktop stack’s .env file is readable and no larger than 4 MiB, then retry.":
+    "जाँचें कि डेस्कटॉप ऐप के लोकल स्टैक की .env फ़ाइल पढ़ी जा सकती है और उसका आकार 4 MiB से ज़्यादा नहीं है। फिर से कोशिश करें।",
   "Could not prepare the local stack. Retry.": "लोकल स्टैक तैयार नहीं हो सका। फिर से कोशिश करें।",
   "Could not stop the local stack. Check that Docker is running, then try again.":
     "लोकल स्टैक रोका नहीं जा सका। देखें कि Docker चल रहा है, फिर से कोशिश करें।",
@@ -252,4 +277,62 @@ export const HI_MESSAGES: Record<string, string> = {
   "Allow {name} to show notifications?": "{name} को सूचनाएँ दिखाने दें?",
   "{name} was removed.": "{name} हटा दिया गया।",
   "Move to Trash": "ट्रैश में ले जाएँ",
+  "Share calendar names?": "कैलेंडर के नाम साझा करें?",
+  "Share reminder list names?": "रिमाइंडर सूचियों के नाम साझा करें?",
+  "Read calendar events?": "कैलेंडर इवेंट पढ़ें?",
+  "Add calendar event?": "कैलेंडर इवेंट जोड़ें?",
+  Add: "जोड़ें",
+  "All day": "पूरे दिन",
+  "Repeats every {interval} day(s)": "हर {interval} दिन में दोहराता है",
+  "Repeats every {interval} week(s)": "हर {interval} सप्ताह में दोहराता है",
+  "{count} occurrences": "{count} बार",
+  "Read reminders?": "रिमाइंडर पढ़ें?",
+  "Add reminder?": "रिमाइंडर जोड़ें?",
+  "Complete reminder?": "रिमाइंडर पूरा करें?",
+  Complete: "पूरा करें",
+  "Search notes?": "नोट्स खोजें?",
+  "Read note?": "नोट पढ़ें?",
+  "Add note?": "नोट जोड़ें?",
+  "Read your messages?": "अपने संदेश पढ़ें?",
+  "All conversations": "सभी बातचीत",
+  "Send this message?": "यह संदेश भेजें?",
+  Send: "भेजें",
+  "Search contacts?": "संपर्क खोजें?",
+  "Search Mail?": "Mail में खोजें?",
+  Inbox: "इनबॉक्स",
+  Sent: "भेजे गए",
+  "Read email?": "ईमेल पढ़ें?",
+  "To: {addresses}": "प्रति: {addresses}",
+  "Cc: {addresses}": "प्रतिलिपि: {addresses}",
+  "Create email draft?": "ईमेल ड्राफ़्ट बनाएँ?",
+  Create: "बनाएँ",
+  "Share your location?": "अपनी लोकेशन शेयर करें?",
+  Share: "शेयर करें",
+  "Can't read this part of the screen.": "स्क्रीन का यह हिस्सा पढ़ा नहीं जा सकता।",
+  "Click something to ask about it, or drag to select an area.":
+    "किसी चीज़ के बारे में पूछने के लिए उस पर क्लिक करें या कोई क्षेत्र चुनने के लिए खींचें।",
+  "Drag the app into the list and turn it on.": "ऐप को खींचकर सूची में डालें और उसे चालू करें।",
+  "Return to Rakazo": "Rakazo पर लौटें",
+  "Point and Ask works in other apps. Move Rakazo out of the way.":
+    "“दिखाएँ और पूछें” दूसरे ऐप में काम करता है। Rakazo की विंडो को एक तरफ़ हटाएँ।",
+  "Can't tell which window is on top here.": "यहाँ पता नहीं चल रहा कि कौन-सी विंडो सबसे ऊपर है।",
+  "Password fields can't be picked.": "पासवर्ड फ़ील्ड नहीं चुने जा सकते।",
+  "Picking isn't available on this desktop. Press Enter to ask without picking.":
+    "इस डेस्कटॉप पर चुनना उपलब्ध नहीं है। बिना चुने पूछने के लिए Enter दबाएँ।",
+  "Point and Ask": "दिखाएँ और पूछें",
+  "Region of {app}": "{app} का क्षेत्र",
+  Screen: "स्क्रीन",
+  "Screen region": "स्क्रीन क्षेत्र",
+  "This looks like a password or key, so it can't be picked.":
+    "यह पासवर्ड या कुंजी जैसा दिखता है, इसलिए इसे चुना नहीं जा सकता।",
+  "This window is private, so it can't be picked.": "यह विंडो निजी है, इसलिए इसे चुना नहीं जा सकता।",
+  "To pick a region, allow Rakazo in System Settings > Privacy & Security > Screen Recording.":
+    "क्षेत्र चुनने के लिए, सिस्टम सेटिंग्ज़ > गोपनीयता और सुरक्षा > स्क्रीन रिकॉर्डिंग में Rakazo को अनुमति दें।",
+  "To pick, allow Rakazo in System Settings > Privacy & Security > Accessibility.":
+    "चुनने के लिए, सिस्टम सेटिंग्ज़ > गोपनीयता और सुरक्षा > ऐक्सेसिबिलिटी में Rakazo को अनुमति दें।",
+  "Turn on accessibility support to pick.": "चुनने के लिए ऐक्सेसिबिलिटी सहायता चालू करें।",
+  "Can’t reach Rakazo Cloud": "Rakazo Cloud से कनेक्ट नहीं हो पा रहा",
+  "Can’t reach {host}": "{host} से कनेक्ट नहीं हो पा रहा",
+  "Reconnecting…": "फिर से कनेक्ट हो रहा है…",
+  "Switch server": "सर्वर बदलें",
 };

@@ -7,7 +7,8 @@ import {
   estimateContextTokens,
   providerContextPrefix,
 } from "./context-selection.js";
-import { createRuntimeContextPolicy, rebuildPaysOff } from "./runtime-context.js";
+import { createRuntimeContextPolicy } from "./runtime-context.js";
+import { rebuildPaysOff } from "./turn-cache.js";
 
 const model = {
   id: "synthetic-model",

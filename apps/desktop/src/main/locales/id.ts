@@ -6,6 +6,7 @@ export const ID_MESSAGES: Record<string, string> = {
   "Revoke Local Computer Access": "Cabut Akses Komputer Lokal",
   "Change Rakazo Server…": "Ubah Server Rakazo…",
   "Switch Server": "Ganti Server",
+  "Open Server in New Window": "Buka server di jendela baru",
   "Add Server…": "Tambah Server…",
   "Hide {name}": "Sembunyikan {name}",
   "Hide Others": "Sembunyikan Lainnya",
@@ -50,6 +51,7 @@ export const ID_MESSAGES: Record<string, string> = {
   "Checking for Updates…": "Memeriksa Pembaruan…",
   "Downloading Update…": "Mengunduh Pembaruan…",
   "Restart to Update…": "Mulai Ulang untuk Memperbarui…",
+  "Installing Update…": "Memasang Pembaruan…",
   "Downloading Rakazo {version}…": "Mengunduh Rakazo {version}…",
   "Rakazo {version} is ready to install.": "Rakazo {version} siap dipasang.",
   Restart: "Mulai ulang",
@@ -74,6 +76,29 @@ export const ID_MESSAGES: Record<string, string> = {
   "Could not reach the update server.": "Tidak dapat menjangkau server pembaruan.",
 
   // Computer access
+  "Let your voice provider read and control {app} while you talk?":
+    "Izinkan penyedia layanan suara Anda membaca isi {app} dan mengontrol aplikasi saat Anda berbicara?",
+  "It will receive your audio and window text, and may see images of the whole app window.":
+    "Penyedia akan menerima audio Anda dan teks di jendela, serta mungkin melihat gambar seluruh jendela aplikasi.",
+  "Allow your voice provider to read and control apps you switch to during this session, starting with {app}?":
+    "Izinkan penyedia suara membaca dan mengontrol aplikasi yang Anda pilih selama sesi ini, dimulai dengan {app}?",
+  "Live control": "Kontrol langsung",
+  "Click the app you want to control by voice.":
+    "Klik aplikasi yang ingin Anda kendalikan dengan suara.",
+  "your voice provider": "penyedia layanan suara Anda",
+  "Allow {provider} to control apps when you start Live?":
+    "Izinkan {provider} mengontrol aplikasi saat Anda memulai Kontrol langsung?",
+  "{provider} receives your commands as text and can read and control apps, including seeing images of their windows. Audio stays on this Mac unless you turn off local transcription. You can forget this approval in Live control settings.":
+    "{provider} menerima perintah Anda dalam bentuk teks serta dapat membaca isi dan mengontrol aplikasi, termasuk melihat gambar jendela aplikasi. Audio tetap di Mac ini kecuali Anda menonaktifkan transkripsi lokal. Anda dapat mencabut izin ini di pengaturan Kontrol langsung.",
+  "{provider} receives your audio and can read and control apps you ask Live to open, including seeing images of their windows. You can forget this approval in Live control settings.":
+    "{provider} menerima audio Anda serta dapat membaca isi dan mengontrol aplikasi yang Anda minta untuk dibuka melalui Kontrol langsung, termasuk melihat gambar jendela aplikasi tersebut. Anda dapat mencabut izin ini di pengaturan Kontrol langsung.",
+  "Live starts with {app} and can switch apps. {provider} receives your audio, window text and images of app windows. This applies to future Live sessions on this device. You can forget this approval in Live control settings.":
+    "Kontrol langsung dimulai di {app} dan dapat beralih ke aplikasi lain. {provider} menerima audio Anda, teks di jendela, dan gambar jendela aplikasi. Izin ini juga berlaku untuk sesi Kontrol langsung berikutnya di perangkat ini. Anda dapat mencabut izin ini di pengaturan Kontrol langsung.",
+  "Allow hands-free Live on this device": "Izinkan Kontrol langsung bebas genggam di perangkat ini",
+  "Hands-free Live can switch apps, click and fill empty fields without asking. Nearby voices or misleading screens could trigger actions.":
+    "Dalam mode bebas genggam, Kontrol langsung dapat beralih aplikasi, mengeklik, dan mengisi kolom kosong tanpa meminta izin. Suara di sekitar atau konten layar yang menyesatkan dapat memicu tindakan.",
+  "Allow and start Live": "Izinkan dan mulai Kontrol langsung",
+  "Start live control": "Mulai kontrol langsung",
   "Allow local computer access?": "Izinkan akses komputer lokal?",
   "Allow bots to use this computer?": "Izinkan bot menggunakan komputer ini?",
   "Let a bot browse through this computer?": "Izinkan bot menjelajah web melalui komputer ini?",
@@ -153,8 +178,6 @@ export const ID_MESSAGES: Record<string, string> = {
   "Could not reach that address.": "Tidak dapat menjangkau alamat tersebut.",
   "A connection attempt is already running.": "Upaya koneksi sudah berjalan.",
   "Could not open that server. {detail}": "Tidak dapat membuka server tersebut. {detail}",
-  "Could not reconnect to the saved server. {detail}":
-    "Tidak dapat menyambung ulang ke server tersimpan. {detail}",
   "The server page did not become ready.": "Halaman server tidak kunjung siap.",
   "Page failed to load.": "Halaman gagal dimuat.",
   "Renderer stopped ({reason}).": "Renderer berhenti ({reason}).",
@@ -199,6 +222,8 @@ export const ID_MESSAGES: Record<string, string> = {
     "Layanan Rakazo tidak dapat dimulai. Periksa output di bawah, lalu coba lagi.",
   "The stack started but the web app did not answer. Retry, and check the output below.":
     "Stack sudah dimulai tetapi aplikasi web tidak merespons. Coba lagi dan periksa output di bawah.",
+  "Check that the desktop stack’s .env file is readable and no larger than 4 MiB, then retry.":
+    "Pastikan file .env stack lokal aplikasi desktop dapat dibaca dan ukurannya tidak lebih dari 4 MiB, lalu coba lagi.",
   "Could not prepare the local stack. Retry.": "Tidak dapat menyiapkan stack lokal. Coba lagi.",
   "Could not stop the local stack. Check that Docker is running, then try again.":
     "Tidak dapat menghentikan stack lokal. Pastikan Docker berjalan, lalu coba lagi.",
@@ -270,4 +295,64 @@ export const ID_MESSAGES: Record<string, string> = {
   "Allow {name} to show notifications?": "Izinkan {name} menampilkan notifikasi?",
   "{name} was removed.": "{name} telah dihapus.",
   "Move to Trash": "Pindahkan ke Sampah",
+  Add: "Tambah",
+  "Add calendar event?": "Tambahkan acara kalender?",
+  "Add note?": "Tambahkan catatan?",
+  "Add reminder?": "Tambahkan pengingat?",
+  "All conversations": "Semua percakapan",
+  "All day": "Sepanjang hari",
+  Complete: "Selesaikan",
+  "Complete reminder?": "Selesaikan pengingat?",
+  Create: "Buat",
+  "To: {addresses}": "Kepada: {addresses}",
+  "Cc: {addresses}": "Cc: {addresses}",
+  "Create email draft?": "Buat draf email?",
+  "Read calendar events?": "Baca acara kalender?",
+  Inbox: "Kotak Masuk",
+  Sent: "Terkirim",
+  "Read email?": "Baca email?",
+  "Read note?": "Baca catatan?",
+  "Read reminders?": "Baca pengingat?",
+  "Read your messages?": "Baca pesan Anda?",
+  "Repeats every {interval} day(s)": "Berulang setiap {interval} hari",
+  "Repeats every {interval} week(s)": "Berulang setiap {interval} minggu",
+  "Search Mail?": "Cari di Mail?",
+  "Search contacts?": "Cari kontak?",
+  "Search notes?": "Cari catatan?",
+  Send: "Kirim",
+  "Send this message?": "Kirim pesan ini?",
+  Share: "Bagikan",
+  "Share calendar names?": "Bagikan nama kalender?",
+  "Share reminder list names?": "Bagikan nama daftar pengingat?",
+  "Share your location?": "Bagikan lokasi Anda?",
+  "{count} occurrences": "{count} kali",
+  "Can't read this part of the screen.": "Tidak dapat membaca bagian layar ini.",
+  "Click something to ask about it, or drag to select an area.":
+    "Klik sesuatu untuk menanyakannya, atau seret untuk memilih area.",
+  "Drag the app into the list and turn it on.": "Seret app ke daftar lalu aktifkan.",
+  "Return to Rakazo": "Kembali ke Rakazo",
+  "Point and Ask works in other apps. Move Rakazo out of the way.":
+    "Tunjuk dan Tanya berfungsi di aplikasi lain. Geser jendela Rakazo ke samping.",
+  "Can't tell which window is on top here.":
+    "Tidak dapat mengetahui jendela mana yang paling atas di sini.",
+  "Password fields can't be picked.": "Kolom kata sandi tidak dapat dipilih.",
+  "Picking isn't available on this desktop. Press Enter to ask without picking.":
+    "Memilih tidak tersedia di desktop ini. Tekan Enter untuk bertanya tanpa memilih.",
+  "Point and Ask": "Tunjuk dan Tanya",
+  "Region of {app}": "Area {app}",
+  Screen: "Layar",
+  "Screen region": "Area layar",
+  "This looks like a password or key, so it can't be picked.":
+    "Ini tampak seperti kata sandi atau kunci, jadi tidak dapat dipilih.",
+  "This window is private, so it can't be picked.":
+    "Jendela ini pribadi, jadi tidak dapat dipilih.",
+  "To pick a region, allow Rakazo in System Settings > Privacy & Security > Screen Recording.":
+    "Untuk memilih area, izinkan Rakazo di Pengaturan Sistem > Privasi & Keamanan > Perekaman Layar.",
+  "To pick, allow Rakazo in System Settings > Privacy & Security > Accessibility.":
+    "Untuk memilih, izinkan Rakazo di Pengaturan Sistem > Privasi & Keamanan > Aksesibilitas.",
+  "Turn on accessibility support to pick.": "Aktifkan dukungan aksesibilitas untuk memilih.",
+  "Can’t reach Rakazo Cloud": "Tidak dapat menjangkau Rakazo Cloud",
+  "Can’t reach {host}": "Tidak dapat menjangkau {host}",
+  "Reconnecting…": "Menyambungkan kembali…",
+  "Switch server": "Ganti server",
 };

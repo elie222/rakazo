@@ -1,10 +1,17 @@
 import { getEnvApiKey } from "@earendil-works/pi-ai/compat";
 import type { ModelUsageLookup, SecretStore } from "@rakazo/adapter-kit";
-import { canonicalPiProviderId } from "@rakazo/contracts";
+import {
+  assertHeaderSafeApiKey,
+  canonicalPiProviderId,
+  OPENAI_COMPATIBLE_PROVIDER_ID,
+  usableModelId,
+} from "@rakazo/contracts";
 import { modelCreditOfferings } from "../model-credits/offerings.js";
 import { LOCAL_PROVIDER_ID, localModelIds } from "../runtime/pi/models/pi-local-provider-id.js";
 import type { PiCatalogEntry } from "../runtime/pi/models/pi-models.js";
 import { hiddenCatalogModel, listPiCatalog } from "../runtime/pi/models/pi-models.js";
+import { prepareOpenAiCompatibleConnect } from "../runtime/pi/models/pi-openai-compatible-provider.js";
+import { readModelCredential } from "./model-credential-read.js";
 
 import { modelProviderDefinition, modelProviders } from "./model-provider-registry.js";
 import { parseModelSecret } from "./model-secret.js";
@@ -68,6 +75,24 @@ export function resolveDeploymentModel(env: NodeJS.ProcessEnv = process.env) {
   };
 }
 
+/** Only an explicit operator connection may receive notes. Never inherit chat credentials. */
+export function resolveDeploymentEmbedding(env: NodeJS.ProcessEnv = process.env) {
+  const modelId = usableModelId(env.RAKAZO_EMBEDDING_MODEL);
+  const baseUrl = env.RAKAZO_EMBEDDING_BASE_URL?.trim();
+  if (!modelId || !baseUrl) return undefined;
+  const connection = prepareOpenAiCompatibleConnect(
+    {
+      provider: OPENAI_COMPATIBLE_PROVIDER_ID,
+      modelId,
+      baseUrl,
+      apiKey: env.RAKAZO_EMBEDDING_API_KEY,
+    },
+    { allowPrivate: true },
+  );
+  assertHeaderSafeApiKey(connection.apiKey);
+  return connection;
+}
+
 export function deploymentModelUsageLookup(): ModelUsageLookup | undefined {
   const model = resolveDeploymentModel();
   return model.key ? modelProviderDefinition(model.provider)?.usageLookup?.(model.key) : undefined;
@@ -103,7 +128,9 @@ export function adminDeploymentModel(
   if (
     !listPiCatalog().some(
       (entry) =>
-        entry.provider === provider && entry.id === modelId && eligibleDeploymentModel(entry),
+        entry.provider === provider &&
+        (provider === OPENAI_COMPATIBLE_PROVIDER_ID ||
+          (entry.id === modelId && eligibleDeploymentModel(entry))),
     )
   )
     return null;
@@ -123,29 +150,38 @@ export function matchingAdminDeploymentModel(
     : null;
 }
 
-export async function loadAdminDeploymentModelKey(
+export async function loadAdminDeploymentConnection(
   secretStore: Pick<SecretStore, "load">,
   cipher: string,
-): Promise<string> {
-  const secret = parseModelSecret(await secretStore.load(cipher, DEPLOYMENT_MODEL_RECORD));
+): Promise<{ apiKey?: string; baseUrl?: string }> {
+  const secret = parseModelSecret(
+    await readModelCredential(secretStore, cipher, DEPLOYMENT_MODEL_RECORD, "deployment"),
+  );
+  if (secret.kind === "openai_compatible")
+    return { baseUrl: secret.baseUrl, apiKey: secret.apiKey };
   if (secret.kind !== "api_key") throw new Error("Invalid deployment model credential");
-  return secret.key;
+  return { apiKey: secret.key };
 }
 
-/**
- * Providers an admin can connect for everyone with a key alone, and the models each runs. Ones
- * that need routing ids, a sign-in or an endpoint stay operator configuration.
- */
-export function deploymentModelProviders(): {
+type DeploymentProvider = {
   id: string;
   name: string;
+  customEndpoint?: boolean;
   models: { id: string; label: string }[];
-}[] {
-  const providers = new Map<
-    string,
-    { id: string; name: string; models: { id: string; label: string }[] }
-  >();
+};
+
+export function deploymentModelProviders(): DeploymentProvider[] {
+  const providers = new Map<string, DeploymentProvider>();
   for (const entry of listPiCatalog()) {
+    if (entry.provider === OPENAI_COMPATIBLE_PROVIDER_ID) {
+      providers.set(entry.provider, {
+        id: entry.provider,
+        name: entry.providerName ?? entry.provider,
+        customEndpoint: true,
+        models: [],
+      });
+      continue;
+    }
     if (!eligibleDeploymentModel(entry)) continue;
     const provider = providers.get(entry.provider) ?? {
       id: entry.provider,

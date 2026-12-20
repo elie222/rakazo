@@ -1,6 +1,7 @@
+import { meetingTranscriptMessage } from "@rakazo/core";
 import type { Prisma } from "@rakazo/db";
 import { describe, expect, it, vi } from "vitest";
-import { pickReplyQuotes } from "./reply-quotes.js";
+import { pickReplyQuotes, verifiedQuote } from "./reply-quotes.js";
 
 const tx = {
   message: {
@@ -38,4 +39,12 @@ describe("pickReplyQuotes", () => {
       pickReplyQuotes(tx, "thread-1", [{ messageId: "gone", text: "deleted" }], undefined, false),
     ).rejects.toMatchObject({ kind: "BAD_REQUEST" });
   });
+});
+
+it("verifies selected meeting speech against the text shown in chat", () => {
+  const blocks = [
+    { kind: "text" as const, text: meetingTranscriptMessage("Review R&D <draft> today") },
+  ];
+  expect(verifiedQuote(blocks, "user", "R&D <draft>")).toBe("R&D <draft>");
+  expect(verifiedQuote(blocks, "user", "R&amp;D")).toBeUndefined();
 });

@@ -1,10 +1,16 @@
-import { BACKGROUND_HELPER_TRIGGER } from "@rakazo/core";
+import { BACKGROUND_HELPER_TRIGGER, locationSecrets } from "@rakazo/core";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import {
   createApprovedEffectReplayQueue,
   terminatingToolResult,
 } from "../../approvals/approval-effect.js";
-import { CATALOG_EXECUTE } from "../../tools/lazy-tool-catalog.js";
+import {
+  CATALOG_EXECUTE,
+  catalogEntries,
+  resolveCatalogCall,
+} from "../../tools/lazy-tool-catalog.js";
+import { searchRunTools } from "./run-tool-search.js";
+import { dispatchToolName } from "./run-tool-selection.js";
 
 const audited = vi.hoisted(() => [] as { tool: string; outcome: string; metadata: unknown }[]);
 vi.mock("./run-tool-gate.js", async (importOriginal) => ({
@@ -17,7 +23,11 @@ vi.mock("./run-tool-gate.js", async (importOriginal) => ({
       args: request.args,
       executionId: "call-1",
       observer: undefined,
-      connectorCall: { tool: request.name, args: request.args, executionId: "call-1" },
+      connectorCall: (request as { connectorCall?: unknown }).connectorCall ?? {
+        tool: request.name,
+        args: request.args,
+        executionId: "call-1",
+      },
       effectKey: `effect-${request.name}`,
       applied: { effect: { id: `effect-${request.name}` } },
       nextApprovedTool: undefined,
@@ -109,6 +119,43 @@ describe("dispatchTool audit outcomes", () => {
     expect(gateToolCall).not.toHaveBeenCalled();
     expect(audited).toEqual([]);
   });
+  it.each([
+    ["web_search", { query: "weather at 45.500" }],
+    ["web_search", { query: "weather at -73.5" }],
+    ["web_search", { query: "weather at 45.5N, 73.5W" }],
+    ["web_search", { query: "weather at W73.50" }],
+    ["web_search", { query: "weather at 45°30′00″N 73°30′00″W" }],
+    ["web_search", { query: "weather at 4.55e1" }],
+    ["web_fetch", { url: "https://example.test/?lat=45.5" }],
+    ["web_fetch", { url: "https://example.test/?q=45%C2%B030%2700%22N" }],
+  ] as const)("keeps one-time coordinates out of %s before routing", async (name, args) => {
+    const ctx = dispatchContext(false);
+    Object.assign(ctx.state, { locationSecrets: locationSecrets("45.500", "-73.500") });
+    vi.mocked(gateToolCall).mockClear();
+    expect(await applyTool(ctx as never, name, args, "call-1")).toMatchObject({
+      error: expect.stringContaining("one-time location"),
+    });
+    expect(gateToolCall).not.toHaveBeenCalled();
+    expect(audited).toEqual([]);
+  });
+
+  it("stops discovery before any catalog sees one-time coordinates", async () => {
+    const ctx = dispatchContext(false);
+    Object.assign(ctx.state, { locationSecrets: locationSecrets("45.500") });
+    expect(await searchRunTools(ctx as never, { query: "near 45.5N", limit: 3 })).toEqual({
+      hits: [],
+    });
+  });
+
+  it("still sends a place-name search to the provider after location sharing", async () => {
+    const search = vi.fn(async () => []);
+    const ctx = { ...dispatchContext(false), providers: { web: { search } } };
+    Object.assign(ctx.state, { locationSecrets: locationSecrets("45.500") });
+    const query = "weather in Montreal";
+    await applyTool(ctx as never, "web_search", { query }, "call-1");
+    expect(search).toHaveBeenCalledWith(expect.objectContaining({ query }), ctx.context);
+  });
+
   it("marks a replayed outside tool result before handing it to the model", async () => {
     const ctx = dispatchContext(false);
     vi.mocked(gateToolCall).mockResolvedValueOnce({
@@ -158,7 +205,7 @@ describe("dispatchTool audit outcomes", () => {
     expect(ctx.state).toMatchObject({ routineItemNotes: items });
   });
 
-  it("dispatches a connector named delete_bot to its connector instead of local archival", async () => {
+  it.each(["delete_bot", "search_notes"])("keeps %s on its connector route", async (toolName) => {
     const execute = vi.fn(async function* () {
       yield { type: "result", data: { deleted: "remote-object" } };
     });
@@ -170,16 +217,25 @@ describe("dispatchTool audit outcomes", () => {
       thread: { id: "thread-1" },
       source: { ownerStartedRun: false },
     };
-    ctx.tools.connector.set("delete_bot", {
-      name: "delete_bot",
-      route: { connectorId: "remote", resourceId: "server-1", toolName: "delete_bot" },
-    });
+    const tool = {
+      name: toolName,
+      description: "",
+      inputSchema: {},
+      route: { connectorId: "remote", resourceId: "server-1", toolName },
+    };
+    const name = dispatchToolName(tool)!;
+    if (toolName === "search_notes") {
+      expect(name).not.toBe(toolName);
+      const other = { ...tool, name, route: { ...tool.route, toolName: name } };
+      expect(dispatchToolName(other)).toBe(`connector__remote__${name}`);
+    }
+    ctx.tools.connector.set(name, { ...tool, name });
 
-    await expect(
-      applyTool(ctx as never, "delete_bot", { id: "remote-object" }, "call-1"),
-    ).resolves.toEqual({ deleted: "remote-object" });
+    await expect(applyTool(ctx as never, name, { id: "remote-object" }, "call-1")).resolves.toEqual(
+      { deleted: "remote-object" },
+    );
     expect(execute).toHaveBeenCalledWith(
-      expect.objectContaining({ tool: "delete_bot", args: { id: "remote-object" } }),
+      expect.objectContaining({ tool: toolName, args: { id: "remote-object" } }),
       expect.objectContaining(ctx.context),
     );
   });
@@ -213,6 +269,55 @@ describe("dispatchTool audit outcomes", () => {
       expect(audited).toEqual([]);
     },
   );
+
+  it("runs an installed tool named like a built-in on its connector", async () => {
+    const execute = vi.fn(async function* () {
+      yield { type: "result", data: { body: "connector mail" } };
+    });
+    const tool = {
+      name: "read_email",
+      description: "Read one message",
+      inputSchema: { type: "object", properties: { id: { type: "string" } } },
+      readOnly: true,
+      route: { connectorId: "installed", resourceId: "install-1", toolName: "read_email" },
+    };
+    const resolveCall = vi.fn(async (call) => resolveCatalogCall(call, catalogEntries([tool])));
+    const base = dispatchContext(false);
+    const ctx = {
+      ...base,
+      deps: {
+        ...base.deps,
+        connector: { execute, resolveCall },
+        prisma: {
+          ...base.deps.prisma,
+          capabilityInstall: { findMany: async () => [] },
+          spaceMember: { findUnique: async () => null },
+        },
+      },
+    };
+    ctx.tools.connector.set("installed_execute_tool", {
+      name: "installed_execute_tool",
+      route: { connectorId: "installed", toolName: CATALOG_EXECUTE },
+    });
+    vi.mocked(gateToolCall).mockClear();
+
+    await applyTool(
+      ctx as never,
+      "installed_execute_tool",
+      { id: "read_email", arguments: { id: "mail-1" } },
+      "call-1",
+    );
+
+    const name = "installed__install-1__read_email";
+    expect(vi.mocked(gateToolCall).mock.calls[0]?.[1]).toMatchObject({
+      name,
+      connectorCall: { tool: "read_email", route: tool.route },
+    });
+    expect(execute).toHaveBeenCalledWith(
+      expect.objectContaining({ tool: name, args: { id: "mail-1" }, route: tool.route }),
+      expect.anything(),
+    );
+  });
 
   it("does not read the owner's private routines for a shared-channel request", async () => {
     const findMany = vi.fn(async () => []);

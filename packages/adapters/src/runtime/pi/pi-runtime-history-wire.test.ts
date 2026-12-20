@@ -1,5 +1,5 @@
 import type { AgentRunRequest } from "@rakazo/adapter-kit";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { PiAgentRuntime } from "./pi-runtime.js";
 
 type WireMessage = { role: string; content: unknown };
@@ -65,7 +65,12 @@ async function wireBody(
   overrides: Partial<AgentRunRequest>,
 ) {
   let body:
-    | { messages: WireMessage[]; system?: unknown; tools?: Array<{ function: { name: string } }> }
+    | {
+        input?: unknown[];
+        messages: WireMessage[];
+        system?: unknown;
+        tools?: Array<{ function: { name: string } }>;
+      }
     | undefined;
   const runtime = new PiAgentRuntime({
     modelFetch: async (_input, init) => {
@@ -407,5 +412,120 @@ describe("history on the wire", () => {
     expect(results).toHaveLength(2);
     expect(results[0]).not.toContain("is not available to you now");
     expect(results[1]).toContain("[save_page is not available to you now.]");
+  });
+});
+
+const responsesReply = () =>
+  new Response(
+    sse([
+      [
+        "response.created",
+        { type: "response.created", response: { id: "resp_fixture", status: "in_progress" } },
+      ],
+      ["response.output_text.delta", { type: "response.output_text.delta", delta: "Ok." }],
+      [
+        "response.completed",
+        {
+          type: "response.completed",
+          response: {
+            id: "resp_fixture",
+            status: "completed",
+            output: [],
+            usage: { input_tokens: 1, output_tokens: 1, total_tokens: 2 },
+          },
+        },
+      ],
+    ]),
+    { headers: { "content-type": "text/event-stream" } },
+  );
+const astra = {
+  provider: "openai",
+  id: "gpt-6.3-astra",
+  apiKey: "fixture-key",
+  billing: "api_key",
+} as const;
+describe("current-turn media on the wire", () => {
+  it("attaches audio to the current prompt when history contains the same text", async () => {
+    const body = await wireBody(astra, responsesReply, {
+      allowSilentEmpty: true,
+      history: directChat,
+      prompt: "Thanks.",
+      loadTurnMedia: async () => [{ mimeType: "audio/wav", data: new Uint8Array([1]) }],
+    });
+    expect(JSON.stringify(body.input?.at(-1))).toContain("input_audio");
+    expect(JSON.stringify(body.input?.slice(0, -1))).not.toContain("input_audio");
+  });
+  it("keeps audio when retrying with a larger output budget", async () => {
+    let calls = 0;
+    const body = await wireBody(
+      { provider: "google", id: "gemini-4-hydrogen", apiKey: "fixture-key", billing: "api_key" },
+      () => {
+        const limited = ++calls === 1;
+        const parts = limited ? [{ text: "Thinking", thought: true }] : [{ text: "Ok." }];
+        return new Response(
+          `data: ${JSON.stringify({ candidates: [{ content: { role: "model", parts }, finishReason: limited ? "MAX_TOKENS" : "STOP" }] })}\n\n`,
+          { headers: { "content-type": "text/event-stream" } },
+        );
+      },
+      {
+        prompt: "Listen.",
+        loadTurnMedia: async () => [{ mimeType: "audio/wav", data: new Uint8Array([1]) }],
+      },
+    );
+    expect(calls).toBe(2);
+    expect(JSON.stringify(body)).toContain("AQ==");
+  });
+  it("keeps oversized inline media out of a constrained context", async () => {
+    const body = await wireBody(
+      { ...astra, contextWindow: 16000, maxTokens: 1024 },
+      responsesReply,
+      {
+        allowSilentEmpty: true,
+        prompt: "Listen.",
+        loadTurnMedia: async () => [
+          { mimeType: "audio/mpeg", data: new Uint8Array(3 * 1024 * 1024) },
+        ],
+      },
+    );
+    expect(JSON.stringify(body.input)).not.toContain("input_audio");
+  });
+  it("sends inline video and sound to Gemini without creating remote files", async () => {
+    const body = await wireBody(
+      { provider: "google", id: "gemini-4-hydrogen", apiKey: "fixture-key", billing: "api_key" },
+      () =>
+        new Response(
+          `data: ${JSON.stringify({ candidates: [{ content: { role: "model", parts: [{ text: "Ok." }] }, finishReason: "STOP" }] })}\n\n`,
+          { headers: { "content-type": "text/event-stream" } },
+        ),
+      {
+        prompt: "Compare.",
+        loadTurnMedia: async () => [
+          { mimeType: "video/mp4", data: new Uint8Array([4, 5, 6]) },
+          { mimeType: "audio/wav", data: new Uint8Array([7, 8, 9]) },
+        ],
+      },
+    );
+    expect(body).toMatchObject({
+      contents: [
+        {
+          role: "user",
+          parts: [
+            { text: "Compare." },
+            { inlineData: { mimeType: "video/mp4", data: "BAUG" } },
+            { inlineData: { mimeType: "audio/wav", data: "BwgJ" } },
+          ],
+        },
+      ],
+    });
+  });
+
+  it("does not read media for Chat Completions even if the model name matches", async () => {
+    const loadTurnMedia = vi.fn(async () => []);
+    await wireBody(
+      { ...compatible, id: "gpt-6.3-astra", billing: "custom_endpoint" },
+      completionsReply,
+      { loadTurnMedia },
+    );
+    expect(loadTurnMedia).not.toHaveBeenCalled();
   });
 });

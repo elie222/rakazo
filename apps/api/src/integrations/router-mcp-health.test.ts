@@ -74,6 +74,8 @@ describe("MCP server health", () => {
         if (key === "OR") return (value as Row[]).some(matches);
         if (key === "AND") return (value as Row[]).every(matches);
         const current = (server as Row)[key];
+        if (key === "healthMessage" && value && typeof value === "object" && "not" in value)
+          return current !== null && current !== value.not;
         if (key === "healthCheckedAt" && value && typeof value === "object" && "lte" in value) {
           return current instanceof Date && value.lte instanceof Date && current <= value.lte;
         }
@@ -110,6 +112,7 @@ describe("MCP server health", () => {
         findUnique: vi.fn(async () => ({ email: "owner@rakazo.test", emailVerified: true })),
         findUniqueOrThrow: vi.fn(async () => ({
           email: "owner@rakazo.test",
+          emailVerified: true,
           name: "Owner",
           secrets: [],
         })),
@@ -343,6 +346,38 @@ describe("MCP server health", () => {
       expect(tested.health.checkedAt).not.toBeNull();
     });
 
+    it.each([
+      { failureAt: 4, expected: "ok" },
+      { failureAt: 6, expected: "error" },
+    ])(
+      "orders a manual failure at $failureAt against discovery at 5",
+      async ({ failureAt, expected }) => {
+        const h = harness({
+          probe: async () => {
+            Object.assign(h.row() as Row, {
+              healthStatus: "ok",
+              healthToolCount: 3,
+              healthCheckedAt: new Date(5),
+            });
+            return { status: "error", message: "timeout", observedAt: new Date(failureAt) };
+          },
+        });
+        const tested = await h.client.mcp.servers.test({ id: "server-1" });
+        expect(tested.health.status).toBe(expected);
+        expect(h.row()?.healthStatus).toBe(expected);
+      },
+    );
+
+    it("preserves the previous observation when shutdown interrupts a manual probe", async () => {
+      const h = harness({
+        row: baseRow({ healthStatus: "ok", healthToolCount: 4 }),
+        probe: async () => ({ status: "unknown" }),
+      });
+      const tested = await h.client.mcp.servers.test({ id: "server-1" });
+      expect(tested.health).toMatchObject({ status: "ok", toolCount: 4 });
+      expect(h.updateMany).not.toHaveBeenCalled();
+    });
+
     it("refuses another user's server without probing it", async () => {
       const { clientFor, probe } = harness();
 
@@ -545,6 +580,20 @@ describe("MCP server health", () => {
 
       expect(probe).toHaveBeenCalledTimes(1);
       expect(row()?.healthStatus).toBe("ok");
+    });
+
+    it("returns a newer health observation when the installing write loses", async () => {
+      const { client, updateMany, row } = harness({ row: null });
+      updateMany.mockImplementationOnce(async () => {
+        Object.assign(row()!, {
+          healthStatus: "ok",
+          healthToolCount: 7,
+          healthCheckedAt: new Date(),
+        });
+        return { count: 0 };
+      });
+      const created = await client.mcp.servers.create(stdioInput);
+      expect(created.health).toMatchObject({ status: "ok", toolCount: 7 });
     });
 
     it("probes a new remote server without claiming it is installing", async () => {

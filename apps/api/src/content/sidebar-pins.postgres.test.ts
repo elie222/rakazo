@@ -10,7 +10,7 @@ import {
   runAsTenant,
 } from "@rakazo/db";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
-import { pinPage } from "./pages.js";
+import { getPageSummary, listChatPagePins, pinPage } from "./pages.js";
 import {
   listSidebarPins,
   pinSidebarPage,
@@ -91,7 +91,34 @@ describe.skipIf(!enabled)("sidebar pins (PostgreSQL)", () => {
     });
   }
 
-  it("pins, reorders, unpins, dual-writes Page.pinnedAt, and signals pins changes", async () => {
+  it("keeps a page in either destination when the other is toggled", async () => {
+    const actor = actorFor(owner, "owner@rakazo.test");
+    const page = await createPage(owner, "Roadmap");
+    const bot = await system.bot.create({
+      data: { spaceId: owner.spaceId, userId: owner.userId, name: "Planner", color: "blue" },
+    });
+    await system.page.update({ where: { id: page.id }, data: { botId: bot.id } });
+    await runAsTenant({ spaceId: owner.spaceId, userId: owner.userId }, async () => {
+      const chat = () => listChatPagePins(prisma, actor, { botId: bot.id });
+      await pinPage(prisma, actor, page.id, true, undefined, "chat");
+      expect(await chat()).toEqual([page]);
+      expect(await listChatPagePins(prisma, actor, { botId: "another" })).toEqual([]);
+      expect(await listSidebarPins(prisma, actor)).toEqual([]);
+      await pinPage(prisma, actor, page.id, true);
+      expect(await getPageSummary(prisma, actor, page.id)).toMatchObject({
+        pinned: true,
+        chatPinned: true,
+      });
+      await unpinSidebarPage(prisma, actor, page.id);
+      expect(await chat()).toEqual([page]);
+      await pinPage(prisma, actor, page.id, true);
+      await pinPage(prisma, actor, page.id, false, undefined, "chat");
+      expect(await chat()).toEqual([]);
+      expect(await listSidebarPins(prisma, actor)).toHaveLength(1);
+    });
+  });
+
+  it("pins, reorders, unpins, keeps the page summary in step, and signals pins changes", async () => {
     const actor = actorFor(owner, "owner@rakazo.test");
     const pageA = await createPage(owner, "Roadmap");
     const pageB = await createPage(owner, "Metrics");
@@ -108,13 +135,6 @@ describe.skipIf(!enabled)("sidebar pins (PostgreSQL)", () => {
       const listed = await listSidebarPins(prisma, actor);
       expect(listed.map((p) => p.page?.title)).toEqual(["Roadmap", "Metrics"]);
 
-      // Dual-write compatibility: Page.pinnedAt is set.
-      const dbPageA = await prisma.page.findUniqueOrThrow({
-        where: { id: pageA.id },
-        select: { pinnedAt: true },
-      });
-      expect(dbPageA.pinnedAt).not.toBeNull();
-
       // Reorder swaps Metrics before Roadmap.
       const reordered = await reorderSidebarPins(prisma, actor, [pinB.id, pinA.id], events);
       expect(reordered.map((p) => p.page?.title)).toEqual(["Metrics", "Roadmap"]);
@@ -124,18 +144,14 @@ describe.skipIf(!enabled)("sidebar pins (PostgreSQL)", () => {
         ClientError,
       );
 
-      // Unpin removes row and clears Page.pinnedAt.
+      // Unpin removes the row.
       await unpinSidebarPage(prisma, actor, pageA.id, events);
       const afterUnpin = await listSidebarPins(prisma, actor);
       expect(afterUnpin.map((p) => p.page?.title)).toEqual(["Metrics"]);
-      const dbPageAAfter = await prisma.page.findUniqueOrThrow({
-        where: { id: pageA.id },
-        select: { pinnedAt: true },
-      });
-      expect(dbPageAAfter.pinnedAt).toBeNull();
+      expect((await getPageSummary(prisma, actor, pageA.id)).pinned).toBe(false);
 
       // Legacy pinPage also syncs SidebarPin.
-      await pinPage(prisma, actor, pageA.id, true, events);
+      expect((await pinPage(prisma, actor, pageA.id, true, events)).pinned).toBe(true);
       const afterLegacyPin = await listSidebarPins(prisma, actor);
       expect(afterLegacyPin.map((p) => p.page?.title)).toEqual(["Metrics", "Roadmap"]);
     });

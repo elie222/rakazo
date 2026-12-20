@@ -5,6 +5,7 @@ export const VI_MESSAGES: Record<string, string> = {
   "Revoke Local Computer Access": "Thu hồi quyền truy cập máy tính cục bộ",
   "Change Rakazo Server…": "Đổi máy chủ Rakazo…",
   "Switch Server": "Chuyển máy chủ",
+  "Open Server in New Window": "Mở máy chủ trong cửa sổ mới",
   "Add Server…": "Thêm máy chủ…",
   "Hide {name}": "Ẩn {name}",
   "Hide Others": "Ẩn ứng dụng khác",
@@ -47,6 +48,7 @@ export const VI_MESSAGES: Record<string, string> = {
   "Checking for Updates…": "Đang kiểm tra cập nhật…",
   "Downloading Update…": "Đang tải bản cập nhật…",
   "Restart to Update…": "Khởi động lại để cập nhật…",
+  "Installing Update…": "Đang cài đặt bản cập nhật…",
   "Downloading Rakazo {version}…": "Đang tải Rakazo {version}…",
   "Rakazo {version} is ready to install.": "Rakazo {version} đã sẵn sàng để cài.",
   Restart: "Khởi động lại",
@@ -68,6 +70,30 @@ export const VI_MESSAGES: Record<string, string> = {
   "The update could not be completed. Try again later.":
     "Không hoàn tất được bản cập nhật. Thử lại sau.",
   "Could not reach the update server.": "Không kết nối được máy chủ cập nhật.",
+  "Let your voice provider read and control {app} while you talk?":
+    "Cho phép nhà cung cấp dịch vụ giọng nói đọc nội dung và điều khiển {app} trong khi bạn nói?",
+  "It will receive your audio and window text, and may see images of the whole app window.":
+    "Nhà cung cấp sẽ nhận âm thanh của bạn và văn bản trong cửa sổ, đồng thời có thể xem hình ảnh toàn bộ cửa sổ ứng dụng.",
+  "Allow your voice provider to read and control apps you switch to during this session, starting with {app}?":
+    "Cho phép nhà cung cấp giọng nói đọc và điều khiển các ứng dụng bạn chuyển đến trong phiên này, bắt đầu với {app}?",
+  "Live control": "Điều khiển trực tiếp",
+  "Click the app you want to control by voice.":
+    "Nhấp vào ứng dụng bạn muốn điều khiển bằng giọng nói.",
+  "your voice provider": "nhà cung cấp dịch vụ giọng nói của bạn",
+  "Allow {provider} to control apps when you start Live?":
+    "Cho phép {provider} điều khiển ứng dụng khi bạn bắt đầu Điều khiển trực tiếp?",
+  "{provider} receives your commands as text and can read and control apps, including seeing images of their windows. Audio stays on this Mac unless you turn off local transcription. You can forget this approval in Live control settings.":
+    "{provider} sẽ nhận lệnh của bạn dưới dạng văn bản, có thể đọc nội dung và điều khiển ứng dụng cũng như xem hình ảnh cửa sổ ứng dụng. Âm thanh sẽ không được gửi ra ngoài máy Mac này trừ khi bạn tắt tính năng chuyển giọng nói thành văn bản trên máy. Bạn có thể thu hồi quyền này trong phần cài đặt Điều khiển trực tiếp.",
+  "{provider} receives your audio and can read and control apps you ask Live to open, including seeing images of their windows. You can forget this approval in Live control settings.":
+    "{provider} sẽ nhận âm thanh của bạn, có thể đọc nội dung và điều khiển các ứng dụng bạn yêu cầu Điều khiển trực tiếp mở cũng như xem hình ảnh cửa sổ của các ứng dụng đó. Bạn có thể thu hồi quyền này trong phần cài đặt Điều khiển trực tiếp.",
+  "Live starts with {app} and can switch apps. {provider} receives your audio, window text and images of app windows. This applies to future Live sessions on this device. You can forget this approval in Live control settings.":
+    "Điều khiển trực tiếp bắt đầu từ {app} và có thể chuyển sang các ứng dụng khác. {provider} sẽ nhận âm thanh của bạn, văn bản trong cửa sổ và hình ảnh cửa sổ ứng dụng. Quyền này cũng áp dụng cho các phiên Điều khiển trực tiếp sau này trên thiết bị này. Bạn có thể thu hồi quyền này trong phần cài đặt Điều khiển trực tiếp.",
+  "Allow hands-free Live on this device":
+    "Cho phép Điều khiển trực tiếp rảnh tay trên thiết bị này",
+  "Hands-free Live can switch apps, click and fill empty fields without asking. Nearby voices or misleading screens could trigger actions.":
+    "Ở chế độ rảnh tay, Điều khiển trực tiếp có thể chuyển ứng dụng, nhấp và điền các trường trống mà không cần hỏi trước. Giọng nói gần đó hoặc nội dung gây hiểu lầm trên màn hình có thể kích hoạt thao tác.",
+  "Allow and start Live": "Cho phép và bắt đầu Điều khiển trực tiếp",
+  "Start live control": "Bắt đầu điều khiển trực tiếp",
   "Allow local computer access?": "Cho phép truy cập máy tính cục bộ?",
   "Allow bots to use this computer?": "Cho phép trợ lý dùng máy tính này?",
   "Let a bot browse through this computer?": "Cho phép bot duyệt web qua máy tính này?",
@@ -140,8 +166,6 @@ export const VI_MESSAGES: Record<string, string> = {
   "Could not reach that address.": "Không kết nối được địa chỉ đó.",
   "A connection attempt is already running.": "Đang có một lượt kết nối chạy.",
   "Could not open that server. {detail}": "Không mở được máy chủ đó. {detail}",
-  "Could not reconnect to the saved server. {detail}":
-    "Không kết nối lại được máy chủ đã lưu. {detail}",
   "The server page did not become ready.": "Trang của máy chủ chưa sẵn sàng.",
   "Page failed to load.": "Không tải được trang.",
   "Renderer stopped ({reason}).": "Trình hiển thị đã dừng ({reason}).",
@@ -184,6 +208,8 @@ export const VI_MESSAGES: Record<string, string> = {
     "Các dịch vụ Rakazo không khởi động. Xem kết quả bên dưới rồi thử lại.",
   "The stack started but the web app did not answer. Retry, and check the output below.":
     "Hệ thống đã khởi động nhưng ứng dụng web không phản hồi. Thử lại và xem kết quả bên dưới.",
+  "Check that the desktop stack’s .env file is readable and no larger than 4 MiB, then retry.":
+    "Kiểm tra xem có thể đọc tệp .env của máy chủ cục bộ trong ứng dụng máy tính và kích thước tệp không vượt quá 4 MiB, rồi thử lại.",
   "Could not prepare the local stack. Retry.": "Không chuẩn bị được máy chủ cục bộ. Thử lại.",
   "Could not stop the local stack. Check that Docker is running, then try again.":
     "Không dừng được máy chủ cục bộ. Kiểm tra Docker đang chạy rồi thử lại.",
@@ -253,4 +279,63 @@ export const VI_MESSAGES: Record<string, string> = {
   "Allow {name} to show notifications?": "Cho phép {name} hiện thông báo?",
   "{name} was removed.": "Đã gỡ {name}.",
   "Move to Trash": "Chuyển vào Thùng rác",
+  "Share calendar names?": "Chia sẻ tên lịch?",
+  "Share reminder list names?": "Chia sẻ tên danh sách lời nhắc?",
+  "Read calendar events?": "Đọc sự kiện lịch?",
+  "Add calendar event?": "Thêm sự kiện lịch?",
+  Add: "Thêm",
+  "All day": "Cả ngày",
+  "Repeats every {interval} day(s)": "Lặp lại mỗi {interval} ngày",
+  "Repeats every {interval} week(s)": "Lặp lại mỗi {interval} tuần",
+  "{count} occurrences": "{count} lần xuất hiện",
+  "Read reminders?": "Đọc lời nhắc?",
+  "Add reminder?": "Thêm lời nhắc?",
+  "Complete reminder?": "Hoàn tất lời nhắc?",
+  Complete: "Hoàn tất",
+  "Search notes?": "Tìm trong ghi chú?",
+  "Read note?": "Đọc ghi chú?",
+  "Add note?": "Thêm ghi chú?",
+  "Read your messages?": "Đọc tin nhắn của bạn?",
+  "All conversations": "Tất cả cuộc trò chuyện",
+  "Send this message?": "Gửi tin nhắn này?",
+  Send: "Gửi",
+  "Search contacts?": "Tìm trong danh bạ?",
+  "Search Mail?": "Tìm trong Mail?",
+  Inbox: "Hộp thư đến",
+  Sent: "Đã gửi",
+  "Read email?": "Đọc email?",
+  "To: {addresses}": "Đến: {addresses}",
+  "Cc: {addresses}": "Cc: {addresses}",
+  "Create email draft?": "Tạo bản nháp email?",
+  Create: "Tạo",
+  "Share your location?": "Chia sẻ vị trí của bạn?",
+  Share: "Chia sẻ",
+  "Can't read this part of the screen.": "Không thể đọc phần này của màn hình.",
+  "Click something to ask about it, or drag to select an area.":
+    "Nhấp vào một mục để hỏi về mục đó hoặc kéo để chọn một vùng.",
+  "Drag the app into the list and turn it on.": "Kéo ứng dụng vào danh sách rồi bật lên.",
+  "Return to Rakazo": "Quay lại Rakazo",
+  "Point and Ask works in other apps. Move Rakazo out of the way.":
+    "“Chỉ và hỏi” hoạt động trong các ứng dụng khác. Hãy di chuyển cửa sổ Rakazo sang một bên.",
+  "Can't tell which window is on top here.": "Không thể biết cửa sổ nào đang ở trên cùng tại đây.",
+  "Password fields can't be picked.": "Không thể chọn trường mật khẩu.",
+  "Picking isn't available on this desktop. Press Enter to ask without picking.":
+    "Không thể chọn trên màn hình nền này. Nhấn Enter để hỏi mà không chọn.",
+  "Point and Ask": "Chỉ và hỏi",
+  "Region of {app}": "Vùng của {app}",
+  Screen: "Màn hình",
+  "Screen region": "Vùng màn hình",
+  "This looks like a password or key, so it can't be picked.":
+    "Đây có vẻ là mật khẩu hoặc khóa nên không thể chọn.",
+  "This window is private, so it can't be picked.":
+    "Cửa sổ này ở chế độ riêng tư nên không thể chọn.",
+  "To pick a region, allow Rakazo in System Settings > Privacy & Security > Screen Recording.":
+    "Để chọn một vùng, hãy cho phép Rakazo trong Cài đặt hệ thống > Quyền riêng tư & Bảo mật > Ghi màn hình.",
+  "To pick, allow Rakazo in System Settings > Privacy & Security > Accessibility.":
+    "Để chọn, hãy cho phép Rakazo trong Cài đặt hệ thống > Quyền riêng tư & Bảo mật > Trợ năng.",
+  "Turn on accessibility support to pick.": "Bật hỗ trợ trợ năng để chọn.",
+  "Can’t reach Rakazo Cloud": "Không thể kết nối tới Rakazo Cloud",
+  "Can’t reach {host}": "Không thể kết nối tới {host}",
+  "Reconnecting…": "Đang kết nối lại…",
+  "Switch server": "Đổi máy chủ",
 };

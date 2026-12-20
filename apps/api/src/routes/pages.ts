@@ -16,15 +16,18 @@ import {
   savePageReaderState,
 } from "../content/page-collaboration.js";
 import { askPageRevision, getPageDraft, publishPageDraft } from "../content/page-revisions.js";
+import { pageRoutineRevision, pageRoutineTarget } from "../content/page-routine-action.js";
 import { followPageSource, pageSourceReader, storedPageBinding } from "../content/page-source.js";
 import {
   getPage,
+  listChatPagePins,
   listPages,
   pinPage,
   removePage,
   renamePage,
   setPageVisibility,
 } from "../content/pages.js";
+import { manualRoutineInstructions } from "../routines/routines.js";
 import type { RouterContext } from "./context.js";
 import { HEARTBEAT, withHeartbeats } from "./shared.js";
 
@@ -110,12 +113,35 @@ export function pagesRoutes(ctx: RouterContext) {
           context.signal ?? new AbortController().signal,
         ),
       ),
+      chatPins: authed.pages.chatPins.handler(({ context, input }) =>
+        listChatPagePins(deps.prisma, context.actor, input),
+      ),
       pin: authed.pages.pin.handler(({ context, input }) =>
-        pinPage(deps.prisma, context.actor, input.pageId, input.pinned, deps.events),
+        pinPage(
+          deps.prisma,
+          context.actor,
+          input.pageId,
+          input.pinned,
+          deps.events,
+          input.destination,
+        ),
       ),
       remove: authed.pages.remove.handler(({ context, input }) =>
         removePage(pageDeps(), context.actor, input.pageId),
       ),
+      routineAction: authed.pages.routineAction.handler(async ({ context, input }) => {
+        const target = await pageRoutineTarget(deps.prisma, ctx.repos, context.actor, input);
+        // The skills the prompt names are part of what the viewer confirms.
+        const skills = await ctx.agentSkills.listWithContent(context.actor);
+        const { routine, threadId } = target;
+        const { prompt } = await manualRoutineInstructions(
+          deps.prisma,
+          context.actor,
+          target,
+          skills,
+        );
+        return { name: routine.name, revision: pageRoutineRevision(routine, threadId, prompt) };
+      }),
       readSource: authed.pages.readSource.handler(({ context, input }) =>
         pageSourceReader(deps)(context.actor, input),
       ),

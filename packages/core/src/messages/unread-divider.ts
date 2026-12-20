@@ -1,15 +1,23 @@
 import type { MessageAuthor } from "@rakazo/contracts";
+import { peerReceiptMarksUnread } from "@rakazo/contracts";
 import { messageUnreadFor } from "./message-replies.js";
 
-type DividerCandidate = { id: string; role: string; seq?: number; author?: MessageAuthor };
+type DividerCandidate = {
+  id: string;
+  role: string;
+  seq?: number;
+  author?: MessageAuthor;
+  blocks?: unknown;
+};
 
 /**
  * The message the "New" divider sits above: the first message after the seq the user had read
  * up to when the chat opened that is new to them, a bot's or another member's. Their own
  * messages never start it, and it never sits above the start of the chat, where there is
  * nothing read to divide from. `olderCursor` is the seq the loaded page starts at, hidden
- * messages included (null once nothing older is left); while the first unread seq is older
- * than that, it waits. `messages` are in reading order.
+ * messages included (null once nothing older is left). A receipt saved unread lets the
+ * first loaded unread message start the divider even while earlier history is missing.
+ * `messages` are in reading order.
  */
 export function unreadDividerMessageId(
   messages: readonly DividerCandidate[],
@@ -18,11 +26,28 @@ export function unreadDividerMessageId(
   meId?: string,
 ): string | null {
   if (readUpToSeq === null) return null;
-  if (olderCursor !== null && olderCursor > readUpToSeq + 1) return null;
-  const index = messages.findIndex(
-    (message) =>
-      messageUnreadFor(message, meId) && message.seq !== undefined && message.seq > readUpToSeq,
-  );
+  const missingReadPosition = olderCursor !== null && olderCursor > readUpToSeq + 1;
+  if (
+    missingReadPosition &&
+    !messages.some(
+      (message) =>
+        message.seq !== undefined &&
+        message.seq > readUpToSeq &&
+        peerReceiptMarksUnread(message.blocks),
+    )
+  )
+    return null;
+  const index = messages.findIndex((message) => {
+    if (message.seq === undefined || message.seq <= readUpToSeq) return false;
+    if (
+      missingReadPosition &&
+      Array.isArray(message.blocks) &&
+      message.blocks.some((block) => block?.kind === "bot_message_sent")
+    ) {
+      return peerReceiptMarksUnread(message.blocks);
+    }
+    return messageUnreadFor(message, meId);
+  });
   if (index === -1 || (index === 0 && olderCursor === null)) return null;
   return messages[index]?.id ?? null;
 }

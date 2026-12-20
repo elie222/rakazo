@@ -74,6 +74,7 @@ vi.mock("react-native", async () => {
       );
     };
   return {
+    ActivityIndicator: () => createElement("span", { role: "progressbar" }),
     Alert: { alert: vi.fn() },
     I18nManager: { isRTL: false },
     Image: ({ source, onError }: { source: { uri: string }; onError?: () => void }) =>
@@ -196,6 +197,8 @@ vi.mock("../native/native-action-button", () => ({
 // Cards this file doesn't exercise; each has its own tests.
 vi.mock("./ask-block", () => ({ AskBlock: () => null }));
 vi.mock("../cards/AppConnectCard", () => ({ AppConnectCard: () => null }));
+vi.mock("expo-clipboard", () => ({ setStringAsync: vi.fn() }));
+vi.mock("../integrations/plugin-icon", () => ({ PluginIcon: () => null }));
 vi.mock("../cards/PhoneCallCard", () => ({ PhoneCallCard: () => null }));
 vi.mock("./routine-event-row", () => ({ RoutineEventRows: () => null }));
 vi.mock("../media/audio-attachment", () => ({ AudioAttachment: () => null }));
@@ -609,6 +612,36 @@ describe("thread cards", () => {
     expect(card.querySelector('[aria-label="0 reviews"]')).not.toBeNull();
   });
 
+  it("opens a hotel booking draft in the chat without following the link", () => {
+    i18n.load("en", {});
+    i18n.activate("en");
+    const offered = vi.fn();
+    const stop = subscribeComposerOffer("bot-1", offered);
+    renderBlocks([
+      {
+        kind: "products",
+        items: [
+          {
+            title: "Park Hotel",
+            isHotel: true,
+            href: "https://stay.example.test/park",
+            images: [],
+            variant: "May 12–15, two guests",
+          },
+        ],
+      },
+    ]);
+    const book = [...container.querySelectorAll("button")].find(
+      (button) => button.textContent === "Book",
+    );
+    act(() => book!.click());
+    stop();
+    expect(offered).toHaveBeenCalledExactlyOnceWith(
+      expect.stringContaining("May 12–15, two guests"),
+    );
+    expect(linkConfirm).not.toHaveBeenCalled();
+  });
+
   const soldOut: MessageBlock = {
     kind: "products",
     items: [
@@ -917,7 +950,7 @@ describe("thread cards", () => {
 
   it.each([false, true])(
     "keeps text passive when surface gestures are enabled: %s",
-    (doubleTapSurface) => {
+    (surfaceGestures) => {
       act(() =>
         root.render(
           <Bubble
@@ -927,12 +960,12 @@ describe("thread cards", () => {
             canAnswer={false}
             onAnswer={async () => undefined}
             actionProps={{}}
-            doubleTapSurface={doubleTapSurface}
+            surfaceGestures={surfaceGestures}
           />,
         ),
       );
       expect(container.textContent).toBe("Hello");
-      expect(container.querySelectorAll("button").length).toBe(doubleTapSurface ? 0 : 1);
+      expect(container.querySelectorAll("button").length).toBe(surfaceGestures ? 0 : 1);
     },
   );
 
@@ -975,6 +1008,16 @@ describe("thread cards", () => {
     expect(card?.textContent).toContain(longQuestion);
     expect(styleOf(card)).toMatchObject({ maxWidth: 576 });
     expect(styleOf(card).width).toBeUndefined();
+  });
+
+  it("only routes opted-in question details to Markdown", () => {
+    const detail = "The **total** is set.";
+    for (const detailMarkdown of [true, undefined] as const) {
+      renderAsk({ detail, detailFormat: "text", detailMarkdown }, true);
+      const lines = [...container.querySelectorAll("p")].map((line) => line.textContent);
+      expect(lines.includes(detail)).toBe(Boolean(detailMarkdown));
+      expect(container.textContent).toContain(detail);
+    }
   });
 
   it.each([

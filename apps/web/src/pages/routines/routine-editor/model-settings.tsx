@@ -1,10 +1,16 @@
 import { Trans, useLingui } from "@lingui/react/macro";
 import type { ModelCatalogEntry, ModelCredential } from "@rakazo/contracts";
-import { credentialForModel, modelDefaultThinkingLevel, modelThinkingLevels } from "@rakazo/core";
+import {
+  connectionForModelChoice,
+  modelDefaultThinkingLevel,
+  modelThinkingLevels,
+} from "@rakazo/core";
 import { thinkingLevelLabel } from "@rakazo/i18n/thinking-level";
 import {
   Button,
   Checkbox,
+  Field,
+  FieldLabel,
   OptionSelect,
   Popover,
   PopoverContent,
@@ -23,12 +29,14 @@ export function RoutineModelSettings({
   draft,
   onChange,
   fieldId,
+  messagingApp,
   computerOffered = false,
 }: {
   draft: RoutineDraftState;
   onChange: (next: RoutineDraftState) => void;
   fieldId: string;
   /** The viewer owns the routine and its bot and has a computer paired. */
+  messagingApp?: string;
   computerOffered?: boolean;
 }) {
   const { t } = useLingui();
@@ -49,11 +57,9 @@ export function RoutineModelSettings({
         (entry) => entry.provider === selectedModel.provider && entry.id === selectedModel.modelId,
       )
     : undefined;
-  const selectedCredential = credentialForModel(
-    credentials,
-    selectedModel?.provider,
-    selectedModel?.modelId,
-  );
+  const selectedCredential = selectedModel
+    ? connectionForModelChoice(credentials, selectedModel)
+    : undefined;
   const thinkingOptions = modelThinkingLevels(
     selectedCredential,
     selectedEntry,
@@ -86,12 +92,13 @@ export function RoutineModelSettings({
           />
         ) : null}
       </PopoverTrigger>
-      <PopoverContent align="end" className="w-96 max-w-[calc(100vw-2rem)] p-4">
-        <label htmlFor={`${fieldId}-model`} className="block text-body text-muted-foreground">
-          <Trans>Model</Trans>
+      <PopoverContent align="end" className="w-96 max-w-[calc(100vw-2rem)] space-y-5 p-4">
+        <Field>
+          <FieldLabel htmlFor={`${fieldId}-model`} className="font-normal text-muted-foreground">
+            <Trans>Model</Trans>
+          </FieldLabel>
           <OptionSelect
             id={`${fieldId}-model`}
-            className="mt-2"
             value={draft.modelKey}
             onValueChange={(modelKey) => onChange({ ...draft, modelKey, thinkingLevel: "" })}
             options={[
@@ -102,17 +109,18 @@ export function RoutineModelSettings({
               ...modelOptions.map((option) => ({ value: option.key, label: option.label })),
             ]}
           />
-        </label>
+        </Field>
 
         {thinkingOptions.length ? (
-          <label
-            htmlFor={`${fieldId}-thinking`}
-            className="mt-5 block text-body text-muted-foreground"
-          >
-            <Trans>Thinking</Trans>
+          <Field>
+            <FieldLabel
+              htmlFor={`${fieldId}-thinking`}
+              className="font-normal text-muted-foreground"
+            >
+              <Trans>Thinking</Trans>
+            </FieldLabel>
             <OptionSelect
               id={`${fieldId}-thinking`}
-              className="mt-2"
               value={draft.thinkingLevel}
               onValueChange={(thinkingLevel) => onChange({ ...draft, thinkingLevel })}
               options={[
@@ -123,14 +131,26 @@ export function RoutineModelSettings({
                 })),
               ]}
             />
-          </label>
+          </Field>
         ) : null}
 
+        {messagingApp ? (
+          <Field orientation="horizontal">
+            <Switch
+              id={`${fieldId}-messaging-app`}
+              checked={draft.sendToMessagingApp ?? true}
+              onCheckedChange={(sendToMessagingApp) => onChange({ ...draft, sendToMessagingApp })}
+            />
+            <FieldLabel
+              htmlFor={`${fieldId}-messaging-app`}
+              className="font-normal text-muted-foreground"
+            >
+              <Trans>Also send replies to {messagingApp}</Trans>
+            </FieldLabel>
+          </Field>
+        ) : null}
         {draft.watch ? null : (
-          <label
-            htmlFor={`${fieldId}-in-chat`}
-            className="mt-5 flex items-center gap-2.5 text-body text-muted-foreground"
-          >
+          <Field orientation="horizontal">
             <Switch
               id={`${fieldId}-in-chat`}
               checked={draft.inChat}
@@ -139,36 +159,45 @@ export function RoutineModelSettings({
                 onChange({ ...draft, inChat, useComputer: inChat ? false : draft.useComputer })
               }
             />
-            <Trans>Run in the chat</Trans>
-          </label>
+            <FieldLabel
+              htmlFor={`${fieldId}-in-chat`}
+              className="font-normal text-muted-foreground"
+            >
+              <Trans>Run in the chat</Trans>
+            </FieldLabel>
+          </Field>
         )}
 
         {!draft.useComputer ? (
-          <label
-            htmlFor={`${fieldId}-remember-items`}
-            className="mt-5 flex items-center gap-2.5 text-body text-muted-foreground"
-          >
+          <Field orientation="horizontal">
             <Checkbox
               id={`${fieldId}-remember-items`}
               checked={Boolean(draft.rememberItems)}
               onCheckedChange={(rememberItems) => onChange({ ...draft, rememberItems })}
             />
-            <Trans>Remember reported and skipped items</Trans>
-          </label>
+            <FieldLabel
+              htmlFor={`${fieldId}-remember-items`}
+              className="font-normal text-muted-foreground"
+            >
+              <Trans>Remember reported and skipped items</Trans>
+            </FieldLabel>
+          </Field>
         ) : null}
 
         {computerOffered && !draft.watch && !draft.inChat && !routineDraftEventTriggered(draft) ? (
-          <label
-            htmlFor={`${fieldId}-computer`}
-            className="mt-5 flex items-center gap-2.5 text-body text-muted-foreground"
-          >
+          <Field orientation="horizontal">
             <Switch
               id={`${fieldId}-computer`}
               checked={draft.useComputer}
               onCheckedChange={(useComputer) => onChange({ ...draft, useComputer })}
             />
-            <Trans>Use my computer</Trans>
-          </label>
+            <FieldLabel
+              htmlFor={`${fieldId}-computer`}
+              className="font-normal text-muted-foreground"
+            >
+              <Trans>Use my computer</Trans>
+            </FieldLabel>
+          </Field>
         ) : null}
       </PopoverContent>
     </Popover>

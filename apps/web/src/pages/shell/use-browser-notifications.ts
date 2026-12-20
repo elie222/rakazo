@@ -1,6 +1,7 @@
 import type { Bot, ChatAlert, ProductEvent } from "@rakazo/contracts";
-import { chatAlertNeedsAttention } from "@rakazo/contracts";
-import { chatSnoozed, followStream } from "@rakazo/core";
+import { botAvatarPhoto, chatAlertNeedsAttention } from "@rakazo/contracts";
+import { chatSnoozed, followStream, retry, signalSpaceAvailabilityChange } from "@rakazo/core";
+import { bestEffort } from "@rakazo/logging/best-effort";
 import type { RefObject } from "react";
 import { useCallback, useEffect, useRef } from "react";
 import { computerUpdates } from "../../lib/computers/computer-updates";
@@ -9,14 +10,38 @@ import {
   deliverBrowserNotification as deliverNativeBrowserNotification,
   shouldNotifyBrowser,
 } from "../../lib/platform/browser-notifications";
+import type { RakazoDesktop } from "../../lib/platform/desktop";
 import { desktopBridge } from "../../lib/platform/desktop";
-import { notificationIcon, prepareNotificationIcons } from "../../lib/platform/notification-icon";
+import { macAppsSignalled } from "../../lib/platform/desktop-mac-apps";
 import type { RpcClient } from "../../lib/query/rpc";
-import { isReadChangeKind, spaceChanged } from "../../lib/query/space-changes";
+import {
+  isReadChangeKind,
+  refreshOnboardingChecklist,
+  refreshSpaceMembers,
+  spaceChanged,
+} from "../../lib/query/space-changes";
 import {
   organizationsChanged,
   organizationUnreadMayHaveChanged,
 } from "../../lib/spaces/organizations";
+
+// The main process hands out a launch click once. A remount must join the pending read.
+type DesktopPush = NonNullable<RakazoDesktop["push"]>;
+const opening = new WeakMap<DesktopPush, ReturnType<DesktopPush["takeOpened"]>>();
+
+function takeOpened(push: DesktopPush) {
+  const pending = opening.get(push);
+  if (pending) return pending;
+  const read = push.takeOpened().finally(() => opening.delete(push));
+  opening.set(push, read);
+  return read;
+}
+
+type NotificationIcons = typeof import("../../lib/platform/notification-icon");
+
+function iconFor(bot: Bot, icons: NotificationIcons | undefined) {
+  return icons?.notificationIcon(bot) ?? botAvatarPhoto(bot.color);
+}
 
 type PendingBrowserNotification = {
   event: Pick<ProductEvent, "id" | "type" | "threadId" | "botId" | "payload">;
@@ -31,6 +56,7 @@ type ChatAlertOptions = {
   rpc: Pick<RpcClient, "notifications">;
   activeBotId: RefObject<string | undefined>;
   activeGroupId: RefObject<string | undefined>;
+  /** A desktop notification's chat can belong to another Space than the shell's. */
   openChat: (
     chat: Pick<ChatAlert, "botId" | "groupId"> &
       Partial<Pick<ChatAlert, "spaceId" | "externalConversationId">>,
@@ -107,7 +133,22 @@ export function useBrowserNotifications(
   meIdRef.current = meId;
   const soundEnabled = useRef(false);
   soundEnabled.current = notificationSounds === true;
-  useEffect(() => prepareNotificationIcons(bots), [bots]);
+  const icons = useRef<NotificationIcons | undefined>(undefined);
+  useEffect(() => {
+    if (icons.current) return icons.current.prepareNotificationIcons(bots);
+    if (!bots.length) return;
+    let cancelled = false;
+    void bestEffort("load notification icons", import("../../lib/platform/notification-icon")).then(
+      (module) => {
+        if (cancelled || !module) return;
+        icons.current = module;
+        module.prepareNotificationIcons(bots);
+      },
+    );
+    return () => {
+      cancelled = true;
+    };
+  }, [bots]);
   const openChatRef = useRef(openChat);
   openChatRef.current = openChat;
   const rosterRef = useRef(roster);
@@ -116,6 +157,7 @@ export function useBrowserNotifications(
   useEffect(() => {
     const show = (alert: ChatAlert) => {
       if (typeof Notification === "undefined" || Notification.permission !== "granted") return;
+      if (desktopBridge()?.pointAsk) return;
       // A team-chat conversation's thread is never the chat on screen.
       const isOpen =
         !alert.externalConversationId &&
@@ -139,7 +181,7 @@ export function useBrowserNotifications(
           : `${alert.threadId}:${isOpen && playSound && alert.kind === "help" ? "ask" : alert.kind}`;
       try {
         const bot = botsRef.current.find((candidate) => candidate.id === alert.botId);
-        const icon = bot ? notificationIcon(bot) : undefined;
+        const icon = bot ? iconFor(bot, icons.current) : undefined;
         const notification = new Notification(alert.title, {
           body: alert.body,
           ...(icon ? { icon } : {}),
@@ -152,18 +194,34 @@ export function useBrowserNotifications(
         // Some browsers only allow notifications from a service worker.
       }
     };
+    const desktop = desktopBridge();
     const stop = followStream(
-      (signal) => rpc.notifications.subscribe(undefined, { signal }),
+      (signal) =>
+        rpc.notifications.subscribe(
+          desktop?.push &&
+            !desktop.pointAsk &&
+            typeof Notification !== "undefined" &&
+            Notification.permission === "granted"
+            ? { desktopAlerts: true }
+            : undefined,
+          { signal },
+        ),
       (frame) => {
         if (frame.type === "roster") {
           rosterRef.current?.changed();
+          if (!frame.chatOnly) void refreshSpaceMembers();
           void spaceChanged("browserRouting");
+          void refreshOnboardingChecklist();
           void organizationUnreadMayHaveChanged();
         } else if (frame.type === "organizations") {
+          signalSpaceAvailabilityChange();
+          rosterRef.current?.changed();
           void organizationsChanged();
+          void refreshSpaceMembers();
           // A new role can change which shared skills and plugins the person manages.
           void spaceChanged("capabilities");
         } else if (frame.type === "computerUpdates") computerUpdates.signalled();
+        else if (frame.type === "nativeCalendar") macAppsSignalled();
         else if (isReadChangeKind(frame.type)) void spaceChanged(frame.type);
         else if (frame.alert) show(frame.alert);
       },
@@ -171,6 +229,34 @@ export function useBrowserNotifications(
     return () => {
       stop();
       for (const notification of shown.current) notification.close();
+    };
+  }, [rpc]);
+  // Notifications while the desktop app is closed: open the chat a click launched the app for,
+  // then register its token. A server that cannot send them answers NOT_FOUND.
+  useEffect(() => {
+    const push = desktopBridge()?.push;
+    if (!push) return;
+    const stopped = new AbortController();
+    // First and on its own: a slow token or server must not hold up the clicked chat.
+    void bestEffort(
+      "open the chat a desktop notification launched",
+      takeOpened(push).then((opened) => {
+        if (opened && !stopped.signal.aborted) openChatRef.current(opened);
+      }),
+    );
+    void (async () => {
+      const token = await bestEffort("read the desktop push token", push.token());
+      if (!token || stopped.signal.aborted) return;
+      await bestEffort(
+        "register desktop push",
+        retry(() => rpc.notifications.registerDesktopPush({ token }, { signal: stopped.signal }), {
+          attempts: 5,
+          signal: stopped.signal,
+        }),
+      );
+    })();
+    return () => {
+      stopped.abort();
     };
   }, [rpc]);
   const notifiedBrowserEvents = useRef(new Set<string>());
@@ -190,7 +276,8 @@ export function useBrowserNotifications(
       : botsRef.current.find((bot) => bot.id === pending.botId);
   const deliverBrowserNotification = useCallback((pending: PendingBrowserNotification): boolean => {
     const currentBot = botsRef.current.find((bot) => bot.id === pending.botId);
-    if (!currentBot || typeof Notification === "undefined") return true;
+    if (!currentBot || typeof Notification === "undefined" || desktopBridge()?.pointAsk)
+      return true;
     // A reply queued while permission was pending can be snoozed before it is shown.
     if (snoozedOrdinaryReply(pending.event, chatFor(pending))) return true;
     const result = deliverNativeBrowserNotification(
@@ -203,7 +290,7 @@ export function useBrowserNotifications(
         permission: Notification.permission,
         notifiedEventIds: notifiedBrowserEvents.current,
         show: (title, body, tag) => {
-          const icon = notificationIcon(currentBot);
+          const icon = iconFor(currentBot, icons.current);
           const notification = new Notification(title, {
             body,
             tag,

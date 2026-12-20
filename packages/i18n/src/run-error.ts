@@ -1,5 +1,25 @@
 import { i18n } from "@lingui/core";
+import { t } from "@lingui/core/macro";
 import type { RunErrorTranslator } from "@rakazo/core";
+
+export function modelRetryLabel(
+  activity: { modelRetry?: boolean; quotaRetryAt?: number } | undefined,
+) {
+  const retryAt = activity?.quotaRetryAt;
+  if (retryAt === undefined)
+    return activity?.modelRetry ? t`Retrying the model request…` : undefined;
+  const date = new Date(retryAt);
+  const today = new Date();
+  const sameDay =
+    date.getFullYear() === today.getFullYear() &&
+    date.getMonth() === today.getMonth() &&
+    date.getDate() === today.getDate();
+  const time = new Intl.DateTimeFormat(
+    i18n.locale || "en",
+    sameDay ? { timeStyle: "short" } : { dateStyle: "medium", timeStyle: "short" },
+  ).format(date);
+  return t`Usage limit reached. Retrying at ${time}. Switch models to continue now.`;
+}
 
 /** Static descriptors keep shared run-error messages in Lingui extraction. */
 export const translateRunError: RunErrorTranslator = (message, values) => {

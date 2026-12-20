@@ -23,15 +23,16 @@ import { EncryptedSecretStore } from "../secrets/secrets.js";
 import { CATALOG_EXECUTE, DIRECT_TOOL_LIMIT } from "../tools/lazy-tool-catalog.js";
 import { MCP_CLOSE_TIMEOUT_MS } from "./mcp-close.js";
 import { DEFAULT_MCP_STDIO_IDLE_MS, McpConnector } from "./mcp-connector.js";
-import type { McpOAuthBroker, OAuthMaterial } from "./mcp-oauth.js";
-import { McpOAuthBroker as RealMcpOAuthBroker, StoredMcpOAuthProvider } from "./mcp-oauth.js";
 import * as installer from "./mcp-package-installer.js";
 import type * as reconnectCard from "./mcp-reconnect-card.js";
 import { reportExpiredMcpSignIn } from "./mcp-reconnect-card.js";
 import { needsMcpOAuthClient } from "./mcp-server-health.js";
 import { allowlistDrift } from "./mcp-tool-permissions.js";
 import { McpSession } from "./mcp-transport.js";
+import type { McpOAuthBroker, OAuthMaterial } from "./oauth/mcp-oauth.js";
+import { McpOAuthBroker as RealMcpOAuthBroker, StoredMcpOAuthProvider } from "./oauth/mcp-oauth.js";
 import { MCP_TOOL_TIMEOUT_MS } from "./remote-mcp.js";
+import { McpSessions } from "./sessions/mcp-sessions.js";
 
 vi.mock("./mcp-reconnect-card.js", async (original) => ({
   ...(await original<typeof reconnectCard>()),
@@ -67,7 +68,7 @@ const ASSIGNMENT = {
   spaceId: "w1",
   userId: "u1",
   allowAllTools: true,
-  allowedTools: [],
+  allowedTools: [] as string[],
   server: SERVER,
 };
 
@@ -101,12 +102,12 @@ function mcpFetch(
       name: string;
       description?: string;
       inputSchema: Record<string, unknown>;
-      annotations?: { readOnlyHint?: boolean };
+      annotations?: { readOnlyHint?: boolean; destructiveHint?: boolean };
     }>;
     calls?: string[];
     toolResult?: (name: string | undefined, args: unknown) => unknown;
     /** Answer tool calls with a JSON-RPC error, as a server whose tool failed. */
-    rpcError?: boolean;
+    rpcError?: boolean | string;
     /** Hold tool calls until the request is aborted, as a slow tool. */
     holdCalls?: boolean;
     /** `tools/list` requests received. */
@@ -176,7 +177,10 @@ function mcpFetch(
         return Response.json({
           jsonrpc: "2.0",
           id: message.id,
-          error: { code: -32603, message: "upstream failed" },
+          error: {
+            code: -32603,
+            message: typeof state.rpcError === "string" ? state.rpcError : "upstream failed",
+          },
         });
       const reply = {
         jsonrpc: "2.0",
@@ -199,6 +203,57 @@ function mcpFetch(
 }
 
 describe("MCP connector session cache", () => {
+  it("reads an app's view again when a request-mode server forgot the session", async () => {
+    const state = { failNext: false, initializations: 0 };
+    const legacy = mcpFetch(state);
+    let reads = 0;
+    vi.stubGlobal("fetch", async (input: string | URL | Request, init?: RequestInit) => {
+      const message = init?.method === "POST" ? await new Response(init.body).json() : undefined;
+      const reply = (result: unknown) => Response.json({ jsonrpc: "2.0", id: message.id, result });
+      if (message?.method === "server/discover")
+        return reply({ supportedVersions: ["2026-07-28"] });
+      if (message?.method !== "resources/read") return legacy(input, init);
+      reads += 1;
+      if (reads === 1) return new Response("Session not found", { status: 404 });
+      return reply({
+        contents: [{ uri: "ui://demo/view", mimeType: "text/html;profile=mcp-app", text: "<p/>" }],
+      });
+    });
+    const prisma = {
+      spacePolicy: { findUnique: async () => null },
+      mcpServer: NO_SHARED_SERVERS,
+      botMcpServer: { findFirst: vi.fn(async () => ASSIGNMENT) },
+    };
+    const connector = new McpConnector(prisma as never, {} as never, { network: TEST_NETWORK });
+    try {
+      const events: unknown[] = [];
+      for await (const event of connector.execute(
+        {
+          tool: "mcp__demo__echo",
+          args: {},
+          withApp: true,
+          route: {
+            connectorId: "mcp",
+            resourceId: SERVER.id,
+            toolName: "echo",
+            appResourceUri: "ui://demo/view",
+          },
+        } as never,
+        {
+          spaceId: "w1",
+          userId: "u1",
+          botId: "bot-1",
+          signal: new AbortController().signal,
+        } as never,
+      ))
+        events.push(event);
+      expect(events).toMatchObject([{ type: "result" }, { type: "app" }]);
+      expect(state.initializations).toBe(2);
+    } finally {
+      await connector.close();
+    }
+  });
+
   it.each([
     "revision",
     "discovery failure",
@@ -266,6 +321,7 @@ describe("MCP connector session cache", () => {
   });
 
   it.each([
+    { repeated: false, rejectSetup: false, lostSessions: 0, replaceDuringRead: true },
     { repeated: false, rejectSetup: false, lostSessions: 0 },
     { repeated: true, rejectSetup: false, lostSessions: 0 },
     { repeated: false, rejectSetup: true, lostSessions: 0 },
@@ -274,8 +330,8 @@ describe("MCP connector session cache", () => {
     { repeated: false, rejectSetup: true, lostSessions: 1 },
     { repeated: false, rejectSetup: false, lostSessions: 2 },
   ])(
-    "retries a credential change during connection (repeated: $repeated, rejected: $rejectSetup, lost sessions: $lostSessions)",
-    async ({ repeated, rejectSetup, lostSessions }) => {
+    "retries a credential change during connection (repeated: $repeated, rejected: $rejectSetup, lost sessions: $lostSessions, replacement: $replaceDuringRead)",
+    async ({ repeated, rejectSetup, lostSessions, replaceDuringRead }) => {
       const state = {
         failNext: false,
         initializations: 0,
@@ -296,9 +352,11 @@ describe("MCP connector session cache", () => {
         return result;
       });
       const assignment = { ...ASSIGNMENT, server: { ...SERVER, secretId: "secret-1" } };
+      const pointer = vi.fn(async () => ({ secretId: "secret-1" }));
+      const updateMany = vi.fn(async () => ({ count: 1 }));
       const connector = new McpConnector(
         {
-          mcpServer: { ...NO_SHARED_SERVERS, findFirst: async () => ({ secretId: "secret-1" }) },
+          mcpServer: { ...NO_SHARED_SERVERS, findFirst: pointer, updateMany },
           spacePolicy: { findUnique: async () => null },
           botMcpServer: { findMany: async () => [assignment], findFirst: async () => assignment },
           secret: { findFirst: async () => ({ id: "secret-1", ciphertext: "secret-ref" }) },
@@ -323,6 +381,33 @@ describe("MCP connector session cache", () => {
       const close = vi.spyOn(McpSession.prototype, "close");
       const error = vi.spyOn(getLogger(), "error");
       try {
+        if (replaceDuringRead) {
+          // While the first discovery checks its retry, another caller replaces that session.
+          pointer
+            .mockResolvedValueOnce({ secretId: "secret-1" })
+            .mockImplementationOnce(async () => {
+              changed("secret-ref");
+              await connector.discoverTools(context);
+              return { secretId: "secret-1" };
+            });
+          const list = vi.spyOn(McpSession.prototype, "listTools");
+          try {
+            expect(await connector.discoverTools(context)).toEqual(unavailableOnly());
+            expect(list).toHaveBeenCalledTimes(1);
+            await flush();
+            expect(updateMany).toHaveBeenCalledTimes(1);
+            expect(updateMany).toHaveBeenCalledWith(
+              expect.objectContaining({ data: expect.objectContaining({ healthStatus: "ok" }) }),
+            );
+            expect(await connector.discoverTools(context)).toMatchObject([
+              { name: "mcp__demo__echo" },
+            ]);
+            expect(state.initializations).toBe(3);
+          } finally {
+            list.mockRestore();
+          }
+          return;
+        }
         const tools = await connector.discoverTools(context);
         expect(error).not.toHaveBeenCalledWith(
           "mcp.discovery.failed",
@@ -333,6 +418,10 @@ describe("MCP connector session cache", () => {
         expect(state.calls).toEqual([]);
         if (repeated || lostSessions > 1) {
           expect(tools).toEqual(unavailableOnly());
+          await flush();
+          expect(updateMany).toHaveBeenCalledWith(
+            expect.objectContaining({ data: expect.objectContaining({ healthStatus: "error" }) }),
+          );
           expect(close).toHaveBeenCalledTimes(state.initializations);
         } else {
           expect(close).toHaveBeenCalledTimes(state.initializations - 1);
@@ -408,6 +497,7 @@ describe("MCP connector session cache", () => {
         return result;
       });
       const assignment = { ...ASSIGNMENT, server: { ...SERVER, secretId: "secret-old" } };
+      const load = vi.fn(async (ref: string) => JSON.stringify(materials[ref]));
       const oauth = {
         providerFor: vi.fn(
           async (
@@ -447,7 +537,7 @@ describe("MCP connector session cache", () => {
           },
         } as never,
         {
-          load: async (ref: string) => JSON.stringify(materials[ref]),
+          load,
           onChange: (listener: typeof changed) => {
             changed = listener;
             return () => {};
@@ -476,6 +566,20 @@ describe("MCP connector session cache", () => {
           expect(state.initializations).toBe(1);
           expect(close).not.toHaveBeenCalled();
           expect(state.headers.at(-1)?.authorization).toBe("Bearer fresh-token");
+
+          // A later refresh finishes while a new discovery is reading the previous credential.
+          assignment.server.secretId = currentSecretId;
+          const persisted = oauth.providerFor.mock.calls[0]![3]!;
+          load.mockImplementationOnce(async (ref) => {
+            currentSecretId = "secret-final";
+            persisted({ id: currentSecretId, ref: "ref-final", material: materials["ref-final"]! });
+            return JSON.stringify(materials[ref]);
+          });
+          await expect(connector.discoverTools(context)).resolves.toMatchObject([
+            { name: "mcp__demo__echo" },
+          ]);
+          expect(load.mock.calls.at(-1)?.[0]).toBe("ref-final");
+          expect(state.initializations).toBe(1);
         }
       } finally {
         await connector.close();
@@ -527,12 +631,36 @@ describe("MCP connector session cache", () => {
       await connector.discoverTools(context);
       expect(state.initializations).toBe(1);
       expect(changed).not.toHaveBeenCalled();
+      // A successful secret read must not let a cancelled caller use the cached tool list.
+      const cancelled = new AbortController();
+      const originalLoad = store.load.bind(store);
+      vi.spyOn(store, "load").mockImplementationOnce(async (...args) => {
+        const value = await originalLoad(...args);
+        cancelled.abort();
+        return value;
+      });
+      expect(await connector.discoverTools({ ...context, signal: cancelled.signal })).toEqual(
+        unavailableOnly(),
+      );
+      expect(await connector.discoverTools(context)).toMatchObject([{ name: "mcp__demo__echo" }]);
+      expect(state.initializations).toBe(1);
+      // A slower check of the old session must not evict the replacement.
+      const entered = deferred();
+      const late = deferred<string>();
+      vi.spyOn(store, "load").mockImplementationOnce(() => {
+        entered.resolve();
+        return late.promise;
+      });
+      const stale = connector.discoverTools(context);
+      await entered.promise;
       fake.values.set(
         record.ref.split(":").at(-1)!,
         JSON.stringify({ headers: { Authorization: "Bearer rotated" } }),
       );
       await vi.advanceTimersByTimeAsync(100);
       await connector.discoverTools(context);
+      late.resolve(JSON.stringify({ headers: { Authorization: "Bearer rotated" } }));
+      await stale;
       expect(changed).toHaveBeenCalledExactlyOnceWith(record.ref);
       expect(state.initializations).toBe(2);
       expect(state.headers.some((headers) => headers.authorization === "Bearer rotated")).toBe(
@@ -596,11 +724,12 @@ describe("MCP connector session cache", () => {
       expect(state.headers.some((headers) => headers.authorization === "Bearer rotated")).toBe(
         true,
       );
+      const close = vi.spyOn(McpSession.prototype, "close");
       fake.values.delete(record.ref.split(":").at(-1)!);
       await vi.advanceTimersByTimeAsync(100);
       // Discovery suppresses per-server errors; no tools from the deleted credential survive.
       await expect(connector.discoverTools(context)).resolves.toEqual(unavailableOnly());
-      expect((connector as unknown as { sessions: Map<string, unknown> }).sessions.size).toBe(0);
+      expect(close).toHaveBeenCalledTimes(1);
     } finally {
       await connector.close();
       await store.close();
@@ -657,7 +786,7 @@ describe("MCP connector session cache", () => {
     }
   });
 
-  it("keeps a live session working during a secret-store outage after TTL", async () => {
+  it("blocks expired credentials during a secret-store outage and recovers after rotation", async () => {
     vi.useFakeTimers();
     const sink = createTestSink();
     const previousLogger = getLogger();
@@ -687,7 +816,7 @@ describe("MCP connector session cache", () => {
       },
       secret: { findFirst: vi.fn(async () => ({ id: record.id, ciphertext: record.ref })) },
     };
-    // Health writes succeed, so the only log lines are the ones this test is about.
+    // Health writes succeed, so they don't add unrelated failure logs.
     Object.assign(prisma, {
       mcpServer: { ...NO_SHARED_SERVERS, updateMany: vi.fn(async () => ({ count: 1 })) },
     });
@@ -695,32 +824,28 @@ describe("MCP connector session cache", () => {
     vi.stubGlobal("fetch", mcpFetch(state));
     const connector = new McpConnector(prisma as never, store, { network: TEST_NETWORK });
     try {
-      await connector.discoverTools(context);
+      const tools = await connector.discoverTools(context);
       expect(state.initializations).toBe(1);
       const reads = fake.fetcher.mock.calls.length;
       fake.offline = true;
       await vi.advanceTimersByTimeAsync(100);
-      const tools = await connector.discoverTools(context);
-      expect(tools).toHaveLength(1);
-      expect(fake.fetcher.mock.calls.length).toBeGreaterThan(reads);
-      expect(state.initializations).toBe(1);
-      expect(state.headers.at(-1)?.authorization).toBe("Bearer initial");
       const events = [];
       for (const tool of tools) {
         const call = { tool: tool.name, args: {}, executionId: "test", route: tool.route };
         for await (const event of connector.execute(call, context)) events.push(event);
       }
-      expect(events).toMatchObject([{ type: "result" }]);
+      expect(events).toMatchObject([{ type: "error" }]);
+      expect(await connector.discoverTools(context)).toEqual(unavailableOnly());
+      expect(fake.fetcher.mock.calls.length).toBeGreaterThan(reads);
       expect(state.initializations).toBe(1);
-      expect(sink.events).toHaveLength(2);
-      const log = JSON.stringify(sink.events);
-      expect(log).toContain("MCP secret revalidation failed");
+      const log = JSON.stringify([sink.events, events]);
       expect(log).not.toContain("private response value");
       expect(log).not.toContain(record.ref);
       expect(log).not.toContain(record.id);
       expect(log).not.toContain("Bearer initial");
       // Recovery still revalidates and observes a rotation without a manual read.
       fake.offline = false;
+      await vi.advanceTimersByTimeAsync(31_000);
       fake.values.set(
         record.ref.split(":").at(-1)!,
         JSON.stringify({ headers: { Authorization: "Bearer rotated" } }),
@@ -858,6 +983,36 @@ describe("MCP connector session cache", () => {
     expect(tools.every((tool) => !tool.name.startsWith("mcp_"))).toBe(true);
     expect(JSON.stringify(tools)).not.toContain("schema-marker");
     await connector.close();
+  });
+
+  it("keeps a same-slug shared server discoverable only for pinned watches", async () => {
+    const connector = new McpConnector(
+      {
+        mcpServer: { findMany: async () => [{ ...SERVER, id: "shared", organizationId: "org" }] },
+        spacePolicy: { findUnique: async () => null },
+        botMcpServer: { findMany: async () => [ASSIGNMENT] },
+      } as never,
+      {} as never,
+      { network: { ...TEST_NETWORK, fetch: mcpFetch({ failNext: false, initializations: 0 }) } },
+    );
+    const context = {
+      operationId: "watch",
+      traceId: "test",
+      spaceId: "w1",
+      userId: "u1",
+      botId: "bot-1",
+      signal: new AbortController().signal,
+    };
+    try {
+      const ids = async (pinnedWatch: boolean) =>
+        (await connector.discoverTools({ ...context, pinnedWatch })).map(
+          (tool) => tool.route?.resourceId,
+        );
+      expect(await ids(false)).toEqual([SERVER.id]);
+      expect(await ids(true)).toEqual([SERVER.id, "shared"]);
+    } finally {
+      await connector.close();
+    }
   });
 
   it("uses distinct catalog groups for assigned servers with colliding names", async () => {
@@ -1363,10 +1518,10 @@ describe("MCP connector session cache", () => {
             where,
             data,
           }: {
-            where: { revision?: number };
+            where: { AND: [{ revision?: number }] };
             data: { healthStatus: string };
           }) => {
-            if (where.revision !== undefined && where.revision !== row.revision)
+            if (where.AND[0].revision !== undefined && where.AND[0].revision !== row.revision)
               return { count: 0 };
             row.healthStatus = data.healthStatus;
             return { count: 1 };
@@ -1399,6 +1554,98 @@ describe("MCP connector session cache", () => {
       },
     );
 
+    it.each(["before", "during"])(
+      "clears the saved install if its rewrite fails %s cleanup",
+      async (when) => {
+        const saved = { ...SERVER, revision: 1, healthCheckedAt: new Date(100) };
+        let status = "installing";
+        const release = deferred();
+        const updateMany = vi
+          .fn()
+          .mockImplementationOnce(async () => {
+            await release.promise;
+            throw new Error("write failed");
+          })
+          .mockImplementation(({ where, data }) => {
+            if (where.healthStatus !== status || Number(where.healthCheckedAt) !== 100)
+              return { count: 0 };
+            status = data.healthStatus;
+            return { count: 1 };
+          });
+        const sessions = new McpSessions({ mcpServer: { updateMany } } as never, {} as never);
+        const writing = sessions.recordHealth(
+          saved.id,
+          { status: "installing", observedAt: new Date(200) },
+          { revision: 1 },
+        );
+        if (when === "before") {
+          release.resolve();
+          await writing;
+        }
+        const cleanup = sessions.clearInstallation(saved as never);
+        release.resolve();
+        await Promise.all([writing, cleanup]);
+        await sessions.close();
+        expect(status).toBe("unknown");
+      },
+    );
+
+    it("publishes the last overlapping success after another worker reports a failure", async () => {
+      const release = deferred();
+      const row = { healthStatus: "unknown", healthCheckedAt: new Date(0) };
+      const updateMany = vi.fn(async ({ data }: { data: typeof row }) => {
+        if (data.healthCheckedAt < row.healthCheckedAt) return { count: 0 };
+        Object.assign(row, data);
+        await release.promise;
+        return { count: 1 };
+      });
+      const sessions = new McpSessions({ mcpServer: { updateMany } } as never, {} as never);
+      const report = (at: number) =>
+        sessions.recordHealth(
+          SERVER.id,
+          { status: "ok", toolCount: 2, observedAt: new Date(at) },
+          { revision: 1 },
+        );
+      const first = report(100);
+      // A worker updates the row after the first commit but before its acknowledgement.
+      Object.assign(row, { healthStatus: "error", healthCheckedAt: new Date(150) });
+      const second = report(200);
+      const third = report(300);
+      release.resolve();
+      await Promise.all([first, second, third]);
+      await report(400);
+      expect(row).toMatchObject({ healthStatus: "ok", healthCheckedAt: new Date(300) });
+      expect(updateMany).toHaveBeenCalledTimes(2);
+      await sessions.close();
+    });
+
+    it("retries an identical fresh result if a newer manual check rejected the first write", async () => {
+      const release = deferred();
+      const updateMany = vi
+        .fn()
+        .mockResolvedValue({ count: 1 })
+        .mockImplementationOnce(async () => {
+          await release.promise;
+          return { count: 0 };
+        });
+      const sessions = new McpSessions({ mcpServer: { updateMany } } as never, {} as never);
+      const report = (at: number) =>
+        sessions.recordHealth(
+          SERVER.id,
+          { status: "ok", toolCount: 2, observedAt: new Date(at) },
+          { revision: 1 },
+        );
+      const first = report(100);
+      const next = report(200);
+      release.resolve();
+      await Promise.all([first, next]);
+      await report(300);
+      expect(updateMany.mock.calls.map(([query]) => query.data.healthCheckedAt.getTime())).toEqual([
+        100, 200,
+      ]);
+      await sessions.close();
+    });
+
     it("writes an identical observation again once the revision changes", async () => {
       vi.stubGlobal("fetch", mcpFetch({ failNext: false, initializations: 0 }, SERVER.endpoint));
       const server = { ...SERVER };
@@ -1412,7 +1659,7 @@ describe("MCP connector session cache", () => {
         {} as never,
         { network: TEST_NETWORK },
       );
-      const revisions = () => writes.mock.calls.map(([call]) => call.where.revision);
+      const revisions = () => writes.mock.calls.map(([call]) => call.where.AND[0].revision);
       try {
         await connector.discoverTools(context);
         await connector.discoverTools(context);
@@ -1445,9 +1692,21 @@ describe("MCP connector session cache", () => {
       );
       try {
         // Signing in bumps the revision, so a check of revision 1 must not land on revision 2.
-        await connector.probe({ ...SERVER, revision: 1 } as never, { spaceId: "w1", userId: "u1" });
+        const result = await connector.probe({ ...SERVER, revision: 1 } as never, {
+          spaceId: "w1",
+          userId: "u1",
+        });
         expect(writes).toHaveBeenCalledWith(
-          expect.objectContaining({ where: { id: SERVER.id, revision: 1 } }),
+          expect.objectContaining({
+            where: {
+              AND: [
+                { id: SERVER.id, revision: 1 },
+                {
+                  OR: [{ healthCheckedAt: null }, { healthCheckedAt: { lte: result.observedAt } }],
+                },
+              ],
+            },
+          }),
         );
       } finally {
         vi.restoreAllMocks();
@@ -1567,6 +1826,115 @@ describe("MCP connector session cache", () => {
         ]);
       } finally {
         settle.resolve();
+        vi.restoreAllMocks();
+        await connector.close();
+      }
+    });
+
+    it("clears an interrupted save's installing marker before shutdown finishes", async () => {
+      const install = vi
+        .spyOn(installer, "ensureMcpPackage")
+        .mockRejectedValue(new Error("unexpected install"));
+      const entered = deferred();
+      const release = deferred();
+      const writing = deferred();
+      const finishWrite = deferred();
+      const updateMany = vi.fn(async () => {
+        writing.resolve();
+        await finishWrite.promise;
+        return { count: 1 };
+      });
+      const connector = new McpConnector(
+        {
+          mcpServer: { updateMany },
+          secret: { findFirst: async () => ({ id: "credential", ciphertext: "ref" }) },
+        } as never,
+        {
+          load: async () => {
+            entered.resolve();
+            await release.promise;
+            return "{}";
+          },
+        } as never,
+        { stdioEnabled: true, allowedCommands: ["npx"] },
+      );
+      const server = {
+        ...SERVER,
+        transport: "stdio",
+        command: "npx",
+        args: ["-y", "@demo/mcp@1.0.0"],
+        endpoint: null,
+        secretId: "credential",
+      };
+      const pending = connector.probe(server as never, { spaceId: "w1", userId: "u1" });
+      await entered.promise;
+      const closed = vi.fn();
+      const closing = connector.close().then(closed);
+      release.resolve();
+      await writing.promise;
+      await flush();
+      expect(closed).not.toHaveBeenCalled();
+      finishWrite.resolve();
+      await closing;
+      expect(install).not.toHaveBeenCalled();
+      install.mockRestore();
+      expect(await pending).toEqual({ status: "unknown" });
+      expect(updateMany).toHaveBeenCalledWith({
+        where: {
+          id: server.id,
+          revision: server.revision,
+          healthStatus: "installing",
+          healthCheckedAt: null,
+        },
+        data: expect.objectContaining({ healthStatus: "unknown" }),
+      });
+    });
+
+    it("leaves another worker's recovery intact when a detached install settles", async () => {
+      const entered = deferred();
+      let settle: (() => unknown) | undefined;
+      vi.spyOn(installer, "ensureMcpPackage").mockImplementationOnce(async (_spec, options) => {
+        options?.onInstall?.();
+        settle = options?.onSettled;
+        entered.resolve();
+        await new Promise<void>((resolve) =>
+          options?.signal?.addEventListener("abort", () => resolve(), { once: true }),
+        );
+        throw new Error("interrupted");
+      });
+      let status = "unknown";
+      const updateMany = async ({
+        where,
+        data,
+      }: {
+        where: { healthStatus?: string };
+        data: { healthStatus: string };
+      }) => {
+        if (!where.healthStatus || where.healthStatus === status) status = data.healthStatus;
+      };
+      const connector = new McpConnector(
+        { mcpServer: { ...NO_SHARED_SERVERS, updateMany } } as never,
+        {} as never,
+        { network: TEST_NETWORK, stdioEnabled: true, allowedCommands: ["npx"] },
+      );
+      try {
+        const server = {
+          ...SERVER,
+          transport: "stdio",
+          endpoint: null,
+          command: "npx",
+          args: ["-y", "@demo/mcp@1.0.0"],
+          revision: 1,
+        };
+        const pending = connector.probe(server as never, { spaceId: "w1", userId: "u1" });
+        await entered.promise;
+        const closing = connector.close();
+        await Promise.all([pending, closing]);
+        expect(status).toBe("unknown");
+        status = "ok";
+        await settle?.();
+        expect(status).toBe("ok");
+      } finally {
         vi.restoreAllMocks();
         await connector.close();
       }
@@ -1986,7 +2354,12 @@ describe("MCP connector session cache", () => {
           findMany: vi.fn().mockResolvedValue([ASSIGNMENT]),
           findFirst: vi.fn().mockResolvedValue(ASSIGNMENT),
         },
-        space: { findFirst: vi.fn().mockResolvedValue(null) },
+        space: {
+          findFirst: vi.fn().mockResolvedValue(null),
+          findUniqueOrThrow: async () => ({
+            organization: { allowPersonalMcp: true, allowCustomApis: true },
+          }),
+        },
         connection: { findMany: vi.fn().mockResolvedValue([]) },
         spaceSettingOverride: { findUnique: vi.fn().mockResolvedValue(null) },
         actionApprovalRule: { findMany: vi.fn().mockResolvedValue([]) },
@@ -2388,9 +2761,10 @@ describe("MCP connector session cache", () => {
         },
         async () => undefined,
       );
+      const updateMany = vi.fn().mockResolvedValue({ count: 1 });
       const connector = new McpConnector(
         {
-          mcpServer: { ...NO_SHARED_SERVERS, updateMany: vi.fn().mockResolvedValue({ count: 1 }) },
+          mcpServer: { ...NO_SHARED_SERVERS, updateMany },
           spacePolicy: { findUnique: async () => null },
           botMcpServer: {
             findMany: vi.fn().mockResolvedValue([ASSIGNMENT]),
@@ -2417,6 +2791,7 @@ describe("MCP connector session cache", () => {
           context,
         ))
           events.push(event);
+        expect(updateMany.mock.calls.at(-1)?.[0].data.healthStatus).toBe("error");
         expect(bearers).toEqual(["Bearer fake-access"]);
         expect(events).toEqual([
           {
@@ -2583,7 +2958,6 @@ describe("MCP connector session cache", () => {
         expect.objectContaining({ events: expect.anything() }),
         expect.objectContaining({ runId: "run-1", botId: "bot-1" }),
         SERVER,
-        expect.anything(),
       );
     });
 
@@ -2948,9 +3322,13 @@ describe("MCP connector session cache", () => {
     await connector.close();
   });
 
-  it.each(["the server's own error", "a cancelled run"] as const)(
-    "keeps a healthy session after a call fails with %s",
-    async (scenario) => {
+  it.each([
+    ["the server's own error", 1],
+    ["a cancelled run", 1],
+    ["a cancelled run and a disconnect", 2],
+  ] as const)(
+    "reuses only a healthy session after a call fails with %s",
+    async (scenario, initializations) => {
       const state = {
         failNext: false,
         initializations: 0,
@@ -2982,15 +3360,20 @@ describe("MCP connector session cache", () => {
       expect(state.initializations).toBe(1);
 
       const run = new AbortController();
-      if (scenario === "a cancelled run") state.holdCalls = true;
+      const callTool = vi.spyOn(McpSession.prototype, "callTool");
+      if (scenario !== "the server's own error") state.holdCalls = true;
       else state.rpcError = true;
       const failed: unknown[] = [];
       const failing = (async () => {
         for await (const event of connector.execute(call, contextWith(run.signal)))
           failed.push(event);
       })();
-      if (scenario === "a cancelled run") {
+      if (state.holdCalls) {
         await vi.waitFor(() => expect(state.calls).toEqual(["echo"]));
+        if (scenario === "a cancelled run and a disconnect") {
+          const session = callTool.mock.contexts[0] as McpSession;
+          await session.client.close();
+        }
         run.abort(new Error("Run cancelled"));
       }
       await failing;
@@ -3002,7 +3385,7 @@ describe("MCP connector session cache", () => {
       for await (const event of connector.execute(call, contextWith(new AbortController().signal)))
         events.push(event);
       expect(events).toMatchObject([{ type: "result" }]);
-      expect(state.initializations).toBe(1);
+      expect(state.initializations).toBe(initializations);
 
       await connector.close();
     },
@@ -3340,7 +3723,7 @@ describe("MCP connector session cache", () => {
         },
         secret: { findFirst: vi.fn().mockResolvedValue(null) },
       };
-      const connector = new McpConnector(prisma as never, { load } as never, { network });
+      const sessions = new McpSessions(prisma as never, { load } as never, { network });
       const context = {
         spaceId: "w1",
         userId: "u1",
@@ -3349,15 +3732,7 @@ describe("MCP connector session cache", () => {
       } as never;
       try {
         await expect(
-          (
-            connector as unknown as {
-              connectSession: (
-                server: unknown,
-                context: unknown,
-                onRef: () => void,
-              ) => Promise<unknown>;
-            }
-          ).connectSession(assignment.server, context, () => undefined),
+          sessions.connectSession(assignment.server as never, context, () => undefined),
         ).rejects.toThrow(
           scenario === "changed configuration"
             ? "MCP server changed while connecting"
@@ -3369,7 +3744,7 @@ describe("MCP connector session cache", () => {
         expect(load).not.toHaveBeenCalled();
         expect(network.fetch).not.toHaveBeenCalled();
       } finally {
-        await connector.close();
+        await sessions.close();
       }
     },
   );
@@ -3663,6 +4038,56 @@ describe("MCP connector tool list cache", () => {
     vi.unstubAllGlobals();
   });
 
+  it("keeps rejected credentials unhealthy through discovery until a tool succeeds", async () => {
+    const server = { ...SERVER, healthStatus: "ok", healthMessage: null };
+    const assignment = { ...ASSIGNMENT, server };
+    const state: Parameters<typeof mcpFetch>[0] = {
+      failNext: false,
+      initializations: 0,
+      ttlMs: 0,
+      callResult: { isError: true, content: [{ type: "text", text: "Missing label" }] },
+    };
+    vi.stubGlobal("fetch", mcpFetch(state));
+    const publishSpaceChange = vi.fn().mockResolvedValue(undefined);
+    const connector = new McpConnector(
+      {
+        mcpServer: {
+          ...NO_SHARED_SERVERS,
+          updateMany: async ({ data }: { data: object }) => {
+            Object.assign(server, data);
+            return { count: 1 };
+          },
+        },
+        spacePolicy: { findUnique: async () => null },
+        botMcpServer: { findMany: async () => [assignment], findFirst: async () => assignment },
+      } as never,
+      {} as never,
+      { network: TEST_NETWORK, events: { append: vi.fn(), publishSpaceChange } },
+    );
+    try {
+      await call(connector);
+      expect(server.healthStatus).toBe("ok");
+      const rejection = "Request is missing required authentication credential. private details";
+      state.callResult = { isError: true, content: [{ type: "text", text: rejection }] };
+      await call(connector);
+      expect(server.healthStatus).toBe("error");
+      expect(server.healthMessage).not.toContain("private details");
+      expect(publishSpaceChange).toHaveBeenCalledWith("w1", "capabilities");
+      await connector.discoverTools(context);
+      expect(server.healthStatus).toBe("error");
+      expect((await connector.probe(server as never, context)).status).toBe("error");
+      state.callResult = { isError: false, content: [] };
+      await call(connector);
+      expect(server.healthStatus).toBe("ok");
+      expect(server.healthMessage).toBeNull();
+      state.rpcError = rejection;
+      await call(connector);
+      expect(server.healthStatus).toBe("error");
+    } finally {
+      await connector.close();
+    }
+  });
+
   it("lists a session's tools once across runs, lookups and calls", async () => {
     const state: Parameters<typeof mcpFetch>[0] = {
       failNext: false,
@@ -3756,6 +4181,330 @@ describe("MCP connector tool list cache", () => {
     try {
       await connector.discoverTools(context);
       await connector.probe(SERVER as never, { spaceId: "w1", userId: "u1" });
+      expect(state.lists).toBe(2);
+    } finally {
+      await connector.close();
+    }
+  });
+
+  it.each(["first", "second", "both"])(
+    "cancels only the requested callers during a shared handshake (%s)",
+    async (cancel) => {
+      const state = { failNext: false, initializations: 0 };
+      vi.stubGlobal("fetch", mcpFetch(state));
+      const server = { ...SERVER, secretId: "credential" } as never;
+      const prisma = {
+        secret: { findFirst: async () => ({ id: "credential", ciphertext: "ref" }) },
+      };
+      const started = deferred<AbortSignal>();
+      const release = deferred();
+      const load = async (_ref: string, { signal }: { signal: AbortSignal }) => {
+        started.resolve(signal);
+        await release.promise;
+        signal.throwIfAborted();
+        return "{}";
+      };
+      const sessions = new McpSessions(prisma as never, { load } as never, {
+        network: TEST_NETWORK,
+      });
+      const caller = new AbortController();
+      const call = (cancel: boolean) =>
+        sessions.withSession(
+          server,
+          cancel
+            ? ({ spaceId: "w1", userId: "u1", botId: "bot-1", signal: caller.signal } as never)
+            : context,
+          async () => "ready",
+        );
+      try {
+        const first = call(cancel !== "second");
+        const handshake = await started.promise;
+        const second = call(cancel !== "first");
+        caller.abort();
+        await expect(cancel === "second" ? second : first).rejects.toMatchObject({
+          name: "AbortError",
+        });
+        if (cancel === "both") {
+          await expect(second).rejects.toMatchObject({ name: "AbortError" });
+          expect(handshake.aborted).toBe(true);
+          const replacement = call(false);
+          release.resolve();
+          await expect(replacement).resolves.toBe("ready");
+        } else {
+          expect(handshake.aborted).toBe(false);
+          release.resolve();
+          await expect(cancel === "first" ? second : first).resolves.toBe("ready");
+        }
+        expect(state.initializations).toBe(1);
+      } finally {
+        release.resolve();
+        await sessions.close();
+      }
+    },
+  );
+
+  it("closes cached transports while a probe is still writing health", async () => {
+    vi.stubGlobal("fetch", mcpFetch({ failNext: false, initializations: 0 }));
+    const sessions = new McpSessions({} as never, {} as never, { network: TEST_NETWORK });
+    const session = await sessions.withSession(
+      SERVER as never,
+      context,
+      async (current) => current,
+    );
+    const close = vi.spyOn(session, "close");
+    const writing = deferred();
+    const closing = sessions.close([writing.promise]);
+    try {
+      await flush();
+      expect(close).toHaveBeenCalledOnce();
+    } finally {
+      writing.resolve();
+      await closing;
+    }
+  });
+
+  it.each(["connecting", "revalidating"])(
+    "does not reopen a session when shutdown starts while %s",
+    async (phase) => {
+      const state = { failNext: false, initializations: 0 };
+      vi.stubGlobal("fetch", mcpFetch(state));
+      const server = { ...SERVER, secretId: "credential" } as never;
+      const prisma = {
+        secret: { findFirst: async () => ({ id: "credential", ciphertext: "ref" }) },
+      };
+      const load = vi.fn(async () => "{}");
+      const sessions = new McpSessions(prisma as never, { load } as never, {
+        network: TEST_NETWORK,
+      });
+      if (phase === "revalidating") await sessions.withSession(server, context, async () => {});
+      const entered = deferred();
+      const release = deferred();
+      load.mockImplementationOnce(async () => {
+        entered.resolve();
+        await release.promise;
+        return "{}";
+      });
+      const use = vi.fn(async () => {});
+      const pending = sessions.withSession(server, context, use);
+      await entered.promise;
+      const closing = sessions.close();
+      if (phase === "revalidating") await closing;
+      release.resolve();
+      await expect(pending).rejects.toThrow("closed");
+      await closing;
+      expect(use).not.toHaveBeenCalled();
+      expect(state.initializations).toBeLessThanOrEqual(1);
+      expect(sessions.get(sessions.sessionKey(server, context))).toBeUndefined();
+    },
+  );
+
+  function credentialedConnector() {
+    const state: Parameters<typeof mcpFetch>[0] = { failNext: false, initializations: 0 };
+    vi.stubGlobal("fetch", mcpFetch(state));
+    const server = { ...SERVER, secretId: "credential" };
+    const health: string[] = [];
+    const prisma = {
+      mcpServer: {
+        ...NO_SHARED_SERVERS,
+        updateMany: async ({ data }: { data: { healthStatus: string } }) => {
+          health.push(data.healthStatus);
+          return { count: 1 };
+        },
+      },
+      spacePolicy: { findUnique: async () => null },
+      botMcpServer: { findMany: async () => [{ ...ASSIGNMENT, server }] },
+      secret: { findFirst: async () => ({ id: server.secretId, ciphertext: "ref" }) },
+    };
+    const load = vi.fn(async () => "{}");
+    const connector = new McpConnector(prisma as never, { load } as never, {
+      network: TEST_NETWORK,
+    });
+    return { connector, state, server, load, health };
+  }
+
+  it.each(["discovery", "probe"])(
+    "keeps the last server health when shutdown interrupts %s",
+    async (operation) => {
+      const { connector, server, load, health } = credentialedConnector();
+      await connector.discoverTools(context);
+      const entered = deferred();
+      const release = deferred();
+      load.mockImplementationOnce(async () => {
+        entered.resolve();
+        await release.promise;
+        return "{}";
+      });
+      const pending =
+        operation === "probe"
+          ? connector.probe(server as never, context)
+          : connector.discoverTools(context);
+      await entered.promise;
+      const closing = connector.close();
+      release.resolve();
+      const result = await pending;
+      await closing;
+      expect(result).toEqual(operation === "probe" ? { status: "unknown" } : []);
+      expect(health).toEqual(["ok"]);
+    },
+  );
+
+  it("reports the HTTP status when a rejected tools/list looks like a successful result", async () => {
+    const { connector, server, state } = credentialedConnector();
+    state.sessionNotFound = 1;
+    state.sessionNotFoundResponse = {
+      status: 400,
+      body: JSON.stringify({ jsonrpc: "2.0", id: 1, result: { tools: [] } }),
+    };
+    try {
+      expect(await connector.probe(server as never, context)).toMatchObject({
+        status: "error",
+        message: expect.stringContaining("HTTP 400"),
+      });
+    } finally {
+      await connector.close();
+    }
+  });
+
+  it("persists a probe failure observed before shutdown begins", async () => {
+    const { connector, server, state, health } = credentialedConnector();
+    await connector.discoverTools(context);
+    state.failNext = true;
+    const close = McpSession.prototype.close;
+    let closing: Promise<void> | undefined;
+    vi.spyOn(McpSession.prototype, "close").mockImplementationOnce(async function (
+      this: McpSession,
+    ) {
+      closing = connector.close();
+      await close.call(this);
+    });
+    const result = await connector.probe(server as never, context);
+    await closing;
+    expect(closing).toBeDefined();
+    expect(result.status).toBe("error");
+    expect(health).toEqual(["ok", "error"]);
+  });
+
+  it("refreshes health after a shared probe times out while checking credentials", async () => {
+    const { connector, state, server, load, health } = credentialedConnector();
+    try {
+      await connector.discoverTools(context);
+      const controller = new AbortController();
+      load.mockImplementationOnce(async () => {
+        controller.abort(new DOMException("Timed out", "TimeoutError"));
+        return "{}";
+      });
+      const probe = await connector.probe(server as never, {
+        spaceId: "w1",
+        userId: "u1",
+        signal: controller.signal,
+      });
+      expect(probe.status).toBe("error");
+      expect(state.lists).toBe(1);
+      await connector.discoverTools(context);
+      expect(state.initializations).toBe(1);
+      expect(state.lists).toBe(2);
+      expect(health).toEqual(["ok", "error", "ok"]);
+    } finally {
+      await connector.close();
+    }
+  });
+
+  it("dates shared manual and automatic probe success before standalone cleanup", async () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.stubGlobal("fetch", mcpFetch({ failNext: false, initializations: 0 }));
+    const writes = vi.fn().mockResolvedValue({ count: 0 });
+    const connector = new McpConnector(
+      { mcpServer: { ...NO_SHARED_SERVERS, updateMany: writes } } as never,
+      {} as never,
+      { network: TEST_NETWORK },
+    );
+    const close = McpSession.prototype.close;
+    const observedAt = new Date();
+    vi.spyOn(McpSession.prototype, "close").mockImplementationOnce(async function (
+      this: McpSession,
+      afterClose,
+    ) {
+      vi.setSystemTime(Date.now() + 1000);
+      await close.call(this, afterClose);
+    });
+    try {
+      const scope = { spaceId: "w1", userId: "u1" };
+      const [manual] = await Promise.all([
+        connector.probe(SERVER as never, { ...scope, recordHealth: false }),
+        connector.probe(SERVER as never, scope),
+      ]);
+      expect(manual).toMatchObject({ status: "ok", observedAt });
+      expect(writes).toHaveBeenCalledWith({
+        where: {
+          AND: expect.arrayContaining([
+            { OR: [{ healthCheckedAt: null }, { healthCheckedAt: { lte: observedAt } }] },
+          ]),
+        },
+        data: expect.objectContaining({ healthCheckedAt: observedAt }),
+      });
+    } finally {
+      vi.useRealTimers();
+      await connector.close();
+    }
+  });
+
+  it("dates manual failure before discovery recovers during session cleanup", async () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    const state = { failNext: false, initializations: 0 };
+    const connector = cachedConnector(state);
+    const closing = deferred();
+    const release = deferred();
+    try {
+      await connector.discoverTools(context);
+      const close = McpSession.prototype.close;
+      vi.spyOn(McpSession.prototype, "close").mockImplementationOnce(async function (
+        this: McpSession,
+        afterClose,
+      ) {
+        closing.resolve();
+        await release.promise;
+        await close.call(this, afterClose);
+      });
+      state.failNext = true;
+      const pending = connector.probe(SERVER as never, {
+        spaceId: "w1",
+        userId: "u1",
+        recordHealth: false,
+      });
+      await closing.promise;
+      vi.setSystemTime(Date.now() + 1000);
+      state.failNext = false;
+      expect(await connector.discoverTools(context)).toMatchObject([{ name: "mcp__demo__echo" }]);
+      release.resolve();
+      const result = await pending;
+      expect(result.status).toBe("error");
+      expect(result.observedAt?.getTime()).toBeLessThan(Date.now());
+    } finally {
+      release.resolve();
+      vi.useRealTimers();
+      await connector.close();
+    }
+  });
+
+  it("refreshes discovery after a probe times out on an open session", async () => {
+    const state: Parameters<typeof mcpFetch>[0] = { failNext: false, initializations: 0 };
+    const connector = cachedConnector(state);
+    try {
+      await connector.discoverTools(context);
+      const controller = new AbortController();
+      const fetch = globalThis.fetch;
+      vi.stubGlobal("fetch", async () => {
+        controller.abort(new DOMException("Timed out", "TimeoutError"));
+        throw controller.signal.reason;
+      });
+      const probe = await connector.probe(SERVER as never, {
+        spaceId: "w1",
+        userId: "u1",
+        signal: controller.signal,
+      });
+      expect(probe.status).toBe("error");
+      vi.stubGlobal("fetch", fetch);
+      await connector.discoverTools(context);
       expect(state.lists).toBe(2);
     } finally {
       await connector.close();
@@ -4792,11 +5541,14 @@ describe("allowlistDrift", () => {
   });
 });
 
-function scopedMcpFixture(organizationId: string | null = null) {
+function scopedMcpFixture(
+  organizationId: string | null = null,
+  organizationTools: string[] | null = null,
+) {
   const path = "tools.demo.renameNote";
   const assignment = {
     ...ASSIGNMENT,
-    server: { ...SERVER, name: "Notes", organizationId },
+    server: { ...SERVER, name: "Notes", organizationId, organizationTools },
   };
   const toolResult = vi.fn(
     (): Record<string, unknown> => ({
@@ -4838,6 +5590,74 @@ function scopedMcpFixture(organizationId: string | null = null) {
   };
   return { assignment, path, toolResult, connector, context, findFirst, state };
 }
+
+it("filters organization tools and rejects a previously discovered call after revocation", async () => {
+  const { assignment, connector, context, toolResult } = scopedMcpFixture("org", ["describe"]);
+  try {
+    const tools = await connector.discoverTools(context);
+    expect(tools.map((tool) => tool.route?.toolName)).toEqual(["describe"]);
+    assignment.server.organizationTools = [];
+    const events = [];
+    for await (const event of connector.execute(
+      {
+        tool: tools[0]!.name,
+        route: tools[0]!.route,
+        args: {},
+        executionId: "revoked",
+      },
+      context,
+    ))
+      events.push(event);
+    expect(events).toMatchObject([{ type: "error" }]);
+    expect(toolResult).not.toHaveBeenCalled();
+  } finally {
+    await connector.close();
+  }
+});
+
+it("does not invoke an excluded metadata tool for a permitted wrapper", async () => {
+  const { connector, context, path, toolResult } = scopedMcpFixture("org", ["call"]);
+  try {
+    const tools = await connector.discoverTools(context);
+    const scope = tools.find((tool) => tool.route?.toolName === "call")!.batch!.approvalScope!;
+    await scope.resolve([path], context.signal);
+    expect(toolResult).not.toHaveBeenCalled();
+  } finally {
+    await connector.close();
+  }
+});
+
+it.each([null, "org"])("resolves internal metadata for a wrapper-only bot on %s", async (owner) => {
+  const { assignment, connector, context, path, toolResult } = scopedMcpFixture(owner);
+  assignment.allowAllTools = false;
+  assignment.allowedTools = ["call"];
+  try {
+    const tools = await connector.discoverTools(context);
+    expect(tools.map((tool) => tool.route?.toolName)).toEqual(["call"]);
+    await expect(
+      tools[0]!.batch!.approvalScope!.resolve([path], context.signal),
+    ).resolves.toBeDefined();
+    expect(toolResult).toHaveBeenCalledExactlyOnceWith("describe", { paths: [path] });
+  } finally {
+    await connector.close();
+  }
+});
+
+it("rechecks organization metadata access after acquiring the session", async () => {
+  const { assignment, connector, context, path, toolResult, findFirst } = scopedMcpFixture("org");
+  try {
+    const tools = await connector.discoverTools(context);
+    findFirst.mockResolvedValueOnce(assignment).mockResolvedValueOnce({
+      ...assignment,
+      server: { ...assignment.server, organizationTools: ["call"] },
+    });
+    const scope = tools.find((tool) => tool.route?.toolName === "call")!.batch!.approvalScope!;
+    await expect(scope.resolve([path], context.signal)).resolves.toBeUndefined();
+    expect(toolResult).not.toHaveBeenCalled();
+  } finally {
+    await connector.close();
+  }
+});
 
 it("resolves a scoped batch against the MCP connection that advertises it", async () => {
   const { connector, context, path, toolResult } = scopedMcpFixture();
@@ -4954,60 +5774,74 @@ it("refuses dispatch when an organization connection changes during session sele
   }
 });
 
-it("still asks when the server requires approval for a verified action", async () => {
-  const { connector, context, path, toolResult } = scopedMcpFixture();
-  try {
-    const tools = await connector.discoverTools(context);
-    const wrapper = tools.find((tool) => tool.route?.toolName === "call")!;
-    const approvalBinding = await wrapper.batch!.approvalScope!.resolve([path], context.signal);
-    expect(approvalBinding).toBeDefined();
-    toolResult
-      .mockReturnValueOnce({
-        resultType: "input_required",
-        requestState: "pending",
-        inputRequests: {
-          confirm: {
-            method: "elicitation/create",
-            params: {
-              mode: "form",
-              message: "Rename this note?",
-              requestedSchema: {
-                type: "object",
-                required: ["confirm"],
-                properties: { confirm: { type: "boolean", title: "Confirm" } },
+it.each(["keep", "revoke", "unassign"])(
+  "asks for a verified action and rechecks access after input (%s)",
+  async (mode) => {
+    const { connector, context, path, toolResult, assignment, findFirst } = scopedMcpFixture("org");
+    try {
+      const tools = await connector.discoverTools(context);
+      const wrapper = tools.find((tool) => tool.route?.toolName === "call")!;
+      const approvalBinding = await wrapper.batch!.approvalScope!.resolve([path], context.signal);
+      expect(approvalBinding).toBeDefined();
+      toolResult
+        .mockReturnValueOnce({
+          resultType: "input_required",
+          requestState: "pending",
+          inputRequests: {
+            confirm: {
+              method: "elicitation/create",
+              params: {
+                mode: "form",
+                message: "Rename this note?",
+                requestedSchema: {
+                  type: "object",
+                  required: ["confirm"],
+                  properties: { confirm: { type: "boolean", title: "Confirm" } },
+                },
               },
             },
           },
+        })
+        .mockReturnValueOnce({ content: [{ type: "text", text: "Renamed" }] });
+      const askPerson = vi.fn(async () => {
+        if (mode === "revoke") assignment.server.organizationTools = ["describe"];
+        if (mode === "unassign") findFirst.mockResolvedValue(null);
+        return {
+          action: "accept" as const,
+          values: { confirm: true },
+        };
+      });
+      const results = [];
+      for await (const event of connector.execute(
+        {
+          tool: wrapper.name,
+          route: wrapper.route,
+          args: { calls: { path, input: {} } },
+          executionId: "dispatch",
+          approvalBinding,
         },
-      })
-      .mockReturnValueOnce({ content: [{ type: "text", text: "Renamed" }] });
-    const askPerson = vi.fn(async () => ({
-      action: "accept" as const,
-      values: { confirm: true },
-    }));
-    const results = [];
-    for await (const event of connector.execute(
-      {
-        tool: wrapper.name,
-        route: wrapper.route,
-        args: { calls: { path, input: {} } },
-        executionId: "dispatch",
-        approvalBinding,
-      },
-      { ...context, askPerson },
-    ))
-      results.push(event);
-    expect(askPerson).toHaveBeenCalledExactlyOnceWith(
-      expect.objectContaining({ message: "Rename this note?" }),
-      expect.any(AbortSignal),
-    );
-    expect(results).toEqual([
-      { type: "result", data: { content: [{ type: "text", text: "Renamed" }] } },
-    ]);
-  } finally {
-    await connector.close();
-  }
-});
+        { ...context, askPerson },
+      ))
+        results.push(event);
+      expect(askPerson).toHaveBeenCalledExactlyOnceWith(
+        expect.objectContaining({ message: "Rename this note?" }),
+        expect.any(AbortSignal),
+      );
+      if (mode !== "keep") {
+        expect(toolResult.mock.calls).toHaveLength(2);
+        expect(results).toEqual([
+          { type: "error", message: "MCP connection changed before the call could run" },
+        ]);
+        return;
+      }
+      expect(results).toEqual([
+        { type: "result", data: { content: [{ type: "text", text: "Renamed" }] } },
+      ]);
+    } finally {
+      await connector.close();
+    }
+  },
+);
 
 it("preserves explicit MCP read-only annotations for unattended consumers", async () => {
   const state = {
@@ -5017,6 +5851,11 @@ it("preserves explicit MCP read-only annotations for unattended consumers", asyn
       { name: "read", inputSchema: { type: "object" }, annotations: { readOnlyHint: true } },
       { name: "write", inputSchema: { type: "object" }, annotations: { readOnlyHint: false } },
       { name: "unknown", inputSchema: { type: "object" } },
+      {
+        name: "contradicts",
+        inputSchema: { type: "object" },
+        annotations: { readOnlyHint: true, destructiveHint: true },
+      },
     ],
   };
   vi.stubGlobal("fetch", mcpFetch(state));
@@ -5038,7 +5877,9 @@ it("preserves explicit MCP read-only annotations for unattended consumers", asyn
       botId: "bot-1",
       signal: new AbortController().signal,
     });
-    expect(tools.map((tool) => tool.readOnly)).toEqual([true, false, undefined]);
+    expect(tools.map((tool) => tool.readOnly)).toEqual([true, false, undefined, false]);
+    // The server's own hint is never vetted: only the registry marks a provider's reads.
+    expect(tools.some((tool) => tool.readOnlyVetted)).toBe(false);
   } finally {
     await connector.close();
   }

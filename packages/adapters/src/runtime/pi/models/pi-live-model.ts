@@ -1,12 +1,13 @@
 import type { Api, Model, Models } from "@earendil-works/pi-ai";
 import { DEFAULT_MODEL_CONTEXT_WINDOW } from "@rakazo/contracts";
+import { decisionModel } from "../../../approvals/decision-models.js";
 import { REASONING_MODEL_MAX_TOKENS } from "../pi-runtime-limits.js";
 
 /** Models endpoints often mix chat models with tools and media endpoints. */
 export function isChatModelId(id: string): boolean {
   return (
     /^[\x21-\x7e]{1,1024}$/.test(id) &&
-    !/(embed|(?:^|[-/_])tts(?:[-/_]|$)|whisper|transcrib|audio|realtime|dall-e|gpt-image|imagen|moderation|rerank|stable-diffusion|\bflux\b|image|text-to-speech|speech-to-text|\bsora\b|\bveo\b|video|\bocr\b|davinci|babbage|turbo-instruct|computer-use)/i.test(
+    !/(embed|(?:^|[-/_])tts(?:[-/_]|$)|prompt[-_]guard|llama[-_]guard|\borpheus\b|whisper|transcrib|audio|realtime|dall-e|gpt-image|imagen|moderation|rerank|stable-diffusion|\bflux\b|image|text-to-speech|speech-to-text|\bsora\b|\bveo\b|video|\bocr\b|davinci|babbage|turbo-instruct|computer-use)/i.test(
       id,
     )
   );
@@ -51,7 +52,7 @@ export function resolveLiveModelSibling(
   provider: string,
   id: string,
 ): { model: Model<Api>; sameFamily: boolean } | undefined {
-  if (!isChatModelId(id)) return undefined;
+  if (!isChatModelId(id) || decisionModel(provider, id)) return undefined;
   const siblings =
     models
       .getProvider?.(provider)
@@ -77,6 +78,8 @@ export function resolveLiveModelSibling(
     sameFamily,
     model: {
       ...sibling,
+      // A similar model name cannot establish a price. Keep any provider-reported cost.
+      cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 },
       id,
       name: id,
       reasoning: sameFamily && sibling.reasoning,

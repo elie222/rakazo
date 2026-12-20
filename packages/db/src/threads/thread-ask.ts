@@ -12,7 +12,6 @@ import {
   connectionToolRuleValue,
   encodeLoginSecret,
   loginAnswerValue,
-  MessageBlock as MessageBlockSchema,
   normalizeOneTimeCode,
 } from "@rakazo/contracts";
 import {
@@ -56,7 +55,13 @@ import { publishSpaceChange } from "../spaces/space-changes.js";
 import { notifyCommittedEvent, notifyRealtime } from "./event-stream.js";
 import type { FinalizeRunResult } from "./events.js";
 import { appendEventInTransaction, transientRunEventsWhere } from "./events.js";
-import { changeMessageBlocks, readMessageBlocks } from "./message-blocks.js";
+import {
+  changeMessageBlocks,
+  isRecordingTurn,
+  isRunStatusEcho,
+  pendingAskIn,
+  readMessageBlocks,
+} from "./message-blocks.js";
 import { createThreadMessageInTransaction, loadMessageAuthor } from "./messages.js";
 import { editOutgoingDraft } from "./outgoing-draft.js";
 import { createPendingSteeringRun, releaseUnreadHandovers } from "./thread-steering.js";
@@ -83,7 +88,7 @@ export interface PauseRunForInput {
   leaseFence: number;
   blocks: MessageBlock[];
   /**
-   * Unredacted choice actions for resume. Persisted only on the run checkpoint
+   * Choice actions for resume, with one-time location removed. Persisted only on the run checkpoint
    * (not in message blocks) so clients still see redacted labels.
    */
   offeredActions?: Array<{ id: string; label: string }>;
@@ -136,6 +141,7 @@ function resumePrompt(
 }
 
 export interface AnswerRunInput {
+  approvalEffectId?: string;
   /** A composer message already accepted in this transaction, never client-supplied. */
   answerMessageId?: string;
   spaceId: string;
@@ -188,22 +194,6 @@ export interface RunSecretWriter {
     plaintext: string;
     tx: Prisma.TransactionClient;
   }): Promise<void>;
-}
-
-/**
- * The first unanswered ask in one stored message, read entry by entry so a sibling block the current
- * schema rejects cannot hide the card. `entry` is the row's own object, so a write-back can replace
- * exactly that block with `changeMessageBlocks` and leave the rest as they were stored.
- */
-export function pendingAskIn(message: { id: string; blocks: unknown }) {
-  for (const block of readMessageBlocks(message).blocks) {
-    if (block.kind !== "ask" || block.status === "answered") continue;
-    const parsed = MessageBlockSchema.safeParse(block);
-    if (parsed.success && parsed.data.kind === "ask") {
-      return { entry: block, ask: parsed.data };
-    }
-  }
-  return undefined;
 }
 
 /** How many of a run's newest bot messages a card lookup scans. */
@@ -286,6 +276,14 @@ async function commitAnswerRunInput(
   const { entry: pendingAskEntry, ask: pendingAsk } = found;
   const approvalAsk = isApprovalAskBlock(pendingAsk);
   const secretAsk = isSecretAskBlock(pendingAsk);
+  const callId = callIdFromClientNonce(input.clientNonce);
+  // Another client may have answered the previous question while this answer was in flight.
+  if (callId && (approvalAsk || secretAsk)) return null;
+  if (
+    input.approvalEffectId &&
+    (!approvalAsk || input.approvalEffectId !== pendingAsk.approvalEffectId)
+  )
+    return null;
   const choiceAsk = !approvalAsk && !secretAsk && Boolean(pendingAsk.actions?.length);
   const selectedChoice = choiceAsk ? resolveAskChoice(input.answer, pendingAsk.actions) : undefined;
   const dismissed = Boolean(input.dismiss);
@@ -437,7 +435,6 @@ async function commitAnswerRunInput(
   }
 
   const recordedAnswer = secretAsk ? "" : (selectedChoice?.id ?? approvalAnswer);
-  const callId = callIdFromClientNonce(input.clientNonce);
   const recordsCallUtterance = Boolean(callId && !secretAsk);
 
   // Give spoken answers the same durable, call-scoped user utterance as other voice turns.
@@ -808,17 +805,10 @@ async function waitsOnAnotherMember(
   return Boolean(run);
 }
 
-/** Read-only eligibility shared by image admission and composer free-text answers. */
-export async function eligibleWaitingTextAnswer(
+export async function eligibleWaitingTextQuestion(
   tx: Prisma.TransactionClient,
-  input: {
-    spaceId: string;
-    threadId: string;
-    runId: string;
-    answeredByUserId: string;
-    answer: string;
+  input: Pick<AnswerRunInput, "spaceId" | "threadId" | "runId" | "answeredByUserId"> & {
     beforeMessageSeq?: number;
-    /** A user message accepted by the composer in the same transaction. */
     answerMessageId?: string;
     /** Strict reaction target, which must identify this run's pending question. */
     messageId?: string;
@@ -826,16 +816,13 @@ export async function eligibleWaitingTextAnswer(
     replyToMessageId?: string;
   },
 ): Promise<string | null> {
-  const answer = input.answer.trim();
-  if (!answer) return null;
   const found = await findTextAnswerableAsk(tx, input);
   if (!found) return null;
   if (input.messageId !== undefined) {
     if (input.messageId !== found.messageId) return null;
   } else if (input.replyToMessageId !== found.messageId) {
-    // Reactions are projected beneath their target, not new transcript messages, and an unquoted
-    // message also passes over newer questions that wait on other members.
     let beforeSeq = input.beforeMessageSeq;
+    let canSkipWaitNotice = input.replyToMessageId === undefined;
     while (true) {
       const latest = await tx.message.findFirst({
         where: {
@@ -850,22 +837,35 @@ export async function eligibleWaitingTextAnswer(
           runId: true,
           blocks: true,
           replyToMessageId: true,
+          replyQuotes: true,
         },
       });
       if (!latest) return null;
-      // A row that lost entries held more than the one emoji a reaction is.
-      const { blocks, intact } = readMessageBlocks(latest);
       if (latest.id === found.messageId) break;
+      const { blocks, intact } = readMessageBlocks(latest);
+      if (!intact) return null;
+      if (canSkipWaitNotice && isRunStatusEcho(latest, blocks, input.runId)) {
+        canSkipWaitNotice = false;
+        beforeSeq = latest.seq;
+        continue;
+      }
       const passedOver =
-        intact &&
-        (messageReaction({ ...latest, blocks }) ||
-          (input.replyToMessageId === undefined &&
-            (await waitsOnAnotherMember(tx, input, latest, blocks))));
+        (await isRecordingTurn(tx, latest, blocks, input.runId)) ||
+        messageReaction({ ...latest, blocks }) ||
+        (input.replyToMessageId === undefined &&
+          (await waitsOnAnotherMember(tx, input, latest, blocks)));
       if (!passedOver) return null;
       beforeSeq = latest.seq;
     }
   }
   return found.messageId;
+}
+
+export async function eligibleWaitingTextAnswer(
+  tx: Prisma.TransactionClient,
+  input: Parameters<typeof eligibleWaitingTextQuestion>[1] & { answer: string },
+) {
+  return input.answer.trim() ? eligibleWaitingTextQuestion(tx, input) : null;
 }
 
 /** Commit only answers that pass the same read-only composer eligibility check. */

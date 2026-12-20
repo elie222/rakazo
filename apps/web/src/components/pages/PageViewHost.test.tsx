@@ -12,13 +12,32 @@ import { PageNotice } from "./PageNotice";
 import { PageViewHost } from "./PageViewHost";
 
 vi.mock("../../lib/query/query", () => ({
-  useSave: () => ({ pending: false, error: null }),
+  useSave: () => ({ pending: false, error: null, run: vi.fn() }),
   useSpaceQueries: () => ({
+    pins: {
+      list: { key: () => ["pins"] },
+    },
     pageReviews: {
       grants: { key: () => ["grants"] },
+      get: {
+        queryOptions: ({ input }: { input: { pageId: string } }) => ({
+          queryKey: ["page-review", input],
+          queryFn: async () => ({
+            id: input.pageId,
+            title: "Plan",
+            code: "",
+            images: {},
+            version: 1,
+            currentVersion: 1,
+            owner: true,
+            canComment: true,
+          }),
+        }),
+      },
       state: { queryOptions: () => ({ queryKey: ["state"], queryFn: async () => ({}) }) },
     },
     pages: {
+      chatPins: { key: () => ["chatPins"] },
       list: { key: () => ["pages"] },
       get: {
         queryKey: () => ["page"],
@@ -29,6 +48,8 @@ vi.mock("../../lib/query/query", () => ({
             id: "p1",
             title: "Plan",
             code: "",
+            version: 1,
+            pinned: false,
             abilities: [],
             owner: { name: "" },
             visibility: "link",
@@ -75,6 +96,9 @@ it("docks the chat's composer over a tablet's page sheet, so its reply goes to t
       </QueryClientProvider>,
     ),
   );
+  await act(async () => {
+    await vi.dynamicImportSettled();
+  });
   await act(flush);
   expect(session.dock.get().node).not.toBeNull();
   const card = {
@@ -110,6 +134,9 @@ it("shows the link when Share opens on a page that is already shared", async () 
       </QueryClientProvider>,
     ),
   );
+  await act(async () => {
+    await vi.dynamicImportSettled();
+  });
   await act(flush);
   const share = document.querySelector('[data-testid="page-share"]');
   expect(share?.textContent).toContain("Open link");

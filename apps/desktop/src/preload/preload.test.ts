@@ -48,7 +48,9 @@ describe("desktop preload bridge", () => {
   );
 
   it("exposes the scoped desktop bridges", async () => {
-    const { invoke, exposeInMainWorld } = runPreload("preload.cjs");
+    const { invoke, exposeInMainWorld } = runPreload("preload.cjs", {}, "linux", [
+      "--rakazo-sso-browser",
+    ]);
 
     expect(exposeInMainWorld).toHaveBeenCalledTimes(1);
     const [globalName, bridge] = exposeInMainWorld.mock.calls[0] as [string, RakazoDesktop];
@@ -56,6 +58,7 @@ describe("desktop preload bridge", () => {
     expect(bridge.platform).toBe("linux");
     expect(Object.keys(bridge).sort()).toEqual([
       "appIcon",
+      "appearance",
       "badge",
       "bots",
       "clipboard",
@@ -70,8 +73,10 @@ describe("desktop preload bridge", () => {
       "passkeys",
       "phoneAccess",
       "platform",
+      "pointAskSettings",
       "server",
       "settings",
+      "sso",
       "update",
       "window",
     ]);
@@ -81,11 +86,19 @@ describe("desktop preload bridge", () => {
       "state",
       "toggleMaximize",
     ]);
-    expect(Object.keys(bridge.update).sort()).toEqual(["check", "download", "install", "state"]);
+    expect(Object.keys(bridge.update).sort()).toEqual([
+      "check",
+      "download",
+      "install",
+      "onChange",
+      "state",
+    ]);
 
     await bridge.appIcon!.get();
     await bridge.appIcon!.set("cap");
     expect(invoke).toHaveBeenCalledWith("desktop.appIcon.set", "cap");
+    await bridge.appearance!.set("dark");
+    expect(invoke).toHaveBeenCalledWith("desktop.appearance.set", "dark");
 
     expect(Object.keys(bridge.badge!)).toEqual(["set"]);
     await bridge.badge!.set(7);
@@ -106,6 +119,9 @@ describe("desktop preload bridge", () => {
     expect(invoke).toHaveBeenCalledWith("desktop.locale.set", "es-CL");
     await bridge.oauth.open?.("https://provider.example.com/authorize");
     await bridge.oauth.cancel?.("https://provider.example.com/authorize");
+    await bridge.sso?.prepare();
+    await bridge.sso?.open("https://provider.example.com/authorize", "nonce_1");
+    await bridge.sso?.cancel("nonce_1");
     await bridge.monitoring?.enabled();
     await bridge.passkeys?.rpIds();
     await bridge.window.close();
@@ -120,6 +136,7 @@ describe("desktop preload bridge", () => {
     expect(invoke.mock.calls.map(([channel]) => channel)).toEqual([
       "desktop.appIcon.get",
       "desktop.appIcon.set",
+      "desktop.appearance.set",
       "desktop.badge.set",
       "desktop.clipboard.write",
       "desktop.device.state",
@@ -128,6 +145,9 @@ describe("desktop preload bridge", () => {
       "desktop.locale.set",
       "desktop.oauth.open",
       "desktop.oauth.cancel",
+      "desktop.sso.prepare",
+      "desktop.sso.open",
+      "desktop.sso.cancel",
       "desktop.monitoring.enabled",
       "desktop.passkeys.rpIds",
       "desktop.window.close",
@@ -229,6 +249,17 @@ describe("desktop preload bridge", () => {
     expect(off).toHaveBeenCalledWith("desktop.menu.command", expect.any(Function));
   });
 
+  it.each([
+    ["darwin", [], false],
+    ["darwin", ["--rakazo-desktop-push"], true],
+    ["win32", ["--rakazo-desktop-push"], false],
+    ["linux", ["--rakazo-desktop-push"], false],
+  ] as const)("offers push only on opted-in macOS builds (%s, %j)", (platform, args, enabled) => {
+    const { exposeInMainWorld } = runPreload("preload.cjs", {}, platform, [...args]);
+    const [, bridge] = exposeInMainWorld.mock.calls[0] as [string, RakazoDesktop];
+    expect(Boolean(bridge.push)).toBe(enabled);
+  });
+
   it.each(["win32", "linux"])("offers system speech only on macOS (%s)", (platform) => {
     const { exposeInMainWorld } = runPreload("preload.cjs", {}, platform);
     const [, bridge] = exposeInMainWorld.mock.calls[0] as [string, RakazoDesktop];
@@ -246,6 +277,23 @@ describe("desktop preload bridge", () => {
     const [, bridge] = exposeInMainWorld.mock.calls[0] as [string, RakazoDesktop];
     await bridge.pageApps!.open("app-1");
     expect(invoke).toHaveBeenCalledWith("desktop.pageApps.open", "app-1");
+  });
+
+  it("offers browser single sign-on only to a window main started where rakazo:// returns reach it", async () => {
+    const plain = runPreload("preload.cjs");
+    expect((plain.exposeInMainWorld.mock.calls[0] as [string, RakazoDesktop])[1].sso).toBe(
+      undefined,
+    );
+    const { invoke, exposeInMainWorld } = runPreload("preload.cjs", {}, "linux", [
+      "--rakazo-sso-browser",
+    ]);
+    const [, bridge] = exposeInMainWorld.mock.calls[0] as [string, RakazoDesktop];
+    await bridge.sso!.prepare();
+    await bridge.sso!.open("https://provider.example.com/authorize", "nonce_1");
+    expect(invoke.mock.calls).toEqual([
+      ["desktop.sso.prepare"],
+      ["desktop.sso.open", "https://provider.example.com/authorize", "nonce_1"],
+    ]);
   });
 
   it("bridges macOS system speech without leaking the IPC event", async () => {

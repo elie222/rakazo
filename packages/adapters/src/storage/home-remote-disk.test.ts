@@ -13,8 +13,8 @@ import { deferred } from "@rakazo/core/test-async";
 import type { PrismaClient } from "@rakazo/db";
 import { afterEach, describe, expect, it } from "vitest";
 import { normalizeWorkspacePath } from "../computers/screens/computer-support.js";
+import { createAgentHomeStore } from "./create-home-store.js";
 import { LocalAgentHomeStore } from "./home.js";
-import { createAgentHomeStore } from "./home-object-store.js";
 import type { RemoteDiskHomeRecord, RemoteDiskHomeRecords } from "./home-remote-disk.js";
 import { PrismaRemoteDiskHomeRecords, RemoteDiskAgentHomeStore } from "./home-remote-disk.js";
 import { shouldSkipPortableWorkspaceFile } from "./workspace-save-policy.js";
@@ -472,6 +472,23 @@ describe("RemoteDiskAgentHomeStore", () => {
     expect(row.updatedAt).toBe(claimStamp);
   });
 
+  it("stops deleting orphan disks when the worker shuts down", async () => {
+    const stop = new AbortController();
+    class Disk extends MemoryRemoteDiskProvider {
+      override async deleteDisk(id: string) {
+        await super.deleteDisk(id);
+        stop.abort();
+      }
+    }
+    const disk = new Disk();
+    const store = new RemoteDiskAgentHomeStore(await makeTempDir(), disk, new MemoryDiskRecords());
+    await disk.createDisk();
+    await disk.createDisk();
+    const now = Date.now() + 48 * 60 * 60_000;
+    await expect(store.sweep(now, stop.signal)).rejects.toMatchObject({ name: "AbortError" });
+    expect(disk.disks.size).toBe(1);
+  });
+
   it("sweeps only stale unowned disks with known age and leaves remote disk intact until DB row is gone", async () => {
     const root = await makeTempDir();
     const disk = new MemoryRemoteDiskProvider();
@@ -487,7 +504,7 @@ describe("RemoteDiskAgentHomeStore", () => {
     disk.disks.get(orphanFresh.diskId)!.createdAt = new Date(now - 60_000);
     disk.disks.get(orphanUnknownAge.diskId)!.createdAt = undefined;
 
-    expect(await store.sweep(now, ctx())).toBe(1);
+    expect(await store.sweep(now)).toBe(1);
     expect(disk.disks.has(orphanOld.diskId)).toBe(false);
     expect(disk.disks.has(orphanFresh.diskId)).toBe(true);
     expect(disk.disks.has(orphanUnknownAge.diskId)).toBe(true);
@@ -502,7 +519,12 @@ describe("RemoteDiskAgentHomeStore", () => {
     const root = await makeTempDir();
     const disk = new MemoryRemoteDiskProvider();
     const records = new MemoryDiskRecords();
-    const store = new RemoteDiskAgentHomeStore(root, disk, records);
+    class ReadOnlyMarkerStore extends RemoteDiskAgentHomeStore {
+      protected override async touchRevision() {
+        throw new Error("read-only marker");
+      }
+    }
+    const store = new ReadOnlyMarkerStore(root, disk, records);
 
     const staging = await makeTempDir();
     await writeFile(path.join(staging, "notes.txt"), "saved-v1");

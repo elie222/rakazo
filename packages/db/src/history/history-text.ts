@@ -1,5 +1,5 @@
 import type { MessageBlock } from "@rakazo/contracts";
-import { productTextLines, toolStepsHistoryText } from "@rakazo/core";
+import { productTextLines, toolStepsHistoryText, visibleTranscriptBlock } from "@rakazo/core";
 import type { Prisma } from "../database/client.js";
 
 function objectBlocks(blocks: Prisma.JsonValue): MessageBlock[] {
@@ -32,7 +32,7 @@ function conversationText(block: MessageBlock): string[] {
 
 /** Text only: progress, commands, secret prompts and tool traces are not exported content. */
 export function historyMessageText(blocks: Prisma.JsonValue): string {
-  return objectBlocks(blocks).flatMap(conversationText).join("\n");
+  return objectBlocks(blocks).map(visibleTranscriptBlock).flatMap(conversationText).join("\n");
 }
 
 /**

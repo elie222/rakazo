@@ -11,7 +11,7 @@ import {
   TEAM_CHAT_RULES_MAX_LENGTH,
   ThinkingLevelSchema,
 } from "@rakazo/contracts";
-import { scheduleCreateBranch } from "./builtin-work.tool-definition.js";
+import { scheduleTimingBranches } from "./builtin-work.tool-definition.js";
 
 const childRoutineTargetProperties = {
   bot_id: { type: "string", description: "Id of a bot in this space." },
@@ -20,13 +20,7 @@ const childRoutineTargetProperties = {
 
 /** Same exactly-one-timing-method rule as schedule_create, without watches, plus the target bot. */
 const createChildRoutineInputSchema = {
-  oneOf: [
-    scheduleCreateBranch(["cron"], childRoutineTargetProperties),
-    scheduleCreateBranch(["every", "unit"], childRoutineTargetProperties),
-    scheduleCreateBranch(["runAt"], childRoutineTargetProperties),
-    scheduleCreateBranch(["delayMinutes"], childRoutineTargetProperties),
-    scheduleCreateBranch(["delaySeconds"], childRoutineTargetProperties),
-  ],
+  oneOf: scheduleTimingBranches(childRoutineTargetProperties),
 };
 
 const fleetBotTargetProperties = {
@@ -44,7 +38,7 @@ export const fleetTools: ConnectorTool[] = [
   {
     name: "skill_read",
     description:
-      "Load a skill (a reusable how-to recipe) by exact name. Call this when a catalog skill matches the user's request, then follow it immediately. When the result lists files, read one by calling again with its path in file.",
+      "Load a skill (a reusable how-to recipe) by exact name. Call this when a catalog skill matches the user's request, then follow it immediately. When the result lists files, read one by calling again with its path in file. A folder holds its files on your computer: run its scripts there.",
     inputSchema: {
       type: "object",
       properties: {
@@ -138,6 +132,19 @@ export const fleetTools: ConnectorTool[] = [
     },
   },
   {
+    name: "stop_subagent",
+    label: "Stopping a subagent",
+    description:
+      "Stop a working subagent when the user cancels or changes its task. Returns what it had already done. For a change, then start a new one with the corrected task and what is done.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        id: { type: "string", description: "Id run_subagent returned." },
+      },
+      required: ["id"],
+    },
+  },
+  {
     name: "create_space",
     description:
       "Propose a new space in the current organization when the user asks for a separate data boundary. A space can contain many bots and groups, but its chats, files, memory, tools, and integrations stay isolated from other spaces. Creating the space is the whole action; do not create bots in it unless the user asks later.",
@@ -157,7 +164,7 @@ export const fleetTools: ConnectorTool[] = [
   {
     name: "spawn_bot",
     description:
-      "Create a full, regular bot — the same kind the user creates from the + button. It gets its own thread, screen, and memory, and appears as a peer in the bot list. Do not also call run_subagent. To give the new bot more than instructions (skills, routines, memories, apps to connect) or a task the user wants started, put it in prompt; the bot sets itself up from it. Otherwise creating the bot is the whole action.",
+      "Create a regular bot once per distinct name in this run. It gets its own thread, screen, and memory, and appears as a peer in the bot list. Do not also call run_subagent. To give the new bot more than instructions (skills, routines, memories, apps to connect) or a task the user wants started, put it in prompt; the bot sets itself up from it. Otherwise creating the bot is the whole action.",
     inputSchema: {
       type: "object",
       properties: {
@@ -407,7 +414,7 @@ export const fleetTools: ConnectorTool[] = [
   {
     name: "message_bot",
     description:
-      'Send an update, question or result to another of the user\'s bots. Only this tool delivers it: a message written in your reply, such as "[to Comms] …", never reaches them. Delivery is async, so keep working; send no acknowledgements or repeats.',
+      "Message a teammate directly. For a delegated request or question, your final reply goes back automatically. Never send that result twice. Skip acknowledgements and routine progress.",
     inputSchema: {
       type: "object",
       properties: {
@@ -513,12 +520,15 @@ export const fleetTools: ConnectorTool[] = [
   {
     name: "suggest_approval_rule",
     description:
-      "Offer the user one change to their approval rules: allow a tool or site without asking, always ask first, block it, or remove their rule. It only posts a card; nothing changes until they approve it. Use it only when the user asks to stop or start being asked about something, or never to do it; end with one short sentence asking them to look at the card.",
+      "Only when the user asks, propose one approval rule change for exactly one tool or site. Never use for research source preferences. Use find_tool to check unfamiliar names. For app catalog actions, direct the user to the app's permissions in Settings. Nothing changes until they approve the card. Ask them to review it.",
     inputSchema: {
       type: "object",
       properties: {
         change: { type: "string", enum: ["allow", "ask", "block", "remove"] },
-        tool: { type: "string", description: "Exact tool name, built-in or app." },
+        tool: {
+          type: "string",
+          description: "Exact listed tool name. No categories or wildcards.",
+        },
         site: { type: "string", description: "A site such as example.com, instead of a tool." },
         reason: { type: "string", maxLength: 200, description: "Shown on the card." },
       },

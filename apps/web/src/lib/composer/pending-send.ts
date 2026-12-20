@@ -37,13 +37,14 @@ const LIVE_ROW_PREFIXES = ["progress:", "subagent:", PENDING_ID_PREFIX];
  * The newest stored message seq in a chat, the baseline a pending send compares against. An empty
  * chat is -1, because its first stored message is seq 0.
  */
+export function isLiveMessage(message: Pick<ThreadMessage, "id">) {
+  return LIVE_ROW_PREFIXES.some((prefix) => message.id.startsWith(prefix));
+}
+
 export function newestMessageSeq(messages: readonly ThreadMessage[]) {
   return messages.reduce(
     (max, message) =>
-      Number.isFinite(message.seq) &&
-      !LIVE_ROW_PREFIXES.some((prefix) => message.id.startsWith(prefix))
-        ? Math.max(max, message.seq)
-        : max,
+      Number.isFinite(message.seq) && !isLiveMessage(message) ? Math.max(max, message.seq) : max,
     -1,
   );
 }
@@ -65,7 +66,9 @@ function unmatchedSends(
 ) {
   const claimed = new Set<string>();
   const claim = (matches: (message: ThreadMessage) => boolean) => {
-    const message = messages.find((candidate) => !claimed.has(candidate.id) && matches(candidate));
+    const message = messages.find(
+      (candidate) => !isLiveMessage(candidate) && !claimed.has(candidate.id) && matches(candidate),
+    );
     if (message) claimed.add(message.id);
     return Boolean(message);
   };
@@ -130,9 +133,13 @@ export function withoutDeliveredSends(
   threadKey: string | undefined,
 ) {
   const newest = newestMessageSeq(messages);
+  const threadId = messages[0]?.threadId;
   const next = pending.filter(
     (send) =>
-      send.threadKey !== threadKey || send.acceptedSeq === undefined || newest < send.acceptedSeq,
+      send.threadKey !== threadKey ||
+      (send.threadId !== undefined && send.threadId !== threadId) ||
+      send.acceptedSeq === undefined ||
+      newest < send.acceptedSeq,
   );
   return next.length === pending.length ? pending : next;
 }

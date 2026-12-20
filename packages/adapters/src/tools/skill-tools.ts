@@ -2,6 +2,8 @@ import type { SkillRecord, SkillSource } from "@rakazo/core";
 import {
   buildSkillMd,
   ClientError,
+  curatedSkillDescription,
+  editCuratedSkillFiles,
   findSkillByName,
   isSkillReadOnly,
   mergeBuiltinSkills,
@@ -14,12 +16,13 @@ import {
   AVAILABILITY_SELECT,
   assertNameFreeWhereAvailable,
   availableInSpace,
+  availableSkillsIn,
   lockOwner,
   personalOrOrganizationItemIn,
-  personalOrOrganizationItemListIn,
   runAsSystemInTransaction,
   spaceAvailability,
 } from "@rakazo/db";
+import { getLogger } from "@rakazo/logging";
 import { BUILTIN_AGENT_SKILLS } from "./builtin-skills.prompt.js";
 
 export const SKILL_TOOL_NAMES = new Set([
@@ -46,6 +49,7 @@ type AgentSkillRow = {
   content: string;
   source: string;
   organizationId?: string | null;
+  install?: { source: string } | null;
 };
 
 function asSource(value: string): SkillSource {
@@ -58,22 +62,38 @@ function toRecord(row: AgentSkillRow): SkillRecord & { id: string } {
   return {
     id: row.id,
     name: row.name,
-    description: row.description,
+    description: curatedSkillDescription(row.install?.source) ?? row.description,
     content: row.content,
     source,
+    ...(row.organizationId ? { organization: true } : {}),
     readOnly: isSkillReadOnly(source) || Boolean(row.organizationId),
   };
 }
 
-export function builtinAgentSkillRecords(): Array<SkillRecord & { id: string }> {
-  return BUILTIN_AGENT_SKILLS.map((skill) => ({
-    id: `builtin:${skill.name}`,
-    name: skill.name,
-    description: skill.description,
-    content: skill.content,
-    source: "builtin" as const,
-    readOnly: true,
-  }));
+export function builtinAgentSkillRecords(
+  hidden?: ReadonlySet<string>,
+): Array<SkillRecord & { id: string }> {
+  return BUILTIN_AGENT_SKILLS.filter((skill) => !hidden?.has(skill.name.toLowerCase())).map(
+    (skill) => ({
+      id: `builtin:${skill.name}`,
+      name: skill.name,
+      description: skill.description,
+      content: skill.content,
+      source: "builtin" as const,
+      readOnly: true,
+    }),
+  );
+}
+
+export async function hiddenBuiltinSkillNames(
+  prisma: Partial<Pick<PrismaClient, "user">>,
+  userId: string,
+): Promise<Set<string>> {
+  const row = await prisma.user?.findUnique({
+    where: { id: userId },
+    select: { hiddenBuiltinSkills: true },
+  });
+  return new Set((row?.hiddenBuiltinSkills ?? []).map((name) => name.toLowerCase()));
 }
 
 function rejectOversizedContent(content: string): string | undefined {
@@ -97,7 +117,8 @@ function rejectInvalidSkillFields(name: string, description: string): string | u
 
 /** Repairs references in the same transaction as the skill rename. */
 export async function renameSkillInRoutines(
-  db: Pick<Prisma.TransactionClient, "agentSkill" | "routine">,
+  db: Pick<Prisma.TransactionClient, "agentSkill" | "routine" | "space"> &
+    Partial<Pick<Prisma.TransactionClient, "user">>,
   scope: { organizationId: string } | { userId: string; spaceIds: string[] | null },
   skillId: string,
   from: string,
@@ -123,14 +144,15 @@ export async function renameSkillInRoutines(
     let rows = catalogs.get(key);
     if (!rows) {
       rows = await db.agentSkill.findMany({
-        ...visibleSkillQuery(routine),
+        ...(await visibleSkillListQuery(db, routine)),
         select: { id: true, name: true },
       });
       catalogs.set(key, rows);
     }
     if (!rows.some((row) => row.id === skillId)) continue;
 
-    const builtins = builtinAgentSkillRecords();
+    const hidden = await hiddenBuiltinSkillNames(db, routine.userId);
+    const builtins = builtinAgentSkillRecords(hidden);
     const before = mergeBuiltinSkills(
       builtins,
       rows.map((row) => (row.id === skillId ? { ...row, name: from } : row)),
@@ -173,22 +195,16 @@ export async function signalRenamedRoutines(
   for (const spaceId of spaceIds) await events?.publishSpaceChange?.(spaceId, "routines");
 }
 
-const VISIBLE_SKILL_ORDER = [
+/** The order runs look skills up in: of two with one name, the first is the one used. */
+export const VISIBLE_SKILL_ORDER = [
   { organizationId: { sort: "asc", nulls: "first" } },
   { name: "asc" },
   { id: "asc" },
 ] satisfies Prisma.AgentSkillOrderByWithRelationInput[];
 
-function visibleSkillQuery(owner: SkillOwner) {
+async function visibleSkillListQuery(prisma: Pick<PrismaClient, "space">, owner: SkillOwner) {
   return {
-    where: personalOrOrganizationItemIn(owner),
-    orderBy: VISIBLE_SKILL_ORDER,
-  } satisfies Prisma.AgentSkillFindManyArgs;
-}
-
-async function visibleSkillListQuery(prisma: PrismaClient, owner: SkillOwner) {
-  return {
-    where: await personalOrOrganizationItemListIn(prisma, owner),
+    where: await availableSkillsIn(prisma, owner),
     orderBy: VISIBLE_SKILL_ORDER,
   } satisfies Prisma.AgentSkillFindManyArgs;
 }
@@ -197,12 +213,16 @@ async function listVisibleSkillRecords(
   prisma: PrismaClient,
   owner: SkillOwner,
 ): Promise<Array<SkillRecord & { id: string }>> {
-  const rows = await prisma.agentSkill.findMany({
-    ...(await visibleSkillListQuery(prisma, owner)),
-    // Reference files are read one at a time through skill_read, never with the catalog.
-    omit: { files: true },
-  });
-  return mergeBuiltinSkills(builtinAgentSkillRecords(), rows.map(toRecord));
+  const [rows, hidden] = await Promise.all([
+    prisma.agentSkill.findMany({
+      ...(await visibleSkillListQuery(prisma, owner)),
+      // Reference files are read one at a time through skill_read, never with the catalog.
+      omit: { files: true },
+      include: { install: { select: { source: true } } },
+    }),
+    hiddenBuiltinSkillNames(prisma, owner.userId),
+  ]);
+  return mergeBuiltinSkills(builtinAgentSkillRecords(hidden), rows.map(toRecord));
 }
 
 export async function listAgentSkillRecords(prisma: PrismaClient, owner: SkillOwner) {
@@ -245,11 +265,17 @@ async function findOwnedSkill(prisma: PrismaClient, owner: SkillOwner, input: Sk
 }
 
 async function findPersonalSkillName(prisma: PrismaClient, owner: SkillOwner, name: string) {
-  const rows = await prisma.agentSkill.findMany({
-    where: { ...availableInSpace(owner), organizationId: null },
-    select: { id: true, name: true },
-  });
-  return findSkillByName(mergeBuiltinSkills<SkillKey>(builtinAgentSkillRecords(), rows), name);
+  const [rows, hidden] = await Promise.all([
+    prisma.agentSkill.findMany({
+      where: { ...availableInSpace(owner), organizationId: null },
+      select: { id: true, name: true },
+    }),
+    hiddenBuiltinSkillNames(prisma, owner.userId),
+  ]);
+  return findSkillByName(
+    mergeBuiltinSkills<SkillKey>(builtinAgentSkillRecords(hidden), rows),
+    name,
+  );
 }
 
 /** The text files stored beside a skill's SKILL.md, keyed by relative path. */
@@ -262,18 +288,39 @@ export function skillFiles(value: unknown): Record<string, string> {
   );
 }
 
+/** What a skill with scripts puts on the bot's computer. */
+export type SkillOnComputer = {
+  id: string;
+  name: string;
+  content: string;
+  files: Record<string, string>;
+};
+
+/** Agent Skills keep runnable code under scripts/; a skill with none needs no computer. */
+function hasScripts(files: Record<string, string>): boolean {
+  return Object.keys(files).some((file) => file.startsWith("scripts/"));
+}
+
+/**
+ * Reads a skill, or one of its files. `install` copies a skill with scripts to the run's
+ * computer and returns the folder it is in there; without a computer the skill is only read.
+ */
 export async function skillReadFromTool(
   prisma: PrismaClient,
   owner: SkillOwner,
   input: { name?: string; skillId?: string; file?: string },
+  install?: (skill: SkillOnComputer) => Promise<string>,
 ): Promise<Record<string, unknown>> {
-  const keys = await prisma.agentSkill.findMany({
-    ...(await visibleSkillListQuery(prisma, owner)),
-    select: { id: true, name: true },
-  });
+  const [keys, hidden] = await Promise.all([
+    prisma.agentSkill.findMany({
+      ...(await visibleSkillListQuery(prisma, owner)),
+      select: { id: true, name: true },
+    }),
+    hiddenBuiltinSkillNames(prisma, owner.userId),
+  ]);
   // Builtins already have a document. Stored entries have only a name and ID here.
   const catalog = mergeBuiltinSkills<SkillKey | (SkillRecord & { id: string })>(
-    builtinAgentSkillRecords(),
+    builtinAgentSkillRecords(hidden),
     keys,
   );
   const key = matchSkill(catalog, input);
@@ -296,11 +343,14 @@ export async function skillReadFromTool(
           organizationId: true,
           content: true,
           files: true,
+          install: { select: { source: true } },
         },
       });
   const skill = builtin ?? (row && toRecord(row));
   if (!skill) return { error: "Skill not found." };
-  const files = skillFiles(row?.files);
+  const { files, missed } = editCuratedSkillFiles(row?.install?.source, skillFiles(row?.files));
+  if (missed.length)
+    getLogger().warn("skill.curated_edit_missed", { skill: skill.name, files: missed });
   const paths = Object.keys(files).sort();
   const wanted = input.file?.trim().replace(/^\.\//, "");
   if (wanted) {
@@ -309,7 +359,7 @@ export async function skillReadFromTool(
     if (text === undefined) return { error: `No file "${wanted}" in this skill.`, files: paths };
     return { name: skill.name, file: wanted, content: text };
   }
-  return {
+  const result = {
     name: skill.name,
     description: skill.description,
     source: skill.source,
@@ -317,6 +367,14 @@ export async function skillReadFromTool(
     content: skill.content,
     ...(paths.length ? { files: paths } : {}),
   };
+  if (!install || !hasScripts(files)) return result;
+  try {
+    const folder = await install({ id: skill.id, name: skill.name, content: skill.content, files });
+    return { ...result, folder };
+  } catch (error) {
+    const reason = error instanceof Error ? error.message : "unknown error";
+    return { ...result, folderError: `Could not copy the skill to your computer: ${reason}` };
+  }
 }
 
 export async function skillCreateFromTool(

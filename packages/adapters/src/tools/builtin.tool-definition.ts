@@ -1,12 +1,19 @@
 import type { ConnectorTool } from "@rakazo/adapter-kit";
 import { FLEET_TOOL_NAMES } from "@rakazo/contracts";
 import { readUsageTool } from "../billing/read-usage.tool-definition.js";
+import { devSandboxToolDefinition } from "../computers/dev-sandboxes/dev-sandbox.tool-definition.js";
 import { connectCredentialProxyTool } from "../credential-proxy/credential-proxy.tool-definition.js";
 import { phoneAppUsageTool } from "../devices/tools/phone-app-usage.tool-definition.js";
+import { macMessagesTools } from "../mac-messages/mac-messages.tool-definition.js";
 import { meetingTranscriptTool } from "../meetings/meeting-chat.tool-definition.js";
 import { teamChatTools } from "../messaging/team-chat/team-chat-tools.tool-definition.js";
 import { personalCalendarTools } from "../personal-calendar/personal-calendar.tool-definition.js";
+import { personalContactsTools } from "../personal-contacts/personal-contacts.tool-definition.js";
+import { personalLocationTools } from "../personal-location/personal-location.tool-definition.js";
+import { personalMailTools } from "../personal-mail/personal-mail.tool-definition.js";
+import { personalNotesTools } from "../personal-notes/personal-notes.tool-definition.js";
 import { routineItemsTool } from "../routines/items/routine-items.tool-definition.js";
+import { FIND_TOOL, USE_TOOL } from "./bridge-tool-names.js";
 import { collectionToolDefinitions } from "./builtin-collections.tool-definition.js";
 import { computerTools } from "./builtin-computer.tool-definition.js";
 import { conversationTools } from "./builtin-conversation.tool-definition.js";
@@ -17,6 +24,7 @@ import { workTools } from "./builtin-work.tool-definition.js";
 
 export const DELEGATION_TOOL_NAMES = new Set<string>([
   "run_subagent",
+  "stop_subagent",
   "spawn_bot",
   "archive_bot",
   "handoff_to_bot",
@@ -24,8 +32,17 @@ export const DELEGATION_TOOL_NAMES = new Set<string>([
   ...FLEET_TOOL_NAMES,
 ]);
 
+export const macAppTools = [
+  ...personalNotesTools,
+  ...macMessagesTools,
+  ...personalContactsTools,
+  ...personalMailTools,
+  ...personalLocationTools,
+];
+
 export const builtinAgentTools: ConnectorTool[] = [
   ...computerTools,
+  devSandboxToolDefinition,
   ...conversationTools,
   meetingTranscriptTool,
   ...teamChatTools,
@@ -38,11 +55,11 @@ export const builtinAgentTools: ConnectorTool[] = [
   ...personalCalendarTools,
   phoneAppUsageTool,
   readUsageTool,
+  ...macAppTools,
   ...fleetTools,
 ];
 
-export const FIND_TOOL = "find_tool";
-export const USE_TOOL = "use_tool";
+export { FIND_TOOL, USE_TOOL };
 
 /** The two tools that reach built-ins left out of the tool list; `nameIndex` lists those by area. */
 export function bridgeToolDefinitions(
@@ -71,7 +88,7 @@ export function bridgeToolDefinitions(
     },
     {
       name: USE_TOOL,
-      description: "Run a tool returned by find_tool this turn.",
+      description: "Run a tool loaded by find_tool. Reload it each turn, even if used before.",
       inputSchema: {
         type: "object",
         properties: {

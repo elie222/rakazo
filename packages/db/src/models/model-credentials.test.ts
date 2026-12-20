@@ -17,15 +17,15 @@ describe("findModelCredential", () => {
       userModelCredential: { findFirst: credentialFindFirst },
     } as unknown as PrismaClient;
 
-    await findModelCredential(prisma, { userId: "user" }, "xai");
+    await findModelCredential(prisma, { userId: "user", spaceId: "space" }, "xai");
 
     expect(preferenceFindFirst).toHaveBeenCalledWith({
-      where: { userId: "user", credential: { provider: "xai" } },
+      where: expect.objectContaining({ userId: "user", credential: { provider: "xai" } }),
       include: { credential: true },
       orderBy: [{ updatedAt: "desc" }, { credentialId: "desc" }],
     });
     expect(credentialFindFirst).toHaveBeenCalledWith({
-      where: { userId: "user", provider: "xai" },
+      where: expect.objectContaining({ userId: "user", provider: "xai" }),
       orderBy: newestModelCredentialOrder,
     });
   });
@@ -50,17 +50,22 @@ describe("findModelCredential", () => {
     } as unknown as PrismaClient;
 
     await expect(
-      findModelCredential(prisma, { userId: "user" }, "openai-compatible", "other-model"),
+      findModelCredential(
+        prisma,
+        { userId: "user", spaceId: "space" },
+        "openai-compatible",
+        "other-model",
+      ),
     ).resolves.toEqual({
       ...matching.credential,
       defaultModel: "other-model",
     });
     expect(preferenceFindFirst).toHaveBeenCalledWith({
-      where: {
+      where: expect.objectContaining({
         userId: "user",
         modelId: "other-model",
         credential: { provider: "openai-compatible" },
-      },
+      }),
       include: { credential: true },
       orderBy: [{ updatedAt: "desc" }, { credentialId: "desc" }],
     });
@@ -106,14 +111,24 @@ describe("findModelCredential", () => {
     } as unknown as PrismaClient;
 
     await expect(
-      findModelCredential(prisma, { userId: "user" }, "openai-codex", "gpt-5.3-codex-spark"),
+      findModelCredential(
+        prisma,
+        { userId: "user", spaceId: "space" },
+        "openai-codex",
+        "gpt-5.3-codex-spark",
+      ),
     ).resolves.toEqual({
       ...older,
       defaultModel: "gpt-5.3-codex-spark",
       thinkingLevel: null,
     });
     await expect(
-      findModelCredential(prisma, { userId: "user" }, "openai-codex", "gpt-6-luna"),
+      findModelCredential(
+        prisma,
+        { userId: "user", spaceId: "space" },
+        "openai-codex",
+        "gpt-6-luna",
+      ),
     ).resolves.toEqual({
       ...newer,
       defaultModel: "gpt-6-luna",
@@ -307,12 +322,17 @@ it.each([
     userModelPreference: { findMany: findPreferences },
     userModelCredential: { findMany: findCredentials },
   } as unknown as PrismaClient;
-  expect(await findModelCredential(prisma, { userId: "user" }, provider, "gpt-4o")).toMatchObject({
+  expect(
+    await findModelCredential(prisma, { userId: "user", spaceId: "space" }, provider, "gpt-4o"),
+  ).toMatchObject({
     id: credential.id,
     defaultModel: "gpt-4o",
   });
   expect(findCredentials).toHaveBeenCalledWith({
-    where: { userId: "user", provider: { in: ["azure", "azure-openai-responses"] } },
+    where: expect.objectContaining({
+      userId: "user",
+      provider: { in: ["azure", "azure-openai-responses"] },
+    }),
   });
   expect(
     chooseModelCredential({

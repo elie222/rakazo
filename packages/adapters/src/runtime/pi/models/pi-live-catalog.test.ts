@@ -144,6 +144,10 @@ describe("live catalog merge and execution", () => {
       maxTokens: REASONING_MODEL_MAX_TOKENS,
     });
   });
+  it("does not price a live-only model at another model's rates", () => {
+    const live = resolveRuntimeModel({ provider, id: added });
+    expect(live.model?.cost).toEqual({ input: 0, output: 0, cacheRead: 0, cacheWrite: 0 });
+  });
   it("gives a live-only model the default window and bounded output cap instead of an unrelated sibling's", () => {
     const unrelated = resolveRuntimeModel({ provider: "openrouter", id: "vendor/new-chat:free" });
     expect(unrelated.hasCardCeiling).toBe(false);
@@ -272,6 +276,9 @@ describe("live catalog merge and execution", () => {
     "tts-1",
     "tts_1",
     "whisper-1",
+    "meta-llama/llama-prompt-guard-2-22m",
+    "meta-llama/llama-guard-4-12b",
+    "canopylabs/orpheus-v1-english",
     "transcribe",
     "gpt-audio",
     "gpt-realtime",
@@ -300,6 +307,11 @@ describe("live catalog merge and execution", () => {
     "Mistral-7B-Instruct-v0.3",
     "grok-2-vision-1212",
   ])("allows chat id %s", (id) => expect(isChatModelId(id)).toBe(true));
+  it("never synthesizes a live chat catalog entry for a registered decision model", () => {
+    expect(liveCatalogEntry("opencode-go", "jev-1.14")).toBeUndefined();
+    expect(liveCatalogEntry("opencode-go", "gemini-decision-1")).toBeUndefined();
+    expect(liveCatalogEntry("opencode", "jev-1.14")).toBeUndefined();
+  });
 });
 
 describe("provider catalog cache", () => {

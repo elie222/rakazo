@@ -19,6 +19,13 @@ its connection.
 
 Introduced in #2703.
 
+## `expo-audio@58.0.12.patch`
+
+On iOS, switching to playback with mixing enabled preserves the previous
+call’s voice chat mode. Reset that mode when entering playback and keep the
+requested options. Drop once expo-audio restores default mode itself. Verify
+by switching from voice chat to mixed playback and checking the session mode.
+
 ## `expo-speech@58.0.4.patch`
 
 Mobile speech: `Speech.speak` started the native call and dropped its promise,
@@ -28,6 +35,20 @@ for `onDone` or `onError` never finished. The patch passes that rejection to the
 utterance's `onError` and clears its callbacks. Drop once expo-speech reports a
 rejected `speak` through `onError` itself — check a speak with an unknown voice
 identifier calls `onError`.
+
+## `expo-sharing@58.0.23.patch`
+
+Mobile share picker: dismissing the sheet cleared every staged file in the app
+group, including ones Rakazo had already imported or was still reading. The app
+releases each staged file itself once it has imported or discarded it, so the
+blanket `removeAll()` deleted files another share still needed — the next share
+opened empty or with a half-spent payload. The patch leaves the individual
+cleanup in place and stops the module from clearing the whole payload on
+dismiss. Drop when expo-sharing offers the per-file cleanup the app already does,
+or stops clearing the app group when its sheet closes — re-verify by sharing a
+file, dismissing the sheet, then sharing a second file.
+
+Introduced in #6635.
 
 ## `fflate@0.8.3.patch`
 
@@ -43,13 +64,28 @@ Introduced in #3694, which also carries the regression test.
 
 ## `react-native-enriched-markdown@1.2.0.patch`
 
+On iOS and Android, tables size each column independently, so even two
+columns can overflow a message. Spread spare width across compact tables.
+For wider tables, keep narrow columns at their content width
+and split the remaining space between wider ones, allowing scrolling
+when wrapping would leave less than 76 points per wide column. Drop when both
+native measurement and drawing fit columns to the available width upstream.
+
 On Android, wide code blocks and tables reserve the first motion events to
-distinguish sideways drags from vertical chat scrolling. Their viewports
+distinguish sideways drags from vertical chat scrolling. Once a block takes
+a horizontal drag, it cancels the chat’s swipe-to-reply gesture. The viewports
 start at the physical left, and table layout preserves the user's scroll
 position where it still fits. A code block's header buttons (copy, wrap) claim
 their touch as checkboxes do, so the chat message's Pressable can't cancel the
 tap. Drop when an upstream release handles these behaviors in a vertical chat
-list inside a Pressable (#6368, #6369, #8404).
+list inside a Pressable (#6368, #6369, #8404, #9167).
+
+On iOS, text is measured at the unrounded width Yoga offers, but the frame it
+lands in is rounded to whole pixels and can be a pixel narrower. A line that
+only just fit then wraps once more, and the reply loses its last line (#7319).
+The patch wraps measured text at the width rounded down to the pixel grid.
+Drop on an upgrade whose shadow node takes the size the view laid out (1.3.0
+does): check a long mixed CJK reply at several text sizes keeps its last line.
 
 ## `@expo__ui@58.1.1.patch`
 

@@ -336,10 +336,18 @@ describe("connectionModels", () => {
   it("lists an OpenAI-compatible connection's enabled models", () => {
     expect(
       connectionModels(
-        credential({ provider: COMPATIBLE, modelId: "x", enabledModelIds: ["x", "y"] }),
+        credential({
+          provider: COMPATIBLE,
+          modelId: "x",
+          enabledModelIds: ["x", "y"],
+          modelLabels: { x: "Fast Chat" },
+        }),
         catalog,
-      ).map((model) => model.id),
-    ).toEqual(["x", "y"]);
+      ),
+    ).toEqual([
+      { id: "x", label: "Fast Chat" },
+      { id: "y", label: "y" },
+    ]);
     expect(
       connectionModels(credential({ provider: COMPATIBLE, modelId: "x" }), catalog).map(
         (model) => model.id,
@@ -384,6 +392,29 @@ describe("connection-specific live capabilities", () => {
     expect(
       modelThinkingLevels(customized, { ...entry, thinkingLevels: ["low", "high"] }, "live-model"),
     ).toEqual(["low", "high"]);
+  });
+
+  it("uses per-model thinking levels probed from a CLI connection", () => {
+    const cli = credential({
+      provider: "antigravity-cli",
+      authKind: "cli",
+      enabledModelIds: ["gemini-4-neon", "gemini-plain"],
+      modelThinkingLevels: { "gemini-4-neon": ["low", "medium", "high", "xhigh"] },
+    });
+    expect(modelThinkingLevels(cli, undefined, "gemini-4-neon")).toEqual([
+      "low",
+      "medium",
+      "high",
+      "xhigh",
+    ]);
+    expect(modelThinkingLevels(cli, undefined, "gemini-plain")).toEqual([]);
+    expect(modelSettingsThinkingLevels(cli, undefined, "gemini-4-neon")).toEqual([
+      "off",
+      "low",
+      "medium",
+      "high",
+      "xhigh",
+    ]);
   });
 });
 

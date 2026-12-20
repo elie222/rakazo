@@ -2,12 +2,19 @@ import { taskCallbackRootKey } from "@rakazo/adapters";
 import type { Auth } from "@rakazo/auth";
 import { mcpOAuthConfig } from "@rakazo/auth/mcp-oauth-config";
 import type { PublicTask } from "@rakazo/contracts";
-import { CreateTaskInputSchema, TaskMessageInputSchema } from "@rakazo/contracts";
+import {
+  BOT_AVATAR_FILE_PATH,
+  BOT_MCP_PATH,
+  CreateTaskInputSchema,
+  TaskMessageInputSchema,
+  taskSettled,
+} from "@rakazo/contracts";
 import { ClientError } from "@rakazo/core";
 import type { PrismaClient } from "@rakazo/db";
 import { getLogger } from "@rakazo/logging";
 import type { Context, Hono } from "hono";
 import type * as z from "zod";
+import { noStore } from "../http/no-store.js";
 import { requestBodyLimit } from "../http/request-body-limit.js";
 import type { BotAccess, BotAccessDeps, KeyCaller } from "./bot-access.js";
 import { createBotAccess, publicApiFailure } from "./bot-access.js";
@@ -154,13 +161,22 @@ export function mountPublicApiRoutes(
     c.json(openapi, 200, { "cache-control": "public, max-age=300" }),
   );
 
+  app.use("/api/v1/models", noStore);
   for (const path of ["/api/v1/chat/*", "/api/v1/tasks", "/api/v1/tasks/*"])
-    app.use(path, requestBodyLimit(MAX_PUBLIC_API_BODY_BYTES));
+    app.use(path, noStore, requestBodyLimit(MAX_PUBLIC_API_BODY_BYTES));
 
   app.get(
     "/api/v1/models",
     withCaller(access, openAiError, async (c, caller) =>
       c.json(modelList(await access.listBots(caller))),
+    ),
+  );
+
+  app.get(
+    `${BOT_AVATAR_FILE_PATH}/:spaceId/:botId`,
+    noStore,
+    withCaller(access, openAiError, (c, caller) =>
+      access.avatar(caller, c.req.param("spaceId")!, c.req.param("botId")!),
     ),
   );
 
@@ -250,6 +266,7 @@ export function mountPublicApiRoutes(
     "/api/v1/tasks/:id/events",
     withCaller(access, taskError, async (c, caller) => {
       const started = await access.getTask(caller, taskIdParam(c));
+      if (!taskSettled(started.task.status)) access.assertCanFollow(caller);
       return eventStream(
         c.req.raw.signal,
         async (signal, send, ping) => {
@@ -307,5 +324,6 @@ export async function mountBotAccess(
   });
   mountPublicApiRoutes(app, access, env?.apiKeyRequestsPerMinute);
   mountMcpOAuthMetadata(app, oauth && deps.auth.handler);
+  app.use(BOT_MCP_PATH, noStore);
   mountMcpRoute(app, access, oauth?.access(deps.auth));
 }

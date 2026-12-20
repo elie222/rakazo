@@ -262,6 +262,47 @@ describePostgres("steering after a run ends without completing (PostgreSQL)", ()
     expect(await system.steeringMessage.count({ where: { runId: fixture.run.id } })).toBe(0);
   });
 
+  it("does not start a continuation again for the message a completed one never claimed", async () => {
+    const fixture = await runSteeredByMessage("running");
+    await system.steeringMessage.deleteMany({ where: { botId } });
+    const message = await createThreadMessage(system, {
+      threadId,
+      role: "user",
+      authorUserId: userId,
+      blocks: [{ kind: "text", text: "Only the headlines, please" }],
+    });
+    await system.steeringMessage.create({ data: { messageId: message.id, botId, userId } });
+    await system.run.update({ where: { id: fixture.run.id }, data: { status: "completed" } });
+    const continuationId = await asOwner(() =>
+      prisma.$transaction((tx) => createPendingSteeringRun(tx, { spaceId, threadId, botId })),
+    );
+    const continuation = await system.run.update({
+      where: { id: continuationId! },
+      data: { status: "running", startedAt: new Date(), leaseOwner: "worker-1", leaseFence: 1 },
+    });
+    const attempt = await system.attempt.create({
+      data: { runId: continuation.id, fence: 1, status: "running" },
+    });
+
+    const result = await asOwner(() =>
+      finalizeRun(prisma, {
+        spaceId,
+        threadId,
+        botId,
+        runId: continuation.id,
+        taskId: continuation.taskId,
+        attemptId: attempt.id,
+        leaseOwner: "worker-1",
+        leaseFence: 1,
+        outcome: "completed",
+        blocks: [{ kind: "text", text: "Done." }],
+      }),
+    );
+
+    expect(result).toMatchObject({ continuationRunId: null });
+    expect(await system.steeringMessage.count({ where: { messageId: message.id } })).toBe(0);
+  });
+
   it("still continues a message the failed run claimed but never replied to", async () => {
     const fixture = await runSteeredByMessage("running");
 
@@ -378,7 +419,10 @@ describePostgres("steering after a run ends without completing (PostgreSQL)", ()
       }),
     );
 
-    expect(result).toEqual({ continuationRunId: expect.any(String) });
+    expect(result).toEqual({
+      continuationRunId: expect.any(String),
+      messageId: expect.any(String),
+    });
     const continuation = await system.run.findUniqueOrThrow({
       where: { id: (result as { continuationRunId: string }).continuationRunId },
     });

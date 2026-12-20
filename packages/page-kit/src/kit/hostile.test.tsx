@@ -30,6 +30,7 @@ const SHAPED: { [K in PageKitComponentName]?: { [P in keyof Props<K>]?: readonly
   Checklist: { items: ["text", "done", "meta", "id"] },
   Table: { columns: [], rows: [], align: [] },
   Segmented: { options: ["value", "label", "count"] },
+  Plot: { spec: ["marks", "data"], data: [] },
   LineChart: {
     points: ["label", "value"],
     lines: ["label", "values"],
@@ -109,6 +110,7 @@ const PLAIN = new Set<PageKitComponentName>([
   "BackToTop",
   "Quote",
   "Equation",
+  "WidgetPreview",
   "Frac",
   "Pow",
   "Sqrt",
@@ -116,6 +118,7 @@ const PLAIN = new Set<PageKitComponentName>([
   "Paren",
   "Button",
   "ReplyButton",
+  "RunRoutineButton",
   "CopyButton",
   "LinkButton",
   "TextLink",

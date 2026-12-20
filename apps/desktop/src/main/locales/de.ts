@@ -5,6 +5,7 @@ export const DE_MESSAGES: Record<string, string> = {
   "Revoke Local Computer Access": "Zugriff auf lokalen Computer widerrufen",
   "Change Rakazo Server…": "Rakazo-Server wechseln …",
   "Switch Server": "Server wechseln",
+  "Open Server in New Window": "Server in neuem Fenster öffnen",
   "Add Server…": "Server hinzufügen …",
   "Hide {name}": "{name} ausblenden",
   "Hide Others": "Andere ausblenden",
@@ -47,6 +48,7 @@ export const DE_MESSAGES: Record<string, string> = {
   "Checking for Updates…": "Nach Updates wird gesucht …",
   "Downloading Update…": "Update wird geladen …",
   "Restart to Update…": "Zum Aktualisieren neu starten …",
+  "Installing Update…": "Update wird installiert …",
   "Downloading Rakazo {version}…": "Rakazo {version} wird geladen …",
   "Rakazo {version} is ready to install.": "Rakazo {version} ist bereit zur Installation.",
   Restart: "Neu starten",
@@ -69,6 +71,29 @@ export const DE_MESSAGES: Record<string, string> = {
   "The update could not be completed. Try again later.":
     "Das Update konnte nicht abgeschlossen werden. Versuche es später erneut.",
   "Could not reach the update server.": "Der Update-Server ist nicht erreichbar.",
+  "your voice provider": "dein Sprachdienst",
+  "Allow {provider} to control apps when you start Live?":
+    "Darf {provider} Apps steuern, wenn du Live startest?",
+  "{provider} receives your commands as text and can read and control apps, including seeing images of their windows. Audio stays on this Mac unless you turn off local transcription. You can forget this approval in Live control settings.":
+    "{provider} erhält deine Befehle als Text und kann App-Inhalte lesen, Apps steuern und Bilder ihrer Fenster sehen. Deine Audiodaten bleiben auf diesem Mac, solange du die lokale Transkription nicht ausschaltest. Du kannst diese Erlaubnis in den Einstellungen für die Live-Steuerung widerrufen.",
+  "{provider} receives your audio and can read and control apps you ask Live to open, including seeing images of their windows. You can forget this approval in Live control settings.":
+    "{provider} erhält deine Audiodaten und kann die Apps steuern, die du von Live öffnen lässt, ihre Inhalte lesen und Bilder ihrer Fenster sehen. Du kannst diese Erlaubnis in den Einstellungen für die Live-Steuerung widerrufen.",
+  "Live starts with {app} and can switch apps. {provider} receives your audio, window text and images of app windows. This applies to future Live sessions on this device. You can forget this approval in Live control settings.":
+    "Live startet mit {app} und kann zwischen Apps wechseln. {provider} erhält deine Audiodaten, den Fenstertext und Bilder der App-Fenster. Das gilt auch für künftige Live-Sitzungen auf diesem Gerät. Du kannst diese Erlaubnis in den Einstellungen für die Live-Steuerung widerrufen.",
+  "Allow hands-free Live on this device": "Freihändige Live-Steuerung auf diesem Gerät erlauben",
+  "Hands-free Live can switch apps, click and fill empty fields without asking. Nearby voices or misleading screens could trigger actions.":
+    "Im Freihandmodus kann Live ohne Rückfrage zwischen Apps wechseln, klicken und leere Felder ausfüllen. Stimmen in der Nähe oder irreführende Bildschirminhalte können Aktionen auslösen.",
+  "Allow and start Live": "Erlauben und Live starten",
+  "Let your voice provider read and control {app} while you talk?":
+    "Darf dein Sprachdienst während des Gesprächs den Inhalt von {app} lesen und die App steuern?",
+  "It will receive your audio and window text, and may see images of the whole app window.":
+    "Der Dienst erhält deine Audiodaten und den Fenstertext und kann Bilder des gesamten App-Fensters sehen.",
+  "Allow your voice provider to read and control apps you switch to during this session, starting with {app}?":
+    "Darf dein Sprachanbieter in dieser Sitzung die Apps lesen und steuern, zu denen du wechselst, beginnend mit {app}?",
+  "Live control": "Live-Steuerung",
+  "Click the app you want to control by voice.":
+    "Klicke auf die App, die du per Sprache steuern möchtest.",
+  "Start live control": "Live-Steuerung starten",
   "Allow local computer access?": "Zugriff auf den lokalen Computer erlauben?",
   "Allow bots to use this computer?": "Bots die Nutzung dieses Computers erlauben?",
   "Let a bot browse through this computer?":
@@ -148,8 +173,6 @@ export const DE_MESSAGES: Record<string, string> = {
   "Could not reach that address.": "Diese Adresse ist nicht erreichbar.",
   "A connection attempt is already running.": "Ein Verbindungsversuch läuft bereits.",
   "Could not open that server. {detail}": "Dieser Server konnte nicht geöffnet werden. {detail}",
-  "Could not reconnect to the saved server. {detail}":
-    "Die Verbindung zum gespeicherten Server konnte nicht wiederhergestellt werden. {detail}",
   "The server page did not become ready.": "Die Serverseite wurde nicht bereit.",
   "Page failed to load.": "Die Seite konnte nicht geladen werden.",
   "Renderer stopped ({reason}).": "Der Renderer wurde beendet ({reason}).",
@@ -192,6 +215,8 @@ export const DE_MESSAGES: Record<string, string> = {
     "Die Rakazo-Dienste wurden nicht gestartet. Sieh dir die Ausgabe unten an und versuche es erneut.",
   "The stack started but the web app did not answer. Retry, and check the output below.":
     "Der Stack wurde gestartet, aber die Web-App hat nicht geantwortet. Versuche es erneut und sieh dir die Ausgabe unten an.",
+  "Check that the desktop stack’s .env file is readable and no larger than 4 MiB, then retry.":
+    "Prüfe, ob die .env-Datei des lokalen Desktop-Stacks lesbar und höchstens 4 MiB groß ist. Versuche es dann erneut.",
   "Could not prepare the local stack. Retry.":
     "Der lokale Stack konnte nicht vorbereitet werden. Versuche es erneut.",
   "Could not stop the local stack. Check that Docker is running, then try again.":
@@ -265,4 +290,65 @@ export const DE_MESSAGES: Record<string, string> = {
   "Allow {name} to show notifications?": "{name} erlauben, Mitteilungen anzuzeigen?",
   "{name} was removed.": "{name} wurde entfernt.",
   "Move to Trash": "In den Papierkorb legen",
+  "Share calendar names?": "Kalendernamen teilen?",
+  "Share reminder list names?": "Namen der Erinnerungslisten teilen?",
+  "Read calendar events?": "Kalendertermine lesen?",
+  "Add calendar event?": "Kalendertermin hinzufügen?",
+  Add: "Hinzufügen",
+  "All day": "Ganztägig",
+  "Repeats every {interval} day(s)": "Wiederholt sich alle {interval} Tag(e)",
+  "Repeats every {interval} week(s)": "Wiederholt sich alle {interval} Woche(n)",
+  "{count} occurrences": "{count} Wiederholungen",
+  "Read reminders?": "Erinnerungen lesen?",
+  "Add reminder?": "Erinnerung hinzufügen?",
+  "Complete reminder?": "Erinnerung abschließen?",
+  Complete: "Abschließen",
+  "Search notes?": "Notizen durchsuchen?",
+  "Read note?": "Notiz lesen?",
+  "Add note?": "Notiz hinzufügen?",
+  "Read your messages?": "Deine Nachrichten lesen?",
+  "All conversations": "Alle Unterhaltungen",
+  "Send this message?": "Diese Nachricht senden?",
+  Send: "Senden",
+  "Search contacts?": "Kontakte durchsuchen?",
+  "Search Mail?": "Mail durchsuchen?",
+  Inbox: "Posteingang",
+  Sent: "Gesendet",
+  "Read email?": "E-Mail lesen?",
+  "To: {addresses}": "An: {addresses}",
+  "Cc: {addresses}": "Cc: {addresses}",
+  "Create email draft?": "E-Mail-Entwurf erstellen?",
+  Create: "Erstellen",
+  "Share your location?": "Standort teilen?",
+  Share: "Teilen",
+  "Can't read this part of the screen.": "Dieser Teil des Bildschirms kann nicht gelesen werden.",
+  "Click something to ask about it, or drag to select an area.":
+    "Klicke auf etwas, um danach zu fragen, oder ziehe, um einen Bereich auszuwählen.",
+  "Drag the app into the list and turn it on.": "Ziehe die App in die Liste und aktiviere sie.",
+  "Return to Rakazo": "Zurück zu Rakazo",
+  "Point and Ask works in other apps. Move Rakazo out of the way.":
+    "„Zeigen und fragen“ funktioniert in anderen Apps. Schiebe das Rakazo-Fenster zur Seite.",
+  "Can't tell which window is on top here.":
+    "Hier ist nicht erkennbar, welches Fenster vorne liegt.",
+  "Password fields can't be picked.": "Passwortfelder können nicht ausgewählt werden.",
+  "Picking isn't available on this desktop. Press Enter to ask without picking.":
+    "Auswählen ist auf diesem Desktop nicht verfügbar. Drücke die Eingabetaste, um ohne Auswahl zu fragen.",
+  "Point and Ask": "Zeigen und fragen",
+  "Region of {app}": "Bereich von {app}",
+  Screen: "Bildschirm",
+  "Screen region": "Bildschirmbereich",
+  "This looks like a password or key, so it can't be picked.":
+    "Das sieht nach einem Passwort oder Schlüssel aus und kann daher nicht ausgewählt werden.",
+  "This window is private, so it can't be picked.":
+    "Dieses Fenster ist privat und kann daher nicht ausgewählt werden.",
+  "To pick a region, allow Rakazo in System Settings > Privacy & Security > Screen Recording.":
+    "Um einen Bereich auszuwählen, erlaube Rakazo unter Systemeinstellungen > Datenschutz & Sicherheit > Bildschirmaufnahme.",
+  "To pick, allow Rakazo in System Settings > Privacy & Security > Accessibility.":
+    "Um auszuwählen, erlaube Rakazo unter Systemeinstellungen > Datenschutz & Sicherheit > Bedienungshilfen.",
+  "Turn on accessibility support to pick.":
+    "Aktiviere die Unterstützung für Barrierefreiheit, um auszuwählen.",
+  "Can’t reach Rakazo Cloud": "Rakazo Cloud nicht erreichbar",
+  "Can’t reach {host}": "{host} nicht erreichbar",
+  "Reconnecting…": "Verbindung wird wiederhergestellt…",
+  "Switch server": "Server wechseln",
 };

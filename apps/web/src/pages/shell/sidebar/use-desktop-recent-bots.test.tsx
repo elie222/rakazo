@@ -46,6 +46,7 @@ it("shows the five latest unsnoozed bots across Spaces and opens a bot in its ow
 
   try {
     await act(async () => root.render(<Fixture userId="user" />));
+    await vi.dynamicImportSettled();
     const bots = publish.mock.lastCall?.[0];
     expect(bots?.map(({ id }) => id)).toEqual(["bot-6", "bot-5", "bot-4", "bot-3", "bot-2"]);
     expect(bots?.[0]).toMatchObject({ unread: true, icon: undefined });

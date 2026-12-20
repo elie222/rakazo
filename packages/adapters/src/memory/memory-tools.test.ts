@@ -205,6 +205,11 @@ describe("multiline memory facts", () => {
     expect(appendMemoryFact(existing, fact)).toBe(existing);
   });
 
+  it("recognizes the same block saved on a different day across newline formats", () => {
+    const existing = "Before\r\nOffice:\r\nBerlin (saved 2026-03-01)\r\nAfter\r\n";
+    expect(appendMemoryFact(existing, "Office:\nBerlin (saved 2026-03-09)")).toBe(existing);
+  });
+
   it("does not match partial lines or nonconsecutive lines", () => {
     for (const existing of [
       "Main Office:\nBerlin\n",
@@ -288,6 +293,26 @@ describe("editMemory", () => {
     });
   });
 
+  it("does not delete a neighboring entry when a quote wraps onto an extra line", () => {
+    const doc = "- Intro\n- Trip: Lisbon — May\n- Likes tea\n";
+    expect(editMemory(doc, [remove("- Trip:\nLisbon — May")])).toEqual({
+      content: "- Intro\n- Likes tea\n",
+    });
+  });
+
+  it("matches normalized quotes across blank lines without removing adjacent facts", () => {
+    const doc = "Intro\nTrip:\n \nLisbon — May\nLikes tea\n";
+    expect(editMemory(doc, [remove("Trip:\n\nLisbon - May")])).toEqual({
+      content: "Intro\nLikes tea\n",
+    });
+  });
+
+  it("never extends a wrapped quote across more lines than it names", () => {
+    expect(editMemory("one\ntwo\nthree\n", [remove("one two\nthree")])).toMatchObject({
+      error: expect.stringContaining("No entry matches"),
+    });
+  });
+
   it("refuses a replace with no new content", () => {
     expect(editMemory(memory, [replace("London", " ")])).toMatchObject({
       error: expect.stringContaining("Use remove"),
@@ -355,12 +380,24 @@ describe("editMemory", () => {
     const rememberDescription = () =>
       builtinAgentTools.find((entry) => entry.name === "remember")?.description;
 
-    it("refuses a save over 4 KB by default", () => {
+    it("charges one character for each code point regardless of UTF-8 width", () => {
       vi.stubEnv("RAKAZO_BOT_MEMORY_MAX_KB", undefined);
-      expect(editMemory("", [add(fiveKilobytes)])).toMatchObject({
-        error: expect.stringContaining("over the 4096-byte limit"),
+      const fact = `${"測🌱".repeat(7999)}字`;
+      expect(editMemory("", [add(fact)])).toEqual({ content: `${fact}\n` });
+      expect(editMemory("", [add(`${fact}字`)])).toHaveProperty("error");
+    });
+
+    it("keeps storage bounded beyond the default prompt window", () => {
+      vi.stubEnv("RAKAZO_BOT_MEMORY_MAX_KB", undefined);
+      expect(editMemory("", [add("x".repeat(16000))])).toMatchObject({
+        error: expect.stringContaining("over the 16000-character limit"),
       });
-      expect(rememberDescription()).toContain("the 4 KB limit");
+      expect(rememberDescription()).toContain("the 16000-character limit");
+      expect(editMemory("", [add(fiveKilobytes)])).toEqual({ content: `${fiveKilobytes}\n` });
+      vi.stubEnv("RAKAZO_BOT_MEMORY_MAX_KB", "4");
+      expect(editMemory("", [add(fiveKilobytes)])).toMatchObject({
+        error: expect.stringContaining("4096-byte limit"),
+      });
     });
 
     it("takes RAKAZO_BOT_MEMORY_MAX_KB for saves and the remember description", () => {
@@ -372,12 +409,15 @@ describe("editMemory", () => {
       expect(rememberDescription()).toContain("the 32 KB limit");
     });
 
-    it.each(["0", "-5", "12.5", "lots"])("keeps 4 KB for RAKAZO_BOT_MEMORY_MAX_KB=%j", (value) => {
-      vi.stubEnv("RAKAZO_BOT_MEMORY_MAX_KB", value);
-      expect(editMemory("", [add(fiveKilobytes)])).toMatchObject({
-        error: expect.stringContaining("over the 4096-byte limit"),
-      });
-    });
+    it.each(["0", "-5", "12.5", "lots"])(
+      "keeps 16000 characters for RAKAZO_BOT_MEMORY_MAX_KB=%j",
+      (value) => {
+        vi.stubEnv("RAKAZO_BOT_MEMORY_MAX_KB", value);
+        expect(editMemory("", [add("x".repeat(16000))])).toMatchObject({
+          error: expect.stringContaining("over the 16000-character limit"),
+        });
+      },
+    );
   });
 });
 

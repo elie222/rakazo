@@ -2,10 +2,11 @@ import { plural } from "@lingui/core/macro";
 import { useLingui } from "@lingui/react/macro";
 import { isMarkableImageMimeType } from "@rakazo/contracts";
 import { Button, cn, Dialog, DialogClose, DialogContent, DialogTitle } from "@rakazo/ui-web";
-import { ChevronLeft, ChevronRight, Pencil, X } from "lucide-react";
+import { ChevronLeft, ChevronRight, Download, Pencil, X } from "lucide-react";
 import type { ReactNode } from "react";
 import {
   createContext,
+  Suspense,
   useCallback,
   useContext,
   useEffect,
@@ -14,12 +15,15 @@ import {
   useState,
 } from "react";
 import type { ArtifactTarget } from "../../../lib/pages/artifact-open";
+import { downloadArtifactUrl } from "../../../lib/pages/artifact-open";
 import type { ArtifactImageKeeper } from "../../../lib/pages/use-artifact-image";
 import { useArtifactImage, useArtifactImageKeeper } from "../../../lib/pages/use-artifact-image";
+import { lazyComponent } from "../../../lib/platform/preload-recovery";
 import { useEventListener } from "../../../lib/use-event-listener";
 import { useNearViewport } from "../../../lib/use-near-viewport";
 import { isEditableTarget } from "../shell-shortcuts";
-import { ImageMarkup } from "./image-markup";
+
+const ImageMarkup = lazyComponent(() => import("./image-markup").then((mod) => mod.ImageMarkup));
 
 export type GalleryImage = {
   artifactId: string;
@@ -66,6 +70,7 @@ export function MessageImageRow({ images }: { images: GalleryImage[] }) {
         return (
           <button
             key={`${galleryImageKey(image)}-${position}`}
+            data-message-attachment
             type="button"
             aria-label={
               counts
@@ -191,29 +196,54 @@ function LightboxPicture({
   image,
   keeper,
   marking,
+  onMark,
   onMarked,
 }: {
   image: GalleryImage;
   keeper: ArtifactImageKeeper;
   marking: boolean;
+  onMark: () => void;
   onMarked: (sent: boolean) => void;
 }) {
+  const { t } = useLingui();
   const src = useArtifactImage(image.target, image.artifactId, true, keeper);
   if (marking && src)
     return (
-      <ImageMarkup
-        image={image}
-        src={src}
-        onCancel={() => onMarked(false)}
-        onSent={() => onMarked(true)}
-      />
+      <Suspense>
+        <ImageMarkup
+          image={image}
+          src={src}
+          onCancel={() => onMarked(false)}
+          onSent={() => onMarked(true)}
+        />
+      </Suspense>
     );
   return src ? (
-    <img
-      src={src}
-      alt={image.name}
-      className="max-h-full max-w-[calc(100%-6rem)] cursor-zoom-out rounded-xl object-contain"
-    />
+    <>
+      <img
+        src={src}
+        alt={image.name}
+        className="max-h-full max-w-[calc(100%-6rem)] cursor-zoom-out rounded-xl object-contain"
+      />
+      <div className="absolute end-12 top-2 flex gap-2">
+        <Button
+          variant="floating"
+          size="icon-sm"
+          aria-label={t`Download ${image.name}`}
+          onClick={() => downloadArtifactUrl(image.name, src)}
+        >
+          <Download strokeWidth={1.8} />
+        </Button>
+        {image.mimeType &&
+        !("sideThreadId" in image.target && image.target.sideThreadId) &&
+        isMarkableImageMimeType(image.mimeType) &&
+        !image.messageId?.startsWith("progress:") ? (
+          <Button variant="floating" size="icon-sm" aria-label={t`Mark up`} onClick={onMark}>
+            <Pencil strokeWidth={1.8} />
+          </Button>
+        ) : null}
+      </div>
+    </>
   ) : (
     <div className="size-40 rounded-xl bg-muted" />
   );
@@ -282,22 +312,9 @@ export function ImageLightbox({
             image={current}
             keeper={keeper}
             marking={marking}
+            onMark={() => setMarking(true)}
             onMarked={(sent) => (sent ? onClose() : setMarking(false))}
           />
-          {marking ||
-          !current.mimeType ||
-          !isMarkableImageMimeType(current.mimeType) ||
-          current.messageId?.startsWith("progress:") ? null : (
-            <Button
-              variant="floating"
-              size="icon-sm"
-              aria-label={t`Mark up`}
-              onClick={() => setMarking(true)}
-              className="absolute end-12 top-2"
-            >
-              <Pencil strokeWidth={1.8} />
-            </Button>
-          )}
           <DialogClose
             ref={close}
             render={

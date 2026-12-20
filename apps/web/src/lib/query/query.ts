@@ -97,9 +97,11 @@ export function seedOnLeave(
   latest: Omit<AppBootstrap, "thread" | "routines" | "firstBotDue">,
   chat: ChatTarget | undefined,
   snapshot: AppBootstrap["thread"],
+  pinnedThreadId?: string,
 ): AppBootstrap {
   const selected =
     snapshot &&
+    (!pinnedThreadId || snapshot.threadId !== pinnedThreadId) &&
     chat &&
     (chat.groupId
       ? snapshot.groupId === chat.groupId
@@ -116,11 +118,16 @@ export function useQueryUserId(): string | null {
   return useContext(QueryUserContext);
 }
 
-/** Query helpers for the space these components act on: a bound settings space or the selected one. */
-export function useSpaceQueries(): SpaceQueries {
+/** Query helpers for the space these components act on: a pinned space, a bound settings space, or the selected one. */
+export function useSpaceQueries(pinnedSpaceId?: string | null): SpaceQueries {
   const userId = useQueryUserId();
   const boundSpaceId = useBoundSpaceId();
-  const spaceId = boundSpaceId === undefined ? selectedSpaceId() : boundSpaceId;
+  const spaceId =
+    pinnedSpaceId !== undefined
+      ? pinnedSpaceId
+      : boundSpaceId === undefined
+        ? selectedSpaceId()
+        : boundSpaceId;
   return spaceQueries(userId, spaceId);
 }
 
@@ -138,6 +145,10 @@ export function useSpaceQueries(): SpaceQueries {
  * cancelled.
  */
 export function useSave<Input = void, Saved = unknown>(options: {
+  /** Pin this action to the space that supplied its data, even outside a space provider. */
+  spaceId?: string | null;
+  /** Keep credentials out of the pending and settled state exposed to the screen. */
+  sensitive?: boolean;
   save: (input: Input, rpc: RpcClient) => Promise<Saved>;
   /** The reads the save makes out of date, which may depend on what was saved. */
   stale?: readonly QueryKey[] | ((input: Input) => readonly QueryKey[]);
@@ -151,13 +162,14 @@ export function useSave<Input = void, Saved = unknown>(options: {
 }) {
   const queryClient = useQueryClient();
   const userId = useQueryUserId();
-  const boundSpaceId = useBoundSpaceId();
+  const inheritedSpaceId = useBoundSpaceId();
+  const boundSpaceId = options.spaceId === undefined ? inheritedSpaceId : options.spaceId;
   const scopeNow = () => {
     const spaceId = boundSpaceId === undefined ? selectedSpaceId() : boundSpaceId;
     return { spaceId, key: scopePath(userId, spaceId).join("\n") };
   };
   const [saves, setSaves] = useState<
-    Record<string, { input: Input; pending: boolean; error: Error | null }>
+    Record<string, { input: Input | undefined; pending: boolean; error: Error | null }>
   >({});
   // React state is a render behind; this is what a second call in the same tick is checked against.
   const inFlight = useRef(new Set<string>());
@@ -177,13 +189,15 @@ export function useSave<Input = void, Saved = unknown>(options: {
       const { spaceId, key } = scopeNow();
       if (inFlight.current.has(key)) return;
       inFlight.current.add(key);
-      setSaves((now) => ({ ...now, [key]: { input, pending: true, error: null } }));
+      const visibleInput = options.sensitive ? undefined : input;
+      setSaves((now) => ({ ...now, [key]: { input: visibleInput, pending: true, error: null } }));
       const { save, stale = [], onSaved, failed, onFailed, closesScreen } = options;
       const shown = () => mounted.current && shownScope.current().key === key;
       const finish = (error: Error | null) => {
         inFlight.current.delete(key);
-        if (mounted.current)
-          setSaves((now) => ({ ...now, [key]: { input, pending: false, error } }));
+        const result = { input: visibleInput, pending: false, error };
+        if (mounted.current) setSaves((now) => ({ ...now, [key]: result }));
+        return result;
       };
       const rpc = spaceId ? rpcForSpace(spaceId) : createSpaceRpc(null);
       void (async () => save(input, rpc))().then(
@@ -192,14 +206,18 @@ export function useSave<Input = void, Saved = unknown>(options: {
           await Promise.allSettled(
             reads.map((queryKey) => queryClient.invalidateQueries({ queryKey })),
           );
-          if (!closesScreen || !shown()) finish(null);
+          const settledSave = !closesScreen || !shown() ? finish(null) : null;
           if (!shown()) return;
           try {
             await onSaved?.(saved, input);
           } catch (error) {
-            // The save went through; what failed came after it, such as leaving the screen. The
-            // controls come back with the reason instead of staying held.
-            finish(error as Error);
+            if (!settledSave) finish(error as Error);
+            else if (mounted.current) {
+              setSaves((now) => {
+                if (now[key] !== settledSave) return now;
+                return { ...now, [key]: { ...settledSave, error: error as Error } };
+              });
+            }
             if (failed && shown()) toast.error(errorText(error, failed));
           }
         },

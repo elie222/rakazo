@@ -3,6 +3,7 @@
 import { act } from "react";
 import { createRoot } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { WidgetPreview } from "./data.js";
 import { SourceStamp } from "./dataviz.js";
 import { useSource } from "./theme.js";
 
@@ -75,6 +76,30 @@ const live = (extra: Declared = {}) => ({
   asOf: "2026-10-30T00:00:00Z",
   live: { refreshSeconds: 60, ...extra },
 });
+
+it.each(["metrics", "list"])(
+  "refreshes the %s widget preview without exposing unrelated values",
+  (layout) => {
+    const id = declare({
+      ...live(),
+      widget: { layout, fields: [{ label: "Demos", path: ["total"] }] },
+    });
+    const container = document.createElement("div");
+    const root = createRoot(container);
+    act(() => root.render(<WidgetPreview source={id} />));
+    unmounts.push(() => act(() => root.unmount()));
+    expect(container.textContent).toContain("4");
+    answer({
+      type: "rakazo-page:source",
+      id,
+      ok: true,
+      value: { total: 9, note: "internal" },
+      asOf: "2026-10-31T11:59:00Z",
+    });
+    expect(container.textContent).toContain("9");
+    expect(container.textContent).not.toContain("internal");
+  },
+);
 
 describe("useSource", () => {
   it("stays on its snapshot and never asks the host when the page is not live", () => {
@@ -233,6 +258,48 @@ describe("useSource", () => {
     expect(removedWindow).toHaveBeenCalledWith("message", expect.any(Function));
     advance(60 * 60_000);
     expect(posted).toHaveLength(1);
+  });
+
+  it("settles an in-flight read that finishes while unmounted and detaches afterward", () => {
+    const id = declare(live());
+    const removedWindow = vi.spyOn(window, "removeEventListener");
+    mount(id).unmount();
+    expect(removedWindow).not.toHaveBeenCalledWith("message", expect.any(Function));
+    answer({ type: "rakazo-page:source", id, ok: true, value: 1 });
+    expect(removedWindow).toHaveBeenCalledWith("message", expect.any(Function));
+    const { seen } = mount(id);
+    expect(posted).toHaveLength(1);
+    expect(seen.now).toMatchObject({ status: "live", fresh: true, updating: false, value: 1 });
+    act(() => seen.now?.refresh());
+    expect(posted).toHaveLength(2);
+  });
+
+  it("keeps waiting for the original read when remounted before the host answers", () => {
+    const id = declare(live());
+    mount(id).unmount();
+    const { seen } = mount(id);
+    expect(posted).toHaveLength(1);
+    expect(seen.now).toMatchObject({ status: "loading", fresh: false, updating: true });
+    act(() => seen.now?.refresh());
+    expect(posted).toHaveLength(1);
+    answer({ type: "rakazo-page:source", id, ok: true, value: 1 });
+    expect(seen.now).toMatchObject({ status: "live", fresh: true, updating: false, value: 1 });
+    act(() => seen.now?.refresh());
+    expect(posted).toHaveLength(2);
+  });
+
+  it("does not stay updating when it unmounts during a refresh", () => {
+    const id = declare(live());
+    const first = mount(id);
+    answer({ type: "rakazo-page:source", id, ok: true, value: 1 });
+    act(() => first.seen.now?.refresh());
+    first.unmount();
+    answer({ type: "rakazo-page:source", id, ok: true, value: 2 });
+    const { seen } = mount(id);
+    expect(posted).toHaveLength(2);
+    expect(seen.now).toMatchObject({ status: "live", fresh: true, updating: false, value: 2 });
+    act(() => seen.now?.refresh());
+    expect(posted).toHaveLength(3);
   });
 
   it("rejects an undeclared source", () => {

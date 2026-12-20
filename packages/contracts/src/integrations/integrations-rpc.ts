@@ -30,25 +30,33 @@ import {
   McpServerConfigInput,
   McpServerSchema,
   McpSourcePresetSchema,
+  McpToolNamesSchema,
 } from "./mcp.js";
 import { McpCapturesLoopbackSchema, McpOAuthClientKindSchema } from "./mcp-oauth-return.js";
 import {
+  DeploymentMessagingProviderSchema,
   MessagingAgentConnectionSchema,
   MessagingChannelMembershipSchema,
   MessagingInstallationsStatusSchema,
   MessagingLinkedIdentitySchema,
   MessagingStatusSchema,
+  PersonalLinqConnectionSchema,
+  PersonalLinqProviderSchema,
 } from "./messaging.js";
 import {
   CapabilityInstallSchema,
   PluginMarketplaceCatalogSchema,
   PluginPartSchema,
   PluginPreviewSchema,
+  PluginSubmissionCountsSchema,
   PluginSubmissionReviewSchema,
   PluginSubmissionSchema,
   PluginSubmissionStatusSchema,
   SkillDirectoryEntrySchema,
 } from "./plugins.js";
+
+const OAuthCard = z.object({ botId: Id, threadId: Id, messageId: Id });
+const AppOAuthCard = OAuthCard.extend({ appProvider: z.string().min(1).max(100) });
 
 const McpOAuthBeginSchema = z.discriminatedUnion("status", [
   z.object({
@@ -115,11 +123,36 @@ export const integrationsRpc = {
       .input(z.object({ status: PluginSubmissionStatusSchema.default("pending") }))
       .output(z.array(PluginSubmissionSchema)),
     /** Admins only. */
+    submissionCounts: oc.output(PluginSubmissionCountsSchema),
+    /** Admins only. */
     review: oc.input(PluginSubmissionReviewSchema).output(PluginSubmissionSchema),
   },
   capabilities: {
     list: oc.output(z.array(CapabilityInstallSchema)),
     sourcePresets: oc.output(z.array(McpSourcePresetSchema)),
+    deviceFlow: {
+      begin: oc.input(z.object({ presetId: z.string().trim().min(1).max(64) })).output(
+        z.object({
+          sessionToken: z.string().min(1),
+          userCode: z.string().min(1),
+          verificationUri: z.url({ protocol: /^https$/ }),
+          expiresIn: z.number().int().positive(),
+          interval: z.number().int().positive(),
+        }),
+      ),
+      poll: oc.input(z.object({ sessionToken: z.string().min(1).max(8192) })).output(
+        z.discriminatedUnion("status", [
+          z.object({ status: z.literal("pending") }),
+          z.object({
+            status: z.literal("slow_down"),
+            interval: z.number().int().positive().optional(),
+          }),
+          z.object({ status: z.literal("expired") }),
+          z.object({ status: z.literal("denied") }),
+          z.object({ status: z.literal("connected"), install: CapabilityInstallSchema }),
+        ]),
+      ),
+    },
     catalogSearch: oc
       .input(
         z.object({
@@ -166,9 +199,29 @@ export const integrationsRpc = {
   mcp: {
     servers: {
       list: oc.output(z.array(McpServerSchema)),
+      spaceAccess: oc.output(
+        z.object({
+          spaces: z.array(z.object({ id: Id, name: z.string() })),
+          servers: z.array(
+            z.object({
+              id: Id,
+              name: z.string(),
+              availability: z.object({ allSpaces: z.boolean(), spaceIds: z.array(Id) }),
+            }),
+          ),
+        }),
+      ),
       create: oc.input(McpServerConfigInput).output(McpServerSchema),
-      /** `create` for only the chosen agents, so a server too old to know them rejects it
-       * instead of adding a server every agent can use. */
+      /** Separate procedures keep older servers from ignoring access restrictions. */
+      createInSpaces: oc
+        .input(
+          z.object({
+            config: McpServerConfigInput,
+            access: McpServerAccessInput,
+            spaceIds: z.array(Id).min(1),
+          }),
+        )
+        .output(McpServerSchema),
       createForBots: oc
         .input(
           z.object({ config: McpServerConfigInput, botIds: McpServerAccessInput.shape.botIds }),
@@ -184,18 +237,37 @@ export const integrationsRpc = {
           z.object({
             name: z.string().trim().min(1).max(120),
             endpoint: McpRemoteEndpointSchema,
+            card: AppOAuthCard.optional(),
+            account: z
+              .object({
+                id: Id,
+                /** Omitted selects this account. Null adds one with a server-assigned name. */
+                addName: McpServerAccountInput.shape.name.nullish(),
+                editClient: z.boolean().optional(),
+              })
+              .optional(),
+            offerSetup: z.boolean().optional(),
             botId: Id.optional(),
             redirectUri: z.string().url().optional(),
             client: McpOAuthClientKindSchema,
             capturesLoopback: McpCapturesLoopbackSchema,
           }),
         )
-        .output(z.object({ server: McpServerSchema, signIn: McpOAuthBeginSchema })),
+        .output(
+          z.object({
+            server: McpServerSchema,
+            signIn: McpOAuthBeginSchema,
+            setupRequired: z.boolean().optional(),
+          }),
+        ),
       /** Adds another account to a personal remote server, with the same bots as it. */
       addAccount: oc.input(McpServerAccountInput).output(McpServerSchema),
       update: oc
         .input(
-          z.union([McpServerEditInput, z.object({ id: Id, secret: z.string().min(1).max(16384) })]),
+          z.union([
+            McpServerEditInput.extend({ card: AppOAuthCard.optional() }),
+            z.object({ id: Id, secret: z.string().min(1).max(16384) }),
+          ]),
         )
         .output(McpServerSchema),
       /** `update` with which agents can use the server, saved in one transaction. */
@@ -207,6 +279,15 @@ export const integrationsRpc = {
       test: oc.input(z.object({ id: Id })).output(McpServerSchema),
       /** The server's tools, listed as `test` does, to set each one's approval. */
       tools: oc.input(z.object({ id: Id })).output(z.array(AppPermissionToolSchema)),
+      organizationTools: oc
+        .input(
+          z.object({
+            id: Id,
+            expectedRevision: z.number().int().positive(),
+            tools: McpToolNamesSchema.max(10000).nullable(),
+          }),
+        )
+        .output(z.object({ ok: z.literal(true) })),
       /** Which agents can use the server: all of them, or only `botIds`. */
       agents: oc
         .input(z.object({ id: Id }).merge(McpServerAccessInput))
@@ -233,7 +314,7 @@ export const integrationsRpc = {
               z.object({
                 serverId: Id,
                 allowAllTools: z.boolean().default(true),
-                allowedTools: z.array(z.string().min(1).max(200)).max(500).default([]),
+                allowedTools: McpToolNamesSchema.max(500).default([]),
               }),
             ),
           }),
@@ -245,16 +326,21 @@ export const integrationsRpc = {
         .input(
           z.object({
             serverId: Id,
-            card: z.object({ botId: Id, threadId: Id, messageId: Id }).optional(),
+            expectedEndpoint: z.string().url().optional(),
+            botId: Id.optional(),
+            card: OAuthCard.extend({
+              appProvider: AppOAuthCard.shape.appProvider.optional(),
+            }).optional(),
             redirectUri: z.string().url().optional(),
             client: McpOAuthClientKindSchema,
             capturesLoopback: McpCapturesLoopbackSchema,
           }),
         )
         .output(McpOAuthBeginSchema),
+      sessionSpace: oc.input(z.object({ sessionId: Id })).output(Id.nullable()),
       complete: oc
         .input(z.object({ sessionId: Id, code: z.string().min(1), state: z.string().min(1) }))
-        .output(z.object({ ok: z.literal(true) })),
+        .output(z.object({ ok: z.literal(true), cardError: z.string().optional() })),
       disconnect: oc.input(z.object({ serverId: Id })).output(z.object({ ok: z.literal(true) })),
     },
   },
@@ -335,6 +421,60 @@ export const integrationsRpc = {
         .input(z.object({ connectionId: Id, accept: z.boolean() }))
         .output(MessagingAgentConnectionSchema),
       revoke: oc.input(z.object({ connectionId: Id })).output(z.object({ ok: z.literal(true) })),
+    },
+    /** User-owned BYO Linq connections (iMessage/SMS and WhatsApp). */
+    personal: {
+      list: oc.output(
+        z.object({
+          available: z.boolean(),
+          connections: z.array(PersonalLinqConnectionSchema),
+        }),
+      ),
+      prepare: oc
+        .input(z.object({ provider: PersonalLinqProviderSchema }))
+        .output(z.object({ id: z.string(), webhookUrl: z.string() })),
+      save: oc
+        .input(
+          z.object({
+            id: z.string().optional(),
+            provider: PersonalLinqProviderSchema,
+            botId: Id,
+            apiKey: z.string().trim().min(1).max(16_384),
+            signingSecret: z.string().trim().min(1).max(16_384),
+            phoneNumber: z.string().trim().min(1).max(64),
+            allowedMarkets: z.union([z.string(), z.array(z.string())]).optional(),
+          }),
+        )
+        .output(PersonalLinqConnectionSchema),
+      remove: oc.input(z.object({ id: Id })).output(z.object({ ok: z.literal(true) })),
+    },
+    /** Server admins and messaging managers: live DB-backed deployment messaging configuration (no .env edits or restarts). */
+    deployment: {
+      list: oc.output(
+        z.object({
+          available: z.boolean(),
+          providers: z.array(DeploymentMessagingProviderSchema),
+        }),
+      ),
+      save: oc
+        .input(
+          z.object({
+            provider: z.string().trim().min(1).max(64),
+            config: z.record(z.string(), z.unknown()),
+          }),
+        )
+        .output(DeploymentMessagingProviderSchema),
+      setEnabled: oc
+        .input(
+          z.object({
+            provider: z.string().trim().min(1).max(64),
+            enabled: z.boolean(),
+          }),
+        )
+        .output(DeploymentMessagingProviderSchema),
+      remove: oc
+        .input(z.object({ provider: z.string().trim().min(1).max(64) }))
+        .output(z.object({ ok: z.literal(true) })),
     },
   },
   approvalRules: {

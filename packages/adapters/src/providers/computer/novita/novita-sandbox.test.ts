@@ -8,7 +8,10 @@ import {
 } from "novita-sandbox";
 import { describe, expect, it, vi } from "vitest";
 import { sandboxIdleMs } from "../../../computers/computer-idle.js";
-import { isSandboxGoneError } from "../../../computers/sandbox/sandbox-errors.js";
+import {
+  isSandboxGoneError,
+  SandboxPausedError,
+} from "../../../computers/sandbox/sandbox-errors.js";
 import { assertSandboxWorkspaceContract } from "../../../computers/sandbox/sandbox-test-support.js";
 import { NovitaSandboxProvider } from "./novita-sandbox.js";
 import { emulatedNovita, fakeNovita } from "./novita-sandbox.test-support.js";
@@ -285,7 +288,10 @@ describe("Novita adapter over the SDK emulator", () => {
     expect(emulator.requests).toContain(`pause ${computer.id} sync`);
 
     const restarted = emulatedNovita(emulator).provider();
-    await expect(restarted.readFile(computer, "state", ctx)).rejects.toThrow("paused");
+    await expect(restarted.readFile(computer, "state", ctx)).rejects.toBeInstanceOf(
+      SandboxPausedError,
+    );
+    expect(await restarted.isStopped(computer, ctx)).toBe(true);
     await expect(restarted.keepAlive(computer)).rejects.toBeInstanceOf(SandboxNotFoundError);
     expect(emulator.computers.get(computer.id)!.state).toBe("paused");
     expect(emulator.requests.filter((entry) => entry.startsWith("connect"))).toEqual([]);
@@ -339,6 +345,15 @@ describe("Novita adapter over the SDK emulator", () => {
     expect(emulator.computers.get(computer.id)!.state).toBe("paused");
   });
 
+  it("bounds a pause check even when the SDK ignores cancellation", async () => {
+    const { emulator, provider, computer } = await emulated();
+    const controller = new AbortController();
+    vi.spyOn(emulator.sandbox, "getInfo").mockImplementationOnce(() => new Promise(() => {}));
+    const checking = provider.isStopped(computer, { ...ctx, signal: controller.signal });
+    controller.abort();
+    await expect(checking).rejects.toBe(controller.signal.reason);
+  });
+
   it("reports a computer running only while it runs, without resuming it", async () => {
     const { emulator, provider, computer } = await emulated();
     expect(await provider.isRunning(computer, ctx)).toBe(true);
@@ -353,6 +368,7 @@ describe("Novita adapter over the SDK emulator", () => {
     expect(emulator.computers.get(computer.id)!.state).toBe("paused");
     emulator.computers.delete(computer.id);
     expect(await restarted.isRunning(computer, ctx)).toBe(false);
+    await expect(restarted.isStopped(computer, ctx)).rejects.toSatisfy(isSandboxGoneError);
     expect(emulator.requests.filter((entry) => entry.startsWith("connect"))).toEqual([]);
   });
 

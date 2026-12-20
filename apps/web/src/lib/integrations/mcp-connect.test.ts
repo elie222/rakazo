@@ -4,12 +4,13 @@ import { beforeEach, expect, it, vi } from "vitest";
 import { connectMcpEndpoint, connectMcpOauth, MCP_OAUTH_CHANNEL } from "./mcp-connect";
 
 const rpcMock = vi.hoisted(() => ({
+  selection: "first",
   mcp: { servers: { connect: vi.fn() }, oauth: { begin: vi.fn(), complete: vi.fn() } },
 }));
 vi.mock("../query/rpc", () => ({
   rpc: rpcMock,
-  rpcForSpace: () => rpcMock,
-  selectedSpaceId: () => null,
+  createSpaceRpc: () => rpcMock,
+  selectedSpaceId: () => rpcMock.selection,
 }));
 
 const authorizationUrl = "https://provider.example.com/authorize?state=session-1";
@@ -240,5 +241,87 @@ it("does not offer a loopback redirect from a browser or an older desktop app", 
     expect(rpcMock.mcp.oauth.begin.mock.calls[1]?.[0].capturesLoopback).toBeUndefined();
   } finally {
     delete window.rakazoDesktop;
+  }
+});
+
+it("opens MCP OAuth in the regular system browser on desktop when mcpBrowser.open is available", async () => {
+  let captured: ((callback: RakazoDesktopMcpOAuthCallback) => void) | undefined;
+  const open = vi.fn(async () => undefined);
+  const cancel = vi.fn(async () => undefined);
+  const unsubscribe = vi.fn();
+  const windowOpen = vi.spyOn(window, "open");
+  rpcMock.mcp.oauth.begin.mockResolvedValueOnce({
+    status: "authorization_required",
+    sessionId: "desktop-session-1",
+    authorizationUrl: "https://provider.example.com/authorize?state=desktop-session-1",
+  });
+  window.rakazoDesktop = {
+    platform: "darwin",
+    oauth: { onCallback: () => () => undefined },
+    mcpBrowser: {
+      clear: vi.fn(),
+      open,
+      cancel,
+      onOAuthCallback: (listener: (callback: RakazoDesktopMcpOAuthCallback) => void) => {
+        captured = listener;
+        return unsubscribe;
+      },
+    },
+  } as unknown as NonNullable<Window["rakazoDesktop"]>;
+
+  try {
+    const connecting = connectMcpOauth("clx123");
+    await vi.waitFor(() => expect(open).toHaveBeenCalledOnce());
+    expect(windowOpen).not.toHaveBeenCalled();
+    expect(rpcMock.mcp.oauth.begin).toHaveBeenCalledWith({
+      serverId: "clx123",
+      card: undefined,
+      client: "desktop",
+      redirectUri: `${window.location.origin}/mcp/oauth/callback`,
+      capturesLoopback: true,
+    });
+    expect(open).toHaveBeenCalledWith(
+      "clx123",
+      "https://provider.example.com/authorize?state=desktop-session-1",
+      "desktop-session-1",
+    );
+
+    captured?.({ serverId: "clx123", code: "code-1", state: "desktop-session-1" });
+    await expect(connecting).resolves.toBe("connected");
+    expect(rpcMock.mcp.oauth.complete).toHaveBeenCalledWith({
+      sessionId: "desktop-session-1",
+      code: "code-1",
+      state: "desktop-session-1",
+    });
+    expect(cancel).not.toHaveBeenCalled();
+    expect(unsubscribe).toHaveBeenCalled();
+  } finally {
+    delete window.rakazoDesktop;
+  }
+});
+
+it.each([
+  { endpoint: true, spaceId: null },
+  { endpoint: true, spaceId: undefined },
+  { endpoint: false, spaceId: undefined },
+])("keeps the initiating space for OAuth %o", async ({ endpoint, spaceId }) => {
+  openPopup();
+  const controller = new AbortController();
+  const { signal } = controller;
+  try {
+    const connecting = endpoint
+      ? connectMcpEndpoint({ name: "Docs", endpoint: "https://docs.example/mcp", spaceId, signal })
+      : connectMcpOauth("clx123", spaceId, undefined, { signal });
+    rpcMock.selection = "second";
+    await vi.waitFor(() => expect(window.open).toHaveBeenCalledOnce());
+    controller.abort();
+    await connecting;
+    expect(localStorage.getItem(`${MCP_OAUTH_CHANNEL}:session-1`)).toBe(
+      spaceId === null ? "" : "first",
+    );
+  } finally {
+    controller.abort();
+    rpcMock.selection = "first";
+    localStorage.removeItem(`${MCP_OAUTH_CHANNEL}:session-1`);
   }
 });

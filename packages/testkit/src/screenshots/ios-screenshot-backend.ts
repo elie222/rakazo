@@ -25,6 +25,7 @@ export async function startIosScreenshotBackend(input: {
   /** Any database on the server to use; the catalog gets its own fresh one beside it. */
   serverUrl: string;
   port: number;
+  webOrigin?: string;
   dataDir: string;
 }) {
   const databaseUrl = await recreateDatabase(input.serverUrl);
@@ -41,7 +42,7 @@ export async function startIosScreenshotBackend(input: {
     RAKAZO_LIVE_MODEL_CATALOG: "off",
     COMPOSIO_API_KEY: "",
     BETTER_AUTH_URL: apiUrl,
-    WEB_ORIGIN: "http://127.0.0.1:5180",
+    WEB_ORIGIN: input.webOrigin ?? "http://127.0.0.1:5180",
     API_HOST: "127.0.0.1",
     API_PORT: String(input.port),
     API_URL: apiUrl,

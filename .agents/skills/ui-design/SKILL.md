@@ -40,6 +40,16 @@ pickers and switches. Custom surfaces (thread, composer, avatars, cards) use `St
 tokens from `apps/mobile/lib/appearance/appearance.ts`. System chrome uses `PlatformColor` via
 `lib/native/native.ts`.
 
+**Prefer full-width buttons on mobile cards.** When a mobile card or bottom action row has a single primary button (such as "Open computer" or a recovery CTA), make it full-width (`fill`, default size) rather than a small right-aligned compact pill. Reserve `size="compact"` and `fill={false}` for dense multi-button rows or inline header buttons.
+
+**Floating glass controls hover transparently over scrolling content.** When a screen places
+floating glass buttons or pills (`GlassSurface`, `GlassIconButton`, or `.glass` / `variant="floating"`
+on web) at the top or bottom of a list or scroll view, position the container absolutely over the
+scroll view with `pointerEvents="box-none"` and no opaque bar background behind it. Let the scroll
+view extend to the edge underneath the buttons, and reserve top/bottom inset or spacer room in the
+list so the first and last items (and any jump pills) can scroll clear of the controls. Never place
+floating glass buttons in a flex sibling bar that clips content behind a solid background.
+
 ## Declutter pass
 
 A screen that works can still be poor. The usual failure is noise: every capability visible at
@@ -127,6 +137,7 @@ screenshot.
 - More than one filled or coloured button is visible.
 - A history or log list is expanded inline on a detail screen.
 - Copy explains what a control does when its label already says it.
+- Floating or glass buttons sit in an opaque bar that clips scrolling content instead of hovering transparently over it.
 
 ### Signs you went too far
 

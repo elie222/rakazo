@@ -1,4 +1,5 @@
-import type { MessageBlock } from "@rakazo/contracts";
+import { MessageBlock } from "@rakazo/contracts";
+import { recordedSpeech } from "@rakazo/core";
 import type { Prisma } from "../database/client.js";
 import { warnJsonColumnOnce } from "../database/json-column.js";
 
@@ -17,6 +18,16 @@ function isStoredBlock(entry: unknown): entry is MessageBlock {
     !Array.isArray(entry) &&
     typeof (entry as { kind?: unknown }).kind === "string"
   );
+}
+
+export function isRunStatusEcho(
+  message: { role: string; runId: string | null },
+  blocks: MessageBlock[],
+  runId: string,
+): boolean {
+  if (message.role !== "bot" || message.runId !== runId || blocks.length !== 1) return false;
+  const block = MessageBlock.safeParse(blocks[0]).data;
+  return block?.kind === "bot_message_sent" && block.intent === "status";
 }
 
 function warnDropped(message: StoredMessage, dropped: number | "all") {
@@ -92,4 +103,47 @@ export function changeMessageBlocks(
   });
   if (blocks.length < stored.length) warnDropped(message, stored.length - blocks.length);
   return changed ? { stored: stored as Prisma.InputJsonArray, blocks } : null;
+}
+
+/** A recording and its acknowledgment are a separate turn from a pending question. */
+export async function isRecordingTurn(
+  tx: Prisma.TransactionClient,
+  message: { role: string; runId: string | null },
+  blocks: MessageBlock[],
+  waitingRunId: string,
+) {
+  if (message.role === "user")
+    return (
+      blocks.length === 1 &&
+      blocks[0]?.kind === "text" &&
+      recordedSpeech(blocks[0].text) !== undefined
+    );
+  if (
+    message.role !== "bot" ||
+    !message.runId ||
+    message.runId === waitingRunId ||
+    !blocks.every((block) => block.kind === "text")
+  )
+    return false;
+  const run = await tx.run.findUnique({
+    where: { id: message.runId },
+    select: { task: { select: { prompt: true } } },
+  });
+  return run && recordedSpeech(run.task.prompt) !== undefined;
+}
+
+/**
+ * The first unanswered ask in one stored message, read entry by entry so a sibling block the current
+ * schema rejects cannot hide the card. `entry` is the row's own object, so a write-back can replace
+ * exactly that block with `changeMessageBlocks` and leave the rest as they were stored.
+ */
+export function pendingAskIn(message: StoredMessage) {
+  for (const block of readMessageBlocks(message).blocks) {
+    if (block.kind !== "ask" || block.status === "answered") continue;
+    const parsed = MessageBlock.safeParse(block);
+    if (parsed.success && parsed.data.kind === "ask") {
+      return { entry: block, ask: parsed.data };
+    }
+  }
+  return undefined;
 }

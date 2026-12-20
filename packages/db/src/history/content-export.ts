@@ -157,7 +157,7 @@ export async function* exportContent(
       for (let revision = -1; ; ) {
         options.signal?.throwIfAborted();
         const revisions = await prisma.memoryRevision.findMany({
-          where: { documentId: document.id, revision: { gt: revision } },
+          where: { documentId: document.id, revision: { gt: revision, lte: document.revision } },
           orderBy: { revision: "asc" },
           take: PAGE,
           select: {

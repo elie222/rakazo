@@ -1,6 +1,7 @@
 import type { ThreadMessage } from "@rakazo/contracts";
-import { describe, expect, it } from "vitest";
-import { chatExportFileName, chatMarkdown } from "./chat-export.js";
+import type { PrismaClient } from "@rakazo/db";
+import { describe, expect, it, vi } from "vitest";
+import { chatExportFileName, chatMarkdown, exportChat } from "./chat-export.js";
 
 const message = (fields: Partial<ThreadMessage>): ThreadMessage =>
   ({
@@ -14,6 +15,38 @@ const message = (fields: Partial<ThreadMessage>): ThreadMessage =>
   }) as ThreadMessage;
 
 describe("chat export", () => {
+  it("renders replies without loading their shared off-page parent", async () => {
+    const rows = [1, 2].map((seq) => ({
+      ...message({ id: String(seq), seq, blocks: [{ kind: "text", text: `reply ${seq}` }] }),
+      runId: null,
+      createdAt: new Date(0),
+      replyToMessageId: "parent",
+    }));
+    const findMany = vi.fn(async ({ select }: { select?: Record<string, boolean> }) =>
+      rows.map((row) =>
+        select ? Object.fromEntries(Object.entries(row).filter(([key]) => select[key])) : row,
+      ),
+    );
+    const prisma = {
+      $queryRaw: async () => [
+        { seq: 2, bytes: 60 },
+        { seq: 1, bytes: 60 },
+      ],
+      message: { count: async () => 2, findMany },
+    } as unknown as PrismaClient;
+    const file = await exportChat(prisma, "space", {
+      kind: "group",
+      groupId: "g",
+      threadId: "t",
+      groupName: "Team",
+      members: [],
+      memberBotIds: [],
+    });
+    expect(file.markdown).toContain("reply 1");
+    expect(file.markdown).toContain("reply 2");
+    expect(findMany).toHaveBeenCalledTimes(1);
+  });
+
   it("writes each message's sender, time, text and files, leaving out activity and receipts", () => {
     const markdown = chatMarkdown(
       "Launch\n# team",
@@ -130,5 +163,10 @@ describe("chat export", () => {
   it("names the file after the chat in any script", () => {
     expect(chatExportFileName("José's Chat")).toBe("josé-s-chat-chat.md");
     expect(chatExportFileName("🙂")).toBe("chat.md");
+  });
+
+  it("cuts a long chat name at a whole character with no trailing hyphen", () => {
+    expect(chatExportFileName(`${"a".repeat(79)} b`)).toBe(`${"a".repeat(79)}-chat.md`);
+    expect(chatExportFileName(`a${"𠀀".repeat(80)}`)).toBe(`a${"𠀀".repeat(39)}-chat.md`);
   });
 });

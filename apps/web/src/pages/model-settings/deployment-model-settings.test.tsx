@@ -1,4 +1,5 @@
 // @vitest-environment jsdom
+import { i18n } from "@lingui/core";
 import type { DeploymentModelSettings as Settings } from "@rakazo/contracts";
 import { deferred, flush } from "@rakazo/core/test-async";
 import type * as UiWeb from "@rakazo/ui-web";
@@ -16,6 +17,7 @@ vi.mock("@rakazo/ui-web", async (importOriginal) => ({
     <button {...props} />
   ),
   Field: ({ children }: { children?: ReactNode }) => <div>{children}</div>,
+  FieldDescription: (await importOriginal<typeof UiWeb>()).FieldDescription,
   FieldGroup: ({ children }: { children?: ReactNode }) => <div>{children}</div>,
   FieldLabel: ({ children, htmlFor }: ComponentProps<"label">) => (
     <label htmlFor={htmlFor}>{children}</label>
@@ -36,6 +38,7 @@ const { deployment } = vi.hoisted(() => ({ deployment: { get: vi.fn(), update: v
 vi.mock("../../lib/query/rpc", () => {
   const rpc = {
     me: vi.fn(),
+    cloudAccounts: { list: vi.fn() },
     get models() {
       return {
         get deployment() {
@@ -75,6 +78,7 @@ let host: HTMLDivElement;
 let root: ReturnType<typeof createRoot>;
 
 beforeEach(() => {
+  i18n.loadAndActivate({ locale: "en", messages: {} });
   (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
   vi.clearAllMocks();
   host = document.createElement("div");
@@ -170,6 +174,26 @@ it("keeps the saved key when only the model changes", async () => {
   expect(deployment.update).toHaveBeenCalledWith({
     provider: "example-provider",
     modelId: "large-model",
+  });
+});
+
+it("drops the typed key when switching servers and saves a custom model without a key", async () => {
+  deployment.get.mockResolvedValue({
+    ...saved,
+    providers: [...providers, { id: "custom", name: "Custom", customEndpoint: true, models: [] }],
+  });
+  deployment.update.mockResolvedValue(saved);
+  await render();
+  await choose("Provider", "Custom");
+  await act(async () => paste("Server URL", "https://first.example.com/v1"));
+  await act(async () => paste("API key", "fake-key"));
+  await act(async () => paste("Server URL", "https://second.example.com/v1"));
+  await act(async () => paste("Model ID", "custom-model"));
+  await act(async () => host.querySelector("form")?.requestSubmit());
+  expect(deployment.update).toHaveBeenCalledWith({
+    provider: "custom",
+    modelId: "custom-model",
+    baseUrl: "https://second.example.com/v1",
   });
 });
 

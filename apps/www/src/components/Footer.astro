@@ -21,6 +21,7 @@ import {
   IOS_APP_URL,
   PLUGIN_SUBMIT_PATH,
   SELF_HOST_GUIDE_PATH,
+  STATUS_URL,
 } from "../site";
 import { marketing } from "../marketing-site";
 import Logo from "./Logo.astro";
@@ -109,6 +110,7 @@ const [product, resources, alternatives, company, marketplaces]: Array<{ heading
       { href: AFFILIATE_PROGRAM_URL, label: linkLabels.affiliates, external: true },
       { href: "/creators/", label: "Creators" },
       { href: "/support/", label: linkLabels.support },
+      { href: STATUS_URL, label: linkLabels.status, external: true },
       { href: "/privacy/", label: linkLabels.privacy },
       { href: "/terms/", label: linkLabels.terms },
       { href: "/dpa/", label: "DPA" },
@@ -128,7 +130,7 @@ const [product, resources, alternatives, company, marketplaces]: Array<{ heading
         external: true,
       },
       {
-        href: "https://marketplace.digitalocean.com/apps/rakazo",
+        href: "https://marketplace.digitalocean.com/apps/rakazo?refcode=de7fd0239eb7",
         label: "DigitalOcean",
         external: true,
       },
