@@ -458,6 +458,7 @@ export function createBotAccess(deps: BotAccessDeps) {
   async function organizationMemberRole(
     caller: BotCaller,
     organizationId: string,
+    liveOnly = true,
   ): Promise<string | null> {
     const member = await runAsSystem("find an API caller's organization role", () =>
       prisma.member.findFirst({
@@ -465,7 +466,7 @@ export function createBotAccess(deps: BotAccessDeps) {
           organizationId,
           userId: caller.userId,
           role: { not: "guest" },
-          organization: LIVE_ORGANIZATION,
+          ...(liveOnly ? { organization: LIVE_ORGANIZATION } : {}),
         },
         select: { role: true },
       }),
@@ -477,8 +478,9 @@ export function createBotAccess(deps: BotAccessDeps) {
     caller: BotCaller,
     organizationId: string,
     verb: "rename" | "delete",
+    liveOnly = true,
   ) {
-    const role = await organizationMemberRole(caller, organizationId);
+    const role = await organizationMemberRole(caller, organizationId, liveOnly);
     if (!role) throw new ClientError("NOT_FOUND", "No organization with that id");
     if (!isOwnerRole(role))
       throw new ClientError("FORBIDDEN", `Only an organization owner can ${verb} it`);
@@ -497,7 +499,8 @@ export function createBotAccess(deps: BotAccessDeps) {
   }
 
   async function removeOrganization(caller: BotCaller, organizationId: string) {
-    await requireOrganizationOwner(caller, organizationId, "delete");
+    // 删除失败后默认 Space 会保留 deletingAt 以支持重试，因此删除资格不要求组织仍为活动状态。
+    await requireOrganizationOwner(caller, organizationId, "delete", false);
     await client(caller, await activeSpaceActor(caller)).organizations.remove({ organizationId });
     return { ok: true as const };
   }

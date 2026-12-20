@@ -108,6 +108,7 @@ type SetupOptions = {
   alreadyRemoved?: boolean;
   removeMembershipOnBotRead?: boolean;
   hiddenPersonalOrganization?: boolean;
+  notLiveOrganizations?: string[];
 };
 
 const ORGANIZATIONS: Record<string, { name: string; defaultSpaceId: string }> = {
@@ -342,9 +343,11 @@ function setup(options: SetupOptions = {}) {
           where,
           select,
         }: {
-          where: { organizationId: string };
+          where: { organizationId: string; organization?: unknown };
           select?: Record<string, unknown>;
         }) => {
+          if (where.organization && options.notLiveOrganizations?.includes(where.organizationId))
+            return null;
           const role = organizationRoles[where.organizationId];
           if (!role || role === "guest") return null;
           if (select && Object.hasOwn(select, "organization")) {
@@ -518,6 +521,14 @@ describe("API key management", () => {
       id: "org-1",
       name: "Renamed",
     });
+    await expect(access.removeOrganization(CALLER, "org-1")).resolves.toEqual({ ok: true });
+  });
+
+  it("retries an organization deletion while its default Space is being torn down", async () => {
+    const { access } = setup({ notLiveOrganizations: ["org-1"] });
+    await expect(
+      access.renameOrganization(CALLER, "org-1", { name: "Renamed" }),
+    ).rejects.toMatchObject({ kind: "NOT_FOUND" });
     await expect(access.removeOrganization(CALLER, "org-1")).resolves.toEqual({ ok: true });
   });
 
