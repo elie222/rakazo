@@ -146,6 +146,194 @@ async function pick(label: string, option: string) {
   );
 }
 
+it("keeps an inherited shared model distinct from a personal connection", async () => {
+  const provider = "openai-compatible";
+  clients.a.me.mockResolvedValue({
+    defaultProvider: provider,
+    defaultModel: "shared",
+    defaultCredentialId: null,
+  });
+  clients.a["models/credentials"].mockResolvedValue([
+    {
+      id: "mine",
+      provider,
+      label: "Mine",
+      hasKey: true,
+      enabledModelIds: ["shared"],
+      modelLabels: { shared: "Personal" },
+    },
+  ]);
+  clients.a["bots/list"].mockResolvedValue([bot("b1", "Scout")]);
+  clients.a["routines/listForMentions"].mockResolvedValue([
+    { botId: "b1", routines: [routine("r1", "Report")] },
+  ]);
+  await render("space");
+  await open();
+  expect(rowTexts()).toEqual(["ScoutsharedFollows main model", "ReportsharedFollows bot"]);
+});
+
+it("names the same model ID from the bot's pinned server and the routine's preferred server", async () => {
+  const provider = "openai-compatible";
+  clients.a["models/credentials"].mockResolvedValue(
+    ["East", "West"].map((id, index) => ({
+      id,
+      provider,
+      label: id,
+      isDefault: index === 0,
+      hasKey: true,
+      modelId: "shared",
+      enabledModelIds: ["shared"],
+      modelSettings: { shared: { reasoning: index === 0 } },
+      modelLabels: { shared: `${id} Chat` },
+    })),
+  );
+  const model = { modelProvider: provider, modelId: "shared" };
+  clients.a["bots/list"].mockResolvedValue([
+    bot("b1", "Scout", { ...model, modelCredentialId: "West" }),
+    bot("b2", "Shared", { ...model, modelCredentialId: "another-member" }),
+    bot("b3", "Unpinned", model),
+  ]);
+  clients.a["routines/listForMentions"].mockResolvedValue([
+    { botId: "b1", routines: [routine("r1", "Report", model)] },
+  ]);
+  await render("space");
+  await open();
+  expect(host.querySelector('[aria-label="Shared options"]')).not.toBeNull();
+  expect(host.querySelector('[aria-label="Scout options"]')).toBeNull();
+  for (const name of ["Unpinned", "Shared"]) {
+    await click(host.querySelector(`button[aria-label="Change model for ${name}"]`));
+    const command = document.querySelector("[cmdk-root]")!;
+    await act(async () => {
+      command.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true }));
+    });
+    await settle();
+    expect(clients.a["bots/update"]).not.toHaveBeenCalled();
+  }
+  await pick("Change model for Shared", "East Chat");
+  expect(clients.a["bots/update"]).toHaveBeenCalledWith({
+    botId: "b2",
+    ...model,
+    modelCredentialId: "East",
+    thinkingLevel: null,
+  });
+  expect(rowTexts()).toEqual([
+    "ScoutWest Chat",
+    "ReportEast Chat",
+    "SharedEast Chat",
+    "UnpinnedEast Chat",
+  ]);
+});
+
+it("can follow the main model even when the bot already pins that same server and model", async () => {
+  const provider = "openai-compatible";
+  clients.a.me.mockResolvedValue({
+    defaultProvider: provider,
+    defaultModel: "shared",
+    defaultCredentialId: "West",
+  });
+  clients.a["models/credentials"].mockResolvedValue([
+    {
+      id: "West",
+      provider,
+      label: "West",
+      isDefault: true,
+      hasKey: true,
+      modelId: "shared",
+      enabledModelIds: ["shared"],
+    },
+  ]);
+  clients.a["bots/list"].mockResolvedValue([
+    bot("b1", "Scout", { modelProvider: provider, modelId: "shared", modelCredentialId: "West" }),
+  ]);
+  await render("space");
+  await open();
+  await pick("Change model for Scout", "Follow main model");
+  expect(clients.a["bots/update"]).toHaveBeenCalledWith({
+    botId: "b1",
+    modelProvider: null,
+    modelId: null,
+    modelCredentialId: null,
+    thinkingLevel: null,
+  });
+});
+
+it.each([
+  ["legacy", { modelId: "other" }],
+  ["removed", { modelId: "other", enabledModelIds: ["other"] }],
+  [
+    "display-only",
+    {
+      modelId: "shared",
+      enabledModelIds: ["other"],
+      displayOnlyModelId: "shared",
+      preferenceModelId: "other",
+    },
+  ],
+] as const)("keeps a %s pin on Enter when another server offers the ID", async (_, saved) => {
+  const provider = "openai-compatible";
+  clients.a["models/credentials"].mockResolvedValue([
+    { id: "legacy", provider, label: "Legacy", hasKey: true, ...saved },
+    {
+      id: "new",
+      provider,
+      label: "New",
+      hasKey: true,
+      modelId: "shared",
+      enabledModelIds: ["shared"],
+    },
+  ]);
+  clients.a["bots/list"].mockResolvedValue([
+    bot("b1", "Scout", { modelProvider: provider, modelId: "shared", modelCredentialId: "legacy" }),
+  ]);
+  await render("space");
+  await open();
+  await click(host.querySelector('button[aria-label="Change model for Scout"]'));
+  const command = document.querySelector("[cmdk-root]")!;
+  await act(async () => {
+    command.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true }));
+  });
+  await settle();
+  expect(clients.a["bots/update"]).not.toHaveBeenCalled();
+});
+
+it("repairs a restored bot pin when only another server still offers its model", async () => {
+  const provider = "openai-compatible";
+  clients.a["models/credentials"].mockResolvedValue([
+    {
+      id: "West",
+      provider,
+      label: "West",
+      isDefault: false,
+      hasKey: true,
+      modelId: "other",
+      enabledModelIds: ["other"],
+    },
+    {
+      id: "East",
+      provider,
+      label: "East",
+      isDefault: true,
+      hasKey: true,
+      modelId: "shared",
+      enabledModelIds: ["shared"],
+      modelLabels: { shared: "East Chat" },
+    },
+  ]);
+  const model = { modelProvider: provider, modelId: "shared" };
+  clients.a["bots/list"].mockResolvedValue([
+    bot("b1", "Scout", { ...model, modelCredentialId: "West" }),
+  ]);
+  await render("space");
+  await open();
+  await pick("Change model for Scout", "East Chat");
+  expect(clients.a["bots/update"]).toHaveBeenCalledWith({
+    botId: "b1",
+    ...model,
+    modelCredentialId: null,
+    thinkingLevel: null,
+  });
+});
+
 it("reads nothing until opened, then lists each Space's bots and routines with their source", async () => {
   clients.a["bots/list"].mockResolvedValue([
     bot("b1", "Archie"),
@@ -254,19 +442,6 @@ it("offers a thinking level only where the model has levels, and saves it", asyn
   expect(clients.a["bots/update"]).toHaveBeenCalledWith({ botId: "b1", thinkingLevel: "high" });
 });
 
-it("re-reads current state on Refresh", async () => {
-  clients.a["bots/list"].mockResolvedValue([bot("b1", "Archie")]);
-  await render("space");
-  await open();
-  expect(rowTexts()).toEqual(["ArchieMiniFollows main model"]);
-
-  clients.a["bots/list"].mockResolvedValue([
-    bot("b1", "Archie", { modelProvider: "openrouter", modelId: "chat" }),
-  ]);
-  await click([...host.querySelectorAll("button")].find((node) => node.textContent === "Refresh"));
-  expect(rowTexts()).toEqual(["ArchieChat"]);
-});
-
 it("saves two different bots even if the first update is still pending", async () => {
   clients.a["bots/list"].mockResolvedValue([bot("b1", "Archie"), bot("b2", "Scout")]);
   const first = deferred();
@@ -303,22 +478,6 @@ it("keeps only the locked Space's bots and routines read-only, even for its owne
   expect(locked.querySelector("button")).toBeNull();
   await pick("Change model for Scout", "Chat");
   expect(clients.b["bots/update"]).toHaveBeenCalledWith(expect.objectContaining({ botId: "b2" }));
-});
-
-it("keeps a pending edit disabled through Refresh", async () => {
-  clients.a["bots/list"].mockResolvedValue([bot("b1", "Archie")]);
-  const update = deferred();
-  clients.a["bots/update"].mockReturnValueOnce(update.promise);
-  await render("space");
-  await open();
-  await pick("Change model for Archie", "Chat");
-  await click([...host.querySelectorAll("button")].find((node) => node.textContent === "Refresh"));
-  const button = host.querySelector<HTMLButtonElement>(
-    'button[aria-label="Change model for Archie"]',
-  );
-  const disabled = button?.disabled;
-  await act(async () => update.resolve());
-  expect(disabled).toBe(true);
 });
 
 it("waits for Space policy before offering edits", async () => {
@@ -429,7 +588,8 @@ it("shows inherited thinking without turning it into a routine override", async 
   expect(host.querySelector('button[aria-label="Digest options"]')).toBeNull();
   clients.a["spacePolicy/get"].mockResolvedValue({ model });
   clients.a["bots/list"].mockResolvedValue([bot("b1", "Archie", { thinkingLevel: "low" })]);
-  await click([...host.querySelectorAll("button")].find((node) => node.textContent === "Refresh"));
+  await open();
+  await open();
   expect(rowTexts().filter((text) => text?.includes("Thinking: Low"))).toHaveLength(2);
   expect(host.querySelector('button[aria-label="Archie options"]')).toBeNull();
   clients.a["spacePolicy/get"].mockResolvedValue({ model: { ...model, modelId: "mini" } });
@@ -440,7 +600,8 @@ it("shows inherited thinking without turning it into a routine override", async 
       thinkingLevel: "low",
     }),
   ]);
-  await click([...host.querySelectorAll("button")].find((node) => node.textContent === "Refresh"));
+  await open();
+  await open();
   expect(rowTexts()).toHaveLength(2);
   expect(rowTexts().join(" ")).not.toContain("Thinking:");
 });
@@ -483,4 +644,35 @@ it("updates inherited thinking when only the main model's level changes", async 
   await act(() => spaceChanged("preferences", queryClient));
   await settle();
   expect(rowTexts().filter((text) => text?.includes("Thinking: Low"))).toHaveLength(2);
+});
+
+it("preserves an unlisted routine pin on Enter and allows an explicit replacement", async () => {
+  const provider = "openai-compatible";
+  clients.a["models/credentials"].mockResolvedValue([
+    { id: "legacy", provider, label: "Legacy", hasKey: true, modelId: "other" },
+  ]);
+  clients.a["bots/list"].mockResolvedValue([bot("b1", "Scout")]);
+  clients.a["routines/listForMentions"].mockResolvedValue([
+    {
+      botId: "b1",
+      routines: [routine("r1", "Report", { modelProvider: provider, modelId: "shared" })],
+    },
+  ]);
+  await render("space");
+  await open();
+  await click(host.querySelector('[aria-label="Change model for Report"]'));
+  await act(async () => {
+    document
+      .querySelector("[cmdk-root]")!
+      .dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true }));
+  });
+  await settle();
+  expect(clients.a["routines/update"]).not.toHaveBeenCalled();
+  await pick("Change model for Report", "other");
+  expect(clients.a["routines/update"]).toHaveBeenCalledWith({
+    routineId: "r1",
+    modelProvider: provider,
+    modelId: "other",
+    thinkingLevel: null,
+  });
 });

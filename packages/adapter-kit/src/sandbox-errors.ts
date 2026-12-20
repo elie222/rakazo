@@ -1,6 +1,7 @@
 import {
   COMPUTER_ALLOWANCE_USED_ERROR,
   COMPUTER_DAMAGED_ERROR,
+  COMPUTER_DISK_TOO_LARGE_ERROR,
   COMPUTER_PROVIDER_UNAVAILABLE_ERROR,
   COMPUTER_RATE_LIMIT_ERROR,
   COMPUTER_START_FAILED_ERROR,
@@ -72,6 +73,14 @@ export class SandboxUnavailableError extends Error {
   }
 }
 
+/** A provider is still saving the disk. A timeout is not permission to discard that save. */
+export class SandboxSnapshotPendingError extends SandboxUnavailableError {
+  constructor() {
+    super();
+    this.name = "SandboxSnapshotPendingError";
+  }
+}
+
 /**
  * The command's working directory does not exist on the computer, so nothing ran. `workspace`
  * is the workspace root as commands on that computer see it.
@@ -103,7 +112,10 @@ export function isSandboxProviderOutage(error: unknown): error is Error {
 /** A computer's workspace is over the size or file count a save allows, so it is not saved. */
 export class WorkspaceTooLargeError extends Error {
   readonly code = "WORKSPACE_TOO_LARGE";
-  constructor(readonly limit: "bytes" | "files") {
+  constructor(
+    readonly limit: "bytes" | "files",
+    readonly selected?: { bytes: number; files: number },
+  ) {
     super(
       limit === "bytes"
         ? "The computer's files are too large to save"
@@ -147,10 +159,7 @@ export class SandboxDamagedError extends Error {
 export class SandboxDiskTooLargeError extends Error {
   readonly code = "SANDBOX_DISK_TOO_LARGE";
   constructor(options?: { cause?: unknown }) {
-    super(
-      "This computer's files are too large for it to start. Recover the computer to start again from its last save.",
-      options,
-    );
+    super(COMPUTER_DISK_TOO_LARGE_ERROR, options);
     this.name = "SandboxDiskTooLargeError";
   }
 }

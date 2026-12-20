@@ -1,7 +1,7 @@
 import type { RealtimeFanout } from "@rakazo/adapter-kit";
 import type { MessageBlock } from "@rakazo/contracts";
 import type { ExpirableWaitStatus } from "@rakazo/core";
-import { ACTIVE_RUN_STATUSES, stuckWorkExpiredNonce, stuckWorkStatusMessage } from "@rakazo/core";
+import { ACTIVE_RUN_STATUSES, stuckWorkStatusMessage, waitExpireAfterMs } from "@rakazo/core";
 import { expireComputerExecutionLeases } from "../computers/computers.js";
 import type { Prisma, PrismaClient } from "../database/client.js";
 import { TransactionConflictError, withTransactionRetry } from "../database/transaction-retry.js";
@@ -24,6 +24,8 @@ export interface ExpireStuckRunInput {
   /** Episode clock. A newer claim or answer changes updatedAt and must win. */
   updatedAt: Date;
   now: Date;
+  /** Automatic cleanup must age queued runs from their scheduled wake time. */
+  respectScheduledWake?: boolean;
 }
 
 export interface ExpireStuckRunResult {
@@ -41,16 +43,26 @@ export async function expireStuckRun(
   tx: Prisma.TransactionClient,
   input: ExpireStuckRunInput,
 ): Promise<ExpireStuckRunResult | null> {
-  await tx.$queryRaw`SELECT id FROM threads WHERE id = ${input.threadId} FOR UPDATE`;
+  // Serialize thread writers without blocking a page action referencing this thread
+  // while it waits for the routine claimed by the expiring tick.
+  await tx.$queryRaw`SELECT id FROM threads WHERE id = ${input.threadId} FOR NO KEY UPDATE`;
   const current = await tx.run.findUnique({
     where: { id: input.runId },
-    select: { status: true, updatedAt: true, spaceId: true, botId: true },
+    select: { status: true, updatedAt: true, wakeAt: true, spaceId: true, botId: true },
   });
   // Re-read so the fence uses the same timestamp precision Prisma just loaded.
   if (
     !current ||
     current.status !== input.status ||
     current.updatedAt.getTime() !== input.updatedAt.getTime()
+  ) {
+    return null;
+  }
+  if (
+    input.respectScheduledWake &&
+    input.status === "queued" &&
+    current.wakeAt &&
+    current.wakeAt.getTime() + waitExpireAfterMs() > input.now.getTime()
   ) {
     return null;
   }
@@ -116,12 +128,12 @@ export async function expireStuckRun(
 
   const text = stuckWorkStatusMessage(input.status);
   const blocks: MessageBlock[] = [{ kind: "meta", text }];
+  // This notice belongs to the transcript even when the cancelled run is hidden.
   const message = await createThreadMessageInTransaction(tx, {
     threadId: run.threadId,
     role: "system",
     blocks,
     botId: run.botId,
-    clientNonce: stuckWorkExpiredNonce(input.runId),
     markUnread: true,
   });
   await appendEventInTransaction(tx, {
@@ -145,7 +157,7 @@ export async function expireStuckRun(
   await expireComputerExecutionLeases(tx, { runId: input.runId });
   await discardAnsweredSteering(tx, { threadId: run.threadId, runId: input.runId });
   await tx.steeringMessage.updateMany({
-    where: { runId: input.runId },
+    where: { runId: input.runId, message: { threadId: run.threadId } },
     data: { runId: null, claimedAt: null },
   });
   const continuationRunId = await createPendingSteeringRun(tx, {

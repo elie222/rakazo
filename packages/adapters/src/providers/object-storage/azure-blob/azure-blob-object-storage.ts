@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 import type * as AzureSdk from "@azure/storage-blob";
-import type { ObjectStorage } from "@rakazo/adapter-kit";
+import type { ListedObject, ObjectStorage } from "@rakazo/adapter-kit";
 import {
   objectStorageTargetFromEnv,
   PART_BYTES,
@@ -190,10 +190,7 @@ export class AzureBlobObjectStorage implements ObjectStorage {
     }
   }
 
-  async *list(
-    prefix: string,
-    signal?: AbortSignal,
-  ): AsyncGenerator<{ key: string; lastModified: Date }> {
+  async *list(prefix: string, signal?: AbortSignal): AsyncGenerator<ListedObject> {
     const { client } = await this.connect();
     for await (const blob of client.listBlobsFlat({
       prefix: this.key(prefix),
@@ -202,6 +199,7 @@ export class AzureBlobObjectStorage implements ObjectStorage {
       if (!blob.name.startsWith(this.config.prefix)) continue;
       yield {
         key: blob.name.slice(this.config.prefix.length),
+        size: blob.properties.contentLength,
         lastModified: blob.properties.lastModified ?? new Date(0),
       };
     }

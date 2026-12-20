@@ -11,6 +11,7 @@ import {
   apnsVoipConfig,
   autoReviewMinConfidence,
   deploymentLabsFromEnv,
+  digitalOceanActionGatewayTokenFromEnv,
   inboundOrigin,
   liveModelCatalogEnabled,
   mcpStdioOptionsFromEnv,
@@ -75,6 +76,7 @@ export interface AppEnv extends MessagingEnvironmentValues {
   social?: SocialAuthConfig;
   /** Bearer token the identity provider presents to provision accounts over SCIM. */
   scimBearerToken?: string;
+  enrollmentOrganizationId?: string;
   nodeEnv: string;
   desktopStackToken?: string;
   desktopPhonePairing?: boolean;
@@ -99,6 +101,7 @@ export interface AppEnv extends MessagingEnvironmentValues {
   clientIpHeader: string;
   signupsEnabled: string | undefined;
   signupAllowlist: string | undefined;
+  blockDisposableEmails?: boolean;
   encryptionKey: string;
   contentEncryption: boolean;
   dataDir: string;
@@ -174,6 +177,7 @@ export interface AppEnv extends MessagingEnvironmentValues {
   /** Mail to bots' addresses, posted by a relay; off unless the domain and secret are both set. */
   inboundEmail?: { domain: string; secret: string };
   /** Billing turns on only when all three are set; self-hosted installs leave them unset. */
+  storeBillingConfig?: string;
   stripeSecretKey: string | undefined;
   stripeWebhookSecret: string | undefined;
   stripePriceId: string | undefined;
@@ -287,7 +291,9 @@ export function loadEnv(source: NodeJS.ProcessEnv = process.env): AppEnv {
   for (const key of [
     "RAKAZO_FIRST_ACCOUNT_SETUP",
     "AUTH_PASSWORD_ENABLED",
+    "AUTH_SOCIAL_ENABLED",
     "AUTH_BREACHED_PASSWORD_CHECK_ENABLED",
+    "BLOCK_DISPOSABLE_EMAILS",
     "OIDC_ALLOW_SIGNUP_BYPASS",
   ]) {
     const value = source[key];
@@ -317,8 +323,6 @@ export function loadEnv(source: NodeJS.ProcessEnv = process.env): AppEnv {
   if (firstAccountSetup && !secureHttpOrigin(webOriginFromEnv(source))) {
     throw new Error("RAKAZO_FIRST_ACCOUNT_SETUP requires HTTPS or a loopback web origin");
   }
-  if (!passwordAuth && !issuer)
-    throw new Error("AUTH_PASSWORD_ENABLED=false requires OIDC configuration");
   const oidc =
     issuer && clientId && clientSecret
       ? {
@@ -335,7 +339,7 @@ export function loadEnv(source: NodeJS.ProcessEnv = process.env): AppEnv {
           authorizationParams: oidcAuthorizationParams(source.OIDC_AUTHORIZATION_PARAMS),
         }
       : undefined;
-  const social = socialAuthFromFields({
+  const configuredSocial = socialAuthFromFields({
     googleClientId: optional(source.GOOGLE_CLIENT_ID),
     googleClientSecret: optional(source.GOOGLE_CLIENT_SECRET),
     appleClientId: optional(source.APPLE_CLIENT_ID),
@@ -343,9 +347,30 @@ export function loadEnv(source: NodeJS.ProcessEnv = process.env): AppEnv {
     appleKeyId: optional(source.APPLE_KEY_ID),
     applePrivateKey: applePrivateKey(source),
   });
+  // Keep existing OIDC-only deployments restricted unless the operator opts in.
+  const socialEnabled = source.AUTH_SOCIAL_ENABLED
+    ? source.AUTH_SOCIAL_ENABLED === "true"
+    : passwordAuth || !oidc;
+  if (!socialEnabled && configuredSocial)
+    getLogger().warn(
+      "Google and Apple sign-in are disabled. Set AUTH_SOCIAL_ENABLED=true to enable them.",
+    );
+  const social = socialEnabled ? configuredSocial : undefined;
+  if (!passwordAuth && !oidc && !social)
+    throw new Error("AUTH_PASSWORD_ENABLED=false requires OIDC, Google or Apple sign-in");
   const scimBearerToken = optional(source.SCIM_BEARER_TOKEN);
   if (scimBearerToken && (scimBearerToken.length < 32 || /\s/.test(scimBearerToken)))
     throw new Error("SCIM_BEARER_TOKEN must be at least 32 characters with no spaces");
+  const enrollmentOrganizationId = optional(source.AUTH_ENROLLMENT_ORGANIZATION_ID);
+  if (
+    enrollmentOrganizationId &&
+    ((!oidc && !scimBearerToken) ||
+      source.RAKAZO_DESKTOP_STACK_TOKEN ||
+      !/^[a-zA-Z0-9_-]{1,128}$/.test(enrollmentOrganizationId))
+  )
+    throw new Error(
+      "AUTH_ENROLLMENT_ORGANIZATION_ID requires one organization ID and self-hosted OIDC or SCIM",
+    );
   const authSecret = resolveAuthSecret(source);
   const webOrigin = webOriginFromEnv(source);
   const sandboxProvider = resolveSandboxProvider(source);
@@ -358,6 +383,7 @@ export function loadEnv(source: NodeJS.ProcessEnv = process.env): AppEnv {
     oidc,
     social,
     scimBearerToken,
+    enrollmentOrganizationId,
     nodeEnv: source.NODE_ENV ?? "",
     databaseUrl: required(source, "DATABASE_URL"),
     realtimeDatabaseUrl: source.REALTIME_DATABASE_URL ?? required(source, "DATABASE_URL"),
@@ -382,6 +408,7 @@ export function loadEnv(source: NodeJS.ProcessEnv = process.env): AppEnv {
     firstAccountSetup,
     signupsEnabled: source.SIGNUPS_ENABLED,
     signupAllowlist: source.SIGNUP_ALLOWLIST,
+    blockDisposableEmails: source.BLOCK_DISPOSABLE_EMAILS === "true",
     encryptionKey: resolveEncryptionKey(source),
     contentEncryption: resolveContentEncryption(source),
     dataDir: source.DATA_DIR ?? "./data",
@@ -444,7 +471,7 @@ export function loadEnv(source: NodeJS.ProcessEnv = process.env): AppEnv {
     pipedreamProjectId: optional(source.PIPEDREAM_PROJECT_ID),
     pipedreamEnvironment:
       source.PIPEDREAM_ENVIRONMENT === "production" ? "production" : "development",
-    digitaloceanActionGatewayToken: optional(source.DIGITALOCEAN_ACTION_GATEWAY_TOKEN),
+    digitaloceanActionGatewayToken: digitalOceanActionGatewayTokenFromEnv(source),
     expoAccessToken: optional(source.EXPO_ACCESS_TOKEN),
     apnsVoip: apnsVoipConfig(source),
     smtpUrl: optional(source.SMTP_URL),
@@ -454,6 +481,7 @@ export function loadEnv(source: NodeJS.ProcessEnv = process.env): AppEnv {
     emailFrom: optional(source.EMAIL_FROM),
     emailReplyTo: optional(source.EMAIL_REPLY_TO),
     inboundEmail: inboundEmailFromEnv(source),
+    storeBillingConfig: optional(source.STORE_BILLING_CONFIG),
     stripeSecretKey: optional(source.STRIPE_SECRET_KEY),
     stripeWebhookSecret: optional(source.STRIPE_WEBHOOK_SECRET),
     stripePriceId: optional(source.STRIPE_PRICE_ID),

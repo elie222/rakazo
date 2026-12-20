@@ -9,6 +9,7 @@ import {
 import { AttachmentValidationError, ClientError } from "@rakazo/core";
 import {
   IsolationError,
+  knownFigures,
   LISTED_ARTIFACT,
   MEDIA_OPERATION_KINDS,
   memberVisibleWhere,
@@ -132,6 +133,25 @@ export function contentRoutes(ctx: RouterContext) {
       remove: authed.artifacts.remove.handler(async ({ context, input }) => {
         return deleteArtifactFamily(deps, context.actor, { familyId: input.artifactId });
       }),
+      removeMany: authed.artifacts.removeMany.handler(async ({ context, input }) => {
+        const readOnlyIds: string[] = [];
+        for (const familyId of new Set(input.artifactIds)) {
+          try {
+            await deleteArtifactFamily(deps, context.actor, { familyId });
+          } catch (error) {
+            // Missing and inaccessible files must be indistinguishable.
+            if (error instanceof IsolationError) continue;
+            if (error instanceof ClientError && error.kind === "FORBIDDEN") {
+              readOnlyIds.push(familyId);
+              continue;
+            }
+            // Earlier files may already be gone and the success middleware will not run.
+            void deps.events?.publishSpaceChange?.(context.actor.spaceId, "artifacts");
+            throw error;
+          }
+        }
+        return { readOnlyIds };
+      }),
     },
     usage: {
       list: authed.usage.list.handler(async ({ context }) => {
@@ -228,36 +248,40 @@ export function contentRoutes(ctx: RouterContext) {
             );
         const runs = new Set(runGroups.map((row) => row.parentRunId ?? row.runId).filter(Boolean))
           .size;
-        // A total that skips rows without a count would understate spend, so it reads as unknown.
-        const completeSums = (
+        const knownSums = (
           group: {
             _sum: Record<keyof typeof sums, number | null>;
             _count: Record<keyof typeof counts, number>;
           },
           media: { all: number; unpriced: number },
         ) => {
-          // A measured field with nothing in it is a group of media only, which has no such figure.
-          const complete = (field: keyof typeof sums) =>
-            group._count[field] + (field === "costUsd" ? media.unpriced : media.all) ===
-            group._count._all
-              ? (group._sum[field] ?? (group._count._all ? null : 0))
-              : null;
+          const figure = (field: keyof typeof sums) => ({
+            sum: group._sum[field],
+            complete:
+              group._count[field] + (field === "costUsd" ? media.unpriced : media.all) ===
+              group._count._all,
+          });
           return {
-            inputTokens: complete("inputTokens"),
-            outputTokens: complete("outputTokens"),
-            totalTokens: complete("totalTokens"),
-            costUsd: complete("costUsd"),
+            ...knownFigures(
+              {
+                inputTokens: figure("inputTokens"),
+                outputTokens: figure("outputTokens"),
+                totalTokens: figure("totalTokens"),
+                costUsd: figure("costUsd"),
+              },
+              group._count._all ? null : 0,
+            ),
             modelCalls: group._count._all,
           };
         };
         return {
-          ...completeSums(result, mediaCalls()),
+          ...knownSums(result, mediaCalls()),
           runs,
           models: modelGroups
             .map((group) => ({
               provider: group.provider,
               model: group.model,
-              ...completeSums(group, mediaCalls(group)),
+              ...knownSums(group, mediaCalls(group)),
             }))
             .sort(
               (a, b) => (b.totalTokens ?? 0) - (a.totalTokens ?? 0) || b.modelCalls - a.modelCalls,

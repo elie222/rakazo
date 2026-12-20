@@ -53,7 +53,10 @@ const ChartBlock = z
 export const ProductItemSchema = z.strictObject({
   title: z.string().trim().min(1).max(200),
   href: z.string().max(2_048).optional(),
-  images: z.array(z.string().max(2_048)).min(1).max(5),
+  /** The store's page for the order this item is in, once it is bought. */
+  orderHref: z.string().max(2_048).optional(),
+  images: z.array(z.string().max(2_048)).max(5),
+  isHotel: z.boolean().optional(),
   price: z.string().max(80).optional(),
   badge: z.string().max(80).optional(),
   store: z.string().max(120).optional(),
@@ -124,6 +127,7 @@ export const RoutineApprovalField = z.enum([
   "schedule",
   "timezone",
   "nextRun",
+  "sendToMessagingApp",
   "inChat",
   "prompt",
 ]);
@@ -174,6 +178,8 @@ export const MessageBlock = z.discriminatedUnion("kind", [
       .optional(),
     detail: z.string().optional(),
     detailFormat: z.enum(["text", "code"]).optional(),
+    /** Older clients keep showing the text literally. */
+    detailMarkdown: z.literal(true).optional(),
     /** A proposed routine edit. The detail remains readable by clients using the plain card. */
     routineUpdate: RoutineUpdateApproval.optional(),
     /** On a payment card, the order as the page shows it, drawn as a receipt in place of `detail`. */
@@ -230,6 +236,9 @@ export const MessageBlock = z.discriminatedUnion("kind", [
         description, and an Authorize button that flips to connected. */
     kind: z.literal("app_connect"),
     organizationConnectionId: z.string().optional(),
+    requestedByUserId: z.string().optional(),
+    accountParentId: z.string().optional(),
+    accountServerId: z.string().optional(),
     /** Absent on cards stored before connector ids; the server reads those as its default. */
     connectorId: z.string().optional(),
     provider: z.string(),
@@ -326,6 +335,9 @@ export const MessageBlock = z.discriminatedUnion("kind", [
     text: z.string(),
     /** Provider-generated tool status rather than assistant-authored narration. */
     activity: z.literal(true).optional(),
+    modelRetry: z.literal(true).optional(),
+    /** Scheduled resumption after a provider usage limit. Epoch milliseconds. */
+    quotaRetryAt: z.number().int().positive().optional(),
     /** The person sees this text as the reply while it is written, so a call can say it then. */
     shown: z.literal(true).optional(),
     pendingToolNames: z.array(z.string()).optional(),
@@ -364,6 +376,10 @@ export const MessageBlock = z.discriminatedUnion("kind", [
     agentId: z.string(),
     name: z.string(),
     task: z.string(),
+    activity: z
+      .array(z.object({ label: z.string(), count: z.number().int().positive() }))
+      .optional(),
+    filesMessageId: Id.optional(),
     status: z.enum(["running", "completed", "failed"]),
     progress: z.string().optional(),
     result: z.string().optional(),

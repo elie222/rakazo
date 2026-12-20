@@ -16,6 +16,7 @@ import {
   keptModelSettings,
   listPiCatalog,
   liveCatalogEntry,
+  ModelCheckError,
   modelCredentialDto,
   modelDisplay,
   parseModelSecret,
@@ -49,6 +50,7 @@ import {
   usableModelId,
 } from "@rakazo/contracts";
 import {
+  ClientError,
   catalogEntryFor,
   clampCatalogThinkingLevel,
   isAbortError,
@@ -61,6 +63,7 @@ import {
   getModelRole,
   modelCredentialProviderFilter,
   modelRoleTarget,
+  organizationPolicyForSpace,
   Prisma,
   runAsSystem,
   saveModelPreference,
@@ -94,6 +97,14 @@ async function allowedThinkingLevels(
   return (await prepareAllowedThinkingLevels(...args)).allowed;
 }
 
+export async function requirePersonalModels(deps: RouterDeps, actor: Actor) {
+  if (!(await organizationPolicyForSpace(deps.prisma, actor.spaceId)).allowPersonalModels)
+    throw new ClientError(
+      "FORBIDDEN",
+      "Your organization doesn't allow personal model connections.",
+    );
+}
+
 /**
  * The connection a save updates: the named one, none for a new one, or the provider's
  * newest for apps that predate several connections per provider.
@@ -104,9 +115,10 @@ export async function modelConnectionTarget(
   provider: string,
   credentialId: string | null | undefined,
 ) {
+  await requirePersonalModels(deps, actor);
   if (credentialId === null) return null;
   if (credentialId === undefined)
-    return findNewestUserModelCredential(deps.prisma, actor.userId, provider);
+    return findNewestUserModelCredential(deps.prisma, actor, provider);
   const credential = await deps.prisma.userModelCredential.findFirst({
     where: {
       id: credentialId,
@@ -501,6 +513,13 @@ export function modelConnectionErrorMessage(
   ]);
 }
 
+export function modelConnectionRefusal(error: unknown, ...attempted: ConnectionCredentials[]) {
+  const message = modelConnectionErrorMessage(error, "Invalid model connection", ...attempted);
+  return error instanceof ModelCheckError
+    ? new ModelCheckError(error.probeKind, message)
+    : new ClientError("BAD_REQUEST", message);
+}
+
 /** The key and headers a saved connection holds, which a request that leaves them out reuses. */
 function savedConnectionCredentials(plaintext: string): ConnectionCredentials {
   try {
@@ -522,13 +541,18 @@ export function createModelConnector(deps: RouterDeps, codexCatalog: CodexLiveCa
     actor: Actor,
     input: ModelConnectInput,
     signal: AbortSignal | undefined,
+    owner: "personal" | "organization" = "personal",
   ) => {
     // Before the submitted endpoint is contacted, not after: a blocked provider is not
     // probed, and its refusal is not replaced by whatever the probe would have said.
     assertModelProviderAllowed(input.provider);
     // Refused before the checks below, whose catch would turn it into a code-less error.
     dataRetentionForConnect(input);
-    const credential = await modelConnectionTarget(deps, actor, input.provider, input.credentialId);
+    // Organization setup verifies only the submitted key, never a personal connection.
+    const credential =
+      owner === "organization"
+        ? null
+        : await modelConnectionTarget(deps, actor, input.provider, input.credentialId);
     const cliInfo = connectablePersonalCli(input.provider);
     if (input.cli === true && !cliInfo) {
       throw new ORPCError("BAD_REQUEST", {
@@ -675,9 +699,7 @@ export function createModelConnector(deps: RouterDeps, codexCatalog: CodexLiveCa
         }
       }
     } catch (error) {
-      throw new ORPCError("BAD_REQUEST", {
-        message: modelConnectionErrorMessage(error, "Invalid model connection", ...attempted),
-      });
+      throw modelConnectionRefusal(error, ...attempted);
     }
     if (input.provider === OPENAI_COMPATIBLE_PROVIDER_ID || cliInfo) {
       // Known race: this runs before persistModelCredential's transaction, so a pin saved in
@@ -739,8 +761,7 @@ export function createModelConnector(deps: RouterDeps, codexCatalog: CodexLiveCa
         expectedSecret,
         label,
         modelId,
-        // openai-compatible keeps its effort inside the stored endpoint
-        // secret; catalog providers store it on the space preference.
+        // Compatible connections choose effort per model, even when older clients send one here.
         thinkingLevel:
           input.provider === OPENAI_COMPATIBLE_PROVIDER_ID ? undefined : input.thinkingLevel,
         makeDefault: input.makeDefault,

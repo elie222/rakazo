@@ -54,12 +54,13 @@ export function embeddableScreenUrl(url: string | null): string | null {
     if (parsed.origin === page.origin) return null;
     const local = isLocalhostOrLoopbackIp(parsed.hostname);
     const pagePort = page.port || (page.protocol === "https:" ? "443" : "80");
-    if (local && parsed.port && parsed.port !== pagePort) {
+    const parsedPort = parsed.port || (parsed.protocol === "https:" ? "443" : "80");
+    if (local && parsedPort !== pagePort) {
       return null;
     }
     return parsed.toString();
   } catch {
-    return url;
+    return null;
   }
 }
 

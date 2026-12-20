@@ -57,6 +57,7 @@ import { useWorkspaceApps } from "./lib/use-lab";
 import { IntegrationCallbackPage } from "./pages/integrations/IntegrationCallback";
 import { ShellPage } from "./pages/Shell";
 import { AppRailLayout } from "./pages/shell/app-rail";
+import { readShellOverlay, shellOverlayAnalyticsScreen } from "./pages/shell/shell-overlay-url";
 
 const IntegrationSetupPage = lazyComponent(() =>
   import("./pages/integrations/IntegrationSetup").then((module) => module.IntegrationSetupPage),
@@ -212,7 +213,8 @@ function SessionApp() {
   const collectionsEnabled = workspaceApps.some((app) => app.id === "collections");
   const session = authClient.useSession();
   const { pathname, search } = useLocation();
-  const screen = analyticsScreen(pathname);
+  const screen =
+    shellOverlayAnalyticsScreen(readShellOverlay(searchParams)) ?? analyticsScreen(pathname);
   const analyticsUserId = session.data?.user.id;
   const sessionCreatedAt = session.data?.session?.createdAt;
   const lastScreen = useRef<string | undefined>(undefined);

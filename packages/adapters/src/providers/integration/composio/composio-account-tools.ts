@@ -141,8 +141,17 @@ export function composioAccountTools(
     context: AdapterContext,
   ) => Promise<Record<string, unknown>>,
 ) {
+  // Keep app definitions stable from discovery through execution. Account routes
+  // and permissions still come from the current call, never from the snapshot.
+  const catalogsByRun = new WeakMap<AbortSignal, Map<string, Promise<ConnectorTool[]>>>();
+
   async function tools(context: AdapterContext) {
-    const catalogs = new Map<string, Promise<ConnectorTool[]>>();
+    context.signal.throwIfAborted();
+    let catalogs = catalogsByRun.get(context.signal);
+    if (!catalogs) {
+      catalogs = new Map();
+      catalogsByRun.set(context.signal, catalogs);
+    }
     const groups = await Promise.all(
       scopedAccounts(context).map(async (account) => {
         if (!accountRef(account)) {
@@ -155,6 +164,7 @@ export function composioAccountTools(
         let catalog = catalogs.get(app);
         if (!catalog) {
           catalog = list(context, account.externalId).catch((error) => {
+            catalogs.delete(app);
             getLogger().warn("Connected account tools unavailable", {
               error: sanitizeIntegrationError(error),
             });
@@ -207,6 +217,8 @@ export function composioAccountTools(
       const result = await session.execute(
         route.toolName,
         await prepareArgs(route.toolName, call.args, context),
+        undefined,
+        { signal: context.signal },
       );
       if (result.error || result.resultType !== "completed") {
         yield {
@@ -222,6 +234,8 @@ export function composioAccountTools(
       yield { type: "result", data: sanitizePayload({ data: result.data, logId: result.logId }) };
     } catch (error) {
       yield { type: "error", message: withRecoveryHint(sanitizeIntegrationError(error)) };
+      // As in ComposioConnector.execute: a cancelled call may have run, so it gets no result.
+      context.signal.throwIfAborted();
     }
   }
 

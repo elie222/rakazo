@@ -8,8 +8,12 @@ import { computerUpdates } from "../../lib/computers/computer-updates";
 import { createQueryRoot as createRoot } from "../../lib/query/query-root.test-support";
 import { ComputerMaintenanceActions } from "./ComputerMaintenanceActions";
 
-vi.mock("@rakazo/ui-web", () => ({
-  Button: (props: ComponentProps<"button">) => <button {...props} />,
+vi.mock("./ComputerRestartButton", () => ({
+  ComputerRestartButton: ({ restore }: { restore: ComponentProps<"button"> }) => (
+    <button type="button" {...restore}>
+      Restore last save
+    </button>
+  ),
 }));
 vi.mock("../ConfirmDialog", () => ({
   ConfirmDialog: (props: {
@@ -52,7 +56,12 @@ const status = (botId: string, extra: Partial<ComputerStatus> = {}) =>
 const render = (status: ComputerStatus, onChanged: () => Promise<void> = async () => {}) =>
   act(() =>
     root.render(
-      <ComputerMaintenanceActions botId="bot-settings" computer={status} onChanged={onChanged} />,
+      <ComputerMaintenanceActions
+        onRestarted={onChanged}
+        botId="bot-settings"
+        computer={status}
+        onChanged={onChanged}
+      />,
     ),
   );
 const labels = () => [...host.querySelectorAll("button")].map((button) => button.textContent);
@@ -120,6 +129,19 @@ it("keeps the confirmation open with the reason when the reset fails", async () 
   await click("Restore last save");
   await click("Confirm");
   expect(host.querySelector('[role="alert"]')?.textContent).toBe("Computer is busy");
+  expect(host.querySelector<HTMLButtonElement>('[data-testid="confirm"] button')?.disabled).toBe(
+    false,
+  );
+});
+
+it("blocks confirmation when the computer becomes busy after opening restore", async () => {
+  computer.recover.mockClear();
+  await render(status("bot-settings", { state: "error" }));
+  await click("Restore last save");
+  await render(status("bot-settings", { state: "error", repairBlocked: true }));
+  await click("Confirm");
+  expect(computer.recover).not.toHaveBeenCalled();
+  await render(status("bot-settings", { state: "error", repairBlocked: false }));
   expect(host.querySelector<HTMLButtonElement>('[data-testid="confirm"] button')?.disabled).toBe(
     false,
   );

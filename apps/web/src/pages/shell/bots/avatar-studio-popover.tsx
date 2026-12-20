@@ -30,8 +30,10 @@ import { BotShapePreview } from "@rakazo/ui-web/components/ui/bot-shape-preview"
 import { Button } from "@rakazo/ui-web/components/ui/button";
 import { Check, Pencil, Sparkles, Upload, X } from "lucide-react";
 import type { ClipboardEvent, DragEvent } from "react";
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
+import { AvatarDownloadMenu } from "./avatar-download-menu";
 import { AvatarPackPicker, CustomAvatarAction } from "./avatar-pack-picker";
+import { createAvatarUpload } from "./avatar-upload";
 
 /**
  * The shape grid and color row for a bot's look. With `organicIdentities`, the grid also offers
@@ -201,6 +203,7 @@ export function BotLookPicker({
 
 export interface AvatarStudioPopoverProps {
   value: string;
+  name?: string;
   identity?: string;
   status?: string;
   avatarSet?: BotAvatarSet;
@@ -213,6 +216,7 @@ export interface AvatarStudioPopoverProps {
 
 export function AvatarStudioPopover({
   value,
+  name,
   identity,
   status,
   avatarSet = "organic",
@@ -221,10 +225,18 @@ export function AvatarStudioPopover({
   disabled = false,
   onGenerate,
 }: AvatarStudioPopoverProps) {
-  const [open, setOpen] = useState(false);
+  const [open, setDialogOpen] = useState(false);
   const [activeTab, setActiveTab] = useState<"bot" | "upload">("bot");
   const [dragOver, setDragOver] = useState(false);
   const fileInputRef = useRef<HTMLInputElement>(null);
+
+  const [upload] = useState(createAvatarUpload);
+  useEffect(() => upload.cancel, [upload]);
+
+  function setOpen(next: boolean) {
+    if (!next) upload.cancel();
+    setDialogOpen(next);
+  }
 
   function generatePortrait() {
     setOpen(false);
@@ -232,40 +244,16 @@ export function AvatarStudioPopover({
   }
 
   function restoreDefaultAvatar() {
+    upload.cancel();
     const next = defaultBotAvatarValue(value);
     if (next !== value) onChange(next);
   }
 
   function processImageFile(file: File) {
-    if (!file.type.startsWith("image/")) return;
-    const reader = new FileReader();
-    reader.onload = (event) => {
-      const src = event.target?.result as string;
-      if (!src) return;
-      const img = new Image();
-      img.onload = () => {
-        const canvas = document.createElement("canvas");
-        const ctx = canvas.getContext("2d");
-        const targetSize = 256;
-        canvas.width = targetSize;
-        canvas.height = targetSize;
-        if (!ctx) return;
-
-        ctx.beginPath();
-        ctx.arc(targetSize / 2, targetSize / 2, targetSize / 2, 0, Math.PI * 2);
-        ctx.clip();
-
-        const minDim = Math.min(img.width, img.height);
-        const sx = (img.width - minDim) / 2;
-        const sy = (img.height - minDim) / 2;
-        ctx.drawImage(img, sx, sy, minDim, minDim, 0, 0, targetSize, targetSize);
-
-        onChange(canvas.toDataURL("image/webp", 0.9));
-        setOpen(false);
-      };
-      img.src = src;
-    };
-    reader.readAsDataURL(file);
+    upload.processImageFile(file, (image) => {
+      onChange(image);
+      setOpen(false);
+    });
   }
 
   function handleDrop(event: DragEvent<HTMLButtonElement>) {
@@ -291,25 +279,27 @@ export function AvatarStudioPopover({
 
   return (
     <>
-      <button
-        type="button"
-        disabled={disabled}
-        onClick={() => setOpen(true)}
-        className="group relative cursor-pointer rounded-2xl outline-none transition-transform hover:scale-[1.03] focus-visible:ring-2 focus-visible:ring-ring"
-        aria-label={t`Customize bot avatar`}
-        data-testid="avatar-studio-trigger"
-      >
-        <BotAvatar
-          color={value}
-          identity={identity}
-          size={size}
-          status={status}
-          avatarSet={avatarSet}
-        />
-        <div className="absolute -right-1 -bottom-1 flex size-6 items-center justify-center rounded-full border-2 border-background bg-secondary text-foreground shadow-md opacity-0 transition group-hover:scale-110 group-hover:opacity-100 group-focus-visible:opacity-100 [@media(hover:none)]:opacity-100">
-          <Pencil size={12} strokeWidth={2.2} />
-        </div>
-      </button>
+      <AvatarDownloadMenu name={name}>
+        <button
+          type="button"
+          disabled={disabled}
+          onClick={() => setOpen(true)}
+          className="group relative cursor-pointer rounded-2xl outline-none transition-transform hover:scale-[1.03] focus-visible:ring-2 focus-visible:ring-ring"
+          aria-label={t`Customize bot avatar`}
+          data-testid="avatar-studio-trigger"
+        >
+          <BotAvatar
+            color={value}
+            identity={identity}
+            size={size}
+            status={status}
+            avatarSet={avatarSet}
+          />
+          <div className="absolute -right-1 -bottom-1 flex size-6 items-center justify-center rounded-full border-2 border-background bg-secondary text-foreground shadow-md opacity-0 transition group-hover:scale-110 group-hover:opacity-100 group-focus-visible:opacity-100 [@media(hover:none)]:opacity-100">
+            <Pencil size={12} strokeWidth={2.2} />
+          </div>
+        </button>
+      </AvatarDownloadMenu>
 
       <Dialog open={open} onOpenChange={setOpen}>
         <DialogContent
@@ -337,18 +327,23 @@ export function AvatarStudioPopover({
           </DialogHeader>
 
           <div className="flex flex-col items-center justify-center py-2">
-            <BotAvatar
-              color={value}
-              identity={identity}
-              size={92}
-              status={status}
-              avatarSet={avatarSet}
-            />
+            <AvatarDownloadMenu name={name}>
+              <BotAvatar
+                color={value}
+                identity={identity}
+                size={92}
+                status={status}
+                avatarSet={avatarSet}
+              />
+            </AvatarDownloadMenu>
           </div>
 
           <Tabs
             value={activeTab}
-            onValueChange={(next) => setActiveTab(next as "bot" | "upload")}
+            onValueChange={(next) => {
+              upload.cancel();
+              setActiveTab(next as "bot" | "upload");
+            }}
             className="gap-4"
           >
             <div className="flex items-center justify-between border-b border-border pb-1">

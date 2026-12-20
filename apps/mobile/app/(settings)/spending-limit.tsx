@@ -96,9 +96,12 @@ export default function SpendingLimitSettings() {
       setDraft(current);
       return;
     }
+    const currencyLabel = (limit?.currency ?? "usd").toUpperCase();
+    const periodLabel =
+      periods.find((entry) => entry.key === (limit?.period ?? "month"))?.label ?? t`Monthly`;
     Alert.prompt(
       t`Spending limit`,
-      undefined,
+      `${periodLabel} (${currencyLabel})`,
       [
         { text: t`Cancel`, style: "cancel" },
         { text: t`Save`, onPress: (entered?: string) => saveAmount(entered ?? "") },
@@ -167,6 +170,7 @@ export default function SpendingLimitSettings() {
           <SettingsGroup>
             <SettingsRow
               accessibilityRole="button"
+              chevron="right"
               detail={limit ? spendingSpentSummary(locale, status.spent, limit) : undefined}
               dimmed={pending}
               onPress={askAmount}

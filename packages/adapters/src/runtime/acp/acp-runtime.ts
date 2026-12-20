@@ -52,7 +52,7 @@ import {
   sessionKey,
   takeReplyElsewhere,
 } from "./acp-sessions.js";
-import { contentHash, turnText } from "./acp-turn.js";
+import { contentHash, markSteeringSent, turnText, withClaimedSteering } from "./acp-turn.js";
 import { unknownToolText } from "./acp-turn.prompt.js";
 
 /** The MCP server name the CLI sees Rakazo's tools under. */
@@ -381,6 +381,7 @@ async function runAcpTurn(
     const mcpServers = toolServer ? [toolServer.entry] : [];
 
     const launch = await descriptor.launch({
+      cwd,
       files,
       instructions: request.instructions || fallbackSystemPrompt(false),
       toolServer: ACP_TOOL_SERVER,
@@ -544,14 +545,18 @@ async function runAcpTurn(
       usedAt: Date.now(),
     };
     const takesImages = Boolean((capabilities.promptCapabilities as Update | undefined)?.image);
+    // Messages sent while an earlier turn was busy are claimed into this one, as in the runtime
+    // this one wraps. One left unclaimed is handed to a new continuation once this turn ends.
+    const steering = request.claimSteering ? await request.claimSteering([]) : [];
     // A routine resumed after approval has not seen what the bot replied in the chat meanwhile.
     const turn = turnText(
-      request,
+      withClaimedSteering(request, steering),
       current,
       fresh,
       includeOwnReplies || besideChat,
       seesImages && takesImages,
     );
+    markSteeringSent(current, steering, seesImages && takesImages);
     if (turn.leftOut) {
       getLogger().warn("The agent CLI does not take images; the message's images were left out", {
         agent: descriptor.id,

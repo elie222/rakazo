@@ -461,6 +461,14 @@ describe("noVNC frame state report", () => {
     };
   }
 
+  it("coalesces input without sending keys or pointer positions to either client", () => {
+    const p = page({ nativeApp: true });
+    p.windowListeners.keydown?.({ key: "x" });
+    p.windowListeners.pointerdown?.({ x: 20, y: 10 });
+    expect(p.posted.slice(1)).toEqual([{ rakazoScreen: "input" }]);
+    expect(p.nativePosted.slice(1)).toEqual([JSON.stringify({ rakazoScreen: "input" })]);
+  });
+
   it("posts loading at once, then follows noVNC's connection classes", () => {
     const p = page();
     expect(p.posted).toEqual([{ rakazoScreen: "loading" }]);

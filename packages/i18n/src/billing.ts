@@ -1,14 +1,24 @@
 import { i18n } from "@lingui/core";
-import { plural } from "@lingui/core/macro";
-import type { BillingStatus } from "@rakazo/contracts";
+import { msg, plural } from "@lingui/core/macro";
+import type { BillingStatus, UsageBreakdown } from "@rakazo/contracts";
 import { planUsageMultiple } from "@rakazo/contracts";
 import { billingDate, formatMinorAmount, futureTimeUntilParts } from "@rakazo/core";
+import { usageModelKey } from "@rakazo/core/usage-model-labels";
 
 /**
  * Prices and billing dates both apps show, kept here so they read the same on each. Static
  * descriptors keep the copy in Lingui extraction, under the macro-generated catalog IDs so the
  * existing translations still apply.
  */
+
+export function customUsageNote(
+  models: UsageBreakdown["modelOptions"],
+  names: ReadonlyMap<string, string>,
+) {
+  return models.some((row) => (names.get(usageModelKey(row)) ?? row.model) !== row.model)
+    ? i18n._(msg`Custom models use current names. Usage is grouped by model ID across servers.`)
+    : undefined;
+}
 
 type Price = NonNullable<BillingStatus["price"]>;
 

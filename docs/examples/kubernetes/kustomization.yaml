@@ -2,16 +2,15 @@
 apiVersion: kustomize.config.k8s.io/v1beta1
 kind: Kustomization
 resources:
-  - namespaces.yaml
-  - rbac.yaml
-  - storage.yaml
-  - postgres.yaml
-  - migrate.yaml
-  - bootstrap.yaml
-  - workloads.yaml
-  - limits.yaml
-  - network-policy.yaml
-  - sandbox-policy.yaml
+  - base/foundation
+  - base/migrate
+  - base/app
+  - base/bootstrap
+# The app release for every Deployment and Job. Keep it on the same release as
+# KUBERNETES_SANDBOX_COMPUTER_IMAGE in config.env.
+images:
+  - name: ghcr.io/elie222/rakazo/app
+    digest: sha256:2cac746493c6595746802a68a7ce4d2ccf1f47585930071acd778500194f8fe5
 configMapGenerator:
   - name: rakazo-config
     namespace: rakazo

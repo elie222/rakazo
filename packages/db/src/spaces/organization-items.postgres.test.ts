@@ -5,13 +5,14 @@ import { createDb } from "../database/client.js";
 import { runAsSystem, runAsTenant } from "../database/row-security.js";
 import { assertNameFreeWhereAvailable } from "./name-claims.js";
 import {
+  availableSkillsIn,
   connectionIn,
   connectionListIn,
   managedOrganizationId,
+  mcpServerIn,
   organizationModelConnectionIn,
   organizationServerAt,
   personalOrOrganizationItemIn,
-  personalOrOrganizationItemListIn,
   serverSecretIn,
 } from "./organization-items.js";
 
@@ -41,7 +42,7 @@ describe.skipIf(!enabled)("an organization's MCP servers (PostgreSQL)", () => {
       secrets: (await prisma.secret.findMany({ where: { id: secretId } })).length,
       servers: (
         await prisma.mcpServer.findMany({
-          where: { id: serverId, ...personalOrOrganizationItemIn({ spaceId, userId }) },
+          where: { id: serverId, ...mcpServerIn({ spaceId, userId }) },
         })
       ).length,
       serverSecrets: (
@@ -262,7 +263,7 @@ describe.skipIf(!enabled)("an organization's MCP servers (PostgreSQL)", () => {
               connections: await connections(connectionIn(scope)),
             },
             after: {
-              skills: await skills(await personalOrOrganizationItemListIn(prisma, scope)),
+              skills: await skills(await availableSkillsIn(prisma, scope)),
               connections: await connections(await connectionListIn(prisma, scope)),
             },
           };
@@ -316,5 +317,41 @@ describe.skipIf(!enabled)("an organization's MCP servers (PostgreSQL)", () => {
 
   it("leaves its name free in another organization the member belongs to", async () => {
     await expect(claim([outsiderSpace])).resolves.toBeUndefined();
+  });
+
+  it("reaches only the Spaces its admins chose, and none once they are gone", async () => {
+    const limit = (spaceIds: string[]) =>
+      runAsSystem("limit an organization's MCP server", async () => {
+        await prisma.organizationMcpServerSpace.deleteMany({ where: { serverId } });
+        await prisma.organizationMcpServerSpace.createMany({
+          data: spaceIds.map((spaceId) => ({ serverId, spaceId })),
+        });
+        await prisma.mcpServer.update({
+          where: { id: serverId },
+          data: { organizationWide: false },
+        });
+      });
+    const servers = async (spaceId: string, userId: string) => {
+      const { rows, servers } = await reachable(spaceId, userId);
+      return { rows, servers };
+    };
+    try {
+      await limit([memberOwn]);
+      expect(await servers(memberOwn, member)).toEqual({ rows: 1, servers: 1 });
+      expect(await servers(team, admin)).toEqual({ rows: 0, servers: 0 });
+      // Deleting the last chosen Space removes its row; the server stays limited, so in none.
+      await limit([]);
+      expect(await servers(memberOwn, member)).toEqual({ rows: 0, servers: 0 });
+      expect(await servers(team, admin)).toEqual({ rows: 0, servers: 0 });
+    } finally {
+      await runAsSystem("limit an organization's MCP server", async () => {
+        await prisma.organizationMcpServerSpace.deleteMany({ where: { serverId } });
+        await prisma.mcpServer.update({
+          where: { id: serverId },
+          data: { organizationWide: true },
+        });
+      });
+    }
+    expect(await servers(team, admin)).toEqual({ rows: 1, servers: 1 });
   });
 });

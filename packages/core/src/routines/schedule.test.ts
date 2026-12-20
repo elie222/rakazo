@@ -34,6 +34,7 @@ import {
   polishPluralCategory,
   presetFromCron,
   resolveRoutineNextRunAt,
+  routineScheduleTimes,
   russianInterval,
   unevenInterval,
 } from "./schedule.js";
@@ -139,7 +140,7 @@ describe("presetFromCron", () => {
 
   it("falls back to advanced for expressions the picker cannot represent", () => {
     expect(presetFromCron("0 9 * * 0")).toMatchObject({ freq: "Advanced", cron: "0 9 * * 0" });
-    for (const cron of ["0 9 * 3 *", "0 * * * 1", "*/5 * * * 1", "0 9 * *"]) {
+    for (const cron of ["0 9 * 3 *", "0 * * * 1", "*/5 * * * 1", "0 9 * *", "0 9 * * * 1"]) {
       expect(presetFromCron(cron)).toMatchObject({ freq: "Advanced", cron });
     }
     expect(presetFromCron("30 14 15 * *")).toMatchObject({
@@ -616,6 +617,22 @@ describe("nextCronDateAcrossStrict", () => {
     const from = new Date("2026-08-24T00:00:00.000Z");
     expect(nextCronDateAcrossStrict([ONCE_ROUTINE_CRON], from, "UTC")).toBeNull();
     expect(nextCronDateAcrossStrict([], from, "UTC")).toBeNull();
+  });
+});
+
+describe("routineScheduleTimes", () => {
+  it("puts a schedule's own time in order among the standard times", () => {
+    expect(routineScheduleTimes("7:30 AM")).toEqual([
+      "6:00 AM",
+      "7:00 AM",
+      "7:30 AM",
+      "8:00 AM",
+      "9:00 AM",
+      "12:00 PM",
+      "3:00 PM",
+      "6:00 PM",
+      "9:00 PM",
+    ]);
   });
 });
 

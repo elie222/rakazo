@@ -106,7 +106,9 @@ export async function waitForMountedAppDocument(
       state = "pending";
     }
     if (state !== "pending") return state;
-    await new Promise((r) => setTimeout(r, 50));
+    const remaining = deadline - Date.now();
+    if (remaining <= 0) return "pending";
+    await new Promise((r) => setTimeout(r, Math.min(50, remaining)));
   }
   return "pending";
 }

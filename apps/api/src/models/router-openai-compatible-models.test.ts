@@ -111,6 +111,29 @@ describe("OpenAI-compatible model probes", () => {
       { prefix: "/rpc", context: { actor } as never },
     );
 
+  it("returns display names beside the original ids in a single discovery request", async () => {
+    const { client, fetch } = fixture();
+    fetch.mockResolvedValue(
+      Response.json({ data: [{ id: "model-a", name: "Fast Chat" }, { id: "model-b" }] }),
+    );
+    await expect(client.models.probeOpenAiCompatible({ baseUrl })).resolves.toEqual({
+      models: ["model-a", "model-b"],
+      modelLabels: { "model-a": "Fast Chat" },
+    });
+    expect(fetch).toHaveBeenCalledTimes(1);
+  });
+
+  it("refuses to contact a personal server or read its key in a restricted organization", async () => {
+    const { deps, fetch, load } = fixture();
+    Object.assign(deps.prisma.space, {
+      findUniqueOrThrow: async () => ({ organization: { allowPersonalModels: false } }),
+    });
+    const response = await probeOverHttp(deps, "models/probeOpenAiCompatible", { baseUrl });
+    expect(response.status).toBe(403);
+    expect(fetch).not.toHaveBeenCalled();
+    expect(load).not.toHaveBeenCalled();
+  });
+
   it("tells the member what the server answered when it refuses the probe", async () => {
     const { deps, fetch } = fixture();
     fetch.mockResolvedValue(new Response("no", { status: 401 }));
@@ -434,7 +457,9 @@ describe("OpenAI-compatible model probes", () => {
       const { client, fetch, findCredential, load } = fixture(options);
       await client.models.probeOpenAiCompatible({ baseUrl });
       expect(findCredential).toHaveBeenCalledWith(
-        expect.objectContaining({ where: { userId: actor.userId, provider: "openai-compatible" } }),
+        expect.objectContaining({
+          where: expect.objectContaining({ userId: actor.userId, provider: "openai-compatible" }),
+        }),
       );
       expect(load).not.toHaveBeenCalled();
       expect(fetch.mock.calls[0]?.[1]?.headers).not.toHaveProperty("Authorization");
@@ -708,6 +733,7 @@ describe("openai-compatible enabled models", () => {
     const pins = pinStores(options);
     const bot = botRow(options.botModelId ?? options.defaultModel);
     const prisma = {
+      run: { updateManyAndReturn: vi.fn(async () => []) },
       spacePolicy: { findUnique: async () => null },
       ...pins,
       $queryRaw: vi.fn(async (sql: TemplateStringsArray) =>

@@ -8,6 +8,7 @@ import {
   DialogContent,
   DialogDescription,
   DialogTitle,
+  ListSearchInput,
 } from "@rakazo/ui-web";
 import { useQuery } from "@tanstack/react-query";
 import { ChevronLeft, ChevronRight, XIcon } from "lucide-react";
@@ -46,9 +47,11 @@ import { MessagingSettingsPanel } from "./MessagingSettingsPanel";
 import type { OrganizationPage } from "./OrganizationSettingsPanel";
 import { OrganizationOptionsMenu, OrganizationSettingsPanel } from "./OrganizationSettingsPanel";
 import { PaymentWalletSettingsPanel } from "./PaymentWalletSettingsPanel";
+import { PointAskSettings } from "./PointAskSettings";
 import { SpaceSettingsPanel } from "./SpaceSettingsPanel";
 import { SpacesSettingsPanel } from "./SpacesSettingsPanel";
 import { useSettingsNavItems } from "./settings-nav";
+import { useSettingsSearch } from "./settings-search";
 import { UsageSettingsPanel } from "./UsageSettingsPanel";
 import { VoiceSettingsOverlay } from "./VoiceSettingsOverlay";
 
@@ -77,6 +80,7 @@ export function SettingsOverlay({
   labsAvailable,
   onLabToggle,
   billingEnabled = false,
+  showServerAdmin = false,
   sandboxProvider,
   onSandboxProviderChange,
   computerSettingsEnabled = false,
@@ -114,6 +118,7 @@ export function SettingsOverlay({
   labsAvailable: readonly LabFeature[];
   onLabToggle: (feature: LabFeature, enabled: boolean, client: RpcClient) => Promise<void>;
   billingEnabled?: boolean;
+  showServerAdmin?: boolean;
   sandboxProvider?: string | null;
   onSandboxProviderChange?: (sandboxProvider: string) => void;
   /** Admins choose where new computers run. */
@@ -172,6 +177,7 @@ export function SettingsOverlay({
   const computerTab = navItems.find((item) => item.id === "computer");
   // A section that isn't available yet (billing before its flag loads) shows General until it is.
   const section =
+    (requestedSection === "live" && !desktopBridge()?.pointAskSettings) ||
     (requestedSection === "computer" && !computerTab) ||
     (requestedSection === "billing" && !billingEnabled) ||
     (requestedSection === "messaging" && !messagingEnabled) ||
@@ -180,6 +186,13 @@ export function SettingsOverlay({
     (requestedSection === "labs" && labsAvailable.length === 0)
       ? "general"
       : requestedSection;
+  const search = useSettingsSearch(
+    navItems,
+    labsAvailable,
+    Boolean(thisComputer),
+    section,
+    showServerAdmin,
+  );
   const panelBusy = memoryBusy || voiceBusy;
   // Settings are the account's, so they name no Space and the server reads the default one. Only
   // a Space's own page names its Space; billing and the organization follow the one open.
@@ -234,6 +247,7 @@ export function SettingsOverlay({
     nav,
     section,
     computerTab?.label,
+    search.query,
     billingEnabled,
     messagingEnabled,
     paymentWalletProvider,
@@ -294,6 +308,34 @@ export function SettingsOverlay({
     >
       <DialogContent
         ref={panelRef}
+        onKeyDown={(event) => {
+          if (
+            event.key === "/" &&
+            !event.metaKey &&
+            !event.ctrlKey &&
+            !event.altKey &&
+            !(event.target as HTMLElement).closest("input,textarea,select,[contenteditable=true]")
+          ) {
+            event.preventDefault();
+            search.searchInput.current?.focus();
+          }
+          if (event.target !== search.searchInput.current) return;
+          if (event.key === "Escape" && search.query) {
+            event.stopPropagation();
+            event.preventDefault();
+            search.setQuery("");
+          }
+          if (
+            !event.nativeEvent.isComposing &&
+            search.active &&
+            (event.key === "Enter" || event.key === "ArrowDown")
+          ) {
+            event.preventDefault();
+            const first = nav?.querySelector<HTMLButtonElement>("button");
+            if (event.key === "Enter") first?.click();
+            else first?.focus();
+          }
+        }}
         data-testid="user-settings"
         data-settings-section={section}
         showCloseButton={false}
@@ -303,58 +345,88 @@ export function SettingsOverlay({
         className="flex h-[min(760px,calc(100%-2rem))] max-h-[calc(100%-2rem)] w-[min(936px,calc(100%-2rem))] flex-col gap-0 overflow-hidden rounded-2xl p-0 pointer-fine:max-h-[calc(100%-5rem)] sm:max-w-[936px]"
       >
         <div className="flex min-h-0 flex-1 flex-col md:flex-row">
-          <div className="flex shrink-0 items-center gap-1 border-b border-border px-3 md:contents">
-            {/* Reserve arrow space so showing controls does not change the overflow measurement. */}
-            <Button
-              variant="ghost"
-              size="icon-sm"
-              className={`shrink-0 md:hidden ${navOverflow.previous || navOverflow.next ? "" : "invisible"}`}
-              aria-label={t`Previous settings sections`}
-              disabled={!navOverflow.previous || panelBusy}
-              onClick={() => scrollSections(-1)}
-            >
-              <ChevronLeft className="rtl:rotate-180" />
-            </Button>
-            <nav
-              ref={setNav}
-              data-testid="settings-nav"
-              aria-label={t`Settings`}
-              className="flex min-w-0 flex-1 flex-row gap-1 overflow-x-auto py-3 md:w-[216px] md:shrink-0 md:flex-none md:flex-col md:overflow-y-auto md:border-e md:border-border md:bg-sidebar md:px-3 md:py-4"
-            >
-              {navItems.map((item) => {
-                const Icon = item.icon;
-                // A space's page is reached from Spaces, so Spaces stays marked.
-                const active = item.id === (section === "space" ? "spaces" : section);
-                return (
-                  <button
-                    key={item.id}
-                    type="button"
-                    data-testid={`settings-nav-${item.id}`}
-                    aria-current={active ? "page" : undefined}
-                    disabled={panelBusy}
-                    onClick={() => onSectionChange(item.id)}
-                    className={`flex shrink-0 items-center gap-2.5 rounded-lg px-2.5 py-2 text-start text-body transition-colors disabled:pointer-events-none disabled:opacity-50 ${
-                      active
-                        ? "bg-accent text-accent-foreground"
-                        : "text-muted-foreground hover:bg-accent hover:text-foreground"
-                    }`}
-                  >
-                    <Icon className="size-4 shrink-0" strokeWidth={1.75} />
-                    <span className="whitespace-nowrap md:whitespace-normal">{item.label}</span>
-                  </button>
-                );
-              })}
-            </nav>
-            <Button
-              variant="ghost"
-              size="icon-sm"
-              className={`shrink-0 md:hidden ${navOverflow.previous || navOverflow.next ? "" : "invisible"}`}
-              aria-label={t`Next settings sections`}
-              disabled={!navOverflow.next || panelBusy}
-              onClick={() => scrollSections(1)}
-            >
-              <ChevronRight className="rtl:rotate-180" />
-            </Button>
+          <div className="flex min-h-0 shrink-0 flex-col border-b border-border px-3 md:w-[216px] md:border-e md:border-b-0 md:bg-sidebar">
+            <div className="pt-3">
+              <ListSearchInput
+                type="search"
+                inputRef={search.searchInput}
+                query={search.query}
+                setQuery={search.setQuery}
+                label={t`Search settings`}
+                placeholder={t`Search settings`}
+              />
+            </div>
+            <div className="flex min-h-0 items-center gap-1 md:contents">
+              {/* Reserve arrow space so showing controls does not change the overflow measurement. */}
+              <Button
+                variant="ghost"
+                size="icon-sm"
+                className={`shrink-0 md:hidden ${navOverflow.previous || navOverflow.next ? "" : "invisible"}`}
+                aria-label={t`Previous settings sections`}
+                disabled={!navOverflow.previous || panelBusy}
+                onClick={() => scrollSections(-1)}
+              >
+                <ChevronLeft className="rtl:rotate-180" />
+              </Button>
+              <nav
+                ref={setNav}
+                data-testid="settings-nav"
+                aria-label={t`Settings`}
+                className="flex min-w-0 flex-1 flex-row gap-1 overflow-x-auto py-3 md:flex-col md:overflow-y-auto"
+              >
+                {search.active && !search.visible.length ? (
+                  <span
+                    role="status"
+                    className="px-2 py-2 text-body-sm text-muted-foreground"
+                  >{t`No settings found`}</span>
+                ) : null}
+                {search.visible.map(({ item, label }) => {
+                  const Icon = item.icon;
+                  // A space's page is reached from Spaces, so Spaces stays marked.
+                  const active =
+                    !search.active && item.id === (section === "space" ? "spaces" : section);
+                  return (
+                    <button
+                      key={JSON.stringify([item.id, label])}
+                      type="button"
+                      data-testid={label ? undefined : `settings-nav-${item.id}`}
+                      aria-current={active ? "page" : undefined}
+                      disabled={panelBusy}
+                      onClick={() => {
+                        if (item.id === "organization") setOrganizationPage("main");
+                        search.select(item.id, label);
+                        onSectionChange(item.id);
+                      }}
+                      className={`flex shrink-0 items-center gap-2.5 rounded-lg px-2.5 py-2 text-start text-body transition-colors disabled:pointer-events-none disabled:opacity-50 ${
+                        active
+                          ? "bg-accent text-accent-foreground"
+                          : "text-muted-foreground hover:bg-accent hover:text-foreground"
+                      }`}
+                    >
+                      <Icon className="size-4 shrink-0" strokeWidth={1.75} />
+                      <span className="min-w-0 whitespace-nowrap md:whitespace-normal">
+                        {label ?? item.label}
+                        {label ? (
+                          <span className="block text-caption text-muted-foreground">
+                            {item.label}
+                          </span>
+                        ) : null}
+                      </span>
+                    </button>
+                  );
+                })}
+              </nav>
+              <Button
+                variant="ghost"
+                size="icon-sm"
+                className={`shrink-0 md:hidden ${navOverflow.previous || navOverflow.next ? "" : "invisible"}`}
+                aria-label={t`Next settings sections`}
+                disabled={!navOverflow.next || panelBusy}
+                onClick={() => scrollSections(1)}
+              >
+                <ChevronRight className="rtl:rotate-180" />
+              </Button>
+            </div>
           </div>
 
           <div className="flex min-h-0 min-w-0 flex-1 flex-col">
@@ -403,6 +475,7 @@ export function SettingsOverlay({
             <SpaceRpcProvider spaceId={spaceId}>
               <div
                 key={spaceId ?? "selected"}
+                ref={search.scrollRef}
                 data-testid="settings-scroll"
                 className={`min-h-0 flex-1 ${
                   section === "memory"
@@ -418,6 +491,9 @@ export function SettingsOverlay({
                       : SETTINGS_CONTENT_WIDTH
                   }
                 >
+                  {section === "live" ? (
+                    <PointAskSettings onSectionChange={onSectionChange} />
+                  ) : null}
                   {section === "general" ? (
                     <GeneralSettingsPanels
                       email={email}
@@ -468,7 +544,11 @@ export function SettingsOverlay({
                   ) : null}
                   {section === "confirmations" ? <ApprovalRulesSettings scope="account" /> : null}
                   {section === "vault" ? <VaultSettings scope="account" /> : null}
-                  {section === "messaging" && messagingEnabled ? <MessagingSettingsPanel /> : null}
+                  {section === "messaging" && messagingEnabled ? (
+                    <MessagingSettingsPanel
+                      onAdminSetup={showServerAdmin ? () => onSectionChange("general") : undefined}
+                    />
+                  ) : null}
                   {section === "wallet" && paymentWalletProvider ? (
                     <PaymentWalletSettingsPanel provider={paymentWalletProvider} />
                   ) : null}

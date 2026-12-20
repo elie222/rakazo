@@ -9,6 +9,7 @@ vi.mock("../../notifications/notification-identity.js", () => ({
 // Each person's own unread count: Ada has 2 unread chats, Bea 5.
 const snoozing = vi.hoisted(() => new Set<string>());
 vi.mock("@rakazo/db", () => ({
+  runAsSystem: (_reason: string, action: () => unknown) => action(),
   countUnreadInboxChats: async (_: unknown, { userId }: { userId: string }) =>
     userId === "user-1" ? 2 : 5,
   membersSnoozing: async (_: unknown, _threadId: string, userIds: string[]) =>
@@ -71,6 +72,33 @@ function deps({
 }
 
 describe("notifyRun chat alerts", () => {
+  it("checks each phone recipient against the saved reply after the live alert", async () => {
+    const { value, send } = deps({ members: ["user-1", "user-2"] });
+    const findFirst = vi
+      .fn()
+      .mockResolvedValueOnce({ seq: 4, thread: { reads: [{ lastReadSeq: 4 }] } })
+      .mockResolvedValueOnce({ seq: 4, thread: { reads: [{ lastReadSeq: 3 }] } })
+      .mockResolvedValueOnce({ seq: 4, thread: { reads: [] } })
+      .mockResolvedValueOnce(null);
+    Object.assign(value.prisma, { message: { findFirst } });
+    vi.useFakeTimers();
+    try {
+      await notifyRun(value, run, { ...message, messageId: "reply" });
+      expect(findFirst).not.toHaveBeenCalled();
+      const [first, second] = send.mock.calls.map(([notice]) => notice.skipPhonePush);
+      const decision = first?.();
+      vi.advanceTimersByTime(1499);
+      expect(findFirst).not.toHaveBeenCalled();
+      await vi.advanceTimersByTimeAsync(1);
+      await expect(decision).resolves.toBe(true);
+      await expect(second?.()).resolves.toBe(false);
+      await expect(second?.()).resolves.toBe(false);
+      await expect(second?.()).resolves.toBe(true);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it("publishes the alert for open apps alongside the push", async () => {
     const { value, publish, send } = deps();
     await notifyRun(value, run, message);

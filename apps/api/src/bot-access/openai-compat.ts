@@ -1,5 +1,9 @@
 import type { PublicBot, PublicTask } from "@rakazo/contracts";
-import { THREAD_MESSAGE_TEXT_MAX_LENGTH, taskSettled } from "@rakazo/contracts";
+import {
+  BOT_AVATAR_FILE_PATH,
+  THREAD_MESSAGE_TEXT_MAX_LENGTH,
+  taskSettled,
+} from "@rakazo/contracts";
 import { ClientError } from "@rakazo/core";
 import * as z from "zod";
 
@@ -138,6 +142,7 @@ export function modelList(bots: PublicBot[]) {
       created: 0,
       owned_by: bot.space.name,
       name: bot.name,
+      avatar: `${BOT_AVATAR_FILE_PATH}/${encodeURIComponent(bot.space.id)}/${encodeURIComponent(bot.id)}`,
     })),
   };
 }

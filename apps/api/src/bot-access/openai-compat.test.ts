@@ -121,7 +121,16 @@ describe("OpenAI-compatible chat", () => {
       modelList([{ id: "bot-1", name: "Scout", space: { id: "space-1", name: "Home" } }]),
     ).toEqual({
       object: "list",
-      data: [{ id: "bot-1", object: "model", created: 0, owned_by: "Home", name: "Scout" }],
+      data: [
+        {
+          id: "bot-1",
+          object: "model",
+          created: 0,
+          owned_by: "Home",
+          name: "Scout",
+          avatar: "/api/v1/bot-avatars/space-1/bot-1",
+        },
+      ],
     });
     expect(openAiError(401, "Invalid API key")).toEqual({
       error: {

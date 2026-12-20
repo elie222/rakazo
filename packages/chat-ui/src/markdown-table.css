@@ -1,12 +1,11 @@
-/* Interactive card for GFM markdown tables (rk-table-*). `.rk-table-box` is
-   the shared scope for internal styles — it sits on the inline card and on
-   the portaled dialog, so cell/scroll rules reach both. */
+/* Interactive GFM markdown tables (rk-table-*). `.rk-table-box` is the shared
+   scope for internal styles — it sits on the inline card and on the portaled
+   dialog, so cell/scroll rules reach both. */
 
-.rk-table-head {
+.rk-table-tools {
   display: flex;
-  justify-content: flex-end;
+  align-items: center;
   gap: 0.15em;
-  padding: 0.3em 0.45em;
 }
 
 .rk-table-tool {
@@ -17,59 +16,118 @@
   width: 1.7em;
   height: 1.7em;
   border: 0;
-  border-radius: 0.45em;
+  border-radius: 999px;
   background: transparent;
   color: var(--muted-foreground);
   cursor: pointer;
   padding: 0;
 }
 
-.rk-table-tool:disabled {
-  opacity: 0.4;
-  cursor: default;
-}
-
-.rk-table-tool:hover:not(:disabled) {
+.rk-table-tool:hover {
   background: var(--accent);
   color: var(--foreground);
 }
 
-/* Chrome is not table text: row numbers, the toolbar strip, the pager range,
-   and the empty state must stay out of text selections so a dragged excerpt
-   still matches the message's rendered text for quoting. */
-.rk-table-head,
-.rk-table-gutter,
-.rk-table-footer,
+/* Chrome is not table text: the tools and the empty state must stay out of
+   text selections so a dragged excerpt still matches the message's rendered
+   text for quoting. */
+.rk-table-tools,
 .rk-table-empty {
   user-select: none;
 }
 
 .rk-table-scroll {
-  overflow: auto;
-  max-height: 20em;
+  overflow-x: auto;
 }
 
-.rk-table td {
-  font-family: var(--font-mono);
-  font-size: 0.92em;
-  color: var(--foreground);
+.rk-chat-markdown .rk-table-card {
+  position: relative;
+  margin: 2.25em 0 1em;
+}
+
+/* Inline tools float in the gap above the table, so they never cover a
+   header, and appear on hover/focus. */
+.rk-table-card > .rk-table-tools {
+  position: absolute;
+  bottom: 100%;
+  inset-inline-end: 0;
+  margin-bottom: 0.25em;
+  padding: 0.15em;
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  font-size: 0.85em;
+  opacity: 0;
+  transition: opacity 120ms ease;
+}
+
+.rk-table-card:hover > .rk-table-tools,
+.rk-table-card:focus-within > .rk-table-tools {
+  opacity: 1;
+}
+
+.rk-table-box .rk-table {
+  display: table;
+  width: 100%;
+  /* Cancel the legacy .rk-chat-markdown table clamp so wide tables overflow
+     into .rk-table-scroll instead of scrolling the <table> element itself. */
+  max-width: none;
+  overflow: visible;
+  margin: 0;
+  border-collapse: collapse;
+}
+
+/* The dialog sizes to its content, so the table sets the width. */
+.rk-table-dialog.rk-table-box .rk-table {
+  width: max-content;
+  min-width: 100%;
 }
 
 .rk-table thead th {
-  position: sticky;
-  top: 0;
-  z-index: 1;
-  background: var(--muted);
-  font-weight: 600;
   text-align: start;
+}
+
+.rk-table-box .rk-table th,
+.rk-table-box .rk-table td {
+  border: 0;
+  border-bottom: 1px solid var(--border);
+  padding: 0.7em 0.9em;
+  vertical-align: top;
+  line-height: 1.5;
+  white-space: normal;
+  overflow-wrap: break-word;
+  color: var(--foreground);
+}
+
+.rk-table-box .rk-table thead th {
+  font-weight: 600;
+  vertical-align: bottom;
+}
+
+.rk-table-dialog.rk-table-box .rk-table th,
+.rk-table-dialog.rk-table-box .rk-table td {
+  max-width: min(60ch, 76vw);
+}
+
+.rk-table-box .rk-table tbody tr:last-child td {
+  border-bottom: 0;
+}
+
+/* Inline, the outer columns line up with the surrounding text. */
+.rk-table-card .rk-table th:first-child,
+.rk-table-card .rk-table td:first-child {
+  padding-inline-start: 0;
+}
+
+.rk-table-card .rk-table th:last-child,
+.rk-table-card .rk-table td:last-child {
+  padding-inline-end: 0;
 }
 
 .rk-table-sort {
   display: flex;
   width: 100%;
   align-items: center;
-  justify-content: space-between;
-  gap: 0.6em;
+  gap: 0.4em;
 }
 
 button.rk-table-sort {
@@ -94,40 +152,34 @@ button.rk-table-sort {
   cursor: pointer;
 }
 
-.rk-table-sort-label {
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-
+/* Sorting stays out of sight until someone reaches for a header or a column is sorted. */
 .rk-table-sort-icon {
   display: inline-flex;
   flex-direction: column;
   flex-shrink: 0;
   line-height: 0;
+  opacity: 0;
+}
+
+.rk-table th:hover .rk-table-sort-icon,
+.rk-table th:focus-within .rk-table-sort-icon,
+.rk-table th[aria-sort] .rk-table-sort-icon {
+  opacity: 1;
+}
+
+.rk-table-sort-icon .rk-sort-off {
+  color: var(--muted-foreground);
+  opacity: 0.45;
+}
+
+.rk-table-sort-icon .rk-sort-on {
+  color: var(--foreground);
 }
 
 .rk-table-empty {
   text-align: center;
   color: var(--muted-foreground);
   padding: 1em;
-}
-
-.rk-table-footer {
-  display: flex;
-  align-items: center;
-  justify-content: flex-end;
-  gap: 0.4em;
-  border-top: 1px solid var(--border);
-  padding: 0.2em 0.5em;
-  font-size: 0.8em;
-  color: var(--muted-foreground);
-}
-
-.rk-table-cell-text {
-  display: block;
-  max-width: 60ch;
-  overflow: hidden;
-  text-overflow: ellipsis;
 }
 
 .rk-table .rk-align-left {
@@ -143,18 +195,6 @@ button.rk-table-sort {
   text-align: center;
 }
 
-.rk-table-box .rk-table .rk-table-gutter {
-  width: 2.2em;
-  min-width: 2.2em;
-  text-align: center;
-  color: var(--muted-foreground);
-  background: var(--muted);
-  border-inline-end: 1px solid var(--border);
-  font-size: 0.85em;
-  padding-left: 0.3em;
-  padding-right: 0.3em;
-}
-
 .rk-align-right .rk-table-sort {
   flex-direction: row-reverse;
 }
@@ -163,75 +203,6 @@ button.rk-table-sort {
    direction so RTL content actually triggers the flip. */
 .rk-align-right .rk-table-sort:dir(rtl) {
   flex-direction: row;
-}
-
-.rk-table-sort-icon .rk-sort-off {
-  color: var(--muted-foreground);
-  opacity: 0.45;
-}
-
-.rk-table-sort-icon .rk-sort-on {
-  color: var(--foreground);
-}
-
-.rk-table-footer .rk-table-range {
-  margin-inline-end: auto;
-}
-
-.rk-chat-markdown .rk-table-card {
-  position: relative;
-  margin: 0.65em 0;
-  border: 1px solid var(--border);
-  border-radius: 0.75em;
-  background: var(--card);
-  overflow: hidden;
-}
-
-/* Inline card: reserved static strip so tools never overlay sortable headers.
-   Tools fade in on hover/focus; the dialog head stays always-visible. */
-.rk-table-card > .rk-table-head {
-  position: static;
-  padding: 0.3em 0.45em;
-  border: 0;
-  border-bottom: 1px solid var(--border);
-  border-radius: 0;
-  background: transparent;
-}
-
-.rk-table-card > .rk-table-head .rk-table-tool {
-  opacity: 0;
-}
-
-.rk-table-dialog .rk-table-head {
-  padding: 0.45em 0.7em;
-  border-bottom: 1px solid var(--border);
-}
-
-.rk-table-box .rk-table {
-  display: table;
-  width: max-content;
-  min-width: 100%;
-  /* Cancel the legacy .rk-chat-markdown table clamp so wide tables overflow
-     into .rk-table-scroll instead of scrolling the <table> element itself. */
-  max-width: none;
-  overflow: visible;
-  margin: 0;
-  border-collapse: collapse;
-  font-size: 0.85em;
-}
-
-.rk-table-box .rk-table th,
-.rk-table-box .rk-table td {
-  border: 0;
-  border-bottom: 1px solid var(--border);
-  padding: 0.35em 0.75em;
-  white-space: nowrap;
-  overflow-wrap: normal;
-}
-
-.rk-table-card:hover > .rk-table-head .rk-table-tool,
-.rk-table-card:focus-within > .rk-table-head .rk-table-tool {
-  opacity: 1;
 }
 
 @media (hover: none), (pointer: coarse) {
@@ -246,7 +217,17 @@ button.rk-table-sort {
     min-height: 44px;
   }
 
-  .rk-table-card > .rk-table-head .rk-table-tool {
+  .rk-chat-markdown .rk-table-card {
+    margin-top: 0.75em;
+  }
+
+  /* No hover to reveal them, so the tools sit in their own row above the table. */
+  .rk-table-card > .rk-table-tools {
+    position: static;
+    justify-content: flex-end;
+    margin: 0;
+    padding: 0;
+    border: 0;
     opacity: 1;
   }
 }
@@ -270,6 +251,20 @@ button.rk-table-sort {
   overflow: hidden;
 }
 
+.rk-table-dialog .rk-table-head {
+  display: flex;
+  justify-content: flex-end;
+  padding: 0.45em 0.7em;
+  border-bottom: 1px solid var(--border);
+}
+
+.rk-table-dialog.rk-table-box .rk-table thead th {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  background: var(--popover);
+}
+
 .rk-table-dialog-title {
   position: absolute;
   width: 1px;
@@ -282,25 +277,8 @@ button.rk-table-sort {
   border: 0;
 }
 
-.rk-table-dialog .rk-table th,
-.rk-table-dialog .rk-table td,
-.rk-table-dialog .rk-table-cell-text {
-  white-space: normal;
-  overflow-wrap: anywhere;
-}
-
-.rk-table-dialog .rk-table-cell-text {
-  max-width: min(60ch, 76vw);
-  overflow: visible;
-  text-overflow: clip;
-}
-
-.rk-table-box .rk-table tbody tr:last-child td {
-  border-bottom: 0;
-}
-
 .rk-table-dialog-scroll {
-  max-height: none;
+  overflow: auto;
   flex: 1;
   min-height: 0;
 }

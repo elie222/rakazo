@@ -17,6 +17,7 @@ const mocks = vi.hoisted(() => ({
 }));
 vi.mock("electron", () => ({
   app: { name: "Rakazo", getPath: () => "unused" },
+  BrowserWindow: { getAllWindows: () => [] },
   dialog: { showMessageBox: mocks.showMessageBox },
   Menu: {
     buildFromTemplate: (template: MenuItemConstructorOptions[]) => {
@@ -40,7 +41,6 @@ vi.mock("../this-computer/stop-local-stack.js", () => ({
   quitAndStopBotsItem: () => ({ visible: false }),
 }));
 vi.mock("../updates/auto-update.js", () => ({ updaterSupport: () => ({ supported: true }) }));
-vi.mock("./app-window.js", () => ({ remoteServerOrigin: () => null }));
 
 function item(label: string, items = mocks.template): MenuItemConstructorOptions | undefined {
   for (const entry of items) {
@@ -65,6 +65,7 @@ function windowStub(options: { visible?: boolean; minimized?: boolean } = {}) {
 
 afterEach(() => {
   desktop.currentSetup = null;
+  desktop.currentTargetUrl = null;
   desktop.savedServers = [];
   desktop.mainWindow = null;
   desktop.setupWindow = null;
@@ -79,6 +80,25 @@ describe("the server menu", () => {
   const cloud = { mode: "existing" as const, serverUrl: "https://cloud.example.test" };
   const selfHosted = { mode: "existing" as const, serverUrl: "https://rakazo.example.test" };
 
+  it("offers Point and Ask once the app has a target and setup is closed", () => {
+    desktop.localStack = { managedStackRunning: () => false } as typeof desktop.localStack;
+    const activatePointAsk = vi.fn();
+    const rebuild = applicationMenuInstaller({
+      activatePointAsk,
+      revokeLocalComputerAccess: async () => {},
+      updaterEnvironment: {} as never,
+    });
+    desktop.currentTargetUrl = cloud.serverUrl;
+    desktop.setupWindow = windowStub() as unknown as BrowserWindow;
+    rebuild();
+    expect(item("Point and Ask")?.enabled).toBe(false);
+    desktop.setupWindow = null;
+    rebuild();
+    expect(item("Point and Ask")?.enabled).toBe(true);
+    item("Point and Ask")!.click!(undefined as never, undefined, {} as never);
+    expect(activatePointAsk).toHaveBeenCalledOnce();
+  });
+
   it("switches straight to a saved server and rebuilds to show the outcome", async () => {
     desktop.localStack = { managedStackRunning: () => false } as typeof desktop.localStack;
     desktop.currentSetup = cloud;
@@ -89,6 +109,7 @@ describe("the server menu", () => {
       return { ok: true };
     });
     applicationMenuInstaller({
+      activatePointAsk: vi.fn(),
       revokeLocalComputerAccess: async () => {},
       updaterEnvironment: {} as never,
     })();
@@ -109,6 +130,7 @@ describe("the server menu", () => {
     });
     mocks.showMessageBox.mockResolvedValue({ response: 0, checkboxChecked: false });
     applicationMenuInstaller({
+      activatePointAsk: vi.fn(),
       revokeLocalComputerAccess: async () => {},
       updaterEnvironment: {} as never,
     })();
@@ -182,6 +204,7 @@ describe("the Settings menu item", () => {
     desktop.mainWindow = win as unknown as BrowserWindow;
     desktop.localStack = { managedStackRunning: () => false } as typeof desktop.localStack;
     applicationMenuInstaller({
+      activatePointAsk: vi.fn(),
       revokeLocalComputerAccess: async () => {},
       updaterEnvironment: {} as never,
     })();
@@ -220,6 +243,7 @@ describe("the Check for Updates menu item", () => {
     } as unknown as typeof desktop.desktopUpdater;
     mocks.showMessageBox.mockResolvedValue({ response: 0, checkboxChecked: false });
     applicationMenuInstaller({
+      activatePointAsk: vi.fn(),
       revokeLocalComputerAccess: async () => {},
       updaterEnvironment: {} as never,
     })();
@@ -279,7 +303,7 @@ it("waits for a pending stack stop before installing an update", async () => {
     percent: null,
     message: null,
   } as const;
-  const install = vi.fn(async () => ready);
+  const install = vi.fn(async () => ({ ...ready, phase: "installing" as const }));
   desktop.desktopUpdater = {
     state: () => ready,
     installedElsewhere: () => false,
@@ -291,6 +315,7 @@ it("waits for a pending stack stop before installing an update", async () => {
   stopped.resolve();
   await installing;
   expect(install).toHaveBeenCalledOnce();
+  expect(desktop.quitting).toBe(true);
 });
 
 it("clears the download progress from a window that stops being the app window", () => {
@@ -312,4 +337,6 @@ it("clears the download progress from a window that stops being the app window",
   publish({ phase: "downloading", percent: 60 });
   expect(first.setProgressBar).toHaveBeenLastCalledWith(-1);
   expect(second.setProgressBar).toHaveBeenLastCalledWith(0.6);
+  publish({ phase: "installing", percent: 100 });
+  expect(second.setProgressBar).toHaveBeenLastCalledWith(2);
 });

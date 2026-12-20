@@ -23,12 +23,10 @@ import {
   isSilentEnding,
   mayBeSilentEnding,
   narrationBecomesMessages,
-  progressHeldForSilence,
   publishInterimMessage,
   publishMidTurnNarration,
   recordExplicitNoResponse,
   showNarrationStatus,
-  shownProgress,
   tryFlushPendingTools,
 } from "../lifecycle/run-progress.js";
 import {
@@ -149,7 +147,7 @@ export async function consumeRunEvents(
       if (
         (event.type === "text" && event.text.length > 0) ||
         event.type === "tool" ||
-        event.type === "progress" ||
+        (event.type === "progress" && !(event.modelRetry && !event.text)) ||
         event.type === "ask" ||
         event.type === "takeover" ||
         event.type === "turn" ||
@@ -190,7 +188,7 @@ export async function consumeRunEvents(
         if (await onToolCalled(ctx, event)) return true;
         resetHeldTurn(reply, heldTurn);
       } else if (event.type === "yielded") {
-        const ended = await handBackBetweenSteps(ctx, event.checkpoint);
+        const ended = await handBackBetweenSteps(ctx, event.checkpoint, event.retryAt);
         event.answer(ended);
         if (ended) return true;
       } else if (event.type === "subagent") {
@@ -327,8 +325,7 @@ function resetHeldTurn(reply: RunContext["state"]["reply"], held: HeldSilentTurn
 function releaseHeldTurn(reply: RunContext["state"]["reply"], held: HeldSilentTurn) {
   if (!held.active) return;
   held.active = false;
-  if (held.separator) reply.pendingProgress += reply.redactor.push(held.separator);
-  if (held.text) reply.pendingProgress += reply.redactor.push(held.text);
+  if (held.text) reply.pendingProgress += reply.redactor.push(held.text, held.separator);
   held.separator = "";
   held.text = "";
 }
@@ -373,7 +370,7 @@ function settleHeldTurn(ctx: RunContext, held: HeldSilentTurn, stripFromReply: b
 async function streamText(ctx: RunContext, event: RuntimeEvent<"text">, held: HeldSilentTurn) {
   const { reply } = ctx.state;
   reply.assistantTurnText += event.text;
-  if (event.text) reply.narrationStatusShowing = false;
+  if (event.text) reply.narrationStatus = undefined;
   reply.textSinceLastStep += event.text;
   let separator = "";
   if (reply.assistantTurnBreakPending && event.text) {
@@ -394,8 +391,7 @@ async function streamText(ctx: RunContext, event: RuntimeEvent<"text">, held: He
     if (mayBeSilentEnding(ctx, reply.assistantTurnText)) return;
     releaseHeldTurn(reply, held);
   } else {
-    if (separator) reply.pendingProgress += reply.redactor.push(separator);
-    reply.pendingProgress += reply.redactor.push(event.text);
+    reply.pendingProgress += reply.redactor.push(event.text, separator);
   }
   const now = Date.now();
   if (!ctx.scripted && reply.pendingProgress && now - reply.lastProgressAt >= 250) {
@@ -410,21 +406,10 @@ async function streamProgress(ctx: RunContext, event: RuntimeEvent<"progress">) 
   if (!event.activity) ctx.state.toolCallStreak = { key: undefined, count: 0 };
   if (holdsTransientProgress(ctx)) return;
   // The bot's own note stays the working line until it writes again.
-  if (event.activity && reply.narrationStatusShowing) return;
-  // Flush batched text deltas first so an activity line cannot land
-  // ahead of text the model streamed before the tool call.
-  if (reply.pendingProgress && !progressHeldForSilence(ctx)) {
-    await deps.events.append({
-      spaceId: run.spaceId,
-      threadId: thread.id,
-      botId: bot.id,
-      type: "thread.progress",
-      runId,
-      payload: { delta: reply.pendingProgress, streaming: true, ...shownProgress(ctx) },
-    });
-    reply.pendingProgress = "";
-    reply.lastProgressAt = Date.now();
-  }
+  if (event.activity && reply.narrationStatus && !event.modelRetry) return;
+  const text = event.modelRetry && !event.text ? (reply.narrationStatus ?? "") : event.text;
+  // Publish batched text before the status and remember it for subsequent deltas.
+  await flushProgress(ctx);
   await deps.events.append({
     spaceId: run.spaceId,
     threadId: thread.id,
@@ -432,8 +417,9 @@ async function streamProgress(ctx: RunContext, event: RuntimeEvent<"progress">) 
     type: "thread.progress",
     runId,
     payload: {
-      text: redactSecrets(event.text, ctx.secrets),
+      text: redactSecrets(text, ctx.secrets),
       ...(event.activity ? { activity: true } : {}),
+      ...(event.modelRetry && event.text ? { modelRetry: true } : {}),
     },
   });
 }
@@ -490,7 +476,7 @@ async function onSteered(ctx: RunContext, event: RuntimeEvent<"steered">) {
   reply.progressBudgetStart = reply.midTurnProgressCount;
   reply.turnStartedAtMs = now;
   reply.steeringReplyPending = true;
-  reply.narrationStatusShowing = false;
+  reply.narrationStatus = undefined;
 }
 
 /**
@@ -499,18 +485,29 @@ async function onSteered(ctx: RunContext, event: RuntimeEvent<"steered">) {
  * Returns whether the turn ends here; when any part fails the turn goes on in this process, and
  * the shutdown path hands it back if it is still running at the drain limit.
  */
-async function handBackBetweenSteps(ctx: RunContext, checkpoint: string): Promise<boolean> {
+async function handBackBetweenSteps(
+  ctx: RunContext,
+  checkpoint: string,
+  retryAt?: number,
+): Promise<boolean> {
   const { deps, runId, workerId, fence } = ctx;
   const ended = await bestEffort(
     "run.hand_back",
     (async () => {
-      await publishMidTurnNarration(ctx);
+      if (!retryAt) await publishMidTurnNarration(ctx);
       // Saved before the flush, so a shutdown that cuts the flush short still resumes after
       // this step.
       await saveTurnCheckpoint(ctx, checkpoint, snapshotReply(ctx.state.reply));
       await ctx.computer.checkpoint.flush();
-      ctx.state.lease.handedBack = await requeueInterruptedRun(deps, runId, workerId, fence);
-      return true;
+      ctx.state.lease.handedBack = await requeueInterruptedRun(
+        deps,
+        runId,
+        workerId,
+        fence,
+        retryAt ? new Date(retryAt) : undefined,
+        retryAt ? { threadId: ctx.thread.id, bot: ctx.bot } : undefined,
+      );
+      return ctx.state.lease.handedBack;
     })(),
   );
   return ended ?? false;

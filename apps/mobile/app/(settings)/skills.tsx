@@ -18,6 +18,7 @@ import { BotTemplateIcon } from "../../components/bots/bot-template-icon";
 import { PluginIcon } from "../../components/integrations/plugin-icon";
 import { SkillSymbol } from "../../components/integrations/skill-symbol";
 import { NativeActionButton } from "../../components/native/native-action-button";
+import { NativeSymbol } from "../../components/native/native-symbol";
 import { SettingsScreen } from "../../components/settings/settings-screen";
 import { ListSearchInput } from "../../components/ui/list-search-input";
 import { LoadFailure } from "../../components/ui/load-failure";
@@ -210,6 +211,9 @@ export default function SkillsScreen() {
           onPress={() => router.push("/skill")}
           style={({ pressed }) => [styles.row, pressed && styles.pressed]}
         >
+          <View style={styles.skillMark}>
+            <NativeSymbol ios="plus" android="add" size={17} color={native.label} />
+          </View>
           <Text style={[styles.title, styles.grow]}>{t`New skill`}</Text>
           <Chevron />
         </Pressable>

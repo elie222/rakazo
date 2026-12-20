@@ -6,6 +6,7 @@ import {
   hostedMediaPrice,
   hostedMediaWithinAllowance,
   imageGenerationAvailable,
+  mediaBalance,
   priceMediaGeneration,
 } from "./media-usage.js";
 
@@ -116,6 +117,29 @@ describe("hosted media pricing", () => {
     expect(await priceMediaGeneration(charged, provider, "space", "image")).toHaveProperty(
       "charge",
     );
+  });
+
+  it.each(["before", "after"])("counts a job settling %s the hold lookup once", async (timing) => {
+    let settled = false;
+    const db = prisma({ billing: true, status: "active", pendingMicros: 980_000 });
+    const balance = await mediaBalance(
+      {
+        ...db,
+        mediaCharge: {
+          findMany: async () => {
+            settled = true;
+            return timing === "before" ? [{ source: "media:job" }] : [];
+          },
+          aggregate: async ({ where }: { where: { source?: { notIn: string[] } } }) => ({
+            _sum: {
+              amountMicros: settled && !where.source?.notIn.includes("media:job") ? 980_000 : 0,
+            },
+          }),
+        },
+      } as unknown as PrismaClient,
+      "org",
+    );
+    expect(balance?.usedMicros).toBe(980_000);
   });
 
   it("refuses during a trial", async () => {

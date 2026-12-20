@@ -34,6 +34,11 @@ tools that read OpenAPI.
 Point any OpenAI SDK at `https://rakazo.example.com/api/v1` with your key. Models are your bots:
 `GET /models` lists them, and `model` takes a bot's id or its exact name.
 
+`GET /models` can include an `avatar` path alongside each bot's name.
+Fetch it from the same Rakazo origin with the same API key in the request header.
+The path is not a public link. Each request checks access and returns the current PNG or JPEG
+thumbnail. Fall back to initials if the field is absent or the image is unavailable.
+
 ```ts
 import OpenAI from "openai";
 
@@ -134,7 +139,7 @@ to `wait_seconds` (60 by default) for the task to settle before they return.
 ## CLI
 
 The Rakazo CLI lets you chat with bots and delegate tasks from your terminal. Install
-[`@rakazo/cli` from npm](https://www.npmjs.com/package/@rakazo/cli) with Node.js 24 or later.
+[`@rakazo/cli` from npm](https://www.npmjs.com/package/@rakazo/cli) with Node.js 24.24.0 or newer in the 24.x line, or Node.js 26.15.1 or newer.
 
 ```sh
 npm install --global @rakazo/cli

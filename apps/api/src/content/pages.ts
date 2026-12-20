@@ -41,6 +41,7 @@ import {
   signalPageUsers,
 } from "@rakazo/db";
 import { getLogger } from "@rakazo/logging";
+import { pageWidget, widgetValues } from "@rakazo/page-kit/compile";
 import { MAX_SIDEBAR_PINS, SidebarPinLimitError } from "./sidebar-pins.js";
 
 const PAGE_SHARE_SECRET_KIND = "page_share";
@@ -66,6 +67,7 @@ function summarySelect(userId: string) {
     iconColor: true,
     createdAt: true,
     updatedAt: true,
+    chatPinnedAt: true,
     sidebarPins: { where: { userId }, select: { id: true } },
   } satisfies Prisma.PageSelect;
 }
@@ -82,6 +84,7 @@ function pageSummary(row: SummaryRow): PageSummary {
       row.visibility === "link" || row.visibility === "people" ? row.visibility : "private",
     currentVersion: row.currentVersion,
     pinned: row.sidebarPins.length > 0,
+    chatPinned: Boolean(row.chatPinnedAt),
     icon: row.icon,
     iconColor: PageIconColorSchema.safeParse(row.iconColor).data ?? null,
     createdAt: row.createdAt.toISOString(),
@@ -249,6 +252,23 @@ async function shareUrlFor(
   return pageShareUrl(deps.webOrigin, row.title, token);
 }
 
+// A new tool, arguments or selected live fields need fresh Home Screen consent.
+export function storedWidget(source: string) {
+  try {
+    const widget = pageWidget(source);
+    if (!widget) return;
+    const binding = widget.live
+      ? createHash("sha256")
+          .update(JSON.stringify([widget.live, widget.fields.map((field) => field.path)]))
+          .digest("hex")
+      : "snapshot";
+    return { ...widget, binding };
+  } catch {
+    // Older pages could put arbitrary data under the widget key.
+    return;
+  }
+}
+
 export async function getPage(
   deps: PageDeps,
   actor: Actor,
@@ -260,7 +280,7 @@ export async function getPage(
   const [stored, owner, readerState] = await Promise.all([
     deps.prisma.pageVersion.findUnique({
       where: { pageId_version: { pageId: row.id, version } },
-      select: { id: true, code: true, images: true, abilities: true },
+      select: { id: true, source: true, code: true, images: true, abilities: true },
     }),
     deps.prisma.user.findUnique({
       where: { id: actor.userId },
@@ -273,8 +293,17 @@ export async function getPage(
       : undefined,
   ]);
   if (!stored) throw new IsolationError();
+  const widget = latest && row.visibility === "private" ? storedWidget(stored.source) : undefined;
   return {
     ...pageSummary(row),
+    ...(widget && {
+      widget: {
+        layout: widget.layout,
+        binding: widget.binding,
+        items: widgetValues(widget, widget.snapshot),
+      },
+    }),
+    viewerSpaceId: actor.spaceId,
     version,
     code: stored.code,
     images: pageVersionImages(stored),
@@ -318,14 +347,47 @@ export async function renamePage(
   return renamed;
 }
 
+export function listChatPagePins(
+  prisma: PrismaClient,
+  actor: Actor,
+  { botId, groupId }: { botId?: string; groupId?: string },
+) {
+  if (!botId && !groupId) return [];
+  return prisma.page.findMany({
+    where: {
+      spaceId: actor.spaceId,
+      userId: actor.userId,
+      ...(groupId ? { groupId } : { botId, groupId: null }),
+      chatPinnedAt: { not: null },
+    },
+    select: { id: true, title: true },
+    orderBy: [{ chatPinnedAt: "desc" }, { id: "asc" }],
+  });
+}
+
 export async function pinPage(
   prisma: PrismaClient,
   actor: Actor,
   pageId: string,
   pinned: boolean,
   events?: ThreadEvents,
+  destination: "chat" | "sidebar" = "sidebar",
 ) {
-  await requirePage(prisma, actor, pageId);
+  const owned = await requirePage(prisma, actor, pageId);
+  if (destination === "chat") {
+    if (!owned.botId && !owned.groupId && pinned)
+      throw new ClientError("BAD_REQUEST", "This page has no chat");
+    if (Boolean(owned.chatPinnedAt) === pinned) return pageSummary(owned);
+    const page = await stillThere(
+      prisma.page.update({
+        where: { id: pageId, userId: actor.userId, spaceId: actor.spaceId },
+        data: { chatPinnedAt: pinned ? new Date() : null },
+        select: summarySelect(actor.userId),
+      }),
+    );
+    if (events) await signalPageUsers(events, [actor.userId]);
+    return pageSummary(page);
+  }
   const { page, pinsChanged } = await stillThere(
     prisma.$transaction(async (tx) => {
       // Lock the page before its pins, in the same order as pinSidebarPage, so overlapping pins wait.

@@ -97,7 +97,7 @@ jobs:
         run: bash .github/scripts/translate-catalogs.sh prepare
       - name: Install Claude Code
         if: steps.prepare.outputs.needed == 'true'
-        run: npm install --prefix "$RUNNER_TEMP/claude-cli" --no-save --no-package-lock @anthropic-ai/claude-code@2.1.334
+        run: bash .github/scripts/install-claude-cli.sh
       - name: Translate
         if: steps.prepare.outputs.needed == 'true'
         env:
