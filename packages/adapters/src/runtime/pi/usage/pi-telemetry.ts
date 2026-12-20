@@ -117,12 +117,12 @@ function redactContent(json: string, runSecrets: readonly string[]): string {
 
   function revive(_key: string, value: unknown): unknown {
     if (typeof value === "string") return redactText(value);
-    if (typeof value === "number") {
+    if (value === null || typeof value !== "object") {
       const text = String(value);
       const clean = redactSecrets(text, secrets);
       return clean === text ? value : clean;
     }
-    if (!value || typeof value !== "object" || Array.isArray(value)) return value;
+    if (Array.isArray(value)) return value;
     return Object.fromEntries(Object.entries(value).map(([key, item]) => [redactText(key), item]));
   }
   return JSON.stringify(JSON.parse(json, revive));
