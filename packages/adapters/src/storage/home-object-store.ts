@@ -789,7 +789,7 @@ export class ObjectAgentHomeStore extends LocalAgentHomeStore {
       this.compress,
     );
     const started = performance.now();
-    await this.storage.put(key, object.stream);
+    await this.storage.put(key, object.stream, signal);
     const uploaded = performance.now();
     if (signal?.aborted) {
       await discard();
