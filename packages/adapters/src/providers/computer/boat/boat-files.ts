@@ -39,6 +39,7 @@ import { readWorkspaceArchive } from "../../../storage/workspace-archive.js";
 import {
   shouldSkipPortableWorkspaceFile,
   workspaceSaveFindCommand,
+  workspaceTarOptions,
 } from "../../../storage/workspace-save-policy.js";
 import type { BoatSandboxSdk } from "./boat-client.js";
 import {
@@ -814,7 +815,7 @@ export function archiveBoatWorkspaceCommand(
           `if [ "$bytes" -gt ${Math.floor(limits.maxBytes)} ]; then echo "$counts"; ${cleanup}; exit ${BOAT_ARCHIVE_TOO_MANY_BYTES}; fi`,
         ]
       : []),
-    'tar --create --format=pax --null --no-recursion --hard-dereference --files-from="$archive.list" --use-compress-program="gzip -1" --file="$archive" 2> "$archive.errors"',
+    `tar --create ${workspaceTarOptions.join(" ")} --null --no-recursion --files-from="$archive.list" --use-compress-program="gzip -1" --file="$archive" 2> "$archive.errors"`,
     "status=$?",
     'if [ "$status" -eq 1 ]; then status=0;',
     `elif [ "$status" -eq 2 ] && ! grep -qv ${tolerated} "$archive.errors"; then status=0;`,
