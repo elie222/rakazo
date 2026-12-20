@@ -628,59 +628,69 @@ describePostgres("a stopping process and the runs it is executing (PostgreSQL)",
   it.each(["finishes", "times out"])(
     "a final workspace save %s in the extra drain window",
     async (outcome) => {
-      const { createRun } = await seedBot();
+      const { createRun, computer } = await seedBot();
       const run = await createRun();
       const leaving = startProcess("leaving", { drains: true, writeOnce: true });
-      const entered = deferred<AbortSignal>();
-      const release = deferred();
+      const writes = vi.spyOn(sandbox, "writeFile");
       const original = sandbox.exportWorkspace.bind(sandbox);
-      const exportSpy = vi
-        .spyOn(sandbox, "exportWorkspace")
-        .mockImplementationOnce(async function* (computer, context) {
+      const exportSpy = vi.spyOn(sandbox, "exportWorkspace");
+      async function drainDuringExport(worker: ReturnType<typeof startProcess>) {
+        const entered = deferred<AbortSignal>();
+        const release = deferred();
+        exportSpy.mockImplementationOnce(async function* (computer, context) {
           entered.resolve(context.signal);
           await release.promise;
           context.signal.throwIfAborted();
           yield* original(computer, context);
         });
-      await leaving.start();
-      const turn = await runInFlight(leaving, run);
-      turn.finish.resolve();
-      const saving = await entered.promise;
-      if (outcome === "finishes") {
-        // The reply must still retry a brief outage after the ordinary deadline.
-        vi.spyOn(leaving.events, "finalizeRun").mockRejectedValueOnce(
-          Object.assign(new Error("terminating connection"), { code: "57P01" }),
-        );
-      }
-      try {
-        vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
-        leaving.signalStop();
-        vi.advanceTimersByTime(30 * 60_000 - 1);
-        expect(saving.aborted).toBe(false);
-        if (outcome === "times out") {
-          vi.advanceTimersByTime(1);
-          expect(saving.aborted).toBe(true);
+        await worker.start();
+        const turn = await runInFlight(worker, run);
+        turn.finish.resolve();
+        const saving = await entered.promise;
+        if (outcome === "finishes") {
+          // The reply must still retry a brief outage after the ordinary deadline.
+          vi.spyOn(worker.events, "finalizeRun").mockRejectedValueOnce(
+            Object.assign(new Error("terminating connection"), { code: "57P01" }),
+          );
         }
-      } finally {
-        vi.useRealTimers();
-        release.resolve();
+        try {
+          vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+          worker.signalStop();
+          vi.advanceTimersByTime(CHECKPOINT_DRAIN_MS - 1);
+          expect(saving.aborted).toBe(false);
+          if (outcome === "times out") {
+            vi.advanceTimersByTime(1);
+            expect(saving.aborted).toBe(true);
+          }
+        } finally {
+          vi.useRealTimers();
+          release.resolve();
+        }
+        await worker.stop();
       }
-      await leaving.stop();
+      await drainDuringExport(leaving);
       if (outcome === "times out") {
         expect(await attemptsOf(run.id)).toEqual([{ fence: 1, status: "interrupted" }]);
         expect((await runRow(run.id)).status).toBe("queued");
         expect(await repliesOf(run.id)).toBe(0);
         const starts = vi.spyOn(sandbox, "provision");
+        // A second deploy can interrupt the retry before it makes any local edits.
+        const retry = startProcess("retry", { drains: true, textOnly: true });
+        await drainDuringExport(retry);
+        expect((await runRow(run.id)).status).toBe("queued");
+        expect(await repliesOf(run.id)).toBe(0);
         const next = startProcess("next", { drains: false, textOnly: true });
         await next.start();
         (await runInFlight(next, run)).finish.resolve();
         await wait(async () => expect((await runRow(run.id)).status).toBe("completed"));
         expect(await repliesOf(run.id)).toBe(1);
         expect(starts).not.toHaveBeenCalled();
-        expect(exportSpy).toHaveBeenCalledTimes(2);
-        expect(exportSpy.mock.calls[1]![0].providerRef).toBe(
-          exportSpy.mock.calls[0]![0].providerRef,
-        );
+        expect(exportSpy).toHaveBeenCalledTimes(3);
+        expect(new Set(exportSpy.mock.calls.map(([ref]) => ref.providerRef)).size).toBe(1);
+        const home = new LocalAgentHomeStore(dataDir);
+        expect(writes).toHaveBeenCalledOnce();
+        const [, file, context] = writes.mock.calls[0]!;
+        expect(await home.readFile(computer.homeKey, file.path, context)).toBe("saved");
         expect(await savedTurns(run.id)).toBe(0);
         return;
       }
