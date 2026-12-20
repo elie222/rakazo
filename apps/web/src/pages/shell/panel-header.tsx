@@ -12,15 +12,15 @@ export const panelBodyFill = "h-[calc(100%-3.875rem)]";
  * scroll container's `scroll-pt-15.5` matches it, so focus never scrolls under the row.
  */
 export function PanelHeader({
-  align = "between",
+  actionsOnly = false,
   children,
 }: {
-  align?: "between" | "end";
+  actionsOnly?: boolean;
   children: ReactNode;
 }) {
   return (
     <div
-      className={`sticky top-0 z-10 -mx-5 flex items-center bg-background px-5 pt-3 pb-3.5 md:pt-2 md:pb-4.5 ${align === "end" ? "justify-end gap-2" : "justify-between"}`}
+      className={`sticky top-0 z-10 -mx-5 flex items-center px-5 pt-3 pb-3.5 md:pt-2 md:pb-4.5 ${actionsOnly ? "pointer-events-none justify-end gap-2 *:pointer-events-auto" : "justify-between bg-background"}`}
     >
       {children}
     </div>
