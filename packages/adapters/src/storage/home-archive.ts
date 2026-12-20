@@ -35,7 +35,7 @@ const MAGIC = Buffer.from("RKZH\x01", "latin1");
 const END = 0;
 const DIRECTORY = 1;
 const FILE = 2;
-const READ_CHUNK = 1024 * 1024;
+export const READ_CHUNK = 1024 * 1024;
 const MAX_PATH_BYTES = 4096;
 const MAX_SEGMENT_BYTES = 255;
 

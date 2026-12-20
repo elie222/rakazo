@@ -1,0 +1,141 @@
+import { createHash, randomUUID } from "node:crypto";
+import { Readable } from "node:stream";
+import type { ObjectStorage } from "@rakazo/adapter-kit";
+import { openArtifact, sealArtifact } from "@rakazo/db";
+import { bestEffort } from "@rakazo/logging";
+import { z } from "zod";
+import { HomeArchiveError, READ_CHUNK } from "./home-archive.js";
+import { compressHome, decodeHome } from "./home-blocks.js";
+import type { StoredHome } from "./home-records.js";
+
+// Each revision depends only on its own parts and one daily baseline. No chains.
+// The sweep can protect both owners from revision names without decrypting homes.
+export function blockOwners(revision: string) {
+  const match = /^(rev-\d+-[a-f0-9]{32})-b1-(rev-\d+-[a-f0-9]{32})$/.exec(revision);
+  if (match) return { own: match[1]!, base: match[2]! };
+}
+
+export function blockRevision(previous: string | null) {
+  const revision = `rev-${Date.now()}-${randomUUID().replaceAll("-", "")}`;
+  const base = previous && blockOwners(previous)?.base;
+  const day = (id: string) => Math.floor(Number(id.split("-")[1]) / 86400000);
+  return `${revision}-b1-${base && day(base) === day(revision) ? base : revision}`;
+}
+
+const maxPart = 8 * 1024 ** 2;
+const manifest = z
+  .array(
+    z.object({
+      id: z.string().uuid(),
+      hash: z.string().regex(/^[0-9a-f]{64}$/),
+      baseline: z.boolean(),
+    }),
+  )
+  .max(200000);
+type Part = z.infer<typeof manifest>[number];
+
+async function index(source: AsyncIterable<Uint8Array>) {
+  const chunks: Buffer[] = [];
+  let size = 0;
+  for await (const chunk of source) {
+    size += chunk.length;
+    if (size > 32 * 1024 ** 2) throw new HomeArchiveError("Oversized backup index");
+    chunks.push(Buffer.from(chunk));
+  }
+  return manifest.parse(JSON.parse(Buffer.concat(chunks).toString("utf8")));
+}
+
+function path(stored: StoredHome, owner: string, id: string) {
+  return `homes/${stored.storageId}/blocks/${owner}/${id}`;
+}
+
+export async function* readBlocks(
+  storage: Pick<ObjectStorage, "get" | "put">,
+  stored: StoredHome,
+  revision: string,
+  source: AsyncIterable<Uint8Array>,
+  signal?: AbortSignal,
+) {
+  const owners = blockOwners(revision);
+  if (!owners) return yield* source;
+  for (const part of await index(source)) {
+    signal?.throwIfAborted();
+    const key = path(stored, part.baseline ? owners.base : owners.own, part.id);
+    const bytes = openArtifact(async () => stored.key, key, storage.get(key, signal));
+    const hash = createHash("sha256");
+    let size = 0;
+    for await (const chunk of decodeHome(bytes, signal)) {
+      size += chunk.length;
+      if (size > maxPart) throw new HomeArchiveError("Oversized backup part");
+      hash.update(chunk);
+      yield chunk;
+    }
+    if (hash.digest("hex") !== part.hash) throw new HomeArchiveError("Incorrect backup part");
+  }
+}
+
+// Group consecutive full file reads separately so a metadata edit does not shift the payload.
+async function* groups(source: AsyncIterable<Buffer>) {
+  let chunks: Buffer[] = [];
+  let size = 0;
+  let full = false;
+  for await (const chunk of source) {
+    const next = chunk.length === READ_CHUNK;
+    if (size && (size + chunk.length > maxPart || full !== next)) {
+      yield Buffer.concat(chunks);
+      chunks = [];
+      size = 0;
+    }
+    full = next;
+    chunks.push(chunk);
+    size += chunk.length;
+  }
+  if (size) yield Buffer.concat(chunks);
+}
+
+export async function writeBlocks(
+  storage: Pick<ObjectStorage, "get" | "put">,
+  stored: StoredHome,
+  revision: string,
+  source: AsyncIterable<Buffer>,
+  previous: AsyncIterable<Uint8Array> | undefined,
+  signal?: AbortSignal,
+) {
+  const owners = blockOwners(revision)!;
+  const known = new Map<string, Part>();
+  if (previous && owners.own !== owners.base) {
+    for (const part of (await bestEffort("read previous workspace index", index(previous))) ?? [])
+      if (part.baseline) known.set(part.hash, part);
+  }
+  const entries: Part[] = [];
+  let bytes = 0;
+  let reused = 0;
+  for await (const chunk of groups(source)) {
+    signal?.throwIfAborted();
+    const hash = createHash("sha256").update(chunk).digest("hex");
+    const existing = known.get(hash);
+    if (existing) {
+      entries.push(existing);
+      reused += chunk.length;
+      continue;
+    }
+    const id = randomUUID();
+    const key = path(stored, owners.own, id);
+    const sealed = sealArtifact(stored.key, key, compressHome(Readable.from([chunk])));
+    async function* measured() {
+      for await (const piece of sealed) {
+        bytes += piece.length;
+        yield piece;
+      }
+    }
+    await storage.put(key, measured(), signal);
+    const part = { id, hash, baseline: owners.own === owners.base };
+    entries.push(part);
+    known.set(hash, part);
+  }
+  return {
+    bytes,
+    reused,
+    source: Readable.from([Buffer.from(JSON.stringify(manifest.parse(entries)))]),
+  };
+}

@@ -272,6 +272,99 @@ async function exported(store: LocalAgentHomeStore, homeKey: string) {
 }
 
 describe("ObjectAgentHomeStore", () => {
+  it("reuses encrypted payloads across remote saves and restores after pruning and sweep", async ({
+    onTestFinished,
+  }) => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(new Date("2026-05-10T12:00:00Z"));
+    onTestFinished(() => {
+      vi.useRealTimers();
+    });
+    const { root, storage, records, otherHost, store } = await setup();
+    const writer = new ObjectAgentHomeStore(
+      root,
+      storage,
+      records,
+      undefined,
+      undefined,
+      true,
+      true,
+    );
+    const dir = await staged({ marker: "a" });
+    await store.commit("bot-1", dir, context);
+    const payload = randomBytes(2 * 1024 ** 2);
+    await writeFile(path.join(dir, "payload"), payload);
+    await writer.commit("bot-1", dir, context);
+    const first = new Set(storage.objects.keys());
+    for (const marker of ["b", "c", "d"]) {
+      await writeFile(path.join(dir, "marker"), marker);
+      await writer.commit("bot-1", dir, context);
+    }
+    const written = [...storage.objects]
+      .filter(([key]) => !first.has(key))
+      .reduce((n, [, v]) => n + v.bytes.length, 0);
+    expect(written).toBeLessThan(32768);
+    await writer.sweep(Date.now() + 48 * 3600000);
+    const reader = await otherHost();
+    await reader.hydrate("bot-1");
+    expect((await readFile(path.join(reader.pathFor("bot-1"), "payload"))).equals(payload)).toBe(
+      true,
+    );
+    expect(await readFile(path.join(reader.pathFor("bot-1"), "marker"), "utf8")).toBe("d");
+
+    // A new UTC day must not depend on the previous baseline, even with identical bytes.
+    vi.setSystemTime(new Date("2026-05-11T12:00:00Z"));
+    await writer.commit("bot-1", dir, context);
+    await storage.delete([...first].filter((key) => key.includes("/blocks/")));
+    const fresh = await otherHost();
+    await fresh.hydrate("bot-1");
+    expect((await readFile(path.join(fresh.pathFor("bot-1"), "payload"))).equals(payload)).toBe(
+      true,
+    );
+  });
+
+  it("keeps the published backup on interruption and repairs a corrupted shared block from staging", async ({
+    onTestFinished,
+  }) => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(new Date("2026-05-10T12:00:00Z"));
+    onTestFinished(() => {
+      vi.useRealTimers();
+    });
+    const { root, storage, records, otherHost } = await setup();
+    const writer = new ObjectAgentHomeStore(
+      root,
+      storage,
+      records,
+      undefined,
+      undefined,
+      true,
+      true,
+    );
+    const dir = await staged({ marker: "a", payload: "p".repeat(1024 ** 2) });
+    const previous = await writer.commit("bot-1", dir, context);
+    await writeFile(path.join(dir, "marker"), "b");
+    const put = storage.put.bind(storage);
+    const stop = new AbortController();
+    vi.spyOn(storage, "put").mockImplementationOnce(async (...args) => {
+      await put(...args);
+      stop.abort();
+    });
+    await expect(
+      writer.commit("bot-1", dir, { ...context, signal: stop.signal }),
+    ).rejects.toThrow();
+    expect((await records.load("bot-1"))?.revision).toBe(previous);
+    expect((await exported(await otherHost(), "bot-1")).marker).toBe("a");
+    const parts = [...storage.objects].filter(([key]) => key.includes("/blocks/"));
+    for (const [, part] of parts) part.bytes.fill(0);
+    await expect((await otherHost()).hydrate("bot-1")).rejects.toThrow();
+    const repaired = await writer.commit("bot-1", dir, context);
+    expect(repaired).not.toContain("-b1-");
+    expect((await exported(await otherHost(), "bot-1")).marker).toBe("b");
+    await writer.sweep(Date.now() + 48 * 3600000);
+    expect([...storage.objects.keys()]).not.toContain(parts.at(-1)![0]);
+  });
+
   it("closes a cancelled export download and preserves the prior cache", async () => {
     const { store, storage, otherHost } = await setup();
     await store.commit("bot-1", await staged({ "notes.txt": "previous" }), context);
