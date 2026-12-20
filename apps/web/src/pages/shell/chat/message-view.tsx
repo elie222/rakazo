@@ -552,7 +552,7 @@ export const MessageView = memo(function MessageView({
               botId && !message.id.startsWith("subagent:")
                 ? () => rpc.threads.stopHelper({ botId, messageId: message.id })
                 : undefined;
-            return <SubagentCard key={i} block={block} onStop={onStop} />;
+            return <SubagentCard key={i} message={message} block={block} onStop={onStop} />;
           }
           if (block.kind === "child_bot") {
             return (

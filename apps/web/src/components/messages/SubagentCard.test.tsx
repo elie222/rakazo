@@ -1,8 +1,10 @@
 // @vitest-environment jsdom
 
+import type { ThreadMessage } from "@rakazo/contracts";
 import { flushSync } from "react-dom";
 import { createRoot } from "react-dom/client";
 import { describe, expect, it, vi } from "vitest";
+import { selectedHelper } from "../../pages/shell/chat/helper-details";
 
 vi.mock("@rakazo/chat-ui/web", () => ({
   ChatMarkdown: ({ children }: { children: string }) => <p>{children}</p>,
@@ -105,21 +107,25 @@ describe("SubagentCard", () => {
     card.unmount();
   });
 
-  it("stays open when the saved message replaces the live card", () => {
-    const running = mountCard({
-      ...finished,
-      agentId: "agent-saved",
-      status: "running",
-      result: undefined,
-      progress: "Reading files",
-    });
-    running.click();
-    running.unmount();
-
-    const saved = mountCard({ ...finished, agentId: "agent-saved" });
-    expect(saved.toggle()?.getAttribute("aria-expanded")).toBe("true");
-    expect(saved.get("subagent-body")?.textContent).toBe("A long report");
-    saved.unmount();
+  it("follows the saved helper only within its original turn and thread", () => {
+    const selected = {
+      id: "subagent:agent-1",
+      agentId: finished.agentId,
+      threadId: "chat",
+      runId: "turn",
+    };
+    const saved = {
+      id: "saved",
+      threadId: "chat",
+      runId: "turn",
+      blocks: [finished],
+    } as ThreadMessage;
+    const others = [
+      { ...saved, runId: "earlier" },
+      { ...saved, threadId: "other" },
+    ];
+    expect(selectedHelper(others, selected)).toBeUndefined();
+    expect(selectedHelper([...others, saved], selected)).toBe(finished);
   });
 
   it("offers Stop only while a background helper runs", () => {
