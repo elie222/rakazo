@@ -10,9 +10,27 @@ import {
 } from "@rakazo/adapters";
 import type { Auth } from "@rakazo/auth";
 import type { McpOAuthGrant } from "@rakazo/auth/mcp-oauth";
-import type { Actor, PublicBot, PublicTask } from "@rakazo/contracts";
-import { taskSettled } from "@rakazo/contracts";
-import { ClientError, deadlineSignal } from "@rakazo/core";
+import type {
+  Actor,
+  ChatHistoryQuery,
+  MessageBlock,
+  PublicBot,
+  PublicChatMessage,
+  PublicChatMessageList,
+  PublicTask,
+  ThreadMessage,
+} from "@rakazo/contracts";
+import { AGENT_IMPORT_ASK_ACTION_ID, taskSettled } from "@rakazo/contracts";
+import {
+  askOptionLetter,
+  ClientError,
+  deadlineSignal,
+  isDeliveryMessage,
+  isPeerReceiptBlocks,
+  isQuestionAskBlock,
+  isSecretAskBlock,
+  resolveAskChoice,
+} from "@rakazo/core";
 import type { PrismaClient } from "@rakazo/db";
 import {
   assertSpaceNotPaused,
@@ -26,6 +44,7 @@ import {
 import { clientErrorStatus } from "../client-error-status.js";
 import type { createRouter } from "../router.js";
 import { handleRpcError } from "../rpc-errors.js";
+import { loadMessagePage, loadMessagesByIds } from "../threads/thread-message-pages.js";
 import { ownSentTask, TASK_EVENTS } from "../threads/thread-send.js";
 
 /** Live task streams and waits one key may hold open in one process. */
@@ -50,6 +69,153 @@ export class ApiKeyRefusal extends ClientError {
 export function presentedApiKey(headers: Headers): string | null {
   const bearer = /^Bearer\s+(\S+)\s*$/i.exec(headers.get("authorization") ?? "")?.[1];
   return bearer ?? headers.get("x-api-key")?.trim() ?? null;
+}
+
+type HistoryCursor = {
+  v: 1;
+  threadId: string;
+  seq: number;
+  kind: "message" | "event";
+  /** 事件游标签发时的历史清理水位；用于识别已被保留策略或清空删除的本地消息。 */
+  prunedUpTo?: number | null;
+};
+
+/** `Message.seq` and `Event.seq` are PostgreSQL 32-bit integers. */
+const MAX_MESSAGE_SEQ = 2_147_483_647;
+
+function encodeHistoryCursor(
+  threadId: string,
+  seq: number,
+  kind: HistoryCursor["kind"],
+  prunedUpTo: number | null = null,
+): string {
+  const cursor: HistoryCursor = {
+    v: 1,
+    threadId,
+    seq,
+    kind,
+    ...(kind === "event" ? { prunedUpTo } : {}),
+  };
+  return Buffer.from(JSON.stringify(cursor)).toString("base64url");
+}
+
+function decodeHistoryCursor(raw: string): HistoryCursor {
+  let value: unknown;
+  try {
+    value = JSON.parse(Buffer.from(raw, "base64url").toString("utf8"));
+  } catch {
+    throw new ClientError("BAD_REQUEST", "Invalid cursor");
+  }
+  const cursor = value as Partial<Record<keyof HistoryCursor, unknown>> | null;
+  const kind =
+    cursor?.kind === "event"
+      ? "event"
+      : cursor?.kind === "message" || !cursor?.kind
+        ? "message"
+        : null;
+  const prunedUpTo = cursor?.prunedUpTo;
+  if (
+    !cursor ||
+    cursor.v !== 1 ||
+    typeof cursor.threadId !== "string" ||
+    typeof cursor.seq !== "number" ||
+    !Number.isSafeInteger(cursor.seq) ||
+    cursor.seq < 0 ||
+    cursor.seq > MAX_MESSAGE_SEQ ||
+    kind === null ||
+    (prunedUpTo !== undefined &&
+      prunedUpTo !== null &&
+      (typeof prunedUpTo !== "number" ||
+        !Number.isSafeInteger(prunedUpTo) ||
+        prunedUpTo < 0 ||
+        prunedUpTo > MAX_MESSAGE_SEQ))
+  )
+    throw new ClientError("BAD_REQUEST", "Invalid cursor");
+  return {
+    v: 1,
+    threadId: cursor.threadId,
+    seq: cursor.seq,
+    kind,
+    ...(kind === "event" ? { prunedUpTo: typeof prunedUpTo === "number" ? prunedUpTo : null } : {}),
+  };
+}
+
+/** The visible option labels and chosen label of an ordinary question card, never a secret. */
+function publicAskText(block: Extract<MessageBlock, { kind: "ask" }>): string | null {
+  if (isSecretAskBlock(block) || !isQuestionAskBlock(block)) return null;
+  const actions = block.actions?.filter((action) => action.id !== AGENT_IMPORT_ASK_ACTION_ID);
+  const answer =
+    block.status === "answered" && !block.dismissed && !block.expired ? block.answer : undefined;
+  const chosen = answer ? resolveAskChoice(answer, actions) : undefined;
+  const lines = (actions ?? []).map(
+    (action, index) =>
+      `- ${askOptionLetter(index)}. ${action.label}${action.id === chosen?.id ? " ✓" : ""}`,
+  );
+  // A typed answer with its own message is already in the transcript.
+  if (answer && !chosen && !block.answerMessageId) lines.push(answer);
+  return lines.length ? lines.join("\n") : null;
+}
+
+/** The public message projection: text and attachments, without system or tool-internal blocks. */
+function publicChatMessage(
+  message: ThreadMessage,
+  bot: { id: string; name: string },
+  caller: BotCaller,
+  taskIds: Map<string, string>,
+): PublicChatMessage | null {
+  if (message.role === "system") return null;
+  if (isDeliveryMessage(message.blocks) || isPeerReceiptBlocks(message.blocks)) return null;
+  const channel = message.blocks.find((block) => block.kind === "channel_message");
+  const text = message.blocks
+    .flatMap((block) => {
+      if (block.kind === "text") return [block.text];
+      if (block.kind === "ask") {
+        const choices = publicAskText(block);
+        return choices ? [block.text, choices] : [block.text];
+      }
+      if (block.kind === "tool_question")
+        return [`${block.question.source}: ${block.question.message}`];
+      if (block.kind === "channel_message" && message.role === "user") return [block.text];
+      return [];
+    })
+    .join("\n\n");
+  const attachments = message.blocks.flatMap((block) => {
+    if (block.kind === "file")
+      return [
+        {
+          id: block.artifactId,
+          name: block.name,
+          content_type: block.mimeType,
+          size: block.size,
+        },
+      ];
+    if (block.kind === "image")
+      return [{ id: block.artifactId, name: block.name, content_type: block.mimeType }];
+    return [];
+  });
+  if (!text && attachments.length === 0) return null;
+  const author = message.author
+    ? {
+        id: message.author.id,
+        name: message.author.name,
+        self: message.author.id === caller.userId,
+      }
+    : channel
+      ? { name: channel.fromLabel }
+      : {};
+  return {
+    id: message.id,
+    object: "message",
+    role: message.role === "bot" ? "assistant" : "user",
+    text,
+    created_at: message.createdAt,
+    task_id: message.runId ? (taskIds.get(message.runId) ?? null) : null,
+    sender:
+      message.role === "bot"
+        ? { type: "bot", id: bot.id, name: bot.name }
+        : { type: "person", ...author },
+    attachments,
+  };
 }
 
 /**
@@ -233,6 +399,229 @@ export function createBotAccess(deps: BotAccessDeps) {
       if (pausedVisible) throw new SpacePausedError();
     }
     throw new ClientError("NOT_FOUND", "No bot with that id or name");
+  }
+
+  /**
+   * One page of the caller's conversation with a bot. Reading resolves the existing shared
+   * or private thread without creating one, then uses a bounded ordinary page loader.
+   */
+  async function listBotMessages(
+    caller: BotCaller,
+    spaceId: string,
+    botId: string,
+    query: ChatHistoryQuery,
+  ): Promise<PublicChatMessageList> {
+    if (query.before && query.after)
+      throw new ClientError("BAD_REQUEST", "Use before or after, not both");
+    const cursor = query.before
+      ? decodeHistoryCursor(query.before)
+      : query.after
+        ? decodeHistoryCursor(query.after)
+        : undefined;
+    if (query.before && cursor?.kind === "event")
+      throw new ClientError("BAD_REQUEST", "Use a message cursor with before");
+    if (query.after && cursor?.kind === "message")
+      throw new ClientError("BAD_REQUEST", "Use latest_cursor with after");
+    const actor: Actor = {
+      userId: caller.userId,
+      spaceId,
+      email: caller.email,
+      isDeploymentOwner: false,
+    };
+    return runAsTenant(actor, () =>
+      prisma.$transaction(
+        async (tx) => {
+          // 同一次可重复读快照内解析成员、暂停、机器人、会话与历史，避免请求中途撤销权限。
+          const membership = await tx.spaceMember.findFirst({
+            where: { userId: caller.userId, spaceId, space: { deletingAt: null } },
+            select: { role: true, space: { select: { pausedAt: true } } },
+          });
+          if (!membership) throw new ClientError("NOT_FOUND", "No Space with that id");
+          if (membership.space.pausedAt) throw new SpacePausedError();
+          const spaceOwner = isOwnerRole(membership.role);
+          const bot = await tx.bot.findFirst({
+            where: {
+              id: botId,
+              spaceId,
+              archivedAt: null,
+              AND: [visibleBotWhere(caller.userId, spaceOwner)],
+            },
+            select: { id: true, name: true, conversationMode: true },
+          });
+          if (!bot) throw new ClientError("NOT_FOUND", "No bot with that id");
+          const thread = await tx.thread.findFirst({
+            where: {
+              spaceId,
+              ...(bot.conversationMode === "private"
+                ? { memberBotId: botId, memberUserId: caller.userId }
+                : { botId }),
+            },
+            select: { id: true, historyPrunedUpToSeq: true },
+          });
+          if (!thread) {
+            if (cursor) throw new ClientError("NOT_FOUND", "No conversation with that bot");
+            return {
+              object: "list" as const,
+              data: [],
+              has_more: false,
+              next_cursor: null,
+              latest_cursor: null,
+              reset: false,
+            };
+          }
+          if (cursor && cursor.threadId !== thread.id)
+            throw new ClientError("BAD_REQUEST", "Cursor does not belong to this conversation");
+          const prunedUpTo = thread.historyPrunedUpToSeq ?? null;
+
+          let messages: ThreadMessage[];
+          let hasMore: boolean;
+          let nextCursor: string | null;
+          let latestCursor: string | null;
+          let reset = false;
+          if (query.after) {
+            const staleCursor =
+              cursor?.kind === "event" && (cursor.prunedUpTo ?? null) !== prunedUpTo;
+            if (staleCursor) {
+              // 保留策略或清空删过消息：丢弃本地记录并从最新一页重新开始，避免漏掉仍存活但早于游标的消息。
+              const eventHead = await tx.event.findFirst({
+                where: { threadId: thread.id },
+                orderBy: { seq: "desc" },
+                select: { seq: true },
+              });
+              const page = await loadMessagePage(
+                tx,
+                thread.id,
+                undefined,
+                query.limit,
+                undefined,
+                false,
+                false,
+                true,
+              );
+              messages = page.messages;
+              hasMore = page.olderCursor != null;
+              nextCursor =
+                page.olderCursor != null
+                  ? encodeHistoryCursor(thread.id, page.olderCursor, "message")
+                  : null;
+              latestCursor = encodeHistoryCursor(
+                thread.id,
+                eventHead?.seq ?? cursor?.seq ?? 0,
+                "event",
+                prunedUpTo,
+              );
+              reset = true;
+            } else {
+              // A change event names a message whose current row must be re-read: a chart can turn
+              // into an image at the same message sequence, so a message-sequence cursor would miss it.
+              const afterSeq = cursor?.seq ?? 0;
+              const events = await tx.event.findMany({
+                where: {
+                  threadId: thread.id,
+                  seq: { gt: afterSeq },
+                  type: {
+                    in: ["thread.message.created", "thread.message.updated", "thread.cleared"],
+                  },
+                },
+                orderBy: { seq: "asc" },
+                take: query.limit + 1,
+                select: { seq: true, type: true, payload: true },
+              });
+              hasMore = events.length > query.limit;
+              const pageEvents = events.slice(0, query.limit);
+              const lastClear = pageEvents.findLastIndex(
+                (event) => event.type === "thread.cleared",
+              );
+              reset = lastClear >= 0;
+              const messageIds = [
+                ...new Set(
+                  (reset ? pageEvents.slice(lastClear + 1) : pageEvents).flatMap((event) => {
+                    const payload = event.payload as { messageId?: unknown } | null;
+                    return typeof payload?.messageId === "string" ? [payload.messageId] : [];
+                  }),
+                ),
+              ];
+              messages = await loadMessagesByIds(tx, thread.id, messageIds);
+              const snapshotHead =
+                pageEvents.length === 0
+                  ? await tx.event.findFirst({
+                      where: { threadId: thread.id },
+                      orderBy: { seq: "desc" },
+                      select: { seq: true },
+                    })
+                  : null;
+              // 空轮询推进到本快照中的最新事件，避免反复扫描游标后无关事件。
+              const lastEventSeq =
+                pageEvents.at(-1)?.seq ?? Math.max(cursor?.seq ?? 0, snapshotHead?.seq ?? 0);
+              nextCursor =
+                hasMore && pageEvents.at(-1)
+                  ? encodeHistoryCursor(thread.id, pageEvents.at(-1)!.seq, "event", prunedUpTo)
+                  : null;
+              latestCursor =
+                pageEvents.length > 0 || snapshotHead || cursor
+                  ? encodeHistoryCursor(thread.id, lastEventSeq, "event", prunedUpTo)
+                  : null;
+            }
+          } else {
+            // The change position is read before the page so an update during the request is not
+            // folded into the cursor and then skipped.
+            const eventHead = await tx.event.findFirst({
+              where: { threadId: thread.id },
+              orderBy: { seq: "desc" },
+              select: { seq: true },
+            });
+            const page = await loadMessagePage(
+              tx,
+              thread.id,
+              cursor?.seq,
+              query.limit,
+              undefined,
+              false,
+              false,
+              true,
+            );
+            messages = page.messages;
+            hasMore = page.olderCursor != null;
+            nextCursor =
+              page.olderCursor != null
+                ? encodeHistoryCursor(thread.id, page.olderCursor, "message")
+                : null;
+            latestCursor =
+              !query.before && eventHead
+                ? encodeHistoryCursor(thread.id, eventHead.seq, "event", prunedUpTo)
+                : null;
+          }
+
+          const runIds = [
+            ...new Set(messages.flatMap((message) => (message.runId ? [message.runId] : []))),
+          ];
+          const runs = runIds.length
+            ? await tx.run.findMany({
+                where: { id: { in: runIds }, spaceId: actor.spaceId },
+                select: { id: true, taskId: true, userId: true },
+              })
+            : [];
+          const taskIds = new Map(
+            runs.flatMap((run) =>
+              run.userId === caller.userId && run.taskId ? [[run.id, run.taskId] as const] : [],
+            ),
+          );
+          const data = messages.flatMap((message) => {
+            const projected = publicChatMessage(message, bot, caller, taskIds);
+            return projected ? [projected] : [];
+          });
+          return {
+            object: "list" as const,
+            data,
+            has_more: hasMore,
+            next_cursor: nextCursor,
+            latest_cursor: latestCursor,
+            reset,
+          };
+        },
+        { isolationLevel: "RepeatableRead" },
+      ),
+    );
   }
 
   /** The task's Space as its owner's member, found by a narrow lookup that spans Spaces. */
@@ -439,6 +828,7 @@ export function createBotAccess(deps: BotAccessDeps) {
     authenticate,
     listBots,
     resolveBot,
+    listBotMessages,
     createTask,
     sendToTask,
     getTask,

@@ -48,6 +48,8 @@ export const ThreadMessagePageSchema = z.object({
   threadId: Id,
   messages: z.array(ThreadMessageSchema),
   olderCursor: z.number().int().nonnegative().nullable(),
+  /** For an `after` page: the seq to pass as the next `after`, or null at the newest end. */
+  newerCursor: z.number().int().nonnegative().nullable().optional(),
   coveredThroughSeq: z.number().int().nonnegative().optional(),
 });
 export type ThreadMessagePage = z.infer<typeof ThreadMessagePageSchema>;

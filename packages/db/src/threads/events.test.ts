@@ -6069,11 +6069,12 @@ describe("clearThread", () => {
     });
     // The clear never reaches for the computer row under the thread-row lock.
     expect(tx.computer.updateMany).not.toHaveBeenCalled();
-    // Every deleted message counts as compacted, so compaction cannot summarize cleared history.
+    // 已删除消息既记为已压缩又记录清空水位，压缩不会总结已清空历史，同步游标在清空事件过期后也会重置。
     expect(tx.thread.update).toHaveBeenCalledWith({
       where: { id: "thread-1" },
       data: {
         historyCompactedUpToSeq: 41,
+        historyPrunedUpToSeq: 41,
         historyCompactionSummary: null,
         historyCompactionGeneration: { increment: 1 },
       },

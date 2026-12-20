@@ -4,6 +4,7 @@ import { mcpOAuthConfig } from "@rakazo/auth/mcp-oauth-config";
 import type { PublicTask } from "@rakazo/contracts";
 import {
   BOT_MCP_PATH,
+  ChatHistoryQuerySchema,
   CreateTaskInputSchema,
   TaskMessageInputSchema,
   taskSettled,
@@ -63,7 +64,9 @@ function withCaller(
   return async (c: Context) => {
     let answer: Answer;
     try {
-      return await handler(c, await access.authenticate(c.req.raw.headers));
+      const response = await handler(c, await access.authenticate(c.req.raw.headers));
+      response.headers.set("cache-control", "private, no-store");
+      return response;
     } catch (error) {
       const failure = publicApiFailure(error);
       if (!failure) throw error;
@@ -74,6 +77,7 @@ function withCaller(
       };
     }
     return c.json(answer.body, answer.status as 400, {
+      "cache-control": "private, no-store",
       ...(answer.status === 401 ? { "www-authenticate": 'Bearer realm="rakazo"' } : {}),
       ...(answer.retryAfterSeconds ? { "retry-after": String(answer.retryAfterSeconds) } : {}),
     });
@@ -139,9 +143,23 @@ function eventStream(
   return new Response(body, { headers: { ...SSE_HEADERS, ...extraHeaders } });
 }
 
-const taskIdParam = (c: Context) => c.req.param("id") ?? "";
+const pathParam = (c: Context, name: string) => c.req.param(name) ?? "";
+
+const taskIdParam = (c: Context) => pathParam(c, "id");
 
 const taskError = (status: number, message: string) => ({ error: { message, status } });
+
+function readQuery<T>(c: Context, schema: z.ZodType<T>): T {
+  const parsed = schema.safeParse(Object.fromEntries(new URL(c.req.url).searchParams));
+  if (!parsed.success) {
+    const issue = parsed.error.issues[0];
+    throw new ClientError(
+      "BAD_REQUEST",
+      issue ? `${issue.path.join(".") || "query"}: ${issue.message}` : "Invalid query",
+    );
+  }
+  return parsed.data;
+}
 
 /**
  * `/api/v1`: the OpenAI-compatible chat endpoint and the task API, for scripts and other agents
@@ -169,6 +187,18 @@ export function mountPublicApiRoutes(
     withCaller(access, openAiError, async (c, caller) =>
       c.json(modelList(await access.listBots(caller))),
     ),
+  );
+
+  app.get(
+    "/api/v1/spaces/:id/bots/:botId/messages",
+    withCaller(access, taskError, async (c, caller) => {
+      const query = readQuery(c, ChatHistoryQuerySchema);
+      return c.json(
+        await access.listBotMessages(caller, pathParam(c, "id"), pathParam(c, "botId"), query),
+        200,
+        { "cache-control": "private, no-store" },
+      );
+    }),
   );
 
   app.post(

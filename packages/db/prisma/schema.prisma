@@ -1610,6 +1610,8 @@ model Thread {
   nextEventSeq                Int        @default(0)
   nextMessageSeq              Int        @default(0)
   historyCompactedUpToSeq     Int?
+  /// 最近一次历史保留裁剪或清空删除的最大消息序号，用于判定同步游标是否过期。
+  historyPrunedUpToSeq        Int?
   historyCompactionSummary    String?    @db.Text
   historyCompactionGeneration Int        @default(0)
   /// After a summary came back over the size limit, compaction waits until nextMessageSeq reaches this.
@@ -1725,6 +1727,7 @@ model Event {
   createdAt DateTime @default(now())
 
   @@unique([threadId, seq])
+  @@index([threadId, type, seq])
   @@index([spaceId, createdAt])
   @@index([runId, type, seq])
   @@map("events")
