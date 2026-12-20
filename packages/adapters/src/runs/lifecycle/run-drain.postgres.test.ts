@@ -210,6 +210,9 @@ describePostgres("a stopping process and the runs it is executing (PostgreSQL)",
     const steps = options.steps ?? 1;
     const stopping = new AbortController();
     const drain = options.drains ? drainRuns(stopping.signal) : undefined;
+    const checkpointDrain = options.drains
+      ? drainRuns(stopping.signal, 2 * RUN_DRAIN_MS)
+      : undefined;
     const starter = new RunStarter(realtime, { signal: stopping.signal });
     const jobs = new RunJobPublisher(
       prisma,
@@ -272,9 +275,10 @@ describePostgres("a stopping process and the runs it is executing (PostgreSQL)",
         yield { type: "done" as const, text: `Hello from ${workerId}.` };
       },
     };
+    const events = createThreadEvents(prisma, realtime);
     const executor = createRunExecutor({
       prisma,
-      events: createThreadEvents(prisma, realtime),
+      events,
       realtime: leaseSignals,
       jobs,
       sandbox,
@@ -288,7 +292,11 @@ describePostgres("a stopping process and the runs it is executing (PostgreSQL)",
       deploymentModelConfigured: true,
       dataDir,
       ...(drain
-        ? { stoppingSignal: stopping.signal, shutdownSignal: drain.signal }
+        ? {
+            stoppingSignal: stopping.signal,
+            shutdownSignal: drain.signal,
+            checkpointShutdownSignal: checkpointDrain?.signal,
+          }
         : { shutdownSignal: stopping.signal }),
     } as unknown as Parameters<typeof createRunExecutor>[0]);
     const continueRun = async (runId: string, onRunStarted?: () => void) => {
@@ -306,11 +314,13 @@ describePostgres("a stopping process and the runs it is executing (PostgreSQL)",
       return stopped;
     };
     const exit = async () => {
+      checkpointDrain?.end();
       drain?.end();
       await stop();
     };
     processes.push({ turns, exit });
     return {
+      events,
       jobs,
       continueRun,
       start: () =>
@@ -612,6 +622,58 @@ describePostgres("a stopping process and the runs it is executing (PostgreSQL)",
     });
     expect(leaving.turnsOf(delivered.id)).toHaveLength(0);
   });
+
+  it.each(["finishes", "times out"])(
+    "a final workspace save %s in the extra drain window",
+    async (outcome) => {
+      const { createRun } = await seedBot();
+      const run = await createRun();
+      const leaving = startProcess("leaving", { drains: true, writeOnce: true });
+      const entered = deferred<AbortSignal>();
+      const release = deferred();
+      const original = sandbox.exportWorkspace.bind(sandbox);
+      vi.spyOn(sandbox, "exportWorkspace").mockImplementationOnce(
+        async function* (computer, context) {
+          entered.resolve(context.signal);
+          await release.promise;
+          context.signal.throwIfAborted();
+          yield* original(computer, context);
+        },
+      );
+      await leaving.start();
+      const turn = await runInFlight(leaving, run);
+      turn.finish.resolve();
+      const saving = await entered.promise;
+      if (outcome === "finishes") {
+        // The reply must still retry a brief outage after the ordinary deadline.
+        vi.spyOn(leaving.events, "finalizeRun").mockRejectedValueOnce(
+          Object.assign(new Error("terminating connection"), { code: "57P01" }),
+        );
+      }
+      try {
+        vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+        leaving.signalStop();
+        vi.advanceTimersByTime(RUN_DRAIN_MS);
+        expect(saving.aborted).toBe(false);
+        if (outcome === "times out") {
+          vi.advanceTimersByTime(RUN_DRAIN_MS);
+          expect(saving.aborted).toBe(true);
+        }
+      } finally {
+        vi.useRealTimers();
+        release.resolve();
+      }
+      await leaving.stop();
+      if (outcome === "times out") {
+        expect(await attemptsOf(run.id)).toEqual([{ fence: 1, status: "interrupted" }]);
+        expect((await runRow(run.id)).status).toBe("queued");
+        expect(await repliesOf(run.id)).toBe(0);
+        return;
+      }
+      expect(await attemptsOf(run.id)).toEqual([{ fence: 1, status: "completed" }]);
+      expect(await repliesOf(run.id)).toBe(1);
+    },
+  );
 
   it("hands a turn still running at the drain limit back, and another process resumes it", async () => {
     const { createRun } = await seedBot();
