@@ -5,15 +5,8 @@ import { isVerbatimMcpResult, toolCallIdentity } from "../../mcp/verbatim-mcp-re
 import { withoutThinkingFrom } from "../thinking-signatures.js";
 import type { ToolResultRecovery } from "./tool-result-recovery.js";
 
-/**
- * Keep editable source, fleet instruction versions and found tool definitions intact; these
- * tools bound their own output. A shortened definition would leave a deferred tool unusable.
- */
-export const VERBATIM_TOOL_RESULTS: ReadonlySet<string> = new Set([
-  "skill_read",
-  "list_fleet",
-  "find_tool",
-]);
+/** Keep editable source and fleet instruction versions intact; these tools bound their own output. */
+export const VERBATIM_TOOL_RESULTS: ReadonlySet<string> = new Set(["skill_read", "list_fleet"]);
 // History reads are exact evidence and keep their own offset-aware shortening elsewhere.
 export const UNSHORTENED_TOOL_RESULTS = new Set([
   "read_history",
