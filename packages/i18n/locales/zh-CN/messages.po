@@ -4146,6 +4146,7 @@ msgstr "客户端密钥（可选）"
 #: apps/mobile/app/new-group.tsx
 #: apps/mobile/app/page.tsx
 #: apps/mobile/app/paywall.tsx
+#: apps/mobile/app/peer-chat.tsx
 #: apps/mobile/app/search.tsx
 #: apps/mobile/app/share.tsx
 #: apps/mobile/app/space-members.tsx
