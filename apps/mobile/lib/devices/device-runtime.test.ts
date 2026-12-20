@@ -1,7 +1,11 @@
+// @vitest-environment jsdom
 import { APP_USAGE_TODAY } from "@rakazo/contracts";
 import { deferred } from "@rakazo/core/test-async";
+import { act, createElement } from "react";
+import { createRoot } from "react-dom/client";
 import { afterEach, expect, it, vi } from "vitest";
-import { pullDeviceWork } from "./device-runtime";
+import { pullDeviceWork, useDeviceRuntime } from "./device-runtime";
+import { phoneCredentialToken, subscribePhoneCredential } from "./paired-phone";
 
 const rpc = vi.fn();
 const readTodayUsage = vi.fn();
@@ -9,7 +13,9 @@ const readTodayUsage = vi.fn();
 vi.mock("../api/api", () => ({ rpc: (...args: unknown[]) => rpc(...args) }));
 const appState = vi.hoisted(() => ({ currentState: "active" }));
 vi.mock("react-native", () => ({ AppState: appState }));
-vi.mock("../platform/app-foreground", () => ({ useAppActive: () => true }));
+vi.mock("../platform/app-foreground", () => ({
+  useAppActive: () => appState.currentState === "active",
+}));
 vi.mock("expo-router", () => ({ usePathname: () => "/" }));
 vi.mock("../api/roster-signals", () => ({ useSpaceChanges: vi.fn() }));
 vi.mock("./app-usage", () => ({
@@ -18,8 +24,8 @@ vi.mock("./app-usage", () => ({
 }));
 vi.mock("./paired-phone", () => ({
   loadPhoneCredential: async () => ({ deviceId: "phone-1", token: "device-token" }),
-  phoneCredentialToken: () => "device-token",
-  subscribePhoneCredential: () => () => undefined,
+  phoneCredentialToken: vi.fn(() => "device-token"),
+  subscribePhoneCredential: vi.fn(() => () => undefined),
 }));
 
 const work = (invocationId: string, actionVersion = 1) => ({
@@ -98,4 +104,39 @@ it("claims nothing while the app is in the background", async () => {
   appState.currentState = "background";
   await pullDeviceWork();
   expect(rpc).not.toHaveBeenCalled();
+});
+
+it("resumes work on foreground after the first pairing check failed without going offline", async () => {
+  vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+  let token: string | null = null;
+  vi.mocked(phoneCredentialToken).mockImplementation(() => token);
+  vi.mocked(subscribePhoneCredential)
+    .mockImplementationOnce(() => () => undefined)
+    .mockImplementationOnce((notify) => {
+      token = "device-token";
+      notify();
+      return () => undefined;
+    });
+  rpc.mockResolvedValue({ work: [] });
+  function Probe() {
+    useDeviceRuntime();
+    return null;
+  }
+  const root = createRoot(document.createElement("div"));
+  async function screen(state: string) {
+    appState.currentState = state;
+    await act(async () => root.render(createElement(Probe)));
+  }
+  try {
+    await screen("active");
+    await screen("background");
+    expect(rpc).not.toHaveBeenCalled();
+    await screen("active");
+    expect(rpc.mock.calls).toEqual([["devices/claim", { deviceToken: "device-token" }]]);
+  } finally {
+    await act(async () => root.unmount());
+    vi.mocked(phoneCredentialToken).mockReset();
+    vi.mocked(subscribePhoneCredential).mockReset();
+    vi.unstubAllGlobals();
+  }
 });
