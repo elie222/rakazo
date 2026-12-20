@@ -70,8 +70,17 @@ export function createRunWorkspaceCheckpoint(
   checkpoint: () => Promise<unknown>,
   computer: { id: string; kind: string },
   signal?: AbortSignal,
+  cancellationState?: () => { shuttingDown: boolean; leaseValid: boolean },
 ) {
   let dirty = false;
+  function logCancellation(phase: "before_start" | "in_progress") {
+    getLogger().info("computer.checkpoint_cancelled", {
+      "computer.id": computer.id,
+      provider: computer.kind,
+      phase,
+      ...cancellationState?.(),
+    });
+  }
   return {
     markDirty() {
       dirty = true;
@@ -81,13 +90,20 @@ export function createRunWorkspaceCheckpoint(
     },
     async flush() {
       if (!dirty) return false;
+      if (signal?.aborted) {
+        logCancellation("before_start");
+        signal.throwIfAborted();
+      }
       dirty = false;
       try {
         await checkpoint();
         return true;
       } catch (error) {
         dirty = true;
-        if (signal?.aborted) throw error;
+        if (signal?.aborted) {
+          logCancellation("in_progress");
+          throw error;
+        }
         getLogger().warn("computer.checkpoint_deferred", {
           "computer.id": computer.id,
           provider: computer.kind,
