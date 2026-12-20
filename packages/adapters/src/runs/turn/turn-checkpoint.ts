@@ -56,6 +56,8 @@ export interface TurnCheckpoint {
   pendingToolCallId: string;
   messages: Message[];
   historyMessageIds?: string[];
+  /** The source first, then only messages represented by this turn, excluding prior history. */
+  turnMessageIds?: string[];
   /** Connector tool IDs shown by find_tool and the connector that owns each one. */
   foundConnectorTools?: [id: string, connectorId: string][];
   /** The instructions the saved system prompt was built from; own writes resume guarding on it. */

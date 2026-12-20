@@ -464,6 +464,30 @@ describe("stored turn safety", () => {
     expect(historyReplaysOutsideContent(history)).toBe(true);
   });
 
+  it("keeps prompt notes and tool steps on their own sides of an intervening message", () => {
+    const transcript = JSON.stringify({
+      ...JSON.parse(turn("fetch_page", "Page text")),
+      prompt: { at: 0, id: "ask" },
+    });
+    const history: AgentRunRequest["history"] = [
+      { id: "ask", role: "user", content: "Plain request" },
+      { id: "progress", role: "assistant", content: "Working." },
+      { id: "note", role: "system", content: "Update." },
+      { id: "reply", role: "assistant", content: "Done.", transcript },
+    ];
+    const replay = (entries: AgentRunRequest["history"]) =>
+      toHistory(entries, "", undefined, new Set(["fetch_page"]));
+    expect(replay(history)).toMatchObject([
+      { role: "user", content: "Check it." },
+      { role: "assistant", content: [{ text: "Working." }] },
+      { role: "user", content: expect.stringContaining("Update.") },
+      { role: "assistant", content: [{ type: "toolCall" }] },
+      { role: "toolResult", content: [{ text: "Page text" }] },
+      { role: "assistant", content: [{ text: "Done." }] },
+    ]);
+    expect(Reflect.get(replay(history.slice(1)).at(-1)!, turnCacheMiss)).toBe("history-gap");
+  });
+
   it("replays a turn without the usage its own request recorded", () => {
     // Pi estimates the next request from the last recorded usage; a stored turn's usage measured
     // an earlier, possibly much longer, request and left room for a one-token reply.

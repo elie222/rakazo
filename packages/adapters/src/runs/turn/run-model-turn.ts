@@ -190,8 +190,11 @@ function modelTurnRequest(
     ? redactSecrets(scratchpadContext, runSecrets)
     : undefined;
   // Keep these snapshots on the live turn. Replayed history comes from stored chat messages.
+  const redactedTicketContext = ticketContext
+    ? redactSecrets(ticketContext, runSecrets)
+    : undefined;
   const turnData = currentTurnDataInPrompt
-    ? currentTurnDataPrompt(redactedMemoryContext, redactedScratchpadContext)
+    ? currentTurnDataPrompt(redactedMemoryContext, redactedScratchpadContext, redactedTicketContext)
     : undefined;
   return {
     botId: bot.id,
@@ -242,7 +245,7 @@ function modelTurnRequest(
         : groupContext,
       messagingContext,
       currentTurnDataInPrompt,
-      redactedTicketContext: ticketContext ? redactSecrets(ticketContext, runSecrets) : undefined,
+      redactedTicketContext: currentTurnDataInPrompt ? undefined : redactedTicketContext,
       hasHistoricalContext,
       // A background helper is not offered the history tools, so it gets no guidance on them.
       historyRetrievalEnabled:

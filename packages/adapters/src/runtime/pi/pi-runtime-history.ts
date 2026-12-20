@@ -284,9 +284,8 @@ function replayedToolReply(
 
 /**
  * Earlier turns stored as they were sent, by the index of the reply that ended each, with the
- * indexes of the messages it stands for. A turn replays this way only when those messages sit
- * right before its reply, so nothing sent since is lost or repeated, and every tool it called is
- * still offered under the same name.
+ * indexes of the messages it stands for. Only replay tools still offered under the same name.
+ * Keep the prompt at its original position when other messages separate it from the reply.
  */
 function storedTurns(
   prior: AgentRunRequest["history"],
@@ -294,6 +293,7 @@ function storedTurns(
   deferred: ReadonlySet<string>,
 ) {
   const turns = new Map<number, NonNullable<ReturnType<typeof readTurnTranscript>>>();
+  const positions = new Map(prior.map((message, index) => [message.id, index]));
   const covered = new Set<number>();
   const misses = new Map<number, TurnCacheMiss>();
   for (const [index, entry] of prior.entries()) {
@@ -339,7 +339,39 @@ function storedTurns(
         (message, offset) => message.id && ids.has(message.id) && !covered.has(first + offset),
       )
     ) {
-      misses.set(index, "history-gap");
+      // A progress update or system note can land between the prompt and reply.
+      // Only a single-source turn has an unambiguous split. Never move steering
+      // across other messages or separate a tool call from its result.
+      const prompt = turn.prompt;
+      const source = prompt && positions.get(prompt.id);
+      if (
+        !prompt ||
+        source === undefined ||
+        source >= index ||
+        covered.has(source) ||
+        prior[source]?.role !== "user" ||
+        turn.represents.length !== 1 ||
+        turn.represents[0] !== prompt.id ||
+        turn.messages[prompt.at]?.role !== "user" ||
+        !turn.messages.slice(0, prompt.at).every((message) => message.role === "user") ||
+        turn.messages[prompt.at + 1]?.role !== "assistant"
+      ) {
+        misses.set(index, "history-gap");
+        continue;
+      }
+      turns.set(source, {
+        ...turn,
+        cache: undefined,
+        messages: turn.messages.slice(0, prompt.at + 1),
+      });
+      turns.set(index, {
+        ...turn,
+        prompt: undefined,
+        messages: turn.messages.slice(prompt.at + 1),
+      });
+      covered.add(source);
+      covered.add(index);
+      if (!turn.cache) misses.set(index, "not-stored");
       continue;
     }
     if (!turn.cache) misses.set(index, "not-stored");
@@ -401,8 +433,6 @@ export function toHistory(
       rakazoCreatedAt: m.createdAt,
     };
     const turn = stored.turns.get(index);
-    // The whole turn goes in under its reply, as sent: its prompt with that turn's notes, each
-    // step's calls and results, and the reply.
     if (turn) {
       // The prompt keeps its message's id, so history lookups still list what the person said;
       // the rest of the turn belongs to the reply. Recorded usage measured that turn's whole

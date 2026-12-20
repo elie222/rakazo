@@ -488,11 +488,16 @@ export const RAKAZO_PLATFORM_INSTRUCTION =
 
 const CURRENT_TURN_DATA_LABEL = "Current turn data from Rakazo";
 
-export function currentTurnDataPrompt(durableMemory?: string, openScratchpad?: string) {
-  if (!durableMemory && !openScratchpad) return undefined;
+export function currentTurnDataPrompt(
+  durableMemory?: string,
+  openScratchpad?: string,
+  referencedTickets?: string,
+) {
+  if (!durableMemory && !openScratchpad && !referencedTickets) return undefined;
   return `${CURRENT_TURN_DATA_LABEL} (JSON):\n${JSON.stringify({
     durableMemory: durableMemory ?? null,
     openScratchpad: openScratchpad ?? null,
+    referencedTickets,
   })}`;
 }
 
