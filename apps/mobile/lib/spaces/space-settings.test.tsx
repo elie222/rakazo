@@ -635,3 +635,19 @@ it("reads nothing out when a save fails after the screen has gone", async () => 
   await act(async () => save.finish(new Error("offline")));
   expect(state.announce).not.toHaveBeenCalled();
 });
+
+it("keeps a saved override when an older focus refresh finishes late", async () => {
+  const base = state.rpc.getMockImplementation()!;
+  const refresh = deferred<string[]>();
+  state.rpc.mockImplementation(async (proc: string, input?: Record<string, unknown>) =>
+    proc === "spaceSettings/overrides" ? refresh.promise : base(proc, input),
+  );
+  state.focusCount += 1;
+  await render();
+  await press(control("Customize Models")!);
+  expect(control("Customize Models")?.checked).toBe(true);
+
+  await act(async () => refresh.resolve([]));
+  await act(flush);
+  expect(control("Customize Models")?.checked).toBe(true);
+});
