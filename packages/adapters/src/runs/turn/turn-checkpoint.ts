@@ -68,6 +68,7 @@ export interface TurnCheckpoint {
   toolCallCount?: number;
   /** The reply so far, saved only when the turn was handed back between steps. */
   reply?: unknown;
+  pendingWorkspaceSave?: string;
   quotaContinuation?: { text: string };
   routineItemsEnabled?: true;
   routineItemNotes?: unknown;

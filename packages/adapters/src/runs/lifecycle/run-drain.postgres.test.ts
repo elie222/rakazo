@@ -109,6 +109,7 @@ describePostgres("a stopping process and the runs it is executing (PostgreSQL)",
   afterEach(async () => {
     vi.useRealTimers();
     vi.restoreAllMocks();
+    vi.unstubAllEnvs();
     // A turn still held open would keep its process from stopping.
     for (const { turns } of processes) for (const turn of turns) turn.finish.resolve();
     await Promise.all(processes.splice(0).map(({ exit }) => exit()));
@@ -176,7 +177,7 @@ describePostgres("a stopping process and the runs it is executing (PostgreSQL)",
         data: { ...owner, taskId: task.id, trigger: "routine", status: "queued" },
       });
     };
-    return { createRun };
+    return { createRun, computer };
   }
 
   /** The saved turn of a run that finished `steps` steps, in the shape the executor restores. */
@@ -202,7 +203,10 @@ describePostgres("a stopping process and the runs it is executing (PostgreSQL)",
    * the shared database. Each turn takes `steps` steps, and each step's model call is held open
    * until the test ends it. Between steps a stopping process's turn hands itself back.
    */
-  function startProcess(workerId: string, options: { drains: boolean; steps?: number }) {
+  function startProcess(
+    workerId: string,
+    options: { drains: boolean; steps?: number; writeOnce?: boolean },
+  ) {
     const steps = options.steps ?? 1;
     const stopping = new AbortController();
     const drain = options.drains ? drainRuns(stopping.signal) : undefined;
@@ -225,7 +229,15 @@ describePostgres("a stopping process and the runs it is executing (PostgreSQL)",
       }),
       abort: async () => undefined,
       async *run(request: AgentRunRequest, context: AdapterContext) {
-        await request.executeTool!("list_files", { path: "drain-fixture" }, "drain-computer-use");
+        if (options.writeOnce) {
+          if (!request.turnCheckpoint)
+            await request.executeTool!(
+              "write_file",
+              { path: "notes.txt", content: "saved" },
+              "drain-write",
+            );
+        } else
+          await request.executeTool!("list_files", { path: "drain-fixture" }, "drain-computer-use");
         const resumedAt = request.turnCheckpoint
           ? (JSON.parse(request.turnCheckpoint) as TurnCheckpoint).messages.length
           : 0;
@@ -249,7 +261,7 @@ describePostgres("a stopping process and the runs it is executing (PostgreSQL)",
           } finally {
             context.signal.removeEventListener("abort", onAbort);
           }
-          if (steps === 1) continue;
+          if (steps === 1 || options.writeOnce) continue;
           // The step's model call asked for a tool, which runs before the next step.
           const call = { name: "list_files", executionId: `step-${step}` };
           const args = { path: `step-${step}` };
@@ -460,6 +472,36 @@ describePostgres("a stopping process and the runs it is executing (PostgreSQL)",
       // The step done before the hand-back is in the reply and its history, as if never stopped.
       expect(await replyOf(run.id)).toEqual(everyStep);
     });
+
+    it.each(["same guest", "replaced guest", "idle disabled"])(
+      "saves a dirty workspace across a tool-free resume (%s)",
+      async (scenario) => {
+        vi.stubEnv("SANDBOX_IDLE_MS", scenario === "idle disabled" ? "0" : "600000");
+        const { createRun, computer } = await seedBot();
+        const run = await createRun();
+        const exports = vi.spyOn(sandbox, "exportWorkspace");
+        const starts = vi.spyOn(sandbox, "provision");
+        const leaving = startProcess("leaving", { drains: true, steps: 2, writeOnce: true });
+        const next = startProcess("next", { drains: false, steps: 2, writeOnce: true });
+        await leaving.start();
+        const first = await runInFlight(leaving, run);
+        await next.start();
+        leaving.signalStop();
+        first.finish.resolve();
+        await leaving.stop();
+        await wait(() => expect(stepsOf(next, run.id)).toEqual([1]));
+        expect(exports).toHaveBeenCalledTimes(scenario === "idle disabled" ? 1 : 0);
+        if (scenario === "replaced guest")
+          await system.computer.update({
+            where: { id: computer.id },
+            data: { providerRef: "replacement" },
+          });
+        next.turnsOf(run.id)[0]!.finish.resolve();
+        await wait(async () => expect((await runRow(run.id)).status).toBe("completed"));
+        expect(starts).toHaveBeenCalledOnce();
+        expect(exports).toHaveBeenCalledTimes(scenario === "replaced guest" ? 0 : 1);
+      },
+    );
 
     it("goes on in the stopping process when its hand-back fails, keeping the saved turn", async () => {
       const { createRun } = await seedBot();

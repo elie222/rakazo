@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import type { ComputerRef } from "@rakazo/adapter-kit";
 import {
   COMPUTER_DAMAGED_ERROR,
@@ -10,6 +11,13 @@ import {
 } from "@rakazo/contracts";
 import { ComputerRecoveryRequiredError } from "../../computers/computer-lifecycle.js";
 import { isSandboxDamagedError } from "../../computers/sandbox/sandbox-errors.js";
+
+/** Bind a resumed save to the original guest without putting its provider reference in the turn. */
+export function workspaceSaveTarget(id: string, ref: ComputerRef) {
+  return createHash("sha256")
+    .update(JSON.stringify([id, ref.kind, ref.providerRef]))
+    .digest("hex");
+}
 
 const COMPUTER_RUN_ERRORS = new Set([
   COMPUTER_RATE_LIMIT_ERROR,
