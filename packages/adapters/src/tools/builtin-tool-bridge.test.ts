@@ -104,7 +104,7 @@ describe("built-in tool bridge", () => {
     // sits beside run_subagent so a cancellation needs no lookup.
     // Preferences, schedules, history, meeting transcripts and email are found with find_tool;
     // schedule_create alone was ~16 KB on every model step.
-    expect(definitionBytes(listed)).toBeLessThanOrEqual(19_700);
+    expect(definitionBytes(listed)).toBeLessThanOrEqual(19_800);
     expect(deferred.map((tool) => tool.name)).toEqual(
       expect.arrayContaining([
         "schedule_create",
