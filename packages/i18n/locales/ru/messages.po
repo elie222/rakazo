@@ -484,10 +484,6 @@ msgstr "{count, plural, one {# бот со своей моделью: {names}} f
 msgid "{count, plural, one {# message with {peer}} other {# messages with {peer}}}"
 msgstr "{count, plural, one {# сообщение с {peer}} few {# сообщения с {peer}} many {# сообщений с {peer}} other {# сообщения с {peer}}}"
 
-#: apps/web/src/components/messages/markdown-copy.tsx
-msgid "{count, plural, one {# row} other {# rows}}"
-msgstr "{count, plural, one {# строка} few {# строки} many {# строк} other {# строки}}"
-
 #: apps/mobile/components/thread/selection-bar.tsx
 msgid "{count, plural, one {# selected} other {# selected}}"
 msgstr "{count, plural, one {Выбрано: #} few {Выбрано: #} many {Выбрано: #} other {Выбрано: #}}"
@@ -596,10 +592,6 @@ msgstr "{from} отправил сообщение {to}"
 #: packages/i18n/src/cron.ts
 msgid "{from} to {to}"
 msgstr "{from} — {to}"
-
-#: apps/web/src/components/messages/markdown-copy.tsx
-msgid "{from}–{to} of {total} rows"
-msgstr "{from}–{to} из {total} строк"
 
 #: apps/web/src/components/messages/markdown-copy.tsx
 msgid "{header}, column {index}"
@@ -11668,10 +11660,6 @@ msgstr "Следующий месяц"
 msgid "Next or previous bot"
 msgstr "Следующий или предыдущий бот"
 
-#: apps/web/src/components/messages/markdown-copy.tsx
-msgid "Next page"
-msgstr "Следующая страница"
-
 #: apps/web/src/pages/shell/chat/products-block.tsx
 msgid "Next products"
 msgstr "Следующие товары"
@@ -12898,10 +12886,6 @@ msgstr "Страница · Удалена"
 msgid "Page · Updated below"
 msgstr "Страница · Обновлена ниже"
 
-#: apps/web/src/components/messages/markdown-copy.tsx
-msgid "Page {page} of {count}"
-msgstr "Страница {page} из {count}"
-
 #: apps/web/src/components/pages/PublicPageShell.tsx
 msgid "Page actions"
 msgstr "Действия со страницей"
@@ -13488,10 +13472,6 @@ msgstr "Предыдущее совпадение"
 #: apps/web/src/components/views/calendar-view.tsx
 msgid "Previous month"
 msgstr "Предыдущий месяц"
-
-#: apps/web/src/components/messages/markdown-copy.tsx
-msgid "Previous page"
-msgstr "Предыдущая страница"
 
 #: apps/web/src/pages/shell/chat/products-block.tsx
 msgid "Previous products"
@@ -14900,10 +14880,6 @@ msgstr "Задачи"
 #: apps/web/src/pages/auth/Paywall.tsx
 msgid "Routines that run while you're away"
 msgstr "Задачи, которые выполняются, пока вас нет"
-
-#: apps/web/src/components/messages/markdown-copy.tsx
-msgid "Row"
-msgstr "Строка"
 
 #. js-lingui-explicit-id
 #: packages/i18n/src/vault.ts

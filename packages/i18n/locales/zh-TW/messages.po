@@ -485,10 +485,6 @@ msgstr "{count, plural, other {# 個機器人使用各自的模型：{names}}}"
 msgid "{count, plural, one {# message with {peer}} other {# messages with {peer}}}"
 msgstr "{count, plural, other {與{peer}的 # 則訊息}}"
 
-#: apps/web/src/components/messages/markdown-copy.tsx
-msgid "{count, plural, one {# row} other {# rows}}"
-msgstr "{count, plural, one {# 列} other {# 列}}"
-
 #: apps/mobile/components/thread/selection-bar.tsx
 msgid "{count, plural, one {# selected} other {# selected}}"
 msgstr "{count, plural, other {已選取 # 項}}"
@@ -597,10 +593,6 @@ msgstr "{from} 已向 {to} 發訊息"
 #: packages/i18n/src/cron.ts
 msgid "{from} to {to}"
 msgstr "{from}至{to}"
-
-#: apps/web/src/components/messages/markdown-copy.tsx
-msgid "{from}–{to} of {total} rows"
-msgstr "第 {from}–{to} 列，共 {total} 列"
 
 #: apps/web/src/components/messages/markdown-copy.tsx
 msgid "{header}, column {index}"
@@ -11669,10 +11661,6 @@ msgstr "下個月"
 msgid "Next or previous bot"
 msgstr "下一個或上一個機器人"
 
-#: apps/web/src/components/messages/markdown-copy.tsx
-msgid "Next page"
-msgstr "下一頁"
-
 #: apps/web/src/pages/shell/chat/products-block.tsx
 msgid "Next products"
 msgstr "下一組商品"
@@ -12899,10 +12887,6 @@ msgstr "頁面 · 已刪除"
 msgid "Page · Updated below"
 msgstr "頁面 · 已在下方更新"
 
-#: apps/web/src/components/messages/markdown-copy.tsx
-msgid "Page {page} of {count}"
-msgstr "第 {page} 頁，共 {count} 頁"
-
 #: apps/web/src/components/pages/PublicPageShell.tsx
 msgid "Page actions"
 msgstr "頁面動作"
@@ -13489,10 +13473,6 @@ msgstr "上一個相符項目"
 #: apps/web/src/components/views/calendar-view.tsx
 msgid "Previous month"
 msgstr "上個月"
-
-#: apps/web/src/components/messages/markdown-copy.tsx
-msgid "Previous page"
-msgstr "上一頁"
 
 #: apps/web/src/pages/shell/chat/products-block.tsx
 msgid "Previous products"
@@ -14901,10 +14881,6 @@ msgstr "例行任務"
 #: apps/web/src/pages/auth/Paywall.tsx
 msgid "Routines that run while you're away"
 msgstr "在你離線時執行的例行任務"
-
-#: apps/web/src/components/messages/markdown-copy.tsx
-msgid "Row"
-msgstr "列"
 
 #. js-lingui-explicit-id
 #: packages/i18n/src/vault.ts
