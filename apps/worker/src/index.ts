@@ -10,6 +10,7 @@ await unwrapEnvFromKeyManager();
 
 import {
   apnsVoipConfig,
+  CHECKPOINT_DRAIN_MS,
   CodexCatalogCache,
   closeServerFoundation,
   configuredBotEmailProvider,
@@ -142,9 +143,9 @@ async function main() {
   // A stop lets the runs this worker is executing end their turn before they are handed back.
   // Only where the deployment says a stopping worker is left alone that long: one killed
   // within seconds would leave a run mid-turn waiting for its lease to expire.
-  const drainMs = process.env.RUN_DRAIN_ENABLED === "true" ? RUN_DRAIN_MS : 0;
-  const runDrain = drainRuns(shutdown.signal, drainMs);
-  const checkpointDrain = drainRuns(shutdown.signal, 2 * drainMs);
+  const draining = process.env.RUN_DRAIN_ENABLED === "true";
+  const runDrain = drainRuns(shutdown.signal, draining ? RUN_DRAIN_MS : 0);
+  const checkpointDrain = drainRuns(shutdown.signal, draining ? CHECKPOINT_DRAIN_MS : 0);
   const runs = new RunStarter(realtime, { signal: shutdown.signal });
   const jobs: JobPublisher & JobQueueOrder =
     inMemoryJobs ?? new RunJobPublisher(prisma, new GraphileJobPublisher(pool, prisma), runs);
