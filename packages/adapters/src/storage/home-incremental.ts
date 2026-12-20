@@ -67,7 +67,8 @@ export async function* readBlocks(
 ) {
   const owners = blockOwners(revision);
   if (!owners) return yield* source;
-  for (const part of await index(source)) {
+  const read = async (part: Part) => {
+    const chunks: Buffer[] = [];
     signal?.throwIfAborted();
     const key = path(stored, part.baseline ? owners.base : owners.own, part.id);
     const bytes = openArtifact(async () => stored.key, key, storage.get(key, signal));
@@ -77,9 +78,22 @@ export async function* readBlocks(
       size += chunk.length;
       if (size > maxPart) throw new HomeArchiveError("Oversized backup part");
       hash.update(chunk);
-      yield chunk;
+      chunks.push(chunk);
     }
     if (hash.digest("hex") !== part.hash) throw new HomeArchiveError("Incorrect backup part");
+    return chunks;
+  };
+  // Bound decoded data to three 8 MiB parts, even if the first read stalls.
+  // Finish all requests before returning an error or starting the next batch.
+  const parts = await index(source);
+  const batch = 3;
+  for (let i = 0; i < parts.length; i += batch) {
+    const results = await Promise.allSettled(parts.slice(i, i + batch).map(read));
+    for (const result of results) {
+      signal?.throwIfAborted();
+      if (result.status === "rejected") throw result.reason;
+      yield* result.value;
+    }
   }
 }
 

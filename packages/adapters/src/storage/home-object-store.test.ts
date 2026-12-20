@@ -376,7 +376,26 @@ describe("ObjectAgentHomeStore", () => {
       await commit;
     }
     const reader = await otherHost();
-    await reader.hydrate("bot-1");
+    // Complete later parts first. The reader must leave the next batch alone
+    // until it can deliver this one in order.
+    const first = deferred();
+    const get = storage.get.bind(storage);
+    let started = 0;
+    let finished = 0;
+    vi.spyOn(storage, "get").mockImplementation(async function* (key) {
+      if (!key.includes("/blocks/")) return yield* get(key);
+      if (++started === 1) await first.promise;
+      yield* get(key);
+      finished++;
+    });
+    const reading = reader.hydrate("bot-1");
+    try {
+      await vi.waitFor(() => expect(finished).toBe(2));
+      expect(started).toBe(3);
+    } finally {
+      first.resolve();
+      await reading;
+    }
     for (const name of ["a", "b"])
       expect(await readFile(path.join(reader.pathFor("bot-1"), name), "utf8")).toBe(payload);
   });
