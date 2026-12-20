@@ -15,6 +15,7 @@ export function createRoutineMentionBatcher(
   listOne: (botId: string, signal?: AbortSignal) => Promise<Routine[]>,
 ) {
   let queued: Pending[] = [];
+  let draining = false;
   const signals = new Map<AbortSignal, { entries: Set<Pending>; abort: () => void }>();
 
   async function legacy(entries: Pending[]) {
@@ -73,6 +74,19 @@ export function createRoutineMentionBatcher(
     }
   }
 
+  async function drain() {
+    while (queued.length) {
+      const entries = queued;
+      queued = [];
+      try {
+        await flush(entries);
+      } catch (error) {
+        for (const entry of entries) entry.reject(error);
+      }
+    }
+    draining = false;
+  }
+
   return (botId: string, signal?: AbortSignal): Promise<Routine[]> => {
     if (signal?.aborted) return Promise.reject(signal.reason ?? new Error("Request aborted."));
     return new Promise<Routine[]>((resolve, reject) => {
@@ -112,14 +126,9 @@ export function createRoutineMentionBatcher(
         group.entries.add(entry);
       }
       queued.push(entry);
-      if (queued.length === 1) {
-        void Promise.resolve().then(() => {
-          const entries = queued;
-          queued = [];
-          return flush(entries).catch((error) => {
-            for (const entry of entries) entry.reject(error);
-          });
-        });
+      if (!draining) {
+        draining = true;
+        void Promise.resolve().then(drain);
       }
     });
   };

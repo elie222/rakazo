@@ -17,9 +17,7 @@ const HUNK_HEADER_RE = /^@@ -(\d+)(?:,(\d+))? \+(\d+)(?:,(\d+))? @@/;
 const METADATA_LINE_RE =
   /^(?:rename from |rename to |copy from |copy to |new file mode |deleted file mode |old mode |new mode |Binary files |GIT binary patch)/;
 
-/** Decodes Git C-style quoted paths (e.g. `"a/caf\303\251.txt"`), then strips `a/` or `b/`. */
-function decodeDiffPath(raw: string): string {
-  let path = raw.trim().replace(/\t.*$/, "");
+function decodeGitPath(path: string): string {
   if (path.startsWith('"') && path.endsWith('"') && path.length >= 2) {
     const inner = path.slice(1, -1);
     const bytes: number[] = [];
@@ -43,8 +41,13 @@ function decodeDiffPath(raw: string): string {
       bytes.push(...new TextEncoder().encode(String.fromCodePoint(cp)));
       if (cp > 0xffff) i += 1;
     }
-    path = new TextDecoder("utf-8").decode(new Uint8Array(bytes));
+    return new TextDecoder("utf-8").decode(new Uint8Array(bytes));
   }
+  return path;
+}
+
+function decodeDiffPath(raw: string): string {
+  const path = decodeGitPath(raw.trim().replace(/\t.*$/, ""));
   if (path.startsWith("a/") || path.startsWith("b/")) return path.slice(2);
   return path;
 }
@@ -71,7 +74,13 @@ function parseGitDiffPath(line: string): { oldPath: string | null; newPath: stri
       return { oldPath: decodeDiffPath(oldRaw), newPath: decodeDiffPath(newRaw) };
     }
   }
-  const splitIdx = rest.lastIndexOf(" b/");
+  // Git leaves spaces unquoted. A path like "project b/notes" contains its own delimiter.
+  const middle = Math.floor(rest.length / 2);
+  const repeated =
+    rest.startsWith("a/") &&
+    rest.startsWith(" b/", middle) &&
+    rest.slice(2, middle) === rest.slice(middle + 3);
+  const splitIdx = repeated ? middle : rest.lastIndexOf(" b/");
   if (splitIdx !== -1) {
     return {
       oldPath: decodeDiffPath(rest.slice(0, splitIdx)),
@@ -205,6 +214,9 @@ export function parseUnifiedDiff(text: string, filename?: string): DiffFile[] | 
     }
 
     if (current && METADATA_LINE_RE.test(line)) {
+      // Rename and copy destinations have no synthetic b/ prefix.
+      const destination = /^(?:rename|copy) to (.+)$/.exec(line)?.[1];
+      if (destination) current.path = decodeGitPath(destination);
       current.lines.push({ kind: "hunk", text: line });
     }
   }

@@ -16,11 +16,12 @@ Set `BLOCK_DISPOSABLE_EMAILS=true` and restart the API to reject new registratio
 
 The API checks a bundled snapshot offline. A domain must appear on at least two of [Disposable Email Domains](https://github.com/disposable-email-domains/disposable-email-domains) (CC0), [Disposable](https://github.com/disposable/disposable-email-domains) (MIT) and [FakeFilter](https://github.com/7c/fakefilter) (BSD-3-Clause). The [protected domains](../packages/core/src/account/email-domains.ts) for major mailbox providers and privacy relays are excluded during both refresh and signup. Other registration restrictions still apply. Every Monday, a workflow proposes changes in a pull request for review. Updates take effect when you deploy a version containing the new snapshot. To refresh it manually, run `node packages/core/scripts/update-disposable-domains.mjs` and review the changes for false positives before committing.
 
-Only the server operator can change signup policy or grant server admin access. Organization roles and signup order never grant server privileges.
+Only the server operator can change signup policy or grant server admin access. Organization roles and signup order never grant server privileges. The one exception is the account created through the [first-account setup link](#first-account-setup-link), because only someone with shell access to the server can make that link.
 
 ## Server admin setup
 
-The first account gets no special rights. In **Settings → General**, look under **Account**.
+An account created through the [first-account setup link](#first-account-setup-link) is already a
+server admin. Any other account gets no special rights. In **Settings → General**, look under **Account**.
 Choose **Set up admin** if the server has none, or **How to get access** if someone else
 already has access. The command is for the signed-in account. Only an operator with shell
 access to the API container can run it. Confirm the email belongs to the intended admin first.
@@ -35,7 +36,8 @@ Run only the command you need. The standalone Compose installation needs
 Verify the account email before granting access. If email delivery is unavailable,
 see [Installations without email](#installations-without-email). Reload Settings after a change.
 
-The grant follows the account. An operator can also list verified email addresses in
+The grant follows the account. The setup link gives the same grant, so the revoke command above
+removes it too. An operator can also list verified email addresses in
 `RAKAZO_ADMIN_EMAILS`, separated by commas. Revoking a CLI grant leaves that list unchanged.
 To remove access granted both ways, revoke the grant and remove the address from the list,
 then recreate the API container with the updated environment.
@@ -159,7 +161,9 @@ If your hosting panel has a terminal for the `api` container, run
 Open the link in your browser and set your email and password. The link grants permission to create
 the first account. Keep it private and out of shared logs. It expires after 15 minutes. Running the
 command again replaces the previous link. Setup closes permanently after the account is created.
-Public signups remain closed. The first account has its own workspace and no server privileges.
+Public signups remain closed. The first account has its own workspace and is a
+[server admin](#server-admin-setup), so it can open **Admin** without running the admin CLI. Anyone
+who can run the command above already has that access.
 Open setup in a browser, then use the same account to sign in on desktop or mobile.
 
 ## Installations without email
@@ -379,6 +383,49 @@ start while discovery is temporarily unavailable: the provider remains registere
 returns a temporary error, and background retries recover without restarting. Discovery is lazy
 on first use, refreshed in the background, and failures back off up to one minute. Availability
 reflects discovery, not a guarantee that the provider's token endpoint is currently reachable.
+
+### Provider setup
+
+Any OpenID Connect provider works the same way. These notes cover what differs for two common ones.
+Claims a provider sends can change with its version and tenant settings, so sign in once with a
+test account after setup, and once more through **Sign in again** in account settings.
+
+**Microsoft Entra ID**
+
+1. In **App registrations**, register an app for accounts in this organizational directory only,
+   with a **Web** redirect URI of `https://app.example.com/api/auth/callback/oidc`.
+2. Set `OIDC_ISSUER=https://login.microsoftonline.com/<tenant-id>/v2.0` with your directory
+   (tenant) ID. The `common` and `organizations` endpoints are not supported: their tokens don't
+   carry one fixed issuer.
+3. Under **Certificates & secrets**, create a client secret for `OIDC_CLIENT_SECRET`. It expires:
+   set a new one and restart the API before it does.
+4. Under **Token configuration**, add the optional ID token claims `email`, `xms_edov` and
+   `auth_time`, and set `OIDC_EMAIL_VERIFIED_CLAIM=xms_edov`. Without `auth_time`, **Sign in
+   again** fails and people confirm account deletion with an emailed code instead.
+5. To decide who may sign in, set **Assignment required** on the app's **Enterprise
+   application** and assign people or groups, then set `OIDC_ALLOW_SIGNUP_BYPASS=true`.
+   `OIDC_AUTHORIZATION_PARAMS=domain_hint=example.com` skips Microsoft's account picker.
+
+**Authentik**
+
+1. Create an application with an **OAuth2/OpenID Provider**, client type **Confidential**, and a
+   strict redirect URI of `https://app.example.com/api/auth/callback/oidc`.
+2. Copy the provider's **OpenID Configuration Issuer** into `OIDC_ISSUER` exactly, including the
+   trailing `/` (for example `https://auth.example.com/application/o/rakazo/`). Rakazo compares
+   the issuer exactly.
+3. Keep the default `openid`, `email` and `profile` scope mappings. Check that the email mapping
+   sends `email_verified: true` for people whose address you trust; otherwise their accounts stay
+   unverified and the signup allowlist refuses them.
+4. Choose the provider's **Subject mode** before anyone signs in, and keep it. Changing it later
+   gives everyone a new identity under the same issuer, so SSO no longer reaches their existing
+   accounts, and **Link SSO** stays hidden because the old link still counts.
+5. To decide who may sign in, bind groups or policies to the application, then set
+   `OIDC_ALLOW_SIGNUP_BYPASS=true`.
+
+**Removing people.** Signing in through the provider is checked only when a session starts.
+Turning someone off in Entra or Authentik ends their Rakazo access only through
+[SCIM](#directory-provisioning-scim): both providers can send it. Without SCIM, deactivate them
+with `account-status.js` as well. Signing out of Rakazo does not sign out of the provider.
 
 ### Sign-in hints
 

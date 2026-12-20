@@ -34,7 +34,7 @@ import {
   liveVoiceInstructions,
   SCREEN_REPLIES,
 } from "./live-voice.prompt.js";
-import { LIVE_SCREEN_TOOL, LIVE_VOICE_TOOLS } from "./live-voice.tool-definition.js";
+import { LIVE_VOICE_TOOLS, liveScreenTool } from "./live-voice.tool-definition.js";
 import { LiveVoiceDelegations } from "./live-voice-delegations.js";
 import { LiveVoiceDevice } from "./live-voice-device.js";
 import { LiveVoiceFloor } from "./live-voice-floor.js";
@@ -157,8 +157,10 @@ export class LiveVoiceBridge {
       return true;
     }
 
-    const botId = parsed.searchParams.get("botId")?.trim();
-    if (!botId) {
+    const botId = parsed.searchParams.get("botId")?.trim() ?? "";
+    const screen = parsed.searchParams.get("screen") === "1";
+    // Disconnecting must stop screen control, even if a client requests call recovery.
+    if ((!botId && !screen) || (screen && parsed.searchParams.has("resume"))) {
       rejectUpgrade(socket, 400, "Bad Request");
       return true;
     }
@@ -237,7 +239,7 @@ export class LiveVoiceBridge {
             callId,
             language,
             resume,
-            screen: parsed.searchParams.get("screen") === "1",
+            screen,
           });
         });
       })
@@ -404,66 +406,74 @@ export class LiveVoiceBridge {
     this.active.add(closeForShutdown);
 
     try {
-      const setup = await runAsTenant(actor, async () => {
-        const target = await this.deps.resolveBotThread(actor, params.botId);
-        if (!target) {
-          throw new Error("Live voice is only available in one-to-one bot chats.");
-        }
-        if (this.deps.assertCanSend) {
-          await this.deps.assertCanSend(actor, target.botId);
-        }
-        const bot = await this.deps.prisma.bot.findFirst({
-          where: { id: target.botId, spaceId: actor.spaceId },
-          select: { id: true, name: true, instructions: true, voiceId: true },
-        });
-        if (!bot) throw new Error("Bot not found.");
-        const [user, opening, recent] = await Promise.all([
-          this.deps.prisma.user.findUnique({
-            where: { id: actor.userId },
-            select: { timezone: true },
-          }),
-          loadLiveVoiceOpening(this.deps.prisma, {
-            threadId: target.threadId,
-            callId: params.callId,
-          }),
-          params.screen
-            ? ""
-            : bestEffort(
-                "live-voice.recent-chat",
-                loadRecentVoiceChat(this.deps.prisma, target.threadId, actor.userId, target.botId),
-              ),
-        ]);
-        const chat = opening ? "" : (recent ?? "");
-        const prompt = {
-          screen: params.screen,
-          botName: bot.name,
-          botInstructions: bot.instructions,
-        };
+      const setup = !params.botId
+        ? undefined
+        : await runAsTenant(actor, async () => {
+            const target = await this.deps.resolveBotThread(actor, params.botId);
+            if (!target) {
+              throw new Error("Live voice is only available in one-to-one bot chats.");
+            }
+            if (this.deps.assertCanSend) {
+              await this.deps.assertCanSend(actor, target.botId);
+            }
+            const bot = await this.deps.prisma.bot.findFirst({
+              where: { id: target.botId, spaceId: actor.spaceId },
+              select: { id: true, name: true, instructions: true, voiceId: true },
+            });
+            if (!bot) throw new Error("Bot not found.");
+            const [user, opening, recent] = await Promise.all([
+              this.deps.prisma.user.findUnique({
+                where: { id: actor.userId },
+                select: { timezone: true },
+              }),
+              loadLiveVoiceOpening(this.deps.prisma, {
+                threadId: target.threadId,
+                callId: params.callId,
+              }),
+              params.screen
+                ? ""
+                : bestEffort(
+                    "live-voice.recent-chat",
+                    loadRecentVoiceChat(
+                      this.deps.prisma,
+                      target.threadId,
+                      actor.userId,
+                      target.botId,
+                    ),
+                  ),
+            ]);
+            const chat = opening ? "" : (recent ?? "");
+            const prompt = {
+              screen: params.screen,
+              botName: bot.name,
+              botInstructions: bot.instructions,
+            };
 
-        const caller = { timeZone: user?.timezone, language: params.language };
-        /** The facts of the call, for its first session or for one that takes over. */
-        const callContext = (goingOn?: { said: string; working: boolean }) =>
-          [liveVoiceCallContext(new Date(), caller, goingOn), chat, opening?.context]
-            .filter(Boolean)
-            .join("\n\n");
-        return {
-          callContext,
-          chat,
-          bot,
-          threadId: target.threadId,
-          voiceId: bot.voiceId || undefined,
-          instructions: liveVoiceInstructions(prompt),
-          delegation: params.screen
-            ? undefined
-            : {
-                instructions: liveVoiceDelegationInstructions(prompt),
-                context: callContext(),
-              },
-          opening,
-        };
-      });
+            const caller = { timeZone: user?.timezone, language: params.language };
+            /** The facts of the call, for its first session or for one that takes over. */
+            const callContext = (goingOn?: { said: string; working: boolean }) =>
+              [liveVoiceCallContext(new Date(), caller, goingOn), chat, opening?.context]
+                .filter(Boolean)
+                .join("\n\n");
+            return {
+              callContext,
+              chat,
+              bot,
+              threadId: target.threadId,
+              voiceId: bot.voiceId || undefined,
+              instructions: liveVoiceInstructions(prompt),
+              delegation: params.screen
+                ? undefined
+                : {
+                    instructions: liveVoiceDelegationInstructions(prompt),
+                    context: callContext(),
+                  },
+              opening,
+            };
+          });
 
       const persistTranscript = (speaker: "user" | "bot", text: string) => {
+        if (!setup) return;
         const trimmed = text.trim();
         if (!trimmed) return;
         const blocks = [{ kind: "text" as const, text: trimmed }];
@@ -504,6 +514,7 @@ export class LiveVoiceBridge {
 
       /** Re-verifies bot access and the teaching guard before delegating; says why when refused. */
       const refusal = async (): Promise<string | undefined> => {
+        if (!setup) return "Chat unavailable.";
         try {
           await runAsTenant(actor, async () => {
             const target = await this.deps.resolveBotThread(actor, params.botId);
@@ -526,49 +537,53 @@ export class LiveVoiceBridge {
         floor.speak({ say: () => void cleanup(), unprompted: true, stillTrue });
       // A reply can wait behind other speech long after the caller lost access.
       let delivery = Promise.resolve();
-      const runs = new LiveVoiceRuns(
-        this.deps,
-        actor,
-        { threadId: setup.threadId, botId: setup.bot.id, voiceCallId: params.callId },
-        (callId, news, stillTrue) => {
-          const said = liveVoiceNewsText(news);
-          const text =
-            delegations && news.kind === "answer"
-              ? LIVE_VOICE_DELEGATION_REPLIES.resultFor(news.request, said)
-              : said;
-          // Not even silently: the model can decide to say what it only had to know.
-          if (delegations && repeatsLiveModel(news, delegations.acknowledged)) return;
-          if (news.kind === "joined") {
-            answer(callId, text, false);
-            return;
-          }
-          floor.speak({
-            say: () => {
-              delivery = delivery.then(async () => {
-                if (closed || !stillTrue()) return;
-                const denied = await refusal();
-                if (denied) return cleanup("Check the chat before continuing this call.");
-                if (!closed && stillTrue()) answer(callId, text, true);
-              });
-            },
-            unprompted: !repliesToCaller(news),
-            stillTrue,
-          });
-        },
-        (callId, farewell) => {
-          const stillTrue = () => true;
-          if (farewell && !delegations?.saidGoodbye) {
-            const say = () => answer(callId, farewell, true);
-            floor.speak({ say, unprompted: false, stillTrue });
-          }
-          hangUpAfterWords(stillTrue);
-        },
-        controller.signal,
-      );
+      const runs =
+        !setup || params.screen
+          ? undefined
+          : new LiveVoiceRuns(
+              this.deps,
+              actor,
+              { threadId: setup.threadId, botId: setup.bot.id, voiceCallId: params.callId },
+              (callId, news, stillTrue) => {
+                const said = liveVoiceNewsText(news);
+                const text =
+                  delegations && news.kind === "answer"
+                    ? LIVE_VOICE_DELEGATION_REPLIES.resultFor(news.request, said)
+                    : said;
+                // Not even silently: the model can decide to say what it only had to know.
+                if (delegations && repeatsLiveModel(news, delegations.acknowledged)) return;
+                if (news.kind === "joined") {
+                  answer(callId, text, false);
+                  return;
+                }
+                floor.speak({
+                  say: () => {
+                    delivery = delivery.then(async () => {
+                      if (closed || !stillTrue()) return;
+                      const denied = await refusal();
+                      if (denied) return cleanup("Check the chat before continuing this call.");
+                      if (!closed && stillTrue()) answer(callId, text, true);
+                    });
+                  },
+                  unprompted: !repliesToCaller(news),
+                  stillTrue,
+                });
+              },
+              (callId, farewell) => {
+                const stillTrue = () => true;
+                if (farewell && !delegations?.saidGoodbye) {
+                  const say = () => answer(callId, farewell, true);
+                  floor.speak({ say, unprompted: false, stillTrue });
+                }
+                hangUpAfterWords(stillTrue);
+              },
+              controller.signal,
+            );
       let sendingWords = 0;
 
       /** Sends words to the bot after the lines already said, and follows the work on them. */
       const handOver = async (callId: string, words: string) => {
+        if (!setup || !runs) return;
         sendingWords += 1;
         device.send({ type: "phase", phase: "thinking" });
         try {
@@ -598,10 +613,10 @@ export class LiveVoiceBridge {
       const delegated = new LiveVoiceDelegations({
         record: persistTranscript,
         send: handOver,
-        underWay: () => sendingWords > 0 || runs.working,
+        underWay: () => sendingWords > 0 || !!runs?.working,
         answer,
         waiting: () => {
-          if (sendingWords > 0 || runs.unanswered) {
+          if (sendingWords > 0 || runs?.unanswered) {
             device.send({ type: "phase", phase: "thinking" });
           }
         },
@@ -715,24 +730,31 @@ export class LiveVoiceBridge {
                 text: text.trim().slice(-4096),
               });
           },
-          voiceId: setup.voiceId,
-          instructions: setup.instructions,
-          delegation: setup.delegation,
+          voiceId: setup?.voiceId,
+          instructions:
+            setup?.instructions ??
+            liveVoiceInstructions({ botName: "Rakazo", screen: true, standalone: true }),
+          initialHistory: setup?.chat || undefined,
+          delegation: setup?.delegation,
           tools: params.screen
-            ? [LIVE_SCREEN_TOOL, ...LIVE_VOICE_TOOLS.filter((tool) => tool.name === "end_call")]
+            ? [
+                liveScreenTool(!setup),
+                ...LIVE_VOICE_TOOLS.filter((tool) => tool.name === "end_call"),
+              ]
             : LIVE_VOICE_TOOLS,
           language: params.language,
           audioFormat: "pcm16_24k",
           signal: controller.signal,
         },
         open: (request, account) => this.deps.openRealtime(actor, request, account),
-        renewedContext: (said) => setup.callContext({ said, working: runs.working }),
+        renewedContext: (said) => setup?.callContext({ said, working: !!runs?.working }) ?? said,
         onEvent: onProviderEvent,
       });
       const opened = await model.open();
       if (closed) return;
-      if (model.delegates) delegations = delegated;
-      else if (setup.chat) model.session?.appendText?.(setup.chat, false);
+      if (setup && !params.screen && model.delegates) delegations = delegated;
+      else if (setup?.chat && !model.session?.historySeeded)
+        model.session?.appendText?.(setup.chat, false);
 
       if (opened.maxDurationSeconds && opened.maxDurationSeconds > 0) {
         durationTimer = setTimeout(() => {
@@ -770,6 +792,14 @@ export class LiveVoiceBridge {
             // Pin the matching row, never its decision. Recheck revocation without scanning history per frame.
             let approvalId: string | undefined;
             const authorize = async () => {
+              if (!setup)
+                return !!(await liveScreenApprovalId(
+                  this.deps.prisma,
+                  devices,
+                  actor,
+                  undefined,
+                  target,
+                ));
               const [thread, grant] = await Promise.all([
                 this.deps.resolveBotThread(actor, setup.bot.id),
                 liveScreenApprovalId(
@@ -789,7 +819,7 @@ export class LiveVoiceBridge {
             void runAsTenant(actor, async () => {
               if (!(await authorize())) {
                 // Dispatch by the exact approved identifier. Never transfer an alias's grant.
-                if (!target.alternateApp) throw new LiveScreenDenied();
+                if (!setup || !target.alternateApp) throw new LiveScreenDenied(!setup);
                 target.app = target.alternateApp;
                 if (!(await authorize())) throw new LiveScreenDenied();
               }
@@ -797,7 +827,10 @@ export class LiveVoiceBridge {
               const candidate = liveScreenSession({
                 devices,
                 actor,
-                botId: setup.bot.id,
+                botId: setup?.bot.id ?? newClientId(),
+                onApp: setup ? undefined : (name) => device.send({ type: "active_app", name }),
+                onDirect: !setup && session.interrupt ? () => session.interrupt?.() : undefined,
+                onResult: (text) => device.send({ type: "transcript", speaker: "bot", text }),
                 target,
                 signal: controller.signal,
                 authorize,
@@ -828,6 +861,10 @@ export class LiveVoiceBridge {
             screen.decide(parsed.id, parsed.allow);
             return;
           }
+          if (parsed.type === "recognizing" && !setup && typeof parsed.turn === "number") {
+            screen.prepare(parsed.turn);
+            return;
+          }
           if (
             parsed.type === "text" &&
             typeof parsed.text === "string" &&
@@ -840,11 +877,15 @@ export class LiveVoiceBridge {
             nextTyped = Math.max(now, nextTyped) + 250;
             hasUserSpoken = true;
             model?.session?.interrupt?.();
-            screen.begin(() => {
-              if (!model?.session?.appendText?.(parsed.text, true)) return;
-              persistTranscript("user", parsed.text);
-              device.send({ type: "text_accepted", text: parsed.text });
-            });
+            screen.begin(
+              (direct) => {
+                if (!direct && !model?.session?.appendText?.(parsed.text, true)) return;
+                persistTranscript("user", parsed.text);
+                device.send({ type: "text_accepted", text: parsed.text });
+              },
+              parsed.text,
+              parsed.turn,
+            );
             screen.transcript(parsed.text);
             return;
           }
@@ -853,7 +894,7 @@ export class LiveVoiceBridge {
         device.selectScreen();
         return;
       }
-      if (setup.opening) {
+      if (setup?.opening) {
         const { context, greeting } = setup.opening;
         // A model without `delegation.context` is told both in one go.
         const told = delegations ? greeting : [context, greeting].filter(Boolean).join("\n\n");

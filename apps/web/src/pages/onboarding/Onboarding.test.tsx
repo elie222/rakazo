@@ -20,6 +20,7 @@ vi.mock("../../components/billing/SubscriptionGate", () => ({ useBilling: () => 
 
 vi.mock("../../lib/query/rpc", () => {
   const rpc = {
+    analytics: { starterCreditRecovery: vi.fn(async () => ({ attempt: 2 })) },
     onboarding: { firstBot: vi.fn() },
     billing: {
       selectFunding: vi.fn(async () => ({ ok: true })),
@@ -208,7 +209,12 @@ it("connects a model once when Continue is clicked again while the first connect
     ),
   );
   await act(async () =>
-    account.resolve({ needsModel: true, needsSignupSurvey: false, billingEnabled: false }),
+    account.resolve({
+      needsModel: false,
+      starterCredits: true,
+      needsSignupSurvey: false,
+      billingEnabled: true,
+    }),
   );
   const button = (text: string) =>
     [...document.querySelectorAll("button")].find((each) => each.textContent === text)!;
@@ -221,6 +227,17 @@ it("connects a model once when Continue is clicked again while the first connect
   await act(async () => button("Continue").click());
   await act(async () => button("Continue").click());
   expect(rpc.models.connect).toHaveBeenCalledOnce();
+  expect(button("Try with Rakazo credits")).toBeUndefined();
+  await act(async () => connect.reject(new Error("Key refused")));
+  vi.mocked(rpc.onboarding.firstBot).mockReturnValueOnce(deferred<{ botId: string }>().promise);
+  await act(async () => button("Try with Rakazo credits").click());
+  expect(vi.mocked(rpc.analytics.starterCreditRecovery).mock.calls).toEqual([
+    [{ step: "shown", surface: "web" }],
+    [{ step: "clicked", attempt: 2 }],
+  ]);
+  expect(rpc.onboarding.firstBot).toHaveBeenCalledOnce();
+  expect(rpc.billing.selectFunding).not.toHaveBeenCalled();
+  expect(rpc.billing.purchaseCredits).not.toHaveBeenCalled();
 });
 
 it("offers a retry when the model list fails to load", async () => {

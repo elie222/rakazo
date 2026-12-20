@@ -5,11 +5,9 @@ import {
   HISTORY_SEARCH_KINDS,
   HISTORY_SEARCH_MAX_RESULTS,
 } from "@rakazo/contracts";
-import { z } from "zod";
 
-export const ReadMemoryArchiveInputSchema = z.object({
-  query: z.string().max(500).optional().describe("Optional keywords to filter archived entries."),
-});
+export const EMAIL_ADDRESS_SETUP =
+  "Before sending, agree on a permanent address with your owner and use claim_email_address. Once claimed, call send_email.";
 
 /** my_chats is offered only to runs historyMyChatsAllowed lets use it. */
 function searchHistoryTool(myChats: boolean): ConnectorTool {
@@ -108,7 +106,7 @@ export const memoryTools: ConnectorTool[] = [
   {
     name: "send_email",
     description:
-      "Send plain-text email from your own address to your owner's verified address or an operator-approved recipient. If external replies are enabled, you can also reply to the authenticated sender of an incoming email received in the last 30 days. Pass its id as inReplyTo to keep the thread; the subject defaults to Re: its subject. Every To and CC recipient, including failed attempts, counts against the account's rolling 24-hour allowance, initially ten deliveries shared by all its bots. Replies come back to your inbox. Write as yourself, never as your owner. Never put passwords or codes in an email.",
+      "Send email from your own address to your owner's verified address or an operator-approved recipient. If external replies are enabled, you can also reply to the authenticated sender of an incoming email received in the last 30 days. Pass its id as inReplyTo to keep the thread; the subject defaults to Re: its subject. Every To and CC recipient, including failed attempts, counts against the account's rolling 24-hour allowance, initially ten deliveries shared by all its bots. For other recipients, offer to use the owner's connected email app with their permission. Replies come back to your inbox. Write as yourself, never as your owner. Never put passwords or codes in an email.",
     inputSchema: {
       type: "object",
       properties: {
@@ -119,7 +117,11 @@ export const memoryTools: ConnectorTool[] = [
         },
         cc: { type: "array", items: { type: "string" } },
         subject: { type: "string" },
-        text: { type: "string", description: "The plain-text body." },
+        text: { type: "string", description: "The body." },
+        markdown: {
+          type: "boolean",
+          description: "Render Markdown in text. No images.",
+        },
         inReplyTo: { type: "string", description: "The id of an email in your inbox to answer." },
       },
       required: ["to", "text"],
@@ -211,12 +213,6 @@ export const memoryTools: ConnectorTool[] = [
       },
       required: ["messageId"],
     },
-  },
-  {
-    name: "read_memory_archive",
-    description:
-      "Read ended or archived memory entries (past arrangements, expired rules, old records) when the user asks about the past. Archived entries are no longer active; never treat them as current rules. Pass query to filter by keywords, or omit it to read the archive.",
-    inputSchema: z.toJSONSchema(ReadMemoryArchiveInputSchema, { io: "input" }),
   },
   // Semantic-memory tools: exposed by selectMemoryTools() only when a
   // Space memory provider is configured (`remember` stays), and

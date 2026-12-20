@@ -6,10 +6,15 @@ export async function mediaChargedMicros(
   prisma: Pick<PrismaClient, "mediaCharge">,
   organizationId: string,
   since: Date,
+  heldSources: string[] = [],
 ): Promise<number> {
   const charged = await runAsSystem("media charges across an organization", () =>
     prisma.mediaCharge.aggregate({
-      where: { organizationId, createdAt: { gte: since } },
+      where: {
+        organizationId,
+        createdAt: { gte: since },
+        ...(heldSources.length && { source: { notIn: heldSources } }),
+      },
       _sum: { amountMicros: true },
     }),
   );

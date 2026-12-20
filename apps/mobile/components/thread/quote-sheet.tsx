@@ -16,14 +16,17 @@ export function QuoteSheet({
   quotes,
   editing,
 }: {
-  message: MobileMessage;
   onCancel: () => void;
-  quotes: readonly ArmedQuote[];
-  editing?: ArmedQuote;
   onQuote: (excerpt: string, comment: string) => void;
-}) {
+} & (
+  | { message: MobileMessage; quotes: readonly ArmedQuote[]; editing?: ArmedQuote }
+  | { message?: never; quotes?: never; editing: Pick<ArmedQuote, "text" | "comment"> }
+)) {
   const tokens = useMobileTokens();
-  const segments = useMemo(() => quotableMessageSegments(message.role, message.blocks), [message]);
+  const segments = useMemo(
+    () => (message ? quotableMessageSegments(message.role, message.blocks) : []),
+    [message],
+  );
   const [selection, setSelection] = useState<{
     segment: number;
     start: number;
@@ -48,6 +51,7 @@ export function QuoteSheet({
           onQuote(picked, value);
           return;
         }
+        if (!message) return;
         const existing = quotes.find((q) => q.message.id === message.id && q.text === excerpt);
         setValue(existing?.comment ?? "");
         setPicked(excerpt);

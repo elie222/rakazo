@@ -12,6 +12,21 @@ export const HOST_SCREEN_MAX_ELEMENTS = 400;
 /** Long screenshot edge. Larger images cost model tokens without making text easier to read. */
 export const HOST_SCREEN_MAX_IMAGE_DIMENSION = 1_568;
 
+const place = z
+  .string()
+  .trim()
+  .min(1)
+  .max(120)
+  .regex(/^[\p{L}\p{M}\p{N} .,'’&-]+$/u);
+export const screenDestination = z.union([
+  z.string().trim().min(1).max(120),
+  z.strictObject({
+    kind: z.literal("googleMaps"),
+    route: z.strictObject({ origin: place, destination: place }).optional(),
+  }),
+]);
+export type ScreenDestination = z.infer<typeof screenDestination>;
+
 const app = z.string().trim().min(1).max(200);
 const element = z.number().int().min(0).max(100_000);
 const coordinate = z.number().finite().min(0).max(20_000);
@@ -50,7 +65,22 @@ const hostScreenAction = z.discriminatedUnion("kind", [
   }),
   z.object({ kind: z.literal("wait"), ms: z.number().int().min(0).max(5_000) }),
 ]);
-export type HostScreenAction = z.infer<typeof hostScreenAction>;
+// Live dictation is a separate wire action. Older desktops must reject it
+// rather than silently treating a conditional fill as an unconditional set.
+export const liveFill = z.strictObject({
+  kind: z.literal("fill"),
+  label: z.string().trim().min(1).max(160),
+  value: z
+    .string()
+    .min(1)
+    .max(500)
+    .regex(/^[^\p{Cc}\p{Cf}]+$/u),
+});
+export const hostWireActions = z
+  .array(z.union([hostScreenAction, liveFill]))
+  .min(1)
+  .max(HOST_SCREEN_MAX_ACTIONS);
+export type HostScreenAction = z.infer<typeof hostWireActions>[number];
 
 // Keep the wire format readable so desktops can reply to older servers with an error.
 export function screenTargetError(actions: readonly HostScreenAction[]): string | undefined {
@@ -112,6 +142,8 @@ export const hostScreenMethods = {
 export interface HostScreenObservation {
   bundleId?: string;
   canWatch?: boolean;
+  canPressKey?: boolean;
+  canFill?: boolean;
   guideWindow?: string;
   app: string;
   title?: string;
@@ -138,6 +170,13 @@ export type HostScreenScope = {
   live?: boolean;
   liveGrant?: string;
   pid?: number;
+  fill?: (
+    pid: number,
+    window: number,
+    label: string,
+    value: string,
+    signal: AbortSignal,
+  ) => Promise<boolean>;
   /** Re-read the granted process identity locally, including after an action. */
   application?: (
     pid: number,
@@ -151,6 +190,11 @@ export type HostScreenScope = {
  * front window. One implementation per platform driver; the server never sees which.
  */
 export interface HostScreen {
+  liveSession?(
+    grant: string,
+    signal: AbortSignal,
+    switchTo?: ScreenDestination,
+  ): Promise<{ app: string; name: string; handsFree?: boolean } | undefined>;
   hasLiveGrant?(grant: string, app: string): boolean;
   watch?(scope: HostScreenScope, app: string): AsyncIterable<string>;
   observe(

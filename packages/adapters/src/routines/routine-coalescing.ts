@@ -17,7 +17,7 @@ export function routineTimerScheduledFor(
   return Number.isFinite(scheduledFor.getTime()) ? scheduledFor : undefined;
 }
 
-const PAGE = 100;
+const BATCH_SIZE = 100;
 
 /**
  * Call while holding the routine row lock. Keep at most one unstarted catch-up
@@ -68,13 +68,13 @@ export async function findPendingRoutineTick(
     steeringMessages: { none: {} },
     task: { status: "queued" },
   };
-  // The prompt is encrypted under a fresh IV each time, so it is compared once read back, a page
-  // at a time until one keeps a match, so work under an older prompt never hides it.
+  // Encrypted prompts can only be compared after reading. Older prompts must not
+  // consume the transaction budget of one retained run and up to 99 cancellations.
   let retained: { id: string; taskId: string } | null = null;
   const cancelledEvents: { threadId: string; seq: number }[] = [];
   // Keyset paging: a cursor row claimed by dispatch between pages would make `skip` drop a run.
   let after: { createdAt: Date; id: string } | undefined;
-  while (!retained) {
+  while (true) {
     const page = await tx.run.findMany({
       where: after
         ? {
@@ -94,7 +94,7 @@ export async function findPendingRoutineTick(
         createdAt: true,
         task: { select: { prompt: true } },
       },
-      take: PAGE,
+      take: BATCH_SIZE,
     });
     const candidates = page.filter(({ task }) => task.prompt === config.prompt);
     const leases = candidates.length
@@ -144,8 +144,9 @@ export async function findPendingRoutineTick(
         payload: { reason: "routine_coalesced", supersededByRunId: retained.id },
       });
       cancelledEvents.push({ threadId: config.threadId, seq: event.seq });
+      if (cancelledEvents.length === BATCH_SIZE - 1) return { ...retained, cancelledEvents };
     }
-    if (page.length < PAGE) break;
+    if (page.length < BATCH_SIZE) break;
     after = page.at(-1)!;
   }
   return retained && { ...retained, ...(cancelledEvents.length ? { cancelledEvents } : {}) };

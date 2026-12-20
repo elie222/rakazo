@@ -87,6 +87,17 @@ export const ROUTINE_SCHEDULE_TIMES = [
   "9:00 PM",
 ] as const;
 
+/** The times of day a schedule offers: the standard ones, with its own in order among them. */
+export function routineScheduleTimes(current: string): string[] {
+  const times: string[] = [...ROUTINE_SCHEDULE_TIMES];
+  if (times.includes(current)) return times;
+  const minutes = (time: string) => {
+    const { hour, minute } = parseClock(time);
+    return hour * 60 + minute;
+  };
+  return [...times, current].sort((a, b) => minutes(a) - minutes(b));
+}
+
 export function routineScheduleUsesTime(frequency: CronFreq): boolean {
   return frequency !== "Every hour" && frequency !== "Interval" && frequency !== "Advanced";
 }
@@ -135,7 +146,7 @@ export function presetFromCron(cron: string): CronPreset {
     return { ...base, freq: "Advanced", cron: ONCE_ROUTINE_CRON };
   }
   const parts = trimmed.split(/\s+/);
-  if (parts.length < 5) {
+  if (parts.length !== 5) {
     return { ...base, freq: "Advanced", cron: trimmed };
   }
   const minute = parts[0] ?? "*";

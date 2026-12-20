@@ -12,7 +12,6 @@ import { ChatCartProvider } from "./chat-cart";
 import { ChatFindOverlay } from "./chat-find-overlay";
 import { SearchClosedHandoffs } from "./handoff-search";
 import { MessagePinsProvider } from "./message-pins";
-import "./chat-top-fade.css";
 
 /** The open chat's column beside the sidebar: its floating header, find bar, body and composer. */
 export function ChatColumn({
@@ -90,7 +89,7 @@ export function ChatColumn({
         <div
           aria-hidden="true"
           data-testid="chat-top-fade"
-          className="chat-top-fade pointer-events-none absolute inset-x-0 top-0 z-[5] print:hidden"
+          className="header-fade h-(--chat-top-clearance) pointer-events-none absolute inset-x-0 top-0 z-[5] print:hidden"
         />
         {findOpen ? (
           <div className="absolute end-3 top-14 z-20">

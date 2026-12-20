@@ -96,8 +96,8 @@ const render = (props: Partial<ComponentProps<typeof McpApprovalCard>> = {}) =>
 it("approves once on a double tap, holds both buttons, then shows it connected", async () => {
   await render();
   await act(async () => {
-    button("Approve")!.click();
-    button("Approve")!.click();
+    button("Connect")!.click();
+    button("Connect")!.click();
   });
   expect(rpc).toHaveBeenCalledExactlyOnceWith(
     "mcp/assignments/approve",
@@ -106,7 +106,7 @@ it("approves once on a double tap, holds both buttons, then shows it connected",
   );
   expect(button("Not now")!.disabled).toBe(true);
   await act(async () => answer.resolve({}));
-  expect(container.textContent).toContain("Connected.");
+  expect(container.textContent).toContain("Connected");
 });
 
 it("alerts a failed dismissal and offers both buttons again", async () => {
@@ -114,7 +114,7 @@ it("alerts a failed dismissal and offers both buttons again", async () => {
   await act(async () => button("Not now")!.click());
   await act(async () => answer.reject(new Error("Offline")));
   expect(alert).toHaveBeenCalledWith("Could not complete action", "Offline");
-  expect(button("Approve")!.disabled).toBe(false);
+  expect(button("Connect")!.disabled).toBe(false);
   expect(button("Not now")!.disabled).toBe(false);
 });
 
@@ -142,8 +142,8 @@ it("opens one sign-in for the tapped card and waits for assignment before showin
   rpc.mockResolvedValueOnce(signIn).mockResolvedValueOnce({ ok: true });
   await render({ block: oauthBlock });
   await act(async () => {
-    button("Authorize")!.click();
-    button("Authorize")!.click();
+    button("Connect")!.click();
+    button("Connect")!.click();
   });
   expect(rpc).toHaveBeenCalledExactlyOnceWith(
     "mcp/oauth/begin",
@@ -159,16 +159,16 @@ it("opens one sign-in for the tapped card and waits for assignment before showin
     "mcp/oauth/complete",
     "mcp/assignments/approve",
   ]);
-  expect(container.textContent).not.toContain("Connected.");
+  expect(container.textContent).not.toContain("Connected");
   await act(async () => answer.resolve({}));
-  expect(container.textContent).toContain("Connected.");
+  expect(container.textContent).toContain("Connected");
 });
 
 it("ignores a browser callback after the card was dismissed elsewhere", async () => {
   const browser = holdBrowser();
   rpc.mockResolvedValueOnce(signIn);
   await render({ block: oauthBlock });
-  await act(async () => button("Authorize")!.click());
+  await act(async () => button("Connect")!.click());
   await browser.opened;
   expect(openAuthSessionAsync).toHaveBeenCalledTimes(1);
   await render({ block: { ...oauthBlock, status: "dismissed" } });
@@ -181,8 +181,8 @@ it("keeps a cancelled sign-in retryable and lets the user dismiss without assign
   rpc.mockResolvedValueOnce(signIn);
   openAuthSessionAsync.mockResolvedValueOnce({ type: "cancel" });
   await render({ block: oauthBlock });
-  await act(async () => button("Authorize")!.click());
-  expect(button("Authorize")!.disabled).toBe(false);
+  await act(async () => button("Connect")!.click());
+  expect(button("Connect")!.disabled).toBe(false);
   expect(alert).not.toHaveBeenCalled();
   await act(async () => button("Not now")!.click());
   await act(async () => answer.resolve({}));
@@ -195,20 +195,20 @@ it("keeps a cancelled sign-in retryable and lets the user dismiss without assign
 
 it("does not start sign-in until the card can identify its thread", async () => {
   await render({ block: oauthBlock, threadId: undefined });
-  expect(button("Authorize")!.disabled).toBe(true);
-  await act(async () => button("Authorize")!.click());
+  expect(button("Connect")!.disabled).toBe(true);
+  await act(async () => button("Connect")!.click());
   expect(rpc).not.toHaveBeenCalled();
   await render({ block: oauthBlock });
-  expect(button("Authorize")!.disabled).toBe(false);
+  expect(button("Connect")!.disabled).toBe(false);
 });
 
 it("reports a failed sign-in without approving the card", async () => {
   rpc.mockRejectedValueOnce(new Error("Offline"));
   await render({ block: oauthBlock });
-  await act(async () => button("Authorize")!.click());
+  await act(async () => button("Connect")!.click());
   expect(alert).toHaveBeenCalledWith("Could not approve this server", "Offline");
   expect(rpc.mock.calls.map(([path]) => path)).toEqual(["mcp/oauth/begin"]);
-  expect(button("Authorize")!.disabled).toBe(false);
+  expect(button("Connect")!.disabled).toBe(false);
 });
 
 it.each(["already_connected", "authorization_not_requested"])(
@@ -216,12 +216,12 @@ it.each(["already_connected", "authorization_not_requested"])(
   async (status) => {
     rpc.mockResolvedValueOnce({ status }).mockResolvedValueOnce({});
     await render({ block: oauthBlock });
-    await act(async () => button("Authorize")!.click());
+    await act(async () => button("Connect")!.click());
     expect(openAuthSessionAsync).not.toHaveBeenCalled();
     expect(rpc.mock.calls.map(([path]) => path)).toEqual([
       "mcp/oauth/begin",
       "mcp/assignments/approve",
     ]);
-    expect(container.textContent).toContain("Connected.");
+    expect(container.textContent).toContain("Connected");
   },
 );

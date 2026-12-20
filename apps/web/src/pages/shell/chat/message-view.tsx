@@ -44,7 +44,6 @@ import {
   ToolSteps,
 } from "../../../components/messages/ToolActivityDisclosure";
 import { PageBlockCard } from "../../../components/pages/PageBlockCard";
-import { SkillDraftCard } from "../../../components/teach/SkillDraftCard";
 import {
   isToolOnlyNarration,
   renderableMessageBlocks,
@@ -88,6 +87,10 @@ const McpAppCard = lazyComponent(() =>
 
 const ToolQuestionCard = lazyComponent(() =>
   import("../../../components/messages/ToolQuestionCard").then((module) => module.ToolQuestionCard),
+);
+
+const SkillDraftCard = lazyComponent(() =>
+  import("../../../components/teach/SkillDraftCard").then((module) => module.SkillDraftCard),
 );
 
 const PhoneCallCard = lazyComponent(() =>
@@ -187,7 +190,7 @@ export const MessageView = memo(function MessageView({
   rpc: ReturnType<typeof createSpaceRpc>;
   showToolActivity: boolean;
   onReply: (message: ThreadMessage) => void;
-  onMarkUnread: (message: ThreadMessage) => void;
+  onMarkUnread?: (message: ThreadMessage) => void;
   markedUnread?: boolean;
   onReact: (message: ThreadMessage, reaction: MessageReaction) => Promise<void>;
 }) {
@@ -277,6 +280,7 @@ export const MessageView = memo(function MessageView({
         onReply={onReply}
         onMarkUnread={onMarkUnread}
         markedUnread={markedUnread}
+        pageTarget={isLive ? undefined : artifactTarget}
         skipImageTarget={meId && message.author?.id === meId ? artifactTarget : undefined}
         onReact={onReact}
         speech={
@@ -852,9 +856,15 @@ export const MessageView = memo(function MessageView({
                 {block.outgoingDraft ? (
                   <OutgoingDraftCard
                     block={block}
-                    message={message}
-                    target={artifactTarget}
-                    canAnswer={canAnswer}
+                    canAnswer={canAnswer && Boolean(message.runId)}
+                    onAnswer={(answer, client) =>
+                      client.threads.answer({
+                        ...artifactTarget,
+                        runId: message.runId!,
+                        messageId: message.id,
+                        answer,
+                      })
+                    }
                   />
                 ) : (
                   <AskCard
@@ -879,7 +889,15 @@ export const MessageView = memo(function MessageView({
           if (block.kind === "skill_draft") {
             return (
               <div key={`${i}:${block.skillId}`} className="flex justify-start">
-                <SkillDraftCard block={block} onRefresh={onRefresh} onAddRoutine={onAddRoutine} />
+                <ErrorBoundary fallback={<SectionLoadFailed />}>
+                  <Suspense fallback={null}>
+                    <SkillDraftCard
+                      block={block}
+                      onRefresh={onRefresh}
+                      onAddRoutine={onAddRoutine}
+                    />
+                  </Suspense>
+                </ErrorBoundary>
               </div>
             );
           }

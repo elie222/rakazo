@@ -96,6 +96,7 @@ export async function retireComputer(
     existing = await deps.prisma.computer.findUniqueOrThrow({ where: { id: computerId } });
     // Failed provider revoke keeps the lease for retry; do not wipe it and continue reset.
     if (!expired && existing.controlLeaseId && !hasActiveComputerControl(existing)) {
+      if (existing.state === "suspending") throw new ComputerBusyError();
       throw new Error("computer control revocation is still in progress");
     }
   }
@@ -362,6 +363,7 @@ export async function retireComputer(
         ...stoppedComputer({ machine: "gone", control: "release" }),
         // The replacement is a new machine; damage to the old one is no reason to hold it back.
         autoRecoveredAt: null,
+        restoreRetryAt: null,
         diskUsedBytes: null,
         diskFreeBytes: null,
         diskDismissedPercent: null,

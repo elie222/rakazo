@@ -721,6 +721,7 @@ describe("openai-compatible enabled models", () => {
     const pins = pinStores(options);
     const bot = botRow(options.botModelId ?? options.defaultModel);
     const prisma = {
+      run: { updateManyAndReturn: vi.fn(async () => []) },
       spacePolicy: { findUnique: async () => null },
       ...pins,
       $queryRaw: vi.fn(async (sql: TemplateStringsArray) =>

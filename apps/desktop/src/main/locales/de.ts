@@ -48,6 +48,7 @@ export const DE_MESSAGES: Record<string, string> = {
   "Checking for Updates…": "Nach Updates wird gesucht …",
   "Downloading Update…": "Update wird geladen …",
   "Restart to Update…": "Zum Aktualisieren neu starten …",
+  "Installing Update…": "Update wird installiert …",
   "Downloading Rakazo {version}…": "Rakazo {version} wird geladen …",
   "Rakazo {version} is ready to install.": "Rakazo {version} ist bereit zur Installation.",
   Restart: "Neu starten",
@@ -70,10 +71,28 @@ export const DE_MESSAGES: Record<string, string> = {
   "The update could not be completed. Try again later.":
     "Das Update konnte nicht abgeschlossen werden. Versuche es später erneut.",
   "Could not reach the update server.": "Der Update-Server ist nicht erreichbar.",
+  "your voice provider": "dein Sprachdienst",
+  "Allow {provider} to control apps when you start Live?":
+    "Darf {provider} Apps steuern, wenn du Live startest?",
+  "{provider} receives your commands as text and can read and control apps, including seeing images of their windows. Audio stays on this Mac unless you turn off local transcription. You can forget this approval in Live control settings.":
+    "{provider} erhält deine Befehle als Text und kann App-Inhalte lesen, Apps steuern und Bilder ihrer Fenster sehen. Deine Audiodaten bleiben auf diesem Mac, solange du die lokale Transkription nicht ausschaltest. Du kannst diese Erlaubnis in den Einstellungen für die Live-Steuerung widerrufen.",
+  "{provider} receives your audio and can read and control apps you ask Live to open, including seeing images of their windows. You can forget this approval in Live control settings.":
+    "{provider} erhält deine Audiodaten und kann die Apps steuern, die du von Live öffnen lässt, ihre Inhalte lesen und Bilder ihrer Fenster sehen. Du kannst diese Erlaubnis in den Einstellungen für die Live-Steuerung widerrufen.",
+  "Live starts with {app} and can switch apps. {provider} receives your audio, window text and images of app windows. This applies to future Live sessions on this device. You can forget this approval in Live control settings.":
+    "Live startet mit {app} und kann zwischen Apps wechseln. {provider} erhält deine Audiodaten, den Fenstertext und Bilder der App-Fenster. Das gilt auch für künftige Live-Sitzungen auf diesem Gerät. Du kannst diese Erlaubnis in den Einstellungen für die Live-Steuerung widerrufen.",
+  "Allow hands-free Live on this device": "Freihändige Live-Steuerung auf diesem Gerät erlauben",
+  "Hands-free Live can switch apps, click and fill empty fields without asking. Nearby voices or misleading screens could trigger actions.":
+    "Im Freihandmodus kann Live ohne Rückfrage zwischen Apps wechseln, klicken und leere Felder ausfüllen. Stimmen in der Nähe oder irreführende Bildschirminhalte können Aktionen auslösen.",
+  "Allow and start Live": "Erlauben und Live starten",
   "Let your voice provider read and control {app} while you talk?":
     "Darf dein Sprachdienst während des Gesprächs den Inhalt von {app} lesen und die App steuern?",
   "It will receive your audio and window text, and may see images of the whole app window.":
     "Der Dienst erhält deine Audiodaten und den Fenstertext und kann Bilder des gesamten App-Fensters sehen.",
+  "Allow your voice provider to read and control apps you switch to during this session, starting with {app}?":
+    "Darf dein Sprachanbieter in dieser Sitzung die Apps lesen und steuern, zu denen du wechselst, beginnend mit {app}?",
+  "Live control": "Live-Steuerung",
+  "Click the app you want to control by voice.":
+    "Klicke auf die App, die du per Sprache steuern möchtest.",
   "Start live control": "Live-Steuerung starten",
   "Allow local computer access?": "Zugriff auf den lokalen Computer erlauben?",
   "Allow bots to use this computer?": "Bots die Nutzung dieses Computers erlauben?",

@@ -72,9 +72,9 @@ it.each([
     await render(handoff ? undefined : false);
     await render(handoff ? false : undefined);
     expect(
-      Array.from(container.querySelectorAll("tbody td:not(:first-child)"), (cell) =>
-        cell.textContent?.trim(),
-      ).join("\t"),
+      Array.from(container.querySelectorAll("tbody td"), (cell) => cell.textContent?.trim()).join(
+        "\t",
+      ),
     ).toBe(expected);
     await act(async () =>
       container.querySelector<HTMLButtonElement>('button[aria-label="Copy rows"]')?.click(),

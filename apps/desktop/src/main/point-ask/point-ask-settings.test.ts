@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import {
   defaultPointPrefs,
   launchCommand,
+  liveApproval,
   parsePointPrefs,
   pointShortcut,
 } from "./point-ask-settings.js";
@@ -101,4 +102,38 @@ describe("launchCommand", () => {
       "'/opt/My Apps/it'\\''s/rakazo' --point-ask",
     );
   });
+});
+
+it("remembers Live only for the approved device profile, account, space and voice recipients", () => {
+  const prefs = defaultPointPrefs("darwin");
+  const origin = "https://example.org";
+  const owner = "member";
+  const recipient = { key: "voice", name: "Voice", allowed: false };
+  const first = { scope: "space", version: "1", recipients: [recipient] };
+  const { key, remembered } = liveApproval(prefs, origin, owner, first);
+  expect(remembered).toBe(false);
+  const saved = parsePointPrefs(
+    JSON.stringify({ ...prefs, liveConsent: key, handsFree: true }),
+    prefs,
+  );
+  expect(saved.handsFree).toBe(true);
+  expect(
+    parsePointPrefs(JSON.stringify({ ...prefs, handsFree: true }), prefs).handsFree,
+  ).toBeUndefined();
+  expect(
+    parsePointPrefs(JSON.stringify({ ...prefs, liveConsent: key }), prefs).handsFree,
+  ).toBeUndefined();
+  const approved = { ...first, recipients: [{ ...recipient, allowed: true }] };
+  expect(liveApproval(saved, origin, owner, approved).remembered).toBe(true);
+  expect(liveApproval(saved, origin, owner, first).remembered).toBe(false);
+  expect(liveApproval(saved, origin, "other", approved).remembered).toBe(false);
+  expect(liveApproval(saved, "https://other.example.org", owner, approved).remembered).toBe(false);
+  for (const change of [
+    { scope: "other" },
+    { version: "2" },
+    { recipients: [{ ...recipient, allowed: true, key: "other" }] },
+  ]) {
+    expect(liveApproval(saved, origin, owner, { ...approved, ...change }).remembered).toBe(false);
+  }
+  expect(liveApproval(prefs, origin, owner, approved).remembered).toBe(false);
 });

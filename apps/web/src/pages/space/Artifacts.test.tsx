@@ -12,6 +12,8 @@ import { beforeEach, expect, it, vi } from "vitest";
 const api = vi.hoisted(() => ({
   listSpace: vi.fn(),
   remove: vi.fn(),
+  removeMany: vi.fn(),
+  notify: vi.fn(),
   listVersions: vi.fn(),
   getById: vi.fn(),
   copy: vi.fn(),
@@ -52,6 +54,26 @@ vi.mock("@rakazo/ui-web", () => {
     AlertDialogHeader: Container,
     AlertDialogTitle: Container,
     BotAvatar: () => <span />,
+    Checkbox: ({
+      checked,
+      indeterminate: _indeterminate,
+      onCheckedChange,
+      ...props
+    }: Omit<ComponentProps<"input">, "onChange"> & {
+      indeterminate?: boolean;
+      onCheckedChange: (checked: boolean) => void;
+    }) => (
+      <input
+        type="checkbox"
+        checked={checked}
+        onChange={(event) => onCheckedChange(event.target.checked)}
+        {...props}
+      />
+    ),
+    cn: (...classes: unknown[]) => classes.filter(Boolean).join(" "),
+    Label: ({ children, htmlFor }: ComponentProps<"label">) => (
+      <label htmlFor={htmlFor}>{children}</label>
+    ),
     CopyTextFallback: () => null,
     Spinner: (props: ComponentProps<"svg">) => <svg role="status" {...props} />,
     Button: (props: ComponentProps<"button">) => <button {...props} />,
@@ -106,6 +128,7 @@ vi.mock("@rakazo/ui-web", () => {
     SelectItem: Container,
     SelectTrigger: Container,
     SelectValue: () => null,
+    toast: { error: api.notify },
     ToggleGroup: Container,
     ToggleGroupItem: Container,
     Tooltip: Container,
@@ -513,6 +536,97 @@ it("says why an artifact was not deleted and offers the confirmation again", asy
     expect(confirm()?.disabled).toBe(false);
     expect(page.container.textContent).toContain("notes.md");
     expect(api.listSpace).toHaveBeenCalledTimes(1);
+  } finally {
+    await page.cleanup();
+    vi.unstubAllGlobals();
+  }
+});
+
+it("deletes only the selected artifacts the filters show, with one confirmation", async () => {
+  vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+  api.listSpace.mockReset().mockResolvedValue({
+    items: [
+      artifact("chart-1.png", "artifact-1"),
+      artifact("chart-2.png", "artifact-2"),
+      artifact("notes.md", "artifact-3"),
+    ],
+    nextCursor: null,
+  });
+  api.removeMany.mockReset().mockResolvedValue({ readOnlyIds: ["artifact-1"] });
+  const page = await renderArtifacts();
+  const button = (label: string) =>
+    [...page.container.querySelectorAll("button")].find((node) =>
+      node.textContent?.startsWith(label),
+    );
+  try {
+    await act(async () =>
+      page.container.querySelector<HTMLButtonElement>('button[aria-label="Search"]')!.click(),
+    );
+    await act(async () => typeSearch(page.container, "chart"));
+    await act(async () => button("Select")!.click());
+    expect(
+      page.container.querySelector<HTMLButtonElement>('button[aria-label="Delete (0)"]')?.disabled,
+    ).toBe(true);
+    await act(async () => button("Select all shown")!.click());
+    expect(page.container.textContent).toContain("2 selected");
+    await act(async () => button("Deselect all")!.click());
+    expect(page.container.textContent).toContain("0 selected");
+    await act(async () => button("Select all shown")!.click());
+    await act(async () =>
+      page.container.querySelector<HTMLButtonElement>('button[aria-label="Delete (2)"]')!.click(),
+    );
+    const dialog = page.container.querySelector('[role="alertdialog"]');
+    expect(dialog?.textContent).toContain("Delete 2 artifacts?");
+    api.listSpace.mockRejectedValue(new Error("offline"));
+    await act(async () => dialog!.querySelector("button")!.click());
+    await vi.waitFor(() => expect(page.container.querySelector('[role="alertdialog"]')).toBeNull());
+    expect(page.container.textContent).toContain("chart-1.png");
+    expect(page.container.textContent).not.toContain("chart-2.png");
+    expect(api.notify).toHaveBeenCalledOnce();
+    expect(api.removeMany).toHaveBeenCalledTimes(1);
+    expect(api.removeMany).toHaveBeenCalledWith({ artifactIds: ["artifact-1", "artifact-2"] });
+  } finally {
+    await page.cleanup();
+    vi.unstubAllGlobals();
+  }
+});
+
+it("reads the list again when a bulk delete fails part way", async () => {
+  vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+  api.listSpace.mockReset().mockResolvedValue({
+    items: [artifact("chart-1.png", "artifact-1"), artifact("chart-2.png", "artifact-2")],
+    nextCursor: null,
+  });
+  api.removeMany.mockReset().mockRejectedValue({ code: "INTERNAL_SERVER_ERROR" });
+  const page = await renderArtifacts();
+  const button = (label: string) =>
+    [...page.container.querySelectorAll("button")].find((node) =>
+      node.textContent?.startsWith(label),
+    );
+  try {
+    await act(async () => button("Select")!.click());
+    await act(async () =>
+      page.container
+        .querySelector<HTMLInputElement>('input[aria-label="Select chart-1.png"]')!
+        .click(),
+    );
+    await act(async () =>
+      page.container.querySelector<HTMLButtonElement>('button[aria-label="Delete (1)"]')!.click(),
+    );
+    api.listSpace.mockResolvedValue({
+      items: [artifact("chart-2.png", "artifact-2")],
+      nextCursor: null,
+    });
+    await act(async () =>
+      page.container.querySelector('[role="alertdialog"]')!.querySelector("button")!.click(),
+    );
+    await vi.waitFor(() =>
+      expect(page.container.querySelector('[role="alertdialog"] [role="alert"]')?.textContent).toBe(
+        "Could not delete these artifacts.",
+      ),
+    );
+    await vi.waitFor(() => expect(page.container.textContent).not.toContain("chart-1.png"));
+    expect(api.listSpace).toHaveBeenCalledTimes(2);
   } finally {
     await page.cleanup();
     vi.unstubAllGlobals();

@@ -34,7 +34,7 @@ import {
   AlertDialogTitle,
 } from "@rakazo/ui-web";
 import { GlobeIcon, ImageIcon } from "./icons";
-import type { ChatMarkdownProps } from "./markdown";
+import type { ChatMarkdownProps, TrustedLinkSites } from "./markdown";
 import {
   closeUnterminatedFence,
   inlineMarkdownImageSrc,
@@ -199,14 +199,9 @@ function MarkdownPre({
   const streamingSource = useContext(StreamingSourceContext);
   const deferred = useContext(DeferredMarkdownContext);
   const diagram = mermaidFenceSource(node);
-  const prose = diagram === undefined && isProseFence(fenceLanguage(node));
-  const codeBlock = (
-    <CodeBlock
-      {...props}
-      copyable={!deferred && /\S/.test(codeText(codeElement(node)))}
-      prose={prose}
-    />
-  );
+  const code = codeText(codeElement(node));
+  const prose = isProseFence(fenceLanguage(node), code);
+  const codeBlock = <CodeBlock {...props} copyable={!deferred && /\S/.test(code)} prose={prose} />;
   if (diagram === undefined) return codeBlock;
   if (deferred === "browser") return deferredBoundary;
   // Parser offsets identify the fence inside quotes and lists too. Inspect the original source,
@@ -246,7 +241,7 @@ function pageOrigin() {
 function holdExternalLink(
   event: MouseEvent<HTMLAnchorElement>,
   request: (url: string) => void,
-  trustedSites: readonly string[],
+  trustedSites: TrustedLinkSites,
 ) {
   if (event.button !== 0 && event.button !== 1) return;
   const destination = event.currentTarget.href;

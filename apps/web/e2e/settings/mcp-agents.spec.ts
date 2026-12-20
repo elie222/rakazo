@@ -24,7 +24,7 @@ test("a server the user adds reaches every bot until they pick some", async ({
     .route("**/rpc/mcp/servers/list", (route) =>
       route.fulfill({ contentType: "application/json", body: JSON.stringify({ json: servers }) }),
     );
-  await page.context().route("**/rpc/mcp/servers/create", async (route) => {
+  await page.context().route("**/rpc/mcp/servers/create*", async (route) => {
     servers.push(server);
     await route.fulfill({
       contentType: "application/json",
@@ -54,7 +54,7 @@ test("a server the user adds reaches every bot until they pick some", async ({
   });
 
   await page.getByRole("button", { name: "Connect apps", exact: true }).click();
-  await openIntegrationsAdd(page, "Manage MCP servers");
+  await openIntegrationsAdd(page, "MCP server");
   await page.getByLabel("Server name").fill("Search Console");
   await page.getByLabel("Server URL").fill(server.endpoint!);
   await captureScreenshot(page, testInfo, "mcp-agents-add");

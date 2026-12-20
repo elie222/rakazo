@@ -529,7 +529,7 @@ it("finds and reveals a handoff table cell beyond the first ten rows", () => {
   expect(hit?.toString()).toBe("entry-11");
   const table = container.querySelector<HTMLTableElement>("[data-handoff-body] table")!;
   expect(table.querySelectorAll("tbody tr")).toHaveLength(11);
-  expect(table.tHead?.rows[0]?.cells[1]?.textContent).toBe("Name");
+  expect(table.tHead?.rows[0]?.cells[0]?.textContent).toBe("Name");
   expect(findTextRanges(container, "Name")).toHaveLength(1);
   const sort = table.querySelector<HTMLButtonElement>("th button")!;
   act(() => sort.click());

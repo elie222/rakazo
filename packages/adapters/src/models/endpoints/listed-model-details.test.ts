@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { listedModelDetails } from "./listed-model-details.js";
+import { listedModelDetails, listedModelPricing } from "./listed-model-details.js";
 
 describe("listedModelDetails", () => {
   it("reads capabilities and token limits from an Anthropic-style list", () => {
@@ -33,5 +33,25 @@ describe("listedModelDetails", () => {
         capabilities: { image_input: { supported: true } },
       }),
     ).toEqual({ contextWindow: 8_000, images: true });
+  });
+});
+
+describe("listedModelPricing", () => {
+  it.each(["", "  ", "1e308"])("ignores invalid completion prices (%j)", (completion) => {
+    expect(listedModelPricing({ pricing: { prompt: "0.000001", completion } })).toBeUndefined();
+  });
+
+  it("keeps an explicit zero completion price", () => {
+    expect(listedModelPricing({ pricing: { prompt: "0.000001", completion: "0" } })).toMatchObject({
+      input: 1,
+      output: 0,
+    });
+  });
+
+  it("ignores a tier whose unit conversion overflows", () => {
+    const input = { price: { USD: 1 }, units: 1e-305 };
+    const output = { price: { USD: 1 }, units: 1 };
+    const providers = { example: { pricing: [{ tokens: { input, output } }] } };
+    expect(listedModelPricing({ providers })).toBeUndefined();
   });
 });

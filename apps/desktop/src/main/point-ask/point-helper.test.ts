@@ -71,6 +71,21 @@ describe("native helper line protocol", () => {
     await expect(pending).resolves.toMatchObject({ name: "€" });
   });
 
+  it("stops an interrupted field write before another app can use the helper", async () => {
+    const { helper, started } = fakeHelper(() => null);
+    const controller = new AbortController();
+    const pending = helperBackend(helper, null).fill!(
+      42,
+      8,
+      "Supplier",
+      "Birch",
+      controller.signal,
+    );
+    controller.abort();
+    await expect(pending).rejects.toThrow();
+    expect(started[0]?.killed).toBe(true);
+  });
+
   it("keeps the helper when an aborted request answers late, and kills one that stays stuck", async () => {
     vi.useFakeTimers();
     const { helper, started } = fakeHelper((request) =>

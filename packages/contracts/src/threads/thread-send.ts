@@ -46,7 +46,14 @@ const structuredMentionTarget = z.discriminatedUnion("kind", [
   z.object({ kind: z.literal("connector"), id: Id }),
 ]);
 
-const sendFields = threadTarget.safeExtend({
+export const chatTarget = threadTarget
+  .safeExtend({ sideThreadId: Id.optional() })
+  .superRefine((input, ctx) => {
+    if (input.sideThreadId && !input.botId)
+      ctx.addIssue({ code: "custom", path: ["sideThreadId"] });
+  });
+
+const sendFields = chatTarget.safeExtend({
   imageHandling: z.enum(["confirm", "file"]).optional(),
   text: z.string().max(THREAD_MESSAGE_TEXT_MAX_LENGTH).optional(),
   artifactIds: z.array(Id).max(ATTACHMENT_COUNT_CEILING).optional(),
@@ -56,6 +63,8 @@ const sendFields = threadTarget.safeExtend({
     .max(64)
     .optional(),
   replyToMessageId: Id.optional(),
+  /** A direct reply to a working helper must never fall back to an ordinary send. */
+  helperReply: z.literal(true).optional(),
   replyQuote: z.string().trim().min(1).max(REPLY_QUOTE_MAX_LENGTH).optional(),
   /** Passages picked from messages in this chat, in order, each with an optional comment. */
   replyQuotes: z.array(ReplyQuoteInputSchema).min(1).max(MAX_REPLY_QUOTES).optional(),

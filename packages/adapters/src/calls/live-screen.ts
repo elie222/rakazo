@@ -30,13 +30,14 @@ import type { UserDeviceGateway } from "../computers/host/user-device-protocol.j
 import type {
   HostScreenActResult,
   HostScreenObservation,
+  ScreenDestination,
 } from "../computers/screens/host-screen.js";
 import {
   EXPIRED_LIVE_GRANT_MESSAGE,
   HOST_SCREEN_MAX_TREE_CHARS,
-  hostScreenMethods,
   LIVE_SCREEN_ACTION_MS,
   LIVE_SCREEN_READ_MS,
+  liveFill,
   PRIVATE_WINDOW_MESSAGE,
   SENSITIVE_WINDOW_MESSAGE,
   STALE_WINDOW_MESSAGE,
@@ -46,8 +47,21 @@ import {
   UserDeviceOfflineError,
 } from "../devices/transport/desktop-forwarding.js";
 import { lastDeviceValue, screenApprovalId } from "../runs/tools/run-tools-user-computer.js";
+import {
+  canNavigate,
+  controlRows,
+  inspectControls,
+  liveDestination,
+  mentionsName,
+  observe,
+  requestedControl,
+  requestedFill,
+  screenCommand,
+  spokenLabel,
+} from "./live-screen-controls.js";
 import { SCREEN_REPLIES } from "./live-voice.prompt.js";
 
+const MAX_TURN_CALLS = 24;
 const WINDOW_TIMEOUT_MESSAGE = "Live window request timed out.";
 
 // The desktop transport serializes errors. Only restore known user-facing refusals.
@@ -78,29 +92,14 @@ function failureReason(error: unknown) {
 }
 
 export class LiveScreenDenied extends ClientError {
-  constructor() {
-    super("FORBIDDEN", "Allow this app in a bot chat before using live control.");
+  constructor(standalone = false) {
+    super(
+      "FORBIDDEN",
+      standalone
+        ? "Live control is unavailable on this computer."
+        : "Allow this app in a bot chat before using live control.",
+    );
   }
-}
-
-function controlRows(tree: string) {
-  return tree.split("\n").flatMap((line) => {
-    const row = line.match(/^\s*- \[(\d+)\] (\S+)(.*)$/);
-    if (!row) return [];
-    const [, number, role, rest] = row;
-    const quoted = rest?.trimStart();
-    let label: string | undefined;
-    if (quoted?.startsWith('"')) {
-      const literal = quoted.match(/^"(?:[^"\\]|\\.)*"(?=\s|$)/)?.[0];
-      if (!literal) return [];
-      try {
-        label = JSON.parse(literal) as string;
-      } catch {
-        return [];
-      }
-    }
-    return [{ element: Number(number), role: role!.replace(/^AX/, ""), label }];
-  });
 }
 
 const liveView = z.object({
@@ -108,51 +107,40 @@ const liveView = z.object({
   snapshot: z.string().min(1).max(512),
   treeComplete: z.boolean().optional(),
   canWatch: z.boolean().optional(),
+  canPressKey: z.boolean().optional(),
+  canFill: z.boolean().optional(),
   guideWindow: z.string().max(4096).optional(),
 });
-
-const element = z.number().int().min(0).max(100_000);
-const observe = z.strictObject({
-  kind: z.literal("observe"),
-  query: hostScreenMethods.screenObserve.query,
-});
-const command = z.discriminatedUnion("kind", [
-  observe,
-  z.strictObject({ kind: z.literal("click"), element, label: z.string().max(160).optional() }),
-  z.strictObject({ kind: z.literal("set"), element, value: z.string().max(4_000) }),
-  z.strictObject({
-    kind: z.literal("scroll"),
-    element,
-    direction: z.enum(["up", "down", "left", "right"]),
-  }),
-]);
 
 export async function liveScreenApprovalId(
   prisma: PrismaClient,
   devices: UserDeviceGateway,
   actor: Actor,
-  botId: string,
+  botId: string | undefined,
   target: LiveScreenTarget,
   approvalId?: string,
 ) {
   const { app, deviceId } = target;
-  if (!app || app.length > 200 || !deviceId || deviceId.length > 64) return;
+  if ((!app && botId !== undefined) || app.length > 200 || !deviceId || deviceId.length > 64)
+    return;
   const [bot, device, pairedSince, rules] = await Promise.all([
-    prisma.bot.findFirst({
-      where: {
-        id: botId,
-        userId: actor.userId,
-        spaceId: actor.spaceId,
-        conversationMode: "private",
-      },
-      select: { id: true },
-    }),
+    botId === undefined
+      ? undefined
+      : prisma.bot.findFirst({
+          where: {
+            id: botId,
+            userId: actor.userId,
+            spaceId: actor.spaceId,
+            conversationMode: "private",
+          },
+          select: { id: true },
+        }),
     devices.connected(actor.userId, deviceId),
     devices.pairedSince(actor.userId, deviceId),
     listApprovalRules(prisma, actor),
   ]);
   if (
-    !bot ||
+    (botId !== undefined && !bot) ||
     !device ||
     device.deviceId !== deviceId ||
     !hasScreenControl(device.platform) ||
@@ -164,6 +152,8 @@ export async function liveScreenApprovalId(
     rules: rules as ActionApprovalRule[],
   });
   if (resolved.decision === "deny") return;
+  // Standalone permission comes from the live desktop session, checked before opening audio.
+  if (botId === undefined) return target.liveGrant;
   if (device.platform === "darwin")
     return screenApprovalId(
       prisma,
@@ -176,7 +166,7 @@ export async function liveScreenApprovalId(
   return screenApprovalId(prisma, actor, pairedSince, app.toLowerCase(), { deviceId, approvalId });
 }
 
-/** One app, one caller turn, and one consumable view. Speech invalidates the previous turn. */
+/** Each turn has one consumable view. Speech and app changes invalidate old targets. */
 export function liveScreenSession(input: {
   devices: UserDeviceGateway;
   actor: Actor;
@@ -187,6 +177,9 @@ export function liveScreenSession(input: {
   image?: (jpeg: string) => void;
   context: (text: string) => void;
   highlight: (label: string, window?: string) => void;
+  onApp?: (name: string) => void;
+  onDirect?: () => void;
+  onResult?: (message: string) => void;
   approval: (request?: ScreenApproval) => void;
   refused: (error: ClientError) => void;
 }) {
@@ -194,40 +187,72 @@ export function liveScreenSession(input: {
     devices,
     actor,
     botId,
-    target: { app, deviceId },
+    target: { deviceId },
   } = input;
+  let app = input.target.app;
+  let selection = input.target.selection;
   let current: AbortController | undefined;
   let view: z.infer<typeof liveView> | undefined;
   let revision = 0;
   let busy = false;
   let pending: Promise<string | undefined> | undefined;
-  let decision: { id: string; finish: (allow: boolean) => void } | undefined;
+  let reading: AbortController | undefined;
+  let draft:
+    | {
+        turn: number;
+        app: string;
+        controller: AbortController;
+        result: Promise<HostScreenObservation | undefined>;
+      }
+    | undefined;
+  let decision:
+    | { id: string; finish: (allow: boolean) => void; matches?: () => boolean }
+    | undefined;
   let refreshed = false;
   let requestText = "";
   let watching: AbortController | undefined;
 
-  function confirm(control: string, value: string | undefined, turn: AbortSignal) {
+  let handsFree = false;
+  let direct = false;
+  let finalText = "";
+
+  function confirm(
+    control: string,
+    value: string | undefined,
+    turn: AbortSignal,
+    matches?: () => boolean,
+    switchApp?: boolean,
+  ) {
     const id = newClientId();
     const signal = deadlineSignal(30_000, turn);
     return new Promise<boolean>((resolve) => {
       const cancel = () => finish(false);
       function finish(allow: boolean) {
         signal.removeEventListener("abort", cancel);
+        if (!allow && !turn.aborted) remainingCalls = -1;
         decision = undefined;
         input.approval();
         resolve(allow);
       }
-      decision = { id, finish };
+      decision = { id, finish, matches };
       signal.addEventListener("abort", cancel, { once: true });
-      input.approval({ id, control, value });
+      input.approval({ id, control, value, ...(switchApp ? { switchApp } : {}) });
     });
   }
   let started = 0;
   let acted = false;
+  let switched = false;
+  let lastDestination = "";
+  let remainingCalls = MAX_TURN_CALLS;
   let partial = "";
   let previewed = false;
 
-  type Operation = z.infer<typeof command> | "refresh" | { kind: "highlight"; label: string };
+  type Operation =
+    | { kind: "inspect"; raw: Record<string, unknown>; request?: string }
+    | z.infer<typeof liveFill>
+    | z.infer<typeof screenCommand>
+    | "refresh"
+    | { kind: "highlight"; label: string };
 
   // A partial transcript may change. Only point at a uniquely named control, never act.
   function preview(delta: string) {
@@ -274,8 +299,20 @@ export function liveScreenSession(input: {
   function describe(raw: HostScreenObservation, signal: AbortSignal, query?: string) {
     const observation = liveView.parse(raw);
     if (query) observation.treeComplete = false;
+    // Rich text editors often have no accessible name. Give a lone editor a
+    // stable description for the replacement preview, never its contents.
+    if (input.onApp && observation.treeComplete) {
+      const editor = /^( *- \[\d+\] AXTextArea)(?= |$)/gm;
+      if (observation.tree.match(editor)?.length === 1) {
+        const named = observation.tree.replace(
+          /^( *- \[\d+\] AXTextArea)(?= *(?:=|\[|$))/m,
+          '$1 "Text area"',
+        );
+        if (named.length <= HOST_SCREEN_MAX_TREE_CHARS) observation.tree = named;
+      }
+    }
     const { tree } = observation;
-    const { selection } = input.target;
+
     // Windows JSON-quotes names and values. Scan escaped separators even in a truncated row.
     const readable = tree.replace(/\\[nrtf]/g, " ").replaceAll('\\"', '"');
     if (
@@ -286,8 +323,10 @@ export function liveScreenSession(input: {
       throw new ClientError("FORBIDDEN", SENSITIVE_WINDOW_MESSAGE);
     }
     view = observation;
-    const remaining = Math.floor(10_000 - (performance.now() - started));
-    if (observation.canWatch && observation.snapshot && input.image && remaining > 0) {
+    // Keep a short changed-frame stream warm after each action. Idle sessions
+    // stop capturing; a new turn cancels the old stream before observing.
+    const remaining = 10_000;
+    if (!direct && observation.canWatch && observation.snapshot && input.image) {
       watching = new AbortController();
       const frames = deadlineSignal(remaining, AbortSignal.any([signal, watching.signal]));
       void watch(observation.snapshot, frames, input.image).catch((error: unknown) => {
@@ -317,7 +356,7 @@ export function liveScreenSession(input: {
       )
         return;
       if (!(await input.authorize())) {
-        if (!signal.aborted) input.refused(new LiveScreenDenied());
+        if (!signal.aborted) input.refused(new LiveScreenDenied(!!input.onApp));
         return;
       }
       if (!signal.aborted) image(frame);
@@ -326,20 +365,23 @@ export function liveScreenSession(input: {
 
   async function requireAccess(signal: AbortSignal) {
     signal.throwIfAborted();
-    if (!(await input.authorize())) throw new LiveScreenDenied();
+    if (!(await input.authorize())) throw new LiveScreenDenied(!!input.onApp);
     signal.throwIfAborted();
   }
 
   async function requestWindow<T>(request: HostComputerRequest, signal: AbortSignal) {
     // An action includes a follow-up read. Never replay it if the desktop fails to respond.
     // A search can need both a locator and a compact snapshot, plus the device round trip.
-    const search = request.method === "screenObserve" && request.query;
+    // Reopened desktop windows may need time to publish the first accessibility tree.
+    const extendedRead = request.method === "screenObserve" && (request.query || input.onApp);
     const deadline = requestDeadline(
-      search
-        ? 2 * LIVE_SCREEN_READ_MS + 1000
-        : request.method === "screenAct"
-          ? LIVE_SCREEN_ACTION_MS
-          : LIVE_SCREEN_READ_MS,
+      request.method === "screenSession" && request.switchTo
+        ? 9_500 // Allow the native eight-second launch deadline plus transport.
+        : extendedRead
+          ? 2 * LIVE_SCREEN_READ_MS + 1000
+          : request.method === "screenAct"
+            ? LIVE_SCREEN_ACTION_MS
+            : LIVE_SCREEN_READ_MS,
       WINDOW_TIMEOUT_MESSAGE,
       signal,
     );
@@ -355,7 +397,52 @@ export function liveScreenSession(input: {
     }
   }
 
-  async function execute(action: Operation, signal: AbortSignal) {
+  async function readWindow(signal: AbortSignal, query?: string) {
+    const targetApp = app;
+    const readStarted = performance.now();
+    const observation = await requestWindow<HostScreenObservation>(
+      {
+        botId,
+        app: targetApp,
+        liveGrant: input.target.liveGrant,
+        method: "screenObserve",
+        ...(query ? { query } : {}),
+      },
+      signal,
+    );
+    getLogger().info("live_screen.read", {
+      elapsedMs: Math.round(performance.now() - readStarted),
+      chars: observation.tree.length,
+      complete: observation.treeComplete === true,
+      filtered: !!query,
+    });
+    return observation;
+  }
+
+  // While the Mac finalizes speech, prepare one read. Never publish a draft to
+  // the model, start a frame stream or perform an action before a real request.
+  function prepare(turn: number) {
+    if (!app || !input.onApp || input.signal.aborted || draft || busy || pending) return;
+    const controller = new AbortController();
+    const signal = deadlineSignal(1500, AbortSignal.any([input.signal, controller.signal]));
+    const result = bestEffort(
+      "live-screen.prepare",
+      runAsTenant(actor, async () => {
+        await requireAccess(signal);
+        return readWindow(signal);
+      }),
+    );
+    draft = { turn, app, controller, result };
+    signal.addEventListener(
+      "abort",
+      () => {
+        if (draft?.controller === controller) draft = undefined;
+      },
+      { once: true },
+    );
+  }
+
+  async function execute(action: Operation, signal: AbortSignal, turn?: number) {
     if (action === "refresh" || action.kind === "highlight") {
       const cached = view;
       await requireAccess(signal);
@@ -366,55 +453,92 @@ export function liveScreenSession(input: {
       }
       return JSON.stringify({ error: SCREEN_REPLIES.outdated, ...modelView(cached) });
     }
+    if (action.kind === "inspect") {
+      return inspectControls(
+        action.raw,
+        signal,
+        () => view,
+        action.request,
+        (control) => confirm(control, undefined, signal),
+        (element) =>
+          performAction({ kind: "click", element }, signal).catch((error: unknown) => {
+            if (signal.aborted || refusal(error)) throw error;
+            getLogger().warn("live_screen.request_failed", {
+              action: "inspect",
+              reason: failureReason(error),
+            });
+            return undefined;
+          }),
+      );
+    }
+    if (action.kind !== "observe") {
+      const result = await performAction(action, signal);
+      return result ? JSON.stringify(result) : SCREEN_REPLIES.unavailable;
+    }
+    watching?.abort();
+    view = undefined;
+    await requireAccess(signal);
+    if (!app) return SCREEN_REPLIES.unavailable;
+    const prepared = draft?.turn === turn ? draft : undefined;
+    if (prepared) draft = undefined;
+    const reusable = prepared && !action.query && prepared.app === app;
+    if (prepared && !reusable) prepared.controller.abort();
+    const cached = reusable ? await withAbort(prepared.result, signal) : undefined;
+    signal.throwIfAborted();
+    const observation = cached ?? (await readWindow(signal, action.query));
+    if (!observation.snapshot) return SCREEN_REPLIES.unavailable;
+    await requireAccess(signal);
+    return JSON.stringify(describe(observation, signal, action.query));
+  }
+
+  async function performAction(
+    action:
+      | Exclude<z.infer<typeof screenCommand>, { kind: "observe" }>
+      | { kind: "key"; key: string }
+      | z.infer<typeof liveFill>,
+    signal: AbortSignal,
+  ) {
     const snapshot = view?.snapshot;
+    if (!snapshot) return;
     watching?.abort();
     view = undefined;
     await requireAccess(signal);
     const request = { botId, app, liveGrant: input.target.liveGrant };
-    if (action.kind === "observe") {
-      const observation = await requestWindow<HostScreenObservation>(
-        { ...request, method: "screenObserve", ...(action.query ? { query: action.query } : {}) },
-        signal,
-      );
-      if (!observation.snapshot) return SCREEN_REPLIES.unavailable;
-      await requireAccess(signal);
-      return JSON.stringify(describe(observation, signal, action.query));
-    } else if (snapshot) {
-      const first = !acted;
-      if (first) {
-        acted = true;
-        getLogger().info("live_screen.first_dispatch", {
-          elapsedMs: Math.round(performance.now() - started),
-        });
-      }
-      const result = await requestWindow<HostScreenActResult>(
-        { ...request, method: "screenAct", snapshot, actions: [action] },
-        signal,
-      );
-      if (first && result.completed > 0)
-        getLogger().info("live_screen.first_result", {
-          elapsedMs: Math.round(performance.now() - started),
-        });
-      const denied = refusal(result.error);
-      if (denied) throw denied;
-      if (result.error)
-        getLogger().warn("live_screen.action_error", {
-          action: action.kind,
-          reason: failureReason(result.error),
-          completed: result.completed,
-        });
-      if (result.observation?.snapshot) await requireAccess(signal);
-      return JSON.stringify({
-        completed: result.completed,
-        error: result.error ? SCREEN_REPLIES.unavailable : undefined,
-        view: result.observation?.snapshot ? describe(result.observation, signal) : undefined,
+    const first = !acted;
+    if (first) {
+      acted = true;
+      getLogger().info("live_screen.first_dispatch", {
+        elapsedMs: Math.round(performance.now() - started),
       });
     }
-    return SCREEN_REPLIES.unavailable;
+    const dispatched = performance.now();
+    const result = await requestWindow<HostScreenActResult>(
+      { ...request, method: "screenAct", snapshot, actions: [action] },
+      signal,
+    );
+    if (first && result.completed > 0)
+      getLogger().info("live_screen.first_result", {
+        actionMs: Math.round(performance.now() - dispatched),
+        elapsedMs: Math.round(performance.now() - started),
+      });
+    const denied = refusal(result.error);
+    if (denied) throw denied;
+    if (result.error)
+      getLogger().warn("live_screen.action_error", {
+        action: action.kind,
+        reason: failureReason(result.error),
+        completed: result.completed,
+      });
+    if (result.observation?.snapshot) await requireAccess(signal);
+    return {
+      completed: result.completed,
+      error: result.error ? SCREEN_REPLIES.unavailable : undefined,
+      view: result.observation?.snapshot ? describe(result.observation, signal) : undefined,
+    };
   }
 
-  function run(action: Operation, signal: AbortSignal) {
-    return runAsTenant(actor, () => execute(action, signal)).catch((error: unknown) => {
+  function run(action: Operation, signal: AbortSignal, turn?: number) {
+    return runAsTenant(actor, () => execute(action, signal, turn)).catch((error: unknown) => {
       if (signal.aborted) return;
       const denied = refusal(error);
       if (denied?.message === STALE_WINDOW_MESSAGE) return SCREEN_REPLIES.changed;
@@ -430,7 +554,39 @@ export function liveScreenSession(input: {
     });
   }
 
+  const activeApp = z.object({
+    handsFree: z.boolean().optional(),
+    app: z.string().min(1).max(200),
+    name: z.string().min(1).max(256),
+  });
+  const waiting = z.object({
+    handsFree: z.boolean().optional(),
+    app: z.literal(""),
+    name: z.literal(""),
+  });
+  async function desktopApp(signal: AbortSignal, switchTo?: ScreenDestination) {
+    const result = await requestWindow<unknown>(
+      { botId, method: "screenSession", liveGrant: input.target.liveGrant, switchTo },
+      signal,
+    );
+    const next = (!switchTo && !app ? waiting : activeApp).safeParse(result).data;
+    if (switchTo)
+      getLogger().info("live_screen.switch", {
+        direct,
+        ok: !!next,
+        elapsedMs: Math.round(performance.now() - started),
+      });
+    return next;
+  }
+
   async function checkGrant() {
+    if (input.onApp) {
+      const active = await desktopApp(input.signal);
+      if (!active || active.app !== app)
+        throw new ClientError("FORBIDDEN", EXPIRED_LIVE_GRANT_MESSAGE);
+      handsFree = active.handsFree === true;
+      return;
+    }
     const valid = await requestWindow<boolean>(
       { botId, app, method: "screenCheck", liveGrant: input.target.liveGrant },
       input.signal,
@@ -515,57 +671,234 @@ export function liveScreenSession(input: {
     };
   }
 
+  function tryDirect() {
+    if (
+      !input.onApp ||
+      !input.onDirect ||
+      !current ||
+      remainingCalls < 0 ||
+      !finalText ||
+      pending ||
+      (busy && !decision) ||
+      direct ||
+      acted ||
+      switched
+    )
+      return false;
+    const signal = AbortSignal.any([current.signal, input.signal]);
+    if (signal.aborted) return false;
+    const destination = liveDestination(finalText);
+    const rows = view?.treeComplete && view.snapshot ? controlRows(view.tree) : [];
+    const button = requestedControl(requestText, rows);
+    const fill = view?.canFill ? requestedFill(finalText, rows) : undefined;
+    // Only a literal caller command can send a single app key. Never expose
+    // keystrokes to the model or to drivers that type into the global focus.
+    const key =
+      view?.snapshot && view.canPressKey
+        ? /^press (?:the )?([a-z]|escape)(?: key)?$/.exec(requestText)?.[1]
+        : undefined;
+    if (
+      !destination &&
+      !fill &&
+      !key &&
+      (!button ||
+        rows.some(
+          (row) =>
+            row !== button && spokenLabel(row.label ?? "") === spokenLabel(button.label ?? ""),
+        ))
+    )
+      return false;
+    // A model guess can be waiting for approval when the full command arrives.
+    // Retire it before starting the caller's exact action.
+    direct = true;
+    decision?.finish(false);
+    input.onDirect();
+    const onApp = input.onApp;
+    const executeDirect = async () => {
+      if (destination) {
+        await runAsTenant(actor, () => requireAccess(signal));
+        watching?.abort();
+        view = undefined;
+        const next = await desktopApp(signal, destination);
+        if (!next || signal.aborted) return false;
+        app = next.app;
+        selection = undefined;
+        onApp(next.name);
+        return true;
+      }
+      const action =
+        fill ??
+        (key
+          ? { kind: "key" as const, key }
+          : button && { kind: "click" as const, element: button.element });
+      if (!action) return false;
+      const result = await runAsTenant(actor, () => performAction(action, signal));
+      return result?.completed === 1 && !result.error;
+    };
+    void executeDirect()
+      .catch((error: unknown) => {
+        const denied = refusal(error);
+        if (denied && !signal.aborted) input.refused(denied);
+        return false;
+      })
+      .then((ok) => {
+        if (signal.aborted) return;
+        getLogger().info("live_screen.direct_result", {
+          action: destination ? "open" : fill ? "fill" : key ? "key" : "click",
+          ok,
+          elapsedMs: Math.round(performance.now() - started),
+        });
+        if (!ok)
+          input.onResult?.(
+            destination
+              ? SCREEN_REPLIES.switchFailed
+              : fill
+                ? "Couldn’t confirm the edit. Check that the field is visible and empty."
+                : SCREEN_REPLIES.unavailable,
+          );
+      });
+    return true;
+  }
+
   return {
     openAudio,
+    prepare,
     preview,
     decide(id: string, allow: boolean) {
       if (decision?.id === id) decision.finish(allow);
     },
     transcript(text: string) {
+      finalText = text;
       requestText = text
         .trim()
         .replace(/[.!?]+$/, "")
         .toLowerCase();
+      // A spoken app command never needs to wait for the previous app's tree.
+      if (pending && reading && input.onApp && input.onDirect && liveDestination(text)) {
+        reading.abort();
+        pending = undefined;
+      }
+      // A tool call can arrive before the final transcript of the same utterance.
+      if (decision?.matches?.()) decision.finish(true);
+      else tryDirect();
     },
-    begin(afterView?: () => void) {
+    begin(afterView?: (direct: boolean) => void, typed?: string, turn?: number) {
+      direct = false;
+      finalText = "";
       current?.abort();
       current = new AbortController();
       const signal = AbortSignal.any([current.signal, input.signal]);
       view = undefined;
       busy = false;
       acted = false;
+      switched = false;
+      lastDestination = "";
+      remainingCalls = MAX_TURN_CALLS;
       refreshed = false;
       requestText = "";
       partial = "";
       previewed = false;
       started = performance.now();
-      pending = run({ kind: "observe" }, signal);
+      const skip = !app || (typed && input.onApp && input.onDirect && liveDestination(typed));
+      if (skip || !typed || draft?.turn !== turn) draft?.controller.abort();
+      reading = !skip && !typed ? new AbortController() : undefined;
+      const readSignal = reading ? AbortSignal.any([signal, reading.signal]) : signal;
+      pending = skip ? Promise.resolve("") : run({ kind: "observe" }, readSignal, turn);
       void pending.then((text) => {
-        if (signal.aborted) return;
+        if (readSignal.aborted) return;
+        reading = undefined;
         pending = undefined;
+        if (tryDirect()) {
+          afterView?.(true);
+          return;
+        }
         if (text === undefined) return;
         if (view && !busy) {
           input.context(text);
           preview("");
         } else if (!view)
-          input.context(JSON.stringify({ revision, app, error: SCREEN_REPLIES.unavailable }));
-        afterView?.();
+          input.context(
+            JSON.stringify({
+              revision,
+              app,
+              error: app ? SCREEN_REPLIES.unavailable : SCREEN_REPLIES.noApp,
+            }),
+          );
+        afterView?.(false);
       });
     },
     async tool(args: Record<string, unknown>, currentResponse = false, cancellation?: AbortSignal) {
       const turn = current;
-      if (!turn || input.signal.aborted || cancellation?.aborted || busy) return;
+      if (direct || !turn || input.signal.aborted || cancellation?.aborted || busy) return;
       const signal = AbortSignal.any([
         turn.signal,
         input.signal,
         ...(cancellation ? [cancellation] : []),
       ]);
-      const { revision: requested, ...raw } = args;
+      if (input.onApp && remainingCalls-- <= 0)
+        return remainingCalls === -1 ? SCREEN_REPLIES.limit : undefined;
+      const { revision: requested, intent, ...raw } = args;
+      // The desktop grants automation. A model can only narrow that permission.
+      const automatic = handsFree && currentResponse && !!finalText.trim();
+      const navigate = automatic && intent === "navigate";
       if (pending) {
         if (!currentResponse) return;
         const result = await pending;
         return signal.aborted ? undefined : result;
       }
+      if (
+        input.onApp &&
+        raw.kind === "switch" &&
+        currentResponse &&
+        requested === revision &&
+        typeof raw.app === "string" &&
+        raw.app.trim() &&
+        raw.app.length <= 120 &&
+        !/[\p{Cc}\p{Cf}]/u.test(raw.app)
+      ) {
+        const name = raw.app.trim();
+        if (lastDestination === name.toLowerCase()) return;
+        const matches = () =>
+          !switched &&
+          (requestText === `switch to ${name.toLowerCase()}` ||
+            requestText === `open ${name.toLowerCase()}` ||
+            requestText === `go to ${name.toLowerCase()}`);
+        busy = true;
+        try {
+          // Re-selecting the current grant needs only a fresh observation.
+          if (name.toLowerCase() === app.toLowerCase()) {
+            switched = true;
+            lastDestination = name.toLowerCase();
+            return await run({ kind: "observe" }, signal);
+          }
+          if (
+            !(navigate && mentionsName(requestText, name)) &&
+            !matches() &&
+            !(await confirm(name, undefined, signal, matches, true))
+          )
+            return signal.aborted ? undefined : SCREEN_REPLIES.declined;
+          await runAsTenant(actor, () => requireAccess(signal));
+          switched = true;
+          watching?.abort();
+          view = undefined;
+          const next = await desktopApp(signal, name);
+          if (signal.aborted) return;
+          if (!next) return SCREEN_REPLIES.switchFailed;
+          lastDestination = name.toLowerCase();
+          app = next.app;
+          selection = undefined;
+          input.onApp(next.name);
+          return await run({ kind: "observe" }, signal);
+        } catch (error) {
+          if (signal.aborted) return;
+          const denied = refusal(error);
+          if (denied) input.refused(denied);
+          return SCREEN_REPLIES.switchFailed;
+        } finally {
+          if (current === turn) busy = false;
+        }
+      }
+      if (raw.kind === "switch") return;
       if (!view?.snapshot) {
         const read = observe.safeParse(raw);
         if (!currentResponse || !read.success) return;
@@ -590,7 +923,17 @@ export function liveScreenSession(input: {
       ) {
         return run({ kind: "highlight", label: raw.label }, signal);
       }
-      const parsed = command.safeParse(raw);
+      if (raw.kind === "inspect") {
+        if (!currentResponse || !input.onApp) return;
+        busy = true;
+        try {
+          const request = navigate ? requestText : undefined;
+          return await run({ kind: "inspect", raw, request }, signal);
+        } finally {
+          if (current === turn) busy = false;
+        }
+      }
+      const parsed = screenCommand.safeParse(raw);
       if (!parsed.success) return SCREEN_REPLIES.stale;
       const action = parsed.data;
       busy = true;
@@ -607,30 +950,38 @@ export function liveScreenSession(input: {
               view.treeComplete !== true ||
               !label?.trim() ||
               rows.some(
-                (row) =>
-                  row !== control && row.label?.trim().toLowerCase() === label.trim().toLowerCase(),
+                (row) => row !== control && spokenLabel(row.label ?? "") === spokenLabel(label),
               )
             )
               return SCREEN_REPLIES.ambiguous;
             if (action.kind === "click" && action.label !== undefined && action.label !== label)
               return SCREEN_REPLIES.stale;
-            const matchesRequest = (row: typeof control) => {
-              const name = row.label?.toLowerCase();
-              return (
-                name &&
-                (requestText === `click ${name}` || requestText === `click the ${name} button`)
-              );
-            };
-            // A final, explicit command for a unique button is itself authorization for one click.
-            const direct =
-              action.kind === "click" &&
-              !acted &&
-              control.role.toLowerCase() === "button" &&
-              matchesRequest(control) &&
-              rows.filter(matchesRequest).length === 1;
             if (
-              !direct &&
-              !(await confirm(label, action.kind === "set" ? action.value : undefined, signal))
+              automatic &&
+              intent === "draft" &&
+              action.kind === "set" &&
+              view.canFill &&
+              control.role === "TextField" &&
+              !looksLikeCredential(action.value)
+            ) {
+              const fill = liveFill.safeParse({ kind: "fill", label, value: action.value });
+              if (fill.success) return await run(fill.data, signal);
+            }
+            const direct =
+              action.kind === "click" && !acted
+                ? () => requestedControl(requestText, rows) === control
+                : undefined;
+            const skipPrompt =
+              navigate && action.kind === "click" && canNavigate(requestText, control.role, label);
+            if (
+              !skipPrompt &&
+              !direct?.() &&
+              !(await confirm(
+                label,
+                action.kind === "set" ? action.value : undefined,
+                signal,
+                direct,
+              ))
             )
               return signal.aborted ? undefined : SCREEN_REPLIES.declined;
             if (signal.aborted) return;
