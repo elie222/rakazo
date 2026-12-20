@@ -1612,6 +1612,35 @@ describe("ObjectAgentHomeStore", () => {
     },
   );
 
+  it.each(["archive", "block"])(
+    "reads the new backup if the old %s is pruned during download",
+    async (part) => {
+      const { root, store, storage, records, versions, otherHost } = await setup();
+      const writer =
+        part === "block"
+          ? new ObjectAgentHomeStore(root, storage, records, undefined, undefined, true, "true")
+          : store;
+      await writer.commit("bot-1", await staged({ file: "baseline" }), context);
+      await writer.commit("bot-1", await staged({ file: "old" }), context);
+      versions[0]!.savedAt = new Date(Date.UTC(2020, 0, 1));
+      versions[1]!.savedAt = new Date(Date.UTC(2020, 0, 1, 1));
+      const get = storage.get.bind(storage);
+      const download = vi.spyOn(storage, "get");
+      if (part === "block") download.mockImplementationOnce(get); // read the manifest
+      let removed: string | undefined;
+      download.mockImplementationOnce(async function* (key) {
+        for (const file of ["next", "current"])
+          await writer.commit("bot-1", await staged({ file }), context);
+        if (part === "block") await writer.sweep(Date.now() + 48 * 3600000);
+        if (!storage.objects.has(key)) removed = key;
+        yield* get(key);
+      });
+      const reader = await otherHost();
+      expect(await reader.readFile("bot-1", "file", context)).toBe("current");
+      expect(removed?.includes("/blocks/")).toBe(part === "block");
+    },
+  );
+
   it("restores an earlier version, keeping the one it replaces restorable", async () => {
     const { store, rows, otherHost } = await setup();
     const first = await store.commit("bot-1", await staged({ "a.txt": "good" }), context);

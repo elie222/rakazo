@@ -516,6 +516,17 @@ export class ObjectAgentHomeStore extends LocalAgentHomeStore {
                   signal,
                   stagingPeers(claim.path),
                 );
+              } catch (error) {
+                signal?.throwIfAborted();
+                // Another host can prune this revision before we reach the publish check.
+                const latest = await this.records.load(botId);
+                if (
+                  latest?.storageId === stored.storageId &&
+                  latest.revision &&
+                  latest.revision !== revision
+                )
+                  throw new StaleHomeCacheError();
+                throw error;
               } finally {
                 await claim.remove();
               }
