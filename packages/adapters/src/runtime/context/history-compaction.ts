@@ -65,7 +65,7 @@ export type CompactedHistoryMessage = {
   speaker?: string;
   segments?: AgentRunRequest["history"][number]["segments"];
   transcript?: string;
-  turnRunId?: string;
+  turn?: AgentRunRequest["history"][number]["turn"];
   /** Still waiting for its own run: covered by the summary check, never sent as history. */
   waiting?: boolean;
 };

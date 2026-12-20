@@ -54,6 +54,20 @@ function clipRoutineReplay(text: string): string {
   return sliceWellFormed(text, ROUTINE_REPLAY_MESSAGE_MAX_CHARS - marker.length) + marker;
 }
 
+/** Only standalone messages from the run can accompany its saved reply. */
+function historyTurn(message: RunRecords["messages"][number], transcript?: string) {
+  const { runId, clientNonce } = message;
+  if (!runId) return;
+  if (transcript) return { runId, kind: "reply" } as const;
+  const { blocks, intact } = readMessageBlocks(message);
+  if (!intact || blocks.length !== 1) return;
+  const block = blocks[0]!;
+  if (block.kind === "text" && isUserProgressClientNonce(clientNonce))
+    return { runId, kind: "progress" } as const;
+  if (block.kind === "ask" && block.status === "answered" && isApprovalAskBlock(block))
+    return { runId, kind: "approval" } as const;
+}
+
 export async function readThreadHistory(hold: RunHold, parts: { records: RunRecords }) {
   const { deps, run } = hold;
   const {
@@ -174,16 +188,10 @@ export async function readThreadHistory(hold: RunHold, parts: { records: RunReco
                 kind === "result" || kind === "reply" ? neutral(value) : value,
               )
             : stored;
-        // Only these standalone rows can accompany this bot's replayed turn.
-        // Keep their visible text, including the decision on an approval.
-        const row =
-          m.role === "bot" && m.runId && !speaker && !transcript ? readMessageBlocks(m) : undefined;
-        const only = row?.intact && row.blocks.length === 1 ? row.blocks[0] : undefined;
-        const interim =
-          (only?.kind === "text" && isUserProgressClientNonce(m.clientNonce)) ||
-          (only?.kind === "ask" && only.status === "answered" && isApprovalAskBlock(only));
+        const turn =
+          m.role === "bot" && !speaker && !partial ? historyTurn(m, transcript) : undefined;
         return {
-          ...(m.runId && (transcript || interim) ? { turnRunId: m.runId } : {}),
+          ...(turn && { turn }),
           id: m.id,
           createdAt: m.createdAt?.toISOString(),
           seq: m.seq,
@@ -305,8 +313,8 @@ export async function loadTurnContext(
   const { context, discoveredPromise, memoryScope, semanticMemory } = parts.connected;
   const { compactedHistory, threadContext } = parts.thread;
   let history = compactedHistory.history.map(
-    ({ id, role, content, createdAt, speaker, segments, transcript, turnRunId }) => ({
-      ...(turnRunId ? { turnRunId } : {}),
+    ({ id, role, content, createdAt, speaker, segments, transcript, turn }) => ({
+      ...(turn ? { turn } : {}),
       id,
       createdAt,
       role,

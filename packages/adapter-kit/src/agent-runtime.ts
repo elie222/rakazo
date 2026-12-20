@@ -229,7 +229,7 @@ export interface AgentRunRequest {
      */
     transcript?: string;
     /** Groups a stored reply with its own published progress and settled approval cards. */
-    turnRunId?: string;
+    turn?: { runId: string; kind: "reply" | "progress" | "approval" };
   }>;
   currentTurnImages?: AgentInputImage[];
   loadTurnMedia?: (

@@ -64,16 +64,6 @@ type HistoryMessage = Message & {
 };
 
 type HistoryEntry = AgentRunRequest["history"][number];
-export function isTurnInterim(message: HistoryEntry, runId: string | undefined) {
-  return (
-    !!runId &&
-    message.turnRunId === runId &&
-    message.role === "assistant" &&
-    !message.speaker &&
-    !message.transcript
-  );
-}
-
 type HistoryStep = Extract<
   NonNullable<HistoryEntry["segments"]>[number],
   { steps: unknown }
@@ -303,6 +293,55 @@ function replayedToolReply(
   return messages;
 }
 
+export function isTurnInterim(message: HistoryEntry, runId: string) {
+  return message.turn?.runId === runId && message.turn.kind !== "reply";
+}
+
+/** Match every represented ID exactly once without crossing an unrelated message. */
+function matchTurn(
+  prior: AgentRunRequest["history"],
+  index: number,
+  represents: string[],
+  covered: Set<number>,
+) {
+  const remaining = new Set(represents);
+  if (remaining.size !== represents.length) return;
+  const owner = prior[index]!.turn;
+  const interim: HistoryEntry[] = [];
+  let first = index;
+  while (remaining.size) {
+    const message = prior[--first];
+    if (!message?.id || covered.has(first)) return;
+    if (remaining.delete(message.id)) continue;
+    if (owner?.kind !== "reply" || !isTurnInterim(message, owner.runId)) return;
+    interim.push(message);
+  }
+  return { first, interim: interim.reverse() };
+}
+
+/** Keep published updates after the cached input. Only progress can repeat narration. */
+function withUpdates(messages: Message[], interim: HistoryEntry[]) {
+  if (!interim.length) return messages;
+  const reply = messages.at(-1)!;
+  if (reply.role !== "assistant") return messages;
+  const spoken = new Set<string>();
+  for (const message of messages) {
+    if (message.role !== "assistant") continue;
+    for (const part of message.content) if (part.type === "text") spoken.add(part.text.trim());
+  }
+  const notes = interim
+    .filter((m) => m.turn?.kind !== "progress" || !spoken.has(m.content.trim()))
+    .map((m) => m.content);
+  if (!notes.length) return messages;
+  const content = [...reply.content];
+  const text = content.findIndex((part) => part.type === "text");
+  content.splice(text < 0 ? content.length : text, 0, {
+    type: "text",
+    text: `${notes.join("\n\n")}\n\n`,
+  });
+  return [...messages.slice(0, -1), { ...reply, content }];
+}
+
 /**
  * Earlier turns stored as they were sent, by the index of the reply that ended each, with the
  * indexes of the messages it stands for. Only replay tools still offered under the same name.
@@ -347,19 +386,8 @@ function storedTurns(
       misses.set(index, "tool-unavailable");
       continue;
     }
-    // An approval or progress message is part of the same run, but its visible text
-    // need not be in the model request. Keep it with the reply, after the cached input.
-    let first = index;
-    const interim: string[] = [];
-    const remaining = new Set(turn.represents);
-    while (remaining.size && first > 0) {
-      const previous = prior[--first]!;
-      if (!previous.id || covered.has(first)) break;
-      if (remaining.delete(previous.id)) continue;
-      if (!isTurnInterim(previous, entry.turnRunId)) break;
-      interim.push(previous.content);
-    }
-    if (remaining.size || index - first !== turn.represents.length + interim.length) {
+    const match = matchTurn(prior, index, turn.represents, covered);
+    if (!match) {
       // A progress update or system note can land between the prompt and reply.
       // Only split a plain reply. Moving tool results past an intervening message
       // would rewrite the cached prefix and could replay much more than the reply.
@@ -396,24 +424,9 @@ function storedTurns(
       if (!turn.cache) misses.set(index, "not-stored");
       continue;
     }
-    if (interim.length) {
-      const reply = turn.messages.at(-1)!;
-      if (reply.role !== "assistant") continue;
-      // Promoted narration may already be present in the assistant's tool call.
-      const spoken = new Set(
-        turn.messages.flatMap((message) =>
-          message.role === "assistant"
-            ? message.content.flatMap((part) => (part.type === "text" ? [part.text.trim()] : []))
-            : [],
-        ),
-      );
-      const notes = interim.reverse().filter((text) => text.trim() && !spoken.has(text.trim()));
-      const finalText = reply.content.find((part) => part.type === "text");
-      if (notes.length && finalText) finalText.text = [...notes, finalText.text].join("\n\n");
-    }
     if (!turn.cache) misses.set(index, "not-stored");
-    for (let at = first; at <= index; at += 1) covered.add(at);
-    turns.set(index, turn);
+    for (let at = match.first; at <= index; at += 1) covered.add(at);
+    turns.set(index, { ...turn, messages: withUpdates(turn.messages, match.interim) });
   }
   return { turns, covered, misses };
 }
