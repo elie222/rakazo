@@ -84,6 +84,8 @@ export class BoatLifecycle {
       provider: "boat",
       "sandbox.id": sandboxId,
       reason,
+      // The caller’s log context can override reason with the source of the wake.
+      renewalReason: reason,
       previousDeadline: previous?.toISOString(),
       ttlSeconds: BOAT_TTL_SECONDS,
     });

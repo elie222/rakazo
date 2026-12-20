@@ -19,7 +19,7 @@ import {
   shellQuote,
 } from "@rakazo/core/node/desktop-runtime";
 import { deferred } from "@rakazo/core/test-async";
-import { createLogger, createTestSink, installLogger } from "@rakazo/logging";
+import { createLogger, createTestSink, getLogger, installLogger } from "@rakazo/logging";
 import { parse } from "shell-quote";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { installPageBrowserCommand } from "../../../browser/page-browser-install.js";
@@ -4380,13 +4380,18 @@ it("records the old and new deadline and releases a failed renewal for the next 
   const { provider, computer } = await boat();
   const started = Date.now();
   vi.setSystemTime(started + 90 * 60_000);
-  const check = () => provider.isRunning(computer, { ...context, forExecution: true });
+  const check = () =>
+    getLogger().withContext({ reason: "tool" }, () =>
+      provider.isRunning(computer, { ...context, forExecution: true }),
+    );
   expect(await check()).toBe(true);
   await Promise.all([check(), check()]);
   expect(update).toHaveBeenCalledTimes(2);
   const events = sink.events.filter((e) => e.message === "sandbox.deadline");
   expect(events.map((e) => e.outcome)).toEqual(["created", "failed", "renewed"]);
+  expect(events.slice(1).map((e) => e.renewalReason)).toEqual(["execution", "execution"]);
   expect(events[2]).toMatchObject({
+    reason: "tool",
     "sandbox.id": computer.id,
     previousDeadline: new Date(started + 120 * 60_000).toISOString(),
     archiveAfter: new Date(started + 210 * 60_000).toISOString(),
