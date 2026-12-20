@@ -1,10 +1,12 @@
 import { describe, expect, it } from "vitest";
+import { listSearch } from "../primitives/list-search.js";
 import {
   botsWithOwnModel,
   canUseCompatibleModelAsDefault,
   chatModelChoices,
   clampCatalogThinkingLevel,
   compatibleModelRows,
+  compatibleModelSearchText,
   connectedModelChoices,
   connectionForModelChoice,
   credentialForModel,
@@ -259,6 +261,45 @@ describe("connected model choices", () => {
         modelLabel: "my-finetune",
       },
     ]);
+  });
+
+  it("labels custom models by name while keeping their selection keys and ids", () => {
+    const choices = connectedModelChoices(
+      [
+        {
+          provider: "openai-compatible",
+          label: "Local server",
+          modelId: "alpha",
+          enabledModelIds: ["alpha", "beta"],
+          modelLabels: { alpha: "Fast Chat" },
+        },
+      ],
+      [],
+    );
+    expect(choices).toMatchObject([
+      {
+        key: "openai-compatible::alpha",
+        modelId: "alpha",
+        modelLabel: "Fast Chat",
+        label: "Fast Chat (Local server)",
+      },
+      { key: "openai-compatible::beta", modelId: "beta", modelLabel: "beta" },
+    ]);
+  });
+
+  it("finds a server title using the spaces shown in the picker", () => {
+    const labels = { alpha: "Local   Chat" };
+    const choices = connectedModelChoices(
+      [{ provider: "openai-compatible", label: "Server", modelId: "alpha", modelLabels: labels }],
+      [],
+    );
+    expect(filterModelChoices(choices, "Local Chat").map((choice) => choice.modelId)).toEqual([
+      "alpha",
+    ]);
+    expect(
+      listSearch(["alpha"], "Local Chat", { text: (id) => compatibleModelSearchText(labels, id) })
+        .visible,
+    ).toEqual(["alpha"]);
   });
 
   it("offers one choice per enabled model id on a compatible connection", () => {

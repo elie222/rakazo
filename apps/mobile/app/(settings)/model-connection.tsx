@@ -7,6 +7,7 @@ import {
   compatibleEndpointPresets,
   matchCompatibleEndpointPreset,
   modelConnectionNames,
+  modelMenuLabels,
   modelRoutingDirty,
   modelRoutingForm,
   OPENAI_COMPATIBLE_PROVIDER_ID,
@@ -16,6 +17,7 @@ import {
 import {
   compatibleConnectionReady,
   compatibleModelRows,
+  compatibleModelSearchText,
   connectionFormFields,
   connectionFormModelId,
   connectionModels,
@@ -133,6 +135,7 @@ export default function ModelConnection() {
     discoverModels,
     modelProbe,
     probeError,
+    probeLabels,
     probeModels,
     probing,
     resetOpenAiCompatibleProbe,
@@ -141,6 +144,7 @@ export default function ModelConnection() {
       ? { baseUrl, apiKey, apiProtocol, headerRows, preset: matchedEndpoint, credential }
       : null,
     {
+      enabledModelIds,
       request: (input) =>
         rpc("models/probeOpenAiCompatible", input, { timeoutMs: MODEL_CONNECT_TIMEOUT_MS }),
       errorMessage: (err) => connectionErrorText(err, t`Could not reach this model server`),
@@ -307,8 +311,9 @@ export default function ModelConnection() {
     enabledModelIds,
     probeModels,
   );
+  const menuLabels = modelMenuLabels(compatibleRows, probeLabels, t`Other model…`);
   const search = useListSearch(compatibleRows, {
-    text: (id) => id,
+    text: (id) => compatibleModelSearchText(menuLabels, id),
     id: (id) => id,
     selectedIds: [modelId, ...enabledModelIds],
   });
@@ -360,7 +365,7 @@ export default function ModelConnection() {
     setEnabledModelIds(savedCompatibleModelIds(credential, nextBaseUrl));
     setModelId(
       savedCompatibleEndpointMatches(nextBaseUrl, credential?.baseUrl)
-        ? (credential?.modelId ?? "")
+        ? connectionFormModelId({ catalog, provider, credential })
         : "",
     );
     resetOpenAiCompatibleProbe();
@@ -630,6 +635,7 @@ export default function ModelConnection() {
       onSelectModel={setModelId}
       enabledModelIds={enabledModelIds}
       setEnabledModelIds={setEnabledModelIds}
+      probeLabels={menuLabels}
       probeModels={probeModels}
       showAdvanced={showAdvanced}
       onToggleAdvanced={toggleAdvanced}
@@ -940,8 +946,6 @@ export default function ModelConnection() {
             <>
               {compatConfig}
               {feedback}
-              {modelList}
-              {disconnectButton}
             </>
           ) : credential ? (
             <>
@@ -959,8 +963,6 @@ export default function ModelConnection() {
               ) : null}
               {catalogConnectionControls}
               {feedback}
-              {modelList}
-              {disconnectButton}
             </>
           ) : provider === me?.hostCredentialProvider ? (
             <>
@@ -985,14 +987,11 @@ export default function ModelConnection() {
               {feedback}
             </>
           )
-        ) : credential ? (
-          <>
-            {feedback}
-            {disconnectButton}
-          </>
         ) : (
           feedback
         )}
+        {selected ? modelList : null}
+        {disconnectButton}
       </ScrollView>
     </SafeAreaView>
   );

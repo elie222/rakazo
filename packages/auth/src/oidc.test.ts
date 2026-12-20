@@ -1145,6 +1145,20 @@ describe("OIDC callbacks", () => {
     }
     expect(rows("user")).toHaveLength(0);
   });
+  it("starts Google sign-in without passwords or OIDC", async () => {
+    setup({
+      passwordAuth: false,
+      oidc: undefined,
+      social: {
+        providers: [{ id: "google", name: "Google", clientId: "client", clientSecret: "secret" }],
+      },
+    });
+    const response = await request("/sign-in/social", { provider: "google", callbackURL: origin });
+    expect(response.status).toBe(200);
+    expect(await response.json()).toMatchObject({
+      url: expect.stringMatching(/^https:\/\/accounts\.google\.com\//),
+    });
+  });
   it("refuses password-off without an alternative", () => {
     expect(() => setup({ passwordAuth: false, oidc: undefined })).toThrow(/requires OIDC/);
   });

@@ -1,3 +1,4 @@
+import { SecretStoreUnavailableError } from "@rakazo/adapter-kit";
 import { ModelCheckError } from "@rakazo/adapters";
 import { ConnectionSetupError } from "@rakazo/contracts";
 import { ClientError, sanitizeModelConnectionError } from "@rakazo/core";
@@ -37,5 +38,12 @@ export function probeRefusal(error: unknown, attempted: ConnectionCredentials): 
         "BAD_REQUEST",
         modelConnectionErrorMessage(error, "Could not list models", attempted),
       )
+    : error;
+}
+
+/** A secret store outage is answered as one the member waits out; any other failure is unchanged. */
+export function secretStoreOutage(error: unknown): unknown {
+  return error instanceof SecretStoreUnavailableError
+    ? new ClientError("SERVICE_UNAVAILABLE", "Service Unavailable", undefined, { cause: error })
     : error;
 }

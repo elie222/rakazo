@@ -8,10 +8,12 @@ import type {
 } from "@rakazo/contracts";
 import {
   canonicalPiProviderId,
+  compatibleModelLabel,
   modelConnectionNames,
   normalizeOpenAiCompatibleBaseUrl,
   OPENAI_COMPATIBLE_PROVIDER_ID,
   selectCompatibleModelCredential,
+  visibleModelLabel,
   withConnectionName,
 } from "@rakazo/contracts";
 import { listSearch } from "../primitives/list-search.js";
@@ -197,6 +199,7 @@ type CredentialModelRef = {
   label: string;
   modelId?: string | null;
   enabledModelIds?: readonly string[] | null;
+  modelLabels?: Readonly<Record<string, string>>;
   modelSettings?: Readonly<Record<string, ModelSettings>>;
   /** The enabled compatible models that read images, as the server runs them. */
   visionModelIds?: readonly string[];
@@ -275,15 +278,26 @@ export function resolveSelectableModelId(
   return trimmed;
 }
 
+export { compatibleModelLabel };
+
+export function compatibleModelSearchText(
+  labels: Readonly<Record<string, string>> | undefined,
+  id: string,
+) {
+  const label = compatibleModelLabel(labels, id);
+  return [id, label, visibleModelLabel(label)];
+}
+
 function freeFormChoice(credential: CredentialModelRef, modelId: string): ConnectedModelChoice {
+  const modelLabel = compatibleModelLabel(credential.modelLabels, modelId);
   return {
     preserveModelOrder: credential.preserveModelOrder,
     key: modelOptionKey(credential.provider, modelId),
     provider: credential.provider,
     modelId,
-    label: withConnectionName(modelId, credential.label),
+    label: withConnectionName(modelLabel, credential.label),
     providerLabel: credential.label,
-    modelLabel: modelId,
+    modelLabel,
   };
 }
 
@@ -471,6 +485,10 @@ export function connectedModelChoices(
     return true;
   };
   const connected = choices.filter(unique).map((choice) => {
+    if (choice.provider === OPENAI_COMPATIBLE_PROVIDER_ID) {
+      const serving = connectionForModelChoice(credentials, choice);
+      if (serving) return { ...choice, ...freeFormChoice(serving, choice.modelId) };
+    }
     const models = modelsByProvider.get(canonicalPiProviderId(choice.provider)) ?? [];
     const exact = models.find((entry) => entry.id === choice.modelId);
     const entry = exact ?? models[0];
@@ -576,17 +594,25 @@ export type ChatModelChoice = {
   images?: boolean;
 };
 
+function modelHeading(choice: ChatModelChoice) {
+  // The catalog has no vendor field. Its display convention is "Vendor: Model".
+  const vendor =
+    choice.provider === OPENAI_COMPATIBLE_PROVIDER_ID
+      ? undefined
+      : choice.modelLabel?.match(/^([^:]+): (.+)$/);
+  const heading = choice.providerLabel
+    ? vendor?.[1]
+      ? withConnectionName(vendor[1], choice.providerLabel)
+      : choice.providerLabel
+    : undefined;
+  return { heading, vendor };
+}
+
 /** Filter on full labels before shortening rows; saved/default choices stay first. */
 export function groupModelChoices(choices: readonly ChatModelChoice[], query: string) {
   const sections: { key: string; heading?: string; data: ChatModelChoice[] }[] = [];
   for (const choice of filterModelChoices(choices, query)) {
-    // The catalog has no vendor field. Its display convention is "Vendor: Model".
-    const vendor = choice.modelLabel?.match(/^([^:]+): (.+)$/);
-    const heading = choice.providerLabel
-      ? vendor?.[1]
-        ? withConnectionName(vendor[1], choice.providerLabel)
-        : choice.providerLabel
-      : undefined;
+    const { heading, vendor } = modelHeading(choice);
     const key = heading ? `provider:${heading}` : "ungrouped";
     let section = sections.find((entry) => entry.key === key);
     if (!section) {
@@ -849,14 +875,17 @@ export function canUseCompatibleModelAsDefault(
   return savedIds === undefined || savedIds.includes(modelId);
 }
 
+// Keep pasted server text searchable alongside the whitespace shown by the picker.
 export const modelCatalogSearchText = (entry: ModelCatalogEntry) => [
   entry.label,
+  visibleModelLabel(entry.label),
   entry.id,
   entry.providerName ?? entry.provider,
 ];
 
 export const modelChoiceSearchText = (choice: ChatModelChoice) => [
   choice.label,
+  visibleModelLabel(choice.label),
   choice.modelId,
   choice.provider,
   choice.provider ? choice.providerLabel : undefined,

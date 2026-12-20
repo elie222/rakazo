@@ -1,6 +1,6 @@
 import type { ModelCatalogEntry, ModelCredential, ModelSettings } from "@rakazo/contracts";
 import { canonicalPiProviderId, OPENAI_COMPATIBLE_PROVIDER_ID } from "@rakazo/contracts";
-import { newestModelsFirst } from "./model-providers.js";
+import { compatibleModelLabel, newestModelsFirst } from "./model-providers.js";
 
 /** Whether a model on this connection has settings of its own, not just its card's. */
 export function modelHasOwnSettings(
@@ -40,7 +40,7 @@ type ListedEntry = Pick<
 function servedModels(credential: ListedCredential, catalog: readonly ListedEntry[]) {
   return credential.provider === OPENAI_COMPATIBLE_PROVIDER_ID || credential.authKind === "cli"
     ? (credential.enabledModelIds ?? (credential.modelId ? [credential.modelId] : [])).map(
-        (id) => ({ id, label: credential.modelLabels?.[id] ?? id, entry: undefined }),
+        (id) => ({ id, label: compatibleModelLabel(credential.modelLabels, id), entry: undefined }),
       )
     : catalog
         .filter(

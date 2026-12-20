@@ -1,9 +1,5 @@
 import { ORPCError } from "@orpc/server";
-import {
-  isSignInRetryRequest,
-  isTransientModelError,
-  SecretStoreUnavailableError,
-} from "@rakazo/adapter-kit";
+import { isSignInRetryRequest, isTransientModelError } from "@rakazo/adapter-kit";
 import type { CatalogReads, PiOAuthPersist } from "@rakazo/adapters";
 import {
   assertInboundDisconnect,
@@ -80,7 +76,7 @@ import {
   signInRecorder,
   startModelConnect,
 } from "../models/model-connect-analytics.js";
-import { probeRefusal } from "../models/model-connection-errors.js";
+import { probeRefusal, secretStoreOutage } from "../models/model-connection-errors.js";
 import {
   modelConnectionTarget,
   persistModelCredential,
@@ -94,13 +90,6 @@ import {
 import { cliCatalog, refreshCliModels } from "../models/refresh-cli-models.js";
 import type { RouterContext } from "./context.js";
 import { organizationModelConnectionRoutes } from "./organization-model-connections.js";
-
-/** A secret store outage is answered as one the member waits out; any other failure is unchanged. */
-function secretStoreOutage(error: unknown): unknown {
-  return error instanceof SecretStoreUnavailableError
-    ? new ClientError("SERVICE_UNAVAILABLE", "Service Unavailable", undefined, { cause: error })
-    : error;
-}
 
 export function modelsRoutes(ctx: RouterContext) {
   const {
@@ -402,13 +391,20 @@ export function modelsRoutes(ctx: RouterContext) {
             }
           }
           try {
+            const modelLabels: Record<string, string> = Object.create(null);
             const models = await probeOpenAiCompatibleModels(
               { ...input, apiKey, headers },
               preset ? deps.modelConnectionFetch : undefined,
               context.signal,
-              { allowPrivate: mayUsePrivateEndpoint(deps), catalogProbe: preset !== undefined },
+              {
+                allowPrivate: mayUsePrivateEndpoint(deps),
+                catalogProbe: preset !== undefined,
+                onLabel: (id, name) => {
+                  modelLabels[id] = name;
+                },
+              },
             );
-            return { models };
+            return Object.keys(modelLabels).length ? { models, modelLabels } : { models };
           } catch (error) {
             throw probeRefusal(error, { apiKey, headers });
           }
