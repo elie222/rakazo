@@ -6,6 +6,8 @@ export type { RemoteImagesPreference };
 
 const preference = createDevicePreference<RemoteImagesPreference>({
   key: REMOTE_IMAGES_STORAGE_KEY,
+  // Wait for SecureStore before making requests the reader may have disabled.
+  initialValue: "off",
   parse: normalizeRemoteImagesPreference,
   serialize: (value) => value,
 });
