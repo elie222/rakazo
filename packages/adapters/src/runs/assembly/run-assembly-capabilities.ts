@@ -15,7 +15,6 @@ import {
   nonOwnerChatPrivacyBlock,
 } from "@rakazo/core";
 import {
-  hasActiveComputerControl,
   mayBeChannelMessage,
   mayCreateBots,
   PrivateChatComputerOffError,
@@ -32,7 +31,6 @@ import { routineSleepNotAfter, scheduleComputerSleep } from "../../computers/com
 import {
   provisionComputer,
   screenLeaseIdForRun,
-  toComputerRef,
   waitForRunComputerLease,
 } from "../../computers/computer-lifecycle.js";
 import { resolveComputerRunModel } from "../../computers/computer-model-settings.js";
@@ -112,7 +110,7 @@ import { historyReplaysOutsideContent, historyToolResults } from "../turn/tool-s
 import type { ThreadHistory, TurnContext } from "./run-assembly-history.js";
 import type { ConnectedRun, RunRecords, SavedTurn } from "./run-assembly-records.js";
 import { runBrowserRouting } from "./run-browser-routing.js";
-import { lazyRunComputer, workspaceSaveTarget } from "./run-computer.js";
+import { lazyRunComputer, runningComputerForSave, workspaceSaveTarget } from "./run-computer.js";
 import { BOT_DIRECTORY_LIMIT } from "./run-instructions.prompt.js";
 import { runReplyMode } from "./run-replies.prompt.js";
 import { createRunTrustLoaders } from "./run-trust.js";
@@ -327,37 +325,33 @@ export async function prepareRunComputer(
   const computerAvailable = !computerOff && !sandboxKindCapabilities(computerKind).unavailable;
   const workspaceCheckpoint = createRunWorkspaceCheckpoint(
     async (target) => {
-      // A save would close the browsers on the user who has the screen.
-      if (hold.takeover.heldForTakeover) return;
+      const report = (outcome: string) => {
+        if (target)
+          getLogger().info("computer.checkpoint_resume", {
+            outcome,
+            "computer.id": storedComputer.id,
+          });
+      };
+      if (hold.takeover.heldForTakeover) return report("user_control");
       let computer = runComputer.ready;
       if (!computer && (target || hold.takeover.resumeCheckpoint)) {
-        // A resumed turn that used no tools still saves pending work, but never starts a computer.
-        const current = await deps.prisma.computer.findUnique({
-          where: { id: storedComputer.id },
-          select: {
-            state: true,
-            providerRef: true,
-            kind: true,
-            homeKey: true,
-            controlHolder: true,
-            controlLeaseId: true,
-            controlLeaseExpiresAt: true,
-          },
-        });
-        // The user may have taken the screen again since answering.
-        if (
-          current?.state === "running" &&
-          current.providerRef &&
-          !hasActiveComputerControl(current)
-        )
-          computer = toComputerRef(current);
+        computer = await runningComputerForSave(deps.prisma, storedComputer.id);
       }
-      if (!computer || (target && workspaceSaveTarget(storedComputer.id, computer) !== target))
-        return;
-      await checkpointRunComputerWorkspace(deps, storedComputer, computer, context, {
-        requireNoUserControl: Boolean(hold.takeover.resumeCheckpoint),
-        resumedSave: Boolean(target),
-      });
+      if (!computer) return report("unavailable");
+      if (target && workspaceSaveTarget(storedComputer.id, computer) !== target)
+        return report("replaced");
+      report("started");
+      const revision = await checkpointRunComputerWorkspace(
+        deps,
+        storedComputer,
+        computer,
+        context,
+        {
+          requireNoUserControl: Boolean(hold.takeover.resumeCheckpoint),
+          resumedSave: Boolean(target),
+        },
+      );
+      report(revision ? "saved" : "skipped");
     },
     { id: storedComputer.id, kind: computerKind },
     context.signal,

@@ -501,16 +501,18 @@ async function handBackBetweenSteps(
       // A draining worker may have only seconds left. Hand off the save with the
       // transcript when the disk survives and idle sleep can still back it up.
       const ref = ctx.computer.lazy.ready;
+      const draining = !retryAt && deps.stoppingSignal?.aborted;
+      const inherited = draining ? ctx.computer.checkpoint.pendingTarget() : undefined;
       const target =
-        !retryAt &&
-        deps.stoppingSignal?.aborted &&
+        inherited ??
+        (draining &&
         ref &&
         ctx.computer.checkpoint.hasLocalChanges() &&
         computerIdleSleepEnabled() &&
         sandboxKindCapabilities(ref.kind).serverHomeMount === "never" &&
         (await bestEffort("run.check_home_persistence", providerKeepsHome(deps.sandbox, ref)))
           ? workspaceSaveTarget(ctx.computer.stored.id, ref)
-          : undefined;
+          : undefined);
       await saveTurnCheckpoint(ctx, checkpoint, snapshotReply(ctx.state.reply), target);
       if (!target) await ctx.computer.checkpoint.flush();
       ctx.state.lease.handedBack = await requeueInterruptedRun(
@@ -522,7 +524,11 @@ async function handBackBetweenSteps(
         retryAt ? { threadId: ctx.thread.id, bot: ctx.bot } : undefined,
       );
       if (target && ctx.state.lease.handedBack)
-        getLogger().info("computer.checkpoint_handed_off", { provider: ref?.kind });
+        getLogger().info("computer.checkpoint_handed_off", {
+          provider: ref?.kind ?? ctx.computer.stored.kind,
+          inherited: Boolean(inherited),
+          "computer.id": ctx.computer.stored.id,
+        });
       return ctx.state.lease.handedBack;
     })(),
   );

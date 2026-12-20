@@ -626,7 +626,8 @@ export async function saveTurnCheckpoint(
   const { deps, run, workerId, fence } = ctx;
   const effects = ctx.state.effects;
   const saved = JSON.parse(checkpoint);
-  saved.pendingWorkspaceSave = pendingWorkspaceSave;
+  // An intermediate pause can replace the transcript before the inherited save runs.
+  saved.pendingWorkspaceSave = pendingWorkspaceSave ?? ctx.computer.checkpoint.pendingTarget();
   saved.effectOccurrences = effects.occurrences;
   saved.ownInstructionsBaseline = ctx.state.ownInstructionsBaseline;
   if (reply) saved.reply = reply;

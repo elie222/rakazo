@@ -6,7 +6,10 @@ import type { PrismaClient } from "@rakazo/db";
 import { loadRunTurnState, retireIntroTurnCheckpoint } from "@rakazo/db";
 import { expect, it, vi } from "vitest";
 import { namedAgentTools } from "../../runtime/pi/tools/pi-runtime-tools.js";
-import { PausedTurnToolsUnavailableError } from "../lifecycle/run-lifecycle.js";
+import {
+  createRunWorkspaceCheckpoint,
+  PausedTurnToolsUnavailableError,
+} from "../lifecycle/run-lifecycle.js";
 import { resumingTurnCheckpointCalls } from "../turn/turn-checkpoint.js";
 import type { RunContext } from "./run-context.js";
 import {
@@ -27,6 +30,12 @@ vi.mock("@rakazo/db", async (importOriginal) => ({
 function fixture(tools: ConnectorTool[] = []) {
   return {
     runId: "run-1",
+    computer: {
+      checkpoint: createRunWorkspaceCheckpoint(async () => undefined, {
+        id: "computer",
+        kind: "remote",
+      }),
+    },
     run: { botId: "bot" },
     tools: { offered: tools },
     state: {
@@ -280,4 +289,19 @@ it("keeps a location call paired without persisting the fix or echoes in a pause
     { toolCallId: "pending", isError: true },
     { toolCallId: "tail", isError: true },
   ]);
+});
+
+it("carries a deferred save through another turn checkpoint until it is flushed", async () => {
+  const turn = checkpoint("browser_act");
+  const attempt = () => Object.assign(fixture([tool("browser_act")]), { deps: {} });
+  const resumed = attempt();
+  await saveTurnCheckpoint(attempt(), turn, undefined, "original-disk");
+  expect(restoreTurnCheckpointEffects(resumed, saved.blob, model)).toBe(saved.blob);
+  await saveTurnCheckpoint(resumed, turn);
+  const final = attempt();
+  expect(restoreTurnCheckpointEffects(final, saved.blob, model)).toBe(saved.blob);
+  expect(final.computer.checkpoint.pendingTarget()).toBe("original-disk");
+  expect(await final.computer.checkpoint.flush()).toBe(true);
+  await saveTurnCheckpoint(final, turn);
+  expect(JSON.parse(saved.blob).pendingWorkspaceSave).toBeUndefined();
 });
