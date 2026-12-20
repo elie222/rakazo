@@ -2777,6 +2777,7 @@ msgstr "Kullanılabilir krediler"
 
 #: apps/mobile/components/settings/space-availability.tsx
 #: apps/web/src/components/integrations/space-availability.tsx
+#: apps/web/src/pages/integrations/McpServersOverlay.tsx
 msgid "Available in"
 msgstr "Kullanılabilir:"
 
@@ -4227,6 +4228,10 @@ msgstr "Paneli kapat"
 #: apps/web/src/components/messages/ArtifactFileCard.tsx
 msgid "Close preview"
 msgstr "Önizlemeyi kapat"
+
+#: apps/web/src/pages/shell/side-chat/side-chat-panel.tsx
+msgid "Close side chat"
+msgstr "Yan sohbeti kapat"
 
 #: apps/web/src/components/integrations/skills-dialog.tsx
 msgid "Close skills"
@@ -6800,6 +6805,10 @@ msgstr "Posta kutuları yüklenemedi"
 msgid "Couldn't load messaging settings"
 msgstr "Mesajlaşma ayarları yüklenemedi"
 
+#: apps/web/src/pages/shell/side-chat/side-chat-panel.tsx
+msgid "Couldn’t load older messages."
+msgstr "Eski mesajlar yüklenemedi."
+
 #: apps/web/src/components/pages/PagesList.tsx
 msgid "Couldn't load pages."
 msgstr "Sayfalar yüklenemedi."
@@ -6815,6 +6824,10 @@ msgstr "Paylaşılan botlar yüklenemedi"
 #: apps/web/src/pages/plugins/PluginSubmissionsPanel.tsx
 msgid "Couldn't load submissions"
 msgstr "Gönderimler yüklenemedi"
+
+#: apps/web/src/pages/shell/side-chat/side-chat-panel.tsx
+msgid "Couldn’t load the side chat."
+msgstr "Yan sohbet yüklenemedi."
 
 #: apps/web/src/pages/SharedPage.tsx
 msgid "Couldn't load this page. Try again."
@@ -6868,6 +6881,11 @@ msgstr "Canlı kontrol başlatılamadı. Ses ayarlarını kontrol edip tekrar de
 #: apps/mobile/app/computer.tsx
 msgid "Couldn't start the computer"
 msgstr "Bilgisayar başlatılamadı"
+
+#: apps/mobile/components/thread/side-chats.tsx
+#: apps/web/src/pages/shell/side-chat/use-side-chats.tsx
+msgid "Couldn’t start the side chat."
+msgstr "Yan sohbet başlatılamadı."
 
 #: apps/mobile/components/cards/OutgoingDraftCard.tsx
 #: apps/web/src/components/messages/OutgoingDraftCard.tsx
@@ -8000,6 +8018,10 @@ msgstr "CSV indir"
 #: apps/web/src/components/pages/PageView.tsx
 msgid "Download PDF"
 msgstr "PDF indir"
+
+#: apps/web/src/pages/shell/sidebar/sidebar-footer.tsx
+msgid "Downloading update… {percent}%"
+msgstr "Güncelleme indiriliyor… %{percent}"
 
 #: apps/web/src/components/DesktopUpdates.tsx
 msgid "Downloading…"
@@ -12608,6 +12630,11 @@ msgstr "Ekran Kaydı'nı aç"
 msgid "Open settings"
 msgstr "Ayarları aç"
 
+#: apps/mobile/lib/thread/send/thread-send.ts
+#: apps/web/src/pages/shell/composer/chat-composer-area.tsx
+msgid "Open Side chat first to attach files or reply."
+msgstr "Dosya eklemek veya yanıtlamak için önce Yan sohbeti aç."
+
 #: apps/web/src/pages/shell/sidebar/PointAskOffer.tsx
 msgid "Open System Settings"
 msgstr "Sistem Ayarları'nı aç"
@@ -12620,6 +12647,11 @@ msgstr "Açık görevler"
 #: packages/i18n/src/products/cart-checkout.ts
 msgid "Open the chat composer before checking out."
 msgstr "Ödemeye geçmeden önce sohbet yazma alanını aç."
+
+#: apps/mobile/lib/thread/send/thread-send.ts
+#: apps/web/src/pages/shell/composer/use-composer-actions.ts
+msgid "Open the main chat to send to a group or run a routine."
+msgstr "Bir gruba göndermek veya rutin çalıştırmak için ana sohbeti aç."
 
 #: apps/web/src/pages/auth/Auth.tsx
 msgid "Open the setup link from your server."
@@ -14600,7 +14632,12 @@ msgstr "Güncellemek için yeniden başlat"
 msgid "Restarting interrupts work and loses unsaved changes. If the computer is gone, only the last saved workspace can be restored."
 msgstr "Yeniden başlatmak çalışmayı keser ve kaydedilmemiş değişiklikleri kaybettirir. Bilgisayar yoksa yalnızca en son kaydedilen çalışma alanı geri yüklenebilir."
 
+#: apps/web/src/pages/shell/sidebar/sidebar-footer.tsx
+msgid "Restarting to update…"
+msgstr "Güncellemek için yeniden başlatılıyor…"
+
 #: apps/web/src/components/computers/ComputerRestartButton.tsx
+#: apps/web/src/components/DesktopUpdates.tsx
 msgid "Restarting…"
 msgstr "Yeniden başlatılıyor…"
 
@@ -15545,6 +15582,11 @@ msgstr "10 dakika içinde {app} üzerinden <0>{code}</0> gönder."
 msgid "Send <0>{code}</0> to <1>{address}</1> from {app} within 10 minutes."
 msgstr "10 dakika içinde {app} üzerinden <1>{address}</1> adresine <0>{code}</0> gönder."
 
+#: apps/mobile/lib/thread/send/thread-send.ts
+#: apps/web/src/pages/shell/composer/chat-composer-area.tsx
+msgid "Send a message before starting a side chat."
+msgstr "Yan sohbet başlatmadan önce bir mesaj gönder."
+
 #: apps/web/src/pages/auth/Redeem.tsx
 msgid "Send a new code"
 msgstr "Yeni kod gönder"
@@ -16125,6 +16167,16 @@ msgstr "Son ölçüm gösteriliyor"
 #: apps/mobile/components/thread/thread-error-notice.tsx
 msgid "Showing the last loaded messages."
 msgstr "Son yüklenen mesajlar gösteriliyor."
+
+#: apps/mobile/components/composer/thread-composer.tsx
+#: apps/mobile/components/thread/header/chat-route-header.tsx
+#: apps/mobile/components/thread/side-chats.tsx
+#: apps/mobile/components/thread/thread-screen.tsx
+#: apps/web/src/pages/shell/composer/composer-mentions.tsx
+#: apps/web/src/pages/shell/side-chat/side-chat-panel.tsx
+#: apps/web/src/pages/shell/side-chat/use-side-chats.tsx
+msgid "Side chat"
+msgstr "Yan sohbet"
 
 #: apps/web/src/pages/settings/AccountSettingsOverlay.tsx
 #: apps/web/src/pages/settings/settings-search.ts

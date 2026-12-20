@@ -2777,6 +2777,7 @@ msgstr "Créditos disponíveis"
 
 #: apps/mobile/components/settings/space-availability.tsx
 #: apps/web/src/components/integrations/space-availability.tsx
+#: apps/web/src/pages/integrations/McpServersOverlay.tsx
 msgid "Available in"
 msgstr "Disponível em"
 
@@ -4227,6 +4228,10 @@ msgstr "Fechar painel"
 #: apps/web/src/components/messages/ArtifactFileCard.tsx
 msgid "Close preview"
 msgstr "Fechar pré-visualização"
+
+#: apps/web/src/pages/shell/side-chat/side-chat-panel.tsx
+msgid "Close side chat"
+msgstr "Fechar chat paralelo"
 
 #: apps/web/src/components/integrations/skills-dialog.tsx
 msgid "Close skills"
@@ -6800,6 +6805,10 @@ msgstr "Não foi possível carregar as caixas de e-mail"
 msgid "Couldn't load messaging settings"
 msgstr "Não foi possível carregar as configurações de mensagens"
 
+#: apps/web/src/pages/shell/side-chat/side-chat-panel.tsx
+msgid "Couldn’t load older messages."
+msgstr "Não foi possível carregar as mensagens anteriores."
+
 #: apps/web/src/components/pages/PagesList.tsx
 msgid "Couldn't load pages."
 msgstr "Não foi possível carregar as páginas."
@@ -6815,6 +6824,10 @@ msgstr "Não foi possível carregar os bots compartilhados"
 #: apps/web/src/pages/plugins/PluginSubmissionsPanel.tsx
 msgid "Couldn't load submissions"
 msgstr "Não foi possível carregar os envios"
+
+#: apps/web/src/pages/shell/side-chat/side-chat-panel.tsx
+msgid "Couldn’t load the side chat."
+msgstr "Não foi possível carregar o chat paralelo."
 
 #: apps/web/src/pages/SharedPage.tsx
 msgid "Couldn't load this page. Try again."
@@ -6868,6 +6881,11 @@ msgstr "Não foi possível iniciar o controle ao vivo. Verifique as configuraç�
 #: apps/mobile/app/computer.tsx
 msgid "Couldn't start the computer"
 msgstr "Não foi possível iniciar o computador"
+
+#: apps/mobile/components/thread/side-chats.tsx
+#: apps/web/src/pages/shell/side-chat/use-side-chats.tsx
+msgid "Couldn’t start the side chat."
+msgstr "Não foi possível iniciar o chat paralelo."
 
 #: apps/mobile/components/cards/OutgoingDraftCard.tsx
 #: apps/web/src/components/messages/OutgoingDraftCard.tsx
@@ -8000,6 +8018,10 @@ msgstr "Baixar CSV"
 #: apps/web/src/components/pages/PageView.tsx
 msgid "Download PDF"
 msgstr "Baixar PDF"
+
+#: apps/web/src/pages/shell/sidebar/sidebar-footer.tsx
+msgid "Downloading update… {percent}%"
+msgstr "Baixando atualização… {percent}%"
 
 #: apps/web/src/components/DesktopUpdates.tsx
 msgid "Downloading…"
@@ -12608,6 +12630,11 @@ msgstr "Abrir Gravação de Tela"
 msgid "Open settings"
 msgstr "Abrir configurações"
 
+#: apps/mobile/lib/thread/send/thread-send.ts
+#: apps/web/src/pages/shell/composer/chat-composer-area.tsx
+msgid "Open Side chat first to attach files or reply."
+msgstr "Abra o chat paralelo primeiro para anexar arquivos ou responder."
+
 #: apps/web/src/pages/shell/sidebar/PointAskOffer.tsx
 msgid "Open System Settings"
 msgstr "Abrir Ajustes do Sistema"
@@ -12620,6 +12647,11 @@ msgstr "Tarefas abertas"
 #: packages/i18n/src/products/cart-checkout.ts
 msgid "Open the chat composer before checking out."
 msgstr "Abra o campo de mensagem do chat antes de finalizar a compra."
+
+#: apps/mobile/lib/thread/send/thread-send.ts
+#: apps/web/src/pages/shell/composer/use-composer-actions.ts
+msgid "Open the main chat to send to a group or run a routine."
+msgstr "Abra o chat principal para enviar a um grupo ou executar uma rotina."
 
 #: apps/web/src/pages/auth/Auth.tsx
 msgid "Open the setup link from your server."
@@ -14600,7 +14632,12 @@ msgstr "Reiniciar para atualizar"
 msgid "Restarting interrupts work and loses unsaved changes. If the computer is gone, only the last saved workspace can be restored."
 msgstr "Reiniciar interrompe o trabalho e descarta as alterações não salvas. Se o computador não existir mais, só será possível restaurar o último espaço de trabalho salvo."
 
+#: apps/web/src/pages/shell/sidebar/sidebar-footer.tsx
+msgid "Restarting to update…"
+msgstr "Reiniciando para atualizar…"
+
 #: apps/web/src/components/computers/ComputerRestartButton.tsx
+#: apps/web/src/components/DesktopUpdates.tsx
 msgid "Restarting…"
 msgstr "Reiniciando…"
 
@@ -15545,6 +15582,11 @@ msgstr "Envie <0>{code}</0> pelo {app} em até 10 minutos."
 msgid "Send <0>{code}</0> to <1>{address}</1> from {app} within 10 minutes."
 msgstr "Envie <0>{code}</0> para <1>{address}</1> pelo {app} em até 10 minutos."
 
+#: apps/mobile/lib/thread/send/thread-send.ts
+#: apps/web/src/pages/shell/composer/chat-composer-area.tsx
+msgid "Send a message before starting a side chat."
+msgstr "Envie uma mensagem antes de iniciar um chat paralelo."
+
 #: apps/web/src/pages/auth/Redeem.tsx
 msgid "Send a new code"
 msgstr "Enviar um novo código"
@@ -16125,6 +16167,16 @@ msgstr "Exibindo a última medição"
 #: apps/mobile/components/thread/thread-error-notice.tsx
 msgid "Showing the last loaded messages."
 msgstr "Mostrando as últimas mensagens carregadas."
+
+#: apps/mobile/components/composer/thread-composer.tsx
+#: apps/mobile/components/thread/header/chat-route-header.tsx
+#: apps/mobile/components/thread/side-chats.tsx
+#: apps/mobile/components/thread/thread-screen.tsx
+#: apps/web/src/pages/shell/composer/composer-mentions.tsx
+#: apps/web/src/pages/shell/side-chat/side-chat-panel.tsx
+#: apps/web/src/pages/shell/side-chat/use-side-chats.tsx
+msgid "Side chat"
+msgstr "Chat paralelo"
 
 #: apps/web/src/pages/settings/AccountSettingsOverlay.tsx
 #: apps/web/src/pages/settings/settings-search.ts

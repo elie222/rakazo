@@ -2777,6 +2777,7 @@ msgstr "사용 가능한 크레딧"
 
 #: apps/mobile/components/settings/space-availability.tsx
 #: apps/web/src/components/integrations/space-availability.tsx
+#: apps/web/src/pages/integrations/McpServersOverlay.tsx
 msgid "Available in"
 msgstr "사용 가능한 곳"
 
@@ -4227,6 +4228,10 @@ msgstr "패널 닫기"
 #: apps/web/src/components/messages/ArtifactFileCard.tsx
 msgid "Close preview"
 msgstr "미리보기 닫기"
+
+#: apps/web/src/pages/shell/side-chat/side-chat-panel.tsx
+msgid "Close side chat"
+msgstr "사이드 채팅 닫기"
 
 #: apps/web/src/components/integrations/skills-dialog.tsx
 msgid "Close skills"
@@ -6800,6 +6805,10 @@ msgstr "메일함을 불러오지 못했습니다"
 msgid "Couldn't load messaging settings"
 msgstr "메시징 설정을 불러올 수 없습니다"
 
+#: apps/web/src/pages/shell/side-chat/side-chat-panel.tsx
+msgid "Couldn’t load older messages."
+msgstr "이전 메시지를 불러오지 못했습니다."
+
 #: apps/web/src/components/pages/PagesList.tsx
 msgid "Couldn't load pages."
 msgstr "페이지를 불러오지 못했습니다."
@@ -6815,6 +6824,10 @@ msgstr "공유된 봇을 불러올 수 없습니다"
 #: apps/web/src/pages/plugins/PluginSubmissionsPanel.tsx
 msgid "Couldn't load submissions"
 msgstr "제출 목록을 불러오지 못했습니다"
+
+#: apps/web/src/pages/shell/side-chat/side-chat-panel.tsx
+msgid "Couldn’t load the side chat."
+msgstr "사이드 채팅을 불러오지 못했습니다."
 
 #: apps/web/src/pages/SharedPage.tsx
 msgid "Couldn't load this page. Try again."
@@ -6868,6 +6881,11 @@ msgstr "실시간 제어를 시작하지 못했습니다. 음성 설정을 확�
 #: apps/mobile/app/computer.tsx
 msgid "Couldn't start the computer"
 msgstr "컴퓨터를 시작하지 못했습니다"
+
+#: apps/mobile/components/thread/side-chats.tsx
+#: apps/web/src/pages/shell/side-chat/use-side-chats.tsx
+msgid "Couldn’t start the side chat."
+msgstr "사이드 채팅을 시작하지 못했습니다."
 
 #: apps/mobile/components/cards/OutgoingDraftCard.tsx
 #: apps/web/src/components/messages/OutgoingDraftCard.tsx
@@ -8000,6 +8018,10 @@ msgstr "CSV 다운로드"
 #: apps/web/src/components/pages/PageView.tsx
 msgid "Download PDF"
 msgstr "PDF 다운로드"
+
+#: apps/web/src/pages/shell/sidebar/sidebar-footer.tsx
+msgid "Downloading update… {percent}%"
+msgstr "업데이트 다운로드 중… {percent}%"
 
 #: apps/web/src/components/DesktopUpdates.tsx
 msgid "Downloading…"
@@ -12608,6 +12630,11 @@ msgstr "화면 기록 열기"
 msgid "Open settings"
 msgstr "설정 열기"
 
+#: apps/mobile/lib/thread/send/thread-send.ts
+#: apps/web/src/pages/shell/composer/chat-composer-area.tsx
+msgid "Open Side chat first to attach files or reply."
+msgstr "파일을 첨부하거나 답장하려면 먼저 사이드 채팅을 여세요."
+
 #: apps/web/src/pages/shell/sidebar/PointAskOffer.tsx
 msgid "Open System Settings"
 msgstr "시스템 설정 열기"
@@ -12620,6 +12647,11 @@ msgstr "진행 중인 작업"
 #: packages/i18n/src/products/cart-checkout.ts
 msgid "Open the chat composer before checking out."
 msgstr "결제하기 전에 채팅 입력창을 여세요."
+
+#: apps/mobile/lib/thread/send/thread-send.ts
+#: apps/web/src/pages/shell/composer/use-composer-actions.ts
+msgid "Open the main chat to send to a group or run a routine."
+msgstr "그룹에 보내거나 자동 실행을 하려면 메인 채팅을 여세요."
 
 #: apps/web/src/pages/auth/Auth.tsx
 msgid "Open the setup link from your server."
@@ -14600,7 +14632,12 @@ msgstr "다시 시작하여 업데이트"
 msgid "Restarting interrupts work and loses unsaved changes. If the computer is gone, only the last saved workspace can be restored."
 msgstr "다시 시작하면 작업이 중단되고 저장하지 않은 변경 사항이 사라집니다. 컴퓨터가 없어진 경우 마지막으로 저장된 작업 공간만 복원할 수 있습니다."
 
+#: apps/web/src/pages/shell/sidebar/sidebar-footer.tsx
+msgid "Restarting to update…"
+msgstr "업데이트를 위해 다시 시작하는 중…"
+
 #: apps/web/src/components/computers/ComputerRestartButton.tsx
+#: apps/web/src/components/DesktopUpdates.tsx
 msgid "Restarting…"
 msgstr "다시 시작하는 중…"
 
@@ -15545,6 +15582,11 @@ msgstr "10분 이내에 {app}에서 <0>{code}</0>를 보내세요."
 msgid "Send <0>{code}</0> to <1>{address}</1> from {app} within 10 minutes."
 msgstr "10분 이내에 {app}에서 <1>{address}</1>(으)로 <0>{code}</0>를 보내세요."
 
+#: apps/mobile/lib/thread/send/thread-send.ts
+#: apps/web/src/pages/shell/composer/chat-composer-area.tsx
+msgid "Send a message before starting a side chat."
+msgstr "사이드 채팅을 시작하기 전에 메시지를 먼저 보내세요."
+
 #: apps/web/src/pages/auth/Redeem.tsx
 msgid "Send a new code"
 msgstr "새 코드 보내기"
@@ -16125,6 +16167,16 @@ msgstr "마지막으로 확인한 값 표시 중"
 #: apps/mobile/components/thread/thread-error-notice.tsx
 msgid "Showing the last loaded messages."
 msgstr "마지막으로 불러온 메시지를 표시하고 있습니다."
+
+#: apps/mobile/components/composer/thread-composer.tsx
+#: apps/mobile/components/thread/header/chat-route-header.tsx
+#: apps/mobile/components/thread/side-chats.tsx
+#: apps/mobile/components/thread/thread-screen.tsx
+#: apps/web/src/pages/shell/composer/composer-mentions.tsx
+#: apps/web/src/pages/shell/side-chat/side-chat-panel.tsx
+#: apps/web/src/pages/shell/side-chat/use-side-chats.tsx
+msgid "Side chat"
+msgstr "사이드 채팅"
 
 #: apps/web/src/pages/settings/AccountSettingsOverlay.tsx
 #: apps/web/src/pages/settings/settings-search.ts

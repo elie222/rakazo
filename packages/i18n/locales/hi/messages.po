@@ -2777,6 +2777,7 @@ msgstr "उपलब्ध क्रेडिट"
 
 #: apps/mobile/components/settings/space-availability.tsx
 #: apps/web/src/components/integrations/space-availability.tsx
+#: apps/web/src/pages/integrations/McpServersOverlay.tsx
 msgid "Available in"
 msgstr "इसमें उपलब्ध"
 
@@ -4227,6 +4228,10 @@ msgstr "पैनल बंद करें"
 #: apps/web/src/components/messages/ArtifactFileCard.tsx
 msgid "Close preview"
 msgstr "प्रीव्यू बंद करें"
+
+#: apps/web/src/pages/shell/side-chat/side-chat-panel.tsx
+msgid "Close side chat"
+msgstr "साइड चैट बंद करें"
 
 #: apps/web/src/components/integrations/skills-dialog.tsx
 msgid "Close skills"
@@ -6800,6 +6805,10 @@ msgstr "मेलबॉक्स लोड नहीं हो सके"
 msgid "Couldn't load messaging settings"
 msgstr "मैसेजिंग सेटिंग्स लोड नहीं हो सकीं"
 
+#: apps/web/src/pages/shell/side-chat/side-chat-panel.tsx
+msgid "Couldn’t load older messages."
+msgstr "पुराने संदेश लोड नहीं हो सके।"
+
 #: apps/web/src/components/pages/PagesList.tsx
 msgid "Couldn't load pages."
 msgstr "पेज लोड नहीं हो सके।"
@@ -6815,6 +6824,10 @@ msgstr "शेयर किए गए बॉट्स लोड नहीं ह
 #: apps/web/src/pages/plugins/PluginSubmissionsPanel.tsx
 msgid "Couldn't load submissions"
 msgstr "सबमिशन लोड नहीं हो सके"
+
+#: apps/web/src/pages/shell/side-chat/side-chat-panel.tsx
+msgid "Couldn’t load the side chat."
+msgstr "साइड चैट लोड नहीं हो सकी।"
 
 #: apps/web/src/pages/SharedPage.tsx
 msgid "Couldn't load this page. Try again."
@@ -6868,6 +6881,11 @@ msgstr "लाइव कंट्रोल शुरू नहीं हो स�
 #: apps/mobile/app/computer.tsx
 msgid "Couldn't start the computer"
 msgstr "कंप्यूटर शुरू नहीं हो सका"
+
+#: apps/mobile/components/thread/side-chats.tsx
+#: apps/web/src/pages/shell/side-chat/use-side-chats.tsx
+msgid "Couldn’t start the side chat."
+msgstr "साइड चैट शुरू नहीं हो सकी।"
 
 #: apps/mobile/components/cards/OutgoingDraftCard.tsx
 #: apps/web/src/components/messages/OutgoingDraftCard.tsx
@@ -8000,6 +8018,10 @@ msgstr "CSV डाउनलोड करें"
 #: apps/web/src/components/pages/PageView.tsx
 msgid "Download PDF"
 msgstr "PDF डाउनलोड करें"
+
+#: apps/web/src/pages/shell/sidebar/sidebar-footer.tsx
+msgid "Downloading update… {percent}%"
+msgstr "अपडेट डाउनलोड हो रहा है… {percent}%"
 
 #: apps/web/src/components/DesktopUpdates.tsx
 msgid "Downloading…"
@@ -12608,6 +12630,11 @@ msgstr "स्क्रीन रिकॉर्डिंग खोलें"
 msgid "Open settings"
 msgstr "सेटिंग्स खोलें"
 
+#: apps/mobile/lib/thread/send/thread-send.ts
+#: apps/web/src/pages/shell/composer/chat-composer-area.tsx
+msgid "Open Side chat first to attach files or reply."
+msgstr "फ़ाइलें अटैच करने या जवाब देने के लिए पहले साइड चैट खोलें।"
+
 #: apps/web/src/pages/shell/sidebar/PointAskOffer.tsx
 msgid "Open System Settings"
 msgstr "सिस्टम सेटिंग्स खोलें"
@@ -12620,6 +12647,11 @@ msgstr "खुले टास्क"
 #: packages/i18n/src/products/cart-checkout.ts
 msgid "Open the chat composer before checking out."
 msgstr "चेकआउट करने से पहले चैट कंपोज़र खोलें।"
+
+#: apps/mobile/lib/thread/send/thread-send.ts
+#: apps/web/src/pages/shell/composer/use-composer-actions.ts
+msgid "Open the main chat to send to a group or run a routine."
+msgstr "ग्रुप को भेजने या रूटीन चलाने के लिए मुख्य चैट खोलें।"
 
 #: apps/web/src/pages/auth/Auth.tsx
 msgid "Open the setup link from your server."
@@ -14600,7 +14632,12 @@ msgstr "अपडेट के लिए रीस्टार्ट करे�
 msgid "Restarting interrupts work and loses unsaved changes. If the computer is gone, only the last saved workspace can be restored."
 msgstr "रीस्टार्ट करने से काम बाधित होता है और बिना सहेजे बदलाव खो जाते हैं। अगर कंप्यूटर उपलब्ध नहीं है, तो केवल आखिरी बार सहेजा गया वर्कस्पेस ही रिस्टोर किया जा सकता है।"
 
+#: apps/web/src/pages/shell/sidebar/sidebar-footer.tsx
+msgid "Restarting to update…"
+msgstr "अपडेट के लिए रीस्टार्ट हो रहा है…"
+
 #: apps/web/src/components/computers/ComputerRestartButton.tsx
+#: apps/web/src/components/DesktopUpdates.tsx
 msgid "Restarting…"
 msgstr "रीस्टार्ट हो रहा है…"
 
@@ -15545,6 +15582,11 @@ msgstr "10 मिनट के अंदर {app} से <0>{code}</0> भेज
 msgid "Send <0>{code}</0> to <1>{address}</1> from {app} within 10 minutes."
 msgstr "10 मिनट के अंदर {app} से <1>{address}</1> पर <0>{code}</0> भेजें।"
 
+#: apps/mobile/lib/thread/send/thread-send.ts
+#: apps/web/src/pages/shell/composer/chat-composer-area.tsx
+msgid "Send a message before starting a side chat."
+msgstr "साइड चैट शुरू करने से पहले एक संदेश भेजें।"
+
 #: apps/web/src/pages/auth/Redeem.tsx
 msgid "Send a new code"
 msgstr "नया कोड भेजें"
@@ -16125,6 +16167,16 @@ msgstr "पिछली रीडिंग दिख रही है"
 #: apps/mobile/components/thread/thread-error-notice.tsx
 msgid "Showing the last loaded messages."
 msgstr "आख़िरी बार लोड हुए संदेश दिखाए जा रहे हैं।"
+
+#: apps/mobile/components/composer/thread-composer.tsx
+#: apps/mobile/components/thread/header/chat-route-header.tsx
+#: apps/mobile/components/thread/side-chats.tsx
+#: apps/mobile/components/thread/thread-screen.tsx
+#: apps/web/src/pages/shell/composer/composer-mentions.tsx
+#: apps/web/src/pages/shell/side-chat/side-chat-panel.tsx
+#: apps/web/src/pages/shell/side-chat/use-side-chats.tsx
+msgid "Side chat"
+msgstr "साइड चैट"
 
 #: apps/web/src/pages/settings/AccountSettingsOverlay.tsx
 #: apps/web/src/pages/settings/settings-search.ts
