@@ -203,9 +203,8 @@ export async function completeRun(ctx: RunContext) {
       ({ key }) => !containsSecret(key, ctx.secrets),
     ),
     markUnread: marksUnread,
-    // Only a reply that holds the whole turn stands for it; earlier messages of this run would
-    // sit between the turn's prompt and the reply.
-    ...(reply.transcript && blocks.length > 0 && !reply.publishedMidTurnUserMessage
+    // Replay checks ownership against the visible history before using the transcript.
+    ...(reply.transcript && blocks.length > 0
       ? { transcript: keptTurnTranscript(reply.transcript, ctx.secrets) }
       : {}),
   });
