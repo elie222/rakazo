@@ -523,7 +523,10 @@ describe("dev sandbox service, templates, billing and cleanup", () => {
     expect(saved).toMatchObject({ name: "repo-dev", defaultSize: "small", replaced: false });
     const firstProviderRef = [...sandbox.devTemplates.keys()][0]!;
 
-    // Silent overwrite is refused.
+    // A refused overwrite cannot extend retention.
+    const source = harness.sandboxes.get(created.sandboxId)!;
+    source.expiresAt = new Date(Date.now() + 60_000);
+    const expiry = source.expiresAt;
     await expect(
       saveDevSandboxTemplate(
         deps,
@@ -532,6 +535,7 @@ describe("dev sandbox service, templates, billing and cleanup", () => {
         adapterContext(),
       ),
     ).rejects.toThrow(/replace: true/);
+    expect(source.expiresAt).toEqual(expiry);
 
     // Bot B cannot replace or delete Bot A's template, but CAN boot a sandbox from it.
     await expect(
@@ -567,6 +571,34 @@ describe("dev sandbox service, templates, billing and cleanup", () => {
     const disconnected = await listDevSandboxes(deps, botA);
     expect(disconnected.sandboxes).toHaveLength(1);
     expect(disconnected.templates).toEqual([]);
+  });
+
+  it("leaves idle time and cleanup unchanged after a rejected command or template save", async () => {
+    const plan: { maxPlanSize: "xlarge" | "standard" } = { maxPlanSize: "xlarge" };
+    const harness = createInMemoryHarness(plan);
+    const deps = { prisma: harness.prisma, sandbox: new FakeSandboxProvider(), jobs: harness.jobs };
+    const scope = { spaceId: "space-1", botId: "bot-a", userId: "user-1" };
+    const { sandboxId } = await createDevSandboxForBot(
+      deps,
+      scope,
+      { size: "xlarge" },
+      adapterContext(),
+    );
+    const row = harness.sandboxes.get(sandboxId)!;
+    row.lastUsedAt = new Date(Date.now() - 3600000);
+    row.runningSince = row.lastUsedAt;
+    const before = { ...row };
+    plan.maxPlanSize = "standard";
+    await expect(
+      execInDevSandbox(deps, scope, { sandboxId, command: "pwd" }, adapterContext()),
+    ).rejects.toThrow(/not available/);
+    await expect(
+      saveDevSandboxTemplate(deps, scope, { sandboxId, name: "test" }, adapterContext()),
+    ).rejects.toThrow(/not available/);
+    expect(row).toEqual(before);
+    plan.maxPlanSize = "xlarge";
+    await execInDevSandbox(deps, scope, { sandboxId, command: "pwd" }, adapterContext());
+    expect(harness.runs).toHaveLength(2);
   });
 
   it("enforces Space capacity cap, plan size limits, and small-size billing", async () => {
