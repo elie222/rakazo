@@ -40,6 +40,7 @@ type Rpc = {
   artifacts: { create: ReturnType<typeof vi.fn> };
   threads: {
     get: ReturnType<typeof vi.fn>;
+    answer: ReturnType<typeof vi.fn>;
     send: ReturnType<typeof vi.fn>;
     sendWithRoutines: ReturnType<typeof vi.fn>;
     retry: ReturnType<typeof vi.fn>;
@@ -138,6 +139,7 @@ beforeEach(() => {
     artifacts: { create: vi.fn() },
     threads: {
       get: vi.fn(),
+      answer: vi.fn(),
       send: vi.fn(),
       sendWithRoutines: vi.fn(),
       retry: vi.fn(),
@@ -151,6 +153,33 @@ beforeEach(() => {
 afterEach(() => {
   act(() => root.unmount());
   localStorage.clear();
+});
+
+it("reconciles an outdated phone approval without resubmitting it", async () => {
+  const conflict = Object.assign(new Error("Phone changed"), { status: 409 });
+  const phoneReview = "b".repeat(64);
+  const refresh = vi.fn(refreshThread);
+  refreshThread = refresh;
+  rpc.threads.answer.mockRejectedValueOnce(conflict);
+  const card: ThreadMessage = {
+    id: "card",
+    runId: "run",
+    threadId: "thread",
+    role: "bot",
+    seq: 2,
+    createdAt: "2026-01-01T00:00:00.000Z",
+    blocks: [{ kind: "ask", text: "Allow?", approvalEffectId: "effect", phoneReview }],
+  };
+  await expect(latest.answerMessage(card, "allow")).rejects.toBe(conflict);
+  expect(rpc.threads.answer).toHaveBeenCalledExactlyOnceWith(
+    expect.objectContaining({
+      messageId: "card",
+      approvalEffectId: "effect",
+      phoneReview,
+      answer: "allow",
+    }),
+  );
+  expect(refresh).toHaveBeenCalledExactlyOnceWith("bot-1");
 });
 
 it.each([undefined, 1, 8])(

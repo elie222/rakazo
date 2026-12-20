@@ -819,6 +819,39 @@ describe("call session", () => {
     );
   });
 
+  it("reloads a phone approval after a stale tap without repeating the decision", async () => {
+    vi.stubGlobal("window", { addEventListener: () => undefined });
+    try {
+      syncCallIdentity("me");
+      await answeredCall({ botId: "call-bot", botName: "Ada" });
+      const feed = vi.mocked(runThreadSubscription).mock.calls.at(-1)![0];
+      const waiting = { ...waitingRun!, userId: "me" };
+      const phoneReview = "a".repeat(64);
+      const card = approvalMessage();
+      const block = card.blocks[0];
+      if (block?.kind !== "ask") throw new Error("Expected a pending approval");
+      block.phoneReview = phoneReview;
+      getThread.mockResolvedValue(snapshot([card], waiting));
+      await feed.refresh();
+      const approval = getSnapshot()?.approval;
+      const conflict = Object.assign(new Error("Phone changed"), { status: 409 });
+      answer.mockRejectedValueOnce(conflict);
+      getThread.mockResolvedValue(snapshot([answered(card)], waiting));
+      await expect(answerCallApproval(approval!, "allow")).rejects.toBe(conflict);
+      expect(answer).toHaveBeenCalledExactlyOnceWith(
+        expect.objectContaining({
+          approvalEffectId: "effect-1",
+          phoneReview,
+          answer: "allow",
+        }),
+      );
+      expect(getSnapshot()?.approval).toBeUndefined();
+    } finally {
+      forgetSignedInUser();
+      vi.unstubAllGlobals();
+    }
+  });
+
   it("speaks the reply to a pending approval tapped before the caller speaks", async () => {
     vi.stubGlobal("window", { addEventListener: () => undefined });
     try {

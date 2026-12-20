@@ -30,13 +30,14 @@ import type {
   Bot,
   Computer,
   effectiveMemoryScope,
+  PhoneChoice,
   RoutineItemNote,
   RoutineItemScope,
   Run,
   Task,
   Thread,
 } from "@rakazo/db";
-import { dropRunTurnCheckpoint, saveRunTurnCheckpoint } from "@rakazo/db";
+import { dropRunTurnCheckpoint, readJsonColumn, saveRunTurnCheckpoint } from "@rakazo/db";
 import { getLogger } from "@rakazo/logging";
 import type {
   ApprovalPausedToolResult,
@@ -49,6 +50,11 @@ import {
 import { appendOutsideText } from "../../approvals/review-target-sources.js";
 import type { ComputerExecutionLease } from "../../computers/computer-lifecycle.js";
 import type { UnchangedVisualStreak } from "../../computers/screens/computer-tools.js";
+import {
+  PHONE_APP_USAGE_TOOL,
+  phoneUsageReplay,
+  storedPhoneUsage,
+} from "../../devices/tools/phone-app-usage.tool-definition.js";
 import type { selectRunConnections } from "../../integrations/connection-context.js";
 import type { RunMediaSources } from "../../media/media-sources.js";
 import type { loadBotMessageContext } from "../../messaging/bot-messages.js";
@@ -58,12 +64,14 @@ import type { inferScript } from "../../runtime/scripted-runtime.js";
 import type { VaultItemUse } from "../../secrets/bot-secrets.js";
 import { secretPausedToolResult } from "../../secrets/run-secret.js";
 import { recordVaultItemUse } from "../../secrets/vault/vault-activity.js";
+import { USE_TOOL } from "../../tools/builtin.tool-definition.js";
 import { partitionTools } from "../../tools/builtin-tool-bridge.js";
 import type { FleetRun } from "../../tools/fleet-tools.js";
 import type { ExecutorDeps } from "../executor/executor-deps.js";
 import type { createRunWorkspaceCheckpoint } from "../lifecycle/run-lifecycle.js";
 import { PausedTurnToolsUnavailableError } from "../lifecycle/run-lifecycle.js";
 import { subagentMarksUnread } from "../lifecycle/run-notifications.js";
+import { toolTargetName } from "../turn/answered-on-resume.js";
 import type { ScreenTurn } from "../turn/screen-turn.js";
 import { providerToolCallId, runToolCallIds } from "../turn/tool-call-ids.js";
 import type { LoopGuardStreak } from "../turn/tool-loop.js";
@@ -210,6 +218,8 @@ export interface ScreenState {
 
 /** What one attempt changes while it runs. Every piece shares these objects by reference. */
 export interface RunState {
+  phoneChoice?: PhoneChoice;
+  phoneReferences?: Map<string, string | null>;
   routineScript?: string;
   routineItemNotes?: RoutineItemNote[];
   lease: RunLeaseState;
@@ -635,7 +645,15 @@ export async function saveTurnCheckpoint(
   const blob = ctx.state.locationSecrets
     ? serializeTurnCheckpoint(saved, ctx.state.locationSecrets)
     : JSON.stringify(saved);
-  await saveRunTurnCheckpoint(deps.prisma, run, workerId, fence, blob);
+  const choice = ctx.state.phoneChoice;
+  await saveRunTurnCheckpoint(
+    deps.prisma,
+    run,
+    workerId,
+    fence,
+    blob,
+    choice?.request && (choice.choiceId === null || choice.previous?.length) ? choice : undefined,
+  );
   effects.storedTurnCheckpoint = true;
 }
 
@@ -776,6 +794,64 @@ export function restoreTurnCheckpointEffects(
     // Decryption happens earlier and must still fail closed.
     return undefined;
   }
+}
+
+/** An old checkpoint can name a phone by label or omit it. Supply the bound id
+ * before live input validation, even after dispatch has consumed the approval. */
+export async function restorePhoneUsageCall(
+  ctx: RunContext,
+  turnCheckpoint: string,
+  model: { provider: string; id: string },
+): Promise<string> {
+  const name = PHONE_APP_USAGE_TOOL;
+  const approvals = ctx.tools.approvedReplays;
+  const approved = approvals.nextToolName();
+  const assignment = ctx.state.effects.restoredPending;
+  if (
+    approved
+      ? approved !== name
+      : !assignment || !isToolEffectIdempotencyKey(assignment.fingerprint, ctx.runId, name)
+  )
+    return turnCheckpoint;
+  if (!ctx.tools.offered.some((tool) => tool.name === name && !tool.route)) return turnCheckpoint;
+  const saved = restoreTurnCheckpoint(turnCheckpoint, model);
+  const pending = resumingTurnCheckpointCalls(saved).find(
+    (call) => call.id === saved.pendingToolCallId,
+  );
+  if (!pending || toolTargetName(pending) !== name) return turnCheckpoint;
+
+  let request = approvals.nextRequest();
+  if (!approved && assignment) {
+    const { fingerprint, occurrence } = assignment;
+    const idempotencyKey = occurrence ? `${fingerprint}:${occurrence}` : fingerprint;
+    const effect = await ctx.deps.prisma.externalEffect.findUnique({
+      where: {
+        idempotencyKey,
+        runId: ctx.runId,
+        spaceId: ctx.run.spaceId,
+        kind: name,
+        status: { in: ["executing", "completed", "uncertain"] },
+      },
+      select: { id: true, request: true },
+    });
+    if (!effect) return turnCheckpoint;
+    const bound = readJsonColumn(
+      storedPhoneUsage,
+      effect.request,
+      {
+        table: "external_effects",
+        column: "request",
+        id: effect.id,
+      },
+      "reject",
+    );
+    if (toolEffectIdempotencyKey(ctx.runId, name, bound, occurrence) !== idempotencyKey)
+      return turnCheckpoint;
+    request = bound;
+  }
+  const args = phoneUsageReplay.parse(request);
+  pending.arguments = pending.name === USE_TOOL ? { name, arguments: args } : args;
+  return JSON.stringify(saved);
 }
 
 /** The group of the chat the run works for, which a helper's own thread does not carry. */

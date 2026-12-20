@@ -400,6 +400,16 @@ describe("executor tool effect ownership", () => {
 });
 
 describe("buildApprovalContinuation", () => {
+  it("replays a stored phone id through the current deferred tool schema", () => {
+    const approved = { kind: "phone_app_usage", request: { phone: "phone-2", app: "Reader" } };
+    const continuation = buildApprovalContinuation([approved], JSON.stringify, {
+      exposedToolNames: new Set(["use_tool"]),
+    });
+    expect(continuation).toContain(
+      'use_tool: {"name":"phone_app_usage","arguments":{"deviceId":"phone-2","app":"Reader"}}',
+    );
+  });
+
   it("opens with the resume instructions, then each approved request", () => {
     expect(
       buildApprovalContinuation([{ kind: "shell", request: { command: "ls" } }], (request) =>

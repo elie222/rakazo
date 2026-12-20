@@ -80,6 +80,7 @@ export const BUILTIN_TOOL_NAMES = [
   "list_reminders",
   "create_reminder",
   "complete_reminder",
+  "list_devices",
   "phone_app_usage",
   "read_usage",
   "search_notes",

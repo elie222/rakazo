@@ -379,6 +379,12 @@ function usageOperationKind(
   return base;
 }
 
+export type PiContextProjection = (context: Context) => {
+  context: Context;
+  redacted: Context;
+  afterReservation(): Promise<Context>;
+};
+
 /** Guard and account every actual model invocation, including tools, failures and subagents. */
 export function observedPiStream(
   models: Models,
@@ -397,7 +403,7 @@ export function observedPiStream(
     operationKind: "answer",
   },
   hooks?: {
-    prepareContext?: (context: Context, model: Model<Api>) => Context;
+    prepareContext?: PiContextProjection;
     imageTokens?: ContextBudget["imageTokens"];
     onUsage?: (usage: AgentUsage) => void;
     recordUsage?: (event: Extract<AgentRuntimeEvent, { type: "usage" }>) => void | Promise<void>;
@@ -501,11 +507,17 @@ export function observedPiStream(
         options?.signal?.throwIfAborted();
         // Reject an unsupported declared control before reserving or making any request.
         const cacheRetention = resolvePiCacheRetention(model, options?.cacheRetention);
-        const preparedContext = hooks?.prepareContext?.(context, model) ?? context;
-        recordPiTelemetryContent(span, "pi.ai.prompt", preparedContext);
-        inputTokensEstimate = observer
-          ? estimateModelContextTokens(preparedContext, hooks?.imageTokens)
-          : 0;
+        const projection = hooks?.prepareContext?.(context);
+        let preparedContext = projection?.context ?? context;
+        // A per-request projection may include private facts that belong only on the wire.
+        if (!projection) recordPiTelemetryContent(span, "pi.ai.prompt", context);
+        const estimate = (ctx: Context) => estimateModelContextTokens(ctx, hooks?.imageTokens);
+        inputTokensEstimate = observer ? estimate(preparedContext) : 0;
+        // The unavailable notice can be longer than a short tool result.
+        const reservedInput =
+          observer && projection
+            ? Math.max(inputTokensEstimate, estimate(projection.redacted))
+            : inputTokensEstimate;
         const cacheWriteRetention = requestedPiCacheWriteRetention(model, cacheRetention);
         reservation = observer
           ? await observer.beforeCall({
@@ -514,11 +526,11 @@ export function observedPiStream(
               operationKind: attribution.operationKind,
               provider: model.provider,
               modelId: model.id,
-              inputTokensEstimate,
+              inputTokensEstimate: reservedInput,
               maxOutputTokens: options?.maxTokens ?? model.maxTokens,
               maxCostUsd: maximumModelCallCost(
                 model.cost,
-                inputTokensEstimate,
+                reservedInput,
                 options?.maxTokens ?? model.maxTokens,
                 cacheWriteRetention,
               ),
@@ -526,6 +538,12 @@ export function observedPiStream(
             })
           : undefined;
         options?.signal?.throwIfAborted();
+        if (observer && projection) {
+          preparedContext = await projection.afterReservation();
+          options?.signal?.throwIfAborted();
+          if (preparedContext !== projection.context)
+            inputTokensEstimate = estimate(preparedContext);
+        }
         started = true;
         // Some Pi adapters reject custom fetch outright. Only audited SSE families opt in.
         collectRawUsage =

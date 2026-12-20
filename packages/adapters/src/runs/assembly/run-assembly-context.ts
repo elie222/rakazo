@@ -55,6 +55,7 @@ import type { ConnectedRun, RunRecords, SavedTurn } from "./run-assembly-records
 import type { ComputerInstructions } from "./run-computer-instructions.js";
 import type { RunContext, RunState } from "./run-context.js";
 import {
+  restorePhoneUsageCall,
   restoreTurnCheckpointEffects,
   resumingCheckpointCalls,
   seedIntroEffectOccurrences,
@@ -161,6 +162,7 @@ export async function createRunContext(
   const reply = await createReplyState(deps, run, runSecrets);
   const script = scripted ? inferScript(task.prompt, takeoverResume?.checkpoint) : undefined;
   const state: RunState = {
+    phoneChoice: parts.saved.phoneChoice,
     lease,
     computerUse,
     runningHelpers,
@@ -421,6 +423,7 @@ export async function buildTurnPrompt(
       savedComputerMode?.mode,
       offlineCalls,
     );
+    if (turnCheckpoint) turnCheckpoint = await restorePhoneUsageCall(ctx, turnCheckpoint, model);
     if (checkpointModelResolver && !turnCheckpoint)
       throw new Error("Pinned computer mode checkpoint cannot be restored");
   }

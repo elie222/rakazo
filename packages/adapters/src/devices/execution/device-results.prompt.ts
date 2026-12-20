@@ -1,6 +1,10 @@
 import type { DeviceActionId, DeviceActionResult } from "@rakazo/contracts";
 import { APP_USAGE_TODAY } from "@rakazo/contracts";
 
+export const PHONE_GRANT_REQUIRED =
+  "The selected phone has no bot permission for this action. Ask the user to check access on that phone. Do not switch phones.";
+export const PHONE_PLATFORM_UNAVAILABLE =
+  "This action is unavailable on the selected phone's platform. Tell the user. Do not switch phones.";
 export const PHONE_UNAVAILABLE = {
   error: "That phone is not paired, or the user turned this off on it. Tell the user.",
 };

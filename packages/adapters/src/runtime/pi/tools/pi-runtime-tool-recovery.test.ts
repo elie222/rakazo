@@ -60,6 +60,21 @@ function firstText(content: unknown): string {
 }
 
 describe("recovering shortened connector results", () => {
+  it("keeps a recovered page under the same directory access check as its source", async () => {
+    const host = hostFor(async () => ({ body: "A long comment. ".repeat(2_000) }));
+    host.directoryResultIds = new Set(["private"]);
+    const tools = toAgentTools([connector], host);
+    const read = tools.find((tool) => tool.name === READ_TOOL_RESULT)!;
+    const source = tools.find((tool) => tool.name === connector.name)!;
+    for (const call of ["private", "ordinary"]) {
+      const result = await source.execute(call, {});
+      const id = /read_tool_result, id "([^"]+)"/.exec(firstText(result.content))?.[1];
+      expect(id).toBeDefined();
+      await read.execute(`page-${call}`, { id });
+    }
+    expect(host.directoryResultIds).toEqual(new Set(["private", "page-private"]));
+  });
+
   it.each(["read_note", "read_mac_mail", "read_mac_messages"])(
     "pages through a long %s without a second device read",
     async (name) => {

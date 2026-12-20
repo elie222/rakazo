@@ -1,3 +1,4 @@
+import { isApprovalAskBlock } from "@rakazo/core";
 import type { PrismaClient } from "@rakazo/db";
 import { describe, expect, it, vi } from "vitest";
 import {
@@ -9,6 +10,50 @@ import {
 } from "./thread-message-pages.js";
 
 describe("thread message pages", () => {
+  it("keeps an old usage approval deniable without exposing the pairing in history", async () => {
+    const effect = {
+      id: "effect",
+      kind: "phone_app_usage",
+      request: { phone: "pair-12345", app: "Reader" },
+      status: "intended",
+      runId: "run",
+      spaceId: "space",
+    };
+    const card = {
+      kind: "ask",
+      approvalEffectId: effect.id,
+      text: "Allow Phone app usage?",
+      detail: "Please check pair-12345\nPhone: pair-12345\nApp: Reader",
+      status: "pending",
+      actions: [
+        { id: "allow", label: "Allow once" },
+        { id: "deny", label: "Deny" },
+      ],
+    };
+    const row = {
+      id: "message",
+      threadId: "thread",
+      seq: 1,
+      runId: "run",
+      role: "bot",
+      blocks: [card],
+      createdAt: new Date(),
+    };
+    const prisma = {
+      message: { findMany: async () => [row] },
+      externalEffect: { findMany: async () => [effect] },
+    } as unknown as PrismaClient;
+    const { messages } = await loadMessagePage(prisma, "thread", undefined, 3, undefined, true);
+    const shown = messages[0]?.blocks[0];
+    expect(shown).toMatchObject({
+      actions: [{ id: "deny" }],
+      detail: expect.stringContaining("Reader"),
+    });
+    expect(shown && isApprovalAskBlock(shown)).toBe(true);
+    expect(JSON.stringify(messages)).not.toContain(effect.request.phone);
+    expect(card.actions).toHaveLength(2);
+  });
+
   it("names each message's author with one lookup and omits deleted accounts", async () => {
     const row = (id: string, seq: number, authorUserId: string | null, replyTo?: unknown) => ({
       id,

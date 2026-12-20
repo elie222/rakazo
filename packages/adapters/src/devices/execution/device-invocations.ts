@@ -2,6 +2,8 @@ import type { JobPublisher } from "@rakazo/adapter-kit";
 import { deviceInvocationExpiryJob, deviceInvocationExpiryJobKey } from "@rakazo/adapter-kit";
 import type { DeviceActionId, DeviceWork } from "@rakazo/contracts";
 import {
+  APP_USAGE_TODAY,
+  AppUsageAccess,
   DEVICE_INVOCATION_WINDOW_MS,
   DeviceActionId as DeviceActionIds,
   DeviceActions,
@@ -16,6 +18,7 @@ import {
   readJsonColumn,
   reportJsonColumnOnce,
   runAsSystem,
+  TransactionConflictError,
 } from "@rakazo/db";
 import { completeExternalEffect } from "../../approvals/approval-effect.js";
 import type { PairedPhone } from "../registry/paired-phones.js";
@@ -33,10 +36,10 @@ const MAX_CLAIMED = 8;
 /** Every paired phone of a user follows this scope; its signal names no work. */
 export const deviceWorkScope = (userId: string) => `device-work:${userId}`;
 /** The run waiting on one invocation follows this scope. */
-const invocationScope = (invocationId: string) => `device-invocation:${invocationId}`;
+export const invocationScope = (invocationId: string) => `device-invocation:${invocationId}`;
 
 type Events = Pick<ThreadEvents, "publishSpaceChange" | "followSpaceChanges">;
-type Deps = {
+export type DeviceInvocationDeps = {
   prisma: PrismaClient;
   jobs: Pick<JobPublisher, "enqueueIn" | "cancelIn">;
   events: Events;
@@ -59,7 +62,7 @@ async function settledResult(prisma: PrismaClient, effectId: string): Promise<un
  * the outcome there. The phone must still be paired and granted when the invocation is recorded.
  */
 export async function invokeDevice<A extends DeviceActionId>(
-  deps: Deps,
+  deps: DeviceInvocationDeps,
   run: { id: string; userId: string; spaceId: string },
   lease: RunLease,
   effectId: string,
@@ -77,16 +80,13 @@ export async function invokeDevice<A extends DeviceActionId>(
             select: { id: true, effectId: true, deadline: true },
           });
           if (existing) return existing;
-          const phone = await tx.userDevice.findFirst({
-            where: {
-              id: request.deviceId,
-              userId: run.userId,
-              kind: PAIRED_DEVICE_KIND.mobile,
-              revokedAt: null,
-              grants: { some: { action: request.action } },
-            },
-            select: { id: true },
-          });
+          // A revoke must either see this invocation or remove the grant before we can queue it.
+          const [phone] = await tx.$queryRaw<{ id: string }[]>`
+            SELECT d.id FROM user_devices d JOIN device_grants g ON g."deviceId" = d.id
+            WHERE g."deviceId" = ${request.deviceId} AND g.action = ${request.action}
+              AND d."userId" = ${run.userId} AND d.kind = ${PAIRED_DEVICE_KIND.mobile}
+              AND d."revokedAt" IS NULL
+            FOR SHARE OF d, g`;
           if (!phone) return null;
           const created = await tx.deviceInvocation.create({
             data: {
@@ -123,7 +123,7 @@ export async function invokeDevice<A extends DeviceActionId>(
 
 /** A restarted run waits on the invocation its effect already started, never a new one. */
 export async function resumeDeviceInvocation(
-  deps: Deps,
+  deps: DeviceInvocationDeps,
   effectId: string,
   parent: AbortSignal,
 ): Promise<unknown> {
@@ -135,7 +135,7 @@ export async function resumeDeviceInvocation(
 }
 
 async function awaitDeviceInvocation(
-  deps: Deps,
+  deps: DeviceInvocationDeps,
   invocation: Waiting,
   parent: AbortSignal,
 ): Promise<unknown> {
@@ -161,30 +161,75 @@ async function awaitDeviceInvocation(
   );
 }
 
+type Unanswered = { id: string; effectId: string; phase: string };
+
+/** The caller holds the invocation lock. Only a claim leaves execution uncertain. */
+async function settleUnanswered(
+  tx: Prisma.TransactionClient,
+  row: Unanswered,
+  result: unknown,
+  jobs?: Pick<JobPublisher, "cancelIn">,
+) {
+  await tx.deviceInvocation.update({
+    where: { id: row.id },
+    data: { phase: row.phase === "claimed" ? "uncertain" : "expired" },
+  });
+  const completed = await completeExternalEffect(tx, row.effectId, "executing", result);
+  if (jobs) await jobs.cancelIn(tx, deviceInvocationExpiryJobKey(row.id));
+  return completed;
+}
+
+/** Claim and submit lock the invocation before its grant, including on the previous server. */
+export function lockPhoneWork(
+  tx: Prisma.TransactionClient,
+  deviceId: string,
+  action: DeviceActionId,
+) {
+  return tx.$queryRaw<Unanswered[]>`
+    SELECT id, "effectId", phase FROM device_invocations
+    WHERE "deviceId" = ${deviceId} AND action = ${action} AND phase IN ('queued', 'claimed')
+    ORDER BY deadline, id FOR UPDATE`;
+}
+
+export async function endPreviousPhoneWork(
+  tx: Prisma.TransactionClient,
+  jobs: Pick<JobPublisher, "cancelIn">,
+  deviceId: string,
+  action: DeviceActionId,
+  rows: Unanswered[],
+) {
+  // An insert can finish while the grant change waits. Never lock that new invocation
+  // under the grant lock, since a phone may hold it while waiting for this grant.
+  const pending = await tx.deviceInvocation.count({
+    where: { deviceId, action, phase: { in: ["queued", "claimed"] } },
+  });
+  if (pending !== rows.length) throw new TransactionConflictError("Phone work changed. Try again.");
+  for (const row of rows) await settleUnanswered(tx, row, PHONE_UNAVAILABLE, jobs);
+  return rows.map((row) => row.id);
+}
+
 /**
  * Settles an invocation nobody answered: one the phone never claimed did not start, one it claimed
  * may have. Never sends it again. Returns what the run sees.
  */
 export async function expireDeviceInvocation(
-  deps: Deps,
+  deps: DeviceInvocationDeps,
   invocationId: string,
   options: { cancelBackup: boolean },
 ): Promise<unknown> {
   const settled = await deps.prisma.$transaction(async (tx) => {
-    const [row] = await tx.$queryRaw<{ effectId: string; phase: string }[]>`
-      SELECT "effectId", phase FROM device_invocations WHERE id = ${invocationId} FOR UPDATE`;
+    const [row] = await tx.$queryRaw<Unanswered[]>`
+      SELECT id, "effectId", phase FROM device_invocations WHERE id = ${invocationId} FOR UPDATE`;
     if (!row) return { result: PHONE_UNAVAILABLE, changed: false };
     if (row.phase !== "queued" && row.phase !== "claimed")
       return { result: undefined, effectId: row.effectId, changed: false };
-    const claimed = row.phase === "claimed";
-    const result = claimed ? NO_ANSWER : NOT_STARTED;
-    await tx.deviceInvocation.update({
-      where: { id: invocationId },
-      data: { phase: claimed ? "uncertain" : "expired" },
-    });
-    const completed = await completeExternalEffect(tx, row.effectId, "executing", result);
-    if (options.cancelBackup)
-      await deps.jobs.cancelIn(tx, deviceInvocationExpiryJobKey(invocationId));
+    const result = row.phase === "claimed" ? NO_ANSWER : NOT_STARTED;
+    const completed = await settleUnanswered(
+      tx,
+      row,
+      result,
+      options.cancelBackup ? deps.jobs : undefined,
+    );
     return { result: completed ? result : undefined, effectId: row.effectId, changed: true };
   });
   if (settled.changed)
@@ -208,7 +253,9 @@ const livePhone = (phone: PairedPhone) =>
 
 /** The database clock once the rows are locked; `now()` is fixed at the transaction's start. */
 async function lockedAt(tx: Prisma.TransactionClient): Promise<Date> {
-  const [row] = await tx.$queryRaw<{ at: Date }[]>`SELECT clock_timestamp() AS at`;
+  const [row] = await tx.$queryRaw<
+    { at: Date }[]
+  >`SELECT clock_timestamp() AT TIME ZONE 'UTC' AS at`;
   return row!.at;
 }
 
@@ -222,7 +269,7 @@ type Queued = {
 
 /**
  * Claims the phone's waiting work and returns the commands: the phone learns what to do only
- * from a claim. Work whose action the phone no longer grants stays queued until it expires.
+ * from a claim. Lock invocations first, as on submit and when changing a grant.
  */
 export async function claimDeviceWork(
   prisma: PrismaClient,
@@ -235,7 +282,8 @@ export async function claimDeviceWork(
         FROM device_invocations i
         JOIN device_grants g ON g."deviceId" = i."deviceId" AND g.action = i.action
         JOIN user_devices d ON d.id = i."deviceId"
-        WHERE i."deviceId" = ${phone.id} AND i.phase = 'queued' AND i.deadline > now()
+        WHERE i."deviceId" = ${phone.id} AND i.phase = 'queued'
+          AND i.deadline > (now() AT TIME ZONE 'UTC')
           AND ${livePhone(phone)}
         ORDER BY i.deadline
         LIMIT ${MAX_CLAIMED}
@@ -283,24 +331,41 @@ export async function claimDeviceWork(
  * settles the run's effect with it. A repeated or late answer changes nothing.
  */
 export async function submitDeviceResult(
-  deps: Deps,
+  deps: DeviceInvocationDeps,
   phone: PairedPhone,
   invocationId: string,
   raw: unknown,
+  rawAccess?: unknown,
 ): Promise<boolean> {
+  const access =
+    rawAccess !== undefined && phone.platform === "android"
+      ? AppUsageAccess.safeParse(rawAccess).data
+      : undefined;
+  // Two replies on one phone must not both take a shared lock and try to upgrade it.
+  const locks = access
+    ? Prisma.sql`FOR NO KEY UPDATE OF d FOR SHARE OF g`
+    : Prisma.sql`FOR SHARE OF d, g`;
   const accepted = await runAsSystem("accept a paired phone's result", () =>
     deps.prisma.$transaction(async (tx) => {
       const [row] = await tx.$queryRaw<
-        { effectId: string; action: string; actionVersion: number; phase: string; deadline: Date }[]
+        {
+          effectId: string;
+          action: string;
+          actionVersion: number;
+          phase: string;
+          deadline: Date;
+          claimedAt: Date;
+        }[]
       >`
-        SELECT i."effectId", i.action, i."actionVersion", i.phase, i.deadline
+        SELECT i."effectId", i.action, i."actionVersion", i.phase, i.deadline, i."updatedAt" AS "claimedAt"
         FROM device_invocations i
         JOIN device_grants g ON g."deviceId" = i."deviceId" AND g.action = i.action
         JOIN user_devices d ON d.id = i."deviceId"
         WHERE i.id = ${invocationId} AND i."deviceId" = ${phone.id} AND ${livePhone(phone)}
-        FOR UPDATE OF i
-        FOR SHARE OF d, g`;
-      if (row?.phase !== "claimed" || row.deadline <= (await lockedAt(tx))) return false;
+        FOR UPDATE OF i ${locks}`;
+      if (row?.phase !== "claimed") return false;
+      const now = await lockedAt(tx);
+      if (row.deadline <= now) return false;
       const action = DeviceActionIds.safeParse(row.action);
       if (!action.success || DeviceActions[action.data].version !== row.actionVersion) return false;
       const result = DeviceActions[action.data].result.safeParse(raw);
@@ -321,6 +386,32 @@ export async function submitDeviceResult(
           result: result.data as Prisma.InputJsonValue,
         },
       });
+      // Claim is the last update to a pending usage invocation. Clock skew may cost
+      // an observation, never the answer. Do not wait on session changes for optional data.
+      const sampledAt = access && Date.parse(access.observedAt);
+      if (
+        access &&
+        action.data === APP_USAGE_TODAY &&
+        row.actionVersion === 1 &&
+        result.data.status === (access.allowed ? "ok" : "permission_required") &&
+        sampledAt !== undefined &&
+        sampledAt >= row.claimedAt.getTime() &&
+        sampledAt <= now.getTime()
+      ) {
+        const at = Prisma.sql`(${access.observedAt}::timestamptz AT TIME ZONE 'UTC')`;
+        await tx.$executeRaw`
+          UPDATE user_devices d SET
+            "appUsageAccessAllowed" = ${access.allowed}, "appUsageAccessObservedAt" = ${at}
+          WHERE d.id = ${phone.id} AND d."userId" = ${phone.userId} AND d.platform = 'android'
+            AND (d."appUsageAccessObservedAt" IS NULL OR d."appUsageAccessObservedAt" < ${at})
+            AND EXISTS (
+              SELECT 1 FROM "session" s JOIN "user" u ON u.id = s."userId"
+              WHERE s.id = d."sessionId" AND s."userId" = d."userId"
+                AND s."expiresAt" > (clock_timestamp() AT TIME ZONE 'UTC')
+                AND u."deactivatedAt" IS NULL AND NOT u."accountTeardownStarted"
+              FOR SHARE OF s, u SKIP LOCKED
+            )`;
+      }
       await deps.jobs.cancelIn(tx, deviceInvocationExpiryJobKey(invocationId));
       return true;
     }),

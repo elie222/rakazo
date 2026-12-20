@@ -53,6 +53,8 @@ export const ThreadMessagePageSchema = z.object({
 export type ThreadMessagePage = z.infer<typeof ThreadMessagePageSchema>;
 
 export const ThreadSnapshotSchema = z.object({
+  /** Only a live snapshot of the owner's private chat can opt in to a paired phone send. */
+  acceptsPhoneOrigin: z.literal(true).optional(),
   threadId: Id,
   spaceId: Id.optional(),
   cursor: z.number().int().min(-1),

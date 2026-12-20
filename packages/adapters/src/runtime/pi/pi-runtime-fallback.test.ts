@@ -72,6 +72,7 @@ vi.mock("./models/pi-openai-compatible-provider.js", () => ({
 }));
 
 import { internalAgentToolResult } from "../../approvals/approval-effect.js";
+import { listDevicesTool } from "../../devices/tools/list-devices.tool-definition.js";
 import { sharedTokenPacer } from "../../models/endpoints/token-pacer.js";
 import { estimateModelContextTokens } from "../../models/model-context.js";
 import { IMAGE_RETURNING_COMPUTER_TOOLS } from "../../models/model-vision.js";
@@ -248,6 +249,87 @@ beforeEach(() => {
 afterEach(() => {
   vi.useRealTimers();
   vi.unstubAllEnvs();
+});
+
+describe("Device directory visibility", () => {
+  it("withholds a directory read when steering changes the audience before the next request", async () => {
+    const input = request();
+    input.tools.push(listDevicesTool);
+    let outside = false;
+    input.canReplayDeviceDirectory = async () => !outside;
+    input.claimSteering = async () => {
+      if (!providerState.stream.mock.calls.length || outside) return [];
+      outside = true;
+      return [{ id: "steer", messageId: "added", text: "New task", origin: "routine" }];
+    };
+    input.executeTool = vi.fn(async () => ({ devices: [{ name: "Fixture phone" }] }));
+    const call = {
+      type: "toolCall" as const,
+      id: "directory",
+      name: "use_tool",
+      arguments: { name: "list_devices", arguments: {} },
+    };
+    providerState.stream
+      .mockImplementationOnce(() => stream(primary, message(primary, [call], "toolUse")))
+      .mockImplementation(() =>
+        stream(primary, message(primary, [{ type: "text", text: "Done." }], "stop")),
+      );
+    await run(input);
+    expect(input.executeTool).toHaveBeenCalledOnce();
+    const next = JSON.stringify(providerState.stream.mock.calls[1]?.[1].messages);
+    expect(next).toContain("New task");
+    expect(next).not.toContain("Fixture phone");
+  });
+
+  it("rechecks a resumed script's directory result on retry without repeating its action", async () => {
+    const input = request();
+    input.tools.push(listDevicesTool);
+    const value = "Fixture laptop";
+    const child = {
+      type: "toolCall" as const,
+      name: "write_effect",
+      id: "child",
+      arguments: { value },
+      fromDeviceDirectory: true,
+    };
+    input.turnCheckpoint = JSON.stringify({
+      version: 1,
+      provider: primary.provider,
+      model: primary.id,
+      systemPrompt: "Use tools when useful.",
+      pendingToolCallId: child.id,
+      messages: [message(primary, [child], "toolUse")],
+    });
+    input.executeTool = vi.fn(async (_name, args) => ({ returned: args.value }));
+    let allowed = true;
+    input.canReplayDeviceDirectory = async () => allowed;
+    providerState.stream
+      .mockImplementationOnce(() => {
+        allowed = false;
+        return stream(
+          primary,
+          message(
+            primary,
+            [],
+            "error",
+            "Model returned invalid JSON arguments for function: write_effect",
+          ),
+        );
+      })
+      .mockImplementation(() =>
+        stream(primary, message(primary, [{ type: "text", text: "Done." }], "stop")),
+      );
+
+    await run(input);
+    expect(input.executeTool).toHaveBeenCalledOnce();
+    expect(providerState.stream).toHaveBeenCalledTimes(2);
+    const [first, retry] = providerState.stream.mock.calls.map(([, ctx]) =>
+      JSON.stringify(ctx.messages),
+    );
+    expect(first).toContain("returned");
+    expect(first).toContain(value);
+    expect(retry).not.toContain(value);
+  });
 });
 
 describe("Pi runtime transient model retries", () => {

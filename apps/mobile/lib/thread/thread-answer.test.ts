@@ -36,6 +36,28 @@ function setup(refresh: () => Promise<void>, overrides: Partial<ThreadAnswerCont
 const message = { id: "message-1", runId: "run-1" };
 
 describe("mobile ask answers", () => {
+  it("refreshes a rejected phone review without approving a replacement card", async () => {
+    const h = setup(async () => undefined);
+    const phoneReview = "a".repeat(64);
+    const conflict = Object.assign(new Error("Phone changed"), { code: "CONFLICT", status: 409 });
+    h.rpc.mockRejectedValueOnce(conflict);
+    const card = {
+      ...message,
+      blocks: [{ kind: "ask" as const, text: "Allow?", approvalEffectId: "effect", phoneReview }],
+    };
+    await expect(h.answerMessage(card, "allow")).rejects.toBe(conflict);
+    expect(h.rpc).toHaveBeenCalledExactlyOnceWith(
+      "threads/answer",
+      expect.objectContaining({
+        approvalEffectId: "effect",
+        phoneReview,
+        answer: "allow",
+      }),
+    );
+    expect(h.refresh).toHaveBeenCalledOnce();
+    expect(hapticSuccess).not.toHaveBeenCalled();
+  });
+
   it("sends a login's fields unchanged with an empty answer and no username", async () => {
     const h = setup(async () => undefined);
     const fields = [

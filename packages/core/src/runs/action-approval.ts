@@ -3,7 +3,9 @@ import {
   ALLOW_ANY_SITE_ANSWER,
   ANY_SITE_RULE_VALUE,
   NATIVE_DEVICE_WRITES,
+  PHONE_APP_USAGE_TOOL,
   parseConnectionToolRuleValue,
+  storedPhoneUsage,
 } from "@rakazo/contracts";
 
 export { isSecretAskBlock } from "../asks/ask-kind.js";
@@ -226,17 +228,19 @@ export function outsideRunToolRequiresApproval(trigger: string, toolName: string
   return trigger === "webhook" && !OUTSIDE_RUN_SAFE_BUILTIN_TOOLS.has(toolName);
 }
 
+type DenialCheck = { toolName: string; args: unknown; denied: unknown[] };
 /**
  * Whether this call repeats one of `denied`, the requests a person denied for this tool earlier in
  * the run. A file attachment and a screenshot are distinct actions. A Composio multi-execute
- * repeats only when it shares an inner tool slug.
+ * repeats only when it shares an inner tool slug. Phone usage is separate for distinct known pairings.
  */
-export function repeatsDeniedAction(input: {
-  toolName: string;
-  args: unknown;
-  denied: unknown[];
-}): boolean {
+export function repeatsDeniedAction(input: DenialCheck): boolean {
   return input.denied.some((request) => {
+    if (input.toolName === PHONE_APP_USAGE_TOOL) {
+      const current = storedPhoneUsage.safeParse(input.args).data;
+      const prior = storedPhoneUsage.safeParse(request).data;
+      return !current || !prior || prior.phone === current.phone;
+    }
     if (input.toolName === "attach_file") {
       const screenshot = (args: unknown) => isRecord(args) && args.screenshot === true;
       return screenshot(request) === screenshot(input.args);
@@ -965,12 +969,13 @@ export function approvalMenuAnswers(block: {
 export function isApprovalAskBlock(block: {
   kind: string;
   approvalEffectId?: string;
+  phoneReview?: string;
   actions?: Array<{ id: string; label: string }>;
 }): boolean {
   if (block.kind !== "ask" || !block.approvalEffectId || !block.actions?.length) return false;
   const actionIds = new Set(block.actions.map((action) => action.id));
   return (
-    actionIds.has("allow") &&
+    (actionIds.has("allow") || (block.phoneReview === "unavailable" && actionIds.size === 1)) &&
     actionIds.has("deny") &&
     [...actionIds].every((id) => id === "allow" || id === "always" || id === "deny")
   );

@@ -7,6 +7,11 @@ import type { PrismaClient } from "@rakazo/db";
 import { runAsSystem } from "@rakazo/db";
 import { bestEffort, getLogger } from "@rakazo/logging";
 import { WebSocketServer } from "ws";
+import {
+  findPairedDesktopRoute,
+  listPairedDesktops,
+  pairedDesktopSince,
+} from "../../devices/registry/paired-desktops.js";
 import { revokeSignedOut } from "../../devices/registry/paired-device-session-revocation.js";
 import {
   forgetPairedDesktopConnection,
@@ -23,6 +28,7 @@ import {
   MAX_MESSAGE_BYTES,
   UserDeviceOfflineError,
 } from "../../devices/transport/desktop-forwarding.js";
+import { DESKTOP_PING_INTERVAL_MS } from "../../devices/transport/desktop-presence.js";
 import type { HostComputerFrame, HostComputerRequest } from "./host-computer-protocol.js";
 import { HOST_COMPUTER_MAX_BYTES, hostComputerDeadlineMs } from "./host-computer-protocol.js";
 import type {
@@ -47,9 +53,6 @@ export {
 
 const REVOKED_MESSAGE = "This computer was disconnected from Rakazo.";
 export const USER_DEVICE_LIMIT = 10;
-const PING_INTERVAL_MS = 25_000;
-/** Command routing treats a connection past this cutoff as offline. */
-const STALE_AFTER_MS = 3 * PING_INTERVAL_MS;
 
 export function createUserDeviceToken(): string {
   return randomBytes(32).toString("hex");
@@ -121,7 +124,10 @@ export class UserDeviceHub {
     },
   ) {
     this.address = deps.address;
-    this.timer = setInterval(() => void this.heartbeat(), deps.pingIntervalMs ?? PING_INTERVAL_MS);
+    this.timer = setInterval(
+      () => void this.heartbeat(),
+      deps.pingIntervalMs ?? DESKTOP_PING_INTERVAL_MS,
+    );
     this.timer.unref();
   }
 
@@ -432,12 +438,12 @@ export class UserDevices implements UserDeviceGateway {
   }
 
   async connected(userId: string, deviceId?: string): Promise<UserDevice | null> {
-    const route = await this.route(userId, deviceId);
+    const route = await findPairedDesktopRoute(this.deps.prisma, userId, deviceId);
     return route && { deviceId: route.deviceId, name: route.name, platform: route.platform };
   }
 
-  /** Revokes the user's devices whose pairing sign-in ended while they were offline. */
-  async releaseSignedOut(userId: string): Promise<void> {
+  /** Revokes offline devices whose sign-in ended and reports whether the phone list changed. */
+  async releaseSignedOut(userId: string): Promise<boolean> {
     const devices = await runAsSystem("find a user's signed-in devices", () =>
       this.deps.prisma.userDevice.findMany({
         where: { userId, revokedAt: null },
@@ -448,51 +454,18 @@ export class UserDevices implements UserDeviceGateway {
       devices.flatMap((device) => (device.kind === PAIRED_DEVICE_KIND.computer ? [device.id] : [])),
     );
     // A phone holds no socket; revoking it is enough.
-    for (const id of await revokeSignedOut(this.deps.prisma, devices))
+    const revoked = await revokeSignedOut(this.deps.prisma, devices);
+    for (const id of revoked)
       if (computers.has(id)) await this.disconnect(id, "session-ended", { background: true });
+    return revoked.some((id) => !computers.has(id));
   }
 
-  /** The user's paired devices, newest first, each with its own live connection. */
-  async list(userId: string): Promise<UserDeviceSummary[]> {
-    const devices = await runAsSystem("list a user's devices", () =>
-      this.deps.prisma.userDevice.findMany({
-        where: { userId, revokedAt: null, kind: PAIRED_DEVICE_KIND.computer },
-        orderBy: { createdAt: "desc" },
-        select: {
-          id: true,
-          name: true,
-          platform: true,
-          connections: {
-            where: { heartbeatAt: { gt: new Date(Date.now() - STALE_AFTER_MS) } },
-            select: { deviceId: true },
-          },
-        },
-      }),
-    );
-    const bound = await this.connected(userId);
-    return devices.map((device) => ({
-      deviceId: device.id,
-      name: device.name,
-      platform: device.platform,
-      connected: device.connections.length > 0,
-      bound: device.id === bound?.deviceId,
-    }));
+  list(userId: string): Promise<UserDeviceSummary[]> {
+    return listPairedDesktops(this.deps.prisma, userId);
   }
 
-  async pairedSince(userId: string, deviceId?: string): Promise<Date | null> {
-    const device = await runAsSystem("find a user's paired device", () =>
-      this.deps.prisma.userDevice.findFirst({
-        where: {
-          userId,
-          ...(deviceId !== undefined ? { id: deviceId } : {}),
-          revokedAt: null,
-          kind: PAIRED_DEVICE_KIND.computer,
-        },
-        orderBy: { createdAt: "asc" },
-        select: { createdAt: true },
-      }),
-    );
-    return device?.createdAt ?? null;
+  pairedSince(userId: string, deviceId?: string): Promise<Date | null> {
+    return pairedDesktopSince(this.deps.prisma, userId, deviceId);
   }
 
   async *request<T>(
@@ -504,7 +477,7 @@ export class UserDevices implements UserDeviceGateway {
     const body = JSON.stringify(request);
     if (Buffer.byteLength(body) > HOST_COMPUTER_MAX_BYTES)
       throw new Error("Request to your computer is too large");
-    const route = await this.route(userId, deviceId);
+    const route = await findPairedDesktopRoute(this.deps.prisma, userId, deviceId);
     if (!route) throw new UserDeviceOfflineError();
     const deadline =
       request.method === "browserEgress"
@@ -533,29 +506,6 @@ export class UserDevices implements UserDeviceGateway {
       this.forwarder.disconnect(connection.address, deviceId, reason),
     );
     if (!options?.background) await forwarding;
-  }
-
-  private async route(userId: string, deviceId?: string) {
-    const connection = await runAsSystem("find a user's connected device", () =>
-      this.deps.prisma.userDeviceConnection.findFirst({
-        where: {
-          heartbeatAt: { gt: new Date(Date.now() - STALE_AFTER_MS) },
-          device: { userId, revokedAt: null, kind: PAIRED_DEVICE_KIND.computer },
-          ...(deviceId !== undefined ? { deviceId } : {}),
-        },
-        // Pairing order, not connection time, so a reconnect never moves bots to another computer.
-        orderBy: [{ device: { createdAt: "asc" } }, { deviceId: "asc" }],
-        include: { device: { select: { name: true, platform: true } } },
-      }),
-    );
-    if (!connection) return null;
-    return {
-      deviceId: connection.deviceId,
-      connectionId: connection.connectionId,
-      address: connection.address,
-      name: connection.device.name,
-      platform: connection.device.platform,
-    };
   }
 }
 

@@ -23,6 +23,7 @@ import {
   attachmentsForThread,
   canRetryRun,
   chatThreadKey,
+  errorStatus,
   foldPeerReplies,
   inferAttachmentMimeType,
   isImageInputConfirmation,
@@ -32,6 +33,7 @@ import {
   replyTextWithComments,
   resolveComposerSendPlan,
   shownBotThreadId,
+  threadCardAnswer,
 } from "@rakazo/core";
 import { bestEffort } from "@rakazo/logging/best-effort";
 import type { RefObject } from "react";
@@ -392,6 +394,13 @@ export function useComposerActions({
     setSendError(null);
   }, [activeId, attachmentKey, clearReply, groupId, inGroup]);
 
+  function refreshAfterAction(botId?: string, groupId?: string) {
+    if (groupId && activeGroupId.current === groupId)
+      return bestEffort("refresh chat after action", refreshGroupThreadRef.current(groupId));
+    if (botId && activeBotId.current === botId)
+      return bestEffort("refresh chat after action", refreshThreadRef.current(botId));
+  }
+
   const answerMessage = useCallback(
     async (
       message: ThreadMessage,
@@ -404,24 +413,22 @@ export function useComposerActions({
       const groupId = activeGroupId.current;
       if (!botId && !groupId) return;
       clearReadBoundary();
-      await rpc.threads.answer({
-        sideThreadId,
-        ...(groupId ? { groupId } : { botId: botId! }),
-        runId: message.runId ?? "",
-        messageId: message.id,
-        answer: text,
-        ...(fields ? { fields } : {}),
-        ...(remember === false ? { remember } : {}),
-        ...(dismiss ? { dismiss: true as const } : {}),
-      });
-      // The answer is saved; live events can reconcile a failed refresh.
+      const card = threadCardAnswer(message, text);
       try {
-        if (groupId && activeGroupId.current === groupId) {
-          await refreshGroupThreadRef.current(groupId);
-        } else if (botId && activeBotId.current === botId) {
-          await refreshThreadRef.current(botId);
-        }
-      } catch {}
+        await rpc.threads.answer({
+          sideThreadId,
+          ...(groupId ? { groupId } : { botId: botId! }),
+          ...card,
+          ...(fields ? { fields } : {}),
+          ...(remember === false ? { remember } : {}),
+          ...(dismiss ? { dismiss: true as const } : {}),
+        });
+      } catch (error) {
+        if ("phoneReview" in card && errorStatus(error) === 409)
+          await refreshAfterAction(botId, groupId);
+        throw error;
+      }
+      await refreshAfterAction(botId, groupId);
     },
     [],
   );
@@ -438,16 +445,7 @@ export function useComposerActions({
           reaction,
           clientNonce: newClientId(),
         });
-        if (result.runIds?.length) {
-          // The reaction is saved; a failed refresh is caught up by live events.
-          try {
-            if (groupId && activeGroupId.current === groupId) {
-              await refreshGroupThreadRef.current(groupId);
-            } else if (botId && activeBotId.current === botId) {
-              await refreshThreadRef.current(botId);
-            }
-          } catch {}
-        }
+        if (result.runIds?.length) await refreshAfterAction(botId, groupId);
       } catch (error) {
         const stillHere = groupId
           ? activeGroupId.current === groupId

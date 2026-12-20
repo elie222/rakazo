@@ -35,7 +35,7 @@ import {
 } from "./thread-feedback";
 
 let activeScope: (OutboxScope & { generation: number }) | null = null;
-function scope() {
+export function currentSendScope() {
   return activeScope &&
     activeScope.generation === currentSessionGeneration() &&
     activeScope.apiBase === currentApiBase()
@@ -46,7 +46,7 @@ async function loadUnsentSends(): Promise<void> {
   const generation = currentSessionGeneration();
   const apiBase = currentApiBase();
   const spaceId = selectedSpaceId();
-  if (!scope() || activeScope?.spaceId !== spaceId) {
+  if (!currentSendScope() || activeScope?.spaceId !== spaceId) {
     const saved = await loadVerifiedScope();
     const verified =
       saved?.apiBase === apiBase && (spaceId || saved.selectionId === null)
@@ -141,7 +141,7 @@ configureUnsentSends({
   },
   serverReachable: isServerReachable,
   passwordChanging: passwordChangeInFlight,
-  scope,
+  scope: currentSendScope,
   disk: outboxDisk,
   errorText: (error) => errorText(error, t`Failed to send message`),
   notDelivered: (attempt) => {

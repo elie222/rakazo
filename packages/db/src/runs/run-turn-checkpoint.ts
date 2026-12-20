@@ -32,11 +32,68 @@ const checkpointWhere = (run: { id: string; spaceId: string }) => ({
   idempotencyKey: keyOf(run.id),
 });
 
+const fingerprint = z.string().regex(/^[0-9a-f]{64}$/);
+const phoneSelection = z.object({
+  pairing: fingerprint.nullable(),
+  compareWith: z.array(fingerprint).optional(),
+  request: fingerprint.optional(),
+});
+const phoneChoice = phoneSelection.extend({
+  choiceId: z.string().nullable(),
+  previous: z.array(phoneSelection).optional(),
+});
+export type PhoneChoice = z.infer<typeof phoneChoice>;
+
+// Keep one selection per request and at most one pending legacy selection.
+// Only a matching scope can replace an earlier answer.
+export function otherPhoneChoices(choice?: PhoneChoice, request?: string) {
+  if (!choice) return [];
+  const { choiceId: _id, previous = [], ...active } = choice;
+  return [active, ...previous].filter((item) => item.request !== request);
+}
+
 const checkpointRequest = z.object({
+  phoneChoice: phoneChoice.optional(),
   introEffects: z
     .array(z.object({ id: z.string(), kind: z.string(), idempotencyKey: z.string() }))
     .optional(),
 });
+
+function readRequest(runId: string, request: unknown) {
+  return readJsonColumn(
+    checkpointRequest,
+    request ?? {},
+    { ...runTurnCheckpointRow(runId), column: "request" },
+    "reject",
+  );
+}
+
+/** Called under the pause or answer transaction’s run lock. Preserve the transcript and intro receipts. */
+export async function savePhoneChoice(
+  tx: Prisma.TransactionClient,
+  { runId, spaceId }: { runId: string; spaceId: string },
+  choice: PhoneChoice | undefined,
+) {
+  const where = checkpointWhere({ id: runId, spaceId });
+  const previous = await tx.externalEffect.findFirst({ where, select: { request: true } });
+  if (!choice && !previous) return;
+  const request = readRequest(runId, previous?.request);
+  if (choice) {
+    const selected = phoneChoice.parse(choice);
+    // A new card answer has no history of its own. A checkpoint may already
+    // include a formerly unscoped selection narrowed by this attempt.
+    if (selected.choiceId && !selected.previous) {
+      const others = otherPhoneChoices(request.phoneChoice, selected.request);
+      if (others.length) selected.previous = others;
+    }
+    request.phoneChoice = selected;
+  } else delete request.phoneChoice;
+  await tx.externalEffect.upsert({
+    where: { idempotencyKey: where.idempotencyKey },
+    create: { ...where, request },
+    update: { request },
+  });
+}
 
 export async function loadRunTurnCheckpoint(
   prisma: PrismaClient,
@@ -50,16 +107,12 @@ export async function loadRunTurnState(prisma: PrismaClient, run: { id: string; 
     where: checkpointWhere(run),
     select: { result: true, request: true },
   });
-  const { introEffects = [] } = readJsonColumn(
-    checkpointRequest,
-    rows[0]?.request ?? {},
-    { ...runTurnCheckpointRow(run.id), column: "request" },
-    "reject",
-  );
+  const { introEffects = [], phoneChoice } = readRequest(run.id, rows[0]?.request);
   const blob = rows[0]?.result;
   return {
     turnCheckpoint: typeof blob === "string" ? await openCheckpoint(prisma, run, blob) : undefined,
     introEffects,
+    phoneChoice,
   };
 }
 
@@ -83,6 +136,7 @@ export async function saveRunTurnCheckpoint(
   leaseOwner: string,
   leaseFence: number,
   blob: string,
+  usedPhoneChoice?: PhoneChoice,
 ): Promise<void> {
   const encryption = contentEncryptionOf(prisma);
   const result = encryption?.ring.encryptWrites
@@ -109,6 +163,9 @@ export async function saveRunTurnCheckpoint(
       },
       update: { result },
     });
+    // Keep the request scope with the checkpoint that may replay its approval.
+    if (usedPhoneChoice)
+      await savePhoneChoice(tx, { runId: run.id, spaceId: run.spaceId }, usedPhoneChoice);
   }, THREAD_LOCK_TRANSACTION_OPTIONS);
 }
 
@@ -125,7 +182,7 @@ export async function dropRunTurnCheckpoint(
       data: { leaseFence },
     });
     if (locked.count !== 1) throw new Error("Run lease expired before checkpoint");
-    // Keep the intro receipts when a later pause has no resumable transcript.
+    // Keep private answers and intro receipts when a later pause has no resumable transcript.
     const where = checkpointWhere(run);
     const removed = await tx.externalEffect.deleteMany({
       where: { ...where, request: { equals: {} } },

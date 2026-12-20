@@ -163,7 +163,7 @@ export async function spaceChanged(kind: ReadChangeKind, client = queryClient): 
   const procedures = READS[kind].map((procedure) => procedure.join("."));
   const filters: QueryFilters = {
     predicate: ({ queryKey: [path, options, segment] }) => {
-      if (!Array.isArray(path)) return false;
+      if (!Array.isArray(path)) return kind === "preferences" && options === "userDevices";
       // The credential provider reads, kept under their own key in the space's.
       if (kind === "vault" && segment === "credential-providers") return true;
       if (kind === "deploymentModel")

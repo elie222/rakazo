@@ -31,6 +31,7 @@ const prSmokeSpecs = [
   "chat/stop-by-message.spec.ts",
   "chat/unusable-answer-retry.spec.ts",
   "computers/computer-boot-leave.spec.ts",
+  "computers/phone-alias.spec.ts",
   "pages/page-web-app.spec.ts",
   "settings/integration-setup.spec.ts",
   "settings/trusted-link-sites-settings.spec.ts",

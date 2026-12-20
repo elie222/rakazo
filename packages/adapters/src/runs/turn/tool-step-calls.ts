@@ -5,6 +5,7 @@ import { redactSecrets } from "@rakazo/core";
 import { isForeignKeyViolation } from "@rakazo/db";
 import { bestEffort, getLogger } from "@rakazo/logging";
 import { redactToolArgsForReview } from "../../approvals/auto-review.js";
+import { LIST_DEVICES } from "../../devices/tools/list-devices.tool-definition.js";
 import { redactKeptToolText, sanitizeConnectorError } from "../../integrations/connector-safety.js";
 import { PICTURE_READING_TOOLS } from "../../media/tool-result-image.js";
 import { READ_MEETING_TRANSCRIPT } from "../../meetings/meeting-chat.tool-definition.js";
@@ -84,10 +85,11 @@ export function keptToolArguments(args: unknown, secrets: string[]): ToolStepCal
   );
 }
 
-// Re-read meeting transcripts through their access policy, including after deletion.
+// Re-read private results through their access policy. A later turn may have a new audience.
 const resultNeverKept = (completion: AgentToolCompletion) =>
   Boolean(completion.paused) ||
   SECRET_TOOL.test(completion.name) ||
+  completion.name === LIST_DEVICES ||
   completion.name === READ_MEETING_TRANSCRIPT ||
   completion.name === READ_TOOL_RESULT;
 
@@ -188,8 +190,9 @@ export function keepToolStepResult(
   }
   // An error, an error result or a non-zero exit, as the step's outcome counts it.
   const failed = toolCompletionOutcome(completion) === "failed" ? ({ failed: true } as const) : {};
-  const result = keptToolResult(completion, secrets);
-  const image = screenshotOf(completion);
+  // A step without saved arguments keeps only its outcome, including after an approval resumes.
+  const result = call.arguments === undefined ? undefined : keptToolResult(completion, secrets);
+  const image = call.arguments === undefined ? undefined : screenshotOf(completion);
   if (image) reply.latestScreenshot = { executionId: completion.executionId, ...image };
   reply.toolStepCalls.set(completion.executionId, {
     ...call,

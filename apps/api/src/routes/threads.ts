@@ -50,6 +50,8 @@ import {
 } from "../routines/routines.js";
 import { exportChat } from "../threads/chat-export.js";
 import { assertShownThread } from "../threads/chat-moved.js";
+import { showPhoneApprovals } from "../threads/phone-approvals.js";
+import { mobileSession, sendingPhone } from "../threads/phone-origin.js";
 import {
   addThreadCartItem,
   assertCartCheckoutTarget,
@@ -212,6 +214,7 @@ export function threadsRoutes(ctx: RouterContext) {
         messageId: input.messageId,
         answeredByUserId: actor.userId,
         approvalEffectId: input.approvalEffectId,
+        phoneReview: input.phoneReview,
         answer: input.answer,
         clientNonce: input.clientNonce,
         fields: input.fields,
@@ -308,6 +311,13 @@ export function threadsRoutes(ctx: RouterContext) {
         });
         return {
           ...(await threadSnapshot(deps, target, context.actor.userId)),
+          ...(mobileSession(context) &&
+            target.kind === "bot" &&
+            target.bot.userId === context.actor.userId &&
+            target.bot.conversationMode === "private" &&
+            target.bot.thread?.memberUserId === context.actor.userId && {
+              acceptsPhoneOrigin: true as const,
+            }),
           spaceId: context.actor.spaceId,
         };
       }),
@@ -412,17 +422,32 @@ export function threadsRoutes(ctx: RouterContext) {
             };
             continue;
           }
-          yield event;
+          if (
+            Array.isArray(event.payload.blocks) &&
+            event.payload.blocks.some((block) => block?.approvalEffectId)
+          ) {
+            const blocks = [...event.payload.blocks];
+            await runAsTenant(context.actor, () =>
+              showPhoneApprovals(
+                deps.prisma,
+                [{ threadId: target.threadId, runId: event.runId, blocks }],
+                context.actor,
+              ),
+            );
+            yield { ...event, payload: { ...event.payload, blocks } };
+          } else yield event;
         }
       }),
-      send: authed.threads.send.handler(({ context, input }) =>
-        send(
+      send: authed.threads.send.handler(async ({ context, input }) => {
+        const { deviceToken, ...message } = input;
+        const originPhone = await sendingPhone(deps.prisma, context, message, deviceToken);
+        return send(
           context.actor,
-          input,
+          { ...message, originPhone },
           undefined,
-          originatingSession(context, input.nativeCalendarDeviceKey),
-        ),
-      ),
+          originatingSession(context, message.nativeCalendarDeviceKey),
+        );
+      }),
       nativeCalendarPending: authed.threads.nativeCalendarPending.handler(({ context, input }) => {
         const device = calendarDevice(context, input.deviceKey);
         return device ? pendingNativeCalendar(deps.prisma, device, input.botId) : [];

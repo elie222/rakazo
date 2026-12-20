@@ -457,7 +457,10 @@ export function subscribeDelivered(listener: (attempt: SendAttempt) => void) {
     deliveredListeners.delete(listener);
   };
 }
-export function sendWaitingMessages(force = false): Promise<void> {
+export function sendWaitingMessages(
+  force = false,
+  initial?: { attempt: SendAttempt; phoneOrigin: RpcOptions["phoneOrigin"] },
+): Promise<void> {
   if (rateLimitWait) {
     rateLimitWait.force ||= force;
     return Promise.resolve();
@@ -474,6 +477,9 @@ export function sendWaitingMessages(force = false): Promise<void> {
         allowUnreachable = false;
         const attempt = unsentSends.find((a) => a.state === "queued" && inScope(a));
         if (!attempt) break;
+        // Keep the credential lookup off the persisted attempt and drop it before any retry.
+        const phoneOrigin = attempt === initial?.attempt ? initial.phoneOrigin : undefined;
+        initial = undefined;
         attempt.state = "pending";
         changed();
         // A result from before a session change is stale even once the new scope is ready.
@@ -482,7 +488,12 @@ export function sendWaitingMessages(force = false): Promise<void> {
         try {
           const request = ((proc: RpcPath, body?: unknown, options?: RpcOptions) => {
             if (!inScope(attempt)) throw new Error("Session changed");
-            return config!.request(proc, body, options, attempt.spaceId);
+            return config!.request(
+              proc,
+              body,
+              phoneOrigin && proc === "threads/send" ? { ...options, phoneOrigin } : options,
+              attempt.spaceId,
+            );
           }) as typeof rpc;
           if (!memoryOnly.has(attempt)) await config.disk.hydrate(attempt);
           const seq = await deliverSend(
@@ -644,7 +655,7 @@ export function useThreadFeedback(
       }
       return attempt;
     },
-    async send(attempt: SendAttempt, force = false) {
+    async send(attempt: SendAttempt, force = false, phoneOrigin?: RpcOptions["phoneOrigin"]) {
       if (!inScope(attempt) || attempt.state === "pending" || attempt.state === "refused")
         return false;
       if (!unsentSends.includes(attempt)) unsentSends.push(attempt);
@@ -653,7 +664,7 @@ export function useThreadFeedback(
       }
       attempt.state = "queued";
       changed();
-      await sendWaitingMessages(force);
+      await sendWaitingMessages(force, { attempt, phoneOrigin });
       return inScope(attempt) && attempt.acceptedSeq !== undefined;
     },
     discard(attempt: SendAttempt) {

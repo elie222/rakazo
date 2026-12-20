@@ -10,7 +10,7 @@ import type {
   ModelCallObserver,
 } from "@rakazo/adapter-kit";
 import { FLEET_TOOL_NAMES } from "@rakazo/contracts";
-import { redactSecrets } from "@rakazo/core";
+import { isRecord, redactSecrets } from "@rakazo/core";
 import { MAX_APPROVAL_DETAIL_LENGTH } from "../../../approvals/approval-ask.js";
 import {
   isInternalAgentToolResult,
@@ -19,6 +19,8 @@ import {
   isToolPauseResult,
 } from "../../../approvals/approval-effect.js";
 import type { FinishedShellCommand } from "../../../computers/sandbox/shell-command-stream.js";
+import { LIST_DEVICES } from "../../../devices/tools/list-devices.tool-definition.js";
+import { phoneRequestSchema } from "../../../devices/tools/phone-app-usage.tool-definition.js";
 import { liftMcpResultImages } from "../../../mcp/mcp-result-images.js";
 import { isVerbatimMcpResult } from "../../../mcp/verbatim-mcp-result.js";
 import { WRAP_UP_SKIPPED_TOOL_RESULT } from "../../../runs/assembly/continuation.prompt.js";
@@ -45,7 +47,7 @@ import {
 import type { PiAgentRuntimeOptions } from "../pi-runtime.js";
 import type { RuntimeModelTarget } from "../pi-runtime-models.js";
 import { recordPiTelemetryContent, withPiTelemetrySpan } from "../usage/pi-telemetry.js";
-import { codeModeAgentTool, codeModeRuntime } from "./code-mode/code-mode.js";
+import { codeModeAgentTool, codeModeRuntime, scriptReadDirectory } from "./code-mode/code-mode.js";
 import { codeModeTool } from "./code-mode/code-mode.tool-definition.js";
 import { COMPUTER_MODE_TOOLS } from "./pi-runtime-computer-mode.js";
 import { normalizeAgentToolNames } from "./pi-runtime-tool-names.js";
@@ -292,6 +294,8 @@ function toAgentTool(
             : {}),
           // Opted in by the bot: only a literal true renders the detail as Markdown.
           ...(raw.detail_markdown === true ? { detail_markdown: true as const } : {}),
+          ...(raw.select_phone === true ? { select_phone: true as const } : {}),
+          ...(raw.phone_request != null ? { phone_request: raw.phone_request } : {}),
           // Keep a missing/invalid options value as-is so schema minItems can reject it;
           // coercing to [] would look like a valid empty list upstream.
           options,
@@ -429,6 +433,7 @@ function toAgentTool(
             executionId,
             response: host.modelResponses,
             ...(viaUseTool ? { viaUseTool } : {}),
+            ...(scriptReadDirectory(host.scriptExecution) && { omitFromHistory: true }),
           });
           const startedAt = Date.now();
           let result: unknown;
@@ -436,6 +441,9 @@ function toAgentTool(
           try {
             result = await (async () => {
               if (tool.name === READ_TOOL_RESULT && !tool.route && host.toolResultRecovery) {
+                const source = host.toolResultRecovery.sourceCallId(args.id);
+                if (source && host.directoryResultIds?.has(source))
+                  host.directoryResultIds.add(toolCallId);
                 return {
                   content: [{ type: "text", text: host.toolResultRecovery.read(args) }],
                   details: undefined,
@@ -472,9 +480,14 @@ function toAgentTool(
                     `ask_user requires a question for the person. To finish without a message where staying silent is allowed, reply exactly ${NO_RESPONSE} instead.`,
                   );
                 }
-                // Schema filler such as "placeholder" with "x"/"y" pauses the run on a card
-                // that asks nothing; a real question has more than one word or real choices.
+                const request = args.phone_request;
+                const phoneRequest =
+                  request == null ? undefined : phoneRequestSchema.parse(request);
+                const selectPhone = args.select_phone === true || !!phoneRequest;
+                // Single characters can be real phone aliases. Otherwise keep
+                // blocking placeholder questions with filler like "x"/"y".
                 if (
+                  !selectPhone &&
                   !/\s/.test(args.question.trim()) &&
                   options.every((option) => option.length === 1)
                 ) {
@@ -494,6 +507,8 @@ function toAgentTool(
                 host.pausePending = true;
                 host.queue.push({
                   type: "ask",
+                  ...(selectPhone ? { selectPhone: true as const } : {}),
+                  ...(phoneRequest ? { phoneRequest } : {}),
                   ...(host.request.onCheckpoint ? { executionId } : {}),
                   text: String(args.question ?? "What should I use?"),
                   ...(typeof args.detail === "string" && args.detail
@@ -573,6 +588,17 @@ function toAgentTool(
                     },
                   },
                 );
+                if (
+                  tool.name === LIST_DEVICES &&
+                  !tool.route &&
+                  isRecord(result) &&
+                  Array.isArray(result.devices)
+                ) {
+                  // Inside a script only the outer result is sent to the model.
+                  host.directoryResultIds?.add(host.scriptExecution?.id ?? toolCallId);
+                  if (!host.scriptExecution && !host.agentNamespace)
+                    host.directDirectory = { toolCallId, devices: result.devices };
+                }
                 const agentResult = isAgentToolExecutionResult(result);
                 const recovery =
                   supportsResultRecovery(tool) &&
@@ -753,6 +779,10 @@ export interface ToolHost {
   /** Shell commands that returned output and are still running. */
   pendingShells: Array<Promise<FinishedShellCommand>>;
   toolResultRecovery?: ToolResultRecovery;
+  /** Transcript call ids whose live results can carry this attempt's device directory. */
+  directoryResultIds?: Set<string>;
+  /** Only a complete direct result can carry the origin of this turn's user message. */
+  directDirectory?: { toolCallId: string; devices: unknown[] };
   /** Model responses started by the main agent. Helpers reset it, so each of their calls counts. */
   modelResponses?: number;
   hasNarrated?: () => boolean;

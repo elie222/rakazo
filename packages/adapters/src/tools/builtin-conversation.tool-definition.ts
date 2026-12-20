@@ -13,6 +13,7 @@ import {
 } from "@rakazo/contracts";
 import { botMemoryBudget } from "@rakazo/core/node/bot-memory-limit";
 import { z } from "zod";
+import { phoneRequestParameters } from "../devices/tools/phone-app-usage.tool-definition.js";
 import {
   SUGGEST_TEAM_LEARNING_CONTENT_DESCRIPTION,
   SUGGEST_TEAM_LEARNING_DESCRIPTION,
@@ -148,9 +149,21 @@ function secretAskToolSurface() {
   return secretAskSurface;
 }
 
-/** Questions, messages, secrets, plots, pages and connectors. */
-export const conversationTools: ConnectorTool[] = [
-  {
+const phoneChoiceFields = {
+  phone_request: {
+    ...phoneRequestParameters,
+    description:
+      "For a phone choice, specify the intended tool and its arguments without deviceId. This keeps separate requests independent.",
+  },
+  select_phone: {
+    type: "boolean",
+    description:
+      "Only for choosing a phone. Read list_devices before each question and use exact, unique names or aliases.",
+  },
+};
+
+function askUserTool(phoneChoice: boolean): ConnectorTool {
+  return {
     name: "ask_user",
     description:
       "Ask one short multiple-choice question. Users can also type. Put context in detail, setting detail_markdown only for formatted prose. Never preview or confirm emails, messages or other tool calls here. Call the tool for approval.",
@@ -160,6 +173,7 @@ export const conversationTools: ConnectorTool[] = [
         question: { type: "string", maxLength: 240 },
         detail: { type: "string", maxLength: 4_000 },
         detail_markdown: { type: "boolean" },
+        ...(phoneChoice ? phoneChoiceFields : {}),
         options: {
           type: "array",
           items: { type: "string", minLength: 1, maxLength: 80 },
@@ -170,7 +184,14 @@ export const conversationTools: ConnectorTool[] = [
       },
       required: ["question", "options"],
     },
-  },
+  };
+}
+
+export const askUserWithPhoneChoice = askUserTool(true);
+
+/** Questions, messages, secrets, plots, pages and connectors. */
+export const conversationTools: ConnectorTool[] = [
+  askUserTool(false),
   {
     name: "message_user",
     // Read lazily: the cap comes from process.env, which may be filled after import.

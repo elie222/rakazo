@@ -1,5 +1,8 @@
 import type { AgentRunRequest } from "@rakazo/adapter-kit";
+import { deferred } from "@rakazo/core/test-async";
 import { describe, expect, it, vi } from "vitest";
+import { listDevicesTool } from "../../devices/tools/list-devices.tool-definition.js";
+import { TOOL_RESULT_UNAVAILABLE } from "../context/tool-result-recovery.prompt.js";
 import { PiAgentRuntime } from "./pi-runtime.js";
 
 type WireMessage = { role: string; content: unknown };
@@ -7,11 +10,26 @@ type WireMessage = { role: string; content: unknown };
 const sse = (events: Array<[string, unknown]>) =>
   events.map(([name, data]) => `event: ${name}\ndata: ${JSON.stringify(data)}\n\n`).join("");
 
-const completionsReply = () =>
+const completion = (delta: unknown, finish_reason: string) =>
   new Response(
-    `data: ${JSON.stringify({ id: "fixture", choices: [{ index: 0, delta: { role: "assistant", content: "Ok." }, finish_reason: "stop" }] })}\n\ndata: [DONE]\n\n`,
+    `data: ${JSON.stringify({ id: "fixture", choices: [{ index: 0, delta, finish_reason }] })}\n\ndata: [DONE]\n\n`,
     { headers: { "content-type": "text/event-stream" } },
   );
+const completionsReply = () => completion({ role: "assistant", content: "Ok." }, "stop");
+
+function directoryCall() {
+  const call = {
+    name: "use_tool",
+    arguments: JSON.stringify({ name: "list_devices", arguments: {} }),
+  };
+  return completion(
+    {
+      role: "assistant",
+      tool_calls: [{ index: 0, id: "directory", type: "function", function: call }],
+    },
+    "tool_calls",
+  );
+}
 
 function anthropicReply() {
   return new Response(
@@ -61,7 +79,7 @@ function anthropicReply() {
 /** Runs one turn against a recording transport and returns the request body the provider got. */
 async function wireBody(
   model: AgentRunRequest["model"],
-  reply: () => Response,
+  reply: (messages: WireMessage[]) => Response,
   overrides: Partial<AgentRunRequest>,
 ) {
   let body:
@@ -74,8 +92,9 @@ async function wireBody(
     | undefined;
   const runtime = new PiAgentRuntime({
     modelFetch: async (_input, init) => {
-      body = JSON.parse(String(init?.body));
-      return reply();
+      const request = JSON.parse(String(init?.body));
+      body = request;
+      return reply(request.messages);
     },
   });
   for await (const _event of runtime.run(
@@ -143,6 +162,146 @@ const texts = (messages: WireMessage[]) =>
   }));
 
 describe("history on the wire", () => {
+  it.each([
+    ["unchanged login", { sourceDeviceId: "a" }, { sourceDeviceId: "a" }],
+    ["replaced login", { sourceDeviceId: "a" }, true],
+    ["directory disabled", true, false],
+  ] as const)(
+    "rechecks the directory after reserving model credits: %s",
+    async (_, initial, current) => {
+      const devices = ["b", "a"].map((deviceId) => ({ deviceId, kind: "phone", name: "Twin" }));
+      const executeTool = vi.fn(async () => ({ devices }));
+      const reserving = deferred();
+      const release = deferred();
+      let access: boolean | { sourceDeviceId: string } = initial;
+      const beforeCall = vi.fn(async () => {
+        if (executeTool.mock.calls.length) {
+          reserving.resolve();
+          await release.promise;
+          return "second";
+        }
+        return "first";
+      });
+      const afterCall = vi.fn();
+      let requests = 0;
+      const result = wireBody(
+        { ...compatible, callObserver: { beforeCall, afterCall } },
+        () => (++requests === 1 ? directoryCall() : completionsReply()),
+        {
+          tools: [listDevicesTool],
+          sourceMessageId: "original",
+          executeTool,
+          canReplayDeviceDirectory: async () => access,
+        },
+      );
+      await Promise.race([reserving.promise, result]);
+      expect(requests).toBe(1);
+      access = current;
+      release.resolve();
+      const { messages } = await result;
+      const content = messages.at(-1)!.content;
+      if (current === false) expect(content).toBe(TOOL_RESULT_UNAVAILABLE);
+      else
+        expect(JSON.parse(String(content))).toEqual({
+          devices:
+            current === true
+              ? devices
+              : [devices[0], { ...devices[1], sourceOfCurrentUserMessage: true }],
+        });
+      expect(executeTool).toHaveBeenCalledOnce();
+      expect(requests).toBe(2);
+      expect(beforeCall).toHaveBeenCalledTimes(2);
+      expect(afterCall.mock.calls.map(([id]) => id)).toEqual(["first", "second"]);
+    },
+  );
+
+  it("marks the original phone only in the live directory and rechecks it on a provider retry", async () => {
+    vi.stubEnv("MODEL_STREAM_MAX_RETRIES", "1");
+    const devices = ["b", "a"].map((deviceId) => ({ deviceId, kind: "phone", name: "Twin" }));
+    const sent: WireMessage[][] = [];
+    let transcript: string | undefined;
+    await wireBody(
+      compatible,
+      (messages) => {
+        sent.push(messages);
+        if (sent.length === 1) return directoryCall();
+        if (sent.length === 2) throw new TypeError("Connection failed before delivery");
+        return completionsReply();
+      },
+      {
+        tools: [listDevicesTool],
+        sourceMessageId: "original",
+        executeTool: async () => ({ devices }),
+        canReplayDeviceDirectory: async () => (sent.length === 1 ? { sourceDeviceId: "a" } : true),
+        onTranscript: (saved) => {
+          transcript = saved;
+        },
+      },
+    );
+    expect(sent).toHaveLength(3);
+    const directory = (step: number) => JSON.parse(String(sent[step]!.at(-1)!.content));
+    expect(directory(1)).toEqual({
+      devices: [devices[0], { ...devices[1], sourceOfCurrentUserMessage: true }],
+    });
+    expect(directory(2)).toEqual({ devices });
+    expect(sent[1]!.slice(0, sent[0]!.length)).toEqual(sent[0]);
+    expect(transcript).toBeDefined();
+    expect(transcript).not.toContain("sourceOfCurrentUserMessage");
+  });
+
+  it.each([
+    ["a lost connection", false],
+    ["temporary lock contention", true],
+    ["repeated lock contention after revocation", false],
+  ] as const)("rechecks directory access when retrying after %s", async (failure, stillAllowed) => {
+    vi.stubEnv("MODEL_STREAM_MAX_RETRIES", "1");
+    const repeated = failure === "repeated lock contention after revocation";
+    const visible: boolean[] = [];
+    let reads = 0;
+    let allowed = true;
+    const canReplayDeviceDirectory = vi.fn(async () => allowed);
+    const result = wireBody(
+      compatible,
+      (messages) => {
+        visible.push(JSON.stringify(messages).includes("Fixture laptop"));
+        if (visible.length === 1) {
+          const call = {
+            name: "use_tool",
+            arguments: JSON.stringify({ name: "list_devices", arguments: {} }),
+          };
+          const delta = {
+            role: "assistant",
+            tool_calls: [{ index: 0, id: "list", type: "function", function: call }],
+          };
+          return completion(delta, "tool_calls");
+        }
+        if (visible.length === 2 || (repeated && visible.length === 3)) {
+          allowed = stillAllowed;
+          if (failure === "a lost connection")
+            throw new TypeError("Connection failed before delivery");
+          return new Response(JSON.stringify({ error: { message: "Temporary conflict" } }), {
+            status: 409,
+            headers: { "content-type": "application/json", "retry-after": "1" },
+          });
+        }
+        return completionsReply();
+      },
+      {
+        tools: [listDevicesTool],
+        canReplayDeviceDirectory,
+        executeTool: async () => {
+          reads++;
+          return { devices: [{ name: "Fixture laptop" }] };
+        },
+      },
+    );
+    if (repeated) await expect(result).rejects.toThrow("409");
+    else await result;
+    expect(visible).toEqual([false, true, stillAllowed]);
+    expect(canReplayDeviceDirectory).toHaveBeenCalledTimes(2);
+    expect(reads).toBe(1);
+  });
+
   it("sends a direct chat to a chat-completions provider as separate alternating turns", async () => {
     const body = await wireBody(compatible, completionsReply, {
       history: directChat,

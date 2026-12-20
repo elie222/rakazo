@@ -3,6 +3,7 @@ import { i18n } from "@lingui/core";
 import { I18nProvider } from "@lingui/react";
 import type { RakazoDesktop, UserDeviceList } from "@rakazo/contracts";
 import { deferred, flush } from "@rakazo/core/test-async";
+import type * as UiWeb from "@rakazo/ui-web";
 import { QueryClient } from "@tanstack/react-query";
 import type { ComponentProps, ReactNode } from "react";
 import { act } from "react";
@@ -10,10 +11,12 @@ import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { listUserDevices, removeUserDevice } from "../../lib/auth/user-devices";
 import { createQueryRoot as createRoot } from "../../lib/query/query-root.test-support";
 import { rpc } from "../../lib/query/rpc";
+import { spaceChanged } from "../../lib/query/space-changes";
 import { ComputerDeviceSettings } from "./ComputerDeviceSettings";
 
 const toastError = vi.hoisted(() => vi.fn());
-vi.mock("@rakazo/ui-web", () => ({
+vi.mock("@rakazo/ui-web", async (importOriginal) => ({
+  ...(await importOriginal<typeof UiWeb>()),
   SectionHeading: ({ children }: { children?: ReactNode }) => <h3>{children}</h3>,
   toast: { error: toastError },
   Button: ({
@@ -159,6 +162,7 @@ it("lists a paired phone beside the computers and removes it", async () => {
   await renderSettings();
   expect(host.textContent).toContain("Pixel 9Phone");
   expect(host.textContent).not.toContain("Sign in to the desktop app");
+  expect(host.querySelectorAll("button")).toHaveLength(1);
 
   await act(async () =>
     host.querySelector<HTMLButtonElement>('[aria-label="Remove Pixel 9"]')?.click(),
@@ -166,6 +170,24 @@ it("lists a paired phone beside the computers and removes it", async () => {
   expect(removeUserDevice).toHaveBeenCalledWith("p1");
   await act(flush);
   expect(host.textContent).not.toContain("Pixel 9");
+});
+
+it("drops the open alias editor if another phone becomes indistinguishable", async () => {
+  const work = { deviceId: "p1", name: "Pixel 9", alias: "Work" };
+  const other = { deviceId: "p2", name: "Pixel 9", alias: "Personal" };
+  vi.mocked(listUserDevices)
+    .mockResolvedValueOnce(listed([], [work, other]))
+    .mockResolvedValue(listed([], [work, { ...other, alias: "Work" }]));
+  await renderSettings();
+  await act(async () =>
+    host.querySelector<HTMLButtonElement>('[aria-label="Edit alias for Work (Pixel 9)"]')!.click(),
+  );
+  expect(document.querySelector("input")?.value).toBe("Work");
+  await act(async () => spaceChanged("preferences", root.queryClient));
+  await act(flush);
+  expect(document.querySelector("input")).toBeNull();
+  expect(host.querySelector('[aria-label^="Edit alias"]')).toBeNull();
+  expect(host.querySelectorAll('[aria-label^="Remove"]')).toHaveLength(2);
 });
 
 it("turns this computer on and off through the desktop app only", async () => {

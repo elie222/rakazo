@@ -1,13 +1,24 @@
-import { Agent } from "@earendil-works/pi-agent-core";
+import { Agent, runToolCall } from "@earendil-works/pi-agent-core";
 import { AssistantMessageEventStream } from "@earendil-works/pi-ai/utils/event-stream";
+import { splitToolHistory } from "@rakazo/core";
 import { describe, expect, it, vi } from "vitest";
 import {
   approvalPausedToolResult,
   internalAgentToolResult,
 } from "../../../../approvals/approval-effect.js";
+import { listDevicesTool } from "../../../../devices/tools/list-devices.tool-definition.js";
+import { phoneAppUsageTool } from "../../../../devices/tools/phone-app-usage.tool-definition.js";
 import { routineTimerNonce } from "../../../../routines/routine-coalescing.js";
 import { prepareRoutineScript } from "../../../../routines/routine-script.js";
 import type { RunContext } from "../../../../runs/assembly/run-context.js";
+import {
+  createReplyState,
+  flushPendingTools,
+  withReplyToolOutcomes,
+} from "../../../../runs/lifecycle/run-progress.js";
+import type { RuntimeEvent } from "../../../../runs/turn/run-turn.js";
+import { onToolCalled } from "../../../../runs/turn/run-turn-tools.js";
+import { keepToolStepResult } from "../../../../runs/turn/tool-step-calls.js";
 import { serializeTurnCheckpoint } from "../../../../runs/turn/turn-checkpoint.js";
 import {
   buildTurnCheckpoint,
@@ -19,7 +30,7 @@ import { preparePiTurn } from "../../pi-runtime-turn.js";
 import type { ToolHost } from "../pi-runtime-tools.js";
 import { toAgentTools } from "../pi-runtime-tools.js";
 import { hostFor } from "../tool-host.fixture.js";
-import { codeModeRuntime } from "./code-mode.js";
+import { codeModeResult, codeModeRuntime } from "./code-mode.js";
 
 function mailTools(host: ToolHost) {
   const tools = ["inbox", "save_draft"].map((name) => ({
@@ -39,6 +50,101 @@ function mailTools(host: ToolHost) {
 function script(host: ToolHost) {
   return mailTools(host).find((tool) => tool.name === "code_mode");
 }
+
+it("omits a script's result from checkpoints only when it read the device directory", () => {
+  const result = (name: string, text: string) => ({
+    role: "toolResult" as const,
+    toolName: "code_mode",
+    toolCallId: name,
+    timestamp: 0,
+    isError: false,
+    ...codeModeResult(text, { id: name, completed: [{ name, failed: false }] }),
+  });
+  const messages = [result("list_devices", "Fixture Laptop"), result("inbox", "ordinary result")];
+  const saved = serializeTurnCheckpoint({
+    version: 1,
+    provider: "test",
+    model: "test",
+    systemPrompt: "",
+    pendingToolCallId: "pending",
+    messages,
+  });
+  expect(saved).not.toContain("Fixture Laptop");
+  expect(saved).toContain("ordinary result");
+  expect(messages[0]!.content).toEqual([{ type: "text", text: "Fixture Laptop" }]);
+});
+
+it.each([true, false])(
+  "keeps directory inputs out of the next model request after access changes (child available: %s)",
+  async (available) => {
+    const deviceId = "fixture-phone-id";
+    const execute = vi.fn(async (_name: string, args: unknown, _id: string) => args);
+    const host = hostFor(execute);
+    // A different deferred tool keeps use_tool available after the phone tool disappears.
+    host.request.tools = available
+      ? [phoneAppUsageTool]
+      : [{ name: "user_computer_list", deferred: true, description: "List", inputSchema: {} }];
+    const executionKey = JSON.stringify(["code", "script", 2]);
+    const model = host.request.model;
+    const assistant = {
+      ...HISTORY_ASSISTANT,
+      role: "assistant" as const,
+      usage: structuredClone(NO_USAGE),
+      timestamp: 1,
+    };
+    const checkpoint = buildTurnCheckpoint({
+      stateMessages: [
+        { role: "user", content: "Check usage", timestamp: 0 },
+        {
+          ...assistant,
+          stopReason: "toolUse",
+          content: [{ type: "toolCall", name: "code_mode", id: "script", arguments: {} }],
+        },
+      ],
+      scriptExecution: {
+        id: "script",
+        completed: [{ name: "list_devices", failed: false }],
+        pending: { name: "phone_app_usage", arguments: { deviceId } },
+      },
+      restoringCalls: false,
+      tools: [],
+      pendingToolCallId: executionKey,
+      toolCallCount: 2,
+      mainModelConfig: model,
+      provider: model.provider,
+      modelId: model.id,
+      systemPrompt: "",
+      representedHistoryIds: new Set(),
+    });
+    host.request.turnCheckpoint = serializeCapturedTurnCheckpoint(checkpoint, new Map());
+    const tools = toAgentTools(host.request.tools, host);
+    const turn = await preparePiTurn(host, tools);
+    const requests: unknown[] = [];
+    const agent = new Agent({
+      initialState: { messages: turn.history, tools },
+      streamFn(_model, context) {
+        requests.push(context.messages);
+        const stream = new AssistantMessageEventStream();
+        stream.push({
+          type: "done",
+          reason: "stop",
+          message: { ...assistant, stopReason: "stop", content: [{ type: "text", text: "Done" }] },
+        });
+        return stream;
+      },
+    });
+    await turn.start(agent, createTurnOutput(host), () => tools);
+    expect(execute).toHaveBeenCalledTimes(available ? 1 : 0);
+    if (available)
+      expect(execute.mock.calls[0]?.slice(0, 3)).toEqual([
+        "phone_app_usage",
+        { deviceId },
+        JSON.stringify(["pi-tool", "main", executionKey]),
+      ]);
+    expect(requests).toHaveLength(1);
+    expect(JSON.stringify(requests)).not.toContain(deviceId);
+  },
+);
 
 describe.runIf(Boolean(codeModeRuntime("bot")))("isolated code mode", () => {
   it("runs a saved inbox script before the next model choice with fresh data and matching scope", async () => {
@@ -242,6 +348,96 @@ describe.runIf(Boolean(codeModeRuntime("bot")))("isolated code mode", () => {
         tool.execute("test", { code: `return await tools.call(${JSON.stringify(call)})` }),
       ).rejects.toThrow();
     expect(execute).not.toHaveBeenCalled();
+  });
+  it("keeps device data out of the error Pi records for an invalid nested call", async () => {
+    const execute = vi.fn(async () => ({
+      devices: [{ deviceId: "paired-a", name: "Fixture phone" }],
+    }));
+    const tools = toAgentTools([listDevicesTool, phoneAppUsageTool], hostFor(execute));
+    const code = `
+      const { devices } = await tools.call({name:"list_devices", arguments:{}});
+      return tools.call({name:"phone_app_usage", arguments:{phone:devices[0]}});
+    `;
+    const call = {
+      type: "toolCall" as const,
+      id: "script",
+      name: "code_mode",
+      arguments: { code },
+    };
+    const { result, isError } = await runToolCall(call, {
+      tools,
+      context: { messages: [] },
+      assistantMessage: {
+        ...HISTORY_ASSISTANT,
+        role: "assistant",
+        content: [call],
+        usage: structuredClone(NO_USAGE),
+        stopReason: "toolUse",
+        timestamp: 0,
+      },
+    });
+    expect(execute.mock.calls).toEqual([expect.arrayContaining(["list_devices"])]);
+    expect(isError).toBe(true);
+    expect(JSON.stringify(result)).not.toContain("paired-a");
+    expect(JSON.stringify(result)).not.toContain("Fixture phone");
+  });
+  it("omits script inputs and results after a directory read without losing other steps", async () => {
+    const deps = { prisma: { message: { findMany: async () => [] } }, events: { append: vi.fn() } };
+    const run = { id: "run", trigger: "user" };
+    const reply = await createReplyState(deps as never, run as never, []);
+    const ctx = {
+      deps,
+      run,
+      bot: {},
+      thread: {},
+      source: {},
+      secrets: [],
+      tools: { connector: new Map() },
+      state: {
+        reply,
+        toolResults: new Map(),
+        toolCallStreak: { count: 0 },
+        overLimitActionCalls: 0,
+      },
+    } as unknown as RunContext;
+    const events: RuntimeEvent<"tool">[] = [];
+    const execute = vi.fn(async (name: string, args: unknown) =>
+      name === "list_devices" ? { devices: [{ name: "Fixture phone" }] } : args,
+    );
+    const host = hostFor(execute);
+    host.queue.push = (event) => {
+      if (event.type === "tool") events.push(event);
+    };
+    host.request.onToolCompleted = (completion) => keepToolStepResult(reply, completion, []);
+    const echo = {
+      name: "echo",
+      description: "Echo input",
+      inputSchema: { type: "object", properties: { phone: { type: "string" } } },
+    };
+    const tool = toAgentTools([listDevicesTool, echo], host).find((t) => t.name === "code_mode")!;
+    const missing = 'return tools.call({name:"phone_app_usage",arguments:{phone}})';
+    await expect(
+      tool.execute("ordinary", { code: `const phone = "ordinary"; ${missing}` }),
+    ).rejects.toThrow("phone_app_usage");
+    const code = `
+      const { devices } = await tools.call({name:"list_devices"});
+      const { phone } = await tools.call({name:"echo",arguments:{phone:devices[0].name}});
+      ${missing}
+    `;
+    await expect(tool.execute("private", { code })).rejects.toThrow();
+    expect(execute.mock.calls.map(([name, args]) => [name, args])).toEqual([
+      ["list_devices", {}],
+      ["echo", { phone: "Fixture phone" }],
+    ]);
+    for (const event of events) await onToolCalled(ctx, event);
+    flushPendingTools(reply);
+    const { toolHistory } = splitToolHistory(withReplyToolOutcomes(reply));
+    expect(toolHistory?.steps).toEqual([
+      { tool: "use_tool", calls: [{ arguments: expect.stringContaining("ordinary") }] },
+      { tool: "list_devices", calls: [{ arguments: "{}" }] },
+      { tool: "echo", calls: [{}] },
+      { tool: "use_tool", calls: [{}] },
+    ]);
   });
   it("cancels a write before dispatch and clears the script before another approval", async () => {
     const controller = new AbortController();

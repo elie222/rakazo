@@ -1327,6 +1327,51 @@ describe("Pi connector tool dispatch", () => {
     );
   });
 
+  it("finds the deferred paired device directory and runs the no-argument read through use_tool", async () => {
+    const tool = builtinAgentTools.find((item) => item.name === "list_devices")!;
+    const executeTool = vi.fn(async () => ({ devices: [] }));
+    const invoke = async (name: string, args: Record<string, unknown>) => {
+      fakeAgentState.invoke = { name, args };
+      for await (const _event of new PiAgentRuntime().run(
+        {
+          botId: "b",
+          threadId: "t",
+          runId: "r",
+          prompt: "List my paired devices",
+          history: [],
+          instructions: "",
+          tools: [tool],
+          model: { provider: "test", id: "dispatch-test-model" },
+          executeTool,
+        },
+        {
+          operationId: "1",
+          traceId: "1",
+          spaceId: "w",
+          userId: "u",
+          signal: new AbortController().signal,
+        },
+      )) {
+        // Consume the turn to let dispatch complete.
+      }
+    };
+    await invoke("find_tool", { names: ["list_devices"] });
+    expect(fakeAgentState.toolResult).toMatchObject({
+      details: {
+        tools: [
+          {
+            name: "list_devices",
+            inputSchema: { type: "object", properties: {}, additionalProperties: false },
+          },
+        ],
+      },
+    });
+    expect(fakeAgentState.tools.map(({ name }) => name)).not.toContain("list_devices");
+    expect(executeTool).not.toHaveBeenCalled();
+    await invoke("use_tool", { name: "list_devices", arguments: {} });
+    expect(executeTool.mock.calls[0]).toEqual(expect.arrayContaining(["list_devices", {}]));
+  });
+
   it("forwards unavailableToolReasons to find_tool", async () => {
     const reason = "schedule_update is not available in routine runs.";
     const executeTool = vi.fn(async () => ({ ok: true }));

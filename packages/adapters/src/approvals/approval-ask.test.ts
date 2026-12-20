@@ -17,6 +17,23 @@ describe("truncate", () => {
 });
 
 describe("buildApprovalAskBlock", () => {
+  it("keeps the phone filter and review reason without printing the pairing", () => {
+    const block = buildApprovalAskBlock(
+      "effect",
+      "phone_app_usage",
+      { phone: "internal-pair", app: "Reader" },
+      ["sensitive"],
+      { onceOnly: true, reviewReason: "Check sensitive on internal-pair" },
+    );
+    expect(block).toMatchObject({
+      kind: "ask",
+      detail: expect.stringContaining("Reader"),
+      actions: [{ id: "allow" }, { id: "deny" }],
+    });
+    expect(JSON.stringify(block)).toContain("Check");
+    expect(JSON.stringify(block)).not.toMatch(/internal-pair|sensitive/);
+  });
+
   const scopedBatch = {
     items: "calls",
     action: "path",

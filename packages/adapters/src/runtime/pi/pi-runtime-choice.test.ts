@@ -1,4 +1,4 @@
-import type { AgentRuntimeEvent, ConnectorTool } from "@rakazo/adapter-kit";
+import type { AgentRuntimeEvent } from "@rakazo/adapter-kit";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const fakeAgentState = vi.hoisted(() => ({
@@ -6,6 +6,7 @@ const fakeAgentState = vi.hoisted(() => ({
   options: ["Berlin", "Seoul", "Toronto"],
   detail: undefined as string | undefined,
   narration: "",
+  selectPhone: false,
   tools: [] as Array<{
     name: string;
     prepareArguments?: (args: unknown) => Record<string, unknown>;
@@ -45,6 +46,16 @@ vi.mock("@earendil-works/pi-agent-core", () => ({
       const raw = {
         question: fakeAgentState.question,
         options: fakeAgentState.options,
+        ...(fakeAgentState.selectPhone
+          ? {
+              select_phone: true,
+              phone_request: {
+                name: "phone_app_usage",
+                arguments: { app: "Reader" },
+                compare_with: ["Other"],
+              },
+            }
+          : {}),
         ...(fakeAgentState.detail === undefined ? {} : { detail: fakeAgentState.detail }),
       };
       const args = askUser.prepareArguments?.(raw) ?? raw;
@@ -77,21 +88,8 @@ vi.mock("./models/pi-openai-compatible-provider.js", () => ({
   registerOpenAiCompatibleRuntime: (models: unknown) => models,
 }));
 
+import { selectBuiltinToolsForRun } from "../../runs/tools/run-tool-selection.js";
 import { PiAgentRuntime } from "./pi-runtime.js";
-
-const choiceTool: ConnectorTool = {
-  name: "ask_user",
-  description: "Ask a short multiple-choice question",
-  inputSchema: {
-    type: "object",
-    properties: {
-      detail: { type: "string" },
-      question: { type: "string" },
-      options: { type: "array", items: { type: "string" } },
-    },
-    required: ["question", "options"],
-  },
-};
 
 const runContext = {
   operationId: "choice-pi",
@@ -101,6 +99,17 @@ const runContext = {
   signal: new AbortController().signal,
 };
 
+const choiceTools = (deviceDirectory: boolean, phoneAppUsage: boolean) =>
+  selectBuiltinToolsForRun({
+    graphicalToolsAllowed: false,
+    groupId: null,
+    trigger: "user",
+    semanticMemoryEnabled: false,
+    messagingChannelRun: false,
+    deviceDirectory,
+    phoneAppUsage,
+  }).filter((tool) => tool.name === "ask_user");
+
 const runRequest = {
   botId: "bot",
   threadId: "thread",
@@ -108,7 +117,7 @@ const runRequest = {
   prompt: "ask me which city to use",
   instructions: "Use ask_user for a short list of options.",
   history: [],
-  tools: [choiceTool],
+  tools: choiceTools(false, false),
   model: { provider: "test", id: "choice-pi-model" },
 };
 
@@ -118,6 +127,7 @@ describe("Pi choice asks", () => {
     fakeAgentState.options = ["Berlin", "Seoul", "Toronto"];
     fakeAgentState.detail = undefined;
     fakeAgentState.narration = "";
+    fakeAgentState.selectPhone = false;
     fakeAgentState.question = "Which city should I use?";
   });
 
@@ -139,6 +149,42 @@ describe("Pi choice asks", () => {
     expect(
       events.some((event) => event.type === "text" && event.text.includes("I finished the work.")),
     ).toBe(false);
+  });
+
+  it("keeps phone choices out of questions without both discovery and usage", () => {
+    for (const [ask] of [choiceTools(true, false), choiceTools(false, true)]) {
+      expect(ask?.inputSchema.properties).not.toHaveProperty("phone_request");
+      expect(ask?.inputSchema.properties).not.toHaveProperty("select_phone");
+    }
+  });
+
+  it("offers and preserves an explicit phone choice through argument preparation", async () => {
+    fakeAgentState.selectPhone = true;
+    fakeAgentState.question = "哪台手机？";
+    fakeAgentState.options = ["主", "副"];
+    const events: AgentRuntimeEvent[] = [];
+    const request = { ...runRequest, tools: choiceTools(true, true) };
+    for await (const event of new PiAgentRuntime().run(request, runContext)) events.push(event);
+
+    expect(fakeAgentState.tools.find((tool) => tool.name === "ask_user")).toMatchObject({
+      parameters: {
+        properties: {
+          select_phone: { type: "boolean" },
+          phone_request: { properties: { compare_with: { type: "array" } } },
+        },
+      },
+    });
+    expect(events).toContainEqual(
+      expect.objectContaining({
+        type: "ask",
+        selectPhone: true,
+        phoneRequest: {
+          name: "phone_app_usage",
+          arguments: { app: "Reader" },
+          compare_with: ["Other"],
+        },
+      }),
+    );
   });
 
   it("carries the content the user is deciding on as the ask's detail", async () => {

@@ -27,6 +27,7 @@ import {
   spokenMemory,
   withBotSpeech,
 } from "@rakazo/core";
+import { bestEffort } from "@rakazo/logging/best-effort";
 import { toast } from "@rakazo/ui-web";
 import { useSyncExternalStore } from "react";
 import {
@@ -94,10 +95,7 @@ type CallTurnReceipt =
   | Awaited<ReturnType<RpcClient["threads"]["send"]>>;
 /** The chat the call began in; a turn is refused once the bot moves this person to another. */
 let callThread = createCallThreadGuard({ onFeedLost: () => undefined });
-let feed: {
-  controller: AbortController;
-  load: () => Promise<ThreadSnapshot | null>;
-} | null = null;
+let feed: { controller: AbortController; load(): Promise<ThreadSnapshot | null> } | null = null;
 /** Every bot message already spoken this call: a streaming message updates many times. */
 const spokenMessageIds = new Set<string>();
 /** The reply's sentences already said while its run was still writing it. */
@@ -657,7 +655,8 @@ export async function answerCallApproval(approval: CallApproval, answer: string)
   if (!identity || state?.approval !== approval) throw new Error(t`Could not submit this answer`);
   const { botId } = state;
   const { runId, messageId } = approval;
-  const { approvalEffectId } = approval.block;
+  const { approvalEffectId, phoneReview } = approval.block;
+  const target = { botId, runId, messageId, approvalEffectId, answer, phoneReview };
   const previous = { callId, approvalRunId, awaitingReply };
   // The feed can deliver the reply before the tap returns, even before the caller speaks.
   spokenMessageIds.add(messageId);
@@ -665,7 +664,7 @@ export async function answerCallApproval(approval: CallApproval, answer: string)
   awaitingReply = true;
   const client = callRpc;
   const request = callThread.run((expectedThreadId) =>
-    client.threads.answer({ botId, expectedThreadId, runId, messageId, approvalEffectId, answer }),
+    client.threads.answer({ ...target, expectedThreadId }),
   );
   try {
     await request.finally(callSends.track(callId, request));
@@ -673,6 +672,8 @@ export async function answerCallApproval(approval: CallApproval, answer: string)
     if (callId === previous.callId && approvalRunId === runId && awaitingReply) {
       ({ approvalRunId, awaitingReply } = previous);
     }
+    if (phoneReview && state?.approval === approval && errorStatus(error) === 409)
+      await bestEffort("refresh phone approval", feed?.load());
     throw error;
   }
 }

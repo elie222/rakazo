@@ -1,4 +1,5 @@
 import type { LoginFieldInput, RpcInput } from "@rakazo/contracts";
+import { threadCardAnswer } from "@rakazo/core";
 import { bestEffort } from "@rakazo/logging/best-effort";
 import type { MobileMessage } from "../api/mobile-types";
 import { hapticSuccess } from "../native/haptics";
@@ -28,7 +29,7 @@ export async function answerThreadMessage(
     refresh,
     markRead,
   }: ThreadAnswerContext,
-  message: Pick<MobileMessage, "id" | "runId">,
+  message: Pick<MobileMessage, "id" | "runId"> & Partial<Pick<MobileMessage, "blocks">>,
   answer: string,
   fields?: readonly LoginFieldInput[],
   dismiss?: boolean,
@@ -36,12 +37,11 @@ export async function answerThreadMessage(
 ) {
   if (readOnly || (!botId && !groupId) || !message.runId) return;
   markRead();
+  const card = threadCardAnswer(message, answer);
   try {
     await rpc("threads/answer", {
       ...(groupId ? { groupId } : { botId, sideThreadId }),
-      runId: message.runId,
-      messageId: message.id,
-      answer,
+      ...card,
       ...(fields ? { fields: [...fields] } : {}),
       ...(remember === false ? { remember } : {}),
       ...(dismiss ? { dismiss: true as const } : {}),
@@ -50,7 +50,7 @@ export async function answerThreadMessage(
     // The run may have stopped waiting while the sheet was open. Reconcile the card
     // without replaying the credentials or treating a conflict as a successful save.
     if (
-      fields &&
+      (fields || "phoneReview" in card) &&
       error instanceof Error &&
       "code" in error &&
       error.code === "CONFLICT" &&

@@ -7,6 +7,7 @@ import type { AgentRuntimeEvent, AgentUsage } from "@rakazo/adapter-kit";
 import { deferred } from "@rakazo/core/test-async";
 import { Agent } from "undici";
 import { describe, expect, it, vi } from "vitest";
+import { estimateModelContextTokens } from "../../../models/model-context.js";
 import { estimateTextTokens, lowTextTokens } from "../../context/context-selection.js";
 import type { RejectedProviderRequest } from "../../provider-request-shape.js";
 import {
@@ -15,7 +16,12 @@ import {
 } from "../models/pi-openai-compatible-provider.js";
 import { PiAgentRuntime } from "../pi-runtime.js";
 import type { ReportedUsageFields } from "./pi-usage.js";
-import { normalizePiUsage, observedPiStream, usageReportingFetch } from "./pi-usage.js";
+import {
+  maximumModelCallCost,
+  normalizePiUsage,
+  observedPiStream,
+  usageReportingFetch,
+} from "./pi-usage.js";
 
 const model: Model<Api> = {
   provider: "openrouter",
@@ -712,6 +718,7 @@ describe("Pi usage accounting", () => {
   });
   it("prepares context before budget reservation and provider execution", async () => {
     const beforeCall = vi.fn((_call: { inputTokensEstimate: number }) => "reservation");
+    const projected = { messages: [], systemPrompt: "0".repeat(10000) };
     const onUsage = vi.fn(() => {
       throw new Error("telemetry unavailable");
     });
@@ -729,7 +736,14 @@ describe("Pi usage accounting", () => {
       vi.fn(),
       { beforeCall, afterCall: vi.fn() },
       undefined,
-      { prepareContext: () => ({ messages: [], systemPrompt: "0".repeat(10000) }), onUsage },
+      {
+        prepareContext: (context) => ({
+          context: projected,
+          redacted: context,
+          afterReservation: async () => projected,
+        }),
+        onUsage,
+      },
     );
     for await (const _event of stream) {
     }
@@ -739,6 +753,45 @@ describe("Pi usage accounting", () => {
     expect(beforeCall.mock.calls[0]?.[0]?.inputTokensEstimate).toBeGreaterThan(10000);
     expect(onUsage).toHaveBeenCalledOnce();
     expect((await stream.result()).stopReason).toBe("stop");
+  });
+  it("reserves for a longer redaction but counts the final prompt when usage is missing", async () => {
+    const context = { messages: [], systemPrompt: "short" };
+    const projected = { messages: [], systemPrompt: "short with an extra fact" };
+    const redacted = { messages: [], systemPrompt: "0".repeat(200) };
+    const beforeCall = vi.fn(() => "reservation");
+    const afterCall = vi.fn();
+    const stream = observedPiStream(
+      builtinModels(),
+      model,
+      context,
+      {
+        apiKey: "fake-fixture-key",
+        fetch: async () =>
+          new Response(sse(), { headers: { "content-type": "text/event-stream" } }),
+      },
+      vi.fn(),
+      { beforeCall, afterCall },
+      undefined,
+      {
+        prepareContext: () => ({
+          context: projected,
+          redacted,
+          afterReservation: async () => context,
+        }),
+      },
+    );
+    for await (const _event of stream) {
+    }
+    const inputTokensEstimate = estimateModelContextTokens(redacted);
+    expect(beforeCall).toHaveBeenCalledWith(
+      expect.objectContaining({
+        inputTokensEstimate,
+        maxCostUsd: maximumModelCallCost(model.cost, inputTokensEstimate, model.maxTokens),
+      }),
+    );
+    expect(afterCall.mock.calls[0]![1].countedTokens.inputTokens).toBe(
+      estimateModelContextTokens(context),
+    );
   });
   it("emits the observer's customer tariff instead of the upstream cost", async () => {
     const push = vi.fn();
@@ -915,30 +968,51 @@ describe("Pi usage accounting", () => {
     for (const callback of [beforeCall, afterCall, prepareContext, recordUsage, fetcher, push])
       expect(callback).not.toHaveBeenCalled();
   });
-  it("releases a credit reservation if cancellation arrives before the provider starts", async () => {
-    const controller = new AbortController();
-    const fetcher = vi.fn();
-    const afterCall = vi.fn();
-    const stream = await observedPiStream(
-      builtinModels(),
-      model,
-      { messages: [] },
-      { signal: controller.signal, fetch: fetcher },
-      vi.fn(),
-      {
-        beforeCall: () => {
-          controller.abort(new Error("canceled before request"));
-          return "reservation";
+  it.each(["reservation", "recheck"])(
+    "releases the reservation once if canceled during the %s before dispatch",
+    async (stage) => {
+      const controller = new AbortController();
+      const cancel = () => controller.abort(new Error("canceled before request"));
+      const fetcher = vi.fn();
+      const afterCall = vi.fn();
+      const push = vi.fn();
+      const stream = observedPiStream(
+        builtinModels(),
+        model,
+        { messages: [] },
+        { signal: controller.signal, fetch: fetcher },
+        push,
+        {
+          beforeCall: () => {
+            if (stage === "reservation") cancel();
+            return "reservation";
+          },
+          afterCall,
         },
-        afterCall,
-      },
-    );
-    for await (const _event of stream) {
-    }
-    expect((await stream.result()).errorMessage).toBe("canceled before request");
-    expect(fetcher).not.toHaveBeenCalled();
-    expect(afterCall).toHaveBeenCalledWith("reservation", expect.objectContaining({ costUsd: 0 }));
-  });
+        undefined,
+        {
+          prepareContext: (context) => ({
+            context,
+            redacted: context,
+            afterReservation: async () => {
+              if (stage === "recheck") cancel();
+              return context;
+            },
+          }),
+        },
+      );
+      for await (const _event of stream) {
+      }
+      expect((await stream.result()).errorMessage).toBe("canceled before request");
+      expect(fetcher).not.toHaveBeenCalled();
+      expect(push).not.toHaveBeenCalled();
+      expect(afterCall).toHaveBeenCalledOnce();
+      expect(afterCall).toHaveBeenCalledWith(
+        "reservation",
+        expect.objectContaining({ costUsd: 0, usageSource: "not-started" }),
+      );
+    },
+  );
   it("retains reported zero through the full generic runtime and its safe hostname network adapter", async () => {
     const server = createServer((_request, response) => {
       response.writeHead(200, { "content-type": "text/event-stream" });

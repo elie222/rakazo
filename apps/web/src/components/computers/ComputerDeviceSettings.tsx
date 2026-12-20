@@ -1,6 +1,7 @@
 import { Trans, useLingui } from "@lingui/react/macro";
 import type { RakazoDesktop, UserDeviceList } from "@rakazo/contracts";
 import { secureHttpOrigin } from "@rakazo/contracts/network-host";
+import { indistinguishablePhone } from "@rakazo/core";
 import { Button, toast } from "@rakazo/ui-web";
 import { queryOptions, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Trash2 } from "lucide-react";
@@ -11,6 +12,7 @@ import { rpc } from "../../lib/query/rpc";
 import { errorText } from "../../lib/query/user-error";
 import { Notice } from "../Notice";
 import { SettingsGroup, SettingsRow, SettingsSwitchRow } from "../settings/SettingsRows";
+import { PhoneSettingsRow } from "./PhoneSettingsRow";
 
 type ThisComputer = { allowed: boolean; setAllowed: (allowed: boolean) => Promise<unknown> };
 
@@ -42,6 +44,7 @@ export function userDevicesQuery(userId: string | null) {
   return queryOptions({
     queryKey: [`user:${userId ?? ""}`, "userDevices"],
     queryFn: (): Promise<UserDeviceList> => listUserDevices(),
+    refetchOnWindowFocus: "always",
   });
 }
 
@@ -131,6 +134,9 @@ export function ComputerDeviceSettings() {
   const devicesRead = useQuery(devicesQuery);
   const devices = devicesRead.data?.devices ?? [];
   const phones = devicesRead.data?.phones ?? [];
+  const matching = phones.filter(
+    (phone) => phone.alias !== undefined && indistinguishablePhone(phone, phones),
+  );
   const devicesFailed = !devicesRead.data && devicesRead.isError;
 
   const pending = change.pending;
@@ -203,34 +209,25 @@ export function ComputerDeviceSettings() {
         />
       ))}
       {phones.map((phone) => (
-        <SettingsRow
+        <PhoneSettingsRow
           key={phone.deviceId}
-          label={
-            <p className="flex min-w-0 items-baseline gap-2">
-              <span className="truncate">{phone.name}</span>
-              <span className="shrink-0 text-body-sm text-muted-foreground">
-                <Trans>Phone</Trans>
-              </span>
-            </p>
-          }
-          control={
-            <Button
-              variant="destructive-ghost"
-              size="icon"
-              aria-label={t`Remove ${phone.name}`}
-              disabled={pending}
-              onClick={() =>
-                change.run({
-                  action: () => removeUserDevice(phone.deviceId),
-                  failure: t`Could not remove`,
-                })
-              }
-            >
-              <Trash2 />
-            </Button>
+          phone={phone}
+          ambiguous={matching.includes(phone)}
+          devicesKey={devicesQuery.queryKey}
+          pending={pending}
+          onRemove={() =>
+            change.run({
+              action: () => removeUserDevice(phone.deviceId),
+              failure: t`Could not remove`,
+            })
           }
         />
       ))}
+      {matching.length ? (
+        <p className="px-4 py-3 text-body-sm text-muted-foreground">
+          <Trans>Give matching phones an alias in Settings → This phone on Android.</Trans>
+        </p>
+      ) : null}
     </SettingsGroup>
   );
 }

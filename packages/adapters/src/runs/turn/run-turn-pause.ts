@@ -1,9 +1,10 @@
 import { AGENT_IMPORT_ASK_ACTION_ID, FIRST_BOT_SPAWN_KEY } from "@rakazo/contracts";
 import { displayName, redactSecrets, TAKEOVER_COMPUTER_PENDING_STATE } from "@rakazo/core";
-import { storedMessageBlocks } from "@rakazo/db";
+import { otherPhoneChoices, savePhoneChoice, storedMessageBlocks } from "@rakazo/db";
 import { MAX_APPROVAL_DETAIL_LENGTH, truncate } from "../../approvals/approval-ask.js";
 import { scheduleComputerSleep } from "../../computers/computer-idle.js";
 import { holdComputerExecutionLeaseForTakeover } from "../../computers/computer-lifecycle.js";
+import { phoneOptions, phoneRequestKey } from "../../devices/tools/phone-choice.js";
 import { reportBotMessageWait } from "../../messaging/bot-messages.js";
 import { scheduleRunSecretsExpiry } from "../../secrets/run-secrets-expiry.js";
 import type { RunContext } from "../assembly/run-context.js";
@@ -22,9 +23,23 @@ import { wakeRun } from "../wakeups/wake-run.js";
 import type { RuntimeEvent } from "./run-turn.js";
 
 /** The resume prompt can use ordinary private labels, but a one-time fix expires with the turn. */
-export function resumeActions(actions: RuntimeEvent<"ask">["actions"], coordinates?: string[]) {
-  if (!coordinates?.length) return actions;
-  return actions?.map(({ id, label }) => ({ id, label: redactSecrets(label, coordinates) }));
+export function resumeActions(
+  actions: RuntimeEvent<"ask">["actions"],
+  coordinates?: string[],
+  ctx?: RunContext,
+  selectPhone = false,
+  request?: string,
+  compareWith?: string[],
+) {
+  const option = selectPhone && ctx && actions && phoneOptions(ctx, actions, request, compareWith);
+  return actions?.map(({ id, label }) => {
+    const text = coordinates?.length ? redactSecrets(label, coordinates) : label;
+    const phone =
+      option && ctx && text === label && redactSecrets(label, ctx.secrets) === label
+        ? option(label)
+        : undefined;
+    return { id, label: text, ...(phone ? { phone } : {}) };
+  });
 }
 
 export async function pauseForAnswer(ctx: RunContext, event: RuntimeEvent<"ask">) {
@@ -43,6 +58,8 @@ export async function pauseForAnswer(ctx: RunContext, event: RuntimeEvent<"ask">
   await ctx.computer.checkpoint.flush();
   await persistTurnCheckpoint(ctx, event.executionId);
   await ctx.settleRunningHelpers();
+  const scheduleExpiry = scheduleRunSecretsExpiry(deps.jobs, runId);
+  const request = event.phoneRequest && phoneRequestKey(runId, event.phoneRequest);
   const paused = await deps.events.pauseRunForInput({
     spaceId: run.spaceId,
     threadId: run.threadId,
@@ -51,7 +68,21 @@ export async function pauseForAnswer(ctx: RunContext, event: RuntimeEvent<"ask">
     attemptId: ctx.attempt.id,
     leaseOwner: workerId,
     leaseFence: fence,
-    onPaused: scheduleRunSecretsExpiry(deps.jobs, runId),
+    onPaused: async (tx) => {
+      // Hide the last answer on the next card. Keep confirmed requests until
+      // an actual selection replaces one, including when the reply is free text.
+      const choice = ctx.state.phoneChoice;
+      if (choice) {
+        const [other, ...previous] = otherPhoneChoices(choice);
+        const keep = event.selectPhone && !request ? other && { ...other, previous } : choice;
+        await savePhoneChoice(
+          tx,
+          { runId, spaceId: run.spaceId },
+          keep && { ...keep, choiceId: null },
+        );
+      }
+      await scheduleExpiry(tx);
+    },
     blocks: [
       {
         kind: "ask",
@@ -66,7 +97,14 @@ export async function pauseForAnswer(ctx: RunContext, event: RuntimeEvent<"ask">
           : safeActions,
       },
     ],
-    offeredActions: resumeActions(event.actions, ctx.state.locationSecrets),
+    offeredActions: resumeActions(
+      event.actions,
+      ctx.state.locationSecrets,
+      ctx,
+      event.selectPhone,
+      request,
+      event.phoneRequest?.compare_with,
+    ),
   });
   if (!paused) return;
   await enqueueSteeringContinuation(deps, paused.continuationRunId);

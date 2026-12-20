@@ -1,12 +1,4 @@
-export const NO_GRANTED_PHONE =
-  "No paired phone lets bots read app usage. Ask the user to turn it on in Rakazo's settings on their phone.";
-
-export function choosePhoneError(
-  phones: readonly { id: string; name: string }[],
-  requested: string | undefined,
-): string {
-  const listed = phones.map((phone) => `${phone.name} (${phone.id})`).join(", ");
-  return requested
-    ? `No single paired phone matches "${requested}". Pass one of these as phone: ${listed}.`
-    : `The user has more than one paired phone. Ask which one, then pass it as phone: ${listed}.`;
-}
+export const PHONE_CHOICE_REQUIRED =
+  "The selected phone can no longer be confirmed for this request. Check list_devices and ask again before using a different phone.";
+export const PHONE_TARGET_REQUIRED =
+  "Pass one deviceId from list_devices and an optional app. Ask which phone if the target is unclear.";

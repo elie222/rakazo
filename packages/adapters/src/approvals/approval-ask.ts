@@ -5,6 +5,8 @@ import {
   BOT_INSTRUCTIONS_MAX_LENGTH,
   draftBatchEntry,
   OutgoingDraft,
+  PHONE_APP_USAGE_TOOL,
+  storedPhoneUsage,
   TEAM_CHAT_RULES_MAX_LENGTH,
 } from "@rakazo/contracts";
 import {
@@ -68,6 +70,7 @@ function redactReceipt(receipt: AskReceipt, secrets: string[]): AskReceipt {
 
 export type ApprovalCardOptions = {
   reviewReason?: string;
+  phoneReview?: string;
   summary?: FleetCardSummary;
   batch?: ToolBatch;
   /** The approval asks every time, so the card never offers Always allow. */
@@ -102,6 +105,29 @@ export function buildApprovalAskBlock(
         // The label is what a chat's history and export record as the answer.
         { id: "allow", label: draft.values.kind === "post" ? "Post" : "Send" },
         { id: "deny", label: "Discard" },
+      ],
+    };
+  }
+  if (toolName === PHONE_APP_USAGE_TOOL) {
+    const command = storedPhoneUsage.safeParse(args).data;
+    const scope = command && (command.app ? `App: ${command.app}` : "Most used apps");
+    const reason = options?.reviewReason?.trim();
+    const privateValues = command ? [...secrets, command.phone] : secrets;
+    const detail = [scope, reason].filter(Boolean).join("\n");
+    return {
+      kind: "ask",
+      approvalEffectId: effectId,
+      text: "Read today's app usage?",
+      phoneReview: (command && options?.phoneReview) || "unavailable",
+      detail: detail
+        ? truncate(redactSecrets(detail, privateValues), MAX_APPROVAL_DETAIL_LENGTH)
+        : undefined,
+      detailFormat: "text",
+      status: "pending",
+      actions: [
+        { id: "allow", label: "Allow once" },
+        ...(onceOnly ? [] : [{ id: "always", label: "Always allow this tool" }]),
+        { id: "deny", label: "Deny" },
       ],
     };
   }

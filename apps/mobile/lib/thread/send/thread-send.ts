@@ -39,6 +39,7 @@ import type { ThreadListScroll } from "../scroll/thread-list-scroll";
 import { answerThreadMessage } from "../thread-answer";
 import type { ThreadHistory } from "../thread-history";
 import { previewMessageText } from "../thread-message-text";
+import { capturePhoneOrigin } from "./phone-origin";
 import type { useThreadAttachments } from "./thread-attachments";
 import type { SendAttempt, useThreadFeedback } from "./thread-feedback";
 import { subscribeDelivered } from "./thread-feedback";
@@ -268,6 +269,24 @@ export function useThreadSend({
       openBotChat(typedSwitch, false);
       return;
     }
+    const snapshot = history.snapRef.current;
+    const phoneOrigin =
+      snapshot?.acceptsPhoneOrigin &&
+      snapshot.botId === initialBotTarget &&
+      initialBotTarget &&
+      !initialGroupTarget &&
+      initialThreadId &&
+      plan.shouldSend &&
+      !plan.rerouteGroupId &&
+      !plan.shouldRunRoutines &&
+      !submitted.mentions.length &&
+      !submitted.skills.length &&
+      !attachments.length &&
+      !replyTarget &&
+      !replyQuotes.length &&
+      !replyPage.current
+        ? capturePhoneOrigin(snapshot)
+        : undefined;
     preparingSend.current = true;
     hapticImpact();
     try {
@@ -357,16 +376,12 @@ export function useThreadSend({
     replyPage.current = null;
     setAttachmentNotice(null);
     followOwnSend();
-    await deliver(attempt);
-  }
-
-  async function deliver(attempt: SendAttempt, force = false) {
-    if (!readOnly) await feedback.send(attempt, force);
+    await feedback.send(attempt, false, phoneOrigin);
   }
 
   function retry(attempt: SendAttempt) {
     followOwnSend();
-    void deliver(attempt, true);
+    if (!readOnly) void feedback.send(attempt, true);
   }
 
   function afterDelivered(attempt: SendAttempt) {

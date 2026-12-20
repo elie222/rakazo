@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { RPCHandler } from "@orpc/server/fetch";
-import { serializeModelSecret } from "@rakazo/adapters";
-import type { Actor } from "@rakazo/contracts";
+import { createUserDeviceToken, hashUserDeviceToken, serializeModelSecret } from "@rakazo/adapters";
+import type { Actor, ThreadSnapshot } from "@rakazo/contracts";
 import { MODEL_REQUIRED_SEND_ERROR } from "@rakazo/core";
 import type { PrismaClient } from "@rakazo/db";
 import {
@@ -9,7 +9,9 @@ import {
   createDb,
   createThreadEvents,
   createThreadMessage,
+  loadRunHistoryMessages,
   provisionMessagingIdentity,
+  readAccountExport,
   runAsSystem,
   runAsTenant,
 } from "@rakazo/db";
@@ -28,6 +30,7 @@ describe.skipIf(!enabled)("send model gate with a bot's own model (PostgreSQL)",
   let actor: Actor;
   let botId: string;
   let deps: RouterDeps;
+  let nativeSessionId: string | undefined;
   let call: (path: string, input: Record<string, unknown>) => Promise<Response>;
   const enqueue = vi.fn().mockResolvedValue(undefined);
 
@@ -42,6 +45,7 @@ describe.skipIf(!enabled)("send model gate with a bot's own model (PostgreSQL)",
   });
   beforeEach(async () => {
     vi.clearAllMocks();
+    nativeSessionId = undefined;
     const identity = await runAsSystem("test fixture", () =>
       provisionMessagingIdentity(prisma, {
         provider: "test",
@@ -70,7 +74,7 @@ describe.skipIf(!enabled)("send model gate with a bot's own model (PostgreSQL)",
           headers: { "content-type": "application/json" },
           body: JSON.stringify({ json: input }),
         }),
-        { prefix: "/rpc", context: { actor } },
+        { prefix: "/rpc", context: { actor, sessionId: nativeSessionId, nativeSessionId } },
       );
       return response!;
     };
@@ -118,6 +122,121 @@ describe.skipIf(!enabled)("send model gate with a bot's own model (PostgreSQL)",
     expect(response.status).toBe(200);
     return ((await response.json()) as { json: { runIds: string[] } }).json.runIds;
   };
+
+  describe("phone origin of a private message", () => {
+    let sessionId: string;
+    let threadId: string;
+    const phone = async (login = sessionId) => {
+      const token = createUserDeviceToken();
+      const { id } = await system.userDevice.create({
+        data: {
+          userId: actor.userId,
+          kind: "mobile",
+          name: "Twin",
+          sessionId: login,
+          platform: "android",
+          tokenHash: hashUserDeviceToken(token),
+        },
+      });
+      return { id, token };
+    };
+    beforeEach(async () => {
+      sessionId = randomUUID();
+      nativeSessionId = sessionId;
+      await system.session.create({
+        data: {
+          id: sessionId,
+          userId: actor.userId,
+          token: randomUUID(),
+          expiresAt: new Date(Date.now() + 60_000),
+        },
+      });
+      await system.bot.update({
+        where: { id: botId },
+        data: {
+          conversationMode: "private",
+          modelProvider: "openrouter",
+          modelId: "openai/gpt-4o",
+        },
+      });
+      const response = await call("get", { botId });
+      const { json } = (await response.json()) as { json: ThreadSnapshot };
+      threadId = json.threadId;
+    });
+    const submit = async (clientNonce: string, deviceToken?: string, extra = {}) => {
+      const response = await send({
+        botId,
+        expectedThreadId: threadId,
+        text: "Hello",
+        clientNonce,
+        deviceToken,
+        ...extra,
+      });
+      expect(response.status).toBe(200);
+      return response.json();
+    };
+    const origin = async (nonce: string) => {
+      const rows = await system.$queryRaw<{ device: string | null; login: string | null }[]>`
+        SELECT "sourceDeviceId" AS device, "sourceDeviceSessionId" AS login FROM messages
+        WHERE "threadId" = ${threadId} AND "clientNonce" = ${nonce}`;
+      expect(rows).toHaveLength(1);
+      return rows[0];
+    };
+    it("keeps the first phone on the original message only, even when a twin retries", async () => {
+      const a = await phone();
+      const b = await phone();
+      const nonce = randomUUID();
+      const sent = await submit(nonce, a.token);
+      expect(await submit(nonce, b.token)).toEqual(sent);
+      expect(await origin(nonce)).toEqual({ device: a.id, login: sessionId });
+      const run = await system.run.findFirstOrThrow({ where: { threadId, trigger: "user" } });
+      const message = await system.message.findUniqueOrThrow({
+        where: { id: run.sourceMessageId! },
+      });
+      expect(message.clientNonce).toBe(nonce);
+      const visible = JSON.stringify([
+        sent,
+        message,
+        run,
+        await (await call("get", { botId })).json(),
+        await system.event.findMany({ where: { threadId } }),
+        await readAccountExport(system, actor.userId),
+        await loadRunHistoryMessages(system, run, 20),
+        enqueue.mock.calls,
+      ]);
+      for (const privateValue of [
+        a.token,
+        a.id,
+        sessionId,
+        "sourceDeviceId",
+        "sourceDeviceSessionId",
+      ])
+        expect(visible).not.toContain(privateValue);
+    });
+    it("cannot add a phone to an old client's receipt or to steering input", async () => {
+      const a = await phone();
+      const nonce = randomUUID();
+      const first = await submit(nonce);
+      expect(await submit(nonce, a.token)).toEqual(first);
+      expect(await origin(nonce)).toEqual({ device: null, login: null });
+      const followup = randomUUID();
+      await submit(followup, a.token);
+      expect(await system.steeringMessage.count({ where: { botId } })).toBe(1);
+      expect(await origin(followup)).toEqual({ device: null, login: null });
+    });
+    it("sends normally with no origin for a different login's credential or a self-reported id", async () => {
+      const a = await phone(randomUUID());
+      const nonce = randomUUID();
+      await submit(nonce, a.token, { sourceDeviceId: a.id, sourceDeviceSessionId: sessionId });
+      expect(await origin(nonce)).toEqual({ device: null, login: null });
+    });
+    it("does not treat a quoted reply as an independent message", async () => {
+      const a = await phone();
+      const nonce = randomUUID();
+      await submit(nonce, a.token, { replyToMessageId: randomUUID() });
+      expect(await origin(nonce)).toEqual({ device: null, login: null });
+    });
+  });
 
   it("starts a bot's turn on its own connected model, and refuses one without it", async () => {
     const thread = await system.thread.findFirstOrThrow({ where: { botId } });

@@ -12,6 +12,7 @@ import {
   loadRunHistoryMessages,
   storedMessageBlocks,
 } from "@rakazo/db";
+import { LIST_DEVICES } from "../../devices/tools/list-devices.tool-definition.js";
 import { loadAgentMemory } from "../../memory/memory-context.js";
 import { latestEndedDate } from "../../memory/memory-expiry.js";
 import { reportRecallFailure } from "../../memory/memory-failures.js";
@@ -151,9 +152,13 @@ export async function readThreadHistory(hold: RunHold, parts: { records: RunReco
                         ...(step.note ? { note: neutral(step.note) } : {}),
                         ...(step.calls
                           ? {
-                              calls: step.calls.map((call) =>
-                                call.result ? { ...call, result: neutral(call.result) } : call,
-                              ),
+                              calls: step.calls.map((call) => {
+                                if (step.tool === LIST_DEVICES)
+                                  return { ...call, result: undefined };
+                                return call.result
+                                  ? { ...call, result: neutral(call.result) }
+                                  : call;
+                              }),
                             }
                           : {}),
                       })),

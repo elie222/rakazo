@@ -4,7 +4,11 @@ import { providerToolCallId } from "../../../runs/turn/tool-call-ids.js";
 import { FIND_TOOL, USE_TOOL } from "../../../tools/bridge-tool-names.js";
 import { unavailableToolReason } from "../../../tools/builtin-tool-bridge.js";
 import { READ_TOOL_RESULT } from "../../context/tool-result-recovery.tool-definition.js";
+import { scriptReadDirectory } from "./code-mode/code-mode.js";
 import type { ToolHost } from "./pi-runtime-tools.js";
+
+/** A bridge refusal describes the unavailable target without echoing its input. */
+export class ToolUnavailableError extends Error {}
 
 /** Discovery, the bridge itself and result recovery are never bridge targets. */
 export function isBridgeTarget(name: string) {
@@ -48,6 +52,7 @@ export function useToolAgentTool(
           type: "tool",
           name: USE_TOOL,
           args: params as Record<string, unknown>,
+          ...(scriptReadDirectory(host.scriptExecution) && { omitFromHistory: true }),
           executionId: JSON.stringify([
             "pi-tool",
             host.agentNamespace ?? "main",
@@ -55,7 +60,9 @@ export function useToolAgentTool(
           ]),
           response: host.modelResponses,
         });
-        throw new Error(reason ?? `${name} is not available. Use a name find_tool lists.`);
+        throw new ToolUnavailableError(
+          reason ?? `${name} is not available. Use a name find_tool lists.`,
+        );
       }
       const prepared = tool.prepareArguments?.(args ?? {}) ?? args ?? {};
       const validated = validateToolArguments(tool, {

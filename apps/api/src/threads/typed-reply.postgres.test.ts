@@ -10,6 +10,7 @@ import {
   createPendingSteeringRun,
   createThreadMessage,
   loadRunTurnCheckpoint,
+  loadRunTurnState,
   provisionMessagingIdentity,
   RUN_TURN_CHECKPOINT_KIND,
   runAsSystem,
@@ -324,6 +325,50 @@ describe.skipIf(!enabled)("typed replies to waiting cards (PostgreSQL)", () => {
       );
     },
   );
+
+  it.each(["choice-2", "Personal"])("keeps the first phone answer (%s)", async (value) => {
+    const actions = [
+      { id: "choice-1", label: "Work" },
+      { id: "choice-2", label: "Personal" },
+    ];
+    const { run, message, task } = await waitingCard({
+      kind: "ask",
+      text: "Which phone?",
+      status: "pending",
+      actions,
+    });
+    const offered = actions.map((action, index) => ({
+      ...action,
+      phone: { pairing: (index ? "a" : "b").repeat(64), compareWith: ["c".repeat(64)] },
+    }));
+    await system.run.update({
+      where: { id: run.id },
+      data: { checkpoint: JSON.stringify({ kind: "choice_ask_v1", actions: offered }) },
+    });
+    const answer = (value: string) =>
+      runAsTenant(actor, () =>
+        answerRunInput(prisma, {
+          spaceId: actor.spaceId,
+          threadId,
+          runId: run.id,
+          messageId: message.id,
+          answeredByUserId: actor.userId,
+          answer: value,
+        }),
+      );
+    expect(await answer(value)).toBe(true);
+    expect(await answer("choice-1")).toBe(false);
+    expect((await loadRunTurnState(system, run)).phoneChoice).toEqual({
+      choiceId: "choice-2",
+      ...offered[1]!.phone,
+    });
+    expect((await system.task.findUniqueOrThrow({ where: { id: task.id } })).prompt).toBe(
+      "Selected choice choice-2: Personal",
+    );
+    expect(
+      (await system.message.findUniqueOrThrow({ where: { id: message.id } })).blocks,
+    ).toMatchObject([{ kind: "ask", answer: "choice-2", status: "answered", actions }]);
+  });
 
   it("leaves computer control with the user on a transcript send and replay", async () => {
     const { run } = await waitingCard();

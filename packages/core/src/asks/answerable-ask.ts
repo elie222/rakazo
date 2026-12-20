@@ -1,3 +1,4 @@
+import type { MessageBlock } from "@rakazo/contracts";
 import { isSecretAskBlock } from "../runs/action-approval.js";
 
 type AskSnapshot = {
@@ -102,4 +103,15 @@ export function inlineCustomAskAnswer(
   if (!trimmed) return undefined;
   if (resolveAskChoice(trimmed, actions)) return undefined;
   return trimmed;
+}
+
+/** Echo the phone revision from the tapped message, never a newer snapshot. */
+export function threadCardAnswer(
+  message: { runId?: string; id: string; blocks?: readonly MessageBlock[] },
+  answer: string,
+) {
+  const target = { runId: message.runId ?? "", messageId: message.id, answer };
+  const ask = message.blocks?.find((block) => block.kind === "ask" && block.status !== "answered");
+  if (ask?.kind !== "ask" || !ask.approvalEffectId || !ask.phoneReview) return target;
+  return { ...target, approvalEffectId: ask.approvalEffectId, phoneReview: ask.phoneReview };
 }

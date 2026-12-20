@@ -33,6 +33,22 @@ export interface UserDevicePairResponse {
   token: string;
 }
 
+// ask_user counts UTF-16 units. Zod's max counts code points and supplies the UI input limit.
+const PHONE_ALIAS_MAX_LENGTH = 80;
+export const phoneAliasSchema = z
+  .string()
+  .trim()
+  .min(1)
+  .max(PHONE_ALIAS_MAX_LENGTH)
+  .refine((alias) => alias.length <= PHONE_ALIAS_MAX_LENGTH);
+
+export const userPhoneSummarySchema = z.object({
+  deviceId: z.string(),
+  name: z.string(),
+  /** Absent on servers without alias editing, null when the phone has no alias. */
+  alias: phoneAliasSchema.nullable().optional(),
+});
+
 export const userDeviceListSchema = z.object({
   devices: z.array(
     z.object({
@@ -44,10 +60,7 @@ export const userDeviceListSchema = z.object({
     }),
   ),
   /** Absent from older servers. */
-  phones: z
-    .array(z.object({ deviceId: z.string(), name: z.string() }))
-    .optional()
-    .default([]),
+  phones: z.array(userPhoneSummarySchema).optional().default([]),
 });
 export type UserDeviceList = z.infer<typeof userDeviceListSchema>;
 export type UserDeviceSummary = UserDeviceList["devices"][number];

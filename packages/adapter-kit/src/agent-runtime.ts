@@ -303,6 +303,8 @@ export interface AgentRunRequest {
   onTranscript?: (transcript: string) => void;
   /** Atomically claim durable user steering at the runtime's next safe turn boundary. */
   claimSteering?: (seenIds: string[]) => Promise<AgentSteeringMessage[]>;
+  /** Recheck the current audience before sending a result derived from the device directory. */
+  canReplayDeviceDirectory?: () => Promise<boolean | { sourceDeviceId: string }>;
   /**
    * Known run secret values, live for the run. The runtime redacts them from a tool
    * argument that is kept outside the tool call itself (the ask card's detail) before
@@ -434,12 +436,16 @@ export type AgentRuntimeEvent =
       executionId: string;
       /** The model reached this deferred built-in through use_tool. */
       viaUseTool?: boolean;
+      /** Show the step, but keep its arguments and result out of later turns. */
+      omitFromHistory?: true;
       /** Which model response made the call; calls from one response share it. */
       response?: number;
     }
   | {
       type: "ask";
       executionId?: string;
+      selectPhone?: true;
+      phoneRequest?: { name: string; arguments: Record<string, unknown>; compare_with?: string[] };
       text: string;
       detail?: string;
       detailMarkdown?: true;

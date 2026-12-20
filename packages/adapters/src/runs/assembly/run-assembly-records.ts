@@ -142,6 +142,7 @@ export async function loadSavedTurn(services: RunExecutorServices, hold: RunHold
   return {
     turnCheckpoint,
     introEffects: saved?.introEffects ?? [],
+    phoneChoice: saved?.phoneChoice,
     checkpointLoadError,
     storedTurnCheckpoint,
     resolveCheckpointModel,
@@ -266,7 +267,7 @@ export async function loadRunRecords(
     deps.prisma.thread.findUniqueOrThrow({
       where: { id: run.threadId },
       // Two members are enough to tell a shared Space from a personal one.
-      include: { space: { select: { memberships: { select: { id: true }, take: 2 } } } },
+      include: { space: { select: { memberships: { select: { userId: true }, take: 2 } } } },
     }),
     loadRunHistoryMessages(
       deps.prisma,
@@ -622,6 +623,7 @@ async function loadRunSourceMessage({ deps, run }: RunHold) {
           select: {
             id: true,
             nativeCalendarDeviceDigest: true,
+            authorUserId: true,
             clientNonce: true,
             role: true,
             blocks: true,
