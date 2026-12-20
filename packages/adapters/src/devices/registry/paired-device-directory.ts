@@ -1,13 +1,8 @@
 import type { PairedDeviceDirectory } from "@rakazo/contracts";
-import {
-  APP_USAGE_TODAY,
-  DeviceActions,
-  PAIRED_DEVICE_KIND,
-  userDevicePairRequest,
-} from "@rakazo/contracts";
-import { stripDirectionalControls } from "@rakazo/core";
+import { APP_USAGE_TODAY, DeviceActions, PAIRED_DEVICE_KIND } from "@rakazo/contracts";
+import { pairedDeviceName, readablePhoneAlias } from "@rakazo/core";
 import type { PrismaClient, Run, RunLease } from "@rakazo/db";
-import { currentDbContext } from "@rakazo/db";
+import { currentDbContext, ownerChat, ownerChatScope } from "@rakazo/db";
 import { LIST_DEVICES } from "../tools/list-devices.tool-definition.js";
 import { desktopHeartbeatAfter } from "../transport/desktop-presence.js";
 
@@ -15,6 +10,7 @@ type DirectoryRow = {
   id: string | null;
   sourceDeviceId: string | null;
   name: string;
+  alias: string | null;
   platform: string;
   kind: string;
   lastSeenAt: Date | null;
@@ -50,7 +46,7 @@ async function directoryRows(
   if (tenant?.kind !== "tenant" || tenant.spaceId !== run.spaceId || tenant.userId !== run.userId)
     return [];
   return prisma.$queryRaw<DirectoryRow[]>`
-      SELECT d.id, d.name, d.platform, d.kind, d."lastSeenAt",
+      SELECT d.id, d.name, d.alias, d.platform, d.kind, d."lastSeenAt",
              c."deviceId" IS NOT NULL AS connected, d."appUsageVersion", d."appUsageObservedAt",
              CASE WHEN NOT ${includeDevices} AND src."sourceDeviceId" IS NOT NULL
                AND b."conversationMode" = 'private' AND t."botId" IS NULL
@@ -69,14 +65,7 @@ async function directoryRows(
                  WHERE later."threadId" = t.id AND later.seq > src.seq AND later.role = 'user'
                )
              THEN src."sourceDeviceId" END AS "sourceDeviceId"
-      FROM runs r
-      JOIN spaces s ON s.id = r."spaceId" AND s."deletingAt" IS NULL AND s."pausedAt" IS NULL
-      JOIN space_members m ON m."spaceId" = s.id AND m."userId" = r."userId"
-      JOIN "user" u ON u.id = m."userId" AND u."deactivatedAt" IS NULL AND NOT u."accountTeardownStarted"
-      JOIN bots b ON b.id = r."botId" AND b."spaceId" = s.id AND b."userId" = u.id
-      JOIN threads t ON t.id = r."threadId" AND t."spaceId" = s.id AND t."userId" = u.id
-      JOIN messages src ON src.id = r."sourceMessageId" AND src."threadId" = t.id
-        AND src.role = 'user' AND src."authorUserId" = u.id
+      ${ownerChat}
       LEFT JOIN user_devices d ON ${includeDevices} AND d."userId" = u.id AND d."revokedAt" IS NULL
         AND d.kind IN (${PAIRED_DEVICE_KIND.computer}, ${PAIRED_DEVICE_KIND.mobile})
       LEFT JOIN user_device_connections c ON c."deviceId" = d.id AND d.kind = ${PAIRED_DEVICE_KIND.computer}
@@ -84,21 +73,9 @@ async function directoryRows(
       WHERE r.id = ${run.id} AND r."spaceId" = ${run.spaceId} AND r."userId" = ${run.userId}
         AND r."botId" = ${run.botId} AND r."threadId" = ${run.threadId}
         AND r."sourceMessageId" = ${run.sourceMessageId}
-        AND r.trigger IN ('user', 'follow_up') AND r."delegatedFromRunId" IS NULL AND r."routineId" IS NULL
+        ${ownerChatScope(LIST_DEVICES)}
         AND r.status = 'running' AND r."leaseOwner" = ${lease.owner} AND r."leaseFence" = ${lease.fence}
         AND r."leaseExpiresAt" > (clock_timestamp() AT TIME ZONE 'UTC')
-        AND b."archivedAt" IS NULL AND NOT (${LIST_DEVICES} = ANY(b."disabledBuiltinTools"))
-        AND t."groupId" IS NULL AND t."helperBotId" IS NULL AND t."externalConversationId" IS NULL
-        AND (
-          (b."conversationMode" = 'private' AND t."memberBotId" = b.id AND t."memberUserId" = u.id)
-          OR (b."conversationMode" = 'shared' AND t."botId" = b.id AND t."memberUserId" IS NULL
-            AND NOT EXISTS (SELECT 1 FROM space_members p WHERE p."spaceId" = s.id AND p."userId" <> u.id))
-        )
-        AND NOT EXISTS (
-          SELECT 1 FROM steering_messages sm
-          WHERE sm."runId" = r.id AND sm."claimedAt" IS NOT NULL
-            AND (sm."originTrigger" IS NOT NULL OR sm."userId" <> u.id)
-        )
       ORDER BY d.id COLLATE "C"
     `;
 }
@@ -117,17 +94,13 @@ export async function readPairedDeviceDirectory(
     const desktop = row.kind === PAIRED_DEVICE_KIND.computer;
     const observed = !desktop && row.platform === "android" && row.appUsageObservedAt;
     const supported = row.appUsageVersion === DeviceActions[APP_USAGE_TODAY].version;
-    const name = userDevicePairRequest.shape.name.safeParse(
-      stripDirectionalControls(row.name)
-        .replace(/\p{Cc}/gu, " ")
-        .trim(),
-    );
+    const alias = desktop ? null : readablePhoneAlias(row.alias);
     devices.push({
       deviceId: row.id,
-      name: name.success ? name.data : "(unnamed)",
+      name: pairedDeviceName(row.name),
       kind: desktop ? "computer" : "phone",
       platform: row.platform,
-      references: { aliases: [], roles: [] },
+      references: { aliases: alias ? [alias] : [], roles: [] },
       connection: {
         status: desktop ? (row.connected ? "online" : "offline") : "unknown",
         lastSeenAt: desktop ? (row.lastSeenAt?.toISOString() ?? null) : null,

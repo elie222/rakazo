@@ -442,6 +442,7 @@ describeWithDatabase("API authorization and resource isolation", () => {
       ["spaces/list"],
       ["meetingCalendar/status", { botId: "missing-bot" }],
       ["meetingCalendar/upcoming", { botId: "missing-bot" }],
+      ["devices/setPhoneAlias", { deviceId: "missing", expectedAlias: null, alias: "Work" }],
       ["devices/phone", { deviceToken: "missing-device" }],
       [
         "devices/reportCapability",

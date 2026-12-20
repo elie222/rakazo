@@ -3,9 +3,12 @@ import {
   pairedPhone,
   phoneState,
   reportPhoneCapability,
+  setPhoneAlias,
   setPhoneGrant,
   submitDeviceResult,
 } from "@rakazo/adapters";
+import { ClientError } from "@rakazo/core";
+import { accountPreferencesChangesScope } from "@rakazo/db";
 import type { RouterContext } from "./context.js";
 
 /** A paired phone proves itself with its credential, under the sign-in that paired it. */
@@ -18,6 +21,17 @@ export function devicesRoutes(ctx: RouterContext) {
     });
   return {
     devices: {
+      setPhoneAlias: authed.devices.setPhoneAlias.handler(async ({ context, input }) => {
+        if (!deps.userDevices || !context.sessionId)
+          throw new ClientError("FORBIDDEN", "Phone settings are unavailable.");
+        const { userId } = context.actor;
+        await setPhoneAlias(deps.prisma, { userId, sessionId: context.sessionId }, input);
+        await deps.events.publishSpaceChange?.(
+          accountPreferencesChangesScope(userId),
+          "preferences",
+        );
+        return { ok: true as const };
+      }),
       phone: authed.devices.phone.handler(async ({ context, input }) =>
         phoneState(deps.prisma, await phone(context, input.deviceToken)),
       ),

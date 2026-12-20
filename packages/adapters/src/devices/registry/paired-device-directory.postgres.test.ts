@@ -121,7 +121,7 @@ describe.skipIf(!url)("paired device directory", () => {
     await system.userDevice.createMany({
       data: [
         { ...phone, id: id("e") },
-        { ...phone, id: id("d") },
+        { ...phone, id: id("d"), alias: "工作手机" },
         { ...base, id: id("c"), name: "Desk\n\u202EPC" },
         { ...base, id: id("b"), lastSeenAt: stale },
         { ...base, id: id("a"), lastSeenAt: fresh },
@@ -165,7 +165,7 @@ describe.skipIf(!url)("paired device directory", () => {
           name: "Desk PC",
           connection: { status: "offline", lastSeenAt: null },
         },
-        { ...mobile, deviceId: id("d") },
+        { ...mobile, deviceId: id("d"), references: { aliases: ["工作手机"], roles: [] } },
         { ...mobile, deviceId: id("e") },
       ],
     });

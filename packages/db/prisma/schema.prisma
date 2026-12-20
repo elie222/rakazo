@@ -306,6 +306,7 @@ model UserDevice {
   userId      String
   user        User                   @relation(fields: [userId], references: [id], onDelete: Cascade)
   name        String
+  alias       String?
   platform    String
   kind        String                 @default("computer")
   tokenHash   String                 @unique

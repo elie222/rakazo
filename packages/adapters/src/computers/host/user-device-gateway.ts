@@ -442,8 +442,8 @@ export class UserDevices implements UserDeviceGateway {
     return route && { deviceId: route.deviceId, name: route.name, platform: route.platform };
   }
 
-  /** Revokes the user's devices whose pairing sign-in ended while they were offline. */
-  async releaseSignedOut(userId: string): Promise<void> {
+  /** Revokes offline devices whose sign-in ended and reports whether the phone list changed. */
+  async releaseSignedOut(userId: string): Promise<boolean> {
     const devices = await runAsSystem("find a user's signed-in devices", () =>
       this.deps.prisma.userDevice.findMany({
         where: { userId, revokedAt: null },
@@ -454,8 +454,10 @@ export class UserDevices implements UserDeviceGateway {
       devices.flatMap((device) => (device.kind === PAIRED_DEVICE_KIND.computer ? [device.id] : [])),
     );
     // A phone holds no socket; revoking it is enough.
-    for (const id of await revokeSignedOut(this.deps.prisma, devices))
+    const revoked = await revokeSignedOut(this.deps.prisma, devices);
+    for (const id of revoked)
       if (computers.has(id)) await this.disconnect(id, "session-ended", { background: true });
+    return revoked.some((id) => !computers.has(id));
   }
 
   list(userId: string): Promise<UserDeviceSummary[]> {

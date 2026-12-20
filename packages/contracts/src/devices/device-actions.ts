@@ -1,4 +1,5 @@
 import * as z from "zod";
+import { userPhoneSummarySchema } from "./user-devices.js";
 
 export const APP_USAGE_TODAY = "app_usage.today";
 
@@ -89,7 +90,8 @@ export const ReportPhoneCapabilityInput = z.strictObject({
 });
 export type ReportPhoneCapabilityInput = z.infer<typeof ReportPhoneCapabilityInput>;
 
-export const DevicePhoneSchema = z.object({
+/** Older servers omit the identity. Only the server can tell which pairing a token proves. */
+export const DevicePhoneSchema = userPhoneSummarySchema.partial().extend({
   /** False once the pairing is revoked or its sign-in ended; the phone pairs again. */
   paired: z.boolean(),
   grants: z.array(DeviceActionId),

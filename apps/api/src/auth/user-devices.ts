@@ -27,6 +27,7 @@ import {
 import { deadlineSignal, withAbort } from "@rakazo/core";
 import type { PrismaClient, ThreadEvents } from "@rakazo/db";
 import {
+  accountPreferencesChangesScope,
   lockOwner,
   Prisma,
   recordSecurityEvent,
@@ -51,6 +52,13 @@ export interface UserDeviceRouteDeps {
 }
 
 export type DeviceStore = Pick<UserDeviceRouteDeps, "prisma" | "devices" | "publishSpaceChange">;
+
+async function devicesChanged(
+  publishSpaceChange: DeviceStore["publishSpaceChange"],
+  userId: string,
+) {
+  await publishSpaceChange?.(accountPreferencesChangesScope(userId), "preferences");
+}
 
 function browserConsentRevision(setting: Prisma.JsonValue) {
   if (!setting || typeof setting !== "object" || Array.isArray(setting)) return null;
@@ -104,6 +112,7 @@ async function revokeDevice(
   };
   await Promise.all([
     disconnected,
+    devicesChanged(publishSpaceChange, userId),
     bestEffort("refresh browser routing after unpairing", routingChanged()),
   ]);
   return true;
@@ -192,7 +201,8 @@ export function mountUserDeviceRoutes(app: Hono, deps: UserDeviceRouteDeps) {
     const session = await deps.session(c.req.raw);
     if (!session) return c.json({ error: "Unauthorized" }, 401);
     const { userId, sessionId } = session;
-    await deps.devices.releaseSignedOut(userId);
+    if (await deps.devices.releaseSignedOut(userId))
+      await devicesChanged(deps.publishSpaceChange, userId);
     const body = await readBoundedBody(c.req.raw, 4096);
     if (body === null) return c.json({ error: "Request too large" }, 413);
     const input = userDevicePairRequest.safeParse(parseJson(body));
@@ -254,19 +264,22 @@ export function mountUserDeviceRoutes(app: Hono, deps: UserDeviceRouteDeps) {
       return kind === PAIRED_DEVICE_KIND.mobile
         ? c.json({ error: "Pair again", code: PAIRING_KEY_TAKEN }, 409)
         : c.json({ error: "Unauthorized" }, 401);
-    if (!("reused" in device))
+    if (!("reused" in device)) {
       await recordSecurityEvent({
         type: "device.paired",
         userId,
         metadata: { deviceId: device.id, platform: input.data.platform },
       });
+      if (kind === PAIRED_DEVICE_KIND.mobile) await devicesChanged(deps.publishSpaceChange, userId);
+    }
     return c.json({ deviceId: device.id, userId, token } satisfies UserDevicePairResponse, 201);
   });
 
   app.get(USER_DEVICE_PATH, async (c) => {
     const session = await deps.session(c.req.raw);
     if (!session) return c.json({ error: "Unauthorized" }, 401);
-    await deps.devices.releaseSignedOut(session.userId);
+    if (await deps.devices.releaseSignedOut(session.userId))
+      await devicesChanged(deps.publishSpaceChange, session.userId);
     const [devices, phones] = await Promise.all([
       deps.devices.list(session.userId),
       listPhones(prisma, session.userId),

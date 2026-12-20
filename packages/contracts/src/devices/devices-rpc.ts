@@ -8,10 +8,20 @@ import {
   DeviceWorkSchema,
   ReportPhoneCapabilityInput,
 } from "./device-actions.js";
+import { phoneAliasSchema } from "./user-devices.js";
 
-/** Calls a paired phone makes with its own credential, under the sign-in that paired it. */
+const phoneAliasInput = z.strictObject({
+  deviceId: z.string().min(1).max(64),
+  expectedAlias: phoneAliasSchema.nullable(),
+  alias: phoneAliasSchema.nullable(),
+  /** A save from This phone must still refer to the phone that opened the editor. */
+  deviceToken: DeviceTokenInput.shape.deviceToken.optional(),
+});
+export type PhoneAliasInput = z.infer<typeof phoneAliasInput>;
+
 export const devicesRpc = {
   devices: {
+    setPhoneAlias: oc.input(phoneAliasInput).output(z.object({ ok: z.literal(true) })),
     phone: oc.input(DeviceTokenInput).output(DevicePhoneSchema),
     reportCapability: oc
       .input(ReportPhoneCapabilityInput)
