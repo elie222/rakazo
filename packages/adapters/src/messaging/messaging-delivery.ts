@@ -33,7 +33,6 @@ import {
   THREAD_LOCK_TRANSACTION_OPTIONS,
 } from "@rakazo/db";
 import { z } from "zod";
-import { isExactNoResponse } from "../runs/assembly/silent-reply.js";
 import { loadRunOrigin } from "../runs/lifecycle/run-origin.js";
 import { isUserProgressClientNonce } from "../runs/lifecycle/user-progress.js";
 import { wakeRun } from "../runs/wakeups/wake-run.js";
@@ -613,9 +612,10 @@ export class MessagingDelivery extends MessagingOutboundQueue {
     const files = await this.teamChatFiles(reply, provider);
     // A run that already broadcast its answer may end without more to say in the thread.
     const answeredByBroadcast =
+      !reply?.silent &&
       run.status === "completed" &&
       !ambient &&
-      isSilentReply(this.teamChatReplyText(reply, run, provider, true)) &&
+      !this.teamChatReplyText(reply, run, provider, true) &&
       (await this.deps.prisma.messagingOutbound.count({
         where: {
           idempotencyKey: {
@@ -630,7 +630,7 @@ export class MessagingDelivery extends MessagingOutboundQueue {
     const quiet = ambient || files.length > 0;
     const body =
       run.status === "completed"
-        ? answeredByBroadcast
+        ? reply?.silent || answeredByBroadcast
           ? ""
           : this.teamChatReplyText(reply, run, provider, quiet)
         : ambient
@@ -741,6 +741,7 @@ export class MessagingDelivery extends MessagingOutboundQueue {
     if (!origin) return undefined;
     const reply =
       run.status === "completed" ? await loadTeamChatReply(this.deps.prisma, run.id) : undefined;
+    if (reply?.silent) return undefined;
     const body =
       run.status === "failed"
         ? `${run.bot.name} could not complete the delegated request. Open Rakazo for details.`
@@ -783,7 +784,7 @@ export class MessagingDelivery extends MessagingOutboundQueue {
     reply: TeamChatReply | undefined,
     provider: string,
   ): Promise<TeamChatReply["files"]> {
-    if (!reply?.files.length) return [];
+    if (reply?.silent || !reply?.files.length) return [];
     return (await this.resolvePlatform(provider))?.capabilities.files ? reply.files : [];
   }
 
@@ -970,9 +971,4 @@ function teamChatFileRows(
     body: "",
     sourceMessageId: messageId,
   }));
-}
-
-/** A reply with nothing to say: empty, or only the no-response sentinel. */
-function isSilentReply(text: string): boolean {
-  return !text || isExactNoResponse(text);
 }

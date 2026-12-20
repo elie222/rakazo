@@ -2465,6 +2465,20 @@ describe("deliverRun for team chat", () => {
     expect(bodies(t)).toEqual(["Here is the chart.", "file:chart.png"]);
   });
 
+  it("keeps earlier attachments private when the final reply explicitly requests silence", async () => {
+    const t = setup();
+    teamChatRun(t.world, {
+      kind: "ambient",
+      replies: [
+        { id: "m-1", blocks: [{ kind: "file", artifactId: "art-1", name: "draft.pdf" }] },
+        text("m-2", "NO_RESPONSE"),
+      ],
+    });
+    await t.delivery.deliverRun("run-1");
+    expect(t.world.outbound).toEqual([]);
+    expect(t.world.externalMessages[0]!.status).toBe("delivered");
+  });
+
   it("keeps a file from another Space out of the thread", async () => {
     const t = setup();
     t.world.artifacts.push({
@@ -2483,7 +2497,7 @@ describe("deliverRun for team chat", () => {
     });
     await t.delivery.deliverRun("run-1");
 
-    expect(bodies(t)).toEqual(["Here is the chart."]);
+    expect(bodies(t)).toEqual(["Here is the chart.", "Could not send a file."]);
     expect(t.artifacts.get).not.toHaveBeenCalled();
   });
 

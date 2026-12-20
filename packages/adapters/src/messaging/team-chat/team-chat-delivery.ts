@@ -1,6 +1,7 @@
 import type { MessageBlock } from "@rakazo/contracts";
 import type { PrismaClient } from "@rakazo/db";
 import { storedMessageBlocks } from "@rakazo/db";
+import { isNoResponseReply } from "../../runs/assembly/silent-reply.js";
 
 export type TeamChatReply = NonNullable<Awaited<ReturnType<typeof loadTeamChatReply>>>;
 
@@ -30,9 +31,11 @@ export async function loadTeamChatReply(prisma: Pick<PrismaClient, "message">, r
         pages.set(block.pageId, block);
       }
     }
+  const blocks = storedMessageBlocks(reply);
   return {
     id: reply.id,
-    blocks: [...products, ...storedMessageBlocks(reply)],
+    silent: isNoResponseReply("", blocks),
+    blocks: [...products, ...blocks],
     pages: [...pages.values()],
     files,
   };
