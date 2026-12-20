@@ -2078,7 +2078,14 @@ describe("background work launch and probe", () => {
         symlinkSync(executable, `${proc}/${pid}/exe`);
       };
       const probe = BACKGROUND_WORK_PROBE.replaceAll("/proc", proc);
-      hold(1, "/usr/bin/xclip");
+      hold(3, "/usr/bin/xclip");
+      writeFileSync(`${proc}/3/status`, "PPid:\t2\n");
+      writeFileSync(`${proc}/3/wchan`, "do_poll");
+      expect(await probeBackgroundWork(id, "", probe)).toBe(0);
+      writeFileSync(`${proc}/3/status`, "PPid:\t1\n");
+      writeFileSync(`${proc}/3/wchan`, "pipe_read");
+      expect(await probeBackgroundWork(id, "", probe)).toBe(0);
+      writeFileSync(`${proc}/3/wchan`, "do_poll");
       expect(await probeBackgroundWork(id, "", probe)).toBe(1);
       expect(existsSync(marker)).toBe(true);
       hold(2, "/usr/bin/sleep");
