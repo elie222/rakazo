@@ -4,6 +4,7 @@ import type { FileUrlResponse, SandboxStateEnum, StopOperation } from "@boatdev/
 import { FetchError, ResponseError } from "@boatdev/sdk";
 import type { ComputerRef, PortableFile, StreamedPortableFile } from "@rakazo/adapter-kit";
 import {
+  DEV_SANDBOX_IDLE_TTL_SECONDS,
   SandboxDamagedError,
   SandboxDiskTooLargeError,
   SandboxFileTooLargeError,
@@ -4354,20 +4355,8 @@ describe("Boat computer snapshot", () => {
   });
 });
 
-it("keeps a long dev command alive only while it runs using the short sandbox deadline", async () => {
-  vi.useRealTimers();
-  vi.useFakeTimers({ toFake: ["Date", "setInterval", "clearInterval"] });
-  const api = new FakeBoatApi();
-  const command = api.command.bind(api);
-  vi.spyOn(api, "command").mockImplementationOnce(async (input) => {
-    expect(await read()).toBe(Date.now() + ttlSeconds * 1000);
-    await vi.advanceTimersByTimeAsync(20 * 60_000);
-    expect(await read()).toBeGreaterThan(Date.now());
-    return command(input);
-  });
-  const provider = new BoatSandboxProvider({ apiKey: "test-key" }, api);
-  const ttlSeconds = 900;
-  const ref = {
+async function createDevGuest(provider: BoatSandboxProvider, ttlSeconds: number) {
+  return {
     id: "dev",
     ...(await provider.createDevSandbox(
       {
@@ -4380,6 +4369,32 @@ it("keeps a long dev command alive only while it runs using the short sandbox de
       context,
     )),
   };
+}
+
+it("resumes an archived template source with the short dev deadline", async () => {
+  const api = new FakeBoatApi();
+  const provider = new BoatSandboxProvider({ apiKey: "test-key" }, api);
+  const ref = await createDevGuest(provider, DEV_SANDBOX_IDLE_TTL_SECONDS);
+  api.setState(ref.providerRef, "archived");
+  await provider.saveDevTemplate(ref, "test-template", context);
+  const resumed = await api.get({ sandboxId: ref.providerRef });
+  expect(resumed.sandbox.ttlSeconds).toBe(DEV_SANDBOX_IDLE_TTL_SECONDS);
+});
+
+it("keeps a long dev command alive only while it runs using the short sandbox deadline", async () => {
+  vi.useRealTimers();
+  vi.useFakeTimers({ toFake: ["Date", "setInterval", "clearInterval"] });
+  const api = new FakeBoatApi();
+  const command = api.command.bind(api);
+  vi.spyOn(api, "command").mockImplementationOnce(async (input) => {
+    expect(await read()).toBe(Date.now() + ttlSeconds * 1000);
+    await vi.advanceTimersByTimeAsync(20 * 60_000);
+    expect(await read()).toBeGreaterThan(Date.now());
+    return command(input);
+  });
+  const provider = new BoatSandboxProvider({ apiKey: "test-key" }, api);
+  const ttlSeconds = DEV_SANDBOX_IDLE_TTL_SECONDS;
+  const ref = await createDevGuest(provider, ttlSeconds);
   const read = async () =>
     (await api.get({ sandboxId: ref.providerRef })).sandbox.archiveAfter?.getTime();
   vi.advanceTimersByTime(14 * 60_000);

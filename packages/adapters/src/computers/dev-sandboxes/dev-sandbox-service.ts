@@ -7,6 +7,7 @@ import type {
   SandboxProvider,
 } from "@rakazo/adapter-kit";
 import {
+  DEV_SANDBOX_IDLE_TTL_SECONDS,
   devSandboxCleanupJob,
   devSandboxCleanupJobKey,
   devSandboxMachineDeleteJob,
@@ -41,8 +42,6 @@ import { observeShellCommand } from "../sandbox/shell-command-stream.js";
 
 /** Max concurrent provisioning + active + deleting dev sandboxes in one Space. */
 export const DEV_SANDBOX_SPACE_CAP = 10;
-/** Provider auto-sleep / archival timeout for idle dev sandboxes (15 minutes). */
-export const DEV_SANDBOX_IDLE_TTL_SECONDS = 15 * 60;
 /** Idle retention before an unused dev sandbox is deleted (72 hours). */
 const DEV_SANDBOX_RETENTION_MS = 72 * 60 * 60 * 1000;
 /** Provisioning timeout before the backup cleanup job reclaims a stuck row. */

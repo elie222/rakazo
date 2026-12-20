@@ -267,6 +267,9 @@ export interface SandboxKindCapabilities {
   devSandboxes?: boolean;
 }
 
+/** Provider auto-sleep / archival timeout for idle dev sandboxes (15 minutes). */
+export const DEV_SANDBOX_IDLE_TTL_SECONDS = 15 * 60;
+
 /** Explicit provider account binding for a dev sandbox or template. */
 export interface DevSandboxConnection {
   kind: SandboxKind;
