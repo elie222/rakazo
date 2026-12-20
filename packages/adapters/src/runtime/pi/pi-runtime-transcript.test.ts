@@ -91,7 +91,13 @@ const marked = (blocks: Block[]) =>
 
 /** Runs each turn in one thread, giving the next turn the history the app would store. */
 async function conversation(
-  turns: Array<{ ask: string; steps: Step[]; delay?: number; instructions?: string }>,
+  turns: Array<{
+    ask: string;
+    steps: Step[];
+    delay?: number;
+    instructions?: string;
+    queued?: boolean;
+  }>,
   resultSize = 1,
   cacheCapabilities?: AgentRunRequest["model"]["cacheCapabilities"],
   toolName = "save_note",
@@ -102,8 +108,13 @@ async function conversation(
   const bodies: Body[][] = [];
   const diagnostics: TurnDiagnostic[] = [];
   const history: AgentRunRequest["history"] = [];
-  for (const [turn, { ask, steps, delay, instructions }] of turns.entries()) {
+  for (const [turn, { ask, steps, delay, instructions, queued }] of turns.entries()) {
     if (delay) vi.advanceTimersByTime(delay);
+    history.splice(queued ? -1 : history.length, 0, {
+      id: `ask-${turn}`,
+      role: "user",
+      content: ask,
+    });
     const sent: Body[] = [];
     const runtime = new PiAgentRuntime({
       onContextDecision: ({ turnReuse }) => {
@@ -125,7 +136,7 @@ async function conversation(
         // Notes that change every turn ride on the prompt, as the app's current time does.
         prompt: `${ask}\n\n<current_time>\nTurn ${turn}\n</current_time>`,
         instructions: instructions ?? "Save notes when asked.",
-        history: [...history, { id: `ask-${turn}`, role: "user", content: ask }],
+        history: [...history],
         tools: [
           ...(withBridge
             ? [
@@ -174,15 +185,12 @@ async function conversation(
     }
     expect(sent).toHaveLength(steps.length);
     bodies.push(sent);
-    history.push(
-      { id: `ask-${turn}`, role: "user", content: ask },
-      {
-        id: `reply-${turn}`,
-        role: "assistant",
-        content: String(steps.at(-1)),
-        ...(transcript ? { transcript } : {}),
-      },
-    );
+    history.push({
+      id: `reply-${turn}`,
+      role: "assistant",
+      content: String(steps.at(-1)),
+      ...(transcript ? { transcript } : {}),
+    });
   }
   return { bodies, history, diagnostics };
 }
@@ -231,6 +239,40 @@ describe("Pi turn transcript", () => {
           0,
         );
       expect(added).toBeLessThanOrEqual(20);
+    }
+  });
+
+  it("replays queued prompts after the replies already seen by the model", async () => {
+    const { bodies, diagnostics } = await conversation([
+      { ask: "Save a.", steps: [[{ id: "toolu_a", file: "a" }], "Saved a."] },
+      { ask: "What changed?", queued: true, steps: ["One note."] },
+      { ask: "Save b.", queued: true, steps: [[{ id: "toolu_b", file: "b" }], "Saved b."] },
+      { ask: "Anything left?", steps: ["No."] },
+    ]);
+    for (const i of [2, 3]) {
+      const last = bodies[i - 1]!.at(-1)!.messages;
+      expect(content(bodies[i]![0]!.messages.slice(0, last.length))).toEqual(content(last));
+      expect(diagnostics[i - 1]?.reason).toMatch(/^(matched|retained)$/);
+    }
+  });
+
+  it("does not move queued input across a system note or a different user message", async () => {
+    const { history } = await conversation([
+      { ask: "Save a.", steps: [[{ id: "toolu_a", file: "a" }], "Saved a."] },
+      { ask: "What changed?", queued: true, steps: ["One note."] },
+    ]);
+    for (const role of ["system", "user"] as const) {
+      const interrupted = [...history];
+      interrupted.splice(2, 0, { id: "other", role, content: "Interruption." });
+      const replay = toHistory(interrupted, "", undefined, new Set(["save_note"]));
+      expect(replay.map((m) => m.rakazoMessageId)).toEqual([
+        "ask-0",
+        "ask-1",
+        "other",
+        "reply-0",
+        "reply-1",
+      ]);
+      expect(JSON.stringify(replay)).not.toContain("toolu_a");
     }
   });
 
@@ -302,6 +344,7 @@ describe("Pi turn transcript", () => {
           : {
               reason: "digest",
               historyChanged: true,
+              latestTurnChanged: true,
               toolsChanged: false,
               systemChanged: false,
               routeChanged: false,
@@ -356,6 +399,7 @@ describe("Pi turn transcript", () => {
         reason: "digest",
         systemChanged: true,
         historyChanged: false,
+        latestTurnChanged: false,
         toolsChanged: false,
         routeChanged: false,
       });
