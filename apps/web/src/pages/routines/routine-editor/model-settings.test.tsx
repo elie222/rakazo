@@ -7,8 +7,9 @@ import type { RoutineDraftState } from "../../../lib/routines/routine-draft";
 import { emptyRoutineDraftState, emptyWatchDraft } from "../../../lib/routines/routine-draft";
 import { RoutineModelSettings } from "./model-settings";
 
+const credentials = vi.hoisted(() => vi.fn().mockResolvedValue([]));
 vi.mock("../../../lib/query/rpc", () => ({
-  rpc: { models: { credentials: async () => [], list: async () => [] } },
+  rpc: { models: { credentials, list: async () => [] } },
 }));
 
 afterEach(() => {
@@ -103,5 +104,30 @@ it("turns Use my computer off when the routine starts running in the chat", asyn
   const { root, onChange } = await open(draft, vi.fn(), true);
   await act(async () => inChatSwitch()!.click());
   expect(onChange).toHaveBeenCalledWith({ ...draft, inChat: true, useComputer: false });
+  await act(async () => root.unmount());
+});
+
+it("uses the serving server's thinking default when the Space displays a different server", async () => {
+  credentials.mockResolvedValueOnce(
+    ["East", "West"].map((id, preferenceRank) => ({
+      id,
+      preferenceRank,
+      label: id,
+      provider: "openai-compatible",
+      hasKey: true,
+      isDefault: false,
+      modelId: preferenceRank ? "shared" : "other",
+      preferenceModelId: "other",
+      enabledModelIds: ["other", "shared"],
+      modelSettings: {
+        shared: { reasoning: !preferenceRank, thinkingLevel: preferenceRank ? "off" : "high" },
+      },
+    })),
+  );
+  const { root } = await open({
+    ...emptyRoutineDraftState(),
+    modelKey: "openai-compatible::shared",
+  });
+  expect(document.getElementById("routine-thinking")?.textContent).toContain("Default (High)");
   await act(async () => root.unmount());
 });
