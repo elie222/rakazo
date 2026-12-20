@@ -28,7 +28,7 @@ export type Db = PrismaClient;
 
 export interface DbClientOptions {
   poolMax?: number;
-  /** Close a client idle this many ms. 0 (the default) keeps idle clients open. */
+  /** Close a client idle this many ms, in the main and key pools. 0 (the default) keeps them open. */
   idleTimeoutMillis?: number;
   applicationName?: string;
   /** Wraps per-space content keys. Defaults to master keys from the environment. */
@@ -125,8 +125,9 @@ export function createDb(
     connectionString,
     max: 2,
     connectionTimeoutMillis: CHECKOUT_TIMEOUT_MS,
-    // Keep warm connections instead of evicting after 30s and cold-reconnecting on the next lookup.
-    idleTimeoutMillis: 0,
+    // Keep warm connections instead of evicting after 30s and cold-reconnecting on the next lookup,
+    // unless the deployment asks for idle connections to close (DB_POOL_IDLE_MS).
+    idleTimeoutMillis: options.idleTimeoutMillis ?? 0,
     application_name: options.applicationName && `${options.applicationName}-keys`,
     query_timeout: QUERY_TIMEOUT_MS,
     ...DATABASE_KEEPALIVE,
