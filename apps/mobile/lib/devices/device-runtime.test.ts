@@ -106,8 +106,38 @@ it("claims nothing while the app is in the background", async () => {
   expect(rpc).not.toHaveBeenCalled();
 });
 
-it("resumes work on foreground after the first pairing check failed without going offline", async () => {
+function runtime() {
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+  const root = createRoot(document.createElement("div"));
+  function Runtime({ ready }: { ready: boolean }) {
+    useDeviceRuntime(ready);
+    return null;
+  }
+  return {
+    render: (ready = true) => act(async () => root.render(createElement(Runtime, { ready }))),
+    close: () => act(() => root.unmount()),
+  };
+}
+
+it("waits for the saved server and login before subscribing to phone work", async () => {
+  const app = runtime();
+  rpc.mockResolvedValue({ work: [] });
+  try {
+    await app.render(false);
+    expect(subscribePhoneCredential).not.toHaveBeenCalled();
+    expect(rpc).not.toHaveBeenCalled();
+    await app.render();
+    expect(subscribePhoneCredential).toHaveBeenCalledOnce();
+    expect(rpc.mock.calls).toEqual([["devices/claim", { deviceToken: "device-token" }]]);
+  } finally {
+    app.close();
+    vi.mocked(subscribePhoneCredential).mockClear();
+    vi.unstubAllGlobals();
+  }
+});
+
+it("resumes work on foreground after the first pairing check failed without going offline", async () => {
+  const app = runtime();
   let token: string | null = null;
   vi.mocked(phoneCredentialToken).mockImplementation(() => token);
   vi.mocked(subscribePhoneCredential)
@@ -118,23 +148,16 @@ it("resumes work on foreground after the first pairing check failed without goin
       return () => undefined;
     });
   rpc.mockResolvedValue({ work: [] });
-  function Probe() {
-    useDeviceRuntime();
-    return null;
-  }
-  const root = createRoot(document.createElement("div"));
-  async function screen(state: string) {
-    appState.currentState = state;
-    await act(async () => root.render(createElement(Probe)));
-  }
   try {
-    await screen("active");
-    await screen("background");
+    await app.render();
+    appState.currentState = "background";
+    await app.render();
     expect(rpc).not.toHaveBeenCalled();
-    await screen("active");
+    appState.currentState = "active";
+    await app.render();
     expect(rpc.mock.calls).toEqual([["devices/claim", { deviceToken: "device-token" }]]);
   } finally {
-    await act(async () => root.unmount());
+    app.close();
     vi.mocked(phoneCredentialToken).mockReset();
     vi.mocked(subscribePhoneCredential).mockReset();
     vi.unstubAllGlobals();
