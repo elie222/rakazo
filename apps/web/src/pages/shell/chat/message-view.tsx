@@ -50,7 +50,7 @@ import {
   shouldRenderToolCard,
   toolStepCount,
 } from "../../../lib/chat/tool-activity-view";
-import { isStandaloneHandoff } from "../../../lib/chat/transcript-layout";
+import { isRoutineNotice, isStandaloneHandoff } from "../../../lib/chat/transcript-layout";
 import { messageProviderLabel } from "../../../lib/integrations/messaging";
 import type { ArtifactTarget } from "../../../lib/pages/artifact-open";
 import type { PageBlock } from "../../../lib/pages/page-cards";
@@ -432,6 +432,8 @@ export const MessageView = memo(function MessageView({
         className={cn(
           "relative flex flex-col gap-2",
           message.role === "user" && !peerReceipt && "items-end",
+          // A short notice stays centered in its frame with the hover actions beside its text.
+          isRoutineNotice(message) && "mx-auto w-fit max-w-full",
         )}
       >
         {blocks.map((block, i) => {
