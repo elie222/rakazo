@@ -357,8 +357,6 @@ export async function provisionComputer(
     throw busy("reclaim_blocked_by_live_run");
   }
 
-  if (existing.restoreRetryAt && existing.restoreRetryAt.getTime() > Date.now())
-    throw busy("restore_backoff");
   const reconnecting =
     Boolean(existing.providerRef) &&
     (existing.state === "running" || existing.state === "suspending");
@@ -753,8 +751,9 @@ export async function provisionComputer(
       durationMs: Math.round(performance.now() - started),
       error,
     });
-    // The one automatic recovery was spent or failed, so this machine waits for Recover.
-    const damaged = recoverySpent && isSandboxDamagedError(error);
+    const restoreFailed = restoring && !context.signal.aborted;
+    const restoreExhausted = restoreFailed && !!existing.restoreRetryAt;
+    const quarantine = restoreExhausted || (recoverySpent && isSandboxDamagedError(error));
     const keepLive = reconnecting && !browserSetupPending;
     // A first start has no previous guest to displace. Park its partial download
     // on disk for the next attempt, keeping the cleanup job until the reference is stored.
@@ -763,7 +762,7 @@ export async function provisionComputer(
       !existing.providerRef &&
       provisioned?.fresh === true &&
       !isSandboxDamagedError(error);
-    const rollback = provisionRollback(provisioned, keepLive, damaged);
+    const rollback = provisionRollback(provisioned, keepLive, quarantine);
     // Fence the provider side effects too. A stale failure must never stop the new owner's
     // guest, and a claim near expiry needs time to finish cleanup before another boot.
     if (rollback && !(await renewBootClaim())) throw error;
@@ -782,33 +781,25 @@ export async function provisionComputer(
       reconnecting: keepLive,
       pendingRevoke: Boolean(pendingRevoke),
       incomplete,
-      damaged,
+      damaged: quarantine,
       unsafeStop: isSandboxUnsafeStopError(error) || isSandboxUnsafeStopError(rollbackError),
       rollbackFailed: Boolean(rollbackError),
       retainForRetry,
       reclaimed: reclaimStamp !== null,
     });
-    // A second failed restore after the first cooldown usually needs operator attention.
-    const restoreRetryAt =
-      restoring && !context.signal.aborted
-        ? new Date(Date.now() + (existing.restoreRetryAt ? 6 * 60 : 15) * 60_000)
-        : undefined;
-    if (restoreRetryAt)
-      log.warn("computer.restore_backoff", {
-        provider: provisioned?.kind,
-        retryAt: restoreRetryAt.toISOString(),
-      });
-    let released = false;
+    // A failed import gets one more start. Activation or explicit replacement clears the mark.
+    const restoreRetryAt = restoreFailed && !restoreExhausted ? new Date() : undefined;
+    let recordedFailure: boolean;
     try {
-      await deps.prisma.$transaction(async (tx) => {
+      recordedFailure = await deps.prisma.$transaction(async (tx) => {
         const recorded = await tx.computer.updateMany({
           where: bootClaim,
           data: restoreRetryAt ? { ...data, restoreRetryAt } : data,
         });
-        released = releaseControl && recorded.count === 1;
+        if (!recorded.count) return false;
         // Stored, so its record goes too. One this write did not store keeps its record.
-        if (kept && recorded.count === 1)
-          await deps.jobs.cancelIn(tx, machineCleanupJobKey(kept.kind, kept.providerRef));
+        if (kept) await deps.jobs.cancelIn(tx, machineCleanupJobKey(kept.kind, kept.providerRef));
+        return true;
       });
     } catch (recordError) {
       throw new AggregateError(
@@ -816,11 +807,16 @@ export async function provisionComputer(
         "Computer provisioning failed and its failure could not be recorded",
       );
     }
-    if (released)
+    if (recordedFailure && releaseControl)
       await bestEffort(
         "teaching recording of a damaged computer",
         endTeachingWithLease(deps, existing.spaceId, existing.controlLeaseId),
       );
+    if (recordedFailure && restoreExhausted) {
+      if (rollbackError)
+        log.warn("computer.rollback_failed", { provider: provisioned?.kind, error: rollbackError });
+      throw new ComputerRecoveryRequiredError();
+    }
     if (rollbackError) {
       // The provider was still down for the cleanup, which adds nothing to why the start failed.
       if (
