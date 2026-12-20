@@ -719,6 +719,16 @@ phase and error number. Preserve the saved workspace while investigating.
 Use disposable dev sandboxes for temporary checkouts and build output. Files left
 on the persistent computer, including runtime archives, can increase restore time.
 
+To test active use across a Boat deadline outside CI, supply a development
+`BOAT_API_KEY` and run the command below. It creates a billable disposable
+computer, sets a one-minute deadline and verifies that a passive status check
+leaves it unchanged. The execution check must renew the deadline and a single
+process must survive past the original cutoff. The test removes the guest afterward.
+
+```sh
+pnpm exec tsx packages/adapters/src/providers/computer/boat/check-boat-renewal.ts
+```
+
 To test full and incremental restore, stop and resume on the same disk, and
 verify a new checkpoint outside CI, supply a development
 `BOAT_API_KEY` and run the following command. This creates a billable test machine
