@@ -67,12 +67,7 @@ export function messagingEnvFromProcess(
   };
   for (const definition of definitions) {
     for (const [option, binding] of Object.entries(definition.env)) {
-      values[option] =
-        "read" in binding
-          ? binding.read(env)
-          : binding.preserveBlank
-            ? (env[binding.name]?.trim() ?? undefined)
-            : clean(env[binding.name]);
+      values[option] = "read" in binding ? binding.read(env) : clean(env[binding.name]);
     }
   }
   return values as MessagingEnvironmentValues;

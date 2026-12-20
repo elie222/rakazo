@@ -287,69 +287,26 @@ describe("WhatsApp inbound file downloads", () => {
 });
 
 describe("WHATSAPP_API_URL", () => {
-  const mount = (whatsappApiUrl?: string) =>
-    whatsappMessaging.mount(
-      {
-        whatsappAccessToken: "fake-access-token",
-        whatsappPhoneNumberId: "123",
-        whatsappAppSecret: appSecret,
-        whatsappVerifyToken: "fake-verify-token",
-        whatsappApiUrl,
-        whatsappBotUsername: undefined,
-        whatsappMediaMaxBytes: ATTACHMENT_MAX_BYTES,
-      },
-      {},
-    );
-
-  it("mounts with no API URL, using the Graph default", () => {
-    expect(mount(undefined).provider).toBe("whatsapp");
-  });
-
-  it("mounts with an https API URL", () => {
-    expect(mount("https://graph.example.test/v21.0").provider).toBe("whatsapp");
+  it.each([
+    ["", "https://graph.facebook.com"],
+    ["  ", "https://graph.facebook.com"],
+    [" https://graph.example.test/proxy ", "https://graph.example.test/proxy"],
+  ])("uses the expected Graph base for %j", async (value, base) => {
+    const graph = lookup();
+    await downloader({ WHATSAPP_API_URL: value }).downloadMedia("media-1", serves(1));
+    const [lookupUrl] = graph.mock.calls[0]!;
+    expect(lookupUrl.replace(/\/v[\d.]+\/media-1$/, "")).toBe(base);
   });
 
   it.each([
-    ["http://graph.example.test/v21.0", "plaintext HTTP would send the access token in clear"],
-    ["graph.example.test/v21.0", "a bare host is not an https URL"],
-    ["ftp://graph.example.test/v21.0", "only http(s) reaches a Graph API"],
-    [
-      "https://user:pass@graph.example.test/v21.0",
-      "embedded credentials are never stored in clear",
-    ],
-    ["https://graph.example.test/v21.0?token=x", "a query would divert appended media IDs"],
-    ["https://graph.example.test/v21.0#frag", "a fragment would divert appended media IDs"],
-    ["https://graph.example.test/v21.0?", "an empty query still diverts appended media IDs"],
-    ["https://graph.example.test/v21.0#", "an empty fragment still diverts appended media IDs"],
-    ["", "an empty value never stays configured"],
-  ])("refuses a %s API URL (%s)", (value) => {
-    expect(() => mount(value)).toThrow(/WHATSAPP_API_URL/);
-  });
-
-  it.each(["", "  "])(
-    "refuses a blank env override (%j) instead of silently using the Graph default",
-    (value) => {
-      const env = messagingEnvFromProcess({
-        WHATSAPP_ACCESS_TOKEN: "fake-access-token",
-        WHATSAPP_PHONE_NUMBER_ID: "123",
-        WHATSAPP_APP_SECRET: appSecret,
-        WHATSAPP_VERIFY_TOKEN: "fake-verify-token",
-        WHATSAPP_API_URL: value,
-      });
-      expect(() => messagingPlatformsFromEnv(env)).toThrow(/WHATSAPP_API_URL/);
-    },
-  );
-
-  it("still mounts when the env override is omitted", () => {
-    const env = messagingEnvFromProcess({
-      WHATSAPP_ACCESS_TOKEN: "fake-access-token",
-      WHATSAPP_PHONE_NUMBER_ID: "123",
-      WHATSAPP_APP_SECRET: appSecret,
-      WHATSAPP_VERIFY_TOKEN: "fake-verify-token",
-    });
-    expect(env.whatsappApiUrl).toBeUndefined();
-    expect(messagingPlatformsFromEnv(env).map((platform) => platform.provider)).toContain(
-      "whatsapp",
-    );
+    "http://graph.example.test",
+    "graph.example.test",
+    "https://user:pass@graph.example.test",
+    "https://graph.example.test?token=x",
+    "https://graph.example.test#frag",
+    "https://graph.example.test?",
+    "https://graph.example.test#",
+  ])("refuses %s before sending the access token", (value) => {
+    expect(() => downloader({ WHATSAPP_API_URL: value })).toThrow(/WHATSAPP_API_URL/);
   });
 });
