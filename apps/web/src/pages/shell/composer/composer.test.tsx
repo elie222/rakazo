@@ -2839,6 +2839,94 @@ it("stops the running reply on Escape, but lets Escape close the mention picker 
   expect(onStop).toHaveBeenCalledTimes(1);
 });
 
+it("dismisses the side panel on Escape strictly after IME, pickers, overlays, and stopping a run while keeping focus", () => {
+  const onStop = vi.fn(async () => {});
+  const onDismissPanel = vi.fn(() => true);
+  const textarea = renderComposer(async () => true, { onStop, onDismissPanel, running: true });
+  textarea.focus();
+  const pressEscape = (init: KeyboardEventInit = {}) => {
+    const event = new KeyboardEvent("keydown", {
+      key: "Escape",
+      bubbles: true,
+      cancelable: true,
+      ...init,
+    });
+    act(() => {
+      textarea.dispatchEvent(event);
+    });
+    return event;
+  };
+
+  // IME composition takes priority over stopping and closing the panel.
+  expect(pressEscape({ isComposing: true }).defaultPrevented).toBe(false);
+  expect(pressEscape({ keyCode: 229 }).defaultPrevented).toBe(false);
+  expect(onStop).not.toHaveBeenCalled();
+  expect(onDismissPanel).not.toHaveBeenCalled();
+
+  // Mention picker dismisses before stopping or closing the panel.
+  type(textarea, "@");
+  expect(pressEscape().defaultPrevented).toBe(true);
+  expect(onStop).not.toHaveBeenCalled();
+  expect(onDismissPanel).not.toHaveBeenCalled();
+
+  // Slash picker dismisses before stopping or closing the panel.
+  type(textarea, "/sum");
+  expect(container?.querySelector('[aria-label="Skill summarize"]')).not.toBeNull();
+  expect(pressEscape().defaultPrevented).toBe(true);
+  expect(container?.querySelector('[aria-label="Skill summarize"]')).toBeNull();
+  expect(onStop).not.toHaveBeenCalled();
+  expect(onDismissPanel).not.toHaveBeenCalled();
+
+  // Open overlay (popover/dialog/menu) blocks both stopping and closing the panel.
+  const popover = document.createElement("div");
+  popover.setAttribute("data-slot", "popover-content");
+  document.body.append(popover);
+  try {
+    expect(pressEscape().defaultPrevented).toBe(false);
+    expect(onStop).not.toHaveBeenCalled();
+    expect(onDismissPanel).not.toHaveBeenCalled();
+  } finally {
+    popover.remove();
+  }
+
+  // An active run stops before dismissing the panel.
+  expect(pressEscape().defaultPrevented).toBe(true);
+  expect(onStop).toHaveBeenCalledTimes(1);
+  expect(onDismissPanel).not.toHaveBeenCalled();
+
+  // Repeated, modified, or already-handled Escape keys do not dismiss the panel.
+  rerenderComposer({ running: false });
+  expect(pressEscape({ repeat: true }).defaultPrevented).toBe(false);
+  expect(pressEscape({ shiftKey: true }).defaultPrevented).toBe(false);
+  const handled = new KeyboardEvent("keydown", {
+    key: "Escape",
+    bubbles: true,
+    cancelable: true,
+  });
+  handled.preventDefault();
+  act(() => {
+    textarea.dispatchEvent(handled);
+  });
+  expect(onDismissPanel).not.toHaveBeenCalled();
+
+  // Point-ask mode leaves Escape for the point-ask overlay.
+  rerenderComposer({ pickKeys: "first" });
+  expect(pressEscape().defaultPrevented).toBe(false);
+  expect(onDismissPanel).not.toHaveBeenCalled();
+
+  // Once idle, bare Escape closes the panel and keeps focus in the composer.
+  rerenderComposer({ pickKeys: undefined });
+  expect(pressEscape().defaultPrevented).toBe(true);
+  expect(onDismissPanel).toHaveBeenCalledTimes(1);
+  expect(document.activeElement).toBe(textarea);
+
+  // Returning false does not consume the event.
+  onDismissPanel.mockReturnValue(false);
+  expect(pressEscape().defaultPrevented).toBe(false);
+  expect(onDismissPanel).toHaveBeenCalledTimes(2);
+  expect(document.activeElement).toBe(textarea);
+});
+
 it.each([10, -30, window.innerHeight - 10])(
   "records an intersecting run error at top %s once uncovered and stops hit testing",
   async (top) => {

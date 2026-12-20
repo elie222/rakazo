@@ -60,7 +60,7 @@ import {
   ComposerActions,
   ComposerAttach,
   composerGrid,
-  isBareEscape,
+  handleComposerEscape,
   MentionPicker,
   PendingAttachmentChips,
   SlashPicker,
@@ -104,6 +104,7 @@ const ComposerBody = memo(function Composer({
   onRemoveAttachment,
   onSend,
   onStop,
+  onDismissPanel,
   phoneCallsEnabled,
   voiceCall,
   dictationTranscribe,
@@ -156,6 +157,8 @@ const ComposerBody = memo(function Composer({
     imageHandling?: "file",
   ) => Promise<boolean>;
   onStop: () => Promise<void>;
+  /** Closes an open details side panel on Escape while keeping composer focus. */
+  onDismissPanel?: () => boolean;
   phoneCallsEnabled?: boolean;
   voiceCall?: ComponentProps<typeof ComposerActions>["voiceCall"];
   /** Hold-to-talk falls back to the voice provider's transcription; undefined while unknown. */
@@ -929,16 +932,14 @@ const ComposerBody = memo(function Composer({
                   void send();
                   return;
                 }
-                if (
-                  isBareEscape(event) &&
-                  pickKeys === undefined &&
-                  running &&
-                  !stopping &&
-                  !talk.recording?.locked
-                ) {
-                  event.preventDefault();
-                  void onStop();
-                }
+                handleComposerEscape(event, {
+                  pickKeys,
+                  running,
+                  stopping,
+                  recordingLocked: Boolean(talk.recording?.locked),
+                  onStop,
+                  onDismissPanel,
+                });
               }}
               disabled={disabled}
               placeholder={
