@@ -1,5 +1,6 @@
 import type {
   PaidService,
+  PaidServiceCallOptions,
   PaidServiceCallResult,
   PaidServiceInput,
   PaidServiceProvider,
@@ -32,7 +33,7 @@ const FAKE_SERVICES: PaidService[] = [
   },
 ];
 
-/** Offline catalog for tests and local demos; every call answers at its listed price. */
+/** Offline catalog for tests and local demos; accepted calls answer at its listed price. */
 export class FakePaidServiceProvider implements PaidServiceProvider {
   readonly id = "fake";
   readonly calls: Array<{ service: string; input: PaidServiceInput; idempotencyKey: string }> = [];
@@ -48,8 +49,10 @@ export class FakePaidServiceProvider implements PaidServiceProvider {
   async call(
     service: PaidService,
     input: PaidServiceInput,
-    options: { idempotencyKey: string },
+    options: PaidServiceCallOptions,
   ): Promise<PaidServiceCallResult> {
+    if ((service.priceUsd ?? 0) > options.maxCostUsd)
+      return { outcome: "refused", reason: "over_max_cost" };
     this.calls.push({ service: service.id, input, idempotencyKey: options.idempotencyKey });
     return {
       outcome: "answered",
