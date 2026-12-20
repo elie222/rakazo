@@ -314,7 +314,7 @@ function matchTurn(
     if (!message?.id || covered.has(first)) return;
     if (remaining.delete(message.id)) continue;
     if (owner?.kind !== "reply" || !isTurnInterim(message, owner.runId)) return;
-    interim.push(message);
+    if (message.content.trim()) interim.push(message);
   }
   return { first, interim: interim.reverse() };
 }
