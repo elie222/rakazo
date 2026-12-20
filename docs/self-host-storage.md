@@ -224,6 +224,27 @@ Unset the variable to resume writing the original format. Both formats remain re
 Keep reader support while any compressed revision is retained, including older versions
 and copies transferred to another deployment.
 
+### Incremental remote backups
+
+Leave `HOME_STORAGE_INCREMENTAL` unset during upgrades. Every API, worker,
+recovery host and transfer destination must support incremental reads before
+you enable writes. Set `HOME_STORAGE_INCREMENTAL=true` alongside
+`HOME_STORAGE_COMPRESSION=zstd` to opt in for remote exports to object storage.
+
+A revision stores an encrypted list of independently encrypted parts. Changed
+saves can reuse matching parts from the same computer’s first incremental save
+of the UTC day. Parts added later that day may be written again. A new day
+starts an independent baseline. The sweep keeps baseline parts while any
+retained revision depends on them. Include the entire home prefix in copies.
+
+This reduces writes for largely unchanged workspaces. It still downloads the
+guest export and reads back the complete result to verify it before publication.
+Allow for more object requests. Monitor `home.reused.bytes` for the uncompressed
+bytes reused and `home.object.bytes` for bytes written on uploaded revisions.
+
+Unset the incremental flag to return to single-object writes. Keep compatible
+readers until all incremental revisions and their backups expire.
+
 ### Moving existing homes
 
 After setting the bucket, restart the API and worker. Each home is uploaded the next time it is

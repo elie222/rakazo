@@ -6,6 +6,7 @@ import { bestEffort, getLogger } from "@rakazo/logging";
 import { newRevision } from "./home.js";
 import { ByteReader, DEFAULT_HOME_ARCHIVE_LIMITS, packHome } from "./home-archive.js";
 import { compressHome, decodeHome } from "./home-blocks.js";
+import { blockOwners, readBlocks, writeBlocks } from "./home-incremental.js";
 import type { AgentHomeRecords, StoredHome } from "./home-records.js";
 import { createHomeKey } from "./home-records.js";
 import { HomeSaveConflictError, homeVersionDay } from "./home-versions.js";
@@ -52,26 +53,56 @@ function measured(source: AsyncIterable<Buffer>) {
   return { stream: stream(), bytes: () => bytes };
 }
 
-export function sealedHome(
+/** Decrypted archive bytes of one revision; any tampering fails authentication. */
+export function downloadHome(
+  storage: Pick<ObjectStorage, "get" | "put">,
+  stored: StoredHome,
+  revision: string,
+  signal?: AbortSignal,
+) {
+  return readBlocks(
+    storage,
+    stored,
+    revision,
+    downloadObject(storage, stored, revision, signal),
+    signal,
+  );
+}
+
+export async function uploadHome(
+  storage: Pick<ObjectStorage, "get" | "put">,
   stored: StoredHome,
   revision: string,
   source: AsyncIterable<Buffer>,
   compress: boolean,
+  signal?: AbortSignal,
 ) {
   const archive = measured(source);
+  const previous = stored.revision;
+  const blocks = blockOwners(revision)
+    ? await writeBlocks(
+        storage,
+        stored,
+        revision,
+        archive.stream,
+        previous ? downloadObject(storage, stored, previous, signal) : undefined,
+        signal,
+      )
+    : undefined;
+  const body = blocks?.source ?? archive.stream;
   const object = measured(
     sealArtifact(
       stored.key,
       sealedId(stored.storageId, revision),
-      compress ? compressHome(archive.stream) : archive.stream,
+      compress ? compressHome(body) : body,
     ),
   );
-  return { archive, object };
+  await storage.put(objectKey(stored.storageId, revision), object.stream, signal);
+  return { archive, bytes: object.bytes() + (blocks?.bytes ?? 0), reused: blocks?.reused };
 }
 
-/** Decrypted archive bytes of one revision; any tampering fails authentication. */
-export function downloadHome(
-  storage: ObjectStorage,
+function downloadObject(
+  storage: Pick<ObjectStorage, "get" | "put">,
   stored: StoredHome,
   revision: string,
   signal?: AbortSignal,
