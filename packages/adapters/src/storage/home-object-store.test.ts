@@ -341,7 +341,7 @@ describe("ObjectAgentHomeStore", () => {
       true,
       true,
     );
-    const dir = await staged({ marker: "a", payload: "p".repeat(1024 ** 2) });
+    const dir = await staged({ marker: "a", payload: "p".repeat(2 * 1024 ** 2) });
     const previous = await writer.commit("bot-1", dir, context);
     await writeFile(path.join(dir, "marker"), "b");
     const put = storage.put.bind(storage);

@@ -74,23 +74,30 @@ export async function* readBlocks(
   }
 }
 
-// Group consecutive full file reads separately so a metadata edit does not shift the payload.
-async function* groups(source: AsyncIterable<Buffer>) {
+// Batch isolated full reads with their headers. Only separate runs of two or more
+// full reads, so small edits leave large payloads reusable without a part per header.
+export async function* homePartGroups(source: AsyncIterable<Buffer>) {
   let chunks: Buffer[] = [];
   let size = 0;
-  let full = false;
+  let consecutive = 0;
   for await (const chunk of source) {
-    const next = chunk.length === READ_CHUNK;
-    if (size && (size + chunk.length > maxPart || full !== next)) {
-      yield Buffer.concat(chunks);
+    const full = chunk.length === READ_CHUNK;
+    if (full && consecutive === 1 && chunks.length > 1) {
+      const first = chunks.pop()!;
+      yield chunks;
+      chunks = [first];
+      size = first.length;
+    }
+    if (size + chunk.length > maxPart || (!full && consecutive >= 2)) {
+      yield chunks;
       chunks = [];
       size = 0;
     }
-    full = next;
+    consecutive = full ? consecutive + 1 : 0;
     chunks.push(chunk);
     size += chunk.length;
   }
-  if (size) yield Buffer.concat(chunks);
+  if (size) yield chunks;
 }
 
 export async function writeBlocks(
@@ -110,7 +117,8 @@ export async function writeBlocks(
   const entries: Part[] = [];
   let bytes = 0;
   let reused = 0;
-  for await (const chunk of groups(source)) {
+  for await (const chunks of homePartGroups(source)) {
+    const chunk = Buffer.concat(chunks);
     signal?.throwIfAborted();
     const hash = createHash("sha256").update(chunk).digest("hex");
     const existing = known.get(hash);
