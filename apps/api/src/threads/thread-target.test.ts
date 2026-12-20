@@ -797,6 +797,7 @@ describe("threadSnapshot", () => {
               in: [
                 "thread.progress",
                 "thread.subagent",
+                "run.started",
                 "run.waiting_input",
                 "computer.takeover.requested",
                 "agent.tool.called",

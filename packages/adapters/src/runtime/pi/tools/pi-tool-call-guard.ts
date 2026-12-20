@@ -33,6 +33,7 @@ export function withoutNamelessToolCalls(messages: readonly Message[]): Message[
       const content = originalContent.filter((part) => {
         if (part.type !== "toolCall") return true;
         if (hasToolCallName(part.name)) {
+          droppedCallIds.delete(part.id);
           callNames.set(part.id, part.name);
           return true;
         }

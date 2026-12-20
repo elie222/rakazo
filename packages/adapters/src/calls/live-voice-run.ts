@@ -121,6 +121,7 @@ export class LiveVoiceRuns {
       await this.subscription;
     } catch {
       this.subscription = undefined;
+      if (this.words.get(sent.callId) !== words) return;
       this.runs.delete(sent.runId);
       this.answered(words, { kind: "unreachable" });
       return;

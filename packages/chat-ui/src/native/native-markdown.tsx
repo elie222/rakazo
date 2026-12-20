@@ -130,14 +130,17 @@ function nativeMarkdownStyle(
     list: { ...text, bulletColor: palette.faintForeground, markerColor: palette.faintForeground },
     table: {
       ...block,
-      fontSize: typeScale.caption.fontSize,
-      color: palette.mutedForeground,
+      fontSize: typeScale.secondary.fontSize,
+      cellPaddingHorizontal: 12,
+      cellPaddingVertical: 10,
+      color: palette.foreground,
       headerTextColor: palette.foreground,
       headerBackgroundColor: "transparent",
       rowEvenBackgroundColor: "transparent",
       rowOddBackgroundColor: "transparent",
-      borderColor: palette.input,
-      borderWidth: 0.5,
+      borderColor: palette.border,
+      borderWidth: 1,
+      borderRadius: 0,
     },
     taskList: { checkedColor: palette.foreground, borderColor: palette.faintForeground },
     thematicBreak: { color: palette.border },
@@ -213,7 +216,7 @@ export function NativeMarkdown({
       // Code stays native; only a diagram the app can draw and a plain-text fence, which wraps in
       // the body font, are drawn by the app.
       code: ({ code, language }: MarkdownCodeBlock): ReactElement | undefined => {
-        if (isProseFence(language)) {
+        if (isProseFence(language, code)) {
           return <ProseFence code={code} language={language} styles={fenceStyles} />;
         }
         if (!Diagram || streaming || !isMermaidFence(language) || !code.trim()) return undefined;

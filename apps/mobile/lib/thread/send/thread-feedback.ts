@@ -36,6 +36,7 @@ export type SendPayload = {
   originThreadKey: string;
   displayText: string;
   replyPreview: string | null;
+  sideThreadId?: string;
   initialBotTarget?: string;
   botTarget?: string;
   groupTarget?: string;
@@ -43,6 +44,7 @@ export type SendPayload = {
   plan: ReturnType<typeof resolveComposerSendPlan>;
   attachments: PickedAttachment[];
   replyTargetId?: string;
+  helperReply?: true;
   /** Only in sends saved by an earlier release, which quoted one passage. */
   replyQuote?: string | null;
   replyQuotes?: ReplyQuoteInput[];
@@ -156,11 +158,13 @@ export async function deliverSend(
   const deviceKey = groupTarget ? undefined : foregroundCalendarDeviceKey?.();
   const message = {
     ...target,
+    ...(payload.sideThreadId && { sideThreadId: payload.sideThreadId }),
     clientNonce: attempt.clientNonce,
     imageHandling: attempt.imageHandling ?? "confirm",
     text: plan.trimmed || undefined,
     mentions: plan.mentionPayload.length ? plan.mentionPayload : undefined,
     artifactIds: artifactIds.length ? artifactIds : undefined,
+    helperReply: reroutedToGroup ? undefined : payload.helperReply,
     replyToMessageId: reroutedToGroup ? undefined : payload.replyTargetId,
     replyQuote: reroutedToGroup ? undefined : (payload.replyQuote ?? undefined),
     replyQuotes: reroutedToGroup ? undefined : payload.replyQuotes,

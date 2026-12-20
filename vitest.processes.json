@@ -18,6 +18,7 @@
   "packages/adapters/src/credential-proxy/credential-proxy-shell.test.ts",
   "packages/adapters/src/mcp/mcp-connector-launch.test.ts",
   "packages/adapters/src/mcp/mcp-package-installer.test.ts",
+  "packages/adapters/src/providers/computer/boat/boat-workspace-archive.test.ts",
   "packages/adapters/src/providers/computer/createos/createos-sandbox.test.ts",
   "packages/adapters/src/providers/computer/local-vm/apple-container-sandbox.test.ts",
   "packages/adapters/src/runs/assembly/prompt-version.test.ts",

@@ -7,6 +7,7 @@ import {
   keptTurnTranscript,
 } from "../../runs/turn/tool-step-calls.js";
 import type { TurnDiagnostic } from "../context/turn-cache.js";
+import { turnCacheMiss } from "../context/turn-cache.js";
 import { PiAgentRuntime } from "./pi-runtime.js";
 import { toHistory } from "./pi-runtime-history.js";
 
@@ -16,7 +17,7 @@ type Body = {
   tools: Block[];
   messages: Array<{ role: string; content: string | Block[] }>;
 };
-type Step = string | Array<{ id: string; file: string }>;
+type Step = string | Array<{ id: string; file: string; viaBridge?: boolean }>;
 
 const sse = (events: Array<Record<string, unknown> & { type: string }>) =>
   new Response(
@@ -35,16 +36,26 @@ function reply(step: Step, toolName: string) {
           { type: "content_block_delta", index: 0, delta: { type: "text_delta", text: step } },
           { type: "content_block_stop", index: 0 },
         ]
-      : step.flatMap(({ id, file }, index) => [
+      : step.flatMap(({ id, file, viaBridge }, index) => [
           {
             type: "content_block_start",
             index,
-            content_block: { type: "tool_use", id, name: toolName, input: {} },
+            content_block: {
+              type: "tool_use",
+              id,
+              name: viaBridge ? "use_tool" : toolName,
+              input: {},
+            },
           },
           {
             type: "content_block_delta",
             index,
-            delta: { type: "input_json_delta", partial_json: JSON.stringify({ file }) },
+            delta: {
+              type: "input_json_delta",
+              partial_json: JSON.stringify(
+                viaBridge ? { name: toolName, arguments: { file } } : { file },
+              ),
+            },
           },
           { type: "content_block_stop", index },
         ]);
@@ -85,6 +96,9 @@ async function conversation(
   cacheCapabilities?: AgentRunRequest["model"]["cacheCapabilities"],
   toolName = "save_note",
 ) {
+  const withBridge = turns.some((t) =>
+    t.steps.some((step) => typeof step !== "string" && step.some((c) => c.viaBridge)),
+  );
   const bodies: Body[][] = [];
   const diagnostics: TurnDiagnostic[] = [];
   const history: AgentRunRequest["history"] = [];
@@ -113,6 +127,15 @@ async function conversation(
         instructions: instructions ?? "Save notes when asked.",
         history: [...history, { id: `ask-${turn}`, role: "user", content: ask }],
         tools: [
+          ...(withBridge
+            ? [
+                {
+                  name: "schedule_cancel",
+                  description: "Cancel a schedule.",
+                  inputSchema: { type: "object" },
+                },
+              ]
+            : []),
           {
             name: toolName,
             description: "Save one note.",
@@ -128,7 +151,7 @@ async function conversation(
           saved: String(args.file).repeat(resultSize),
         }),
         onTranscript: (value) => {
-          transcript = value;
+          transcript = keptTurnTranscript(value, []);
         },
         model: {
           cacheCapabilities,
@@ -209,6 +232,29 @@ describe("Pi turn transcript", () => {
         );
       expect(added).toBeLessThanOrEqual(20);
     }
+  });
+
+  it("keeps the provider prefix after use_tool runs a directly listed tool", async () => {
+    const { bodies, diagnostics } = await conversation([
+      { ask: "Save a.", steps: [[{ id: "toolu_a", file: "a", viaBridge: true }], "Saved."] },
+      { ask: "What did you save?", steps: ["A."] },
+    ]);
+    const sent = bodies[0]!.at(-1)!.messages;
+    expect(content(sent)).toContain("saved");
+    expect(content(bodies[1]![0]!.messages.slice(0, sent.length))).toBe(content(sent));
+    expect(diagnostics[1]?.reason).toBe("matched");
+  });
+
+  it("distinguishes a replayed transcript without a hint from a rejected transcript", async () => {
+    const { diagnostics } = await conversation(
+      [
+        { ask: "Save.", steps: ["Saved."] },
+        { ask: "Check.", steps: ["Checked."] },
+      ],
+      1,
+      { scope: "connection", retentionMode: "none" },
+    );
+    expect(diagnostics[1]).toMatchObject({ reason: "no-hint", hintMiss: "not-stored" });
   });
 
   it("logs only the opening decision with measured usage and no prompt or digest", async () => {
@@ -477,8 +523,20 @@ describe("stored turn safety", () => {
     expect(
       JSON.stringify(toHistory(bridged, "", undefined, offered, new Set(["fetch_page"]))),
     ).toContain("Page text");
-    expect(JSON.stringify(toHistory(bridged, "", undefined, offered, new Set()))).not.toContain(
-      "Page text",
-    );
+    const rejected = toHistory(bridged, "", undefined, offered);
+    expect(JSON.stringify(rejected)).not.toContain("Page text");
+    expect(Reflect.get(rejected.at(-1)!, turnCacheMiss)).toBe("tool-unavailable");
+    for (const name of ["use_tool", "find_tool", "read_tool_result", "code_mode", ["fetch_page"]]) {
+      const unavailable = bridged.map((entry) => ({
+        ...entry,
+        transcript: entry.transcript?.replace(
+          '"name":"fetch_page"',
+          `"name":${JSON.stringify(name)}`,
+        ),
+      }));
+      expect(
+        JSON.stringify(toHistory(unavailable, "", undefined, new Set(["use_tool", String(name)]))),
+      ).not.toContain("Page text");
+    }
   });
 });

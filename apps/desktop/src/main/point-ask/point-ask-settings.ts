@@ -14,6 +14,7 @@ const FILE_NAME = "point-ask.json";
 
 export type PointAskPrefs = RakazoDesktopPointAskPrefs & {
   liveConsent?: string;
+  handsFree?: boolean;
   panel?: Point;
   setup?: RakazoDesktopPointAskSettings["setup"];
 };
@@ -40,11 +41,20 @@ export function parsePointPrefs(raw: string | null, fallback: PointAskPrefs): Po
     return fallback;
   }
   if (!value || typeof value !== "object") return fallback;
-  const { shortcut, accelerator, tray, panel, setup, liveShortcut, liveConsent, localSpeech } =
-    value as Record<string, unknown>;
+  const {
+    shortcut,
+    accelerator,
+    tray,
+    panel,
+    setup,
+    liveShortcut,
+    liveConsent,
+    handsFree,
+    localSpeech,
+  } = value as Record<string, unknown>;
   return {
     ...(typeof liveConsent === "string" && /^[a-f0-9]{64}$/.test(liveConsent)
-      ? { liveConsent }
+      ? { liveConsent, ...(handsFree === true ? { handsFree: true } : {}) }
       : {}),
     ...(localSpeech === true ? { localSpeech } : {}),
     ...(liveShortcut === true ? { liveShortcut } : {}),

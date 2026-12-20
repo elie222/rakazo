@@ -859,3 +859,109 @@ function storeWrappedArguments(
   }
   return JSON.stringify(saved);
 }
+
+describe("quota handback", () => {
+  function quotaFailure(text = "") {
+    fake.stream.mockImplementationOnce((target: Model<"openai-completions">) => {
+      const error: AssistantMessage = {
+        role: "assistant",
+        api: target.api,
+        provider: target.provider,
+        model: target.id,
+        content: [],
+        stopReason: "error",
+        errorMessage: "429: You have reached your ChatGPT usage limit. Retry-After: 7200",
+        timestamp: Date.now(),
+        usage: {
+          input: 0,
+          output: 0,
+          cacheRead: 0,
+          cacheWrite: 0,
+          totalTokens: 0,
+          cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0 },
+        },
+      };
+      const stream = new AssistantMessageEventStream();
+      if (text) {
+        const partial: AssistantMessage = {
+          ...error,
+          content: [{ type: "text", text }],
+          stopReason: "stop",
+          errorMessage: undefined,
+        };
+        stream.push({ type: "start", partial: { ...partial, content: [] } });
+        stream.push({
+          type: "text_delta",
+          contentIndex: 0,
+          delta: text,
+          partial,
+        });
+        error.content = partial.content;
+      }
+      stream.push({ type: "error", reason: "error", error });
+      stream.end(error);
+      return stream;
+    });
+  }
+
+  it("resumes a quota-exhausted run without replaying completed tools", async () => {
+    const input = { ...request(new AbortController()), allowQuotaWait: true };
+
+    script(["a"]);
+    const toolResponse = fake.stream.getMockImplementation()!;
+
+    // Capture the first successful tool response, then reject the next call.
+    const firstStream = toolResponse({
+      api: "openai-completions",
+      provider: "test",
+      id: "main",
+    } as Model<"openai-completions">);
+
+    fake.stream.mockImplementationOnce(() => firstStream);
+    quotaFailure();
+
+    const events = await run(input);
+    const yielded = events.find((event) => event.type === "yielded");
+
+    expect(yielded?.retryAt).toBeGreaterThan(Date.now() + 3600000);
+    if (yielded?.type !== "yielded") throw new Error("Expected handback");
+    expect(calledPaths(input)).toEqual(["a"]);
+
+    fake.stream.mockReset();
+    script(["b", undefined]);
+
+    const resumed = {
+      ...request(new AbortController()),
+      model: { ...input.model, id: "replacement" },
+      runId: input.runId,
+      turnCheckpoint: yielded.checkpoint,
+    };
+
+    const resumedEvents = await run(resumed);
+    expect(fake.stream.mock.calls[0]?.[0].id).toBe("replacement");
+    expect(calledPaths(resumed)).toEqual(["b"]);
+    expect(resumedEvents.at(-1)).toEqual({ type: "done", text: "Done." });
+  });
+
+  it("joins a partial answer after a switch", async () => {
+    const input = { ...request(new AbortController()), allowQuotaWait: true };
+    quotaFailure("First. ");
+    const pause = (await run(input)).find((event) => event.type === "yielded");
+    if (!pause) throw new Error("Expected handback");
+    quotaFailure("Second. ");
+    const again = (await run({ ...input, turnCheckpoint: pause.checkpoint })).find(
+      (event) => event.type === "yielded",
+    );
+    if (!again) throw new Error("Expected another handback");
+    expect(JSON.parse(again.checkpoint).messages).toHaveLength(
+      JSON.parse(pause.checkpoint).messages.length,
+    );
+    script([undefined]);
+    const events = await run({
+      ...input,
+      model: { ...input.model, id: "replacement" },
+      turnCheckpoint: again.checkpoint,
+    });
+    expect(events.at(-1)).toEqual({ type: "done", text: "First. Second. Done." });
+  });
+});

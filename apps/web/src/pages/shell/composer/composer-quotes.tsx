@@ -6,7 +6,6 @@ import { Textarea } from "@rakazo/ui-web/components/ui/textarea";
 import { Pencil, TextQuote, X } from "lucide-react";
 import { useId, useState } from "react";
 import { useDismissOnEscape } from "../chat/chat-context";
-import type { ArmedQuote } from "./use-composer-actions";
 
 export type QuoteActions = {
   authorOf: (message: ThreadMessage) => string;
@@ -15,8 +14,14 @@ export type QuoteActions = {
 };
 
 type Props = {
-  quotes: readonly ArmedQuote[];
-  actions: QuoteActions;
+  quotes: readonly {
+    key: string;
+    author: string;
+    text: string;
+    comment?: string;
+    autoOpen?: boolean;
+  }[];
+  actions: Pick<QuoteActions, "remove" | "comment">;
   onCancel: () => void;
   onSave: () => void;
   onSend: () => void;
@@ -33,7 +38,7 @@ export function ComposerQuotes(props: Props) {
       className="mb-2 flex max-h-[30dvh] list-none flex-wrap gap-1.5 overflow-y-auto"
     >
       {props.quotes.map((quote, index) => (
-        <Citation key={`${quote.message.id}:${quote.text}`} {...props} index={index} />
+        <Citation key={quote.key} {...props} index={index} />
       ))}
     </ul>
   );
@@ -52,7 +57,7 @@ function Citation({
   const quote = quotes[index]!;
   const excerpt = quote.text.replace(/\s+/gu, " ").slice(0, 120);
   const id = useId();
-  const [open, setOpen] = useState(index === quotes.length - 1);
+  const [open, setOpen] = useState(index === quotes.length - 1 && quote.autoOpen !== false);
   // A new citation has no saved version. Cancel removes it, or restores an edit.
   const [saved, setSaved] = useState<string | null>(open ? null : (quote.comment ?? ""));
   const remove = () => (quotes.length === 1 ? onCancel() : actions.remove(index));
@@ -88,7 +93,7 @@ function Citation({
         <PopoverTrigger
           id={id}
           aria-label={t`Edit citation: ${excerpt}`}
-          title={`${actions.authorOf(quote.message)}: ${quote.text}`}
+          title={`${quote.author}: ${quote.text}`}
           className="flex min-w-0 items-center gap-2 rounded-lg px-2.5 py-1.5 text-start hover:bg-foreground/5"
         >
           <TextQuote className="size-4 shrink-0 text-muted-foreground" />
@@ -106,7 +111,7 @@ function Citation({
           className="w-80 max-w-[calc(100vw-2rem)] gap-2 rounded-xl"
         >
           <span className="truncate px-1 text-body-sm text-muted-foreground" dir="auto">
-            {actions.authorOf(quote.message)}: {excerpt}
+            {quote.author}: {excerpt}
           </span>
           <Textarea
             autoFocus

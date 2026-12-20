@@ -17,6 +17,7 @@ import {
 import { DEFAULT_OPENROUTER_MODEL_ID } from "../../models/deployment-model.js";
 import { withDataRetention } from "../../models/endpoints/data-retention.js";
 import { withVertexRouting } from "../../models/endpoints/google-vertex-routing.js";
+import type { turnMedia } from "../../models/endpoints/turn-media.js";
 import { piBuiltinModels } from "./models/pi-builtin-models.js";
 import { PiRuntimeCredentialStore, toOAuthCredential } from "./models/pi-credentials.js";
 import {
@@ -226,6 +227,8 @@ export function modelForCompletion(
 }
 
 export interface RuntimeModelTarget {
+  /** Only the selected target and its budget-adjusted retries may send the attachment. */
+  media?: ReturnType<typeof turnMedia>;
   config: AgentRunRequest["model"];
   models: Models;
   model: Model<Api>;

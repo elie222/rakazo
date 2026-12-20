@@ -36,7 +36,7 @@ export async function readRegistry(
   }
   let apps: unknown;
   try {
-    apps = (JSON.parse(text) as { apps?: unknown }).apps;
+    apps = (JSON.parse(text) as { apps?: unknown } | null)?.apps;
   } catch (error) {
     if (!(error instanceof SyntaxError)) throw error;
     return recover();

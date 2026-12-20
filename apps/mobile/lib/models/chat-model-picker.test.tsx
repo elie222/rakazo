@@ -122,6 +122,7 @@ vi.mock("react-native-safe-area-context", () => ({
 vi.mock("../layout/floating-header", () => ({ useFloatingHeaderInset: () => mocks.headerInset }));
 vi.mock("expo-clipboard", () => ({ setStringAsync: mocks.copyCode }));
 vi.mock("expo-web-browser", () => ({ openBrowserAsync: mocks.openBrowser }));
+vi.mock("expo-modules-core", () => ({ requireOptionalNativeModule: () => null }));
 vi.mock("../appearance/appearance", () => ({ mobileTokens: () => ({}) }));
 vi.mock("../messages/message-action-sheet", () => ({ presentMessageActionSheet: vi.fn() }));
 vi.mock("../notifications/live-notifications", () => ({
@@ -168,6 +169,7 @@ vi.mock("../api/api", () => ({
           }
         : undefined;
     const result = mocks.rpc(procedure, input);
+    if (procedure === "analytics/starterCreditRecovery") return result;
     if (procedure === "models/connect") {
       await result;
       const saved = input as {
@@ -1116,6 +1118,7 @@ describe("provider connection screen", () => {
       mocks.connected = false;
       mocks.rpc.mockImplementation((procedure: string) => {
         if (procedure === "me") return { starterCredits };
+        if (procedure === "analytics/starterCreditRecovery") return { attempt: 3 };
         if (procedure === "models/connect") throw new Error("Key refused");
       });
       await renderConnection({ makeDefault: true });
@@ -1126,6 +1129,14 @@ describe("provider connection screen", () => {
       expect(Boolean(fallback)).toBe(starterCredits);
       if (fallback) {
         await act(async () => fallback.click());
+        expect(mocks.rpc).toHaveBeenCalledWith("analytics/starterCreditRecovery", {
+          step: "shown",
+          surface: "ios",
+        });
+        expect(mocks.rpc).toHaveBeenCalledWith("analytics/starterCreditRecovery", {
+          step: "clicked",
+          attempt: 3,
+        });
         expect(mocks.dismissTo).toHaveBeenCalledWith("/");
       }
     },
@@ -1164,7 +1175,7 @@ describe("provider connection screen", () => {
       'button[aria-label="1. Turn on device code sign-in in security settings"]',
     );
     await act(async () => setupLink!.click());
-    expect(mocks.openURL).toHaveBeenCalledWith("https://example.com/security");
+    expect(mocks.openBrowser).toHaveBeenCalledWith("https://example.com/security");
     expect(mocks.rpc).not.toHaveBeenCalledWith("models/beginOAuth", expect.anything());
     mocks.openBrowser.mockClear();
     mocks.openBrowser.mockRejectedValueOnce(new Error("Browser unavailable"));

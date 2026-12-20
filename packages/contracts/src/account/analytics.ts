@@ -171,9 +171,32 @@ const modelConnect = {
   /** Which of this person's tries at connecting a model this is, counted from one. */
   attempt: z.number().int().positive().optional(),
 };
+export const StarterCreditFailure = z
+  .object({
+    ...modelConnect,
+    attempt: z.number().int().positive(),
+    surface: AnalyticsSurface,
+    errorKind: AnalyticsErrorKind,
+  })
+  .strict();
+export const StarterCreditRecoveryInput = z.discriminatedUnion("step", [
+  z.object({ step: z.literal("shown"), surface: AnalyticsSurface }).strict(),
+  z.object({ step: z.literal("clicked"), attempt: z.number().int().positive() }).strict(),
+]);
+export type StarterCreditRecoveryInput = z.infer<typeof StarterCreditRecoveryInput>;
+
 /** A code typed on the provider's page, or a link whose code comes back to the app. */
 export const AnalyticsModelSignInFlow = z.enum(["device_code", "paste_code"]);
-export const AnalyticsModelSignInStep = z.enum(["page_opened", "code_copied"]);
+/**
+ * `sheet_*`: the Android page was requested as a sheet below the app (a browser without sheets
+ * shows it full height), or it closed. A close after the sign-in connected is not counted.
+ */
+export const AnalyticsModelSignInStep = z.enum([
+  "page_opened",
+  "code_copied",
+  "sheet_opened",
+  "sheet_closed",
+]);
 /** Why a sign-in that issued a link or code did not connect. */
 export const AnalyticsModelSignInEndReason = z.enum([
   // The provider said the code ran out.
@@ -251,6 +274,13 @@ export const LifecycleEmailKind = z.enum(LIFECYCLE_EMAIL_KINDS);
 export type LifecycleEmailKind = z.infer<typeof LifecycleEmailKind>;
 
 export const AnalyticsEvent = z.discriminatedUnion("name", [
+  StarterCreditFailure.extend({
+    name: z.enum([
+      "starter_credits_recovery_shown",
+      "starter_credits_recovery_clicked",
+      "starter_credits_recovery_succeeded",
+    ]),
+  }),
   SignupAttribution.extend({ name: z.literal("account_created") }).strict(),
   z.object({ name: z.literal("trial_model_picker_assigned") }).strict(),
   z.object({ name: z.literal("signed_in") }).strict(),
@@ -315,6 +345,8 @@ export const AnalyticsEvent = z.discriminatedUnion("name", [
   z.object({ name: z.literal("model_connect_code_issued"), ...modelSignIn }).strict(),
   z.object({ name: z.literal("model_connect_page_opened"), ...modelSignIn }).strict(),
   z.object({ name: z.literal("model_connect_code_copied"), ...modelSignIn }).strict(),
+  z.object({ name: z.literal("model_connect_sheet_opened"), ...modelSignIn }).strict(),
+  z.object({ name: z.literal("model_connect_sheet_closed"), ...modelSignIn }).strict(),
   // Every sign-in that issued a link or code and did not connect, once. Its failures are
   // counted here only: model_connect_failed covers a try that never issued a link or code.
   z
