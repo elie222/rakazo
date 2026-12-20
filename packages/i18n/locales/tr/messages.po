@@ -1266,6 +1266,11 @@ msgstr "Botun, mesajlaşır gibi birkaç kısa mesajla yanıt vermesini ve çal�
 msgid "A command's output"
 msgstr "Bir komutun çıktısı"
 
+#: apps/mobile/app/(settings)/general.tsx
+#: apps/web/src/pages/settings/AccountSettingsOverlay.tsx
+msgid "A link from a bot can lead somewhere other than it shows."
+msgstr "Bir bottan gelen bağlantı, göründüğünden farklı bir yere götürebilir."
+
 #: apps/mobile/components/settings/approval-settings-rows.tsx
 #: apps/web/src/components/settings/ApprovalRulesSettings.tsx
 msgid "A model approves routine actions and asks you about the rest."
@@ -4141,6 +4146,7 @@ msgstr "İstemci gizli anahtarı (isteğe bağlı)"
 #: apps/mobile/app/new-group.tsx
 #: apps/mobile/app/page.tsx
 #: apps/mobile/app/paywall.tsx
+#: apps/mobile/app/peer-chat.tsx
 #: apps/mobile/app/search.tsx
 #: apps/mobile/app/share.tsx
 #: apps/mobile/app/space-members.tsx
@@ -6681,6 +6687,7 @@ msgstr "Bildirimler güncellenemedi"
 msgid "Could not update phone access"
 msgstr "Telefon erişimi güncellenemedi"
 
+#: apps/mobile/app/page.tsx
 #: apps/web/src/components/pages/OpenPage.tsx
 #: apps/web/src/pages/space/Collections.tsx
 msgid "Could not update pin"
@@ -7081,6 +7088,10 @@ msgstr "Bölüm oluştur"
 msgid "Create space"
 msgstr "Alan oluştur"
 
+#: apps/mobile/app/new-group.tsx
+msgid "Create without a name"
+msgstr "Adsız oluştur"
+
 #: apps/mobile/app/sign-in.tsx
 #: apps/web/src/pages/auth/Auth.tsx
 msgid "Create your account"
@@ -7374,6 +7385,7 @@ msgstr "Varsayılan kapsam"
 #: apps/mobile/app/index.tsx
 #: apps/mobile/app/meeting-transcript.tsx
 #: apps/mobile/app/pages.tsx
+#: apps/mobile/app/paywall.tsx
 #: apps/mobile/app/routine.tsx
 #: apps/mobile/app/routines.tsx
 #: apps/mobile/components/bots/bot-profile-menu.tsx
@@ -9628,6 +9640,15 @@ msgstr "Aramada · {clock}"
 msgid "In cart"
 msgstr "Sepette"
 
+#: apps/mobile/app/page.tsx
+#: apps/web/src/components/pages/OpenPage.tsx
+msgid "In chat"
+msgstr "Sohbette"
+
+#: apps/mobile/app/page.tsx
+msgid "In chat list"
+msgstr "Sohbet listesinde"
+
 #: apps/mobile/lib/board/board.ts
 #: apps/mobile/lib/collections/crm-sheets.tsx
 #: apps/web/src/pages/space/collection-dialogs.tsx
@@ -9639,6 +9660,10 @@ msgstr "Devam ediyor"
 #: apps/web/src/pages/space/ticket-status.ts
 msgid "In review"
 msgstr "İncelemede"
+
+#: apps/web/src/components/pages/OpenPage.tsx
+msgid "In sidebar"
+msgstr "Kenar çubuğunda"
 
 #: apps/web/src/pages/routines/routine-editor/trigger-cards.tsx
 msgid "In stock"
@@ -12602,6 +12627,11 @@ msgstr "Rakazo'da aç"
 msgid "Open link"
 msgstr "Bağlantıyı aç"
 
+#: apps/mobile/app/(settings)/general.tsx
+#: apps/web/src/pages/settings/AccountSettingsOverlay.tsx
+msgid "Open links without asking"
+msgstr "Bağlantıları sormadan aç"
+
 #: apps/web/src/pages/shell/chat/chat-header.tsx
 msgid "Open navigation"
 msgstr "Gezinmeyi aç"
@@ -13258,11 +13288,9 @@ msgstr "Bir MCP sunucusu seç"
 msgid "Pilot"
 msgstr "Pilot"
 
-#: apps/mobile/app/pages.tsx
 #: apps/mobile/components/inbox/bot-organize-modal.tsx
 #: apps/mobile/components/media/image-markup.tsx
 #: apps/mobile/lib/inbox/inbox-swipe.ts
-#: apps/web/src/components/pages/PagesList.tsx
 #: apps/web/src/pages/shell/chat/bot-context-menu.tsx
 #: apps/web/src/pages/shell/chat/image-markup.tsx
 msgid "Pin"
@@ -13273,8 +13301,18 @@ msgstr "Sabitle"
 msgid "Pin message"
 msgstr "Mesajı sabitle"
 
-#: apps/mobile/app/collections/index.tsx
+#: apps/mobile/components/pages/page-pin-menu.ios.tsx
+#: apps/mobile/components/pages/page-pin-menu.tsx
 #: apps/web/src/components/pages/OpenPage.tsx
+msgid "Pin page"
+msgstr "Sayfayı sabitle"
+
+#: apps/mobile/app/pages.tsx
+msgid "Pin to chat list"
+msgstr "Sohbet listesine sabitle"
+
+#: apps/mobile/app/collections/index.tsx
+#: apps/web/src/components/pages/PagesList.tsx
 #: apps/web/src/pages/space/Collections.tsx
 msgid "Pin to sidebar"
 msgstr "Kenar çubuğuna sabitle"
@@ -13284,6 +13322,7 @@ msgstr "Kenar çubuğuna sabitle"
 #: apps/mobile/lib/inbox/bot-reorder.ts
 #: apps/mobile/lib/inbox/inbox-spaces.ts
 #: apps/web/src/components/pages/PagesList.tsx
+#: apps/web/src/pages/shell/chat/message-pins.tsx
 #: apps/web/src/pages/shell/sidebar/sidebar-pins.tsx
 #: apps/web/src/pages/shell/sidebar/use-sidebar-view.ts
 msgid "Pinned"
@@ -16386,7 +16425,6 @@ msgstr "Beceriler"
 
 #: apps/mobile/app/(settings)/signup-survey.tsx
 #: apps/mobile/app/computer.tsx
-#: apps/mobile/app/new-group.tsx
 #: apps/mobile/components/cards/ComputerCard.tsx
 #: apps/web/src/components/account/SignupSurvey.tsx
 #: apps/web/src/components/computers/ComputerCard.tsx
@@ -18228,6 +18266,7 @@ msgstr "Tekrar dene"
 #: apps/mobile/app/index.tsx
 #: apps/mobile/app/meeting-calendar.tsx
 #: apps/mobile/app/new-organization.tsx
+#: apps/mobile/app/page.tsx
 #: apps/mobile/app/peer-chat.tsx
 #: apps/mobile/app/routine.tsx
 #: apps/mobile/app/routines.tsx
@@ -18368,18 +18407,20 @@ msgstr "Listede olmayan model"
 msgid "Unmute"
 msgstr "Sesi aç"
 
-#: apps/mobile/app/pages.tsx
 #: apps/mobile/components/inbox/bot-organize-modal.tsx
 #: apps/mobile/components/inbox/pinned-pages-section.tsx
 #: apps/mobile/lib/inbox/inbox-swipe.ts
-#: apps/web/src/components/pages/PagesList.tsx
 #: apps/web/src/pages/shell/chat/bot-context-menu.tsx
 #: apps/web/src/pages/shell/sidebar/sidebar-pins.tsx
 msgid "Unpin"
 msgstr "Sabitlemeyi kaldır"
 
+#: apps/mobile/app/pages.tsx
+msgid "Unpin from chat list"
+msgstr "Sohbet listesinden kaldır"
+
 #: apps/mobile/app/collections/index.tsx
-#: apps/web/src/components/pages/OpenPage.tsx
+#: apps/web/src/components/pages/PagesList.tsx
 #: apps/web/src/pages/space/Collections.tsx
 msgid "Unpin from sidebar"
 msgstr "Kenar çubuğundan kaldır"

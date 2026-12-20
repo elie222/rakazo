@@ -7,7 +7,7 @@ name: Skills
       RAKAZO_ACTIVE_EMAIL: ${RAKAZO_SCREENSHOT_EMAIL}
 - openLink: "rakazo:///skills"
 - extendedWaitUntil:
-    visible: ".*Review Kit.*"
+    visible: ".*Your skills.*"
     timeout: 20000
 - waitForAnimationToEnd:
     timeout: 3000
@@ -28,6 +28,10 @@ name: Skills
     timeout: 3000
 - takeScreenshot: 03-new-skill
 - openLink: "rakazo:///skills"
+- scrollUntilVisible:
+    element: ".*Review Kit.*"
+    direction: DOWN
+    timeout: 15000
 - tapOn: ".*Review Kit.*"
 - extendedWaitUntil:
     visible: ".*Install.*|.*Add.*"

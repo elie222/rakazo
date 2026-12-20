@@ -1266,6 +1266,11 @@ msgstr "إعداد للبوت ليرد في بضع رسائل قصيرة، كم�
 msgid "A command's output"
 msgstr "مخرجات أمر"
 
+#: apps/mobile/app/(settings)/general.tsx
+#: apps/web/src/pages/settings/AccountSettingsOverlay.tsx
+msgid "A link from a bot can lead somewhere other than it shows."
+msgstr "قد يقودك رابط من بوت إلى وجهة مختلفة عمّا يظهر لك."
+
 #: apps/mobile/components/settings/approval-settings-rows.tsx
 #: apps/web/src/components/settings/ApprovalRulesSettings.tsx
 msgid "A model approves routine actions and asks you about the rest."
@@ -4141,6 +4146,7 @@ msgstr "سر العميل (اختياري)"
 #: apps/mobile/app/new-group.tsx
 #: apps/mobile/app/page.tsx
 #: apps/mobile/app/paywall.tsx
+#: apps/mobile/app/peer-chat.tsx
 #: apps/mobile/app/search.tsx
 #: apps/mobile/app/share.tsx
 #: apps/mobile/app/space-members.tsx
@@ -6681,6 +6687,7 @@ msgstr "تعذّر تحديث الإشعارات"
 msgid "Could not update phone access"
 msgstr "تعذّر تحديث وصول الهاتف"
 
+#: apps/mobile/app/page.tsx
 #: apps/web/src/components/pages/OpenPage.tsx
 #: apps/web/src/pages/space/Collections.tsx
 msgid "Could not update pin"
@@ -7081,6 +7088,10 @@ msgstr "إنشاء قسم"
 msgid "Create space"
 msgstr "إنشاء مساحة"
 
+#: apps/mobile/app/new-group.tsx
+msgid "Create without a name"
+msgstr "إنشاء بدون اسم"
+
 #: apps/mobile/app/sign-in.tsx
 #: apps/web/src/pages/auth/Auth.tsx
 msgid "Create your account"
@@ -7374,6 +7385,7 @@ msgstr "النطاق الافتراضي"
 #: apps/mobile/app/index.tsx
 #: apps/mobile/app/meeting-transcript.tsx
 #: apps/mobile/app/pages.tsx
+#: apps/mobile/app/paywall.tsx
 #: apps/mobile/app/routine.tsx
 #: apps/mobile/app/routines.tsx
 #: apps/mobile/components/bots/bot-profile-menu.tsx
@@ -9628,6 +9640,15 @@ msgstr "في مكالمة · {clock}"
 msgid "In cart"
 msgstr "في السلة"
 
+#: apps/mobile/app/page.tsx
+#: apps/web/src/components/pages/OpenPage.tsx
+msgid "In chat"
+msgstr "في الدردشة"
+
+#: apps/mobile/app/page.tsx
+msgid "In chat list"
+msgstr "في قائمة الدردشات"
+
 #: apps/mobile/lib/board/board.ts
 #: apps/mobile/lib/collections/crm-sheets.tsx
 #: apps/web/src/pages/space/collection-dialogs.tsx
@@ -9639,6 +9660,10 @@ msgstr "قيد التنفيذ"
 #: apps/web/src/pages/space/ticket-status.ts
 msgid "In review"
 msgstr "قيد المراجعة"
+
+#: apps/web/src/components/pages/OpenPage.tsx
+msgid "In sidebar"
+msgstr "في الشريط الجانبي"
 
 #: apps/web/src/pages/routines/routine-editor/trigger-cards.tsx
 msgid "In stock"
@@ -12602,6 +12627,11 @@ msgstr "فتح في Rakazo"
 msgid "Open link"
 msgstr "فتح الرابط"
 
+#: apps/mobile/app/(settings)/general.tsx
+#: apps/web/src/pages/settings/AccountSettingsOverlay.tsx
+msgid "Open links without asking"
+msgstr "فتح الروابط دون سؤال"
+
 #: apps/web/src/pages/shell/chat/chat-header.tsx
 msgid "Open navigation"
 msgstr "فتح التنقل"
@@ -13258,11 +13288,9 @@ msgstr "اختر خادم MCP"
 msgid "Pilot"
 msgstr "طيار"
 
-#: apps/mobile/app/pages.tsx
 #: apps/mobile/components/inbox/bot-organize-modal.tsx
 #: apps/mobile/components/media/image-markup.tsx
 #: apps/mobile/lib/inbox/inbox-swipe.ts
-#: apps/web/src/components/pages/PagesList.tsx
 #: apps/web/src/pages/shell/chat/bot-context-menu.tsx
 #: apps/web/src/pages/shell/chat/image-markup.tsx
 msgid "Pin"
@@ -13273,8 +13301,18 @@ msgstr "تثبيت"
 msgid "Pin message"
 msgstr "تثبيت الرسالة"
 
-#: apps/mobile/app/collections/index.tsx
+#: apps/mobile/components/pages/page-pin-menu.ios.tsx
+#: apps/mobile/components/pages/page-pin-menu.tsx
 #: apps/web/src/components/pages/OpenPage.tsx
+msgid "Pin page"
+msgstr "تثبيت الصفحة"
+
+#: apps/mobile/app/pages.tsx
+msgid "Pin to chat list"
+msgstr "التثبيت في قائمة الدردشات"
+
+#: apps/mobile/app/collections/index.tsx
+#: apps/web/src/components/pages/PagesList.tsx
 #: apps/web/src/pages/space/Collections.tsx
 msgid "Pin to sidebar"
 msgstr "تثبيت في الشريط الجانبي"
@@ -13284,6 +13322,7 @@ msgstr "تثبيت في الشريط الجانبي"
 #: apps/mobile/lib/inbox/bot-reorder.ts
 #: apps/mobile/lib/inbox/inbox-spaces.ts
 #: apps/web/src/components/pages/PagesList.tsx
+#: apps/web/src/pages/shell/chat/message-pins.tsx
 #: apps/web/src/pages/shell/sidebar/sidebar-pins.tsx
 #: apps/web/src/pages/shell/sidebar/use-sidebar-view.ts
 msgid "Pinned"
@@ -16386,7 +16425,6 @@ msgstr "المهارات"
 
 #: apps/mobile/app/(settings)/signup-survey.tsx
 #: apps/mobile/app/computer.tsx
-#: apps/mobile/app/new-group.tsx
 #: apps/mobile/components/cards/ComputerCard.tsx
 #: apps/web/src/components/account/SignupSurvey.tsx
 #: apps/web/src/components/computers/ComputerCard.tsx
@@ -18228,6 +18266,7 @@ msgstr "حاول مرة أخرى"
 #: apps/mobile/app/index.tsx
 #: apps/mobile/app/meeting-calendar.tsx
 #: apps/mobile/app/new-organization.tsx
+#: apps/mobile/app/page.tsx
 #: apps/mobile/app/peer-chat.tsx
 #: apps/mobile/app/routine.tsx
 #: apps/mobile/app/routines.tsx
@@ -18368,18 +18407,20 @@ msgstr "نموذج غير مُدرج"
 msgid "Unmute"
 msgstr "إلغاء الكتم"
 
-#: apps/mobile/app/pages.tsx
 #: apps/mobile/components/inbox/bot-organize-modal.tsx
 #: apps/mobile/components/inbox/pinned-pages-section.tsx
 #: apps/mobile/lib/inbox/inbox-swipe.ts
-#: apps/web/src/components/pages/PagesList.tsx
 #: apps/web/src/pages/shell/chat/bot-context-menu.tsx
 #: apps/web/src/pages/shell/sidebar/sidebar-pins.tsx
 msgid "Unpin"
 msgstr "إلغاء التثبيت"
 
+#: apps/mobile/app/pages.tsx
+msgid "Unpin from chat list"
+msgstr "إلغاء التثبيت من قائمة الدردشات"
+
 #: apps/mobile/app/collections/index.tsx
-#: apps/web/src/components/pages/OpenPage.tsx
+#: apps/web/src/components/pages/PagesList.tsx
 #: apps/web/src/pages/space/Collections.tsx
 msgid "Unpin from sidebar"
 msgstr "إلغاء التثبيت في الشريط الجانبي"

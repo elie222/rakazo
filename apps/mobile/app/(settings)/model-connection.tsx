@@ -216,6 +216,11 @@ export default function ModelConnection() {
     setCredentials((current) => [...current.filter((entry) => entry.id !== saved.id), saved]);
   }
 
+  function selectModel(id: string) {
+    setModelId(id);
+    setThinkingLevel(null);
+  }
+
   const modelsForProvider = catalog.filter((entry) => entry.provider === provider);
   const selected = modelsForProvider.find((entry) => entry.id === modelId) ?? modelsForProvider[0];
   const signInSetup = selected?.signInSetup;
@@ -813,17 +818,15 @@ export default function ModelConnection() {
               </>
             ) : null}
             {!credential && acceptsKey && modelsForProvider.length ? (
-              <MenuPicker
-                label={t`Model`}
-                choices={modelsForProvider.map((entry) => ({ key: entry.id, label: entry.label }))}
-                value={modelId}
-                onChange={(id) => {
-                  setModelId(id);
-                  setThinkingLevel(null);
-                }}
-                disabled={busy}
-                plain
-              />
+              <SettingsGroup>
+                <MenuPicker
+                  label={t`Model`}
+                  choices={modelsForProvider.map(({ id, label }) => ({ key: id, label }))}
+                  value={modelId}
+                  onChange={selectModel}
+                  disabled={busy}
+                />
+              </SettingsGroup>
             ) : null}
             {selected.dataRetentionControl ? (
               <SettingsGroup>
@@ -869,10 +872,7 @@ export default function ModelConnection() {
             busy={busy}
             saving={pending === "connect"}
             onModelsLoaded={onCliModelsLoaded}
-            onSelectModel={(id) => {
-              setModelId(id);
-              setThinkingLevel(null);
-            }}
+            onSelectModel={selectModel}
             onConnect={() => void connectKey()}
           />
         ) : null}

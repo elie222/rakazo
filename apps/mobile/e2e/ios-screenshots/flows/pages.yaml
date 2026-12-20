@@ -59,7 +59,7 @@ name: Pages
 - takeScreenshot: 05-pages-list
 - longPressOn: "Launch dashboard"
 - extendedWaitUntil:
-    visible: "Pin"
+    visible: "Pin to chat list"
     timeout: 10000
 - takeScreenshot: 06-pages-menu
 - openLink: "rakazo:///shared-pages"
