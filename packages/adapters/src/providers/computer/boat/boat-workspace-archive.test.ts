@@ -19,8 +19,13 @@ import type { WorkspaceExportLimits } from "@rakazo/adapter-kit";
 import { SandboxUnresponsiveError } from "@rakazo/adapter-kit";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { RestoreFiles } from "../../../computers/computer-workspace.js";
+import { ExportCacheMiss, WorkspaceExport } from "../../../computers/workspace-export.js";
+import { LocalAgentHomeStore } from "../../../storage/home.js";
 import { packHome } from "../../../storage/home-archive.js";
 import { readWorkspaceArchive } from "../../../storage/workspace-archive.js";
+import { filterExport } from "./boat-export.js";
+import { PARTS_READY, parseParts } from "./boat-export-parts.js";
+import { archivePartCommand } from "./boat-files.js";
 import { inventoryCommand, restoreCommand, uploadRestore } from "./boat-restore.js";
 import { archiveBoatWorkspaceCommand } from "./boat-sandbox.js";
 import { FakeBoatApi, fakeBoatProvider } from "./boat-sandbox.test-support.js";
@@ -78,6 +83,17 @@ async function read(archive: string): Promise<[string, string, boolean][]> {
   return files.sort(([a], [b]) => a.localeCompare(b));
 }
 
+it("rejects truncated or over-budget multi-part inventories before downloading", () => {
+  const part = `1:3:${"a".repeat(64)}`;
+  const limits = { maxFiles: 2, maxBytes: 6 };
+  for (const report of [
+    `${part} ${part} END`,
+    `RKZPARTS 5 ${part} ${part}`,
+    `RKZPARTS 5 ${part} ${part} ${part} END`,
+  ])
+    expect(() => parseParts(report, limits)).toThrow();
+});
+
 describe.skipIf(!gnuTools)("Boat workspace archive script", () => {
   it("archives regular files, hard links as copies, and no caches or links", async () => {
     const { dir, home, put, archive } = await workspace();
@@ -116,10 +132,57 @@ describe.skipIf(!gnuTools)("Boat workspace archive script", () => {
     );
   });
 
+  it("keeps long paths without paying an extra timestamp header for every small file", async () => {
+    const { home, put, archive } = await workspace();
+    const long = "x".repeat(150);
+    await put(long, "long");
+    for (let i = 0; i < 32; i++) await put(String(i), "x");
+    expect(archiveScript(home, archive).status).toBe(0);
+    const files = await read(archive);
+    expect(files).toHaveLength(33);
+    expect(files).toContainEqual([long, "long", false]);
+    // One 512-byte header and one payload block each, one extended path,
+    // two end blocks and at most one tar record of padding.
+    expect(gunzipSync(await readFile(archive)).length).toBeLessThanOrEqual(
+      33 * 1024 + 2048 + 10240,
+    );
+  });
+
+  it("stages one archive at a time on a tight disk and rejects a changed list", async () => {
+    const { dir, put, home, archive } = await workspace();
+    await writeFile(path.join(dir, "df"), "#!/bin/sh\necho 5\n", { mode: 0o755 });
+    await put("a\nfile", "one");
+    await put("b", "two");
+    const limits = { maxFiles: 2, maxBytes: 6 };
+    const result = archiveScript(home, archive, { limits, tarWrapper: dir });
+    expect(result.status).toBe(PARTS_READY);
+    const { parts } = parseParts(result.stdout, limits);
+    expect(parts).toHaveLength(2);
+    const run = (i: number) =>
+      spawnSync("bash", ["-c", archivePartCommand(archive, i, parts[i]!.digest, home)]);
+    expect(run(0).status).toBe(0);
+    const first = await read(archive);
+    expect(first).toHaveLength(1);
+    await writeFile(`${archive}.part.1`, "./replacement\0");
+    expect(run(1).status).not.toBe(0);
+  });
+
   it("archives an empty workspace", async () => {
     const { home, archive } = await workspace();
     expect(archiveScript(home, archive).status).toBe(0);
     expect(await read(archive)).toEqual([]);
+  });
+
+  it("rejects a fatal tar exit when the disk could not record diagnostics", async () => {
+    const { dir, home, put, archive } = await workspace();
+    await put("notes", "abc");
+    await writeFile(path.join(dir, "tar"), "#!/bin/sh\nexit 2\n", { mode: 0o755 });
+    const result = archiveScript(home, archive, {
+      tarWrapper: dir,
+      limits: { maxFiles: 1, maxBytes: 3 },
+    });
+    expect(result.status).toBe(2);
+    expect(result.stderr).toMatch(/^RKZSPACE \d+ 3$/m);
   });
 
   it("keeps the rest of the workspace when a file vanishes before tar reads it", async () => {
@@ -307,3 +370,57 @@ describe.skipIf(process.platform === "win32")("Boat restore", () => {
     expect((await stat(path.join(target, "empty"))).size).toBe(0);
   });
 });
+
+it.skipIf(process.platform === "win32")(
+  "only reuses unchanged regular files from the current inventory",
+  async () => {
+    const { dir, home, archive } = await workspace();
+    const store = new LocalAgentHomeStore(dir);
+    const name = "payload 'with\nnewline";
+    const bytes = Buffer.alloc(16 * 1024 ** 2, 42);
+    const file = path.join(home, name);
+    const cached = path.join(store.pathFor("backup"), name);
+    await mkdir(path.dirname(cached), { recursive: true });
+    await writeFile(cached, bytes);
+    await writeFile(file, bytes, { mode: 0o600 });
+    const plan = () =>
+      new WorkspaceExport({ maxBytes: bytes.length, maxFiles: 1 }, store, "backup", "guest");
+    const signal = new AbortController().signal;
+    const first = plan();
+    await first.prepare(signal);
+    const drain = async (body: AsyncIterable<Uint8Array>) => {
+      for await (const _chunk of body) {
+        /* consume streamed file */
+      }
+    };
+    await drain(first.track({ path: name, body: createReadStream(file) }));
+    first.remember();
+    const second = plan();
+    await second.prepare(signal);
+    const filter = async (entry: string) => {
+      await writeFile(`${archive}.list`, entry);
+      const report = execFileSync(
+        "bash",
+        ["-c", `archive="$1"; ${filterExport(second)}`, "bash", archive],
+        { cwd: home, encoding: "utf8" },
+      );
+      return { report, list: await readFile(`${archive}.list`, "utf8") };
+    };
+    const entry = `./${name}\0`;
+    const hit = await filter(entry);
+    expect(hit.list).toBe("");
+    expect((await filter("")).report.trim()).toBe("RKZ1 END");
+    await chmod(file, 0o700);
+    expect((await filter(entry)).list).toBe(entry);
+    await chmod(file, 0o600);
+    bytes[0] = 43;
+    await writeFile(file, bytes);
+    expect((await filter(entry)).list).toBe(entry);
+    await writeFile(cached, bytes);
+    const recover = async (report: string) => {
+      for await (const f of second.recover(report, signal)) await drain(f.body);
+    };
+    await expect(recover("RKZ1")).rejects.toThrow(ExportCacheMiss);
+    await expect(recover(hit.report)).rejects.toThrow(ExportCacheMiss);
+  },
+);

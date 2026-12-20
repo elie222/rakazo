@@ -35,7 +35,7 @@ const MAGIC = Buffer.from("RKZH\x01", "latin1");
 const END = 0;
 const DIRECTORY = 1;
 const FILE = 2;
-const READ_CHUNK = 1024 * 1024;
+export const READ_CHUNK = 1024 * 1024;
 const MAX_PATH_BYTES = 4096;
 const MAX_SEGMENT_BYTES = 255;
 
@@ -69,7 +69,7 @@ export async function* packHome(
   limits: HomeArchiveLimits = DEFAULT_HOME_ARCHIVE_LIMITS,
   /** What a save may hold; the read bounds above never raise it. */
   saveLimits: WorkspaceExportLimits = WORKSPACE_SAVE_LIMITS,
-  onEntry?: (relative: string) => void,
+  onEntry?: (relative: string, fileBytes?: number) => void,
   reuse?: ReadonlySet<string>,
 ): AsyncGenerator<Buffer> {
   limits = {
@@ -97,6 +97,14 @@ export async function* packHome(
   let held: Buffer[] = [];
   let length = 0;
   for await (const part of entries()) {
+    // Keep a full file block independent of preceding headers and small edits.
+    if (part.length === READ_CHUNK) {
+      if (length) yield Buffer.concat(held);
+      held = [];
+      length = 0;
+      yield part;
+      continue;
+    }
     held.push(part);
     length += part.length;
     if (length >= READ_CHUNK) {
@@ -116,7 +124,7 @@ async function* packDirectory(
   counts: { bytes: number; entries: number; files: number },
   limits: HomeArchiveLimits,
   maxFiles: number,
-  onEntry?: (relative: string) => void,
+  onEntry?: (relative: string, fileBytes?: number) => void,
   reuse?: ReadonlySet<string>,
 ): AsyncGenerator<Buffer> {
   const entries = await readdir(directory).catch(skipVanished([] as string[]));
@@ -150,7 +158,7 @@ async function* packDirectory(
       try {
         const opened = await handle.stat();
         countEntry(counts, opened.size, limits);
-        onEntry?.(relative);
+        onEntry?.(relative, opened.size);
         const header = entryHeader(FILE, relative);
         const meta = Buffer.alloc(10);
         meta.writeUInt16BE(opened.mode & 0o777, 0);
@@ -188,7 +196,7 @@ function skipVanished<T>(fallback: T) {
 }
 
 /** Opens a regular file and checks the opened object, not the name, is inside the home. */
-async function openContained(root: string, file: string): Promise<FileHandle | undefined> {
+export async function openContained(root: string, file: string): Promise<FileHandle | undefined> {
   const handle = await open(
     file,
     constants.O_RDONLY | (constants.O_NOFOLLOW ?? 0) | (constants.O_NONBLOCK ?? 0),

@@ -978,6 +978,14 @@ msgstr "{schedule}, in pausa finché non la attivi"
 msgid "{seats, plural, one {# seat} other {# seats}}"
 msgstr "{seats, plural, one {# postazione} other {# postazioni}}"
 
+#: packages/i18n/src/computer-preview.ts
+msgid "{selected} files selected"
+msgstr "{selected} file selezionati"
+
+#: packages/i18n/src/computer-preview.ts
+msgid "{selected} selected"
+msgstr "{selected} selezionati"
+
 #: apps/mobile/app/(settings)/team-conversation.tsx
 msgid "{sender} rollup hours"
 msgstr "Ore aggregate di {sender}"
@@ -2891,6 +2899,22 @@ msgstr "Torna alle riunioni"
 #: apps/web/src/pages/auth/Auth.tsx
 msgid "Back to sign in"
 msgstr "Torna all'accesso"
+
+#: packages/i18n/src/computer-preview.ts
+msgid "Backup skipped. Check for large files in the workspace."
+msgstr "Backup saltato. Controlla se nello spazio di lavoro ci sono file di grandi dimensioni."
+
+#: packages/i18n/src/computer-preview.ts
+msgid "Backup skipped. Reduce the number of files in the workspace."
+msgstr "Backup saltato. Riduci il numero di file nello spazio di lavoro."
+
+#: packages/i18n/src/computer-preview.ts
+msgid "Backup skipped. Reduce the workspace to {maximum} files or fewer."
+msgstr "Backup saltato. Riduci lo spazio di lavoro a {maximum} file o meno."
+
+#: packages/i18n/src/computer-preview.ts
+msgid "Backup skipped. Reduce the workspace to {maximum} or less."
+msgstr "Backup saltato. Riduci lo spazio di lavoro a {maximum} o meno."
 
 #: apps/mobile/app/(settings)/organization/models.tsx
 #: apps/web/src/components/models/ProviderSettingsForm.tsx
@@ -5639,6 +5663,7 @@ msgstr "Impossibile caricare gli artefatti."
 
 #: apps/mobile/app/(settings)/billing.tsx
 #: apps/mobile/app/paywall.tsx
+#: apps/mobile/lib/billing/access-gate.tsx
 #: apps/web/src/pages/settings/BillingSettingsPanel.tsx
 msgid "Could not load billing"
 msgstr "Impossibile caricare la fatturazione"
@@ -10170,6 +10195,10 @@ msgstr "Ultimo controllo {checkedAt}: modificato"
 msgid "Last check {checkedAt}: no changes"
 msgstr "Ultimo controllo {checkedAt}: nessuna modifica"
 
+#: packages/i18n/src/computer-preview.ts
+msgid "Last saved {date}"
+msgstr "Ultimo salvataggio {date}"
+
 #: packages/i18n/src/chat/working-label.ts
 msgid "Last step · Command"
 msgstr "Ultimo passaggio · Comando"
@@ -10505,6 +10534,7 @@ msgstr "Caricamento provider vocali…"
 #: apps/mobile/app/sign-in.tsx
 #: apps/mobile/components/integrations/integration-plugins.tsx
 #: apps/mobile/components/thread/thread-list-controls.tsx
+#: apps/mobile/lib/billing/access-gate.tsx
 #: apps/web/src/components/bot-templates/bot-templates-dialog.tsx
 #: apps/web/src/components/bot-templates/share-bot-template-dialog.tsx
 #: apps/web/src/components/credential-providers/ProviderLogins.tsx
@@ -12890,6 +12920,10 @@ msgstr "Output"
 #: apps/web/src/pages/shell/bots/bot-panel.tsx
 msgid "Own computer"
 msgstr "Proprio computer"
+
+#: apps/mobile/app/(settings)/billing.tsx
+msgid "Own key or subscription"
+msgstr "Chiave propria o abbonamento"
 
 #: apps/web/src/pages/shell/bots/avatar-studio-popover.tsx
 msgid "Own shape"
@@ -18242,6 +18276,7 @@ msgstr "Siti attendibili"
 #: apps/mobile/components/routines/routine-run-history.tsx
 #: apps/mobile/components/thread/failed-send-bubble.tsx
 #: apps/mobile/components/ui/app-error-boundary.tsx
+#: apps/mobile/lib/billing/access-gate.tsx
 #: apps/mobile/lib/pages/page-load-failure.tsx
 #: apps/mobile/lib/pages/page-routine-action.tsx
 #: apps/web/src/components/credential-providers/ProviderLogins.tsx
@@ -19746,7 +19781,6 @@ msgstr "La tua sessione è scaduta"
 msgid "Your skills"
 msgstr "Le tue skill"
 
-#: apps/mobile/app/(settings)/billing.tsx
 #: apps/mobile/app/paywall.tsx
 #: apps/web/src/components/billing/ModelCredits.tsx
 msgid "Your subscription or API key"

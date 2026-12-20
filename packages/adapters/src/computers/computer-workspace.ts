@@ -24,9 +24,8 @@ import type { ComputerMode } from "@rakazo/contracts";
 import { browserProfilePathForScreen } from "@rakazo/core/node/desktop-runtime";
 import { parseScreenLeaseId } from "@rakazo/core/node/screen-lease";
 import type { PrismaClient } from "@rakazo/db";
-import { assertLeaseHeld, LeaseHeldError, readJsonColumn, withLease } from "@rakazo/db";
+import { assertLeaseHeld, LeaseHeldError, withLease } from "@rakazo/db";
 import { bestEffort, getLogger } from "@rakazo/logging";
-import { z } from "zod";
 import { createStagingDirectory, LocalAgentHomeStore } from "../storage/home.js";
 import { DEFAULT_HOME_ARCHIVE_LIMITS, packHome } from "../storage/home-archive.js";
 import { HomeSaveConflictError, ObjectAgentHomeStore } from "../storage/home-object-store.js";
@@ -36,6 +35,7 @@ import {
   WORKSPACE_SAVE_LIMITS,
 } from "../storage/workspace-save-policy.js";
 import { stagingPeers, workspaceStaging, writeStagedChunk } from "../storage/workspace-staging.js";
+import { currentSaveLimit } from "./computer-disk.js";
 import {
   isSandboxDamagedError,
   isSandboxGoneError,
@@ -44,6 +44,7 @@ import {
 import { sandboxKindCapabilities } from "./sandbox/sandbox-kind-capabilities.js";
 import { BrowserStillRunningError } from "./screens/computer-screens.js";
 import { normalizeWorkspacePath, teamBotWorkspaceDirectory } from "./screens/computer-support.js";
+import { ExportCacheMiss, WorkspaceExport } from "./workspace-export.js";
 
 export {
   shouldSkipPortableWorkspaceFile,
@@ -459,18 +460,6 @@ export async function deletedTeamBotFolders(
 }
 
 const SAVE_LIMIT_RETRY_MS = 30 * 60_000;
-const saveLimitSchema = z.object({
-  limit: z.enum(["files", "bytes"]),
-  maxBytes: z.number(),
-  maxFiles: z.number(),
-  generation: z.number(),
-  revision: z.string(),
-  savedAt: z.number().nullable(),
-  diskUsedBytes: z.number().nullable(),
-  attemptedAt: z.number(),
-  retryAt: z.number(),
-});
-
 export async function checkpointComputerWorkspace(
   home: AgentHomeStore,
   sandbox: SandboxProvider,
@@ -517,18 +506,10 @@ export async function checkpointComputerWorkspace(
   // Only background run checkpoints can wait. Sleep, replacement and explicit saves
   // always recheck the live workspace, even if the last export was over the limit.
   if (record?.opportunistic && before?.homeSaveLimit) {
-    const last = readJsonColumn(
-      saveLimitSchema.nullable(),
-      before.homeSaveLimit,
-      { table: "computers", column: "homeSaveLimit", id: record.computer.id },
-      { fallback: null },
-    );
+    const last = currentSaveLimit({ ...before, id: record.computer.id });
     const now = Date.now();
     if (
       last &&
-      last.generation === before.screenGeneration &&
-      last.revision === before.homeRevision &&
-      last.savedAt === (before.homeRevisionAt?.getTime() ?? null) &&
       last.maxBytes === saveLimits.maxBytes &&
       last.maxFiles === saveLimits.maxFiles &&
       (last.diskUsedBytes === null ||
@@ -559,37 +540,58 @@ export async function checkpointComputerWorkspace(
   let stage: "staging" | "export" | "prepare_commit" | "commit" = "staging";
   let selected: WorkspaceTooLargeError["selected"];
   try {
-    // On the data volume, never a container's own disk, and removed later if this process dies.
-    const staging =
-      home instanceof LocalAgentHomeStore
-        ? await home.createStaging()
-        : await createStagingDirectory();
-    stagingDirectory = staging;
-    const disk = await workspaceStaging(staging.path, undefined, stagingPeers(staging.path));
-    limits = { ...saveLimits, maxBytes: Math.min(saveLimits.maxBytes, disk.available) };
-    const use = async (bytes?: number) => {
-      if (!(await disk.fits(bytes))) {
-        stagingFull = true;
-        throw new WorkspaceTooLargeError("bytes");
+    for (const reuse of [true, false]) {
+      try {
+        // On the data volume, never a container's own disk, and removed later if this process dies.
+        stagingDirectory =
+          home instanceof LocalAgentHomeStore
+            ? await home.createStaging()
+            : await createStagingDirectory();
+        const staging = stagingDirectory;
+        const disk = await workspaceStaging(staging.path, undefined, stagingPeers(staging.path));
+        limits = { ...saveLimits, maxBytes: Math.min(saveLimits.maxBytes, disk.available) };
+        if (
+          reuse &&
+          home instanceof LocalAgentHomeStore &&
+          (!(home instanceof ObjectAgentHomeStore) || home.incremental(homeKey))
+        )
+          new WorkspaceExport(limits, home, homeKey, computer.providerRef);
+        const use = async (bytes?: number) => {
+          if (!(await disk.fits(bytes))) {
+            stagingFull = true;
+            throw new WorkspaceTooLargeError("bytes");
+          }
+        };
+        const count = async (bytes: number) => {
+          copied.bytes += bytes;
+          if (copied.bytes > limits.maxBytes) throw new WorkspaceTooLargeError("bytes");
+          await use(bytes);
+        };
+        stage = "export";
+        await getLogger().withContext(
+          { "computer.id": record?.computer.id, "run.id": context.runId },
+          async () => {
+            for await (const file of sandbox.exportWorkspace(computer, context, limits)) {
+              if (shouldSkipPortableWorkspaceFile(file.path)) continue;
+              if (++copied.files > limits.maxFiles) throw new WorkspaceTooLargeError("files");
+              await use();
+              await writePortableFile(staging.path, file, count);
+            }
+          },
+        );
+        break;
+      } catch (error) {
+        if (!reuse || !(error instanceof ExportCacheMiss)) throw error;
+        WorkspaceExport.plans.get(limits)?.invalidate();
+        context.signal.throwIfAborted();
+        await stagingDirectory?.remove();
+        stagingDirectory = undefined;
+        copied.bytes = copied.files = 0;
+        getLogger().info("computer.export_cache_miss");
       }
-    };
-    const count = async (bytes: number) => {
-      copied.bytes += bytes;
-      if (copied.bytes > limits.maxBytes) throw new WorkspaceTooLargeError("bytes");
-      await use(bytes);
-    };
-    stage = "export";
-    await getLogger().withContext(
-      { "computer.id": record?.computer.id, "run.id": context.runId },
-      async () => {
-        for await (const file of sandbox.exportWorkspace(computer, context, limits)) {
-          if (shouldSkipPortableWorkspaceFile(file.path)) continue;
-          if (++copied.files > limits.maxFiles) throw new WorkspaceTooLargeError("files");
-          await use();
-          await writePortableFile(staging.path, file, count);
-        }
-      },
-    );
+    }
+    const staging = stagingDirectory;
+    if (!staging) throw new Error("Missing workspace staging directory");
     stage = "prepare_commit";
     exportedAt = performance.now();
     record?.onExported?.();
@@ -603,13 +605,17 @@ export async function checkpointComputerWorkspace(
     }
     stage = "commit";
     commitStarted = performance.now();
-    const revision = await home.commit(homeKey, staging.path, context);
+    const revision =
+      home instanceof ObjectAgentHomeStore && !excluded?.size
+        ? await home.commit(homeKey, staging.path, context, copied)
+        : await home.commit(homeKey, staging.path, context);
     if (
       home instanceof RemoteDiskAgentHomeStore &&
       sandboxKindCapabilities(computer.kind).serverHomeMount === "always"
     ) {
       await home.markHostCacheRevision(homeKey, revision);
     }
+    if (!excluded?.size) WorkspaceExport.plans.get(limits)?.remember();
     outcome = "committed";
     return revision;
   } catch (error) {
@@ -723,10 +729,10 @@ export async function checkpointRunComputerWorkspace(
   computer: ComputerRef,
   context: AdapterContext,
   /** Saves only while no person has the screen, and lets nobody take it until the save ends. */
-  options: { requireNoUserControl?: boolean } = {},
+  options: { requireNoUserControl?: boolean; resumedSave?: boolean } = {},
 ): Promise<string | undefined> {
   const shared = computerRecord.scope === "team";
-  if (!shared && !options.requireNoUserControl)
+  if (!shared && !options.requireNoUserControl && !options.resumedSave)
     return checkpointAndRecordComputerWorkspace(deps, computerRecord, computer, context, {
       opportunistic: true,
     });
@@ -790,7 +796,7 @@ export async function checkpointRunComputerWorkspace(
       id: computerRecord.id,
       state: "running",
       providerRef: computer.providerRef,
-      ...(shared
+      ...(shared || options.resumedSave
         ? {
             executionLeases: {
               none: {

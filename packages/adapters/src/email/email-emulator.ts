@@ -22,6 +22,9 @@ export class EmailEmulator implements TransactionalEmailProvider {
       throw new Error("Emulated email delivery failure");
     }
     const captured = { ...message };
+    if (Array.isArray(message.to)) captured.to = [...message.to];
+    if (message.cc) captured.cc = [...message.cc];
+    if (message.headers) captured.headers = { ...message.headers };
     this.sent.push(captured);
     this.onSend?.(captured);
   }

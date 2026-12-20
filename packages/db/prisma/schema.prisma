@@ -2288,6 +2288,7 @@ model ScratchpadItem {
   notes     String   @default("")
   /// Set on notes from a member's private chat; only that member's runs see them.
   memberUserId String?
+  userCompletedAt DateTime?
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
 
@@ -2619,6 +2620,8 @@ model Computer {
   homeStorageId           String?                  @unique
   homeStorageKey          String?
   homeStorageRevision     String?
+  /// Aggregate sizes from the verified archive, scoped to its revision. No paths or contents.
+  homeInventory           Json?
   /// Changes on each restore, even when the restored revision was previously current.
   homeRestoreId           String?
   /// Remote disk storage (e.g. Archil): provider id, durable disk id, and the active mount

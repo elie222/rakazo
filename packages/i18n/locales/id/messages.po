@@ -978,6 +978,14 @@ msgstr "{schedule}, dijeda hingga Anda mengaktifkannya"
 msgid "{seats, plural, one {# seat} other {# seats}}"
 msgstr "{seats, plural, other {# kursi}}"
 
+#: packages/i18n/src/computer-preview.ts
+msgid "{selected} files selected"
+msgstr "{selected} file dipilih"
+
+#: packages/i18n/src/computer-preview.ts
+msgid "{selected} selected"
+msgstr "{selected} dipilih"
+
 #: apps/mobile/app/(settings)/team-conversation.tsx
 msgid "{sender} rollup hours"
 msgstr "Jam rekap {sender}"
@@ -2891,6 +2899,22 @@ msgstr "Kembali ke rapat"
 #: apps/web/src/pages/auth/Auth.tsx
 msgid "Back to sign in"
 msgstr "Kembali ke halaman masuk"
+
+#: packages/i18n/src/computer-preview.ts
+msgid "Backup skipped. Check for large files in the workspace."
+msgstr "Pencadangan dilewati. Periksa file berukuran besar di ruang kerja."
+
+#: packages/i18n/src/computer-preview.ts
+msgid "Backup skipped. Reduce the number of files in the workspace."
+msgstr "Pencadangan dilewati. Kurangi jumlah file di ruang kerja."
+
+#: packages/i18n/src/computer-preview.ts
+msgid "Backup skipped. Reduce the workspace to {maximum} files or fewer."
+msgstr "Pencadangan dilewati. Kurangi ruang kerja hingga maksimal {maximum} file."
+
+#: packages/i18n/src/computer-preview.ts
+msgid "Backup skipped. Reduce the workspace to {maximum} or less."
+msgstr "Pencadangan dilewati. Kecilkan ruang kerja hingga maksimal {maximum}."
 
 #: apps/mobile/app/(settings)/organization/models.tsx
 #: apps/web/src/components/models/ProviderSettingsForm.tsx
@@ -5639,6 +5663,7 @@ msgstr "Tidak dapat memuat artefak."
 
 #: apps/mobile/app/(settings)/billing.tsx
 #: apps/mobile/app/paywall.tsx
+#: apps/mobile/lib/billing/access-gate.tsx
 #: apps/web/src/pages/settings/BillingSettingsPanel.tsx
 msgid "Could not load billing"
 msgstr "Tidak dapat memuat penagihan"
@@ -10170,6 +10195,10 @@ msgstr "Pemeriksaan terakhir {checkedAt}: berubah"
 msgid "Last check {checkedAt}: no changes"
 msgstr "Pemeriksaan terakhir {checkedAt}: tidak ada perubahan"
 
+#: packages/i18n/src/computer-preview.ts
+msgid "Last saved {date}"
+msgstr "Terakhir disimpan {date}"
+
 #: packages/i18n/src/chat/working-label.ts
 msgid "Last step · Command"
 msgstr "Langkah terakhir · Perintah"
@@ -10505,6 +10534,7 @@ msgstr "Memuat penyedia suara…"
 #: apps/mobile/app/sign-in.tsx
 #: apps/mobile/components/integrations/integration-plugins.tsx
 #: apps/mobile/components/thread/thread-list-controls.tsx
+#: apps/mobile/lib/billing/access-gate.tsx
 #: apps/web/src/components/bot-templates/bot-templates-dialog.tsx
 #: apps/web/src/components/bot-templates/share-bot-template-dialog.tsx
 #: apps/web/src/components/credential-providers/ProviderLogins.tsx
@@ -12890,6 +12920,10 @@ msgstr "Output"
 #: apps/web/src/pages/shell/bots/bot-panel.tsx
 msgid "Own computer"
 msgstr "Komputer sendiri"
+
+#: apps/mobile/app/(settings)/billing.tsx
+msgid "Own key or subscription"
+msgstr "Kunci sendiri atau langganan"
 
 #: apps/web/src/pages/shell/bots/avatar-studio-popover.tsx
 msgid "Own shape"
@@ -18242,6 +18276,7 @@ msgstr "Situs tepercaya"
 #: apps/mobile/components/routines/routine-run-history.tsx
 #: apps/mobile/components/thread/failed-send-bubble.tsx
 #: apps/mobile/components/ui/app-error-boundary.tsx
+#: apps/mobile/lib/billing/access-gate.tsx
 #: apps/mobile/lib/pages/page-load-failure.tsx
 #: apps/mobile/lib/pages/page-routine-action.tsx
 #: apps/web/src/components/credential-providers/ProviderLogins.tsx
@@ -19746,7 +19781,6 @@ msgstr "Sesi Anda telah berakhir"
 msgid "Your skills"
 msgstr "Keterampilan Anda"
 
-#: apps/mobile/app/(settings)/billing.tsx
 #: apps/mobile/app/paywall.tsx
 #: apps/web/src/components/billing/ModelCredits.tsx
 msgid "Your subscription or API key"

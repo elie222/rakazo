@@ -338,7 +338,7 @@ function chartPlottedFields(spec: unknown, data?: unknown): string | undefined {
     }
   }
   if (fields.size === 0) return undefined;
-  return [...fields].sort().join("|");
+  return JSON.stringify([...fields].sort());
 }
 
 function chartDataKey(data: unknown): string | undefined {

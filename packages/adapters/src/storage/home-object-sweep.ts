@@ -1,5 +1,6 @@
 import type { ListedObject, ObjectStorage } from "@rakazo/adapter-kit";
 import { getLogger } from "@rakazo/logging";
+import { blockOwners } from "./home-incremental.js";
 import { HOMES_PREFIX } from "./home-object.js";
 import type { AgentHomeRecords } from "./home-records.js";
 
@@ -16,13 +17,37 @@ export async function sweepHomeObjects(
   const objects: Array<ListedObject & { storageId: string; revision: string }> = [];
   for await (const object of storage.list(HOMES_PREFIX, signal)) {
     signal?.throwIfAborted();
-    const [storageId, revision, extra] = object.key.slice(HOMES_PREFIX.length).split("/");
-    if (!storageId || !revision || extra !== undefined) continue;
+    const [storageId, name, owner, id, extra] = object.key.slice(HOMES_PREFIX.length).split("/");
+    if (!storageId || !name || extra !== undefined) continue;
+    const revision =
+      owner === undefined
+        ? name
+        : name === "blocks" &&
+            owner &&
+            /^rev-\d+-[a-f0-9]{32}$/.test(owner) &&
+            id &&
+            /^[a-f0-9-]{36}$/.test(id)
+          ? `blocks/${owner}`
+          : undefined;
+    if (!revision) continue;
     homes.add(storageId);
     objects.push({ ...object, storageId, revision });
   }
   signal?.throwIfAborted();
-  const kept = await records.revisions([...homes]);
+  const retained = async (ids: string[]) => {
+    const result = await records.revisions(ids);
+    for (const revisions of result.values()) {
+      for (const revision of revisions) {
+        const owners = blockOwners(revision);
+        if (owners) {
+          revisions.add(`blocks/${owners.base}`);
+          revisions.add(`blocks/${owners.own}`);
+        }
+      }
+    }
+    return result;
+  };
+  const kept = await retained([...homes]);
   // An empty result for a populated bucket can mean the wrong database.
   if (homes.size && !kept.size) {
     getLogger().warn("home.storage.sweep_skipped", { "home.objects.unknown": homes.size });
@@ -44,7 +69,7 @@ export async function sweepHomeObjects(
   // A save may have published while we were scanning other homes.
   signal?.throwIfAborted();
   const ids = new Set(candidates.map((object) => object.storageId));
-  const latest = ids.size ? await records.revisions([...ids]) : kept;
+  const latest = ids.size ? await retained([...ids]) : kept;
   const doomed: string[] = [];
   let removableBytes = 0;
   for (const { storageId, revision, key, size } of candidates) {

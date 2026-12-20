@@ -429,6 +429,7 @@ function toAgentTool(
             executionId,
             response: host.modelResponses,
             ...(viaUseTool ? { viaUseTool } : {}),
+            ...(host.scriptExecution ? { viaCodeMode: true } : {}),
           });
           const startedAt = Date.now();
           let result: unknown;
@@ -623,6 +624,8 @@ function toAgentTool(
               };
             })();
             const reported = markSoftFailure(result as AgentToolResult<unknown>);
+            // The sandbox needs intact data without model-facing budget warnings.
+            if (host.scriptExecution) return reported;
             const finished = keepToolResultWhole(tool.name, args)
               ? reported
               : boundAgentToolResult(reported);
@@ -914,7 +917,7 @@ function beginToolCall(host: ToolHost): boolean {
 }
 
 export function toolCallBudgetWarningFor(budget: ToolCallBudget): string | undefined {
-  const remaining = budget.limit - budget.count;
+  const remaining = Math.max(0, budget.limit - budget.count);
   if (budget.limit <= 0 || remaining >= TOOL_CALL_BUDGET_WARNING_AT) return undefined;
   return toolCallBudgetWarning(remaining, budget.limit);
 }

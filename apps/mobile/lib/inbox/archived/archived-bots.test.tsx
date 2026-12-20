@@ -75,13 +75,19 @@ vi.mock("expo-router", () => ({
 vi.mock("react-native", () => ({
   Alert: { alert },
   ActivityIndicator: () => null,
+  StyleSheet: { create: <T,>(styles: T) => styles },
   ScrollView: ({ children }: { children?: ReactNode }) => createElement("div", null, children),
   View: ({ children }: { children?: ReactNode }) => createElement("div", null, children),
   Text: ({ children }: { children?: ReactNode }) => createElement("span", null, children),
 }));
 vi.mock("../../native/native", () => ({
+  native: {},
   useMobileTokens: () => ({}),
   useResolvedAppearance: () => "light",
+  useThemedStyles: <T,>(create: () => T) => create(),
+}));
+vi.mock("../../../components/native/native-action-button", () => ({
+  NativeActionButton: () => null,
 }));
 vi.mock("../../layout/floating-header", () => ({ useFloatingHeaderInset: () => 0 }));
 const addToSearchInbox = vi.hoisted(() => vi.fn());

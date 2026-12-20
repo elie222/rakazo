@@ -1,6 +1,8 @@
+import type { MessageBlock } from "@rakazo/contracts";
 import type { PrismaClient } from "@rakazo/db";
 import { inboundHistorySources, loadRunHistory } from "@rakazo/db";
 import { describe, expect, it, vi } from "vitest";
+import { toHistory } from "../../runtime/pi/pi-runtime-history.js";
 import { loadTurnContext, readThreadHistory } from "./run-assembly-history.js";
 
 type ReadHistoryInput = Parameters<typeof readThreadHistory>;
@@ -259,20 +261,27 @@ it.each([undefined, 2])(
     else expect(scratchpadContext).toBe("");
   },
 );
-function chatMessage(seq: number, role: "user" | "bot", runId: string | null = null) {
+
+function chatMessage(
+  seq: number,
+  role: "user" | "bot",
+  runId: string | null = null,
+  blocks: MessageBlock[] = [{ kind: "text", text: `Message ${seq}` }],
+) {
   return {
     id: `message-${seq}`,
     seq,
     role,
     runId,
-    blocks: [{ kind: "text", text: `Message ${seq}` }],
+    blocks,
     steeringMessages: [],
   };
 }
 
 async function conversationHistory(
-  messages: ReturnType<typeof chatMessage>[],
+  messages: Array<ReturnType<typeof chatMessage> & { toolHistory?: string }>,
   options: {
+    replaysToolHistory?: boolean;
     externalConversationId?: string | null;
     sourceMessageId?: string;
     storedSourceSeq?: number;
@@ -314,7 +323,7 @@ async function conversationHistory(
         bot: { id: "bot" },
         conversationRun: options.helperWake ? request : run,
         historyReach: "all",
-        replaysToolHistory: false,
+        replaysToolHistory: options.replaysToolHistory ?? false,
         messages: [...messages].reverse(),
         thread: {
           id: "thread",
@@ -330,6 +339,52 @@ async function conversationHistory(
   );
   return compactedHistory;
 }
+
+it("keeps a tool exchange across its own outbound message without absorbing another run's send", async () => {
+  const sent = [
+    { role: "user", content: "Ask for an update." },
+    {
+      role: "assistant",
+      content: [
+        { type: "toolCall", id: "send", name: "message_bot", arguments: { message: "Update?" } },
+      ],
+    },
+    {
+      role: "toolResult",
+      toolCallId: "send",
+      toolName: "message_bot",
+      content: [{ type: "text", text: "Delivered" }],
+    },
+  ];
+  const transcript = JSON.stringify({
+    version: 1,
+    represents: ["message-1"],
+    prompt: { at: 0, id: "message-1" },
+    messages: [...sent, { role: "assistant", content: [{ type: "text", text: "Done." }] }],
+  });
+  const replay = async (runId: string) => {
+    const { history } = await conversationHistory(
+      [
+        chatMessage(1, "user"),
+        chatMessage(2, "bot", runId, [
+          { kind: "bot_message_sent", toBotId: "peer", toBotName: "Planner", text: "Update?" },
+        ]),
+        {
+          ...chatMessage(3, "bot", "run-1"),
+          toolHistory: JSON.stringify({ steps: [], transcript }),
+        },
+      ],
+      { externalConversationId: null, replaysToolHistory: true },
+    );
+    return toHistory(history, "", undefined, new Set(["message_bot"]));
+  };
+  const own = await replay("run-1");
+  expect(own.slice(0, sent.length)).toMatchObject(sent);
+  expect(JSON.stringify(own.at(-1)?.content)).toContain("[to Planner] Update?");
+  const other = await replay("run-2");
+  expect(JSON.stringify(other)).toContain("[to Planner] Update?");
+  expect(other.some((m) => m.role === "toolResult")).toBe(false);
+});
 
 describe("team-chat conversation history", () => {
   // 1 earlier message, 2 this run's request, 3 a later message's transcript copy, 4 the request

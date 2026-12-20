@@ -7,6 +7,10 @@ import type { AgentTool, AgentToolResult } from "@earendil-works/pi-agent-core";
 import type { JsonValue } from "@earendil-works/pi-ai";
 import { anySignal, deadlineSignal, isRecord, redactSecrets } from "@rakazo/core";
 import { z } from "zod";
+import { terminatingToolResult } from "../../../../approvals/approval-effect.js";
+import { isRunningShellCommand } from "../../../../computers/sandbox/shell-command-stream.js";
+import { NO_RESPONSE } from "../../../../runs/assembly/silent-reply.js";
+import { toolCompletionOutcome } from "../../../../runs/turn/tool-completion-audit.js";
 import { toolResultError } from "../../../../runs/turn/tool-result-error.js";
 import { clipToolResultText } from "../../pi-runtime-limits.js";
 import type { ToolHost } from "../pi-runtime-tools.js";
@@ -19,7 +23,7 @@ const message = z.union([
       arguments: z.record(z.string(), z.unknown()).default({}),
     }),
   }),
-  z.strictObject({ value: z.unknown() }),
+  z.strictObject({ value: z.unknown(), quiet: z.boolean() }),
   z.strictObject({ error: z.string() }),
 ]);
 
@@ -125,13 +129,17 @@ export function codeModeAgentTool(
             };
           if ("value" in data) {
             const text = redactSecrets(JSON.stringify(data.value), host.request.secrets ?? []);
-            if (
+            const canSave =
               reusable &&
-              count &&
+              count > 0 &&
+              host.pendingShells.length === 0 &&
               toolResultError(data.value) === undefined &&
-              clipToolResultText(text) === text
-            )
-              host.request.routineScript?.save(code);
+              clipToolResultText(text) === text;
+            if (canSave) host.request.routineScript?.save(code);
+            if (data.quiet && data.value === null && host.request.routineScript) {
+              if (!canSave) return { ...result(codeModeErrors.quietFailed), isError: true };
+              return terminatingToolResult(NO_RESPONSE, {});
+            }
             return result(text);
           }
           if (++count > 32) throw new Error(codeModeErrors.toolLimit);
@@ -152,8 +160,8 @@ export function codeModeAgentTool(
           )
             return response;
           deadline.throwIfAborted();
-          const failed = toolResultError(response) !== undefined;
-          if (failed) reusable = false;
+          const failed = toolCompletionOutcome({ result: response }) === "failed";
+          if (failed || isRunningShellCommand(response.details)) reusable = false;
           script.completed.push({ name: data.call.name, failed });
           const text = response.content
             .filter((part) => part.type === "text")

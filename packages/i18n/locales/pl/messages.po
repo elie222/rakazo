@@ -984,6 +984,14 @@ msgstr "{schedule}, wstrzymana, dopóki jej nie włączysz"
 msgid "{seats, plural, one {# seat} other {# seats}}"
 msgstr "{seats, plural, one {# stanowisko} few {# stanowiska} many {# stanowisk} other {# stanowiska}}"
 
+#: packages/i18n/src/computer-preview.ts
+msgid "{selected} files selected"
+msgstr "Wybrano plików: {selected}"
+
+#: packages/i18n/src/computer-preview.ts
+msgid "{selected} selected"
+msgstr "Wybrano: {selected}"
+
 #: apps/mobile/app/(settings)/team-conversation.tsx
 msgid "{sender} rollup hours"
 msgstr "{sender}: grupowanie w godzinach"
@@ -2897,6 +2905,22 @@ msgstr "Wróć do spotkań"
 #: apps/web/src/pages/auth/Auth.tsx
 msgid "Back to sign in"
 msgstr "Wróć do logowania"
+
+#: packages/i18n/src/computer-preview.ts
+msgid "Backup skipped. Check for large files in the workspace."
+msgstr "Pominięto kopię zapasową. Sprawdź, czy w obszarze roboczym nie ma dużych plików."
+
+#: packages/i18n/src/computer-preview.ts
+msgid "Backup skipped. Reduce the number of files in the workspace."
+msgstr "Pominięto kopię zapasową. Zmniejsz liczbę plików w obszarze roboczym."
+
+#: packages/i18n/src/computer-preview.ts
+msgid "Backup skipped. Reduce the workspace to {maximum} files or fewer."
+msgstr "Pominięto kopię zapasową. Zmniejsz obszar roboczy do {maximum} plików lub mniej."
+
+#: packages/i18n/src/computer-preview.ts
+msgid "Backup skipped. Reduce the workspace to {maximum} or less."
+msgstr "Pominięto kopię zapasową. Zmniejsz obszar roboczy do {maximum} lub mniej."
 
 #: apps/mobile/app/(settings)/organization/models.tsx
 #: apps/web/src/components/models/ProviderSettingsForm.tsx
@@ -5645,6 +5669,7 @@ msgstr "Nie udało się wczytać artefaktów."
 
 #: apps/mobile/app/(settings)/billing.tsx
 #: apps/mobile/app/paywall.tsx
+#: apps/mobile/lib/billing/access-gate.tsx
 #: apps/web/src/pages/settings/BillingSettingsPanel.tsx
 msgid "Could not load billing"
 msgstr "Nie udało się wczytać rozliczeń"
@@ -10176,6 +10201,10 @@ msgstr "Ostatnie sprawdzenie {checkedAt}: wykryto zmiany"
 msgid "Last check {checkedAt}: no changes"
 msgstr "Ostatnie sprawdzenie {checkedAt}: bez zmian"
 
+#: packages/i18n/src/computer-preview.ts
+msgid "Last saved {date}"
+msgstr "Ostatnio zapisano {date}"
+
 #: packages/i18n/src/chat/working-label.ts
 msgid "Last step · Command"
 msgstr "Ostatni krok · Polecenie"
@@ -10511,6 +10540,7 @@ msgstr "Wczytywanie dostawców głosu…"
 #: apps/mobile/app/sign-in.tsx
 #: apps/mobile/components/integrations/integration-plugins.tsx
 #: apps/mobile/components/thread/thread-list-controls.tsx
+#: apps/mobile/lib/billing/access-gate.tsx
 #: apps/web/src/components/bot-templates/bot-templates-dialog.tsx
 #: apps/web/src/components/bot-templates/share-bot-template-dialog.tsx
 #: apps/web/src/components/credential-providers/ProviderLogins.tsx
@@ -12896,6 +12926,10 @@ msgstr "Dane wyjściowe"
 #: apps/web/src/pages/shell/bots/bot-panel.tsx
 msgid "Own computer"
 msgstr "Własny komputer"
+
+#: apps/mobile/app/(settings)/billing.tsx
+msgid "Own key or subscription"
+msgstr "Własny klucz lub subskrypcja"
 
 #: apps/web/src/pages/shell/bots/avatar-studio-popover.tsx
 msgid "Own shape"
@@ -18248,6 +18282,7 @@ msgstr "Zaufane witryny"
 #: apps/mobile/components/routines/routine-run-history.tsx
 #: apps/mobile/components/thread/failed-send-bubble.tsx
 #: apps/mobile/components/ui/app-error-boundary.tsx
+#: apps/mobile/lib/billing/access-gate.tsx
 #: apps/mobile/lib/pages/page-load-failure.tsx
 #: apps/mobile/lib/pages/page-routine-action.tsx
 #: apps/web/src/components/credential-providers/ProviderLogins.tsx
@@ -19752,7 +19787,6 @@ msgstr "Twoja sesja wygasła"
 msgid "Your skills"
 msgstr "Twoje umiejętności"
 
-#: apps/mobile/app/(settings)/billing.tsx
 #: apps/mobile/app/paywall.tsx
 #: apps/web/src/components/billing/ModelCredits.tsx
 msgid "Your subscription or API key"

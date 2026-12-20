@@ -91,7 +91,15 @@ const marked = (blocks: Block[]) =>
 
 /** Runs each turn in one thread, giving the next turn the history the app would store. */
 async function conversation(
-  turns: Array<{ ask: string; steps: Step[]; delay?: number; instructions?: string }>,
+  turns: Array<{
+    ask: string;
+    steps: Step[];
+    delay?: number;
+    instructions?: string;
+    speaker?: string;
+    queuedBefore?: number;
+    update?: "progress" | "approval";
+  }>,
   resultSize = 1,
   cacheCapabilities?: AgentRunRequest["model"]["cacheCapabilities"],
   toolName = "save_note",
@@ -102,8 +110,22 @@ async function conversation(
   const bodies: Body[][] = [];
   const diagnostics: TurnDiagnostic[] = [];
   const history: AgentRunRequest["history"] = [];
-  for (const [turn, { ask, steps, delay, instructions }] of turns.entries()) {
+  for (const [
+    turn,
+    { ask, steps, delay, instructions, speaker, queuedBefore, update },
+  ] of turns.entries()) {
     if (delay) vi.advanceTimersByTime(delay);
+    const position =
+      queuedBefore === undefined
+        ? history.length
+        : history.findIndex((m) => m.turn?.runId === `run-${queuedBefore}`);
+    expect(position).toBeGreaterThanOrEqual(0);
+    history.splice(position, 0, {
+      id: `ask-${turn}`,
+      role: "user",
+      content: ask,
+      speaker,
+    });
     const sent: Body[] = [];
     const runtime = new PiAgentRuntime({
       onContextDecision: ({ turnReuse }) => {
@@ -122,10 +144,11 @@ async function conversation(
         threadId: "thread",
         runId: `run-${turn}`,
         sourceMessageId: `ask-${turn}`,
+        promptSpeaker: speaker,
         // Notes that change every turn ride on the prompt, as the app's current time does.
         prompt: `${ask}\n\n<current_time>\nTurn ${turn}\n</current_time>`,
         instructions: instructions ?? "Save notes when asked.",
-        history: [...history, { id: `ask-${turn}`, role: "user", content: ask }],
+        history: [...history],
         tools: [
           ...(withBridge
             ? [
@@ -174,15 +197,20 @@ async function conversation(
     }
     expect(sent).toHaveLength(steps.length);
     bodies.push(sent);
-    history.push(
-      { id: `ask-${turn}`, role: "user", content: ask },
-      {
-        id: `reply-${turn}`,
+    if (update)
+      history.push({
+        id: `update-${turn}`,
         role: "assistant",
-        content: String(steps.at(-1)),
-        ...(transcript ? { transcript } : {}),
-      },
-    );
+        content: `Update ${turn}`,
+        turn: { kind: update, runId: `run-${turn}` },
+      });
+    history.push({
+      turn: { kind: "reply", runId: `run-${turn}` },
+      id: `reply-${turn}`,
+      role: "assistant",
+      content: String(steps.at(-1)),
+      ...(transcript ? { transcript } : {}),
+    });
   }
   return { bodies, history, diagnostics };
 }
@@ -231,6 +259,57 @@ describe("Pi turn transcript", () => {
           0,
         );
       expect(added).toBeLessThanOrEqual(20);
+    }
+  });
+
+  it.each([undefined, "Sam"])(
+    "sends identical queued and sequential requests with speaker %s",
+    async (speaker) => {
+      const turns = Array.from({ length: 16 }, (_, i) => ({
+        ask: `Save note ${i}`,
+        speaker,
+        steps: i % 3 === 1 ? ["Noted."] : [[{ id: `toolu_${i}`, file: "a" }], "Saved."],
+        update: (["progress", "approval", undefined] as const)[i % 3],
+      }));
+      const sequential = await conversation(turns, 9500);
+      // Four requests arrive together. Each model call sees the replies that
+      // finished before it started, but the next replay reads chat arrival order.
+      const queued = await conversation(
+        turns.map((t, i) => ({
+          ...t,
+          queuedBefore: i % 4 ? i - (i % 4) : undefined,
+        })),
+        9500,
+      );
+      for (const [i, calls] of queued.bodies.entries()) {
+        if (i > 0) expect(queued.diagnostics[i]?.reason).toMatch(/^(matched|retained)$/);
+        expect(calls, `provider requests for turn ${i}`).toEqual(sequential.bodies[i]);
+      }
+    },
+  );
+
+  it("does not move queued input across unrelated messages", async () => {
+    const { history } = await conversation([
+      { ask: "Save a.", steps: [[{ id: "toolu_a", file: "a" }], "Saved a."] },
+      { ask: "What changed?", queuedBefore: 0, steps: ["One note."] },
+    ]);
+    for (const role of ["system", "user", "assistant"] as const) {
+      const interrupted = [...history];
+      interrupted.splice(2, 0, {
+        id: "other",
+        role,
+        content: "Interruption.",
+        ...(role === "assistant" && { turn: { kind: "progress" as const, runId: "unrelated" } }),
+      });
+      const replay = toHistory(interrupted, "", undefined, new Set(["save_note"]));
+      expect(replay.map((m) => m.rakazoMessageId)).toEqual([
+        "ask-0",
+        "ask-1",
+        "other",
+        "reply-0",
+        "reply-1",
+      ]);
+      expect(JSON.stringify(replay)).not.toContain("toolu_a");
     }
   });
 
@@ -302,6 +381,7 @@ describe("Pi turn transcript", () => {
           : {
               reason: "digest",
               historyChanged: true,
+              latestTurnChanged: true,
               toolsChanged: false,
               systemChanged: false,
               routeChanged: false,
@@ -356,6 +436,7 @@ describe("Pi turn transcript", () => {
         reason: "digest",
         systemChanged: true,
         historyChanged: false,
+        latestTurnChanged: false,
         toolsChanged: false,
         routeChanged: false,
       });
@@ -462,6 +543,80 @@ describe("stored turn safety", () => {
     ];
     expect(historyToolResults(history)).toEqual(["Page text"]);
     expect(historyReplaysOutsideContent(history)).toBe(true);
+  });
+
+  it("preserves a plain prompt across progress without expanding interrupted tool results", () => {
+    const recorded = JSON.parse(turn("fetch_page", "Page text"));
+    const transcript = JSON.stringify({
+      ...recorded,
+      messages: [recorded.messages[0], recorded.messages.at(-1)],
+      prompt: { at: 0, id: "ask" },
+    });
+    const history: AgentRunRequest["history"] = [
+      { id: "ask", role: "user", content: "Plain request" },
+      { id: "progress", role: "assistant", content: "Working." },
+      { id: "note", role: "system", content: "Update." },
+      { id: "reply", role: "assistant", content: "Done.", transcript },
+    ];
+    const replay = (entries: AgentRunRequest["history"]) =>
+      toHistory(entries, "", undefined, new Set(["fetch_page"]));
+    expect(replay(history)).toMatchObject([
+      { role: "user", content: "Check it." },
+      { role: "assistant", content: [{ text: "Working." }] },
+      { role: "user", content: expect.stringContaining("Update.") },
+      { role: "assistant", content: [{ text: "Done." }] },
+    ]);
+    const interrupted = JSON.stringify({ ...recorded, prompt: { at: 0, id: "ask" } });
+    expect(
+      JSON.stringify(
+        replay([...history.slice(0, -1), { ...history[3]!, transcript: interrupted }]),
+      ),
+    ).not.toContain("Page text");
+    expect(Reflect.get(replay(history.slice(1)).at(-1)!, turnCacheMiss)).toBe("history-gap");
+  });
+
+  it("keeps unrelated progress outside a tool transcript and repeats no promoted narration", () => {
+    const recorded = JSON.parse(turn("fetch_page", "Page text"));
+    recorded.messages[1].content.unshift(
+      { type: "text", text: "Starting." },
+      { type: "text", text: "Working." },
+    );
+    const replay = (
+      runId: string,
+      kind: "approval" | "progress" = "progress",
+      content = "Starting.\n\nWorking.",
+    ) =>
+      toHistory(
+        [
+          { id: "ask", role: "user", content: "Check it." },
+          {
+            id: "progress",
+            role: "assistant",
+            content,
+            turn: { runId, kind },
+          },
+          {
+            id: "reply",
+            role: "assistant",
+            content: "Done.",
+            turn: { runId: "own", kind: "reply" },
+            transcript: JSON.stringify(recorded),
+          },
+        ],
+        "",
+        undefined,
+        new Set(["fetch_page"]),
+      );
+    const own = JSON.stringify(replay("own"));
+    expect(own).toContain("Page text");
+    expect(own.match(/Working\./g)).toHaveLength(1);
+    expect(JSON.stringify(replay("own", "approval")).match(/Working\./g)).toHaveLength(2);
+    expect(JSON.stringify(replay("own", "progress", "Starting.\n\nNew detail."))).toContain(
+      "New detail.",
+    );
+    const other = JSON.stringify(replay("other"));
+    expect(other).toContain("Working.");
+    expect(other).not.toContain("Page text");
   });
 
   it("replays a turn without the usage its own request recorded", () => {

@@ -560,19 +560,17 @@ export async function listDevSandboxes(deps: DevSandboxDeps, scope: DevSandboxSc
       orderBy: { createdAt: "desc" },
       include: { template: { select: { name: true } } },
     }),
-    deps.prisma.devSandboxTemplate.findMany({
-      where: {
-        spaceId: scope.spaceId,
-        ...(connection
-          ? {
-              kind: connection.kind,
-              ownConnection: connection.ownConnection,
-              connectionUserId: connection.connectionUserId,
-            }
-          : {}),
-      },
-      orderBy: { name: "asc" },
-    }),
+    connection
+      ? deps.prisma.devSandboxTemplate.findMany({
+          where: {
+            spaceId: scope.spaceId,
+            kind: connection.kind,
+            ownConnection: connection.ownConnection,
+            connectionUserId: connection.connectionUserId,
+          },
+          orderBy: { name: "asc" },
+        })
+      : [],
   ]);
 
   return {

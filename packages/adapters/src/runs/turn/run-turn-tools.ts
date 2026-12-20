@@ -55,9 +55,12 @@ function showToolStep(ctx: RunContext, event: RuntimeEvent<"tool">) {
   const early = reply.earlyCompletions?.get(event.executionId);
   reply.earlyCompletions?.delete(event.executionId);
   if (ownStep) {
-    reply.toolStepCalls.set(event.executionId, {
-      arguments: keptToolArguments(event.args, ctx.secrets),
-    });
+    reply.toolStepCalls.set(
+      event.executionId,
+      event.viaCodeMode
+        ? { viaCodeMode: true }
+        : { arguments: keptToolArguments(event.args, ctx.secrets) },
+    );
     if (early) keepToolStepResult(reply, early, ctx.secrets);
   }
   reply.toolCalls.push(

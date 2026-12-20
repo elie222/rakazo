@@ -978,6 +978,14 @@ msgstr "{schedule}, หยุดชั่วคราวจนกว่าจะ
 msgid "{seats, plural, one {# seat} other {# seats}}"
 msgstr "{seats, plural, other {# ที่นั่ง}}"
 
+#: packages/i18n/src/computer-preview.ts
+msgid "{selected} files selected"
+msgstr "เลือกแล้ว {selected} ไฟล์"
+
+#: packages/i18n/src/computer-preview.ts
+msgid "{selected} selected"
+msgstr "เลือกแล้ว {selected} รายการ"
+
 #: apps/mobile/app/(settings)/team-conversation.tsx
 msgid "{sender} rollup hours"
 msgstr "จำนวนชั่วโมงสรุปอัปเดตของ {sender}"
@@ -2891,6 +2899,22 @@ msgstr "กลับไปที่การประชุม"
 #: apps/web/src/pages/auth/Auth.tsx
 msgid "Back to sign in"
 msgstr "กลับไปเข้าสู่ระบบ"
+
+#: packages/i18n/src/computer-preview.ts
+msgid "Backup skipped. Check for large files in the workspace."
+msgstr "ข้ามการสำรองข้อมูล ตรวจสอบไฟล์ขนาดใหญ่ในเวิร์กสเปซ"
+
+#: packages/i18n/src/computer-preview.ts
+msgid "Backup skipped. Reduce the number of files in the workspace."
+msgstr "ข้ามการสำรองข้อมูล ลดจำนวนไฟล์ในเวิร์กสเปซ"
+
+#: packages/i18n/src/computer-preview.ts
+msgid "Backup skipped. Reduce the workspace to {maximum} files or fewer."
+msgstr "ข้ามการสำรองข้อมูล ลดไฟล์ในเวิร์กสเปซให้เหลือ {maximum} ไฟล์หรือน้อยกว่า"
+
+#: packages/i18n/src/computer-preview.ts
+msgid "Backup skipped. Reduce the workspace to {maximum} or less."
+msgstr "ข้ามการสำรองข้อมูล ลดขนาดเวิร์กสเปซให้เหลือ {maximum} หรือน้อยกว่า"
 
 #: apps/mobile/app/(settings)/organization/models.tsx
 #: apps/web/src/components/models/ProviderSettingsForm.tsx
@@ -5639,6 +5663,7 @@ msgstr "โหลดอาร์ติแฟกต์ไม่สำเร็จ
 
 #: apps/mobile/app/(settings)/billing.tsx
 #: apps/mobile/app/paywall.tsx
+#: apps/mobile/lib/billing/access-gate.tsx
 #: apps/web/src/pages/settings/BillingSettingsPanel.tsx
 msgid "Could not load billing"
 msgstr "โหลดข้อมูลการเรียกเก็บเงินไม่สำเร็จ"
@@ -10170,6 +10195,10 @@ msgstr "ตรวจสอบล่าสุด {checkedAt}: มีการเ�
 msgid "Last check {checkedAt}: no changes"
 msgstr "ตรวจสอบล่าสุด {checkedAt}: ไม่มีการเปลี่ยนแปลง"
 
+#: packages/i18n/src/computer-preview.ts
+msgid "Last saved {date}"
+msgstr "บันทึกล่าสุด {date}"
+
 #: packages/i18n/src/chat/working-label.ts
 msgid "Last step · Command"
 msgstr "ขั้นตอนล่าสุด · คำสั่ง"
@@ -10505,6 +10534,7 @@ msgstr "กำลังโหลดผู้ให้บริการเสี
 #: apps/mobile/app/sign-in.tsx
 #: apps/mobile/components/integrations/integration-plugins.tsx
 #: apps/mobile/components/thread/thread-list-controls.tsx
+#: apps/mobile/lib/billing/access-gate.tsx
 #: apps/web/src/components/bot-templates/bot-templates-dialog.tsx
 #: apps/web/src/components/bot-templates/share-bot-template-dialog.tsx
 #: apps/web/src/components/credential-providers/ProviderLogins.tsx
@@ -12890,6 +12920,10 @@ msgstr "ผลลัพธ์"
 #: apps/web/src/pages/shell/bots/bot-panel.tsx
 msgid "Own computer"
 msgstr "คอมพิวเตอร์ของตัวเอง"
+
+#: apps/mobile/app/(settings)/billing.tsx
+msgid "Own key or subscription"
+msgstr "key ของคุณเอง หรือการสมัครใช้งาน"
 
 #: apps/web/src/pages/shell/bots/avatar-studio-popover.tsx
 msgid "Own shape"
@@ -18242,6 +18276,7 @@ msgstr "เว็บไซต์ที่เชื่อถือ"
 #: apps/mobile/components/routines/routine-run-history.tsx
 #: apps/mobile/components/thread/failed-send-bubble.tsx
 #: apps/mobile/components/ui/app-error-boundary.tsx
+#: apps/mobile/lib/billing/access-gate.tsx
 #: apps/mobile/lib/pages/page-load-failure.tsx
 #: apps/mobile/lib/pages/page-routine-action.tsx
 #: apps/web/src/components/credential-providers/ProviderLogins.tsx
@@ -19746,7 +19781,6 @@ msgstr "เซสชันหมดอายุแล้ว"
 msgid "Your skills"
 msgstr "สกิลของคุณ"
 
-#: apps/mobile/app/(settings)/billing.tsx
 #: apps/mobile/app/paywall.tsx
 #: apps/web/src/components/billing/ModelCredits.tsx
 msgid "Your subscription or API key"

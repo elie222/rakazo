@@ -363,6 +363,7 @@ describe("BoatSandboxProvider dev sandboxes", () => {
     expect(created.size).toBe("small");
     expect(createSpy).toHaveBeenCalledWith(
       {
+        idempotencyKey: expect.any(String),
         createSandboxRequest: expect.objectContaining({
           type: "small",
           noEnv: true,
@@ -561,6 +562,11 @@ describe("dev sandbox service, templates, billing and cleanup", () => {
     const listed = await listDevSandboxes(deps, botA);
     expect(listed.sandboxes).toHaveLength(1);
     expect(listed.templates[0]).toMatchObject({ name: "repo-dev", defaultSize: "standard" });
+
+    vi.spyOn(sandbox, "resolveDevSandboxConnection").mockResolvedValue(null);
+    const disconnected = await listDevSandboxes(deps, botA);
+    expect(disconnected.sandboxes).toHaveLength(1);
+    expect(disconnected.templates).toEqual([]);
   });
 
   it("enforces Space capacity cap, plan size limits, and small-size billing", async () => {

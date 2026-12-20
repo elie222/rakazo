@@ -132,8 +132,8 @@ function nativeMarkdownStyle(
     table: {
       ...block,
       fontSize: typeScale.secondary.fontSize,
-      cellPaddingHorizontal: 12,
-      cellPaddingVertical: 10,
+      cellPaddingHorizontal: 6,
+      cellPaddingVertical: 8,
       color: palette.foreground,
       headerTextColor: palette.foreground,
       headerBackgroundColor: "transparent",

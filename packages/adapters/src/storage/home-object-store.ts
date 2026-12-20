@@ -24,12 +24,14 @@ import {
 } from "./home-archive.js";
 import type { HomeCacheOptions, HomeCacheState } from "./home-cache-lock.js";
 import { canDetachHome, sameComputer, withHomeEvictionLock } from "./home-cache-lock.js";
+import { blockOwners, blockRevision, incrementalHomes } from "./home-incremental.js";
 import {
   downloadHome,
   HOMES_PREFIX,
   objectKey,
   reuseCheckpoint,
-  sealedHome,
+  teamEntries,
+  uploadHome,
 } from "./home-object.js";
 import { sweepHomeObjects } from "./home-object-sweep.js";
 import type { AgentHomeRecords, MountedHomeCheckpoint, StoredHome } from "./home-records.js";
@@ -43,24 +45,8 @@ import {
 } from "./home-versions.js";
 import { stagingPeers } from "./workspace-staging.js";
 
-// Bot and profile deletion run back to back. Bound the index to one immutable
-// archive and fall back to scanning if a team has too many entries.
-function teamEntries(key: string) {
-  const entries = new Set<string>();
-  const isTeamEntry = (name: string) => /^(bots|\.browser-profiles)\/[^/]+$/.test(name);
-  return {
-    key,
-    record(name: string) {
-      if (entries.size < 4096 && isTeamEntry(name)) entries.add(name);
-    },
-    contains(targets: string[]) {
-      if (entries.size >= 4096 || !targets.every(isTeamEntry)) return undefined;
-      return targets.some((name) => entries.has(name));
-    },
-  };
-}
-
 type FileEdit = { filePath: string; content: string };
+type ExportCounts = { bytes: number; files: number };
 
 /** A remote computer's cached copy nothing has read for this long is removed. */
 export const IDLE_CACHE_MS = 60 * 60_000;
@@ -83,21 +69,18 @@ export { HomeSaveConflictError } from "./home-versions.js";
 /**
  * Homes whose source of truth is object storage, with `DATA_DIR/homes` as a local cache.
  *
- * Each save packs the home into one archive, seals it with the home's data key (64 KiB
- * AES-256-GCM segments bound to the storage id and revision), and uploads it as
+ * Each save seals an archive or an index of independently sealed parts with the home key at
  * `homes/<storage id>/<revision>`. The database then moves the home to that revision. A few earlier
  * revisions, spread over recent days (`keptHomeRevisions`), stay restorable; the rest are deleted.
  * Reads first bring the cache up to the stored revision, so a cache that was removed, or that
  * another host replaced, is downloaded again.
- *
- * Docker computers keep mounting the cached directory (this extends `LocalAgentHomeStore`);
- * their checkpoints upload it. Remote computers' saves upload straight from their staged files,
- * and their cached copy, used only to restore and read them, is removed after an hour unread.
+ * Mounted homes upload their cached directory. Remote computers upload from staging instead.
  * Sandboxes never see storage credentials or object URLs: files still reach them only through
  * checkout and workspace import.
  */
 export class ObjectAgentHomeStore extends LocalAgentHomeStore {
-  /** Exports in progress per home, which eviction waits out. */
+  readonly incremental: (homeKey: string) => boolean;
+  private readonly recentExports = new Map<string, ExportCounts & { revision: string }>();
   private lastTeamEntries?: ReturnType<typeof teamEntries>;
   private readonly readers = new Map<string, number>();
   // A corrected edit gets a new revision immediately. Retry unchanged bytes daily
@@ -112,8 +95,10 @@ export class ObjectAgentHomeStore extends LocalAgentHomeStore {
     private readonly limits: HomeArchiveLimits = DEFAULT_HOME_ARCHIVE_LIMITS,
     saveLimits?: WorkspaceExportLimits,
     private readonly compress = false,
+    incremental?: string,
   ) {
     super(root, saveLimits);
+    this.incremental = incrementalHomes(compress ? incremental : undefined);
   }
 
   override describe() {
@@ -129,11 +114,11 @@ export class ObjectAgentHomeStore extends LocalAgentHomeStore {
     return this.reading(botId, () => super.checkout(botId, dest, context));
   }
 
-  override async *exportRoot(botId: string, signal: AbortSignal) {
+  override async *exportRoot(botId: string, signal: AbortSignal, cachedOnly = false) {
     signal.throwIfAborted();
     const done = this.startReading(botId);
     try {
-      await this.hydrate(botId, { signal });
+      if (!cachedOnly) await this.hydrate(botId, { signal });
       yield* super.exportRoot(botId, signal);
     } finally {
       done();
@@ -298,11 +283,26 @@ export class ObjectAgentHomeStore extends LocalAgentHomeStore {
    * Saves a remote computer's exported files from `src` without copying them into the cache.
    * A cached copy this makes stale is downloaded again when next read, and removed once idle.
    */
-  override async commit(botId: string, src: string, context: AdapterContext): Promise<string> {
-    return this.withBotWrite(
-      botId,
-      async () => (await this.upload(botId, { source: src, signal: context.signal })).revision,
-    );
+  override async commit(
+    botId: string,
+    src: string,
+    context: AdapterContext,
+    counts?: ExportCounts,
+  ): Promise<string> {
+    return this.withBotWrite(botId, async () => {
+      const { revision } = await this.upload(botId, {
+        source: src,
+        signal: context.signal,
+        counts,
+      });
+      if (this.compress && counts) {
+        this.recentExports.delete(botId);
+        if (this.recentExports.size >= 1024)
+          this.recentExports.delete(this.recentExports.keys().next().value!);
+        this.recentExports.set(botId, { ...counts, revision });
+      }
+      return revision;
+    });
   }
 
   /**
@@ -673,14 +673,19 @@ export class ObjectAgentHomeStore extends LocalAgentHomeStore {
       conflict?: boolean;
       signal?: AbortSignal;
       verify?: boolean;
+      full?: boolean;
       source?: string;
+      counts?: ExportCounts;
       checkpoint?: MountedHomeCheckpoint;
     } = {},
   ): Promise<{ revision: string }> {
     const stored = options.recovery ?? (await this.records.create(botId));
     if (!stored) throw new Error("Agent home has no computer");
     const base = options.base === undefined ? stored.revision : options.base;
-    const revision = newRevision();
+    const revision =
+      this.incremental(botId) && options.source && !options.full
+        ? blockRevision(base)
+        : newRevision();
     const restoreId = stored.restoreId;
     if (options.restoreId !== undefined && options.restoreId !== restoreId)
       throw new HomeSaveConflictError();
@@ -740,10 +745,18 @@ export class ObjectAgentHomeStore extends LocalAgentHomeStore {
     const signal = options.checkpoint?.lease.signal ?? options.signal;
     const discard = () => this.storage.delete([key]).catch(() => undefined);
     signal?.throwIfAborted();
+    // Counts can rule out reuse. Only an authenticated byte comparison can confirm it.
+    const hint = this.recentExports.get(botId);
+    const changed =
+      hint &&
+      hint.revision === base &&
+      options.counts &&
+      (hint.bytes !== options.counts.bytes || hint.files !== options.counts.files);
     if (
       this.compress &&
       options.source &&
       base &&
+      !changed &&
       (await reuseCheckpoint(
         this.records,
         botId,
@@ -756,36 +769,43 @@ export class ObjectAgentHomeStore extends LocalAgentHomeStore {
       await bestEffort("home version pruning", this.pruneVersions(botId, stored.storageId));
       return { revision: base };
     }
-    const { archive, object } = sealedHome(
+    const started = performance.now();
+    const { archive, bytes, reused } = await uploadHome(
+      this.storage,
       stored,
       revision,
       hashHomeArchive(packHome(home, this.limits, this.saveLimits, index.record), digest, signal),
       this.compress,
+      signal,
     );
-    const started = performance.now();
-    await this.storage.put(key, object.stream);
     const uploaded = performance.now();
     if (signal?.aborted) {
       await discard();
       signal.throwIfAborted();
     }
     const expected = digest.digest("hex");
-    if (options.verify || this.compress) {
+    const verify = options.verify || this.compress;
+    if (verify) {
       try {
         if ((await this.archiveDigest(stored, revision, signal)) !== expected)
           throw new Error("Stored home does not match what was uploaded");
       } catch (error) {
         await discard();
+        // A damaged baseline must not prevent a fresh, independent save of the staged export.
+        if (reused && options.source && !signal?.aborted)
+          return this.upload(botId, { ...options, base, restoreId, full: true });
         throw error;
       }
     }
     getLogger().info("home.storage.uploaded", {
+      ...(changed && { comparisonSkipped: true }),
+      "home.incremental": Boolean(blockOwners(revision)),
       "home.compression": this.compress ? "zstd" : "none",
       "home.archive.bytes": archive.bytes(),
-      "home.object.bytes": object.bytes(),
+      "home.object.bytes": bytes,
+      "home.reused.bytes": reused,
       "home.upload.ms": Math.round(uploaded - started),
-      "home.verify.ms":
-        options.verify || this.compress ? Math.round(performance.now() - uploaded) : undefined,
+      "home.verify.ms": verify ? Math.round(performance.now() - uploaded) : undefined,
     });
     // Only a confirmed refusal discards the upload. An error may hide a committed update, so
     // that object is left for the sweep, which keeps whatever revision the home points at.
@@ -809,6 +829,7 @@ export class ObjectAgentHomeStore extends LocalAgentHomeStore {
                 options.edit ? proposal : super.writeRevision(botId, proposal, !!options.recovery),
               checkpoint: options.checkpoint,
             },
+        verify ? { ...index.inventory, verifiedAt: new Date().toISOString() } : undefined,
       )
       .catch(async (error: unknown) => {
         if (error instanceof LeaseLostError) {
@@ -871,7 +892,6 @@ export class ObjectAgentHomeStore extends LocalAgentHomeStore {
     return { revision: published };
   }
 
-  /** The sweep removes any object whose deletion fails here, since no version row keeps it. */
   private async pruneVersions(botId: string, storageId: string) {
     const dropped = await this.records.prune(botId, storageId, new Date());
     if (dropped.length)

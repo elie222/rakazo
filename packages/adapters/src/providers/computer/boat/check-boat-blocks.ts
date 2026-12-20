@@ -1,0 +1,54 @@
+import assert from "node:assert/strict";
+import { createHash, randomBytes } from "node:crypto";
+import { createReadStream } from "node:fs";
+import { mkdir, writeFile } from "node:fs/promises";
+import path from "node:path";
+import type { ObjectStorage } from "@rakazo/adapter-kit";
+import { hashHomeArchive, packHome, unpackHome } from "../../../storage/home-archive.js";
+import { blockRevision } from "../../../storage/home-incremental.js";
+import { downloadHome, uploadHome } from "../../../storage/home-object.js";
+import type { StoredHome } from "../../../storage/home-records.js";
+
+// Exercise the same encrypted object format in a disposable local directory.
+export async function checkBoatBlocks(root: string, saved: string, edit: () => Promise<void>) {
+  const stored: StoredHome = {
+    storageId: "fixture",
+    revision: null,
+    restoreId: null,
+    key: { id: "fixture", spaceId: "fixture", version: 1, key: randomBytes(32) },
+  };
+  const file = (id: string) => path.join(root, createHash("sha256").update(id).digest("hex"));
+  const storage: Pick<ObjectStorage, "put" | "get"> = {
+    put: (id, body) => writeFile(file(id), body, { flag: "wx" }),
+    get: (id) => createReadStream(file(id)),
+  };
+  const save = async (label: string) => {
+    const revision = blockRevision(stored.revision);
+    const hash = createHash("sha256");
+    const { bytes } = await uploadHome(
+      storage,
+      stored,
+      revision,
+      hashHomeArchive(packHome(saved), hash),
+      true,
+    );
+    stored.revision = revision;
+    return { label, revision, written: bytes, digest: hash.digest("hex") };
+  };
+  const before = await save("before");
+  await edit();
+  const after = await save("after");
+  assert.ok(after.written < 1024 * 1024, "unchanged payload was uploaded again");
+  assert.notEqual(before.digest, after.digest);
+  for (const { label, revision, written, digest } of [after, before]) {
+    const dest = path.join(root, label);
+    await mkdir(dest);
+    await unpackHome(downloadHome(storage, stored, revision), dest);
+    const hash = createHash("sha256");
+    for await (const block of packHome(dest)) hash.update(block);
+    assert.equal(hash.digest("hex"), digest);
+    process.stdout.write(
+      `${label} edit: ${written} encrypted bytes written, full restore verified\n`,
+    );
+  }
+}

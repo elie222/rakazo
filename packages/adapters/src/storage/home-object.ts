@@ -6,11 +6,36 @@ import { bestEffort, getLogger } from "@rakazo/logging";
 import { newRevision } from "./home.js";
 import { ByteReader, DEFAULT_HOME_ARCHIVE_LIMITS, packHome } from "./home-archive.js";
 import { compressHome, decodeHome } from "./home-blocks.js";
+import { blockOwners, readBlocks, writeBlocks } from "./home-incremental.js";
 import type { AgentHomeRecords, StoredHome } from "./home-records.js";
 import { createHomeKey } from "./home-records.js";
 import { HomeSaveConflictError, homeVersionDay } from "./home-versions.js";
 
 export const HOMES_PREFIX = "homes/";
+
+// Bot and profile deletion run back to back. Bound the index to one immutable
+// archive and fall back to scanning if a team has too many entries.
+export function teamEntries(key: string) {
+  const inventory = { bytes: 0, files: 0, largestFileBytes: 0 };
+  const entries = new Set<string>();
+  const isTeamEntry = (name: string) => /^(bots|\.browser-profiles)\/[^/]+$/.test(name);
+  return {
+    key,
+    inventory,
+    record(name: string, size?: number) {
+      if (size !== undefined) {
+        inventory.files++;
+        inventory.bytes += size;
+        inventory.largestFileBytes = Math.max(inventory.largestFileBytes, size);
+      }
+      if (entries.size < 4096 && isTeamEntry(name)) entries.add(name);
+    },
+    contains(targets: string[]) {
+      if (entries.size >= 4096 || !targets.every(isTeamEntry)) return undefined;
+      return targets.some((name) => entries.has(name));
+    },
+  };
+}
 
 export function objectKey(storageId: string, revision: string) {
   return `${HOMES_PREFIX}${storageId}/${revision}`;
@@ -52,26 +77,56 @@ function measured(source: AsyncIterable<Buffer>) {
   return { stream: stream(), bytes: () => bytes };
 }
 
-export function sealedHome(
+/** Decrypted archive bytes of one revision; any tampering fails authentication. */
+export function downloadHome(
+  storage: Pick<ObjectStorage, "get" | "put">,
+  stored: StoredHome,
+  revision: string,
+  signal?: AbortSignal,
+) {
+  return readBlocks(
+    storage,
+    stored,
+    revision,
+    downloadObject(storage, stored, revision, signal),
+    signal,
+  );
+}
+
+export async function uploadHome(
+  storage: Pick<ObjectStorage, "get" | "put">,
   stored: StoredHome,
   revision: string,
   source: AsyncIterable<Buffer>,
   compress: boolean,
+  signal?: AbortSignal,
 ) {
   const archive = measured(source);
+  const previous = stored.revision;
+  const blocks = blockOwners(revision)
+    ? await writeBlocks(
+        storage,
+        stored,
+        revision,
+        archive.stream,
+        previous ? downloadObject(storage, stored, previous, signal) : undefined,
+        signal,
+      )
+    : undefined;
+  const body = blocks?.source ?? archive.stream;
   const object = measured(
     sealArtifact(
       stored.key,
       sealedId(stored.storageId, revision),
-      compress ? compressHome(archive.stream) : archive.stream,
+      compress ? compressHome(body) : body,
     ),
   );
-  return { archive, object };
+  await storage.put(objectKey(stored.storageId, revision), object.stream, signal);
+  return { archive, bytes: object.bytes() + (blocks?.bytes ?? 0), reused: blocks?.reused };
 }
 
-/** Decrypted archive bytes of one revision; any tampering fails authentication. */
-export function downloadHome(
-  storage: ObjectStorage,
+function downloadObject(
+  storage: Pick<ObjectStorage, "get" | "put">,
   stored: StoredHome,
   revision: string,
   signal?: AbortSignal,

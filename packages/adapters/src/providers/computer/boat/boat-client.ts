@@ -1,6 +1,7 @@
+import { randomUUID } from "node:crypto";
 import type { BoatApi } from "@boatdev/sdk";
-import { SandboxRateLimitError } from "@rakazo/adapter-kit";
-import { abortableDelay, deadlineSignal, withAbort } from "@rakazo/core";
+import { SandboxRateLimitError, SandboxUnresponsiveError } from "@rakazo/adapter-kit";
+import { abortableDelay, deadlineSignal, retry, withAbort } from "@rakazo/core";
 import { getLogger } from "@rakazo/logging";
 import { sandboxNotFoundError } from "../../../computers/sandbox/sandbox-errors.js";
 import { createPublicOnlyFetch } from "../../../web/web-ssrf.js";
@@ -177,13 +178,34 @@ function boatClient(
         throw error;
       }
     };
+  const sendCreate = boatCall(api.create.bind(api));
+  const create: BoatSandboxSdk["create"] = async (request = {}, init) => {
+    // The SDK can decode a successful response without a sandbox. Boat may already
+    // have allocated it, so replay only this request with the original key.
+    const keyed = { ...request, idempotencyKey: request.idempotencyKey ?? randomUUID() };
+    const incomplete = new SandboxUnresponsiveError("Boat returned no sandbox ID on create");
+    return retry(
+      async () => {
+        const result = await sendCreate(keyed, init);
+        const id = result?.sandbox?.id;
+        if (typeof id !== "string" || !id.trim()) throw incomplete;
+        return result;
+      },
+      {
+        attempts: 2,
+        signal: callerSignal(init),
+        retryable: (error) => error === incomplete,
+        onRetry: () => getLogger().warn("sandbox.create_incomplete", { provider: "boat" }),
+      },
+    );
+  };
   // Reads, URL grants, TTL updates, and whole-file writes are safe to send twice.
   return {
     artifactRaw: sandboxCall(api.artifactRaw.bind(api), true),
     attachCommandRaw: sandboxCall(api.attachCommandRaw.bind(api), true),
     command: sandboxCall(api.command.bind(api)),
     commandStatus: sandboxCall(api.commandStatus.bind(api), true),
-    create: startCall("create", boatCall(api.create.bind(api))),
+    create: startCall("create", create),
     createDownloadUrl: sandboxCall(api.createDownloadUrl.bind(api), true),
     createUploadUrl: sandboxCall(api.createUploadUrl.bind(api), true),
     deleteSavedSnapshot: boatCall(api.deleteSavedSnapshot.bind(api)),
