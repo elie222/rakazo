@@ -746,6 +746,19 @@ Allow at least 20 GiB of local scratch space. The 6 GiB limit applies only to th
 pnpm exec tsx packages/adapters/src/providers/computer/boat/check-boat-restore.ts
 ```
 
+### Check development sandbox templates
+
+With a disposable account's `BOAT_API_KEY`, this paid check creates two small
+guests in sequence. It saves a local Python dependency, deletes the source guest,
+then checks that a fresh guest can import the dependency with its own bot identity.
+It deletes the guests and confirms removal of the named template. The timings include
+startup and the first command. A tiny test dependency does not predict the cost of
+setting up a real project.
+
+```sh
+pnpm exec tsx packages/adapters/src/providers/computer/boat/check-boat-template.ts
+```
+
 ### Boat computer snapshot
 
 Boat computers start from a named snapshot, `rakazo-computer-<hash>`, that already has the
