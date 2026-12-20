@@ -10,7 +10,7 @@ import type {
 } from "@rakazo/adapter-kit";
 import { WorkspaceTooLargeError } from "@rakazo/adapter-kit";
 import { retry, settleWithTimeout } from "@rakazo/core";
-import { ContentDecryptionError, LeaseLostError, openArtifact } from "@rakazo/db";
+import { LeaseLostError } from "@rakazo/db";
 import { bestEffort, getLogger } from "@rakazo/logging";
 import { sandboxKindCapabilities } from "../computers/sandbox/sandbox-kind-capabilities.js";
 import { LocalAgentHomeStore, newRevision } from "./home.js";
@@ -22,10 +22,15 @@ import {
   packHome,
   unpackHome,
 } from "./home-archive.js";
-import { decodeHome } from "./home-blocks.js";
 import type { HomeCacheOptions, HomeCacheState } from "./home-cache-lock.js";
 import { canDetachHome, sameComputer, withHomeEvictionLock } from "./home-cache-lock.js";
-import { HOMES_PREFIX, objectKey, sealedHome, sealedId } from "./home-object.js";
+import {
+  downloadHome,
+  HOMES_PREFIX,
+  objectKey,
+  reuseCheckpoint,
+  sealedHome,
+} from "./home-object.js";
 import type { AgentHomeRecords, MountedHomeCheckpoint, StoredHome } from "./home-records.js";
 import { RemoteDiskAgentHomeStore } from "./home-remote-disk.js";
 import type { HomeVersion } from "./home-versions.js";
@@ -35,6 +40,7 @@ import {
   HomeVersionNotFoundError,
   proposalSuperseded,
 } from "./home-versions.js";
+import { stagingPeers } from "./workspace-staging.js";
 
 // Bot and profile deletion run back to back. Bound the index to one immutable
 // archive and fall back to scanning if a team has too many entries.
@@ -233,7 +239,7 @@ export class ObjectAgentHomeStore extends LocalAgentHomeStore {
         const index = teamEntries(key);
         const wanted = new Set(targets);
         present = false;
-        await checkHomeArchive(this.download(home, stored), this.limits, (entry) => {
+        await checkHomeArchive(downloadHome(this.storage, home, stored), this.limits, (entry) => {
           index.record(entry);
           if (wanted.has(entry)) present = true;
         });
@@ -293,10 +299,10 @@ export class ObjectAgentHomeStore extends LocalAgentHomeStore {
    * Saves a remote computer's exported files from `src` without copying them into the cache.
    * A cached copy this makes stale is downloaded again when next read, and removed once idle.
    */
-  override async commit(botId: string, src: string, _context: AdapterContext): Promise<string> {
+  override async commit(botId: string, src: string, context: AdapterContext): Promise<string> {
     return this.withBotWrite(
       botId,
-      async () => (await this.upload(botId, { source: src })).revision,
+      async () => (await this.upload(botId, { source: src, signal: context.signal })).revision,
     );
   }
 
@@ -502,12 +508,18 @@ export class ObjectAgentHomeStore extends LocalAgentHomeStore {
           await this.replaceHome(
             botId,
             async (staging) => {
-              await unpackHome(
-                this.download(stored, revision, signal),
-                staging,
-                this.limits,
-                signal,
-              );
+              const claim = await this.createStaging();
+              try {
+                await unpackHome(
+                  downloadHome(this.storage, stored, revision, signal),
+                  staging,
+                  this.limits,
+                  signal,
+                  stagingPeers(claim.path),
+                );
+              } finally {
+                await claim.remove();
+              }
               signal?.throwIfAborted();
             },
             (install) =>
@@ -729,6 +741,22 @@ export class ObjectAgentHomeStore extends LocalAgentHomeStore {
     const signal = options.checkpoint?.lease.signal ?? options.signal;
     const discard = () => this.storage.delete([key]).catch(() => undefined);
     signal?.throwIfAborted();
+    if (
+      this.compress &&
+      options.source &&
+      base &&
+      (await reuseCheckpoint(
+        this.records,
+        botId,
+        stored,
+        packHome(home, this.limits, this.saveLimits),
+        downloadHome(this.storage, stored, base, signal),
+        signal,
+      ))
+    ) {
+      await bestEffort("home version pruning", this.pruneVersions(botId, stored.storageId));
+      return { revision: base };
+    }
     const { archive, object } = sealedHome(
       stored,
       revision,
@@ -883,26 +911,6 @@ export class ObjectAgentHomeStore extends LocalAgentHomeStore {
     return present;
   }
 
-  /** Decrypted archive bytes of one revision; any tampering fails authentication. */
-  private download(
-    stored: StoredHome,
-    revision: string,
-    signal?: AbortSignal,
-  ): AsyncIterable<Uint8Array> {
-    return decodeHome(
-      openArtifact(
-        async (keyId) => {
-          if (keyId !== stored.key.id)
-            throw new ContentDecryptionError("Stored home belongs to another home");
-          return stored.key;
-        },
-        sealedId(stored.storageId, revision),
-        this.storage.get(objectKey(stored.storageId, revision), signal),
-      ),
-      signal,
-    );
-  }
-
   /**
    * Deletes objects whose home no longer exists (its computer, bot, space or account was
    * deleted, which also deleted its key), and revisions neither current nor kept as a version
@@ -964,7 +972,7 @@ export class ObjectAgentHomeStore extends LocalAgentHomeStore {
   private async archiveDigest(stored: StoredHome, revision: string, signal?: AbortSignal) {
     const digest = createHash("sha256");
     await checkHomeArchive(
-      hashHomeArchive(this.download(stored, revision, signal), digest, signal),
+      hashHomeArchive(downloadHome(this.storage, stored, revision, signal), digest, signal),
       this.limits,
     );
     return digest.digest("hex");

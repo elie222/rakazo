@@ -478,10 +478,6 @@ msgstr "{count, plural, other {บอท # ตัวมีโมเดลขอ�
 msgid "{count, plural, one {# message with {peer}} other {# messages with {peer}}}"
 msgstr "{count, plural, other {# ข้อความกับ {peer}}}"
 
-#: apps/web/src/components/messages/markdown-copy.tsx
-msgid "{count, plural, one {# row} other {# rows}}"
-msgstr "{count, plural, other {# แถว}}"
-
 #: apps/mobile/components/thread/selection-bar.tsx
 msgid "{count, plural, one {# selected} other {# selected}}"
 msgstr "{count, plural, one {เลือกแล้ว # รายการ} other {เลือกแล้ว # รายการ}}"
@@ -590,10 +586,6 @@ msgstr "{from} ส่งข้อความถึง {to}"
 #: packages/i18n/src/cron.ts
 msgid "{from} to {to}"
 msgstr "{from} ถึง {to}"
-
-#: apps/web/src/components/messages/markdown-copy.tsx
-msgid "{from}–{to} of {total} rows"
-msgstr "{from}–{to} จาก {total} แถว"
 
 #: apps/web/src/components/messages/markdown-copy.tsx
 msgid "{header}, column {index}"
@@ -2771,6 +2763,7 @@ msgstr "เครดิตที่ใช้ได้"
 
 #: apps/mobile/components/settings/space-availability.tsx
 #: apps/web/src/components/integrations/space-availability.tsx
+#: apps/web/src/pages/integrations/McpServersOverlay.tsx
 msgid "Available in"
 msgstr "ใช้ได้ใน"
 
@@ -4221,6 +4214,10 @@ msgstr "ปิดแผง"
 #: apps/web/src/components/messages/ArtifactFileCard.tsx
 msgid "Close preview"
 msgstr "ปิดตัวอย่าง"
+
+#: apps/web/src/pages/shell/side-chat/side-chat-panel.tsx
+msgid "Close side chat"
+msgstr "ปิดแชทข้าง"
 
 #: apps/web/src/components/integrations/skills-dialog.tsx
 msgid "Close skills"
@@ -6794,6 +6791,10 @@ msgstr "โหลดกล่องจดหมายไม่ได้"
 msgid "Couldn't load messaging settings"
 msgstr "โหลดการตั้งค่าข้อความไม่สำเร็จ"
 
+#: apps/web/src/pages/shell/side-chat/side-chat-panel.tsx
+msgid "Couldn’t load older messages."
+msgstr "โหลดข้อความเก่ากว่านี้ไม่ได้"
+
 #: apps/web/src/components/pages/PagesList.tsx
 msgid "Couldn't load pages."
 msgstr "โหลดหน้าไม่สำเร็จ"
@@ -6809,6 +6810,10 @@ msgstr "โหลดบอทที่แชร์ไม่สำเร็จ"
 #: apps/web/src/pages/plugins/PluginSubmissionsPanel.tsx
 msgid "Couldn't load submissions"
 msgstr "โหลดคำขอไม่สำเร็จ"
+
+#: apps/web/src/pages/shell/side-chat/side-chat-panel.tsx
+msgid "Couldn’t load the side chat."
+msgstr "โหลดแชทข้างไม่ได้"
 
 #: apps/web/src/pages/SharedPage.tsx
 msgid "Couldn't load this page. Try again."
@@ -6862,6 +6867,11 @@ msgstr "เริ่มการควบคุมแบบสดไม่สำ
 #: apps/mobile/app/computer.tsx
 msgid "Couldn't start the computer"
 msgstr "เปิดคอมพิวเตอร์ไม่สำเร็จ"
+
+#: apps/mobile/components/thread/side-chats.tsx
+#: apps/web/src/pages/shell/side-chat/use-side-chats.tsx
+msgid "Couldn’t start the side chat."
+msgstr "เริ่มแชทข้างไม่ได้"
 
 #: apps/mobile/components/cards/OutgoingDraftCard.tsx
 #: apps/web/src/components/messages/OutgoingDraftCard.tsx
@@ -7994,6 +8004,10 @@ msgstr "ดาวน์โหลด CSV"
 #: apps/web/src/components/pages/PageView.tsx
 msgid "Download PDF"
 msgstr "ดาวน์โหลด PDF"
+
+#: apps/web/src/pages/shell/sidebar/sidebar-footer.tsx
+msgid "Downloading update… {percent}%"
+msgstr "กำลังดาวน์โหลดอัปเดต… {percent}%"
 
 #: apps/web/src/components/DesktopUpdates.tsx
 msgid "Downloading…"
@@ -11640,10 +11654,6 @@ msgstr "เดือนถัดไป"
 msgid "Next or previous bot"
 msgstr "บอทถัดไปหรือก่อนหน้า"
 
-#: apps/web/src/components/messages/markdown-copy.tsx
-msgid "Next page"
-msgstr "หน้าถัดไป"
-
 #: apps/web/src/pages/shell/chat/products-block.tsx
 msgid "Next products"
 msgstr "สินค้าถัดไป"
@@ -12602,6 +12612,11 @@ msgstr "เปิดการบันทึกหน้าจอ"
 msgid "Open settings"
 msgstr "เปิดการตั้งค่า"
 
+#: apps/mobile/lib/thread/send/thread-send.ts
+#: apps/web/src/pages/shell/composer/chat-composer-area.tsx
+msgid "Open Side chat first to attach files or reply."
+msgstr "เปิดแชทข้างก่อนจึงจะแนบไฟล์หรือตอบกลับได้"
+
 #: apps/web/src/pages/shell/sidebar/PointAskOffer.tsx
 msgid "Open System Settings"
 msgstr "เปิดการตั้งค่าระบบ"
@@ -12614,6 +12629,11 @@ msgstr "งานที่ยังเปิดอยู่"
 #: packages/i18n/src/products/cart-checkout.ts
 msgid "Open the chat composer before checking out."
 msgstr "เปิดช่องเขียนข้อความแชตก่อนชำระเงิน"
+
+#: apps/mobile/lib/thread/send/thread-send.ts
+#: apps/web/src/pages/shell/composer/use-composer-actions.ts
+msgid "Open the main chat to send to a group or run a routine."
+msgstr "เปิดแชทหลักเพื่อส่งไปยังกลุ่มหรือรันรูทีน"
 
 #: apps/web/src/pages/auth/Auth.tsx
 msgid "Open the setup link from your server."
@@ -12859,10 +12879,6 @@ msgstr "เพจ · ลบแล้ว"
 #: apps/web/src/components/pages/PageCard.tsx
 msgid "Page · Updated below"
 msgstr "เพจ · อัปเดตด้านล่างแล้ว"
-
-#: apps/web/src/components/messages/markdown-copy.tsx
-msgid "Page {page} of {count}"
-msgstr "หน้า {page} จาก {count}"
 
 #: apps/web/src/components/pages/PublicPageShell.tsx
 msgid "Page actions"
@@ -13450,10 +13466,6 @@ msgstr "รายการที่ตรงกันก่อนหน้า"
 #: apps/web/src/components/views/calendar-view.tsx
 msgid "Previous month"
 msgstr "เดือนก่อนหน้า"
-
-#: apps/web/src/components/messages/markdown-copy.tsx
-msgid "Previous page"
-msgstr "หน้าก่อนหน้า"
 
 #: apps/web/src/pages/shell/chat/products-block.tsx
 msgid "Previous products"
@@ -14594,7 +14606,12 @@ msgstr "รีสตาร์ทเพื่ออัปเดต"
 msgid "Restarting interrupts work and loses unsaved changes. If the computer is gone, only the last saved workspace can be restored."
 msgstr "การรีสตาร์ทจะขัดจังหวะงานและทำให้การเปลี่ยนแปลงที่ยังไม่ได้บันทึกสูญหาย หากคอมพิวเตอร์หายไป จะกู้คืนได้เฉพาะพื้นที่ทำงานที่บันทึกไว้ล่าสุดเท่านั้น"
 
+#: apps/web/src/pages/shell/sidebar/sidebar-footer.tsx
+msgid "Restarting to update…"
+msgstr "กำลังรีสตาร์ทเพื่ออัปเดต…"
+
 #: apps/web/src/components/computers/ComputerRestartButton.tsx
+#: apps/web/src/components/DesktopUpdates.tsx
 msgid "Restarting…"
 msgstr "กำลังรีสตาร์ท…"
 
@@ -14857,10 +14874,6 @@ msgstr "รูทีน"
 #: apps/web/src/pages/auth/Paywall.tsx
 msgid "Routines that run while you're away"
 msgstr "รูทีนที่รันตอนคุณไม่อยู่"
-
-#: apps/web/src/components/messages/markdown-copy.tsx
-msgid "Row"
-msgstr "แถว"
 
 #. js-lingui-explicit-id
 #: packages/i18n/src/vault.ts
@@ -15539,6 +15552,11 @@ msgstr "ส่ง <0>{code}</0> จาก {app} ภายใน 10 นาที"
 msgid "Send <0>{code}</0> to <1>{address}</1> from {app} within 10 minutes."
 msgstr "ส่ง <0>{code}</0> ไปที่ <1>{address}</1> จาก {app} ภายใน 10 นาที"
 
+#: apps/mobile/lib/thread/send/thread-send.ts
+#: apps/web/src/pages/shell/composer/chat-composer-area.tsx
+msgid "Send a message before starting a side chat."
+msgstr "ส่งข้อความก่อนจึงจะเริ่มแชทข้างได้"
+
 #: apps/web/src/pages/auth/Redeem.tsx
 msgid "Send a new code"
 msgstr "ส่งรหัสใหม่"
@@ -16119,6 +16137,16 @@ msgstr "กำลังแสดงค่าที่อ่านได้ล่
 #: apps/mobile/components/thread/thread-error-notice.tsx
 msgid "Showing the last loaded messages."
 msgstr "กำลังแสดงข้อความที่โหลดล่าสุด"
+
+#: apps/mobile/components/composer/thread-composer.tsx
+#: apps/mobile/components/thread/header/chat-route-header.tsx
+#: apps/mobile/components/thread/side-chats.tsx
+#: apps/mobile/components/thread/thread-screen.tsx
+#: apps/web/src/pages/shell/composer/composer-mentions.tsx
+#: apps/web/src/pages/shell/side-chat/side-chat-panel.tsx
+#: apps/web/src/pages/shell/side-chat/use-side-chats.tsx
+msgid "Side chat"
+msgstr "แชทข้าง"
 
 #: apps/web/src/pages/settings/AccountSettingsOverlay.tsx
 #: apps/web/src/pages/settings/settings-search.ts
