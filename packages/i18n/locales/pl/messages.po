@@ -984,6 +984,14 @@ msgstr "{schedule}, wstrzymana, dopóki jej nie włączysz"
 msgid "{seats, plural, one {# seat} other {# seats}}"
 msgstr "{seats, plural, one {# stanowisko} few {# stanowiska} many {# stanowisk} other {# stanowiska}}"
 
+#: packages/i18n/src/computer-preview.ts
+msgid "{selected} files selected"
+msgstr "Wybrano plików: {selected}"
+
+#: packages/i18n/src/computer-preview.ts
+msgid "{selected} selected"
+msgstr "Wybrano: {selected}"
+
 #: apps/mobile/app/(settings)/team-conversation.tsx
 msgid "{sender} rollup hours"
 msgstr "{sender}: grupowanie w godzinach"
@@ -2897,6 +2905,22 @@ msgstr "Wróć do spotkań"
 #: apps/web/src/pages/auth/Auth.tsx
 msgid "Back to sign in"
 msgstr "Wróć do logowania"
+
+#: packages/i18n/src/computer-preview.ts
+msgid "Backup skipped. Check for large files in the workspace."
+msgstr "Pominięto kopię zapasową. Sprawdź, czy w obszarze roboczym nie ma dużych plików."
+
+#: packages/i18n/src/computer-preview.ts
+msgid "Backup skipped. Reduce the number of files in the workspace."
+msgstr "Pominięto kopię zapasową. Zmniejsz liczbę plików w obszarze roboczym."
+
+#: packages/i18n/src/computer-preview.ts
+msgid "Backup skipped. Reduce the workspace to {maximum} files or fewer."
+msgstr "Pominięto kopię zapasową. Zmniejsz obszar roboczy do {maximum} plików lub mniej."
+
+#: packages/i18n/src/computer-preview.ts
+msgid "Backup skipped. Reduce the workspace to {maximum} or less."
+msgstr "Pominięto kopię zapasową. Zmniejsz obszar roboczy do {maximum} lub mniej."
 
 #: apps/mobile/app/(settings)/organization/models.tsx
 #: apps/web/src/components/models/ProviderSettingsForm.tsx
@@ -10176,6 +10200,10 @@ msgstr "Ostatnie sprawdzenie {checkedAt}: wykryto zmiany"
 #: apps/web/src/pages/routines/routine-editor/trigger-cards.tsx
 msgid "Last check {checkedAt}: no changes"
 msgstr "Ostatnie sprawdzenie {checkedAt}: bez zmian"
+
+#: packages/i18n/src/computer-preview.ts
+msgid "Last saved {date}"
+msgstr "Ostatnio zapisano {date}"
 
 #: packages/i18n/src/chat/working-label.ts
 msgid "Last step · Command"

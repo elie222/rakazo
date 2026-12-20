@@ -984,6 +984,14 @@ msgstr "{schedule}, paused until you turn it on"
 msgid "{seats, plural, one {# seat} other {# seats}}"
 msgstr "{seats, plural, one {# seat} other {# seats}}"
 
+#: packages/i18n/src/computer-preview.ts
+msgid "{selected} files selected"
+msgstr "{selected} files selected"
+
+#: packages/i18n/src/computer-preview.ts
+msgid "{selected} selected"
+msgstr "{selected} selected"
+
 #: apps/mobile/app/(settings)/team-conversation.tsx
 msgid "{sender} rollup hours"
 msgstr "{sender} rollup hours"
@@ -2897,6 +2905,22 @@ msgstr "Back to meetings"
 #: apps/web/src/pages/auth/Auth.tsx
 msgid "Back to sign in"
 msgstr "Back to sign in"
+
+#: packages/i18n/src/computer-preview.ts
+msgid "Backup skipped. Check for large files in the workspace."
+msgstr "Backup skipped. Check for large files in the workspace."
+
+#: packages/i18n/src/computer-preview.ts
+msgid "Backup skipped. Reduce the number of files in the workspace."
+msgstr "Backup skipped. Reduce the number of files in the workspace."
+
+#: packages/i18n/src/computer-preview.ts
+msgid "Backup skipped. Reduce the workspace to {maximum} files or fewer."
+msgstr "Backup skipped. Reduce the workspace to {maximum} files or fewer."
+
+#: packages/i18n/src/computer-preview.ts
+msgid "Backup skipped. Reduce the workspace to {maximum} or less."
+msgstr "Backup skipped. Reduce the workspace to {maximum} or less."
 
 #: apps/mobile/app/(settings)/organization/models.tsx
 #: apps/web/src/components/models/ProviderSettingsForm.tsx
@@ -10176,6 +10200,10 @@ msgstr "Last check {checkedAt}: changed"
 #: apps/web/src/pages/routines/routine-editor/trigger-cards.tsx
 msgid "Last check {checkedAt}: no changes"
 msgstr "Last check {checkedAt}: no changes"
+
+#: packages/i18n/src/computer-preview.ts
+msgid "Last saved {date}"
+msgstr "Last saved {date}"
 
 #: packages/i18n/src/chat/working-label.ts
 msgid "Last step · Command"

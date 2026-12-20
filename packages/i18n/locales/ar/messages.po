@@ -984,6 +984,14 @@ msgstr "{schedule}، متوقف حتى تشغّله"
 msgid "{seats, plural, one {# seat} other {# seats}}"
 msgstr "{seats, plural, one {مقعد واحد} two {مقعدان} few {# مقاعد} many {# مقعدًا} other {# مقعد}}"
 
+#: packages/i18n/src/computer-preview.ts
+msgid "{selected} files selected"
+msgstr "تم تحديد {selected} من الملفات"
+
+#: packages/i18n/src/computer-preview.ts
+msgid "{selected} selected"
+msgstr "تم تحديد {selected}"
+
 #: apps/mobile/app/(settings)/team-conversation.tsx
 msgid "{sender} rollup hours"
 msgstr "ساعات التجميع لدى {sender}"
@@ -2897,6 +2905,22 @@ msgstr "العودة إلى الاجتماعات"
 #: apps/web/src/pages/auth/Auth.tsx
 msgid "Back to sign in"
 msgstr "العودة إلى تسجيل الدخول"
+
+#: packages/i18n/src/computer-preview.ts
+msgid "Backup skipped. Check for large files in the workspace."
+msgstr "تم تخطي النسخ الاحتياطي. تحقق من وجود ملفات كبيرة في مساحة العمل."
+
+#: packages/i18n/src/computer-preview.ts
+msgid "Backup skipped. Reduce the number of files in the workspace."
+msgstr "تم تخطي النسخ الاحتياطي. قلّل عدد الملفات في مساحة العمل."
+
+#: packages/i18n/src/computer-preview.ts
+msgid "Backup skipped. Reduce the workspace to {maximum} files or fewer."
+msgstr "تم تخطي النسخ الاحتياطي. قلّل مساحة العمل إلى {maximum} من الملفات أو أقل."
+
+#: packages/i18n/src/computer-preview.ts
+msgid "Backup skipped. Reduce the workspace to {maximum} or less."
+msgstr "تم تخطي النسخ الاحتياطي. قلّل حجم مساحة العمل إلى {maximum} أو أقل."
 
 #: apps/mobile/app/(settings)/organization/models.tsx
 #: apps/web/src/components/models/ProviderSettingsForm.tsx
@@ -10176,6 +10200,10 @@ msgstr "آخر فحص {checkedAt}: تغيّر"
 #: apps/web/src/pages/routines/routine-editor/trigger-cards.tsx
 msgid "Last check {checkedAt}: no changes"
 msgstr "آخر فحص {checkedAt}: لا تغييرات"
+
+#: packages/i18n/src/computer-preview.ts
+msgid "Last saved {date}"
+msgstr "آخر حفظ {date}"
 
 #: packages/i18n/src/chat/working-label.ts
 msgid "Last step · Command"

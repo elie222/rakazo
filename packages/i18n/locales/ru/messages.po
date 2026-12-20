@@ -984,6 +984,14 @@ msgstr "{schedule}, приостановлена, пока вы её не вкл
 msgid "{seats, plural, one {# seat} other {# seats}}"
 msgstr "{seats, plural, one {# место} few {# места} many {# мест} other {# места}}"
 
+#: packages/i18n/src/computer-preview.ts
+msgid "{selected} files selected"
+msgstr "Выбрано файлов: {selected}"
+
+#: packages/i18n/src/computer-preview.ts
+msgid "{selected} selected"
+msgstr "Выбрано: {selected}"
+
 #: apps/mobile/app/(settings)/team-conversation.tsx
 msgid "{sender} rollup hours"
 msgstr "{sender}: интервал группировки в часах"
@@ -2897,6 +2905,22 @@ msgstr "Назад к встречам"
 #: apps/web/src/pages/auth/Auth.tsx
 msgid "Back to sign in"
 msgstr "Вернуться ко входу"
+
+#: packages/i18n/src/computer-preview.ts
+msgid "Backup skipped. Check for large files in the workspace."
+msgstr "Резервная копия пропущена. Проверьте, нет ли в рабочем пространстве больших файлов."
+
+#: packages/i18n/src/computer-preview.ts
+msgid "Backup skipped. Reduce the number of files in the workspace."
+msgstr "Резервная копия пропущена. Уменьшите количество файлов в рабочем пространстве."
+
+#: packages/i18n/src/computer-preview.ts
+msgid "Backup skipped. Reduce the workspace to {maximum} files or fewer."
+msgstr "Резервная копия пропущена. Уменьшите рабочее пространство до {maximum} файлов или меньше."
+
+#: packages/i18n/src/computer-preview.ts
+msgid "Backup skipped. Reduce the workspace to {maximum} or less."
+msgstr "Резервная копия пропущена. Уменьшите рабочее пространство до {maximum} или меньше."
 
 #: apps/mobile/app/(settings)/organization/models.tsx
 #: apps/web/src/components/models/ProviderSettingsForm.tsx
@@ -10176,6 +10200,10 @@ msgstr "Последняя проверка {checkedAt}: есть изменен
 #: apps/web/src/pages/routines/routine-editor/trigger-cards.tsx
 msgid "Last check {checkedAt}: no changes"
 msgstr "Последняя проверка {checkedAt}: без изменений"
+
+#: packages/i18n/src/computer-preview.ts
+msgid "Last saved {date}"
+msgstr "Последнее сохранение: {date}"
 
 #: packages/i18n/src/chat/working-label.ts
 msgid "Last step · Command"

@@ -984,6 +984,14 @@ msgstr "{schedule}, आपके चालू करने तक रुका �
 msgid "{seats, plural, one {# seat} other {# seats}}"
 msgstr "{seats, plural, one {# सीट} other {# सीटें}}"
 
+#: packages/i18n/src/computer-preview.ts
+msgid "{selected} files selected"
+msgstr "{selected} फ़ाइलें चुनी गईं"
+
+#: packages/i18n/src/computer-preview.ts
+msgid "{selected} selected"
+msgstr "{selected} चुनी गईं"
+
 #: apps/mobile/app/(settings)/team-conversation.tsx
 msgid "{sender} rollup hours"
 msgstr "{sender} रोलअप घंटे"
@@ -2897,6 +2905,22 @@ msgstr "मीटिंग पर वापस जाएं"
 #: apps/web/src/pages/auth/Auth.tsx
 msgid "Back to sign in"
 msgstr "साइन इन पर वापस जाएँ"
+
+#: packages/i18n/src/computer-preview.ts
+msgid "Backup skipped. Check for large files in the workspace."
+msgstr "बैकअप छोड़ दिया गया। वर्कस्पेस में बड़ी फ़ाइलें जाँचें।"
+
+#: packages/i18n/src/computer-preview.ts
+msgid "Backup skipped. Reduce the number of files in the workspace."
+msgstr "बैकअप छोड़ दिया गया। वर्कस्पेस में फ़ाइलों की संख्या घटाएँ।"
+
+#: packages/i18n/src/computer-preview.ts
+msgid "Backup skipped. Reduce the workspace to {maximum} files or fewer."
+msgstr "बैकअप छोड़ दिया गया। वर्कस्पेस को {maximum} या उससे कम फ़ाइलों तक सीमित करें।"
+
+#: packages/i18n/src/computer-preview.ts
+msgid "Backup skipped. Reduce the workspace to {maximum} or less."
+msgstr "बैकअप छोड़ दिया गया। वर्कस्पेस को {maximum} या उससे कम तक सीमित करें।"
 
 #: apps/mobile/app/(settings)/organization/models.tsx
 #: apps/web/src/components/models/ProviderSettingsForm.tsx
@@ -10176,6 +10200,10 @@ msgstr "पिछली जाँच {checkedAt}: बदलाव हुआ"
 #: apps/web/src/pages/routines/routine-editor/trigger-cards.tsx
 msgid "Last check {checkedAt}: no changes"
 msgstr "पिछली जाँच {checkedAt}: कोई बदलाव नहीं"
+
+#: packages/i18n/src/computer-preview.ts
+msgid "Last saved {date}"
+msgstr "पिछली बार {date} को सहेजा गया"
 
 #: packages/i18n/src/chat/working-label.ts
 msgid "Last step · Command"

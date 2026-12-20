@@ -984,6 +984,14 @@ msgstr "{schedule}, en pausa hasta que la actives"
 msgid "{seats, plural, one {# seat} other {# seats}}"
 msgstr "{seats, plural, one {# puesto} other {# puestos}}"
 
+#: packages/i18n/src/computer-preview.ts
+msgid "{selected} files selected"
+msgstr "{selected} archivos seleccionados"
+
+#: packages/i18n/src/computer-preview.ts
+msgid "{selected} selected"
+msgstr "{selected} seleccionados"
+
 #: apps/mobile/app/(settings)/team-conversation.tsx
 msgid "{sender} rollup hours"
 msgstr "Horas de agrupación de {sender}"
@@ -2897,6 +2905,22 @@ msgstr "Volver a las reuniones"
 #: apps/web/src/pages/auth/Auth.tsx
 msgid "Back to sign in"
 msgstr "Volver a iniciar sesión"
+
+#: packages/i18n/src/computer-preview.ts
+msgid "Backup skipped. Check for large files in the workspace."
+msgstr "Se omitió la copia de seguridad. Revisa si hay archivos grandes en el espacio de trabajo."
+
+#: packages/i18n/src/computer-preview.ts
+msgid "Backup skipped. Reduce the number of files in the workspace."
+msgstr "Se omitió la copia de seguridad. Reduce el número de archivos del espacio de trabajo."
+
+#: packages/i18n/src/computer-preview.ts
+msgid "Backup skipped. Reduce the workspace to {maximum} files or fewer."
+msgstr "Se omitió la copia de seguridad. Reduce el espacio de trabajo a {maximum} archivos o menos."
+
+#: packages/i18n/src/computer-preview.ts
+msgid "Backup skipped. Reduce the workspace to {maximum} or less."
+msgstr "Se omitió la copia de seguridad. Reduce el espacio de trabajo a {maximum} o menos."
 
 #: apps/mobile/app/(settings)/organization/models.tsx
 #: apps/web/src/components/models/ProviderSettingsForm.tsx
@@ -10176,6 +10200,10 @@ msgstr "Última comprobación {checkedAt}: hubo cambios"
 #: apps/web/src/pages/routines/routine-editor/trigger-cards.tsx
 msgid "Last check {checkedAt}: no changes"
 msgstr "Última comprobación {checkedAt}: sin cambios"
+
+#: packages/i18n/src/computer-preview.ts
+msgid "Last saved {date}"
+msgstr "Último guardado: {date}"
 
 #: packages/i18n/src/chat/working-label.ts
 msgid "Last step · Command"

@@ -979,6 +979,14 @@ msgstr "{schedule}, призупинено, доки ви не ввімкнет�
 msgid "{seats, plural, one {# seat} other {# seats}}"
 msgstr "{seats, plural, one {# місце} few {# місця} many {# місць} other {# місця}}"
 
+#: packages/i18n/src/computer-preview.ts
+msgid "{selected} files selected"
+msgstr "Вибрано файлів: {selected}"
+
+#: packages/i18n/src/computer-preview.ts
+msgid "{selected} selected"
+msgstr "Вибрано: {selected}"
+
 #: apps/mobile/app/(settings)/team-conversation.tsx
 msgid "{sender} rollup hours"
 msgstr "годин зведень: {sender}"
@@ -2892,6 +2900,22 @@ msgstr "Повернутися до зустрічей"
 #: apps/web/src/pages/auth/Auth.tsx
 msgid "Back to sign in"
 msgstr "Повернутися до входу"
+
+#: packages/i18n/src/computer-preview.ts
+msgid "Backup skipped. Check for large files in the workspace."
+msgstr "Резервну копію пропущено. Перевірте, чи немає у робочому просторі великих файлів."
+
+#: packages/i18n/src/computer-preview.ts
+msgid "Backup skipped. Reduce the number of files in the workspace."
+msgstr "Резервну копію пропущено. Зменште кількість файлів у робочому просторі."
+
+#: packages/i18n/src/computer-preview.ts
+msgid "Backup skipped. Reduce the workspace to {maximum} files or fewer."
+msgstr "Резервну копію пропущено. Зменште робочий простір до {maximum} файлів або менше."
+
+#: packages/i18n/src/computer-preview.ts
+msgid "Backup skipped. Reduce the workspace to {maximum} or less."
+msgstr "Резервну копію пропущено. Зменште робочий простір до {maximum} або менше."
 
 #: apps/mobile/app/(settings)/organization/models.tsx
 #: apps/web/src/components/models/ProviderSettingsForm.tsx
@@ -10171,6 +10195,10 @@ msgstr "Остання перевірка {checkedAt}: змінилося"
 #: apps/web/src/pages/routines/routine-editor/trigger-cards.tsx
 msgid "Last check {checkedAt}: no changes"
 msgstr "Остання перевірка {checkedAt}: без змін"
+
+#: packages/i18n/src/computer-preview.ts
+msgid "Last saved {date}"
+msgstr "Востаннє збережено: {date}"
 
 #: packages/i18n/src/chat/working-label.ts
 msgid "Last step · Command"

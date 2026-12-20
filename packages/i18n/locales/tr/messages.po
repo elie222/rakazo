@@ -984,6 +984,14 @@ msgstr "{schedule}, sen açana kadar duraklatıldı"
 msgid "{seats, plural, one {# seat} other {# seats}}"
 msgstr "{seats, plural, one {# koltuk} other {# koltuk}}"
 
+#: packages/i18n/src/computer-preview.ts
+msgid "{selected} files selected"
+msgstr "{selected} dosya seçildi"
+
+#: packages/i18n/src/computer-preview.ts
+msgid "{selected} selected"
+msgstr "{selected} seçildi"
+
 #: apps/mobile/app/(settings)/team-conversation.tsx
 msgid "{sender} rollup hours"
 msgstr "{sender} toplama saatleri"
@@ -2897,6 +2905,22 @@ msgstr "Toplantılara dön"
 #: apps/web/src/pages/auth/Auth.tsx
 msgid "Back to sign in"
 msgstr "Oturum açmaya geri dön"
+
+#: packages/i18n/src/computer-preview.ts
+msgid "Backup skipped. Check for large files in the workspace."
+msgstr "Yedekleme atlandı. Çalışma alanındaki büyük dosyaları kontrol edin."
+
+#: packages/i18n/src/computer-preview.ts
+msgid "Backup skipped. Reduce the number of files in the workspace."
+msgstr "Yedekleme atlandı. Çalışma alanındaki dosya sayısını azaltın."
+
+#: packages/i18n/src/computer-preview.ts
+msgid "Backup skipped. Reduce the workspace to {maximum} files or fewer."
+msgstr "Yedekleme atlandı. Çalışma alanını en fazla {maximum} dosyaya düşürün."
+
+#: packages/i18n/src/computer-preview.ts
+msgid "Backup skipped. Reduce the workspace to {maximum} or less."
+msgstr "Yedekleme atlandı. Çalışma alanını en fazla {maximum} boyutuna düşürün."
 
 #: apps/mobile/app/(settings)/organization/models.tsx
 #: apps/web/src/components/models/ProviderSettingsForm.tsx
@@ -10176,6 +10200,10 @@ msgstr "Son kontrol {checkedAt}: değişti"
 #: apps/web/src/pages/routines/routine-editor/trigger-cards.tsx
 msgid "Last check {checkedAt}: no changes"
 msgstr "Son kontrol {checkedAt}: değişiklik yok"
+
+#: packages/i18n/src/computer-preview.ts
+msgid "Last saved {date}"
+msgstr "Son kaydedilme: {date}"
 
 #: packages/i18n/src/chat/working-label.ts
 msgid "Last step · Command"

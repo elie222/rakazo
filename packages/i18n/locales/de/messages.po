@@ -984,6 +984,14 @@ msgstr "{schedule}, pausiert, bis du sie einschaltest"
 msgid "{seats, plural, one {# seat} other {# seats}}"
 msgstr "{seats, plural, one {# Platz} other {# Plätze}}"
 
+#: packages/i18n/src/computer-preview.ts
+msgid "{selected} files selected"
+msgstr "{selected} Dateien ausgewählt"
+
+#: packages/i18n/src/computer-preview.ts
+msgid "{selected} selected"
+msgstr "{selected} ausgewählt"
+
 #: apps/mobile/app/(settings)/team-conversation.tsx
 msgid "{sender} rollup hours"
 msgstr "{sender}: Bündelung in Stunden"
@@ -2897,6 +2905,22 @@ msgstr "Zurück zu Meetings"
 #: apps/web/src/pages/auth/Auth.tsx
 msgid "Back to sign in"
 msgstr "Zurück zur Anmeldung"
+
+#: packages/i18n/src/computer-preview.ts
+msgid "Backup skipped. Check for large files in the workspace."
+msgstr "Backup übersprungen. Prüfe den Workspace auf große Dateien."
+
+#: packages/i18n/src/computer-preview.ts
+msgid "Backup skipped. Reduce the number of files in the workspace."
+msgstr "Backup übersprungen. Verringere die Anzahl der Dateien im Workspace."
+
+#: packages/i18n/src/computer-preview.ts
+msgid "Backup skipped. Reduce the workspace to {maximum} files or fewer."
+msgstr "Backup übersprungen. Verkleinere den Workspace auf höchstens {maximum} Dateien."
+
+#: packages/i18n/src/computer-preview.ts
+msgid "Backup skipped. Reduce the workspace to {maximum} or less."
+msgstr "Backup übersprungen. Verkleinere den Workspace auf höchstens {maximum}."
 
 #: apps/mobile/app/(settings)/organization/models.tsx
 #: apps/web/src/components/models/ProviderSettingsForm.tsx
@@ -10176,6 +10200,10 @@ msgstr "Letzte Prüfung {checkedAt}: geändert"
 #: apps/web/src/pages/routines/routine-editor/trigger-cards.tsx
 msgid "Last check {checkedAt}: no changes"
 msgstr "Letzte Prüfung {checkedAt}: keine Änderungen"
+
+#: packages/i18n/src/computer-preview.ts
+msgid "Last saved {date}"
+msgstr "Zuletzt gespeichert {date}"
 
 #: packages/i18n/src/chat/working-label.ts
 msgid "Last step · Command"
