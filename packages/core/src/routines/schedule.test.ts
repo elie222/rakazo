@@ -140,7 +140,7 @@ describe("presetFromCron", () => {
 
   it("falls back to advanced for expressions the picker cannot represent", () => {
     expect(presetFromCron("0 9 * * 0")).toMatchObject({ freq: "Advanced", cron: "0 9 * * 0" });
-    for (const cron of ["0 9 * 3 *", "0 * * * 1", "*/5 * * * 1", "0 9 * *"]) {
+    for (const cron of ["0 9 * 3 *", "0 * * * 1", "*/5 * * * 1", "0 9 * *", "0 9 * * * 1"]) {
       expect(presetFromCron(cron)).toMatchObject({ freq: "Advanced", cron });
     }
     expect(presetFromCron("30 14 15 * *")).toMatchObject({

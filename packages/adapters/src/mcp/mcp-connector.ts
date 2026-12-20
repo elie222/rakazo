@@ -1,3 +1,4 @@
+import { StreamableHTTPError } from "@modelcontextprotocol/sdk/client/streamableHttp.js";
 import type { CallToolResult, Tool } from "@modelcontextprotocol/sdk/types.js";
 import type {
   AdapterContext,
@@ -89,6 +90,19 @@ const DISCOVERY_BACKOFF_MAX_MS = 5 * 60_000;
 /** A server that needs new credentials or a new address waits longer: retrying rarely
  * helps, but a failure that was only brief still gets another try. */
 const RECONNECT_BACKOFF_MS = 60 * 60_000;
+
+function discoveryErrorMessage(error: unknown, secrets: string[]) {
+  // The SDK includes the response body in the message but keeps the HTTP status separately.
+  if (
+    error instanceof StreamableHTTPError &&
+    error.code !== undefined &&
+    error.code >= 400 &&
+    error.code < 600
+  ) {
+    return sanitizeConnectorError(`HTTP ${error.code}: ${error.message}`, secrets);
+  }
+  return sanitizeConnectorError(error, secrets);
+}
 
 /** Reject after `timeoutMs` without cancelling `promise`, which may finish in the background. */
 function withDeadline<T>(promise: Promise<T>, timeoutMs: number): Promise<T> {
@@ -400,7 +414,7 @@ export class McpConnector implements ConnectorProvider {
           ];
           const reason = this.sessions.isInstalling(key)
             ? "it is still installing its package; its tools will be available on a later turn"
-            : sanitizeConnectorError(error, secrets);
+            : discoveryErrorMessage(error, secrets);
           // A single unavailable server must not hide tools from other connectors.
           // A cancelled run says nothing about the server.
           const expected = context.signal.aborted ? "unreachable" : expectedFailure(error);
@@ -791,7 +805,7 @@ export class McpConnector implements ConnectorProvider {
       // Discovery can reconnect while the failed session is still closing.
       const observedAt = new Date();
       if (shared) await this.sessions.evictOnFailure(key, error, context.signal);
-      return { status: "error", message: sanitizeConnectorError(error, secrets), observedAt };
+      return { status: "error", message: discoveryErrorMessage(error, secrets), observedAt };
     } finally {
       if (standalone) await closeEntry(standalone);
     }

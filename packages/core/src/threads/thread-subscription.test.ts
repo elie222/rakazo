@@ -694,6 +694,28 @@ describe("thread subscription recovery", () => {
     await running;
   });
 
+  it.each([1, 2])(
+    "respects Retry-After when refresh %i installs the missing snapshot",
+    async (commitAt) => {
+      vi.useFakeTimers();
+      const { abort, callbacks, state } = setup(null);
+      callbacks.subscribe.mockRejectedValueOnce(
+        Object.assign(new Error("Slow down"), { status: 429, retryAfterMs: 10_000 }),
+      );
+      callbacks.refresh.mockImplementation(async () => {
+        if (callbacks.refresh.mock.calls.length === commitAt)
+          state.committed = { ...head, cursor: 8 };
+      });
+      const running = runThreadSubscription(callbacks);
+      await vi.advanceTimersByTimeAsync(9_999);
+      expect(callbacks.subscribe).toHaveBeenCalledTimes(1);
+      await vi.advanceTimersByTimeAsync(1);
+      expect(callbacks.subscribe.mock.calls.map(([cursor]) => cursor)).toEqual([head.cursor, 8]);
+      abort.abort();
+      await running;
+    },
+  );
+
   it("cancels a reconnect delay without rejecting or starting another request", async () => {
     vi.useFakeTimers();
     const { abort, channel, callbacks } = setup();

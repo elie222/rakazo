@@ -3,7 +3,6 @@ import type { ProductEvent, ThreadMessage, ThreadSnapshot } from "@rakazo/contra
 import {
   CALL_ECHO_GUARD_MS,
   callClientNonce,
-  callRunStatus,
   callTurn,
   createCallEnding,
   createCallReplySpeech,
@@ -11,7 +10,6 @@ import {
   createCallThreadGuard,
   createInterimBargeIn,
   errorStatus,
-  isActive,
   isApprovalAskBlock,
   isCallBargeIn,
   isChatMovedError,
@@ -37,12 +35,21 @@ import {
   webLogoAvatarActivity,
 } from "../bots/logo-avatar-activity.js";
 import { reportClientError } from "../platform/monitoring";
-import { recheckSessionOnUnauthorized, rpc, selectedSpaceId } from "../query/rpc.js";
+import type { RpcClient } from "../query/rpc.js";
+import { createSpaceRpc, recheckSessionOnUnauthorized, selectedSpaceId } from "../query/rpc.js";
 import { errorText } from "../query/user-error";
 import { callAutoLanguage } from "./call-language-preference.js";
 import { pickUp } from "./call-pickup.js";
 import type { CallApproval, CallState, StartCallOptions } from "./call-state.js";
-import { latestCallReply, pendingApproval, replyFinished, thenSay } from "./call-thread.js";
+import {
+  latestCallReply,
+  pendingApproval,
+  recordFinishedRuns,
+  replyFinished,
+  runStillWorking,
+  sameCallApproval,
+  thenSay,
+} from "./call-thread.js";
 import {
   dictation as composerDictation,
   callDictation as dictation,
@@ -62,6 +69,9 @@ let identity: string | null | undefined;
 let leaving = false;
 /** Shared by every message this call sends, so the thread can group one call's exchange. */
 let callId = "";
+/** The Space the call's chat is in and its pinned RPC client, set by `startCall`. */
+let callSpaceId: string | null = null;
+let callRpc: RpcClient;
 /** Cancels the ringing of a call that is hung up before it picks up. */
 let microphone: AbortController | undefined;
 let pickup: AbortController | null = null;
@@ -80,8 +90,8 @@ let autoLanguage = false;
 let chosenAutoLanguage = false;
 let thread: ThreadSnapshot | null = null;
 type CallTurnReceipt =
-  | Awaited<ReturnType<typeof rpc.threads.answer>>
-  | Awaited<ReturnType<typeof rpc.threads.send>>;
+  | Awaited<ReturnType<RpcClient["threads"]["answer"]>>
+  | Awaited<ReturnType<RpcClient["threads"]["send"]>>;
 /** The chat the call began in; a turn is refused once the bot moves this person to another. */
 let callThread = createCallThreadGuard({ onFeedLost: () => undefined });
 let feed: {
@@ -176,6 +186,8 @@ export function startCall(call: StartCallOptions): void {
   endCall();
   if (composerDictation.state.status === "listening") composerDictation.stop("cancel");
   prepareCallAudio();
+  callSpaceId = call.spaceId === undefined ? selectedSpaceId() : call.spaceId;
+  callRpc = createSpaceRpc(callSpaceId);
   callId = call.answered?.callId ?? newClientId();
   const startedCallId = callId;
   settleAnswer = call.answered?.settle ?? null;
@@ -275,11 +287,13 @@ export function startCall(call: StartCallOptions): void {
     });
     spokenMemory.remember(opening);
     openingPending = true;
-    void speaker.speak(opening, { botId: call.botId, callId, deviceVoice }).catch(() => {
-      if (callId !== startedCallId) return;
-      openingPending = false;
-      void listen();
-    });
+    void speaker
+      .speak(opening, { botId: call.botId, callId, spaceId: callSpaceId, deviceVoice })
+      .catch(() => {
+        if (callId !== startedCallId) return;
+        openingPending = false;
+        void listen();
+      });
   };
   watchThread(call.botId);
   emit();
@@ -324,7 +338,7 @@ export function startCall(call: StartCallOptions): void {
         subscribeLegacyAudio();
         openTurns(state.connectedAt ?? undefined, reason);
       };
-      const spaceId = selectedSpaceId();
+      const spaceId = callSpaceId;
       const connect = () =>
         import("./live-voice-client.js")
           .then(({ startLiveVoiceSession }) => {
@@ -384,12 +398,13 @@ export function endCall(): void {
   if (state && ending.current.kind !== "bot_ended") {
     const { botId, connectedAt } = state;
     const closingCallId = callId;
+    const client = callRpc;
     const epoch = sessionEpoch;
     const durationSeconds =
       connectedAt === null ? undefined : Math.max(0, Math.round((Date.now() - connectedAt) / 1000));
     const closeServerCall = async () => {
       if (epoch !== sessionEpoch) return;
-      await rpc.threads.endCall({
+      await client.threads.endCall({
         botId,
         callId: closingCallId,
         ...(durationSeconds === undefined ? {} : { durationSeconds }),
@@ -540,6 +555,7 @@ function watchThread(botId: string) {
   const controller = new AbortController();
   const avatarSource = newLogoAvatarActivitySource();
   const feedCallId = callId;
+  const client = callRpc;
   let requestEpoch = 0;
   let acceptedEpoch = 0;
   const isCurrent = () =>
@@ -550,7 +566,7 @@ function watchThread(botId: string) {
   const load = async () => {
     if (!isCurrent()) return null;
     const request = ++requestEpoch;
-    const next = await rpc.threads.get({ botId }, { signal: controller.signal });
+    const next = await client.threads.get({ botId }, { signal: controller.signal });
     if (!isCurrent()) return null;
     if (request < acceptedEpoch) return thread;
     if (thread?.threadId === next.threadId && thread.cursor > next.cursor) return thread;
@@ -581,13 +597,13 @@ function watchThread(botId: string) {
     signal: controller.signal,
     loadInitial: loadOrEnd,
     loadHead: () =>
-      rpc.threads.head({ botId }, { signal: controller.signal }).catch(endOnUnauthorized),
+      client.threads.head({ botId }, { signal: controller.signal }).catch(endOnUnauthorized),
     refresh: loadOrEnd,
     currentSnapshot: () => thread,
     subscribe: async (cursor, signal) =>
       endOnUnauthorizedEvents(
         await openLogoAvatarActivityFeed(avatarSource, thread, cursor, signal, () =>
-          rpc.threads.subscribe({ botId, cursor }, { signal }),
+          client.threads.subscribe({ botId, cursor }, { signal }),
         ).catch(endOnUnauthorized),
       ),
     beforeEvent: (event) => webLogoAvatarActivity.apply(avatarSource, event),
@@ -633,7 +649,7 @@ function speakFarewell(payload: Record<string, unknown>) {
   awaitingReply = false;
   set({ exchanges: [...state.exchanges, { role: "bot", text: farewell }], heard: "" });
   spokenMemory.remember(farewell);
-  const options = { botId: state.botId, messageId, callId, deviceVoice };
+  const options = { botId: state.botId, messageId, callId, spaceId: callSpaceId, deviceVoice };
   void (afterReply ? speaker.queue(farewell, options) : speaker.speak(farewell, options));
 }
 
@@ -647,8 +663,9 @@ export async function answerCallApproval(approval: CallApproval, answer: string)
   spokenMessageIds.add(messageId);
   approvalRunId = runId;
   awaitingReply = true;
+  const client = callRpc;
   const request = callThread.run((expectedThreadId) =>
-    rpc.threads.answer({ botId, expectedThreadId, runId, messageId, approvalEffectId, answer }),
+    client.threads.answer({ botId, expectedThreadId, runId, messageId, approvalEffectId, answer }),
   );
   try {
     await request.finally(callSends.track(callId, request));
@@ -663,26 +680,10 @@ export async function answerCallApproval(approval: CallApproval, answer: string)
 function commit(next: ThreadSnapshot | null) {
   if (!next) return null;
   callThread.recordThreadId(next.threadId);
-  const nextRuns = [...(next.activeRuns ?? []), ...(next.run ? [next.run] : [])];
-  for (const run of [...(thread?.activeRuns ?? []), ...(thread?.run ? [thread.run] : [])]) {
-    if (
-      isActive(run.status) &&
-      !nextRuns.some((nextRun) => nextRun.id === run.id && isActive(nextRun.status))
-    ) {
-      finishedRunIds.add(run.id);
-    }
-  }
-  for (const run of nextRuns) {
-    if (isActive(run.status)) finishedRunIds.delete(run.id);
-    else finishedRunIds.add(run.id);
-  }
+  recordFinishedRuns(thread, next, finishedRunIds);
   thread = next;
   const approval = pendingApproval(next, identity);
-  if (
-    state?.approval?.block !== approval?.block ||
-    state?.approval?.messageId !== approval?.messageId
-  )
-    set({ approval });
+  if (!sameCallApproval(state?.approval, approval)) set({ approval });
   reactToThread();
   return next;
 }
@@ -743,6 +744,7 @@ async function openMic() {
       mode: "endpoint",
       deviceLanguage,
       callId,
+      spaceId: callSpaceId,
       transcribe,
       ...(autoLanguage ? { autoLanguage } : {}),
       onFinal: (text) => void handleTranscript(text),
@@ -800,6 +802,7 @@ async function handleTranscript(text: string) {
   // or commit this turn onto it. The same bot can be called again, so the bot id is not enough.
   const callFeed = feed;
   const turnCallId = callId;
+  const client = callRpc;
   const closing = isFarewell(text);
   // An approval is only answered on screen, next to its details; a spoken reply would be refused.
   if (turn.kind === "approve_on_screen") {
@@ -822,7 +825,7 @@ async function handleTranscript(text: string) {
     const clientNonce = callClientNonce(turnCallId);
     const sendRequest = callThread.run<CallTurnReceipt>((expectedThreadId) =>
       turn.kind === "answer"
-        ? rpc.threads.answer({
+        ? client.threads.answer({
             botId,
             runId: turn.runId,
             messageId: turn.messageId,
@@ -831,8 +834,8 @@ async function handleTranscript(text: string) {
             expectedThreadId,
           })
         : turn.kind === "follow_up"
-          ? rpc.threads.followUp({ botId, text, clientNonce, expectedThreadId })
-          : rpc.threads.send({ botId, clientNonce, text, expectedThreadId }),
+          ? client.threads.followUp({ botId, text, clientNonce, expectedThreadId })
+          : client.threads.send({ botId, clientNonce, text, expectedThreadId }),
     );
     releasePendingSend = callSends.track(turnCallId, sendRequest);
     const receipt = await sendRequest;
@@ -922,7 +925,7 @@ function reactToThread() {
             ? t`Say yes or no, or answer in a sentence.`
             : "";
       const said = instruction ? (rest ? thenSay(rest, instruction) : instruction) : rest;
-      const options = { botId, messageId: lastBot.id, callId, deviceVoice };
+      const options = { botId, messageId: lastBot.id, callId, spaceId: callSpaceId, deviceVoice };
       // The rest follows the sentences still playing; with nothing left, the turn ends once
       // they have played.
       if (liveMode) return;
@@ -961,7 +964,7 @@ function finishTurnWithoutReply() {
  * marks that text as the reply. Without the mark, the reply is said once it is whole.
  */
 function speakAsWritten(runId: string | null, messages: readonly ThreadMessage[]) {
-  if (!state || !runId || !awaitingReply || !runWorking(runId)) return;
+  if (!state || !runId || !awaitingReply || !runStillWorking(thread, runId, finishedRunIds)) return;
   const sentences = replySpeech.take(messages, runId);
   if (!sentences) return;
   const continues = streamRunId === runId;
@@ -974,6 +977,7 @@ function speakAsWritten(runId: string | null, messages: readonly ThreadMessage[]
       botId: state.botId,
       messageId: progressMessageId({ runId }),
       callId,
+      spaceId: callSpaceId,
       deviceVoice,
     })
     .then(() => {
@@ -990,9 +994,5 @@ function sealStream() {
 
 /** A reply is being said as it is written, and its run is still writing it. */
 function replyStillWritten() {
-  return streamRunId !== null && runWorking(streamRunId);
-}
-
-function runWorking(runId: string) {
-  return !finishedRunIds.has(runId) && isRunWorking(callRunStatus(thread, runId));
+  return streamRunId !== null && runStillWorking(thread, streamRunId, finishedRunIds);
 }

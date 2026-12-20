@@ -25,6 +25,7 @@ const host = vi.hoisted(() => ({
   theme: "light",
   readError: null as unknown,
   headerAction: undefined as { label: string; onPress: () => void } | undefined,
+  reviewQuote: undefined as string | undefined,
   reviewSections: [] as PageSectionAnchor[],
   documentReady: undefined as Promise<void> | undefined,
   sharedListFails: false,
@@ -43,6 +44,15 @@ const host = vi.hoisted(() => ({
 vi.mock("expo-modules-core", () => ({ requireOptionalNativeModule: () => null }));
 vi.mock("react-native", () => ({
   ActivityIndicator: () => null,
+  Pressable: ({ children, onPress }: { children: ReactNode; onPress: () => void }) =>
+    createElement("button", { type: "button", onClick: onPress }, children),
+  TextInput: ({ value, onChangeText }: { value: string; onChangeText: (s: string) => void }) =>
+    createElement("input", {
+      value,
+      onInput: (event: { currentTarget: HTMLInputElement }) =>
+        onChangeText(event.currentTarget.value),
+      readOnly: true,
+    }),
   Appearance: { addChangeListener: () => ({ remove() {} }), getColorScheme: () => "light" },
   Alert: {
     alert: (title: string, detail?: string, buttons?: { text: string; onPress(): void }[]) =>
@@ -80,6 +90,15 @@ vi.mock("expo-router", () => ({
 vi.mock("react-native-safe-area-context", () => ({ useSafeAreaInsets: () => ({ top: 0 }) }));
 vi.mock("@rakazo/chat-ui/native", () => ({
   useNativeLinkConfirm: () => (url: string) => host.opened.push(url),
+}));
+vi.mock("../../components/native/form-modal-sheet", () => ({
+  FormModalSheet: ({ children, onConfirm }: { children: ReactNode; onConfirm: () => void }) =>
+    createElement(
+      "div",
+      {},
+      children,
+      createElement("button", { type: "button", onClick: onConfirm, "data-confirm": true }, "Save"),
+    ),
 }));
 vi.mock("../../components/native/native-symbol", () => ({ NativeSymbol: () => null }));
 vi.mock("../../components/native/native-action-button", () => ({
@@ -157,12 +176,15 @@ vi.mock("../../components/settings/settings-group", () => ({
 }));
 vi.mock("./page-review-comments", () => ({
   PageReviewComments: ({
+    selection,
     sections,
     onDraft,
   }: {
+    selection?: { text: string };
     sections: PageSectionAnchor[];
     onDraft: (requestId: string) => void;
   }) => {
+    host.reviewQuote = selection?.text;
     host.reviewSections = sections;
     return ["first draft", "second draft"].map((draft) =>
       createElement("button", { type: "button", key: draft, onClick: () => onDraft(draft) }, draft),
@@ -505,6 +527,68 @@ it("does not let a page that reloads right after a tap act on that tap", async (
   await act(async () => root.unmount());
 });
 
+it("collects two selections before handing the notes to chat as one unsent draft", async () => {
+  host.went = [];
+  const container = document.createElement("div");
+  const root = createRoot(container);
+  try {
+    await act(async () => root.render(createElement(PageScreen)));
+    for (const text of ["Monday", "Tuesday"]) {
+      host.touch.onTouchStart?.(at(50, 50));
+      host.touch.onTouchEnd?.(at(50, 50));
+      await act(async () =>
+        host.message?.(
+          JSON.stringify({ type: "rakazo-page:comment", text, section: "Schedule" }),
+          () => {},
+        ),
+      );
+      const input = container.querySelector("input")!;
+      await act(async () => {
+        input.value = `Move ${text}`;
+        input.dispatchEvent(new Event("input", { bubbles: true }));
+      });
+      await act(async () => container.querySelector<HTMLButtonElement>("[data-confirm]")!.click());
+    }
+    expect(host.went).toEqual([]);
+    await act(async () =>
+      container.querySelector<HTMLButtonElement>('[aria-label="Open conversation"]')!.click(),
+    );
+    expect(takePageReply("bot-1")?.text).toBe(
+      "> Schedule\n> Monday\n\nMove Monday\n\n> Schedule\n> Tuesday\n\nMove Tuesday",
+    );
+  } finally {
+    await act(async () => root.unmount());
+  }
+});
+
+it("opens the selected quote only after a tap and keeps it out of navigation params", async () => {
+  const original = host.page;
+  host.page = { ...original, botId: null };
+  host.went = [];
+  queryClient.clear();
+  const root = createRoot(document.createElement("div"));
+  try {
+    await act(async () => root.render(createElement(PageScreen)));
+    const comment = () =>
+      host.message?.(
+        JSON.stringify({ type: "rakazo-page:comment", text: "Launch window", section: "Timeline" }),
+        () => {},
+      );
+    await act(async () => comment());
+    expect(host.went).toEqual([]);
+    host.touch.onTouchStart?.(at(50, 50));
+    host.touch.onTouchEnd?.(at(50, 50));
+    await act(async () => comment());
+    expect(host.went).toEqual([{ pathname: "/page-review", params: { pageId: "page-1" } }]);
+    await act(async () => root.render(createElement(PageReviewScreen)));
+    await act(flush);
+    expect(host.reviewQuote).toBe("Launch window");
+  } finally {
+    host.page = original;
+    await act(async () => root.unmount());
+  }
+});
+
 it("puts a tapped reply in the page's own chat unsent, closing the page or opening that chat", async () => {
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
   const now = vi.spyOn(Date, "now").mockReturnValue(2_000_000);
@@ -527,7 +611,7 @@ it("puts a tapped reply in the page's own chat unsent, closing the page or openi
   // Opened from its chat: the reply goes back there.
   host.routes = [{ name: "thread", params: { botId: "bot-1" } }];
   let root = await show();
-  expect(host.html).toContain('{"reply":true,"ask":true,"runRoutine":true,"live":true}');
+  expect(host.html).toContain('"reply":true,"ask":true,"runRoutine":true,"live":true');
   await act(async () =>
     host.message?.(JSON.stringify({ type: "rakazo-page:reply", text: "B" }), () => {}),
   );
@@ -560,7 +644,7 @@ it("puts a tapped reply in the page's own chat unsent, closing the page or openi
   host.went = [];
   host.page = { ...host.page, botId: null, groupId: null };
   root = await show();
-  expect(host.html).toContain('{"reply":false,"ask":false,"runRoutine":false,"live":true}');
+  expect(host.html).toContain('"reply":false,"ask":false,"runRoutine":false,"live":true');
   await tapThenReply("Orphan");
   expect(host.went).toEqual([]);
   host.page = { ...host.page, botId: "bot-1" };

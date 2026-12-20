@@ -27,6 +27,7 @@ export type DesktopUpdatePhase =
   | "available"
   | "downloading"
   | "ready"
+  | "installing"
   | "unsupported"
   | "error";
 
@@ -47,6 +48,8 @@ export interface RakazoDesktopUpdate {
   download: () => Promise<DesktopUpdateState>;
   /** Quits and relaunches into the downloaded release; only useful once `phase` is `ready`. */
   install: () => Promise<DesktopUpdateState>;
+  /** Content-free signal fired whenever the updater state changes; absent on older desktop shells. */
+  onChange?: (listener: () => void) => () => void;
 }
 
 export interface RakazoDesktopOAuthCallback {

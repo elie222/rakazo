@@ -893,7 +893,7 @@ function recoveryPrefix(botId: string) {
   return `.recovery-${createHash("sha256").update(botId).digest("hex")}-`;
 }
 
-function isStagingName(name: string) {
+export function isStagingName(name: string) {
   return name.startsWith(STAGING_PREFIX);
 }
 

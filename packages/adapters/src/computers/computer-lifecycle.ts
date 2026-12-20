@@ -150,14 +150,13 @@ export async function provisionComputer(
   onProgress?: ComputerUpdateProgress,
 ): Promise<ComputerRef> {
   const started = performance.now();
-  let providerReadyMs = 0;
-  let preparationMs = 0;
+  const timings = { providerReadyMs: 0, preparationMs: 0, restoreMs: 0 };
   const prepare = async (ref: ComputerRef) => {
     const start = performance.now();
     try {
       await deps.sandbox.prepare(ref, context);
     } finally {
-      preparationMs += performance.now() - start;
+      timings.preparationMs += Math.round(performance.now() - start);
     }
   };
   const log = getLogger().child({ "computer.id": computerId, "run.id": context.runId });
@@ -166,8 +165,7 @@ export async function provisionComputer(
       provider: ref.kind,
       operation,
       durationMs: Math.round(performance.now() - started),
-      providerReadyMs: Math.round(providerReadyMs),
-      preparationMs: Math.round(preparationMs),
+      ...timings,
     });
   let existing = await deps.prisma.computer.findUniqueOrThrow({ where: { id: computerId } });
   // A refusal reaches the bot only as "Computer is busy", so the cause is logged here.
@@ -236,7 +234,7 @@ export async function provisionComputer(
     };
     const checking = performance.now();
     const running = await confirmedRunning(deps.sandbox, ref, context);
-    providerReadyMs += performance.now() - checking;
+    timings.providerReadyMs += Math.round(performance.now() - checking);
     observedStopped = running === false;
     if (running === undefined && (browser || existing.hasOptionalBrowser)) {
       // Check before connect can wake the guest. A failed probe alone cannot authorize closing live tabs.
@@ -506,7 +504,7 @@ export async function provisionComputer(
         log.warn("computer.size_unavailable", { size, reason: error.reason });
         return await provisionAt(undefined, false);
       } finally {
-        providerReadyMs += performance.now() - start;
+        timings.providerReadyMs += Math.round(performance.now() - start);
       }
     };
     const provision = async () => {
@@ -555,6 +553,7 @@ export async function provisionComputer(
         const lost = new AbortController();
         const renewing = keepBootClaim(renewBootClaim, finished.signal, lost);
         restoring = true;
+        const restoreStarted = performance.now();
         try {
           await getLogger().withContext(
             { "computer.id": computerId, "run.id": context.runId },
@@ -566,6 +565,7 @@ export async function provisionComputer(
           );
           restoring = false;
         } finally {
+          timings.restoreMs += Math.round(performance.now() - restoreStarted);
           finished.abort();
           await renewing;
         }
@@ -748,6 +748,7 @@ export async function provisionComputer(
     return { ...ref, startSize: size, ...(trial ? { trial: true } : {}) };
   } catch (error) {
     log.warn("computer.provision_failed", {
+      ...timings,
       provider: existing.kind,
       durationMs: Math.round(performance.now() - started),
       error,
