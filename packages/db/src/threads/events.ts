@@ -1,7 +1,6 @@
 import type { ProductAnalytics, RealtimeFanout } from "@rakazo/adapter-kit";
 import type { ChatAlert, MessageBlock, ProductEvent, SpaceChangeKind } from "@rakazo/contracts";
 import {
-  AnalyticsTrigger,
   hasThinkingActivityMarker,
   STEP_SCREENSHOT_MIME_TYPES,
   ThreadActivityPayloadSchema,
@@ -14,7 +13,6 @@ import {
   messageBypassesTakeoverWait,
   messageSteersRun,
   messagingChannelId,
-  normalizeRunError,
   QUEUE_HOLDING_RUN_STATUSES,
   sanitizeJsonValue,
   splitToolHistory,
@@ -38,7 +36,7 @@ import {
   withTransactionRetry,
 } from "../database/transaction-retry.js";
 import { contentEncryptionOf, loadSpaceContentKeys } from "../encryption/content-encryption.js";
-import { cancelRunsInTransaction, conversationRunsWhere } from "../runs/cancel-runs.js";
+import { cancelRunsInTransaction, runsForChatClear } from "../runs/cancel-runs.js";
 import { HOLDS_CHAT } from "../runs/chat-holding-runs.js";
 import type { RoutineItemNote } from "../runs/routine-items.js";
 import {
@@ -61,6 +59,7 @@ import { followSpaceChanges, publishSpaceChange } from "../spaces/space-changes.
 import { SpaceDeletionInProgressError, spaceTakesWork } from "../spaces/spaces.js";
 import type { ChatAlerts } from "./chat-alerts.js";
 import { createChatAlerts } from "./chat-alerts.js";
+import { completedRunBlocks, pinRoutineReply } from "./completed-reply.js";
 import {
   followIncomingCallSignals,
   followThreadEvents,
@@ -78,6 +77,7 @@ import {
   partialReplyClientNonce,
   RunHistoryWriteError,
 } from "./messages.js";
+import { captureRunAnalytics } from "./run-analytics.js";
 import type { AnswerRunInput, PauseRunForInput, RunSecretWriter } from "./thread-ask.js";
 import { answerRunInput, pauseRunForInput } from "./thread-ask.js";
 import { clearThreadReads } from "./thread-reads.js";
@@ -87,6 +87,7 @@ import {
   createPendingSteeringRun,
   hasChannelMessage,
   releaseUnreadHandovers,
+  settleCompletedRunSteering,
   settleFailedRunSteering,
 } from "./thread-steering.js";
 import type {
@@ -351,14 +352,7 @@ export async function clearThread(
       select: { nextMessageSeq: true, historyCompactionGeneration: true, userId: true },
     });
     await clearThreadReads(tx, input.threadId);
-    const activeRuns = await tx.run.findMany({
-      where: {
-        spaceId: input.spaceId,
-        ...conversationRunsWhere(input.threadId),
-        status: { in: ["queued", "leased", "running", "waiting_input", "waiting_takeover"] },
-      },
-      select: { id: true, taskId: true, userId: true, spaceId: true },
-    });
+    const { threadIds, activeRuns } = await runsForChatClear(tx, input);
     const now = new Date();
     const runIds = (await cancelRunsInTransaction(tx, activeRuns, now)).map((run) => run.id);
     // Expire as tombstones so a still-open provider screen claim cannot reset fencing to 1.
@@ -372,7 +366,7 @@ export async function clearThread(
             runs: {
               some: {
                 trigger: BACKGROUND_HELPER_TRIGGER,
-                sourceMessage: { threadId: input.threadId },
+                sourceMessage: { threadId: { in: threadIds } },
               },
             },
           },
@@ -382,7 +376,7 @@ export async function clearThread(
       select: { id: true },
     });
     const helperThreadIds = helperThreads.map((thread) => thread.id);
-    const cleared = { OR: [{ threadId: input.threadId }, { threadId: { in: helperThreadIds } }] };
+    const cleared = { threadId: { in: [...threadIds, ...helperThreadIds] } };
     // A reply's kept screenshots belong to its messages, so they go with them.
     const clearedRuns = await tx.message.findMany({
       where: { ...cleared, runId: { not: null } },
@@ -399,7 +393,10 @@ export async function clearThread(
     });
     if (screenshots.length > 0)
       await tx.artifact.deleteMany({ where: { id: { in: screenshots.map((row) => row.id) } } });
-    await tx.message.deleteMany({ where: cleared });
+    // The anchor cascade deletes side threads and runs before their source messages.
+    await tx.message.deleteMany({
+      where: { threadId: { in: [input.threadId, ...helperThreadIds] } },
+    });
     await tx.event.deleteMany({ where: cleared });
     await tx.thread.updateMany({
       where: { id: { in: helperThreadIds }, historyCompactionSummary: { not: null } },
@@ -841,24 +838,6 @@ export async function finalizeRun(
   };
 }
 
-/** Stamps one turn-level wall-clock duration on the final tool block. */
-export function completedRunBlocks(
-  blocks: MessageBlock[],
-  startedAt: Date | null,
-  completedAt: Date,
-): MessageBlock[] {
-  if (!startedAt) return blocks;
-  const durationMs = completedAt.getTime() - startedAt.getTime();
-  if (!Number.isFinite(durationMs) || durationMs < 0) return blocks;
-  const index = blocks.findLastIndex((block) => block.kind === "steps");
-  if (index < 0) return blocks;
-  return blocks.map((block, blockIndex) =>
-    blockIndex === index && block.kind === "steps"
-      ? { ...block, durationMs: Math.round(durationMs) }
-      : block,
-  );
-}
-
 // The thread lock is shared with snapshot reads that may hold it for up to 15s. Prisma's 5s
 // default counts that wait, and expiring would fail a run whose work already finished.
 const FINALIZE_TRANSACTION_OPTIONS = { maxWait: 5_000, timeout: 20_000 };
@@ -882,7 +861,7 @@ async function finalizeRunOnce(
   return prisma.$transaction(async (tx: Prisma.TransactionClient) => {
     const itemScope = routineItems ? await lockRoutineItemScope(tx, input.runId) : undefined;
     await tx.$queryRaw`SELECT id FROM threads WHERE id = ${input.threadId} FOR UPDATE`;
-    let writableRun: { startedAt: Date | null; userId: string } | undefined;
+    let writableRun: Awaited<ReturnType<typeof assertRunCanWriteHistory>>;
     try {
       writableRun = await assertRunCanWriteHistory(tx, input.runId);
     } catch (error) {
@@ -969,6 +948,13 @@ async function finalizeRunOnce(
           : { clientNonce: partialReplyClientNonce(input.runId) }),
       });
       messageId = message.id;
+      if (
+        input.outcome === "completed" &&
+        writableRun?.trigger === "routine" &&
+        writableRun.routineId
+      ) {
+        await pinRoutineReply(tx, writableRun.routineId, writableRun.userId, input, message.id);
+      }
       const response = await appendEventInTransaction(tx, {
         spaceId: input.spaceId,
         threadId: input.threadId,
@@ -1001,13 +987,7 @@ async function finalizeRunOnce(
       ]);
     }
     if (input.outcome === "completed") {
-      await tx.steeringMessage.deleteMany({
-        where: { runId: input.runId, claimedAt: { not: null } },
-      });
-      await tx.steeringMessage.updateMany({
-        where: { runId: input.runId },
-        data: { runId: null },
-      });
+      await settleCompletedRunSteering(tx, input.runId);
     } else {
       await releaseUnreadHandovers(tx, input.runId);
     }
@@ -1098,53 +1078,4 @@ function isActivityEvent(input: AppendEventInput): boolean {
   ThreadActivityPayloadSchema.parse(input.payload);
   if (!input.runId || !input.lease) throw new RunHistoryWriteError();
   return true;
-}
-
-async function captureRunAnalytics(
-  prisma: PrismaClient,
-  analytics: ProductAnalytics | undefined,
-  runId: string,
-  type: "run.started" | "run.completed" | "run.failed",
-): Promise<void> {
-  if (!analytics) return;
-  try {
-    const run = await prisma.run.findUnique({
-      where: { id: runId },
-      select: {
-        userId: true,
-        trigger: true,
-        error: true,
-        startedAt: true,
-        completedAt: true,
-        createdAt: true,
-      },
-    });
-    if (!run) return;
-    const trigger = AnalyticsTrigger.safeParse(run.trigger);
-    if (!trigger.success) return;
-    const identity = {
-      id: runId,
-      at: (type === "run.started" ? run.startedAt : run.completedAt) ?? run.createdAt,
-    };
-    if (type === "run.failed")
-      analytics.capture(
-        run.userId,
-        {
-          name: "run_failed",
-          trigger: trigger.data,
-          // Only the coarse kind leaves the database; the error text itself never does.
-          errorKind: normalizeRunError(run.error ?? "").kind ?? "other",
-        },
-        identity,
-      );
-    else
-      analytics.capture(
-        run.userId,
-        { name: type === "run.started" ? "run_started" : "run_completed", trigger: trigger.data },
-        identity,
-      );
-  } catch {
-    // Measurement must never turn a committed run into a failed request or worker job.
-    getLogger().warn("Run analytics unavailable.");
-  }
 }

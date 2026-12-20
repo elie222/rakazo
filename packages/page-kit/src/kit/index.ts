@@ -45,6 +45,7 @@ for (const name of [
   "Table",
   "Metrics",
   "LineChart",
+  "Plot",
   "Bars",
   "Pie",
   "Diagram",

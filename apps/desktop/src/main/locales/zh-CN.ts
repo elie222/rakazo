@@ -48,6 +48,7 @@ export const ZH_CN_MESSAGES: Record<string, string> = {
   "Checking for Updates…": "正在检查更新…",
   "Downloading Update…": "正在下载更新…",
   "Restart to Update…": "重新启动以更新…",
+  "Installing Update…": "正在安装更新…",
   "Downloading Rakazo {version}…": "正在下载 Rakazo {version}…",
   "Rakazo {version} is ready to install.": "Rakazo {version} 已可安装。",
   Restart: "重新启动",
@@ -69,6 +70,23 @@ export const ZH_CN_MESSAGES: Record<string, string> = {
     "允许语音服务提供商在你说话时读取 {app} 的内容并控制该应用吗？",
   "It will receive your audio and window text, and may see images of the whole app window.":
     "服务提供商将收到你的音频和窗口中的文本，还可能看到整个应用窗口的图像。",
+  "Allow your voice provider to read and control apps you switch to during this session, starting with {app}?":
+    "是否允许语音服务提供商在本次会话中读取和控制你切换到的应用，从 {app} 开始？",
+  "Live control": "实时控制",
+  "Click the app you want to control by voice.": "点击要用语音控制的应用。",
+  "your voice provider": "你的语音服务提供商",
+  "Allow {provider} to control apps when you start Live?":
+    "允许 {provider} 在你启动实时控制时控制应用吗？",
+  "{provider} receives your commands as text and can read and control apps, including seeing images of their windows. Audio stays on this Mac unless you turn off local transcription. You can forget this approval in Live control settings.":
+    "{provider} 会收到文本形式的指令，可以读取应用内容、控制应用并查看应用窗口的图像。除非你关闭本地转录，否则音频不会离开这台 Mac。你可以在“实时控制”设置中撤销此授权。",
+  "{provider} receives your audio and can read and control apps you ask Live to open, including seeing images of their windows. You can forget this approval in Live control settings.":
+    "{provider} 会收到你的音频，可以读取你要求实时控制打开的应用的内容、控制这些应用并查看其窗口图像。你可以在“实时控制”设置中撤销此授权。",
+  "Live starts with {app} and can switch apps. {provider} receives your audio, window text and images of app windows. This applies to future Live sessions on this device. You can forget this approval in Live control settings.":
+    "实时控制从 {app} 开始，并可切换到其他应用。{provider} 会收到你的音频、窗口中的文本和应用窗口的图像。此授权也适用于这台设备上以后的实时控制会话。你可以在“实时控制”设置中撤销此授权。",
+  "Allow hands-free Live on this device": "允许在此设备上免提使用实时控制",
+  "Hands-free Live can switch apps, click and fill empty fields without asking. Nearby voices or misleading screens could trigger actions.":
+    "在免提模式下，实时控制无需询问即可切换应用、点击和填写空白字段。附近的说话声或屏幕上的误导性内容可能会触发操作。",
+  "Allow and start Live": "允许并启动实时控制",
   "Start live control": "开始实时控制",
   "Allow local computer access?": "允许访问本地电脑？",
   "Allow bots to use this computer?": "允许 Bot 使用这台电脑？",

@@ -24,23 +24,22 @@ test("markdown tables render as an interactive card", async ({ page }, testInfo)
 
   const card = page.getByTestId("table-card");
   await expect(card).toBeVisible();
-  await expect(card.locator("tbody tr")).toHaveCount(10);
+  await expect(card.locator("tbody tr")).toHaveCount(12);
   await expect(card.getByRole("button", { name: "Copy rows" })).toBeVisible();
-  await expect(card.getByRole("button", { name: "Download CSV" })).toBeVisible();
   await expect(card.getByRole("button", { name: "Expand table" })).toBeVisible();
+  await expect(card.getByRole("button", { name: "Download CSV" })).toHaveCount(0);
 
-  const toolbar = card.locator(":scope > .rk-table-head");
-  const headers = card.locator("thead");
-  await expect(toolbar).toHaveCSS("position", "static");
+  // The tools float above the table and never cover its headers.
+  const toolbar = card.locator(":scope > .rk-table-tools");
+  const scroll = card.locator(":scope > .rk-table-scroll");
   const toolbarBox = await toolbar.boundingBox();
-  const headerBox = await headers.boundingBox();
+  const scrollBox = await scroll.boundingBox();
   expect(toolbarBox).not.toBeNull();
-  expect(headerBox).not.toBeNull();
-  expect(toolbarBox!.y + toolbarBox!.height).toBeLessThanOrEqual(headerBox!.y + 1);
+  expect(scrollBox).not.toBeNull();
+  expect(toolbarBox!.y + toolbarBox!.height).toBeLessThanOrEqual(scrollBox!.y + 1);
 
   // Numeric sort: desc puts qty 12 first; lexicographic would put 9 first.
-  // thead th nth(0) is the row-number gutter, so Qty sits at index 2.
-  const qtyHeader = card.locator("thead th").nth(2);
+  const qtyHeader = card.locator("thead th").nth(1);
   await card.getByRole("button", { name: "Sort by Qty" }).click();
   await expect(qtyHeader).toHaveAttribute("aria-sort", "ascending");
   await expect(card.locator("tbody tr").first()).toContainText("item-01");
@@ -51,14 +50,7 @@ test("markdown tables render as an interactive card", async ({ page }, testInfo)
   await expect(qtyHeader).not.toHaveAttribute("aria-sort", /./);
   await expect(card.locator("tbody tr").first()).toContainText("item-01");
 
-  await expect(card.getByText("1–10 of 12 rows")).toBeVisible();
-  await card.getByRole("button", { name: "Next page" }).click();
-  await expect(card.getByText("11–12 of 12 rows")).toBeVisible();
-  await expect(card.locator("tbody tr")).toHaveCount(2);
-  await card.getByRole("button", { name: "Previous page" }).click();
-  await expect(card.locator("tbody tr")).toHaveCount(10);
-
-  // Copy and download the complete sorted data, not only the visible page.
+  // Copy and download the sorted data.
   await card.getByRole("button", { name: "Sort by Qty" }).click();
   await card.getByRole("button", { name: "Sort by Qty" }).click();
   const sorted = Array.from({ length: 12 }, (_, i) => ({
@@ -71,22 +63,22 @@ test("markdown tables render as an interactive card", async ({ page }, testInfo)
     .poll(async () => page.evaluate(() => navigator.clipboard.readText()))
     .toBe(expectedTsv);
 
+  await card.getByRole("button", { name: "Expand table" }).click();
+  const dialog = page.getByRole("dialog", { name: "Table" });
+  await expect(dialog.locator("tbody tr")).toHaveCount(12);
+  // Focus moves to the close control, and cells keep their card styling even
+  // though the Base UI dialog portal sits outside .rk-chat-markdown.
+  await expect(dialog.getByRole("button", { name: "Close table" })).toBeFocused();
+
   const [download] = await Promise.all([
     page.waitForEvent("download"),
-    card.getByRole("button", { name: "Download CSV" }).click(),
+    dialog.getByRole("button", { name: "Download CSV" }).click(),
   ]);
   expect(download.suggestedFilename()).toBe("table.csv");
   const downloadPath = await download.path();
   expect(downloadPath).not.toBeNull();
   const expectedCsv = ["Item,Qty", ...sorted.map(({ item, qty }) => `${item},${qty}`)].join("\n");
   expect(await readFile(downloadPath!, "utf8")).toBe(`\uFEFF${expectedCsv}`);
-
-  await card.getByRole("button", { name: "Expand table" }).click();
-  const dialog = page.getByRole("dialog", { name: "Table" });
-  await expect(dialog.locator("tbody tr")).toHaveCount(10);
-  // Focus moves to the close control, and cells keep their card styling even
-  // though the Base UI dialog portal sits outside .rk-chat-markdown.
-  await expect(dialog.getByRole("button", { name: "Close table" })).toBeFocused();
   const cellPadding = await dialog
     .locator("tbody td")
     .nth(1)
@@ -106,7 +98,7 @@ test("rich table links participate in dialog keyboard navigation", async ({ page
     "https://example.test/ref",
   );
   await expect(card.locator("thead .rk-table-sort-label strong")).toHaveText("Note");
-  const referenceHeader = card.locator("thead th").nth(1);
+  const referenceHeader = card.locator("thead th").first();
   await expect(referenceHeader).not.toHaveAttribute("aria-sort", /./);
   const headerLink = card.locator("thead .rk-table-sort-label a");
   await headerLink.evaluate((element) => {
@@ -137,7 +129,7 @@ test("rich table links participate in dialog keyboard navigation", async ({ page
   await expect(dialogLink).toBeFocused();
 });
 
-test("rich table cells stay associated through sorting and pagination", async ({ page }) => {
+test("rich table cells stay associated through sorting", async ({ page }) => {
   await page.goto(`${fixture}?rich-many=1&stream=1`);
   const card = page.getByTestId("table-card");
   await card.getByRole("button", { name: "Sort by Qty" }).click();
@@ -162,35 +154,28 @@ test("rich table cells stay associated through sorting and pagination", async ({
   await expect(
     card.locator("tbody tr").first().getByRole("link", { name: "Docs 12" }),
   ).toHaveAttribute("href", "https://example.test/docs/12");
-
-  await card.getByRole("button", { name: "Next page" }).click();
   await expect(card.getByRole("link", { name: "Docs 03" })).toHaveAttribute(
     "href",
     "https://example.test/docs/3",
   );
 });
 
-test("expanded tables show long cell content without truncation", async ({ page }, testInfo) => {
+test("long cell content wraps instead of truncating", async ({ page }, testInfo) => {
   await page.goto(`${fixture}?long=1`);
   const card = page.getByTestId("table-card");
-  const inlineCell = card.locator(".rk-table-cell-text").filter({ hasText: longValue });
-  const inlineMetrics = await inlineCell.evaluate((element) => {
-    const style = getComputedStyle(element);
-    return {
-      clientWidth: element.clientWidth,
-      scrollWidth: element.scrollWidth,
-      textOverflow: style.textOverflow,
-      whiteSpace: style.whiteSpace,
-    };
-  });
-  expect(inlineMetrics.whiteSpace).toBe("nowrap");
-  expect(inlineMetrics.textOverflow).toBe("ellipsis");
-  expect(inlineMetrics.scrollWidth).toBeGreaterThan(inlineMetrics.clientWidth);
+  const inlineCell = card.locator("td").filter({ hasText: longValue });
+  const inlineMetrics = await inlineCell.evaluate((element) => ({
+    clientWidth: element.clientWidth,
+    scrollWidth: element.scrollWidth,
+    whiteSpace: getComputedStyle(element).whiteSpace,
+  }));
+  expect(inlineMetrics.whiteSpace).toBe("normal");
+  expect(inlineMetrics.scrollWidth - inlineMetrics.clientWidth).toBeLessThanOrEqual(1);
 
   await card.getByRole("button", { name: "Expand table" }).click();
   const dialogCell = page
     .getByRole("dialog", { name: "Table" })
-    .locator(".rk-table-cell-text")
+    .locator("td")
     .filter({ hasText: longValue });
   const dialogMetrics = await dialogCell.evaluate((element) => {
     const style = getComputedStyle(element);
@@ -199,14 +184,10 @@ test("expanded tables show long cell content without truncation", async ({ page 
       scrollHeight: element.scrollHeight,
       clientWidth: element.clientWidth,
       scrollWidth: element.scrollWidth,
-      overflow: style.overflow,
-      textOverflow: style.textOverflow,
       whiteSpace: style.whiteSpace,
     };
   });
   expect(dialogMetrics.whiteSpace).toBe("normal");
-  expect(dialogMetrics.overflow).toBe("visible");
-  expect(dialogMetrics.textOverflow).toBe("clip");
   expect(dialogMetrics.scrollHeight - dialogMetrics.clientHeight).toBeLessThanOrEqual(1);
   expect(dialogMetrics.scrollWidth - dialogMetrics.clientWidth).toBeLessThanOrEqual(1);
 
@@ -256,7 +237,6 @@ test("streaming rows preserve state while schema changes reset it", async ({ pag
   await page.context().grantPermissions(["clipboard-read", "clipboard-write"]);
   const card = page.getByTestId("table-card");
   await card.getByRole("button", { name: "Sort by Qty" }).click();
-  await card.getByRole("button", { name: "Next page" }).click();
   await card.getByRole("button", { name: "Copy rows" }).click();
   await expect(card.getByRole("button", { name: "Copied" })).toBeVisible();
   await card.getByRole("button", { name: "Expand table" }).click();
@@ -274,7 +254,7 @@ test("streaming rows preserve state while schema changes reset it", async ({ pag
     "aria-sort",
     "ascending",
   );
-  await expect(dialog.getByText("11–13 of 13 rows")).toBeVisible();
+  await expect(dialog.locator("tbody tr")).toHaveCount(13);
   await expect(dialog.getByRole("button", { name: "Copy rows" })).toBeVisible();
   await expect(dialog).toContainText("item-updated");
 
@@ -291,16 +271,7 @@ test("streaming rows preserve state while schema changes reset it", async ({ pag
     "aria-sort",
     /./,
   );
-  await expect(card.getByText("1–10 of 13 rows")).toBeVisible();
-});
-
-test("small tables skip pagination", async ({ page }) => {
-  await page.goto(`${fixture}?rows=3`);
-  const card = page.getByTestId("table-card");
-  await expect(card).toBeVisible();
-  await expect(card.locator("tbody tr")).toHaveCount(3);
-  await expect(card.getByText("3 rows")).toBeVisible();
-  await expect(card.getByRole("button", { name: "Next page" })).toHaveCount(0);
+  await expect(card.locator("tbody tr")).toHaveCount(13);
 });
 
 test("table chrome follows right-to-left direction", async ({ page }) => {
@@ -322,11 +293,7 @@ test("table chrome follows right-to-left direction", async ({ page }) => {
   );
 
   await page.locator("html").evaluate((element) => element.setAttribute("dir", "rtl"));
-  const gutter = card.locator("tbody .rk-table-gutter").first();
-  await expect(gutter).toHaveCSS("border-left-width", "1px");
-  await expect(gutter).toHaveCSS("border-right-width", "0px");
-
-  const qtyHeader = card.locator("thead th").nth(2);
+  const qtyHeader = card.locator("thead th").nth(1);
   const labelBox = await qtyHeader.locator(".rk-table-sort-label").boundingBox();
   const iconBox = await qtyHeader.locator(".rk-table-sort-icon").boundingBox();
   expect(labelBox).not.toBeNull();
@@ -386,13 +353,6 @@ test("sorting announces the new order and disambiguates header labels", async ({
   await expect(card.getByRole("status")).toHaveText("Sorted by Qty, column 2, ascending");
 });
 
-test("paging announces the visible range", async ({ page }) => {
-  await page.goto(`${fixture}?rows=25`);
-  const card = page.getByTestId("table-card");
-  await card.getByRole("button", { name: "Next page" }).click();
-  await expect(card.getByRole("status")).toHaveText("Page 2 of 3");
-});
-
 test.describe("touch table controls", () => {
   test.use({ hasTouch: true, isMobile: true, viewport: { width: 390, height: 844 } });
 
@@ -401,10 +361,11 @@ test.describe("touch table controls", () => {
   }) => {
     await page.goto(fixture);
     const card = page.getByTestId("table-card");
-    const toolbar = card.locator(":scope > .rk-table-head");
+    const toolbar = card.locator(":scope > .rk-table-tools");
     const scroll = card.locator(":scope > .rk-table-scroll");
     await expect(toolbar).toBeVisible();
     await expect(toolbar).toHaveCSS("position", "static");
+    await expect(toolbar).toHaveCSS("opacity", "1");
 
     const toolbarBox = await toolbar.boundingBox();
     const scrollBox = await scroll.boundingBox();
@@ -412,7 +373,7 @@ test.describe("touch table controls", () => {
     expect(scrollBox).not.toBeNull();
     expect(toolbarBox!.y + toolbarBox!.height).toBeLessThanOrEqual(scrollBox!.y + 1);
 
-    for (const name of ["Copy rows", "Download CSV", "Expand table"]) {
+    for (const name of ["Copy rows", "Expand table"]) {
       const box = await card.getByRole("button", { name }).boundingBox();
       expect(box).not.toBeNull();
       expect(box!.width).toBeGreaterThanOrEqual(44);

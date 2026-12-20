@@ -9,6 +9,7 @@ const SPACE_CHANGE_PROCEDURES: Record<string, readonly SpaceChangeKind[]> = {
   "artifacts.create": ["artifacts"],
   "artifacts.markUp": ["artifacts"],
   "artifacts.remove": ["artifacts"],
+  "artifacts.removeMany": ["artifacts"],
   "routines.create": ["routines"],
   "routines.update": ["routines"],
   "routines.remove": ["routines"],

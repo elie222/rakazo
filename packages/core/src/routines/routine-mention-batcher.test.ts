@@ -1,6 +1,6 @@
 import type { Routine } from "@rakazo/contracts";
 import { describe, expect, it, vi } from "vitest";
-import { deferred } from "../primitives/async.test-support.js";
+import { deferred, flush } from "../primitives/async.test-support.js";
 import { createRoutineMentionBatcher } from "./routine-mention-batcher.js";
 
 const ids = Array.from({ length: 100 }, (_, index) => `bot-${index}`);
@@ -46,6 +46,33 @@ describe("routine mention cache-miss batching", () => {
     expect(single).toHaveBeenCalledTimes(100);
     expect(result[1]!.status).toBe("rejected");
     expect(result.filter((entry) => entry.status === "fulfilled")).toHaveLength(99);
+  });
+
+  it("shares batch and fallback limits across overlapping groups of reads", async () => {
+    const pending = deferred<ReturnType<typeof lists>>();
+    const release = deferred();
+    const batch = vi.fn(() => pending.promise);
+    const single = vi.fn(async (id: string) => {
+      await release.promise;
+      return rows(id);
+    });
+    const load = createRoutineMentionBatcher(batch, single);
+    const first = ids.slice(0, 5).map((id) => load(id));
+    await flush();
+    const second = ids.slice(5, 10).map((id) => load(id));
+    const abort = new AbortController();
+    const cancelled = load("cancelled", abort.signal);
+    await flush();
+    expect(batch).toHaveBeenCalledTimes(1);
+    abort.abort();
+    await expect(cancelled).rejects.toThrow();
+    pending.reject(new Error("offline"));
+    await flush();
+    expect(single).toHaveBeenCalledTimes(4);
+    release.resolve();
+    expect(await Promise.all([...first, ...second])).toEqual(ids.slice(0, 10).map(rows));
+    expect(batch.mock.calls).toHaveLength(2);
+    expect(single).toHaveBeenCalledTimes(10);
   });
 
   it("retries only omitted bots, preserving existing authorization errors and cached data", async () => {

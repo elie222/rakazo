@@ -31,7 +31,9 @@ import {
   oauthScopeKey,
   PASTED_CODE_TTL_SECONDS,
   pastedCodeCutoff,
+  readSignInOutcome,
   rowOf,
+  SIGN_IN_INTERRUPTED,
   unclaimedRow,
   withLeftElsewhere,
 } from "./pi-oauth-rows.js";
@@ -55,7 +57,6 @@ export const SIGN_IN_LEASE_RENEW_MS = 10_000;
 const SAVE_WAIT_POLL_MS = 250;
 const OUTCOME_WRITE_ATTEMPTS = 3;
 const SIGN_IN_NOT_FOUND = "Sign-in session not found. Start sign-in again.";
-const SIGN_IN_INTERRUPTED = "Sign-in was interrupted. Start sign-in again.";
 const SIGN_IN_SAVE_FAILED = "Could not save the sign-in. Try again.";
 
 export type { ResolveModelOpts, RetireModelCredential } from "./model-auth-resolution.js";
@@ -102,12 +103,12 @@ export type PiOAuthComplete =
   | { status: "pending" }
   | { status: "connected"; provider: string }
   /** The provider is known once a session existed, so the failure can be attributed. */
-  | { status: "error"; error: string; provider?: string };
+  | { status: "error"; error: string; provider?: string; measure?: PiOAuthMeasure };
 
 export type PiOAuthFinish<T> =
   | { status: "pending" }
   | { status: "connected"; value: T; provider: string }
-  | { status: "error"; error: string; provider?: string };
+  | { status: "error"; error: string; provider?: string; measure?: PiOAuthMeasure };
 
 export type PiOAuthBegin = ModelOAuthBegin;
 
@@ -207,7 +208,7 @@ type Session<T> = {
 type Outcome<T> =
   | { status: "pending" }
   | { status: "connected"; provider: string; value: T }
-  | { status: "failed"; provider: string; error: string };
+  | { status: "failed"; provider: string; error: string; measure?: PiOAuthMeasure };
 
 function isOAuthCredential(value: Credential): value is OAuthCredential {
   return value.type === "oauth";
@@ -886,8 +887,7 @@ export class PiOAuthLogins<T = unknown> {
     if (!outcome) return { status: "error", error: SIGN_IN_NOT_FOUND };
     if (outcome.status === "failed") {
       await this.forget(loginId, actor);
-      const { error, provider } = outcome;
-      return { status: "error", error, provider };
+      return { ...outcome, status: "error" };
     }
     if (outcome.status === "connected") return { status: "connected", provider: outcome.provider };
     return { status: "pending" };
@@ -900,11 +900,7 @@ export class PiOAuthLogins<T = unknown> {
     await this.forget(loginId, actor);
     return outcome.status === "connected"
       ? { status: "connected", value: outcome.value, provider: outcome.provider }
-      : {
-          status: "error",
-          error: outcome.error,
-          provider: outcome.provider,
-        };
+      : { ...outcome, status: "error" };
   }
 
   /** The stored row is the outcome when there is a store: another process may hold the sign-in. */
@@ -921,44 +917,20 @@ export class PiOAuthLogins<T = unknown> {
           status: "failed",
           provider: session.provider,
           error: session.error ?? "Subscription sign-in failed.",
+          ...(!session.left && session.measure && { measure: session.measure }),
         };
       }
       return { status: "pending" };
     }
-    const row = await runAsTenant({ userId: actor.userId, spaceId: actor.spaceId }, () =>
-      handoff.prisma.modelOAuthSession.findFirst({
-        where: rowOf({ id: loginId, ...actor }),
-        select: {
-          provider: true,
-          status: true,
-          error: true,
-          result: true,
-          leaseExpiresAt: true,
-          createdAt: true,
-        },
-      }),
-    );
-    if (!row) return undefined;
-    const { provider } = row;
-    if (row.status === "connected") {
-      return { status: "connected", provider, value: row.result as unknown as T };
+    const row = await readSignInOutcome(handoff.prisma, {
+      id: loginId,
+      userId: actor.userId,
+      spaceId: actor.spaceId,
+    });
+    if (row?.status === "connected") {
+      return { status: "connected", provider: row.provider, value: row.result as unknown as T };
     }
-    if (row.status === "failed") {
-      return {
-        status: "failed",
-        provider,
-        error: row.error ?? "Subscription sign-in failed.",
-      };
-    }
-    if (row.leaseExpiresAt) {
-      return row.leaseExpiresAt.getTime() < Date.now()
-        ? { status: "failed", provider, error: SIGN_IN_INTERRUPTED }
-        : { status: "pending" };
-    }
-    // A pasted-code sign-in nobody finished in time, on a process that has since stopped.
-    return row.createdAt < pastedCodeCutoff()
-      ? { status: "failed", provider, error: SIGN_IN_EXPIRED }
-      : { status: "pending" };
+    return row;
   }
 
   /** Drop a sign-in whose outcome the client has read. */

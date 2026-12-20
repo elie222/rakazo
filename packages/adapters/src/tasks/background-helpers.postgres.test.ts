@@ -161,6 +161,27 @@ describePostgres("a helper's widgets and cards in its parent chat (PostgreSQL)",
   };
   const chart: MessageBlock = { kind: "chart", name: "Results", spec: {}, data: [] };
 
+  it("hands a reply arriving after the last helper turn to that helper's result", async () => {
+    const me = await provision("late-reply");
+    const h = await helper(me, me.threadId);
+    const message = await createThreadMessage(system, {
+      threadId: me.threadId,
+      authorUserId: me.userId,
+      role: "user",
+      replyToMessageId: h.run.sourceMessageId!,
+      blocks: [{ kind: "text", text: "For twelve" }],
+    });
+    const steering = await system.steeringMessage.create({
+      data: { botId: me.botId, userId: me.userId, runId: h.run.id, messageId: message.id },
+    });
+    await finish(h);
+    const pending = await system.steeringMessage.findUniqueOrThrow({
+      where: { id: steering.id },
+      include: { run: true },
+    });
+    expect(pending.run).toMatchObject({ trigger: "helper_result", delegatedFromRunId: h.run.id });
+  });
+
   it("shows the parent chat its widgets, cards and latest page, never its private text", async () => {
     const me = await provision("helper-widgets");
     const first = await helper(me, me.threadId);

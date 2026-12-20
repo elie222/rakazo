@@ -30,6 +30,7 @@ const SHAPED: { [K in PageKitComponentName]?: { [P in keyof Props<K>]?: readonly
   Checklist: { items: ["text", "done", "meta", "id"] },
   Table: { columns: [], rows: [], align: [] },
   Segmented: { options: ["value", "label", "count"] },
+  Plot: { spec: ["marks", "data"], data: [] },
   LineChart: {
     points: ["label", "value"],
     lines: ["label", "values"],

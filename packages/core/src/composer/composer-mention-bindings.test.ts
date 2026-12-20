@@ -210,6 +210,11 @@ describe("completed mention occurrence bindings", () => {
     );
   });
 
+  it("checks overlaps against the last accepted mention even after rejecting a shorter one", () => {
+    const whole = { start: 0, end: 13, mention: { ...bot, name: "Bob and @Bob" } };
+    expect(validateComposerMentionBindings(text, [whole, ...bindings])).toEqual([whole]);
+  });
+
   it("validates persisted metadata without inferring ambiguous identities", () => {
     expect(validateComposerMentionBindings(text, bindings)).toEqual(bindings);
     expect(

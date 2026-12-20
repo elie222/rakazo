@@ -1721,6 +1721,41 @@ describe("computer deletion", () => {
     expect((await view()).status).toBe(200);
     expect(resets()).toBe(2);
   });
+
+  it("completes a forced stop queued behind a delete while its screen lock stays stuck", async () => {
+    const { supervisorApp } = await import("./index.js");
+    const { withComputerScreenLock } = await import("./screens.js");
+    const { container } = computer();
+    const removeStarted = deferred();
+    const releaseRemove = deferred();
+    container.remove.mockImplementation(async () => {
+      removeStarted.resolve();
+      await releaseRemove.promise;
+      container.inspect.mockRejectedValue(dockerError(404));
+    });
+    const lockHeld = deferred();
+    const held = withComputerScreenLock("computer", () => lockHeld.promise);
+    try {
+      const deleting = supervisorApp.request("/computers/computer", {
+        method: "DELETE",
+        headers,
+      });
+      await removeStarted.promise;
+      const stopping = supervisorApp.request("/computers/computer/stop", {
+        method: "POST",
+        headers: { ...headers, "x-rakazo-discard-unsaved": "1" },
+      });
+      releaseRemove.resolve();
+      expect((await deleting).status).toBe(200);
+      const stopped = await stopping;
+      expect(stopped.status).toBe(404);
+      await expect(stopped.json()).resolves.toEqual({ error: "computer not found" });
+    } finally {
+      releaseRemove.resolve();
+      lockHeld.resolve();
+      await held;
+    }
+  });
 });
 
 describe("screen registry across run boundaries", () => {
@@ -1878,7 +1913,7 @@ describe("screen registry across run boundaries", () => {
     },
   );
 
-  it("waits for screen setup before replacing a container and clears its metadata", async () => {
+  it("replaces a container before blocked screen setup finishes and clears late metadata", async () => {
     const logic = await import("./supervisor-logic.js");
     const clearRegistry = vi.spyOn(logic, "clearComputerScreenRegistry");
     const { supervisorApp } = await import("./index.js");
@@ -1942,11 +1977,12 @@ describe("screen registry across run boundaries", () => {
         homePath: path.join(process.env.DATA_DIR!, "homes", "bot"),
       }),
     });
-    await vi.waitFor(() => expect(mocks.docker.createNetwork).toHaveBeenCalled());
-    expect(existing.remove).not.toHaveBeenCalled();
-    gate.resolve();
+    try {
+      expect((await replacement).status).toBe(200);
+    } finally {
+      gate.resolve();
+    }
     expect((await claim).status).toBe(200);
-    expect((await replacement).status).toBe(200);
     expect(existing.remove).toHaveBeenCalledWith({ force: true });
     const cleanup = clearRegistry.mock.calls.find(([, , id]) => id === existing.id);
     expect(cleanup).toBeDefined();
@@ -2334,6 +2370,59 @@ describe("computer network reclaim", () => {
   }
 
   describe("on stop", () => {
+    function forceStop(app: typeof import("./index.js").supervisorApp, signal: AbortSignal) {
+      return app.request("/computers/computer/stop", {
+        method: "POST",
+        headers: { ...headers, "x-rakazo-discard-unsaved": "1" },
+        signal,
+      });
+    }
+
+    it("finishes a late force stop and network cleanup before the same bot can start", async () => {
+      const { supervisorApp } = await import("./index.js");
+      const { withBotLifecycleLock } = await import("./locks.js");
+      const container = computer();
+      const network = botNetwork();
+      mocks.docker.getNetwork.mockReturnValue(network);
+      const stopStarted = deferred();
+      const releaseStop = deferred();
+      const finish = container.stop.getMockImplementation()!;
+      container.stop.mockImplementationOnce(async () => {
+        stopStarted.resolve();
+        await releaseStop.promise;
+        await finish();
+      });
+      const caller = new AbortController();
+      const stopping = forceStop(supervisorApp, caller.signal);
+      await stopStarted.promise;
+      caller.abort();
+      const start = vi.fn(async () => {});
+      const next = withBotLifecycleLock("bot", start);
+      try {
+        await withBotLifecycleLock("other", async () => {});
+        expect(start).not.toHaveBeenCalled();
+      } finally {
+        releaseStop.resolve();
+        await Promise.all([stopping, next]);
+      }
+      expect(network.remove).toHaveBeenCalledBefore(start);
+    });
+
+    it("skips a queued force stop if the caller already gave up", async () => {
+      const { supervisorApp } = await import("./index.js");
+      const { withBotLifecycleLock } = await import("./locks.js");
+      const container = computer();
+      const caller = new AbortController();
+      const release = deferred();
+      const holder = withBotLifecycleLock("bot", () => release.promise);
+      const stopping = forceStop(supervisorApp, caller.signal);
+      caller.abort();
+      release.resolve();
+      await Promise.all([holder, stopping]);
+      expect(container.inspect).not.toHaveBeenCalled();
+      expect(container.stop).not.toHaveBeenCalled();
+    });
+
     it("disconnects the stopped computer, then gives its network back to Docker", async () => {
       const container = computer();
       const network = botNetwork();

@@ -31,10 +31,10 @@ import {
   lockOwner,
   lockSpacePolicy,
   managedOrganizationId,
+  mcpServerIn,
   mcpServerToolKeys,
   OrganizationAdminRequiredError,
   personalOrManagedOrganizationItemIn,
-  personalOrOrganizationItemIn,
   serverSecretIn,
   serverSecretOwner,
   THREAD_LOCK_TRANSACTION_OPTIONS,
@@ -75,7 +75,8 @@ import {
   mcpViewer,
   newMcpServerOwner,
 } from "../integrations/mcp-servers.js";
-import { serverAvailability } from "../spaces/name-claims.js";
+import { organizationServerAccess } from "../integrations/organization-server-spaces.js";
+import { assertOwnSpaces, serverAvailability } from "../spaces/name-claims.js";
 import { signalCapabilitiesChange } from "../spaces/organization-capabilities.js";
 import type { RouterContext } from "./context.js";
 import * as accounts from "./mcp-server-accounts.js";
@@ -182,16 +183,22 @@ export function mcpRoutes(ctx: RouterContext) {
   async function createMcpServer(
     actor: Actor,
     config: McpServerConfigInput,
-    owner: { botIds?: string[]; organization?: boolean } = {},
+    owner: { spaceIds?: string[]; botIds?: string[]; organization?: boolean } = {},
   ) {
-    const { botIds } = owner;
+    const { botIds, spaceIds } = owner;
     const organizationId = await newMcpServerOwner(deps, actor, owner.organization);
     const stored = await prepareMcpServer(actor, config);
     // A refused save drops the credential stored for it.
     const row = await persistPreparedSecret(deps.prisma, deps.secrets, stored ?? undefined, () =>
       deps.prisma.$transaction(async (tx) => {
         if (organizationId) await lockOwner(tx, organizationId, "mcp-endpoints");
+        if (spaceIds) {
+          if (!spaceIds.includes(actor.spaceId))
+            throw new ClientError("BAD_REQUEST", "Include the current space.");
+          await assertOwnSpaces(tx, actor, spaceIds);
+        }
         const row = await insertMcpServer(tx, actor, config, stored, {
+          availability: spaceIds ? { allSpaces: false, spaceIds } : undefined,
           everywhere: true,
           allBots: !botIds,
           ...(organizationId ? { organizationId } : {}),
@@ -496,7 +503,7 @@ export function mcpRoutes(ctx: RouterContext) {
     }
     // Only an organization's admins sign its server in; a member uses it as it is.
     const server = await deps.prisma.mcpServer.findFirst({
-      where: { id: input.serverId, ...personalOrOrganizationItemIn(actor) },
+      where: { id: input.serverId, ...mcpServerIn(actor) },
     });
     if (server) await assertMcpConnectionAllowed(deps.prisma, actor, server);
     const appProvider = input.card?.appProvider;
@@ -545,9 +552,12 @@ export function mcpRoutes(ctx: RouterContext) {
     mcp: {
       servers: {
         addAccount: accountRoutes.addAccount,
+        spaceAccess: authed.mcp.servers.spaceAccess.handler(({ context }) =>
+          organizationServerAccess(deps.prisma, context.actor),
+        ),
         list: authed.mcp.servers.list.handler(async ({ context }) => {
           const rows = await deps.prisma.mcpServer.findMany({
-            where: personalOrOrganizationItemIn(context.actor),
+            where: mcpServerIn(context.actor),
             include: { availableIn: AVAILABILITY_SELECT },
             orderBy: [{ name: "asc" }, { createdAt: "asc" }],
           });
@@ -581,6 +591,12 @@ export function mcpRoutes(ctx: RouterContext) {
         }),
         create: authed.mcp.servers.create.handler(({ context, input }) =>
           createMcpServer(context.actor, input),
+        ),
+        createInSpaces: authed.mcp.servers.createInSpaces.handler(({ context, input }) =>
+          createMcpServer(context.actor, input.config, {
+            spaceIds: [...new Set(input.spaceIds)],
+            botIds: input.access.allBots ? undefined : input.access.botIds,
+          }),
         ),
         createForBots: authed.mcp.servers.createForBots.handler(({ context, input }) =>
           createMcpServer(context.actor, input.config, { botIds: input.botIds }),
@@ -749,7 +765,7 @@ export function mcpRoutes(ctx: RouterContext) {
               spaceId: context.actor.spaceId,
               userId: context.actor.userId,
               bot: { archivedAt: null },
-              server: personalOrOrganizationItemIn(context.actor),
+              server: mcpServerIn(context.actor),
             },
             orderBy: { createdAt: "asc" },
           });
@@ -763,7 +779,7 @@ export function mcpRoutes(ctx: RouterContext) {
               botId: input.botId,
               spaceId: context.actor.spaceId,
               userId: context.actor.userId,
-              server: personalOrOrganizationItemIn(context.actor),
+              server: mcpServerIn(context.actor),
             },
             orderBy: { createdAt: "asc" },
           });
@@ -796,7 +812,7 @@ export function mcpRoutes(ctx: RouterContext) {
             const servers = await tx.mcpServer.findMany({
               where: {
                 id: { in: serverIds },
-                ...personalOrOrganizationItemIn(context.actor),
+                ...mcpServerIn(context.actor),
               },
               select: { id: true },
             });
@@ -910,7 +926,7 @@ export function mcpRoutes(ctx: RouterContext) {
           // The account is connected now: check the server so it shows ok/error.
           void (async () => {
             const server = await deps.prisma.mcpServer.findFirst({
-              where: { id: serverId, revision, ...personalOrOrganizationItemIn(context.actor) },
+              where: { id: serverId, revision, ...mcpServerIn(context.actor) },
             });
             if (server)
               await beginMcpProbe(
@@ -923,7 +939,7 @@ export function mcpRoutes(ctx: RouterContext) {
         }),
         disconnect: authed.mcp.oauth.disconnect.handler(async ({ context, input }) => {
           const server = await deps.prisma.mcpServer.findFirst({
-            where: { id: input.serverId, ...personalOrOrganizationItemIn(context.actor) },
+            where: { id: input.serverId, ...mcpServerIn(context.actor) },
             select: { organizationId: true },
           });
           if (

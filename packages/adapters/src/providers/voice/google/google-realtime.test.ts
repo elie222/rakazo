@@ -138,6 +138,36 @@ describe("Google Gemini realtime session", () => {
     expect(events).toEqual([]);
   });
 
+  it("finishes silent history before microphone input without completing later background turns", async () => {
+    const session = await openGoogleRealtimeSession(
+      {
+        apiKey: "test",
+        instructions: "",
+        initialHistory: "Earlier chat",
+        tools: [],
+        onEvent: (event) => events.push(event),
+      },
+      context,
+      { url },
+    );
+    expect(session.historySeeded).toBe(true);
+    session.appendAudio("AAAA");
+    session.appendText?.("Update", false);
+    await vi.waitFor(() => expect(received).toHaveLength(4));
+    expect(received).toMatchObject([
+      { setup: { historyConfig: { initialHistoryInClientContent: true } } },
+      {
+        clientContent: {
+          turns: [{ role: "user", parts: [{ text: "Earlier chat" }] }],
+          turnComplete: true,
+        },
+      },
+      { realtimeInput: { mediaChunks: expect.any(Array) } },
+      { clientContent: { turnComplete: false } },
+    ]);
+    await session.close();
+  });
+
   it("starts one screen turn when a transcript follows an interruption", async () => {
     const session = await openGoogleRealtimeSession(
       {
