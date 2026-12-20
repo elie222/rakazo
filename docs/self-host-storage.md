@@ -231,6 +231,13 @@ recovery host and transfer destination must support incremental reads before
 you enable writes. Set `HOME_STORAGE_INCREMENTAL=true` alongside
 `HOME_STORAGE_COMPRESSION=zstd` to opt in for remote exports to object storage.
 
+For a single-workspace pilot, use `HOME_STORAGE_INCREMENTAL=sha256:<digest>`
+instead of `true`. Compute the lowercase SHA-256 hex digest of the exact UTF-8
+computer home key without a trailing newline. Use the same setting on each
+writer. Only that home can reuse guest files and write incremental revisions.
+Other values disable incremental writes. Check `home.incremental` on
+`home.storage.uploaded` to confirm the format actually written.
+
 A revision stores an encrypted list of independently encrypted parts. Changed
 saves can reuse matching parts from the same computer’s first incremental save
 of the UTC day. Parts added later that day may be written again. A new day

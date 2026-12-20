@@ -24,7 +24,7 @@ import {
 } from "./home-archive.js";
 import type { HomeCacheOptions, HomeCacheState } from "./home-cache-lock.js";
 import { canDetachHome, sameComputer, withHomeEvictionLock } from "./home-cache-lock.js";
-import { blockRevision } from "./home-incremental.js";
+import { blockOwners, blockRevision, incrementalHomes } from "./home-incremental.js";
 import {
   downloadHome,
   HOMES_PREFIX,
@@ -90,14 +90,12 @@ export { HomeSaveConflictError } from "./home-versions.js";
  * revisions, spread over recent days (`keptHomeRevisions`), stay restorable; the rest are deleted.
  * Reads first bring the cache up to the stored revision, so a cache that was removed, or that
  * another host replaced, is downloaded again.
- *
- * Docker computers keep mounting the cached directory (this extends `LocalAgentHomeStore`);
- * their checkpoints upload it. Remote computers' saves upload straight from their staged files,
- * and their cached copy, used only to restore and read them, is removed after an hour unread.
+ * Mounted homes upload their cached directory. Remote computers upload from staging instead.
  * Sandboxes never see storage credentials or object URLs: files still reach them only through
  * checkout and workspace import.
  */
 export class ObjectAgentHomeStore extends LocalAgentHomeStore {
+  readonly incremental: (homeKey: string) => boolean;
   private readonly recentExports = new Map<string, ExportCounts & { revision: string }>();
   private lastTeamEntries?: ReturnType<typeof teamEntries>;
   private readonly readers = new Map<string, number>();
@@ -113,9 +111,10 @@ export class ObjectAgentHomeStore extends LocalAgentHomeStore {
     private readonly limits: HomeArchiveLimits = DEFAULT_HOME_ARCHIVE_LIMITS,
     saveLimits?: WorkspaceExportLimits,
     private readonly compress = false,
-    readonly incremental = false,
+    incremental?: string,
   ) {
     super(root, saveLimits);
+    this.incremental = incrementalHomes(compress ? incremental : undefined);
   }
 
   override describe() {
@@ -700,7 +699,7 @@ export class ObjectAgentHomeStore extends LocalAgentHomeStore {
     if (!stored) throw new Error("Agent home has no computer");
     const base = options.base === undefined ? stored.revision : options.base;
     const revision =
-      this.incremental && this.compress && options.source && !options.full
+      this.incremental(botId) && options.source && !options.full
         ? blockRevision(base)
         : newRevision();
     const restoreId = stored.restoreId;
@@ -815,6 +814,7 @@ export class ObjectAgentHomeStore extends LocalAgentHomeStore {
     }
     getLogger().info("home.storage.uploaded", {
       ...(changed && { comparisonSkipped: true }),
+      "home.incremental": Boolean(blockOwners(revision)),
       "home.compression": this.compress ? "zstd" : "none",
       "home.archive.bytes": archive.bytes(),
       "home.object.bytes": bytes,

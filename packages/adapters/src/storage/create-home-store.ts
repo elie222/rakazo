@@ -49,7 +49,7 @@ export function createAgentHomeStore(
       DEFAULT_HOME_ARCHIVE_LIMITS,
       saveLimits,
       env.HOME_STORAGE_COMPRESSION === "zstd",
-      env.HOME_STORAGE_INCREMENTAL === "true",
+      env.HOME_STORAGE_INCREMENTAL,
     );
   }
   const remoteDisk = localOnly ? undefined : createRemoteDiskProvider(env);
