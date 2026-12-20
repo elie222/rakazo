@@ -36,8 +36,11 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { ReplyDismissButton } from "../components/composer/reply-dismiss-button";
 import { SandboxedHtmlPreview } from "../components/media/sandboxed-html-preview";
 import { NativeActionButton } from "../components/native/native-action-button";
+import type { PagePinMenuProps } from "../components/pages/page-pin-menu";
+import { PagePinMenu } from "../components/pages/page-pin-menu";
 import { QuoteSheet } from "../components/thread/quote-sheet";
 import { currentApiBase } from "../lib/api/api";
+import { errorText } from "../lib/api/user-error";
 import { useTopBarInset } from "../lib/layout/floating-header";
 import { useSideInsets } from "../lib/layout/side-insets";
 import { useMobileTokens, useResolvedAppearance } from "../lib/native/native";
@@ -58,13 +61,13 @@ import {
   pageMessage,
 } from "../lib/pages/pages";
 import { usePageTap } from "../lib/pages/use-page-tap";
+import { rpcQuery, useSave } from "../lib/query/query";
 
 type Loaded =
   | { status: "loading" }
   | { status: "error"; error: unknown }
   | { status: "ready"; page: PageDetail; document: string };
 
-/** A page full screen: the page itself under a close button and a share button. */
 export default function PageScreen() {
   const { pageId, widgetOpen } = useLocalSearchParams<{ pageId: string; widgetOpen?: string }>();
   return <PageReader key={pageId} pageId={pageId} widgetOpen={widgetOpen} />;
@@ -81,6 +84,31 @@ function PageReader({ pageId, widgetOpen }: { pageId: string; widgetOpen?: strin
   // Pages paint the web palette's background; the screen around them matches it.
   const pageBackground = webTokensForAppearance(theme).background;
   const [loaded, setLoaded] = useState<Loaded>({ status: "loading" });
+  const pin = useSave({
+    save: (input: { destination: "chat" | "sidebar"; pinned: boolean }, send) =>
+      send("pages/pin", { pageId, ...input }),
+    stale: [
+      rpcQuery("pins/list", {}).queryKey.slice(0, -1),
+      rpcQuery("pages/chatPins", {}).queryKey.slice(0, -1),
+    ],
+    onSaved: ({ pinned, chatPinned }) =>
+      setLoaded((current) =>
+        current.status === "ready"
+          ? { ...current, page: { ...current.page, pinned, chatPinned } }
+          : current,
+      ),
+    onFailed: (error) => Alert.alert(t`Could not update pin`, errorText(error, t`Try again.`)),
+  });
+  const page = loaded.status === "ready" ? loaded.page : undefined;
+  const pinOptions = [
+    ...(page && pageChat(page)
+      ? [{ id: "chat" as const, title: t`In chat`, checked: !!page.chatPinned }]
+      : []),
+    { id: "sidebar" as const, title: t`In chat list`, checked: !!page?.pinned },
+  ].map((option) => ({
+    ...option,
+    onPress: () => pin.run({ destination: option.id, pinned: !option.checked }),
+  }));
   const [attempt, setAttempt] = useState(0);
 
   const topBarInset = useTopBarInset();
@@ -361,7 +389,13 @@ function PageReader({ pageId, widgetOpen }: { pageId: string; widgetOpen?: strin
             <Stack.Toolbar.Button icon="xmark" accessibilityLabel={t`Close`} onPress={close} />
           </Stack.Toolbar>
           {loaded.status === "ready" ? (
-            <PageActions page={loaded.page} review={review} share={share} />
+            <PageActions
+              pinOptions={pinOptions}
+              pinPending={pin.pending}
+              page={loaded.page}
+              review={review}
+              share={share}
+            />
           ) : null}
         </>
       ) : (
@@ -378,6 +412,7 @@ function PageReader({ pageId, widgetOpen }: { pageId: string; widgetOpen?: strin
           />
           {loaded.status === "ready" ? (
             <View style={styles.actions}>
+              <PagePinMenu options={pinOptions} pending={pin.pending} />
               <NativeActionButton
                 accessibilityLabel={t`Review page`}
                 icon={{ ios: "bubble", android: "chatbubble-outline", size: 20 }}
@@ -401,10 +436,14 @@ function PageReader({ pageId, widgetOpen }: { pageId: string; widgetOpen?: strin
 }
 
 function PageActions({
+  pinOptions,
+  pinPending,
   page,
   review,
   share,
 }: {
+  pinOptions: PagePinMenuProps["options"];
+  pinPending: boolean;
   page: PageDetail;
   review: () => void;
   share: () => void;
@@ -414,6 +453,9 @@ function PageActions({
   return (
     <Stack.Toolbar placement="right">
       {widget ? <Stack.Toolbar.Button icon="rectangle.grid.2x2" {...widget} /> : null}
+      <Stack.Toolbar.View>
+        <PagePinMenu options={pinOptions} pending={pinPending} />
+      </Stack.Toolbar.View>
       <Stack.Toolbar.Button icon="bubble" accessibilityLabel={t`Review page`} onPress={review} />
       <Stack.Toolbar.Button
         icon="square.and.arrow.up"

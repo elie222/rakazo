@@ -599,8 +599,8 @@ test("a bot's page shows in its reply, opens full screen, is shared by link and 
     pageFrame(page, title).getByRole("heading", { name: "Test dashboard", level: 1 }),
   ).toBeVisible();
   await captureScreenshot(page, testInfo, "page-full-screen");
-  // Opening lands on Close, and Tab reaches the title, Download PDF, Install as app, Pin to
-  // sidebar, Share and Comments before anything in the page.
+  // Opening lands on Close, and Tab reaches the title, Download PDF, Install as app, Pin page,
+  // Share and Comments before anything in the page.
   await expect(view.getByRole("button", { name: "Close page" })).toBeFocused();
   await page.keyboard.press("Tab");
   await expect(view.getByRole("button", { name: title })).toBeFocused();
@@ -609,7 +609,16 @@ test("a bot's page shows in its reply, opens full screen, is shared by link and 
   await page.keyboard.press("Tab");
   await expect(view.getByRole("button", { name: "Install as app" })).toBeFocused();
   await page.keyboard.press("Tab");
-  await expect(view.getByRole("button", { name: "Pin to sidebar" })).toBeFocused();
+  const pinPage = view.getByRole("button", { name: "Pin page" });
+  await expect(pinPage).toBeFocused();
+  await pinPage.press("Enter");
+  const chatPin = page.getByRole("menuitemcheckbox", { name: "In chat", exact: true });
+  await chatPin.click();
+  await expect(chatPin).toBeChecked();
+  await expect(page.getByRole("menuitemcheckbox", { name: "In sidebar" })).not.toBeChecked();
+  await captureScreenshot(page, testInfo, "page-pin-destinations");
+  await page.keyboard.press("Escape");
+  await expect(pinPage).toBeFocused();
   await page.keyboard.press("Tab");
   await expect(view.getByRole("button", { name: "Share" })).toBeFocused();
   await page.keyboard.press("Tab");

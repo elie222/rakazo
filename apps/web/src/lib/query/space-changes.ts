@@ -82,6 +82,7 @@ const READS: Record<ReadChangeKind, readonly Procedure[]> = {
   ],
   vault: [["vault", "list"]],
   pages: [
+    ["pages", "chatPins"],
     ["pages", "get"],
     ["pages", "list"],
     ["pins", "list"],
