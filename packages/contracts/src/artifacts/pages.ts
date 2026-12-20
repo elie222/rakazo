@@ -79,6 +79,7 @@ export const PageSummarySchema = z.strictObject({
   visibility: PageVisibilitySchema,
   currentVersion: z.number().int().positive(),
   pinned: z.boolean(),
+  chatPinned: z.boolean().optional(),
   /** The page-kit icon and color its app icon is drawn with; null until the bot picks them. */
   icon: z.string().nullable(),
   iconColor: PageIconColorSchema.nullable(),

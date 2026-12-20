@@ -833,6 +833,7 @@ describeWithDatabase("API authorization and resource isolation", () => {
       ["pageReviews/saveState"],
       ["pageReviews/image"],
       ["pages/list"],
+      ["pages/chatPins"],
       ["pages/get"],
       ["pages/rename"],
       ["pages/setVisibility"],
