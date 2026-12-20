@@ -134,9 +134,14 @@ describe.skipIf(!enabled)("typed replies to waiting cards (PostgreSQL)", () => {
     },
   );
 
-  it.each(["bot", "group"] as const)(
-    "routes a %s helper reply only to its working owner and refuses stale sends",
-    async (kind) => {
+  it.each([
+    ["bot", "user"],
+    ["group", "user"],
+    ["bot", "reaction"],
+    ["bot", "follow_up"],
+  ] as const)(
+    "routes a %s helper reply for a %s run and refuses stale sends",
+    async (kind, trigger) => {
       const target = kind === "group" ? groupTarget : privateTarget();
       const parent = await send(target);
       const card = await createThreadMessage(system, {
@@ -189,7 +194,7 @@ describe.skipIf(!enabled)("typed replies to waiting cards (PostgreSQL)", () => {
       await system.run.update({ where: { id: helper.id }, data: { userId: actor.userId } });
       await system.run.update({ where: { id: parent.runId }, data: { trigger: "messaging" } });
       await expect(reply("external")).rejects.toMatchObject({ code: "CONFLICT" });
-      await system.run.update({ where: { id: parent.runId }, data: { trigger: "user" } });
+      await system.run.update({ where: { id: parent.runId }, data: { trigger } });
       expect((await reply("first")).runIds).toEqual([helper.id]);
       expect((await reply("first")).runIds).toEqual([helper.id]);
       const claimed = await runAsSystem("claim helper reply", () =>

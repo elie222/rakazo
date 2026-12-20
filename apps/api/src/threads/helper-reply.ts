@@ -97,7 +97,7 @@ export async function sendHelperReply(
         threadId: target.threadId,
         botId: repliedBotId,
         userId: actor.userId,
-        trigger: { in: ["user", "follow_up"] },
+        trigger: { in: ["user", "follow_up", "reaction"] },
       },
       select: { id: true },
     }))
