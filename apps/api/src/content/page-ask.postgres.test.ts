@@ -89,7 +89,9 @@ describe.skipIf(!enabled)("asking a page's bot (PostgreSQL)", () => {
       where: { threadId: thread.id, role: "user" },
       select: { blocks: true, runId: true },
     });
-    expect(asked.blocks).toEqual([{ kind: "text", text: `[Plan](page:${page.id})\nNext step?` }]);
+    expect(asked.blocks).toEqual([
+      { kind: "text", text: `> [Plan](page:${page.id})\n\nNext step?` },
+    ]);
 
     const answer = next();
     const reply = await createThreadMessage(system, {

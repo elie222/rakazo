@@ -97,6 +97,18 @@ describe("withPendingSends", () => {
     expect(withPendingSends(fromMe, [group], "group1", "t1", "me")).toBe(fromMe);
   });
 
+  it("keeps a confirmed send when a live event happens to share its sequence", () => {
+    const progress = { ...stored(3, "working"), id: "progress:run", role: "bot" as const };
+    const shown = withPendingSends(
+      [progress],
+      [{ ...pending, acceptedSeq: 3 }],
+      "bot1",
+      "t1",
+      "me",
+    );
+    expect(shownTexts(shown)).toEqual(["new words"]);
+  });
+
   it("shows nothing in another chat", () => {
     expect(withPendingSends(messages, [pending], "bot2", "t2", "me")).toBe(messages);
     expect(withPendingSends(messages, [], "bot1", "t1", "me")).toBe(messages);
@@ -117,6 +129,14 @@ describe("withoutDeliveredSends", () => {
     afterSeq: 2,
     acceptedSeq: 3,
   };
+
+  it("keeps a private send when the same bot's shared chat is ahead", () => {
+    const waiting = [{ ...accepted, threadId: "private" }];
+    expect(withoutDeliveredSends(waiting, [stored(9, "later")], "bot1")).toBe(waiting);
+    expect(
+      withoutDeliveredSends(waiting, [{ ...stored(3, "new words"), threadId: "private" }], "bot1"),
+    ).toEqual([]);
+  });
 
   it("drops a send once the chat holds its stored message, and only then", () => {
     const waiting = [accepted, { ...accepted, clientNonce: "n2", acceptedSeq: undefined }];

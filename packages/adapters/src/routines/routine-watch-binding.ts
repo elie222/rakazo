@@ -2,7 +2,7 @@ import type { ConnectorTool } from "@rakazo/adapter-kit";
 import type { WatchBinding } from "@rakazo/contracts";
 import { TRANSFERRED_WATCH_ROUTE, WatchBindingSchema } from "@rakazo/contracts";
 import type { Prisma, PrismaClient } from "@rakazo/db";
-import { personalOrOrganizationItemIn, usableMcpServerIn } from "@rakazo/db";
+import { mcpServerIn, usableMcpServerIn } from "@rakazo/db";
 import { storedRoutineWatchState } from "./routine-mcp-watch.js";
 import type { RoutineWatchTarget } from "./routine-watch.js";
 import { sha256 } from "./routine-watch-reading.js";
@@ -67,7 +67,7 @@ export async function blockedMcpWatch(
   const blocked = await prisma.mcpServer.findMany({
     where: {
       AND: [
-        personalOrOrganizationItemIn(routine),
+        mcpServerIn(routine),
         { OR: [{ allBots: true }, { assignments: { some: { botId, spaceId, userId } } }] },
       ],
       enabled: true,

@@ -5,6 +5,7 @@ export type Panel =
   | "routine"
   | "create-group"
   | "group-settings"
+  | "side-chat"
   | null;
 export type RightPanelState = { panel: Panel; routineId?: string };
 

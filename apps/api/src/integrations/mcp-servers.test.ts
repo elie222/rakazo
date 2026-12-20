@@ -1,4 +1,4 @@
-import { MCP_OAUTH_CLIENT_REQUIRED, McpServerSchema } from "@rakazo/contracts";
+import { MCP_OAUTH_CLIENT_REQUIRED, McpServerSchema, mcpServerConnection } from "@rakazo/contracts";
 import { describe, expect, it } from "vitest";
 import { assertMcpRemoteEndpoint, filterValidMcpServerDtos, mcpServerDto } from "./mcp-servers.js";
 
@@ -170,6 +170,36 @@ describe("filterValidMcpServerDtos", () => {
     healthCheckedAt: null,
     createdAt: new Date(0),
     updatedAt: new Date(0),
+  });
+
+  it("does not treat anonymous tool discovery as sign-in for a protected account", () => {
+    const server = {
+      ...row("mail", "streamable_http"),
+      endpoint: "https://gmailmcp.googleapis.com/mcp/v1",
+      healthStatus: "ok",
+    };
+    const unsigned = { ...oauth, status: "none" as const, clientId: null };
+    const accounts = filterValidMcpServerDtos([
+      mcpServerDto(server, oauth, viewer),
+      mcpServerDto({ ...server, id: "second", accountOfId: server.id }, unsigned, viewer),
+    ]);
+    expect(accounts.map(mcpServerConnection)).toEqual(["connected", "needs_sign_in"]);
+    expect(mcpServerConnection(mcpServerDto(server, unsigned, viewer))).toBe("needs_client");
+    for (const client of [{ defaultClient: true }, { clientId: "client" }]) {
+      expect(mcpServerConnection(mcpServerDto(server, { ...unsigned, ...client }, viewer))).toBe(
+        "needs_sign_in",
+      );
+    }
+    for (const auth of [{ hasBearerToken: true }, { hasRequestHeaders: true }]) {
+      expect(mcpServerConnection(mcpServerDto(server, { ...unsigned, ...auth }, viewer))).toBe(
+        "connected",
+      );
+    }
+    expect(
+      mcpServerConnection(
+        mcpServerDto({ ...server, endpoint: "https://public.example.test" }, unsigned, viewer),
+      ),
+    ).toBe("connected");
   });
 
   it("offers sign-in after a failed account probe only when its own server can supply the client", () => {

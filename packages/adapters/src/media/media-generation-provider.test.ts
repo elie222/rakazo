@@ -195,6 +195,12 @@ describe("media generation connection", () => {
     });
     expect(fetch).toHaveBeenCalledTimes(1);
   });
+  it.each([400, 422])("recognizes a rejected video submission (HTTP %i)", async (status) => {
+    const { provider } = setup(new Response(null, { status }));
+    await expect(
+      provider.generateVideo({ prompt: "move", durationSeconds: 4 }, context),
+    ).rejects.toMatchObject({ code: "invalid_input" });
+  });
   it("sanitizes network errors and malformed responses", async () => {
     const { provider, fetch } = setup();
     fetch.mockRejectedValueOnce(new Error("fake-key private endpoint"));

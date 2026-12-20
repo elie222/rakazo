@@ -164,9 +164,11 @@ export interface SandboxProvider extends DevSandboxProviderMethods {
       /**
        * When the saved workspace a replacement would restore was read from the computer. A
        * provider that can only bring `providerRef` back from an older snapshot of its own
-       * reports it gone instead, so the newer save wins.
+       * reports it gone unless the caller first marks it for a verified restore.
        */
       savedAt?: Date;
+      /** Before starting an older, healthy disk as a restore base, fence it from use and saves. */
+      beginWorkspaceRestore?: () => Promise<void>;
       /**
        * The size to start at. A computer already running keeps its size; without one, a stopped
        * computer resumes at its current size and a new one starts at the standard size. A size
@@ -192,6 +194,8 @@ export interface SandboxProvider extends DevSandboxProviderMethods {
   provisionKind?(homeKey?: string): Promise<ComputerRef["kind"]>;
   /** Whether provision() would start this home on a provider account its owner connected. */
   ownConnection?(homeKey: string): Promise<boolean>;
+  /** Whether the provider provision() would start this home on serves `pageBrowser`. */
+  offersPageBrowser?(homeKey: string): Promise<boolean>;
   /**
    * Read-only probe that never starts or resumes anything. Resolves true only when the provider
    * reports this exact reference running, and false only when it reports it not running or gone;

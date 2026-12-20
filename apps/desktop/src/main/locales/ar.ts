@@ -51,6 +51,7 @@ export const AR_MESSAGES: Record<string, string> = {
   "Checking for Updates…": "جارٍ التحقق من وجود تحديثات…",
   "Downloading Update…": "جارٍ تنزيل التحديث…",
   "Restart to Update…": "إعادة التشغيل للتحديث…",
+  "Installing Update…": "جارٍ تثبيت التحديث…",
   "Downloading Rakazo {version}…": "جارٍ تنزيل Rakazo {version}…",
   "Rakazo {version} is ready to install.": "Rakazo {version} جاهز للتثبيت.",
   Restart: "إعادة التشغيل",
@@ -77,6 +78,9 @@ export const AR_MESSAGES: Record<string, string> = {
     "هل تسمح لمزوّد الخدمة الصوتية بقراءة محتوى {app} والتحكم فيه أثناء حديثك؟",
   "It will receive your audio and window text, and may see images of the whole app window.":
     "سيتلقى المزوّد صوتك ونص النافذة، وقد يرى صورًا لنافذة التطبيق بأكملها.",
+  "Allow hands-free Live on this device": "السماح باستخدام Live دون استخدام اليدين على هذا الجهاز",
+  "Hands-free Live can switch apps, click and fill empty fields without asking. Nearby voices or misleading screens could trigger actions.":
+    "يمكن لوضع Live دون استخدام اليدين التبديل بين التطبيقات والنقر وملء الحقول الفارغة دون طلب إذنك. قد تؤدي أصوات قريبة أو معلومات مضللة على الشاشة إلى تنفيذ إجراءات.",
   "Allow and start Live": "السماح وبدء Live",
   "Allow {provider} to control apps when you start Live?":
     "هل تسمح لـ {provider} بالتحكم في التطبيقات عند بدء Live؟",

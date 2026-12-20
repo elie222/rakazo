@@ -14,7 +14,12 @@ import {
   MODEL_CREDIT_AMOUNTS,
   ModelCreditAmountSchema,
 } from "@rakazo/contracts";
-import { ownKeySubscriptionCents, subscribedTier, tierPriceCents } from "@rakazo/core";
+import {
+  formatComputerHoursLeft,
+  ownKeySubscriptionCents,
+  subscribedTier,
+  tierPriceCents,
+} from "@rakazo/core";
 import { writeSaved } from "@rakazo/core/query";
 import {
   formatBillingAmount,
@@ -225,7 +230,8 @@ export default function BillingScreen() {
                 : [
                     {
                       id: offer.tier,
-                      title: `${offer.name} · ${tierPrice(cents)}`,
+                      title: offer.name,
+                      subtitle: tierPrice(cents),
                       state: offer.tier === currentTier.tier ? ("on" as const) : ("off" as const),
                     },
                   ];
@@ -275,7 +281,7 @@ export default function BillingScreen() {
         {canBuy || offersPlayPlan(status) ? (
           <SettingsRow
             title={plan && !status.byokFreeUntil ? t`Change plan` : t`Choose a plan`}
-            prominent
+            chevron="right"
             onPress={() => openFromSettingsSheet(router, "/paywall?dismissible=1")}
           />
         ) : null}
@@ -290,7 +296,10 @@ export default function BillingScreen() {
                 : undefined
           }
         >
-          <SettingsRow title={t`Computer hours left`} value={String(status.computerHoursLeft)} />
+          <SettingsRow
+            title={t`Computer hours left`}
+            value={formatComputerHoursLeft(status.computerHoursLeft, locale)}
+          />
           {status.computerHoursResetAt ? (
             <SettingsRow title={t`Resets`} value={formatDate(status.computerHoursResetAt)} />
           ) : null}

@@ -1,3 +1,5 @@
+import { buffer } from "node:stream/consumers";
+import { gunzipSync } from "node:zlib";
 import type {
   ApiResponse,
   ArtifactRequest,
@@ -53,6 +55,7 @@ import {
   desktopCommandResponder,
   simpleCommand,
 } from "../../../computers/screens/linux-desktop.test-support.js";
+import { DEFAULT_HOME_ARCHIVE_LIMITS, readHomeArchive } from "../../../storage/home-archive.js";
 import { workspaceArchive } from "../../../storage/workspace-archive.test-support.js";
 import type { BoatSandboxSdk } from "./boat-client.js";
 import {
@@ -506,6 +509,7 @@ export class FakeBoatApi implements BoatSandboxSdk {
       error: null,
       endedAt: at,
     };
+    box.sandbox.stop.forced = stopRequest?.force === true;
     if (!stopRequest?.force) this.snapshotDisk(box);
     else box.files = new Map(box.snapshot);
     return this.action(box);
@@ -515,6 +519,8 @@ export class FakeBoatApi implements BoatSandboxSdk {
     box.snapshot = new Map(box.files);
     box.sandbox.snapshotAvailable = true;
     box.sandbox.snapshotCompletedAt = new Date();
+    box.sandbox.snapshotVerifiedAt = new Date();
+    box.sandbox.lastSnapshotStatus = "completed";
   }
 
   async update({ sandboxId, updateSandboxRequest }: UpdateRequest): Promise<SandboxInfoResponse> {
@@ -635,7 +641,7 @@ export class FakeBoatApi implements BoatSandboxSdk {
     // Boat's runner cannot start `systemd-run`, so the command never starts.
     const result = box.damaged
       ? finished({ exitCode: 1, stderr: 'Executable not found in $PATH: "systemd-run"\n' })
-      : this.shell(box, commandRequest.command);
+      : await this.shell(box, commandRequest.command);
     if (!commandRequest.detached) return result;
     const processId = ++this.nextProcessId;
     this.detached.set(processId, { sandboxId, result, endsAt: Date.now() + this.detachedRunMs });
@@ -791,11 +797,31 @@ export class FakeBoatApi implements BoatSandboxSdk {
     };
   }
 
-  private shell(box: FakeSandbox, wrapped: string): CommandResponse {
+  private async shell(box: FakeSandbox, wrapped: string): Promise<CommandResponse> {
     // The adapter wraps commands as `timeout ... bash -lc <command>`.
     const tokens = parse(wrapped, (name) => `$${name}`);
     const last = tokens.at(-1);
     const command = tokens[0] === "timeout" && typeof last === "string" ? last : wrapped;
+    if (command.startsWith("python3 -I -c ") && command.includes("RKZH")) {
+      const [home, dir, count] = parse(command).slice(-4).map(String);
+      async function* frames() {
+        for (let i = 0; i < Number(count); i++)
+          yield gunzipSync(box.files.get(`${dir}/${i}`)!.content);
+      }
+      const restored = new Map<string, FakeFile>();
+      await readHomeArchive(frames(), DEFAULT_HOME_ARCHIVE_LIMITS, {
+        async directory() {},
+        async file(name, mode, body) {
+          restored.set(`${home}/${name}`, {
+            content: await buffer(body),
+            executable: Boolean(mode & 0o100),
+          });
+        },
+      });
+      for (const path of box.files.keys()) if (path.startsWith(`${home}/`)) box.files.delete(path);
+      for (const [name, file] of restored) box.files.set(name, file);
+      return finished({});
+    }
     const desktop = this.desktop(command);
     if (desktop) return finished(desktop);
 
@@ -855,13 +881,15 @@ export class FakeBoatApi implements BoatSandboxSdk {
         // The real walk leaves skipped browser state out before counting or archiving it.
         .filter(([relative]) => !shouldSkipPortableWorkspaceFile(relative))
         .sort(([a], [b]) => a.localeCompare(b));
-      const maxFiles = command.match(/wc -l < "\$archive\.sizes"\)" -gt (\d+) /)?.[1];
-      const maxBytes = command.match(/ -gt (\d+) \]; then [^\n]*; exit 5; fi/)?.[1];
-      if (maxFiles !== undefined && files.length > Number(maxFiles)) {
-        return finished({ exitCode: 4 });
-      }
+      const maxFiles = command.match(/"\$files" -gt (\d+) /)?.[1];
+      const maxBytes = command.match(/"\$bytes" -gt (\d+) /)?.[1];
       const bytes = files.reduce((total, [, file]) => total + file.content.byteLength, 0);
-      if (maxBytes !== undefined && bytes > Number(maxBytes)) return finished({ exitCode: 5 });
+      const stdout = `${files.length} ${bytes}\n`;
+      if (maxFiles !== undefined && files.length > Number(maxFiles)) {
+        return finished({ exitCode: 4, stdout });
+      }
+      if (maxBytes !== undefined && bytes > Number(maxBytes))
+        return finished({ exitCode: 5, stdout });
       box.files.set(String(parse(archive)[0]), {
         content: workspaceArchive(files),
         executable: false,

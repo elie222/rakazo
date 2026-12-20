@@ -242,6 +242,7 @@ export class BoatSandboxProvider extends LinuxDesktopSandbox implements SandboxP
       providerRef?: string;
       providerKind?: ComputerRef["kind"];
       savedAt?: Date;
+      beginWorkspaceRestore?: () => Promise<void>;
       size?: ComputerSize;
       trial?: boolean;
     },
@@ -265,6 +266,7 @@ export class BoatSandboxProvider extends LinuxDesktopSandbox implements SandboxP
       providerRef?: string;
       providerKind?: ComputerRef["kind"];
       savedAt?: Date;
+      beginWorkspaceRestore?: () => Promise<void>;
       size?: ComputerSize;
       trial?: boolean;
     },
@@ -275,6 +277,7 @@ export class BoatSandboxProvider extends LinuxDesktopSandbox implements SandboxP
       try {
         const running = await this.lifecycle.ensureRunnable(request.providerRef, context.signal, {
           savedAt: request.savedAt,
+          beginWorkspaceRestore: request.beginWorkspaceRestore,
           type,
         });
         return { ...this.ref(request.providerRef, request.botId, false), ...running };
@@ -636,7 +639,7 @@ export class BoatSandboxProvider extends LinuxDesktopSandbox implements SandboxP
   ): Promise<void> {
     const sandbox = this.target(computer);
     await this.desktops.stopBrowsers(computer, context);
-    await this.files.importWorkspace(sandbox, files, context);
+    await this.files.importWorkspace(sandbox, files, context, !computer.fresh);
   }
 
   keepAlive(computer: ComputerRef) {
@@ -722,7 +725,11 @@ export class BoatSandboxProvider extends LinuxDesktopSandbox implements SandboxP
       const { sandbox } = await this.client.get({ sandboxId: id }, { signal: context.signal });
       // A cancelled sandbox never got a machine, so there is nothing to stop.
       if (sandbox.state === "cancelled") return;
-      if (sandbox.state !== "archived" && sandbox.state !== "archiving") {
+      if (
+        sandbox.state !== "archived" &&
+        sandbox.state !== "archiving" &&
+        !boatStopInProgress(sandbox)
+      ) {
         await this.client.stop(
           { sandboxId: id, stopRequest: { exact: true } },
           { signal: context.signal },
@@ -730,7 +737,7 @@ export class BoatSandboxProvider extends LinuxDesktopSandbox implements SandboxP
       }
       let forced = false;
       let archivingSince: number | undefined;
-      await this.lifecycle.waitForState(id, new Set(["archived"]), context, async (current) => {
+      await this.lifecycle.waitForArchive(sandbox, context, async (current) => {
         if (forced || !options?.discardUnsaved) return;
         let reason: string | undefined;
         if (current.stop?.status === "failing") {

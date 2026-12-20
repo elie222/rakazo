@@ -123,6 +123,8 @@ export interface RealtimeVoiceSessionRequest {
   voiceId?: string;
   instructions: string;
   tools: RealtimeVoiceTool[];
+  /** Prior conversation for adapters that need history during setup. Never prompts a reply. */
+  initialHistory?: string;
   /** BCP-47 language the call is expected in, as a transcription hint. */
   language?: string;
   /** Audio format both ways; defaults to `pcmu_8k` for phone lines. */
@@ -146,6 +148,8 @@ export interface RealtimeVoiceSession {
   liveUsage?(): LiveVoiceUsage | undefined;
   /** The model sends `delegation` events, and takes any number of results for each. */
   readonly delegates?: boolean;
+  /** The adapter already loaded initialHistory. Do not append it again. */
+  readonly historySeeded?: boolean;
   /** Base64 audio in the session's `audioFormat` from the caller. Returns false if dropped. */
   appendAudio(payload: string, boundedReplay?: boolean): boolean;
   /** Signal the end of caller audio and allow final transcription events before closing. */

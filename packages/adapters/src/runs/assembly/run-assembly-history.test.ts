@@ -40,6 +40,46 @@ async function routineHistory(messages: ReturnType<typeof reply>[], cursor: numb
   return { ...compactedHistory, includeSemanticRecall: threadContext.includeSemanticRecall };
 }
 
+it.each([false, true])(
+  "keeps context through the side chat anchor (compacted: %s)",
+  async (compacted) => {
+    const main = [reply(8, "Before"), reply(9, "Anchor"), reply(10, "Later")];
+    const prisma = {
+      message: {
+        findUniqueOrThrow: async () => ({ threadId: "main", seq: 9 }),
+        findMany: async ({ where }: { where: { threadId: string; seq: { lte: number } } }) =>
+          where.threadId === "main" ? main.filter((m) => m.seq <= where.seq.lte).reverse() : [],
+      },
+    };
+    const { compactedHistory } = await readThreadHistory(
+      {
+        deps: { prisma },
+        run: { trigger: "user", botId: "bot", threadId: "side" },
+      } as unknown as ReadHistoryInput[0],
+      {
+        records: {
+          bot: { id: "bot" },
+          historyReach: "all",
+          messages: [reply(1, "Side reply"), reply(0, "Earlier side turn")],
+          thread: {
+            id: "side",
+            sideChatOfMessageId: "message-9",
+            historyCompactionSummary: compacted ? "Earlier summary" : null,
+            historyCompactedUpToSeq: compacted ? 0 : null,
+          },
+        } as unknown as ReadHistoryInput[1]["records"],
+      },
+    );
+    expect(compactedHistory.summary).toBe(compacted ? "Earlier summary" : null);
+    expect(compactedHistory.history.map((m) => m.content)).toEqual([
+      "Before",
+      "Anchor",
+      ...(compacted ? [] : ["Earlier side turn"]),
+      "Side reply",
+    ]);
+  },
+);
+
 describe("routine history alongside chat", () => {
   it("clips oversized chat replies and earlier results", async () => {
     const text = "A".repeat(30_000);

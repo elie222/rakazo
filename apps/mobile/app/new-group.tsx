@@ -173,6 +173,7 @@ export default function NewGroup() {
           contentInsetAdjustmentBehavior="automatic"
           style={[{ flex: 1 }, sideInsets]}
           contentContainerStyle={{
+            flexGrow: 1,
             padding: 24,
             paddingTop: Platform.OS === "ios" ? 24 : headerHeight + 24,
           }}
@@ -182,7 +183,7 @@ export default function NewGroup() {
           {step === "bots" ? (
             <BotChipPicker bots={bots} selected={selected} onChange={setSelected} />
           ) : (
-            <View key="name">
+            <View key="name" style={{ flex: 1 }}>
               <View style={{ alignItems: "center", marginTop: 24, marginBottom: 32 }}>
                 <GroupAvatar
                   size={120}
@@ -216,14 +217,6 @@ export default function NewGroup() {
                   paddingHorizontal: 14,
                 }}
               />
-              <NativeActionButton
-                fill
-                label={pending ? t`Creating…` : name.trim() ? t`Create` : t`Skip`}
-                prominence={name.trim() ? "primary" : "secondary"}
-                disabled={pending}
-                onPress={create}
-                style={{ marginTop: 24, borderRadius: 28 }}
-              />
               {error ? (
                 <Text
                   accessibilityRole="alert"
@@ -232,6 +225,18 @@ export default function NewGroup() {
                   {error}
                 </Text>
               ) : null}
+              <View style={{ marginTop: "auto", paddingTop: 48, paddingBottom: 16 }}>
+                <NativeActionButton
+                  fill
+                  label={
+                    pending ? t`Creating…` : name.trim() ? t`Create` : t`Create without a name`
+                  }
+                  prominence={name.trim() ? "primary" : "quiet"}
+                  disabled={pending}
+                  onPress={create}
+                  style={{ borderRadius: 28 }}
+                />
+              </View>
             </View>
           )}
         </ScrollView>
