@@ -10,7 +10,12 @@ const ReplySnapshotSchema = z.object({
   messageSegments: z.array(MessageBlock),
   pendingToolNames: z.array(z.string()),
   toolCalls: z.array(
-    z.object({ label: z.string(), executionId: z.string(), tool: z.string().optional() }),
+    z.object({
+      label: z.string(),
+      executionId: z.string(),
+      tool: z.string().optional(),
+      viaCodeMode: z.literal(true).optional(),
+    }),
   ),
   toolOutcomes: z.array(z.tuple([z.string(), z.enum(["succeeded", "failed", "stopped"])])),
   toolStepCalls: z.array(z.tuple([z.string(), ToolStepCallSchema])),

@@ -213,7 +213,8 @@ export function withReplyToolOutcomes(
 ): MessageBlock[] {
   return withToolStepOutcomes(
     reply.messageSegments,
-    reply.toolCalls.map(({ label, executionId, tool }) => ({
+    reply.toolCalls.map(({ label, executionId, tool, viaCodeMode }) => ({
+      viaCodeMode,
       label,
       outcome: reply.toolOutcomes.get(executionId) ?? unfinished,
       tool,

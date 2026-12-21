@@ -1,7 +1,7 @@
 import type { AgentRunRequest, AgentToolCompletion } from "@rakazo/adapter-kit";
 import type { ToolStepCall } from "@rakazo/contracts";
 import { storedImageMimeType } from "@rakazo/contracts";
-import { redactSecrets } from "@rakazo/core";
+import { isRecord, redactSecrets } from "@rakazo/core";
 import { isForeignKeyViolation } from "@rakazo/db";
 import { bestEffort, getLogger } from "@rakazo/logging";
 import { redactToolArgsForReview } from "../../approvals/auto-review.js";
@@ -98,6 +98,13 @@ export function keptToolResult(
   max = TOOL_CALL_TEXT_MAX_CHARS,
 ): string | undefined {
   if (resultNeverKept(completion)) return undefined;
+  if (
+    completion.name === "read_history" &&
+    isRecord(completion.result) &&
+    isRecord(completion.result.details) &&
+    completion.result.details.codeModeInspection === true
+  )
+    return undefined;
   let text: string;
   if (completion.error !== undefined) text = sanitizeConnectorError(completion.error, secrets);
   else {

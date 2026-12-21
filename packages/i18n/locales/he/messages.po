@@ -4311,6 +4311,10 @@ msgstr "קוד"
 msgid "Code from {host}"
 msgstr "הקוד מ-{host}"
 
+#: apps/web/src/components/messages/CodeModeActivity.tsx
+msgid "Code Mode for this run"
+msgstr "מצב קוד להרצה הזו"
+
 #. js-lingui-explicit-id
 #: packages/i18n/src/avatar-messages.ts
 msgid "Coffee"
@@ -6804,6 +6808,10 @@ msgstr "לא ניתן היה לשכוח את אישור Live."
 msgid "Couldn't install this app. Try again."
 msgstr "לא ניתן היה להתקין את האפליקציה. נסו שוב."
 
+#: apps/web/src/components/messages/CodeModeActivity.tsx
+msgid "Couldn’t load activity. Reopen to retry."
+msgstr "לא ניתן לטעון את הפעילות. יש לפתוח מחדש כדי לנסות שוב."
+
 #: apps/mobile/app/mail/index.tsx
 #: apps/web/src/pages/space/Mail.tsx
 msgid "Couldn't load conversation"
@@ -9068,6 +9076,10 @@ msgstr "יצירת דיוקן"
 msgid "Generate a set"
 msgstr "יצירת סט"
 
+#: apps/web/src/components/messages/CodeModeActivity.tsx
+msgid "Generated"
+msgstr "נוצר"
+
 #: apps/mobile/app/(settings)/billing.tsx
 msgid "Get a free month for each friend who starts a trial."
 msgstr "קבלו חודש חינם על כל חבר שמתחיל תקופת ניסיון."
@@ -10537,6 +10549,7 @@ msgstr "טוען ספקי קול…"
 #: apps/web/src/components/credential-providers/ProviderLogins.tsx
 #: apps/web/src/components/integrations/plugin-marketplace.tsx
 #: apps/web/src/components/integrations/skills-dialog.tsx
+#: apps/web/src/components/messages/CodeModeActivity.tsx
 #: apps/web/src/components/PageLoading.tsx
 #: apps/web/src/components/spaces/OrganizationMembersSettings.tsx
 #: apps/web/src/components/spaces/SpaceMembersSettings.tsx
@@ -12042,6 +12055,10 @@ msgstr "אין הרצות שתואמות למסננים האלה."
 msgid "No runs yet"
 msgstr "עדיין אין הרצות"
 
+#: apps/web/src/components/messages/CodeModeActivity.tsx
+msgid "No script available."
+msgstr "אין סקריפט זמין."
+
 #: apps/web/src/components/views/board-view.tsx
 msgid "No select field for board view"
 msgstr "אין שדה בחירה לתצוגת הלוח"
@@ -13223,6 +13240,10 @@ msgstr "בהמתנה"
 #: apps/web/src/pages/settings/settings-search.ts
 msgid "Permissions"
 msgstr "הרשאות"
+
+#: apps/web/src/pages/shell/composer/composer-parts.tsx
+msgid "Person"
+msgstr "אדם"
 
 #: apps/web/src/pages/shell/bots/agent-import-plan.tsx
 msgid "Persona"
@@ -14534,6 +14555,10 @@ msgstr "מחליף את פרטי ההתחברות השמורים עבור {0}"
 #: apps/mobile/components/thread/ask-block.tsx
 msgid "Replaces the login saved for {site}"
 msgstr "מחליף את פרטי ההתחברות השמורים עבור {site}"
+
+#: apps/web/src/components/messages/CodeModeActivity.tsx
+msgid "Replay"
+msgstr "הפעלה מחדש"
 
 #: apps/mobile/app/(settings)/general.tsx
 msgid "Replies and completed work"
@@ -16621,6 +16646,10 @@ msgstr "צליל להתראות שדורשות תשומת לב"
 msgid "Source"
 msgstr "מקור"
 
+#: apps/web/src/components/messages/CodeModeActivity.tsx
+msgid "Source withheld for privacy."
+msgstr "המקור הוסתר מטעמי פרטיות."
+
 #: apps/mobile/app/(settings)/_layout.tsx
 #: apps/mobile/app/new-bot.tsx
 #: apps/mobile/app/new-section.tsx
@@ -18129,6 +18158,12 @@ msgstr "הארגומנטים של הכלי חייבים להיות אובייק�
 #: apps/web/src/lib/routines/routine-draft.ts
 msgid "Tool arguments must be JSON"
 msgstr "הארגומנטים של הכלי חייבים להיות JSON"
+
+#. placeholder {0}: item.inputBytes
+#. placeholder {1}: item.outputBytes
+#: apps/web/src/components/messages/CodeModeActivity.tsx
+msgid "Tool data {0} bytes, returned {1} bytes"
+msgstr "נתוני הכלי: {0} בייט, הוחזרו {1} בייט"
 
 #: apps/web/src/pages/routines/routine-editor/trigger-cards.tsx
 msgid "Tool name"

@@ -27,7 +27,7 @@ import {
   useLocalSearchParams,
   useRouter,
 } from "expo-router";
-import { useCallback, useState } from "react";
+import { useCallback, useRef, useState } from "react";
 import { Alert, Linking, Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { McpOAuthClientSetup } from "../../components/integrations/mcp-oauth-client-setup";
@@ -45,6 +45,7 @@ import { LoadFailure } from "../../components/ui/load-failure";
 import { LoadingIndicator } from "../../components/ui/loading-indicator";
 import { useLiveStream } from "../../lib/api/roster-signals";
 import { errorText } from "../../lib/api/user-error";
+import { captureSessionScope } from "../../lib/api/verified-scope";
 import { mobileTokens } from "../../lib/appearance/appearance";
 import { loadLastBotId } from "../../lib/inbox/last-bot";
 import { signInToMcpServer } from "../../lib/integrations/mcp-oauth";
@@ -87,11 +88,14 @@ function PluginScreen() {
   const [noAuth, setNoAuth] = useState(new Set<string>());
   const [editingOAuthId, setEditingOAuthId] = useState<string | null>(null);
 
+  const connectAttempt = useRef<AbortController | null>(null);
   useFocusEffect(
     useCallback(() => {
       void loadLastBotId()
         .catch(() => "")
         .then(setLastBotId);
+      // Leaving the screen stops a connection still waiting on the browser.
+      return () => connectAttempt.current?.abort();
     }, []),
   );
   const botId = lastBotId ?? "";
@@ -213,12 +217,19 @@ function PluginScreen() {
     run(
       "header",
       async (send) => {
+        connectAttempt.current?.abort();
+        const controller = new AbortController();
+        connectAttempt.current = controller;
         const result = await connectCatalogItem(managedApp, connections, {
           begin: (input) => send("connections/begin", input),
           complete: (input) => send("connections/complete", input),
           openUrl: (url) => Linking.openURL(url),
-          signal: new AbortController().signal,
+          signal: controller.signal,
+          isCurrent: captureSessionScope(),
+        }).finally(() => {
+          if (connectAttempt.current === controller) connectAttempt.current = null;
         });
+        if (result.status === "aborted") return;
         if (result.status === "pending")
           Alert.alert(
             t`Connection pending`,

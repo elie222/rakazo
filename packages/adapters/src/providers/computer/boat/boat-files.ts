@@ -22,10 +22,8 @@ import {
   writePortableFilesInBatches,
 } from "../../../computers/computer-workspace.js";
 import {
-  ARCHIVE_TOLERATED_ERRORS,
   FIND_ENTRY_FORMAT,
   grepLineEndings,
-  onlyArchiveErrors,
   parseFindEntries,
   VANISHED_ENTRY_ERROR,
 } from "../../../computers/sandbox/workspace-shell.js";
@@ -45,7 +43,6 @@ import {
   shouldSkipPortableWorkspaceFile,
   workspaceSaveFindCommand,
   workspaceSaveTimeoutMs,
-  workspaceTarOptions,
 } from "../../../storage/workspace-save-policy.js";
 import { archiveDownload, InterruptedBoatDownload } from "./boat-archive-download.js";
 import type { BoatSandboxSdk } from "./boat-client.js";
@@ -56,15 +53,21 @@ import {
   diskFailure,
 } from "./boat-command-result.js";
 import type { BoatCommands } from "./boat-commands.js";
+import { directFileCommand, directMetadata, verifiedFile } from "./boat-direct-export.js";
 import { BoatApiError } from "./boat-errors.js";
 import { filterExport } from "./boat-export.js";
 import {
+  archiveListing,
+  archivePartCommand,
+  archiveSpace,
+  memoryArchive,
   needsParts,
   PARTS_READY,
   parseParts,
   parseSelection,
   prepareParts,
   reportLimit,
+  USE_MEMORY,
 } from "./boat-export-parts.js";
 import type { BoatLifecycle, BoatTarget } from "./boat-lifecycle.js";
 import { waitWithSignal } from "./boat-lifecycle.js";
@@ -136,7 +139,7 @@ export class BoatFiles {
   ): AsyncIterable<PortableFile | StreamedPortableFile> {
     const { id } = sandbox;
     // Prefer one archive. Boat rate limits API calls by IP.
-    const archive = `${BOAT_ARCHIVE_PREFIX}${randomUUID()}.tar.gz`;
+    let archive = `${BOAT_ARCHIVE_PREFIX}${randomUUID()}.tar.gz`;
     const plan = limits && WorkspaceExport.plans.get(limits);
     await plan?.prepare(context.signal);
     const started = performance.now();
@@ -172,6 +175,10 @@ export class BoatFiles {
       };
       let result = await run(archiveBoatWorkspaceCommand(archive, { limits }));
 
+      if (result.exitCode === USE_MEMORY && !result.timedOut && limits) {
+        archive = path.posix.join("/dev/shm", path.basename(archive));
+        result = await run(archiveBoatWorkspaceCommand(archive, { limits }));
+      }
       if (result.stdoutTruncated && plan?.candidates.size) throw new ExportCacheMiss();
       let reuseReport = plan?.candidates.size ? result.stdout : undefined;
       if (
@@ -197,7 +204,13 @@ export class BoatFiles {
       const budget = limits && workspaceArchiveBudget(limits);
       for (let index = 0; index < (parts?.length ?? 1); index++) {
         const part = parts?.[index];
-        if (part) result = await run(archivePartCommand(archive, index, part.digest));
+        const direct = part?.maxFiles === 1 && part.maxBytes > (guestAvailableBytes ?? 0) * 0.75;
+        if (part)
+          result = await run(
+            direct
+              ? directFileCommand(archive, index, BOAT_WORKSPACE, part.maxBytes)
+              : archivePartCommand(archive, index, part.digest, BOAT_WORKSPACE),
+          );
         if (
           !result.timedOut &&
           (result.exitCode === BOAT_ARCHIVE_TOO_MANY_FILES ||
@@ -228,7 +241,11 @@ export class BoatFiles {
           yield* plan.recover(reuseReport, context.signal);
         const transferMs = remainingMs();
         if (transferMs <= 0) throw new WorkspaceSaveFailedError("timed_out");
-        const response = await this.signedDownload(sandbox, archive, context.signal, transferMs);
+        const meta = direct && part ? directMetadata(result.stdout, part.digest) : undefined;
+        const source = meta ? path.posix.join(BOAT_WORKSPACE, meta.guestPath) : archive;
+        const response = source.startsWith("/dev/shm/")
+          ? await memoryArchive(source, run)
+          : await this.signedDownload(sandbox, source, context.signal, transferMs);
         if (!response.body) throw new Error("Boat returned an empty workspace archive");
         const length = response.headers.get("content-length");
         archiveBytes =
@@ -238,8 +255,20 @@ export class BoatFiles {
             ? (archiveBytes ?? 0) + Number(length)
             : undefined;
         const stream = archiveDownload(response.body, context.signal, (signal) =>
-          this.signedDownload(sandbox, archive, signal, transferMs),
+          this.signedDownload(sandbox, source, signal, transferMs),
         );
+        if (meta && part && budget) {
+          budget.remaining -= part.maxBytes;
+          if (budget.remaining < 0) throw new WorkspaceTooLargeError("bytes");
+          const file = {
+            path: meta.path,
+            executable: meta.executable,
+            size: part.maxBytes,
+            body: verifiedFile(stream, part.maxBytes, meta.digest),
+          };
+          yield plan ? plan.observe(file) : file;
+          continue;
+        }
         for await (const file of readWorkspaceArchive(stream, budget)) {
           if (!shouldSkipPortableWorkspaceFile(file.path)) yield plan ? plan.observe(file) : file;
         }
@@ -874,7 +903,8 @@ export function archiveBoatWorkspaceCommand(
   return [
     `archive=${shellQuote(archive)}`,
     // Archives an interrupted export left behind.
-    `find /tmp -maxdepth 1 -name '${path.basename(BOAT_ARCHIVE_PREFIX)}*' -mmin +240 -delete 2>/dev/null`,
+    `find ${archive.startsWith("/dev/shm/") ? "/dev/shm" : "/tmp"} -maxdepth 1 -name '${path.basename(BOAT_ARCHIVE_PREFIX)}*' -mmin +240 -delete 2>/dev/null`,
+    ...(limits ? archiveSpace(archive.startsWith("/dev/shm/")) : []),
     `cd ${shellQuote(workspace)} || exit 2`,
     'exec 3> "$archive.list" || exit 2',
     // Names start with `./`, so tar never reads one as an option.
@@ -896,12 +926,12 @@ export function archiveBoatWorkspaceCommand(
         ]
       : []),
     ...(plan?.candidates.size ? [`${filterExport(plan)} || { ${cleanup}; exit 86; }`] : []),
-    'available=$(df -B1 --output=avail /tmp 2>/dev/null | tail -1 | tr -d " ")',
     ...(limits
       ? [
           needsParts,
           `  ${prepareParts}`,
-          `  if [ "$?" -eq ${PARTS_READY} ]; then ${cleanup}; exit ${PARTS_READY}; fi`,
+          "  status=$?",
+          `  if [ "$status" -ne 0 ]; then ${cleanup}; exit "$status"; fi`,
           '  rm -f -- "$archive.part."[0-9]*',
           "fi",
         ]
@@ -910,37 +940,6 @@ export function archiveBoatWorkspaceCommand(
     cleanup,
     'exit "$status"',
   ].join("\n");
-}
-
-export function archivePartCommand(
-  archive: string,
-  index: number,
-  digest: string,
-  workspace = BOAT_WORKSPACE,
-) {
-  return [
-    `archive=${shellQuote(archive)}`,
-    `cd ${shellQuote(workspace)} || exit 2`,
-    `mv -- "$archive.part.${index}" "$archive.list" || exit 2`,
-    `echo ${shellQuote(digest)}"  $archive.list" | sha256sum -c --status || exit 2`,
-    ...archiveListing(),
-    'rm -f -- "$archive.errors" "$archive.list"',
-    'exit "$status"',
-  ].join("\n");
-}
-
-function archiveListing() {
-  // Boat has always accepted a file that shrank mid-archive.
-  const allowed = [...ARCHIVE_TOLERATED_ERRORS, "padding with zeros"];
-  return [
-    `tar --create ${workspaceTarOptions.join(" ")} --null --no-recursion --files-from="$archive.list" --use-compress-program="gzip -1" --file="$archive" 2> "$archive.errors"`,
-    "status=$?",
-    'if [ "$status" -eq 1 ]; then status=0;',
-    `elif [ "$status" -eq 2 ] && ${onlyArchiveErrors("errors", allowed)}; then status=0;`,
-    "fi",
-    `if [ "$status" -ne 0 ] && grep -q 'Permission denied$' "$archive.errors"; then status=${BOAT_LISTING_UNREADABLE}; fi`,
-    'if [ "$status" -ne 0 ]; then echo "RKZSPACE $available $bytes" >&2; cat "$archive.errors" >&2; fi',
-  ];
 }
 
 function parseBoatFileEntries(listing: Uint8Array, directory: string): ComputerFileEntry[] {

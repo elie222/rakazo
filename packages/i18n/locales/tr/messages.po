@@ -4311,6 +4311,10 @@ msgstr "Kod"
 msgid "Code from {host}"
 msgstr "{host} kodu"
 
+#: apps/web/src/components/messages/CodeModeActivity.tsx
+msgid "Code Mode for this run"
+msgstr "Bu çalıştırma için Kod Modu"
+
 #. js-lingui-explicit-id
 #: packages/i18n/src/avatar-messages.ts
 msgid "Coffee"
@@ -6804,6 +6808,10 @@ msgstr "Live onayı unutulamadı."
 msgid "Couldn't install this app. Try again."
 msgstr "Bu uygulama yüklenemedi. Yeniden dene."
 
+#: apps/web/src/components/messages/CodeModeActivity.tsx
+msgid "Couldn’t load activity. Reopen to retry."
+msgstr "Etkinlik yüklenemedi. Yeniden denemek için tekrar açın."
+
 #: apps/mobile/app/mail/index.tsx
 #: apps/web/src/pages/space/Mail.tsx
 msgid "Couldn't load conversation"
@@ -9068,6 +9076,10 @@ msgstr "Portre oluştur"
 msgid "Generate a set"
 msgstr "Set oluştur"
 
+#: apps/web/src/components/messages/CodeModeActivity.tsx
+msgid "Generated"
+msgstr "Oluşturuldu"
+
 #: apps/mobile/app/(settings)/billing.tsx
 msgid "Get a free month for each friend who starts a trial."
 msgstr "Deneme başlatan her arkadaşın için bir ay ücretsiz kazan."
@@ -10537,6 +10549,7 @@ msgstr "Ses sağlayıcıları yükleniyor…"
 #: apps/web/src/components/credential-providers/ProviderLogins.tsx
 #: apps/web/src/components/integrations/plugin-marketplace.tsx
 #: apps/web/src/components/integrations/skills-dialog.tsx
+#: apps/web/src/components/messages/CodeModeActivity.tsx
 #: apps/web/src/components/PageLoading.tsx
 #: apps/web/src/components/spaces/OrganizationMembersSettings.tsx
 #: apps/web/src/components/spaces/SpaceMembersSettings.tsx
@@ -12042,6 +12055,10 @@ msgstr "Bu filtrelerle eşleşen çalıştırma yok."
 msgid "No runs yet"
 msgstr "Henüz çalıştırma yok"
 
+#: apps/web/src/components/messages/CodeModeActivity.tsx
+msgid "No script available."
+msgstr "Kullanılabilir betik yok."
+
 #: apps/web/src/components/views/board-view.tsx
 msgid "No select field for board view"
 msgstr "Pano görünümü için seçim alanı yok"
@@ -13223,6 +13240,10 @@ msgstr "Beklemede"
 #: apps/web/src/pages/settings/settings-search.ts
 msgid "Permissions"
 msgstr "İzinler"
+
+#: apps/web/src/pages/shell/composer/composer-parts.tsx
+msgid "Person"
+msgstr "Kişi"
 
 #: apps/web/src/pages/shell/bots/agent-import-plan.tsx
 msgid "Persona"
@@ -14534,6 +14555,10 @@ msgstr "{0} için kayıtlı girişin yerini alır"
 #: apps/mobile/components/thread/ask-block.tsx
 msgid "Replaces the login saved for {site}"
 msgstr "{site} için kayıtlı girişin yerine geçer"
+
+#: apps/web/src/components/messages/CodeModeActivity.tsx
+msgid "Replay"
+msgstr "Yeniden oynat"
 
 #: apps/mobile/app/(settings)/general.tsx
 msgid "Replies and completed work"
@@ -16621,6 +16646,10 @@ msgstr "Dikkat gerektiren uyarılar için ses"
 msgid "Source"
 msgstr "Kaynak"
 
+#: apps/web/src/components/messages/CodeModeActivity.tsx
+msgid "Source withheld for privacy."
+msgstr "Kaynak, gizlilik nedeniyle gösterilmiyor."
+
 #: apps/mobile/app/(settings)/_layout.tsx
 #: apps/mobile/app/new-bot.tsx
 #: apps/mobile/app/new-section.tsx
@@ -18129,6 +18158,12 @@ msgstr "Araç bağımsız değişkenleri bir JSON nesnesi olmalıdır"
 #: apps/web/src/lib/routines/routine-draft.ts
 msgid "Tool arguments must be JSON"
 msgstr "Araç bağımsız değişkenleri JSON olmalıdır"
+
+#. placeholder {0}: item.inputBytes
+#. placeholder {1}: item.outputBytes
+#: apps/web/src/components/messages/CodeModeActivity.tsx
+msgid "Tool data {0} bytes, returned {1} bytes"
+msgstr "Araç verisi {0} bayt, döndürülen {1} bayt"
 
 #: apps/web/src/pages/routines/routine-editor/trigger-cards.tsx
 msgid "Tool name"

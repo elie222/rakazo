@@ -4305,6 +4305,10 @@ msgstr "รหัส"
 msgid "Code from {host}"
 msgstr "รหัสจาก {host}"
 
+#: apps/web/src/components/messages/CodeModeActivity.tsx
+msgid "Code Mode for this run"
+msgstr "Code Mode สำหรับการรันนี้"
+
 #. js-lingui-explicit-id
 #: packages/i18n/src/avatar-messages.ts
 msgid "Coffee"
@@ -6798,6 +6802,10 @@ msgstr "ลบการอนุมัติ Live ไม่ได้"
 msgid "Couldn't install this app. Try again."
 msgstr "ติดตั้งแอปนี้ไม่สำเร็จ ลองอีกครั้ง"
 
+#: apps/web/src/components/messages/CodeModeActivity.tsx
+msgid "Couldn’t load activity. Reopen to retry."
+msgstr "โหลดกิจกรรมไม่สำเร็จ เปิดอีกครั้งเพื่อลองใหม่"
+
 #: apps/mobile/app/mail/index.tsx
 #: apps/web/src/pages/space/Mail.tsx
 msgid "Couldn't load conversation"
@@ -9062,6 +9070,10 @@ msgstr "สร้างภาพพอร์ตเทรต"
 msgid "Generate a set"
 msgstr "สร้างชุด"
 
+#: apps/web/src/components/messages/CodeModeActivity.tsx
+msgid "Generated"
+msgstr "สร้างแล้ว"
+
 #: apps/mobile/app/(settings)/billing.tsx
 msgid "Get a free month for each friend who starts a trial."
 msgstr "รับฟรี 1 เดือนทุกครั้งที่เพื่อนเริ่มทดลองใช้"
@@ -10531,6 +10543,7 @@ msgstr "กำลังโหลดผู้ให้บริการเสี
 #: apps/web/src/components/credential-providers/ProviderLogins.tsx
 #: apps/web/src/components/integrations/plugin-marketplace.tsx
 #: apps/web/src/components/integrations/skills-dialog.tsx
+#: apps/web/src/components/messages/CodeModeActivity.tsx
 #: apps/web/src/components/PageLoading.tsx
 #: apps/web/src/components/spaces/OrganizationMembersSettings.tsx
 #: apps/web/src/components/spaces/SpaceMembersSettings.tsx
@@ -12036,6 +12049,10 @@ msgstr "ไม่มีการรันที่ตรงกับตัวก
 msgid "No runs yet"
 msgstr "ยังไม่มีการรัน"
 
+#: apps/web/src/components/messages/CodeModeActivity.tsx
+msgid "No script available."
+msgstr "ไม่มีสคริปต์"
+
 #: apps/web/src/components/views/board-view.tsx
 msgid "No select field for board view"
 msgstr "ไม่มีฟิลด์ตัวเลือกสำหรับมุมมองกระดาน"
@@ -13217,6 +13234,10 @@ msgstr "รอดำเนินการ"
 #: apps/web/src/pages/settings/settings-search.ts
 msgid "Permissions"
 msgstr "สิทธิ์"
+
+#: apps/web/src/pages/shell/composer/composer-parts.tsx
+msgid "Person"
+msgstr "บุคคล"
 
 #: apps/web/src/pages/shell/bots/agent-import-plan.tsx
 msgid "Persona"
@@ -14528,6 +14549,10 @@ msgstr "แทนที่ข้อมูลเข้าสู่ระบบท
 #: apps/mobile/components/thread/ask-block.tsx
 msgid "Replaces the login saved for {site}"
 msgstr "แทนที่ข้อมูลเข้าสู่ระบบที่บันทึกไว้สำหรับ {site}"
+
+#: apps/web/src/components/messages/CodeModeActivity.tsx
+msgid "Replay"
+msgstr "เล่นซ้ำ"
 
 #: apps/mobile/app/(settings)/general.tsx
 msgid "Replies and completed work"
@@ -16615,6 +16640,10 @@ msgstr "เสียงสำหรับการแจ้งเตือนท
 msgid "Source"
 msgstr "แหล่งที่มา"
 
+#: apps/web/src/components/messages/CodeModeActivity.tsx
+msgid "Source withheld for privacy."
+msgstr "ซ่อนซอร์สไว้เพื่อความเป็นส่วนตัว"
+
 #: apps/mobile/app/(settings)/_layout.tsx
 #: apps/mobile/app/new-bot.tsx
 #: apps/mobile/app/new-section.tsx
@@ -18123,6 +18152,12 @@ msgstr "อาร์กิวเมนต์เครื่องมือต้
 #: apps/web/src/lib/routines/routine-draft.ts
 msgid "Tool arguments must be JSON"
 msgstr "อาร์กิวเมนต์เครื่องมือต้องเป็น JSON"
+
+#. placeholder {0}: item.inputBytes
+#. placeholder {1}: item.outputBytes
+#: apps/web/src/components/messages/CodeModeActivity.tsx
+msgid "Tool data {0} bytes, returned {1} bytes"
+msgstr "ข้อมูลเครื่องมือ {0} ไบต์ ส่งกลับ {1} ไบต์"
 
 #: apps/web/src/pages/routines/routine-editor/trigger-cards.tsx
 msgid "Tool name"

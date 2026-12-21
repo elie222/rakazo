@@ -1,4 +1,4 @@
-import type { Actor, GroupMember } from "@rakazo/contracts";
+import type { Actor, GroupMember, MentionTargetInput } from "@rakazo/contracts";
 import { GROUP_MEMBER_MIN, resolveBotAvatarSet } from "@rakazo/contracts";
 import { resolveGroupTargets } from "@rakazo/core";
 import type { Prisma, PrismaClient } from "@rakazo/db";
@@ -27,11 +27,8 @@ export type ThreadTarget =
       memberBotIds: string[];
     };
 
-export type MentionTargetInput =
-  | string
-  | { kind: "bot" | "group" | "routine" | "connector"; id: string };
-
 export function splitMentionTargets(mentions: MentionTargetInput[] | undefined) {
+  const personMentionIds = new Set<string>();
   const botMentionIds = new Set<string>();
   const groupMentionIds = new Set<string>();
   const routineMentionIds = new Set<string>();
@@ -41,6 +38,7 @@ export function splitMentionTargets(mentions: MentionTargetInput[] | undefined) 
       botMentionIds.add(mention);
       continue;
     }
+    if (mention.kind === "person") personMentionIds.add(mention.id);
     if (mention.kind === "bot") botMentionIds.add(mention.id);
     if (mention.kind === "group") groupMentionIds.add(mention.id);
     if (mention.kind === "routine") routineMentionIds.add(mention.id);
@@ -48,6 +46,7 @@ export function splitMentionTargets(mentions: MentionTargetInput[] | undefined) 
   }
   return {
     botMentionIds: [...botMentionIds],
+    personMentionIds: [...personMentionIds],
     groupMentionIds: [...groupMentionIds],
     routineMentionIds: [...routineMentionIds],
     connectorMentionIds: [...connectorMentionIds],
@@ -103,16 +102,39 @@ export async function lockAndLoadGroupMembers(
   }));
 }
 
+export async function groupMentionPeople(
+  db: Pick<Prisma.TransactionClient, "spaceMember">,
+  actor: Actor,
+  input: { text?: string; mentions?: MentionTargetInput[] },
+) {
+  if (
+    !input.text?.includes("@") &&
+    !input.mentions?.some((m) => typeof m !== "string" && m.kind === "person")
+  )
+    return [];
+  const rows = await db.spaceMember.findMany({
+    where: { spaceId: actor.spaceId },
+    select: { userId: true, member: { select: { user: { select: { name: true } } } } },
+  });
+  return rows.map((row) => ({ userId: row.userId, name: row.member.user.name }));
+}
+
 export function groupSendTargets(
   members: Array<{ botId: string; name: string }>,
   input: { text?: string; mentions?: MentionTargetInput[] },
   replied: string | undefined,
+  people: { userId: string; name: string }[] = [],
 ) {
+  const { botMentionIds, personMentionIds } = splitMentionTargets(input.mentions);
+  if (personMentionIds.some((id) => !people.some((person) => person.userId === id)))
+    throw new IsolationError();
   return resolveGroupTargets(
     {
       text: input.text ?? "",
       members: members.map((member) => ({ id: member.botId, name: member.name })),
-      explicitMentions: splitMentionTargets(input.mentions).botMentionIds,
+      people: people.map((person) => ({ id: person.userId, name: person.name })),
+      explicitMentions: botMentionIds,
+      explicitPeople: personMentionIds,
     },
     replied,
   );
@@ -140,9 +162,10 @@ export function sendTargetBotIds(
     | { kind: "group"; members: Array<{ botId: string; name: string }> },
   input: { text?: string; mentions?: MentionTargetInput[] },
   replied?: string,
+  people: { userId: string; name: string }[] = [],
 ): string[] {
   if (target.kind === "bot") return [target.botId];
-  return groupSendTargets(target.members, input, replied).botIds;
+  return groupSendTargets(target.members, input, replied, people).botIds;
 }
 
 export async function resolveThreadTarget(

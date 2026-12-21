@@ -26,15 +26,19 @@ import { ExportCacheMiss, WorkspaceExport } from "../../../computers/workspace-e
 import { LocalAgentHomeStore } from "../../../storage/home.js";
 import { packHome } from "../../../storage/home-archive.js";
 import { readWorkspaceArchive } from "../../../storage/workspace-archive.js";
+import { directFileCommand, directMetadata, verifiedFile } from "./boat-direct-export.js";
 import { filterExport } from "./boat-export.js";
 import {
+  archivePartCommand,
+  archiveSpace,
   PARTS_READY,
   parseParts,
   parseSelection,
   prepareParts,
   reportLimit,
+  USE_MEMORY,
 } from "./boat-export-parts.js";
-import { archivePartCommand } from "./boat-files.js";
+
 import { inventoryCommand, restoreCommand, uploadRestore } from "./boat-restore.js";
 import { archiveBoatWorkspaceCommand } from "./boat-sandbox.js";
 import { FakeBoatApi, fakeBoatProvider } from "./boat-sandbox.test-support.js";
@@ -91,6 +95,70 @@ async function read(archive: string): Promise<[string, string, boolean][]> {
   }
   return files.sort(([a], [b]) => a.localeCompare(b));
 }
+
+it("switches before writing the inventory on a full disk and batches beyond 32 parts", async () => {
+  const { archive } = await workspace();
+  const df = 'df() { if [ "$3" = /tmp ]; then echo 0; else echo 536870912; fi; }';
+  const probe = spawnSync("bash", [
+    "-c",
+    [
+      df,
+      ...archiveSpace(false).map((line) => line.replace("[ -w /dev/shm ]", "[ -w /tmp ]")),
+      "exit 1",
+    ].join("\n"),
+  ]);
+  expect(probe.status).toBe(USE_MEMORY);
+  const size = 90 * 1024 ** 2;
+  const entries = Array.from({ length: 40 }, (_, index) => `./file-${index}\0`);
+  await writeFile(archive + ".list", entries.join(""));
+  await writeFile(archive + ".sizes", `${size}\n`.repeat(entries.length));
+  const split = spawnSync("bash", ["-c", [df, ...archiveSpace(true), prepareParts].join("\n")], {
+    env: { ...process.env, archive },
+    encoding: "utf8",
+  });
+  expect(split.status).toBe(PARTS_READY);
+  const result = parseParts(split.stdout, {
+    maxFiles: entries.length,
+    maxBytes: size * entries.length,
+  });
+  expect(result.parts).toHaveLength(entries.length);
+});
+
+it("streams a single file larger than available space and rejects changed bytes or links", async () => {
+  const { home, archive, put } = await workspace();
+  const name = "nested/file\\with spaces";
+  await put(name, "payload", 0o755);
+  await writeFile(archive + ".list", "./" + name + "\0");
+  await writeFile(archive + ".sizes", "7\n");
+  const split = spawnSync("bash", ["-c", prepareParts], {
+    env: { ...process.env, available: "5", archive },
+    encoding: "utf8",
+  });
+  expect(split.status).toBe(PARTS_READY);
+  const [part] = parseParts(split.stdout, { maxFiles: 1, maxBytes: 7 }).parts;
+  const command = directFileCommand(archive, 0, home, 7);
+  const output = execFileSync("bash", ["-c", command], { encoding: "utf8" });
+  const meta = directMetadata(output, part!.digest);
+  expect(meta).toMatchObject({
+    guestPath: name,
+    path: "nested/file/with spaces",
+    executable: true,
+  });
+  expect(() => directMetadata(output, "0".repeat(64))).toThrow();
+  const file = path.join(home, meta.guestPath);
+  const read = async () => {
+    const chunks = [];
+    for await (const chunk of verifiedFile(createReadStream(file), 7, meta.digest))
+      chunks.push(chunk);
+    return Buffer.concat(chunks).toString();
+  };
+  expect(await read()).toBe("payload");
+  await put(name, "changed");
+  await expect(read()).rejects.toThrow();
+  await rm(file);
+  await symlink(archive + ".list", file);
+  expect(spawnSync("bash", ["-c", command]).status).not.toBe(0);
+});
 
 it("rejects truncated or over-budget multi-part inventories before downloading", () => {
   const part = `1:3:${"a".repeat(64)}`;
