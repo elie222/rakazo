@@ -164,6 +164,11 @@ export class BoatLifecycle {
   ): Promise<{ started: boolean; size?: ComputerSize }> {
     const timings = { statusReads: 0, statusReadMs: 0, resumeMs: 0, pollDelayMs: 0 };
     const logWait = sandboxWaitLog(id, "start", { timings });
+    const resume = async () => {
+      const resuming = Date.now();
+      await this.resumeAt(id, signal, reconnect, startType, ttlSeconds);
+      timings.resumeMs += Date.now() - resuming;
+    };
     const gone = (sandbox: BoatMachine, reason: string) => {
       if (reason === "checkpoint_newer")
         getLogger().info("sandbox.restore_source", {
@@ -248,12 +253,10 @@ export class BoatLifecycle {
       }
       if (Date.now() < deadline) logWait(sandbox);
       if (sandbox.state === "archived" && !started) {
-        const resuming = Date.now();
-        await this.resumeAt(id, signal, reconnect, startType, ttlSeconds);
-        timings.resumeMs += Date.now() - resuming;
+        await resume();
         started = true;
       } else if (sandbox.state === "error" && !recovering) {
-        logRecovery("wait", await this.recover(id, signal, reconnect, startType, ttlSeconds));
+        logRecovery("wait", await this.recover(id, signal, resume));
         recovering = started = true;
       }
       if (Date.now() >= deadline) {
@@ -409,16 +412,14 @@ export class BoatLifecycle {
   private async recover(
     id: string,
     signal: AbortSignal | undefined,
-    reconnect: { type?: SandboxTypeEnum } | undefined,
-    startType: SandboxTypeEnum | undefined,
-    ttlSeconds?: number,
+    resume: () => Promise<void>,
   ): Promise<string | undefined> {
     try {
       await this.client.recover({ sandboxId: id }, { signal });
     } catch (error) {
       if (!(error instanceof BoatApiError) || error.response.status !== 409) throw error;
       if (error.code === "no_machine") {
-        await this.resumeAt(id, signal, reconnect, startType, ttlSeconds);
+        await resume();
         return error.code;
       }
       // Already answering again, or an earlier recover is still running. A machine Boat cannot

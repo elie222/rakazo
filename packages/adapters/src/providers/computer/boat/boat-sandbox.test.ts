@@ -426,7 +426,16 @@ describe("BoatSandboxProvider", () => {
     });
 
     it("moves a computer Boat recovers by resuming to its size", async () => {
-      const resume = vi.spyOn(FakeBoatApi.prototype, "resume");
+      const sink = createTestSink();
+      installLogger(createLogger({ service: "test", sinks: [sink] }));
+      const original = FakeBoatApi.prototype.resume;
+      const resume = vi.spyOn(FakeBoatApi.prototype, "resume").mockImplementation(async function (
+        this: FakeBoatApi,
+        request,
+      ) {
+        vi.setSystemTime(Date.now() + 125);
+        return original.call(this, request);
+      });
       const { api, provider, computer } = await boat();
       api.fail(computer.id, "no_machine");
 
@@ -441,6 +450,13 @@ describe("BoatSandboxProvider", () => {
         context,
       );
 
+      expect(sink.events).toContainEqual(
+        expect.objectContaining({
+          message: "sandbox.wait",
+          outcome: "completed",
+          resumeMs: 125,
+        }),
+      );
       expect(resume).toHaveBeenCalledWith(
         {
           sandboxId: computer.id,
