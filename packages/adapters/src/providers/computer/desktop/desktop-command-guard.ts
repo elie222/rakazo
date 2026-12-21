@@ -19,16 +19,15 @@ const CHANGE =
  * that hides what it does is not looked into.
  */
 export function protectedComputerLifecycleRefusal(command: string): string | undefined {
-  const { text, words, names } = commandWords(command);
+  // A command inside `ssh host '...'` runs on that host, not on the shared desktop.
+  const { text, words, names } = commandWords(withoutSshRemoteCommands(command));
   if (names.includes("killall5") || names.includes("xkill")) return "kill of every process";
   const kill = names.find((name) => KILL.test(name));
   // kill -9 -1 and pkill -u name reach every process of this user, the shared desktop included.
   if (kill && (names.includes("-1") || names.includes("-u"))) return "kill of every process";
   if (kill && words.some((word) => SHARED_PROCESS.test(word))) return `${kill} of a shared process`;
-  // A service restart inside `ssh host '...'` runs on that host, not on the shared desktop.
-  const local = commandWords(withoutSshRemoteCommands(command)).names;
-  const service = local.find((name) => name === "systemctl" || name === "service");
-  if (service && local.some((name) => /^(?:stop|restart|kill)$/.test(name))) {
+  const service = names.find((name) => name === "systemctl" || name === "service");
+  if (service && names.some((name) => /^(?:stop|restart|kill)$/.test(name))) {
     return `${service} stop or restart`;
   }
   const sharedPath = words.some((word) => SHARED_PATH.test(word));
@@ -48,9 +47,21 @@ function commandWords(command: string) {
 }
 
 // The ssh options let through: ones that cannot point ssh at another host or run a local
-// command. Any other option (-o, -F, -J...) keeps the whole command checked.
+// command. Any other option (-F, -J, other -o settings...) keeps the whole command checked.
 const SSH_FLAGS = "46ACNTXaqtvx";
 const SSH_VALUE_FLAGS = "ilp";
+const SSH_SETTINGS = new Set([
+  "batchmode",
+  "connecttimeout",
+  "identitiesonly",
+  "loglevel",
+  "passwordauthentication",
+  "preferredauthentications",
+  "serveraliveinterval",
+  "serveralivecountmax",
+  "stricthostkeychecking",
+  "userknownhostsfile",
+]);
 const SEPARATOR = " \t\n;&|()<>";
 // A plainly remote host: a name with a letter, or an IPv4 address outside 0.x and 127.x.
 const REMOTE_HOST =
@@ -96,6 +107,14 @@ function sshHostIndex(words: ShellWord[], start: number): number | undefined {
     const flags = [...word.value.slice(1)];
     for (const [at, flag] of flags.entries()) {
       if (SSH_FLAGS.includes(flag)) continue;
+      if (flag === "o") {
+        // -oName=value carries its setting; -o takes the next word.
+        const setting = at === flags.length - 1 ? words[next++] : undefined;
+        if (setting && (!setting.literal || setting.commandStart)) return undefined;
+        const name = (setting?.value ?? word.value.slice(at + 2)).split(/[=\s]/)[0] ?? "";
+        if (!SSH_SETTINGS.has(name.toLowerCase())) return undefined;
+        break;
+      }
       if (!SSH_VALUE_FLAGS.includes(flag)) return undefined;
       // -p22 carries its value; -p takes the next word.
       if (at === flags.length - 1) next++;
