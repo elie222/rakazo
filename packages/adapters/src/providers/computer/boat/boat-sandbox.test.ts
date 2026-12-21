@@ -3574,6 +3574,69 @@ describe("BoatSandboxProvider", () => {
     expect(sink.events.filter((e) => e.message === "sandbox.download_failed")).toEqual([]);
   });
 
+  it.each(["same", "changed", "short", "cancelled"])(
+    "handles an interrupted workspace download (%s)",
+    async (replay) => {
+      const { api, provider, computer } = await boat();
+      await provider.prepare(computer, context);
+      api.files(computer.id).set("/home/user/rakazo-home/kept.txt", {
+        content: Buffer.from("kept"),
+        executable: false,
+      });
+      const mint = vi.spyOn(FakeBoatApi.prototype, "createDownloadUrl");
+      const controller = new AbortController();
+      let downloads = 0;
+      vi.mocked(globalThis.fetch).mockImplementation(async (url) => {
+        const bytes = new Uint8Array(await serveFakeBoatDownload(String(url))!.arrayBuffer());
+        if (++downloads === 1) {
+          return new Response(
+            new ReadableStream<Uint8Array>(
+              {
+                start(controller) {
+                  controller.enqueue(bytes.slice(0, 16));
+                },
+                pull(stream) {
+                  if (replay === "cancelled") controller.abort(new Error("save cancelled"));
+                  stream.error(new TypeError("terminated"));
+                },
+              },
+              { highWaterMark: 0 },
+            ),
+          );
+        }
+        if (replay === "changed") bytes[0] = 0;
+        if (replay === "short") return new Response(bytes.slice(0, 8));
+        return new Response(
+          new ReadableStream<Uint8Array>({
+            start(controller) {
+              controller.enqueue(bytes.slice(0, 7));
+              controller.enqueue(bytes.slice(7));
+              controller.close();
+            },
+          }),
+        );
+      });
+      const result = exportAll(provider, computer, controller.signal);
+      if (replay === "cancelled") {
+        await expect(result).rejects.toThrow("save cancelled");
+        expect(downloads).toBe(1);
+        return;
+      }
+      if (replay === "same") {
+        expect(
+          (await result).map((file) => [file.path, Buffer.from(file.content).toString()]),
+        ).toEqual([["kept.txt", "kept"]]);
+      } else {
+        await expect(result).rejects.toBeInstanceOf(SandboxUnresponsiveError);
+      }
+      expect(downloads).toBe(2);
+      expect(mint.mock.calls[1]?.[0].fileUrlRequest.path).toBe(
+        mint.mock.calls[0]?.[0].fileUrlRequest.path,
+      );
+      expect(archivesLeft(api, computer)).toEqual([]);
+    },
+  );
+
   it("reports a workspace archive whose connection drops mid-download as unresponsive", async () => {
     const sink = createTestSink();
     installLogger(createLogger({ service: "test", level: "debug", sinks: [sink] }));

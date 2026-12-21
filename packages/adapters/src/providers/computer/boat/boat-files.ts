@@ -46,6 +46,7 @@ import {
   workspaceSaveFindCommand,
   workspaceTarOptions,
 } from "../../../storage/workspace-save-policy.js";
+import { archiveDownload, InterruptedBoatDownload } from "./boat-archive-download.js";
 import type { BoatSandboxSdk } from "./boat-client.js";
 import {
   BOAT_LISTING_UNREADABLE,
@@ -232,7 +233,10 @@ export class BoatFiles {
           (index === 0 || archiveBytes !== undefined)
             ? (archiveBytes ?? 0) + Number(length)
             : undefined;
-        for await (const file of readWorkspaceArchive(response.body, budget)) {
+        const stream = archiveDownload(response.body, context.signal, (signal) =>
+          this.signedDownload(sandbox, archive, signal, transferMs),
+        );
+        for await (const file of readWorkspaceArchive(stream, budget)) {
           if (!shouldSkipPortableWorkspaceFile(file.path)) yield plan ? plan.observe(file) : file;
         }
       }
@@ -685,6 +689,10 @@ export class BoatFiles {
               reason: timedOut ? "timeout" : "transport",
               ...(code ? { code } : {}),
             });
+            if (!timedOut && !(code && TLS_CERTIFICATE_CODES.has(code))) {
+              controller.error(new InterruptedBoatDownload(activeTimeout));
+              return;
+            }
           }
           controller.error(downloadFailure(signal, activeTimeout));
           return;
