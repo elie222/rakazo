@@ -22,6 +22,19 @@ import type { SendAttempt } from "../../lib/thread/send/thread-feedback";
 import { isMemoryOnlySend } from "../../lib/thread/send/thread-feedback";
 import { NativeSymbol } from "../native/native-symbol";
 
+function bubbleState(attempt: SendAttempt, reachable: boolean) {
+  if (attempt.acceptedSeq !== undefined) return "accepted";
+  switch (attempt.state) {
+    case "pending":
+      if (!reachable) return "queued";
+      return attempt.retry ? "retrying" : "optimistic";
+    case "queued":
+    case "failed":
+    case "refused":
+      return attempt.state;
+  }
+}
+
 export function FailedSendBubble({
   attempt,
   onRetry,
@@ -43,19 +56,16 @@ export function FailedSendBubble({
   const retryable = !!onRetry && (state === "failed" || state === "queued");
   // Once a model is connected, the saved missing-model error is stale and retrying can work.
   const modelRequired = isModelRequiredSendError(attempt.error) && needsModel !== false;
-  const accepted = attempt.acceptedSeq !== undefined;
   const reachable = useSyncExternalStore(subscribeServerReachable, isServerReachable);
-  const waiting = state === "queued" || (sending && !reachable);
-  const retrying = sending && reachable && !!attempt.retry && !accepted;
+  const status = bubbleState(attempt, reachable);
   function statusCaption() {
-    if (accepted) return "";
-    if (waiting) {
+    if (status === "optimistic" || status === "accepted") return "";
+    if (status === "queued") {
       if (isMemoryOnlySend(attempt)) return t`Not saved. Keep the app open to send.`;
       if (!reachable) return t`Saved on device. Will retry when connected.`;
       return t`Queued`;
     }
-    if (retrying) return t`Retrying…`;
-    if (sending) return t`Sending…`;
+    if (status === "retrying") return t`Retrying…`;
     if (attempt.imageConfirmation && onRetry) return t`Not sent. Tap for options`;
     if (modelRequired) return t`Not sent. No model`;
     if (!retryable) return t`Not sent`;
@@ -132,7 +142,10 @@ export function FailedSendBubble({
         accessibilityLabel={[messageLabel, caption].filter(Boolean).join(". ")}
         accessibilityHint={sending ? undefined : t`Long press to delete`}
         accessibilityLiveRegion="polite"
-        accessibilityState={{ disabled: sending, busy: sending && reachable && !accepted }}
+        accessibilityState={{
+          disabled: sending,
+          busy: status === "optimistic" || status === "retrying",
+        }}
         disabled={sending}
         onPress={
           attempt.imageConfirmation && onRetry
@@ -152,7 +165,7 @@ export function FailedSendBubble({
             paddingHorizontal: 14,
             paddingVertical: 12,
             gap: 8,
-            opacity: 0.8,
+            opacity: caption ? 0.8 : 1,
           }}
         >
           {payload.replyPreview ? (
@@ -191,7 +204,7 @@ export function FailedSendBubble({
               gap: 4,
             }}
           >
-            {retrying ? (
+            {status === "retrying" ? (
               <ActivityIndicator accessible={false} size="small" color={color} />
             ) : failed ? (
               <NativeSymbol
