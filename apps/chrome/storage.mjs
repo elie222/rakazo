@@ -27,7 +27,9 @@ export function enqueueQueueMutation(fn) {
 }
 
 export async function syncAlarmState(config) {
-  if (config?.token && !config.paused && !config.pendingDisconnect) {
+  // Keep the refresh alarm active while connected (including while paused) so a server-side
+  // Resume in Settings is picked up automatically without reopening the popup.
+  if (config?.token && !config.pendingDisconnect) {
     const existing = await chrome.alarms.get(STORAGE_REFRESH_ALARM_NAME);
     if (!existing) {
       chrome.alarms.create(STORAGE_REFRESH_ALARM_NAME, {
@@ -37,6 +39,25 @@ export async function syncAlarmState(config) {
   } else {
     await chrome.alarms.clear(STORAGE_REFRESH_ALARM_NAME);
   }
+}
+
+export async function updateBadge(config, lastError) {
+  if (!config?.token) {
+    await chrome.action.setBadgeText({ text: "" });
+    return;
+  }
+  if (config.pendingDisconnect || lastError) {
+    await chrome.action.setBadgeText({ text: "!" });
+    await chrome.action.setBadgeBackgroundColor({ color: "#b91c1c" });
+    return;
+  }
+  if (config.paused) {
+    await chrome.action.setBadgeText({ text: "||" });
+    await chrome.action.setBadgeBackgroundColor({ color: "#52525b" });
+    return;
+  }
+  await chrome.action.setBadgeText({ text: "ON" });
+  await chrome.action.setBadgeBackgroundColor({ color: "#18181b" });
 }
 
 export async function loadConfig() {

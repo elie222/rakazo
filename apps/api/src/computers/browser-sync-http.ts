@@ -201,7 +201,7 @@ export function mountBrowserSync(
     }
     try {
       const status = await runAsSystem("update browser sync config", () =>
-        updateBrowserSyncConnection(deps.prisma, auth.spaceId, parsed.data, auth.userId),
+        updateBrowserSyncConnection(deps.prisma, auth.spaceId, parsed.data, auth.userId, auth.id),
       );
       await publish(auth.spaceId);
       return c.json({ ...status, spaceId: auth.spaceId, spaceName: auth.spaceName });
@@ -266,7 +266,7 @@ export function mountBrowserSync(
     const siteKey = c.req.param("siteKey");
     try {
       const status = await runAsSystem("remove browser sync site", () =>
-        removeBrowserSyncSite(deps.prisma, auth.spaceId, siteKey, auth.userId),
+        removeBrowserSyncSite(deps.prisma, auth.spaceId, siteKey, auth.userId, auth.id),
       );
       await publish(auth.spaceId);
       return c.json({ ...status, spaceId: auth.spaceId, spaceName: auth.spaceName });
@@ -283,9 +283,12 @@ export function mountBrowserSync(
     if ("rateLimited" in check) return c.json({ error: "Too many browser sync requests." }, 429);
     const { auth } = check;
     if (!auth) return c.json({ error: "Invalid or revoked browser sync token." }, 401);
-    await runAsSystem("disconnect browser sync", () =>
-      disconnectBrowserSync(deps.prisma, auth.spaceId),
+    const revoked = await runAsSystem("disconnect browser sync", () =>
+      disconnectBrowserSync(deps.prisma, auth.spaceId, auth.id),
     );
+    if (!revoked) {
+      return c.json({ error: "Invalid or revoked browser sync token." }, 401);
+    }
     await bestEffort(
       "clear running browsers after extension disconnect",
       clearRunningSpaceBrowsers({ prisma: deps.prisma, sandbox: deps.sandbox }, auth.spaceId),

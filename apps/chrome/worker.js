@@ -28,6 +28,7 @@ import {
   RETRY_COUNT_KEY,
   reconcileServerNarrowing,
   rememberOrigin,
+  updateBadge as renderBadge,
   resetPendingRetry,
   STORAGE_KEY,
   STORAGE_REFRESH_ALARM_NAME,
@@ -73,23 +74,8 @@ async function saveConfig(config) {
   await updateBadge(config);
 }
 
-async function updateBadge(config) {
-  if (!config?.token) {
-    await chrome.action.setBadgeText({ text: "" });
-    return;
-  }
-  if (config.pendingDisconnect || lastError) {
-    await chrome.action.setBadgeText({ text: "!" });
-    await chrome.action.setBadgeBackgroundColor({ color: "#b91c1c" });
-    return;
-  }
-  if (config.paused) {
-    await chrome.action.setBadgeText({ text: "||" });
-    await chrome.action.setBadgeBackgroundColor({ color: "#52525b" });
-    return;
-  }
-  await chrome.action.setBadgeText({ text: "ON" });
-  await chrome.action.setBadgeBackgroundColor({ color: "#18181b" });
+function updateBadge(config) {
+  return renderBadge(config, lastError);
 }
 
 async function tryCompletePendingDisconnect(config) {
@@ -618,7 +604,18 @@ chrome.alarms.onAlarm.addListener((alarm) => {
     return;
   }
   if (alarm.name === STORAGE_REFRESH_ALARM_NAME) {
-    void syncOpenAllowedTabs().catch(() => undefined);
+    void loadConfig().then(async (cfg) => {
+      if (!cfg?.token || cfg.pendingDisconnect) return;
+      if (cfg.paused) {
+        const refreshed = await refreshServerStatus(cfg).catch(() => null);
+        if (refreshed?.config && !refreshed.config.paused) {
+          await flushPendingQueue().catch(() => undefined);
+          await syncAllAllowedSites().catch(() => undefined);
+        }
+      } else {
+        await syncOpenAllowedTabs().catch(() => undefined);
+      }
+    });
   }
 });
 

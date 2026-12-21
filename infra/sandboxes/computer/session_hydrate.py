@@ -166,16 +166,32 @@ HYDRATE_ORIGIN_JS = r"""
   for (const spec of dbs) {
     if (!spec || typeof spec.name !== "string" || !Array.isArray(spec.stores)) continue;
     const version = Math.max(1, Number(spec.version) || 1);
+    const incomingStoreNames = new Set(spec.stores.map((s) => s.name));
     const openDb = () =>
       new Promise((resolve, reject) => {
         const req = indexedDB.open(spec.name, version);
         req.onblocked = () => reject(new Error("IDB_BLOCKED"));
         req.onupgradeneeded = () => {
           const db = req.result;
+          if (storageComplete) {
+            for (const existingName of Array.from(db.objectStoreNames)) {
+              if (!incomingStoreNames.has(existingName)) {
+                db.deleteObjectStore(existingName);
+              }
+            }
+          }
           for (const storeSpec of spec.stores) {
             let store;
             if (db.objectStoreNames.contains(storeSpec.name)) {
               store = req.transaction.objectStore(storeSpec.name);
+              if (storageComplete) {
+                const incomingIndexNames = new Set((storeSpec.indexes || []).map((i) => i.name));
+                for (const existingIdx of Array.from(store.indexNames)) {
+                  if (!incomingIndexNames.has(existingIdx)) {
+                    store.deleteIndex(existingIdx);
+                  }
+                }
+              }
             } else {
               const opts = {};
               if (storeSpec.keyPath !== null && storeSpec.keyPath !== undefined) {
@@ -211,6 +227,17 @@ HYDRATE_ORIGIN_JS = r"""
       } else {
         throw err;
       }
+    }
+    if (
+      storageComplete &&
+      Array.from(db.objectStoreNames).some((name) => !incomingStoreNames.has(name))
+    ) {
+      db.close();
+      await new Promise((resolve) => {
+        const del = indexedDB.deleteDatabase(spec.name);
+        del.onsuccess = del.onerror = del.onblocked = () => resolve();
+      });
+      db = await openDb();
     }
 
     try {

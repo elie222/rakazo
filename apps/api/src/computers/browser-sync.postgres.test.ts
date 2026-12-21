@@ -3,7 +3,6 @@ import { onError } from "@orpc/server";
 import { RPCHandler } from "@orpc/server/fetch";
 import type { PageBrowserCommand } from "@rakazo/adapter-kit";
 import {
-  clearBrowserSyncHydrationCache,
   clearRunningSpaceBrowsers,
   EncryptedSecretStore,
   FakeSandboxProvider,
@@ -220,7 +219,6 @@ describePostgres("browser sync (PostgreSQL)", () => {
   });
 
   it("enforces Chrome-side consent, parent/excluded cookie boundaries, computer isolation, fail-closed cleanup, and revocation", async () => {
-    clearBrowserSyncHydrationCache();
     const { actor, orgId, spaceId, userId } = await seedSpace();
     const rpc = makeRpc(true);
     const app = new Hono();
@@ -418,18 +416,20 @@ describePostgres("browser sync (PostgreSQL)", () => {
       command: "hydrate_session",
       keepOrigins: ["https://app.example.test"],
     });
-    // Same revision skips on warm cache.
+    // Repeat call consults the live computer helper (force: false) so restarted Chromium instances
+    // are always re-hydrated while live matching browsers return skipped: true via their UUID marker.
     const memberRepeat = await hydrateSyncedBrowserSession(
       { browserSyncEnabled: true, prisma, secrets, sandbox },
       memberComp,
       ctx,
     );
-    expect(memberRepeat).toEqual({
-      hydrated: false,
-      skipped: true,
+    expect(memberRepeat.hydrated).toBe(true);
+    expect(calls).toHaveLength(3);
+    expect(calls[2]).toMatchObject({
+      command: "hydrate_session",
+      force: false,
       revision: memberHydrate.revision,
     });
-    expect(calls).toHaveLength(2);
 
     const dedicatedSingle = await hydrateSyncedBrowserSession(
       { browserSyncEnabled: true, prisma, secrets, sandbox },
@@ -437,12 +437,11 @@ describePostgres("browser sync (PostgreSQL)", () => {
       ctx,
     );
     expect(dedicatedSingle.hydrated).toBe(true);
-    expect(calls).toHaveLength(3);
+    expect(calls).toHaveLength(4);
 
-    // 3. Second owner joins: dedicated computer becomes ineligible and clears even on a cold cache;
+    // 3. Second owner joins: dedicated computer becomes ineligible and clears;
     // second owner CANNOT pause or remove sites on first owner's connection.
     const secondOwner = await addMember(orgId, spaceId, "owner");
-    clearBrowserSyncHydrationCache();
     const dedicatedAfterJoin = await hydrateSyncedBrowserSession(
       { browserSyncEnabled: true, prisma, secrets, sandbox },
       dedicatedComp,
@@ -462,8 +461,7 @@ describePostgres("browser sync (PostgreSQL)", () => {
     });
     expect(otherOwnerRemove.status).toBe(403);
 
-    // 4. Cold-cache disabling of BROWSER_SYNC_ENABLED still reconciles cleanup AND fails closed if CDP clear fails.
-    clearBrowserSyncHydrationCache();
+    // 4. Disabling BROWSER_SYNC_ENABLED still reconciles cleanup AND fails closed if CDP clear fails.
     const failingSandbox = {
       pageBrowser: vi.fn(async () => ({
         ok: false,
@@ -480,7 +478,6 @@ describePostgres("browser sync (PostgreSQL)", () => {
     ).rejects.toBeInstanceOf(ClientError);
 
     // Partial revocation (while another site remains) also fails closed when removed-origin clear fails.
-    clearBrowserSyncHydrationCache();
     await expect(
       hydrateSyncedBrowserSession(
         { browserSyncEnabled: true, prisma, secrets, sandbox: failingSandbox },

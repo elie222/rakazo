@@ -284,16 +284,26 @@ export async function updateBrowserSyncConnection(
   spaceId: string,
   patch: BrowserSyncConfigPatch,
   actorUserId: string,
+  expectedConnectionId?: string,
 ): Promise<BrowserSyncStatus> {
   await prisma.$transaction(async (tx) => {
-    const [existing] = await tx.$queryRaw<LockedConnectionRow[]>`
-      SELECT id, "userId", mode, "allowedHosts", "excludedHosts", paused, revision, "pairedAt", "revokedAt"
-      FROM browser_sync_connections
-      WHERE "spaceId" = ${spaceId} AND "revokedAt" IS NULL
-      FOR UPDATE
-    `;
+    const [existing] = expectedConnectionId
+      ? await tx.$queryRaw<LockedConnectionRow[]>`
+          SELECT id, "userId", mode, "allowedHosts", "excludedHosts", paused, revision, "pairedAt", "revokedAt"
+          FROM browser_sync_connections
+          WHERE id = ${expectedConnectionId} AND "spaceId" = ${spaceId} AND "revokedAt" IS NULL
+          FOR UPDATE
+        `
+      : await tx.$queryRaw<LockedConnectionRow[]>`
+          SELECT id, "userId", mode, "allowedHosts", "excludedHosts", paused, revision, "pairedAt", "revokedAt"
+          FROM browser_sync_connections
+          WHERE "spaceId" = ${spaceId} AND "revokedAt" IS NULL
+          FOR UPDATE
+        `;
     if (!existing) {
-      throw new ClientError("NOT_FOUND", "No Chrome browser is connected.");
+      throw expectedConnectionId
+        ? new ClientError("UNAUTHORIZED", "Browser sync token has been revoked.")
+        : new ClientError("NOT_FOUND", "No Chrome browser is connected.");
     }
     if (existing.userId !== actorUserId) {
       throw new ClientError(
@@ -349,18 +359,28 @@ export async function removeBrowserSyncSite(
   spaceId: string,
   siteKey: string,
   actorUserId: string,
+  expectedConnectionId?: string,
 ): Promise<BrowserSyncStatus> {
   const normalized = normalizeBrowserSyncHost(siteKey);
   if (!normalized) throw new ClientError("BAD_REQUEST", "Invalid site host.");
   await prisma.$transaction(async (tx) => {
-    const [existing] = await tx.$queryRaw<LockedConnectionRow[]>`
-      SELECT id, "userId", mode, "allowedHosts", "excludedHosts", paused, revision, "pairedAt", "revokedAt"
-      FROM browser_sync_connections
-      WHERE "spaceId" = ${spaceId} AND "revokedAt" IS NULL
-      FOR UPDATE
-    `;
+    const [existing] = expectedConnectionId
+      ? await tx.$queryRaw<LockedConnectionRow[]>`
+          SELECT id, "userId", mode, "allowedHosts", "excludedHosts", paused, revision, "pairedAt", "revokedAt"
+          FROM browser_sync_connections
+          WHERE id = ${expectedConnectionId} AND "spaceId" = ${spaceId} AND "revokedAt" IS NULL
+          FOR UPDATE
+        `
+      : await tx.$queryRaw<LockedConnectionRow[]>`
+          SELECT id, "userId", mode, "allowedHosts", "excludedHosts", paused, revision, "pairedAt", "revokedAt"
+          FROM browser_sync_connections
+          WHERE "spaceId" = ${spaceId} AND "revokedAt" IS NULL
+          FOR UPDATE
+        `;
     if (!existing) {
-      throw new ClientError("NOT_FOUND", "No Chrome browser is connected.");
+      throw expectedConnectionId
+        ? new ClientError("UNAUTHORIZED", "Browser sync token has been revoked.")
+        : new ClientError("NOT_FOUND", "No Chrome browser is connected.");
     }
     if (existing.userId !== actorUserId) {
       throw new ClientError(
@@ -411,20 +431,31 @@ export async function removeBrowserSyncSite(
   return readBrowserSyncStatus(prisma, spaceId, true, actorUserId);
 }
 
-export async function disconnectBrowserSync(prisma: PrismaClient, spaceId: string): Promise<void> {
-  await prisma.$transaction(async (tx) => {
-    const active = await tx.$queryRaw<Array<{ id: string }>>`
-      SELECT id FROM browser_sync_connections
-      WHERE "spaceId" = ${spaceId} AND "revokedAt" IS NULL
-      FOR UPDATE
-    `;
-    if (active.length === 0) return;
+export async function disconnectBrowserSync(
+  prisma: PrismaClient,
+  spaceId: string,
+  expectedConnectionId?: string,
+): Promise<boolean> {
+  return prisma.$transaction(async (tx) => {
+    const active = expectedConnectionId
+      ? await tx.$queryRaw<Array<{ id: string }>>`
+          SELECT id FROM browser_sync_connections
+          WHERE id = ${expectedConnectionId} AND "spaceId" = ${spaceId} AND "revokedAt" IS NULL
+          FOR UPDATE
+        `
+      : await tx.$queryRaw<Array<{ id: string }>>`
+          SELECT id FROM browser_sync_connections
+          WHERE "spaceId" = ${spaceId} AND "revokedAt" IS NULL
+          FOR UPDATE
+        `;
+    if (active.length === 0) return false;
     const ids = active.map((row) => row.id);
     await tx.browserSyncSite.deleteMany({ where: { connectionId: { in: ids } } });
     await tx.browserSyncConnection.updateMany({
       where: { id: { in: ids } },
       data: { revokedAt: new Date(), revision: { increment: 1 } },
     });
+    return true;
   });
 }
 

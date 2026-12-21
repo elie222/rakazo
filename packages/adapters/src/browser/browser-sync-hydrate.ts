@@ -13,18 +13,21 @@ import { getLogger } from "@rakazo/logging";
 import { toComputerRef } from "../computers/screens/computer-support.js";
 import { loadBrowserSyncStateForSpace } from "./browser-sync-store.js";
 
-const MAX_HYDRATED_CACHE_ENTRIES = 500;
-/** Leave generous headroom beneath the 1 MiB supervisor request body cap. */
 const MAX_HYDRATE_BATCH_BYTES = 600 * 1024;
 /** Cap origins per CDP hydration request so a batch stays comfortably under the 25s helper timeout. */
 const MAX_HYDRATE_BATCH_ORIGINS = 8;
-const hydratedRevisions = new Map<string, string>();
 const profileLocks = new Map<string, Promise<unknown>>();
 
 function withProfileLock<T>(key: string, fn: () => Promise<T>): Promise<T> {
   const prev = profileLocks.get(key) ?? Promise.resolve();
   const next = prev.then(fn, fn);
-  const settled = next.finally(() => {
+  // Keep lock-queue settlement always fulfilled so a caller-handled rejection never causes an
+  // unhandledRejection on the internal queue tail.
+  const settled = next.then(
+    () => undefined,
+    () => undefined,
+  );
+  void settled.then(() => {
     if (profileLocks.get(key) === settled) profileLocks.delete(key);
   });
   profileLocks.set(key, settled);
@@ -38,19 +41,6 @@ function buildProfileCacheKey(
   instanceStamp: string,
 ): string {
   return [computerId, providerRef ?? "", botId ?? "", instanceStamp].join(":");
-}
-
-function rememberHydrated(cacheKey: string, marker: string): void {
-  if (hydratedRevisions.has(cacheKey)) hydratedRevisions.delete(cacheKey);
-  hydratedRevisions.set(cacheKey, marker);
-  if (hydratedRevisions.size > MAX_HYDRATED_CACHE_ENTRIES) {
-    const oldest = hydratedRevisions.keys().next().value;
-    if (oldest !== undefined) hydratedRevisions.delete(oldest);
-  }
-}
-
-export function clearBrowserSyncHydrationCache(): void {
-  hydratedRevisions.clear();
 }
 
 function chunkSites(sites: readonly BrowserSyncStoredSite[]): BrowserSyncStoredSite[][] {
@@ -164,13 +154,10 @@ async function ensureComputerCleared(
   sandbox: Pick<SandboxProvider, "pageBrowser">,
   computer: ComputerRef,
   context: AdapterContext,
-  cacheKey: string,
-  clearMarker: string,
   connectionId: string,
   revision: number,
 ): Promise<void> {
   if (!sandbox.pageBrowser) return;
-  if (hydratedRevisions.get(cacheKey) === clearMarker) return;
   let result: Awaited<ReturnType<NonNullable<SandboxProvider["pageBrowser"]>>>;
   try {
     result = await sandbox.pageBrowser(
@@ -207,7 +194,6 @@ async function ensureComputerCleared(
       "Could not clear revoked Chrome sessions from this computer before use.",
     );
   }
-  rememberHydrated(cacheKey, clearMarker);
 }
 
 /**
@@ -279,7 +265,6 @@ export async function clearRunningSpaceBrowsers(
                 signal: AbortSignal.timeout(10_000),
               },
             );
-            hydratedRevisions.delete(cacheKey);
             if (!res?.ok || res.cleanupFailed || res.warnings?.length) {
               getLogger().warn("proactive browser sync clear incomplete", {
                 computerId: comp.id,
@@ -381,15 +366,10 @@ export async function hydrateSyncedBrowserSession(
       lockedActive._count.sites === 0
     ) {
       if (lockedEligibility.exists) {
-        const clearMarker = lockedActive
-          ? `${lockedActive.id}:${lockedActive.revision}:empty`
-          : "cleared";
         await ensureComputerCleared(
           sandbox,
           computer,
           context,
-          cacheKey,
-          clearMarker,
           lockedActive?.id ?? "cleared",
           lockedActive?.revision ?? 0,
         );
@@ -403,18 +383,11 @@ export async function hydrateSyncedBrowserSession(
           sandbox,
           computer,
           context,
-          cacheKey,
-          `ineligible:${lockedActive.id}:${lockedActive.revision}`,
           lockedActive.id,
           lockedActive.revision,
         );
       }
       return { hydrated: false };
-    }
-
-    const marker = `${lockedActive.id}:${lockedActive.revision}`;
-    if (!options.force && hydratedRevisions.get(cacheKey) === marker) {
-      return { hydrated: false, skipped: true, revision: lockedActive.revision };
     }
 
     // Pin reload to the exact connection + owner whose eligibility was just verified so a
@@ -432,29 +405,18 @@ export async function hydrateSyncedBrowserSession(
         sandbox,
         computer,
         context,
-        cacheKey,
-        `revoked:${lockedActive.id}:${lockedActive.revision}`,
         lockedActive.id,
         lockedActive.revision,
       );
       return { hydrated: false };
     }
 
-    const latestMarker = `${state.connectionId}:${state.revision}`;
     const keepOrigins = state.sites.map((site) => site.origin);
     const batches = chunkSites(state.sites);
     try {
-      let anyWarnings = false;
+      let skippedByLiveMarker = false;
       if (batches.length === 0) {
-        await ensureComputerCleared(
-          sandbox,
-          computer,
-          context,
-          cacheKey,
-          `${state.connectionId}:${state.revision}:empty`,
-          state.connectionId,
-          state.revision,
-        );
+        await ensureComputerCleared(sandbox, computer, context, state.connectionId, state.revision);
         return { hydrated: false };
       }
       for (let i = 0; i < batches.length; i += 1) {
@@ -481,7 +443,7 @@ export async function hydrateSyncedBrowserSession(
             "Could not reconcile Chrome sessions on this computer before use.",
           );
         }
-        if (result.warnings?.length) anyWarnings = true;
+        if (batches.length === 1 && result.skipped) skippedByLiveMarker = true;
       }
       // Re-verify active connection, revision, and eligibility after hydration:
       // - If revoked, paused, emptied, replaced, or computer became ineligible: clear Chromium.
@@ -508,26 +470,17 @@ export async function hydrateSyncedBrowserSession(
         latestActive.userId === lockedActive.userId &&
         postEligibility.allowed;
       if (!stillSameActiveConnection) {
-        await ensureComputerCleared(
-          sandbox,
-          computer,
-          context,
-          cacheKey,
-          `revoked:${state.connectionId}:${state.revision}:${Date.now()}`,
-          state.connectionId,
-          state.revision,
-        );
+        await ensureComputerCleared(sandbox, computer, context, state.connectionId, state.revision);
         return { hydrated: false };
       }
       if (latestActive.revision !== state.revision) {
-        hydratedRevisions.delete(cacheKey);
         throw new ClientError(
           "SERVICE_UNAVAILABLE",
           "Chrome session sync updated while preparing this computer; please retry.",
         );
       }
-      if (!anyWarnings) {
-        rememberHydrated(cacheKey, latestMarker);
+      if (skippedByLiveMarker) {
+        return { hydrated: false, skipped: true, revision: state.revision };
       }
       return { hydrated: true, revision: state.revision };
     } catch (error) {

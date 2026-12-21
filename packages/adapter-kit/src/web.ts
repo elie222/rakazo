@@ -294,4 +294,6 @@ export type PageBrowserResult = Partial<BrowserSnapshotResult & BrowserActResult
   warnings?: string[];
   /** True when clearing revoked or removed browser origins failed and access must fail closed. */
   cleanupFailed?: boolean;
+  /** True when live-browser hydration skipped work because the current revision is already applied. */
+  skipped?: boolean;
 };
