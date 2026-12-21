@@ -68,6 +68,24 @@ interface CuaWindow {
   layer?: number;
   is_on_screen?: boolean;
   z_index?: number | null;
+  bounds?: { width?: number; height?: number };
+}
+
+/** Strips under this height or width, such as Safari's toolbar, are never the main window. */
+const MIN_WINDOW_SIDE = 100;
+/** Windows under this share of the app's largest visible window are popups, not dialogs. */
+const MIN_WINDOW_AREA_SHARE = 0.25;
+
+function windowArea(window: CuaWindow) {
+  const { width = 0, height = 0 } = window.bounds ?? {};
+  return width * height;
+}
+
+function isAuxiliaryWindow(window: CuaWindow, largestArea: number) {
+  if (!window.bounds) return false;
+  const { width = 0, height = 0 } = window.bounds;
+  if (Math.min(width, height) < MIN_WINDOW_SIDE) return true;
+  return windowArea(window) < largestArea * MIN_WINDOW_AREA_SHARE;
 }
 
 interface Target {
@@ -210,13 +228,19 @@ export function createCuaHostScreen(options: CuaHostScreenOptions): HostScreen {
       );
       return visible.length === 1 ? visible[0] : undefined;
     }
-    return windows
+    const candidates = windows
       .filter((window) => window.pid === pid && (window.layer ?? 0) === 0)
       .sort(
         (a, b) =>
           Number(Boolean(b.is_on_screen)) - Number(Boolean(a.is_on_screen)) ||
           (b.z_index ?? 0) - (a.z_index ?? 0),
-      )[0];
+      );
+    // Browsers keep toolbar strips and suggestion popups on layer 0 above the
+    // main window. Prefer a reasonably sized visible window, else keep the old order.
+    const largest = Math.max(0, ...candidates.filter((w) => w.is_on_screen).map(windowArea));
+    return (
+      candidates.find((w) => w.is_on_screen && !isAuxiliaryWindow(w, largest)) ?? candidates[0]
+    );
   }
 
   async function launch(app: CuaApp, signal: AbortSignal) {
