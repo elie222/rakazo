@@ -1043,6 +1043,54 @@ describe("tickRoutineWatch on a computer", () => {
     return { deps, routine, findUnique, updateMany, messages, execute, environment };
   }
 
+  it("separates scheduled startup from execution without logging the command or its output", async () => {
+    const previous = Logging.getLogger();
+    const sink = Logging.createTestSink();
+    Logging.installLogger(Logging.createLogger({ service: "test", sinks: [sink] }));
+    vi.useFakeTimers({ toFake: ["Date"] });
+    onTestFinished(() => {
+      Logging.installLogger(previous);
+      vi.useRealTimers();
+    });
+    vi.setSystemTime(scheduledAt.getTime() + 30);
+    const { deps, routine, execute, findUnique } = setupComputer({
+      kind: "command",
+      command: "echo private-input",
+    });
+    vi.mocked(provisionComputer).mockImplementationOnce(async () => {
+      vi.setSystemTime(Date.now() + 40);
+      return {
+        id: "computer-1",
+        botId: routine.botId,
+        kind: "fake",
+        providerRef: "guest",
+        started: true,
+      };
+    });
+    execute.mockImplementationOnce(async function* () {
+      vi.setSystemTime(Date.now() + 10);
+      yield { type: "stdout", data: "private-output" };
+      yield { type: "exit", code: 0 };
+    });
+    await tickRoutineWatch(deps, routine, target, scheduledAt);
+    findUnique.mockResolvedValueOnce(null);
+    await tickRoutineWatch(deps, routine, target, scheduledAt);
+    const events = sink.events.filter((e) => e.message === "routine.watch_check");
+    expect(events).toMatchObject([
+      {
+        watchKind: "command",
+        started: true,
+        scheduleLagMs: 30,
+        dispatchMs: 40,
+        durationMs: 50,
+        result: "changed",
+      },
+      { result: "stale" },
+    ]);
+    expect(events[1]?.dispatchMs).toBeUndefined();
+    expect(JSON.stringify(events)).not.toContain("private-");
+  });
+
   it.each(["before", "during"])("skips a watch changed %s computer startup", async (when) => {
     const { deps, routine, findUnique, execute, updateMany, messages } = setupComputer({
       kind: "command",
