@@ -23,6 +23,7 @@ export const TurnCacheSchema = z.object({
     .object({
       route: z.string().length(64),
       system: z.string().length(64),
+      sections: z.record(z.string(), z.string().length(64)).optional(),
       tools: z.string().length(64),
       history: z.string().length(64),
       latest: z
@@ -106,11 +107,13 @@ export interface TurnDiagnostic {
     | "partial"
     | "retained";
   earlierReply?: boolean;
+  latestHint?: TurnCacheMiss | "absent" | "route" | "system" | "tools" | "expired" | "clock-skew";
   hintMiss?: TurnCacheMiss;
   ageMs?: number;
   previousInputTokens?: number;
   routeChanged?: boolean;
   systemChanged?: boolean;
+  changedSections?: string[];
   toolsChanged?: boolean;
   historyChanged?: boolean;
   latestTurnChanged?: boolean;
@@ -167,12 +170,13 @@ export function lastHistoryIndex(messages: readonly Message[]) {
 }
 
 export function makeTurnCache(
-  config: AgentRunModel,
+  request: AgentRunRequest,
   lastRequest: { model: Model<Api>; startedAt: number; inputTokens?: number },
   sent: Context & { head: string },
   hash: (message: Message) => string,
   shortenedResults: Iterable<Message>,
 ): TurnCache {
+  const config = request.model;
   const shortened = new Set(shortenedResults);
   // These edits can precede a checkpoint. The original worker's object identities
   // do not survive the round trip, but the message tags do.
@@ -192,6 +196,7 @@ export function makeTurnCache(
     digest: turnDigest(config, lastRequest.model, sent.head, hashes),
     diagnostics: {
       ...turnComponents(config, lastRequest.model, sent, hashes),
+      sections: request.turnCheckpoint ? undefined : request.instructionDigests,
       latest: latest.length ? { count: latest.length, digest: digest(latest), prefix } : undefined,
       inputTokens: lastRequest.inputTokens,
     },
@@ -211,6 +216,15 @@ export function turnHistorySignals(history: AgentRunRequest["history"]) {
     hasRecall: notes.some((m) => m.content.startsWith(`${RECALLED_MEMORY_LEAD} `)),
     hasSummary: notes.some((m) => m.content.startsWith(COMPACTED_LEAD)),
   };
+}
+
+// Compare with the latest reply even when we try an older matching prefix.
+// Report only section names supplied by the current request builder.
+function changedInstructions(reply: CachedReply, request: AgentRunRequest, system: string) {
+  const old = reply[turnCache]?.diagnostics;
+  const current = request.instructionDigests;
+  if (!old?.sections || old.system === system || !current) return;
+  return Object.keys(current).filter((key) => current[key] !== old.sections?.[key]);
 }
 
 // Reconstruct only from this run's authorized messages. A changed tool, instruction,
@@ -247,26 +261,45 @@ export function warmHistory(
   // Choose one candidate, then verify the whole prefix against authorized history.
   const system = ctx.messages.filter((message) => message.role === "system");
   const current = turnComponents(config, model, { ...ctx, messages: system }, system.map(hash));
-  const candidate = ctx.messages.findLastIndex((message: CachedReply) => {
+  const now = built.cacheRequest.startedAt;
+  // Unknown protocols only create hints after measured reuse or writes.
+  const retention = turnRetentionMs(model, config.cacheCapabilities) ?? 300_000;
+  let latestHint: TurnDiagnostic["latestHint"];
+  let candidate: number | undefined;
+  let fallback: number | undefined;
+  // A slow request can finish last even though its cache has already expired.
+  for (let i = last; i >= 0; i--) {
+    const message = ctx.messages[i] as CachedReply;
+    if (message.role !== "assistant") continue;
     const hint = message[turnCache];
-    if (message.role !== "assistant" || !hint) return false;
-    const old = hint.diagnostics;
-    if (!old) return true; // Older hints still get full digest verification.
-    return (
-      old.route === current.route && old.system === current.system && old.tools === current.tools
-    );
-  });
-  const end = candidate < 0 ? last : candidate;
+    const old = hint?.diagnostics;
+    if (!hint) latestHint ??= message[turnCacheMiss] ?? "absent";
+    else if (old && old.route !== current.route) latestHint ??= "route";
+    else if (old && old.system !== current.system) latestHint ??= "system";
+    else if (old && old.tools !== current.tools) latestHint ??= "tools";
+    else {
+      fallback ??= i;
+      if (now !== undefined && hint.startedAt > now) latestHint ??= "clock-skew";
+      else if (now !== undefined && now - hint.startedAt >= retention) latestHint ??= "expired";
+      else {
+        candidate = i;
+        break;
+      }
+    }
+  }
+  const end = candidate ?? fallback ?? last;
   const reply = ctx.messages[end] as CachedReply;
   const prior = reply[turnCache];
   if (!prior) return { reason: "no-hint", hintMiss: reply[turnCacheMiss] };
-  if (built.cacheRequest.startedAt === undefined) return { reason: "no-clock" };
-  const age = built.cacheRequest.startedAt - prior.startedAt;
-  // For unknown protocols only a measured read or write creates a hint. Limit speculation to
-  // a short follow-up, without advertising a provider retention guarantee.
-  const retention = turnRetentionMs(model, config.cacheCapabilities) ?? 300_000;
+  if (now === undefined) return { reason: "no-clock" };
+  const age = now - prior.startedAt;
   const stats = {
-    ...(end !== last && { earlierReply: true }),
+    ...(end !== last && { earlierReply: true, latestHint }),
+    changedSections: changedInstructions(
+      ctx.messages[last] as CachedReply,
+      request,
+      current.system,
+    ),
     ageMs: age,
     previousInputTokens: prior.diagnostics?.inputTokens,
   };

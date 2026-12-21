@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import type { AgentRunRequest } from "@rakazo/adapter-kit";
 import { isModelImageBlock, modelRoleConnectionId } from "@rakazo/contracts";
 import {
@@ -262,7 +263,7 @@ function modelTurnRequest(
     contextStrategy: deps.contextStrategy,
     ...(run.trigger === BACKGROUND_HELPER_TRIGGER ? HELPER_RUN_LIMITS : {}),
     recentRoutineHistory: turn.records.historyReach === "recent",
-    instructions: userTurnInstructions({
+    ...turnInstructions({
       botInstructions: [
         runIdentityInstruction(bot, run.trigger),
         botEmail
@@ -315,9 +316,7 @@ function modelTurnRequest(
       }),
       memoryRecallOffered: tools.some((tool) => tool.name === "recall_memory"),
       userComputer,
-    })
-      .filter((instruction): instruction is string => Boolean(instruction))
-      .join("\n\n"),
+    }),
     history: runtimeHistory,
     currentTurnImages,
     loadTurnMedia:
@@ -512,4 +511,34 @@ async function saveInterruptedWorkspace(ctx: RunContext) {
     fence,
     blob ? JSON.stringify({ ...JSON.parse(blob), pendingWorkspaceSave }) : { pendingWorkspaceSave },
   );
+}
+
+// Keep only fingerprints of the inputs to the changing parts of the system prompt.
+function turnInstructions(parts: Parameters<typeof userTurnInstructions>[0]) {
+  const sections = {
+    identity: parts.botInstructions,
+    group: parts.groupContext,
+    directory: parts.botDirectory,
+    plugins: parts.pluginLine,
+    skills: [parts.agentSkillsLine, parts.taughtSkillsLine],
+    computer: [
+      parts.computerInstruction,
+      parts.workspaceInstruction,
+      parts.userComputer,
+      parts.agentEnvironmentInstruction,
+    ],
+    messaging: [parts.messagingContext, parts.replyGuidance],
+    history: [parts.hasHistoricalContext, parts.historyRetrievalEnabled, parts.historyMyChats],
+  };
+  return {
+    instructions: userTurnInstructions(parts).filter(Boolean).join("\n\n"),
+    instructionDigests: Object.fromEntries(
+      Object.entries(sections).map(([name, value]) => [
+        name,
+        createHash("sha256")
+          .update(JSON.stringify(value ?? null))
+          .digest("hex"),
+      ]),
+    ),
+  };
 }

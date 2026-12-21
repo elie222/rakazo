@@ -389,7 +389,10 @@ export async function preparePiTurn(
     // Interleaved history belongs to other turns. Never claim it or save just the suffix
     // after it, even if the run checkpoints again.
     const interleaved = addedHistory.some((message) => !isTurnInterim(message, request.runId));
-    if (interleaved) turnMessageIds = undefined;
+    if (interleaved && turnMessageIds) {
+      getLogger().info("model.turn_transcript_skipped", { reason: "interleaved" });
+      turnMessageIds = undefined;
+    }
     // Our own updates travel with the final reply. Inserting them before steering
     // would mark the preceding tool calls as history and cut them out of the saved turn.
     const replayed = interleaved
