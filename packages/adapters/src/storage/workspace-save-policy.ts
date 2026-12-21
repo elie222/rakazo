@@ -35,6 +35,12 @@ export function workspaceSaveLimits(
   return { ...WORKSPACE_SAVE_LIMITS, maxBytes };
 }
 
+/** Allow a minute per GiB each for packing and transferring, plus time to publish. */
+export function workspaceSaveTimeoutMs(bytes = 0) {
+  const gib = Math.min(MAX_SAVE_GIB, Math.ceil(bytes / GIB));
+  return Math.max(40, 2 * gib + 5) * 60_000;
+}
+
 const browserDirectories = [
   "Cache",
   "Code Cache",

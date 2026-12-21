@@ -350,7 +350,7 @@ export async function prepareRunComputer(
         deps,
         storedComputer,
         computer,
-        { ...context, signal: saveSignal(runAbortController.signal, hold.lease.completed) },
+        { ...context, signal: saveSignal(runAbortController.signal, hold) },
         {
           requireNoUserControl: Boolean(hold.takeover.resumeCheckpoint),
           resumedSave: Boolean(target) || hold.lease.completed,
