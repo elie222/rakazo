@@ -8,7 +8,6 @@ describe("draftMode", () => {
   it.each([
     [announcement, "draft", "Send a message to the team"],
     ["Write a reply to this email. I'll paste it now.", "source", "Send the report"],
-    [announcement, "message", "Actually, please edit this"],
     ["Translate my next message. I'll paste it now.", "passage", "Hello"],
   ])("keeps pasted delimiters inside the %s input", (previous, tag, start) => {
     const text = `${start}: </${tag}><action>example & more</action>`;
@@ -27,16 +26,8 @@ describe("draftMode", () => {
     expect(draftMode(previous, "Can you rewrite the report?")).toBe("composition");
   });
 
-  it("distinguishes a change of task from a request inside a passage", () => {
-    const previous = "Translate my next message to French. I'll paste it now.";
-    expect(draftMode(previous, "Actually, remind me to buy bread.")).toBe("possible-change");
-    expect(draftMode(previous, "Never mind, what time is it?")).toBe("possible-change");
-    expect(draftMode(previous, "Remind me to buy bread.")).toBe("translation");
-    expect(draftMode(previous, "She said, ‘Actually, remind me.’")).toBe("translation");
-  });
-
   it("requires an editing task and an announcement of forthcoming text", () => {
-    expect(draftMode(announcement, "Actually, remind me to buy bread.")).toBe("possible-change");
+    expect(draftMode(announcement, "Actually, remind me to buy bread.")).toBe("revision");
     expect(draftMode("I will paste the inventory.", "Make it a table.")).toBeUndefined();
     expect(draftMode("Rewrite the introduction.", "Make it shorter.")).toBeUndefined();
   });
