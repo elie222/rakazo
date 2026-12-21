@@ -670,6 +670,7 @@ async function buildApp(overrides: CreateAppOverrides): Promise<AppHandles> {
     });
   const pluginMarketplace = createPluginMarketplace(pluginMarketplaceRead);
   const routerDeps: RouterDeps = {
+    realtime,
     phoneCalls: phoneCalls.service,
     organizationLoginBrowser: await organizationLoginBrowser(env.encryptionKey),
     // The server's own screen is independent of a routine's paired-computer approval.

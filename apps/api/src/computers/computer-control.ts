@@ -41,10 +41,12 @@ import {
   pollUntil,
   RELEASED_CONTROL,
   stoppedComputer,
+  WakeLatch,
 } from "@rakazo/core";
 import type { PrismaClient } from "@rakazo/db";
 import {
   assertCanChangeBot,
+  computerLeaseTopic,
   createRepos,
   IsolationError,
   PrivateChatComputerOffError,
@@ -74,8 +76,8 @@ interface BootLease {
  * sent as the run finishes waits that moment out instead of being refused as busy.
  */
 export async function acquireBootLease(
-  prisma: PrismaClient,
-  input: { computerId: string; runId: string; botId: string },
+  { prisma, realtime }: Pick<RouterDeps, "prisma" | "realtime">,
+  input: { computerId: string; runId: string; botId: string; signal?: AbortSignal },
 ): Promise<BootLease | "joined"> {
   for (let attempt = 1; ; attempt += 1) {
     try {
@@ -85,7 +87,7 @@ export async function acquireBootLease(
       const holder = await liveBotLeaseHolder(prisma, input);
       if (holder?.status === "manual_boot") {
         if (!input.runId.startsWith("boot:")) throw error;
-        return waitForManualBoot(prisma, holder.lease);
+        return waitForManualBoot(prisma, holder.lease, realtime, input.signal);
       }
       // The bot's own run keeps this lease while it waits for someone to take control, so the
       // person waking the computer to answer it boots under that lease and leaves it to the run.
@@ -104,25 +106,43 @@ function readBootLease(prisma: PrismaClient, input: { computerId: string; botId:
   });
 }
 
-function waitForManualBoot(prisma: PrismaClient, holder: ComputerExecutionLease) {
-  // Only an explicit release of this exact lease counts. Never take over a stalled wake.
-  return pollUntil(
-    async () => {
-      const current = await readBootLease(prisma, holder);
-      if (current?.runId !== holder.runId || current.fence !== holder.fence)
-        throw new ComputerBusyError();
-      if (current.expiresAt.getTime() === 0) return "joined" as const;
-      if (current.expiresAt.getTime() <= Date.now()) throw new ComputerBusyError();
-      return undefined;
-    },
-    {
-      intervalMs: BOOT_LEASE_RETRY_MS,
-      timeoutMs: BOOT_LEASE_ATTEMPTS * BOOT_LEASE_RETRY_MS,
-      onTimeout: () => {
-        throw new ComputerBusyError();
-      },
-    },
+async function waitForManualBoot(
+  prisma: PrismaClient,
+  holder: ComputerExecutionLease,
+  realtime: RouterDeps["realtime"],
+  signal?: AbortSignal,
+) {
+  const wake = new WakeLatch();
+  // Subscribe before re-reading the lease so a release during setup cannot be missed.
+  const unsubscribe = await bestEffort(
+    "watch manual computer wake",
+    realtime?.subscribe(computerLeaseTopic(holder.computerId), () => wake.wake()),
   );
+  try {
+    // Only an explicit release of this exact lease counts. Never take over a stalled wake.
+    return await pollUntil(
+      async () => {
+        signal?.throwIfAborted();
+        const current = await readBootLease(prisma, holder);
+        if (current?.runId !== holder.runId || current.fence !== holder.fence)
+          throw new ComputerBusyError();
+        if (current.expiresAt.getTime() === 0) return "joined" as const;
+        if (current.expiresAt.getTime() <= Date.now()) throw new ComputerBusyError();
+        return undefined;
+      },
+      {
+        signal,
+        wake,
+        intervalMs: unsubscribe && realtime?.describe().capabilities.distributed ? 5000 : 1000,
+        timeoutMs: 30000,
+        onTimeout: () => {
+          throw new ComputerBusyError();
+        },
+      },
+    );
+  } finally {
+    if (unsubscribe) await bestEffort("stop watching manual computer wake", unsubscribe());
+  }
 }
 
 export async function liveBotLeaseHolder(
