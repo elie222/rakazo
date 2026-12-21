@@ -1,4 +1,7 @@
 import { randomBytes, randomUUID } from "node:crypto";
+import { mkdir, mkdtempDisposable, readFile, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import type { PrismaClient, SpaceKeyRecord, SpaceKeyStore } from "@rakazo/db";
 import {
   asSystem,
@@ -8,10 +11,16 @@ import {
   provisionMessagingIdentity,
   runAsSystem,
 } from "@rakazo/db";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { withHomeEvictionLock } from "./home-cache-lock.js";
-import { PrismaAgentHomeRecords } from "./home-object-store.js";
+import {
+  HomeSaveConflictError,
+  ObjectAgentHomeStore,
+  PrismaAgentHomeRecords,
+} from "./home-object-store.js";
 import { HomeRestoreRunningError, HomeVersionNotFoundError } from "./home-versions.js";
+
+import { MemoryObjectStorage } from "./object-storage.test-support.js";
 
 const url = process.env.DATABASE_URL;
 const describePostgres = process.env.VERIFY_DATABASE === "1" && url ? describe : describe.skip;
@@ -276,6 +285,80 @@ describePostgres("agent home storage records (PostgreSQL)", () => {
       "rev-1",
       "rev-2",
     ]);
+  });
+
+  it("sweeps only the losing writer's parts after two incremental saves share a baseline", async () => {
+    const homeKey = randomUUID();
+    await system.computer.create({
+      data: {
+        spaceId: identity.spaceId,
+        userId: identity.userId,
+        scopeKey: homeKey,
+        homeKey,
+        kind: "fake",
+        state: "suspended",
+      },
+    });
+    await using temp = await mkdtempDisposable(join(tmpdir(), "home-writers-"));
+    const records = new PrismaAgentHomeRecords(db.prisma, memoryRing());
+    const storage = new MemoryObjectStorage();
+    const host = (name: string) =>
+      new ObjectAgentHomeStore(
+        join(temp.path, name),
+        storage,
+        records,
+        undefined,
+        undefined,
+        true,
+        "true",
+      );
+    const context = {
+      ...identity,
+      operationId: "save",
+      traceId: "test",
+      signal: new AbortController().signal,
+    };
+    const payload = Buffer.alloc(2 * 1024 ** 2, 42);
+    const save = async (name: string) => {
+      const dir = join(temp.path, `stage-${name}`);
+      await mkdir(dir);
+      await writeFile(join(dir, "marker"), name);
+      await writeFile(join(dir, "payload"), payload);
+      return host(name).commit(homeKey, dir, context);
+    };
+    // Keep all three proposals in the same UTC baseline window.
+    using clock = vi.spyOn(Date, "now").mockReturnValue(Date.UTC(2026, 4, 10, 12));
+    const base = await save("base");
+    const initial = new Set(storage.objects.keys());
+    const advance = records.advance.bind(records);
+    let winner = "";
+    let abandoned: string[] = [];
+    vi.spyOn(records, "advance").mockImplementationOnce(async (...args) => {
+      // The first upload has verified its parts but has not published its manifest.
+      abandoned = [...storage.objects.keys()].filter(
+        (key) => key.includes("/blocks/") && !initial.has(key),
+      );
+      winner = await save("winner");
+      return advance(...args);
+    });
+    await expect(save("late")).rejects.toThrow(HomeSaveConflictError);
+    expect(abandoned.length).toBeGreaterThan(0);
+    expect((await records.load(homeKey))?.revision).toBe(winner);
+    expect((await records.versions(homeKey))?.versions.map((v) => v.revision).sort()).toEqual(
+      [base, winner].sort(),
+    );
+    clock.mockRestore();
+    await host("sweeper").sweep(Date.now() + 48 * 3600000);
+    for (const key of abandoned) expect(storage.objects.has(key)).toBe(false);
+    const reads = vi.spyOn(storage, "get");
+    const reader = host("cold");
+    await reader.hydrate(homeKey);
+    expect(reads.mock.calls.some(([key]) => key.includes("/blocks/") && initial.has(key))).toBe(
+      true,
+    );
+    const home = reader.pathFor(homeKey);
+    expect(await readFile(join(home, "marker"), "utf8")).toBe("winner");
+    expect((await readFile(join(home, "payload"))).equals(payload)).toBe(true);
   });
 
   it("keeps versions across saves, prunes them and restores one", async () => {
