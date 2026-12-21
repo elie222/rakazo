@@ -71,9 +71,6 @@ function requestDetails(error: unknown): { "error.details"?: string } {
  */
 export async function requeueRunAfterDatabaseOutage(ctx: RunContext): Promise<void> {
   const { deps, runId, workerId, fence } = ctx;
-  if (!ctx.state.terminalCheckpointComplete) {
-    await ctx.computer.checkpoint.flush().catch(() => undefined);
-  }
   const wakeAt = new Date(Date.now() + computerRetryDelay(fence));
   try {
     ctx.state.lease.handedBack = await retryWhileDatabaseUnavailable(
@@ -123,9 +120,6 @@ export async function failRun(
     error = refusal ?? computerError;
     if (refusal && refusal !== computerError) startFailure = computerError;
     computerFailed = !(error instanceof BrowserEgressUnavailableError);
-  }
-  if (!ctx.state.terminalCheckpointComplete) {
-    await ctx.computer.checkpoint.flush().catch(() => undefined);
   }
   const message = redactSecrets(
     computerFailed ? computerRunError(error) : userRunError(error),
