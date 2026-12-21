@@ -35,10 +35,6 @@ export const UI_LOCALES = AppLocaleSchema.options.filter((locale): locale is UiL
 
 export const UI_LOCALE_STORAGE_KEY = "rakazo.uiLocale";
 
-export function htmlLangForLocale(locale: string): string {
-  return locale === "zh-CN" ? "zh-CN" : locale;
-}
-
 /** Normalize BCP-47 tags to a mobile UI locale, else `en`. */
 export function normalizeUiLocale(raw: string | null | undefined): UiLocale {
   return matchUiLocale(raw, UI_LOCALES);
