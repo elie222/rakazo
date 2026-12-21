@@ -37,6 +37,7 @@ import {
   withTransactionRetry,
 } from "@rakazo/db";
 import { bestEffort } from "@rakazo/logging";
+import { advisoryLock } from "../../locks/advisory-lock.js";
 import { sandboxAllowanceUsedUp } from "../sandbox/sandbox-allowance.js";
 import { observeShellCommand } from "../sandbox/shell-command-stream.js";
 
@@ -277,6 +278,7 @@ async function claimSandboxOperation(
         ref: approved,
         row,
         runningSince,
+        claimExpiry,
         previousStretch,
         startedNewStretch: stretchExpired,
       };
@@ -308,25 +310,27 @@ async function claimSandboxOperation(
     );
   }
 
-  return { ref, row, runningSince };
+  return { ref, row, runningSince, claimExpiry: claimed.claimExpiry };
 }
 
 async function releaseSandboxOperation(
   deps: DevSandboxDeps,
   sandboxId: string,
   runningSince: Date,
+  claimExpiry: Date,
 ): Promise<void> {
   const finishedAt = new Date();
   const nextExpiresAt = new Date(finishedAt.getTime() + DEV_SANDBOX_RETENTION_MS);
   await bestEffort(
     "dev-sandbox.release_operation",
     (async () => {
-      await withTransactionRetry(() =>
+      const released = await withTransactionRetry(() =>
         deps.prisma.$transaction(async (tx) => {
           const rows = await tx.$queryRaw<Array<{ activeOperations: number }>>`
             SELECT "activeOperations" FROM "dev_sandboxes" WHERE id = ${sandboxId} FOR UPDATE`;
           const current = rows[0];
-          if (!current) return;
+          // An expired slot may already belong to another command.
+          if (!current || Date.now() >= claimExpiry.getTime()) return;
           const remaining = Math.max(0, current.activeOperations - 1);
           await tx.devSandbox.update({
             where: { id: sandboxId },
@@ -338,9 +342,10 @@ async function releaseSandboxOperation(
             },
           });
           await deps.jobs.enqueueIn(tx, devSandboxCleanupJob(sandboxId, nextExpiresAt));
+          return true;
         }),
       );
-      await recordComputerRunSeen(deps.prisma, { id: sandboxId, runningSince });
+      if (released) await recordComputerRunSeen(deps.prisma, { id: sandboxId, runningSince });
     })(),
   );
 }
@@ -578,7 +583,7 @@ export async function execInDevSandbox(
       stderr,
     };
   } finally {
-    await releaseSandboxOperation(deps, row.id, runningSince);
+    await releaseSandboxOperation(deps, row.id, runningSince, claimed.claimExpiry);
   }
 }
 
@@ -778,16 +783,11 @@ export async function saveDevSandboxTemplate(
   try {
     // Queue durable cleanup for the candidate snapshot before asking the provider to build it,
     // so an interrupted save or worker crash never leaves an orphaned snapshot behind.
-    await deps.jobs.enqueue(
-      devSandboxTemplateDeleteJob(
-        newTemplateTarget,
-        new Date(Date.now() + DEV_TEMPLATE_SAVE_CLAIM_MS),
-      ),
-    );
+    await deps.jobs.enqueue(devSandboxTemplateDeleteJob(newTemplateTarget, claimed.claimExpiry));
 
     await deps.sandbox.saveDevTemplate(ref, newProviderRef, context);
 
-    replacedTarget = await withTransactionRetry(() =>
+    const result = await withTransactionRetry(() =>
       deps.prisma.$transaction(async (tx) => {
         const locked = await tx.$queryRaw<
           Array<{
@@ -805,6 +805,14 @@ export async function saveDevSandboxTemplate(
           FROM "dev_sandbox_templates"
           WHERE "spaceId" = ${scope.spaceId} AND name = ${slug}
           FOR UPDATE`;
+        await advisoryLock(tx, "dev-template", newProviderRef);
+        // Use the job queue's clock after acquiring the publication lock.
+        const [clock] = await tx.$queryRaw<[{ now: Date }]>`SELECT clock_timestamp() AS "now"`;
+        if (clock.now >= claimed.claimExpiry) {
+          // Cleanup may already have run before the provider finished.
+          await deps.jobs.enqueueIn(tx, devSandboxTemplateDeleteJob(newTemplateTarget));
+          return "expired" as const;
+        }
         const current = locked[0];
         if (current) {
           if (!input.replace) {
@@ -860,8 +868,10 @@ export async function saveDevSandboxTemplate(
         return null;
       }),
     );
+    if (result === "expired") throw new DevSandboxError("Template save expired. Try again.");
+    replacedTarget = result;
   } finally {
-    await releaseSandboxOperation(deps, row.id, runningSince);
+    await releaseSandboxOperation(deps, row.id, runningSince, claimed.claimExpiry);
   }
 
   if (replacedTarget && deps.sandbox.deleteDevTemplate) {
