@@ -573,6 +573,27 @@ it("binds compaction and page revisions to the member who requested them", async
   expect(await ownerCliRun(db, compact, "other")).toBe(false);
   expect(thread).not.toHaveBeenCalled();
   expect(await ownerCliRun(db, compact, run.userId)).toBe(true);
+  expect(thread).toHaveBeenCalledWith({
+    where: expect.objectContaining({
+      OR: expect.arrayContaining([
+        {
+          botId: null,
+          memberBotId: null,
+          memberUserId: run.userId,
+          sideChatOfMessage: {
+            thread: {
+              spaceId: run.spaceId,
+              OR: [
+                { botId: run.botId, memberUserId: null },
+                { memberBotId: run.botId, memberUserId: run.userId },
+              ],
+            },
+          },
+        },
+      ]),
+    }),
+    select: { id: true },
+  });
   expect(await ownerCliRun(db, compact, run.userId)).toBe(false);
   expect(
     await ownerCliRun(

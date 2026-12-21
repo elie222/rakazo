@@ -117,14 +117,23 @@ export async function ownerCliRun(
   }
   if (resource?.kind === "compaction") {
     if (resource.requesterId !== ownerId || !resource.sourceRunId) return false;
+    const botThreads = [
+      { botId: request.botId, memberUserId: null },
+      { memberBotId: request.botId, memberUserId: ownerId },
+    ];
     const thread = await prisma.thread.findFirst({
       where: {
         id: request.threadId,
         spaceId: resource.spaceId,
         space,
         OR: [
-          { botId: request.botId, memberUserId: null },
-          { memberBotId: request.botId, memberUserId: ownerId },
+          ...botThreads,
+          {
+            botId: null,
+            memberBotId: null,
+            memberUserId: ownerId,
+            sideChatOfMessage: { thread: { spaceId: resource.spaceId, OR: botThreads } },
+          },
         ],
       },
       select: { id: true },
