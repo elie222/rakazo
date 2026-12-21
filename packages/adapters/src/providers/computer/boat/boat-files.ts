@@ -235,7 +235,7 @@ export class BoatFiles {
         const transferMs = remainingMs();
         if (transferMs <= 0) throw new WorkspaceSaveFailedError("timed_out");
         const meta = direct && part ? directMetadata(result.stdout, part.digest) : undefined;
-        const source = meta ? path.posix.join(BOAT_WORKSPACE, meta.path) : archive;
+        const source = meta ? path.posix.join(BOAT_WORKSPACE, meta.guestPath) : archive;
         const response = await this.signedDownload(sandbox, source, context.signal, transferMs);
         if (!response.body) throw new Error("Boat returned an empty workspace archive");
         const length = response.headers.get("content-length");

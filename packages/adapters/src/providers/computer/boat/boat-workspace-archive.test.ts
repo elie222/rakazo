@@ -96,7 +96,7 @@ async function read(archive: string): Promise<[string, string, boolean][]> {
 
 it("streams a single file larger than available space and rejects changed bytes or links", async () => {
   const { home, archive, put } = await workspace();
-  const name = "nested/file with spaces";
+  const name = "nested/file\\with spaces";
   await put(name, "payload", 0o755);
   await writeFile(archive + ".list", "./" + name + "\0");
   await writeFile(archive + ".sizes", "7\n");
@@ -109,9 +109,13 @@ it("streams a single file larger than available space and rejects changed bytes 
   const command = directFileCommand(archive, 0, home, 7);
   const output = execFileSync("bash", ["-c", command], { encoding: "utf8" });
   const meta = directMetadata(output, part!.digest);
-  expect(meta).toMatchObject({ path: name, executable: true });
+  expect(meta).toMatchObject({
+    guestPath: name,
+    path: "nested/file/with spaces",
+    executable: true,
+  });
   expect(() => directMetadata(output, "0".repeat(64))).toThrow();
-  const file = path.join(home, name);
+  const file = path.join(home, meta.guestPath);
   const read = async () => {
     const chunks = [];
     for await (const chunk of verifiedFile(createReadStream(file), 7, meta.digest))

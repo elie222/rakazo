@@ -31,18 +31,19 @@ with open(components[-1],'rb',opener=lambda p,f: os.open(p,f | os.O_NOFOLLOW | o
 export function directMetadata(output: string, expected: string) {
   const match = /^([A-Za-z0-9+/=]{1,5464}) ([01]) ([a-f0-9]{64})$/.exec(output.trim());
   if (!match) throw new Error("Invalid direct file metadata");
-  const path = new TextDecoder("utf8", { fatal: true, ignoreBOM: true }).decode(
+  const guestPath = new TextDecoder("utf8", { fatal: true, ignoreBOM: true }).decode(
     Buffer.from(match[1]!, "base64"),
   );
+  const path = normalizeWorkspacePath(guestPath);
   if (
     !path ||
-    path.includes("\0") ||
-    normalizeWorkspacePath(path) !== path ||
+    guestPath.includes("\0") ||
+    guestPath.split("/").some((part) => !part || part === "." || part === "..") ||
     shouldSkipPortableWorkspaceFile(path) ||
-    createHash("sha256").update(`./${path}\0`).digest("hex") !== expected
+    createHash("sha256").update(`./${guestPath}\0`).digest("hex") !== expected
   )
     throw new Error("Invalid direct file path");
-  return { path, executable: match[2] === "1", digest: match[3]! };
+  return { guestPath, path, executable: match[2] === "1", digest: match[3]! };
 }
 
 export async function* verifiedFile(
