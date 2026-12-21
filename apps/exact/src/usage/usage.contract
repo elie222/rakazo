@@ -11,6 +11,7 @@ component UsagePane
     spaces: SpaceRow[]
     revision: number
     modelRevision: number
+    preferencesRevision: number
   inject
     runRevision: number
   state range = "30d"
@@ -34,7 +35,7 @@ component UsagePane
   state namesRequest = ""
   state namesOptions: UsageModelRef[] = []
   state namesModels: UsageModelLine[] = []
-  derive namesKey = `${selection}:${revision}:${modelRevision}`
+  derive namesKey = `${selection}:${revision}:${modelRevision}:${preferencesRevision}`
   resource named = usageNames(namesRequest, namesOptions, namesModels) as shape NamedUsage else empty()
   derive namedCurrent = named.request == namesKey
   task loadNames when ready and usage.error == "" and (usage.models.length > 0 or usage.modelOptions.length > 0) key=namesKey
@@ -176,6 +177,8 @@ component UsagePane
             else
               row padding="12px 16px"
                 text "Loading model names…" color="muted-foreground" role="status"
+          if namedCurrent and named.customNamed
+            text "Custom models use current names. Usage is grouped by model ID across servers." color="muted-foreground" testId="usage-custom-note"
         if usage.routines.length > 0
           SettingsSection(title="Routines")
             for row, i in usage.routines key=row.key

@@ -211,3 +211,21 @@ async function mainModelWithoutSecrets(prisma: PrismaClient, actor: Actor) {
         : await findModelCredential(prisma, actor, primary.provider, primary.modelId),
   };
 }
+
+/** Intent changes the message representation, never the owned artifact. */
+export function sendAttachmentBlocks(
+  blocks: Extract<MessageBlock, { kind: "image" | "file" }>[],
+  artifacts: Array<{ id: string; size: number }>,
+  handling: "confirm" | "file" | undefined,
+): Extract<MessageBlock, { kind: "image" | "file" }>[] {
+  return blocks.map((block) => {
+    if (block.kind !== "image") return block;
+    if (handling === "file")
+      return {
+        ...block,
+        kind: "file",
+        size: artifacts.find((artifact) => artifact.id === block.artifactId)!.size,
+      };
+    return handling === "confirm" ? { ...block, imageHandling: "confirm" } : block;
+  });
+}

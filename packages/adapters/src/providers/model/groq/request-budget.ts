@@ -19,7 +19,7 @@ export function groqRequestContextWindow(
     const error = parsed.error ?? parsed;
     if (error.code !== "rate_limit_exceeded" || error.type !== "tokens") return;
     const match = error.message?.match(
-      /on tokens per minute \(TPM\): Limit (\d+), Requested (\d+),/,
+      /on (?:tokens per minute \(TPM\)|input tokens per minute \(ITPM\)): Limit (\d+), Requested (\d+),/,
     );
     if (!match) return;
     const limit = Number(match[1]);

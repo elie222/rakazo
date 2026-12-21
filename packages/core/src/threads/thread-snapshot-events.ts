@@ -594,7 +594,11 @@ export function applyThreadSendReceipt<S extends LiveThreadSnapshot>(
     return snapshot;
   }
   const currentRuns = activeThreadRuns(snapshot);
-  if (currentRuns.some((run) => QUEUE_HOLDING_RUN_STATUSES.some((s) => s === run.status)))
+  if (
+    currentRuns.some(
+      (run) => run.id === receipt.runId || QUEUE_HOLDING_RUN_STATUSES.some((s) => s === run.status),
+    )
+  )
     return snapshot;
   const createdAt = receipt.createdAt ?? new Date().toISOString();
   const run: Run = {

@@ -117,7 +117,7 @@ export interface CommandRequest {
 export type ProcessEvent =
   | { type: "stdout"; data: string }
   | { type: "stderr"; data: string }
-  | { type: "exit"; code: number };
+  | { type: "exit"; code: number; stdoutTruncated?: boolean };
 
 export interface ScreenRequest {
   view: "stream" | "snapshot";
@@ -266,6 +266,9 @@ export interface SandboxKindCapabilities {
   /** The provider supports ephemeral dev sandboxes and reusable snapshot templates. */
   devSandboxes?: boolean;
 }
+
+/** Provider auto-sleep / archival timeout for idle dev sandboxes (15 minutes). */
+export const DEV_SANDBOX_IDLE_TTL_SECONDS = 15 * 60;
 
 /** Explicit provider account binding for a dev sandbox or template. */
 export interface DevSandboxConnection {

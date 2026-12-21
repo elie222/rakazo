@@ -211,6 +211,53 @@ API and worker at start. 100 GiB is the most a saved home can be restored from. 
 stays one million. Set it in `.env` for both the API and the worker, then restart them. The
 volume's free space still applies, so keep the data volume larger than the limit.
 
+### Compressed home backups
+
+Deploy a release with the compressed home reader to every API, worker and recovery host
+before setting `HOME_STORAGE_COMPRESSION=zstd`. Leave it unset during a rolling upgrade.
+New object storage saves then compress blocks of up to 2 MiB before encryption, keeping
+incompressible blocks raw. Each save reads the uploaded object back and verifies the
+uncompressed archive digest before publishing it. Budget for that extra download.
+The save limit still applies to the original file bytes. Each revision remains a full copy.
+
+Unset the variable to resume writing the original format. Both formats remain readable.
+Keep reader support while any compressed revision is retained, including older versions
+and copies transferred to another deployment.
+
+### Incremental remote backups
+
+Leave `HOME_STORAGE_INCREMENTAL` unset during upgrades. Every API, worker,
+recovery host and transfer destination must support incremental reads before
+you enable writes. Set `HOME_STORAGE_INCREMENTAL=true` alongside
+`HOME_STORAGE_COMPRESSION=zstd` to opt in for remote exports to object storage.
+
+For a single-workspace pilot, use `HOME_STORAGE_INCREMENTAL=sha256:<digest>`
+instead of `true`. Compute the lowercase SHA-256 hex digest of the exact UTF-8
+computer home key without a trailing newline. Use the same setting on each
+writer. Only that home can reuse guest files and write incremental revisions.
+Other values disable incremental writes. Check `home.incremental` on
+`home.storage.uploaded` to confirm the format actually written.
+
+A revision stores an encrypted list of independently encrypted parts. Changed
+saves can reuse matching parts from one earlier save of the same computer that
+UTC day. The writer can switch to a newer group of parts when it holds more
+data. If two substantial groups stay unchanged across edits, the writer can
+combine them in one full upload so future edits can reuse both. A new UTC day
+starts an independent baseline. The sweep keeps baseline parts while any
+retained revision depends on them. Include the entire home prefix in copies.
+
+On supported guests the same worker can also skip downloading up to eight files
+of at least 16 MiB each. Both the guest and the worker must verify the contents
+against a previous save. A cold cache uses a full export. A stale copy triggers
+a fresh export before publication. The full workspace still counts toward save
+limits. Track guest transfer savings with `computer.workspace_archive` and its
+`reusedBytes` field. The complete backup is read back before publication.
+Allow for more object requests. Monitor `home.reused.bytes` for the uncompressed
+bytes reused and `home.object.bytes` for bytes written on uploaded revisions.
+
+Unset the incremental flag to return to single-object writes. Keep compatible
+readers until all incremental revisions and their backups expire.
+
 ### Moving existing homes
 
 After setting the bucket, restart the API and worker. Each home is uploaded the next time it is

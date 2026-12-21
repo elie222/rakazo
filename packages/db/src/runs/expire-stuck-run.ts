@@ -157,7 +157,7 @@ export async function expireStuckRun(
   await expireComputerExecutionLeases(tx, { runId: input.runId });
   await discardAnsweredSteering(tx, { threadId: run.threadId, runId: input.runId });
   await tx.steeringMessage.updateMany({
-    where: { runId: input.runId },
+    where: { runId: input.runId, message: { threadId: run.threadId } },
     data: { runId: null, claimedAt: null },
   });
   const continuationRunId = await createPendingSteeringRun(tx, {

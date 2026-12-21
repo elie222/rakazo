@@ -261,7 +261,7 @@ export function ModelStep({
                   aria-describedby={`${fieldId}-key-advice`}
                   value={apiKey}
                   onChange={(e) => updateApiKey(e.target.value)}
-                  placeholder="sk-…"
+                  placeholder={selected?.keyPlaceholder ?? "sk-…"}
                   type="password"
                   autoComplete="new-password"
                   className="mt-2"
@@ -374,6 +374,7 @@ function CompatibleModelSelection({ model }: { model: OnboardingModel }) {
     modelId,
     discoverModels,
     probeError,
+    probeLabels,
     probeModels,
     probing,
     resetOpenAiCompatibleProbe,
@@ -391,6 +392,7 @@ function CompatibleModelSelection({ model }: { model: OnboardingModel }) {
         {probeModels.length && !manualModelId ? (
           <FoundModelPicker
             models={probeModels}
+            labels={probeLabels}
             value={modelId}
             onChange={(next) => {
               setManualModelId(next === CUSTOM_MODEL_OPTION);

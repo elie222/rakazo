@@ -1,4 +1,5 @@
 import { randomBytes } from "node:crypto";
+import type { ComputerBackup } from "@rakazo/contracts";
 import { retry } from "@rakazo/core";
 import type {
   ContentKeyRing,
@@ -43,7 +44,14 @@ export interface StoredHome {
   restoreId: string | null;
 }
 
+export type ExportClaim = {
+  state: "suspending";
+  providerRef?: string;
+  updatedAt: { gte: Date; lt: Date };
+};
+
 export type MountedHomeCheckpoint = { lease: HeldLease; at: Date; screenGeneration: number };
+
 type HomePublication = {
   /** Keep a competing import as a restorable version without changing the current revision. */
   recoveryOf?: string;
@@ -69,6 +77,8 @@ export interface AgentHomeRecords {
     from: string | null,
     to: string,
     publication?: HomePublication,
+    inventory?: ComputerBackup,
+    claim?: ExportClaim,
   ): Promise<boolean>;
   /** Forgets the versions no longer kept and returns their revisions, never the current one. */
   prune(homeKey: string, storageId: string, now: Date): Promise<string[]>;
@@ -210,6 +220,8 @@ export class PrismaAgentHomeRecords implements AgentHomeRecords {
     from: string | null,
     to: string,
     publication?: HomePublication,
+    inventory?: ComputerBackup,
+    claim?: ExportClaim,
   ) {
     const checkpoint = publication?.checkpoint;
     // Prisma can expire a transaction while a filesystem rename is still running.
@@ -239,11 +251,16 @@ export class PrismaAgentHomeRecords implements AgentHomeRecords {
       {
         homeStorageId: storageId,
         homeStorageRevision: from,
+        // updateKeepingClaim also compares the latest row stamp. Keep the original
+        // claim in AND so a retry cannot adopt a newer suspension on the same disk.
+        ...(claim && { AND: [claim] }),
         ...(publication && { homeRestoreId: publication.restoreId }),
         ...(checkpoint && { state: "running", screenGeneration: checkpoint.screenGeneration }),
       },
       {
         homeStorageRevision: publication?.recoveryOf ? from : to,
+        ...(inventory &&
+          !publication?.recoveryOf && { homeInventory: { ...inventory, revision: to } }),
         ...(checkpoint && { homeRevision: to, homeRevisionAt: checkpoint.at }),
       },
       async (tx, before) => {

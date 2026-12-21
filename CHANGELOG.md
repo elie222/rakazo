@@ -6,6 +6,125 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+## [0.38.0] - 2026-12-20
+
+### Added
+
+- Ask a side question with `/btw` in a bot chat without changing the main conversation. A "Side chat" link under the original message reopens it, in the side panel on web and desktop or in the chat screen on mobile.
+- Reply to a running background helper with the Reply action on its message. Your instruction goes to that helper only and stays visible in the conversation.
+- Attach an audio or video clip to a private chat message and ask about what you hear or see. Supported models get the original media, not a transcript.
+- Select text on a Page and choose **Cite** to quote it, with an optional note. Collect several passages and send them with one instruction.
+- Video requests can ask for a length in whole seconds. Without one, clips default to four seconds, and Rakazo checks that the selected model supports the length.
+- Owners and admins can limit an organization's shared MCP server to the Spaces they choose. Existing servers stay available in every Space until an admin changes this.
+- Bots can find and run skills that come with scripts, such as last30days. The first time a bot uses one on a computer, Rakazo copies its files into `./.skills/<name>/` there.
+- **Desktop:** The update circle in the sidebar footer shows download and restart progress, and the update notice and Settings show when the app is restarting to install.
+
+### Changed
+
+- Chat links open without asking by default. To get the confirmation back, turn off **Open links without asking** in Settings → General.
+- Product photos and Markdown images in chat load automatically unless you already turned them off. Turn off **Load web images automatically** in Settings to stop them.
+- Chat tables are plain and roomy: text wraps, every row shows, and row numbers, paging and the toolbar are gone. Copy and expand appear on hover, and Download CSV is in the expanded view. **Mobile:** this needs the new app build.
+- Plain-text diagrams in chat keep their alignment and no longer wrap on narrow screens.
+- Pages scroll behind the floating title and buttons with the same soft fade as chat, and product cards on Pages adjust to narrow windows.
+- Bot computers have Python 3.13 and `uv`: the desktop computer image moves from 3.11, E2B computers get it from the new template, and other remote computers without Python 3.12 or newer install it during setup.
+- New installs of the last30days skill get v5.1.0. Earlier installs stay on their version until reinstalled. After five runs over at least two days, v5.1.0 asks once whether to star its GitHub repository; set `LAST30DAYS_NO_STAR_PROMPT=1` to turn that off.
+- When a tool returns an error without crashing, the bot sees a failed call, so it no longer reports unfinished work as done.
+- Computer backups skip the upload when the workspace matches a backup already saved that day, and restores check free disk space while they unpack.
+- Restoring a saved workspace to a Boat computer is faster and works on filesystems that cannot swap folders in one step, as long as the destination is empty.
+- When an MCP server rejects tool discovery or a connection test, the error shows the HTTP status.
+
+### Fixed
+
+- Signing in to an MCP server with OAuth works again after switching between desktop and web, or between desktop callback ports. An abandoned or failed sign-in no longer touches working credentials.
+- Connecting an MCP server saves it to the Space where you started, even if you switch Spaces during sign-in.
+- Gemini Live uses recent chat history when you continue a chat or resume a call.
+- A queued voice reply plays as soon as the caller stops speaking.
+- Approval prompts for connected app actions no longer show an account hash in the action name.
+- After reviewing one bot from a multi-bot import, you go back to the picker to handle the rest.
+- A bot you just left no longer posts a setup card after you move to a group.
+- A late-finishing avatar upload no longer replaces a newer pick or closes the picker.
+- The restore confirmation dialog is disabled if the computer becomes busy while it is open.
+- Edits to one page are no longer lost if you switch to another page and edit it while the first is saving, and a slow background read no longer replaces a live page's newer data.
+- Pages keep literal double asterisks inside words, and switch back to dark colors after printing.
+- Calendar event and collection forms lock while saving, so edits typed after you submit are no longer lost.
+- Recurring CalDAV meetings stay in their own time zone.
+- A tool result no longer goes missing when an earlier malformed tool call used the same ID, and parallel tool replies stay within their size limit.
+- An upload's file is kept when the connection drops just after it saves.
+- If two Spaces add the same skill at the same moment, it stays in both.
+- An older billing sync can no longer apply an outdated dispute and remove valid credits, and partner sales recorded during a refund are withdrawn correctly.
+- Media jobs that finish while the balance is being read are counted once.
+- Billing shows "<0.1" computer hours when less than six minutes remain, instead of zero.
+- Model prices listed as blank or impossibly large are left out, so a paid model no longer looks free.
+- A new referral code is no longer erased when an earlier billing request finishes after it.
+- Pasted recipients whose display names contain escaped quotes and a comma no longer split into an extra recipient.
+- Incoming mail stays in the conversation addressed to it, even when many replies in a CC'd thread match first.
+- Marking a message unread updates Activity right away.
+- Memory search handles rare Han characters, and emoji no longer break at resumed quotes or transcript page splits.
+- Audit log exports stop at local midnight on days when a clock change skips midnight.
+- When the app catalog cannot load, app search says its results are incomplete instead of reporting no matches.
+- Matching routine runs are merged even when they span several pages of the queue.
+- Saving a credential or refreshing a sign-in no longer briefly holds up other requests on the server.
+- **Web:** Themes and assets still load when the browser's cache storage fails.
+- **Desktop:** Quitting while the app is already shutting down no longer leaves the local database running.
+- **Desktop:** When two windows change the app icon at the same time, the newer choice stays.
+- **Windows:** Shortcuts for pages whose titles start with a reserved device name, such as `CON`, get a usable file name.
+- **Mobile:** A late-finishing send no longer erases a newer draft in the mail reply field.
+- **Mobile:** A document exactly at the upload limit is no longer rejected when the phone does not report its size.
+- **Mobile:** Settings changed while the app is starting are no longer undone when saved settings load.
+- **Mobile:** Switching accounts or servers while notifications are being set up no longer registers push to the wrong session.
+- **Self-host:** Routines scheduled more than about 24 days ahead no longer run almost immediately with the in-memory job queue.
+- **Self-host:** The Space transfer command refuses a bundle with anything after its end record, and refuses preview flags on the command that deletes the source Space.
+
+### Self-host upgrade notes
+
+- If you run bot computers on E2B, rebuild the computer template to get Python 3.13 and `uv`: `E2B_API_KEY=<your key> pnpm sandbox:e2b-template`. Existing computers keep the old template until they are replaced.
+
+## [0.37.0] - 2026-12-19
+
+### Added
+
+- **Self-host:** Connect DigitalOcean once from **Admin → Server defaults** with one token. Rakazo uses it for bot computers, the default model for everyone (Kimi K2.6) and the Action Gateway for apps. **Disconnect** puts all three back to the server's defaults. See [models](docs/self-host-models.md).
+- When a model hits a usage limit during a direct chat, pick another model to continue the same reply or wait for the reported reset, without starting over.
+- **Desktop:** Opt into hands-free Live to compare named tabs or rows, switch to a named app and fill an empty field in one spoken request. A batch that presses a button still asks for approval.
+- **Android:** The ChatGPT sign-in page opens as a sheet, so the Rakazo sign-in code stays visible above it.
+- Mistral 5 Nano and Mistral 5 Flash are available in model pickers.
+- **Self-host:** Try Code Mode with selected bots by setting `CODE_MODE_BOT_IDS`. The Compose and Railway app images now include Deno at `/usr/local/bin/deno` for `CODE_MODE_DENO`. See [Code Mode](docs/code-mode.md).
+- **Self-host:** Optional compressed computer backups with `HOME_STORAGE_COMPRESSION=zstd`. See [storage](docs/self-host-storage.md).
+- **Self-host:** Optional byte budget for tool text replayed from earlier turns, `RAKAZO_REPLAYED_TOOL_TEXT_BUDGET_BYTES`, for gateways that limit request size.
+
+### Changed
+
+- **Self-host:** The account created through the first-account setup link is a server admin, so it can open Admin right away.
+- Bots are offered page browser tools only when their own computer can run them.
+- Large Boat computers restore from verified compressed parts, and repeated restore failures pause new starts.
+- Chat activity shows the bot and its current step without a ticking timer.
+- Pinned chats in the web and desktop sidebar are centered and fill the sidebar width.
+- **Mobile:** Sign-in buttons share one style across Google, Apple, email and passkey.
+- **Mobile:** Markdown tables fill the message width and wrap long cells before scrolling sideways.
+
+### Fixed
+
+- Bots running on an agent CLI no longer reply to a mid-run message again and again.
+- **Web:** Voice calls stay in the Space where they started when another tab switches Spaces.
+- Stopping a bot can no longer be overtaken by an earlier message when a server's clock lags behind the database.
+- Memory edits no longer delete a neighboring fact when a quote wraps across lines, and saving the same multiline fact on a later day no longer adds a duplicate.
+- Pending sends stay visible until their chat catches up, and a late receipt no longer shows a waiting run twice.
+- Deleting a chat removes its saved drafts.
+- Realtime updates keep flowing when one listener fails, and reconnects respect the server's requested delay.
+- Routine schedules with extra cron fields keep them when opened.
+- Git diff previews keep full file names for mode changes, renames and copies.
+- The weekly files filter no longer includes files from later weeks.
+- Teaching recordings keep characters such as 𠮷 as typed text.
+- Live speech keeps punctuation when the recognizer repeats a word.
+- Page links after a code block resolve again when text uses carriage returns.
+- Search results no longer show empty links such as `https://`.
+- Prompt cache hints survive tool replay, so follow-up turns rebuild less history.
+- Context limits written with separators, such as 8,192, are no longer misread in model errors.
+- Computers stop retrying background saves of an oversized workspace for 30 minutes, and Boat computers no longer wait twice on the same snapshot.
+- Readiness probes report a store outage that begins during the check.
+- Calendar dates in years before 100 keep their year.
+- A failed dispatch no longer lets a third handler start the same run.
+
 ## [0.36.0] - 2026-12-19
 
 ### Security

@@ -401,6 +401,8 @@ export interface RunContext {
   /** Provider context for this run's calls; aborting the run aborts its signal. */
   context: AdapterContext;
   abortController: AbortController;
+  /** Stops unfinished tools when the stream fails without cancelling the backup. */
+  toolAbortController: AbortController;
   /** Stops the model and its next tool calls; the run's own signal stays live to save and finish. */
   runtimeAbortController: AbortController;
   fleetRun: FleetRun;
@@ -621,10 +623,13 @@ export async function saveTurnCheckpoint(
   ctx: RunContext,
   checkpoint: string,
   reply?: ReplySnapshot,
+  pendingWorkspaceSave?: string,
 ) {
   const { deps, run, workerId, fence } = ctx;
   const effects = ctx.state.effects;
   const saved = JSON.parse(checkpoint);
+  // An intermediate pause can replace the transcript before the inherited save runs.
+  saved.pendingWorkspaceSave = pendingWorkspaceSave ?? ctx.computer.checkpoint.pendingTarget();
   saved.effectOccurrences = effects.occurrences;
   saved.ownInstructionsBaseline = ctx.state.ownInstructionsBaseline;
   if (reply) saved.reply = reply;
@@ -635,6 +640,21 @@ export async function saveTurnCheckpoint(
     : JSON.stringify(saved);
   await saveRunTurnCheckpoint(deps.prisma, run, workerId, fence, blob);
   effects.storedTurnCheckpoint = true;
+}
+
+export async function saveTurnForHandback(
+  ctx: RunContext,
+  checkpoint: string,
+  reply: ReplySnapshot | undefined,
+  target: string | undefined,
+) {
+  await saveTurnCheckpoint(ctx, checkpoint, reply, target);
+  if (target) return;
+  // Persist progress first so an interrupted export remains retryable. Clear the
+  // inherited target under the same lease before another worker can resume.
+  const workspace = ctx.computer.checkpoint;
+  const inherited = workspace.pendingTarget();
+  if ((await workspace.flush()) && inherited) await saveTurnCheckpoint(ctx, checkpoint, reply);
 }
 
 export async function persistTurnCheckpoint(ctx: RunContext, executionId?: string) {
@@ -691,7 +711,7 @@ export function restoreTurnCheckpointEffects(
     }
     const unresolved = new Set(unresolvedTurnCheckpointCalls(saved.messages));
     const { listed, deferred } = partitionTools(ctx.tools.offered);
-    const namedTools = namedAgentTools(listed, deferred);
+    const namedTools = namedAgentTools(listed, deferred, ctx.run.botId);
     const available = new Set(namedTools.map((tool) => tool.name));
     if (computerMode) {
       // Only the authenticated saved role authorizes a runtime transition. Do not
@@ -760,6 +780,8 @@ export function restoreTurnCheckpointEffects(
     ctx.state.ownInstructionsBaseline = saved.ownInstructionsBaseline;
     const { reply } = ctx.state;
     restoreReply(reply, saved.reply, ctx.runId);
+    if (typeof saved.pendingWorkspaceSave === "string")
+      ctx.computer.checkpoint.resume(saved.pendingWorkspaceSave);
     // The first progress event replaces the wait status. The runtime only streams the suffix.
     if (saved.quotaContinuation) reply.pendingProgress = reply.redactor.push(reply.assembled);
     if (ctx.tools.routineItems) {

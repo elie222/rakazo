@@ -179,6 +179,7 @@ export {
   isEndOfZonedDay,
   localDateOfDay,
   localDayOfIso,
+  offsetDateTime,
   parseLocalDate,
   validTimezoneOrUtc,
   wallClock,

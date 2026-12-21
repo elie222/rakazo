@@ -11,7 +11,8 @@ export const LIVE_VOICE_TOOLS: RealtimeVoiceTool[] = [
       properties: {
         request: {
           type: "string",
-          description: "Clear summary of what the user wants the bot to look up or do.",
+          description:
+            "Keep questions as questions. For capability checks request read-only verification, never the action itself.",
         },
       },
       required: ["request"],
@@ -54,6 +55,12 @@ export function liveScreenTool(standalone: boolean): RealtimeVoiceTool {
         revision: { type: "integer" },
         ...(standalone
           ? {
+              intent: {
+                type: "string",
+                enum: ["navigate", "draft", "confirm"],
+                description:
+                  "For switch, click, inspect or set, use navigate only for reversible navigation to read information, draft only to fill an empty field without submitting, and confirm for everything else. Always use confirm for external effects, permissions, purchases, sending, deleting, running commands, or uncertainty.",
+              },
               app: { type: "string" },
               elements: { type: "array", items: { type: "integer" }, minItems: 2, maxItems: 8 },
             }

@@ -44,6 +44,43 @@ const actor: Actor = {
 const unpausedSpace = { findUnique: async () => null };
 
 describe("preferences realtime signals", () => {
+  it("keeps a newer lab toggle when finishing a timezone save with dismissals", async () => {
+    let labs: string[] = [];
+    let committed = false;
+    const client = createRouterClient(
+      createRouter({
+        prisma: {
+          space: unpausedSpace,
+          async $transaction(fn: (tx: unknown) => Promise<unknown>) {
+            await fn({
+              $queryRaw: async () => [{ labs, dismissedChangelogIds: [] }],
+              user: {
+                findUnique: async () => ({ timezone: null, labs }),
+                update: async ({ data }: { data: { labs?: string[] } }) => {
+                  if (data.labs) labs = data.labs;
+                },
+              },
+            });
+            if (!committed) {
+              committed = true;
+              expect(labs).toContain("board");
+              // Another device disables the lab after the timezone transaction commits.
+              labs = [];
+            }
+          },
+        },
+        events: {},
+      } as unknown as RouterDeps),
+      { context: { actor } },
+    );
+    await client.preferences.update({
+      timezone: "UTC",
+      labToggle: { feature: "board", enabled: true },
+      dismissChangelogIds: ["entry"],
+    });
+    expect(labs).toEqual([]);
+  });
+
   it("signals account preferences when updating labs or locale", async () => {
     const publishSpaceChange = vi.fn(async () => {});
     const client = createRouterClient(

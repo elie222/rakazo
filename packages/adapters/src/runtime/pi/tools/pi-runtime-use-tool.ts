@@ -33,6 +33,8 @@ export function useToolAgentTool(
         : unavailableToolReason(host.request.unavailableToolReasons, name);
       const connectorId = host.foundConnectorTools?.get(name);
       const runner = !tool && !reason && connectorId ? catalogRunners.get(connectorId) : undefined;
+      const script = host.scriptExecution;
+      if (script) script.toolStage = tool || runner ? "arguments" : "unavailable";
       if (runner) {
         const call = { id: name, arguments: args ?? {} };
         const validated = validateToolArguments(runner, {
@@ -41,12 +43,14 @@ export function useToolAgentTool(
           name: runner.name,
           arguments: call as never,
         });
+        if (script) script.toolStage = "execute";
         return runner.execute(toolCallId, validated, signal, onUpdate);
       }
       if (!tool) {
         host.queue.push({
           type: "tool",
           name: USE_TOOL,
+          ...(host.scriptExecution ? { viaCodeMode: true } : {}),
           args: params as Record<string, unknown>,
           executionId: JSON.stringify([
             "pi-tool",
@@ -64,6 +68,7 @@ export function useToolAgentTool(
         name,
         arguments: prepared as never,
       });
+      if (script) script.toolStage = "execute";
       return tool.execute(toolCallId, validated, signal, onUpdate);
     },
   };

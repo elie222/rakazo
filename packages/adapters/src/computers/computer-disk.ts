@@ -1,7 +1,11 @@
+import { createHash } from "node:crypto";
 import type { AdapterContext, ComputerRef, SandboxProvider } from "@rakazo/adapter-kit";
+import { BackupGroupSchema } from "@rakazo/contracts";
 import { deadlineSignal } from "@rakazo/core";
-import type { PrismaClient } from "@rakazo/db";
+import type { Computer, Prisma, PrismaClient } from "@rakazo/db";
+import { readJsonColumn } from "@rakazo/db";
 import { getLogger } from "@rakazo/logging";
+import { z } from "zod";
 import { DISK_NOTE_INSTRUCTION } from "./computer-disk.prompt.js";
 import { sandboxKindCapabilities } from "./sandbox/sandbox-kind-capabilities.js";
 
@@ -129,4 +133,81 @@ export function diskNoteInstruction(disk: StoredDisk): string | undefined {
   const percent = diskUsedPercent(disk);
   if (percent === null || percent < DISK_NOTE_PERCENT) return undefined;
   return DISK_NOTE_INSTRUCTION;
+}
+
+const saveLimitSchema = z.object({
+  limit: z.enum(["files", "bytes"]),
+  selected: z
+    .object({
+      bytes: z.number().int().nonnegative(),
+      files: z.number().int().nonnegative(),
+      groups: z.array(BackupGroupSchema).max(4).optional(),
+    })
+    .optional(),
+  maxBytes: z.number(),
+  maxFiles: z.number(),
+  generation: z.number(),
+  disk: z.string().optional(),
+  revision: z.string(),
+  savedAt: z.number().nullable(),
+  diskUsedBytes: z.number().nullable(),
+  attemptedAt: z.number(),
+  retryAt: z.number(),
+});
+
+export function saveLimitDisk(kind: string, providerRef: string) {
+  return createHash("sha256")
+    .update(JSON.stringify([kind, providerRef]))
+    .digest("hex");
+}
+
+/** An older refusal no longer describes a replacement or a later save of identical content. */
+export function currentSaveLimit(computer: {
+  id?: string;
+  homeSaveLimit?: unknown;
+  kind?: string;
+  providerRef?: string | null;
+  state?: string;
+  homeRevision: string;
+  homeRevisionAt?: Date | null;
+  screenGeneration?: number;
+}) {
+  if (!computer.id || !computer.homeSaveLimit) return;
+  const last = readJsonColumn(
+    saveLimitSchema.nullable(),
+    computer.homeSaveLimit,
+    { table: "computers", column: "homeSaveLimit", id: computer.id },
+    { fallback: null },
+  );
+  if (
+    last &&
+    // A normal sleep revokes screen links once without replacing the disk.
+    (last.generation === computer.screenGeneration ||
+      (computer.state === "suspended" &&
+        last.generation + 1 === computer.screenGeneration &&
+        computer.kind &&
+        computer.providerRef &&
+        last.disk === saveLimitDisk(computer.kind, computer.providerRef))) &&
+    last.revision === computer.homeRevision &&
+    last.savedAt === (computer.homeRevisionAt?.getTime() ?? null)
+  )
+    return last;
+}
+
+/** Booting revokes screen links even when the same disk resumes unchanged. */
+export async function retainSaveLimitOnResume(tx: Prisma.TransactionClient, computer: Computer) {
+  if (!computer.homeSaveLimit || !computer.providerRef) return;
+  const last = currentSaveLimit(computer);
+  if (!last || last.disk !== saveLimitDisk(computer.kind, computer.providerRef)) return;
+  const generation = computer.screenGeneration + 1;
+  await tx.computer.updateMany({
+    where: {
+      id: computer.id,
+      screenGeneration: generation,
+      homeRevision: computer.homeRevision,
+      homeRevisionAt: computer.homeRevisionAt,
+      homeSaveLimit: { equals: computer.homeSaveLimit },
+    },
+    data: { homeSaveLimit: { ...last, generation } },
+  });
 }

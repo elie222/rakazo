@@ -5,6 +5,7 @@ import type {
 } from "@rakazo/adapter-kit";
 import {
   CONNECTION_CLEANUP_MAX_ATTEMPTS,
+  computerSleepJob,
   connectionCleanupJob,
   connectionCleanupJobKey,
   lifecycleEmailJob,
@@ -621,6 +622,29 @@ describePostgres("Graphile background jobs (PostgreSQL contract)", () => {
     );
     return rows[0];
   }
+
+  it("advances only the pending sleep check scheduled by this watch", async () => {
+    const publisher = new GraphileJobPublisher(testPool());
+    const due = new Date(Date.now() + 90_000);
+    const earlier = new Date(Date.now() + 30_000);
+    const job = computerSleepJob("watch-test", due);
+    const key = job.replaceKey!;
+    let advance!: (at: Date) => Promise<void>;
+    try {
+      await publisher.enqueue(job, (move) => {
+        advance = move;
+      });
+      await advance(earlier);
+      expect((await keyedRow(key))?.runAt).toEqual(earlier);
+      // Even an identical replacement belongs to another caller.
+      await publisher.enqueue(job);
+      await advance(earlier);
+      expect((await keyedRow(key))?.runAt).toEqual(due);
+    } finally {
+      await publisher.cancel(key);
+      await publisher.close();
+    }
+  });
 
   it("repairs a rescheduled routine once and preserves the matching wake", async () => {
     const db = createDb(databaseUrl!);

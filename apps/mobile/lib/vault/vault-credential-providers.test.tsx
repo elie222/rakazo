@@ -42,6 +42,9 @@ const { element } = vi.hoisted(() => ({
 // app/(settings)/vault.tsx shows provider logins.
 // The provider sheets are covered on their own; here they report what they were opened for.
 vi.mock("../api/session", () => ({ currentSessionGeneration: () => 1 }));
+vi.mock("../../components/native/native-action-button", () => ({
+  NativeActionButton: () => null,
+}));
 vi.mock("./vault-import", () => ({ pickVaultCsv: vi.fn() }));
 vi.mock("../../components/places/places-card", () => ({ PlacesCard: () => null }));
 vi.mock("../../components/weather/weather-card", () => ({ WeatherCard: () => null }));

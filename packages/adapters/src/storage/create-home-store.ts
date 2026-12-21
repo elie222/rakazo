@@ -48,6 +48,8 @@ export function createAgentHomeStore(
       new PrismaAgentHomeRecords(prisma, ring, pool),
       DEFAULT_HOME_ARCHIVE_LIMITS,
       saveLimits,
+      env.HOME_STORAGE_COMPRESSION === "zstd",
+      env.HOME_STORAGE_INCREMENTAL,
     );
   }
   const remoteDisk = localOnly ? undefined : createRemoteDiskProvider(env);

@@ -166,3 +166,23 @@ export function useRightPanelRestore({
     writeRightPanelState(panelStorageKey, panel, editingRoutineId);
   }, [panelStorageKey, restoredPanelKey, panel, editingRoutineId]);
 }
+
+export function chatSettingsOpener(
+  rightPanel: RightPanel,
+  userId: string | undefined,
+  currentSpaceId: string | undefined,
+  openSpaceChat: (spaceId: string, path: string) => void,
+  navigate: (path: string) => void,
+) {
+  return function openChatSettings(kind: "bot" | "group", id: string, spaceId = currentSpaceId) {
+    const destKey = userId && spaceId ? rightPanelStorageKey(userId, spaceId, kind, id) : null;
+    const nextPanel = kind === "bot" ? "settings" : "group-settings";
+    const path = kind === "bot" ? `/app/${id}` : `/app/g/${id}`;
+    if (spaceId && spaceId !== currentSpaceId) {
+      if (destKey) writeRightPanelState(destKey, nextPanel);
+      openSpaceChat(spaceId, path);
+      return;
+    }
+    rightPanel.openPanelInChat(destKey, nextPanel, () => navigate(path));
+  };
+}

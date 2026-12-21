@@ -1,8 +1,14 @@
 import { AsyncLocalStorage } from "node:async_hooks";
 import type { SpanAttributes, TelemetryContext, TelemetrySpan } from "@earendil-works/pi-telemetry";
 import type { AgentRunRequest } from "@rakazo/adapter-kit";
+import { REDACTED_MARKER, redactSecrets } from "@rakazo/core";
 
-const current = new AsyncLocalStorage<{ span: TelemetryContext; omitContent: boolean }>();
+const current = new AsyncLocalStorage<{
+  span: TelemetryContext;
+  omitContent: boolean;
+  secrets: readonly string[];
+}>();
+
 // A one-time position can recur in later model prompts, answers and tool arguments.
 export function omitRunContent(request: { tools?: readonly { name: string }[] }) {
   return request.tools?.some((tool) => tool.name === "get_current_location") ?? false;
@@ -12,7 +18,7 @@ let exporter: Promise<{ context: TelemetryContext; shutdown(): Promise<void> }> 
 
 /** Disabled deployments never load or initialize the OTel SDK. */
 export async function withPiTelemetry<T>(
-  request: Pick<AgentRunRequest, "botId" | "runId" | "routineId"> & {
+  request: Pick<AgentRunRequest, "botId" | "runId" | "routineId" | "secrets"> & {
     tools?: readonly { name: string }[];
   },
   work: (span?: TelemetrySpan) => Promise<T>,
@@ -45,7 +51,7 @@ export async function withPiTelemetry<T>(
         "rakazo.routine.id": request.routineId ?? undefined,
       },
     },
-    (span) => current.run({ span, omitContent }, () => work(span)),
+    (span) => current.run({ span, omitContent, secrets: request.secrets ?? [] }, () => work(span)),
   );
 }
 
@@ -77,11 +83,47 @@ export function recordPiTelemetryContent(
   key: string,
   value: unknown,
 ): void {
-  if (!span || current.getStore()?.omitContent || process.env.OTEL_CAPTURE_CONTENT !== "true")
-    return;
+  const run = current.getStore();
+  if (!span || run?.omitContent || process.env.OTEL_CAPTURE_CONTENT !== "true") return;
   try {
-    span.setAttributes({ [key]: JSON.stringify(value) });
+    const json = JSON.stringify(value);
+    if (json === undefined) return;
+    const secrets = run?.secrets;
+    span.setAttributes({ [key]: secrets?.length ? redactContent(json, secrets) : json });
   } catch {
     /* Non-serializable content is omitted. */
   }
+}
+
+// Visit the actual JSON payload so custom serializers and repeated references are covered.
+// The reviver sees decoded strings and keys, before JSON escaping can hide a match.
+function redactContent(json: string, runSecrets: readonly string[]): string {
+  // Tool text can itself contain JSON, even after decoding the outer span payload.
+  const secrets = runSecrets.flatMap((secret) => [secret, JSON.stringify(secret).slice(1, -1)]);
+
+  function redactText(text: string): string {
+    // A credential can itself be JSON. Match it before parsing changes its formatting.
+    const clean = redactSecrets(text, secrets);
+    if (!clean.includes("\\") || !/^\s*["{[]/.test(clean)) return clean;
+    try {
+      // Tool results can wrap other JSON results, each with its own escaping.
+      return redactSecrets(JSON.stringify(JSON.parse(clean, revive)), secrets);
+    } catch (error) {
+      if (!(error instanceof SyntaxError)) throw error;
+      // Truncation or replacing a numeric code can leave deeper escapes unreadable.
+      return REDACTED_MARKER;
+    }
+  }
+
+  function revive(_key: string, value: unknown): unknown {
+    if (typeof value === "string") return redactText(value);
+    if (value === null || typeof value !== "object") {
+      const text = String(value);
+      const clean = redactSecrets(text, secrets);
+      return clean === text ? value : clean;
+    }
+    if (Array.isArray(value)) return value;
+    return Object.fromEntries(Object.entries(value).map(([key, item]) => [redactText(key), item]));
+  }
+  return JSON.stringify(JSON.parse(json, revive));
 }

@@ -63,16 +63,43 @@ describePostgres("agent home storage records (PostgreSQL)", () => {
 
     const stored = await records.create(homeKey);
     expect(stored?.revision).toBeNull();
-    expect(await records.advance(homeKey, stored!.storageId, null, "rev-1")).toBe(true);
-    expect(await records.advance(homeKey, stored!.storageId, null, "rev-2")).toBe(false);
+    const inventory = {
+      bytes: 9,
+      files: 2,
+      largestFileBytes: 5,
+      verifiedAt: claimedAt.toISOString(),
+    };
+    const claim = {
+      state: "suspending" as const,
+      updatedAt: { gte: computer.updatedAt, lt: claimedAt },
+    };
+    expect(
+      await records.advance(homeKey, stored!.storageId, null, "stale", undefined, inventory, claim),
+    ).toBe(false);
+    expect(
+      await records.advance(homeKey, stored!.storageId, null, "rev-1", undefined, inventory, {
+        ...claim,
+        updatedAt: { gte: claimedAt, lt: new Date(claimedAt.getTime() + 1000) },
+      }),
+    ).toBe(true);
+    expect(
+      await records.advance(homeKey, stored!.storageId, null, "rev-2", undefined, inventory),
+    ).toBe(false);
 
     expect(
-      await records.advance(homeKey, stored!.storageId, "rev-1", "recovered", {
-        recoveryOf: "unsaved",
-        isCurrent: async () => true,
-        restoreId: null,
-        writeProposal: async () => "recovered",
-      }),
+      await records.advance(
+        homeKey,
+        stored!.storageId,
+        "rev-1",
+        "recovered",
+        {
+          recoveryOf: "unsaved",
+          isCurrent: async () => true,
+          restoreId: null,
+          writeProposal: async () => "recovered",
+        },
+        inventory,
+      ),
     ).toBe(true);
     expect((await records.versions(homeKey))?.versions).toContainEqual(
       expect.objectContaining({ revision: "recovered" }),
@@ -93,6 +120,9 @@ describePostgres("agent home storage records (PostgreSQL)", () => {
       data: { state: "suspended" },
     });
     expect(finished.count).toBe(1);
+    expect(
+      (await system.computer.findUniqueOrThrow({ where: { id: computer.id } })).homeInventory,
+    ).toEqual({ ...inventory, revision: "rev-1" });
     expect((await records.load(homeKey))?.revision).toBe("rev-1");
     const current = await records.withCacheLock(homeKey, (state) => state());
     expect(await withHomeEvictionLock(db.pool, homeKey, async (row) => row)).toEqual(current);

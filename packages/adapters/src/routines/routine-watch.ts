@@ -9,7 +9,7 @@ import type {
   SandboxProvider,
   SecretStore,
 } from "@rakazo/adapter-kit";
-import { routineJobKey, routineWakeupJob } from "@rakazo/adapter-kit";
+import { computerSleepJob, routineJobKey, routineWakeupJob } from "@rakazo/adapter-kit";
 import type {
   RoutineWatch,
   RoutineWatchState,
@@ -41,8 +41,12 @@ import {
   parseComputerMode,
   reportJsonColumnOnce,
 } from "@rakazo/db";
-import { getLogger } from "@rakazo/logging";
-import { routineSleepNotAfter, scheduleComputerSleep } from "../computers/computer-idle.js";
+import { bestEffort, getLogger } from "@rakazo/logging";
+import {
+  computerIdleSleepEnabled,
+  routineSleepNotAfter,
+  scheduleComputerSleep,
+} from "../computers/computer-idle.js";
 import { ComputerBusyError, provisionComputer } from "../computers/computer-lifecycle.js";
 import { nativeShellCommandArgv } from "../computers/host/native-shell.js";
 import { privateChatComputer } from "../computers/member-computers.js";
@@ -52,7 +56,6 @@ import {
   teamBotWorkspaceDirectory,
 } from "../computers/screens/computer-support.js";
 import { connectedContextFor } from "../integrations/connection-context.js";
-import { isEgressRefused } from "../network/network-address.js";
 import { loadPurchaseRedactions } from "../payments/purchase-service.js";
 import {
   loadLoginPasswordRedactions,
@@ -61,8 +64,8 @@ import {
 } from "../secrets/bot-secrets.js";
 import { recordVaultItemUse } from "../secrets/vault/vault-activity.js";
 import type { SafeWebFetchOptions } from "../web/web-ssrf.js";
-import { fetchSafeHttpRequest } from "../web/web-ssrf.js";
 import { endWatchPastItsEnd } from "./routine-end.js";
+import { computerWatchProfile, observeHttpReading, readHttp } from "./routine-http-watch.js";
 import type { RoutineMcpEventBatch, RoutineMcpEvents } from "./routine-mcp-watch.js";
 import { checkRoutineMcpWatch, storedRoutineWatchState } from "./routine-mcp-watch.js";
 import { checkRestockPage, compareRestockObservation } from "./routine-restock-watch.js";
@@ -77,6 +80,7 @@ import { resolveWatchArgs } from "./routine-watch-args.js";
 import {
   blockedMcpWatch,
   pinWatchRoute,
+  requireCurrentWatch,
   StaleWatch,
   TRANSFERRED_WATCH_ERROR,
   transferredToolWatch,
@@ -84,7 +88,6 @@ import {
   watchRouteKey,
 } from "./routine-watch-binding.js";
 import {
-  httpFailureKind,
   RoutineWatchError,
   RoutineWatchRetry,
   RoutineWatchToolFailure,
@@ -94,7 +97,6 @@ import {
   compareReading,
   MAX_TRACKED_ENTRIES,
   readItems,
-  readJsonItems,
   sha256,
   stableStringify,
   toolResultText,
@@ -122,6 +124,7 @@ export {
 /** Virtual root for validating watch paths; providers resolve the actual workspace. */
 const WORKSPACE = "/home/rakazo";
 const CHECK_TIMEOUT_MS = 60_000;
+const MAX_CHECK_OUTPUT_MIB = 16;
 /** Starting a stopped computer can take longer than a check; it gets its own budget. */
 const PROVISION_TIMEOUT_MS = 5 * 60_000;
 /** A busy or still-booting computer is tried again this soon, not counted as a failure. */
@@ -234,13 +237,14 @@ export async function checkRoutineWatch(
       await checkRestockPage(deps.http, watch, routine.id),
       now,
     );
-  const reading: Reading & WatchBinding =
+  const reading: WatchReading & WatchBinding =
     watch.kind === "http"
       ? await readHttp(deps, watch, routine.id)
       : watch.kind === "tool"
         ? await readTool(deps, routine, watch, now, scheduledAt)
-        : await readComputer(deps, routine, watch);
+        : await readComputer(deps, routine, watch, scheduledAt);
   const outcome: RoutineWatchOutcome = compareReading(previous, reading, now, filter);
+  if (!outcome.changed) await reading.onQuiet?.();
   if (reading.routeKey) outcome.state.routeKey = reading.routeKey;
   if (reading.installId) outcome.state.installId = reading.installId;
   return outcome;
@@ -254,65 +258,6 @@ function watchFilter(routine: RoutineWatchTarget) {
     if (!(error instanceof JsonColumnMismatchError)) throw error;
     throw new RoutineWatchError("The routine's conditions cannot be read.");
   }
-}
-
-/** A structured public GET, never a shell command or an authenticated server session. */
-async function readHttp(
-  deps: RoutineWatchDeps,
-  watch: RoutineWatch,
-  routineId: string,
-): Promise<Reading> {
-  let response: Awaited<ReturnType<typeof fetchSafeHttpRequest>>;
-  try {
-    response = await fetchSafeHttpRequest(
-      watch.url!,
-      { method: "GET" },
-      {
-        ...deps.http,
-        allowedPorts: [443],
-        timeoutMs: 15_000,
-        maxBytes: 1_000_000,
-      },
-    );
-  } catch (error) {
-    getLogger().warn("routine.http_check_failed", {
-      "routine.id": routineId,
-      "http.failure.kind": httpFailureKind(error),
-    });
-    // Keep destination refusals permanent even when the transport wraps one in its cause.
-    if (isEgressRefused(error)) throw new RoutineWatchError("Could not check the HTTPS endpoint.");
-    // Never expose a transport error's URL; it can carry a token in its path or query.
-    throw new RoutineWatchRetry("Could not check the HTTPS endpoint.");
-  }
-  if (response.status === 408 || response.status === 429 || response.status >= 500)
-    throw new RoutineWatchRetry(`HTTPS check returned status ${response.status}.`);
-  if (response.status < 200 || response.status >= 300)
-    throw new RoutineWatchError(`HTTPS check returned status ${response.status}.`);
-  if (response.truncated) throw new RoutineWatchError("HTTPS check response is too large.");
-  const text = new TextDecoder().decode(response.body);
-  let data: unknown;
-  try {
-    data = JSON.parse(text);
-  } catch {
-    if (watch.track) throw new RoutineWatchError("Tracked HTTP fields require a JSON response.");
-    return { fingerprint: sha256(text), detail: null };
-  }
-  // Bound recursion in the shared JSON comparators before handing them external data.
-  const pending = [{ value: data, depth: 0 }];
-  while (pending.length) {
-    const { value, depth } = pending.pop()!;
-    if (value === null || typeof value !== "object") continue;
-    if (depth > 64) throw new RoutineWatchError("HTTPS check JSON is too deeply nested.");
-    for (const child of Object.values(value)) {
-      if (child !== null && typeof child === "object")
-        pending.push({ value: child, depth: depth + 1 });
-    }
-  }
-  // Store only a fingerprint: endpoint data must not become trusted instructions or internal tool output.
-  const fingerprint = watch.track
-    ? readJsonItems(data, watch.track).fingerprint
-    : sha256(stableStringify(data));
-  return { fingerprint, detail: null };
 }
 
 function clip(text: string): string {
@@ -371,11 +316,38 @@ export function watchFolder(mode: ComputerMode, botId: string): string {
   return mode === "team" ? `${WORKSPACE}/${teamBotWorkspaceDirectory(botId)}` : WORKSPACE;
 }
 
+type WatchReading = Reading & { onQuiet?: () => Promise<void> };
+
+function scheduleWatchSleep(jobs: JobPublisher, computerId: string, started: boolean) {
+  if (!computerIdleSleepEnabled()) return;
+  // The sleep job is also the fallback if the worker dies during the command.
+  const deadline = new Date(Date.now() + CHECK_TIMEOUT_MS + 5_000);
+  if (!started) {
+    scheduleComputerSleep(jobs, computerId, undefined, deadline);
+    return;
+  }
+  const idle = routineSleepNotAfter();
+  const job = computerSleepJob(computerId, idle > deadline ? idle : deadline);
+  let advance: ((at: Date) => Promise<void>) | undefined;
+  const pending = bestEffort(
+    "schedule watch sleep",
+    jobs.enqueue(job, (move) => {
+      advance = move;
+    }),
+  );
+  return async () => {
+    const at = process.env.ROUTINE_SANDBOX_IDLE_MS?.trim() ? idle : new Date(Date.now() + 30_000);
+    await pending;
+    if (at < deadline) await bestEffort("advance watch sleep", advance?.(at));
+  };
+}
+
 async function readComputer(
   deps: RoutineWatchDeps,
   routine: RoutineWatchTarget,
   watch: RoutineWatch,
-): Promise<Reading> {
+  scheduledAt?: Date,
+): Promise<WatchReading> {
   const linked = await deps.prisma.bot.findUnique({
     where: { id: routine.botId },
     include: { computer: true },
@@ -401,6 +373,18 @@ async function readComputer(
       );
     }
   }
+  // The bot may have moved to a team computer since the watch was created.
+  const botFolder = watchFolder(mode, bot.id);
+  const paths = (watch.kind === "files" ? (watch.paths ?? []) : []).map((path) => {
+    const resolved = resolveWatchPath(mode, bot.id, path);
+    const relative = posix.relative(botFolder, resolved);
+    // Inside the workspace, pass the path relative to the provider's working
+    // directory so a desktop computer resolves it under its own home.
+    const outside = relative === ".." || relative.startsWith("../");
+    if (mode !== "team" && (outside || posix.isAbsolute(relative))) return resolved;
+    // `./` keeps a name such as `-reports` from being read as a `find` option.
+    return !relative ? "." : outside ? relative : `./${relative}`;
+  });
   // Loaded before the computer wakes, so a key manager outage defers the check without waking it.
   const secrets = new Set<string>();
   const secretStore = watch.kind === "command" ? deps.secretStore : undefined;
@@ -423,13 +407,28 @@ async function readComputer(
   for (const value of [...loginRedactions, ...purchaseRedactions]) secrets.add(value);
   const ctx = context(routine);
   const computerId = bot.computer.id;
+  const profile = computerWatchProfile(
+    watch,
+    sandboxKindCapabilities(bot.computer.kind).nativeShell,
+    Boolean(commandEnvironment?.used.length),
+  );
+  // Credential lookup and startup can both outlive a schedule or command edit.
+  await requireCurrentWatch(deps.prisma, routine, scheduledAt);
   let computer: Awaited<ReturnType<typeof provisionComputer>>;
   try {
-    computer = await getLogger().withContext({ reason: "watch", watchKind: watch.kind }, () =>
-      provisionComputer(deps, computerId, {
-        ...ctx,
-        signal: AbortSignal.timeout(PROVISION_TIMEOUT_MS),
-      }),
+    computer = await getLogger().withContext(
+      {
+        reason: "watch",
+        watchKind: watch.kind,
+        "routine.id": routine.id,
+        watchProfile: profile,
+        everyMinutes: watch.everyMinutes,
+      },
+      () =>
+        provisionComputer(deps, computerId, {
+          ...ctx,
+          signal: AbortSignal.timeout(PROVISION_TIMEOUT_MS),
+        }),
     );
   } catch (error) {
     if (error instanceof ComputerBusyError || isAbortError(error) || isTimeoutError(error)) {
@@ -437,22 +436,18 @@ async function readComputer(
     }
     throw new RoutineWatchError(`Could not start the bot's computer: ${errorText(error)}`);
   }
-  scheduleComputerSleep(
-    deps.jobs,
-    bot.computer.id,
-    computer.started === true ? routineSleepNotAfter() : undefined,
-  );
   // The check's own time budget starts once the computer is up.
-  const botFolder = watchFolder(mode, bot.id);
   const cwd = resolveBotWorkspaceCwd(mode, bot.id, undefined);
   ctx.signal = AbortSignal.timeout(CHECK_TIMEOUT_MS);
 
+  const onQuiet = scheduleWatchSleep(deps.jobs, computerId, computer.started === true);
   if (watch.kind === "command") {
     // Runs this shell command on the bot's computer every interval, in its folder,
     // without a model or per-run approval: equivalent to the bot running it itself.
     const shellEnvironment = sandboxKindCapabilities(bot.computer.kind).nativeShell
       ? await deps.sandbox.environment?.(computer, ctx)
       : undefined;
+    await requireCurrentWatch(deps.prisma, routine, scheduledAt);
     const argv = shellEnvironment
       ? nativeShellCommandArgv(watch.command ?? "", shellEnvironment)
       : ["sh", "-lc", watch.command ?? ""];
@@ -481,29 +476,24 @@ async function readComputer(
         });
     });
     const revealed = [...secrets];
-    const stderr = redactSecrets(result.stderr, revealed);
     if (result.code !== 0) {
+      const stderr = redactSecrets(result.stderr, revealed);
       throw new RoutineWatchError(
         `The check command exited with ${result.code}${stderr ? `: ${clip(stderr)}` : "."}`,
       );
     }
     // Pass the raw JSON. Parsing it here makes a `content` array look like an MCP envelope
     // on the second parse, and the watch pauses.
-    if (watch.track) return readItems(result.stdout, watch.track, revealed);
-    const stdout = redactSecrets(result.stdout, revealed);
-    return { fingerprint: sha256(stdout), detail: clip(stdout) || null };
+    const stdout = watch.track ? result.stdout : redactSecrets(result.stdout, revealed);
+    const reading = watch.track
+      ? readItems(stdout, watch.track, revealed)
+      : { fingerprint: sha256(stdout), detail: clip(stdout) || null };
+    if (profile === "literal_https_get")
+      observeHttpReading(routine.id, watch, result.stdout, reading);
+    return { ...reading, onQuiet };
   }
 
-  const paths = (watch.paths ?? []).map((path) => {
-    const resolved = resolveWatchPath(mode, bot.id, path);
-    const relative = posix.relative(botFolder, resolved);
-    // Inside the workspace, pass the path relative to the provider's working
-    // directory so a desktop computer resolves it under its own home.
-    const outside = relative === ".." || relative.startsWith("../");
-    if (mode !== "team" && (outside || posix.isAbsolute(relative))) return resolved;
-    // `./` keeps a name such as `-reports` from being read as a `find` option.
-    return !relative ? "." : outside ? relative : `./${relative}`;
-  });
+  await requireCurrentWatch(deps.prisma, routine, scheduledAt);
   const result = await run(
     deps,
     computer,
@@ -531,8 +521,8 @@ async function readComputer(
   const fingerprint = sha256(stableStringify(entries));
   const count = Object.keys(entries).length;
   return count > MAX_TRACKED_ENTRIES
-    ? { fingerprint, detail: `${count} watched files; something among them changed.` }
-    : { fingerprint, entries, detail: null };
+    ? { onQuiet, fingerprint, detail: `${count} watched files; something among them changed.` }
+    : { onQuiet, fingerprint, entries, detail: null };
 }
 
 async function run(
@@ -546,6 +536,8 @@ async function run(
   let stdout = "";
   let stderr = "";
   let code = -1;
+  let stdoutTruncated = false;
+  let remaining = MAX_CHECK_OUTPUT_MIB * 1024 * 1024;
   try {
     for await (const event of deps.sandbox.execute(
       computer,
@@ -558,13 +550,33 @@ async function run(
       },
       ctx,
     )) {
+      if (event.type === "exit") {
+        code = event.code;
+        stdoutTruncated = !!event.stdoutTruncated;
+      }
+      if (event.type !== "stdout" && event.type !== "stderr") continue;
+      // Let a command finish even on overflow. Never compare a truncated reading.
+      if (remaining < 0) continue;
+      remaining -= Buffer.byteLength(event.data);
+      if (remaining < 0) {
+        stdout = stderr = "";
+        continue;
+      }
       if (event.type === "stdout") stdout += event.data;
-      else if (event.type === "stderr") stderr += event.data;
-      else if (event.type === "exit") code = event.code;
+      else stderr += event.data;
     }
   } catch (error) {
     throw new RoutineWatchError(`The check could not run on the computer: ${errorText(error)}`);
   }
+  if (remaining < 0) {
+    throw new RoutineWatchError(
+      `The check returned more than ${MAX_CHECK_OUTPUT_MIB} MiB. Narrow the watched paths or reduce the command output.`,
+    );
+  }
+  if (code === 0 && stdoutTruncated)
+    throw new RoutineWatchError(
+      "The check returned incomplete output. Narrow the watched paths or reduce the command output.",
+    );
   return { stdout, stderr, code };
 }
 

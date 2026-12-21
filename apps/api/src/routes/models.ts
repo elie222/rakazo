@@ -421,13 +421,20 @@ export function modelsRoutes(ctx: RouterContext) {
             }
           }
           try {
+            const modelLabels: Record<string, string> = Object.create(null);
             const models = await probeOpenAiCompatibleModels(
               { ...input, apiKey, headers },
               preset ? deps.modelConnectionFetch : undefined,
               context.signal,
-              { allowPrivate: mayUsePrivateEndpoint(deps), catalogProbe: preset !== undefined },
+              {
+                allowPrivate: mayUsePrivateEndpoint(deps),
+                catalogProbe: preset !== undefined,
+                onLabel: (id, name) => {
+                  modelLabels[id] = name;
+                },
+              },
             );
-            return { models };
+            return Object.keys(modelLabels).length ? { models, modelLabels } : { models };
           } catch (error) {
             throw probeRefusal(error, { apiKey, headers });
           }

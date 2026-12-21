@@ -32,6 +32,7 @@ import { configureComputerBrowser } from "../browser/computer-browser-install.js
 import { LocalAgentHomeStore, resolveAgentHomePath } from "../storage/home.js";
 import { ObjectAgentHomeStore, unwrapObjectAgentHomeStore } from "../storage/home-object-store.js";
 import { RemoteDiskAgentHomeStore } from "../storage/home-remote-disk.js";
+import { retainSaveLimitOnResume } from "./computer-disk.js";
 import {
   BOOT_CLAIM_STALE_MS,
   ComputerBusyError,
@@ -150,14 +151,13 @@ export async function provisionComputer(
   onProgress?: ComputerUpdateProgress,
 ): Promise<ComputerRef> {
   const started = performance.now();
-  let providerReadyMs = 0;
-  let preparationMs = 0;
+  const timings = { providerReadyMs: 0, preparationMs: 0, restoreMs: 0 };
   const prepare = async (ref: ComputerRef) => {
     const start = performance.now();
     try {
       await deps.sandbox.prepare(ref, context);
     } finally {
-      preparationMs += performance.now() - start;
+      timings.preparationMs += Math.round(performance.now() - start);
     }
   };
   const log = getLogger().child({ "computer.id": computerId, "run.id": context.runId });
@@ -166,8 +166,7 @@ export async function provisionComputer(
       provider: ref.kind,
       operation,
       durationMs: Math.round(performance.now() - started),
-      providerReadyMs: Math.round(providerReadyMs),
-      preparationMs: Math.round(preparationMs),
+      ...timings,
     });
   let existing = await deps.prisma.computer.findUniqueOrThrow({ where: { id: computerId } });
   // A refusal reaches the bot only as "Computer is busy", so the cause is logged here.
@@ -236,7 +235,7 @@ export async function provisionComputer(
     };
     const checking = performance.now();
     const running = await confirmedRunning(deps.sandbox, ref, context);
-    providerReadyMs += performance.now() - checking;
+    timings.providerReadyMs += Math.round(performance.now() - checking);
     observedStopped = running === false;
     if (running === undefined && (browser || existing.hasOptionalBrowser)) {
       // Check before connect can wake the guest. A failed probe alone cannot authorize closing live tabs.
@@ -359,8 +358,6 @@ export async function provisionComputer(
     throw busy("reclaim_blocked_by_live_run");
   }
 
-  if (existing.restoreRetryAt && existing.restoreRetryAt.getTime() > Date.now())
-    throw busy("restore_backoff");
   const reconnecting =
     Boolean(existing.providerRef) &&
     (existing.state === "running" || existing.state === "suspending");
@@ -506,7 +503,7 @@ export async function provisionComputer(
         log.warn("computer.size_unavailable", { size, reason: error.reason });
         return await provisionAt(undefined, false);
       } finally {
-        providerReadyMs += performance.now() - start;
+        timings.providerReadyMs += Math.round(performance.now() - start);
       }
     };
     const provision = async () => {
@@ -555,6 +552,7 @@ export async function provisionComputer(
         const lost = new AbortController();
         const renewing = keepBootClaim(renewBootClaim, finished.signal, lost);
         restoring = true;
+        const restoreStarted = performance.now();
         try {
           await getLogger().withContext(
             { "computer.id": computerId, "run.id": context.runId },
@@ -566,6 +564,7 @@ export async function provisionComputer(
           );
           restoring = false;
         } finally {
+          timings.restoreMs += Math.round(performance.now() - restoreStarted);
           finished.abort();
           await renewing;
         }
@@ -711,6 +710,7 @@ export async function provisionComputer(
         },
       });
       if (stored.count === 1) {
+        if (!replacement) await retainSaveLimitOnResume(tx, existing);
         await deps.jobs.cancelIn(tx, machineCleanupJobKey(ref.kind, ref.providerRef));
         if (pendingRevoke)
           await deps.jobs.cancelIn(tx, computerControlExpireJobKey(computerId, pendingRevoke));
@@ -748,12 +748,14 @@ export async function provisionComputer(
     return { ...ref, startSize: size, ...(trial ? { trial: true } : {}) };
   } catch (error) {
     log.warn("computer.provision_failed", {
+      ...timings,
       provider: existing.kind,
       durationMs: Math.round(performance.now() - started),
       error,
     });
-    // The one automatic recovery was spent or failed, so this machine waits for Recover.
-    const damaged = recoverySpent && isSandboxDamagedError(error);
+    const restoreFailed = restoring && !context.signal.aborted;
+    const restoreExhausted = restoreFailed && !!existing.restoreRetryAt;
+    const quarantine = restoreExhausted || (recoverySpent && isSandboxDamagedError(error));
     const keepLive = reconnecting && !browserSetupPending;
     // A first start has no previous guest to displace. Park its partial download
     // on disk for the next attempt, keeping the cleanup job until the reference is stored.
@@ -762,7 +764,7 @@ export async function provisionComputer(
       !existing.providerRef &&
       provisioned?.fresh === true &&
       !isSandboxDamagedError(error);
-    const rollback = provisionRollback(provisioned, keepLive, damaged);
+    const rollback = provisionRollback(provisioned, keepLive, quarantine);
     // Fence the provider side effects too. A stale failure must never stop the new owner's
     // guest, and a claim near expiry needs time to finish cleanup before another boot.
     if (rollback && !(await renewBootClaim())) throw error;
@@ -781,33 +783,25 @@ export async function provisionComputer(
       reconnecting: keepLive,
       pendingRevoke: Boolean(pendingRevoke),
       incomplete,
-      damaged,
+      damaged: quarantine,
       unsafeStop: isSandboxUnsafeStopError(error) || isSandboxUnsafeStopError(rollbackError),
       rollbackFailed: Boolean(rollbackError),
       retainForRetry,
       reclaimed: reclaimStamp !== null,
     });
-    // A second failed restore after the first cooldown usually needs operator attention.
-    const restoreRetryAt =
-      restoring && !context.signal.aborted
-        ? new Date(Date.now() + (existing.restoreRetryAt ? 6 * 60 : 15) * 60_000)
-        : undefined;
-    if (restoreRetryAt)
-      log.warn("computer.restore_backoff", {
-        provider: provisioned?.kind,
-        retryAt: restoreRetryAt.toISOString(),
-      });
-    let released = false;
+    // A failed import gets one more start. Activation or explicit replacement clears the mark.
+    const restoreRetryAt = restoreFailed && !restoreExhausted ? new Date() : undefined;
+    let recordedFailure: boolean;
     try {
-      await deps.prisma.$transaction(async (tx) => {
+      recordedFailure = await deps.prisma.$transaction(async (tx) => {
         const recorded = await tx.computer.updateMany({
           where: bootClaim,
           data: restoreRetryAt ? { ...data, restoreRetryAt } : data,
         });
-        released = releaseControl && recorded.count === 1;
+        if (!recorded.count) return false;
         // Stored, so its record goes too. One this write did not store keeps its record.
-        if (kept && recorded.count === 1)
-          await deps.jobs.cancelIn(tx, machineCleanupJobKey(kept.kind, kept.providerRef));
+        if (kept) await deps.jobs.cancelIn(tx, machineCleanupJobKey(kept.kind, kept.providerRef));
+        return true;
       });
     } catch (recordError) {
       throw new AggregateError(
@@ -815,11 +809,16 @@ export async function provisionComputer(
         "Computer provisioning failed and its failure could not be recorded",
       );
     }
-    if (released)
+    if (recordedFailure && releaseControl)
       await bestEffort(
         "teaching recording of a damaged computer",
         endTeachingWithLease(deps, existing.spaceId, existing.controlLeaseId),
       );
+    if (recordedFailure && restoreExhausted) {
+      if (rollbackError)
+        log.warn("computer.rollback_failed", { provider: provisioned?.kind, error: rollbackError });
+      throw new ComputerRecoveryRequiredError();
+    }
     if (rollbackError) {
       // The provider was still down for the cleanup, which adds nothing to why the start failed.
       if (

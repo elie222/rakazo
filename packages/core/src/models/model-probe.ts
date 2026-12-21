@@ -1,5 +1,6 @@
 import type { CompatibleEndpointPreset, ModelApiProtocol, ModelHeaderRow } from "@rakazo/contracts";
 import {
+  distinctModelLabels,
   ModelHeaderRowsSchema,
   modelHeadersInput,
   normalizeOpenAiCompatibleBaseUrl,
@@ -7,6 +8,21 @@ import {
 } from "@rakazo/contracts";
 
 export const MODEL_DISCOVERY_DELAY_MS = 450;
+
+/** A fresh result replaces even a removed name. Anonymous probes keep authenticated names. */
+export function discoveredModelLabels(
+  ids: readonly string[],
+  saved: Record<string, string>,
+  found: readonly string[],
+  labels: Record<string, string> | undefined,
+  preferSaved = false,
+) {
+  const retained = { ...saved };
+  if (!preferSaved) {
+    for (const id of found) delete retained[id];
+  }
+  return distinctModelLabels(ids, { ...labels, ...retained });
+}
 
 /**
  * Found models are offered with none chosen until the user picks one or chooses to type an id;
@@ -42,7 +58,15 @@ export function compatibleModelDiscovery(input: {
   apiProtocol: ModelApiProtocol;
   headerRows: ModelHeaderRow[] | null;
   preset?: CompatibleEndpointPreset;
-  credential?: { id: string; hasKey: boolean; baseUrl?: string };
+  credential?: {
+    id: string;
+    hasKey: boolean;
+    baseUrl?: string;
+    modelLabels?: Record<string, string>;
+    originalModelNames?: Record<string, string>;
+    enabledModelIds?: readonly string[];
+    apiProtocol?: ModelApiProtocol;
+  };
 }) {
   const { preset, credential, headerRows, apiProtocol } = input;
   if (headerRows !== null && !ModelHeaderRowsSchema.safeParse(headerRows).success) return null;
@@ -64,8 +88,12 @@ export function compatibleModelDiscovery(input: {
   }
 }
 
-export type ModelProbeState = {
+export type ModelProbeResult = {
   models: string[];
+  modelLabels?: Record<string, string>;
+};
+
+export type ModelProbeState = ModelProbeResult & {
   baseUrl: string | null;
   probing: boolean;
 };
@@ -90,7 +118,7 @@ export function createModelProbe(onChange: (state: ModelProbeState) => void) {
     async probe(options: {
       baseUrl: string;
       apiKey: string;
-      request: (input: { baseUrl: string; apiKey?: string }) => Promise<{ models: string[] }>;
+      request: (input: { baseUrl: string; apiKey?: string }) => Promise<ModelProbeResult>;
       onSuccess: (models: string[]) => void;
       onError: (error: unknown) => void;
     }) {
@@ -99,12 +127,12 @@ export function createModelProbe(onChange: (state: ModelProbeState) => void) {
       const requestRevision = ++revision;
       onChange({ models: [], baseUrl: null, probing: true });
       try {
-        const { models } = await options.request({
+        const { models, modelLabels } = await options.request({
           baseUrl,
           apiKey: options.apiKey.trim() || undefined,
         });
         if (requestRevision !== revision) return;
-        onChange({ models, baseUrl, probing: false });
+        onChange({ models, ...(modelLabels ? { modelLabels } : {}), baseUrl, probing: false });
         options.onSuccess(models);
       } catch (error) {
         if (requestRevision !== revision) return;

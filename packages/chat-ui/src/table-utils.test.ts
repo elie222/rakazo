@@ -496,16 +496,16 @@ describe("compareCellText", () => {
 });
 
 describe("columnMinWidths", () => {
-  it("counts CJK and fullwidth characters as 2ch and caps at 60ch", () => {
+  it("counts CJK and fullwidth characters as 2ch and caps at 16ch", () => {
     const widths = columnMinWidths(
-      ["项目名称", "English", "超长中文内容".repeat(10)],
-      [["简体中文和繁體中文", "value", "日本語と한국어"]],
+      ["项目", "English", "超长中文内容".repeat(10)],
+      [["简体中文", "value", "日本語と한국어"]],
     );
-    // 9 wide CJK characters => 18ch
-    expect(widths[0]).toBe("calc(18ch + 1.5rem)");
+    // 4 wide CJK characters => 8ch
+    expect(widths[0]).toBe("calc(8ch + 1rem)");
     // 7 ASCII characters => 7ch
-    expect(widths[1]).toBe("calc(7ch + 1.5rem)");
-    // 60 wide characters (120ch) capped at 60ch
-    expect(widths[2]).toBe("calc(60ch + 1.5rem)");
+    expect(widths[1]).toBe("calc(7ch + 1rem)");
+    // 60 wide characters (120ch) capped at 16ch
+    expect(widths[2]).toBe("calc(16ch + 1rem)");
   });
 });

@@ -285,6 +285,21 @@ describe("opening a notification tap", () => {
     expect(Notifications.clearLastNotificationResponse).not.toHaveBeenCalled();
   });
 
+  it("keeps an opened tap claimed if clearing the native response fails", async () => {
+    const response = tap("tap-cleanup");
+    vi.mocked(snapshotSessionToken).mockResolvedValue(signedIn);
+    vi.mocked(Notifications.getLastNotificationResponse).mockReturnValue(response);
+    vi.mocked(Notifications.clearLastNotificationResponse).mockImplementationOnce(() => {
+      throw new Error("Native cleanup failed");
+    });
+
+    const opened = await openNotificationResponse(response);
+    await openNotificationResponse(response);
+
+    expect(router.push).toHaveBeenCalledTimes(1);
+    expect(opened).toBe(true);
+  });
+
   it("drops a signed-out tap so a later cold start cannot replay it", async () => {
     vi.mocked(snapshotSessionToken).mockResolvedValue(signedOut);
     const response = tap("tap-signed-out", {
