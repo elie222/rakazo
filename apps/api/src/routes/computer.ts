@@ -196,11 +196,13 @@ export function computerRoutes(ctx: RouterContext) {
     actor: Actor,
     bot: Awaited<ReturnType<typeof computerBot>>,
     operation: "boot" | "restart",
+    signal?: AbortSignal,
   ) {
     if (!bot.computer) throw new IsolationError();
     const ctx = computerContext(actor, bot.id, "boot");
     const manualRunId = `${operation}:${randomUUID()}`;
-    const acquired = await acquireBootLease(deps.prisma, {
+    const acquired = await acquireBootLease(deps, {
+      signal,
       computerId: bot.computer.id,
       runId: manualRunId,
       botId: bot.id,
@@ -244,7 +246,7 @@ export function computerRoutes(ctx: RouterContext) {
       status: authed.computer.status.handler(async ({ context, input }) =>
         computerStatus(deps, context.actor, input.botId),
       ),
-      boot: authed.computer.boot.handler(async ({ context, input }) => {
+      boot: authed.computer.boot.handler(async ({ context, input, signal }) => {
         const bot = await computerBot(context.actor, input.botId);
         if (!bot.computer) throw new IsolationError();
         const ctx = computerContext(context.actor, bot.id, "boot");
@@ -263,7 +265,7 @@ export function computerRoutes(ctx: RouterContext) {
               return computerStatus(deps, context.actor, input.botId);
           }
         }
-        return bootNow(context.actor, bot, "boot");
+        return bootNow(context.actor, bot, "boot", signal);
       }),
       keepAwake: authed.computer.keepAwake.handler(({ context, input }) =>
         setComputerWake(deps, context.actor, input),

@@ -8,6 +8,7 @@ import type {
   NotificationProvider,
   PaymentWalletProvider,
   ProductAnalytics,
+  RealtimeFanout,
   SandboxProvider,
   SecretStore,
   TransactionalEmailProvider,
@@ -123,6 +124,7 @@ export interface RouterDeps {
   browserEgressEnabled?: boolean;
   prisma: PrismaClient;
   events: ThreadEvents;
+  realtime?: RealtimeFanout;
   boardEvents: BoardEvents;
   ticketChanges: TicketChangeNotifier;
   auth: Auth;
