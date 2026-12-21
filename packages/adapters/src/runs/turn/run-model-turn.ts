@@ -49,6 +49,7 @@ import {
   offeredFleetTools,
 } from "../tools/run-tool-selection.js";
 import { applyTool } from "../tools/run-tools.js";
+import { responseTiming } from "./response-timing.js";
 import { consumeRunEvents } from "./run-turn.js";
 import { claimRunSteering } from "./run-turn-images.js";
 import { appendToolCompletionAudit, toolCompletionOutcome } from "./tool-completion-audit.js";
@@ -78,9 +79,10 @@ export async function runModelTurn(
       bindRunShutdown(hold, deps.checkpointShutdownSignal);
     }
   };
+  const timing = responseTiming(ctx.run.startedAt);
   const finish = () => {
     allowFinalSave();
-    return completeRun(ctx);
+    return completeRun(ctx, timing.mark);
   };
   // Shutdown must not finalize the attempt. The finally block queues the run
   // when this worker still owns it.
@@ -109,11 +111,15 @@ export async function runModelTurn(
     const request = modelTurnRequest(services, hold, turn);
     request.routineScript = await prepareRoutineScript(ctx, request, turn.prompt.basePrompt);
     request.recordCodeMode = codeModeRecorder(deps.prisma, ctx.run, workerId, fence);
+    request.onResponseStage = timing.mark;
+    timing.mark("context_ready");
     const runtimeEvents = deps.runtime.run(request, {
       ...context,
       signal: AbortSignal.any([context.signal, ctx.runtimeAbortController.signal]),
     });
-    if (await consumeRunEvents(ctx, runtimeEvents)) return;
+    const consumed = await consumeRunEvents(ctx, runtimeEvents);
+    timing.mark("runtime_done");
+    if (consumed) return;
     if (await interruptedByShutdown()) return;
     await finish();
   } catch (turnError) {
@@ -141,6 +147,8 @@ export async function runModelTurn(
       ownCredential: resolved.ownCredential,
       active: activeModel,
     });
+  } finally {
+    getLogger().info("run.response_timing", { "run.id": runId, ...timing.fields() });
   }
 }
 
