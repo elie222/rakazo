@@ -674,6 +674,38 @@ describe("dev sandbox service, templates, billing and cleanup", () => {
     },
   );
 
+  it.for(["delete", "replace"])("does not undo a concurrent template %s", async (action) => {
+    const harness = createInMemoryHarness();
+    const sandbox = new FakeSandboxProvider();
+    const deps = { prisma: harness.prisma, sandbox, jobs: harness.jobs };
+    const scope = { spaceId: "space-1", botId: "bot-a", userId: "user-1" };
+    const { sandboxId } = await createDevSandboxForBot(deps, scope, {}, adapterContext());
+    const input = { sandboxId, name: "dependencies", replace: true };
+    const publish = () => saveDevSandboxTemplate(deps, scope, input, adapterContext());
+    await publish();
+    const save = sandbox.saveDevTemplate.bind(sandbox);
+    let winner: string | undefined;
+    let cleanupKey: string | undefined;
+    vi.spyOn(sandbox, "saveDevTemplate").mockImplementationOnce(async (ref, candidate) => {
+      await save(ref, candidate);
+      cleanupKey = devSandboxTemplateDeleteJobKey(ref.kind, candidate);
+      if (action === "delete") {
+        await deleteDevSandboxTemplate(deps, scope, input.name, adapterContext().signal);
+      } else {
+        await publish();
+        winner = [...harness.templates.values()][0]!.providerRef;
+      }
+    });
+    await expect(publish()).rejects.toThrow(/changed/);
+    expect([...harness.templates.values()].map((t) => t.providerRef)).toEqual(
+      winner ? [winner] : [],
+    );
+    if (winner) expect(sandbox.devTemplates.has(winner)).toBe(true);
+    expect(cleanupKey).toBeDefined();
+    expect(harness.queuedJobs.map((job) => job.replaceKey)).toContain(cleanupKey);
+    expect(harness.cancelledKeys).not.toContain(cleanupKey);
+  });
+
   it.for([true, false])(
     "keeps the last usable template and releases only its own slot (overlap: %s)",
     async (overlap, { onTestFinished }) => {
