@@ -20,9 +20,6 @@
   "apps/mobile/components/vault/credential-provider-sheets.tsx ↔ apps/web/src/components/credential-providers/ProviderLogins.tsx 57e91559e1dd5076",
   "apps/mobile/lib/auth/use-subscription-sign-in.ts ↔ apps/web/src/lib/models/use-model-oauth-signin.ts d0eec7dd966e9fe1",
   "apps/mobile/lib/calls/call-session.ts ↔ apps/web/src/lib/calls/call-session.ts 6b8d778fb9097a81",
-  "apps/mobile/lib/inbox/use-snooze-clock.ts ↔ apps/web/src/pages/shell/sidebar/use-snooze-clock.ts 35a47f50db91d717",
   "apps/mobile/lib/pages/page-review-comments.tsx ↔ apps/web/src/components/pages/PageReviewComments.tsx e83ea1381f6caea9",
-  "apps/mobile/lib/query/query.ts ↔ apps/web/src/lib/query/query.ts 661e0e9ee2d151a5",
-  "apps/mobile/lib/query/query.ts ↔ apps/web/src/lib/query/query.ts ed5f3c9552ac4474",
   "apps/mobile/lib/voice/VoiceIdLookupSection.tsx ↔ apps/web/src/pages/settings/VoiceIdLookupRow.tsx e42bb41b68af362b"
 ]
