@@ -1039,6 +1039,39 @@ describe("BoatSandboxProvider", () => {
     },
   );
 
+  it.each(["ready", "provisioning", "pending stop", "missing", "other machine"])(
+    "uses the resume response only when it confirms readiness (%s)",
+    async (reply) => {
+      const resume = FakeBoatApi.prototype.resume;
+      vi.spyOn(FakeBoatApi.prototype, "resume").mockImplementationOnce(async function (
+        this: FakeBoatApi,
+        request,
+      ) {
+        const result = await resume.call(this, request);
+        const sandbox = result.sandbox!;
+        if (reply === "missing") return { ...result, sandbox: null };
+        if (reply === "other machine") sandbox.id = "different";
+        if (reply === "pending stop")
+          sandbox.stop = {
+            id: "stop",
+            status: "pending",
+            requestedAt: null,
+            lastAttemptAt: null,
+            error: null,
+            endedAt: null,
+          };
+        if (reply === "provisioning") sandbox.state = "provisioning";
+        return result;
+      });
+      const get = vi.spyOn(FakeBoatApi.prototype, "get");
+      const { api, provider, computer } = await boat();
+      api.setState(computer.id, "archived");
+      get.mockClear();
+      await expect(reconnect(provider, computer)).resolves.toMatchObject({ started: true });
+      expect(get).toHaveBeenCalledTimes(reply === "ready" ? 1 : 2);
+    },
+  );
+
   it("keeps the only copy on its original disk and refuses an empty replacement", async () => {
     const { api, provider, computer } = await boat();
     const resume = () => reconnect(provider, computer, { resumeOnly: true });
@@ -2402,7 +2435,7 @@ describe("BoatSandboxProvider", () => {
       const accepted = await accept.call(api, request);
       refusedAt = Date.now();
       api.limitRequests(30);
-      return accepted;
+      return { ...accepted, sandbox: null };
     });
 
     await expect(reconnect(provider, computer)).resolves.toMatchObject({ fresh: false });
