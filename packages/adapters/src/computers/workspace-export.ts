@@ -38,19 +38,28 @@ export async function exportStaging(
   return workspaceStaging(directory, measure, peers);
 }
 
-// Object-backed saves discard staging. Keep one short-lived set of links per pilot
-// store, outside the live home. The staging sweep also handles worker crashes.
-async function retain(home: LocalAgentHomeStore, source: string, hints: Hint[]) {
-  let remaining = 256 * 1024 ** 2;
-  const selected = hints.filter((h) => {
+export function selectCachedFiles(hints: Hint[], available: number, maxBytes: number) {
+  // Staging has already accounted for the reserve and concurrent writers.
+  // Leave a full export free, even if all the retained files change next time.
+  let remaining = Math.min(1024 ** 3, available - maxBytes);
+  return hints.filter((h) => {
     if (h.bytes > remaining) return false;
     remaining -= h.bytes;
     return true;
   });
-  if (!selected.length) return cached.get(home)?.remove();
+}
+
+// Object-backed saves discard staging. Keep one short-lived set of links per pilot
+// store, outside the live home. The staging sweep also handles worker crashes.
+async function retain(home: LocalAgentHomeStore, source: string, hints: Hint[]) {
+  if (!hints.length) return cached.get(home)?.remove();
   const disk = await workspaceStaging(source, undefined, stagingPeers(source));
-  if (disk.available < (home.saveLimits?.maxBytes ?? WORKSPACE_SAVE_LIMITS.maxBytes))
-    return cached.get(home)?.remove();
+  const selected = selectCachedFiles(
+    hints,
+    disk.available,
+    home.saveLimits?.maxBytes ?? WORKSPACE_SAVE_LIMITS.maxBytes,
+  );
+  if (!selected.length) return cached.get(home)?.remove();
   const dir = await home.createStaging();
   try {
     const root = await realpath(dir.path);
