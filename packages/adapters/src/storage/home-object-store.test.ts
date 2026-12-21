@@ -2324,8 +2324,10 @@ describe("the local cache of object-backed homes", () => {
     );
     const bytes = Buffer.alloc(16 * 1024 ** 2, 65);
     const { sandbox } = remoteSandbox(async function* () {});
+    let marker = "a";
     const attempts: string[] = [];
     sandbox.exportWorkspace = async function* (_, ctx, limits) {
+      yield { path: "marker", content: Buffer.from(marker) };
       const plan = WorkspaceExport.plans.get(limits!);
       await plan?.prepare(ctx.signal);
       const id = plan?.candidates.keys().next().value;
@@ -2360,11 +2362,12 @@ describe("the local cache of object-backed homes", () => {
     await writeFile(path.join(cache, (await readdir(cache))[0]!), Buffer.alloc(bytes.length));
     expect(await save()).toBe(first);
     expect(attempts).toEqual(["full", "reuse", "reuse", "full"]);
-    expect(await readdir(directory)).toEqual([]);
-    await save();
+    expect(await readdir(directory)).not.toContain(path.basename(cache));
+    marker = "b";
+    expect(await save()).not.toBe(first);
     await vi.advanceTimersByTimeAsync(10 * 60_000);
     await save();
-    expect(attempts.slice(-2)).toEqual(["full", "full"]);
+    expect(attempts.slice(-2)).toEqual(["reuse", "full"]);
     // A competing write leaves room for the export only if the previous cache is released.
     const next = await store.createStaging();
     try {
@@ -2377,6 +2380,7 @@ describe("the local cache of object-backed homes", () => {
     }
     const reader = await otherHost();
     await reader.hydrate("bot-1");
+    expect(await readFile(path.join(reader.pathFor("bot-1"), "marker"), "utf8")).toBe(marker);
     expect(
       (await readFile(path.join(reader.pathFor("bot-1"), "nested/payload"))).equals(bytes),
     ).toBe(true);

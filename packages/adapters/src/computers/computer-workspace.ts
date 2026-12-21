@@ -571,11 +571,10 @@ export async function checkpointComputerWorkspace(
         const disk = await exportStaging(home, staging.path, saveLimits.maxBytes);
         limits = { ...saveLimits, maxBytes: Math.min(saveLimits.maxBytes, disk.available) };
         if (
-          reuse &&
           home instanceof LocalAgentHomeStore &&
           (!(home instanceof ObjectAgentHomeStore) || home.incremental(homeKey))
         )
-          new WorkspaceExport(limits, home, homeKey, computer.providerRef);
+          new WorkspaceExport(limits, home, homeKey, computer.providerRef, reuse);
         const use = async (bytes?: number) => {
           if (!(await disk.fits(bytes))) {
             stagingFull = true;

@@ -97,6 +97,7 @@ export class WorkspaceExport {
     private readonly home: LocalAgentHomeStore,
     private readonly key: string,
     private readonly providerRef: string,
+    private readonly reuse = true,
   ) {
     WorkspaceExport.plans.set(limits, this);
   }
@@ -118,6 +119,8 @@ export class WorkspaceExport {
 
   async prepare(signal: AbortSignal) {
     this.enabled = true;
+    // A full retry can seed the next save, but must never consult the failed cache.
+    if (!this.reuse) return;
     const hints = recent.get(this.home)?.get(this.scope);
     if (!hints) return;
     const cache = cached.get(this.home);
