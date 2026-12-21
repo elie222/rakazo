@@ -513,9 +513,8 @@ export async function sleepComputerIfIdle(
     }
   };
   // Measure alongside the save so disk warnings stay current even if the backup fails.
-  const disk = measureComputerDisk(deps.sandbox, ref, ctx).then((measured) =>
-    measured ? diskUpdate(measured) : {},
-  );
+  const diskReading = measureComputerDisk(deps.sandbox, ref, ctx);
+  const disk = diskReading.then((measured) => (measured ? diskUpdate(measured) : {}));
   const resume = async (notAfter?: Date, notBefore?: Date) => {
     const kept = await deps.prisma.computer.updateMany({
       where: ownClaim,
@@ -539,7 +538,7 @@ export async function sleepComputerIfIdle(
       computer.homeKey,
       ref,
       ctx,
-      { prisma: deps.prisma, computer },
+      { prisma: deps.prisma, computer, diskReading },
     );
     if (revision !== undefined) checkpoint = "ready";
     const saved =
