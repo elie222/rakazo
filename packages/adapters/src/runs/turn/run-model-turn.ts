@@ -64,7 +64,7 @@ export async function runModelTurn(
   const { activeModel } = turn.fallbacks;
   const { ctx } = turn;
   const { state } = turn.ctx;
-  const finish = () => {
+  const allowFinalSave = () => {
     const checkpoint = ctx.computer.checkpoint;
     if (
       deps.checkpointShutdownSignal &&
@@ -74,6 +74,9 @@ export async function runModelTurn(
     ) {
       bindRunShutdown(hold, deps.checkpointShutdownSignal);
     }
+  };
+  const finish = () => {
+    allowFinalSave();
     return completeRun(ctx);
   };
   // Shutdown must not finalize the attempt. The finally block queues the run
@@ -121,8 +124,10 @@ export async function runModelTurn(
       }
     }
     // The drain deadline can expire during the failed turn's save too.
-    if (!state.terminalCheckpointComplete && !deps.shutdownSignal?.aborted)
+    if (!state.terminalCheckpointComplete && !deps.shutdownSignal?.aborted) {
+      allowFinalSave();
       await ctx.computer.checkpoint.flush().catch(() => undefined);
+    }
     if (await interruptedByShutdown()) return;
     if (isDatabaseUnavailable(caughtError)) {
       await requeueRunAfterDatabaseOutage(ctx);
