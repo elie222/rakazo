@@ -7,6 +7,7 @@ import {
   canPinMessage,
   copyableMessageText,
   formatTimeSeparator,
+  isPendingSendMessage,
   replyPageBlocks,
   skippableMessageImages,
 } from "@rakazo/core";
@@ -41,7 +42,6 @@ import {
 import { useState } from "react";
 import { ConfirmDialog } from "../../../components/ConfirmDialog";
 import { MessageHoverMetadata } from "../../../components/messages/MessageHoverMetadata";
-import { isPendingSendMessage } from "../../../lib/composer/pending-send";
 import type { ArtifactTarget } from "../../../lib/pages/artifact-open";
 import { useOpenPage } from "../../../lib/pages/pages";
 import { useSave } from "../../../lib/query/query";
