@@ -432,6 +432,8 @@ A remote gateway that serves the OpenAI API connects the same way:
 - **Model**: pick from the list the gateway returns, or choose **Other model…** and enter the
   exact model id from the gateway's catalog.
 
+For MartLLM (https://martllm.com), enter `https://api.martllm.com/v1` as the Server URL, your MartLLM key (keys start with `ull_`) as the API key, and a model id such as `deepseek/deepseek-v4-flash` under **Other model…**.
+
 Add optional request headers under **Advanced**; values are stored encrypted, and only their names
 are shown afterwards.
 Public hosts and ordinary hostnames need HTTPS when they receive an API key or custom headers,
