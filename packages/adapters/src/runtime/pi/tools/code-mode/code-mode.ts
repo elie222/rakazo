@@ -1,4 +1,5 @@
 import { spawn } from "node:child_process";
+import { accessSync, constants, statSync } from "node:fs";
 import { mkdtempDisposable } from "node:fs/promises";
 import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
@@ -33,7 +34,13 @@ export function codeModeRuntime(botId: string) {
   if (!path || !isAbsolute(path)) return;
   const cohort = process.env.CODE_MODE_BOT_IDS?.trim();
   if (cohort && (!botId || !cohort.split(",").some((id) => id.trim() === botId))) return;
-  return path;
+  try {
+    accessSync(path, constants.X_OK);
+    if (statSync(path).isFile()) return path;
+  } catch {
+    // Keep direct tools available if this executor lacks the configured runtime.
+    return;
+  }
 }
 
 function result(text: string): AgentToolResult<unknown> {
