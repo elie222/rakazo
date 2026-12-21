@@ -6,7 +6,7 @@ import {
   sandboxKindCapabilities,
 } from "@rakazo/adapters";
 import type { ComputerStatus } from "@rakazo/contracts";
-import { ComputerBackupSchema, Id } from "@rakazo/contracts";
+import { ComputerBackupSchema, ComputerHomeInventorySchema } from "@rakazo/contracts";
 import { ACTIVE_RUN_STATUSES } from "@rakazo/core";
 import type { PrismaClient } from "@rakazo/db";
 import { readJsonColumn, runsOnComputer } from "@rakazo/db";
@@ -71,10 +71,6 @@ export function providerAllowsForceRestart(computer: {
   );
 }
 
-const inventorySchema = ComputerBackupSchema.extend({
-  revision: Id,
-});
-
 export function toComputerStatus(
   botId: string,
   computer: {
@@ -135,7 +131,7 @@ export function toComputerStatus(
   const inventory =
     computer?.id && computer.homeStorageRevision && computer.homeInventory
       ? readJsonColumn(
-          inventorySchema.nullable(),
+          ComputerHomeInventorySchema.nullable(),
           computer.homeInventory,
           { table: "computers", column: "homeInventory", id: computer.id },
           { fallback: null },

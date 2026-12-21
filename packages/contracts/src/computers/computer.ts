@@ -80,6 +80,7 @@ export const ComputerBackupSchema = z.object({
   largestFileBytes: z.number().int().nonnegative(),
 });
 
+export const ComputerHomeInventorySchema = ComputerBackupSchema.extend({ revision: Id });
 export type ComputerBackup = z.infer<typeof ComputerBackupSchema>;
 
 export const ComputerStatusSchema = z.object({
