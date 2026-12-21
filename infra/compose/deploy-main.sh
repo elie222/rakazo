@@ -26,7 +26,7 @@ PULL_TIMEOUT="${RAKAZO_DEPLOY_PULL_TIMEOUT:-5m}"
 BUILD_TIMEOUT="${RAKAZO_DEPLOY_BUILD_TIMEOUT:-15m}"
 UP_TIMEOUT="${RAKAZO_DEPLOY_UP_TIMEOUT:-5m}"
 ROLLBACK_TIMEOUT="${RAKAZO_DEPLOY_ROLLBACK_TIMEOUT:-8m}"
-# Longer than a replaced API takes to stop: its HTTP drain, RUN_DRAIN_MS, then handing back.
+# Allow ordinary turns to finish and hand back. A final backup may use the worker wait too.
 API_DRAIN_TIMEOUT=360
 # Before it starts the next new API or worker, a deploy waits up to API_DRAIN_TIMEOUT or this many
 # seconds for the one it replaced to exit, so the host runs at most one extra of each.
@@ -230,8 +230,8 @@ service_containers() {
 
 # Waits for draining containers to exit and removes them, the worker's and then the API's unless
 # one service is named. docker stop gives a worker the rest of its stop_grace_period before it
-# kills one. An API hands back what is still running at RUN_DRAIN_MS and exits by itself; one still
-# there after API_DRAIN_TIMEOUT is stopped as before.
+# kills one. An API can finish a final backup while the worker drains. After API_DRAIN_TIMEOUT
+# the ordinary stop signal ends even that backup and hands the run back.
 finish_draining() {
   local workers="" apis=""
   [[ "${1:-worker}" != worker ]] || workers="$(service_containers worker draining)"
@@ -309,7 +309,7 @@ replace_worker() {
 # Replaces the API, web and worker without a gap: each new container starts beside the running
 # ones, and the old one it replaces stops only once it passes its health check. Caddy dials whichever container
 # answers, so requests keep flowing through a deploy. The old API and worker end the turns they
-# were executing or, past RUN_DRAIN_MS, hand them back. Every other service is then reconciled
+# were executing or hand them back at their deadlines. Every other service is then reconciled
 # normally; the replaced containers already match the new configuration and stay as they are.
 # Compose leaves the API and worker alone there, since it would stop a draining one.
 roll_out() {
