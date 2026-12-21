@@ -419,8 +419,12 @@ function toolUsageLine(parts: {
 export function connectedPluginsInstruction(
   plugins: readonly { displayName: string; connectorId: string; provider: string }[],
 ): string {
-  return plugins.length > 0
-    ? `Connected plugins: ${plugins.map((row) => `${row.displayName} (${row.connectorId}:${row.provider})`).join(", ")}. Find and run their actions with each plugin's own tools; a connector search only covers the sources it lists. Prefer those plugin tools over the computer browser or web search when reading app data (repos, releases, mail, calendar, and similar).`
+  const names = plugins
+    .map((row) => `${row.displayName} (${row.connectorId}:${row.provider})`)
+    .sort()
+    .join(", ");
+  return names
+    ? `Connected plugins: ${names}. Find and run their actions with each plugin's own tools; a connector search only covers the sources it lists. Prefer those plugin tools over the computer browser or web search when reading app data (repos, releases, mail, calendar, and similar).`
     : "No plugins are connected yet.";
 }
 
@@ -695,7 +699,8 @@ export function runIdentityInstruction(
   const rawInstructions = bot.instructions ?? "";
   const instructions = rawInstructions.trim();
   if (trigger !== "created") {
-    const identity = description ? `${bot.name}\n${description}` : bot.name;
+    const name = bot.name.trim();
+    const identity = description ? `${name}\n${description}` : name;
     // Older bots saved one text as both fields; do not repeat it.
     if (!instructions || instructions === description) return identity;
     return [
