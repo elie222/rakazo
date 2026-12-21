@@ -264,6 +264,22 @@ export type PageBrowserCommand =
       enter?: boolean;
       points?: BrowserPurchaseCheckRequest["points"];
       unplaced?: boolean;
+    }
+  | {
+      command: "hydrate_session";
+      connectionId: string;
+      revision: number;
+      force?: boolean;
+      clearAll?: boolean;
+      keepOrigins?: string[];
+      sites: Array<{
+        siteKey: string;
+        origin: string;
+        cookies: unknown[];
+        localStorage: unknown[];
+        indexedDB: unknown[];
+        storageComplete?: boolean;
+      }>;
     };
 
 export type PageBrowserResult = Partial<BrowserSnapshotResult & BrowserActResult> & {
@@ -274,4 +290,8 @@ export type PageBrowserResult = Partial<BrowserSnapshotResult & BrowserActResult
   /** A purchase check: the page's host, and what the purchase is as the page shows it. */
   site?: string;
   purchase?: unknown;
+  /** Per-cookie or per-origin hydration warnings when partial hydration occurred. */
+  warnings?: string[];
+  /** True when clearing revoked or removed browser origins failed and access must fail closed. */
+  cleanupFailed?: boolean;
 };
