@@ -13,7 +13,7 @@ export const EMAIL_ADDRESS_SETUP =
 function searchHistoryTool(myChats: boolean): ConnectorTool {
   return {
     name: "search_history",
-    description: `Search messages and filenames in this chat. All literal words must match one message.${myChats ? " For other chats use scope my_chats (direct human app runs only), 2–4 queries, and date or botId hints." : ""} Up to ${HISTORY_SEARCH_MAX_RESULTS} hits (${HISTORY_SEARCH_COMPACT_PAGE_SIZE} for kinds alone), newest first by chat. matchedQueryIndexes is zero-based. Continue with nextSearch arguments. Coverage is per query and range: empty subsets never exhaust broader searches. Check context and corrections via read_history with threadId. Read attachments by path and cite filenames.`,
+    description: `Search messages and filenames in this chat. All literal words must match one message.${myChats ? " For other chats use scope my_chats (direct human app runs only), 2–4 keyword variants, and date or botId hints." : ""} Up to ${HISTORY_SEARCH_MAX_RESULTS} hits (${HISTORY_SEARCH_COMPACT_PAGE_SIZE} for kinds alone), newest first by chat. matchedQueryIndexes is zero-based. Continue with nextSearch arguments. Coverage is per query and range: empty subsets never exhaust broader searches. Check context and corrections via read_history with threadId. Read attachments by path and cite filenames.`,
     inputSchema: {
       type: "object",
       properties: {
@@ -21,10 +21,10 @@ function searchHistoryTool(myChats: boolean): ConnectorTool {
           type: "string",
           minLength: 1,
           maxLength: 500,
-          description: "Use query or queries, never both. Optional with kinds.",
+          description: "query or queries, never both; one is required unless kinds is set.",
         },
         queries: {
-          description: `Variants instead of query. Normalized JSON limit: ${HISTORY_QUERIES_MAX_BYTES} UTF-8 bytes.`,
+          description: `query or queries, never both; one is required unless kinds is set. Normalized JSON ≤ ${HISTORY_QUERIES_MAX_BYTES} UTF-8 bytes.`,
           type: "array",
           items: { type: "string", minLength: 1, maxLength: 500 },
           minItems: 1,
