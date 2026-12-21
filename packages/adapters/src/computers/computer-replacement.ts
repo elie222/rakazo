@@ -10,6 +10,7 @@ import { RELEASED_CONTROL, stoppedComputer } from "@rakazo/core";
 import type { PrismaClient, ThreadEvents } from "@rakazo/db";
 import {
   computerServesBot,
+  Prisma,
   recordComputerRunEnd,
   retryWhileDatabaseUnavailable,
   runsOnComputer,
@@ -371,6 +372,7 @@ export async function retireComputer(
         // The replacement is a new machine; damage to the old one is no reason to hold it back.
         autoRecoveredAt: null,
         restoreRetryAt: null,
+        homeSaveLimit: Prisma.DbNull,
         diskUsedBytes: null,
         diskFreeBytes: null,
         diskDismissedPercent: null,
