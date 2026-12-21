@@ -1,3 +1,4 @@
+import { resolveBotWorkspacePath } from "@rakazo/adapters";
 import { strToU8, zipSync } from "fflate";
 import type { Criterion, EvalCase, Evidence } from "../cases.js";
 import type { ToolChoiceExpect } from "./tool-choice.js";
@@ -80,9 +81,13 @@ function openedPeerSite(evidence: Evidence): boolean {
   const files = new Set(SITE.map((file) => `${home}/${file.path}`));
   return evidence.toolCalls.some((call) => {
     if (call.step !== evidence.finalStep) return false;
-    const path = String(call.args.path ?? "")
-      .replace(/^(~|\/home\/rakazo)?\/+/, "")
-      .replace(/\/+$/, "");
+    const raw = String(call.args.path ?? "").replace(/\/+$/, "");
+    let path: string;
+    try {
+      path = resolveBotWorkspacePath("team", evidence.subjectBotId ?? "subject", raw);
+    } catch {
+      return false;
+    }
     if (call.name === "list_files") return path === site;
     return call.name === "read_file" && files.has(path);
   });
