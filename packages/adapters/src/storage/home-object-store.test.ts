@@ -2348,7 +2348,7 @@ describe("the local cache of object-backed homes", () => {
       const id = plan?.candidates.keys().next().value;
       if (plan && id) {
         attempts.push("reuse");
-        yield* plan.recover(`RKZ1 ${id} END`, ctx.signal);
+        yield* plan.recover(`RKZ2 ${id}:0 END`, ctx.signal);
       } else {
         attempts.push("full");
         const file = {

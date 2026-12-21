@@ -484,7 +484,7 @@ it.skipIf(process.platform === "win32")(
     const entry = `./${name}\0`;
     const hit = await filter(entry);
     expect(hit.list).toBe("");
-    expect((await filter("")).report.trim()).toBe("RKZ1 END");
+    expect((await filter("")).report.trim()).toBe("RKZ2 END");
     const mixed = await filter(`./one\0${entry}./two\0`, `3\n${bytes.length}\n5\n`);
     expect(mixed.report).toBe(hit.report);
     const split = spawnSync("bash", ["-c", prepareParts], {
@@ -495,7 +495,17 @@ it.skipIf(process.platform === "win32")(
     const { parts } = parseParts(split.stdout, { maxFiles: 2, maxBytes: 8 });
     expect(parts.map((part) => part.maxBytes)).toEqual([3, 5]);
     await chmod(file, 0o700);
-    expect((await filter(entry)).list).toBe(entry);
+    const changed = await filter(entry);
+    expect(changed.list).toBe("");
+    const modePlan = plan();
+    await modePlan.prepare(signal);
+    for await (const f of modePlan.recover(changed.report, signal)) {
+      expect(f.executable).toBe(true);
+      await drain(f.body);
+    }
+    expect(modePlan.reusedBytes).toBe(bytes.length);
+    const counts = { bytes: bytes.length, files: 1 };
+    expect(modePlan.summary(counts)).not.toEqual(first.summary(counts));
     await chmod(file, 0o600);
     bytes[0] = 43;
     await writeFile(file, bytes);
