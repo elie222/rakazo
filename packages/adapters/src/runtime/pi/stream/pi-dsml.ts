@@ -79,7 +79,12 @@ export async function* rejectTextToolCalls(
   for await (const event of stream) {
     if (event.type === "done" || event.type === "error") {
       const message = event.type === "done" ? event.message : event.error;
-      if (leaked || new CallDetector().read(assistantText(message)) === "call") {
+      // The terminal message may carry no text, so decide what the stream still holds.
+      if (
+        leaked ||
+        detector.settle() === "call" ||
+        new CallDetector().read(assistantText(message)) === "call"
+      ) {
         const aborted = message.stopReason === "aborted";
         const reason = aborted ? "aborted" : "error";
         yield {
