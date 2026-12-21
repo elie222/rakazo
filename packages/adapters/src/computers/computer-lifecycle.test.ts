@@ -4917,7 +4917,7 @@ describe("computer replacement", () => {
     },
   );
 
-  it.each(["hold check", "checkpoint"])(
+  it.each(["hold check", "checkpoint", "superseded export"])(
     "aborts update when the %s fails before teardown",
     async (stage) => {
       const dataDir = await mkdtemp(path.join(tmpdir(), "rakazo-update-checkpoint-"));
@@ -4925,9 +4925,10 @@ describe("computer replacement", () => {
       const home = new LocalAgentHomeStore(homeRoot);
       const sandbox = new FakeSandboxProvider();
       const first = await sandbox.provision({ botId: "bot-1", homePath: dataDir }, context);
-      vi.spyOn(sandbox, "exportWorkspace").mockImplementation(() => {
-        throw new Error("ECONNRESET");
-      });
+      if (stage === "checkpoint")
+        vi.spyOn(sandbox, "exportWorkspace").mockImplementation(() => {
+          throw new Error("ECONNRESET");
+        });
 
       const computerRecord = {
         id: "computer-1",
@@ -4956,7 +4957,12 @@ describe("computer replacement", () => {
           findUniqueOrThrow: vi.fn().mockResolvedValue(computerRecord),
           findFirst: vi
             .fn()
-            .mockResolvedValue({ state: "running", restorePending: false, screenGeneration: 0 }),
+            .mockResolvedValueOnce({
+              state: "suspending",
+              restorePending: false,
+              screenGeneration: 0,
+            })
+            .mockResolvedValue({ state: "suspending", restorePending: false, screenGeneration: 1 }),
           updateMany,
           update: vi.fn(),
         },
@@ -4984,14 +4990,14 @@ describe("computer replacement", () => {
             "update",
             context,
           ),
-        ).rejects.toThrow("ECONNRESET");
+        ).rejects.toThrow(stage === "superseded export" ? ComputerBusyError : "ECONNRESET");
         if (stage === "hold check") expect(updateMany).toHaveBeenCalledTimes(3);
         expect(destroy).not.toHaveBeenCalled();
         expect(updateMany).toHaveBeenLastCalledWith({
           where: {
             id: "computer-1",
             state: "suspending",
-            ...(stage === "checkpoint" ? { maintenanceId: null } : {}),
+            ...(stage !== "hold check" ? { maintenanceId: null } : {}),
             updatedAt: expect.any(Date),
           },
           data: { state: "running" },

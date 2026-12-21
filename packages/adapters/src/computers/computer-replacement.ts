@@ -332,6 +332,8 @@ export async function retireComputer(
           reason: isSandboxGoneError(error) ? "sandbox_gone" : "checkpoint_failed",
         });
       }
+      // A boot during export invalidates the snapshot before it can be committed.
+      if (exported && revision === undefined) throw new ComputerBusyError();
       if (revision !== undefined) {
         const recorded = await deps.prisma.computer.updateMany({
           where: { id: computerId, state: "suspending", updatedAt: claimStamp },
