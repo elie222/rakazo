@@ -124,7 +124,6 @@
   "apps/web/src/pages/plugins/PluginsOverlay.tsx": 4,
   "apps/web/src/pages/plugins/use-plugin-connections.ts": 1,
   "apps/web/src/pages/routines/RoutineEditor.tsx": 1,
-  "apps/web/src/pages/routines/routine-editor/model-settings.tsx": 1,
   "apps/web/src/pages/settings/AccountSettingsOverlay.tsx": 2,
   "apps/web/src/pages/settings/MessagingSettingsPanel.tsx": 1,
   "apps/web/src/pages/settings/VoiceSettingsOverlay.tsx": 1,
