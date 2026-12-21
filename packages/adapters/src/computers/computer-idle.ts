@@ -532,7 +532,7 @@ export async function sleepComputerIfIdle(
     if (kept && error instanceof WorkspaceTooLargeError)
       await announceUnsavedHome(deps, computer, error);
   };
-  let checkpoint: SuspensionCheckpoint = "ready";
+  let checkpoint: SuspensionCheckpoint = "skipped";
   try {
     const revision = await checkpointComputerWorkspace(
       deps.home,
@@ -542,6 +542,7 @@ export async function sleepComputerIfIdle(
       ctx,
       { prisma: deps.prisma, computer },
     );
+    if (revision !== undefined) checkpoint = "ready";
     const saved =
       revision === undefined
         ? { count: 1 }
@@ -584,11 +585,8 @@ export async function sleepComputerIfIdle(
         isUnreachableComputer(error)) &&
       (await providerKeepsHome(deps.sandbox, ref).catch(() => false))
     ) {
-      // The provider's disk is the source of truth and survives the stop; this save is only a
-      // backup, and the next start prefers the newer disk over the older backup. Retrying a save
-      // the disk itself failed, or waiting for a machine that does not answer, keeps it up and
-      // counting hours to no end. A disk that fails reads can fail the provider's own save on
-      // stop too, so it stops like a damaged computer.
+      // A normal stop preserves the provider disk. If it refuses, a skipped backup
+      // cannot justify discarding the only current copy to enforce a billing limit.
       if (error instanceof WorkspaceSaveFailedError && error.reason === "disk_error")
         checkpoint = "damaged";
       getLogger().warn("computer.checkpoint_skipped", {
@@ -801,14 +799,14 @@ function isUnreachableComputer(error: unknown): boolean {
   return error instanceof SandboxUnresponsiveError || error instanceof SandboxUnavailableError;
 }
 
-type SuspensionCheckpoint = "ready" | "paused" | "damaged";
+type SuspensionCheckpoint = "ready" | "paused" | "damaged" | "skipped";
 
 async function stopAfterCheckpoint(
   checkpoint: SuspensionCheckpoint,
   limitReached: boolean,
   stop: (discardUnsaved: boolean) => ReturnType<SandboxProvider["stop"]>,
 ): Promise<"paused" | "stopped"> {
-  // Only a normal stop can escalate. A paused guest still owns buffered writes,
+  // Only a completed checkpoint can escalate. A paused guest still owns buffered writes,
   // and a damaged guest already requested the provider's last good disk.
   let result: Awaited<ReturnType<SandboxProvider["stop"]>>;
   try {
