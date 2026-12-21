@@ -30,6 +30,7 @@ import {
   checkpointRunComputerWorkspace,
   restoreComputerWorkspace,
 } from "../computers/computer-workspace.js";
+import { WorkspaceExport } from "../computers/workspace-export.js";
 import { createAgentHomeStore } from "./create-home-store.js";
 import { LocalAgentHomeStore } from "./home.js";
 import {
@@ -2301,6 +2302,58 @@ describe("the local cache of object-backed homes", () => {
         verifiedAt: expect.any(String),
       },
     });
+  });
+
+  it("skips the previous payload for same-size edits while still verifying unchanged exports", async ({
+    onTestFinished,
+  }) => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    onTestFinished(() => {
+      vi.useRealTimers();
+    });
+    const { root, storage, records } = await setup();
+    const store = new ObjectAgentHomeStore(
+      root,
+      storage,
+      records,
+      undefined,
+      undefined,
+      true,
+      `sha256:${createHash("sha256").update("bot-1").digest("hex")}`,
+    );
+    const { sandbox } = remoteSandbox(async function* () {});
+    let value = "a";
+    let reverse = false;
+    sandbox.exportWorkspace = async function* (_, ctx, limits) {
+      const plan = WorkspaceExport.plans.get(limits!)!;
+      await plan.prepare(ctx.signal);
+      for (const path of reverse ? ["first", "second"] : ["second", "first"]) {
+        if (path === "first") {
+          yield plan.observe({ path, content: Buffer.from(value) });
+          continue;
+        }
+        const file = {
+          path,
+          body: (async function* () {
+            yield Buffer.from("constant");
+          })(),
+        };
+        yield plan.observe(file);
+      }
+    };
+    const save = () => checkpointComputerWorkspace(store, sandbox, "bot-1", boatComputer, context);
+    const first = await save();
+    const originalParts = [...storage.objects.keys()].filter((key) => key.includes("/blocks/"));
+    expect(originalParts).toHaveLength(1);
+    const downloads = vi.spyOn(storage, "get");
+    value = "b";
+    const edited = await save();
+    expect(edited).not.toBe(first);
+    expect(downloads.mock.calls.map(([key]) => key)).not.toContain(originalParts[0]);
+    downloads.mockClear();
+    reverse = true;
+    expect(await save()).toBe(edited);
+    expect(downloads).toHaveBeenCalled();
   });
 
   it("skips comparison only for a known different export of the current revision", async ({

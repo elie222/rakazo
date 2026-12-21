@@ -1,6 +1,10 @@
 import { createHash } from "node:crypto";
 import path from "node:path";
-import type { StreamedPortableFile, WorkspaceExportLimits } from "@rakazo/adapter-kit";
+import type {
+  PortableFile,
+  StreamedPortableFile,
+  WorkspaceExportLimits,
+} from "@rakazo/adapter-kit";
 import type { LocalAgentHomeStore } from "../storage/home.js";
 import { openContained } from "../storage/home-archive.js";
 import { normalizeWorkspacePath } from "./screens/computer-support.js";
@@ -19,6 +23,13 @@ export class WorkspaceExport {
   private readonly next: Hint[] = [];
   private enabled = false;
   reusedBytes = 0;
+  private tracked = 0;
+  private checksum = 0;
+
+  summary(counts: { files: number; bytes: number }) {
+    return this.tracked === counts.files ? { ...counts, checksum: this.checksum } : counts;
+  }
+
   constructor(
     limits: WorkspaceExportLimits,
     private readonly home: LocalAgentHomeStore,
@@ -61,12 +72,32 @@ export class WorkspaceExport {
     );
   }
 
+  private include(digest: string) {
+    // Recovered files can arrive out of order. A collision only costs a full comparison.
+    this.checksum += Number.parseInt(digest.slice(0, 8), 16);
+    this.tracked++;
+  }
+
+  private fileHash(name: string, executable: boolean) {
+    return createHash("sha256")
+      .update(name)
+      .update(executable ? "\x001" : "\x000");
+  }
+
+  observe(file: PortableFile | StreamedPortableFile) {
+    if ("body" in file) return { ...file, body: this.track(file) };
+    this.include(
+      this.fileHash(normalizeWorkspacePath(file.path), !!file.executable)
+        .update(file.content)
+        .digest("hex"),
+    );
+    return file;
+  }
+
   async *track(file: StreamedPortableFile, expected?: Hint) {
     const name = normalizeWorkspacePath(file.path);
     const executable = !!file.executable;
-    const hash = createHash("sha256")
-      .update(name)
-      .update(executable ? "\x001" : "\x000");
+    const hash = this.fileHash(name, executable);
     let bytes = 0;
     try {
       for await (const chunk of file.body) {
@@ -80,6 +111,7 @@ export class WorkspaceExport {
     }
     const digest = hash.digest("hex");
     if (expected && digest !== expected.digest) throw new ExportCacheMiss();
+    this.include(digest);
     if (bytes < 16 * 1024 ** 2 || name !== file.path || name.length > 4096) return;
     this.next.push({ name, bytes, digest, executable });
     this.next.sort((a, b) => b.bytes - a.bytes);

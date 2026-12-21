@@ -233,8 +233,7 @@ export class BoatFiles {
             ? (archiveBytes ?? 0) + Number(length)
             : undefined;
         for await (const file of readWorkspaceArchive(response.body, budget)) {
-          if (!shouldSkipPortableWorkspaceFile(file.path))
-            yield plan && "body" in file ? { ...file, body: plan.track(file) } : file;
+          if (!shouldSkipPortableWorkspaceFile(file.path)) yield plan ? plan.observe(file) : file;
         }
       }
       completed = true;

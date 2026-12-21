@@ -620,7 +620,6 @@ export async function checkpointComputerWorkspace(
       return undefined;
     }
     const excluded = record && (await deletedTeamBotFolders(record.prisma, record.computer));
-    // Historical deletions only invalidate the export counts and hints if they changed staging.
     let filtered = false;
     for (const folder of excluded ?? []) {
       try {
@@ -632,7 +631,8 @@ export async function checkpointComputerWorkspace(
     }
     stage = "commit";
     commitStarted = performance.now();
-    const counts = filtered ? undefined : copied;
+    const plan = WorkspaceExport.plans.get(limits);
+    const counts = filtered ? undefined : (plan?.summary(copied) ?? copied);
     const revision =
       home instanceof ObjectAgentHomeStore
         ? await home.commit(homeKey, staging.path, context, counts, record?.claim)
@@ -643,7 +643,7 @@ export async function checkpointComputerWorkspace(
     ) {
       await home.markHostCacheRevision(homeKey, revision);
     }
-    if (counts) WorkspaceExport.plans.get(limits)?.remember();
+    if (counts) plan?.remember();
     outcome = "committed";
     return revision;
   } catch (error) {
