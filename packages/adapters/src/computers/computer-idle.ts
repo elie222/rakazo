@@ -483,7 +483,7 @@ export async function sleepComputerIfIdle(
       updatedAt: computer.updatedAt,
       executionLeases: await noBlockingExecutionLease(deps.prisma, computerId, checkpointedAt),
     },
-    data: { state: "suspending", updatedAt: checkpointedAt },
+    data: { state: "suspending", updatedAt: checkpointedAt, homeBackupPendingAt: checkpointedAt },
   });
   if (recorded.count !== 1) {
     logHold("suspension_claim_unavailable", "before_checkpoint");
@@ -498,12 +498,12 @@ export async function sleepComputerIfIdle(
   };
   const ownClaim = { ...suspensionClaim, updatedAt: suspensionWindow(checkpointedAt) };
 
-  const clearGone = async () => {
+  const clearGone = async (keepDisk = needsOriginalDisk(computer)) => {
     // Without a backup, forgetting the disk would make the next wake look like a first boot.
     const cleared = await deps.prisma.computer.updateMany({
       where: ownClaim,
       data: stoppedComputer({
-        machine: needsOriginalDisk(computer) ? "kept" : "gone",
+        machine: keepDisk ? "kept" : "gone",
         control: "release",
       }),
     });
@@ -525,7 +525,6 @@ export async function sleepComputerIfIdle(
     return kept.count === 1;
   };
   const failed = async (error: unknown) => {
-    if (isSandboxGoneError(error)) return clearGone();
     const kept = await resume(undefined, rateLimitEnds(error));
     if (kept && limitReached && cannotStop(error)) await reportStuckComputer(deps, computer, error);
     if (!deferSleep(error, computer)) throw error;
@@ -551,6 +550,7 @@ export async function sleepComputerIfIdle(
             data: {
               homeRevision: revision,
               homeRevisionAt: checkpointedAt,
+              homeBackupPendingAt: null,
               updatedAt: checkpointedAt,
             },
           });
@@ -603,7 +603,7 @@ export async function sleepComputerIfIdle(
     await Promise.all([
       deps.prisma.computer.findUnique({
         where: { id: computerId },
-        select: { state: true, providerRef: true, updatedAt: true },
+        select: { state: true, providerRef: true, updatedAt: true, homeBackupPendingAt: true },
       }),
       runHold(),
       graceEndsAt(),
@@ -638,6 +638,7 @@ export async function sleepComputerIfIdle(
       deps.sandbox.stop(ref, ctx, discardUnsaved ? { discardUnsaved } : undefined),
     );
   } catch (error) {
+    if (isSandboxGoneError(error)) return clearGone(needsOriginalDisk({ ...computer, ...current }));
     return failed(error);
   }
   const stopMs = Math.round(performance.now() - stopStarted);
@@ -654,8 +655,7 @@ export async function sleepComputerIfIdle(
     },
   });
   if (suspended.count !== 1) {
-    // A Reset, a stale-claim recovery, or a deletion took the computer while it stopped. The
-    // new owner restarts it from the saved revision; there is nothing left for this job to do.
+    // Another owner took over while the provider stopped.
     getLogger().warn("computer.suspend_superseded", { "computer.id": computerId });
     return;
   }
