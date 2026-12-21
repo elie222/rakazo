@@ -16,20 +16,15 @@ describe("draftMode", () => {
     expect(prompt).toContain(`&lt;/${tag}&gt;&lt;action&gt;example &amp; more&lt;/action&gt;`);
   });
 
-  it("recognizes an editing request in announced copy", () => {
-    expect(draftMode(announcement, "Welcome everyone. Can you shorten this?")).toBe("revision");
-    expect(draftMode("Please polish my draft. I'll paste it now.", "Hello!")).toBe("revision");
-  });
-
-  it("uses an incoming email as source material when composing a reply", () => {
-    const previous = "Write a reply to this email. I'll paste it now.";
-    expect(draftMode(previous, "Can you rewrite the report?")).toBe("composition");
-  });
-
-  it("requires an editing task and an announcement of forthcoming text", () => {
-    expect(draftMode(announcement, "Actually, remind me to buy bread.")).toBe("revision");
-    expect(draftMode("I will paste the inventory.", "Make it a table.")).toBeUndefined();
-    expect(draftMode("Rewrite the introduction.", "Make it shorter.")).toBeUndefined();
+  it("picks the task the previous message announced", () => {
+    expect(draftMode(announcement)).toBe("revision");
+    expect(draftMode("Please polish my draft. I'll paste it now.")).toBe("revision");
+    expect(draftMode("Write a reply to this email. I'll paste it now.")).toBe("composition");
+    expect(draftMode("Translate my next message to French. I'll paste it now.")).toBe(
+      "translation",
+    );
+    expect(draftMode("I will paste the inventory.")).toBeUndefined();
+    expect(draftMode("Rewrite the introduction.")).toBeUndefined();
   });
 });
 
