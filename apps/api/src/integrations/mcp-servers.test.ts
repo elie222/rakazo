@@ -13,6 +13,20 @@ describe("assertMcpRemoteEndpoint", () => {
       },
     }) as never;
 
+  it("accepts a public HTTP MCP endpoint and requires HTTPS for its OAuth issuer", async () => {
+    const deps = {
+      env: {},
+      remoteConnectors: {
+        resolveHostname: async () => [{ address: "93.184.216.34", family: 4 }],
+      },
+    } as never;
+    const endpoint = "http://tools.example.test/mcp";
+    await expect(assertMcpRemoteEndpoint(endpoint, deps)).resolves.toBeUndefined();
+    await expect(assertMcpRemoteEndpoint(endpoint, deps, { oauthIssuer: true })).rejects.toThrow(
+      "HTTPS",
+    );
+  });
+
   it("says when the host does not exist instead of showing the lookup error", async () => {
     await expect(
       assertMcpRemoteEndpoint("https://tools.example.test/mcp", withLookup("ENOTFOUND")),

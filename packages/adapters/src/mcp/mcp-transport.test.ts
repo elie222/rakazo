@@ -572,6 +572,44 @@ describe("MCP transport seam", () => {
     },
   );
 
+  it("sends anonymous HTTP only to the selected public origin", async () => {
+    const endpoint = new URL("http://mcp.example.test/mcp");
+    const fetchImpl = vi.fn(async () => Response.json({ ok: true }));
+    const safeFetch = secureFetch(
+      endpoint,
+      { publicHttpOrigin: endpoint.origin },
+      {},
+      { ...TEST_NETWORK, fetch: fetchImpl },
+    );
+    try {
+      await expect(safeFetch(endpoint)).resolves.toHaveProperty("ok", true);
+      await expect(safeFetch("http://other.example.test/mcp")).rejects.toThrow("HTTPS");
+      await expect(
+        safeFetch(endpoint, { headers: { authorization: "Bearer example" } }),
+      ).rejects.toThrow("cannot use credentials");
+      expect(fetchImpl).toHaveBeenCalledTimes(1);
+    } finally {
+      await safeFetch.close();
+    }
+  });
+
+  it("blocks an anonymous HTTP MCP server on loopback without deployment permission", async () => {
+    const endpoint = new URL("http://127.0.0.1:8123/mcp");
+    const fetchImpl = vi.fn();
+    const safeFetch = secureFetch(
+      endpoint,
+      { allowHttpLocalhost: true, publicHttpOrigin: endpoint.origin },
+      {},
+      { ...TEST_NETWORK, fetch: fetchImpl },
+    );
+    try {
+      await expect(safeFetch(endpoint)).rejects.toThrow("HTTPS");
+      expect(fetchImpl).not.toHaveBeenCalled();
+    } finally {
+      await safeFetch.close();
+    }
+  });
+
   it("releases the body of a refused local redirect", async () => {
     let cancels = 0;
     const body = new ReadableStream({

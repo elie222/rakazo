@@ -861,6 +861,10 @@ export class McpSessions {
               allowHttpLocalhost: localHttp,
               allowLocalHttpCredentials: localHttp,
               allowPrivateEndpoint,
+              publicHttpOrigin:
+                endpoint.protocol === "http:" && !authProvider && !Object.keys(headers).length
+                  ? endpoint.origin
+                  : undefined,
             },
             transport: server.transport === "sse" ? "sse" : "streamable-http",
             allowLegacySse: server.transport === "sse",

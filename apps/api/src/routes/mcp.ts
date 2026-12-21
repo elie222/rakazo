@@ -295,7 +295,9 @@ export function mcpRoutes(ctx: RouterContext) {
       }
       if (config.transport === "stdio") {
         await assertMcpStdioCommand(config.command, actor, deps);
-        await assertMcpRemoteEndpoint(config.oauthClient?.authorizationServer, deps);
+        await assertMcpRemoteEndpoint(config.oauthClient?.authorizationServer, deps, {
+          oauthIssuer: true,
+        });
       } else if (existing.transport === "stdio") {
         await assertMcpStdioAdmin(actor, deps);
       }
@@ -320,7 +322,9 @@ export function mcpRoutes(ctx: RouterContext) {
       )
         throw loadFailure;
       if (update.action === "store" && config.transport === "stdio") {
-        await assertMcpRemoteEndpoint(update.material.oauthClient?.authorization_server, deps);
+        await assertMcpRemoteEndpoint(update.material.oauthClient?.authorization_server, deps, {
+          oauthIssuer: true,
+        });
         assertMcpOAuthTemplates(
           update.material.env ?? {},
           update.material.files ?? {},

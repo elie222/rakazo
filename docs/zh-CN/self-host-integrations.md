@@ -29,7 +29,7 @@ Supermemory、Honcho 和 Hindsight 可以运行在你自己的网络中。在 **
 
 ## MCP 服务器
 
-远程 MCP 服务器和已安装的 API / GraphQL 连接器默认使用公网 HTTPS。部署拥有者可以附加 localhost、同一局域网或 Docker 网络中的服务器。在 API 和 worker 上设置 `MCP_ALLOW_PRIVATE_ENDPOINT=true` 可为所有用户启用这些地址。它还允许机器人把[已保存的凭据](../bot-secrets.md)发送到私有地址上的 HTTPS 源。云元数据地址始终被阻止。公开部署请保持该配置未设置。
+远程 MCP 服务器支持公网 HTTPS，也支持无需凭据的公网 HTTP。已安装的 API / GraphQL 连接器默认使用公网 HTTPS。部署拥有者可以附加 localhost、同一局域网或 Docker 网络中的服务器。在 API 和 worker 上设置 `MCP_ALLOW_PRIVATE_ENDPOINT=true` 可为所有用户启用这些地址。它还允许机器人把[已保存的凭据](../bot-secrets.md)发送到私有地址上的 HTTPS 源。云元数据地址始终被阻止。公开部署请保持该配置未设置。
 
 使用 OAuth 的远程 MCP 服务器通常会在第一次 **Connect OAuth** 时把 Rakazo 注册到提供商。有些提供商只接受在其控制台创建的 client。对这类服务器，在添加时打开 **Advanced**，输入 client ID（以及机密 client 的 secret），并把那里显示的 **Redirect URI**（`<your web origin>/mcp/oauth/callback`）加入 client 的允许回调。client 与服务器的其他凭据一起加密保存，并在 **Disconnect** 后保留；切换到不同 client 会丢弃当前授权。首次使用时，client 会绑定到 MCP 服务器指向的授权服务器，之后 Rakazo 拒绝发送到其他位置。替换 client 会清除绑定。
 

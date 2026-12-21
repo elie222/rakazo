@@ -316,11 +316,14 @@ export async function assertMcpStdioCommand(
 export async function assertMcpRemoteEndpoint(
   endpoint: string | null | undefined,
   deps: Pick<RouterDeps, "remoteConnectors" | "env">,
+  options: { oauthIssuer?: boolean } = {},
 ): Promise<void> {
   if (!endpoint) return;
   try {
     await assertSafeRemoteUrl(endpoint, deps.remoteConnectors?.resolveHostname, {
       allowPrivateEndpoint: mayUsePrivateEndpoint(deps),
+      publicHttpOrigin:
+        !options.oauthIssuer && URL.canParse(endpoint) ? new URL(endpoint).origin : undefined,
     });
   } catch (error) {
     if (!isHostNotFound(error)) throw error;
@@ -545,7 +548,9 @@ export function createMcpServers(deps: RouterDeps, mcpOAuth: McpOAuthBroker) {
     if (input.transport === "stdio") {
       await assertMcpStdioCommand(input.command, actor, deps);
       assertMcpOAuthTemplates(input.env, input.files ?? {}, Boolean(input.oauthClient));
-      await assertMcpRemoteEndpoint(input.oauthClient?.authorizationServer, deps);
+      await assertMcpRemoteEndpoint(input.oauthClient?.authorizationServer, deps, {
+        oauthIssuer: true,
+      });
     }
     const secretPayload = buildMcpCredentialBlob(input);
     return secretPayload

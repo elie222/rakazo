@@ -77,6 +77,8 @@ export { ConnectorRedirectError, limitRemoteMcpPayload };
 export interface RemoteUrlPolicy {
   /** Deployment-owner escape for loopback / LAN / Docker-network endpoints. Default off. */
   allowPrivateEndpoint?: boolean;
+  /** The origin of an anonymous MCP server explicitly configured with HTTP. */
+  publicHttpOrigin?: string;
 }
 
 interface SafeRemoteFetchPolicy extends RemoteUrlPolicy {
@@ -636,7 +638,6 @@ async function inspectSafeRemoteUrl(
   const hostname = url.hostname.replace(/^\[|\]$/g, "");
   if (isCloudMetadataHost(hostname))
     throw egressRefused(hostname, new ConnectionSetupError("Connector URL targets a private host"));
-  // Loopback is a private endpoint too: only the private-endpoint escape reaches it.
   const allowPrivate = policy.allowPrivateEndpoint === true;
   const privateHost = isPrivateRemoteMcpHostname(hostname);
   const literal = literalAddresses(hostname);
@@ -649,7 +650,8 @@ async function inspectSafeRemoteUrl(
     privateHost && settingLifts
       ? " Set MCP_ALLOW_PRIVATE_ENDPOINT=true on the API and worker to allow it."
       : "";
-  if (url.protocol === "http:" && !allowPrivate) {
+  const requiresHttps = url.protocol === "http:" && url.origin !== policy.publicHttpOrigin;
+  if (url.protocol === "http:" && !allowPrivate && (requiresHttps || privateHost)) {
     throw new ConnectionSetupError(
       settingHint ? `Connector URL must use HTTPS.${settingHint}` : "Connector URL must use HTTPS",
     );
@@ -671,7 +673,7 @@ async function inspectSafeRemoteUrl(
   } catch (error) {
     throw egressRefused(hostname, error);
   }
-  if (url.protocol === "http:" && addresses.some((entry) => !isNonPublicAddress(entry.address))) {
+  if (requiresHttps && addresses.some((entry) => !isNonPublicAddress(entry.address))) {
     throw new ConnectionSetupError("Connector URL must use HTTPS");
   }
   return { url, addresses };

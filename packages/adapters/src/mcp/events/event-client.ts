@@ -362,6 +362,10 @@ export class McpEventClient {
         allowHttpLocalhost: localHttp,
         allowLocalHttpCredentials: localHttp,
         allowPrivateEndpoint: this.allowPrivateEndpoint,
+        publicHttpOrigin:
+          endpoint.protocol === "http:" && !oauth && ![...configured.keys()].length
+            ? endpoint.origin
+            : undefined,
       },
       { allowedHeaders: [...configured.keys()] },
       this.network,

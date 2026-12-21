@@ -15,8 +15,6 @@ export const McpRemoteEndpointSchema = z
       if (value.endsWith("#")) return false;
       const url = new URL(value);
       if (url.username || url.password || url.hash) return false;
-      // Persist HTTP(S). Runtime SSRF still requires HTTPS for public hosts and
-      // blocks private LAN targets unless the deployment-owner escape is on.
       return url.protocol === "https:" || url.protocol === "http:";
     } catch {
       return false;

@@ -30,7 +30,11 @@ import {
 import { createMcpHttpConnection, DEFAULT_MCP_CLIENT_INFO } from "./mcp-request-mode.js";
 import { MCP_REQUEST_VERSION } from "./mcp-request-protocol.js";
 import { limitMcpResponseBody } from "./mcp-response-limit.js";
-import type { RemoteTransportDependencies, SafeRemoteFetch } from "./remote-mcp.js";
+import type {
+  RemoteTransportDependencies,
+  RemoteUrlPolicy,
+  SafeRemoteFetch,
+} from "./remote-mcp.js";
 import {
   createSafeRemoteFetch,
   listMcpTools,
@@ -41,15 +45,13 @@ import {
 
 export type McpRemoteTransport = "streamable-http" | "sse";
 
-export interface McpUrlPolicy {
+export interface McpUrlPolicy extends RemoteUrlPolicy {
   maxUrlLength?: number;
   /** Permit plain HTTP only on the configured loopback resource's exact origin.
    * Requests only honour it together with `allowPrivateEndpoint`: loopback is private. */
   allowHttpLocalhost?: boolean;
   /** Permit configured credentials on an explicitly local HTTP endpoint. */
   allowLocalHttpCredentials?: boolean;
-  /** Permit RFC1918 / Docker-network hosts when the operator enabled the escape. */
-  allowPrivateEndpoint?: boolean;
   /** Hosts allowed after redirects (redirects are rejected by default). */
   allowedHosts?: readonly string[];
 }
@@ -180,7 +182,8 @@ function validateUrl(raw: string | URL, policy: McpUrlPolicy = {}): URL {
   if (
     url.protocol !== "https:" &&
     !(url.protocol === "http:" && policy.allowHttpLocalhost === true && local) &&
-    !(url.protocol === "http:" && policy.allowPrivateEndpoint === true)
+    !(url.protocol === "http:" && policy.allowPrivateEndpoint === true) &&
+    !(url.protocol === "http:" && !local && url.origin === policy.publicHttpOrigin)
   ) {
     throw new Error("MCP remote URL must use HTTPS");
   }
@@ -228,11 +231,16 @@ export function secureFetch(
     "cookie",
     "proxy-authorization",
   ]);
+  const credentialHeaders = new Set([
+    ...localCredentialHeaders,
+    ...(headerPolicy.allowedHeaders ?? []).map((name) => name.toLowerCase()),
+  ]);
   const safeRemoteFetch = createSafeRemoteFetch(
     network.fetch,
     network.resolveHostname,
     {
       allowPrivateEndpoint: urlPolicy.allowPrivateEndpoint,
+      publicHttpOrigin: urlPolicy.publicHttpOrigin,
       allowSafeRedirects: {
         validateTarget: (nextUrl) => {
           validateUrl(nextUrl, {
@@ -286,6 +294,13 @@ export function secureFetch(
         if (!perRequest || !RESOURCE_HEADERS.has(name.toLowerCase())) headers.set(name, value);
       }
     }
+    if (
+      url.protocol === "http:" &&
+      url.origin === urlPolicy.publicHttpOrigin &&
+      [...credentialHeaders].some((name) => headers.has(name))
+    ) {
+      throw new Error("Public HTTP MCP servers cannot use credentials. Use an HTTPS URL.");
+    }
     // Buffer the body: a re-wrapped Request body is a stream without a replayable
     // source, and undici fails the whole request when a server answers 401 early
     // (the OAuth challenge) instead of draining it.
@@ -300,12 +315,13 @@ export function secureFetch(
       // Request is collected. Forward the caller's signal for the whole SSE body.
       signal: mcpRequestSignal(input, init),
     } satisfies RequestInit;
-    const response = localHttp
-      ? await localFetch(url, requestInit)
-      : await safeRemoteFetch(url, requestInit);
+    const response =
+      url.origin === localOrigin
+        ? await localFetch(url, requestInit)
+        : await safeRemoteFetch(url, requestInit);
     if (response.status >= 300 && response.status < 400) {
       cancelResponseBody(response);
-      throw new Error("MCP redirects are not permitted; configure the final HTTPS URL explicitly");
+      throw new Error("MCP redirects are not permitted; configure the final URL explicitly");
     }
     return limitMcpResponseBody(response, headers);
   };
