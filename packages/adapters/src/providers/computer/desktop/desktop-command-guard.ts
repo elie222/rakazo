@@ -19,16 +19,15 @@ const CHANGE =
  * that hides what it does is not looked into.
  */
 export function protectedComputerLifecycleRefusal(command: string): string | undefined {
-  const { text, words, names } = commandWords(command);
+  // A command inside `ssh host '...'` runs on that host, not on the shared desktop.
+  const { text, words, names } = commandWords(withoutSshRemoteCommands(command));
   if (names.includes("killall5") || names.includes("xkill")) return "kill of every process";
   const kill = names.find((name) => KILL.test(name));
   // kill -9 -1 and pkill -u name reach every process of this user, the shared desktop included.
   if (kill && (names.includes("-1") || names.includes("-u"))) return "kill of every process";
   if (kill && words.some((word) => SHARED_PROCESS.test(word))) return `${kill} of a shared process`;
-  // A service restart inside `ssh host '...'` runs on that host, not on the shared desktop.
-  const local = commandWords(withoutSshRemoteCommands(command)).names;
-  const service = local.find((name) => name === "systemctl" || name === "service");
-  if (service && local.some((name) => /^(?:stop|restart|kill)$/.test(name))) {
+  const service = names.find((name) => name === "systemctl" || name === "service");
+  if (service && names.some((name) => /^(?:stop|restart|kill)$/.test(name))) {
     return `${service} stop or restart`;
   }
   const sharedPath = words.some((word) => SHARED_PATH.test(word));
@@ -48,22 +47,45 @@ function commandWords(command: string) {
 }
 
 // The ssh options let through: ones that cannot point ssh at another host or run a local
-// command. Any other option (-o, -F, -J...) keeps the whole command checked.
+// command. Any other option (-F, -J, other -o settings...) keeps the whole command checked.
 const SSH_FLAGS = "46ACNTXaqtvx";
 const SSH_VALUE_FLAGS = "ilp";
+const SSH_SETTINGS = new Set([
+  "batchmode",
+  "connecttimeout",
+  "identitiesonly",
+  "loglevel",
+  "passwordauthentication",
+  "preferredauthentications",
+  "serveraliveinterval",
+  "serveralivecountmax",
+  "stricthostkeychecking",
+  "userknownhostsfile",
+]);
 const SEPARATOR = " \t\n;&|()<>";
-// A plainly remote host: a name with a letter, or an IPv4 address outside 0.x and 127.x.
-const REMOTE_HOST =
-  /^(?:[\w.-]+@)?(?!localhost|ip6-)(?:(?=[^@]*[a-z])[a-z\d-]+(?:\.[a-z\d-]+)*|(?!0\.|127\.)\d{1,3}(?:\.\d{1,3}){3})$/i;
+const OCTET = "(?:0|[1-9]\\d{0,2})";
+const PLAIN_IPV4 = new RegExp(`^(?!0\\.|127\\.)${OCTET}(?:\\.${OCTET}){3}$`);
+
+/**
+ * A plainly remote host: a name, or a plain dotted IPv4 address outside 0.x and 127.x. A host made
+ * only of numeric parts (127.1, 0177.0.0.1, 127.0.0x1) can be another spelling of this machine.
+ */
+function isRemoteHost(value: string): boolean {
+  const host = value.slice(value.lastIndexOf("@") + 1).toLowerCase();
+  if (/^(?:localhost|ip6-)/.test(host) || !/^[a-z\d-]+(?:\.[a-z\d-]+)*$/.test(host)) return false;
+  const numeric = host.split(".").every((part) => /^(?:0x[\da-f]*|\d+)$/.test(part));
+  return numeric ? PLAIN_IPV4.test(host) : true;
+}
 
 /**
  * The command with the remote command of each plain `ssh [options] host ...` blanked out. Only
  * words the local shell passes to ssh unexpanded are blanked; anything unusual (comments, new
- * lines, other options, a local-looking host) leaves the command as is. An ssh config alias for
- * this machine is not looked into, like the rest of this check.
+ * lines, other options, a local-looking host, ssh output fed to a pipe or substitution) leaves the
+ * command as is. An ssh config alias for this machine is not looked into, like the rest of this
+ * check.
  */
 function withoutSshRemoteCommands(command: string): string {
-  if (/[#\r\n]/.test(command)) return command;
+  if (/[#\r\n]/.test(command) || usesOutputLocally(command)) return command;
   const words = shellWords(command);
   if (!words) return command;
   let result = command;
@@ -72,7 +94,7 @@ function withoutSshRemoteCommands(command: string): string {
     if (!ssh?.commandStart || !ssh.literal || ssh.value.split("/").at(-1) !== "ssh") continue;
     const next = sshHostIndex(words, index + 1);
     const host = next === undefined ? undefined : words[next];
-    if (!host?.literal || host.commandStart || !REMOTE_HOST.test(host.value)) continue;
+    if (!host?.literal || host.commandStart || !isRemoteHost(host.value)) continue;
     const remote: ShellWord[] = [];
     for (const word of words.slice(next! + 1)) {
       if (word.commandStart || !word.literal) break;
@@ -87,6 +109,23 @@ function withoutSshRemoteCommands(command: string): string {
   return result;
 }
 
+/** A pipe or command or process substitution the local shell runs: outside single quotes. */
+function usesOutputLocally(command: string): boolean {
+  let quote = "";
+  for (let index = 0; index < command.length; index++) {
+    const char = command[index];
+    if (quote === "'") quote = char === "'" ? "" : quote;
+    else if (char === "\\") index++;
+    else if (char === "`" || (char === "$" && command[index + 1] === "(")) return true;
+    else if (quote === '"') quote = char === '"' ? "" : quote;
+    else if (char === "'" || char === '"') quote = char;
+    else if (char === "|" || ((char === "<" || char === ">") && command[index + 1] === "(")) {
+      return true;
+    }
+  }
+  return false;
+}
+
 /** Index of the host after ssh's options, or undefined when an option is not let through. */
 function sshHostIndex(words: ShellWord[], start: number): number | undefined {
   let next = start;
@@ -96,6 +135,14 @@ function sshHostIndex(words: ShellWord[], start: number): number | undefined {
     const flags = [...word.value.slice(1)];
     for (const [at, flag] of flags.entries()) {
       if (SSH_FLAGS.includes(flag)) continue;
+      if (flag === "o") {
+        // -oName=value carries its setting; -o takes the next word.
+        const setting = at === flags.length - 1 ? words[next++] : undefined;
+        if (setting && (!setting.literal || setting.commandStart)) return undefined;
+        const name = (setting?.value ?? word.value.slice(at + 2)).split(/[=\s]/)[0] ?? "";
+        if (!SSH_SETTINGS.has(name.toLowerCase())) return undefined;
+        break;
+      }
       if (!SSH_VALUE_FLAGS.includes(flag)) return undefined;
       // -p22 carries its value; -p takes the next word.
       if (at === flags.length - 1) next++;
