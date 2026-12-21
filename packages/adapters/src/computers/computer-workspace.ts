@@ -44,7 +44,7 @@ import {
   SAVE_LIMIT_RETRY_MS,
   saveLimitDisk,
 } from "./computer-disk.js";
-import { suspensionWindow } from "./computer-execution-lease.js";
+import { exportClaim, keepExportClaim } from "./computer-execution-lease.js";
 import {
   isSandboxDamagedError,
   isSandboxGoneError,
@@ -658,7 +658,9 @@ export async function checkpointComputerWorkspace(
         (await record.diskReading)?.diskUsedBytes ??
         before.diskUsedBytes;
       const attemptedAt = Date.now();
-      // updatedAt also fences the sleep claim. Never renew or overwrite a changed claim.
+      // Keep our own renewed stamp when recording a refusal.
+      const stamp =
+        record.trigger === "run" && record.claim ? record.claim.updatedAt.gte : before.updatedAt;
       await bestEffort(
         "remember oversized computer save",
         record.prisma.computer.updateMany({
@@ -667,10 +669,10 @@ export async function checkpointComputerWorkspace(
             screenGeneration: before.screenGeneration,
             homeRevision: before.homeRevision,
             homeRevisionAt: before.homeRevisionAt,
-            updatedAt: before.updatedAt,
+            updatedAt: stamp,
           },
           data: {
-            updatedAt: before.updatedAt,
+            updatedAt: stamp,
             ...(measured && diskUpdate(measured)),
             homeSaveLimit: {
               limit: error.limit,
@@ -817,12 +819,13 @@ export async function checkpointRunComputerWorkspace(
     });
   }
   const now = new Date();
+  const { providerRef } = computer;
   const ownLease = context.screenLeaseId ? parseScreenLeaseId(context.screenLeaseId) : undefined;
   const claimed = await deps.prisma.computer.updateMany({
     where: {
       id: computerRecord.id,
       state: "running",
-      providerRef: computer.providerRef,
+      providerRef,
       ...(shared || options.resumedSave
         ? {
             executionLeases: {
@@ -853,14 +856,9 @@ export async function checkpointRunComputerWorkspace(
     });
     return undefined;
   }
-  const claim: ExportClaim = {
-    state: "suspending",
-    providerRef: computer.providerRef,
-    updatedAt: suspensionWindow(now),
-  };
   return checkpointAndRecordComputerWorkspace(deps, computerRecord, computer, context, {
     trigger: "run",
-    claim,
+    claim: exportClaim(providerRef, now),
   });
 }
 
@@ -873,6 +871,7 @@ export async function checkpointAndRecordComputerWorkspace(
 ): Promise<string | undefined> {
   const checkpointedAt = new Date();
   const { claim } = options;
+  const heartbeat = claim && keepExportClaim(deps.prisma, computerRecord.id, claim, context.signal);
   let revision: string | undefined;
   try {
     revision = await checkpointComputerWorkspace(
@@ -880,10 +879,11 @@ export async function checkpointAndRecordComputerWorkspace(
       deps.sandbox,
       computerRecord.homeKey,
       computer,
-      context,
+      heartbeat ? { ...context, signal: heartbeat.signal } : context,
       { prisma: deps.prisma, computer: computerRecord, ...options },
     );
   } finally {
+    await heartbeat?.stop();
     if (claim || revision !== undefined) {
       const recorded = await deps.prisma.computer.updateMany({
         where: { id: computerRecord.id, ...claim },

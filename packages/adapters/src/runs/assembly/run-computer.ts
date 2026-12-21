@@ -9,13 +9,18 @@ import {
   COMPUTER_UNRESPONSIVE_ERROR,
   isComputerAllowanceUsed,
 } from "@rakazo/contracts";
+import { deadlineSignal } from "@rakazo/core";
 import type { PrismaClient } from "@rakazo/db";
 import { hasActiveComputerControl } from "@rakazo/db";
+import { bestEffort } from "@rakazo/logging";
+import { computerIdleSleepEnabled, providerKeepsHome } from "../../computers/computer-idle.js";
 import {
   ComputerRecoveryRequiredError,
   toComputerRef,
 } from "../../computers/computer-lifecycle.js";
 import { isSandboxDamagedError } from "../../computers/sandbox/sandbox-errors.js";
+import { sandboxKindCapabilities } from "../../computers/sandbox/sandbox-kind-capabilities.js";
+import type { RunContext } from "./run-context.js";
 
 /** Bind a resumed save to the original guest without putting its provider reference in the turn. */
 export function workspaceSaveTarget(id: string, ref: ComputerRef) {
@@ -111,4 +116,24 @@ export async function runningComputerForSave(prisma: Pick<PrismaClient, "compute
   });
   if (current?.state === "running" && current.providerRef && !hasActiveComputerControl(current))
     return toComputerRef(current);
+}
+
+export const REPLY_SAVE_TIMEOUT_MS = 40 * 60_000;
+
+export async function handbackSaveTarget(ctx: RunContext) {
+  const ref = ctx.computer.lazy.ready;
+  const checkpoint = ctx.computer.checkpoint;
+  if (!checkpoint.hasLocalChanges()) return checkpoint.pendingTarget();
+  if (
+    ref &&
+    computerIdleSleepEnabled() &&
+    sandboxKindCapabilities(ref.kind).serverHomeMount === "never" &&
+    (await bestEffort("run.check_home_persistence", providerKeepsHome(ctx.deps.sandbox, ref)))
+  )
+    return workspaceSaveTarget(ctx.computer.stored.id, ref);
+  return undefined;
+}
+
+export function saveSignal(signal: AbortSignal, completed: boolean) {
+  return completed ? deadlineSignal(REPLY_SAVE_TIMEOUT_MS, signal) : signal;
 }
