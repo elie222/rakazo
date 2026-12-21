@@ -4796,6 +4796,12 @@ describe("computer replacement", () => {
     },
     {
       action: "update",
+      failure: sandboxNotFoundError("missing unsaved disk"),
+      reason: "recovery_required",
+      phase: "export",
+    },
+    {
+      action: "update",
       failure: sandboxNotFoundError("missing sandbox"),
       reason: "sandbox_gone",
       phase: "export",
@@ -4828,7 +4834,7 @@ describe("computer replacement", () => {
         state: "running",
         controlLeaseId: null,
         updatedAt: new Date("2024-01-01T00:00:00.000Z"),
-        homeRevision: null,
+        homeRevision: reason === "recovery_required" ? "empty" : "saved",
         homeRevisionAt: new Date("2024-01-01T00:00:00.000Z"),
       };
       const findUniqueOrThrow = vi
@@ -4860,7 +4866,7 @@ describe("computer replacement", () => {
       const sink = createTestSink();
       installLogger(createLogger({ service: "test", sinks: [sink] }));
       try {
-        const ref = await replaceComputer(
+        const replacement = replaceComputer(
           {
             prisma,
             sandbox,
@@ -4873,6 +4879,17 @@ describe("computer replacement", () => {
           action,
           context,
         );
+        if (reason === "recovery_required") {
+          await expect(replacement).rejects.toMatchObject({
+            name: "ComputerRecoveryRequiredError",
+          });
+          expect(destroy).not.toHaveBeenCalled();
+          expect(updateMany).not.toHaveBeenCalledWith(
+            expect.objectContaining({ data: expect.objectContaining({ providerRef: null }) }),
+          );
+          return;
+        }
+        const ref = await replacement;
         expect(destroy).toHaveBeenCalledOnce();
         if (phase === "export") {
           expect(exportWorkspace).toHaveBeenCalledOnce();
