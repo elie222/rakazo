@@ -153,17 +153,14 @@ export const conversationTools: ConnectorTool[] = [
   {
     name: "ask_user",
     description:
-      "Ask one short multiple-choice question. Users can also type. Put context in detail, setting detail_markdown only for formatted prose. Never preview or confirm emails, messages or other tool calls here. Call the tool for approval.",
+      "Ask one short question. Set multiple=true for multi-select. Users may type. Use detail for context, detail_markdown for formatted prose only. Never preview or confirm emails, messages or tool calls here. Call the tool for approval.",
     inputSchema: {
       type: "object",
       properties: {
         question: { type: "string", maxLength: 240 },
         detail: { type: "string", maxLength: 4_000 },
         detail_markdown: { type: "boolean" },
-        multiple: {
-          type: "boolean",
-          description: "Set true when the user can choose more than one option.",
-        },
+        multiple: { type: "boolean" },
         options: {
           type: "array",
           items: { type: "string", minLength: 1, maxLength: 80 },
