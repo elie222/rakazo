@@ -719,6 +719,7 @@ describe("checkpointAndStopComputer", () => {
       expect(reason).toBe(error instanceof SandboxPausedError ? "gone" : "stopped");
       expect(onStop).toHaveBeenCalledOnce();
       expect(logged()).toMatchObject({
+        saveTrigger: "stop",
         outcome: "failed",
         failureStage: "export",
         reason: error instanceof SandboxPausedError ? "paused" : "damaged",

@@ -462,7 +462,7 @@ export async function deletedTeamBotFolders(
 }
 
 type SaveOptions = {
-  opportunistic?: boolean;
+  trigger?: "run" | "idle" | "replacement" | "stop";
   claim?: ExportClaim;
 };
 
@@ -504,6 +504,7 @@ export async function checkpointComputerWorkspace(
   if (record?.claim && !before) return undefined;
   if (before?.restorePending || before?.state === "booting") {
     getLogger().info("computer.checkpoint_skipped", {
+      saveTrigger: record?.trigger ?? "direct",
       "computer.id": record?.computer.id,
       provider: computer.kind,
       reason: before.restorePending ? "restore_pending" : "booting",
@@ -519,13 +520,13 @@ export async function checkpointComputerWorkspace(
   // Only background run checkpoints can wait. Sleep, replacement and explicit saves
   // always recheck the live workspace, even if the last export was over the limit.
   const probe =
-    record?.opportunistic &&
+    record?.trigger === "run" &&
     before?.providerRef === computer.providerRef &&
     (before?.state === "running" || before?.state === "suspending")
       ? () => measureComputerDisk(sandbox, computer, context)
       : undefined;
   let measured: ComputerDisk | undefined;
-  if (record?.opportunistic && before?.homeSaveLimit) {
+  if (record?.trigger === "run" && before?.homeSaveLimit) {
     const decision = await checkSaveBackoff(
       { ...before, id: record.computer.id, kind: computer.kind },
       saveLimits,
@@ -695,6 +696,7 @@ export async function checkpointComputerWorkspace(
     const finished = performance.now();
     await stagingDirectory?.remove();
     getLogger().info("computer.checkpoint", {
+      saveTrigger: record?.trigger ?? "direct",
       "computer.id": record?.computer.id,
       "run.id": context.runId,
       provider: computer.kind,
@@ -759,7 +761,7 @@ export async function checkpointRunComputerWorkspace(
   const shared = computerRecord.scope === "team";
   if (!shared && !options.requireNoUserControl && !options.resumedSave)
     return checkpointAndRecordComputerWorkspace(deps, computerRecord, computer, context, {
-      opportunistic: true,
+      trigger: "run",
     });
   const { home, prisma } = deps;
   const { id, homeKey } = computerRecord;
@@ -843,6 +845,7 @@ export async function checkpointRunComputerWorkspace(
   // The last finishing run or the already scheduled idle job will checkpoint the home.
   if (claimed.count !== 1) {
     getLogger().info("computer.checkpoint_skipped", {
+      saveTrigger: "run",
       "computer.id": computerRecord.id,
       provider: computer.kind,
       reason: "claim_unavailable",
@@ -856,7 +859,7 @@ export async function checkpointRunComputerWorkspace(
     updatedAt: suspensionWindow(now),
   };
   return checkpointAndRecordComputerWorkspace(deps, computerRecord, computer, context, {
-    opportunistic: true,
+    trigger: "run",
     claim,
   });
 }
@@ -908,7 +911,9 @@ export async function checkpointAndStopComputer(
 ): Promise<"gone" | "stopped"> {
   let paused = false;
   try {
-    await checkpointAndRecordComputerWorkspace(deps, computerRecord, computer, context);
+    await checkpointAndRecordComputerWorkspace(deps, computerRecord, computer, context, {
+      trigger: "stop",
+    });
   } catch (error) {
     if (isSandboxDamagedError(error)) {
       onStop?.();
