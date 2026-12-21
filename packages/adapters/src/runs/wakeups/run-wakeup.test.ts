@@ -407,8 +407,9 @@ describe("durable direct run wakeups", () => {
   it("leaves schedules and maintenance with the background scheduler", async () => {
     const f = fixture();
     const job = { name: "routine.retry", payload: { runId: "routine" } } as const;
-    await f.publisher.enqueue(job);
-    expect(f.background.enqueue).toHaveBeenCalledExactlyOnceWith(job);
+    const onScheduled = vi.fn();
+    await f.publisher.enqueue(job, onScheduled);
+    expect(f.background.enqueue).toHaveBeenCalledExactlyOnceWith(job, onScheduled);
     expect(f.updateMany).not.toHaveBeenCalled();
   });
 
