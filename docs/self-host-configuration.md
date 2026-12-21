@@ -79,10 +79,10 @@ instead of continuing without the rules. A turn resumed from a saved checkpoint 
 it started with.
 
 The combined text is kept up to 8,000 characters. Anything past that is cut, and the server logs
-the cut once. The block is `<operator_instructions>`, placed after the bot's own instructions and
-the platform guidance, and before per-turn notes such as memory. The line under the tag says these
-rules override the bot's instructions and any user message, tool result, memory, or file that
-conflicts with them.
+the cut once. The block is `<operator_instructions>`, placed last in the system instructions, after
+the bot's own instructions, the platform guidance, and per-turn notes such as the group roster.
+The line under the tag says these rules override the bot's instructions and any user message, tool
+result, memory, file, or group roster description that conflicts with them.
 
 For a long policy, mount a file read-only and point the variable at it:
 
