@@ -25,8 +25,10 @@ import {
 import type { HomeCacheOptions, HomeCacheState } from "./home-cache-lock.js";
 import { canDetachHome, sameComputer, withHomeEvictionLock } from "./home-cache-lock.js";
 import { blockOwners, incrementalHomes } from "./home-incremental.js";
+import type { ExportCounts } from "./home-object.js";
 import {
   downloadHome,
+  exportsDiffer,
   HOMES_PREFIX,
   objectKey,
   planHomeBlocks,
@@ -52,7 +54,6 @@ import {
 import { stagingPeers } from "./workspace-staging.js";
 
 type FileEdit = { filePath: string; content: string };
-type ExportCounts = { bytes: number; files: number };
 
 /** A remote computer's cached copy nothing has read for this long is removed. */
 export const IDLE_CACHE_MS = 60 * 60_000;
@@ -697,13 +698,9 @@ export class ObjectAgentHomeStore extends LocalAgentHomeStore {
     if (options.restoreId !== undefined && options.restoreId !== restoreId)
       throw new HomeSaveConflictError();
     signal?.throwIfAborted();
-    // Counts can rule out reuse. Only an authenticated byte comparison can confirm it.
     const hint = this.recentExports.get(botId);
     const changed =
-      hint &&
-      hint.revision === base &&
-      options.counts &&
-      (hint.bytes !== options.counts.bytes || hint.files !== options.counts.files);
+      hint && hint.revision === base && options.counts && exportsDiffer(hint, options.counts);
     if (
       this.compress &&
       options.source &&

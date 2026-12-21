@@ -152,6 +152,17 @@ function downloadObject(
   );
 }
 
+export type ExportCounts = { bytes: number; files: number; checksum?: number };
+
+// Hints can rule out reuse. Only an authenticated byte comparison can confirm it.
+export function exportsDiffer(a: ExportCounts, b: ExportCounts) {
+  return (
+    a.bytes !== b.bytes ||
+    a.files !== b.files ||
+    (a.checksum !== undefined && b.checksum !== undefined && a.checksum !== b.checksum)
+  );
+}
+
 /** Only compare a completed remote export. A mounted home can still change as we read it. */
 export async function reuseCheckpoint(
   records: AgentHomeRecords,
