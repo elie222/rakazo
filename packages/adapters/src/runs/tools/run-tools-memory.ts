@@ -80,7 +80,8 @@ export function withoutBlankFields(args: Record<string, unknown>): Record<string
 
 async function readHistoryTool(ctx: RunContext, call: ToolCall) {
   const { deps, run } = ctx;
-  const { name, args } = call;
+  const { name } = call;
+  const args = withoutBlankFields(call.args);
   if (name === "read_history" && args.scriptIndex !== undefined) {
     if (
       !ctx.source.myChatsAllowed ||
@@ -136,14 +137,13 @@ async function readHistoryTool(ctx: RunContext, call: ToolCall) {
     searchAt: run.createdAt,
     ...(run.trigger === "routine" ? { ownerOnly: run.userId } : {}),
   };
-  const given = withoutBlankFields(args);
   let response: Awaited<ReturnType<typeof searchHistory | typeof readHistory>>;
   if (name === "search_history") {
-    const parsed = HistorySearchInputSchema.safeParse(given);
+    const parsed = HistorySearchInputSchema.safeParse(args);
     if (!parsed.success) return call.finish({ error: argsError(parsed.error) });
     response = await searchHistory(deps.prisma, scope, parsed.data);
   } else {
-    const parsed = HistoryReadInputSchema.safeParse(given);
+    const parsed = HistoryReadInputSchema.safeParse(args);
     if (!parsed.success) return call.finish({ error: argsError(parsed.error) });
     response = await readHistory(deps.prisma, scope, parsed.data);
   }

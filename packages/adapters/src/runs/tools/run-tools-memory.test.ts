@@ -46,6 +46,12 @@ describe("history tool arguments", () => {
     ctx.trust.receivedOutsideMessage.mockResolvedValueOnce(true);
     expect(await inspect({})).toEqual({ available: false });
     expect(read).not.toHaveBeenCalled();
+    for (const threadId of ["", "  ", null]) {
+      expect(await inspect({ threadId, sourceOffset: 3000 })).toMatchObject({
+        codeModeInspection: true,
+        source: "tail",
+      });
+    }
     expect(await inspect({ sourceOffset: 3000 })).toMatchObject({
       source: "tail",
       nextOffset: null,
