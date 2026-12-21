@@ -4147,6 +4147,66 @@ describe("Pi runtime empty replies", () => {
     return result;
   };
 
+  it("continues after streamed narration without exposing or executing DSML", async () => {
+    const input = request();
+    providerState.stream
+      .mockImplementationOnce(() =>
+        streamedText(primary, [
+          "Checking.\n",
+          "<",
+          "｜DS",
+          "ML｜",
+          'calls>\n<｜DSML｜invoke name="write_effect">hidden',
+        ]),
+      )
+      .mockImplementationOnce(() =>
+        stream(
+          primary,
+          message(
+            primary,
+            [{ type: "toolCall", id: "real", name: "write_effect", arguments: { value: "once" } }],
+            "toolUse",
+          ),
+        ),
+      )
+      .mockImplementation(() => streamedText(primary, ["Done."]));
+
+    const events = await run(input);
+    expect(events.at(-1)).toEqual({ type: "done", text: "Checking.\nDone." });
+    expect(
+      events
+        .filter((event) => event.type === "text")
+        .map((event) => event.text)
+        .join(""),
+    ).toBe("Checking.\nDone.");
+    expect(JSON.stringify(providerState.stream.mock.calls[1]?.[1].messages)).not.toContain(
+      "hidden",
+    );
+    expect(input.executeTool).toHaveBeenCalledTimes(1);
+  });
+
+  it("bounds retries for DSML returned only in the final message", async () => {
+    providerState.stream.mockImplementation(() =>
+      stream(
+        primary,
+        message(primary, [{ type: "text", text: "< | DSML | function_calls>hidden" }], "stop"),
+      ),
+    );
+    await expect(run(request())).rejects.toThrow("Tool call validation failed");
+    expect(providerState.stream).toHaveBeenCalledTimes(2);
+  });
+
+  it("preserves DSML examples inside code fences", async () => {
+    const example = "```xml\n<|DSML|calls>\n</|DSML|calls>\n```";
+    providerState.stream.mockImplementation(() => streamedText(primary, [...example]));
+    expect((await run(request())).at(-1)).toEqual({ type: "done", text: example });
+  });
+
+  it("releases a split tag that turns out to be ordinary text", async () => {
+    providerState.stream.mockImplementation(() => streamedText(primary, ["<", "div>ok</div>"]));
+    expect((await run(request())).at(-1)).toEqual({ type: "done", text: "<div>ok</div>" });
+  });
+
   it("repeats a whitespace-only reply, streamed or only in the final message", async () => {
     providerState.stream
       .mockImplementationOnce(() => streamedText(primary, ["\n", "  \n"]))

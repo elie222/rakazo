@@ -5,6 +5,9 @@ import { automated } from "../../messaging/automated-messages.prompt.js";
 export const SILENT_TOOL_CONTINUATION_PROMPT = automated(
   "Your last turn ended right after a tool result, without a reply. Continue the original task from the latest tool result. If you need information or a decision from the user, ask them instead of guessing; otherwise use any remaining tools needed, then give the user the final answer.",
 );
+export const TOOL_CALL_CONTINUATION_PROMPT = automated(
+  "Your tool call appeared as text and did not run. Continue using the available tools through the tool calling interface.",
+);
 // Sent after a reply was cut off by a dropped connection; the cut text is the previous turn.
 export const CUT_REPLY_CONTINUATION_PROMPT = automated(
   "Your previous reply was cut off by a connection error. Continue exactly where it stopped, mid-word if needed, without repeating anything.",

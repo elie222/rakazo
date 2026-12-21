@@ -58,6 +58,7 @@ import {
   thinkingLevelFor,
   withOutputBudget,
 } from "./pi-runtime-models.js";
+import { DSML_ERROR, rejectTextToolCalls } from "./stream/pi-dsml.js";
 import { MODEL_STREAM_IDLE_TIMEOUT_MESSAGE } from "./stream/pi-runtime-stream.js";
 
 const MODEL_PROVIDER_RETRY_DELAYS_MS = [2_000, 8_000, 20_000] as const;
@@ -65,7 +66,7 @@ const MODEL_PROVIDER_RETRY_DELAYS_MS = [2_000, 8_000, 20_000] as const;
 const EMPTY_REPLY_RETRIES = 2;
 
 /** Why a reply ended before the model finished it. */
-export type CutReplyReason = "connection" | "limit";
+export type CutReplyReason = "connection" | "limit" | "tool";
 
 export interface FallbackStreamState {
   request: AgentRunRequest;
@@ -470,12 +471,13 @@ export function fallbackAwareModelStream(
         return finishWithThrownError(target, error);
       }
       try {
-        for await (const event of stream) {
+        for await (const event of rejectTextToolCalls(stream)) {
           if (event.type === "error") paceSlot?.release();
           if (event.type === "done")
             paceSlot?.settle(event.message.usage.input + event.message.usage.cacheRead);
           if (event.type === "error") {
             recordFailure(target, event.error.errorMessage ?? "Model request failed.");
+            const textToolCall = event.error.errorMessage === DSML_ERROR;
             let terminalEvent = event;
             let requestLimitTooSmall = false;
             const { status, requestLimit, pausedEndpoint } = providerRejection(
@@ -491,11 +493,12 @@ export function fallbackAwareModelStream(
               event.reason === "error" &&
               !signalAborted() &&
               !sizingFailure &&
-              state.isProviderFailure(event.error)
+              (textToolCall || state.isProviderFailure(event.error))
             ) {
               const malformedToolCall =
                 !requestTooLarge &&
-                (event.error.rawStopReason === "MALFORMED_FUNCTION_CALL" ||
+                (textToolCall ||
+                  event.error.rawStopReason === "MALFORMED_FUNCTION_CALL" ||
                   isMalformedToolCallArguments(event.error.errorMessage ?? ""));
               if (
                 malformedToolCall &&
@@ -631,7 +634,7 @@ export function fallbackAwareModelStream(
               !hasTerminalVisibleOutput &&
               event.reason === "error" &&
               !signalAborted() &&
-              state.isProviderFailure(event.error) &&
+              (textToolCall || state.isProviderFailure(event.error)) &&
               (requiresDifferentModel ||
                 isRetryableProviderUnavailable(providerError) ||
                 isModelCredentialRejected(event.error))
@@ -702,7 +705,7 @@ export function fallbackAwareModelStream(
               event.reason === "error" &&
               !signalAborted() &&
               state.selfRecoveries < MAX_SELF_RECOVERIES_PER_RUN &&
-              isTransientModelError(providerError)
+              (textToolCall || isTransientModelError(providerError))
             ) {
               // End the call with the text the user already sees; the runtime asks for the rest.
               // The terminal message can hold text that never arrived as a delta.
@@ -715,8 +718,9 @@ export function fallbackAwareModelStream(
                 stopReason: "stop",
               };
               state.selfRecoveries += 1;
-              state.cutReplies.set(cut.content, "connection");
-              state.continuingCutReply = "connection";
+              const reason = textToolCall ? "tool" : "connection";
+              state.cutReplies.set(cut.content, reason);
+              state.continuingCutReply = reason;
               for (const pending of buffered) output.push(pending);
               buffered = [];
               output.push({ type: "done", reason: "stop", message: cut });

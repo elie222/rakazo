@@ -13,6 +13,7 @@ import {
   cutReplyAtLimitPrompt,
   SILENT_ALLOWED_TOOL_CONTINUATION_PROMPT,
   SILENT_TOOL_CONTINUATION_PROMPT,
+  TOOL_CALL_CONTINUATION_PROMPT,
 } from "../../runs/assembly/continuation.prompt.js";
 import { withoutSavedToolEvidence } from "../../runs/turn/turn-checkpoint.js";
 import type { RejectedProviderRequest } from "../provider-request-shape.js";
@@ -315,7 +316,11 @@ export function createTurnOutput(host: ToolHost, quotaContinuation?: { text: str
           agent.followUp({
             role: "user",
             content:
-              cutBy === "limit" ? cutReplyAtLimitPrompt(tail) : CUT_REPLY_CONTINUATION_PROMPT,
+              cutBy === "tool"
+                ? TOOL_CALL_CONTINUATION_PROMPT
+                : cutBy === "limit"
+                  ? cutReplyAtLimitPrompt(tail)
+                  : CUT_REPLY_CONTINUATION_PROMPT,
             timestamp: Date.now(),
           });
         }
