@@ -839,12 +839,13 @@ export class NativeStackController extends StackLifecycle {
     this.background?.abort();
     this.background = null;
     const services = this.services;
-    this.services = [];
     const database = services.filter((service) => service.spec.name === "postgres");
     await Promise.all(
       services.filter((service) => !database.includes(service)).map((service) => service.stop()),
     );
     await Promise.all(database.map((service) => service.stop(30_000)));
+    // A quit during shutdown must still see the database until it stops.
+    this.services = [];
   }
 
   /** A launch that crashed can leave its processes running; stop any whose command is ours. */

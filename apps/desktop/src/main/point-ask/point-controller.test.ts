@@ -83,7 +83,7 @@ function setup(options: { enabled?: boolean; wayland?: boolean; mac?: boolean } 
     render: (frame: (on: typeof display) => OverlayFrame) => void frames.push(frame(display)),
     hide: () => restore,
   };
-  const confirmLive = vi.fn(async () => true);
+  const confirmLive = vi.fn<PointHost["confirmLive"]>(async () => true);
   const host: PointHost = {
     confirmLive,
     platform: options.mac ? "darwin" : "win32",
@@ -199,6 +199,23 @@ describe("Point and Ask controller", () => {
     expect(win.bounds.y).toBeLessThan(30);
     point.invalidate();
     expect(liveWindowTarget(grant!)).toBeUndefined();
+  });
+
+  it("binds hands-free mode to the approved desktop grant only", async () => {
+    const { point, confirmLive } = setup({ mac: true });
+    point.setBots([], null, "me");
+    await point.activate(false, "pointer");
+    await flush();
+    confirmLive.mockResolvedValueOnce("handsFree");
+    const session = point.state()!.session;
+    const grant = (await point.shareWindow(session, true))!;
+    const target = liveWindowTarget(grant)!;
+    const signal = new AbortController().signal;
+    expect(await target.session?.(signal)).toMatchObject({ handsFree: true });
+    const renewed = (await point.shareWindow(session, true))!;
+    expect(await target.session?.(signal)).toBeUndefined();
+    expect(await liveWindowTarget(renewed)?.session?.(signal)).not.toHaveProperty("handsFree");
+    point.close("closed");
   });
 
   it("runs without bots and retires the old process when changing apps", async () => {

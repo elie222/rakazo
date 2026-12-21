@@ -22,6 +22,8 @@ import {
   MAX_MODEL_BACKUPS,
   modelConnectionNames,
   modelRoleChoiceKey,
+  roleConnectionNames,
+  roleModelLabel,
   withConnectionName,
 } from "@rakazo/contracts";
 import {
@@ -164,42 +166,36 @@ export function ModelRoleSettings({
   const options = connectedBackupOptions(localizedCatalog, credentials, role === "computer", false);
   const primaryOptions =
     role === "main" ? connectedBackupOptions(localizedCatalog, credentials, false, true) : options;
-  const optionFor = (choice: ModelRoleChoice) =>
-    primaryOptions.find((option) => backupChoiceKey(option) === backupChoiceKey(choice));
   // What runs when the member chose no first model; named in the empty row.
   const deployment = state.settings?.deploymentPrimary ?? null;
-  const usesOfferingLabel = (choice: ModelRoleChoice) =>
-    Boolean(
-      choice.creditOfferingId ||
-        (choice === deployment && (role === "main" || state.settings?.deploymentIncluded)),
-    );
   const modelLabel = (choice: ModelRoleChoice) =>
-    (usesOfferingLabel(choice) ? entryFor(choice)?.offeringLabel : undefined) ??
-    entryFor(choice)?.label ??
-    optionFor(choice)?.label ??
-    choice.modelId;
-  const providerNameFallback = (choice: ModelRoleChoice) =>
-    optionFor(choice)?.providerName ??
-    providers.find((provider) => provider.id === choice.provider)?.name ??
-    choice.provider;
+    roleModelLabel(
+      choice,
+      entryFor(choice),
+      connectionFor(choice),
+      choice === deployment && (role === "main" || !!settings?.deploymentIncluded),
+    );
   /** The row's own connection, or the provider's newest for rows that name none. */
   const connectionFor = (choice: ModelRoleChoice) => connectionForModelChoice(credentials, choice);
   const namesFor = (choice: ModelRoleChoice) =>
-    modelConnectionNames(
-      localizeModelEntry(
-        entryFor(choice) ?? {
-          provider: choice.provider,
-          providerName: providerNameFallback(choice),
-        },
+    roleConnectionNames(choice, primaryOptions, t`Included`, (providerName) =>
+      modelConnectionNames(
+        localizeModelEntry(
+          entryFor(choice) ?? {
+            provider: choice.provider,
+            providerName:
+              providerName ??
+              providers.find((provider) => provider.id === choice.provider)?.name ??
+              choice.provider,
+          },
+        ),
+        choice.credentialId ? connectionFor(choice) : undefined,
+        credentials,
       ),
-      choice.credentialId ? connectionFor(choice) : undefined,
-      credentials,
     );
   const deploymentName = deployment ? modelLabel(deployment) : null;
   // The deployment pays for its default, so it reads as included rather than as a provider bill.
   const included = state.settings?.deploymentIncluded ? t`Included` : undefined;
-  const connectionName = (choice: ModelRoleChoice) =>
-    choice.creditOfferingId ? t`Included` : namesFor(choice).connectionName;
   const isPrimarySlot = (slot: Slot) => slot === "empty" || (slot === 0 && primary !== null);
 
   const organizationRead = rpcQuery("models/organizationConnections/available", undefined, spaceId);
@@ -498,7 +494,25 @@ export function ModelRoleSettings({
       {primary || organizationId || !settings ? null : (
         <SettingsRow
           key="empty"
-          leading={ordered ? number(0) : undefined}
+          chevron="right"
+          leading={
+            deployment ? (
+              <View style={styles.leading}>
+                {ordered ? number(0) : null}
+                <ModelMarkIcon
+                  mark={modelMark({
+                    provider: deployment.provider,
+                    modelId: deployment.modelId,
+                    modelLabel: deploymentName ?? undefined,
+                  })}
+                  size={18}
+                  color={tokens.foreground}
+                />
+              </View>
+            ) : ordered ? (
+              number(0)
+            ) : undefined
+          }
           title={deploymentName ?? defaultLabel}
           detail={deployment ? (included ?? namesFor(deployment).providerName) : undefined}
           disabled={locked}
@@ -566,8 +580,9 @@ export function ModelRoleSettings({
               ? []
               : [{ name: action.id ?? action.title, label: action.title }],
         );
+        const { connectionName } = namesFor(choice);
         const detail = [
-          connectionName(choice),
+          connectionName,
           ...(effectiveThinking ? [thinkingLevelLabel(effectiveThinking)] : []),
         ].join(", ");
         const mark = modelMark({
@@ -596,7 +611,7 @@ export function ModelRoleSettings({
             </View>
             <RowMenuButton
               title={name}
-              connection={connectionName(choice)}
+              connection={connectionName}
               actions={actions}
               disabled={locked}
               onAction={(id) => act(index, id)}
@@ -608,6 +623,7 @@ export function ModelRoleSettings({
         <SettingsRow
           key="add"
           title={t`Add fallback`}
+          tinted
           disabled={locked}
           onPress={() => pick("add")}
         />

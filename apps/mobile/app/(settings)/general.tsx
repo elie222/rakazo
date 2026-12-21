@@ -289,17 +289,19 @@ export default function General() {
       </View>
 
       {me ? (
-        <View style={styles.section}>
-          <AvatarPackPicker
-            label={t`Bot style`}
-            disabled={botStyle.pending || designer.pending}
-            onCustom={
-              canCreateAvatarDesigner(generation.data) ? () => designer.run(me.userId) : undefined
-            }
-            onChange={updateBotStyle}
-            value={botStyle.pending ? botStyle.input : me.botAvatarSet}
-          />
-        </View>
+        <SettingsGroup>
+          <View style={{ paddingHorizontal: 16, paddingVertical: 4 }}>
+            <AvatarPackPicker
+              label={t`Bot style`}
+              disabled={botStyle.pending || designer.pending}
+              onCustom={
+                canCreateAvatarDesigner(generation.data) ? () => designer.run(me.userId) : undefined
+              }
+              onChange={updateBotStyle}
+              value={botStyle.pending ? botStyle.input : me.botAvatarSet}
+            />
+          </View>
+        </SettingsGroup>
       ) : null}
 
       {admin ? (
@@ -460,6 +462,15 @@ export default function General() {
           value={loadRemoteImages}
           onChange={(checked) => void setRemoteImagesPreference(checked ? "on" : "off")}
         />
+        {me?.chatPreferences?.openLinksWithoutPrompt === undefined ? null : (
+          <SettingsSwitch
+            label={t`Open links without asking`}
+            detail={t`A link from a bot can lead somewhere other than it shows.`}
+            value={me.chatPreferences.openLinksWithoutPrompt}
+            disabled={chatSaveDisabled}
+            onChange={(openLinksWithoutPrompt) => chatSave.run({ openLinksWithoutPrompt })}
+          />
+        )}
         <SettingsRow
           accessibilityRole="button"
           chevron="right"

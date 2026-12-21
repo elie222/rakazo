@@ -298,3 +298,72 @@ describe("resolveComputerWork", () => {
     expect((await work(null)).busyBotName).toBeNull();
   });
 });
+
+it("reports the rejected backup separately from disk use until the next save or replacement", () => {
+  const saved = new Date("2026-01-01T00:00:00Z");
+  const computer = {
+    id: "computer",
+    kind: "boat",
+    state: "suspended",
+    scope: "team",
+    controlHolder: "none",
+    homeRevision: "same",
+    homeRevisionAt: saved,
+    screenGeneration: 1,
+    homeSaveLimit: {
+      revision: "same",
+      savedAt: saved.getTime(),
+      generation: 1,
+      limit: "files",
+      maxBytes: 1024,
+      maxFiles: 100,
+      selected: { files: 120, bytes: 720, groups: [{ kind: "git", files: 120, bytes: 720 }] },
+      diskUsedBytes: null,
+      attemptedAt: 1,
+      retryAt: 2,
+    },
+  };
+  const status = (changes: object) =>
+    ComputerStatusSchema.parse(toComputerStatus("bot", { ...computer, ...changes }));
+  expect(status({}).backupLimit).toEqual({
+    unit: "files",
+    maximum: 100,
+    selected: 120,
+    groups: [{ kind: "git", files: 120, bytes: 720 }],
+    lastSavedAt: saved.toISOString(),
+  });
+  for (const selected of [undefined, { bytes: 720, files: 1 }]) {
+    expect(
+      status({ homeSaveLimit: { ...computer.homeSaveLimit, limit: "bytes", selected } }).backupLimit
+        ?.maximum,
+    ).toBeUndefined();
+  }
+  expect(status({ screenGeneration: 2 }).backupLimit).toBeUndefined();
+  expect(status({ homeRevisionAt: new Date(saved.getTime() + 1) }).backupLimit).toBeUndefined();
+  expect(status({ homeRevision: "new" }).backupLimit).toBeUndefined();
+});
+
+it("shows inventory only for the published backup, even while asleep", () => {
+  const backup = {
+    files: 3,
+    bytes: 5,
+    largestFileBytes: 3,
+    verifiedAt: "2026-01-01T00:00:00.000Z",
+  };
+  const status = (revision: string | null) =>
+    ComputerStatusSchema.parse(
+      toComputerStatus("bot", {
+        id: "computer",
+        kind: "boat",
+        state: "suspended",
+        scope: "team",
+        controlHolder: "none",
+        homeRevision: "v1",
+        homeStorageRevision: revision,
+        homeInventory: { ...backup, revision: "v1", path: "private" },
+      }),
+    );
+  expect(status("v1").backup).toEqual(backup);
+  expect(status("restored").backup).toBeUndefined();
+  expect(status(null).backup).toBeUndefined();
+});

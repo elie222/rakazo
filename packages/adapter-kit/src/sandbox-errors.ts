@@ -1,3 +1,4 @@
+import type { BackupGroup } from "@rakazo/contracts";
 import {
   COMPUTER_ALLOWANCE_USED_ERROR,
   COMPUTER_DAMAGED_ERROR,
@@ -73,6 +74,14 @@ export class SandboxUnavailableError extends Error {
   }
 }
 
+/** A provider is still saving the disk. A timeout is not permission to discard that save. */
+export class SandboxSnapshotPendingError extends SandboxUnavailableError {
+  constructor() {
+    super();
+    this.name = "SandboxSnapshotPendingError";
+  }
+}
+
 /**
  * The command's working directory does not exist on the computer, so nothing ran. `workspace`
  * is the workspace root as commands on that computer see it.
@@ -104,7 +113,10 @@ export function isSandboxProviderOutage(error: unknown): error is Error {
 /** A computer's workspace is over the size or file count a save allows, so it is not saved. */
 export class WorkspaceTooLargeError extends Error {
   readonly code = "WORKSPACE_TOO_LARGE";
-  constructor(readonly limit: "bytes" | "files") {
+  constructor(
+    readonly limit: "bytes" | "files",
+    readonly selected?: { bytes: number; files: number; groups?: BackupGroup[] },
+  ) {
     super(
       limit === "bytes"
         ? "The computer's files are too large to save"

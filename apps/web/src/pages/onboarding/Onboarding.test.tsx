@@ -20,6 +20,7 @@ vi.mock("../../components/billing/SubscriptionGate", () => ({ useBilling: () => 
 
 vi.mock("../../lib/query/rpc", () => {
   const rpc = {
+    analytics: { starterCreditRecovery: vi.fn(async () => ({ attempt: 2 })) },
     onboarding: { firstBot: vi.fn() },
     billing: {
       selectFunding: vi.fn(async () => ({ ok: true })),
@@ -230,6 +231,10 @@ it("connects a model once when Continue is clicked again while the first connect
   await act(async () => connect.reject(new Error("Key refused")));
   vi.mocked(rpc.onboarding.firstBot).mockReturnValueOnce(deferred<{ botId: string }>().promise);
   await act(async () => button("Try with Rakazo credits").click());
+  expect(vi.mocked(rpc.analytics.starterCreditRecovery).mock.calls).toEqual([
+    [{ step: "shown", surface: "web" }],
+    [{ step: "clicked", attempt: 2 }],
+  ]);
   expect(rpc.onboarding.firstBot).toHaveBeenCalledOnce();
   expect(rpc.billing.selectFunding).not.toHaveBeenCalled();
   expect(rpc.billing.purchaseCredits).not.toHaveBeenCalled();

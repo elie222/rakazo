@@ -47,6 +47,7 @@ export function shouldRecordFinishedToolCall(
 }
 
 export interface ScriptExecution {
+  toolStage?: "unavailable" | "arguments" | "execute";
   id: string;
   /** A saved script supplies its own opening. A live script is already in agent state. */
   start?: Message[];
@@ -90,6 +91,7 @@ export function buildTurnCheckpoint(input: {
   modelId: string;
   systemPrompt: string;
   representedHistoryIds: ReadonlySet<string>;
+  turnMessageIds?: ReadonlySet<string>;
   foundConnectorTools?: ReadonlyMap<string, string>;
 }): TurnCheckpoint {
   const messages = input.sentContext
@@ -163,6 +165,7 @@ export function buildTurnCheckpoint(input: {
     executionMode: sequential ? ("sequential" as const) : ("parallel" as const),
     messages: messages as Message[],
     historyMessageIds: [...input.representedHistoryIds],
+    ...(input.turnMessageIds && { turnMessageIds: [...input.turnMessageIds] }),
     ...(input.foundConnectorTools?.size
       ? { foundConnectorTools: [...input.foundConnectorTools] }
       : {}),

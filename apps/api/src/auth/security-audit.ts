@@ -66,6 +66,16 @@ export const AUDITED_PROCEDURES: Record<string, AuditedProcedure> = {
     fields: ["connectionId"],
   },
   "integrationSetup.save": { type: "credential.changed", kind: "integration_provider" },
+  "cloudAccounts.connect": {
+    type: "credential.changed",
+    kind: "cloud_account",
+    fields: ["provider"],
+  },
+  "cloudAccounts.disconnect": {
+    type: "credential.deleted",
+    kind: "cloud_account",
+    fields: ["provider"],
+  },
   "agentSecrets.put": { type: "credential.changed", kind: "agent_secret" },
   "agentSecrets.remove": { type: "credential.deleted", kind: "agent_secret", fields: ["id"] },
   "botSecrets.put": {

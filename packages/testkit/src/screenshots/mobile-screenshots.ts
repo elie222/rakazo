@@ -419,6 +419,23 @@ async function seedFixture(app: App, prisma: PrismaClient) {
     blocks: [{ kind: "text", text: "The fixture workspace is ready." }],
   });
   await createThreadMessage(prisma, {
+    threadId: botThread.id,
+    role: "bot",
+    botId: researcher.id,
+    blocks: [
+      {
+        kind: "text",
+        text: [
+          "| Step | Owner | Status |",
+          "| --- | --- | ---: |",
+          "| Quotes | Dana | Done |",
+          "| Changelog | Sam | In review |",
+          "| Announcement draft for the launch | Writer | Waiting |",
+        ].join("\n"),
+      },
+    ],
+  });
+  await createThreadMessage(prisma, {
     threadId: groupThread.id,
     role: "user",
     blocks: [{ kind: "text", text: "Coordinate the fixture launch plan." }],

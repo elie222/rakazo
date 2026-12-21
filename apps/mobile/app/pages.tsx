@@ -121,7 +121,7 @@ export default function PagesScreen() {
             : []),
           {
             id: "pin",
-            title: page.pinned ? t`Unpin` : t`Pin`,
+            title: page.pinned ? t`Unpin from chat list` : t`Pin to chat list`,
             image: page.pinned ? "pin.slash" : "pin",
           },
           { id: "delete", title: t`Delete`, image: "trash", attributes: { destructive: true } },

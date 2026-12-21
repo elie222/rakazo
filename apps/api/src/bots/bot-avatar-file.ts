@@ -25,6 +25,58 @@ export function rosterAvatarFile(spaceId: string, botId: string, color: string):
   return botAvatarFileUrl(spaceId, botId, avatarVersion(color)) ?? color;
 }
 
+function avatarBot(
+  prisma: PrismaClient,
+  userId: string,
+  spaceId: string,
+  botId: string,
+  scope: "session" | "listed",
+) {
+  return runAsTenant({ spaceId, userId }, async () => {
+    const spaceOwner = await isSpaceOwner(prisma, { spaceId, userId });
+    return prisma.bot.findFirst({
+      where: {
+        id: botId,
+        spaceId,
+        archivedAt: scope === "listed" ? null : undefined,
+        space: {
+          pausedAt: null,
+          deletingAt: scope === "listed" ? null : undefined,
+          memberships: { some: { userId } },
+        },
+        AND: [visibleBotWhere(userId, spaceOwner)],
+      },
+      select: { id: true, name: true, color: true, avatarSet: true },
+    });
+  });
+}
+
+async function smallAvatar(
+  bot: { id: string; name: string; color: string; avatarSet: string | null },
+  headers: Record<string, string>,
+) {
+  const { avatar } = await notificationIdentity(bot, "dark");
+  if (!avatar) return new Response(null, { status: 404, headers: { "cache-control": "no-store" } });
+  return new Response(Buffer.from(avatar, "base64"), {
+    headers: {
+      ...headers,
+      "content-type": isAvatarImage(bot.color) ? "image/jpeg" : "image/png",
+    },
+  });
+}
+
+/** A saved link must stop working when the bot leaves the caller's list. */
+export async function listedBotAvatar(
+  prisma: PrismaClient,
+  userId: string,
+  spaceId: string,
+  botId: string,
+) {
+  const bot = await avatarBot(prisma, userId, spaceId, botId, "listed");
+  if (!bot) return new Response(null, { status: 404 });
+  return smallAvatar(bot, { "x-content-type-options": "nosniff" });
+}
+
 export function mountBotAvatarFiles(
   app: Hono,
   prisma: PrismaClient,
@@ -38,32 +90,14 @@ export function mountBotAvatarFiles(
         "cache-control": "no-store",
         "www-authenticate": 'Bearer realm="rakazo"',
       });
-    const bot = await runAsTenant({ spaceId, userId }, async () => {
-      const spaceOwner = await isSpaceOwner(prisma, { spaceId, userId });
-      return prisma.bot.findFirst({
-        where: {
-          id: botId,
-          spaceId,
-          space: { pausedAt: null, memberships: { some: { userId } } },
-          AND: [visibleBotWhere(userId, spaceOwner)],
-        },
-        select: { id: true, name: true, color: true, avatarSet: true },
-      });
-    });
+    const bot = await avatarBot(prisma, userId, spaceId, botId, "session");
     const headers = {
       "cache-control": "private, no-cache",
       "cross-origin-resource-policy": "same-origin",
       vary: "Cookie, Authorization",
       "x-content-type-options": "nosniff",
     };
-    if (bot && version === SMALL_BOT_AVATAR) {
-      const { avatar } = await notificationIdentity(bot, "dark");
-      if (!avatar) return c.body(null, 404, { "cache-control": "no-store" });
-      return c.body(new Uint8Array(Buffer.from(avatar, "base64")), 200, {
-        ...headers,
-        "content-type": isAvatarImage(bot.color) ? "image/jpeg" : "image/png",
-      });
-    }
+    if (bot && version === SMALL_BOT_AVATAR) return smallAvatar(bot, headers);
     if (!bot || !isAvatarImage(bot.color) || version !== avatarVersion(bot.color)) {
       return c.body(null, 404, { "cache-control": "no-store" });
     }

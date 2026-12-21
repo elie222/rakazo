@@ -23,9 +23,10 @@ import {
   isLinkLocalAddress,
   isNonPublicAddress,
   MODEL_KEY_REJECTED_ERROR,
+  modelOutputLeavesInputRoom,
   parseModelHeaders,
 } from "@rakazo/contracts";
-import { isAbortError } from "@rakazo/core";
+import { isAbortError, modelNameContainsSecret } from "@rakazo/core";
 import { bestEffort } from "@rakazo/logging";
 import type { Dispatcher } from "undici";
 import { Agent } from "undici";
@@ -539,10 +540,13 @@ function isTaggedNonChatModel(entry: { id?: string; metadata?: { tags?: unknown 
 
 function probeModelIds(
   body: OpenAiCompatibleModelsResponse,
-  opts?: { catalogProbe?: boolean; chatOnly?: boolean },
+  opts: OpenAiCompatibleListOptions & {
+    chatOnly: boolean;
+    containsSecret: (name: string) => boolean;
+  },
   details?: Record<string, ListedModelDetails>,
 ): string[] {
-  const { maxModelIds } = modelsProbeLimits(opts?.catalogProbe);
+  const { maxModelIds } = modelsProbeLimits(opts.catalogProbe);
   const entries = Array.isArray(body?.data)
     ? body.data
     : Array.isArray(body?.models)
@@ -556,14 +560,16 @@ function probeModelIds(
   const ids: string[] = [];
   for (const entry of entries) {
     const id = typeof entry?.id === "string" ? entry.id.trim() : "";
-    if (!id || (opts?.chatOnly && isTaggedNonChatModel(entry))) continue;
+    if (!id || (opts.chatOnly && isTaggedNonChatModel(entry))) continue;
     if (id.length > MAX_MODEL_ID_LENGTH || ids.length >= maxModelIds) {
       throw new ConnectionSetupError("Model server returned too many or overly long model ids");
     }
     ids.push(id);
-    if (details) {
-      const listed = listedModelDetails(entry);
-      if (Object.keys(listed).length > 0) details[id] = listed;
+    if (details || opts.onLabel) {
+      const listed = listedModelDetails(entry, opts.containsSecret);
+      if (listed.displayName) opts.onLabel?.(id, listed.displayName);
+      // An empty entry distinguishes an unnamed model from one omitted by a partial list.
+      if (details) details[id] = { ...details[id], ...listed };
     }
   }
   return ids;
@@ -691,7 +697,10 @@ type OpenAiCompatibleListInput = {
   headers?: Record<string, string>;
   apiProtocol?: ModelApiProtocol;
 };
-type OpenAiCompatibleListOptions = OpenAiCompatibleUrlPolicy & { catalogProbe?: boolean };
+type OpenAiCompatibleListOptions = OpenAiCompatibleUrlPolicy & {
+  catalogProbe?: boolean;
+  onLabel?: (id: string, name: string) => void;
+};
 
 export async function probeOpenAiCompatibleModels(
   input: OpenAiCompatibleListInput,
@@ -703,7 +712,7 @@ export async function probeOpenAiCompatibleModels(
 }
 
 /**
- * What the server's model list says about each model that reports anything. For a connection
+ * What the server's model list says about each returned model. For a connection
  * being saved, whose key was already checked.
  */
 export async function probeOpenAiCompatibleModelDetails(
@@ -714,6 +723,10 @@ export async function probeOpenAiCompatibleModelDetails(
 ): Promise<Record<string, ListedModelDetails>> {
   const details: Record<string, ListedModelDetails> = Object.create(null);
   await listOpenAiCompatibleModels(input, fetchImpl, signal, opts, details);
+  // A later row or page can increase the context window for the same model.
+  for (const model of Object.values(details)) {
+    if (!modelOutputLeavesInputRoom(model.maxTokens, model.contextWindow)) delete model.maxTokens;
+  }
   return details;
 }
 
@@ -748,6 +761,11 @@ async function listOpenAiCompatibleModels(
       ...opts,
       headers: input.headers,
     });
+    const containsSecret = modelNameContainsSecret([
+      input.apiKey ?? "",
+      headers.Authorization ?? "",
+      ...Object.values(input.headers ?? {}),
+    ]);
     const modelsUrl = new URL("models", `${baseUrl.href}/`);
     const ids: string[] = [];
     const cursors = new Set<string>();
@@ -772,7 +790,7 @@ async function listOpenAiCompatibleModels(
       const body = await overTransport(readBoundedJson(response, opts));
       const pageIds = probeModelIds(
         body,
-        { ...opts, chatOnly: baseUrl.hostname === "api.deepinfra.com" },
+        { ...opts, containsSecret, chatOnly: baseUrl.hostname === "api.deepinfra.com" },
         details,
       );
       if (ids.length + pageIds.length > maxModelIds) {

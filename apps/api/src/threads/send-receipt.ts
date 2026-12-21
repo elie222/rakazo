@@ -36,8 +36,8 @@ export async function replayExistingSend(
   clientNonce: string | undefined,
   {
     releaseTakeover,
-    transcript,
-  }: { releaseTakeover?: (runId: string) => Promise<void>; transcript: boolean },
+    preserveTakeover,
+  }: { releaseTakeover?: (runId: string) => Promise<void>; preserveTakeover: boolean },
 ) {
   if (!clientNonce) return null;
   const message = await findSendReceipt(deps.prisma, threadId, clientNonce);
@@ -70,7 +70,7 @@ export async function replayExistingSend(
       ? message.sourceRuns
       : [linkedRun!];
   const pendingSteering =
-    !transcript && releaseTakeover
+    !preserveTakeover && releaseTakeover
       ? await deps.prisma.steeringMessage.findFirst({
           where: { messageId: message.id, claimedAt: null },
           select: { runId: true },
@@ -79,7 +79,7 @@ export async function replayExistingSend(
   if (releaseTakeover && pendingSteering?.runId) await releaseTakeover(pendingSteering.runId);
   await enqueueRunsNeedingContinue(
     deps.jobs,
-    transcript ? runs.filter((run) => run.status !== "waiting_takeover") : runs,
+    preserveTakeover ? runs.filter((run) => run.status !== "waiting_takeover") : runs,
   );
   const latestEvent = await deps.prisma.event.findFirst({
     where: { threadId },

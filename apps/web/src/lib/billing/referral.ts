@@ -27,8 +27,8 @@ export async function loadBillingStatus(client: RpcClient): Promise<BillingStatu
     code = window.localStorage.getItem(STORAGE_KEY);
     // A malformed code stored by an older build is dropped rather than sent.
     if (code && !CODE.test(code)) {
-      window.localStorage.removeItem(STORAGE_KEY);
       code = null;
+      window.localStorage.removeItem(STORAGE_KEY);
     }
   } catch {
     // Storage can be unavailable; billing still loads.
@@ -36,7 +36,9 @@ export async function loadBillingStatus(client: RpcClient): Promise<BillingStatu
   const status = await client.billing.status(code ? { referralCode: code } : undefined);
   if (code) {
     try {
-      window.localStorage.removeItem(STORAGE_KEY);
+      if (window.localStorage.getItem(STORAGE_KEY) === code) {
+        window.localStorage.removeItem(STORAGE_KEY);
+      }
     } catch {}
   }
   return status;

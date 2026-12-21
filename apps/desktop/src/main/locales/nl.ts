@@ -48,6 +48,7 @@ export const NL_MESSAGES: Record<string, string> = {
   "Checking for Updates…": "Zoeken naar updates…",
   "Downloading Update…": "Update downloaden…",
   "Restart to Update…": "Herstart om bij te werken…",
+  "Installing Update…": "Update installeren…",
   "Downloading Rakazo {version}…": "Rakazo {version} downloaden…",
   "Rakazo {version} is ready to install.": "Rakazo {version} is klaar om te installeren.",
   Restart: "Herstart",
@@ -79,6 +80,9 @@ export const NL_MESSAGES: Record<string, string> = {
     "{provider} ontvangt je audio en kan de apps die je Livebediening laat openen bedienen, de inhoud ervan lezen en afbeeldingen van hun vensters zien. Je kunt deze toestemming intrekken in de instellingen voor Livebediening.",
   "Live starts with {app} and can switch apps. {provider} receives your audio, window text and images of app windows. This applies to future Live sessions on this device. You can forget this approval in Live control settings.":
     "Livebediening begint met {app} en kan tussen apps schakelen. {provider} ontvangt je audio, de tekst in de vensters en afbeeldingen van de appvensters. Dit geldt ook voor toekomstige sessies met Livebediening op dit apparaat. Je kunt deze toestemming intrekken in de instellingen voor Livebediening.",
+  "Allow hands-free Live on this device": "Handsfree livebediening toestaan op dit apparaat",
+  "Hands-free Live can switch apps, click and fill empty fields without asking. Nearby voices or misleading screens could trigger actions.":
+    "Met handsfree livebediening kan Rakazo zonder toestemming te vragen van app wisselen, klikken en lege velden invullen. Stemmen in de buurt of misleidende informatie op het scherm kunnen acties activeren.",
   "Allow and start Live": "Toestaan en Livebediening starten",
   "Let your voice provider read and control {app} while you talk?":
     "Mag je spraakdienst tijdens het gesprek de inhoud van {app} lezen en de app bedienen?",

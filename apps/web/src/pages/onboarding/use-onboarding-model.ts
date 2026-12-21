@@ -7,6 +7,7 @@ import {
   modelHeadersInput,
   modelRoutingInput,
   OPENAI_COMPATIBLE_PROVIDER_ID,
+  offeredCreditAmounts,
   openAiCompatibleConnectReady,
   providerDisplayName,
 } from "@rakazo/contracts";
@@ -351,6 +352,7 @@ export function useOnboardingModel({
     saveModel,
     funding,
     needsPlan,
+    creditAmounts: offeredCreditAmounts(billing),
     amount,
     setAmount,
     offerCredits,

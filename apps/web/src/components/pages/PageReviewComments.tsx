@@ -1,10 +1,11 @@
 import { Trans, useLingui } from "@lingui/react/macro";
 import type { PageComment, PageReview, PageSectionAnchor } from "@rakazo/contracts";
-import type { PageCommentSubmission } from "@rakazo/core";
+import type { PageCommentSubmission, PageSelection } from "@rakazo/core";
 import {
   ensureAiDataConsent,
   pageCommentActions,
   pageCommentSubmission,
+  pageCommentTarget,
   pageSectionChoices,
 } from "@rakazo/core";
 import { pageCommentStatusLabel } from "@rakazo/i18n/page-review";
@@ -15,16 +16,16 @@ import {
   DropdownMenuItem,
   DropdownMenuTrigger,
   Input,
+  InputGroupTextarea,
   OptionSelect,
   Popover,
   PopoverContent,
   PopoverTitle,
   PopoverTrigger,
   Spinner,
-  Textarea,
 } from "@rakazo/ui-web";
 import { useInfiniteQuery } from "@tanstack/react-query";
-import { Ellipsis, MessageSquare } from "lucide-react";
+import { ArrowUp, Ellipsis, MessageSquare } from "lucide-react";
 import { useRef, useState } from "react";
 import { promptDataConsent } from "../../lib/calls/voice-consent";
 import { useSave, useSpaceQueries } from "../../lib/query/query";
@@ -42,6 +43,7 @@ export function PageCommentsPopover({
   onOpenChange,
   page,
   error = false,
+  selection,
   sections,
   onRevision,
   onDraft,
@@ -50,6 +52,7 @@ export function PageCommentsPopover({
   onOpenChange: (open: boolean) => void;
   page?: PageReview;
   error?: boolean;
+  selection?: PageSelection;
   sections: PageSectionAnchor[];
   onRevision: (version: number, anchor: PageSectionAnchor) => void;
   onDraft: (id: string) => void;
@@ -75,7 +78,9 @@ export function PageCommentsPopover({
         {open ? (
           page ? (
             <PageReviewComments
+              key={page.version}
               page={page}
+              selection={selection}
               sections={sections}
               onRevision={onRevision}
               onDraft={onDraft}
@@ -97,11 +102,13 @@ export function PageCommentsPopover({
 
 export function PageReviewComments({
   page,
+  selection,
   sections,
   onRevision,
   onDraft,
 }: {
   page: PageReview;
+  selection?: PageSelection;
   sections: PageSectionAnchor[];
   onRevision: (version: number, anchor: PageSectionAnchor) => void;
   onDraft: (id: string) => void;
@@ -110,15 +117,9 @@ export function PageReviewComments({
   const queries = useSpaceQueries();
   const [section, setSection] = useState("");
   const [sectionName, setSectionName] = useState("");
+  const [quote, setQuote] = useState(selection);
   const [body, setBody] = useState("");
   const lastSubmission = useRef<PageCommentSubmission>(undefined);
-  const [composingVersion, setComposingVersion] = useState(page.version);
-  if (composingVersion !== page.version) {
-    setComposingVersion(page.version);
-    setSection("");
-    setSectionName("");
-    setBody("");
-  }
   const comments = useInfiniteQuery(
     queries.pageReviews.comments.infiniteOptions({
       input: (cursor: string | null) => ({ pageId: page.id, ...(cursor ? { cursor } : {}) }),
@@ -156,6 +157,7 @@ export function PageReviewComments({
     stale: [queries.pageReviews.comments.key(), queries.pageReviews.get.key()],
     onSaved: (_, action) => {
       if (action.kind === "add") {
+        setQuote(undefined);
         setBody("");
         lastSubmission.current = undefined;
       }
@@ -164,7 +166,10 @@ export function PageReviewComments({
   const current = page.currentVersion === page.version;
   const choices = pageSectionChoices(sections);
   const selected = choices.find(({ value }) => value === section);
-  const anchor = choices.length ? selected?.anchor : { section: sectionName };
+  const { anchor, prefix, maxLength } = pageCommentTarget(
+    quote,
+    choices.length ? selected?.anchor : { section: sectionName },
+  );
   const canPost = !save.pending && Boolean(anchor?.section.trim() && body.trim());
   const rows = comments.isError ? [] : (comments.data?.pages.flatMap(({ items }) => items) ?? []);
   const locale = i18n.locale || "en";
@@ -178,14 +183,18 @@ export function PageReviewComments({
             event.preventDefault();
             if (!canPost || !anchor) return;
             const submission = pageCommentSubmission(
-              { version: page.version, ...anchor, body },
+              { version: page.version, ...anchor, body: prefix + body.trim() },
               lastSubmission.current,
             );
             lastSubmission.current = submission;
             save.run({ kind: "add", ...submission });
           }}
         >
-          {sections.length ? (
+          {quote ? (
+            <blockquote className="max-h-28 overflow-y-auto border-s-2 ps-3 text-body-sm text-muted-foreground wrap-anywhere">
+              {quote.text}
+            </blockquote>
+          ) : sections.length ? (
             <OptionSelect
               aria-label={t`Section`}
               options={[{ value: "", label: t`Choose a section`, disabled: true }, ...choices]}
@@ -203,17 +212,30 @@ export function PageReviewComments({
               onChange={(event) => setSectionName(event.target.value)}
             />
           )}
-          <Textarea
-            aria-label={t`Comment`}
-            placeholder={t`Write a comment`}
-            maxLength={4000}
-            value={body}
-            readOnly={save.pending}
-            onChange={(event) => setBody(event.target.value)}
-          />
-          <Button type="submit" className="self-end" disabled={!canPost}>
-            <Trans>Post comment</Trans>
-          </Button>
+          <div className="flex items-end gap-2 rounded-[18px] border border-border bg-background p-2 ps-3 transition-colors focus-within:border-input dark:bg-card">
+            <InputGroupTextarea
+              rows={1}
+              dir="auto"
+              className="min-h-0 max-h-32 min-w-0 px-0 py-1 leading-6"
+              aria-label={t`Comment`}
+              placeholder={t`Write a comment`}
+              maxLength={maxLength}
+              autoFocus={Boolean(quote)}
+              value={body}
+              readOnly={save.pending}
+              onChange={(event) => setBody(event.target.value)}
+            />
+            <Button
+              type="submit"
+              size="icon"
+              aria-label={t`Post comment`}
+              title={t`Post comment`}
+              className="shrink-0 rounded-full disabled:bg-primary-disabled disabled:text-foreground/30 disabled:opacity-100"
+              disabled={!canPost}
+            >
+              <ArrowUp className="size-4" strokeWidth={2.2} />
+            </Button>
+          </div>
         </form>
       ) : null}
       {save.error || comments.error ? (

@@ -39,6 +39,16 @@ describe("formatFileSize", () => {
     expect(formatFileSize(1000 * 1024, "en")).toBe("1000 KB");
   });
 
+  it("never rounds a cleanup threshold up", () => {
+    expect(formatFileSize(1.25 * 1024 ** 3, "en", "limit")).toBe("1.25 GB");
+    expect(formatFileSize(1024 ** 3 - 1, "de", "limit")).toBe("1023,99 MB");
+  });
+
+  it("never understates how much space to free", () => {
+    expect(formatFileSize(2 * 1024 ** 3 + 1, "en", "minimum")).toBe("2.01 GB");
+    expect(formatFileSize(1024 ** 3, "en", "minimum")).toBe("1 GB");
+  });
+
   it("returns nothing for an unknown size", () => {
     expect(formatFileSize(Number.NaN)).toBe("");
     expect(formatFileSize(Number.POSITIVE_INFINITY)).toBe("");

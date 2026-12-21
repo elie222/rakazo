@@ -55,7 +55,7 @@ async function harness(
     id: "computer",
     spaceId: "space",
     userId: "user",
-    homeKey: "home",
+    homeKey: "bot",
     kind: provisioned.kind,
     providerRef: seed.providerRef,
     scope: seed.scope ?? "dedicated",
@@ -296,6 +296,7 @@ it("recovers a computer wedged in booting with a stale provider reference", asyn
     state: "booting",
     providerRef: "vm-gone",
   });
+  row.homeRevision = "saved";
   // The wedged claim is long abandoned; a fresh one belongs to a live boot and must refuse.
   row.updatedAt = new Date(Date.now() - 10 * 60_000);
   const stop = vi.spyOn(sandbox, "stop");
@@ -305,6 +306,16 @@ it("recovers a computer wedged in booting with a stale provider reference", asyn
   expect(row.state).toBe("running");
   expect(row.providerRef).toBeTruthy();
   expect(sandbox.boxes.get(row.providerRef!)?.running).toBe(true);
+});
+
+it("refuses an empty restart if the only disk has disappeared", async () => {
+  const { sandbox, row, deps } = await harness({ state: "running", providerRef: "vm-gone" });
+  vi.spyOn(sandbox, "stop").mockRejectedValueOnce(
+    Object.assign(new Error("sandbox removed"), { name: "SandboxNotFoundError" }),
+  );
+  expect((await restart(deps)).status).toBe(409);
+  expect(row.providerRef).toBe("vm-gone");
+  expect(row.state).not.toBe("running");
 });
 
 it("refuses to steal a fresh boot claim that may still be provisioning", async () => {

@@ -36,7 +36,17 @@ test("a retrying computer can be closed and keeps booting without a stale error 
   await page.route("**/rpc/threads/get", async (route) => {
     const response = await route.fetch();
     const body = (await response.json()) as { json?: { computer?: { state?: string } } };
-    if (staleError && body.json?.computer) body.json.computer.state = "error";
+    if (staleError && body.json?.computer) {
+      Object.assign(body.json.computer, {
+        state: "error",
+        backupLimit: {
+          unit: "bytes",
+          selected: 14 * 1024 ** 3,
+          maximum: 12 * 1024 ** 3,
+          groups: [{ kind: "archives", files: 1, bytes: 3 * 1024 ** 3 }],
+        },
+      });
+    }
     await route.fulfill({ response, json: body });
   });
   const held: Route[] = [];
@@ -47,6 +57,13 @@ test("a retrying computer can be closed and keeps booting without a stale error 
   await openBotPanel(page);
   const preview = page.getByTestId("computer-preview");
   await expect(preview).toContainText("Computer failed to boot");
+  const warning = page.getByRole("button", { name: /Backup skipped/ });
+  await expect(warning).toContainText("Move at least 2 GB");
+  await captureScreenshot(page, testInfo, "computer-backup-limit");
+  await warning.click();
+  await expect(page.getByText(/Start with old archives/)).toBeVisible();
+  expect(held).toHaveLength(0);
+  await warning.click();
   await expect(page.getByText("error", { exact: true })).toHaveCount(0);
   await preview.getByRole("button", { name: "Restart computer", exact: true }).click();
   await expect(preview).toContainText("Booting live desktop…");
