@@ -26,6 +26,7 @@ import { describe, expect, it, vi } from "vitest";
 import { InMemoryRealtimeFanout } from "../notifications/realtime.js";
 import { FakeSandboxProvider } from "../providers/computer/fake/fake-sandbox.js";
 import { LocalAgentHomeStore } from "../storage/home.js";
+import { saveLimitDisk } from "./computer-disk.js";
 import {
   acquireComputerExecutionLease,
   acquireDedicatedScreenLeaseFence,
@@ -1654,7 +1655,49 @@ describe("computer provisioning", () => {
   );
 
   const savedAt = new Date("2024-01-01T00:20:00.000Z");
+  const refused = {
+    limit: "bytes",
+    maxBytes: 100,
+    maxFiles: 10,
+    generation: 1,
+    disk: saveLimitDisk("boat", "provider-1"),
+    revision: "revision-1",
+    savedAt: savedAt.getTime(),
+    diskUsedBytes: 200,
+    attemptedAt: savedAt.getTime() + 1,
+    retryAt: savedAt.getTime() + 2,
+  };
   it.each([
+    {
+      saved: "a backup followed by a refused save on the same disk",
+      homeRevision: "revision-1",
+      homeRevisionAt: savedAt,
+      expected: savedAt,
+      refusal: refused,
+      protected: true,
+    },
+    {
+      saved: "a refused save recorded before disk identifiers were available",
+      homeRevision: "revision-1",
+      homeRevisionAt: savedAt,
+      expected: savedAt,
+      refusal: { ...refused, disk: undefined },
+      protected: true,
+    },
+    {
+      saved: "a refusal on a different disk",
+      homeRevision: "revision-1",
+      homeRevisionAt: savedAt,
+      expected: savedAt,
+      refusal: { ...refused, disk: saveLimitDisk("boat", "other") },
+    },
+    {
+      saved: "a successful resave of identical content after a refusal",
+      homeRevision: "revision-1",
+      homeRevisionAt: new Date(savedAt.getTime() + 3),
+      expected: new Date(savedAt.getTime() + 3),
+      refusal: refused,
+    },
     {
       saved: "a timed save",
       homeRevision: "revision-1",
@@ -1690,6 +1733,8 @@ describe("computer provisioning", () => {
         findUniqueOrThrow: vi.fn().mockResolvedValue({
           id: "computer-1",
           homeKey: "bot-1",
+          homeSaveLimit: row.refusal,
+          screenGeneration: 2,
           homeRevision: row.homeRevision,
           homeRevisionAt: row.homeRevisionAt,
           providerRef: "provider-1",
@@ -1717,7 +1762,8 @@ describe("computer provisioning", () => {
           "computer-1",
           context,
         );
-      if (row.homeRevision === "empty") {
+      const resumeOnly = row.homeRevision === "empty" || row.protected;
+      if (resumeOnly) {
         provision.mockRejectedValueOnce(sandboxNotFoundError("disk expired"));
         await expect(start()).rejects.toMatchObject({ name: "ComputerRecoveryRequiredError" });
         expect(provision).toHaveBeenCalledOnce();
@@ -1731,7 +1777,7 @@ describe("computer provisioning", () => {
         | undefined;
       expect(request).toBeDefined();
       expect(request?.savedAt).toEqual(row.expected);
-      expect(request?.resumeOnly).toBe(row.homeRevision === "empty" ? true : undefined);
+      expect(request?.resumeOnly).toBe(resumeOnly);
     } finally {
       await rm(dataDir, { recursive: true, force: true });
     }
@@ -4796,6 +4842,12 @@ describe("computer replacement", () => {
     },
     {
       action: "update",
+      failure: sandboxNotFoundError("missing unsaved disk"),
+      reason: "recovery_required",
+      phase: "export",
+    },
+    {
+      action: "update",
       failure: sandboxNotFoundError("missing sandbox"),
       reason: "sandbox_gone",
       phase: "export",
@@ -4828,7 +4880,7 @@ describe("computer replacement", () => {
         state: "running",
         controlLeaseId: null,
         updatedAt: new Date("2024-01-01T00:00:00.000Z"),
-        homeRevision: null,
+        homeRevision: reason === "recovery_required" ? "empty" : "saved",
         homeRevisionAt: new Date("2024-01-01T00:00:00.000Z"),
       };
       const findUniqueOrThrow = vi
@@ -4860,7 +4912,7 @@ describe("computer replacement", () => {
       const sink = createTestSink();
       installLogger(createLogger({ service: "test", sinks: [sink] }));
       try {
-        const ref = await replaceComputer(
+        const replacement = replaceComputer(
           {
             prisma,
             sandbox,
@@ -4873,6 +4925,17 @@ describe("computer replacement", () => {
           action,
           context,
         );
+        if (reason === "recovery_required") {
+          await expect(replacement).rejects.toMatchObject({
+            name: "ComputerRecoveryRequiredError",
+          });
+          expect(destroy).not.toHaveBeenCalled();
+          expect(updateMany).not.toHaveBeenCalledWith(
+            expect.objectContaining({ data: expect.objectContaining({ providerRef: null }) }),
+          );
+          return;
+        }
+        const ref = await replacement;
         expect(destroy).toHaveBeenCalledOnce();
         if (phase === "export") {
           expect(exportWorkspace).toHaveBeenCalledOnce();
@@ -4900,7 +4963,7 @@ describe("computer replacement", () => {
     },
   );
 
-  it.each(["hold check", "checkpoint"])(
+  it.each(["hold check", "checkpoint", "superseded export"])(
     "aborts update when the %s fails before teardown",
     async (stage) => {
       const dataDir = await mkdtemp(path.join(tmpdir(), "rakazo-update-checkpoint-"));
@@ -4908,9 +4971,10 @@ describe("computer replacement", () => {
       const home = new LocalAgentHomeStore(homeRoot);
       const sandbox = new FakeSandboxProvider();
       const first = await sandbox.provision({ botId: "bot-1", homePath: dataDir }, context);
-      vi.spyOn(sandbox, "exportWorkspace").mockImplementation(() => {
-        throw new Error("ECONNRESET");
-      });
+      if (stage === "checkpoint")
+        vi.spyOn(sandbox, "exportWorkspace").mockImplementation(() => {
+          throw new Error("ECONNRESET");
+        });
 
       const computerRecord = {
         id: "computer-1",
@@ -4939,7 +5003,12 @@ describe("computer replacement", () => {
           findUniqueOrThrow: vi.fn().mockResolvedValue(computerRecord),
           findFirst: vi
             .fn()
-            .mockResolvedValue({ state: "running", restorePending: false, screenGeneration: 0 }),
+            .mockResolvedValueOnce({
+              state: "suspending",
+              restorePending: false,
+              screenGeneration: 0,
+            })
+            .mockResolvedValue({ state: "suspending", restorePending: false, screenGeneration: 1 }),
           updateMany,
           update: vi.fn(),
         },
@@ -4967,14 +5036,14 @@ describe("computer replacement", () => {
             "update",
             context,
           ),
-        ).rejects.toThrow("ECONNRESET");
+        ).rejects.toThrow(stage === "superseded export" ? ComputerBusyError : "ECONNRESET");
         if (stage === "hold check") expect(updateMany).toHaveBeenCalledTimes(3);
         expect(destroy).not.toHaveBeenCalled();
         expect(updateMany).toHaveBeenLastCalledWith({
           where: {
             id: "computer-1",
             state: "suspending",
-            ...(stage === "checkpoint" ? { maintenanceId: null } : {}),
+            ...(stage !== "hold check" ? { maintenanceId: null } : {}),
             updatedAt: expect.any(Date),
           },
           data: { state: "running" },

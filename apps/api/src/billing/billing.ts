@@ -84,6 +84,8 @@ import {
 import type { UnderLease } from "./checkout-lease.js";
 import { withCheckoutLease } from "./checkout-lease.js";
 import { createComputerSizes, readComputerUsage } from "./computer-usage.js";
+import { assertCreditAmountOffered, creditAmountsFor } from "./credit-amounts.js";
+import { reportCreditsConnected } from "./credits-connected.js";
 import { changeMonthlyCreditAmount } from "./monthly-credits.js";
 import { createPartnerSales } from "./partner-sales.js";
 import { schedulePlanStartEmails } from "./plan-start-emails.js";
@@ -245,7 +247,7 @@ export function createBillingService(deps: {
         if (first.count > 0)
           await bestEffort(
             "credits connect analytics",
-            reportCreditsConnected(account.organizationId),
+            reportCreditsConnected(prisma, deps.analytics, account.organizationId),
           );
       }
     }
@@ -377,31 +379,6 @@ export function createBillingService(deps: {
         { id, at: live.trialEndsAt ?? new Date() },
       );
     analytics.setPersonProperties(owner, { billingCustomerId: previous.customerId });
-  }
-
-  /**
-   * The outcome of choosing credits with none on the account: the purchase that funds it.
-   * Only an owner whose latest try at connecting a first model was that choice is counted,
-   * once. It lands from the payment provider, so no app is named.
-   */
-  async function reportCreditsConnected(organizationId: string) {
-    const { analytics } = deps;
-    if (!analytics) return;
-    const waiting = await prisma.user.findFirst({
-      where: {
-        pendingCreditsConnect: { not: null },
-        members: { some: { organizationId, role: { contains: "owner" } } },
-      },
-      select: { id: true, pendingCreditsConnect: true },
-    });
-    const attempt = waiting?.pendingCreditsConnect;
-    if (!waiting || !attempt) return;
-    const taken = await prisma.user.updateMany({
-      where: { id: waiting.id, pendingCreditsConnect: attempt },
-      data: { pendingCreditsConnect: null },
-    });
-    if (taken.count === 1)
-      analytics.capture(waiting.id, { name: "model_connected", method: "credits", attempt });
   }
 
   function ownerUserId(organizationId: string) {
@@ -629,6 +606,7 @@ export function createBillingService(deps: {
       if (!modelCredits || !provider.createCreditCheckout) throw new ORPCError("NOT_FOUND");
       if (deps.managedModelsAvailable === false) throw new ORPCError("PRECONDITION_FAILED");
       const { organizationId } = await managedOrganization(actor);
+      await assertCreditAmountOffered(prisma, organizationId, input.amountCents);
       const account = await billingAccountFor(actor, organizationId);
       await creditAccount(prisma, organizationId);
       try {
@@ -716,7 +694,7 @@ export function createBillingService(deps: {
         const sized = supportsComputerSizing();
         const media = deps.mediaGeneration;
         const fits = media && mediaWithinAllowance(media);
-        const [credits, account, computerAllowance, mediaLeft, days, hadTrial, usage] =
+        const [credits, account, computerAllowance, mediaLeft, days, hadTrial, usage, amounts] =
           await Promise.all([
             unexpiredCreditAccount(prisma, organizationId),
             billingAccountForOrganization(prisma, organizationId),
@@ -731,6 +709,7 @@ export function createBillingService(deps: {
             trialDays(organizationId),
             organizationOwnerHadTrial(prisma, organizationId, "byok"),
             monthlyCreditUsage(prisma, organizationId),
+            creditAmountsFor(prisma, organizationId),
           ]);
         const now = new Date();
         const subscriptionStatus = account?.status ?? null;
@@ -783,6 +762,7 @@ export function createBillingService(deps: {
           ...(canChange &&
             provider.setMonthlyCredits && { canChangeMonthlyCredits: true as const }),
           creditPurchasesEnabled: deps.managedModelsAvailable ?? true,
+          creditAmounts: amounts,
           byokPriceCents:
             BYOK_TIERS.standard.monthlyPriceCents &&
             (free

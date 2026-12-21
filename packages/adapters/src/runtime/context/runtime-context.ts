@@ -969,7 +969,7 @@ export function createRuntimeContextPolicy(
     },
     turnCache(): TurnCache | undefined {
       if (!lastRequest || !sent?.messages.length) return;
-      return makeTurnCache(request.model, lastRequest, sent, hash, shortenedResults.values());
+      return makeTurnCache(request, lastRequest, sent, hash, shortenedResults.values());
     },
     remainingInputTokens(model: Model<Api>, outputTokens?: number) {
       return decision

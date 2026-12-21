@@ -162,7 +162,21 @@ export class BoatLifecycle {
     startType?: SandboxTypeEnum,
     ttlSeconds?: number,
   ): Promise<{ started: boolean; size?: ComputerSize }> {
-    const logWait = sandboxWaitLog(id, "start");
+    const timings = { statusReads: 0, statusReadMs: 0, resumeMs: 0, pollDelayMs: 0 };
+    const logWait = sandboxWaitLog(id, "start", { timings });
+    const read = async () => {
+      const reading = Date.now();
+      const { sandbox } = await this.client.get({ sandboxId: id }, { signal });
+      timings.statusReads++;
+      timings.statusReadMs += Date.now() - reading;
+      return sandbox;
+    };
+    let resumed: BoatMachine | undefined;
+    const resume = async () => {
+      const resuming = Date.now();
+      resumed = await this.resumeAt(id, signal, reconnect, startType, ttlSeconds);
+      timings.resumeMs += Date.now() - resuming;
+    };
     const gone = (sandbox: BoatMachine, reason: string) => {
       if (reason === "checkpoint_newer")
         getLogger().info("sandbox.restore_source", {
@@ -189,7 +203,8 @@ export class BoatLifecycle {
       if (signal?.aborted) {
         throw signal.reason ?? new Error("Boat preparation aborted");
       }
-      const { sandbox } = await this.client.get({ sandboxId: id }, { signal });
+      const sandbox = resumed ?? (await read());
+      resumed = undefined;
       // Commands do not cancel a pending stop. Only reconnect must wait before reusing the guest.
       if (RUNNABLE_STATES.has(sandbox.state) && !(reconnect && boatStopInProgress(sandbox))) {
         if (started)
@@ -244,12 +259,14 @@ export class BoatLifecycle {
       }
       if (Date.now() < deadline) logWait(sandbox);
       if (sandbox.state === "archived" && !started) {
-        await this.resumeAt(id, signal, reconnect, startType, ttlSeconds);
+        await resume();
         started = true;
       } else if (sandbox.state === "error" && !recovering) {
-        logRecovery("wait", await this.recover(id, signal, reconnect, startType, ttlSeconds));
+        logRecovery("wait", await this.recover(id, signal, resume));
         recovering = started = true;
       }
+      // A completed resume can include the live machine. Reuse the normal readiness path.
+      if (resumed) continue;
       if (Date.now() >= deadline) {
         if (sandbox.state !== "error") {
           const error = new SandboxUnavailableError({
@@ -282,7 +299,9 @@ export class BoatLifecycle {
       }
       // A recovering machine usually answers within 1-2 minutes; back off further while it reboots.
       pause = nextPoll(pause, sandbox.state === "error" ? BOAT_RECOVER_POLL_MAX_MS : undefined);
+      const waiting = Date.now();
       await pollDelay(pause, signal);
+      timings.pollDelayMs += Date.now() - waiting;
     }
   }
 
@@ -359,10 +378,10 @@ export class BoatLifecycle {
     reconnect: { type?: SandboxTypeEnum } | undefined,
     startType: SandboxTypeEnum | undefined,
     ttlSeconds?: number,
-  ): Promise<void> {
+  ): Promise<BoatMachine | undefined> {
     if (reconnect) return this.resume(id, signal, reconnect.type, ttlSeconds);
     try {
-      await this.resume(id, signal, startType, ttlSeconds);
+      return await this.resume(id, signal, startType, ttlSeconds);
     } catch (error) {
       if (!startType || !(error instanceof SandboxSizeUnavailableError)) throw error;
       getLogger().warn("sandbox.size_unavailable", {
@@ -370,7 +389,7 @@ export class BoatLifecycle {
         size: boatComputerSize(startType),
         reason: error.reason,
       });
-      await this.resume(id, signal, undefined, ttlSeconds);
+      return this.resume(id, signal, undefined, ttlSeconds);
     }
   }
 
@@ -379,15 +398,24 @@ export class BoatLifecycle {
     signal?: AbortSignal,
     type?: SandboxTypeEnum,
     ttlSeconds = BOAT_TTL_SECONDS,
-  ): Promise<void> {
+  ): Promise<BoatMachine | undefined> {
     try {
-      await this.client.resume(
+      const result = await this.client.resume(
         {
           sandboxId: id,
           resumeRequest: { noEnv: true, ttlSeconds, ...(type ? { type } : {}) },
         },
         { signal },
       );
+      const machine = result.sandbox;
+      if (
+        result.ok &&
+        machine?.id === id &&
+        RUNNABLE_STATES.has(machine.state) &&
+        !boatStopInProgress(machine) &&
+        !machine.dataExpiredAt
+      )
+        return machine;
     } catch (error) {
       // Another job's resume is already bringing it up; the caller waits for that one.
       if (!boatResumeInProgress(error)) throw boatSizeError(error);
@@ -401,16 +429,14 @@ export class BoatLifecycle {
   private async recover(
     id: string,
     signal: AbortSignal | undefined,
-    reconnect: { type?: SandboxTypeEnum } | undefined,
-    startType: SandboxTypeEnum | undefined,
-    ttlSeconds?: number,
+    resume: () => Promise<void>,
   ): Promise<string | undefined> {
     try {
       await this.client.recover({ sandboxId: id }, { signal });
     } catch (error) {
       if (!(error instanceof BoatApiError) || error.response.status !== 409) throw error;
       if (error.code === "no_machine") {
-        await this.resumeAt(id, signal, reconnect, startType, ttlSeconds);
+        await resume();
         return error.code;
       }
       // Already answering again, or an earlier recover is still running. A machine Boat cannot
@@ -461,7 +487,7 @@ export class BoatLifecycle {
     onWait?: (sandbox: BoatMachine) => Promise<void>,
   ): Promise<BoatMachine> {
     const id = initial.id;
-    const logWait = sandboxWaitLog(id, "stop", initial);
+    const logWait = sandboxWaitLog(id, "stop", { initial });
     const deadline = Date.now() + BOAT_READY_TIMEOUT_MS;
     for (let pause = 1_000; ; pause = nextPoll(pause)) {
       if (context.signal.aborted) throw context.signal.reason ?? new Error("Boat wait aborted");
@@ -503,7 +529,11 @@ export function logRecovery(
 }
 
 /** State changes only, never each poll. Keep provider responses and stop errors out of logs. */
-function sandboxWaitLog(id: string, operation: "start" | "stop", initial?: BoatMachine) {
+function sandboxWaitLog(
+  id: string,
+  operation: "start" | "stop",
+  { initial, timings }: { initial?: BoatMachine; timings?: Record<string, number> },
+) {
   const startedAt = Date.now();
   let previous: string | undefined;
   return (
@@ -546,6 +576,7 @@ function sandboxWaitLog(id: string, operation: "start" | "stop", initial?: BoatM
       }),
       outcome,
       durationMs: Date.now() - startedAt,
+      ...timings,
       ...state,
     };
     if (error) {

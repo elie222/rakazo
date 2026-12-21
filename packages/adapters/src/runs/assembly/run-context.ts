@@ -100,6 +100,9 @@ export interface RunLeaseState {
 }
 
 export interface RunComputerUseState {
+  leaseWaitMs?: number;
+  firstUseMs?: number;
+  afterProvisionMs?: number;
   reason: "none" | "tool" | "takeover" | "script";
   tool: string | undefined;
   /** Set once the computer started, so cleanup releases its screen. */

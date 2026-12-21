@@ -585,6 +585,10 @@ msgstr "Сохранено на этом устройстве: {duration}"
 msgid "{email} on {server}"
 msgstr "{email} на {server}"
 
+#: packages/i18n/src/computer-preview.ts
+msgid "{excess, plural, one {Backup skipped. Move at least # file out of the workspace.} other {Backup skipped. Move at least # files out of the workspace.}}"
+msgstr "{excess, plural, one {Резервная копия не создана. Перенесите из рабочего пространства не менее # файла.} few {Резервная копия не создана. Перенесите из рабочего пространства не менее # файлов.} many {Резервная копия не создана. Перенесите из рабочего пространства не менее # файлов.} other {Резервная копия не создана. Перенесите из рабочего пространства не менее # файла.}}"
+
 #: apps/mobile/components/thread/message-bubble.tsx
 msgid "{from} messaged {to}"
 msgstr "{from} отправил сообщение {to}"
@@ -983,14 +987,6 @@ msgstr "{schedule}, приостановлена, пока вы её не вкл
 #: apps/web/src/pages/settings/BillingSettingsPanel.tsx
 msgid "{seats, plural, one {# seat} other {# seats}}"
 msgstr "{seats, plural, one {# место} few {# места} many {# мест} other {# места}}"
-
-#: packages/i18n/src/computer-preview.ts
-msgid "{selected} files selected"
-msgstr "Выбрано файлов: {selected}"
-
-#: packages/i18n/src/computer-preview.ts
-msgid "{selected} selected"
-msgstr "Выбрано: {selected}"
 
 #: apps/mobile/app/(settings)/team-conversation.tsx
 msgid "{sender} rollup hours"
@@ -1626,11 +1622,6 @@ msgstr "Добавить ключ аутентификатора"
 #: apps/web/src/pages/integrations/McpServersOverlay.tsx
 msgid "Add an HTTPS server URL."
 msgstr "Добавьте URL-адрес HTTPS-сервера."
-
-#: apps/mobile/components/thread/quote-sheet.tsx
-#: apps/web/src/pages/shell/composer/composer-quotes.tsx
-msgid "Add an optional comment…"
-msgstr "Добавьте комментарий (необязательно)…"
 
 #: apps/mobile/components/cards/AppConnectCard.tsx
 #: apps/mobile/components/composer/bot-chip-picker.tsx
@@ -2640,6 +2631,10 @@ msgstr "Попросите этого бота в чате настроить з
 msgid "Ask your bot about anything on your screen."
 msgstr "Спросите бота о чём угодно на вашем экране."
 
+#: packages/i18n/src/computer-preview.ts
+msgid "Ask your bot to find files to move. Save a copy elsewhere first."
+msgstr "Попросите бота найти файлы для переноса. Сначала сохраните копию в другом месте."
+
 #: apps/mobile/app/sign-in.tsx
 #: apps/web/src/pages/auth/PasswordResetUnavailable.tsx
 msgid "Ask your server administrator for help, or configure an email provider on the server to enable password resets."
@@ -2907,20 +2902,16 @@ msgid "Back to sign in"
 msgstr "Вернуться ко входу"
 
 #: packages/i18n/src/computer-preview.ts
-msgid "Backup skipped. Check for large files in the workspace."
-msgstr "Резервная копия пропущена. Проверьте, нет ли в рабочем пространстве больших файлов."
+msgid "Backup skipped. Check for large files."
+msgstr "Резервная копия не создана. Проверьте, нет ли больших файлов."
 
 #: packages/i18n/src/computer-preview.ts
-msgid "Backup skipped. Reduce the number of files in the workspace."
-msgstr "Резервная копия пропущена. Уменьшите количество файлов в рабочем пространстве."
+msgid "Backup skipped. Move at least {size} out of the workspace."
+msgstr "Резервная копия не создана. Перенесите из рабочего пространства не менее {size}."
 
 #: packages/i18n/src/computer-preview.ts
-msgid "Backup skipped. Reduce the workspace to {maximum} files or fewer."
-msgstr "Резервная копия пропущена. Уменьшите рабочее пространство до {maximum} файлов или меньше."
-
-#: packages/i18n/src/computer-preview.ts
-msgid "Backup skipped. Reduce the workspace to {maximum} or less."
-msgstr "Резервная копия пропущена. Уменьшите рабочее пространство до {maximum} или меньше."
+msgid "Backup skipped. Too many files."
+msgstr "Резервная копия не создана. Слишком много файлов."
 
 #: apps/mobile/app/(settings)/organization/models.tsx
 #: apps/web/src/components/models/ProviderSettingsForm.tsx
@@ -9506,6 +9497,10 @@ msgstr "Как часто"
 msgid "How other bots see it"
 msgstr "Как его видят другие боты"
 
+#: apps/mobile/app/computer.tsx
+msgid "How to fix"
+msgstr "Как исправить"
+
 #: packages/i18n/src/account/server-admin.ts
 msgid "How to get access"
 msgstr "Как получить доступ"
@@ -10200,10 +10195,6 @@ msgstr "Последняя проверка {checkedAt}: есть изменен
 #: apps/web/src/pages/routines/routine-editor/trigger-cards.tsx
 msgid "Last check {checkedAt}: no changes"
 msgstr "Последняя проверка {checkedAt}: без изменений"
-
-#: packages/i18n/src/computer-preview.ts
-msgid "Last saved {date}"
-msgstr "Последнее сохранение: {date}"
 
 #: packages/i18n/src/chat/working-label.ts
 msgid "Last step · Command"
@@ -16792,6 +16783,10 @@ msgstr "Начать работу с Rakazo"
 #: apps/web/src/pages/shell/composer/composer-parts.tsx
 msgid "Start voice chat"
 msgstr "Начать голосовой чат"
+
+#: packages/i18n/src/computer-preview.ts
+msgid "Start with old archives. Back them up elsewhere before removing them."
+msgstr "Начните со старых архивов. Перед удалением сохраните их резервные копии в другом месте."
 
 #: apps/mobile/app/(settings)/billing.tsx
 #: apps/web/src/components/billing/ModelCredits.tsx

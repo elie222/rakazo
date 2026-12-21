@@ -6,6 +6,7 @@ import { recordComputerRunEnd } from "@rakazo/db";
 import { getLogger } from "@rakazo/logging";
 import { wakeRun } from "../../runs/wakeups/wake-run.js";
 import { isAbandonedLifecycleClaim } from "../computer-execution-lease.js";
+import { loadComputer } from "../computer-idle-policy.js";
 import { needsOriginalDisk } from "../computer-recovery.js";
 import { isSandboxGoneError } from "../sandbox/sandbox-errors.js";
 import { toComputerRef } from "./computer-support.js";
@@ -77,21 +78,33 @@ export async function revokeScreenControl(
     if (!isSandboxGoneError(error)) throw error;
     if (opts?.clearGoneRef === false) return;
     getLogger().warn(`computer ${computer.id} sandbox ${computer.providerRef} is gone`, { error });
-    // Fence by lease + skip booting/suspending so a stale gone-cleanup cannot clobber an
-    // in-flight replace/boot that still names this providerRef.
-    const cleared = await deps.prisma.computer.updateMany({
-      where: {
-        id: computer.id,
-        providerRef: computer.providerRef,
-        state: { notIn: ["booting", "suspending"] },
-        ...(leaseId != null ? { controlLeaseId: leaseId } : {}),
-      },
-      data: stoppedComputer({
-        machine: needsOriginalDisk(computer) ? "kept" : "gone",
-        control: "keep",
-      }),
+    const stopped = await deps.prisma.$transaction(async (tx) => {
+      // Refusals preserve updatedAt, so lock before reading the recovery decision.
+      await tx.$queryRaw`SELECT id FROM computers WHERE id = ${computer.id} FOR UPDATE`;
+      const current = await loadComputer(tx, computer.id);
+      if (
+        !current ||
+        current.providerRef !== computer.providerRef ||
+        current.kind !== computer.kind
+      )
+        return;
+      // Fence by lease + skip booting/suspending so a stale gone-cleanup cannot clobber an
+      // in-flight replace/boot that still names this providerRef.
+      const cleared = await tx.computer.updateMany({
+        where: {
+          id: computer.id,
+          providerRef: computer.providerRef,
+          state: { notIn: ["booting", "suspending"] },
+          ...(leaseId != null ? { controlLeaseId: leaseId } : {}),
+        },
+        data: stoppedComputer({
+          machine: needsOriginalDisk(current) ? "kept" : "gone",
+          control: "keep",
+        }),
+      });
+      return cleared.count === 1 ? current : undefined;
     });
-    if (cleared.count === 1) await recordComputerRunEnd(deps.prisma, computer, "gone");
+    if (stopped) await recordComputerRunEnd(deps.prisma, stopped, "gone");
   }
 }
 

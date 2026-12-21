@@ -585,6 +585,10 @@ msgstr "이 기기에 {duration} 저장됨"
 msgid "{email} on {server}"
 msgstr "{server}의 {email}"
 
+#: packages/i18n/src/computer-preview.ts
+msgid "{excess, plural, one {Backup skipped. Move at least # file out of the workspace.} other {Backup skipped. Move at least # files out of the workspace.}}"
+msgstr "{excess, plural, other {백업을 건너뛰었습니다. 워크스페이스에서 파일을 #개 이상 옮겨 주세요.}}"
+
 #: apps/mobile/components/thread/message-bubble.tsx
 msgid "{from} messaged {to}"
 msgstr "{from}님이 {to}님에게 메시지를 보냄"
@@ -983,14 +987,6 @@ msgstr "{schedule}, 직접 켤 때까지 일시 중지됨"
 #: apps/web/src/pages/settings/BillingSettingsPanel.tsx
 msgid "{seats, plural, one {# seat} other {# seats}}"
 msgstr "{seats, plural, other {좌석 #개}}"
-
-#: packages/i18n/src/computer-preview.ts
-msgid "{selected} files selected"
-msgstr "파일 {selected}개 선택됨"
-
-#: packages/i18n/src/computer-preview.ts
-msgid "{selected} selected"
-msgstr "{selected}개 선택됨"
 
 #: apps/mobile/app/(settings)/team-conversation.tsx
 msgid "{sender} rollup hours"
@@ -1626,11 +1622,6 @@ msgstr "인증 앱 키 추가"
 #: apps/web/src/pages/integrations/McpServersOverlay.tsx
 msgid "Add an HTTPS server URL."
 msgstr "HTTPS 서버 URL을 입력하세요."
-
-#: apps/mobile/components/thread/quote-sheet.tsx
-#: apps/web/src/pages/shell/composer/composer-quotes.tsx
-msgid "Add an optional comment…"
-msgstr "댓글을 추가할 수 있습니다(선택)…"
 
 #: apps/mobile/components/cards/AppConnectCard.tsx
 #: apps/mobile/components/composer/bot-chip-picker.tsx
@@ -2640,6 +2631,10 @@ msgstr "채팅에서 이 봇에게 자동 실행 설정을 요청하세요."
 msgid "Ask your bot about anything on your screen."
 msgstr "화면에 보이는 무엇이든 봇에게 물어보세요."
 
+#: packages/i18n/src/computer-preview.ts
+msgid "Ask your bot to find files to move. Save a copy elsewhere first."
+msgstr "봇에게 옮길 파일을 찾아 달라고 요청해 보세요. 먼저 다른 곳에 사본을 저장해 두세요."
+
 #: apps/mobile/app/sign-in.tsx
 #: apps/web/src/pages/auth/PasswordResetUnavailable.tsx
 msgid "Ask your server administrator for help, or configure an email provider on the server to enable password resets."
@@ -2907,20 +2902,16 @@ msgid "Back to sign in"
 msgstr "로그인으로 돌아가기"
 
 #: packages/i18n/src/computer-preview.ts
-msgid "Backup skipped. Check for large files in the workspace."
-msgstr "백업을 건너뛰었습니다. 작업 공간에 큰 파일이 있는지 확인하세요."
+msgid "Backup skipped. Check for large files."
+msgstr "백업을 건너뛰었습니다. 용량이 큰 파일을 확인해 주세요."
 
 #: packages/i18n/src/computer-preview.ts
-msgid "Backup skipped. Reduce the number of files in the workspace."
-msgstr "백업을 건너뛰었습니다. 작업 공간의 파일 수를 줄이세요."
+msgid "Backup skipped. Move at least {size} out of the workspace."
+msgstr "백업을 건너뛰었습니다. 워크스페이스에서 {size} 이상을 옮겨 주세요."
 
 #: packages/i18n/src/computer-preview.ts
-msgid "Backup skipped. Reduce the workspace to {maximum} files or fewer."
-msgstr "백업을 건너뛰었습니다. 작업 공간을 파일 {maximum}개 이하로 줄이세요."
-
-#: packages/i18n/src/computer-preview.ts
-msgid "Backup skipped. Reduce the workspace to {maximum} or less."
-msgstr "백업을 건너뛰었습니다. 작업 공간을 {maximum} 이하로 줄이세요."
+msgid "Backup skipped. Too many files."
+msgstr "백업을 건너뛰었습니다. 파일이 너무 많습니다."
 
 #: apps/mobile/app/(settings)/organization/models.tsx
 #: apps/web/src/components/models/ProviderSettingsForm.tsx
@@ -9506,6 +9497,10 @@ msgstr "실행 주기"
 msgid "How other bots see it"
 msgstr "다른 봇이 이 봇을 보는 방식"
 
+#: apps/mobile/app/computer.tsx
+msgid "How to fix"
+msgstr "해결 방법"
+
 #: packages/i18n/src/account/server-admin.ts
 msgid "How to get access"
 msgstr "접근 권한을 얻는 방법"
@@ -10200,10 +10195,6 @@ msgstr "마지막 확인 {checkedAt}: 변경됨"
 #: apps/web/src/pages/routines/routine-editor/trigger-cards.tsx
 msgid "Last check {checkedAt}: no changes"
 msgstr "마지막 확인 {checkedAt}: 변경 없음"
-
-#: packages/i18n/src/computer-preview.ts
-msgid "Last saved {date}"
-msgstr "마지막 저장 {date}"
 
 #: packages/i18n/src/chat/working-label.ts
 msgid "Last step · Command"
@@ -16792,6 +16783,10 @@ msgstr "Rakazo 시작하기"
 #: apps/web/src/pages/shell/composer/composer-parts.tsx
 msgid "Start voice chat"
 msgstr "음성 채팅 시작"
+
+#: packages/i18n/src/computer-preview.ts
+msgid "Start with old archives. Back them up elsewhere before removing them."
+msgstr "오래된 아카이브부터 시작하세요. 삭제하기 전에 다른 곳에 백업해 두세요."
 
 #: apps/mobile/app/(settings)/billing.tsx
 #: apps/web/src/components/billing/ModelCredits.tsx

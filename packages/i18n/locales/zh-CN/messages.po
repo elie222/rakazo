@@ -585,6 +585,10 @@ msgstr "已在此设备上保存 {duration}"
 msgid "{email} on {server}"
 msgstr "{server} 上的 {email}"
 
+#: packages/i18n/src/computer-preview.ts
+msgid "{excess, plural, one {Backup skipped. Move at least # file out of the workspace.} other {Backup skipped. Move at least # files out of the workspace.}}"
+msgstr "{excess, plural, other {已跳过备份。请至少将 # 个文件移出工作区。}}"
+
 #: apps/mobile/components/thread/message-bubble.tsx
 msgid "{from} messaged {to}"
 msgstr "{from} 已向 {to} 发消息"
@@ -983,14 +987,6 @@ msgstr "{schedule}，开启前保持暂停"
 #: apps/web/src/pages/settings/BillingSettingsPanel.tsx
 msgid "{seats, plural, one {# seat} other {# seats}}"
 msgstr "{seats, plural, one {# 个席位} other {# 个席位}}"
-
-#: packages/i18n/src/computer-preview.ts
-msgid "{selected} files selected"
-msgstr "已选择 {selected} 个文件"
-
-#: packages/i18n/src/computer-preview.ts
-msgid "{selected} selected"
-msgstr "已选择 {selected} 项"
 
 #: apps/mobile/app/(settings)/team-conversation.tsx
 msgid "{sender} rollup hours"
@@ -1626,11 +1622,6 @@ msgstr "添加验证器密钥"
 #: apps/web/src/pages/integrations/McpServersOverlay.tsx
 msgid "Add an HTTPS server URL."
 msgstr "请填写 HTTPS 服务器 URL。"
-
-#: apps/mobile/components/thread/quote-sheet.tsx
-#: apps/web/src/pages/shell/composer/composer-quotes.tsx
-msgid "Add an optional comment…"
-msgstr "添加评论(可选)…"
 
 #: apps/mobile/components/cards/AppConnectCard.tsx
 #: apps/mobile/components/composer/bot-chip-picker.tsx
@@ -2640,6 +2631,10 @@ msgstr "在聊天中让此 Bot 设置一个例行任务。"
 msgid "Ask your bot about anything on your screen."
 msgstr "可以向你的机器人询问屏幕上的任何内容。"
 
+#: packages/i18n/src/computer-preview.ts
+msgid "Ask your bot to find files to move. Save a copy elsewhere first."
+msgstr "让你的 Bot 找出要移动的文件。请先在其他位置保存一份副本。"
+
 #: apps/mobile/app/sign-in.tsx
 #: apps/web/src/pages/auth/PasswordResetUnavailable.tsx
 msgid "Ask your server administrator for help, or configure an email provider on the server to enable password resets."
@@ -2907,20 +2902,16 @@ msgid "Back to sign in"
 msgstr "返回登录"
 
 #: packages/i18n/src/computer-preview.ts
-msgid "Backup skipped. Check for large files in the workspace."
-msgstr "已跳过备份。请检查工作区中是否有大文件。"
+msgid "Backup skipped. Check for large files."
+msgstr "已跳过备份。请检查是否有大文件。"
 
 #: packages/i18n/src/computer-preview.ts
-msgid "Backup skipped. Reduce the number of files in the workspace."
-msgstr "已跳过备份。请减少工作区中的文件数量。"
+msgid "Backup skipped. Move at least {size} out of the workspace."
+msgstr "已跳过备份。请至少将 {size} 的内容移出工作区。"
 
 #: packages/i18n/src/computer-preview.ts
-msgid "Backup skipped. Reduce the workspace to {maximum} files or fewer."
-msgstr "已跳过备份。请将工作区减少到 {maximum} 个文件或更少。"
-
-#: packages/i18n/src/computer-preview.ts
-msgid "Backup skipped. Reduce the workspace to {maximum} or less."
-msgstr "已跳过备份。请将工作区减小到 {maximum} 或更小。"
+msgid "Backup skipped. Too many files."
+msgstr "已跳过备份。文件过多。"
 
 #: apps/mobile/app/(settings)/organization/models.tsx
 #: apps/web/src/components/models/ProviderSettingsForm.tsx
@@ -9506,6 +9497,10 @@ msgstr "频率"
 msgid "How other bots see it"
 msgstr "其他 Bot 如何了解它"
 
+#: apps/mobile/app/computer.tsx
+msgid "How to fix"
+msgstr "如何解决"
+
 #: packages/i18n/src/account/server-admin.ts
 msgid "How to get access"
 msgstr "如何获取访问权限"
@@ -10200,10 +10195,6 @@ msgstr "上次检查 {checkedAt}：有变化"
 #: apps/web/src/pages/routines/routine-editor/trigger-cards.tsx
 msgid "Last check {checkedAt}: no changes"
 msgstr "上次检查 {checkedAt}：无变化"
-
-#: packages/i18n/src/computer-preview.ts
-msgid "Last saved {date}"
-msgstr "上次保存于 {date}"
 
 #: packages/i18n/src/chat/working-label.ts
 msgid "Last step · Command"
@@ -16792,6 +16783,10 @@ msgstr "开始使用 Rakazo"
 #: apps/web/src/pages/shell/composer/composer-parts.tsx
 msgid "Start voice chat"
 msgstr "开始语音通话"
+
+#: packages/i18n/src/computer-preview.ts
+msgid "Start with old archives. Back them up elsewhere before removing them."
+msgstr "先从旧的归档文件入手。删除前请先备份到其他位置。"
 
 #: apps/mobile/app/(settings)/billing.tsx
 #: apps/web/src/components/billing/ModelCredits.tsx

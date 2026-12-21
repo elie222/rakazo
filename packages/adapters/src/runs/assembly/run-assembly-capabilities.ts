@@ -277,9 +277,12 @@ export async function prepareRunComputer(
   };
   // Files from earlier messages that history tools surfaced this run.
   const earlierFiles = createEarlierFileQueue();
+  let requestedAt: number;
+  let provisionedAt: number;
   const runComputer = lazyRunComputer(
     async () => {
       if (computerOff) throw new PrivateChatComputerOffError();
+      requestedAt = performance.now();
       if (!hold.computerLease) {
         hold.computerLease = await waitForRunComputerLease(
           deps.prisma,
@@ -295,8 +298,10 @@ export async function prepareRunComputer(
         );
         context.screenLeaseId = screenLeaseIdForRun(hold.computerLease, runId, hold.fence);
       }
+      computerUse.leaseWaitMs = Math.round(performance.now() - requestedAt);
       getLogger().info("computer.requested");
       const computer = await provisionComputer(deps, storedComputer.id, context, "bot");
+      provisionedAt = performance.now();
       earlierFiles.computerStarted();
       computerUse.screenRelease = { computer, context, keepWarm: false };
       recordComputerDisk(deps, storedComputer.id, computer, context);
@@ -403,6 +408,12 @@ export async function prepareRunComputer(
             }
           });
         await copyingTurnFiles;
+        // Parallel calls share the start. Only a successful copy makes it usable.
+        if (computerUse.firstUseMs === undefined) {
+          const readyAt = performance.now();
+          computerUse.firstUseMs = Math.round(readyAt - requestedAt);
+          computerUse.afterProvisionMs = Math.round(readyAt - provisionedAt);
+        }
         return computer;
       },
     );

@@ -579,6 +579,10 @@ msgstr "{duration} di audio salvato su questo dispositivo"
 msgid "{email} on {server}"
 msgstr "{email} su {server}"
 
+#: packages/i18n/src/computer-preview.ts
+msgid "{excess, plural, one {Backup skipped. Move at least # file out of the workspace.} other {Backup skipped. Move at least # files out of the workspace.}}"
+msgstr "{excess, plural, one {Backup saltato. Sposta almeno # file fuori dallo spazio di lavoro.} other {Backup saltato. Sposta almeno # file fuori dallo spazio di lavoro.}}"
+
 #: apps/mobile/components/thread/message-bubble.tsx
 msgid "{from} messaged {to}"
 msgstr "{from} ha scritto a {to}"
@@ -977,14 +981,6 @@ msgstr "{schedule}, in pausa finché non la attivi"
 #: apps/web/src/pages/settings/BillingSettingsPanel.tsx
 msgid "{seats, plural, one {# seat} other {# seats}}"
 msgstr "{seats, plural, one {# postazione} other {# postazioni}}"
-
-#: packages/i18n/src/computer-preview.ts
-msgid "{selected} files selected"
-msgstr "{selected} file selezionati"
-
-#: packages/i18n/src/computer-preview.ts
-msgid "{selected} selected"
-msgstr "{selected} selezionati"
 
 #: apps/mobile/app/(settings)/team-conversation.tsx
 msgid "{sender} rollup hours"
@@ -1620,11 +1616,6 @@ msgstr "Aggiungi una chiave di autenticazione"
 #: apps/web/src/pages/integrations/McpServersOverlay.tsx
 msgid "Add an HTTPS server URL."
 msgstr "Aggiungi un URL del server HTTPS."
-
-#: apps/mobile/components/thread/quote-sheet.tsx
-#: apps/web/src/pages/shell/composer/composer-quotes.tsx
-msgid "Add an optional comment…"
-msgstr "Aggiungi un commento facoltativo…"
 
 #: apps/mobile/components/cards/AppConnectCard.tsx
 #: apps/mobile/components/composer/bot-chip-picker.tsx
@@ -2634,6 +2625,10 @@ msgstr "Chiedi a questo Bot in chat di impostare una routine."
 msgid "Ask your bot about anything on your screen."
 msgstr "Fai al tuo bot domande su qualsiasi cosa sullo schermo."
 
+#: packages/i18n/src/computer-preview.ts
+msgid "Ask your bot to find files to move. Save a copy elsewhere first."
+msgstr "Chiedi al tuo bot di trovare i file da spostare. Prima salva una copia altrove."
+
 #: apps/mobile/app/sign-in.tsx
 #: apps/web/src/pages/auth/PasswordResetUnavailable.tsx
 msgid "Ask your server administrator for help, or configure an email provider on the server to enable password resets."
@@ -2901,20 +2896,16 @@ msgid "Back to sign in"
 msgstr "Torna all'accesso"
 
 #: packages/i18n/src/computer-preview.ts
-msgid "Backup skipped. Check for large files in the workspace."
-msgstr "Backup saltato. Controlla se nello spazio di lavoro ci sono file di grandi dimensioni."
+msgid "Backup skipped. Check for large files."
+msgstr "Backup saltato. Controlla se ci sono file di grandi dimensioni."
 
 #: packages/i18n/src/computer-preview.ts
-msgid "Backup skipped. Reduce the number of files in the workspace."
-msgstr "Backup saltato. Riduci il numero di file nello spazio di lavoro."
+msgid "Backup skipped. Move at least {size} out of the workspace."
+msgstr "Backup saltato. Sposta almeno {size} fuori dallo spazio di lavoro."
 
 #: packages/i18n/src/computer-preview.ts
-msgid "Backup skipped. Reduce the workspace to {maximum} files or fewer."
-msgstr "Backup saltato. Riduci lo spazio di lavoro a {maximum} file o meno."
-
-#: packages/i18n/src/computer-preview.ts
-msgid "Backup skipped. Reduce the workspace to {maximum} or less."
-msgstr "Backup saltato. Riduci lo spazio di lavoro a {maximum} o meno."
+msgid "Backup skipped. Too many files."
+msgstr "Backup saltato. Troppi file."
 
 #: apps/mobile/app/(settings)/organization/models.tsx
 #: apps/web/src/components/models/ProviderSettingsForm.tsx
@@ -9500,6 +9491,10 @@ msgstr "Ogni quanto"
 msgid "How other bots see it"
 msgstr "Come lo vedono gli altri bot"
 
+#: apps/mobile/app/computer.tsx
+msgid "How to fix"
+msgstr "Come risolvere"
+
 #: packages/i18n/src/account/server-admin.ts
 msgid "How to get access"
 msgstr "Come ottenere l'accesso"
@@ -10194,10 +10189,6 @@ msgstr "Ultimo controllo {checkedAt}: modificato"
 #: apps/web/src/pages/routines/routine-editor/trigger-cards.tsx
 msgid "Last check {checkedAt}: no changes"
 msgstr "Ultimo controllo {checkedAt}: nessuna modifica"
-
-#: packages/i18n/src/computer-preview.ts
-msgid "Last saved {date}"
-msgstr "Ultimo salvataggio {date}"
 
 #: packages/i18n/src/chat/working-label.ts
 msgid "Last step · Command"
@@ -16786,6 +16777,10 @@ msgstr "Inizia a usare Rakazo"
 #: apps/web/src/pages/shell/composer/composer-parts.tsx
 msgid "Start voice chat"
 msgstr "Avvia chat vocale"
+
+#: packages/i18n/src/computer-preview.ts
+msgid "Start with old archives. Back them up elsewhere before removing them."
+msgstr "Inizia dai vecchi archivi. Eseguine il backup altrove prima di rimuoverli."
 
 #: apps/mobile/app/(settings)/billing.tsx
 #: apps/web/src/components/billing/ModelCredits.tsx

@@ -579,6 +579,10 @@ msgstr "{duration} tersimpan di perangkat ini"
 msgid "{email} on {server}"
 msgstr "{email} di {server}"
 
+#: packages/i18n/src/computer-preview.ts
+msgid "{excess, plural, one {Backup skipped. Move at least # file out of the workspace.} other {Backup skipped. Move at least # files out of the workspace.}}"
+msgstr "{excess, plural, other {Pencadangan dilewati. Pindahkan setidaknya # file dari ruang kerja.}}"
+
 #: apps/mobile/components/thread/message-bubble.tsx
 msgid "{from} messaged {to}"
 msgstr "{from} mengirim pesan ke {to}"
@@ -977,14 +981,6 @@ msgstr "{schedule}, dijeda hingga Anda mengaktifkannya"
 #: apps/web/src/pages/settings/BillingSettingsPanel.tsx
 msgid "{seats, plural, one {# seat} other {# seats}}"
 msgstr "{seats, plural, other {# kursi}}"
-
-#: packages/i18n/src/computer-preview.ts
-msgid "{selected} files selected"
-msgstr "{selected} file dipilih"
-
-#: packages/i18n/src/computer-preview.ts
-msgid "{selected} selected"
-msgstr "{selected} dipilih"
 
 #: apps/mobile/app/(settings)/team-conversation.tsx
 msgid "{sender} rollup hours"
@@ -1620,11 +1616,6 @@ msgstr "Tambahkan kunci autentikator"
 #: apps/web/src/pages/integrations/McpServersOverlay.tsx
 msgid "Add an HTTPS server URL."
 msgstr "Tambahkan URL server HTTPS."
-
-#: apps/mobile/components/thread/quote-sheet.tsx
-#: apps/web/src/pages/shell/composer/composer-quotes.tsx
-msgid "Add an optional comment…"
-msgstr "Tambahkan komentar opsional…"
 
 #: apps/mobile/components/cards/AppConnectCard.tsx
 #: apps/mobile/components/composer/bot-chip-picker.tsx
@@ -2634,6 +2625,10 @@ msgstr "Minta Bot ini di obrolan untuk menyiapkan rutinitas."
 msgid "Ask your bot about anything on your screen."
 msgstr "Tanyakan apa pun di layar Anda kepada bot Anda."
 
+#: packages/i18n/src/computer-preview.ts
+msgid "Ask your bot to find files to move. Save a copy elsewhere first."
+msgstr "Minta bot Anda mencari file yang perlu dipindahkan. Simpan salinannya di tempat lain terlebih dahulu."
+
 #: apps/mobile/app/sign-in.tsx
 #: apps/web/src/pages/auth/PasswordResetUnavailable.tsx
 msgid "Ask your server administrator for help, or configure an email provider on the server to enable password resets."
@@ -2901,20 +2896,16 @@ msgid "Back to sign in"
 msgstr "Kembali ke halaman masuk"
 
 #: packages/i18n/src/computer-preview.ts
-msgid "Backup skipped. Check for large files in the workspace."
-msgstr "Pencadangan dilewati. Periksa file berukuran besar di ruang kerja."
+msgid "Backup skipped. Check for large files."
+msgstr "Pencadangan dilewati. Periksa file berukuran besar."
 
 #: packages/i18n/src/computer-preview.ts
-msgid "Backup skipped. Reduce the number of files in the workspace."
-msgstr "Pencadangan dilewati. Kurangi jumlah file di ruang kerja."
+msgid "Backup skipped. Move at least {size} out of the workspace."
+msgstr "Pencadangan dilewati. Pindahkan setidaknya {size} dari ruang kerja."
 
 #: packages/i18n/src/computer-preview.ts
-msgid "Backup skipped. Reduce the workspace to {maximum} files or fewer."
-msgstr "Pencadangan dilewati. Kurangi ruang kerja hingga maksimal {maximum} file."
-
-#: packages/i18n/src/computer-preview.ts
-msgid "Backup skipped. Reduce the workspace to {maximum} or less."
-msgstr "Pencadangan dilewati. Kecilkan ruang kerja hingga maksimal {maximum}."
+msgid "Backup skipped. Too many files."
+msgstr "Pencadangan dilewati. Terlalu banyak file."
 
 #: apps/mobile/app/(settings)/organization/models.tsx
 #: apps/web/src/components/models/ProviderSettingsForm.tsx
@@ -9500,6 +9491,10 @@ msgstr "Seberapa sering"
 msgid "How other bots see it"
 msgstr "Bagaimana bot lain melihatnya"
 
+#: apps/mobile/app/computer.tsx
+msgid "How to fix"
+msgstr "Cara memperbaikinya"
+
 #: packages/i18n/src/account/server-admin.ts
 msgid "How to get access"
 msgstr "Cara mendapatkan akses"
@@ -10194,10 +10189,6 @@ msgstr "Pemeriksaan terakhir {checkedAt}: berubah"
 #: apps/web/src/pages/routines/routine-editor/trigger-cards.tsx
 msgid "Last check {checkedAt}: no changes"
 msgstr "Pemeriksaan terakhir {checkedAt}: tidak ada perubahan"
-
-#: packages/i18n/src/computer-preview.ts
-msgid "Last saved {date}"
-msgstr "Terakhir disimpan {date}"
 
 #: packages/i18n/src/chat/working-label.ts
 msgid "Last step · Command"
@@ -16786,6 +16777,10 @@ msgstr "Mulai gunakan Rakazo"
 #: apps/web/src/pages/shell/composer/composer-parts.tsx
 msgid "Start voice chat"
 msgstr "Mulai obrolan suara"
+
+#: packages/i18n/src/computer-preview.ts
+msgid "Start with old archives. Back them up elsewhere before removing them."
+msgstr "Mulailah dengan arsip lama. Cadangkan di tempat lain sebelum menghapusnya."
 
 #: apps/mobile/app/(settings)/billing.tsx
 #: apps/web/src/components/billing/ModelCredits.tsx

@@ -305,7 +305,9 @@ describe("ObjectAgentHomeStore", () => {
     expect(await store.earlierVersions("bot-1")).toMatchObject([{ revision: saved }]);
     expect(keys).toHaveLength(1);
     await store.restoreVersion("bot-1", saved);
-    expect(keys).toHaveLength(2);
+    // Restoring checks the index and its referenced block, without scanning other homes.
+    expect(keys).toHaveLength(3);
+    expect(keys[2]).toContain("/blocks/");
     expect((await exported(await otherHost(), "bot-1")).marker).toBe("pilot");
   });
   it("reuses encrypted payloads across remote saves and restores after pruning and sweep", async ({
@@ -1729,6 +1731,33 @@ describe("ObjectAgentHomeStore", () => {
     },
   );
 
+  it("leaves the current backup selected when an earlier index has a missing or truncated payload", async () => {
+    const { root, store, storage, records, rows } = await setup();
+    const writer = new ObjectAgentHomeStore(
+      root,
+      storage,
+      records,
+      undefined,
+      undefined,
+      true,
+      "true",
+    );
+    const earlier = await writer.commit("bot-1", await staged({ file: "old" }), context);
+    const block = [...storage.objects.keys()].find((key) => key.includes("/blocks/"))!;
+    const payload = storage.objects.get(block)!;
+    const current = await store.commit("bot-1", await staged({ file: "new" }), context);
+    storage.objects.delete(block);
+
+    await expect(store.restoreVersion("bot-1", earlier)).rejects.toThrow(HomeVersionNotFoundError);
+    expect(rows[0]!.homeStorageRevision).toBe(current);
+    storage.objects.set(block, { ...payload, bytes: payload.bytes.subarray(0, -1) });
+    await expect(store.restoreVersion("bot-1", earlier)).rejects.toThrow(HomeVersionNotFoundError);
+    expect(rows[0]!.homeStorageRevision).toBe(current);
+    storage.objects.set(block, payload);
+    await store.restoreVersion("bot-1", earlier);
+    expect(rows[0]!.homeStorageRevision).toBe(earlier);
+  });
+
   it("restores an earlier version, keeping the one it replaces restorable", async () => {
     const { store, rows, otherHost } = await setup();
     const first = await store.commit("bot-1", await staged({ "a.txt": "good" }), context);
@@ -2470,12 +2499,15 @@ describe("the local cache of object-backed homes", () => {
       checkpointComputerWorkspace(host, sandbox, "bot-1", boatComputer, context);
     await save();
     const downloads = vi.spyOn(storage, "get");
+    const newWorker = new ObjectAgentHomeStore(root, storage, records, undefined, undefined, true);
     value = "longer";
-    const changed = await save();
+    const changed = await save(newWorker);
     expect(downloads.mock.calls.map(([key]) => key.split("/").pop())).toEqual([changed]);
+    downloads.mockClear();
     value = "edited";
     const edited = await save();
     expect(edited).not.toBe(changed);
+    expect(downloads.mock.calls.map(([key]) => key.split("/").pop())).toEqual([changed, edited]);
     expect(await exported(await otherHost(), "bot-1")).toEqual({ notes: "edited" });
     value = "another host wrote this";
     const remote = await save(await otherHost());

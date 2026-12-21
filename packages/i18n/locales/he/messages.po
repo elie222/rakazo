@@ -585,6 +585,10 @@ msgstr "נשמרו {duration} במכשיר הזה"
 msgid "{email} on {server}"
 msgstr "{email} ב-{server}"
 
+#: packages/i18n/src/computer-preview.ts
+msgid "{excess, plural, one {Backup skipped. Move at least # file out of the workspace.} other {Backup skipped. Move at least # files out of the workspace.}}"
+msgstr "{excess, plural, one {הגיבוי דולג. יש להוציא מסביבת העבודה לפחות קובץ # אחד.} other {הגיבוי דולג. יש להוציא מסביבת העבודה לפחות # קבצים.}}"
+
 #: apps/mobile/components/thread/message-bubble.tsx
 msgid "{from} messaged {to}"
 msgstr "{from} שלח הודעה אל {to}"
@@ -983,14 +987,6 @@ msgstr "{schedule}, מושהית עד שתפעילו אותה"
 #: apps/web/src/pages/settings/BillingSettingsPanel.tsx
 msgid "{seats, plural, one {# seat} other {# seats}}"
 msgstr "{seats, plural, one {# מושב} other {# מושבים}}"
-
-#: packages/i18n/src/computer-preview.ts
-msgid "{selected} files selected"
-msgstr "{selected} קבצים נבחרו"
-
-#: packages/i18n/src/computer-preview.ts
-msgid "{selected} selected"
-msgstr "{selected} נבחרו"
 
 #: apps/mobile/app/(settings)/team-conversation.tsx
 msgid "{sender} rollup hours"
@@ -1626,11 +1622,6 @@ msgstr "הוספת מפתח מאמת"
 #: apps/web/src/pages/integrations/McpServersOverlay.tsx
 msgid "Add an HTTPS server URL."
 msgstr "יש להוסיף URL של שרת HTTPS."
-
-#: apps/mobile/components/thread/quote-sheet.tsx
-#: apps/web/src/pages/shell/composer/composer-quotes.tsx
-msgid "Add an optional comment…"
-msgstr "אפשר להוסיף הערה…"
 
 #: apps/mobile/components/cards/AppConnectCard.tsx
 #: apps/mobile/components/composer/bot-chip-picker.tsx
@@ -2640,6 +2631,10 @@ msgstr "אפשר לבקש מהבוט הזה בצ׳אט להגדיר רוטינה
 msgid "Ask your bot about anything on your screen."
 msgstr "שאלו את הבוט שלכם על כל דבר שמופיע במסך."
 
+#: packages/i18n/src/computer-preview.ts
+msgid "Ask your bot to find files to move. Save a copy elsewhere first."
+msgstr "אפשר לבקש מהבוט למצוא קבצים להעברה. קודם יש לשמור עותק במקום אחר."
+
 #: apps/mobile/app/sign-in.tsx
 #: apps/web/src/pages/auth/PasswordResetUnavailable.tsx
 msgid "Ask your server administrator for help, or configure an email provider on the server to enable password resets."
@@ -2907,20 +2902,16 @@ msgid "Back to sign in"
 msgstr "חזרה להתחברות"
 
 #: packages/i18n/src/computer-preview.ts
-msgid "Backup skipped. Check for large files in the workspace."
-msgstr "הגיבוי דולג. בדקו אם יש קבצים גדולים בסביבת העבודה."
+msgid "Backup skipped. Check for large files."
+msgstr "הגיבוי דולג. יש לבדוק אם יש קבצים גדולים."
 
 #: packages/i18n/src/computer-preview.ts
-msgid "Backup skipped. Reduce the number of files in the workspace."
-msgstr "הגיבוי דולג. הפחיתו את מספר הקבצים בסביבת העבודה."
+msgid "Backup skipped. Move at least {size} out of the workspace."
+msgstr "הגיבוי דולג. יש להוציא מסביבת העבודה לפחות {size}."
 
 #: packages/i18n/src/computer-preview.ts
-msgid "Backup skipped. Reduce the workspace to {maximum} files or fewer."
-msgstr "הגיבוי דולג. הקטינו את סביבת העבודה ל-{maximum} קבצים או פחות."
-
-#: packages/i18n/src/computer-preview.ts
-msgid "Backup skipped. Reduce the workspace to {maximum} or less."
-msgstr "הגיבוי דולג. הקטינו את סביבת העבודה ל-{maximum} או פחות."
+msgid "Backup skipped. Too many files."
+msgstr "הגיבוי דולג. יש יותר מדי קבצים."
 
 #: apps/mobile/app/(settings)/organization/models.tsx
 #: apps/web/src/components/models/ProviderSettingsForm.tsx
@@ -9506,6 +9497,10 @@ msgstr "תדירות"
 msgid "How other bots see it"
 msgstr "איך בוטים אחרים רואים אותו"
 
+#: apps/mobile/app/computer.tsx
+msgid "How to fix"
+msgstr "איך לתקן"
+
 #: packages/i18n/src/account/server-admin.ts
 msgid "How to get access"
 msgstr "איך מקבלים גישה"
@@ -10200,10 +10195,6 @@ msgstr "בדיקה אחרונה {checkedAt}: היה שינוי"
 #: apps/web/src/pages/routines/routine-editor/trigger-cards.tsx
 msgid "Last check {checkedAt}: no changes"
 msgstr "בדיקה אחרונה {checkedAt}: אין שינויים"
-
-#: packages/i18n/src/computer-preview.ts
-msgid "Last saved {date}"
-msgstr "נשמר לאחרונה {date}"
 
 #: packages/i18n/src/chat/working-label.ts
 msgid "Last step · Command"
@@ -16792,6 +16783,10 @@ msgstr "התחלת שימוש ב-Rakazo"
 #: apps/web/src/pages/shell/composer/composer-parts.tsx
 msgid "Start voice chat"
 msgstr "התחלת צ׳אט קולי"
+
+#: packages/i18n/src/computer-preview.ts
+msgid "Start with old archives. Back them up elsewhere before removing them."
+msgstr "כדאי להתחיל בארכיונים ישנים. יש לגבות אותם במקום אחר לפני שמסירים אותם."
 
 #: apps/mobile/app/(settings)/billing.tsx
 #: apps/web/src/components/billing/ModelCredits.tsx

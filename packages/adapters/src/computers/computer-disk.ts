@@ -166,17 +166,18 @@ export function saveLimitDisk(kind: string, providerRef: string) {
     .digest("hex");
 }
 
-/** An older refusal no longer describes a replacement or a later save of identical content. */
-export function currentSaveLimit(computer: {
+type SaveLimitState = {
   id?: string;
   homeSaveLimit?: unknown;
   kind?: string;
   providerRef?: string | null;
   state?: string;
-  homeRevision: string;
+  homeRevision?: string;
   homeRevisionAt?: Date | null;
   screenGeneration?: number;
-}) {
+};
+
+function refusalForRevision(computer: SaveLimitState) {
   if (!computer.id || !computer.homeSaveLimit) return;
   const last = readJsonColumn(
     saveLimitSchema.nullable(),
@@ -186,15 +187,37 @@ export function currentSaveLimit(computer: {
   );
   if (
     last &&
+    last.revision === computer.homeRevision &&
+    last.savedAt === (computer.homeRevisionAt?.getTime() ?? null)
+  )
+    return last;
+}
+
+function sameDisk(computer: SaveLimitState, disk?: string) {
+  return Boolean(
+    disk &&
+      computer.kind &&
+      computer.providerRef &&
+      disk === saveLimitDisk(computer.kind, computer.providerRef),
+  );
+}
+
+// Revoking screen links or expiring the retry delay does not make an older backup current.
+export function mayHaveRefusedSaveOnDisk(computer: SaveLimitState) {
+  const last = refusalForRevision(computer);
+  // Older refusals have no disk fingerprint. Only a known mismatch rules this disk out.
+  return last !== undefined && (last.disk === undefined || sameDisk(computer, last.disk));
+}
+
+export function currentSaveLimit(computer: SaveLimitState) {
+  const last = refusalForRevision(computer);
+  if (
+    last &&
     // A normal sleep revokes screen links once without replacing the disk.
     (last.generation === computer.screenGeneration ||
       (computer.state === "suspended" &&
         last.generation + 1 === computer.screenGeneration &&
-        computer.kind &&
-        computer.providerRef &&
-        last.disk === saveLimitDisk(computer.kind, computer.providerRef))) &&
-    last.revision === computer.homeRevision &&
-    last.savedAt === (computer.homeRevisionAt?.getTime() ?? null)
+        sameDisk(computer, last.disk)))
   )
     return last;
 }
