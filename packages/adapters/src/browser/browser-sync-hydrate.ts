@@ -19,6 +19,26 @@ const MAX_HYDRATE_BATCH_BYTES = 600 * 1024;
 /** Cap origins per CDP hydration request so a batch stays comfortably under the 25s helper timeout. */
 const MAX_HYDRATE_BATCH_ORIGINS = 8;
 const hydratedRevisions = new Map<string, string>();
+const profileLocks = new Map<string, Promise<unknown>>();
+
+function withProfileLock<T>(key: string, fn: () => Promise<T>): Promise<T> {
+  const prev = profileLocks.get(key) ?? Promise.resolve();
+  const next = prev.then(fn, fn);
+  const settled = next.finally(() => {
+    if (profileLocks.get(key) === settled) profileLocks.delete(key);
+  });
+  profileLocks.set(key, settled);
+  return next;
+}
+
+function buildProfileCacheKey(
+  computerId: string,
+  providerRef: string | undefined,
+  botId: string | undefined,
+  instanceStamp: string,
+): string {
+  return [computerId, providerRef ?? "", botId ?? "", instanceStamp].join(":");
+}
 
 function rememberHydrated(cacheKey: string, marker: string): void {
   if (hydratedRevisions.has(cacheKey)) hydratedRevisions.delete(cacheKey);
@@ -212,6 +232,9 @@ export async function clearRunningSpaceBrowsers(
         homeKey: true,
         kind: true,
         providerRef: true,
+        runningSince: true,
+        screenGeneration: true,
+        homeRevision: true,
         bots: { select: { id: true } },
       },
     }),
@@ -226,44 +249,53 @@ export async function clearRunningSpaceBrowsers(
         kind: comp.kind,
         providerRef: comp.providerRef,
       });
+      const instanceStamp = [
+        comp.runningSince ? String(comp.runningSince.getTime()) : "",
+        String(comp.screenGeneration),
+        comp.homeRevision,
+      ].join(":");
       const targetBotIds: Array<string | undefined> =
         comp.bots.length > 0 ? comp.bots.map((b) => b.id) : [undefined];
       for (const botId of targetBotIds) {
-        try {
-          const res = await pageBrowser(
-            ref,
-            {
-              command: "hydrate_session",
-              connectionId: "revoked",
-              revision: 0,
-              clearAll: true,
-              keepOrigins: [],
-              sites: [],
-            },
-            {
-              spaceId,
-              userId: comp.userId,
-              ...(botId ? { botId } : {}),
-              operationId: `clear-browser-sync:${comp.id}:${botId ?? "default"}`,
-              traceId: `clear-browser-sync:${comp.id}`,
-              signal: AbortSignal.timeout(10_000),
-            },
-          );
-          if (!res?.ok || res.cleanupFailed || res.warnings?.length) {
-            getLogger().warn("proactive browser sync clear incomplete", {
+        const cacheKey = buildProfileCacheKey(comp.id, ref.providerRef, botId, instanceStamp);
+        await withProfileLock(cacheKey, async () => {
+          try {
+            const res = await pageBrowser(
+              ref,
+              {
+                command: "hydrate_session",
+                connectionId: "revoked",
+                revision: 0,
+                clearAll: true,
+                keepOrigins: [],
+                sites: [],
+              },
+              {
+                spaceId,
+                userId: comp.userId,
+                ...(botId ? { botId } : {}),
+                operationId: `clear-browser-sync:${comp.id}:${botId ?? "default"}`,
+                traceId: `clear-browser-sync:${comp.id}`,
+                signal: AbortSignal.timeout(10_000),
+              },
+            );
+            hydratedRevisions.delete(cacheKey);
+            if (!res?.ok || res.cleanupFailed || res.warnings?.length) {
+              getLogger().warn("proactive browser sync clear incomplete", {
+                computerId: comp.id,
+                botId,
+                error: res?.error,
+                warnings: res?.warnings,
+              });
+            }
+          } catch (error) {
+            getLogger().warn("proactive browser sync clear failed", {
               computerId: comp.id,
               botId,
-              error: res?.error,
-              warnings: res?.warnings,
+              errorName: error instanceof Error ? error.name : typeof error,
             });
           }
-        } catch (error) {
-          getLogger().warn("proactive browser sync clear failed", {
-            computerId: comp.id,
-            botId,
-            errorName: error instanceof Error ? error.name : typeof error,
-          });
-        }
+        });
       }
     }),
   );
@@ -307,180 +339,208 @@ export async function hydrateSyncedBrowserSession(
     return { hydrated: false };
   }
 
-  const active = deps.browserSyncEnabled
-    ? await runAsSystem("check browser sync revision", () =>
-        prisma.browserSyncConnection.findFirst({
-          where: { spaceId: context.spaceId, revokedAt: null, paused: false },
-          select: { id: true, userId: true, revision: true, _count: { select: { sites: true } } },
-        }),
-      )
-    : null;
-
-  const eligibility = await inspectComputerEligibility(
-    prisma,
-    computer,
-    context.spaceId,
-    active?.userId ?? null,
-  );
-  const cacheKey = [
+  const eligibility = await inspectComputerEligibility(prisma, computer, context.spaceId, null);
+  const cacheKey = buildProfileCacheKey(
     eligibility.computerId || computer.id,
-    computer.providerRef ?? "",
-    options.botId ?? context.botId ?? "",
+    computer.providerRef,
+    options.botId ?? context.botId,
     eligibility.instanceStamp,
-  ].join(":");
-
-  // Reconcile and clear any previously hydrated sessions when sync is off, revoked, paused, empty,
-  // or the computer is no longer eligible (e.g. a Team Computer or a space that gained members).
-  if (!deps.browserSyncEnabled || !deps.secrets || !active || active._count.sites === 0) {
-    if (eligibility.exists) {
-      const clearMarker = active ? `${active.id}:${active.revision}:empty` : "cleared";
-      await ensureComputerCleared(
-        sandbox,
-        computer,
-        context,
-        cacheKey,
-        clearMarker,
-        active?.id ?? "cleared",
-        active?.revision ?? 0,
-      );
-    }
-    return { hydrated: false };
-  }
-
-  if (!eligibility.allowed) {
-    if (eligibility.exists) {
-      await ensureComputerCleared(
-        sandbox,
-        computer,
-        context,
-        cacheKey,
-        `ineligible:${active.id}:${active.revision}`,
-        active.id,
-        active.revision,
-      );
-    }
-    return { hydrated: false };
-  }
-
-  const marker = `${active.id}:${active.revision}`;
-  if (!options.force && hydratedRevisions.get(cacheKey) === marker) {
-    return { hydrated: false, skipped: true, revision: active.revision };
-  }
-
-  // Pin reload to the exact connection + owner whose eligibility was just verified so a concurrent
-  // replacement by another owner can never hydrate into this owner's computer.
-  const state = await loadBrowserSyncStateForSpace(
-    prisma,
-    deps.secrets,
-    context.spaceId,
-    context.signal,
-    { connectionId: active.id, userId: active.userId },
   );
-  if (!state) {
-    // Owner was demoted or connection replaced/paused/revoked between checks: clear fail-closed.
-    await ensureComputerCleared(
-      sandbox,
-      computer,
-      context,
-      cacheKey,
-      `revoked:${active.id}:${active.revision}`,
-      active.id,
-      active.revision,
-    );
-    return { hydrated: false };
-  }
 
-  const latestMarker = `${state.connectionId}:${state.revision}`;
-  const keepOrigins = state.sites.map((site) => site.origin);
-  const batches = chunkSites(state.sites);
-  try {
-    let anyWarnings = false;
-    if (batches.length === 0) {
+  // Serialize hydration, post-checks, cleanup, and cache updates per browser profile so
+  // overlapping requests can never erase a newer revision or cache stale state.
+  return withProfileLock(cacheKey, async () => {
+    // Re-read current active state inside the lock so queued callers see the latest revision.
+    const lockedActive = deps.browserSyncEnabled
+      ? await runAsSystem("check browser sync revision", () =>
+          prisma.browserSyncConnection.findFirst({
+            where: { spaceId: context.spaceId, revokedAt: null, paused: false },
+            select: {
+              id: true,
+              userId: true,
+              revision: true,
+              _count: { select: { sites: true } },
+            },
+          }),
+        )
+      : null;
+    const lockedEligibility = await inspectComputerEligibility(
+      prisma,
+      computer,
+      context.spaceId,
+      lockedActive?.userId ?? null,
+    );
+
+    // Reconcile and clear any previously hydrated sessions when sync is off, revoked, paused,
+    // empty, or the computer is no longer eligible (e.g. a Team Computer or a space that gained
+    // members).
+    if (
+      !deps.browserSyncEnabled ||
+      !deps.secrets ||
+      !lockedActive ||
+      lockedActive._count.sites === 0
+    ) {
+      if (lockedEligibility.exists) {
+        const clearMarker = lockedActive
+          ? `${lockedActive.id}:${lockedActive.revision}:empty`
+          : "cleared";
+        await ensureComputerCleared(
+          sandbox,
+          computer,
+          context,
+          cacheKey,
+          clearMarker,
+          lockedActive?.id ?? "cleared",
+          lockedActive?.revision ?? 0,
+        );
+      }
+      return { hydrated: false };
+    }
+
+    if (!lockedEligibility.allowed) {
+      if (lockedEligibility.exists) {
+        await ensureComputerCleared(
+          sandbox,
+          computer,
+          context,
+          cacheKey,
+          `ineligible:${lockedActive.id}:${lockedActive.revision}`,
+          lockedActive.id,
+          lockedActive.revision,
+        );
+      }
+      return { hydrated: false };
+    }
+
+    const marker = `${lockedActive.id}:${lockedActive.revision}`;
+    if (!options.force && hydratedRevisions.get(cacheKey) === marker) {
+      return { hydrated: false, skipped: true, revision: lockedActive.revision };
+    }
+
+    // Pin reload to the exact connection + owner whose eligibility was just verified so a
+    // concurrent replacement by another owner can never hydrate into this owner's computer.
+    const state = await loadBrowserSyncStateForSpace(
+      prisma,
+      deps.secrets,
+      context.spaceId,
+      context.signal,
+      { connectionId: lockedActive.id, userId: lockedActive.userId },
+    );
+    if (!state) {
+      // Owner was demoted or connection replaced/paused/revoked between checks: clear fail-closed.
       await ensureComputerCleared(
         sandbox,
         computer,
         context,
         cacheKey,
-        `${state.connectionId}:${state.revision}:empty`,
-        state.connectionId,
-        state.revision,
+        `revoked:${lockedActive.id}:${lockedActive.revision}`,
+        lockedActive.id,
+        lockedActive.revision,
       );
       return { hydrated: false };
     }
-    for (let i = 0; i < batches.length; i += 1) {
-      const isFirst = i === 0;
-      const command: Extract<PageBrowserCommand, { command: "hydrate_session" }> = {
-        command: "hydrate_session",
-        connectionId: state.connectionId,
-        revision: state.revision,
-        force: options.force || batches.length > 1,
-        // Prune removed origins on the first batch so later batch failures never leave them usable.
-        ...(isFirst ? { keepOrigins } : {}),
-        sites: batches[i]!,
-      };
-      const result = await sandbox.pageBrowser(computer, command, context);
-      if (!result?.ok || result.cleanupFailed) {
-        getLogger().warn("browser sync hydration declined by computer", {
-          computerId: eligibility.computerId,
-          error: result?.error,
-        });
-        // Fail closed whenever reconciliation fails so revoked or logged-out sessions never remain
-        // usable in Chromium.
+
+    const latestMarker = `${state.connectionId}:${state.revision}`;
+    const keepOrigins = state.sites.map((site) => site.origin);
+    const batches = chunkSites(state.sites);
+    try {
+      let anyWarnings = false;
+      if (batches.length === 0) {
+        await ensureComputerCleared(
+          sandbox,
+          computer,
+          context,
+          cacheKey,
+          `${state.connectionId}:${state.revision}:empty`,
+          state.connectionId,
+          state.revision,
+        );
+        return { hydrated: false };
+      }
+      for (let i = 0; i < batches.length; i += 1) {
+        const isFirst = i === 0;
+        const command: Extract<PageBrowserCommand, { command: "hydrate_session" }> = {
+          command: "hydrate_session",
+          connectionId: state.connectionId,
+          revision: state.revision,
+          force: options.force || batches.length > 1,
+          // Prune removed origins on the first batch so later batch failures never leave them usable.
+          ...(isFirst ? { keepOrigins } : {}),
+          sites: batches[i]!,
+        };
+        const result = await sandbox.pageBrowser(computer, command, context);
+        if (!result?.ok || result.cleanupFailed) {
+          getLogger().warn("browser sync hydration declined by computer", {
+            computerId: lockedEligibility.computerId,
+            error: result?.error,
+          });
+          // Fail closed whenever reconciliation fails so revoked or logged-out sessions never
+          // remain usable in Chromium.
+          throw new ClientError(
+            "SERVICE_UNAVAILABLE",
+            "Could not reconcile Chrome sessions on this computer before use.",
+          );
+        }
+        if (result.warnings?.length) anyWarnings = true;
+      }
+      // Re-verify active connection, revision, and eligibility after hydration:
+      // - If revoked, paused, emptied, replaced, or computer became ineligible: clear Chromium.
+      // - If only a newer revision of the SAME active connection arrived concurrently: do NOT
+      //   clear (another process may already have applied it); fail closed so the caller retries.
+      const [latestActive, postEligibility] = await Promise.all([
+        runAsSystem("reverify browser sync revision after hydration", () =>
+          prisma.browserSyncConnection.findFirst({
+            where: { spaceId: context.spaceId, revokedAt: null, paused: false },
+            select: {
+              id: true,
+              userId: true,
+              revision: true,
+              _count: { select: { sites: true } },
+            },
+          }),
+        ),
+        inspectComputerEligibility(prisma, computer, context.spaceId, lockedActive.userId),
+      ]);
+      const stillSameActiveConnection =
+        latestActive &&
+        latestActive._count.sites > 0 &&
+        latestActive.id === state.connectionId &&
+        latestActive.userId === lockedActive.userId &&
+        postEligibility.allowed;
+      if (!stillSameActiveConnection) {
+        await ensureComputerCleared(
+          sandbox,
+          computer,
+          context,
+          cacheKey,
+          `revoked:${state.connectionId}:${state.revision}:${Date.now()}`,
+          state.connectionId,
+          state.revision,
+        );
+        return { hydrated: false };
+      }
+      if (latestActive.revision !== state.revision) {
+        hydratedRevisions.delete(cacheKey);
         throw new ClientError(
           "SERVICE_UNAVAILABLE",
-          "Could not reconcile Chrome sessions on this computer before use.",
+          "Chrome session sync updated while preparing this computer; please retry.",
         );
       }
-      if (result.warnings?.length) anyWarnings = true;
-    }
-    // Re-verify active revision and eligibility after hydration so concurrent disconnect, site
-    // removal, or member join cannot leave stale/revoked sessions applied by an in-flight call.
-    const [stillCurrent, postEligibility] = await Promise.all([
-      runAsSystem("reverify browser sync revision after hydration", () =>
-        prisma.browserSyncConnection.findFirst({
-          where: {
-            id: state.connectionId,
-            spaceId: context.spaceId,
-            userId: active.userId,
-            revokedAt: null,
-            paused: false,
-            revision: state.revision,
-          },
-          select: { id: true },
-        }),
-      ),
-      inspectComputerEligibility(prisma, computer, context.spaceId, active.userId),
-    ]);
-    if (!stillCurrent || !postEligibility.allowed) {
-      await ensureComputerCleared(
-        sandbox,
-        computer,
-        context,
-        cacheKey,
-        `stale:${state.connectionId}:${state.revision}:${Date.now()}`,
-        state.connectionId,
-        state.revision,
-      );
-      if (!postEligibility.allowed) return { hydrated: false };
+      if (!anyWarnings) {
+        rememberHydrated(cacheKey, latestMarker);
+      }
+      return { hydrated: true, revision: state.revision };
+    } catch (error) {
+      if (error instanceof ClientError) throw error;
+      context.signal.throwIfAborted();
+      getLogger().warn("browser sync hydration failed", {
+        computerId: lockedEligibility.computerId,
+        errorName: error instanceof Error ? error.name : typeof error,
+      });
       throw new ClientError(
         "SERVICE_UNAVAILABLE",
-        "Chrome session sync changed while updating this computer; please retry.",
+        "Could not reconcile Chrome sessions on this computer before use.",
       );
     }
-    if (!anyWarnings) {
-      rememberHydrated(cacheKey, latestMarker);
-    }
-    return { hydrated: true, revision: state.revision };
-  } catch (error) {
-    if (error instanceof ClientError) throw error;
-    context.signal.throwIfAborted();
-    getLogger().warn("browser sync hydration failed", {
-      computerId: eligibility.computerId,
-      errorName: error instanceof Error ? error.name : typeof error,
-    });
-    throw new ClientError(
-      "SERVICE_UNAVAILABLE",
-      "Could not reconcile Chrome sessions on this computer before use.",
-    );
-  }
+  });
 }
