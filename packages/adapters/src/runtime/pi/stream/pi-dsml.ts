@@ -5,32 +5,33 @@ export const DSML_ERROR = "Tool call validation failed: provider returned DSML i
 
 const openings = ["<|DSML|calls>", "<|DSML|function_calls>", "<|DSML|tool_calls>"];
 
-const fences = ["```", "~~~"];
-
 class CallDetector {
-  private prefix: string | undefined = "";
+  private prefix = "";
+  private line = "";
   private fence = "";
+
+  private endLine() {
+    const marker = /^ {0,3}(`{3,}|~{3,})(.*)$/u.exec(this.line.trimEnd());
+    if (marker) {
+      const [, run = "", rest] = marker;
+      if (!this.fence) this.fence = run;
+      else if (run.startsWith(this.fence) && !rest) this.fence = "";
+    }
+    this.line = "";
+    this.prefix = "";
+  }
 
   read(delta: string) {
     for (const [index, fragment] of delta.split("\n").entries()) {
-      if (index > 0) this.prefix = "";
-      if (this.prefix === undefined) continue;
-      const line: string = this.prefix + fragment.replace(/[ \t]/g, "").replaceAll("｜", "|");
-      const marker = fences.find((tag) => line.startsWith(tag));
-      if (marker) {
-        if (!this.fence) this.fence = marker;
-        else if (this.fence === marker) this.fence = "";
-        this.prefix = undefined;
-        continue;
-      }
-      if (!this.fence && openings.some((tag) => line.startsWith(tag))) return "call";
-      this.prefix =
-        fences.some((tag) => tag.startsWith(line)) ||
-        (!this.fence && openings.some((tag) => tag.startsWith(line)))
-          ? line
-          : undefined;
+      if (index > 0) this.endLine();
+      this.line += fragment;
+      if (this.fence || (!this.prefix && !fragment.includes("<"))) continue;
+      const text = this.prefix + fragment.replace(/[ \t]/g, "").replaceAll("｜", "|");
+      if (openings.some((tag) => text.includes(tag))) return "call";
+      const tail = text.slice(text.lastIndexOf("<"));
+      this.prefix = openings.some((tag) => tag.startsWith(tail)) ? tail : "";
     }
-    return this.prefix?.startsWith("<") ? "pending" : "plain";
+    return this.prefix ? "pending" : "plain";
   }
 }
 

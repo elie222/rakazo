@@ -61,6 +61,16 @@ import {
 import { DSML_ERROR, rejectTextToolCalls } from "./stream/pi-dsml.js";
 import { MODEL_STREAM_IDLE_TIMEOUT_MESSAGE } from "./stream/pi-runtime-stream.js";
 
+// Account for the provider's actual completion even if its output is rejected locally.
+async function* pacedEvents(stream: AssistantMessageEventStream, slot: PacerSlot) {
+  for await (const event of stream) {
+    if (event.type === "error") slot.release();
+    if (event.type === "done")
+      slot.settle(event.message.usage.input + event.message.usage.cacheRead);
+    yield event;
+  }
+}
+
 const MODEL_PROVIDER_RETRY_DELAYS_MS = [2_000, 8_000, 20_000] as const;
 /** Same-model repeats of a call that ended normally with nothing to show, before a backup. */
 const EMPTY_REPLY_RETRIES = 2;
@@ -471,10 +481,8 @@ export function fallbackAwareModelStream(
         return finishWithThrownError(target, error);
       }
       try {
-        for await (const event of rejectTextToolCalls(stream)) {
-          if (event.type === "error") paceSlot?.release();
-          if (event.type === "done")
-            paceSlot?.settle(event.message.usage.input + event.message.usage.cacheRead);
+        const events = paceSlot ? pacedEvents(stream, paceSlot) : stream;
+        for await (const event of rejectTextToolCalls(events)) {
           if (event.type === "error") {
             recordFailure(target, event.error.errorMessage ?? "Model request failed.");
             const textToolCall = event.error.errorMessage === DSML_ERROR;

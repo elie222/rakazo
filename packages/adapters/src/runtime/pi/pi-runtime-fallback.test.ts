@@ -4055,6 +4055,20 @@ describe("Pi runtime token pacer hook", () => {
     expect(slot.settle).toHaveBeenCalledWith(4);
   });
 
+  it("charges a completed reply before retrying a text tool call", async () => {
+    vi.stubEnv("RAKAZO_LOCAL_TOKENS_PER_MINUTE", "123456");
+    const slot = { settle: vi.fn(), release: vi.fn() };
+    vi.spyOn(sharedTokenPacer, "acquire").mockResolvedValue({ slot, waitedMs: 0 });
+    const first = message(local, [{ type: "text", text: "<|DSML|calls>" }], "stop");
+    first.usage.cacheRead = 7;
+    providerState.stream
+      .mockImplementationOnce(() => stream(local, first))
+      .mockImplementation(reply);
+    await run(localRequest());
+    expect(slot.settle.mock.calls).toEqual([[11], [4]]);
+    expect(slot.release).not.toHaveBeenCalled();
+  });
+
   it("does not pace when the limit is unset or the provider is not local", async () => {
     const acquire = vi.spyOn(sharedTokenPacer, "acquire");
     providerState.stream.mockImplementation(reply);
@@ -4147,57 +4161,72 @@ describe("Pi runtime empty replies", () => {
     return result;
   };
 
-  it("continues after streamed narration without exposing or executing DSML", async () => {
-    const input = request();
-    providerState.stream
-      .mockImplementationOnce(() =>
-        streamedText(primary, [
-          "Checking.\n",
-          "<",
-          "｜DS",
-          "ML｜",
-          'calls>\n<｜DSML｜invoke name="write_effect">hidden',
-        ]),
-      )
-      .mockImplementationOnce(() =>
-        stream(
-          primary,
-          message(
+  it.each(["Checking.", "Checking.\n", "~~~xml\nexample\n~~~~\nChecking."])(
+    "recovers a streamed DSML call after %j",
+    async (narration) => {
+      const input = request();
+      providerState.stream
+        .mockImplementationOnce(() =>
+          streamedText(primary, [
+            narration,
+            "<",
+            "｜DS",
+            "ML｜",
+            'calls>\n<｜DSML｜invoke name="write_effect">hidden',
+          ]),
+        )
+        .mockImplementationOnce(() =>
+          stream(
             primary,
-            [{ type: "toolCall", id: "real", name: "write_effect", arguments: { value: "once" } }],
-            "toolUse",
+            message(
+              primary,
+              [
+                {
+                  type: "toolCall",
+                  id: "real",
+                  name: "write_effect",
+                  arguments: { value: "once" },
+                },
+              ],
+              "toolUse",
+            ),
           ),
-        ),
-      )
-      .mockImplementation(() => streamedText(primary, ["Done."]));
+        )
+        .mockImplementation(() => streamedText(primary, ["Done."]));
 
-    const events = await run(input);
-    expect(events.at(-1)).toEqual({ type: "done", text: "Checking.\nDone." });
-    expect(
-      events
-        .filter((event) => event.type === "text")
-        .map((event) => event.text)
-        .join(""),
-    ).toBe("Checking.\nDone.");
-    expect(JSON.stringify(providerState.stream.mock.calls[1]?.[1].messages)).not.toContain(
-      "hidden",
-    );
-    expect(input.executeTool).toHaveBeenCalledTimes(1);
-  });
+      const events = await run(input);
+      expect(events.at(-1)).toEqual({ type: "done", text: `${narration}Done.` });
+      expect(
+        events
+          .filter((event) => event.type === "text")
+          .map((event) => event.text)
+          .join(""),
+      ).toBe(`${narration}Done.`);
+      expect(JSON.stringify(providerState.stream.mock.calls[1]?.[1].messages)).not.toContain(
+        "hidden",
+      );
+      expect(input.executeTool).toHaveBeenCalledTimes(1);
+    },
+  );
 
   it("bounds retries for DSML returned only in the final message", async () => {
     providerState.stream.mockImplementation(() =>
       stream(
         primary,
-        message(primary, [{ type: "text", text: "< | DSML | function_calls>hidden" }], "stop"),
+        message(
+          primary,
+          [{ type: "text", text: "Checking.< | DSML | function_calls>hidden" }],
+          "stop",
+        ),
       ),
     );
     await expect(run(request())).rejects.toThrow("Tool call validation failed");
     expect(providerState.stream).toHaveBeenCalledTimes(2);
   });
 
-  it("preserves DSML examples inside code fences", async () => {
-    const example = "```xml\n<|DSML|calls>\n</|DSML|calls>\n```";
+  it.each(["```", "````", "~~~~"])("preserves DSML inside %s fences", async (fence) => {
+    const inner = fence.length > 3 ? `${fence.slice(1)}\n` : "";
+    const example = `${fence}xml\n${inner}<|DSML|calls>\n</|DSML|calls>\n${fence}`;
     providerState.stream.mockImplementation(() => streamedText(primary, [...example]));
     expect((await run(request())).at(-1)).toEqual({ type: "done", text: example });
   });
