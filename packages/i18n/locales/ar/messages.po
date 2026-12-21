@@ -13224,6 +13224,10 @@ msgstr "قيد الانتظار"
 msgid "Permissions"
 msgstr "الأذونات"
 
+#: apps/web/src/pages/shell/composer/composer-parts.tsx
+msgid "Person"
+msgstr "شخص"
+
 #: apps/web/src/pages/shell/bots/agent-import-plan.tsx
 msgid "Persona"
 msgstr "الشخصية"
