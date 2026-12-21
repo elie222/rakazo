@@ -14,12 +14,15 @@ export const USE_MEMORY = 88;
 // Plan batches against guest memory independently of the per-command output cap.
 const memoryLimit = 32 * 1024 ** 2;
 const chunkBytes = 640 * 1024;
+const free = (dir: string) => `$(df -B1 --output=avail ${dir} 2>/dev/null | tail -1 | tr -d " ")`;
+
+const remainingMemory = free("/dev/shm");
+
 export function archiveSpace(memory: boolean, diskOnly = false) {
-  const free = (dir: string) => `$(df -B1 --output=avail ${dir} 2>/dev/null | tail -1 | tr -d " ")`;
   if (diskOnly) return [`available=${free("/tmp")}`];
   if (memory)
     return [
-      `available=${free("/dev/shm")}`,
+      `available=${remainingMemory}`,
       `if [ "$available" -gt ${memoryLimit} ]; then available=${memoryLimit}; fi`,
     ];
   return [
@@ -85,7 +88,7 @@ export function parseSelection(output: string) {
 
 // Include tar headers and padding even when the raw file bytes fit on disk.
 const entryOverhead = 2048;
-export const needsParts = `if [ "$files" -gt 0 ] && [ "$available" -gt 0 ] && [ "$((bytes + files * ${entryOverhead}))" -gt "$((available * 3 / 4))" ]; then`;
+const needsParts = `if [ "$files" -gt 0 ] && [ "$available" -gt 0 ] && [ "$((bytes + files * ${entryOverhead}))" -gt "$((available * 3 / 4))" ]; then`;
 
 // Split the original inventory, never a fresh walk per part. A single large file
 // streams without staging. Bound the part report below the command output limit.
@@ -121,6 +124,27 @@ if len(parts) > 1 or (len(parts) == 1 and total > budget):
     print('RKZPARTS', available, *parts, 'END')
     sys.exit(${PARTS_READY})
 `)} "$archive" "$available"`;
+
+export function planArchiveParts(memory: boolean, cleanup: string) {
+  return [
+    // The inventory occupies memory until the part lists replace it.
+    ...(memory ? [...archiveSpace(true), `[ "$available" -gt 0 ] || { ${cleanup}; exit 1; }`] : []),
+    needsParts,
+    `  ${prepareParts}`,
+    "  status=$?",
+    `  if [ "$status" -ne 0 ]; then ${cleanup}`,
+    // Many small lists can consume more pages than the original inventory.
+    ...(memory
+      ? [
+          `    if [ "$status" -eq ${PARTS_READY} ]; then [ "${remainingMemory}" -ge "$((available * 3 / 4))" ] || exit 1; fi`,
+        ]
+      : []),
+    '    exit "$status"',
+    "  fi",
+    '  rm -f -- "$archive.part."[0-9]*',
+    "fi",
+  ];
+}
 
 // Boat signed URLs cannot read /dev/shm. Transfer one bounded slice at a
 // time and reject incomplete output before the tar reader can accept it.

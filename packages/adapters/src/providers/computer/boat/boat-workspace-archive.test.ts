@@ -35,6 +35,7 @@ import {
   PARTS_READY,
   parseParts,
   parseSelection,
+  planArchiveParts,
   prepareParts,
   reportLimit,
   USE_MEMORY,
@@ -140,6 +141,25 @@ it("uses memory with little disk space and groups more files than the part limit
   });
   expect(result.bytes).toBe(size * entries.length);
   expect(result.parts.length).toBeLessThan(entries.length);
+});
+
+it("reserves space for the inventory and rejects part lists that crowd out the archive", async () => {
+  const { archive } = await workspace();
+  await writeFile(`${archive}.list`, "./large\0./empty\0");
+  await writeFile(`${archive}.sizes`, "24117248\n0\n");
+  const run = (remaining: number) => {
+    const df = `df() { if [ -f "$archive.part.0" ]; then echo ${remaining}; else echo 20971520; fi; }`;
+    return spawnSync("bash", ["-c", [df, ...planArchiveParts(true, ":")].join("\n")], {
+      env: { ...process.env, archive, files: "2", bytes: "24117248" },
+      encoding: "utf8",
+    });
+  };
+  const result = run(20971520);
+  expect(result.status).toBe(PARTS_READY);
+  expect(result.stdout).toContain("RKZPARTS 20971520 ");
+  await rm(`${archive}.part.0`);
+  await rm(`${archive}.part.1`);
+  expect(run(10485760).status).toBe(1);
 });
 
 it("refuses disk fallback when the inventory needs more than 4096 parts", async () => {

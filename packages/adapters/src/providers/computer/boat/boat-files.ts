@@ -63,9 +63,8 @@ import {
   archivePartCommand,
   archiveSpace,
   memoryArchive,
-  needsParts,
   parseSelection,
-  prepareParts,
+  planArchiveParts,
   reportLimit,
   USE_MEMORY,
 } from "./boat-export-parts.js";
@@ -888,13 +887,14 @@ export function archiveBoatWorkspaceCommand(
 ): string {
   const { limits, workspace = BOAT_WORKSPACE } = options;
   const plan = limits && WorkspaceExport.plans.get(limits);
+  const memory = archive.startsWith("/dev/shm/");
   const cleanup =
     'rm -f -- "$archive.list" "$archive.list.delta" "$archive.sizes" "$archive.sizes.delta" "$archive.errors"';
   return [
     `archive=${shellQuote(archive)}`,
     // Archives an interrupted export left behind.
-    `find ${archive.startsWith("/dev/shm/") ? "/dev/shm" : "/tmp"} -maxdepth 1 -name '${path.basename(BOAT_ARCHIVE_PREFIX)}*' -mmin +240 -delete 2>/dev/null`,
-    ...(limits ? archiveSpace(archive.startsWith("/dev/shm/"), options.diskOnly) : []),
+    `find ${memory ? "/dev/shm" : "/tmp"} -maxdepth 1 -name '${path.basename(BOAT_ARCHIVE_PREFIX)}*' -mmin +240 -delete 2>/dev/null`,
+    ...(limits && !memory ? archiveSpace(false, options.diskOnly) : []),
     `cd ${shellQuote(workspace)} || exit 2`,
     'exec 3> "$archive.list" || exit 2',
     // Names start with `./`, so tar never reads one as an option.
@@ -916,16 +916,7 @@ export function archiveBoatWorkspaceCommand(
         ]
       : []),
     ...(plan?.candidates.size ? [`${filterExport(plan)} || { ${cleanup}; exit 86; }`] : []),
-    ...(limits
-      ? [
-          needsParts,
-          `  ${prepareParts}`,
-          "  status=$?",
-          `  if [ "$status" -ne 0 ]; then ${cleanup}; exit "$status"; fi`,
-          '  rm -f -- "$archive.part."[0-9]*',
-          "fi",
-        ]
-      : []),
+    ...(limits ? planArchiveParts(memory, cleanup) : []),
     ...archiveListing(),
     cleanup,
     'exit "$status"',
