@@ -30,6 +30,7 @@ import { getLogger } from "@rakazo/logging";
 import { activeCodingAgent } from "../cloud-agents/coding-agent-activity.js";
 import { RemoteDiskAgentHomeStore } from "../storage/home-remote-disk.js";
 import { diskUpdate, measureComputerDisk } from "./computer-disk.js";
+import { suspensionWindow } from "./computer-execution-lease.js";
 import { activeLimitReached, idleState, sandboxIdleMs } from "./computer-idle-policy.js";
 import {
   ABANDONED_SUSPEND_CLAIM_MS,
@@ -37,12 +38,7 @@ import {
   scheduleComputerSleep,
   scheduleHoldRenewal,
 } from "./computer-idle-schedule.js";
-import {
-  EXECUTION_LEASE_MS,
-  rollbackSuspension,
-  screenLeaseIdForRun,
-  toComputerRef,
-} from "./computer-lifecycle.js";
+import { rollbackSuspension, screenLeaseIdForRun, toComputerRef } from "./computer-lifecycle.js";
 import { announceUnsavedHome, postComputerNote, reportStuckComputer } from "./computer-notes.js";
 import { announceComputerStatus } from "./computer-status-events.js";
 import { checkpointComputerWorkspace, sleepDeferReason } from "./computer-workspace.js";
@@ -494,16 +490,7 @@ export async function sleepComputerIfIdle(
     providerRef: computer.providerRef,
     updatedAt: checkpointedAt,
   };
-  // Control renewals advance updatedAt without taking the claim. Bound the stamp itself,
-  // so a delayed retry still accepts those renewals but cannot release a successor's claim.
-  // Takeover requires a full lease. Leave half a lease for clock skew between processes.
-  const ownClaim = {
-    ...suspensionClaim,
-    updatedAt: {
-      gte: checkpointedAt,
-      lt: new Date(checkpointedAt.getTime() + EXECUTION_LEASE_MS / 2),
-    },
-  };
+  const ownClaim = { ...suspensionClaim, updatedAt: suspensionWindow(checkpointedAt) };
 
   const clearGone = async () => {
     // Nothing is left to checkpoint or stop. Retrying would fail the same way every idle
