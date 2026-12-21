@@ -3301,7 +3301,7 @@ describe("BoatSandboxProvider", () => {
           type: "command.finished",
           success: false,
           exitCode: 87,
-          stdout: `RKZPARTS 1000000 ${token} ${token} END`,
+          stdout: `RKZPARTS ${24 * gib} ${token} ${token} END`,
           stderr: "",
           timedOut: false,
         };
@@ -3344,7 +3344,7 @@ describe("BoatSandboxProvider", () => {
           type: "command.finished",
           success: false,
           exitCode: 87,
-          stdout: `RKZPARTS 1000000 ${token} ${token} END`,
+          stdout: `RKZPARTS 1500000 ${token} ${token} END`,
           stderr: "",
           timedOut: false,
         };
