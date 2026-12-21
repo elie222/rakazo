@@ -13225,6 +13225,10 @@ msgstr "待處理"
 msgid "Permissions"
 msgstr "權限"
 
+#: apps/web/src/pages/shell/composer/composer-parts.tsx
+msgid "Person"
+msgstr "成員"
+
 #: apps/web/src/pages/shell/bots/agent-import-plan.tsx
 msgid "Persona"
 msgstr "人設"

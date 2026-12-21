@@ -13224,6 +13224,10 @@ msgstr "בהמתנה"
 msgid "Permissions"
 msgstr "הרשאות"
 
+#: apps/web/src/pages/shell/composer/composer-parts.tsx
+msgid "Person"
+msgstr "אדם"
+
 #: apps/web/src/pages/shell/bots/agent-import-plan.tsx
 msgid "Persona"
 msgstr "פרסונה"

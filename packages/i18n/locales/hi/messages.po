@@ -13224,6 +13224,10 @@ msgstr "लंबित"
 msgid "Permissions"
 msgstr "अनुमतियाँ"
 
+#: apps/web/src/pages/shell/composer/composer-parts.tsx
+msgid "Person"
+msgstr "व्यक्ति"
+
 #: apps/web/src/pages/shell/bots/agent-import-plan.tsx
 msgid "Persona"
 msgstr "व्यक्तित्व"
