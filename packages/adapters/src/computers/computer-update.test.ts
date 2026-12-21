@@ -1024,6 +1024,7 @@ function takeoverQueue(
         return { count: 1 };
       },
     ),
+    findUnique: vi.fn(async () => computerRow),
     findUniqueOrThrow: vi.fn(async () => computerRow),
   };
   const run = {
