@@ -165,12 +165,21 @@ export class BoatFiles {
       };
       let result = await run(archiveBoatWorkspaceCommand(archive, { limits }));
 
-      if (result.exitCode === PARTS_READY && limits && !plan?.candidates.size && !result.timedOut)
+      let reuseReport = plan?.candidates.size ? result.stdout : undefined;
+      if (result.exitCode === PARTS_READY && limits && !result.timedOut) {
+        let report = result.stdout;
+        if (reuseReport !== undefined) {
+          const newline = report.indexOf("\n");
+          if (newline < 0) throw new ExportCacheMiss();
+          reuseReport = report.slice(0, newline);
+          report = report.slice(newline + 1);
+        }
         ({
           parts,
           available: guestAvailableBytes,
           bytes: selectedBytes,
-        } = parseParts(result.stdout, limits));
+        } = parseParts(report, limits));
+      }
       // Files can grow after listing. Charge actual decompressed bytes across all parts.
       const budget = limits && workspaceArchiveBudget(limits);
       for (let index = 0; index < (parts?.length ?? 1); index++) {
@@ -202,7 +211,8 @@ export class BoatFiles {
           throw reason ? new WorkspaceSaveFailedError(reason, { cause: failure }) : failure;
         }
 
-        if (plan?.candidates.size) yield* plan.recover(result.stdout, context.signal);
+        if (index === 0 && plan && reuseReport !== undefined)
+          yield* plan.recover(reuseReport, context.signal);
         const transferMs = Math.floor(
           BOAT_ARCHIVE_TRANSFER_TIMEOUT_MS - (performance.now() - started - archiveMs),
         );
@@ -843,7 +853,7 @@ export function archiveBoatWorkspaceCommand(
   const { limits, workspace = BOAT_WORKSPACE } = options;
   const plan = limits && WorkspaceExport.plans.get(limits);
   const cleanup =
-    'rm -f -- "$archive.list" "$archive.list.delta" "$archive.sizes" "$archive.errors"';
+    'rm -f -- "$archive.list" "$archive.list.delta" "$archive.sizes" "$archive.sizes.delta" "$archive.errors"';
   return [
     `archive=${shellQuote(archive)}`,
     // Archives an interrupted export left behind.
@@ -870,7 +880,7 @@ export function archiveBoatWorkspaceCommand(
       : []),
     ...(plan?.candidates.size ? [`${filterExport(plan)} || { ${cleanup}; exit 86; }`] : []),
     'available=$(df -B1 --output=avail /tmp 2>/dev/null | tail -1 | tr -d " ")',
-    ...(limits && !plan?.candidates.size
+    ...(limits
       ? [
           'if [ "$files" -gt 1 ] && [ "$available" -gt 0 ] && [ "$bytes" -gt "$available" ]; then',
           `  ${prepareParts}`,

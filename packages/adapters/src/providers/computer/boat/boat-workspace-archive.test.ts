@@ -24,7 +24,13 @@ import { LocalAgentHomeStore } from "../../../storage/home.js";
 import { packHome } from "../../../storage/home-archive.js";
 import { readWorkspaceArchive } from "../../../storage/workspace-archive.js";
 import { filterExport } from "./boat-export.js";
-import { PARTS_READY, parseParts, parseSelection, reportLimit } from "./boat-export-parts.js";
+import {
+  PARTS_READY,
+  parseParts,
+  parseSelection,
+  prepareParts,
+  reportLimit,
+} from "./boat-export-parts.js";
 import { archivePartCommand } from "./boat-files.js";
 import { inventoryCommand, restoreCommand, uploadRestore } from "./boat-restore.js";
 import { archiveBoatWorkspaceCommand } from "./boat-sandbox.js";
@@ -423,7 +429,8 @@ it.skipIf(process.platform === "win32")(
     first.remember();
     const second = plan();
     await second.prepare(signal);
-    const filter = async (entry: string) => {
+    const filter = async (entry: string, sizes = entry ? bytes.length + "\n" : "") => {
+      await writeFile(archive + ".sizes", sizes);
       await writeFile(`${archive}.list`, entry);
       const report = execFileSync(
         "bash",
@@ -436,6 +443,15 @@ it.skipIf(process.platform === "win32")(
     const hit = await filter(entry);
     expect(hit.list).toBe("");
     expect((await filter("")).report.trim()).toBe("RKZ1 END");
+    const mixed = await filter(`./one\0${entry}./two\0`, `3\n${bytes.length}\n5\n`);
+    expect(mixed.report).toBe(hit.report);
+    const split = spawnSync("bash", ["-c", prepareParts], {
+      env: { ...process.env, available: "6", archive },
+      encoding: "utf8",
+    });
+    expect(split.status).toBe(PARTS_READY);
+    const { parts } = parseParts(split.stdout, { maxFiles: 2, maxBytes: 8 });
+    expect(parts.map((part) => part.maxBytes)).toEqual([3, 5]);
     await chmod(file, 0o700);
     expect((await filter(entry)).list).toBe(entry);
     await chmod(file, 0o600);
