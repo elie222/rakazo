@@ -1,7 +1,7 @@
 import { Agent } from "@earendil-works/pi-agent-core";
 import { AssistantMessageEventStream } from "@earendil-works/pi-ai/utils/event-stream";
 import { createLogger, createTestSink, getLogger, installLogger } from "@rakazo/logging";
-import { describe, expect, it, vi } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 import {
   approvalPausedToolResult,
   internalAgentToolResult,
@@ -55,7 +55,13 @@ it("keeps nested pages intact even near the tool budget without exposing them to
   expect(JSON.stringify(direct.content)).not.toContain(page.body);
 });
 
-describe.runIf(Boolean(codeModeRuntime("bot")))("isolated code mode", () => {
+// CI supplies a runtime only to this suite so other process tests keep their direct tools.
+const testDeno = process.env.TEST_CODE_MODE_DENO;
+describe.runIf(Boolean(testDeno || codeModeRuntime("bot")))("isolated code mode", () => {
+  beforeEach(() => {
+    if (testDeno) vi.stubEnv("CODE_MODE_DENO", testDeno);
+  });
+
   it("runs a saved inbox script before the next model choice with fresh data and matching scope", async () => {
     const run = {
       trigger: "routine",
@@ -88,11 +94,8 @@ describe.runIf(Boolean(codeModeRuntime("bot")))("isolated code mode", () => {
     expect(state.routineScript).not.toContain("Yesterday");
     const today = hostFor(async () => ({ subject: "Today" }));
     vi.stubEnv("CODE_MODE_BOT_IDS", "other");
-    try {
-      expect(await prepareRoutineScript(ctx, today.request, ctx.task.prompt)).toBeUndefined();
-    } finally {
-      vi.unstubAllEnvs();
-    }
+    expect(await prepareRoutineScript(ctx, today.request, ctx.task.prompt)).toBeUndefined();
+    vi.stubEnv("CODE_MODE_BOT_IDS", "bot");
     run.userId = "two";
     expect((await prepareRoutineScript(ctx, today.request, ctx.task.prompt))?.code).toBeUndefined();
     run.userId = "one";
