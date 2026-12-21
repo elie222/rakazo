@@ -142,6 +142,7 @@ export async function loadSavedTurn(services: RunExecutorServices, hold: RunHold
   }
   return {
     turnCheckpoint,
+    pendingWorkspaceSave: saved?.pendingWorkspaceSave,
     introEffects: saved?.introEffects ?? [],
     checkpointLoadError,
     storedTurnCheckpoint,
@@ -525,6 +526,7 @@ export async function connectRun(
   const { deps, run, runId, fence, computerLease, lease } = hold;
   const { bot, configuredMemory, privateMemberUserId, storedConnections, thread } = parts.records;
   const runAbortController = new AbortController();
+  const toolAbortController = new AbortController();
   hold.abort.controller = runAbortController;
   if (!lease.valid) runAbortController.abort();
   bindRunShutdown(hold, deps.shutdownSignal);
@@ -553,7 +555,7 @@ export async function connectRun(
     botId: bot.id,
     runId,
     screenLeaseId: screenLeaseIdForRun(computerLease, runId, fence),
-    signal: runAbortController.signal,
+    signal: AbortSignal.any([runAbortController.signal, toolAbortController.signal]),
     ...connectedContext(connectedPlugins),
   };
   const memoryScope = configuredMemory
@@ -601,6 +603,7 @@ export async function connectRun(
   }).catch(() => []);
   return {
     runAbortController,
+    toolAbortController,
     connectedPlugins,
     context,
     memoryScope,

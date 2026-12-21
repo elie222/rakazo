@@ -27,6 +27,7 @@ import { fallbackSystemPrompt, withInitialSteering } from "../runtime.prompt.js"
 import { sanitizeError } from "./pi-runtime-errors.js";
 import {
   HISTORY_ASSISTANT,
+  isEmptySystemNotice,
   isHistoryReply,
   isTurnInterim,
   NO_USAGE,
@@ -205,7 +206,15 @@ export async function preparePiTurn(
             : midTaskMessageFromPrompt(steeringText(item), item.origin),
         request.promptSpeaker ? speakerText(request.promptSpeaker, request.prompt) : request.prompt,
       );
-      if (initialSteering.length || images?.length) request.routineScript = undefined;
+      if (request.routineScript) {
+        const interrupted = Boolean(initialSteering.length || images?.length);
+        getLogger().info("routine.script_offer", {
+          available: offeredToolNames.has("code_mode"),
+          interrupted,
+          cached: Boolean(request.routineScript.code),
+        });
+        if (interrupted) request.routineScript = undefined;
+      }
       const script = request.routineScript;
       const tool = script?.code && getTools().find((t) => t.name === "code_mode");
       if (!tool || !script?.code) {
@@ -374,7 +383,8 @@ export async function preparePiTurn(
 
     if (host.pausePending || replayTerminated) return;
     const addedHistory = withoutSteeringMessages(request.history, initialSteering).filter(
-      (message) => message.id && !representedHistoryIds.has(message.id),
+      (message) =>
+        message.id && !representedHistoryIds.has(message.id) && !isEmptySystemNotice(message),
     );
     // Interleaved history belongs to other turns. Never claim it or save just the suffix
     // after it, even if the run checkpoints again.

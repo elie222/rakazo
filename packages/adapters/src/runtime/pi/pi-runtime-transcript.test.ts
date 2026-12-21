@@ -98,6 +98,8 @@ async function conversation(
     instructions?: string;
     speaker?: string;
     queuedBefore?: number;
+    receipt?: string;
+    secrets?: string[];
     update?: "progress" | "approval";
   }>,
   resultSize = 1,
@@ -112,7 +114,7 @@ async function conversation(
   const history: AgentRunRequest["history"] = [];
   for (const [
     turn,
-    { ask, steps, delay, instructions, speaker, queuedBefore, update },
+    { ask, steps, delay, instructions, speaker, queuedBefore, update, secrets },
   ] of turns.entries()) {
     if (delay) vi.advanceTimersByTime(delay);
     const position =
@@ -126,6 +128,9 @@ async function conversation(
       content: ask,
       speaker,
     });
+    const receipt = turns[turn]?.receipt;
+    if (receipt)
+      history.splice(-1, 0, { id: `receipt-${turn}`, role: "assistant", content: receipt });
     const sent: Body[] = [];
     const runtime = new PiAgentRuntime({
       onContextDecision: ({ turnReuse }) => {
@@ -174,7 +179,7 @@ async function conversation(
           saved: String(args.file).repeat(resultSize),
         }),
         onTranscript: (value) => {
-          transcript = keptTurnTranscript(value, []);
+          transcript = keptTurnTranscript(value, secrets ?? []);
         },
         model: {
           cacheCapabilities,
@@ -288,11 +293,30 @@ describe("Pi turn transcript", () => {
     },
   );
 
+  it("replays a queued request that ran after a later arrival", async () => {
+    const turns = [
+      { ask: "Save a.", steps: [[{ id: "toolu_a", file: "a" }], "Saved a."] },
+      { ask: "What changed?", steps: ["One note."] },
+      { ask: "Check my notes.", steps: ["Checked."] },
+      { ask: "Continue.", steps: ["Done."] },
+    ];
+    const sequential = await conversation(turns);
+    const queued = await conversation(
+      turns.map((turn, i) => (i === 2 ? { ...turn, queuedBefore: 0 } : turn)),
+    );
+    expect(queued.bodies.at(-1)).toEqual(sequential.bodies.at(-1));
+  });
+
   it("does not move queued input across unrelated messages", async () => {
     const { history } = await conversation([
       { ask: "Save a.", steps: [[{ id: "toolu_a", file: "a" }], "Saved a."] },
       { ask: "What changed?", queuedBefore: 0, steps: ["One note."] },
     ]);
+    const replay = (entries: AgentRunRequest["history"]) =>
+      toHistory(entries, "", undefined, new Set(["save_note"]));
+    const notice = { id: "notice", role: "system" as const, content: "" };
+    expect(replay(history.toSpliced(2, 0, notice))).toEqual(replay(history));
+
     for (const role of ["system", "user", "assistant"] as const) {
       const interrupted = [...history];
       interrupted.splice(2, 0, {
@@ -301,15 +325,15 @@ describe("Pi turn transcript", () => {
         content: "Interruption.",
         ...(role === "assistant" && { turn: { kind: "progress" as const, runId: "unrelated" } }),
       });
-      const replay = toHistory(interrupted, "", undefined, new Set(["save_note"]));
-      expect(replay.map((m) => m.rakazoMessageId)).toEqual([
+      const messages = replay(interrupted);
+      expect(messages.map((m) => m.rakazoMessageId)).toEqual([
         "ask-0",
         "ask-1",
         "other",
         "reply-0",
         "reply-1",
       ]);
-      expect(JSON.stringify(replay)).not.toContain("toolu_a");
+      expect(JSON.stringify(messages)).not.toContain("toolu_a");
     }
   });
 
@@ -431,6 +455,21 @@ describe("Pi turn transcript", () => {
         { scope: "connection", readCostPerMillion: 1, writeCostPerMillion: 1 },
       );
       expect(diagnostics.at(-1)).toMatchObject({ reason: "expired", ageMs: 300_000 });
+      const peer = await conversation([
+        turns[0]!,
+        {
+          ask: "Peer message",
+          instructions: "Reply to a peer.",
+          steps: ["Acknowledged."],
+          delay: 240_000,
+        },
+        { ask: "Any updates?", steps: ["None."], delay: 60_000 },
+      ]);
+      expect(peer.diagnostics.at(-1)).toMatchObject({
+        reason: "expired",
+        earlierReply: true,
+        ageMs: 300_000,
+      });
       expect(diagnostics.some((d) => d.reason === "retained")).toBe(true);
       expect(changed.diagnostics.at(-1)).toMatchObject({
         reason: "digest",
@@ -447,6 +486,76 @@ describe("Pi turn transcript", () => {
       vi.useRealTimers();
     }
   });
+
+  it.each([false, true])(
+    "reuses only verified history after redaction (changed instructions: %s)",
+    async (changed) => {
+      const turns = Array.from({ length: 7 }, (_, i) => ({
+        ask: `Save note ${i}`,
+        steps: [[{ id: `toolu_${i}`, file: "a" }], "Saved."],
+      }));
+      const { bodies, diagnostics } = await conversation(
+        [
+          ...turns,
+          {
+            ask: "Save the last note",
+            secrets: ["z".repeat(9500)],
+            steps: [[{ id: "toolu_final", file: "z" }], "Saved."],
+          },
+          {
+            ask: "Any updates?",
+            steps: ["None."],
+            instructions: changed ? "Use the updated notebook." : undefined,
+          },
+        ],
+        9500,
+      );
+      const before = bodies.at(-2)![0]!.messages;
+      const after = bodies.at(-1)![0]!.messages;
+      expect(content(bodies.at(-2)!.at(-1)!.messages)).toContain("z".repeat(9500));
+      expect(content(after)).not.toContain("z".repeat(9500));
+      expect(content(after)).toContain("[redacted]");
+      expect(diagnostics.at(-1)?.reason).toBe(changed ? "digest" : "partial");
+      expect(content(after.slice(0, before.length)) === content(before)).toBe(!changed);
+    },
+  );
+
+  it.each([undefined, "Delivered to the other bot."])(
+    "verifies the last matching prefix across peer replies and receipt %s",
+    async (receipt) => {
+      const turns = Array.from({ length: 8 }, (_, i) => ({
+        ask: `Save note ${i}`,
+        steps: [[{ id: `toolu_${i}`, file: "a" }], "Saved."],
+      }));
+      const { bodies, diagnostics } = await conversation(
+        [
+          ...turns,
+          { ask: "Peer question", steps: ["Peer answer"], instructions: "Respond to a peer." },
+          {
+            ask: "Second peer question",
+            steps: ["Second answer"],
+            instructions: "Respond to a peer.",
+          },
+          { ask: "Back to my notes", steps: ["Done."], receipt },
+        ],
+        9500,
+      );
+      const prior = bodies[turns.length - 1]!.at(-1)!.messages;
+      const follow = bodies.at(-1)![0]!.messages;
+      expect(content(follow.slice(0, prior.length)) === content(prior)).toBe(true);
+      const suffix = content(follow.slice(prior.length));
+      for (const text of [
+        "Peer question",
+        "Peer answer",
+        "Second peer question",
+        "Second answer",
+        receipt,
+        "Back to my notes",
+      ])
+        if (text) expect(suffix).toContain(text);
+      expect(diagnostics.at(-1)).toMatchObject({ earlierReply: true, reason: "retained" });
+    },
+  );
 
   it("extends the cached request after older exchanges fall out of history", async () => {
     const { bodies } = await conversation(

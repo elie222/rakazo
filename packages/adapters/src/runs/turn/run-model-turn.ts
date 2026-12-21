@@ -6,7 +6,12 @@ import {
   isAppConnectionFollowUp,
   redactSecrets,
 } from "@rakazo/core";
-import { isDatabaseUnavailable, recordUsage } from "@rakazo/db";
+import {
+  isDatabaseUnavailable,
+  loadRunTurnCheckpoint,
+  recordUsage,
+  saveRunTurnCheckpoint,
+} from "@rakazo/db";
 import { bestEffort, getLogger } from "@rakazo/logging";
 import { buildAgentMemoryPrompt } from "../../memory/memory-context.prompt.js";
 import { prepareRoutineScript } from "../../routines/routine-script.js";
@@ -41,7 +46,7 @@ import {
   offeredFleetTools,
 } from "../tools/run-tool-selection.js";
 import { applyTool } from "../tools/run-tools.js";
-import { consumeRunEvents } from "./run-turn.js";
+import { consumeRunEvents, handbackSaveTarget } from "./run-turn.js";
 import { claimRunSteering } from "./run-turn-images.js";
 import { appendToolCompletionAudit, toolCompletionOutcome } from "./tool-completion-audit.js";
 import { toolResultFingerprint } from "./tool-loop.js";
@@ -75,9 +80,12 @@ export async function runModelTurn(
   // when this worker still owns it.
   const interruptedByShutdown = async () => {
     if (!deps.shutdownSignal?.aborted) return false;
-    if (!ctx.state.terminalCheckpointComplete) {
-      await ctx.computer.checkpoint.flush().catch(() => undefined);
-    }
+    if (
+      !state.terminalCheckpointComplete &&
+      state.lease.valid &&
+      ctx.computer.checkpoint.hasLocalChanges()
+    )
+      await bestEffort("run.save_interrupted_workspace", saveInterruptedWorkspace(ctx));
     return true;
   };
   try {
@@ -112,6 +120,10 @@ export async function runModelTurn(
         caughtError = completionError;
       }
     }
+    // The drain deadline can expire during the failed turn's save too.
+    if (!state.terminalCheckpointComplete && !deps.shutdownSignal?.aborted)
+      await ctx.computer.checkpoint.flush().catch(() => undefined);
+    if (await interruptedByShutdown()) return;
     if (isDatabaseUnavailable(caughtError)) {
       await requeueRunAfterDatabaseOutage(ctx);
       return;
@@ -478,5 +490,21 @@ async function keepTurnForComputerRetry(ctx: RunContext, executionId: string) {
   await bestEffort(
     "run.computer_failure_checkpoint",
     saveTurnCheckpoint(ctx, capture(), snapshotReply(ctx.state.reply)),
+  );
+}
+
+// A terminal save can time out without a resumable model step. Preserve any
+// existing transcript and never invent one just to carry the disk fingerprint.
+async function saveInterruptedWorkspace(ctx: RunContext) {
+  const pendingWorkspaceSave = await handbackSaveTarget(ctx);
+  if (!pendingWorkspaceSave) return;
+  const { deps, run, workerId, fence } = ctx;
+  const blob = await loadRunTurnCheckpoint(deps.prisma, run);
+  await saveRunTurnCheckpoint(
+    deps.prisma,
+    run,
+    workerId,
+    fence,
+    blob ? JSON.stringify({ ...JSON.parse(blob), pendingWorkspaceSave }) : { pendingWorkspaceSave },
   );
 }

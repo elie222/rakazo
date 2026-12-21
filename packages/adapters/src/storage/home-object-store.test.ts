@@ -30,6 +30,7 @@ import {
   checkpointRunComputerWorkspace,
   restoreComputerWorkspace,
 } from "../computers/computer-workspace.js";
+import { exportStaging, WorkspaceExport } from "../computers/workspace-export.js";
 import { createAgentHomeStore } from "./create-home-store.js";
 import { LocalAgentHomeStore } from "./home.js";
 import {
@@ -312,6 +313,9 @@ describe("ObjectAgentHomeStore", () => {
     );
     const dir = await staged({ marker: "a" });
     await store.commit("bot-1", dir, context);
+    // The day's first incremental save predates the large file.
+    await writeFile(path.join(dir, "marker"), "initial");
+    await writer.commit("bot-1", dir, context);
     const payload = randomBytes(2 * 1024 ** 2);
     await writeFile(path.join(dir, "payload"), payload);
     await writer.commit("bot-1", dir, context);
@@ -341,6 +345,113 @@ describe("ObjectAgentHomeStore", () => {
     expect((await readFile(path.join(fresh.pathFor("bot-1"), "payload"))).equals(payload)).toBe(
       true,
     );
+  });
+
+  it("stops re-uploading stable payloads added in separate saves", async ({ onTestFinished }) => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(new Date("2026-05-10T12:00:00Z"));
+    onTestFinished(() => {
+      vi.useRealTimers();
+    });
+    const { root, storage, records, otherHost } = await setup();
+    const writer = new ObjectAgentHomeStore(
+      root,
+      storage,
+      records,
+      undefined,
+      undefined,
+      true,
+      "true",
+    );
+    const dir = await staged({ marker: "initial" });
+    const a = randomBytes(2 * 1024 ** 2);
+    const b = randomBytes(a.length);
+    await writeFile(path.join(dir, "a"), a);
+    await writer.commit("bot-1", dir, context);
+    await writeFile(path.join(dir, "b"), b);
+    await writer.commit("bot-1", dir, context);
+    const edit = async (marker: string) => {
+      await writeFile(path.join(dir, "marker"), marker);
+      await writer.commit("bot-1", dir, context);
+    };
+    await edit("one");
+    await edit("two");
+    const keys = new Set(storage.objects.keys());
+    await edit("three");
+    const written = [...storage.objects]
+      .filter(([key]) => !keys.has(key))
+      .reduce((n, [, v]) => n + v.bytes.length, 0);
+    expect(written).toBeLessThan(32768);
+    await writer.sweep(Date.now() + 48 * 3600000);
+    const reader = await otherHost();
+    await reader.hydrate("bot-1");
+    for (const [name, expected] of [
+      ["a", a],
+      ["b", b],
+      ["marker", Buffer.from("three")],
+    ] as const) {
+      expect((await readFile(path.join(reader.pathFor("bot-1"), name))).equals(expected)).toBe(
+        true,
+      );
+    }
+  });
+
+  it("reuses a block still in flight and publishes only after it finishes", async () => {
+    const { root, storage, records, otherHost } = await setup();
+    const writer = new ObjectAgentHomeStore(
+      root,
+      storage,
+      records,
+      undefined,
+      undefined,
+      true,
+      "true",
+    );
+    const payload = "p".repeat(2 * 1024 ** 2);
+    const dir = await staged({ a: payload, b: payload, c: "tail" });
+    const release = deferred();
+    const put = storage.put.bind(storage);
+    const writes = vi
+      .spyOn(storage, "put")
+      .mockImplementationOnce(put)
+      .mockImplementationOnce(async (...args) => {
+        await release.promise;
+        await put(...args);
+      });
+    const commit = writer.commit("bot-1", dir, context);
+    try {
+      // Headers for a, b and the tail plus one shared payload.
+      await vi.waitFor(() => expect(storage.objects.size).toBe(3));
+      expect(writes).toHaveBeenCalledTimes(4);
+      expect((await records.load("bot-1"))?.revision).toBeFalsy();
+    } finally {
+      release.resolve();
+      await commit;
+    }
+    const reader = await otherHost();
+    // Complete later parts first. The reader must leave the next batch alone
+    // until it can deliver this one in order.
+    const first = deferred();
+    const get = storage.get.bind(storage);
+    let started = 0;
+    let finished = 0;
+    vi.spyOn(storage, "get").mockImplementation(async function* (key) {
+      if (!key.includes("/blocks/")) return yield* get(key);
+      if (++started === 1) await first.promise;
+      yield* get(key);
+      finished++;
+    });
+    const reading = reader.hydrate("bot-1");
+    try {
+      await vi.waitFor(() => expect(finished).toBe(2));
+      expect(started).toBe(3);
+    } finally {
+      first.resolve();
+      await reading;
+    }
+    expect(started).toBe(4);
+    for (const name of ["a", "b"])
+      expect(await readFile(path.join(reader.pathFor("bot-1"), name), "utf8")).toBe(payload);
   });
 
   it("keeps the published backup on interruption and repairs a corrupted shared block from staging", async ({
@@ -1574,6 +1685,35 @@ describe("ObjectAgentHomeStore", () => {
     },
   );
 
+  it.each(["archive", "block"])(
+    "reads the new backup if the old %s is pruned during download",
+    async (part) => {
+      const { root, store, storage, records, versions, otherHost } = await setup();
+      const writer =
+        part === "block"
+          ? new ObjectAgentHomeStore(root, storage, records, undefined, undefined, true, "true")
+          : store;
+      await writer.commit("bot-1", await staged({ file: "baseline" }), context);
+      await writer.commit("bot-1", await staged({ file: "old" }), context);
+      versions[0]!.savedAt = new Date(Date.UTC(2020, 0, 1));
+      versions[1]!.savedAt = new Date(Date.UTC(2020, 0, 1, 1));
+      const get = storage.get.bind(storage);
+      const download = vi.spyOn(storage, "get");
+      if (part === "block") download.mockImplementationOnce(get); // read the manifest
+      let removed: string | undefined;
+      download.mockImplementationOnce(async function* (key) {
+        for (const file of ["next", "current"])
+          await writer.commit("bot-1", await staged({ file }), context);
+        if (part === "block") await writer.sweep(Date.now() + 48 * 3600000);
+        if (!storage.objects.has(key)) removed = key;
+        yield* get(key);
+      });
+      const reader = await otherHost();
+      expect(await reader.readFile("bot-1", "file", context)).toBe("current");
+      expect(removed?.includes("/blocks/")).toBe(part === "block");
+    },
+  );
+
   it("restores an earlier version, keeping the one it replaces restorable", async () => {
     const { store, rows, otherHost } = await setup();
     const first = await store.commit("bot-1", await staged({ "a.txt": "good" }), context);
@@ -2163,6 +2303,139 @@ describe("the local cache of object-backed homes", () => {
         verifiedAt: expect.any(String),
       },
     });
+  });
+
+  it("reuses a staged pilot file only for the same guest and retries a damaged copy", async ({
+    onTestFinished,
+  }) => {
+    vi.useFakeTimers({ toFake: ["Date", "setTimeout", "clearTimeout"] });
+    onTestFinished(() => {
+      vi.useRealTimers();
+    });
+    const { root, storage, records, otherHost } = await setup();
+    const store = new ObjectAgentHomeStore(
+      root,
+      storage,
+      records,
+      undefined,
+      { maxBytes: 32 * 1024 ** 2, maxFiles: 100 },
+      true,
+      `sha256:${createHash("sha256").update("bot-1").digest("hex")}`,
+    );
+    const bytes = Buffer.alloc(16 * 1024 ** 2, 65);
+    const { sandbox } = remoteSandbox(async function* () {});
+    let marker = "a";
+    const attempts: string[] = [];
+    sandbox.exportWorkspace = async function* (_, ctx, limits) {
+      yield { path: "marker", content: Buffer.from(marker) };
+      const plan = WorkspaceExport.plans.get(limits!);
+      await plan?.prepare(ctx.signal);
+      const id = plan?.candidates.keys().next().value;
+      if (plan && id) {
+        attempts.push("reuse");
+        yield* plan.recover(`RKZ1 ${id} END`, ctx.signal);
+      } else {
+        attempts.push("full");
+        const file = {
+          path: "nested/payload",
+          body: (async function* () {
+            yield bytes;
+          })(),
+        };
+        yield plan ? plan.observe(file) : file;
+      }
+    };
+    const save = () => checkpointComputerWorkspace(store, sandbox, "bot-1", boatComputer, context);
+    const first = await save();
+    expect(await save()).toBe(first);
+    expect(attempts).toEqual(["full", "reuse"]);
+    const foreign = new WorkspaceExport(
+      { maxFiles: 1, maxBytes: bytes.length },
+      store,
+      "bot-1",
+      "other-guest",
+    );
+    await foreign.prepare(context.signal);
+    expect(foreign.candidates.size).toBe(0);
+    const directory = path.join(root, "staging");
+    const cache = path.join(directory, (await readdir(directory))[0]!);
+    await writeFile(path.join(cache, (await readdir(cache))[0]!), Buffer.alloc(bytes.length));
+    expect(await save()).toBe(first);
+    expect(attempts).toEqual(["full", "reuse", "reuse", "full"]);
+    expect(await readdir(directory)).not.toContain(path.basename(cache));
+    marker = "b";
+    expect(await save()).not.toBe(first);
+    await vi.advanceTimersByTimeAsync(10 * 60_000);
+    await save();
+    expect(attempts.slice(-2)).toEqual(["reuse", "full"]);
+    // A competing write leaves room for the export only if the previous cache is released.
+    const next = await store.createStaging();
+    try {
+      const free = async () => 2 * 1024 ** 3 + bytes.length * 2;
+      const disk = await exportStaging(store, next.path, bytes.length * 2, free);
+      expect(disk.available).toBe(bytes.length * 2);
+      expect(await readdir(directory)).toEqual([path.basename(next.path)]);
+    } finally {
+      await next.remove();
+    }
+    const reader = await otherHost();
+    await reader.hydrate("bot-1");
+    expect(await readFile(path.join(reader.pathFor("bot-1"), "marker"), "utf8")).toBe(marker);
+    expect(
+      (await readFile(path.join(reader.pathFor("bot-1"), "nested/payload"))).equals(bytes),
+    ).toBe(true);
+  });
+
+  it("skips the previous payload for same-size edits while still verifying unchanged exports", async ({
+    onTestFinished,
+  }) => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    onTestFinished(() => {
+      vi.useRealTimers();
+    });
+    const { root, storage, records } = await setup();
+    const store = new ObjectAgentHomeStore(
+      root,
+      storage,
+      records,
+      undefined,
+      undefined,
+      true,
+      `sha256:${createHash("sha256").update("bot-1").digest("hex")}`,
+    );
+    const { sandbox } = remoteSandbox(async function* () {});
+    let value = "a";
+    let reverse = false;
+    sandbox.exportWorkspace = async function* (_, ctx, limits) {
+      const plan = WorkspaceExport.plans.get(limits!)!;
+      await plan.prepare(ctx.signal);
+      for (const path of reverse ? ["first", "second"] : ["second", "first"]) {
+        if (path === "first") {
+          yield plan.observe({ path, content: Buffer.from(value) });
+          continue;
+        }
+        const file = {
+          path,
+          body: (async function* () {
+            yield Buffer.from("constant");
+          })(),
+        };
+        yield plan.observe(file);
+      }
+    };
+    const save = () => checkpointComputerWorkspace(store, sandbox, "bot-1", boatComputer, context);
+    const first = await save();
+    const originalParts = [...storage.objects.keys()].filter((key) => key.includes("/blocks/"));
+    expect(originalParts).toHaveLength(1);
+    const downloads = vi.spyOn(storage, "get");
+    value = "b";
+    const edited = await save();
+    expect(edited).not.toBe(first);
+    expect(downloads.mock.calls.map(([key]) => key)).not.toContain(originalParts[0]);
+    downloads.mockClear();
+    reverse = true;
+    expect(await save()).toBe(edited);
+    expect(downloads).toHaveBeenCalled();
   });
 
   it("skips comparison only for a known different export of the current revision", async ({

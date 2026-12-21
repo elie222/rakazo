@@ -11,6 +11,7 @@ import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { FakeSandboxProvider } from "../providers/computer/fake/fake-sandbox.js";
 import { takeoverContinuePlan } from "../runs/turn/takeover-resume.js";
 import { LocalAgentHomeStore } from "../storage/home.js";
+import { currentSaveLimit } from "./computer-disk.js";
 import { sleepComputerIfIdle } from "./computer-idle.js";
 import {
   acquireComputerExecutionLease,
@@ -63,10 +64,9 @@ describePostgres("Team Computer takeover recovery (PostgreSQL)", () => {
 
   afterAll(async () => close?.());
 
-  it("backs off oversized run saves across workers but still checkpoints before stop", async () => {
+  async function runSaveFixture(limits?: { maxBytes: number; maxFiles: number }) {
     const root = await mkdtemp(path.join(tmpdir(), "rakazo-save-limit-"));
     const sandbox = new FakeSandboxProvider();
-    const limits = { maxBytes: 2, maxFiles: 10 };
     const home = new LocalAgentHomeStore(root, limits);
     const deps = { prisma, sandbox, home };
     const context = {
@@ -86,23 +86,82 @@ describePostgres("Team Computer takeover recovery (PostgreSQL)", () => {
         kind: ref.kind,
         scope: "team",
         scopeKey: key,
-        diskUsedBytes: 100n,
+        diskUsedBytes: 100n * 1024n,
         homeKey: key,
         providerRef: ref.providerRef,
         state: "running",
       },
     });
     const save = () => checkpointRunComputerWorkspace(deps, row, ref, context);
+    return { root, sandbox, home, deps, context, ref, row, save };
+  }
+
+  it.each(["export", "commit"])(
+    "does not record or release a run save replaced during %s on the same disk",
+    async (stage) => {
+      const { root, sandbox, home, row, save } = await runSaveFixture();
+      try {
+        const successor = new Date(Date.now() + 6 * 60_000);
+        const replaceClaim = () =>
+          prisma.computer.update({ where: { id: row.id }, data: { updatedAt: successor } });
+        vi.spyOn(sandbox, "exportWorkspace").mockImplementationOnce(async function* () {
+          if (stage === "export") await replaceClaim();
+          yield { path: "old", content: Buffer.from("old") };
+        });
+        const commit = vi.spyOn(home, "commit").mockImplementationOnce(async () => {
+          await replaceClaim();
+          return "late-revision";
+        });
+        const result = await save();
+        expect(await prisma.computer.findUniqueOrThrow({ where: { id: row.id } })).toMatchObject({
+          state: "suspending",
+          updatedAt: successor,
+          homeRevision: row.homeRevision,
+        });
+        expect(result).toBeUndefined();
+        expect(commit).toHaveBeenCalledTimes(stage === "export" ? 0 : 1);
+      } finally {
+        await prisma.computer.delete({ where: { id: row.id } });
+        await rm(root, { recursive: true, force: true });
+      }
+    },
+  );
+
+  it("backs off oversized run saves across workers but still checkpoints before stop", async () => {
+    const limits = { maxBytes: 2, maxFiles: 10 };
+    const { root, sandbox, deps, context, ref, row, save } = await runSaveFixture(limits);
     const exports = vi.spyOn(sandbox, "exportWorkspace");
     try {
       await sandbox.writeFile(ref, { path: "file", content: Buffer.from("abc") }, context);
       await expect(save()).rejects.toBeInstanceOf(WorkspaceTooLargeError);
       await expect(save()).resolves.toBeUndefined();
       expect(exports).toHaveBeenCalledTimes(1);
-      await prisma.computer.update({ where: { id: row.id }, data: { diskUsedBytes: 50n } });
+      await prisma.computer.update({ where: { id: row.id }, data: { diskUsedBytes: 50n * 1024n } });
       await expect(save()).rejects.toBeInstanceOf(WorkspaceTooLargeError);
+      const transition = (state: string) =>
+        prisma.computer.update({ where: { id: row.id }, data: { state } });
+      await transition("suspending");
+      const asleep = await transition("suspended");
+      expect(currentSaveLimit(asleep)?.limit).toBe("bytes");
+      expect(currentSaveLimit({ ...asleep, providerRef: "replacement" })).toBeUndefined();
+      const resumed = await provisionComputer(
+        {
+          ...deps,
+          jobs: { enqueue: vi.fn(), cancel: vi.fn(), cancelIn: vi.fn() } as unknown as JobPublisher,
+          events: { append: vi.fn() } as unknown as ThreadEvents,
+          dataDir: root,
+        },
+        row.id,
+        { ...context, botId: undefined },
+      );
+      expect(resumed.providerRef).toBe(ref.providerRef);
+      const currentLimit = async () =>
+        currentSaveLimit(await prisma.computer.findUniqueOrThrow({ where: { id: row.id } }));
+      expect((await currentLimit())?.retryAt).toBe(currentSaveLimit(asleep)?.retryAt);
+      await expect(save()).resolves.toBeUndefined();
       limits.maxBytes = 3;
       await expect(save()).resolves.toBeTruthy();
+      expect(await currentLimit()).toBeUndefined();
       limits.maxBytes = 2;
       await expect(save()).rejects.toBeInstanceOf(WorkspaceTooLargeError);
       const now = Date.now();
@@ -111,8 +170,17 @@ describePostgres("Team Computer takeover recovery (PostgreSQL)", () => {
         await expect(save()).rejects.toBeInstanceOf(WorkspaceTooLargeError);
         await sandbox.writeFile(ref, { path: "file", content: Buffer.from("a") }, context);
         await expect(save()).resolves.toBeUndefined();
+        // Cleanup during a run happens after its initial disk measurement.
+        vi.spyOn(sandbox, "execute").mockImplementationOnce(async function* () {
+          yield { type: "stdout", data: "disk 100 20 80 20% /" };
+          yield { type: "exit", code: 0 };
+        });
+        await expect(save()).resolves.toBeTruthy();
+        await sandbox.writeFile(ref, { path: "file", content: Buffer.from("abc") }, context);
+        await expect(save()).rejects.toBeInstanceOf(WorkspaceTooLargeError);
+        await sandbox.writeFile(ref, { path: "file", content: Buffer.from("a") }, context);
         await expect(checkpointAndStopComputer(deps, row, ref, context)).resolves.toBe("stopped");
-        expect(exports).toHaveBeenCalledTimes(6);
+        expect(exports).toHaveBeenCalledTimes(8);
       } finally {
         clock.mockRestore();
       }

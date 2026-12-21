@@ -345,7 +345,7 @@ export async function prepareRunComputer(
         deps,
         storedComputer,
         computer,
-        context,
+        { ...context, signal: runAbortController.signal },
         {
           requireNoUserControl: Boolean(hold.takeover.resumeCheckpoint),
           resumedSave: Boolean(target),
@@ -354,7 +354,7 @@ export async function prepareRunComputer(
       report(revision ? "saved" : "skipped");
     },
     { id: storedComputer.id, kind: computerKind },
-    context.signal,
+    runAbortController.signal,
     () => ({ shuttingDown: Boolean(deps.shutdownSignal?.aborted), leaseValid: hold.lease.valid }),
   );
   const pendingTurnFiles: MessageBlock[][] = computerAvailable ? [turnBlocks ?? []] : [];

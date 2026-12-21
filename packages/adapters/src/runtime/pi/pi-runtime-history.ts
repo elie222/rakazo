@@ -293,6 +293,11 @@ function replayedToolReply(
   return messages;
 }
 
+// A UI-only system notice has no model message and cannot interrupt a saved turn.
+export function isEmptySystemNotice(message: HistoryEntry) {
+  return message.role === "system" && !message.content.trim();
+}
+
 export function isTurnInterim(message: HistoryEntry, runId: string) {
   return message.turn?.runId === runId && message.turn.kind !== "reply";
 }
@@ -314,7 +319,7 @@ function matchTurn(
     if (!message?.id || covered.has(first)) return;
     if (remaining.delete(message.id)) continue;
     if (owner?.kind !== "reply" || !isTurnInterim(message, owner.runId)) return;
-    interim.push(message);
+    if (message.content.trim()) interim.push(message);
   }
   return { first, interim: interim.reverse() };
 }
@@ -378,14 +383,27 @@ function replayOrder(history: HistoryEntry[]) {
     // Shared spaces label even the sender's own prompt. Its stored ID identifies
     // the input. A speaker label only disqualifies a reply from another bot.
     if (message.role !== "user") continue;
-    // Only cross saved replies and the updates belonging to each one.
+    // Only cross saved replies and their own updates or explicitly linked prompts.
     let boundary = after;
-    while (boundary > source && records.get(prior[boundary]!)) {
+    while (boundary > source) {
+      const crossed = records.get(prior[boundary]!);
+      if (!crossed) break;
       const owner = prior[boundary]!.turn;
       boundary--;
       if (owner?.kind === "reply") {
         while (boundary > source && isTurnInterim(prior[boundary]!, owner.runId)) boundary--;
       }
+      // Another request can arrive later but run first. Its transcript must
+      // place that exact prompt immediately after the preceding saved reply.
+      if (
+        boundary > source + 1 &&
+        crossed.prompt?.afterReply &&
+        crossed.represents[0] === crossed.prompt.id &&
+        prior[boundary]!.role === "user" &&
+        prior[boundary]!.id === crossed.prompt.id &&
+        prior[boundary - 1]!.id === crossed.prompt.afterReply
+      )
+        boundary--;
     }
     if (boundary !== source) continue;
     prior.splice(source, 1);
@@ -520,10 +538,9 @@ export function toHistory(
       break;
     }
   }
-  const prior =
-    duplicatePromptIndex < 0
-      ? history
-      : history.filter((_, index) => index !== duplicatePromptIndex);
+  const prior = history.filter(
+    (message, index) => index !== duplicatePromptIndex && !isEmptySystemNotice(message),
+  );
   const stored = storedTurns(prior, offered, deferred);
   return stored.prior.flatMap((m, index): HistoryMessage[] => {
     const created = m.createdAt ? Date.parse(m.createdAt) : Number.NaN;
@@ -569,7 +586,6 @@ export function toHistory(
         },
       ];
     }
-    if (m.role === "system" && !m.content.trim()) return [];
     const text =
       m.role === "system"
         ? `System note: ${neutralizeSpeakerLabels(m.content)}`

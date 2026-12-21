@@ -107,7 +107,7 @@ export class BoatFiles {
     );
     // The file browser can ask for a folder deleted since it last listed.
     if (result.exitCode === BOAT_LISTING_MISSING && !result.timedOut) return [];
-    if (result.exitCode !== 0 || result.timedOut) {
+    if (result.exitCode !== 0 || result.timedOut || result.stdoutTruncated) {
       throw new Error(`could not list Boat workspace (${commandStatus(result)})`);
     }
     return parseBoatFileEntries(Buffer.from(result.stdout, "base64"), relative);
@@ -165,12 +165,27 @@ export class BoatFiles {
       };
       let result = await run(archiveBoatWorkspaceCommand(archive, { limits }));
 
-      if (result.exitCode === PARTS_READY && limits && !plan?.candidates.size && !result.timedOut)
+      if (result.stdoutTruncated && plan?.candidates.size) throw new ExportCacheMiss();
+      let reuseReport = plan?.candidates.size ? result.stdout : undefined;
+      if (
+        result.exitCode === PARTS_READY &&
+        limits &&
+        !result.timedOut &&
+        !result.stdoutTruncated
+      ) {
+        let report = result.stdout;
+        if (reuseReport !== undefined) {
+          const newline = report.indexOf("\n");
+          if (newline < 0) throw new ExportCacheMiss();
+          reuseReport = report.slice(0, newline);
+          report = report.slice(newline + 1);
+        }
         ({
           parts,
           available: guestAvailableBytes,
           bytes: selectedBytes,
-        } = parseParts(result.stdout, limits));
+        } = parseParts(report, limits));
+      }
       // Files can grow after listing. Charge actual decompressed bytes across all parts.
       const budget = limits && workspaceArchiveBudget(limits);
       for (let index = 0; index < (parts?.length ?? 1); index++) {
@@ -186,7 +201,7 @@ export class BoatFiles {
             parseSelection(result.stdout),
           );
         }
-        if (result.exitCode !== 0 || result.timedOut) {
+        if (result.exitCode !== 0 || result.timedOut || result.stdoutTruncated) {
           if (plan?.candidates.size && result.exitCode === 86) throw new ExportCacheMiss();
           const space = /^RKZSPACE (\d{1,15}) (\d{1,15})$/m.exec(result.stderr);
           if (space) {
@@ -196,13 +211,14 @@ export class BoatFiles {
           const failure = new Error(`could not archive Boat workspace (${commandStatus(result)})`);
           const reason = result.timedOut
             ? "timed_out"
-            : result.exitCode === BOAT_LISTING_UNREADABLE
+            : result.exitCode === BOAT_LISTING_UNREADABLE || result.stdoutTruncated
               ? "unreadable"
               : diskFailure(result.stderr);
           throw reason ? new WorkspaceSaveFailedError(reason, { cause: failure }) : failure;
         }
 
-        if (plan?.candidates.size) yield* plan.recover(result.stdout, context.signal);
+        if (index === 0 && plan && reuseReport !== undefined)
+          yield* plan.recover(reuseReport, context.signal);
         const transferMs = Math.floor(
           BOAT_ARCHIVE_TRANSFER_TIMEOUT_MS - (performance.now() - started - archiveMs),
         );
@@ -217,8 +233,7 @@ export class BoatFiles {
             ? (archiveBytes ?? 0) + Number(length)
             : undefined;
         for await (const file of readWorkspaceArchive(response.body, budget)) {
-          if (!shouldSkipPortableWorkspaceFile(file.path))
-            yield plan && "body" in file ? { ...file, body: plan.track(file) } : file;
+          if (!shouldSkipPortableWorkspaceFile(file.path)) yield plan ? plan.observe(file) : file;
         }
       }
       completed = true;
@@ -843,7 +858,7 @@ export function archiveBoatWorkspaceCommand(
   const { limits, workspace = BOAT_WORKSPACE } = options;
   const plan = limits && WorkspaceExport.plans.get(limits);
   const cleanup =
-    'rm -f -- "$archive.list" "$archive.list.delta" "$archive.sizes" "$archive.errors"';
+    'rm -f -- "$archive.list" "$archive.list.delta" "$archive.sizes" "$archive.sizes.delta" "$archive.errors"';
   return [
     `archive=${shellQuote(archive)}`,
     // Archives an interrupted export left behind.
@@ -870,7 +885,7 @@ export function archiveBoatWorkspaceCommand(
       : []),
     ...(plan?.candidates.size ? [`${filterExport(plan)} || { ${cleanup}; exit 86; }`] : []),
     'available=$(df -B1 --output=avail /tmp 2>/dev/null | tail -1 | tr -d " ")',
-    ...(limits && !plan?.candidates.size
+    ...(limits
       ? [
           'if [ "$files" -gt 1 ] && [ "$available" -gt 0 ] && [ "$bytes" -gt "$available" ]; then',
           `  ${prepareParts}`,

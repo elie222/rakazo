@@ -52,12 +52,12 @@ const context = {
 };
 const roots: string[] = [];
 
-function checkpointLog() {
+function checkpointLog(message = "computer.checkpoint") {
   const previous = Logging.getLogger();
   const sink = Logging.createTestSink();
   Logging.installLogger(Logging.createLogger({ service: "test", sinks: [sink] }));
   onTestFinished(() => Logging.installLogger(previous));
-  return () => sink.events.find((event) => event.message === "computer.checkpoint");
+  return () => sink.events.find((event) => event.message === message);
 }
 
 afterEach(async () => {
@@ -273,6 +273,7 @@ describe("provider-neutral computer workspace", () => {
         .mockResolvedValue({ ...running, ...second });
       const updateMany = vi.fn();
 
+      const skipped = checkpointLog("computer.checkpoint_skipped");
       await expect(
         checkpointRunComputerWorkspace(
           {
@@ -288,6 +289,10 @@ describe("provider-neutral computer workspace", () => {
           context,
         ),
       ).resolves.toBeUndefined();
+      if (first)
+        expect(skipped()).toMatchObject({
+          reason: "restorePending" in first ? "restore_pending" : "booting",
+        });
       expect(exportWorkspace).toHaveBeenCalledTimes(exported ? 1 : 0);
       expect(commit).not.toHaveBeenCalled();
       expect(revise).not.toHaveBeenCalled();
@@ -537,12 +542,14 @@ describe("Team run checkpoints", () => {
         botDeletion: { findMany: async () => [] },
       },
     };
+    const skipped = checkpointLog("computer.checkpoint_skipped");
     const result = await checkpointRunComputerWorkspace(
       deps as never,
       { id: "team", homeKey: "team", scope: "team", spaceId: "workspace-1" },
       { id: "remote", providerRef: "remote", kind: "e2b", botId: "team" },
       { ...context, botId: "writer", screenLeaseId: "run-a:2" },
     );
+    expect(skipped()).toMatchObject({ reason: "claim_unavailable" });
     expect(result).toBeUndefined();
     expect(exportWorkspace).not.toHaveBeenCalled();
     expect(updateMany).toHaveBeenCalledWith(
@@ -628,7 +635,12 @@ describe("Team run checkpoints", () => {
       exportWorkspace.mock.invocationCallOrder[0]!,
     );
     expect(updateMany).toHaveBeenLastCalledWith({
-      where: { id: "team", providerRef: "remote", state: "suspending" },
+      where: {
+        id: "team",
+        providerRef: "remote",
+        state: "suspending",
+        updatedAt: expect.any(Object),
+      },
       data: { state: "running" },
     });
   });

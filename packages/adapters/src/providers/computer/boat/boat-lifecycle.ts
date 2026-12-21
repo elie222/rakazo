@@ -10,7 +10,7 @@ import {
 } from "@rakazo/adapter-kit";
 import type { ComputerSize } from "@rakazo/contracts";
 import { deadlineSignal, retry } from "@rakazo/core";
-import { getLogger } from "@rakazo/logging";
+import { bestEffort, getLogger } from "@rakazo/logging";
 import type { BoatSandboxSdk } from "./boat-client.js";
 import { boatSandboxGone, nextPoll } from "./boat-client.js";
 import { boatComputerSize, boatMachineType } from "./boat-computer.js";
@@ -77,15 +77,35 @@ export class BoatLifecycle {
   constructor(private readonly client: BoatSandboxSdk) {}
   private readonly renewals = new Map<string, Promise<void>>();
 
-  extendDeadline(sandboxId: string, reason: "heartbeat" | "execution", previous?: Date) {
+  async renewDevCommand(id: string, ttlSeconds: number, current?: BoatMachine) {
+    const sandbox =
+      current ??
+      (await this.client.get({ sandboxId: id }, { signal: AbortSignal.timeout(10_000) })).sandbox;
+    if (boatStopInProgress(sandbox) || !RUNNABLE_STATES.has(sandbox.state)) return;
+    if (
+      sandbox.archiveAfter &&
+      sandbox.archiveAfter.getTime() - Date.now() > ttlSeconds * 1000 * 0.75
+    )
+      return;
+    await this.extendDeadline(id, "dev_execution", sandbox.archiveAfter ?? undefined, ttlSeconds);
+  }
+
+  extendDeadline(
+    sandboxId: string,
+    reason: "heartbeat" | "execution" | "dev_execution",
+    previous?: Date,
+    ttlSeconds = BOAT_TTL_SECONDS,
+  ) {
     const pending = this.renewals.get(sandboxId);
     if (pending) return pending;
     const log = getLogger().child({
       provider: "boat",
       "sandbox.id": sandboxId,
       reason,
+      // The caller’s log context can override reason with the source of the wake.
+      renewalReason: reason,
       previousDeadline: previous?.toISOString(),
-      ttlSeconds: BOAT_TTL_SECONDS,
+      ttlSeconds,
     });
     const renew = async () => {
       const signal = AbortSignal.timeout(10_000);
@@ -96,7 +116,7 @@ export class BoatLifecycle {
         if (boatStopInProgress(sandbox) || !RUNNABLE_STATES.has(sandbox.state)) return;
       }
       const { sandbox } = await this.client.update(
-        { sandboxId, updateSandboxRequest: { ttlSeconds: BOAT_TTL_SECONDS } },
+        { sandboxId, updateSandboxRequest: { ttlSeconds } },
         { signal },
       );
       log.info("sandbox.deadline", {
@@ -179,6 +199,11 @@ export class BoatLifecycle {
             archiveAfter: sandbox.archiveAfter?.toISOString(),
             ttlSeconds: sandbox.ttlSeconds,
           });
+        if (ttlSeconds)
+          await bestEffort(
+            "renew active dev sandbox",
+            this.renewDevCommand(id, ttlSeconds, sandbox),
+          );
         logWait(sandbox, "completed");
         if (recovering) logRecovery(forced ? "resumed" : "answered");
         return { started, size: boatComputerSize(sandbox.type) };

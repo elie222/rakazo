@@ -214,7 +214,6 @@
   "packages/adapters/src/routines/routine-watch.ts": 1,
   "packages/adapters/src/runs/assembly/run-assembly-capabilities.ts": 2,
   "packages/adapters/src/runs/assembly/run-assembly-records.ts": 1,
-  "packages/adapters/src/runs/lifecycle/run-fail.ts": 2,
   "packages/adapters/src/runs/lifecycle/run-lifecycle.ts": 2,
   "packages/adapters/src/runs/lifecycle/thread-stop.ts": 1,
   "packages/adapters/src/runs/tools/run-tool-gate.ts": 1,

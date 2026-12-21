@@ -1,6 +1,7 @@
 import { Agent } from "@earendil-works/pi-agent-core";
 import { AssistantMessageEventStream } from "@earendil-works/pi-ai/utils/event-stream";
-import { describe, expect, it, vi } from "vitest";
+import { createLogger, createTestSink, getLogger, installLogger } from "@rakazo/logging";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 import {
   approvalPausedToolResult,
   internalAgentToolResult,
@@ -54,7 +55,13 @@ it("keeps nested pages intact even near the tool budget without exposing them to
   expect(JSON.stringify(direct.content)).not.toContain(page.body);
 });
 
-describe.runIf(Boolean(codeModeRuntime("bot")))("isolated code mode", () => {
+// CI supplies a runtime only to this suite so other process tests keep their direct tools.
+const testDeno = process.env.TEST_CODE_MODE_DENO;
+describe.runIf(Boolean(testDeno || codeModeRuntime("bot")))("isolated code mode", () => {
+  beforeEach(() => {
+    if (testDeno) vi.stubEnv("CODE_MODE_DENO", testDeno);
+  });
+
   it("runs a saved inbox script before the next model choice with fresh data and matching scope", async () => {
     const run = {
       trigger: "routine",
@@ -87,11 +94,8 @@ describe.runIf(Boolean(codeModeRuntime("bot")))("isolated code mode", () => {
     expect(state.routineScript).not.toContain("Yesterday");
     const today = hostFor(async () => ({ subject: "Today" }));
     vi.stubEnv("CODE_MODE_BOT_IDS", "other");
-    try {
-      expect(await prepareRoutineScript(ctx, today.request, ctx.task.prompt)).toBeUndefined();
-    } finally {
-      vi.unstubAllEnvs();
-    }
+    expect(await prepareRoutineScript(ctx, today.request, ctx.task.prompt)).toBeUndefined();
+    vi.stubEnv("CODE_MODE_BOT_IDS", "bot");
     run.userId = "two";
     expect((await prepareRoutineScript(ctx, today.request, ctx.task.prompt))?.code).toBeUndefined();
     run.userId = "one";
@@ -246,7 +250,11 @@ describe.runIf(Boolean(codeModeRuntime("bot")))("isolated code mode", () => {
     expect(save).not.toHaveBeenCalled();
   });
 
-  it("does not promote failed, one-off or later scripts", async () => {
+  it("does not promote failed, one-off or later scripts", async ({ onTestFinished }) => {
+    const previous = getLogger();
+    const sink = createTestSink();
+    installLogger(createLogger({ service: "test", sinks: [sink] }));
+    onTestFinished(() => installLogger(previous));
     for (const [save, code] of [
       [true, 'await tools.call({name:"inbox"});throw Error("oops")'],
       [false, 'return tools.call({name:"inbox"})'],
@@ -259,6 +267,30 @@ describe.runIf(Boolean(codeModeRuntime("bot")))("isolated code mode", () => {
       await tool.execute("later", { code: 'return tools.call({name:"inbox"})', save: true });
       expect(record).not.toHaveBeenCalled();
     }
+    const approval = hostFor(async () => approvalPausedToolResult());
+    approval.request.routineScript = { save: vi.fn() };
+    await script(approval)!.execute("pause", {
+      code: 'return tools.call({name:"save_draft",arguments:{body:"hello"}})',
+      save: true,
+    });
+    expect(approval.pausePending).toBe(true);
+    expect(approval.request.routineScript.save).not.toHaveBeenCalled();
+    const attempts = sink.events.filter((e) => e.message === "routine.script_attempt");
+    expect(attempts.map((e) => e.outcome)).toEqual([
+      "script_error",
+      "late",
+      "one_off",
+      "late",
+      "paused",
+    ]);
+    expect(attempts.map((e) => e.execution)).toEqual([
+      "script_error",
+      "returned",
+      "returned",
+      "returned",
+      "paused",
+    ]);
+    expect(JSON.stringify(attempts)).not.toMatch(/oops|hello|inbox|tools.call/);
   });
   it("runs an unstarted timer script after approval without promoting it", async () => {
     const calls: string[] = [];
@@ -332,9 +364,19 @@ describe.runIf(Boolean(codeModeRuntime("bot")))("isolated code mode", () => {
     };
     await Promise.all([run("one"), run("two")]);
   });
-  it("rejects attempts to supply a different identity and validates nested arguments", async () => {
-    const execute = vi.fn(async () => ({}));
-    const tool = script(hostFor(execute))!;
+  it("rejects attempts to supply a different identity and validates nested arguments", async ({
+    onTestFinished,
+  }) => {
+    const previous = getLogger();
+    const sink = createTestSink();
+    installLogger(createLogger({ service: "test", sinks: [sink] }));
+    onTestFinished(() => installLogger(previous));
+    const execute = vi.fn(async () => {
+      throw new Error("private connector error");
+    });
+    const host = hostFor(execute);
+    host.request.routineScript = { save: vi.fn() };
+    const tool = script(host)!;
     for (const call of [
       { name: "inbox", userId: "other" },
       { name: "save_draft", arguments: {} },
@@ -344,6 +386,20 @@ describe.runIf(Boolean(codeModeRuntime("bot")))("isolated code mode", () => {
         tool.execute("test", { code: `return await tools.call(${JSON.stringify(call)})` }),
       ).rejects.toThrow();
     expect(execute).not.toHaveBeenCalled();
+    await expect(
+      tool.execute("dispatch", { code: 'return await tools.call({name:"inbox"})' }),
+    ).rejects.toThrow();
+    expect(execute).toHaveBeenCalledTimes(1);
+    const attempts = sink.events.filter((e) => e.message === "routine.script_attempt");
+    expect(attempts.map((e) => e.toolFailureStage)).toEqual([
+      undefined,
+      "arguments",
+      "unavailable",
+      "execute",
+    ]);
+    expect(JSON.stringify(attempts)).not.toMatch(
+      /inbox|unlisted|save_draft|private connector error/,
+    );
   });
   it("cancels a write before dispatch and clears the script before another approval", async () => {
     const controller = new AbortController();

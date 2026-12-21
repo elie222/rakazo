@@ -70,6 +70,7 @@ async function runRoutine(
     shutdownSignal?: AbortSignal;
     /** User stop already flipped the run to cancelled before the turn ends. */
     cancelRun?: boolean;
+    replacedAfterTools?: boolean;
     onRunStarted?: () => void;
     /** Awaited before each write to the computer's lease lands. */
     onLeaseWrite?: (expiresAt: Date) => Promise<void> | void;
@@ -128,6 +129,10 @@ async function runRoutine(
     };
     if (options.parallel) await Promise.all(toolCalls.map(execute));
     else for (const [index, call] of toolCalls.entries()) await execute(call, index);
+    if (options.replacedAfterTools) {
+      run.leaseFence++;
+      await vi.advanceTimersByTimeAsync(1_000);
+    }
     // Shutdown lands mid-turn, yet the stream still ends without an exception.
     shutdownRelay.abort();
     if (options.takeover) {
@@ -1105,6 +1110,23 @@ describe("run computer provisioning", () => {
     expect(finalizeRun).toHaveBeenCalledWith(expect.objectContaining({ outcome: "failed" }));
     expect(run.status).not.toBe("queued");
     expect(continueJobs(enqueue)).toEqual([]);
+  });
+
+  it("keeps a successor's sleep schedule when a routine loses its lease after waking", async () => {
+    vi.useFakeTimers({ toFake: ["setInterval", "clearInterval"] });
+    try {
+      provisionComputer.mockResolvedValue({ ...COMPUTER, started: true });
+      const { sleepJobs, finalizeRun, sandbox } = await runRoutine(
+        [{ name: "list_files", args: { path: "" } }],
+        { replacedAfterTools: true },
+      );
+      expect(sandbox.listFiles).toHaveBeenCalledOnce();
+      expect(finalizeRun).not.toHaveBeenCalled();
+      // The original wake scheduled a fallback. Stale cleanup must not replace a later job.
+      expect(sleepJobs).toHaveLength(1);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it("leaves a user-stopped run cancelled", async () => {
