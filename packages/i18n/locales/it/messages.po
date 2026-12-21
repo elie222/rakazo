@@ -4305,6 +4305,10 @@ msgstr "Codice"
 msgid "Code from {host}"
 msgstr "Codice da {host}"
 
+#: apps/web/src/components/messages/CodeModeActivity.tsx
+msgid "Code Mode for this run"
+msgstr "Code Mode per questa esecuzione"
+
 #. js-lingui-explicit-id
 #: packages/i18n/src/avatar-messages.ts
 msgid "Coffee"
@@ -6798,6 +6802,10 @@ msgstr "Impossibile revocare l'approvazione di Live."
 msgid "Couldn't install this app. Try again."
 msgstr "Impossibile installare questa app. Riprova."
 
+#: apps/web/src/components/messages/CodeModeActivity.tsx
+msgid "Couldn’t load activity. Reopen to retry."
+msgstr "Impossibile caricare l’attività. Riapri per riprovare."
+
 #: apps/mobile/app/mail/index.tsx
 #: apps/web/src/pages/space/Mail.tsx
 msgid "Couldn't load conversation"
@@ -9062,6 +9070,10 @@ msgstr "Genera un ritratto"
 msgid "Generate a set"
 msgstr "Genera un set"
 
+#: apps/web/src/components/messages/CodeModeActivity.tsx
+msgid "Generated"
+msgstr "Generato"
+
 #: apps/mobile/app/(settings)/billing.tsx
 msgid "Get a free month for each friend who starts a trial."
 msgstr "Ottieni un mese gratuito per ogni amico che inizia una prova."
@@ -10531,6 +10543,7 @@ msgstr "Caricamento provider vocali…"
 #: apps/web/src/components/credential-providers/ProviderLogins.tsx
 #: apps/web/src/components/integrations/plugin-marketplace.tsx
 #: apps/web/src/components/integrations/skills-dialog.tsx
+#: apps/web/src/components/messages/CodeModeActivity.tsx
 #: apps/web/src/components/PageLoading.tsx
 #: apps/web/src/components/spaces/OrganizationMembersSettings.tsx
 #: apps/web/src/components/spaces/SpaceMembersSettings.tsx
@@ -12035,6 +12048,10 @@ msgstr "Nessuna esecuzione corrisponde a questi filtri."
 #: apps/web/src/pages/space/ActivityList.tsx
 msgid "No runs yet"
 msgstr "Ancora nessuna esecuzione"
+
+#: apps/web/src/components/messages/CodeModeActivity.tsx
+msgid "No script available."
+msgstr "Nessuno script disponibile."
 
 #: apps/web/src/components/views/board-view.tsx
 msgid "No select field for board view"
@@ -14533,6 +14550,10 @@ msgstr "Sostituisce l'accesso salvato per {0}"
 msgid "Replaces the login saved for {site}"
 msgstr "Sostituisce l'accesso salvato per {site}"
 
+#: apps/web/src/components/messages/CodeModeActivity.tsx
+msgid "Replay"
+msgstr "Riproduci"
+
 #: apps/mobile/app/(settings)/general.tsx
 msgid "Replies and completed work"
 msgstr "Risposte e attività completate"
@@ -16619,6 +16640,10 @@ msgstr "Suono per gli avvisi che richiedono attenzione"
 msgid "Source"
 msgstr "Origine"
 
+#: apps/web/src/components/messages/CodeModeActivity.tsx
+msgid "Source withheld for privacy."
+msgstr "Sorgente nascosto per privacy."
+
 #: apps/mobile/app/(settings)/_layout.tsx
 #: apps/mobile/app/new-bot.tsx
 #: apps/mobile/app/new-section.tsx
@@ -18127,6 +18152,12 @@ msgstr "Gli argomenti dello strumento devono essere un oggetto JSON"
 #: apps/web/src/lib/routines/routine-draft.ts
 msgid "Tool arguments must be JSON"
 msgstr "Gli argomenti dello strumento devono essere in formato JSON"
+
+#. placeholder {0}: item.inputBytes
+#. placeholder {1}: item.outputBytes
+#: apps/web/src/components/messages/CodeModeActivity.tsx
+msgid "Tool data {0} bytes, returned {1} bytes"
+msgstr "Dati dello strumento {0} byte, restituiti {1} byte"
 
 #: apps/web/src/pages/routines/routine-editor/trigger-cards.tsx
 msgid "Tool name"

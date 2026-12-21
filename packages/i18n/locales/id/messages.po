@@ -4305,6 +4305,10 @@ msgstr "Kode"
 msgid "Code from {host}"
 msgstr "Kode dari {host}"
 
+#: apps/web/src/components/messages/CodeModeActivity.tsx
+msgid "Code Mode for this run"
+msgstr "Code Mode untuk proses ini"
+
 #. js-lingui-explicit-id
 #: packages/i18n/src/avatar-messages.ts
 msgid "Coffee"
@@ -6798,6 +6802,10 @@ msgstr "Tidak dapat menghapus persetujuan Live."
 msgid "Couldn't install this app. Try again."
 msgstr "Tidak dapat menginstal aplikasi ini. Coba lagi."
 
+#: apps/web/src/components/messages/CodeModeActivity.tsx
+msgid "Couldn’t load activity. Reopen to retry."
+msgstr "Tidak dapat memuat aktivitas. Buka kembali untuk mencoba lagi."
+
 #: apps/mobile/app/mail/index.tsx
 #: apps/web/src/pages/space/Mail.tsx
 msgid "Couldn't load conversation"
@@ -9062,6 +9070,10 @@ msgstr "Buat potret"
 msgid "Generate a set"
 msgstr "Buat satu set"
 
+#: apps/web/src/components/messages/CodeModeActivity.tsx
+msgid "Generated"
+msgstr "Dihasilkan"
+
 #: apps/mobile/app/(settings)/billing.tsx
 msgid "Get a free month for each friend who starts a trial."
 msgstr "Dapatkan satu bulan gratis untuk setiap teman yang memulai uji coba."
@@ -10531,6 +10543,7 @@ msgstr "Memuat penyedia suara…"
 #: apps/web/src/components/credential-providers/ProviderLogins.tsx
 #: apps/web/src/components/integrations/plugin-marketplace.tsx
 #: apps/web/src/components/integrations/skills-dialog.tsx
+#: apps/web/src/components/messages/CodeModeActivity.tsx
 #: apps/web/src/components/PageLoading.tsx
 #: apps/web/src/components/spaces/OrganizationMembersSettings.tsx
 #: apps/web/src/components/spaces/SpaceMembersSettings.tsx
@@ -12035,6 +12048,10 @@ msgstr "Tidak ada eksekusi yang cocok dengan filter ini."
 #: apps/web/src/pages/space/ActivityList.tsx
 msgid "No runs yet"
 msgstr "Belum ada eksekusi"
+
+#: apps/web/src/components/messages/CodeModeActivity.tsx
+msgid "No script available."
+msgstr "Tidak ada skrip yang tersedia."
 
 #: apps/web/src/components/views/board-view.tsx
 msgid "No select field for board view"
@@ -14533,6 +14550,10 @@ msgstr "Mengganti info masuk yang disimpan untuk {0}"
 msgid "Replaces the login saved for {site}"
 msgstr "Mengganti info masuk yang disimpan untuk {site}"
 
+#: apps/web/src/components/messages/CodeModeActivity.tsx
+msgid "Replay"
+msgstr "Putar ulang"
+
 #: apps/mobile/app/(settings)/general.tsx
 msgid "Replies and completed work"
 msgstr "Balasan dan pekerjaan yang selesai"
@@ -16619,6 +16640,10 @@ msgstr "Suara untuk peringatan yang memerlukan perhatian"
 msgid "Source"
 msgstr "Sumber"
 
+#: apps/web/src/components/messages/CodeModeActivity.tsx
+msgid "Source withheld for privacy."
+msgstr "Sumber disembunyikan demi privasi."
+
 #: apps/mobile/app/(settings)/_layout.tsx
 #: apps/mobile/app/new-bot.tsx
 #: apps/mobile/app/new-section.tsx
@@ -18127,6 +18152,12 @@ msgstr "Argumen alat harus berupa objek JSON"
 #: apps/web/src/lib/routines/routine-draft.ts
 msgid "Tool arguments must be JSON"
 msgstr "Argumen alat harus berupa JSON"
+
+#. placeholder {0}: item.inputBytes
+#. placeholder {1}: item.outputBytes
+#: apps/web/src/components/messages/CodeModeActivity.tsx
+msgid "Tool data {0} bytes, returned {1} bytes"
+msgstr "Data alat {0} byte, dikembalikan {1} byte"
 
 #: apps/web/src/pages/routines/routine-editor/trigger-cards.tsx
 msgid "Tool name"

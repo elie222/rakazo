@@ -4311,6 +4311,10 @@ msgstr "الرمز"
 msgid "Code from {host}"
 msgstr "رمز من {host}"
 
+#: apps/web/src/components/messages/CodeModeActivity.tsx
+msgid "Code Mode for this run"
+msgstr "وضع الشيفرة لهذا التشغيل"
+
 #. js-lingui-explicit-id
 #: packages/i18n/src/avatar-messages.ts
 msgid "Coffee"
@@ -6804,6 +6808,10 @@ msgstr "تعذّر حذف موافقة Live."
 msgid "Couldn't install this app. Try again."
 msgstr "تعذّر تثبيت هذا التطبيق. حاول مرة أخرى."
 
+#: apps/web/src/components/messages/CodeModeActivity.tsx
+msgid "Couldn’t load activity. Reopen to retry."
+msgstr "تعذّر تحميل النشاط. أعد الفتح للمحاولة مرة أخرى."
+
 #: apps/mobile/app/mail/index.tsx
 #: apps/web/src/pages/space/Mail.tsx
 msgid "Couldn't load conversation"
@@ -9068,6 +9076,10 @@ msgstr "إنشاء صورة شخصية"
 msgid "Generate a set"
 msgstr "إنشاء مجموعة"
 
+#: apps/web/src/components/messages/CodeModeActivity.tsx
+msgid "Generated"
+msgstr "تم إنشاؤه"
+
 #: apps/mobile/app/(settings)/billing.tsx
 msgid "Get a free month for each friend who starts a trial."
 msgstr "احصل على شهر مجاني عن كل صديق يبدأ فترة تجريبية."
@@ -10537,6 +10549,7 @@ msgstr "جارٍ تحميل مزوّدي الصوت…"
 #: apps/web/src/components/credential-providers/ProviderLogins.tsx
 #: apps/web/src/components/integrations/plugin-marketplace.tsx
 #: apps/web/src/components/integrations/skills-dialog.tsx
+#: apps/web/src/components/messages/CodeModeActivity.tsx
 #: apps/web/src/components/PageLoading.tsx
 #: apps/web/src/components/spaces/OrganizationMembersSettings.tsx
 #: apps/web/src/components/spaces/SpaceMembersSettings.tsx
@@ -12041,6 +12054,10 @@ msgstr "لا توجد عمليات تشغيل تطابق عوامل التصفي
 #: apps/web/src/pages/space/ActivityList.tsx
 msgid "No runs yet"
 msgstr "لا توجد عمليات تشغيل بعد"
+
+#: apps/web/src/components/messages/CodeModeActivity.tsx
+msgid "No script available."
+msgstr "لا يوجد سكربت متاح."
 
 #: apps/web/src/components/views/board-view.tsx
 msgid "No select field for board view"
@@ -14539,6 +14556,10 @@ msgstr "يستبدل بيانات تسجيل الدخول المحفوظة لـ 
 msgid "Replaces the login saved for {site}"
 msgstr "يستبدل بيانات تسجيل الدخول المحفوظة لـ {site}"
 
+#: apps/web/src/components/messages/CodeModeActivity.tsx
+msgid "Replay"
+msgstr "إعادة التشغيل"
+
 #: apps/mobile/app/(settings)/general.tsx
 msgid "Replies and completed work"
 msgstr "الردود والأعمال المكتملة"
@@ -16625,6 +16646,10 @@ msgstr "صوت التنبيهات التي تحتاج إلى انتباه"
 msgid "Source"
 msgstr "المصدر"
 
+#: apps/web/src/components/messages/CodeModeActivity.tsx
+msgid "Source withheld for privacy."
+msgstr "تم حجب المصدر حفاظًا على الخصوصية."
+
 #: apps/mobile/app/(settings)/_layout.tsx
 #: apps/mobile/app/new-bot.tsx
 #: apps/mobile/app/new-section.tsx
@@ -18133,6 +18158,12 @@ msgstr "يجب أن تكون وسيطات الأداة كائن JSON"
 #: apps/web/src/lib/routines/routine-draft.ts
 msgid "Tool arguments must be JSON"
 msgstr "يجب أن تكون وسيطات الأداة بتنسيق JSON"
+
+#. placeholder {0}: item.inputBytes
+#. placeholder {1}: item.outputBytes
+#: apps/web/src/components/messages/CodeModeActivity.tsx
+msgid "Tool data {0} bytes, returned {1} bytes"
+msgstr "بيانات الأداة {0} بايت، والمُعاد {1} بايت"
 
 #: apps/web/src/pages/routines/routine-editor/trigger-cards.tsx
 msgid "Tool name"
