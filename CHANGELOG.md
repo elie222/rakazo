@@ -6,6 +6,85 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+## [0.39.0] - 2026-12-21
+
+### Security
+
+- Run secrets are removed from prompts, responses, tool arguments and tool results before content tracing sends them to a tracing collector.
+- Voice provider key checks stop if the provider redirects the request, so the API key is not sent to another host.
+- **Self-host:** Servers set to SSO only (`AUTH_PASSWORD_ENABLED=false`) with OIDC configured now turn off Google and Apple sign-in, even when their credentials are set. Before, people could still sign in without the identity provider.
+- **Self-host:** OIDC discovery no longer follows redirects to a different origin. A separate HTTPS discovery host can still be configured explicitly.
+- **Self-host:** A custom `WHATSAPP_API_URL` must use HTTPS. Leaving it blank still uses the default endpoint.
+- **Self-host:** The app image no longer includes an unused native TypeScript compiler that carried an outdated Go standard library flagged by vulnerability scanners.
+- Listing development sandboxes no longer shows template names and descriptions from other connections in the Space when no provider connection resolves.
+- **Mobile:** The inbox and chats stay locked until the billing check for the current session and Space passes. A failed check shows "Could not load billing" with "Try again".
+
+### Added
+
+- Pin an open Page to the chat, the sidebar, or both.
+- **Web/Desktop:** Click a helper's compact row in chat to open its assignment and response in a read-only side panel.
+- Send `/compact` on its own to compact the chat in place when the agent CLI in use supports it.
+- Saved routines can finish quietly, with no message, when every check passes and there is nothing to report. Later chat history shows a short marker for a saved script's run instead of its full code.
+- Set up an MCP server's OAuth client directly from the chat card. **Your apps** shows which MCP account needs OAuth setup, sign-in or attention.
+- Custom model servers show readable model names in connection settings, role selectors, chat and Usage, with search by name or ID.
+- Server admins can set an OpenAI-compatible server as the default model with **Server URL** and **Model ID**.
+- The computer panel shows when a workspace backup was skipped and which limit blocked it.
+- `GET /api/v1/models` returns an `avatar` path for each bot, which can be fetched with the same API key.
+- **Self-host:** Google or Apple sign-in can be offered with passwords disabled and no OIDC provider. Set `AUTH_SOCIAL_ENABLED=true` to offer them alongside OIDC.
+- **Self-host:** New `DB_POOL_IDLE_MS` closes idle Postgres connections in the API and worker. Leaving it unset keeps the current behavior.
+- **Self-host:** Incremental workspace backups, off by default. A small edit re-uploads only the changed parts instead of the whole backup.
+
+### Changed
+
+- Open work shows only task titles. Expand a title to read its notes. When you check off a task, the bot is told on your next message.
+- Calendar, reminder and routine results show local times with the UTC offset.
+- **Desktop:** On a local desktop server, **Let bots use this computer** pairs the computer while bots stay in their Private or Team sandboxes. Direct execution moves to **Where should bots run?**.
+- Scheduled file and command watches that find no change let the computer sleep soon after the check ends, and slow watch commands are no longer cut off by the sleep timer.
+- After a second failed workspace restore, the computer stops starting automatically and keeps the saved workspace until you choose **Recover**.
+- Voice chat checks your access before answering questions about what it can do, and says when a delegated request fails because of model billing.
+- New NVIDIA selections recommend Nemotron Lightning, and speech and safety models no longer appear in chat model discovery.
+- Workspace backups move less data and upload in parallel, and split into smaller archives when the computer is short on temporary space.
+- Follow-up turns reuse more of the earlier conversation, so continuing a chat is faster and cheaper.
+- **iOS:** Visual polish across Settings, Models, Billing, Activity and New routine, and the bot-to-bot conversation header uses native glass on iOS 26 and later.
+
+### Fixed
+
+- Files a bot wrote before a model error, or while the server was shutting down, are saved in the computer's workspace backup. An interrupted save is handed to the next worker instead of being lost.
+- A failed backup archive with no error details no longer replaces the last good backup.
+- Restoring a workspace works on filesystems without atomic directory exchange even when the destination already has files.
+- When two people wake the same team computer at once, the second request waits for it instead of reporting a busy computer.
+- A computer no longer shows as running, or as running with unsaved changes, after another worker has taken it over.
+- A watched path that no longer fits the bot's workspace pauses the watch before it starts a computer, and a watch edited while the computer starts no longer runs its old check. Incomplete command output no longer reports a false change.
+- Follow-up messages keep the earlier tool exchange after approvals, card answers, progress updates, MCP connection cards and messages sent to other bots.
+- Chats with hidden work steps after the last visible reply no longer keep coming back to Unread.
+- MCP tools whose results use the JSON spelling of their declared enum values no longer fail output-schema validation.
+- Remote MCP servers that use carriage-return-only event streams or mixed-case stream types now connect.
+- First requests to some new models no longer fail on the reasoning field or on provider input limits.
+- `MODEL_STREAM_TIMEOUT_MS` also limits the wait for response headers on Gemini and Vertex AI.
+- Gemini Live no longer speaks before the caller does.
+- Work waits for the database to recover instead of failing when a connection-limit error arrives grouped with other errors.
+- A Boat computer is no longer created twice when its create response comes back incomplete.
+- A long command in a development sandbox no longer loses its machine at the idle deadline, and saving a template no longer races cleanup.
+- Text cut to a length limit no longer ends in half a character.
+- A slow save no longer overwrites newer input in connected account renames, the chat app editor, changelog dismissals, and on mobile the Space overrides and voice choice.
+- A chart is no longer replaced by another chart of the same data when a column name contains a separator.
+- Composio account tools keep working if the app directory goes offline during a run.
+- If the chat model picker fails to load, the draft stays usable.
+- Idle Linux bot computers can sleep after a clipboard copy.
+- Page print links with a trailing slash or different capitalization open the print view.
+- **Web:** Scripts recover after the server briefly returns the app page instead of the script file.
+- **Desktop:** On Linux, phone access prefers a wired Ethernet address over a USB one.
+- **Mobile:** Mostly-Arabic replies that start with an English word read right to left, chat tables leave more room for text and prices, and dark-mode checkboxes, thread cards, Vault tabs and delete buttons display correctly.
+- **iOS:** Audio returns to the default mode when moving from voice chat to mixed playback.
+- **Self-host:** After a failed delivery, audit forwarding waits the full retry delay before trying again.
+
+### Self-host upgrade notes
+
+- If `AUTH_PASSWORD_ENABLED=false` and OIDC is configured, Google and Apple sign-in now turn off at startup. Set `AUTH_SOCIAL_ENABLED=true` to keep them.
+- A `WHATSAPP_API_URL` that uses `http://` is now rejected.
+- Leave `HOME_STORAGE_INCREMENTAL` unset until every server has upgraded. Turning it off later keeps existing backups readable.
+- A deploy may wait up to 30 minutes for a draining worker to finish a large final workspace save.
+
 ## [0.38.0] - 2026-12-20
 
 ### Added
