@@ -198,7 +198,8 @@ export function displayBotWorkspacePath(
 
 function isBotRelativeRequest(value: string): boolean {
   if (stripVirtualWorkspaceRoot(expandHomePrefix(value)) !== null) return false;
-  return !isTeamRootPath(normalizeWorkspacePath(value));
+  const portable = value.replace(/\\/g, "/");
+  return portable.split("/").includes("..") || !isTeamRootPath(normalizeWorkspacePath(portable));
 }
 
 function isTeamRootPath(value: string): boolean {

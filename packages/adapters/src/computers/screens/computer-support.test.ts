@@ -189,6 +189,12 @@ describe("Team Computer bot folders", () => {
     expect(
       displayBotWorkspacePath("team", "bot-1", "bots/bot-1", "bots/bot-1/notes/result.txt"),
     ).toBe("bots/bot-1/notes/result.txt");
+    expect(displayBotWorkspacePath("team", "bot-1", "../../shared", "shared/brief.md")).toBe(
+      "shared/brief.md",
+    );
+    expect(displayBotWorkspacePath("team", "bot-1", "../bot-1/notes", "bots/bot-1/notes/a")).toBe(
+      "notes/a",
+    );
   });
 
   it("leaves Private Computer paths unchanged", () => {
