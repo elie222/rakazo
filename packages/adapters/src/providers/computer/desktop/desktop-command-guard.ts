@@ -70,11 +70,12 @@ const REMOTE_HOST =
 /**
  * The command with the remote command of each plain `ssh [options] host ...` blanked out. Only
  * words the local shell passes to ssh unexpanded are blanked; anything unusual (comments, new
- * lines, other options, a local-looking host) leaves the command as is. An ssh config alias for
- * this machine is not looked into, like the rest of this check.
+ * lines, other options, a local-looking host, ssh output fed to a pipe or substitution) leaves the
+ * command as is. An ssh config alias for this machine is not looked into, like the rest of this
+ * check.
  */
 function withoutSshRemoteCommands(command: string): string {
-  if (/[#\r\n]/.test(command)) return command;
+  if (/[#\r\n|`]|\$\(/.test(command)) return command;
   const words = shellWords(command);
   if (!words) return command;
   let result = command;

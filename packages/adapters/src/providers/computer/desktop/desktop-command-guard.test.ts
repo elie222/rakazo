@@ -60,6 +60,8 @@ describe("desktop-protection guard", () => {
     "ssh localhost 'pkill chromium'",
     "ssh -o StrictHostKeyChecking=no -o ProxyCommand='pkill chromium' gpu-box true",
     "ssh -o 'LocalCommand=pkill chromium' gpu-box true",
+    "rm -rf $(ssh gpu-box 'echo ~/.browser-profiles')",
+    "ssh gpu-box 'echo ~/.browser-profiles' | xargs rm -rf",
   ])("refuses %s", (command) => {
     expect(protectedComputerLifecycleRefusal(command)).toBeDefined();
   });
