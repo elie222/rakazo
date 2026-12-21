@@ -504,8 +504,7 @@ export async function sleepComputerIfIdle(
       await endTeachingWithLease(deps, computer.spaceId, computer.controlLeaseId);
     }
   };
-  // Read beside the save so the warning and the next run's note show what the last run left,
-  // including when the save fails because build output outgrew it.
+  // Measure alongside the save so disk warnings stay current even if the backup fails.
   const disk = measureComputerDisk(deps.sandbox, ref, ctx).then((measured) =>
     measured ? diskUpdate(measured) : {},
   );
@@ -522,7 +521,8 @@ export async function sleepComputerIfIdle(
     const kept = await resume(undefined, rateLimitEnds(error));
     if (kept && limitReached && cannotStop(error)) await reportStuckComputer(deps, computer, error);
     if (!deferSleep(error, computer)) throw error;
-    if (error instanceof WorkspaceTooLargeError) await announceUnsavedHome(deps, computer, error);
+    if (kept && error instanceof WorkspaceTooLargeError)
+      await announceUnsavedHome(deps, computer, error);
   };
   let checkpoint: SuspensionCheckpoint = "ready";
   try {
