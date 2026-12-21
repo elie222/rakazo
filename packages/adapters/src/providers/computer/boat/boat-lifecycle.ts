@@ -162,7 +162,13 @@ export class BoatLifecycle {
     startType?: SandboxTypeEnum,
     ttlSeconds?: number,
   ): Promise<{ started: boolean; size?: ComputerSize }> {
-    const logWait = sandboxWaitLog(id, "start");
+    const timings = { statusReads: 0, statusReadMs: 0, resumeMs: 0, pollDelayMs: 0 };
+    const logWait = sandboxWaitLog(id, "start", { timings });
+    const resume = async () => {
+      const resuming = Date.now();
+      await this.resumeAt(id, signal, reconnect, startType, ttlSeconds);
+      timings.resumeMs += Date.now() - resuming;
+    };
     const gone = (sandbox: BoatMachine, reason: string) => {
       if (reason === "checkpoint_newer")
         getLogger().info("sandbox.restore_source", {
@@ -189,7 +195,10 @@ export class BoatLifecycle {
       if (signal?.aborted) {
         throw signal.reason ?? new Error("Boat preparation aborted");
       }
+      const reading = Date.now();
       const { sandbox } = await this.client.get({ sandboxId: id }, { signal });
+      timings.statusReads++;
+      timings.statusReadMs += Date.now() - reading;
       // Commands do not cancel a pending stop. Only reconnect must wait before reusing the guest.
       if (RUNNABLE_STATES.has(sandbox.state) && !(reconnect && boatStopInProgress(sandbox))) {
         if (started)
@@ -244,10 +253,10 @@ export class BoatLifecycle {
       }
       if (Date.now() < deadline) logWait(sandbox);
       if (sandbox.state === "archived" && !started) {
-        await this.resumeAt(id, signal, reconnect, startType, ttlSeconds);
+        await resume();
         started = true;
       } else if (sandbox.state === "error" && !recovering) {
-        logRecovery("wait", await this.recover(id, signal, reconnect, startType, ttlSeconds));
+        logRecovery("wait", await this.recover(id, signal, resume));
         recovering = started = true;
       }
       if (Date.now() >= deadline) {
@@ -282,7 +291,9 @@ export class BoatLifecycle {
       }
       // A recovering machine usually answers within 1-2 minutes; back off further while it reboots.
       pause = nextPoll(pause, sandbox.state === "error" ? BOAT_RECOVER_POLL_MAX_MS : undefined);
+      const waiting = Date.now();
       await pollDelay(pause, signal);
+      timings.pollDelayMs += Date.now() - waiting;
     }
   }
 
@@ -401,16 +412,14 @@ export class BoatLifecycle {
   private async recover(
     id: string,
     signal: AbortSignal | undefined,
-    reconnect: { type?: SandboxTypeEnum } | undefined,
-    startType: SandboxTypeEnum | undefined,
-    ttlSeconds?: number,
+    resume: () => Promise<void>,
   ): Promise<string | undefined> {
     try {
       await this.client.recover({ sandboxId: id }, { signal });
     } catch (error) {
       if (!(error instanceof BoatApiError) || error.response.status !== 409) throw error;
       if (error.code === "no_machine") {
-        await this.resumeAt(id, signal, reconnect, startType, ttlSeconds);
+        await resume();
         return error.code;
       }
       // Already answering again, or an earlier recover is still running. A machine Boat cannot
@@ -461,7 +470,7 @@ export class BoatLifecycle {
     onWait?: (sandbox: BoatMachine) => Promise<void>,
   ): Promise<BoatMachine> {
     const id = initial.id;
-    const logWait = sandboxWaitLog(id, "stop", initial);
+    const logWait = sandboxWaitLog(id, "stop", { initial });
     const deadline = Date.now() + BOAT_READY_TIMEOUT_MS;
     for (let pause = 1_000; ; pause = nextPoll(pause)) {
       if (context.signal.aborted) throw context.signal.reason ?? new Error("Boat wait aborted");
@@ -503,7 +512,11 @@ export function logRecovery(
 }
 
 /** State changes only, never each poll. Keep provider responses and stop errors out of logs. */
-function sandboxWaitLog(id: string, operation: "start" | "stop", initial?: BoatMachine) {
+function sandboxWaitLog(
+  id: string,
+  operation: "start" | "stop",
+  { initial, timings }: { initial?: BoatMachine; timings?: Record<string, number> },
+) {
   const startedAt = Date.now();
   let previous: string | undefined;
   return (
@@ -546,6 +559,7 @@ function sandboxWaitLog(id: string, operation: "start" | "stop", initial?: BoatM
       }),
       outcome,
       durationMs: Date.now() - startedAt,
+      ...timings,
       ...state,
     };
     if (error) {

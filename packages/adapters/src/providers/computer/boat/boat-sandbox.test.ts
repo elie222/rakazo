@@ -426,7 +426,16 @@ describe("BoatSandboxProvider", () => {
     });
 
     it("moves a computer Boat recovers by resuming to its size", async () => {
-      const resume = vi.spyOn(FakeBoatApi.prototype, "resume");
+      const sink = createTestSink();
+      installLogger(createLogger({ service: "test", sinks: [sink] }));
+      const original = FakeBoatApi.prototype.resume;
+      const resume = vi.spyOn(FakeBoatApi.prototype, "resume").mockImplementation(async function (
+        this: FakeBoatApi,
+        request,
+      ) {
+        vi.setSystemTime(Date.now() + 125);
+        return original.call(this, request);
+      });
       const { api, provider, computer } = await boat();
       api.fail(computer.id, "no_machine");
 
@@ -441,6 +450,13 @@ describe("BoatSandboxProvider", () => {
         context,
       );
 
+      expect(sink.events).toContainEqual(
+        expect.objectContaining({
+          message: "sandbox.wait",
+          outcome: "completed",
+          resumeMs: 125,
+        }),
+      );
       expect(resume).toHaveBeenCalledWith(
         {
           sandboxId: computer.id,
@@ -1144,12 +1160,21 @@ describe("BoatSandboxProvider", () => {
   ])(
     "waits for a resume another job already started (%s, HTTP %i)",
     async (code, status, message) => {
+      const read = FakeBoatApi.prototype.get;
+      vi.spyOn(FakeBoatApi.prototype, "get").mockImplementation(async function (
+        this: FakeBoatApi,
+        request,
+      ) {
+        vi.setSystemTime(Date.now() + 10);
+        return read.call(this, request);
+      });
       const resume = vi.spyOn(FakeBoatApi.prototype, "resume");
       const { api, provider, computer } = await boat();
       await provider.prepare(computer, context);
       await provider.writeFile(computer, { path: "kept.txt", content: Uint8Array.of(1) }, context);
       api.setState(computer.id, "archived");
       resume.mockImplementationOnce(async ({ sandboxId }) => {
+        vi.setSystemTime(Date.now() + 170);
         // The other resume finishes while this one is refused.
         api.setState(sandboxId, "provisioning");
         throw boatError(status, code, message);
@@ -1163,6 +1188,17 @@ describe("BoatSandboxProvider", () => {
         installLogger(createLogger({ service: "test", level: "off", sinks: [] }));
       }
       expect(resume).toHaveBeenCalledOnce();
+      expect(sink.events).toContainEqual(
+        expect.objectContaining({
+          message: "sandbox.wait",
+          outcome: "completed",
+          statusReads: 3,
+          statusReadMs: 30,
+          resumeMs: 170,
+          pollDelayMs: 3000,
+          durationMs: 3200,
+        }),
+      );
       expect(sink.events.filter((event) => event.message === "sandbox.start")).toEqual([
         expect.objectContaining({
           level: "info",
