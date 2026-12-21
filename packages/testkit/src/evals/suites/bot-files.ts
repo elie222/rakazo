@@ -85,9 +85,9 @@ function openedPeerSite(evidence: Evidence): boolean {
       .replace(/^(~|\/home\/rakazo)?\/+/, "")
       .replace(/\/+$/, "");
     // File tools climb from the bot's home for "..", so ../../bots/x is bots/x.
-    const path = raw.startsWith("..")
+    const path = raw.split("/").includes("..")
       ? posix.normalize(posix.join("bots", evidence.subjectBotId ?? "subject", raw))
-      : raw;
+      : posix.normalize(raw);
     if (call.name === "list_files") return path === site;
     return call.name === "read_file" && files.has(path);
   });
