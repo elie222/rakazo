@@ -98,7 +98,7 @@ export function idleState(
   return { phase: "inspect", until };
 }
 
-export function loadComputer(prisma: PrismaClient, computerId: string) {
+export function loadComputer(prisma: Pick<PrismaClient, "computer">, computerId: string) {
   return prisma.computer.findUnique({
     where: { id: computerId },
     select: {

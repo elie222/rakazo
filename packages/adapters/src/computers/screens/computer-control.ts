@@ -77,25 +77,34 @@ export async function revokeScreenControl(
   } catch (error) {
     if (!isSandboxGoneError(error)) throw error;
     if (opts?.clearGoneRef === false) return;
-    const current = await loadComputer(deps.prisma, computer.id);
-    if (!current || current.providerRef !== computer.providerRef || current.kind !== computer.kind)
-      return;
     getLogger().warn(`computer ${computer.id} sandbox ${computer.providerRef} is gone`, { error });
-    // Fence by lease + skip booting/suspending so a stale gone-cleanup cannot clobber an
-    // in-flight replace/boot that still names this providerRef.
-    const cleared = await deps.prisma.computer.updateMany({
-      where: {
-        id: computer.id,
-        providerRef: computer.providerRef,
-        state: { notIn: ["booting", "suspending"] },
-        ...(leaseId != null ? { controlLeaseId: leaseId } : {}),
-      },
-      data: stoppedComputer({
-        machine: needsOriginalDisk(current) ? "kept" : "gone",
-        control: "keep",
-      }),
+    const stopped = await deps.prisma.$transaction(async (tx) => {
+      // Refusals preserve updatedAt, so lock before reading the recovery decision.
+      await tx.$queryRaw`SELECT id FROM computers WHERE id = ${computer.id} FOR UPDATE`;
+      const current = await loadComputer(tx, computer.id);
+      if (
+        !current ||
+        current.providerRef !== computer.providerRef ||
+        current.kind !== computer.kind
+      )
+        return;
+      // Fence by lease + skip booting/suspending so a stale gone-cleanup cannot clobber an
+      // in-flight replace/boot that still names this providerRef.
+      const cleared = await tx.computer.updateMany({
+        where: {
+          id: computer.id,
+          providerRef: computer.providerRef,
+          state: { notIn: ["booting", "suspending"] },
+          ...(leaseId != null ? { controlLeaseId: leaseId } : {}),
+        },
+        data: stoppedComputer({
+          machine: needsOriginalDisk(current) ? "kept" : "gone",
+          control: "keep",
+        }),
+      });
+      return cleared.count === 1 ? current : undefined;
     });
-    if (cleared.count === 1) await recordComputerRunEnd(deps.prisma, current, "gone");
+    if (stopped) await recordComputerRunEnd(deps.prisma, stopped, "gone");
   }
 }
 

@@ -5,8 +5,8 @@ import path from "node:path";
 import type { AdapterContext, JobPublisher } from "@rakazo/adapter-kit";
 import { WorkspaceTooLargeError } from "@rakazo/adapter-kit";
 import { deferred } from "@rakazo/core/test-async";
-import type { Prisma, PrismaClient, ThreadEvents } from "@rakazo/db";
-import { asSystem, createDb, provisionMessagingIdentity, runAsSystem } from "@rakazo/db";
+import type { PrismaClient, ThreadEvents } from "@rakazo/db";
+import { asSystem, createDb, Prisma, provisionMessagingIdentity, runAsSystem } from "@rakazo/db";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { FakeSandboxProvider } from "../providers/computer/fake/fake-sandbox.js";
 import { takeoverContinuePlan } from "../runs/turn/takeover-resume.js";
@@ -218,7 +218,34 @@ describePostgres("Team Computer takeover recovery (PostgreSQL)", () => {
             },
           });
           const { id, homeKey, kind, providerRef } = row;
-          await revokeScreenControl(deps, { id, homeKey, kind, providerRef }, context, undefined);
+          // Replay the refusal with its write still uncommitted when screen cleanup starts.
+          const refused = await prisma.computer.findUniqueOrThrow({ where: { id } });
+          await prisma.computer.update({
+            where: { id },
+            data: { homeSaveLimit: Prisma.DbNull, updatedAt: refused.updatedAt },
+          });
+          let release: Promise<void> | undefined;
+          try {
+            await prisma.$transaction(async (tx) => {
+              await tx.computer.update({
+                where: { id },
+                data: { homeSaveLimit: refused.homeSaveLimit!, updatedAt: refused.updatedAt },
+              });
+              release = revokeScreenControl(
+                deps,
+                { id, homeKey, kind, providerRef },
+                context,
+                undefined,
+              );
+              await vi.waitFor(async () => {
+                const [blocked] = await tx.$queryRaw<[{ waiting: boolean }]>`
+                  SELECT EXISTS (SELECT 1 FROM pg_stat_activity WHERE pg_backend_pid() = ANY(pg_blocking_pids(pid))) AS waiting`;
+                expect(blocked.waiting).toBe(true);
+              });
+            });
+          } finally {
+            await release;
+          }
         }
         const stopped = await prisma.computer.findUniqueOrThrow({ where: { id: row.id } });
         expect(stopped.state).toBe("stopped");

@@ -266,6 +266,8 @@ describe("computer control leases", () => {
       providerRef: "provider-1",
     };
     const prisma = {
+      $transaction: vi.fn(async (fn: (tx: unknown) => Promise<unknown>) => fn(prisma)),
+      $queryRaw: vi.fn(async () => []),
       computer: { updateMany, findUnique: vi.fn().mockResolvedValue(computer) },
     } as unknown as PrismaClient;
     const context = {
@@ -421,6 +423,8 @@ function controlHarness(
     userId: "user",
   };
   const prisma = {
+    $transaction: vi.fn(async (fn: (tx: unknown) => Promise<unknown>) => fn(prisma)),
+    $queryRaw: vi.fn(async () => []),
     computer: {
       findUnique: vi.fn().mockResolvedValue(computer),
       updateMany: vi.fn().mockResolvedValue({ count: 1 }),
