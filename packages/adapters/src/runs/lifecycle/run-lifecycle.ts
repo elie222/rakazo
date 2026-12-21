@@ -774,19 +774,12 @@ export async function finishRunAttempt(
       "release computer execution lease",
       releaseComputerExecutionLease(deps.prisma, computerLease),
     );
-    if (
-      computerLease &&
-      computerUse.screenRelease &&
-      lease.valid &&
-      isConversationalRun(run.trigger)
-    ) {
-      scheduleComputerSleep(deps.jobs, computerLease.computerId);
-    } else if (
-      !isConversationalRun(run.trigger) &&
-      computerLease &&
-      computerUse.screenRelease?.computer.started
-    ) {
-      scheduleComputerSleep(deps.jobs, computerLease.computerId, routineSleepNotAfter());
+    if (computerLease && computerUse.screenRelease && lease.valid) {
+      if (isConversationalRun(run.trigger)) {
+        scheduleComputerSleep(deps.jobs, computerLease.computerId);
+      } else if (computerUse.screenRelease.computer.started) {
+        scheduleComputerSleep(deps.jobs, computerLease.computerId, routineSleepNotAfter());
+      }
     }
     // A stopping process requeues this run instead, and a run handed back after a database
     // outage resumes here; either must keep its turn.
