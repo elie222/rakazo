@@ -1,10 +1,22 @@
-import type { BotAvatarSet, Connection, ConnectionCatalogItem } from "@rakazo/contracts";
+import type {
+  BotAvatarSet,
+  Connection,
+  ConnectionCatalogItem,
+  MentionTargetInput,
+} from "@rakazo/contracts";
 import { displayName } from "../bots/display-name.js";
 import type { CronLabels } from "../routines/schedule.js";
 import { ENGLISH_CRON_LABELS, formatCron } from "../routines/schedule.js";
 import { CJK_CHAR, everyoneWords, mentionSpans } from "./group-mentions.js";
 
-export const COMPOSER_MENTION_KINDS = ["bot", "group", "routine", "connector", "everyone"] as const;
+export const COMPOSER_MENTION_KINDS = [
+  "bot",
+  "group",
+  "routine",
+  "connector",
+  "person",
+  "everyone",
+] as const;
 
 export type ComposerMentionKind = (typeof COMPOSER_MENTION_KINDS)[number];
 
@@ -356,31 +368,18 @@ export function partitionComposerMentions(mentions: readonly ComposerMention[]) 
 }
 
 /** Payload entries for `threads/send` mentions (legacy bare bot ids still accepted). */
-export function toThreadMentionPayload(
-  mentions: readonly ComposerMention[],
-): Array<string | { kind: "bot" | "group" | "routine" | "connector"; id: string }> {
-  const payload: Array<string | { kind: "bot" | "group" | "routine" | "connector"; id: string }> =
-    [];
+export function toThreadMentionPayload(mentions: readonly ComposerMention[]): MentionTargetInput[] {
+  const payload: MentionTargetInput[] = [];
   for (const mention of mentions) {
     if (mention.kind === "everyone") continue;
-    if (mention.kind === "bot") {
-      payload.push({ kind: "bot", id: mention.id });
+    if (mention.kind !== "connector") {
+      payload.push({ kind: mention.kind, id: mention.id });
       continue;
     }
-    if (mention.kind === "group") {
-      payload.push({ kind: "group", id: mention.id });
-      continue;
-    }
-    if (mention.kind === "routine") {
-      payload.push({ kind: "routine", id: mention.id });
-      continue;
-    }
-    if (mention.kind === "connector") {
-      if (mention.authStatus === "needs_auth") continue;
-      const connectionId = mention.connectionId ?? mention.id;
-      if (!connectionId || connectionId.startsWith("catalog:")) continue;
-      payload.push({ kind: "connector", id: connectionId });
-    }
+    if (mention.authStatus === "needs_auth") continue;
+    const connectionId = mention.connectionId ?? mention.id;
+    if (!connectionId || connectionId.startsWith("catalog:")) continue;
+    payload.push({ kind: "connector", id: connectionId });
   }
   return payload;
 }
@@ -424,6 +423,8 @@ export function buildComposerMentionOptions(input: {
   connectors: readonly MentionPickerConnector[];
   currentGroupId?: string | null;
   includeEveryone?: boolean;
+  people?: readonly { userId: string; name: string; email: string }[];
+  myUserId?: string;
   /**
    * The group's members. A member named "all" or "所有人" takes that word from `everyone`, as when
    * the message is routed (see everyoneWords); bots outside the group do not.
@@ -447,10 +448,28 @@ export function buildComposerMentionOptions(input: {
       name: "everyone",
       subtitle: "Everyone in this group",
       color: "#85858A",
-      aliases: everyoneWords(input.groupMemberNames ?? []),
+      aliases: everyoneWords([
+        ...(input.groupMemberNames ?? []),
+        ...(input.people ?? []).map((person) => person.name),
+      ]),
     });
   }
 
+  if (input.currentGroupId) {
+    for (const person of input.people ?? []) {
+      const name = person.name.trim();
+      if (!name || person.userId === input.myUserId || !matches(name)) continue;
+      const duplicate = input.people?.some(
+        (other) => other.userId !== person.userId && other.name.trim() === name,
+      );
+      options.push({
+        kind: "person",
+        id: person.userId,
+        name,
+        subtitle: duplicate ? person.email : undefined,
+      });
+    }
+  }
   const memberIds = new Set(!query && input.currentGroupId ? input.groupMemberBotIds : undefined);
   const otherBots: ComposerMention[] = [];
   const botOffset = options.length;

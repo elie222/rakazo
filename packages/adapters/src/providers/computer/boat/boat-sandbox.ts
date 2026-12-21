@@ -612,7 +612,18 @@ export class BoatSandboxProvider extends LinuxDesktopSandbox implements SandboxP
       const reason = diskFailure(error instanceof Error ? error.message : String(error));
       throw reason ? new WorkspaceSaveFailedError(reason, { cause: error }) : error;
     });
-    yield* this.files.exportWorkspace(sandbox, context, limits);
+    // A large export can outlive both the run heartbeat and the guest's idle deadline.
+    const renew = () => {
+      if (!context.signal.aborted)
+        void bestEffort("keep exporting guest running", this.keepAlive(computer));
+    };
+    const timer = setInterval(renew, (BOAT_TTL_SECONDS * 1000) / 4);
+    timer.unref();
+    try {
+      yield* this.files.exportWorkspace(sandbox, context, limits);
+    } finally {
+      clearInterval(timer);
+    }
   }
 
   async importWorkspace(

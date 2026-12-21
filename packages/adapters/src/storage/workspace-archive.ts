@@ -97,7 +97,7 @@ async function* readTar(reader: ByteReader): AsyncGenerator<PortableFile | Strea
           continue;
         }
         const body = new EntryBody(reader, size);
-        yield { path, body, ...executable };
+        yield { path, body, size, ...executable };
         // Whatever the caller left unread is skipped, so the next header is read in place.
         await body.close();
         await reader.skip(padding);

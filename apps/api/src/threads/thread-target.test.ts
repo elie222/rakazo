@@ -6,6 +6,7 @@ import type * as MessageQuoteModule from "@rakazo/core/message-quote";
 import { flush } from "@rakazo/core/test-async";
 import type { PrismaClient } from "@rakazo/db";
 import { describe, expect, it, vi } from "vitest";
+import { replayExistingSend } from "./send-receipt.js";
 import {
   cancelSupersededQueuedRuns,
   latestWaitingRun,
@@ -1897,6 +1898,22 @@ describe("sendThreadMessage", () => {
     verifyMultiplePrivateQuestionReplies,
   );
 
+  it("replays a human-only send without starting work or saving a second message", async () => {
+    const prisma = {
+      message: { findUnique: async () => ({ id: "msg-1", seq: 4, runId: null, sourceRuns: [] }) },
+      event: { findFirst: async () => ({ seq: 9, payload: { runIds: [] } }) },
+    } as unknown as PrismaClient;
+    const notify = vi.fn();
+    const receipt = await replayExistingSend(
+      { prisma, events: { notify } as never, jobs: {} as never },
+      "thread-1",
+      "nonce",
+      { preserveTakeover: false },
+    );
+    expect(receipt).toEqual({ seq: 4, runIds: [] });
+    expect(notify).toHaveBeenCalledWith("thread-1", 9);
+  });
+
   it("replays every answered waiting run from a free-text send receipt", async () => {
     const enqueue = vi.fn().mockResolvedValue(undefined);
     const prisma = {
@@ -3013,7 +3030,7 @@ describe("sendThreadMessage", () => {
   describe("a group message", () => {
     async function sendToGroup(
       text: string,
-      mentions?: string[],
+      mentions?: Array<string | { kind: "person"; id: string }>,
       activeRuns: Array<{
         id: string;
         botId: string;
@@ -3026,6 +3043,13 @@ describe("sendThreadMessage", () => {
       let eventSeq = 0;
       let nextRun = 0;
       const tx = {
+        spaceMember: {
+          findMany: async () =>
+            ["Bea", "Alex", "Sam"].map((name) => ({
+              userId: `user-${name}`,
+              member: { user: { name } },
+            })),
+        },
         space: { findUnique: vi.fn(async () => null) },
         thread: {
           update: vi.fn(async ({ data }: { data: { nextMessageSeq?: unknown } }) =>
@@ -3095,7 +3119,7 @@ describe("sendThreadMessage", () => {
         message: { findUnique: vi.fn().mockResolvedValue(null) },
         $transaction: vi.fn(async (callback: (client: typeof tx) => unknown) => callback(tx)),
       } as unknown as PrismaClient;
-      await sendThreadMessage(
+      const receipt = await sendThreadMessage(
         {
           prisma,
           events: { notify: vi.fn().mockResolvedValue(undefined) } as never,
@@ -3118,8 +3142,29 @@ describe("sendThreadMessage", () => {
           ...(replyTo ? { replyToMessageId: "reply-parent" } : {}),
         },
       );
-      return { tx, created: tx.run.create.mock.calls.map(([args]) => args.data) };
+      return { tx, receipt, created: tx.run.create.mock.calls.map(([args]) => args.data) };
     }
+
+    it("saves a message for people without waking a bot, even in reply to one", async () => {
+      const { created, tx, receipt } = await sendToGroup("Hey @Bea and @Sam", undefined, [], {
+        role: "bot",
+        botId: "bot-a",
+      });
+      expect(created).toEqual([]);
+      expect(receipt).toEqual({ seq: 1, runIds: [] });
+      expect(tx.event.create.mock.calls[0]![0].data.payload.alertUserIds).toEqual([
+        "user-Bea",
+        "user-Sam",
+      ]);
+    });
+
+    it("alerts a selected person and wakes only the named bot", async () => {
+      const { created, tx } = await sendToGroup("@Alex @Beta", [
+        { kind: "person", id: "user-Alex" },
+      ]);
+      expect(created.map((run) => run.botId)).toEqual(["bot-b"]);
+      expect(tx.event.create.mock.calls[0]![0].data.payload.alertUserIds).toEqual(["user-Alex"]);
+    });
 
     it("that names nobody wakes every member, each free to stay silent", async () => {
       const { created } = await sendToGroup("what is the plan?");

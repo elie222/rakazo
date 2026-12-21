@@ -3281,6 +3281,52 @@ describe("BoatSandboxProvider", () => {
     expect(archivesLeft(api, computer)).toEqual([]);
   });
 
+  it("lets large batches share unused transfer time but still stops at the export deadline", async () => {
+    const gib = 1024 ** 3;
+    const token = `1:${16 * gib}:${"a".repeat(64)}`;
+    const run = FakeBoatApi.prototype.command;
+    let minutes = 25;
+    vi.useRealTimers();
+    vi.useFakeTimers({ toFake: ["Date", "performance", "setInterval", "clearInterval"] });
+    vi.spyOn(FakeBoatApi.prototype, "command").mockImplementation(async function (
+      this: FakeBoatApi,
+      request,
+    ) {
+      const command = request.commandRequest.command;
+      if (!command.includes("archive=")) return run.call(this, request);
+      const index = command.match(/archive\.part\.(\d+)/)?.[1];
+      if (!index)
+        return {
+          ok: true,
+          type: "command.finished",
+          success: false,
+          exitCode: 87,
+          stdout: `RKZPARTS ${24 * gib} ${token} ${token} END`,
+          stderr: "",
+          timedOut: false,
+        };
+      await vi.advanceTimersByTimeAsync(minutes * 60_000);
+      api
+        .files(computer.id)
+        .set("/home/user/rakazo-home/data", { content: Buffer.from("data"), executable: false });
+      return run.call(this, request);
+    });
+    const { api, provider, computer } = await boat();
+    const read = () =>
+      readExport(provider.exportWorkspace(computer, context, { maxBytes: 100 * gib, maxFiles: 2 }));
+    const deadline = async () =>
+      (await api.get({ sandboxId: computer.id })).sandbox.archiveAfter?.getTime();
+    const initial = await deadline();
+    expect(await read()).toHaveLength(2);
+    expect(await deadline()).toBeGreaterThan(initial!);
+    minutes = 36;
+    await expect(read()).rejects.toMatchObject({ reason: "timed_out" });
+    const stopped = await deadline();
+    await vi.advanceTimersByTimeAsync(40 * 60_000);
+    expect(await deadline()).toBe(stopped);
+    expect(archivesLeft(api, computer)).toEqual([]);
+  });
+
   it("shares spare capacity across batches when a file grows after listing", async () => {
     const mib = 1024 ** 2;
     const token = `1:${mib}:${"a".repeat(64)}`;
@@ -3298,7 +3344,7 @@ describe("BoatSandboxProvider", () => {
           type: "command.finished",
           success: false,
           exitCode: 87,
-          stdout: `RKZPARTS 1000000 ${token} ${token} END`,
+          stdout: `RKZPARTS 1500000 ${token} ${token} END`,
           stderr: "",
           timedOut: false,
         };

@@ -1,4 +1,5 @@
 import type {
+  CodeModeActivity,
   CacheCapabilities as ConnectionCacheCapabilities,
   HistoryToolStep,
   ModelApiProtocol,
@@ -180,6 +181,17 @@ export interface AgentRunRequest {
     | { kind: "speechSummary" | "meeting"; requesterId: string; spaceId: string }
     | { kind: "compaction"; requesterId: string; spaceId: string; sourceRunId?: string }
     | { kind: "pageRevision"; requestId: string };
+  onResponseStage?: (
+    stage:
+      | "context_ready"
+      | "model_request"
+      | "first_delta"
+      | "first_text"
+      | "runtime_done"
+      | "checkpoint_start"
+      | "checkpoint_done",
+  ) => void;
+  recordCodeMode?: (entry: CodeModeActivity) => Promise<void>;
   routineScript?: { code?: string; save: (code: string) => void };
   /** Awaited producer-side accounting, independent of event-consumer cancellation. */
   onUsage?: (event: Extract<AgentRuntimeEvent, { type: "usage" }>) => void | Promise<void>;

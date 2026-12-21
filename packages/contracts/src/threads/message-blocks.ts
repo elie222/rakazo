@@ -353,6 +353,7 @@ export const MessageBlock = z.discriminatedUnion("kind", [
       z.object({
         label: z.string(),
         count: z.number().int().positive(),
+        viaCodeMode: z.literal(true).optional(),
         /** What the bot wrote just before this step, kept out of its reply. */
         note: z.string().optional(),
         /** How many of this step's calls succeeded, failed, or were stopped before finishing. */

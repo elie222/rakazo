@@ -58,6 +58,7 @@ import { uploadArtifactFile } from "../../../lib/pages/artifact-open";
 import type { PageSession } from "../../../lib/pages/pages";
 import { requestBrowserNotificationPermission } from "../../../lib/platform/browser-notifications";
 import { foregroundMacAppsDeviceKey } from "../../../lib/platform/desktop-mac-apps";
+import { trackSend } from "../../../lib/platform/reply-timing";
 import type { SpaceQueries } from "../../../lib/query/query";
 import { useSave } from "../../../lib/query/query";
 import type { createSpaceRpc } from "../../../lib/query/rpc";
@@ -530,6 +531,7 @@ export function useComposerActions({
     ) => {
       const initialBotTarget = activeBotId.current;
       const initialGroupTarget = activeGroupId.current;
+      const sendStarted = performance.now();
       const originThreadKey = initialGroupTarget ?? initialBotTarget;
       const busy = (key: string) =>
         sendingThreadsRef.current.has(key) || stoppingThreadsRef.current.has(key);
@@ -781,6 +783,7 @@ export function useComposerActions({
           ? (await rpc.threads.sendWithRoutines({ ...payload, routineIds: plan.routineIds })).send
           : await rpc.threads.send(payload);
         if (sent?.runId && botTarget) {
+          trackSend(sent.runId, sendStarted);
           const ids = sentRunIds.current;
           ids.add(sent.runId);
           if (ids.size > 100) {
@@ -791,17 +794,10 @@ export function useComposerActions({
         accepted = true;
         if (pointSend && sent) pointSend.sent(sent.seq);
         settlePendingSend(sent?.seq);
-        if (sent && botTarget && activeBotId.current === botTarget) {
+        if (sent?.runId && sent.taskId && botTarget && activeBotId.current === botTarget) {
+          const receipt = { botId: botTarget, runId: sent.runId, taskId: sent.taskId };
           updateSnapshot((current) =>
-            applyThreadSendReceipt(
-              current,
-              {
-                botId: botTarget,
-                runId: sent.runId,
-                taskId: sent.taskId,
-              },
-              terminalRunReceipts.current,
-            ),
+            applyThreadSendReceipt(current, receipt, terminalRunReceipts.current),
           );
         }
         uploadedSendArtifacts.current.delete(clientNonce);

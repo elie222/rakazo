@@ -13224,6 +13224,10 @@ msgstr "In afwachting"
 msgid "Permissions"
 msgstr "Machtigingen"
 
+#: apps/web/src/pages/shell/composer/composer-parts.tsx
+msgid "Person"
+msgstr "Persoon"
+
 #: apps/web/src/pages/shell/bots/agent-import-plan.tsx
 msgid "Persona"
 msgstr "Persona"

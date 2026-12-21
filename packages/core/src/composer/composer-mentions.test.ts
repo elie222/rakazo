@@ -17,6 +17,30 @@ import {
 import { mentionedGroupBotIds } from "./group-mentions.js";
 
 describe("buildComposerMentionOptions", () => {
+  it("offers other people only in groups and keeps their names and IDs on send", () => {
+    const roster = {
+      query: "",
+      bots: [],
+      groups: [],
+      routines: [],
+      connectors: [],
+      myUserId: "me",
+      people: [
+        { userId: "me", name: "Pat", email: "pat@example.test" },
+        { userId: "bea", name: "Bea Lee", email: "bea@example.test" },
+      ],
+    };
+    expect(buildComposerMentionOptions(roster)).toEqual([]);
+    const mentions = buildComposerMentionOptions({ ...roster, currentGroupId: "group" });
+    const plan = resolveComposerSendPlan({
+      text: "@Bea Lee hello",
+      mentions,
+      hasAttachments: false,
+    });
+    expect(plan.trimmed).toBe("@Bea Lee hello");
+    expect(plan.mentionPayload).toEqual([{ kind: "person", id: "bea" }]);
+  });
+
   it("lists bots groups routines connectors and everyone", () => {
     const options = buildComposerMentionOptions({
       query: "",

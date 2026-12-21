@@ -205,3 +205,11 @@ export function reportCaughtReactError(error: unknown, errorInfo: ErrorInfo): vo
   else if (pending && pending.length < MAX_PENDING) pending.push([error, errorInfo]);
   console.error(error);
 }
+
+export function reportReplyTime(name: string, ms: number) {
+  try {
+    sentry?.metrics.distribution(name, ms, { unit: "millisecond" });
+  } catch {
+    // Diagnostics must never interrupt chat.
+  }
+}

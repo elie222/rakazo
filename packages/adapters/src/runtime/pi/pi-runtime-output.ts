@@ -117,6 +117,19 @@ export function createTurnOutput(host: ToolHost, quotaContinuation?: { text: str
   ) {
     const { stopThinking, piSession, toolsByAgentName, getFallbackState } = options;
     agent.subscribe(async (event, turnSignal) => {
+      if (event.type === "message_update") {
+        const delta = event.assistantMessageEvent;
+        if (
+          (delta.type === "text_delta" ||
+            delta.type === "thinking_delta" ||
+            delta.type === "toolcall_delta") &&
+          delta.delta
+        ) {
+          request.onResponseStage?.("first_delta");
+          if (delta.type === "text_delta" && delta.delta.trim())
+            request.onResponseStage?.("first_text");
+        }
+      }
       if (event.type === "tool_execution_end" && isTerminatingReplyResult(event.result)) {
         terminatedReply = terminatingReplyText(event.result) ?? terminatedReply;
       }

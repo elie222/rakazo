@@ -97,6 +97,21 @@ export function captureTurnTranscript(
   const afterReply = previous?.role === "assistant" ? previous.rakazoMessageId : undefined;
   if (start > 0 && isRecall(tagged[start - 1]!)) start -= 1;
   const messages = [...sent.slice(start), reply].map(sentForm);
+  // Full turn replay would bypass the compact activity marker and re-send source.
+  if (
+    messages.some(
+      (m) =>
+        m.role === "assistant" &&
+        m.content.some(
+          (p) =>
+            p.type === "toolCall" &&
+            (p.name === "code_mode" ||
+              p.arguments?.scriptIndex !== undefined ||
+              (p.name === USE_TOOL && p.arguments?.name === "read_history")),
+        ),
+    )
+  )
+    return undefined;
   const hasImage = messages.some(
     (message) =>
       typeof message.content !== "string" && message.content.some((part) => part.type === "image"),

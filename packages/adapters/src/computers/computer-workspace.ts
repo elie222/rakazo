@@ -44,7 +44,7 @@ import {
   SAVE_LIMIT_RETRY_MS,
   saveLimitDisk,
 } from "./computer-disk.js";
-import { suspensionWindow } from "./computer-execution-lease.js";
+import { exportClaim, keepExportClaim } from "./computer-execution-lease.js";
 import {
   isSandboxDamagedError,
   isSandboxGoneError,
@@ -60,86 +60,12 @@ export {
   WORKSPACE_SAVE_LIMITS,
 } from "../storage/workspace-save-policy.js";
 
-export const PORTABLE_TRANSFER_BATCH_BYTES = 8 * 1024 * 1024;
-
-/** Bounds batches by count and bytes. A single larger file travels alone. */
-export class PortableFileBatcher<T> {
-  private files: T[] = [];
-  private bytes = 0;
-
-  constructor(
-    private readonly maxFiles: number,
-    private readonly size: (file: T) => number,
-  ) {}
-
-  /** Adds `file`, first handing back the current batch when `file` would overflow it. */
-  add(file: T): T[] | undefined {
-    const size = this.size(file);
-    const full =
-      this.files.length >= this.maxFiles || this.bytes + size > PORTABLE_TRANSFER_BATCH_BYTES
-        ? this.take()
-        : undefined;
-    this.files.push(file);
-    this.bytes += size;
-    return full;
-  }
-
-  /** The batch so far, leaving an empty one. */
-  take(): T[] {
-    const files = this.files;
-    this.files = [];
-    this.bytes = 0;
-    return files;
-  }
-}
-
-/**
- * `items` in the non-empty transfer batches {@link PortableFileBatcher} groups them into, each
- * made only when the caller asks for it.
- */
-export function* batchesOf<T>(
-  items: Iterable<T>,
-  maxFiles: number,
-  size: (item: T) => number,
-): Generator<T[]> {
-  const batcher = new PortableFileBatcher<T>(maxFiles, size);
-  for (const item of items) {
-    const full = batcher.add(item);
-    if (full?.length) yield full;
-  }
-  const last = batcher.take();
-  if (last.length) yield last;
-}
-
-/**
- * Writes an imported workspace in transfer batches of at most `maxFiles` files, leaving out the
- * files a save never carries. With `signal`, an abort stops it before the next file or batch.
- */
-export async function writePortableFilesInBatches(
-  files: AsyncIterable<PortableFile>,
-  maxFiles: number,
-  write: (batch: PortableFile[]) => Promise<void>,
-  signal?: AbortSignal,
-): Promise<void> {
-  const batcher = new PortableFileBatcher<PortableFile>(
-    maxFiles,
-    (file) => file.content.byteLength,
-  );
-  const flush = async (batch: PortableFile[]) => {
-    if (!batch.length) return;
-    signal?.throwIfAborted();
-    await write(batch);
-  };
-  for await (const file of files) {
-    if (shouldSkipPortableWorkspaceFile(file.path)) continue;
-    signal?.throwIfAborted();
-    const full = batcher.add(file);
-    if (full) await flush(full);
-  }
-  // A cancelled import that wrote nothing must not read as finished.
-  signal?.throwIfAborted();
-  await flush(batcher.take());
-}
+export {
+  batchesOf,
+  PORTABLE_TRANSFER_BATCH_BYTES,
+  PortableFileBatcher,
+  writePortableFilesInBatches,
+} from "./portable-file-batches.js";
 
 /** The computer already reads and writes the stored home directly, so there is nothing to copy. */
 export async function homeIsMounted(
@@ -182,10 +108,18 @@ export async function restoreComputerWorkspace(
   }
   if (await homeIsMounted(home, sandbox, computer, context)) return;
   const files = home.exportHome(homeKey, context);
-  // Only stores that have a complete local checkout can stream the packed revision.
+
   const source =
     home instanceof LocalAgentHomeStore && !(home instanceof RemoteDiskAgentHomeStore)
-      ? new RestoreFiles(files, home.exportRoot(homeKey, context.signal), context.signal)
+      ? new RestoreFiles(
+          files,
+          home.exportRoot(homeKey, context.signal),
+          context.signal,
+          home instanceof ObjectAgentHomeStore &&
+            sandboxKindCapabilities(computer.kind).streamedWorkspaceArchive
+            ? () => home.storedArchive(homeKey, context.signal)
+            : undefined,
+        )
       : files;
   await sandbox.importWorkspace(computer, source, context);
 }
@@ -195,8 +129,11 @@ export class RestoreFiles implements AsyncIterable<PortableFile> {
     private readonly files: AsyncIterable<PortableFile>,
     private readonly roots: AsyncIterable<string>,
     private readonly signal: AbortSignal,
+    private readonly stored?: () => Promise<AsyncIterable<Uint8Array> | undefined>,
   ) {}
   async *archive(reuse?: ReadonlySet<string>) {
+    const archive = await this.stored?.();
+    if (archive) return yield* archive;
     for await (const root of this.roots) {
       // A lower save cap must never truncate a previously accepted revision.
       const limits = DEFAULT_HOME_ARCHIVE_LIMITS;
@@ -536,6 +473,15 @@ export async function checkpointComputerWorkspace(
     if (decision === "skip") return undefined;
     measured = decision;
   }
+  const streaming =
+    home instanceof ObjectAgentHomeStore &&
+    home.incremental(homeKey) &&
+    sandboxKindCapabilities(computer.kind).streamedWorkspaceArchive
+      ? home
+      : undefined;
+  const stageBytes = streaming
+    ? Math.min(WORKSPACE_SAVE_LIMITS.maxBytes, saveLimits.maxBytes)
+    : saveLimits.maxBytes;
   let stagingDirectory: Awaited<ReturnType<typeof createStagingDirectory>> | undefined;
   const started = performance.now();
   const copied = { bytes: 0, files: 0 };
@@ -556,8 +502,8 @@ export async function checkpointComputerWorkspace(
             ? await home.createStaging()
             : await createStagingDirectory();
         const staging = stagingDirectory;
-        const disk = await exportStaging(home, staging.path, saveLimits.maxBytes);
-        limits = { ...saveLimits, maxBytes: Math.min(saveLimits.maxBytes, disk.available) };
+        const disk = await exportStaging(home, staging.path, stageBytes);
+        limits = { ...saveLimits, maxBytes: Math.min(stageBytes, disk.available) };
         if (
           home instanceof LocalAgentHomeStore &&
           (!(home instanceof ObjectAgentHomeStore) || home.incremental(homeKey))
@@ -588,6 +534,59 @@ export async function checkpointComputerWorkspace(
         );
         break;
       } catch (error) {
+        // A measured refusal precedes the first byte. Retry without local cache references
+        // so the complete archive can go straight to the encrypted block writer.
+        if (
+          streaming &&
+          error instanceof WorkspaceTooLargeError &&
+          error.limit === "bytes" &&
+          !copied.files &&
+          error.selected &&
+          error.selected.bytes > limits.maxBytes &&
+          error.selected.bytes <= saveLimits.maxBytes &&
+          error.selected.files <= saveLimits.maxFiles
+        ) {
+          limits = { ...saveLimits };
+          const deleted = async () =>
+            record && deletedTeamBotFolders(record.prisma, record.computer);
+          const excluded = await deleted();
+          async function* files() {
+            for await (const file of sandbox.exportWorkspace(computer, context, limits)) {
+              const relative = normalizeWorkspacePath(file.path);
+              if (
+                shouldSkipPortableWorkspaceFile(relative) ||
+                excluded?.has(relative.split("/", 2).join("/"))
+              )
+                continue;
+              copied.files++;
+              copied.bytes += "body" in file ? (file.size ?? 0) : file.content.length;
+              if (copied.files > limits.maxFiles) throw new WorkspaceTooLargeError("files");
+              if (copied.bytes > limits.maxBytes) throw new WorkspaceTooLargeError("bytes");
+              yield { ...file, path: relative };
+            }
+            exportedAt = performance.now();
+            record?.onExported?.();
+            stage = "commit";
+            commitStarted = exportedAt;
+          }
+          const beforePublish = async () => {
+            const current = await deleted();
+            if (
+              (await lifecycle())?.screenGeneration !== before?.screenGeneration ||
+              (current && [...current].some((folder) => !excluded?.has(folder)))
+            )
+              throw new HomeSaveConflictError();
+          };
+          const revision = await streaming.commit(
+            homeKey,
+            { files: files(), beforePublish },
+            context,
+            undefined,
+            record?.claim,
+          );
+          outcome = "committed";
+          return revision;
+        }
         if (!reuse || !(error instanceof ExportCacheMiss)) throw error;
         await WorkspaceExport.plans.get(limits)?.invalidate();
         context.signal.throwIfAborted();
@@ -659,7 +658,9 @@ export async function checkpointComputerWorkspace(
         (await record.diskReading)?.diskUsedBytes ??
         before.diskUsedBytes;
       const attemptedAt = Date.now();
-      // updatedAt also fences the sleep claim. Never renew or overwrite a changed claim.
+      // Keep our own renewed stamp when recording a refusal.
+      const stamp =
+        record.trigger === "run" && record.claim ? record.claim.updatedAt.gte : before.updatedAt;
       await bestEffort(
         "remember oversized computer save",
         record.prisma.computer.updateMany({
@@ -668,10 +669,10 @@ export async function checkpointComputerWorkspace(
             screenGeneration: before.screenGeneration,
             homeRevision: before.homeRevision,
             homeRevisionAt: before.homeRevisionAt,
-            updatedAt: before.updatedAt,
+            updatedAt: stamp,
           },
           data: {
-            updatedAt: before.updatedAt,
+            updatedAt: stamp,
             ...(measured && diskUpdate(measured)),
             homeSaveLimit: {
               limit: error.limit,
@@ -818,12 +819,13 @@ export async function checkpointRunComputerWorkspace(
     });
   }
   const now = new Date();
+  const { providerRef } = computer;
   const ownLease = context.screenLeaseId ? parseScreenLeaseId(context.screenLeaseId) : undefined;
   const claimed = await deps.prisma.computer.updateMany({
     where: {
       id: computerRecord.id,
       state: "running",
-      providerRef: computer.providerRef,
+      providerRef,
       ...(shared || options.resumedSave
         ? {
             executionLeases: {
@@ -854,14 +856,9 @@ export async function checkpointRunComputerWorkspace(
     });
     return undefined;
   }
-  const claim: ExportClaim = {
-    state: "suspending",
-    providerRef: computer.providerRef,
-    updatedAt: suspensionWindow(now),
-  };
   return checkpointAndRecordComputerWorkspace(deps, computerRecord, computer, context, {
     trigger: "run",
-    claim,
+    claim: exportClaim(providerRef, now),
   });
 }
 
@@ -874,6 +871,7 @@ export async function checkpointAndRecordComputerWorkspace(
 ): Promise<string | undefined> {
   const checkpointedAt = new Date();
   const { claim } = options;
+  const heartbeat = claim && keepExportClaim(deps.prisma, computerRecord.id, claim, context.signal);
   let revision: string | undefined;
   try {
     revision = await checkpointComputerWorkspace(
@@ -881,10 +879,11 @@ export async function checkpointAndRecordComputerWorkspace(
       deps.sandbox,
       computerRecord.homeKey,
       computer,
-      context,
+      heartbeat ? { ...context, signal: heartbeat.signal } : context,
       { prisma: deps.prisma, computer: computerRecord, ...options },
     );
   } finally {
+    await heartbeat?.stop();
     if (claim || revision !== undefined) {
       const recorded = await deps.prisma.computer.updateMany({
         where: { id: computerRecord.id, ...claim },

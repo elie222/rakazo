@@ -13218,6 +13218,10 @@ msgstr "Tertunda"
 msgid "Permissions"
 msgstr "Izin"
 
+#: apps/web/src/pages/shell/composer/composer-parts.tsx
+msgid "Person"
+msgstr "Orang"
+
 #: apps/web/src/pages/shell/bots/agent-import-plan.tsx
 msgid "Persona"
 msgstr "Persona"

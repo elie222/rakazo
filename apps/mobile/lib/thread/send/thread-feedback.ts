@@ -177,7 +177,8 @@ export async function deliverSend(
     : undefined;
   // Runs already saved for this nonce return no message; the plain send saves or replays it.
   const accepted = sent ?? (await request("threads/send", message));
-  attempt.acceptedRun = { runId: accepted.runId, taskId: accepted.taskId };
+  if (accepted.runId && accepted.taskId)
+    attempt.acceptedRun = { runId: accepted.runId, taskId: accepted.taskId };
   return accepted.seq;
 }
 
