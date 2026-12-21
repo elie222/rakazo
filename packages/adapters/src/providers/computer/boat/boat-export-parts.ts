@@ -5,9 +5,25 @@ import {
 } from "../../../computers/sandbox/workspace-shell.js";
 import { shellQuote } from "../../../computers/screens/computer-support.js";
 import { workspaceTarOptions } from "../../../storage/workspace-save-policy.js";
+import type { BoatCommandResult } from "./boat-command-result.js";
 import { BOAT_LISTING_UNREADABLE } from "./boat-command-result.js";
 
-const MAX_PARTS = 32;
+const MAX_PARTS = 4096;
+export const USE_MEMORY = 88;
+// Leave room for tar padding and base64 within Boat's command output limit.
+const memoryLimit = 640 * 1024;
+export function archiveSpace(memory: boolean) {
+  const free = (dir: string) => `$(df -B1 --output=avail ${dir} 2>/dev/null | tail -1 | tr -d " ")`;
+  if (memory)
+    return [
+      `available=${free("/dev/shm")}`,
+      `if [ "$available" -gt ${memoryLimit} ]; then available=${memoryLimit}; fi`,
+    ];
+  return [
+    `available=${free("/tmp")}`,
+    `if [ "$available" -lt ${16 * 1024 ** 2} ] && [ -w /dev/shm ] && [ "${free("/dev/shm")}" -gt "$available" ]; then exit ${USE_MEMORY}; fi`,
+  ];
+}
 export const PARTS_READY = 87;
 
 const inventoryNames = String.raw`def names(src):
@@ -66,8 +82,7 @@ const entryOverhead = 2048;
 export const needsParts = `if [ "$files" -gt 0 ] && [ "$available" -gt 0 ] && [ "$((bytes + files * ${entryOverhead}))" -gt "$((available * 3 / 4))" ]; then`;
 
 // Split the original inventory, never a fresh walk per part. A single large file
-// streams without staging. Keep the normal path for tiny disks
-// that would otherwise require hundreds of API requests.
+// streams without staging. Bound the part report below the command output limit.
 export const prepareParts = `python3 -I -c ${shellQuote(String.raw`
 import hashlib, sys
 archive, available = sys.argv[1], int(sys.argv[2])
@@ -84,7 +99,9 @@ with open(archive+'.list','rb') as src, open(archive+'.sizes','rb') as sizes:
         size = int(next(sizes))
         if count and total + size + (count+1)*${entryOverhead} > budget:
             finish()
-            if len(parts) >= ${MAX_PARTS}: sys.exit(0)
+            if len(parts) >= ${MAX_PARTS}:
+                if archive.startswith('/dev/shm/'): sys.exit(1)
+                sys.exit(0)
             count = total = 0
         if not count:
             out = open(archive+'.part.'+str(len(parts)), 'xb')
@@ -99,6 +116,19 @@ if len(parts) > 1 or (len(parts) == 1 and total > budget):
     print('RKZPARTS', available, *parts, 'END')
     sys.exit(${PARTS_READY})
 `)} "$archive" "$available"`;
+
+// Signed URLs only serve /tmp and /home/user. Files too large for one
+// command response already stream from their original workspace path.
+export async function memoryArchive(
+  archive: string,
+  run: (command: string) => Promise<BoatCommandResult>,
+) {
+  const result = await run(`base64 -w0 -- ${shellQuote(archive)}`);
+  if (result.exitCode !== 0 || result.timedOut || result.stdoutTruncated)
+    throw new Error("Could not transfer in-memory workspace archive");
+  const bytes = Buffer.from(result.stdout, "base64");
+  return new Response(bytes, { headers: { "content-length": String(bytes.length) } });
+}
 
 export function parseParts(report: string, limits: WorkspaceExportLimits) {
   const tokens = report.trim().split(" ");
