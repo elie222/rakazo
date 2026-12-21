@@ -123,6 +123,7 @@ export {
 /** Virtual root for validating watch paths; providers resolve the actual workspace. */
 const WORKSPACE = "/home/rakazo";
 const CHECK_TIMEOUT_MS = 60_000;
+const MAX_CHECK_OUTPUT_MIB = 16;
 /** Starting a stopped computer can take longer than a check; it gets its own budget. */
 const PROVISION_TIMEOUT_MS = 5 * 60_000;
 /** A busy or still-booting computer is tried again this soon, not counted as a failure. */
@@ -470,8 +471,8 @@ async function readComputer(
         });
     });
     const revealed = [...secrets];
-    const stderr = redactSecrets(result.stderr, revealed);
     if (result.code !== 0) {
+      const stderr = redactSecrets(result.stderr, revealed);
       throw new RoutineWatchError(
         `The check command exited with ${result.code}${stderr ? `: ${clip(stderr)}` : "."}`,
       );
@@ -529,6 +530,7 @@ async function run(
   let stdout = "";
   let stderr = "";
   let code = -1;
+  let remaining = MAX_CHECK_OUTPUT_MIB * 1024 * 1024;
   try {
     for await (const event of deps.sandbox.execute(
       computer,
@@ -541,12 +543,25 @@ async function run(
       },
       ctx,
     )) {
+      if (event.type === "exit") code = event.code;
+      if (event.type !== "stdout" && event.type !== "stderr") continue;
+      // Let a command finish even on overflow. Never compare a truncated reading.
+      if (remaining < 0) continue;
+      remaining -= Buffer.byteLength(event.data);
+      if (remaining < 0) {
+        stdout = stderr = "";
+        continue;
+      }
       if (event.type === "stdout") stdout += event.data;
-      else if (event.type === "stderr") stderr += event.data;
-      else if (event.type === "exit") code = event.code;
+      else stderr += event.data;
     }
   } catch (error) {
     throw new RoutineWatchError(`The check could not run on the computer: ${errorText(error)}`);
+  }
+  if (remaining < 0) {
+    throw new RoutineWatchError(
+      `The check returned more than ${MAX_CHECK_OUTPUT_MIB} MiB. Narrow the watched paths or reduce the command output.`,
+    );
   }
   return { stdout, stderr, code };
 }
