@@ -7,10 +7,20 @@ import { newRevision } from "./home.js";
 import { ByteReader, DEFAULT_HOME_ARCHIVE_LIMITS, packHome } from "./home-archive.js";
 import { compressHome, decodeHome } from "./home-blocks.js";
 import type { BlockPlan } from "./home-incremental.js";
-import { planBlocks, readBlocks, writeBlocks } from "./home-incremental.js";
+import {
+  blockOwners,
+  blocksPresent,
+  planBlocks,
+  readBlocks,
+  writeBlocks,
+} from "./home-incremental.js";
 import type { AgentHomeRecords, StoredHome } from "./home-records.js";
 import { createHomeKey } from "./home-records.js";
-import { HomeSaveConflictError, homeVersionDay } from "./home-versions.js";
+import {
+  HomeSaveConflictError,
+  HomeVersionNotFoundError,
+  homeVersionDay,
+} from "./home-versions.js";
 
 export const HOMES_PREFIX = "homes/";
 
@@ -40,6 +50,31 @@ export function teamEntries(key: string) {
 
 export function objectKey(storageId: string, revision: string) {
   return `${HOMES_PREFIX}${storageId}/${revision}`;
+}
+
+export async function restoreStoredVersion(
+  storage: ObjectStorage,
+  records: AgentHomeRecords,
+  homeKey: string,
+  revision: string,
+) {
+  const listed = await records.versions(homeKey);
+  if (
+    !listed?.versions.some((version) => version.revision === revision) ||
+    !(await storedRevisions(storage, listed.storageId, [revision])).has(revision)
+  )
+    throw new HomeVersionNotFoundError();
+  const owners = blockOwners(revision);
+  if (owners) {
+    const stored = await records.load(homeKey);
+    if (
+      !stored ||
+      stored.storageId !== listed.storageId ||
+      !(await blocksPresent(storage, stored, owners, downloadObject(storage, stored, revision)))
+    )
+      throw new HomeVersionNotFoundError();
+  }
+  await records.restore(homeKey, listed.storageId, revision);
 }
 
 export async function storedRevisions(
