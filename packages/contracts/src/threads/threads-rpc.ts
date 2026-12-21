@@ -99,10 +99,10 @@ export const threadsRpc = {
         }),
       )
       .output(ThreadMessagePageSchema),
-    /** The whole chat as a Markdown file, for anyone who can read it. */
     codeModeActivity: oc
       .input(z.object({ threadId: Id, messageId: Id }))
       .output(z.array(CodeModeActivity)),
+    /** The whole chat as a Markdown file, for anyone who can read it. */
     exportMarkdown: oc
       .input(threadTarget)
       .output(z.object({ fileName: z.string(), markdown: z.string() })),

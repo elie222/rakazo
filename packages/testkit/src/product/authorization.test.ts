@@ -622,6 +622,7 @@ describeWithDatabase("API authorization and resource isolation", () => {
       ["threads/startSideChat", { botId: "missing-bot", messageId: "missing-message" }],
       ["threads/get", { groupId: "missing-group" }],
       ["threads/messages", { botId: "missing-bot", before: 1 }],
+      ["threads/codeModeActivity", { threadId: "missing-thread", messageId: "missing-message" }],
       ["threads/exportMarkdown", { botId: "missing-bot" }],
       ["threads/pins", { botId: "missing-bot" }],
       ["threads/createReplyPage", { botId: "missing-bot", messageId: "missing-message" }],
