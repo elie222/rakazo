@@ -10,8 +10,9 @@ import { BOAT_LISTING_UNREADABLE } from "./boat-command-result.js";
 
 const MAX_PARTS = 4096;
 export const USE_MEMORY = 88;
-// Leave room for tar padding and base64 within Boat's command output limit.
-const memoryLimit = 640 * 1024;
+// Plan batches against guest memory independently of the per-command output cap.
+const memoryLimit = 32 * 1024 ** 2;
+const chunkBytes = 640 * 1024;
 export function archiveSpace(memory: boolean) {
   const free = (dir: string) => `$(df -B1 --output=avail ${dir} 2>/dev/null | tail -1 | tr -d " ")`;
   if (memory)
@@ -21,7 +22,10 @@ export function archiveSpace(memory: boolean) {
     ];
   return [
     `available=${free("/tmp")}`,
-    `if [ "$available" -lt ${16 * 1024 ** 2} ] && [ -w /dev/shm ] && [ "${free("/dev/shm")}" -gt "$available" ]; then exit ${USE_MEMORY}; fi`,
+    `if [ "$available" -lt ${1024 ** 3} ] && [ -w /dev/shm ]; then`,
+    `  shared=${free("/dev/shm")}`,
+    `  if [ "$shared" -ge ${memoryLimit} ] || [ "$shared" -gt "$available" ]; then exit ${USE_MEMORY}; fi`,
+    "fi",
   ];
 }
 export const PARTS_READY = 87;
@@ -117,17 +121,41 @@ if len(parts) > 1 or (len(parts) == 1 and total > budget):
     sys.exit(${PARTS_READY})
 `)} "$archive" "$available"`;
 
-// Signed URLs only serve /tmp and /home/user. Files too large for one
-// command response already stream from their original workspace path.
+// Boat signed URLs cannot read /dev/shm. Transfer one bounded slice at a
+// time and reject incomplete output before the tar reader can accept it.
 export async function memoryArchive(
   archive: string,
   run: (command: string) => Promise<BoatCommandResult>,
 ) {
-  const result = await run(`base64 -w0 -- ${shellQuote(archive)}`);
-  if (result.exitCode !== 0 || result.timedOut || result.stdoutTruncated)
-    throw new Error("Could not transfer in-memory workspace archive");
-  const bytes = Buffer.from(result.stdout, "base64");
-  return new Response(bytes, { headers: { "content-length": String(bytes.length) } });
+  const file = shellQuote(archive);
+  const failure = new Error("Could not transfer in-memory workspace archive");
+  async function slice(index: number) {
+    const result = await run(
+      `set -o pipefail; stat -c %s -- ${file} && dd if=${file} bs=${chunkBytes} skip=${index} count=1 status=none | base64 -w0`,
+    );
+    if (result.exitCode !== 0 || result.timedOut || result.stdoutTruncated) throw failure;
+    const newline = result.stdout.indexOf("\n");
+    const size = Number(result.stdout.slice(0, newline));
+    if (newline < 1 || !Number.isSafeInteger(size) || size <= 0 || size > memoryLimit)
+      throw failure;
+    const bytes = Buffer.from(result.stdout.slice(newline + 1), "base64");
+    if (bytes.length !== Math.min(chunkBytes, size - index * chunkBytes)) throw failure;
+    return { bytes, size };
+  }
+  const first = await slice(0);
+  let index = 0;
+  return new Response(
+    new ReadableStream<Uint8Array>({
+      async pull(controller) {
+        const chunk = index === 0 ? first : await slice(index);
+        if (chunk.size !== first.size) throw failure;
+        controller.enqueue(chunk.bytes);
+        index++;
+        if (index * chunkBytes >= first.size) controller.close();
+      },
+    }),
+    { headers: { "content-length": String(first.size) } },
+  );
 }
 
 export function parseParts(report: string, limits: WorkspaceExportLimits) {
