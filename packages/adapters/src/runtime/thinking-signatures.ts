@@ -31,9 +31,6 @@ function isSignedThinking(part: { thinkingSignature?: string; redacted?: boolean
   );
 }
 
-// Kept on the in-memory message only. A later turn needs the position of the edit.
-export const removedThinking = Symbol("removedThinking");
-
 export function withoutSignedThinking<T extends TranscriptContext["messages"][number]>(
   message: T,
 ): T {
@@ -43,7 +40,7 @@ export function withoutSignedThinking<T extends TranscriptContext["messages"][nu
   );
   return content.length === message.content.length
     ? message
-    : { ...message, content, [removedThinking]: true };
+    : { ...message, content, rakazoRemovedThinking: true };
 }
 
 /**

@@ -2,6 +2,7 @@ import { createHash } from "node:crypto";
 import type { Api, Context, Message, Model } from "@earendil-works/pi-ai";
 import type { AgentRunRequest } from "@rakazo/adapter-kit";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { restoreTurnCheckpoint, serializeTurnCheckpoint } from "../../runs/turn/turn-checkpoint.js";
 import {
   ContextCacheTracker,
   estimateContextTokens,
@@ -759,6 +760,47 @@ describe("append-only run transcript boundaries", () => {
       reason: "digest",
       historyChanged: true,
     });
+  });
+
+  it("replays history edits after a checkpoint moves the run to another worker", () => {
+    const run = driver(request({ contextStrategy: "retrieval" }, 0));
+    run.act(run.send(), "a", "original".repeat(900));
+    for (const id of ["b", "c", "d"]) run.act(run.send(), id, id.repeat(24000));
+    const original = run.messages.map((message, i) => ({
+      ...message,
+      rakazoHistory: true,
+      rakazoMessageId: String(i),
+    }));
+    const pause = driver(request({ contextStrategy: "retrieval" }, 0));
+    const { messages } = pause.send([...original, ...pause.messages]);
+    expect(JSON.stringify(messages)).not.toContain("original".repeat(900));
+    // Redaction drops signatures, even ones on historical calls.
+    const checkpoint = serializeTurnCheckpoint(
+      {
+        version: 1,
+        provider: model.provider,
+        model: model.id,
+        systemPrompt: run.state.systemPrompt,
+        pendingToolCallId: "",
+        messages,
+      },
+      ["45.500"],
+    );
+    const resumed = driver(
+      request({ contextStrategy: "retrieval", turnCheckpoint: checkpoint }, 0),
+    );
+    const sent = resumed.send(restoreTurnCheckpoint(checkpoint, model).messages);
+    const reply = {
+      role: "assistant",
+      content: [{ type: "text", text: "Done" }],
+      timestamp: 4,
+      [turnCache]: resumed.policy.turnCache(),
+    } as unknown as Message;
+    const follow = driver(request({ contextStrategy: "retrieval" }, 0));
+    const next = follow.send([...original, ...resumed.messages, reply, ...follow.messages]);
+    expect(follow.policy.getDecision()?.turnReuse?.reason).toBe("retained");
+    expect(extendsPrevious(sent, next)).toBe(true);
+    expect(staleThinking(next)).toEqual([]);
   });
 
   it("drops all earlier thinking when the tools change, then appends again", () => {
