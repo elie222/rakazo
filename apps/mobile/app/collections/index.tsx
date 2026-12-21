@@ -1,6 +1,7 @@
 import { useLingui } from "@lingui/react/macro";
-import type { Collection, CollectionField, CollectionRecord } from "@rakazo/contracts";
+import type { Collection, CollectionRecord } from "@rakazo/contracts";
 import { CALENDAR_COLLECTION_KIND } from "@rakazo/contracts";
+import { collectionRecordTitle, formatFieldValue } from "@rakazo/core";
 import { useIsFocused, useLocalSearchParams } from "expo-router";
 import { useEffect, useRef, useState } from "react";
 import {
@@ -25,31 +26,12 @@ import { Chevron } from "../../components/ui/row-accessories";
 import { useSpaceChanges } from "../../lib/api/roster-signals";
 import { errorText } from "../../lib/api/user-error";
 import { CreateListSheet, RecordSheet } from "../../lib/collections/crm-sheets";
-import { formatFieldValue } from "../../lib/collections/record-format";
 import { useSideInsets } from "../../lib/layout/side-insets";
 import { native, useThemedStyles } from "../../lib/native/native";
 import { useScreenHeader } from "../../lib/navigation/screen-header";
 import { refreshRpcQueries, rpcQuery, useSave } from "../../lib/query/query";
 import { useScreenQuery } from "../../lib/query/screen-query";
 import { useBackToSettings } from "../../lib/settings/back-to-settings";
-
-function recordTitle(
-  fields: readonly CollectionField[],
-  record: CollectionRecord,
-  untitled: string,
-): string {
-  const primary = fields.find((f) => f.primary);
-  const candidates = [
-    primary ? record.values[primary.id] : undefined,
-    record.values.title,
-    record.values.name,
-    ...fields.filter((f) => f.type === "text").map((f) => record.values[f.id]),
-  ];
-  for (const candidate of candidates) {
-    if (typeof candidate === "string" && candidate.trim().length > 0) return candidate.trim();
-  }
-  return untitled;
-}
 
 const lastCollectionIdBySpace = new Map<string, string>();
 
@@ -343,7 +325,7 @@ export default function CollectionsScreen() {
           )
         }
         renderItem={({ item }) => {
-          const title = recordTitle(activeCollection.fields, item, untitled);
+          const title = collectionRecordTitle(activeCollection.fields, item, untitled);
           const secondary = summaryField
             ? formatFieldValue(summaryField, item.values[summaryField.id], yes, no)
             : "";

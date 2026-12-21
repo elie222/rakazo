@@ -1,5 +1,6 @@
 import { Trans, useLingui } from "@lingui/react/macro";
 import type { CollectionField, CollectionRecord } from "@rakazo/contracts";
+import { collectionRecordTitle, formatFieldValue } from "@rakazo/core";
 import {
   Empty,
   EmptyContent,
@@ -15,7 +16,6 @@ import {
 } from "@rakazo/ui-web";
 import { Table2 } from "lucide-react";
 import type { ReactNode } from "react";
-import { collectionRecordTitle, formatFieldValue } from "./record-format";
 
 export function CollectionTableView({
   fields,
