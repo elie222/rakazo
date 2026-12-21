@@ -94,6 +94,23 @@ describe("sandbox idle", () => {
     },
   );
 
+  it("does not announce that a computer is still running after losing the sleep claim", async () => {
+    const harness = idleHarness({ exportError: new WorkspaceTooLargeError("bytes") });
+    const updateMany = harness.prisma.computer.updateMany.getMockImplementation()!;
+    harness.prisma.computer.updateMany.mockImplementation(async (args) => {
+      if (args.data.state === "running") return { count: 0 };
+      return updateMany(args);
+    });
+
+    await sleepComputerIfIdle(harness.deps, harness.computer.id);
+
+    expect(harness.prisma.computer.updateMany).toHaveBeenCalledWith(
+      expect.objectContaining({ data: expect.objectContaining({ state: "running" }) }),
+    );
+    expect(harness.prisma.message.create).not.toHaveBeenCalled();
+    expect(harness.events.notify).not.toHaveBeenCalled();
+  });
+
   it("defaults to ten minutes when SANDBOX_IDLE_MS is unset", () => {
     expect(computerIdleSleepEnabled()).toBe(true);
     expect(sandboxIdleMs()).toBe(10 * 60 * 1000);
