@@ -96,6 +96,7 @@ async function conversation(
     steps: Step[];
     delay?: number;
     instructions?: string;
+    instructionDigests?: AgentRunRequest["instructionDigests"];
     speaker?: string;
     queuedBefore?: number;
     receipt?: string;
@@ -116,7 +117,7 @@ async function conversation(
     turn,
     { ask, steps, delay, instructions, speaker, queuedBefore, update, secrets },
   ] of turns.entries()) {
-    if (delay) vi.advanceTimersByTime(delay);
+    if (delay) vi.setSystemTime(Date.now() + delay);
     const position =
       queuedBefore === undefined
         ? history.length
@@ -152,6 +153,7 @@ async function conversation(
         promptSpeaker: speaker,
         // Notes that change every turn ride on the prompt, as the app's current time does.
         prompt: `${ask}\n\n<current_time>\nTurn ${turn}\n</current_time>`,
+        instructionDigests: turns[turn]?.instructionDigests,
         instructions: instructions ?? "Save notes when asked.",
         history: [...history],
         tools: [
@@ -366,14 +368,24 @@ describe("Pi turn transcript", () => {
     installLogger(createLogger({ service: "test", sinks: [sink] }));
     try {
       await conversation([
-        { ask: "Private fixture", steps: [[{ id: "toolu_private", file: "private" }], "Saved."] },
-        { ask: "Check it", steps: ["Done."], instructions: "New fixture instructions" },
+        {
+          ask: "Private fixture",
+          steps: [[{ id: "toolu_private", file: "private" }], "Saved."],
+          instructionDigests: { directory: "a".repeat(64), group: "c".repeat(64) },
+        },
+        {
+          ask: "Check it",
+          steps: ["Done."],
+          instructions: "New fixture instructions",
+          instructionDigests: { directory: "b".repeat(64), group: "c".repeat(64) },
+        },
       ]);
       const events = sink.events.filter((e) => e.message === "model.turn_cache");
       expect(events).toHaveLength(2);
       expect(events[1]).toMatchObject({
         reason: "digest",
         systemChanged: true,
+        changedSections: ["directory"],
         hasTranscript: true,
         promptUsage: { uncached: 1 },
       });
@@ -460,14 +472,22 @@ describe("Pi turn transcript", () => {
         {
           ask: "Peer message",
           instructions: "Reply to a peer.",
+          instructionDigests: { messaging: "a".repeat(64) },
           steps: ["Acknowledged."],
           delay: 240_000,
         },
-        { ask: "Any updates?", steps: ["None."], delay: 60_000 },
+        {
+          ask: "Any updates?",
+          steps: ["None."],
+          delay: 60_000,
+          instructionDigests: { messaging: "b".repeat(64) },
+        },
       ]);
       expect(peer.diagnostics.at(-1)).toMatchObject({
         reason: "expired",
         earlierReply: true,
+        latestHint: "system",
+        changedSections: ["messaging"],
         ageMs: 300_000,
       });
       expect(diagnostics.some((d) => d.reason === "retained")).toBe(true);
@@ -482,6 +502,28 @@ describe("Pi turn transcript", () => {
       expect(expensiveReads.diagnostics.at(-1)?.reason).toBe("cost");
       expect(extendsPrevious(expensiveReads.bodies, turns.length)).toBe(false);
       expect(extendsPrevious(changed.bodies, turns.length)).toBe(false);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("skips a late-finishing request whose cache expired before a newer one", async () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    try {
+      // Finish order in history differs from the time each final request was sent.
+      const { diagnostics, bodies } = await conversation([
+        { ask: "First", steps: ["One"] },
+        { ask: "Slow", steps: ["Two"], delay: -300_000 },
+        { ask: "Next", steps: ["Three"], delay: 310_000 },
+      ]);
+      expect(diagnostics.at(-1)).toMatchObject({
+        earlierReply: true,
+        latestHint: "expired",
+        reason: "matched",
+        ageMs: 10_000,
+      });
+      const sent = content(bodies.at(-1)![0]!.messages);
+      for (const part of ["First", "One", "Slow", "Two", "Next"]) expect(sent).toContain(part);
     } finally {
       vi.useRealTimers();
     }
@@ -620,6 +662,20 @@ describe("stored turn safety", () => {
         },
       ],
     });
+
+  it("reports a skipped transcript without exposing tool names or results", () => {
+    const previous = getLogger();
+    const sink = createTestSink();
+    installLogger(createLogger({ service: "test", sinks: [sink] }));
+    try {
+      expect(keptTurnTranscript(turn("read_secret", "private"), [])).toBeUndefined();
+      const skipped = sink.events.filter((e) => e.message === "model.turn_transcript_skipped");
+      expect(skipped).toMatchObject([{ reason: "restricted-tool" }]);
+      expect(JSON.stringify(skipped)).not.toMatch(/private|read_secret/);
+    } finally {
+      installLogger(previous);
+    }
+  });
 
   it("keeps no turn that read a secret, and cleans credentials out of the rest", () => {
     expect(keptTurnTranscript(turn("read_secret", "value"), [])).toBeUndefined();
