@@ -1,4 +1,4 @@
-import type { Page } from "@playwright/test";
+import type { Page, Request } from "@playwright/test";
 import { expect, test } from "@playwright/test";
 import { CONNECTION_LABEL_MAX_LENGTH } from "@rakazo/contracts";
 import { deferred } from "@rakazo/core/test-async";
@@ -422,11 +422,12 @@ test("takeover, routine, plugins, and export are reachable", async ({ page }, te
 test("sign-in, spawn, and stop work in the shell", async ({ page }, testInfo) => {
   const browserErrors: string[] = [];
   const failedRequests: string[] = [];
-  const installationsPath = "/rpc/messaging/installations/list";
-  let installationsAborted = false;
+  const shellReads = new Set(["/rpc/messaging/installations/list", "/rpc/skills/list"]);
+  const abortedReads = new Set<string>();
+  const readKey = (request: Request) => JSON.stringify([request.url(), request.postData()]);
   page.on("response", (response) => {
-    if (response.ok() && new URL(response.url()).pathname === installationsPath) {
-      installationsAborted = false;
+    if (response.ok() && shellReads.has(new URL(response.url()).pathname)) {
+      abortedReads.delete(readKey(response.request()));
     }
   });
   page.on("pageerror", (error) => browserErrors.push(error.message));
@@ -437,9 +438,9 @@ test("sign-in, spawn, and stop work in the shell", async ({ page }, testInfo) =>
     // Leaving a page closes its live streams and can cancel a voice status read the shell starts again.
     // Refetching can replace in-flight account, skill, and messaging installation reads.
     const pathname = new URL(request.url()).pathname;
-    // A replacement shell read must succeed before we accept a cancelled installation lookup.
-    if (pathname === installationsPath && request.failure()?.errorText === "net::ERR_ABORTED") {
-      installationsAborted = true;
+    // A replacement shell read must succeed before we accept a cancelled lookup for the same input.
+    if (shellReads.has(pathname) && request.failure()?.errorText === "net::ERR_ABORTED") {
+      abortedReads.add(readKey(request));
       return;
     }
     if (
@@ -447,7 +448,6 @@ test("sign-in, spawn, and stop work in the shell", async ({ page }, testInfo) =>
         pathname === "/rpc/notifications/subscribeCalls" ||
         pathname === "/rpc/me" ||
         pathname === "/rpc/agentSkills/list" ||
-        pathname === "/rpc/messaging/installations/list" ||
         pathname === "/rpc/voice/status") &&
       request.failure()?.errorText === "net::ERR_ABORTED"
     )
@@ -516,7 +516,7 @@ test("sign-in, spawn, and stop work in the shell", async ({ page }, testInfo) =>
   await page.setViewportSize({ width: 1280, height: 720 });
   expect(browserErrors).toEqual([]);
   expect(failedRequests).toEqual([]);
-  expect(installationsAborted, "The shell did not recover its installation lookup").toBe(false);
+  expect(abortedReads.size, "The shell did not recover all cancelled reads").toBe(0);
   let releaseStopRequest: () => void = () => undefined;
   let markStopRequestStarted: () => void = () => undefined;
   const stopRequestStarted = new Promise<void>((resolve) => {
