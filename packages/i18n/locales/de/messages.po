@@ -15759,7 +15759,6 @@ msgid "Sending when transcription finishes…"
 msgstr "Wird gesendet, sobald die Transkription fertig ist …"
 
 #: apps/mobile/app/(settings)/feedback/index.tsx
-#: apps/mobile/components/thread/failed-send-bubble.tsx
 #: apps/web/src/components/account/FeedbackDialog.tsx
 #: apps/web/src/components/bot-templates/share-bot-template-dialog.tsx
 #: apps/web/src/components/messages/AskCard.tsx
