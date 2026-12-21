@@ -346,6 +346,55 @@ describe("ObjectAgentHomeStore", () => {
     );
   });
 
+  it("stops re-uploading stable payloads added in separate saves", async ({ onTestFinished }) => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(new Date("2026-05-10T12:00:00Z"));
+    onTestFinished(() => {
+      vi.useRealTimers();
+    });
+    const { root, storage, records, otherHost } = await setup();
+    const writer = new ObjectAgentHomeStore(
+      root,
+      storage,
+      records,
+      undefined,
+      undefined,
+      true,
+      "true",
+    );
+    const dir = await staged({ marker: "initial" });
+    const a = randomBytes(2 * 1024 ** 2);
+    const b = randomBytes(a.length);
+    await writeFile(path.join(dir, "a"), a);
+    await writer.commit("bot-1", dir, context);
+    await writeFile(path.join(dir, "b"), b);
+    await writer.commit("bot-1", dir, context);
+    const edit = async (marker: string) => {
+      await writeFile(path.join(dir, "marker"), marker);
+      await writer.commit("bot-1", dir, context);
+    };
+    await edit("one");
+    await edit("two");
+    const keys = new Set(storage.objects.keys());
+    await edit("three");
+    const written = [...storage.objects]
+      .filter(([key]) => !keys.has(key))
+      .reduce((n, [, v]) => n + v.bytes.length, 0);
+    expect(written).toBeLessThan(32768);
+    await writer.sweep(Date.now() + 48 * 3600000);
+    const reader = await otherHost();
+    await reader.hydrate("bot-1");
+    for (const [name, expected] of [
+      ["a", a],
+      ["b", b],
+      ["marker", Buffer.from("three")],
+    ] as const) {
+      expect((await readFile(path.join(reader.pathFor("bot-1"), name))).equals(expected)).toBe(
+        true,
+      );
+    }
+  });
+
   it("reuses a block still in flight and publishes only after it finishes", async () => {
     const { root, storage, records, otherHost } = await setup();
     const writer = new ObjectAgentHomeStore(
