@@ -98,6 +98,7 @@ async function conversation(
     instructions?: string;
     speaker?: string;
     queuedBefore?: number;
+    receipt?: string;
     secrets?: string[];
     update?: "progress" | "approval";
   }>,
@@ -127,6 +128,9 @@ async function conversation(
       content: ask,
       speaker,
     });
+    const receipt = turns[turn]?.receipt;
+    if (receipt)
+      history.splice(-1, 0, { id: `receipt-${turn}`, role: "assistant", content: receipt });
     const sent: Body[] = [];
     const runtime = new PiAgentRuntime({
       onContextDecision: ({ turnReuse }) => {
@@ -437,6 +441,21 @@ describe("Pi turn transcript", () => {
         { scope: "connection", readCostPerMillion: 1, writeCostPerMillion: 1 },
       );
       expect(diagnostics.at(-1)).toMatchObject({ reason: "expired", ageMs: 300_000 });
+      const peer = await conversation([
+        turns[0]!,
+        {
+          ask: "Peer message",
+          instructions: "Reply to a peer.",
+          steps: ["Acknowledged."],
+          delay: 240_000,
+        },
+        { ask: "Any updates?", steps: ["None."], delay: 60_000 },
+      ]);
+      expect(peer.diagnostics.at(-1)).toMatchObject({
+        reason: "expired",
+        earlierReply: true,
+        ageMs: 300_000,
+      });
       expect(diagnostics.some((d) => d.reason === "retained")).toBe(true);
       expect(changed.diagnostics.at(-1)).toMatchObject({
         reason: "digest",
@@ -484,6 +503,43 @@ describe("Pi turn transcript", () => {
       expect(content(after)).toContain("[redacted]");
       expect(diagnostics.at(-1)?.reason).toBe(changed ? "digest" : "partial");
       expect(content(after.slice(0, before.length)) === content(before)).toBe(!changed);
+    },
+  );
+
+  it.each([undefined, "Delivered to the other bot."])(
+    "verifies the last matching prefix across peer replies and receipt %s",
+    async (receipt) => {
+      const turns = Array.from({ length: 8 }, (_, i) => ({
+        ask: `Save note ${i}`,
+        steps: [[{ id: `toolu_${i}`, file: "a" }], "Saved."],
+      }));
+      const { bodies, diagnostics } = await conversation(
+        [
+          ...turns,
+          { ask: "Peer question", steps: ["Peer answer"], instructions: "Respond to a peer." },
+          {
+            ask: "Second peer question",
+            steps: ["Second answer"],
+            instructions: "Respond to a peer.",
+          },
+          { ask: "Back to my notes", steps: ["Done."], receipt },
+        ],
+        9500,
+      );
+      const prior = bodies[turns.length - 1]!.at(-1)!.messages;
+      const follow = bodies.at(-1)![0]!.messages;
+      expect(content(follow.slice(0, prior.length)) === content(prior)).toBe(true);
+      const suffix = content(follow.slice(prior.length));
+      for (const text of [
+        "Peer question",
+        "Peer answer",
+        "Second peer question",
+        "Second answer",
+        receipt,
+        "Back to my notes",
+      ])
+        if (text) expect(suffix).toContain(text);
+      expect(diagnostics.at(-1)).toMatchObject({ earlierReply: true, reason: "retained" });
     },
   );
 
