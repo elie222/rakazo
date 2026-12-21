@@ -5,6 +5,8 @@ import type { PrismaClient } from "@rakazo/db";
 
 /** Large first purchases are often reversed, so an organization that has not paid yet buys less. */
 const FIRST_PURCHASE_MAX_CENTS = 10_000;
+/** Referral rewards and access grants are stored as purchases but were never paid for. */
+const UNPAID_PURCHASE_PREFIXES = ["purchase:referral_", "purchase:grant_"];
 
 class CreditAmountNotOfferedError extends ClientError {
   constructor() {
@@ -27,7 +29,12 @@ async function hasPaid(prisma: PrismaClient, organizationId: string): Promise<bo
   });
   if (plan) return true;
   const purchase = await prisma.modelCreditEntry.findFirst({
-    where: { organizationId, source: { startsWith: "purchase:" }, amountMicros: { gt: 0n } },
+    where: {
+      organizationId,
+      source: { startsWith: "purchase:" },
+      NOT: UNPAID_PURCHASE_PREFIXES.map((prefix) => ({ source: { startsWith: prefix } })),
+      amountMicros: { gt: 0n },
+    },
     select: { id: true },
   });
   return purchase !== null;
