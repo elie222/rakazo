@@ -3,6 +3,7 @@ import { markdownCodeBlocks } from "@rakazo/chat-ui/native";
 import { canSwipeToReply } from "@rakazo/chat-ui/reply-swipe";
 import type {
   BotAvatarSet,
+  CardAnswer,
   LoginFieldInput,
   MessageBlock,
   MessageReaction,
@@ -79,7 +80,7 @@ export type MessageRowActions = {
   setPin: (input: { messageId: string; pinned: boolean }) => void;
   answer: (
     message: MobileMessage,
-    answer: string | string[],
+    answer: CardAnswer["answer"],
     fields?: readonly LoginFieldInput[],
     dismiss?: boolean,
     remember?: false,

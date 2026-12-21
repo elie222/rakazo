@@ -262,6 +262,7 @@ async function commitAnswerRunInput(
     return null;
   const choiceAsk = !approvalAsk && !secretAsk && Boolean(pendingAsk.actions?.length);
   const choices = input.choiceIds;
+  const otherAnswer = choices && input.answer.trim();
   const selected =
     choices &&
     pendingAsk.actions?.filter(
@@ -271,14 +272,15 @@ async function commitAnswerRunInput(
     choices &&
     (!pendingAsk.multiple ||
       !isQuestionAskBlock(pendingAsk) ||
-      input.answer ||
       input.clientNonce ||
-      !selected?.length ||
+      !selected ||
+      (!selected.length && !otherAnswer) ||
       selected.length !== choices.length)
   ) {
     throw new ClientError("BAD_REQUEST", "Select one or more of the offered options.");
   }
-  const selectedChoice = choiceAsk ? resolveAskChoice(input.answer, pendingAsk.actions) : undefined;
+  const selectedChoice =
+    choiceAsk && !choices ? resolveAskChoice(input.answer, pendingAsk.actions) : undefined;
   const dismissed = Boolean(input.dismiss);
   // A secret request can be turned down; every other card needs an answer.
   if (dismissed && (!secretAsk || input.answer)) return null;
@@ -431,7 +433,12 @@ async function commitAnswerRunInput(
 
   const recordedAnswer = secretAsk
     ? ""
-    : (selected?.map((action) => action.label).join(", ") ?? selectedChoice?.id ?? approvalAnswer);
+    : (selected
+        ?.map((action) => action.label)
+        .concat(otherAnswer || [])
+        .join(", ") ??
+      selectedChoice?.id ??
+      approvalAnswer);
   const recordsCallUtterance = Boolean(callId && !secretAsk);
 
   // Give spoken answers the same durable, call-scoped user utterance as other voice turns.
@@ -557,6 +564,7 @@ async function commitAnswerRunInput(
       ?.map(
         (choice) => `Selected choice ${choice.id}: ${resumeChoiceLabel(choice, run.checkpoint)}`,
       )
+      .concat(otherAnswer ? [`Other: ${otherAnswer}`] : [])
       .join("\n");
     await tx.task.update({
       where: { id: run.taskId },
@@ -579,6 +587,7 @@ async function commitAnswerRunInput(
           ...block,
           status: "answered" as const,
           answer: recordedAnswer,
+          ...(otherAnswer ? { otherAnswer } : {}),
           ...(selected ? { selectedIds: selected.map((action) => action.id) } : {}),
           ...(!secretAsk && input.answerMessageId
             ? { answerMessageId: input.answerMessageId }

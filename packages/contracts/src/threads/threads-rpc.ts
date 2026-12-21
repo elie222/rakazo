@@ -37,7 +37,10 @@ const answerFields = {
   approvalEffectId: Id.optional(),
   runId: Id,
   messageId: Id,
-  answer: z.union([z.string(), z.array(Id).min(1).max(4)]),
+  answer: z.union([
+    z.string(),
+    z.object({ selectedIds: z.array(Id).max(4), otherAnswer: z.string().trim().min(1).optional() }),
+  ]),
   /** Carries the call id for an answer spoken during a call. */
   clientNonce: z.string().min(1).max(200).optional(),
   /** A login card's answer, one per requested field; `answer` is then empty. */
@@ -63,7 +66,9 @@ const answersOrDismisses = (input: CardAnswer) =>
     ? input.answer === "" && !input.username && !input.fields && !input.clientNonce
     : input.fields
       ? input.answer === "" && !input.username
-      : input.answer.length > 0;
+      : typeof input.answer === "string"
+        ? input.answer.length > 0
+        : input.answer.selectedIds.length > 0 || Boolean(input.answer.otherAnswer);
 const ANSWERS_OR_DISMISSES = "Send either an answer or a dismissal";
 
 const externalConversationTarget = z.object({ externalConversationId: Id });

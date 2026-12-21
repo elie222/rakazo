@@ -1,6 +1,6 @@
 import { useLingui } from "@lingui/react/macro";
 import { ChatMarkdown, MarkdownLongPressContext, withBlockMentions } from "@rakazo/chat-ui/native";
-import type { LoginFieldInput, MessageBlock } from "@rakazo/contracts";
+import type { CardAnswer, LoginFieldInput, MessageBlock } from "@rakazo/contracts";
 import { isAttachmentAudioMimeType } from "@rakazo/contracts";
 import type { ChildBotBlock, PeerExchange } from "@rakazo/core";
 import {
@@ -277,7 +277,7 @@ const MessageBubbleContent = memo(function MessageBubbleContent({
   canDismiss: boolean;
   onAnswer: (
     message: MobileMessage,
-    answer: string | string[],
+    answer: CardAnswer["answer"],
     fields?: readonly LoginFieldInput[],
     dismiss?: boolean,
     remember?: false,
@@ -572,6 +572,7 @@ const MessageBubbleContent = memo(function MessageBubbleContent({
                     actions={askOptions(askBlock)}
                     multiple={askBlock.multiple}
                     selectedIds={askBlock.selectedIds}
+                    otherAnswer={askBlock.otherAnswer}
                     approval={false}
                     disabled={answered}
                     selectedAnswer={answered ? askBlock.answer : undefined}

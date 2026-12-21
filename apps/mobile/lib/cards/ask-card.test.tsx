@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 
-import type { LoginFieldInput } from "@rakazo/contracts";
+import type { CardAnswer, LoginFieldInput } from "@rakazo/contracts";
 import type { Deferred } from "@rakazo/core/test-async";
 import { deferred } from "@rakazo/core/test-async";
 import type { CSSProperties, ReactNode } from "react";
@@ -757,7 +757,7 @@ it.each([undefined, "pending", "answered"] as const)(
 );
 
 it("submits each approval choice with Allow once as the only primary action", async () => {
-  const onAnswer = vi.fn(async (_answer: string | string[]) => undefined);
+  const onAnswer = vi.fn(async (_answer: CardAnswer["answer"]) => undefined);
   await act(async () =>
     root.render(
       <AskActions
@@ -802,7 +802,10 @@ it("lets people toggle several answers before sending once", async () => {
   expect(container.querySelectorAll('[role="checkbox"][aria-checked="true"]')).toHaveLength(2);
   expect(onAnswer).not.toHaveBeenCalled();
   await act(async () => buttons[2]!.click());
-  expect(onAnswer.mock.calls).toEqual([[["a", "b"]]]);
+  expect(buttons[3]!.disabled).toBe(true);
+  await act(async () => buttons[2]!.click());
+  await act(async () => buttons[3]!.click());
+  expect(onAnswer.mock.calls).toEqual([[{ selectedIds: ["a", "b"] }]]);
 });
 
 it("only marks question options selected after an answer exists, and keeps just the chosen one", async () => {

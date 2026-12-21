@@ -65,10 +65,12 @@ function askLines(block: Block<"ask">): string[] {
   const text = closedText(block.text, closed);
   if (isQuestionAskBlock(block)) {
     // A typed reply with its own message is already in the file.
-    const typed =
-      answer && !block.selectedIds && !chosen && !block.answerMessageId
-        ? `> ${oneLine(answer)}`
-        : "";
+    const reply = block.selectedIds
+      ? block.otherAnswer
+      : !chosen && !block.answerMessageId
+        ? answer
+        : undefined;
+    const typed = answer && reply ? `> ${oneLine(reply)}` : "";
     const options = (actions ?? []).map((action, index) =>
       option(
         askOptionLetter(index),

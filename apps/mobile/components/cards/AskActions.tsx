@@ -1,8 +1,10 @@
 import { useLingui } from "@lingui/react/macro";
+import type { CardAnswer } from "@rakazo/contracts";
 import { BOT_INSTRUCTIONS_MAX_LENGTH } from "@rakazo/contracts";
 import {
   approvalMenuAnswers,
   askOptionLetter,
+  askSelection,
   inlineCustomAskAnswer,
   resolveAskChoice,
   toggleAskChoice,
@@ -35,6 +37,7 @@ export function AskActions({
   selectedAnswer,
   multiple,
   selectedIds,
+  otherAnswer,
   answerIsSeparate,
   onAnswer,
   accessibilityActions,
@@ -50,8 +53,9 @@ export function AskActions({
   selectedAnswer?: string;
   multiple?: boolean;
   selectedIds?: string[];
+  otherAnswer?: string;
   answerIsSeparate?: boolean;
-  onAnswer: (answer: string | string[]) => Promise<void>;
+  onAnswer: (answer: CardAnswer["answer"]) => Promise<void>;
   accessibilityActions?: ViewProps["accessibilityActions"];
   onAccessibilityAction?: ViewProps["onAccessibilityAction"];
 }) {
@@ -63,6 +67,7 @@ export function AskActions({
   const [customOpen, setCustomOpen] = useState(false);
   const [customDraft, setCustomDraft] = useState("");
   const [picked, setPicked] = useState<string[]>([]);
+  const selection = askSelection(picked, customOpen ? customDraft : undefined);
   const submitting = pendingAction !== null;
   const optionQuestion = !approval && instructions === undefined && actions.length > 0;
   const choosing = optionQuestion && multiple && !disabled && selectedAnswer === undefined;
@@ -91,7 +96,7 @@ export function AskActions({
 
   const inlineActions = displayActions.filter((action) => !menuAnswers.includes(action.id));
 
-  async function submit(answer: string | string[]) {
+  async function submit(answer: CardAnswer["answer"]) {
     if (disabled || submitting) return;
     setPendingAction(typeof answer === "string" ? answer : "");
     try {
@@ -210,15 +215,41 @@ export function AskActions({
             />
           );
         })}
-        {choosing ? (
-          <NativeActionButton
-            label={t`Send`}
-            prominence="primary"
-            fill
-            disabled={submitting || !picked.length}
-            busy={submitting}
-            onPress={() => void submit(picked)}
-          />
+        {otherAnswer ? (
+          <AskOptionRow label={otherAnswer} selected />
+        ) : choosing ? (
+          <>
+            <AskOptionRow
+              label={t`Other`}
+              selected={customOpen}
+              disabled={submitting}
+              accessibilityState={{ checked: customOpen, disabled: submitting }}
+              onPress={() => setCustomOpen((open) => !open)}
+            />
+            {customOpen ? (
+              <TextInput
+                autoFocus
+                accessibilityLabel={t`Your answer`}
+                placeholder={t`Your answer`}
+                placeholderTextColor={tokens.mutedForeground}
+                value={customDraft}
+                onChangeText={setCustomDraft}
+                editable={!submitting}
+                style={[
+                  typeScale.body,
+                  { color: tokens.foreground, backgroundColor: native.fill, padding: 12 },
+                ]}
+              />
+            ) : null}
+            <NativeActionButton
+              label={t`Send`}
+              prominence="primary"
+              fill
+              disabled={submitting || !selection}
+              busy={submitting}
+              onPress={() => selection && void submit(selection)}
+            />
+          </>
         ) : customAnswer ? (
           <AskOptionRow letter={customLetter} label={customAnswer} selected />
         ) : optionQuestion && !disabled && selectedAnswer === undefined ? (

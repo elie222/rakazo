@@ -1044,6 +1044,40 @@ describe.skipIf(!enabled)("typed replies to waiting cards (PostgreSQL)", () => {
     });
   });
 
+  it.each([[], ["choice-2"]].map((choiceIds) => ({ choiceIds })))(
+    "keeps a custom answer with $choiceIds",
+    async ({ choiceIds }) => {
+      const { run, task, message } = await waitingCard({ ...question, multiple: true });
+      expect(
+        await runAsTenant(actor, () =>
+          answerRunInput(prisma, {
+            spaceId: actor.spaceId,
+            threadId,
+            runId: run.id,
+            messageId: message.id,
+            answeredByUserId: actor.userId,
+            answer: " Lisbon ",
+            choiceIds,
+          }),
+        ),
+      ).toBe(true);
+      expect(await system.message.findUniqueOrThrow({ where: { id: message.id } })).toMatchObject({
+        blocks: [
+          expect.objectContaining({
+            selectedIds: choiceIds,
+            otherAnswer: "Lisbon",
+            answer: choiceIds.length ? "Paris, Lisbon" : "Lisbon",
+          }),
+        ],
+      });
+      expect(await system.task.findUniqueOrThrow({ where: { id: task.id } })).toMatchObject({
+        prompt: choiceIds.length
+          ? "Selected choice choice-2: Paris\nOther: Lisbon"
+          : "Other: Lisbon",
+      });
+    },
+  );
+
   it("still resumes the same run when an option is tapped", async () => {
     const fixture = await waitingCard();
     expect(

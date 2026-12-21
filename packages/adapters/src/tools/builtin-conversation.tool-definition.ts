@@ -153,7 +153,7 @@ export const conversationTools: ConnectorTool[] = [
   {
     name: "ask_user",
     description:
-      "Ask one short question. Set multiple=true for multi-select. Users may type. Use detail for context, detail_markdown for formatted prose only. Never preview or confirm emails, messages or tool calls here. Call the tool for approval.",
+      "Ask one short question. Set multiple=true for multi-select. Omit Other. Users can type. Use detail_markdown only for formatted detail. Never preview or confirm emails, messages or tool calls here. Call the tool for approval.",
     inputSchema: {
       type: "object",
       properties: {

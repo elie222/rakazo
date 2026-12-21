@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 
 import { i18n } from "@lingui/core";
-import type { LoginFieldInput } from "@rakazo/contracts";
+import type { CardAnswer, LoginFieldInput } from "@rakazo/contracts";
 import {
   AGENT_IMPORT_ASK_ACTION_ID,
   BLOCKED_ITEM_ANSWER,
@@ -79,7 +79,7 @@ async function render(
   block: AskBlock,
   onDismiss: () => Promise<void> = async () => undefined,
   onAnswer: (
-    text: string | string[],
+    text: CardAnswer["answer"],
     fields?: LoginFieldInput[],
     remember?: false,
   ) => Promise<void> = async () => undefined,
@@ -446,16 +446,23 @@ it("sends a set of choices only after confirmation and preserves the receipt", a
   expect(boxes[0]!.getAttribute("aria-checked")).toBe("false");
   expect(container.querySelectorAll('[role="checkbox"][aria-checked="true"]')).toHaveLength(2);
   expect(onAnswer).not.toHaveBeenCalled();
+  await act(async () => boxes[3]!.click());
+  expect(button("Send")!.disabled).toBe(true);
+  await type("Your answer", "Lisbon");
   await act(async () => button("Send")!.click());
-  expect(onAnswer.mock.calls).toEqual([[["london", "rome"]]]);
+  expect(onAnswer.mock.calls).toEqual([
+    [{ selectedIds: ["london", "rome"], otherAnswer: "Lisbon" }],
+  ]);
   expect(container.textContent).not.toContain("Paris");
   await render({
     ...block,
     status: "answered",
-    answer: "London, Rome",
+    answer: "London, Rome, Lisbon",
+    otherAnswer: "Lisbon",
     selectedIds: ["london", "rome"],
   });
-  expect(container.querySelectorAll('[role="checkbox"][aria-checked="true"]')).toHaveLength(2);
+  expect(container.querySelectorAll('[role="checkbox"][aria-checked="true"]')).toHaveLength(3);
+  expect(container.textContent).toContain("Lisbon");
   expect(button("Send")).toBeUndefined();
 });
 

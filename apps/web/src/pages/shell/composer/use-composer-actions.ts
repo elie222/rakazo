@@ -1,6 +1,7 @@
 import { useLingui } from "@lingui/react/macro";
 import type {
   Bot,
+  CardAnswer,
   ComputerStatus,
   LoginFieldInput,
   Me,
@@ -385,9 +386,8 @@ export function useComposerActions({
 
   useEffect(() => () => cancelFocusPrompt(), []);
 
-  // Switching chats keeps other chats' pending attachments with their previews;
-  // only the open chat's files are shown and sent (activePendingAttachments). A bot moving
-  // this person between its shared and private chats switches chats too.
+  // Keep attachments scoped to each chat, including when a bot switches
+  // between shared and private chats.
   useEffect(() => {
     clearReply();
     setAttachmentNotice(null);
@@ -397,7 +397,7 @@ export function useComposerActions({
   const answerMessage = useCallback(
     async (
       message: ThreadMessage,
-      text: string | string[],
+      text: CardAnswer["answer"],
       fields?: LoginFieldInput[],
       dismiss?: boolean,
       remember?: false,
