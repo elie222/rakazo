@@ -129,6 +129,10 @@ export class LiveVoiceModel {
     this.session = opened.session;
     this.account = opened.account;
     this.openedAt = Date.now();
+    const history = request.initialHistory;
+    if (!opened.session.delegates && history && !opened.session.historySeeded) {
+      opened.session.appendText?.(history, false);
+    }
     for (const words of this.pending.splice(0)) words(opened.session);
     return opened;
   }
@@ -187,14 +191,16 @@ export class LiveVoiceModel {
     await bestEffort("live-voice.close-broken-session", broken.close());
     if (this.closed) return;
     const { request } = this.host;
+    const renewedContext = this.host.renewedContext(this.said.trim());
     try {
       await this.openSession({
         ...request,
+        initialHistory: renewedContext,
         ...(request.delegation
           ? {
               delegation: {
                 ...request.delegation,
-                context: this.host.renewedContext(this.said.trim()),
+                context: renewedContext,
               },
             }
           : {}),

@@ -12,7 +12,7 @@ export const LIVE_VOICE_TOOLS: RealtimeVoiceTool[] = [
         request: {
           type: "string",
           description:
-            "Keep questions as questions. For capability checks request read-only verification, never the action itself.",
+            "Keep questions as questions and include the bot's own information when relevant (calendar, messages, files, recent chat, time, or date), even if the caller thinks you cannot access it. Ask for any missing detail you need instead of guessing. For capability checks request read-only verification, never the action itself. Do not tell the caller to open the chat for details you can speak aloud.",
         },
       },
       required: ["request"],
