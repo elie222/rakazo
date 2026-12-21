@@ -38,6 +38,7 @@ import {
   ClientError,
   computerUsingRuns,
   controlAfterPause,
+  pollUntil,
   RELEASED_CONTROL,
   stoppedComputer,
 } from "@rakazo/core";
@@ -75,13 +76,17 @@ interface BootLease {
 export async function acquireBootLease(
   prisma: PrismaClient,
   input: { computerId: string; runId: string; botId: string },
-): Promise<BootLease> {
+): Promise<BootLease | "joined"> {
   for (let attempt = 1; ; attempt += 1) {
     try {
       return { lease: await acquireComputerExecutionLease(prisma, input), owned: true };
     } catch (error) {
       if (!(error instanceof ComputerBusyError) || attempt >= BOOT_LEASE_ATTEMPTS) throw error;
       const holder = await liveBotLeaseHolder(prisma, input);
+      if (holder?.status === "manual_boot") {
+        if (!input.runId.startsWith("boot:")) throw error;
+        return waitForManualBoot(prisma, holder.lease);
+      }
       // The bot's own run keeps this lease while it waits for someone to take control, so the
       // person waking the computer to answer it boots under that lease and leaves it to the run.
       if (holder?.status === "waiting_takeover") return { lease: holder.lease, owned: false };
@@ -92,19 +97,46 @@ export async function acquireBootLease(
   }
 }
 
+function readBootLease(prisma: PrismaClient, input: { computerId: string; botId: string }) {
+  return prisma.computerExecutionLease.findUnique({
+    where: { computerId_botId: { computerId: input.computerId, botId: input.botId } },
+    select: { runId: true, fence: true, expiresAt: true },
+  });
+}
+
+function waitForManualBoot(prisma: PrismaClient, holder: ComputerExecutionLease) {
+  // Only an explicit release of this exact lease counts. Never take over a stalled wake.
+  return pollUntil(
+    async () => {
+      const current = await readBootLease(prisma, holder);
+      if (current?.runId !== holder.runId || current.fence !== holder.fence)
+        throw new ComputerBusyError();
+      if (current.expiresAt.getTime() === 0) return "joined" as const;
+      if (current.expiresAt.getTime() <= Date.now()) throw new ComputerBusyError();
+      return undefined;
+    },
+    {
+      intervalMs: BOOT_LEASE_RETRY_MS,
+      timeoutMs: BOOT_LEASE_ATTEMPTS * BOOT_LEASE_RETRY_MS,
+      onTimeout: () => {
+        throw new ComputerBusyError();
+      },
+    },
+  );
+}
+
 export async function liveBotLeaseHolder(
   prisma: PrismaClient,
   input: { computerId: string; botId: string },
 ): Promise<{ lease: ComputerExecutionLease; status: string } | null> {
-  const lease = await prisma.computerExecutionLease.findUnique({
-    where: { computerId_botId: { computerId: input.computerId, botId: input.botId } },
-    select: { runId: true, fence: true, expiresAt: true },
-  });
+  const lease = await readBootLease(prisma, input);
   if (!lease || lease.expiresAt.getTime() <= Date.now()) return null;
-  const run = await prisma.run.findUnique({
-    where: { id: lease.runId, botId: input.botId },
-    select: { status: true },
-  });
+  const run = lease.runId.startsWith("boot:")
+    ? { status: "manual_boot" }
+    : await prisma.run.findUnique({
+        where: { id: lease.runId, botId: input.botId },
+        select: { status: true },
+      });
   if (!run) return null;
   return {
     lease: {
