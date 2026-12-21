@@ -12,7 +12,7 @@ Join the worker event `run.response_timing` by `run.id`. Each invocation reports
 - `run.model_request_ms` marks the first Pi agent stream invocation, before transport. `run.model_calls` counts logical streams, excluding internal transport retries.
 - `run.first_delta_ms` includes thinking and tool arguments. `run.first_text_ms` marks the first nonblank model text, which may still be filtered before delivery.
 - `run.runtime_done_ms` marks return from the runtime event consumer.
-- Subtract `run.checkpoint_start_ms` from `run.checkpoint_done_ms` to isolate the terminal workspace flush.
+- Subtract `run.checkpoint_start_ms` from `run.checkpoint_done_ms` to isolate the terminal workspace flush. If the save finishes after the reply timing event, use both offsets from `run.late_checkpoint_timing` for the same run instead.
 
 ## Web and desktop
 

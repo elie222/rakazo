@@ -160,7 +160,7 @@ export interface ReplyState {
    */
   pendingToolNames: string[];
   /** Every step label a call made, in call order, so its outcome can be saved on its step. */
-  toolCalls: { label: string; executionId: string; tool?: string }[];
+  toolCalls: { label: string; executionId: string; tool?: string; viaCodeMode?: true }[];
   /** How each finished call ended, by execution id. */
   toolOutcomes: Map<string, ToolStepOutcome>;
   /** What each call that shows as its own step was called with and returned, by execution id. */

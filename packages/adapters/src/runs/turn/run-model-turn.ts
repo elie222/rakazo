@@ -148,7 +148,12 @@ export async function runModelTurn(
       active: activeModel,
     });
   } finally {
-    getLogger().info("run.response_timing", { "run.id": runId, ...timing.fields() });
+    getLogger().info("run.response_timing", {
+      "run.id": runId,
+      ...timing.finish((fields) =>
+        getLogger().info("run.late_checkpoint_timing", { "run.id": runId, ...fields }),
+      ),
+    });
   }
 }
 
