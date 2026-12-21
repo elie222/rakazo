@@ -15,6 +15,8 @@ type DiskState = {
   kind: string;
   providerRef: string | null;
   homeRevision?: string;
+  homeRevisionAt?: Date | null;
+  homeBackupPendingAt?: Date | null;
   homeStorageRevision?: string | null;
   homeDiskId?: string | null;
   restorePending?: boolean;
@@ -23,8 +25,9 @@ type DiskState = {
 export function needsOriginalDisk(computer: DiskState) {
   return Boolean(
     computer.providerRef &&
-      computer.homeRevision === "empty" &&
-      !computer.homeStorageRevision &&
+      ((computer.homeRevision === "empty" && !computer.homeStorageRevision) ||
+        (computer.homeBackupPendingAt &&
+          (!computer.homeRevisionAt || computer.homeBackupPendingAt > computer.homeRevisionAt))) &&
       !computer.homeDiskId &&
       !computer.restorePending &&
       sandboxKindCapabilities(computer.kind).serverHomeMount !== "always",

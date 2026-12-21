@@ -1003,7 +1003,7 @@ describe("sandbox idle", () => {
     expect(goneRuns(harness)).toEqual([harness.computer.id]);
   });
 
-  it("clears a paused guest that disappears during stop", async () => {
+  it("retains the original disk reference when a paused guest disappears during stop", async () => {
     const paused = new SandboxPausedError("paused");
     const harness = idleHarness({
       probeError: paused,
@@ -1015,7 +1015,7 @@ describe("sandbox idle", () => {
     );
     await sleepComputerIfIdle(harness.deps, harness.computer.id);
     expect(harness.computer.state).toBe("stopped");
-    expect(harness.computer.providerRef).toBeNull();
+    expect(harness.computer.providerRef).toBe("computer");
     expect(goneRuns(harness)).toEqual([harness.computer.id]);
     expect(harness.jobs.enqueue).not.toHaveBeenCalled();
   });
