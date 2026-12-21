@@ -174,6 +174,7 @@ interface LockedSandboxRow {
   connectionUserId: string | null;
   state: string;
   activeOperations: number;
+  claimGeneration: number;
   busyUntil: Date | null;
   runningSince: Date | null;
   lastUsedAt: Date;
@@ -228,7 +229,7 @@ async function claimSandboxOperation(
     deps.prisma.$transaction(async (tx) => {
       const rows = await tx.$queryRaw<LockedSandboxRow[]>`
         SELECT id, "spaceId", "botId", "userId", kind, "providerRef", size,
-               "ownConnection", "connectionUserId", state, "activeOperations",
+               "ownConnection", "connectionUserId", state, "activeOperations", "claimGeneration",
                "busyUntil", "runningSince", "lastUsedAt"
         FROM "dev_sandboxes"
         WHERE id = ${sandboxId}
@@ -247,6 +248,7 @@ async function claimSandboxOperation(
         throw new DevSandboxError(`Dev sandbox "${sandboxId}" was not found or is not active.`);
       }
       const busy = isOperationBusy(row, now);
+      const claimGeneration = busy ? row.claimGeneration : row.claimGeneration + 1;
       const claimExpiry = new Date(now.getTime() + claimDurationMs);
       const nextBusyUntil =
         row.busyUntil && row.busyUntil > claimExpiry ? row.busyUntil : claimExpiry;
@@ -268,6 +270,7 @@ async function claimSandboxOperation(
       await tx.devSandbox.update({
         where: { id: row.id },
         data: {
+          claimGeneration,
           activeOperations: busy ? row.activeOperations + 1 : 1,
           busyUntil: nextBusyUntil,
           runningSince,
@@ -278,6 +281,7 @@ async function claimSandboxOperation(
         ref: approved,
         row,
         runningSince,
+        claimGeneration,
         claimExpiry,
         previousStretch,
         startedNewStretch: stretchExpired,
@@ -310,14 +314,14 @@ async function claimSandboxOperation(
     );
   }
 
-  return { ref, row, runningSince, claimExpiry: claimed.claimExpiry };
+  return claimed;
 }
 
 async function releaseSandboxOperation(
   deps: DevSandboxDeps,
   sandboxId: string,
   runningSince: Date,
-  claimExpiry: Date,
+  claimGeneration: number,
 ): Promise<void> {
   const finishedAt = new Date();
   const nextExpiresAt = new Date(finishedAt.getTime() + DEV_SANDBOX_RETENTION_MS);
@@ -326,12 +330,14 @@ async function releaseSandboxOperation(
     (async () => {
       const released = await withTransactionRetry(() =>
         deps.prisma.$transaction(async (tx) => {
-          const rows = await tx.$queryRaw<Array<{ activeOperations: number }>>`
-            SELECT "activeOperations" FROM "dev_sandboxes" WHERE id = ${sandboxId} FOR UPDATE`;
+          const rows = await tx.$queryRaw<
+            Array<{ activeOperations: number; claimGeneration: number }>
+          >`
+            SELECT "activeOperations", "claimGeneration" FROM "dev_sandboxes" WHERE id = ${sandboxId} FOR UPDATE`;
           const current = rows[0];
           // An expired slot may already belong to another command.
-          if (!current || Date.now() >= claimExpiry.getTime()) return;
-          const remaining = Math.max(0, current.activeOperations - 1);
+          if (!current?.activeOperations || current.claimGeneration !== claimGeneration) return;
+          const remaining = current.activeOperations - 1;
           await tx.devSandbox.update({
             where: { id: sandboxId },
             data: {
@@ -583,7 +589,7 @@ export async function execInDevSandbox(
       stderr,
     };
   } finally {
-    await releaseSandboxOperation(deps, row.id, runningSince, claimed.claimExpiry);
+    await releaseSandboxOperation(deps, row.id, runningSince, claimed.claimGeneration);
   }
 }
 
@@ -644,7 +650,7 @@ export async function deleteDevSandboxForBot(
     deps.prisma.$transaction(async (tx) => {
       const rows = await tx.$queryRaw<LockedSandboxRow[]>`
         SELECT id, "spaceId", "botId", "userId", kind, "providerRef", size,
-               "ownConnection", "connectionUserId", state, "activeOperations",
+               "ownConnection", "connectionUserId", state, "activeOperations", "claimGeneration",
                "busyUntil", "runningSince", "lastUsedAt"
         FROM "dev_sandboxes"
         WHERE id = ${sandboxId}
@@ -871,7 +877,7 @@ export async function saveDevSandboxTemplate(
     if (result === "expired") throw new DevSandboxError("Template save expired. Try again.");
     replacedTarget = result;
   } finally {
-    await releaseSandboxOperation(deps, row.id, runningSince, claimed.claimExpiry);
+    await releaseSandboxOperation(deps, row.id, runningSince, claimed.claimGeneration);
   }
 
   if (replacedTarget && deps.sandbox.deleteDevTemplate) {
