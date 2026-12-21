@@ -204,6 +204,17 @@ try {
       process.stdout.write(
         `checkpoint download bytes before and after a one-byte edit: ${downloads[0] ?? "unknown"}, ${downloads[1] ?? "unknown"}\n`,
       );
+      if (extra) {
+        // Two new incompressible files need batches even after both originals are reused.
+        for (const name of ["new-a", "new-b"])
+          await provider.writeFile(resumed, { path: name, content: extra }, context);
+        await verifyCheckpoint(marker);
+        assert.equal(batches.at(-1), 2);
+        assert.ok(downloads.at(-1)! < 66 * 1024 ** 2);
+        for (const name of ["new-a", "new-b"])
+          assert.ok((await readFile(path.join(saved, name))).equals(extra));
+        process.stdout.write(`batched reuse verified at ${downloads.at(-1)} bytes\n`);
+      }
       const stale = await open(path.join(saved, "payload.tar"), "r+");
       try {
         const byte = Buffer.alloc(1);
@@ -214,7 +225,7 @@ try {
         await stale.close();
       }
       await verifyCheckpoint(marker);
-      assert.ok((downloads[2] ?? 0) >= 32 * 1024 ** 2);
+      assert.ok((downloads.at(-1) ?? 0) >= 32 * 1024 ** 2);
       process.stdout.write("stale cache fallback verified\n");
     }
     await assert.rejects(
