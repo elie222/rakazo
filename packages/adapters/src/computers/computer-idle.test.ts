@@ -1401,6 +1401,37 @@ describe("maximum active lifetime", () => {
     expect(harness.jobs.enqueue).toHaveBeenCalledOnce();
   });
 
+  it.each(["interrupted", "restore pending"])(
+    "preserves the current disk when a stop is refused past the limit (%s)",
+    async (reason) => {
+      const harness = idleHarness({
+        billsWhileRunning: true,
+        runningSince: longAgo,
+        persistentHome: true,
+        exportError: new SandboxUnresponsiveError("download interrupted"),
+      });
+      if (reason === "restore pending")
+        harness.prisma.computer.findFirst.mockImplementationOnce(async () => ({
+          ...harness.computer,
+          screenGeneration: 0,
+          restorePending: true,
+        }));
+      harness.sandbox.stop.mockRejectedValueOnce(new SandboxUnresponsiveError("archive failed"));
+
+      await sleepComputerIfIdle(harness.deps, harness.computer.id);
+
+      expect(harness.sandbox.stop).toHaveBeenCalledExactlyOnceWith(
+        expect.anything(),
+        expect.anything(),
+        undefined,
+      );
+      expect(harness.computer.state).toBe("running");
+      expect(harness.computer.homeRevision).toBe("rev-before");
+      expect(harness.jobs.enqueue).toHaveBeenCalledOnce();
+      expect(harness.prisma.message.create).toHaveBeenCalledOnce();
+    },
+  );
+
   it("forces a refused stop past the limit", async () => {
     const harness = idleHarness({ billsWhileRunning: true, runningSince: longAgo });
     harness.sandbox.stop.mockRejectedValueOnce(
