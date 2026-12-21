@@ -42,6 +42,30 @@ export function objectKey(storageId: string, revision: string) {
   return `${HOMES_PREFIX}${storageId}/${revision}`;
 }
 
+export async function storedRevisions(
+  storage: ObjectStorage,
+  storageId: string,
+  revisions: string[],
+) {
+  const present = new Set<string>();
+  if (!revisions.length) return present;
+  // Keep blocks/ out of history listings. Older, nonstandard keys still need a full prefix scan.
+  const prefix =
+    revisions.length === 1
+      ? revisions[0]!
+      : revisions.every((r) => r.startsWith("rev-"))
+        ? "rev-"
+        : "";
+  const wanted = new Set(revisions);
+  const root = objectKey(storageId, "");
+  for await (const object of storage.list(root + prefix)) {
+    const revision = object.key.slice(root.length);
+    if (wanted.has(revision)) present.add(revision);
+    if (present.size === wanted.size) break;
+  }
+  return present;
+}
+
 /** Bound into every sealed segment, so an object moved to another home or revision fails. */
 function sealedId(storageId: string, revision: string) {
   return `home/${storageId}/${revision}`;

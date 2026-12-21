@@ -29,10 +29,10 @@ import type { ExportCounts } from "./home-object.js";
 import {
   downloadHome,
   exportsDiffer,
-  HOMES_PREFIX,
   objectKey,
   planHomeBlocks,
   reuseCheckpoint,
+  storedRevisions,
   teamEntries,
   uploadHome,
 } from "./home-object.js";
@@ -912,9 +912,14 @@ export class ObjectAgentHomeStore extends LocalAgentHomeStore {
   async earlierVersions(botId: string): Promise<HomeVersion[]> {
     const listed = await this.records.versions(botId);
     if (!listed) return [];
-    const present = await this.storedRevisions(listed.storageId);
-    return listed.versions
-      .filter((version) => version.revision !== listed.current && present.has(version.revision))
+    const earlier = listed.versions.filter((version) => version.revision !== listed.current);
+    const present = await storedRevisions(
+      this.storage,
+      listed.storageId,
+      earlier.map((v) => v.revision),
+    );
+    return earlier
+      .filter((version) => present.has(version.revision))
       .sort((a, b) => b.savedAt.getTime() - a.savedAt.getTime());
   }
 
@@ -926,18 +931,10 @@ export class ObjectAgentHomeStore extends LocalAgentHomeStore {
     const listed = await this.records.versions(botId);
     if (
       !listed?.versions.some((version) => version.revision === revision) ||
-      !(await this.storedRevisions(listed.storageId)).has(revision)
+      !(await storedRevisions(this.storage, listed.storageId, [revision])).has(revision)
     )
       throw new HomeVersionNotFoundError();
     await this.records.restore(botId, listed.storageId, revision);
-  }
-
-  private async storedRevisions(storageId: string) {
-    const prefix = `${HOMES_PREFIX}${storageId}/`;
-    const present = new Set<string>();
-    for await (const object of this.storage.list(prefix))
-      present.add(object.key.slice(prefix.length));
-    return present;
   }
 
   /**

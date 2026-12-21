@@ -287,11 +287,26 @@ describe("ObjectAgentHomeStore", () => {
     );
     const dir = await staged({ marker: "pilot" });
     expect(await pilot.commit("bot-2", dir, context)).not.toContain("-b1-");
-    expect(await pilot.commit("bot-1", dir, context)).toContain("-b1-");
+    const saved = await pilot.commit("bot-1", dir, context);
+    expect(saved).toContain("-b1-");
     expect((await exported(await otherHost(), "bot-1")).marker).toBe("pilot");
     await writeFile(path.join(dir, "marker"), "rollback");
     expect(await store.commit("bot-1", dir, context)).not.toContain("-b1-");
     expect((await exported(await otherHost(), "bot-1")).marker).toBe("rollback");
+    // Count keys returned by storage, including any unrelated payload blocks.
+    const keys: string[] = [];
+    const list = storage.list.bind(storage);
+    vi.spyOn(storage, "list").mockImplementation(async function* (prefix) {
+      for await (const object of list(prefix)) {
+        keys.push(object.key);
+        yield object;
+      }
+    });
+    expect(await store.earlierVersions("bot-1")).toMatchObject([{ revision: saved }]);
+    expect(keys).toHaveLength(1);
+    await store.restoreVersion("bot-1", saved);
+    expect(keys).toHaveLength(2);
+    expect((await exported(await otherHost(), "bot-1")).marker).toBe("pilot");
   });
   it("reuses encrypted payloads across remote saves and restores after pruning and sweep", async ({
     onTestFinished,
