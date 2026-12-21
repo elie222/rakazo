@@ -1,12 +1,12 @@
 import { MenuView } from "@expo/ui/community/menu";
 import { ph } from "@lingui/core/macro";
 import { useLingui } from "@lingui/react/macro";
-import type { BillingStatus, ByokInterval } from "@rakazo/contracts";
+import type { BillingStatus, ByokInterval, ModelCreditAmount } from "@rakazo/contracts";
 import {
   AI_PRIVACY_URL,
   DEFAULT_MONTHLY_CREDIT_AMOUNT,
-  MODEL_CREDIT_AMOUNTS,
   ModelCreditAmountSchema,
+  offeredCreditAmounts,
   paymentOverdue,
   SELF_HOST_URL,
 } from "@rakazo/contracts";
@@ -60,7 +60,6 @@ import {
 } from "../lib/spaces/organizations";
 import { confirmUnsentSendLoss } from "../lib/thread/send/unsent-send-warning";
 
-type Amount = (typeof MODEL_CREDIT_AMOUNTS)[number];
 type SymbolName = ComponentProps<typeof NativeSymbol>["android"];
 
 const TERMS_URL = "https://rakazo.com/terms/";
@@ -88,7 +87,7 @@ export default function Paywall() {
   const router = useRouter();
   const dismissible = useLocalSearchParams<{ dismissible?: string }>().dismissible === "1";
   const [plan, setPlan] = useState<Plan>("byok");
-  const [amount, setAmount] = useState<Amount>(DEFAULT_MONTHLY_CREDIT_AMOUNT);
+  const [amount, setAmount] = useState<ModelCreditAmount>(DEFAULT_MONTHLY_CREDIT_AMOUNT);
   const [interval, setByokInterval] = useState<ByokInterval>("month");
   const webCheckout = allowsWebCheckout();
   const leaving = useRef(false);
@@ -157,7 +156,12 @@ export default function Paywall() {
   const store = showPlay ? offers.data : null;
   const checkout = useSave({
     save: async (
-      input: { before: BillingStatus; plan: Plan; amount: Amount; interval: ByokInterval },
+      input: {
+        before: BillingStatus;
+        plan: Plan;
+        amount: ModelCreditAmount;
+        interval: ByokInterval;
+      },
       send,
     ) => {
       const { before, plan, amount, interval } = input;
@@ -589,7 +593,7 @@ export default function Paywall() {
                 label: t`${ph({ price: creditPrice })} / month`,
                 control: (
                   <MenuView
-                    actions={MODEL_CREDIT_AMOUNTS.map((value) => {
+                    actions={offeredCreditAmounts(status).map((value) => {
                       const usage = planUsageLabel(value, dateLocale);
                       return {
                         id: String(value),

@@ -67,12 +67,13 @@ import { RunOriginUnauthorizedError } from "./run-origin.js";
  * sleep checkpoints them again before stopping it. Only cancelling the run stops it.
  */
 export function createRunWorkspaceCheckpoint(
-  checkpoint: () => Promise<unknown>,
+  checkpoint: (target?: string) => Promise<unknown>,
   computer: { id: string; kind: string },
   signal?: AbortSignal,
   cancellationState?: () => { shuttingDown: boolean; leaseValid: boolean },
 ) {
-  let dirty = false;
+  type Save = "clean" | "local" | { target: string };
+  let save: Save = "clean";
   function logCancellation(phase: "before_start" | "in_progress") {
     getLogger().info("computer.checkpoint_cancelled", {
       "computer.id": computer.id,
@@ -82,24 +83,34 @@ export function createRunWorkspaceCheckpoint(
     });
   }
   return {
+    pendingTarget() {
+      return typeof save === "object" ? save.target : undefined;
+    },
+    hasLocalChanges() {
+      return save === "local";
+    },
+    resume(target: string) {
+      if (save === "clean") save = { target };
+    },
     markDirty() {
-      dirty = true;
+      save = "local";
     },
     markFiles(files: readonly unknown[]) {
-      if (files.length > 0) dirty = true;
+      if (files.length > 0) save = "local";
     },
     async flush() {
-      if (!dirty) return false;
+      if (save === "clean") return false;
       if (signal?.aborted) {
         logCancellation("before_start");
         signal.throwIfAborted();
       }
-      dirty = false;
+      const pending = save;
+      save = "clean";
       try {
-        await checkpoint();
+        await checkpoint(pending === "local" ? undefined : pending.target);
         return true;
       } catch (error) {
-        dirty = true;
+        if (save === "clean") save = pending;
         if (signal?.aborted) {
           logCancellation("in_progress");
           throw error;
@@ -531,7 +542,7 @@ export async function claimRun(
           await tx.$queryRaw`SELECT id FROM threads WHERE id = ${run.threadId} FOR NO KEY UPDATE`;
         }
         const now = new Date();
-        return tx.run.updateMany({
+        const claimed = await tx.run.updateMany({
           where: {
             id: run.id,
             ...continueRunClaimFence(run),
@@ -556,6 +567,15 @@ export async function claimRun(
             wakeAt: null,
           },
         });
+        // A crashed worker never reaches finishRunAttempt. Retire only attempts
+        // fenced out by this successful takeover, in the same transaction.
+        if (claimed.count === 1 && (run.status === "running" || run.status === "leased")) {
+          await tx.attempt.updateMany({
+            where: { runId: run.id, fence: { lt: fence }, status: "running" },
+            data: { status: "interrupted", finishedAt: now },
+          });
+        }
+        return claimed;
       },
       waitsForChat ? THREAD_LOCK_TRANSACTION_OPTIONS : undefined,
     );
@@ -763,19 +783,12 @@ export async function finishRunAttempt(
       "release computer execution lease",
       releaseComputerExecutionLease(deps.prisma, computerLease),
     );
-    if (
-      computerLease &&
-      computerUse.screenRelease &&
-      lease.valid &&
-      isConversationalRun(run.trigger)
-    ) {
-      scheduleComputerSleep(deps.jobs, computerLease.computerId);
-    } else if (
-      !isConversationalRun(run.trigger) &&
-      computerLease &&
-      computerUse.screenRelease?.computer.started
-    ) {
-      scheduleComputerSleep(deps.jobs, computerLease.computerId, routineSleepNotAfter());
+    if (computerLease && computerUse.screenRelease && lease.valid) {
+      if (isConversationalRun(run.trigger)) {
+        scheduleComputerSleep(deps.jobs, computerLease.computerId);
+      } else if (computerUse.screenRelease.computer.started) {
+        scheduleComputerSleep(deps.jobs, computerLease.computerId, routineSleepNotAfter());
+      }
     }
     // A stopping process requeues this run instead, and a run handed back after a database
     // outage resumes here; either must keep its turn.

@@ -585,6 +585,10 @@ msgstr "Enregistré sur cet appareil : {duration}"
 msgid "{email} on {server}"
 msgstr "{email} sur {server}"
 
+#: packages/i18n/src/computer-preview.ts
+msgid "{excess, plural, one {Backup skipped. Move at least # file out of the workspace.} other {Backup skipped. Move at least # files out of the workspace.}}"
+msgstr "{excess, plural, one {Sauvegarde ignorée. Déplacez au moins # fichier hors de l’espace de travail.} other {Sauvegarde ignorée. Déplacez au moins # fichiers hors de l’espace de travail.}}"
+
 #: apps/mobile/components/thread/message-bubble.tsx
 msgid "{from} messaged {to}"
 msgstr "{from} a écrit à {to}"
@@ -1619,11 +1623,6 @@ msgstr "Ajouter une clé d’authentification"
 msgid "Add an HTTPS server URL."
 msgstr "Ajoutez une URL de serveur HTTPS."
 
-#: apps/mobile/components/thread/quote-sheet.tsx
-#: apps/web/src/pages/shell/composer/composer-quotes.tsx
-msgid "Add an optional comment…"
-msgstr "Ajouter un commentaire facultatif…"
-
 #: apps/mobile/components/cards/AppConnectCard.tsx
 #: apps/mobile/components/composer/bot-chip-picker.tsx
 #: apps/mobile/components/integrations/integration-detail.tsx
@@ -2632,6 +2631,10 @@ msgstr "Demandez à ce bot dans la discussion de configurer une routine."
 msgid "Ask your bot about anything on your screen."
 msgstr "Posez à votre bot des questions sur tout ce qui s’affiche à l’écran."
 
+#: packages/i18n/src/computer-preview.ts
+msgid "Ask your bot to find files to move. Save a copy elsewhere first."
+msgstr "Demandez à votre bot de trouver des fichiers à déplacer. Enregistrez d’abord une copie ailleurs."
+
 #: apps/mobile/app/sign-in.tsx
 #: apps/web/src/pages/auth/PasswordResetUnavailable.tsx
 msgid "Ask your server administrator for help, or configure an email provider on the server to enable password resets."
@@ -2897,6 +2900,18 @@ msgstr "Retour aux réunions"
 #: apps/web/src/pages/auth/Auth.tsx
 msgid "Back to sign in"
 msgstr "Retour à la connexion"
+
+#: packages/i18n/src/computer-preview.ts
+msgid "Backup skipped. Check for large files."
+msgstr "Sauvegarde ignorée. Vérifiez la présence de fichiers volumineux."
+
+#: packages/i18n/src/computer-preview.ts
+msgid "Backup skipped. Move at least {size} out of the workspace."
+msgstr "Sauvegarde ignorée. Déplacez au moins {size} hors de l’espace de travail."
+
+#: packages/i18n/src/computer-preview.ts
+msgid "Backup skipped. Too many files."
+msgstr "Sauvegarde ignorée. Trop de fichiers."
 
 #: apps/mobile/app/(settings)/organization/models.tsx
 #: apps/web/src/components/models/ProviderSettingsForm.tsx
@@ -5645,6 +5660,7 @@ msgstr "Impossible de charger les artefacts."
 
 #: apps/mobile/app/(settings)/billing.tsx
 #: apps/mobile/app/paywall.tsx
+#: apps/mobile/lib/billing/access-gate.tsx
 #: apps/web/src/pages/settings/BillingSettingsPanel.tsx
 msgid "Could not load billing"
 msgstr "Impossible de charger la facturation"
@@ -9481,6 +9497,10 @@ msgstr "Fréquence"
 msgid "How other bots see it"
 msgstr "Comment les autres bots le voient"
 
+#: apps/mobile/app/computer.tsx
+msgid "How to fix"
+msgstr "Comment résoudre le problème"
+
 #: packages/i18n/src/account/server-admin.ts
 msgid "How to get access"
 msgstr "Comment obtenir l’accès"
@@ -10511,6 +10531,7 @@ msgstr "Chargement des fournisseurs vocaux…"
 #: apps/mobile/app/sign-in.tsx
 #: apps/mobile/components/integrations/integration-plugins.tsx
 #: apps/mobile/components/thread/thread-list-controls.tsx
+#: apps/mobile/lib/billing/access-gate.tsx
 #: apps/web/src/components/bot-templates/bot-templates-dialog.tsx
 #: apps/web/src/components/bot-templates/share-bot-template-dialog.tsx
 #: apps/web/src/components/credential-providers/ProviderLogins.tsx
@@ -12896,6 +12917,10 @@ msgstr "Sortie"
 #: apps/web/src/pages/shell/bots/bot-panel.tsx
 msgid "Own computer"
 msgstr "Ordinateur dédié"
+
+#: apps/mobile/app/(settings)/billing.tsx
+msgid "Own key or subscription"
+msgstr "Votre propre clé ou abonnement"
 
 #: apps/web/src/pages/shell/bots/avatar-studio-popover.tsx
 msgid "Own shape"
@@ -16759,6 +16784,10 @@ msgstr "Commencer à utiliser Rakazo"
 msgid "Start voice chat"
 msgstr "Démarrer une discussion vocale"
 
+#: packages/i18n/src/computer-preview.ts
+msgid "Start with old archives. Back them up elsewhere before removing them."
+msgstr "Commencez par les anciennes archives. Sauvegardez-les ailleurs avant de les supprimer."
+
 #: apps/mobile/app/(settings)/billing.tsx
 #: apps/web/src/components/billing/ModelCredits.tsx
 msgid "Start your plan now?"
@@ -18248,6 +18277,7 @@ msgstr "Sites de confiance"
 #: apps/mobile/components/routines/routine-run-history.tsx
 #: apps/mobile/components/thread/failed-send-bubble.tsx
 #: apps/mobile/components/ui/app-error-boundary.tsx
+#: apps/mobile/lib/billing/access-gate.tsx
 #: apps/mobile/lib/pages/page-load-failure.tsx
 #: apps/mobile/lib/pages/page-routine-action.tsx
 #: apps/web/src/components/credential-providers/ProviderLogins.tsx
@@ -19752,7 +19782,6 @@ msgstr "Votre session a expiré"
 msgid "Your skills"
 msgstr "Vos compétences"
 
-#: apps/mobile/app/(settings)/billing.tsx
 #: apps/mobile/app/paywall.tsx
 #: apps/web/src/components/billing/ModelCredits.tsx
 msgid "Your subscription or API key"

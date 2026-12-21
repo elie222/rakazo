@@ -8,6 +8,7 @@ import {
   Collapsible,
   CollapsibleContent,
   CollapsibleTrigger,
+  Disclosure,
   Input,
   SectionHeading,
 } from "@rakazo/ui-web";
@@ -152,17 +153,33 @@ export function ScratchpadSection({
                 className="mt-[3px]"
               />
               <div className="min-w-0 flex-1 break-words">
-                <div
-                  className={`text-start text-body-lg ${item.status === "done" ? "text-muted-foreground/80 line-through" : item.status === "parked" ? "text-muted-foreground" : "text-foreground"}`}
-                  dir="auto"
-                >
-                  {item.title}
-                </div>
                 {item.notes ? (
-                  <div className="mt-0.5 text-body-sm text-muted-foreground/80" dir="auto">
-                    {item.notes}
+                  <Disclosure
+                    summaryClassName={`w-full items-start text-body-lg [&>svg]:mt-1 ${item.status === "parked" ? "text-muted-foreground" : "text-foreground"}`}
+                    summary={
+                      <span
+                        dir="auto"
+                        className="min-w-0 flex-1 line-clamp-2 group-data-open/disclosure:line-clamp-none"
+                      >
+                        {item.title}
+                      </span>
+                    }
+                  >
+                    <div
+                      className="mt-1 whitespace-pre-wrap text-body-sm text-muted-foreground"
+                      dir="auto"
+                    >
+                      {item.notes}
+                    </div>
+                  </Disclosure>
+                ) : (
+                  <div
+                    className={`text-start text-body-lg ${item.status === "parked" ? "text-muted-foreground" : "text-foreground"}`}
+                    dir="auto"
+                  >
+                    {item.title}
                   </div>
-                ) : null}
+                )}
               </div>
               {item.status === "parked" ? (
                 <Button

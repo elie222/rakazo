@@ -52,7 +52,7 @@ function unsentImages(
  * The turn's request with its claimed steering moved from the history into the message. Only the
  * person's own messages go in as theirs; anyone else's is framed by origin.
  */
-export function withClaimedSteering(
+function withClaimedSteering(
   request: AgentRunRequest,
   steering: AgentSteeringMessage[],
 ): AgentRunRequest {
@@ -74,7 +74,7 @@ export function withClaimedSteering(
 }
 
 /** Claimed steering went out in the message, so the session does not see it again as history. */
-export function markSteeringSent(
+function markSteeringSent(
   session: AgentSession,
   steering: AgentSteeringMessage[],
   withImages: boolean,
@@ -89,11 +89,38 @@ export function contentHash(text: string): string {
   return createHash("sha256").update(text).digest("hex");
 }
 
+export async function prepareTurn(
+  request: AgentRunRequest,
+  session: AgentSession,
+  fresh: boolean,
+  includeOwn: boolean,
+  withImages: boolean,
+) {
+  // A bare command must stand alone. Leave steering and unread messages for the next answer.
+  if (request.compactSession) {
+    if (request.sourceMessageId) {
+      session.compactCommands ??= new Set();
+      session.compactCommands.add(request.sourceMessageId);
+    }
+    return { blocks: [{ type: "text", text: "/compact" }], leftOut: 0 };
+  }
+  const steering = request.claimSteering ? await request.claimSteering([]) : [];
+  const turn = turnText(
+    withClaimedSteering(request, steering),
+    session,
+    fresh,
+    includeOwn,
+    withImages,
+  );
+  markSteeringSent(session, steering, withImages);
+  return turn;
+}
+
 /**
  * This turn's message: the chat the session has not seen, then the new message. A new session
  * gets the newest part of the chat that fits; a continued one only what others wrote since.
  */
-export function turnText(
+function turnText(
   request: AgentRunRequest,
   session: AgentSession,
   fresh: boolean,
@@ -110,6 +137,11 @@ export function turnText(
     : request.history.findIndex(
         (item) => item.id && item.id !== request.sourceMessageId && session.seen.has(item.id),
       );
+  // A standalone command does not establish how far back the session has read.
+  if (session.compactCommands) {
+    for (const id of session.compactCommands) session.seen.add(id);
+    session.compactCommands = undefined;
+  }
   for (const [index, item] of request.history.entries()) {
     const content = item.content.trim();
     // The new message itself goes last, as the prompt.

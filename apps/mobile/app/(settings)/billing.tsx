@@ -11,8 +11,8 @@ import {
   DEFAULT_MONTHLY_CREDIT_AMOUNT,
   HeldCreditAmountSchema,
   isCancelledTrial,
-  MODEL_CREDIT_AMOUNTS,
   ModelCreditAmountSchema,
+  offeredCreditAmounts,
 } from "@rakazo/contracts";
 import {
   formatComputerHoursLeft,
@@ -213,7 +213,7 @@ export default function BillingScreen() {
             status.state === "trialing" || status.byokFreeUntil
               ? t`Free trial`
               : plan === "byok"
-                ? t`Your subscription or API key`
+                ? t`Own key or subscription`
                 : plan === "credits"
                   ? status.planUsage
                     ? t`AI included`
@@ -426,6 +426,7 @@ export default function BillingScreen() {
               <MenuView
                 actions={creditAmountChoices(
                   HeldCreditAmountSchema.catch(amount).parse(status.monthlyAmountCents),
+                  offeredCreditAmounts(status),
                 ).map((value) => {
                   const usage = planUsageLabel(value, locale);
                   return {
@@ -469,7 +470,7 @@ export default function BillingScreen() {
           ) : null}
           {canBuy ? (
             <MenuView
-              actions={MODEL_CREDIT_AMOUNTS.map((value) => ({
+              actions={offeredCreditAmounts(status).map((value) => ({
                 id: String(value),
                 title: usd(value),
               }))}

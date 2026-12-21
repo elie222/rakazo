@@ -164,8 +164,9 @@ a command probe cannot run the worker check: alert on worker restarts and read i
 
 Platforms stop a process with SIGTERM and then kill it after a grace period. The api hands its runs
 back at once. With `RUN_DRAIN_ENABLED=true` (the production default) the worker lets running turns
-finish for up to five minutes and running jobs for up to 45 minutes, so give it the longest grace
-period the platform accepts. The k3s example uses 3000 seconds. A job that is cut off is retried,
+finish for up to five minutes. A run finishing a workspace backup and its reply can take up to
+30 minutes. Running jobs have up to 45 minutes. All three deadlines start at shutdown.
+Give the worker the longest grace period the platform accepts. The k3s example uses 3000 seconds. A job that is cut off is retried,
 because delivery is at least once (see [run execution](./run-execution.md)).
 
 ## Limits

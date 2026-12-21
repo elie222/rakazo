@@ -27,6 +27,7 @@ import * as Logging from "@rakazo/logging";
 import { afterEach, describe, expect, it, onTestFinished, vi } from "vitest";
 import { FakeSandboxProvider } from "../providers/computer/fake/fake-sandbox.js";
 import { LocalAgentHomeStore } from "../storage/home.js";
+import { isLiveSuspending } from "./computer-execution-lease.js";
 import {
   checkpointAndStopComputer,
   checkpointComputerWorkspace,
@@ -52,12 +53,12 @@ const context = {
 };
 const roots: string[] = [];
 
-function checkpointLog() {
+function checkpointLog(message = "computer.checkpoint") {
   const previous = Logging.getLogger();
   const sink = Logging.createTestSink();
   Logging.installLogger(Logging.createLogger({ service: "test", sinks: [sink] }));
   onTestFinished(() => Logging.installLogger(previous));
-  return () => sink.events.find((event) => event.message === "computer.checkpoint");
+  return () => sink.events.find((event) => event.message === message);
 }
 
 afterEach(async () => {
@@ -273,6 +274,7 @@ describe("provider-neutral computer workspace", () => {
         .mockResolvedValue({ ...running, ...second });
       const updateMany = vi.fn();
 
+      const skipped = checkpointLog("computer.checkpoint_skipped");
       await expect(
         checkpointRunComputerWorkspace(
           {
@@ -288,6 +290,10 @@ describe("provider-neutral computer workspace", () => {
           context,
         ),
       ).resolves.toBeUndefined();
+      if (first)
+        expect(skipped()).toMatchObject({
+          reason: "restorePending" in first ? "restore_pending" : "booting",
+        });
       expect(exportWorkspace).toHaveBeenCalledTimes(exported ? 1 : 0);
       expect(commit).not.toHaveBeenCalled();
       expect(revise).not.toHaveBeenCalled();
@@ -537,12 +543,14 @@ describe("Team run checkpoints", () => {
         botDeletion: { findMany: async () => [] },
       },
     };
+    const skipped = checkpointLog("computer.checkpoint_skipped");
     const result = await checkpointRunComputerWorkspace(
       deps as never,
       { id: "team", homeKey: "team", scope: "team", spaceId: "workspace-1" },
       { id: "remote", providerRef: "remote", kind: "e2b", botId: "team" },
       { ...context, botId: "writer", screenLeaseId: "run-a:2" },
     );
+    expect(skipped()).toMatchObject({ reason: "claim_unavailable" });
     expect(result).toBeUndefined();
     expect(exportWorkspace).not.toHaveBeenCalled();
     expect(updateMany).toHaveBeenCalledWith(
@@ -598,6 +606,70 @@ describe("Team run checkpoints", () => {
     },
   );
 
+  it.each([true, false])(
+    "protects a long reply export only while its guest claim renews (held=%s)",
+    async (held) => {
+      vi.useFakeTimers({ toFake: ["Date", "setTimeout", "clearTimeout"] });
+      onTestFinished(() => {
+        vi.useRealTimers();
+      });
+      const started = deferred<void>();
+      const finish = deferred<void>();
+      let stamp = new Date();
+      const commit = vi.fn(async () => "revision");
+      const updateMany = vi.fn(async ({ where, data }) => {
+        if (where.state === "suspending") {
+          if (!held || where.updatedAt.gte > stamp || where.updatedAt.lt <= stamp)
+            return { count: 0 };
+        }
+        if (data.updatedAt) stamp = data.updatedAt;
+        return { count: 1 };
+      });
+      const deps = {
+        prisma: {
+          computer: {
+            updateMany,
+            findFirst: async () => ({ state: "suspending", screenGeneration: 0, updatedAt: stamp }),
+          },
+        },
+        home: { commit },
+        sandbox: {
+          async *exportWorkspace(_ref: ComputerRef, ctx: typeof context) {
+            started.resolve();
+            await finish.promise;
+            ctx.signal.throwIfAborted();
+            yield { path: "file", content: new Uint8Array([1]) };
+          },
+        },
+      };
+      const saving = checkpointRunComputerWorkspace(
+        deps as never,
+        { id: "computer", homeKey: "home", scope: "dedicated", spaceId: "workspace" },
+        { id: "remote", providerRef: "remote", kind: "boat", botId: "home" },
+        context,
+        { resumedSave: true },
+      );
+      await Promise.race([started.promise, saving]);
+      await vi.advanceTimersByTimeAsync(7 * 60_000);
+      expect(isLiveSuspending({ state: "suspending", updatedAt: stamp })).toBe(held);
+      finish.resolve();
+      if (held) {
+        await expect(saving).resolves.toBe("revision");
+        expect(updateMany).toHaveBeenLastCalledWith(
+          expect.objectContaining({
+            data: expect.objectContaining({ state: "running", homeRevision: "revision" }),
+          }),
+        );
+      } else {
+        await expect(saving).rejects.toThrow();
+        expect(commit).not.toHaveBeenCalled();
+      }
+      const writes = updateMany.mock.calls.length;
+      await vi.advanceTimersByTimeAsync(2 * 60_000);
+      expect(updateMany).toHaveBeenCalledTimes(writes);
+    },
+  );
+
   it("restores the running state when an exclusive remote export fails", async () => {
     const { checkpointRunComputerWorkspace } = await import("./computer-workspace.js");
     const updateMany = vi.fn().mockResolvedValue({ count: 1 });
@@ -628,7 +700,12 @@ describe("Team run checkpoints", () => {
       exportWorkspace.mock.invocationCallOrder[0]!,
     );
     expect(updateMany).toHaveBeenLastCalledWith({
-      where: { id: "team", providerRef: "remote", state: "suspending" },
+      where: {
+        id: "team",
+        providerRef: "remote",
+        state: "suspending",
+        updatedAt: expect.any(Object),
+      },
       data: { state: "running" },
     });
   });
@@ -707,6 +784,7 @@ describe("checkpointAndStopComputer", () => {
       expect(reason).toBe(error instanceof SandboxPausedError ? "gone" : "stopped");
       expect(onStop).toHaveBeenCalledOnce();
       expect(logged()).toMatchObject({
+        saveTrigger: "stop",
         outcome: "failed",
         failureStage: "export",
         reason: error instanceof SandboxPausedError ? "paused" : "damaged",

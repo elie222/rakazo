@@ -585,6 +585,10 @@ msgstr "{duration} इस डिवाइस पर सहेजा गया"
 msgid "{email} on {server}"
 msgstr "{server} पर {email}"
 
+#: packages/i18n/src/computer-preview.ts
+msgid "{excess, plural, one {Backup skipped. Move at least # file out of the workspace.} other {Backup skipped. Move at least # files out of the workspace.}}"
+msgstr "{excess, plural, one {बैकअप छोड़ दिया गया। कम से कम # फ़ाइल को वर्कस्पेस से बाहर ले जाएँ।} other {बैकअप छोड़ दिया गया। कम से कम # फ़ाइलों को वर्कस्पेस से बाहर ले जाएँ।}}"
+
 #: apps/mobile/components/thread/message-bubble.tsx
 msgid "{from} messaged {to}"
 msgstr "{from} ने {to} को संदेश भेजा"
@@ -1619,11 +1623,6 @@ msgstr "ऑथेंटिकेटर कुंजी जोड़ें"
 msgid "Add an HTTPS server URL."
 msgstr "एक HTTPS सर्वर URL दर्ज करें।"
 
-#: apps/mobile/components/thread/quote-sheet.tsx
-#: apps/web/src/pages/shell/composer/composer-quotes.tsx
-msgid "Add an optional comment…"
-msgstr "वैकल्पिक टिप्पणी जोड़ें…"
-
 #: apps/mobile/components/cards/AppConnectCard.tsx
 #: apps/mobile/components/composer/bot-chip-picker.tsx
 #: apps/mobile/components/integrations/integration-detail.tsx
@@ -2632,6 +2631,10 @@ msgstr "रूटीन सेट करने के लिए चैट मे
 msgid "Ask your bot about anything on your screen."
 msgstr "अपनी स्क्रीन पर दिख रही किसी भी चीज़ के बारे में अपने बॉट से पूछें।"
 
+#: packages/i18n/src/computer-preview.ts
+msgid "Ask your bot to find files to move. Save a copy elsewhere first."
+msgstr "अपने बॉट से ले जाने के लिए फ़ाइलें ढूँढने को कहें। पहले एक कॉपी कहीं और सहेज लें।"
+
 #: apps/mobile/app/sign-in.tsx
 #: apps/web/src/pages/auth/PasswordResetUnavailable.tsx
 msgid "Ask your server administrator for help, or configure an email provider on the server to enable password resets."
@@ -2897,6 +2900,18 @@ msgstr "मीटिंग पर वापस जाएं"
 #: apps/web/src/pages/auth/Auth.tsx
 msgid "Back to sign in"
 msgstr "साइन इन पर वापस जाएँ"
+
+#: packages/i18n/src/computer-preview.ts
+msgid "Backup skipped. Check for large files."
+msgstr "बैकअप छोड़ दिया गया। बड़ी फ़ाइलों की जाँच करें।"
+
+#: packages/i18n/src/computer-preview.ts
+msgid "Backup skipped. Move at least {size} out of the workspace."
+msgstr "बैकअप छोड़ दिया गया। कम से कम {size} वर्कस्पेस से बाहर ले जाएँ।"
+
+#: packages/i18n/src/computer-preview.ts
+msgid "Backup skipped. Too many files."
+msgstr "बैकअप छोड़ दिया गया। फ़ाइलें बहुत ज़्यादा हैं।"
 
 #: apps/mobile/app/(settings)/organization/models.tsx
 #: apps/web/src/components/models/ProviderSettingsForm.tsx
@@ -5645,6 +5660,7 @@ msgstr "आर्टिफ़ैक्ट लोड नहीं हो सक�
 
 #: apps/mobile/app/(settings)/billing.tsx
 #: apps/mobile/app/paywall.tsx
+#: apps/mobile/lib/billing/access-gate.tsx
 #: apps/web/src/pages/settings/BillingSettingsPanel.tsx
 msgid "Could not load billing"
 msgstr "बिलिंग लोड नहीं हो सकी"
@@ -9481,6 +9497,10 @@ msgstr "कितनी बार"
 msgid "How other bots see it"
 msgstr "दूसरे बॉट इसे कैसे देखते हैं"
 
+#: apps/mobile/app/computer.tsx
+msgid "How to fix"
+msgstr "इसे कैसे ठीक करें"
+
 #: packages/i18n/src/account/server-admin.ts
 msgid "How to get access"
 msgstr "एक्सेस कैसे पाएँ"
@@ -10511,6 +10531,7 @@ msgstr "आवाज़ प्रोवाइडर्स लोड हो र�
 #: apps/mobile/app/sign-in.tsx
 #: apps/mobile/components/integrations/integration-plugins.tsx
 #: apps/mobile/components/thread/thread-list-controls.tsx
+#: apps/mobile/lib/billing/access-gate.tsx
 #: apps/web/src/components/bot-templates/bot-templates-dialog.tsx
 #: apps/web/src/components/bot-templates/share-bot-template-dialog.tsx
 #: apps/web/src/components/credential-providers/ProviderLogins.tsx
@@ -12896,6 +12917,10 @@ msgstr "आउटपुट"
 #: apps/web/src/pages/shell/bots/bot-panel.tsx
 msgid "Own computer"
 msgstr "अपना कंप्यूटर"
+
+#: apps/mobile/app/(settings)/billing.tsx
+msgid "Own key or subscription"
+msgstr "अपनी कुंजी या सब्सक्रिप्शन"
 
 #: apps/web/src/pages/shell/bots/avatar-studio-popover.tsx
 msgid "Own shape"
@@ -16759,6 +16784,10 @@ msgstr "Rakazo का उपयोग शुरू करें"
 msgid "Start voice chat"
 msgstr "आवाज़ चैट शुरू करें"
 
+#: packages/i18n/src/computer-preview.ts
+msgid "Start with old archives. Back them up elsewhere before removing them."
+msgstr "पुराने आर्काइव से शुरू करें। उन्हें हटाने से पहले कहीं और उनका बैकअप ले लें।"
+
 #: apps/mobile/app/(settings)/billing.tsx
 #: apps/web/src/components/billing/ModelCredits.tsx
 msgid "Start your plan now?"
@@ -18248,6 +18277,7 @@ msgstr "विश्वसनीय साइटें"
 #: apps/mobile/components/routines/routine-run-history.tsx
 #: apps/mobile/components/thread/failed-send-bubble.tsx
 #: apps/mobile/components/ui/app-error-boundary.tsx
+#: apps/mobile/lib/billing/access-gate.tsx
 #: apps/mobile/lib/pages/page-load-failure.tsx
 #: apps/mobile/lib/pages/page-routine-action.tsx
 #: apps/web/src/components/credential-providers/ProviderLogins.tsx
@@ -19752,7 +19782,6 @@ msgstr "आपका सत्र समाप्त हो गया"
 msgid "Your skills"
 msgstr "आपके स्किल"
 
-#: apps/mobile/app/(settings)/billing.tsx
 #: apps/mobile/app/paywall.tsx
 #: apps/web/src/components/billing/ModelCredits.tsx
 msgid "Your subscription or API key"

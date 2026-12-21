@@ -167,6 +167,8 @@ export interface SandboxProvider extends DevSandboxProviderMethods {
        * reports it gone unless the caller first marks it for a verified restore.
        */
       savedAt?: Date;
+      /** The current disk is the only copy. Report its loss instead of creating a replacement. */
+      resumeOnly?: boolean;
       /** Before starting an older, healthy disk as a restore base, fence it from use and saves. */
       beginWorkspaceRestore?: () => Promise<void>;
       /**
@@ -472,8 +474,11 @@ export interface JobTransaction {
   $executeRawUnsafe(query: string, ...values: unknown[]): PromiseLike<unknown>;
 }
 
+/** A queue can offer to bring just this pending job forward until replaced or started. */
+export type OnJobScheduled = (advance: (at: Date) => Promise<void>) => void;
+
 export interface JobPublisher {
-  enqueue(job: BackgroundJob): Promise<void>;
+  enqueue(job: BackgroundJob, onScheduled?: OnJobScheduled): Promise<void>;
   /** Adds the job, or replaces the one with its key, as part of the caller's transaction. */
   enqueueIn(tx: JobTransaction, job: BackgroundJob): Promise<void>;
   /** `enqueueIn` for many jobs in one statement; a key given twice keeps its last job. */
@@ -632,7 +637,7 @@ export interface ListedObject {
  */
 export interface ObjectStorage {
   /** Writes the whole stream as one object, replacing any object with that key. */
-  put(key: string, body: AsyncIterable<Uint8Array>): Promise<void>;
+  put(key: string, body: AsyncIterable<Uint8Array>, signal?: AbortSignal): Promise<void>;
   /** Throws when the object does not exist. */
   get(key: string, signal?: AbortSignal): AsyncIterable<Uint8Array>;
   list(prefix: string, signal?: AbortSignal): AsyncIterable<ListedObject>;

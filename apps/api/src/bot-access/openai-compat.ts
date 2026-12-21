@@ -127,7 +127,10 @@ export function chatCompletionChunk(
 export function unsentText(sent: string, answer: string): string {
   if (answer.startsWith(sent)) return answer.slice(sent.length);
   let shared = 0;
-  while (shared < sent.length && sent[shared] === answer[shared]) shared += 1;
+  for (const character of sent) {
+    if (!answer.startsWith(character, shared)) break;
+    shared += character.length;
+  }
   const rest = answer.slice(shared).trim();
   return rest ? `\n\n${rest}` : "";
 }

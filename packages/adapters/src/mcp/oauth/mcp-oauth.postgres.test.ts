@@ -185,88 +185,104 @@ describePostgres("MCP OAuth refresh (PostgreSQL contract)", () => {
     });
   }
 
-  it("keeps inbox grants separate when a second sign-in is abandoned and retried", async () => {
-    const db = openDb();
-    const issuer = "https://accounts.google.com";
-    const oauthClient = {
-      client_id: "fixture",
-      client_secret: "fixture-secret",
-      authorization_server: `${issuer}/`,
-    };
-    const original = {
-      oauth: {
-        tokens: { access_token: "access-0", refresh_token: "refresh-0", token_type: "Bearer" },
-        discoveryState: { authorizationServerUrl: issuer },
-      },
-      oauthClient: { ...oauthClient, authorization_params: "login_hint=original%40example.test" },
-      headers: { "X-Private": "fixture" },
-    };
-    const { server, context } = await seed(original);
-    const prisma = withSecretPersistence(db.prisma, secrets);
-    const endpoint = "https://gmailmcp.googleapis.com/mcp/v1";
-    const network = rotatedOnce();
-    const broker = new McpOAuthBroker(prisma, secrets, {
-      ...network,
-      fetch: async (input) => {
-        const { pathname } = new URL(input instanceof Request ? input.url : input);
-        if (pathname === "/mcp/v1")
-          return new Response(null, { status: 401, headers: { "WWW-Authenticate": "Bearer" } });
-        if (pathname.startsWith("/.well-known/oauth-protected-resource"))
-          return Response.json({ resource: endpoint, authorization_servers: [issuer] });
-        if (pathname === "/.well-known/oauth-authorization-server")
-          return Response.json({
-            issuer,
-            authorization_endpoint: `${issuer}/authorize`,
-            token_endpoint: `${issuer}/token`,
-            response_types_supported: ["code"],
-            code_challenge_methods_supported: ["S256"],
-          });
-        if (pathname === "/token") return network.fetch();
-        throw new Error(`Unexpected OAuth request: ${pathname}`);
-      },
-    });
-    await runAsTenant(context, async () => {
-      await prisma.mcpServer.update({ where: { id: server.id }, data: { endpoint } });
-      const child = await prisma.mcpServer.create({
-        data: {
-          ...context,
-          slug: "work",
-          name: "Work",
-          transport: "streamable_http",
-          endpoint,
-          accountOfId: server.id,
+  it.each(["inbox", "Search Console"])(
+    "keeps grants separate when a second %s sign-in is abandoned and retried",
+    async (service) => {
+      const crossService = service === "Search Console";
+      const db = openDb();
+      const issuer = "https://accounts.google.com";
+      const oauthClient = {
+        client_id: "fixture",
+        client_secret: "fixture-secret",
+        authorization_server: `${issuer}/`,
+      };
+      const original = {
+        oauth: {
+          tokens: { access_token: "access-0", refresh_token: "refresh-0", token_type: "Bearer" },
+          discoveryState: { authorizationServerUrl: issuer },
+        },
+        oauthClient: {
+          ...oauthClient,
+          ...(crossService ? { scope: "mail-only" } : {}),
+          authorization_params: "login_hint=original%40example.test",
+        },
+        headers: { "X-Private": "fixture" },
+      };
+      const { server, context } = await seed(original);
+      const prisma = withSecretPersistence(db.prisma, secrets);
+      const gmail = "https://gmailmcp.googleapis.com/mcp/v1";
+      const endpoint = crossService ? "https://searchconsole.googleapis.com/mcp" : gmail;
+      const network = rotatedOnce();
+      const broker = new McpOAuthBroker(prisma, secrets, {
+        ...network,
+        fetch: async (input) => {
+          const { pathname } = new URL(input instanceof Request ? input.url : input);
+          if (pathname === new URL(endpoint).pathname)
+            return new Response(null, { status: 401, headers: { "WWW-Authenticate": "Bearer" } });
+          if (pathname.startsWith("/.well-known/oauth-protected-resource"))
+            return Response.json({
+              resource: endpoint,
+              authorization_servers: [issuer],
+              scopes_supported: ["service.read"],
+            });
+          if (pathname === "/.well-known/oauth-authorization-server")
+            return Response.json({
+              issuer,
+              authorization_endpoint: `${issuer}/authorize`,
+              token_endpoint: `${issuer}/token`,
+              response_types_supported: ["code"],
+              code_challenge_methods_supported: ["S256"],
+            });
+          if (pathname === "/token") return network.fetch();
+          throw new Error(`Unexpected OAuth request: ${pathname}`);
         },
       });
-      const start = async () => {
-        const result = await broker.begin({
-          ...context,
-          serverId: child.id,
-          redirectUri: "https://app.example.test/mcp/oauth/callback",
+      await runAsTenant(context, async () => {
+        await prisma.mcpServer.update({ where: { id: server.id }, data: { endpoint: gmail } });
+        const child = await prisma.mcpServer.create({
+          data: {
+            ...context,
+            slug: "work",
+            name: "Work",
+            transport: "streamable_http",
+            endpoint,
+            accountOfId: crossService ? null : server.id,
+          },
         });
-        if (result.status !== "authorization_required") throw new Error(result.status);
-        const params = new URL(result.authorizationUrl).searchParams;
-        expect(params.get("client_id")).toBe(oauthClient.client_id);
-        expect(params.has("login_hint")).toBe(false);
-        expect(params.get("prompt")).toBe("consent select_account");
-        return result.sessionId;
-      };
-      // A refusal on Google's own page can leave the first session without a callback.
-      await start();
-      const row = await heldSecret(db, child.id);
-      const pending: OAuthMaterial = JSON.parse(await secrets.load(row.ciphertext, row.id));
-      expect(pending.oauthClient).toEqual(oauthClient);
-      expect(pending.oauth?.tokens).toBeUndefined();
-      expect(pending.headers).toBeUndefined();
-      const sessionId = await start();
-      await broker.complete({ ...context, sessionId, state: sessionId, code: "fixture-code" });
-      const connected = await heldSecret(db, child.id);
-      expect(
-        JSON.parse(await secrets.load(connected.ciphertext, connected.id)).oauth.tokens,
-      ).toMatchObject({ access_token: "access-1", refresh_token: "refresh-1" });
-      const parent = await heldSecret(db, server.id);
-      expect(JSON.parse(await secrets.load(parent.ciphertext, parent.id))).toEqual(original);
-    });
-  });
+        if (crossService)
+          expect((await broker.summaryFor(child, context)).defaultClient).toBe(true);
+        const start = async () => {
+          const result = await broker.begin({
+            ...context,
+            serverId: child.id,
+            redirectUri: "https://app.example.test/mcp/oauth/callback",
+          });
+          if (result.status !== "authorization_required") throw new Error(result.status);
+          const params = new URL(result.authorizationUrl).searchParams;
+          expect(params.get("client_id")).toBe(oauthClient.client_id);
+          expect(params.has("login_hint")).toBe(false);
+          expect(params.get("scope")).toBe("service.read");
+          expect(params.get("prompt")).toBe(crossService ? "consent" : "consent select_account");
+          return result.sessionId;
+        };
+        // A refusal on Google's own page can leave the first session without a callback.
+        await start();
+        const row = await heldSecret(db, child.id);
+        const pending: OAuthMaterial = JSON.parse(await secrets.load(row.ciphertext, row.id));
+        expect(pending.oauthClient).toEqual(oauthClient);
+        expect(pending.oauth?.tokens).toBeUndefined();
+        expect(pending.headers).toBeUndefined();
+        const sessionId = await start();
+        await broker.complete({ ...context, sessionId, state: sessionId, code: "fixture-code" });
+        const connected = await heldSecret(db, child.id);
+        expect(
+          JSON.parse(await secrets.load(connected.ciphertext, connected.id)).oauth.tokens,
+        ).toMatchObject({ access_token: "access-1", refresh_token: "refresh-1" });
+        const parent = await heldSecret(db, server.id);
+        expect(JSON.parse(await secrets.load(parent.ciphertext, parent.id))).toEqual(original);
+      });
+    },
+  );
 
   it("keeps the refreshed sign-in when its save commits but the reply is lost", async () => {
     const db = openDb();

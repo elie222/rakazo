@@ -1,5 +1,5 @@
 import { Button as ButtonPrimitive } from "@base-ui/react/button";
-import { cn } from "@rakazo/ui-web/lib/utils";
+import { stateClassName } from "@rakazo/ui-web/lib/utils";
 import type { VariantProps } from "class-variance-authority";
 import { cva } from "class-variance-authority";
 import { controlHeight, controlSquare } from "../../lib/control-size.js";
@@ -66,7 +66,7 @@ function Button({
   return (
     <ButtonPrimitive
       data-slot="button"
-      className={cn(buttonVariants({ variant, size, className }))}
+      className={stateClassName(buttonVariants({ variant, size }), className)}
       {...props}
     />
   );

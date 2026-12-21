@@ -120,7 +120,8 @@ export class AzureBlobObjectStorage implements ObjectStorage {
     return `${this.config.prefix}${key}`;
   }
 
-  async put(key: string, body: AsyncIterable<Uint8Array>): Promise<void> {
+  async put(key: string, body: AsyncIterable<Uint8Array>, signal?: AbortSignal): Promise<void> {
+    signal?.throwIfAborted();
     const { client } = await this.connect();
     const blob = client.getBlockBlobClient(this.key(key));
     const source = parts(body, PART_BYTES)[Symbol.asyncIterator]();
@@ -128,9 +129,10 @@ export class AzureBlobObjectStorage implements ObjectStorage {
     try {
       const first = await source.next();
       const second = first.done ? first : await source.next();
+      signal?.throwIfAborted();
       if (second.done) {
         const bytes = first.done ? Buffer.alloc(0) : first.value;
-        await blob.upload(bytes, bytes.length);
+        await blob.upload(bytes, bytes.length, { abortSignal: signal });
         return;
       }
       // Block ids are unique to this call, so concurrent uploads to one key never commit each other's blocks.
@@ -141,14 +143,18 @@ export class AzureBlobObjectStorage implements ObjectStorage {
         const blockId = Buffer.from(
           `${uploadId}-${String(blockIds.length).padStart(8, "0")}`,
         ).toString("base64");
-        await blob.stageBlock(blockId, bytes, bytes.length);
+        await blob.stageBlock(blockId, bytes, bytes.length, { abortSignal: signal });
         blockIds.push(blockId);
       };
       await stage((first as IteratorYieldResult<Buffer>).value);
       await stage(second.value);
       for (let next = await source.next(); !next.done; next = await source.next())
         await stage(next.value);
+      signal?.throwIfAborted();
       await blob.commitBlockList(blockIds);
+    } catch (error) {
+      signal?.throwIfAborted();
+      throw error;
     } finally {
       await source.return?.(undefined);
     }

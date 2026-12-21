@@ -168,6 +168,48 @@ describe("Google Gemini realtime session", () => {
     await session.close();
   });
 
+  it("ignores replies and tool calls triggered by history until the caller speaks", async () => {
+    const captions = vi.fn();
+    const session = await openGoogleRealtimeSession(
+      {
+        apiKey: "test",
+        instructions: "",
+        initialHistory: "Earlier chat",
+        tools: [{ name: "ask_bot", description: "Ask", parameters: {} }],
+        onCaption: captions,
+        onEvent: (event) => events.push(event),
+      },
+      context,
+      { url },
+    );
+    const send = (event: object) => sockets[0]!.send(JSON.stringify(event));
+    const audio = { parts: [{ inlineData: { data: "AAAAAA==", mimeType: "audio/pcm" } }] };
+    session.appendAudio("AAAA");
+    send({
+      serverContent: {
+        modelTurn: audio,
+        outputTranscription: { text: "Early" },
+        turnComplete: true,
+      },
+    });
+    send({ toolCall: { functionCalls: [{ id: "early", name: "ask_bot" }] } });
+    send({ serverContent: { inputTranscription: { text: "Hello" } } });
+    send({
+      serverContent: { modelTurn: audio, outputTranscription: { text: "Hi" }, turnComplete: true },
+    });
+    await vi.waitFor(() => expect(events.at(-1)).toMatchObject({ text: "Hi" }));
+    expect(captions.mock.calls).toEqual([
+      ["party", "Hello"],
+      ["agent", "Hi"],
+    ]);
+    expect(events).toMatchObject([
+      { type: "transcript", speaker: "party", text: "Hello" },
+      { type: "audio" },
+      { type: "transcript", speaker: "agent", text: "Hi" },
+    ]);
+    await session.close();
+  });
+
   it("starts one screen turn when a transcript follows an interruption", async () => {
     const session = await openGoogleRealtimeSession(
       {

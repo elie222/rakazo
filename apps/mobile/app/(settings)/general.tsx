@@ -289,17 +289,19 @@ export default function General() {
       </View>
 
       {me ? (
-        <View style={styles.section}>
-          <AvatarPackPicker
-            label={t`Bot style`}
-            disabled={botStyle.pending || designer.pending}
-            onCustom={
-              canCreateAvatarDesigner(generation.data) ? () => designer.run(me.userId) : undefined
-            }
-            onChange={updateBotStyle}
-            value={botStyle.pending ? botStyle.input : me.botAvatarSet}
-          />
-        </View>
+        <SettingsGroup>
+          <View style={{ paddingHorizontal: 16, paddingVertical: 4 }}>
+            <AvatarPackPicker
+              label={t`Bot style`}
+              disabled={botStyle.pending || designer.pending}
+              onCustom={
+                canCreateAvatarDesigner(generation.data) ? () => designer.run(me.userId) : undefined
+              }
+              onChange={updateBotStyle}
+              value={botStyle.pending ? botStyle.input : me.botAvatarSet}
+            />
+          </View>
+        </SettingsGroup>
       ) : null}
 
       {admin ? (

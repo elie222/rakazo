@@ -157,6 +157,15 @@ export async function isTaggedCacheDirectory(directory: string): Promise<boolean
   }
 }
 
+// Portable files keep paths, content and executability. Without these options GNU tar
+// adds a timestamp-only PAX record (1 KiB) to nearly every file.
+export const workspaceTarOptions = [
+  "--format=pax",
+  "--mtime=@0",
+  "--pax-option=delete=atime,delete=ctime",
+  "--hard-dereference",
+] as const;
+
 /**
  * A shell command run from the home that walks the files a save keeps; append find actions such
  * as `-printf '%P\\0'`. Excluded directories are never descended into. Tagged cache directories
@@ -180,7 +189,9 @@ export function workspaceSaveFindCommand(): string {
     // A name with a newline cannot be listed one per line, so its directory is kept. The home
     // itself is never pruned, and past the cap the remaining tagged directories are kept so the
     // final find's arguments stay bounded.
-    `tags=$(${find} \\( ${excluded} \\) -prune -o -name ${CACHE_DIRECTORY_TAG} -type f -size -${MAX_CACHE_DIRECTORY_TAG_BYTES}c ! -path ./${CACHE_DIRECTORY_TAG} ! -path '*\n*' -exec awk ${shellQuote(`FNR == 1 && index($0, "${CACHE_DIRECTORY_SIGNATURE}") == 1 { print FILENAME } { nextfile }`)} {} + 2>/dev/null | head -n ${MAX_PRUNED_CACHE_DIRECTORIES} | sed -e 's|/${CACHE_DIRECTORY_TAG.replace(".", "\\.")}$||' -e 's/[][*?\\\\]/\\\\&/g' -e 'i\\\n-o\\\n-path')`,
+    // Short-circuit ordinary files before testing path exclusions. Only directories
+    // can be pruned and only a tag needs inspecting on this first walk.
+    `tags=$(${find} ! -type d ! -name ${CACHE_DIRECTORY_TAG} -o \\( ${excluded} \\) -prune -o -name ${CACHE_DIRECTORY_TAG} -type f -size -${MAX_CACHE_DIRECTORY_TAG_BYTES}c ! -path ./${CACHE_DIRECTORY_TAG} ! -path '*\n*' -exec awk ${shellQuote(`FNR == 1 && index($0, "${CACHE_DIRECTORY_SIGNATURE}") == 1 { print FILENAME } { nextfile }`)} {} + 2>/dev/null | head -n ${MAX_PRUNED_CACHE_DIRECTORIES} | sed -e 's|/${CACHE_DIRECTORY_TAG.replace(".", "\\.")}$||' -e 's/[][*?\\\\]/\\\\&/g' -e 'i\\\n-o\\\n-path')`,
     "IFS='\n'",
     "set -f",
     // Place the pruned directories and filter before the caller's actions in one O(N) pass.
