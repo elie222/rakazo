@@ -253,7 +253,6 @@ describe("computer control leases", () => {
 
   it("revokes screen control, counting a gone sandbox as released", async () => {
     const updateMany = vi.fn().mockResolvedValue({ count: 1 });
-    const prisma = { computer: { updateMany } } as unknown as PrismaClient;
     const setScreenControl = vi
       .fn()
       .mockRejectedValue(
@@ -266,6 +265,9 @@ describe("computer control leases", () => {
       kind: "docker",
       providerRef: "provider-1",
     };
+    const prisma = {
+      computer: { updateMany, findUnique: vi.fn().mockResolvedValue(computer) },
+    } as unknown as PrismaClient;
     const context = {
       operationId: "op",
       traceId: "op",

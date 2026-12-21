@@ -6,6 +6,7 @@ import { recordComputerRunEnd } from "@rakazo/db";
 import { getLogger } from "@rakazo/logging";
 import { wakeRun } from "../../runs/wakeups/wake-run.js";
 import { isAbandonedLifecycleClaim } from "../computer-execution-lease.js";
+import { loadComputer } from "../computer-idle-policy.js";
 import { needsOriginalDisk } from "../computer-recovery.js";
 import { isSandboxGoneError } from "../sandbox/sandbox-errors.js";
 import { toComputerRef } from "./computer-support.js";
@@ -76,6 +77,9 @@ export async function revokeScreenControl(
   } catch (error) {
     if (!isSandboxGoneError(error)) throw error;
     if (opts?.clearGoneRef === false) return;
+    const current = await loadComputer(deps.prisma, computer.id);
+    if (!current || current.providerRef !== computer.providerRef || current.kind !== computer.kind)
+      return;
     getLogger().warn(`computer ${computer.id} sandbox ${computer.providerRef} is gone`, { error });
     // Fence by lease + skip booting/suspending so a stale gone-cleanup cannot clobber an
     // in-flight replace/boot that still names this providerRef.
@@ -87,11 +91,11 @@ export async function revokeScreenControl(
         ...(leaseId != null ? { controlLeaseId: leaseId } : {}),
       },
       data: stoppedComputer({
-        machine: needsOriginalDisk(computer) ? "kept" : "gone",
+        machine: needsOriginalDisk(current) ? "kept" : "gone",
         control: "keep",
       }),
     });
-    if (cleared.count === 1) await recordComputerRunEnd(deps.prisma, computer, "gone");
+    if (cleared.count === 1) await recordComputerRunEnd(deps.prisma, current, "gone");
   }
 }
 

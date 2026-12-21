@@ -31,6 +31,8 @@ import {
   reconcileComputerUpdates,
 } from "./computer-update.js";
 import { checkpointAndStopComputer, checkpointRunComputerWorkspace } from "./computer-workspace.js";
+import { sandboxNotFoundError } from "./sandbox/sandbox-errors.js";
+import { revokeScreenControl } from "./screens/computer-control.js";
 import { toComputerRef } from "./screens/computer-support.js";
 
 const databaseUrl = process.env.DATABASE_URL;
@@ -184,6 +186,53 @@ describePostgres("Team Computer takeover recovery (PostgreSQL)", () => {
       await rm(root, { recursive: true, force: true });
     }
   });
+
+  it.each(["idle", "screen"])(
+    "keeps a refused save through %s cleanup when the disk disappears",
+    async (cleanup) => {
+      const { root, sandbox, deps, context, ref, row, save } = await runSaveFixture({
+        maxBytes: 2,
+        maxFiles: 10,
+      });
+      const lifecycle = {
+        ...deps,
+        jobs: { enqueue: vi.fn(), cancel: vi.fn(), cancelIn: vi.fn() } as unknown as JobPublisher,
+        events: { append: vi.fn() } as unknown as ThreadEvents,
+        dataDir: root,
+      };
+      try {
+        await sandbox.writeFile(ref, { path: "file", content: Buffer.from("a") }, context);
+        await expect(save()).resolves.toBeTruthy();
+        await sandbox.writeFile(ref, { path: "file", content: Buffer.from("abc") }, context);
+        await expect(save()).rejects.toBeInstanceOf(WorkspaceTooLargeError);
+        const gone = sandboxNotFoundError("missing disk");
+        if (cleanup === "idle") {
+          vi.spyOn(sandbox, "exportWorkspace").mockImplementation(() => {
+            throw gone;
+          });
+          await sleepComputerIfIdle(lifecycle, row.id);
+        } else {
+          Object.assign(sandbox, {
+            setScreenControl: async () => {
+              throw gone;
+            },
+          });
+          const { id, homeKey, kind, providerRef } = row;
+          await revokeScreenControl(deps, { id, homeKey, kind, providerRef }, context, undefined);
+        }
+        const stopped = await prisma.computer.findUniqueOrThrow({ where: { id: row.id } });
+        expect(stopped.state).toBe("stopped");
+        expect(stopped.providerRef).toBe(ref.providerRef);
+        vi.spyOn(sandbox, "provision").mockRejectedValueOnce(gone);
+        await expect(
+          provisionComputer(lifecycle, row.id, { ...context, botId: undefined }),
+        ).rejects.toBeInstanceOf(ComputerRecoveryRequiredError);
+      } finally {
+        await prisma.computer.delete({ where: { id: row.id } });
+        await rm(root, { recursive: true, force: true });
+      }
+    },
+  );
 
   it("backs off oversized run saves across workers but still checkpoints before stop", async () => {
     const limits = { maxBytes: 2, maxFiles: 10 };
