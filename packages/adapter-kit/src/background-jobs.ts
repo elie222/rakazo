@@ -1,6 +1,7 @@
 import { LifecycleEmailKind } from "@rakazo/contracts";
 import { z } from "zod";
 import type { DevSandboxTemplateTarget, UnreferencedMachine } from "./computers.js";
+import { cliProfileCleanupPayload } from "./jobs/cli-profile-cleanup.js";
 import type { TransactionalEmail } from "./notifications.js";
 
 // Persisted by the seat_sync_backup migration. Existing jobs and leases must keep these keys.
@@ -11,9 +12,7 @@ export const SEAT_LEASE_PREFIX = "billing-seats:";
 export interface BackgroundJobPayloads {
   [SEAT_SYNC_TASK]: { organizationId: string };
   "run.continue": { runId: string };
-  "cli.profile.cleanup":
-    | { provider: string; userId: string; profileId: string }
-    | { deletedUserId: string };
+  "cli.profile.cleanup": z.infer<typeof cliProfileCleanupPayload>;
   "page.revise": { requestId: string };
   /** Removes an installed page app whose token was never used: its install never finished. */
   "page.app-unused": { appId: string };
@@ -289,14 +288,7 @@ const lifecycleEmailPayload = z.object({
 });
 
 const payloadSchemas = {
-  "cli.profile.cleanup": z.union([
-    z.object({
-      provider: z.string().min(1),
-      userId: z.string().min(1),
-      profileId: z.string().uuid(),
-    }),
-    z.strictObject({ deletedUserId: z.string().min(1) }),
-  ]),
+  "cli.profile.cleanup": cliProfileCleanupPayload,
   [SEAT_SYNC_TASK]: z.object({ organizationId: z.string().min(1) }),
   "page.revise": z.object({ requestId: z.string().min(1) }),
   "page.app-unused": z.object({ appId: z.string().min(1) }),
