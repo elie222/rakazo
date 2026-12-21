@@ -65,6 +65,7 @@ export type {
   SettingsComputerProvider,
 } from "./computers/computer-provider-descriptor.js";
 export * from "./computers/computer-provider-registry.js";
+export { needsOriginalDisk } from "./computers/computer-recovery.js";
 export * from "./computers/computer-update.js";
 export * from "./computers/computer-wake.js";
 export * from "./computers/computer-workspace.js";

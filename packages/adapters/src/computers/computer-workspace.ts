@@ -142,7 +142,7 @@ export async function writePortableFilesInBatches(
 }
 
 /** The computer already reads and writes the stored home directly, so there is nothing to copy. */
-async function homeIsMounted(
+export async function homeIsMounted(
   home: AgentHomeStore,
   sandbox: SandboxProvider,
   computer: ComputerRef,

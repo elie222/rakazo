@@ -18,6 +18,7 @@ import {
   isSandboxGoneError,
   isSandboxPausedError,
   memberComputerFor,
+  needsOriginalDisk,
   RemoteDiskAgentHomeStore,
   releaseComputerControlLease,
   releaseComputerExecutionLease,
@@ -519,10 +520,9 @@ export async function computerScreenContext(
 /** A paused guest retains its disk and spent lease until resume can finish teardown. */
 export async function recordUnavailableSandbox(
   deps: RouterDeps,
-  computer: {
+  computer: Parameters<typeof needsOriginalDisk>[0] & {
     id: string;
     homeKey: string;
-    providerRef: string | null;
     runningSince?: Date | null;
     spaceId: string;
     controlLeaseId: string | null;
@@ -563,7 +563,10 @@ export async function recordUnavailableSandbox(
   getLogger().warn(`computer ${computer.id} sandbox ${computer.providerRef} is gone`, { error });
   const cleared = await deps.prisma.computer.updateMany({
     where: { id: computer.id, providerRef: computer.providerRef },
-    data: stoppedComputer({ machine: "gone", control: "keep" }),
+    data: stoppedComputer({
+      machine: needsOriginalDisk(computer) ? "kept" : "gone",
+      control: "keep",
+    }),
   });
   if (!cleared.count) return "stale";
   await recordComputerRunEnd(deps.prisma, computer, "gone");

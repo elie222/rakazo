@@ -172,6 +172,7 @@ describe("computer boot", () => {
     const computer = {
       id: "computer-1",
       homeKey: "home",
+      kind: "fake",
       providerRef: "box",
       runningSince: new Date(),
       spaceId: actor.spaceId,
@@ -219,6 +220,7 @@ describe("computer boot", () => {
         {
           id: "computer-1",
           homeKey: "home",
+          kind: "fake",
           providerRef: "box",
           updatedAt: new Date(),
           runningSince,
