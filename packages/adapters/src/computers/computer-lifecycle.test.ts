@@ -26,6 +26,7 @@ import { describe, expect, it, vi } from "vitest";
 import { InMemoryRealtimeFanout } from "../notifications/realtime.js";
 import { FakeSandboxProvider } from "../providers/computer/fake/fake-sandbox.js";
 import { LocalAgentHomeStore } from "../storage/home.js";
+import { saveLimitDisk } from "./computer-disk.js";
 import {
   acquireComputerExecutionLease,
   acquireDedicatedScreenLeaseFence,
@@ -1654,7 +1655,41 @@ describe("computer provisioning", () => {
   );
 
   const savedAt = new Date("2024-01-01T00:20:00.000Z");
+  const refused = {
+    limit: "bytes",
+    maxBytes: 100,
+    maxFiles: 10,
+    generation: 1,
+    disk: saveLimitDisk("boat", "provider-1"),
+    revision: "revision-1",
+    savedAt: savedAt.getTime(),
+    diskUsedBytes: 200,
+    attemptedAt: savedAt.getTime() + 1,
+    retryAt: savedAt.getTime() + 2,
+  };
   it.each([
+    {
+      saved: "a backup followed by a refused save on the same disk",
+      homeRevision: "revision-1",
+      homeRevisionAt: savedAt,
+      expected: savedAt,
+      refusal: refused,
+      protected: true,
+    },
+    {
+      saved: "a refusal on a different disk",
+      homeRevision: "revision-1",
+      homeRevisionAt: savedAt,
+      expected: savedAt,
+      refusal: { ...refused, disk: saveLimitDisk("boat", "other") },
+    },
+    {
+      saved: "a successful resave of identical content after a refusal",
+      homeRevision: "revision-1",
+      homeRevisionAt: new Date(savedAt.getTime() + 3),
+      expected: new Date(savedAt.getTime() + 3),
+      refusal: refused,
+    },
     {
       saved: "a timed save",
       homeRevision: "revision-1",
@@ -1690,6 +1725,8 @@ describe("computer provisioning", () => {
         findUniqueOrThrow: vi.fn().mockResolvedValue({
           id: "computer-1",
           homeKey: "bot-1",
+          homeSaveLimit: row.refusal,
+          screenGeneration: 2,
           homeRevision: row.homeRevision,
           homeRevisionAt: row.homeRevisionAt,
           providerRef: "provider-1",
@@ -1717,7 +1754,8 @@ describe("computer provisioning", () => {
           "computer-1",
           context,
         );
-      if (row.homeRevision === "empty") {
+      const resumeOnly = row.homeRevision === "empty" || row.protected;
+      if (resumeOnly) {
         provision.mockRejectedValueOnce(sandboxNotFoundError("disk expired"));
         await expect(start()).rejects.toMatchObject({ name: "ComputerRecoveryRequiredError" });
         expect(provision).toHaveBeenCalledOnce();
@@ -1731,7 +1769,7 @@ describe("computer provisioning", () => {
         | undefined;
       expect(request).toBeDefined();
       expect(request?.savedAt).toEqual(row.expected);
-      expect(request?.resumeOnly).toBe(row.homeRevision === "empty" ? true : undefined);
+      expect(request?.resumeOnly).toBe(resumeOnly);
     } finally {
       await rm(dataDir, { recursive: true, force: true });
     }
