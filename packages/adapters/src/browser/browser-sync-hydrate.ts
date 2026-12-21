@@ -433,6 +433,40 @@ export async function hydrateSyncedBrowserSession(
       }
       if (result.warnings?.length) anyWarnings = true;
     }
+    // Re-verify active revision and eligibility after hydration so concurrent disconnect, site
+    // removal, or member join cannot leave stale/revoked sessions applied by an in-flight call.
+    const [stillCurrent, postEligibility] = await Promise.all([
+      runAsSystem("reverify browser sync revision after hydration", () =>
+        prisma.browserSyncConnection.findFirst({
+          where: {
+            id: state.connectionId,
+            spaceId: context.spaceId,
+            userId: active.userId,
+            revokedAt: null,
+            paused: false,
+            revision: state.revision,
+          },
+          select: { id: true },
+        }),
+      ),
+      inspectComputerEligibility(prisma, computer, context.spaceId, active.userId),
+    ]);
+    if (!stillCurrent || !postEligibility.allowed) {
+      await ensureComputerCleared(
+        sandbox,
+        computer,
+        context,
+        cacheKey,
+        `stale:${state.connectionId}:${state.revision}:${Date.now()}`,
+        state.connectionId,
+        state.revision,
+      );
+      if (!postEligibility.allowed) return { hydrated: false };
+      throw new ClientError(
+        "SERVICE_UNAVAILABLE",
+        "Chrome session sync changed while updating this computer; please retry.",
+      );
+    }
     if (!anyWarnings) {
       rememberHydrated(cacheKey, latestMarker);
     }

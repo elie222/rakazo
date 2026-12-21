@@ -819,16 +819,24 @@ async function handleMessage(message) {
     const siteKey = normalizeHost(message.siteKey);
     if (!siteKey) throw new Error("Unsupported site.");
     let patch;
-    if (config.mode === "all") {
+    if (message.enabled) {
+      const remainingExcluded = (config.excludedHosts ?? []).filter((h) => h !== siteKey);
+      const blockingAncestor = remainingExcluded.find((h) => hostMatchesList(siteKey, [h]));
+      if (blockingAncestor) {
+        throw new Error(
+          `${siteKey} is covered by parent exclusion ${blockingAncestor}. Remove that exclusion first.`,
+        );
+      }
+      patch =
+        config.mode === "all"
+          ? { excludedHosts: remainingExcluded }
+          : {
+              allowedHosts: [...new Set([...(config.allowedHosts ?? []), siteKey])],
+              excludedHosts: remainingExcluded,
+            };
+    } else if (config.mode === "all") {
       patch = {
-        excludedHosts: message.enabled
-          ? (config.excludedHosts ?? []).filter((h) => !hostMatchesList(siteKey, [h]))
-          : [...new Set([...(config.excludedHosts ?? []), siteKey])],
-      };
-    } else if (message.enabled) {
-      patch = {
-        allowedHosts: [...new Set([...(config.allowedHosts ?? []), siteKey])],
-        excludedHosts: (config.excludedHosts ?? []).filter((h) => !hostMatchesList(siteKey, [h])),
+        excludedHosts: [...new Set([...(config.excludedHosts ?? []), siteKey])],
       };
     } else {
       const nextAllowed = (config.allowedHosts ?? []).filter((h) => h !== siteKey);
