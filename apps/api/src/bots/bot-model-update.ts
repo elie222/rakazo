@@ -1,5 +1,5 @@
 import { listPiCatalog, validateBotModelChange } from "@rakazo/adapters";
-import type { Actor } from "@rakazo/contracts";
+import type { Actor, ModelCatalogEntry } from "@rakazo/contracts";
 import { ClientError, catalogEntryFor } from "@rakazo/core";
 import type { Bot, PrismaClient } from "@rakazo/db";
 import { botModelCredentialAfter, readSpacePolicy } from "@rakazo/db";
@@ -56,24 +56,32 @@ export async function validateBotModelUpdate(
     },
   });
   if (!result.ok) throw new InvalidBotModelSettingsError(result.error);
-  // Never publish a private connection name or a custom endpoint's model ID to a shared chat.
-  // Placeholder entries, such as declared custom vision models, are labelled with their raw ID.
-  const entry = provider && model ? catalogEntryFor(listPiCatalog(), provider, model) : undefined;
   const modelChange =
-    locked || sameSelection
-      ? undefined
-      : {
-          kind: "model_change" as const,
-          // null switches to the default model; an omitted name is not public.
-          ...(provider && model
-            ? entry && !entry.placeholder && { name: entry.label }
-            : { name: null }),
-        };
+    locked || sameSelection ? undefined : modelChangeNotice(listPiCatalog(), provider, model);
   return {
     modelChange,
     modelPatch: sameModel
       ? undefined
       : { modelProvider: provider, modelId: model, modelCredentialId: credentialId },
     thinkingLevel: level,
+  };
+}
+
+/**
+ * The notice a model switch leaves in the chat. Never publish a private connection name or a
+ * custom endpoint's model ID to a shared chat: placeholder entries, such as declared custom
+ * vision models, are labelled with their raw ID.
+ */
+export function modelChangeNotice(
+  catalog: readonly Pick<ModelCatalogEntry, "provider" | "id" | "label" | "placeholder">[],
+  provider: string | null,
+  model: string | null,
+) {
+  // null switches to the default model; an omitted name is not public.
+  if (!provider || !model) return { kind: "model_change" as const, name: null };
+  const entry = catalogEntryFor(catalog, provider, model);
+  return {
+    kind: "model_change" as const,
+    ...(entry && !entry.placeholder && { name: entry.label }),
   };
 }
