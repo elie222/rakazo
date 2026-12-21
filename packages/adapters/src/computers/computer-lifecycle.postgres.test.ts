@@ -261,6 +261,26 @@ describePostgres("Team Computer takeover recovery (PostgreSQL)", () => {
     },
   );
 
+  it("backs off only proven workspace refusals when staging has less room than the save limit", async () => {
+    // Use a synthetic limit above local capacity without allocating any files.
+    const maxBytes = 2 ** 49;
+    const { root, sandbox, row, save } = await runSaveFixture({ maxBytes, maxFiles: 10 });
+    const exports = vi.spyOn(sandbox, "exportWorkspace");
+    try {
+      for (const bytes of [maxBytes, maxBytes + 1]) {
+        exports.mockImplementationOnce(() => {
+          throw new WorkspaceTooLargeError("bytes", { bytes, files: 1 });
+        });
+        await expect(save()).rejects.toBeInstanceOf(WorkspaceTooLargeError);
+      }
+      await expect(save()).resolves.toBeUndefined();
+      expect(exports).toHaveBeenCalledTimes(2);
+    } finally {
+      await prisma.computer.delete({ where: { id: row.id } });
+      await rm(root, { recursive: true, force: true });
+    }
+  });
+
   it("backs off oversized run saves across workers but still checkpoints before stop", async () => {
     const limits = { maxBytes: 2, maxFiles: 10 };
     const { root, sandbox, deps, context, ref, row, save } = await runSaveFixture(limits);

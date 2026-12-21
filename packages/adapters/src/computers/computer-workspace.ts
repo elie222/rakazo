@@ -640,9 +640,10 @@ export async function checkpointComputerWorkspace(
       (error instanceof WorkspaceTooLargeError &&
         error.limit === "bytes" &&
         limits.maxBytes < saveLimits.maxBytes &&
+        // A measured selection can exceed both budgets, even on a full staging disk.
+        (selected === undefined || selected.bytes <= saveLimits.maxBytes) &&
         commitStarted === undefined);
     reason = diskLimited ? "staging_full" : checkpointFailureReason(error, context.signal);
-    // A full staging disk is transient. Don't attribute its reduced budget to the workspace.
     if (
       record &&
       before &&
