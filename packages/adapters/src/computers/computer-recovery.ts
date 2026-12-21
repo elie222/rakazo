@@ -2,7 +2,7 @@ import type { ComputerRef } from "@rakazo/adapter-kit";
 import type { ComputerState } from "@rakazo/contracts";
 import { COMPUTER_RECOVERY_REQUIRED_ERROR } from "@rakazo/contracts";
 import { RELEASED_CONTROL } from "@rakazo/core";
-import { hasRefusedSaveOnDisk } from "./computer-disk.js";
+import { mayHaveRefusedSaveOnDisk } from "./computer-disk.js";
 import { sandboxKindCapabilities } from "./sandbox/sandbox-kind-capabilities.js";
 
 export class ComputerRecoveryRequiredError extends Error {
@@ -29,7 +29,7 @@ export function needsOriginalDisk(computer: DiskState) {
   return Boolean(
     computer.providerRef &&
       ((computer.homeRevision === "empty" && !computer.homeStorageRevision) ||
-        hasRefusedSaveOnDisk(computer) ||
+        mayHaveRefusedSaveOnDisk(computer) ||
         (computer.homeBackupPendingAt &&
           (!computer.homeRevisionAt || computer.homeBackupPendingAt > computer.homeRevisionAt))) &&
       !computer.homeDiskId &&

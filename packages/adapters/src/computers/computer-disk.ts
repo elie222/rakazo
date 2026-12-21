@@ -203,8 +203,10 @@ function sameDisk(computer: SaveLimitState, disk?: string) {
 }
 
 // Revoking screen links or expiring the retry delay does not make an older backup current.
-export function hasRefusedSaveOnDisk(computer: SaveLimitState) {
-  return sameDisk(computer, refusalForRevision(computer)?.disk);
+export function mayHaveRefusedSaveOnDisk(computer: SaveLimitState) {
+  const last = refusalForRevision(computer);
+  // Older refusals have no disk fingerprint. Only a known mismatch rules this disk out.
+  return last !== undefined && (last.disk === undefined || sameDisk(computer, last.disk));
 }
 
 export function currentSaveLimit(computer: SaveLimitState) {
