@@ -571,7 +571,10 @@ async function* spaceRecords(
   const board = await prisma.board.findUnique({ where: { spaceId } });
   if (!board) return;
   yield { type: "board", id: board.id, name: board.name, ticketPrefix: board.ticketPrefix };
-  for (const field of await listTicketFields(prisma, board.id))
+  // A field created mid-export would leave later tickets with values the archive cannot define.
+  const fields = await listTicketFields(prisma, board.id);
+  const fieldIds = new Set(fields.map((field) => field.id));
+  for (const field of fields)
     yield {
       type: "ticket_field",
       id: field.id,
@@ -604,7 +607,9 @@ async function* spaceRecords(
         updatedAt: iso(ticket.updatedAt),
         completedAt: isoOrNull(ticket.completedAt),
         archivedAt: isoOrNull(ticket.archivedAt),
-        fields: ticketFieldEntries(ticket.fieldValues),
+        fields: ticketFieldEntries(
+          ticket.fieldValues.filter(({ fieldId }) => fieldIds.has(fieldId)),
+        ),
       };
       for (let cursor: { createdAt: Date; id: string } | null = null; ; ) {
         const comments: Awaited<ReturnType<typeof prisma.ticketComment.findMany>> =
