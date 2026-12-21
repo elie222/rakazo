@@ -29,6 +29,7 @@ export async function planBlocks(previous: string | null, source?: AsyncIterable
   const owners = previous && blockOwners(previous);
   const day = (id: string) => Math.floor(Number(id.split("-")[1]) / 86400000);
   const known = new Map<string, Part>();
+  const displaced = new Set<string>();
   let base = own;
   if (owners && source && day(owners.base) === day(own)) {
     const parts = (await bestEffort("read previous workspace index", index(source))) ?? [];
@@ -44,12 +45,27 @@ export async function planBlocks(previous: string | null, source?: AsyncIterable
       balance += part.baseline ? part.bytes : -part.bytes;
     }
     base = balance <= -READ_CHUNK ? owners.own : owners.base;
+    let retained = 0;
+    let repeated = 0;
     for (const part of known.values()) {
-      if ((part.baseline ? owners.base : owners.own) === base) part.baseline = true;
-      else known.delete(part.hash);
+      if ((part.baseline ? owners.base : owners.own) === base) {
+        retained += part.bytes ?? 0;
+        part.baseline = true;
+      } else {
+        if (part.repeated) repeated += part.bytes ?? 0;
+        displaced.add(part.hash);
+        known.delete(part.hash);
+      }
+    }
+    // Two substantial, stable groups would otherwise keep displacing each
+    // other. Repack once when four more such rewrites would pay for it.
+    if (repeated >= READ_CHUNK && repeated * 4 >= retained) {
+      known.clear();
+      displaced.clear();
+      base = own;
     }
   }
-  return { revision: `${own}-b1-${base}`, known };
+  return { revision: `${own}-b1-${base}`, known, displaced };
 }
 
 export type BlockPlan = Awaited<ReturnType<typeof planBlocks>>;
@@ -61,6 +77,7 @@ const manifest = z
       id: z.string().uuid(),
       hash: z.string().regex(/^[0-9a-f]{64}$/),
       baseline: z.boolean(),
+      repeated: z.boolean().optional(),
       bytes: z.number().int().positive().max(maxPart).optional(),
     }),
   )
@@ -150,7 +167,7 @@ export async function* homePartGroups(source: AsyncIterable<Buffer>) {
 export async function writeBlocks(
   storage: Pick<ObjectStorage, "get" | "put">,
   stored: StoredHome,
-  { revision, known }: BlockPlan,
+  { revision, known, displaced }: BlockPlan,
   source: AsyncIterable<Buffer>,
   signal?: AbortSignal,
 ) {
@@ -176,7 +193,13 @@ export async function writeBlocks(
         yield piece;
       }
     }
-    const part = { id, hash, bytes: chunk.length, baseline: owners.own === owners.base };
+    const part = {
+      id,
+      hash,
+      bytes: chunk.length,
+      baseline: owners.own === owners.base,
+      repeated: chunk.length >= READ_CHUNK && displaced.has(hash) ? true : undefined,
+    };
     // Reserve the hash before yielding. A failed write rejects the entire
     // upload, so a duplicate can safely reference this in-flight part.
     known.set(hash, part);
