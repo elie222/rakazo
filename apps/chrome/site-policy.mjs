@@ -30,7 +30,11 @@ export function normalizeHost(raw) {
       return null;
     }
   }
-  value = value.replace(/^\.+/, "").replace(/\/+$/, "");
+  let start = 0;
+  while (start < value.length && value.charCodeAt(start) === 46) start += 1;
+  let end = value.length;
+  while (end > start && value.charCodeAt(end - 1) === 47) end -= 1;
+  value = value.slice(start, end);
   if (
     !value ||
     value.includes("/") ||
@@ -139,11 +143,11 @@ export function cookieDomainCrossesExcluded(cookieDomain, excludedHosts, hostOnl
 }
 
 /**
- * Only literal loopback hosts (`localhost`, `127.0.0.1`, `::1`) or validated literal RFC1918 /
- * Tailscale CGNAT IPv4 addresses may use cleartext HTTP. Arbitrary DNS hostnames (including
- * spoofed prefixes like `10.example.com`) MUST use HTTPS.
+ * Only literal loopback hosts (`localhost`, `127.0.0.0/8`, `::1`) may use cleartext HTTP.
+ * All non-loopback servers (including LAN/private IPs and DNS hostnames) MUST use HTTPS so
+ * bearer tokens and synced cookies never traverse a network unencrypted.
  */
-export function isLocalOrPrivateHost(hostname) {
+export function isLoopbackHost(hostname) {
   const host = String(hostname || "")
     .toLowerCase()
     .replace(/^\[|\]$/g, "");
@@ -154,13 +158,7 @@ export function isLocalOrPrivateHost(hostname) {
   if (!match) return false;
   const octets = match.slice(1).map((part) => Number(part));
   if (octets.some((n) => !Number.isInteger(n) || n < 0 || n > 255)) return false;
-  const [a, b] = octets;
-  if (a === 127) return true;
-  if (a === 10) return true;
-  if (a === 192 && b === 168) return true;
-  if (a === 172 && b >= 16 && b <= 31) return true;
-  if (a === 100 && b >= 64 && b <= 127) return true;
-  return false;
+  return octets[0] === 127;
 }
 
 export function decodeConnectionCode(raw) {
@@ -181,7 +179,7 @@ export function decodeConnectionCode(raw) {
     const api = new URL(parsed.apiUrl);
     if (api.username || api.password) return null;
     if (api.protocol === "http:") {
-      if (!isLocalOrPrivateHost(api.hostname)) return null;
+      if (!isLoopbackHost(api.hostname)) return null;
     } else if (api.protocol !== "https:") {
       return null;
     }

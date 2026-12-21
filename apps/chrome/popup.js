@@ -202,7 +202,7 @@ $("connect-btn").addEventListener("click", () => {
     return;
   }
   if (!decodeConnectionCode(code)) {
-    actionError = "Invalid connection code. Check that it uses HTTPS or a private network server.";
+    actionError = "Invalid connection code. Check that it uses HTTPS (or localhost).";
     renderErrorBanner();
     return;
   }

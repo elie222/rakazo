@@ -281,21 +281,24 @@ export async function clearRunningSpaceBrowsers(
 export async function hydrateSyncedBrowserSession(
   deps: {
     browserSyncEnabled?: boolean;
-    prisma: PrismaClient;
+    prisma?: PrismaClient;
     secrets?: Pick<SecretStore, "load">;
-    sandbox: Pick<SandboxProvider, "pageBrowser">;
+    sandbox?: Pick<SandboxProvider, "pageBrowser">;
   },
   computer: ComputerRef,
   context: AdapterContext,
   options: { botId?: string; force?: boolean } = {},
 ): Promise<{ hydrated: boolean; skipped?: boolean; revision?: number }> {
-  if (!deps.sandbox.pageBrowser) {
+  const pageBrowser = deps.sandbox?.pageBrowser;
+  const prisma = deps.prisma;
+  if (!pageBrowser || !prisma?.browserSyncConnection) {
     return { hydrated: false };
   }
+  const sandbox = { pageBrowser };
 
   // Fast indexed check: if this space has never configured browser sync, do zero work.
   const anyHistory = await runAsSystem("check browser sync history", () =>
-    deps.prisma.browserSyncConnection.findFirst({
+    prisma.browserSyncConnection.findFirst({
       where: { spaceId: context.spaceId },
       select: { id: true },
     }),
@@ -306,7 +309,7 @@ export async function hydrateSyncedBrowserSession(
 
   const active = deps.browserSyncEnabled
     ? await runAsSystem("check browser sync revision", () =>
-        deps.prisma.browserSyncConnection.findFirst({
+        prisma.browserSyncConnection.findFirst({
           where: { spaceId: context.spaceId, revokedAt: null, paused: false },
           select: { id: true, userId: true, revision: true, _count: { select: { sites: true } } },
         }),
@@ -314,7 +317,7 @@ export async function hydrateSyncedBrowserSession(
     : null;
 
   const eligibility = await inspectComputerEligibility(
-    deps.prisma,
+    prisma,
     computer,
     context.spaceId,
     active?.userId ?? null,
@@ -332,7 +335,7 @@ export async function hydrateSyncedBrowserSession(
     if (eligibility.exists) {
       const clearMarker = active ? `${active.id}:${active.revision}:empty` : "cleared";
       await ensureComputerCleared(
-        deps.sandbox,
+        sandbox,
         computer,
         context,
         cacheKey,
@@ -347,7 +350,7 @@ export async function hydrateSyncedBrowserSession(
   if (!eligibility.allowed) {
     if (eligibility.exists) {
       await ensureComputerCleared(
-        deps.sandbox,
+        sandbox,
         computer,
         context,
         cacheKey,
@@ -367,7 +370,7 @@ export async function hydrateSyncedBrowserSession(
   // Pin reload to the exact connection + owner whose eligibility was just verified so a concurrent
   // replacement by another owner can never hydrate into this owner's computer.
   const state = await loadBrowserSyncStateForSpace(
-    deps.prisma,
+    prisma,
     deps.secrets,
     context.spaceId,
     context.signal,
@@ -376,7 +379,7 @@ export async function hydrateSyncedBrowserSession(
   if (!state) {
     // Owner was demoted or connection replaced/paused/revoked between checks: clear fail-closed.
     await ensureComputerCleared(
-      deps.sandbox,
+      sandbox,
       computer,
       context,
       cacheKey,
@@ -394,7 +397,7 @@ export async function hydrateSyncedBrowserSession(
     let anyWarnings = false;
     if (batches.length === 0) {
       await ensureComputerCleared(
-        deps.sandbox,
+        sandbox,
         computer,
         context,
         cacheKey,
@@ -405,31 +408,28 @@ export async function hydrateSyncedBrowserSession(
       return { hydrated: false };
     }
     for (let i = 0; i < batches.length; i += 1) {
-      const isLast = i === batches.length - 1;
+      const isFirst = i === 0;
       const command: Extract<PageBrowserCommand, { command: "hydrate_session" }> = {
         command: "hydrate_session",
         connectionId: state.connectionId,
         revision: state.revision,
         force: options.force || batches.length > 1,
-        // Final batch commits the keepOrigins manifest and prunes removed origins.
-        ...(isLast ? { keepOrigins } : {}),
+        // Prune removed origins on the first batch so later batch failures never leave them usable.
+        ...(isFirst ? { keepOrigins } : {}),
         sites: batches[i]!,
       };
-      const result = await deps.sandbox.pageBrowser(computer, command, context);
-      if (!result?.ok) {
+      const result = await sandbox.pageBrowser(computer, command, context);
+      if (!result?.ok || result.cleanupFailed) {
         getLogger().warn("browser sync hydration declined by computer", {
           computerId: eligibility.computerId,
           error: result?.error,
         });
-        // Fail closed if pruning removed origins failed (or final batch with keepOrigins failed)
-        // so browser tools never proceed while revoked credentials remain in Chromium.
-        if (result?.cleanupFailed || isLast) {
-          throw new ClientError(
-            "SERVICE_UNAVAILABLE",
-            "Could not reconcile removed Chrome sessions on this computer before use.",
-          );
-        }
-        return { hydrated: false };
+        // Fail closed whenever reconciliation fails so revoked or logged-out sessions never remain
+        // usable in Chromium.
+        throw new ClientError(
+          "SERVICE_UNAVAILABLE",
+          "Could not reconcile Chrome sessions on this computer before use.",
+        );
       }
       if (result.warnings?.length) anyWarnings = true;
     }
@@ -444,6 +444,9 @@ export async function hydrateSyncedBrowserSession(
       computerId: eligibility.computerId,
       errorName: error instanceof Error ? error.name : typeof error,
     });
-    return { hydrated: false };
+    throw new ClientError(
+      "SERVICE_UNAVAILABLE",
+      "Could not reconcile Chrome sessions on this computer before use.",
+    );
   }
 }

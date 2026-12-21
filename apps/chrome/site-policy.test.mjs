@@ -5,7 +5,7 @@ import {
   cookieDomainCrossesExcluded,
   decodeConnectionCode,
   hostMatchesList,
-  isLocalOrPrivateHost,
+  isLoopbackHost,
   isSiteAllowed,
   mapChromeCookie,
   normalizeHost,
@@ -90,20 +90,21 @@ test("checks cookie domain applicability and rejects cookies crossing excluded h
   );
 });
 
-test("rejects cleartext public DNS hostnames including private-looking prefixes", () => {
-  assert.equal(isLocalOrPrivateHost("localhost"), true);
-  assert.equal(isLocalOrPrivateHost("127.0.0.1"), true);
-  assert.equal(isLocalOrPrivateHost("[::1]"), true);
-  assert.equal(isLocalOrPrivateHost("10.0.0.5"), true);
-  assert.equal(isLocalOrPrivateHost("192.168.1.50"), true);
-  assert.equal(isLocalOrPrivateHost("172.16.0.1"), true);
-  assert.equal(isLocalOrPrivateHost("100.64.0.1"), true);
+test("only literal loopback hosts may use cleartext HTTP", () => {
+  assert.equal(isLoopbackHost("localhost"), true);
+  assert.equal(isLoopbackHost("127.0.0.1"), true);
+  assert.equal(isLoopbackHost("127.0.1.5"), true);
+  assert.equal(isLoopbackHost("[::1]"), true);
 
-  assert.equal(isLocalOrPrivateHost("10.example.com"), false);
-  assert.equal(isLocalOrPrivateHost("192.168.attacker.com"), false);
-  assert.equal(isLocalOrPrivateHost("10.256.0.1"), false);
-  assert.equal(isLocalOrPrivateHost("rakazo.local"), false);
-  assert.equal(isLocalOrPrivateHost("rakazo.internal"), false);
+  assert.equal(isLoopbackHost("10.0.0.5"), false);
+  assert.equal(isLoopbackHost("192.168.1.50"), false);
+  assert.equal(isLoopbackHost("172.16.0.1"), false);
+  assert.equal(isLoopbackHost("100.64.0.1"), false);
+  assert.equal(isLoopbackHost("10.example.com"), false);
+  assert.equal(isLoopbackHost("192.168.attacker.com"), false);
+  assert.equal(isLoopbackHost("10.256.0.1"), false);
+  assert.equal(isLoopbackHost("rakazo.local"), false);
+  assert.equal(isLoopbackHost("rakazo.internal"), false);
 });
 
 test("decodes rks1 connection codes and rejects cleartext public HTTP or malformed inputs", () => {

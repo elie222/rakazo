@@ -249,7 +249,9 @@ export async function createBrowserSyncConnection(
     return { created: row, spaceName: space.name };
   });
 
-  const normalizedApiUrl = apiUrl.replace(/\/+$/, "");
+  let apiUrlEnd = apiUrl.length;
+  while (apiUrlEnd > 0 && apiUrl.charCodeAt(apiUrlEnd - 1) === 47) apiUrlEnd -= 1;
+  const normalizedApiUrl = apiUrl.slice(0, apiUrlEnd);
   return {
     connection: toConnectionView(created, actor.userId),
     connectionCode: encodeBrowserSyncConnectionCode({

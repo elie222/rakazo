@@ -13,6 +13,18 @@ function parseHostParts(host: string): { hostname: string; port: string } | null
   return { hostname: parsed.hostname.toLowerCase(), port: parsed.port };
 }
 
+function trimLeadingDots(value: string): string {
+  let start = 0;
+  while (start < value.length && value.charCodeAt(start) === 46) start += 1;
+  return start > 0 ? value.slice(start) : value;
+}
+
+function trimTrailingChar(value: string, charCode: number): string {
+  let end = value.length;
+  while (end > 0 && value.charCodeAt(end - 1) === charCode) end -= 1;
+  return end < value.length ? value.slice(0, end) : value;
+}
+
 /** Normalize a website host (optional non-default port for self-hosted/local apps) or return null. */
 export function normalizeBrowserSyncHost(raw: string): string | null {
   let value = raw.trim().toLowerCase();
@@ -22,7 +34,7 @@ export function normalizeBrowserSyncHost(raw: string): string | null {
     if (!parsed || parsed.username || parsed.password) return null;
     value = parsed.host.toLowerCase();
   }
-  value = value.replace(/^\.+/, "").replace(/\/+$/, "");
+  value = trimTrailingChar(trimLeadingDots(value), 47);
   if (
     !value ||
     value.includes("/") ||
@@ -328,13 +340,13 @@ export function encodeBrowserSyncConnectionCode(payload: {
   spaceName: string;
 }): string {
   const json = JSON.stringify({
-    apiUrl: payload.apiUrl.replace(/\/+$/, ""),
+    apiUrl: trimTrailingChar(payload.apiUrl, 47),
     token: payload.token,
     spaceName: payload.spaceName,
   });
   const bytes = new TextEncoder().encode(json);
   let binary = "";
   for (const byte of bytes) binary += String.fromCharCode(byte);
-  const encoded = btoa(binary).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
+  const encoded = trimTrailingChar(btoa(binary).replace(/\+/g, "-").replace(/\//g, "_"), 61);
   return `${CONNECTION_CODE_PREFIX}${encoded}`;
 }

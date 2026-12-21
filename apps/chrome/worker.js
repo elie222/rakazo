@@ -5,25 +5,43 @@ import {
   decodeConnectionCode,
   hostMatchesList,
   hostnameOf,
-  isLocalOrPrivateHost,
+  isLoopbackHost,
   isSiteAllowed,
   mapChromeCookie,
   normalizeHost,
   originFromUrl,
   siteKeyFromUrl,
 } from "./site-policy.mjs";
+import {
+  apiRequest,
+  COOKIE_DEBOUNCE_MS,
+  digestPayload,
+  enqueueQueueMutation,
+  FLUSH_ALARM_NAME,
+  HASHES_KEY,
+  loadConfig,
+  loadKnownOrigins,
+  loadPayloadHashes,
+  loadPendingQueue,
+  ORIGINS_KEY,
+  PENDING_KEY,
+  RETRY_COUNT_KEY,
+  reconcileServerNarrowing,
+  rememberOrigin,
+  resetPendingRetry,
+  STORAGE_KEY,
+  STORAGE_REFRESH_ALARM_NAME,
+  savePayloadHashes,
+  savePendingQueue,
+  schedulePendingRetry,
+  syncAlarmState,
+  utf8ByteLength,
+} from "./storage.mjs";
 
-const STORAGE_KEY = "rakazoBrowserSyncConfig";
-const ORIGINS_KEY = "rakazoBrowserSyncOrigins";
-const HASHES_KEY = "rakazoBrowserSyncHashes";
-const PENDING_KEY = "rakazoBrowserSyncPending";
-const FLUSH_ALARM_NAME = "rakazo-browser-sync-flush";
-const COOKIE_DEBOUNCE_MS = 1200;
 const MAX_UPLOAD_BATCH_SITES = 15;
 const MAX_UPLOAD_BATCH_BYTES = 1_500_000;
 /** Keep individual serialized site payloads below the server's 600 KiB limit. */
 const MAX_SINGLE_SITE_BYTES = 580 * 1024;
-const UTF8 = new TextEncoder();
 
 let syncing = false;
 let lastError = "";
@@ -31,66 +49,26 @@ let cachedStatus = null;
 let flushTimer = null;
 let uploadQueue = Promise.resolve();
 
-function utf8ByteLength(value) {
-  return UTF8.encode(JSON.stringify(value)).byteLength;
-}
-
 function enqueueUpload(fn) {
   const next = uploadQueue.then(fn, fn);
   uploadQueue = next.catch(() => undefined);
   return next;
 }
 
-async function loadConfig() {
-  const result = await chrome.storage.local.get(STORAGE_KEY);
-  return result[STORAGE_KEY] ?? null;
-}
-
 async function saveConfig(config) {
   if (!config) {
-    await chrome.storage.local.remove([STORAGE_KEY, ORIGINS_KEY, HASHES_KEY, PENDING_KEY]);
+    await chrome.storage.local.remove([
+      STORAGE_KEY,
+      ORIGINS_KEY,
+      HASHES_KEY,
+      PENDING_KEY,
+      RETRY_COUNT_KEY,
+    ]);
   } else {
     await chrome.storage.local.set({ [STORAGE_KEY]: config });
   }
+  await syncAlarmState(config);
   await updateBadge(config);
-}
-
-async function loadKnownOrigins() {
-  const result = await chrome.storage.local.get(ORIGINS_KEY);
-  return result[ORIGINS_KEY] ?? {};
-}
-
-async function rememberOrigin(siteKey, origin) {
-  if (!siteKey || !origin) return;
-  const origins = await loadKnownOrigins();
-  if (origins[siteKey] !== origin) {
-    origins[siteKey] = origin;
-    await chrome.storage.local.set({ [ORIGINS_KEY]: origins });
-  }
-}
-
-async function loadPayloadHashes() {
-  const result = await chrome.storage.local.get(HASHES_KEY);
-  return result[HASHES_KEY] ?? {};
-}
-
-async function savePayloadHashes(hashes) {
-  await chrome.storage.local.set({ [HASHES_KEY]: hashes });
-}
-
-async function loadPendingQueue() {
-  const result = await chrome.storage.local.get(PENDING_KEY);
-  return result[PENDING_KEY] ?? {};
-}
-
-async function savePendingQueue(queue) {
-  await chrome.storage.local.set({ [PENDING_KEY]: queue });
-}
-
-async function digestPayload(payload) {
-  const bytes = UTF8.encode(JSON.stringify(payload));
-  const buf = await crypto.subtle.digest("SHA-256", bytes);
-  return Array.from(new Uint8Array(buf), (b) => b.toString(16).padStart(2, "0")).join("");
 }
 
 async function updateBadge(config) {
@@ -110,59 +88,6 @@ async function updateBadge(config) {
   }
   await chrome.action.setBadgeText({ text: "ON" });
   await chrome.action.setBadgeBackgroundColor({ color: "#18181b" });
-}
-
-async function apiRequest(config, path, options = {}) {
-  const response = await fetch(`${config.apiUrl}${path}`, {
-    method: options.method ?? "GET",
-    redirect: "error",
-    headers: {
-      Authorization: `Bearer ${config.token}`,
-      ...(options.body !== undefined ? { "Content-Type": "application/json" } : {}),
-    },
-    ...(options.body !== undefined ? { body: JSON.stringify(options.body) } : {}),
-  });
-  let data = null;
-  try {
-    data = await response.json();
-  } catch {
-    data = null;
-  }
-  if (!response.ok) {
-    const err = new Error(data?.error || `Request failed (${response.status})`);
-    err.status = response.status;
-    throw err;
-  }
-  return data;
-}
-
-/**
- * Reconcile server state into local config while enforcing Chrome-side consent authority:
- * the server may pause, revoke, narrow allowedHosts, or add excludedHosts, but may NEVER
- * silently expand Chrome's upload scope (e.g. switching allowlist -> all or adding allowedHosts).
- */
-function reconcileServerNarrowing(localConfig, serverConn, spaceName) {
-  const localAllowed = Array.isArray(localConfig.allowedHosts) ? localConfig.allowedHosts : [];
-  const serverAllowedSet = new Set(
-    Array.isArray(serverConn.allowedHosts) ? serverConn.allowedHosts : [],
-  );
-  const narrowedAllowed = localAllowed.filter((host) => serverAllowedSet.has(host));
-  const mergedExcluded = [
-    ...new Set([
-      ...(Array.isArray(localConfig.excludedHosts) ? localConfig.excludedHosts : []),
-      ...(Array.isArray(serverConn.excludedHosts) ? serverConn.excludedHosts : []),
-    ]),
-  ].sort();
-  // Never accept a server-initiated upgrade from "allowlist" to "all".
-  const nextMode = localConfig.mode === "all" && serverConn.mode === "all" ? "all" : "allowlist";
-  return {
-    ...localConfig,
-    spaceName: spaceName || localConfig.spaceName || "",
-    mode: nextMode,
-    allowedHosts: narrowedAllowed,
-    excludedHosts: mergedExcluded,
-    paused: Boolean(serverConn.paused) || Boolean(localConfig.pendingDisconnect),
-  };
 }
 
 async function tryCompletePendingDisconnect(config) {
@@ -186,6 +111,7 @@ async function tryCompletePendingDisconnect(config) {
       error.status === 403
         ? "Browser sync is disabled on this server. Disconnect stays pending until the server confirms revocation."
         : "Could not reach Rakazo to finish disconnecting. Sync stays paused until revocation succeeds.";
+    await schedulePendingRetry();
     await updateBadge(config);
     return false;
   }
@@ -461,16 +387,21 @@ async function syncSingleSite(siteKey, explicitOrigin, explicitTabId, options = 
 
 /**
  * Persist pending site sync work to chrome.storage.local so MV3 service worker suspension never
- * drops cookie/tab updates, and wake with a one-shot debounce alarm (no periodic polling).
+ * drops cookie/tab updates, and wake with a one-shot debounce alarm + bounded retry backoff on outage.
  */
 async function enqueuePendingSiteSync(siteKey, origin, tabId, options = {}) {
-  const queue = await loadPendingQueue();
-  queue[siteKey] = {
-    origin: origin ?? queue[siteKey]?.origin ?? null,
-    tabId: tabId ?? queue[siteKey]?.tabId ?? null,
-    allowEmpty: Boolean(options.allowEmpty) || Boolean(queue[siteKey]?.allowEmpty),
-  };
-  await savePendingQueue(queue);
+  await enqueueQueueMutation(async () => {
+    const queue = await loadPendingQueue();
+    const prev = queue[siteKey];
+    queue[siteKey] = {
+      origin: origin ?? prev?.origin ?? null,
+      tabId: tabId ?? prev?.tabId ?? null,
+      allowEmpty: Boolean(options.allowEmpty) || Boolean(prev?.allowEmpty),
+      version: Number(prev?.version ?? 0) + 1,
+    };
+    await savePendingQueue(queue);
+    await resetPendingRetry();
+  });
 
   if (flushTimer) clearTimeout(flushTimer);
   flushTimer = setTimeout(() => {
@@ -486,9 +417,17 @@ async function flushPendingQueue() {
   if (!config?.token || config.paused || config.pendingDisconnect) {
     return;
   }
-  const queue = await loadPendingQueue();
+  const queue = await enqueueQueueMutation(() => loadPendingQueue());
   const entries = Object.entries(queue);
-  if (entries.length === 0) return;
+  if (entries.length === 0) {
+    await resetPendingRetry();
+    return;
+  }
+  const hashes = await loadPayloadHashes();
+  const previouslySyncedKeys = new Set([
+    ...Object.keys(hashes),
+    ...(cachedStatus?.sites ?? []).map((s) => s.siteKey),
+  ]);
   const payloads = [];
   const processedKeys = new Set();
   for (const [siteKey, info] of entries) {
@@ -500,31 +439,73 @@ async function flushPendingQueue() {
     if (!payload) continue;
     const hasStorage =
       (payload.localStorage?.length ?? 0) > 0 || (payload.indexedDB?.length ?? 0) > 0;
-    if (payload.cookies.length > 0 || hasStorage || info.allowEmpty) {
+    if (
+      payload.cookies.length > 0 ||
+      hasStorage ||
+      info.allowEmpty ||
+      previouslySyncedKeys.has(siteKey)
+    ) {
       payloads.push(payload);
     }
     processedKeys.add(siteKey);
   }
   if (payloads.length > 0) {
-    await pushSites(config, payloads);
-  }
-  // Remove only entries that were actually uploaded or disallowed, preserving any newly queued updates.
-  const latestQueue = await loadPendingQueue();
-  let changed = false;
-  for (const key of processedKeys) {
-    const orig = queue[key];
-    const curr = latestQueue[key];
-    if (
-      curr &&
-      curr.origin === orig?.origin &&
-      curr.tabId === orig?.tabId &&
-      curr.allowEmpty === orig?.allowEmpty
-    ) {
-      delete latestQueue[key];
-      changed = true;
+    try {
+      await pushSites(config, payloads);
+    } catch (error) {
+      if (error?.status !== 401 && error?.status !== 409) {
+        await schedulePendingRetry();
+      }
+      throw error;
     }
   }
-  if (changed) await savePendingQueue(latestQueue);
+  await resetPendingRetry();
+  // Remove only entries whose version matches what we captured, preserving newer concurrent updates.
+  await enqueueQueueMutation(async () => {
+    const latestQueue = await loadPendingQueue();
+    let changed = false;
+    for (const key of processedKeys) {
+      const orig = queue[key];
+      const curr = latestQueue[key];
+      if (curr && curr.version === orig?.version) {
+        delete latestQueue[key];
+        changed = true;
+      }
+    }
+    if (changed) await savePendingQueue(latestQueue);
+  });
+}
+
+async function syncOpenAllowedTabs() {
+  const config = await loadConfig();
+  if (!config?.token || config.paused || config.pendingDisconnect) return;
+  const hashes = await loadPayloadHashes();
+  const previouslySyncedKeys = new Set([
+    ...Object.keys(hashes),
+    ...(cachedStatus?.sites ?? []).map((s) => s.siteKey),
+  ]);
+  const targets = new Map();
+  const tabs = await chrome.tabs.query({});
+  for (const tab of tabs) {
+    const key = siteKeyFromUrl(tab.url);
+    const origin = originFromUrl(tab.url);
+    if (key && origin && isSiteAllowed(key, config) && !targets.has(key)) {
+      targets.set(key, { origin, tabId: tab.id });
+    }
+  }
+  const payloads = [];
+  for (const [siteKey, info] of targets.entries()) {
+    const payload = await buildSitePayload(siteKey, info.origin, info.tabId, config);
+    if (!payload) continue;
+    const hasStorage =
+      (payload.localStorage?.length ?? 0) > 0 || (payload.indexedDB?.length ?? 0) > 0;
+    if (payload.cookies.length > 0 || hasStorage || previouslySyncedKeys.has(siteKey)) {
+      payloads.push(payload);
+    }
+  }
+  if (payloads.length === 0) return;
+  // pushSites deduplicates by SHA-256 hash so unchanged storage triggers zero network traffic.
+  await pushSites(config, payloads);
 }
 
 async function syncAllAllowedSites({ force = false } = {}) {
@@ -579,6 +560,7 @@ async function syncAllAllowedSites({ force = false } = {}) {
 
 chrome.runtime.onInstalled.addListener(() => {
   void loadConfig().then(async (cfg) => {
+    await syncAlarmState(cfg);
     await updateBadge(cfg);
     if (cfg?.pendingDisconnect) {
       await tryCompletePendingDisconnect(cfg);
@@ -590,6 +572,7 @@ chrome.runtime.onInstalled.addListener(() => {
 
 chrome.runtime.onStartup.addListener(() => {
   void loadConfig().then(async (cfg) => {
+    await syncAlarmState(cfg);
     await updateBadge(cfg);
     if (cfg?.pendingDisconnect) {
       await tryCompletePendingDisconnect(cfg);
@@ -604,8 +587,19 @@ chrome.runtime.onStartup.addListener(() => {
 });
 
 chrome.alarms.onAlarm.addListener((alarm) => {
-  if (alarm.name !== FLUSH_ALARM_NAME) return;
-  void flushPendingQueue().catch(() => undefined);
+  if (alarm.name === FLUSH_ALARM_NAME) {
+    void loadConfig().then(async (cfg) => {
+      if (cfg?.pendingDisconnect) {
+        await tryCompletePendingDisconnect(cfg);
+      } else {
+        await flushPendingQueue().catch(() => undefined);
+      }
+    });
+    return;
+  }
+  if (alarm.name === STORAGE_REFRESH_ALARM_NAME) {
+    void syncOpenAllowedTabs().catch(() => undefined);
+  }
 });
 
 chrome.cookies.onChanged.addListener((changeInfo) => {
@@ -623,6 +617,7 @@ chrome.cookies.onChanged.addListener((changeInfo) => {
       return;
     }
     const knownOrigins = await loadKnownOrigins();
+    const hashes = await loadPayloadHashes();
     const tabs = await chrome.tabs.query({});
     const matchedKeys = new Set();
     for (const tab of tabs) {
@@ -640,8 +635,36 @@ chrome.cookies.onChanged.addListener((changeInfo) => {
         await enqueuePendingSiteSync(key, originFromUrl(tab.url), tab.id, { allowEmpty: true });
       }
     }
+    // Also update remembered, previously synced, and allowlisted sites whose tabs are closed
+    // so parent-domain cookie rotations/logouts still update child-only allowlist snapshots.
+    const fallbackScheme = changeInfo.cookie.secure ? "https" : "http";
+    const candidateKeys = new Set([
+      ...Object.keys(knownOrigins),
+      ...Object.keys(hashes),
+      ...(cachedStatus?.sites ?? []).map((s) => s.siteKey),
+      ...(config.mode === "allowlist"
+        ? (config.allowedHosts ?? []).map((h) => normalizeHost(h)).filter(Boolean)
+        : []),
+    ]);
+    for (const key of candidateKeys) {
+      if (!key || matchedKeys.has(key)) continue;
+      if (
+        cookieDomainAppliesToSite(
+          changeInfo.cookie.domain,
+          key,
+          Boolean(changeInfo.cookie.hostOnly),
+        ) &&
+        isSiteAllowed(key, config)
+      ) {
+        matchedKeys.add(key);
+        const origin =
+          knownOrigins[key] ||
+          cachedStatus?.sites?.find((s) => s.siteKey === key)?.origin ||
+          `${fallbackScheme}://${key}`;
+        await enqueuePendingSiteSync(key, origin, undefined, { allowEmpty: true });
+      }
+    }
     if (matchedKeys.size === 0 && isSiteAllowed(cookieHost, config)) {
-      const fallbackScheme = changeInfo.cookie.secure ? "https" : "http";
       const origin = knownOrigins[cookieHost] || `${fallbackScheme}://${cookieHost}`;
       await enqueuePendingSiteSync(cookieHost, origin, undefined, { allowEmpty: true });
     }
@@ -649,7 +672,7 @@ chrome.cookies.onChanged.addListener((changeInfo) => {
 });
 
 chrome.tabs.onUpdated.addListener((tabId, changeInfo, tab) => {
-  if (changeInfo.status !== "complete" || !tab.url) return;
+  if ((changeInfo.status !== "complete" && !changeInfo.url) || !tab.url) return;
   const siteKey = siteKeyFromUrl(tab.url);
   const origin = originFromUrl(tab.url);
   if (!siteKey || !origin) return;
@@ -673,6 +696,24 @@ chrome.tabs.onActivated.addListener(({ tabId }) => {
       }
     } catch {
       // Tab closed.
+    }
+  });
+});
+
+chrome.windows?.onFocusChanged?.addListener(() => {
+  void loadConfig().then(async (config) => {
+    if (!config?.token || config.paused || config.pendingDisconnect) return;
+    try {
+      const tabs = await chrome.tabs.query({ active: true });
+      for (const tab of tabs) {
+        const siteKey = siteKeyFromUrl(tab.url);
+        const origin = originFromUrl(tab.url);
+        if (siteKey && origin && isSiteAllowed(siteKey, config)) {
+          await enqueuePendingSiteSync(siteKey, origin, tab.id);
+        }
+      }
+    } catch {
+      // Window unavailable.
     }
   });
 });
@@ -724,10 +765,10 @@ async function handleMessage(message) {
         parsedUrl.username ||
         parsedUrl.password ||
         (parsedUrl.protocol !== "https:" &&
-          !(parsedUrl.protocol === "http:" && isLocalOrPrivateHost(parsedUrl.hostname))) ||
+          !(parsedUrl.protocol === "http:" && isLoopbackHost(parsedUrl.hostname))) ||
         !token.startsWith("rks_")
       ) {
-        throw new Error("Enter a valid HTTPS (or private network) server URL and token.");
+        throw new Error("Enter a valid HTTPS (or localhost) server URL and token.");
       }
       creds = { apiUrl: parsedUrl.origin, token, spaceName: "" };
     } else {
@@ -898,6 +939,7 @@ async function handleMessage(message) {
               ? "Browser sync is disabled on this server. Disconnect stays pending until the server confirms revocation."
               : "Could not reach Rakazo to revoke this connection. Sync is paused locally — retry Disconnect when back online.";
           await saveConfig(pendingConfig);
+          await schedulePendingRetry();
           return { ok: false, error: lastError };
         }
       }
