@@ -181,6 +181,7 @@ export class BoatCommands {
   ): Promise<BoatCommandResult | undefined> {
     const { FetchError, followCommand } = await boatSdk();
     const timeout = AbortSignal.timeout(Math.max(deadline - Date.now(), 0));
+    let stdoutTruncated = false;
     const output = { stdout: "", stderr: "" };
     try {
       for await (const frame of followCommand(
@@ -191,9 +192,11 @@ export class BoatCommands {
         { signal: signal ? AbortSignal.any([signal, timeout]) : timeout },
       )) {
         if (frame.type === "stdout" || frame.type === "stderr") {
-          output[frame.type] = utf8Tail(`${output[frame.type]}${frame.data ?? ""}`);
+          const text = `${output[frame.type]}${frame.data ?? ""}`;
+          output[frame.type] = utf8Tail(text);
+          if (frame.type === "stdout" && output.stdout.length < text.length) stdoutTruncated = true;
         } else if (frame.type === "exit") {
-          return { ...output, exitCode: frame.exitCode ?? 1, timedOut: false };
+          return { ...output, stdoutTruncated, exitCode: frame.exitCode ?? 1, timedOut: false };
         } else if (frame.type === "error") {
           return undefined;
         }
@@ -232,6 +235,7 @@ export class BoatCommands {
       if (!status.running) {
         return {
           stdout: status.stdout,
+          stdoutTruncated: status.stdoutTruncated,
           stderr: status.stderr,
           exitCode: status.exitCode ?? 1,
           timedOut: false,
@@ -309,6 +313,7 @@ function isFinishedCommand(response: Command200Response): response is CommandRes
 function commandResponse(response: CommandResponse): BoatCommandResult {
   return {
     stdout: response.stdout,
+    stdoutTruncated: response.stdoutTruncated,
     stderr: response.stderr,
     exitCode: response.exitCode ?? 1,
     timedOut: response.timedOut,

@@ -107,7 +107,7 @@ export class BoatFiles {
     );
     // The file browser can ask for a folder deleted since it last listed.
     if (result.exitCode === BOAT_LISTING_MISSING && !result.timedOut) return [];
-    if (result.exitCode !== 0 || result.timedOut) {
+    if (result.exitCode !== 0 || result.timedOut || result.stdoutTruncated) {
       throw new Error(`could not list Boat workspace (${commandStatus(result)})`);
     }
     return parseBoatFileEntries(Buffer.from(result.stdout, "base64"), relative);
@@ -165,8 +165,14 @@ export class BoatFiles {
       };
       let result = await run(archiveBoatWorkspaceCommand(archive, { limits }));
 
+      if (result.stdoutTruncated && plan?.candidates.size) throw new ExportCacheMiss();
       let reuseReport = plan?.candidates.size ? result.stdout : undefined;
-      if (result.exitCode === PARTS_READY && limits && !result.timedOut) {
+      if (
+        result.exitCode === PARTS_READY &&
+        limits &&
+        !result.timedOut &&
+        !result.stdoutTruncated
+      ) {
         let report = result.stdout;
         if (reuseReport !== undefined) {
           const newline = report.indexOf("\n");
@@ -195,7 +201,7 @@ export class BoatFiles {
             parseSelection(result.stdout),
           );
         }
-        if (result.exitCode !== 0 || result.timedOut) {
+        if (result.exitCode !== 0 || result.timedOut || result.stdoutTruncated) {
           if (plan?.candidates.size && result.exitCode === 86) throw new ExportCacheMiss();
           const space = /^RKZSPACE (\d{1,15}) (\d{1,15})$/m.exec(result.stderr);
           if (space) {
@@ -205,7 +211,7 @@ export class BoatFiles {
           const failure = new Error(`could not archive Boat workspace (${commandStatus(result)})`);
           const reason = result.timedOut
             ? "timed_out"
-            : result.exitCode === BOAT_LISTING_UNREADABLE
+            : result.exitCode === BOAT_LISTING_UNREADABLE || result.stdoutTruncated
               ? "unreadable"
               : diskFailure(result.stderr);
           throw reason ? new WorkspaceSaveFailedError(reason, { cause: failure }) : failure;

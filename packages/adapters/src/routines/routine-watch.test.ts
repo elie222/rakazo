@@ -1042,6 +1042,43 @@ describe("tickRoutineWatch on a computer", () => {
     return { deps, routine, updateMany, messages, execute, environment };
   }
 
+  it("does not trigger on a provider's partial output even with a successful exit", async () => {
+    const { deps, routine, execute } = setupComputer({ kind: "command", command: "report" });
+    vi.mocked(provisionComputer).mockResolvedValueOnce({
+      id: "computer-1",
+      kind: "fake",
+      botId: "bot-1",
+      providerRef: "guest",
+    });
+    execute.mockImplementationOnce(async function* () {
+      yield { type: "stdout", data: "partial" };
+      yield { type: "exit", code: 0, stdoutTruncated: true };
+    });
+    await expect(checkRoutineWatch(deps, routine)).rejects.toThrow(/incomplete/);
+    expect(execute).toHaveBeenCalledOnce();
+  });
+
+  it("refuses a partial reading when combined command output exceeds the byte budget", async () => {
+    const { deps, routine, execute } = setupComputer({ kind: "command", command: "report" });
+    vi.mocked(provisionComputer).mockResolvedValueOnce({
+      id: "computer-1",
+      kind: "fake",
+      botId: "bot-1",
+      providerRef: "guest",
+    });
+    let drained = false;
+    execute.mockImplementationOnce(async function* () {
+      const chunk = "é".repeat(512 * 1024);
+      for (let i = 0; i < 16; i++) yield { type: "stdout", data: chunk };
+      yield { type: "stderr", data: "x" };
+      yield { type: "stdout", data: "more" };
+      yield { type: "exit", code: 0 };
+      drained = true;
+    });
+    await expect(checkRoutineWatch(deps, routine)).rejects.toThrow(/16 MiB/);
+    expect(drained).toBe(true);
+  });
+
   it("protects the full check budget and shortens only a quiet watch's own wake", async () => {
     vi.useFakeTimers({ toFake: ["Date"] });
     vi.setSystemTime(NOW);
