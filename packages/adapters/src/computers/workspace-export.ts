@@ -33,7 +33,8 @@ async function retain(home: LocalAgentHomeStore, source: string, hints: Hint[]) 
   });
   if (!selected.length) return cached.get(home)?.remove();
   const disk = await workspaceStaging(source, undefined, stagingPeers(source));
-  if (disk.available < (home.saveLimits?.maxBytes ?? WORKSPACE_SAVE_LIMITS.maxBytes)) return;
+  if (disk.available < (home.saveLimits?.maxBytes ?? WORKSPACE_SAVE_LIMITS.maxBytes))
+    return cached.get(home)?.remove();
   const dir = await home.createStaging();
   try {
     const root = await realpath(dir.path);
