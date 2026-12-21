@@ -4231,8 +4231,11 @@ describe("Pi runtime empty replies", () => {
     expect((await run(request())).at(-1)).toEqual({ type: "done", text: example });
   });
 
-  it("preserves an indented list example and recovers a call after its closing fence", async () => {
-    const example = "1. Example\n\n    ~~~xml\n    <|DSML|calls>\n    ~~~\n";
+  it.each([
+    "1. Example\n\n    ~~~xml\n    <|DSML|calls>\n    ~~~\n",
+    "```text\n    ```\n<|DSML|calls>\n```\n",
+    "1. Example\n\n    ~~~xml\n       ~~~\n    <|DSML|calls>\n    ~~~\n",
+  ])("preserves indented fence content and recovers the following call in %j", async (example) => {
     providerState.stream
       .mockImplementationOnce(() => streamedText(primary, [...example, "<|DSML|calls>hidden"]))
       .mockImplementation(() => streamedText(primary, ["Done."]));

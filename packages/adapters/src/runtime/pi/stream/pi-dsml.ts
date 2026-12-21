@@ -1,4 +1,5 @@
 import type { AssistantMessageEvent } from "@earendil-works/pi-ai";
+import { markdownFencedLines } from "@rakazo/core/message-quote";
 import { assistantText } from "../pi-runtime-errors.js";
 
 export const DSML_ERROR = "Tool call validation failed: provider returned DSML in reply text";
@@ -7,27 +8,24 @@ const openings = ["<|DSML|calls>", "<|DSML|function_calls>", "<|DSML|tool_calls>
 
 class CallDetector {
   private prefix = "";
-  private line = "";
-  private fence = "";
-
-  private endLine() {
-    const marker = /^(`{3,}|~{3,})(.*)$/u.exec(this.line.trim());
-    if (marker) {
-      const [, run = "", rest] = marker;
-      if (!this.fence) this.fence = run;
-      else if (run.startsWith(this.fence) && !rest) this.fence = "";
-    }
-    this.line = "";
-    this.prefix = "";
-  }
+  private source = "";
+  private line = 1;
 
   read(delta: string) {
+    this.source += delta;
+    let fenced: Set<number> | undefined;
     for (const [index, fragment] of delta.split("\n").entries()) {
-      if (index > 0) this.endLine();
-      this.line += fragment;
-      if (this.fence || (!this.prefix && !fragment.includes("<"))) continue;
+      if (index > 0) {
+        this.line++;
+        this.prefix = "";
+      }
+      if (!this.prefix && !fragment.includes("<")) continue;
       const text = this.prefix + fragment.replace(/[ \t]/g, "").replaceAll("｜", "|");
-      if (openings.some((tag) => text.includes(tag))) return "call";
+      if (openings.some((tag) => text.includes(tag))) {
+        // Only parse Markdown when a complete protocol tag might be an example.
+        fenced ??= markdownFencedLines(this.source);
+        if (!fenced.has(this.line)) return "call";
+      }
       const tail = text.slice(text.lastIndexOf("<"));
       this.prefix = openings.some((tag) => tag.startsWith(tail)) ? tail : "";
     }
