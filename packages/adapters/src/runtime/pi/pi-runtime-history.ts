@@ -383,14 +383,27 @@ function replayOrder(history: HistoryEntry[]) {
     // Shared spaces label even the sender's own prompt. Its stored ID identifies
     // the input. A speaker label only disqualifies a reply from another bot.
     if (message.role !== "user") continue;
-    // Only cross saved replies and the updates belonging to each one.
+    // Only cross saved replies and their own updates or explicitly linked prompts.
     let boundary = after;
-    while (boundary > source && records.get(prior[boundary]!)) {
+    while (boundary > source) {
+      const crossed = records.get(prior[boundary]!);
+      if (!crossed) break;
       const owner = prior[boundary]!.turn;
       boundary--;
       if (owner?.kind === "reply") {
         while (boundary > source && isTurnInterim(prior[boundary]!, owner.runId)) boundary--;
       }
+      // Another request can arrive later but run first. Its transcript must
+      // place that exact prompt immediately after the preceding saved reply.
+      if (
+        boundary > source + 1 &&
+        crossed.prompt?.afterReply &&
+        crossed.represents[0] === crossed.prompt.id &&
+        prior[boundary]!.role === "user" &&
+        prior[boundary]!.id === crossed.prompt.id &&
+        prior[boundary - 1]!.id === crossed.prompt.afterReply
+      )
+        boundary--;
     }
     if (boundary !== source) continue;
     prior.splice(source, 1);

@@ -293,6 +293,20 @@ describe("Pi turn transcript", () => {
     },
   );
 
+  it("replays a queued request that ran after a later arrival", async () => {
+    const turns = [
+      { ask: "Save a.", steps: [[{ id: "toolu_a", file: "a" }], "Saved a."] },
+      { ask: "What changed?", steps: ["One note."] },
+      { ask: "Check my notes.", steps: ["Checked."] },
+      { ask: "Continue.", steps: ["Done."] },
+    ];
+    const sequential = await conversation(turns);
+    const queued = await conversation(
+      turns.map((turn, i) => (i === 2 ? { ...turn, queuedBefore: 0 } : turn)),
+    );
+    expect(queued.bodies.at(-1)).toEqual(sequential.bodies.at(-1));
+  });
+
   it("does not move queued input across unrelated messages", async () => {
     const { history } = await conversation([
       { ask: "Save a.", steps: [[{ id: "toolu_a", file: "a" }], "Saved a."] },
