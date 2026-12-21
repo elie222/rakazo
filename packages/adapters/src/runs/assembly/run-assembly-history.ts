@@ -62,7 +62,19 @@ function historyTurn(message: RunRecords["messages"][number], transcript?: strin
   const { blocks, intact } = readMessageBlocks(message);
   if (!intact || blocks.length !== 1) return;
   const block = blocks[0]!;
-  if (block.kind === "bot_message_sent") return { runId, kind: "outbound" } as const;
+  // Tools publish these alongside their result. Keep the visible description
+  // with the final reply without splitting the tool call from its result.
+  switch (block.kind) {
+    case "bot_message_sent":
+    case "page":
+    case "file":
+    case "image":
+    case "chart":
+    case "products":
+    case "app":
+      return { runId, kind: "outbound" } as const;
+  }
+  if (block.kind === "mcp_approval") return { runId, kind: "approval" } as const;
   if (block.kind === "text" && isUserProgressClientNonce(clientNonce))
     return { runId, kind: "progress" } as const;
   if (block.kind === "ask" && block.status === "answered" && isApprovalAskBlock(block))

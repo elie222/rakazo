@@ -6,6 +6,7 @@ import type {
   JobQueueOrder,
   JobTransaction,
   JobWorkerHost,
+  OnJobScheduled,
   QueuedAhead,
   RealtimeFanout,
 } from "@rakazo/adapter-kit";
@@ -29,9 +30,13 @@ const INTERACTIVE_QUEUE_WARNING_MS = 30_000;
  * How long a stopping process lets the runs it is executing end their turn before it hands them
  * back. A turn cut mid-way repeats its model call and tool call on the next process, and most
  * turns end within a few minutes. Far inside the worker's stop_grace_period in Compose, and the
- * longest a deploy waits for a replaced worker's runs.
+ * time a deploy waits for a replaced worker before starting the next replica.
  */
 export const RUN_DRAIN_MS = 5 * 60_000;
+
+// A final export, upload and verification can take much longer than the model turn.
+// This deadline also starts at shutdown, inside the job and container stop budgets.
+export const CHECKPOINT_DRAIN_MS = 30 * 60_000;
 
 /**
  * The signal a draining process's runs stop on. It aborts `limitMs` after `stopping` does, so a
@@ -184,8 +189,8 @@ export class RunJobPublisher implements JobPublisher, JobQueueOrder {
     private readonly starter: RunStarter,
   ) {}
 
-  async enqueue(job: BackgroundJob): Promise<void> {
-    if (job.name !== "run.continue") return this.background.enqueue(job);
+  async enqueue(job: BackgroundJob, onScheduled?: OnJobScheduled): Promise<void> {
+    if (job.name !== "run.continue") return this.background.enqueue(job, onScheduled);
     // Only stamp wakeAt on queued runs; unanswered waiting_input / waiting_takeover rows must
     // transition to queued (or carry their own retry wakeAt) before resuming.
     await this.prisma.run.updateMany({

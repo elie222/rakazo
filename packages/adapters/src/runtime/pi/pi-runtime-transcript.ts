@@ -45,12 +45,23 @@ function isRecall(message: Tagged): boolean {
 
 /** What the provider sees of a message: no Rakazo tags, and no tool details it is never sent. */
 function sentForm(message: Message): Message {
-  const { rakazoHistory, rakazoMessageId, rakazoCreatedAt, ...rest } = message as Tagged & {
+  const {
+    rakazoHistory,
+    rakazoMessageId,
+    rakazoCreatedAt,
+    rakazoRemovedThinking,
+    rakazoShortened,
+    ...rest
+  } = message as Tagged & {
     rakazoCreatedAt?: string;
+    rakazoRemovedThinking?: boolean;
+    rakazoShortened?: boolean;
   };
   void rakazoHistory;
   void rakazoMessageId;
   void rakazoCreatedAt;
+  void rakazoRemovedThinking;
+  void rakazoShortened;
   const kept = withoutSavedToolEvidence(rest as Message);
   if (kept.role !== "toolResult") return kept;
   const { details, ...result } = kept as Message & { details?: unknown };

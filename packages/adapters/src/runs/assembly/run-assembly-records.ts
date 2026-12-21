@@ -143,6 +143,7 @@ export async function loadSavedTurn(services: RunExecutorServices, hold: RunHold
   }
   return {
     turnCheckpoint,
+    pendingWorkspaceSave: saved?.pendingWorkspaceSave,
     introEffects: saved?.introEffects ?? [],
     checkpointLoadError,
     storedTurnCheckpoint,

@@ -173,8 +173,8 @@ async function runTurn({
         }),
       },
       run: {
-        findUnique: vi.fn(async () => run),
-        findUniqueOrThrow: vi.fn(async () => run),
+        findUnique: vi.fn(async () => ({ ...run })),
+        findUniqueOrThrow: vi.fn(async () => ({ ...run })),
         findFirst: vi.fn(async () => ({
           bot: { notifyOnFinish: false },
           thread: { groupId: null },

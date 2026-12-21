@@ -239,7 +239,7 @@ export interface AgentRunRequest {
      * wrote it replays the turn from it, so the request starts as the earlier one did.
      */
     transcript?: string;
-    /** Groups a stored reply with its own progress, settled approvals and outbound bot messages. */
+    /** Groups a stored reply with its own progress, approvals and published tool outputs. */
     turn?: { runId: string; kind: "reply" | "progress" | "approval" | "outbound" };
   }>;
   currentTurnImages?: AgentInputImage[];

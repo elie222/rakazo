@@ -46,6 +46,35 @@ export class BoatCommands {
     await this.rawCommand(id, `rm -f -- ${shellQuote(file)}`, 10).catch(() => undefined);
   }
 
+  async runDevCommand(
+    target: BoatTarget,
+    argv: string,
+    cwd: string | undefined,
+    timeoutMs: number,
+    signal: AbortSignal,
+  ) {
+    const ttl = target.devTtlSeconds;
+    await this.lifecycle.wake(target, signal);
+    signal.throwIfAborted();
+    const until = Date.now() + timeoutMs;
+    // Keep the short idle window even for a command that may finish early.
+    const interval = ttl && (ttl * 1000) / 2;
+    const timer =
+      ttl && interval && timeoutMs > interval
+        ? setInterval(() => {
+            if (!signal.aborted && Date.now() < until)
+              void bestEffort(
+                "renew active dev sandbox",
+                this.lifecycle.renewDevCommand(target.id, ttl),
+              );
+          }, interval)
+        : undefined;
+    timer?.unref();
+    return this.runCommand(target, argv, cwd, timeoutMs, signal).finally(() =>
+      clearInterval(timer),
+    );
+  }
+
   async runCommand(
     sandbox: BoatTarget,
     command: string,

@@ -56,7 +56,13 @@ import {
 import type { BoatCommands } from "./boat-commands.js";
 import { BoatApiError } from "./boat-errors.js";
 import { filterExport } from "./boat-export.js";
-import { PARTS_READY, parseParts, prepareParts } from "./boat-export-parts.js";
+import {
+  PARTS_READY,
+  parseParts,
+  parseSelection,
+  prepareParts,
+  reportLimit,
+} from "./boat-export-parts.js";
 import type { BoatLifecycle, BoatTarget } from "./boat-lifecycle.js";
 import { waitWithSignal } from "./boat-lifecycle.js";
 
@@ -159,12 +165,21 @@ export class BoatFiles {
       };
       let result = await run(archiveBoatWorkspaceCommand(archive, { limits }));
 
-      if (result.exitCode === PARTS_READY && limits && !plan?.candidates.size && !result.timedOut)
+      let reuseReport = plan?.candidates.size ? result.stdout : undefined;
+      if (result.exitCode === PARTS_READY && limits && !result.timedOut) {
+        let report = result.stdout;
+        if (reuseReport !== undefined) {
+          const newline = report.indexOf("\n");
+          if (newline < 0) throw new ExportCacheMiss();
+          reuseReport = report.slice(0, newline);
+          report = report.slice(newline + 1);
+        }
         ({
           parts,
           available: guestAvailableBytes,
           bytes: selectedBytes,
-        } = parseParts(result.stdout, limits));
+        } = parseParts(report, limits));
+      }
       // Files can grow after listing. Charge actual decompressed bytes across all parts.
       const budget = limits && workspaceArchiveBudget(limits);
       for (let index = 0; index < (parts?.length ?? 1); index++) {
@@ -175,14 +190,9 @@ export class BoatFiles {
           (result.exitCode === BOAT_ARCHIVE_TOO_MANY_FILES ||
             result.exitCode === BOAT_ARCHIVE_TOO_MANY_BYTES)
         ) {
-          const counts = /^(\d+) (\d+)$/.exec(result.stdout.trim());
-          const files = Number(counts?.[1]);
-          const bytes = Number(counts?.[2]);
           throw new WorkspaceTooLargeError(
             result.exitCode === BOAT_ARCHIVE_TOO_MANY_FILES ? "files" : "bytes",
-            Number.isSafeInteger(files) && Number.isSafeInteger(bytes)
-              ? { files, bytes }
-              : undefined,
+            parseSelection(result.stdout),
           );
         }
         if (result.exitCode !== 0 || result.timedOut) {
@@ -201,7 +211,8 @@ export class BoatFiles {
           throw reason ? new WorkspaceSaveFailedError(reason, { cause: failure }) : failure;
         }
 
-        if (plan?.candidates.size) yield* plan.recover(result.stdout, context.signal);
+        if (index === 0 && plan && reuseReport !== undefined)
+          yield* plan.recover(reuseReport, context.signal);
         const transferMs = Math.floor(
           BOAT_ARCHIVE_TRANSFER_TIMEOUT_MS - (performance.now() - started - archiveMs),
         );
@@ -842,7 +853,7 @@ export function archiveBoatWorkspaceCommand(
   const { limits, workspace = BOAT_WORKSPACE } = options;
   const plan = limits && WorkspaceExport.plans.get(limits);
   const cleanup =
-    'rm -f -- "$archive.list" "$archive.list.delta" "$archive.sizes" "$archive.errors"';
+    'rm -f -- "$archive.list" "$archive.list.delta" "$archive.sizes" "$archive.sizes.delta" "$archive.errors"';
   return [
     `archive=${shellQuote(archive)}`,
     // Archives an interrupted export left behind.
@@ -863,13 +874,13 @@ export function archiveBoatWorkspaceCommand(
       ? [
           `counts=$(awk '{ total += $1 } END { printf "%d %.0f", NR, total }' "$archive.sizes") || { ${cleanup}; exit 2; }`,
           'read -r files bytes <<< "$counts"',
-          `if [ "$files" -gt ${Math.floor(limits.maxFiles)} ]; then echo "$counts"; ${cleanup}; exit ${BOAT_ARCHIVE_TOO_MANY_FILES}; fi`,
-          `if [ "$bytes" -gt ${Math.floor(limits.maxBytes)} ]; then echo "$counts"; ${cleanup}; exit ${BOAT_ARCHIVE_TOO_MANY_BYTES}; fi`,
+          `if [ "$files" -gt ${Math.floor(limits.maxFiles)} ]; then refusal=${BOAT_ARCHIVE_TOO_MANY_FILES}; elif [ "$bytes" -gt ${Math.floor(limits.maxBytes)} ]; then refusal=${BOAT_ARCHIVE_TOO_MANY_BYTES}; else refusal=0; fi`,
+          `if [ "$refusal" -ne 0 ]; then ${reportLimit}; ${cleanup}; exit "$refusal"; fi`,
         ]
       : []),
     ...(plan?.candidates.size ? [`${filterExport(plan)} || { ${cleanup}; exit 86; }`] : []),
     'available=$(df -B1 --output=avail /tmp 2>/dev/null | tail -1 | tr -d " ")',
-    ...(limits && !plan?.candidates.size
+    ...(limits
       ? [
           'if [ "$files" -gt 1 ] && [ "$available" -gt 0 ] && [ "$bytes" -gt "$available" ]; then',
           `  ${prepareParts}`,

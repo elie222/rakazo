@@ -193,6 +193,7 @@ export function toComputerStatus(
                 ? maximum
                 : undefined,
             selected,
+            groups: limit.selected?.groups,
             lastSavedAt: computer?.homeRevisionAt?.toISOString(),
           },
         }

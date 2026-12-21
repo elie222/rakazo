@@ -66,6 +66,13 @@ export type ComputerHomeVersion = z.infer<typeof ComputerHomeVersionSchema>;
 export const AWAKE_HOURS = [0, 1, 4, 8, 24] as const;
 export type AwakeHours = (typeof AWAKE_HOURS)[number];
 
+export const BackupGroupSchema = z.object({
+  kind: z.enum(["archives", "git", "browser", "other"]),
+  files: z.number().int().positive(),
+  bytes: z.number().int().nonnegative(),
+});
+export type BackupGroup = z.infer<typeof BackupGroupSchema>;
+
 export const ComputerBackupSchema = z.object({
   verifiedAt: IsoDate,
   files: z.number().int().nonnegative(),
@@ -103,6 +110,7 @@ export const ComputerStatusSchema = z.object({
       unit: z.enum(["bytes", "files"]),
       maximum: z.number().int().nonnegative().optional(),
       selected: z.number().int().nonnegative().optional(),
+      groups: z.array(BackupGroupSchema).max(4).optional(),
       lastSavedAt: IsoDate.optional(),
     })
     .optional(),

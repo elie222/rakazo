@@ -193,6 +193,7 @@ describe("a turn whose process starts stopping", () => {
           content: "Approved",
           turn: { runId: input.runId, kind: "approval" },
         },
+        { id: "routine-notice", role: "system", content: "" },
       ],
       claimSteering: async (seen) =>
         seen.length

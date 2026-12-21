@@ -24,7 +24,13 @@ import { LocalAgentHomeStore } from "../../../storage/home.js";
 import { packHome } from "../../../storage/home-archive.js";
 import { readWorkspaceArchive } from "../../../storage/workspace-archive.js";
 import { filterExport } from "./boat-export.js";
-import { PARTS_READY, parseParts } from "./boat-export-parts.js";
+import {
+  PARTS_READY,
+  parseParts,
+  parseSelection,
+  prepareParts,
+  reportLimit,
+} from "./boat-export-parts.js";
 import { archivePartCommand } from "./boat-files.js";
 import { inventoryCommand, restoreCommand, uploadRestore } from "./boat-restore.js";
 import { archiveBoatWorkspaceCommand } from "./boat-sandbox.js";
@@ -92,6 +98,32 @@ it("rejects truncated or over-budget multi-part inventories before downloading",
     `RKZPARTS 5 ${part} ${part} ${part} END`,
   ])
     expect(() => parseParts(report, limits)).toThrow();
+});
+
+it("groups oversized exports without returning filenames or trusting mismatched totals", async () => {
+  const { archive } = await workspace();
+  await writeFile(
+    archive + ".list",
+    "./private\nname.tar\0./src/.git/pack.zip\0./.browser-profiles/a/x\0./readme\0",
+  );
+  await writeFile(archive + ".sizes", "10\n20\n5\n1\n");
+  const result = spawnSync("bash", ["-c", reportLimit], {
+    encoding: "utf8",
+    env: { ...process.env, archive, counts: "4 36" },
+  });
+  expect(result.status).toBe(0);
+  expect(result.stdout).not.toContain("private");
+  expect(parseSelection(result.stdout)).toEqual({
+    files: 4,
+    bytes: 36,
+    groups: [
+      { kind: "archives", files: 1, bytes: 10 },
+      { kind: "git", files: 1, bytes: 20 },
+      { kind: "browser", files: 1, bytes: 5 },
+      { kind: "other", files: 1, bytes: 1 },
+    ],
+  });
+  expect(parseSelection(result.stdout.replace("4 36", "4 37"))).toEqual({ files: 4, bytes: 37 });
 });
 
 describe.skipIf(!gnuTools)("Boat workspace archive script", () => {
@@ -397,7 +429,8 @@ it.skipIf(process.platform === "win32")(
     first.remember();
     const second = plan();
     await second.prepare(signal);
-    const filter = async (entry: string) => {
+    const filter = async (entry: string, sizes = entry ? bytes.length + "\n" : "") => {
+      await writeFile(archive + ".sizes", sizes);
       await writeFile(`${archive}.list`, entry);
       const report = execFileSync(
         "bash",
@@ -410,6 +443,15 @@ it.skipIf(process.platform === "win32")(
     const hit = await filter(entry);
     expect(hit.list).toBe("");
     expect((await filter("")).report.trim()).toBe("RKZ1 END");
+    const mixed = await filter(`./one\0${entry}./two\0`, `3\n${bytes.length}\n5\n`);
+    expect(mixed.report).toBe(hit.report);
+    const split = spawnSync("bash", ["-c", prepareParts], {
+      env: { ...process.env, available: "6", archive },
+      encoding: "utf8",
+    });
+    expect(split.status).toBe(PARTS_READY);
+    const { parts } = parseParts(split.stdout, { maxFiles: 2, maxBytes: 8 });
+    expect(parts.map((part) => part.maxBytes)).toEqual([3, 5]);
     await chmod(file, 0o700);
     expect((await filter(entry)).list).toBe(entry);
     await chmod(file, 0o600);

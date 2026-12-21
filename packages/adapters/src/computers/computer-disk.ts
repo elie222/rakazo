@@ -1,4 +1,6 @@
+import { createHash } from "node:crypto";
 import type { AdapterContext, ComputerRef, SandboxProvider } from "@rakazo/adapter-kit";
+import { BackupGroupSchema } from "@rakazo/contracts";
 import { deadlineSignal } from "@rakazo/core";
 import type { PrismaClient } from "@rakazo/db";
 import { readJsonColumn } from "@rakazo/db";
@@ -136,11 +138,16 @@ export function diskNoteInstruction(disk: StoredDisk): string | undefined {
 const saveLimitSchema = z.object({
   limit: z.enum(["files", "bytes"]),
   selected: z
-    .object({ bytes: z.number().int().nonnegative(), files: z.number().int().nonnegative() })
+    .object({
+      bytes: z.number().int().nonnegative(),
+      files: z.number().int().nonnegative(),
+      groups: z.array(BackupGroupSchema).max(4).optional(),
+    })
     .optional(),
   maxBytes: z.number(),
   maxFiles: z.number(),
   generation: z.number(),
+  disk: z.string().optional(),
   revision: z.string(),
   savedAt: z.number().nullable(),
   diskUsedBytes: z.number().nullable(),
@@ -148,10 +155,19 @@ const saveLimitSchema = z.object({
   retryAt: z.number(),
 });
 
+export function saveLimitDisk(kind: string, providerRef: string) {
+  return createHash("sha256")
+    .update(JSON.stringify([kind, providerRef]))
+    .digest("hex");
+}
+
 /** An older refusal no longer describes a replacement or a later save of identical content. */
 export function currentSaveLimit(computer: {
   id?: string;
   homeSaveLimit?: unknown;
+  kind?: string;
+  providerRef?: string | null;
+  state?: string;
   homeRevision: string;
   homeRevisionAt?: Date | null;
   screenGeneration?: number;
@@ -165,7 +181,13 @@ export function currentSaveLimit(computer: {
   );
   if (
     last &&
-    last.generation === computer.screenGeneration &&
+    // A normal sleep revokes screen links once without replacing the disk.
+    (last.generation === computer.screenGeneration ||
+      (computer.state === "suspended" &&
+        last.generation + 1 === computer.screenGeneration &&
+        computer.kind &&
+        computer.providerRef &&
+        last.disk === saveLimitDisk(computer.kind, computer.providerRef))) &&
     last.revision === computer.homeRevision &&
     last.savedAt === (computer.homeRevisionAt?.getTime() ?? null)
   )

@@ -29,13 +29,15 @@ import { bestEffort, getLogger } from "@rakazo/logging";
 import { createStagingDirectory, LocalAgentHomeStore } from "../storage/home.js";
 import { DEFAULT_HOME_ARCHIVE_LIMITS, packHome } from "../storage/home-archive.js";
 import { HomeSaveConflictError, ObjectAgentHomeStore } from "../storage/home-object-store.js";
+import type { ExportClaim } from "../storage/home-records.js";
 import { RemoteDiskAgentHomeStore } from "../storage/home-remote-disk.js";
 import {
   shouldSkipPortableWorkspaceFile,
   WORKSPACE_SAVE_LIMITS,
 } from "../storage/workspace-save-policy.js";
 import { stagingPeers, workspaceStaging, writeStagedChunk } from "../storage/workspace-staging.js";
-import { currentSaveLimit } from "./computer-disk.js";
+import { currentSaveLimit, measureComputerDisk, saveLimitDisk } from "./computer-disk.js";
+import { suspensionWindow } from "./computer-execution-lease.js";
 import {
   isSandboxDamagedError,
   isSandboxGoneError,
@@ -459,6 +461,11 @@ export async function deletedTeamBotFolders(
   return folders;
 }
 
+type SaveOptions = {
+  opportunistic?: boolean;
+  claim?: ExportClaim;
+};
+
 const SAVE_LIMIT_RETRY_MS = 30 * 60_000;
 export async function checkpointComputerWorkspace(
   home: AgentHomeStore,
@@ -472,18 +479,15 @@ export async function checkpointComputerWorkspace(
     computer: { id: string; scope: string; spaceId: string };
     /** Called once the export has finished, just before the files are stored. */
     onExported?: () => void;
-    opportunistic?: boolean;
-  },
+  } & SaveOptions,
   /** Defaults to the home store's configured limits. */
   saveLimits: WorkspaceExportLimits = home.saveLimits ?? WORKSPACE_SAVE_LIMITS,
 ): Promise<string | undefined> {
-  // A machine whose restore never finished holds only part of the home: save nothing from it,
-  // nor while a start that may still replace or restore it is under way. Every later start moves
-  // the row into booting, which changes its screen generation, so one that began or even
-  // finished during the export shows in the second read.
+  // Never save a partial restore. A boot during export changes the screen generation,
+  // even if it finishes before the second read.
   const lifecycle = () =>
     record?.prisma.computer.findFirst({
-      where: { id: record.computer.id },
+      where: { id: record.computer.id, ...record.claim },
       select: {
         state: true,
         restorePending: true,
@@ -492,11 +496,20 @@ export async function checkpointComputerWorkspace(
         homeRevisionAt: true,
         homeSaveLimit: true,
         diskUsedBytes: true,
+        providerRef: true,
         updatedAt: true,
       },
     });
   const before = await lifecycle();
-  if (before?.restorePending || before?.state === "booting") return undefined;
+  if (record?.claim && !before) return undefined;
+  if (before?.restorePending || before?.state === "booting") {
+    getLogger().info("computer.checkpoint_skipped", {
+      "computer.id": record?.computer.id,
+      provider: computer.kind,
+      reason: before.restorePending ? "restore_pending" : "booting",
+    });
+    return undefined;
+  }
   if (
     home instanceof LocalAgentHomeStore &&
     (await homeIsMounted(home, sandbox, computer, context))
@@ -505,6 +518,7 @@ export async function checkpointComputerWorkspace(
   }
   // Only background run checkpoints can wait. Sleep, replacement and explicit saves
   // always recheck the live workspace, even if the last export was over the limit.
+  let diskUsedBytes = before?.diskUsedBytes == null ? null : Number(before.diskUsedBytes);
   if (record?.opportunistic && before?.homeSaveLimit) {
     const last = currentSaveLimit({ ...before, id: record.computer.id });
     const now = Date.now();
@@ -512,20 +526,33 @@ export async function checkpointComputerWorkspace(
       last &&
       last.maxBytes === saveLimits.maxBytes &&
       last.maxFiles === saveLimits.maxFiles &&
-      (last.diskUsedBytes === null ||
-        before.diskUsedBytes === null ||
-        Number(before.diskUsedBytes) >= last.diskUsedBytes) &&
       last.attemptedAt <= now &&
       last.retryAt > now &&
       last.retryAt <= last.attemptedAt + SAVE_LIMIT_RETRY_MS
     ) {
-      getLogger().info("computer.checkpoint_backoff", {
-        "computer.id": record.computer.id,
-        provider: computer.kind,
-        limit: last.limit,
-        retryAt: last.retryAt,
-      });
-      return undefined;
+      // The run-start reading predates any cleanup done by this run. Only
+      // probe an already active guest when we'd otherwise skip its backup.
+      const shrank = () =>
+        last.diskUsedBytes !== null && diskUsedBytes !== null && diskUsedBytes < last.diskUsedBytes;
+      if (
+        last.diskUsedBytes !== null &&
+        !shrank() &&
+        before.providerRef === computer.providerRef &&
+        (before.state === "running" || before.state === "suspending")
+      ) {
+        const disk = await measureComputerDisk(sandbox, computer, context);
+        context.signal.throwIfAborted();
+        if (disk) diskUsedBytes = Number(disk.diskUsedBytes);
+      }
+      if (!shrank()) {
+        getLogger().info("computer.checkpoint_backoff", {
+          "computer.id": record.computer.id,
+          provider: computer.kind,
+          limit: last.limit,
+          retryAt: last.retryAt,
+        });
+        return undefined;
+      }
     }
   }
   let stagingDirectory: Awaited<ReturnType<typeof createStagingDirectory>> | undefined;
@@ -605,9 +632,10 @@ export async function checkpointComputerWorkspace(
     }
     stage = "commit";
     commitStarted = performance.now();
+    const counts = excluded?.size ? undefined : copied;
     const revision =
-      home instanceof ObjectAgentHomeStore && !excluded?.size
-        ? await home.commit(homeKey, staging.path, context, copied)
+      home instanceof ObjectAgentHomeStore
+        ? await home.commit(homeKey, staging.path, context, counts, record?.claim)
         : await home.commit(homeKey, staging.path, context);
     if (
       home instanceof RemoteDiskAgentHomeStore &&
@@ -657,7 +685,10 @@ export async function checkpointComputerWorkspace(
               revision: before.homeRevision,
               savedAt: before.homeRevisionAt?.getTime() ?? null,
               generation: before.screenGeneration,
-              diskUsedBytes: before.diskUsedBytes == null ? null : Number(before.diskUsedBytes),
+              ...(computer.providerRef && computer.providerRef === before.providerRef
+                ? { disk: saveLimitDisk(computer.kind, computer.providerRef) }
+                : {}),
+              diskUsedBytes,
               attemptedAt,
               retryAt: attemptedAt + SAVE_LIMIT_RETRY_MS,
             },
@@ -816,17 +847,24 @@ export async function checkpointRunComputerWorkspace(
     data: { state: "suspending", updatedAt: now },
   });
   // The last finishing run or the already scheduled idle job will checkpoint the home.
-  if (claimed.count !== 1) return undefined;
-  try {
-    return await checkpointAndRecordComputerWorkspace(deps, computerRecord, computer, context, {
-      opportunistic: true,
+  if (claimed.count !== 1) {
+    getLogger().info("computer.checkpoint_skipped", {
+      "computer.id": computerRecord.id,
+      provider: computer.kind,
+      reason: "claim_unavailable",
+      resumedSave: Boolean(options.resumedSave),
     });
-  } finally {
-    await deps.prisma.computer.updateMany({
-      where: { id: computerRecord.id, state: "suspending", providerRef: computer.providerRef },
-      data: { state: "running" },
-    });
+    return undefined;
   }
+  const claim: ExportClaim = {
+    state: "suspending",
+    providerRef: computer.providerRef,
+    updatedAt: suspensionWindow(now),
+  };
+  return checkpointAndRecordComputerWorkspace(deps, computerRecord, computer, context, {
+    opportunistic: true,
+    claim,
+  });
 }
 
 export async function checkpointAndRecordComputerWorkspace(
@@ -834,22 +872,32 @@ export async function checkpointAndRecordComputerWorkspace(
   computerRecord: { id: string; homeKey: string; scope: string; spaceId: string },
   computer: ComputerRef,
   context: AdapterContext,
-  options: { opportunistic?: boolean } = {},
+  options: SaveOptions = {},
 ): Promise<string | undefined> {
   const checkpointedAt = new Date();
-  const revision = await checkpointComputerWorkspace(
-    deps.home,
-    deps.sandbox,
-    computerRecord.homeKey,
-    computer,
-    context,
-    { prisma: deps.prisma, computer: computerRecord, ...options },
-  );
-  if (revision === undefined) return undefined;
-  await deps.prisma.computer.updateMany({
-    where: { id: computerRecord.id },
-    data: { homeRevision: revision, homeRevisionAt: checkpointedAt },
-  });
+  const { claim } = options;
+  let revision: string | undefined;
+  try {
+    revision = await checkpointComputerWorkspace(
+      deps.home,
+      deps.sandbox,
+      computerRecord.homeKey,
+      computer,
+      context,
+      { prisma: deps.prisma, computer: computerRecord, ...options },
+    );
+  } finally {
+    if (claim || revision !== undefined) {
+      const recorded = await deps.prisma.computer.updateMany({
+        where: { id: computerRecord.id, ...claim },
+        data: {
+          ...(claim && { state: "running" }),
+          ...(revision !== undefined && { homeRevision: revision, homeRevisionAt: checkpointedAt }),
+        },
+      });
+      if (claim && recorded.count === 0) revision = undefined;
+    }
+  }
   return revision;
 }
 

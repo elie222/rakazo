@@ -472,8 +472,11 @@ export interface JobTransaction {
   $executeRawUnsafe(query: string, ...values: unknown[]): PromiseLike<unknown>;
 }
 
+/** A queue can offer to bring just this pending job forward until replaced or started. */
+export type OnJobScheduled = (advance: (at: Date) => Promise<void>) => void;
+
 export interface JobPublisher {
-  enqueue(job: BackgroundJob): Promise<void>;
+  enqueue(job: BackgroundJob, onScheduled?: OnJobScheduled): Promise<void>;
   /** Adds the job, or replaces the one with its key, as part of the caller's transaction. */
   enqueueIn(tx: JobTransaction, job: BackgroundJob): Promise<void>;
   /** `enqueueIn` for many jobs in one statement; a key given twice keeps its last job. */

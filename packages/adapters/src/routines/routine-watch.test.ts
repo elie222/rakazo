@@ -1042,6 +1042,42 @@ describe("tickRoutineWatch on a computer", () => {
     return { deps, routine, updateMany, messages, execute, environment };
   }
 
+  it("protects the full check budget and shortens only a quiet watch's own wake", async () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(NOW);
+    vi.stubEnv("ROUTINE_SANDBOX_IDLE_MS", undefined);
+    vi.stubEnv("SANDBOX_IDLE_MS", "600000");
+    try {
+      const { deps, routine } = setupComputer(
+        { kind: "command", command: "echo ok" },
+        { stdout: "ok" },
+      );
+      const advance = vi.fn(async (_at: Date) => {});
+      const computer = { id: "computer-1", botId: "bot-1", kind: "fake", providerRef: "fake" };
+      vi.mocked(provisionComputer)
+        .mockResolvedValueOnce({ ...computer, started: true })
+        .mockResolvedValueOnce({ ...computer, started: true })
+        .mockResolvedValueOnce(computer);
+      vi.mocked(deps.jobs.enqueue).mockImplementation(async (_job, scheduled) => {
+        scheduled?.(advance);
+      });
+      const changed = await checkRoutineWatch(deps, routine);
+      expect(changed.changed).toBe(true);
+      expect(vi.mocked(deps.jobs.enqueue).mock.calls[0]![0].availableAt!.getTime()).toBeGreaterThan(
+        Date.now() + 60_000,
+      );
+      expect(advance).not.toHaveBeenCalled();
+      const same = { ...routine, watchState: changed.state };
+      await checkRoutineWatch(deps, same);
+      expect(advance).toHaveBeenCalledWith(new Date(NOW.getTime() + 30_000));
+      await checkRoutineWatch(deps, same);
+      expect(advance).toHaveBeenCalledOnce();
+    } finally {
+      vi.useRealTimers();
+      vi.unstubAllEnvs();
+    }
+  });
+
   it.each(["team", "dedicated"])("checks files in a %s desktop workspace", async (scope) => {
     const computer = {
       id: "desktop-computer-1",
@@ -1724,18 +1760,14 @@ describe("tickRoutineWatch on a computer", () => {
     expect(messages).toHaveLength(0);
   });
 
-  it("refuses a command the desktop-protection guard refuses, without running it", async () => {
-    vi.mocked(provisionComputer).mockResolvedValueOnce({
-      id: "computer-1",
-      botId: "bot-1",
-      kind: "fake",
-      providerRef: "fake",
-    });
-    const { deps, routine, updateMany, execute } = setupComputer({
-      kind: "command",
-      command: "pkill chrome; ls",
-    });
+  it.each([
+    { kind: "command", command: "pkill chrome; ls" },
+    { kind: "files", paths: ["inbox", "../other-bot"] },
+  ])("pauses a refused $kind watch before starting the computer", async (watch) => {
+    vi.mocked(provisionComputer).mockClear();
+    const { deps, routine, updateMany, execute } = setupComputer(watch);
     await tickRoutineWatch(deps, routine, target, scheduledAt);
+    expect(provisionComputer).not.toHaveBeenCalled();
     expect(execute).not.toHaveBeenCalled();
     expect(updateMany).toHaveBeenCalledWith(
       expect.objectContaining({ data: expect.objectContaining({ active: false }) }),

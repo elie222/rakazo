@@ -312,6 +312,9 @@ describe("ObjectAgentHomeStore", () => {
     );
     const dir = await staged({ marker: "a" });
     await store.commit("bot-1", dir, context);
+    // The day's first incremental save predates the large file.
+    await writeFile(path.join(dir, "marker"), "initial");
+    await writer.commit("bot-1", dir, context);
     const payload = randomBytes(2 * 1024 ** 2);
     await writeFile(path.join(dir, "payload"), payload);
     await writer.commit("bot-1", dir, context);
@@ -341,6 +344,112 @@ describe("ObjectAgentHomeStore", () => {
     expect((await readFile(path.join(fresh.pathFor("bot-1"), "payload"))).equals(payload)).toBe(
       true,
     );
+  });
+
+  it("stops re-uploading stable payloads added in separate saves", async ({ onTestFinished }) => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(new Date("2026-05-10T12:00:00Z"));
+    onTestFinished(() => {
+      vi.useRealTimers();
+    });
+    const { root, storage, records, otherHost } = await setup();
+    const writer = new ObjectAgentHomeStore(
+      root,
+      storage,
+      records,
+      undefined,
+      undefined,
+      true,
+      "true",
+    );
+    const dir = await staged({ marker: "initial" });
+    const a = randomBytes(2 * 1024 ** 2);
+    const b = randomBytes(a.length);
+    await writeFile(path.join(dir, "a"), a);
+    await writer.commit("bot-1", dir, context);
+    await writeFile(path.join(dir, "b"), b);
+    await writer.commit("bot-1", dir, context);
+    const edit = async (marker: string) => {
+      await writeFile(path.join(dir, "marker"), marker);
+      await writer.commit("bot-1", dir, context);
+    };
+    await edit("one");
+    await edit("two");
+    const keys = new Set(storage.objects.keys());
+    await edit("three");
+    const written = [...storage.objects]
+      .filter(([key]) => !keys.has(key))
+      .reduce((n, [, v]) => n + v.bytes.length, 0);
+    expect(written).toBeLessThan(32768);
+    await writer.sweep(Date.now() + 48 * 3600000);
+    const reader = await otherHost();
+    await reader.hydrate("bot-1");
+    for (const [name, expected] of [
+      ["a", a],
+      ["b", b],
+      ["marker", Buffer.from("three")],
+    ] as const) {
+      expect((await readFile(path.join(reader.pathFor("bot-1"), name))).equals(expected)).toBe(
+        true,
+      );
+    }
+  });
+
+  it("reuses a block still in flight and publishes only after it finishes", async () => {
+    const { root, storage, records, otherHost } = await setup();
+    const writer = new ObjectAgentHomeStore(
+      root,
+      storage,
+      records,
+      undefined,
+      undefined,
+      true,
+      "true",
+    );
+    const payload = "p".repeat(2 * 1024 ** 2);
+    const dir = await staged({ a: payload, b: payload, c: "tail" });
+    const release = deferred();
+    const put = storage.put.bind(storage);
+    const writes = vi
+      .spyOn(storage, "put")
+      .mockImplementationOnce(put)
+      .mockImplementationOnce(async (...args) => {
+        await release.promise;
+        await put(...args);
+      });
+    const commit = writer.commit("bot-1", dir, context);
+    try {
+      // Headers for a, b and the tail plus one shared payload.
+      await vi.waitFor(() => expect(storage.objects.size).toBe(3));
+      expect(writes).toHaveBeenCalledTimes(4);
+      expect((await records.load("bot-1"))?.revision).toBeFalsy();
+    } finally {
+      release.resolve();
+      await commit;
+    }
+    const reader = await otherHost();
+    // Complete later parts first. The reader must leave the next batch alone
+    // until it can deliver this one in order.
+    const first = deferred();
+    const get = storage.get.bind(storage);
+    let started = 0;
+    let finished = 0;
+    vi.spyOn(storage, "get").mockImplementation(async function* (key) {
+      if (!key.includes("/blocks/")) return yield* get(key);
+      if (++started === 1) await first.promise;
+      yield* get(key);
+      finished++;
+    });
+    const reading = reader.hydrate("bot-1");
+    try {
+      await vi.waitFor(() => expect(finished).toBe(2));
+      expect(started).toBe(3);
+    } finally {
+      first.resolve();
+      await reading;
+    }
+    for (const name of ["a", "b"])
+      expect(await readFile(path.join(reader.pathFor("bot-1"), name), "utf8")).toBe(payload);
   });
 
   it("keeps the published backup on interruption and repairs a corrupted shared block from staging", async ({
@@ -1571,6 +1680,35 @@ describe("ObjectAgentHomeStore", () => {
         expect(await store.evictIdleCaches(Date.now() + 2 * 60 * 60_000)).toBe(1);
       expect(await store.readFile("bot-1", "file", context)).toBe("original");
       expect(rows[0]!.homeStorageRevision).toBe(base);
+    },
+  );
+
+  it.each(["archive", "block"])(
+    "reads the new backup if the old %s is pruned during download",
+    async (part) => {
+      const { root, store, storage, records, versions, otherHost } = await setup();
+      const writer =
+        part === "block"
+          ? new ObjectAgentHomeStore(root, storage, records, undefined, undefined, true, "true")
+          : store;
+      await writer.commit("bot-1", await staged({ file: "baseline" }), context);
+      await writer.commit("bot-1", await staged({ file: "old" }), context);
+      versions[0]!.savedAt = new Date(Date.UTC(2020, 0, 1));
+      versions[1]!.savedAt = new Date(Date.UTC(2020, 0, 1, 1));
+      const get = storage.get.bind(storage);
+      const download = vi.spyOn(storage, "get");
+      if (part === "block") download.mockImplementationOnce(get); // read the manifest
+      let removed: string | undefined;
+      download.mockImplementationOnce(async function* (key) {
+        for (const file of ["next", "current"])
+          await writer.commit("bot-1", await staged({ file }), context);
+        if (part === "block") await writer.sweep(Date.now() + 48 * 3600000);
+        if (!storage.objects.has(key)) removed = key;
+        yield* get(key);
+      });
+      const reader = await otherHost();
+      expect(await reader.readFile("bot-1", "file", context)).toBe("current");
+      expect(removed?.includes("/blocks/")).toBe(part === "block");
     },
   );
 

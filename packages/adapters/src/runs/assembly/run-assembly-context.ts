@@ -134,6 +134,8 @@ export async function createRunContext(
     storedComputer,
     workspaceCheckpoint,
   } = parts.computer;
+  if (parts.saved.pendingWorkspaceSave)
+    workspaceCheckpoint.resume(parts.saved.pendingWorkspaceSave);
   const {
     acceptsImages,
     callClientNonceForRun,
