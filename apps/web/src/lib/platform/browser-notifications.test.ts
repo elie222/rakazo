@@ -104,6 +104,12 @@ describe("browser notifications", () => {
       });
     expect(shouldNotifyBrowser(by("user-a"), context({ meId: "user-b" }))).toBe(true);
     expect(shouldNotifyBrowser(by("user-b"), context({ meId: "user-b" }))).toBe(false);
+    const directed = by("user-a");
+    directed.payload.alertUserIds = ["user-b"];
+    expect(shouldNotifyBrowser(directed, context({ meId: "user-b" }))).toBe(true);
+    expect(shouldNotifyBrowser(directed, context({ meId: "user-c" }))).toBe(false);
+    directed.payload.alertUserIds = [];
+    expect(shouldNotifyBrowser(directed, context({ meId: "user-b" }))).toBe(false);
     // Like its push: not a spoken call turn, nor a file sent with no text.
     const spoken = by("user-a");
     spoken.payload = { ...spoken.payload, callId: "call-1" };
