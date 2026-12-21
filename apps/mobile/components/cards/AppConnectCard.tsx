@@ -17,7 +17,7 @@ import { fontWeight, typeScale } from "@rakazo/ui-tokens";
 import * as Clipboard from "expo-clipboard";
 import { useEffect, useRef, useState } from "react";
 import type { ViewProps } from "react-native";
-import { AppState, Linking, StyleSheet, Text, TextInput, View } from "react-native";
+import { AppState, StyleSheet, Text, TextInput, View } from "react-native";
 import { errorText } from "../../lib/api/user-error";
 import { appConnectPresentation } from "../../lib/cards/app-connect";
 import { finishMcpSignIn } from "../../lib/integrations/mcp-oauth";
@@ -233,7 +233,7 @@ export function AppConnectCard({
         const request = appConnectRequest(block);
         const started = await send(request.procedure, request.input);
         if (controller.signal.aborted) return false;
-        if (started.authorizationUrl) await Linking.openURL(started.authorizationUrl);
+        if (started.authorizationUrl) await openExternalUrl(started.authorizationUrl);
         const result = await waitForSignIn(
           started.connectionId,
           (input) => send("connections/complete", input),

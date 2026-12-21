@@ -28,7 +28,7 @@ import {
   useRouter,
 } from "expo-router";
 import { useCallback, useState } from "react";
-import { Alert, Linking, Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
+import { Alert, Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { McpOAuthClientSetup } from "../../components/integrations/mcp-oauth-client-setup";
 import { PluginIcon } from "../../components/integrations/plugin-icon";
@@ -216,7 +216,7 @@ function PluginScreen() {
         const result = await connectCatalogItem(managedApp, connections, {
           begin: (input) => send("connections/begin", input),
           complete: (input) => send("connections/complete", input),
-          openUrl: (url) => Linking.openURL(url),
+          openUrl: openExternalUrl,
           signal: new AbortController().signal,
         });
         if (result.status === "pending")
