@@ -694,7 +694,8 @@ export class ObjectAgentHomeStore extends LocalAgentHomeStore {
     if (options.restoreId !== undefined && options.restoreId !== restoreId)
       throw new HomeSaveConflictError();
     signal?.throwIfAborted();
-    const hint = this.recentExports.get(botId);
+    const recent = this.recentExports.get(botId);
+    const hint = recent?.revision === base ? recent : stored.inventory;
     const changed =
       hint && hint.revision === base && options.counts && exportsDiffer(hint, options.counts);
     if (

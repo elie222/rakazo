@@ -2496,12 +2496,15 @@ describe("the local cache of object-backed homes", () => {
       checkpointComputerWorkspace(host, sandbox, "bot-1", boatComputer, context);
     await save();
     const downloads = vi.spyOn(storage, "get");
+    const newWorker = new ObjectAgentHomeStore(root, storage, records, undefined, undefined, true);
     value = "longer";
-    const changed = await save();
+    const changed = await save(newWorker);
     expect(downloads.mock.calls.map(([key]) => key.split("/").pop())).toEqual([changed]);
+    downloads.mockClear();
     value = "edited";
     const edited = await save();
     expect(edited).not.toBe(changed);
+    expect(downloads.mock.calls.map(([key]) => key.split("/").pop())).toEqual([changed, edited]);
     expect(await exported(await otherHost(), "bot-1")).toEqual({ notes: "edited" });
     value = "another host wrote this";
     const remote = await save(await otherHost());
