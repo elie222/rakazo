@@ -1,16 +1,54 @@
 import { lstat } from "node:fs/promises";
-import type { ObjectStorage, WorkspaceExportLimits } from "@rakazo/adapter-kit";
+import type {
+  ObjectStorage,
+  PortableFile,
+  StreamedPortableFile,
+  WorkspaceExportLimits,
+} from "@rakazo/adapter-kit";
 import type { DataKey } from "@rakazo/db";
 import { ContentDecryptionError, openArtifact, sealArtifact } from "@rakazo/db";
 import { bestEffort, getLogger } from "@rakazo/logging";
 import { newRevision } from "./home.js";
-import { ByteReader, DEFAULT_HOME_ARCHIVE_LIMITS, packHome } from "./home-archive.js";
+import type { HomeArchiveLimits } from "./home-archive.js";
+import {
+  ByteReader,
+  DEFAULT_HOME_ARCHIVE_LIMITS,
+  packHome,
+  packWorkspace,
+} from "./home-archive.js";
 import { compressHome, decodeHome } from "./home-blocks.js";
 import type { BlockPlan } from "./home-incremental.js";
-import { planBlocks, readBlocks, writeBlocks } from "./home-incremental.js";
+import {
+  blockOwners,
+  blocksPresent,
+  planBlocks,
+  readBlocks,
+  writeBlocks,
+} from "./home-incremental.js";
 import type { AgentHomeRecords, StoredHome } from "./home-records.js";
 import { createHomeKey } from "./home-records.js";
-import { HomeSaveConflictError, homeVersionDay } from "./home-versions.js";
+import {
+  HomeSaveConflictError,
+  HomeVersionNotFoundError,
+  homeVersionDay,
+} from "./home-versions.js";
+import { WORKSPACE_SAVE_LIMITS } from "./workspace-save-policy.js";
+
+export type WorkspaceStream = {
+  files: AsyncIterable<PortableFile | StreamedPortableFile>;
+  beforePublish: () => Promise<void>;
+};
+
+export function packCheckpoint(
+  source: string | WorkspaceStream,
+  limits: HomeArchiveLimits,
+  save: WorkspaceExportLimits | undefined,
+  record: (name: string, size?: number) => void,
+) {
+  return typeof source === "object"
+    ? packWorkspace(source.files, limits, save ?? WORKSPACE_SAVE_LIMITS, record)
+    : packHome(source, limits, save, record);
+}
 
 export const HOMES_PREFIX = "homes/";
 
@@ -40,6 +78,55 @@ export function teamEntries(key: string) {
 
 export function objectKey(storageId: string, revision: string) {
   return `${HOMES_PREFIX}${storageId}/${revision}`;
+}
+
+export async function restoreStoredVersion(
+  storage: ObjectStorage,
+  records: AgentHomeRecords,
+  homeKey: string,
+  revision: string,
+) {
+  const listed = await records.versions(homeKey);
+  if (
+    !listed?.versions.some((version) => version.revision === revision) ||
+    !(await storedRevisions(storage, listed.storageId, [revision])).has(revision)
+  )
+    throw new HomeVersionNotFoundError();
+  const owners = blockOwners(revision);
+  if (owners) {
+    const stored = await records.load(homeKey);
+    if (
+      !stored ||
+      stored.storageId !== listed.storageId ||
+      !(await blocksPresent(storage, stored, owners, downloadObject(storage, stored, revision)))
+    )
+      throw new HomeVersionNotFoundError();
+  }
+  await records.restore(homeKey, listed.storageId, revision);
+}
+
+export async function storedRevisions(
+  storage: ObjectStorage,
+  storageId: string,
+  revisions: string[],
+) {
+  const present = new Set<string>();
+  if (!revisions.length) return present;
+  // Keep blocks/ out of history listings. Older, nonstandard keys still need a full prefix scan.
+  const prefix =
+    revisions.length === 1
+      ? revisions[0]!
+      : revisions.every((r) => r.startsWith("rev-"))
+        ? "rev-"
+        : "";
+  const wanted = new Set(revisions);
+  const root = objectKey(storageId, "");
+  for await (const object of storage.list(root + prefix)) {
+    const revision = object.key.slice(root.length);
+    if (wanted.has(revision)) present.add(revision);
+    if (present.size === wanted.size) break;
+  }
+  return present;
 }
 
 /** Bound into every sealed segment, so an object moved to another home or revision fails. */

@@ -208,8 +208,8 @@ Staging left by a killed process is removed at startup and by the worker within 
 `WORKSPACE_SAVE_MAX_GB` sets the size limit in GiB. It defaults to `5` and accepts a positive
 number up to `100`, such as `20` or `0.5`; `0`, negative, non-numeric and larger values stop the
 API and worker at start. 100 GiB is the most a saved home can be restored from. The file limit
-stays one million. Set it in `.env` for both the API and the worker, then restart them. The
-volume's free space still applies, so keep the data volume larger than the limit.
+stays one million. Set it in `.env` for both the API and the worker, then restart them. For staged
+saves, keep the data volume larger than the limit. See incremental remote backups below.
 
 ### Compressed home backups
 
@@ -230,6 +230,13 @@ Leave `HOME_STORAGE_INCREMENTAL` unset during upgrades. Every API, worker,
 recovery host and transfer destination must support incremental reads before
 you enable writes. Set `HOME_STORAGE_INCREMENTAL=true` alongside
 `HOME_STORAGE_COMPRESSION=zstd` to opt in for remote exports to object storage.
+
+With these settings, Boat exports above 5 GiB or the available staging budget
+stream into encrypted blocks. Cold restores of incremental backups stream back to the guest
+without a full server checkout. Set `WORKSPACE_SAVE_MAX_GB` consistently on all writers
+(up to 100 GiB). This still counts uncompressed files. Allow guest space for
+archive transfer and extraction, and budget for a full verification read on
+each save. Other providers and local home edits still need staging space.
 
 For a single-workspace pilot, use `HOME_STORAGE_INCREMENTAL=sha256:<digest>`
 instead of `true`. Compute the lowercase SHA-256 hex digest of the exact UTF-8

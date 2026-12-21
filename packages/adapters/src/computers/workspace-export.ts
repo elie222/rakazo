@@ -14,13 +14,17 @@ import { WORKSPACE_SAVE_LIMITS } from "../storage/workspace-save-policy.js";
 import { stagingPeers, workspaceStaging } from "../storage/workspace-staging.js";
 import { normalizeWorkspacePath } from "./screens/computer-support.js";
 
-type Hint = { name: string; bytes: number; executable: boolean; digest: string };
+type Hint = { name: string; bytes: number; digest: string };
+const MAX_HINTS = 8;
+const MIN_FILE_BYTES = 16 * 1024 ** 2;
+const CACHE_BYTES = 1024 ** 3;
+const MAX_CACHE_FILES = CACHE_BYTES / MIN_FILE_BYTES;
 const recent = new WeakMap<LocalAgentHomeStore, Map<string, Hint[]>>();
 const sha = (text: string) => createHash("sha256").update(text).digest("hex");
 
 const cached = new WeakMap<
   AgentHomeStore,
-  { hints: Hint[]; root: string; remove: () => Promise<void> }
+  { hints: Hint[]; selected: Hint[]; root: string; remove: () => Promise<void> }
 >();
 
 export async function exportStaging(
@@ -38,19 +42,48 @@ export async function exportStaging(
   return workspaceStaging(directory, measure, peers);
 }
 
+export function selectCachedFiles(hints: Hint[], available: number, maxBytes: number) {
+  // Staging has already accounted for the reserve and concurrent writers.
+  // Leave a full export free, even if all the retained files change next time.
+  const budget = Math.min(CACHE_BYTES, available - maxBytes);
+  // Eight candidates give at most 256 combinations. Prefer the most reusable bytes.
+  const choices: { bytes: number; files: Hint[] }[] = [{ bytes: 0, files: [] }];
+  for (const hint of hints.slice(0, MAX_HINTS)) {
+    for (const choice of choices.slice()) {
+      const bytes = choice.bytes + hint.bytes;
+      if (bytes <= budget) choices.push({ bytes, files: [...choice.files, hint] });
+    }
+  }
+  // Fill gaps with smaller files without expanding the subset search.
+  for (const hint of hints.slice(MAX_HINTS, MAX_CACHE_FILES)) {
+    for (const choice of choices) {
+      if (choice.bytes + hint.bytes > budget) continue;
+      choice.bytes += hint.bytes;
+      choice.files.push(hint);
+    }
+  }
+  return choices.reduce((best, choice) => {
+    if (choice.bytes === best.bytes) return choice.files.length < best.files.length ? choice : best;
+    return choice.bytes > best.bytes ? choice : best;
+  }).files;
+}
+
 // Object-backed saves discard staging. Keep one short-lived set of links per pilot
 // store, outside the live home. The staging sweep also handles worker crashes.
-async function retain(home: LocalAgentHomeStore, source: string, hints: Hint[]) {
-  let remaining = 256 * 1024 ** 2;
-  const selected = hints.filter((h) => {
-    if (h.bytes > remaining) return false;
-    remaining -= h.bytes;
-    return true;
-  });
-  if (!selected.length) return cached.get(home)?.remove();
+async function retain(
+  home: LocalAgentHomeStore,
+  source: string,
+  hints: Hint[],
+  candidates: Hint[],
+) {
+  if (!hints.length) return cached.get(home)?.remove();
   const disk = await workspaceStaging(source, undefined, stagingPeers(source));
-  if (disk.available < (home.saveLimits?.maxBytes ?? WORKSPACE_SAVE_LIMITS.maxBytes))
-    return cached.get(home)?.remove();
+  const selected = selectCachedFiles(
+    candidates,
+    disk.available,
+    home.saveLimits?.maxBytes ?? WORKSPACE_SAVE_LIMITS.maxBytes,
+  );
+  if (!selected.length) return cached.get(home)?.remove();
   const dir = await home.createStaging();
   try {
     const root = await realpath(dir.path);
@@ -67,7 +100,7 @@ async function retain(home: LocalAgentHomeStore, source: string, hints: Hint[]) 
     };
     const timer = setTimeout(() => void remove(), 10 * 60_000);
     timer.unref();
-    cached.set(home, { hints, root, remove });
+    cached.set(home, { hints, selected, root, remove });
     await previous?.remove();
   } catch (error) {
     await dir.remove();
@@ -124,10 +157,11 @@ export class WorkspaceExport {
     const hints = recent.get(this.home)?.get(this.scope);
     if (!hints) return;
     const cache = cached.get(this.home);
-    if (cache?.hints === hints) this.cacheRoot = cache.root;
+    const retained = cache?.hints === hints ? cache : undefined;
+    this.cacheRoot = retained?.root;
     try {
       for await (const root of this.roots(signal)) {
-        for (const hint of hints) {
+        for (const hint of retained?.selected ?? hints) {
           const handle = await this.open(root, hint);
           if (!handle) continue;
           try {
@@ -150,24 +184,23 @@ export class WorkspaceExport {
     );
   }
 
-  private include(digest: string) {
+  private include(digest: string, executable: boolean) {
     // Recovered files can arrive out of order. A collision only costs a full comparison.
-    this.checksum += Number.parseInt(digest.slice(0, 8), 16);
+    this.checksum += 2 * Number.parseInt(digest.slice(0, 8), 16) + Number(executable);
     this.tracked++;
   }
 
-  private fileHash(name: string, executable: boolean) {
-    return createHash("sha256")
-      .update(name)
-      .update(executable ? "\x001" : "\x000");
+  // The guest reports the current executable bit separately, so a mode change
+  // still changes the summary without invalidating a verified copy of the bytes.
+  private fileHash(name: string) {
+    return createHash("sha256").update(name).update("\x00");
   }
 
   observe(file: PortableFile | StreamedPortableFile) {
     if ("body" in file) return { ...file, body: this.track(file) };
     this.include(
-      this.fileHash(normalizeWorkspacePath(file.path), !!file.executable)
-        .update(file.content)
-        .digest("hex"),
+      this.fileHash(normalizeWorkspacePath(file.path)).update(file.content).digest("hex"),
+      !!file.executable,
     );
     return file;
   }
@@ -175,7 +208,7 @@ export class WorkspaceExport {
   async *track(file: StreamedPortableFile, expected?: Hint) {
     const name = normalizeWorkspacePath(file.path);
     const executable = !!file.executable;
-    const hash = this.fileHash(name, executable);
+    const hash = this.fileHash(name);
     let bytes = 0;
     try {
       for await (const chunk of file.body) {
@@ -189,21 +222,22 @@ export class WorkspaceExport {
     }
     const digest = hash.digest("hex");
     if (expected && digest !== expected.digest) throw new ExportCacheMiss();
-    this.include(digest);
-    if (bytes < 16 * 1024 ** 2 || name !== file.path || name.length > 4096) return;
-    this.next.push({ name, bytes, digest, executable });
+    this.include(digest, executable);
+    if (bytes < MIN_FILE_BYTES || name !== file.path || name.length > 4096) return;
+    this.next.push({ name, bytes, digest });
     this.next.sort((a, b) => b.bytes - a.bytes);
-    if (this.next.length > 8) this.next.pop();
+    if (this.next.length > MAX_CACHE_FILES) this.next.pop();
   }
 
   async *recover(stdout: string, signal: AbortSignal): AsyncGenerator<StreamedPortableFile> {
     const report = stdout.trim();
-    if (!/^RKZ1( [a-f0-9]{64})* END$/.test(report)) throw new ExportCacheMiss();
-    const ids = report.split(" ").slice(1, -1);
-    if (!ids.length) return;
+    if (!/^RKZ2( [a-f0-9]{64}:[01])* END$/.test(report)) throw new ExportCacheMiss();
+    const entries = report.split(" ").slice(1, -1);
+    if (!entries.length) return;
     try {
       for await (const root of this.roots(signal)) {
-        for (const id of ids) {
+        for (const entry of entries) {
+          const id = entry.slice(0, 64);
           const hint = this.candidates.get(id);
           if (!hint) throw new ExportCacheMiss();
           this.candidates.delete(id);
@@ -213,7 +247,7 @@ export class WorkspaceExport {
             if ((await handle.stat()).size !== hint.bytes) throw new ExportCacheMiss();
             const file = {
               path: hint.name,
-              executable: hint.executable,
+              executable: entry.endsWith(":1"),
               body: handle.createReadStream({ autoClose: false, signal }),
             };
             yield { ...file, body: this.track(file, hint) };
@@ -243,7 +277,10 @@ export class WorkspaceExport {
     recent.set(this.home, entries);
     entries.delete(this.scope);
     if (entries.size >= 128) entries.delete(entries.keys().next().value!);
-    if (this.next.length) entries.set(this.scope, this.next);
-    if (source) await bestEffort("retain workspace files", retain(this.home, source, this.next));
+    // Only the single retained staging directory can use the larger candidate set.
+    const hints = this.next.slice(0, MAX_HINTS);
+    if (hints.length) entries.set(this.scope, hints);
+    if (source)
+      await bestEffort("retain workspace files", retain(this.home, source, hints, this.next));
   }
 }

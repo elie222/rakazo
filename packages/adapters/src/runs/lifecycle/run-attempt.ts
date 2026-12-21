@@ -458,6 +458,9 @@ export async function releaseRunHold(hold: RunHold, endRunConnectorState: (runId
     reason: computerUse.reason,
     tool: computerUse.tool,
     ready: Boolean(computerUse.screenRelease),
+    leaseWaitMs: computerUse.leaseWaitMs,
+    firstUseMs: computerUse.firstUseMs,
+    afterProvisionMs: computerUse.afterProvisionMs,
   });
   hold.detachShutdown?.();
   clearInterval(heartbeat);

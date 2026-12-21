@@ -1,5 +1,10 @@
 import { createHash } from "node:crypto";
-import type { AdapterContext, ComputerRef, SandboxProvider } from "@rakazo/adapter-kit";
+import type {
+  AdapterContext,
+  ComputerRef,
+  SandboxProvider,
+  WorkspaceExportLimits,
+} from "@rakazo/adapter-kit";
 import { BackupGroupSchema } from "@rakazo/contracts";
 import { deadlineSignal } from "@rakazo/core";
 import type { Computer, Prisma, PrismaClient } from "@rakazo/db";
@@ -161,17 +166,18 @@ export function saveLimitDisk(kind: string, providerRef: string) {
     .digest("hex");
 }
 
-/** An older refusal no longer describes a replacement or a later save of identical content. */
-export function currentSaveLimit(computer: {
+type SaveLimitState = {
   id?: string;
   homeSaveLimit?: unknown;
   kind?: string;
   providerRef?: string | null;
   state?: string;
-  homeRevision: string;
+  homeRevision?: string;
   homeRevisionAt?: Date | null;
   screenGeneration?: number;
-}) {
+};
+
+function refusalForRevision(computer: SaveLimitState) {
   if (!computer.id || !computer.homeSaveLimit) return;
   const last = readJsonColumn(
     saveLimitSchema.nullable(),
@@ -181,17 +187,72 @@ export function currentSaveLimit(computer: {
   );
   if (
     last &&
-    // A normal sleep revokes screen links once without replacing the disk.
-    (last.generation === computer.screenGeneration ||
-      (computer.state === "suspended" &&
-        last.generation + 1 === computer.screenGeneration &&
-        computer.kind &&
-        computer.providerRef &&
-        last.disk === saveLimitDisk(computer.kind, computer.providerRef))) &&
     last.revision === computer.homeRevision &&
     last.savedAt === (computer.homeRevisionAt?.getTime() ?? null)
   )
     return last;
+}
+
+function sameDisk(computer: SaveLimitState, disk?: string) {
+  return Boolean(
+    disk &&
+      computer.kind &&
+      computer.providerRef &&
+      disk === saveLimitDisk(computer.kind, computer.providerRef),
+  );
+}
+
+// Revoking screen links or expiring the retry delay does not make an older backup current.
+export function mayHaveRefusedSaveOnDisk(computer: SaveLimitState) {
+  const last = refusalForRevision(computer);
+  // Older refusals have no disk fingerprint. Only a known mismatch rules this disk out.
+  return last !== undefined && (last.disk === undefined || sameDisk(computer, last.disk));
+}
+
+export function currentSaveLimit(computer: SaveLimitState) {
+  const last = refusalForRevision(computer);
+  if (
+    last &&
+    // A normal sleep revokes screen links once without replacing the disk.
+    (last.generation === computer.screenGeneration ||
+      (computer.state === "suspended" &&
+        last.generation + 1 === computer.screenGeneration &&
+        sameDisk(computer, last.disk)))
+  )
+    return last;
+}
+
+export const SAVE_LIMIT_RETRY_MS = 30 * 60_000;
+
+/** A smaller disk can mean cleanup. Reuse a fresh reading if the retry still fails. */
+export async function checkSaveBackoff(
+  computer: Parameters<typeof currentSaveLimit>[0] & { diskUsedBytes: bigint | null },
+  limits: WorkspaceExportLimits,
+  probe: (() => Promise<ComputerDisk | undefined>) | undefined,
+): Promise<ComputerDisk | "skip" | undefined> {
+  const last = currentSaveLimit(computer);
+  const now = Date.now();
+  if (
+    !last ||
+    last.maxBytes !== limits.maxBytes ||
+    last.maxFiles !== limits.maxFiles ||
+    last.attemptedAt > now ||
+    last.retryAt <= now ||
+    last.retryAt > last.attemptedAt + SAVE_LIMIT_RETRY_MS
+  )
+    return;
+  if (last.diskUsedBytes !== null) {
+    if (computer.diskUsedBytes !== null && computer.diskUsedBytes < last.diskUsedBytes) return;
+    const disk = await probe?.();
+    if (disk && disk.diskUsedBytes < last.diskUsedBytes) return disk;
+  }
+  getLogger().info("computer.checkpoint_backoff", {
+    "computer.id": computer.id,
+    provider: computer.kind,
+    limit: last.limit,
+    retryAt: last.retryAt,
+  });
+  return "skip";
 }
 
 /** Booting revokes screen links even when the same disk resumes unchanged. */

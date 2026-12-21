@@ -1,5 +1,11 @@
 import type { WorkspaceExportLimits } from "@rakazo/adapter-kit";
+import {
+  ARCHIVE_TOLERATED_ERRORS,
+  onlyArchiveErrors,
+} from "../../../computers/sandbox/workspace-shell.js";
 import { shellQuote } from "../../../computers/screens/computer-support.js";
+import { workspaceTarOptions } from "../../../storage/workspace-save-policy.js";
+import { BOAT_LISTING_UNREADABLE } from "./boat-command-result.js";
 
 const MAX_PARTS = 32;
 export const PARTS_READY = 87;
@@ -55,8 +61,12 @@ export function parseSelection(output: string) {
   return { ...selected, groups: groups.filter((g) => g.files > 0) };
 }
 
+// Include tar headers and padding even when the raw file bytes fit on disk.
+const entryOverhead = 2048;
+export const needsParts = `if [ "$files" -gt 0 ] && [ "$available" -gt 0 ] && [ "$((bytes + files * ${entryOverhead}))" -gt "$((available * 3 / 4))" ]; then`;
+
 // Split the original inventory, never a fresh walk per part. A single large file
-// still gets a chance to fit compressed. Keep the normal path for tiny disks
+// streams without staging. Keep the normal path for tiny disks
 // that would otherwise require hundreds of API requests.
 export const prepareParts = `python3 -I -c ${shellQuote(String.raw`
 import hashlib, sys
@@ -72,7 +82,7 @@ with open(archive+'.list','rb') as src, open(archive+'.sizes','rb') as sizes:
     count = total = 0
     for name in names(src):
         size = int(next(sizes))
-        if count and total + size + (count+1)*2048 > budget:
+        if count and total + size + (count+1)*${entryOverhead} > budget:
             finish()
             if len(parts) >= ${MAX_PARTS}: sys.exit(0)
             count = total = 0
@@ -85,7 +95,7 @@ with open(archive+'.list','rb') as src, open(archive+'.sizes','rb') as sizes:
         count += 1
     if sizes.read(1): raise ValueError()
     if count: finish()
-if len(parts) > 1:
+if len(parts) > 1 or (len(parts) == 1 and total > budget):
     print('RKZPARTS', available, *parts, 'END')
     sys.exit(${PARTS_READY})
 `)} "$archive" "$available"`;
@@ -95,7 +105,7 @@ export function parseParts(report: string, limits: WorkspaceExportLimits) {
   const invalid = new Error("Invalid workspace archive inventory");
   if (tokens.shift() !== "RKZPARTS" || !/^\d{1,15}$/.test(tokens[0] ?? "")) throw invalid;
   const available = Number(tokens.shift());
-  if (tokens.pop() !== "END" || tokens.length < 2 || tokens.length > MAX_PARTS) throw invalid;
+  if (tokens.pop() !== "END" || tokens.length < 1 || tokens.length > MAX_PARTS) throw invalid;
   let bytes = 0;
   let files = 0;
   const parts = tokens.map((token) => {
@@ -109,4 +119,35 @@ export function parseParts(report: string, limits: WorkspaceExportLimits) {
     return { maxFiles, maxBytes, digest: match[3]! };
   });
   return { available, bytes, parts };
+}
+
+export function archivePartCommand(
+  archive: string,
+  index: number,
+  digest: string,
+  workspace: string,
+) {
+  return [
+    `archive=${shellQuote(archive)}`,
+    `cd ${shellQuote(workspace)} || exit 2`,
+    `mv -- "$archive.part.${index}" "$archive.list" || exit 2`,
+    `echo ${shellQuote(digest)}"  $archive.list" | sha256sum -c --status || exit 2`,
+    ...archiveListing(),
+    'rm -f -- "$archive.errors" "$archive.list"',
+    'exit "$status"',
+  ].join("\n");
+}
+
+export function archiveListing() {
+  // Boat has always accepted a file that shrank mid-archive.
+  const allowed = [...ARCHIVE_TOLERATED_ERRORS, "padding with zeros"];
+  return [
+    `tar --create ${workspaceTarOptions.join(" ")} --null --no-recursion --files-from="$archive.list" --use-compress-program="gzip -1" --file="$archive" 2> "$archive.errors"`,
+    "status=$?",
+    'if [ "$status" -eq 1 ]; then status=0;',
+    `elif [ "$status" -eq 2 ] && ${onlyArchiveErrors("errors", allowed)}; then status=0;`,
+    "fi",
+    `if [ "$status" -ne 0 ] && grep -q 'Permission denied$' "$archive.errors"; then status=${BOAT_LISTING_UNREADABLE}; fi`,
+    'if [ "$status" -ne 0 ]; then echo "RKZSPACE $available $bytes" >&2; cat "$archive.errors" >&2; fi',
+  ];
 }

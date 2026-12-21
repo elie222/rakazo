@@ -564,6 +564,7 @@ describe.each(["routine", "reaction", "bot_message", "messaging"])(
 
     it("respects an explicit silent final", async () => {
       const { finalizeRun } = await runTurn("NO_RESPONSE", true, undefined, [], "fyi", { trigger });
+      expect(finalizeRun.mock.calls[0]![0]).toMatchObject({ explicitSilence: true });
       expect(finalizeRun.mock.calls[0]![0].blocks.filter((block) => block.kind === "text")).toEqual(
         [],
       );

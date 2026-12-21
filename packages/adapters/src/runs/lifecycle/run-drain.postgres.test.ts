@@ -674,8 +674,7 @@ describePostgres("a stopping process and the runs it is executing (PostgreSQL)",
         try {
           vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
           worker.signalStop();
-          const deadline = modelFailed ? RUN_DRAIN_MS : CHECKPOINT_DRAIN_MS;
-          vi.advanceTimersByTime(deadline - 1);
+          vi.advanceTimersByTime(CHECKPOINT_DRAIN_MS - 1);
           expect(saving.aborted).toBe(false);
           if (outcome !== "finishes") {
             vi.advanceTimersByTime(1);

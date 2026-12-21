@@ -4,7 +4,11 @@ import { constants } from "node:fs";
 import type { FileHandle } from "node:fs/promises";
 import { lstat, mkdir, open, readdir, realpath } from "node:fs/promises";
 import path from "node:path";
-import type { WorkspaceExportLimits } from "@rakazo/adapter-kit";
+import type {
+  PortableFile,
+  StreamedPortableFile,
+  WorkspaceExportLimits,
+} from "@rakazo/adapter-kit";
 import { WorkspaceTooLargeError } from "@rakazo/adapter-kit";
 import { fileHandlePath } from "./file-handle-path.js";
 import { isContained } from "./home.js";
@@ -93,10 +97,75 @@ export async function* packHome(
     );
     yield Buffer.from([END]);
   }
+  yield* batchEntries(entries());
+}
+
+export async function* packWorkspace(
+  files: AsyncIterable<PortableFile | StreamedPortableFile>,
+  limits: HomeArchiveLimits,
+  save: WorkspaceExportLimits,
+  onEntry: (name: string, size?: number) => void,
+) {
+  const seen = new Map<string, number>();
+  const counts = { bytes: 0, entries: 0 };
+  const bounds = { ...limits, maxBytes: Math.min(limits.maxBytes, save.maxBytes) };
+  async function* entries() {
+    yield MAGIC;
+    let total = 0;
+    for await (const file of files) {
+      const name = file.path;
+      if (!isArchivePath(name) || seen.has(name))
+        throw new HomeArchiveError("Invalid workspace entry");
+      if (++total > save.maxFiles) throw new WorkspaceTooLargeError("files");
+      for (let i = name.indexOf("/"); i >= 0; i = name.indexOf("/", i + 1)) {
+        const dir = name.slice(0, i);
+        if (seen.get(dir) === DIRECTORY) continue;
+        if (seen.has(dir)) throw new HomeArchiveError("Conflicting workspace entries");
+        countEntry(counts, 0, bounds);
+        seen.set(dir, DIRECTORY);
+        onEntry(dir);
+        yield entryHeader(DIRECTORY, dir);
+      }
+      const size = "body" in file ? file.size : file.content.byteLength;
+      if (size === undefined || !Number.isSafeInteger(size) || size < 0)
+        throw new HomeArchiveError("Invalid workspace file size");
+      countEntry(counts, size, bounds);
+      seen.set(name, FILE);
+      onEntry(name, size);
+      yield entryHeader(FILE, name);
+      yield fileMeta(file.executable ? 0o700 : 0o600, size);
+      if ("body" in file) {
+        const reader = new ByteReader(file.body);
+        try {
+          for (let left = size; left > 0; left -= READ_CHUNK)
+            yield await reader.read(Math.min(left, READ_CHUNK));
+          if (!(await reader.atEnd()))
+            throw new HomeArchiveError("Workspace file exceeds declared length");
+        } finally {
+          await reader.close();
+        }
+      } else {
+        for (let i = 0; i < size; i += READ_CHUNK)
+          yield Buffer.from(file.content.subarray(i, i + READ_CHUNK));
+      }
+    }
+    yield Buffer.from([END]);
+  }
+  yield* batchEntries(entries());
+}
+
+function fileMeta(mode: number, size: number) {
+  const meta = Buffer.alloc(10);
+  meta.writeUInt16BE(mode & 0o777, 0);
+  meta.writeBigUInt64BE(BigInt(size), 2);
+  return meta;
+}
+
+async function* batchEntries(parts: AsyncIterable<Buffer>) {
   // Entry headers are tiny; batching keeps a home of many small files to few, large writes.
   let held: Buffer[] = [];
   let length = 0;
-  for await (const part of entries()) {
+  for await (const part of parts) {
     // Keep a full file block independent of preceding headers and small edits.
     if (part.length === READ_CHUNK) {
       if (length) yield Buffer.concat(held);
@@ -160,9 +229,7 @@ async function* packDirectory(
         countEntry(counts, opened.size, limits);
         onEntry?.(relative, opened.size);
         const header = entryHeader(FILE, relative);
-        const meta = Buffer.alloc(10);
-        meta.writeUInt16BE(opened.mode & 0o777, 0);
-        meta.writeBigUInt64BE(BigInt(opened.size), 2);
+        const meta = fileMeta(opened.mode, opened.size);
         // Restore-only wire extension. Stored archives never contain references.
         if (reuse?.size && opened.size) {
           const hash = createHash("sha256").update(relative).update("\0");

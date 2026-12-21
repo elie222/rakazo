@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import type { AgentRunRequest } from "@rakazo/adapter-kit";
 import { isModelImageBlock, modelRoleConnectionId } from "@rakazo/contracts";
 import {
@@ -23,6 +24,7 @@ import { builtinAgentTools } from "../../tools/builtin.tool-definition.js";
 import { promptVersion } from "../assembly/prompt-version.js";
 import { snapshotReply } from "../assembly/reply-snapshot.js";
 import type { AssembledTurn } from "../assembly/run-assembly.js";
+import { handbackSaveTarget } from "../assembly/run-computer.js";
 import type { RunContext } from "../assembly/run-context.js";
 import { markReadOutsideContent, saveTurnCheckpoint } from "../assembly/run-context.js";
 import {
@@ -46,7 +48,7 @@ import {
   offeredFleetTools,
 } from "../tools/run-tool-selection.js";
 import { applyTool } from "../tools/run-tools.js";
-import { consumeRunEvents, handbackSaveTarget } from "./run-turn.js";
+import { consumeRunEvents } from "./run-turn.js";
 import { claimRunSteering } from "./run-turn-images.js";
 import { appendToolCompletionAudit, toolCompletionOutcome } from "./tool-completion-audit.js";
 import { toolResultFingerprint } from "./tool-loop.js";
@@ -64,7 +66,7 @@ export async function runModelTurn(
   const { activeModel } = turn.fallbacks;
   const { ctx } = turn;
   const { state } = turn.ctx;
-  const finish = () => {
+  const allowFinalSave = () => {
     const checkpoint = ctx.computer.checkpoint;
     if (
       deps.checkpointShutdownSignal &&
@@ -74,6 +76,9 @@ export async function runModelTurn(
     ) {
       bindRunShutdown(hold, deps.checkpointShutdownSignal);
     }
+  };
+  const finish = () => {
+    allowFinalSave();
     return completeRun(ctx);
   };
   // Shutdown must not finalize the attempt. The finally block queues the run
@@ -121,8 +126,10 @@ export async function runModelTurn(
       }
     }
     // The drain deadline can expire during the failed turn's save too.
-    if (!state.terminalCheckpointComplete && !deps.shutdownSignal?.aborted)
+    if (!state.terminalCheckpointComplete && !deps.shutdownSignal?.aborted) {
+      allowFinalSave();
       await ctx.computer.checkpoint.flush().catch(() => undefined);
+    }
     if (await interruptedByShutdown()) return;
     if (isDatabaseUnavailable(caughtError)) {
       await requeueRunAfterDatabaseOutage(ctx);
@@ -257,7 +264,7 @@ function modelTurnRequest(
     contextStrategy: deps.contextStrategy,
     ...(run.trigger === BACKGROUND_HELPER_TRIGGER ? HELPER_RUN_LIMITS : {}),
     recentRoutineHistory: turn.records.historyReach === "recent",
-    instructions: userTurnInstructions({
+    ...turnInstructions({
       botInstructions: [
         runIdentityInstruction(bot, run.trigger),
         botEmail
@@ -310,9 +317,7 @@ function modelTurnRequest(
       }),
       memoryRecallOffered: tools.some((tool) => tool.name === "recall_memory"),
       userComputer,
-    })
-      .filter((instruction): instruction is string => Boolean(instruction))
-      .join("\n\n"),
+    }),
     history: runtimeHistory,
     currentTurnImages,
     loadTurnMedia:
@@ -507,4 +512,34 @@ async function saveInterruptedWorkspace(ctx: RunContext) {
     fence,
     blob ? JSON.stringify({ ...JSON.parse(blob), pendingWorkspaceSave }) : { pendingWorkspaceSave },
   );
+}
+
+// Keep only fingerprints of the inputs to the changing parts of the system prompt.
+function turnInstructions(parts: Parameters<typeof userTurnInstructions>[0]) {
+  const sections = {
+    identity: parts.botInstructions,
+    group: parts.groupContext,
+    directory: parts.botDirectory,
+    plugins: parts.pluginLine,
+    skills: [parts.agentSkillsLine, parts.taughtSkillsLine],
+    computer: [
+      parts.computerInstruction,
+      parts.workspaceInstruction,
+      parts.userComputer,
+      parts.agentEnvironmentInstruction,
+    ],
+    messaging: [parts.messagingContext, parts.replyGuidance],
+    history: [parts.hasHistoricalContext, parts.historyRetrievalEnabled, parts.historyMyChats],
+  };
+  return {
+    instructions: userTurnInstructions(parts).filter(Boolean).join("\n\n"),
+    instructionDigests: Object.fromEntries(
+      Object.entries(sections).map(([name, value]) => [
+        name,
+        createHash("sha256")
+          .update(JSON.stringify(value ?? null))
+          .digest("hex"),
+      ]),
+    ),
+  };
 }

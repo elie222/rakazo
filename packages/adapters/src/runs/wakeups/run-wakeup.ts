@@ -62,6 +62,23 @@ export function drainRuns(
   return { signal: interrupt.signal, end };
 }
 
+/** Both deadlines start when claims stop. A forced shutdown ends both immediately. */
+export function drainRunAttempts(stoppingSignal: AbortSignal, enabled = true) {
+  const turns = drainRuns(stoppingSignal, enabled ? RUN_DRAIN_MS : 0);
+  const checkpoints = drainRuns(stoppingSignal, enabled ? CHECKPOINT_DRAIN_MS : 0);
+  return {
+    signals: {
+      stoppingSignal,
+      shutdownSignal: turns.signal,
+      checkpointShutdownSignal: checkpoints.signal,
+    },
+    end() {
+      turns.end();
+      checkpoints.end();
+    },
+  };
+}
+
 /**
  * Starts runs in this process the moment they become due, each as its own task, so no
  * run waits behind another. A process that cannot take a run hands it to the others.

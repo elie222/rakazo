@@ -795,22 +795,7 @@ export async function saveDevSandboxTemplate(
 
     const result = await withTransactionRetry(() =>
       deps.prisma.$transaction(async (tx) => {
-        const locked = await tx.$queryRaw<
-          Array<{
-            id: string;
-            createdByBotId: string | null;
-            description: string | null;
-            kind: string;
-            providerRef: string;
-            ownConnection: boolean;
-            connectionUserId: string | null;
-          }>
-        >`
-          SELECT id, "createdByBotId", description, kind, "providerRef",
-                 "ownConnection", "connectionUserId"
-          FROM "dev_sandbox_templates"
-          WHERE "spaceId" = ${scope.spaceId} AND name = ${slug}
-          FOR UPDATE`;
+        const current = await lockTemplate(tx, scope.spaceId, slug);
         await advisoryLock(tx, "dev-template", newProviderRef);
         // Use the job queue's clock after acquiring the publication lock.
         const [clock] = await tx.$queryRaw<[{ now: Date }]>`SELECT clock_timestamp() AS "now"`;
@@ -819,13 +804,11 @@ export async function saveDevSandboxTemplate(
           await deps.jobs.enqueueIn(tx, devSandboxTemplateDeleteJob(newTemplateTarget));
           return "expired" as const;
         }
-        const current = locked[0];
+        if (current?.providerRef !== existingTemplate?.providerRef)
+          throw new DevSandboxError(
+            `Template "${slug}" changed while saving. Check it before retrying.`,
+          );
         if (current) {
-          if (!input.replace) {
-            throw new DevSandboxError(
-              `Template "${slug}" already exists in this Space. Pass replace: true to update it.`,
-            );
-          }
           if (current.createdByBotId !== scope.botId) {
             throw new DevSandboxError(
               `Template "${slug}" is not owned by this bot and cannot be replaced by it.`,
@@ -900,6 +883,26 @@ export async function saveDevSandboxTemplate(
   };
 }
 
+async function lockTemplate(tx: Prisma.TransactionClient, spaceId: string, slug: string) {
+  const [template] = await tx.$queryRaw<
+    Array<{
+      id: string;
+      createdByBotId: string | null;
+      description: string | null;
+      kind: string;
+      providerRef: string;
+      ownConnection: boolean;
+      connectionUserId: string | null;
+    }>
+  >`
+    SELECT id, "createdByBotId", description, kind, "providerRef",
+           "ownConnection", "connectionUserId"
+    FROM "dev_sandbox_templates"
+    WHERE "spaceId" = ${spaceId} AND name = ${slug}
+    FOR UPDATE`;
+  return template;
+}
+
 export async function deleteDevSandboxTemplate(
   deps: DevSandboxDeps,
   scope: DevSandboxScope,
@@ -909,9 +912,7 @@ export async function deleteDevSandboxTemplate(
   const slug = name.trim().toLowerCase();
   const target = await withTransactionRetry(() =>
     deps.prisma.$transaction(async (tx) => {
-      const template = await tx.devSandboxTemplate.findUnique({
-        where: { spaceId_name: { spaceId: scope.spaceId, name: slug } },
-      });
+      const template = await lockTemplate(tx, scope.spaceId, slug);
       if (!template) return null;
       if (template.createdByBotId !== scope.botId) {
         throw new DevSandboxError(

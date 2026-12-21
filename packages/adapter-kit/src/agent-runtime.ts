@@ -204,6 +204,8 @@ export interface AgentRunRequest {
    */
   promptSpeaker?: string;
   instructions: string;
+  /** Fingerprints of dynamic instructions for cache diagnostics. Never sent to the model. */
+  instructionDigests?: Record<string, string>;
   history: Array<{
     id?: string;
     createdAt?: string;

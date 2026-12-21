@@ -63,9 +63,12 @@ async function runRoutine(
     steering?: boolean;
     steeringAfterFirst?: boolean;
     copyFailureOnce?: boolean;
+    onCopy?: () => void;
     parallel?: boolean;
     priorSetupFailures?: number;
     exportError?: Error;
+    onExport?: () => Promise<void>;
+    onReply?: () => void;
     setupError?: Error;
     shutdownSignal?: AbortSignal;
     /** User stop already flipped the run to cancelled before the turn ends. */
@@ -301,7 +304,10 @@ async function runRoutine(
     },
   };
   const sandbox = {
-    describe: () => ({ id: "e2b", capabilities: { graphical: false } }),
+    describe: () => ({
+      id: "e2b",
+      capabilities: { graphical: false, persistentHome: Boolean(options.onReply) },
+    }),
     environment: options.native
       ? vi.fn(async () => {
           if (options.nativeUnavailable) throw new Error("native app is closed");
@@ -309,17 +315,29 @@ async function runRoutine(
         })
       : undefined,
     listFiles: vi.fn(async () => [{ path: "notes.txt", kind: "file", size: 4 }]),
-    writeFile: vi.fn(async () => undefined),
+    writeFile: vi.fn(async () => options.onCopy?.()),
     releaseScreen: vi.fn(async () => undefined),
     exportWorkspace: vi.fn(async function* () {
+      await options.onExport?.();
       if (options.exportError) throw options.exportError;
       yield* [];
     }),
   };
   if (options.copyFailureOnce)
     sandbox.writeFile.mockRejectedValueOnce(new Error("temporary copy failure"));
-  const finalizeRun = vi.fn(async () => ({ continuationRunId: null }));
-  const enqueue = vi.fn(async () => undefined);
+  const saveSettled = deferred<void>();
+  const cancel = vi.fn(async () => saveSettled.resolve());
+  const enqueueIn = vi.fn(async () => undefined);
+  const finalizeRun = vi.fn(
+    async (input: { enqueueWorkspaceSave?: (tx: unknown) => Promise<void> }) => {
+      await input.enqueueWorkspaceSave?.(prisma);
+      options.onReply?.();
+      return { continuationRunId: null };
+    },
+  );
+  const enqueue = vi.fn(async (job: { name: string }) => {
+    if (job.name === "computer.checkpoint") saveSettled.resolve();
+  });
   const events = {
     append: vi.fn(async () => undefined),
     claimSteering: vi.fn(async () => [
@@ -345,7 +363,11 @@ async function runRoutine(
     },
     artifacts: { get: vi.fn(async () => new Uint8Array([1, 2, 3, 4])) },
     events,
-    jobs: { enqueue },
+    jobs: { enqueue, enqueueIn, cancel },
+    home: {
+      describe: () => ({ id: "object-storage" }),
+      commit: vi.fn(async () => "fixture-revision"),
+    },
     notifications: { send: vi.fn(async () => undefined) },
     shutdownSignal: options.shutdownSignal
       ? AbortSignal.any([options.shutdownSignal, shutdownRelay.signal])
@@ -388,6 +410,9 @@ async function runRoutine(
     sleepJobs,
     toolResults,
     enqueue,
+    enqueueIn,
+    saveSettled: saveSettled.promise,
+    cancel,
     runtimeRun,
     steeringInputs,
     prisma,
@@ -521,6 +546,40 @@ describe("run computer provisioning", () => {
     },
   );
 
+  it.for([false, true])(
+    "times only preparation before first use (later attachment: %s)",
+    async (later, { onTestFinished }) => {
+      vi.useFakeTimers({ toFake: ["performance"] });
+      onTestFinished(() => {
+        vi.useRealTimers();
+      });
+      provisionComputer.mockImplementationOnce(async () => {
+        vi.advanceTimersByTime(80);
+        return COMPUTER;
+      });
+      await runRoutine(
+        [
+          { name: "list_files", args: { path: "" } },
+          { name: "list_files", args: { path: "" } },
+        ],
+        {
+          attachments: "file",
+          steering: later,
+          steeringAfterFirst: later,
+          onCopy: () => vi.advanceTimersByTime(35),
+        },
+      );
+      expect(sink.events).toContainEqual(
+        expect.objectContaining({
+          message: "run.computer",
+          firstUseMs: later ? 80 : 115,
+          afterProvisionMs: later ? 0 : 35,
+          leaseWaitMs: 0,
+        }),
+      );
+    },
+  );
+
   it("shares provisioning and copies attachments once across parallel tools", async () => {
     const { sandbox, finalizeRun } = await runRoutine(
       [
@@ -625,16 +684,53 @@ describe("run computer provisioning", () => {
     expect(sandbox.releaseScreen).toHaveBeenCalledWith(COMPUTER, expect.anything());
   });
 
+  it("publishes once before a slow remote save and retires its durable retry after export", async () => {
+    const started = deferred<void>();
+    const release = deferred<void>();
+    const onReply = vi.fn();
+    const running = runRoutine([{ name: "list_files", args: { path: "" } }], {
+      attachments: "file",
+      onReply,
+      onExport: async () => {
+        started.resolve();
+        await release.promise;
+      },
+    });
+    await started.promise;
+    const { finalizeRun, enqueueIn, cancel, run, saveSettled } = await running;
+    expect(onReply).toHaveBeenCalledOnce();
+    expect(cancel).not.toHaveBeenCalled();
+    release.resolve();
+    await saveSettled;
+    expect(finalizeRun).toHaveBeenCalledOnce();
+    const replaceKey = `computer.checkpoint:${run.id}`;
+    expect(enqueueIn).toHaveBeenCalledWith(
+      expect.anything(),
+      expect.objectContaining({ name: "computer.checkpoint", replaceKey }),
+    );
+    expect(cancel).toHaveBeenCalledWith(replaceKey);
+  });
+
   it("completes the run when its closing workspace checkpoint fails", async () => {
-    const { finalizeRun, sandbox } = await runRoutine(
+    const { finalizeRun, sandbox, enqueue, cancel, run, saveSettled } = await runRoutine(
       [{ name: "list_files", args: { path: "" } }],
       {
         attachments: "file",
+        onReply: vi.fn(),
         exportError: new Error("Boat API request failed (HTTP 502, sandbox_direct_failed)"),
       },
     );
 
+    await saveSettled;
     expect(sandbox.exportWorkspace).toHaveBeenCalled();
+    expect(finalizeRun).toHaveBeenCalledOnce();
+    expect(enqueue).toHaveBeenCalledWith(
+      expect.objectContaining({
+        name: "computer.checkpoint",
+        replaceKey: `computer.checkpoint:${run.id}`,
+      }),
+    );
+    expect(cancel).not.toHaveBeenCalled();
     expect(finalizeRun).toHaveBeenCalledWith(expect.objectContaining({ outcome: "completed" }));
     expect(sink.events).toContainEqual(
       expect.objectContaining({ level: "warn", message: "computer.checkpoint_deferred" }),

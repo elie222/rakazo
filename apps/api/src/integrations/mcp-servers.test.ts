@@ -172,6 +172,44 @@ describe("filterValidMcpServerDtos", () => {
     updatedAt: new Date(0),
   });
 
+  it("offers sign-in only for an unambiguous personal Google client and an exact preset", () => {
+    const google = { ...oauth, authorizationServer: "https://accounts.google.com/" };
+    const source = mcpServerDto(
+      { ...row("gmail", "streamable_http"), endpoint: "https://gmailmcp.googleapis.com/mcp/v1" },
+      google,
+      viewer,
+    );
+    const target = (suffix = "") =>
+      mcpServerDto(
+        {
+          ...row("search", "streamable_http"),
+          endpoint: `https://searchconsole.googleapis.com/mcp${suffix}`,
+        },
+        { ...google, status: "none", clientId: null },
+        viewer,
+      );
+    const other = {
+      ...source,
+      id: "drive",
+      endpoint: "https://drivemcp.googleapis.com/mcp/v1",
+      oauthClientId: "other",
+    };
+    expect(filterValidMcpServerDtos([target(), source]).map(mcpServerConnection)[0]).toBe(
+      "needs_sign_in",
+    );
+    for (const rows of [
+      [target("?custom"), source],
+      [target(), source, other],
+      [target(), { ...source, enabled: false }],
+      [
+        target(),
+        { ...source, oauthAuthorizationServer: "https://accounts.google.com.example.test/" },
+      ],
+    ]) {
+      expect(filterValidMcpServerDtos(rows).map(mcpServerConnection)[0]).toBe("needs_client");
+    }
+  });
+
   it("does not treat anonymous tool discovery as sign-in for a protected account", () => {
     const server = {
       ...row("mail", "streamable_http"),
