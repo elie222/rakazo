@@ -57,12 +57,9 @@ import type {
   MemoryCapabilities,
   MemoryCommitRequest,
   MemoryEditContext,
-  MemoryExportRequest,
   MemoryReadRequest,
   MemoryRemoveRequest,
   MemoryRevision,
-  MemorySearchRequest,
-  MemorySearchResult,
   MemorySnapshot,
   SemanticMemoryCapabilities,
   SemanticMemoryConversationRequest,
@@ -402,18 +399,9 @@ export interface ManagedConnectorProvider
 export interface MemoryStore {
   describe(): AdapterDescriptor<MemoryCapabilities>;
   read(request: MemoryReadRequest, context: AdapterContext): Promise<MemorySnapshot>;
-  search(request: MemorySearchRequest, context: AdapterContext): Promise<MemorySearchResult[]>;
   commit(request: MemoryCommitRequest, context: MemoryEditContext): Promise<MemoryRevision>;
   /** Delete one document and its history; `removed` is false when nothing matched. */
   remove(request: MemoryRemoveRequest, context: MemoryEditContext): Promise<{ removed: boolean }>;
-  exportMarkdown(
-    request: MemoryExportRequest,
-    context: AdapterContext,
-  ): AsyncIterable<PortableFile>;
-  importMarkdown(
-    files: AsyncIterable<PortableFile>,
-    context: AdapterContext,
-  ): Promise<MemoryRevision>;
 }
 
 /** Optional semantic memory. Durable Markdown memory remains owned by MemoryStore. */
