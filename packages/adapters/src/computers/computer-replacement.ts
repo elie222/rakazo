@@ -22,7 +22,11 @@ import {
   hasForeignExecutionLease,
   isAbandonedLifecycleClaim,
 } from "./computer-execution-lease.js";
-import { failedReplacementState } from "./computer-recovery.js";
+import {
+  ComputerRecoveryRequiredError,
+  failedReplacementState,
+  needsOriginalDisk,
+} from "./computer-recovery.js";
 import { checkpointComputerWorkspace } from "./computer-workspace.js";
 import { isSandboxGoneError } from "./sandbox/sandbox-errors.js";
 import {
@@ -316,9 +320,9 @@ export async function retireComputer(
           },
         );
       } catch (error) {
-        // A gone sandbox has nothing left to checkpoint; the replacement restores
-        // the last recorded revision instead of failing the whole replacement.
         if (exported || (!isSandboxGoneError(error) && mode !== "recover")) throw error;
+        if (mode === "update" && needsOriginalDisk(existing))
+          throw new ComputerRecoveryRequiredError();
         getLogger().warn("computer.checkpoint_skipped", {
           "computer.id": computerId,
           "bot.id": botId,
@@ -328,6 +332,8 @@ export async function retireComputer(
           reason: isSandboxGoneError(error) ? "sandbox_gone" : "checkpoint_failed",
         });
       }
+      // A boot during export invalidates the snapshot before it can be committed.
+      if (exported && revision === undefined) throw new ComputerBusyError();
       if (revision !== undefined) {
         const recorded = await deps.prisma.computer.updateMany({
           where: { id: computerId, state: "suspending", updatedAt: claimStamp },
