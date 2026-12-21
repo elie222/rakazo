@@ -56,14 +56,14 @@ import type { BoatCommands } from "./boat-commands.js";
 import { directFileCommand, directMetadata, verifiedFile } from "./boat-direct-export.js";
 import { BoatApiError } from "./boat-errors.js";
 import { filterExport } from "./boat-export.js";
+import type { parseParts } from "./boat-export-parts.js";
 import {
   archiveListing,
+  archiveOutput,
   archivePartCommand,
   archiveSpace,
   memoryArchive,
   needsParts,
-  PARTS_READY,
-  parseParts,
   parseSelection,
   prepareParts,
   reportLimit,
@@ -173,33 +173,23 @@ export class BoatFiles {
           archiveMs += performance.now() - start;
         }
       };
+      const diskArchive = archive;
       let result = await run(archiveBoatWorkspaceCommand(archive, { limits }));
 
       if (result.exitCode === USE_MEMORY && !result.timedOut && limits) {
         archive = path.posix.join("/dev/shm", path.basename(archive));
         result = await run(archiveBoatWorkspaceCommand(archive, { limits }));
-      }
-      if (result.stdoutTruncated && plan?.candidates.size) throw new ExportCacheMiss();
-      let reuseReport = plan?.candidates.size ? result.stdout : undefined;
-      if (
-        result.exitCode === PARTS_READY &&
-        limits &&
-        !result.timedOut &&
-        !result.stdoutTruncated
-      ) {
-        let report = result.stdout;
-        if (reuseReport !== undefined) {
-          const newline = report.indexOf("\n");
-          if (newline < 0) throw new ExportCacheMiss();
-          reuseReport = report.slice(0, newline);
-          report = report.slice(newline + 1);
+        // The inventory and its per-part copies can fill shared memory before any transfer.
+        if (!result.timedOut && [1, 2, 86].includes(result.exitCode)) {
+          await this.commands.removeArchive(id, archive);
+          archive = diskArchive;
+          result = await run(archiveBoatWorkspaceCommand(archive, { limits, diskOnly: true }));
         }
-        ({
-          parts,
-          available: guestAvailableBytes,
-          bytes: selectedBytes,
-        } = parseParts(report, limits));
       }
+      const output = archiveOutput(result, limits, !!plan?.candidates.size);
+      const { reuseReport } = output;
+      if ("parts" in output)
+        ({ parts, available: guestAvailableBytes, bytes: selectedBytes } = output);
       // Files can grow after listing. Charge actual decompressed bytes across all parts.
       const budget = limits && workspaceArchiveBudget(limits);
       for (let index = 0; index < (parts?.length ?? 1); index++) {
@@ -894,7 +884,7 @@ const BOAT_ARCHIVE_TOO_MANY_BYTES = 5;
  */
 export function archiveBoatWorkspaceCommand(
   archive: string,
-  options: { limits?: WorkspaceExportLimits; workspace?: string } = {},
+  options: { limits?: WorkspaceExportLimits; workspace?: string; diskOnly?: boolean } = {},
 ): string {
   const { limits, workspace = BOAT_WORKSPACE } = options;
   const plan = limits && WorkspaceExport.plans.get(limits);
@@ -904,7 +894,7 @@ export function archiveBoatWorkspaceCommand(
     `archive=${shellQuote(archive)}`,
     // Archives an interrupted export left behind.
     `find ${archive.startsWith("/dev/shm/") ? "/dev/shm" : "/tmp"} -maxdepth 1 -name '${path.basename(BOAT_ARCHIVE_PREFIX)}*' -mmin +240 -delete 2>/dev/null`,
-    ...(limits ? archiveSpace(archive.startsWith("/dev/shm/")) : []),
+    ...(limits ? archiveSpace(archive.startsWith("/dev/shm/"), options.diskOnly) : []),
     `cd ${shellQuote(workspace)} || exit 2`,
     'exec 3> "$archive.list" || exit 2',
     // Names start with `./`, so tar never reads one as an option.

@@ -4,6 +4,7 @@ import {
   onlyArchiveErrors,
 } from "../../../computers/sandbox/workspace-shell.js";
 import { shellQuote } from "../../../computers/screens/computer-support.js";
+import { ExportCacheMiss } from "../../../computers/workspace-export.js";
 import { workspaceTarOptions } from "../../../storage/workspace-save-policy.js";
 import type { BoatCommandResult } from "./boat-command-result.js";
 import { BOAT_LISTING_UNREADABLE } from "./boat-command-result.js";
@@ -13,8 +14,9 @@ export const USE_MEMORY = 88;
 // Plan batches against guest memory independently of the per-command output cap.
 const memoryLimit = 32 * 1024 ** 2;
 const chunkBytes = 640 * 1024;
-export function archiveSpace(memory: boolean) {
+export function archiveSpace(memory: boolean, diskOnly = false) {
   const free = (dir: string) => `$(df -B1 --output=avail ${dir} 2>/dev/null | tail -1 | tr -d " ")`;
+  if (diskOnly) return [`available=${free("/tmp")}`];
   if (memory)
     return [
       `available=${free("/dev/shm")}`,
@@ -156,6 +158,23 @@ export async function memoryArchive(
     }),
     { headers: { "content-length": String(first.size) } },
   );
+}
+
+export function archiveOutput(
+  result: BoatCommandResult,
+  limits: WorkspaceExportLimits | undefined,
+  reusing: boolean,
+) {
+  if (result.stdoutTruncated && reusing) throw new ExportCacheMiss();
+  const reuseReport = reusing ? result.stdout : undefined;
+  if (result.exitCode !== PARTS_READY || !limits || result.timedOut || result.stdoutTruncated)
+    return { reuseReport };
+  const newline = reusing ? result.stdout.indexOf("\n") : -1;
+  if (reusing && newline < 0) throw new ExportCacheMiss();
+  return {
+    reuseReport: reuseReport?.slice(0, newline),
+    ...parseParts(result.stdout.slice(newline + 1), limits),
+  };
 }
 
 export function parseParts(report: string, limits: WorkspaceExportLimits) {
