@@ -10,7 +10,6 @@ await unwrapEnvFromKeyManager();
 
 import {
   apnsVoipConfig,
-  CHECKPOINT_DRAIN_MS,
   CodexCatalogCache,
   closeServerFoundation,
   configuredBotEmailProvider,
@@ -35,7 +34,7 @@ import {
   createRunRuntime,
   createRunSandbox,
   createTicketChangeNotifier,
-  drainRuns,
+  drainRunAttempts,
   emailProviderConfigFromEnv,
   GraphileJobPublisher,
   homeCacheSweeper,
@@ -47,7 +46,6 @@ import {
   PiAgentRuntime,
   PostgresRealtimeFanout,
   RemoteDiskAgentHomeStore,
-  RUN_DRAIN_MS,
   RunJobPublisher,
   RunStarter,
   RunWorkerHost,
@@ -145,8 +143,7 @@ async function main() {
   // Only where the deployment says a stopping worker is left alone that long: one killed
   // within seconds would leave a run mid-turn waiting for its lease to expire.
   const draining = process.env.RUN_DRAIN_ENABLED === "true";
-  const runDrain = drainRuns(shutdown.signal, draining ? RUN_DRAIN_MS : 0);
-  const checkpointDrain = drainRuns(shutdown.signal, draining ? CHECKPOINT_DRAIN_MS : 0);
+  const runDrain = drainRunAttempts(shutdown.signal, draining);
   const runs = new RunStarter(realtime, { signal: shutdown.signal });
   const stopMemoryWatch = watchWorkerMemory(() => runs.activeRuns, shutdown.signal);
   const jobs: JobPublisher & JobQueueOrder =
@@ -269,9 +266,7 @@ async function main() {
     ),
     paymentWallet,
     realtime,
-    stoppingSignal: shutdown.signal,
-    shutdownSignal: runDrain.signal,
-    checkpointShutdownSignal: checkpointDrain.signal,
+    ...runDrain.signals,
   });
 
   const jobHost: JobWorkerHost =
@@ -339,7 +334,6 @@ async function main() {
     })());
   const stopNow = () => {
     runDrain.end();
-    checkpointDrain.end();
     return stop();
   };
   // Exit rather than wait on a hung job that was handed back, which another worker now retries.

@@ -117,7 +117,7 @@ export interface CommandRequest {
 export type ProcessEvent =
   | { type: "stdout"; data: string }
   | { type: "stderr"; data: string }
-  | { type: "exit"; code: number };
+  | { type: "exit"; code: number; stdoutTruncated?: boolean };
 
 export interface ScreenRequest {
   view: "stream" | "snapshot";

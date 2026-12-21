@@ -1019,6 +1019,29 @@ describe("BoatSandboxProvider", () => {
     },
   );
 
+  it("keeps the only copy on its original disk and refuses an empty replacement", async () => {
+    const { api, provider, computer } = await boat();
+    const resume = () =>
+      provider.provision(
+        {
+          botId: computer.botId,
+          homePath: "/unused",
+          providerRef: computer.providerRef,
+          providerKind: "boat",
+          resumeOnly: true,
+        },
+        context,
+      );
+    api.setState(computer.id, "archived");
+    await expect(resume()).resolves.toMatchObject({
+      providerRef: computer.providerRef,
+      fresh: false,
+    });
+    api.expire(computer.id);
+    await expect(resume()).rejects.toMatchObject({ name: "SandboxNotFoundError" });
+    expect(api.creates).toHaveLength(1);
+  });
+
   it.each(lifecycle)(
     "reconnecting on %s keeps a usable sandbox or replaces it",
     async (_name, setup, outcome) => {
@@ -2475,13 +2498,16 @@ describe("BoatSandboxProvider", () => {
     await provider.prepare(computer, context);
 
     let stdout = "";
+    let truncated = false;
     for await (const event of provider.execute(
       computer,
       { argv: ["echo", "é".repeat(600_000)], timeoutMs: 20 * 60_000 },
       context,
     )) {
       if (event.type === "stdout") stdout += event.data;
+      if (event.type === "exit") truncated = !!event.stdoutTruncated;
     }
+    expect(truncated).toBe(true);
     expect(Buffer.byteLength(stdout)).toBeLessThanOrEqual(1_000_000);
     expect(stdout).toMatch(/^é+\n$/);
   });
@@ -2930,6 +2956,11 @@ describe("BoatSandboxProvider", () => {
   });
 
   it.each([
+    [
+      "truncation",
+      { exitCode: 0, timedOut: false, stdoutTruncated: true },
+      "could not list Boat workspace (incomplete output)",
+    ],
     ["exit 1", { exitCode: 1, timedOut: false }, "could not list Boat workspace (exit 1)"],
     ["timeout", { exitCode: 124, timedOut: true }, "could not list Boat workspace (timed out)"],
   ])("reports a failed directory listing by its %s, not its output", async (_, ending, message) => {
@@ -3087,6 +3118,7 @@ describe("BoatSandboxProvider", () => {
 
   it.each([
     ["timed out", { exitCode: 124, timedOut: true }, "timed out"],
+    ["lost output", { exitCode: 0, timedOut: false, stdoutTruncated: true }, "incomplete output"],
     ["met an unreadable file", { exitCode: 3, timedOut: false }, "an entry could not be read"],
   ])("reports a workspace archive that %s without its output", async (_name, ending, status) => {
     const output = "/home/user/rakazo-home/private.txt\n";
@@ -3541,6 +3573,69 @@ describe("BoatSandboxProvider", () => {
     ).rejects.toBeInstanceOf(SandboxFileTooLargeError);
     expect(sink.events.filter((e) => e.message === "sandbox.download_failed")).toEqual([]);
   });
+
+  it.each(["same", "changed", "short", "cancelled"])(
+    "handles an interrupted workspace download (%s)",
+    async (replay) => {
+      const { api, provider, computer } = await boat();
+      await provider.prepare(computer, context);
+      api.files(computer.id).set("/home/user/rakazo-home/kept.txt", {
+        content: Buffer.from("kept"),
+        executable: false,
+      });
+      const mint = vi.spyOn(FakeBoatApi.prototype, "createDownloadUrl");
+      const controller = new AbortController();
+      let downloads = 0;
+      vi.mocked(globalThis.fetch).mockImplementation(async (url) => {
+        const bytes = new Uint8Array(await serveFakeBoatDownload(String(url))!.arrayBuffer());
+        if (++downloads === 1) {
+          return new Response(
+            new ReadableStream<Uint8Array>(
+              {
+                start(controller) {
+                  controller.enqueue(bytes.slice(0, 16));
+                },
+                pull(stream) {
+                  if (replay === "cancelled") controller.abort(new Error("save cancelled"));
+                  stream.error(new TypeError("terminated"));
+                },
+              },
+              { highWaterMark: 0 },
+            ),
+          );
+        }
+        if (replay === "changed") bytes[0] = 0;
+        if (replay === "short") return new Response(bytes.slice(0, 8));
+        return new Response(
+          new ReadableStream<Uint8Array>({
+            start(controller) {
+              controller.enqueue(bytes.slice(0, 7));
+              controller.enqueue(bytes.slice(7));
+              controller.close();
+            },
+          }),
+        );
+      });
+      const result = exportAll(provider, computer, controller.signal);
+      if (replay === "cancelled") {
+        await expect(result).rejects.toThrow("save cancelled");
+        expect(downloads).toBe(1);
+        return;
+      }
+      if (replay === "same") {
+        expect(
+          (await result).map((file) => [file.path, Buffer.from(file.content).toString()]),
+        ).toEqual([["kept.txt", "kept"]]);
+      } else {
+        await expect(result).rejects.toBeInstanceOf(SandboxUnresponsiveError);
+      }
+      expect(downloads).toBe(2);
+      expect(mint.mock.calls[1]?.[0].fileUrlRequest.path).toBe(
+        mint.mock.calls[0]?.[0].fileUrlRequest.path,
+      );
+      expect(archivesLeft(api, computer)).toEqual([]);
+    },
+  );
 
   it("reports a workspace archive whose connection drops mid-download as unresponsive", async () => {
     const sink = createTestSink();

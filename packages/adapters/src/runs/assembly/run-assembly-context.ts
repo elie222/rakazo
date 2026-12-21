@@ -232,6 +232,7 @@ export async function createRunContext(
         : { ...task, prompt: parts.turnContext.routinePrompt },
     context,
     abortController: runAbortController,
+    toolAbortController: parts.connected.toolAbortController,
     runtimeAbortController: new AbortController(),
     fleetRun,
     secrets: runSecrets,

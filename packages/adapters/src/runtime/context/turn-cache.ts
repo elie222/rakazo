@@ -105,6 +105,7 @@ export interface TurnDiagnostic {
     | "matched"
     | "partial"
     | "retained";
+  earlierReply?: boolean;
   hintMiss?: TurnCacheMiss;
   ageMs?: number;
   previousInputTokens?: number;
@@ -240,9 +241,23 @@ export function warmHistory(
   const { strategy } = built.decision;
   if (strategy !== "retrieval" && strategy !== "cache-aware") return { reason: "strategy" };
   const config = request.model;
-  const end = ctx.messages.findLastIndex((message) => message.role === "assistant");
-  const reply = ctx.messages[end] as CachedReply | undefined;
-  if (!reply) return { reason: "no-assistant" };
+  const last = ctx.messages.findLastIndex((message) => message.role === "assistant");
+  if (last < 0) return { reason: "no-assistant" };
+  // Delivery receipts have no hint and a peer can use different instructions.
+  // Choose one candidate, then verify the whole prefix against authorized history.
+  const system = ctx.messages.filter((message) => message.role === "system");
+  const current = turnComponents(config, model, { ...ctx, messages: system }, system.map(hash));
+  const candidate = ctx.messages.findLastIndex((message: CachedReply) => {
+    const hint = message[turnCache];
+    if (message.role !== "assistant" || !hint) return false;
+    const old = hint.diagnostics;
+    if (!old) return true; // Older hints still get full digest verification.
+    return (
+      old.route === current.route && old.system === current.system && old.tools === current.tools
+    );
+  });
+  const end = candidate < 0 ? last : candidate;
+  const reply = ctx.messages[end] as CachedReply;
   const prior = reply[turnCache];
   if (!prior) return { reason: "no-hint", hintMiss: reply[turnCacheMiss] };
   if (built.cacheRequest.startedAt === undefined) return { reason: "no-clock" };
@@ -250,7 +265,11 @@ export function warmHistory(
   // For unknown protocols only a measured read or write creates a hint. Limit speculation to
   // a short follow-up, without advertising a provider retention guarantee.
   const retention = turnRetentionMs(model, config.cacheCapabilities) ?? 300_000;
-  const stats = { ageMs: age, previousInputTokens: prior.diagnostics?.inputTokens };
+  const stats = {
+    ...(end !== last && { earlierReply: true }),
+    ageMs: age,
+    previousInputTokens: prior.diagnostics?.inputTokens,
+  };
   if (age < 0) return { ...stats, reason: "clock-skew" };
   if (!retention) return { ...stats, reason: "disabled" };
   if (age >= retention) return { ...stats, reason: "expired" };
@@ -309,9 +328,14 @@ export function warmHistory(
       turnDigest(config, model, head, hashes.slice(0, verified)) !== old.latest.prefix
     )
       return miss;
+  }
+  if (verified !== prior.count || end !== last) {
+    // Require the fresh suffix, including every intervening message. Signatures
+    // from another turn can be bound to a different system prompt.
     const tail = messages.slice(verified);
-    if (tail.some((message, i) => message !== fresh[fresh.length - tail.length + i])) return miss;
-    messages = withoutThinkingFrom(messages, verified);
+    if (tail.some((message, i) => message !== fresh[fresh.length - tail.length + i]))
+      return { ...stats, reason: "selection" };
+    messages = withoutThinkingFrom(messages, verified === prior.count ? verified + 1 : verified);
   }
   if (messages.length === fresh.length && messages.every((message, i) => message === fresh[i]))
     return {

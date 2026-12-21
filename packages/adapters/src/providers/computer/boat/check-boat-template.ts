@@ -59,15 +59,19 @@ PYTHONPATH="${dependency}" python3 -c 'import sample_dependency as dep; assert d
       const before = await remaining();
       assert.ok(before > 0 && before <= 90);
     }
-    let exit: number | undefined;
-    for await (const event of provider.execDevSandbox(
-      ref,
-      { command, ttlSeconds, timeoutMs: 30000 },
-      context,
-    )) {
-      if (event.type === "exit") exit = event.code;
+    async function execute(script: string) {
+      let exit: number | undefined;
+      for await (const event of provider.execDevSandbox(
+        ref,
+        { command: script, ttlSeconds, timeoutMs: 30000 },
+        context,
+      )) {
+        if (event.type === "exit") exit = event.code;
+      }
+      if (exit !== 0) throw new Error(`Dependency or identity check failed (exit ${exit})`);
     }
-    if (exit !== 0) throw new Error(`Dependency or identity check failed (exit ${exit})`);
+    const marker = `"${dependency}/consumer"`;
+    await execute(from ? `${command}\nprintf '%s' "${botId}" > ${marker}` : command);
     if (from) {
       const after = await remaining();
       process.stdout.write(`Deadline seconds 60 to ${Math.round(after)}\n`);
@@ -78,6 +82,18 @@ PYTHONPATH="${dependency}" python3 -c 'import sample_dependency as dep; assert d
       attempted = true;
       await provider.saveDevTemplate(ref, templateRef, context);
       process.stdout.write("Snapshot ready\n");
+    } else {
+      const computer = { id: ref.id, botId, kind: ref.kind, providerRef: sandboxId };
+      await provider.stop(computer, context);
+      assert.ok(await provider.isStopped(computer, context));
+      const resume = performance.now();
+      // Only this guest has the marker. A new copy of the template must fail.
+      await execute(`${command}\ntest "$(cat ${marker})" = "${botId}"`);
+      const seconds = await remaining();
+      assert.ok(seconds > ttlSeconds - 60 && seconds <= ttlSeconds + 30);
+      process.stdout.write(
+        `Resume verified in ${Math.round(performance.now() - resume)} ms, deadline ${Math.round(seconds)} s\n`,
+      );
     }
   } finally {
     await provider.deleteDevSandbox(ref, AbortSignal.timeout(90_000));

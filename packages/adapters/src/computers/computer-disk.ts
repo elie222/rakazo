@@ -1,8 +1,13 @@
 import { createHash } from "node:crypto";
-import type { AdapterContext, ComputerRef, SandboxProvider } from "@rakazo/adapter-kit";
+import type {
+  AdapterContext,
+  ComputerRef,
+  SandboxProvider,
+  WorkspaceExportLimits,
+} from "@rakazo/adapter-kit";
 import { BackupGroupSchema } from "@rakazo/contracts";
 import { deadlineSignal } from "@rakazo/core";
-import type { PrismaClient } from "@rakazo/db";
+import type { Computer, Prisma, PrismaClient } from "@rakazo/db";
 import { readJsonColumn } from "@rakazo/db";
 import { getLogger } from "@rakazo/logging";
 import { z } from "zod";
@@ -192,4 +197,55 @@ export function currentSaveLimit(computer: {
     last.savedAt === (computer.homeRevisionAt?.getTime() ?? null)
   )
     return last;
+}
+
+export const SAVE_LIMIT_RETRY_MS = 30 * 60_000;
+
+/** A smaller disk can mean cleanup. Reuse a fresh reading if the retry still fails. */
+export async function checkSaveBackoff(
+  computer: Parameters<typeof currentSaveLimit>[0] & { diskUsedBytes: bigint | null },
+  limits: WorkspaceExportLimits,
+  probe: (() => Promise<ComputerDisk | undefined>) | undefined,
+): Promise<ComputerDisk | "skip" | undefined> {
+  const last = currentSaveLimit(computer);
+  const now = Date.now();
+  if (
+    !last ||
+    last.maxBytes !== limits.maxBytes ||
+    last.maxFiles !== limits.maxFiles ||
+    last.attemptedAt > now ||
+    last.retryAt <= now ||
+    last.retryAt > last.attemptedAt + SAVE_LIMIT_RETRY_MS
+  )
+    return;
+  if (last.diskUsedBytes !== null) {
+    if (computer.diskUsedBytes !== null && computer.diskUsedBytes < last.diskUsedBytes) return;
+    const disk = await probe?.();
+    if (disk && disk.diskUsedBytes < last.diskUsedBytes) return disk;
+  }
+  getLogger().info("computer.checkpoint_backoff", {
+    "computer.id": computer.id,
+    provider: computer.kind,
+    limit: last.limit,
+    retryAt: last.retryAt,
+  });
+  return "skip";
+}
+
+/** Booting revokes screen links even when the same disk resumes unchanged. */
+export async function retainSaveLimitOnResume(tx: Prisma.TransactionClient, computer: Computer) {
+  if (!computer.homeSaveLimit || !computer.providerRef) return;
+  const last = currentSaveLimit(computer);
+  if (!last || last.disk !== saveLimitDisk(computer.kind, computer.providerRef)) return;
+  const generation = computer.screenGeneration + 1;
+  await tx.computer.updateMany({
+    where: {
+      id: computer.id,
+      screenGeneration: generation,
+      homeRevision: computer.homeRevision,
+      homeRevisionAt: computer.homeRevisionAt,
+      homeSaveLimit: { equals: computer.homeSaveLimit },
+    },
+    data: { homeSaveLimit: { ...last, generation } },
+  });
 }

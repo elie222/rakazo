@@ -127,11 +127,27 @@ export async function* readBlocks(
   // Bound decoded data to three 8 MiB parts, even if the first read stalls.
   // Finish all requests before returning an error or starting the next batch.
   const parts = await index(source);
-  const batch = 3;
-  for (let i = 0; i < parts.length; i += batch) {
-    const results = await Promise.allSettled(parts.slice(i, i + batch).map(read));
-    for (const result of results) {
+  for (let i = 0; i < parts.length; ) {
+    // A shared payload can occur on both sides of a file header. Only share
+    // reads of the same object with the same expected digest within this batch.
+    const batch: Part[] = [];
+    const slot = (part: Part) =>
+      batch.findIndex(
+        (p) => p.id === part.id && p.baseline === part.baseline && p.hash === part.hash,
+      );
+    let end = i;
+    for (; end < parts.length; end++) {
+      const part = parts[end]!;
+      if (slot(part) >= 0) continue;
+      if (batch.length === 3) break;
+      batch.push(part);
+    }
+    const results = await Promise.allSettled(batch.map(read));
+    for (; i < end; i++) {
       signal?.throwIfAborted();
+      const part = parts[i]!;
+      const position = slot(part);
+      const result = results[position]!;
       if (result.status === "rejected") throw result.reason;
       yield* result.value;
     }

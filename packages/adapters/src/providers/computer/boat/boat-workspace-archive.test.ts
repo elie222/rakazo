@@ -18,7 +18,10 @@ import { gunzipSync } from "node:zlib";
 import type { WorkspaceExportLimits } from "@rakazo/adapter-kit";
 import { SandboxUnresponsiveError } from "@rakazo/adapter-kit";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { RestoreFiles } from "../../../computers/computer-workspace.js";
+import {
+  checkpointComputerWorkspace,
+  RestoreFiles,
+} from "../../../computers/computer-workspace.js";
 import { ExportCacheMiss, WorkspaceExport } from "../../../computers/workspace-export.js";
 import { LocalAgentHomeStore } from "../../../storage/home.js";
 import { packHome } from "../../../storage/home-archive.js";
@@ -403,6 +406,45 @@ describe.skipIf(process.platform === "win32")("Boat restore", () => {
   });
 });
 
+it("resumes large file reuse after a deleted bot's files are gone", async () => {
+  const { dir } = await workspace();
+  const store = new LocalAgentHomeStore(dir);
+  const provider = fakeBoatProvider(new FakeBoatApi());
+  const context = {
+    operationId: "test",
+    traceId: "trace",
+    spaceId: "space",
+    userId: "user",
+    signal: new AbortController().signal,
+  };
+  const computer = { id: "team", botId: "team", kind: "boat", providerRef: "guest" } as const;
+  const candidates: number[] = [];
+  const bytes = Buffer.alloc(16 * 1024 ** 2);
+  provider.exportWorkspace = async function* (_, ctx, limits) {
+    const plan = WorkspaceExport.plans.get(limits!)!;
+    await plan.prepare(ctx.signal);
+    candidates.push(plan.candidates.size);
+    if (candidates.length === 1) yield { path: "bots/gone/private", content: Buffer.from("old") };
+    const file = {
+      path: "shared/large",
+      body: (async function* () {
+        yield bytes;
+      })(),
+    };
+    yield { path: file.path, body: plan.track(file) };
+  };
+  for (let i = 0; i < 3; i++) {
+    await checkpointComputerWorkspace(store, provider, "team", computer, context, {
+      prisma: {
+        botDeletion: { findMany: async () => [{ id: "gone" }] },
+        computer: { findFirst: async () => ({ state: "running", screenGeneration: 1 }) },
+      } as never,
+      computer: { id: "team", spaceId: "space", scope: "team" },
+    });
+  }
+  expect(candidates).toEqual([0, 0, 1]);
+});
+
 it.skipIf(process.platform === "win32")(
   "only reuses unchanged regular files from the current inventory",
   async () => {
@@ -442,7 +484,7 @@ it.skipIf(process.platform === "win32")(
     const entry = `./${name}\0`;
     const hit = await filter(entry);
     expect(hit.list).toBe("");
-    expect((await filter("")).report.trim()).toBe("RKZ1 END");
+    expect((await filter("")).report.trim()).toBe("RKZ2 END");
     const mixed = await filter(`./one\0${entry}./two\0`, `3\n${bytes.length}\n5\n`);
     expect(mixed.report).toBe(hit.report);
     const split = spawnSync("bash", ["-c", prepareParts], {
@@ -453,7 +495,17 @@ it.skipIf(process.platform === "win32")(
     const { parts } = parseParts(split.stdout, { maxFiles: 2, maxBytes: 8 });
     expect(parts.map((part) => part.maxBytes)).toEqual([3, 5]);
     await chmod(file, 0o700);
-    expect((await filter(entry)).list).toBe(entry);
+    const changed = await filter(entry);
+    expect(changed.list).toBe("");
+    const modePlan = plan();
+    await modePlan.prepare(signal);
+    for await (const f of modePlan.recover(changed.report, signal)) {
+      expect(f.executable).toBe(true);
+      await drain(f.body);
+    }
+    expect(modePlan.reusedBytes).toBe(bytes.length);
+    const counts = { bytes: bytes.length, files: 1 };
+    expect(modePlan.summary(counts)).not.toEqual(first.summary(counts));
     await chmod(file, 0o600);
     bytes[0] = 43;
     await writeFile(file, bytes);

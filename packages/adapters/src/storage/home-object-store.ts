@@ -25,12 +25,14 @@ import {
 import type { HomeCacheOptions, HomeCacheState } from "./home-cache-lock.js";
 import { canDetachHome, sameComputer, withHomeEvictionLock } from "./home-cache-lock.js";
 import { blockOwners, incrementalHomes } from "./home-incremental.js";
+import type { ExportCounts } from "./home-object.js";
 import {
   downloadHome,
-  HOMES_PREFIX,
+  exportsDiffer,
   objectKey,
   planHomeBlocks,
   reuseCheckpoint,
+  storedRevisions,
   teamEntries,
   uploadHome,
 } from "./home-object.js";
@@ -52,7 +54,6 @@ import {
 import { stagingPeers } from "./workspace-staging.js";
 
 type FileEdit = { filePath: string; content: string };
-type ExportCounts = { bytes: number; files: number };
 
 /** A remote computer's cached copy nothing has read for this long is removed. */
 export const IDLE_CACHE_MS = 60 * 60_000;
@@ -697,13 +698,9 @@ export class ObjectAgentHomeStore extends LocalAgentHomeStore {
     if (options.restoreId !== undefined && options.restoreId !== restoreId)
       throw new HomeSaveConflictError();
     signal?.throwIfAborted();
-    // Counts can rule out reuse. Only an authenticated byte comparison can confirm it.
     const hint = this.recentExports.get(botId);
     const changed =
-      hint &&
-      hint.revision === base &&
-      options.counts &&
-      (hint.bytes !== options.counts.bytes || hint.files !== options.counts.files);
+      hint && hint.revision === base && options.counts && exportsDiffer(hint, options.counts);
     if (
       this.compress &&
       options.source &&
@@ -915,9 +912,14 @@ export class ObjectAgentHomeStore extends LocalAgentHomeStore {
   async earlierVersions(botId: string): Promise<HomeVersion[]> {
     const listed = await this.records.versions(botId);
     if (!listed) return [];
-    const present = await this.storedRevisions(listed.storageId);
-    return listed.versions
-      .filter((version) => version.revision !== listed.current && present.has(version.revision))
+    const earlier = listed.versions.filter((version) => version.revision !== listed.current);
+    const present = await storedRevisions(
+      this.storage,
+      listed.storageId,
+      earlier.map((v) => v.revision),
+    );
+    return earlier
+      .filter((version) => present.has(version.revision))
       .sort((a, b) => b.savedAt.getTime() - a.savedAt.getTime());
   }
 
@@ -929,18 +931,10 @@ export class ObjectAgentHomeStore extends LocalAgentHomeStore {
     const listed = await this.records.versions(botId);
     if (
       !listed?.versions.some((version) => version.revision === revision) ||
-      !(await this.storedRevisions(listed.storageId)).has(revision)
+      !(await storedRevisions(this.storage, listed.storageId, [revision])).has(revision)
     )
       throw new HomeVersionNotFoundError();
     await this.records.restore(botId, listed.storageId, revision);
-  }
-
-  private async storedRevisions(storageId: string) {
-    const prefix = `${HOMES_PREFIX}${storageId}/`;
-    const present = new Set<string>();
-    for await (const object of this.storage.list(prefix))
-      present.add(object.key.slice(prefix.length));
-    return present;
   }
 
   /**

@@ -259,9 +259,9 @@ describePostgres("computer runs (PostgreSQL)", () => {
     },
   );
 
-  it("ends the run when the provider has already lost the sandbox", async () => {
+  it("ends a lost run but refuses a blank replacement before the first save", async () => {
     const o = await owner();
-    await o.start();
+    const original = await o.start();
     o.sandbox.exportWorkspace = async function* () {
       yield* [];
       throw Object.assign(new Error("sandbox removed"), { name: "SandboxNotFoundError" });
@@ -271,8 +271,10 @@ describePostgres("computer runs (PostgreSQL)", () => {
 
     expect(await system.computer.findUniqueOrThrow({ where: { id: o.id } })).toMatchObject({
       state: "stopped",
-      providerRef: null,
+      providerRef: original.providerRef,
     });
+    vi.spyOn(o.sandbox, "provision").mockResolvedValueOnce({ ...original, fresh: true });
+    await expect(o.start()).rejects.toMatchObject({ name: "ComputerRecoveryRequiredError" });
     expect(await o.runs()).toEqual([
       expect.objectContaining({ endedAt: expect.any(Date), endReason: "gone" }),
     ]);

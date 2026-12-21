@@ -11,17 +11,18 @@ const script = String.raw`
 import hashlib, json, os, stat, sys
 archive, proofs = sys.argv[1], json.loads(sys.argv[2])
 listing, sizes = archive+".list", archive+".sizes"
-def matches(name, size, proof):
+def verified_mode(name, size, proof):
     with open(name, 'rb', opener=lambda p,f: os.open(p, f | os.O_NOFOLLOW | os.O_NONBLOCK)) as src:
         before = os.fstat(src.fileno())
         if not stat.S_ISREG(before.st_mode) or before.st_size != size:
-            return False
-        digest = hashlib.sha256(name[2:] + b'\0' + (b'1' if before.st_mode & 0o111 else b'0'))
+            return None
+        digest = hashlib.sha256(name[2:] + b'\0')
         for chunk in iter(lambda: src.read(1024*1024), b''):
             digest.update(chunk)
         after = os.lstat(name)
-        return (os.path.samestat(before, after) and before.st_ctime_ns == after.st_ctime_ns
-            and hashlib.sha256(digest.hexdigest().encode()).hexdigest() == proof)
+        if (os.path.samestat(before, after) and before.st_ctime_ns == after.st_ctime_ns
+            and hashlib.sha256(digest.hexdigest().encode()).hexdigest() == proof):
+            return 1 if before.st_mode & 0o111 else 0
 used = []
 with open(listing,'rb') as src, open(listing+'.delta','xb') as out, \
      open(sizes,'rb') as lengths, open(sizes+'.delta','xb') as kept:
@@ -36,8 +37,9 @@ with open(listing,'rb') as src, open(listing+'.delta','xb') as out, \
             ident = hashlib.sha256(name[2:]).hexdigest()
             if name.startswith(b'./') and ident in proofs:
                 try:
-                    if matches(name,*proofs[ident]):
-                        used.append(ident)
+                    mode = verified_mode(name,*proofs[ident])
+                    if mode is not None:
+                        used.append(f"{ident}:{mode}")
                         del proofs[ident]
                         continue
                 except OSError:
@@ -48,5 +50,5 @@ with open(listing,'rb') as src, open(listing+'.delta','xb') as out, \
         sys.exit(1)
 os.replace(sizes+'.delta',sizes)
 os.replace(listing+'.delta',listing)
-print('RKZ1',*used,'END')
+print('RKZ2',*used,'END')
 `;

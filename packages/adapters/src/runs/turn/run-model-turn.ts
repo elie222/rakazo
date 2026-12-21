@@ -64,7 +64,7 @@ export async function runModelTurn(
   const { activeModel } = turn.fallbacks;
   const { ctx } = turn;
   const { state } = turn.ctx;
-  const finish = () => {
+  const allowFinalSave = () => {
     const checkpoint = ctx.computer.checkpoint;
     if (
       deps.checkpointShutdownSignal &&
@@ -74,17 +74,21 @@ export async function runModelTurn(
     ) {
       bindRunShutdown(hold, deps.checkpointShutdownSignal);
     }
+  };
+  const finish = () => {
+    allowFinalSave();
     return completeRun(ctx);
   };
   // Shutdown must not finalize the attempt. The finally block queues the run
   // when this worker still owns it.
   const interruptedByShutdown = async () => {
     if (!deps.shutdownSignal?.aborted) return false;
-    if (!ctx.state.terminalCheckpointComplete) {
-      await ctx.computer.checkpoint.flush().catch(() => undefined);
-      if (state.lease.valid && ctx.computer.checkpoint.hasLocalChanges())
-        await bestEffort("run.save_interrupted_workspace", saveInterruptedWorkspace(ctx));
-    }
+    if (
+      !state.terminalCheckpointComplete &&
+      state.lease.valid &&
+      ctx.computer.checkpoint.hasLocalChanges()
+    )
+      await bestEffort("run.save_interrupted_workspace", saveInterruptedWorkspace(ctx));
     return true;
   };
   try {
@@ -119,6 +123,12 @@ export async function runModelTurn(
         caughtError = completionError;
       }
     }
+    // The drain deadline can expire during the failed turn's save too.
+    if (!state.terminalCheckpointComplete && !deps.shutdownSignal?.aborted) {
+      allowFinalSave();
+      await ctx.computer.checkpoint.flush().catch(() => undefined);
+    }
+    if (await interruptedByShutdown()) return;
     if (isDatabaseUnavailable(caughtError)) {
       await requeueRunAfterDatabaseOutage(ctx);
       return;
