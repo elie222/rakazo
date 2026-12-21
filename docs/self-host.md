@@ -236,12 +236,12 @@ the deployment model switch to DigitalOcean only through the two settings above,
 Rakazo is free; DigitalOcean bills your team. An example for one person running their own server,
 at December 2026 prices:
 
-| | Light use | Daily use |
-| --- | --- | --- |
-| Droplet (Basic, 2 vCPUs, 4 GB) | $24 | $24 |
-| Bot computer (Medium sandbox) | 10 hours, under $1.30 | 40 hours, about $5 |
-| Model (Kimi K2.6) | 5 tasks a day, about $8 | 20 tasks a day, about $33 |
-| **Total a month** | **about $33** | **about $62** |
+|                                | Light use               | Daily use                 |
+| ------------------------------ | ----------------------- | ------------------------- |
+| Droplet (Basic, 2 vCPUs, 4 GB) | $24                     | $24                       |
+| Bot computer (Medium sandbox)  | 10 hours, under $1.30   | 40 hours, about $5        |
+| Model (Kimi K2.6)              | 5 tasks a day, about $8 | 20 tasks a day, about $33 |
+| **Total a month**              | **about $33**           | **about $62**             |
 
 A task here is about 50,000 input and 2,000 output tokens. Cached input costs a fifth as much, so
 long conversations often cost less. Most tasks never open the computer, and Rakazo pauses it when
