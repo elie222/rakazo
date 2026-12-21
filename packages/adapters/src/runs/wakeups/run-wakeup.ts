@@ -6,6 +6,7 @@ import type {
   JobQueueOrder,
   JobTransaction,
   JobWorkerHost,
+  OnJobScheduled,
   QueuedAhead,
   RealtimeFanout,
 } from "@rakazo/adapter-kit";
@@ -188,8 +189,8 @@ export class RunJobPublisher implements JobPublisher, JobQueueOrder {
     private readonly starter: RunStarter,
   ) {}
 
-  async enqueue(job: BackgroundJob): Promise<void> {
-    if (job.name !== "run.continue") return this.background.enqueue(job);
+  async enqueue(job: BackgroundJob, onScheduled?: OnJobScheduled): Promise<void> {
+    if (job.name !== "run.continue") return this.background.enqueue(job, onScheduled);
     // Only stamp wakeAt on queued runs; unanswered waiting_input / waiting_takeover rows must
     // transition to queued (or carry their own retry wakeAt) before resuming.
     await this.prisma.run.updateMany({

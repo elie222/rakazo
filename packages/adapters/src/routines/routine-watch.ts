@@ -9,7 +9,7 @@ import type {
   SandboxProvider,
   SecretStore,
 } from "@rakazo/adapter-kit";
-import { routineJobKey, routineWakeupJob } from "@rakazo/adapter-kit";
+import { computerSleepJob, routineJobKey, routineWakeupJob } from "@rakazo/adapter-kit";
 import type {
   RoutineWatch,
   RoutineWatchState,
@@ -41,8 +41,12 @@ import {
   parseComputerMode,
   reportJsonColumnOnce,
 } from "@rakazo/db";
-import { getLogger } from "@rakazo/logging";
-import { routineSleepNotAfter, scheduleComputerSleep } from "../computers/computer-idle.js";
+import { bestEffort, getLogger } from "@rakazo/logging";
+import {
+  computerIdleSleepEnabled,
+  routineSleepNotAfter,
+  scheduleComputerSleep,
+} from "../computers/computer-idle.js";
 import { ComputerBusyError, provisionComputer } from "../computers/computer-lifecycle.js";
 import { nativeShellCommandArgv } from "../computers/host/native-shell.js";
 import { privateChatComputer } from "../computers/member-computers.js";
@@ -231,13 +235,14 @@ export async function checkRoutineWatch(
       await checkRestockPage(deps.http, watch, routine.id),
       now,
     );
-  const reading: Reading & WatchBinding =
+  const reading: WatchReading & WatchBinding =
     watch.kind === "http"
       ? await readHttp(deps, watch, routine.id)
       : watch.kind === "tool"
         ? await readTool(deps, routine, watch, now, scheduledAt)
         : await readComputer(deps, routine, watch);
   const outcome: RoutineWatchOutcome = compareReading(previous, reading, now, filter);
+  if (!outcome.changed) await reading.onQuiet?.();
   if (reading.routeKey) outcome.state.routeKey = reading.routeKey;
   if (reading.installId) outcome.state.installId = reading.installId;
   return outcome;
@@ -309,11 +314,37 @@ export function watchFolder(mode: ComputerMode, botId: string): string {
   return mode === "team" ? `${WORKSPACE}/${teamBotWorkspaceDirectory(botId)}` : WORKSPACE;
 }
 
+type WatchReading = Reading & { onQuiet?: () => Promise<void> };
+
+function scheduleWatchSleep(jobs: JobPublisher, computerId: string, started: boolean) {
+  if (!computerIdleSleepEnabled()) return;
+  // The sleep job is also the fallback if the worker dies during the command.
+  const deadline = new Date(Date.now() + CHECK_TIMEOUT_MS + 5_000);
+  if (!started) {
+    scheduleComputerSleep(jobs, computerId, undefined, deadline);
+    return;
+  }
+  const idle = routineSleepNotAfter();
+  const job = computerSleepJob(computerId, idle > deadline ? idle : deadline);
+  let advance: ((at: Date) => Promise<void>) | undefined;
+  const pending = bestEffort(
+    "schedule watch sleep",
+    jobs.enqueue(job, (move) => {
+      advance = move;
+    }),
+  );
+  return async () => {
+    const at = process.env.ROUTINE_SANDBOX_IDLE_MS?.trim() ? idle : new Date(Date.now() + 30_000);
+    await pending;
+    if (at < deadline) await bestEffort("advance watch sleep", advance?.(at));
+  };
+}
+
 async function readComputer(
   deps: RoutineWatchDeps,
   routine: RoutineWatchTarget,
   watch: RoutineWatch,
-): Promise<Reading> {
+): Promise<WatchReading> {
   const linked = await deps.prisma.bot.findUnique({
     where: { id: routine.botId },
     include: { computer: true },
@@ -400,15 +431,11 @@ async function readComputer(
     }
     throw new RoutineWatchError(`Could not start the bot's computer: ${errorText(error)}`);
   }
-  scheduleComputerSleep(
-    deps.jobs,
-    bot.computer.id,
-    computer.started === true ? routineSleepNotAfter() : undefined,
-  );
   // The check's own time budget starts once the computer is up.
   const cwd = resolveBotWorkspaceCwd(mode, bot.id, undefined);
   ctx.signal = AbortSignal.timeout(CHECK_TIMEOUT_MS);
 
+  const onQuiet = scheduleWatchSleep(deps.jobs, computerId, computer.started === true);
   if (watch.kind === "command") {
     // Runs this shell command on the bot's computer every interval, in its folder,
     // without a model or per-run approval: equivalent to the bot running it itself.
@@ -457,7 +484,7 @@ async function readComputer(
       : { fingerprint: sha256(stdout), detail: clip(stdout) || null };
     if (profile === "literal_https_get")
       observeHttpReading(routine.id, watch, result.stdout, reading);
-    return reading;
+    return { ...reading, onQuiet };
   }
 
   const result = await run(
@@ -487,8 +514,8 @@ async function readComputer(
   const fingerprint = sha256(stableStringify(entries));
   const count = Object.keys(entries).length;
   return count > MAX_TRACKED_ENTRIES
-    ? { fingerprint, detail: `${count} watched files; something among them changed.` }
-    : { fingerprint, entries, detail: null };
+    ? { onQuiet, fingerprint, detail: `${count} watched files; something among them changed.` }
+    : { onQuiet, fingerprint, entries, detail: null };
 }
 
 async function run(
