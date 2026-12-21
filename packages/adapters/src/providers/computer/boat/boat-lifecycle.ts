@@ -143,7 +143,7 @@ export class BoatLifecycle {
    * A sandbox in `error` follows Boat's documented order: recover it and wait for it to answer;
    * if it still does not, force-stop it to its last good snapshot and resume that. It is gone
    * instead when it has no snapshot, or when the caller's saved workspace is at least as new,
-   * since a replacement restores that save in full. The rollback happens only on `reconnect`,
+   * since a replacement restores that save in full. Only reconnects that allow replacement may roll back,
    * before anything runs on the sandbox; elsewhere it is reported unavailable until then. On
    * reconnect, only a verified disk fenced for restore can supply files for a newer save.
    *
@@ -155,6 +155,7 @@ export class BoatLifecycle {
     signal?: AbortSignal,
     reconnect?: {
       savedAt?: Date;
+      resumeOnly?: boolean;
       type?: SandboxTypeEnum;
       beginWorkspaceRestore?: () => Promise<void>;
     },
@@ -218,6 +219,7 @@ export class BoatLifecycle {
       }
       const snapshotAt = sandbox.snapshotCompletedAt;
       if (sandbox.state === "archived" && !started) {
+        if (reconnect?.resumeOnly && sandbox.stop?.forced) throw gone(sandbox, "forced_rollback");
         // A stop forced past a failing save, or one whose last save failed, keeps an older
         // snapshot than the workspace the caller saved since; that save wins.
         if (reconnect?.savedAt && snapshotAt && reconnect.savedAt > snapshotAt) {
@@ -259,7 +261,7 @@ export class BoatLifecycle {
         if (forced || !snapshotAt) {
           throw gone(sandbox, forced ? "resume_failed" : "no_snapshot");
         }
-        if (!reconnect) {
+        if (!reconnect || reconnect.resumeOnly) {
           logRecovery("deferred");
           const error = new SandboxUnavailableError({
             cause: new Error(`Boat ${id} is not answering`),
