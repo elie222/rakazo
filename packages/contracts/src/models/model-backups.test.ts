@@ -6,14 +6,12 @@ import {
   distinctModelLabels,
   modelMenuLabels,
   modelRoleChoiceKey,
-  moveBackupChoice,
   providerDisplayName,
   roleConnectionNames,
   roleModelLabel,
-  sameBackupChoices,
   withConnectionName,
 } from "./model-backups.js";
-import type { ModelBackupChoice, ModelCatalogEntry, ModelCredential } from "./model-connections.js";
+import type { ModelCatalogEntry, ModelCredential } from "./model-connections.js";
 import { organizationModelProviders } from "./model-connections.js";
 import { ModelRoleSettingsSchema } from "./model-roles.js";
 
@@ -93,10 +91,6 @@ const credentials: ModelCredential[] = [
     isDefault: false,
     modelId: "custom-model",
   },
-];
-const choices: ModelBackupChoice[] = [
-  { provider: "anthropic", modelId: "claude-sonnet" },
-  { provider: "anthropic", modelId: "claude-haiku" },
 ];
 
 describe("connected backup model choices", () => {
@@ -496,24 +490,6 @@ describe("connected backup model choices", () => {
       "ChatGPT subscription (two@example.com)",
     ]);
   });
-
-  it("moves a backup one place without changing the source list", () => {
-    expect(moveBackupChoice(choices, 1, -1)).toEqual([choices[1], choices[0]]);
-    expect(choices).toEqual([
-      { provider: "anthropic", modelId: "claude-sonnet" },
-      { provider: "anthropic", modelId: "claude-haiku" },
-    ]);
-    expect(moveBackupChoice(choices, 0, -1)).toEqual(choices);
-    expect(moveBackupChoice(choices, 1, 1)).toEqual(choices);
-  });
-
-  it("compares ordered pairs exactly", () => {
-    expect(sameBackupChoices(choices, [...choices])).toBe(true);
-    expect(sameBackupChoices(choices, [choices[1]!, choices[0]!])).toBe(false);
-    expect(sameBackupChoices(choices, [{ ...choices[0]!, modelId: "other" }, choices[1]!])).toBe(
-      false,
-    );
-  });
 });
 
 it("keeps saved Azure connections available for backup selection", () => {
@@ -533,7 +509,6 @@ it("keeps saved Azure connections available for backup selection", () => {
       ],
     ),
   ).toMatchObject([current]);
-  expect(sameBackupChoices([legacy], [current])).toBe(true);
 });
 
 describe("withConnectionName", () => {

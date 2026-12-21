@@ -86,9 +86,3 @@ export function clientUpdateRequired(
   if (!client) return false;
   return (compareBuilds(client.build, minimums[client.kind]) ?? 0) < 0;
 }
-
-export function isClientUpdateRequiredError(error: unknown): boolean {
-  if (typeof error !== "object" || error === null) return false;
-  const { code, status } = error as { code?: unknown; status?: unknown };
-  return code === CLIENT_UPDATE_REQUIRED || status === CLIENT_UPDATE_REQUIRED_STATUS;
-}
