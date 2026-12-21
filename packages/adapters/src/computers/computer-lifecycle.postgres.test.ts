@@ -152,6 +152,39 @@ describePostgres("Team Computer takeover recovery (PostgreSQL)", () => {
     }
   });
 
+  it("compares cleanup after wake with the disk usage at the refused sleep save", async () => {
+    const { root, sandbox, deps, context, ref, row, save } = await runSaveFixture({
+      maxBytes: 2,
+      maxFiles: 10,
+    });
+    const lifecycle = {
+      ...deps,
+      jobs: { enqueue: vi.fn(), cancel: vi.fn(), cancelIn: vi.fn() } as unknown as JobPublisher,
+      events: { append: vi.fn() } as unknown as ThreadEvents,
+      dataDir: root,
+    };
+    let used = 300;
+    vi.spyOn(sandbox, "execute").mockImplementation(async function* () {
+      yield { type: "stdout", data: `disk 400 ${used} ${400 - used} 75% /` };
+      yield { type: "exit", code: 0 };
+    });
+    try {
+      await sandbox.writeFile(ref, { path: "file", content: Buffer.from("abc") }, context);
+      await sleepComputerIfIdle(lifecycle, row.id);
+      const asleep = await prisma.computer.findUniqueOrThrow({ where: { id: row.id } });
+      expect(asleep.state).toBe("suspended");
+      expect(currentSaveLimit(asleep)?.diskUsedBytes).toBe(300 * 1024);
+      await provisionComputer(lifecycle, row.id, { ...context, botId: undefined });
+      await expect(save()).resolves.toBeUndefined();
+      await sandbox.writeFile(ref, { path: "file", content: Buffer.from("a") }, context);
+      used = 120;
+      await expect(save()).resolves.toBeTruthy();
+    } finally {
+      await prisma.computer.delete({ where: { id: row.id } });
+      await rm(root, { recursive: true, force: true });
+    }
+  });
+
   it("backs off oversized run saves across workers but still checkpoints before stop", async () => {
     const limits = { maxBytes: 2, maxFiles: 10 };
     const { root, sandbox, deps, context, ref, row, save } = await runSaveFixture(limits);

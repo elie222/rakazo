@@ -474,7 +474,8 @@ export async function provisionComputer(
                 existing.homeRevision === "empty"
                   ? undefined
                   : (existing.homeRevisionAt ?? undefined),
-              ...(!reconnecting &&
+              ...(!resumeOnly &&
+              !reconnecting &&
               existing.providerRef &&
               existing.homeRevisionAt &&
               !existing.restoreRetryAt &&
@@ -688,6 +689,7 @@ export async function provisionComputer(
           kind: ref.kind,
           ownConnection: ref.ownConnection === true,
           restorePending: false,
+          ...(replacement && existing.homeBackupPendingAt && { homeBackupPendingAt: null }),
           restoreRetryAt: null,
           runningSince,
           lastForegroundAt: new Date(),

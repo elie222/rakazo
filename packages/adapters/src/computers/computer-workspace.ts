@@ -478,6 +478,7 @@ export async function checkpointComputerWorkspace(
     computer: { id: string; scope: string; spaceId: string };
     /** Called once the export has finished, just before the files are stored. */
     onExported?: () => void;
+    diskReading?: Promise<ComputerDisk | undefined>;
   } & SaveOptions,
   /** Defaults to the home store's configured limits. */
   saveLimits: WorkspaceExportLimits = home.saveLimits ?? WORKSPACE_SAVE_LIMITS,
@@ -651,7 +652,10 @@ export async function checkpointComputerWorkspace(
       // The run may have grown the workspace since startup. Compare later cleanup
       // against the refused save and keep the stored reading in sync with it.
       if (!context.signal.aborted) measured ??= await probe?.();
-      const used = measured?.diskUsedBytes ?? before.diskUsedBytes;
+      const used =
+        measured?.diskUsedBytes ??
+        (await record.diskReading)?.diskUsedBytes ??
+        before.diskUsedBytes;
       const attemptedAt = Date.now();
       // updatedAt also fences the sleep claim. Never renew or overwrite a changed claim.
       await bestEffort(
