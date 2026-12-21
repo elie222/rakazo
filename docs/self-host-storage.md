@@ -239,8 +239,10 @@ Other values disable incremental writes. Check `home.incremental` on
 `home.storage.uploaded` to confirm the format actually written.
 
 A revision stores an encrypted list of independently encrypted parts. Changed
-saves can reuse matching parts from the same computer’s first incremental save
-of the UTC day. Parts added later that day may be written again. A new day
+saves can reuse matching parts from one earlier save of the same computer that
+UTC day. The writer can switch to a newer group of parts when it holds more
+data. If two substantial groups stay unchanged across edits, the writer can
+combine them in one full upload so future edits can reuse both. A new UTC day
 starts an independent baseline. The sweep keeps baseline parts while any
 retained revision depends on them. Include the entire home prefix in copies.
 
