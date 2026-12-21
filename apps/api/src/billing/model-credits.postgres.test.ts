@@ -83,6 +83,14 @@ dbTests("model credit billing service", () => {
       byokFreeUntil: null,
     });
   });
+  it("offers no more than $100 before the organization has paid", async () => {
+    await expect(
+      service.purchaseCredits(actor, { amountCents: 20000, monthly: false }),
+    ).rejects.toMatchObject({ code: "CREDIT_AMOUNT_NOT_OFFERED" });
+    await expect(service.status(actor)).resolves.toMatchObject({
+      creditAmounts: [2000, 5000, 10000],
+    });
+  });
   it("does not grant credits for checkout creation, grants a paid monthly invoice once", async () => {
     await service.purchaseCredits(actor, { amountCents: 2000, monthly: true });
     await expect(service.status(actor)).resolves.toMatchObject({ funding: null, balanceUsd: 0 });
@@ -96,6 +104,7 @@ dbTests("model credit billing service", () => {
       monthlyAmountCents: 2000,
       state: "active",
       trialAvailable: false,
+      creditAmounts: [2000, 5000, 10000, 20000],
     });
   });
   it("adds one-time topups without adding a second subscription", async () => {
