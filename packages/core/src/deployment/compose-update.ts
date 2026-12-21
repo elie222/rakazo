@@ -155,17 +155,6 @@ export function compareReleaseTags(a: ReleaseTag, b: ReleaseTag): number {
   return a.prerelease < b.prerelease ? -1 : 1;
 }
 
-export function parseLsRemoteTags(stdout: string): string[] {
-  const tags = new Set<string>();
-  for (const line of stdout.split("\n")) {
-    const ref = line.split("\t")[1]?.trim();
-    if (!ref?.startsWith("refs/tags/")) continue;
-    const tag = ref.slice("refs/tags/".length).replace(/\^\{\}$/, "");
-    if (tag !== "" && isValidImageTag(tag)) tags.add(tag);
-  }
-  return [...tags];
-}
-
 export interface RemoteRelease {
   tag: string;
   /** The commit behind the tag, never the object id of an annotated tag. */
@@ -193,20 +182,6 @@ export function parseLsRemoteReleases(stdout: string): RemoteRelease[] {
     const commit = commits.peeled ?? commits.direct;
     return commit === undefined ? [] : [{ tag, commit }];
   });
-}
-
-/**
- * The newest stable release. Pre-releases are skipped because "update to latest" should not move a
- * deployment onto a release candidate, and there is no way to opt back out once it has recreated.
- */
-export function selectLatestReleaseTag(tags: readonly string[]): string | null {
-  let best: ReleaseTag | null = null;
-  for (const tag of tags) {
-    const parsed = parseReleaseTag(tag);
-    if (!parsed || parsed.prerelease !== null) continue;
-    if (best === null || compareReleaseTags(parsed, best) > 0) best = parsed;
-  }
-  return best?.tag ?? null;
 }
 
 export function selectLatestRelease(releases: readonly RemoteRelease[]): RemoteRelease | null {
@@ -243,35 +218,6 @@ export function chooseUpdateStrategy(input: { official: boolean }): StrategyDeci
     strategy: "build",
     reason:
       "A fork has no published images, so the server builds this update itself. Expect minutes, not seconds.",
-  };
-}
-
-export type ExecutionMode = "sidecar" | "checkout" | "unavailable";
-
-export interface ExecutionModeDecision {
-  mode: ExecutionMode;
-  reason: string | null;
-}
-
-/**
- * Which of the two engines can actually apply an update here. The sidecar wins whenever it is
- * configured: a Compose deployment's own container has no `.git` and nothing to restart it, so its
- * only route is the container that outlives it.
- */
-export function resolveExecutionMode(input: {
-  hasUpdater?: boolean;
-  hasCheckout?: boolean;
-  disabled?: boolean;
-}): ExecutionModeDecision {
-  if (input.disabled === true) {
-    return { mode: "unavailable", reason: "Self-update is switched off for this deployment." };
-  }
-  if (input.hasUpdater === true) return { mode: "sidecar", reason: null };
-  if (input.hasCheckout === true) return { mode: "checkout", reason: null };
-  return {
-    mode: "unavailable",
-    reason:
-      "This deployment has neither an updater sidecar nor a git checkout, so it cannot update itself. Add the `updater` service from infra/compose/docker-compose.prod.yml.",
   };
 }
 
@@ -341,10 +287,6 @@ export function composeUpArgv(
   args.push(options.build === true ? "--build" : "--no-build");
   args.push(...(options.services ?? targetServices(target)));
   return { command: "docker", args };
-}
-
-export function composePsArgv(target: ComposeTarget): ComposeInvocation {
-  return { command: "docker", args: [...composeBase(target), "ps", "--format", "json"] };
 }
 
 /**
