@@ -24,6 +24,7 @@ export default ({ config }: ConfigContext): ExpoConfig => {
   if (ownTeamId && !APPLE_TEAM_ID.test(ownTeamId)) {
     throw new Error("RAKAZO_APPLE_TEAM_ID must be a 10-character Apple Developer Team ID.");
   }
+  const ownDisplayName = env("RAKAZO_IOS_DISPLAY_NAME");
   const ownProjectId = env("RAKAZO_EXPO_PROJECT_ID");
   if (ownProjectId && !EXPO_PROJECT_ID.test(ownProjectId)) {
     throw new Error("RAKAZO_EXPO_PROJECT_ID must be an Expo project ID.");
@@ -32,7 +33,7 @@ export default ({ config }: ConfigContext): ExpoConfig => {
 
   const prevBundleId = result.ios?.bundleIdentifier;
   const movedOffUpstreamBundle = Boolean(ownBundleId && ownBundleId !== prevBundleId);
-  if (ownBundleId || ownTeamId) {
+  if (ownBundleId || ownTeamId || ownDisplayName) {
     const appGroup = ownBundleId ? `group.${ownBundleId}` : undefined;
     const rewrittenEas =
       ownBundleId && prevBundleId && appGroup
@@ -44,6 +45,9 @@ export default ({ config }: ConfigContext): ExpoConfig => {
         ...result.ios,
         ...(ownBundleId ? { bundleIdentifier: ownBundleId } : {}),
         ...(ownTeamId ? { appleTeamId: ownTeamId } : {}),
+        ...(ownDisplayName
+          ? { infoPlist: { ...result.ios?.infoPlist, CFBundleDisplayName: ownDisplayName } }
+          : {}),
       },
       ...(appGroup && result.plugins
         ? {

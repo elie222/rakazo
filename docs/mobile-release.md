@@ -26,6 +26,7 @@ your own branded build, use your own Expo and store accounts.
      OTA updates are detached so the build cannot pull upstream bundles.
    - `RAKAZO_APPLE_TEAM_ID`: your 10-character Apple Developer Team ID
      (`ios.appleTeamId`).
+   - `RAKAZO_IOS_DISPLAY_NAME`: the name shown under the app icon on iOS.
    - `RAKAZO_EXPO_PROJECT_ID`: your Expo project ID for push tokens and OTA
      updates (`extra.eas.projectId` and `updates.url`).
    - `RAKAZO_EXPO_OWNER`: optional Expo account or organization slug (`owner`).
