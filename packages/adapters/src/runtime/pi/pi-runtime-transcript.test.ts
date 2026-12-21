@@ -1,6 +1,11 @@
 import type { AgentRunRequest } from "@rakazo/adapter-kit";
 import { createLogger, createTestSink, getLogger, installLogger } from "@rakazo/logging";
 import { describe, expect, it, vi } from "vitest";
+import { internalAgentToolResult } from "../../approvals/approval-effect.js";
+import {
+  connectedPluginsInstruction,
+  runIdentityInstruction,
+} from "../../runs/assembly/run-instructions.prompt.js";
 import {
   historyReplaysOutsideContent,
   historyToolResults,
@@ -100,6 +105,7 @@ async function conversation(
     speaker?: string;
     queuedBefore?: number;
     receipt?: string;
+    picture?: "available" | "removed" | "tool";
     secrets?: string[];
     update?: "progress" | "approval";
   }>,
@@ -132,6 +138,17 @@ async function conversation(
     const receipt = turns[turn]?.receipt;
     if (receipt)
       history.splice(-1, 0, { id: `receipt-${turn}`, role: "assistant", content: receipt });
+    const picture = turns[turn]?.picture;
+    const images =
+      picture && picture !== "tool"
+        ? [
+            {
+              name: "test.png",
+              mimeType: "image/png" as const,
+              data: new Uint8Array([137, 80, 78, 71, 13, 10, 26, 10]),
+            },
+          ]
+        : undefined;
     const sent: Body[] = [];
     const runtime = new PiAgentRuntime({
       onContextDecision: ({ turnReuse }) => {
@@ -156,6 +173,7 @@ async function conversation(
         instructionDigests: turns[turn]?.instructionDigests,
         instructions: instructions ?? "Save notes when asked.",
         history: [...history],
+        currentTurnImages: images,
         tools: [
           ...(withBridge
             ? [
@@ -176,10 +194,20 @@ async function conversation(
             },
           },
         ],
-        executeTool: async (_name, args) => ({
-          ok: true,
-          saved: String(args.file).repeat(resultSize),
-        }),
+        executeTool: async (_name, args) =>
+          picture === "tool"
+            ? internalAgentToolResult({
+                kind: "agent_tool_result",
+                content: [
+                  { type: "text", text: "Private screenshot text" },
+                  { type: "image", data: "iVBORw0KGgo=", mimeType: "image/png" },
+                ],
+                details: { ok: true },
+              })
+            : {
+                ok: true,
+                saved: String(args.file).repeat(resultSize),
+              },
         onTranscript: (value) => {
           transcript = keptTurnTranscript(value, secrets ?? []);
         },
@@ -204,6 +232,7 @@ async function conversation(
     }
     expect(sent).toHaveLength(steps.length);
     bodies.push(sent);
+    if (picture === "available") history[position]!.images = images;
     if (update)
       history.push({
         id: `update-${turn}`,
@@ -348,6 +377,106 @@ describe("Pi turn transcript", () => {
     expect(content(sent)).toContain("saved");
     expect(content(bodies[1]![0]!.messages.slice(0, sent.length))).toBe(content(sent));
     expect(diagnostics[1]?.reason).toBe("matched");
+  });
+
+  it.each(["available", "removed"] as const)(
+    "verifies history before an image while replaying only available media (%s)",
+    async (picture) => {
+      const { bodies, history, diagnostics } = await conversation([
+        { ask: "Remember this.", steps: [[{ id: "toolu_first", file: "a" }], "Saved."] },
+        { ask: "Inspect the picture.", picture, steps: ["Blue."] },
+        { ask: "What color?", steps: ["Blue."] },
+      ]);
+      const original = bodies[1]![0]!.messages;
+      const follow = bodies[2]![0]!.messages;
+      expect(content(original)).toContain("iVBORw0KGgo=");
+      const record = history[3]!.transcript;
+      expect(record).toBeDefined();
+      expect(record).not.toMatch(/iVBOR|Inspect the picture|Blue/);
+      expect(diagnostics.at(-1)).toMatchObject({ imagePrefix: true, reason: "matched" });
+      expect(content(follow.slice(0, original.length - 1))).toBe(content(original.slice(0, -1)));
+      expect(content(follow).includes("iVBORw0KGgo=")).toBe(picture === "available");
+      for (const part of ["Inspect the picture.", "Blue.", "What color?"])
+        expect(content(follow)).toContain(part);
+    },
+  );
+
+  it("keeps tool screenshots out of storage and respects a changed system prompt", async () => {
+    const { bodies, history, diagnostics } = await conversation([
+      { ask: "Start", steps: ["Ready."] },
+      { ask: "Look", picture: "tool", steps: [[{ id: "toolu_shot", file: "x" }], "Finished."] },
+      { ask: "Next", instructions: "Use updated settings.", steps: ["Done."] },
+    ]);
+    expect(content(bodies[1]!.at(-1)!.messages)).toContain("iVBORw0KGgo=");
+    const record = history[3]!.transcript;
+    expect(record).toBeDefined();
+    expect(record).not.toMatch(/iVBOR|Private screenshot text|toolu_shot/);
+    expect(content(bodies[2]![0]!.messages)).not.toMatch(/iVBOR|Private screenshot text/);
+    expect(diagnostics.at(-1)).toMatchObject({
+      reason: "digest",
+      imagePrefix: true,
+      systemChanged: true,
+    });
+    const segments = [
+      {
+        steps: [
+          { label: "Save", count: 1, tool: "save_note", calls: [{ result: "Authorized summary" }] },
+        ],
+      },
+    ];
+    const fallback = [{ ...history[3]!, segments }];
+    expect(historyToolResults(fallback)).toEqual(["Authorized summary"]);
+    expect(historyReplaysOutsideContent(fallback)).toBe(true);
+  });
+
+  it("preserves a long prefix renewed by an image after the older request expires", async () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    try {
+      const notes = Array.from({ length: 8 }, (_, i) => ({
+        ask: `Note ${i}`,
+        steps: [[{ id: `toolu_${i}`, file: "a" }], "Saved."],
+      }));
+      const { bodies, diagnostics } = await conversation(
+        [
+          ...notes,
+          { ask: "Inspect.", picture: "removed", steps: ["Blue."], delay: 240_000 },
+          { ask: "Next", steps: ["Done."], delay: 90_000 },
+        ],
+        9500,
+      );
+      const prefix = bodies.at(-2)![0]!.messages.slice(0, -1);
+      const follow = bodies.at(-1)![0]!.messages;
+      expect(diagnostics.at(-1)).toMatchObject({
+        imagePrefix: true,
+        reason: "retained",
+        ageMs: 90_000,
+      });
+      expect(content(follow.slice(0, prefix.length)) === content(prefix)).toBe(true);
+      expect(content(follow)).not.toContain("iVBOR");
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("keeps equivalent profiles and plugin lists stable and uses actual changes immediately", async () => {
+    const mail = { displayName: "Mail", connectorId: "mail", provider: "example" };
+    const tasks = { displayName: "Tasks", connectorId: "tasks", provider: "example" };
+    const instructions = (name: string, plugins: (typeof mail)[]) =>
+      [
+        runIdentityInstruction({ name, instructions: "Keep drafts." }, "user"),
+        connectedPluginsInstruction(plugins),
+      ].join("\n\n");
+    const { bodies, diagnostics } = await conversation([
+      { ask: "One", steps: ["Done."], instructions: instructions("Ada", [mail, tasks]) },
+      { ask: "Two", steps: ["Done."], instructions: instructions(" Ada ", [tasks, mail]) },
+      { ask: "Three", steps: ["Done."], instructions: instructions("Bea", [tasks, mail]) },
+      { ask: "Four", steps: ["Done."], instructions: instructions("Bea", [tasks]) },
+    ]);
+    expect(bodies[0]![0]!.system).toEqual(bodies[1]![0]!.system);
+    expect(JSON.stringify(bodies[2]![0]!.system)).toContain("Bea");
+    expect(JSON.stringify(bodies[3]![0]!.system)).not.toContain("Mail");
+    for (const decision of diagnostics.slice(-2))
+      expect(decision).toMatchObject({ reason: "digest", systemChanged: true });
   });
 
   it("distinguishes a replayed transcript without a hint from a rejected transcript", async () => {

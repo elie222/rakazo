@@ -18,8 +18,9 @@ import {
   toolNotAvailableNote,
 } from "../context/history-replay.prompt.js";
 import { neutralizeSpeakerLabels } from "../context/history-speakers.js";
-import type { TurnCacheMiss } from "../context/turn-cache.js";
+import type { TurnCache, TurnCacheMiss } from "../context/turn-cache.js";
 import { turnCache, turnCacheMiss } from "../context/turn-cache.js";
+import type { StoredTurn } from "./pi-runtime-transcript.js";
 import { readTurnTranscript } from "./pi-runtime-transcript.js";
 import { codeModeTool } from "./tools/code-mode/code-mode.tool-definition.js";
 import { normalizeAgentToolName } from "./tools/pi-runtime-tool-names.js";
@@ -366,10 +367,13 @@ function withUpdates(messages: Message[], interim: HistoryEntry[]) {
  */
 function replayOrder(history: HistoryEntry[]) {
   const prior = [...history];
-  const records = new Map<HistoryEntry, ReturnType<typeof readTurnTranscript>>();
+  const records = new Map<HistoryEntry, StoredTurn | undefined>();
+  const prefixes = new Map<string, TurnCache>();
   for (const entry of prior) {
-    if (entry.role === "assistant" && !entry.speaker && entry.transcript)
-      records.set(entry, readTurnTranscript(entry.transcript));
+    if (entry.role !== "assistant" || entry.speaker || !entry.transcript) continue;
+    const record = readTurnTranscript(entry.transcript);
+    if (record && "promptId" in record) prefixes.set(record.promptId, record.cache);
+    else records.set(entry, record);
   }
   const positions = new Map(prior.map((m, i) => [m.id, i]));
   for (let index = prior.length - 1; index >= 0; index--) {
@@ -410,7 +414,7 @@ function replayOrder(history: HistoryEntry[]) {
     prior.splice(after, 0, message);
     for (let i = source; i <= after; i++) positions.set(prior[i]!.id, i);
   }
-  return { prior, records, positions };
+  return { prior, records, positions, prefixes };
 }
 
 /**
@@ -423,8 +427,8 @@ function storedTurns(
   offered: ReadonlySet<string>,
   deferred: ReadonlySet<string>,
 ) {
-  const { prior, records, positions } = replayOrder(history);
-  const turns = new Map<number, NonNullable<ReturnType<typeof readTurnTranscript>>>();
+  const { prior, records, positions, prefixes } = replayOrder(history);
+  const turns = new Map<number, StoredTurn>();
   const covered = new Set<number>();
   const misses = new Map<number, TurnCacheMiss>();
   for (const [index, entry] of prior.entries()) {
@@ -499,7 +503,7 @@ function storedTurns(
     for (let at = match.first; at <= index; at += 1) covered.add(at);
     turns.set(index, { ...turn, messages: withUpdates(turn.messages, match.interim) });
   }
-  return { prior, turns, covered, misses };
+  return { prior, turns, covered, misses, prefixes };
 }
 
 /** What the model reads for a message by someone other than this bot or the human of a direct chat. */
@@ -593,10 +597,12 @@ export function toHistory(
           ? speakerText(m.speaker, m.content)
           : m.content;
     // Pictures ride on the human's turn only, never on a bot's.
+    const prefix = m.role === "user" && m.id && stored.prefixes.get(m.id);
     const images = m.role === "assistant" ? [] : toPiImages(m.images);
     return [
       {
         role: "user" as const,
+        ...(prefix && { [turnCache]: prefix }),
         content: images.length
           ? [
               ...(text.trim() ? [{ type: "text" as const, text }] : []),
