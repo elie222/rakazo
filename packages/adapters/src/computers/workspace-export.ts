@@ -14,7 +14,7 @@ import { WORKSPACE_SAVE_LIMITS } from "../storage/workspace-save-policy.js";
 import { stagingPeers, workspaceStaging } from "../storage/workspace-staging.js";
 import { normalizeWorkspacePath } from "./screens/computer-support.js";
 
-type Hint = { name: string; bytes: number; executable: boolean; digest: string };
+type Hint = { name: string; bytes: number; digest: string };
 const recent = new WeakMap<LocalAgentHomeStore, Map<string, Hint[]>>();
 const sha = (text: string) => createHash("sha256").update(text).digest("hex");
 
@@ -150,24 +150,23 @@ export class WorkspaceExport {
     );
   }
 
-  private include(digest: string) {
+  private include(digest: string, executable: boolean) {
     // Recovered files can arrive out of order. A collision only costs a full comparison.
-    this.checksum += Number.parseInt(digest.slice(0, 8), 16);
+    this.checksum += 2 * Number.parseInt(digest.slice(0, 8), 16) + Number(executable);
     this.tracked++;
   }
 
-  private fileHash(name: string, executable: boolean) {
-    return createHash("sha256")
-      .update(name)
-      .update(executable ? "\x001" : "\x000");
+  // The guest reports the current executable bit separately, so a mode change
+  // still changes the summary without invalidating a verified copy of the bytes.
+  private fileHash(name: string) {
+    return createHash("sha256").update(name).update("\x00");
   }
 
   observe(file: PortableFile | StreamedPortableFile) {
     if ("body" in file) return { ...file, body: this.track(file) };
     this.include(
-      this.fileHash(normalizeWorkspacePath(file.path), !!file.executable)
-        .update(file.content)
-        .digest("hex"),
+      this.fileHash(normalizeWorkspacePath(file.path)).update(file.content).digest("hex"),
+      !!file.executable,
     );
     return file;
   }
@@ -175,7 +174,7 @@ export class WorkspaceExport {
   async *track(file: StreamedPortableFile, expected?: Hint) {
     const name = normalizeWorkspacePath(file.path);
     const executable = !!file.executable;
-    const hash = this.fileHash(name, executable);
+    const hash = this.fileHash(name);
     let bytes = 0;
     try {
       for await (const chunk of file.body) {
@@ -189,21 +188,22 @@ export class WorkspaceExport {
     }
     const digest = hash.digest("hex");
     if (expected && digest !== expected.digest) throw new ExportCacheMiss();
-    this.include(digest);
+    this.include(digest, executable);
     if (bytes < 16 * 1024 ** 2 || name !== file.path || name.length > 4096) return;
-    this.next.push({ name, bytes, digest, executable });
+    this.next.push({ name, bytes, digest });
     this.next.sort((a, b) => b.bytes - a.bytes);
     if (this.next.length > 8) this.next.pop();
   }
 
   async *recover(stdout: string, signal: AbortSignal): AsyncGenerator<StreamedPortableFile> {
     const report = stdout.trim();
-    if (!/^RKZ1( [a-f0-9]{64})* END$/.test(report)) throw new ExportCacheMiss();
-    const ids = report.split(" ").slice(1, -1);
-    if (!ids.length) return;
+    if (!/^RKZ2( [a-f0-9]{64}:[01])* END$/.test(report)) throw new ExportCacheMiss();
+    const entries = report.split(" ").slice(1, -1);
+    if (!entries.length) return;
     try {
       for await (const root of this.roots(signal)) {
-        for (const id of ids) {
+        for (const entry of entries) {
+          const id = entry.slice(0, 64);
           const hint = this.candidates.get(id);
           if (!hint) throw new ExportCacheMiss();
           this.candidates.delete(id);
@@ -213,7 +213,7 @@ export class WorkspaceExport {
             if ((await handle.stat()).size !== hint.bytes) throw new ExportCacheMiss();
             const file = {
               path: hint.name,
-              executable: hint.executable,
+              executable: entry.endsWith(":1"),
               body: handle.createReadStream({ autoClose: false, signal }),
             };
             yield { ...file, body: this.track(file, hint) };
