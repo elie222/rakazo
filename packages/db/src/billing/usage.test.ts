@@ -177,8 +177,8 @@ describe("usage list", () => {
     createdAt: new Date(createdAt),
   });
   const prismaFor = (rows: ReturnType<typeof record>[], runs: { id: string }[] = []) => {
-    const findMany = vi.fn(async () => rows);
-    const runFindMany = vi.fn(async () => runs);
+    const findMany = vi.fn(async (_args: unknown) => rows);
+    const runFindMany = vi.fn(async (_args: unknown) => runs);
     return {
       prisma: {
         usageRecord: { findMany },
@@ -219,7 +219,7 @@ describe("usage list", () => {
         cursor: { createdAt: "2026-12-20T10:00:00.000Z", id: "b" },
       },
     );
-    expect(findMany.mock.calls[0]?.[0].where.AND).toEqual([
+    expect((findMany.mock.calls[0]?.[0] as { where: { AND?: unknown } }).where.AND).toEqual([
       {
         OR: [
           { createdAt: { lt: new Date("2026-12-20T10:00:00.000Z") } },
@@ -227,7 +227,7 @@ describe("usage list", () => {
         ],
       },
     ]);
-    expect(findMany.mock.calls[0]?.[0].take).toBe(2);
+    expect((findMany.mock.calls[0]?.[0] as { take?: number }).take).toBe(2);
   });
 
   it("limits a thread to its runs and their subagent calls, scoped to the member's Space", async () => {
@@ -242,7 +242,7 @@ describe("usage list", () => {
       where: { threadId: "thread-fixture", spaceId: "space-fixture", userId: "user-fixture" },
       select: { id: true },
     });
-    expect(findMany.mock.calls[0]?.[0].where.AND).toEqual([
+    expect((findMany.mock.calls[0]?.[0] as { where: { AND?: unknown } }).where.AND).toEqual([
       { OR: [{ runId: { in: ["run-a"] } }, { parentRunId: { in: ["run-a"] } }] },
     ]);
   });

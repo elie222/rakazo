@@ -41,11 +41,13 @@ export const UsageListInputSchema = z.object({
   cursor: UsageListCursorSchema.optional(),
   threadId: Id.optional(),
 });
+export type UsageListInput = z.input<typeof UsageListInputSchema>;
 
 export const UsageListSchema = z.object({
   items: z.array(UsageRecordSchema),
   nextCursor: UsageListCursorSchema.nullable(),
 });
+export type UsageList = z.infer<typeof UsageListSchema>;
 
 const UsageFigureSchema = z.enum([
   "inputTokens",
