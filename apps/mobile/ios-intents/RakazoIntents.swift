@@ -1,5 +1,6 @@
 import AppIntents
 import Foundation
+import ImageIO
 import Security
 import UIKit
 import UniformTypeIdentifiers
@@ -33,6 +34,80 @@ struct MessageBotIntent: AppIntent {
     _ = try await send(message, file: file, to: bot)
     return .result(dialog: "Sent.")
   }
+}
+
+struct SendImageToBotIntent: AppIntent {
+  static let title: LocalizedStringResource = "Send Image to Bot"
+  static let description = IntentDescription("Send a screenshot or photo to a bot.")
+  static let authenticationPolicy: IntentAuthenticationPolicy = .requiresAuthentication
+
+  @Parameter(
+    title: "Image",
+    supportedTypeIdentifiers: ["public.image"],
+    requestValueDialog: "Which image?",
+    inputConnectionBehavior: .connectToPreviousIntentResult
+  )
+  var image: IntentFile?
+
+  @Parameter(title: "Bot", requestValueDialog: "Which bot?")
+  var bot: BotEntity
+
+  @Parameter(title: "Text")
+  var text: String?
+
+  @Parameter(title: "Send now", default: false)
+  var sendNow: Bool
+
+  static var parameterSummary: some ParameterSummary {
+    Summary("Send \(\.$image) to \(\.$bot)") {
+      \.$text
+      \.$sendNow
+    }
+  }
+
+  func perform() async throws -> some IntentResult & ProvidesDialog {
+    guard let image else { throw $image.needsValueError() }
+    // Shortcuts can release the screenshot's backing file while waiting for confirmation.
+    let jpeg = try await shortcutJPEG(image)
+    if !sendNow {
+      if #available(iOS 18.0, *) {
+        try await requestConfirmation(dialog: "Send this image to \(bot.name)?")
+      } else {
+        try await requestConfirmation()
+      }
+    }
+    let attachment = IntentFile(data: jpeg, filename: "image.jpg", type: .jpeg)
+    _ = try await send(text ?? "", file: attachment, to: bot)
+    return .result(dialog: "Sent.")
+  }
+}
+
+private func shortcutJPEG(_ file: IntentFile) async throws -> Data {
+  if let jpeg = resizedJPEG(CGImageSourceCreateWithData(file.data as CFData, nil)) { return jpeg }
+  if let url = file.fileURL {
+    let accessed = url.startAccessingSecurityScopedResource()
+    defer { if accessed { url.stopAccessingSecurityScopedResource() } }
+    if let jpeg = resizedJPEG(CGImageSourceCreateWithURL(url as CFURL, nil)) { return jpeg }
+  }
+  if #available(iOS 18.0, *) {
+    for type in [UTType.png, .jpeg, .heic, .image] {
+      if let data = try? await file.data(contentType: type),
+        let jpeg = resizedJPEG(CGImageSourceCreateWithData(data as CFData, nil))
+      {
+        return jpeg
+      }
+    }
+  }
+  throw MessageBotError.unreadableImage
+}
+
+private func resizedJPEG(_ source: CGImageSource?) -> Data? {
+  guard let source, let thumbnail = CGImageSourceCreateThumbnailAtIndex(source, 0, [
+    kCGImageSourceCreateThumbnailFromImageAlways: true,
+    kCGImageSourceCreateThumbnailWithTransform: true,
+    kCGImageSourceThumbnailMaxPixelSize: 1600,
+  ] as CFDictionary) else { return nil }
+  return UIImage(cgImage: thumbnail).jpegData(compressionQuality: 0.7)
 }
 
 /// Sends like Message Bot, then waits for the reply so Siri can read it out or a shortcut can use it.
@@ -255,6 +330,11 @@ struct RakazoShortcuts: AppShortcutsProvider {
       phrases: ["Send a message with \(.applicationName)"],
       shortTitle: "Message Bot",
       systemImageName: "bubble.left")
+    AppShortcut(
+      intent: SendImageToBotIntent(),
+      phrases: ["Send an image in \(.applicationName)"],
+      shortTitle: "Send Image to Bot",
+      systemImageName: "photo")
     AppShortcut(
       intent: AskBotIntent(),
       phrases: ["Ask a question in \(.applicationName)"],
@@ -617,6 +697,7 @@ enum MessageBotError: Error, CustomLocalizedStringResourceConvertible {
   case noBot
   case needsYou
   case consentRequired
+  case unreadableImage
   case server(String?)
   case rejected(status: Int, message: String?)
 
@@ -626,6 +707,7 @@ enum MessageBotError: Error, CustomLocalizedStringResourceConvertible {
     case .noBot: "Open a chat in Rakazo first."
     case .needsYou: "It needs you in Rakazo."
     case .consentRequired: "Review AI data sharing in Account settings before continuing."
+    case .unreadableImage: "Choose a screenshot or photo."
     case .server(let message?), .rejected(_, let message?): "\(message)"
     case .server(nil), .rejected(_, nil): "Something went wrong. Try again."
     }
