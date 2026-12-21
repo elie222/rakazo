@@ -240,7 +240,7 @@ describe("tickRoutineWatch", () => {
     };
     const deps = {
       prisma: {
-        routine: { updateMany },
+        routine: { updateMany, findUnique: async () => ({ id: "routine-1" }) },
         space: {
           findFirst: vi.fn(async () => null),
           findUniqueOrThrow: async () => ({
@@ -982,6 +982,7 @@ describe("tickRoutineWatch on a computer", () => {
       shell?: { platform: string; shell: string; home: string };
     },
   ) {
+    const findUnique = vi.fn(async (): Promise<{ id: string } | null> => ({ id: "routine-1" }));
     const updateMany = vi.fn(async () => ({ count: 1 }));
     const messages: unknown[] = [];
     const tx = {
@@ -1004,7 +1005,7 @@ describe("tickRoutineWatch on a computer", () => {
     const environment = options?.shell ? vi.fn(async () => options.shell) : undefined;
     const deps = {
       prisma: {
-        routine: { updateMany },
+        routine: { updateMany, findUnique },
         bot: {
           findUnique: vi.fn(async () => ({
             id: "bot-1",
@@ -1039,8 +1040,37 @@ describe("tickRoutineWatch on a computer", () => {
       watch,
       watchState: { checkedAt: "x", outcome: "unchanged", fingerprint: "old", detail: null },
     };
-    return { deps, routine, updateMany, messages, execute, environment };
+    return { deps, routine, findUnique, updateMany, messages, execute, environment };
   }
+
+  it.each(["before", "during"])("skips a watch changed %s computer startup", async (when) => {
+    const { deps, routine, findUnique, execute, updateMany, messages } = setupComputer({
+      kind: "command",
+      command: "report",
+    });
+    const provision = vi.mocked(provisionComputer).mockClear();
+    if (when === "during") {
+      findUnique.mockResolvedValueOnce({ id: routine.id });
+      provision.mockResolvedValueOnce({
+        id: "computer-1",
+        botId: routine.botId,
+        kind: "fake",
+        providerRef: "guest",
+        started: true,
+      });
+    }
+    findUnique.mockResolvedValueOnce(null);
+    expect(await tickRoutineWatch(deps, routine, target, scheduledAt)).toEqual({ run: false });
+    expect(provision).toHaveBeenCalledTimes(when === "during" ? 1 : 0);
+    expect(execute).not.toHaveBeenCalled();
+    expect(updateMany).not.toHaveBeenCalled();
+    expect(messages).toEqual([]);
+    if (when === "during")
+      expect(deps.jobs.enqueue).toHaveBeenCalledWith(
+        expect.objectContaining({ name: "computer.sleep" }),
+        expect.any(Function),
+      );
+  });
 
   it("does not trigger on a provider's partial output even with a successful exit", async () => {
     const { deps, routine, execute } = setupComputer({ kind: "command", command: "report" });

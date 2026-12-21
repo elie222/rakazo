@@ -80,6 +80,7 @@ import { resolveWatchArgs } from "./routine-watch-args.js";
 import {
   blockedMcpWatch,
   pinWatchRoute,
+  requireCurrentWatch,
   StaleWatch,
   TRANSFERRED_WATCH_ERROR,
   transferredToolWatch,
@@ -241,7 +242,7 @@ export async function checkRoutineWatch(
       ? await readHttp(deps, watch, routine.id)
       : watch.kind === "tool"
         ? await readTool(deps, routine, watch, now, scheduledAt)
-        : await readComputer(deps, routine, watch);
+        : await readComputer(deps, routine, watch, scheduledAt);
   const outcome: RoutineWatchOutcome = compareReading(previous, reading, now, filter);
   if (!outcome.changed) await reading.onQuiet?.();
   if (reading.routeKey) outcome.state.routeKey = reading.routeKey;
@@ -345,6 +346,7 @@ async function readComputer(
   deps: RoutineWatchDeps,
   routine: RoutineWatchTarget,
   watch: RoutineWatch,
+  scheduledAt?: Date,
 ): Promise<WatchReading> {
   const linked = await deps.prisma.bot.findUnique({
     where: { id: routine.botId },
@@ -410,6 +412,8 @@ async function readComputer(
     sandboxKindCapabilities(bot.computer.kind).nativeShell,
     Boolean(commandEnvironment?.used.length),
   );
+  // Credential lookup and startup can both outlive a schedule or command edit.
+  await requireCurrentWatch(deps.prisma, routine, scheduledAt);
   let computer: Awaited<ReturnType<typeof provisionComputer>>;
   try {
     computer = await getLogger().withContext(
@@ -443,6 +447,7 @@ async function readComputer(
     const shellEnvironment = sandboxKindCapabilities(bot.computer.kind).nativeShell
       ? await deps.sandbox.environment?.(computer, ctx)
       : undefined;
+    await requireCurrentWatch(deps.prisma, routine, scheduledAt);
     const argv = shellEnvironment
       ? nativeShellCommandArgv(watch.command ?? "", shellEnvironment)
       : ["sh", "-lc", watch.command ?? ""];
@@ -488,6 +493,7 @@ async function readComputer(
     return { ...reading, onQuiet };
   }
 
+  await requireCurrentWatch(deps.prisma, routine, scheduledAt);
   const result = await run(
     deps,
     computer,
