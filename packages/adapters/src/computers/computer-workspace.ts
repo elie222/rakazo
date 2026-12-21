@@ -35,7 +35,7 @@ import {
   WORKSPACE_SAVE_LIMITS,
 } from "../storage/workspace-save-policy.js";
 import { stagingPeers, workspaceStaging, writeStagedChunk } from "../storage/workspace-staging.js";
-import { currentSaveLimit, measureComputerDisk } from "./computer-disk.js";
+import { currentSaveLimit, measureComputerDisk, saveLimitDisk } from "./computer-disk.js";
 import {
   isSandboxDamagedError,
   isSandboxGoneError,
@@ -679,6 +679,9 @@ export async function checkpointComputerWorkspace(
               revision: before.homeRevision,
               savedAt: before.homeRevisionAt?.getTime() ?? null,
               generation: before.screenGeneration,
+              ...(computer.providerRef && computer.providerRef === before.providerRef
+                ? { disk: saveLimitDisk(computer.kind, computer.providerRef) }
+                : {}),
               diskUsedBytes,
               attemptedAt,
               retryAt: attemptedAt + SAVE_LIMIT_RETRY_MS,

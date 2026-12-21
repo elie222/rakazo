@@ -11,6 +11,7 @@ import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { FakeSandboxProvider } from "../providers/computer/fake/fake-sandbox.js";
 import { takeoverContinuePlan } from "../runs/turn/takeover-resume.js";
 import { LocalAgentHomeStore } from "../storage/home.js";
+import { currentSaveLimit } from "./computer-disk.js";
 import { sleepComputerIfIdle } from "./computer-idle.js";
 import {
   acquireComputerExecutionLease,
@@ -101,6 +102,14 @@ describePostgres("Team Computer takeover recovery (PostgreSQL)", () => {
       expect(exports).toHaveBeenCalledTimes(1);
       await prisma.computer.update({ where: { id: row.id }, data: { diskUsedBytes: 50n * 1024n } });
       await expect(save()).rejects.toBeInstanceOf(WorkspaceTooLargeError);
+      const transition = (state: string) =>
+        prisma.computer.update({ where: { id: row.id }, data: { state } });
+      await transition("suspending");
+      const asleep = await transition("suspended");
+      expect(currentSaveLimit(asleep)?.limit).toBe("bytes");
+      expect(currentSaveLimit({ ...asleep, providerRef: "replacement" })).toBeUndefined();
+      await transition("booting");
+      await transition("running");
       limits.maxBytes = 3;
       await expect(save()).resolves.toBeTruthy();
       limits.maxBytes = 2;
