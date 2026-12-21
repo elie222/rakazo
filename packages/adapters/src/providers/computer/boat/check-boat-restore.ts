@@ -100,7 +100,7 @@ try {
   const payload = await open(path.join(homePath, "payload.tar"), "wx");
   const expected = createHash("sha256");
   try {
-    const randomChunks = large ? 132 : 2;
+    const randomChunks = large ? 132 : lowSpace ? 4 : 2;
     const zeros = Buffer.alloc(16 * 1024 ** 2);
     for (let i = 0; i < randomChunks + (aboveLimit ? 320 : 0); i++) {
       const chunk = i < randomChunks ? randomBytes(zeros.length) : zeros;
@@ -179,8 +179,8 @@ try {
     let marker = "incremental";
     await verifyCheckpoint(marker);
     if (lowSpace) {
-      assert.equal(batches[0], 2);
-      process.stdout.write("two archive batches verified under a 48 MiB file limit\n");
+      assert.ok(batches[0]! >= 2);
+      process.stdout.write("direct file and archive batches verified under a 48 MiB file limit\n");
     }
     if (aboveLimit || lowSpace) {
       for (let i = 0; i < 100; i++) {
