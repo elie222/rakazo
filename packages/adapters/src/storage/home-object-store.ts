@@ -29,7 +29,6 @@ import type { ExportCounts, WorkspaceStream } from "./home-object.js";
 import {
   downloadHome,
   exportsDiffer,
-  largeBlockRevision,
   objectKey,
   packCheckpoint,
   planHomeBlocks,
@@ -118,9 +117,11 @@ export class ObjectAgentHomeStore extends LocalAgentHomeStore {
 
   async storedArchive(botId: string, signal: AbortSignal) {
     const stored = await this.records.load(botId);
-    const revision = stored && largeBlockRevision(stored);
-    if (!stored || !revision || cacheProposal(await this.localRevision(botId))) return;
-    return downloadHome(this.storage, stored, revision, signal);
+    if (!stored?.revision || !blockOwners(stored.revision)) return;
+    const local = await this.localRevision(botId);
+    // Preserve edit recovery and warm reuse. Even a small cold restore may exceed free space.
+    if (cacheProposal(local) || (local === stored.revision && (await this.hasCache(botId)))) return;
+    return downloadHome(this.storage, stored, stored.revision, signal);
   }
 
   override async *exportRoot(botId: string, signal: AbortSignal, cachedOnly = false) {

@@ -50,14 +50,6 @@ export function packCheckpoint(
     : packHome(source, limits, save, record);
 }
 
-export function largeBlockRevision(stored: StoredHome) {
-  const { revision, inventory } = stored;
-  if (!revision || !blockOwners(revision)) return;
-  // Earlier versions may have no current inventory. Never assume they fit on disk.
-  if (inventory?.revision === revision && inventory.bytes <= WORKSPACE_SAVE_LIMITS.maxBytes) return;
-  return revision;
-}
-
 export const HOMES_PREFIX = "homes/";
 
 // Bot and profile deletion run back to back. Bound the index to one immutable

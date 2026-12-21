@@ -232,8 +232,8 @@ you enable writes. Set `HOME_STORAGE_INCREMENTAL=true` alongside
 `HOME_STORAGE_COMPRESSION=zstd` to opt in for remote exports to object storage.
 
 With these settings, Boat exports above 5 GiB or the available staging budget
-stream into encrypted blocks. Large restores stream back to the guest without
-a full server checkout. Set `WORKSPACE_SAVE_MAX_GB` consistently on all writers
+stream into encrypted blocks. Cold restores of incremental backups stream back to the guest
+without a full server checkout. Set `WORKSPACE_SAVE_MAX_GB` consistently on all writers
 (up to 100 GiB). This still counts uncompressed files. Allow guest space for
 archive transfer and extraction, and budget for a full verification read on
 each save. Other providers and local home edits still need staging space.

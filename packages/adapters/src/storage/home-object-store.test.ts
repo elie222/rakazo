@@ -2383,8 +2383,6 @@ describe("the local cache of object-backed homes", () => {
     ).rejects.toBeInstanceOf(HomeSaveConflictError);
     expect(rows[0]!.homeStorageRevision).toBe(revision);
     const cold = await otherHost();
-    // Older versions may have no inventory. A cold restore must still bypass the host disk.
-    Object.assign(rows[0]!, { homeInventory: null });
     const guest = await staged({});
     sandbox.importWorkspace = async (_ref, files) => {
       if (!(files instanceof RestoreFiles)) throw new Error("Missing packed restore");
