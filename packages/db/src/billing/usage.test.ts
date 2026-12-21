@@ -219,7 +219,8 @@ describe("usage list", () => {
         cursor: { createdAt: "2026-12-20T10:00:00.000Z", id: "b" },
       },
     );
-    expect((findMany.mock.calls[0]?.[0] as { where: { AND?: unknown } }).where.AND).toEqual([
+    const args = findMany.mock.calls[0]?.[0] as { where: { AND?: unknown } } | undefined;
+    expect(args?.where.AND).toEqual([
       {
         OR: [
           { createdAt: { lt: new Date("2026-12-20T10:00:00.000Z") } },
@@ -227,7 +228,8 @@ describe("usage list", () => {
         ],
       },
     ]);
-    expect((findMany.mock.calls[0]?.[0] as { take?: number }).take).toBe(2);
+    const paged = findMany.mock.calls[0]?.[0] as { take?: number } | undefined;
+    expect(paged?.take).toBe(2);
   });
 
   it("limits a thread to its runs and their subagent calls, scoped to the member's Space", async () => {
@@ -242,7 +244,8 @@ describe("usage list", () => {
       where: { threadId: "thread-fixture", spaceId: "space-fixture", userId: "user-fixture" },
       select: { id: true },
     });
-    expect((findMany.mock.calls[0]?.[0] as { where: { AND?: unknown } }).where.AND).toEqual([
+    const args = findMany.mock.calls[0]?.[0] as { where: { AND?: unknown } } | undefined;
+    expect(args?.where.AND).toEqual([
       { OR: [{ runId: { in: ["run-a"] } }, { parentRunId: { in: ["run-a"] } }] },
     ]);
   });
