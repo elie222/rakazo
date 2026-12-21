@@ -538,7 +538,7 @@ export async function sleepComputerIfIdle(
       computer.homeKey,
       ref,
       ctx,
-      { prisma: deps.prisma, computer, diskReading },
+      { prisma: deps.prisma, computer, diskReading, trigger: "idle" },
     );
     if (revision !== undefined) checkpoint = "ready";
     const saved =

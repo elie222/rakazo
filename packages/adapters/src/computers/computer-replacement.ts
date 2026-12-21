@@ -309,6 +309,7 @@ export async function retireComputer(
           {
             prisma: deps.prisma,
             computer: existing,
+            trigger: "replacement",
             onExported: () => {
               exported = true;
             },
