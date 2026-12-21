@@ -323,6 +323,7 @@ describe("createBackgroundJobHandlers", () => {
     };
     const updateMany = vi.fn(async () => ({ count: 0 }));
     const handlers = createBackgroundJobHandlers({
+      home: {},
       prisma: { computer: { findUnique: async () => row, updateMany } },
     } as unknown as Parameters<typeof createBackgroundJobHandlers>[0]);
     const payload = {

@@ -36,7 +36,7 @@ import {
   shouldEnqueueCompaction,
 } from "../../runtime/context/history-compaction.js";
 import { returnHelperOutcome } from "../../tasks/background-helpers.js";
-import { handbackSaveTarget, REPLY_SAVE_TIMEOUT_MS } from "../assembly/run-computer.js";
+import { handbackSaveTarget, replySaveTimeout } from "../assembly/run-computer.js";
 import type { RunContext } from "../assembly/run-context.js";
 import { redactBlocks } from "../assembly/run-messages.js";
 import {
@@ -149,7 +149,7 @@ export async function completeRun(ctx: RunContext) {
         name: "computer.checkpoint" as const,
         payload: { computerId: ctx.computer.stored.id, target },
         replaceKey: `computer.checkpoint:${runId}`,
-        availableAt: new Date(Date.now() + REPLY_SAVE_TIMEOUT_MS + 60_000),
+        availableAt: new Date(Date.now() + replySaveTimeout(deps.home) + 60_000),
       }
     : undefined;
   if (!backup) {

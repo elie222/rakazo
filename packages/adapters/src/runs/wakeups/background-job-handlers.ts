@@ -76,7 +76,7 @@ import { expireRunSecrets } from "../../secrets/run-secrets-expiry.js";
 import { retrySecretCleanup } from "../../secrets/secret-cleanup.js";
 import { deliverTaskCallback } from "../../tasks/task-callbacks.js";
 import {
-  REPLY_SAVE_TIMEOUT_MS,
+  replySaveTimeout,
   runningComputerForSave,
   workspaceSaveTarget,
 } from "../assembly/run-computer.js";
@@ -430,7 +430,7 @@ export function createBackgroundJobHandlers(deps: {
           ...tenant,
           operationId: "computer.checkpoint",
           traceId: "computer.checkpoint",
-          signal: deadlineSignal(REPLY_SAVE_TIMEOUT_MS),
+          signal: deadlineSignal(replySaveTimeout(deps.home)),
         },
         { resumedSave: true },
       );

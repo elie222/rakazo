@@ -44,6 +44,7 @@ import {
 import {
   shouldSkipPortableWorkspaceFile,
   workspaceSaveFindCommand,
+  workspaceSaveTimeoutMs,
   workspaceTarOptions,
 } from "../../../storage/workspace-save-policy.js";
 import { archiveDownload, InterruptedBoatDownload } from "./boat-archive-download.js";
@@ -76,8 +77,7 @@ export const BOAT_WORKSPACE = `${BOAT_HOME}/rakazo-home`;
 const BOAT_ARCHIVE_PREFIX = "/tmp/rakazo-workspace-archive-";
 /** Archiving runs detached: Node's fetch drops a response with no headers after 300 seconds. */
 const BOAT_ARCHIVE_TIMEOUT_MS = 9 * 60_000;
-/** All parts of an export share the transfer budget. */
-const BOAT_ARCHIVE_TRANSFER_TIMEOUT_MS = 30 * 60_000;
+const EXPORT_MARGIN_MS = 60_000;
 const BOAT_INLINE_FILE_MAX_BYTES = 5 * 1024 * 1024;
 const BOAT_ARTIFACT_MAX_BYTES = 50 * 1024 * 1024;
 const BOAT_TRANSFER_TIMEOUT_MS = 5 * 60_000;
@@ -147,11 +147,16 @@ export class BoatFiles {
     let archiveBytes: number | undefined;
     let guestAvailableBytes: number | undefined;
     let selectedBytes: number | undefined;
+    // All parts share one deadline, including time spent downloading earlier parts.
+    const remainingMs = () => {
+      const budget = workspaceSaveTimeoutMs(selectedBytes ?? limits?.maxBytes);
+      return Math.floor(started + budget - EXPORT_MARGIN_MS - performance.now());
+    };
     try {
       const run = async (command: string) => {
         const start = performance.now();
         try {
-          const remaining = Math.floor(BOAT_ARCHIVE_TIMEOUT_MS - archiveMs);
+          const remaining = remainingMs();
           if (remaining <= 0) throw new WorkspaceSaveFailedError("timed_out");
           return await this.commands.runCommand(
             sandbox,
@@ -221,9 +226,7 @@ export class BoatFiles {
 
         if (index === 0 && plan && reuseReport !== undefined)
           yield* plan.recover(reuseReport, context.signal);
-        const transferMs = Math.floor(
-          BOAT_ARCHIVE_TRANSFER_TIMEOUT_MS - (performance.now() - started - archiveMs),
-        );
+        const transferMs = remainingMs();
         if (transferMs <= 0) throw new WorkspaceSaveFailedError("timed_out");
         const response = await this.signedDownload(sandbox, archive, context.signal, transferMs);
         if (!response.body) throw new Error("Boat returned an empty workspace archive");
@@ -871,7 +874,7 @@ export function archiveBoatWorkspaceCommand(
   return [
     `archive=${shellQuote(archive)}`,
     // Archives an interrupted export left behind.
-    `find /tmp -maxdepth 1 -name '${path.basename(BOAT_ARCHIVE_PREFIX)}*' -mmin +60 -delete 2>/dev/null`,
+    `find /tmp -maxdepth 1 -name '${path.basename(BOAT_ARCHIVE_PREFIX)}*' -mmin +240 -delete 2>/dev/null`,
     `cd ${shellQuote(workspace)} || exit 2`,
     'exec 3> "$archive.list" || exit 2',
     // Names start with `./`, so tar never reads one as an option.
