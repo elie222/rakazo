@@ -16,3 +16,15 @@ it("keeps large files only in spare staging space and skips past files that do n
   expect(kept(256)).toEqual(["256"]);
   expect(kept(0)).toEqual([]);
 });
+
+it("retains more unchanged bytes when two smaller files fit better than the largest", () => {
+  const mib = 1024 ** 2;
+  const hints = [600, 512, 512].map((size, index) => ({
+    name: String(index),
+    bytes: size * mib,
+    digest: "unused",
+  }));
+  const max = 12 * 1024 ** 3;
+  expect(selectCachedFiles(hints, max + 1024 * mib, max)).toEqual(hints.slice(1));
+  expect(selectCachedFiles(hints, max + 1024 * mib - 1, max)).toEqual([hints[0]]);
+});
