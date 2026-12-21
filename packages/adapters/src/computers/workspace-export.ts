@@ -15,6 +15,7 @@ import { stagingPeers, workspaceStaging } from "../storage/workspace-staging.js"
 import { normalizeWorkspacePath } from "./screens/computer-support.js";
 
 type Hint = { name: string; bytes: number; digest: string };
+const MAX_HINTS = 8;
 const recent = new WeakMap<LocalAgentHomeStore, Map<string, Hint[]>>();
 const sha = (text: string) => createHash("sha256").update(text).digest("hex");
 
@@ -41,12 +42,16 @@ export async function exportStaging(
 export function selectCachedFiles(hints: Hint[], available: number, maxBytes: number) {
   // Staging has already accounted for the reserve and concurrent writers.
   // Leave a full export free, even if all the retained files change next time.
-  let remaining = Math.min(1024 ** 3, available - maxBytes);
-  return hints.filter((h) => {
-    if (h.bytes > remaining) return false;
-    remaining -= h.bytes;
-    return true;
-  });
+  const budget = Math.min(1024 ** 3, available - maxBytes);
+  // Eight candidates give at most 256 combinations. Prefer the most reusable bytes.
+  const choices: { bytes: number; files: Hint[] }[] = [{ bytes: 0, files: [] }];
+  for (const hint of hints.slice(0, MAX_HINTS)) {
+    for (const choice of choices.slice()) {
+      const bytes = choice.bytes + hint.bytes;
+      if (bytes <= budget) choices.push({ bytes, files: [...choice.files, hint] });
+    }
+  }
+  return choices.reduce((best, choice) => (choice.bytes > best.bytes ? choice : best)).files;
 }
 
 // Object-backed saves discard staging. Keep one short-lived set of links per pilot
@@ -201,7 +206,7 @@ export class WorkspaceExport {
     if (bytes < 16 * 1024 ** 2 || name !== file.path || name.length > 4096) return;
     this.next.push({ name, bytes, digest });
     this.next.sort((a, b) => b.bytes - a.bytes);
-    if (this.next.length > 8) this.next.pop();
+    if (this.next.length > MAX_HINTS) this.next.pop();
   }
 
   async *recover(stdout: string, signal: AbortSignal): AsyncGenerator<StreamedPortableFile> {
