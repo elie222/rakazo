@@ -1,7 +1,7 @@
 import { useLingui } from "@lingui/react/macro";
 import type { TicketField } from "@rakazo/contracts";
+import { localDateKey } from "@rakazo/core";
 import { Platform } from "react-native";
-import { dayOfLocalDate } from "../../lib/native/calendar-day";
 import { SettingsDateRow, settingsDateRowAvailable } from "../settings/settings-date-row";
 import { SettingsGroup, SettingsInputRow, SettingsSwitch } from "../settings/settings-group";
 import { MenuPicker } from "../ui/menu-picker";
@@ -40,7 +40,7 @@ export function TicketFieldEditor({
     );
   }
   if (field.type === "date" && settingsDateRowAvailable()) {
-    const today = () => dayOfLocalDate(new Date());
+    const today = () => localDateKey(new Date());
     return (
       <SettingsGroup>
         {field.required ? (

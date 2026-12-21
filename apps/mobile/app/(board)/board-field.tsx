@@ -4,7 +4,7 @@ import {
   TICKET_FIELD_NAME_MAX_LENGTH,
   TICKET_FIELD_TYPES,
 } from "@rakazo/contracts";
-import { errorCode } from "@rakazo/core";
+import { errorCode, localDateKey } from "@rakazo/core";
 import { useLocalSearchParams, useRouter } from "expo-router";
 import { useState } from "react";
 import { Alert, Platform, ScrollView, StyleSheet } from "react-native";
@@ -30,7 +30,6 @@ import {
 import { parseFieldText } from "../../lib/board/ticket-field-edit";
 import { promptText } from "../../lib/dialogs/text-prompt";
 import { useSideInsets } from "../../lib/layout/side-insets";
-import { dayOfLocalDate } from "../../lib/native/calendar-day";
 import { native, useThemedStyles } from "../../lib/native/native";
 import { useScreenHeader } from "../../lib/navigation/screen-header";
 import { rpcQuery, useSave } from "../../lib/query/query";
@@ -87,7 +86,7 @@ export default function BoardFieldScreen() {
   }
 
   function askDefault(input: FieldSave) {
-    const text = fieldDefaultSuggestion(input.field, dayOfLocalDate(new Date()));
+    const text = fieldDefaultSuggestion(input.field, localDateKey(new Date()));
     const name = input.field.name;
     const message = t`Tasks without a value for ${name} get this one.`;
     if (Platform.OS !== "ios") {

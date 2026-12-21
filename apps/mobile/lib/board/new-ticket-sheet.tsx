@@ -5,6 +5,7 @@ import {
   TICKET_PRIORITIES,
   TICKET_TITLE_MAX_LENGTH,
 } from "@rakazo/contracts";
+import { localDateKey } from "@rakazo/core";
 import { useQuery } from "@tanstack/react-query";
 import { useEffect, useState } from "react";
 import { ActivityIndicator, Alert, StyleSheet, Text } from "react-native";
@@ -14,7 +15,6 @@ import { SettingsGroup, SettingsInputRow } from "../../components/settings/setti
 import { LoadFailure } from "../../components/ui/load-failure";
 import { MenuPicker } from "../../components/ui/menu-picker";
 import { errorText } from "../api/user-error";
-import { dayOfLocalDate } from "../native/calendar-day";
 import { native, useThemedStyles } from "../native/native";
 import { formRead, queryClient, rpcQuery, useSave } from "../query/query";
 import { fieldDefaultSuggestion } from "./field-form";
@@ -45,7 +45,7 @@ export function NewTicketSheet({
     fields.map((field) => [
       field.id,
       fieldDrafts[field.id] ??
-        (field.required ? fieldDefaultSuggestion(field, dayOfLocalDate(new Date())) : ""),
+        (field.required ? fieldDefaultSuggestion(field, localDateKey(new Date())) : ""),
     ]),
   );
 
