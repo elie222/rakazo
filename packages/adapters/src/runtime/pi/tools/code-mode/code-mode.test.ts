@@ -578,7 +578,7 @@ describe.runIf(Boolean(testDeno || codeModeRuntime("bot")))("isolated code mode"
 });
 
 it("reserves code_mode for the sandbox even when a connector claims the name", () => {
-  vi.stubEnv("CODE_MODE_DENO", "/example/deno");
+  vi.stubEnv("CODE_MODE_DENO", process.execPath);
   try {
     const tools = toAgentTools(
       [
@@ -598,9 +598,24 @@ it("reserves code_mode for the sandbox even when a connector claims the name", (
   }
 });
 
+it("keeps direct tools available when the configured runtime is missing or a directory", () => {
+  const host = hostFor(async () => ({}));
+  vi.stubEnv("CODE_MODE_BOT_IDS", "");
+  try {
+    for (const path of [`${process.execPath}/missing-deno`, process.cwd()]) {
+      vi.stubEnv("CODE_MODE_DENO", path);
+      const names = mailTools(host).map((tool) => tool.name);
+      expect(names).not.toContain("code_mode");
+      expect(names).toEqual(expect.arrayContaining(["inbox", "save_draft"]));
+    }
+  } finally {
+    vi.unstubAllEnvs();
+  }
+});
+
 it("limits code mode to exact bot IDs and rechecks access before executing", async () => {
   const host = hostFor(async () => ({}));
-  vi.stubEnv("CODE_MODE_DENO", "/example/deno");
+  vi.stubEnv("CODE_MODE_DENO", process.execPath);
   vi.stubEnv("CODE_MODE_BOT_IDS", "bot-2, bot");
   try {
     const tool = script(host)!;
