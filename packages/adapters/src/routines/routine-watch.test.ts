@@ -5,7 +5,7 @@ import { join } from "node:path";
 import { encodeLoginSecret, RoutineWatchSchema } from "@rakazo/contracts";
 import { installAuditEventStore, PRIVATE_CHAT_COMPUTER_OFF } from "@rakazo/db";
 import * as Logging from "@rakazo/logging";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it, onTestFinished, vi } from "vitest";
 import { ComputerBusyError, provisionComputer } from "../computers/computer-lifecycle.js";
 import { InstalledConnectorProvider } from "../integrations/installed-connectors.js";
 import { McpEventRequestError } from "../mcp/events/event-protocol.js";
@@ -1048,6 +1048,15 @@ describe("tickRoutineWatch on a computer", () => {
       kind: "command",
       command: "report",
     });
+    vi.stubEnv("ROUTINE_SANDBOX_IDLE_MS", "30000");
+    vi.stubEnv("SANDBOX_IDLE_MS", "600000");
+    onTestFinished(() => {
+      vi.unstubAllEnvs();
+    });
+    const advance = vi.fn(async (_at: Date) => {});
+    vi.mocked(deps.jobs.enqueue).mockImplementation(async (_job, scheduled) => {
+      scheduled?.(advance);
+    });
     const provision = vi.mocked(provisionComputer).mockClear();
     if (when === "during") {
       findUnique.mockResolvedValueOnce({ id: routine.id });
@@ -1065,6 +1074,7 @@ describe("tickRoutineWatch on a computer", () => {
     expect(execute).not.toHaveBeenCalled();
     expect(updateMany).not.toHaveBeenCalled();
     expect(messages).toEqual([]);
+    expect(advance).toHaveBeenCalledTimes(when === "during" ? 1 : 0);
     if (when === "during")
       expect(deps.jobs.enqueue).toHaveBeenCalledWith(
         expect.objectContaining({ name: "computer.sleep" }),

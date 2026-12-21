@@ -441,13 +441,18 @@ async function readComputer(
   ctx.signal = AbortSignal.timeout(CHECK_TIMEOUT_MS);
 
   const onQuiet = scheduleWatchSleep(deps.jobs, computerId, computer.started === true);
+  const shellEnvironment =
+    watch.kind === "command" && sandboxKindCapabilities(bot.computer.kind).nativeShell
+      ? await deps.sandbox.environment?.(computer, ctx)
+      : undefined;
+  await requireCurrentWatch(deps.prisma, routine, scheduledAt).catch(async (error) => {
+    // Nothing was dispatched, so this wake no longer needs the full command budget.
+    await onQuiet?.();
+    throw error;
+  });
   if (watch.kind === "command") {
     // Runs this shell command on the bot's computer every interval, in its folder,
     // without a model or per-run approval: equivalent to the bot running it itself.
-    const shellEnvironment = sandboxKindCapabilities(bot.computer.kind).nativeShell
-      ? await deps.sandbox.environment?.(computer, ctx)
-      : undefined;
-    await requireCurrentWatch(deps.prisma, routine, scheduledAt);
     const argv = shellEnvironment
       ? nativeShellCommandArgv(watch.command ?? "", shellEnvironment)
       : ["sh", "-lc", watch.command ?? ""];
@@ -493,7 +498,6 @@ async function readComputer(
     return { ...reading, onQuiet };
   }
 
-  await requireCurrentWatch(deps.prisma, routine, scheduledAt);
   const result = await run(
     deps,
     computer,
