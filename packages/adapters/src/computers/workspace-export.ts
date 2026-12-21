@@ -2,6 +2,7 @@ import { createHash } from "node:crypto";
 import { link, realpath, stat } from "node:fs/promises";
 import path from "node:path";
 import type {
+  AgentHomeStore,
   PortableFile,
   StreamedPortableFile,
   WorkspaceExportLimits,
@@ -18,9 +19,24 @@ const recent = new WeakMap<LocalAgentHomeStore, Map<string, Hint[]>>();
 const sha = (text: string) => createHash("sha256").update(text).digest("hex");
 
 const cached = new WeakMap<
-  LocalAgentHomeStore,
+  AgentHomeStore,
   { hints: Hint[]; root: string; remove: () => Promise<void> }
 >();
+
+export async function exportStaging(
+  home: AgentHomeStore,
+  directory: string,
+  maxBytes: number,
+  measure?: (directory: string) => Promise<number>,
+) {
+  const peers = stagingPeers(directory);
+  const disk = await workspaceStaging(directory, measure, peers);
+  const cache = cached.get(home);
+  if (!cache || disk.available >= maxBytes) return disk;
+  // Removing the links also releases a staging peer's outstanding write allowance.
+  await cache.remove();
+  return workspaceStaging(directory, measure, peers);
+}
 
 // Object-backed saves discard staging. Keep one short-lived set of links per pilot
 // store, outside the live home. The staging sweep also handles worker crashes.

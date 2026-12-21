@@ -30,7 +30,7 @@ import {
   checkpointRunComputerWorkspace,
   restoreComputerWorkspace,
 } from "../computers/computer-workspace.js";
-import { WorkspaceExport } from "../computers/workspace-export.js";
+import { exportStaging, WorkspaceExport } from "../computers/workspace-export.js";
 import { createAgentHomeStore } from "./create-home-store.js";
 import { LocalAgentHomeStore } from "./home.js";
 import {
@@ -2364,6 +2364,16 @@ describe("the local cache of object-backed homes", () => {
     await vi.advanceTimersByTimeAsync(10 * 60_000);
     await save();
     expect(attempts.slice(-2)).toEqual(["full", "full"]);
+    // A competing write leaves room for the export only if the previous cache is released.
+    const next = await store.createStaging();
+    try {
+      const free = async () => 2 * 1024 ** 3 + bytes.length * 2;
+      const disk = await exportStaging(store, next.path, bytes.length * 2, free);
+      expect(disk.available).toBe(bytes.length * 2);
+      expect(await readdir(directory)).toEqual([path.basename(next.path)]);
+    } finally {
+      await next.remove();
+    }
     const reader = await otherHost();
     await reader.hydrate("bot-1");
     expect(
