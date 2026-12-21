@@ -2,7 +2,7 @@ import { createHash } from "node:crypto";
 import type { AdapterContext, ComputerRef, SandboxProvider } from "@rakazo/adapter-kit";
 import { BackupGroupSchema } from "@rakazo/contracts";
 import { deadlineSignal } from "@rakazo/core";
-import type { PrismaClient } from "@rakazo/db";
+import type { Computer, Prisma, PrismaClient } from "@rakazo/db";
 import { readJsonColumn } from "@rakazo/db";
 import { getLogger } from "@rakazo/logging";
 import { z } from "zod";
@@ -192,4 +192,22 @@ export function currentSaveLimit(computer: {
     last.savedAt === (computer.homeRevisionAt?.getTime() ?? null)
   )
     return last;
+}
+
+/** Booting revokes screen links even when the same disk resumes unchanged. */
+export async function retainSaveLimitOnResume(tx: Prisma.TransactionClient, computer: Computer) {
+  if (!computer.homeSaveLimit || !computer.providerRef) return;
+  const last = currentSaveLimit(computer);
+  if (!last || last.disk !== saveLimitDisk(computer.kind, computer.providerRef)) return;
+  const generation = computer.screenGeneration + 1;
+  await tx.computer.updateMany({
+    where: {
+      id: computer.id,
+      screenGeneration: generation,
+      homeRevision: computer.homeRevision,
+      homeRevisionAt: computer.homeRevisionAt,
+      homeSaveLimit: { equals: computer.homeSaveLimit },
+    },
+    data: { homeSaveLimit: { ...last, generation } },
+  });
 }

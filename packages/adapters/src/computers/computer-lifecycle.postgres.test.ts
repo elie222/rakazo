@@ -144,10 +144,24 @@ describePostgres("Team Computer takeover recovery (PostgreSQL)", () => {
       const asleep = await transition("suspended");
       expect(currentSaveLimit(asleep)?.limit).toBe("bytes");
       expect(currentSaveLimit({ ...asleep, providerRef: "replacement" })).toBeUndefined();
-      await transition("booting");
-      await transition("running");
+      const resumed = await provisionComputer(
+        {
+          ...deps,
+          jobs: { enqueue: vi.fn(), cancel: vi.fn(), cancelIn: vi.fn() } as unknown as JobPublisher,
+          events: { append: vi.fn() } as unknown as ThreadEvents,
+          dataDir: root,
+        },
+        row.id,
+        { ...context, botId: undefined },
+      );
+      expect(resumed.providerRef).toBe(ref.providerRef);
+      const currentLimit = async () =>
+        currentSaveLimit(await prisma.computer.findUniqueOrThrow({ where: { id: row.id } }));
+      expect((await currentLimit())?.retryAt).toBe(currentSaveLimit(asleep)?.retryAt);
+      await expect(save()).resolves.toBeUndefined();
       limits.maxBytes = 3;
       await expect(save()).resolves.toBeTruthy();
+      expect(await currentLimit()).toBeUndefined();
       limits.maxBytes = 2;
       await expect(save()).rejects.toBeInstanceOf(WorkspaceTooLargeError);
       const now = Date.now();
