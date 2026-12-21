@@ -59,6 +59,7 @@ import { retireComputer } from "./computer-replacement.js";
 import { announceComputerStatus } from "./computer-status-events.js";
 import {
   ensureComputerWorkspaceLayout,
+  homeIsMounted,
   removeDeletedBotWorkspaces,
   restoreComputerWorkspace,
 } from "./computer-workspace.js";
@@ -517,7 +518,8 @@ export async function provisionComputer(
     const markReplacement = async (next: ComputerRef) => {
       const same = next.kind === existing.kind && next.providerRef === existing.providerRef;
       if (resumeOnly) {
-        if (next.fresh || !same) throw new ComputerRecoveryRequiredError();
+        if (!same || (next.fresh && !(await homeIsMounted(deps.home, deps.sandbox, next, context))))
+          throw new ComputerRecoveryRequiredError();
         return;
       }
       if (reclaimStamp !== null || (same && next.fresh)) await markIncomplete();

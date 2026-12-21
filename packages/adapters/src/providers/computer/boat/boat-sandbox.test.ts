@@ -1021,7 +1021,6 @@ describe("BoatSandboxProvider", () => {
 
   it("keeps the only copy on its original disk and refuses an empty replacement", async () => {
     const { api, provider, computer } = await boat();
-    const create = vi.spyOn(api, "create");
     const resume = () =>
       provider.provision(
         {
@@ -1040,7 +1039,7 @@ describe("BoatSandboxProvider", () => {
     });
     api.expire(computer.id);
     await expect(resume()).rejects.toMatchObject({ name: "SandboxNotFoundError" });
-    expect(create).not.toHaveBeenCalled();
+    expect(api.creates).toHaveLength(1);
   });
 
   it.each(lifecycle)(

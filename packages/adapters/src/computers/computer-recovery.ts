@@ -27,7 +27,7 @@ export function needsOriginalDisk(computer: DiskState) {
       !computer.homeStorageRevision &&
       !computer.homeDiskId &&
       !computer.restorePending &&
-      sandboxKindCapabilities(computer.kind).serverHomeMount === "never",
+      sandboxKindCapabilities(computer.kind).serverHomeMount !== "always",
   );
 }
 

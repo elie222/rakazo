@@ -1668,14 +1668,23 @@ describe("computer provisioning", () => {
       expected: undefined,
     },
     { saved: "no save", homeRevision: "empty", homeRevisionAt: savedAt, expected: undefined },
+    {
+      saved: "a mounted Kubernetes home",
+      homeRevision: "empty",
+      homeRevisionAt: null,
+      expected: undefined,
+      mounted: true,
+    },
   ])("tells the provider when the workspace was saved for $saved", async (row) => {
     const dataDir = await mkdtemp(path.join(tmpdir(), "rakazo-provision-saved-at-"));
     const home = new LocalAgentHomeStore(dataDir);
     const sandbox = new FakeSandboxProvider();
     const ref = await sandbox.provision({ botId: "bot-1", homePath: dataDir }, context);
+    const kind = row.mounted ? "kubernetes" : "boat";
+    if (row.mounted) Object.assign(sandbox, { hasMountedHome: async () => true });
     const provision = vi
       .spyOn(sandbox, "provision")
-      .mockResolvedValue({ ...ref, kind: "boat", providerRef: "provider-1", fresh: false });
+      .mockResolvedValue({ ...ref, kind, providerRef: "provider-1", fresh: !!row.mounted });
     const prisma = transactional({
       computer: {
         findUniqueOrThrow: vi.fn().mockResolvedValue({
@@ -1684,7 +1693,7 @@ describe("computer provisioning", () => {
           homeRevision: row.homeRevision,
           homeRevisionAt: row.homeRevisionAt,
           providerRef: "provider-1",
-          kind: "boat",
+          kind,
           scope: "dedicated",
           state: "running",
           controlLeaseId: null,
