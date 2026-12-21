@@ -41,6 +41,12 @@ export function isAbandonedLifecycleClaim(
   return updatedAt instanceof Date && now - updatedAt.getTime() >= BOOT_CLAIM_STALE_MS;
 }
 
+// Control renewals can advance updatedAt without replacing the claim. Takeover
+// requires a full lease, so leave half a lease for clock skew between processes.
+export function suspensionWindow(start: Date) {
+  return { gte: start, lt: new Date(start.getTime() + EXECUTION_LEASE_MS / 2) };
+}
+
 export function isLiveSuspending(computer: { state: string; updatedAt?: Date | null }): boolean {
   return computer.state === "suspending" && !isAbandonedLifecycleClaim(computer.updatedAt);
 }

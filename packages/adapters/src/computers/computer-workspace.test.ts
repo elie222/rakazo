@@ -635,7 +635,12 @@ describe("Team run checkpoints", () => {
       exportWorkspace.mock.invocationCallOrder[0]!,
     );
     expect(updateMany).toHaveBeenLastCalledWith({
-      where: { id: "team", providerRef: "remote", state: "suspending" },
+      where: {
+        id: "team",
+        providerRef: "remote",
+        state: "suspending",
+        updatedAt: expect.any(Object),
+      },
       data: { state: "running" },
     });
   });
