@@ -1,10 +1,21 @@
 import { lstat } from "node:fs/promises";
-import type { ObjectStorage, WorkspaceExportLimits } from "@rakazo/adapter-kit";
+import type {
+  ObjectStorage,
+  PortableFile,
+  StreamedPortableFile,
+  WorkspaceExportLimits,
+} from "@rakazo/adapter-kit";
 import type { DataKey } from "@rakazo/db";
 import { ContentDecryptionError, openArtifact, sealArtifact } from "@rakazo/db";
 import { bestEffort, getLogger } from "@rakazo/logging";
 import { newRevision } from "./home.js";
-import { ByteReader, DEFAULT_HOME_ARCHIVE_LIMITS, packHome } from "./home-archive.js";
+import type { HomeArchiveLimits } from "./home-archive.js";
+import {
+  ByteReader,
+  DEFAULT_HOME_ARCHIVE_LIMITS,
+  packHome,
+  packWorkspace,
+} from "./home-archive.js";
 import { compressHome, decodeHome } from "./home-blocks.js";
 import type { BlockPlan } from "./home-incremental.js";
 import {
@@ -21,6 +32,31 @@ import {
   HomeVersionNotFoundError,
   homeVersionDay,
 } from "./home-versions.js";
+import { WORKSPACE_SAVE_LIMITS } from "./workspace-save-policy.js";
+
+export type WorkspaceStream = {
+  files: AsyncIterable<PortableFile | StreamedPortableFile>;
+  beforePublish: () => Promise<void>;
+};
+
+export function packCheckpoint(
+  source: string | WorkspaceStream,
+  limits: HomeArchiveLimits,
+  save: WorkspaceExportLimits | undefined,
+  record: (name: string, size?: number) => void,
+) {
+  return typeof source === "object"
+    ? packWorkspace(source.files, limits, save ?? WORKSPACE_SAVE_LIMITS, record)
+    : packHome(source, limits, save, record);
+}
+
+export function largeBlockRevision(stored: StoredHome) {
+  const { revision, inventory } = stored;
+  if (!revision || !blockOwners(revision)) return;
+  // Earlier versions may have no current inventory. Never assume they fit on disk.
+  if (inventory?.revision === revision && inventory.bytes <= WORKSPACE_SAVE_LIMITS.maxBytes) return;
+  return revision;
+}
 
 export const HOMES_PREFIX = "homes/";
 

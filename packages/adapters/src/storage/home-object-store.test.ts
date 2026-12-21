@@ -28,11 +28,13 @@ import {
   checkpointAndStopComputer,
   checkpointComputerWorkspace,
   checkpointRunComputerWorkspace,
+  RestoreFiles,
   restoreComputerWorkspace,
 } from "../computers/computer-workspace.js";
 import { exportStaging, WorkspaceExport } from "../computers/workspace-export.js";
 import { createAgentHomeStore } from "./create-home-store.js";
 import { LocalAgentHomeStore } from "./home.js";
+import { unpackHome } from "./home-archive.js";
 import {
   HomeSaveConflictError,
   ObjectAgentHomeStore,
@@ -2328,6 +2330,73 @@ describe("the local cache of object-backed homes", () => {
     } as unknown as SandboxProvider;
     return { sandbox, restored };
   }
+
+  it("streams a measured large export and preserves its revision on a short body or changed generation", async () => {
+    const { root, storage, records, rows, otherHost, prisma } = await setup();
+    const limits = { maxBytes: 100 * 1024 ** 3, maxFiles: 1000000 };
+    const writer = new ObjectAgentHomeStore(
+      root,
+      storage,
+      records,
+      undefined,
+      limits,
+      true,
+      "true",
+    );
+    const payload = Buffer.alloc(1024 ** 2 + 7, 65);
+    let size = payload.length;
+    const { sandbox } = remoteSandbox(async function* () {
+      yield {
+        path: "dir/tool",
+        size,
+        executable: true,
+        body: (async function* () {
+          yield payload.subarray(0, 17);
+          yield payload.subarray(17);
+        })(),
+      };
+      yield { path: "dir/marker", content: Buffer.from("done") };
+    });
+    const full = sandbox.exportWorkspace;
+    sandbox.exportWorkspace = async function* (ref, ctx, budget) {
+      if (budget && budget.maxBytes < limits.maxBytes)
+        throw new WorkspaceTooLargeError("bytes", { bytes: 13 * 1024 ** 3, files: 2 });
+      yield* full(ref, ctx, budget);
+    };
+    const save = (onExported?: () => void) =>
+      checkpointComputerWorkspace(writer, sandbox, "bot-1", boatComputer, context, {
+        prisma: prisma as PrismaClient,
+        computer: { ...boatComputer, scope: "bot", spaceId: "space-1" },
+        onExported,
+      });
+    const revision = await save();
+    expect(revision).toContain("-b1-");
+    size++;
+    await expect(save()).rejects.toThrow(/truncated/);
+    size -= 2;
+    await expect(save()).rejects.toThrow(/exceeds declared/);
+    size++;
+    await expect(
+      save(() => {
+        rows[0]!.screenGeneration = 42;
+      }),
+    ).rejects.toBeInstanceOf(HomeSaveConflictError);
+    expect(rows[0]!.homeStorageRevision).toBe(revision);
+    const cold = await otherHost();
+    // Older versions may have no inventory. A cold restore must still bypass the host disk.
+    Object.assign(rows[0]!, { homeInventory: null });
+    const guest = await staged({});
+    sandbox.importWorkspace = async (_ref, files) => {
+      if (!(files instanceof RestoreFiles)) throw new Error("Missing packed restore");
+      await unpackHome(files.archive(), guest);
+    };
+    await restoreComputerWorkspace(cold, sandbox, "bot-1", boatComputer, context);
+    await expect(stat(cold.pathFor("bot-1"))).rejects.toMatchObject({ code: "ENOENT" });
+    const dir = path.join(guest, "dir");
+    expect((await readFile(path.join(dir, "tool"))).equals(payload)).toBe(true);
+    expect((await stat(path.join(dir, "tool"))).mode & 0o100).toBeTruthy();
+    expect(await readFile(path.join(dir, "marker"), "utf8")).toBe("done");
+  });
 
   it("publishes verified logical file sizes without keeping paths or counting directories", async () => {
     const { root, storage, records, rows } = await setup();
