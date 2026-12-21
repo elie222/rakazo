@@ -579,6 +579,10 @@ msgstr "บันทึก {duration} ไว้ในอุปกรณ์นี
 msgid "{email} on {server}"
 msgstr "{email} บน {server}"
 
+#: packages/i18n/src/computer-preview.ts
+msgid "{excess, plural, one {Backup skipped. Move at least # file out of the workspace.} other {Backup skipped. Move at least # files out of the workspace.}}"
+msgstr "{excess, plural, other {ข้ามการสำรองข้อมูลแล้ว ย้ายอย่างน้อย # ไฟล์ออกจากเวิร์กสเปซ}}"
+
 #: apps/mobile/components/thread/message-bubble.tsx
 msgid "{from} messaged {to}"
 msgstr "{from} ส่งข้อความถึง {to}"
@@ -977,14 +981,6 @@ msgstr "{schedule}, หยุดชั่วคราวจนกว่าจะ
 #: apps/web/src/pages/settings/BillingSettingsPanel.tsx
 msgid "{seats, plural, one {# seat} other {# seats}}"
 msgstr "{seats, plural, other {# ที่นั่ง}}"
-
-#: packages/i18n/src/computer-preview.ts
-msgid "{selected} files selected"
-msgstr "เลือกแล้ว {selected} ไฟล์"
-
-#: packages/i18n/src/computer-preview.ts
-msgid "{selected} selected"
-msgstr "เลือกแล้ว {selected} รายการ"
 
 #: apps/mobile/app/(settings)/team-conversation.tsx
 msgid "{sender} rollup hours"
@@ -2634,6 +2630,10 @@ msgstr "ขอให้บอทนี้ตั้งค่ารูทีนใ
 msgid "Ask your bot about anything on your screen."
 msgstr "ถามบอทของคุณเกี่ยวกับสิ่งใดก็ได้บนหน้าจอ"
 
+#: packages/i18n/src/computer-preview.ts
+msgid "Ask your bot to find files to move. Save a copy elsewhere first."
+msgstr "ขอให้บอทของคุณหาไฟล์ที่จะย้าย บันทึกสำเนาไว้ที่อื่นก่อน"
+
 #: apps/mobile/app/sign-in.tsx
 #: apps/web/src/pages/auth/PasswordResetUnavailable.tsx
 msgid "Ask your server administrator for help, or configure an email provider on the server to enable password resets."
@@ -2901,20 +2901,16 @@ msgid "Back to sign in"
 msgstr "กลับไปเข้าสู่ระบบ"
 
 #: packages/i18n/src/computer-preview.ts
-msgid "Backup skipped. Check for large files in the workspace."
-msgstr "ข้ามการสำรองข้อมูล ตรวจสอบไฟล์ขนาดใหญ่ในเวิร์กสเปซ"
+msgid "Backup skipped. Check for large files."
+msgstr "ข้ามการสำรองข้อมูลแล้ว ตรวจสอบไฟล์ขนาดใหญ่"
 
 #: packages/i18n/src/computer-preview.ts
-msgid "Backup skipped. Reduce the number of files in the workspace."
-msgstr "ข้ามการสำรองข้อมูล ลดจำนวนไฟล์ในเวิร์กสเปซ"
+msgid "Backup skipped. Move at least {size} out of the workspace."
+msgstr "ข้ามการสำรองข้อมูลแล้ว ย้ายอย่างน้อย {size} ออกจากเวิร์กสเปซ"
 
 #: packages/i18n/src/computer-preview.ts
-msgid "Backup skipped. Reduce the workspace to {maximum} files or fewer."
-msgstr "ข้ามการสำรองข้อมูล ลดไฟล์ในเวิร์กสเปซให้เหลือ {maximum} ไฟล์หรือน้อยกว่า"
-
-#: packages/i18n/src/computer-preview.ts
-msgid "Backup skipped. Reduce the workspace to {maximum} or less."
-msgstr "ข้ามการสำรองข้อมูล ลดขนาดเวิร์กสเปซให้เหลือ {maximum} หรือน้อยกว่า"
+msgid "Backup skipped. Too many files."
+msgstr "ข้ามการสำรองข้อมูลแล้ว มีไฟล์มากเกินไป"
 
 #: apps/mobile/app/(settings)/organization/models.tsx
 #: apps/web/src/components/models/ProviderSettingsForm.tsx
@@ -9500,6 +9496,10 @@ msgstr "ความถี่"
 msgid "How other bots see it"
 msgstr "บอทอื่นมองเห็นอย่างไร"
 
+#: apps/mobile/app/computer.tsx
+msgid "How to fix"
+msgstr "วิธีแก้ไข"
+
 #: packages/i18n/src/account/server-admin.ts
 msgid "How to get access"
 msgstr "วิธีขอสิทธิ์เข้าถึง"
@@ -10194,10 +10194,6 @@ msgstr "ตรวจสอบล่าสุด {checkedAt}: มีการเ�
 #: apps/web/src/pages/routines/routine-editor/trigger-cards.tsx
 msgid "Last check {checkedAt}: no changes"
 msgstr "ตรวจสอบล่าสุด {checkedAt}: ไม่มีการเปลี่ยนแปลง"
-
-#: packages/i18n/src/computer-preview.ts
-msgid "Last saved {date}"
-msgstr "บันทึกล่าสุด {date}"
 
 #: packages/i18n/src/chat/working-label.ts
 msgid "Last step · Command"
@@ -16786,6 +16782,10 @@ msgstr "เริ่มใช้ Rakazo"
 #: apps/web/src/pages/shell/composer/composer-parts.tsx
 msgid "Start voice chat"
 msgstr "เริ่มแชทด้วยเสียง"
+
+#: packages/i18n/src/computer-preview.ts
+msgid "Start with old archives. Back them up elsewhere before removing them."
+msgstr "เริ่มจากไฟล์เก็บถาวรเก่า สำรองไว้ที่อื่นก่อนลบออก"
 
 #: apps/mobile/app/(settings)/billing.tsx
 #: apps/web/src/components/billing/ModelCredits.tsx

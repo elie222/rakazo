@@ -585,6 +585,10 @@ msgstr "Đã lưu {duration} trên thiết bị này"
 msgid "{email} on {server}"
 msgstr "{email} trên {server}"
 
+#: packages/i18n/src/computer-preview.ts
+msgid "{excess, plural, one {Backup skipped. Move at least # file out of the workspace.} other {Backup skipped. Move at least # files out of the workspace.}}"
+msgstr "{excess, plural, other {Đã bỏ qua sao lưu. Hãy chuyển ít nhất # tệp ra khỏi không gian làm việc.}}"
+
 #: apps/mobile/components/thread/message-bubble.tsx
 msgid "{from} messaged {to}"
 msgstr "{from} đã nhắn {to}"
@@ -983,14 +987,6 @@ msgstr "{schedule}, tạm dừng cho đến khi bạn bật lại"
 #: apps/web/src/pages/settings/BillingSettingsPanel.tsx
 msgid "{seats, plural, one {# seat} other {# seats}}"
 msgstr "{seats, plural, other {# chỗ}}"
-
-#: packages/i18n/src/computer-preview.ts
-msgid "{selected} files selected"
-msgstr "Đã chọn {selected} tệp"
-
-#: packages/i18n/src/computer-preview.ts
-msgid "{selected} selected"
-msgstr "Đã chọn {selected}"
 
 #: apps/mobile/app/(settings)/team-conversation.tsx
 msgid "{sender} rollup hours"
@@ -2640,6 +2636,10 @@ msgstr "Nhờ Trợ lý này trong hội thoại để thiết lập một tác 
 msgid "Ask your bot about anything on your screen."
 msgstr "Hỏi trợ lý của bạn về bất cứ thứ gì trên màn hình."
 
+#: packages/i18n/src/computer-preview.ts
+msgid "Ask your bot to find files to move. Save a copy elsewhere first."
+msgstr "Hãy nhờ trợ lý của bạn tìm các tệp cần chuyển. Trước tiên, hãy lưu một bản sao ở nơi khác."
+
 #: apps/mobile/app/sign-in.tsx
 #: apps/web/src/pages/auth/PasswordResetUnavailable.tsx
 msgid "Ask your server administrator for help, or configure an email provider on the server to enable password resets."
@@ -2907,20 +2907,16 @@ msgid "Back to sign in"
 msgstr "Quay lại đăng nhập"
 
 #: packages/i18n/src/computer-preview.ts
-msgid "Backup skipped. Check for large files in the workspace."
-msgstr "Đã bỏ qua sao lưu. Hãy kiểm tra các tệp lớn trong không gian làm việc."
+msgid "Backup skipped. Check for large files."
+msgstr "Đã bỏ qua sao lưu. Hãy kiểm tra các tệp lớn."
 
 #: packages/i18n/src/computer-preview.ts
-msgid "Backup skipped. Reduce the number of files in the workspace."
-msgstr "Đã bỏ qua sao lưu. Hãy giảm số lượng tệp trong không gian làm việc."
+msgid "Backup skipped. Move at least {size} out of the workspace."
+msgstr "Đã bỏ qua sao lưu. Hãy chuyển ít nhất {size} ra khỏi không gian làm việc."
 
 #: packages/i18n/src/computer-preview.ts
-msgid "Backup skipped. Reduce the workspace to {maximum} files or fewer."
-msgstr "Đã bỏ qua sao lưu. Hãy giảm không gian làm việc xuống tối đa {maximum} tệp."
-
-#: packages/i18n/src/computer-preview.ts
-msgid "Backup skipped. Reduce the workspace to {maximum} or less."
-msgstr "Đã bỏ qua sao lưu. Hãy giảm không gian làm việc xuống tối đa {maximum}."
+msgid "Backup skipped. Too many files."
+msgstr "Đã bỏ qua sao lưu. Có quá nhiều tệp."
 
 #: apps/mobile/app/(settings)/organization/models.tsx
 #: apps/web/src/components/models/ProviderSettingsForm.tsx
@@ -9506,6 +9502,10 @@ msgstr "Tần suất"
 msgid "How other bots see it"
 msgstr "Các trợ lý khác thấy nó thế nào"
 
+#: apps/mobile/app/computer.tsx
+msgid "How to fix"
+msgstr "Cách khắc phục"
+
 #: packages/i18n/src/account/server-admin.ts
 msgid "How to get access"
 msgstr "Cách nhận quyền truy cập"
@@ -10200,10 +10200,6 @@ msgstr "Lần kiểm tra cuối {checkedAt}: có thay đổi"
 #: apps/web/src/pages/routines/routine-editor/trigger-cards.tsx
 msgid "Last check {checkedAt}: no changes"
 msgstr "Lần kiểm tra cuối {checkedAt}: không thay đổi"
-
-#: packages/i18n/src/computer-preview.ts
-msgid "Last saved {date}"
-msgstr "Lưu lần cuối {date}"
 
 #: packages/i18n/src/chat/working-label.ts
 msgid "Last step · Command"
@@ -16792,6 +16788,10 @@ msgstr "Bắt đầu dùng Rakazo"
 #: apps/web/src/pages/shell/composer/composer-parts.tsx
 msgid "Start voice chat"
 msgstr "Bắt đầu trò chuyện bằng giọng nói"
+
+#: packages/i18n/src/computer-preview.ts
+msgid "Start with old archives. Back them up elsewhere before removing them."
+msgstr "Hãy bắt đầu với các kho lưu trữ cũ. Sao lưu chúng ở nơi khác trước khi xoá."
 
 #: apps/mobile/app/(settings)/billing.tsx
 #: apps/web/src/components/billing/ModelCredits.tsx

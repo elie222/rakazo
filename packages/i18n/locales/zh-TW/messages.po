@@ -586,6 +586,10 @@ msgstr "已在此裝置上儲存 {duration}"
 msgid "{email} on {server}"
 msgstr "{server} 上的 {email}"
 
+#: packages/i18n/src/computer-preview.ts
+msgid "{excess, plural, one {Backup skipped. Move at least # file out of the workspace.} other {Backup skipped. Move at least # files out of the workspace.}}"
+msgstr "{excess, plural, other {已略過備份。請至少將 # 個檔案移出工作空間。}}"
+
 #: apps/mobile/components/thread/message-bubble.tsx
 msgid "{from} messaged {to}"
 msgstr "{from} 已向 {to} 發訊息"
@@ -984,14 +988,6 @@ msgstr "{schedule}，開啟前保持暫停"
 #: apps/web/src/pages/settings/BillingSettingsPanel.tsx
 msgid "{seats, plural, one {# seat} other {# seats}}"
 msgstr "{seats, plural, one {# 個席位} other {# 個席位}}"
-
-#: packages/i18n/src/computer-preview.ts
-msgid "{selected} files selected"
-msgstr "已選取 {selected} 個檔案"
-
-#: packages/i18n/src/computer-preview.ts
-msgid "{selected} selected"
-msgstr "已選取 {selected} 項"
 
 #: apps/mobile/app/(settings)/team-conversation.tsx
 msgid "{sender} rollup hours"
@@ -2641,6 +2637,10 @@ msgstr "在聊天中請此機器人設定一個例行任務。"
 msgid "Ask your bot about anything on your screen."
 msgstr "向你的機器人詢問螢幕上的任何內容。"
 
+#: packages/i18n/src/computer-preview.ts
+msgid "Ask your bot to find files to move. Save a copy elsewhere first."
+msgstr "請你的機器人找出可移動的檔案。請先在其他位置儲存一份副本。"
+
 #: apps/mobile/app/sign-in.tsx
 #: apps/web/src/pages/auth/PasswordResetUnavailable.tsx
 msgid "Ask your server administrator for help, or configure an email provider on the server to enable password resets."
@@ -2908,20 +2908,16 @@ msgid "Back to sign in"
 msgstr "返回登入"
 
 #: packages/i18n/src/computer-preview.ts
-msgid "Backup skipped. Check for large files in the workspace."
-msgstr "已略過備份。請檢查工作區中是否有大型檔案。"
+msgid "Backup skipped. Check for large files."
+msgstr "已略過備份。請檢查是否有大型檔案。"
 
 #: packages/i18n/src/computer-preview.ts
-msgid "Backup skipped. Reduce the number of files in the workspace."
-msgstr "已略過備份。請減少工作區中的檔案數量。"
+msgid "Backup skipped. Move at least {size} out of the workspace."
+msgstr "已略過備份。請至少將 {size} 的內容移出工作空間。"
 
 #: packages/i18n/src/computer-preview.ts
-msgid "Backup skipped. Reduce the workspace to {maximum} files or fewer."
-msgstr "已略過備份。請將工作區縮減至 {maximum} 個檔案以內。"
-
-#: packages/i18n/src/computer-preview.ts
-msgid "Backup skipped. Reduce the workspace to {maximum} or less."
-msgstr "已略過備份。請將工作區縮減至 {maximum} 以內。"
+msgid "Backup skipped. Too many files."
+msgstr "已略過備份。檔案過多。"
 
 #: apps/mobile/app/(settings)/organization/models.tsx
 #: apps/web/src/components/models/ProviderSettingsForm.tsx
@@ -9507,6 +9503,10 @@ msgstr "頻率"
 msgid "How other bots see it"
 msgstr "其他機器人如何瞭解它"
 
+#: apps/mobile/app/computer.tsx
+msgid "How to fix"
+msgstr "修復方式"
+
 #: packages/i18n/src/account/server-admin.ts
 msgid "How to get access"
 msgstr "如何取得存取權限"
@@ -10201,10 +10201,6 @@ msgstr "上次檢查 {checkedAt}：有變更"
 #: apps/web/src/pages/routines/routine-editor/trigger-cards.tsx
 msgid "Last check {checkedAt}: no changes"
 msgstr "上次檢查 {checkedAt}：無變更"
-
-#: packages/i18n/src/computer-preview.ts
-msgid "Last saved {date}"
-msgstr "上次儲存於 {date}"
 
 #: packages/i18n/src/chat/working-label.ts
 msgid "Last step · Command"
@@ -16793,6 +16789,10 @@ msgstr "開始使用 Rakazo"
 #: apps/web/src/pages/shell/composer/composer-parts.tsx
 msgid "Start voice chat"
 msgstr "開始語音通話"
+
+#: packages/i18n/src/computer-preview.ts
+msgid "Start with old archives. Back them up elsewhere before removing them."
+msgstr "請先從舊的封存檔開始。移除前，請先備份到其他位置。"
 
 #: apps/mobile/app/(settings)/billing.tsx
 #: apps/web/src/components/billing/ModelCredits.tsx

@@ -585,6 +585,10 @@ msgstr "{duration} opgeslagen op dit apparaat"
 msgid "{email} on {server}"
 msgstr "{email} op {server}"
 
+#: packages/i18n/src/computer-preview.ts
+msgid "{excess, plural, one {Backup skipped. Move at least # file out of the workspace.} other {Backup skipped. Move at least # files out of the workspace.}}"
+msgstr "{excess, plural, one {Back-up overgeslagen. Verplaats minstens # bestand uit de werkruimte.} other {Back-up overgeslagen. Verplaats minstens # bestanden uit de werkruimte.}}"
+
 #: apps/mobile/components/thread/message-bubble.tsx
 msgid "{from} messaged {to}"
 msgstr "{from} stuurde een bericht naar {to}"
@@ -983,14 +987,6 @@ msgstr "{schedule}, gepauzeerd tot je hem aanzet"
 #: apps/web/src/pages/settings/BillingSettingsPanel.tsx
 msgid "{seats, plural, one {# seat} other {# seats}}"
 msgstr "{seats, plural, one {# plaats} other {# plaatsen}}"
-
-#: packages/i18n/src/computer-preview.ts
-msgid "{selected} files selected"
-msgstr "{selected} bestanden geselecteerd"
-
-#: packages/i18n/src/computer-preview.ts
-msgid "{selected} selected"
-msgstr "{selected} geselecteerd"
 
 #: apps/mobile/app/(settings)/team-conversation.tsx
 msgid "{sender} rollup hours"
@@ -2640,6 +2636,10 @@ msgstr "Vraag deze Bot in de chat om een routine in te stellen."
 msgid "Ask your bot about anything on your screen."
 msgstr "Vraag je bot naar alles op je scherm."
 
+#: packages/i18n/src/computer-preview.ts
+msgid "Ask your bot to find files to move. Save a copy elsewhere first."
+msgstr "Vraag je bot om bestanden te zoeken om te verplaatsen. Bewaar eerst ergens anders een kopie."
+
 #: apps/mobile/app/sign-in.tsx
 #: apps/web/src/pages/auth/PasswordResetUnavailable.tsx
 msgid "Ask your server administrator for help, or configure an email provider on the server to enable password resets."
@@ -2907,20 +2907,16 @@ msgid "Back to sign in"
 msgstr "Terug naar aanmelden"
 
 #: packages/i18n/src/computer-preview.ts
-msgid "Backup skipped. Check for large files in the workspace."
-msgstr "Back-up overgeslagen. Controleer de werkruimte op grote bestanden."
+msgid "Backup skipped. Check for large files."
+msgstr "Back-up overgeslagen. Controleer op grote bestanden."
 
 #: packages/i18n/src/computer-preview.ts
-msgid "Backup skipped. Reduce the number of files in the workspace."
-msgstr "Back-up overgeslagen. Verminder het aantal bestanden in de werkruimte."
+msgid "Backup skipped. Move at least {size} out of the workspace."
+msgstr "Back-up overgeslagen. Verplaats minstens {size} uit de werkruimte."
 
 #: packages/i18n/src/computer-preview.ts
-msgid "Backup skipped. Reduce the workspace to {maximum} files or fewer."
-msgstr "Back-up overgeslagen. Verklein de werkruimte tot maximaal {maximum} bestanden."
-
-#: packages/i18n/src/computer-preview.ts
-msgid "Backup skipped. Reduce the workspace to {maximum} or less."
-msgstr "Back-up overgeslagen. Verklein de werkruimte tot maximaal {maximum}."
+msgid "Backup skipped. Too many files."
+msgstr "Back-up overgeslagen. Te veel bestanden."
 
 #: apps/mobile/app/(settings)/organization/models.tsx
 #: apps/web/src/components/models/ProviderSettingsForm.tsx
@@ -9506,6 +9502,10 @@ msgstr "Hoe vaak"
 msgid "How other bots see it"
 msgstr "Hoe andere bots deze zien"
 
+#: apps/mobile/app/computer.tsx
+msgid "How to fix"
+msgstr "Zo los je het op"
+
 #: packages/i18n/src/account/server-admin.ts
 msgid "How to get access"
 msgstr "Hoe krijg je toegang"
@@ -10200,10 +10200,6 @@ msgstr "Laatste controle {checkedAt}: gewijzigd"
 #: apps/web/src/pages/routines/routine-editor/trigger-cards.tsx
 msgid "Last check {checkedAt}: no changes"
 msgstr "Laatste controle {checkedAt}: geen wijzigingen"
-
-#: packages/i18n/src/computer-preview.ts
-msgid "Last saved {date}"
-msgstr "Laatst opgeslagen {date}"
 
 #: packages/i18n/src/chat/working-label.ts
 msgid "Last step · Command"
@@ -16792,6 +16788,10 @@ msgstr "Aan de slag met Rakazo"
 #: apps/web/src/pages/shell/composer/composer-parts.tsx
 msgid "Start voice chat"
 msgstr "Stemchat starten"
+
+#: packages/i18n/src/computer-preview.ts
+msgid "Start with old archives. Back them up elsewhere before removing them."
+msgstr "Begin met oude archieven. Maak er eerst ergens anders een back-up van voordat je ze verwijdert."
 
 #: apps/mobile/app/(settings)/billing.tsx
 #: apps/web/src/components/billing/ModelCredits.tsx
