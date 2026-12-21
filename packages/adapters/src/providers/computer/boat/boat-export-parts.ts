@@ -106,8 +106,7 @@ with open(archive+'.list','rb') as src, open(archive+'.sizes','rb') as sizes:
         if count and total + size + (count+1)*${entryOverhead} > budget:
             finish()
             if len(parts) >= ${MAX_PARTS}:
-                if archive.startswith('/dev/shm/'): sys.exit(1)
-                sys.exit(0)
+                sys.exit(1)
             count = total = 0
         if not count:
             out = open(archive+'.part.'+str(len(parts)), 'xb')

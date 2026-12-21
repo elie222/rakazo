@@ -142,6 +142,19 @@ it("uses memory with little disk space and groups more files than the part limit
   expect(result.parts.length).toBeLessThan(entries.length);
 });
 
+it("refuses disk fallback when the inventory needs more than 4096 parts", async () => {
+  const { archive } = await workspace();
+  const entries = Array.from({ length: 4097 }, (_, index) => `./file-${index}\0`);
+  await writeFile(archive + ".list", entries.join(""));
+  await writeFile(archive + ".sizes", "1048576\n".repeat(entries.length));
+  const split = spawnSync("bash", ["-c", prepareParts], {
+    env: { ...process.env, available: "1048576", archive },
+    encoding: "utf8",
+  });
+  expect(split.status).toBe(1);
+  expect(split.stderr).toBe("");
+});
+
 it("streams a single file larger than available space and rejects changed bytes or links", async () => {
   const { home, archive, put } = await workspace();
   const name = "nested/file\\with spaces";
