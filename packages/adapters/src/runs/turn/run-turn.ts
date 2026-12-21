@@ -124,7 +124,7 @@ export async function consumeRunEvents(
   let watching = true;
   const watch = watchRunLease(ctx, () => watching);
   try {
-    for await (const event of withRuntimeCleanup(events, ctx.abortController)) {
+    for await (const event of withRuntimeCleanup(events, ctx.toolAbortController)) {
       if (ctx.state.approval.pausePending) return true;
       if (!ctx.state.lease.valid) return true;
 

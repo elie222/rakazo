@@ -625,8 +625,24 @@ describePostgres("a stopping process and the runs it is executing (PostgreSQL)",
     expect(leaving.turnsOf(delivered.id)).toHaveLength(0);
   });
 
-  it.each(["finishes", "times out"])(
-    "a final workspace save %s in the extra drain window",
+  it("saves files written before a model error without retrying the failed run", async () => {
+    const { createRun, computer } = await seedBot();
+    const run = await createRun();
+    const worker = startProcess("staying", { drains: true, writeOnce: true });
+    const writes = vi.spyOn(sandbox, "writeFile");
+    await worker.start();
+    const turn = await runInFlight(worker, run);
+    turn.finish.reject(new Error("model unavailable"));
+    await wait(async () => expect((await runRow(run.id)).status).toBe("failed"));
+    expect(turn.signal.aborted).toBe(true);
+    const [, file, context] = writes.mock.calls[0]!;
+    const home = new LocalAgentHomeStore(dataDir);
+    expect(await home.readFile(computer.homeKey, file.path, context)).toBe("saved");
+    expect(await savedTurns(run.id)).toBe(0);
+  });
+
+  it.each(["finishes", "times out", "times out after a model error"])(
+    "a final workspace save %s during shutdown",
     async (outcome) => {
       const { createRun, computer } = await seedBot();
       const run = await createRun();
@@ -645,7 +661,9 @@ describePostgres("a stopping process and the runs it is executing (PostgreSQL)",
         });
         await worker.start();
         const turn = await runInFlight(worker, run);
-        turn.finish.resolve();
+        const modelFailed = worker === leaving && outcome === "times out after a model error";
+        if (modelFailed) turn.finish.reject(new Error("model unavailable"));
+        else turn.finish.resolve();
         const saving = await entered.promise;
         if (outcome === "finishes") {
           // The reply must still retry a brief outage after the ordinary deadline.
@@ -656,9 +674,10 @@ describePostgres("a stopping process and the runs it is executing (PostgreSQL)",
         try {
           vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
           worker.signalStop();
-          vi.advanceTimersByTime(CHECKPOINT_DRAIN_MS - 1);
+          const deadline = modelFailed ? RUN_DRAIN_MS : CHECKPOINT_DRAIN_MS;
+          vi.advanceTimersByTime(deadline - 1);
           expect(saving.aborted).toBe(false);
-          if (outcome === "times out") {
+          if (outcome !== "finishes") {
             vi.advanceTimersByTime(1);
             expect(saving.aborted).toBe(true);
           }
@@ -669,11 +688,12 @@ describePostgres("a stopping process and the runs it is executing (PostgreSQL)",
         await worker.stop();
       }
       await drainDuringExport(leaving);
-      if (outcome === "times out") {
+      if (outcome !== "finishes") {
         expect(await attemptsOf(run.id)).toEqual([{ fence: 1, status: "interrupted" }]);
         expect((await runRow(run.id)).status).toBe("queued");
         expect(await repliesOf(run.id)).toBe(0);
         const starts = vi.spyOn(sandbox, "provision");
+        expect(await savedTurns(run.id)).toBe(1);
         // A second deploy can interrupt the retry before it makes any local edits.
         const retry = startProcess("retry", { drains: true, textOnly: true });
         await drainDuringExport(retry);
