@@ -196,7 +196,11 @@ describe("Dictation recorder fallback", () => {
     await vi.waitFor(() => expect(onFinal).toHaveBeenCalledWith("line one\n\nline two"));
   });
 
-  it("keeps transcription in the space where recording started", async () => {
+  it.each([
+    { spaceId: undefined, expectedSpaceId: "space-support" },
+    { spaceId: "space-bound", expectedSpaceId: "space-bound" },
+    { spaceId: null, expectedSpaceId: null },
+  ])("keeps transcription in $expectedSpaceId", async ({ spaceId, expectedSpaceId }) => {
     const store = new Map<string, string>([["rakazo:space-id", "space-support"]]);
     const localStorage = {
       getItem: (key: string) => store.get(key) ?? null,
@@ -239,7 +243,7 @@ describe("Dictation recorder fallback", () => {
 
     const onFinal = vi.fn();
     const dictation = new Dictation();
-    await dictation.listen({ mode: "hold", transcribe: true, onFinal });
+    await dictation.listen({ mode: "hold", transcribe: true, spaceId, onFinal });
     store.set("rakazo:space-id", "space-other");
     dictation.submitHold();
     await vi.waitFor(() => expect(onFinal).toHaveBeenCalledWith("hello"));
@@ -249,7 +253,7 @@ describe("Dictation recorder fallback", () => {
       expect.objectContaining({ credentials: "include" }),
     );
     const headers = new Headers(fetchMock.mock.calls[0]?.[1]?.headers);
-    expect(headers.get("x-rakazo-space-id")).toBe("space-support");
+    expect(headers.get("x-rakazo-space-id")).toBe(expectedSpaceId);
     expect(headers.get("content-type")).toBe("application/json");
   });
 
@@ -1277,6 +1281,16 @@ describe("Dictation web speech", () => {
     instances = [];
     vi.stubGlobal("window", { SpeechRecognition: FakeRecognition });
     vi.stubGlobal("navigator", { language: "en-US" });
+  });
+
+  it("releases speech recognition after a terminal capture error", async () => {
+    const dictation = new Dictation();
+    await dictation.listen({ mode: "hold", onFinal: vi.fn() });
+    const rec = instances[0]!;
+    rec.onerror?.({ error: "audio-capture" });
+    expect(rec.abort).toHaveBeenCalledOnce();
+    expect(rec.onend).toBeNull();
+    expect(dictation.state.status).toBe("idle");
   });
 
   type Part = string | { transcript: string; isFinal: true };

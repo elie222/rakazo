@@ -55,7 +55,8 @@ describe("prepareRoutineScript operator rules", () => {
   });
 
   it("keeps a saved script only while the effective operator rules stay the same", async () => {
-    vi.stubEnv("CODE_MODE_DENO", "/example/deno");
+    // Upstream now requires the configured runtime to be a real executable file.
+    vi.stubEnv("CODE_MODE_DENO", process.execPath);
     const { ctx, request } = harness();
 
     const first = await saved(ctx, request);

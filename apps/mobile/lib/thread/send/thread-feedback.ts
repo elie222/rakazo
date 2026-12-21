@@ -17,7 +17,7 @@ import type { PickedAttachment } from "../../composer/pick-attachments";
 export type ComposerSnapshot = {
   promptText: string;
   mentions: ComposerMention[];
-  skill: AgentSkillCatalogEntry | null;
+  skills: AgentSkillCatalogEntry[];
   replyTargetId?: string;
   replyQuotes: ReplyQuoteInput[];
   attachmentIds: string[];
@@ -36,6 +36,7 @@ export type SendPayload = {
   originThreadKey: string;
   displayText: string;
   replyPreview: string | null;
+  sideThreadId?: string;
   initialBotTarget?: string;
   botTarget?: string;
   groupTarget?: string;
@@ -43,6 +44,7 @@ export type SendPayload = {
   plan: ReturnType<typeof resolveComposerSendPlan>;
   attachments: PickedAttachment[];
   replyTargetId?: string;
+  helperReply?: true;
   /** Only in sends saved by an earlier release, which quoted one passage. */
   replyQuote?: string | null;
   replyQuotes?: ReplyQuoteInput[];
@@ -67,6 +69,7 @@ export type SendAttempt = {
   /** The signed-in session the attempt began in; a failure after sign-out is dropped. */
   session: number;
   error?: string;
+  retry?: number;
   imageConfirmation?: boolean;
   imageHandling?: "file";
 };
@@ -155,11 +158,13 @@ export async function deliverSend(
   const deviceKey = groupTarget ? undefined : foregroundCalendarDeviceKey?.();
   const message = {
     ...target,
+    ...(payload.sideThreadId && { sideThreadId: payload.sideThreadId }),
     clientNonce: attempt.clientNonce,
     imageHandling: attempt.imageHandling ?? "confirm",
     text: plan.trimmed || undefined,
     mentions: plan.mentionPayload.length ? plan.mentionPayload : undefined,
     artifactIds: artifactIds.length ? artifactIds : undefined,
+    helperReply: reroutedToGroup ? undefined : payload.helperReply,
     replyToMessageId: reroutedToGroup ? undefined : payload.replyTargetId,
     replyQuote: reroutedToGroup ? undefined : (payload.replyQuote ?? undefined),
     replyQuotes: reroutedToGroup ? undefined : payload.replyQuotes,
@@ -425,6 +430,9 @@ export function clearUnsentSends() {
 export function hasUnsentSends() {
   return waiting().length > 0;
 }
+export function isMemoryOnlySend(attempt: SendAttempt) {
+  return memoryOnly.has(attempt);
+}
 /** False after a restore could not read the saved queue: an empty list then proves nothing. */
 export function unsentSendsReadable() {
   return diskReadable;
@@ -513,25 +521,25 @@ export function sendWaitingMessages(force = false): Promise<void> {
           if (sendStatus === 429) pauseForRateLimit(responseError);
           // A password change revokes the token before its replacement arrives; the send waits
           // for the new session. Any other 401 is refused as usual.
-          const offline =
-            isServerUnreachable(error) ||
-            sendStatus === 429 ||
-            (sendStatus === 401 && config.passwordChanging());
-          attempt.state = offline
-            ? "queued"
-            : !isModelRequiredSendError(error) &&
-                status &&
-                status >= 400 &&
-                status < 500 &&
-                // A 409 or 426 clears once teaching stops or the app updates, so it stays retryable.
-                ![408, 409, 425, 426, 429].includes(status)
-              ? "refused"
-              : "failed";
+          const unreachable = isServerUnreachable(error);
+          const waitingForRetry =
+            sendStatus === 429 || (sendStatus === 401 && config.passwordChanging());
+          attempt.state =
+            waitingForRetry || unreachable
+              ? "queued"
+              : !isModelRequiredSendError(error) &&
+                  status &&
+                  status >= 400 &&
+                  status < 500 &&
+                  // A 409 or 426 clears once teaching stops or the app updates, so it stays retryable.
+                  ![408, 409, 425, 426, 429].includes(status)
+                ? "refused"
+                : "failed";
           attempt.imageConfirmation = isImageInputConfirmation(error);
           attempt.error = config.errorText(error);
           changed();
-          if (offline) break;
-          config.notDelivered(attempt);
+          if (attempt.state === "queued") break;
+          if (!attempt.retry) config.notDelivered(attempt);
         } finally {
           if (!memoryOnly.has(attempt))
             for (const attachment of attempt.payload.attachments) attachment.contentBase64 = "";
@@ -640,6 +648,9 @@ export function useThreadFeedback(
       if (!inScope(attempt) || attempt.state === "pending" || attempt.state === "refused")
         return false;
       if (!unsentSends.includes(attempt)) unsentSends.push(attempt);
+      else if (force) {
+        attempt.retry = (attempt.retry ?? 0) + 1;
+      }
       attempt.state = "queued";
       changed();
       await sendWaitingMessages(force);

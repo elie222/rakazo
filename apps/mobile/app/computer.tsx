@@ -13,13 +13,14 @@ import {
   screenProbeUrl,
   waitForScreenPage,
 } from "@rakazo/core";
-import { computerPreviewPlaceholder } from "@rakazo/i18n/computer-preview";
+import { backupLimitNotice, computerPreviewPlaceholder } from "@rakazo/i18n/computer-preview";
 import { computerLabel } from "@rakazo/i18n/computer-usage";
 import { useLocalSearchParams, useRouter } from "expo-router";
 import type { RefObject } from "react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   ActivityIndicator,
+  Alert,
   AppState,
   Modal,
   Pressable,
@@ -43,6 +44,7 @@ import { NativeActionButton } from "../components/native/native-action-button";
 import { currentApiBase, rpc } from "../lib/api/api";
 import { errorText } from "../lib/api/user-error";
 import { stacksAtTextScale } from "../lib/appearance/text-scale";
+import { allowsWebCheckout } from "../lib/billing/store-billing";
 import {
   COMPUTER_LIFECYCLE_TIMEOUT_MS,
   controlLabel,
@@ -77,6 +79,7 @@ export default function Computer() {
   const { t } = useLingui();
   const tokens = useMobileTokens();
   const router = useRouter();
+  const webCheckout = allowsWebCheckout();
   const windowSize = useWindowDimensions();
   const stacked = stacksAtTextScale(windowSize.fontScale);
   const folds = useFoldRegions();
@@ -114,6 +117,7 @@ export default function Computer() {
     session: 0,
     bridge: createComputerKeyboardBridge(),
   });
+  const inputLease = useRef<string | undefined>(undefined);
   const heldScreenUrl = useRef<string | null>(null);
   // Bumped to load the screen page again after the app returns from the background or the
   // WebView loses its renderer; either can leave the stream black until it reconnects.
@@ -167,6 +171,7 @@ export default function Computer() {
   function injectKeyboardCommands(commands: ComputerKeyboardCommand[]) {
     const webView = screenWebViewRef.current;
     if (!webView) return;
+    if (hasControl && commands.length) inputLease.current = computer.controlLeaseId;
     for (const command of commands) webView.injectJavaScript(computerKeyboardScript(command));
   }
 
@@ -314,10 +319,17 @@ export default function Computer() {
   useEffect(() => {
     if (!botId || !foreground || computer?.state !== "running") return;
     // A refused heartbeat (403, 404, 426...) stops until the computer's state changes.
-    const ping = () =>
-      void rpc("computer/heartbeat", { botId }).catch((error: unknown) => {
+    const ping = () => {
+      const lease = inputLease.current;
+      inputLease.current = undefined;
+      const activity =
+        hasControl && lease && lease === computer.controlLeaseId
+          ? { controlLeaseId: lease, userInput: true }
+          : {};
+      void rpc("computer/heartbeat", { botId, ...activity }).catch((error: unknown) => {
         if (!isRetryableError(error)) clearInterval(timer);
       });
+    };
     // Control lasts only while the app checks in, so the person holding it checks in often.
     const timer = setInterval(
       ping,
@@ -325,7 +337,7 @@ export default function Computer() {
     );
     ping();
     return () => clearInterval(timer);
-  }, [botId, computer?.state, foreground, hasControl]);
+  }, [botId, computer?.state, computer?.controlLeaseId, foreground, hasControl]);
 
   // Control ends with the screen: closing it, switching bots, or leaving hands it back. The
   // server tells the holder their lease, and the hand back names it, so a late one from an old
@@ -358,6 +370,8 @@ export default function Computer() {
       // error already set
     }
   }
+
+  const backup = computer?.backupLimit && backupLimitNotice(computer.backupLimit);
 
   function dismissDiskWarning() {
     setComputer((current) => current && { ...current, diskFullPercent: undefined });
@@ -490,7 +504,7 @@ export default function Computer() {
         </Text>
       ) : null}
       {retryScreenAction}
-      {allowanceUsed ? (
+      {allowanceUsed && webCheckout ? (
         <NativeActionButton
           label={t`Upgrade`}
           prominence="primary"
@@ -599,6 +613,16 @@ export default function Computer() {
           />
         )}
       </View>
+      {backup ? (
+        <View style={{ marginTop: 16, alignItems: "flex-start" }}>
+          <Text style={{ color: tokens.warning }}>{backup.summary}</Text>
+          <NativeActionButton
+            label={t`How to fix`}
+            prominence="plain"
+            onPress={() => Alert.alert(backup.summary, backup.start)}
+          />
+        </View>
+      ) : null}
       {computer?.diskFullPercent !== undefined ? (
         <View
           style={{
@@ -721,6 +745,9 @@ export default function Computer() {
                   key={screenReload}
                   url={loadedScreenUrl}
                   interactive={hasControl}
+                  onInput={() => {
+                    inputLease.current = computer?.controlLeaseId;
+                  }}
                   nativeKeyboard={hasControl}
                   keyboardSession={keyboardSession}
                   webViewRef={screenWebViewRef}
@@ -812,6 +839,7 @@ function ScreenWebView({
   keyboardSession,
   webViewRef,
   onKeyboardMessage,
+  onInput,
   onScreenState,
   onLoadStart,
   onRendererLost,
@@ -823,6 +851,7 @@ function ScreenWebView({
   keyboardSession?: string;
   webViewRef?: RefObject<WebView<object> | null>;
   onKeyboardMessage?: (data: string) => void;
+  onInput?: () => void;
   onScreenState?: (state: ScreenPageState) => void;
   onLoadStart?: () => void;
   onRendererLost?: () => void;
@@ -862,13 +891,16 @@ function ScreenWebView({
         nativeKeyboard && keyboardSession ? computerKeyboardReadyProbe(keyboardSession) : undefined
       }
       onMessage={(event) => {
-        const state = fromScreenPage(
+        const trusted = fromScreenPage(
           event.nativeEvent.url,
           sourceUrl.current,
           loadedPageUrl.current,
-        )
-          ? screenPageState(event.nativeEvent.data)
-          : null;
+        );
+        if (trusted && interactive && event.nativeEvent.data === '{"rakazoScreen":"input"}') {
+          onInput?.();
+          return;
+        }
+        const state = trusted ? screenPageState(event.nativeEvent.data) : null;
         if (state) {
           if (state !== "loading") reportStarted.current = true;
           onScreenState?.(state);

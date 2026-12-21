@@ -1,8 +1,21 @@
+import type { ProcessEvent } from "@rakazo/adapter-kit";
+
 export interface BoatCommandResult {
   stdout: string;
   stderr: string;
   exitCode: number;
   timedOut: boolean;
+  stdoutTruncated?: boolean;
+}
+
+export function* commandEvents(result: BoatCommandResult): Iterable<ProcessEvent> {
+  if (result.stdout) yield { type: "stdout", data: result.stdout };
+  if (result.stderr) yield { type: "stderr", data: result.stderr };
+  yield {
+    type: "exit",
+    code: result.exitCode,
+    ...(result.stdoutTruncated && { stdoutTruncated: true }),
+  };
 }
 
 /** Exit status of a listing that met an entry it could not read. */
@@ -48,6 +61,7 @@ export function diskFailure(output: string): "disk_full" | "disk_error" | undefi
 /** How a listing command ended. Its output is file names, never an error message. */
 export function commandStatus(result: BoatCommandResult): string {
   if (result.timedOut) return "timed out";
+  if (result.stdoutTruncated) return "incomplete output";
   if (result.exitCode === BOAT_LISTING_UNREADABLE) return "an entry could not be read";
   const reasons = errorReasons(result.stderr);
   return reasons ? `exit ${result.exitCode}: ${reasons}` : `exit ${result.exitCode}`;

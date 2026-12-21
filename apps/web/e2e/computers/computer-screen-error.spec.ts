@@ -56,8 +56,13 @@ test(
     await expect(preview.getByTestId("computer-preview-open")).toHaveCount(0);
     await captureScreenshot(page, testInfo, "computer-screen-connection-error");
 
-    await expect(preview.getByRole("alert")).toContainText("Screen not connected");
-    await preview.getByRole("button", { name: "Restore last save", exact: true }).click();
+    await preview.getByRole("button", { name: "Computer actions" }).click();
+    await page.getByRole("menuitem", { name: "Force restart computer", exact: true }).click();
+    await expect(page.getByRole("alertdialog")).toContainText("Force restart computer?");
+    await page.getByRole("button", { name: "Cancel", exact: true }).click();
+    await expect(page.getByRole("alertdialog")).toHaveCount(0);
+    await preview.getByRole("button", { name: "Computer actions" }).click();
+    await page.getByRole("menuitem", { name: "Restore last save", exact: true }).click();
     await expect(page.getByRole("alertdialog")).toContainText("Restore last save?");
     await captureScreenshot(page, testInfo, "computer-screen-recover-confirm");
     await page.getByRole("button", { name: "Cancel", exact: true }).click();
@@ -74,10 +79,8 @@ test(
     await expect(page.getByRole("alert")).toContainText("temporarily busy");
     await captureScreenshot(page, testInfo, "computer-full-screen-connection-error");
 
-    await page
-      .getByRole("alert")
-      .getByRole("button", { name: "Restore last save", exact: true })
-      .click();
+    await page.getByRole("alert").getByRole("button", { name: "Computer actions" }).click();
+    await page.getByRole("menuitem", { name: "Restore last save" }).click();
     await expect(page.getByRole("alertdialog")).toContainText("Restore last save?");
     await captureScreenshot(page, testInfo, "computer-full-screen-recover-confirm");
     await page.getByRole("button", { name: "Cancel", exact: true }).click();
@@ -108,12 +111,11 @@ test(
     const preview = page.getByTestId("computer-preview");
     await expect(preview.getByRole("alert")).toContainText("Screen not connected");
     await expect(preview.getByRole("button", { name: "Reconnect" })).toBeVisible();
-    await expect(
-      preview.getByRole("button", { name: "Restore last save", exact: true }),
-    ).toBeVisible();
+
     await captureScreenshot(page, testInfo, "computer-screen-url-missing");
 
-    await preview.getByRole("button", { name: "Restore last save", exact: true }).click();
+    await preview.getByRole("button", { name: "Computer actions" }).click();
+    await page.getByRole("menuitem", { name: "Restore last save", exact: true }).click();
     const confirmation = page.getByRole("alertdialog");
     await expect(confirmation).toContainText("Restore last save?");
     // A control change re-reads the screen in the background; the open confirmation stays.
@@ -292,9 +294,7 @@ test("a framed screen that drops after connecting loads again by itself through 
   // quiet reconnects and shows the error and Retry.
   await postState("disconnected");
   await expect.poll(() => loads, { timeout: 15_000 }).toBe(4);
-  await expect(preview.getByRole("alert")).toContainText(
-    "Could not connect to the computer screen",
-  );
+  await expect(preview.getByRole("alert")).toContainText("Screen not connected");
   await expect(preview.getByRole("button", { name: "Reconnect" })).toBeVisible();
   await page.waitForTimeout(1_500);
   expect(loads).toBe(4);

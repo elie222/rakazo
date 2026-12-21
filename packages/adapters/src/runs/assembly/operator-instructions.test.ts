@@ -24,8 +24,6 @@ function assembled(extra: {
     operatorInstructions: extra.operatorInstructions,
     groupContext: extra.groupContext,
     messagingContext: undefined,
-    redactedMemoryContext: undefined,
-    redactedScratchpadContext: undefined,
     hasHistoricalContext: false,
     computerInstruction: "",
     pageBrowserAllowed: false,

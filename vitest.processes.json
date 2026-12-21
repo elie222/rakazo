@@ -1,5 +1,6 @@
 [
   ".agents/skills/pr-watch/pr-digest.test.ts",
+  "apps/mobile/plugins/watch-call-link.test.js",
   "apps/web/src/lib/locale/i18n-missing-message.test.ts",
   "infra/sandboxes/supervisor/src/computer-spec.test.ts",
   "infra/sandboxes/supervisor/src/egress-probe.test.ts",
@@ -17,6 +18,7 @@
   "packages/adapters/src/credential-proxy/credential-proxy-shell.test.ts",
   "packages/adapters/src/mcp/mcp-connector-launch.test.ts",
   "packages/adapters/src/mcp/mcp-package-installer.test.ts",
+  "packages/adapters/src/providers/computer/boat/boat-workspace-archive.test.ts",
   "packages/adapters/src/providers/computer/createos/createos-sandbox.test.ts",
   "packages/adapters/src/providers/computer/local-vm/apple-container-sandbox.test.ts",
   "packages/adapters/src/runs/assembly/prompt-version.test.ts",

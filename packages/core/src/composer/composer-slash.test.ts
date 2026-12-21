@@ -5,6 +5,7 @@ import {
   composerSlashQuery,
   removeComposerSlashQuery,
   serializeComposerPrompt,
+  sideChatQuestion,
   truncateSlashDescription,
 } from "./composer-slash.js";
 
@@ -25,7 +26,27 @@ describe("composerSlashOptions", () => {
     expect(
       composerSlashOptions({ start: 0, end: 4, query: "konf" }, skills, () => "Konfiguration")
         .actions,
-    ).toHaveLength(3);
+    ).toHaveLength(4);
+  });
+
+  it("finds the side chat by /btw and leaves out hidden actions", () => {
+    const btw = { start: 0, end: 4, query: "btw" };
+    expect(composerSlashOptions(btw, skills, label).actions.map((a) => a.id)).toEqual([
+      "side-chat",
+    ]);
+    expect(composerSlashOptions(btw, skills, label, [], ["side-chat"]).actions).toEqual([]);
+  });
+});
+
+describe("sideChatQuestion", () => {
+  it.each([
+    ["/btw what does SLA mean?", "what does SLA mean?"],
+    ["  /BTW\nwhy?  ", "why?"],
+    ["/btw", ""],
+    ["/btwx hi", null],
+    ["hi /btw there", null],
+  ])("reads %j as %j", (text, expected) => {
+    expect(sideChatQuestion(text)).toBe(expected);
   });
 });
 
@@ -68,6 +89,13 @@ describe("composerSlashQuery", () => {
     });
   });
 
+  it("lists the skills for a bare / that opens a later line", () => {
+    expect(composerSlashQuery("draft the notes\n/")).toEqual({ start: 16, end: 17, query: "" });
+    expect(composerSlashQuery("draft\n  /")).toEqual({ start: 8, end: 9, query: "" });
+    expect(composerSlashQuery("draft\nis it 1 /")).toBeNull();
+    expect(composerSlashQuery("draft\n/ ")).toBeNull();
+  });
+
   it("treats a / followed by a space as prose, and a bare / mid-message too", () => {
     expect(composerSlashQuery("is it yes / no")).toBeNull();
     expect(composerSlashQuery("salt / pepper / set")).toBeNull();
@@ -104,21 +132,31 @@ describe("composerSlashQuery", () => {
 
 describe("serializeComposerPrompt", () => {
   it("returns draft when no skill or mentions", () => {
-    expect(serializeComposerPrompt("  hello", null)).toBe("hello");
+    expect(serializeComposerPrompt("  hello", [])).toBe("hello");
   });
 
   it("prefixes skill slash name alone", () => {
-    expect(serializeComposerPrompt("", { name: "Daily standup" })).toBe("/Daily standup");
+    expect(serializeComposerPrompt("", [{ name: "Daily standup" }])).toBe("/Daily standup");
   });
 
   it("combines a skill and inline mentions in the draft", () => {
     expect(
-      serializeComposerPrompt("ask @Research Writer to check blockers", { name: "Daily standup" }),
+      serializeComposerPrompt("ask @Research Writer to check blockers", [
+        { name: "Daily standup" },
+      ]),
     ).toBe("/Daily standup\nask @Research Writer to check blockers");
   });
 
+  it("gives each skill its own line, in the order picked", () => {
+    const skills = [{ name: "Daily standup" }, { name: "Write" }];
+    expect(serializeComposerPrompt("", skills)).toBe("/Daily standup\n/Write");
+    expect(serializeComposerPrompt(" focus on blockers", skills)).toBe(
+      "/Daily standup\n/Write\nfocus on blockers",
+    );
+  });
+
   it("keeps mentions at their original position", () => {
-    expect(serializeComposerPrompt("ask @everyone to go", null)).toBe("ask @everyone to go");
+    expect(serializeComposerPrompt("ask @everyone to go", [])).toBe("ask @everyone to go");
   });
 });
 

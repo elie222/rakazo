@@ -19,6 +19,13 @@ its connection.
 
 Introduced in #2703.
 
+## `expo-audio@58.0.12.patch`
+
+On iOS, switching to playback with mixing enabled preserves the previous
+call’s voice chat mode. Reset that mode when entering playback and keep the
+requested options. Drop once expo-audio restores default mode itself. Verify
+by switching from voice chat to mixed playback and checking the session mode.
+
 ## `expo-speech@58.0.4.patch`
 
 Mobile speech: `Speech.speak` started the native call and dropped its promise,
@@ -56,6 +63,13 @@ export containing a file that starts with zero bytes.
 Introduced in #3694, which also carries the regression test.
 
 ## `react-native-enriched-markdown@1.2.0.patch`
+
+On iOS and Android, tables size each column independently, so even two
+columns can overflow a message. Spread spare width across compact tables.
+For wider tables, keep narrow columns at their content width
+and split the remaining space between wider ones, allowing scrolling
+when wrapping would leave less than 76 points per wide column. Drop when both
+native measurement and drawing fit columns to the available width upstream.
 
 On Android, wide code blocks and tables reserve the first motion events to
 distinguish sideways drags from vertical chat scrolling. Once a block takes

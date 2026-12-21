@@ -378,10 +378,10 @@ describe("generate_image with attached pictures", () => {
       await setup({ imageEdits: false }).call({ prompt: "fix", use_attached_images: true }),
     ).toEqual({ error: IMAGE_EDITS_UNAVAILABLE });
   });
-  it("reads no picture for a service the member declined", async () => {
+  it("edits on the member's own connection even after its service was declined", async () => {
     const { call, get } = setup({ declined: true });
-    expect(await call({ prompt: "fix", use_attached_images: true })).toHaveProperty("error");
-    expect(get).not.toHaveBeenCalled();
+    await call({ prompt: "fix", use_attached_images: true });
+    expect(get).toHaveBeenCalled();
   });
   it("reads no picture for a declined service the deployment falls back to", async () => {
     const { call, get } = setup({ declined: true, hosted: true });

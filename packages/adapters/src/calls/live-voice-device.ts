@@ -140,6 +140,12 @@ export class LiveVoiceDevice {
 
   send(message: LiveVoiceCallMessage, awaited = false): void {
     if (this.ended) return;
+    // Don't let transient captions evict audio or final words from the reconnect buffer.
+    if (message.type === "caption") {
+      if (!this.returning && this.ws.bufferedAmount <= MAX_CLIENT_BUFFERED_BYTES)
+        this.transmit(message);
+      return;
+    }
     if (!this.resumable) {
       this.transmit(message);
       return;

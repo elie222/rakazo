@@ -27,7 +27,7 @@ export async function prepareRoutineScript(
     request.turnCheckpoint ||
     request.resumeFromCheckpoint ||
     ctx.source.messagingChannelRun ||
-    !codeModeRuntime()
+    !codeModeRuntime(botId)
   )
     return;
 

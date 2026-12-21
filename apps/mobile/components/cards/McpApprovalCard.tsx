@@ -1,6 +1,7 @@
 import { ph } from "@lingui/core/macro";
 import { useLingui } from "@lingui/react/macro";
-import type { MessageBlock } from "@rakazo/contracts";
+import { mcpApprovalSetup } from "@rakazo/chat-ui/hooks";
+import type { McpServer, MessageBlock } from "@rakazo/contracts";
 import { mcpAppLogo, mcpPresetLogo, mcpPresetSite } from "@rakazo/core";
 import { typeScale } from "@rakazo/ui-tokens";
 import { useEffect, useRef, useState } from "react";
@@ -11,16 +12,16 @@ import { signInToMcpServer } from "../../lib/integrations/mcp-oauth";
 import { useMobileTokens } from "../../lib/native/native";
 import { useSave } from "../../lib/query/query";
 import { useThreadReadOnly } from "../../lib/thread/thread-read-only";
+import { McpOAuthClientSetup } from "../integrations/mcp-oauth-client-setup";
 import { PluginIcon } from "../integrations/plugin-icon";
 import { NativeActionButton } from "../native/native-action-button";
 import { ThreadCard } from "./ThreadCard";
 
 const styles = StyleSheet.create({
-  actions: { flexDirection: "row", flexWrap: "wrap", gap: 8 },
-  description: { ...typeScale.secondary, opacity: 0.75 },
+  actions: { alignItems: "center", gap: 4 },
   header: { alignItems: "center", flexDirection: "row", gap: 12 },
   headline: { flex: 1, gap: 2 },
-  summary: typeScale.caption,
+  summary: typeScale.secondary,
   title: typeScale.cardTitle,
 });
 
@@ -45,34 +46,46 @@ export function McpApprovalCard({
   const [localStatus, setLocalStatus] = useState<"pending" | "connected" | "dismissed">("pending");
   const signIn = useRef<AbortController | null>(null);
   const card = threadId && messageId ? { botId, threadId, messageId } : undefined;
+  const [setup, setSetup] = useState<McpServer | null>(null);
   const answer = useSave({
-    save: async (action: "approve" | "dismiss", send): Promise<typeof localStatus> => {
+    save: async (
+      action: "approve" | "dismiss" | "finish",
+      send,
+    ): Promise<typeof localStatus | McpServer> => {
       const input = { botId, serverId: block.serverId, threadId, messageId };
       if (action === "dismiss") {
         await send("mcp/assignments/dismiss", input);
         return "dismissed";
       }
-      if (block.needsOAuth) {
+      if (block.needsOAuth && action === "approve") {
         if (!card) return "pending";
         const controller = new AbortController();
         signIn.current = controller;
-        const result = await signInToMcpServer(
-          send,
-          block.serverId,
-          block.endpoint ?? undefined,
-          controller.signal,
-          undefined,
-          card,
-        );
-        if (controller.signal.aborted || result === "cancelled") return "pending";
+        try {
+          const result = await signInToMcpServer(
+            send,
+            block.serverId,
+            block.endpoint ?? undefined,
+            controller.signal,
+            undefined,
+            card,
+          );
+          if (controller.signal.aborted || result === "cancelled") return "pending";
+        } catch (error) {
+          if (controller.signal.aborted) return "pending";
+          return mcpApprovalSetup(error, block, () => send("mcp/servers/list", undefined));
+        }
       }
       await send("mcp/assignments/approve", input);
       return "connected";
     },
-    onSaved: setLocalStatus,
+    onSaved: (result) => {
+      if (typeof result === "string") setLocalStatus(result);
+      else setSetup(result);
+    },
     onFailed: (reason, action) =>
       Alert.alert(
-        action === "approve" ? t`Could not approve this server` : t`Could not complete action`,
+        action !== "dismiss" ? t`Could not approve this server` : t`Could not complete action`,
         errorText(reason, t`Please try again.`),
       ),
   });
@@ -91,7 +104,7 @@ export function McpApprovalCard({
   }
 
   return (
-    <ThreadCard gap={8} accessibilityLabel={t`Connect MCP server ${ph({ name: block.name })}`}>
+    <ThreadCard gap={8} accessibilityLabel={t`${ph({ name: block.name })} connection`}>
       <View style={styles.header}>
         <PluginIcon
           name={block.name}
@@ -105,46 +118,47 @@ export function McpApprovalCard({
             onAccessibilityAction={onAccessibilityAction}
             style={[styles.title, { color: tokens.foreground }]}
           >
-            {t`Connect MCP server ${ph({ name: block.name })}`}
+            {block.name}
           </Text>
-          <Text style={[styles.summary, { color: tokens.mutedForeground }]} numberOfLines={2}>
-            {summary}
-          </Text>
+          <Text style={[styles.summary, { color: tokens.mutedForeground }]}>{summary}</Text>
         </View>
-      </View>
-      {status !== "pending" ? (
-        <Text
-          style={{
-            color: status === "connected" ? tokens.success : tokens.mutedForeground,
-            ...typeScale.secondary,
-          }}
-        >
-          {status === "connected"
-            ? t`Connected.`
-            : t`Dismissed. Reconnect anytime from MCP settings.`}
-        </Text>
-      ) : !readOnly ? (
-        <>
-          <Text style={[styles.description, { color: tokens.foreground }]}>
-            {block.needsOAuth
-              ? t`Sign in to let this bot use the server’s tools.`
-              : t`Approve this server to let your agent use its tools.`}
-          </Text>
+        {status === "connected" ? (
+          <Text style={{ color: tokens.success, ...typeScale.secondary }}>{t`Connected`}</Text>
+        ) : status === "pending" && !readOnly && !setup ? (
           <View style={styles.actions}>
             <NativeActionButton
-              label={block.needsOAuth ? t`Authorize` : t`Approve`}
+              label={t`Connect`}
               fill={false}
+              busy={answer.pending}
               disabled={answer.pending || (block.needsOAuth && !card)}
               onPress={() => submit("approve")}
             />
             <NativeActionButton
               label={t`Not now`}
+              fill={false}
               prominence="secondary"
               disabled={answer.pending}
               onPress={() => submit("dismiss")}
             />
           </View>
-        </>
+        ) : null}
+      </View>
+      {status === "pending" && setup && card && !readOnly ? (
+        <McpOAuthClientSetup
+          server={setup}
+          card={card}
+          stale={[["rpc", "mcp/servers/list"]]}
+          onDone={() => {
+            setSetup(null);
+            answer.run("finish");
+          }}
+          onCancel={() => setSetup(null)}
+        />
+      ) : null}
+      {status === "dismissed" ? (
+        <Text
+          style={{ color: tokens.mutedForeground, ...typeScale.secondary }}
+        >{t`Dismissed. Reconnect anytime from MCP settings.`}</Text>
       ) : null}
     </ThreadCard>
   );

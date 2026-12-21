@@ -173,4 +173,22 @@ describe("device voice preference", () => {
 
     await expect(loadDeviceVoiceEnabled()).rejects.toThrow("device locked");
   });
+
+  it("uses a cloud choice saved while a legacy status check was going offline", async () => {
+    const { loadDeviceVoiceEnabled, saveDeviceVoiceEnabled } = await import("./device-voice");
+    const { rpc } = await import("../api/api");
+    const started = deferred();
+    const finish = deferred();
+    store.set("rakazo.device-voice", "1");
+    vi.mocked(rpc).mockImplementationOnce(async () => {
+      started.resolve();
+      await finish.promise;
+      throw new Error("offline");
+    });
+    const loading = loadDeviceVoiceEnabled();
+    await started.promise;
+    await saveDeviceVoiceEnabled(false);
+    finish.resolve();
+    expect(await loading).toBe(false);
+  });
 });

@@ -48,6 +48,7 @@ export const UK_MESSAGES: Record<string, string> = {
   "Checking for Updates…": "Перевіряємо оновлення…",
   "Downloading Update…": "Завантажуємо оновлення…",
   "Restart to Update…": "Перезапустити для оновлення…",
+  "Installing Update…": "Встановлення оновлення…",
   "Downloading Rakazo {version}…": "Завантажуємо Rakazo {version}…",
   "Rakazo {version} is ready to install.": "Rakazo {version} готовий до встановлення.",
   Restart: "Перезапустити",
@@ -74,6 +75,24 @@ export const UK_MESSAGES: Record<string, string> = {
     "Дозволити постачальнику голосових послуг читати вміст застосунку {app} і керувати ним під час розмови?",
   "It will receive your audio and window text, and may see images of the whole app window.":
     "Постачальник отримає ваше аудіо й текст із вікна та зможе бачити зображення всього вікна застосунку.",
+  "Allow hands-free Live on this device": "Дозволити керування Live без рук на цьому пристрої",
+  "Hands-free Live can switch apps, click and fill empty fields without asking. Nearby voices or misleading screens could trigger actions.":
+    "У режимі без рук Live може перемикати програми, натискати елементи й заповнювати порожні поля без підтвердження. Голоси поблизу або оманливий вміст на екрані можуть спричинити небажані дії.",
+  "Allow and start Live": "Дозволити й запустити Live",
+  "Allow {provider} to control apps when you start Live?":
+    "Дозволити сервісу {provider} керувати програмами під час запуску Live?",
+  "Live starts with {app} and can switch apps. {provider} receives your audio, window text and images of app windows. This applies to future Live sessions on this device. You can forget this approval in Live control settings.":
+    "Live починає роботу з {app} і може перемикатися між програмами. Сервіс {provider} отримує ваш звук, текст із вікон і знімки вікон програм. Цей дозвіл діятиме й під час наступних сеансів Live на цьому пристрої. Дозвіл можна відкликати в налаштуваннях керування в реальному часі.",
+  "your voice provider": "ваш постачальник голосових послуг",
+  "{provider} receives your audio and can read and control apps you ask Live to open, including seeing images of their windows. You can forget this approval in Live control settings.":
+    "Сервіс {provider} отримує ваш звук, може читати вміст програм, які ви просите Live відкрити, керувати ними й бачити знімки їхніх вікон. Дозвіл можна відкликати в налаштуваннях керування в реальному часі.",
+  "{provider} receives your commands as text and can read and control apps, including seeing images of their windows. Audio stays on this Mac unless you turn off local transcription. You can forget this approval in Live control settings.":
+    "Сервіс {provider} отримує ваші команди у вигляді тексту, може читати вміст програм, керувати ними й бачити знімки їхніх вікон. Звук залишається на цьому Mac, доки ви не вимкнете локальне розпізнавання мовлення. Дозвіл можна відкликати в налаштуваннях керування в реальному часі.",
+  "Allow your voice provider to read and control apps you switch to during this session, starting with {app}?":
+    "Дозволити постачальнику голосових послуг читати вміст програм, на які ви перемикаєтеся в цьому сеансі, і керувати ними, починаючи з {app}?",
+  "Live control": "Керування в реальному часі",
+  "Click the app you want to control by voice.":
+    "Натисніть на програму, якою хочете керувати голосом.",
   "Start live control": "Почати керування в реальному часі",
   "Allow local computer access?": "Дозволити доступ до локального комп'ютера?",
   "Allow bots to use this computer?": "Дозволити ботам використовувати цей комп'ютер?",

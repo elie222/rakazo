@@ -48,6 +48,7 @@ export const HI_MESSAGES: Record<string, string> = {
   "Checking for Updates…": "अपडेट देखे जा रहे हैं…",
   "Downloading Update…": "अपडेट डाउनलोड हो रहा है…",
   "Restart to Update…": "अपडेट के लिए रीस्टार्ट करें…",
+  "Installing Update…": "अपडेट इंस्टॉल हो रहा है…",
   "Downloading Rakazo {version}…": "Rakazo {version} डाउनलोड हो रहा है…",
   "Rakazo {version} is ready to install.": "Rakazo {version} इंस्टॉल होने के लिए तैयार है।",
   Restart: "रीस्टार्ट करें",
@@ -73,6 +74,24 @@ export const HI_MESSAGES: Record<string, string> = {
     "क्या बोलते समय अपनी वॉइस सेवा के प्रदाता को {app} का कॉन्टेंट पढ़ने और ऐप को नियंत्रित करने की अनुमति दें?",
   "It will receive your audio and window text, and may see images of the whole app window.":
     "प्रदाता को आपका ऑडियो और विंडो का टेक्स्ट मिलेगा। वह ऐप की पूरी विंडो की तस्वीरें भी देख सकता है।",
+  "Allow hands-free Live on this device": "इस डिवाइस पर हैंड्स-फ़्री Live की अनुमति दें",
+  "Hands-free Live can switch apps, click and fill empty fields without asking. Nearby voices or misleading screens could trigger actions.":
+    "हैंड्स-फ़्री Live बिना पूछे ऐप बदल सकता है, क्लिक कर सकता है और खाली फ़ील्ड भर सकता है। आस-पास की आवाज़ों या स्क्रीन पर भ्रामक सामग्री से भी कार्रवाइयाँ शुरू हो सकती हैं।",
+  "Allow and start Live": "अनुमति दें और Live शुरू करें",
+  "Allow {provider} to control apps when you start Live?":
+    "Live शुरू करने पर क्या {provider} को ऐप्स नियंत्रित करने की अनुमति दें?",
+  "Live starts with {app} and can switch apps. {provider} receives your audio, window text and images of app windows. This applies to future Live sessions on this device. You can forget this approval in Live control settings.":
+    "Live की शुरुआत {app} से होती है और यह दूसरे ऐप्स पर स्विच कर सकता है। {provider} को आपका ऑडियो, विंडो का टेक्स्ट और ऐप्स की विंडो की तस्वीरें मिलती हैं। यह अनुमति इस डिवाइस पर आने वाले Live सत्रों पर भी लागू होगी। आप लाइव नियंत्रण की सेटिंग में यह अनुमति वापस ले सकते हैं।",
+  "your voice provider": "आपका वॉइस प्रदाता",
+  "{provider} receives your audio and can read and control apps you ask Live to open, including seeing images of their windows. You can forget this approval in Live control settings.":
+    "{provider} को आपका ऑडियो मिलता है। आप जिन ऐप्स को खोलने के लिए Live से कहते हैं, वह उनका कॉन्टेंट पढ़ सकता है, उन्हें नियंत्रित कर सकता है और उनकी विंडो की तस्वीरें देख सकता है। आप लाइव नियंत्रण की सेटिंग में यह अनुमति वापस ले सकते हैं।",
+  "{provider} receives your commands as text and can read and control apps, including seeing images of their windows. Audio stays on this Mac unless you turn off local transcription. You can forget this approval in Live control settings.":
+    "{provider} को आपके निर्देश टेक्स्ट के रूप में मिलते हैं। वह ऐप्स का कॉन्टेंट पढ़ सकता है, उन्हें नियंत्रित कर सकता है और उनकी विंडो की तस्वीरें देख सकता है। जब तक आप स्थानीय ट्रांसक्रिप्शन बंद नहीं करते, ऑडियो इसी Mac पर रहता है। आप लाइव नियंत्रण की सेटिंग में यह अनुमति वापस ले सकते हैं।",
+  "Allow your voice provider to read and control apps you switch to during this session, starting with {app}?":
+    "क्या इस सत्र में आपके वॉइस प्रदाता को {app} से शुरू करके उन ऐप्स को पढ़ने और नियंत्रित करने की अनुमति दें जिन पर आप स्विच करते हैं?",
+  "Live control": "लाइव नियंत्रण",
+  "Click the app you want to control by voice.":
+    "जिस ऐप को आप आवाज़ से नियंत्रित करना चाहते हैं, उस पर क्लिक करें।",
   "Start live control": "लाइव नियंत्रण शुरू करें",
   "Allow local computer access?": "लोकल कंप्यूटर एक्सेस की अनुमति दें?",
   "Allow bots to use this computer?": "बॉट को इस कंप्यूटर का इस्तेमाल करने दें?",

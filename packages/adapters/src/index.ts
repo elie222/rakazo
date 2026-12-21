@@ -1,4 +1,4 @@
-export { botMemoryMaxBytes } from "@rakazo/core/node/bot-memory-limit";
+export { botMemoryBudget } from "@rakazo/core/node/bot-memory-limit";
 export * from "./analytics/experiments.js";
 export * from "./analytics/product-analytics.js";
 export * from "./approvals/auto-review.js";
@@ -56,6 +56,7 @@ export * from "./cloud-agents/cloud-agent-tools-select.js";
 export * from "./computers/bot-computer-switch.js";
 export * from "./computers/browser-egress-access.js";
 export * from "./computers/computer-disk.js";
+export * from "./computers/computer-execution-lease.js";
 export * from "./computers/computer-idle.js";
 export * from "./computers/computer-lifecycle.js";
 export type {
@@ -64,6 +65,7 @@ export type {
   SettingsComputerProvider,
 } from "./computers/computer-provider-descriptor.js";
 export * from "./computers/computer-provider-registry.js";
+export { needsOriginalDisk } from "./computers/computer-recovery.js";
 export * from "./computers/computer-update.js";
 export * from "./computers/computer-wake.js";
 export * from "./computers/computer-workspace.js";
@@ -179,6 +181,10 @@ export * from "./messaging/messaging-platforms.js";
 export * from "./messaging/personal-linq-installations.js";
 export * from "./messaging/team-chat/messaging-team-chat-emulator.js";
 export * from "./messaging/team-chat/team-chat.js";
+export {
+  mentionEditFileKey,
+  teamChatAttachmentNonce,
+} from "./messaging/team-chat/team-chat-files.js";
 export * from "./messaging/team-chat/team-chat-judge.js";
 export { renderTeamChatEngagementPrompt } from "./messaging/team-chat/team-chat-judge.prompt.js";
 export * from "./messaging/team-chat/team-chat-messaging.js";
@@ -211,6 +217,7 @@ export * from "./models/model-vision.js";
 export { MODEL_CANNOT_SEE_MESSAGE } from "./models/model-vision.prompt.js";
 export { dispatcherFetch } from "./network/undici-fetch.js";
 export * from "./notifications/expo-push.js";
+export { notificationIdentity } from "./notifications/notification-identity.js";
 export * from "./notifications/push-token-store.js";
 export * from "./notifications/realtime.js";
 export * from "./pages/page-app-icon.js";
@@ -228,6 +235,9 @@ export {
   PhoneCallService,
 } from "./phone-calls/phone-call-service.js";
 export { configuredPhoneCalls } from "./phone-calls/telephony-provider.js";
+export { configuredBillingProviders } from "./providers/billing/configured.js";
+export { GooglePlayBillingProvider } from "./providers/billing/google-play/google-play-billing.js";
+export { GooglePlayEmulator } from "./providers/billing/google-play/google-play-emulator.js";
 export * from "./providers/billing/stripe/stripe-billing.js";
 export * from "./providers/cloud-agent/cursor/cursor-cloud-agent.js";
 export { T3CodeConnections } from "./providers/cloud-agent/t3code/t3code-connections.js";
@@ -390,6 +400,7 @@ export {
   vaultItemsUnderOlderKeys,
 } from "./secrets/vault/vault-values.js";
 export * from "./secrets/wrapped-env.js";
+export * from "./server/cloud-accounts.js";
 export * from "./server/release-freshness.js";
 export * from "./server/server-foundation.js";
 export * from "./storage/artifact-store-factory.js";
@@ -398,6 +409,7 @@ export * from "./storage/create-home-store.js";
 export { createObjectStorage } from "./storage/create-object-storage.js";
 export * from "./storage/home.js";
 export type { HomeCacheOptions } from "./storage/home-cache-lock.js";
+export { exportLocalHome } from "./storage/home-object.js";
 export * from "./storage/home-object-store.js";
 export { RemoteDiskAgentHomeStore } from "./storage/home-remote-disk.js";
 export * from "./storage/home-sweep.js";

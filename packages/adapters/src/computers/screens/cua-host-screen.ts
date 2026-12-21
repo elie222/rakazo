@@ -193,11 +193,23 @@ export function createCuaHostScreen(options: CuaHostScreenOptions): HostScreen {
     );
   }
 
-  async function frontWindow(pid: number, signal: AbortSignal): Promise<CuaWindow | undefined> {
+  async function frontWindow(
+    pid: number,
+    signal: AbortSignal,
+    liveApp?: string,
+  ): Promise<CuaWindow | undefined> {
     const result = await call("list_windows", { pid }, signal);
     const windows = (
       Array.isArray(result.structuredContent?.windows) ? result.structuredContent.windows : []
     ) as CuaWindow[];
+    // The launcher and Notes are both floating panels. Never substitute the
+    // launcher's search field for a Notes editor, or pick a hidden panel.
+    if (liveApp === "com.raycast.macos") {
+      const visible = windows.filter(
+        (w) => w.pid === pid && w.is_on_screen && w.layer === 8 && w.title === "Notes",
+      );
+      return visible.length === 1 ? visible[0] : undefined;
+    }
     return windows
       .filter((window) => window.pid === pid && (window.layer ?? 0) === 0)
       .sort(
@@ -263,7 +275,9 @@ export function createCuaHostScreen(options: CuaHostScreenOptions): HostScreen {
     // An app started in the background may open no window; launching it again asks it to
     // reopen one, as clicking its Dock icon does, still without bringing it to the front.
     const window =
-      (await windowWithin(pid, app.running ? 0 : LAUNCH_WAIT_MS, signal)) ??
+      (selectedPid
+        ? await frontWindow(pid, signal, app.bundle_id)
+        : await windowWithin(pid, app.running ? 0 : LAUNCH_WAIT_MS, signal)) ??
       (!selectedPid &&
         (await launch(app, signal)) &&
         (await windowWithin(pid, LAUNCH_WAIT_MS, signal)));
@@ -293,7 +307,7 @@ export function createCuaHostScreen(options: CuaHostScreenOptions): HostScreen {
         pid: found.pid,
         window_id: found.windowId,
         ...(live ? { include_screenshot: false } : {}),
-        max_elements: HOST_SCREEN_MAX_ELEMENTS,
+        max_elements: live ? 1200 : HOST_SCREEN_MAX_ELEMENTS,
         max_image_dimension: HOST_SCREEN_MAX_IMAGE_DIMENSION,
         ...(query ? { query } : {}),
       },
@@ -323,6 +337,7 @@ export function createCuaHostScreen(options: CuaHostScreenOptions): HostScreen {
       ...(live
         ? {
             treeComplete: treeComplete && !query,
+            canPressKey: true,
             guideWindow: String(found.windowId),
             snapshot: screenSnapshot(found.windowId, snapshot),
           }
@@ -431,7 +446,7 @@ export function createCuaHostScreen(options: CuaHostScreenOptions): HostScreen {
           continue;
         scope.signal.throwIfAborted();
         for await (const frame of options.watch(entry.pid, windowId, scope.signal)) {
-          const current = await frontWindow(entry.pid, scope.signal);
+          const current = await frontWindow(entry.pid, scope.signal, entry.app);
           if (
             current?.window_id !== windowId ||
             screenSnapshot(windowId, snapshots.get(windowId)) !== scope.snapshot
@@ -469,6 +484,24 @@ export function createCuaHostScreen(options: CuaHostScreenOptions): HostScreen {
         async (action) => {
           const found = await target(app, scope);
           checkScreenSnapshot(scope, found.windowId, snapshots.get(found.windowId));
+          if (action.kind === "fill") {
+            if (
+              actions.length !== 1 ||
+              !scope.snapshot ||
+              !scope.liveGrant ||
+              !scope.pid ||
+              !scope.fill ||
+              !(await scope.fill(
+                found.pid,
+                found.windowId,
+                action.label,
+                action.value,
+                scope.signal,
+              ))
+            )
+              throw new HostScreenError("The field is no longer empty or available.");
+            return;
+          }
           await perform(found, action, scope.signal);
         },
         async (signal) => {

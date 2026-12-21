@@ -16,14 +16,9 @@ import { commitBotUpdate } from "../bots/bot-update.js";
 import type { PrismaClient } from "../database/client.js";
 import { endTakeoverWaits } from "../runs/expire-stuck-run.js";
 import { CrossSpaceCommunicationBlockedError } from "../spaces/cross-space-communication.js";
+import { completedRunBlocks } from "./completed-reply.js";
 import { followThreadEvents } from "./event-stream.js";
-import {
-  appendEvent,
-  clearThread,
-  completedRunBlocks,
-  finalizeRun,
-  sendUserMessage,
-} from "./events.js";
+import { appendEvent, clearThread, finalizeRun, sendUserMessage } from "./events.js";
 import { partialReplyClientNonce, RunHistoryWriteError } from "./messages.js";
 import type { AnswerRunInput } from "./thread-ask.js";
 import {
@@ -152,7 +147,9 @@ describe("finalizeRun", () => {
             attemptId: "attempt-1",
             leaseOwner: "worker-1",
             leaseFence: 1,
-            ...(outcome === "failed" ? { outcome, error: "failed" } : { outcome, blocks: [] }),
+            ...(outcome === "failed"
+              ? { outcome, error: "failed" }
+              : { outcome, blocks: [], explicitSilence: true }),
           },
           { publish } as never,
         ),
@@ -162,6 +159,13 @@ describe("finalizeRun", () => {
         where: { runId: "run-1", kind: "runtime_checkpoint", status: "runtime_checkpoint" },
       });
       expect(createEvent).toHaveBeenCalledOnce();
+      if (outcome === "completed")
+        expect(createEvent).toHaveBeenCalledWith({
+          data: expect.objectContaining({
+            type: "run.completed",
+            payload: expect.objectContaining({ explicitSilence: true }),
+          }),
+        });
       expect(publish.mock.calls.map(([topic]) => topic)).toEqual([
         "thread:thread-1",
         "space-changes:space-1",
@@ -3596,7 +3600,7 @@ describe("answerRunInput approvals", () => {
         }),
       },
       run: {
-        findFirst: vi.fn().mockResolvedValue({ botId: "bot-1" }),
+        findFirst: vi.fn().mockResolvedValue({ botId: "bot-1", userId: "user-1" }),
         updateMany: vi.fn(),
       },
       externalEffect: { findFirst: vi.fn().mockResolvedValue(null) },
@@ -3615,6 +3619,24 @@ describe("answerRunInput approvals", () => {
         answer: "allow",
       }),
     ).resolves.toBe(false);
+    expect(tx.externalEffect.findFirst).toHaveBeenCalledOnce();
+    for (const stale of [
+      { approvalEffectId: "previous-effect" },
+      { clientNonce: "call:example:spoken" },
+    ]) {
+      await expect(
+        answerRunInput(prisma, {
+          spaceId: "workspace-1",
+          threadId: "thread-1",
+          runId: "run-1",
+          messageId: "message-1",
+          answeredByUserId: "user-1",
+          answer: "allow",
+          ...stale,
+        }),
+      ).resolves.toBe(false);
+    }
+    expect(tx.externalEffect.findFirst).toHaveBeenCalledOnce();
     expect(tx.run.updateMany).not.toHaveBeenCalled();
   });
 

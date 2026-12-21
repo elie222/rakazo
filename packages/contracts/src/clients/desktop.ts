@@ -27,6 +27,7 @@ export type DesktopUpdatePhase =
   | "available"
   | "downloading"
   | "ready"
+  | "installing"
   | "unsupported"
   | "error";
 
@@ -47,6 +48,8 @@ export interface RakazoDesktopUpdate {
   download: () => Promise<DesktopUpdateState>;
   /** Quits and relaunches into the downloaded release; only useful once `phase` is `ready`. */
   install: () => Promise<DesktopUpdateState>;
+  /** Content-free signal fired whenever the updater state changes; absent on older desktop shells. */
+  onChange?: (listener: () => void) => () => void;
 }
 
 export interface RakazoDesktopOAuthCallback {
@@ -273,7 +276,15 @@ export interface RakazoDesktop {
   pointAskSettings?: {
     onSetup?: (listener: () => void) => () => void;
     setup?: (
-      action: "try" | "dismiss" | "continue" | "accessibility" | "screen" | "finish" | "close",
+      action:
+        | "try"
+        | "dismiss"
+        | "continue"
+        | "accessibility"
+        | "screen"
+        | "finish"
+        | "close"
+        | "forgetLive",
       accelerator?: string,
     ) => Promise<RakazoDesktopPointAskSettings | null>;
     get: () => Promise<RakazoDesktopPointAskSettings>;
@@ -307,6 +318,7 @@ export interface RakazoDesktop {
   };
   /** Absent on older desktop releases, which have no Settings… menu item. */
   settings?: {
+    onComputer?: (listener: () => void) => () => void;
     /** The app menu's Settings… item; the OS claims Cmd+, before any page keydown can. */
     onOpen: (listener: () => void) => () => void;
   };

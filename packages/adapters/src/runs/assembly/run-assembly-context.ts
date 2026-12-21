@@ -16,6 +16,8 @@ import { loadBotGroupDirectory } from "../../bots/group-handoff.js";
 import { parsePlaybook } from "../../bots/teaching-session.js";
 import type { RunMediaSources } from "../../media/media-sources.js";
 import { shownRecalledMemory } from "../../memory/recalled-memory.js";
+import { firstRoutineOfferOpen } from "../../routines/first-routine-offer.js";
+import { FIRST_ROUTINE_OFFER_NOTE } from "../../routines/first-routine-offer.prompt.js";
 import { routineItemsPrompt } from "../../routines/items/routine-items.prompt.js";
 import { ROUTINE_ITEMS_TOOL } from "../../routines/items/routine-items.tool-definition.js";
 import { routineEnded } from "../../routines/routine-end.js";
@@ -131,6 +133,8 @@ export async function createRunContext(
     storedComputer,
     workspaceCheckpoint,
   } = parts.computer;
+  if (parts.saved.pendingWorkspaceSave)
+    workspaceCheckpoint.resume(parts.saved.pendingWorkspaceSave);
   const {
     acceptsImages,
     callClientNonceForRun,
@@ -227,6 +231,7 @@ export async function createRunContext(
         : { ...task, prompt: parts.turnContext.routinePrompt },
     context,
     abortController: runAbortController,
+    toolAbortController: parts.connected.toolAbortController,
     runtimeAbortController: new AbortController(),
     fleetRun,
     secrets: runSecrets,
@@ -278,7 +283,8 @@ export async function createRunContext(
     },
     trust: { ...trustLoaders, searchResultUrls },
     memory: {
-      semantic: semanticMemory,
+      native: parts.turnContext.nativeMemoryEnabled,
+      semantic: parts.turnContext.semanticMemoryEnabled ? semanticMemory : null,
       scope: memoryScope,
     },
     scripted,
@@ -379,7 +385,9 @@ export async function buildTurnPrompt(
     .filter(Boolean)
     .join("\n\n");
   const taskPrompt =
-    routinePrompt === undefined ? expandSkillReferencesInPrompt(input, runAgentSkills) : input;
+    routinePrompt === undefined
+      ? expandSkillReferencesInPrompt(input, runAgentSkills, "chat")
+      : input;
   const invokedSkill =
     !task.routinePromptSnapshot &&
     runSavedSkills.find(
@@ -435,6 +443,19 @@ export async function buildTurnPrompt(
         },
       );
   const lateSince = current.lateSince ?? firstLateSince;
+  const routineOffer =
+    tools.some((tool) => tool.name === "ask_user") &&
+    tools.some((tool) => tool.name === "schedule_create")
+      ? bestEffort(
+          "check the first routine offer",
+          firstRoutineOfferOpen(deps, {
+            bot: parts.records.bot,
+            userId: run.userId,
+            trigger: run.trigger,
+            ownerStartedRun: parts.capabilities.ownerStartedRun,
+          }),
+        )
+      : undefined;
   const [replyContextRow, userTimeZone, routine, sharedSpaceNote, subagents] = await Promise.all([
     loadReplyContext(deps.prisma, thread.id, run.sourceMessageId),
     deps.prisma.user
@@ -542,6 +563,7 @@ export async function buildTurnPrompt(
       : `<user_computer>\n${userComputerTurnInstruction(userComputerConnected)}\n</user_computer>`,
     lateRoutineNote,
     sharedSpaceNote,
+    (await routineOffer) ? FIRST_ROUTINE_OFFER_NOTE : undefined,
     parts.ctx.tools.routineItems
       ? routineItemsPrompt(
           (await bestEffort(
@@ -621,7 +643,8 @@ export async function buildTurnPrompt(
     taskPrompt,
     basePrompt,
     prompt,
-    hasHistoricalContext: historicalContext.length + recalledContext.length > 0,
+    // A provider returning its first hit must not invalidate the system prefix.
+    hasHistoricalContext: historicalContext.length > 0 || parts.turnContext.semanticMemoryEnabled,
     runtimeHistory,
     resumeHistoryMessageIds: resumeHistory?.representedMessageIds,
     resumeAnswerReplyContexts: resumeHistory?.answerReplyContexts,

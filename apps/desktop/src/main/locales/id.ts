@@ -51,6 +51,7 @@ export const ID_MESSAGES: Record<string, string> = {
   "Checking for Updates…": "Memeriksa Pembaruan…",
   "Downloading Update…": "Mengunduh Pembaruan…",
   "Restart to Update…": "Mulai Ulang untuk Memperbarui…",
+  "Installing Update…": "Memasang Pembaruan…",
   "Downloading Rakazo {version}…": "Mengunduh Rakazo {version}…",
   "Rakazo {version} is ready to install.": "Rakazo {version} siap dipasang.",
   Restart: "Mulai ulang",
@@ -79,6 +80,24 @@ export const ID_MESSAGES: Record<string, string> = {
     "Izinkan penyedia layanan suara Anda membaca isi {app} dan mengontrol aplikasi saat Anda berbicara?",
   "It will receive your audio and window text, and may see images of the whole app window.":
     "Penyedia akan menerima audio Anda dan teks di jendela, serta mungkin melihat gambar seluruh jendela aplikasi.",
+  "Allow your voice provider to read and control apps you switch to during this session, starting with {app}?":
+    "Izinkan penyedia suara membaca dan mengontrol aplikasi yang Anda pilih selama sesi ini, dimulai dengan {app}?",
+  "Live control": "Kontrol langsung",
+  "Click the app you want to control by voice.":
+    "Klik aplikasi yang ingin Anda kendalikan dengan suara.",
+  "your voice provider": "penyedia layanan suara Anda",
+  "Allow {provider} to control apps when you start Live?":
+    "Izinkan {provider} mengontrol aplikasi saat Anda memulai Kontrol langsung?",
+  "{provider} receives your commands as text and can read and control apps, including seeing images of their windows. Audio stays on this Mac unless you turn off local transcription. You can forget this approval in Live control settings.":
+    "{provider} menerima perintah Anda dalam bentuk teks serta dapat membaca isi dan mengontrol aplikasi, termasuk melihat gambar jendela aplikasi. Audio tetap di Mac ini kecuali Anda menonaktifkan transkripsi lokal. Anda dapat mencabut izin ini di pengaturan Kontrol langsung.",
+  "{provider} receives your audio and can read and control apps you ask Live to open, including seeing images of their windows. You can forget this approval in Live control settings.":
+    "{provider} menerima audio Anda serta dapat membaca isi dan mengontrol aplikasi yang Anda minta untuk dibuka melalui Kontrol langsung, termasuk melihat gambar jendela aplikasi tersebut. Anda dapat mencabut izin ini di pengaturan Kontrol langsung.",
+  "Live starts with {app} and can switch apps. {provider} receives your audio, window text and images of app windows. This applies to future Live sessions on this device. You can forget this approval in Live control settings.":
+    "Kontrol langsung dimulai di {app} dan dapat beralih ke aplikasi lain. {provider} menerima audio Anda, teks di jendela, dan gambar jendela aplikasi. Izin ini juga berlaku untuk sesi Kontrol langsung berikutnya di perangkat ini. Anda dapat mencabut izin ini di pengaturan Kontrol langsung.",
+  "Allow hands-free Live on this device": "Izinkan Kontrol langsung bebas genggam di perangkat ini",
+  "Hands-free Live can switch apps, click and fill empty fields without asking. Nearby voices or misleading screens could trigger actions.":
+    "Dalam mode bebas genggam, Kontrol langsung dapat beralih aplikasi, mengeklik, dan mengisi kolom kosong tanpa meminta izin. Suara di sekitar atau konten layar yang menyesatkan dapat memicu tindakan.",
+  "Allow and start Live": "Izinkan dan mulai Kontrol langsung",
   "Start live control": "Mulai kontrol langsung",
   "Allow local computer access?": "Izinkan akses komputer lokal?",
   "Allow bots to use this computer?": "Izinkan bot menggunakan komputer ini?",

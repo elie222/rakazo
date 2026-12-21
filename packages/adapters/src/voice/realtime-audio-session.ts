@@ -19,6 +19,7 @@ export function openRealtimeAudioSession(
     voice?: string;
     transcriptionModel: string;
     turnDetection: "semantic_vad" | "server_vad";
+    meter?: Parameters<typeof openOpenAiStyleRealtimeSession>[0]["meter"];
     minimalReasoning?: boolean;
   },
 ): Promise<RealtimeVoiceSession> {
@@ -30,11 +31,13 @@ export function openRealtimeAudioSession(
 
   return openOpenAiStyleRealtimeSession(
     {
+      meter: server.meter,
       providerName: server.providerName,
       lookup: server.lookup,
       url,
       apiKey: request.apiKey,
       onEvent: request.onEvent,
+      onCaption: request.onCaption,
       signal: request.signal,
       screen,
       windowImages: screen,

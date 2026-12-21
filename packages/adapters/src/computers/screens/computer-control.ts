@@ -5,6 +5,9 @@ import type { PrismaClient, ThreadEvents } from "@rakazo/db";
 import { recordComputerRunEnd } from "@rakazo/db";
 import { getLogger } from "@rakazo/logging";
 import { wakeRun } from "../../runs/wakeups/wake-run.js";
+import { isAbandonedLifecycleClaim } from "../computer-execution-lease.js";
+import { loadComputer } from "../computer-idle-policy.js";
+import { needsOriginalDisk } from "../computer-recovery.js";
 import { isSandboxGoneError } from "../sandbox/sandbox-errors.js";
 import { toComputerRef } from "./computer-support.js";
 
@@ -75,18 +78,33 @@ export async function revokeScreenControl(
     if (!isSandboxGoneError(error)) throw error;
     if (opts?.clearGoneRef === false) return;
     getLogger().warn(`computer ${computer.id} sandbox ${computer.providerRef} is gone`, { error });
-    // Fence by lease + skip booting/suspending so a stale gone-cleanup cannot clobber an
-    // in-flight replace/boot that still names this providerRef.
-    const cleared = await deps.prisma.computer.updateMany({
-      where: {
-        id: computer.id,
-        providerRef: computer.providerRef,
-        state: { notIn: ["booting", "suspending"] },
-        ...(leaseId != null ? { controlLeaseId: leaseId } : {}),
-      },
-      data: stoppedComputer({ machine: "gone", control: "keep" }),
+    const stopped = await deps.prisma.$transaction(async (tx) => {
+      // Refusals preserve updatedAt, so lock before reading the recovery decision.
+      await tx.$queryRaw`SELECT id FROM computers WHERE id = ${computer.id} FOR UPDATE`;
+      const current = await loadComputer(tx, computer.id);
+      if (
+        !current ||
+        current.providerRef !== computer.providerRef ||
+        current.kind !== computer.kind
+      )
+        return;
+      // Fence by lease + skip booting/suspending so a stale gone-cleanup cannot clobber an
+      // in-flight replace/boot that still names this providerRef.
+      const cleared = await tx.computer.updateMany({
+        where: {
+          id: computer.id,
+          providerRef: computer.providerRef,
+          state: { notIn: ["booting", "suspending"] },
+          ...(leaseId != null ? { controlLeaseId: leaseId } : {}),
+        },
+        data: stoppedComputer({
+          machine: needsOriginalDisk(current) ? "kept" : "gone",
+          control: "keep",
+        }),
+      });
+      return cleared.count === 1 ? current : undefined;
     });
-    if (cleared.count === 1) await recordComputerRunEnd(deps.prisma, computer, "gone");
+    if (stopped) await recordComputerRunEnd(deps.prisma, stopped, "gone");
   }
 }
 
@@ -149,18 +167,24 @@ export function controlExpiryContext(computer: {
   };
 }
 
-/** Start owns the spent lease until the guest can revoke it, including during boot reclaim. */
+/**
+ * Start owns the spent lease until the guest can revoke it, including during boot reclaim.
+ * A restart that aborts after parking control leaves it on a suspending row; only an abandoned
+ * claim may be taken over, while a live suspending claim keeps its parked lease. A failed
+ * teardown during Reset leaves a parked lease on an error row for the retry to resume or replace.
+ */
 export function revokeOnResume(computer: {
   state: string;
   controlHolder: string;
   controlLeaseExpiresAt: Date | null;
+  updatedAt?: Date | null;
 }): boolean {
-  return (
-    computer.controlLeaseExpiresAt?.getTime() === 0 &&
-    (computer.state === "booting" ||
-      (computer.controlHolder === "none" &&
-        (computer.state === "stopped" || computer.state === "suspended")))
-  );
+  if (computer.controlLeaseExpiresAt?.getTime() !== 0) return false;
+  if (computer.state === "booting") return true;
+  if (computer.controlHolder !== "none") return false;
+  if (computer.state === "stopped" || computer.state === "suspended" || computer.state === "error")
+    return true;
+  return computer.state === "suspending" && isAbandonedLifecycleClaim(computer.updatedAt);
 }
 
 /** Ends a lease its page stopped renewing; a renewed one is checked again when it would lapse. */
@@ -172,7 +196,7 @@ export async function expireComputerControl(
 ): Promise<boolean> {
   const computer = await deps.prisma.computer.findUnique({ where: { id: computerId } });
   if (!computer || computer.controlLeaseId !== leaseId) return false;
-  // A repair carries the parked lease through destruction. Even a no-op expiry
+  // A repair or reclaim carries the parked lease through destruction. Even a no-op expiry
   // would advance updatedAt and invalidate the repair or Start claim.
   if (
     revokeOnResume(computer) ||

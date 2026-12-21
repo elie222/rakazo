@@ -85,7 +85,7 @@ describe("tool-call budget", () => {
     expect(abortTurn).toHaveBeenCalled();
   });
 
-  it("warns from the count left once a parallel batch has taken its slots", async () => {
+  it("reports zero calls left when a parallel batch exceeds the limit", async () => {
     const host = hostWithLimit(3, vi.fn());
     const gate = deferred();
     host.request.executeTool = vi.fn(async () => {
@@ -94,6 +94,8 @@ describe("tool-call budget", () => {
     });
     const tool = toAgentTools([connector], host).find((each) => each.name === connector.name)!;
     const batch = Promise.all(["a", "b", "c"].map((id) => tool.execute(id, {})));
+    const refused = await tool.execute("extra", {});
+    expect(texts(refused.content)).toContain("Reply now");
     gate.resolve();
     for (const result of await batch)
       expect(texts(result.content)).toContain("0 of 3 tool calls left");

@@ -22,6 +22,7 @@ import type * as Api from "../api/api";
 import { rpc, setSelectedSpace } from "../api/api";
 import type * as ApiServer from "../api/api-server";
 import { recordSavedServer, removeSavedServer } from "../api/saved-servers";
+import { loadParkedAccounts } from "../api/server-sessions";
 import type * as Session from "../api/session";
 import { currentSessionGeneration } from "../api/session";
 import type * as ApiAuth from "../auth/api-auth";
@@ -71,7 +72,9 @@ const { element, account } = vi.hoisted(() => ({
     push: vi.fn(),
     dismissTo: vi.fn(),
     focused: true,
+    params: {},
     saveApiBase: vi.fn(),
+    switchAccount: vi.fn(async (..._args: unknown[]) => ({ ok: true }) as const),
     approvals: { mode: "ask", enabled: false, skipApprovals: false, checkerAvailable: true },
     rules: [] as { id: string }[],
     messaging: { enabled: true },
@@ -182,7 +185,7 @@ vi.mock("expo-router", () => {
   return {
     useFocusEffect: (effect: () => undefined | (() => void)) => useEffect(effect, [effect]),
     useIsFocused: () => account.focused,
-    useLocalSearchParams: () => ({}),
+    useLocalSearchParams: () => account.params,
     useNavigation: () => ({ isFocused: () => account.focused }),
     useRouter: () => router,
   };
@@ -240,6 +243,7 @@ vi.mock("../../components/settings/settings-group", () => ({
   SettingsGroup: element("div"),
   SettingsLabel: element("span"),
   SettingsRow: ({
+    detail,
     title,
     value,
     accessibilityRole,
@@ -247,6 +251,7 @@ vi.mock("../../components/settings/settings-group", () => ({
     disabled,
     onPress,
   }: {
+    detail?: string;
     title: string;
     value?: string;
     accessibilityRole?: string;
@@ -262,6 +267,7 @@ vi.mock("../../components/settings/settings-group", () => ({
         "data-chevron": chevron,
         "data-value": value,
         "data-row": "",
+        "data-detail": detail,
         disabled,
         onClick: onPress,
       },
@@ -298,6 +304,8 @@ vi.mock("../api/api-server", async (importOriginal) => {
     ...original,
     saveApiBase: (...args: Parameters<typeof ApiServer.saveApiBase>) =>
       account.saveApiBase(...args),
+    switchAccount: (...args: Parameters<typeof ApiServer.switchAccount>) =>
+      account.switchAccount(...args),
   };
 });
 vi.mock("../api/api", async (importOriginal) => ({
@@ -825,6 +833,33 @@ it("navigates to sign-in while a silent server still owes the sign-out delivery"
   }
 });
 
+it("switches to another signed-in account with one tap on its row", async () => {
+  const other = {
+    apiBase: "http://127.0.0.1:3100",
+    userId: "user-2",
+    email: "work@example.test",
+    headers: {},
+    leftAt: 1,
+  };
+  vi.mocked(SecureStore.getItemAsync).mockImplementation(async (key) =>
+    key === "rakazo.parked_accounts" ? JSON.stringify([other]) : null,
+  );
+  await loadParkedAccounts();
+  try {
+    const view = await renderAccount();
+    await view.press("work@example.test");
+    await act(flush);
+    expect(account.switchAccount).toHaveBeenCalledWith(
+      expect.objectContaining({ apiBase: other.apiBase }),
+      "user-2",
+    );
+    expect(account.dismissTo).toHaveBeenCalledWith("/");
+  } finally {
+    vi.mocked(SecureStore.getItemAsync).mockReset();
+    await loadParkedAccounts();
+  }
+});
+
 it("offers a store update beside the version only when one is available", async () => {
   const view = await renderAccount();
   expect(view.button("Update")).toBeUndefined();
@@ -1212,6 +1247,54 @@ it("hides Messaging when no chat app is connected to the server", async () => {
   const titles = Array.from(view.screen.querySelectorAll("[data-row]"), (row) => row.textContent);
   expect(titles).toContain("Skills");
   expect(titles).not.toContain("Messaging");
+});
+
+it.each([true, false])("labels mobile Usage with catalog available: %s", async (available) => {
+  const fallback = vi.mocked(rpc).getMockImplementation()!;
+  account.params = { focus: "usage" };
+  vi.mocked(rpc).mockImplementation(async (...args) => {
+    const provider = "openai-compatible";
+    switch (args[0]) {
+      case "usage/summary":
+        return {
+          runs: 1,
+          models: [
+            { provider: "vendor", model: "slug" },
+            { provider, model: "custom", partial: ["totalTokens", "costUsd"] },
+            { provider, model: "retired" },
+          ].map((row) => ({ ...row, modelCalls: 1, totalTokens: 3, costUsd: 0 })),
+        } as never;
+      case "models/list":
+        if (!available) throw new Error("offline");
+        return [
+          { provider: "vendor", providerName: "Vendor AI", id: "slug", label: "Fast" },
+        ] as never;
+      case "models/media":
+        return { image: { options: [] }, video: { options: [] } } as never;
+      case "models/credentials":
+        return [{ provider, modelId: "custom", modelLabels: { custom: "Local Chat" } }] as never;
+      default:
+        return fallback(...args);
+    }
+  });
+  try {
+    const view = await renderAccount();
+    await act(flush);
+    expect(view.screen.textContent).toContain("Local Chat");
+    if (available) {
+      const custom = view.button("Local Chat")!;
+      expect(custom.dataset.detail).not.toContain("openai-compatible");
+      expect(custom.dataset.detail).toContain("3+ tokens");
+      expect(custom.dataset.value).toBe("$0.00+");
+      expect(view.button("Fast")?.dataset.detail).toContain("Vendor AI");
+      expect(view.button("Unlisted model")).toBeDefined();
+    } else {
+      expect(view.screen.textContent).toContain("Model name unavailable");
+    }
+  } finally {
+    account.params = {};
+    vi.mocked(rpc).mockImplementation(fallback);
+  }
 });
 
 it("shows the spending limit only once its read says so, and leaves it out when the read fails", async () => {

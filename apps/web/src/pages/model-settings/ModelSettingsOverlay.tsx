@@ -1,6 +1,7 @@
 import { Trans, useLingui } from "@lingui/react/macro";
 import type { ModelSignInCancelReason, SettingsScope } from "@rakazo/contracts";
 import {
+  connectedModelLabel,
   modelConnectionNames,
   modelRoleChoiceKey,
   OPENAI_COMPATIBLE_PROVIDER_ID,
@@ -21,6 +22,7 @@ import { Unplug, X } from "lucide-react";
 import type { ReactNode } from "react";
 import { useEffect, useRef, useState } from "react";
 import { ConfirmDialog } from "../../components/ConfirmDialog";
+import { StarterCreditRecoveryButton } from "../../components/models/StarterCreditRecoveryButton";
 import { Notice } from "../../components/Notice";
 import { OverlayDialog } from "../../components/OverlayDialog";
 import { SettingsPageHeader } from "../../components/settings/SettingsPageHeader";
@@ -165,7 +167,11 @@ export function ModelSettingsOverlay({
     if (open) setMoreModelsMounted(true);
   };
   const mainRole = useModelRole(me, scope, "main");
-  const firstConnection = isFirstModelConnection(scope, me?.needsModel, credentials.length);
+  const firstConnection = isFirstModelConnection(
+    scope,
+    me?.needsModel || me?.starterCredits,
+    credentials.length,
+  );
   const mainChoice = mainRole?.primary ?? mainRole?.deploymentPrimary ?? null;
   const connectionIds = credentials.map((credential) => credential.id);
   const mainModelKey = mainChoice ? modelRoleChoiceKey(mainChoice) : undefined;
@@ -419,6 +425,9 @@ export function ModelSettingsOverlay({
       {error ? (
         <Notice tone="error" className="mb-4">
           {error}
+          {firstConnection && me?.starterCredits && !busy ? (
+            <StarterCreditRecoveryButton className="ml-2" onClick={handleClose} />
+          ) : null}
         </Notice>
       ) : null}
       {/* Edits made while a save is in flight would be replaced by what it saved. */}
@@ -620,7 +629,11 @@ export function ModelSettingsOverlay({
           <div data-testid="model-settings-page">
             <div className="mb-6">
               <SettingsPageHeader
-                title={catalogEntry(pageCredential.provider, page.modelId)?.label ?? page.modelId}
+                title={connectedModelLabel(
+                  pageCredential,
+                  page.modelId,
+                  catalogEntry(pageCredential.provider, page.modelId),
+                )}
                 subtitle={connectionName(pageCredential)}
                 onBack={() =>
                   page.back?.kind === "provider"

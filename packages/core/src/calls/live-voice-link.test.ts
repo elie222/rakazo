@@ -78,6 +78,16 @@ function passAlive(ms: number, received = 0) {
   }
 }
 
+it("reports playback readiness after a reconnect with the microphone muted", () => {
+  start();
+  newest().break();
+  link.playbackReady();
+  const back = newest();
+  back.open();
+  back.receive({ type: "returned", received: 0 });
+  expect(back.sent.at(-1)).toEqual({ type: "playback_ready" });
+});
+
 it("takes the call back where it broke off, with the audio the server never got", () => {
   start();
   newest().receive({ type: "audio", payload: "bot", seq: 7 });
@@ -148,6 +158,9 @@ it("stops when the server says that the call is over", () => {
   newest().break();
   newest().open();
   newest().receive({ type: "closed", error: "gone" });
+  const sent = newest().sent.length;
+  link.playbackReady();
+  expect(newest().sent).toHaveLength(sent);
   newest().break();
   vi.advanceTimersByTime(5_000);
   expect(events).toEqual(["away", "closed"]);

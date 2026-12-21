@@ -271,6 +271,39 @@ afterEach(() => endCall());
 describe("mobile call session", () => {
   const waitForListening = () => vi.waitFor(() => expect(getSnapshot()?.phase).toBe("listening"));
 
+  it("notifies React once per speaking transition even when audio arrives in a burst", () => {
+    const startLive = vi.fn<NonNullable<CallDeps["startLive"]>>(() => ({
+      close: vi.fn(),
+      setMuted: vi.fn(),
+    }));
+    startCall(
+      {
+        botId: "bot-1",
+        botName: "Ada",
+        realtime: true,
+        requestContext: { apiBase: "https://app.example.com", headers: {} },
+      },
+      { ...fakes().deps, startLive },
+    );
+    const { onUpdate } = startLive.mock.calls[0]![0];
+    const changed = vi.fn();
+    const unsubscribe = subscribe(changed);
+    try {
+      onUpdate({ phase: "speaking" });
+      const speaking = getSnapshot();
+      for (let i = 0; i < 100; i++) onUpdate({ phase: "speaking" });
+      expect(getSnapshot()).toBe(speaking);
+      expect(changed).toHaveBeenCalledTimes(1);
+      onUpdate({ phase: "speaking", caption: "Hello" });
+      onUpdate({ phase: "listening" });
+      onUpdate({ phase: "speaking" });
+      expect(changed).toHaveBeenCalledTimes(4);
+      expect(getSnapshot()).toMatchObject({ phase: "speaking", caption: "Hello" });
+    } finally {
+      unsubscribe();
+    }
+  });
+
   it("opens a regular voice turn after silent live capture without replaying the greeting", async () => {
     const fake = fakes({ onDevice: true });
     const startLive = vi.fn<NonNullable<CallDeps["startLive"]>>(() => ({
@@ -296,6 +329,35 @@ describe("mobile call session", () => {
     await flush();
     expect(fake.send).toHaveBeenCalledTimes(1);
   });
+
+  it.each([false, true])(
+    "only speaks the incoming opening on fallback if live audio never started (started: %s)",
+    async (started) => {
+      const fake = fakes();
+      const startLive = vi.fn<NonNullable<CallDeps["startLive"]>>(() => ({
+        close: vi.fn(),
+        setMuted: vi.fn(),
+      }));
+      const settle = vi.fn();
+      startCall(
+        {
+          botId: "bot-1",
+          botName: "Ada",
+          realtime: true,
+          requestContext: { apiBase: "https://app.example.com", headers: {} },
+          greeting: "Your report is ready.",
+          answered: { callId: "call-1", settle },
+        },
+        { ...fake.deps, startLive },
+      );
+      const host = startLive.mock.calls[0]![0];
+      if (started) host.onStarted();
+      host.onFallback("Live audio unavailable");
+      await flush();
+      expect(fake.spoken).toEqual(started ? [] : ["Your report is ready."]);
+      expect(settle.mock.calls).toEqual([[true]]);
+    },
+  );
 
   it("confirms connection and explicit hang-up once, without buzzing for an absent or aborted call", async () => {
     vi.mocked(hapticImpact).mockClear();
@@ -356,6 +418,60 @@ describe("mobile call session", () => {
       expect(vi.mocked(fake.deps.showError).mock.calls).toEqual(goesOn ? [] : [[reason]]);
     },
   );
+
+  it.each([
+    {
+      how: "goes on once it can talk",
+      act: (live: MobileLiveVoiceHost) => live.onStarted(),
+      settled: [true],
+      open: true,
+    },
+    {
+      how: "gives the call back when it cannot start",
+      act: (live: MobileLiveVoiceHost) => live.onFallback("No voice time left."),
+      settled: [false],
+      open: false,
+    },
+    {
+      how: "takes a hang-up while it connects",
+      act: () => endCall(),
+      settled: [true],
+      open: false,
+    },
+  ])("a live call the bot placed $how", async ({ act, settled, open }) => {
+    const fake = fakes();
+    const settle = vi.fn();
+    let live: MobileLiveVoiceHost | undefined;
+    startCall(
+      {
+        botId: "bot-1",
+        botName: "Ada",
+        realtime: true,
+        realtimeOnly: true,
+        greeting: "The report is ready.",
+        answered: { callId: "call-1", settle, muted: true },
+        requestContext: { apiBase: "https://app.rakazo.com", headers: {} },
+      },
+      {
+        ...fake.deps,
+        startLive: (host) => {
+          live = host;
+          return { setMuted: vi.fn(), close: vi.fn() };
+        },
+      },
+    );
+    expect(live?.callId).toBe("call-1");
+    expect(getSnapshot()?.muted).toBe(true);
+    expect(settle).not.toHaveBeenCalled();
+
+    act(live as MobileLiveVoiceHost);
+    await flush();
+
+    expect(settle.mock.calls.flat()).toEqual(settled);
+    expect(Boolean(getSnapshot())).toBe(open);
+    // The server has the bot say its opening; the phone's own voice would say it twice.
+    expect(fake.spoken).toEqual([]);
+  });
 
   it("does not confirm a connection when the remote farewell starts during its opening cue", async () => {
     const fake = fakes();
@@ -432,7 +548,7 @@ describe("mobile call session", () => {
     expect(fake.send).toHaveBeenCalledWith("bot-1", "Hello", expect.stringContaining("incoming-1"));
     endCall();
     await flush();
-    expect(fake.closeCall).toHaveBeenCalledWith("bot-1", "incoming-1");
+    expect(fake.closeCall).toHaveBeenCalledWith("bot-1", "incoming-1", expect.any(Number));
   });
 
   it("holds the call's audio session from pickup to hang-up", async () => {
@@ -477,7 +593,7 @@ describe("mobile call session", () => {
       finished = true;
     });
     await flush();
-    expect(fake.closeCall).toHaveBeenCalledWith("bot-1", expect.any(String));
+    expect(fake.closeCall).toHaveBeenCalledWith("bot-1", expect.any(String), expect.any(Number));
     expect(finished).toBe(false);
     closed.resolve(undefined);
     await hangingUp;
@@ -1188,7 +1304,7 @@ describe("mobile call session", () => {
       fake.speeches[0]?.resolve();
       await flush();
       expect(ring).toHaveBeenCalledOnce();
-      expect(fake.closeCall).toHaveBeenCalledWith("bot-1", id);
+      expect(fake.closeCall).toHaveBeenCalledWith("bot-1", id, expect.any(Number));
       expect(getSnapshot()).toBeNull();
     },
   );
@@ -1499,13 +1615,19 @@ describe("mobile call session", () => {
     await flush();
     const callId = callIdFromClientNonce(fake.send.mock.calls[0]?.[2]);
 
-    endCall();
-    expect(fake.closeCall).not.toHaveBeenCalled();
-
-    pendingSend.resolve("run-1");
-    await pendingSend.promise;
-    await flush();
-    expect(fake.closeCall).toHaveBeenCalledWith("bot-1", callId);
+    vi.useFakeTimers({ toFake: ["Date"] });
+    try {
+      vi.setSystemTime((getSnapshot()?.startedAt ?? 0) + 7500);
+      endCall();
+      expect(fake.closeCall).not.toHaveBeenCalled();
+      vi.setSystemTime(Date.now() + 5000);
+      pendingSend.resolve("run-1");
+      await pendingSend.promise;
+      await flush();
+      expect(fake.closeCall).toHaveBeenCalledWith("bot-1", callId, 7);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it("drops a run id that lands after the same bot was called again", async () => {
@@ -1541,7 +1663,7 @@ describe("mobile call session", () => {
 
     expect(getSnapshot()).toBeNull();
     expect(fake.closeCall).toHaveBeenCalledTimes(1);
-    expect(fake.closeCall).toHaveBeenCalledWith("bot-1", callId);
+    expect(fake.closeCall).toHaveBeenCalledWith("bot-1", callId, expect.any(Number));
   });
 
   it("does not close the call again when the bot ended it", async () => {
@@ -3402,7 +3524,7 @@ describe("mobile call on a session change", () => {
 
     expect(rpc).toHaveBeenCalledWith(
       "threads/endCall",
-      { botId: "bot-1", callId: expect.any(String) },
+      { botId: "bot-1", callId: expect.any(String), durationSeconds: expect.any(Number) },
       { requestContext: expect.objectContaining({ sessionGeneration: callGeneration }) },
     );
   });

@@ -45,8 +45,7 @@ With **OpenAI**, **Call model** picks the model that talks during live calls:
   document this route for apps like Rakazo, so it is unofficial and can stop working at any time.
   It has its own voices. A call never moves to your key: when the sign-in has expired, or your
   plan has no voice time left, the call ends and says why. Dictation, replies read aloud, voice
-  samples, phone calls and calls your bot makes to you still use the key. Your server must be
-  able to send UDP traffic out.
+  samples and phone calls still use the key. Your server must be able to send UDP traffic out.
 
 Voice settings apply to every [space](./spaces.md). A space can customize them in its settings.
 
@@ -110,9 +109,9 @@ In-app calls are enabled by default. On a
 [separately managed server](./self-host-models.md#live-voice-chat-and-calls), the waveform stays
 hidden only if the operator sets `PHONE_CALLS_ENABLED=false`.
 
-With **OpenAI**, **Google Gemini**, or **xAI** connected, web and desktop calls stream live
-speech-to-speech audio with low-latency barge-in and delegate tool or integration requests to your
-bot automatically. Other providers and mobile use turn-based speech recognition and synthesis.
+With **OpenAI**, **Google Gemini**, or **xAI** connected, calls stream live speech-to-speech audio
+with low-latency barge-in and delegate tool or integration requests to your bot automatically. Other
+providers, and phones set to use their own voice, use turn-based speech recognition and synthesis.
 
 Requests the bot takes on appear in the chat with its answer, and the answer is read to you. If
 the bot needs your approval, the call says so and you decide in the chat.
@@ -140,6 +139,11 @@ To receive calls from bots, connect a voice provider in **Settings → Voice**. 
 supports calls you start. Once connected, try asking “Call me at 5 to go over the day.” You can
 answer or **Decline**. A missed call shows **Call back** in the chat.
 
+A bot's call uses the same voice as the calls you start. With a live voice provider it is a live
+call: the bot speaks first, says why it is calling, and you can go on to ask it for other things.
+
+On iPhone, you may need to unlock the phone before a call can connect.
+
 ## Have a bot phone a business
 
 When phone calls are enabled on your server, a bot can phone US and Canadian businesses on your
@@ -161,7 +165,9 @@ set to English, choose **Português (Brasil)** in **Settings → General → Lan
 On Android, a call keeps going with the screen off.
 
 On Apple Watch, you can speak to a bot from any chat, or assign the **Talk to Bot** shortcut to
-the Action button on Apple Watch Ultra to open a chosen bot and start listening.
+the Action button on Apple Watch Ultra to open a chosen bot and start listening. With a live voice
+provider connected, both start a live call instead, and so does a bot on the watch face. See
+[Apple Watch](./mobile-app.md#apple-watch).
 
 ## Join a meeting
 

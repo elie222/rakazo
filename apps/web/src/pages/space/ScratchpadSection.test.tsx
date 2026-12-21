@@ -104,6 +104,12 @@ it("keeps parked work behind Show more, without status chrome, and removes a wra
     );
     expect(container.querySelector('[aria-label="New open-work item"]')).not.toBeNull();
     expect(container.textContent).toContain(title);
+    const toggle = [...container.querySelectorAll("button")].find(
+      (button) => button.textContent === title,
+    )!;
+    expect(toggle.getAttribute("aria-expanded")).toBe("false");
+    await act(async () => toggle.click());
+    expect(toggle.getAttribute("aria-expanded")).toBe("true");
     expect(container.textContent).toContain("Compare both themes");
     expect(container.textContent).not.toContain("parked");
     expect(container.querySelector('[aria-label="Park"]')).toBeNull();

@@ -4,6 +4,8 @@ import { z } from "zod";
 import { withoutSavedToolEvidence } from "../../runs/turn/turn-checkpoint.js";
 import { USE_TOOL } from "../../tools/builtin.tool-definition.js";
 import { RECALLED_MEMORY_LEAD } from "../context/runtime-context.prompt.js";
+import type { TurnCache } from "../context/turn-cache.js";
+import { lastHistoryIndex, TurnCacheSchema } from "../context/turn-cache.js";
 
 /**
  * A finished turn as its last request sent it, and the reply, stored with that reply. The bot's
@@ -12,11 +14,12 @@ import { RECALLED_MEMORY_LEAD } from "../context/runtime-context.prompt.js";
  */
 interface TurnTranscript {
   version: 1;
+  cache?: TurnCache;
   /** The history messages the turn stands for: its prompt and steering it took up. */
   represents: string[];
   messages: Message[];
   /** Which message is the person's prompt, and the history message it was sent for. */
-  prompt?: { at: number; id: string };
+  prompt?: { at: number; id: string; afterReply?: string };
 }
 
 /** Larger turns are replayed from the stored reply instead; history is read on every run. */
@@ -42,12 +45,23 @@ function isRecall(message: Tagged): boolean {
 
 /** What the provider sees of a message: no Rakazo tags, and no tool details it is never sent. */
 function sentForm(message: Message): Message {
-  const { rakazoHistory, rakazoMessageId, rakazoCreatedAt, ...rest } = message as Tagged & {
+  const {
+    rakazoHistory,
+    rakazoMessageId,
+    rakazoCreatedAt,
+    rakazoRemovedThinking,
+    rakazoShortened,
+    ...rest
+  } = message as Tagged & {
     rakazoCreatedAt?: string;
+    rakazoRemovedThinking?: boolean;
+    rakazoShortened?: boolean;
   };
   void rakazoHistory;
   void rakazoMessageId;
   void rakazoCreatedAt;
+  void rakazoRemovedThinking;
+  void rakazoShortened;
   const kept = withoutSavedToolEvidence(rest as Message);
   if (kept.role !== "toolResult") return kept;
   const { details, ...result } = kept as Message & { details?: unknown };
@@ -65,34 +79,55 @@ export function captureTurnTranscript(
   reply: Message | undefined,
   represents: readonly string[],
   promptId?: string,
+  cache?: TurnCache,
 ): string | undefined {
   if (!sent || reply?.role !== "assistant" || reply.stopReason !== "stop") return undefined;
   if (reply.content.some((part) => part.type === "toolCall")) return undefined;
   if (!reply.content.some((part) => part.type === "text" && part.text.trim())) return undefined;
   const tagged = sent as readonly Tagged[];
-  const lastHistory = tagged.findLastIndex((message) => Boolean(message.rakazoMessageId));
+  const lastHistory = lastHistoryIndex(tagged);
   // The instructions lead every request on their own; the turn starts after them.
   let start = tagged.findIndex(
     (message, index) =>
       index > lastHistory && !message.rakazoHistory && (message.role as string) !== "system",
   );
-  if (start < 0) return undefined;
+  if (start < 0 || tagged[start]?.role !== "user") return undefined;
   const promptAt = start;
+  const previous = tagged[lastHistory];
+  const afterReply = previous?.role === "assistant" ? previous.rakazoMessageId : undefined;
   if (start > 0 && isRecall(tagged[start - 1]!)) start -= 1;
   const messages = [...sent.slice(start), reply].map(sentForm);
   const hasImage = messages.some(
     (message) =>
       typeof message.content !== "string" && message.content.some((part) => part.type === "image"),
   );
-  if (hasImage) return undefined;
+  if (hasImage) {
+    getLogger().info("model.turn_transcript_skipped", { reason: "image" });
+    return undefined;
+  }
   const transcript: TurnTranscript = {
     version: 1,
+    cache,
     represents: [...represents],
     messages,
-    ...(promptId ? { prompt: { at: promptAt - start, id: promptId } } : {}),
+    ...(promptId ? { prompt: { at: promptAt - start, id: promptId, afterReply } } : {}),
   };
-  const serialized = JSON.stringify(transcript);
-  return serialized.length > MAX_TRANSCRIPT_CHARS ? undefined : serialized;
+  let serialized = JSON.stringify(transcript);
+  if (cache?.diagnostics?.sections && serialized.length > MAX_TRANSCRIPT_CHARS)
+    serialized = JSON.stringify({
+      ...transcript,
+      cache: { ...cache, diagnostics: { ...cache.diagnostics, sections: undefined } },
+    });
+  if (cache?.diagnostics && serialized.length > MAX_TRANSCRIPT_CHARS)
+    serialized = JSON.stringify({ ...transcript, cache: { ...cache, diagnostics: undefined } });
+  // The optional hint must never cost a turn its full-fidelity replay.
+  if (cache && serialized.length > MAX_TRANSCRIPT_CHARS)
+    serialized = JSON.stringify({ ...transcript, cache: undefined });
+  if (serialized.length > MAX_TRANSCRIPT_CHARS) {
+    getLogger().info("model.turn_transcript_skipped", { reason: "size" });
+    return undefined;
+  }
+  return serialized;
 }
 
 /** The parts replay and the providers read, each with the fields they use. */
@@ -128,16 +163,23 @@ const StoredMessage = z.discriminatedUnion("role", [
 
 const StoredTurnSchema = z.object({
   version: z.literal(1),
+  cache: TurnCacheSchema.optional().catch(undefined),
   represents: z.array(z.string()),
   // A turn ends in the model's reply; one that does not is not a turn this runtime wrote.
   messages: z
     .array(StoredMessage)
     .min(2)
     .refine((messages) => messages.at(-1)?.role === "assistant"),
-  prompt: z.object({ at: z.number().int().nonnegative(), id: z.string() }).optional(),
+  prompt: z
+    .object({
+      at: z.number().int().nonnegative(),
+      id: z.string(),
+      afterReply: z.string().optional(),
+    })
+    .optional(),
 });
 
-type StoredTurn = Pick<TurnTranscript, "represents" | "messages" | "prompt">;
+type StoredTurn = Pick<TurnTranscript, "represents" | "messages" | "prompt" | "cache">;
 
 /** A stored turn's messages and the history it stands for, or none when it cannot be read. */
 export function readTurnTranscript(serialized: string | undefined): StoredTurn | undefined {
@@ -151,6 +193,7 @@ export function readTurnTranscript(serialized: string | undefined): StoredTurn |
   const turn = parsed?.success
     ? {
         represents: parsed.data.represents,
+        cache: parsed.data.cache,
         messages: parsed.data.messages as unknown as Message[],
         ...(parsed.data.prompt ? { prompt: parsed.data.prompt } : {}),
       }

@@ -26,14 +26,15 @@ import type {
   WorkspaceExportLimits,
 } from "@rakazo/adapter-kit";
 import {
+  DEV_SANDBOX_IDLE_TTL_SECONDS,
   SandboxCwdMissingError,
+  SandboxUnavailableError,
   SandboxUnresponsiveError,
   WorkspaceSaveFailedError,
 } from "@rakazo/adapter-kit";
-import type { ComputerSize } from "@rakazo/contracts";
 import { deadlineSignal } from "@rakazo/core";
 import { boundedSandboxCommandTimeoutMs } from "@rakazo/core/node/sandbox-command";
-import { getLogger } from "@rakazo/logging";
+import { bestEffort, getLogger } from "@rakazo/logging";
 import {
   installAgentBrowserCommand,
   installPageBrowserCommand,
@@ -77,7 +78,7 @@ import {
 } from "../../../computers/screens/linux-desktop.js";
 import type { BoatKey, BoatSandboxSdk } from "./boat-client.js";
 import { BOAT_GONE_CHECK_TIMEOUT_MS, createBoatClient, nextPoll } from "./boat-client.js";
-import { commandFailure, diskFailure } from "./boat-command-result.js";
+import { commandEvents, commandFailure, diskFailure } from "./boat-command-result.js";
 import { BoatCommands, isAbortError } from "./boat-commands.js";
 import {
   boatComputer,
@@ -93,6 +94,7 @@ import {
   BOAT_TTL_SECONDS,
   BoatLifecycle,
   boatSizeError,
+  boatStopInProgress,
   logRecovery,
   pollDelay,
   RUNNABLE_STATES,
@@ -234,15 +236,7 @@ export class BoatSandboxProvider extends LinuxDesktopSandbox implements SandboxP
   }
 
   async provision(
-    request: {
-      botId: string;
-      homePath: string;
-      providerRef?: string;
-      providerKind?: ComputerRef["kind"];
-      savedAt?: Date;
-      size?: ComputerSize;
-      trial?: boolean;
-    },
+    request: Parameters<SandboxProvider["provision"]>[0],
     context: AdapterContext,
   ): Promise<ComputerRef> {
     const reconnecting = request.providerRef && request.providerKind === "boat";
@@ -258,14 +252,7 @@ export class BoatSandboxProvider extends LinuxDesktopSandbox implements SandboxP
   }
 
   private async provisionOnce(
-    request: {
-      botId: string;
-      providerRef?: string;
-      providerKind?: ComputerRef["kind"];
-      savedAt?: Date;
-      size?: ComputerSize;
-      trial?: boolean;
-    },
+    request: Parameters<SandboxProvider["provision"]>[0],
     context: AdapterContext,
   ): Promise<ComputerRef> {
     const type = boatMachineType(request.size, request.trial);
@@ -273,12 +260,15 @@ export class BoatSandboxProvider extends LinuxDesktopSandbox implements SandboxP
       try {
         const running = await this.lifecycle.ensureRunnable(request.providerRef, context.signal, {
           savedAt: request.savedAt,
+          resumeOnly: request.resumeOnly,
+          beginWorkspaceRestore: request.beginWorkspaceRestore,
           type,
         });
         return { ...this.ref(request.providerRef, request.botId, false), ...running };
       } catch (error) {
         if (!isSandboxGoneError(error)) throw error;
         this.forget(request.providerRef);
+        if (request.resumeOnly) throw error;
       }
     }
 
@@ -312,6 +302,18 @@ export class BoatSandboxProvider extends LinuxDesktopSandbox implements SandboxP
         throw boatSizeError(failure);
       });
     }
+    getLogger().info("sandbox.deadline", {
+      provider: "boat",
+      "sandbox.id": created.sandbox.id,
+      outcome: "created",
+      archiveAfter: created.sandbox.archiveAfter?.toISOString(),
+      ttlSeconds: created.ttlSeconds,
+    });
+    await recordUnreferencedMachine(this.machines, {
+      provider: "boat",
+      machineId: created.sandbox.id,
+      homeKey: request.botId,
+    });
     return {
       ...this.ref(created.sandbox.id, request.botId, true),
       size: boatComputerSize(created.sandbox.type),
@@ -498,9 +500,7 @@ export class BoatSandboxProvider extends LinuxDesktopSandbox implements SandboxP
         yield* timedOutCommandEvents(timeoutMs, result);
         return;
       }
-      if (result.stdout) yield { type: "stdout", data: result.stdout };
-      if (result.stderr) yield { type: "stderr", data: result.stderr };
-      yield { type: "exit", code: result.exitCode };
+      yield* commandEvents(result);
     } catch (error) {
       if (context.signal.aborted || isAbortError(error)) {
         yield* abortedCommandEvents();
@@ -622,14 +622,11 @@ export class BoatSandboxProvider extends LinuxDesktopSandbox implements SandboxP
   ): Promise<void> {
     const sandbox = this.target(computer);
     await this.desktops.stopBrowsers(computer, context);
-    await this.files.importWorkspace(sandbox, files, context);
+    await this.files.importWorkspace(sandbox, files, context, !computer.fresh);
   }
 
-  async keepAlive(computer: ComputerRef): Promise<void> {
-    await this.client.update({
-      sandboxId: this.id(computer),
-      updateSandboxRequest: { ttlSeconds: BOAT_TTL_SECONDS },
-    });
+  keepAlive(computer: ComputerRef) {
+    return this.lifecycle.extendDeadline(this.id(computer), "heartbeat");
   }
 
   async isRunning(computer: ComputerRef, context: AdapterContext): Promise<boolean> {
@@ -645,7 +642,38 @@ export class BoatSandboxProvider extends LinuxDesktopSandbox implements SandboxP
           ]),
         },
       );
-      return RUNNABLE_STATES.has(sandbox.state);
+      if (!RUNNABLE_STATES.has(sandbox.state)) {
+        getLogger().info("sandbox.deadline", {
+          provider: "boat",
+          "sandbox.id": sandbox.id,
+          outcome: "not_running",
+          reason: context.forExecution ? "execution" : "status",
+          state: sandbox.state,
+          archiveAfter: sandbox.archiveAfter?.toISOString(),
+          stoppedAt: sandbox.stoppedAt?.toISOString(),
+          snapshotCompletedAt: sandbox.snapshotCompletedAt?.toISOString(),
+        });
+        return false;
+      }
+      // The guest answers commands, but Boat still retries its stop; reuse is uncertain.
+      if (boatStopInProgress(sandbox)) {
+        throw new SandboxUnavailableError({
+          cause: new Error(`Boat ${this.id(computer)} has a stop in progress`),
+        });
+      }
+      if (
+        context.forExecution &&
+        sandbox.archiveAfter &&
+        sandbox.archiveAfter.getTime() - Date.now() <= 30 * 60_000
+      ) {
+        // The idle job that normally sends heartbeats moves back on every short run.
+        // A failed extension is logged and retried on the next use, not a missing VM.
+        await bestEffort(
+          "extend active computer deadline",
+          this.lifecycle.extendDeadline(sandbox.id, "execution", sandbox.archiveAfter),
+        );
+      }
+      return true;
     } catch (error) {
       if (isSandboxGoneError(error)) return false;
       throw error;
@@ -680,12 +708,19 @@ export class BoatSandboxProvider extends LinuxDesktopSandbox implements SandboxP
       const { sandbox } = await this.client.get({ sandboxId: id }, { signal: context.signal });
       // A cancelled sandbox never got a machine, so there is nothing to stop.
       if (sandbox.state === "cancelled") return;
-      if (sandbox.state !== "archived" && sandbox.state !== "archiving") {
-        await this.client.stop({ sandboxId: id }, { signal: context.signal });
+      if (
+        sandbox.state !== "archived" &&
+        sandbox.state !== "archiving" &&
+        !boatStopInProgress(sandbox)
+      ) {
+        await this.client.stop(
+          { sandboxId: id, stopRequest: { exact: true } },
+          { signal: context.signal },
+        );
       }
       let forced = false;
       let archivingSince: number | undefined;
-      await this.lifecycle.waitForState(id, new Set(["archived"]), context, async (current) => {
+      await this.lifecycle.waitForArchive(sandbox, context, async (current) => {
         if (forced || !options?.discardUnsaved) return;
         let reason: string | undefined;
         if (current.stop?.status === "failing") {
@@ -803,11 +838,11 @@ export class BoatSandboxProvider extends LinuxDesktopSandbox implements SandboxP
     const target: BoatTarget = {
       id: sandbox.providerRef,
       devType: boatDevSandboxMachineType(sandbox.size),
-      devTtlSeconds: request.ttlSeconds,
+      devTtlSeconds: request.ttlSeconds ?? DEV_SANDBOX_IDLE_TTL_SECONDS,
     };
     const timeoutMs = boundedSandboxCommandTimeoutMs(request.timeoutMs);
     const argv = ["bash", "-c", request.command].map(shellQuote).join(" ");
-    const result = await this.commands.runCommand(
+    const result = await this.commands.runDevCommand(
       target,
       argv,
       request.cwd,
@@ -822,9 +857,7 @@ export class BoatSandboxProvider extends LinuxDesktopSandbox implements SandboxP
       yield* timedOutCommandEvents(timeoutMs, result);
       return;
     }
-    if (result.stdout) yield { type: "stdout", data: result.stdout };
-    if (result.stderr) yield { type: "stderr", data: result.stderr };
-    yield { type: "exit", code: result.exitCode };
+    yield* commandEvents(result);
   }
 
   async deleteDevSandbox(sandbox: DevSandboxRef, signal: AbortSignal): Promise<void> {
@@ -846,6 +879,7 @@ export class BoatSandboxProvider extends LinuxDesktopSandbox implements SandboxP
       signal,
       undefined,
       boatDevSandboxMachineType(sandbox.size),
+      DEV_SANDBOX_IDLE_TTL_SECONDS,
     );
     await this.client.saveSavedSnapshot(
       { savedSnapshotSaveRequest: { sandboxId: sandbox.providerRef, name: templateRef } },

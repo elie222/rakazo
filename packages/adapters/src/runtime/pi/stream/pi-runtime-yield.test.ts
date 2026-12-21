@@ -121,6 +121,9 @@ describe("a turn whose process starts stopping", () => {
   it("hands back after the step in flight, and resumes with the next model call", async () => {
     const stopping = new AbortController();
     const input = request(stopping, "a");
+    input.model.cacheCapabilities = { scope: "account", retentionMs: 300_000, minimumTokens: 1 };
+    input.sourceMessageId = "ask";
+    input.history = [{ id: "old", role: "user", content: "Earlier request" }];
     script(["a", "b", undefined]);
 
     const events = await run(input);
@@ -131,8 +134,15 @@ describe("a turn whose process starts stopping", () => {
     expect(calledPaths(input)).toEqual(["a"]);
 
     // Another process resumes the run from the turn the first one saved.
+    const transcripts: string[] = [];
     const resumed = {
+      sourceMessageId: input.sourceMessageId,
+      onTranscript: (value: string) => {
+        transcripts.push(value);
+      },
       ...request(new AbortController()),
+      model: input.model,
+      history: input.history,
       runId: input.runId,
       turnCheckpoint: yielded?.type === "yielded" ? yielded.checkpoint : undefined,
     };
@@ -140,6 +150,20 @@ describe("a turn whose process starts stopping", () => {
 
     // The finished step is not repeated: the next model call already has its result.
     expect(calledPaths(resumed)).toEqual(["b"]);
+    expect(transcripts).toHaveLength(1);
+    expect(transcripts[0]).not.toContain("Earlier request");
+    expect(JSON.parse(transcripts[0]!)).toMatchObject({
+      represents: ["ask"],
+      cache: { count: expect.any(Number), digest: expect.any(String) },
+      messages: [
+        { role: "user", content: [{ text: input.prompt }] },
+        { role: "assistant" },
+        { role: "toolResult", toolCallId: "call-a" },
+        { role: "assistant" },
+        { role: "toolResult", toolCallId: "call-b" },
+        { role: "assistant" },
+      ],
+    });
     expect(fake.stream).toHaveBeenCalledTimes(3);
     const nextCall = fake.stream.mock.calls[1]![1] as Context;
     expect(nextCall.messages.at(-1)).toMatchObject({
@@ -147,6 +171,48 @@ describe("a turn whose process starts stopping", () => {
       toolCallId: "call-a",
     });
     expect(resumedEvents.at(-1)).toEqual({ type: "done", text: "Done." });
+  });
+
+  it("keeps the original request and tool result when new steering follows an approval", async () => {
+    const input = request(new AbortController(), "a");
+    input.sourceMessageId = "ask";
+    input.history = [{ id: "old", role: "user", content: "Earlier request" }];
+    script(["a", undefined]);
+    const yielded = (await run(input)).find((event) => event.type === "yielded");
+    const transcripts: string[] = [];
+    await run({
+      ...request(new AbortController()),
+      runId: input.runId,
+      sourceMessageId: input.sourceMessageId,
+      turnCheckpoint: yielded?.checkpoint,
+      history: [
+        ...input.history,
+        {
+          id: "card",
+          role: "assistant",
+          content: "Approved",
+          turn: { runId: input.runId, kind: "approval" },
+        },
+        { id: "routine-notice", role: "system", content: "" },
+      ],
+      claimSteering: async (seen) =>
+        seen.length
+          ? []
+          : [{ id: "steer", messageId: "new", text: "Also check c", origin: "user" }],
+      onTranscript: (value) => {
+        transcripts.push(value);
+      },
+    });
+    expect(JSON.parse(transcripts[0]!)).toMatchObject({
+      represents: ["ask", "new"],
+      messages: [
+        { role: "user", content: [{ text: input.prompt }] },
+        { role: "assistant" },
+        { role: "toolResult", toolCallId: "call-a" },
+        { role: "user", content: expect.stringContaining("Also check c") },
+        { role: "assistant" },
+      ],
+    });
   });
 
   it("hands back after a step during which an earlier shell command finished", async () => {
@@ -303,6 +369,7 @@ it.each(["user", "routine", "follow_up", "helper"])(
   "deduplicates answer history across successive questions in a %s run",
   async (trigger) => {
     const input = request(new AbortController());
+    if (trigger === "user") input.sourceMessageId = "source";
     let checkpoint = "";
     input.onCheckpoint = async (capture) => {
       checkpoint = capture();
@@ -384,6 +451,7 @@ it.each(["user", "routine", "follow_up", "helper"])(
     await run({
       ...request(new AbortController()),
       runId: input.runId,
+      sourceMessageId: input.sourceMessageId,
       turnCheckpoint: checkpoint,
       onCheckpoint: async (capture) => {
         checkpoint = capture();
@@ -438,9 +506,14 @@ it.each(["user", "routine", "follow_up", "helper"])(
       [reply, card, secondReply, secondCard],
       false,
     );
+    const transcripts: string[] = [];
     await run({
       ...request(new AbortController()),
       runId: input.runId,
+      sourceMessageId: input.sourceMessageId,
+      onTranscript: (value) => {
+        transcripts.push(value);
+      },
       turnCheckpoint: checkpoint,
       resumeToolResult: {
         content: [{ type: "text", text: secondResult }],
@@ -448,6 +521,15 @@ it.each(["user", "routine", "follow_up", "helper"])(
       },
       history: secondProjection.history,
     });
+    if (trigger === "user") {
+      expect(JSON.parse(transcripts[0]!).represents).toEqual([
+        "source",
+        "ask-card",
+        "typed-answer",
+        "second-card",
+        "second-answer",
+      ]);
+    } else expect(transcripts).toHaveLength(0);
     const lastCall = fake.stream.mock.calls[2]![1] as Context;
     const results = [firstResult, secondResult];
     for (const text of [answer, secondAnswer]) {
@@ -652,6 +734,7 @@ it("keeps the resumed ask_user choice when newer turns arrived while the card wa
   // history (non-empty checkpoint historyMessageIds); while the card waited,
   // an intervening user/bot exchange completed in the thread.
   const first = request(new AbortController());
+  first.sourceMessageId = "source";
   first.history = [
     { id: "old-user-a", role: "user", content: "Question A: what is the quarterly target?" },
     { id: "old-bot-a", role: "assistant", content: "Answer A: the quarterly target is 100." },
@@ -677,8 +760,11 @@ it("keeps the resumed ask_user choice when newer turns arrived while the card wa
     },
     { id: "intervening-bot", role: "assistant", content: "The bot replied to the new message." },
   ];
+  const onTranscript = vi.fn();
   await run({
     ...request(new AbortController()),
+    sourceMessageId: first.sourceMessageId,
+    onTranscript,
     runId: first.runId,
     history: interveningHistory,
     turnCheckpoint: checkpoint,
@@ -688,6 +774,7 @@ it("keeps the resumed ask_user choice when newer turns arrived while the card wa
     },
   });
 
+  expect(onTranscript).not.toHaveBeenCalled();
   expect(fake.stream).toHaveBeenCalledTimes(2);
   const resumedContext = fake.stream.mock.calls.at(-1)![1] as Context;
   const lastMessage = resumedContext.messages.at(-1)!;
@@ -859,3 +946,109 @@ function storeWrappedArguments(
   }
   return JSON.stringify(saved);
 }
+
+describe("quota handback", () => {
+  function quotaFailure(text = "") {
+    fake.stream.mockImplementationOnce((target: Model<"openai-completions">) => {
+      const error: AssistantMessage = {
+        role: "assistant",
+        api: target.api,
+        provider: target.provider,
+        model: target.id,
+        content: [],
+        stopReason: "error",
+        errorMessage: "429: You have reached your ChatGPT usage limit. Retry-After: 7200",
+        timestamp: Date.now(),
+        usage: {
+          input: 0,
+          output: 0,
+          cacheRead: 0,
+          cacheWrite: 0,
+          totalTokens: 0,
+          cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0 },
+        },
+      };
+      const stream = new AssistantMessageEventStream();
+      if (text) {
+        const partial: AssistantMessage = {
+          ...error,
+          content: [{ type: "text", text }],
+          stopReason: "stop",
+          errorMessage: undefined,
+        };
+        stream.push({ type: "start", partial: { ...partial, content: [] } });
+        stream.push({
+          type: "text_delta",
+          contentIndex: 0,
+          delta: text,
+          partial,
+        });
+        error.content = partial.content;
+      }
+      stream.push({ type: "error", reason: "error", error });
+      stream.end(error);
+      return stream;
+    });
+  }
+
+  it("resumes a quota-exhausted run without replaying completed tools", async () => {
+    const input = { ...request(new AbortController()), allowQuotaWait: true };
+
+    script(["a"]);
+    const toolResponse = fake.stream.getMockImplementation()!;
+
+    // Capture the first successful tool response, then reject the next call.
+    const firstStream = toolResponse({
+      api: "openai-completions",
+      provider: "test",
+      id: "main",
+    } as Model<"openai-completions">);
+
+    fake.stream.mockImplementationOnce(() => firstStream);
+    quotaFailure();
+
+    const events = await run(input);
+    const yielded = events.find((event) => event.type === "yielded");
+
+    expect(yielded?.retryAt).toBeGreaterThan(Date.now() + 3600000);
+    if (yielded?.type !== "yielded") throw new Error("Expected handback");
+    expect(calledPaths(input)).toEqual(["a"]);
+
+    fake.stream.mockReset();
+    script(["b", undefined]);
+
+    const resumed = {
+      ...request(new AbortController()),
+      model: { ...input.model, id: "replacement" },
+      runId: input.runId,
+      turnCheckpoint: yielded.checkpoint,
+    };
+
+    const resumedEvents = await run(resumed);
+    expect(fake.stream.mock.calls[0]?.[0].id).toBe("replacement");
+    expect(calledPaths(resumed)).toEqual(["b"]);
+    expect(resumedEvents.at(-1)).toEqual({ type: "done", text: "Done." });
+  });
+
+  it("joins a partial answer after a switch", async () => {
+    const input = { ...request(new AbortController()), allowQuotaWait: true };
+    quotaFailure("First. ");
+    const pause = (await run(input)).find((event) => event.type === "yielded");
+    if (!pause) throw new Error("Expected handback");
+    quotaFailure("Second. ");
+    const again = (await run({ ...input, turnCheckpoint: pause.checkpoint })).find(
+      (event) => event.type === "yielded",
+    );
+    if (!again) throw new Error("Expected another handback");
+    expect(JSON.parse(again.checkpoint).messages).toHaveLength(
+      JSON.parse(pause.checkpoint).messages.length,
+    );
+    script([undefined]);
+    const events = await run({
+      ...input,
+      model: { ...input.model, id: "replacement" },
+      turnCheckpoint: again.checkpoint,
+    });
+    expect(events.at(-1)).toEqual({ type: "done", text: "First. Second. Done." });
+  });
+});

@@ -20,7 +20,20 @@ export interface VoiceModelInfo {
 }
 
 /** Provider evidence only; no transcript, audio or credentials. */
+export interface LiveVoiceUsage {
+  model: string;
+  estimatedMicros: number;
+  inputAudioTokens: number;
+  inputTextTokens: number;
+  inputImageTokens: number;
+  cachedTokens: number;
+  outputAudioTokens: number;
+  outputTextTokens: number;
+  transcriptionMicros: number;
+}
+
 export interface VoiceUsage {
+  live?: LiveVoiceUsage;
   model: string;
   unit: "characters" | "seconds" | "tokens";
   units: number;
@@ -110,6 +123,8 @@ export interface RealtimeVoiceSessionRequest {
   voiceId?: string;
   instructions: string;
   tools: RealtimeVoiceTool[];
+  /** Prior conversation for adapters that need history during setup. Never prompts a reply. */
+  initialHistory?: string;
   /** BCP-47 language the call is expected in, as a transcription hint. */
   language?: string;
   /** Audio format both ways; defaults to `pcmu_8k` for phone lines. */
@@ -120,6 +135,8 @@ export interface RealtimeVoiceSessionRequest {
    * per-call facts, such as the current time, outside that stable text.
    */
   delegation?: { instructions: string; context?: string };
+  /** Replace the current display line. Previews never represent a completed utterance. */
+  onCaption?: (speaker: "party" | "agent", text: string) => void;
   /** Called for each event, in order. */
   onEvent: (event: RealtimeVoiceEvent) => void;
   signal?: AbortSignal;
@@ -127,8 +144,12 @@ export interface RealtimeVoiceSessionRequest {
 
 /** A live speech-to-speech session with a realtime model. */
 export interface RealtimeVoiceSession {
+  /** Available after close when the provider reported priced turns. */
+  liveUsage?(): LiveVoiceUsage | undefined;
   /** The model sends `delegation` events, and takes any number of results for each. */
   readonly delegates?: boolean;
+  /** The adapter already loaded initialHistory. Do not append it again. */
+  readonly historySeeded?: boolean;
   /** Base64 audio in the session's `audioFormat` from the caller. Returns false if dropped. */
   appendAudio(payload: string, boundedReplay?: boolean): boolean;
   /** Signal the end of caller audio and allow final transcription events before closing. */

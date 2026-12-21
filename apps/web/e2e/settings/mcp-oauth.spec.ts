@@ -218,8 +218,9 @@ test("adds an MCP server with a pre-registered OAuth client", async ({ page }, t
       body: JSON.stringify({ json: servers }),
     });
   });
-  await page.context().route("**/rpc/mcp/servers/create", async (route) => {
-    const { json } = route.request().postDataJSON() as { json: Record<string, unknown> };
+  await page.context().route("**/rpc/mcp/servers/create*", async (route) => {
+    const body = route.request().postDataJSON().json;
+    const json = body.config ?? body;
     expect(json).toMatchObject({
       transport: "streamable_http",
       endpoint: "https://gmailmcp.example.test/mcp/v1",
@@ -262,7 +263,7 @@ test("adds an MCP server with a pre-registered OAuth client", async ({ page }, t
   });
 
   await page.getByRole("button", { name: "Connect apps", exact: true }).click();
-  await openIntegrationsAdd(page, "Manage MCP servers");
+  await openIntegrationsAdd(page, "MCP server");
 
   await page.getByLabel("Server name").fill("Gmail");
   await page.getByLabel("Server URL").fill("https://gmailmcp.example.test/mcp/v1");
@@ -349,13 +350,14 @@ test("adds a custom MCP server and signs it in with OAuth", async ({ page }, tes
   await page.context().route("**/rpc/mcp/assignments/all", async (route) => {
     await route.fulfill({ contentType: "application/json", body: JSON.stringify({ json: [] }) });
   });
-  await page.context().route("**/rpc/mcp/servers/create", async (route) => {
-    const { json } = route.request().postDataJSON() as { json: Record<string, unknown> };
+  await page.context().route("**/rpc/mcp/servers/create*", async (route) => {
+    const body = route.request().postDataJSON().json;
+    const json = body.config ?? body;
     expect(json).toMatchObject({
       name: "Custom MCP",
       transport: "streamable_http",
       endpoint: "https://mcp.custom.test/mcp",
-      slug: expect.stringMatching(/^integration-/),
+      slug: "custom-mcp",
     });
     const created: McpServer = {
       id: "mcp-custom-oauth-server",
@@ -414,9 +416,9 @@ test("adds a custom MCP server and signs it in with OAuth", async ({ page }, tes
 
   await page.getByRole("button", { name: "Connect apps", exact: true }).click();
   await openIntegrationsAdd(page, "MCP server");
-  const form = page.getByTestId("integrations-source-form");
-  await form.getByLabel("Name", { exact: true }).fill("Custom MCP");
-  await form.getByLabel("URL", { exact: true }).fill("https://mcp.custom.test/mcp");
+  const form = page.getByRole("dialog", { name: "MCP servers" });
+  await form.getByLabel("Server name", { exact: true }).fill("Custom MCP");
+  await form.getByLabel("Server URL", { exact: true }).fill("https://mcp.custom.test/mcp");
   await chooseOption(form.getByLabel("Authentication", { exact: true }), "OAuth");
   // The browser sign-in replaces a typed credential.
   await expect(form.getByLabel("Credential", { exact: true })).toHaveCount(0);
@@ -427,9 +429,10 @@ test("adds a custom MCP server and signs it in with OAuth", async ({ page }, tes
   const popup = await popupPromise;
   await expect.poll(() => popup.isClosed()).toBe(true);
 
-  const server = page.getByTestId("registered-mcp-server");
+  const server = page.getByTestId("mcp-server");
   await expect(server.getByText("Custom MCP", { exact: true })).toBeVisible();
-  await expect(server.getByText("Connected", { exact: true })).toBeVisible();
+  await server.getByRole("button", { name: "Actions for Custom MCP" }).click();
+  await expect(page.getByRole("menuitem", { name: "Reconnect OAuth" })).toBeVisible();
   await captureScreenshot(page, testInfo, "mcp-custom-oauth-connected");
 });
 
@@ -451,8 +454,9 @@ test("sends a custom MCP server without client registration to its settings", as
   await page.context().route("**/rpc/mcp/assignments/all", async (route) => {
     await route.fulfill({ contentType: "application/json", body: JSON.stringify({ json: [] }) });
   });
-  await page.context().route("**/rpc/mcp/servers/create", async (route) => {
-    const { json } = route.request().postDataJSON() as { json: Record<string, unknown> };
+  await page.context().route("**/rpc/mcp/servers/create*", async (route) => {
+    const body = route.request().postDataJSON().json;
+    const json = body.config ?? body;
     const created: McpServer = {
       id: "mcp-custom-oauth-dcr-server",
       spaceId: "mcp-oauth-workspace",
@@ -504,17 +508,14 @@ test("sends a custom MCP server without client registration to its settings", as
 
   await page.getByRole("button", { name: "Connect apps", exact: true }).click();
   await openIntegrationsAdd(page, "MCP server");
-  const form = page.getByTestId("integrations-source-form");
-  await form.getByLabel("Name", { exact: true }).fill("Custom MCP");
-  await form.getByLabel("URL", { exact: true }).fill("https://mcp.custom.test/mcp");
+  const form = page.getByRole("dialog", { name: "MCP servers" });
+  await form.getByLabel("Server name", { exact: true }).fill("Custom MCP");
+  await form.getByLabel("Server URL", { exact: true }).fill("https://mcp.custom.test/mcp");
   await chooseOption(form.getByLabel("Authentication", { exact: true }), "OAuth");
   await form.getByRole("button", { name: "Save and sign in", exact: true }).click();
 
-  const server = page.getByTestId("registered-mcp-server");
-  await expect(server).toContainText("Needs an OAuth client ID");
-  await expect(
-    page.getByRole("alert").filter({ hasText: "Add one in Manage MCP servers" }),
-  ).toBeVisible();
+  await expect(form.getByLabel("OAuth client ID (optional)")).toBeFocused();
+  await expect(form.getByRole("alert")).toContainText("Needs an OAuth client ID");
   await captureScreenshot(page, testInfo, "mcp-custom-oauth-client-required");
 });
 

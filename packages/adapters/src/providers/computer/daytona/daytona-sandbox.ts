@@ -15,7 +15,7 @@ import type {
   UnreferencedMachineRecords,
   WorkspaceExportLimits,
 } from "@rakazo/adapter-kit";
-import { SandboxFileTooLargeError } from "@rakazo/adapter-kit";
+import { SandboxFileTooLargeError, SandboxUnavailableError } from "@rakazo/adapter-kit";
 import { abortableDelay, withAbort } from "@rakazo/core";
 import { boundedSandboxCommandTimeoutMs } from "@rakazo/core/node/sandbox-command";
 import { getLogger } from "@rakazo/logging";
@@ -309,7 +309,14 @@ export class DaytonaSandboxProvider extends LinuxDesktopSandbox implements Sandb
         this.client.get(computer.providerRef || computer.id),
         context.signal,
       );
-      return sandbox.state === (await daytonaSdk()).SandboxState.STARTED;
+      const { SandboxState } = await daytonaSdk();
+      if (sandbox.state !== SandboxState.STARTED) return false;
+      if (sandbox.desiredState === SandboxState.STOPPED) {
+        throw new SandboxUnavailableError({
+          cause: new Error(`Daytona sandbox ${sandbox.id} has a stop in progress`),
+        });
+      }
+      return true;
     } catch (error) {
       if (await isDaytonaSandboxMissing(error)) return false;
       throw (await daytonaRateLimitError(error)) ?? error;
@@ -447,22 +454,31 @@ export class DaytonaSandboxProvider extends LinuxDesktopSandbox implements Sandb
     await (await this.box(computer)).refreshActivity();
   }
 
-  async stop(computer: ComputerRef, _context: AdapterContext): Promise<void> {
+  async stop(
+    computer: ComputerRef,
+    context: AdapterContext,
+    options?: { discardUnsaved?: boolean },
+  ): Promise<void> {
+    context.signal.throwIfAborted();
     const id = computer.providerRef || computer.id;
-    const sandbox = await this.findForTeardown(id);
+    const sandbox = await withAbort(this.findForTeardown(id), context.signal);
     if (!sandbox) {
       this.forget(id);
       return;
     }
     const previewKeys = [...this.screenPreviews.keys()].filter((key) => key.startsWith(`${id}:`));
-    await Promise.all(
+    const revocations = Promise.all(
       previewKeys.map((previewKey) =>
         this.revokeScreenPreview(sandbox, this.screenPreviews.get(previewKey)),
       ),
     );
-    this.forget(id);
-    await sandbox.computerUse.stop().catch(() => undefined);
-    await stopDaytonaSandbox(sandbox);
+    await withAbort(revocations, context.signal).finally(() => this.forget(id));
+    context.signal.throwIfAborted();
+    if (!options?.discardUnsaved) {
+      await withAbort(sandbox.computerUse.stop(), context.signal).catch(() => undefined);
+      context.signal.throwIfAborted();
+    }
+    await stopDaytonaSandbox(sandbox, context.signal, options?.discardUnsaved === true);
   }
 
   async destroy(computer: ComputerRef, _context: AdapterContext): Promise<void> {
@@ -767,7 +783,10 @@ async function startDaytonaSandbox(sandbox: DaytonaSandbox): Promise<boolean> {
     DaytonaTimeoutError,
     SandboxState,
   } = await daytonaSdk();
-  const wasRunning = sandbox.state === SandboxState.STARTED;
+  // Daytona can still report STARTED after it accepts a stop.
+  const ready = () =>
+    sandbox.state === SandboxState.STARTED && sandbox.desiredState !== SandboxState.STOPPED;
+  const wasRunning = ready();
   const begun = Date.now();
   let deadline = begun + DAYTONA_START_TIMEOUT_MS;
   let recovered = false;
@@ -781,7 +800,8 @@ async function startDaytonaSandbox(sandbox: DaytonaSandbox): Promise<boolean> {
     try {
       switch (state) {
         case SandboxState.STARTED:
-          return !wasRunning;
+          if (ready()) return !wasRunning;
+          break;
         case SandboxState.STOPPED:
         case SandboxState.PAUSED:
         case SandboxState.ARCHIVED:
@@ -837,7 +857,7 @@ async function startDaytonaSandbox(sandbox: DaytonaSandbox): Promise<boolean> {
         throw error;
       }
     }
-    if (sandbox.state === SandboxState.STARTED) return !wasRunning;
+    if (ready()) return !wasRunning;
     if (Date.now() >= deadline) {
       throw new DaytonaTimeoutError(`Daytona sandbox ${sandbox.id} is still ${sandbox.state}`);
     }
@@ -850,7 +870,11 @@ async function startDaytonaSandbox(sandbox: DaytonaSandbox): Promise<boolean> {
  * Drives a sandbox to a state that no longer runs it. Already stopped, archived, errored and
  * deleted sandboxes have nothing to stop, so teardown succeeds instead of failing every retry.
  */
-async function stopDaytonaSandbox(sandbox: DaytonaSandbox): Promise<void> {
+async function stopDaytonaSandbox(
+  sandbox: DaytonaSandbox,
+  signal: AbortSignal,
+  force: boolean,
+): Promise<void> {
   const {
     DaytonaBadRequestError,
     DaytonaConflictError,
@@ -863,6 +887,7 @@ async function stopDaytonaSandbox(sandbox: DaytonaSandbox): Promise<void> {
   const seconds = () => Math.max(1, Math.ceil((deadline - Date.now()) / 1_000));
   try {
     for (;;) {
+      signal.throwIfAborted();
       const state = sandbox.state ?? SandboxState.UNKNOWN;
       try {
         switch (state) {
@@ -876,7 +901,7 @@ async function stopDaytonaSandbox(sandbox: DaytonaSandbox): Promise<void> {
             return;
           case SandboxState.STARTED:
           case SandboxState.PAUSED:
-            await sandbox.stop(seconds());
+            await (force ? sandbox.stop(seconds(), true) : sandbox.stop(seconds()));
             continue;
           case SandboxState.STOPPING:
           case SandboxState.CREATING:
@@ -902,7 +927,7 @@ async function stopDaytonaSandbox(sandbox: DaytonaSandbox): Promise<void> {
         if (error instanceof DaytonaGoneError) return;
         // Stale cached state, or a 404 that may name something other than the sandbox.
         if (error instanceof DaytonaBadRequestError || error instanceof DaytonaNotFoundError) {
-          await refreshDaytonaSandbox(sandbox);
+          await withAbort(refreshDaytonaSandbox(sandbox), signal);
           if (sandbox.state === state) throw error;
           continue;
         }
@@ -914,10 +939,12 @@ async function stopDaytonaSandbox(sandbox: DaytonaSandbox): Promise<void> {
       if (Date.now() >= deadline) {
         throw new DaytonaTimeoutError(`Daytona sandbox ${sandbox.id} is still ${sandbox.state}`);
       }
-      await abortableDelay(DAYTONA_POLL_MS);
-      await refreshDaytonaSandbox(sandbox);
+      await abortableDelay(DAYTONA_POLL_MS, signal);
+      signal.throwIfAborted();
+      await withAbort(refreshDaytonaSandbox(sandbox), signal);
     }
   } catch (error) {
+    signal.throwIfAborted();
     if (isSandboxGoneError(error)) return;
     throw (await daytonaRateLimitError(error)) ?? error;
   }
