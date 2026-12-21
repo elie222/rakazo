@@ -120,6 +120,7 @@ export function loadComputer(prisma: PrismaClient, computerId: string) {
       awakeUntil: true,
       lastForegroundAt: true,
       homeRevisionAt: true,
+      homeBackupPendingAt: true,
       homeRevision: true,
       homeStorageRevision: true,
       homeDiskId: true,
