@@ -11,7 +11,7 @@ class CallDetector {
   private fence = "";
 
   private endLine() {
-    const marker = /^ {0,3}(`{3,}|~{3,})(.*)$/u.exec(this.line.trimEnd());
+    const marker = /^(`{3,}|~{3,})(.*)$/u.exec(this.line.trim());
     if (marker) {
       const [, run = "", rest] = marker;
       if (!this.fence) this.fence = run;

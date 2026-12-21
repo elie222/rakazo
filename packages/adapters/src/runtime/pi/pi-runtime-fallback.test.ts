@@ -4231,6 +4231,16 @@ describe("Pi runtime empty replies", () => {
     expect((await run(request())).at(-1)).toEqual({ type: "done", text: example });
   });
 
+  it("preserves an indented list example and recovers a call after its closing fence", async () => {
+    const example = "1. Example\n\n    ~~~xml\n    <|DSML|calls>\n    ~~~\n";
+    providerState.stream
+      .mockImplementationOnce(() => streamedText(primary, [...example, "<|DSML|calls>hidden"]))
+      .mockImplementation(() => streamedText(primary, ["Done."]));
+    const events = await run(request());
+    expect(events.at(-1)).toEqual({ type: "done", text: `${example}Done.` });
+    expect(providerState.stream).toHaveBeenCalledTimes(2);
+  });
+
   it("releases a split tag that turns out to be ordinary text", async () => {
     providerState.stream.mockImplementation(() => streamedText(primary, ["<", "div>ok</div>"]));
     expect((await run(request())).at(-1)).toEqual({ type: "done", text: "<div>ok</div>" });
