@@ -5,6 +5,7 @@
   "type": "module",
   "exports": {
     "./scoped-save": "./src/use-scoped-save.ts",
+    "./model-sign-in": "./src/use-model-sign-in.ts",
     "./hooks": "./src/hooks.ts",
     "./image-markup": "./src/use-image-markup.ts",
     "./in-person-meeting": "./src/in-person-meeting.ts",

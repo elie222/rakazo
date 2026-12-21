@@ -18,7 +18,6 @@
   "apps/mobile/components/thread/message-row.tsx ↔ apps/web/src/pages/shell/chat/transcript.tsx 25964d6c2d12e60a",
   "apps/mobile/components/thread/message-row.tsx ↔ apps/web/src/pages/shell/composer/composer.tsx 5b0f14299049cecb",
   "apps/mobile/components/vault/credential-provider-sheets.tsx ↔ apps/web/src/components/credential-providers/ProviderLogins.tsx 57e91559e1dd5076",
-  "apps/mobile/lib/auth/use-subscription-sign-in.ts ↔ apps/web/src/lib/models/use-model-oauth-signin.ts d0eec7dd966e9fe1",
   "apps/mobile/lib/calls/call-session.ts ↔ apps/web/src/lib/calls/call-session.ts 6b8d778fb9097a81",
   "apps/mobile/lib/pages/page-review-comments.tsx ↔ apps/web/src/components/pages/PageReviewComments.tsx e83ea1381f6caea9",
   "apps/mobile/lib/voice/VoiceIdLookupSection.tsx ↔ apps/web/src/pages/settings/VoiceIdLookupRow.tsx e42bb41b68af362b"
