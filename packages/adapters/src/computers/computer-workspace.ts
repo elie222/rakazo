@@ -55,11 +55,7 @@ export {
 
 export const PORTABLE_TRANSFER_BATCH_BYTES = 8 * 1024 * 1024;
 
-/**
- * Groups workspace files into transfer batches of at most `maxFiles` files and
- * PORTABLE_TRANSFER_BATCH_BYTES, or one file when it alone is larger. The caller sends
- * each batch `add` hands back, which may be empty, and finally what `take` returns.
- */
+/** Bounds batches by count and bytes. A single larger file travels alone. */
 export class PortableFileBatcher<T> {
   private files: T[] = [];
   private bytes = 0;
@@ -439,10 +435,7 @@ async function listTeamBotEntries(
   return stdout.split("\n").filter(Boolean);
 }
 
-/**
- * Folders of the space's deleted bots, as `bots/<id>` and `.browser-profiles/<name>`. A Team
- * Computer that has not removed them yet must not save them back into its stored home.
- */
+/** Exclude deleted bots' workspaces and browser profiles even before guest cleanup. */
 export async function deletedTeamBotFolders(
   prisma: Pick<PrismaClient, "botDeletion">,
   computer: { scope: string; spaceId: string },
@@ -627,12 +620,19 @@ export async function checkpointComputerWorkspace(
       return undefined;
     }
     const excluded = record && (await deletedTeamBotFolders(record.prisma, record.computer));
+    // Historical deletions only invalidate the export counts and hints if they changed staging.
+    let filtered = false;
     for (const folder of excluded ?? []) {
-      await rm(path.join(staging.path, folder), { recursive: true, force: true });
+      try {
+        await rm(path.join(staging.path, folder), { recursive: true });
+        filtered = true;
+      } catch (error) {
+        if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error;
+      }
     }
     stage = "commit";
     commitStarted = performance.now();
-    const counts = excluded?.size ? undefined : copied;
+    const counts = filtered ? undefined : copied;
     const revision =
       home instanceof ObjectAgentHomeStore
         ? await home.commit(homeKey, staging.path, context, counts, record?.claim)
@@ -643,7 +643,7 @@ export async function checkpointComputerWorkspace(
     ) {
       await home.markHostCacheRevision(homeKey, revision);
     }
-    if (!excluded?.size) WorkspaceExport.plans.get(limits)?.remember();
+    if (counts) WorkspaceExport.plans.get(limits)?.remember();
     outcome = "committed";
     return revision;
   } catch (error) {
