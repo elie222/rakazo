@@ -63,13 +63,19 @@ const SSH_SETTINGS = new Set([
   "userknownhostsfile",
 ]);
 const SEPARATOR = " \t\n;&|()<>";
-// A plainly remote host: a name with a letter, or a plain dotted IPv4 address outside 0.x and
-// 127.x. Other numeric spellings (0177.0.0.1, 0x7f000001) can mean this machine.
 const OCTET = "(?:0|[1-9]\\d{0,2})";
-const REMOTE_HOST = new RegExp(
-  `^(?:[\\w.-]+@)?(?!localhost|ip6-)(?:(?!0x)(?=[^@]*[a-z])[a-z\\d-]+(?:\\.[a-z\\d-]+)*|(?!0\\.|127\\.)${OCTET}(?:\\.${OCTET}){3})$`,
-  "i",
-);
+const PLAIN_IPV4 = new RegExp(`^(?!0\\.|127\\.)${OCTET}(?:\\.${OCTET}){3}$`);
+
+/**
+ * A plainly remote host: a name, or a plain dotted IPv4 address outside 0.x and 127.x. A host made
+ * only of numeric parts (127.1, 0177.0.0.1, 127.0.0x1) can be another spelling of this machine.
+ */
+function isRemoteHost(value: string): boolean {
+  const host = value.slice(value.lastIndexOf("@") + 1).toLowerCase();
+  if (/^(?:localhost|ip6-)/.test(host) || !/^[a-z\d-]+(?:\.[a-z\d-]+)*$/.test(host)) return false;
+  const numeric = host.split(".").every((part) => /^(?:0x[\da-f]*|\d+)$/.test(part));
+  return numeric ? PLAIN_IPV4.test(host) : true;
+}
 
 /**
  * The command with the remote command of each plain `ssh [options] host ...` blanked out. Only
@@ -88,7 +94,7 @@ function withoutSshRemoteCommands(command: string): string {
     if (!ssh?.commandStart || !ssh.literal || ssh.value.split("/").at(-1) !== "ssh") continue;
     const next = sshHostIndex(words, index + 1);
     const host = next === undefined ? undefined : words[next];
-    if (!host?.literal || host.commandStart || !REMOTE_HOST.test(host.value)) continue;
+    if (!host?.literal || host.commandStart || !isRemoteHost(host.value)) continue;
     const remote: ShellWord[] = [];
     for (const word of words.slice(next! + 1)) {
       if (word.commandStart || !word.literal) break;
