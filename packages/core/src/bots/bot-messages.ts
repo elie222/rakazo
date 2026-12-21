@@ -1,6 +1,8 @@
 import type { BotMessageIntent, MessageBlock } from "@rakazo/contracts";
+import { mentionSpans } from "../composer/group-mentions.js";
 import { noteLastToolStep } from "../messages/events.js";
 import { truncatePlainText } from "../messages/markdown-plain.js";
+import { withoutMarkdownCode } from "../messages/page-links.js";
 import { isToolActivityBlock } from "../runs/tool-activity.js";
 
 export const BOT_MESSAGE_MAX_LENGTH = 8_000;
@@ -119,6 +121,65 @@ export function foldedPeerUpdateBlocks(
   const stepBlock = folded[index];
   if (stepBlock?.kind === "steps") folded[index] = { ...stepBlock, peerReply: text };
   return folded;
+}
+
+/**
+ * The members a reply hands the next step to: every member it @mentions anywhere in its prose, as
+ * a person's @mentions wake each bot they name, in the order of their last mention. Each comes
+ * with the paragraph that last names them. Code, hidden comments and link targets show nothing
+ * to act on. A name two members share addresses neither.
+ */
+export function addressedBots<T extends BotAddress>(
+  bubbles: readonly string[],
+  bots: readonly T[],
+): { bot: T; text: string }[] {
+  const names = bots.map((bot) => bot.name);
+  const found = new Map<T, { lines: string[]; index: number }>();
+  const blank = (hidden: string) => hidden.replace(/[^\n]/g, "#");
+  // Each bubble renders on its own, so an open code block in one cannot hide the next.
+  for (const bubble of bubbles) {
+    const original = bubble.replace(/\r\n?/g, "\n");
+    // Code first, so comment syntax shown as code is not read as a comment. Comments and link
+    // targets are not shown, so a name in them addresses nobody.
+    const shown = withoutMarkdownCode(original)
+      .replace(/<!--[\s\S]*?(?:-->|$)/g, blank)
+      .replace(
+        /\]\([^()\n]*\)|<[a-z][a-z0-9+.-]{0,31}:[^>\s]*>|\b[a-z][a-z0-9+.-]{0,31}:\/\/\S+/gi,
+        blank,
+      )
+      .split("\n");
+    const lines = original.split("\n");
+    // Indented code starts only after a blank line; an indented line within a paragraph is prose.
+    let afterBreak = true;
+    for (const [index, raw] of shown.entries()) {
+      const indentedCode: boolean = afterBreak && /^( {4}|\t)/.test(raw);
+      afterBreak = !raw.trim() || indentedCode;
+      if (indentedCode) continue;
+      for (const span of mentionSpans(raw, names)) {
+        const mention = raw.slice(span.start, span.end);
+        // Resolved with the same matcher, so every case variant it accepts names its member.
+        const named = bots.filter((bot) =>
+          mentionSpans(mention, [bot.name]).some((match) => match.end === mention.length),
+        );
+        if (named.length !== 1) continue;
+        found.delete(named[0]!);
+        found.set(named[0]!, { lines, index });
+      }
+    }
+  }
+  return [...found].map(([bot, at]) => ({ bot, text: paragraph(at.lines, at.index) }));
+}
+
+/** The lines around `index` up to the nearest blank line on each side. */
+function paragraph(lines: readonly string[], index: number): string {
+  let first = index;
+  let last = index;
+  while (first > 0 && lines[first - 1]!.trim()) first--;
+  while (last < lines.length - 1 && lines[last + 1]!.trim()) last++;
+  return lines
+    .slice(first, last + 1)
+    .join("\n")
+    .trim();
 }
 
 /** Resolve by id first, then an unambiguous exact name, then case-insensitively. */

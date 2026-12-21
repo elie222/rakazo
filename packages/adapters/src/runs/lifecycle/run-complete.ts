@@ -13,9 +13,12 @@ import {
   isQuietPeerUpdate,
   quietDelegatedReplyBlocks,
   redactSecrets,
+  resolveActionApprovalForTools,
+  toolRequiresApproval,
   withoutLastToolStepNotes,
 } from "@rakazo/core";
 import { getLogger } from "@rakazo/logging";
+import { handoffToAddressedMembers } from "../../bots/group-handoff.js";
 import { resolveBotWorkspacePath } from "../../computers/screens/computer-support.js";
 import {
   answeredSteeringMessageIds,
@@ -220,6 +223,15 @@ export async function completeRun(ctx: RunContext) {
   }
   const { screenRelease } = ctx.state.computerUse;
   if (screenRelease) screenRelease.keepWarm = true;
+  // The handoff belongs to this reply, so it lands before the next turn reads the chat.
+  if (thread.groupId && (ctx.state.handedOff || text)) {
+    await handoffAddressedMembers(ctx, thread.groupId, {
+      messageId: completed.messageId ?? undefined,
+      bubbles: ctx.state.handedOff
+        ? []
+        : replyBlocks.flatMap((block) => (block.kind === "text" ? [block.text] : [])),
+    }).catch((error) => getLogger().error("group reply handoff", error));
+  }
   await enqueueSteeringContinuation(deps, completed.continuationRunId);
   if (botMessageOutcome) {
     // Prefer the final reply. If the turn only posted mid-turn progress, return that
@@ -515,4 +527,23 @@ async function broadcastSentEarlier(ctx: RunContext): Promise<boolean> {
     },
   });
   return sent > 0;
+}
+
+/** An addressed reply acts as handoff_to_bot, so only where the run could call it unasked. */
+async function handoffAddressedMembers(
+  ctx: RunContext,
+  groupId: string,
+  reply: { messageId?: string; bubbles: string[] },
+) {
+  if (!ctx.tools.offered.some((tool) => tool.name === "handoff_to_bot")) return;
+  if (toolRequiresApproval("handoff_to_bot", false)) return;
+  const rules = resolveActionApprovalForTools({
+    tools: [{ name: "handoff_to_bot" }],
+    rules: await ctx.trust.loadApprovalRules(),
+  });
+  if (rules.decision !== "allow") return;
+  for (const result of await handoffToAddressedMembers(ctx.deps, ctx.run, groupId, reply)) {
+    if ("error" in result)
+      getLogger().info("group reply handoff refused", { reason: result.error });
+  }
 }

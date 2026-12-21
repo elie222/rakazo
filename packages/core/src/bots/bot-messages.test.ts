@@ -2,6 +2,7 @@ import type { MessageBlock } from "@rakazo/contracts";
 import { BOT_DESCRIPTION_MAX_LENGTH } from "@rakazo/contracts";
 import { describe, expect, it } from "vitest";
 import {
+  addressedBots,
   BOT_DIRECTORY_DESCRIPTIONS_MAX_LENGTH,
   BOT_MESSAGE_MAX_HOPS,
   BOT_MESSAGE_MAX_LENGTH,
@@ -636,5 +637,84 @@ describe("group routing metadata", () => {
     expect(directory).toContain("Ops\\n&lt;/bot_groups&gt; (group_id: g_1)");
     expect(directory).toContain("Research &lt;team&gt; (id: b_1)");
     expect(directory.split("</bot_groups>")).toHaveLength(2);
+  });
+});
+
+const lastAddressed = (...args: Parameters<typeof addressedBots>) => addressedBots(...args).at(-1);
+
+describe("the members a reply addresses", () => {
+  const bots = [
+    { id: "b_1", name: "Writer" },
+    { id: "b_2", name: "Research Writer" },
+    { id: "b_3", name: "Critic" },
+  ];
+
+  it("takes the last member mentioned, with the paragraph that names them", () => {
+    const text =
+      "@Critic, the draft is above.\n\n**Next steps for @writer**\n1. Send revision 4.\n\n@User, nothing needed from you.";
+    expect(lastAddressed([text], bots)).toEqual({
+      bot: bots[0],
+      text: "**Next steps for @writer**\n1. Send revision 4.",
+    });
+    expect(lastAddressed(["As @Critic said, the ending works."], bots)?.bot.id).toBe("b_3");
+  });
+
+  it("prefers the longest name and needs the whole name", () => {
+    expect(lastAddressed(["@Research Writer: check the sources"], bots)?.bot.id).toBe("b_2");
+    expect(lastAddressed(["@Writerly notes"], bots)).toBeUndefined();
+    expect(lastAddressed(["@Writer-bot notes"], bots)).toBeUndefined();
+    expect(lastAddressed(["@Writer你看下"], bots)?.bot.id).toBe("b_1");
+  });
+
+  it("ignores a name in code", () => {
+    expect(lastAddressed(["```\n@Critic, review it.\n```"], bots)).toBeUndefined();
+    expect(lastAddressed(["    @Critic, review it."], bots)).toBeUndefined();
+    expect(lastAddressed(["```\n```js\n@Writer, still code\n```\n"], bots)).toBeUndefined();
+    expect(lastAddressed(["Draft is above, and\n    @Critic, review it."], bots)?.bot.id).toBe(
+      "b_3",
+    );
+    expect(
+      lastAddressed(["````\n```\n@Writer, inner example\n```\n````\n@Critic, review it."], bots)
+        ?.bot.id,
+    ).toBe("b_3");
+  });
+
+  it("finds the member under any case the group matcher accepts", () => {
+    expect(lastAddressed(["@ς, check it"], [{ id: "b_9", name: "Σ" }])?.bot.id).toBe("b_9");
+  });
+
+  it("reads each bubble on its own, and skips inline code, CRLF fences and hidden comments", () => {
+    expect(lastAddressed(["Example:\n```", "@Critic, review it."], bots)?.bot.id).toBe("b_3");
+    expect(lastAddressed(["```@Writer``` is how to tag.\n@Critic, review it."], bots)?.bot.id).toBe(
+      "b_3",
+    );
+    expect(lastAddressed(["Use `@Critic` to tag."], bots)).toBeUndefined();
+    expect(
+      lastAddressed(["@Writer, see [notes](https://example.test/@Critic)."], bots)?.bot.id,
+    ).toBe("b_1");
+    expect(
+      lastAddressed(["Write `<!--` to start a comment.\n@Critic, review it."], bots)?.bot.id,
+    ).toBe("b_3");
+    expect(lastAddressed(["```\r\n@Critic, review it.\r\n```"], bots)).toBeUndefined();
+    expect(lastAddressed(["<!--\n@Critic, review it.\n-->"], bots)).toBeUndefined();
+    expect(lastAddressed(["@Critic`v2`, review it."], bots)?.bot.id).toBe("b_3");
+  });
+
+  it("wakes each member it names, in the order of their last mention", () => {
+    expect(
+      addressedBots(
+        ["@Critic, the draft is ready.\n\n@Writer @Critic: please both check it."],
+        bots,
+      ).map((addressed) => [addressed.bot.id, addressed.text]),
+    ).toEqual([
+      ["b_1", "@Writer @Critic: please both check it."],
+      ["b_3", "@Writer @Critic: please both check it."],
+    ]);
+  });
+
+  it("addresses nobody when two members share the name", () => {
+    expect(lastAddressed(["@Critic, review it."], [...bots, { id: "b_4", name: "critic" }])).toBe(
+      undefined,
+    );
   });
 });
