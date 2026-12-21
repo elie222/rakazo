@@ -31,6 +31,7 @@ import {
   exportsDiffer,
   objectKey,
   planHomeBlocks,
+  restoreStoredVersion,
   reuseCheckpoint,
   storedRevisions,
   teamEntries,
@@ -45,12 +46,7 @@ import type {
 } from "./home-records.js";
 import { RemoteDiskAgentHomeStore } from "./home-remote-disk.js";
 import type { HomeVersion } from "./home-versions.js";
-import {
-  cacheProposal,
-  HomeSaveConflictError,
-  HomeVersionNotFoundError,
-  proposalSuperseded,
-} from "./home-versions.js";
+import { cacheProposal, HomeSaveConflictError, proposalSuperseded } from "./home-versions.js";
 import { stagingPeers } from "./workspace-staging.js";
 
 type FileEdit = { filePath: string; content: string };
@@ -928,13 +924,7 @@ export class ObjectAgentHomeStore extends LocalAgentHomeStore {
    * start restores it; a cached copy here is downloaded again when next read.
    */
   async restoreVersion(botId: string, revision: string): Promise<void> {
-    const listed = await this.records.versions(botId);
-    if (
-      !listed?.versions.some((version) => version.revision === revision) ||
-      !(await storedRevisions(this.storage, listed.storageId, [revision])).has(revision)
-    )
-      throw new HomeVersionNotFoundError();
-    await this.records.restore(botId, listed.storageId, revision);
+    await restoreStoredVersion(this.storage, this.records, botId, revision);
   }
 
   /**

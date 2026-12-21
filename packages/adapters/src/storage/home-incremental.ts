@@ -99,6 +99,31 @@ function path(stored: StoredHome, owner: string, id: string) {
   return `homes/${stored.storageId}/blocks/${owner}/${id}`;
 }
 
+// Check only the two possible owner prefixes. Downloading an entire workspace
+// during a restore request would duplicate the work of the next wake.
+export async function blocksPresent(
+  storage: Pick<ObjectStorage, "list">,
+  stored: StoredHome,
+  owners: NonNullable<ReturnType<typeof blockOwners>>,
+  source: AsyncIterable<Uint8Array>,
+) {
+  const parts = await index(source);
+  for (const owner of new Set([owners.base, owners.own])) {
+    const missing = new Set(
+      parts
+        .filter((part) => (part.baseline ? owners.base : owners.own) === owner)
+        .map((part) => path(stored, owner, part.id)),
+    );
+    if (!missing.size) continue;
+    for await (const object of storage.list(path(stored, owner, ""))) {
+      if (object.size !== 0) missing.delete(object.key);
+      if (!missing.size) break;
+    }
+    if (missing.size) return false;
+  }
+  return parts.length > 0;
+}
+
 export async function* readBlocks(
   storage: Pick<ObjectStorage, "get" | "put">,
   stored: StoredHome,
