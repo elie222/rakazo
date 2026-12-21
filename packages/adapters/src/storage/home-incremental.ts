@@ -78,6 +78,7 @@ const manifest = z
       hash: z.string().regex(/^[0-9a-f]{64}$/),
       baseline: z.boolean(),
       repeated: z.boolean().optional(),
+      storedBytes: z.number().int().positive().optional(),
       bytes: z.number().int().positive().max(maxPart).optional(),
     }),
   )
@@ -109,14 +110,21 @@ export async function blocksPresent(
 ) {
   const parts = await index(source);
   for (const owner of new Set([owners.base, owners.own])) {
-    const missing = new Set(
+    const missing = new Map(
       parts
         .filter((part) => (part.baseline ? owners.base : owners.own) === owner)
-        .map((part) => path(stored, owner, part.id)),
+        .map((part) => [path(stored, owner, part.id), part.storedBytes] as const),
     );
     if (!missing.size) continue;
     for await (const object of storage.list(path(stored, owner, ""))) {
-      if (object.size !== 0) missing.delete(object.key);
+      const expected = missing.get(object.key);
+      // Older indexes and some storage listings omit the sealed length.
+      if (
+        object.size === 0 ||
+        (expected !== undefined && object.size !== undefined && expected !== object.size)
+      )
+        continue;
+      missing.delete(object.key);
       if (!missing.size) break;
     }
     if (missing.size) return false;
@@ -230,7 +238,7 @@ export async function writeBlocks(
     const sealed = sealArtifact(stored.key, key, compressHome(Readable.from([chunk])));
     async function* measured() {
       for await (const piece of sealed) {
-        bytes += piece.length;
+        part.storedBytes += piece.length;
         yield piece;
       }
     }
@@ -238,6 +246,7 @@ export async function writeBlocks(
       id,
       hash,
       bytes: chunk.length,
+      storedBytes: 0,
       baseline: owners.own === owners.base,
       repeated: chunk.length >= READ_CHUNK && displaced.has(hash) ? true : undefined,
     };
@@ -245,6 +254,7 @@ export async function writeBlocks(
     // upload, so a duplicate can safely reference this in-flight part.
     known.set(hash, part);
     await storage.put(key, measured(), signal);
+    bytes += part.storedBytes;
     return part;
   };
   const groups = homePartGroups(source);

@@ -1731,7 +1731,7 @@ describe("ObjectAgentHomeStore", () => {
     },
   );
 
-  it("leaves the current backup selected when an earlier index has a missing payload", async () => {
+  it("leaves the current backup selected when an earlier index has a missing or truncated payload", async () => {
     const { root, store, storage, records, rows } = await setup();
     const writer = new ObjectAgentHomeStore(
       root,
@@ -1748,6 +1748,9 @@ describe("ObjectAgentHomeStore", () => {
     const current = await store.commit("bot-1", await staged({ file: "new" }), context);
     storage.objects.delete(block);
 
+    await expect(store.restoreVersion("bot-1", earlier)).rejects.toThrow(HomeVersionNotFoundError);
+    expect(rows[0]!.homeStorageRevision).toBe(current);
+    storage.objects.set(block, { ...payload, bytes: payload.bytes.subarray(0, -1) });
     await expect(store.restoreVersion("bot-1", earlier)).rejects.toThrow(HomeVersionNotFoundError);
     expect(rows[0]!.homeStorageRevision).toBe(current);
     storage.objects.set(block, payload);
