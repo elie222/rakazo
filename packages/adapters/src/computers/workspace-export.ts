@@ -1,17 +1,62 @@
 import { createHash } from "node:crypto";
+import { link, realpath, stat } from "node:fs/promises";
 import path from "node:path";
 import type {
   PortableFile,
   StreamedPortableFile,
   WorkspaceExportLimits,
 } from "@rakazo/adapter-kit";
+import { bestEffort } from "@rakazo/logging";
 import type { LocalAgentHomeStore } from "../storage/home.js";
 import { openContained } from "../storage/home-archive.js";
+import { WORKSPACE_SAVE_LIMITS } from "../storage/workspace-save-policy.js";
+import { stagingPeers, workspaceStaging } from "../storage/workspace-staging.js";
 import { normalizeWorkspacePath } from "./screens/computer-support.js";
 
 type Hint = { name: string; bytes: number; executable: boolean; digest: string };
 const recent = new WeakMap<LocalAgentHomeStore, Map<string, Hint[]>>();
 const sha = (text: string) => createHash("sha256").update(text).digest("hex");
+
+const cached = new WeakMap<
+  LocalAgentHomeStore,
+  { hints: Hint[]; root: string; remove: () => Promise<void> }
+>();
+
+// Object-backed saves discard staging. Keep one short-lived set of links per pilot
+// store, outside the live home. The staging sweep also handles worker crashes.
+async function retain(home: LocalAgentHomeStore, source: string, hints: Hint[]) {
+  let remaining = 256 * 1024 ** 2;
+  const selected = hints.filter((h) => {
+    if (h.bytes > remaining) return false;
+    remaining -= h.bytes;
+    return true;
+  });
+  if (!selected.length) return cached.get(home)?.remove();
+  const disk = await workspaceStaging(source, undefined, stagingPeers(source));
+  if (disk.available < (home.saveLimits?.maxBytes ?? WORKSPACE_SAVE_LIMITS.maxBytes)) return;
+  const dir = await home.createStaging();
+  try {
+    const root = await realpath(dir.path);
+    for (const h of selected) {
+      const file = path.join(source, h.name);
+      if ((await stat(file)).size !== h.bytes) continue;
+      await link(file, path.join(root, sha(h.name)));
+    }
+    const previous = cached.get(home);
+    const remove = async () => {
+      clearTimeout(timer);
+      if (cached.get(home)?.root === root) cached.delete(home);
+      await bestEffort("remove cached workspace files", dir.remove());
+    };
+    const timer = setTimeout(() => void remove(), 10 * 60_000);
+    timer.unref();
+    cached.set(home, { hints, root, remove });
+    await previous?.remove();
+  } catch (error) {
+    await dir.remove();
+    throw error;
+  }
+}
 
 export class ExportCacheMiss extends Error {}
 
@@ -43,14 +88,27 @@ export class WorkspaceExport {
     return JSON.stringify([this.key, this.providerRef]);
   }
 
+  private cacheRoot?: string;
+
+  private async *roots(signal: AbortSignal) {
+    if (this.cacheRoot) yield this.cacheRoot;
+    else yield* this.home.exportRoot(this.key, signal, true);
+  }
+
+  private open(root: string, hint: Hint) {
+    return openContained(root, path.join(root, this.cacheRoot ? sha(hint.name) : hint.name));
+  }
+
   async prepare(signal: AbortSignal) {
     this.enabled = true;
     const hints = recent.get(this.home)?.get(this.scope);
     if (!hints) return;
+    const cache = cached.get(this.home);
+    if (cache?.hints === hints) this.cacheRoot = cache.root;
     try {
-      for await (const root of this.home.exportRoot(this.key, signal, true)) {
+      for await (const root of this.roots(signal)) {
         for (const hint of hints) {
-          const handle = await openContained(root, path.join(root, hint.name));
+          const handle = await this.open(root, hint);
           if (!handle) continue;
           try {
             if ((await handle.stat()).size === hint.bytes)
@@ -124,12 +182,12 @@ export class WorkspaceExport {
     const ids = report.split(" ").slice(1, -1);
     if (!ids.length) return;
     try {
-      for await (const root of this.home.exportRoot(this.key, signal, true)) {
+      for await (const root of this.roots(signal)) {
         for (const id of ids) {
           const hint = this.candidates.get(id);
           if (!hint) throw new ExportCacheMiss();
           this.candidates.delete(id);
-          const handle = await openContained(root, path.join(root, hint.name));
+          const handle = await this.open(root, hint);
           if (!handle) throw new ExportCacheMiss();
           try {
             if ((await handle.stat()).size !== hint.bytes) throw new ExportCacheMiss();
@@ -153,16 +211,19 @@ export class WorkspaceExport {
     throw new ExportCacheMiss();
   }
 
-  invalidate() {
+  async invalidate() {
+    const cache = cached.get(this.home);
+    if (cache && cache.root === this.cacheRoot) await cache.remove();
     recent.get(this.home)?.delete(this.scope);
   }
 
-  remember() {
+  async remember(source?: string) {
     if (!this.enabled) return;
     const entries = recent.get(this.home) ?? new Map<string, Hint[]>();
     recent.set(this.home, entries);
     entries.delete(this.scope);
     if (entries.size >= 128) entries.delete(entries.keys().next().value!);
     if (this.next.length) entries.set(this.scope, this.next);
+    if (source) await bestEffort("retain workspace files", retain(this.home, source, this.next));
   }
 }

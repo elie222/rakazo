@@ -602,7 +602,7 @@ export async function checkpointComputerWorkspace(
         break;
       } catch (error) {
         if (!reuse || !(error instanceof ExportCacheMiss)) throw error;
-        WorkspaceExport.plans.get(limits)?.invalidate();
+        await WorkspaceExport.plans.get(limits)?.invalidate();
         context.signal.throwIfAborted();
         await stagingDirectory?.remove();
         stagingDirectory = undefined;
@@ -633,17 +633,17 @@ export async function checkpointComputerWorkspace(
     commitStarted = performance.now();
     const plan = WorkspaceExport.plans.get(limits);
     const counts = filtered ? undefined : (plan?.summary(copied) ?? copied);
-    const revision =
-      home instanceof ObjectAgentHomeStore
-        ? await home.commit(homeKey, staging.path, context, counts, record?.claim)
-        : await home.commit(homeKey, staging.path, context);
+    const objectStore = home instanceof ObjectAgentHomeStore;
+    const revision = objectStore
+      ? await home.commit(homeKey, staging.path, context, counts, record?.claim)
+      : await home.commit(homeKey, staging.path, context);
     if (
       home instanceof RemoteDiskAgentHomeStore &&
       sandboxKindCapabilities(computer.kind).serverHomeMount === "always"
     ) {
       await home.markHostCacheRevision(homeKey, revision);
     }
-    if (counts) plan?.remember();
+    if (counts) await plan?.remember(objectStore ? staging.path : undefined);
     outcome = "committed";
     return revision;
   } catch (error) {
