@@ -59,12 +59,15 @@ import { filterExport } from "./boat-export.js";
 import {
   archiveListing,
   archivePartCommand,
+  archiveSpace,
+  memoryArchive,
   needsParts,
   PARTS_READY,
   parseParts,
   parseSelection,
   prepareParts,
   reportLimit,
+  USE_MEMORY,
 } from "./boat-export-parts.js";
 import type { BoatLifecycle, BoatTarget } from "./boat-lifecycle.js";
 import { waitWithSignal } from "./boat-lifecycle.js";
@@ -136,7 +139,7 @@ export class BoatFiles {
   ): AsyncIterable<PortableFile | StreamedPortableFile> {
     const { id } = sandbox;
     // Prefer one archive. Boat rate limits API calls by IP.
-    const archive = `${BOAT_ARCHIVE_PREFIX}${randomUUID()}.tar.gz`;
+    let archive = `${BOAT_ARCHIVE_PREFIX}${randomUUID()}.tar.gz`;
     const plan = limits && WorkspaceExport.plans.get(limits);
     await plan?.prepare(context.signal);
     const started = performance.now();
@@ -172,6 +175,10 @@ export class BoatFiles {
       };
       let result = await run(archiveBoatWorkspaceCommand(archive, { limits }));
 
+      if (result.exitCode === USE_MEMORY && !result.timedOut && limits) {
+        archive = path.posix.join("/dev/shm", path.basename(archive));
+        result = await run(archiveBoatWorkspaceCommand(archive, { limits }));
+      }
       if (result.stdoutTruncated && plan?.candidates.size) throw new ExportCacheMiss();
       let reuseReport = plan?.candidates.size ? result.stdout : undefined;
       if (
@@ -236,7 +243,9 @@ export class BoatFiles {
         if (transferMs <= 0) throw new WorkspaceSaveFailedError("timed_out");
         const meta = direct && part ? directMetadata(result.stdout, part.digest) : undefined;
         const source = meta ? path.posix.join(BOAT_WORKSPACE, meta.guestPath) : archive;
-        const response = await this.signedDownload(sandbox, source, context.signal, transferMs);
+        const response = source.startsWith("/dev/shm/")
+          ? await memoryArchive(source, run)
+          : await this.signedDownload(sandbox, source, context.signal, transferMs);
         if (!response.body) throw new Error("Boat returned an empty workspace archive");
         const length = response.headers.get("content-length");
         archiveBytes =
@@ -894,7 +903,8 @@ export function archiveBoatWorkspaceCommand(
   return [
     `archive=${shellQuote(archive)}`,
     // Archives an interrupted export left behind.
-    `find /tmp -maxdepth 1 -name '${path.basename(BOAT_ARCHIVE_PREFIX)}*' -mmin +240 -delete 2>/dev/null`,
+    `find ${archive.startsWith("/dev/shm/") ? "/dev/shm" : "/tmp"} -maxdepth 1 -name '${path.basename(BOAT_ARCHIVE_PREFIX)}*' -mmin +240 -delete 2>/dev/null`,
+    ...(limits ? archiveSpace(archive.startsWith("/dev/shm/")) : []),
     `cd ${shellQuote(workspace)} || exit 2`,
     'exec 3> "$archive.list" || exit 2',
     // Names start with `./`, so tar never reads one as an option.
@@ -916,12 +926,12 @@ export function archiveBoatWorkspaceCommand(
         ]
       : []),
     ...(plan?.candidates.size ? [`${filterExport(plan)} || { ${cleanup}; exit 86; }`] : []),
-    'available=$(df -B1 --output=avail /tmp 2>/dev/null | tail -1 | tr -d " ")',
     ...(limits
       ? [
           needsParts,
           `  ${prepareParts}`,
-          `  if [ "$?" -eq ${PARTS_READY} ]; then ${cleanup}; exit ${PARTS_READY}; fi`,
+          "  status=$?",
+          `  if [ "$status" -ne 0 ]; then ${cleanup}; exit "$status"; fi`,
           '  rm -f -- "$archive.part."[0-9]*',
           "fi",
         ]

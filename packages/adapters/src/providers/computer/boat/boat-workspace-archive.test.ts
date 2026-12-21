@@ -30,11 +30,13 @@ import { directFileCommand, directMetadata, verifiedFile } from "./boat-direct-e
 import { filterExport } from "./boat-export.js";
 import {
   archivePartCommand,
+  archiveSpace,
   PARTS_READY,
   parseParts,
   parseSelection,
   prepareParts,
   reportLimit,
+  USE_MEMORY,
 } from "./boat-export-parts.js";
 
 import { inventoryCommand, restoreCommand, uploadRestore } from "./boat-restore.js";
@@ -93,6 +95,34 @@ async function read(archive: string): Promise<[string, string, boolean][]> {
   }
   return files.sort(([a], [b]) => a.localeCompare(b));
 }
+
+it("switches before writing the inventory on a full disk and batches beyond 32 parts", async () => {
+  const { archive } = await workspace();
+  const df = 'df() { if [ "$3" = /tmp ]; then echo 0; else echo 536870912; fi; }';
+  const probe = spawnSync("bash", [
+    "-c",
+    [
+      df,
+      ...archiveSpace(false).map((line) => line.replace("[ -w /dev/shm ]", "[ -w /tmp ]")),
+      "exit 1",
+    ].join("\n"),
+  ]);
+  expect(probe.status).toBe(USE_MEMORY);
+  const size = 90 * 1024 ** 2;
+  const entries = Array.from({ length: 40 }, (_, index) => `./file-${index}\0`);
+  await writeFile(archive + ".list", entries.join(""));
+  await writeFile(archive + ".sizes", `${size}\n`.repeat(entries.length));
+  const split = spawnSync("bash", ["-c", [df, ...archiveSpace(true), prepareParts].join("\n")], {
+    env: { ...process.env, archive },
+    encoding: "utf8",
+  });
+  expect(split.status).toBe(PARTS_READY);
+  const result = parseParts(split.stdout, {
+    maxFiles: entries.length,
+    maxBytes: size * entries.length,
+  });
+  expect(result.parts).toHaveLength(entries.length);
+});
 
 it("streams a single file larger than available space and rejects changed bytes or links", async () => {
   const { home, archive, put } = await workspace();
