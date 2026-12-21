@@ -29,6 +29,7 @@ import { bestEffort, getLogger } from "@rakazo/logging";
 import { createStagingDirectory, LocalAgentHomeStore } from "../storage/home.js";
 import { DEFAULT_HOME_ARCHIVE_LIMITS, packHome } from "../storage/home-archive.js";
 import { HomeSaveConflictError, ObjectAgentHomeStore } from "../storage/home-object-store.js";
+import type { ExportClaim } from "../storage/home-records.js";
 import { RemoteDiskAgentHomeStore } from "../storage/home-remote-disk.js";
 import {
   shouldSkipPortableWorkspaceFile,
@@ -462,7 +463,7 @@ export async function deletedTeamBotFolders(
 
 type SaveOptions = {
   opportunistic?: boolean;
-  claim?: { state: string; providerRef?: string; updatedAt: ReturnType<typeof suspensionWindow> };
+  claim?: ExportClaim;
 };
 
 const SAVE_LIMIT_RETRY_MS = 30 * 60_000;
@@ -482,10 +483,8 @@ export async function checkpointComputerWorkspace(
   /** Defaults to the home store's configured limits. */
   saveLimits: WorkspaceExportLimits = home.saveLimits ?? WORKSPACE_SAVE_LIMITS,
 ): Promise<string | undefined> {
-  // A machine whose restore never finished holds only part of the home: save nothing from it,
-  // nor while a start that may still replace or restore it is under way. Every later start moves
-  // the row into booting, which changes its screen generation, so one that began or even
-  // finished during the export shows in the second read.
+  // Never save a partial restore. A boot during export changes the screen generation,
+  // even if it finishes before the second read.
   const lifecycle = () =>
     record?.prisma.computer.findFirst({
       where: { id: record.computer.id, ...record.claim },
@@ -633,9 +632,10 @@ export async function checkpointComputerWorkspace(
     }
     stage = "commit";
     commitStarted = performance.now();
+    const counts = excluded?.size ? undefined : copied;
     const revision =
-      home instanceof ObjectAgentHomeStore && !excluded?.size
-        ? await home.commit(homeKey, staging.path, context, copied)
+      home instanceof ObjectAgentHomeStore
+        ? await home.commit(homeKey, staging.path, context, counts, record?.claim)
         : await home.commit(homeKey, staging.path, context);
     if (
       home instanceof RemoteDiskAgentHomeStore &&
@@ -856,7 +856,7 @@ export async function checkpointRunComputerWorkspace(
     });
     return undefined;
   }
-  const claim = {
+  const claim: ExportClaim = {
     state: "suspending",
     providerRef: computer.providerRef,
     updatedAt: suspensionWindow(now),
