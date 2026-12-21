@@ -6,6 +6,7 @@ import { recordComputerRunEnd } from "@rakazo/db";
 import { getLogger } from "@rakazo/logging";
 import { wakeRun } from "../../runs/wakeups/wake-run.js";
 import { isAbandonedLifecycleClaim } from "../computer-execution-lease.js";
+import { needsOriginalDisk } from "../computer-recovery.js";
 import { isSandboxGoneError } from "../sandbox/sandbox-errors.js";
 import { toComputerRef } from "./computer-support.js";
 
@@ -85,7 +86,10 @@ export async function revokeScreenControl(
         state: { notIn: ["booting", "suspending"] },
         ...(leaseId != null ? { controlLeaseId: leaseId } : {}),
       },
-      data: stoppedComputer({ machine: "gone", control: "keep" }),
+      data: stoppedComputer({
+        machine: needsOriginalDisk(computer) ? "kept" : "gone",
+        control: "keep",
+      }),
     });
     if (cleared.count === 1) await recordComputerRunEnd(deps.prisma, computer, "gone");
   }

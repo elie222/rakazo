@@ -1695,21 +1695,34 @@ describe("computer provisioning", () => {
     });
 
     try {
-      await provisionComputer(
-        {
-          prisma,
-          sandbox,
-          home,
-          jobs: jobQueue(),
-          events: {} as ThreadEvents,
-          dataDir,
-        },
-        "computer-1",
-        context,
-      );
-      const request = provision.mock.calls[0]?.[0] as { savedAt?: Date } | undefined;
+      const start = () =>
+        provisionComputer(
+          {
+            prisma,
+            sandbox,
+            home,
+            jobs: jobQueue(),
+            events: {} as ThreadEvents,
+            dataDir,
+          },
+          "computer-1",
+          context,
+        );
+      if (row.homeRevision === "empty") {
+        provision.mockRejectedValueOnce(sandboxNotFoundError("disk expired"));
+        await expect(start()).rejects.toMatchObject({ name: "ComputerRecoveryRequiredError" });
+        expect(provision).toHaveBeenCalledOnce();
+        expect(prisma.computer.updateMany).not.toHaveBeenCalledWith(
+          expect.objectContaining({ data: expect.objectContaining({ providerRef: null }) }),
+        );
+      }
+      await start();
+      const request = provision.mock.calls[0]?.[0] as
+        | { savedAt?: Date; resumeOnly?: boolean }
+        | undefined;
       expect(request).toBeDefined();
       expect(request?.savedAt).toEqual(row.expected);
+      expect(request?.resumeOnly).toBe(row.homeRevision === "empty" ? true : undefined);
     } finally {
       await rm(dataDir, { recursive: true, force: true });
     }

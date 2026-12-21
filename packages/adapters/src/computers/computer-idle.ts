@@ -31,7 +31,12 @@ import { activeCodingAgent } from "../cloud-agents/coding-agent-activity.js";
 import { RemoteDiskAgentHomeStore } from "../storage/home-remote-disk.js";
 import { diskUpdate, measureComputerDisk } from "./computer-disk.js";
 import { suspensionWindow } from "./computer-execution-lease.js";
-import { activeLimitReached, idleState, sandboxIdleMs } from "./computer-idle-policy.js";
+import {
+  activeLimitReached,
+  idleState,
+  loadComputer,
+  sandboxIdleMs,
+} from "./computer-idle-policy.js";
 import {
   ABANDONED_SUSPEND_CLAIM_MS,
   computerIdleSleepEnabled,
@@ -40,6 +45,7 @@ import {
 } from "./computer-idle-schedule.js";
 import { rollbackSuspension, screenLeaseIdForRun, toComputerRef } from "./computer-lifecycle.js";
 import { announceUnsavedHome, postComputerNote, reportStuckComputer } from "./computer-notes.js";
+import { needsOriginalDisk } from "./computer-recovery.js";
 import { announceComputerStatus } from "./computer-status-events.js";
 import { checkpointComputerWorkspace, sleepDeferReason } from "./computer-workspace.js";
 import { LINUX_BACKGROUND_HOLDERS } from "./linux-background-holders.js";
@@ -493,11 +499,13 @@ export async function sleepComputerIfIdle(
   const ownClaim = { ...suspensionClaim, updatedAt: suspensionWindow(checkpointedAt) };
 
   const clearGone = async () => {
-    // Nothing is left to checkpoint or stop. Retrying would fail the same way every idle
-    // window, so clear the dead ref and let the next use boot from the last saved revision.
+    // Without a backup, forgetting the disk would make the next wake look like a first boot.
     const cleared = await deps.prisma.computer.updateMany({
       where: ownClaim,
-      data: stoppedComputer({ machine: "gone", control: "release" }),
+      data: stoppedComputer({
+        machine: needsOriginalDisk(computer) ? "kept" : "gone",
+        control: "release",
+      }),
     });
     if (cleared.count === 1) {
       await recordComputerRunEnd(deps.prisma, computer, "gone");
@@ -868,33 +876,6 @@ function deferSleep(error: unknown, computer: { id: string; kind: string }): boo
     error,
   });
   return true;
-}
-
-function loadComputer(prisma: PrismaClient, computerId: string) {
-  return prisma.computer.findUnique({
-    where: { id: computerId },
-    select: {
-      id: true,
-      homeKey: true,
-      providerRef: true,
-      kind: true,
-      ownConnection: true,
-      scope: true,
-      state: true,
-      spaceId: true,
-      userId: true,
-      memberBotId: true,
-      controlHolder: true,
-      controlLeaseId: true,
-      controlLeaseExpiresAt: true,
-      controlBotId: true,
-      runningSince: true,
-      awakeUntil: true,
-      lastForegroundAt: true,
-      homeRevisionAt: true,
-      updatedAt: true,
-    },
-  });
 }
 
 async function findComputerHoldingRun(

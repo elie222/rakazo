@@ -167,6 +167,8 @@ export interface SandboxProvider extends DevSandboxProviderMethods {
        * reports it gone unless the caller first marks it for a verified restore.
        */
       savedAt?: Date;
+      /** The current disk is the only copy. Report its loss instead of creating a replacement. */
+      resumeOnly?: boolean;
       /** Before starting an older, healthy disk as a restore base, fence it from use and saves. */
       beginWorkspaceRestore?: () => Promise<void>;
       /**

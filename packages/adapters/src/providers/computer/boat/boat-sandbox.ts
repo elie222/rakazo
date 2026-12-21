@@ -32,7 +32,6 @@ import {
   SandboxUnresponsiveError,
   WorkspaceSaveFailedError,
 } from "@rakazo/adapter-kit";
-import type { ComputerSize } from "@rakazo/contracts";
 import { deadlineSignal } from "@rakazo/core";
 import { boundedSandboxCommandTimeoutMs } from "@rakazo/core/node/sandbox-command";
 import { bestEffort, getLogger } from "@rakazo/logging";
@@ -237,16 +236,7 @@ export class BoatSandboxProvider extends LinuxDesktopSandbox implements SandboxP
   }
 
   async provision(
-    request: {
-      botId: string;
-      homePath: string;
-      providerRef?: string;
-      providerKind?: ComputerRef["kind"];
-      savedAt?: Date;
-      beginWorkspaceRestore?: () => Promise<void>;
-      size?: ComputerSize;
-      trial?: boolean;
-    },
+    request: Parameters<SandboxProvider["provision"]>[0],
     context: AdapterContext,
   ): Promise<ComputerRef> {
     const reconnecting = request.providerRef && request.providerKind === "boat";
@@ -262,15 +252,7 @@ export class BoatSandboxProvider extends LinuxDesktopSandbox implements SandboxP
   }
 
   private async provisionOnce(
-    request: {
-      botId: string;
-      providerRef?: string;
-      providerKind?: ComputerRef["kind"];
-      savedAt?: Date;
-      beginWorkspaceRestore?: () => Promise<void>;
-      size?: ComputerSize;
-      trial?: boolean;
-    },
+    request: Parameters<SandboxProvider["provision"]>[0],
     context: AdapterContext,
   ): Promise<ComputerRef> {
     const type = boatMachineType(request.size, request.trial);
@@ -285,6 +267,7 @@ export class BoatSandboxProvider extends LinuxDesktopSandbox implements SandboxP
       } catch (error) {
         if (!isSandboxGoneError(error)) throw error;
         this.forget(request.providerRef);
+        if (request.resumeOnly) throw error;
       }
     }
 

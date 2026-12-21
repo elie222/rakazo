@@ -1,6 +1,33 @@
 import type { ComputerRef } from "@rakazo/adapter-kit";
 import type { ComputerState } from "@rakazo/contracts";
+import { COMPUTER_RECOVERY_REQUIRED_ERROR } from "@rakazo/contracts";
 import { RELEASED_CONTROL } from "@rakazo/core";
+import { sandboxKindCapabilities } from "./sandbox/sandbox-kind-capabilities.js";
+
+export class ComputerRecoveryRequiredError extends Error {
+  constructor() {
+    super(COMPUTER_RECOVERY_REQUIRED_ERROR);
+    this.name = "ComputerRecoveryRequiredError";
+  }
+}
+
+export function needsOriginalDisk(computer: {
+  kind: string;
+  providerRef: string | null;
+  homeRevision?: string;
+  homeStorageRevision?: string | null;
+  homeDiskId?: string | null;
+  restorePending?: boolean;
+}) {
+  return Boolean(
+    computer.providerRef &&
+      computer.homeRevision === "empty" &&
+      !computer.homeStorageRevision &&
+      !computer.homeDiskId &&
+      !computer.restorePending &&
+      sandboxKindCapabilities(computer.kind).serverHomeMount === "never",
+  );
+}
 
 // Only a later save proves the machine worked again and earns another automatic recovery.
 export function damageRecovery(

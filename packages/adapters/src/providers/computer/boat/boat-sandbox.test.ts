@@ -1019,6 +1019,30 @@ describe("BoatSandboxProvider", () => {
     },
   );
 
+  it("keeps the only copy on its original disk and refuses an empty replacement", async () => {
+    const { api, provider, computer } = await boat();
+    const create = vi.spyOn(api, "create");
+    const resume = () =>
+      provider.provision(
+        {
+          botId: computer.botId,
+          homePath: "/unused",
+          providerRef: computer.providerRef,
+          providerKind: "boat",
+          resumeOnly: true,
+        },
+        context,
+      );
+    api.setState(computer.id, "archived");
+    await expect(resume()).resolves.toMatchObject({
+      providerRef: computer.providerRef,
+      fresh: false,
+    });
+    api.expire(computer.id);
+    await expect(resume()).rejects.toMatchObject({ name: "SandboxNotFoundError" });
+    expect(create).not.toHaveBeenCalled();
+  });
+
   it.each(lifecycle)(
     "reconnecting on %s keeps a usable sandbox or replaces it",
     async (_name, setup, outcome) => {
