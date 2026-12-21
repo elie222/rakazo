@@ -11,14 +11,16 @@ export class ComputerRecoveryRequiredError extends Error {
   }
 }
 
-export function needsOriginalDisk(computer: {
+type DiskState = {
   kind: string;
   providerRef: string | null;
   homeRevision?: string;
   homeStorageRevision?: string | null;
   homeDiskId?: string | null;
   restorePending?: boolean;
-}) {
+};
+
+export function needsOriginalDisk(computer: DiskState) {
   return Boolean(
     computer.providerRef &&
       computer.homeRevision === "empty" &&
@@ -50,7 +52,7 @@ export function provisionRollback(
 }
 
 export function failedProvision(
-  existing: { state: string; providerRef: string | null; kind: string; restorePending: boolean },
+  existing: DiskState & { state: string; restorePending: boolean },
   input: {
     provisioned: ComputerRef | undefined;
     reconnecting: boolean;
@@ -64,15 +66,20 @@ export function failedProvision(
   },
 ) {
   const { provisioned: ref, reconnecting, incomplete, damaged, unsafeStop, rollbackFailed } = input;
+  // A rejected replacement still belongs to its cleanup job. Adopting it would lose the
+  // original reference and let a later start import an empty home.
+  const preserveOriginal = rollbackFailed && needsOriginalDisk(existing);
+  const rejected = preserveOriginal && ref && needsWorkspaceRestore(existing, ref, false);
   // A failed cleanup normally leaves a replacement under its cleanup job. Take responsibility
   // for it when there was no live workspace, or when resuming it would be unsafe.
   const kept =
-    input.retainForRetry || (rollbackFailed && (!reconnecting || (unsafeStop && ref?.fresh)))
+    input.retainForRetry ||
+    (rollbackFailed && !preserveOriginal && (!reconnecting || (unsafeStop && ref?.fresh)))
       ? ref
       : undefined;
   const releaseControl = damaged && !rollbackFailed;
   let state: ComputerState;
-  if (damaged || ((reconnecting || rollbackFailed) && unsafeStop)) {
+  if (rejected || damaged || ((reconnecting || rollbackFailed) && unsafeStop)) {
     state = "quarantined";
   } else if (
     input.pendingRevoke &&
