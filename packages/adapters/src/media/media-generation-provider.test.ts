@@ -1,10 +1,10 @@
 import type { AdapterContext } from "@rakazo/adapter-kit";
-import { ATTACHMENT_MAX_BYTES } from "@rakazo/contracts";
 import { describe, expect, it, vi } from "vitest";
 import { createMediaGenerationProvider } from "./media-generation-factory.js";
 import {
   FakeMediaGenerationProvider,
   FalMediaGenerationProvider,
+  GENERATED_VIDEO_MAX_BYTES,
 } from "./media-generation-provider.js";
 
 const context: AdapterContext = {
@@ -228,7 +228,7 @@ describe("media generation connection", () => {
   it("rejects oversized output with and without Content-Length", async () => {
     for (const headers of [
       new Headers({
-        "content-length": String(ATTACHMENT_MAX_BYTES + 1),
+        "content-length": String(GENERATED_VIDEO_MAX_BYTES + 1),
         "content-type": "video/mp4",
       }),
       new Headers({ "content-type": "video/mp4" }),
@@ -236,7 +236,7 @@ describe("media generation connection", () => {
       const { provider } = setup(
         json({ status: "COMPLETED" }),
         json(videoResult),
-        new Response(new Uint8Array(ATTACHMENT_MAX_BYTES + 1), { headers }),
+        new Response(new Uint8Array(GENERATED_VIDEO_MAX_BYTES + 1), { headers }),
       );
       await expect(provider.pollVideo(jobId, context)).rejects.toMatchObject({
         code: "output_limit",
