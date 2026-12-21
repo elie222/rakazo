@@ -63,7 +63,7 @@ export function CodeModeDetails({ message }: { message: Pick<ThreadMessage, "thr
             ) : (
               <pre
                 dir="ltr"
-                className="mt-2 max-h-80 overflow-auto whitespace-pre-wrap break-all rounded bg-muted p-2 text-xs"
+                className="mt-2 max-h-80 overflow-auto whitespace-pre-wrap break-all rounded bg-muted p-2 text-body-sm"
               >
                 <code>{item.source}</code>
               </pre>
