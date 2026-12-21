@@ -33,6 +33,16 @@ const { duplicates, statistics } = getJscpdReport([
 ]);
 
 const pathOf = (file) => relative(process.cwd(), file.name).split(sep).join("/");
+function fingerprint(mobile, web) {
+  // Hash both fragments without line numbers so unrelated insertions do not invalidate a match.
+  const hash = createHash("sha256");
+  for (const file of [mobile, web]) {
+    const lines = readFileSync(file.name, "utf8").split(/\r?\n/);
+    hash.update(lines.slice(file.start - 1, file.end).join("\n")).update("\0");
+  }
+  return `${pathOf(mobile)} ↔ ${pathOf(web)} ${hash.digest("hex").slice(0, 16)}`;
+}
+
 const findings = [];
 for (const match of duplicates) {
   const [mobile, web] = [match.firstFile, match.secondFile].sort((a, b) =>
@@ -42,13 +52,7 @@ for (const match of duplicates) {
   const kind = match.kind === "similar" ? `${match.method} ${match.similarity}` : match.kind;
   const detail = `${match.tokens} tokens (${kind}) ${pathOf(mobile)}:${mobile.start} ↔ ${pathOf(web)}:${web.start}`;
   const large = match.tokens >= 80 && (match.similarity ?? 1) >= 0.8;
-  // Moving a block down a file is harmless. Replacing it with different duplication is not.
-  const hash = createHash("sha256");
-  for (const file of [mobile, web]) {
-    const lines = readFileSync(file.name, "utf8").split(/\r?\n/);
-    hash.update(lines.slice(file.start - 1, file.end).join("\n")).update("\0");
-  }
-  const key = `${pathOf(mobile)} ↔ ${pathOf(web)} ${hash.digest("hex").slice(0, 16)}`;
+  const key = large ? fingerprint(mobile, web) : null;
   findings.push({ key, detail, large, tokens: match.tokens });
 }
 const keys = findings
@@ -68,7 +72,7 @@ for (const { key, detail, large } of findings.sort((a, b) => b.tokens - a.tokens
   if (process.argv.includes("--report")) console.log(large ? "large" : "review", detail);
 }
 if (process.argv.includes("--write-baseline")) {
-  writeFileSync(baseline, JSON.stringify(keys, null, 2) + "\n");
+  writeFileSync(baseline, `${JSON.stringify(keys, null, 2)}\n`);
 } else if (!process.argv.includes("--report") && (added.length || remaining.length)) {
   for (const detail of added) console.error("New duplication:", detail);
   for (const key of remaining) console.error("Stale allowance:", key);
