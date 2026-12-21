@@ -26,7 +26,6 @@ import {
   computerReplacementRuns,
   replaceComputer,
 } from "./computer-lifecycle.js";
-import { needsOriginalDisk } from "./computer-recovery.js";
 import { sandboxKindCapabilities } from "./sandbox/sandbox-kind-capabilities.js";
 import {
   endTeachingWithLease,
@@ -174,7 +173,6 @@ export async function queueComputerUpdate(
       // The waiting-run check is this CAS: a run that attached loses the claim with it.
       if (cleared.count !== 1) throw busy("handback_claim_lost", observed);
       handback = {
-        keepDisk: needsOriginalDisk(computer),
         leaseId: computer.controlLeaseId,
         expiresAt: computer.controlLeaseExpiresAt,
         providerRef: computer.providerRef,
@@ -282,7 +280,6 @@ export async function queueComputerUpdate(
           { id: computerId, ...prepared.handback },
           context,
           prepared.handback.leaseId,
-          { clearGoneRef: !prepared.handback.keepDisk },
         );
       } catch (error) {
         getLogger().error("release own takeover before maintenance", error, {
@@ -380,7 +377,6 @@ export async function queueComputerUpdate(
 }
 
 type IdleTakeoverHandback = {
-  keepDisk: boolean;
   leaseId: string | null;
   expiresAt: Date | null;
   providerRef: string | null;
