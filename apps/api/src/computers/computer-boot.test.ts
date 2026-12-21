@@ -376,6 +376,25 @@ describe("computer boot", () => {
     expect(lifecycle.provisionComputer).toHaveBeenCalledOnce();
   });
 
+  it("does not follow a replacement lease when a manual wake loses ownership", async () => {
+    lifecycle.acquireComputerExecutionLease.mockRejectedValue(new ComputerBusyError());
+    const lease = { runId: "boot:original", fence: 1, expiresAt: new Date(Date.now() + 60_000) };
+    const prisma = {
+      spaceMember: { count: vi.fn(async () => 1) },
+      bot: { findFirst: vi.fn().mockResolvedValue(stoppedBot) },
+      computerExecutionLease: {
+        findUnique: vi
+          .fn()
+          .mockResolvedValueOnce(lease)
+          .mockResolvedValue({ ...lease, fence: 2, expiresAt: new Date(0) }),
+      },
+    } as unknown as PrismaClient;
+
+    expect((await boot(prisma))?.status).toBe(409);
+    expect(lifecycle.provisionComputer).not.toHaveBeenCalled();
+    expect(lifecycle.releaseComputerExecutionLease).not.toHaveBeenCalled();
+  });
+
   it("still refuses a boot while the run is going", async () => {
     lifecycle.acquireComputerExecutionLease.mockRejectedValue(new ComputerBusyError());
     const prisma = {
