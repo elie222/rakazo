@@ -173,6 +173,7 @@ export function MentionPicker({
     connector: t`Connector`,
   };
   const kindBadges: Partial<Record<ComposerMention["kind"], string>> = {
+    person: t`Person`,
     bot: t`Bot`,
     connector: t`Connector`,
     group: t`Group`,
@@ -201,7 +202,7 @@ export function MentionPicker({
               : mention.authStatus === "connected"
                 ? t`Connected`
                 : mention.subtitle
-            : mention.kind === "routine" || mention.kind === "everyone"
+            : mention.kind === "person" || mention.kind === "routine" || mention.kind === "everyone"
               ? mention.subtitle
               : undefined;
         const badge = kindBadges[mention.kind];
