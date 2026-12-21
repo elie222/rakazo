@@ -51,6 +51,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 - Files a bot wrote before a model error, or while the server was shutting down, are saved in the computer's workspace backup. An interrupted save is handed to the next worker instead of being lost.
 - A failed backup archive with no error details no longer replaces the last good backup.
+- A computer that lost its provider reference no longer wakes to a blank desktop. It shows the recovery error and keeps the original disk.
 - Restoring a workspace works on filesystems without atomic directory exchange even when the destination already has files.
 - When two people wake the same team computer at once, the second request waits for it instead of reporting a busy computer.
 - A computer no longer shows as running, or as running with unsaved changes, after another worker has taken it over.
