@@ -36,7 +36,14 @@ import {
   WORKSPACE_SAVE_LIMITS,
 } from "../storage/workspace-save-policy.js";
 import { writeStagedChunk } from "../storage/workspace-staging.js";
-import { currentSaveLimit, measureComputerDisk, saveLimitDisk } from "./computer-disk.js";
+import type { ComputerDisk } from "./computer-disk.js";
+import {
+  checkSaveBackoff,
+  diskUpdate,
+  measureComputerDisk,
+  SAVE_LIMIT_RETRY_MS,
+  saveLimitDisk,
+} from "./computer-disk.js";
 import { suspensionWindow } from "./computer-execution-lease.js";
 import {
   isSandboxDamagedError,
@@ -459,7 +466,6 @@ type SaveOptions = {
   claim?: ExportClaim;
 };
 
-const SAVE_LIMIT_RETRY_MS = 30 * 60_000;
 export async function checkpointComputerWorkspace(
   home: AgentHomeStore,
   sandbox: SandboxProvider,
@@ -511,42 +517,22 @@ export async function checkpointComputerWorkspace(
   }
   // Only background run checkpoints can wait. Sleep, replacement and explicit saves
   // always recheck the live workspace, even if the last export was over the limit.
-  let diskUsedBytes = before?.diskUsedBytes == null ? null : Number(before.diskUsedBytes);
+  const probe =
+    record?.opportunistic &&
+    before?.providerRef === computer.providerRef &&
+    (before?.state === "running" || before?.state === "suspending")
+      ? () => measureComputerDisk(sandbox, computer, context)
+      : undefined;
+  let measured: ComputerDisk | undefined;
   if (record?.opportunistic && before?.homeSaveLimit) {
-    const last = currentSaveLimit({ ...before, id: record.computer.id });
-    const now = Date.now();
-    if (
-      last &&
-      last.maxBytes === saveLimits.maxBytes &&
-      last.maxFiles === saveLimits.maxFiles &&
-      last.attemptedAt <= now &&
-      last.retryAt > now &&
-      last.retryAt <= last.attemptedAt + SAVE_LIMIT_RETRY_MS
-    ) {
-      // The run-start reading predates any cleanup done by this run. Only
-      // probe an already active guest when we'd otherwise skip its backup.
-      const shrank = () =>
-        last.diskUsedBytes !== null && diskUsedBytes !== null && diskUsedBytes < last.diskUsedBytes;
-      if (
-        last.diskUsedBytes !== null &&
-        !shrank() &&
-        before.providerRef === computer.providerRef &&
-        (before.state === "running" || before.state === "suspending")
-      ) {
-        const disk = await measureComputerDisk(sandbox, computer, context);
-        context.signal.throwIfAborted();
-        if (disk) diskUsedBytes = Number(disk.diskUsedBytes);
-      }
-      if (!shrank()) {
-        getLogger().info("computer.checkpoint_backoff", {
-          "computer.id": record.computer.id,
-          provider: computer.kind,
-          limit: last.limit,
-          retryAt: last.retryAt,
-        });
-        return undefined;
-      }
-    }
+    const decision = await checkSaveBackoff(
+      { ...before, id: record.computer.id, kind: computer.kind },
+      saveLimits,
+      probe,
+    );
+    context.signal.throwIfAborted();
+    if (decision === "skip") return undefined;
+    measured = decision;
   }
   let stagingDirectory: Awaited<ReturnType<typeof createStagingDirectory>> | undefined;
   const started = performance.now();
@@ -662,6 +648,10 @@ export async function checkpointComputerWorkspace(
       !diskLimited &&
       commitStarted === undefined
     ) {
+      // The run may have grown the workspace since startup. Compare later cleanup
+      // against the refused save and keep the stored reading in sync with it.
+      if (!context.signal.aborted) measured ??= await probe?.();
+      const used = measured?.diskUsedBytes ?? before.diskUsedBytes;
       const attemptedAt = Date.now();
       // updatedAt also fences the sleep claim. Never renew or overwrite a changed claim.
       await bestEffort(
@@ -676,6 +666,7 @@ export async function checkpointComputerWorkspace(
           },
           data: {
             updatedAt: before.updatedAt,
+            ...(measured && diskUpdate(measured)),
             homeSaveLimit: {
               limit: error.limit,
               ...(selected ? { selected } : {}),
@@ -687,7 +678,7 @@ export async function checkpointComputerWorkspace(
               ...(computer.providerRef && computer.providerRef === before.providerRef
                 ? { disk: saveLimitDisk(computer.kind, computer.providerRef) }
                 : {}),
-              diskUsedBytes,
+              diskUsedBytes: used == null ? null : Number(used),
               attemptedAt,
               retryAt: attemptedAt + SAVE_LIMIT_RETRY_MS,
             },

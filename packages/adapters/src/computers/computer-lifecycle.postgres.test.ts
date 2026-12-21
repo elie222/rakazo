@@ -127,6 +127,31 @@ describePostgres("Team Computer takeover recovery (PostgreSQL)", () => {
     },
   );
 
+  it("retries after cleanup even when the disk is still larger than at run start", async () => {
+    const { root, sandbox, context, ref, row, save } = await runSaveFixture({
+      maxBytes: 128 * 1024,
+      maxFiles: 10,
+    });
+    let used = 300;
+    vi.spyOn(sandbox, "execute").mockImplementation(async function* () {
+      yield { type: "stdout", data: `disk 400 ${used} ${400 - used} 75% /` };
+      yield { type: "exit", code: 0 };
+    });
+    try {
+      const write = (kib: number) =>
+        sandbox.writeFile(ref, { path: "file", content: Buffer.alloc(kib * 1024) }, context);
+      await write(200);
+      await expect(save()).rejects.toBeInstanceOf(WorkspaceTooLargeError);
+      await expect(save()).resolves.toBeUndefined();
+      await write(20);
+      used = 120;
+      await expect(save()).resolves.toBeTruthy();
+    } finally {
+      await prisma.computer.delete({ where: { id: row.id } });
+      await rm(root, { recursive: true, force: true });
+    }
+  });
+
   it("backs off oversized run saves across workers but still checkpoints before stop", async () => {
     const limits = { maxBytes: 2, maxFiles: 10 };
     const { root, sandbox, deps, context, ref, row, save } = await runSaveFixture(limits);
