@@ -36,7 +36,15 @@ export function codeModeRuntime(botId: string) {
   if (cohort && (!botId || !cohort.split(",").some((id) => id.trim() === botId))) return;
   try {
     accessSync(path, constants.X_OK);
-    if (statSync(path).isFile()) return path;
+    if (!statSync(path).isFile()) return;
+    // API and worker bundles live outside the adapter package.
+    const runner = createRequire(import.meta.url).resolve("@rakazo/adapters/code-mode-runner");
+    const wasm = createRequire(runner).resolve("quickjs-wasi/quickjs.wasm");
+    for (const file of [runner, wasm]) {
+      accessSync(file, constants.R_OK);
+      if (!statSync(file).isFile()) return;
+    }
+    return { deno: path, runner, wasm };
   } catch {
     // Keep direct tools available if this executor lacks the configured runtime.
     return;
@@ -72,7 +80,7 @@ export function codeModeAgentTool(
       return wrapper.prepareArguments?.(args) ?? args;
     },
     async execute(parentId, params, signal, update) {
-      const deno = codeModeRuntime(host.request.botId);
+      const runtime = codeModeRuntime(host.request.botId);
       const { code, save } = params as { code: string; save?: boolean };
       let reuseOutcome = resuming
         ? "resumed"
@@ -86,16 +94,14 @@ export function codeModeAgentTool(
         execution = reason;
         throw new Error(message);
       }
-      if (!deno || typeof code !== "string" || !code || code.length > 16000)
+      if (!runtime || typeof code !== "string" || !code || code.length > 16000)
         throw new Error(codeModeErrors.invalidRequest);
       const deadline = deadlineSignal(
         60000,
         signal ? anySignal([host.signal, signal]) : host.signal,
       );
       deadline.throwIfAborted();
-      // API and worker bundles live outside the adapter package.
-      const runner = createRequire(import.meta.url).resolve("@rakazo/adapters/code-mode-runner");
-      const wasm = createRequire(runner).resolve("quickjs-wasi/quickjs.wasm");
+      const { deno, runner, wasm } = runtime;
       // Deno's own caches must not survive a run or be shared between users.
       await using directory = await mkdtempDisposable(join(tmpdir(), "rakazo-code-"));
       deadline.throwIfAborted();
