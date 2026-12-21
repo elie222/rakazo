@@ -585,6 +585,10 @@ msgstr "تم حفظ {duration} على هذا الجهاز"
 msgid "{email} on {server}"
 msgstr "{email} على {server}"
 
+#: packages/i18n/src/computer-preview.ts
+msgid "{excess, plural, one {Backup skipped. Move at least # file out of the workspace.} other {Backup skipped. Move at least # files out of the workspace.}}"
+msgstr "{excess, plural, zero {تم تخطي النسخ الاحتياطي. انقل ملفًا واحدًا على الأقل خارج مساحة العمل.} one {تم تخطي النسخ الاحتياطي. انقل ملفًا واحدًا على الأقل خارج مساحة العمل.} two {تم تخطي النسخ الاحتياطي. انقل ملفين على الأقل خارج مساحة العمل.} few {تم تخطي النسخ الاحتياطي. انقل # ملفات على الأقل خارج مساحة العمل.} many {تم تخطي النسخ الاحتياطي. انقل # ملفًا على الأقل خارج مساحة العمل.} other {تم تخطي النسخ الاحتياطي. انقل # ملف على الأقل خارج مساحة العمل.}}"
+
 #: apps/mobile/components/thread/message-bubble.tsx
 msgid "{from} messaged {to}"
 msgstr "راسل {from} {to}"
@@ -983,14 +987,6 @@ msgstr "{schedule}، متوقف حتى تشغّله"
 #: apps/web/src/pages/settings/BillingSettingsPanel.tsx
 msgid "{seats, plural, one {# seat} other {# seats}}"
 msgstr "{seats, plural, one {مقعد واحد} two {مقعدان} few {# مقاعد} many {# مقعدًا} other {# مقعد}}"
-
-#: packages/i18n/src/computer-preview.ts
-msgid "{selected} files selected"
-msgstr "تم تحديد {selected} من الملفات"
-
-#: packages/i18n/src/computer-preview.ts
-msgid "{selected} selected"
-msgstr "تم تحديد {selected}"
 
 #: apps/mobile/app/(settings)/team-conversation.tsx
 msgid "{sender} rollup hours"
@@ -2640,6 +2636,10 @@ msgstr "اطلب من هذا البوت في المحادثة إعداد روت�
 msgid "Ask your bot about anything on your screen."
 msgstr "اسأل البوت عن أي شيء على شاشتك."
 
+#: packages/i18n/src/computer-preview.ts
+msgid "Ask your bot to find files to move. Save a copy elsewhere first."
+msgstr "اطلب من البوت الخاص بك العثور على ملفات لنقلها. احفظ نسخة في مكان آخر أولًا."
+
 #: apps/mobile/app/sign-in.tsx
 #: apps/web/src/pages/auth/PasswordResetUnavailable.tsx
 msgid "Ask your server administrator for help, or configure an email provider on the server to enable password resets."
@@ -2907,20 +2907,16 @@ msgid "Back to sign in"
 msgstr "العودة إلى تسجيل الدخول"
 
 #: packages/i18n/src/computer-preview.ts
-msgid "Backup skipped. Check for large files in the workspace."
-msgstr "تم تخطي النسخ الاحتياطي. تحقق من وجود ملفات كبيرة في مساحة العمل."
+msgid "Backup skipped. Check for large files."
+msgstr "تم تخطي النسخ الاحتياطي. تحقق من وجود ملفات كبيرة."
 
 #: packages/i18n/src/computer-preview.ts
-msgid "Backup skipped. Reduce the number of files in the workspace."
-msgstr "تم تخطي النسخ الاحتياطي. قلّل عدد الملفات في مساحة العمل."
+msgid "Backup skipped. Move at least {size} out of the workspace."
+msgstr "تم تخطي النسخ الاحتياطي. انقل ما لا يقل عن {size} خارج مساحة العمل."
 
 #: packages/i18n/src/computer-preview.ts
-msgid "Backup skipped. Reduce the workspace to {maximum} files or fewer."
-msgstr "تم تخطي النسخ الاحتياطي. قلّل مساحة العمل إلى {maximum} من الملفات أو أقل."
-
-#: packages/i18n/src/computer-preview.ts
-msgid "Backup skipped. Reduce the workspace to {maximum} or less."
-msgstr "تم تخطي النسخ الاحتياطي. قلّل حجم مساحة العمل إلى {maximum} أو أقل."
+msgid "Backup skipped. Too many files."
+msgstr "تم تخطي النسخ الاحتياطي. عدد الملفات كبير جدًا."
 
 #: apps/mobile/app/(settings)/organization/models.tsx
 #: apps/web/src/components/models/ProviderSettingsForm.tsx
@@ -9506,6 +9502,10 @@ msgstr "عدد المرات"
 msgid "How other bots see it"
 msgstr "كيف تراه البوتات الأخرى"
 
+#: apps/mobile/app/computer.tsx
+msgid "How to fix"
+msgstr "كيفية الإصلاح"
+
 #: packages/i18n/src/account/server-admin.ts
 msgid "How to get access"
 msgstr "كيفية الحصول على الوصول"
@@ -10200,10 +10200,6 @@ msgstr "آخر فحص {checkedAt}: تغيّر"
 #: apps/web/src/pages/routines/routine-editor/trigger-cards.tsx
 msgid "Last check {checkedAt}: no changes"
 msgstr "آخر فحص {checkedAt}: لا تغييرات"
-
-#: packages/i18n/src/computer-preview.ts
-msgid "Last saved {date}"
-msgstr "آخر حفظ {date}"
 
 #: packages/i18n/src/chat/working-label.ts
 msgid "Last step · Command"
@@ -16792,6 +16788,10 @@ msgstr "ابدأ استخدام Rakazo"
 #: apps/web/src/pages/shell/composer/composer-parts.tsx
 msgid "Start voice chat"
 msgstr "بدء محادثة صوتية"
+
+#: packages/i18n/src/computer-preview.ts
+msgid "Start with old archives. Back them up elsewhere before removing them."
+msgstr "ابدأ بالأرشيفات القديمة. احفظ نسخة احتياطية منها في مكان آخر قبل إزالتها."
 
 #: apps/mobile/app/(settings)/billing.tsx
 #: apps/web/src/components/billing/ModelCredits.tsx
