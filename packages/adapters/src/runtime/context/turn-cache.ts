@@ -3,11 +3,7 @@ import type { Api, Context, Message, Model } from "@earendil-works/pi-ai";
 import type { AgentRunModel, AgentRunRequest } from "@rakazo/adapter-kit";
 import { z } from "zod";
 import { turnRetentionMs } from "../pi/usage/pi-cache-retention.js";
-import {
-  removedThinking,
-  withoutSignedThinking,
-  withoutThinkingFrom,
-} from "../thinking-signatures.js";
+import { withoutSignedThinking, withoutThinkingFrom } from "../thinking-signatures.js";
 import {
   normalizedImageLimit,
   pruneStalePageStateContext,
@@ -177,7 +173,11 @@ export function makeTurnCache(
   shortenedResults: Iterable<Message>,
 ): TurnCache {
   const shortened = new Set(shortenedResults);
-  const stripped = sent.messages.flatMap((message, i) => (removedThinking in message ? [i] : []));
+  // These edits can precede a checkpoint. The original worker's object identities
+  // do not survive the round trip, but the message tags do.
+  const stripped = sent.messages.flatMap((message, i) =>
+    "rakazoRemovedThinking" in message ? [i] : [],
+  );
   const hashes = sent.messages.map(hash);
   const lastHistory = lastHistoryIndex(sent.messages);
   const prefix =
@@ -195,7 +195,9 @@ export function makeTurnCache(
       inputTokens: lastRequest.inputTokens,
     },
     ...(stripped.length ? { stripped } : {}),
-    shortened: sent.messages.flatMap((message, i) => (shortened.has(message) ? [i] : [])),
+    shortened: sent.messages.flatMap((message, i) =>
+      shortened.has(message) || "rakazoShortened" in message ? [i] : [],
+    ),
   };
 }
 
