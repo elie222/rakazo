@@ -24,6 +24,8 @@ import {
   replaceComputer,
   waitForRunComputerLease,
 } from "./computer-lifecycle.js";
+import { needsOriginalDisk } from "./computer-recovery.js";
+import { retireComputer } from "./computer-replacement.js";
 import {
   hasComputerRepairConflict,
   performComputerUpdate,
@@ -207,6 +209,10 @@ describePostgres("Team Computer takeover recovery (PostgreSQL)", () => {
         await expect(save()).rejects.toBeInstanceOf(WorkspaceTooLargeError);
         const gone = sandboxNotFoundError("missing disk");
         if (cleanup === "idle") {
+          // Older releases recorded the refusal without identifying the disk.
+          await prisma.$executeRaw`
+            UPDATE "computers" SET "homeSaveLimit" = "homeSaveLimit" - 'disk' WHERE id = ${row.id}
+          `;
           vi.spyOn(sandbox, "exportWorkspace").mockImplementation(() => {
             throw gone;
           });
@@ -254,6 +260,13 @@ describePostgres("Team Computer takeover recovery (PostgreSQL)", () => {
         await expect(
           provisionComputer(lifecycle, row.id, { ...context, botId: undefined }),
         ).rejects.toBeInstanceOf(ComputerRecoveryRequiredError);
+        if (cleanup === "idle") {
+          await retireComputer(lifecycle, row.id, "recover", context);
+          await provisionComputer(lifecycle, row.id, { ...context, botId: undefined });
+          const next = await prisma.computer.findUniqueOrThrow({ where: { id: row.id } });
+          expect(next.state).toBe("running");
+          expect(needsOriginalDisk(next)).toBe(false);
+        }
       } finally {
         await prisma.computer.delete({ where: { id: row.id } });
         await rm(root, { recursive: true, force: true });

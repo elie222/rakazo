@@ -1677,6 +1677,14 @@ describe("computer provisioning", () => {
       protected: true,
     },
     {
+      saved: "a refused save recorded before disk identifiers were available",
+      homeRevision: "revision-1",
+      homeRevisionAt: savedAt,
+      expected: savedAt,
+      refusal: { ...refused, disk: undefined },
+      protected: true,
+    },
+    {
       saved: "a refusal on a different disk",
       homeRevision: "revision-1",
       homeRevisionAt: savedAt,
