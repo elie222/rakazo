@@ -47,6 +47,8 @@ let syncing = false;
 let lastError = "";
 let cachedStatus = null;
 let flushTimer = null;
+let activeFlushPromise = null;
+let flushAgain = false;
 let uploadQueue = Promise.resolve();
 
 function enqueueUpload(fn) {
@@ -397,7 +399,7 @@ async function enqueuePendingSiteSync(siteKey, origin, tabId, options = {}) {
       origin: origin ?? prev?.origin ?? null,
       tabId: tabId ?? prev?.tabId ?? null,
       allowEmpty: Boolean(options.allowEmpty) || Boolean(prev?.allowEmpty),
-      version: Number(prev?.version ?? 0) + 1,
+      version: crypto.randomUUID(),
     };
     await savePendingQueue(queue);
     await resetPendingRetry();
@@ -412,7 +414,7 @@ async function enqueuePendingSiteSync(siteKey, origin, tabId, options = {}) {
   chrome.alarms.create(FLUSH_ALARM_NAME, { when: Date.now() + COOKIE_DEBOUNCE_MS + 500 });
 }
 
-async function flushPendingQueue() {
+async function runPendingQueueFlushOnce() {
   const config = await loadConfig();
   if (!config?.token || config.paused || config.pendingDisconnect) {
     return;
@@ -460,7 +462,7 @@ async function flushPendingQueue() {
     }
   }
   await resetPendingRetry();
-  // Remove only entries whose version matches what we captured, preserving newer concurrent updates.
+  // Remove only entries whose unique version matches what we captured, preserving newer updates.
   await enqueueQueueMutation(async () => {
     const latestQueue = await loadPendingQueue();
     let changed = false;
@@ -474,6 +476,24 @@ async function flushPendingQueue() {
     }
     if (changed) await savePendingQueue(latestQueue);
   });
+}
+
+function flushPendingQueue() {
+  if (activeFlushPromise) {
+    flushAgain = true;
+    return activeFlushPromise;
+  }
+  activeFlushPromise = (async () => {
+    try {
+      do {
+        flushAgain = false;
+        await runPendingQueueFlushOnce();
+      } while (flushAgain);
+    } finally {
+      activeFlushPromise = null;
+    }
+  })();
+  return activeFlushPromise;
 }
 
 async function syncOpenAllowedTabs() {
