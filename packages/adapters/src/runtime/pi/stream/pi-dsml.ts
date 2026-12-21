@@ -71,9 +71,25 @@ export async function* rejectTextToolCalls(
   function* releaseBeforeCall() {
     for (const { event, end } of held) {
       if (end > detector.callStart) break;
-      yield event;
+      yield forward(event);
     }
     held.length = 0;
+  }
+  // Providers reuse one live partial, which can already hold later text, so forwarded partials
+  // carry only the text that passed the detector.
+  const accepted: string[] = [];
+  function forward(event: AssistantMessageEvent): AssistantMessageEvent {
+    if (event.type === "text_delta")
+      accepted[event.contentIndex] = (accepted[event.contentIndex] ?? "") + event.delta;
+    if (!("partial" in event)) return event;
+    const ahead = event.partial.content.some(
+      (part, index) => part.type === "text" && part.text !== (accepted[index] ?? ""),
+    );
+    if (!ahead) return event;
+    const content = event.partial.content.map((part, index) =>
+      part.type === "text" ? { ...part, text: accepted[index] ?? "" } : part,
+    );
+    return { ...event, partial: { ...event.partial, content } };
   }
   let leaked = false;
   for await (const event of stream) {
@@ -124,8 +140,8 @@ export async function* rejectTextToolCalls(
         continue;
       }
     }
-    for (const { event: release } of held) yield release;
+    for (const { event: release } of held) yield forward(release);
     held.length = 0;
-    yield event;
+    yield forward(event);
   }
 }
