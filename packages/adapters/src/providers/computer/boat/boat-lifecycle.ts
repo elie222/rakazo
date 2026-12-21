@@ -164,9 +164,17 @@ export class BoatLifecycle {
   ): Promise<{ started: boolean; size?: ComputerSize }> {
     const timings = { statusReads: 0, statusReadMs: 0, resumeMs: 0, pollDelayMs: 0 };
     const logWait = sandboxWaitLog(id, "start", { timings });
+    const read = async () => {
+      const reading = Date.now();
+      const { sandbox } = await this.client.get({ sandboxId: id }, { signal });
+      timings.statusReads++;
+      timings.statusReadMs += Date.now() - reading;
+      return sandbox;
+    };
+    let resumed: BoatMachine | undefined;
     const resume = async () => {
       const resuming = Date.now();
-      await this.resumeAt(id, signal, reconnect, startType, ttlSeconds);
+      resumed = await this.resumeAt(id, signal, reconnect, startType, ttlSeconds);
       timings.resumeMs += Date.now() - resuming;
     };
     const gone = (sandbox: BoatMachine, reason: string) => {
@@ -195,10 +203,8 @@ export class BoatLifecycle {
       if (signal?.aborted) {
         throw signal.reason ?? new Error("Boat preparation aborted");
       }
-      const reading = Date.now();
-      const { sandbox } = await this.client.get({ sandboxId: id }, { signal });
-      timings.statusReads++;
-      timings.statusReadMs += Date.now() - reading;
+      const sandbox = resumed ?? (await read());
+      resumed = undefined;
       // Commands do not cancel a pending stop. Only reconnect must wait before reusing the guest.
       if (RUNNABLE_STATES.has(sandbox.state) && !(reconnect && boatStopInProgress(sandbox))) {
         if (started)
@@ -259,6 +265,8 @@ export class BoatLifecycle {
         logRecovery("wait", await this.recover(id, signal, resume));
         recovering = started = true;
       }
+      // A completed resume can include the live machine. Reuse the normal readiness path.
+      if (resumed) continue;
       if (Date.now() >= deadline) {
         if (sandbox.state !== "error") {
           const error = new SandboxUnavailableError({
@@ -370,10 +378,10 @@ export class BoatLifecycle {
     reconnect: { type?: SandboxTypeEnum } | undefined,
     startType: SandboxTypeEnum | undefined,
     ttlSeconds?: number,
-  ): Promise<void> {
+  ): Promise<BoatMachine | undefined> {
     if (reconnect) return this.resume(id, signal, reconnect.type, ttlSeconds);
     try {
-      await this.resume(id, signal, startType, ttlSeconds);
+      return await this.resume(id, signal, startType, ttlSeconds);
     } catch (error) {
       if (!startType || !(error instanceof SandboxSizeUnavailableError)) throw error;
       getLogger().warn("sandbox.size_unavailable", {
@@ -381,7 +389,7 @@ export class BoatLifecycle {
         size: boatComputerSize(startType),
         reason: error.reason,
       });
-      await this.resume(id, signal, undefined, ttlSeconds);
+      return this.resume(id, signal, undefined, ttlSeconds);
     }
   }
 
@@ -390,15 +398,24 @@ export class BoatLifecycle {
     signal?: AbortSignal,
     type?: SandboxTypeEnum,
     ttlSeconds = BOAT_TTL_SECONDS,
-  ): Promise<void> {
+  ): Promise<BoatMachine | undefined> {
     try {
-      await this.client.resume(
+      const result = await this.client.resume(
         {
           sandboxId: id,
           resumeRequest: { noEnv: true, ttlSeconds, ...(type ? { type } : {}) },
         },
         { signal },
       );
+      const machine = result.sandbox;
+      if (
+        result.ok &&
+        machine?.id === id &&
+        RUNNABLE_STATES.has(machine.state) &&
+        !boatStopInProgress(machine) &&
+        !machine.dataExpiredAt
+      )
+        return machine;
     } catch (error) {
       // Another job's resume is already bringing it up; the caller waits for that one.
       if (!boatResumeInProgress(error)) throw boatSizeError(error);
