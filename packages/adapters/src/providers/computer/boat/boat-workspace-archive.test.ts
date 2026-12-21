@@ -183,9 +183,9 @@ describe.skipIf(!gnuTools)("Boat workspace archive script", () => {
     );
   });
 
-  it("stages one archive at a time on a tight disk and rejects a changed list", async () => {
+  it.each([5, 7])("splits 6 bytes with %i free and rejects a changed list", async (free) => {
     const { dir, put, home, archive } = await workspace();
-    await writeFile(path.join(dir, "df"), "#!/bin/sh\necho 5\n", { mode: 0o755 });
+    await writeFile(path.join(dir, "df"), `#!/bin/sh\necho ${free}\n`, { mode: 0o755 });
     await put("a\nfile", "one");
     await put("b", "two");
     const limits = { maxFiles: 2, maxBytes: 6 };

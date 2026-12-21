@@ -55,6 +55,10 @@ export function parseSelection(output: string) {
   return { ...selected, groups: groups.filter((g) => g.files > 0) };
 }
 
+// Include tar headers and padding even when the raw file bytes fit on disk.
+const entryOverhead = 2048;
+export const needsParts = `if [ "$files" -gt 1 ] && [ "$available" -gt 0 ] && [ "$((bytes + files * ${entryOverhead}))" -gt "$((available * 3 / 4))" ]; then`;
+
 // Split the original inventory, never a fresh walk per part. A single large file
 // still gets a chance to fit compressed. Keep the normal path for tiny disks
 // that would otherwise require hundreds of API requests.
@@ -72,7 +76,7 @@ with open(archive+'.list','rb') as src, open(archive+'.sizes','rb') as sizes:
     count = total = 0
     for name in names(src):
         size = int(next(sizes))
-        if count and total + size + (count+1)*2048 > budget:
+        if count and total + size + (count+1)*${entryOverhead} > budget:
             finish()
             if len(parts) >= ${MAX_PARTS}: sys.exit(0)
             count = total = 0

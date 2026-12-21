@@ -58,6 +58,7 @@ import type { BoatCommands } from "./boat-commands.js";
 import { BoatApiError } from "./boat-errors.js";
 import { filterExport } from "./boat-export.js";
 import {
+  needsParts,
   PARTS_READY,
   parseParts,
   parseSelection,
@@ -895,7 +896,7 @@ export function archiveBoatWorkspaceCommand(
     'available=$(df -B1 --output=avail /tmp 2>/dev/null | tail -1 | tr -d " ")',
     ...(limits
       ? [
-          'if [ "$files" -gt 1 ] && [ "$available" -gt 0 ] && [ "$bytes" -gt "$available" ]; then',
+          needsParts,
           `  ${prepareParts}`,
           `  if [ "$?" -eq ${PARTS_READY} ]; then ${cleanup}; exit ${PARTS_READY}; fi`,
           '  rm -f -- "$archive.part."[0-9]*',
