@@ -35,7 +35,7 @@ import {
   shouldSkipPortableWorkspaceFile,
   WORKSPACE_SAVE_LIMITS,
 } from "../storage/workspace-save-policy.js";
-import { stagingPeers, workspaceStaging, writeStagedChunk } from "../storage/workspace-staging.js";
+import { writeStagedChunk } from "../storage/workspace-staging.js";
 import { currentSaveLimit, measureComputerDisk, saveLimitDisk } from "./computer-disk.js";
 import { suspensionWindow } from "./computer-execution-lease.js";
 import {
@@ -46,7 +46,7 @@ import {
 import { sandboxKindCapabilities } from "./sandbox/sandbox-kind-capabilities.js";
 import { BrowserStillRunningError } from "./screens/computer-screens.js";
 import { normalizeWorkspacePath, teamBotWorkspaceDirectory } from "./screens/computer-support.js";
-import { ExportCacheMiss, WorkspaceExport } from "./workspace-export.js";
+import { ExportCacheMiss, exportStaging, WorkspaceExport } from "./workspace-export.js";
 
 export {
   shouldSkipPortableWorkspaceFile,
@@ -568,7 +568,7 @@ export async function checkpointComputerWorkspace(
             ? await home.createStaging()
             : await createStagingDirectory();
         const staging = stagingDirectory;
-        const disk = await workspaceStaging(staging.path, undefined, stagingPeers(staging.path));
+        const disk = await exportStaging(home, staging.path, saveLimits.maxBytes);
         limits = { ...saveLimits, maxBytes: Math.min(saveLimits.maxBytes, disk.available) };
         if (
           reuse &&
@@ -602,7 +602,7 @@ export async function checkpointComputerWorkspace(
         break;
       } catch (error) {
         if (!reuse || !(error instanceof ExportCacheMiss)) throw error;
-        WorkspaceExport.plans.get(limits)?.invalidate();
+        await WorkspaceExport.plans.get(limits)?.invalidate();
         context.signal.throwIfAborted();
         await stagingDirectory?.remove();
         stagingDirectory = undefined;
@@ -633,17 +633,17 @@ export async function checkpointComputerWorkspace(
     commitStarted = performance.now();
     const plan = WorkspaceExport.plans.get(limits);
     const counts = filtered ? undefined : (plan?.summary(copied) ?? copied);
-    const revision =
-      home instanceof ObjectAgentHomeStore
-        ? await home.commit(homeKey, staging.path, context, counts, record?.claim)
-        : await home.commit(homeKey, staging.path, context);
+    const objectStore = home instanceof ObjectAgentHomeStore;
+    const revision = objectStore
+      ? await home.commit(homeKey, staging.path, context, counts, record?.claim)
+      : await home.commit(homeKey, staging.path, context);
     if (
       home instanceof RemoteDiskAgentHomeStore &&
       sandboxKindCapabilities(computer.kind).serverHomeMount === "always"
     ) {
       await home.markHostCacheRevision(homeKey, revision);
     }
-    if (counts) plan?.remember();
+    if (counts) await plan?.remember(objectStore ? staging.path : undefined);
     outcome = "committed";
     return revision;
   } catch (error) {
