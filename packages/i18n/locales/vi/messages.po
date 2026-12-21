@@ -4311,6 +4311,10 @@ msgstr "Mã"
 msgid "Code from {host}"
 msgstr "Mã từ {host}"
 
+#: apps/web/src/components/messages/CodeModeActivity.tsx
+msgid "Code Mode for this run"
+msgstr "Chế độ Code cho lần chạy này"
+
 #. js-lingui-explicit-id
 #: packages/i18n/src/avatar-messages.ts
 msgid "Coffee"
@@ -6804,6 +6808,10 @@ msgstr "Không thể xóa quyền phê duyệt Live."
 msgid "Couldn't install this app. Try again."
 msgstr "Không cài được ứng dụng này. Thử lại."
 
+#: apps/web/src/components/messages/CodeModeActivity.tsx
+msgid "Couldn’t load activity. Reopen to retry."
+msgstr "Không tải được hoạt động. Hãy mở lại để thử lại."
+
 #: apps/mobile/app/mail/index.tsx
 #: apps/web/src/pages/space/Mail.tsx
 msgid "Couldn't load conversation"
@@ -9068,6 +9076,10 @@ msgstr "Tạo chân dung"
 msgid "Generate a set"
 msgstr "Tạo một bộ"
 
+#: apps/web/src/components/messages/CodeModeActivity.tsx
+msgid "Generated"
+msgstr "Đã tạo"
+
 #: apps/mobile/app/(settings)/billing.tsx
 msgid "Get a free month for each friend who starts a trial."
 msgstr "Nhận một tháng miễn phí cho mỗi người bạn bắt đầu dùng thử."
@@ -10537,6 +10549,7 @@ msgstr "Đang tải nhà cung cấp giọng nói…"
 #: apps/web/src/components/credential-providers/ProviderLogins.tsx
 #: apps/web/src/components/integrations/plugin-marketplace.tsx
 #: apps/web/src/components/integrations/skills-dialog.tsx
+#: apps/web/src/components/messages/CodeModeActivity.tsx
 #: apps/web/src/components/PageLoading.tsx
 #: apps/web/src/components/spaces/OrganizationMembersSettings.tsx
 #: apps/web/src/components/spaces/SpaceMembersSettings.tsx
@@ -12041,6 +12054,10 @@ msgstr "Không có lượt chạy nào khớp bộ lọc."
 #: apps/web/src/pages/space/ActivityList.tsx
 msgid "No runs yet"
 msgstr "Chưa có lượt chạy"
+
+#: apps/web/src/components/messages/CodeModeActivity.tsx
+msgid "No script available."
+msgstr "Không có tập lệnh nào."
 
 #: apps/web/src/components/views/board-view.tsx
 msgid "No select field for board view"
@@ -14539,6 +14556,10 @@ msgstr "Thay thông tin đăng nhập đã lưu cho {0}"
 msgid "Replaces the login saved for {site}"
 msgstr "Thay thông tin đăng nhập đã lưu cho {site}"
 
+#: apps/web/src/components/messages/CodeModeActivity.tsx
+msgid "Replay"
+msgstr "Phát lại"
+
 #: apps/mobile/app/(settings)/general.tsx
 msgid "Replies and completed work"
 msgstr "Câu trả lời và việc đã xong"
@@ -16625,6 +16646,10 @@ msgstr "Âm thanh cho cảnh báo cần chú ý"
 msgid "Source"
 msgstr "Nguồn"
 
+#: apps/web/src/components/messages/CodeModeActivity.tsx
+msgid "Source withheld for privacy."
+msgstr "Nguồn bị ẩn để bảo mật quyền riêng tư."
+
 #: apps/mobile/app/(settings)/_layout.tsx
 #: apps/mobile/app/new-bot.tsx
 #: apps/mobile/app/new-section.tsx
@@ -18133,6 +18158,12 @@ msgstr "Tham số công cụ phải là một đối tượng JSON"
 #: apps/web/src/lib/routines/routine-draft.ts
 msgid "Tool arguments must be JSON"
 msgstr "Tham số công cụ phải là JSON"
+
+#. placeholder {0}: item.inputBytes
+#. placeholder {1}: item.outputBytes
+#: apps/web/src/components/messages/CodeModeActivity.tsx
+msgid "Tool data {0} bytes, returned {1} bytes"
+msgstr "Dữ liệu công cụ {0} byte, trả về {1} byte"
 
 #: apps/web/src/pages/routines/routine-editor/trigger-cards.tsx
 msgid "Tool name"

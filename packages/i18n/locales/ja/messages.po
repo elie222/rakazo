@@ -4311,6 +4311,10 @@ msgstr "コード"
 msgid "Code from {host}"
 msgstr "{host}からのコード"
 
+#: apps/web/src/components/messages/CodeModeActivity.tsx
+msgid "Code Mode for this run"
+msgstr "この実行のコードモード"
+
 #. js-lingui-explicit-id
 #: packages/i18n/src/avatar-messages.ts
 msgid "Coffee"
@@ -6804,6 +6808,10 @@ msgstr "ライブの承認を削除できませんでした。"
 msgid "Couldn't install this app. Try again."
 msgstr "このアプリをインストールできませんでした。もう一度お試しください。"
 
+#: apps/web/src/components/messages/CodeModeActivity.tsx
+msgid "Couldn’t load activity. Reopen to retry."
+msgstr "アクティビティを読み込めませんでした。開き直して再試行してください。"
+
 #: apps/mobile/app/mail/index.tsx
 #: apps/web/src/pages/space/Mail.tsx
 msgid "Couldn't load conversation"
@@ -9068,6 +9076,10 @@ msgstr "ポートレートを生成"
 msgid "Generate a set"
 msgstr "セットを生成"
 
+#: apps/web/src/components/messages/CodeModeActivity.tsx
+msgid "Generated"
+msgstr "生成済み"
+
 #: apps/mobile/app/(settings)/billing.tsx
 msgid "Get a free month for each friend who starts a trial."
 msgstr "友だちがトライアルを開始するたびに、1か月無料になります。"
@@ -10537,6 +10549,7 @@ msgstr "音声プロバイダーを読み込み中…"
 #: apps/web/src/components/credential-providers/ProviderLogins.tsx
 #: apps/web/src/components/integrations/plugin-marketplace.tsx
 #: apps/web/src/components/integrations/skills-dialog.tsx
+#: apps/web/src/components/messages/CodeModeActivity.tsx
 #: apps/web/src/components/PageLoading.tsx
 #: apps/web/src/components/spaces/OrganizationMembersSettings.tsx
 #: apps/web/src/components/spaces/SpaceMembersSettings.tsx
@@ -12041,6 +12054,10 @@ msgstr "このフィルターに一致する実行はありません。"
 #: apps/web/src/pages/space/ActivityList.tsx
 msgid "No runs yet"
 msgstr "実行はまだありません"
+
+#: apps/web/src/components/messages/CodeModeActivity.tsx
+msgid "No script available."
+msgstr "利用可能なスクリプトがありません。"
 
 #: apps/web/src/components/views/board-view.tsx
 msgid "No select field for board view"
@@ -14539,6 +14556,10 @@ msgstr "{0}に保存されているログインを置き換えます"
 msgid "Replaces the login saved for {site}"
 msgstr "{site} に保存されたログインを置き換えます"
 
+#: apps/web/src/components/messages/CodeModeActivity.tsx
+msgid "Replay"
+msgstr "リプレイ"
+
 #: apps/mobile/app/(settings)/general.tsx
 msgid "Replies and completed work"
 msgstr "返信と完了した作業"
@@ -16625,6 +16646,10 @@ msgstr "要対応の通知音"
 msgid "Source"
 msgstr "ソース"
 
+#: apps/web/src/components/messages/CodeModeActivity.tsx
+msgid "Source withheld for privacy."
+msgstr "プライバシー保護のため、ソースは非表示です。"
+
 #: apps/mobile/app/(settings)/_layout.tsx
 #: apps/mobile/app/new-bot.tsx
 #: apps/mobile/app/new-section.tsx
@@ -18133,6 +18158,12 @@ msgstr "ツールの引数はJSONオブジェクトである必要がありま�
 #: apps/web/src/lib/routines/routine-draft.ts
 msgid "Tool arguments must be JSON"
 msgstr "ツールの引数はJSONである必要があります"
+
+#. placeholder {0}: item.inputBytes
+#. placeholder {1}: item.outputBytes
+#: apps/web/src/components/messages/CodeModeActivity.tsx
+msgid "Tool data {0} bytes, returned {1} bytes"
+msgstr "ツールデータ {0} バイト、返却 {1} バイト"
 
 #: apps/web/src/pages/routines/routine-editor/trigger-cards.tsx
 msgid "Tool name"

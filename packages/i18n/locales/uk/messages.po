@@ -4306,6 +4306,10 @@ msgstr "Код"
 msgid "Code from {host}"
 msgstr "Код із {host}"
 
+#: apps/web/src/components/messages/CodeModeActivity.tsx
+msgid "Code Mode for this run"
+msgstr "Режим коду для цього запуску"
+
 #. js-lingui-explicit-id
 #: packages/i18n/src/avatar-messages.ts
 msgid "Coffee"
@@ -6799,6 +6803,10 @@ msgstr "Не вдалося скасувати схвалення Live."
 msgid "Couldn't install this app. Try again."
 msgstr "Не вдалося встановити цей застосунок. Спробуйте ще раз."
 
+#: apps/web/src/components/messages/CodeModeActivity.tsx
+msgid "Couldn’t load activity. Reopen to retry."
+msgstr "Не вдалося завантажити активність. Відкрийте знову, щоб повторити."
+
 #: apps/mobile/app/mail/index.tsx
 #: apps/web/src/pages/space/Mail.tsx
 msgid "Couldn't load conversation"
@@ -9063,6 +9071,10 @@ msgstr "Згенерувати портрет"
 msgid "Generate a set"
 msgstr "Згенерувати набір"
 
+#: apps/web/src/components/messages/CodeModeActivity.tsx
+msgid "Generated"
+msgstr "Згенеровано"
+
 #: apps/mobile/app/(settings)/billing.tsx
 msgid "Get a free month for each friend who starts a trial."
 msgstr "Отримуйте безплатний місяць за кожного друга, який почне пробний період."
@@ -10532,6 +10544,7 @@ msgstr "Завантажуємо постачальників голосу…"
 #: apps/web/src/components/credential-providers/ProviderLogins.tsx
 #: apps/web/src/components/integrations/plugin-marketplace.tsx
 #: apps/web/src/components/integrations/skills-dialog.tsx
+#: apps/web/src/components/messages/CodeModeActivity.tsx
 #: apps/web/src/components/PageLoading.tsx
 #: apps/web/src/components/spaces/OrganizationMembersSettings.tsx
 #: apps/web/src/components/spaces/SpaceMembersSettings.tsx
@@ -12036,6 +12049,10 @@ msgstr "Жоден запуск не відповідає цим фільтра�
 #: apps/web/src/pages/space/ActivityList.tsx
 msgid "No runs yet"
 msgstr "Запусків ще немає"
+
+#: apps/web/src/components/messages/CodeModeActivity.tsx
+msgid "No script available."
+msgstr "Скрипт недоступний."
 
 #: apps/web/src/components/views/board-view.tsx
 msgid "No select field for board view"
@@ -14534,6 +14551,10 @@ msgstr "Замінює збережений логін для {0}"
 msgid "Replaces the login saved for {site}"
 msgstr "Замінює збережений логін для {site}"
 
+#: apps/web/src/components/messages/CodeModeActivity.tsx
+msgid "Replay"
+msgstr "Повторити"
+
 #: apps/mobile/app/(settings)/general.tsx
 msgid "Replies and completed work"
 msgstr "Відповіді та завершена робота"
@@ -16620,6 +16641,10 @@ msgstr "Звук для сповіщень, що потребують уваги
 msgid "Source"
 msgstr "Джерело"
 
+#: apps/web/src/components/messages/CodeModeActivity.tsx
+msgid "Source withheld for privacy."
+msgstr "Джерело приховано з міркувань приватності."
+
 #: apps/mobile/app/(settings)/_layout.tsx
 #: apps/mobile/app/new-bot.tsx
 #: apps/mobile/app/new-section.tsx
@@ -18128,6 +18153,12 @@ msgstr "Аргументи інструмента мають бути об'єк�
 #: apps/web/src/lib/routines/routine-draft.ts
 msgid "Tool arguments must be JSON"
 msgstr "Аргументи інструмента мають бути JSON"
+
+#. placeholder {0}: item.inputBytes
+#. placeholder {1}: item.outputBytes
+#: apps/web/src/components/messages/CodeModeActivity.tsx
+msgid "Tool data {0} bytes, returned {1} bytes"
+msgstr "Дані інструмента: {0} Б, повернуто: {1} Б"
 
 #: apps/web/src/pages/routines/routine-editor/trigger-cards.tsx
 msgid "Tool name"
