@@ -63,9 +63,13 @@ const SSH_SETTINGS = new Set([
   "userknownhostsfile",
 ]);
 const SEPARATOR = " \t\n;&|()<>";
-// A plainly remote host: a name with a letter, or an IPv4 address outside 0.x and 127.x.
-const REMOTE_HOST =
-  /^(?:[\w.-]+@)?(?!localhost|ip6-)(?:(?=[^@]*[a-z])[a-z\d-]+(?:\.[a-z\d-]+)*|(?!0\.|127\.)\d{1,3}(?:\.\d{1,3}){3})$/i;
+// A plainly remote host: a name starting with a letter, or a plain dotted IPv4 address outside 0.x
+// and 127.x. Other numeric spellings (0177.0.0.1, 0x7f000001) can mean this machine.
+const OCTET = "(?:0|[1-9]\\d{0,2})";
+const REMOTE_HOST = new RegExp(
+  `^(?:[\\w.-]+@)?(?!localhost|ip6-)(?:[a-z][a-z\\d-]*(?:\\.[a-z\\d-]+)*|(?!0\\.|127\\.)${OCTET}(?:\\.${OCTET}){3})$`,
+  "i",
+);
 
 /**
  * The command with the remote command of each plain `ssh [options] host ...` blanked out. Only

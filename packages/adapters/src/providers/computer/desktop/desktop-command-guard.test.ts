@@ -63,6 +63,9 @@ describe("desktop-protection guard", () => {
     "rm -rf $(ssh gpu-box 'echo ~/.browser-profiles')",
     "ssh gpu-box 'echo ~/.browser-profiles' | xargs rm -rf",
     'ssh gpu-box "pkill $(echo chromium)"',
+    "ssh 0177.0.0.1 'pkill chromium'",
+    "ssh 0x7f000001 'pkill chromium'",
+    "ssh 2130706433 'pkill chromium'",
   ])("refuses %s", (command) => {
     expect(protectedComputerLifecycleRefusal(command)).toBeDefined();
   });
