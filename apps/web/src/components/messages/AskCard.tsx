@@ -29,6 +29,7 @@ import { allowEverySiteLabel, alwaysAllowActionLabel } from "@rakazo/i18n/approv
 import { routineApprovalActionLabel } from "@rakazo/i18n/routine-approval";
 import {
   Button,
+  Checkbox,
   Collapsible,
   CollapsibleContent,
   CollapsibleTrigger,
@@ -38,6 +39,7 @@ import {
   DropdownMenuItem,
   DropdownMenuTrigger,
   Input,
+  Label,
   Spinner,
   Textarea,
 } from "@rakazo/ui-web";
@@ -611,41 +613,53 @@ function PromptAskCard({
         </form>
       ) : optionQuestion ? (
         <div className="mt-2.5 space-y-0.5">
-          {shownOptions?.map((action) => (
-            <OptionRow
-              key={action.id}
-              letter={askOptionLetter(askActions?.indexOf(action) ?? 0)}
-              selected={
-                answered
-                  ? (selectedIds?.includes(action.id) ?? false)
-                  : multiple && action.id !== AGENT_IMPORT_ASK_ACTION_ID
-                    ? picked.includes(action.id)
-                    : undefined
-              }
-              dimmed={optionsClosed && !selectedIds}
-              disabled={optionsClosed || submitting}
-              onClick={() =>
-                action.id === AGENT_IMPORT_ASK_ACTION_ID
-                  ? onOpenAgentImport?.()
-                  : multiple
-                    ? setPicked((ids) => toggleAskChoice(ids, action.id))
+          {shownOptions?.map((action) =>
+            multiple && action.id !== AGENT_IMPORT_ASK_ACTION_ID ? (
+              <Label
+                key={action.id}
+                className={cn(
+                  "-mx-2 gap-3 rounded-lg px-2 py-2.5 text-body-lg font-normal leading-normal text-foreground",
+                  !optionsClosed && !submitting && "cursor-pointer hover:bg-accent",
+                  optionsClosed && !selectedIds && "text-muted-foreground",
+                )}
+              >
+                <Checkbox
+                  checked={(optionsClosed ? selectedIds : picked)?.includes(action.id) ?? false}
+                  disabled={optionsClosed || submitting}
+                  onCheckedChange={() => setPicked((ids) => toggleAskChoice(ids, action.id))}
+                  className="size-5 data-disabled:opacity-100"
+                  aria-label={action.label}
+                />
+                <span dir={majorityDirection(action.label)}>{action.label}</span>
+              </Label>
+            ) : (
+              <OptionRow
+                key={action.id}
+                letter={askOptionLetter(askActions?.indexOf(action) ?? 0)}
+                selected={answered ? (selectedIds?.includes(action.id) ?? false) : undefined}
+                dimmed={optionsClosed && !selectedIds}
+                disabled={optionsClosed || submitting}
+                onClick={() =>
+                  action.id === AGENT_IMPORT_ASK_ACTION_ID
+                    ? onOpenAgentImport?.()
                     : void submitAnswer(action.id)
-              }
-            >
-              {pendingAction === action.id ? (
-                <Trans>Sending…</Trans>
-              ) : action.id === AGENT_IMPORT_ASK_ACTION_ID ? (
-                <Trans>Move from another assistant</Trans>
-              ) : (
-                action.label
-              )}
-              {selectedIds ? (
-                <span className="sr-only">
-                  <Trans>Your answer</Trans>
-                </span>
-              ) : null}
-            </OptionRow>
-          ))}
+                }
+              >
+                {pendingAction === action.id ? (
+                  <Trans>Sending…</Trans>
+                ) : action.id === AGENT_IMPORT_ASK_ACTION_ID ? (
+                  <Trans>Move from another assistant</Trans>
+                ) : (
+                  action.label
+                )}
+                {selectedIds ? (
+                  <span className="sr-only">
+                    <Trans>Your answer</Trans>
+                  </span>
+                ) : null}
+              </OptionRow>
+            ),
+          )}
           {multiple && !optionsClosed ? (
             <Button
               className="mt-2 w-full"

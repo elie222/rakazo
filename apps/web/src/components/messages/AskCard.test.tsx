@@ -439,19 +439,23 @@ it("sends a set of choices only after confirmation and preserves the receipt", a
   const onAnswer = vi.fn(async () => undefined);
   await render(block, undefined, onAnswer);
   expect(button("Send")!.disabled).toBe(true);
-  for (const name of ["AParis", "BLondon", "AParis", "CRome"])
-    await act(async () => button(name)!.click());
+  const boxes = container.querySelectorAll<HTMLElement>('[role="checkbox"]');
+  await act(async () => boxes[0]!.click());
+  expect(boxes[0]!.getAttribute("aria-checked")).toBe("true");
+  for (const index of [1, 0, 2]) await act(async () => boxes[index]!.closest("label")!.click());
+  expect(boxes[0]!.getAttribute("aria-checked")).toBe("false");
+  expect(container.querySelectorAll('[role="checkbox"][aria-checked="true"]')).toHaveLength(2);
   expect(onAnswer).not.toHaveBeenCalled();
   await act(async () => button("Send")!.click());
   expect(onAnswer.mock.calls).toEqual([[["london", "rome"]]]);
-  expect(button("AParis")).toBeUndefined();
+  expect(container.textContent).not.toContain("Paris");
   await render({
     ...block,
     status: "answered",
     answer: "London, Rome",
     selectedIds: ["london", "rome"],
   });
-  expect(container.querySelectorAll('[aria-pressed="true"]')).toHaveLength(2);
+  expect(container.querySelectorAll('[role="checkbox"][aria-checked="true"]')).toHaveLength(2);
   expect(button("Send")).toBeUndefined();
 });
 

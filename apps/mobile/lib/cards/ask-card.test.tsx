@@ -49,12 +49,14 @@ vi.mock("react-native", async () => {
       children,
       onPress,
       disabled,
+      accessibilityRole,
       accessibilityState,
     }: {
       children?: ReactNode;
       onPress?: () => void;
       disabled?: boolean;
-      accessibilityState?: { selected?: boolean };
+      accessibilityRole?: string;
+      accessibilityState?: { selected?: boolean; checked?: boolean };
     }) =>
       createElement(
         "button",
@@ -62,6 +64,8 @@ vi.mock("react-native", async () => {
           type: "button",
           onClick: onPress,
           disabled,
+          role: accessibilityRole,
+          "aria-checked": accessibilityState?.checked,
           "data-row": "true",
           "data-selected": accessibilityState?.selected?.toString(),
         },
@@ -795,6 +799,7 @@ it("lets people toggle several answers before sending once", async () => {
   );
   const buttons = container.querySelectorAll("button");
   for (const index of [0, 1]) await act(async () => buttons[index]!.click());
+  expect(container.querySelectorAll('[role="checkbox"][aria-checked="true"]')).toHaveLength(2);
   expect(onAnswer).not.toHaveBeenCalled();
   await act(async () => buttons[2]!.click());
   expect(onAnswer.mock.calls).toEqual([[["a", "b"]]]);

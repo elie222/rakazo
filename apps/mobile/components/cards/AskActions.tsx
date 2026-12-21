@@ -181,7 +181,7 @@ export function AskActions({
           return (
             <AskOptionRow
               key={action.id}
-              letter={askOptionLetter(actions.indexOf(action))}
+              letter={multiple ? undefined : askOptionLetter(actions.indexOf(action))}
               label={label}
               selected={chosen}
               muted={Boolean(disabled && !chosen)}
@@ -189,7 +189,11 @@ export function AskActions({
               disabled={inactive}
               accessibilityState={{
                 disabled: inactive,
-                ...(choosing || selectedAnswer !== undefined ? { selected: chosen } : {}),
+                ...(multiple
+                  ? { checked: chosen }
+                  : selectedAnswer !== undefined
+                    ? { selected: chosen }
+                    : {}),
               }}
               accessibilityActions={accessibilityActions}
               onAccessibilityAction={onAccessibilityAction}
