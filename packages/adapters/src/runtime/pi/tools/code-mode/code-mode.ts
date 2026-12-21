@@ -7,7 +7,8 @@ import { isAbsolute, join } from "node:path";
 import type { AgentTool, AgentToolResult } from "@earendil-works/pi-agent-core";
 import type { JsonValue } from "@earendil-works/pi-ai";
 import { anySignal, deadlineSignal, isRecord, redactSecrets } from "@rakazo/core";
-import { getLogger } from "@rakazo/logging";
+import { looksLikeCredential } from "@rakazo/core/credentials";
+import { bestEffort, getLogger } from "@rakazo/logging";
 import { z } from "zod";
 import { terminatingToolResult } from "../../../../approvals/approval-effect.js";
 import { isRunningShellCommand } from "../../../../computers/sandbox/shell-command-stream.js";
@@ -96,6 +97,10 @@ export function codeModeAgentTool(
       }
       if (!runtime || typeof code !== "string" || !code || code.length > 16000)
         throw new Error(codeModeErrors.invalidRequest);
+      const started = performance.now();
+      const calls: { name: string; status: string }[] = [];
+      let inputBytes = 0;
+      let outputBytes = 0;
       const deadline = deadlineSignal(
         60000,
         signal ? anySignal([host.signal, signal]) : host.signal,
@@ -162,11 +167,17 @@ export function codeModeAgentTool(
               host.pendingShells.length === 0 &&
               toolResultError(data.value) === undefined &&
               clipToolResultText(text) === text;
+            outputBytes = Buffer.byteLength(clipToolResultText(text));
             execution = "returned";
             reuseOutcome ??= canSave ? "eligible" : "invalid_result";
             if (canSave) host.request.routineScript?.save(code);
             if (data.quiet && data.value === null && host.request.routineScript) {
-              if (!canSave) return { ...result(codeModeErrors.quietFailed), isError: true };
+              if (!canSave) {
+                execution = "quiet_failed";
+                return { ...result(codeModeErrors.quietFailed), isError: true };
+              }
+              execution = "quiet";
+              outputBytes = 0;
               return terminatingToolResult(NO_RESPONSE, {});
             }
             return result(text);
@@ -181,6 +192,8 @@ export function codeModeAgentTool(
             name: data.call.name,
             arguments: data.call.arguments as Record<string, JsonValue>,
           };
+          const call = { name: data.call.name, status: "failed" };
+          calls.push(call);
           execution = "tool_error";
           const response = await useTool.execute(id, data.call, deadline, update);
           if (
@@ -193,12 +206,18 @@ export function codeModeAgentTool(
               : response.terminate
                 ? "terminated"
                 : "skipped";
+            call.status = execution;
             return response;
           }
           execution = "runner_error";
           deadline.throwIfAborted();
           const failed = toolCompletionOutcome({ result: response }) === "failed";
           if (failed || isRunningShellCommand(response.details)) reuseOutcome ??= "tool_incomplete";
+          call.status = failed
+            ? "failed"
+            : isRunningShellCommand(response.details)
+              ? "running"
+              : "completed";
           script.completed.push({ name: data.call.name, failed });
           const text = response.content
             .filter((part) => part.type === "text")
@@ -206,6 +225,7 @@ export function codeModeAgentTool(
             .join("\n");
           if (text.length > 256 * 1024) rejectScript("too_large", codeModeErrors.resultTooLarge);
           const safe = redactSecrets(text, host.request.secrets ?? []);
+          inputBytes += Buffer.byteLength(safe);
           let value: unknown = safe;
           try {
             value = JSON.parse(safe);
@@ -225,6 +245,25 @@ export function codeModeAgentTool(
         deadline.removeEventListener("abort", stop);
         stop();
         await closed;
+        if (host.request.recordCodeMode) {
+          const clean = (value: string) => redactSecrets(value, host.request.secrets ?? []);
+          const source = clean(code);
+          await bestEffort(
+            "code_mode.record",
+            host.request.recordCodeMode({
+              source: looksLikeCredential(source) ? null : source,
+              replay: Boolean(script.start),
+              durationMs: Math.round(performance.now() - started),
+              inputBytes,
+              outputBytes,
+              outcome: execution,
+              calls: calls.map(({ name, status }) => ({
+                name: looksLikeCredential(name) ? "[redacted]" : clean(name),
+                status,
+              })),
+            }),
+          );
+        }
         if (host.request.routineScript) {
           getLogger().info("routine.script_attempt", {
             replay: Boolean(script.start),

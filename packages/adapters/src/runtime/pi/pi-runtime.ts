@@ -591,15 +591,17 @@ export class PiAgentRuntime implements AgentRuntime {
         agent = new Agent({
           sessionId: conversationSessionId(request.threadId, request.botId),
           steeringMode: "all",
-          streamFn: (_m, ctx, options) =>
-            uniqueToolCallIdStream(
+          streamFn: (_m, ctx, options) => {
+            request.onResponseStage?.("model_request");
+            return uniqueToolCallIdStream(
               fallbackAwareModelStream(
                 fallbackState,
                 ctx,
                 withAutomatedLabels({ ...options, fetch: this.modelFetch ?? options?.fetch }),
               ),
               toolCallIds,
-            ),
+            );
+          },
           getApiKey:
             hasBackups || computer
               ? async () => activeStreamTarget.credentials?.accessToken ?? activeStreamTarget.apiKey

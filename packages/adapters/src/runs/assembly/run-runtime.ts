@@ -545,12 +545,9 @@ export function createRunReconciler(
       securityEventRetentionDays(),
     ),
     reconcileAuditLog: createAuditLogReconciler(prisma, auditLogConfig()),
-    reconcileChatHistoryRetention:
-      chatHistoryDays === null
-        ? undefined
-        : createChatHistoryPruner(prisma, chatHistoryDays, {
-            onChange: (spaceId, kind) => deps.events.publishSpaceChange?.(spaceId, kind),
-          }),
+    reconcileChatHistoryRetention: createChatHistoryPruner(prisma, chatHistoryDays, {
+      onChange: (spaceId, kind) => deps.events.publishSpaceChange?.(spaceId, kind),
+    }),
     reconcileNativeCalendarRetention: createRetentionPruner(
       "native_calendar_requests",
       (now) => pruneExpiredNativeCalendarRequests(prisma, now),

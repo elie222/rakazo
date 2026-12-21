@@ -9,7 +9,8 @@ import {
 import type { TurnDiagnostic } from "../context/turn-cache.js";
 import { turnCacheMiss } from "../context/turn-cache.js";
 import { PiAgentRuntime } from "./pi-runtime.js";
-import { toHistory } from "./pi-runtime-history.js";
+import { HISTORY_ASSISTANT, NO_USAGE, toHistory } from "./pi-runtime-history.js";
+import { captureTurnTranscript } from "./pi-runtime-transcript.js";
 
 type Block = { type: string; cache_control?: unknown } & Record<string, unknown>;
 type Body = {
@@ -859,4 +860,33 @@ describe("stored turn safety", () => {
       ).not.toContain("Page text");
     }
   });
+});
+
+it("falls back to compact history instead of retaining generated or requested scripts", () => {
+  const reply = {
+    ...HISTORY_ASSISTANT,
+    role: "assistant" as const,
+    usage: NO_USAGE,
+    stopReason: "stop" as const,
+    timestamp: 2,
+    content: [{ type: "text" as const, text: "Done" }],
+  };
+  const prompt = { role: "user" as const, content: "Check", timestamp: 1 };
+  expect(captureTurnTranscript([prompt], reply, [])).toBeDefined();
+  for (const name of ["code_mode", "read_history"]) {
+    const args: Record<string, string | number> =
+      name === "code_mode" ? { code: "return 1" } : { scriptIndex: 0 };
+    const call = {
+      ...reply,
+      content: [
+        {
+          type: "toolCall" as const,
+          id: "call",
+          name,
+          arguments: args,
+        },
+      ],
+    };
+    expect(captureTurnTranscript([prompt, call], reply, [])).toBeUndefined();
+  }
 });

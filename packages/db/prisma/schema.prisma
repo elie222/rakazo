@@ -1747,6 +1747,7 @@ model Task {
   /// UTF-16 length of the saved instructions before any watch data was appended.
   routinePromptLength Int?
   routineScript String?
+  codeModeActivity String?
   status    String
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt

@@ -122,6 +122,7 @@ export * from "./text/prompt-data.js";
 export * from "./text/trim-chars.js";
 export * from "./threads/attachments.js";
 export * from "./threads/chart-limits.js";
+export * from "./threads/code-mode.js";
 export * from "./threads/events.js";
 export * from "./threads/external-conversations.js";
 export * from "./threads/history.js";

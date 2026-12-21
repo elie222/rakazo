@@ -8,6 +8,7 @@ import {
   withTransactionRetry,
 } from "../database/transaction-retry.js";
 import { conversationRunsWhere } from "../runs/cancel-runs.js";
+import { SCRIPT_RETENTION_MS } from "../threads/code-mode.js";
 import { parseRetentionDays } from "./retention-days.js";
 
 const DAY_MS = 24 * 60 * 60 * 1000;
@@ -175,7 +176,7 @@ export async function pruneChatHistory(
 /** Prunes about once an hour from the reconciler's frequent tick. */
 export function createChatHistoryPruner(
   prisma: PrismaClient,
-  retentionDays: number,
+  retentionDays: number | null,
   options: {
     intervalMs?: number;
     now?: () => Date;
@@ -185,9 +186,22 @@ export function createChatHistoryPruner(
   return createRetentionPruner(
     "chat.history",
     (at) =>
-      runAsSystem("prune chat history", () =>
-        pruneChatHistory(prisma, retentionDays, at, options.onChange),
-      ),
+      runAsSystem("prune chat history", async () => {
+        const ttl = Math.min(SCRIPT_RETENTION_MS, (retentionDays ?? 7) * DAY_MS);
+        const expired = await prisma.task.updateMany({
+          where: {
+            codeModeActivity: { not: null },
+            createdAt: { lt: new Date(at.getTime() - ttl) },
+          },
+          data: { codeModeActivity: null },
+        });
+        return (
+          expired.count +
+          (retentionDays === null
+            ? 0
+            : await pruneChatHistory(prisma, retentionDays, at, options.onChange))
+        );
+      }),
     options,
   );
 }
