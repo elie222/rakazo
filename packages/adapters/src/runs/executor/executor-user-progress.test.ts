@@ -2242,13 +2242,14 @@ describe("streamed text the person reads as the reply", () => {
     for (const payload of status) expect(payload).not.toHaveProperty("shown");
   });
 
-  it("stays unmarked in messages mode, where working text is private", async () => {
+  it("keeps activity but sends no partial text in messages mode", async () => {
     const { append } = await runTurn("", false, undefined, [], "fyi", {
       runtimeEvents,
       replyMode: "messages",
     });
     const payloads = progress(append);
-    expect(payloads.some((payload) => payload.streaming === true)).toBe(true);
+    expect(payloads.some((payload) => payload.streaming === true)).toBe(false);
+    expect(payloads.some((payload) => payload.activity === true)).toBe(true);
     for (const payload of payloads) expect(payload).not.toHaveProperty("shown");
   });
 });
