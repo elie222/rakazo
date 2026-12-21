@@ -63,6 +63,7 @@ async function runRoutine(
     steering?: boolean;
     steeringAfterFirst?: boolean;
     copyFailureOnce?: boolean;
+    onCopy?: () => void;
     parallel?: boolean;
     priorSetupFailures?: number;
     exportError?: Error;
@@ -309,7 +310,7 @@ async function runRoutine(
         })
       : undefined,
     listFiles: vi.fn(async () => [{ path: "notes.txt", kind: "file", size: 4 }]),
-    writeFile: vi.fn(async () => undefined),
+    writeFile: vi.fn(async () => options.onCopy?.()),
     releaseScreen: vi.fn(async () => undefined),
     exportWorkspace: vi.fn(async function* () {
       if (options.exportError) throw options.exportError;
@@ -518,6 +519,40 @@ describe("run computer provisioning", () => {
       expect(sink.events.filter((event) => event.message === "computer.requested")).toEqual([
         expect.objectContaining({ reason: "tool", tool: "list_files" }),
       ]);
+    },
+  );
+
+  it.for([false, true])(
+    "times only preparation before first use (later attachment: %s)",
+    async (later, { onTestFinished }) => {
+      vi.useFakeTimers({ toFake: ["performance"] });
+      onTestFinished(() => {
+        vi.useRealTimers();
+      });
+      provisionComputer.mockImplementationOnce(async () => {
+        vi.advanceTimersByTime(80);
+        return COMPUTER;
+      });
+      await runRoutine(
+        [
+          { name: "list_files", args: { path: "" } },
+          { name: "list_files", args: { path: "" } },
+        ],
+        {
+          attachments: "file",
+          steering: later,
+          steeringAfterFirst: later,
+          onCopy: () => vi.advanceTimersByTime(35),
+        },
+      );
+      expect(sink.events).toContainEqual(
+        expect.objectContaining({
+          message: "run.computer",
+          firstUseMs: later ? 80 : 115,
+          afterProvisionMs: later ? 0 : 35,
+          leaseWaitMs: 0,
+        }),
+      );
     },
   );
 
