@@ -1,6 +1,7 @@
 import type { AccountExportManifest, AccountExportRecord } from "@rakazo/contracts";
 import {
   PageIconColorSchema,
+  parseTicketFieldValue,
   ReplyQuotesSchema,
   RoutineEventFiltersSchema,
 } from "@rakazo/contracts";
@@ -571,9 +572,10 @@ async function* spaceRecords(
   const board = await prisma.board.findUnique({ where: { spaceId } });
   if (!board) return;
   yield { type: "board", id: board.id, name: board.name, ticketPrefix: board.ticketPrefix };
-  // A field created mid-export would leave later tickets with values the archive cannot define.
+  // Fields can change mid-export; keep only values the exported definitions accept, so the archive
+  // stays importable.
   const fields = await listTicketFields(prisma, board.id);
-  const fieldIds = new Set(fields.map((field) => field.id));
+  const exportedFields = new Map(fields.map((field) => [field.id, toTicketFieldDto(field)]));
   for (const field of fields)
     yield {
       type: "ticket_field",
@@ -607,9 +609,10 @@ async function* spaceRecords(
         updatedAt: iso(ticket.updatedAt),
         completedAt: isoOrNull(ticket.completedAt),
         archivedAt: isoOrNull(ticket.archivedAt),
-        fields: ticketFieldEntries(
-          ticket.fieldValues.filter(({ fieldId }) => fieldIds.has(fieldId)),
-        ),
+        fields: ticketFieldEntries(ticket.fieldValues).filter(({ fieldId, value }) => {
+          const field = exportedFields.get(fieldId);
+          return field !== undefined && !("error" in parseTicketFieldValue(field, value));
+        }),
       };
       for (let cursor: { createdAt: Date; id: string } | null = null; ; ) {
         const comments: Awaited<ReturnType<typeof prisma.ticketComment.findMany>> =
