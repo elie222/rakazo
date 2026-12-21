@@ -8,6 +8,7 @@ import {
   redactSecrets,
 } from "@rakazo/core";
 import {
+  codeModeRecorder,
   isDatabaseUnavailable,
   loadRunTurnCheckpoint,
   recordUsage,
@@ -107,6 +108,7 @@ export async function runModelTurn(
       .catch((error: unknown) => getLogger().warn("run.prompt_version_failed", { error }));
     const request = modelTurnRequest(services, hold, turn);
     request.routineScript = await prepareRoutineScript(ctx, request, turn.prompt.basePrompt);
+    request.recordCodeMode = codeModeRecorder(deps.prisma, ctx.run, workerId, fence);
     const runtimeEvents = deps.runtime.run(request, {
       ...context,
       signal: AbortSignal.any([context.signal, ctx.runtimeAbortController.signal]),

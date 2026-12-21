@@ -12,6 +12,7 @@ import { NativeCalendarRequest } from "../native-device/native-device.js";
 import { CalendarResponse } from "../personal-calendar/personal-calendar.js";
 import { botId } from "../rpc/inputs.js";
 import { SpaceChangeKind } from "../spaces/space.js";
+import { CodeModeActivity } from "./code-mode.js";
 import { ProductEventSchema } from "./events.js";
 import {
   ExternalConversationAsksSchema,
@@ -99,6 +100,9 @@ export const threadsRpc = {
       )
       .output(ThreadMessagePageSchema),
     /** The whole chat as a Markdown file, for anyone who can read it. */
+    codeModeActivity: oc
+      .input(z.object({ threadId: Id, messageId: Id }))
+      .output(z.array(CodeModeActivity)),
     exportMarkdown: oc
       .input(threadTarget)
       .output(z.object({ fileName: z.string(), markdown: z.string() })),

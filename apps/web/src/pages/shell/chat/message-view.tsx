@@ -352,7 +352,7 @@ export const MessageView = memo(function MessageView({
         <>
           {messageContext}
           <div className="relative">
-            <ToolOnlyNarration blocks={visibleNarrationBlocks} live={isLive} />
+            <ToolOnlyNarration message={message} blocks={visibleNarrationBlocks} live={isLive} />
             {hoverActions}
           </div>
         </>
@@ -383,6 +383,7 @@ export const MessageView = memo(function MessageView({
                       durationMs={block.durationMs}
                     >
                       <ToolSteps
+                        message={isLive ? undefined : message}
                         steps={block.steps}
                         currentIndex={isLive ? block.steps.length - 1 : undefined}
                         limit={isLive ? LIVE_TOOL_STEP_WINDOW : undefined}
@@ -441,6 +442,7 @@ export const MessageView = memo(function MessageView({
           if (block.kind === "steps" && shouldRenderToolCard(block, showToolActivity)) {
             return (
               <StandaloneToolActivity
+                message={message}
                 key={i}
                 live={isLive}
                 steps={block.steps}

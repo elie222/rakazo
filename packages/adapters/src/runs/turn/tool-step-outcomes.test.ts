@@ -23,6 +23,21 @@ import {
 const base = { name: "shell", executionId: "call-1", durationMs: 5 };
 
 describe("tool step outcomes", () => {
+  it("does not replay an explicit script inspection", () => {
+    expect(
+      keptToolResult(
+        {
+          ...base,
+          name: "read_history",
+          result: {
+            content: [{ type: "text", text: "source" }],
+            details: { codeModeInspection: true },
+          },
+        },
+        [],
+      ),
+    ).toBeUndefined();
+  });
   it("reads success, a thrown or reported error, and a pause from a completion", () => {
     expect(toolCompletionOutcome({ ...base, result: { content: [] } })).toBe("succeeded");
     expect(toolCompletionOutcome({ ...base, error: new Error("boom") })).toBe("failed");

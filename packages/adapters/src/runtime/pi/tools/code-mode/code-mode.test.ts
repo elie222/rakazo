@@ -62,6 +62,25 @@ describe.runIf(Boolean(testDeno || codeModeRuntime("bot")))("isolated code mode"
     if (testDeno) vi.stubEnv("CODE_MODE_DENO", testDeno);
   });
 
+  it("records sizes and nested outcomes without storing secrets or raw tool data", async () => {
+    const host = hostFor(async () => ({ subject: "hidden rows" }));
+    host.request.secrets = ["never-store-this"];
+    const record = vi.fn(async () => {});
+    host.request.recordCodeMode = record;
+    await script(host)!.execute("one", {
+      code: '// never-store-this\nawait tools.call({name:"inbox"});return 42',
+    });
+    expect(record).toHaveBeenCalledWith(
+      expect.objectContaining({
+        replay: false,
+        outcome: "returned",
+        outputBytes: 2,
+        inputBytes: Buffer.byteLength(JSON.stringify({ subject: "hidden rows" })),
+        calls: [{ name: "inbox", status: "completed" }],
+      }),
+    );
+    expect(JSON.stringify(record.mock.calls)).not.toMatch(/never-store-this|hidden rows/);
+  });
   it("runs a saved inbox script before the next model choice with fresh data and matching scope", async () => {
     const run = {
       trigger: "routine",
@@ -151,6 +170,8 @@ describe.runIf(Boolean(testDeno || codeModeRuntime("bot")))("isolated code mode"
       'const page = await tools.call({name:"inbox"}); if (!page.rows.length) return await tools.finishQuietly({}); return page.rows';
     const save = vi.fn();
     host.request.routineScript = { code, save };
+    const activity = vi.fn(async () => {});
+    host.request.recordCodeMode = activity;
     const events = vi.spyOn(host.queue, "push");
     const tools = mailTools(host);
     host.request.history = [
@@ -176,6 +197,9 @@ describe.runIf(Boolean(testDeno || codeModeRuntime("bot")))("isolated code mode"
       rejectedRequests: [],
     });
     expect(final.streamed).toBe("NO_RESPONSE");
+    expect(activity).toHaveBeenCalledWith(
+      expect.objectContaining({ replay: true, outcome: "quiet", source: code }),
+    );
     expect(save).toHaveBeenCalledWith(code);
   });
 
