@@ -277,7 +277,7 @@ const MessageBubbleContent = memo(function MessageBubbleContent({
   canDismiss: boolean;
   onAnswer: (
     message: MobileMessage,
-    answer: string,
+    answer: string | string[],
     fields?: readonly LoginFieldInput[],
     dismiss?: boolean,
     remember?: false,
@@ -570,6 +570,8 @@ const MessageBubbleContent = memo(function MessageBubbleContent({
                 {question && (answered || canAnswer) ? (
                   <AskActions
                     actions={askOptions(askBlock)}
+                    multiple={askBlock.multiple}
+                    selectedIds={askBlock.selectedIds}
                     approval={false}
                     disabled={answered}
                     selectedAnswer={answered ? askBlock.answer : undefined}

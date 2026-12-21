@@ -291,6 +291,7 @@ function toAgentTool(
             ? { detail: redactedAskUserDetail(raw.detail, host.request.secrets) }
             : {}),
           // Opted in by the bot: only a literal true renders the detail as Markdown.
+          ...(raw.multiple === true ? { multiple: true as const } : {}),
           ...(raw.detail_markdown === true ? { detail_markdown: true as const } : {}),
           // Keep a missing/invalid options value as-is so schema minItems can reject it;
           // coercing to [] would look like a valid empty list upstream.
@@ -501,6 +502,7 @@ function toAgentTool(
                     ? { detail: args.detail }
                     : {}),
                   ...(args.detail_markdown === true ? { detailMarkdown: true as const } : {}),
+                  ...(args.multiple === true ? { multiple: true as const } : {}),
                   actions: options.map((label, index) => ({
                     id: `choice-${index + 1}`,
                     label,

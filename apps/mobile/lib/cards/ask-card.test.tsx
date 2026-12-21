@@ -753,7 +753,7 @@ it.each([undefined, "pending", "answered"] as const)(
 );
 
 it("submits each approval choice with Allow once as the only primary action", async () => {
-  const onAnswer = vi.fn(async (_answer: string) => undefined);
+  const onAnswer = vi.fn(async (_answer: string | string[]) => undefined);
   await act(async () =>
     root.render(
       <AskActions
@@ -776,6 +776,28 @@ it("submits each approval choice with Allow once as the only primary action", as
     "secondary",
   ]);
   expect(actions.map((button) => button.getAttribute("data-selected"))).toEqual([null, null, null]);
+});
+
+it("lets people toggle several answers before sending once", async () => {
+  const onAnswer = vi.fn(async () => undefined);
+  await act(async () =>
+    root.render(
+      <AskActions
+        approval={false}
+        multiple
+        actions={[
+          { id: "a", label: "First" },
+          { id: "b", label: "Second" },
+        ]}
+        onAnswer={onAnswer}
+      />,
+    ),
+  );
+  const buttons = container.querySelectorAll("button");
+  for (const index of [0, 1]) await act(async () => buttons[index]!.click());
+  expect(onAnswer).not.toHaveBeenCalled();
+  await act(async () => buttons[2]!.click());
+  expect(onAnswer.mock.calls).toEqual([[["a", "b"]]]);
 });
 
 it("only marks question options selected after an answer exists, and keeps just the chosen one", async () => {

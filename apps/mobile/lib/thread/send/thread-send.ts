@@ -475,7 +475,7 @@ export function useThreadSend({
   const answer = useCallback(
     (
       message: MobileMessage,
-      answer: string,
+      answer: string | string[],
       fields?: readonly LoginFieldInput[],
       dismiss?: boolean,
       remember?: false,

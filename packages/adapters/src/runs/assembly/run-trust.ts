@@ -184,6 +184,7 @@ export function createRunTrustLoaders(
         !block.dismissed &&
         !block.expired &&
         block.answer?.trim() &&
+        !block.selectedIds?.length &&
         !resolveAskChoice(block.answer, block.actions)
           ? [block.answer]
           : [],

@@ -658,7 +658,7 @@ function speakFarewell(payload: Record<string, unknown>) {
   void (afterReply ? speaker.queue(farewell, options) : speaker.speak(farewell, options));
 }
 
-export async function answerCallApproval(approval: CallApproval, answer: string) {
+export async function answerCallApproval(approval: CallApproval, answer: string | string[]) {
   if (!identity || state?.approval !== approval) throw new Error(t`Could not submit this answer`);
   const { botId } = state;
   const { runId, messageId } = approval;

@@ -6,6 +6,7 @@ import type {
   OneTimeCodeTarget,
 } from "@rakazo/contracts";
 import {
+  AGENT_IMPORT_ASK_ACTION_ID,
   ALLOW_ANY_SITE_ANSWER,
   BOT_INSTRUCTIONS_MAX_LENGTH,
   BOT_SECRET_VALUE_MAX_LENGTH,
@@ -22,6 +23,7 @@ import {
   instructionUpdateDiff,
   isApprovalAskBlock,
   isConversationalRun,
+  isQuestionAskBlock,
   isSecretAskBlock,
   messageReaction,
   resolveAskChoice,
@@ -52,6 +54,7 @@ import {
   retireIntroTurnCheckpoint,
 } from "../runs/run-turn-checkpoint.js";
 import { publishSpaceChange } from "../spaces/space-changes.js";
+import { choiceAskCheckpoint, resumeChoiceLabel } from "./choice-ask-checkpoint.js";
 import { notifyCommittedEvent, notifyRealtime } from "./event-stream.js";
 import type { FinalizeRunResult } from "./events.js";
 import { appendEventInTransaction, transientRunEventsWhere } from "./events.js";
@@ -96,34 +99,6 @@ export interface PauseRunForInput {
   onPaused?: (tx: Prisma.TransactionClient) => Promise<void>;
 }
 
-const CHOICE_ASK_CHECKPOINT_KIND = "choice_ask_v1";
-
-function choiceAskCheckpoint(actions: Array<{ id: string; label: string }>): string {
-  return JSON.stringify({ kind: CHOICE_ASK_CHECKPOINT_KIND, actions });
-}
-
-function resumeChoiceLabel(
-  selected: { id: string; label: string },
-  checkpoint: string | null | undefined,
-): string {
-  if (!checkpoint) return selected.label;
-  try {
-    const parsed = JSON.parse(checkpoint) as {
-      kind?: string;
-      actions?: Array<{ id?: unknown; label?: unknown }>;
-    };
-    if (parsed.kind !== CHOICE_ASK_CHECKPOINT_KIND || !Array.isArray(parsed.actions)) {
-      return selected.label;
-    }
-    const offered = parsed.actions.find((action) => action.id === selected.id);
-    return typeof offered?.label === "string" && offered.label.length > 0
-      ? offered.label
-      : selected.label;
-  } catch {
-    return selected.label;
-  }
-}
-
 /**
  * A conversational run's request and earlier answers stay in thread history, so its resumed
  * attempt gets just the answer. A background run's prompt never reaches the thread, so it keeps
@@ -150,6 +125,7 @@ export interface AnswerRunInput {
   messageId: string;
   answeredByUserId: string;
   answer: string;
+  choiceIds?: string[];
   /** Identifies a spoken answer as part of a live voice call. */
   clientNonce?: string;
   /** A login card's answer, one per requested field. */
@@ -285,6 +261,23 @@ async function commitAnswerRunInput(
   )
     return null;
   const choiceAsk = !approvalAsk && !secretAsk && Boolean(pendingAsk.actions?.length);
+  const choices = input.choiceIds;
+  const selected =
+    choices &&
+    pendingAsk.actions?.filter(
+      (action) => action.id !== AGENT_IMPORT_ASK_ACTION_ID && choices.includes(action.id),
+    );
+  if (
+    choices &&
+    (!pendingAsk.multiple ||
+      !isQuestionAskBlock(pendingAsk) ||
+      input.answer ||
+      input.clientNonce ||
+      !selected?.length ||
+      selected.length !== choices.length)
+  ) {
+    throw new ClientError("BAD_REQUEST", "Select one or more of the offered options.");
+  }
   const selectedChoice = choiceAsk ? resolveAskChoice(input.answer, pendingAsk.actions) : undefined;
   const dismissed = Boolean(input.dismiss);
   // A secret request can be turned down; every other card needs an answer.
@@ -436,7 +429,9 @@ async function commitAnswerRunInput(
     await retireIntroTurnCheckpoint(tx, { id: input.runId, spaceId: input.spaceId });
   }
 
-  const recordedAnswer = secretAsk ? "" : (selectedChoice?.id ?? approvalAnswer);
+  const recordedAnswer = secretAsk
+    ? ""
+    : (selected?.map((action) => action.label).join(", ") ?? selectedChoice?.id ?? approvalAnswer);
   const recordsCallUtterance = Boolean(callId && !secretAsk);
 
   // Give spoken answers the same durable, call-scoped user utterance as other voice turns.
@@ -557,16 +552,19 @@ async function commitAnswerRunInput(
       },
     });
   } else {
-    const resumeLabel = selectedChoice
-      ? resumeChoiceLabel(selectedChoice, run.checkpoint)
-      : undefined;
+    const picked = selected ?? (selectedChoice ? [selectedChoice] : undefined);
+    const selection = picked
+      ?.map(
+        (choice) => `Selected choice ${choice.id}: ${resumeChoiceLabel(choice, run.checkpoint)}`,
+      )
+      .join("\n");
     await tx.task.update({
       where: { id: run.taskId },
       data: {
         prompt: resumePrompt(
           { ...run, trigger: resumedTrigger },
           pendingAsk.text,
-          selectedChoice ? `Selected choice ${selectedChoice.id}: ${resumeLabel}` : input.answer,
+          selection ?? input.answer,
         ),
       },
       select: { id: true },
@@ -581,6 +579,7 @@ async function commitAnswerRunInput(
           ...block,
           status: "answered" as const,
           answer: recordedAnswer,
+          ...(selected ? { selectedIds: selected.map((action) => action.id) } : {}),
           ...(!secretAsk && input.answerMessageId
             ? { answerMessageId: input.answerMessageId }
             : {}),

@@ -79,7 +79,7 @@ async function render(
   block: AskBlock,
   onDismiss: () => Promise<void> = async () => undefined,
   onAnswer: (
-    text: string,
+    text: string | string[],
     fields?: LoginFieldInput[],
     remember?: false,
   ) => Promise<void> = async () => undefined,
@@ -422,6 +422,37 @@ it("opens the agent import from a first bot's opening question instead of answer
   await renderCard(block);
   expect(button("BMove from another assistant")).toBeUndefined();
   expect(button("AParis")).toBeDefined();
+});
+
+it("sends a set of choices only after confirmation and preserves the receipt", async () => {
+  const block: AskBlock = {
+    kind: "ask",
+    text: "Which cities?",
+    status: "pending",
+    multiple: true,
+    actions: [
+      { id: "paris", label: "Paris" },
+      { id: "london", label: "London" },
+      { id: "rome", label: "Rome" },
+    ],
+  };
+  const onAnswer = vi.fn(async () => undefined);
+  await render(block, undefined, onAnswer);
+  expect(button("Send")!.disabled).toBe(true);
+  for (const name of ["AParis", "BLondon", "AParis", "CRome"])
+    await act(async () => button(name)!.click());
+  expect(onAnswer).not.toHaveBeenCalled();
+  await act(async () => button("Send")!.click());
+  expect(onAnswer.mock.calls).toEqual([[["london", "rome"]]]);
+  expect(button("AParis")).toBeUndefined();
+  await render({
+    ...block,
+    status: "answered",
+    answer: "London, Rome",
+    selectedIds: ["london", "rome"],
+  });
+  expect(container.querySelectorAll('[aria-pressed="true"]')).toHaveLength(2);
+  expect(button("Send")).toBeUndefined();
 });
 
 it("keeps only the chosen option of an answered question, labelled as the answer", async () => {

@@ -29,7 +29,7 @@ export async function answerThreadMessage(
     markRead,
   }: ThreadAnswerContext,
   message: Pick<MobileMessage, "id" | "runId">,
-  answer: string,
+  answer: string | string[],
   fields?: readonly LoginFieldInput[],
   dismiss?: boolean,
   remember?: false,

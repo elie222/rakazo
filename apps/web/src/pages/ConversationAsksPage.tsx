@@ -53,7 +53,12 @@ function ConversationAsks({ conversationId }: { conversationId: string }) {
   }, [queries, refetch, isPending]);
   const answer = async (
     message: ThreadMessage,
-    input: { answer: string; fields?: LoginFieldInput[]; remember?: false; dismiss?: true },
+    input: {
+      answer: string | string[];
+      fields?: LoginFieldInput[];
+      remember?: false;
+      dismiss?: true;
+    },
   ) => {
     await rpc.externalConversations.answer({
       externalConversationId: conversationId,

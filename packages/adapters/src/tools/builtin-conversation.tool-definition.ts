@@ -160,6 +160,10 @@ export const conversationTools: ConnectorTool[] = [
         question: { type: "string", maxLength: 240 },
         detail: { type: "string", maxLength: 4_000 },
         detail_markdown: { type: "boolean" },
+        multiple: {
+          type: "boolean",
+          description: "Set true when the user can choose more than one option.",
+        },
         options: {
           type: "array",
           items: { type: "string", minLength: 1, maxLength: 80 },

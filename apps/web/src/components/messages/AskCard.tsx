@@ -23,6 +23,7 @@ import {
   resolveAskChoice,
   selectedAskActionLabel,
   settledApprovalTitle,
+  toggleAskChoice,
 } from "@rakazo/core";
 import { allowEverySiteLabel, alwaysAllowActionLabel } from "@rakazo/i18n/approval-action";
 import { routineApprovalActionLabel } from "@rakazo/i18n/routine-approval";
@@ -168,7 +169,11 @@ export type AskCardProps = {
   answerIsSeparate?: boolean;
   canDismiss: boolean;
   /** A login card answers with its fields and an empty `text`; `remember` false uses it once. */
-  onAnswer: (text: string, fields?: LoginFieldInput[], remember?: false) => Promise<void>;
+  onAnswer: (
+    text: string | string[],
+    fields?: LoginFieldInput[],
+    remember?: false,
+  ) => Promise<void>;
   /** Turns down a secret request without a value. */
   onDismiss: () => Promise<void>;
   /** The chat's space; Undo goes there even if another tab selects a different space. */
@@ -208,13 +213,15 @@ function PromptAskCard({
   const [answer, setAnswer] = useState(block.instructionUpdate?.after ?? "");
   const [customOpen, setCustomOpen] = useState(false);
   const [customDraft, setCustomDraft] = useState("");
-  const [acceptedAnswer, setAcceptedAnswer] = useState<string>();
+  const [acceptedAnswer, setAcceptedAnswer] = useState<string | string[]>();
+  const [picked, setPicked] = useState<string[]>([]);
   const [undone, setUndone] = useState(false);
   const [pendingAction, setPendingAction] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const submitting = pendingAction !== null;
   const answered = block.status === "answered" || acceptedAnswer !== undefined;
-  const displayedAnswer = block.status === "answered" ? block.answer : acceptedAnswer;
+  const result = block.status === "answered" ? (block.selectedIds ?? block.answer) : acceptedAnswer;
+  const displayedAnswer = typeof result === "string" ? result : undefined;
   const approvalActions = isApprovalAskBlock(block) ? block.actions : undefined;
   // The import option opens the importer instead of answering, so it has no place once answered.
   const askActions = block.actions?.filter(
@@ -229,17 +236,19 @@ function PromptAskCard({
     : askActions;
   const optionQuestion =
     !approvalActions && !block.instructionUpdate && Boolean(askActions?.length);
+  const multiple = optionQuestion && block.multiple;
   const chosenOption =
     answered && displayedAnswer ? resolveAskChoice(displayedAnswer, askActions) : undefined;
+  const selectedIds = Array.isArray(result) ? result : chosenOption ? [chosenOption.id] : undefined;
   const customAnswer =
-    optionQuestion && answered
+    optionQuestion && answered && !selectedIds
       ? inlineCustomAskAnswer(displayedAnswer, askActions, answerIsSeparate)
       : undefined;
   const optionsClosed = answered || !canAnswer;
   // An answered question keeps only the chosen option (or inline custom answer); one closed without
   // a choice (answered in the chat, expired, no longer answerable) keeps every option, dimmed.
-  const shownOptions = chosenOption
-    ? askActions?.filter((action) => action.id === chosenOption.id)
+  const shownOptions = selectedIds
+    ? askActions?.filter((action) => selectedIds.includes(action.id))
     : customAnswer
       ? []
       : askActions;
@@ -253,10 +262,10 @@ function PromptAskCard({
     displayedAnswer !== "approved"
       ? displayedAnswer
       : undefined;
-  async function submitAnswer(value: string) {
-    if (submitting || !value.trim()) return;
-    const submitValue = value.trim();
-    setPendingAction(submitValue);
+  async function submitAnswer(value: string | string[]) {
+    const submitValue = typeof value === "string" ? value.trim() : value;
+    if (submitting || !submitValue.length) return;
+    setPendingAction(typeof submitValue === "string" ? submitValue : "");
     setError(null);
     try {
       await onAnswer(submitValue);
@@ -606,14 +615,21 @@ function PromptAskCard({
             <OptionRow
               key={action.id}
               letter={askOptionLetter(askActions?.indexOf(action) ?? 0)}
-              // Only an answered card says which option was chosen; before that they are plain actions.
-              selected={answered ? chosenOption?.id === action.id : undefined}
-              dimmed={optionsClosed && !chosenOption}
+              selected={
+                answered
+                  ? (selectedIds?.includes(action.id) ?? false)
+                  : multiple && action.id !== AGENT_IMPORT_ASK_ACTION_ID
+                    ? picked.includes(action.id)
+                    : undefined
+              }
+              dimmed={optionsClosed && !selectedIds}
               disabled={optionsClosed || submitting}
               onClick={() =>
                 action.id === AGENT_IMPORT_ASK_ACTION_ID
                   ? onOpenAgentImport?.()
-                  : void submitAnswer(action.id)
+                  : multiple
+                    ? setPicked((ids) => toggleAskChoice(ids, action.id))
+                    : void submitAnswer(action.id)
               }
             >
               {pendingAction === action.id ? (
@@ -623,14 +639,22 @@ function PromptAskCard({
               ) : (
                 action.label
               )}
-              {chosenOption ? (
+              {selectedIds ? (
                 <span className="sr-only">
                   <Trans>Your answer</Trans>
                 </span>
               ) : null}
             </OptionRow>
           ))}
-          {customAnswer ? (
+          {multiple && !optionsClosed ? (
+            <Button
+              className="mt-2 w-full"
+              disabled={submitting || !picked.length}
+              onClick={() => void submitAnswer(picked)}
+            >
+              <Trans>Send</Trans>
+            </Button>
+          ) : customAnswer ? (
             <OptionRow letter={customLetter} selected disabled onClick={() => undefined}>
               {customAnswer}
               <span className="sr-only">
@@ -692,7 +716,7 @@ function PromptAskCard({
               </OptionRow>
             )
           ) : null}
-          {optionsClosed && !chosenOption && !customAnswer ? (
+          {optionsClosed && !selectedIds && !customAnswer ? (
             <span className="sr-only">
               {block.expired ? t`Expired` : answered ? t`Answered` : t`Dismissed`}
             </span>

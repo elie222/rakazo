@@ -161,7 +161,7 @@ export const Transcript = memo(function Transcript({
   onOpenBot: (botId: string) => void;
   onAnswer: (
     message: ThreadMessage,
-    text: string,
+    text: string | string[],
     fields?: LoginFieldInput[],
     dismiss?: boolean,
     remember?: false,

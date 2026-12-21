@@ -79,7 +79,7 @@ export type MessageRowActions = {
   setPin: (input: { messageId: string; pinned: boolean }) => void;
   answer: (
     message: MobileMessage,
-    answer: string,
+    answer: string | string[],
     fields?: readonly LoginFieldInput[],
     dismiss?: boolean,
     remember?: false,

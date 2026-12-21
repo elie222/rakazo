@@ -157,7 +157,7 @@ export const MessageView = memo(function MessageView({
   isPageSuperseded?: (messageId: string, block: PageBlock) => boolean;
   onAnswer: (
     message: ThreadMessage,
-    text: string,
+    text: string | string[],
     fields?: LoginFieldInput[],
     dismiss?: boolean,
     remember?: false,

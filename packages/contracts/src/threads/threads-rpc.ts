@@ -37,7 +37,7 @@ const answerFields = {
   approvalEffectId: Id.optional(),
   runId: Id,
   messageId: Id,
-  answer: z.string(),
+  answer: z.union([z.string(), z.array(Id).min(1).max(4)]),
   /** Carries the call id for an answer spoken during a call. */
   clientNonce: z.string().min(1).max(200).optional(),
   /** A login card's answer, one per requested field; `answer` is then empty. */

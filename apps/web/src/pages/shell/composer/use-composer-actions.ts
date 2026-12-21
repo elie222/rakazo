@@ -397,7 +397,7 @@ export function useComposerActions({
   const answerMessage = useCallback(
     async (
       message: ThreadMessage,
-      text: string,
+      text: string | string[],
       fields?: LoginFieldInput[],
       dismiss?: boolean,
       remember?: false,
