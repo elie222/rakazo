@@ -260,6 +260,7 @@ export class BoatSandboxProvider extends LinuxDesktopSandbox implements SandboxP
       try {
         const running = await this.lifecycle.ensureRunnable(request.providerRef, context.signal, {
           savedAt: request.savedAt,
+          resumeOnly: request.resumeOnly,
           beginWorkspaceRestore: request.beginWorkspaceRestore,
           type,
         });

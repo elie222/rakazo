@@ -363,14 +363,18 @@ async function drain(events: AsyncIterable<unknown>): Promise<void> {
   }
 }
 
-function reconnect(provider: BoatSandboxProvider, computer: ComputerRef, savedAt?: Date) {
+function reconnect(
+  provider: BoatSandboxProvider,
+  computer: ComputerRef,
+  options: { savedAt?: Date; resumeOnly?: boolean } = {},
+) {
   return provider.provision(
     {
       botId: computer.botId,
       homePath: "/unused",
       providerRef: computer.providerRef,
       providerKind: "boat",
-      savedAt,
+      ...options,
     },
     context,
   );
@@ -1021,17 +1025,7 @@ describe("BoatSandboxProvider", () => {
 
   it("keeps the only copy on its original disk and refuses an empty replacement", async () => {
     const { api, provider, computer } = await boat();
-    const resume = () =>
-      provider.provision(
-        {
-          botId: computer.botId,
-          homePath: "/unused",
-          providerRef: computer.providerRef,
-          providerKind: "boat",
-          resumeOnly: true,
-        },
-        context,
-      );
+    const resume = () => reconnect(provider, computer, { resumeOnly: true });
     api.setState(computer.id, "archived");
     await expect(resume()).resolves.toMatchObject({
       providerRef: computer.providerRef,
@@ -1039,6 +1033,18 @@ describe("BoatSandboxProvider", () => {
     });
     api.expire(computer.id);
     await expect(resume()).rejects.toMatchObject({ name: "SandboxNotFoundError" });
+    expect(api.creates).toHaveLength(1);
+  });
+
+  it("refuses an older snapshot after a forced stop of the only disk", async () => {
+    const { api, provider, computer } = await boat();
+    api.saveSnapshot(computer.id);
+    await api.stop({ sandboxId: computer.id, stopRequest: { force: true } });
+
+    await expect(reconnect(provider, computer, { resumeOnly: true })).rejects.toMatchObject({
+      name: "SandboxNotFoundError",
+    });
+    expect(api.state(computer.id)).toBe("archived");
     expect(api.creates).toHaveLength(1);
   });
 
@@ -1392,6 +1398,26 @@ describe("BoatSandboxProvider", () => {
         expect(stop).not.toHaveBeenCalled();
       });
 
+      it("leaves newer writes on the only disk when recovery times out", async () => {
+        const { api, provider, computer } = await boat();
+        api.saveSnapshot(computer.id);
+        await provider.writeFile(
+          computer,
+          { path: "new.txt", content: Uint8Array.of(42) },
+          context,
+        );
+        api.fail(computer.id, recovery);
+
+        await expect(reconnect(provider, computer, { resumeOnly: true })).rejects.toBeInstanceOf(
+          SandboxUnavailableError,
+        );
+        expect(api.state(computer.id)).toBe("error");
+        expect([...api.files(computer.id).keys()]).toContainEqual(
+          expect.stringMatching(/\/new\.txt$/),
+        );
+        expect(api.creates).toHaveLength(1);
+      });
+
       it("force-stops it to its last good snapshot and resumes that when it never answers", async () => {
         const sink = createTestSink();
         installLogger(createLogger({ service: "test", sinks: [sink] }));
@@ -1410,7 +1436,7 @@ describe("BoatSandboxProvider", () => {
           api.fail(computer.id, recovery);
           const failedAt = Date.now();
 
-          const ref = await reconnect(provider, computer, savedAt);
+          const ref = await reconnect(provider, computer, { savedAt });
 
           expect(Date.now() - failedAt).toBeGreaterThanOrEqual(5 * 60_000);
           expect(stop).toHaveBeenCalledExactlyOnceWith(
@@ -1467,7 +1493,7 @@ describe("BoatSandboxProvider", () => {
           const savedAt = new Date();
           api.fail(computer.id, recovery);
 
-          const ref = await reconnect(provider, computer, savedAt);
+          const ref = await reconnect(provider, computer, { savedAt });
 
           expect(ref.fresh).toBe(true);
           expect(ref.providerRef).not.toBe(computer.providerRef);
@@ -2194,7 +2220,7 @@ describe("BoatSandboxProvider", () => {
       vi.setSystemTime(Date.now() + 60_000);
       await provider.stop(computer, context);
 
-      const ref = await reconnect(provider, computer, savedAt);
+      const ref = await reconnect(provider, computer, { savedAt });
 
       expect(ref).toMatchObject({ providerRef: computer.providerRef, fresh: false, started: true });
       expect(api.state(computer.id)).toBe("ready");
@@ -2231,7 +2257,7 @@ describe("BoatSandboxProvider", () => {
 
       const sink = createTestSink();
       installLogger(createLogger({ service: "test", sinks: [sink] }));
-      const ref = await reconnect(provider, computer, new Date());
+      const ref = await reconnect(provider, computer, { savedAt: new Date() });
       expect(sink.events.filter((event) => event.message === "sandbox.wait")).toEqual([
         expect.objectContaining({
           message: "sandbox.wait",
