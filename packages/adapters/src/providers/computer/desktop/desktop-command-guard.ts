@@ -75,7 +75,7 @@ const REMOTE_HOST =
  * check.
  */
 function withoutSshRemoteCommands(command: string): string {
-  if (/[#\r\n|`]|\$\(/.test(command)) return command;
+  if (/[#\r\n]/.test(command) || usesOutputLocally(command)) return command;
   const words = shellWords(command);
   if (!words) return command;
   let result = command;
@@ -97,6 +97,21 @@ function withoutSshRemoteCommands(command: string): string {
     }
   }
   return result;
+}
+
+/** A pipe or command substitution the local shell runs: outside single quotes. */
+function usesOutputLocally(command: string): boolean {
+  let quote = "";
+  for (let index = 0; index < command.length; index++) {
+    const char = command[index];
+    if (quote === "'") quote = char === "'" ? "" : quote;
+    else if (char === "\\") index++;
+    else if (char === "`" || (char === "$" && command[index + 1] === "(")) return true;
+    else if (quote === '"') quote = char === '"' ? "" : quote;
+    else if (char === "'" || char === '"') quote = char;
+    else if (char === "|") return true;
+  }
+  return false;
 }
 
 /** Index of the host after ssh's options, or undefined when an option is not let through. */

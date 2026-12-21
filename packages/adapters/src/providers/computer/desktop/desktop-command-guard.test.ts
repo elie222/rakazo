@@ -62,6 +62,7 @@ describe("desktop-protection guard", () => {
     "ssh -o 'LocalCommand=pkill chromium' gpu-box true",
     "rm -rf $(ssh gpu-box 'echo ~/.browser-profiles')",
     "ssh gpu-box 'echo ~/.browser-profiles' | xargs rm -rf",
+    'ssh gpu-box "pkill $(echo chromium)"',
   ])("refuses %s", (command) => {
     expect(protectedComputerLifecycleRefusal(command)).toBeDefined();
   });
@@ -84,6 +85,8 @@ describe("desktop-protection guard", () => {
     "ssh gpu-box 'pkill -f chromium; rm -rf ~/.browser-profiles'",
     "ssh -o StrictHostKeyChecking=no -oConnectTimeout=5 gpu-box 'sudo systemctl restart app'",
     "ssh -o 'UserKnownHostsFile /dev/null' gpu-box killall chrome",
+    "ssh gpu-box 'systemctl restart app || true'",
+    "ssh gpu-box 'pgrep chromium | xargs kill'",
   ])("runs %s", (command) => {
     expect(protectedComputerLifecycleRefusal(command)).toBeUndefined();
   });
