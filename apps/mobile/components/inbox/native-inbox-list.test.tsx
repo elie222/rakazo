@@ -405,6 +405,39 @@ it("does not keep a wide row width after a fold back to the cover display", () =
   act(() => root.unmount());
 });
 
+it("shrinks rows after a guttered widen when both spacers are later offscreen", () => {
+  const props = {
+    data: [{ key: "bot:1", swipe: true }],
+    keyExtractor: (item: Item) => item.key,
+    renderItem: ({ item }: { item: Item }) => <Row item={item} />,
+    isNativeRow: (item: Item) => item.swipe,
+    sideInsets: { left: 0, right: 0 },
+    avatarViewport: { update: vi.fn(), subscribe: () => () => {}, has: () => false } as never,
+    onRefresh: async () => undefined,
+    signals: [],
+    showJumpPills: false,
+  };
+  const root = createRoot(container);
+  const row = () => container.querySelector<HTMLElement>('[data-row="bot:1"]')?.dataset;
+  act(() => root.render(<NativeInboxList<Item> {...props} width={678} />));
+  act(() => swift.geometry.at(-1)?.({ width: 678 }));
+  expect(row()?.width).toBe("678");
+
+  // Native layout widens before React, then React centres a 720-point column.
+  act(() => swift.geometry.at(-1)?.({ width: 1000 }));
+  act(() => root.render(<NativeInboxList<Item> {...props} width={1000} />));
+  expect(row()?.width).toBe("720");
+
+  // Gutters then settle the native row at the readable width.
+  act(() => swift.geometry.at(-1)?.({ width: 720 }));
+  expect(row()?.width).toBe("720");
+
+  // Both spacers are offscreen, so the later narrow has to follow the room change.
+  act(() => root.render(<NativeInboxList<Item> {...props} width={600} />));
+  expect(row()?.width).toBe("600");
+  act(() => root.unmount());
+});
+
 it("follows the list's laid-out width when the window width React was given is stale", () => {
   const props = {
     data: [{ key: "bot:1", swipe: true }],

@@ -141,20 +141,31 @@ export function NativeInboxList<Item>({
   const room = layoutWidth - column.left - column.right;
   const roomRef = useRef(room);
   roomRef.current = room;
-  const [measured, setMeasured] = useState<{ row: number; room: number; nativeAhead?: boolean }>();
+  const [measured, setMeasured] = useState<{
+    row: number;
+    room: number;
+    nativeAhead?: boolean;
+    settledRow: number;
+    settledRoom: number;
+  }>();
   // Native layout can report the new row width before `room` updates. Pairing that width with
   // the old room would apply the resize twice once React catches up, which leaves rows wider
-  // than a cover display after a fold. Trust the native width until `room` matches it.
+  // than a cover display after a fold. Keep the last settled pair so a later gutter report
+  // cannot freeze the next offscreen room change.
   useEffect(() => {
-    setMeasured((current) =>
-      current?.nativeAhead && current.room !== room ? { row: current.row, room } : current,
-    );
+    setMeasured((current) => {
+      if (!current?.nativeAhead || current.room === room) return current;
+      const row = current.settledRow + room - current.settledRoom;
+      return { row, room, settledRow: row, settledRoom: room };
+    });
   }, [room]);
   const rowWidth = !measured
     ? undefined
-    : measured.nativeAhead || measured.room === room
+    : measured.room === room
       ? measured.row
-      : measured.row + room - measured.room;
+      : measured.nativeAhead
+        ? measured.settledRow + room - measured.settledRoom
+        : measured.row + room - measured.room;
   const leadingInset = column.left - sideInsets.left;
   const trailingInset = column.right - sideInsets.right;
   const rowInsets = useMemo(
@@ -195,14 +206,39 @@ export function NativeInboxList<Item>({
     if (frame.width <= 0) return;
     const currentRoom = roomRef.current;
     setMeasured((current) => {
-      if (current?.row === frame.width && current.room === currentRoom && !current.nativeAhead) {
+      if (!current) {
+        return {
+          row: frame.width,
+          room: currentRoom,
+          settledRow: frame.width,
+          settledRoom: currentRoom,
+        };
+      }
+      if (current.row === frame.width && current.room === currentRoom && !current.nativeAhead) {
         return current;
       }
+      // React already moved `room`, or the row now matches it: this is the settled width,
+      // including after gutters shrink a wide native report down to the readable column.
+      if (
+        currentRoom !== current.room ||
+        currentRoom !== current.settledRoom ||
+        frame.width === currentRoom
+      ) {
+        return {
+          row: frame.width,
+          room: currentRoom,
+          settledRow: frame.width,
+          settledRoom: currentRoom,
+        };
+      }
       // Width changed while React still has the previous room: native layout moved first.
-      const nativeAhead = Boolean(
-        current && frame.width !== current.row && currentRoom === current.room,
-      );
-      return { row: frame.width, room: currentRoom, nativeAhead };
+      return {
+        row: frame.width,
+        room: currentRoom,
+        nativeAhead: true,
+        settledRow: current.settledRow,
+        settledRoom: current.settledRoom,
+      };
     });
   });
   // Under the floating header the list ignores the top and bottom safe area, so it adds both.
