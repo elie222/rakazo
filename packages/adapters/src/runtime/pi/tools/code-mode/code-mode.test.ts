@@ -361,9 +361,19 @@ describe.runIf(Boolean(codeModeRuntime("bot")))("isolated code mode", () => {
     };
     await Promise.all([run("one"), run("two")]);
   });
-  it("rejects attempts to supply a different identity and validates nested arguments", async () => {
-    const execute = vi.fn(async () => ({}));
-    const tool = script(hostFor(execute))!;
+  it("rejects attempts to supply a different identity and validates nested arguments", async ({
+    onTestFinished,
+  }) => {
+    const previous = getLogger();
+    const sink = createTestSink();
+    installLogger(createLogger({ service: "test", sinks: [sink] }));
+    onTestFinished(() => installLogger(previous));
+    const execute = vi.fn(async () => {
+      throw new Error("private connector error");
+    });
+    const host = hostFor(execute);
+    host.request.routineScript = { save: vi.fn() };
+    const tool = script(host)!;
     for (const call of [
       { name: "inbox", userId: "other" },
       { name: "save_draft", arguments: {} },
@@ -373,6 +383,20 @@ describe.runIf(Boolean(codeModeRuntime("bot")))("isolated code mode", () => {
         tool.execute("test", { code: `return await tools.call(${JSON.stringify(call)})` }),
       ).rejects.toThrow();
     expect(execute).not.toHaveBeenCalled();
+    await expect(
+      tool.execute("dispatch", { code: 'return await tools.call({name:"inbox"})' }),
+    ).rejects.toThrow();
+    expect(execute).toHaveBeenCalledTimes(1);
+    const attempts = sink.events.filter((e) => e.message === "routine.script_attempt");
+    expect(attempts.map((e) => e.toolFailureStage)).toEqual([
+      undefined,
+      "arguments",
+      "unavailable",
+      "execute",
+    ]);
+    expect(JSON.stringify(attempts)).not.toMatch(
+      /inbox|unlisted|save_draft|private connector error/,
+    );
   });
   it("cancels a write before dispatch and clears the script before another approval", async () => {
     const controller = new AbortController();

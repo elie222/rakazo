@@ -217,6 +217,7 @@ export function codeModeAgentTool(
             replay: Boolean(script.start),
             outcome: reuseOutcome ?? execution,
             execution,
+            ...(execution === "tool_error" && { toolFailureStage: script.toolStage }),
           });
         }
       }
