@@ -28,3 +28,15 @@ it("retains more unchanged bytes when two smaller files fit better than the larg
   expect(selectCachedFiles(hints, max + 1024 * mib, max)).toEqual(hints.slice(1));
   expect(selectCachedFiles(hints, max + 1024 * mib - 1, max)).toEqual([hints[0]]);
 });
+
+it("fills spare cache space with more than eight medium files without exceeding the reserve", () => {
+  const mib = 1024 ** 2;
+  const max = 12 * 1024 ** 3;
+  const hints = Array.from({ length: 64 }, (_, i) => ({
+    name: String(i),
+    bytes: 64 * mib,
+    digest: "unused",
+  }));
+  expect(new Set(selectCachedFiles(hints, max * 2, max)).size).toBe(16);
+  expect(selectCachedFiles(hints, max + 640 * mib - 1, max)).toHaveLength(9);
+});
