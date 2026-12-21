@@ -35,7 +35,12 @@ import {
   uploadHome,
 } from "./home-object.js";
 import { sweepHomeObjects } from "./home-object-sweep.js";
-import type { AgentHomeRecords, MountedHomeCheckpoint, StoredHome } from "./home-records.js";
+import type {
+  AgentHomeRecords,
+  ExportClaim,
+  MountedHomeCheckpoint,
+  StoredHome,
+} from "./home-records.js";
 import { RemoteDiskAgentHomeStore } from "./home-remote-disk.js";
 import type { HomeVersion } from "./home-versions.js";
 import {
@@ -73,11 +78,8 @@ export { HomeSaveConflictError } from "./home-versions.js";
  * Each save seals an archive or an index of independently sealed parts with the home key at
  * `homes/<storage id>/<revision>`. The database then moves the home to that revision. A few earlier
  * revisions, spread over recent days (`keptHomeRevisions`), stay restorable; the rest are deleted.
- * Reads first bring the cache up to the stored revision, so a cache that was removed, or that
- * another host replaced, is downloaded again.
- * Mounted homes upload their cached directory. Remote computers upload from staging instead.
- * Sandboxes never see storage credentials or object URLs: files still reach them only through
- * checkout and workspace import.
+ * Reads refresh stale caches. Mounted homes upload from cache and remote computers from staging.
+ * Sandboxes never see storage credentials or object URLs.
  */
 export class ObjectAgentHomeStore extends LocalAgentHomeStore {
   readonly incremental: (homeKey: string) => boolean;
@@ -280,22 +282,17 @@ export class ObjectAgentHomeStore extends LocalAgentHomeStore {
     });
   }
 
-  /**
-   * Saves a remote computer's exported files from `src` without copying them into the cache.
-   * A cached copy this makes stale is downloaded again when next read, and removed once idle.
-   */
+  /** Upload directly from staging. Reads refresh any cache this makes stale. */
   override async commit(
     botId: string,
     src: string,
     context: AdapterContext,
     counts?: ExportCounts,
+    claim?: ExportClaim,
   ): Promise<string> {
     return this.withBotWrite(botId, async () => {
-      const { revision } = await this.upload(botId, {
-        source: src,
-        signal: context.signal,
-        counts,
-      });
+      const { signal } = context;
+      const { revision } = await this.upload(botId, { source: src, signal, counts, claim });
       if (this.compress && counts) {
         this.recentExports.delete(botId);
         if (this.recentExports.size >= 1024)
@@ -688,6 +685,7 @@ export class ObjectAgentHomeStore extends LocalAgentHomeStore {
       full?: boolean;
       source?: string;
       counts?: ExportCounts;
+      claim?: ExportClaim;
       checkpoint?: MountedHomeCheckpoint;
     } = {},
   ): Promise<{ revision: string }> {
@@ -844,6 +842,7 @@ export class ObjectAgentHomeStore extends LocalAgentHomeStore {
               checkpoint: options.checkpoint,
             },
         verify ? { ...index.inventory, verifiedAt: new Date().toISOString() } : undefined,
+        options.claim,
       )
       .catch(async (error: unknown) => {
         if (error instanceof LeaseLostError) {

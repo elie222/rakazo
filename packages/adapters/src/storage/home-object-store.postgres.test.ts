@@ -69,8 +69,18 @@ describePostgres("agent home storage records (PostgreSQL)", () => {
       largestFileBytes: 5,
       verifiedAt: claimedAt.toISOString(),
     };
+    const claim = {
+      state: "suspending" as const,
+      updatedAt: { gte: computer.updatedAt, lt: claimedAt },
+    };
     expect(
-      await records.advance(homeKey, stored!.storageId, null, "rev-1", undefined, inventory),
+      await records.advance(homeKey, stored!.storageId, null, "stale", undefined, inventory, claim),
+    ).toBe(false);
+    expect(
+      await records.advance(homeKey, stored!.storageId, null, "rev-1", undefined, inventory, {
+        ...claim,
+        updatedAt: { gte: claimedAt, lt: new Date(claimedAt.getTime() + 1000) },
+      }),
     ).toBe(true);
     expect(
       await records.advance(homeKey, stored!.storageId, null, "rev-2", undefined, inventory),

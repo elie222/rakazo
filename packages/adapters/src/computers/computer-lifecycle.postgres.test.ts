@@ -64,10 +64,9 @@ describePostgres("Team Computer takeover recovery (PostgreSQL)", () => {
 
   afterAll(async () => close?.());
 
-  it("backs off oversized run saves across workers but still checkpoints before stop", async () => {
+  async function runSaveFixture(limits?: { maxBytes: number; maxFiles: number }) {
     const root = await mkdtemp(path.join(tmpdir(), "rakazo-save-limit-"));
     const sandbox = new FakeSandboxProvider();
-    const limits = { maxBytes: 2, maxFiles: 10 };
     const home = new LocalAgentHomeStore(root, limits);
     const deps = { prisma, sandbox, home };
     const context = {
@@ -94,6 +93,43 @@ describePostgres("Team Computer takeover recovery (PostgreSQL)", () => {
       },
     });
     const save = () => checkpointRunComputerWorkspace(deps, row, ref, context);
+    return { root, sandbox, home, deps, context, ref, row, save };
+  }
+
+  it.each(["export", "commit"])(
+    "does not record or release a run save replaced during %s on the same disk",
+    async (stage) => {
+      const { root, sandbox, home, row, save } = await runSaveFixture();
+      try {
+        const successor = new Date(Date.now() + 6 * 60_000);
+        const replaceClaim = () =>
+          prisma.computer.update({ where: { id: row.id }, data: { updatedAt: successor } });
+        vi.spyOn(sandbox, "exportWorkspace").mockImplementationOnce(async function* () {
+          if (stage === "export") await replaceClaim();
+          yield { path: "old", content: Buffer.from("old") };
+        });
+        const commit = vi.spyOn(home, "commit").mockImplementationOnce(async () => {
+          await replaceClaim();
+          return "late-revision";
+        });
+        const result = await save();
+        expect(await prisma.computer.findUniqueOrThrow({ where: { id: row.id } })).toMatchObject({
+          state: "suspending",
+          updatedAt: successor,
+          homeRevision: row.homeRevision,
+        });
+        expect(result).toBeUndefined();
+        expect(commit).toHaveBeenCalledTimes(stage === "export" ? 0 : 1);
+      } finally {
+        await prisma.computer.delete({ where: { id: row.id } });
+        await rm(root, { recursive: true, force: true });
+      }
+    },
+  );
+
+  it("backs off oversized run saves across workers but still checkpoints before stop", async () => {
+    const limits = { maxBytes: 2, maxFiles: 10 };
+    const { root, sandbox, deps, context, ref, row, save } = await runSaveFixture(limits);
     const exports = vi.spyOn(sandbox, "exportWorkspace");
     try {
       await sandbox.writeFile(ref, { path: "file", content: Buffer.from("abc") }, context);
