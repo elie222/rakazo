@@ -47,6 +47,7 @@ export function shouldRecordFinishedToolCall(
 }
 
 export interface ScriptExecution {
+  toolStage?: "unavailable" | "arguments" | "execute";
   id: string;
   /** A saved script supplies its own opening. A live script is already in agent state. */
   start?: Message[];

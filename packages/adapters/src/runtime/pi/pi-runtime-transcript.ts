@@ -5,7 +5,7 @@ import { withoutSavedToolEvidence } from "../../runs/turn/turn-checkpoint.js";
 import { USE_TOOL } from "../../tools/builtin.tool-definition.js";
 import { RECALLED_MEMORY_LEAD } from "../context/runtime-context.prompt.js";
 import type { TurnCache } from "../context/turn-cache.js";
-import { TurnCacheSchema } from "../context/turn-cache.js";
+import { lastHistoryIndex, TurnCacheSchema } from "../context/turn-cache.js";
 
 /**
  * A finished turn as its last request sent it, and the reply, stored with that reply. The bot's
@@ -19,7 +19,7 @@ interface TurnTranscript {
   represents: string[];
   messages: Message[];
   /** Which message is the person's prompt, and the history message it was sent for. */
-  prompt?: { at: number; id: string };
+  prompt?: { at: number; id: string; afterReply?: string };
 }
 
 /** Larger turns are replayed from the stored reply instead; history is read on every run. */
@@ -45,12 +45,23 @@ function isRecall(message: Tagged): boolean {
 
 /** What the provider sees of a message: no Rakazo tags, and no tool details it is never sent. */
 function sentForm(message: Message): Message {
-  const { rakazoHistory, rakazoMessageId, rakazoCreatedAt, ...rest } = message as Tagged & {
+  const {
+    rakazoHistory,
+    rakazoMessageId,
+    rakazoCreatedAt,
+    rakazoRemovedThinking,
+    rakazoShortened,
+    ...rest
+  } = message as Tagged & {
     rakazoCreatedAt?: string;
+    rakazoRemovedThinking?: boolean;
+    rakazoShortened?: boolean;
   };
   void rakazoHistory;
   void rakazoMessageId;
   void rakazoCreatedAt;
+  void rakazoRemovedThinking;
+  void rakazoShortened;
   const kept = withoutSavedToolEvidence(rest as Message);
   if (kept.role !== "toolResult") return kept;
   const { details, ...result } = kept as Message & { details?: unknown };
@@ -74,7 +85,7 @@ export function captureTurnTranscript(
   if (reply.content.some((part) => part.type === "toolCall")) return undefined;
   if (!reply.content.some((part) => part.type === "text" && part.text.trim())) return undefined;
   const tagged = sent as readonly Tagged[];
-  const lastHistory = tagged.findLastIndex((message) => Boolean(message.rakazoMessageId));
+  const lastHistory = lastHistoryIndex(tagged);
   // The instructions lead every request on their own; the turn starts after them.
   let start = tagged.findIndex(
     (message, index) =>
@@ -82,27 +93,41 @@ export function captureTurnTranscript(
   );
   if (start < 0 || tagged[start]?.role !== "user") return undefined;
   const promptAt = start;
+  const previous = tagged[lastHistory];
+  const afterReply = previous?.role === "assistant" ? previous.rakazoMessageId : undefined;
   if (start > 0 && isRecall(tagged[start - 1]!)) start -= 1;
   const messages = [...sent.slice(start), reply].map(sentForm);
   const hasImage = messages.some(
     (message) =>
       typeof message.content !== "string" && message.content.some((part) => part.type === "image"),
   );
-  if (hasImage) return undefined;
+  if (hasImage) {
+    getLogger().info("model.turn_transcript_skipped", { reason: "image" });
+    return undefined;
+  }
   const transcript: TurnTranscript = {
     version: 1,
     cache,
     represents: [...represents],
     messages,
-    ...(promptId ? { prompt: { at: promptAt - start, id: promptId } } : {}),
+    ...(promptId ? { prompt: { at: promptAt - start, id: promptId, afterReply } } : {}),
   };
   let serialized = JSON.stringify(transcript);
+  if (cache?.diagnostics?.sections && serialized.length > MAX_TRANSCRIPT_CHARS)
+    serialized = JSON.stringify({
+      ...transcript,
+      cache: { ...cache, diagnostics: { ...cache.diagnostics, sections: undefined } },
+    });
   if (cache?.diagnostics && serialized.length > MAX_TRANSCRIPT_CHARS)
     serialized = JSON.stringify({ ...transcript, cache: { ...cache, diagnostics: undefined } });
   // The optional hint must never cost a turn its full-fidelity replay.
   if (cache && serialized.length > MAX_TRANSCRIPT_CHARS)
     serialized = JSON.stringify({ ...transcript, cache: undefined });
-  return serialized.length > MAX_TRANSCRIPT_CHARS ? undefined : serialized;
+  if (serialized.length > MAX_TRANSCRIPT_CHARS) {
+    getLogger().info("model.turn_transcript_skipped", { reason: "size" });
+    return undefined;
+  }
+  return serialized;
 }
 
 /** The parts replay and the providers read, each with the fields they use. */
@@ -145,7 +170,13 @@ const StoredTurnSchema = z.object({
     .array(StoredMessage)
     .min(2)
     .refine((messages) => messages.at(-1)?.role === "assistant"),
-  prompt: z.object({ at: z.number().int().nonnegative(), id: z.string() }).optional(),
+  prompt: z
+    .object({
+      at: z.number().int().nonnegative(),
+      id: z.string(),
+      afterReply: z.string().optional(),
+    })
+    .optional(),
 });
 
 type StoredTurn = Pick<TurnTranscript, "represents" | "messages" | "prompt" | "cache">;

@@ -585,6 +585,10 @@ msgstr "이 기기에 {duration} 저장됨"
 msgid "{email} on {server}"
 msgstr "{server}의 {email}"
 
+#: packages/i18n/src/computer-preview.ts
+msgid "{excess, plural, one {Backup skipped. Move at least # file out of the workspace.} other {Backup skipped. Move at least # files out of the workspace.}}"
+msgstr "{excess, plural, other {백업을 건너뛰었습니다. 워크스페이스에서 파일을 #개 이상 옮겨 주세요.}}"
+
 #: apps/mobile/components/thread/message-bubble.tsx
 msgid "{from} messaged {to}"
 msgstr "{from}님이 {to}님에게 메시지를 보냄"
@@ -1619,11 +1623,6 @@ msgstr "인증 앱 키 추가"
 msgid "Add an HTTPS server URL."
 msgstr "HTTPS 서버 URL을 입력하세요."
 
-#: apps/mobile/components/thread/quote-sheet.tsx
-#: apps/web/src/pages/shell/composer/composer-quotes.tsx
-msgid "Add an optional comment…"
-msgstr "댓글을 추가할 수 있습니다(선택)…"
-
 #: apps/mobile/components/cards/AppConnectCard.tsx
 #: apps/mobile/components/composer/bot-chip-picker.tsx
 #: apps/mobile/components/integrations/integration-detail.tsx
@@ -2632,6 +2631,10 @@ msgstr "채팅에서 이 봇에게 자동 실행 설정을 요청하세요."
 msgid "Ask your bot about anything on your screen."
 msgstr "화면에 보이는 무엇이든 봇에게 물어보세요."
 
+#: packages/i18n/src/computer-preview.ts
+msgid "Ask your bot to find files to move. Save a copy elsewhere first."
+msgstr "봇에게 옮길 파일을 찾아 달라고 요청해 보세요. 먼저 다른 곳에 사본을 저장해 두세요."
+
 #: apps/mobile/app/sign-in.tsx
 #: apps/web/src/pages/auth/PasswordResetUnavailable.tsx
 msgid "Ask your server administrator for help, or configure an email provider on the server to enable password resets."
@@ -2897,6 +2900,18 @@ msgstr "회의로 돌아가기"
 #: apps/web/src/pages/auth/Auth.tsx
 msgid "Back to sign in"
 msgstr "로그인으로 돌아가기"
+
+#: packages/i18n/src/computer-preview.ts
+msgid "Backup skipped. Check for large files."
+msgstr "백업을 건너뛰었습니다. 용량이 큰 파일을 확인해 주세요."
+
+#: packages/i18n/src/computer-preview.ts
+msgid "Backup skipped. Move at least {size} out of the workspace."
+msgstr "백업을 건너뛰었습니다. 워크스페이스에서 {size} 이상을 옮겨 주세요."
+
+#: packages/i18n/src/computer-preview.ts
+msgid "Backup skipped. Too many files."
+msgstr "백업을 건너뛰었습니다. 파일이 너무 많습니다."
 
 #: apps/mobile/app/(settings)/organization/models.tsx
 #: apps/web/src/components/models/ProviderSettingsForm.tsx
@@ -5645,6 +5660,7 @@ msgstr "아티팩트를 불러오지 못했습니다."
 
 #: apps/mobile/app/(settings)/billing.tsx
 #: apps/mobile/app/paywall.tsx
+#: apps/mobile/lib/billing/access-gate.tsx
 #: apps/web/src/pages/settings/BillingSettingsPanel.tsx
 msgid "Could not load billing"
 msgstr "결제 정보를 불러오지 못했습니다"
@@ -9481,6 +9497,10 @@ msgstr "실행 주기"
 msgid "How other bots see it"
 msgstr "다른 봇이 이 봇을 보는 방식"
 
+#: apps/mobile/app/computer.tsx
+msgid "How to fix"
+msgstr "해결 방법"
+
 #: packages/i18n/src/account/server-admin.ts
 msgid "How to get access"
 msgstr "접근 권한을 얻는 방법"
@@ -10511,6 +10531,7 @@ msgstr "음성 서비스를 불러오는 중…"
 #: apps/mobile/app/sign-in.tsx
 #: apps/mobile/components/integrations/integration-plugins.tsx
 #: apps/mobile/components/thread/thread-list-controls.tsx
+#: apps/mobile/lib/billing/access-gate.tsx
 #: apps/web/src/components/bot-templates/bot-templates-dialog.tsx
 #: apps/web/src/components/bot-templates/share-bot-template-dialog.tsx
 #: apps/web/src/components/credential-providers/ProviderLogins.tsx
@@ -16763,6 +16784,10 @@ msgstr "Rakazo 시작하기"
 msgid "Start voice chat"
 msgstr "음성 채팅 시작"
 
+#: packages/i18n/src/computer-preview.ts
+msgid "Start with old archives. Back them up elsewhere before removing them."
+msgstr "오래된 아카이브부터 시작하세요. 삭제하기 전에 다른 곳에 백업해 두세요."
+
 #: apps/mobile/app/(settings)/billing.tsx
 #: apps/web/src/components/billing/ModelCredits.tsx
 msgid "Start your plan now?"
@@ -18252,6 +18277,7 @@ msgstr "신뢰할 수 있는 사이트"
 #: apps/mobile/components/routines/routine-run-history.tsx
 #: apps/mobile/components/thread/failed-send-bubble.tsx
 #: apps/mobile/components/ui/app-error-boundary.tsx
+#: apps/mobile/lib/billing/access-gate.tsx
 #: apps/mobile/lib/pages/page-load-failure.tsx
 #: apps/mobile/lib/pages/page-routine-action.tsx
 #: apps/web/src/components/credential-providers/ProviderLogins.tsx

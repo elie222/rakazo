@@ -13,13 +13,14 @@ import {
   screenProbeUrl,
   waitForScreenPage,
 } from "@rakazo/core";
-import { computerPreviewPlaceholder } from "@rakazo/i18n/computer-preview";
+import { backupLimitNotice, computerPreviewPlaceholder } from "@rakazo/i18n/computer-preview";
 import { computerLabel } from "@rakazo/i18n/computer-usage";
 import { useLocalSearchParams, useRouter } from "expo-router";
 import type { RefObject } from "react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   ActivityIndicator,
+  Alert,
   AppState,
   Modal,
   Pressable,
@@ -370,6 +371,8 @@ export default function Computer() {
     }
   }
 
+  const backup = computer?.backupLimit && backupLimitNotice(computer.backupLimit);
+
   function dismissDiskWarning() {
     setComputer((current) => current && { ...current, diskFullPercent: undefined });
     void rpc("computer/dismissDiskWarning", { botId: botId ?? "" }).catch(() => undefined);
@@ -610,6 +613,16 @@ export default function Computer() {
           />
         )}
       </View>
+      {backup ? (
+        <View style={{ marginTop: 16, alignItems: "flex-start" }}>
+          <Text style={{ color: tokens.warning }}>{backup.summary}</Text>
+          <NativeActionButton
+            label={t`How to fix`}
+            prominence="plain"
+            onPress={() => Alert.alert(backup.summary, backup.start)}
+          />
+        </View>
+      ) : null}
       {computer?.diskFullPercent !== undefined ? (
         <View
           style={{

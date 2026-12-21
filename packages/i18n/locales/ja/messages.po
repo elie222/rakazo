@@ -585,6 +585,10 @@ msgstr "{duration}をこのデバイスに保存済み"
 msgid "{email} on {server}"
 msgstr "{server}の{email}"
 
+#: packages/i18n/src/computer-preview.ts
+msgid "{excess, plural, one {Backup skipped. Move at least # file out of the workspace.} other {Backup skipped. Move at least # files out of the workspace.}}"
+msgstr "{excess, plural, other {バックアップをスキップしました。ワークスペースから少なくとも#個のファイルを移動してください。}}"
+
 #: apps/mobile/components/thread/message-bubble.tsx
 msgid "{from} messaged {to}"
 msgstr "{from}が{to}にメッセージを送信しました"
@@ -1619,11 +1623,6 @@ msgstr "認証アプリのキーを追加"
 msgid "Add an HTTPS server URL."
 msgstr "HTTPSのサーバーURLを追加してください。"
 
-#: apps/mobile/components/thread/quote-sheet.tsx
-#: apps/web/src/pages/shell/composer/composer-quotes.tsx
-msgid "Add an optional comment…"
-msgstr "コメントを追加(任意)…"
-
 #: apps/mobile/components/cards/AppConnectCard.tsx
 #: apps/mobile/components/composer/bot-chip-picker.tsx
 #: apps/mobile/components/integrations/integration-detail.tsx
@@ -2632,6 +2631,10 @@ msgstr "チャットでこのBotにルーティンの設定を頼んでくださ
 msgid "Ask your bot about anything on your screen."
 msgstr "画面上のことなら何でもボットに質問できます。"
 
+#: packages/i18n/src/computer-preview.ts
+msgid "Ask your bot to find files to move. Save a copy elsewhere first."
+msgstr "移動するファイルをボットに探してもらいましょう。先に別の場所にコピーを保存してください。"
+
 #: apps/mobile/app/sign-in.tsx
 #: apps/web/src/pages/auth/PasswordResetUnavailable.tsx
 msgid "Ask your server administrator for help, or configure an email provider on the server to enable password resets."
@@ -2897,6 +2900,18 @@ msgstr "会議に戻る"
 #: apps/web/src/pages/auth/Auth.tsx
 msgid "Back to sign in"
 msgstr "ログインに戻る"
+
+#: packages/i18n/src/computer-preview.ts
+msgid "Backup skipped. Check for large files."
+msgstr "バックアップをスキップしました。サイズの大きいファイルを確認してください。"
+
+#: packages/i18n/src/computer-preview.ts
+msgid "Backup skipped. Move at least {size} out of the workspace."
+msgstr "バックアップをスキップしました。ワークスペースから少なくとも{size}分を移動してください。"
+
+#: packages/i18n/src/computer-preview.ts
+msgid "Backup skipped. Too many files."
+msgstr "バックアップをスキップしました。ファイルが多すぎます。"
 
 #: apps/mobile/app/(settings)/organization/models.tsx
 #: apps/web/src/components/models/ProviderSettingsForm.tsx
@@ -5645,6 +5660,7 @@ msgstr "アーティファクトを読み込めませんでした。"
 
 #: apps/mobile/app/(settings)/billing.tsx
 #: apps/mobile/app/paywall.tsx
+#: apps/mobile/lib/billing/access-gate.tsx
 #: apps/web/src/pages/settings/BillingSettingsPanel.tsx
 msgid "Could not load billing"
 msgstr "請求情報を読み込めませんでした"
@@ -9481,6 +9497,10 @@ msgstr "頻度"
 msgid "How other bots see it"
 msgstr "他のボットからの見え方"
 
+#: apps/mobile/app/computer.tsx
+msgid "How to fix"
+msgstr "対処方法"
+
 #: packages/i18n/src/account/server-admin.ts
 msgid "How to get access"
 msgstr "アクセスする方法"
@@ -10511,6 +10531,7 @@ msgstr "音声プロバイダーを読み込み中…"
 #: apps/mobile/app/sign-in.tsx
 #: apps/mobile/components/integrations/integration-plugins.tsx
 #: apps/mobile/components/thread/thread-list-controls.tsx
+#: apps/mobile/lib/billing/access-gate.tsx
 #: apps/web/src/components/bot-templates/bot-templates-dialog.tsx
 #: apps/web/src/components/bot-templates/share-bot-template-dialog.tsx
 #: apps/web/src/components/credential-providers/ProviderLogins.tsx
@@ -16763,6 +16784,10 @@ msgstr "Rakazoを使い始める"
 msgid "Start voice chat"
 msgstr "音声チャットを開始"
 
+#: packages/i18n/src/computer-preview.ts
+msgid "Start with old archives. Back them up elsewhere before removing them."
+msgstr "古いアーカイブから始めましょう。削除する前に、別の場所にバックアップしてください。"
+
 #: apps/mobile/app/(settings)/billing.tsx
 #: apps/web/src/components/billing/ModelCredits.tsx
 msgid "Start your plan now?"
@@ -18252,6 +18277,7 @@ msgstr "信頼済みサイト"
 #: apps/mobile/components/routines/routine-run-history.tsx
 #: apps/mobile/components/thread/failed-send-bubble.tsx
 #: apps/mobile/components/ui/app-error-boundary.tsx
+#: apps/mobile/lib/billing/access-gate.tsx
 #: apps/mobile/lib/pages/page-load-failure.tsx
 #: apps/mobile/lib/pages/page-routine-action.tsx
 #: apps/web/src/components/credential-providers/ProviderLogins.tsx

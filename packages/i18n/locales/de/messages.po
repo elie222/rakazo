@@ -585,6 +585,10 @@ msgstr "{duration} auf diesem Gerät gespeichert"
 msgid "{email} on {server}"
 msgstr "{email} auf {server}"
 
+#: packages/i18n/src/computer-preview.ts
+msgid "{excess, plural, one {Backup skipped. Move at least # file out of the workspace.} other {Backup skipped. Move at least # files out of the workspace.}}"
+msgstr "{excess, plural, one {Backup übersprungen. Verschiebe mindestens # Datei aus dem Workspace.} other {Backup übersprungen. Verschiebe mindestens # Dateien aus dem Workspace.}}"
+
 #: apps/mobile/components/thread/message-bubble.tsx
 msgid "{from} messaged {to}"
 msgstr "{from} hat {to} geschrieben"
@@ -1619,11 +1623,6 @@ msgstr "Authenticator-Schlüssel hinzufügen"
 msgid "Add an HTTPS server URL."
 msgstr "Gib eine HTTPS-Server-URL ein."
 
-#: apps/mobile/components/thread/quote-sheet.tsx
-#: apps/web/src/pages/shell/composer/composer-quotes.tsx
-msgid "Add an optional comment…"
-msgstr "Optionalen Kommentar hinzufügen…"
-
 #: apps/mobile/components/cards/AppConnectCard.tsx
 #: apps/mobile/components/composer/bot-chip-picker.tsx
 #: apps/mobile/components/integrations/integration-detail.tsx
@@ -2632,6 +2631,10 @@ msgstr "Bitte diesen Bot im Chat, eine Routine einzurichten."
 msgid "Ask your bot about anything on your screen."
 msgstr "Frag deinen Bot zu allem auf deinem Bildschirm."
 
+#: packages/i18n/src/computer-preview.ts
+msgid "Ask your bot to find files to move. Save a copy elsewhere first."
+msgstr "Bitte deinen Bot, Dateien zum Verschieben zu finden. Speichere vorher eine Kopie an einem anderen Ort."
+
 #: apps/mobile/app/sign-in.tsx
 #: apps/web/src/pages/auth/PasswordResetUnavailable.tsx
 msgid "Ask your server administrator for help, or configure an email provider on the server to enable password resets."
@@ -2897,6 +2900,18 @@ msgstr "Zurück zu Meetings"
 #: apps/web/src/pages/auth/Auth.tsx
 msgid "Back to sign in"
 msgstr "Zurück zur Anmeldung"
+
+#: packages/i18n/src/computer-preview.ts
+msgid "Backup skipped. Check for large files."
+msgstr "Backup übersprungen. Prüfe, ob es große Dateien gibt."
+
+#: packages/i18n/src/computer-preview.ts
+msgid "Backup skipped. Move at least {size} out of the workspace."
+msgstr "Backup übersprungen. Verschiebe mindestens {size} aus dem Workspace."
+
+#: packages/i18n/src/computer-preview.ts
+msgid "Backup skipped. Too many files."
+msgstr "Backup übersprungen. Zu viele Dateien."
 
 #: apps/mobile/app/(settings)/organization/models.tsx
 #: apps/web/src/components/models/ProviderSettingsForm.tsx
@@ -5645,6 +5660,7 @@ msgstr "Artefakte konnten nicht geladen werden."
 
 #: apps/mobile/app/(settings)/billing.tsx
 #: apps/mobile/app/paywall.tsx
+#: apps/mobile/lib/billing/access-gate.tsx
 #: apps/web/src/pages/settings/BillingSettingsPanel.tsx
 msgid "Could not load billing"
 msgstr "Abrechnung konnte nicht geladen werden"
@@ -9481,6 +9497,10 @@ msgstr "Wie oft"
 msgid "How other bots see it"
 msgstr "So sehen andere Bots ihn"
 
+#: apps/mobile/app/computer.tsx
+msgid "How to fix"
+msgstr "So behebst du das"
+
 #: packages/i18n/src/account/server-admin.ts
 msgid "How to get access"
 msgstr "So erhältst du Zugriff"
@@ -10511,6 +10531,7 @@ msgstr "Stimmanbieter werden geladen…"
 #: apps/mobile/app/sign-in.tsx
 #: apps/mobile/components/integrations/integration-plugins.tsx
 #: apps/mobile/components/thread/thread-list-controls.tsx
+#: apps/mobile/lib/billing/access-gate.tsx
 #: apps/web/src/components/bot-templates/bot-templates-dialog.tsx
 #: apps/web/src/components/bot-templates/share-bot-template-dialog.tsx
 #: apps/web/src/components/credential-providers/ProviderLogins.tsx
@@ -16763,6 +16784,10 @@ msgstr "Mit Rakazo loslegen"
 msgid "Start voice chat"
 msgstr "Sprachchat starten"
 
+#: packages/i18n/src/computer-preview.ts
+msgid "Start with old archives. Back them up elsewhere before removing them."
+msgstr "Beginne mit alten Archiven. Sichere sie an einem anderen Ort, bevor du sie entfernst."
+
 #: apps/mobile/app/(settings)/billing.tsx
 #: apps/web/src/components/billing/ModelCredits.tsx
 msgid "Start your plan now?"
@@ -18252,6 +18277,7 @@ msgstr "Vertrauenswürdige Websites"
 #: apps/mobile/components/routines/routine-run-history.tsx
 #: apps/mobile/components/thread/failed-send-bubble.tsx
 #: apps/mobile/components/ui/app-error-boundary.tsx
+#: apps/mobile/lib/billing/access-gate.tsx
 #: apps/mobile/lib/pages/page-load-failure.tsx
 #: apps/mobile/lib/pages/page-routine-action.tsx
 #: apps/web/src/components/credential-providers/ProviderLogins.tsx

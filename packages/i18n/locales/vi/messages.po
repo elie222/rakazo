@@ -585,6 +585,10 @@ msgstr "Đã lưu {duration} trên thiết bị này"
 msgid "{email} on {server}"
 msgstr "{email} trên {server}"
 
+#: packages/i18n/src/computer-preview.ts
+msgid "{excess, plural, one {Backup skipped. Move at least # file out of the workspace.} other {Backup skipped. Move at least # files out of the workspace.}}"
+msgstr "{excess, plural, other {Đã bỏ qua sao lưu. Hãy chuyển ít nhất # tệp ra khỏi không gian làm việc.}}"
+
 #: apps/mobile/components/thread/message-bubble.tsx
 msgid "{from} messaged {to}"
 msgstr "{from} đã nhắn {to}"
@@ -1619,11 +1623,6 @@ msgstr "Thêm khoá xác thực"
 msgid "Add an HTTPS server URL."
 msgstr "Thêm URL máy chủ HTTPS."
 
-#: apps/mobile/components/thread/quote-sheet.tsx
-#: apps/web/src/pages/shell/composer/composer-quotes.tsx
-msgid "Add an optional comment…"
-msgstr "Thêm bình luận (không bắt buộc)…"
-
 #: apps/mobile/components/cards/AppConnectCard.tsx
 #: apps/mobile/components/composer/bot-chip-picker.tsx
 #: apps/mobile/components/integrations/integration-detail.tsx
@@ -2632,6 +2631,10 @@ msgstr "Nhờ Trợ lý này trong hội thoại để thiết lập một tác 
 msgid "Ask your bot about anything on your screen."
 msgstr "Hỏi trợ lý của bạn về bất cứ thứ gì trên màn hình."
 
+#: packages/i18n/src/computer-preview.ts
+msgid "Ask your bot to find files to move. Save a copy elsewhere first."
+msgstr "Hãy nhờ trợ lý của bạn tìm các tệp cần chuyển. Trước tiên, hãy lưu một bản sao ở nơi khác."
+
 #: apps/mobile/app/sign-in.tsx
 #: apps/web/src/pages/auth/PasswordResetUnavailable.tsx
 msgid "Ask your server administrator for help, or configure an email provider on the server to enable password resets."
@@ -2897,6 +2900,18 @@ msgstr "Quay lại cuộc họp"
 #: apps/web/src/pages/auth/Auth.tsx
 msgid "Back to sign in"
 msgstr "Quay lại đăng nhập"
+
+#: packages/i18n/src/computer-preview.ts
+msgid "Backup skipped. Check for large files."
+msgstr "Đã bỏ qua sao lưu. Hãy kiểm tra các tệp lớn."
+
+#: packages/i18n/src/computer-preview.ts
+msgid "Backup skipped. Move at least {size} out of the workspace."
+msgstr "Đã bỏ qua sao lưu. Hãy chuyển ít nhất {size} ra khỏi không gian làm việc."
+
+#: packages/i18n/src/computer-preview.ts
+msgid "Backup skipped. Too many files."
+msgstr "Đã bỏ qua sao lưu. Có quá nhiều tệp."
 
 #: apps/mobile/app/(settings)/organization/models.tsx
 #: apps/web/src/components/models/ProviderSettingsForm.tsx
@@ -5645,6 +5660,7 @@ msgstr "Không tải được tác phẩm."
 
 #: apps/mobile/app/(settings)/billing.tsx
 #: apps/mobile/app/paywall.tsx
+#: apps/mobile/lib/billing/access-gate.tsx
 #: apps/web/src/pages/settings/BillingSettingsPanel.tsx
 msgid "Could not load billing"
 msgstr "Không tải được thanh toán"
@@ -9481,6 +9497,10 @@ msgstr "Tần suất"
 msgid "How other bots see it"
 msgstr "Các trợ lý khác thấy nó thế nào"
 
+#: apps/mobile/app/computer.tsx
+msgid "How to fix"
+msgstr "Cách khắc phục"
+
 #: packages/i18n/src/account/server-admin.ts
 msgid "How to get access"
 msgstr "Cách nhận quyền truy cập"
@@ -10511,6 +10531,7 @@ msgstr "Đang tải nhà cung cấp giọng nói…"
 #: apps/mobile/app/sign-in.tsx
 #: apps/mobile/components/integrations/integration-plugins.tsx
 #: apps/mobile/components/thread/thread-list-controls.tsx
+#: apps/mobile/lib/billing/access-gate.tsx
 #: apps/web/src/components/bot-templates/bot-templates-dialog.tsx
 #: apps/web/src/components/bot-templates/share-bot-template-dialog.tsx
 #: apps/web/src/components/credential-providers/ProviderLogins.tsx
@@ -16763,6 +16784,10 @@ msgstr "Bắt đầu dùng Rakazo"
 msgid "Start voice chat"
 msgstr "Bắt đầu trò chuyện bằng giọng nói"
 
+#: packages/i18n/src/computer-preview.ts
+msgid "Start with old archives. Back them up elsewhere before removing them."
+msgstr "Hãy bắt đầu với các kho lưu trữ cũ. Sao lưu chúng ở nơi khác trước khi xoá."
+
 #: apps/mobile/app/(settings)/billing.tsx
 #: apps/web/src/components/billing/ModelCredits.tsx
 msgid "Start your plan now?"
@@ -18252,6 +18277,7 @@ msgstr "Trang tin cậy"
 #: apps/mobile/components/routines/routine-run-history.tsx
 #: apps/mobile/components/thread/failed-send-bubble.tsx
 #: apps/mobile/components/ui/app-error-boundary.tsx
+#: apps/mobile/lib/billing/access-gate.tsx
 #: apps/mobile/lib/pages/page-load-failure.tsx
 #: apps/mobile/lib/pages/page-routine-action.tsx
 #: apps/web/src/components/credential-providers/ProviderLogins.tsx

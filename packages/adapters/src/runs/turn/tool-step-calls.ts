@@ -165,7 +165,11 @@ export function keptTurnTranscript(transcript: string, secrets: string[]): strin
       kind === "arguments" || kind === "result"
         ? redactKeptToolText(text, secrets)
         : redactSecrets(text, secrets),
-    (name) => !SECRET_TOOL.test(name),
+    (name) => {
+      if (!SECRET_TOOL.test(name)) return true;
+      getLogger().info("model.turn_transcript_skipped", { reason: "restricted-tool" });
+      return false;
+    },
     (args) => redactToolArgsForReview(args, secrets),
   );
 }
@@ -180,6 +184,7 @@ export function keepToolStepResult(
   secrets: string[],
 ): void {
   const call = reply.toolStepCalls.get(completion.executionId);
+  if (call?.viaCodeMode) return;
   if (!call) {
     // A fast call can finish before its own call event is handled; that handler keeps it then.
     reply.earlyCompletions ??= new Map();

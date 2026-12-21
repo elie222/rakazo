@@ -647,12 +647,21 @@ describePostgres("direct run dispatch (PostgreSQL)", () => {
     const deps = { prisma: system, jobs: { enqueue } } as unknown as ExecutorDeps;
     const worker = "worker";
     const first = await claimRun(deps, run, worker);
+    const abandoned = await system.attempt.create({
+      data: { runId: run.id, fence: first!.fence, status: "running" },
+    });
     const expired = await system.run.update({
       where: { id: run.id },
       data: { leaseExpiresAt: new Date(0) },
     });
     const replacement = await claimRun(deps, expired, worker);
     expect(replacement?.fence).toBeGreaterThan(first!.fence);
+    await expect(
+      system.attempt.findUniqueOrThrow({ where: { id: abandoned.id } }),
+    ).resolves.toMatchObject({
+      status: "interrupted",
+      finishedAt: expect.any(Date),
+    });
 
     await expect(requeueInterruptedRun(deps, run.id, worker, first!.fence)).resolves.toBe(false);
     await expect(system.run.findUniqueOrThrow({ where: { id: run.id } })).resolves.toMatchObject({

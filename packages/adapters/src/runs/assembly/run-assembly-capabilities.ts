@@ -15,7 +15,6 @@ import {
   nonOwnerChatPrivacyBlock,
 } from "@rakazo/core";
 import {
-  hasActiveComputerControl,
   mayBeChannelMessage,
   mayCreateBots,
   PrivateChatComputerOffError,
@@ -32,7 +31,6 @@ import { routineSleepNotAfter, scheduleComputerSleep } from "../../computers/com
 import {
   provisionComputer,
   screenLeaseIdForRun,
-  toComputerRef,
   waitForRunComputerLease,
 } from "../../computers/computer-lifecycle.js";
 import { resolveComputerRunModel } from "../../computers/computer-model-settings.js";
@@ -112,7 +110,12 @@ import { historyReplaysOutsideContent, historyToolResults } from "../turn/tool-s
 import type { ThreadHistory, TurnContext } from "./run-assembly-history.js";
 import type { ConnectedRun, RunRecords, SavedTurn } from "./run-assembly-records.js";
 import { runBrowserRouting } from "./run-browser-routing.js";
-import { lazyRunComputer, workspaceSaveTarget } from "./run-computer.js";
+import {
+  lazyRunComputer,
+  runningComputerForSave,
+  saveSignal,
+  workspaceSaveTarget,
+} from "./run-computer.js";
 import { BOT_DIRECTORY_LIMIT } from "./run-instructions.prompt.js";
 import { runReplyMode } from "./run-replies.prompt.js";
 import { createRunTrustLoaders } from "./run-trust.js";
@@ -283,9 +286,12 @@ export async function prepareRunComputer(
   };
   // Files from earlier messages that history tools surfaced this run.
   const earlierFiles = createEarlierFileQueue();
+  let requestedAt: number;
+  let provisionedAt: number;
   const runComputer = lazyRunComputer(
     async () => {
       if (computerOff) throw new PrivateChatComputerOffError();
+      requestedAt = performance.now();
       if (!hold.computerLease) {
         hold.computerLease = await waitForRunComputerLease(
           deps.prisma,
@@ -301,8 +307,10 @@ export async function prepareRunComputer(
         );
         context.screenLeaseId = screenLeaseIdForRun(hold.computerLease, runId, hold.fence);
       }
+      computerUse.leaseWaitMs = Math.round(performance.now() - requestedAt);
       getLogger().info("computer.requested");
       const computer = await provisionComputer(deps, storedComputer.id, context, "bot");
+      provisionedAt = performance.now();
       earlierFiles.computerStarted();
       computerUse.screenRelease = { computer, context, keepWarm: false };
       recordComputerDisk(deps, storedComputer.id, computer, context);
@@ -310,8 +318,7 @@ export async function prepareRunComputer(
         !isConversationalRun(run.trigger) && computer.started ? routineSleepNotAfter() : undefined;
       scheduleComputerSleep(deps.jobs, storedComputer.id, sleepAt);
       await prepareBrowserRouting(computer);
-      // Earlier attachments wait for the computer's first use; every start copies them
-      // again, so they need no checkpoint, and each copy logs and skips its own failure.
+      // Every start recopies earlier attachments, so they need no checkpoint.
       if (artifacts) {
         await materializeRecentThreadFiles({ ...deps, artifacts }, history, historyMessages, {
           ...recentFilesInput,
@@ -327,40 +334,32 @@ export async function prepareRunComputer(
   const computerAvailable = !computerOff && !sandboxKindCapabilities(computerKind).unavailable;
   const workspaceCheckpoint = createRunWorkspaceCheckpoint(
     async (target) => {
-      // A save would close the browsers on the user who has the screen.
-      if (hold.takeover.heldForTakeover) return;
+      const id = storedComputer.id;
+      const report = (outcome: string) => {
+        if (target) getLogger().info("computer.checkpoint_resume", { outcome, "computer.id": id });
+      };
+      if (hold.takeover.heldForTakeover) return report("user_control");
       let computer = runComputer.ready;
       if (!computer && (target || hold.takeover.resumeCheckpoint)) {
-        // A resumed turn that used no tools still saves pending work, but never starts a computer.
-        const current = await deps.prisma.computer.findUnique({
-          where: { id: storedComputer.id },
-          select: {
-            state: true,
-            providerRef: true,
-            kind: true,
-            homeKey: true,
-            controlHolder: true,
-            controlLeaseId: true,
-            controlLeaseExpiresAt: true,
-          },
-        });
-        // The user may have taken the screen again since answering.
-        if (
-          current?.state === "running" &&
-          current.providerRef &&
-          !hasActiveComputerControl(current)
-        )
-          computer = toComputerRef(current);
+        computer = await runningComputerForSave(deps.prisma, id);
       }
-      if (!computer || (target && workspaceSaveTarget(storedComputer.id, computer) !== target))
-        return;
-      await checkpointRunComputerWorkspace(deps, storedComputer, computer, context, {
-        requireNoUserControl: Boolean(hold.takeover.resumeCheckpoint),
-        resumedSave: Boolean(target),
-      });
+      if (!computer) return report("unavailable");
+      if (target && workspaceSaveTarget(id, computer) !== target) return report("replaced");
+      report("started");
+      const revision = await checkpointRunComputerWorkspace(
+        deps,
+        storedComputer,
+        computer,
+        { ...context, signal: saveSignal(runAbortController.signal, hold) },
+        {
+          requireNoUserControl: Boolean(hold.takeover.resumeCheckpoint),
+          resumedSave: Boolean(target) || hold.lease.completed,
+        },
+      );
+      report(revision ? "saved" : "skipped");
     },
     { id: storedComputer.id, kind: computerKind },
-    context.signal,
+    runAbortController.signal,
     () => ({ shuttingDown: Boolean(deps.shutdownSignal?.aborted), leaseValid: hold.lease.valid }),
   );
   const pendingTurnFiles: MessageBlock[][] = computerAvailable ? [turnBlocks ?? []] : [];
@@ -413,6 +412,12 @@ export async function prepareRunComputer(
             }
           });
         await copyingTurnFiles;
+        // Parallel calls share the start. Only a successful copy makes it usable.
+        if (computerUse.firstUseMs === undefined) {
+          const readyAt = performance.now();
+          computerUse.firstUseMs = Math.round(readyAt - requestedAt);
+          computerUse.afterProvisionMs = Math.round(readyAt - provisionedAt);
+        }
         return computer;
       },
     );

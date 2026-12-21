@@ -11,10 +11,9 @@ export interface AppLifecycle {
   /** The same for the inbound-only listener: phone call audio alone. */
   handleInboundUpgrade?: UpgradeListener;
   /**
-   * Stops this process. With `letRunsFinish`, the runs it is executing first end their turn, for
-   * up to RUN_DRAIN_MS, while it claims nothing new; otherwise, or when a later stop arrives
-   * without it, they are handed back at once. Either way, new runs stop at once; the rest waits
-   * for `connectionsClosed`, which settles once the server has stopped taking requests.
+   * Stops claiming new runs immediately. With `letRunsFinish`, turns have RUN_DRAIN_MS and
+   * final workspace saves have CHECKPOINT_DRAIN_MS from shutdown. A stop without it hands
+   * both back at once, even during a drain. Teardown also waits for `connectionsClosed`.
    */
   stop: (options?: { letRunsFinish?: boolean; connectionsClosed?: Promise<void> }) => Promise<void>;
 }

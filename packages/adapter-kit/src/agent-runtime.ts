@@ -204,6 +204,8 @@ export interface AgentRunRequest {
    */
   promptSpeaker?: string;
   instructions: string;
+  /** Fingerprints of dynamic instructions for cache diagnostics. Never sent to the model. */
+  instructionDigests?: Record<string, string>;
   history: Array<{
     id?: string;
     createdAt?: string;
@@ -228,6 +230,8 @@ export interface AgentRunRequest {
      * wrote it replays the turn from it, so the request starts as the earlier one did.
      */
     transcript?: string;
+    /** Groups a stored reply with its own progress, approvals and published tool outputs. */
+    turn?: { runId: string; kind: "reply" | "progress" | "approval" | "outbound" };
   }>;
   currentTurnImages?: AgentInputImage[];
   loadTurnMedia?: (
@@ -434,6 +438,8 @@ export type AgentRuntimeEvent =
       executionId: string;
       /** The model reached this deferred built-in through use_tool. */
       viaUseTool?: boolean;
+      /** Recorded for activity and approvals, never replayed as a direct call. */
+      viaCodeMode?: boolean;
       /** Which model response made the call; calls from one response share it. */
       response?: number;
     }

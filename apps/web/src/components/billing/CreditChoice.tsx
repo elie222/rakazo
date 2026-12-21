@@ -5,6 +5,7 @@ import {
   billingPortalOffered,
   DEFAULT_MONTHLY_CREDIT_AMOUNT,
   ModelCreditAmountSchema,
+  offeredCreditAmounts,
   SELF_HOST_URL,
 } from "@rakazo/contracts";
 import { formatBillingAmount, formatMonthlyPrice } from "@rakazo/i18n/billing";
@@ -305,6 +306,7 @@ export function CreditChoice({
           price={
             <CreditAmountSelect
               monthly
+              offered={offeredCreditAmounts(status)}
               value={amount}
               onChange={(next) => setAmount(ModelCreditAmountSchema.parse(next))}
             />

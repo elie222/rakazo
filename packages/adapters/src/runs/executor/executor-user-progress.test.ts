@@ -564,6 +564,7 @@ describe.each(["routine", "reaction", "bot_message", "messaging"])(
 
     it("respects an explicit silent final", async () => {
       const { finalizeRun } = await runTurn("NO_RESPONSE", true, undefined, [], "fyi", { trigger });
+      expect(finalizeRun.mock.calls[0]![0]).toMatchObject({ explicitSilence: true });
       expect(finalizeRun.mock.calls[0]![0].blocks.filter((block) => block.kind === "text")).toEqual(
         [],
       );
@@ -1021,6 +1022,37 @@ describe("notes that can't be posted as messages", () => {
     expect(progress(append).some((event) => (event.payload as { reset?: boolean }).reset)).toBe(
       true,
     );
+  });
+
+  it("keeps script activity without replaying its arguments or results, even for early completions", async () => {
+    const { finalizeRun } = await runTurn("", false, undefined, [], "fyi", {
+      async *runtime(request) {
+        for (const executionId of ["early", "late"]) {
+          const call = { name: "read_file", executionId };
+          const complete = () =>
+            request.onToolCompleted?.({
+              ...call,
+              durationMs: 1,
+              result: { content: [{ type: "text", text: "raw rows" }] },
+            });
+          if (executionId === "early") await complete();
+          yield { ...call, type: "tool", args: { path: "private.csv" }, viaCodeMode: true };
+          if (executionId === "late") await complete();
+        }
+        yield { type: "text", text: "Two items." };
+        yield { type: "done", text: "Two items." };
+      },
+    });
+    const blocks = finalizeRun.mock.calls[0]![0].blocks;
+    expect(blocks).toContainEqual({
+      kind: "steps",
+      steps: [
+        expect.objectContaining({
+          count: 2,
+          calls: [{ viaCodeMode: true }, { viaCodeMode: true }],
+        }),
+      ],
+    });
   });
 
   it("keeps an answer written before the last step and replies with what follows it", async () => {

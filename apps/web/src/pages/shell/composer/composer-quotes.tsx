@@ -118,7 +118,6 @@ function Citation({
             data-testid="quote-comment"
             value={quote.comment ?? ""}
             maxLength={REPLY_QUOTE_COMMENT_MAX_LENGTH}
-            placeholder={t`Add an optional comment…`}
             aria-label={t`Comment on: ${excerpt}`}
             dir="auto"
             onChange={(event) => actions.comment(index, event.target.value)}

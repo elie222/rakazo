@@ -579,6 +579,10 @@ msgstr "บันทึก {duration} ไว้ในอุปกรณ์นี
 msgid "{email} on {server}"
 msgstr "{email} บน {server}"
 
+#: packages/i18n/src/computer-preview.ts
+msgid "{excess, plural, one {Backup skipped. Move at least # file out of the workspace.} other {Backup skipped. Move at least # files out of the workspace.}}"
+msgstr "{excess, plural, other {ข้ามการสำรองข้อมูลแล้ว ย้ายอย่างน้อย # ไฟล์ออกจากเวิร์กสเปซ}}"
+
 #: apps/mobile/components/thread/message-bubble.tsx
 msgid "{from} messaged {to}"
 msgstr "{from} ส่งข้อความถึง {to}"
@@ -1613,11 +1617,6 @@ msgstr "เพิ่ม key ของแอปยืนยันตัวตน"
 msgid "Add an HTTPS server URL."
 msgstr "เพิ่ม URL เซิร์ฟเวอร์แบบ HTTPS"
 
-#: apps/mobile/components/thread/quote-sheet.tsx
-#: apps/web/src/pages/shell/composer/composer-quotes.tsx
-msgid "Add an optional comment…"
-msgstr "เพิ่มความคิดเห็น (ไม่บังคับ)…"
-
 #: apps/mobile/components/cards/AppConnectCard.tsx
 #: apps/mobile/components/composer/bot-chip-picker.tsx
 #: apps/mobile/components/integrations/integration-detail.tsx
@@ -2626,6 +2625,10 @@ msgstr "ขอให้บอทนี้ตั้งค่ารูทีนใ
 msgid "Ask your bot about anything on your screen."
 msgstr "ถามบอทของคุณเกี่ยวกับสิ่งใดก็ได้บนหน้าจอ"
 
+#: packages/i18n/src/computer-preview.ts
+msgid "Ask your bot to find files to move. Save a copy elsewhere first."
+msgstr "ขอให้บอทของคุณหาไฟล์ที่จะย้าย บันทึกสำเนาไว้ที่อื่นก่อน"
+
 #: apps/mobile/app/sign-in.tsx
 #: apps/web/src/pages/auth/PasswordResetUnavailable.tsx
 msgid "Ask your server administrator for help, or configure an email provider on the server to enable password resets."
@@ -2891,6 +2894,18 @@ msgstr "กลับไปที่การประชุม"
 #: apps/web/src/pages/auth/Auth.tsx
 msgid "Back to sign in"
 msgstr "กลับไปเข้าสู่ระบบ"
+
+#: packages/i18n/src/computer-preview.ts
+msgid "Backup skipped. Check for large files."
+msgstr "ข้ามการสำรองข้อมูลแล้ว ตรวจสอบไฟล์ขนาดใหญ่"
+
+#: packages/i18n/src/computer-preview.ts
+msgid "Backup skipped. Move at least {size} out of the workspace."
+msgstr "ข้ามการสำรองข้อมูลแล้ว ย้ายอย่างน้อย {size} ออกจากเวิร์กสเปซ"
+
+#: packages/i18n/src/computer-preview.ts
+msgid "Backup skipped. Too many files."
+msgstr "ข้ามการสำรองข้อมูลแล้ว มีไฟล์มากเกินไป"
 
 #: apps/mobile/app/(settings)/organization/models.tsx
 #: apps/web/src/components/models/ProviderSettingsForm.tsx
@@ -5639,6 +5654,7 @@ msgstr "โหลดอาร์ติแฟกต์ไม่สำเร็จ
 
 #: apps/mobile/app/(settings)/billing.tsx
 #: apps/mobile/app/paywall.tsx
+#: apps/mobile/lib/billing/access-gate.tsx
 #: apps/web/src/pages/settings/BillingSettingsPanel.tsx
 msgid "Could not load billing"
 msgstr "โหลดข้อมูลการเรียกเก็บเงินไม่สำเร็จ"
@@ -9475,6 +9491,10 @@ msgstr "ความถี่"
 msgid "How other bots see it"
 msgstr "บอทอื่นมองเห็นอย่างไร"
 
+#: apps/mobile/app/computer.tsx
+msgid "How to fix"
+msgstr "วิธีแก้ไข"
+
 #: packages/i18n/src/account/server-admin.ts
 msgid "How to get access"
 msgstr "วิธีขอสิทธิ์เข้าถึง"
@@ -10505,6 +10525,7 @@ msgstr "กำลังโหลดผู้ให้บริการเสี
 #: apps/mobile/app/sign-in.tsx
 #: apps/mobile/components/integrations/integration-plugins.tsx
 #: apps/mobile/components/thread/thread-list-controls.tsx
+#: apps/mobile/lib/billing/access-gate.tsx
 #: apps/web/src/components/bot-templates/bot-templates-dialog.tsx
 #: apps/web/src/components/bot-templates/share-bot-template-dialog.tsx
 #: apps/web/src/components/credential-providers/ProviderLogins.tsx
@@ -16757,6 +16778,10 @@ msgstr "เริ่มใช้ Rakazo"
 msgid "Start voice chat"
 msgstr "เริ่มแชทด้วยเสียง"
 
+#: packages/i18n/src/computer-preview.ts
+msgid "Start with old archives. Back them up elsewhere before removing them."
+msgstr "เริ่มจากไฟล์เก็บถาวรเก่า สำรองไว้ที่อื่นก่อนลบออก"
+
 #: apps/mobile/app/(settings)/billing.tsx
 #: apps/web/src/components/billing/ModelCredits.tsx
 msgid "Start your plan now?"
@@ -18246,6 +18271,7 @@ msgstr "เว็บไซต์ที่เชื่อถือ"
 #: apps/mobile/components/routines/routine-run-history.tsx
 #: apps/mobile/components/thread/failed-send-bubble.tsx
 #: apps/mobile/components/ui/app-error-boundary.tsx
+#: apps/mobile/lib/billing/access-gate.tsx
 #: apps/mobile/lib/pages/page-load-failure.tsx
 #: apps/mobile/lib/pages/page-routine-action.tsx
 #: apps/web/src/components/credential-providers/ProviderLogins.tsx
