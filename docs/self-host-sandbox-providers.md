@@ -766,7 +766,9 @@ pnpm exec tsx packages/adapters/src/providers/computer/boat/check-boat-restore.t
 With a disposable account's `BOAT_API_KEY`, this paid check creates two small
 guests in sequence. It saves a local Python dependency, deletes the source guest,
 then checks that a fresh guest can import the dependency with its own bot identity.
-It deletes the guests and confirms removal of the named template. The timings include
+It stops and resumes that guest, then verifies the dependency, a file created after
+the template, the bot identity and the short idle deadline. It deletes both guests
+and confirms removal of the named template. The timings include
 startup and the first command. A tiny test dependency does not predict the cost of
 setting up a real project.
 
