@@ -449,6 +449,7 @@ describe("ObjectAgentHomeStore", () => {
       first.resolve();
       await reading;
     }
+    expect(started).toBe(4);
     for (const name of ["a", "b"])
       expect(await readFile(path.join(reader.pathFor("bot-1"), name), "utf8")).toBe(payload);
   });
