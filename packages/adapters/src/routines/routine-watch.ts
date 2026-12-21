@@ -530,6 +530,7 @@ async function run(
   let stdout = "";
   let stderr = "";
   let code = -1;
+  let stdoutTruncated = false;
   let remaining = MAX_CHECK_OUTPUT_MIB * 1024 * 1024;
   try {
     for await (const event of deps.sandbox.execute(
@@ -543,7 +544,10 @@ async function run(
       },
       ctx,
     )) {
-      if (event.type === "exit") code = event.code;
+      if (event.type === "exit") {
+        code = event.code;
+        stdoutTruncated = !!event.stdoutTruncated;
+      }
       if (event.type !== "stdout" && event.type !== "stderr") continue;
       // Let a command finish even on overflow. Never compare a truncated reading.
       if (remaining < 0) continue;
@@ -563,6 +567,10 @@ async function run(
       `The check returned more than ${MAX_CHECK_OUTPUT_MIB} MiB. Narrow the watched paths or reduce the command output.`,
     );
   }
+  if (code === 0 && stdoutTruncated)
+    throw new RoutineWatchError(
+      "The check returned incomplete output. Narrow the watched paths or reduce the command output.",
+    );
   return { stdout, stderr, code };
 }
 

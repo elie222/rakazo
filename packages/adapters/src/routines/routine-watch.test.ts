@@ -1042,6 +1042,22 @@ describe("tickRoutineWatch on a computer", () => {
     return { deps, routine, updateMany, messages, execute, environment };
   }
 
+  it("does not trigger on a provider's partial output even with a successful exit", async () => {
+    const { deps, routine, execute } = setupComputer({ kind: "command", command: "report" });
+    vi.mocked(provisionComputer).mockResolvedValueOnce({
+      id: "computer-1",
+      kind: "fake",
+      botId: "bot-1",
+      providerRef: "guest",
+    });
+    execute.mockImplementationOnce(async function* () {
+      yield { type: "stdout", data: "partial" };
+      yield { type: "exit", code: 0, stdoutTruncated: true };
+    });
+    await expect(checkRoutineWatch(deps, routine)).rejects.toThrow(/incomplete/);
+    expect(execute).toHaveBeenCalledOnce();
+  });
+
   it("refuses a partial reading when combined command output exceeds the byte budget", async () => {
     const { deps, routine, execute } = setupComputer({ kind: "command", command: "report" });
     vi.mocked(provisionComputer).mockResolvedValueOnce({

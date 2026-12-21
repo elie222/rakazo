@@ -79,7 +79,7 @@ import {
 } from "../../../computers/screens/linux-desktop.js";
 import type { BoatKey, BoatSandboxSdk } from "./boat-client.js";
 import { BOAT_GONE_CHECK_TIMEOUT_MS, createBoatClient, nextPoll } from "./boat-client.js";
-import { commandFailure, diskFailure } from "./boat-command-result.js";
+import { commandEvents, commandFailure, diskFailure } from "./boat-command-result.js";
 import { BoatCommands, isAbortError } from "./boat-commands.js";
 import {
   boatComputer,
@@ -516,9 +516,7 @@ export class BoatSandboxProvider extends LinuxDesktopSandbox implements SandboxP
         yield* timedOutCommandEvents(timeoutMs, result);
         return;
       }
-      if (result.stdout) yield { type: "stdout", data: result.stdout };
-      if (result.stderr) yield { type: "stderr", data: result.stderr };
-      yield { type: "exit", code: result.exitCode };
+      yield* commandEvents(result);
     } catch (error) {
       if (context.signal.aborted || isAbortError(error)) {
         yield* abortedCommandEvents();
@@ -875,9 +873,7 @@ export class BoatSandboxProvider extends LinuxDesktopSandbox implements SandboxP
       yield* timedOutCommandEvents(timeoutMs, result);
       return;
     }
-    if (result.stdout) yield { type: "stdout", data: result.stdout };
-    if (result.stderr) yield { type: "stderr", data: result.stderr };
-    yield { type: "exit", code: result.exitCode };
+    yield* commandEvents(result);
   }
 
   async deleteDevSandbox(sandbox: DevSandboxRef, signal: AbortSignal): Promise<void> {

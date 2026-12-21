@@ -2475,13 +2475,16 @@ describe("BoatSandboxProvider", () => {
     await provider.prepare(computer, context);
 
     let stdout = "";
+    let truncated = false;
     for await (const event of provider.execute(
       computer,
       { argv: ["echo", "é".repeat(600_000)], timeoutMs: 20 * 60_000 },
       context,
     )) {
       if (event.type === "stdout") stdout += event.data;
+      if (event.type === "exit") truncated = !!event.stdoutTruncated;
     }
+    expect(truncated).toBe(true);
     expect(Buffer.byteLength(stdout)).toBeLessThanOrEqual(1_000_000);
     expect(stdout).toMatch(/^é+\n$/);
   });
@@ -2930,6 +2933,11 @@ describe("BoatSandboxProvider", () => {
   });
 
   it.each([
+    [
+      "truncation",
+      { exitCode: 0, timedOut: false, stdoutTruncated: true },
+      "could not list Boat workspace (incomplete output)",
+    ],
     ["exit 1", { exitCode: 1, timedOut: false }, "could not list Boat workspace (exit 1)"],
     ["timeout", { exitCode: 124, timedOut: true }, "could not list Boat workspace (timed out)"],
   ])("reports a failed directory listing by its %s, not its output", async (_, ending, message) => {
@@ -3087,6 +3095,7 @@ describe("BoatSandboxProvider", () => {
 
   it.each([
     ["timed out", { exitCode: 124, timedOut: true }, "timed out"],
+    ["lost output", { exitCode: 0, timedOut: false, stdoutTruncated: true }, "incomplete output"],
     ["met an unreadable file", { exitCode: 3, timedOut: false }, "an entry could not be read"],
   ])("reports a workspace archive that %s without its output", async (_name, ending, status) => {
     const output = "/home/user/rakazo-home/private.txt\n";
