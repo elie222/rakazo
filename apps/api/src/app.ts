@@ -45,7 +45,7 @@ import {
   createRunRuntime,
   createRunSandbox,
   createTicketChangeNotifier,
-  drainRuns,
+  drainRunAttempts,
   fetchGitHubRepo,
   GraphileJobPublisher,
   InMemoryJobQueue,
@@ -56,7 +56,6 @@ import {
   PostgresRealtimeFanout,
   piSessionsRoot,
   RemoteDiskAgentHomeStore,
-  RUN_DRAIN_MS,
   RunJobPublisher,
   RunStarter,
   resolveDeploymentModel,
@@ -311,7 +310,7 @@ async function buildApp(overrides: CreateAppOverrides): Promise<AppHandles> {
     throw new Error("Graphile job publisher requires a PostgreSQL pool");
   const seatPool = jobPool ?? (billingProvider && (await migratedSeatPool(created.pool)));
   const shutdown = new AbortController();
-  const runDrain = drainRuns(shutdown.signal, RUN_DRAIN_MS);
+  const runDrain = drainRunAttempts(shutdown.signal);
   // Chat starts in the process that receives it; the worker only takes what this one can't.
   const runs = inMemoryJobs ? undefined : new RunStarter(realtime, { signal: shutdown.signal });
   const jobs =
@@ -587,8 +586,7 @@ async function buildApp(overrides: CreateAppOverrides): Promise<AppHandles> {
       realtime,
       web,
       browser,
-      stoppingSignal: shutdown.signal,
-      shutdownSignal: runDrain.signal,
+      ...runDrain.signals,
       now,
     });
 
