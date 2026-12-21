@@ -388,7 +388,7 @@ jobs:
         if: env.CHECK_COMPUTER == 'true'
         run: |
           bash .github/actions/start-postgres/wait.sh
-          pnpm test:integration --spec=/computers/computer-
+          pnpm test:integration --spec=/computers/computer- --spec=/run-drain.postgres.test.ts
 
   test-postgres-upgrade:
     name: Postgres upgrade
