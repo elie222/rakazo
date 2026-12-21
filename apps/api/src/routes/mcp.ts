@@ -31,10 +31,10 @@ import {
   lockOwner,
   lockSpacePolicy,
   managedOrganizationId,
+  mcpServerIn,
   mcpServerToolKeys,
   OrganizationAdminRequiredError,
   personalOrManagedOrganizationItemIn,
-  personalOrOrganizationItemIn,
   serverSecretIn,
   serverSecretOwner,
   THREAD_LOCK_TRANSACTION_OPTIONS,
@@ -75,6 +75,7 @@ import {
   mcpViewer,
   newMcpServerOwner,
 } from "../integrations/mcp-servers.js";
+import { organizationServerAccess } from "../integrations/organization-server-spaces.js";
 import { assertOwnSpaces, serverAvailability } from "../spaces/name-claims.js";
 import { signalCapabilitiesChange } from "../spaces/organization-capabilities.js";
 import type { RouterContext } from "./context.js";
@@ -502,7 +503,7 @@ export function mcpRoutes(ctx: RouterContext) {
     }
     // Only an organization's admins sign its server in; a member uses it as it is.
     const server = await deps.prisma.mcpServer.findFirst({
-      where: { id: input.serverId, ...personalOrOrganizationItemIn(actor) },
+      where: { id: input.serverId, ...mcpServerIn(actor) },
     });
     if (server) await assertMcpConnectionAllowed(deps.prisma, actor, server);
     const appProvider = input.card?.appProvider;
@@ -551,9 +552,12 @@ export function mcpRoutes(ctx: RouterContext) {
     mcp: {
       servers: {
         addAccount: accountRoutes.addAccount,
+        spaceAccess: authed.mcp.servers.spaceAccess.handler(({ context }) =>
+          organizationServerAccess(deps.prisma, context.actor),
+        ),
         list: authed.mcp.servers.list.handler(async ({ context }) => {
           const rows = await deps.prisma.mcpServer.findMany({
-            where: personalOrOrganizationItemIn(context.actor),
+            where: mcpServerIn(context.actor),
             include: { availableIn: AVAILABILITY_SELECT },
             orderBy: [{ name: "asc" }, { createdAt: "asc" }],
           });
@@ -761,7 +765,7 @@ export function mcpRoutes(ctx: RouterContext) {
               spaceId: context.actor.spaceId,
               userId: context.actor.userId,
               bot: { archivedAt: null },
-              server: personalOrOrganizationItemIn(context.actor),
+              server: mcpServerIn(context.actor),
             },
             orderBy: { createdAt: "asc" },
           });
@@ -775,7 +779,7 @@ export function mcpRoutes(ctx: RouterContext) {
               botId: input.botId,
               spaceId: context.actor.spaceId,
               userId: context.actor.userId,
-              server: personalOrOrganizationItemIn(context.actor),
+              server: mcpServerIn(context.actor),
             },
             orderBy: { createdAt: "asc" },
           });
@@ -808,7 +812,7 @@ export function mcpRoutes(ctx: RouterContext) {
             const servers = await tx.mcpServer.findMany({
               where: {
                 id: { in: serverIds },
-                ...personalOrOrganizationItemIn(context.actor),
+                ...mcpServerIn(context.actor),
               },
               select: { id: true },
             });
@@ -922,7 +926,7 @@ export function mcpRoutes(ctx: RouterContext) {
           // The account is connected now: check the server so it shows ok/error.
           void (async () => {
             const server = await deps.prisma.mcpServer.findFirst({
-              where: { id: serverId, revision, ...personalOrOrganizationItemIn(context.actor) },
+              where: { id: serverId, revision, ...mcpServerIn(context.actor) },
             });
             if (server)
               await beginMcpProbe(
@@ -935,7 +939,7 @@ export function mcpRoutes(ctx: RouterContext) {
         }),
         disconnect: authed.mcp.oauth.disconnect.handler(async ({ context, input }) => {
           const server = await deps.prisma.mcpServer.findFirst({
-            where: { id: input.serverId, ...personalOrOrganizationItemIn(context.actor) },
+            where: { id: input.serverId, ...mcpServerIn(context.actor) },
             select: { organizationId: true },
           });
           if (

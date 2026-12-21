@@ -130,6 +130,20 @@ clients** with the issuer and servers below.
 | HubSpot                                                     | `https://mcp.hubspot.com`     | `https://mcp.hubspot.com`                                                                         | [MCP connectors](https://app.hubspot.com/l/mcp-auth-apps/): **Create MCP connector** ([guide](https://developers.hubspot.com/docs/apps/developer-platform/build-apps/create-a-custom-mcp-connector))                              |
 | Asana                                                       | `https://app.asana.com`       | `https://mcp.asana.com`                                                                           | [My apps](https://app.asana.com/0/my-apps): **Create new app**, type **MCP app**, and under **Manage distribution** allow your workspace ([guide](https://developers.asana.com/docs/integrating-with-asanas-mcp-server))          |
 
+#### Use one Google client for several services
+
+Connect one Google service first. When you connect another built-in Google service, Rakazo
+can reuse the client ID and secret from your enabled personal connections in that Space.
+If several client IDs are available, enter the one you want. A client configured on the
+destination or by an admin takes precedence.
+
+Enable each service's API in the same Google Cloud project. Choose services as you need them
+in Rakazo. Google asks for permissions for each service separately. If you grant only some
+permissions, operations that need the others can fail. Sign in again to grant more access.
+
+Each connection saves its own copy of the client and its own tokens. If you rotate the secret,
+update each copy or use an admin default for centrally managed credentials.
+
 #### Connect multiple Gmail inboxes
 
 Google's **Quick setup for personal use** limits the client to the Google Account that created
@@ -457,7 +471,9 @@ installations require a workspace-level bot token without Slack token rotation;
 Enterprise Grid org-wide installs and rotating tokens are rejected explicitly.
 
 The older `SLACK_BOT_TOKEN` plus `SLACK_SIGNING_SECRET` configuration still supports
-a single workspace. OAuth mode takes precedence when configured; existing static
+a single workspace. Its bot token needs the `files:write` scope to post files bots attach
+to their replies; without it, the reply's text still posts and the thread says the file
+could not be sent. OAuth mode takes precedence when configured; existing static
 Slack identities/conversations must be relinked before using workspace installs.
 `TEAM_CHAT_BOT_ID` only selects a channel bot for the static configuration. It does
 not override workspace installations or personal DMs. Slack tools authorized from

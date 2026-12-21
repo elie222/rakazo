@@ -5,7 +5,7 @@ import { join } from "node:path";
 import { encodeLoginSecret, RoutineWatchSchema } from "@rakazo/contracts";
 import { installAuditEventStore, PRIVATE_CHAT_COMPUTER_OFF } from "@rakazo/db";
 import * as Logging from "@rakazo/logging";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it, onTestFinished, vi } from "vitest";
 import { ComputerBusyError, provisionComputer } from "../computers/computer-lifecycle.js";
 import { InstalledConnectorProvider } from "../integrations/installed-connectors.js";
 import { McpEventRequestError } from "../mcp/events/event-protocol.js";
@@ -240,7 +240,7 @@ describe("tickRoutineWatch", () => {
     };
     const deps = {
       prisma: {
-        routine: { updateMany },
+        routine: { updateMany, findUnique: async () => ({ id: "routine-1" }) },
         space: {
           findFirst: vi.fn(async () => null),
           findUniqueOrThrow: async () => ({
@@ -982,6 +982,7 @@ describe("tickRoutineWatch on a computer", () => {
       shell?: { platform: string; shell: string; home: string };
     },
   ) {
+    const findUnique = vi.fn(async (): Promise<{ id: string } | null> => ({ id: "routine-1" }));
     const updateMany = vi.fn(async () => ({ count: 1 }));
     const messages: unknown[] = [];
     const tx = {
@@ -1004,7 +1005,7 @@ describe("tickRoutineWatch on a computer", () => {
     const environment = options?.shell ? vi.fn(async () => options.shell) : undefined;
     const deps = {
       prisma: {
-        routine: { updateMany },
+        routine: { updateMany, findUnique },
         bot: {
           findUnique: vi.fn(async () => ({
             id: "bot-1",
@@ -1039,8 +1040,168 @@ describe("tickRoutineWatch on a computer", () => {
       watch,
       watchState: { checkedAt: "x", outcome: "unchanged", fingerprint: "old", detail: null },
     };
-    return { deps, routine, updateMany, messages, execute, environment };
+    return { deps, routine, findUnique, updateMany, messages, execute, environment };
   }
+
+  it("separates scheduled startup from execution without logging the command or its output", async () => {
+    const previous = Logging.getLogger();
+    const sink = Logging.createTestSink();
+    Logging.installLogger(Logging.createLogger({ service: "test", sinks: [sink] }));
+    vi.useFakeTimers({ toFake: ["Date"] });
+    onTestFinished(() => {
+      Logging.installLogger(previous);
+      vi.useRealTimers();
+    });
+    vi.setSystemTime(scheduledAt.getTime() + 30);
+    const { deps, routine, execute, findUnique } = setupComputer({
+      kind: "command",
+      command: "echo private-input",
+    });
+    vi.mocked(provisionComputer).mockImplementationOnce(async () => {
+      vi.setSystemTime(Date.now() + 40);
+      return {
+        id: "computer-1",
+        botId: routine.botId,
+        kind: "fake",
+        providerRef: "guest",
+        started: true,
+      };
+    });
+    execute.mockImplementationOnce(async function* () {
+      vi.setSystemTime(Date.now() + 10);
+      yield { type: "stdout", data: "private-output" };
+      yield { type: "exit", code: 0 };
+    });
+    await tickRoutineWatch(deps, routine, target, scheduledAt);
+    findUnique.mockResolvedValueOnce(null);
+    await tickRoutineWatch(deps, routine, target, scheduledAt);
+    const events = sink.events.filter((e) => e.message === "routine.watch_check");
+    expect(events).toMatchObject([
+      {
+        watchKind: "command",
+        started: true,
+        scheduleLagMs: 30,
+        dispatchMs: 40,
+        durationMs: 50,
+        result: "changed",
+      },
+      { result: "stale" },
+    ]);
+    expect(events[1]?.dispatchMs).toBeUndefined();
+    expect(JSON.stringify(events)).not.toContain("private-");
+  });
+
+  it.each(["before", "during"])("skips a watch changed %s computer startup", async (when) => {
+    const { deps, routine, findUnique, execute, updateMany, messages } = setupComputer({
+      kind: "command",
+      command: "report",
+    });
+    vi.stubEnv("ROUTINE_SANDBOX_IDLE_MS", "30000");
+    vi.stubEnv("SANDBOX_IDLE_MS", "600000");
+    onTestFinished(() => {
+      vi.unstubAllEnvs();
+    });
+    const advance = vi.fn(async (_at: Date) => {});
+    vi.mocked(deps.jobs.enqueue).mockImplementation(async (_job, scheduled) => {
+      scheduled?.(advance);
+    });
+    const provision = vi.mocked(provisionComputer).mockClear();
+    if (when === "during") {
+      findUnique.mockResolvedValueOnce({ id: routine.id });
+      provision.mockResolvedValueOnce({
+        id: "computer-1",
+        botId: routine.botId,
+        kind: "fake",
+        providerRef: "guest",
+        started: true,
+      });
+    }
+    findUnique.mockResolvedValueOnce(null);
+    expect(await tickRoutineWatch(deps, routine, target, scheduledAt)).toEqual({ run: false });
+    expect(provision).toHaveBeenCalledTimes(when === "during" ? 1 : 0);
+    expect(execute).not.toHaveBeenCalled();
+    expect(updateMany).not.toHaveBeenCalled();
+    expect(messages).toEqual([]);
+    expect(advance).toHaveBeenCalledTimes(when === "during" ? 1 : 0);
+    if (when === "during")
+      expect(deps.jobs.enqueue).toHaveBeenCalledWith(
+        expect.objectContaining({ name: "computer.sleep" }),
+        expect.any(Function),
+      );
+  });
+
+  it("does not trigger on a provider's partial output even with a successful exit", async () => {
+    const { deps, routine, execute } = setupComputer({ kind: "command", command: "report" });
+    vi.mocked(provisionComputer).mockResolvedValueOnce({
+      id: "computer-1",
+      kind: "fake",
+      botId: "bot-1",
+      providerRef: "guest",
+    });
+    execute.mockImplementationOnce(async function* () {
+      yield { type: "stdout", data: "partial" };
+      yield { type: "exit", code: 0, stdoutTruncated: true };
+    });
+    await expect(checkRoutineWatch(deps, routine)).rejects.toThrow(/incomplete/);
+    expect(execute).toHaveBeenCalledOnce();
+  });
+
+  it("refuses a partial reading when combined command output exceeds the byte budget", async () => {
+    const { deps, routine, execute } = setupComputer({ kind: "command", command: "report" });
+    vi.mocked(provisionComputer).mockResolvedValueOnce({
+      id: "computer-1",
+      kind: "fake",
+      botId: "bot-1",
+      providerRef: "guest",
+    });
+    let drained = false;
+    execute.mockImplementationOnce(async function* () {
+      const chunk = "é".repeat(512 * 1024);
+      for (let i = 0; i < 16; i++) yield { type: "stdout", data: chunk };
+      yield { type: "stderr", data: "x" };
+      yield { type: "stdout", data: "more" };
+      yield { type: "exit", code: 0 };
+      drained = true;
+    });
+    await expect(checkRoutineWatch(deps, routine)).rejects.toThrow(/16 MiB/);
+    expect(drained).toBe(true);
+  });
+
+  it("protects the full check budget and shortens only a quiet watch's own wake", async () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(NOW);
+    vi.stubEnv("ROUTINE_SANDBOX_IDLE_MS", undefined);
+    vi.stubEnv("SANDBOX_IDLE_MS", "600000");
+    try {
+      const { deps, routine } = setupComputer(
+        { kind: "command", command: "echo ok" },
+        { stdout: "ok" },
+      );
+      const advance = vi.fn(async (_at: Date) => {});
+      const computer = { id: "computer-1", botId: "bot-1", kind: "fake", providerRef: "fake" };
+      vi.mocked(provisionComputer)
+        .mockResolvedValueOnce({ ...computer, started: true })
+        .mockResolvedValueOnce({ ...computer, started: true })
+        .mockResolvedValueOnce(computer);
+      vi.mocked(deps.jobs.enqueue).mockImplementation(async (_job, scheduled) => {
+        scheduled?.(advance);
+      });
+      const changed = await checkRoutineWatch(deps, routine);
+      expect(changed.changed).toBe(true);
+      expect(vi.mocked(deps.jobs.enqueue).mock.calls[0]![0].availableAt!.getTime()).toBeGreaterThan(
+        Date.now() + 60_000,
+      );
+      expect(advance).not.toHaveBeenCalled();
+      const same = { ...routine, watchState: changed.state };
+      await checkRoutineWatch(deps, same);
+      expect(advance).toHaveBeenCalledWith(new Date(NOW.getTime() + 30_000));
+      await checkRoutineWatch(deps, same);
+      expect(advance).toHaveBeenCalledOnce();
+    } finally {
+      vi.useRealTimers();
+      vi.unstubAllEnvs();
+    }
+  });
 
   it.each(["team", "dedicated"])("checks files in a %s desktop workspace", async (scope) => {
     const computer = {
@@ -1102,6 +1263,46 @@ describe("tickRoutineWatch on a computer", () => {
       expect.anything(),
     );
   });
+
+  it.each([
+    ["curl -fsS https://example.test/private", "private response", "match"],
+    ["curl https://example.test/private", '{"z": 1,"a": 2}', "different"],
+    ["curl https://example.test/private", "[".repeat(70) + "]".repeat(70), "unsupported"],
+    ["curl https://127.0.0.1/private", "private response", undefined],
+    ["curl -d private https://example.test", "private response", undefined],
+    ["curl https://example.test/private | sh", "private response", undefined],
+  ])(
+    "observes a command watch without replaying it or exposing its input or output (%s)",
+    async (command, stdout, comparison) => {
+      const previous = Logging.getLogger();
+      const sink = Logging.createTestSink();
+      Logging.installLogger(Logging.createLogger({ service: "test", sinks: [sink] }));
+      const { deps, routine, execute } = setupComputer({ kind: "command", command }, { stdout });
+      const fetch = vi.fn();
+      deps.http = { fetch };
+      vi.mocked(provisionComputer).mockResolvedValueOnce({
+        id: "computer-1",
+        kind: "fake",
+        botId: "bot-1",
+        providerRef: "guest",
+      });
+      try {
+        const result = await checkRoutineWatch(deps, routine);
+        expect(result.state.detail).toBe(stdout);
+        expect(execute).toHaveBeenCalledOnce();
+        expect(fetch).not.toHaveBeenCalled();
+        const observations = sink.events.filter(
+          (event) => event.message === "routine.watch_http_comparison",
+        );
+        expect(observations.map((event) => event.comparison)).toEqual(
+          comparison ? [comparison] : [],
+        );
+        expect(JSON.stringify(observations)).not.toContain("private");
+      } finally {
+        Logging.installLogger(previous);
+      }
+    },
+  );
 
   it("gives a command watch the vault's command credentials", async () => {
     const secret = "ghp_fakefakeRoutineWatchToken";
@@ -1684,18 +1885,14 @@ describe("tickRoutineWatch on a computer", () => {
     expect(messages).toHaveLength(0);
   });
 
-  it("refuses a command the desktop-protection guard refuses, without running it", async () => {
-    vi.mocked(provisionComputer).mockResolvedValueOnce({
-      id: "computer-1",
-      botId: "bot-1",
-      kind: "fake",
-      providerRef: "fake",
-    });
-    const { deps, routine, updateMany, execute } = setupComputer({
-      kind: "command",
-      command: "pkill chrome; ls",
-    });
+  it.each([
+    { kind: "command", command: "pkill chrome; ls" },
+    { kind: "files", paths: ["inbox", "../other-bot"] },
+  ])("pauses a refused $kind watch before starting the computer", async (watch) => {
+    vi.mocked(provisionComputer).mockClear();
+    const { deps, routine, updateMany, execute } = setupComputer(watch);
     await tickRoutineWatch(deps, routine, target, scheduledAt);
+    expect(provisionComputer).not.toHaveBeenCalled();
     expect(execute).not.toHaveBeenCalled();
     expect(updateMany).toHaveBeenCalledWith(
       expect.objectContaining({ data: expect.objectContaining({ active: false }) }),

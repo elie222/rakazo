@@ -10,6 +10,7 @@ import {
 } from "../../runs/turn/tool-step-calls.js";
 import { USE_TOOL } from "../../tools/builtin.tool-definition.js";
 import {
+  CODE_MODE_ACTIVITY,
   earlierImagesNote,
   imageNotKeptNote,
   REPLAYED_SCREENSHOT_LEAD,
@@ -17,9 +18,12 @@ import {
   toolNotAvailableNote,
 } from "../context/history-replay.prompt.js";
 import { neutralizeSpeakerLabels } from "../context/history-speakers.js";
-import { turnCache } from "../context/turn-cache.js";
+import type { TurnCacheMiss } from "../context/turn-cache.js";
+import { turnCache, turnCacheMiss } from "../context/turn-cache.js";
 import { readTurnTranscript } from "./pi-runtime-transcript.js";
+import { codeModeTool } from "./tools/code-mode/code-mode.tool-definition.js";
 import { normalizeAgentToolName } from "./tools/pi-runtime-tool-names.js";
+import { isBridgeTarget } from "./tools/pi-runtime-use-tool.js";
 
 export function toPiImages(images: AgentRunRequest["currentTurnImages"]) {
   return (images ?? []).map((image) => ({
@@ -33,7 +37,7 @@ export function toPiImages(images: AgentRunRequest["currentTurnImages"]) {
  * Bump when the shape of replayed history changes (roles, labels, tool steps, images), so runs
  * record which replay format they used. Part of the prompt version.
  */
-export const HISTORY_FORMAT_VERSION = 7;
+export const HISTORY_FORMAT_VERSION = 11;
 
 /**
  * Provider, api and model stamped on replayed own replies. None matches a real model, so Pi
@@ -217,6 +221,7 @@ function replayedToolReply(
       ...common,
     });
   let text = "";
+  let notedScript = false;
   let calls = 0;
   for (const segment of segments) {
     if ("text" in segment) {
@@ -226,17 +231,26 @@ function replayedToolReply(
     for (const step of segment.steps) {
       if (!shown.has(step)) continue;
       const note = typeof step.note === "string" ? step.note.trim() : "";
+      const direct = (step.calls ?? []).filter((call) => !call.viaCodeMode);
+      if (direct.length < step.count && !notedScript) {
+        text = [text, CODE_MODE_ACTIVITY].filter(Boolean).join("\n");
+        notedScript = true;
+      }
       const said = [
         text,
         note.length > REPLAYED_NOTE_MAX_CHARS ? `${note.slice(0, REPLAYED_NOTE_MAX_CHARS)}…` : note,
       ]
         .filter(Boolean)
         .join("\n\n");
+      if (!direct.length) {
+        text = said;
+        continue;
+      }
       text = "";
       const name = replayedToolName(step.tool!);
       // A tool reached through use_tool replays as the use_tool call the model makes for it.
       const viaUseTool = deferred.has(name);
-      const kept = (step.calls ?? []).slice(0, TOOL_STEP_CALLS_KEPT - calls);
+      const kept = direct.slice(0, TOOL_STEP_CALLS_KEPT - calls);
       const toolCalls: ToolCall[] = kept.map((call) => {
         const args = replayedArguments(call.arguments);
         return {
@@ -279,52 +293,213 @@ function replayedToolReply(
   return messages;
 }
 
+// A UI-only system notice has no model message and cannot interrupt a saved turn.
+export function isEmptySystemNotice(message: HistoryEntry) {
+  return message.role === "system" && !message.content.trim();
+}
+
+export function isTurnInterim(message: HistoryEntry, runId: string) {
+  return message.turn?.runId === runId && message.turn.kind !== "reply";
+}
+
+/** Match every represented ID exactly once without crossing an unrelated message. */
+function matchTurn(
+  prior: AgentRunRequest["history"],
+  index: number,
+  represents: string[],
+  covered: Set<number>,
+) {
+  const remaining = new Set(represents);
+  if (remaining.size !== represents.length) return;
+  const owner = prior[index]!.turn;
+  const interim: HistoryEntry[] = [];
+  let first = index;
+  while (remaining.size) {
+    const message = prior[--first];
+    if (!message?.id || covered.has(first)) return;
+    if (remaining.delete(message.id)) continue;
+    if (owner?.kind !== "reply" || !isTurnInterim(message, owner.runId)) return;
+    if (message.content.trim()) interim.push(message);
+  }
+  return { first, interim: interim.reverse() };
+}
+
+/** Keep published updates after the cached input. Only progress can repeat narration. */
+function withUpdates(messages: Message[], interim: HistoryEntry[]) {
+  if (!interim.length) return messages;
+  const reply = messages.at(-1)!;
+  if (reply.role !== "assistant") return messages;
+  const spoken: string[] = [];
+  for (const message of messages) {
+    if (message.role !== "assistant") continue;
+    for (const part of message.content) if (part.type === "text") spoken.push(part.text.trim());
+  }
+  // A published progress row can join several consecutive working notes.
+  const narrated = (text: string) =>
+    spoken.some((part, index) => {
+      let end = part.length;
+      if (!text.startsWith(part)) return false;
+      while (end < text.length) {
+        const next = spoken[++index];
+        if (next === undefined || !text.startsWith(`\n\n${next}`, end)) return false;
+        end += 2 + next.length;
+      }
+      return true;
+    });
+  const notes = interim
+    .filter((m) => m.turn?.kind !== "progress" || !narrated(m.content.trim()))
+    .map((m) => m.content);
+  if (!notes.length) return messages;
+  const content = [...reply.content];
+  const text = content.findIndex((part) => part.type === "text");
+  content.splice(text < 0 ? content.length : text, 0, {
+    type: "text",
+    text: `${notes.join("\n\n")}\n\n`,
+  });
+  return [...messages.slice(0, -1), { ...reply, content }];
+}
+
+/**
+ * A queued prompt can arrive before the previous reply but be sent to the model
+ * after it. Restore that order before matching either turn. Work backwards so
+ * a later queued prompt moves out of the way of an earlier one.
+ */
+function replayOrder(history: HistoryEntry[]) {
+  const prior = [...history];
+  const records = new Map<HistoryEntry, ReturnType<typeof readTurnTranscript>>();
+  for (const entry of prior) {
+    if (entry.role === "assistant" && !entry.speaker && entry.transcript)
+      records.set(entry, readTurnTranscript(entry.transcript));
+  }
+  const positions = new Map(prior.map((m, i) => [m.id, i]));
+  for (let index = prior.length - 1; index >= 0; index--) {
+    const turn = records.get(prior[index]!);
+    const prompt = turn?.prompt;
+    if (!prompt?.afterReply || turn?.represents[0] !== prompt.id) continue;
+    const source = positions.get(prompt.id);
+    const after = positions.get(prompt.afterReply);
+    if (source === undefined || after === undefined || source >= after || after >= index) continue;
+    const message = prior[source]!;
+    // Shared spaces label even the sender's own prompt. Its stored ID identifies
+    // the input. A speaker label only disqualifies a reply from another bot.
+    if (message.role !== "user") continue;
+    // Only cross saved replies and their own updates or explicitly linked prompts.
+    let boundary = after;
+    while (boundary > source) {
+      const crossed = records.get(prior[boundary]!);
+      if (!crossed) break;
+      const owner = prior[boundary]!.turn;
+      boundary--;
+      if (owner?.kind === "reply") {
+        while (boundary > source && isTurnInterim(prior[boundary]!, owner.runId)) boundary--;
+      }
+      // Another request can arrive later but run first. Its transcript must
+      // place that exact prompt immediately after the preceding saved reply.
+      if (
+        boundary > source + 1 &&
+        crossed.prompt?.afterReply &&
+        crossed.represents[0] === crossed.prompt.id &&
+        prior[boundary]!.role === "user" &&
+        prior[boundary]!.id === crossed.prompt.id &&
+        prior[boundary - 1]!.id === crossed.prompt.afterReply
+      )
+        boundary--;
+    }
+    if (boundary !== source) continue;
+    prior.splice(source, 1);
+    prior.splice(after, 0, message);
+    for (let i = source; i <= after; i++) positions.set(prior[i]!.id, i);
+  }
+  return { prior, records, positions };
+}
+
 /**
  * Earlier turns stored as they were sent, by the index of the reply that ended each, with the
- * indexes of the messages it stands for. A turn replays this way only when those messages sit
- * right before its reply, so nothing sent since is lost or repeated, and every tool it called is
- * still offered under the same name.
+ * indexes of the messages it stands for. Only replay tools still offered under the same name.
+ * Keep the prompt at its original position when other messages separate it from the reply.
  */
 function storedTurns(
-  prior: AgentRunRequest["history"],
+  history: AgentRunRequest["history"],
   offered: ReadonlySet<string>,
   deferred: ReadonlySet<string>,
 ) {
+  const { prior, records, positions } = replayOrder(history);
   const turns = new Map<number, NonNullable<ReturnType<typeof readTurnTranscript>>>();
   const covered = new Set<number>();
+  const misses = new Map<number, TurnCacheMiss>();
   for (const [index, entry] of prior.entries()) {
-    if (entry.role !== "assistant" || entry.speaker || !entry.transcript) continue;
-    const turn = readTurnTranscript(entry.transcript);
-    if (!turn) continue;
+    if (!records.has(entry)) continue;
+    const turn = records.get(entry);
+    if (!turn) {
+      misses.set(index, "unreadable");
+      continue;
+    }
     // A tool the run no longer offers as it was called replays with a note, from the reply.
     const calls = turn.messages.flatMap((message) =>
       message.role === "assistant"
         ? message.content.flatMap((part) => (part.type === "toolCall" ? [part] : []))
         : [],
     );
-    if (
-      calls.some((call) =>
-        call.name === USE_TOOL
-          ? !offered.has(USE_TOOL) || !deferred.has(String(call.arguments?.name))
-          : !offered.has(call.name),
-      )
-    )
+    const unavailable = calls.some((call) => {
+      if (!offered.has(call.name)) return true;
+      if (call.name !== USE_TOOL) return false;
+      // The bridge can also run a directly listed tool. A catalog hit from a previous run
+      // alone is not proof that the tool is still available.
+      const name = call.arguments.name;
+      return (
+        typeof name !== "string" ||
+        !isBridgeTarget(name) ||
+        name === codeModeTool.name ||
+        (!deferred.has(name) && !offered.has(name))
+      );
+    });
+    if (unavailable) {
+      misses.set(index, "tool-unavailable");
       continue;
-    const first = index - turn.represents.length;
-    if (first < 0) continue;
-    const before = prior.slice(first, index);
-    const ids = new Set(turn.represents);
-    if (
-      ids.size !== before.length ||
-      !before.every(
-        (message, offset) => message.id && ids.has(message.id) && !covered.has(first + offset),
-      )
-    )
+    }
+    const match = matchTurn(prior, index, turn.represents, covered);
+    if (!match) {
+      // A progress update or system note can land between the prompt and reply.
+      // Only split a plain reply. Moving tool results past an intervening message
+      // would rewrite the cached prefix and could replay much more than the reply.
+      const prompt = turn.prompt;
+      const source = prompt && positions.get(prompt.id);
+      if (
+        !prompt ||
+        source === undefined ||
+        source >= index ||
+        covered.has(source) ||
+        prior[source]?.role !== "user" ||
+        turn.represents.length !== 1 ||
+        turn.represents[0] !== prompt.id ||
+        turn.messages[prompt.at]?.role !== "user" ||
+        !turn.messages.slice(0, prompt.at).every((message) => message.role === "user") ||
+        prompt.at !== turn.messages.length - 2 ||
+        calls.length > 0
+      ) {
+        misses.set(index, "history-gap");
+        continue;
+      }
+      turns.set(source, {
+        ...turn,
+        cache: undefined,
+        messages: turn.messages.slice(0, prompt.at + 1),
+      });
+      turns.set(index, {
+        ...turn,
+        prompt: undefined,
+        messages: turn.messages.slice(prompt.at + 1),
+      });
+      covered.add(source);
+      covered.add(index);
+      if (!turn.cache) misses.set(index, "not-stored");
       continue;
-    for (let at = first; at <= index; at += 1) covered.add(at);
-    turns.set(index, turn);
+    }
+    if (!turn.cache) misses.set(index, "not-stored");
+    for (let at = match.first; at <= index; at += 1) covered.add(at);
+    turns.set(index, { ...turn, messages: withUpdates(turn.messages, match.interim) });
   }
-  return { turns, covered };
+  return { prior, turns, covered, misses };
 }
 
 /** What the model reads for a message by someone other than this bot or the human of a direct chat. */
@@ -363,22 +538,21 @@ export function toHistory(
       break;
     }
   }
-  const prior =
-    duplicatePromptIndex < 0
-      ? history
-      : history.filter((_, index) => index !== duplicatePromptIndex);
+  const prior = history.filter(
+    (message, index) => index !== duplicatePromptIndex && !isEmptySystemNotice(message),
+  );
   const stored = storedTurns(prior, offered, deferred);
-  return prior.flatMap((m, index): HistoryMessage[] => {
+  return stored.prior.flatMap((m, index): HistoryMessage[] => {
     const created = m.createdAt ? Date.parse(m.createdAt) : Number.NaN;
+    const miss = stored.misses.get(index);
     const common = {
+      ...(miss ? { [turnCacheMiss]: miss } : {}),
       timestamp: Number.isNaN(created) ? 0 : created,
       rakazoHistory: true as const,
       rakazoMessageId: m.id,
       rakazoCreatedAt: m.createdAt,
     };
     const turn = stored.turns.get(index);
-    // The whole turn goes in under its reply, as sent: its prompt with that turn's notes, each
-    // step's calls and results, and the reply.
     if (turn) {
       // The prompt keeps its message's id, so history lookups still list what the person said;
       // the rest of the turn belongs to the reply. Recorded usage measured that turn's whole
@@ -412,7 +586,6 @@ export function toHistory(
         },
       ];
     }
-    if (m.role === "system" && !m.content.trim()) return [];
     const text =
       m.role === "system"
         ? `System note: ${neutralizeSpeakerLabels(m.content)}`

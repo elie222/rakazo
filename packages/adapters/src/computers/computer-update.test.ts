@@ -539,6 +539,18 @@ describe("background computer maintenance", () => {
     });
   });
 
+  it("keeps the takeover disk reference when a pending backup's guest is gone", async () => {
+    const harness = takeoverQueue({ homeBackupPendingAt: new Date() });
+    harness.setScreenControl.mockRejectedValue(
+      Object.assign(new Error("No such container"), { name: "SandboxNotFoundError" }),
+    );
+    await queueComputerUpdate(harness.deps, "computer-1", "bot-1");
+    expect(harness.computer.updateMany).not.toHaveBeenCalledWith(
+      expect.objectContaining({ data: expect.objectContaining({ providerRef: null }) }),
+    );
+    expect(harness.jobs.enqueue).toHaveBeenCalledOnce();
+  });
+
   it("queues the handback when the takeover's sandbox is already gone", async () => {
     const harness = takeoverQueue();
     harness.setScreenControl.mockRejectedValue(
@@ -969,6 +981,7 @@ function takeoverQueue(
     controlLeaseExpiresAt?: Date;
     controlHolder?: string;
     controlBotId?: string | null;
+    homeBackupPendingAt?: Date;
     providerRef?: string | null;
   } = {},
 ) {
@@ -1011,6 +1024,7 @@ function takeoverQueue(
         return { count: 1 };
       },
     ),
+    findUnique: vi.fn(async () => computerRow),
     findUniqueOrThrow: vi.fn(async () => computerRow),
   };
   const run = {

@@ -9,6 +9,7 @@ import type {
 import { computerControlExpireJobKey, SandboxFileTooLargeError } from "@rakazo/adapter-kit";
 import {
   applyTeachingDesktopInput,
+  ComputerBusyError,
   ComputerScreenUnavailableError,
   checkpointAndStopComputer,
   computerUpdateView,
@@ -191,16 +192,35 @@ export function computerRoutes(ctx: RouterContext) {
     return paused ? recordUnavailableSandbox(deps, current, error) : "stale";
   }
   /** Boots (or reuses) the bot's computer under a fresh manual boot lease. */
-  async function bootNow(actor: Actor, bot: Awaited<ReturnType<typeof computerBot>>) {
+  async function bootNow(
+    actor: Actor,
+    bot: Awaited<ReturnType<typeof computerBot>>,
+    operation: "boot" | "restart",
+    signal?: AbortSignal,
+  ) {
     if (!bot.computer) throw new IsolationError();
     const ctx = computerContext(actor, bot.id, "boot");
-    const manualRunId = `boot:${randomUUID()}`;
-    const { lease, owned } = await acquireBootLease(deps.prisma, {
+    const manualRunId = `${operation}:${randomUUID()}`;
+    const acquired = await acquireBootLease(deps, {
+      signal,
       computerId: bot.computer.id,
       runId: manualRunId,
       botId: bot.id,
     });
     const computerId = bot.computer.id;
+    if (acquired === "joined") {
+      const fresh = await getComputerBot(deps, actor, bot.id);
+      if (
+        fresh.computerSwitching ||
+        fresh.computer?.id !== computerId ||
+        fresh.computer.maintenanceId ||
+        fresh.computer.state !== "running" ||
+        !fresh.computer.providerRef
+      )
+        throw new ComputerBusyError();
+      return computerStatus(deps, actor, bot.id);
+    }
+    const { lease, owned } = acquired;
     try {
       await getLogger().withContext({ reason: "manual" }, () =>
         provisionComputer(deps, computerId, {
@@ -226,7 +246,7 @@ export function computerRoutes(ctx: RouterContext) {
       status: authed.computer.status.handler(async ({ context, input }) =>
         computerStatus(deps, context.actor, input.botId),
       ),
-      boot: authed.computer.boot.handler(async ({ context, input }) => {
+      boot: authed.computer.boot.handler(async ({ context, input, signal }) => {
         const bot = await computerBot(context.actor, input.botId);
         if (!bot.computer) throw new IsolationError();
         const ctx = computerContext(context.actor, bot.id, "boot");
@@ -245,7 +265,7 @@ export function computerRoutes(ctx: RouterContext) {
               return computerStatus(deps, context.actor, input.botId);
           }
         }
-        return bootNow(context.actor, bot);
+        return bootNow(context.actor, bot, "boot", signal);
       }),
       keepAwake: authed.computer.keepAwake.handler(({ context, input }) =>
         setComputerWake(deps, context.actor, input),
@@ -368,7 +388,7 @@ export function computerRoutes(ctx: RouterContext) {
       restart: authed.computer.restart.handler(async ({ context, input }) => {
         const bot = await getComputerBot(deps, context.actor, input.botId);
         return restartComputer(deps, context.actor, bot, input.expectedComputerId, () =>
-          bootNow(context.actor, bot),
+          bootNow(context.actor, bot, "restart"),
         );
       }),
       recover: authed.computer.recover.handler(async ({ context, input }) => {

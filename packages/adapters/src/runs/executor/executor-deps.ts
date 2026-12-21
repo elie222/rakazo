@@ -146,6 +146,8 @@ export interface ExecutorDeps {
   browserEgress?: BrowserEgressRouteIssuer;
   /** Aborts when this process's runs must stop: each hands itself back to start elsewhere. */
   shutdownSignal?: AbortSignal;
+  /** Optional later worker deadline for a final workspace save and reply. */
+  checkpointShutdownSignal?: AbortSignal;
   /**
    * Aborts when this process begins to stop, for one that lets running turns end before
    * `shutdownSignal` (see `drainRuns`): from then on it claims no run.

@@ -166,7 +166,7 @@ const linkFavicons: LinkFavicons = {
 
 /** A page app's own address, whichever of its sign-in steps is showing. */
 function pageAppPath(pathname: string): string {
-  return pathname.replace(/\/email$/, "");
+  return pathname.replace(/^(\/page\/[^/]+(?:\/print)?)\/email\/*$/i, "$1");
 }
 
 /** Where sign-in returns a page app: its own address, with the Space it is pinned to. */
@@ -364,10 +364,10 @@ function SessionApp() {
                   path={path}
                   element={
                     user ? (
-                      pathname.endsWith("/email") ? (
+                      path.endsWith("/email") ? (
                         <Navigate to={`${pageAppPath(pathname)}${search}`} replace />
                       ) : (
-                        <PageAppPage printOnly={pathname.endsWith("/print")} />
+                        <PageAppPage printOnly={path.endsWith("/print")} />
                       )
                     ) : !signInNext(pageAppNext(pathname, search)) ? (
                       // An address sign-in cannot return to is signed in to the ordinary way.

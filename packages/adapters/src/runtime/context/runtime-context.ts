@@ -3,7 +3,6 @@ import type { Api, Context, Message, Model } from "@earendil-works/pi-ai";
 import type { AdapterContext, AgentRunRequest, AgentUsage } from "@rakazo/adapter-kit";
 import { DEFAULT_CONTEXT_STRATEGY } from "@rakazo/adapter-kit";
 import { getLogger } from "@rakazo/logging";
-import { isVerbatimMcpResult, toolCallIdentity } from "../../mcp/verbatim-mcp-result.js";
 import {
   effectiveContextWindow,
   effectiveOutputReserve,
@@ -34,6 +33,11 @@ import {
   selectContext,
 } from "./context-selection.js";
 import { CONVERSATION_START } from "./history-replay.prompt.js";
+import {
+  UNSHORTENED_TOOL_RESULTS,
+  VERBATIM_TOOL_RESULTS,
+  verbatimToolResults,
+} from "./replayed-tool-results.js";
 import {
   HISTORY_NAVIGATION_LEAD,
   historySnapshotEntry,
@@ -90,14 +94,6 @@ interface ProjectionEntry {
   catalogIds?: string[];
 }
 const projections = new Map<string, ProjectionEntry[]>();
-/** Keep editable source and fleet instruction versions intact; these tools bound their own output. */
-export const VERBATIM_TOOL_RESULTS: ReadonlySet<string> = new Set(["skill_read", "list_fleet"]);
-// History reads are exact evidence and keep their own offset-aware shortening elsewhere.
-const UNSHORTENED_TOOL_RESULTS = new Set([
-  "read_history",
-  "search_history",
-  ...VERBATIM_TOOL_RESULTS,
-]);
 const messageHash = (message: Message) =>
   createHash("sha256")
     .update(JSON.stringify(providerContextPrefix("", [], [message])))
@@ -603,16 +599,7 @@ export function createRuntimeContextPolicy(
       recentToolResults.add(index);
       wholeResultTokens += tokens;
     }
-    // Forward pass so a reused tool-call id resolves to the call just before its result.
-    const latestCalls = new Map<string, unknown>();
-    const keptWhole = messages.map((message) => {
-      if (message.role === "assistant")
-        for (const part of message.content)
-          if (part.type === "toolCall") latestCalls.set(part.id, part);
-      if (message.role !== "toolResult") return false;
-      const call = toolCallIdentity(latestCalls.get(message.toolCallId), message.toolName);
-      return isVerbatimMcpResult(call.name, call.arguments, request.verbatimMcpServers);
-    });
+    const keptWhole = verbatimToolResults(messages, request.verbatimMcpServers);
     const shortenOlderResults = (keepRecent: boolean) =>
       messages.map((message, index) => {
         if (
@@ -958,7 +945,9 @@ export function createRuntimeContextPolicy(
         pending.prefixTokens >= (request.model.cacheCapabilities?.minimumTokens ?? 0)
       ) {
         const retention = turnRetentionMs(pendingModel, request.model.cacheCapabilities);
-        if (retention === undefined ? (usage?.cacheReadTokens ?? 0) > 0 : retention > 0)
+        const observedCache =
+          (usage?.cacheReadTokens ?? 0) > 0 || (usage?.cacheWriteTokens ?? 0) > 0;
+        if (retention === undefined ? observedCache : retention > 0)
           lastRequest = {
             model: pendingModel,
             startedAt: pending.startedAt,
@@ -980,7 +969,12 @@ export function createRuntimeContextPolicy(
     },
     turnCache(): TurnCache | undefined {
       if (!lastRequest || !sent?.messages.length) return;
-      return makeTurnCache(request.model, lastRequest, sent, hash, shortenedResults.values());
+      return makeTurnCache(request, lastRequest, sent, hash, shortenedResults.values());
+    },
+    remainingInputTokens(model: Model<Api>, outputTokens?: number) {
+      return decision
+        ? windowOf(model) - (outputTokens ?? outputReserve(model)) - decision.estimatedInputTokens
+        : 0;
     },
     getDecision(): RuntimeContextDecision | undefined {
       return decision ? { ...decision } : undefined;

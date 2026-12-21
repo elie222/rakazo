@@ -326,7 +326,8 @@ export function accountRoutes(ctx: RouterContext) {
             const [row] = await tx.$queryRaw<
               Array<{ labs: string[]; dismissedChangelogIds: string[] }>
             >`SELECT "labs", "dismissedChangelogIds" FROM "user" WHERE "id" = ${userId} FOR UPDATE`;
-            const nextLabs = updatingLabs ? computeNextLabs(row?.labs ?? []) : undefined;
+            const nextLabs =
+              includeBaseData && updatingLabs ? computeNextLabs(row?.labs ?? []) : undefined;
             const nextDismissed = dismissChangelogIds
               ? mergeDismissedChangelogIds(
                   row?.dismissedChangelogIds ?? [],

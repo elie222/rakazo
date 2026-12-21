@@ -275,11 +275,7 @@ function ProviderLoginPage({
               type="button"
               variant="ghost"
               disabled={locked}
-              onClick={() => {
-                setTitle(login.title);
-                setNote(login.note);
-                setEditing(false);
-              }}
+              onClick={() => setEditing(false)}
             >
               <Trans>Cancel</Trans>
             </Button>
@@ -363,7 +359,11 @@ function ProviderLoginPage({
             variant="secondary"
             data-testid="vault-item-edit"
             disabled={locked}
-            onClick={() => setEditing(true)}
+            onClick={() => {
+              setTitle(login.title);
+              setNote(login.note);
+              setEditing(true);
+            }}
           >
             <Trans>Edit</Trans>
           </Button>

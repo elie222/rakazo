@@ -33,18 +33,9 @@ export function AvatarPackPicker({
       disabled={disabled}
       onChange={(key) => (key === "custom" ? onCustom?.() : packs.select(key))}
     >
-      <View style={{ flexDirection: "row", gap: 6, alignItems: "center", paddingVertical: 8 }}>
+      <View style={{ flexDirection: "row", gap: 8, alignItems: "center", paddingVertical: 8 }}>
         <Text style={{ flex: 1, fontSize: 16, color: tokens.foreground }}>{label}</Text>
-        <View style={{ flexDirection: "row", alignItems: "center" }}>
-          {packs.choices.map(({ key }) => (
-            <BotAvatar
-              key={key}
-              {...sample}
-              avatarSet={key}
-              size={key === (value ?? "organic") ? 30 : 22}
-            />
-          ))}
-        </View>
+        <BotAvatar {...sample} avatarSet={value} size={28} />
         <Text style={{ color: tokens.foreground }}>{packs.label}</Text>
         <NativeSymbol
           ios="chevron.up.chevron.down"

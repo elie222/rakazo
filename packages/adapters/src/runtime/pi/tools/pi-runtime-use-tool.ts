@@ -1,9 +1,15 @@
 import type { AgentTool } from "@earendil-works/pi-agent-core";
 import { validateToolArguments } from "@earendil-works/pi-ai";
 import { providerToolCallId } from "../../../runs/turn/tool-call-ids.js";
-import { USE_TOOL } from "../../../tools/builtin.tool-definition.js";
+import { FIND_TOOL, USE_TOOL } from "../../../tools/bridge-tool-names.js";
 import { unavailableToolReason } from "../../../tools/builtin-tool-bridge.js";
+import { READ_TOOL_RESULT } from "../../context/tool-result-recovery.tool-definition.js";
 import type { ToolHost } from "./pi-runtime-tools.js";
+
+/** Discovery, the bridge itself and result recovery are never bridge targets. */
+export function isBridgeTarget(name: string) {
+  return name !== FIND_TOOL && name !== USE_TOOL && name !== READ_TOOL_RESULT;
+}
 
 /**
  * Unwraps to the real tool before anything else, so its gate, approvals, checkpoint, audit
@@ -27,6 +33,8 @@ export function useToolAgentTool(
         : unavailableToolReason(host.request.unavailableToolReasons, name);
       const connectorId = host.foundConnectorTools?.get(name);
       const runner = !tool && !reason && connectorId ? catalogRunners.get(connectorId) : undefined;
+      const script = host.scriptExecution;
+      if (script) script.toolStage = tool || runner ? "arguments" : "unavailable";
       if (runner) {
         const call = { id: name, arguments: args ?? {} };
         const validated = validateToolArguments(runner, {
@@ -35,12 +43,14 @@ export function useToolAgentTool(
           name: runner.name,
           arguments: call as never,
         });
+        if (script) script.toolStage = "execute";
         return runner.execute(toolCallId, validated, signal, onUpdate);
       }
       if (!tool) {
         host.queue.push({
           type: "tool",
           name: USE_TOOL,
+          ...(host.scriptExecution ? { viaCodeMode: true } : {}),
           args: params as Record<string, unknown>,
           executionId: JSON.stringify([
             "pi-tool",
@@ -58,6 +68,7 @@ export function useToolAgentTool(
         name,
         arguments: prepared as never,
       });
+      if (script) script.toolStage = "execute";
       return tool.execute(toolCallId, validated, signal, onUpdate);
     },
   };

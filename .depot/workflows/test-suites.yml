@@ -30,6 +30,7 @@ jobs:
     timeout-minutes: 5
     outputs:
       compose: ${{ steps.areas.outputs.compose }}
+      computer_lifecycle: ${{ steps.areas.outputs.computer_lifecycle }}
       web: ${{ steps.areas.outputs.web }}
       www: ${{ steps.areas.outputs.www }}
     steps:
@@ -303,6 +304,15 @@ jobs:
           echo "cbe24006683f8eb669266162894b9a522a1af52f2665fbc63a4bb032ed26ac10  $RUNNER_TEMP/age.tar.gz" | sha256sum -c -
           tar -xzf "$RUNNER_TEMP/age.tar.gz" -C "$RUNNER_TEMP" age/age age/age-keygen
           sudo install -m 755 "$RUNNER_TEMP/age/age" "$RUNNER_TEMP/age/age-keygen" /usr/local/bin/
+      - name: Install the app image's Deno version for Code Mode isolation tests
+        if: steps.unit.outputs.run == 'true'
+        run: |
+          curl -fsSL --retry 2 -o "$RUNNER_TEMP/deno.zip" \
+            "https://github.com/denoland/deno/releases/download/v2.9.9/deno-x86_64-unknown-linux-gnu.zip"
+          echo "96d071a7efe3104f3aab665ea4cfd7be8268a9b0e1ecdb4648b0108da91dd909  $RUNNER_TEMP/deno.zip" | sha256sum -c -
+          unzip -q "$RUNNER_TEMP/deno.zip" deno -d "$RUNNER_TEMP"
+          "$RUNNER_TEMP/deno" --version
+          echo "TEST_CODE_MODE_DENO=$RUNNER_TEMP/deno" >> "$GITHUB_ENV"
       - name: Unit tests that start processes
         if: steps.unit.outputs.run == 'true' && steps.areas.outputs.all_packages != 'false'
         run: pnpm exec vitest run --project processes
@@ -353,13 +363,32 @@ jobs:
   # The required check and the deploy gate, under one stable name.
   test-integration:
     name: Postgres journeys
-    needs: test-integration-shard
+    needs: [changes, test-integration-shard]
     if: always()
     runs-on: ${{ inputs.runner }}
+    timeout-minutes: 10
+    env:
+      # Main already ran the full suite. On a PR, fail open to running the focused
+      # suite if classifying the diff failed.
+      CHECK_COMPUTER: ${{ github.event_name == 'pull_request' && needs.changes.outputs.computer_lifecycle != 'false' }}
     steps:
       - run: >-
           test "${{ needs.test-integration-shard.result }}" = success ||
           test "${{ github.event_name }}/${{ needs.test-integration-shard.result }}" = pull_request/skipped
+
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        if: env.CHECK_COMPUTER == 'true'
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/start-postgres
+        if: env.CHECK_COMPUTER == 'true'
+      - uses: ./.github/actions/setup-workspace
+        if: env.CHECK_COMPUTER == 'true'
+      - name: Test computer lifecycle against PostgreSQL
+        if: env.CHECK_COMPUTER == 'true'
+        run: |
+          bash .github/actions/start-postgres/wait.sh
+          pnpm test:integration --spec=/computers/computer- --spec=/run-drain.postgres.test.ts
 
   test-postgres-upgrade:
     name: Postgres upgrade
