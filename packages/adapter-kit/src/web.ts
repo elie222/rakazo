@@ -270,6 +270,7 @@ export type PageBrowserCommand =
       connectionId: string;
       revision: number;
       force?: boolean;
+      commitMarker?: boolean;
       clearAll?: boolean;
       keepOrigins?: string[];
       sites: Array<{

@@ -42,6 +42,7 @@ export const pageBrowserRequestSchema = z.discriminatedUnion("command", [
     connectionId: z.string().min(1).max(128),
     revision: z.number().int().nonnegative(),
     force: z.boolean().optional(),
+    commitMarker: z.boolean().optional(),
     clearAll: z.boolean().optional(),
     keepOrigins: z.array(z.string().url().max(2048)).max(250).optional(),
     sites: z

@@ -562,6 +562,7 @@ def hydrate_session(
     connection_id = str(args.get("connectionId") or "")
     revision = int(args.get("revision") or 0)
     force = bool(args.get("force", False))
+    commit_marker = bool(args.get("commitMarker", True))
     clear_all = bool(args.get("clearAll", False))
     keep_origins_raw = args.get("keepOrigins")
     sites = args.get("sites")
@@ -779,7 +780,7 @@ def hydrate_session(
                 except Exception as exc:
                     errors.append(f"origin:{origin}:{exc}")
 
-        if marker and not errors:
+        if marker and commit_marker and not errors:
             _write_marker(port, ws_url, profile_dir, marker)
         return {
             "ok": True,

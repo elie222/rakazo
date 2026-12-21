@@ -415,17 +415,22 @@ export async function hydrateSyncedBrowserSession(
     const batches = chunkSites(state.sites);
     try {
       let skippedByLiveMarker = false;
+      let anyWarnings = false;
       if (batches.length === 0) {
         await ensureComputerCleared(sandbox, computer, context, state.connectionId, state.revision);
         return { hydrated: false };
       }
       for (let i = 0; i < batches.length; i += 1) {
         const isFirst = i === 0;
+        const isLast = i === batches.length - 1;
         const command: Extract<PageBrowserCommand, { command: "hydrate_session" }> = {
           command: "hydrate_session",
           connectionId: state.connectionId,
           revision: state.revision,
-          force: options.force || batches.length > 1,
+          // Batch 0 checks the live Chromium browser-UUID marker (unless options.force is set);
+          // commit the marker only on the final batch when all earlier batches had no warnings.
+          force: isFirst ? Boolean(options.force) : true,
+          commitMarker: isLast && !anyWarnings,
           // Prune removed origins on the first batch so later batch failures never leave them usable.
           ...(isFirst ? { keepOrigins } : {}),
           sites: batches[i]!,
@@ -443,7 +448,11 @@ export async function hydrateSyncedBrowserSession(
             "Could not reconcile Chrome sessions on this computer before use.",
           );
         }
-        if (batches.length === 1 && result.skipped) skippedByLiveMarker = true;
+        if (isFirst && result.skipped) {
+          skippedByLiveMarker = true;
+          break;
+        }
+        if (result.warnings?.length) anyWarnings = true;
       }
       // Re-verify active connection, revision, and eligibility after hydration:
       // - If revoked, paused, emptied, replaced, or computer became ineligible: clear Chromium.
