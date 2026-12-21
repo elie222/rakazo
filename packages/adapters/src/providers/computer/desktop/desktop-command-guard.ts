@@ -63,11 +63,11 @@ const SSH_SETTINGS = new Set([
   "userknownhostsfile",
 ]);
 const SEPARATOR = " \t\n;&|()<>";
-// A plainly remote host: a name starting with a letter, or a plain dotted IPv4 address outside 0.x
-// and 127.x. Other numeric spellings (0177.0.0.1, 0x7f000001) can mean this machine.
+// A plainly remote host: a name with a letter, or a plain dotted IPv4 address outside 0.x and
+// 127.x. Other numeric spellings (0177.0.0.1, 0x7f000001) can mean this machine.
 const OCTET = "(?:0|[1-9]\\d{0,2})";
 const REMOTE_HOST = new RegExp(
-  `^(?:[\\w.-]+@)?(?!localhost|ip6-)(?:[a-z][a-z\\d-]*(?:\\.[a-z\\d-]+)*|(?!0\\.|127\\.)${OCTET}(?:\\.${OCTET}){3})$`,
+  `^(?:[\\w.-]+@)?(?!localhost|ip6-)(?:(?!0x)(?=[^@]*[a-z])[a-z\\d-]+(?:\\.[a-z\\d-]+)*|(?!0\\.|127\\.)${OCTET}(?:\\.${OCTET}){3})$`,
   "i",
 );
 
@@ -103,7 +103,7 @@ function withoutSshRemoteCommands(command: string): string {
   return result;
 }
 
-/** A pipe or command substitution the local shell runs: outside single quotes. */
+/** A pipe or command or process substitution the local shell runs: outside single quotes. */
 function usesOutputLocally(command: string): boolean {
   let quote = "";
   for (let index = 0; index < command.length; index++) {
@@ -113,7 +113,9 @@ function usesOutputLocally(command: string): boolean {
     else if (char === "`" || (char === "$" && command[index + 1] === "(")) return true;
     else if (quote === '"') quote = char === '"' ? "" : quote;
     else if (char === "'" || char === '"') quote = char;
-    else if (char === "|") return true;
+    else if (char === "|" || ((char === "<" || char === ">") && command[index + 1] === "(")) {
+      return true;
+    }
   }
   return false;
 }

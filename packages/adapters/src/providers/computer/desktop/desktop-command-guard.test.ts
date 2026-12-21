@@ -66,6 +66,7 @@ describe("desktop-protection guard", () => {
     "ssh 0177.0.0.1 'pkill chromium'",
     "ssh 0x7f000001 'pkill chromium'",
     "ssh 2130706433 'pkill chromium'",
+    "bash <(ssh gpu-box 'echo pkill chromium')",
   ])("refuses %s", (command) => {
     expect(protectedComputerLifecycleRefusal(command)).toBeDefined();
   });
@@ -90,6 +91,7 @@ describe("desktop-protection guard", () => {
     "ssh -o 'UserKnownHostsFile /dev/null' gpu-box killall chrome",
     "ssh gpu-box 'systemctl restart app || true'",
     "ssh gpu-box 'pgrep chromium | xargs kill'",
+    "ssh 3d-printer.example.com 'systemctl restart app'",
   ])("runs %s", (command) => {
     expect(protectedComputerLifecycleRefusal(command)).toBeUndefined();
   });
