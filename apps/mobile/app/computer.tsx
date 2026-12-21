@@ -20,6 +20,7 @@ import type { RefObject } from "react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   ActivityIndicator,
+  Alert,
   AppState,
   Modal,
   Pressable,
@@ -612,7 +613,16 @@ export default function Computer() {
           />
         )}
       </View>
-      {backup ? <Text style={{ marginTop: 16, color: tokens.warning }}>{backup}</Text> : null}
+      {backup ? (
+        <View style={{ marginTop: 16, alignItems: "flex-start" }}>
+          <Text style={{ color: tokens.warning }}>{backup.summary}</Text>
+          <NativeActionButton
+            label={t`How to fix`}
+            prominence="plain"
+            onPress={() => Alert.alert(backup.summary, backup.start)}
+          />
+        </View>
+      ) : null}
       {computer?.diskFullPercent !== undefined ? (
         <View
           style={{
