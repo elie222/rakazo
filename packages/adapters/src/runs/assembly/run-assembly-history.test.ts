@@ -203,6 +203,13 @@ async function conversationHistory(
 it.each([
   { kind: "bot_message_sent", toBotId: "peer", toBotName: "Planner", text: "Update?" },
   { kind: "page", pageId: "page", version: 3, title: "Plan" },
+  { kind: "child_bot", botId: "child", name: "Writer", status: "created" },
+  {
+    kind: "ask",
+    text: "Settings updated",
+    status: "answered",
+    settingsUpdate: { botId: "bot", before: {}, after: {} },
+  },
   { kind: "file", artifactId: "notes", name: "notes.txt", mimeType: "text/plain", size: 20 },
   { kind: "image", artifactId: "picture", name: "plan.png", mimeType: "image/png" },
   {
@@ -255,10 +262,11 @@ it.each([
     const own = await replay("run-1");
     expect(own.slice(0, sent.length)).toMatchObject(sent);
     const other = await replay("run-2");
-    if (block.kind !== "mcp_approval") {
+    if (block.kind !== "mcp_approval" && block.kind !== "child_bot") {
       const marker = {
         bot_message_sent: "[to Planner] Update?",
         page: "[page: Plan (pageId page, version 3)]",
+        ask: "Settings updated",
         file: "notes.txt",
         image: "plan.png",
       }[block.kind];
