@@ -157,11 +157,14 @@ export function useThreadAttachments({
     const unsent = new Set(pendingAttachments.map((item) => item.id));
     for (const list of retainedDraftAttachments.values())
       for (const item of list) unsent.add(item.id);
+    const removed = new Set<string>();
     for (const [id, uri] of retainedShareCopies) {
       if (unsent.has(id)) continue;
       retainedShareCopies.delete(id);
-      releaseShareCopy(uri);
+      removed.add(uri);
     }
+    for (const uri of retainedShareCopies.values()) removed.delete(uri);
+    for (const uri of removed) releaseShareCopy(uri);
   }, [pendingAttachments, draftScope, uploadConfig]);
 
   const attachActions: MenuAction[] = [
