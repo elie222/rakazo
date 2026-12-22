@@ -1,0 +1,113 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Rakazo Browser Sync</title>
+    <link rel="stylesheet" href="popup.css" />
+  </head>
+  <body>
+    <main class="shell">
+      <header class="header">
+        <div class="title-group">
+          <img src="icon.png" alt="" class="logo" width="20" height="20" />
+          <h1 id="heading">Browser sync</h1>
+        </div>
+        <span id="status-pill" class="pill hidden"></span>
+      </header>
+
+      <div id="error-banner" class="notice error hidden" role="alert"></div>
+
+      <section id="pending-disconnect-view" class="card stack hidden">
+        <div class="host">Disconnect pending</div>
+        <p class="muted empty">
+          Rakazo could not be reached to revoke this browser token. Sync is paused locally.
+        </p>
+        <div class="row controls">
+          <button id="retry-disconnect-btn" class="btn primary sm" type="button">
+            Retry disconnect
+          </button>
+          <button id="clear-local-btn" class="btn ghost sm" type="button">Clear locally</button>
+        </div>
+      </section>
+
+      <section id="connect-view" class="stack hidden">
+        <label class="field">
+          <span class="label">Connection code</span>
+          <textarea
+            id="code-input"
+            rows="3"
+            placeholder="Paste code from Rakazo Settings"
+            spellcheck="false"
+            autocomplete="off"
+          ></textarea>
+        </label>
+        <div id="connect-preview" class="card stack-sm hidden">
+          <div class="preview-row">
+            <span class="muted">Server</span>
+            <span id="preview-server" class="mono"></span>
+          </div>
+          <div id="preview-space-row" class="preview-row hidden">
+            <span class="muted">Workspace</span>
+            <span id="preview-space" class="host-sm"></span>
+          </div>
+          <p class="muted empty">
+            Starts with no sites synced. You choose which signed-in sites to sync here.
+          </p>
+        </div>
+        <button id="connect-btn" class="btn primary" type="button">Approve &amp; connect</button>
+      </section>
+
+      <section id="connected-view" class="stack hidden">
+        <div id="current-site-card" class="card hidden">
+          <div class="row">
+            <div class="site-meta">
+              <div id="current-site-host" class="host"></div>
+              <div id="current-site-sub" class="muted"></div>
+            </div>
+            <button id="toggle-site-btn" class="btn secondary sm" type="button"></button>
+          </div>
+        </div>
+
+        <div class="row controls">
+          <button id="sync-now-btn" class="btn secondary sm" type="button">Sync now</button>
+          <button id="pause-btn" class="btn ghost sm" type="button">Pause</button>
+        </div>
+
+        <div class="section-head">
+          <span class="label">Synced sites</span>
+          <span id="last-sync" class="muted"></span>
+        </div>
+        <ul id="sites-list" class="sites-list"></ul>
+        <p id="empty-sites" class="muted empty hidden">No sites synced yet.</p>
+
+        <details class="advanced">
+          <summary>Options</summary>
+          <div class="advanced-body">
+            <label class="row">
+              <span class="label">Sync scope</span>
+              <select id="mode-select" class="select">
+                <option value="allowlist">Selected sites</option>
+                <option value="all">All sites</option>
+              </select>
+            </label>
+            <div id="confirm-all-sites" class="card stack-sm hidden">
+              <p class="muted empty">
+                Sync cookies, localStorage, and IndexedDB for every signed-in http(s) website to
+                this server?
+              </p>
+              <div class="row controls">
+                <button id="confirm-all-btn" class="btn primary sm" type="button">
+                  Enable all sites
+                </button>
+                <button id="cancel-all-btn" class="btn ghost sm" type="button">Cancel</button>
+              </div>
+            </div>
+            <button id="disconnect-btn" class="btn danger sm" type="button">Disconnect</button>
+          </div>
+        </details>
+      </section>
+    </main>
+    <script type="module" src="popup.js"></script>
+  </body>
+</html>
