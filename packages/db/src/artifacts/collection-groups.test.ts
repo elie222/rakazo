@@ -17,3 +17,8 @@ it("counts a record once per label when distinct options share a label", () => {
   );
   expect(groups).toEqual(["Red", "Blue"]);
 });
+
+it("groups a stored empty multi-select with other unset values", () => {
+  const field = { id: "tags", name: "Tags", type: "multi_select" } as const;
+  expect(groupsOf(field, [])).toEqual(groupsOf(field, null));
+});
