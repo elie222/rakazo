@@ -72,6 +72,7 @@ export default function SearchSheet() {
   const field = useRef<TextInputInstance>(null);
   const opening = useRef(false);
   const attempt = useRef(0);
+  const rollback = useRef<{ from: number; to: number; target: string | null } | null>(null);
   const focused = useRef(false);
   const [query, setQuery] = useState("");
   const spaces = useSyncExternalStore(subscribeSearchInbox, getSearchInbox);
@@ -138,8 +139,12 @@ export default function SearchSheet() {
     try {
       if (row.spaceId) {
         selected = await selectSpaceAcrossOrganizations(row.spaceId, async (spaceId) => {
-          if (!isCurrent() || initialSeq !== spaceSelectionSeq()) return false;
-          previousSpaceId = selectedSpaceId();
+          const seq = spaceSelectionSeq();
+          if (!isCurrent()) return false;
+          const restore = rollback.current?.to === seq ? rollback.current : null;
+          if (initialSeq !== seq && restore?.from !== initialSeq) return false;
+          // Restoration claims its sequence before storage cleanup changes the selected space.
+          previousSpaceId = restore ? restore.target : selectedSpaceId();
           const selection = selectSpace(spaceId);
           selectionSeq = spaceSelectionSeq();
           return selection;
@@ -162,8 +167,8 @@ export default function SearchSheet() {
         !isCurrent() ||
         generation !== currentSessionGeneration() ||
         apiBase !== currentApiBase() ||
-        (selectionSeq !== undefined &&
-          (selectionSeq !== spaceSelectionSeq() || selectedSpaceId() !== row.spaceId))
+        (selectionSeq ?? initialSeq) !== spaceSelectionSeq() ||
+        (selectionSeq !== undefined && selectedSpaceId() !== row.spaceId)
       )
         return;
       // Replace removes the sheet from history while preserving messageId search jumps.
@@ -181,7 +186,9 @@ export default function SearchSheet() {
         generation === currentSessionGeneration() &&
         apiBase === currentApiBase()
       ) {
-        await selectSpace(previousSpaceId ?? "").catch(() => false);
+        const restored = selectSpace(previousSpaceId ?? "");
+        rollback.current = { from: selectionSeq, to: spaceSelectionSeq(), target: previousSpaceId };
+        await restored.catch(() => false);
       }
       if (isCurrent()) opening.current = false;
     }

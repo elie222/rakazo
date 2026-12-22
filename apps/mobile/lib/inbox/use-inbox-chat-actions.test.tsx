@@ -95,6 +95,7 @@ async function handlers(
   confirmationActive?: boolean,
 ) {
   vi.mocked(rpc).mockImplementation(respond as typeof rpc);
+  const inboxRequestId = { current: 0 };
   const lists = {
     bots: [{ id: "b1", unread: false }] as MobileBot[],
     groups: [{ id: "g1", unread: true }] as MobileGroup[],
@@ -116,6 +117,7 @@ async function handlers(
     reads = useInboxReads();
     actions = useInboxChatActions({
       confirmationActive,
+      inboxRequestId,
       loadBots,
       setBots: update("bots"),
       setGroups: update("groups"),
@@ -130,6 +132,7 @@ async function handlers(
   await mounted.promise;
   const current = () => actions!;
   return {
+    inboxRequestId,
     loadBots,
     refresh() {
       reads.dispatch({ type: "refreshStarted" });
@@ -451,6 +454,18 @@ it("tells the user when a heading rename is refused", async () => {
   expect(h.loadBots).not.toHaveBeenCalled();
 });
 
+it("invalidates an older inbox read before a failed archive refresh", async () => {
+  const h = await handlers(async () => ({ ok: true }));
+  const requestId = ++h.inboxRequestId.current;
+  const stale = h.state.groups;
+  h.loadBots.mockImplementationOnce(async () => {
+    if (requestId === h.inboxRequestId.current) h.state.groups = stale;
+    return false;
+  });
+  await h.runRowAction("group", { id: "g1" }, "archive");
+  expect(h.state.groups).toEqual([]);
+});
+
 it("hides an archived chat at the tap and keeps it hidden from a reload until it settles", async () => {
   let finish!: Deferred<unknown>;
   const h = await handlers(() => {
@@ -726,4 +741,29 @@ it("keeps both earlier swipes ahead of a newly opened chat, even during a slow r
     refresh.resolve();
     await Promise.all([read, unread]);
   }
+});
+
+it("keeps a retry hidden when the failed archive's refresh finishes", async () => {
+  const reload = deferred();
+  const retry = deferred();
+  let first = true;
+  const h = await handlers(async () => {
+    if (first) {
+      first = false;
+      throw new Error("offline");
+    }
+    await retry.promise;
+  });
+  h.loadBots.mockReturnValueOnce(reload.promise);
+  const failed = h.runRowAction("bot", { id: "b1" }, "archive");
+  await vi.waitFor(() => expect(h.loadBots).toHaveBeenCalledOnce());
+  const pending = h.runRowAction("bot", { id: "b1" }, "archive");
+  await vi.waitFor(() => expect(h.state.archiving.has("bot:b1")).toBe(true));
+  reload.resolve();
+  await failed;
+  const other = h.runRowAction("group", { id: "g1" }, "archive");
+  await vi.waitFor(() => expect(h.state.archiving.has("group:g1")).toBe(true));
+  expect(withoutArchiving("bot", h.state.bots, h.state.archiving)).toEqual([]);
+  retry.resolve();
+  await Promise.all([pending, other]);
 });

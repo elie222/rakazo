@@ -10,13 +10,19 @@ import { createRoot } from "react-dom/client";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 
 const bots = vi.hoisted(() => ({
+  templateShares: vi.fn(),
+  reviewTemplateShare: vi.fn(),
   templates: vi.fn(),
   createFromTemplate: vi.fn(),
   get: vi.fn(),
   list: vi.fn(),
 }));
 vi.mock("../../lib/query/rpc", () => {
-  const rpc = { bots, connections: { catalog: vi.fn(async () => []) } };
+  const rpc = {
+    bots,
+    connections: { catalog: vi.fn(async () => []) },
+    notifications: { subscribe: () => deferred().promise },
+  };
   return { rpc, rpcForSpace: () => rpc, createSpaceRpc: () => rpc, selectedSpaceId: () => null };
 });
 vi.mock("@rakazo/chat-ui/web", async () => {
@@ -37,7 +43,14 @@ vi.mock("@rakazo/ui-web", () => {
     }: ComponentProps<"button"> & { variant?: string; size?: string }) => (
       <button type="button" {...props} />
     ),
-    Dialog: Box,
+    Dialog: ({ open, children }: { open: boolean; children: ReactNode }) =>
+      open ? <div>{children}</div> : null,
+    DialogFooter: Box,
+    Disclosure: () => null,
+    Tabs: Box,
+    TabsList: Box,
+    TabsTrigger: Box,
+    Textarea: "textarea",
     DialogClose: () => null,
     DialogContent: Box,
     DialogHeader: Box,
@@ -50,6 +63,7 @@ vi.mock("@rakazo/ui-web", () => {
 vi.mock("../integrations/plugin-marketplace", () => ({ PluginLogo: () => null, ROW_HOVER: "" }));
 
 import { useSpaceQueries } from "../../lib/query/query";
+import { SharedBotsPanel } from "../../pages/bot-templates/SharedBotsPanel";
 import { BotTemplatesDialog } from "./bot-templates-dialog";
 
 const template: BotTemplateListing = {
@@ -92,7 +106,10 @@ async function render(listed: BotTemplateListing = template) {
   await act(async () =>
     container.querySelector<HTMLButtonElement>('[data-testid="bot-template-card"]')!.click(),
   );
-  return { close: () => act(async () => root.render(tree(false))) };
+  return {
+    close: () => act(async () => root.render(tree(false))),
+    reopen: () => act(async () => root.render(tree(true))),
+  };
 }
 
 beforeEach(() => {
@@ -194,4 +211,84 @@ it("shows the bot's description and each skill's description among what a templa
   await act(async () => rows[1]!.click());
   expect(container.textContent).toContain("Writes the digest.");
   expect(container.textContent).toContain("Skill steps.");
+});
+
+it("offers Open when creation finishes after the picker has reopened", async () => {
+  const creating = deferred<{ bot: Bot; created: boolean }>();
+  bots.createFromTemplate.mockReturnValue(creating.promise);
+  const dialog = await render();
+  await act(async () => button("Create bot")!.click());
+  await dialog.close();
+  await dialog.reopen();
+  await vi.waitFor(() => expect(bots.templates).toHaveBeenCalledTimes(2));
+  await act(async () =>
+    container.querySelector<HTMLButtonElement>('[data-testid="bot-template-card"]')!.click(),
+  );
+  expect(button("Create bot")).toBeTruthy();
+
+  bots.templates.mockResolvedValue([{ ...template, botId: made.id }]);
+  await act(async () => creating.resolve({ bot: made, created: true }));
+  await vi.waitFor(() => expect(bots.list).toHaveBeenCalledTimes(2));
+  await vi.waitFor(() => expect(button("Open")).toBeTruthy());
+  expect(onOpenBot).not.toHaveBeenCalled();
+});
+
+async function openRejection() {
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  bots.templateShares.mockResolvedValue([{ id: "request", template, status: "pending" }]);
+  await act(async () =>
+    root.render(
+      <QueryClientProvider client={client}>
+        <SharedBotsPanel />
+      </QueryClientProvider>,
+    ),
+  );
+  await vi.waitFor(() => expect(button("Reject")).toBeTruthy());
+  await act(async () => button("Reject")!.click());
+  const reason = container.querySelector("textarea")!;
+  await act(async () => {
+    Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value")!.set!.call(
+      reason,
+      "Needs changes",
+    );
+    reason.dispatchEvent(new Event("input", { bubbles: true }));
+  });
+  return { client, reason };
+}
+
+it("retires a rejection draft when a refresh replaces the request for the same bot", async () => {
+  const { client } = await openRejection();
+  expect(container.querySelector("form")).toBeTruthy();
+  bots.templateShares.mockResolvedValue([{ id: "replacement", template, status: "pending" }]);
+  await act(async () => client.invalidateQueries());
+  await vi.waitFor(() => expect(container.querySelector("form")).toBeNull());
+  await act(async () => button("Reject")!.click());
+  expect(container.querySelector("textarea")!.value).toBe("");
+});
+
+it("keeps the submitted reason fixed until the review settles", async () => {
+  const review = deferred();
+  bots.reviewTemplateShare.mockReturnValue(review.promise);
+  const { reason } = await openRejection();
+  await act(async () =>
+    container.querySelector<HTMLButtonElement>('button[type="submit"]')!.click(),
+  );
+  expect(bots.reviewTemplateShare).toHaveBeenCalledWith({
+    id: "request",
+    decision: "reject",
+    reason: "Needs changes",
+  });
+  expect(reason.readOnly || reason.disabled).toBe(true);
+  await act(async () => review.resolve());
+  expect(container.querySelector("form")).toBeNull();
+});
+
+it("only marks the submitted decision as in progress", async () => {
+  bots.reviewTemplateShare.mockReturnValue(deferred().promise);
+  await openRejection();
+  await act(async () =>
+    container.querySelector<HTMLButtonElement>('button[type="submit"]')!.click(),
+  );
+  expect(button("Rejecting…")?.disabled).toBe(true);
+  expect(button("Approve")?.disabled).toBe(true);
 });

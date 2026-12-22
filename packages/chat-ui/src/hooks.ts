@@ -106,3 +106,29 @@ export function useChatWakeTimer(chats: Iterable<{ snoozedUntil?: string | null 
   useTimeout(tick, wait, now);
   return { now, tick };
 }
+
+/**
+ * The one connection to sign in to again after a run failed on an expired sign-in, and whether
+ * it was renewed while this failure was showing. Several expired connections name none.
+ */
+export function useExpiredModelSignIn<T extends { id: string; reconnectRequired?: boolean }>(
+  credentials: { data?: readonly T[]; refetch: () => Promise<unknown> },
+  failedRunId: string | null,
+): { expired: T | undefined; renewed: boolean } {
+  const { data, refetch } = credentials;
+  // A list read before the failure does not know the sign-in expired.
+  useEffect(() => {
+    if (failedRunId) void refetch();
+  }, [failedRunId, refetch]);
+  const required = failedRunId ? (data?.filter((entry) => entry.reconnectRequired) ?? []) : [];
+  const expired = required.length === 1 ? required[0] : undefined;
+  const [seen, setSeen] = useState<{ runId: string; id: string } | null>(null);
+  if (failedRunId && expired && (seen?.runId !== failedRunId || seen.id !== expired.id)) {
+    setSeen({ runId: failedRunId, id: expired.id });
+  }
+  const renewed =
+    seen !== null &&
+    seen.runId === failedRunId &&
+    data?.some((entry) => entry.id === seen.id && !entry.reconnectRequired) === true;
+  return { expired, renewed };
+}

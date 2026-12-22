@@ -182,7 +182,6 @@ function MessageBubbleBody(props: ComponentProps<typeof MessageBubbleContent>) {
           key={`products-${index}`}
           items={first.items}
           actionProps={props.actionProps}
-          target={target}
           cart={{
             messageId: message.id,
             offset: productOffset(message.blocks, message.blocks.indexOf(first)),

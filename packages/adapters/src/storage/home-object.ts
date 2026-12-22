@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import { lstat } from "node:fs/promises";
 import type {
   ObjectStorage,
@@ -9,18 +10,23 @@ import type { DataKey } from "@rakazo/db";
 import { ContentDecryptionError, openArtifact, sealArtifact } from "@rakazo/db";
 import { bestEffort, getLogger } from "@rakazo/logging";
 import { newRevision } from "./home.js";
-import type { HomeArchiveLimits } from "./home-archive.js";
+import type { ArchiveChunk, HomeArchiveLimits } from "./home-archive.js";
 import {
   ByteReader,
+  checkHomeArchive,
   DEFAULT_HOME_ARCHIVE_LIMITS,
+  hashHomeArchive,
   packHome,
   packWorkspace,
+  StoredPart,
 } from "./home-archive.js";
 import { compressHome, decodeHome } from "./home-blocks.js";
-import type { BlockPlan } from "./home-incremental.js";
+import type { BlockPlan, StoredParts } from "./home-incremental.js";
 import {
   blockOwners,
   blocksPresent,
+  checkWrittenBlocks,
+  matchesBlocks,
   planBlocks,
   readBlocks,
   writeBlocks,
@@ -35,8 +41,11 @@ import {
 import { WORKSPACE_SAVE_LIMITS } from "./workspace-save-policy.js";
 
 export type WorkspaceStream = {
-  files: AsyncIterable<PortableFile | StreamedPortableFile>;
+  /** Receives the parts an incremental save can reuse, so the files made of them need no copying. */
+  files: (stock?: StoredParts) => AsyncIterable<PortableFile | StreamedPortableFile>;
   beforePublish: () => Promise<void>;
+  /** Copies everything into a fresh baseline, after an earlier part turned out unreadable. */
+  fresh?: boolean;
 };
 
 export function packCheckpoint(
@@ -44,9 +53,10 @@ export function packCheckpoint(
   limits: HomeArchiveLimits,
   save: WorkspaceExportLimits | undefined,
   record: (name: string, size?: number) => void,
-) {
+  stock?: StoredParts,
+): AsyncIterable<ArchiveChunk> {
   return typeof source === "object"
-    ? packWorkspace(source.files, limits, save ?? WORKSPACE_SAVE_LIMITS, record)
+    ? packWorkspace(source.files(stock), limits, save ?? WORKSPACE_SAVE_LIMITS, record)
     : packHome(source, limits, save, record);
 }
 
@@ -154,7 +164,14 @@ export function exportLocalHome(
   };
 }
 
-function measured(source: AsyncIterable<Buffer>) {
+async function* wholeArchive(source: AsyncIterable<ArchiveChunk>) {
+  for await (const chunk of source) {
+    if (chunk instanceof StoredPart) throw new Error("Only an incremental save can reuse parts");
+    if (chunk.length) yield chunk;
+  }
+}
+
+function measured<T extends ArchiveChunk>(source: AsyncIterable<T>) {
   let bytes = 0;
   async function* stream() {
     for await (const chunk of source) {
@@ -181,13 +198,33 @@ export function downloadHome(
   );
 }
 
-export function planHomeBlocks(
+/** Reads a whole stored revision back, checking its structure. */
+export async function archiveDigest(
   storage: Pick<ObjectStorage, "get" | "put">,
+  stored: StoredHome,
+  revision: string,
+  limits: HomeArchiveLimits,
+  signal?: AbortSignal,
+) {
+  const digest = createHash("sha256");
+  const archive = downloadHome(storage, stored, revision, signal);
+  await checkHomeArchive(hashHomeArchive(archive, digest, signal), limits);
+  return digest.digest("hex");
+}
+
+export function isFresh(source: string | WorkspaceStream) {
+  return typeof source === "object" && !!source.fresh;
+}
+
+export function planHomeBlocks(
+  storage: Pick<ObjectStorage, "get" | "list">,
   stored: StoredHome,
   previous: string | null,
   signal?: AbortSignal,
 ) {
   return planBlocks(
+    storage,
+    stored,
     previous,
     previous ? downloadObject(storage, stored, previous, signal) : undefined,
   );
@@ -197,7 +234,7 @@ export async function uploadHome(
   storage: Pick<ObjectStorage, "get" | "put">,
   stored: StoredHome,
   plan: string | BlockPlan,
-  source: AsyncIterable<Buffer>,
+  source: AsyncIterable<ArchiveChunk>,
   compress: boolean,
   signal?: AbortSignal,
 ) {
@@ -207,7 +244,9 @@ export async function uploadHome(
     typeof plan === "string"
       ? undefined
       : await writeBlocks(storage, stored, plan, archive.stream, signal);
-  const body = blocks?.source ?? archive.stream;
+  if (blocks?.unchanged)
+    return { archive, bytes: 0, reused: blocks.reused, unchanged: true as const };
+  const body = blocks?.source ?? wholeArchive(archive.stream);
   const object = measured(
     sealArtifact(
       stored.key,
@@ -216,11 +255,35 @@ export async function uploadHome(
     ),
   );
   await storage.put(objectKey(stored.storageId, revision), object.stream, signal);
-  return { archive, bytes: object.bytes() + (blocks?.bytes ?? 0), reused: blocks?.reused };
+  const owners = blockOwners(revision);
+  // Each day's first save is its own baseline, so it is always read back in full.
+  const full = !owners || owners.base === owners.own;
+  /** Reads the upload back and throws unless it is what was sent. */
+  const check = async (expected: string, limits: HomeArchiveLimits) => {
+    if (blocks) {
+      const index = downloadObject(storage, stored, revision, signal);
+      const parts = { entries: blocks.entries, written: full ? [] : blocks.written };
+      await checkWrittenBlocks(storage, stored, revision, parts, index, signal);
+    }
+    if (!full) return;
+    // Reading an incremental archive checks every part against its hash in the index.
+    const digest = await archiveDigest(storage, stored, revision, limits, signal);
+    if ((blocks?.digestible ?? true) && digest !== expected)
+      throw new Error("Stored home does not match what was uploaded");
+  };
+  const written = object.bytes() + (blocks?.bytes ?? 0);
+  return {
+    archive,
+    bytes: written,
+    reused: blocks?.reused,
+    unchanged: false as const,
+    full,
+    check,
+  };
 }
 
 function downloadObject(
-  storage: Pick<ObjectStorage, "get" | "put">,
+  storage: Pick<ObjectStorage, "get">,
   stored: StoredHome,
   revision: string,
   signal?: AbortSignal,
@@ -250,13 +313,36 @@ export function exportsDiffer(a: ExportCounts, b: ExportCounts) {
   );
 }
 
+async function matchesArchive(
+  source: AsyncIterable<Buffer>,
+  previous: AsyncIterable<Uint8Array>,
+  signal?: AbortSignal,
+) {
+  const reader = new ByteReader(previous, signal);
+  let compared = 0;
+  try {
+    for await (const chunk of source) {
+      const matches = await bestEffort("compare saved workspace", reader.matches(chunk));
+      signal?.throwIfAborted();
+      if (!matches) return;
+      compared += chunk.length;
+    }
+    const complete = await bestEffort("verify saved workspace", reader.atEnd());
+    signal?.throwIfAborted();
+    return complete ? compared : undefined;
+  } finally {
+    await reader.close();
+  }
+}
+
 /** Only compare a completed remote export. A mounted home can still change as we read it. */
 export async function reuseCheckpoint(
+  storage: Pick<ObjectStorage, "get" | "put" | "list">,
   records: AgentHomeRecords,
   homeKey: string,
   stored: StoredHome,
+  revision: string,
   source: AsyncIterable<Buffer>,
-  previous: AsyncIterable<Uint8Array>,
   signal?: AbortSignal,
 ) {
   // Pruning keeps the first revision of each UTC day. Give a new day its
@@ -264,33 +350,58 @@ export async function reuseCheckpoint(
   const history = await records.versions(homeKey);
   const saved = history?.versions.find((v) => v.revision === stored.revision);
   if (!saved || homeVersionDay(saved.savedAt) !== homeVersionDay(new Date())) return false;
-  const reader = new ByteReader(previous, signal);
   const started = performance.now();
-  let compared = 0;
-  try {
-    for await (const chunk of source) {
-      const matches = await bestEffort("compare saved workspace", reader.matches(chunk));
-      signal?.throwIfAborted();
-      if (!matches) return false;
-      compared += chunk.length;
-    }
-    const complete = await bestEffort("verify saved workspace", reader.atEnd());
-    signal?.throwIfAborted();
-    if (!complete) return false;
-  } finally {
-    await reader.close();
-  }
+  const owners = blockOwners(revision);
+  const compared = owners
+    ? await bestEffort(
+        "compare saved workspace blocks",
+        matchesBlocks(
+          storage,
+          stored,
+          owners,
+          source,
+          downloadObject(storage, stored, revision, signal),
+          signal,
+        ),
+      )
+    : await matchesArchive(source, downloadHome(storage, stored, revision, signal), signal);
+  signal?.throwIfAborted();
+  if (compared === undefined) return false;
+  await confirmUnchanged(
+    records,
+    homeKey,
+    stored,
+    { bytes: () => compared },
+    started,
+    source,
+    signal,
+  );
+  return true;
+}
+
+/** Keeps the current revision for an identical export, unless another save replaced it. */
+export async function confirmUnchanged(
+  records: AgentHomeRecords,
+  homeKey: string,
+  stored: StoredHome,
+  archive: { bytes: () => number },
+  started: number,
+  source: AsyncIterable<Buffer> | string | WorkspaceStream,
+  signal?: AbortSignal,
+) {
+  if (typeof source === "object" && "beforePublish" in source) await source.beforePublish();
   const current = await records.cacheState(homeKey);
   signal?.throwIfAborted();
   if (
     current?.storageId !== stored.storageId ||
+    !stored.revision ||
     current.storedRevision !== stored.revision ||
     current.restoreId !== stored.restoreId
   )
     throw new HomeSaveConflictError();
   getLogger().info("home.storage.reused", {
-    "home.archive.bytes": compared,
+    "home.archive.bytes": archive.bytes(),
     "home.verify.ms": Math.round(performance.now() - started),
   });
-  return true;
+  return { revision: stored.revision };
 }

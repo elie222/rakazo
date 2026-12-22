@@ -119,6 +119,8 @@ export function pageViewerDocument(input: {
   confirmActions?: boolean;
   /** The host reads live sources for the viewer; without it a page shows its snapshots. */
   live?: boolean;
+  /** The host reads and changes the page's lists; without it a page says to open it in Rakazo. */
+  lists?: boolean;
   review?: boolean;
   commentLabel?: string;
   reviewAnchor?: string;
@@ -147,7 +149,7 @@ export function pageViewerDocument(input: {
     Number.isFinite(pixels) && pixels > 0 ? `--rk-${edge}-inset:${Math.round(pixels)}px;` : "";
   const insets = inset("top", input.topInset) + inset("bottom", input.bottomInset);
   return [
-    `<!DOCTYPE html><html${input.touch ? " data-touch" : ""}${input.reply ? " data-reply" : ""}${input.ask ? " data-ask" : ""}${input.runRoutine ? " data-run-routine" : ""}${input.confirmActions ? " data-confirm-actions" : ""}${input.live ? " data-live" : ""}><head><meta charset="utf-8">`,
+    `<!DOCTYPE html><html${input.touch ? " data-touch" : ""}${input.reply ? " data-reply" : ""}${input.ask ? " data-ask" : ""}${input.runRoutine ? " data-run-routine" : ""}${input.confirmActions ? " data-confirm-actions" : ""}${input.live ? " data-live" : ""}${input.lists ? " data-lists" : ""}><head><meta charset="utf-8">`,
     '<meta name="viewport" content="width=device-width, initial-scale=1">',
     input.scrollPreview ? pagePreviewScrollGuard(false) : "",
     `<script>${input.runtime}</script>`,

@@ -184,7 +184,7 @@ function SpaceShell({ inbox }: { inbox: ReturnType<typeof useInboxNavigation> })
   const openSpaceChatRef = useRef<(spaceId: string, path: string) => void>(() => {});
   const sidebar = useSidebarView({
     filter: inbox.filter,
-    rosterRefreshed: roster.rosterRefreshed,
+    roster,
     setFilter: inbox.setFilter,
     userId,
     isMobile: isMobileSidebar,
@@ -198,7 +198,7 @@ function SpaceShell({ inbox }: { inbox: ReturnType<typeof useInboxNavigation> })
     openSpaceChat: openSpaceChatRef,
   });
   const { inGroup, routeChat, active, activeGroup, activeBotId, activeGroupId, userBubble } =
-    useActiveChat({ botId, groupId, startChat, bots, groups, now: snoozeNow });
+    useActiveChat({ botId, groupId, startChat, bots, groups, now: snoozeNow, openSpaceId });
   const { call, onCallBack, voiceCall, voice } = useBotCall({
     bot: inGroup ? undefined : active,
     phoneCallsEnabled: Boolean(bootstrapMe?.phoneCallsEnabled),
@@ -574,6 +574,7 @@ function SpaceShell({ inbox }: { inbox: ReturnType<typeof useInboxNavigation> })
     markGroupUnreadFrom: read.markGroupUnreadFrom,
   });
   const { teachBusy, stopTeaching, refreshActiveTeaching } = useTeaching({
+    activeId: active?.id,
     rpc,
     queries,
     thread,
@@ -581,7 +582,6 @@ function SpaceShell({ inbox }: { inbox: ReturnType<typeof useInboxNavigation> })
     refreshThreadRef,
     closeComputer: () => setComputerOpen(false),
   });
-
   const paletteActions = usePaletteActions({
     me: bootstrapMe,
     messagingEnabled: messagingSurfaceEnabled,
@@ -843,7 +843,7 @@ function SpaceShell({ inbox }: { inbox: ReturnType<typeof useInboxNavigation> })
           <NewBotPrompt onCreate={() => dialogs.setCreateBotOpen(true)} />
         ) : (
           <HelperDetailsContext value={helper.context}>
-            <Transcript key={activeSnapshot?.threadId} {...transcriptProps} />
+            <Transcript key={activeSnapshot?.threadId} {...transcriptProps} floatingHeader />
           </HelperDetailsContext>
         )}
       </ChatColumn>

@@ -46,6 +46,7 @@ import { CallKeyboardContext } from "../../lib/calls/call-keyboard-context";
 import { useCallSession } from "../../lib/calls/call-session";
 import { composerDraftScope } from "../../lib/composer/composer-draft";
 import { useComposerModel } from "../../lib/composer/composer-model";
+import { ComposerOfferContext } from "../../lib/composer/composer-offer";
 import { useUiLocale } from "../../lib/i18n/i18n";
 import { readableGutters } from "../../lib/layout/adaptive-layout";
 import {
@@ -301,7 +302,7 @@ export function Thread({ sessionEpoch, userId }: { sessionEpoch: number; userId:
   const { error, errorFromFetch, setError } = feedback;
   const setFetchError = (value: string | null) => setError(value, { fetch: true });
   const [selectableText, setSelectableText] = useState<string | null>(null);
-  const transcript = useThreadTranscript(snap?.messages, inGroup);
+  const transcript = useThreadTranscript(snap?.messages, inGroup, pinnedNewerCursor);
   const { reactionView, peerTranscript, setExpandedPeerMarkers } = transcript;
   const visibleMessages = transcript.visibleMessages;
   const selection = useThreadSelection({ threadKey, focused, messages: visibleMessages });
@@ -763,27 +764,29 @@ export function Thread({ sessionEpoch, userId }: { sessionEpoch: number; userId:
         />
         {/* The keyboard's padding shrinks this, so the floating composer rides above it. */}
         <View style={{ flex: 1 }}>
-          <NewestPageCards.Provider value={newestPages}>
-            <ThreadMessageList
-              scroll={scroll}
-              pinnedListHandlers={paging.pinnedListHandlers}
-              threadKey={threadKey}
-              headerClearance={headerClearance}
-              bottomInset={bottomInset}
-              columnPadding={columnPadding}
-              visibleMessages={visibleMessages}
-              liveItems={liveItems}
-              renderItem={renderItem}
-              renderMessageRow={renderMessageRow}
-              extraData={listExtraData}
-              loadEarlierControl={loadEarlierControl}
-              failedSendBubbles={failedSendBubbles}
-              errorNotice={errorNotice}
-              workingFooter={workingFooter}
-              loadingNewer={paging.loadingNewer}
-              showLatest={showLatest}
-            />
-          </NewestPageCards.Provider>
+          <ComposerOfferContext value={composer.offerText}>
+            <NewestPageCards.Provider value={newestPages}>
+              <ThreadMessageList
+                scroll={scroll}
+                pinnedListHandlers={paging.pinnedListHandlers}
+                threadKey={threadKey}
+                headerClearance={headerClearance}
+                bottomInset={bottomInset}
+                columnPadding={columnPadding}
+                visibleMessages={visibleMessages}
+                liveItems={liveItems}
+                renderItem={renderItem}
+                renderMessageRow={renderMessageRow}
+                extraData={listExtraData}
+                loadEarlierControl={loadEarlierControl}
+                failedSendBubbles={failedSendBubbles}
+                errorNotice={errorNotice}
+                workingFooter={workingFooter}
+                loadingNewer={paging.loadingNewer}
+                showLatest={showLatest}
+              />
+            </NewestPageCards.Provider>
+          </ComposerOfferContext>
           {headerHeight > 0 ? (
             // Ends halfway down the floating header's 44pt pills.
             <ThreadEdgeFade

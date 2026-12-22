@@ -1713,8 +1713,8 @@ msgstr "प्रोवाइडर जोड़ें"
 #. placeholder {0}: activeCollection.name
 #: apps/mobile/app/collections/index.tsx
 #: apps/web/src/pages/space/Collections.tsx
-msgid "Add records to the \"{0}\" CRM list: "
-msgstr "\"{0}\" CRM सूची में रिकॉर्ड जोड़ें: "
+msgid "Add records to the \"{0}\" list: "
+msgstr "\"{0}\" सूची में रिकॉर्ड जोड़ें: "
 
 #: apps/mobile/lib/personal-calendar/device-calendar.ts
 msgid "Add reminder?"
@@ -3398,7 +3398,9 @@ msgstr "कैमरा"
 msgid "Camera"
 msgstr "कैमरा"
 
+#: apps/mobile/app/page-share.tsx
 #: apps/mobile/components/bots/bot-sharing.tsx
+#: apps/web/src/components/pages/SharePopover.tsx
 #: apps/web/src/pages/shell/bots/bot-access-section.tsx
 msgid "Can edit"
 msgstr "संपादित कर सकते हैं"
@@ -3407,6 +3409,11 @@ msgstr "संपादित कर सकते हैं"
 #: apps/web/src/pages/shell/bots/bot-access-section.tsx
 msgid "Can use"
 msgstr "उपयोग कर सकते हैं"
+
+#: apps/mobile/app/page-share.tsx
+#: apps/web/src/components/pages/SharePopover.tsx
+msgid "Can view"
+msgstr "देख सकते हैं"
 
 #: apps/web/src/components/pages/SharePopover.tsx
 msgid "Can view without signing in"
@@ -5765,10 +5772,6 @@ msgstr "कंप्यूटर सेटिंग्स लोड नहीं
 msgid "Could not load credentials."
 msgstr "क्रेडेंशियल लोड नहीं हो सके।"
 
-#: apps/mobile/app/collections/index.tsx
-msgid "Could not load CRM."
-msgstr "CRM लोड नहीं हो सका।"
-
 #: apps/mobile/lib/thread/send/thread-send.ts
 #: apps/web/src/pages/shell/composer/diagnose-reply.tsx
 msgid "Could not load diagnostics"
@@ -5799,6 +5802,10 @@ msgstr "इंस्टॉल किए गए स्किल पैक लो�
 #: apps/web/src/pages/plugins/use-plugin-connections.ts
 msgid "Could not load integrations"
 msgstr "इंटीग्रेशन लोड नहीं हो सके"
+
+#: apps/mobile/app/collections/index.tsx
+msgid "Could not load lists."
+msgstr "सूचियाँ लोड नहीं की जा सकीं।"
 
 #: apps/web/src/pages/routines/routine-editor/mcp-event-fields.tsx
 msgid "Could not load MCP events"
@@ -7089,8 +7096,8 @@ msgstr "टास्क असाइन करने के लिए पहल�
 
 #: apps/mobile/app/collections/index.tsx
 #: apps/web/src/pages/space/Collections.tsx
-msgid "Create a CRM list for "
-msgstr "इसके लिए CRM सूची बनाएँ: "
+msgid "Create a list for "
+msgstr "इसके लिए सूची बनाएँ: "
 
 #: apps/mobile/components/cards/AppConnectCard.tsx
 #: apps/mobile/components/integrations/add-custom-integration.tsx
@@ -7247,18 +7254,6 @@ msgstr "क्रेडिट: {spent}, बजट: {limit}"
 #: packages/i18n/src/account/member-usage.ts
 msgid "Credits: {spent}, held: {held}, budget: {limit}"
 msgstr "क्रेडिट: {spent}, रोके गए: {held}, बजट: {limit}"
-
-#: apps/mobile/app/_layout.tsx
-#: apps/mobile/app/collections/index.tsx
-#: apps/web/src/pages/space/Collections.tsx
-#: packages/i18n/src/workspace-apps.ts
-msgid "CRM"
-msgstr "CRM"
-
-#. placeholder {0}: activeCollection.name
-#: apps/web/src/pages/space/Collections.tsx
-msgid "CRM list: {0}"
-msgstr "CRM सूची: {0}"
 
 #: packages/i18n/src/cron.ts
 msgid "Cron"
@@ -8646,6 +8641,12 @@ msgstr "कार्यस्थान में सभी"
 #: apps/web/src/pages/settings/MessagingSettingsPanel.tsx
 msgid "Everyone in this bot's space can read the chats it gets from {app}."
 msgstr "इस बॉट के स्पेस में हर कोई {app} से मिलने वाली इसकी चैट पढ़ सकता है।"
+
+#: apps/mobile/app/page-share.tsx
+#: apps/web/src/components/pages/SharePopover.tsx
+#: packages/i18n/src/page-review.ts
+msgid "Everyone in this Space"
+msgstr "इस स्पेस में सभी लोग"
 
 #: apps/web/src/components/computers/ComputerProviderSettings.tsx
 msgid "Everyone's computers run on"
@@ -10435,6 +10436,11 @@ msgstr "सूची विकल्प"
 msgid "List view"
 msgstr "सूची व्यू"
 
+#. placeholder {0}: activeCollection.name
+#: apps/web/src/pages/space/Collections.tsx
+msgid "List: {0}"
+msgstr "सूची: {0}"
+
 #: apps/mobile/app/(settings)/bot-templates/share.tsx
 #: apps/web/src/components/bot-templates/share-bot-template-dialog.tsx
 msgid "Listed in Bot templates."
@@ -10448,6 +10454,13 @@ msgstr "सुन रहा है"
 #: apps/web/src/pages/shell/composer/hold-to-talk.tsx
 msgid "Listening…"
 msgstr "सुन रहा है…"
+
+#: apps/mobile/app/_layout.tsx
+#: apps/mobile/app/collections/index.tsx
+#: apps/web/src/pages/space/Collections.tsx
+#: packages/i18n/src/workspace-apps.ts
+msgid "Lists"
+msgstr "सूचियाँ"
 
 #: apps/web/src/pages/shell/point-ask/point-live.tsx
 msgid "Live"
@@ -11930,11 +11943,6 @@ msgstr "कोई कॉन्फ़िगर करने योग्य ट�
 msgid "No conversations"
 msgstr "कोई बातचीत नहीं है"
 
-#: apps/mobile/app/collections/index.tsx
-#: apps/web/src/pages/space/Collections.tsx
-msgid "No CRM lists yet"
-msgstr "अभी कोई CRM सूची नहीं है"
-
 #. js-lingui-explicit-id
 #: packages/i18n/src/avatar-messages.ts
 msgid "No headwear"
@@ -11953,6 +11961,11 @@ msgstr "अभी कोई आइटम नहीं।"
 #: packages/i18n/src/account/member-usage.ts
 msgid "No limit"
 msgstr "कोई सीमा नहीं"
+
+#: apps/mobile/app/collections/index.tsx
+#: apps/web/src/pages/space/Collections.tsx
+msgid "No lists yet"
+msgstr "अभी तक कोई सूची नहीं"
 
 #: apps/web/src/components/computers/PhonePairingSettings.tsx
 msgid "No local network IP was found. Connect this computer to Wi-Fi or Ethernet."
@@ -12270,6 +12283,11 @@ msgstr "कनेक्ट नहीं है"
 #: apps/web/src/components/credential-providers/CredentialProvidersSection.tsx
 msgid "Not connected"
 msgstr "कनेक्ट नहीं है"
+
+#: apps/mobile/app/page-share.tsx
+#: apps/web/src/components/pages/SharePopover.tsx
+msgid "Not for pages that show lists"
+msgstr "उन पेजों के लिए नहीं जो सूचियाँ दिखाते हैं"
 
 #: apps/mobile/app/(settings)/agent-import.tsx
 #: apps/web/src/pages/shell/bots/agent-import-plan.tsx
@@ -12727,15 +12745,15 @@ msgstr "इमेज {name} खोलें"
 msgid "Open in browser"
 msgstr "ब्राउज़र में खोलें"
 
-#: apps/mobile/app/calendar/index.tsx
-#: apps/web/src/pages/space/Calendar.tsx
-msgid "Open in CRM"
-msgstr "CRM में खोलें"
-
 #: apps/mobile/app/computer.tsx
 #: apps/web/src/pages/shell/computers/computer-panel.tsx
 msgid "Open in full window"
 msgstr "पूरी विंडो में खोलें"
+
+#: apps/mobile/app/calendar/index.tsx
+#: apps/web/src/pages/space/Calendar.tsx
+msgid "Open in Lists"
+msgstr "सूचियों में खोलें"
 
 #: apps/web/src/pages/shell/sidebar/sidebar-footer.tsx
 msgid "Open in new window"
@@ -13313,6 +13331,11 @@ msgstr "भुगतान विफल रहा"
 #: apps/web/src/pages/settings/MessagingSettingsPanel.tsx
 msgid "Pending"
 msgstr "लंबित"
+
+#: apps/mobile/app/page-share.tsx
+#: apps/web/src/components/pages/SharePopover.tsx
+msgid "People you share with see your lists on this page: {lists}"
+msgstr "जिन लोगों के साथ आप शेयर करते हैं, वे इस पेज पर आपकी सूचियाँ देखते हैं: {lists}"
 
 #: apps/mobile/app/bot-settings.tsx
 #: apps/web/src/pages/settings/settings-search.ts
@@ -16404,11 +16427,13 @@ msgstr "साइन इन करें"
 #: apps/mobile/components/settings/account-deletion.tsx
 #: apps/mobile/components/vault/confirm-identity.tsx
 #: apps/mobile/lib/auth/passkey.ts
+#: apps/mobile/lib/cards/run-error-presentation.ts
 #: apps/web/src/components/account/AccountAccess.tsx
 #: apps/web/src/components/account/ConfirmIdentityDialog.tsx
 #: apps/web/src/lib/auth/passkeys.ts
 #: apps/web/src/pages/model-settings/connection-controls.tsx
 #: apps/web/src/pages/model-settings/providers-section.tsx
+#: apps/web/src/pages/shell/composer/composer-error.tsx
 #: packages/i18n/src/user-error.ts
 msgid "Sign in again"
 msgstr "फिर से साइन इन करें"
@@ -17597,11 +17622,6 @@ msgstr "जब तक आप यहाँ कोई क्लाइंट नह
 msgid "The shared link stops working"
 msgstr "शेयर किया गया लिंक काम करना बंद कर देगा"
 
-#. js-lingui-explicit-id
-#: packages/i18n/src/run-error.ts
-msgid "The sign-in token expired or was revoked. Connect that model provider again."
-msgstr "साइन-इन टोकन की समय-सीमा खत्म हो गई या उसे रद्द कर दिया गया। उस मॉडल प्रदाता को फिर से कनेक्ट करें।"
-
 #: apps/mobile/app/meeting-transcript.tsx
 #: apps/web/src/pages/shell/meetings/meeting-transcript.tsx
 msgid "The transcript will be removed from Rakazo."
@@ -18014,8 +18034,8 @@ msgstr "इससे लेबल सभी बातचीत से हट ज
 
 #: apps/mobile/app/collections/index.tsx
 #: apps/web/src/pages/space/Collections.tsx
-msgid "This removes the list and its records from CRM."
-msgstr "इससे सूची और उसके रिकॉर्ड CRM से हट जाएँगे।"
+msgid "This removes the list and its records."
+msgstr "इससे सूची और उसके रिकॉर्ड हट जाएंगे।"
 
 #: apps/mobile/lib/collections/crm-sheets.tsx
 #: apps/web/src/pages/space/collection-dialogs.tsx
@@ -19383,6 +19403,12 @@ msgstr "फिर से स्वागत है"
 msgid "Welcome to Rakazo"
 msgstr "Rakazo में आपका स्वागत है"
 
+#. placeholder {0}: person.email
+#: apps/mobile/app/page-share.tsx
+#: apps/web/src/components/pages/PagePeople.tsx
+msgid "What {0} can do"
+msgstr "{0} क्या कर सकते हैं"
+
 #: apps/web/src/pages/shell/create-delete-dialogs.tsx
 msgid "What about its memories?"
 msgstr "इसकी मेमोरी का क्या करें?"
@@ -19399,6 +19425,11 @@ msgstr "आप Rakazo से सबसे ज़्यादा किसमे�
 #: apps/web/src/pages/shell/chat/message-cards.tsx
 msgid "What do you want me on first?"
 msgstr "आप मुझसे सबसे पहले किस पर काम करवाना चाहते हैं?"
+
+#: apps/mobile/app/page-share.tsx
+#: apps/web/src/components/pages/SharePopover.tsx
+msgid "What everyone in this Space can do"
+msgstr "इस स्पेस में सभी लोग क्या कर सकते हैं"
 
 #: apps/mobile/app/(settings)/feedback/index.tsx
 #: apps/web/src/components/account/FeedbackDialog.tsx
@@ -19747,6 +19778,16 @@ msgstr "सब तैयार है"
 msgid "You're not a server admin"
 msgstr "आप सर्वर एडमिन नहीं हैं"
 
+#: apps/mobile/lib/models/model-sign-in.ts
+#: apps/web/src/pages/shell/composer/composer-error.tsx
+msgid "You're signed in again."
+msgstr "आप फिर से साइन इन हो गए हैं।"
+
+#: apps/mobile/lib/models/model-sign-in.ts
+#: apps/web/src/pages/shell/composer/composer-error.tsx
+msgid "Your {name} sign-in expired."
+msgstr "आपका {name} साइन-इन समाप्त हो गया।"
+
 #: apps/mobile/app/(settings)/account.tsx
 #: apps/mobile/app/(settings)/profile.tsx
 msgid "Your account"
@@ -19848,6 +19889,11 @@ msgstr "आपका मुफ़्त ट्रायल शुरू हो �
 #: packages/i18n/src/run-error.ts
 msgid "Your model provider"
 msgstr "आपका मॉडल प्रदाता"
+
+#. js-lingui-explicit-id
+#: packages/i18n/src/run-error.ts
+msgid "Your model provider signed you out. Sign in again to keep using it."
+msgstr "आपके मॉडल प्रदाता ने आपको साइन आउट कर दिया। इसका उपयोग जारी रखने के लिए फिर से साइन इन करें।"
 
 #: apps/web/src/pages/auth/Auth.tsx
 msgid "Your name"

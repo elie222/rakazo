@@ -26,6 +26,8 @@ export function mediaHttpError(status: number, submitting = false): MediaGenerat
   );
 }
 
+/** Generated clips are server-side artifacts, not base64 chat uploads. */
+export const GENERATED_VIDEO_MAX_BYTES = 50 * 1024 * 1024;
 export const videoDurationSchema = z.number().int().positive();
 export const mediaPromptSchema = z.object({ prompt: z.string().trim().min(1).max(4000) });
 /** The image formats a generated image may arrive in; anything else is refused. */
@@ -42,7 +44,9 @@ export function validateGeneratedMedia(output: GeneratedMedia, kind: "image" | "
   if (!supported || !output.bytes.byteLength) {
     throw new MediaGenerationError("provider_failure");
   }
-  if (output.bytes.byteLength > ATTACHMENT_MAX_BYTES) {
+  if (
+    output.bytes.byteLength > (kind === "video" ? GENERATED_VIDEO_MAX_BYTES : ATTACHMENT_MAX_BYTES)
+  ) {
     throw new MediaGenerationError("output_limit");
   }
 }
@@ -234,7 +238,7 @@ export class FalMediaGenerationProvider implements MediaGenerationProvider {
         fetch: this.options.fetch,
         resolveHostname: this.options.resolveHostname,
         signal: context.signal,
-        maxBytes: ATTACHMENT_MAX_BYTES,
+        maxBytes: video ? GENERATED_VIDEO_MAX_BYTES : ATTACHMENT_MAX_BYTES,
         maxRedirects: 0,
         timeoutMs: 60_000,
       });

@@ -183,6 +183,7 @@ export function useSpaceRoster({
   }, [bootstrapMe?.phoneCallsEnabled]);
   const botsRefreshEpoch = useRef(0);
   const botsRefreshApplied = useRef(0);
+  const retryTray = useRef<(() => void) | null>(null);
   const archivedBotsRefreshEpoch = useRef(0);
   const renderedPath = useRef("");
   renderedPath.current = useLocation().pathname;
@@ -261,6 +262,7 @@ export function useSpaceRoster({
       setFirstBotDue(navigation.firstBotDue !== false);
       setRosterRefreshed(true);
       botsRefreshApplied.current = request;
+      retryTray.current?.();
       pendingRouteDecisionRef.current = null;
       const decideRoute = (route: ChatRoute) => {
         if (
@@ -474,6 +476,7 @@ export function useSpaceRoster({
     setBotSections,
     initialBotsLoaded: Boolean(seed) || rosterRefreshed,
     rosterRefreshed,
+    retryTray,
     setRosterRefreshed,
     initialLoadFailed,
     setInitialLoadFailed,

@@ -1,4 +1,4 @@
-import type { MessageBlock } from "@rakazo/contracts";
+import { MessageBlock } from "@rakazo/contracts";
 import { ACTIVE_RUN_STATUSES, botMessageContext, isQuietPeerRequest } from "@rakazo/core";
 import type { Prisma, PrismaClient } from "@rakazo/db";
 import { readMessageBlocks } from "@rakazo/db";
@@ -6,6 +6,55 @@ import { readMessageBlocks } from "@rakazo/db";
 /** How many rows to inspect per history read while holding the delivery lock. */
 const OPEN_REQUEST_LOOKBACK = 100;
 type OpenRequest = { id: string } | "none" | "unrelated" | "unknown";
+
+/** Called with both threads locked. Repeats have no run of their own, so check
+ * a short consecutive suffix. If the original wake is out of view, wake again. */
+export async function hasQueuedStatus(
+  tx: Prisma.TransactionClient,
+  threadId: string,
+  peerBotId: string,
+  userId: string,
+  requestId: string,
+  text: string,
+): Promise<boolean> {
+  const recent = await tx.message.findMany({
+    where: { threadId },
+    orderBy: { seq: "desc" },
+    take: 8,
+    select: { id: true, runId: true, replyToMessageId: true, blocks: true },
+  });
+  for (const message of recent) {
+    if (message.replyToMessageId !== requestId) return false;
+    const { blocks, intact } = readMessageBlocks(message);
+    if (!intact || blocks.length !== 1) return false;
+    const block = MessageBlock.safeParse(blocks[0]).data;
+    if (
+      block?.kind !== "bot_message_received" ||
+      block.intent !== "status" ||
+      block.fromBotId !== peerBotId ||
+      block.text !== text ||
+      block.hasSharedFiles ||
+      block.markUnread
+    )
+      return false;
+    if (message.runId) {
+      const pending = await tx.run.findFirst({
+        where: {
+          id: message.runId,
+          threadId,
+          userId,
+          sourceMessageId: message.id,
+          trigger: "bot_message",
+          status: "queued",
+          startedAt: null,
+        },
+        select: { id: true },
+      });
+      return pending !== null;
+    }
+  }
+  return false;
+}
 
 /**
  * Find the latest outstanding request to the peer. Explicit result links settle their own

@@ -51,7 +51,7 @@ export function useOpenSpaceChat({
     (spaceId: string, path: string) => {
       closeMobileSidebar();
       const request = ++spaceSwitchRequest.current;
-      const startedNavigation = navigationRevision.current;
+      const startedNavigation = ++navigationRevision.current;
       const startedOverlay = overlayRevision.current;
       const startedIndex = window.history.state?.idx;
       const previousEffective = selectedSpaceId() ?? bootstrapSpaceId;
@@ -62,9 +62,20 @@ export function useOpenSpaceChat({
       }
       // Signing out clears the selected space; a switch that finishes afterwards must not select one.
       const live = () => request === spaceSwitchRequest.current && !isLeavingSession();
+      const startedAt = window.location.pathname;
+      const decision = () =>
+        spaceSwitchDecision(
+          live() &&
+            startedNavigation === navigationRevision.current &&
+            startedIndex === window.history.state?.idx,
+          startedAt,
+          window.location.pathname,
+          Boolean(getCallSnapshot()),
+        );
+      const current = () => decision() !== "abandon";
       const reload = async () => {
         await leaveOrganization(userId ?? null, previousEffective, spaceId);
-        if (!live() || !selectSpace(spaceId)) return false;
+        if (!current() || !selectSpace(spaceId)) return false;
         window.location.assign(destination());
         return true;
       };
@@ -83,17 +94,6 @@ export function useOpenSpaceChat({
         void reload();
         return;
       }
-      const startedAt = window.location.pathname;
-      const decision = () =>
-        spaceSwitchDecision(
-          live() &&
-            startedNavigation === navigationRevision.current &&
-            startedIndex === window.history.state?.idx,
-          startedAt,
-          window.location.pathname,
-          Boolean(getCallSnapshot()),
-        );
-      const current = () => decision() !== "abandon";
       // A space visited before opens at once with what it showed then, refreshing behind it.
       const cached = queryClient.getQueryData(spaceSeedKey(userId ?? null, spaceId));
       const primed = primeSpaceBootstrap(spaceId, target.botId, cached);
@@ -104,7 +104,11 @@ export function useOpenSpaceChat({
         void leaveOrganization(userId ?? null, previousEffective, spaceId);
         // Playback belongs to the conversation being left.
         speaker.stop();
-        navigate(destination());
+        // Resolving a link in its own space must not leave a second copy for Back.
+        const next = destination();
+        const { pathname, search, hash } = window.location;
+        if (next === pathname + search + hash) navigate(next, { replace: true });
+        else navigate(next);
         return "commit";
       };
       /** What `commit` decided once the shell could remount; a commit that threw abandoned. */

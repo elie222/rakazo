@@ -1,16 +1,10 @@
 import { useLingui } from "@lingui/react/macro";
 import type { CalendarEntry } from "@rakazo/contracts";
 import { hasLab } from "@rakazo/contracts";
-import {
-  addDaysLocal,
-  entryDayKeys,
-  localDateKey,
-  localDateOfDay,
-  startOfDayLocal,
-} from "@rakazo/core";
+import { addDaysLocal, entryDayKeys, localDateOfDay, startOfDayLocal } from "@rakazo/core";
 import { useQuery } from "@tanstack/react-query";
 import { useIsFocused, useRouter } from "expo-router";
-import { useEffect, useMemo, useState } from "react";
+import { useMemo, useState } from "react";
 import {
   Alert,
   Pressable,
@@ -27,17 +21,15 @@ import { LoadFailure } from "../../components/ui/load-failure";
 import { LoadingIndicator } from "../../components/ui/loading-indicator";
 import { useSpaceChanges } from "../../lib/api/roster-signals";
 import { errorText } from "../../lib/api/user-error";
+import { useCalendarWindow } from "../../lib/calendar/calendar-window";
 import { NewCalendarEventSheet } from "../../lib/calendar/new-event-sheet";
 import { useSideInsets } from "../../lib/layout/side-insets";
 import { native, useThemedStyles } from "../../lib/native/native";
 import { useScreenHeader } from "../../lib/navigation/screen-header";
+import { useAppForeground } from "../../lib/platform/app-foreground";
 import { queryClient, refreshRpcQueries, rpcQuery, useSave } from "../../lib/query/query";
 import { useScreenQuery } from "../../lib/query/screen-query";
 import { useBackToSettings } from "../../lib/settings/back-to-settings";
-
-function startOfToday(): Date {
-  return startOfDayLocal(new Date());
-}
 
 function formatEntryTime(entry: CalendarEntry, allDayLabel: string): string {
   if (entry.allDay) return allDayLabel;
@@ -55,8 +47,9 @@ export default function CalendarScreen() {
   const sideInsets = useSideInsets();
   const [refreshing, setRefreshing] = useState(false);
   const [creating, setCreating] = useState(false);
-  const [windowStart, setWindowStart] = useState(() => startOfToday());
   const focused = useIsFocused();
+  const foreground = useAppForeground();
+  const { windowStart, setEventStart, resetWindow } = useCalendarWindow(focused, foreground);
 
   useScreenHeader({
     action: {
@@ -67,12 +60,6 @@ export default function CalendarScreen() {
       Fallback: HeaderAddButtonFallback,
     },
   });
-
-  useEffect(() => {
-    if (!focused) return;
-    const today = startOfToday();
-    setWindowStart((prev) => (localDateKey(prev) === localDateKey(today) ? prev : today));
-  }, [focused]);
 
   const range = useMemo(() => {
     const to = addDaysLocal(windowStart, 30);
@@ -163,7 +150,7 @@ export default function CalendarScreen() {
     if (entry.collectionId && collectionsEnabled) {
       const collectionId = entry.collectionId;
       buttons.push({
-        text: t`Open in CRM`,
+        text: t`Open in Lists`,
         onPress: () => router.push({ pathname: "/collections", params: { collectionId } }),
       });
     }
@@ -203,8 +190,7 @@ export default function CalendarScreen() {
             refreshing={refreshing}
             onRefresh={() => {
               setRefreshing(true);
-              const today = startOfToday();
-              setWindowStart((prev) => (localDateKey(prev) === localDateKey(today) ? prev : today));
+              resetWindow();
               void query.refetch().finally(() => setRefreshing(false));
             }}
           />
@@ -255,7 +241,7 @@ export default function CalendarScreen() {
               eventDay.getTime() < windowStart.getTime() ||
               eventDay.getTime() >= range.toDate.getTime()
             ) {
-              setWindowStart(eventDay);
+              setEventStart(eventDate);
             }
           }
           void refreshRpcQueries("calendar/range");

@@ -73,6 +73,23 @@ export const en = {
   onThisPage: "On this page",
   showFewer: "Show fewer",
   showAll: "Show all {count}",
+  loading: "Loading…",
+  listFailed: "This list couldn't be loaded.",
+  tryAgain: "Try again",
+  listElsewhere: "Open this page in Rakazo to see this list.",
+  notSaved: "That couldn't be saved. Try again.",
+  save: "Save",
+  add: "Add",
+  addTo: "Add to {name}",
+  delete: "Delete",
+  deleted: "Deleted",
+  undo: "Undo",
+  choose: "Choose…",
+  removeItem: "Remove {name}",
+  yes: "Yes",
+  no: "No",
+  emptyList: "Nothing here yet.",
+  newestOnly: "Showing the newest {count}.",
 } satisfies Record<string, Message>;
 
 export type LabelKey = keyof typeof en;

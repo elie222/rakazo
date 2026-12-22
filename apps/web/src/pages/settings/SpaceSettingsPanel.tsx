@@ -43,10 +43,15 @@ export function SpaceSettingsPanel({
 }) {
   const { t } = useLingui();
   const nameId = useId();
-  const [draft, setDraft] = useState(space.name);
+  const [draft, setDraft] = useState<string | null>(null);
+  const [previousName, setPreviousName] = useState(space.name);
+  if (previousName !== space.name) {
+    setPreviousName(space.name);
+    if (draft?.trim() === previousName) setDraft(null);
+  }
   const rename = useSave({
     save: (name: string, client) => onRename(name, client),
-    onSaved: (_, name) => setDraft(name),
+    onSaved: () => setDraft(null),
     failed: t`Could not rename space`,
   });
   const pending = rename.pending;
@@ -64,10 +69,10 @@ export function SpaceSettingsPanel({
   }, [busy, onBusyChange]);
 
   function save() {
+    if (pending || draft === null) return;
     const trimmed = draft.trim();
-    if (pending) return;
     if (!trimmed || trimmed === space.name) {
-      setDraft(space.name);
+      setDraft(null);
       rename.reset();
       return;
     }
@@ -86,7 +91,7 @@ export function SpaceSettingsPanel({
                 id={nameId}
                 className="w-56"
                 maxLength={60}
-                value={draft}
+                value={draft ?? space.name}
                 disabled={pending}
                 onChange={(event) => {
                   setDraft(event.target.value);
@@ -101,7 +106,7 @@ export function SpaceSettingsPanel({
                     event.currentTarget.blur();
                   }
                   if (event.key === "Escape") {
-                    setDraft(space.name);
+                    setDraft(null);
                     rename.reset();
                   }
                 }}

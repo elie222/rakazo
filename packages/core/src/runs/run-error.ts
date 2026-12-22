@@ -46,6 +46,8 @@ export const MISSING_MODEL_RUN_ERROR = "Connect a model in Settings before runni
 /** A sign-in that cannot be renewed. Worded so `isModelCredentialRejected` moves a run to its backup model. */
 export const MODEL_SIGN_IN_EXPIRED_ERROR =
   "The sign-in token expired or was revoked. Connect that model provider again.";
+const MODEL_SIGN_IN_EXPIRED_SUMMARY =
+  "Your model provider signed you out. Sign in again to keep using it.";
 
 /** A deployment model run while the organization has not chosen Rakazo credits. */
 export const HOSTED_MODEL_CREDITS_REQUIRED_ERROR =
@@ -148,7 +150,6 @@ const MODEL_OUTPUT_RUN_ERRORS = new Set([
 /** App advice whose fix is connecting a model. */
 const MODEL_CONNECTION_RUN_ERRORS = new Set([
   MISSING_MODEL_RUN_ERROR,
-  MODEL_SIGN_IN_EXPIRED_ERROR,
   HOSTED_MODEL_CREDITS_REQUIRED_ERROR,
   MODEL_CREDITS_EXHAUSTED_ERROR,
   MODEL_UNPRICED_FOR_CREDITS_ERROR,
@@ -330,7 +331,7 @@ function isOutputLimitParam(value: unknown): boolean {
   return typeof value === "string" && /^max_(?:completion_|output_)?tokens$/.test(value);
 }
 
-export type RunErrorRecovery = "connection" | "model" | "plan";
+export type RunErrorRecovery = "connection" | "signIn" | "model" | "plan";
 
 /**
  * Whether a failed reply the server allows to run again should offer that. A failure with a fix
@@ -348,7 +349,8 @@ export function isPausedModelEndpoint(status: number | undefined, message: strin
 /**
  * Keep provider diagnostics available without exposing them in the visible summary. `recovery`
  * is the one action that fixes the failure: "connection" opens the model connections (a
- * rejected or capped key, or no model at all) and "model" picks another model (a provider out
+ * rejected or capped key, or no model at all), "signIn" renews the connection whose sign-in
+ * expired, "model" picks another model (a provider out
  * of quota or credits, refusing the model to the account, or unable to serve it), and "plan"
  * opens billing (computer hours spent). Transient failures carry none: their summary already
  * says to try again.
@@ -417,6 +419,9 @@ export function normalizeRunError(
     };
   }
   if (isComputerAllowanceUsed(trimmed)) return { summary: details, details, recovery: "plan" };
+  if (trimmed === MODEL_SIGN_IN_EXPIRED_ERROR) {
+    return { summary: translate(MODEL_SIGN_IN_EXPIRED_SUMMARY), details, recovery: "signIn" };
+  }
   // Preserve only known recovery advice: provider diagnostics can also be plain text.
   if (APP_RUN_ERRORS.has(trimmed)) {
     return MODEL_OUTPUT_RUN_ERRORS.has(trimmed)

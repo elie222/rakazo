@@ -99,6 +99,28 @@ it("shows nothing before a query, a position for a match, and No matches when no
   expect(status()).toBeUndefined();
 });
 
+it("keeps the second occurrence selected as the reply streams", async () => {
+  vi.useFakeTimers();
+  try {
+    const text = scopeElement.firstElementChild!.firstChild!;
+    text.nodeValue = "hello hello";
+    type("hello");
+    const input = container.querySelector("input")!;
+    act(() => {
+      input.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true }));
+    });
+    expect(status()).toBe("2/2");
+    text.nodeValue = "hello hello hello";
+    await act(async () => {});
+    act(() => {
+      vi.advanceTimersByTime(250);
+    });
+    expect(status()).toBe("2/3");
+  } finally {
+    vi.useRealTimers();
+  }
+});
+
 it("does not step to the next match on an IME composition Enter", () => {
   scopeElement.innerHTML = '<div data-message-id="m1">alpha alpha</div>';
   type("alpha");

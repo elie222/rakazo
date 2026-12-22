@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 
 import { i18n } from "@lingui/core";
+import { useScopedSave } from "@rakazo/chat-ui/scoped-save";
 import { flush } from "@rakazo/core/test-async";
 import { notifyManager, QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import type { ComponentProps, ReactNode } from "react";
@@ -16,7 +17,7 @@ const bot = {
   threadId: "current",
   conversationMode: "shared",
 } as const;
-const { list } = vi.hoisted(() => ({ list: vi.fn() }));
+const { list, join, leave } = vi.hoisted(() => ({ list: vi.fn(), join: vi.fn(), leave: vi.fn() }));
 vi.mock("../../../lib/query/query", () => ({
   useSpaceQueries: () => ({
     meetings: {
@@ -28,13 +29,21 @@ vi.mock("../../../lib/query/query", () => ({
       },
     },
   }),
-  useSave: () => ({
-    pending: false,
-    reset: vi.fn(),
-    run: () => {
-      throw new Error("Unexpected meeting action");
-    },
-  }),
+  useSave: ({
+    save,
+    onSaved,
+  }: {
+    save: (
+      value: string,
+      rpc: { meetings: { join: typeof join; leave: typeof leave } },
+    ) => Promise<unknown>;
+    onSaved?: () => void;
+  }) =>
+    useScopedSave({
+      scopeNow: () => ({ key: "space" }),
+      save: (value: string) => save(value, { meetings: { join, leave } }),
+      onSaved,
+    }),
 }));
 vi.mock("@rakazo/ui-web", () => {
   const Container = ({ children }: { children?: ReactNode }) => <div>{children}</div>;
@@ -125,7 +134,12 @@ it.each(["provider", "space"])(
     await act(async () =>
       root.render(
         <QueryClientProvider client={client}>
-          <MeetingsDialog bot={bot} showCalendar={false} onClose={vi.fn()} />
+          <MeetingsDialog
+            bot={bot}
+            showCalendar={false}
+            onToggleCalendar={vi.fn()}
+            onClose={vi.fn()}
+          />
         </QueryClientProvider>,
       ),
     );
@@ -146,7 +160,12 @@ it.each(["en", "fr"])("names transcripts using their platform and %s row date", 
   await act(async () =>
     root.render(
       <QueryClientProvider client={client}>
-        <MeetingsDialog bot={bot} showCalendar={false} onClose={vi.fn()} />
+        <MeetingsDialog
+          bot={bot}
+          showCalendar={false}
+          onToggleCalendar={vi.fn()}
+          onClose={vi.fn()}
+        />
       </QueryClientProvider>,
     ),
   );
@@ -181,12 +200,18 @@ it.each(["en", "fr"])("names transcripts using their platform and %s row date", 
   expect(list).toHaveBeenCalledExactlyOnceWith({ botId: "offline-bot" });
 });
 
-it("discloses transcript sharing when a link is entered", async () => {
-  list.mockResolvedValue({ enabled: true, meetings: [] });
+async function enterLink() {
+  i18n.load("en", {});
+  i18n.activate("en");
   await act(async () =>
     root.render(
       <QueryClientProvider client={client}>
-        <MeetingsDialog bot={bot} showCalendar={false} onClose={vi.fn()} />
+        <MeetingsDialog
+          bot={bot}
+          showCalendar={false}
+          onToggleCalendar={vi.fn()}
+          onClose={vi.fn()}
+        />
       </QueryClientProvider>,
     ),
   );
@@ -200,6 +225,32 @@ it("discloses transcript sharing when a link is entered", async () => {
     );
     field.dispatchEvent(new Event("input", { bubbles: true }));
   });
+  return field;
+}
+
+it("discloses transcript sharing when a link is entered", async () => {
+  list.mockResolvedValue({ enabled: true, meetings: [] });
+  const field = await enterLink();
   expect(field.getAttribute("aria-describedby")).toBe("meeting-capture-notice");
   expect(host.querySelector("#meeting-capture-notice")?.textContent).toContain("transcript");
+});
+
+it("shows a leave failure after a failed join and clears it on join retry", async () => {
+  list.mockResolvedValue({
+    enabled: true,
+    meetings: [{ ...meetings[0], status: "joined", transcriptAvailable: false }],
+  });
+  join.mockRejectedValueOnce(new Error("Cannot join this meeting")).mockResolvedValueOnce({});
+  leave.mockRejectedValueOnce(new Error("Cannot leave this meeting"));
+  const field = await enterLink();
+  const submit = host.querySelector<HTMLButtonElement>('button[type="submit"]')!;
+  const exit = host.querySelector<HTMLButtonElement>("li button")!;
+  const alert = () => host.querySelector('[role="alert"]')?.textContent;
+  await act(async () => submit.click());
+  expect(alert()).toBe("Cannot join this meeting");
+  await act(async () => exit.click());
+  expect.soft(alert()).toBe("Cannot leave this meeting");
+  await act(async () => submit.click());
+  expect(field.value).toBe("");
+  expect(alert()).toBeUndefined();
 });

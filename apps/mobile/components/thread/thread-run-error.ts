@@ -9,6 +9,7 @@ import { errorText } from "../../lib/api/user-error";
 import { allowsWebCheckout } from "../../lib/billing/store-billing";
 import { computerHoursOutCopy, runErrorActionLabel } from "../../lib/cards/run-error-presentation";
 import { openModelSettings } from "../../lib/models/model-settings";
+import { useModelSignIn } from "../../lib/models/model-sign-in";
 import { queryClient, rpcQuery, useSave } from "../../lib/query/query";
 import { useRunError } from "../cards/run-error-sheet";
 
@@ -48,13 +49,17 @@ export function useThreadRunError(
   }, [asksBilling, failedRunId, refetch]);
   const billing = billingQuery.data ?? null;
   const hoursOut = needsPlan && billing ? computerHoursOutCopy(computerHoursOut(billing)) : null;
-  const normalizedRunError =
-    classified && hoursOut ? { ...classified, summary: hoursOut.summary } : classified;
+  const signIn = useModelSignIn(
+    // Only the run's owner can renew the sign-in it used.
+    classified?.recovery === "signIn" && run?.userId === thread.userId ? run.id : null,
+  );
+  const summary = signIn.summary ?? hoursOut?.summary;
+  const normalizedRunError = classified && summary ? { ...classified, summary } : classified;
   const label = needsPlan
     ? billing?.canManage && webCheckout
       ? (hoursOut?.action ?? null)
       : null
-    : normalizedRunError
+    : normalizedRunError && !signIn.renewed
       ? runErrorActionLabel(normalizedRunError)
       : null;
   const runBotId = run?.botId ?? botId;
@@ -64,6 +69,7 @@ export function useThreadRunError(
         onPress: () => {
           setDetailsOpen(false);
           if (needsPlan) router.push("/billing");
+          else if (signIn.open) signIn.open();
           else if (normalizedRunError?.recovery === "model" && runBotId)
             router.push({ pathname: "/bot-settings", params: { botId: runBotId, focus: "model" } });
           // Without a bot to change, the model settings pick the default model instead.
@@ -96,7 +102,7 @@ export function useThreadRunError(
     run &&
     !retryingOther &&
     normalizedRunError &&
-    runErrorOffersRetry(normalizedRunError) &&
+    (signIn.renewed || runErrorOffersRetry(normalizedRunError)) &&
     canRetryRun(run, thread.userId) &&
     (botId || groupId)
       ? {
