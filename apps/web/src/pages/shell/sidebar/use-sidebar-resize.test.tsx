@@ -112,6 +112,18 @@ it("resizes pointer and keyboard gestures in the visual direction for RTL", asyn
   expect(current.width).toBe(72);
 });
 
+it.each([380, 120])("keeps a keyboard collapse after losing capture at %i", async (x) => {
+  await key("End");
+  await pointer("pointerdown", 480);
+  await pointer("pointermove", x);
+  await key("Home");
+  expect(commitCollapsed).toHaveBeenLastCalledWith(true);
+  await pointer("lostpointercapture", x);
+  expect(current.width).toBe(72);
+  expect(current.resizing).toBe(false);
+  expect(readBotsSidebarWidth("user")).toBe(480);
+});
+
 it("limits the sidebar on viewport resize without discarding the preferred width", async () => {
   await key("End");
   expect(current.width).toBe(480);
