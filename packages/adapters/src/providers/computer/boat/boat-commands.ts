@@ -36,10 +36,11 @@ export class BoatCommands {
   }
 
   async removeArchive(id: string, archive: string): Promise<void> {
-    const file = shellQuote(archive);
+    // An export can move to shared memory when the disk is full.
+    const files = [archive, archive.replace(/^\/tmp\//, "/dev/shm/")].map(shellQuote);
     await bestEffort(
       "remove workspace archive and batch lists",
-      this.rawCommand(id, `rm -f -- ${file} ${file}.*`, 10),
+      this.rawCommand(id, `rm -f -- ${files.map((file) => `${file} ${file}.*`).join(" ")}`, 10),
     );
   }
 
