@@ -1310,8 +1310,7 @@ msgstr "Korumalı alan, ek güvenlik için bilgisayarına erişimi sınırlar. {
 msgid "A selected workspace file cannot be imported. Untick it and try again."
 msgstr "Seçilen çalışma alanı dosyalarından biri içe aktarılamıyor. Dosyanın seçimini kaldırıp tekrar deneyin."
 
-#: apps/mobile/app/(settings)/labs.tsx
-#: apps/web/src/pages/settings/LabsSettingsPanel.tsx
+#: packages/i18n/src/workspace-apps.ts
 msgid "A shared task list and kanban board your bots can work on"
 msgstr "Botlarının üzerinde çalışabileceği ortak görev listesi ve kanban panosu"
 
@@ -1319,8 +1318,7 @@ msgstr "Botlarının üzerinde çalışabileceği ortak görev listesi ve kanban
 msgid "A subscription is required to use Rakazo."
 msgstr "Rakazo'yu kullanmak için abonelik gerekir."
 
-#: apps/mobile/app/(settings)/labs.tsx
-#: apps/web/src/pages/settings/LabsSettingsPanel.tsx
+#: packages/i18n/src/workspace-apps.ts
 msgid "A unified calendar of dated records, routines, and meetings"
 msgstr "Tarihli kayıtları, rutinleri ve toplantıları bir araya getiren takvim"
 
@@ -1865,6 +1863,7 @@ msgstr "Eklenecekler"
 #: apps/mobile/app/(settings)/organization/members.tsx
 #: apps/web/src/components/spaces/OrganizationMembersSettings.tsx
 #: apps/web/src/pages/auth/AdminPage.tsx
+#: packages/i18n/src/account/member-usage.ts
 msgid "Admin"
 msgstr "Yönetici"
 
@@ -3326,9 +3325,7 @@ msgid "Calendar"
 msgstr "Takvim"
 
 #: apps/mobile/app/_layout.tsx
-#: apps/mobile/app/(settings)/labs.tsx
 #: apps/mobile/app/calendar/index.tsx
-#: apps/web/src/pages/settings/LabsSettingsPanel.tsx
 #: apps/web/src/pages/space/Calendar.tsx
 #: apps/web/src/pages/space/Collections.tsx
 #: packages/i18n/src/workspace-apps.ts
@@ -4533,8 +4530,7 @@ msgstr "Bilgisayar yeniden başlatıldı ancak ekran yenilenemedi. Tekrar deneme
 msgid "Computer size"
 msgstr "Bilgisayar boyutu"
 
-#: apps/mobile/app/(settings)/models.tsx
-#: apps/web/src/pages/model-settings/ModelSettingsOverlay.tsx
+#: packages/i18n/src/model-provider.ts
 msgid "Computer-use"
 msgstr "Bilgisayar kullanımı"
 
@@ -7273,9 +7269,7 @@ msgid "Credits: {spent}, held: {held}, budget: {limit}"
 msgstr "Krediler: {spent}, ayrılan: {held}, bütçe: {limit}"
 
 #: apps/mobile/app/_layout.tsx
-#: apps/mobile/app/(settings)/labs.tsx
 #: apps/mobile/app/collections/index.tsx
-#: apps/web/src/pages/settings/LabsSettingsPanel.tsx
 #: apps/web/src/pages/space/Collections.tsx
 #: packages/i18n/src/workspace-apps.ts
 msgid "CRM"
@@ -8642,8 +8636,7 @@ msgstr "Tüm siteler"
 msgid "Every version of each file is deleted. This can't be undone."
 msgstr "Her dosyanın tüm sürümleri silinir. Bu işlem geri alınamaz."
 
-#: apps/mobile/app/(settings)/organization/members.tsx
-#: apps/web/src/components/spaces/OrganizationMembersSettings.tsx
+#: packages/i18n/src/account/member-usage.ts
 msgid "Everyone"
 msgstr "Herkes"
 
@@ -9330,6 +9323,7 @@ msgstr "İkiden az etkin botu kalan gruplar da mesajları, dosyaları ve sayfala
 
 #: apps/mobile/app/(settings)/organization/members.tsx
 #: apps/web/src/components/spaces/OrganizationMembersSettings.tsx
+#: packages/i18n/src/account/member-usage.ts
 msgid "Guest"
 msgstr "Misafir"
 
@@ -9678,13 +9672,12 @@ msgstr "Bunu duyduysan ses hazır."
 msgid "Ignore"
 msgstr "Yoksay"
 
-#: apps/mobile/app/(settings)/models.tsx
 #: apps/mobile/components/thread/failed-send-bubble.tsx
 #: apps/mobile/components/thread/message-bubble.tsx
 #: apps/mobile/components/thread/thread-composer-dock.tsx
 #: apps/mobile/components/thread/thread-pins.ts
-#: apps/web/src/pages/model-settings/ModelSettingsOverlay.tsx
 #: apps/web/src/pages/shell/chat/message-pins.tsx
+#: packages/i18n/src/model-provider.ts
 msgid "Image"
 msgstr "Görsel"
 
@@ -10024,6 +10017,7 @@ msgstr "Kişileri davet et"
 
 #: apps/mobile/app/(settings)/organization/members.tsx
 #: apps/web/src/components/spaces/OrganizationMembersSettings.tsx
+#: packages/i18n/src/account/member-usage.ts
 msgid "Invited"
 msgstr "Davet edildi"
 
@@ -10740,9 +10734,7 @@ msgid "Magnifying glass"
 msgstr "Büyüteç"
 
 #: apps/mobile/app/_layout.tsx
-#: apps/mobile/app/(settings)/labs.tsx
 #: apps/mobile/app/mail/index.tsx
-#: apps/web/src/pages/settings/LabsSettingsPanel.tsx
 #: apps/web/src/pages/space/Mail.tsx
 #: packages/i18n/src/workspace-apps.ts
 msgid "Mail"
@@ -11026,8 +11018,7 @@ msgstr "Toplantı kayıtları"
 msgid "Meetings"
 msgstr "Toplantılar"
 
-#: apps/mobile/app/(settings)/organization/members.tsx
-#: apps/web/src/components/spaces/OrganizationMembersSettings.tsx
+#: packages/i18n/src/account/member-usage.ts
 #: packages/i18n/src/identity-display.ts
 msgid "Member"
 msgstr "Üye"
@@ -13050,6 +13041,7 @@ msgstr "Kendi şekli"
 #: apps/web/src/pages/shell/bots/bot-access-section.tsx
 #: apps/web/src/pages/space/board-views.tsx
 #: apps/web/src/pages/space/Board.tsx
+#: packages/i18n/src/account/member-usage.ts
 #: packages/i18n/src/identity-display.ts
 msgid "Owner"
 msgstr "Sahip"
@@ -13963,8 +13955,7 @@ msgstr "Yanıtları sesli oku"
 msgid "Read-only files were kept."
 msgstr "Salt okunur dosyalar korundu."
 
-#: apps/mobile/app/(settings)/labs.tsx
-#: apps/web/src/pages/settings/LabsSettingsPanel.tsx
+#: packages/i18n/src/workspace-apps.ts
 msgid "Read, reply to, and approve your bots' email conversations"
 msgstr "Botlarınızın e-posta konuşmalarını okuyun, yanıtlayın ve onaylayın"
 
@@ -17348,9 +17339,7 @@ msgid "Task actions"
 msgstr "Görev işlemleri"
 
 #: apps/mobile/app/_layout.tsx
-#: apps/mobile/app/(settings)/labs.tsx
 #: apps/mobile/app/board.tsx
-#: apps/web/src/pages/settings/LabsSettingsPanel.tsx
 #: apps/web/src/pages/space/Board.tsx
 #: packages/i18n/src/workspace-apps.ts
 msgid "Tasks"
@@ -18343,8 +18332,7 @@ msgstr "Konu takibi"
 msgid "Total"
 msgstr "Toplam"
 
-#: apps/mobile/app/(settings)/labs.tsx
-#: apps/web/src/pages/settings/LabsSettingsPanel.tsx
+#: packages/i18n/src/workspace-apps.ts
 msgid "Track contacts, deals, projects, and custom lists your bots keep up to date"
 msgstr "Botlarının güncel tuttuğu kişileri, fırsatları, projeleri ve özel listeleri takip et"
 
@@ -19195,8 +19183,7 @@ msgstr "Sürümler"
 msgid "Via {0}"
 msgstr "{0} üzerinden"
 
-#: apps/mobile/app/(settings)/models.tsx
-#: apps/web/src/pages/model-settings/ModelSettingsOverlay.tsx
+#: packages/i18n/src/model-provider.ts
 msgid "Video"
 msgstr "Video"
 
