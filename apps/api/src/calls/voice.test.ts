@@ -41,10 +41,14 @@ describe("toVoiceStatus", () => {
   });
 
   it("keeps calls on a sign-in of their own from going on with the voice provider's key", () => {
-    const openai = (realtimeModel: string) =>
-      toVoiceStatus({ provider: "openai", voiceId: "cove", realtimeModel }).realtimeOnly;
-    expect(openai("gpt-live-chatgpt")).toBe(true);
-    expect(openai("gpt-live")).toBeUndefined();
+    const openai = (realtimeModel: string, realtimeOnly?: boolean) =>
+      toVoiceStatus({ provider: "openai", voiceId: "cove", realtimeModel, realtimeOnly });
+    expect(openai("gpt-live-chatgpt")).toMatchObject({ realtimeOnly: true, transcribe: true });
+    expect(openai("gpt-live-chatgpt", true)).toMatchObject({
+      realtimeOnly: true,
+      transcribe: false,
+    });
+    expect(openai("gpt-live").realtimeOnly).toBeUndefined();
   });
 
   it("is ready once a voice is chosen", () => {

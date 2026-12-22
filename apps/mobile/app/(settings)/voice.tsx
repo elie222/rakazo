@@ -428,12 +428,13 @@ export default function VoiceSettings() {
   }, [listsSpeechModels, provider, target]);
   const keyless = Boolean(selected?.keyless);
   const managesConnection = deviceSettings || !credential;
-  const { linked, canConnect, modelConnections, modelSignIn } = voiceConnectionForm({
-    entry: selected && { ...selected, serverEndpoint: selfHosted },
-    credential,
-    apiKey,
-    baseUrl,
-  });
+  const { linked, canConnect, modelConnections, modelSignIn, modelSignInProvider } =
+    voiceConnectionForm({
+      entry: selected && { ...selected, serverEndpoint: selfHosted },
+      credential,
+      apiKey,
+      baseUrl,
+    });
   const offersModelConnection = modelConnections.length > 0 || Boolean(modelSignIn);
   const showKeyForm = credential?.hasKey || !offersModelConnection || keyFormProvider === provider;
 
@@ -720,6 +721,7 @@ export default function VoiceSettings() {
               target={target}
               choices={modelConnections}
               signInLabel={modelSignIn}
+              signInProvider={modelSignInProvider}
               linked={linked}
               disabled={pending !== null}
               onChoose={connect}
@@ -952,7 +954,7 @@ export default function VoiceSettings() {
           ) : null}
         </>
       ) : null}
-      {deviceSettings && (deviceVoice || status?.ready) ? (
+      {deviceSettings && (deviceVoice || (status?.ready && !credential?.realtimeOnly)) ? (
         <NativeActionButton
           disabled={pending !== null}
           label={t`Hear a sample`}

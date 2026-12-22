@@ -121,6 +121,28 @@ describe("mobile voice call entry", () => {
     expect(fakes.dictationAvailable).toHaveBeenCalledOnce();
   });
 
+  it("starts a live-only call without requiring device speech recognition", async () => {
+    const fakes = deps({
+      deviceVoice: false,
+      dictation: false,
+      status: { ready: true, transcribe: false, realtime: true, realtimeOnly: true },
+    });
+
+    await expect(resolveVoiceCallPlan(fakes)).resolves.toEqual({
+      kind: "provider",
+      transcribe: false,
+      realtime: true,
+      realtimeOnly: true,
+    });
+    await expect(resolveVoiceCallPlan({ ...fakes, autoLanguage: true })).resolves.toEqual({
+      kind: "provider",
+      transcribe: false,
+      realtime: true,
+      realtimeOnly: true,
+    });
+    expect(fakes.dictationAvailable).not.toHaveBeenCalled();
+  });
+
   it("fails closed to device voice if its preference cannot be read", async () => {
     const fakes = deps({
       deviceVoice: true,

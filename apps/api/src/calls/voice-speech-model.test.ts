@@ -300,6 +300,26 @@ describe("updateVoiceSpeechModel", () => {
         ).rejects.toThrow("no such call model");
         expect(account.upsert).not.toHaveBeenCalled();
       });
+
+      it("refuses key-backed call models when connected only with a ChatGPT sign-in", async () => {
+        const { deps, account } = openai("cove");
+        vi.spyOn(db, "findVoiceCredential").mockResolvedValue({
+          id: "cred-1",
+          provider: "openai",
+          secretId: "secret-1",
+        } as never);
+        (deps.secrets.load as ReturnType<typeof vi.fn>).mockResolvedValue(
+          adapters.modelConnectionVoiceSecret("codex-1", "openai-codex"),
+        );
+        vi.spyOn(adapters, "resolveVoiceKey").mockResolvedValue("chatgpt-token");
+        await expect(
+          updateVoiceRealtimeModel(deps, actor, {
+            provider: "openai",
+            realtimeModel: "gpt-realtime",
+          }),
+        ).rejects.toThrow("Add an API key for OpenAI");
+        expect(account.upsert).not.toHaveBeenCalled();
+      });
     });
   });
 });

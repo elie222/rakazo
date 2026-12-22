@@ -30,6 +30,23 @@ export function voiceCallModelProvider(
   return models?.find(({ id }) => id === realtimeModel)?.modelProvider;
 }
 
+/** Distinct model providers declared on this voice provider's live call models. */
+export function voiceCallModelProviders(provider: string): string[] {
+  const models = voiceCatalogEntry(provider)?.realtimeModels ?? [];
+  return [
+    ...new Set(models.flatMap(({ modelProvider }) => (modelProvider ? [modelProvider] : []))),
+  ];
+}
+
+/** The live call model that runs on this model provider, if any. */
+export function voiceCallModelForProvider(
+  provider: string,
+  modelProvider: string,
+): string | undefined {
+  const models = voiceCatalogEntry(provider)?.realtimeModels;
+  return models?.find((model) => model.modelProvider === modelProvider)?.id;
+}
+
 export function voiceProviderHasModelScopedVoices(id: string): boolean {
   return Boolean(knownVoiceProvider(id)?.modelScopedVoices);
 }

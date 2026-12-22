@@ -66,14 +66,13 @@ export const voiceSources: Pick<
       defaultProvider: activeVoiceProvider(status),
       providers: [...catalog, ...unavailable].map((entry) => {
         const credential = credentials.find((item) => item.provider === entry.id);
-        const { modelConnections, modelSignIn, serverEndpoint, minKeyLength } = voiceConnectionForm(
-          {
+        const { modelConnections, modelSignIn, modelSignInProvider, serverEndpoint, minKeyLength } =
+          voiceConnectionForm({
             entry,
             credential,
             apiKey: "",
             baseUrl: "",
-          },
-        );
+          });
         return {
           id: entry.id,
           name: entry.name,
@@ -97,7 +96,7 @@ export const voiceSources: Pick<
           canSetSpeechModel: entry.speechModel === true,
           listsSpeechModels: entry.speechModels === true,
           modelSignIn: modelSignIn ?? "",
-          modelSignInKey: modelSignIn ? modelRef(entry.id) : "",
+          modelSignInKey: modelSignIn ? modelRef(modelSignInProvider ?? entry.id) : "",
           connections: modelConnections.map(({ id, label }) => ({ key: id, label })),
         };
       }),

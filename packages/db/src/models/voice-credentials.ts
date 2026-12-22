@@ -128,17 +128,19 @@ export async function saveVoicePreference(
       });
 }
 
-/** Makes a connection and voice the copy's default. Omitted speechModel keeps the saved one. */
+/** Makes a connection and voice the copy's default. Omitted speechModel or realtimeModel keeps the saved one. */
 export function selectVoicePreference(
   prisma: VoicePreferenceClient,
   target: VoiceTarget,
   credentialId: string,
   voiceId: string,
   speechModel?: string | null,
+  realtimeModel?: string | null,
 ) {
   return saveVoicePreference(prisma, target, credentialId, {
     voiceId,
     speechModel,
+    ...(realtimeModel !== undefined ? { realtimeModel } : {}),
     isDefault: true,
   });
 }

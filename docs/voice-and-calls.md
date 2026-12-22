@@ -40,12 +40,14 @@ With **OpenAI**, **Call model** picks the model that talks during live calls:
   facts and today's date itself, and hands everything else to the bot, which uses its own model
   and tools. Your OpenAI account needs access to GPT Live. It has more voices than the other
   OpenAI models; replies read aloud use **Marin** when you pick one that only GPT Live has.
-- **GPT Live (ChatGPT)** is GPT Live on your ChatGPT plan instead of your OpenAI key. First choose
-  **Sign in with ChatGPT** under **OpenAI Codex** in **Settings → Models**. OpenAI does not
-  document this route for apps like Rakazo, so it is unofficial and can stop working at any time.
-  It has its own voices. A call never moves to your key: when the sign-in has expired, or your
-  plan has no voice time left, the call ends and says why. Dictation, replies read aloud, voice
-  samples and phone calls still use the key. Your server must be able to send UDP traffic out.
+- **GPT Live (ChatGPT)** is GPT Live on your ChatGPT plan instead of your OpenAI key. You can
+  connect **OpenAI** directly with your ChatGPT sign-in (**Sign in with ChatGPT** or **Use OpenAI
+  Codex**) without an OpenAI API key for live calls only, or switch to it under **Call model** if
+  you already have an OpenAI API key connected. OpenAI does not document this route for apps like
+  Rakazo, so it is unofficial and can stop working at any time. It has its own voices. A call never
+  moves to your key: when the sign-in has expired, or your plan has no voice time left, the call
+  ends and says why. Dictation, replies read aloud, voice samples and phone calls require an OpenAI
+  API key. Your server must be able to send UDP traffic out.
 
 Voice settings apply to every [space](./spaces.md). A space can customize them in its settings.
 

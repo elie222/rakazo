@@ -28,6 +28,8 @@ export const VoiceCatalogEntrySchema = z.object({
    * account has no model connection to it yet. Signing in adds one.
    */
   modelSignIn: z.string().optional(),
+  /** The Models provider `modelSignIn` signs into when it differs from the voice provider id. */
+  modelSignInProvider: z.string().optional(),
   /** The provider can list its voices for one language, so the picker may offer a filter. */
   languages: z.boolean().optional(),
   /** The provider lists its speech models, so the model field can suggest them. */
@@ -81,6 +83,8 @@ export const VoiceCredentialSchema = z.object({
   speechModel: z.string(),
   /** A live call model from the catalog's `realtimeModels`; absent for the provider's default. */
   realtimeModel: z.string().optional(),
+  /** True when the connection only authenticates a live call model (no API key for speech or transcription). */
+  realtimeOnly: z.boolean().optional(),
   transcribe: z.boolean(),
   /** Self-hosted server base URL and model ids (never the key). Empty for hosted providers. */
   endpoint: z.string().default(""),
