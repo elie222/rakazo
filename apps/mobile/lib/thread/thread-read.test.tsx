@@ -213,6 +213,21 @@ it("releases the hold and alerts when marking unread fails", async () => {
   expect(calls("threads/markRead")).toBe(1);
 });
 
+it("acknowledges messages rendered during a failed unread request", async () => {
+  const manual = deferred();
+  state.rpc.mockResolvedValue({ unread: false });
+  render({ botId: "a", focused: true, displayedSeq: 4 });
+  await flush();
+  state.rpc.mockReturnValueOnce(manual.promise);
+  act(() => latest.markUnreadFrom(message));
+  await flush();
+  render({ botId: "a", focused: true, displayedSeq: 5 });
+  expect(calls("threads/markRead")).toBe(1);
+  manual.reject(new Error("offline"));
+  await flush();
+  expect(state.rpc).toHaveBeenLastCalledWith("threads/markRead", { botId: "a", displayedSeq: 5 });
+});
+
 it("sends the displayed frontier as displayedSeq so a cached transcript cannot over-read (#8449)", async () => {
   state.rpc.mockResolvedValue({ unreadAfterSeq: 10 });
   render({ botId: "bot-1", focused: true, displayedSeq: 10 });
