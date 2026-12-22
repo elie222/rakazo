@@ -29,14 +29,14 @@ export function useDesktopRecentBots(
     if (bot) openSpaceChat.current(bot.spaceId, `/app/${bot.id}`);
   });
   const icons = useRef(new Map<string, Promise<string | undefined>>());
-  const lastSent = useRef("");
+  const lastSent = useRef<{ snapshot: string } | null>(null);
 
   useEffect(() => tray?.onOpenBot((id) => openBot(id)), [tray]);
   useEffect(() => {
     if (!tray || !userId) return;
     return () => {
       icons.current.clear();
-      lastSent.current = "";
+      lastSent.current = null;
       void bestEffort("clear desktop recent bots", tray.setRecentBots([]));
     };
   }, [tray, userId]);
@@ -59,9 +59,16 @@ export function useDesktopRecentBots(
       Promise.all(rows).then((bots) => {
         if (cancelled) return;
         const snapshot = JSON.stringify(bots);
-        if (lastSent.current === snapshot) return;
-        lastSent.current = snapshot;
-        void bestEffort("update desktop recent bots", tray.setRecentBots(bots));
+        if (lastSent.current?.snapshot === snapshot) return;
+        const attempt = { snapshot };
+        lastSent.current = attempt;
+        void bestEffort(
+          "update desktop recent bots",
+          tray.setRecentBots(bots).catch((error) => {
+            if (lastSent.current === attempt) lastSent.current = null;
+            throw error;
+          }),
+        );
       }),
     );
     return () => {
