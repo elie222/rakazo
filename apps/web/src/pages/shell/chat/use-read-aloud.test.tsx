@@ -165,6 +165,19 @@ it.each(["local-run", "remote-run"])(
   },
 );
 
+it("does not restart a manual read when its hidden reply gets a send receipt", () => {
+  const visibility = vi.spyOn(document, "visibilityState", "get").mockReturnValue("hidden");
+  const reply = message("m2", "reply", "local-run");
+  const finished = snapshot([reply]);
+  renderRead({ snapshot: snapshot([]), pendingSendBotId: speaking.id });
+  rerenderRead({ snapshot: finished, pendingSendBotId: speaking.id });
+  visibility.mockReturnValue("visible");
+  act(() => latest.speakMessage(reply));
+  expect(speak).toHaveBeenCalledTimes(1);
+  rerenderRead({ snapshot: finished, sentRunIds: new Set(["local-run"]) });
+  expect(speak).toHaveBeenCalledTimes(1);
+});
+
 it("does not start a manual read while a call is active", () => {
   renderRead({ snapshot: snapshot([message("m1", "first reply")]), callBotId: "bot-a" });
   act(() => latest.speakMessage(message("m2", "spoken words")));

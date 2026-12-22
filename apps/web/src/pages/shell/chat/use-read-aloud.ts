@@ -126,7 +126,13 @@ export function useReadAloud({
     if (callBotIdRef.current !== undefined) return;
     const text = speechFromBlocks(message.blocks);
     const id = message.botId ?? activeBotId.current;
-    if (text && id) readAloud(text, { botId: id, messageId: message.id }, openVoiceSettingsRef);
+    if (!text || !id) return;
+    // A manual read consumes the pending reply even if stopped before the receipt arrives.
+    if (hiddenReplyAwaitingReceipt.current === message.id) {
+      hiddenReplyAwaitingReceipt.current = null;
+      autoSpoken.current = message.id;
+    }
+    readAloud(text, { botId: id, messageId: message.id }, openVoiceSettingsRef);
   }, []);
 
   return { speakingMessageId, speakMessage, callHoldsSpeaker: callBotId !== undefined };
