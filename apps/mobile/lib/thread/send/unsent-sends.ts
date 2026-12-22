@@ -59,13 +59,24 @@ async function loadUnsentSends(): Promise<void> {
       spaceId !== selectedSpaceId()
     )
       throw new Error(t`Failed to send message`);
-    activeScope = {
-      apiBase,
-      spaceId: spaceId ?? verified.spaceId,
-      userId: verified.userId,
-      cacheSession,
-      generation,
-    };
+    // The drain uses scope identity to reject stale receipts. Concurrent restores and
+    // default-space lookups can resolve to the same scope while a send is pending.
+    const current = scope();
+    const resolvedSpaceId = spaceId ?? verified.spaceId;
+    if (
+      !current ||
+      current.spaceId !== resolvedSpaceId ||
+      current.userId !== verified.userId ||
+      current.cacheSession !== cacheSession
+    ) {
+      activeScope = {
+        apiBase,
+        spaceId: resolvedSpaceId,
+        userId: verified.userId,
+        cacheSession,
+        generation,
+      };
+    }
   }
   restoreUnsentSends();
 }
