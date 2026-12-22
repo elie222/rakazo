@@ -31,7 +31,7 @@ Set `COMPUTER_SETTINGS_ENABLED=true` on the API to turn this on. Admins can then
 The API supplies the provider's field descriptors and validates values server-side. Credentials are encrypted in the secret store and
 never returned; a blank secret field keeps its saved value for the same provider and destination.
 Changing a URL requires credentials again. **Default** uses `SANDBOX_PROVIDER`.
-Docker, Kubernetes, Incus, exe.dev, desktop, fake, and none remain environment-only. Settings overrides are disabled
+Docker, Kubernetes, Incus, exe.dev, Cloudflare Containers, desktop, fake, and none remain environment-only. Settings overrides are disabled
 for desktop and fake deployments.
 
 The account form under **Settings → Computers → Cloud computer → Provider** offers only providers that declare support for account-owned computers.

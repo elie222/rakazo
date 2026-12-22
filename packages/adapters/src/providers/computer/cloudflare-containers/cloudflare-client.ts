@@ -81,6 +81,7 @@ export class CloudflareWorkerClient implements CloudflareClient {
   exec(name: string, command: string[], options: CloudflareExecOptions): Promise<number> {
     const { stdin, signal } = options;
     return new Promise<number>((resolve, reject) => {
+      signal.throwIfAborted();
       const socket = new WebSocket(`${this.origin.replace(/^http/, "ws")}/exec`, {
         headers: this.headers(name),
         handshakeTimeout: HANDSHAKE_TIMEOUT_MS,
@@ -111,7 +112,6 @@ export class CloudflareWorkerClient implements CloudflareClient {
         if (!settled) socket.send(JSON.stringify(message));
       };
       signal.addEventListener("abort", abort, { once: true });
-      if (signal.aborted) return abort();
 
       socket.on("open", () => {
         send({ command, stdin: stdin !== undefined, tty: options.tty === true });
