@@ -433,6 +433,7 @@ export function useThreadLiveSubscription({
         progressFrame = null;
         if (snapRef.current) commitSnap(snapRef.current);
       }
+      liveSubscribed.current = false;
       snapshotRefresh.dispose();
       abort.abort();
     };
