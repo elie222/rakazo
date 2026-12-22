@@ -117,6 +117,15 @@ describe("collection views", () => {
     expect(host.textContent).toContain(["dom", "lun", "mar", "mié", "jue", "vie", "sáb"].join(""));
   });
 
+  it("links each column to its heading when option ids contain spaces", async () => {
+    const status = { ...fields[1]!, options: [{ id: "in progress", label: "Working" }] };
+    await act(async () =>
+      root.render(<CollectionBoardView fields={[status]} records={[]} onSelectRecord={vi.fn()} />),
+    );
+    const ids = host.querySelector("section")!.getAttribute("aria-labelledby")!.split(/\s+/);
+    expect(ids.map((id) => document.getElementById(id)?.textContent)).toEqual(["Working"]);
+  });
+
   it("moves a record between columns on drag and drop", async () => {
     const onMove = vi.fn();
     const unassignedRecord: CollectionRecord = {

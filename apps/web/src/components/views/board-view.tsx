@@ -85,10 +85,10 @@ export function CollectionBoardView({
 
   return (
     <div className="flex gap-4 overflow-x-auto pb-4">
-      {columns.map((column) => {
+      {columns.map((column, index) => {
         const items = records.filter((record) => columnKeyOf(record) === column.id);
         if (column.id === UNASSIGNED_COLUMN && items.length === 0) return null;
-        const headingId = `${boardId}-column-${column.id}`;
+        const headingId = `${boardId}-column-${index}`;
         return (
           <section
             key={column.id}
