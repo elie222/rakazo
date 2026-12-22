@@ -37,6 +37,25 @@ type BotReorderResult<T extends MobileBot | SpaceBot = MobileBot | SpaceBot> = {
   nextSectionId: string | null;
 };
 
+// Keep new arrivals in their current slots and apply pending moves only to surviving bots.
+export function overlayBotOrder(
+  bots: readonly (MobileBot | SpaceBot)[],
+  overlay: readonly (MobileBot | SpaceBot)[],
+) {
+  const byId = new Map(bots.map((bot) => [bot.id, bot]));
+  const ordered: (MobileBot | SpaceBot)[] = [];
+  for (const item of overlay) {
+    const current = byId.get(item.id);
+    if (!current) continue;
+    byId.delete(item.id);
+    ordered.push(
+      current.sectionId === item.sectionId ? current : { ...current, sectionId: item.sectionId },
+    );
+  }
+  let index = 0;
+  return bots.map((bot) => (byId.has(bot.id) ? bot : ordered[index++]!));
+}
+
 function canChangeSection(bot: MobileBot | SpaceBot): boolean {
   return !("canEdit" in bot) || bot.canEdit !== false;
 }
