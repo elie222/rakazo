@@ -225,7 +225,7 @@ export function ChatModelPicker({
                     <CommandItem
                       key={choice.key}
                       aria-label={choice.label}
-                      value={choice.key}
+                      value={`model:${choice.key}`}
                       data-checked={choice.key === value}
                       aria-describedby={choice.images === false ? imagesHintId : undefined}
                       onSelect={() => {
