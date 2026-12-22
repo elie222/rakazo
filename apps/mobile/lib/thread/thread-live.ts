@@ -247,6 +247,7 @@ export function useThreadLiveSubscription({
             : await refresh();
           break;
         } catch (error) {
+          if (abort.signal.aborted || sessionGeneration !== currentSessionGeneration()) return;
           const resume = waitForSpaceChange(error, seen, abort.signal);
           if (!resume) {
             setError(errorText(error));
