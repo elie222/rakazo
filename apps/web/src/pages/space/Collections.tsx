@@ -219,7 +219,7 @@ export function CollectionsPage() {
   }, [activeCollection?.id]);
 
   useEffect(() => {
-    if (recordParam && recordParamApplies) setSelectedRecordId(recordParam);
+    setSelectedRecordId(recordParamApplies ? recordParam : null);
   }, [recordParam, recordParamApplies]);
 
   function clearSelectedRecord() {
