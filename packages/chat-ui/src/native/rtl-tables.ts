@@ -155,6 +155,20 @@ function visibleCellText(cell: string): string {
   return out;
 }
 
+/** A GFM table header row and its delimiter row, or null when the two lines start no table. */
+function tableStart(header: string, delimiter: string) {
+  const headerCells = splitTableRow(header);
+  const delimiterCells = headerCells ? splitTableRow(delimiter) : null;
+  if (
+    !headerCells ||
+    !delimiterCells ||
+    delimiterCells.length !== headerCells.length ||
+    !delimiterCells.every((cell) => DELIMITER_CELL.test(cell))
+  )
+    return null;
+  return { headerCells, delimiterCells };
+}
+
 function applyDefaultAlignment(delimiter: string, direction: "rtl" | "ltr"): string {
   const startsColon = delimiter.startsWith(":");
   const endsColon = delimiter.endsWith(":");
@@ -206,14 +220,9 @@ export function reorderRtlTables(markdown: string, nativeLayoutRtl: boolean): st
     if (nextLine !== undefined) {
       const next = splitPrefix(nextLine);
       if (next.prefix === prefix) {
-        const headerCells = splitTableRow(content);
-        const delimiterCells = headerCells ? splitTableRow(next.content) : null;
-        if (
-          headerCells &&
-          delimiterCells &&
-          delimiterCells.length === headerCells.length &&
-          delimiterCells.every((cell) => DELIMITER_CELL.test(cell))
-        ) {
+        const start = tableStart(content, next.content);
+        if (start) {
+          const { headerCells, delimiterCells } = start;
           const bodyRows: string[][] = [];
           let end = i + 2;
           while (end < lines.length) {
@@ -266,6 +275,56 @@ export function reorderRtlTables(markdown: string, nativeLayoutRtl: boolean): st
 
     output.push(line);
     i += 1;
+  }
+
+  return changed ? output.join(eol) : markdown;
+}
+
+/** Plain paragraph text, which GFM lets a table header follow without a blank line. */
+function isParagraphLine(content: string): boolean {
+  return (
+    content.trim() !== "" &&
+    !BLOCK_INTERRUPT.test(content) &&
+    !isThematicBreak(content) &&
+    !FENCE_OPEN.test(content) &&
+    !splitTableRow(content)
+  );
+}
+
+/**
+ * The native parser (md4c) starts a table only on the first line of a block, while GFM, as the
+ * web renders it, also lets one follow a paragraph line. A blank line before such a header keeps
+ * the table. Fenced code blocks are skipped unchanged.
+ */
+export function separateTables(markdown: string): string {
+  if (!markdown.includes("|")) return markdown;
+
+  const eol = markdown.includes("\r\n") ? "\r\n" : "\n";
+  const lines = markdown.split(/\r?\n/);
+  const output: string[] = [];
+  let fence: FenceState | null = null;
+  let changed = false;
+
+  for (const [i, line] of lines.entries()) {
+    const { prefix, content } = splitPrefix(line);
+    if (fence) {
+      if (prefix === fence.prefix && isClosingFence(content, fence)) fence = null;
+    } else {
+      fence = openFence(prefix, content);
+      const above = i > 0 ? splitPrefix(lines[i - 1]!) : null;
+      const below = lines[i + 1] === undefined ? null : splitPrefix(lines[i + 1]!);
+      if (
+        !fence &&
+        above?.prefix === prefix &&
+        below?.prefix === prefix &&
+        isParagraphLine(above.content) &&
+        tableStart(content, below.content)
+      ) {
+        output.push(prefix.trimEnd());
+        changed = true;
+      }
+    }
+    output.push(line);
   }
 
   return changed ? output.join(eol) : markdown;
