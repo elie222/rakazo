@@ -763,16 +763,21 @@ describe("append-only run transcript boundaries", () => {
     });
   });
 
-  it.each(["shell", "browser_snapshot"])(
+  it.each(["shell", "browser_snapshot", "computer_observe"])(
     "checks a resumed prefix and keeps fresh %s output",
     (toolName) => {
       const run = driver(request({ contextStrategy: "retrieval" }, 0));
-      for (const id of ["a", "b", "c"]) {
-        run.act(run.send(), id, id.repeat(24000), toolName);
+      const screenshots = toolName === "computer_observe";
+      function step(context: Context, id: string, text: string) {
+        run.act(context, id, text, toolName);
+        const result = run.messages.at(-1);
+        if (screenshots && result?.role === "toolResult")
+          result.content.push({ type: "image", mimeType: "image/png", data: `frame-${id}` });
       }
+      for (const id of ["a", "b", "c"]) step(run.send(), id, screenshots ? id : id.repeat(24000));
       const sent = run.send();
       const proof = run.policy.checkpointProof()!;
-      run.act(sent, "resume", "latest tool result".repeat(150), toolName);
+      step(sent, "resume", "latest tool result".repeat(150));
       function resume(cacheProof?: typeof proof) {
         const turnCheckpoint = serializeTurnCheckpoint({
           version: 1,
@@ -790,6 +795,11 @@ describe("append-only run transcript boundaries", () => {
         });
         const next = policy.prepareContext({ ...run.state, messages: restored.messages }, model);
         expect(JSON.stringify(next)).toContain("latest tool result");
+        if (screenshots) {
+          expect(imageCount(next)).toBe(2);
+          expect(JSON.stringify(next)).toContain("frame-resume");
+          expect(JSON.stringify(next)).not.toContain("frame-a");
+        }
         if (toolName === "browser_snapshot")
           expect(JSON.stringify(next)).not.toContain("a".repeat(1000));
         expect(extendsPrevious(sent, next)).toBe(cacheProof === proof && toolName === "shell");
@@ -797,7 +807,7 @@ describe("append-only run transcript boundaries", () => {
       }
       expect(resume()).toMatchObject({ reason: "checkpoint" });
       expect(resume(proof)).toMatchObject({
-        reason: toolName === "shell" ? "retained" : "stale-page",
+        reason: toolName === "shell" ? "retained" : "superseded-context",
         resumed: true,
       });
       expect(resume({ ...proof, digest: "0".repeat(64) })).toMatchObject({
