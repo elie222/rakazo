@@ -267,8 +267,7 @@ export async function compactHistory(
       return;
     let nextRunId = sourceRunId;
     if (deliveryStart != null && (cursor ?? NOTHING_COMPACTED) + 1 >= deliveryStart) {
-      // Split turns keep pending work. A newer delivery may have completed while
-      // this one was queued. Revalidate its own delivery boundary in the next job.
+      // A newer delivery may have completed during compaction. Recheck its boundary.
       if (!completedAt) return;
       const later = await deps.prisma.run.findFirst({
         where: { ...sourceScope, completedAt: { gt: completedAt } },

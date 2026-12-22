@@ -503,7 +503,7 @@ async function runTurn(
 }
 
 it.each([false, true])(
-  "preserves eligible summary work on webhook completion (split: %s)",
+  "replaces pending summary work with the completing webhook run (split: %s)",
   async (split) => {
     const { jobs, finalizeRun } = await runTurn("Done.", false, [], [], "fyi", {
       trigger: "webhook",
@@ -534,8 +534,8 @@ it.each([false, true])(
     expect(compact).toHaveBeenCalledOnce();
     expect(compact.mock.calls[0]?.[0]).toEqual({
       threadId: "thread-1",
-      userId: split ? "earlier-member" : "user-1",
-      sourceRunId: split ? "earlier-run" : "run-1",
+      userId: "user-1",
+      sourceRunId: "run-1",
     });
   },
 );

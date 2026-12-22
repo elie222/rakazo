@@ -538,11 +538,8 @@ async function enqueueHistoryCompaction(ctx: RunContext) {
         COMPACTION_BATCH_SIZE,
       )
     ) {
-      const job = historyCompactJob(thread.id, run.userId, run.id);
-      // A split turn can compact only the prefix before its deliveries.
-      await deps.jobs.enqueue(
-        ctx.source.firstSiblingSeq == null ? job : { ...job, keepExisting: true },
-      );
+      // Replace pending work so the worker checks this run’s delivery boundary.
+      await deps.jobs.enqueue(historyCompactJob(thread.id, run.userId, run.id));
     }
   } catch (error) {
     getLogger().error("history.compact enqueue failed", error);
