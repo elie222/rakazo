@@ -566,7 +566,7 @@ export async function recordUnavailableSandbox(
   const cleared = await deps.prisma.computer.updateMany({
     where: { id: computer.id, providerRef: computer.providerRef },
     data: stoppedComputer({
-      machine: needsOriginalDisk(computer) ? "kept" : "gone",
+      machine: await lostMachine(deps.prisma, computer),
       control: "keep",
     }),
   });
@@ -584,7 +584,7 @@ export async function keepComputerAwake(deps: RouterDeps, computerId: string) {
 }
 
 /**
- * What a stop records for a machine its provider lost: the reference stays when its disk held the
+ * What to record for a machine its provider lost: the reference stays when its disk held the
  * only current copy. Reads the row again, because a save can be refused after `computer` was read.
  */
 export async function lostMachine(
