@@ -187,3 +187,45 @@ it("names weekdays in the app's language and statuses by their label", async () 
     i18n.loadAndActivate({ locale: "en", messages: {} });
   }
 });
+
+async function openEntry() {
+  vi.useFakeTimers({ toFake: ["Date"], now: new Date(2026, 5, 10, 9) });
+  const entry: CalendarEntry = {
+    id: "rec:1",
+    source: "collection",
+    title: "Workshop",
+    startsAt: new Date(2026, 5, 10, 10).toISOString(),
+    endsAt: new Date(2026, 5, 10, 11).toISOString(),
+    allDay: false,
+    status: "planned",
+    notes: "Agenda",
+    editable: true,
+    collectionId: null,
+    recordId: "1",
+    routineId: null,
+    botId: null,
+    meetingSessionId: null,
+  };
+  api.calendar.range.mockResolvedValue([
+    entry,
+    { ...entry, id: "rec:2", recordId: "2", title: "Lunch" },
+  ]);
+  const unmount = await mount();
+  await click("Workshop");
+  return { unmount, entry };
+}
+
+it("discards cancelled changes before editing the same entry again", async () => {
+  const { unmount } = await openEntry();
+  try {
+    await click("Edit");
+    await fill("cal-edit-title", "Discard");
+    await act(async () => input("cal-edit-allday").click());
+    await click("Cancel");
+    await click("Edit");
+    expect(input("cal-edit-title").value).toBe("Workshop");
+    expect(input("cal-edit-end").value).toBe("2026-06-10T11:00");
+  } finally {
+    unmount();
+  }
+});
