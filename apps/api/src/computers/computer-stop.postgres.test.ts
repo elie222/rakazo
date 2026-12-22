@@ -6,6 +6,7 @@ import { RPCHandler } from "@orpc/server/fetch";
 import type { AdapterContext, ComputerRef, JobPublisher, PortableFile } from "@rakazo/adapter-kit";
 import { SandboxDamagedError, SandboxRateLimitError } from "@rakazo/adapter-kit";
 import {
+  ComputerRecoveryRequiredError,
   createIdleComputerSweeper,
   FakeSandboxProvider,
   LocalAgentHomeStore,
@@ -387,6 +388,41 @@ describePostgres("computer stop (PostgreSQL)", () => {
     expect(await system.computer.findUniqueOrThrow({ where: { id: computer.id } })).toMatchObject({
       state: "running",
     });
+  });
+
+  it.each([
+    { backup: "no backup", saved: false, start: "needs recovery" },
+    { backup: "a backup", saved: true, start: "succeeds" },
+    { backup: "an outdated backup", saved: true, unsaved: true, start: "needs recovery" },
+  ])("stops a lost computer with $backup, and the next start $start", async (row) => {
+    const { computer, sandbox, stop, boot, staleRead } = await runningComputer();
+    const stored = () => system.computer.findUniqueOrThrow({ where: { id: computer.id } });
+    if (row.saved) {
+      expect(await stop()).toBe(200);
+      await boot();
+    }
+    const { providerRef } = await stored();
+    sandbox.boxes.delete(providerRef!);
+    sandbox.saveError = Object.assign(new Error("gone"), { name: "SandboxNotFoundError" });
+    if (row.unsaved) {
+      // A later save fails once Stop has read the computer.
+      staleRead(() =>
+        system.computer.update({
+          where: { id: computer.id },
+          data: { homeBackupPendingAt: new Date() },
+        }),
+      );
+    }
+
+    expect(await stop()).toBe(200);
+
+    const recovers = row.start === "needs recovery";
+    expect(await stored()).toMatchObject({
+      state: "stopped",
+      providerRef: recovers ? providerRef : null,
+    });
+    if (recovers) await expect(boot()).rejects.toThrow(ComputerRecoveryRequiredError);
+    else await boot();
   });
 
   it.each([
