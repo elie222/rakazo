@@ -132,6 +132,33 @@ function Host({
   );
 }
 
+it("draws one row for each peer's exchange", () => {
+  const receipt = (id: string, peerId: string): ThreadMessage => ({
+    ...message(id, ""),
+    blocks: [{ kind: "bot_message_sent", toBotId: peerId, toBotName: peerId, text: "Request" }],
+  });
+  act(() =>
+    root.render(
+      <Host
+        messages={[
+          receipt("a1", "a"),
+          receipt("b1", "b"),
+          receipt("a2", "a"),
+          message("reply", "Done"),
+          receipt("a3", "a"),
+        ]}
+      />,
+    ),
+  );
+  const rows = [...container.querySelectorAll("[data-message-id]")];
+  expect(rows.map((row) => row.getAttribute("data-message-id"))).toEqual([
+    "a1",
+    "b1",
+    "reply",
+    "a3",
+  ]);
+});
+
 it("keeps search context between calls until the next activity or reply", () => {
   let blocks: MessageBlock[] = [];
   const update = (event: Parameters<typeof reduceLiveMessageBlocks>[1]) => {

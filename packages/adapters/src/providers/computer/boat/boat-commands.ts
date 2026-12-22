@@ -13,6 +13,7 @@ import { BOAT_GONE_CHECK_TIMEOUT_MS, nextPoll } from "./boat-client.js";
 import type { BoatCommandResult } from "./boat-command-result.js";
 import { commandFailure, systemDamaged } from "./boat-command-result.js";
 import { BoatApiError, boatSdk } from "./boat-errors.js";
+import { removeLeftoversCommand } from "./boat-leftovers.js";
 import type { BoatLifecycle, BoatTarget } from "./boat-lifecycle.js";
 import { notRunning, pollDelay } from "./boat-lifecycle.js";
 
@@ -38,11 +39,15 @@ export class BoatCommands {
     const file = shellQuote(archive);
     await bestEffort(
       "remove workspace archive and batch lists",
-      this.rawCommand(
-        id,
-        `rm -f -- ${file} ${file}.list ${file}.known ${file}.stored ${file}.part.[0-9]*`,
-        10,
-      ),
+      this.rawCommand(id, `rm -f -- ${file} ${file}.*`, 10),
+    );
+  }
+
+  /** Not detached: Boat cannot start a detached command when the disk has no room for its logs. */
+  async removeLeftoverArchives(id: string, archive: string): Promise<void> {
+    await bestEffort(
+      "remove leftover workspace archives",
+      this.rawCommand(id, removeLeftoversCommand(archive), 30),
     );
   }
 

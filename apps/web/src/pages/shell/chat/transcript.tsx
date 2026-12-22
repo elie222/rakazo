@@ -2,7 +2,6 @@ import { i18n } from "@lingui/core";
 import { useLingui } from "@lingui/react/macro";
 import { useTimeout } from "@rakazo/chat-ui/hooks";
 import type {
-  BotAvatarSet,
   ComputerReleaseReason,
   LoginFieldInput,
   MessageReaction,
@@ -87,6 +86,7 @@ const PAGE_PREVIEW_SCROLL = "[data-page-preview-scroll]";
 
 export const Transcript = memo(function Transcript({
   scrollRef,
+  floatingHeader = false,
   scrollRequest,
   onScrollRequestHandled,
   followRequest,
@@ -119,6 +119,7 @@ export const Transcript = memo(function Transcript({
   sideChats,
   onOpenPeerMessages,
   memberName,
+  mentionTargets,
   peerBot,
   onRefresh,
   onBotChanged,
@@ -135,6 +136,7 @@ export const Transcript = memo(function Transcript({
   rpc,
 }: {
   scrollRef: RefObject<HTMLDivElement | null>;
+  floatingHeader?: boolean;
   scrollRequest: { messageId: string; nonce: number } | null;
   onScrollRequestHandled: () => void;
   /** Changes when you send: the view moves to the end and follows the reply. */
@@ -176,10 +178,9 @@ export const Transcript = memo(function Transcript({
   onJumpToMessage: (messageId: string) => void;
   sideChats?: ReadonlyMap<string, React.ReactNode[]>;
   onOpenPeerMessages: (peer: { peerBotId: string; peerBotName: string }) => void;
-  memberName?: (botId: string | undefined) => string | undefined;
-  peerBot: (
-    botId: string,
-  ) => { name?: string; color: string; status?: string; avatarSet?: BotAvatarSet } | undefined;
+  mentionTargets?: React.ComponentProps<typeof MessageView>["mentionTargets"];
+  memberName?: React.ComponentProps<typeof MessageView>["memberName"];
+  peerBot: React.ComponentProps<typeof MessageView>["peerBot"];
   onRefresh: () => Promise<void>;
   onBotChanged: () => Promise<void>;
   onAddRoutine: (name: string, prompt: string) => void;
@@ -339,9 +340,9 @@ export const Transcript = memo(function Transcript({
     return { visibleReceipts, items };
   }, [reactionView.visibleMessages, showToolActivity]);
   const exchanges = peerExchangeLines({ ...transcript, messages: visibleReceipts });
-  const shownMessages = visibleReceipts.filter(
-    (message) => !exchanges.lineOf.has(message.id) || exchanges.lines.has(message.id),
-  );
+  const inOwnRow = (message: ThreadMessage) =>
+    !exchanges.lineOf.has(message.id) || exchanges.lines.has(message.id);
+  const shownMessages = visibleReceipts.filter(inOwnRow);
   const pointPanel = use(PointPanelContext);
   const separatorIds = pointPanel ? new Set<string>() : timeSeparatorIds(shownMessages);
   const unreadDividerId = pointPanel
@@ -359,7 +360,7 @@ export const Transcript = memo(function Transcript({
           pointPanel.inExchange(message, pointPanel.since),
         ),
       )
-    : items;
+    : items.filter((item) => item.kind === "voiceChat" || inOwnRow(item.message));
   const shownItems = showTail ? exchangeItems.slice(-FIRST_FRAME_ROWS) : exchangeItems;
   const continuedSenderIds = continuedSenderMessageIds(shownItems, separatorIds, unreadDividerId);
   const activity = liveActivityLine(messages);
@@ -857,7 +858,7 @@ export const Transcript = memo(function Transcript({
                                   block.kind === "mcp_approval" ||
                                   block.kind === "tool_question",
                               )
-                            ? "relative w-full min-w-0 max-w-[min(calc(100%_-_8rem),36rem)] [@media(hover:none)]:max-w-xl"
+                            ? "relative w-fit min-w-0 max-w-[min(calc(100%_-_8rem),36rem)] [@media(hover:none)]:max-w-xl"
                             : // Product cards scroll across the transcript, wider than a bubble, but
                               // still leave room for the actions beside them.
                               message.blocks.some((block) => block.kind === "products")
@@ -865,7 +866,6 @@ export const Transcript = memo(function Transcript({
                               : `relative ${
                                   message.blocks.some(
                                     (block) =>
-                                      block.kind === "app_connect" ||
                                       block.kind === "page" ||
                                       block.kind === "computer" ||
                                       block.kind === "phone_call" ||
@@ -907,6 +907,7 @@ export const Transcript = memo(function Transcript({
                               : undefined
                         }
                         memberName={memberName}
+                        mentionTargets={mentionTargets}
                         peerBot={peerBot}
                         replyParent={
                           message.replyToMessageId
@@ -966,7 +967,14 @@ export const Transcript = memo(function Transcript({
       <span role="status" data-testid="reply-announcement" className="sr-only">
         {announcement}
       </span>
-      {quoteDraft ? <QuoteSelectionButton range={quoteDraft.range} onQuote={applyQuote} /> : null}
+      {quoteDraft ? (
+        <QuoteSelectionButton
+          floatingHeader={floatingHeader}
+          range={quoteDraft.range}
+          scrollRef={scrollRef}
+          onQuote={applyQuote}
+        />
+      ) : null}
       <Button
         ref={jumpButtonRef}
         variant="floating"
@@ -988,9 +996,3 @@ export const Transcript = memo(function Transcript({
 function isHeld(element: HTMLElement, heldAt: number | null): boolean {
   return heldAt !== null && Math.abs(element.scrollTop - heldAt) < 1;
 }
-
-/**
- * Floating Quote action anchored to the selection's bounding rect. Measures
- * itself after mount so it can flip below the selection when there is no room
- * above and stay clamped inside the viewport; re-anchors on scroll/resize.
- */

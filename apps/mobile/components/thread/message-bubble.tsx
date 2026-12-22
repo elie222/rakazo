@@ -10,6 +10,7 @@ import {
   isQuestionAskBlock,
   messagingProviderLabel,
   productOffset,
+  userMentionTargets,
 } from "@rakazo/core";
 import { fontWeight, typeScale } from "@rakazo/ui-tokens";
 import type { ComponentProps, ReactNode } from "react";
@@ -24,7 +25,7 @@ import type { MobileArtifactTarget } from "../../lib/artifacts/artifact-open";
 import { openMobileArtifact } from "../../lib/artifacts/artifact-open";
 import { attachmentGroups } from "../../lib/messages/attachment-groups";
 import { isInlineImageBlock } from "../../lib/messages/inline-image";
-import { UserMentionsContext, userMentionTargets } from "../../lib/messages/message-mentions";
+import { UserMentionsContext } from "../../lib/messages/message-mentions";
 import {
   askOptions,
   hasMessageSenderContent,
@@ -82,20 +83,20 @@ export const MessageBubble = memo(function MessageBubble({
 }: ComponentProps<typeof MessageBubbleContent> & {
   mentions?: readonly ChildBotBlock[];
 }) {
-  const { members, onOpenBot } = props;
+  const { members, bots, onOpenBot } = props;
   const userMentions = useMemo(
     () =>
-      members?.length
-        ? { targets: userMentionTargets(members, blockText(props.message)), onOpenBot }
+      props.message.role === "user"
+        ? { targets: userMentionTargets(members ?? [], blockText(props.message), bots), onOpenBot }
         : undefined,
-    [members, onOpenBot, props.message],
+    [members, bots, onOpenBot, props.message],
   );
   const body = (
     <MarkdownLongPressContext.Provider value={props.actionProps.onLongPress}>
       <MessageBubbleWithMentions mentions={mentions} {...props} />
     </MarkdownLongPressContext.Provider>
   );
-  return props.message.role === "user" && userMentions ? (
+  return userMentions?.targets.length ? (
     <UserMentionsContext.Provider value={userMentions}>{body}</UserMentionsContext.Provider>
   ) : (
     body
@@ -182,7 +183,6 @@ function MessageBubbleBody(props: ComponentProps<typeof MessageBubbleContent>) {
           key={`products-${index}`}
           items={first.items}
           actionProps={props.actionProps}
-          target={target}
           cart={{
             messageId: message.id,
             offset: productOffset(message.blocks, message.blocks.indexOf(first)),

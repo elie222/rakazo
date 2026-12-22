@@ -1957,4 +1957,43 @@ describe("artifacts opened for one bot", () => {
       expect(container.textContent).toContain("second.md");
     });
   }
+
+  it.each(["live", "filter"])(
+    "allows a new pull once the superseding %s read finishes",
+    async (source) => {
+      const pull = deferred<never>();
+      await render(createElement(ArtifactsScreen));
+      listSpaceArtifacts.mockReturnValueOnce(pull.promise);
+      act(() => button("Refresh files").click());
+      await act(async () => {
+        if (source === "filter") button("Other").click();
+        else {
+          for (const listener of spaceChangeListeners.get("artifacts") ?? []) await listener();
+        }
+      });
+      const reads = listSpaceArtifacts.mock.calls.length;
+      await act(async () => button("Refresh files").click());
+      await act(async () => pull.reject(new Error("Superseded")));
+      expect(listSpaceArtifacts).toHaveBeenCalledTimes(reads + 1);
+    },
+  );
+
+  it("keeps reporting pull failures across consecutive live reads", async () => {
+    const pull = deferred<never>();
+    const firstLive = deferred<never>();
+    await render(createElement(ArtifactsScreen));
+    listSpaceArtifacts.mockReturnValueOnce(pull.promise);
+    listSpaceArtifacts.mockReturnValueOnce(firstLive.promise);
+    listSpaceArtifacts.mockRejectedValueOnce(new Error("Could not load artifacts."));
+    act(() => button("Refresh files").click());
+    act(() => {
+      for (const listener of spaceChangeListeners.get("artifacts") ?? []) void listener();
+    });
+    await act(async () => pull.reject(new Error("Superseded")));
+    await act(async () => {
+      for (const listener of spaceChangeListeners.get("artifacts") ?? []) await listener();
+    });
+    await act(async () => firstLive.reject(new Error("Superseded")));
+    expect(container.textContent).toContain("Could not load artifacts.");
+  });
 });

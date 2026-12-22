@@ -407,3 +407,26 @@ it("keeps a picked destination when a refresh removes it from an untargeted form
   await act(async () => button("Home")!.click());
   expect(button("Create")?.disabled).toBe(false);
 });
+
+it.each([undefined, "space-1"])(
+  "requires another choice when a refresh pauses the destination (%s)",
+  async (target) => {
+    if (target) params.current = { spaceId: target };
+    const other = { id: "space-2", name: "Other" };
+    let paused = false;
+    rpc.mockImplementation(async (path) => {
+      if (path !== "spaces/list") return answer(path);
+      const home = { id: "space-1", name: "Home", paused };
+      return { current: home, spaces: [home, other] };
+    });
+    await start();
+    expect(button("Create")?.disabled).toBe(false);
+    paused = true;
+    const queryKey = rpcQuery("spaces/list", undefined, target).queryKey;
+    await act(async () => queryClient.refetchQueries({ queryKey }));
+    expect(button("Create")?.disabled).toBe(true);
+    expect(button("Home")).toBeUndefined();
+    await act(async () => button("Other")!.click());
+    expect(button("Create")?.disabled).toBe(false);
+  },
+);

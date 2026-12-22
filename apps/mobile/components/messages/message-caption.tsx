@@ -47,6 +47,7 @@ export function MessageCaption({
                     target={part.target}
                     label={part.text.slice(1)}
                     color={textColor}
+                    backgroundColor={tokens.glassStroke}
                     onOpenBot={userMentions.onOpenBot}
                   />
                 ) : (

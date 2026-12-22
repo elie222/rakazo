@@ -772,10 +772,12 @@ class PlainTextOnFailure extends Component<{ text: string; children: ReactNode }
 }
 
 export function LinkifiedText({
+  renderText,
   children,
   onOpenPage,
 }: {
   children: string;
+  renderText?: (text: string) => ReactNode;
   onOpenPage?: (pageId: string) => void;
 }) {
   const { request, dialog } = useExternalLinkConfirm();
@@ -783,7 +785,11 @@ export function LinkifiedText({
     <ConfirmLinkContext.Provider value={request}>
       {plainTextLinkParts(children).map((part, index) =>
         part.type === "text" ? (
-          part.value
+          renderText ? (
+            renderText(part.value)
+          ) : (
+            part.value
+          )
         ) : part.type === "page" ? (
           <PageChip key={index} pageId={part.pageId} openPage={onOpenPage}>
             {part.value}

@@ -184,7 +184,7 @@ function SpaceShell({ inbox }: { inbox: ReturnType<typeof useInboxNavigation> })
   const openSpaceChatRef = useRef<(spaceId: string, path: string) => void>(() => {});
   const sidebar = useSidebarView({
     filter: inbox.filter,
-    rosterRefreshed: roster.rosterRefreshed,
+    roster,
     setFilter: inbox.setFilter,
     userId,
     isMobile: isMobileSidebar,
@@ -843,7 +843,7 @@ function SpaceShell({ inbox }: { inbox: ReturnType<typeof useInboxNavigation> })
           <NewBotPrompt onCreate={() => dialogs.setCreateBotOpen(true)} />
         ) : (
           <HelperDetailsContext value={helper.context}>
-            <Transcript key={activeSnapshot?.threadId} {...transcriptProps} />
+            <Transcript key={activeSnapshot?.threadId} {...transcriptProps} floatingHeader />
           </HelperDetailsContext>
         )}
       </ChatColumn>

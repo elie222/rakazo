@@ -10,7 +10,7 @@ import type {
   ThreadMessage,
 } from "@rakazo/contracts";
 import { consecutiveImageRun } from "@rakazo/contracts";
-import type { ChildBotBlock, PeerExchange } from "@rakazo/core";
+import type { ChildBotBlock, PeerExchange, UserMentionTarget } from "@rakazo/core";
 import {
   blocksWithoutQuoteComments,
   isPeerReceiptBlocks,
@@ -18,10 +18,11 @@ import {
   messageAuthorName,
   otherAuthor,
   productOffset,
+  splitMentionText,
 } from "@rakazo/core";
 import { skippedImageLabel } from "@rakazo/i18n/image-skip";
 import { BotAvatar, cn, resolvePersonaColorDef } from "@rakazo/ui-web";
-import { UserRound } from "lucide-react";
+import { UserRound, Users } from "lucide-react";
 import { memo, Suspense, use, useCallback, useEffect, useMemo } from "react";
 import { CollaborationMarker } from "../../../components/ai/CollaborationMarker";
 import { BuiCard } from "../../../components/ai/primitives";
@@ -112,6 +113,7 @@ export const MessageView = memo(function MessageView({
   hideSenderLabel,
   speakerName,
   memberName,
+  mentionTargets,
   peerBot,
   replyParent,
   onJumpToMessage,
@@ -160,6 +162,7 @@ export const MessageView = memo(function MessageView({
   peerExchange?: PeerExchange;
   hideSenderLabel?: boolean;
   speakerName?: string;
+  mentionTargets?: (text: string) => UserMentionTarget[];
   memberName?: (botId: string | undefined) => string | undefined;
   peerBot: (
     botId: string,
@@ -757,9 +760,7 @@ export const MessageView = memo(function MessageView({
             );
           }
           if (block.kind === "text" && message.role === "user") {
-            // User bubbles stay literal text on web and mobile. Only explicit URLs,
-            // email addresses and page links are links, so a sent address is tappable
-            // without formatting bold or headings.
+            const targets = mentionTargets?.(block.text);
             return (
               <div
                 key={i}
@@ -773,7 +774,27 @@ export const MessageView = memo(function MessageView({
                   className={pointPanel ? "point-bubble" : undefined}
                 >
                   {i === firstTextIndex ? quoteWells : null}
-                  <LinkifiedText onOpenPage={openPage}>{block.text}</LinkifiedText>
+                  <LinkifiedText
+                    onOpenPage={openPage}
+                    renderText={
+                      targets?.length
+                        ? (run) =>
+                            splitMentionText(run, targets).map(({ text, target }, index) => {
+                              if (!target) return text;
+                              return (
+                                <UserMention
+                                  key={index}
+                                  target={target}
+                                  text={text}
+                                  onOpenBot={onOpenBot}
+                                />
+                              );
+                            })
+                        : undefined
+                    }
+                  >
+                    {block.text}
+                  </LinkifiedText>
                 </ChatBubble>
                 {i === hoverAnchorIndex ? hoverActions : null}
               </div>
@@ -814,7 +835,10 @@ export const MessageView = memo(function MessageView({
           }
           if (block.kind === "ask") {
             return (
-              <div key={i} className="relative w-full min-w-0">
+              <div
+                key={i}
+                className="relative w-fit min-w-0 max-w-full [@media(hover:none)]:w-full"
+              >
                 {block.outgoingDraft ? (
                   <OutgoingDraftCard
                     block={block}
@@ -890,6 +914,44 @@ export const MessageView = memo(function MessageView({
     </>
   );
 });
+
+function UserMention({
+  target,
+  text,
+  onOpenBot,
+}: {
+  target: UserMentionTarget;
+  text: string;
+  onOpenBot: (botId: string) => void;
+}) {
+  // Chromium inserts newlines around block and flex children when copying or quoting a selection.
+  const chip =
+    "inline-block max-w-full truncate rounded-full bg-current/15 px-1.5 align-middle font-medium select-text";
+  const icon =
+    "me-1 inline-block align-middle leading-none [&_div]:inline-block [&_img]:inline-block [&_svg]:inline-block";
+  const label = <span dir="auto">{text}</span>;
+  return target.kind === "bot" ? (
+    <button
+      type="button"
+      className={cn(chip, "hover:bg-current/25")}
+      onClick={() => onOpenBot(target.id)}
+    >
+      <BotAvatar
+        className={icon}
+        identity={target.id}
+        color={target.color}
+        avatarSet={target.avatarSet}
+        size={15}
+      />
+      {label}
+    </button>
+  ) : (
+    <span className={chip}>
+      <Users aria-hidden="true" className={cn(icon, "size-4")} />
+      {label}
+    </span>
+  );
+}
 
 /** A bot named inline in its color. A deleted, archived, or missing bot keeps only its name. */
 function BotMention({

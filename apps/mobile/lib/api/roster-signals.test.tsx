@@ -1,9 +1,12 @@
 // @vitest-environment jsdom
 
+import { deferred } from "@rakazo/core/test-async";
+import { QueryObserver } from "@tanstack/react-query";
 import { act } from "react";
 import type { Root } from "react-dom/client";
 import { createRoot } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { usePageReviewSignals } from "../pages/page-review-reads";
 import { queryClient } from "../query/query";
 import { useLiveStream, useRosterSignals, useSpaceChanges } from "./roster-signals";
 
@@ -89,6 +92,10 @@ function Changes({ kind, onChange }: { kind: "runs" | "routines"; onChange: () =
   useSpaceChanges(kind, onChange, true);
   return null;
 }
+function PageSignals() {
+  usePageReviewSignals();
+  return null;
+}
 function Stream() {
   useLiveStream(true);
   return null;
@@ -116,6 +123,26 @@ describe("useRosterSignals", () => {
     container.remove();
     vi.useRealTimers();
     vi.unstubAllGlobals();
+  });
+
+  it("refreshes shared pages changed during the first read", async () => {
+    const first = deferred<string>();
+    const queryKey = ["pageReviews/list", { cursor: "next" }];
+    const observer = new QueryObserver(queryClient, {
+      queryKey,
+      queryFn: vi.fn().mockReturnValueOnce(first.promise).mockResolvedValue("updated"),
+    });
+    const unsubscribe = observer.subscribe(() => {});
+    try {
+      act(() => root.render(<PageSignals />));
+      await act(async () => streams[0]!.change("pages"));
+      first.resolve("outdated");
+      await vi.advanceTimersByTimeAsync(0);
+      expect(queryClient.getQueryData(queryKey)).toBe("updated");
+    } finally {
+      unsubscribe();
+      queryClient.clear();
+    }
   });
 
   it("forwards roster and run signals to the paired watch without starting another stream", async () => {
