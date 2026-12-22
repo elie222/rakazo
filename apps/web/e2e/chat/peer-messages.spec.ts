@@ -346,6 +346,7 @@ test("answers a message sent while the bot works on another bot's request", asyn
   await completeOnboarding(page);
   await page.goto("/app");
   await page.waitForURL(/\/app\/[^/]+$/);
+  const chiefPath = new URL(page.url()).pathname;
   const researcher = await rpc<{ id: string }>(page, "bots/create", {
     name: "Researcher",
     description: "",
@@ -409,8 +410,7 @@ test("answers a message sent while the bot works on another bot's request", asyn
   await captureScreenshot(page, testInfo, "peer-busy-answer-inline");
 
   // Only Chief's request goes back to Chief, not the answer to the user.
-  await page.goto("/app");
-  await page.waitForURL(/\/app\/[^/]+$/);
+  await page.goto(chiefPath);
   // Chief relays Researcher's result as its own reply; the result's marker merges into the
   // "Messaged Researcher" receipt.
   const chiefTranscript = page.getByTestId("transcript");
