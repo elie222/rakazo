@@ -320,8 +320,14 @@ export const fleetTools: ToolHandlers = {
         !call.bypassApproval
       )
         return call.finish({ error: "This settings change needs the owner's approval." });
+      // As for this bot's own settings, a private chat's member acts, including on their own mute.
       return call.finish(
-        await updateChildBot({ ...deps, runSecrets: ctx.secrets }, ctx.fleetRun, args, ctx.context),
+        await updateChildBot(
+          { ...deps, runSecrets: ctx.secrets },
+          { ...ctx.fleetRun, userId: actor.userId },
+          args,
+          ctx.context,
+        ),
       );
     }
     try {
@@ -383,12 +389,12 @@ export const fleetTools: ToolHandlers = {
         disabledBuiltinTools: true,
       },
     });
-    // Notifications are each member's own: these are the ones of the person whose run this is.
+    // Notifications are each member's own: these are the acting member's.
     const live = {
       ...stored,
       notifyOnFinish: !(await botChatMutedFor(
         deps.prisma,
-        { botId: bot.id, userId: run.userId },
+        { botId: bot.id, userId: actor.userId },
         stored,
       )),
     };
