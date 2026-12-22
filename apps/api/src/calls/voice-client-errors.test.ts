@@ -63,7 +63,7 @@ describe("voice HTTP routes answering a typed client error", () => {
 describe("voice HTTP routes reporting what they answer", () => {
   afterEach(() => installLogger(createLogger({ service: "rakazo-api", level: "off", sinks: [] })));
 
-  async function speak(refusal: ClientError) {
+  async function speak(refusal: Error, signal?: AbortSignal) {
     const sink = createTestSink();
     installLogger(createLogger({ service: "rakazo-api", sinks: [sink] }));
     const deps = {
@@ -75,9 +75,18 @@ describe("voice HTTP routes reporting what they answer", () => {
       method: "POST",
       headers: { "content-type": "application/json" },
       body: JSON.stringify({ text: "Hello" }),
+      signal,
     });
     return sink.events;
   }
+
+  it("logs a failure unless the client had already stopped listening", async () => {
+    const failure = new Error("synthesis failed");
+    expect(await speak(failure)).toEqual([
+      expect.objectContaining({ level: "warn", message: "voice request failed" }),
+    ]);
+    expect(await speak(failure, AbortSignal.abort())).toEqual([]);
+  });
 
   it("reports an outage with what caused it, and says nothing about a refusal", async () => {
     class KeyServiceDown extends Error {
