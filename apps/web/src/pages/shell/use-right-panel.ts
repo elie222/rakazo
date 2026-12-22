@@ -161,7 +161,10 @@ export function useRightPanelRestore({
       pendingPanelRestore.current = null;
       return;
     }
-    if (saved.panel === "routine" && saved.routineId && routinesBotId !== activeId) return;
+    if (saved.panel === "routine" && saved.routineId && routinesBotId !== activeId) {
+      setPanelState(null);
+      return;
+    }
     let next = saved.panel;
     if (next === "routine") {
       const routine = saved.routineId
