@@ -172,3 +172,36 @@ it("announces the existing inline save failure on the new space's second step", 
   expect(alerts()).toHaveLength(1);
   expect(alerts()[0]?.textContent).toBe("Could not save");
 });
+
+it("holds the submitted item selection until failure and lets the user change it on retry", async () => {
+  const item: AccountItem = {
+    kind: "skill",
+    id: "sample-skill",
+    name: "Sample skill",
+    availability: { allSpaces: true, spaceIds: ["sample-space"] },
+  };
+  const pending = deferred<void>();
+  const chooseItems = vi.fn().mockReturnValueOnce(pending.promise).mockResolvedValue(undefined);
+  const onDone = vi.fn();
+  await render(
+    <NewSpaceDialog
+      onCancel={noop}
+      onCreate={async () => "new-space"}
+      loadItems={async () => [item]}
+      chooseItems={chooseItems}
+      onDone={onDone}
+    />,
+  );
+  await enterName("Draft");
+  await click("Create space");
+  await click("Continue");
+  const checkbox = dialog()?.querySelector<HTMLButtonElement>('[role="checkbox"]');
+  if (!checkbox) throw new Error("Missing item");
+  await act(async () => checkbox.click());
+  expect(checkbox.getAttribute("aria-checked")).toBe("true");
+  await act(async () => pending.reject(fixtureFailure()));
+  await act(async () => checkbox.click());
+  await click("Continue");
+  expect(chooseItems.mock.calls[1]?.slice(0, 2)).toEqual(["new-space", []]);
+  expect(onDone).toHaveBeenCalledExactlyOnceWith("new-space");
+});

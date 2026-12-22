@@ -127,6 +127,7 @@ export function NewSpaceDialog({
                       <Checkbox
                         id={`new-space-item-${key(item)}`}
                         checked={chosen.has(key(item))}
+                        disabled={saving}
                         onCheckedChange={(checked) =>
                           setChosen((current) => {
                             const next = new Set(current);
