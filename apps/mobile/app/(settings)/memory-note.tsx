@@ -43,7 +43,9 @@ function MemoryNoteEditor(params: NoteParams) {
   const [note, setNote] = useState<MemoryDocument | null>(null);
   const [draft, setDraft] = useState("");
   const [gone, setGone] = useState(false);
-  const [closing, setClosing] = useState(false);
+  const [deleted, setDeleted] = useState(false);
+  const [savedDraft, setSavedDraft] = useState<string | null>(null);
+  const closing = deleted || savedDraft === draft;
   const [discarding, setDiscarding] = useState(false);
   const { id, botId, scope, readOnly } = params;
   const queryScope = botId ? (scope === "member" ? "member" : "bot") : "user";
@@ -95,10 +97,10 @@ function MemoryNoteEditor(params: NoteParams) {
         return { kind: "changed", latest: latest.find((doc) => doc.id === input.documentId) };
       }
     },
-    onSaved: (outcome) => {
+    onSaved: (outcome, input) => {
       if (outcome.kind === "saved") {
         setNote(outcome.note);
-        setClosing(true);
+        setSavedDraft(input.content);
       } else if (!outcome.latest) setGone(true);
       else offerLatest(outcome.latest);
     },
@@ -110,7 +112,7 @@ function MemoryNoteEditor(params: NoteParams) {
         if (errorCode(reason) !== "NOT_FOUND") throw reason;
       });
     },
-    onSaved: () => setClosing(true),
+    onSaved: () => setDeleted(true),
     closesScreen: true,
   });
   const busy = saving.pending || removal.pending;
@@ -202,7 +204,10 @@ function MemoryNoteEditor(params: NoteParams) {
       {note ? (
         <TextInput
           value={draft}
-          onChangeText={setDraft}
+          onChangeText={(value) => {
+            setSavedDraft(null);
+            setDraft(value);
+          }}
           accessibilityLabel={note.path}
           editable={writable}
           multiline

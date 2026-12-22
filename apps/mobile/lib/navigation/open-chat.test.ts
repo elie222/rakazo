@@ -147,3 +147,25 @@ it("drops a restored side chat that is gone, and both once the bot is", async ()
   busy.restoredChatMissing("bot-2");
   expect(busy.shown()).toHaveLength(3);
 });
+
+it("leaves a manually reopened chat alone when a missing result arrives late", async () => {
+  await (await launch([inbox])).go([inbox, bot]);
+  const next = await launch([inbox]);
+  await next.go([inbox]);
+  await next.go([inbox, bot]);
+  next.restoredChatMissing("bot-2");
+  expect(next.shown()).toHaveLength(2);
+});
+
+it.each(["side-1", "bot-2"])(
+  "keeps a reopened side chat when the restored stack reports %s missing",
+  async (missing) => {
+    const side = { name: "thread", params: { botId: "bot-2", sideThreadId: "side-1" } };
+    await (await launch([inbox])).go([inbox, bot, side]);
+    const next = await launch([inbox]);
+    await next.go([inbox, bot]);
+    await next.go([inbox, bot, side]);
+    next.restoredChatMissing(missing);
+    expect(next.shown()).toHaveLength(3);
+  },
+);

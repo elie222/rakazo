@@ -380,7 +380,7 @@ export const Transcript = memo(function Transcript({
       !quoteDraft ||
       !selection ||
       selection.isCollapsed ||
-      !selection.rangeCount ||
+      selection.rangeCount !== 1 ||
       isDetachedRange(quoteDraft.range) ||
       quoteDraft.range.toString() !== quoteDraft.rangeText
     ) {
@@ -419,7 +419,7 @@ export const Transcript = memo(function Transcript({
 
   const evaluateSelection = useCallback(() => {
     const selection = window.getSelection();
-    if (!selection || selection.isCollapsed || selection.rangeCount === 0) {
+    if (!selection || selection.isCollapsed || selection.rangeCount !== 1) {
       setQuoteDraft(null);
       return;
     }

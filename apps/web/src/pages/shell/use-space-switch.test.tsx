@@ -130,6 +130,16 @@ function renderNavigation() {
 }
 
 describe("pending space switches", () => {
+  it("abandons a pending reload after a newer navigation", async () => {
+    state.call.mockReturnValue({});
+    state.select.mockReturnValue(false);
+    await act(async () => {
+      open("new-space", "/app/new");
+      navigationRevision.current++;
+    });
+    expect(state.select).not.toHaveBeenCalled();
+  });
+
   it("keeps one history entry when resolving a calendar return in another space", async () => {
     const path = "/app/target?meeting-calendar=1";
     window.history.replaceState({ idx: 1 }, "", path);

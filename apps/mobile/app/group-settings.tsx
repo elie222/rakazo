@@ -30,14 +30,18 @@ import type { SettingsTarget } from "../lib/query/settings-target";
 import { useChatExport } from "../lib/thread/chat-export";
 
 export default function GroupSettingsScreen() {
+  const { groupId } = useLocalSearchParams<{ groupId: string }>();
+  // The group belongs to the Space it was opened in; its reads and saves stay there.
+  const [spaceId] = useState(() => selectedSpaceId() ?? undefined);
+  return <GroupSettingsForm key={groupId} groupId={groupId} spaceId={spaceId} />;
+}
+
+function GroupSettingsForm({ groupId, spaceId }: { groupId: string; spaceId?: string }) {
   const rootAvoidsKeyboard = useContext(CallKeyboardContext);
   const sideInsets = useSideInsets();
   const { t } = useLingui();
   const tokens = useMobileTokens();
   const router = useRouter();
-  const { groupId } = useLocalSearchParams<{ groupId: string }>();
-  // The group belongs to the Space it was opened in; its reads and saves stay there.
-  const [spaceId] = useState(() => selectedSpaceId() ?? undefined);
   const target: SettingsTarget | undefined = spaceId ? { scope: "space", spaceId } : undefined;
   const groupsQuery = useQuery(formRead(rpcQuery("groups/list", undefined, spaceId)), queryClient);
   const botsQuery = useQuery(formRead(rpcQuery("bots/list", undefined, spaceId)), queryClient);
@@ -195,6 +199,7 @@ export default function GroupSettingsScreen() {
       >
         <Text style={{ color: tokens.mutedForeground, fontSize: 14 }}>{t`Name`}</Text>
         <TextInput
+          editable={!!group && !pending}
           value={name}
           onChangeText={setName}
           maxLength={GROUP_NAME_MAX_LENGTH}

@@ -44,7 +44,9 @@ export const QuoteSelectionButton = memo(function QuoteSelectionButton({
     }
     const width = buttonRef.current?.offsetWidth ?? 0;
     const height = buttonRef.current?.offsetHeight ?? 0;
-    setPlacement(selectionPlacement(rect, width, height, window.innerWidth, visibleTop));
+    setPlacement(
+      selectionPlacement(rect, width, height, window.innerWidth, visibleTop, viewport.bottom),
+    );
   };
   useLayoutEffect(update, [range]);
   useEventListener(window, "resize", update);
