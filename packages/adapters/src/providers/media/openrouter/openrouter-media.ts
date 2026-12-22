@@ -6,7 +6,6 @@ import type {
   MediaVideoJob,
 } from "@rakazo/adapter-kit";
 import { MediaGenerationError } from "@rakazo/adapter-kit";
-import { ATTACHMENT_MAX_BYTES } from "@rakazo/contracts";
 import { deadlineSignal, ResponseTooLargeError } from "@rakazo/core";
 import { bestEffort } from "@rakazo/logging";
 import { z } from "zod";
@@ -17,6 +16,7 @@ import {
   requestImagesApiImage,
 } from "../../../media/images-api.js";
 import {
+  GENERATED_VIDEO_MAX_BYTES,
   mediaHttpError,
   mediaPromptSchema,
   UNKNOWN_MODEL_PRICES,
@@ -220,7 +220,7 @@ export class OpenRouterMediaGenerationProvider implements MediaGenerationProvide
       void bestEffort("cancel media response", response.body?.cancel());
       throw new MediaGenerationError("provider_failure");
     }
-    return this.read(context, () => readBodyCapped(response, ATTACHMENT_MAX_BYTES, signal));
+    return this.read(context, () => readBodyCapped(response, GENERATED_VIDEO_MAX_BYTES, signal));
   }
   private async fetch(
     path: string,

@@ -1,4 +1,9 @@
-import type { AdapterContext, ArtifactStore, JobPublisher } from "@rakazo/adapter-kit";
+import type {
+  AdapterContext,
+  ArtifactStore,
+  GeneratedMedia,
+  JobPublisher,
+} from "@rakazo/adapter-kit";
 import { mediaPollJob } from "@rakazo/adapter-kit";
 import type { MediaJobStatus } from "@rakazo/core";
 import { mediaJobStatusSources } from "@rakazo/core";
@@ -9,6 +14,7 @@ import { persistMessageInTransaction } from "../runs/assembly/run-messages.js";
 import { wakeRun } from "../runs/wakeups/wake-run.js";
 import { mediaVideoWakePrompt } from "../runs/wakeups/wakes.prompt.js";
 import { attachWorkspaceFileToThread } from "../storage/thread-artifacts.js";
+import { GENERATED_VIDEO_MAX_BYTES } from "./media-generation-provider.js";
 import type { StoredMediaCharge } from "./media-generation-tools.js";
 import { generateMediaFromTool, MEDIA_JOB_KIND } from "./media-generation-tools.js";
 import type { MediaSourceDeps } from "./media-sources.js";
@@ -75,7 +81,7 @@ export function mediaDelivery(
 ) {
   return {
     attach: (
-      output: { bytes: Uint8Array },
+      output: GeneratedMedia,
       fileName: string,
       job: {
         id: string;
@@ -88,7 +94,8 @@ export function mediaDelivery(
         {
           prisma: deps.prisma,
           artifacts: deps.artifacts,
-          maxUploadSizeBytes: deps.maxUploadSizeBytes,
+          maxUploadSizeBytes:
+            output.mimeType === "video/mp4" ? GENERATED_VIDEO_MAX_BYTES : deps.maxUploadSizeBytes,
           events: deps.events,
         },
         {
