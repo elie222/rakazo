@@ -17500,6 +17500,11 @@ msgstr "המודל הגיע למגבלת הפלט שלו לפני שסיים א�
 
 #. js-lingui-explicit-id
 #: packages/i18n/src/run-error.ts
+msgid "The model provider blocked this request. Rephrase it or choose another model."
+msgstr "ספק המודל חסם את הבקשה הזו. אפשר לנסח אותה מחדש או לבחור מודל אחר."
+
+#. js-lingui-explicit-id
+#: packages/i18n/src/run-error.ts
 msgid "The model provider rejected the request as too large. Send less content or choose another model."
 msgstr "ספק המודל דחה את הבקשה כי היא גדולה מדי. אפשר לשלוח פחות תוכן או לבחור מודל אחר."
 

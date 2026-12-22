@@ -17500,6 +17500,11 @@ msgstr "Mô hình chạm giới hạn đầu ra trước khi trả lời xong."
 
 #. js-lingui-explicit-id
 #: packages/i18n/src/run-error.ts
+msgid "The model provider blocked this request. Rephrase it or choose another model."
+msgstr "Nhà cung cấp mô hình đã chặn yêu cầu này. Hãy diễn đạt lại hoặc chọn mô hình khác."
+
+#. js-lingui-explicit-id
+#: packages/i18n/src/run-error.ts
 msgid "The model provider rejected the request as too large. Send less content or choose another model."
 msgstr "Nhà cung cấp mô hình đã từ chối yêu cầu vì quá lớn. Hãy gửi ít nội dung hơn hoặc chọn mô hình khác."
 
