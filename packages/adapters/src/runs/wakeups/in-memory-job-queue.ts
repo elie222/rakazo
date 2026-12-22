@@ -209,7 +209,9 @@ export class InMemoryJobQueue implements JobPublisher, JobQueueOrder, JobWorkerH
       ...[...this.scheduled].map(([timer, job]) => of(job, false, timer)),
       ...this.closingJobs.map((job) => of(job, false)),
       ...[...this.running.keys()].map((job) => of(job, true)),
-    ].filter(({ job }) => job.queueName === queueName && !job.ended) satisfies OrderedJob[];
+    ].filter(
+      ({ job }) => job.queueName === queueName && !job.ended && job.attempts < job.maxAttempts,
+    ) satisfies OrderedJob[];
   }
 
   /** Attempts and schedule for a keyed job that is still queued. */
@@ -275,6 +277,7 @@ export class InMemoryJobQueue implements JobPublisher, JobQueueOrder, JobWorkerH
   }
 
   private dispatch(handlers: BackgroundJobHandlers, job: QueuedJob): Promise<void> {
+    if (job.attempts >= job.maxAttempts) return Promise.resolve();
     this.running.set(job, Date.now());
     const unpacked = unwrapJobPayload(job.payload);
     const active = runCorrelatedJob({
