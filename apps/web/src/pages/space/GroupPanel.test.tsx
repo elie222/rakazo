@@ -240,6 +240,21 @@ describe("GroupSettings", () => {
     expect(onClose).not.toHaveBeenCalled();
   });
 
+  it("locks the submitted draft until a failed save can be edited again", async () => {
+    const pending = deferred();
+    await render({ onSave: () => pending.promise });
+    await click("Save");
+    const name = container.querySelector("input")!;
+    const member = container.querySelector<HTMLElement>('[role="checkbox"]')!;
+    await act(async () => member.click());
+    expect(member.getAttribute("aria-checked")).toBe("true");
+    expect(name.disabled).toBe(true);
+    await act(async () => pending.reject(new Error("Try again")));
+    expect(name.disabled).toBe(false);
+    await act(async () => member.click());
+    expect(member.getAttribute("aria-checked")).toBe("false");
+  });
+
   it("stays open until a save in flight finishes, then closes", async () => {
     let finishSave!: Deferred;
     const { onClose } = await render({

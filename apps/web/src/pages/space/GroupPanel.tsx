@@ -38,7 +38,7 @@ function MemberPicker({
 }: {
   bots: Bot[];
   selected: string[];
-  onChange: (selected: string[]) => void;
+  onChange?: (selected: string[]) => void;
   onOpenBot?: (botId: string) => void;
   initiallyExpanded?: boolean;
 }) {
@@ -64,6 +64,7 @@ function MemberPicker({
   }, [expanded, selectable, everPicked, needle]);
 
   function toggle(botId: string) {
+    if (!onChange) return;
     if (selected.includes(botId)) {
       onChange(selected.filter((id) => id !== botId));
     } else if (selected.length < GROUP_MEMBER_MAX) {
@@ -130,6 +131,7 @@ function MemberPicker({
                 </span>
               </button>
               <Checkbox
+                disabled={!onChange}
                 checked={checked}
                 aria-label={
                   checked ? t`Remove ${bot.name} from the group` : t`Add ${bot.name} to the group`
@@ -341,6 +343,7 @@ export function GroupSettings({
           <Trans>Name</Trans>
           <Input
             id={nameId}
+            disabled={saving}
             value={name}
             onChange={(e) => setName(e.target.value)}
             maxLength={GROUP_NAME_MAX_LENGTH}
@@ -350,7 +353,7 @@ export function GroupSettings({
         <MemberPicker
           bots={bots}
           selected={selected}
-          onChange={setSelected}
+          onChange={saving ? undefined : setSelected}
           onOpenBot={onOpenBot}
         />
         <Button
