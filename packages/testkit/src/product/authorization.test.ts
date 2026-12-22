@@ -615,6 +615,7 @@ describeWithDatabase("API authorization and resource isolation", () => {
       ["bots/claimEmailAddress", { botId: "missing-bot", name: "intruder" }],
       ["groups/create", { name: "Nope", botIds: ["missing-a", "missing-b"] }],
       ["groups/list"],
+      ["groups/exists", { groupId: "missing-group" }],
       ["groups/get", { groupId: "missing-group" }],
       ["groups/update", { groupId: "missing-group", name: "Nope" }],
       ["groups/remove", { groupId: "missing-group" }],
