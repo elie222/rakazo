@@ -861,6 +861,7 @@ function CalendarEntryDetailDialog({
 
       <ConfirmDialog
         open={confirmDelete}
+        busy={remove.pending}
         onCancel={() => setConfirmDelete(false)}
         title={<Trans>Delete calendar entry?</Trans>}
         description={<Trans>This removes the entry from your calendar.</Trans>}

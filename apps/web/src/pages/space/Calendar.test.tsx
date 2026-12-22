@@ -12,7 +12,7 @@ import { afterEach, expect, it, vi } from "vitest";
 const api = vi.hoisted(() => ({
   notifications: { subscribe: vi.fn() },
   bots: { list: vi.fn() },
-  calendar: { range: vi.fn(), createEntry: vi.fn(), updateEntry: vi.fn() },
+  calendar: { range: vi.fn(), createEntry: vi.fn(), updateEntry: vi.fn(), deleteEntry: vi.fn() },
 }));
 
 vi.mock("../../lib/query/rpc", () => ({
@@ -296,6 +296,27 @@ it("keeps a pending creation recoverable after dismissal and failure", async () 
     await click("Save");
     expect(api.calendar.createEntry).toHaveBeenCalledTimes(2);
     await vi.waitFor(() => expect(input("cal-new-title")).toBeNull());
+  } finally {
+    unmount();
+  }
+});
+
+it("prevents an update while deletion is pending and allows retry after failure", async () => {
+  const { unmount } = await openEntry();
+  const removal = deferred<void>();
+  api.calendar.deleteEntry.mockReturnValueOnce(removal.promise).mockResolvedValue({});
+  try {
+    await click("Edit");
+    await click("Delete");
+    const confirm = () =>
+      document.querySelector<HTMLButtonElement>('[data-slot="alert-dialog-action"]')!;
+    await act(async () => confirm().click());
+    const cancel = document.querySelector<HTMLButtonElement>('[data-slot="alert-dialog-cancel"]')!;
+    await act(async () => cancel.click());
+    expect(confirm()).toBeTruthy();
+    await act(async () => removal.reject(new Error("Offline")));
+    await act(async () => confirm().click());
+    expect(input("cal-edit-title")).toBeNull();
   } finally {
     unmount();
   }
