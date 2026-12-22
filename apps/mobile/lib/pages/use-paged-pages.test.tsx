@@ -178,3 +178,21 @@ it("starts from five again when the screen moves to another bot or a group", asy
   expect(read).toHaveBeenLastCalledWith("pages/list", { groupId: "g1", limit: 5 });
   read.mockReset();
 });
+
+it("hides the previous owner's pages while the next list is loading", async () => {
+  const read = vi.mocked(rpc);
+  read.mockReset();
+  read.mockResolvedValueOnce({ items: [page("a")], nextCursor: null } as never);
+  const next = deferred<unknown>();
+  read.mockReturnValueOnce(next.promise as never);
+  function List({ group }: { group: boolean }) {
+    hook = usePagedPages(group ? { groupId: "g1" } : { botId: "b1" });
+    return null;
+  }
+  await act(async () => root.render(createElement(List, { group: false })));
+  expect(items()).toEqual(["a"]);
+  await act(async () => root.render(createElement(List, { group: true })));
+  expect(hook.listed.status).toBe("loading");
+  await act(async () => next.resolve({ items: [page("b")], nextCursor: null }));
+  expect(items()).toEqual(["b"]);
+});
