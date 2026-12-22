@@ -38,8 +38,9 @@ export function useTeaching({
     try {
       await settleTeachComputerInput(id);
       await rpc.skills.stop({ skillId: recording.id });
+      if (activeBotId.current !== id) return;
       await refreshThreadRef.current(id);
-      closeComputer();
+      if (activeBotId.current === id) closeComputer();
     } finally {
       setTeachBusy(false);
     }
