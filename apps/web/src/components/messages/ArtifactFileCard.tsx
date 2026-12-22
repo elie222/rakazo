@@ -386,7 +386,7 @@ type PlayableArtifactProps = ArtifactFileCardProps & {
 function AudioArtifactPreview({ onDownload, ...props }: PlayableArtifactProps) {
   const { t } = useLingui();
   const { name } = props;
-  const { state, loadMedia } = useArtifactPlayback(props);
+  const { state, loadMedia, playbackFailed } = useArtifactPlayback(props);
   const audio = useRef<HTMLAudioElement>(null);
   function applyRate() {
     if (audio.current) audio.current.playbackRate = speechRate.get();
@@ -440,6 +440,7 @@ function AudioArtifactPreview({ onDownload, ...props }: PlayableArtifactProps) {
         // biome-ignore lint/a11y/useMediaCaption: Attachment playback has no caption track supplied by the author.
         <audio
           ref={audio}
+          onError={playbackFailed}
           onLoadedMetadata={applyRate}
           onPlay={applyRate}
           src={state.src}
