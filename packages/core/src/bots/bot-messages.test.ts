@@ -518,10 +518,10 @@ describe("inbound wake prompt", () => {
 
   const quietNote = "The user may not see your written reply.";
 
-  const requesterTells = "Researcher tells the user the outcome";
+  const requesterTells = "it goes to Researcher, who tells the user";
 
   it("leaves telling the user about a fresh request or question to the bot that asked", () => {
-    expect(prompt).toContain("automatically returned to Researcher");
+    expect(prompt).toContain("it goes to Researcher");
     expect(prompt).toContain(requesterTells);
     expect(prompt).not.toContain("message_user");
     expect(prompt).toContain("ask_user");
@@ -617,7 +617,7 @@ describe("inbound wake prompt", () => {
         inReplyTo: "message",
       });
       expect(wake).toContain(requesterTells);
-      expect(wake).toContain("automatically returned to Researcher");
+      expect(wake).toContain("it goes to Researcher");
     }
   });
 });

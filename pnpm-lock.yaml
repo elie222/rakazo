@@ -227,7 +227,7 @@ patchedDependencies:
   eas-cli@27.5.0: da482a1922acfa0a0a0c6dfba1ceae3ced2a6dbe6149bcf578adb2a9e1de7f20
   expo-audio@58.0.12: 6aade52fa226eeca66cad118fcecc5495e40d2fccb2e36f2c655a1b0b7028ab0
   expo-sharing@58.0.24: 4d559596bca9b5e9e62d8144a26bdf6e6f2e2e17c341969313dcd419fdacda37
-  expo-speech@58.0.4: 946559d8cae1d53c35a01e9f348e8bbb5664ae68002aa251b43d34f55f997117
+  expo-speech@58.0.4: 1c90d8b2a72b359662c3d0aa65b1ac8bc0e8a2408b703c7ebc89fc34974e1611
   fflate@0.8.3: 714376135bb621edb5604ee53e6831513d435a7f1e01bc481fac77a61ac4e14d
   node-gyp@12.4.0: 17ee5d42e7757ef480317d0fac8c5a412a7f2894cb29d586a896bcc43c1fc009
   react-native-enriched-markdown@1.2.0: 2f25adc78fe8179f7efc7e394c3490d5c5d41b45eacbfb0bfda50f3104361109
@@ -569,7 +569,7 @@ importers:
         version: 58.0.24(patch_hash=4d559596bca9b5e9e62d8144a26bdf6e6f2e2e17c341969313dcd419fdacda37)(expo@58.1.2)(react-native@0.88.2(patch_hash=7edf1006eec70cbda875522960ab9fda9b987388900a45e3913062e904efa720)(@babel/core@7.29.13(supports-color@8.1.1))(@react-native/metro-config@0.88.2(@babel/core@7.29.13(supports-color@8.1.1))(supports-color@8.1.1))(@types/react@19.3.4)(react@19.3.1)(supports-color@8.1.1))(react@19.3.1)(supports-color@8.1.1)(typescript@6.0.3)
       expo-speech:
         specifier: 58.0.4
-        version: 58.0.4(patch_hash=946559d8cae1d53c35a01e9f348e8bbb5664ae68002aa251b43d34f55f997117)(expo@58.1.2)
+        version: 58.0.4(patch_hash=1c90d8b2a72b359662c3d0aa65b1ac8bc0e8a2408b703c7ebc89fc34974e1611)(expo@58.1.2)
       expo-speech-recognition:
         specifier: 58.0.1
         version: 58.0.1(expo@58.1.2)(react-native@0.88.2(patch_hash=7edf1006eec70cbda875522960ab9fda9b987388900a45e3913062e904efa720)(@babel/core@7.29.13(supports-color@8.1.1))(@react-native/metro-config@0.88.2(@babel/core@7.29.13(supports-color@8.1.1))(supports-color@8.1.1))(@types/react@19.3.4)(react@19.3.1)(supports-color@8.1.1))(react@19.3.1)
@@ -23165,7 +23165,7 @@ snapshots:
       react: 19.3.1
       react-native: 0.88.2(patch_hash=7edf1006eec70cbda875522960ab9fda9b987388900a45e3913062e904efa720)(@babel/core@7.29.13(supports-color@8.1.1))(@react-native/metro-config@0.88.2(@babel/core@7.29.13(supports-color@8.1.1))(supports-color@8.1.1))(@types/react@19.3.4)(react@19.3.1)(supports-color@8.1.1)
 
-  expo-speech@58.0.4(patch_hash=946559d8cae1d53c35a01e9f348e8bbb5664ae68002aa251b43d34f55f997117)(expo@58.1.2):
+  expo-speech@58.0.4(patch_hash=1c90d8b2a72b359662c3d0aa65b1ac8bc0e8a2408b703c7ebc89fc34974e1611)(expo@58.1.2):
     dependencies:
       expo: 58.1.2(b1a98e2f79eafc0cb9b91628f0300b02)
 
