@@ -13,7 +13,7 @@ type Values = Record<string, unknown>;
 type Format = Record<string, (value: unknown, record: PageRecord) => ReactNode>;
 
 /** Text past this length, or with line breaks, is edited in a taller box. */
-const LONG_TEXT = 80;
+const LONG_TEXT = 40;
 const BOARD_CARDS = 100;
 
 /** What `useCollection` returns; anything else a page passes draws nothing. */
@@ -227,7 +227,9 @@ export function RecordForm({
         : await list.create({ ...starting, ...draft });
       setDraft({});
       onSaved?.(saved);
-      if (!editing)
+      // Ready for the next one, without raising a phone's keyboard over what was just added.
+      const typing = document.activeElement instanceof HTMLInputElement;
+      if (!editing && (typing || !matchMedia("(pointer:coarse)").matches))
         form.current?.querySelector<HTMLElement>("input,select,textarea")?.focus({
           preventScroll: true,
         });
@@ -301,6 +303,7 @@ function DisplayValue({
   const text = list.text(record, field.id);
   if (!text) return null;
   if (field.type === "select") return <Status>{text}</Status>;
+  if (field.type === "date") return <span className="rk-date">{text}</span>;
   if (field.type === "url") return <TextLink href={text}>{text}</TextLink>;
   if (field.type === "email") return <TextLink href={`mailto:${text}`}>{text}</TextLink>;
   return <>{text}</>;
@@ -563,8 +566,7 @@ export function RecordBoard({
 
   return (
     <div className="rk-records">
-      {/* biome-ignore lint/a11y/noNoninteractiveTabindex: keyboard users scroll a wide board once it has focus. */}
-      <section className="rk-board" tabIndex={0} aria-label={list.name}>
+      <section className="rk-board" aria-label={list.name}>
         {columns.map((column) => (
           // biome-ignore lint/a11y/noStaticElementInteractions: dragging is a shortcut; opening the card changes the same field.
           <div
@@ -649,7 +651,7 @@ export function RecordBoard({
 // Heights follow the kit's other controls; a finger gets the taller ones.
 export const RECORDS_CSS = `
 .rk-form{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,13rem),1fr));gap:12px;align-items:end}
-.rk-form .rk-field[data-inline]{display:flex}
+.rk-form .rk-field[data-inline]{display:flex;justify-self:stretch}
 .rk-form>.rk-toggle{align-self:end;min-height:28px}
 .rk-form-end{grid-column:1/-1;display:flex;flex-wrap:wrap;align-items:center;gap:8px 12px}
 .rk-form-error{margin:0;font-size:14px;line-height:20px;color:var(--rk-danger)}
@@ -666,7 +668,8 @@ export const RECORDS_CSS = `
 .rk-note-action{appearance:none;margin:0;padding:0;border:0;background:none;color:var(--foreground);font:inherit;font-weight:500;text-decoration:underline;text-underline-offset:2px;cursor:pointer}
 .rk-table tr[data-open]{cursor:pointer}
 .rk-open{all:unset;cursor:pointer}
-.rk-tick{display:inline-flex;align-items:center;gap:8px}
+.rk-date{white-space:nowrap}
+.rk-tick{display:inline-flex;vertical-align:middle;align-items:center;gap:8px}
 .rk-tick .rk-check{margin:-8px;padding:8px;cursor:pointer}
 .rk-tick .rk-check-mark{margin-top:0}
 .rk-board{display:flex;align-items:flex-start;gap:12px;min-width:0;overflow-x:auto;scroll-snap-type:x proximity;-webkit-overflow-scrolling:touch}
@@ -680,7 +683,7 @@ export const RECORDS_CSS = `
 .rk-board-detail{font-size:13px;line-height:18px;color:var(--rk-secondary);overflow-wrap:anywhere}
 .rk-board-add{appearance:none;align-self:stretch;min-height:28px;margin:0;padding:4px 8px;border:0;border-radius:8px;background:none;color:var(--rk-secondary);font:inherit;font-size:14px;line-height:20px;text-align:start;cursor:pointer}
 .rk-board-add:hover{background:var(--rk-control);color:var(--foreground)}
-.rk-dialog{box-sizing:border-box;width:min(34rem,calc(100vw - 2rem));max-width:none;max-height:calc(100dvh - 2rem - var(--rk-top-inset,0px) - var(--rk-bottom-inset,0px));margin:auto;padding:1.25rem;border:1px solid var(--rk-hairline);border-radius:16px;background:var(--background);color:var(--foreground);box-shadow:var(--rk-card-shadow);overflow:auto;overscroll-behavior:contain}
+.rk-dialog{box-sizing:border-box;width:min(34rem,calc(100vw - 2rem));max-width:none;max-height:calc(100dvh - 2rem - var(--rk-top-inset,0px) - var(--rk-bottom-inset,0px));margin:auto;padding:1.25rem;border:1px solid var(--rk-hairline);border-radius:16px;outline:none;background:var(--background);color:var(--foreground);box-shadow:var(--rk-card-shadow);overflow:auto;overscroll-behavior:contain}
 .rk-dialog::backdrop{background:color-mix(in srgb,var(--background) 65%,transparent)}
 .rk-dialog-head{display:flex;align-items:flex-start;justify-content:space-between;gap:1rem;margin-bottom:1rem}
 .rk-dialog-title{margin:0;font-size:1.125rem;line-height:1.5rem;font-weight:600;overflow-wrap:anywhere}
@@ -690,7 +693,7 @@ export const RECORDS_CSS = `
 .rk-delete{appearance:none;min-height:28px;margin:0;padding:0;border:0;background:none;color:var(--rk-danger);font:inherit;font-size:14px;line-height:20px;font-weight:500;cursor:pointer}
 .rk-undo{position:fixed;z-index:50;left:50%;bottom:calc(1rem + var(--rk-bottom-inset,0px));transform:translateX(-50%);display:flex;align-items:center;gap:16px;padding:8px 16px;border-radius:9999px;background:var(--rk-primary);color:var(--rk-primary-ink);font-size:14px;line-height:20px;white-space:nowrap}
 .rk-undo button{appearance:none;min-height:28px;margin:0;padding:0;border:0;background:none;color:inherit;font:inherit;font-weight:600;cursor:pointer}
-:is(.rk-textarea,.rk-chip,.rk-note-action,.rk-board,.rk-board-card,.rk-board-add,.rk-dialog-close,.rk-delete,.rk-undo button,.rk-open):focus-visible{outline:2px solid var(--ring);outline-offset:2px}
+:is(.rk-textarea,.rk-chip,.rk-note-action,.rk-board-card,.rk-board-add,.rk-dialog-close,.rk-delete,.rk-undo button,.rk-open):focus-visible{outline:2px solid var(--ring);outline-offset:2px}
 @media (max-width:720px){.rk-dialog{margin-top:calc(1rem + var(--rk-top-inset,0px))}.rk-board-column{flex-basis:78vw}}
 @media (pointer:coarse){.rk-textarea{font-size:16px}.rk-form>.rk-toggle,.rk-chip,.rk-board-add,.rk-delete,.rk-undo button{min-height:44px}.rk-dialog-close{width:44px;height:44px;margin:-8px -10px 0 0}}
 @media print{.rk-undo,.rk-board-add,.rk-dialog{display:none}}

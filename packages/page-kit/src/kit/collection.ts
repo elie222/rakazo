@@ -257,7 +257,13 @@ function valueText(field: PageCollectionField, value: unknown, words: Words): st
       if (!day) return String(value);
       // A date is a calendar day, the same wherever it is read.
       const time = Date.UTC(Number(day[1]), Number(day[2]) - 1, Number(day[3]));
-      return words.date(time, { dateStyle: "medium", timeZone: "UTC" });
+      const thisYear = new Date(time).getUTCFullYear() === new Date().getFullYear();
+      return words.date(time, {
+        month: "short",
+        day: "numeric",
+        year: thisYear ? undefined : "numeric",
+        timeZone: "UTC",
+      });
     }
     case "select":
       return label(value);

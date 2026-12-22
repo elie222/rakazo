@@ -223,9 +223,9 @@ describe("record components", () => {
     render(<App id={declare()} />);
     await answer(
       last(),
-      page([record("a", { name: "Acme", amount: 5, stage: "lead", due: "2026-03-01" })]),
+      page([record("a", { name: "Acme", amount: 5, stage: "lead", due: "2025-03-01" })]),
     );
-    expect(host.querySelector("table")?.textContent).toContain("Mar 1, 2026");
+    expect(host.querySelector("table")?.textContent).toContain("Mar 1, 2025");
     act(() => host.querySelector<HTMLElement>("tbody tr")?.click());
     const dialog = document.querySelector("dialog");
     const stage = [...(dialog?.querySelectorAll("select") ?? [])][0] as HTMLSelectElement;

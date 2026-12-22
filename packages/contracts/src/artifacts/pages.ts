@@ -81,6 +81,8 @@ export const PageSummarySchema = z.strictObject({
   botId: Id.nullable(),
   groupId: Id.nullable(),
   visibility: PageVisibilitySchema,
+  /** Shared with everyone in the Space, not only the people named. */
+  spaceWide: z.boolean().optional(),
   currentVersion: z.number().int().positive(),
   pinned: z.boolean(),
   chatPinned: z.boolean().optional(),

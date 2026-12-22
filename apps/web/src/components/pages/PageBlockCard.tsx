@@ -1,8 +1,14 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect } from "react";
 import type { PageBlock } from "../../lib/pages/page-cards";
-import { useOpenPage, usePageDocument, useReviewedPageContent } from "../../lib/pages/pages";
+import {
+  useOpenPage,
+  usePageDocument,
+  usePagePreviewLists,
+  useReviewedPageContent,
+} from "../../lib/pages/pages";
 import { useSpaceQueries } from "../../lib/query/query";
+import { useSpaceRpc } from "../../lib/query/space-rpc";
 import { errorCode } from "../../lib/query/user-error";
 import { PageCard } from "./PageCard";
 
@@ -39,7 +45,21 @@ export function PageBlockCard({
     }
   }, [updated, currentVersion, block.version, block.pageId, queries, queryClient]);
   const shown = updated ? saved.data : current.data;
-  const viewer = usePageDocument(useReviewedPageContent(block.pageId, shown));
+  const lists = usePagePreviewLists(useSpaceRpc(), block.pageId);
+  const viewer = usePageDocument(
+    useReviewedPageContent(block.pageId, shown),
+    "card",
+    false,
+    {},
+    false,
+    undefined,
+    undefined,
+    false,
+    false,
+    false,
+    undefined,
+    true,
+  );
   const deleted = errorCode(current.error) === "NOT_FOUND";
   const unread = shown === undefined && (updated ? saved.isError : current.isError);
   return (
@@ -47,9 +67,11 @@ export function PageBlockCard({
       title={current.data?.title ?? block.title}
       document={deleted ? null : viewer.document}
       failed={viewer.failed || unread}
+      lists={lists}
       updated={updated}
       updatedAt={current.data?.updatedAt}
       visibility={current.data?.visibility}
+      spaceWide={current.data?.spaceWide}
       onOpen={
         deleted
           ? undefined

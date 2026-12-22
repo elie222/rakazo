@@ -488,6 +488,8 @@ a.rk-link-text:hover,.rk-text-link:hover{text-decoration:underline;text-underlin
 .rk-select-chevron{position:absolute;right:8px;width:12px;height:12px;pointer-events:none;fill:none;stroke:var(--rk-secondary);stroke-width:1.5;stroke-linecap:round;stroke-linejoin:round}
 .rk-input{display:block;width:100%;height:28px;margin:0;padding:4px 8px;border:0;border-radius:8px;background:var(--rk-control);color:var(--foreground);font:inherit;font-size:14px;line-height:20px;letter-spacing:.1px}
 .rk-input::placeholder{color:var(--rk-secondary);opacity:1}
+.rk-input:is([type=date],[type=time],[type=datetime-local]){-webkit-appearance:none;appearance:none;display:flex;align-items:center;min-width:0;text-align:start}
+.rk-input::-webkit-date-and-time-value{text-align:start}
 .rk-input,.rk-select select{caret-color:var(--rk-accent);accent-color:var(--rk-accent)}
 .rk-input::-webkit-search-cancel-button{-webkit-appearance:none}
 .rk-toggle,.rk-checkbox{position:relative;display:inline-flex;align-items:center;gap:8px;font-size:14px;line-height:20px;letter-spacing:.1px}

@@ -17,10 +17,9 @@ import {
   saveCollectionRecord,
 } from "@rakazo/db";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest";
-import { grantPage } from "./page-collaboration.js";
+import { grantPage, revokePage } from "./page-collaboration.js";
 import { pageCollections } from "./page-collections.js";
-import type { PageDeps } from "./pages.js";
-import { setPageVisibility } from "./pages.js";
+import { getPageSummary, setPageVisibility } from "./pages.js";
 
 const databaseUrl = process.env.DATABASE_URL;
 const enabled = process.env.VERIFY_DATABASE === "1" && Boolean(databaseUrl);
@@ -145,7 +144,7 @@ describe.skipIf(!enabled)("lists on a page (PostgreSQL)", () => {
           prisma,
           webOrigin: "https://rakazo.test",
           events: createThreadEvents(prisma),
-        } as PageDeps,
+        } as Parameters<typeof setPageVisibility>[0],
         owner,
         { pageId, visibility: "people", spaceAccess },
         new AbortController().signal,
@@ -156,6 +155,25 @@ describe.skipIf(!enabled)("lists on a page (PostgreSQL)", () => {
       grantPage({ prisma, events: createThreadEvents(prisma) }, owner, { pageId, email, access }),
     );
   const everything = ["create", "update", "delete"];
+
+  it("has open copies read again when someone's access changes or ends", async () => {
+    const pageId = await savePage({ allow: everything });
+    const { email } = await person();
+    await share(pageId);
+    let signals = 0;
+    const events = {
+      ...createThreadEvents(prisma),
+      publishSpaceChange: async (_spaceId: string, kind: string) => {
+        if (kind === "collections") signals += 1;
+      },
+    };
+    const { id: grantId } = await runAsTenant(owner, () =>
+      grantPage({ prisma, events }, owner, { pageId, email, access: "edit" }),
+    );
+    expect(signals).toBe(1);
+    await runAsTenant(owner, () => revokePage({ prisma, events }, owner, { pageId, grantId }));
+    expect(signals).toBe(2);
+  });
 
   it("shows the owner's private list to nobody else until the page is shared", async () => {
     const pageId = await savePage({ allow: everything });
@@ -209,6 +227,7 @@ describe.skipIf(!enabled)("lists on a page (PostgreSQL)", () => {
     await expect(read(outsider.actor, pageId)).rejects.toThrow();
     await share(pageId, "edit");
     expect(await read(member.actor, pageId)).toMatchObject({ can: ["create"] });
+    expect(await getPageSummary(system, owner, pageId)).toMatchObject({ spaceWide: true });
     await system.spaceMember.deleteMany({
       where: { spaceId: owner.spaceId, userId: member.actor.userId },
     });
@@ -276,7 +295,7 @@ describe.skipIf(!enabled)("lists on a page (PostgreSQL)", () => {
       prisma,
       webOrigin: "https://rakazo.test",
       secrets: { put: async () => ({ id: randomUUID(), ciphertext: "x" }), delete: async () => {} },
-    } as unknown as PageDeps;
+    } as unknown as Parameters<typeof setPageVisibility>[0];
     await expect(
       runAsTenant(owner, () =>
         setPageVisibility(

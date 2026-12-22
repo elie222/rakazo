@@ -148,3 +148,18 @@ it("shows the Specific people audience on a Page card", async () => {
   expect(shown.container.textContent).toContain("Specific people");
   await shown.unmount();
 });
+
+it("says a Page card is shared with the whole Space", async () => {
+  host.runtimeFails = false;
+  host.detail = {
+    id: "page-1",
+    title: "Plan",
+    code: "code",
+    currentVersion: 1,
+    visibility: "people",
+    spaceWide: true,
+  };
+  const shown = await card();
+  expect(shown.container.textContent).toContain("Everyone in this Space");
+  await shown.unmount();
+});

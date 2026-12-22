@@ -45,7 +45,11 @@ import {
 } from "@rakazo/db";
 import { getLogger } from "@rakazo/logging";
 import { pageWidget, widgetValues } from "@rakazo/page-kit/compile";
-import { connectsToCollections, pageCollectionSharing } from "./page-collection-sharing.js";
+import {
+  connectsToCollections,
+  pageCollectionSharing,
+  signalPageAccess,
+} from "./page-collection-sharing.js";
 import { MAX_SIDEBAR_PINS, SidebarPinLimitError } from "./sidebar-pins.js";
 
 const PAGE_SHARE_SECRET_KIND = "page_share";
@@ -66,6 +70,7 @@ function summarySelect(userId: string) {
     botId: true,
     groupId: true,
     visibility: true,
+    spaceAccess: true,
     currentVersion: true,
     icon: true,
     iconColor: true,
@@ -86,6 +91,7 @@ function pageSummary(row: SummaryRow): PageSummary {
     groupId: row.groupId,
     visibility:
       row.visibility === "link" || row.visibility === "people" ? row.visibility : "private",
+    spaceWide: row.spaceAccess !== null,
     currentVersion: row.currentVersion,
     pinned: row.sidebarPins.length > 0,
     chatPinned: Boolean(row.chatPinnedAt),
@@ -119,7 +125,6 @@ async function requirePage(prisma: PrismaClient, actor: Actor, pageId: string) {
       ...summarySelect(actor.userId),
       shareSecretId: true,
       memberUserId: true,
-      spaceAccess: true,
     },
   });
   if (!row) throw new IsolationError();
@@ -604,7 +609,10 @@ export async function setPageVisibility(
       input.visibility === "people" ? (input.spaceAccess ?? null) : null,
     );
     if (replaced) await forgetPageShareSecrets(deps.secrets, [replaced]);
-    if (deps.events) await signalPageUsers(deps.events, [actor.userId, ...revoked]);
+    if (deps.events) {
+      await signalPageUsers(deps.events, [actor.userId, ...revoked]);
+      await signalPageAccess(deps.events, actor.spaceId);
+    }
     return {
       visibility: input.visibility,
       shareUrl:

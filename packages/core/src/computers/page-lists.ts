@@ -46,7 +46,8 @@ const answerTo = (id: string, result: { result: unknown } | { error: string }) =
  */
 export function createPageLists(options: {
   read: (input: Read) => Promise<PageCollectionRead>;
-  write: (input: Write) => Promise<PageCollectionWrite>;
+  /** Absent where a page is only shown, as in a chat's preview. */
+  write?: (input: Write) => Promise<PageCollectionWrite>;
   follow?: (signal: AbortSignal) => Promise<AsyncIterable<{ type: string }>>;
   visible?: { now: () => boolean; watch: (listener: (visible: boolean) => void) => () => void };
 }) {
@@ -80,12 +81,12 @@ export function createPageLists(options: {
       if (acted) used = true;
       push = answer;
       followChanges();
-      if ("change" in request && !used) {
+      const result: Promise<object> | undefined =
+        "read" in request ? read(request.read) : used ? write?.(request.change) : undefined;
+      if (!result) {
         answer(answerTo(request.id, { error: "failed" }));
         return true;
       }
-      const result: Promise<object> =
-        "read" in request ? read(request.read) : write(request.change);
       void result.then(
         (value) => answer(answerTo(request.id, { result: value })),
         (error: unknown) =>

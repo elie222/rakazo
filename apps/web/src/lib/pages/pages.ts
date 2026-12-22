@@ -331,6 +331,14 @@ export function usePageLists(
   return lists;
 }
 
+/** The lists of a page's preview, read as the person viewing: nothing in it changes them. */
+export function usePagePreviewLists(rpc: RpcClient, pageId: string) {
+  return useMemo(
+    () => createPageLists({ read: (input) => rpc.pages.readCollection({ ...input, pageId }) }),
+    [rpc, pageId],
+  );
+}
+
 const ASK_USES: AiDataUse[] = ["model", "memory"];
 
 /**

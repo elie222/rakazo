@@ -1,6 +1,6 @@
 import type { PageCollectionBinding } from "@rakazo/contracts";
 import { ClientError } from "@rakazo/core";
-import type { CollectionActor, Prisma, PrismaClient } from "@rakazo/db";
+import type { CollectionActor, Prisma, PrismaClient, ThreadEvents } from "@rakazo/db";
 import { activePageAccount, isOwnerRole, requireVisibleCollection } from "@rakazo/db";
 import { pageCollectionBindings } from "@rakazo/page-kit/compile";
 
@@ -95,4 +95,9 @@ export async function requireOutsideSharing(
     where: { id: { in: ids }, spaceId: page.spaceId, memberUserId: null },
   });
   if (spaceWide) throw new ClientError("FORBIDDEN", OUTSIDE_SHARING_REFUSAL);
+}
+
+/** Open copies of the page read again what each reader may see and change. */
+export async function signalPageAccess(events: ThreadEvents, spaceId: string) {
+  await events.publishSpaceChange?.(spaceId, "collections");
 }

@@ -29,7 +29,7 @@ import {
   signalPageUsers,
   verifiedPageAccount,
 } from "@rakazo/db";
-import { requireOutsideSharing } from "./page-collection-sharing.js";
+import { requireOutsideSharing, signalPageAccess } from "./page-collection-sharing.js";
 import { readPageImage } from "./pages.js";
 
 const LIST_SIZE = 40;
@@ -298,6 +298,7 @@ export async function grantPage(
     true,
   );
   await signalPageUsers(events, [actor.userId, userId]);
+  await signalPageAccess(events, actor.spaceId);
   return grant;
 }
 
@@ -321,6 +322,7 @@ export async function revokePage(
     true,
   );
   await signalPageUsers(events, [actor.userId, ...(removed ? [removed.userId] : [])]);
+  await signalPageAccess(events, actor.spaceId);
   return { ok: true as const };
 }
 

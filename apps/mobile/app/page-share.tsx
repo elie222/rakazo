@@ -105,6 +105,7 @@ export default function PageShareScreen() {
     label: string,
     value: PageAccessLevel,
     onChange: (access: PageAccessLevel) => void,
+    onRemove?: () => void,
   ) =>
     sharing?.editable ? (
       <NativeMenuPicker
@@ -112,10 +113,13 @@ export default function PageShareScreen() {
         choices={[
           { key: "view", label: t`Can view` },
           { key: "edit", label: t`Can edit` },
+          ...(onRemove ? [{ key: "remove", label: t`Remove access` }] : []),
         ]}
         value={value}
         onChange={(key) => {
-          if (!save.pending && key !== value) onChange(key === "edit" ? "edit" : "view");
+          if (save.pending || key === value) return;
+          if (key === "remove") onRemove?.();
+          else onChange(key === "edit" ? "edit" : "view");
         }}
       />
     ) : undefined;
@@ -165,6 +169,7 @@ export default function PageShareScreen() {
   ] as const;
   return (
     <ScrollView
+      keyboardShouldPersistTaps="handled"
       style={sideInsets}
       contentInsetAdjustmentBehavior="automatic"
       contentContainerStyle={styles.content}
@@ -249,26 +254,33 @@ export default function PageShareScreen() {
           />
           {grants.isError
             ? null
-            : grants.data?.map((person) => (
-                <SettingsRow
-                  key={person.id}
-                  title={person.email}
-                  disabled={save.pending}
-                  trailing={accessPicker(t`What ${person.email} can do`, person.access, (access) =>
-                    save.run({ kind: "access", value: person.email, access }),
-                  )}
-                  onPress={() =>
-                    Alert.alert(t`Remove access?`, person.email, [
-                      { text: t`Cancel`, style: "cancel" },
-                      {
-                        text: t`Remove access`,
-                        style: "destructive",
-                        onPress: () => save.run({ kind: "revoke", value: person.id }),
-                      },
-                    ])
-                  }
-                />
-              ))}
+            : grants.data?.map((person) => {
+                const remove = () =>
+                  Alert.alert(t`Remove access?`, person.email, [
+                    { text: t`Cancel`, style: "cancel" },
+                    {
+                      text: t`Remove access`,
+                      style: "destructive",
+                      onPress: () => save.run({ kind: "revoke", value: person.id }),
+                    },
+                  ]);
+                const picker = accessPicker(
+                  t`What ${person.email} can do`,
+                  person.access,
+                  (access) => save.run({ kind: "access", value: person.email, access }),
+                  remove,
+                );
+                return (
+                  <SettingsRow
+                    key={person.id}
+                    title={person.email}
+                    disabled={save.pending}
+                    trailing={picker}
+                    // A row and the menu inside it would both take the same tap.
+                    onPress={picker ? undefined : remove}
+                  />
+                );
+              })}
         </SettingsGroup>
       ) : null}
       {save.error || linkProblem || grantsError ? (

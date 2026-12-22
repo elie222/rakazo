@@ -42,11 +42,14 @@ function DialogPanel({
     const element = panel.current;
     if (typeof element?.showModal !== "function") element?.setAttribute("open", "");
     else if (!element.open) element.showModal();
+    // Else the close button takes the focus, and its ring, as the panel opens.
+    element?.focus();
     return () => element?.close?.();
   }, []);
   return (
     <dialog
       ref={panel}
+      tabIndex={-1}
       className="rk-dialog"
       lang={words.intl}
       dir={words.dir}
