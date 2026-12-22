@@ -1,19 +1,21 @@
 import { Trans } from "@lingui/react/macro";
 import type { CodeModeActivity, ThreadMessage } from "@rakazo/contracts";
 import { Disclosure } from "@rakazo/ui-web/components/ui/disclosure";
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { useSpaceRpc } from "../../lib/query/space-rpc";
 
 export function CodeModeDetails({ message }: { message: Pick<ThreadMessage, "threadId" | "id"> }) {
   const rpc = useSpaceRpc();
   const [entries, setEntries] = useState<CodeModeActivity[]>();
+  const loading = useRef(false);
   const [failed, setFailed] = useState(false);
   return (
     <Disclosure
       summary={<Trans>Code Mode for this run</Trans>}
       className="max-w-full text-body-sm"
       onOpenChange={async (open) => {
-        if (!open || entries) return;
+        if (!open || entries || loading.current) return;
+        loading.current = true;
         setFailed(false);
         try {
           setEntries(
@@ -24,6 +26,8 @@ export function CodeModeDetails({ message }: { message: Pick<ThreadMessage, "thr
           );
         } catch {
           setFailed(true);
+        } finally {
+          loading.current = false;
         }
       }}
     >
