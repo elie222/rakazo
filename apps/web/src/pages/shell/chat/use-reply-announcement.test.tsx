@@ -130,3 +130,14 @@ it("discards a pending repeat when the transcript remounts for another thread", 
   await render([history, message(11, "New reply.")], "other-thread");
   expect(live().textContent).toBe("Sample Bot: New reply.");
 });
+
+it("keeps previously shown replies quiet after a jump back through history", async () => {
+  const latest = message(10, "Already shown.");
+  await render([latest]);
+  await render([message(1, "Earlier.")]);
+  await render([latest]);
+  expect(live().textContent).toBe("");
+
+  await render([latest, message(11, "Fresh.")]);
+  expect(live().textContent).toBe("Sample Bot: Fresh.");
+});

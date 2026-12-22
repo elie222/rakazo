@@ -14,6 +14,7 @@ import {
 } from "../../runs/turn/tool-step-calls.js";
 import type { TurnDiagnostic } from "../context/turn-cache.js";
 import { turnCacheMiss } from "../context/turn-cache.js";
+import { AnthropicCache } from "./anthropic-cache.test-support.js";
 import { PiAgentRuntime } from "./pi-runtime.js";
 import { HISTORY_ASSISTANT, NO_USAGE, toHistory } from "./pi-runtime-history.js";
 import { captureTurnTranscript, readTurnTranscript } from "./pi-runtime-transcript.js";
@@ -296,7 +297,7 @@ describe("Pi turn transcript", () => {
           (count, message) => count + (Array.isArray(message.content) ? message.content.length : 1),
           0,
         );
-      expect(added).toBeLessThanOrEqual(20);
+      expect(added).toBeLessThan(20);
     }
   });
 
@@ -381,6 +382,54 @@ describe("Pi turn transcript", () => {
     expect(diagnostics[1]?.reason).toBe("matched");
   });
 
+  it.each(["available", "removed", "tool"] as const)(
+    "reads through the reply before an image (%s) and lowers total input cost",
+    async (picture) => {
+      const { bodies } = await conversation(
+        [
+          {
+            ask: "Summarize.",
+            steps: [[{ id: "toolu_first", file: "a" }], "Summary. ".repeat(1200)],
+          },
+          {
+            ask: "Check this.",
+            picture,
+            steps: picture === "tool" ? [[{ id: "toolu_shot", file: "x" }], "Blue."] : ["Blue."],
+          },
+          { ask: "Continue.", steps: ["Done."] },
+        ],
+        8000,
+      );
+      // Control uses the SDK's final marker alone. Both runs send exactly the same media.
+      function replay(control: boolean) {
+        const cache = new AnthropicCache({
+          minimum: 1024,
+          tokens: (blocks) => Math.ceil(Buffer.byteLength(JSON.stringify(blocks)) / 4),
+          rates: { input: 3, read: 0.3, write: 3.75, longWrite: 6 },
+        });
+        return bodies.flatMap((calls, i) =>
+          calls.map((body) => {
+            const wire = structuredClone(body);
+            if (control) {
+              for (const m of wire.messages) {
+                if (m.role !== "assistant" || !Array.isArray(m.content)) continue;
+                for (const b of m.content) delete b.cache_control;
+              }
+            }
+            return cache.request(wire, i * 60000, "test");
+          }),
+        );
+      }
+      const baseline = replay(true);
+      const actual = replay(false);
+      const follow = actual.at(-1)!;
+      expect(follow.read).toBeGreaterThan(baseline.at(-1)!.read + 2000);
+      expect(follow.write).toBeLessThan(256);
+      expect(follow.uncached).toBe(0);
+      const cost = (calls: typeof actual) => calls.reduce((sum, row) => sum + row.cost, 0);
+      expect(cost(actual)).toBeLessThan(cost(baseline));
+    },
+  );
   it.each(["available", "removed"] as const)(
     "verifies history before an image while replaying only available media (%s)",
     async (picture) => {
