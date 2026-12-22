@@ -173,6 +173,8 @@ test("selecting a text span quotes it into a reply", async ({ page }, testInfo) 
     .first()
     .getByRole("button", { name: /Edit citation/ })
     .click();
+  // The saved citation's editor is still closing.
+  await expect(page.getByTestId("quote-comment")).toHaveCount(1);
   await page.getByTestId("quote-comment").fill("Discard this edit");
   await page.keyboard.press("Escape");
   await expect(page.getByTestId("quote-comment")).toHaveCount(0);

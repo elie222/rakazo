@@ -310,7 +310,7 @@ test("message hover shows beside-bubble actions; reply links to parent", async (
 
   await parentRow.hover();
   await toolbar.getByRole("button", { name: "More" }).click();
-  await page.getByRole("menuitem", { name: "Copy" }).click();
+  await page.getByRole("menuitem", { name: "Copy", exact: true }).click();
   await expect
     .poll(async () => page.evaluate(() => navigator.clipboard.readText()))
     .toBe(parentText);
@@ -454,7 +454,7 @@ test.describe("touch message actions", () => {
     await page.getByRole("button", { name: "🎉", exact: true }).tap();
     await expect(row.getByTestId("message-reactions")).toHaveText("🎉 2");
     await rail.getByRole("button", { name: "More" }).tap();
-    await expect(page.getByRole("menuitem", { name: "Copy" })).toBeVisible();
+    await expect(page.getByRole("menuitem", { name: "Copy", exact: true })).toBeVisible();
     await expect(page.getByRole("menu")).toBeVisible();
     await expect(page.getByRole("menu").locator("time")).toHaveCount(0);
     await captureScreenshot(page, testInfo, "message-actions-touch-menu");
