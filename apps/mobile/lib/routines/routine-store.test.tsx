@@ -10,6 +10,7 @@ import { queryClient, rpcQuery } from "../query/query";
 import {
   loadBotRoutines,
   saveBotRoutine,
+  setRoutineActive,
   useBotRoutines,
   WebhookKeyForbiddenError,
 } from "./routine-store";
@@ -127,4 +128,14 @@ it("aborts the retry delay immediately when the query is cancelled", async () =>
   } finally {
     vi.useRealTimers();
   }
+});
+
+it("restores a delayed schedule when pausing fails", async () => {
+  const row = { ...routine, active: true } as Routine;
+  queryClient.setQueryData(key, [row]);
+  const onError = vi.fn();
+  vi.mocked(rpc).mockRejectedValueOnce(new Error("offline"));
+  await update(() => setRoutineActive("bot-1", row, false, onError));
+  expect(onError).toHaveBeenCalledOnce();
+  expect(queryClient.getQueryData(key)).toEqual([row]);
 });
