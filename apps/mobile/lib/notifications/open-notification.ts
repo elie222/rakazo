@@ -1,9 +1,9 @@
 import * as Notifications from "expo-notifications";
 import { router, useNavigationContainerRef } from "expo-router";
-import type { NavigationState, PartialState } from "expo-router/react-navigation";
 import { CommonActions } from "expo-router/react-navigation";
 import { useEffect } from "react";
 import { currentSessionGeneration, snapshotSessionToken } from "../api/session";
+import { findChatStack } from "../navigation/chat-stack";
 import { closeSettingsSheet } from "../settings/settings-sheet";
 import type { NotificationRoute } from "./notification-open";
 import {
@@ -22,15 +22,6 @@ type NotificationNavigation = Pick<
 
 // Screens a notification may replace. Settings is closed for a notification either way.
 const replaceableScreens = new Set(["index", "thread", "group-thread", "(settings)"]);
-
-function findChatStack(root: NavigationState | undefined): NavigationState | undefined {
-  let state: NavigationState | PartialState<NavigationState> | undefined = root;
-  // Expo Router wraps the app's stack in its own root navigator.
-  while (state?.stale === false) {
-    if (state.type === "stack" && state.routeNames.includes("thread")) return state;
-    state = state.routes[state.index]?.state;
-  }
-}
 
 /** Opens the chat with the chat list under it, so Back returns to the list. Any other screen
  * in the stack (an editor, the share picker) stays, and the chat opens above it. */
