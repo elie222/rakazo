@@ -183,6 +183,7 @@ export function NewSpaceDialog({
           <Input
             id={nameId}
             maxLength={60}
+            disabled={saving}
             value={name}
             onChange={(event) => setName(event.target.value)}
             onKeyDown={(event) => {
@@ -291,6 +292,7 @@ export function NewBotSectionDialog({
             <Input
               id={nameId}
               maxLength={60}
+              disabled={saving}
               value={name}
               onChange={(event) => setName(event.target.value)}
             />
@@ -355,6 +357,7 @@ export function RenameBotSectionDialog({
             <Input
               id={nameId}
               maxLength={60}
+              disabled={saving}
               value={name}
               onChange={(event) => setName(event.target.value)}
               autoFocus

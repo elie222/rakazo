@@ -126,6 +126,7 @@ it.each([
     await enterName("  Local draft  ");
     await click(label);
     expect(save.mock.calls[0]?.[0]).toBe("Local draft");
+    expect(dialog()?.querySelector("input")?.disabled).toBe(true);
     expect(alerts()).toHaveLength(0);
 
     await act(async () => pending.reject(fixtureFailure()));
@@ -134,6 +135,7 @@ it.each([
     expect(alerts()[0]?.textContent).toBe(message);
     expect(dialog()?.contains(alerts()[0] ?? null)).toBe(true);
     expect(dialog()?.querySelector("input")?.value).toBe("  Local draft  ");
+    expect(dialog()?.querySelector("input")?.disabled).toBe(false);
 
     await click(label);
     await act(flush);
