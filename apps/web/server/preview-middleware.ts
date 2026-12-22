@@ -34,7 +34,7 @@ import { resolveScreenProxySecret } from "@rakazo/core/node/secrets-guard";
 import type { Logger } from "@rakazo/logging";
 import { ASSET_ARCHIVE_DIR, archiveAssets } from "./asset-archive.js";
 import { indexPageMiddleware, publicOrigin, withAbsoluteSocialImage } from "./index-page.js";
-import { instanceThemeMiddleware, withInstanceThemeLink } from "./instance-theme.js";
+import { createInstanceTheme } from "./instance-theme.js";
 import { missingAssetMiddleware } from "./missing-asset.js";
 import {
   collectNovncHtml,
@@ -556,7 +556,7 @@ export function webServerSettings(read: (name: string) => string | undefined, lo
     desktopStackToken: read("RAKAZO_DESKTOP_STACK_TOKEN") ?? "",
     instanceTheme:
       themeFile &&
-      instanceThemeMiddleware(themeFile, (reason) =>
+      createInstanceTheme(themeFile, (reason) =>
         log.warn("web.instance_theme_ignored", { reason }),
       ),
     publicOrigin: publicOrigin(read("RAKAZO_HOST")),
@@ -612,7 +612,7 @@ export function attachPreviewMiddleware(
   }
   middlewares.use(missingAssetMiddleware(site.assetsDir, site.assetsUrl, archive));
   // Without RAKAZO_THEME the page never links the theme, so the default deploy is unchanged.
-  if (settings.instanceTheme) middlewares.use(settings.instanceTheme);
+  if (settings.instanceTheme) middlewares.use(settings.instanceTheme.middleware);
   attachDesktopStackProbe(server, settings);
   const delayMs = settings.performanceAssetDelayMs;
   if (Number.isFinite(delayMs) && delayMs > 0) {
@@ -632,7 +632,7 @@ export function attachPreviewMiddleware(
     middlewares.use(
       indexPageMiddleware(site.outDir, (html) => {
         // Without RAKAZO_THEME the page never links the theme, so the default deploy is unchanged.
-        const themed = instanceTheme ? withInstanceThemeLink(html) : html;
+        const themed = instanceTheme ? instanceTheme.rewritePage(html) : html;
         return publicOrigin ? withAbsoluteSocialImage(themed, publicOrigin) : themed;
       }),
     );

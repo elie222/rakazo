@@ -231,6 +231,7 @@ default look either way.
 
 ```json
 {
+  "name": "Acme",
   "dark": { "background": "#1A1714", "sidebar": "#14110F", "primary": "#E8B26A" },
   "light": { "background": "#FBF7F0", "primary": "#8A4B12" },
   "radius": "6px",
@@ -251,6 +252,12 @@ and larger corners scale from it. A font that isn't installed on every device ne
 your own domain. The web service re-reads the file on each page load, so a reload shows your edits.
 Font files must sit inside the theme's folder. A file it can't use is skipped with a
 `web.instance_theme_ignored` warning naming the problem.
+
+`name` replaces "Rakazo" in the browser tab, in the name offered when someone installs the web app,
+and in link previews of the app. It takes up to 40 letters, digits, spaces and plain punctuation
+(`.,&'’()+-`) and starts with a letter or digit. It does not change text inside the
+app, icons, emails, or the name of the desktop and mobile apps. A web app that is already installed
+may keep its old name until it is reinstalled.
 
 With Docker Compose, mount the folder into the web service:
 
