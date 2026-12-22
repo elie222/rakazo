@@ -77,6 +77,33 @@ describe("signOut", () => {
     expect(selectedSpaceId()).toBeNull();
   });
 
+  it.each([
+    ["web", undefined, "https://identity.example.test/logout", []],
+    ["desktop", {}, "/sign-in", ["https://identity.example.test/logout"]],
+  ])("signs out at the identity provider on %s", async (_surface, bridge, assigned, opened) => {
+    const open = vi.fn();
+    vi.stubGlobal("open", open);
+    vi.stubGlobal("rakazoDesktop", bridge);
+    requestSignOut.mockResolvedValue({
+      data: { success: true, url: "https://identity.example.test/logout" },
+      error: null,
+    });
+    await signOut("/sign-in");
+    expect(location.assign).toHaveBeenCalledExactlyOnceWith(assigned);
+    expect(open.mock.calls.map(([url]) => url)).toEqual(opened);
+    // Going Back to sign-in must not start SSO by itself.
+    expect(ssoAutoStartAllowed()).toBe(false);
+  });
+
+  it("ignores a provider address that is not HTTPS", async () => {
+    requestSignOut.mockResolvedValue({
+      data: { success: true, url: "javascript:alert(1)" },
+      error: null,
+    });
+    await signOut("/sign-in");
+    expect(location.assign).toHaveBeenCalledExactlyOnceWith("/sign-in");
+  });
+
   it("keeps sign-in from starting SSO by itself even when the answer is lost", async () => {
     requestSignOut.mockRejectedValue(new Error("Network"));
     await signOut("/sign-in");

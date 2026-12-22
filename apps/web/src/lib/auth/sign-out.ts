@@ -6,6 +6,7 @@ import {
   sessionChangedUnderPage,
 } from "../calls/call-session";
 import { clearComposerDrafts } from "../composer/composer-draft";
+import { desktopBridge } from "../platform/desktop";
 import { clearSpaceSelection } from "../query/rpc";
 import { authClient } from "./auth";
 import { holdSsoAutoStart } from "./sso-auto-start";
@@ -30,12 +31,17 @@ export async function signOut(destination: string): Promise<void> {
   // Held before asking: a lost answer can still mean the session ended. A sign-out that really
   // failed reloads signed in, which releases it.
   holdSsoAutoStart();
-  const result = await authClient.signOut().catch(() => null);
+  const result = await authClient
+    .signOut({ fetchOptions: { body: { disableRedirect: true } } })
+    .catch(() => null);
   if (result && !result.error) {
     forgetSignedInUser();
     clearSpaceSelection();
     clearComposerDrafts();
-    window.location.assign(destination);
+    const provider = providerSignOutUrl(result.data);
+    // Desktop signs in through the user's browser, so the provider's session is there.
+    if (provider && desktopBridge()) window.open(provider, "_blank", "noopener,noreferrer");
+    window.location.assign(provider && !desktopBridge() ? provider : destination);
   } else {
     try {
       sessionStorage.setItem(LOG_OUT_FAILED_KEY, "1");
@@ -44,6 +50,11 @@ export async function signOut(destination: string): Promise<void> {
     }
     window.location.reload();
   }
+}
+
+/** The identity provider's logout page, when the server returned one for this account. */
+function providerSignOutUrl(data: { url?: string } | null): string | null {
+  return data?.url && URL.parse(data.url)?.protocol === "https:" ? data.url : null;
 }
 
 /**

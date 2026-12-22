@@ -30,6 +30,7 @@ let discoveryCalls: string[];
 let scopedKeysOnly: boolean;
 /** Requests to the separate host, allowed only when explicitly configured. */
 let otherOriginCalls: number;
+let endSessionEndpoint: string | undefined;
 let activeIssuer = issuer;
 let sequence: number;
 let cookies: string;
@@ -264,6 +265,7 @@ beforeEach(() => {
   discoveryCalls = [];
   scopedKeysOnly = false;
   otherOriginCalls = 0;
+  endSessionEndpoint = undefined;
   activeIssuer = issuer;
   sequence = 0;
   cookies = "";
@@ -297,6 +299,7 @@ beforeEach(() => {
           authorization_endpoint: `${activeIssuer}/authorize`,
           token_endpoint: `${activeIssuer}/token`,
           userinfo_endpoint: `${activeIssuer}/userinfo`,
+          end_session_endpoint: endSessionEndpoint,
           jwks_uri: scoped ? `${activeIssuer}/client/jwks` : `${activeIssuer}/jwks`,
           id_token_signing_alg_values_supported: ["RS256"],
         });
@@ -586,6 +589,61 @@ describe("OIDC callbacks", () => {
     expect(String(stored().idToken)).not.toContain(".");
     expect(await openIdToken(secret, String(stored().idToken))).toMatch(/^ey/);
     expect(await (await request("/account-security")).json()).toMatchObject({ ssoLinked: true });
+  });
+  describe("signing out at the provider", () => {
+    const signOut = async () => {
+      const response = await request("/sign-out", {
+        disableRedirect: true,
+        callbackURL: `${origin}/landing`,
+        state: "client-state",
+      });
+      expect(response.status, await response.clone().text()).toBe(200);
+      expect(rows("session")).toHaveLength(0);
+      return ((await response.json()) as { url?: string }).url;
+    };
+
+    it("returns the discovered logout page with only the opened ID token", async () => {
+      endSessionEndpoint = `${issuer}/logout`;
+      setup();
+      await signIn();
+      const stored = String(rows("account")[0]!.idToken);
+      const url = new URL((await signOut())!);
+      expect(url.origin + url.pathname).toBe(endSessionEndpoint);
+      expect([...url.searchParams]).toEqual([["id_token_hint", await openIdToken(secret, stored)]]);
+    });
+
+    it.each([undefined, "http://identity.example.test/logout"])(
+      "signs out of Rakazo alone when the provider lists %s",
+      async (endpoint) => {
+        endSessionEndpoint = endpoint;
+        setup();
+        await signIn();
+        expect(await signOut()).toBeUndefined();
+      },
+    );
+
+    it("never sends a token from an earlier issuer", async () => {
+      endSessionEndpoint = `${issuer}/logout`;
+      setup();
+      await signIn();
+      rows("account")[0]!.idToken = jwt({
+        iss: "https://old-identity.example.test",
+        sub: "subject-1",
+      });
+      expect(await signOut()).toBeUndefined();
+    });
+
+    it("does not wait for a provider that is not answering", async () => {
+      setup();
+      await signIn();
+      // A restarted API whose discovery request hangs.
+      auth.disposeOidcDiscovery();
+      vi.stubGlobal("fetch", () => new Promise(() => undefined));
+      setup();
+      expect(await signOut()).toBeUndefined();
+      // Still in flight: sign-out answered before discovery gave up.
+      expect(auth.ssoAvailability()).toBe("checking");
+    });
   });
   it("keeps accounts stored before token encryption working, then encrypts them", async () => {
     setup();
