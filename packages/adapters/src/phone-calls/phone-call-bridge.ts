@@ -811,6 +811,19 @@ export class PhoneCallBridge {
       if (warning) clearTimeout(warning);
       if (sweep) clearInterval(sweep);
       this.live.delete(call.id);
+      // Recorded before any wait below: the far end's completion callback keeps a recorded
+      // reason, but would otherwise report a normal end.
+      const voiceFailureRecorded =
+        voiceFailed &&
+        !lease.signal.aborted &&
+        (await bestEffort(
+          "record a voice connection failure",
+          service.requestHangup(call.id, {
+            lease,
+            reason: "failed",
+            outcome: "The voice connection failed during the call.",
+          }),
+        ));
       await bestEffort("stop listening for call messages", unsubscribe?.());
       await Promise.allSettled(toolCalls);
       // Keep receiving speech until the provider switches streams. The new bridge buffers
@@ -848,22 +861,11 @@ export class PhoneCallBridge {
       interruptReplies();
       // Closing can deliver final lines. Keep the lease until the next owner can read them.
       await writing;
-      // Recorded before the far end's completion callback, which would report a normal end.
-      if (voiceFailed && !lease.signal.aborted) {
-        const requested = await bestEffort(
-          "record a voice connection failure",
-          service.requestHangup(call.id, {
-            lease,
-            reason: "failed",
-            outcome: "The voice connection failed during the call.",
-          }),
+      if (voiceFailureRecorded && !lease.signal.aborted)
+        await bestEffort(
+          "end a call after a voice failure",
+          service.completeHangup(call.id, externalId, "failed"),
         );
-        if (requested)
-          await bestEffort(
-            "end a call after a voice failure",
-            service.completeHangup(call.id, externalId, "failed"),
-          );
-      }
       if (!redirected && socket.readyState === socket.OPEN) socket.close(1000, "done");
     }
     return redirected;
