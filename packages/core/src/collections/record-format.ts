@@ -1,5 +1,5 @@
 import type { CollectionField, CollectionRecord } from "@rakazo/contracts";
-import { parseLocalDate } from "../primitives/time.js";
+import { localDayOfIso, parseLocalDate } from "../primitives/time.js";
 
 export function collectionRecordTitle(
   fields: readonly CollectionField[],
@@ -38,9 +38,12 @@ export function formatFieldValue(
     return value.map((item) => optionLabel(field, item)).join(", ");
   }
   if (field.type === "date" && typeof value === "string") {
-    const date = parseLocalDate(value);
+    // A local midnight can roll into tomorrow in zones that skipped an entire day.
+    const day = localDayOfIso(value);
+    const date = day?.length === 10 ? new Date(day) : parseLocalDate(value);
     if (date) {
       return date.toLocaleDateString(undefined, {
+        timeZone: day?.length === 10 ? "UTC" : undefined,
         month: "short",
         day: "numeric",
         year: "numeric",
