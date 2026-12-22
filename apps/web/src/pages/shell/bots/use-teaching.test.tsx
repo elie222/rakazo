@@ -21,6 +21,7 @@ it.each(["stop", "refresh"])(
     let teaching!: ReturnType<typeof useTeaching>;
     function Probe() {
       teaching = useTeaching({
+        activeId: activeBotId.current,
         activeBotId,
         closeComputer,
         rpc: { skills: { stop } },
@@ -43,6 +44,13 @@ it.each(["stop", "refresh"])(
       });
       expect(stop).toHaveBeenCalledWith({ skillId: "a" });
       expect(refresh).toHaveBeenCalledTimes(phase === "refresh" ? 1 : 0);
+      expect(teaching.teachBusy).toBe(true);
+      activeBotId.current = "b";
+      await act(async () => root.render(<Probe />));
+      expect(teaching.teachBusy).toBe(false);
+      activeBotId.current = "a";
+      await act(async () => root.render(<Probe />));
+      expect(teaching.teachBusy).toBe(true);
       activeBotId.current = "b";
       await act(async () => root.render(<Probe />));
       await act(async () => {
