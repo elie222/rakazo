@@ -2,8 +2,10 @@ import { ORPCError } from "@orpc/server";
 import type { Actor } from "@rakazo/contracts";
 import type { PrismaClient } from "@rakazo/db";
 import {
+  IsolationError,
   markThreadReadFor,
   markThreadUnreadFromFor,
+  setBotNotifyFor,
   setThreadMuteFor,
   setThreadSnoozeFor,
   setThreadUnreadFor,
@@ -66,12 +68,24 @@ export async function setThreadSnooze(
   await setThreadSnoozeFor(prisma, readerOf(actor, target), wake);
 }
 
-/** Mutes or unmutes the chat for the actor alone. */
+/**
+ * Mutes or unmutes the chat for the actor alone. A bot's own chat is found again under the lock a
+ * switch between shared and private chats takes, so the mute cannot land on the chat it replaced.
+ */
 export async function setThreadMute(
   prisma: PrismaClient,
   actor: Actor,
   target: ThreadTarget,
   muted: boolean,
 ) {
+  if (target.kind === "bot") {
+    const saved = await setBotNotifyFor(
+      prisma,
+      { botId: target.botId, spaceId: actor.spaceId, userId: actor.userId },
+      !muted,
+    );
+    if (!saved) throw new IsolationError();
+    return;
+  }
   await setThreadMuteFor(prisma, readerOf(actor, target), muted);
 }
