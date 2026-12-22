@@ -8,7 +8,8 @@ import {
 import { useQuery } from "@tanstack/react-query";
 import { Stack, useLocalSearchParams, useRouter } from "expo-router";
 import { useContext, useEffect, useRef, useState } from "react";
-import { Alert, ScrollView, Text, TextInput } from "react-native";
+import { Alert, Text, TextInput } from "react-native";
+import { KeyboardAwareScrollView } from "react-native-keyboard-controller";
 import { BotMemberPicker } from "../components/bots/bot-member-picker";
 import { glassHeaderOptions } from "../components/native/glass-title";
 import { NativeActionButton } from "../components/native/native-action-button";
@@ -189,10 +190,11 @@ function GroupSettingsForm({ groupId, spaceId }: { groupId: string; spaceId?: st
   return (
     <>
       <Stack.Screen options={glassHeaderOptions(t`Group settings`)} />
-      <ScrollView
+      <KeyboardAwareScrollView
         style={[{ flex: 1, backgroundColor: tokens.background }, sideInsets]}
         contentContainerStyle={{ padding: 24 }}
-        automaticallyAdjustKeyboardInsets={!rootAvoidsKeyboard}
+        enabled={!rootAvoidsKeyboard}
+        bottomOffset={24}
         contentInsetAdjustmentBehavior="automatic"
         keyboardShouldPersistTaps="handled"
         keyboardDismissMode="on-drag"
@@ -259,7 +261,7 @@ function GroupSettingsForm({ groupId, spaceId }: { groupId: string; spaceId?: st
           prominence="destructive"
           style={{ marginTop: 16 }}
         />
-      </ScrollView>
+      </KeyboardAwareScrollView>
     </>
   );
 }

@@ -130,6 +130,9 @@ vi.mock("../native/native-controls", async (importOriginal) => ({
   ...(await importOriginal<typeof NativeControls>()),
   iosAtLeast: () => true,
 }));
+vi.mock("react-native-keyboard-controller", async () => ({
+  KeyboardAwareScrollView: (await import("react-native")).ScrollView,
+}));
 vi.mock("react-native", () => {
   const view = ({ children }: { children?: ReactNode }) => createElement("div", null, children);
   return {
