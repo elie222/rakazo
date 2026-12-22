@@ -103,12 +103,18 @@ describe("desktop release workflow", () => {
     expect(workflow).toContain('if [[ ! -s "$image.sig" ]]; then');
   });
 
-  it("pins every platform update feed to the official GitHub owner and repo", () => {
-    expect(workflow).toContain('grep -Fqx "provider: github"');
-    expect(workflow).toContain('grep -Fqx "owner: elie222"');
-    expect(workflow).toContain('grep -Fqx "repo: rakazo"');
-    expect(workflow).toContain("Verify Linux update feed is pinned to the official GitHub channel");
-    expect(workflow).toContain("Windows update config missing");
+  it("writes and verifies every platform update feed from the release repository", () => {
+    // No `if:` between the name and the command: the feed is written on every runner.
+    expect(workflow).toContain(
+      "- name: Configure the repository update feed\n        run: node apps/desktop/scripts/release-feed.mjs apps/desktop/package.json",
+    );
+    for (const config of ['"$app/Contents/Resources/app-update.yml"', '"$config"']) {
+      expect(workflow).toContain(`release-feed.mjs --verify ${config}\n`);
+    }
+    // PowerShell carries on after a failed command, so the exit code must be checked.
+    expect(workflow).toMatch(
+      /release-feed\.mjs --verify \$config\n\s+if \(\$LASTEXITCODE -ne 0\) \{ throw/,
+    );
     expect(workflow).toContain("RELEASE_VERSION:");
     expect(workflow).toContain('grep -Fqx "version: $RELEASE_VERSION"');
   });
