@@ -116,6 +116,7 @@ export function useThreadKeyboard({ restoreOnFocus = false }: { restoreOnFocus?:
 
   useTimeout(
     () => {
+      if (focusedWorklet.value) return;
       settleArmed.value = false;
       if (progress.value === 0 && height.value === 0) return;
       progress.value = 0;
