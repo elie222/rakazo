@@ -321,13 +321,15 @@ it("keeps each selected bot's icon set in the name-step group preview", async ()
   );
 });
 
-it("adds and removes chips, hides picked and archived bots, and clears filters on pick", async () => {
+it("adds and removes chips, hides picked, restricted and archived bots, and clears filters on pick", async () => {
   rpc.mockResolvedValue([
     ...bots,
+    { ...bots[0], id: "restricted", name: "Restricted", access: "selected" },
     { ...bots[0], id: "archived", name: "Archived", archivedAt: "date" },
   ]);
   await start();
   expect(button("Archived")).toBeUndefined();
+  expect(button("Restricted")).toBeUndefined();
   await type("  WRIT ");
   expect(button("Researcher")).toBeUndefined();
   await click("Writer");
