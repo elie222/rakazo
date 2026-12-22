@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 
 import type { Bot, ThreadMessage, ThreadSnapshot } from "@rakazo/contracts";
+import { deferred } from "@rakazo/core/test-async";
 import { act, useRef } from "react";
 import type { Root } from "react-dom/client";
 import { createRoot } from "react-dom/client";
@@ -8,7 +9,7 @@ import { afterEach, expect, it, vi } from "vitest";
 import { useReadAloud } from "./use-read-aloud";
 
 const speakerMock = vi.hoisted(() => ({
-  speak: vi.fn(async () => undefined),
+  speak: vi.fn(async (): Promise<string | undefined> => undefined),
   stop: vi.fn(),
   subscribe: (listener: (snapshot: { status: string }) => void) => {
     listener({ status: "idle" });
@@ -240,4 +241,17 @@ it("dismisses its toast when the shell unmounts", () => {
   act(() => root?.unmount());
   root = null;
   expect(toastDismiss).toHaveBeenCalledWith("read-aloud-error");
+});
+
+it("ignores a read failure that arrives after the shell unmounts", async () => {
+  const pending = deferred<string | undefined>();
+  speak.mockReturnValueOnce(pending.promise);
+  const reply = message("m1", "reply");
+  renderRead({ snapshot: snapshot([reply]) });
+  act(() => latest.speakMessage(reply));
+  act(() => root?.unmount());
+  root = null;
+  pending.resolve(NOT_READY);
+  await pending.promise;
+  expect(toastError).not.toHaveBeenCalled();
 });
