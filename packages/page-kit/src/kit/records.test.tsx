@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import type { PageCollectionField, PageRecord } from "@rakazo/contracts";
 import type { ReactElement } from "react";
-import { act } from "react";
+import { act, useState } from "react";
 import { createRoot } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { useCollection } from "./collection.js";
@@ -367,6 +367,28 @@ describe("record components", () => {
       source: "Referral",
       tags: ["new", " big"],
     });
+  });
+
+  it("does not submit a previous record's draft to a newly selected record", async () => {
+    function Editor({ id }: { id: string }) {
+      const list = useCollection(id);
+      const [index, select] = useState(0);
+      return (
+        <>
+          <button type="button" onClick={() => select(1)}>
+            Next
+          </button>
+          <RecordForm list={list} record={list.records[index]} />
+        </>
+      );
+    }
+    render(<Editor id={declare()} />);
+    await answer(last(), page([record("a", { name: "First" }), record("b", { name: "Second" })]));
+    type("Name", "Unsent");
+    await click("Next");
+    type("Amount", "3");
+    await click("Save");
+    expect(last()?.change).toEqual({ kind: "update", recordId: "b", values: { amount: "3" } });
   });
 
   it("only shows records to a reader who may not change them", async () => {
