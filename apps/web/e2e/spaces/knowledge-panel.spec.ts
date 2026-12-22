@@ -284,7 +284,6 @@ test("memory and skills are readable and editable in the app", async ({ page }, 
     await captureScreenshot(page, testInfo, "85-skill-refresh-pending");
   } finally {
     releaseSkillRefresh();
-    await page.unroute("**/rpc/agentSkills/list");
   }
   await skillRow.click();
   await expect(editor).toHaveValue(/warm greeting/);
