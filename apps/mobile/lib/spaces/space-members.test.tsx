@@ -174,6 +174,11 @@ notifyManager.setScheduler((callback) => callback());
 
 beforeEach(() => {
   vi.clearAllMocks();
+  selectedSpaceId.mockReturnValue("space-shared");
+  selectSpace.mockReset().mockImplementation(async () => {
+    selectedSpaceId.mockReturnValue("space-own");
+    return true;
+  });
   queryClient.clear();
   host = document.createElement("div");
   document.body.append(host);
@@ -502,3 +507,44 @@ it("tags guests, and says before inviting someone by email that they are outside
     pinned,
   );
 });
+
+it("returns home after a late leave of a nonselected Space without switching", async () => {
+  selectedSpaceId.mockReturnValue("space-other");
+  await render(false);
+  const leave = deferred<{ activeSpaceId: string }>();
+  rpc.mockImplementationOnce(() => leave.promise);
+  await act(async () => buttonNamed("Leave space")?.click());
+  await act(async () => pressAlertButton("Leave"));
+  await act(async () => leave.resolve({ activeSpaceId: "space-own" }));
+  await act(flush);
+  expect(selectSpace).not.toHaveBeenCalled();
+  expect(router.replace).toHaveBeenCalledWith("/");
+});
+
+it.each(["unmount", "switch", "unmount during selection", "switch during selection"] as const)(
+  "keeps a late leave from navigating after %s",
+  async (event) => {
+    await render(false);
+    const leave = deferred<{ activeSpaceId: string }>();
+    const selection = deferred<boolean>();
+    rpc.mockImplementationOnce(() => leave.promise);
+    selectSpace.mockImplementationOnce(() => selection.promise);
+    await act(async () => buttonNamed("Leave space")?.click());
+    await act(async () => pressAlertButton("Leave"));
+    expect(rpc).toHaveBeenCalledWith("spaces/members/leave", { spaceId: "space-shared" }, pinned);
+    const finish = () => leave.resolve({ activeSpaceId: "space-own" });
+    if (event.endsWith("during selection")) {
+      await act(async () => finish());
+      expect(selectSpace).toHaveBeenCalledWith("space-own");
+    }
+    if (event.startsWith("unmount")) await act(async () => root.render(null));
+    else selectedSpaceId.mockReturnValue("space-new");
+    if (!event.endsWith("during selection")) await act(async () => finish());
+    if (event.startsWith("unmount")) selectedSpaceId.mockReturnValue("space-own");
+    await act(async () => selection.resolve(true));
+    await act(flush);
+    expect(router.dismissAll).not.toHaveBeenCalled();
+    if (event.startsWith("switch")) expect(buttonNamed("Leave space")?.disabled).toBe(false);
+    expect(router.replace).not.toHaveBeenCalled();
+  },
+);

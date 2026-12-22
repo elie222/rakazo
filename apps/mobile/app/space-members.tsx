@@ -115,13 +115,18 @@ export default function SpaceMembersScreen() {
   const leaving = useSave({
     target,
     save: async (_, send) => {
+      const initial = selectedSpaceId();
       const result = await send("spaces/members/leave", { spaceId });
-      if (selectedSpaceId() === spaceId) await selectSpace(result.activeSpaceId);
+      if (selectedSpaceId() !== spaceId) return initial;
+      await selectSpace(result.activeSpaceId);
+      return result.activeSpaceId;
+    },
+    onSaved: (destination) => {
+      if (selectedSpaceId() !== destination) return;
       router.dismissAll();
       router.replace("/");
     },
     onFailed: (err) => Alert.alert(t`Could not leave space`, errorText(err, t`Try again.`)),
-    closesScreen: true,
   });
   const pending = change.pending || leaving.pending || sharing.pending;
 
