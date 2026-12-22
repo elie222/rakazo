@@ -12,6 +12,12 @@ import { AccountChatPreferencesSchema, AvatarStyleSchema } from "./preferences.j
 
 export * from "./signup-survey.js";
 
+// Older servers may still advertise the retired short-texts lab.
+const AccountLabsSchema = z
+  .array(LabFeatureSchema.or(z.literal("brief_updates")))
+  .default([])
+  .transform((labs) => labs.filter((lab) => lab !== "brief_updates"));
+
 export const MeSchema = z.object({
   meetingsEnabled: z.boolean().optional(),
   /** The public origin outside services post webhooks to, when the deployment publishes one. */
@@ -19,9 +25,9 @@ export const MeSchema = z.object({
   maxUploadSizeBytes: z.number().int().positive().optional(),
   maxAttachmentsPerMessage: z.number().int().positive().optional(),
   /** Labs features this account turned on. Absent from servers that predate Labs. */
-  labs: z.array(LabFeatureSchema).default([]),
+  labs: AccountLabsSchema,
   /** Labs features this account can switch; the deployment turns the rest on for everyone. */
-  labsAvailable: z.array(LabFeatureSchema).default([]),
+  labsAvailable: AccountLabsSchema,
   /** Deprecated: whether `labs` includes "board", kept for apps that predate Labs. */
   ticketBoardEnabled: z.boolean(),
   phoneCallsEnabled: z.boolean().default(false),

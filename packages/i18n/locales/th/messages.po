@@ -1270,11 +1270,6 @@ msgstr "7 วัน"
 msgid "A bit of everything"
 msgstr "ครบทุกด้าน"
 
-#: apps/mobile/app/(settings)/labs.tsx
-#: apps/web/src/pages/settings/LabsSettingsPanel.tsx
-msgid "A bot setting to reply in a few short messages, like texting, with its working kept out of the chat"
-msgstr "การตั้งค่าบอทให้ตอบเป็นข้อความสั้น ๆ ไม่กี่ข้อความเหมือนส่งข้อความหากัน โดยไม่แสดงขั้นตอนการทำงานในแชท"
-
 #: apps/web/src/pages/routines/routine-editor/trigger-cards.tsx
 msgid "A command's output"
 msgstr "ผลลัพธ์ของคำสั่ง"
@@ -11629,6 +11624,10 @@ msgstr "Bearer token ใหม่"
 msgid "New bot"
 msgstr "บอทใหม่"
 
+#: apps/web/src/pages/settings/AccountSettingsOverlay.tsx
+msgid "New bots reply in short texts. You can change this in each bot’s settings."
+msgstr "บอทใหม่จะตอบด้วยข้อความสั้น ๆ คุณสามารถเปลี่ยนได้ในการตั้งค่าของบอทแต่ละตัว"
+
 #: apps/web/src/pages/space/Calendar.tsx
 msgid "New calendar entry"
 msgstr "รายการใหม่ในปฏิทิน"
@@ -16189,8 +16188,13 @@ msgstr "แชร์กับผู้เยี่ยมชมอยู่"
 msgid "Shares its name, description, instructions, routines and skills. Chats, memory, files and connections stay private. An admin reviews it first."
 msgstr "แชร์ชื่อ คำอธิบาย คำสั่ง รูทีน และสกิล แชท หน่วยความจำ ไฟล์ และการเชื่อมต่อจะยังคงเป็นส่วนตัว ผู้ดูแลระบบจะตรวจสอบก่อน"
 
-#: apps/mobile/app/(settings)/labs.tsx
-#: apps/web/src/pages/settings/LabsSettingsPanel.tsx
+#: apps/mobile/app/(settings)/general.tsx
+#: apps/web/src/pages/settings/AccountSettingsOverlay.tsx
+#: apps/web/src/pages/settings/settings-search.ts
+msgid "Short replies in new chats"
+msgstr "ตอบสั้น ๆ ในแชทใหม่"
+
+#: apps/web/src/pages/settings/settings-search.ts
 msgid "Short texts"
 msgstr "ข้อความสั้น"
 

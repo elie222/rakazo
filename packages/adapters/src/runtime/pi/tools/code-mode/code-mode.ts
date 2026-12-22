@@ -245,6 +245,12 @@ export function codeModeAgentTool(
         deadline.removeEventListener("abort", stop);
         stop();
         await closed;
+        const metrics = {
+          replay: Boolean(script.start),
+          durationMs: Math.round(performance.now() - started),
+          inputBytes,
+          outputBytes,
+        };
         if (host.request.recordCodeMode) {
           const clean = (value: string) => redactSecrets(value, host.request.secrets ?? []);
           const source = clean(code);
@@ -252,10 +258,7 @@ export function codeModeAgentTool(
             "code_mode.record",
             host.request.recordCodeMode({
               source: looksLikeCredential(source) ? null : source,
-              replay: Boolean(script.start),
-              durationMs: Math.round(performance.now() - started),
-              inputBytes,
-              outputBytes,
+              ...metrics,
               outcome: execution,
               calls: calls.map(({ name, status }) => ({
                 name: looksLikeCredential(name) ? "[redacted]" : clean(name),
@@ -266,7 +269,8 @@ export function codeModeAgentTool(
         }
         if (host.request.routineScript) {
           getLogger().info("routine.script_attempt", {
-            replay: Boolean(script.start),
+            ...metrics,
+            toolCallCount: calls.length,
             outcome: reuseOutcome ?? execution,
             execution,
             ...(execution === "tool_error" && { toolFailureStage: script.toolStage }),

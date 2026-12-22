@@ -1276,11 +1276,6 @@ msgstr "7日"
 msgid "A bit of everything"
 msgstr "いろいろ少しずつ"
 
-#: apps/mobile/app/(settings)/labs.tsx
-#: apps/web/src/pages/settings/LabsSettingsPanel.tsx
-msgid "A bot setting to reply in a few short messages, like texting, with its working kept out of the chat"
-msgstr "チャットのように短いメッセージを数回に分けて返信し、作業の過程はチャットに表示しないボット設定"
-
 #: apps/web/src/pages/routines/routine-editor/trigger-cards.tsx
 msgid "A command's output"
 msgstr "コマンドの出力"
@@ -11635,6 +11630,10 @@ msgstr "新しいBearerトークン"
 msgid "New bot"
 msgstr "新しいボット"
 
+#: apps/web/src/pages/settings/AccountSettingsOverlay.tsx
+msgid "New bots reply in short texts. You can change this in each bot’s settings."
+msgstr "新しいボットは短いテキストで返信します。これは各ボットの設定で変更できます。"
+
 #: apps/web/src/pages/space/Calendar.tsx
 msgid "New calendar entry"
 msgstr "カレンダーに予定を追加"
@@ -16195,8 +16194,13 @@ msgstr "ゲストと共有中"
 msgid "Shares its name, description, instructions, routines and skills. Chats, memory, files and connections stay private. An admin reviews it first."
 msgstr "名前、説明、指示、ルーティン、スキルを共有します。チャット、メモリ、ファイル、接続は非公開のままです。最初に管理者が審査します。"
 
-#: apps/mobile/app/(settings)/labs.tsx
-#: apps/web/src/pages/settings/LabsSettingsPanel.tsx
+#: apps/mobile/app/(settings)/general.tsx
+#: apps/web/src/pages/settings/AccountSettingsOverlay.tsx
+#: apps/web/src/pages/settings/settings-search.ts
+msgid "Short replies in new chats"
+msgstr "新しいチャットでは短く返信"
+
+#: apps/web/src/pages/settings/settings-search.ts
 msgid "Short texts"
 msgstr "短いメッセージ"
 

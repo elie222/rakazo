@@ -434,6 +434,20 @@ export function GeneralSettingsPanels({
           disabled={chatSaveDisabled}
           onCheckedChange={(checked) => changeChatPreference("composerModelPicker", checked)}
         />
+        {me?.chatPreferences?.shortReplies !== undefined && (
+          <SettingsSwitchRow
+            label={<Trans>Short replies in new chats</Trans>}
+            description={
+              <Trans>
+                New bots reply in short texts. You can change this in each bot’s settings.
+              </Trans>
+            }
+            data-testid="short-replies-toggle"
+            checked={me.chatPreferences.shortReplies}
+            disabled={chatSaveDisabled}
+            onCheckedChange={(shortReplies) => chatSave.run({ shortReplies })}
+          />
+        )}
         <SettingsSwitchRow
           label={<Trans>Stream replies</Trans>}
           data-testid="response-streaming-toggle"

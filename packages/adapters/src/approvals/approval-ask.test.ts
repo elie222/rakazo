@@ -828,3 +828,22 @@ describe("approval card arguments", () => {
     );
   });
 });
+
+it("marks hidden characters on the card without changing what runs", () => {
+  const args = { command: "echo \u202Etxt\u200B\u001b\r \t👩\u200D💻 \u200F\r\nok" };
+  const sent = { ...args };
+  expect(buildApprovalAskBlock("effect", "user_computer_shell", args, [])).toMatchObject({
+    detail: "echo \\u{202e}txt\\u{200b}\\u{1b}\\u{d} \t👩\u200D💻 \u200F\r\nok",
+  });
+  expect(args).toEqual(sent);
+});
+
+it("keeps a typed escape distinct from a marked hidden character", () => {
+  const detail = (command: string) => {
+    const block = buildApprovalAskBlock("effect", "user_computer_shell", { command }, []);
+    return block.kind === "ask" ? block.detail : undefined;
+  };
+  expect(detail("echo \u202E")).toBe("echo \\u{202e}");
+  expect(detail("echo \\u{202e}")).toBe("echo \\u{5c}u{202e}");
+  expect(detail("echo \\\u202E")).toBe("echo \\\\u{202e}");
+});

@@ -28,10 +28,6 @@ export default function Labs() {
       title: t`CRM`,
       detail: t`Track contacts, deals, projects, and custom lists your bots keep up to date`,
     },
-    brief_updates: {
-      title: t`Short texts`,
-      detail: t`A bot setting to reply in a few short messages, like texting, with its working kept out of the chat`,
-    },
   };
   const meRead = accountRpcQuery("me");
   const me = useScreenQuery(meRead).data;

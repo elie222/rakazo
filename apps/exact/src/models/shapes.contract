@@ -87,6 +87,7 @@ shape ConnectionForm
   canRefreshModels: bool
   compatible: bool
   presetUrls: string[]
+  publicModels: bool
   baseUrl: string
   apiProtocol: string
   protocols: Choice[]
@@ -124,6 +125,10 @@ shape ConnectionModelRow
   title: string
   readOnly: bool
 
+shape CompatibleChoices
+  rows: Choice[]
+  menu: Choice[]
+
 shape ModelEndpointPolicy
   preset: bool
   savedKey: bool
@@ -142,7 +147,7 @@ shape ModelHeaderValidation
 // The models a compatible server lists, keyed by the form edit that asked.
 shape Probe
   asked: string
-  models: string[]
+  models: Choice[]
   error: string
 
 // A save that may have made a connection: `credentialId` is the one saved. `ended` is a
