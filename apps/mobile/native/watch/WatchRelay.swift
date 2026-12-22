@@ -17,6 +17,8 @@ final class WatchRelay: NSObject, WCSessionDelegate {
   private static let surfaceHeader = "x-rakazo-client-surface"
   private static let unfiledCallsKey = "rakazo.watch_unfiled_calls"
   private static let logger = Logger(subsystem: "com.rakazo.app", category: "WatchRelay")
+  /// Keychain updates wait on another process for as long as it takes, so never on the main thread.
+  private static let keychain = DispatchQueue(label: "com.rakazo.watch-keychain", qos: .utility)
   private var scope: UUID?
   private var identityRevision = UUID()
   private var rosterRevision = UUID()
@@ -123,16 +125,18 @@ final class WatchRelay: NSObject, WCSessionDelegate {
   /// fresh items, so this runs again on every session change.
   private func keepSessionReadableWhileLocked() {
     let keys = ["rakazo.session_token", "rakazo.api_base", "rakazo.space_id", "rakazo.server_headers"]
-    for key in keys {
-      for service in ["app:no-auth", "app"] {
-        let query: [String: Any] = [
-          kSecClass as String: kSecClassGenericPassword,
-          kSecAttrService as String: service,
-          kSecAttrAccount as String: Data(key.utf8),
-        ]
-        SecItemUpdate(
-          query as CFDictionary,
-          [kSecAttrAccessible as String: kSecAttrAccessibleAfterFirstUnlock] as CFDictionary)
+    Self.keychain.async {
+      for key in keys {
+        for service in ["app:no-auth", "app"] {
+          let query: [String: Any] = [
+            kSecClass as String: kSecClassGenericPassword,
+            kSecAttrService as String: service,
+            kSecAttrAccount as String: Data(key.utf8),
+          ]
+          SecItemUpdate(
+            query as CFDictionary,
+            [kSecAttrAccessible as String: kSecAttrAccessibleAfterFirstUnlock] as CFDictionary)
+        }
       }
     }
   }
