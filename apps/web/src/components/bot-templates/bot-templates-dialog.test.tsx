@@ -282,3 +282,13 @@ it("keeps the submitted reason fixed until the review settles", async () => {
   await act(async () => review.resolve());
   expect(container.querySelector("form")).toBeNull();
 });
+
+it("only marks the submitted decision as in progress", async () => {
+  bots.reviewTemplateShare.mockReturnValue(deferred().promise);
+  await openRejection();
+  await act(async () =>
+    container.querySelector<HTMLButtonElement>('button[type="submit"]')!.click(),
+  );
+  expect(button("Rejecting…")?.disabled).toBe(true);
+  expect(button("Approve")?.disabled).toBe(true);
+});

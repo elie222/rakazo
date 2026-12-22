@@ -142,7 +142,9 @@ export function SharedBotsPanel() {
                         disabled={review.pending}
                         onClick={() => review.run({ id: share.id, decision: "approve" })}
                       >
-                        {review.pending && review.input?.id === share.id ? (
+                        {review.pending &&
+                        review.input?.decision === "approve" &&
+                        review.input.id === share.id ? (
                           <Trans>Approving…</Trans>
                         ) : (
                           <Trans>Approve</Trans>
