@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { reorderRtlTables } from "./rtl-tables";
+import { reorderRtlTables, separateTables } from "./rtl-tables";
 
 describe("reorderRtlTables", () => {
   it("reverses columns and right-aligns unspecified columns for a Persian table", () => {
@@ -106,5 +106,41 @@ describe("reorderRtlTables", () => {
         "\n",
       ),
     );
+  });
+});
+
+describe("separateTables", () => {
+  const table = ["| Column A | Column B |", "|---|---|", "| a | b |"];
+
+  it("starts a table that directly follows a paragraph line on its own block", () => {
+    expect(separateTables(["**Summary**", ...table].join("\n"))).toBe(
+      ["**Summary**", "", ...table].join("\n"),
+    );
+    expect(separateTables(["> Totals", ...table.map((row) => `> ${row}`)].join("\n"))).toBe(
+      ["> Totals", ">", ...table.map((row) => `> ${row}`)].join("\n"),
+    );
+    // A pipe in prose does not make the line a table row.
+    expect(separateTables(["**Summary | totals**", ...table].join("\n"))).toBe(
+      ["**Summary | totals**", "", ...table].join("\n"),
+    );
+  });
+
+  it("leaves tables that already start a block, and look-alikes, unchanged", () => {
+    for (const markdown of [
+      ["**Summary**", "", ...table],
+      ["## Summary", ...table],
+      ["- item", ...table],
+      ["---", ...table],
+      ["| Earlier | Table |", "|---|---|", ...table],
+      ["| Earlier | Table |", "|---|---|", "Row without pipes", ...table],
+      ["```", "Summary", ...table, "```"],
+      ["- ~~~markdown", "  Summary", ...table.map((row) => `  ${row}`), "  ~~~"],
+      ["1. ```", "   Summary", ...table.map((row) => `   ${row}`), "   ```"],
+      ["Example:", "", "    Summary", ...table.map((row) => `    ${row}`)],
+      ["Summary", "| Column A | Column B |", "|---|---|---|"],
+      ["> Totals", ...table],
+    ]) {
+      expect(separateTables(markdown.join("\n"))).toBe(markdown.join("\n"));
+    }
   });
 });

@@ -20,7 +20,9 @@ function isThematicBreak(content: string): boolean {
 
 type FenceState = { char: "`" | "~"; length: number; prefix: string };
 
-function splitPrefix(line: string): { prefix: string; content: string } {
+type PrefixedLine = { prefix: string; content: string };
+
+function splitPrefix(line: string): PrefixedLine {
   const match = BLOCKQUOTE_PREFIX.exec(line);
   if (!match) return { prefix: "", content: line };
   const prefix = match[1] ?? "";
@@ -46,25 +48,31 @@ function openFence(prefix: string, content: string): FenceState | null {
 }
 
 /**
+ * Where the last backtick run of each length starts, read in one pass so a line of many runs is
+ * not rescanned for each of them.
+ */
+function lastBacktickRuns(text: string): Map<number, number> {
+  const last = new Map<number, number>();
+  for (let i = 0; i < text.length; i += 1) {
+    if (text[i] !== "`") continue;
+    let run = 1;
+    while (text[i + run] === "`") run += 1;
+    last.set(run, i);
+    i += run - 1;
+  }
+  return last;
+}
+
+/**
  * Splits a GFM table row into trimmed cells, keeping escaped pipes (`\|`) and
  * pipes inside inline code spans intact. Returns null when the line has no
  * unescaped pipe outside code spans.
  */
-function hasExactBacktickRun(text: string, from: number, length: number): boolean {
-  for (let i = from; i < text.length; i += 1) {
-    if (text[i] !== "`") continue;
-    let run = 1;
-    while (text[i + run] === "`") run += 1;
-    if (run === length) return true;
-    i += run - 1;
-  }
-  return false;
-}
-
 function splitTableRow(content: string): string[] | null {
   const trimmed = content.trim();
   if (!trimmed.includes("|")) return null;
 
+  const lastRun = lastBacktickRuns(trimmed);
   const cells: string[] = [];
   let current = "";
   let codeFenceLen = 0;
@@ -95,7 +103,7 @@ function splitTableRow(content: string): string[] | null {
       let run = 1;
       while (trimmed[i + run] === "`") run += 1;
       // Only open an inline code span if a matching closing run exists on the line.
-      if (hasExactBacktickRun(trimmed, i + run, run)) {
+      if ((lastRun.get(run) ?? -1) >= i + run) {
         codeFenceLen = run;
       }
       current += trimmed.slice(i, i + run);
@@ -155,6 +163,20 @@ function visibleCellText(cell: string): string {
   return out;
 }
 
+/** A GFM table header row and its delimiter row, or null when the two lines start no table. */
+function tableStart(header: string, delimiter: string) {
+  const headerCells = splitTableRow(header);
+  const delimiterCells = headerCells ? splitTableRow(delimiter) : null;
+  if (
+    !headerCells ||
+    !delimiterCells ||
+    delimiterCells.length !== headerCells.length ||
+    !delimiterCells.every((cell) => DELIMITER_CELL.test(cell))
+  )
+    return null;
+  return { headerCells, delimiterCells };
+}
+
 function applyDefaultAlignment(delimiter: string, direction: "rtl" | "ltr"): string {
   const startsColon = delimiter.startsWith(":");
   const endsColon = delimiter.endsWith(":");
@@ -206,14 +228,9 @@ export function reorderRtlTables(markdown: string, nativeLayoutRtl: boolean): st
     if (nextLine !== undefined) {
       const next = splitPrefix(nextLine);
       if (next.prefix === prefix) {
-        const headerCells = splitTableRow(content);
-        const delimiterCells = headerCells ? splitTableRow(next.content) : null;
-        if (
-          headerCells &&
-          delimiterCells &&
-          delimiterCells.length === headerCells.length &&
-          delimiterCells.every((cell) => DELIMITER_CELL.test(cell))
-        ) {
+        const start = tableStart(content, next.content);
+        if (start) {
+          const { headerCells, delimiterCells } = start;
           const bodyRows: string[][] = [];
           let end = i + 2;
           while (end < lines.length) {
@@ -266,6 +283,73 @@ export function reorderRtlTables(markdown: string, nativeLayoutRtl: boolean): st
 
     output.push(line);
     i += 1;
+  }
+
+  return changed ? output.join(eol) : markdown;
+}
+
+const INDENTED_CODE = /^(?: {4}|\t)/;
+const LIST_ITEM_MARKER = /^\s*(?:[-*+]|\d{1,9}[.)])[ \t]+/;
+
+/** Plain paragraph text, which GFM lets a table header follow without a blank line. */
+function isParagraphLine(content: string): boolean {
+  return (
+    content.trim() !== "" &&
+    !BLOCK_INTERRUPT.test(content) &&
+    !isThematicBreak(content) &&
+    !FENCE_OPEN.test(content)
+  );
+}
+
+/**
+ * The native parser (md4c) starts a table only on the first line of a block, while GFM, as the
+ * web renders it, also lets one follow a paragraph line. A blank line before such a header keeps
+ * the table. Fenced and indented code is left unchanged.
+ */
+export function separateTables(markdown: string): string {
+  if (!markdown.includes("|")) return markdown;
+
+  const eol = markdown.includes("\r\n") ? "\r\n" : "\n";
+  const lines = markdown.split(/\r?\n/);
+  const output: string[] = [];
+  let fence: FenceState | null = null;
+  // The table the previous line belongs to, so its rows are never read as prose.
+  let table: { prefix: string; delimiterAt: number } | null = null;
+  let changed = false;
+
+  for (const [i, line] of lines.entries()) {
+    const { prefix, content } = splitPrefix(line);
+    if (fence) {
+      if (prefix === fence.prefix && isClosingFence(content, fence)) fence = null;
+      output.push(line);
+      continue;
+    }
+    // A fence may also open on a list item's first line.
+    fence = openFence(prefix, content.replace(LIST_ITEM_MARKER, ""));
+    if (fence) table = null;
+    // As in GFM, any line up to a blank line or another block continues the table.
+    if (
+      table &&
+      (table.prefix !== prefix || (i !== table.delimiterAt && !isParagraphLine(content)))
+    )
+      table = null;
+    const below: PrefixedLine | null =
+      lines[i + 1] === undefined ? null : splitPrefix(lines[i + 1]!);
+    if (
+      !fence &&
+      !table &&
+      !INDENTED_CODE.test(content) &&
+      below?.prefix === prefix &&
+      tableStart(content, below.content)
+    ) {
+      const above: PrefixedLine | null = i > 0 ? splitPrefix(lines[i - 1]!) : null;
+      if (above?.prefix === prefix && isParagraphLine(above.content)) {
+        output.push(prefix.trimEnd());
+        changed = true;
+      }
+      table = { prefix, delimiterAt: i + 1 };
+    }
+    output.push(line);
   }
 
   return changed ? output.join(eol) : markdown;
