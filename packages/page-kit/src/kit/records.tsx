@@ -555,7 +555,7 @@ export function RecordBoard({
     list.fields.find((field) => field.id === groupBy && field.type === "select") ??
     list.fields.find((field) => field.type === "select");
   if (!group?.options?.length)
-    return <RecordTable list={list} records={some} fields={fields} format={format} />;
+    return <RecordTable list={list} records={some} fields={fields} format={format} add={add} />;
   const records = shownRecords(list, some);
   const custom = format && typeof format === "object" ? format : undefined;
   const heading = titleField(list.fields);
