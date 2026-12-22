@@ -1,6 +1,12 @@
+// @vitest-environment jsdom
+
+import { deferred } from "@rakazo/core/test-async";
 import { requireOptionalNativeModule } from "expo-modules-core";
+import { act, createElement, Suspense, startTransition } from "react";
+import { createRoot } from "react-dom/client";
 import { beforeEach, expect, it, vi } from "vitest";
 import { addDropTarget } from "./file-drop";
+import { useFileDrop } from "./use-file-drop";
 
 vi.mock("expo-modules-core", () => ({ requireOptionalNativeModule: vi.fn() }));
 
@@ -163,4 +169,34 @@ it("consumes empty completions without shifting the next drop's owner", () => {
   expect(second).toHaveBeenCalledWith({ files: [], skipped: ["extra.png"] });
   removeSecond();
   removeFirst();
+});
+
+it("keeps pending drops with the visible composer while another chat suspends", async () => {
+  vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+  const root = createRoot(document.createElement("div"));
+  const visible = vi.fn();
+  const pending = vi.fn();
+  const waiting = deferred();
+  function Composer({ chat }: { chat: string }) {
+    useFileDrop(chat, chat === "first" ? visible : pending, {
+      enabled: true,
+      maxBytes: 100,
+      maxFiles: 2,
+    });
+    if (chat === "second") throw waiting.promise;
+    return chat;
+  }
+  function render(chat: string) {
+    root.render(createElement(Suspense, { fallback: null }, createElement(Composer, { chat })));
+  }
+  try {
+    await act(() => render("first"));
+    startDrop();
+    await act(() => startTransition(() => render("second")));
+    drop({ files: [], skipped: ["extra.png"] });
+    expect([visible.mock.calls.length, pending.mock.calls.length]).toEqual([1, 0]);
+  } finally {
+    await act(() => root.unmount());
+    vi.unstubAllGlobals();
+  }
 });
