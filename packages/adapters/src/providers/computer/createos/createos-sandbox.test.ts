@@ -645,6 +645,18 @@ describe("CreateOSSandboxProvider", () => {
     expect(fixture.calls.some((route) => route.endsWith("/mouse/scroll"))).toBe(true);
   });
 
+  it("stops the settle pause once the run is cancelled", async () => {
+    const controller = new AbortController();
+    controller.abort();
+    await expect(
+      provider(createosFixture()).act(
+        computer,
+        { actions: [], settleMs: 5_000, observe: false },
+        { ...context, signal: controller.signal },
+      ),
+    ).rejects.toThrow();
+  });
+
   it("exports the workspace after a graphical action alone", async () => {
     const fixture = createosFixture();
     const target = provider(fixture);

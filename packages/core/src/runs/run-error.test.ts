@@ -1172,11 +1172,11 @@ describe("the one action that fixes a failed run", () => {
     },
   );
 
-  it("says a model sign-in expired and opens the connections", () => {
+  it("says a model sign-in expired and asks to sign in again", () => {
     expect(normalizeRunError(MODEL_SIGN_IN_EXPIRED_ERROR)).toEqual({
-      summary: MODEL_SIGN_IN_EXPIRED_ERROR,
+      summary: "Your model provider signed you out. Sign in again to keep using it.",
       details: MODEL_SIGN_IN_EXPIRED_ERROR,
-      recovery: "connection",
+      recovery: "signIn",
     });
   });
 });

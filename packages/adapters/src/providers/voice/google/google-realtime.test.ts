@@ -70,6 +70,8 @@ describe("Google Gemini realtime session", () => {
         model: "gemini-live-duplex-1",
         audioFormat: "pcm16_24k",
         instructions: "",
+        initialHistory: "Earlier chat",
+        delegation: { instructions: "", context: "It is Tuesday." },
         tools: [{ name: "ask_bot", description: "Look up", parameters: {} }],
         onCaption: captions,
         onEvent: (e) => events.push(e),
@@ -77,7 +79,12 @@ describe("Google Gemini realtime session", () => {
       context,
       { url },
     );
-    expect(received[0]).toMatchObject({ event_type: "interaction.create", store: false });
+    expect(received[0]).toMatchObject({
+      event_type: "interaction.create",
+      store: false,
+      input: "It is Tuesday.\n\nEarlier chat",
+      input_mode: "silent",
+    });
     const send = (event_type: string, data: object) =>
       sockets[0]!.send(JSON.stringify({ event_type, ...data }));
     send("output.audio.append", { data: "AAAA" });

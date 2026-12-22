@@ -412,9 +412,8 @@ postgres("live voice bridge (PostgreSQL)", () => {
         recent: true,
         historySeeded: mode === "setup",
       });
-      const history = delegates
-        ? session.request.delegation?.context
-        : session.request.initialHistory;
+      const history = session.request.initialHistory;
+      expect(session.request.delegation?.context).not.toContain("jacket");
       expect(history).toMatch(/jacket for cycling.*Which colour.*Green or blue/s);
       expect(history).not.toContain("too old");
       expect(history).not.toContain("private receipt");

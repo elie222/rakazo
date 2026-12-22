@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import type { PageCollectionField, PageRecord } from "@rakazo/contracts";
 import type { ReactElement } from "react";
-import { act } from "react";
+import { act, useState } from "react";
 import { createRoot } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { useCollection } from "./collection.js";
@@ -156,6 +156,22 @@ describe("useCollection", () => {
     expect(last()?.id).not.toBe(stale?.id);
   });
 
+  it("catches up after the whole page stopped listening to changes", async () => {
+    const id = declare();
+    render(<Names id={id} />);
+    await answer(last(), page([record("a", { name: "Old" })]));
+    unmount?.();
+    posted = [];
+    await send({ type: "rakazo-page:lists-changed" });
+    expect(posted).toHaveLength(0);
+    render(<Names id={id} />);
+    await answer(
+      posted.find((request) => request.source === id),
+      page([record("a", { name: "New" })]),
+    );
+    expect(host.textContent).toContain("ready: New");
+  });
+
   it("names linked records from the page's own source for that list", async () => {
     const [deals, contacts] = [declare(), declare()];
     function Linked() {
@@ -219,6 +235,20 @@ describe("record components", () => {
     expect(host.querySelector(".rk-table")?.textContent).toContain("Acme12.5Lead");
   });
 
+  it("keeps newer records first when undoing a deletion", async () => {
+    render(<App id={declare()} />);
+    const newer = { ...record("b", { name: "New" }), createdAt: "2026-02-01T00:00:00.000Z" };
+    const older = record("a", { name: "Old" });
+    await answer(last(), page([newer, older]));
+    act(() => host.querySelector<HTMLElement>("tbody tr:last-child")?.click());
+    await click("Delete");
+    expect(last()?.change).toEqual({ kind: "delete", recordId: "a" });
+    await answer(last(), { record: null });
+    await click("Undo");
+    await answer(last(), { record: older });
+    expect(host.querySelector("tbody tr")?.textContent).toContain("New");
+  });
+
   it("opens a row, saves only what changed, and brings back what was deleted", async () => {
     render(<App id={declare()} />);
     await answer(
@@ -252,6 +282,22 @@ describe("record components", () => {
     expect(host.querySelector(".rk-undo")).toBeNull();
   });
 
+  it("does not bring back a rejected edit when the next edit also fails", async () => {
+    render(<App id={declare()} />);
+    const fields = [{ id: "done", name: "Done", type: "boolean" }, ...FIELDS];
+    await answer(last(), page([record("a", { name: "Item", done: false })], { fields }));
+    const box = host.querySelector<HTMLInputElement>("tbody input[type=checkbox]")!;
+    await act(async () => box.click());
+    const first = last();
+    await act(async () => box.click());
+    const second = last();
+    expect(first?.change?.values).toEqual({ done: true });
+    expect(second?.change?.values).toEqual({ done: false });
+    await answer(first, { error: "failed" });
+    await answer(second, { error: "failed" });
+    expect(box.checked).toBe(false);
+  });
+
   it("ticks a yes or no in place at once, and takes it back when that was refused", async () => {
     render(<App id={declare()} />);
     const fields = [{ id: "done", name: "Done", type: "boolean" }, ...FIELDS];
@@ -267,6 +313,40 @@ describe("record components", () => {
     expect(box?.checked).toBe(false);
     expect(host.querySelector("tbody [role=alert]")).not.toBeNull();
   });
+
+  it.each(["table", "board"])(
+    "keeps the next %s dialog open when a dismissed save finishes",
+    async (kind) => {
+      function List({ id }: { id: string }) {
+        const list = useCollection(id);
+        return kind === "table" ? <RecordTable list={list} /> : <RecordBoard list={list} />;
+      }
+      render(<List id={declare()} />);
+      await answer(
+        last(),
+        page([
+          record("a", { name: "First", stage: "lead" }),
+          record("b", { name: "Second", stage: "lead" }),
+        ]),
+      );
+      const open = (index: number) =>
+        act(() =>
+          host
+            .querySelectorAll<HTMLElement>(kind === "table" ? "tbody tr" : ".rk-board-card")
+            [index]!.click(),
+        );
+      open(0);
+      type("Name", "Updated");
+      await click("Save");
+      const pending = last();
+      await click("Close");
+      open(1);
+      const next = type("Name", "Unsent");
+      await answer(pending, { record: record("a", { name: "Updated", stage: "lead" }) });
+      expect(next.isConnected).toBe(true);
+      expect(next.value).toBe("Unsent");
+    },
+  );
 
   it("starts a record added under a filtered table with that table's values", async () => {
     const id = declare();
@@ -292,6 +372,22 @@ describe("record components", () => {
     expect(last()?.change).toEqual({ kind: "update", recordId: "a", values: { stage: "won" } });
   });
 
+  it("does not move a failed tick to another row after a list refresh", async () => {
+    function List({ id }: { id: string }) {
+      return <RecordTable list={useCollection(id)} />;
+    }
+    render(<List id={declare()} />);
+    const fields = [...FIELDS, { id: "done", name: "Done", type: "boolean" }];
+    const first = record("a", { name: "First" });
+    await answer(last(), page([first], { fields }));
+    await act(async () => host.querySelector<HTMLInputElement>("tbody input")!.click());
+    await answer(last(), { error: "failed" });
+    expect(host.querySelector("tbody [role=alert]")).not.toBeNull();
+    await send({ type: "rakazo-page:lists-changed" });
+    await answer(last(), page([record("b", { name: "Second" }), first], { fields }));
+    expect(host.querySelector("tbody tr:first-child [role=alert]")).toBeNull();
+  });
+
   it("finds rows of a long table by what they show", async () => {
     function Deals({ id }: { id: string }) {
       return <RecordTable list={useCollection(id)} format={{ amount: (value) => `$${value}` }} />;
@@ -315,6 +411,28 @@ describe("record components", () => {
     expect(rowsFor("deal 12")).toEqual(["Deal 12$112Lead"]);
     expect(rowsFor("won")).toEqual(["Deal 7$107Won"]);
     expect(rowsFor("$119")).toEqual(["Deal 19$119Lead"]);
+  });
+
+  it("does not take focus back from another input after creating a record", async () => {
+    function List({ id }: { id: string }) {
+      return (
+        <>
+          <RecordForm list={useCollection(id)} />
+          <input aria-label="Search" />
+        </>
+      );
+    }
+    render(<List id={declare()} />);
+    await answer(last(), page([]));
+    const name = type("Name", "First");
+    name.focus();
+    await act(async () => {
+      name.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true }));
+    });
+    const search = host.querySelector<HTMLInputElement>('input[aria-label="Search"]')!;
+    search.focus();
+    await answer(last(), { record: record("a", { name: "First" }) });
+    expect(document.activeElement).toBe(search);
   });
 
   it("keeps what is typed while a record is being saved", async () => {
@@ -346,6 +464,34 @@ describe("record components", () => {
     expect(cards()).toBe(150);
   });
 
+  it.each([0, 8100])("offers another Undo after a restore fails after %i ms", async (delay) => {
+    function List({ id }: { id: string }) {
+      return <RecordTable list={useCollection(id)} />;
+    }
+    vi.useFakeTimers();
+    try {
+      render(<List id={declare()} />);
+      await answer(last(), page([record("a", { name: "First" })]));
+      act(() => host.querySelector<HTMLElement>("tbody tr")!.click());
+      await click("Delete");
+      await answer(last(), { record: null });
+      await click("Undo");
+      const restore = last();
+      await act(async () => {
+        vi.advanceTimersByTime(delay);
+      });
+      await answer(restore, { error: "failed" });
+      expect(button("Undo")?.disabled).toBe(false);
+      await click("Undo");
+      expect(last()).not.toBe(restore);
+      expect(last()?.change).toEqual({ kind: "restore", recordId: "a" });
+      await answer(last(), { record: record("a", { name: "First" }) });
+      expect(button("Undo")).toBeUndefined();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it("takes any text for choices without options, however long the text gets", async () => {
     function Form({ id }: { id: string }) {
       return <RecordForm list={useCollection(id)} />;
@@ -369,6 +515,28 @@ describe("record components", () => {
     });
   });
 
+  it("does not submit a previous record's draft to a newly selected record", async () => {
+    function Editor({ id }: { id: string }) {
+      const list = useCollection(id);
+      const [index, select] = useState(0);
+      return (
+        <>
+          <button type="button" onClick={() => select(1)}>
+            Next
+          </button>
+          <RecordForm list={list} record={list.records[index]} />
+        </>
+      );
+    }
+    render(<Editor id={declare()} />);
+    await answer(last(), page([record("a", { name: "First" }), record("b", { name: "Second" })]));
+    type("Name", "Unsent");
+    await click("Next");
+    type("Amount", "3");
+    await click("Save");
+    expect(last()?.change).toEqual({ kind: "update", recordId: "b", values: { amount: "3" } });
+  });
+
   it("only shows records to a reader who may not change them", async () => {
     render(<App id={declare()} />);
     await answer(last(), page([record("a", { name: "Acme", amount: 5 })], { can: [] }));
@@ -378,4 +546,23 @@ describe("record components", () => {
     expect(document.querySelector("dialog input")).toBeNull();
     expect(button("Delete")).toBeUndefined();
   });
+});
+
+it("keeps the editor open for changes typed after Save", async () => {
+  function List({ id }: { id: string }) {
+    return <RecordTable list={useCollection(id)} />;
+  }
+  render(<List id={declare()} />);
+  await answer(last(), page([record("a", { name: "First" })]));
+  act(() => host.querySelector<HTMLElement>("tbody tr")!.click());
+  type("Name", "Second");
+  await click("Save");
+  const name = type("Name", "Third");
+  await answer(last(), { record: record("a", { name: "Second" }) });
+  expect(name.isConnected).toBe(true);
+  expect(name.value).toBe("Third");
+  await click("Save");
+  expect(last()?.change).toEqual({ kind: "update", recordId: "a", values: { name: "Third" } });
+  await answer(last(), { record: record("a", { name: "Third" }) });
+  expect(document.querySelector("dialog")).toBeNull();
 });

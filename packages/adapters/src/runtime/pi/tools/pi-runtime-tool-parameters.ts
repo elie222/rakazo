@@ -494,6 +494,8 @@ function enumUnion(values: readonly unknown[], options: FieldOptions = {}) {
 }
 
 export function jsonField(spec: unknown): ReturnType<typeof Type.String> {
+  // The boolean schema `true` accepts any JSON value, as an absent `items` does.
+  if (spec === true) return Type.Unknown() as never;
   if (!spec || typeof spec !== "object" || Array.isArray(spec)) return Type.String();
   const definition = spec as Record<string, unknown>;
   const options = fieldOptions(definition);
@@ -573,7 +575,7 @@ export function jsonField(spec: unknown): ReturnType<typeof Type.String> {
     if (typeof definition.minItems === "number") arrayOptions.minItems = definition.minItems;
     if (typeof definition.maxItems === "number") arrayOptions.maxItems = definition.maxItems;
     if (definition.uniqueItems === true) arrayOptions.uniqueItems = true;
-    return Type.Array(jsonField(definition.items), arrayOptions) as never;
+    return Type.Array(jsonField(definition.items ?? true), arrayOptions) as never;
   }
   if (type === "object") return jsonSchemaParameters(definition, options) as never;
   return Type.String({

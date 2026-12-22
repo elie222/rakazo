@@ -38,7 +38,11 @@ export class BoatCommands {
     const file = shellQuote(archive);
     await bestEffort(
       "remove workspace archive and batch lists",
-      this.rawCommand(id, `rm -f -- ${file} ${file}.list ${file}.part.[0-9]*`, 10),
+      this.rawCommand(
+        id,
+        `rm -f -- ${file} ${file}.list ${file}.known ${file}.stored ${file}.part.[0-9]*`,
+        10,
+      ),
     );
   }
 

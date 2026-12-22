@@ -165,13 +165,20 @@ function onMessage(event: MessageEvent) {
 }
 
 function subscribe(listener: () => void) {
-  if (listeners.size === 0) window.addEventListener("message", onMessage);
+  if (listeners.size === 0) {
+    window.addEventListener("message", onMessage);
+    // A change signal may have arrived while no part of the page was listening.
+    for (const store of stores.values())
+      if (store.loading || store.status === "ready" || store.status === "error") void load(store);
+  }
   listeners.add(listener);
   return () => {
     listeners.delete(listener);
     if (listeners.size === 0) window.removeEventListener("message", onMessage);
   };
 }
+
+const rejected = new WeakMap<PageRecord, PageRecord>();
 
 /** Shows an edit at once, before the server has it; returns how to take it back. */
 function preview(store: Store, { recordId, values }: { recordId: string; values: Values }) {
@@ -187,7 +194,13 @@ function preview(store: Store, { recordId, values }: { recordId: string; values:
   const swap = (from: PageRecord, to: PageRecord) =>
     commit(store, { records: store.records.map((item) => (item === from ? to : item)) });
   swap(old, shown);
-  return () => swap(shown, old);
+  return () => {
+    // A later edit may still hold this preview as its rollback target.
+    rejected.set(shown, old);
+    let previous = old;
+    while (rejected.has(previous)) previous = rejected.get(previous)!;
+    swap(shown, previous);
+  };
 }
 
 async function change(store: Store, wanted: PageCollectionChange): Promise<PageRecord | null> {
@@ -206,7 +219,11 @@ async function change(store: Store, wanted: PageCollectionChange): Promise<PageR
     ? store.records.filter((item) => item.id !== id)
     : known
       ? store.records.map((item) => (item.id === id ? record : item))
-      : [record, ...store.records];
+      : [record, ...store.records].sort((a, b) => {
+          // Match the list cursor order, including restored records and late create replies.
+          if (a.createdAt !== b.createdAt) return a.createdAt > b.createdAt ? -1 : 1;
+          return a.id > b.id ? -1 : a.id < b.id ? 1 : 0;
+        });
   commit(store, { records });
   return record;
 }

@@ -1,6 +1,9 @@
 import type { CollectionField } from "@rakazo/contracts";
 import { ClientError, localDayOfIso } from "@rakazo/core";
 import type { Prisma, PrismaClient } from "../generated/prisma/client.js";
+import { groupsOf } from "./collection-groups.js";
+import type { Tally } from "./collection-tally.js";
+import { add, emptyTally, tallied } from "./collection-tally.js";
 import type { CollectionActor } from "./collections.js";
 import { readCollectionFields, readRecordValues, requireVisibleCollection } from "./collections.js";
 
@@ -109,32 +112,6 @@ export type CollectionSummaryInput = {
   to?: string;
 };
 
-type Tally = { count: number; numbers: number; sum: number; min: number; max: number };
-const emptyTally = (): Tally => ({
-  count: 0,
-  numbers: 0,
-  sum: 0,
-  min: Number.POSITIVE_INFINITY,
-  max: Number.NEGATIVE_INFINITY,
-});
-
-/** Adding cents as floats drifts, so sums drop the digits past any real precision. */
-const rounded = (value: number) => Number(value.toPrecision(12));
-
-function tallied({ count, numbers, sum, min, max }: Tally, withNumbers: boolean) {
-  if (!withNumbers) return { count };
-  if (!numbers) return { count, sum: 0 };
-  return { count, sum: rounded(sum), average: rounded(sum / numbers), min, max };
-}
-
-function groupsOf(field: CollectionField, value: unknown): string[] {
-  if (value === undefined || value === null || value === "") return ["(empty)"];
-  if (field.type === "date") return [(localDayOfIso(String(value)) ?? String(value)).slice(0, 7)];
-  const label = (item: unknown) =>
-    field.options?.find((option) => option.id === item)?.label ?? String(item);
-  return Array.isArray(value) ? value.map(label) : [label(value)];
-}
-
 /**
  * Totals over every record of a list, counted here rather than by the model from the rows it can
  * see. Values may be encrypted at rest, so they are read in batches instead of summed in SQL.
@@ -161,14 +138,6 @@ export async function summarizeCollection(
     throw new ClientError("BAD_REQUEST", "from and to need date_field");
   const total = emptyTally();
   const groups = new Map<string, Tally>();
-  const add = (tally: Tally, value: unknown) => {
-    tally.count += 1;
-    if (typeof value !== "number") return;
-    tally.numbers += 1;
-    tally.sum += value;
-    tally.min = Math.min(tally.min, value);
-    tally.max = Math.max(tally.max, value);
-  };
   for (let cursor: string | null | undefined; cursor !== null; ) {
     const page = await pageOf(prisma, collection, cursor ? afterCursor(cursor) : {});
     cursor = page.nextCursor;
@@ -188,7 +157,11 @@ export async function summarizeCollection(
     }
   }
   const sorted = [...groups].sort(([a, x], [b, y]) =>
-    group?.type === "date" ? b.localeCompare(a) : number ? y.sum - x.sum : y.count - x.count,
+    group?.type === "date"
+      ? b.localeCompare(a)
+      : number
+        ? y.sum.comparedTo(x.sum)
+        : y.count - x.count,
   );
   return {
     ...tallied(total, number !== undefined),

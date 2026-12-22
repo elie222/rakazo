@@ -20,6 +20,12 @@ it.skipIf(process.platform !== "darwin").each([
     "modules/rakazo-live-audio/ios/LiveSpeechPlayer.swift",
     "voice-overlap",
   ],
+  [
+    "plays live speech without gaps of its own",
+    "5",
+    "modules/rakazo-live-audio/ios/LiveSpeechPlayer.swift",
+    "speech-gaps",
+  ],
 ])(
   "%s",
   (_name, version, source, fixture) => {

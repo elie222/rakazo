@@ -202,14 +202,7 @@ function FieldInput({
 }
 
 /** Fields to add a record to a list, or to change one; draws nothing for a reader who may not. */
-export function RecordForm({
-  list: given,
-  record,
-  fields,
-  defaults,
-  submitLabel,
-  onSaved,
-}: {
+type RecordFormProps = {
   list?: PageCollection;
   record?: PageRecord;
   fields?: string[];
@@ -217,7 +210,21 @@ export function RecordForm({
   defaults?: Values;
   submitLabel?: string;
   onSaved?: (record: PageRecord) => void;
-}) {
+};
+
+export function RecordForm(props: RecordFormProps) {
+  return <RecordEditor key={JSON.stringify([props.list?.id, props.record?.id])} {...props} />;
+}
+
+function RecordEditor({
+  list: given,
+  record,
+  fields,
+  defaults,
+  submitLabel,
+  onSaved,
+  onFinish,
+}: RecordFormProps & { onFinish?: () => void }) {
   const words = useWords();
   const list = asList(given);
   const editing = record?.values ? record : undefined;
@@ -225,6 +232,7 @@ export function RecordForm({
   const [draft, setDraft] = useState<Values>({});
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
+  const revision = useRef(0);
   const form = useRef<HTMLDivElement>(null);
   if (!list) return null;
   if (list.status !== "ready") return editing ? null : <ListNotice list={list} />;
@@ -236,6 +244,7 @@ export function RecordForm({
 
   async function submit() {
     if (!list || saving) return;
+    const submitted = revision.current;
     const from = document.activeElement;
     setSaving(true);
     setError("");
@@ -250,10 +259,11 @@ export function RecordForm({
         Object.fromEntries(Object.entries(now).filter(([id, value]) => value !== draft[id])),
       );
       onSaved?.(saved);
+      if (revision.current === submitted) onFinish?.();
       // Ready for the next one, without raising a phone's keyboard over what was just added.
       const active = document.activeElement;
       const typing = active instanceof HTMLInputElement;
-      const moved = active !== from && form.current?.contains(active);
+      const moved = active !== from && active !== document.body;
       if (!editing && !moved && (typing || !matchMedia("(pointer:coarse)").matches))
         form.current?.querySelector<HTMLElement>("input,select,textarea")?.focus({
           preventScroll: true,
@@ -289,7 +299,10 @@ export function RecordForm({
                 ? editing.values[field.id]
                 : starting[field.id]
           }
-          onChange={(value) => setDraft((old) => ({ ...old, [field.id]: value }))}
+          onChange={(value) => {
+            revision.current++;
+            setDraft((old) => ({ ...old, [field.id]: value }));
+          }}
         />
       ))}
       <div className="rk-form-end">
@@ -361,12 +374,13 @@ function RecordDialog({
       onClose={onClose}
     >
       {editable ? (
-        <RecordForm
+        <RecordEditor
+          key={JSON.stringify([list.id, record?.id])}
           list={list}
           record={record}
           fields={fields}
           defaults={defaults}
-          onSaved={onClose}
+          onFinish={onClose}
         />
       ) : record ? (
         <Properties
@@ -499,7 +513,12 @@ export function RecordTable({
                 field.type === "url" || field.type === "email" ? list.text(record, field.id) : null;
               return {
                 text: tickable(field) ? (
-                  <Tick list={list} field={field} record={record} />
+                  <Tick
+                    key={JSON.stringify([list.id, record.id, field.id])}
+                    list={list}
+                    field={field}
+                    record={record}
+                  />
                 ) : (
                   (text ?? (
                     <DisplayValue list={list} field={field} record={record} format={custom} />
@@ -529,7 +548,12 @@ export function RecordTable({
       {add !== false && list.canCreate ? (
         <Button label={words.t("add")} onClick={() => setOpen({ defaults })} />
       ) : null}
-      <OpenRecord list={list} open={open} format={custom} onClose={() => setOpen(null)} />
+      <OpenRecord
+        list={list}
+        open={open}
+        format={custom}
+        onClose={() => setOpen((current) => (current === open ? null : current))}
+      />
     </div>
   );
 }
@@ -684,7 +708,12 @@ export function RecordBoard({
         </p>
       ) : null}
       <CutOff list={list} />
-      <OpenRecord list={list} open={open} format={custom} onClose={() => setOpen(null)} />
+      <OpenRecord
+        list={list}
+        open={open}
+        format={custom}
+        onClose={() => setOpen((current) => (current === open ? null : current))}
+      />
     </div>
   );
 }

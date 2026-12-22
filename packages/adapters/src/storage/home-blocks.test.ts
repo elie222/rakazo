@@ -2,6 +2,7 @@ import { createHash } from "node:crypto";
 import { Readable } from "node:stream";
 import { buffer } from "node:stream/consumers";
 import { expect, it } from "vitest";
+import { StoredPart } from "./home-archive.js";
 import { compressHome, decodeHome } from "./home-blocks.js";
 import { homePartGroups } from "./home-incremental.js";
 
@@ -43,6 +44,7 @@ it("packs a hundred thousand one-MiB files within the backup index budget", asyn
   let bytes = 0;
   let largest = 0;
   for await (const group of homePartGroups(archive())) {
+    if (group instanceof StoredPart) throw new Error("Unexpected stored part");
     const size = group.reduce((n, chunk) => n + chunk.length, 0);
     largest = Math.max(largest, size);
     bytes += size;

@@ -1,4 +1,4 @@
-import { createHash, randomBytes } from "node:crypto";
+import { createHash, randomBytes, randomUUID } from "node:crypto";
 import {
   chmod,
   mkdir,
@@ -31,10 +31,11 @@ import {
   RestoreFiles,
   restoreComputerWorkspace,
 } from "../computers/computer-workspace.js";
-import { exportStaging, WorkspaceExport } from "../computers/workspace-export.js";
+import { StoredFileExport } from "../computers/stored-file-export.js";
 import { createAgentHomeStore } from "./create-home-store.js";
 import { LocalAgentHomeStore } from "./home.js";
 import { unpackHome } from "./home-archive.js";
+import { StoredParts } from "./home-incremental.js";
 import {
   HomeSaveConflictError,
   ObjectAgentHomeStore,
@@ -473,7 +474,7 @@ describe("ObjectAgentHomeStore", () => {
       expect(await readFile(path.join(reader.pathFor("bot-1"), name), "utf8")).toBe(payload);
   });
 
-  it("keeps the published backup on interruption and repairs a corrupted shared block from staging", async ({
+  it("keeps the published backup on interruption and uploads a lost or truncated shared block again", async ({
     onTestFinished,
   }) => {
     vi.useFakeTimers({ toFake: ["Date"] });
@@ -505,14 +506,87 @@ describe("ObjectAgentHomeStore", () => {
     ).rejects.toThrow();
     expect((await records.load("bot-1"))?.revision).toBe(previous);
     expect((await exported(await otherHost(), "bot-1")).marker).toBe("a");
-    const parts = [...storage.objects].filter(([key]) => key.includes("/blocks/"));
-    for (const [, part] of parts) part.bytes.fill(0);
-    await expect((await otherHost()).hydrate("bot-1")).rejects.toThrow();
+    const damage = [
+      () => {
+        for (const key of [...storage.objects.keys()])
+          if (key.includes("/blocks/")) storage.objects.delete(key);
+      },
+      () => {
+        for (const [key, part] of storage.objects)
+          if (key.includes("/blocks/")) part.bytes = part.bytes.subarray(1);
+      },
+    ];
+    for (const [round, lose] of damage.entries()) {
+      lose();
+      await expect((await otherHost()).hydrate("bot-1")).rejects.toThrow();
+      await writeFile(path.join(dir, "marker"), `repaired ${round}`);
+      await writer.commit("bot-1", dir, context);
+      expect((await exported(await otherHost(), "bot-1")).marker).toBe(`repaired ${round}`);
+      // The unchanged save checks for lost parts too.
+      lose();
+      await writer.commit("bot-1", dir, context);
+      expect((await exported(await otherHost(), "bot-1")).marker).toBe(`repaired ${round}`);
+    }
+  });
+
+  it("reads back only what a later save wrote, and everything on the day's first save", async ({
+    onTestFinished,
+  }) => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(new Date("2026-05-10T12:00:00Z"));
+    onTestFinished(() => {
+      vi.useRealTimers();
+    });
+    const { root, storage, records, otherHost } = await setup();
+    const writer = new ObjectAgentHomeStore(
+      root,
+      storage,
+      records,
+      undefined,
+      undefined,
+      true,
+      "true",
+    );
+    const dir = await staged({ marker: "a" });
+    const payload = randomBytes(3 * 1024 ** 2);
+    await writeFile(path.join(dir, "payload"), payload);
+    const get = storage.get.bind(storage);
+    let read = 0;
+    vi.spyOn(storage, "get").mockImplementation(async function* (key) {
+      for await (const chunk of get(key)) {
+        read += chunk.length;
+        yield chunk;
+      }
+    });
+    const save = async () => {
+      read = 0;
+      const revision = await writer.commit("bot-1", dir, context);
+      return { revision, read };
+    };
+    expect((await save()).read).toBeGreaterThan(payload.length);
+    await writeFile(path.join(dir, "marker"), "b");
+    const edited = await save();
+    expect(edited.read).toBeLessThan(65536);
+    const unchanged = await save();
+    expect(unchanged.revision).toBe(edited.revision);
+    expect(unchanged.read).toBeLessThan(65536);
+    const reader = await otherHost();
+    await reader.hydrate("bot-1");
+    expect((await readFile(path.join(reader.pathFor("bot-1"), "payload"))).equals(payload)).toBe(
+      true,
+    );
+    // A part this save wrote must still survive being read back.
+    const put = storage.put.bind(storage);
+    vi.spyOn(storage, "put").mockImplementationOnce(async (...args) => {
+      await put(...args);
+      storage.objects.get(args[0])!.bytes.fill(0);
+    });
+    await writeFile(path.join(dir, "marker"), "c");
     const repaired = await writer.commit("bot-1", dir, context);
     expect(repaired).not.toContain("-b1-");
-    expect((await exported(await otherHost(), "bot-1")).marker).toBe("b");
-    await writer.sweep(Date.now() + 48 * 3600000);
-    expect([...storage.objects.keys()]).not.toContain(parts.at(-1)![0]);
+    expect((await exported(await otherHost(), "bot-1")).marker).toBe("c");
+    vi.setSystemTime(new Date("2026-05-11T12:00:00Z"));
+    expect((await save()).read).toBeGreaterThan(payload.length);
   });
 
   it("closes a cancelled export download and preserves the prior cache", async () => {
@@ -2376,11 +2450,13 @@ describe("the local cache of object-backed homes", () => {
     size -= 2;
     await expect(save()).rejects.toThrow(/exceeds declared/);
     size++;
-    await expect(
-      save(() => {
+    payload.fill(66);
+    expect(
+      await save(() => {
         rows[0]!.screenGeneration = 42;
       }),
-    ).rejects.toBeInstanceOf(HomeSaveConflictError);
+    ).toBeUndefined();
+    payload.fill(65);
     expect(rows[0]!.homeStorageRevision).toBe(revision);
     const cold = await otherHost();
     const guest = await staged({});
@@ -2416,95 +2492,15 @@ describe("the local cache of object-backed homes", () => {
     });
   });
 
-  it("reuses a staged pilot file only for the same guest and retries a damaged copy", async ({
-    onTestFinished,
-  }) => {
-    vi.useFakeTimers({ toFake: ["Date", "setTimeout", "clearTimeout"] });
-    onTestFinished(() => {
-      vi.useRealTimers();
-    });
-    const { root, storage, records, otherHost } = await setup();
-    const store = new ObjectAgentHomeStore(
-      root,
-      storage,
-      records,
-      undefined,
-      { maxBytes: 32 * 1024 ** 2, maxFiles: 100 },
-      true,
-      `sha256:${createHash("sha256").update("bot-1").digest("hex")}`,
-    );
-    const bytes = Buffer.alloc(16 * 1024 ** 2, 65);
-    const { sandbox } = remoteSandbox(async function* () {});
-    let marker = "a";
-    const attempts: string[] = [];
-    sandbox.exportWorkspace = async function* (_, ctx, limits) {
-      yield { path: "marker", content: Buffer.from(marker) };
-      const plan = WorkspaceExport.plans.get(limits!);
-      await plan?.prepare(ctx.signal);
-      const id = plan?.candidates.keys().next().value;
-      if (plan && id) {
-        attempts.push("reuse");
-        yield* plan.recover(`RKZ2 ${id}:0 END`, ctx.signal);
-      } else {
-        attempts.push("full");
-        const file = {
-          path: "nested/payload",
-          body: (async function* () {
-            yield bytes;
-          })(),
-        };
-        yield plan ? plan.observe(file) : file;
-      }
-    };
-    const save = () => checkpointComputerWorkspace(store, sandbox, "bot-1", boatComputer, context);
-    const first = await save();
-    expect(await save()).toBe(first);
-    expect(attempts).toEqual(["full", "reuse"]);
-    const foreign = new WorkspaceExport(
-      { maxFiles: 1, maxBytes: bytes.length },
-      store,
-      "bot-1",
-      "other-guest",
-    );
-    await foreign.prepare(context.signal);
-    expect(foreign.candidates.size).toBe(0);
-    const directory = path.join(root, "staging");
-    const cache = path.join(directory, (await readdir(directory))[0]!);
-    await writeFile(path.join(cache, (await readdir(cache))[0]!), Buffer.alloc(bytes.length));
-    expect(await save()).toBe(first);
-    expect(attempts).toEqual(["full", "reuse", "reuse", "full"]);
-    expect(await readdir(directory)).not.toContain(path.basename(cache));
-    marker = "b";
-    expect(await save()).not.toBe(first);
-    await vi.advanceTimersByTimeAsync(10 * 60_000);
-    await save();
-    expect(attempts.slice(-2)).toEqual(["reuse", "full"]);
-    // A competing write leaves room for the export only if the previous cache is released.
-    const next = await store.createStaging();
-    try {
-      const free = async () => 2 * 1024 ** 3 + bytes.length * 2;
-      const disk = await exportStaging(store, next.path, bytes.length * 2, free);
-      expect(disk.available).toBe(bytes.length * 2);
-      expect(await readdir(directory)).toEqual([path.basename(next.path)]);
-    } finally {
-      await next.remove();
-    }
-    const reader = await otherHost();
-    await reader.hydrate("bot-1");
-    expect(await readFile(path.join(reader.pathFor("bot-1"), "marker"), "utf8")).toBe(marker);
-    expect(
-      (await readFile(path.join(reader.pathFor("bot-1"), "nested/payload"))).equals(bytes),
-    ).toBe(true);
-  });
-
-  it("skips the previous payload for same-size edits while still verifying unchanged exports", async ({
+  it("copies only changed large files and publishes nothing for an unchanged computer", async ({
     onTestFinished,
   }) => {
     vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(new Date("2026-05-10T12:00:00Z"));
     onTestFinished(() => {
       vi.useRealTimers();
     });
-    const { root, storage, records } = await setup();
+    const { root, storage, records, rows, otherHost, prisma } = await setup();
     const store = new ObjectAgentHomeStore(
       root,
       storage,
@@ -2512,41 +2508,136 @@ describe("the local cache of object-backed homes", () => {
       undefined,
       undefined,
       true,
-      `sha256:${createHash("sha256").update("bot-1").digest("hex")}`,
+      "true",
     );
+    const files = new Map([
+      ["small", Buffer.from("a")],
+      ["video", randomBytes(9 * 1024 ** 2)],
+      ["dir/clip", randomBytes(2 * 1024 ** 2)],
+    ]);
     const { sandbox } = remoteSandbox(async function* () {});
-    let value = "a";
-    let reverse = false;
-    sandbox.exportWorkspace = async function* (_, ctx, limits) {
-      const plan = WorkspaceExport.plans.get(limits!)!;
-      await plan.prepare(ctx.signal);
-      for (const path of reverse ? ["first", "second"] : ["second", "first"]) {
-        if (path === "first") {
-          yield plan.observe({ path, content: Buffer.from(value) });
+    let copied: string[] = [];
+    const keep = new Set<string>();
+    // Stands in for the computer: it sees only the proofs, and reports the files it left out.
+    sandbox.exportWorkspace = async function* (_, _ctx, limits) {
+      const plan = StoredFileExport.plans.get(limits!)!;
+      const known = new Set<string>();
+      for (let i = 0; i < plan.proofs.length; i += 32)
+        known.add(plan.proofs.subarray(i, i + 32).toString("hex"));
+      const sha = (bytes: Uint8Array | string) => createHash("sha256").update(bytes).digest("hex");
+      const report: string[] = [];
+      copied = [];
+      for (const [name, content] of files) {
+        const hashes: string[] = [];
+        for (let i = 0; i < content.length; i += 8 * 1024 ** 2)
+          hashes.push(sha(content.subarray(i, i + 8 * 1024 ** 2)));
+        if (content.length >= 2 * 1024 ** 2 && hashes.every((hash) => known.has(sha(hash)))) {
+          report.push(JSON.stringify([name, 0, content.length, hashes]));
           continue;
         }
-        const file = {
-          path,
-          body: (async function* () {
-            yield Buffer.from("constant");
-          })(),
-        };
-        yield plan.observe(file);
+        copied.push(name);
+        yield { path: name, content };
       }
+      yield* plan.files(Buffer.from([...report, "END"].join("\n")), (name) => name);
     };
-    const save = () => checkpointComputerWorkspace(store, sandbox, "bot-1", boatComputer, context);
-    const first = await save();
-    const originalParts = [...storage.objects.keys()].filter((key) => key.includes("/blocks/"));
-    expect(originalParts).toHaveLength(1);
-    const downloads = vi.spyOn(storage, "get");
-    value = "b";
-    const edited = await save();
-    expect(edited).not.toBe(first);
-    expect(downloads.mock.calls.map(([key]) => key)).not.toContain(originalParts[0]);
-    downloads.mockClear();
-    reverse = true;
-    expect(await save()).toBe(edited);
-    expect(downloads).toHaveBeenCalled();
+    const save = (onExported?: () => void) =>
+      checkpointComputerWorkspace(store, sandbox, "bot-1", boatComputer, context, {
+        prisma: prisma as PrismaClient,
+        computer: { ...boatComputer, scope: "bot", spaceId: "space-1" },
+        onExported,
+      });
+    const restored = async () => {
+      const reader = await otherHost();
+      await reader.hydrate("bot-1");
+      for (const [name, content] of files)
+        expect((await readFile(path.join(reader.pathFor("bot-1"), name))).equals(content)).toBe(
+          true,
+        );
+    };
+    await save();
+    expect(copied).toEqual(["small", "video", "dir/clip"]);
+    const unchanged = await save();
+    expect(copied).toEqual(["small"]);
+    const objects = storage.objects.size;
+    expect(await save()).toBe(unchanged);
+    expect(storage.objects.size).toBe(objects);
+    await restored();
+
+    files.set("small", Buffer.from("edited"));
+    files.get("video")![8 * 1024 ** 2] = files.get("video")![8 * 1024 ** 2]! ^ 1;
+    expect(await save()).not.toBe(unchanged);
+    expect(copied).toEqual(["small", "video"]);
+    await restored();
+
+    // A file changed since the day's baseline is still not copied again.
+    files.set("small", Buffer.from("edited again"));
+    await save();
+    expect(copied).toEqual(["small"]);
+    await restored();
+    const repeated = rows[0]!.homeStorageRevision;
+    // Nor does an unchanged save copy, within storage, parts it has no use for.
+    const puts = vi.spyOn(storage, "put");
+    expect(await save()).toBe(repeated);
+    expect(puts).not.toHaveBeenCalled();
+    puts.mockRestore();
+
+    // A lost part is no longer offered, so its file is copied again.
+    const clip = [...storage.objects].find(([, { bytes }]) => {
+      const size = bytes.length - 2 * 1024 ** 2;
+      return size > 0 && size < 65536;
+    })!;
+    storage.objects.delete(clip[0]);
+    await save();
+    expect(copied).toEqual(["small", "dir/clip"]);
+    await restored();
+
+    // A computer that restarted meanwhile is saved later instead.
+    const current = rows[0]!.homeStorageRevision;
+    expect(
+      await save(() => {
+        rows[0]!.screenGeneration = 42;
+      }),
+    ).toBeUndefined();
+    expect(rows[0]!.homeStorageRevision).toBe(current);
+
+    // A new day's baseline is built from the parts of the last save.
+    vi.setSystemTime(new Date("2026-05-11T12:00:00Z"));
+    for (const key of storage.objects.keys()) keep.add(key);
+    await save();
+    expect(copied).toEqual(["small"]);
+    await restored();
+    await store.sweep(Date.now() + 48 * 3600000);
+    await restored();
+
+    // A damaged part is found when it is copied, and the save starts over from the computer.
+    vi.setSystemTime(new Date("2026-05-12T12:00:00Z"));
+    for (const [key, { bytes }] of storage.objects)
+      if (!keep.has(key) && bytes.length > 1024 ** 2) bytes.fill(0);
+    await save();
+    expect(copied).toEqual(["small", "video", "dir/clip"]);
+    await restored();
+  });
+
+  it("refuses a report naming parts that are not stored or do not fit the file", async () => {
+    const mib = 1024 ** 2;
+    const hash = "a".repeat(64);
+    const part = { id: randomUUID(), hash, bytes: 3 * mib, baseline: true };
+    const stock = new StoredParts(new MemoryObjectStorage(), {} as never, { own: "a", base: "a" }, [
+      part,
+    ]);
+    const plan = new StoredFileExport({ maxBytes: mib, maxFiles: 1 }, stock);
+    const read = (size: number, hashes: string[]) =>
+      plan.files(Buffer.from(`${JSON.stringify(["a", 0, size, hashes])}\nEND`), (name) => name);
+    expect(read(3 * mib, [hash])).toHaveLength(1);
+    const cut = Buffer.from(JSON.stringify(["a", 0, 3 * mib, [hash]]));
+    expect(() => plan.files(cut, (name) => name)).toThrow(/Incomplete/);
+    for (const [size, hashes] of [
+      [3 * mib - 1, [hash]],
+      [3 * mib, [hash, hash]],
+      [3 * mib, ["b".repeat(64)]],
+      [3 * mib, []],
+    ] as const)
+      expect(() => read(size, [...hashes])).toThrow();
   });
 
   it("skips comparison only for a known different export of the current revision", async ({

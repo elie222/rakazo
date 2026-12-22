@@ -153,13 +153,46 @@ describe("SpaceSettingsPanel", () => {
     expect(container.querySelector('[role="alert"]')).toBeNull();
   });
 
-  it("renames the space when its name field is left", async () => {
+  it.each([null, "Support "])(
+    "does not undo a refreshed rename on blur with draft %j",
+    async (draft) => {
+      const onRename = vi.fn(async () => undefined);
+      await render({ onRename });
+      const input = container.querySelector("input") as HTMLInputElement;
+      input.focus();
+      if (draft) await type(draft);
+      const space = { id: "space-a", name: "Inbox", canRename: true, canDelete: true };
+      await render({ space, onRename });
+      await act(async () => input.blur());
+      expect(onRename).not.toHaveBeenCalled();
+      expect(input.value).toBe("Inbox");
+    },
+  );
+
+  it("keeps an edit across a roster refresh and cancels to the latest name", async () => {
     const onRename = vi.fn(async () => undefined);
+    await render({ onRename });
+    await type("Draft");
+    const space = { id: "space-a", name: "Inbox", canRename: true, canDelete: true };
+    await render({ space, onRename });
+    expect(container.querySelector("input")?.value).toBe("Draft");
+    await commit("Escape");
+    expect(container.querySelector("input")?.value).toBe("Inbox");
+    expect(onRename).not.toHaveBeenCalled();
+  });
+
+  it("renames the space when its name field is left", async () => {
+    const finish = deferred();
+    const onRename = vi.fn(() => finish.promise);
     await render({ onRename });
     expect(container.querySelector("input")?.value).toBe("Support");
     await type("  Help desk  ");
     await commit();
     expect(onRename).toHaveBeenCalledWith("Help desk", client);
+    // The shell applies the rename before its roster refresh finishes.
+    const space = { id: "space-a", name: "Help desk", canRename: true, canDelete: true };
+    await render({ space, onRename });
+    await act(async () => finish.resolve());
     expect(container.querySelector("input")?.value).toBe("Help desk");
   });
 
