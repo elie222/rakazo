@@ -59,11 +59,11 @@ function SkillEditor({ id }: { id?: string }) {
       });
       return null;
     },
+    write: (saved, _content, set) => {
+      if (saved) return set(skillRead.queryKey, () => saved);
+    },
     onSaved: (saved) => {
-      if (!saved) return router.back();
-      const { queryKey } = skillRead;
-      void queryClient.cancelQueries({ queryKey, exact: true });
-      queryClient.setQueryData(queryKey, saved);
+      if (!saved) router.back();
     },
     onFailed: (failure) => announceToScreenReader(saveFailure(failure)),
   });
