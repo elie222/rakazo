@@ -152,6 +152,8 @@ export function useInboxChatActions({
             kind === "bot" ? t`Could not archive bot` : t`Could not update chat`,
             errorText(err, t`Try again.`),
           );
+          await loadBots();
+          return;
         }
         try {
           await loadBots();

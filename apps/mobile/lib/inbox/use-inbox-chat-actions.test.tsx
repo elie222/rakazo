@@ -727,3 +727,28 @@ it("keeps both earlier swipes ahead of a newly opened chat, even during a slow r
     await Promise.all([read, unread]);
   }
 });
+
+it("keeps a retry hidden when the failed archive's refresh finishes", async () => {
+  const reload = deferred();
+  const retry = deferred();
+  let first = true;
+  const h = await handlers(async () => {
+    if (first) {
+      first = false;
+      throw new Error("offline");
+    }
+    await retry.promise;
+  });
+  h.loadBots.mockReturnValueOnce(reload.promise);
+  const failed = h.runRowAction("bot", { id: "b1" }, "archive");
+  await vi.waitFor(() => expect(h.loadBots).toHaveBeenCalledOnce());
+  const pending = h.runRowAction("bot", { id: "b1" }, "archive");
+  await vi.waitFor(() => expect(h.state.archiving.has("bot:b1")).toBe(true));
+  reload.resolve();
+  await failed;
+  const other = h.runRowAction("group", { id: "g1" }, "archive");
+  await vi.waitFor(() => expect(h.state.archiving.has("group:g1")).toBe(true));
+  expect(withoutArchiving("bot", h.state.bots, h.state.archiving)).toEqual([]);
+  retry.resolve();
+  await Promise.all([pending, other]);
+});
