@@ -314,6 +314,40 @@ describe("record components", () => {
     expect(host.querySelector("tbody [role=alert]")).not.toBeNull();
   });
 
+  it.each(["table", "board"])(
+    "keeps the next %s dialog open when a dismissed save finishes",
+    async (kind) => {
+      function List({ id }: { id: string }) {
+        const list = useCollection(id);
+        return kind === "table" ? <RecordTable list={list} /> : <RecordBoard list={list} />;
+      }
+      render(<List id={declare()} />);
+      await answer(
+        last(),
+        page([
+          record("a", { name: "First", stage: "lead" }),
+          record("b", { name: "Second", stage: "lead" }),
+        ]),
+      );
+      const open = (index: number) =>
+        act(() =>
+          host
+            .querySelectorAll<HTMLElement>(kind === "table" ? "tbody tr" : ".rk-board-card")
+            [index]!.click(),
+        );
+      open(0);
+      type("Name", "Updated");
+      await click("Save");
+      const pending = last();
+      await click("Close");
+      open(1);
+      const next = type("Name", "Unsent");
+      await answer(pending, { record: record("a", { name: "Updated", stage: "lead" }) });
+      expect(next.isConnected).toBe(true);
+      expect(next.value).toBe("Unsent");
+    },
+  );
+
   it("starts a record added under a filtered table with that table's values", async () => {
     const id = declare();
     function Won() {
