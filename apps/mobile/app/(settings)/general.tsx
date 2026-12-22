@@ -168,6 +168,7 @@ export default function General() {
     DEFAULT_LIVE_NOTIFICATION_SETTINGS,
   );
   const [notificationsReady, setNotificationsReady] = useState(Platform.OS !== "android");
+  const liveRequested = useRef(notifications.liveConnection);
   const notificationQueue = useRef<ReturnType<
     typeof createQueuedSave<LiveNotificationSettings>
   > | null>(null);
@@ -232,7 +233,10 @@ export default function General() {
 
   function updateNotifications(next: LiveNotificationSettings) {
     notificationQueue.current ??= createQueuedSave(notifications, {
-      onChange: setNotifications,
+      onChange: (settings) => {
+        liveRequested.current = settings.liveConnection;
+        setNotifications(settings);
+      },
       equals: (a, b) =>
         a.liveConnection === b.liveConnection &&
         a.messages === b.messages &&
@@ -247,7 +251,11 @@ export default function General() {
         );
       },
       onSaved: async (settings) => {
-        if (settings.liveConnection && !(await canPostPromotedNotifications())) {
+        if (
+          settings.liveConnection &&
+          !(await canPostPromotedNotifications()) &&
+          liveRequested.current
+        ) {
           await openPromotedNotificationSettings();
         }
         await registerPushToken();
