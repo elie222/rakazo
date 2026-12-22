@@ -34,11 +34,8 @@ export function codeModeRecorder(
       items = parseCodeModeActivity(task.codeModeActivity);
     }
     items = [...items, { ...entry, runId }].slice(-32);
-    await prisma.task.update({
-      where,
-      data: { codeModeActivity: JSON.stringify(items) },
-      select: { id: true },
-    });
+    // Matches nothing once another worker took the run over; that worker records its own calls.
+    await prisma.task.updateMany({ where, data: { codeModeActivity: JSON.stringify(items) } });
   };
 }
 

@@ -231,12 +231,11 @@ recovery host and transfer destination must support incremental reads before
 you enable writes. Set `HOME_STORAGE_INCREMENTAL=true` alongside
 `HOME_STORAGE_COMPRESSION=zstd` to opt in for remote exports to object storage.
 
-With these settings, Boat exports above 5 GiB or the available staging budget
-stream into encrypted blocks. Cold restores of incremental backups stream back to the guest
+With these settings, Boat exports stream into encrypted blocks without staging. Cold restores of incremental backups stream back to the guest
 without a full server checkout. Set `WORKSPACE_SAVE_MAX_GB` consistently on all writers
 (up to 100 GiB). This still counts uncompressed files. Allow guest space for
 archive transfer and extraction, and budget for a full verification read on
-each save. Other providers and local home edits still need staging space.
+the first save of each UTC day. Other providers and local home edits still need staging space.
 
 For a single-workspace pilot, use `HOME_STORAGE_INCREMENTAL=sha256:<digest>`
 instead of `true`. Compute the lowercase SHA-256 hex digest of the exact UTF-8
@@ -253,12 +252,32 @@ combine them in one full upload so future edits can reuse both. A new UTC day
 starts an independent baseline. The sweep keeps baseline parts while any
 retained revision depends on them. Include the entire home prefix in copies.
 
-On supported guests the same worker can also skip downloading up to eight files
-of at least 16 MiB each. Both the guest and the worker must verify the contents
-against a previous save. A cold cache uses a full export. A stale copy triggers
-a fresh export before publication. The full workspace still counts toward save
-limits. Track guest transfer savings with `computer.workspace_archive` and its
-`reusedBytes` field. The complete backup is read back before publication.
+Boat computers send files of at least 2 MiB in parts of 8 MiB, and leave out
+the parts a backup already holds. The worker sends digests of the stored parts'
+hashes. The computer hashes each part and names it when it is already stored,
+so changes are found from contents and never from timestamps. A large file that
+changed, or whose copy was interrupted, sends only what is missing. Smaller
+files are always copied. The first save of each UTC day builds its new baseline
+by copying unchanged parts within object storage, checking each against its
+hash. A part that cannot be read makes that save copy everything from the
+computer. This needs `python3` in the guest; without it every save copies
+everything. The full workspace still counts toward save limits. Track
+the savings with `computer.workspace_archive` and its `reusedBytes` field.
+
+A streamed save that is interrupted, for example because a bot needs its
+computer or the worker restarts, leaves an encrypted record of the parts it
+stored. The next save within 20 hours continues from them, however often it is
+interrupted. `home.resumed` on `home.storage.uploaded` shows that it did. The
+sweep removes parts that no save picked up after a day.
+
+Each part a streamed save writes is read back at once. For staged saves, the
+first save of each UTC day is read back in full before publication, and later
+saves that day read back their index and the parts they wrote. Reused parts
+were read back when they were written, so these saves only confirm that each
+is still stored at its recorded size, and upload any that is not. An unchanged
+workspace is compared by content hash. Damage that keeps a part's size is
+therefore repaired by the next day's first save, or found by a restore.
+`home.verify.full` on `home.storage.uploaded` shows which check ran.
 Allow for more object requests. Monitor `home.reused.bytes` for the uncompressed
 bytes reused and `home.object.bytes` for bytes written on uploaded revisions.
 
@@ -393,6 +412,9 @@ in MiB (1 MiB = 1,048,576 bytes). It defaults to `10` and must be a positive int
 Set it in `.env` and restart the API, worker, and Docker supervisor (when used). Web, desktop, and mobile use the
 limit advertised by the server. If a reverse proxy limits request bodies, allow
 room for base64 encoding (about 4/3 of the file size) and the JSON envelope.
+
+Generated videos are downloaded directly from the provider to artifact storage,
+with a separate 50 MiB limit. This does not raise the upload or computer transfer limit.
 
 Files sent in direct messages from chat apps download in the background, up to
 `MAX_UPLOAD_SIZE_MB`, with retries. The sender is told when a file can't be received.

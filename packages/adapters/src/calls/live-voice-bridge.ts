@@ -452,7 +452,7 @@ export class LiveVoiceBridge {
             const caller = { timeZone: user?.timezone, language: params.language };
             /** The facts of the call, for its first session or for one that takes over. */
             const callContext = (goingOn?: { said: string; working: boolean }) =>
-              [liveVoiceCallContext(new Date(), caller, goingOn), chat, opening?.context]
+              [liveVoiceCallContext(new Date(), caller, goingOn), opening?.context]
                 .filter(Boolean)
                 .join("\n\n");
             return {

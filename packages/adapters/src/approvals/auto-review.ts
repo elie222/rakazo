@@ -525,6 +525,7 @@ export async function runAutoReviewJudge(
             region: input.region,
             zeroDataRetention: input.zeroDataRetention,
             baseUrl: input.baseUrl,
+            apiProtocol: input.apiProtocol,
             headers: input.headers,
             allowPrivateEndpoint: input.allowPrivateEndpoint,
             cacheCapabilities: input.cacheCapabilities,
@@ -615,6 +616,7 @@ export type LlmAutoReviewOptions = {
   region?: string;
   zeroDataRetention?: boolean;
   baseUrl?: string;
+  apiProtocol?: AgentRunModel["apiProtocol"];
   headers?: Record<string, string>;
   allowPrivateEndpoint?: boolean;
   cacheCapabilities?: CacheCapabilities;

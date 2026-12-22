@@ -58,10 +58,11 @@ export default function NewSection() {
         contentContainerStyle={{ padding: 24 }}
         keyboardShouldPersistTaps="handled"
       >
-        {spaces.length > 1 ? (
+        {spaces.length > 1 || (targetMissing && spaces.length === 1) ? (
           <View style={{ marginBottom: 20 }}>
             <MenuPicker
               label={t`Space`}
+              placeholder={t`Select`}
               choices={spaces.map((space) => ({ key: space.id, label: space.name }))}
               value={spaceId ?? ""}
               onChange={setSpaceId}

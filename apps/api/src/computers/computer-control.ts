@@ -36,6 +36,7 @@ import type { Actor, AwakeHours, ComputerStatus } from "@rakazo/contracts";
 import { COMPUTER_CONTROL_ALREADY_HELD } from "@rakazo/contracts";
 import {
   ACTIVE_RUN_STATUSES,
+  abortableDelay,
   ClientError,
   computerUsingRuns,
   controlAfterPause,
@@ -95,7 +96,8 @@ export async function acquireBootLease(
       if (holder?.status === "waiting_takeover") return { lease: holder.lease, owned: false };
       if (!holder || (ACTIVE_RUN_STATUSES as readonly string[]).includes(holder.status))
         throw error;
-      await new Promise((resolve) => setTimeout(resolve, BOOT_LEASE_RETRY_MS));
+      await abortableDelay(BOOT_LEASE_RETRY_MS, input.signal);
+      input.signal?.throwIfAborted();
     }
   }
 }
@@ -579,6 +581,18 @@ export async function keepComputerAwake(deps: RouterDeps, computerId: string) {
     data: { updatedAt: new Date() },
   });
   scheduleComputerSleep(deps.jobs, computerId);
+}
+
+/**
+ * What a stop records for a machine its provider lost: the reference stays when its disk held the
+ * only current copy. Reads the row again, because a save can be refused after `computer` was read.
+ */
+export async function lostMachine(
+  prisma: PrismaClient,
+  computer: Parameters<typeof needsOriginalDisk>[0] & { id: string },
+): Promise<"kept" | "gone"> {
+  const current = await prisma.computer.findUnique({ where: { id: computer.id } });
+  return needsOriginalDisk(current ?? computer) ? "kept" : "gone";
 }
 
 export function withViewOnly(url: string, viewOnly: boolean) {

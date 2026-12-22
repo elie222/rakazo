@@ -150,6 +150,27 @@ describe("call session", () => {
     expect(listen).toHaveBeenCalledOnce();
   });
 
+  it("releases a live-only answer when the browser has no WebSocket", async () => {
+    vi.stubGlobal("WebSocket", undefined);
+    try {
+      const settle = vi.fn();
+      startCall({
+        botId: "call-bot",
+        botName: "Test",
+        realtime: true,
+        realtimeOnly: true,
+        answered: { callId: "incoming", opening: "Hello", settle },
+      });
+      await vi.advanceTimersByTimeAsync(0);
+      expect(settle.mock.calls).toEqual([[false]]);
+      expect(getSnapshot()).toBeNull();
+      expect(pickUp).not.toHaveBeenCalled();
+      expect(speak).not.toHaveBeenCalled();
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
   it("ends a refused live call that must not be billed to the voice provider", async () => {
     const live = await liveCall({ realtimeOnly: true });
     live.onFallback("No voice time left.");

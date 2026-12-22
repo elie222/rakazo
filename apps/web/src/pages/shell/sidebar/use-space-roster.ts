@@ -141,7 +141,7 @@ export function useSpaceRoster({
   const [firstBotDue, setFirstBotDue] = useState(true);
   const [archivedBots, setArchivedBots] = useState<Bot[]>(seed?.archivedBots ?? []);
   const [archivedGroups, setArchivedGroups] = useState<Group[]>(seed?.archivedGroups ?? []);
-  const [initialBotsLoaded, setInitialBotsLoaded] = useState(Boolean(seed));
+  const [rosterRefreshed, setRosterRefreshed] = useState(false);
   // A failed first load falls back to the shell, whose re-reads and footer can still recover.
   const [initialLoadFailed, setInitialLoadFailed] = useState(false);
   const [bootstrapMe, setBootstrapMe] = useState<Me | null | undefined>(seed?.me);
@@ -183,6 +183,7 @@ export function useSpaceRoster({
   }, [bootstrapMe?.phoneCallsEnabled]);
   const botsRefreshEpoch = useRef(0);
   const botsRefreshApplied = useRef(0);
+  const retryTray = useRef<(() => void) | null>(null);
   const archivedBotsRefreshEpoch = useRef(0);
   const renderedPath = useRef("");
   renderedPath.current = useLocation().pathname;
@@ -259,8 +260,9 @@ export function useSpaceRoster({
         ),
       );
       setFirstBotDue(navigation.firstBotDue !== false);
-      setInitialBotsLoaded(true);
+      setRosterRefreshed(true);
       botsRefreshApplied.current = request;
+      retryTray.current?.();
       pendingRouteDecisionRef.current = null;
       const decideRoute = (route: ChatRoute) => {
         if (
@@ -472,8 +474,10 @@ export function useSpaceRoster({
     archivedGroups,
     setArchivedGroups,
     setBotSections,
-    initialBotsLoaded,
-    setInitialBotsLoaded,
+    initialBotsLoaded: Boolean(seed) || rosterRefreshed,
+    rosterRefreshed,
+    retryTray,
+    setRosterRefreshed,
     initialLoadFailed,
     setInitialLoadFailed,
     bootstrapMe,
@@ -545,7 +549,7 @@ export function useSpaceBootstrap({
     spaces,
     setSpaces,
     setFirstBotDue,
-    setInitialBotsLoaded,
+    setRosterRefreshed,
     setInitialLoadFailed,
     bootstrapMe,
     setBootstrapMe,
@@ -646,7 +650,7 @@ export function useSpaceBootstrap({
             roster.mergeOtherSpaceOrder(previous, bootstrap.spaces, otherSpaceEpochsAtStart),
           );
           setFirstBotDue(bootstrap.firstBotDue !== false);
-          setInitialBotsLoaded(true);
+          setRosterRefreshed(true);
         }
         // A seeded shell already loads its chat live; this older copy must not replace it.
         if (!seed && !groupId && bootstrap.thread) {
@@ -688,12 +692,7 @@ export function useSpaceBootstrap({
           navigate(`/onboarding${linkedPlanSearch(window.location.search)}`, { replace: true });
           return;
         }
-        if (route.groupId) {
-          redirectKeepingOverlay(firstThreadRoute(bootstrap.bots, groupList));
-          return;
-        }
-        const selectedBotId = bootstrap.thread?.botId ?? bootstrap.bots[0]?.id;
-        if (selectedBotId) redirectKeepingOverlay(`/app/${selectedBotId}`);
+        redirectKeepingOverlay(firstThreadRoute(bootstrap.bots, groupList));
       })
       .catch(() => {
         if (cancelled) return;

@@ -232,13 +232,18 @@ export function createThreadRunClassifier(prisma: MessageDb) {
     if (!runId) return "ordinary";
     let kind = cache.get(runId);
     if (!kind) {
-      kind = prisma.run
+      const lookup: Promise<ThreadRunKind> = prisma.run
         .findUnique({ where: { id: runId }, select: { trigger: true } })
         .then((run) => {
           if (run?.trigger === "bot_message") return "peer";
           return isBackgroundRunTrigger(run?.trigger) ? "background" : "ordinary";
+        })
+        .catch((error) => {
+          if (cache.get(runId) === lookup) cache.delete(runId);
+          throw error;
         });
-      cache.set(runId, kind);
+      kind = lookup;
+      cache.set(runId, lookup);
     }
     return kind;
   };

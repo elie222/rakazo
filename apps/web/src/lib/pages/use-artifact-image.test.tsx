@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { deferred } from "@rakazo/core/test-async";
-import { act } from "react";
+import { act, Profiler } from "react";
 import type { Root } from "react-dom/client";
 import { createRoot } from "react-dom/client";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
@@ -193,4 +193,28 @@ it("does not retain a pending download after the gallery removes its slide", asy
   await act(async () => pending.resolve(artifactBlob));
   await act(async () => root.render(<CachedImage selected="b" available={available} />));
   expect(revokeObjectURL).toHaveBeenCalledExactlyOnceWith("blob:image/png");
+});
+
+it("never commits the previous picture under a new selection while its download is pending", async () => {
+  answerSizes();
+  const pending = deferred<Blob>();
+  const commits = new Set<string>();
+  function render(selected: string) {
+    root.render(
+      <Profiler
+        id="picture"
+        onRender={() => {
+          const image = container.querySelector("img");
+          if (image) commits.add(`${image.alt}=${image.src}`);
+        }}
+      >
+        <CachedImage selected={selected} />
+      </Profiler>,
+    );
+  }
+  await act(async () => render("a"));
+  vi.mocked(fetchArtifactBlob).mockReturnValueOnce(pending.promise);
+  act(() => render("b"));
+  await act(async () => pending.resolve(new Blob(["b"], { type: "image/b" })));
+  expect([...commits]).toEqual(["a=blob:image/a", "b=blob:image/b"]);
 });

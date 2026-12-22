@@ -5,6 +5,7 @@ import {
   activeThreadRuns,
   buildComposerMentionOptions,
   chatUserBubbleColors,
+  composerMentionGroup,
   isComposingProgress,
   isRunWaitingOnUser,
   isRunWorking,
@@ -45,6 +46,7 @@ import { CallKeyboardContext } from "../../lib/calls/call-keyboard-context";
 import { useCallSession } from "../../lib/calls/call-session";
 import { composerDraftScope } from "../../lib/composer/composer-draft";
 import { useComposerModel } from "../../lib/composer/composer-model";
+import { ComposerOfferContext } from "../../lib/composer/composer-offer";
 import { useUiLocale } from "../../lib/i18n/i18n";
 import { readableGutters } from "../../lib/layout/adaptive-layout";
 import {
@@ -292,22 +294,15 @@ export function Thread({ sessionEpoch, userId }: { sessionEpoch: number; userId:
     [userId, botId, groupId, shownThreadId],
   );
   const attachments = useThreadAttachments({ botId, groupId, readOnly, uploadConfig, draftScope });
-  const echoed = useMemo(
-    () =>
-      snap && (snap.groupId ?? snap.botId) === threadKey
-        ? new Set(
-            snap.messages.flatMap((message) =>
-              message.role === "user" && message.seq !== undefined ? [message.seq] : [],
-            ),
-          )
-        : undefined,
-    [snap, threadKey],
+  const feedback = useThreadFeedback(
+    sideThreadId ?? threadKey,
+    newClientId,
+    snap && (snap.groupId ?? snap.botId) === threadKey ? snap.messages : undefined,
   );
-  const feedback = useThreadFeedback(sideThreadId ?? threadKey, newClientId, echoed);
   const { error, errorFromFetch, setError } = feedback;
   const setFetchError = (value: string | null) => setError(value, { fetch: true });
   const [selectableText, setSelectableText] = useState<string | null>(null);
-  const transcript = useThreadTranscript(snap?.messages, inGroup);
+  const transcript = useThreadTranscript(snap?.messages, inGroup, pinnedNewerCursor);
   const { reactionView, peerTranscript, setExpandedPeerMarkers } = transcript;
   const visibleMessages = transcript.visibleMessages;
   const selection = useThreadSelection({ threadKey, focused, messages: visibleMessages });
@@ -324,26 +319,12 @@ export function Thread({ sessionEpoch, userId }: { sessionEpoch: number; userId:
     () =>
       buildComposerMentionOptions({
         query: "",
-        includeEveryone: inGroup,
+        ...composerMentionGroup(groupId, groupMembers),
         people,
         myUserId: userId,
-        currentGroupId: groupId,
-        groupMemberNames: groupMembers?.map((member) => member.name),
-        groupMemberBotIds: groupMembers?.map((member) => member.botId),
-        bots: mentionBots.map((bot) => ({
-          id: bot.id,
-          name: bot.name,
-          color: bot.color,
-          avatarSet: bot.avatarSet,
-        })),
-        groups: mentionGroups.map((group) => ({ id: group.id, name: group.name })),
-        routines: mentionRoutines.map((routine) => ({
-          id: routine.id,
-          name: routine.name,
-          crons: routine.crons,
-          botId: routine.botId,
-          botName: routine.botName,
-        })),
+        bots: mentionBots,
+        groups: mentionGroups,
+        routines: mentionRoutines,
         connectors: mentionConnectors,
         cronLabels: cronLabels(locale),
       }),
@@ -352,7 +333,6 @@ export function Thread({ sessionEpoch, userId }: { sessionEpoch: number; userId:
       groupMembers,
       people,
       userId,
-      inGroup,
       locale,
       mentionBots,
       mentionConnectors,
@@ -784,27 +764,29 @@ export function Thread({ sessionEpoch, userId }: { sessionEpoch: number; userId:
         />
         {/* The keyboard's padding shrinks this, so the floating composer rides above it. */}
         <View style={{ flex: 1 }}>
-          <NewestPageCards.Provider value={newestPages}>
-            <ThreadMessageList
-              scroll={scroll}
-              pinnedListHandlers={paging.pinnedListHandlers}
-              threadKey={threadKey}
-              headerClearance={headerClearance}
-              bottomInset={bottomInset}
-              columnPadding={columnPadding}
-              visibleMessages={visibleMessages}
-              liveItems={liveItems}
-              renderItem={renderItem}
-              renderMessageRow={renderMessageRow}
-              extraData={listExtraData}
-              loadEarlierControl={loadEarlierControl}
-              failedSendBubbles={failedSendBubbles}
-              errorNotice={errorNotice}
-              workingFooter={workingFooter}
-              loadingNewer={paging.loadingNewer}
-              showLatest={showLatest}
-            />
-          </NewestPageCards.Provider>
+          <ComposerOfferContext value={composer.offerText}>
+            <NewestPageCards.Provider value={newestPages}>
+              <ThreadMessageList
+                scroll={scroll}
+                pinnedListHandlers={paging.pinnedListHandlers}
+                threadKey={threadKey}
+                headerClearance={headerClearance}
+                bottomInset={bottomInset}
+                columnPadding={columnPadding}
+                visibleMessages={visibleMessages}
+                liveItems={liveItems}
+                renderItem={renderItem}
+                renderMessageRow={renderMessageRow}
+                extraData={listExtraData}
+                loadEarlierControl={loadEarlierControl}
+                failedSendBubbles={failedSendBubbles}
+                errorNotice={errorNotice}
+                workingFooter={workingFooter}
+                loadingNewer={paging.loadingNewer}
+                showLatest={showLatest}
+              />
+            </NewestPageCards.Provider>
+          </ComposerOfferContext>
           {headerHeight > 0 ? (
             // Ends halfway down the floating header's 44pt pills.
             <ThreadEdgeFade

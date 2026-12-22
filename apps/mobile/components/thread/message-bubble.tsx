@@ -5,10 +5,12 @@ import { isAttachmentAudioMimeType } from "@rakazo/contracts";
 import type { ChildBotBlock, PeerExchange } from "@rakazo/core";
 import {
   askDetailIsMarkdown,
+  emailApprovalContent,
   isApprovalAskBlock,
   isQuestionAskBlock,
   messagingProviderLabel,
   productOffset,
+  userMentionTargets,
 } from "@rakazo/core";
 import { fontWeight, typeScale } from "@rakazo/ui-tokens";
 import type { ComponentProps, ReactNode } from "react";
@@ -23,7 +25,7 @@ import type { MobileArtifactTarget } from "../../lib/artifacts/artifact-open";
 import { openMobileArtifact } from "../../lib/artifacts/artifact-open";
 import { attachmentGroups } from "../../lib/messages/attachment-groups";
 import { isInlineImageBlock } from "../../lib/messages/inline-image";
-import { UserMentionsContext, userMentionTargets } from "../../lib/messages/message-mentions";
+import { UserMentionsContext } from "../../lib/messages/message-mentions";
 import {
   askOptions,
   hasMessageSenderContent,
@@ -33,7 +35,7 @@ import {
 import type { RoutineEventBlock } from "../../lib/messages/routine-event-label";
 import type { UserBubble } from "../../lib/messages/user-bubble";
 import { withUserBubble } from "../../lib/messages/user-bubble";
-import { useResolvedAppearance } from "../../lib/native/native";
+import { useMobileTokens, useResolvedAppearance } from "../../lib/native/native";
 import { PageCard } from "../../lib/pages/page-card";
 import { botDisplayName, speakerColorFor } from "../../lib/thread/thread-message-text";
 import { AppConnectCard } from "../cards/AppConnectCard";
@@ -81,20 +83,20 @@ export const MessageBubble = memo(function MessageBubble({
 }: ComponentProps<typeof MessageBubbleContent> & {
   mentions?: readonly ChildBotBlock[];
 }) {
-  const { members, onOpenBot } = props;
+  const { members, bots, onOpenBot } = props;
   const userMentions = useMemo(
     () =>
-      members?.length
-        ? { targets: userMentionTargets(members, blockText(props.message)), onOpenBot }
+      props.message.role === "user"
+        ? { targets: userMentionTargets(members ?? [], blockText(props.message), bots), onOpenBot }
         : undefined,
-    [members, onOpenBot, props.message],
+    [members, bots, onOpenBot, props.message],
   );
   const body = (
     <MarkdownLongPressContext.Provider value={props.actionProps.onLongPress}>
       <MessageBubbleWithMentions mentions={mentions} {...props} />
     </MarkdownLongPressContext.Provider>
   );
-  return props.message.role === "user" && userMentions ? (
+  return userMentions?.targets.length ? (
     <UserMentionsContext.Provider value={userMentions}>{body}</UserMentionsContext.Provider>
   ) : (
     body
@@ -181,7 +183,6 @@ function MessageBubbleBody(props: ComponentProps<typeof MessageBubbleContent>) {
           key={`products-${index}`}
           items={first.items}
           actionProps={props.actionProps}
-          target={target}
           cart={{
             messageId: message.id,
             offset: productOffset(message.blocks, message.blocks.indexOf(first)),
@@ -510,7 +511,9 @@ const MessageBubbleContent = memo(function MessageBubbleContent({
                     }
                   />
                 ) : null}
-                {askBlock.routineUpdate ? (
+                {askBlock.emailEnvelope ? (
+                  <EmailApprovalDetail block={askBlock} />
+                ) : askBlock.routineUpdate ? (
                   <RoutineApprovalDetail review={askBlock.routineUpdate} />
                 ) : askBlock.receipt ? (
                   <AskReceiptView receipt={askBlock.receipt} />
@@ -584,6 +587,7 @@ const MessageBubbleContent = memo(function MessageBubbleContent({
                     approval={isApprovalAskBlock(askBlock)}
                     instructions={askBlock.instructionUpdate?.after}
                     routineUpdate={Boolean(askBlock.routineUpdate)}
+                    emailEnvelope={Boolean(askBlock.emailEnvelope)}
                     accessibilityActions={actionProps.accessibilityActions}
                     onAccessibilityAction={actionProps.onAccessibilityAction}
                     onAnswer={(answer) => onAnswer(message, answer)}
@@ -927,5 +931,62 @@ function AgentEventLabel({
         </View>
       ) : null}
     </Pressable>
+  );
+}
+
+function EmailApprovalDetail({ block }: { block: Extract<MessageBlock, { kind: "ask" }> }) {
+  const { t } = useLingui();
+  const tokens = useMobileTokens();
+  const [open, setOpen] = useState(false);
+  const email = emailApprovalContent(block.detail ?? "", open);
+  return (
+    <View style={{ gap: 6, marginTop: 8 }}>
+      {(["to", "cc"] as const).map((field) =>
+        block.emailEnvelope?.[field].length ? (
+          <View key={field} style={{ flexDirection: "row", gap: 12 }}>
+            <Text style={{ ...typeScale.body, color: tokens.mutedForeground, width: 30 }}>
+              {field === "to" ? t`To` : t`Cc`}
+            </Text>
+            <View style={{ flex: 1 }}>
+              {block.emailEnvelope[field].map((address, index) => (
+                <Text
+                  key={`${address}-${index}`}
+                  style={{ ...typeScale.body, color: tokens.foreground }}
+                >
+                  {address}
+                  {block.emailRecipients?.includes(address) ? (
+                    <Text style={{ color: tokens.mutedForeground }}> {t`New`}</Text>
+                  ) : null}
+                </Text>
+              ))}
+            </View>
+          </View>
+        ) : null,
+      )}
+      {email.subject ? (
+        <Text
+          style={{
+            ...typeScale.body,
+            color: tokens.foreground,
+            fontWeight: fontWeight.medium,
+            marginTop: 8,
+          }}
+        >
+          {email.subject}
+        </Text>
+      ) : null}
+      <Text style={{ ...typeScale.body, color: tokens.foreground }}>{email.body}</Text>
+      {email.long ? (
+        <Pressable
+          accessibilityRole="button"
+          accessibilityState={{ expanded: open }}
+          onPress={() => setOpen(!open)}
+        >
+          <Text style={{ ...typeScale.body, color: tokens.mutedForeground }}>
+            {open ? t`Show less` : t`Show more`}
+          </Text>
+        </Pressable>
+      ) : null}
+    </View>
   );
 }

@@ -2,6 +2,7 @@ import { useLingui } from "@lingui/react/macro";
 import type { Bot, Connection, ConnectionCatalogItem, Group, Routine } from "@rakazo/contracts";
 import {
   buildComposerMentionOptions,
+  composerMentionGroup,
   connectedAppMarks,
   createRoutineMentionBatcher,
   mentionConnectorsFrom,
@@ -120,26 +121,12 @@ export function useComposerMentions({
     () =>
       buildComposerMentionOptions({
         query: "",
-        includeEveryone: inGroup,
+        ...composerMentionGroup(groupId, groupMembers),
         people,
         myUserId: userId,
-        currentGroupId: groupId,
-        groupMemberNames: groupMembers?.map((member) => member.name),
-        groupMemberBotIds: groupMembers?.map((member) => member.botId),
-        bots: bots.map((bot) => ({
-          id: bot.id,
-          name: bot.name,
-          color: bot.color,
-          avatarSet: bot.avatarSet,
-        })),
-        groups: groups.map((group) => ({ id: group.id, name: group.name })),
-        routines: mentionRoutines.map((routine) => ({
-          id: routine.id,
-          name: routine.name,
-          crons: routine.crons,
-          botId: routine.botId,
-          botName: routine.botName,
-        })),
+        bots,
+        groups,
+        routines: mentionRoutines,
         connectors: mentionConnectors,
         cronLabels: cronLabels(i18n.locale),
       }),
@@ -151,7 +138,6 @@ export function useComposerMentions({
       groupMembers,
       groups,
       i18n.locale,
-      inGroup,
       mentionConnectors,
       mentionRoutines,
     ],

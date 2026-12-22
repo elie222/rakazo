@@ -51,7 +51,18 @@ export type MediaGenerationErrorCode =
   | "provider_failure"
   | "output_limit";
 export class MediaGenerationError extends Error {
-  constructor(public readonly code: MediaGenerationErrorCode) {
+  constructor(
+    public readonly code: MediaGenerationErrorCode,
+    public readonly diagnostic?:
+      | `http_${number}`
+      | "timeout"
+      | "network"
+      | "invalid_json"
+      | "invalid_response"
+      | "download"
+      | "invalid_image"
+      | "invalid_base64",
+  ) {
     super(`Media generation: ${code}`);
     this.name = "MediaGenerationError";
   }

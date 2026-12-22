@@ -306,6 +306,7 @@ function Home({
     snoozeChat,
   } = useInboxChatActions({
     confirmationActive: inboxShown,
+    inboxRequestId,
     loadBots,
     setBots,
     setGroups,

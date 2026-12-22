@@ -40,7 +40,7 @@ export const attachFileWithScreenshot: ConnectorTool = {
     ...attachFileTool.inputSchema,
     properties: {
       ...attachFileTool.inputSchema.properties,
-      screenshot: { type: "boolean", const: true },
+      screenshot: { type: "boolean", const: true, description: "Only without path." },
     },
     required: [],
     oneOf: [{ required: ["path"] }, { required: ["screenshot"] }],
