@@ -595,6 +595,7 @@ msgid "{excess, plural, one {Backup skipped. Move at least # file out of the wor
 msgstr "{excess, plural, other {ข้ามการสำรองข้อมูลแล้ว ย้ายอย่างน้อย # ไฟล์ออกจากเวิร์กสเปซ}}"
 
 #: apps/mobile/components/thread/message-bubble.tsx
+#: apps/web/src/pages/shell/chat/handoff-row.tsx
 msgid "{from} messaged {to}"
 msgstr "{from} ส่งข้อความถึง {to}"
 
@@ -16421,11 +16422,13 @@ msgstr "เข้าสู่ระบบ"
 #: apps/mobile/components/settings/account-deletion.tsx
 #: apps/mobile/components/vault/confirm-identity.tsx
 #: apps/mobile/lib/auth/passkey.ts
+#: apps/mobile/lib/cards/run-error-presentation.ts
 #: apps/web/src/components/account/AccountAccess.tsx
 #: apps/web/src/components/account/ConfirmIdentityDialog.tsx
 #: apps/web/src/lib/auth/passkeys.ts
 #: apps/web/src/pages/model-settings/connection-controls.tsx
 #: apps/web/src/pages/model-settings/providers-section.tsx
+#: apps/web/src/pages/shell/composer/composer-error.tsx
 #: packages/i18n/src/user-error.ts
 msgid "Sign in again"
 msgstr "เข้าสู่ระบบอีกครั้ง"
@@ -17613,11 +17616,6 @@ msgstr "สภาพแวดล้อมของเซิร์ฟเวอร
 #: apps/web/src/components/pages/SharePopover.tsx
 msgid "The shared link stops working"
 msgstr "ลิงก์ที่แชร์จะใช้ไม่ได้"
-
-#. js-lingui-explicit-id
-#: packages/i18n/src/run-error.ts
-msgid "The sign-in token expired or was revoked. Connect that model provider again."
-msgstr "โทเค็นการเข้าสู่ระบบหมดอายุหรือถูกเพิกถอน เชื่อมต่อผู้ให้บริการโมเดลนั้นอีกครั้ง"
 
 #: apps/mobile/app/meeting-transcript.tsx
 #: apps/web/src/pages/shell/meetings/meeting-transcript.tsx
@@ -19775,6 +19773,16 @@ msgstr "พร้อมใช้งานแล้ว"
 msgid "You're not a server admin"
 msgstr "คุณไม่ได้เป็นผู้ดูแลเซิร์ฟเวอร์"
 
+#: apps/mobile/lib/models/model-sign-in.ts
+#: apps/web/src/pages/shell/composer/composer-error.tsx
+msgid "You're signed in again."
+msgstr "คุณเข้าสู่ระบบอีกครั้งแล้ว"
+
+#: apps/mobile/lib/models/model-sign-in.ts
+#: apps/web/src/pages/shell/composer/composer-error.tsx
+msgid "Your {name} sign-in expired."
+msgstr "การเข้าสู่ระบบ {name} ของคุณหมดอายุแล้ว"
+
 #: apps/mobile/app/(settings)/account.tsx
 #: apps/mobile/app/(settings)/profile.tsx
 msgid "Your account"
@@ -19876,6 +19884,11 @@ msgstr "ช่วงทดลองใช้ฟรีเริ่มแล้ว
 #: packages/i18n/src/run-error.ts
 msgid "Your model provider"
 msgstr "ผู้ให้บริการโมเดลของคุณ"
+
+#. js-lingui-explicit-id
+#: packages/i18n/src/run-error.ts
+msgid "Your model provider signed you out. Sign in again to keep using it."
+msgstr "ผู้ให้บริการโมเดลของคุณออกจากระบบให้คุณ เข้าสู่ระบบอีกครั้งเพื่อใช้งานต่อ"
 
 #: apps/web/src/pages/auth/Auth.tsx
 msgid "Your name"

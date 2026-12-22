@@ -1468,19 +1468,27 @@ describe("updateScheduleFromTool", () => {
     row: Record<string, unknown> | null = weekly,
     mcpEvents?: Parameters<typeof updateScheduleFromTool>[0]["mcpEvents"],
   ) {
+    const publishSpaceChange = vi.fn(async (): Promise<void> => undefined);
     const findFirst = vi.fn(async () => row);
     const updateMany = vi.fn(async () => ({ count: row ? 1 : 0 }));
-    const enqueue = vi.fn(async () => undefined);
-    const cancel = vi.fn(async () => undefined);
+    const enqueue = vi.fn(async (_job: unknown) => undefined);
+    const cancel = vi.fn(async (_key: string) => undefined);
     const append = vi.fn(async () => undefined);
     const deps = {
       mcpEvents,
       prisma: {
+        $transaction: async (run: (client: unknown) => Promise<unknown>) =>
+          run({ routine: { updateMany } }),
         routine: { findFirst, updateMany, count: vi.fn(async () => 0) },
         run: { updateManyAndReturn: vi.fn(async () => []) },
       },
-      events: { append },
-      jobs: { enqueue, cancel },
+      events: { append, publishSpaceChange },
+      jobs: {
+        enqueue,
+        cancel,
+        enqueueIn: (_tx: unknown, job: unknown) => enqueue(job),
+        cancelIn: (_tx: unknown, key: string) => cancel(key),
+      },
     } as unknown as Parameters<typeof updateScheduleFromTool>[0];
     const update = (
       patch: Partial<Parameters<typeof updateScheduleFromTool>[1]>,
@@ -1499,8 +1507,18 @@ describe("updateScheduleFromTool", () => {
         },
         options,
       );
-    return { findFirst, updateMany, enqueue, cancel, append, update };
+    return { findFirst, updateMany, enqueue, cancel, append, update, publishSpaceChange };
   }
+
+  it("keeps a resumed wake when the earlier pause is still publishing its change", async () => {
+    const { update, findFirst, publishSpaceChange, enqueue, cancel } = setup();
+    publishSpaceChange.mockImplementationOnce(async () => {
+      findFirst.mockResolvedValueOnce({ ...weekly, active: false, nextRunAt: null });
+      await expect(update({ active: true })).resolves.toMatchObject({ ok: true });
+    });
+    await expect(update({ active: false })).resolves.toMatchObject({ ok: true });
+    expect(cancel).toHaveBeenCalledBefore(enqueue);
+  });
 
   it.each(impossibleOffsetDates)(
     "does not update to an impossible offset date: %s",
@@ -2561,7 +2579,7 @@ describe("schedule tools with events", () => {
       jobs: { enqueue },
       secretStore: { put },
     } as unknown as Parameters<typeof createScheduleFromTool>[0];
-    return { deps, create, enqueue, put, key, notices, main };
+    return { deps, create, enqueue, put, key, notices, main, tx };
   }
 
   it.skipIf(process.platform !== "linux")(
@@ -2807,15 +2825,17 @@ describe("schedule tools with events", () => {
     eventFilters: {},
   };
   const routineUpdateDeps = (row: typeof deployRoutine) => {
-    const { deps } = eventDeps();
+    const { deps, tx } = eventDeps();
     const updateMany = vi.fn(async () => ({ count: 1 }));
+    const routine = { findFirst: vi.fn(async () => row), updateMany };
     const updateDeps = {
       ...deps,
       prisma: {
         ...deps.prisma,
-        routine: { findFirst: vi.fn(async () => row), updateMany },
+        routine,
+        $transaction: async (run: (client: unknown) => Promise<unknown>) => run({ ...tx, routine }),
       },
-      jobs: { enqueue: vi.fn(), cancel: vi.fn() },
+      jobs: { enqueueIn: vi.fn(), cancelIn: vi.fn() },
     } as unknown as Parameters<typeof updateScheduleFromTool>[0];
     return { updateDeps, updateMany };
   };

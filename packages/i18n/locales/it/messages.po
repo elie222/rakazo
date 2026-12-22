@@ -595,6 +595,7 @@ msgid "{excess, plural, one {Backup skipped. Move at least # file out of the wor
 msgstr "{excess, plural, one {Backup saltato. Sposta almeno # file fuori dallo spazio di lavoro.} other {Backup saltato. Sposta almeno # file fuori dallo spazio di lavoro.}}"
 
 #: apps/mobile/components/thread/message-bubble.tsx
+#: apps/web/src/pages/shell/chat/handoff-row.tsx
 msgid "{from} messaged {to}"
 msgstr "{from} ha scritto a {to}"
 
@@ -16421,11 +16422,13 @@ msgstr "Accedi"
 #: apps/mobile/components/settings/account-deletion.tsx
 #: apps/mobile/components/vault/confirm-identity.tsx
 #: apps/mobile/lib/auth/passkey.ts
+#: apps/mobile/lib/cards/run-error-presentation.ts
 #: apps/web/src/components/account/AccountAccess.tsx
 #: apps/web/src/components/account/ConfirmIdentityDialog.tsx
 #: apps/web/src/lib/auth/passkeys.ts
 #: apps/web/src/pages/model-settings/connection-controls.tsx
 #: apps/web/src/pages/model-settings/providers-section.tsx
+#: apps/web/src/pages/shell/composer/composer-error.tsx
 #: packages/i18n/src/user-error.ts
 msgid "Sign in again"
 msgstr "Accedi di nuovo"
@@ -17613,11 +17616,6 @@ msgstr "L'ambiente del server imposta questi client finché non ne aggiungi uno 
 #: apps/web/src/components/pages/SharePopover.tsx
 msgid "The shared link stops working"
 msgstr "Il link condiviso smette di funzionare"
-
-#. js-lingui-explicit-id
-#: packages/i18n/src/run-error.ts
-msgid "The sign-in token expired or was revoked. Connect that model provider again."
-msgstr "Il token di accesso è scaduto o è stato revocato. Riconnetti quel provider di modelli."
 
 #: apps/mobile/app/meeting-transcript.tsx
 #: apps/web/src/pages/shell/meetings/meeting-transcript.tsx
@@ -19775,6 +19773,16 @@ msgstr "Tutto pronto"
 msgid "You're not a server admin"
 msgstr "Non sei un amministratore del server"
 
+#: apps/mobile/lib/models/model-sign-in.ts
+#: apps/web/src/pages/shell/composer/composer-error.tsx
+msgid "You're signed in again."
+msgstr "Hai effettuato di nuovo l'accesso."
+
+#: apps/mobile/lib/models/model-sign-in.ts
+#: apps/web/src/pages/shell/composer/composer-error.tsx
+msgid "Your {name} sign-in expired."
+msgstr "L'accesso a {name} è scaduto."
+
 #: apps/mobile/app/(settings)/account.tsx
 #: apps/mobile/app/(settings)/profile.tsx
 msgid "Your account"
@@ -19876,6 +19884,11 @@ msgstr "La tua prova gratuita è iniziata"
 #: packages/i18n/src/run-error.ts
 msgid "Your model provider"
 msgstr "Il tuo provider di modelli"
+
+#. js-lingui-explicit-id
+#: packages/i18n/src/run-error.ts
+msgid "Your model provider signed you out. Sign in again to keep using it."
+msgstr "Il provider del modello ti ha disconnesso. Accedi di nuovo per continuare a usarlo."
 
 #: apps/web/src/pages/auth/Auth.tsx
 msgid "Your name"

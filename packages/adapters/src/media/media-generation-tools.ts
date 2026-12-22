@@ -61,10 +61,26 @@ function savedMediaPrice(effect: Pick<ExternalEffect, "id" | "request">) {
 }
 
 /** A failed submission stops holding its price on the balance. */
-async function failSubmission(prisma: PrismaClient, id: string) {
+async function failSubmission(
+  prisma: PrismaClient,
+  id: string,
+  provider: string,
+  stage: "provider" | "validation" | "attachment",
+  error: unknown,
+  signal: AbortSignal,
+) {
+  const diagnostic = error instanceof MediaGenerationError && error.diagnostic;
+  const code = signal.aborted
+    ? "aborted"
+    : error instanceof MediaGenerationError
+      ? error.code
+      : "unknown";
   await prisma.externalEffect.updateMany({
     where: { id, status: "media_submitting" },
-    data: { status: "media_failed" },
+    data: {
+      status: "media_failed",
+      result: { provider, failure: { stage, code, ...(diagnostic && { diagnostic }) } },
+    },
   });
 }
 
@@ -303,7 +319,14 @@ export async function generateMediaFromTool(options: {
         (error instanceof MediaGenerationError &&
           ["invalid_input", "unsupported", "authentication", "rate_limit"].includes(error.code))
       )
-        await failSubmission(prisma, reservation.id);
+        await failSubmission(
+          prisma,
+          reservation.id,
+          provider.id,
+          "provider",
+          error,
+          context.signal,
+        );
       throw error;
     }
     if (video && "id" in output) {
@@ -340,9 +363,11 @@ export async function generateMediaFromTool(options: {
       ...("id" in output ? { jobId: output.id } : {}),
     };
     let attached: { artifactId: string; block: MessageBlock };
+    let stage: "validation" | "attachment" = "validation";
     try {
       validateGeneratedMedia(output.output, video ? "video" : "image");
       context.signal.throwIfAborted();
+      stage = "attachment";
       attached = await options.attach(
         output.output,
         `generated-${reservation.id}.${FILE_EXTENSIONS[output.output.mimeType]}`,
@@ -386,7 +411,8 @@ export async function generateMediaFromTool(options: {
           where: { id: reservation.id, status: "media_polling", result: { equals: fetched } },
           data: { status: "media_pending" },
         });
-      if (!video) await failSubmission(prisma, reservation.id);
+      if (!video)
+        await failSubmission(prisma, reservation.id, provider.id, stage, error, context.signal);
       throw error;
     }
     await options.publish(attached.block, reservation.id, attached.artifactId);

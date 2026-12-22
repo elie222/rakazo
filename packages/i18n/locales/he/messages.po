@@ -601,6 +601,7 @@ msgid "{excess, plural, one {Backup skipped. Move at least # file out of the wor
 msgstr "{excess, plural, one {הגיבוי דולג. יש להוציא מסביבת העבודה לפחות קובץ # אחד.} other {הגיבוי דולג. יש להוציא מסביבת העבודה לפחות # קבצים.}}"
 
 #: apps/mobile/components/thread/message-bubble.tsx
+#: apps/web/src/pages/shell/chat/handoff-row.tsx
 msgid "{from} messaged {to}"
 msgstr "{from} שלח הודעה אל {to}"
 
@@ -16427,11 +16428,13 @@ msgstr "התחברות"
 #: apps/mobile/components/settings/account-deletion.tsx
 #: apps/mobile/components/vault/confirm-identity.tsx
 #: apps/mobile/lib/auth/passkey.ts
+#: apps/mobile/lib/cards/run-error-presentation.ts
 #: apps/web/src/components/account/AccountAccess.tsx
 #: apps/web/src/components/account/ConfirmIdentityDialog.tsx
 #: apps/web/src/lib/auth/passkeys.ts
 #: apps/web/src/pages/model-settings/connection-controls.tsx
 #: apps/web/src/pages/model-settings/providers-section.tsx
+#: apps/web/src/pages/shell/composer/composer-error.tsx
 #: packages/i18n/src/user-error.ts
 msgid "Sign in again"
 msgstr "התחברות מחדש"
@@ -17619,11 +17622,6 @@ msgstr "סביבת השרת מגדירה את הלקוחות האלה עד שת�
 #: apps/web/src/components/pages/SharePopover.tsx
 msgid "The shared link stops working"
 msgstr "הקישור המשותף יפסיק לעבוד"
-
-#. js-lingui-explicit-id
-#: packages/i18n/src/run-error.ts
-msgid "The sign-in token expired or was revoked. Connect that model provider again."
-msgstr "אסימון ההתחברות פג או בוטל. יש לחבר מחדש את ספק המודל הזה."
 
 #: apps/mobile/app/meeting-transcript.tsx
 #: apps/web/src/pages/shell/meetings/meeting-transcript.tsx
@@ -19781,6 +19779,16 @@ msgstr "הכול מוכן"
 msgid "You're not a server admin"
 msgstr "את/ה לא מנהל/ת שרת"
 
+#: apps/mobile/lib/models/model-sign-in.ts
+#: apps/web/src/pages/shell/composer/composer-error.tsx
+msgid "You're signed in again."
+msgstr "התחברת שוב."
+
+#: apps/mobile/lib/models/model-sign-in.ts
+#: apps/web/src/pages/shell/composer/composer-error.tsx
+msgid "Your {name} sign-in expired."
+msgstr "תוקף ההתחברות ל-{name} פג."
+
 #: apps/mobile/app/(settings)/account.tsx
 #: apps/mobile/app/(settings)/profile.tsx
 msgid "Your account"
@@ -19882,6 +19890,11 @@ msgstr "תקופת הניסיון החינמית התחילה"
 #: packages/i18n/src/run-error.ts
 msgid "Your model provider"
 msgstr "ספק המודל"
+
+#. js-lingui-explicit-id
+#: packages/i18n/src/run-error.ts
+msgid "Your model provider signed you out. Sign in again to keep using it."
+msgstr "ספק המודלים שלך ניתק אותך. התחבר שוב כדי להמשיך להשתמש בו."
 
 #: apps/web/src/pages/auth/Auth.tsx
 msgid "Your name"

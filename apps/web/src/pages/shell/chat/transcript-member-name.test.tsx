@@ -129,10 +129,7 @@ function header(messageId: string): string | null {
 
 function handoffLine(messageId: string): string {
   const row = container.querySelector(`[data-message-id="${messageId}"]`);
-  const line = [...(row?.querySelectorAll("span") ?? [])].find((span) =>
-    span.textContent?.includes("↪"),
-  );
-  return line?.textContent?.replace(/\s+/g, " ").trim() ?? "";
+  return row?.querySelector('[data-testid="handoff-row"]')?.textContent ?? "";
 }
 
 function replyLine(messageId: string): string {
@@ -149,6 +146,7 @@ it("group-removed-member-keeps-author-label", () => {
     [
       message("g1", G1, [{ kind: "text", text: "Hello" }]),
       message("hand", G1, [{ kind: "handoff", fromBotId: G1, toBotId: G2, text: "Your turn" }]),
+      message("after", G1, [{ kind: "text", text: "Sent" }]),
       message("g2", G2, [{ kind: "text", text: "Au" }]),
       message("gone", DELETED, [{ kind: "text", text: "Gone" }]),
       message("reply", G1, [{ kind: "text", text: "Seen" }], {
@@ -169,19 +167,29 @@ it("group-removed-member-keeps-author-label", () => {
 
   expect({
     g1: header("g1"),
+    handoffLabel: header("hand"),
     handoff: handoffLine("hand"),
+    after: header("after"),
     g2: header("g2"),
     gone: header("gone"),
     reply: replyLine("reply"),
     plain: header("plain"),
   }).toEqual({
     g1: "G1",
-    handoff: "↪ G2 ← G1",
+    handoffLabel: null,
+    handoff: "G1 messaged G2",
+    after: "G1",
     g2: "G2",
     gone: "Deleted bot",
     reply: expect.stringContaining("Deleted bot: Gone"),
     plain: null,
   });
+  const handoff = container.querySelector('[data-message-id="hand"]')!;
+  const body = handoff.querySelector("[data-handoff]")!;
+  expect(body.getAttribute("hidden")).toBe("until-found");
+  act(() => handoff.querySelector<HTMLButtonElement>('[data-testid="handoff-row"]')!.click());
+  expect(body.hasAttribute("hidden")).toBe(false);
+  expect(body.textContent).toContain("Your turn");
   expect(container.querySelector(`[data-message-id="plain"]`)?.textContent).not.toContain(
     "Deleted bot",
   );

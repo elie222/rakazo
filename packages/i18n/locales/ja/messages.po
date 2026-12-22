@@ -601,6 +601,7 @@ msgid "{excess, plural, one {Backup skipped. Move at least # file out of the wor
 msgstr "{excess, plural, other {バックアップをスキップしました。ワークスペースから少なくとも#個のファイルを移動してください。}}"
 
 #: apps/mobile/components/thread/message-bubble.tsx
+#: apps/web/src/pages/shell/chat/handoff-row.tsx
 msgid "{from} messaged {to}"
 msgstr "{from}が{to}にメッセージを送信しました"
 
@@ -16427,11 +16428,13 @@ msgstr "ログイン"
 #: apps/mobile/components/settings/account-deletion.tsx
 #: apps/mobile/components/vault/confirm-identity.tsx
 #: apps/mobile/lib/auth/passkey.ts
+#: apps/mobile/lib/cards/run-error-presentation.ts
 #: apps/web/src/components/account/AccountAccess.tsx
 #: apps/web/src/components/account/ConfirmIdentityDialog.tsx
 #: apps/web/src/lib/auth/passkeys.ts
 #: apps/web/src/pages/model-settings/connection-controls.tsx
 #: apps/web/src/pages/model-settings/providers-section.tsx
+#: apps/web/src/pages/shell/composer/composer-error.tsx
 #: packages/i18n/src/user-error.ts
 msgid "Sign in again"
 msgstr "再度ログイン"
@@ -17619,11 +17622,6 @@ msgstr "ここでクライアントを追加するまでは、サーバーの環
 #: apps/web/src/components/pages/SharePopover.tsx
 msgid "The shared link stops working"
 msgstr "共有リンクは使えなくなります"
-
-#. js-lingui-explicit-id
-#: packages/i18n/src/run-error.ts
-msgid "The sign-in token expired or was revoked. Connect that model provider again."
-msgstr "ログイントークンの有効期限が切れたか、取り消されました。そのモデルプロバイダーを再接続してください。"
 
 #: apps/mobile/app/meeting-transcript.tsx
 #: apps/web/src/pages/shell/meetings/meeting-transcript.tsx
@@ -19781,6 +19779,16 @@ msgstr "準備が整いました"
 msgid "You're not a server admin"
 msgstr "あなたはサーバー管理者ではありません"
 
+#: apps/mobile/lib/models/model-sign-in.ts
+#: apps/web/src/pages/shell/composer/composer-error.tsx
+msgid "You're signed in again."
+msgstr "再びサインインしました。"
+
+#: apps/mobile/lib/models/model-sign-in.ts
+#: apps/web/src/pages/shell/composer/composer-error.tsx
+msgid "Your {name} sign-in expired."
+msgstr "{name}のサインインの有効期限が切れました。"
+
 #: apps/mobile/app/(settings)/account.tsx
 #: apps/mobile/app/(settings)/profile.tsx
 msgid "Your account"
@@ -19882,6 +19890,11 @@ msgstr "無料トライアルが始まりました"
 #: packages/i18n/src/run-error.ts
 msgid "Your model provider"
 msgstr "お使いのモデルプロバイダー"
+
+#. js-lingui-explicit-id
+#: packages/i18n/src/run-error.ts
+msgid "Your model provider signed you out. Sign in again to keep using it."
+msgstr "モデルプロバイダーからサインアウトされました。引き続き使用するには、もう一度サインインしてください。"
 
 #: apps/web/src/pages/auth/Auth.tsx
 msgid "Your name"

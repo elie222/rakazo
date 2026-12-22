@@ -308,8 +308,8 @@ export function PageReviewComments({
       {comments.hasNextPage ? (
         <Button
           variant="outline"
-          disabled={comments.isFetchingNextPage}
-          onClick={() => void comments.fetchNextPage()}
+          disabled={comments.isFetching}
+          onClick={() => void comments.fetchNextPage({ cancelRefetch: false })}
         >
           <Trans>Older comments</Trans>
         </Button>

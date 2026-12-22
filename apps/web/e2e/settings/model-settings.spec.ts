@@ -824,7 +824,7 @@ test("a device-code sign-in shows its setup before issuing the code", async ({
     route.fulfill({ json: { json: { status: "pending" } } }),
   );
   await signup(page, `device-code-${stamp}@rakazo.test`, "password12", "Device Code Preview");
-  await chooseOption(page.getByLabel("Provider", { exact: true }), "ChatGPT subscription");
+  await page.getByRole("button", { name: "ChatGPT subscription", exact: true }).click();
   await expect(
     page.getByText("Turn on device code sign-in in ChatGPT security settings"),
   ).toBeVisible();
@@ -876,7 +876,7 @@ test("a pasted-code sign-in opens its page from a click and then takes the code"
     route.fulfill({ json: { json: { status: "pending" } } }),
   );
   await signup(page, `paste-code-${stamp}@rakazo.test`, "password12", "Paste Code Preview");
-  await chooseOption(page.getByLabel("Provider", { exact: true }), "Claude subscription");
+  await page.getByRole("button", { name: "Claude subscription", exact: true }).click();
   await page.getByRole("button", { name: "Sign in with Claude" }).click();
   const open = page.getByRole("link", { name: "Open auth.example.test" });
   await expect(open).toHaveAttribute("href", "https://auth.example.test/oauth/authorize?state=e2e");

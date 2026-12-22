@@ -45,6 +45,10 @@ export type ComposerMention = {
   searchOrder?: number;
 };
 
+export function canMentionTeammates(bot?: { conversationMode?: string; access?: string }) {
+  return bot?.conversationMode === "shared" && bot.access !== "selected";
+}
+
 export type MentionPickerBot = {
   id: string;
   name: string;
@@ -127,7 +131,7 @@ export function mentionChipKey(mention: Pick<ComposerMention, "kind" | "id">): s
   return `${mention.kind}:${mention.id}`;
 }
 
-type MentionName = { name: string; kind?: string };
+type MentionName = { name: string; kind?: string; ambiguous?: boolean };
 
 /** Recognize each full mention once, so a name is not also its shorter prefix. */
 function composerMentionSpans(text: string, mentions: readonly MentionName[]) {
@@ -246,7 +250,8 @@ export function splitMentionText<T extends MentionName>(
   let index = 0;
   for (const span of spans) {
     const target = targets.find((candidate) => candidate.name.trim().toLowerCase() === span.name);
-    if (!target) continue;
+    // Match the full name before discarding ambiguity so a shorter prefix cannot win.
+    if (!target || target.ambiguous) continue;
     if (span.start > index) parts.push({ text: text.slice(index, span.start) });
     parts.push({ text: text.slice(span.start, span.end), target });
     index = span.end;
@@ -467,8 +472,8 @@ export function buildComposerMentionOptions(input: {
     });
   }
 
-  if (input.currentGroupId) {
-    for (const person of input.people ?? []) {
+  if (input.people) {
+    for (const person of input.people) {
       const name = person.name.trim();
       if (!name || person.userId === input.myUserId || !matches(name)) continue;
       const duplicate = input.people?.some(

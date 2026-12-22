@@ -601,6 +601,7 @@ msgid "{excess, plural, one {Backup skipped. Move at least # file out of the wor
 msgstr "{excess, plural, other {백업을 건너뛰었습니다. 워크스페이스에서 파일을 #개 이상 옮겨 주세요.}}"
 
 #: apps/mobile/components/thread/message-bubble.tsx
+#: apps/web/src/pages/shell/chat/handoff-row.tsx
 msgid "{from} messaged {to}"
 msgstr "{from}님이 {to}님에게 메시지를 보냄"
 
@@ -16427,11 +16428,13 @@ msgstr "로그인"
 #: apps/mobile/components/settings/account-deletion.tsx
 #: apps/mobile/components/vault/confirm-identity.tsx
 #: apps/mobile/lib/auth/passkey.ts
+#: apps/mobile/lib/cards/run-error-presentation.ts
 #: apps/web/src/components/account/AccountAccess.tsx
 #: apps/web/src/components/account/ConfirmIdentityDialog.tsx
 #: apps/web/src/lib/auth/passkeys.ts
 #: apps/web/src/pages/model-settings/connection-controls.tsx
 #: apps/web/src/pages/model-settings/providers-section.tsx
+#: apps/web/src/pages/shell/composer/composer-error.tsx
 #: packages/i18n/src/user-error.ts
 msgid "Sign in again"
 msgstr "다시 로그인"
@@ -17619,11 +17622,6 @@ msgstr "여기에서 클라이언트를 추가하기 전까지는 서버 환경�
 #: apps/web/src/components/pages/SharePopover.tsx
 msgid "The shared link stops working"
 msgstr "공유 링크가 더 이상 작동하지 않음"
-
-#. js-lingui-explicit-id
-#: packages/i18n/src/run-error.ts
-msgid "The sign-in token expired or was revoked. Connect that model provider again."
-msgstr "로그인 토큰이 만료되었거나 취소되었습니다. 해당 모델 제공업체를 다시 연결하세요."
 
 #: apps/mobile/app/meeting-transcript.tsx
 #: apps/web/src/pages/shell/meetings/meeting-transcript.tsx
@@ -19781,6 +19779,16 @@ msgstr "준비가 끝났습니다"
 msgid "You're not a server admin"
 msgstr "서버 관리자가 아닙니다"
 
+#: apps/mobile/lib/models/model-sign-in.ts
+#: apps/web/src/pages/shell/composer/composer-error.tsx
+msgid "You're signed in again."
+msgstr "다시 로그인되었습니다."
+
+#: apps/mobile/lib/models/model-sign-in.ts
+#: apps/web/src/pages/shell/composer/composer-error.tsx
+msgid "Your {name} sign-in expired."
+msgstr "{name} 로그인이 만료되었습니다."
+
 #: apps/mobile/app/(settings)/account.tsx
 #: apps/mobile/app/(settings)/profile.tsx
 msgid "Your account"
@@ -19882,6 +19890,11 @@ msgstr "무료 체험이 시작되었습니다"
 #: packages/i18n/src/run-error.ts
 msgid "Your model provider"
 msgstr "사용 중인 모델 제공업체"
+
+#. js-lingui-explicit-id
+#: packages/i18n/src/run-error.ts
+msgid "Your model provider signed you out. Sign in again to keep using it."
+msgstr "모델 제공업체에서 로그아웃되었습니다. 계속 사용하려면 다시 로그인해 주세요."
 
 #: apps/web/src/pages/auth/Auth.tsx
 msgid "Your name"

@@ -62,6 +62,7 @@ import { hasSignedInBefore, rememberSignedIn } from "../lib/auth/returning-user"
 import { AvatarViewportScope, createAvatarViewport } from "../lib/bots/avatar-life";
 import { mobileLogoAvatarActivity } from "../lib/bots/logo-avatar-activity";
 import { useUiLocale } from "../lib/i18n/i18n";
+import { fetchSpaceActivity } from "../lib/inbox/activity";
 import { useArchivedCount } from "../lib/inbox/archived/use-archived-count";
 import { chatRpc } from "../lib/inbox/chat-rpc";
 import type { CreateAction } from "../lib/inbox/create-chooser";
@@ -312,14 +313,14 @@ function Home({
     setGroups,
     setSpaces,
   });
-
   const { activity, activityStatus, clearActivity, activityRequestId, loadActivity } =
     useSpaceActivity({
-      hasSession,
-      activityMode,
+      active: hasSession && activityMode,
       inSight: paneVisible,
+      readActivity: fetchSpaceActivity,
       spaceActionRef,
     });
+  useSpaceChanges("runs", loadActivity, hasSession && activityMode && paneVisible);
 
   const visible = useMemo(
     () => withoutArchiving("bot", applyUnreadOverrides("bot", bots, unreadOverrides), archiving),

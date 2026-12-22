@@ -1,11 +1,16 @@
 import { abortableDelay } from "@rakazo/core";
 import { useCallback, useEffect, useRef } from "react";
 import { parsePath } from "react-router-dom";
-import { discardPrimedBootstrap, primeSpaceBootstrap } from "../../lib/bootstrap";
+import {
+  discardPrimedBootstrap,
+  primeSpaceBootstrap,
+  seedPrimedBootstrap,
+} from "../../lib/bootstrap";
 import { initialBootstrapTarget } from "../../lib/bootstrap-target";
 import { getSnapshot as getCallSnapshot, isLeavingSession } from "../../lib/calls/call-session";
 import { speaker } from "../../lib/calls/tts";
-import { queryClient, spaceSeedKey } from "../../lib/query/query";
+import { firstFrameThread } from "../../lib/chat/first-frame";
+import { queryClient, spaceQueries, spaceSeedKey } from "../../lib/query/query";
 import { selectedSpaceId, selectSpace } from "../../lib/query/rpc";
 import { leaveOrganization } from "../../lib/spaces/organizations";
 import { useEventListener } from "../../lib/use-event-listener";
@@ -51,7 +56,7 @@ export function useOpenSpaceChat({
     (spaceId: string, path: string) => {
       closeMobileSidebar();
       const request = ++spaceSwitchRequest.current;
-      const startedNavigation = navigationRevision.current;
+      const startedNavigation = ++navigationRevision.current;
       const startedOverlay = overlayRevision.current;
       const startedIndex = window.history.state?.idx;
       const previousEffective = selectedSpaceId() ?? bootstrapSpaceId;
@@ -62,9 +67,20 @@ export function useOpenSpaceChat({
       }
       // Signing out clears the selected space; a switch that finishes afterwards must not select one.
       const live = () => request === spaceSwitchRequest.current && !isLeavingSession();
+      const startedAt = window.location.pathname;
+      const decision = () =>
+        spaceSwitchDecision(
+          live() &&
+            startedNavigation === navigationRevision.current &&
+            startedIndex === window.history.state?.idx,
+          startedAt,
+          window.location.pathname,
+          Boolean(getCallSnapshot()),
+        );
+      const current = () => decision() !== "abandon";
       const reload = async () => {
         await leaveOrganization(userId ?? null, previousEffective, spaceId);
-        if (!live() || !selectSpace(spaceId)) return false;
+        if (!current() || !selectSpace(spaceId)) return false;
         window.location.assign(destination());
         return true;
       };
@@ -83,17 +99,6 @@ export function useOpenSpaceChat({
         void reload();
         return;
       }
-      const startedAt = window.location.pathname;
-      const decision = () =>
-        spaceSwitchDecision(
-          live() &&
-            startedNavigation === navigationRevision.current &&
-            startedIndex === window.history.state?.idx,
-          startedAt,
-          window.location.pathname,
-          Boolean(getCallSnapshot()),
-        );
-      const current = () => decision() !== "abandon";
       // A space visited before opens at once with what it showed then, refreshing behind it.
       const cached = queryClient.getQueryData(spaceSeedKey(userId ?? null, spaceId));
       const primed = primeSpaceBootstrap(spaceId, target.botId, cached);
@@ -112,7 +117,7 @@ export function useOpenSpaceChat({
         return "commit";
       };
       /** What `commit` decided once the shell could remount; a commit that threw abandoned. */
-      const remount = () => {
+      const remount = (complete: boolean) => {
         let decided!: (action: ReturnType<typeof commit>) => void;
         const outcome = new Promise<ReturnType<typeof commit>>((resolve) => {
           decided = resolve;
@@ -125,23 +130,32 @@ export function useOpenSpaceChat({
           } finally {
             decided(action);
           }
-        });
+        }, complete);
         return outcome;
       };
       /** Whether the app left for the other space, by remounting the shell or reloading the page. */
       const leave = async () => {
-        if (!cached) {
+        let seed = cached;
+        if (!seed) {
           const loaded = await primed.then(
-            () => true,
-            () => false,
+            (value) => value,
+            () => null,
           );
           // A call started while the bootstrap loaded belongs to this space.
           if (!current() || !loaded || getCallSnapshot()) {
             discardPrimedBootstrap(primed);
             return current() && reload();
           }
+          seed = loaded;
         }
-        const action = await remount();
+        // A link to a message loads the part of the chat around it first.
+        const jumps = new URLSearchParams(parsePath(path).search).has("m");
+        const bot = target.botId && !jumps && seed.bots.find(({ id }) => id === target.botId);
+        const complete = Boolean(
+          bot && firstFrameThread(spaceQueries(userId ?? null, spaceId), seed, bot),
+        );
+        if (complete && !cached) seedPrimedBootstrap(primed, seed);
+        const action = await remount(complete);
         if (action === "commit") return true;
         discardPrimedBootstrap(primed);
         if (action !== "reload") return false;

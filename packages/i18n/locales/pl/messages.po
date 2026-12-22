@@ -601,6 +601,7 @@ msgid "{excess, plural, one {Backup skipped. Move at least # file out of the wor
 msgstr "{excess, plural, one {Pominięto kopię zapasową. Przenieś co najmniej # plik poza obszar roboczy.} few {Pominięto kopię zapasową. Przenieś co najmniej # pliki poza obszar roboczy.} many {Pominięto kopię zapasową. Przenieś co najmniej # plików poza obszar roboczy.} other {Pominięto kopię zapasową. Przenieś co najmniej # pliku poza obszar roboczy.}}"
 
 #: apps/mobile/components/thread/message-bubble.tsx
+#: apps/web/src/pages/shell/chat/handoff-row.tsx
 msgid "{from} messaged {to}"
 msgstr "{from} wysyła wiadomość do {to}"
 
@@ -16427,11 +16428,13 @@ msgstr "Zaloguj się"
 #: apps/mobile/components/settings/account-deletion.tsx
 #: apps/mobile/components/vault/confirm-identity.tsx
 #: apps/mobile/lib/auth/passkey.ts
+#: apps/mobile/lib/cards/run-error-presentation.ts
 #: apps/web/src/components/account/AccountAccess.tsx
 #: apps/web/src/components/account/ConfirmIdentityDialog.tsx
 #: apps/web/src/lib/auth/passkeys.ts
 #: apps/web/src/pages/model-settings/connection-controls.tsx
 #: apps/web/src/pages/model-settings/providers-section.tsx
+#: apps/web/src/pages/shell/composer/composer-error.tsx
 #: packages/i18n/src/user-error.ts
 msgid "Sign in again"
 msgstr "Zaloguj się ponownie"
@@ -17619,11 +17622,6 @@ msgstr "Tych klientów ustawia środowisko serwera, dopóki nie dodasz tu własn
 #: apps/web/src/components/pages/SharePopover.tsx
 msgid "The shared link stops working"
 msgstr "Link udostępniania przestanie działać"
-
-#. js-lingui-explicit-id
-#: packages/i18n/src/run-error.ts
-msgid "The sign-in token expired or was revoked. Connect that model provider again."
-msgstr "Token logowania wygasł lub został unieważniony. Połącz ponownie tego dostawcę modelu."
 
 #: apps/mobile/app/meeting-transcript.tsx
 #: apps/web/src/pages/shell/meetings/meeting-transcript.tsx
@@ -19781,6 +19779,16 @@ msgstr "Wszystko gotowe"
 msgid "You're not a server admin"
 msgstr "Nie jesteś administratorem serwera"
 
+#: apps/mobile/lib/models/model-sign-in.ts
+#: apps/web/src/pages/shell/composer/composer-error.tsx
+msgid "You're signed in again."
+msgstr "Zalogowano ponownie."
+
+#: apps/mobile/lib/models/model-sign-in.ts
+#: apps/web/src/pages/shell/composer/composer-error.tsx
+msgid "Your {name} sign-in expired."
+msgstr "Twoje logowanie do {name} wygasło."
+
 #: apps/mobile/app/(settings)/account.tsx
 #: apps/mobile/app/(settings)/profile.tsx
 msgid "Your account"
@@ -19882,6 +19890,11 @@ msgstr "Twój bezpłatny okres próbny się rozpoczął"
 #: packages/i18n/src/run-error.ts
 msgid "Your model provider"
 msgstr "Twój dostawca modelu"
+
+#. js-lingui-explicit-id
+#: packages/i18n/src/run-error.ts
+msgid "Your model provider signed you out. Sign in again to keep using it."
+msgstr "Dostawca modelu wylogował Cię. Zaloguj się ponownie, aby dalej z niego korzystać."
 
 #: apps/web/src/pages/auth/Auth.tsx
 msgid "Your name"

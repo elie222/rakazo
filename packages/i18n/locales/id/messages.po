@@ -595,6 +595,7 @@ msgid "{excess, plural, one {Backup skipped. Move at least # file out of the wor
 msgstr "{excess, plural, other {Pencadangan dilewati. Pindahkan setidaknya # file dari ruang kerja.}}"
 
 #: apps/mobile/components/thread/message-bubble.tsx
+#: apps/web/src/pages/shell/chat/handoff-row.tsx
 msgid "{from} messaged {to}"
 msgstr "{from} mengirim pesan ke {to}"
 
@@ -16421,11 +16422,13 @@ msgstr "Masuk"
 #: apps/mobile/components/settings/account-deletion.tsx
 #: apps/mobile/components/vault/confirm-identity.tsx
 #: apps/mobile/lib/auth/passkey.ts
+#: apps/mobile/lib/cards/run-error-presentation.ts
 #: apps/web/src/components/account/AccountAccess.tsx
 #: apps/web/src/components/account/ConfirmIdentityDialog.tsx
 #: apps/web/src/lib/auth/passkeys.ts
 #: apps/web/src/pages/model-settings/connection-controls.tsx
 #: apps/web/src/pages/model-settings/providers-section.tsx
+#: apps/web/src/pages/shell/composer/composer-error.tsx
 #: packages/i18n/src/user-error.ts
 msgid "Sign in again"
 msgstr "Masuk lagi"
@@ -17613,11 +17616,6 @@ msgstr "Lingkungan server mengatur klien ini hingga Anda menambahkannya di sini.
 #: apps/web/src/components/pages/SharePopover.tsx
 msgid "The shared link stops working"
 msgstr "Tautan yang dibagikan berhenti berfungsi"
-
-#. js-lingui-explicit-id
-#: packages/i18n/src/run-error.ts
-msgid "The sign-in token expired or was revoked. Connect that model provider again."
-msgstr "Token masuk kedaluwarsa atau dicabut. Hubungkan kembali penyedia model tersebut."
 
 #: apps/mobile/app/meeting-transcript.tsx
 #: apps/web/src/pages/shell/meetings/meeting-transcript.tsx
@@ -19775,6 +19773,16 @@ msgstr "Semua siap"
 msgid "You're not a server admin"
 msgstr "Anda bukan admin server"
 
+#: apps/mobile/lib/models/model-sign-in.ts
+#: apps/web/src/pages/shell/composer/composer-error.tsx
+msgid "You're signed in again."
+msgstr "Anda sudah masuk lagi."
+
+#: apps/mobile/lib/models/model-sign-in.ts
+#: apps/web/src/pages/shell/composer/composer-error.tsx
+msgid "Your {name} sign-in expired."
+msgstr "Sesi masuk {name} Anda telah berakhir."
+
 #: apps/mobile/app/(settings)/account.tsx
 #: apps/mobile/app/(settings)/profile.tsx
 msgid "Your account"
@@ -19876,6 +19884,11 @@ msgstr "Uji coba gratis Anda telah dimulai"
 #: packages/i18n/src/run-error.ts
 msgid "Your model provider"
 msgstr "Penyedia model Anda"
+
+#. js-lingui-explicit-id
+#: packages/i18n/src/run-error.ts
+msgid "Your model provider signed you out. Sign in again to keep using it."
+msgstr "Penyedia model Anda mengeluarkan Anda. Masuk lagi untuk terus menggunakannya."
 
 #: apps/web/src/pages/auth/Auth.tsx
 msgid "Your name"

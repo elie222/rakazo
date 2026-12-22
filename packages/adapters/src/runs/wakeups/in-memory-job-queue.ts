@@ -76,6 +76,10 @@ function isCleanupKey(key: string) {
   return key.startsWith("cli.profile.cleanup:") || key.startsWith("cli.owner.cleanup:");
 }
 
+function byDueTime(a: QueuedJob, b: QueuedJob, now: number): number {
+  return (a.availableAt?.getTime() ?? now) - (b.availableAt?.getTime() ?? now);
+}
+
 export class InMemoryJobQueue implements JobPublisher, JobQueueOrder, JobWorkerHost {
   private handlers: BackgroundJobHandlers | undefined;
   private readonly timers = new Set<ReturnType<typeof setTimeout>>();
@@ -158,6 +162,14 @@ export class InMemoryJobQueue implements JobPublisher, JobQueueOrder, JobWorkerH
     // Node turns delays beyond its signed 32-bit limit into one millisecond.
     const timer = setTimeout(
       () => {
+        if (
+          stored.queueName !== undefined &&
+          this.handlers &&
+          (!stored.availableAt || stored.availableAt.getTime() <= Date.now())
+        ) {
+          this.dispatchDue(this.handlers, stored.queueName);
+          return;
+        }
         this.timers.delete(timer);
         this.scheduled.delete(timer);
         if (stored.replaceKey && this.keyed.get(stored.replaceKey) === timer) {
@@ -253,7 +265,9 @@ export class InMemoryJobQueue implements JobPublisher, JobQueueOrder, JobWorkerH
       ...[...this.scheduled].map(([timer, job]) => of(job, false, timer)),
       ...this.closingJobs.map((job) => of(job, false)),
       ...[...this.running.keys()].map((job) => of(job, true)),
-    ].filter(({ job }) => job.queueName === queueName && !job.ended) satisfies OrderedJob[];
+    ].filter(
+      ({ job }) => job.queueName === queueName && !job.ended && job.attempts < job.maxAttempts,
+    ) satisfies OrderedJob[];
   }
 
   /** Attempts and schedule for a keyed job that is still queued. */
@@ -379,18 +393,32 @@ export class InMemoryJobQueue implements JobPublisher, JobQueueOrder, JobWorkerH
     for (;;) {
       const handlers = this.handlers;
       if (!handlers) return;
-      for (const [timer, job] of this.scheduled) {
-        if (job.availableAt && job.availableAt.getTime() > Date.now()) continue;
-        clearTimeout(timer);
-        this.timers.delete(timer);
-        this.scheduled.delete(timer);
-        if (job.replaceKey && this.keyed.get(job.replaceKey) === timer) {
-          this.keyed.delete(job.replaceKey);
-        }
-        void this.dispatch(handlers, job);
-      }
+      this.dispatchDue(handlers);
       if (this.active.size === 0) return;
       await Promise.all([...this.active]);
+    }
+  }
+
+  private busy(job: QueuedJob): boolean {
+    return (
+      job.queueName !== undefined &&
+      [...this.running.keys()].some((running) => running.queueName === job.queueName)
+    );
+  }
+
+  private dispatchDue(handlers: BackgroundJobHandlers, queueName?: string): void {
+    const now = Date.now();
+    for (const [timer, job] of [...this.scheduled].sort(([, a], [, b]) => byDueTime(a, b, now))) {
+      if (!this.scheduled.has(timer)) continue;
+      if (this.busy(job) || (queueName !== undefined && job.queueName !== queueName)) continue;
+      if (job.availableAt && job.availableAt.getTime() > Date.now()) continue;
+      clearTimeout(timer);
+      this.timers.delete(timer);
+      this.scheduled.delete(timer);
+      if (job.replaceKey && this.keyed.get(job.replaceKey) === timer) {
+        this.keyed.delete(job.replaceKey);
+      }
+      void this.dispatch(handlers, job);
     }
   }
 
@@ -417,6 +445,7 @@ export class InMemoryJobQueue implements JobPublisher, JobQueueOrder, JobWorkerH
   }
 
   private dispatch(handlers: BackgroundJobHandlers, job: QueuedJob): Promise<void> {
+    if (job.attempts >= job.maxAttempts) return Promise.resolve();
     this.running.set(job, Date.now());
     const unpacked = unwrapJobPayload(job.payload);
     let lease: QueuedJob | undefined;
@@ -465,6 +494,7 @@ export class InMemoryJobQueue implements JobPublisher, JobQueueOrder, JobWorkerH
     void active.finally(() => {
       this.active.delete(active);
       this.running.delete(job);
+      if (!this.closing && job.queueName !== undefined) this.dispatchDue(handlers, job.queueName);
     });
     return active;
   }
@@ -516,12 +546,21 @@ export class InMemoryJobQueue implements JobPublisher, JobQueueOrder, JobWorkerH
     await Promise.all(this.active);
     this.acceptingClosingJobs = false;
     const handlers = this.handlers;
-    const closingJobs = this.closingJobs.splice(0);
+    const now = Date.now();
+    const closingJobs = this.closingJobs.sort((a, b) => byDueTime(a, b, now));
     if (!handlers && closingJobs.length > 0) {
       throw new Error("Background job publisher is closing");
     }
     if (handlers) {
-      for (const job of closingJobs) void this.dispatch(handlers, job);
+      while (closingJobs.length) {
+        for (const job of [...closingJobs]) {
+          const index = closingJobs.indexOf(job);
+          if (index < 0 || this.busy(job)) continue;
+          closingJobs.splice(index, 1);
+          void this.dispatch(handlers, job);
+        }
+        if (this.active.size) await Promise.race(this.active);
+      }
     }
     await Promise.all(this.active);
     this.handlers = undefined;

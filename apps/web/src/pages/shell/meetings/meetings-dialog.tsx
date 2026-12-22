@@ -100,7 +100,9 @@ export default function MeetingsDialog({
               noValidate
               onSubmit={(event) => {
                 event.preventDefault();
-                if (url.trim() && !busy) join.run(url.trim());
+                if (!url.trim() || busy) return;
+                leave.reset();
+                join.run(url.trim());
               }}
             >
               <label htmlFor="meeting-link" className="font-medium">
@@ -189,7 +191,10 @@ export default function MeetingsDialog({
                       <Button
                         variant="outline"
                         disabled={busy}
-                        onClick={() => leave.run(meeting.id)}
+                        onClick={() => {
+                          join.reset();
+                          leave.run(meeting.id);
+                        }}
                       >
                         <Trans>Leave meeting</Trans>
                       </Button>

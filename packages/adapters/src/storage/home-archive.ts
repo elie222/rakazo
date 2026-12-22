@@ -57,15 +57,18 @@ export class StoredPart {
 
 export type ArchiveChunk = Buffer | StoredPart;
 
-/** A file whose every part is stored. Reading it as an ordinary file downloads the parts. */
-export class StoredBody implements AsyncIterable<Uint8Array> {
+/** A large file, with stored parts named instead of sent. Read as a file, it downloads them. */
+export class PartedBody implements AsyncIterable<Uint8Array> {
   constructor(
-    readonly parts: readonly StoredPart[],
+    readonly chunks: AsyncIterable<ArchiveChunk>,
     private readonly read: (part: StoredPart) => Promise<Uint8Array[]>,
   ) {}
 
   async *[Symbol.asyncIterator]() {
-    for (const part of this.parts) yield* await this.read(part);
+    for await (const chunk of this.chunks) {
+      if (chunk instanceof StoredPart) yield* await this.read(chunk);
+      else yield chunk;
+    }
   }
 }
 
@@ -165,8 +168,8 @@ export async function* packWorkspace(
       yield fileMeta(file.executable ? 0o700 : 0o600, size);
       const ownParts = size >= OWN_PARTS_FILE_BYTES;
       if (ownParts) yield PART_BOUNDARY;
-      if ("body" in file && file.body instanceof StoredBody) {
-        yield* file.body.parts;
+      if ("body" in file && file.body instanceof PartedBody) {
+        yield* file.body.chunks;
       } else if ("body" in file) {
         const reader = new ByteReader(file.body);
         try {

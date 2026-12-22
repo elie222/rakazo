@@ -24,6 +24,9 @@ import { runLeaseFor } from "../runs/assembly/run-messages.js";
 import type { ExecutorDeps } from "../runs/executor/executor-deps.js";
 import { wakeRun } from "../runs/wakeups/wake-run.js";
 
+/** A heading, list, quote, table or code fence renders only at the start of a line. */
+const MARKDOWN_BLOCK_START = /^(?:#{1,6}\s|[-*+]\s|\d{1,9}[.)]\s|>|\||```|~~~)/;
+
 export async function handoffToGroupBot(
   deps: Pick<ExecutorDeps, "prisma" | "events" | "jobs" | "runLease">,
   run: {
@@ -171,7 +174,7 @@ export async function handoffToGroupBot(
       // History shows a handoff as its text alone, so the text names who takes over.
       text: mentionSpans(text, [target.name]).some((mention) => mention.start === 0)
         ? text
-        : `@${target.name} ${text}`,
+        : `@${target.name}${MARKDOWN_BLOCK_START.test(text) ? "\n\n" : " "}${text}`,
       hop,
     };
     const message = await createThreadMessageInTransaction(tx, {

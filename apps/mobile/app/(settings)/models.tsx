@@ -514,17 +514,17 @@ export default function Models() {
                   />
                 </SettingsGroup>
                 {moreModelsOpen && mainSeesImages ? computerModelSection : null}
-                {media ? (
-                  <MediaModelSettings
-                    view={media}
-                    target={target}
-                    scope={target.scope}
-                    readKey={mediaRead.queryKey}
-                    openPicker={pushModelPicker}
-                    visible={moreModelsOpen}
-                  />
-                ) : null}
               </>
+            ) : null}
+            {media ? (
+              <MediaModelSettings
+                view={media}
+                target={target}
+                scope={target.scope}
+                readKey={mediaRead.queryKey}
+                openPicker={pushModelPicker}
+                visible={!firstConnection && moreModelsOpen}
+              />
             ) : null}
           </>
         ) : null}
