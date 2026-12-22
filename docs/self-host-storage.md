@@ -231,8 +231,7 @@ recovery host and transfer destination must support incremental reads before
 you enable writes. Set `HOME_STORAGE_INCREMENTAL=true` alongside
 `HOME_STORAGE_COMPRESSION=zstd` to opt in for remote exports to object storage.
 
-With these settings, Boat exports above 5 GiB or the available staging budget
-stream into encrypted blocks. Cold restores of incremental backups stream back to the guest
+With these settings, Boat exports stream into encrypted blocks without staging. Cold restores of incremental backups stream back to the guest
 without a full server checkout. Set `WORKSPACE_SAVE_MAX_GB` consistently on all writers
 (up to 100 GiB). This still counts uncompressed files. Allow guest space for
 archive transfer and extraction, and budget for a full verification read on
@@ -253,12 +252,16 @@ combine them in one full upload so future edits can reuse both. A new UTC day
 starts an independent baseline. The sweep keeps baseline parts while any
 retained revision depends on them. Include the entire home prefix in copies.
 
-On supported guests the same worker can also skip downloading up to eight files
-of at least 16 MiB each. Both the guest and the worker must verify the contents
-against a previous save. A cold cache uses a full export. A stale copy triggers
-a fresh export before publication. The full workspace still counts toward save
-limits. Track guest transfer savings with `computer.workspace_archive` and its
-`reusedBytes` field.
+Boat computers also skip copying files of at least 2 MiB that a backup already
+holds. The worker sends digests of the stored parts' hashes. The computer hashes
+each large file and leaves it out when every part is already stored, so changes
+are found from contents and never from timestamps. A changed large file is
+copied whole, and smaller files are always copied. The first save of each UTC
+day builds its new baseline by copying unchanged parts within object storage,
+checking each against its hash. A part that cannot be read makes that save copy
+everything from the computer. This needs `python3` in the guest; without it every save
+copies everything. The full workspace still counts toward save limits. Track
+the savings with `computer.workspace_archive` and its `reusedBytes` field.
 
 The first save of each UTC day is read back in full before publication. Later
 saves that day read back their index and the parts they wrote. Reused parts
