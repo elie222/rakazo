@@ -3307,3 +3307,26 @@ it("keeps page citations as separate editable chips until one chat send succeeds
   expect(onSend.mock.calls[1]?.[0]).toBe(onSend.mock.calls[0]?.[0]);
   expect(container!.querySelectorAll('[data-testid="reply-chip"]')).toHaveLength(0);
 });
+
+it("renews the nonce on reopening a draft quoted while its send was pending", async () => {
+  const pending = deferred<boolean>();
+  const send = vi.fn().mockReturnValueOnce(pending.promise).mockResolvedValue(true);
+  const { session, textarea } = renderWithOpenPage(send);
+  act(() => session.dock.set({ page: null }));
+  type(textarea, "Revise this");
+  pressEnter(textarea);
+  act(() => session.dock.set({ page: { id: "p1", title: "Plan" } }));
+  act(() => {
+    session.offerCitation({ anchor: { section: "Schedule" }, text: "Monday" });
+  });
+  act(() => session.dock.set({ page: null }));
+  await act(async () => pending.reject(new Error("offline")));
+  act(() => root?.unmount());
+  container?.remove();
+  const reopened = renderComposer(send);
+  pressEnter(reopened);
+  await act(async () => {});
+  expect(send.mock.calls[0]?.[0]).toBe("Revise this");
+  expect(send.mock.calls[1]?.[0]).toContain("Monday");
+  expect(send.mock.calls[1]?.[2]).not.toBe(send.mock.calls[0]?.[2]);
+});

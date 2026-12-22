@@ -1033,9 +1033,11 @@ describe("routines screen", () => {
     await act(async () => reads[1]!([digest()]));
     expect(switchFor("Morning digest")!.checked).toBe(false);
 
-    // The next read that started after the save shows the server again.
+    // The save restarts the interrupted read. A later signal supersedes that retry.
+    expect(reads).toHaveLength(3);
     await routinesChanged();
-    await act(async () => reads[2]!([{ ...digest(), active: true }]));
+    await act(async () => reads[3]!([{ ...digest(), active: true }]));
+    await act(async () => reads[2]!([{ ...digest(), active: false }]));
     expect(switchFor("Morning digest")!.checked).toBe(true);
   });
 

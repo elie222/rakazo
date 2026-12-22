@@ -281,4 +281,24 @@ describe("useUnreadJumpPills", () => {
     viewport(400, 400);
     expect(below()).toBeNull();
   });
+
+  it("follows a measured unread row that moves while the jump settles", () => {
+    const keys = ["a", "b", "c", "target", "d", "e", "f", "g", "h"];
+    render(
+      keys,
+      keys.map((key) => (key === "target" ? unread : read)),
+    );
+    for (const [index, key] of keys.entries()) layOut(key, index * 100);
+    viewport(200, 900);
+    act(() => below()?.props.children.props.onPress());
+    expect(scrollToOffset.mock.lastCall).toEqual([{ offset: 300 - PILL_SPACE }]);
+
+    const moved = ["a", "b", "c", "d", "e", "f", "target", "g", "h"];
+    render(
+      moved,
+      moved.map((key) => (key === "target" ? unread : read)),
+    );
+    layOut("target", 600);
+    expect(scrollToOffset.mock.lastCall).toEqual([{ offset: 600 - PILL_SPACE }]);
+  });
 });

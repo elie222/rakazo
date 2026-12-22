@@ -13,28 +13,35 @@ import { SquareKanban } from "lucide-react";
 import { useId } from "react";
 
 const RECORD_DRAG_TYPE = "application/x-rakazo-collection-record";
-const UNASSIGNED_COLUMN = "__none__";
+const UNASSIGNED_COLUMN = "";
 
-export function CollectionBoardView({
-  fields,
-  records,
-  groupByFieldId,
-  changing = false,
-  onSelectRecord,
-  onMoveRecord,
-}: {
+type BoardProps = {
   fields: readonly CollectionField[];
   records: readonly CollectionRecord[];
   groupByFieldId?: string;
   changing?: boolean;
   onSelectRecord: (record: CollectionRecord) => void;
   onMoveRecord?: (recordId: string, fieldId: string, value: string | null) => void;
-}) {
-  const { t } = useLingui();
-  const boardId = useId();
+};
+
+export function CollectionBoardView(props: BoardProps) {
+  const { fields, groupByFieldId } = props;
   const groupField =
     fields.find((f) => f.id === groupByFieldId && f.type === "select") ??
     fields.find((f) => f.type === "select");
+  return <BoardColumns key={groupField?.id} {...props} groupField={groupField} />;
+}
+
+function BoardColumns({
+  fields,
+  records,
+  groupField,
+  changing = false,
+  onSelectRecord,
+  onMoveRecord,
+}: BoardProps & { groupField: CollectionField | undefined }) {
+  const { t } = useLingui();
+  const boardId = useId();
   const options = groupField?.options ?? [];
   const optionIds = new Set(options.map((o) => o.id));
   const columnKeyOf = (record: CollectionRecord) => {
@@ -85,10 +92,10 @@ export function CollectionBoardView({
 
   return (
     <div className="flex gap-4 overflow-x-auto pb-4">
-      {columns.map((column) => {
+      {columns.map((column, index) => {
         const items = records.filter((record) => columnKeyOf(record) === column.id);
         if (column.id === UNASSIGNED_COLUMN && items.length === 0) return null;
-        const headingId = `${boardId}-column-${column.id}`;
+        const headingId = `${boardId}-column-${index}`;
         return (
           <section
             key={column.id}

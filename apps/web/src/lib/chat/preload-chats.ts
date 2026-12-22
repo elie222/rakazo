@@ -125,11 +125,12 @@ export function useChatPreload({
   rpc: RpcClient;
   targets: readonly ChatTarget[];
 }) {
+  const hasTargets = targets.length > 0;
   const targetsRef = useRef(targets);
   targetsRef.current = targets;
   const preloadedSpaceRef = useRef<string | null>(null);
   useEffect(() => {
-    if (!ready || !spaceId || preloadedSpaceRef.current === spaceId) return;
+    if (!ready || !hasTargets || !spaceId || preloadedSpaceRef.current === spaceId) return;
     const abort = new AbortController();
     void preloadTopChats({ queries, rpc, targets: targetsRef.current, signal: abort.signal }).then(
       (completed) => {
@@ -137,7 +138,7 @@ export function useChatPreload({
       },
     );
     return () => abort.abort();
-  }, [ready, spaceId, queries, rpc]);
+  }, [ready, hasTargets, spaceId, queries, rpc]);
 
   return useCallback(
     (chatSpaceId: string, target: ChatTarget) => {
