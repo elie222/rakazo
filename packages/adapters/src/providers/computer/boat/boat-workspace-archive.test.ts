@@ -24,11 +24,9 @@ import {
   checkpointComputerWorkspace,
   RestoreFiles,
 } from "../../../computers/computer-workspace.js";
-import { StoredFileExport } from "../../../computers/stored-file-export.js";
 import { ExportCacheMiss, WorkspaceExport } from "../../../computers/workspace-export.js";
 import { LocalAgentHomeStore } from "../../../storage/home.js";
 import { packHome } from "../../../storage/home-archive.js";
-import type { StoredParts } from "../../../storage/home-incremental.js";
 import { readWorkspaceArchive } from "../../../storage/workspace-archive.js";
 import {
   decodeGuestPath,
@@ -748,10 +746,9 @@ it.skipIf(process.platform !== "linux")(
   },
 );
 
-it("clears leftovers and offers the known parts again when a full disk refuses them", async () => {
+it("clears leftovers before the first command that needs disk space", async () => {
   const api = new FakeBoatApi();
   const command = vi.spyOn(api, "command");
-  const mint = vi.spyOn(api, "createUploadUrl");
   const provider = fakeBoatProvider(api);
   const context = {
     operationId: "test",
@@ -762,27 +759,14 @@ it("clears leftovers and offers the known parts again when a full disk refuses t
     signal: new AbortController().signal,
   };
   const computer = await provider.provision({ botId: "bot", homePath: "/unused" }, context);
-  vi.spyOn(globalThis, "fetch").mockImplementation(async (url, init) => {
-    if (init?.method !== "PUT") return api.serveDownload(String(url));
-    const cleared = command.mock.calls.some(([call]) =>
-      call.commandRequest.command.startsWith("own="),
-    );
-    if (!cleared) return new Response(null, { status: 413 });
-    api.completeUpload(String(url), new Uint8Array(init.body as Buffer));
-    const known = mint.mock.calls.at(-1)![0].fileUrlRequest.path;
-    api.files(computer.id).set(known.replace(/known$/, "stored"), {
-      content: Buffer.from("END\n"),
-      executable: false,
-    });
-    return new Response(null, { status: 204 });
-  });
-  const limits = { maxBytes: 1024 ** 2, maxFiles: 10 };
-  const stock = { hashes: () => ["a".repeat(64)], file: () => undefined };
-  const report = vi.spyOn(new StoredFileExport(limits, stock as unknown as StoredParts), "files");
-  for await (const _ of provider.exportWorkspace(computer, context, limits)) {
+  vi.spyOn(globalThis, "fetch").mockImplementation(async (url) => api.serveDownload(String(url)));
+  command.mockClear();
+  for await (const _ of provider.exportWorkspace(computer, context)) {
     // Only the calls matter.
   }
-  expect(mint).toHaveBeenCalledTimes(2);
-  // The report is read only once the computer surely has the parts.
-  expect(report).toHaveBeenCalledOnce();
+  const requests = command.mock.calls.map(([call]) => call.commandRequest);
+  const cleanup = requests.findIndex((request) => request.command.startsWith("own="));
+  expect(cleanup).toBeGreaterThanOrEqual(0);
+  expect(cleanup).toBeLessThan(requests.findIndex((request) => request.detached));
+  expect(requests[cleanup]?.detached).toBeUndefined();
 });

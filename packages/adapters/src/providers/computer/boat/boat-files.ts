@@ -75,7 +75,7 @@ import {
   USE_MEMORY,
 } from "./boat-export-parts.js";
 import { signedFileUrl } from "./boat-file-url.js";
-import { BOAT_ARCHIVE_PREFIX, removeLeftoversCommand } from "./boat-leftovers.js";
+import { BOAT_ARCHIVE_PREFIX } from "./boat-leftovers.js";
 import type { BoatLifecycle, BoatTarget } from "./boat-lifecycle.js";
 import { waitWithSignal } from "./boat-lifecycle.js";
 
@@ -188,22 +188,17 @@ export class BoatFiles {
           archiveMs += performance.now() - start;
         }
       };
+      // Before anything needs room: a full disk refuses uploads and detached commands.
+      await this.commands.removeLeftoverArchives(id, diskArchive);
       const proofs = stored?.proofs;
-      const sendParts = async () => {
-        if (!proofs?.length) return false;
-        const sent = await bestEffort(
+      // Without them the computer copies everything, so a full disk must not stop the save.
+      const sentParts =
+        !!proofs?.length &&
+        !!(await bestEffort(
           "send known backup parts",
           this.uploadBytes(sandbox, knownPartsPath(diskArchive), proofs, context).then(() => true),
-        );
-        context.signal.throwIfAborted();
-        return !!sent;
-      };
-      // Without them the computer copies everything, so a full disk must not stop the save.
-      let sentParts = await sendParts();
-      if (proofs?.length && !sentParts) {
-        await this.commands.removeLeftoverArchives(id, diskArchive);
-        sentParts = await sendParts();
-      }
+        ));
+      context.signal.throwIfAborted();
       const inventory = { limits, stored: stored && { archive: diskArchive, sentParts } };
       let result = await run(archiveBoatWorkspaceCommand(archive, inventory));
 
@@ -943,7 +938,6 @@ export function archiveBoatWorkspaceCommand(
     'rm -f -- "$archive.list" "$archive.list.delta" "$archive.sizes" "$archive.sizes.delta" "$archive.errors"';
   return [
     `archive=${shellQuote(archive)}`,
-    removeLeftoversCommand(archive),
     ...(limits && !memory ? archiveSpace(false, options.diskOnly) : []),
     `cd ${shellQuote(workspace)} || exit 2`,
     'exec 3> "$archive.list" || exit 2',
