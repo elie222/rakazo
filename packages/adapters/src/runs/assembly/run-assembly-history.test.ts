@@ -229,33 +229,35 @@ it.each([undefined, 2])(
       ticketComment: { findMany: async () => [{ ticketId: "ticket", body: "sibling comment" }] },
       scratchpadItem: { findMany: async () => [note], count: async () => 0 },
     };
-    const { scratchpadContext, memoryDocuments, ticketContext } = await loadTurnContext(
-      {
-        run: { trigger: "webhook", botId: "bot", spaceId: "space" },
-        runId: "run",
-        deps: {
-          prisma,
-          memory: {
-            read: async () => ({ documents: [{ path: "memory.md", content: note.notes }] }),
+    const { scratchpadContext, memoryDocuments, nativeMemoryEnabled, ticketContext } =
+      await loadTurnContext(
+        {
+          run: { trigger: "webhook", botId: "bot", spaceId: "space" },
+          runId: "run",
+          deps: {
+            prisma,
+            memory: {
+              read: async () => ({ documents: [{ path: "memory.md", content: note.notes }] }),
+            },
           },
-        },
-      } as unknown as Parameters<typeof loadTurnContext>[0],
-      {
-        records: {
-          firstSiblingSeq,
-          ticketBoardEnabled: true,
-          task: { prompt: "Review RAK-1" },
-          bot: { id: "bot" },
-          messages: [],
-          thread: { id: "chat" },
-          conversationThread: {},
-        },
-        connected: {},
-        thread: { compactedHistory: { history: [] }, threadContext: {} },
-      } as unknown as Parameters<typeof loadTurnContext>[1],
-    );
+        } as unknown as Parameters<typeof loadTurnContext>[0],
+        {
+          records: {
+            firstSiblingSeq,
+            ticketBoardEnabled: true,
+            task: { prompt: "Review RAK-1" },
+            bot: { id: "bot" },
+            messages: [],
+            thread: { id: "chat" },
+            conversationThread: {},
+          },
+          connected: {},
+          thread: { compactedHistory: { history: [] }, threadContext: {} },
+        } as unknown as Parameters<typeof loadTurnContext>[1],
+      );
     if (firstSiblingSeq == null) expect(ticketContext).toContain("sibling comment");
     else expect(ticketContext).toBeUndefined();
+    expect(nativeMemoryEnabled).toBe(firstSiblingSeq == null);
     expect(memoryDocuments).toHaveLength(firstSiblingSeq == null ? 2 : 0);
     if (firstSiblingSeq == null) expect(scratchpadContext).toContain(note.notes);
     else expect(scratchpadContext).toBe("");

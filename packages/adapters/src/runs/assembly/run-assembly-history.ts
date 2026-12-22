@@ -502,7 +502,7 @@ export async function loadTurnContext(
     discovered,
     currentTurnImages,
     memoryDocuments: memoryResult.documents,
-    nativeMemoryEnabled: !savedContextHidden,
+    nativeMemoryEnabled: !sharedContextHidden,
     scratchpadContext,
     ticketContext,
     routinePrompt,
