@@ -223,7 +223,8 @@ function RecordEditor({
   defaults,
   submitLabel,
   onSaved,
-}: RecordFormProps) {
+  onFinish,
+}: RecordFormProps & { onFinish?: () => void }) {
   const words = useWords();
   const list = asList(given);
   const editing = record?.values ? record : undefined;
@@ -231,6 +232,7 @@ function RecordEditor({
   const [draft, setDraft] = useState<Values>({});
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
+  const revision = useRef(0);
   const form = useRef<HTMLDivElement>(null);
   if (!list) return null;
   if (list.status !== "ready") return editing ? null : <ListNotice list={list} />;
@@ -242,6 +244,7 @@ function RecordEditor({
 
   async function submit() {
     if (!list || saving) return;
+    const submitted = revision.current;
     const from = document.activeElement;
     setSaving(true);
     setError("");
@@ -256,6 +259,7 @@ function RecordEditor({
         Object.fromEntries(Object.entries(now).filter(([id, value]) => value !== draft[id])),
       );
       onSaved?.(saved);
+      if (revision.current === submitted) onFinish?.();
       // Ready for the next one, without raising a phone's keyboard over what was just added.
       const active = document.activeElement;
       const typing = active instanceof HTMLInputElement;
@@ -295,7 +299,10 @@ function RecordEditor({
                 ? editing.values[field.id]
                 : starting[field.id]
           }
-          onChange={(value) => setDraft((old) => ({ ...old, [field.id]: value }))}
+          onChange={(value) => {
+            revision.current++;
+            setDraft((old) => ({ ...old, [field.id]: value }));
+          }}
         />
       ))}
       <div className="rk-form-end">
@@ -367,12 +374,13 @@ function RecordDialog({
       onClose={onClose}
     >
       {editable ? (
-        <RecordForm
+        <RecordEditor
+          key={JSON.stringify([list.id, record?.id])}
           list={list}
           record={record}
           fields={fields}
           defaults={defaults}
-          onSaved={onClose}
+          onFinish={onClose}
         />
       ) : record ? (
         <Properties
