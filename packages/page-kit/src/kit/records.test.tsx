@@ -447,3 +447,22 @@ describe("record components", () => {
     expect(button("Delete")).toBeUndefined();
   });
 });
+
+it("keeps the editor open for changes typed after Save", async () => {
+  function List({ id }: { id: string }) {
+    return <RecordTable list={useCollection(id)} />;
+  }
+  render(<List id={declare()} />);
+  await answer(last(), page([record("a", { name: "First" })]));
+  act(() => host.querySelector<HTMLElement>("tbody tr")!.click());
+  type("Name", "Second");
+  await click("Save");
+  const name = type("Name", "Third");
+  await answer(last(), { record: record("a", { name: "Second" }) });
+  expect(name.isConnected).toBe(true);
+  expect(name.value).toBe("Third");
+  await click("Save");
+  expect(last()?.change).toEqual({ kind: "update", recordId: "a", values: { name: "Third" } });
+  await answer(last(), { record: record("a", { name: "Third" }) });
+  expect(document.querySelector("dialog")).toBeNull();
+});
