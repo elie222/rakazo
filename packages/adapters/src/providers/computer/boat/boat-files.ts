@@ -75,6 +75,7 @@ import {
   USE_MEMORY,
 } from "./boat-export-parts.js";
 import { signedFileUrl } from "./boat-file-url.js";
+import { BOAT_ARCHIVE_PREFIX, removeLeftoversCommand } from "./boat-leftovers.js";
 import type { BoatLifecycle, BoatTarget } from "./boat-lifecycle.js";
 import { waitWithSignal } from "./boat-lifecycle.js";
 
@@ -89,8 +90,6 @@ import {
 
 export const BOAT_HOME = "/home/user";
 export const BOAT_WORKSPACE = `${BOAT_HOME}/rakazo-home`;
-/** Keep the archive outside the workspace so it cannot include itself. */
-const BOAT_ARCHIVE_PREFIX = "/tmp/rakazo-workspace-archive-";
 /** Archiving runs detached: Node's fetch drops a response with no headers after 300 seconds. */
 const BOAT_ARCHIVE_TIMEOUT_MS = 9 * 60_000;
 const EXPORT_MARGIN_MS = 60_000;
@@ -190,14 +189,21 @@ export class BoatFiles {
         }
       };
       const proofs = stored?.proofs;
-      // Without them the computer copies everything, so a full disk must not stop the save.
-      const sentParts =
-        !!proofs?.length &&
-        !!(await bestEffort(
+      const sendParts = async () => {
+        if (!proofs?.length) return false;
+        const sent = await bestEffort(
           "send known backup parts",
           this.uploadBytes(sandbox, knownPartsPath(diskArchive), proofs, context).then(() => true),
-        ));
-      context.signal.throwIfAborted();
+        );
+        context.signal.throwIfAborted();
+        return !!sent;
+      };
+      // Without them the computer copies everything, so a full disk must not stop the save.
+      let sentParts = await sendParts();
+      if (proofs?.length && !sentParts) {
+        await this.commands.removeLeftoverArchives(id, diskArchive);
+        sentParts = await sendParts();
+      }
       const inventory = { limits, stored: stored && { archive: diskArchive, sentParts } };
       let result = await run(archiveBoatWorkspaceCommand(archive, inventory));
 
@@ -937,8 +943,7 @@ export function archiveBoatWorkspaceCommand(
     'rm -f -- "$archive.list" "$archive.list.delta" "$archive.sizes" "$archive.sizes.delta" "$archive.errors"';
   return [
     `archive=${shellQuote(archive)}`,
-    // Archives an interrupted export left behind.
-    `find ${memory ? "/dev/shm" : "/tmp"} -maxdepth 1 -name '${path.basename(BOAT_ARCHIVE_PREFIX)}*' -mmin +240 -delete 2>/dev/null`,
+    removeLeftoversCommand(archive),
     ...(limits && !memory ? archiveSpace(false, options.diskOnly) : []),
     `cd ${shellQuote(workspace)} || exit 2`,
     'exec 3> "$archive.list" || exit 2',

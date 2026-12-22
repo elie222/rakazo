@@ -1,5 +1,6 @@
-import { execFileSync, spawnSync } from "node:child_process";
+import { execFileSync, spawn, spawnSync } from "node:child_process";
 import { createHash, randomBytes } from "node:crypto";
+import { once } from "node:events";
 import { createReadStream } from "node:fs";
 import {
   chmod,
@@ -23,9 +24,11 @@ import {
   checkpointComputerWorkspace,
   RestoreFiles,
 } from "../../../computers/computer-workspace.js";
+import { StoredFileExport } from "../../../computers/stored-file-export.js";
 import { ExportCacheMiss, WorkspaceExport } from "../../../computers/workspace-export.js";
 import { LocalAgentHomeStore } from "../../../storage/home.js";
 import { packHome } from "../../../storage/home-archive.js";
+import type { StoredParts } from "../../../storage/home-incremental.js";
 import { readWorkspaceArchive } from "../../../storage/workspace-archive.js";
 import {
   decodeGuestPath,
@@ -47,6 +50,7 @@ import {
   USE_MEMORY,
 } from "./boat-export-parts.js";
 
+import { removeLeftoversCommand } from "./boat-leftovers.js";
 import { inventoryCommand, restoreCommand, uploadRestore } from "./boat-restore.js";
 import { archiveBoatWorkspaceCommand } from "./boat-sandbox.js";
 import { FakeBoatApi, fakeBoatProvider } from "./boat-sandbox.test-support.js";
@@ -715,3 +719,70 @@ it.skipIf(process.platform === "win32")(
     expect(await run(proofs, "./cut short")).toMatchObject({ list: "./cut short", report: "" });
   },
 );
+
+it.skipIf(process.platform !== "linux")(
+  "stops and removes what an interrupted export left, but nothing of the current one",
+  async () => {
+    const { dir } = await workspace();
+    const name = (id: string) => path.join(dir, `rakazo-workspace-archive-${id}.tar.gz`);
+    const old = name("00000000-0000-4000-8000-000000000001");
+    const own = name("00000000-0000-4000-8000-000000000002");
+    const kept = [own, `${own}.known`, path.join(dir, "notes.txt")];
+    for (const file of [old, `${old}.sizes.delta`, ...kept]) await writeFile(file, "bytes");
+    const wait = "read -r line";
+    const abandoned = spawn("bash", ["-c", wait, old], { stdio: ["pipe", "ignore", "ignore"] });
+    const current = spawn("bash", ["-c", wait, own], { stdio: ["pipe", "ignore", "ignore"] });
+    try {
+      await Promise.all([once(abandoned, "spawn"), once(current, "spawn")]);
+      const stopped = once(abandoned, "exit");
+      spawnSync("bash", ["-c", removeLeftoversCommand(own, [dir])]);
+      expect((await stopped)[1]).toBe("SIGKILL");
+      expect(current.exitCode ?? current.signalCode).toBeNull();
+      expect((await readdir(dir)).map((file) => path.join(dir, file)).sort()).toEqual(
+        [...kept, path.join(dir, "rakazo-home")].sort(),
+      );
+    } finally {
+      abandoned.kill("SIGKILL");
+      current.kill("SIGKILL");
+    }
+  },
+);
+
+it("clears leftovers and offers the known parts again when a full disk refuses them", async () => {
+  const api = new FakeBoatApi();
+  const command = vi.spyOn(api, "command");
+  const mint = vi.spyOn(api, "createUploadUrl");
+  const provider = fakeBoatProvider(api);
+  const context = {
+    operationId: "test",
+    traceId: "trace",
+    spaceId: "space",
+    userId: "user",
+    botId: "bot",
+    signal: new AbortController().signal,
+  };
+  const computer = await provider.provision({ botId: "bot", homePath: "/unused" }, context);
+  vi.spyOn(globalThis, "fetch").mockImplementation(async (url, init) => {
+    if (init?.method !== "PUT") return api.serveDownload(String(url));
+    const cleared = command.mock.calls.some(([call]) =>
+      call.commandRequest.command.startsWith("own="),
+    );
+    if (!cleared) return new Response(null, { status: 413 });
+    api.completeUpload(String(url), new Uint8Array(init.body as Buffer));
+    const known = mint.mock.calls.at(-1)![0].fileUrlRequest.path;
+    api.files(computer.id).set(known.replace(/known$/, "stored"), {
+      content: Buffer.from("END\n"),
+      executable: false,
+    });
+    return new Response(null, { status: 204 });
+  });
+  const limits = { maxBytes: 1024 ** 2, maxFiles: 10 };
+  const stock = { hashes: () => ["a".repeat(64)], file: () => undefined };
+  const report = vi.spyOn(new StoredFileExport(limits, stock as unknown as StoredParts), "files");
+  for await (const _ of provider.exportWorkspace(computer, context, limits)) {
+    // Only the calls matter.
+  }
+  expect(mint).toHaveBeenCalledTimes(2);
+  // The report is read only once the computer surely has the parts.
+  expect(report).toHaveBeenCalledOnce();
+});
