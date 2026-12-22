@@ -1,5 +1,5 @@
 import { startOfDayLocal } from "@rakazo/core";
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 
 function startOfToday() {
   return startOfDayLocal(new Date());
@@ -7,15 +7,15 @@ function startOfToday() {
 
 export function useCalendarWindow(focused: boolean, foreground: boolean) {
   const [today, setToday] = useState(startOfToday);
-  const [eventDay, setEventDay] = useState<Date | null>(null);
+  const [eventStart, setEventStart] = useState<Date | null>(null);
 
   function resetWindow() {
     setToday(startOfToday());
-    setEventDay(null);
+    setEventStart(null);
   }
 
   useEffect(() => {
-    if (focused) setEventDay(null);
+    if (focused) setEventStart(null);
   }, [focused]);
 
   useEffect(() => {
@@ -25,5 +25,8 @@ export function useCalendarWindow(focused: boolean, foreground: boolean) {
     }
   }, [focused, foreground]);
 
-  return { windowStart: eventDay ?? today, setEventDay, resetWindow };
+  // Travel can change the saved event's local day while the screen stays mounted.
+  const midnight = eventStart ? startOfDayLocal(eventStart).getTime() : today.getTime();
+  const windowStart = useMemo(() => new Date(midnight), [midnight]);
+  return { windowStart, setEventStart, resetWindow };
 }

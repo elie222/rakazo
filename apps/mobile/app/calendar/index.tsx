@@ -49,7 +49,7 @@ export default function CalendarScreen() {
   const [creating, setCreating] = useState(false);
   const focused = useIsFocused();
   const foreground = useAppForeground();
-  const { windowStart, setEventDay, resetWindow } = useCalendarWindow(focused, foreground);
+  const { windowStart, setEventStart, resetWindow } = useCalendarWindow(focused, foreground);
 
   useScreenHeader({
     action: {
@@ -241,7 +241,7 @@ export default function CalendarScreen() {
               eventDay.getTime() < windowStart.getTime() ||
               eventDay.getTime() >= range.toDate.getTime()
             ) {
-              setEventDay(eventDay);
+              setEventStart(eventDate);
             }
           }
           void refreshRpcQueries("calendar/range");
