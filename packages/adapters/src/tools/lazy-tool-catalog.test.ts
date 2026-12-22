@@ -886,6 +886,27 @@ describe("lazy tool catalog", () => {
     expect(() => assertConnectorToolArgs(schema, {})).toThrow(/invalid/i);
   });
 
+  it("matches patterns with Unicode escapes as the server that published them does", () => {
+    // As Zod-based MCP servers publish `z.string().regex(/^\p{L}+$/u)` and `z.string().emoji()`.
+    const schema = {
+      type: "object",
+      properties: {
+        name: { type: "string", pattern: "^[\\p{L} '-]+$" },
+        reaction: {
+          type: "string",
+          pattern: "^[\\p{Extended_Pictographic}\\p{Emoji_Component}]+$",
+        },
+        slug: { type: "string", pattern: "^[\\w-.]+$" },
+      },
+      patternProperties: { "^\\p{Lu}": { type: "number" } },
+    };
+    expect(() =>
+      assertConnectorToolArgs(schema, { name: "José Müller", reaction: "👍", slug: "a-b.c", Ä: 1 }),
+    ).not.toThrow();
+    expect(() => assertConnectorToolArgs(schema, { name: "p{L}" })).toThrow(/invalid/i);
+    expect(() => assertConnectorToolArgs(schema, { Ä: "one" })).toThrow(/invalid/i);
+  });
+
   it("rejects schemas that combine patternProperties with additionalProperties false", () => {
     const schema = {
       type: "object",
