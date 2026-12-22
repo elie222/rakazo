@@ -78,9 +78,7 @@ export type ApprovalCardOptions = {
 };
 
 /** The card a person reads. Only its title and detail are marked, never the arguments that run. */
-export function buildApprovalAskBlock(
-  ...input: Parameters<typeof approvalAskBlock>
-): MessageBlock {
+export function buildApprovalAskBlock(...input: Parameters<typeof approvalAskBlock>): MessageBlock {
   const block = approvalAskBlock(...input);
   return {
     ...block,

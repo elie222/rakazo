@@ -22,7 +22,8 @@ const READABLE_CHARACTERS =
 /** Draws each hidden character not in `keep` as `\u{…}`, for display only. */
 export function markHiddenCharacters(value: string, keep = READABLE_CHARACTERS): string {
   return value.replace(HIDDEN_CHARACTERS, (character, at: number) =>
-    keep.includes(character) || (keep && character === "\r" && value[at + 1] === "\n")
+    keep.includes(character) ||
+    (keep.includes("\n") && character === "\r" && value[at + 1] === "\n")
       ? character
       : `\\u{${character.codePointAt(0)!.toString(16)}}`,
   );
