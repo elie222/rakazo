@@ -41,7 +41,6 @@ import {
   withTransactionRetry,
 } from "@rakazo/db";
 import { bestEffort } from "@rakazo/logging";
-import { HANG_UP_PROMPT } from "../bots/hidden-turns.prompt.js";
 import { assertTeachingSendAllowed, teachingHoldsChat } from "../bots/taught-skills.js";
 import { createReplyPage } from "../content/reply-page.js";
 import {
@@ -827,7 +826,7 @@ export function threadsRoutes(ctx: RouterContext) {
         const committed = await deps.prisma
           .$transaction(async (tx) => {
             // A late provider hang-up is harmless when the call never produced a
-            // user utterance; do not create a phantom marker or follow-up run.
+            // user utterance; do not create a phantom marker.
             const userUtterance = await tx.message.findFirst({
               where: {
                 threadId,
@@ -853,35 +852,11 @@ export function threadsRoutes(ctx: RouterContext) {
               type: "thread.message.created",
               payload: { messageId: message.id, role: "bot", blocks, callId: input.callId },
             });
-            const task = await tx.task.create({
-              data: {
-                spaceId: context.actor.spaceId,
-                botId,
-                threadId,
-                userId: context.actor.userId,
-                prompt: HANG_UP_PROMPT,
-                status: "queued",
-              },
-            });
-            const run = await tx.run.create({
-              data: {
-                spaceId: context.actor.spaceId,
-                botId,
-                threadId,
-                taskId: task.id,
-                userId: context.actor.userId,
-                status: "queued",
-                trigger: "call_end",
-                clientNonce: callClientNonce(input.callId),
-              },
-              select: { id: true },
-            });
-            const ended = await appendEventInTransaction(tx, {
+            return appendEventInTransaction(tx, {
               spaceId: context.actor.spaceId,
               threadId,
               botId,
               type: "thread.call.ended",
-              runId: run.id,
               payload: {
                 botId,
                 threadId,
@@ -891,15 +866,13 @@ export function threadsRoutes(ctx: RouterContext) {
                 messageId: message.id,
               },
             });
-            return { runId: run.id, eventSeq: ended.seq };
           })
           .catch((error) => {
             if (!isUniqueViolation(error)) throw error;
             return null;
           });
         if (!committed) return { ok: true as const };
-        await deps.events.notify(threadId, committed.eventSeq);
-        await wakeRun(deps.jobs, committed.runId);
+        await deps.events.notify(threadId, committed.seq);
         return { ok: true as const };
       }),
       answer: authed.threads.answer.handler(async ({ context, input }) => {
