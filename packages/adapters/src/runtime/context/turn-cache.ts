@@ -6,6 +6,7 @@ import { turnRetentionMs } from "../pi/usage/pi-cache-retention.js";
 import { withoutSignedThinking, withoutThinkingFrom } from "../thinking-signatures.js";
 import {
   normalizedImageLimit,
+  pruneForRebuild,
   pruneStalePageStateContext,
   shortenResult,
 } from "./context-pruning.js";
@@ -25,6 +26,7 @@ export const TurnCacheSchema = z.object({
       system: z.string().length(64),
       sections: z.record(z.string(), z.string().length(64)).optional(),
       tools: z.string().length(64),
+      messageDigests: z.array(z.string()).optional(),
       history: z.string().length(64),
       latest: z
         .object({
@@ -81,7 +83,12 @@ function turnComponents(
   };
 }
 
-function turnDigest(config: AgentRunModel, model: Model<Api>, head: string, hashes: string[]) {
+export function turnDigest(
+  config: AgentRunModel,
+  model: Model<Api>,
+  head: string,
+  hashes: string[],
+) {
   return digest([...route(config, model), head, hashes]);
 }
 
@@ -102,12 +109,16 @@ export interface TurnDiagnostic {
     | "selection"
     | "budget"
     | "cost"
+    | "superseded-context"
     | "stale"
     | "matched"
     | "partial"
     | "retained";
+  resumed?: boolean;
+  firstChangedMessage?: number;
+  retentionMs?: number;
   earlierReply?: boolean;
-  imagePrefix?: boolean;
+  historyPrefix?: boolean;
   latestHint?: TurnCacheMiss | "absent" | "route" | "system" | "tools" | "expired" | "clock-skew";
   hintMiss?: TurnCacheMiss;
   ageMs?: number;
@@ -206,6 +217,8 @@ export function makeTurnCache(
     digest: turnDigest(config, lastRequest.model, sent.head, hashes),
     diagnostics: {
       ...turnComponents(config, lastRequest.model, sent, hashes),
+      // Bounded diagnostics only. Authorization always uses the full digest.
+      messageDigests: hashes.slice(0, 256).map((value) => value.slice(0, 12)),
       sections: request.turnCheckpoint ? undefined : request.instructionDigests,
       latest: latest.length ? { count: latest.length, digest: digest(latest), prefix } : undefined,
       inputTokens: lastRequest.inputTokens,
@@ -245,6 +258,7 @@ export function warmHistory(
   model: Model<Api>,
   built: Prepared,
   {
+    checkpointProof,
     head,
     available,
     hash,
@@ -252,6 +266,7 @@ export function warmHistory(
     recoveryNotice,
     firstChange,
   }: {
+    checkpointProof?: Pick<TurnCache, "count" | "digest" | "startedAt">;
     head: string;
     available: number;
     hash(message: Message): string;
@@ -260,7 +275,16 @@ export function warmHistory(
     firstChange(before: Message[], after: Message[]): number;
   },
 ): Prepared | TurnDiagnostic {
-  if (request.turnCheckpoint) return { reason: "checkpoint" };
+  const resumed =
+    request.turnCheckpoint && checkpointProof
+      ? TurnCacheSchema.safeParse({
+          count: checkpointProof.count,
+          digest: checkpointProof.digest,
+          startedAt: checkpointProof.startedAt,
+          shortened: [],
+        }).data
+      : undefined;
+  if (request.turnCheckpoint && !resumed) return { reason: "checkpoint" };
   if (request.recentRoutineHistory) return { reason: "routine" };
   const { strategy } = built.decision;
   if (strategy !== "retrieval" && strategy !== "cache-aware") return { reason: "strategy" };
@@ -278,7 +302,7 @@ export function warmHistory(
   let candidate: number | undefined;
   let fallback: number | undefined;
   // A slow request can finish last even though its cache has already expired.
-  for (let i = last; i >= 0; i--) {
+  for (let i = last; !resumed && i >= 0; i--) {
     const message = ctx.messages[i] as CachedReply;
     const hint = message[turnCache];
     if (message.role !== "assistant" && !hint) continue;
@@ -297,9 +321,9 @@ export function warmHistory(
       }
     }
   }
-  // Image turns carry their hint on the prompt, before any fresh media or tool results.
+  // Prefix-only records attach to the prompt before omitted media or tool activity.
   let latest = last;
-  if (!(ctx.messages[last] as CachedReply)[turnCache]) {
+  if (!resumed && !(ctx.messages[last] as CachedReply)[turnCache]) {
     for (let i = last - 1; i >= 0; i--) {
       const entry = ctx.messages[i] as CachedReply;
       if (entry.role === "assistant") break;
@@ -309,21 +333,25 @@ export function warmHistory(
       }
     }
   }
-  const end = candidate ?? fallback ?? latest;
+  // A checkpoint already carries the sent messages, including any shortening.
+  // Verify them in place and never substitute an older turn on mismatch.
+  const end = resumed?.count ?? candidate ?? fallback ?? latest;
+  if (end > ctx.messages.length) return { reason: "history-boundary", resumed: true };
   const reply = ctx.messages[end] as CachedReply;
-  const prior = reply[turnCache];
+  const prior = resumed ?? reply[turnCache];
   if (!prior) return { reason: "no-hint", hintMiss: reply[turnCacheMiss] };
   if (now === undefined) return { reason: "no-clock" };
   const age = now - prior.startedAt;
   const stats = {
-    ...(reply.role === "user"
-      ? { imagePrefix: true }
-      : end !== last && { earlierReply: true, latestHint }),
-    changedSections: changedInstructions(
-      ctx.messages[latest] as CachedReply,
-      request,
-      current.system,
-    ),
+    retentionMs: retention,
+    ...(resumed
+      ? { resumed: true }
+      : reply.role === "user"
+        ? { historyPrefix: true }
+        : end !== last && { earlierReply: true, latestHint }),
+    changedSections: resumed
+      ? undefined
+      : changedInstructions(ctx.messages[latest] as CachedReply, request, current.system),
     ageMs: age,
     previousInputTokens: prior.diagnostics?.inputTokens,
   };
@@ -336,7 +364,9 @@ export function warmHistory(
   // Selection keeps system messages even when older exchanges fall out of the window.
   // Drop only conversation messages so shortened indexes and the digest still line up.
   let remaining = start;
-  let messages = pruneStalePageStateContext(ctx.messages).filter((message, index) => {
+  // Within the same run, compare the unmodified handoff against the pruned rebuild.
+  const sourceMessages = resumed ? ctx.messages : pruneStalePageStateContext(ctx.messages);
+  let messages = sourceMessages.filter((message, index) => {
     if (!remaining || index >= end || message.role === "system") return true;
     remaining--;
     return false;
@@ -361,7 +391,9 @@ export function warmHistory(
     const old = prior.diagnostics;
     if (!old) return { ...stats, reason: "digest" };
     const next = turnComponents(config, model, { ...ctx, messages }, hashes);
+    const changed = old.messageDigests?.findIndex((value, i) => value !== hashes[i]?.slice(0, 12));
     const miss: TurnDiagnostic = {
+      firstChangedMessage: changed === -1 ? undefined : changed,
       ...stats,
       reason: "digest",
       routeChanged: old.route !== next.route,
@@ -386,16 +418,20 @@ export function warmHistory(
     )
       return miss;
   }
-  if (verified !== prior.count || end !== last) {
+  // A valid digest proves what was sent, not that an old page still belongs in context.
+  if (resumed && pruneForRebuild(messages, config.maxImagesPerPrompt) !== messages)
+    return { ...stats, reason: "superseded-context" };
+  if (resumed || verified !== prior.count || end !== last) {
     // Require the fresh suffix, including every intervening message. Signatures
     // from another turn can be bound to a different system prompt.
     const tail = messages.slice(verified);
     if (tail.some((message, i) => message !== fresh[fresh.length - tail.length + i]))
       return { ...stats, reason: "selection" };
-    messages = withoutThinkingFrom(
-      messages,
-      verified === prior.count && reply.role === "assistant" ? verified + 1 : verified,
-    );
+    if (!resumed)
+      messages = withoutThinkingFrom(
+        messages,
+        verified === prior.count && reply.role === "assistant" ? verified + 1 : verified,
+      );
   }
   if (messages.length === fresh.length && messages.every((message, i) => message === fresh[i]))
     return {
