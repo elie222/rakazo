@@ -141,7 +141,7 @@ export function useRightPanelRestore({
 
   useEffect(() => {
     if (!panelStorageKey) return;
-    if (observedPanelKey.current !== panelStorageKey) {
+    if (observedPanelKey.current !== panelStorageKey || pendingExplicitPanel.current) {
       observedPanelKey.current = panelStorageKey;
       if (pendingExplicitPanel.current || explicitPanelTarget.current === panelStorageKey) {
         pendingExplicitPanel.current = false;
