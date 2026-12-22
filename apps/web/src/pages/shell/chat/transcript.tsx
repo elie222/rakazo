@@ -87,6 +87,7 @@ const PAGE_PREVIEW_SCROLL = "[data-page-preview-scroll]";
 
 export const Transcript = memo(function Transcript({
   scrollRef,
+  floatingHeader = false,
   scrollRequest,
   onScrollRequestHandled,
   followRequest,
@@ -135,6 +136,7 @@ export const Transcript = memo(function Transcript({
   rpc,
 }: {
   scrollRef: RefObject<HTMLDivElement | null>;
+  floatingHeader?: boolean;
   scrollRequest: { messageId: string; nonce: number } | null;
   onScrollRequestHandled: () => void;
   /** Changes when you send: the view moves to the end and follows the reply. */
@@ -967,7 +969,12 @@ export const Transcript = memo(function Transcript({
         {announcement}
       </span>
       {quoteDraft ? (
-        <QuoteSelectionButton range={quoteDraft.range} scrollRef={scrollRef} onQuote={applyQuote} />
+        <QuoteSelectionButton
+          floatingHeader={floatingHeader}
+          range={quoteDraft.range}
+          scrollRef={scrollRef}
+          onQuote={applyQuote}
+        />
       ) : null}
       <Button
         ref={jumpButtonRef}
@@ -990,9 +997,3 @@ export const Transcript = memo(function Transcript({
 function isHeld(element: HTMLElement, heldAt: number | null): boolean {
   return heldAt !== null && Math.abs(element.scrollTop - heldAt) < 1;
 }
-
-/**
- * Floating Quote action anchored to the selection's bounding rect. Measures
- * itself after mount so it can flip below the selection when there is no room
- * above and stay clamped inside the viewport; re-anchors on scroll/resize.
- */

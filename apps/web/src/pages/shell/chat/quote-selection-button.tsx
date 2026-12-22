@@ -12,10 +12,12 @@ import { isApplePlatform, quoteShortcutLabel } from "../shell-shortcuts";
 
 export const QuoteSelectionButton = memo(function QuoteSelectionButton({
   range,
+  floatingHeader,
   scrollRef,
   onQuote,
 }: {
   range: Range;
+  floatingHeader: boolean;
   scrollRef: RefObject<HTMLDivElement | null>;
   onQuote: () => void;
 }) {
@@ -36,8 +38,10 @@ export const QuoteSelectionButton = memo(function QuoteSelectionButton({
     const scroller = scrollRef.current;
     if (!scroller) return;
     const viewport = scroller.getBoundingClientRect();
-    const visibleTop =
-      viewport.top + (Number.parseFloat(getComputedStyle(scroller).scrollPaddingTop) || 0);
+    const covered = floatingHeader
+      ? Number.parseFloat(getComputedStyle(scroller).scrollPaddingTop) || 0
+      : 0;
+    const visibleTop = viewport.top + covered;
     if (rect.bottom <= visibleTop || rect.top >= viewport.bottom) {
       setPlacement(null);
       return;

@@ -193,7 +193,7 @@ it("hides Cite while the selection is scrolled out of the transcript and restore
   let top = 140;
   let height = 20;
   Range.prototype.getBoundingClientRect = () => new DOMRect(100, top, 40, height);
-  render(baseProps(history()));
+  render({ ...baseProps(history()), floatingHeader: true });
   const scroller = scrollRef.current!;
   scroller.style.scrollPaddingTop = "48px";
   vi.spyOn(scroller, "getBoundingClientRect").mockReturnValue(new DOMRect(0, 80, 400, 400));
@@ -222,6 +222,17 @@ it("hides Cite while the selection is scrolled out of the transcript and restore
   scroll(490);
   expect(pill.style.visibility).toBe("hidden");
   scroll(140);
+  expect(pill.style.visibility).not.toBe("hidden");
+});
+
+it("keeps Cite visible in the top padding when the header sits above the transcript", () => {
+  Range.prototype.getBoundingClientRect = () => new DOMRect(100, 100, 40, 20);
+  render(baseProps(history()));
+  const scroller = scrollRef.current!;
+  scroller.style.scrollPaddingTop = "84px";
+  vi.spyOn(scroller, "getBoundingClientRect").mockReturnValue(new DOMRect(0, 80, 400, 400));
+  selectText(container.querySelector('[data-message-id="m2"]')!, "cabins near");
+  const pill = document.querySelector<HTMLElement>("[data-quote-selection]")!;
   expect(pill.style.visibility).not.toBe("hidden");
 });
 
