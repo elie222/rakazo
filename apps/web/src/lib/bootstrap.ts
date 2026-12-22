@@ -36,6 +36,8 @@ let primedBootstrap: {
   promise: Promise<AppBootstrap>;
   /** What this space showed last time, painted while the fresh bootstrap loads. */
   seed?: AppBootstrap;
+  /** The seed is this load's own answer, not what an earlier visit saw. */
+  seedLoaded?: boolean;
 } | null = null;
 
 // Before the router reads the URL, so the first request already names the chat.
@@ -70,6 +72,12 @@ function primedFor(botId: string | undefined, groupId?: string) {
 /** The cached bootstrap a revisited space opens with, if the switch had one. */
 export function peekBootstrapSeed(botId?: string): AppBootstrap | undefined {
   return primedFor(botId)?.seed;
+}
+
+/** The seed, when it has just loaded and so needs no newer read before it is used. */
+export function peekLoadedBootstrap(botId?: string): AppBootstrap | undefined {
+  const primed = primedFor(botId);
+  return primed?.seedLoaded ? primed.seed : undefined;
 }
 
 export function takeInitialBootstrap(botId?: string, groupId?: string) {
@@ -107,7 +115,9 @@ export function primeSpaceBootstrap(
 
 /** Lets the shell render a bootstrap that has already loaded at once, instead of first rendering empty. */
 export function seedPrimedBootstrap(promise: Promise<AppBootstrap>, loaded: AppBootstrap): void {
-  if (primedBootstrap?.promise === promise) primedBootstrap.seed = displayBootstrap(loaded);
+  if (primedBootstrap?.promise !== promise) return;
+  primedBootstrap.seed = displayBootstrap(loaded);
+  primedBootstrap.seedLoaded = true;
 }
 
 /** Drops a primed bootstrap nobody will take, so a later shell cannot take another space's. */

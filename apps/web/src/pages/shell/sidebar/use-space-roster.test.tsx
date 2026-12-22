@@ -23,12 +23,14 @@ const state = vi.hoisted(() => ({
   storageWritable: true,
   labs: [] as string[],
   take: vi.fn(),
+  loaded: vi.fn(),
   prime: vi.fn(),
   applyAccount: vi.fn(),
 }));
 vi.mock("../../../lib/bootstrap", () => ({
   getLabs: () => state.labs,
   takeInitialBootstrap: state.take,
+  peekLoadedBootstrap: state.loaded,
   applyAccountCapabilities: state.applyAccount,
   primeSpaceBootstrap: state.prime,
   discardPrimedBootstrap: () => {},
@@ -309,6 +311,7 @@ async function finishLoadingSpace(index = 0, outcome: "finish" | "fail" = "finis
 
 beforeEach(() => {
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+  state.loaded.mockReset();
   vi.useFakeTimers();
   state.space = "personal";
   state.storageWritable = true;
@@ -914,4 +917,13 @@ it("skips the snoozed first bot when opening the shell without a selection", asy
   });
   await open("/app");
   expect(window.location.pathname).toBe("/app/errands");
+});
+
+it("hands over a chat that loaded before the shell opened without waiting for another read", async () => {
+  const loaded = { ...bootstrapOf("personal", "home"), thread: { botId: "home" } };
+  state.loaded.mockReturnValue(loaded);
+  state.take.mockReturnValue(new Promise(() => {}));
+  await open("/app/home");
+  expect(thread.bootstrappedThread.current).toBe(loaded.thread);
+  thread.bootstrappedThread.current = null;
 });
