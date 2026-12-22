@@ -55,3 +55,22 @@ describe("formatFieldValue", () => {
     );
   });
 });
+
+it("keeps a calendar date even when the viewer's zone skipped the whole day", () => {
+  const previous = process.env.TZ;
+  try {
+    process.env.TZ = "Pacific/Apia";
+    const field: CollectionField = { id: "due", name: "Due", type: "date" };
+    expect(formatFieldValue(field, "2011-12-30", "Yes", "No")).toBe(
+      new Date("2011-12-30").toLocaleDateString(undefined, {
+        timeZone: "UTC",
+        month: "short",
+        day: "numeric",
+        year: "numeric",
+      }),
+    );
+  } finally {
+    if (previous === undefined) delete process.env.TZ;
+    else process.env.TZ = previous;
+  }
+});
