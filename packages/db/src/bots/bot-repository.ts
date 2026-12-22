@@ -754,8 +754,8 @@ export function createRepos(
           });
           // A bot follows its owner's default set unless created with another, which pins it.
           // Held until this bot commits, so a concurrent default change restyles it afterwards.
-          const [owner] = await tx.$queryRaw<{ botAvatarSet: string }[]>`
-            SELECT "botAvatarSet" FROM "user" WHERE id = ${actor.userId} FOR SHARE`;
+          const [owner] = await tx.$queryRaw<{ botAvatarSet: string; shortReplies: boolean }[]>`
+            SELECT "botAvatarSet", "shortReplies" FROM "user" WHERE id = ${actor.userId} FOR SHARE`;
           const defaultSet = owner
             ? resolveBotAvatarSet(owner.botAvatarSet)
             : DEFAULT_NEW_BOT_AVATAR_SET;
@@ -799,7 +799,7 @@ export function createRepos(
               notifyOnFinish: input.notifyOnFinish,
               dailyCheckIns: input.dailyCheckIns,
               fleetManagement: input.fleetManagement,
-              replyMode: input.replyMode,
+              replyMode: input.replyMode ?? (owner?.shortReplies === false ? "chat" : "messages"),
               conversationMode: input.conversationMode,
               color: avatar.color,
               avatarSet,

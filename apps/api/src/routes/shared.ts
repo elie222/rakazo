@@ -49,6 +49,7 @@ export async function meDto(deps: RouterDeps, actor: Actor): Promise<Me> {
         locale: true,
         botAvatarSet: true,
         ...chatPreferencesSelect,
+        shortReplies: true,
         notificationSounds: true,
         openLinksWithoutPrompt: true,
         unifiedInbox: true,

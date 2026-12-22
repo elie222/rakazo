@@ -47,7 +47,6 @@ function offers(bot: Bot): string[] {
   const shown = offered.get(bot.id) ?? new Set<string>();
   offered.set(bot.id, shown);
   if (bot.autoSpeak || bot.voiceId) shown.add("readAloud");
-  if (bot.replyMode === "messages") shown.add("briefUpdates");
   if (bot.dailyCheckIns === false) shown.add("checkIns");
   if (bot.crossSpaceCommunication === false) shown.add("crossSpace");
   return [...shown];
