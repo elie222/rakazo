@@ -56,11 +56,11 @@ function escapeRegExp(value: string): string {
   return value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 }
 
-const mentionParser = unified().use(remarkParse).use(remarkGfm);
+export const chatParser = unified().use(remarkParse).use(remarkGfm);
 
-type MentionParser = Pick<typeof mentionParser, "parse">;
+type MentionParser = Pick<typeof chatParser, "parse">;
 
-type MentionTrees = Map<string, ReturnType<typeof mentionParser.parse> | null>;
+type MentionTrees = Map<string, ReturnType<typeof chatParser.parse> | null>;
 
 const literalNodes = new Set(["code", "inlineCode", "math", "inlineMath"]);
 
@@ -144,7 +144,7 @@ function linkFirstName(
 export function withMentions(
   texts: readonly string[],
   mentions: readonly { id: string; name: string }[],
-  parser: MentionParser = mentionParser,
+  parser: MentionParser = chatParser,
 ): string[] {
   const trees: MentionTrees = new Map();
   // Only links placed here draw as mentions; ones already in the text keep just their name.
@@ -259,7 +259,7 @@ function appendPlainText(parts: PlainTextPart[], value: string) {
 }
 
 /**
- * User bubbles stay plain text: markdown remains characters, except a page link, which opens the
+ * Plain runs preserve punctuation except a page link, which opens the
  * page as it does in bot messages. Links use the bot messages' autolinker, so a balanced
  * parenthesis stays inside the URL and one wrapping the prose does not.
  */

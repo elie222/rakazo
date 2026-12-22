@@ -1,5 +1,6 @@
 // @vitest-environment jsdom
 
+import { UserMarkdownContext, useUserMarkdown } from "@rakazo/chat-ui/user-markdown";
 import { lightTokens } from "@rakazo/ui-tokens";
 import type { ReactNode } from "react";
 import { act, createElement } from "react";
@@ -85,17 +86,26 @@ describe("attachment captions", () => {
     vi.unstubAllGlobals();
   });
 
-  function render(role: "bot" | "user", streaming = false) {
-    act(() => {
-      root.render(
+  function Caption({ role, streaming }: { role: "bot" | "user"; streaming: boolean }) {
+    const markdown = useUserMarkdown(
+      role === "user" ? [{ kind: "text", text: caption }] : undefined,
+    );
+    return (
+      <UserMarkdownContext.Provider value={markdown}>
         <MessageCaption
           role={role}
           text={caption}
           tokens={lightTokens}
           colorScheme="light"
           streaming={streaming}
-        />,
-      );
+        />
+      </UserMarkdownContext.Provider>
+    );
+  }
+
+  function render(role: "bot" | "user", streaming = false) {
+    act(() => {
+      root.render(<Caption role={role} streaming={streaming} />);
     });
   }
 
@@ -107,11 +117,11 @@ describe("attachment captions", () => {
     );
   });
 
-  it("keeps user Markdown literal through LinkifiedText and links explicit URLs", async () => {
+  it("formats user Markdown and links explicit URLs", async () => {
     render("user");
 
-    expect(container.textContent).toBe("**important** \u2060\u2068example.test/docs\u2069");
-    expect(container.querySelector('[style*="font-weight: 600"]')).toBeNull();
+    expect(container.textContent).toBe("important \u2060\u2068example.test/docs\u2069");
+    expect(container.querySelector('[style*="font-weight: 600"]')?.textContent).toBe("important");
     const link = container.querySelector<HTMLElement>('[role="link"]');
     expect(link?.textContent).toBe("\u2060\u2068example.test/docs\u2069");
 

@@ -1,5 +1,6 @@
 import { plural } from "@lingui/core/macro";
 import { Trans, useLingui } from "@lingui/react/macro";
+import { useUserMarkdown } from "@rakazo/chat-ui/user-markdown";
 import { ChatMarkdown, LinkifiedText, withBlockMentions } from "@rakazo/chat-ui/web";
 import type {
   BotAvatarSet,
@@ -275,9 +276,11 @@ export const MessageView = memo(function MessageView({
   const hoverAnchorIndex =
     textAnchorIndex === -1 ? blocks.findIndex((block) => block.kind === "ask") : textAnchorIndex;
   const peerReceipt = isPeerReceiptBlocks(message.blocks);
+  const markdown = useUserMarkdown(message.role === "user" && !pointPanel ? blocks : undefined);
   const hoverActions =
     peerReceipt || pointPanel ? null : (
       <MessageHoverActions
+        markdown={markdown}
         message={message}
         side={message.role === "user" ? "start" : "end"}
         speakerName={speakerName ?? author?.name}
@@ -767,6 +770,7 @@ export const MessageView = memo(function MessageView({
                 >
                   {i === firstTextIndex ? quoteWells : null}
                   <LinkifiedText
+                    parts={markdown?.parts(block.text)}
                     onOpenPage={openPage}
                     renderText={
                       targets?.length
