@@ -40,7 +40,7 @@ export function McpAppFrame({
         {loading ? (
           <div
             className={cn(
-              "pointer-events-none absolute inset-0 flex flex-col gap-3 p-4",
+              "absolute inset-0 flex flex-col gap-3 p-4",
               bordered ? "bg-card" : "bg-background",
             )}
           >
