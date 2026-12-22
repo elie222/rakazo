@@ -601,6 +601,7 @@ msgid "{excess, plural, one {Backup skipped. Move at least # file out of the wor
 msgstr "{excess, plural, one {Резервная копия не создана. Перенесите из рабочего пространства не менее # файла.} few {Резервная копия не создана. Перенесите из рабочего пространства не менее # файлов.} many {Резервная копия не создана. Перенесите из рабочего пространства не менее # файлов.} other {Резервная копия не создана. Перенесите из рабочего пространства не менее # файла.}}"
 
 #: apps/mobile/components/thread/message-bubble.tsx
+#: apps/web/src/pages/shell/chat/handoff-row.tsx
 msgid "{from} messaged {to}"
 msgstr "{from} отправил сообщение {to}"
 

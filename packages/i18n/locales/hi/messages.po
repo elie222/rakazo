@@ -601,6 +601,7 @@ msgid "{excess, plural, one {Backup skipped. Move at least # file out of the wor
 msgstr "{excess, plural, one {बैकअप छोड़ दिया गया। कम से कम # फ़ाइल को वर्कस्पेस से बाहर ले जाएँ।} other {बैकअप छोड़ दिया गया। कम से कम # फ़ाइलों को वर्कस्पेस से बाहर ले जाएँ।}}"
 
 #: apps/mobile/components/thread/message-bubble.tsx
+#: apps/web/src/pages/shell/chat/handoff-row.tsx
 msgid "{from} messaged {to}"
 msgstr "{from} ने {to} को संदेश भेजा"
 
