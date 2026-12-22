@@ -162,6 +162,8 @@ export interface AppEnv extends MessagingEnvironmentValues {
   composioApiKey: string | undefined;
   /** Optional integrations.sh-compatible catalog base URL. */
   integrationsCatalogUrl: string | undefined;
+  /** PLUGIN_REGISTRIES_ENABLED=false stops reading the public plugin registries. Default on. */
+  pluginRegistriesEnabled?: boolean;
   pluginShareCardsUrl: string | undefined;
   pipedreamClientId: string | undefined;
   pipedreamClientSecret: string | undefined;
@@ -470,6 +472,11 @@ export function loadEnv(source: NodeJS.ProcessEnv = process.env): AppEnv {
     },
     composioApiKey: source.COMPOSIO_API_KEY,
     integrationsCatalogUrl: optional(source.INTEGRATIONS_CATALOG_URL),
+    pluginRegistriesEnabled: parseEnvFlag(
+      "PLUGIN_REGISTRIES_ENABLED",
+      source.PLUGIN_REGISTRIES_ENABLED,
+      true,
+    ),
     pluginShareCardsUrl: optional(source.PLUGIN_SHARE_CARDS_URL),
     pipedreamClientId: optional(source.PIPEDREAM_CLIENT_ID),
     pipedreamClientSecret: optional(source.PIPEDREAM_CLIENT_SECRET),
