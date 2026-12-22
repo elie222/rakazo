@@ -51,6 +51,15 @@ describe("CloudflareSandboxProvider", () => {
     expect(fake.machines.has("rakazo-box")).toBe(false);
   });
 
+  it("keeps a running container that does not answer, with its unsaved files", async () => {
+    const fake = new FakeCloudflare(() => ({ code: 1 }));
+    fake.machines.set("rakazo-box", { botId: "bot-a", running: true });
+    await expect(
+      providerFor(fake, { readyTimeoutMs: 1 }).provision(reconnect, context),
+    ).rejects.toThrow();
+    expect([...fake.machines.keys()]).toEqual(["rakazo-box"]);
+  });
+
   it("never reuses or deletes another bot's container", async () => {
     const fake = new FakeCloudflare();
     fake.machines.set("rakazo-box", { botId: "bot-b", running: true });

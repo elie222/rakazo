@@ -13,7 +13,6 @@ import type {
 import { SandboxUnavailableError } from "@rakazo/adapter-kit";
 import { deadlineSignal, pollUntil } from "@rakazo/core";
 import { COMPUTER_CACHE_ENV } from "@rakazo/core/node/desktop-runtime";
-import { getLogger } from "@rakazo/logging";
 import type { RawExecEvent } from "../../../computers/sandbox/exec-computer.js";
 import { RawExecChannel } from "../../../computers/sandbox/exec-computer.js";
 import { ImageComputerSandbox } from "../../../computers/sandbox/image-computer-sandbox.js";
@@ -77,20 +76,9 @@ export class CloudflareSandboxProvider extends ImageComputerSandbox {
       const existing = await this.machine(name, signal);
       if (existing) this.assertOwner(existing, name, botId);
       if (existing?.running) {
-        try {
-          await this.waitForReady(name, botId, context);
-          return {
-            id: name,
-            botId,
-            kind: "cloudflare-containers",
-            providerRef: name,
-            fresh: false,
-          };
-        } catch (error) {
-          signal.throwIfAborted();
-          // A fresh container gets the saved workspace instead.
-          getLogger().warn("replace a Cloudflare computer that did not answer", { error, name });
-        }
+        // Files changed since the last save exist only in this container, so a failure keeps it.
+        await this.waitForReady(name, botId, context);
+        return { id: name, botId, kind: "cloudflare-containers", providerRef: name, fresh: false };
       }
       if (existing) await this.discard(name, botId);
     }
