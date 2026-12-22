@@ -700,6 +700,19 @@ describe("a failed first load on an enabled workspace app", () => {
   );
 });
 
+it("keeps the overlay opened just as a delayed roster repairs a removed chat", async () => {
+  await open("/app/home");
+  const answer = holdRoster();
+  await rosterSignal();
+  server.personal!.bots = ["errands"];
+  await act(async () => {
+    void shell.navigate("/app/home?skills", { replace: true });
+    answer();
+    await vi.advanceTimersByTimeAsync(0);
+  });
+  expect(window.location.pathname + window.location.search).toBe("/app/errands?skills");
+});
+
 describe("a re-read that answers as the user opens another chat", () => {
   it("stays on the chat just opened when the one before it is gone", async () => {
     server.personal!.bots = ["home", "errands", "chores"];
