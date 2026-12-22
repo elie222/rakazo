@@ -156,6 +156,22 @@ describe("useCollection", () => {
     expect(last()?.id).not.toBe(stale?.id);
   });
 
+  it("catches up after the whole page stopped listening to changes", async () => {
+    const id = declare();
+    render(<Names id={id} />);
+    await answer(last(), page([record("a", { name: "Old" })]));
+    unmount?.();
+    posted = [];
+    await send({ type: "rakazo-page:lists-changed" });
+    expect(posted).toHaveLength(0);
+    render(<Names id={id} />);
+    await answer(
+      posted.find((request) => request.source === id),
+      page([record("a", { name: "New" })]),
+    );
+    expect(host.textContent).toContain("ready: New");
+  });
+
   it("names linked records from the page's own source for that list", async () => {
     const [deals, contacts] = [declare(), declare()];
     function Linked() {

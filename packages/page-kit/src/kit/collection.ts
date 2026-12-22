@@ -165,7 +165,12 @@ function onMessage(event: MessageEvent) {
 }
 
 function subscribe(listener: () => void) {
-  if (listeners.size === 0) window.addEventListener("message", onMessage);
+  if (listeners.size === 0) {
+    window.addEventListener("message", onMessage);
+    // A change signal may have arrived while no part of the page was listening.
+    for (const store of stores.values())
+      if (store.loading || store.status === "ready" || store.status === "error") void load(store);
+  }
   listeners.add(listener);
   return () => {
     listeners.delete(listener);
