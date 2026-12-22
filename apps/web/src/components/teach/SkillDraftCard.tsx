@@ -73,7 +73,7 @@ export function SkillDraftCard({
     synced.current.fields = fieldsOf(block);
     setName(block.name);
     setPlaybook(block.playbook);
-  }, [block.status]);
+  }, [block.status, block.name, block.playbook]);
 
   async function persist(then: (sent: string) => Promise<unknown>, failure?: string) {
     const sent = JSON.stringify({ name, playbook });
