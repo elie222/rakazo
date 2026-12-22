@@ -8,7 +8,9 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { rpc } from "../api/api";
 import { subscribeThread } from "../api/api-live";
 import type { MobileSnapshot } from "../api/mobile-types";
+import { writeSavedThread } from "../inbox/saved-chats";
 import { notifyNotificationThreadOpened } from "../notifications/notification-open";
+import { notifyConversationCleared } from "./conversation-cleared";
 import type { ThreadListScroll } from "./scroll/thread-list-scroll";
 import { ThreadScrollBehavior } from "./scroll/thread-scroll";
 import type { ThreadHistory } from "./thread-history";
@@ -149,6 +151,21 @@ beforeEach(() => {
 
 afterEach(() => {
   vi.unstubAllGlobals();
+});
+
+it("consumes the previous chat's pending save when switching chats", async () => {
+  vi.mocked(rpc).mockResolvedValue(snapshot(["first"]) as never);
+  const { render, unmount } = mountSync({ botId: "bot-1" });
+  try {
+    await render();
+    vi.mocked(writeSavedThread).mockClear();
+    await render({ botId: "bot-2", foreground: false });
+    expect(writeSavedThread).toHaveBeenCalledTimes(1);
+    notifyConversationCleared("bot-1");
+  } finally {
+    unmount();
+  }
+  expect(writeSavedThread).toHaveBeenCalledTimes(1);
 });
 
 describe("notification message jump coordination", () => {

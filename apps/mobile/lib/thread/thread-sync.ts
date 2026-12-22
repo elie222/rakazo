@@ -327,7 +327,13 @@ export function useThreadSync({
     });
   }, [botId, groupId]);
 
-  useEffect(() => () => pendingSave.current?.(), [botId, groupId]);
+  function flushPendingSave() {
+    const write = pendingSave.current;
+    pendingSave.current = null;
+    write?.();
+  }
+
+  useEffect(() => flushPendingSave, [botId, groupId]);
 
   // A save still waiting when the chat is cleared would write the old messages back.
   useEffect(() => {
@@ -358,10 +364,7 @@ export function useThreadSync({
     // Use a longer debounce while a reply is actively streaming so synchronous disk writes
     // do not stutter the JS thread on every pause, while still checkpointing durable messages.
     const delayMs = latest.run?.status === "running" ? 2_500 : 600;
-    const timer = setTimeout(() => {
-      pendingSave.current?.();
-      pendingSave.current = null;
-    }, delayMs);
+    const timer = setTimeout(flushPendingSave, delayMs);
     return () => clearTimeout(timer);
   }, [snap, showingSaved, botId, groupId]);
 
