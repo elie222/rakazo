@@ -136,14 +136,18 @@ function renderNavigation() {
 }
 
 describe("creation during navigation", () => {
-  it.each(["navigate", "popstate", "unmount"])(
+  it.each(["navigate", "popstate", "unmount", "pending switch"])(
     "respects %s before creation resolves",
     async (move) => {
       renderNavigation();
       state.create.mockResolvedValue({ id: "created" });
       const startFocusPrompt = vi.fn(async () => {});
       const creating = createBotInSpace(
-        { name: "Example", color: "blue", ...(move === "navigate" ? {} : { spaceId: "other" }) },
+        {
+          name: "Example",
+          color: "blue",
+          ...(move === "popstate" || move === "unmount" ? { spaceId: "other" } : {}),
+        },
         { bots: { create: state.create } } as unknown as RpcClient,
         {
           navigationRevision: shell.navigationRevision,
@@ -155,6 +159,7 @@ describe("creation during navigation", () => {
         },
       );
       act(() => {
+        if (move === "pending switch") open("new-space", "/app/newer");
         if (move === "navigate") shell.navigate("/app/newer");
         if (move === "popstate") {
           window.history.replaceState({ idx: 1 }, "", "/app/newer");
@@ -165,8 +170,14 @@ describe("creation during navigation", () => {
       await act(async () => {
         await creating;
       });
+      if (move === "pending switch") {
+        expect(window.location.pathname).toBe("/app/old");
+        await ready();
+        act(() => expect(commits[0]!()).toBe(true));
+      } else {
+        expect(state.prime).not.toHaveBeenCalled();
+      }
       if (move !== "unmount") expect(window.location.pathname).toBe("/app/newer");
-      expect(state.prime).not.toHaveBeenCalled();
       expect(startFocusPrompt).not.toHaveBeenCalled();
     },
   );
