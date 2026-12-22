@@ -15,6 +15,7 @@ const state = vi.hoisted(() => ({
   written: new Map<string, number>(),
   lists: 0,
   writes: 0,
+  failWrite: false,
   base: "https://api.example.test",
   space: "space-a" as string | null,
   generation: 1,
@@ -89,6 +90,11 @@ vi.mock("expo-file-system", () => {
       return state.files.get(this.uri);
     }
     writeSync(value: string) {
+      if (state.failWrite) {
+        state.failWrite = false;
+        state.files.set(this.uri, "");
+        throw new Error("Write interrupted");
+      }
       state.files.set(this.uri, value);
       state.writes += 1;
       state.written.set(this.uri, state.writes);
@@ -355,4 +361,17 @@ it("does not count files the OS removed when making room", async () => {
     if (path.includes("q3") || path.includes("q4")) state.files.delete(path);
   await save("q5");
   expect([...state.files.keys()].some((path) => path.includes("q0"))).toBe(true);
+});
+
+it("restores the previous answer after an interrupted overwrite", async () => {
+  const read = { ...catalogRead(), staleTime: 0 };
+  await answerAndSave(read, [app]);
+  state.failWrite = true;
+  state.rpc.mockResolvedValueOnce([]);
+  await queryClient.fetchQuery(read);
+  await flush();
+  await flush();
+  expect([...state.files.values()]).toEqual([""]);
+  await answerAndSave(read, [app]);
+  expect(JSON.parse([...state.files.values()][0]!).data).toEqual([app]);
 });

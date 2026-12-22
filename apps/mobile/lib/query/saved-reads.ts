@@ -166,6 +166,8 @@ async function save(query: Query, meta: RpcReadMeta, data: unknown): Promise<voi
   if (!isCurrent(meta) || latestSave.get(query.queryHash) !== started) return;
   if (!target.directory.exists) target.directory.create({ intermediates: true, idempotent: true });
   // The reads seen longest ago make room for this one.
+  // An interrupted overwrite can leave the file empty.
+  onDisk.delete(target.file.uri);
   folder.write(target.file, text, { totalBytes: SAVED_READS_MAX_BYTES });
   onDisk.set(target.file.uri, answer);
 }
