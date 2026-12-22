@@ -67,6 +67,7 @@ import { TimeSeparator, UnreadDivider } from "./chat-context";
 import { helperRowKey } from "./helper-details";
 import type { GalleryImage } from "./image-gallery";
 import { galleryImageKey, ImageGalleryProvider } from "./image-gallery";
+import { isHandoff, messageFrame } from "./message-frame";
 import { MessageReactionChips } from "./message-reaction-chips";
 import { MessageView } from "./message-view";
 import { QuoteSelectionButton } from "./quote-selection-button";
@@ -74,19 +75,9 @@ import { useReplyAnnouncement } from "./use-reply-announcement";
 import { useReplySwipe } from "./use-reply-swipe";
 
 /** Bubbles stop at a readable line length instead of stretching with wide windows. */
-export function bubbleFrameWidth(role: ThreadMessage["role"]) {
-  return role === "user"
-    ? "max-w-[min(84%,calc(100%_-_8rem),39rem)] [@media(hover:none)]:max-w-[min(84%,39rem)]"
-    : "max-w-[min(88%,calc(100%_-_8rem),39rem)] [@media(hover:none)]:max-w-[min(88%,39rem)]";
-}
-
 /** Rows drawn in the frame a chat opens; the rest mount right after without blocking input. */
 const FIRST_FRAME_ROWS = 20;
 const PAGE_PREVIEW_SCROLL = "[data-page-preview-scroll]";
-
-/** Its line already names both bots, so it takes no sender label. */
-const isHandoff = (message: Pick<ThreadMessage, "blocks">) =>
-  message.blocks.some((block) => block.kind === "handoff");
 
 export const Transcript = memo(function Transcript({
   scrollRef,
@@ -861,31 +852,7 @@ export const Transcript = memo(function Transcript({
                       className={
                         peerReceipt
                           ? undefined
-                          : isHandoff(message)
-                            ? // Centered where it fits, with room kept for the actions beside it.
-                              "relative ms-auto me-[max(8rem,calc((100%_-_39rem)/2))] w-full min-w-0 max-w-[39rem] [@media(hover:none)]:me-auto"
-                            : message.blocks.some(
-                                  (block) =>
-                                    block.kind === "ask" ||
-                                    block.kind === "mcp_approval" ||
-                                    block.kind === "tool_question",
-                                )
-                              ? "relative w-fit min-w-0 max-w-[min(calc(100%_-_8rem),36rem)] [@media(hover:none)]:max-w-xl"
-                              : // Product cards scroll across the transcript, wider than a bubble, but
-                                // still leave room for the actions beside them.
-                                message.blocks.some((block) => block.kind === "products")
-                                ? "relative w-full min-w-0 max-w-[calc(100%_-_8rem)] [@media(hover:none)]:max-w-none"
-                                : `relative ${
-                                    message.blocks.some(
-                                      (block) =>
-                                        block.kind === "page" ||
-                                        block.kind === "computer" ||
-                                        block.kind === "phone_call" ||
-                                        block.kind === "routine_event",
-                                    ) || pageView.pages.has(message.id)
-                                      ? "w-full"
-                                      : "w-fit"
-                                  } min-w-0 ${bubbleFrameWidth(message.role)}`
+                          : messageFrame(message, pageView.pages.has(message.id))
                       }
                     >
                       {swipe ? (
