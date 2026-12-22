@@ -4,20 +4,29 @@ import AVFoundation
 /// leaves no gap, and keeps what was not heard yet, so speech survives a restart of the engine.
 /// Every call and callback is on `queue`.
 final class LiveSpeechPlayer {
-  /// Start conservatively, then allow one 100 ms chunk after several smooth replies.
-  private static let leadRange: ClosedRange<TimeInterval> = 0.09...0.45
+  /// The clock and the speaker, which a test replaces to run without waiting.
+  struct Device {
+    let now: () -> TimeInterval
+    let after: (_ delay: TimeInterval, _ run: @escaping () -> Void) -> Void
+    /// Calls `heard` once the buffer was played.
+    let schedule: (_ buffer: AVAudioPCMBuffer, _ heard: @escaping () -> Void) -> Void
+  }
+
+  /// Providers send up to 100 ms at a time, so even the shortest lead waits for a second chunk:
+  /// a reply that starts with one runs dry whenever the next is a moment late.
+  private static let leadRange: ClosedRange<TimeInterval> = 0.15...0.45
   private static let leadStep: TimeInterval = 0.1
   /// Given back after each reply without a gap, so one bad moment does not slow the rest of a call.
   private static let leadRecovery: TimeInterval = 0.02
   /// Speech that resumes this soon after running dry was one sentence with a hole in it.
   private static let gapLimit: TimeInterval = 0.35
 
-  let node = AVAudioPlayerNode()
+  let node: AVAudioPlayerNode
   let format: AVAudioFormat
   var onStarted: (() -> Void)?
   var onDrained: (() -> Void)?
 
-  private let queue: DispatchQueue
+  private let device: Device
   private var unheard: [AVAudioPCMBuffer] = []
   private var lead: TimeInterval = 0.15
   private var ranDryAt: TimeInterval?
@@ -35,14 +44,23 @@ final class LiveSpeechPlayer {
   private var lowPower = Double.infinity
   private var highPower = 0.0
 
-  init(format: AVAudioFormat, queue: DispatchQueue) {
+  init(format: AVAudioFormat, queue: DispatchQueue, device: Device? = nil) {
+    let node = AVAudioPlayerNode()
+    self.node = node
     self.format = format
-    self.queue = queue
+    self.device = device ?? Device(
+      now: { ProcessInfo.processInfo.systemUptime },
+      after: { delay, run in queue.asyncAfter(deadline: .now() + delay, execute: run) },
+      schedule: { buffer, heard in
+        node.scheduleBuffer(buffer, completionCallbackType: .dataPlayedBack) { _ in
+          queue.async(execute: heard)
+        }
+      })
   }
 
   func enqueue(_ pcm16: Data) {
     guard let buffer = decode(pcm16) else { return }
-    let now = ProcessInfo.processInfo.systemUptime
+    let now = device.now()
     if let dry = ranDryAt {
       ranDryAt = nil
       if now - dry < Self.gapLimit { widenLead() }
@@ -146,7 +164,7 @@ final class LiveSpeechPlayer {
 
   private func play() {
     playing = true
-    playsUntil = ProcessInfo.processInfo.systemUptime + unheard.reduce(0) { $0 + duration(of: $1) }
+    playsUntil = device.now() + unheard.reduce(0) { $0 + duration(of: $1) }
     node.play()
     onStarted?()
   }
@@ -157,9 +175,7 @@ final class LiveSpeechPlayer {
 
   private func schedule(_ buffer: AVAudioPCMBuffer) {
     let scheduled = generation
-    node.scheduleBuffer(buffer, completionCallbackType: .dataPlayedBack) { [weak self] _ in
-      self?.queue.async { self?.heard(scheduled) }
-    }
+    device.schedule(buffer) { [weak self] in self?.heard(scheduled) }
   }
 
   private func startOnceBuffered(first: Bool) {
@@ -169,7 +185,7 @@ final class LiveSpeechPlayer {
     } else if first {
       // A reply shorter than the lead still plays.
       let current = generation
-      queue.asyncAfter(deadline: .now() + lead) { [weak self] in
+      device.after(lead) { [weak self] in
         guard let self, self.generation == current, self.engineRunning, !self.playing else { return }
         self.play()
       }
@@ -182,9 +198,9 @@ final class LiveSpeechPlayer {
     guard unheard.isEmpty else { return }
     reset()
     // Restarting the engine does not end this gap. Only new speech or a flush cancels it.
-    let dryAt = ProcessInfo.processInfo.systemUptime
+    let dryAt = device.now()
     ranDryAt = dryAt
-    queue.asyncAfter(deadline: .now() + Self.gapLimit) { [weak self] in
+    device.after(Self.gapLimit) { [weak self] in
       guard let self, self.ranDryAt == dryAt else { return }
       self.ranDryAt = nil
       if !self.hadGap {
