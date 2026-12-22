@@ -4,7 +4,7 @@ import { accountDisplay } from "@rakazo/core";
 import * as Clipboard from "expo-clipboard";
 import { useLocalSearchParams } from "expo-router";
 import * as WebBrowser from "expo-web-browser";
-import { useState } from "react";
+import { useRef, useState } from "react";
 import {
   ActivityIndicator,
   Alert,
@@ -298,6 +298,7 @@ export default function PageShareScreen() {
 function LinkActions({ link, review }: { link: string; review: boolean }) {
   const { t } = useLingui();
   const tokens = useMobileTokens();
+  const copyAttempt = useRef(0);
   const [copied, setCopied] = useState(false);
   const [linkProblem, setLinkProblem] = useState<string | null>(null);
   return (
@@ -321,12 +322,17 @@ function LinkActions({ link, review }: { link: string; review: boolean }) {
           }
           onPress={() => {
             setLinkProblem(null);
+            const attempt = ++copyAttempt.current;
+            setCopied(false);
             void Clipboard.setStringAsync(link).then(
               (ok) => {
+                if (attempt !== copyAttempt.current) return;
                 if (ok === false) setLinkProblem(t`Could not copy the link.`);
                 else setCopied(true);
               },
-              () => setLinkProblem(t`Could not copy the link.`),
+              () => {
+                if (attempt === copyAttempt.current) setLinkProblem(t`Could not copy the link.`);
+              },
             );
           }}
         />
