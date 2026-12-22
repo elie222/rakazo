@@ -195,6 +195,7 @@ export default function GroupSettingsScreen() {
       >
         <Text style={{ color: tokens.mutedForeground, fontSize: 14 }}>{t`Name`}</Text>
         <TextInput
+          editable={!!group && !pending}
           value={name}
           onChangeText={setName}
           maxLength={GROUP_NAME_MAX_LENGTH}
