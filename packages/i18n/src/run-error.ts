@@ -110,6 +110,12 @@ export const translateRunError: RunErrorTranslator = (message, values) => {
         message: "{provider} denied access to this model.",
         values,
       });
+    case "The model provider blocked this request. Rephrase it or choose another model.":
+      return i18n._({
+        id: "The model provider blocked this request. Rephrase it or choose another model.",
+        message: "The model provider blocked this request. Rephrase it or choose another model.",
+        values,
+      });
     case "The model returned an unusable response. Try again.":
       return i18n._({
         id: "The model returned an unusable response. Try again.",
