@@ -14,7 +14,7 @@ import { rpcQuery, useSave } from "../../lib/query/query";
 import { useScreenQuery } from "../../lib/query/screen-query";
 import { SettingsRow } from "../settings/settings-group";
 
-/** The one repair a bot's computer offers, and only while that computer is broken. */
+/** Update a healthy computer that can rebuild in place, or repair one that is broken. */
 export function useComputerMaintenanceRows(
   botId: string | undefined,
   canEdit: boolean,
@@ -38,11 +38,14 @@ export function useComputerMaintenanceRows(
   );
   const repair = useSave({
     target: spaceId ? { scope: "space", spaceId } : undefined,
-    save: async ({ botId, action }: { botId: string; action: "reset" | "recover" }, send) => {
+    save: async (
+      { botId, action }: { botId: string; action: "reset" | "recover" | "update" },
+      send,
+    ) => {
       if (action === "reset") await send("computer/reset", { botId });
       // Progress is shown for the selected Space only; another Space's repair is sent on its own.
       else if (spaceId !== (selectedSpaceId() ?? undefined))
-        await send("computer/recover", { botId });
+        await send(`computer/${action}`, { botId });
       else
         await computerUpdates.start(botId, action, (id, step) =>
           send(`computer/${step}`, { botId: id }),
@@ -98,7 +101,47 @@ export function useComputerMaintenanceRows(
       </MenuView>,
     ];
   }
-  if (computer.state !== "error") return [];
+  if (computer.state !== "error") {
+    if (
+      !canEdit ||
+      !computer.canUpdate ||
+      computer.runsOnUserMachine ||
+      computer.controlledByOther ||
+      (computer.state !== "running" &&
+        computer.state !== "suspended" &&
+        computer.state !== "stopped")
+    )
+      return [];
+    const busy = computerRepairBlocked(computer) || repair.pending || status.isFetching;
+    return [
+      <SettingsRow
+        key="update"
+        accessibilityRole="button"
+        accessibilityState={{ disabled: busy }}
+        disabled={busy}
+        dimmed={busy}
+        title={repair.pending ? t`Updating…` : t`Update computer`}
+        onPress={() =>
+          Alert.alert(
+            t`Update computer?`,
+            t`The computer saves its workspace and rebuilds with the configured image.`,
+            [
+              { text: t`Cancel`, style: "cancel" },
+              {
+                text: t`Update`,
+                onPress: () => {
+                  if (botId && !busy) repair.run({ botId, action: "update" });
+                },
+              },
+            ],
+          )
+        }
+      />,
+      ...(error
+        ? [<SettingsRow key="error" accessibilityRole="alert" destructive title={error} />]
+        : []),
+    ];
+  }
   // While the status is read again, it may no longer be broken.
   const busy = computerRepairBlocked(computer) || repair.pending || status.isFetching;
   const pending = repair.pending;

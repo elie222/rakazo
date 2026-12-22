@@ -10,6 +10,7 @@ import {
 } from "@rakazo/ui-web";
 import { Ellipsis } from "lucide-react";
 import { useEffect, useState } from "react";
+import { computerUpdates } from "../../lib/computers/computer-updates";
 import { useSave } from "../../lib/query/query";
 import { errorText } from "../../lib/query/user-error";
 import { ConfirmDialog } from "../ConfirmDialog";
@@ -35,6 +36,7 @@ export function ComputerRestartButton({
   // The computer the user agreed to restart, captured when the dialog opens: a background
   // status refresh must not retarget the confirmation at a replacement computer.
   const [target, setTarget] = useState<RestartRequest | null>(null);
+  const [updateTarget, setUpdateTarget] = useState<string | null>(null);
   const { t } = useLingui();
   // The shared status may be a first-use placeholder or belong to another bot.
   const restartTarget =
@@ -44,6 +46,13 @@ export function ComputerRestartButton({
     !computer.forceRestartUnavailable
       ? { botId, expectedComputerId: computer.computerId }
       : null;
+  // Update rebuilds with the configured image. Force restart keeps the current one.
+  const canOfferUpdate =
+    Boolean(computer?.computerId) &&
+    computer?.botId === botId &&
+    computer.canUpdate &&
+    !computer.controlledByOther &&
+    !computer.runsOnUserMachine;
   const activeTarget =
     target !== null &&
     restartTarget !== null &&
@@ -68,9 +77,20 @@ export function ComputerRestartButton({
       }
     },
   });
-  const pending = restart.pending;
+  const update = useSave({
+    save: async (_input, rpc) => {
+      await computerUpdates.start(botId, "update", (id) => rpc.computer.update({ botId: id }));
+      setUpdateTarget(null);
+      try {
+        await onChanged();
+      } catch {
+        toast.error(t`Computer updated, but the screen could not refresh. Reconnect to try again.`);
+      }
+    },
+  });
+  const pending = restart.pending || update.pending;
 
-  if (!restartTarget && !restore) return null;
+  if (!restartTarget && !restore && !canOfferUpdate) return null;
 
   const openConfirmation = () => {
     setTarget(restartTarget);
@@ -89,9 +109,24 @@ export function ComputerRestartButton({
       error={restart.error ? errorText(restart.error, t`Could not restart computer`) : null}
       busy={pending}
       onConfirm={() => restart.run(activeTarget)}
-      confirmLabel={pending ? <Trans>Restarting…</Trans> : <Trans>Force restart</Trans>}
+      confirmLabel={restart.pending ? <Trans>Restarting…</Trans> : <Trans>Force restart</Trans>}
     />
   ) : null;
+  const updateConfirmation =
+    updateTarget === botId && canOfferUpdate ? (
+      <ConfirmDialog
+        variant="default"
+        onCancel={() => setUpdateTarget(null)}
+        title={<Trans>Update computer?</Trans>}
+        description={
+          <Trans>The computer saves its workspace and rebuilds with the configured image.</Trans>
+        }
+        error={update.error ? errorText(update.error, t`Could not update computer`) : null}
+        busy={update.pending}
+        onConfirm={() => update.run()}
+        confirmLabel={update.pending ? <Trans>Updating…</Trans> : <Trans>Update</Trans>}
+      />
+    ) : null;
 
   if (variant === "menu") {
     return (
@@ -118,6 +153,18 @@ export function ComputerRestartButton({
               if (event.key === "Escape") event.stopPropagation();
             }}
           >
+            {canOfferUpdate ? (
+              <DropdownMenuItem
+                onClick={(event) => {
+                  event.stopPropagation();
+                  setTarget(null);
+                  update.reset();
+                  setUpdateTarget(botId);
+                }}
+              >
+                <Trans>Update computer</Trans>
+              </DropdownMenuItem>
+            ) : null}
             {restartTarget ? (
               <DropdownMenuItem
                 onClick={(event) => {
@@ -136,9 +183,12 @@ export function ComputerRestartButton({
           </DropdownMenuContent>
         </DropdownMenu>
         {confirmation}
+        {updateConfirmation}
       </>
     );
   }
+
+  if (!restartTarget) return null;
 
   return (
     <>
@@ -154,6 +204,7 @@ export function ComputerRestartButton({
         <Trans>Force restart computer</Trans>
       </Button>
       {confirmation}
+      {updateConfirmation}
     </>
   );
 }

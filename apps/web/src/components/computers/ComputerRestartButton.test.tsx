@@ -155,6 +155,48 @@ it("reports a failed refresh without asking to restart again", async () => {
   expect(toastError.mock.calls[0]?.[0]).toMatch(/restarted.*screen.*refresh/i);
 });
 
+it("offers Update computer from the actions menu when the computer can update in place", async () => {
+  const updated = deferred<Response>();
+  response = () => updated.promise;
+  const onChanged = vi.fn(async () => {});
+  await render(status("bot-1"), { onChanged, variant: "menu" });
+  await openActions();
+  expect(menuItem("Update computer")).toBeDefined();
+  await chooseAction("Update computer");
+  expect(dialog()?.textContent).toContain("Update computer?");
+  expect(requests).toEqual([]);
+  await click("Update");
+  await vi.waitFor(() => expect(requests).toHaveLength(1));
+  expect(requests[0]).toEqual({
+    procedure: "computer/update",
+    input: { botId: "bot-1" },
+  });
+  await act(async () =>
+    updated.resolve(
+      Response.json({
+        json: {
+          id: "update-1",
+          botId: "bot-1",
+          name: "Chief",
+          mode: "team",
+          action: "update",
+          status: "queued",
+          stage: "preparing",
+        },
+      }),
+    ),
+  );
+  await vi.waitFor(() => expect(onChanged).toHaveBeenCalledOnce());
+});
+
+it("does not offer Update computer when the computer cannot update in place", async () => {
+  await render(status("bot-1", { canUpdate: false }), { variant: "menu" });
+  await openActions();
+  expect(menuItem("Force restart computer")).toBeDefined();
+  expect(menuItem("Update computer")).toBeUndefined();
+  expect(requests).toEqual([]);
+});
+
 it("opens the confirmation from the actions menu without restarting until confirmed", async () => {
   const onChanged = vi.fn(async () => {});
   await render(status("bot-1"), { onChanged, variant: "menu" });
@@ -178,6 +220,13 @@ it("hides the actions menu when restart is unavailable or someone else has the c
   await render(status("bot-1"), { variant: "menu" });
   expect(actionsTrigger()).not.toBeNull();
   await render(status("bot-1", { forceRestartUnavailable: true }), { variant: "menu" });
+  expect(actionsTrigger()).not.toBeNull();
+  await openActions();
+  expect(menuItem("Force restart computer")).toBeUndefined();
+  expect(menuItem("Update computer")).toBeDefined();
+  await render(status("bot-1", { forceRestartUnavailable: true, canUpdate: false }), {
+    variant: "menu",
+  });
   expect(actionsTrigger()).toBeNull();
   await render(status("bot-1", { controlledByOther: true }), { variant: "menu" });
   expect(actionsTrigger()).toBeNull();
