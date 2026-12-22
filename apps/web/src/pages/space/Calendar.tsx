@@ -446,7 +446,7 @@ export function CalendarPage() {
 
       {selectedEntry ? (
         <CalendarEntryDetailDialog
-          entry={selectedEntry}
+          entry={entries.find((item) => item.id === selectedEntry.id) ?? selectedEntry}
           collectionsEnabled={collectionsEnabled}
           onClose={() => setSelectedEntry(null)}
           onChanged={() => {
