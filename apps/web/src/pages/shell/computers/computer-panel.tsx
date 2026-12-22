@@ -2,7 +2,7 @@ import { t } from "@lingui/core/macro";
 import { Trans } from "@lingui/react/macro";
 import type { Bot, ComputerStatus } from "@rakazo/contracts";
 import { backupLimitNotice, computerPreviewPlaceholder } from "@rakazo/i18n/computer-preview";
-import { BotAvatar, Button } from "@rakazo/ui-web";
+import { BotAvatar, Button, Disclosure } from "@rakazo/ui-web";
 import { HardDrive, Maximize2, X } from "lucide-react";
 import type { ReactNode } from "react";
 import { ComputerRestartButton } from "../../../components/computers/ComputerRestartButton";
@@ -60,12 +60,13 @@ export function ComputerPanel({
             strokeWidth={1.9}
             className="mt-0.5 shrink-0 text-warning"
           />
-          <div className="min-w-0">
-            <p>{backup.reason}</p>
-            {backup.detail && (
-              <p className="mt-1 text-caption text-muted-foreground">{backup.detail}</p>
-            )}
-          </div>
+          <Disclosure
+            summary={backup.summary}
+            className="min-w-0"
+            contentClassName="pt-1 text-muted-foreground"
+          >
+            {backup.start}
+          </Disclosure>
         </div>
       )}
       {warn && (

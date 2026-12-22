@@ -73,9 +73,31 @@ describe("resolveGroupTargets", () => {
     });
     expect(resolveGroupTargets({ text: "@BotB", members }, "a")).toEqual({
       botIds: ["b"],
+      alertUserIds: [],
       namesNobody: false,
     });
   });
+  it("respects a person chip even when a bot shares the name and another is a prefix", () => {
+    const roster = {
+      text: "@Sam Lee",
+      members: [
+        { id: "sam", name: "Sam" },
+        { id: "bot", name: "Sam Lee" },
+      ],
+      people: [{ id: "person", name: "Sam Lee" }],
+    };
+    expect(resolveGroupTargets({ ...roster, explicitPeople: ["person"] })).toEqual({
+      botIds: [],
+      alertUserIds: ["person"],
+      namesNobody: false,
+    });
+    expect(resolveGroupTargets({ ...roster, explicitMentions: ["bot"] })).toEqual({
+      botIds: ["bot"],
+      alertUserIds: [],
+      namesNobody: false,
+    });
+  });
+
   it("returns mentioned bots from text", () => {
     expect(
       resolveGroupTargetBotIds({

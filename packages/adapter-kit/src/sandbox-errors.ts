@@ -1,3 +1,4 @@
+import type { BackupGroup } from "@rakazo/contracts";
 import {
   COMPUTER_ALLOWANCE_USED_ERROR,
   COMPUTER_DAMAGED_ERROR,
@@ -114,7 +115,7 @@ export class WorkspaceTooLargeError extends Error {
   readonly code = "WORKSPACE_TOO_LARGE";
   constructor(
     readonly limit: "bytes" | "files",
-    readonly selected?: { bytes: number; files: number },
+    readonly selected?: { bytes: number; files: number; groups?: BackupGroup[] },
   ) {
     super(
       limit === "bytes"

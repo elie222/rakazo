@@ -295,7 +295,7 @@ describe("scoped mobile outbox", () => {
       sending = feedback.send(attempt);
     });
     expect(container.textContent).toContain("Hello");
-    expect(container.textContent).toContain("Sending…");
+    expect(container.textContent).not.toContain("Sending…");
     await vi.waitFor(() => expect(reply).toBeDefined());
     const writes = disk.save.mock.calls.length;
     act(() => confirmEchoes("bot-1", []));
@@ -807,9 +807,10 @@ describe("scoped mobile outbox", () => {
     await vi.waitFor(() => expect(request).toHaveBeenCalledOnce());
     const captions = () => Array.from(container.querySelectorAll("button"), (b) => b.textContent);
     expect(captions()).toEqual([
-      expect.stringContaining("Sending…"),
+      expect.stringContaining("Photo"),
       expect.stringContaining("Queued"),
     ]);
+    expect(container.textContent).not.toContain("Sending…");
     act(() => noteServerReachable(false));
     expect(captions()).toEqual(
       Array(2).fill(expect.stringContaining("Saved on device. Will retry when connected")),
@@ -1641,12 +1642,13 @@ describe("a send and its echo", () => {
     act(() => {
       sending = feedback.send(attempt);
     });
-    expect(container.textContent).toContain("Sending…");
+    expect(container.textContent).toBe(attempt.payload.displayText);
     await act(async () => {
       await accept({ seq: 42 });
       await sending;
     });
     expect(frames.at(-1)).toEqual({ echoed: 0, bubbles: 1 });
+    expect(container.textContent).toBe(attempt.payload.displayText);
     frames = [];
     echo();
     expect(frames.every((frame) => frame.echoed + frame.bubbles === 1)).toBe(true);

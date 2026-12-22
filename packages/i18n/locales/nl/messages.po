@@ -223,6 +223,12 @@ msgstr "{0} (meer dan {1})"
 msgid "{0} / {1} claimed"
 msgstr "{0} / {1} geclaimd"
 
+#. placeholder {0}: site.cookieCount
+#. placeholder {1}: site.storageCount
+#: apps/web/src/pages/settings/SpaceBrowserSyncSetting.tsx
+msgid "{0} cookies, {1} items"
+msgstr "{0} cookies, {1} items"
+
 #. placeholder {0}: draft.source
 #: apps/mobile/components/cards/OutgoingDraftCard.tsx
 #: apps/web/src/components/messages/OutgoingDraftCard.tsx
@@ -315,6 +321,11 @@ msgstr "{0} rollup-uren"
 #: apps/web/src/pages/space/Artifacts.tsx
 msgid "{0} selected"
 msgstr "{0} geselecteerd"
+
+#. placeholder {0}: data.sites.length
+#: apps/web/src/pages/settings/SpaceBrowserSyncSetting.tsx
+msgid "{0} sites synced"
+msgstr "{0} sites gesynchroniseerd"
 
 #. placeholder {0}: parts.amount
 #: apps/web/src/components/messages/ArtifactFileCard.tsx
@@ -584,6 +595,10 @@ msgstr "{duration} opgeslagen op dit apparaat"
 #: apps/mobile/lib/api/server-menu.ts
 msgid "{email} on {server}"
 msgstr "{email} op {server}"
+
+#: packages/i18n/src/computer-preview.ts
+msgid "{excess, plural, one {Backup skipped. Move at least # file out of the workspace.} other {Backup skipped. Move at least # files out of the workspace.}}"
+msgstr "{excess, plural, one {Back-up overgeslagen. Verplaats minstens # bestand uit de werkruimte.} other {Back-up overgeslagen. Verplaats minstens # bestanden uit de werkruimte.}}"
 
 #: apps/mobile/components/thread/message-bubble.tsx
 msgid "{from} messaged {to}"
@@ -984,14 +999,6 @@ msgstr "{schedule}, gepauzeerd tot je hem aanzet"
 msgid "{seats, plural, one {# seat} other {# seats}}"
 msgstr "{seats, plural, one {# plaats} other {# plaatsen}}"
 
-#: packages/i18n/src/computer-preview.ts
-msgid "{selected} files selected"
-msgstr "{selected} bestanden geselecteerd"
-
-#: packages/i18n/src/computer-preview.ts
-msgid "{selected} selected"
-msgstr "{selected} geselecteerd"
-
 #: apps/mobile/app/(settings)/team-conversation.tsx
 msgid "{sender} rollup hours"
 msgstr "Bundeluren voor {sender}"
@@ -1235,6 +1242,10 @@ msgstr "1 gratis maand verdiend"
 #: packages/i18n/src/computer-usage.ts
 msgid "1 hour"
 msgstr "1 uur"
+
+#: apps/web/src/pages/settings/SpaceBrowserSyncSetting.tsx
+msgid "1 site synced"
+msgstr "1 site gesynchroniseerd"
 
 #: apps/web/src/components/integrations/space-availability.tsx
 msgid "1 space"
@@ -1626,11 +1637,6 @@ msgstr "Authenticatorsleutel toevoegen"
 #: apps/web/src/pages/integrations/McpServersOverlay.tsx
 msgid "Add an HTTPS server URL."
 msgstr "Voeg een HTTPS-server-URL toe."
-
-#: apps/mobile/components/thread/quote-sheet.tsx
-#: apps/web/src/pages/shell/composer/composer-quotes.tsx
-msgid "Add an optional comment…"
-msgstr "Voeg een optionele opmerking toe…"
 
 #: apps/mobile/components/cards/AppConnectCard.tsx
 #: apps/mobile/components/composer/bot-chip-picker.tsx
@@ -2640,6 +2646,10 @@ msgstr "Vraag deze Bot in de chat om een routine in te stellen."
 msgid "Ask your bot about anything on your screen."
 msgstr "Vraag je bot naar alles op je scherm."
 
+#: packages/i18n/src/computer-preview.ts
+msgid "Ask your bot to find files to move. Save a copy elsewhere first."
+msgstr "Vraag je bot om bestanden te zoeken om te verplaatsen. Bewaar eerst ergens anders een kopie."
+
 #: apps/mobile/app/sign-in.tsx
 #: apps/web/src/pages/auth/PasswordResetUnavailable.tsx
 msgid "Ask your server administrator for help, or configure an email provider on the server to enable password resets."
@@ -2907,20 +2917,16 @@ msgid "Back to sign in"
 msgstr "Terug naar aanmelden"
 
 #: packages/i18n/src/computer-preview.ts
-msgid "Backup skipped. Check for large files in the workspace."
-msgstr "Back-up overgeslagen. Controleer de werkruimte op grote bestanden."
+msgid "Backup skipped. Check for large files."
+msgstr "Back-up overgeslagen. Controleer op grote bestanden."
 
 #: packages/i18n/src/computer-preview.ts
-msgid "Backup skipped. Reduce the number of files in the workspace."
-msgstr "Back-up overgeslagen. Verminder het aantal bestanden in de werkruimte."
+msgid "Backup skipped. Move at least {size} out of the workspace."
+msgstr "Back-up overgeslagen. Verplaats minstens {size} uit de werkruimte."
 
 #: packages/i18n/src/computer-preview.ts
-msgid "Backup skipped. Reduce the workspace to {maximum} files or fewer."
-msgstr "Back-up overgeslagen. Verklein de werkruimte tot maximaal {maximum} bestanden."
-
-#: packages/i18n/src/computer-preview.ts
-msgid "Backup skipped. Reduce the workspace to {maximum} or less."
-msgstr "Back-up overgeslagen. Verklein de werkruimte tot maximaal {maximum}."
+msgid "Backup skipped. Too many files."
+msgstr "Back-up overgeslagen. Te veel bestanden."
 
 #: apps/mobile/app/(settings)/organization/models.tsx
 #: apps/web/src/components/models/ProviderSettingsForm.tsx
@@ -3553,6 +3559,7 @@ msgstr "Kan afbeeldingen niet lezen"
 #: apps/web/src/pages/settings/OrganizationVaultSettings.tsx
 #: apps/web/src/pages/settings/PaymentWalletSettingsPanel.tsx
 #: apps/web/src/pages/settings/PointShortcut.tsx
+#: apps/web/src/pages/settings/SpaceBrowserSyncSetting.tsx
 #: apps/web/src/pages/shell/bots/create-bot-dialog.tsx
 #: apps/web/src/pages/shell/bots/memory-suggestions-section.tsx
 #: apps/web/src/pages/shell/chat/image-markup.tsx
@@ -4038,6 +4045,10 @@ msgstr "Kies Hetzelfde netwerk om een telefoon te koppelen via vertrouwde wifi o
 msgid "Choose where you installed Rakazo."
 msgstr "Kies waar je Rakazo hebt geïnstalleerd."
 
+#: apps/web/src/pages/settings/SpaceBrowserSyncSetting.tsx
+msgid "Choose which sites to sync from the Chrome extension."
+msgstr "Kies welke sites je wilt synchroniseren vanuit de Chrome-extensie."
+
 #: apps/web/src/pages/shell/bots/agent-import.tsx
 msgid "Choose your {home} folder, or a backup of it."
 msgstr "Kies je {home}-map of een back-up ervan."
@@ -4056,6 +4067,14 @@ msgstr "Gekozen bots"
 #: apps/mobile/components/vault/vault-item-editor.tsx
 msgid "Chosen bots"
 msgstr "Gekozen bots"
+
+#: apps/web/src/pages/settings/SpaceBrowserSyncSetting.tsx
+msgid "Chrome extension"
+msgstr "Chrome-extensie"
+
+#: apps/web/src/pages/settings/SpaceBrowserSyncSetting.tsx
+msgid "Chrome session sync"
+msgstr "Chrome-sessiesynchronisatie"
 
 #: packages/i18n/src/routine-event-messages.ts
 msgid "CI result"
@@ -4319,6 +4338,10 @@ msgstr "Code"
 #: apps/web/src/components/models/SubscriptionSignInSteps.tsx
 msgid "Code from {host}"
 msgstr "Code van {host}"
+
+#: apps/web/src/components/messages/CodeModeActivity.tsx
+msgid "Code Mode for this run"
+msgstr "Codemodus voor deze run"
 
 #. js-lingui-explicit-id
 #: packages/i18n/src/avatar-messages.ts
@@ -4667,6 +4690,14 @@ msgstr "Apps verbinden"
 msgid "Connect calendar"
 msgstr "Agenda koppelen"
 
+#: apps/web/src/pages/settings/SpaceBrowserSyncSetting.tsx
+msgid "Connect Chrome"
+msgstr "Chrome verbinden"
+
+#: apps/web/src/pages/settings/SpaceBrowserSyncSetting.tsx
+msgid "Connect Chrome extension"
+msgstr "Chrome-extensie verbinden"
+
 #: apps/web/src/pages/settings/messaging/PersonalLinqDialog.tsx
 msgid "Connect iMessage"
 msgstr "iMessage koppelen"
@@ -4738,6 +4769,10 @@ msgstr "Gekoppeld"
 msgid "Connected {0}"
 msgstr "{0} gekoppeld"
 
+#: apps/web/src/pages/settings/SpaceBrowserSyncSetting.tsx
+msgid "Connected by another owner"
+msgstr "Verbonden door een andere eigenaar"
+
 #. placeholder {0}: phone.ipAddress
 #: apps/web/src/components/computers/PhonePairingSettings.tsx
 msgid "Connected from {0}"
@@ -4778,6 +4813,7 @@ msgid "Connecting…"
 msgstr "Bezig met verbinden…"
 
 #: apps/web/src/components/models/ProviderSettingsForm.tsx
+#: apps/web/src/pages/settings/SpaceBrowserSyncSetting.tsx
 msgid "Connection"
 msgstr "Verbinding"
 
@@ -4934,6 +4970,7 @@ msgstr "Gesprekken, namen, herinneringen, zoekopdrachten en bot- en Space-ID's w
 #: apps/web/src/components/vault/VaultItemDetail.tsx
 #: apps/web/src/pages/routines/routine-editor/inbound-key-rows.tsx
 #: apps/web/src/pages/settings/ServerAdminRow.tsx
+#: apps/web/src/pages/settings/SpaceBrowserSyncSetting.tsx
 #: apps/web/src/pages/shell/bots/agent-import.tsx
 #: apps/web/src/pages/shell/chat/message-cards.tsx
 #: apps/web/src/pages/shell/chat/message-hover-actions.tsx
@@ -4985,6 +5022,7 @@ msgstr "{name} kopiëren"
 #: apps/mobile/components/messages/code-copy-button.tsx
 #: apps/mobile/components/thread/message-row.tsx
 #: apps/web/src/components/messages/markdown-copy.tsx
+#: apps/web/src/pages/settings/SpaceBrowserSyncSetting.tsx
 msgid "Copy code"
 msgstr "Code kopiëren"
 
@@ -5504,6 +5542,10 @@ msgstr "Loskoppelen mislukt"
 #: apps/web/src/components/cloud-accounts/CloudAccountSettings.tsx
 msgid "Could not disconnect {0}"
 msgstr "Kan {0} niet loskoppelen"
+
+#: apps/web/src/pages/settings/SpaceBrowserSyncSetting.tsx
+msgid "Could not disconnect Chrome"
+msgstr "Kan Chrome niet loskoppelen"
 
 #: apps/web/src/pages/settings/MemorySettingsOverlay.tsx
 msgid "Could not disconnect memory provider"
@@ -6145,6 +6187,10 @@ msgstr "Skills verwijderen mislukt"
 msgid "Could not remove source"
 msgstr "Bron verwijderen mislukt"
 
+#: apps/web/src/pages/settings/SpaceBrowserSyncSetting.tsx
+msgid "Could not remove synced site"
+msgstr "Kan gesynchroniseerde site niet verwijderen"
+
 #: apps/web/src/components/integrations/McpDefaultClientsSettings.tsx
 msgid "Could not remove the client"
 msgstr "De client verwijderen mislukt"
@@ -6538,6 +6584,10 @@ msgstr "Spreken mislukt"
 msgid "Could not speak that."
 msgstr "Dat kon niet uitgesproken worden."
 
+#: apps/web/src/pages/settings/SpaceBrowserSyncSetting.tsx
+msgid "Could not start Chrome session sync"
+msgstr "Kan Chrome-sessiesynchronisatie niet starten"
+
 #: apps/mobile/lib/calls/live-voice-client.ts
 msgid "Could not start live voice audio."
 msgstr "Kon livestemaudio niet starten."
@@ -6682,6 +6732,10 @@ msgstr "Agenda bijwerken mislukt"
 msgid "Could not update chat"
 msgstr "Chat bijwerken mislukt"
 
+#: apps/web/src/pages/settings/SpaceBrowserSyncSetting.tsx
+msgid "Could not update Chrome session sync"
+msgstr "Kan Chrome-sessiesynchronisatie niet bijwerken"
+
 #: apps/mobile/components/computers/computer-maintenance-actions.tsx
 #: apps/web/src/components/computers/ComputerMaintenanceActions.tsx
 msgid "Could not update computer"
@@ -6812,6 +6866,10 @@ msgstr "Kon de Live-toestemming niet vergeten."
 #: apps/web/src/components/pages/PageAppButton.tsx
 msgid "Couldn't install this app. Try again."
 msgstr "Deze app installeren mislukt. Probeer het opnieuw."
+
+#: apps/web/src/components/messages/CodeModeActivity.tsx
+msgid "Couldn’t load activity. Reopen to retry."
+msgstr "Activiteit kon niet worden geladen. Open opnieuw om het nogmaals te proberen."
 
 #: apps/mobile/app/mail/index.tsx
 #: apps/web/src/pages/space/Mail.tsx
@@ -7135,6 +7193,10 @@ msgstr "Aangemaakt"
 #: apps/web/src/pages/shell/chat/routine-event-row.tsx
 msgid "Created routine \"{name}\""
 msgstr "Routine \"{name}\" aangemaakt"
+
+#: apps/web/src/pages/settings/SpaceBrowserSyncSetting.tsx
+msgid "Creating a new connection code immediately revokes the current Chrome token and deletes all synced sessions."
+msgstr "Als je een nieuwe verbindingscode maakt, wordt het huidige Chrome-token direct ingetrokken en worden alle gesynchroniseerde sessies verwijderd."
 
 #: apps/mobile/app/(settings)/agent-import.tsx
 #: apps/mobile/app/new-bot.tsx
@@ -7832,6 +7894,7 @@ msgstr "Verworpen"
 #: apps/web/src/pages/settings/MemorySettingsOverlay.tsx
 #: apps/web/src/pages/settings/MessagingSettingsPanel.tsx
 #: apps/web/src/pages/settings/PaymentWalletSettingsPanel.tsx
+#: apps/web/src/pages/settings/SpaceBrowserSyncSetting.tsx
 #: apps/web/src/pages/settings/SpaceSettingOverrides.tsx
 #: apps/web/src/pages/settings/VoiceSettingsOverlay.tsx
 msgid "Disconnect"
@@ -8004,6 +8067,7 @@ msgstr "Klaar"
 #: apps/web/src/components/models/SubscriptionSignInSteps.tsx
 #: apps/web/src/components/teach/SkillDraftCard.tsx
 #: apps/web/src/components/vault/VaultImport.tsx
+#: apps/web/src/pages/settings/SpaceBrowserSyncSetting.tsx
 #: apps/web/src/pages/shell/bots/avatar-studio-popover.tsx
 #: apps/web/src/pages/shell/bots/bot-export-picker.tsx
 #: apps/web/src/pages/shell/bots/import-setup-card.tsx
@@ -9077,6 +9141,10 @@ msgstr "Portret genereren"
 msgid "Generate a set"
 msgstr "Een set genereren"
 
+#: apps/web/src/components/messages/CodeModeActivity.tsx
+msgid "Generated"
+msgstr "Gegenereerd"
+
 #: apps/mobile/app/(settings)/billing.tsx
 msgid "Get a free month for each friend who starts a trial."
 msgstr "Krijg een gratis maand voor elke vriend die een proefperiode start."
@@ -9505,6 +9573,10 @@ msgstr "Hoe vaak"
 #: apps/web/src/pages/shell/bots/bot-settings-sections.tsx
 msgid "How other bots see it"
 msgstr "Hoe andere bots deze zien"
+
+#: apps/mobile/app/computer.tsx
+msgid "How to fix"
+msgstr "Zo los je het op"
 
 #: packages/i18n/src/account/server-admin.ts
 msgid "How to get access"
@@ -10095,6 +10167,10 @@ msgstr "Herinneringen bewaren"
 msgid "Keep recording"
 msgstr "Doorgaan met opnemen"
 
+#: apps/web/src/pages/settings/SpaceBrowserSyncSetting.tsx
+msgid "Keep selected signed-in sites available on your personal computers while your laptop sleeps."
+msgstr "Houd geselecteerde sites waarop je bent ingelogd beschikbaar op je persoonlijke computers terwijl je laptop in slaap is."
+
 #: apps/mobile/app/(settings)/mcp-server.tsx
 #: apps/web/src/pages/integrations/McpServerForm.tsx
 msgid "Keep tool results whole"
@@ -10200,10 +10276,6 @@ msgstr "Laatste controle {checkedAt}: gewijzigd"
 #: apps/web/src/pages/routines/routine-editor/trigger-cards.tsx
 msgid "Last check {checkedAt}: no changes"
 msgstr "Laatste controle {checkedAt}: geen wijzigingen"
-
-#: packages/i18n/src/computer-preview.ts
-msgid "Last saved {date}"
-msgstr "Laatst opgeslagen {date}"
 
 #: packages/i18n/src/chat/working-label.ts
 msgid "Last step · Command"
@@ -10546,6 +10618,7 @@ msgstr "Spraakanbieders laden…"
 #: apps/web/src/components/credential-providers/ProviderLogins.tsx
 #: apps/web/src/components/integrations/plugin-marketplace.tsx
 #: apps/web/src/components/integrations/skills-dialog.tsx
+#: apps/web/src/components/messages/CodeModeActivity.tsx
 #: apps/web/src/components/PageLoading.tsx
 #: apps/web/src/components/spaces/OrganizationMembersSettings.tsx
 #: apps/web/src/components/spaces/SpaceMembersSettings.tsx
@@ -12051,6 +12124,10 @@ msgstr "Geen runs komen overeen met deze filters."
 msgid "No runs yet"
 msgstr "Nog geen runs"
 
+#: apps/web/src/components/messages/CodeModeActivity.tsx
+msgid "No script available."
+msgstr "Geen script beschikbaar."
+
 #: apps/web/src/components/views/board-view.tsx
 msgid "No select field for board view"
 msgstr "Geen keuzeveld voor bordweergave"
@@ -13188,6 +13265,10 @@ msgstr "Plak het antwoord"
 msgid "Paste this into your provider's pairing command. It won't be shown again."
 msgstr "Plak dit in het koppelcommando van je aanbieder. Het wordt niet opnieuw getoond."
 
+#: apps/web/src/pages/settings/SpaceBrowserSyncSetting.tsx
+msgid "Paste this secret code in the Rakazo Browser Sync extension in Chrome. Nothing is uploaded until you choose sites in Chrome. Synced sessions are available only on your personal Rakazo computers."
+msgstr "Plak deze geheime code in de Rakazo Browser Sync-extensie in Chrome. Er wordt niets geüpload totdat je in Chrome sites kiest. Gesynchroniseerde sessies zijn alleen beschikbaar op je persoonlijke Rakazo-computers."
+
 #: apps/mobile/app/(settings)/voice.tsx
 #: apps/web/src/pages/settings/VoiceSettingsOverlay.tsx
 msgid "Paste your API key"
@@ -13206,6 +13287,7 @@ msgstr "{name} pauzeren"
 #: apps/mobile/lib/routines/routine.ts
 #: apps/web/src/pages/routines/RoutineList.tsx
 #: apps/web/src/pages/settings/messaging/DeploymentMessagingSection.tsx
+#: apps/web/src/pages/settings/SpaceBrowserSyncSetting.tsx
 #: packages/i18n/src/import-need.ts
 #: packages/i18n/src/routine-approval.ts
 msgid "Paused"
@@ -13232,6 +13314,10 @@ msgstr "In afwachting"
 #: apps/web/src/pages/settings/settings-search.ts
 msgid "Permissions"
 msgstr "Machtigingen"
+
+#: apps/web/src/pages/shell/composer/composer-parts.tsx
+msgid "Person"
+msgstr "Persoon"
 
 #: apps/web/src/pages/shell/bots/agent-import-plan.tsx
 msgid "Persona"
@@ -13939,6 +14025,7 @@ msgstr "Aanbevolen"
 #: apps/mobile/components/integrations/integration-detail.tsx
 #: apps/web/src/components/integrations/plugin-marketplace.tsx
 #: apps/web/src/pages/plugins/connector-detail.tsx
+#: apps/web/src/pages/settings/SpaceBrowserSyncSetting.tsx
 #: apps/web/src/pages/settings/VoiceSettingsOverlay.tsx
 #: apps/web/src/pages/shell/chat/message-cards.tsx
 #: apps/web/src/pages/shell/computers/use-computer-controls.tsx
@@ -14214,6 +14301,7 @@ msgstr "Verwijderen"
 #: apps/mobile/components/thread/thread-cart.ts
 #: apps/web/src/components/computers/ComputerDeviceSettings.tsx
 #: apps/web/src/pages/plugins/manage-view.tsx
+#: apps/web/src/pages/settings/SpaceBrowserSyncSetting.tsx
 #: apps/web/src/pages/shell/bots/bot-access-section.tsx
 #: apps/web/src/pages/shell/composer/composer-parts.tsx
 msgid "Remove {0}"
@@ -14507,6 +14595,14 @@ msgstr "Vervangen"
 msgid "Replace API key"
 msgstr "API-sleutel vervangen"
 
+#: apps/web/src/pages/settings/SpaceBrowserSyncSetting.tsx
+msgid "Replace Chrome connection?"
+msgstr "Chrome-verbinding vervangen?"
+
+#: apps/web/src/pages/settings/SpaceBrowserSyncSetting.tsx
+msgid "Replace connection"
+msgstr "Verbinding vervangen"
+
 #: apps/mobile/app/(settings)/voice.tsx
 #: apps/mobile/lib/cards/run-error-presentation.ts
 #: apps/web/src/pages/settings/VoiceSettingsOverlay.tsx
@@ -14543,6 +14639,10 @@ msgstr "Vervangt de opgeslagen login voor {0}"
 #: apps/mobile/components/thread/ask-block.tsx
 msgid "Replaces the login saved for {site}"
 msgstr "Vervangt de opgeslagen login voor {site}"
+
+#: apps/web/src/components/messages/CodeModeActivity.tsx
+msgid "Replay"
+msgstr "Opnieuw afspelen"
 
 #: apps/mobile/app/(settings)/general.tsx
 msgid "Replies and completed work"
@@ -14821,6 +14921,7 @@ msgstr "Meldingen hervatten"
 #: apps/web/src/pages/settings/MemorySettingsOverlay.tsx
 #: apps/web/src/pages/settings/OrganizationModelsSettings.tsx
 #: apps/web/src/pages/settings/SpaceBrowserSetting.tsx
+#: apps/web/src/pages/settings/SpaceBrowserSyncSetting.tsx
 #: apps/web/src/pages/settings/SpaceSettingOverrides.tsx
 #: apps/web/src/pages/shell/bots/instruction-settings.tsx
 msgid "Retry"
@@ -15743,7 +15844,6 @@ msgid "Sending when transcription finishes…"
 msgstr "Verzenden zodra de transcriptie klaar is…"
 
 #: apps/mobile/app/(settings)/feedback/index.tsx
-#: apps/mobile/components/thread/failed-send-bubble.tsx
 #: apps/web/src/components/account/FeedbackDialog.tsx
 #: apps/web/src/components/bot-templates/share-bot-template-dialog.tsx
 #: apps/web/src/components/messages/AskCard.tsx
@@ -16630,6 +16730,10 @@ msgstr "Geluid voor meldingen die aandacht vragen"
 msgid "Source"
 msgstr "Bron"
 
+#: apps/web/src/components/messages/CodeModeActivity.tsx
+msgid "Source withheld for privacy."
+msgstr "Bron verborgen om privacyredenen."
+
 #: apps/mobile/app/(settings)/_layout.tsx
 #: apps/mobile/app/new-bot.tsx
 #: apps/mobile/app/new-section.tsx
@@ -16792,6 +16896,10 @@ msgstr "Aan de slag met Rakazo"
 #: apps/web/src/pages/shell/composer/composer-parts.tsx
 msgid "Start voice chat"
 msgstr "Stemchat starten"
+
+#: packages/i18n/src/computer-preview.ts
+msgid "Start with old archives. Back them up elsewhere before removing them."
+msgstr "Begin met oude archieven. Maak er eerst ergens anders een back-up van voordat je ze verwijdert."
 
 #: apps/mobile/app/(settings)/billing.tsx
 #: apps/web/src/components/billing/ModelCredits.tsx
@@ -17122,6 +17230,10 @@ msgstr "Wisselen van server verwijdert onverzonden berichten."
 #: apps/web/src/pages/model-settings/space-bots-model.tsx
 msgid "Switching…"
 msgstr "Bezig met wisselen…"
+
+#: apps/web/src/pages/settings/SpaceBrowserSyncSetting.tsx
+msgid "Synced sessions"
+msgstr "Gesynchroniseerde sessies"
 
 #: apps/mobile/app/(settings)/general.tsx
 #: apps/web/src/pages/settings/AppearancePicker.tsx
@@ -18135,6 +18247,12 @@ msgstr "Toolargumenten moeten een JSON-object zijn"
 msgid "Tool arguments must be JSON"
 msgstr "Toolargumenten moeten JSON zijn"
 
+#. placeholder {0}: item.inputBytes
+#. placeholder {1}: item.outputBytes
+#: apps/web/src/components/messages/CodeModeActivity.tsx
+msgid "Tool data {0} bytes, returned {1} bytes"
+msgstr "Tooldata {0} bytes, teruggegeven {1} bytes"
+
 #: apps/web/src/pages/routines/routine-editor/trigger-cards.tsx
 msgid "Tool name"
 msgstr "Toolnaam"
@@ -19134,6 +19252,14 @@ msgstr "Wacht op toelating"
 #: apps/web/src/components/bot-templates/share-bot-template-dialog.tsx
 msgid "Waiting for an admin to review it."
 msgstr "Wacht op beoordeling door een beheerder."
+
+#: apps/web/src/pages/settings/SpaceBrowserSyncSetting.tsx
+msgid "Waiting for Chrome to pair"
+msgstr "Wachten tot Chrome is gekoppeld"
+
+#: apps/web/src/pages/settings/SpaceBrowserSyncSetting.tsx
+msgid "Waiting for Chrome to pair. Paste the connection code in the Chrome extension."
+msgstr "Wachten tot Chrome is gekoppeld. Plak de verbindingscode in de Chrome-extensie."
 
 #. js-lingui-explicit-id
 #: packages/i18n/src/meeting.ts

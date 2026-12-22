@@ -223,6 +223,12 @@ msgstr "{0} ({1} 초과)"
 msgid "{0} / {1} claimed"
 msgstr "{0} / {1}개 사용됨"
 
+#. placeholder {0}: site.cookieCount
+#. placeholder {1}: site.storageCount
+#: apps/web/src/pages/settings/SpaceBrowserSyncSetting.tsx
+msgid "{0} cookies, {1} items"
+msgstr "쿠키 {0}개, 항목 {1}개"
+
 #. placeholder {0}: draft.source
 #: apps/mobile/components/cards/OutgoingDraftCard.tsx
 #: apps/web/src/components/messages/OutgoingDraftCard.tsx
@@ -315,6 +321,11 @@ msgstr "{0} 묶음 간격(시간)"
 #: apps/web/src/pages/space/Artifacts.tsx
 msgid "{0} selected"
 msgstr "{0}개 선택됨"
+
+#. placeholder {0}: data.sites.length
+#: apps/web/src/pages/settings/SpaceBrowserSyncSetting.tsx
+msgid "{0} sites synced"
+msgstr "사이트 {0}개 동기화됨"
 
 #. placeholder {0}: parts.amount
 #: apps/web/src/components/messages/ArtifactFileCard.tsx
@@ -584,6 +595,10 @@ msgstr "이 기기에 {duration} 저장됨"
 #: apps/mobile/lib/api/server-menu.ts
 msgid "{email} on {server}"
 msgstr "{server}의 {email}"
+
+#: packages/i18n/src/computer-preview.ts
+msgid "{excess, plural, one {Backup skipped. Move at least # file out of the workspace.} other {Backup skipped. Move at least # files out of the workspace.}}"
+msgstr "{excess, plural, other {백업을 건너뛰었습니다. 워크스페이스에서 파일을 #개 이상 옮겨 주세요.}}"
 
 #: apps/mobile/components/thread/message-bubble.tsx
 msgid "{from} messaged {to}"
@@ -984,14 +999,6 @@ msgstr "{schedule}, 직접 켤 때까지 일시 중지됨"
 msgid "{seats, plural, one {# seat} other {# seats}}"
 msgstr "{seats, plural, other {좌석 #개}}"
 
-#: packages/i18n/src/computer-preview.ts
-msgid "{selected} files selected"
-msgstr "파일 {selected}개 선택됨"
-
-#: packages/i18n/src/computer-preview.ts
-msgid "{selected} selected"
-msgstr "{selected}개 선택됨"
-
 #: apps/mobile/app/(settings)/team-conversation.tsx
 msgid "{sender} rollup hours"
 msgstr "{sender} 요약 간격(시간)"
@@ -1235,6 +1242,10 @@ msgstr "무료 1개월 획득"
 #: packages/i18n/src/computer-usage.ts
 msgid "1 hour"
 msgstr "1시간"
+
+#: apps/web/src/pages/settings/SpaceBrowserSyncSetting.tsx
+msgid "1 site synced"
+msgstr "사이트 1개 동기화됨"
 
 #: apps/web/src/components/integrations/space-availability.tsx
 msgid "1 space"
@@ -1626,11 +1637,6 @@ msgstr "인증 앱 키 추가"
 #: apps/web/src/pages/integrations/McpServersOverlay.tsx
 msgid "Add an HTTPS server URL."
 msgstr "HTTPS 서버 URL을 입력하세요."
-
-#: apps/mobile/components/thread/quote-sheet.tsx
-#: apps/web/src/pages/shell/composer/composer-quotes.tsx
-msgid "Add an optional comment…"
-msgstr "댓글을 추가할 수 있습니다(선택)…"
 
 #: apps/mobile/components/cards/AppConnectCard.tsx
 #: apps/mobile/components/composer/bot-chip-picker.tsx
@@ -2640,6 +2646,10 @@ msgstr "채팅에서 이 봇에게 자동 실행 설정을 요청하세요."
 msgid "Ask your bot about anything on your screen."
 msgstr "화면에 보이는 무엇이든 봇에게 물어보세요."
 
+#: packages/i18n/src/computer-preview.ts
+msgid "Ask your bot to find files to move. Save a copy elsewhere first."
+msgstr "봇에게 옮길 파일을 찾아 달라고 요청해 보세요. 먼저 다른 곳에 사본을 저장해 두세요."
+
 #: apps/mobile/app/sign-in.tsx
 #: apps/web/src/pages/auth/PasswordResetUnavailable.tsx
 msgid "Ask your server administrator for help, or configure an email provider on the server to enable password resets."
@@ -2907,20 +2917,16 @@ msgid "Back to sign in"
 msgstr "로그인으로 돌아가기"
 
 #: packages/i18n/src/computer-preview.ts
-msgid "Backup skipped. Check for large files in the workspace."
-msgstr "백업을 건너뛰었습니다. 작업 공간에 큰 파일이 있는지 확인하세요."
+msgid "Backup skipped. Check for large files."
+msgstr "백업을 건너뛰었습니다. 용량이 큰 파일을 확인해 주세요."
 
 #: packages/i18n/src/computer-preview.ts
-msgid "Backup skipped. Reduce the number of files in the workspace."
-msgstr "백업을 건너뛰었습니다. 작업 공간의 파일 수를 줄이세요."
+msgid "Backup skipped. Move at least {size} out of the workspace."
+msgstr "백업을 건너뛰었습니다. 워크스페이스에서 {size} 이상을 옮겨 주세요."
 
 #: packages/i18n/src/computer-preview.ts
-msgid "Backup skipped. Reduce the workspace to {maximum} files or fewer."
-msgstr "백업을 건너뛰었습니다. 작업 공간을 파일 {maximum}개 이하로 줄이세요."
-
-#: packages/i18n/src/computer-preview.ts
-msgid "Backup skipped. Reduce the workspace to {maximum} or less."
-msgstr "백업을 건너뛰었습니다. 작업 공간을 {maximum} 이하로 줄이세요."
+msgid "Backup skipped. Too many files."
+msgstr "백업을 건너뛰었습니다. 파일이 너무 많습니다."
 
 #: apps/mobile/app/(settings)/organization/models.tsx
 #: apps/web/src/components/models/ProviderSettingsForm.tsx
@@ -3553,6 +3559,7 @@ msgstr "이미지를 읽을 수 없음"
 #: apps/web/src/pages/settings/OrganizationVaultSettings.tsx
 #: apps/web/src/pages/settings/PaymentWalletSettingsPanel.tsx
 #: apps/web/src/pages/settings/PointShortcut.tsx
+#: apps/web/src/pages/settings/SpaceBrowserSyncSetting.tsx
 #: apps/web/src/pages/shell/bots/create-bot-dialog.tsx
 #: apps/web/src/pages/shell/bots/memory-suggestions-section.tsx
 #: apps/web/src/pages/shell/chat/image-markup.tsx
@@ -4038,6 +4045,10 @@ msgstr "신뢰할 수 있는 Wi-Fi에서 일반 HTTP로 휴대전화를 페어�
 msgid "Choose where you installed Rakazo."
 msgstr "Rakazo를 설치한 곳을 선택하세요."
 
+#: apps/web/src/pages/settings/SpaceBrowserSyncSetting.tsx
+msgid "Choose which sites to sync from the Chrome extension."
+msgstr "Chrome 확장 프로그램에서 동기화할 사이트를 선택하세요."
+
 #: apps/web/src/pages/shell/bots/agent-import.tsx
 msgid "Choose your {home} folder, or a backup of it."
 msgstr "{home} 폴더 또는 그 백업을 선택하세요."
@@ -4056,6 +4067,14 @@ msgstr "선택한 봇"
 #: apps/mobile/components/vault/vault-item-editor.tsx
 msgid "Chosen bots"
 msgstr "선택한 봇"
+
+#: apps/web/src/pages/settings/SpaceBrowserSyncSetting.tsx
+msgid "Chrome extension"
+msgstr "Chrome 확장 프로그램"
+
+#: apps/web/src/pages/settings/SpaceBrowserSyncSetting.tsx
+msgid "Chrome session sync"
+msgstr "Chrome 세션 동기화"
 
 #: packages/i18n/src/routine-event-messages.ts
 msgid "CI result"
@@ -4319,6 +4338,10 @@ msgstr "인증 코드"
 #: apps/web/src/components/models/SubscriptionSignInSteps.tsx
 msgid "Code from {host}"
 msgstr "{host}의 코드"
+
+#: apps/web/src/components/messages/CodeModeActivity.tsx
+msgid "Code Mode for this run"
+msgstr "이번 실행의 코드 모드"
 
 #. js-lingui-explicit-id
 #: packages/i18n/src/avatar-messages.ts
@@ -4667,6 +4690,14 @@ msgstr "앱 연결"
 msgid "Connect calendar"
 msgstr "캘린더 연결"
 
+#: apps/web/src/pages/settings/SpaceBrowserSyncSetting.tsx
+msgid "Connect Chrome"
+msgstr "Chrome 연결"
+
+#: apps/web/src/pages/settings/SpaceBrowserSyncSetting.tsx
+msgid "Connect Chrome extension"
+msgstr "Chrome 확장 프로그램 연결"
+
 #: apps/web/src/pages/settings/messaging/PersonalLinqDialog.tsx
 msgid "Connect iMessage"
 msgstr "iMessage 연결"
@@ -4738,6 +4769,10 @@ msgstr "연결됨"
 msgid "Connected {0}"
 msgstr "{0} 연결됨"
 
+#: apps/web/src/pages/settings/SpaceBrowserSyncSetting.tsx
+msgid "Connected by another owner"
+msgstr "다른 소유자가 연결함"
+
 #. placeholder {0}: phone.ipAddress
 #: apps/web/src/components/computers/PhonePairingSettings.tsx
 msgid "Connected from {0}"
@@ -4778,6 +4813,7 @@ msgid "Connecting…"
 msgstr "연결 중…"
 
 #: apps/web/src/components/models/ProviderSettingsForm.tsx
+#: apps/web/src/pages/settings/SpaceBrowserSyncSetting.tsx
 msgid "Connection"
 msgstr "연결"
 
@@ -4934,6 +4970,7 @@ msgstr "컨텍스트를 저장하고 불러오기 위해 대화, 이름, 기억,
 #: apps/web/src/components/vault/VaultItemDetail.tsx
 #: apps/web/src/pages/routines/routine-editor/inbound-key-rows.tsx
 #: apps/web/src/pages/settings/ServerAdminRow.tsx
+#: apps/web/src/pages/settings/SpaceBrowserSyncSetting.tsx
 #: apps/web/src/pages/shell/bots/agent-import.tsx
 #: apps/web/src/pages/shell/chat/message-cards.tsx
 #: apps/web/src/pages/shell/chat/message-hover-actions.tsx
@@ -4985,6 +5022,7 @@ msgstr "{name} 복사"
 #: apps/mobile/components/messages/code-copy-button.tsx
 #: apps/mobile/components/thread/message-row.tsx
 #: apps/web/src/components/messages/markdown-copy.tsx
+#: apps/web/src/pages/settings/SpaceBrowserSyncSetting.tsx
 msgid "Copy code"
 msgstr "코드 복사"
 
@@ -5504,6 +5542,10 @@ msgstr "연결을 해제하지 못했습니다"
 #: apps/web/src/components/cloud-accounts/CloudAccountSettings.tsx
 msgid "Could not disconnect {0}"
 msgstr "{0}의 연결을 해제하지 못했습니다"
+
+#: apps/web/src/pages/settings/SpaceBrowserSyncSetting.tsx
+msgid "Could not disconnect Chrome"
+msgstr "Chrome 연결을 해제할 수 없습니다"
 
 #: apps/web/src/pages/settings/MemorySettingsOverlay.tsx
 msgid "Could not disconnect memory provider"
@@ -6145,6 +6187,10 @@ msgstr "스킬을 제거하지 못했습니다"
 msgid "Could not remove source"
 msgstr "소스를 제거하지 못했습니다"
 
+#: apps/web/src/pages/settings/SpaceBrowserSyncSetting.tsx
+msgid "Could not remove synced site"
+msgstr "동기화된 사이트를 제거할 수 없습니다"
+
 #: apps/web/src/components/integrations/McpDefaultClientsSettings.tsx
 msgid "Could not remove the client"
 msgstr "클라이언트를 삭제하지 못했습니다."
@@ -6538,6 +6584,10 @@ msgstr "읽어 주지 못했습니다"
 msgid "Could not speak that."
 msgstr "해당 내용을 읽어 주지 못했습니다."
 
+#: apps/web/src/pages/settings/SpaceBrowserSyncSetting.tsx
+msgid "Could not start Chrome session sync"
+msgstr "Chrome 세션 동기화를 시작할 수 없습니다"
+
 #: apps/mobile/lib/calls/live-voice-client.ts
 msgid "Could not start live voice audio."
 msgstr "실시간 음성 오디오를 시작하지 못했습니다."
@@ -6682,6 +6732,10 @@ msgstr "캘린더를 업데이트하지 못했습니다"
 msgid "Could not update chat"
 msgstr "채팅을 업데이트하지 못했습니다"
 
+#: apps/web/src/pages/settings/SpaceBrowserSyncSetting.tsx
+msgid "Could not update Chrome session sync"
+msgstr "Chrome 세션 동기화를 업데이트할 수 없습니다"
+
 #: apps/mobile/components/computers/computer-maintenance-actions.tsx
 #: apps/web/src/components/computers/ComputerMaintenanceActions.tsx
 msgid "Could not update computer"
@@ -6812,6 +6866,10 @@ msgstr "Live 승인을 해제하지 못했습니다."
 #: apps/web/src/components/pages/PageAppButton.tsx
 msgid "Couldn't install this app. Try again."
 msgstr "이 앱을 설치할 수 없습니다. 다시 시도하세요."
+
+#: apps/web/src/components/messages/CodeModeActivity.tsx
+msgid "Couldn’t load activity. Reopen to retry."
+msgstr "활동을 불러오지 못했습니다. 다시 열어 재시도하세요."
 
 #: apps/mobile/app/mail/index.tsx
 #: apps/web/src/pages/space/Mail.tsx
@@ -7135,6 +7193,10 @@ msgstr "생성됨"
 #: apps/web/src/pages/shell/chat/routine-event-row.tsx
 msgid "Created routine \"{name}\""
 msgstr "\"{name}\" 자동 실행을 만들었습니다"
+
+#: apps/web/src/pages/settings/SpaceBrowserSyncSetting.tsx
+msgid "Creating a new connection code immediately revokes the current Chrome token and deletes all synced sessions."
+msgstr "새 연결 코드를 만들면 현재 Chrome 토큰이 즉시 해지되고 동기화된 모든 세션이 삭제됩니다."
 
 #: apps/mobile/app/(settings)/agent-import.tsx
 #: apps/mobile/app/new-bot.tsx
@@ -7832,6 +7894,7 @@ msgstr "버림"
 #: apps/web/src/pages/settings/MemorySettingsOverlay.tsx
 #: apps/web/src/pages/settings/MessagingSettingsPanel.tsx
 #: apps/web/src/pages/settings/PaymentWalletSettingsPanel.tsx
+#: apps/web/src/pages/settings/SpaceBrowserSyncSetting.tsx
 #: apps/web/src/pages/settings/SpaceSettingOverrides.tsx
 #: apps/web/src/pages/settings/VoiceSettingsOverlay.tsx
 msgid "Disconnect"
@@ -8004,6 +8067,7 @@ msgstr "완료"
 #: apps/web/src/components/models/SubscriptionSignInSteps.tsx
 #: apps/web/src/components/teach/SkillDraftCard.tsx
 #: apps/web/src/components/vault/VaultImport.tsx
+#: apps/web/src/pages/settings/SpaceBrowserSyncSetting.tsx
 #: apps/web/src/pages/shell/bots/avatar-studio-popover.tsx
 #: apps/web/src/pages/shell/bots/bot-export-picker.tsx
 #: apps/web/src/pages/shell/bots/import-setup-card.tsx
@@ -9077,6 +9141,10 @@ msgstr "초상화 생성"
 msgid "Generate a set"
 msgstr "세트 생성"
 
+#: apps/web/src/components/messages/CodeModeActivity.tsx
+msgid "Generated"
+msgstr "생성됨"
+
 #: apps/mobile/app/(settings)/billing.tsx
 msgid "Get a free month for each friend who starts a trial."
 msgstr "친구가 체험판을 시작할 때마다 무료 1개월을 받으세요."
@@ -9505,6 +9573,10 @@ msgstr "실행 주기"
 #: apps/web/src/pages/shell/bots/bot-settings-sections.tsx
 msgid "How other bots see it"
 msgstr "다른 봇이 이 봇을 보는 방식"
+
+#: apps/mobile/app/computer.tsx
+msgid "How to fix"
+msgstr "해결 방법"
 
 #: packages/i18n/src/account/server-admin.ts
 msgid "How to get access"
@@ -10095,6 +10167,10 @@ msgstr "기억은 유지"
 msgid "Keep recording"
 msgstr "계속 녹음"
 
+#: apps/web/src/pages/settings/SpaceBrowserSyncSetting.tsx
+msgid "Keep selected signed-in sites available on your personal computers while your laptop sleeps."
+msgstr "노트북이 절전 모드인 동안에도 선택한 로그인된 사이트를 내 개인 컴퓨터에서 사용할 수 있도록 유지합니다."
+
 #: apps/mobile/app/(settings)/mcp-server.tsx
 #: apps/web/src/pages/integrations/McpServerForm.tsx
 msgid "Keep tool results whole"
@@ -10200,10 +10276,6 @@ msgstr "마지막 확인 {checkedAt}: 변경됨"
 #: apps/web/src/pages/routines/routine-editor/trigger-cards.tsx
 msgid "Last check {checkedAt}: no changes"
 msgstr "마지막 확인 {checkedAt}: 변경 없음"
-
-#: packages/i18n/src/computer-preview.ts
-msgid "Last saved {date}"
-msgstr "마지막 저장 {date}"
 
 #: packages/i18n/src/chat/working-label.ts
 msgid "Last step · Command"
@@ -10546,6 +10618,7 @@ msgstr "음성 서비스를 불러오는 중…"
 #: apps/web/src/components/credential-providers/ProviderLogins.tsx
 #: apps/web/src/components/integrations/plugin-marketplace.tsx
 #: apps/web/src/components/integrations/skills-dialog.tsx
+#: apps/web/src/components/messages/CodeModeActivity.tsx
 #: apps/web/src/components/PageLoading.tsx
 #: apps/web/src/components/spaces/OrganizationMembersSettings.tsx
 #: apps/web/src/components/spaces/SpaceMembersSettings.tsx
@@ -12051,6 +12124,10 @@ msgstr "이 필터와 일치하는 실행이 없습니다."
 msgid "No runs yet"
 msgstr "아직 실행 기록이 없습니다"
 
+#: apps/web/src/components/messages/CodeModeActivity.tsx
+msgid "No script available."
+msgstr "사용할 수 있는 스크립트가 없습니다."
+
 #: apps/web/src/components/views/board-view.tsx
 msgid "No select field for board view"
 msgstr "보드 보기에 필요한 선택 필드가 없습니다"
@@ -13188,6 +13265,10 @@ msgstr "답변 붙여넣기"
 msgid "Paste this into your provider's pairing command. It won't be shown again."
 msgstr "이 값을 서비스의 페어링 명령에 붙여넣으세요. 다시 표시되지 않습니다."
 
+#: apps/web/src/pages/settings/SpaceBrowserSyncSetting.tsx
+msgid "Paste this secret code in the Rakazo Browser Sync extension in Chrome. Nothing is uploaded until you choose sites in Chrome. Synced sessions are available only on your personal Rakazo computers."
+msgstr "Chrome의 Rakazo Browser Sync 확장 프로그램에 이 비밀 코드를 붙여넣으세요. Chrome에서 사이트를 선택하기 전에는 아무것도 업로드되지 않습니다. 동기화된 세션은 내 개인 Rakazo 컴퓨터에서만 사용할 수 있습니다."
+
 #: apps/mobile/app/(settings)/voice.tsx
 #: apps/web/src/pages/settings/VoiceSettingsOverlay.tsx
 msgid "Paste your API key"
@@ -13206,6 +13287,7 @@ msgstr "{name} 일시 정지"
 #: apps/mobile/lib/routines/routine.ts
 #: apps/web/src/pages/routines/RoutineList.tsx
 #: apps/web/src/pages/settings/messaging/DeploymentMessagingSection.tsx
+#: apps/web/src/pages/settings/SpaceBrowserSyncSetting.tsx
 #: packages/i18n/src/import-need.ts
 #: packages/i18n/src/routine-approval.ts
 msgid "Paused"
@@ -13232,6 +13314,10 @@ msgstr "대기 중"
 #: apps/web/src/pages/settings/settings-search.ts
 msgid "Permissions"
 msgstr "권한"
+
+#: apps/web/src/pages/shell/composer/composer-parts.tsx
+msgid "Person"
+msgstr "사람"
 
 #: apps/web/src/pages/shell/bots/agent-import-plan.tsx
 msgid "Persona"
@@ -13939,6 +14025,7 @@ msgstr "추천"
 #: apps/mobile/components/integrations/integration-detail.tsx
 #: apps/web/src/components/integrations/plugin-marketplace.tsx
 #: apps/web/src/pages/plugins/connector-detail.tsx
+#: apps/web/src/pages/settings/SpaceBrowserSyncSetting.tsx
 #: apps/web/src/pages/settings/VoiceSettingsOverlay.tsx
 #: apps/web/src/pages/shell/chat/message-cards.tsx
 #: apps/web/src/pages/shell/computers/use-computer-controls.tsx
@@ -14214,6 +14301,7 @@ msgstr "삭제"
 #: apps/mobile/components/thread/thread-cart.ts
 #: apps/web/src/components/computers/ComputerDeviceSettings.tsx
 #: apps/web/src/pages/plugins/manage-view.tsx
+#: apps/web/src/pages/settings/SpaceBrowserSyncSetting.tsx
 #: apps/web/src/pages/shell/bots/bot-access-section.tsx
 #: apps/web/src/pages/shell/composer/composer-parts.tsx
 msgid "Remove {0}"
@@ -14507,6 +14595,14 @@ msgstr "교체"
 msgid "Replace API key"
 msgstr "API 키 교체"
 
+#: apps/web/src/pages/settings/SpaceBrowserSyncSetting.tsx
+msgid "Replace Chrome connection?"
+msgstr "Chrome 연결을 교체할까요?"
+
+#: apps/web/src/pages/settings/SpaceBrowserSyncSetting.tsx
+msgid "Replace connection"
+msgstr "연결 교체"
+
 #: apps/mobile/app/(settings)/voice.tsx
 #: apps/mobile/lib/cards/run-error-presentation.ts
 #: apps/web/src/pages/settings/VoiceSettingsOverlay.tsx
@@ -14543,6 +14639,10 @@ msgstr "{0}에 저장된 로그인을 대체합니다"
 #: apps/mobile/components/thread/ask-block.tsx
 msgid "Replaces the login saved for {site}"
 msgstr "{site}에 저장된 로그인 정보를 대체합니다"
+
+#: apps/web/src/components/messages/CodeModeActivity.tsx
+msgid "Replay"
+msgstr "다시 재생"
 
 #: apps/mobile/app/(settings)/general.tsx
 msgid "Replies and completed work"
@@ -14821,6 +14921,7 @@ msgstr "알림 다시 켜기"
 #: apps/web/src/pages/settings/MemorySettingsOverlay.tsx
 #: apps/web/src/pages/settings/OrganizationModelsSettings.tsx
 #: apps/web/src/pages/settings/SpaceBrowserSetting.tsx
+#: apps/web/src/pages/settings/SpaceBrowserSyncSetting.tsx
 #: apps/web/src/pages/settings/SpaceSettingOverrides.tsx
 #: apps/web/src/pages/shell/bots/instruction-settings.tsx
 msgid "Retry"
@@ -15743,7 +15844,6 @@ msgid "Sending when transcription finishes…"
 msgstr "텍스트 변환이 끝나면 전송합니다…"
 
 #: apps/mobile/app/(settings)/feedback/index.tsx
-#: apps/mobile/components/thread/failed-send-bubble.tsx
 #: apps/web/src/components/account/FeedbackDialog.tsx
 #: apps/web/src/components/bot-templates/share-bot-template-dialog.tsx
 #: apps/web/src/components/messages/AskCard.tsx
@@ -16630,6 +16730,10 @@ msgstr "확인 필요 알림 소리"
 msgid "Source"
 msgstr "소스"
 
+#: apps/web/src/components/messages/CodeModeActivity.tsx
+msgid "Source withheld for privacy."
+msgstr "개인정보 보호를 위해 소스가 표시되지 않습니다."
+
 #: apps/mobile/app/(settings)/_layout.tsx
 #: apps/mobile/app/new-bot.tsx
 #: apps/mobile/app/new-section.tsx
@@ -16792,6 +16896,10 @@ msgstr "Rakazo 시작하기"
 #: apps/web/src/pages/shell/composer/composer-parts.tsx
 msgid "Start voice chat"
 msgstr "음성 채팅 시작"
+
+#: packages/i18n/src/computer-preview.ts
+msgid "Start with old archives. Back them up elsewhere before removing them."
+msgstr "오래된 아카이브부터 시작하세요. 삭제하기 전에 다른 곳에 백업해 두세요."
 
 #: apps/mobile/app/(settings)/billing.tsx
 #: apps/web/src/components/billing/ModelCredits.tsx
@@ -17122,6 +17230,10 @@ msgstr "서버를 전환하면 보내지 않은 메시지가 삭제됩니다."
 #: apps/web/src/pages/model-settings/space-bots-model.tsx
 msgid "Switching…"
 msgstr "전환 중…"
+
+#: apps/web/src/pages/settings/SpaceBrowserSyncSetting.tsx
+msgid "Synced sessions"
+msgstr "동기화된 세션"
 
 #: apps/mobile/app/(settings)/general.tsx
 #: apps/web/src/pages/settings/AppearancePicker.tsx
@@ -18135,6 +18247,12 @@ msgstr "도구 인수는 JSON 객체여야 합니다"
 msgid "Tool arguments must be JSON"
 msgstr "도구 인수는 JSON이어야 합니다"
 
+#. placeholder {0}: item.inputBytes
+#. placeholder {1}: item.outputBytes
+#: apps/web/src/components/messages/CodeModeActivity.tsx
+msgid "Tool data {0} bytes, returned {1} bytes"
+msgstr "도구 데이터 {0}바이트, 반환 {1}바이트"
+
 #: apps/web/src/pages/routines/routine-editor/trigger-cards.tsx
 msgid "Tool name"
 msgstr "도구 이름"
@@ -19134,6 +19252,14 @@ msgstr "입장 승인 대기 중"
 #: apps/web/src/components/bot-templates/share-bot-template-dialog.tsx
 msgid "Waiting for an admin to review it."
 msgstr "관리자 검토를 기다리고 있습니다."
+
+#: apps/web/src/pages/settings/SpaceBrowserSyncSetting.tsx
+msgid "Waiting for Chrome to pair"
+msgstr "Chrome 페어링 대기 중"
+
+#: apps/web/src/pages/settings/SpaceBrowserSyncSetting.tsx
+msgid "Waiting for Chrome to pair. Paste the connection code in the Chrome extension."
+msgstr "Chrome 페어링을 기다리는 중입니다. Chrome 확장 프로그램에 연결 코드를 붙여넣으세요."
 
 #. js-lingui-explicit-id
 #: packages/i18n/src/meeting.ts

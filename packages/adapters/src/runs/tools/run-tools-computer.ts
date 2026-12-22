@@ -1,7 +1,12 @@
 import { randomUUID } from "node:crypto";
 import path from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
-import type { BrowserProvider, ComputerObservation, SandboxProvider } from "@rakazo/adapter-kit";
+import type {
+  BrowserProvider,
+  ComputerObservation,
+  ComputerRef,
+  SandboxProvider,
+} from "@rakazo/adapter-kit";
 import { SandboxCwdMissingError } from "@rakazo/adapter-kit";
 import type { ComputerCommand } from "@rakazo/contracts";
 import { COMPUTER_COMMAND_OUTPUT_MAX_CHARS } from "@rakazo/contracts";
@@ -11,6 +16,7 @@ import { RunHistoryWriteError, releasePayment } from "@rakazo/db";
 import { bestEffort, getLogger } from "@rakazo/logging";
 import { recordPagePayment } from "../../billing/spending-gate.js";
 import { getActiveTeachingSession } from "../../bots/teaching-session.js";
+import { hydrateSyncedBrowserSession } from "../../browser/browser-sync-hydrate.js";
 import {
   browserActFromTool,
   browserNavigateFromTool,
@@ -281,185 +287,181 @@ export async function pageBrowserTool(ctx: RunContext, call: ToolCall) {
     ...(raw.purchaseCheck && { purchaseCheck: (...args) => raw.purchaseCheck!(...args) }),
   };
   return computerScreenToolResult(async () => {
+    const computerRef = await ctx.computer.get("tool", name);
+    await reconcileBotBrowserSync(ctx, computerRef);
     // A call that presses an approved purchase spends it: a card it types leaves no pass for the next one.
     const paying = purchaseApprovalOf(args.purchaseApproval);
     // The sites of the saved logins this call fills, and the one each was sent for.
     const loginFills: { origin: string; sites: string[]; index: number }[] = [];
     const result = tool
       ? redactBrowserResult(
-          await tool(pageUrlTrackingBrowser, await ctx.computer.get("tool", name), context, args, {
+          await tool(pageUrlTrackingBrowser, computerRef, context, args, {
             desktopTools,
             downloads,
           }),
           redactions(),
         )
-      : await browserActFromTool(
-          pageUrlTrackingBrowser,
-          await ctx.computer.get("tool", name),
-          context,
-          args,
-          {
-            desktopTools,
-            downloads,
-            redactions,
-            approvedPurchase: paying,
-            countPurchase: () => countPayment(ctx, call),
-            releasePurchase: () => releaseUnpressedPayment(ctx, call),
-            // Team bots may send only their own folder or shared/ off the computer; a
-            // private computer's helper already confines uploads to its home folder.
-            uploadRoots:
-              ctx.computer.mode === "team"
-                ? [teamBotWorkspaceDirectory(bot.id), "shared"]
-                : undefined,
-            resolveUploadPath: (path) =>
-              ctx.computer.mode === "team"
-                ? resolveBotUploadPath(ctx.computer.mode, bot.id, path)
-                : path,
-            resolveSecretFill: async (step, index) => {
+      : await browserActFromTool(pageUrlTrackingBrowser, computerRef, context, args, {
+          desktopTools,
+          downloads,
+          redactions,
+          approvedPurchase: paying,
+          countPurchase: () => countPayment(ctx, call),
+          releasePurchase: () => releaseUnpressedPayment(ctx, call),
+          // Team bots may send only their own folder or shared/ off the computer; a
+          // private computer's helper already confines uploads to its home folder.
+          uploadRoots:
+            ctx.computer.mode === "team"
+              ? [teamBotWorkspaceDirectory(bot.id), "shared"]
+              : undefined,
+          resolveUploadPath: (path) =>
+            ctx.computer.mode === "team"
+              ? resolveBotUploadPath(ctx.computer.mode, bot.id, path)
+              : path,
+          resolveSecretFill: async (step, index) => {
+            const resolved = await resolveLoginFill({
+              prisma: deps.prisma,
+              secretStore: deps.secretStore,
+              scope: run,
+              runId: run.id,
+              name: step.secret,
+              field: step.field,
+              approval: vaultLoginUseOf(args.loginApproval),
+              pageUrl: ctx.state.pageUrl,
+              external: providerFillFor(ctx, call),
+            });
+            if ("error" in resolved) return resolved;
+            addRunSecrets(ctx, resolved.redactions);
+            loginFills.push({ ...resolved, index });
+            const { used } = resolved;
+            return {
+              text: resolved.text,
+              origin: resolved.origin,
+              hidden: resolved.hidden,
+              ...(used && { typed: () => recordVaultUse(ctx, name, used, resolved.origin) }),
+            };
+          },
+          resolveCardFill: async (step) => {
+            if ("card" in step) {
+              // Only the card and checkout the person approved for this call.
+              const approvedCard = vaultCardUseOf(args.cardApproval);
+              if (approvedCard?.card !== step.card || approvedCard.site !== step.site)
+                return { error: "The user has not approved typing this card here." };
+              const resolved = await resolveVaultCardFill({
+                prisma: deps.prisma,
+                secretStore: deps.secretStore,
+                scope: run,
+                name: step.card,
+                field: step.field,
+                site: step.site,
+                savedAt: approvedCard.savedAt,
+              });
+              if ("error" in resolved) return resolved;
+              addRunSecrets(ctx, resolved.redactions);
+              // No pass for the pay click: approving the card named no amount, so the click
+              // that places the order still asks, showing what the page charges.
+              return {
+                text: resolved.text,
+                origin: resolved.origin,
+                typed: () => recordVaultUse(ctx, name, resolved.used, resolved.origin),
+              };
+            }
+            const paymentWallet = deps.paymentWallet;
+            if (!paymentWallet) return { error: "Card fills are unavailable here." };
+            const resolved = await resolvePurchaseCardFill(
+              {
+                prisma: deps.prisma,
+                secretStore: deps.secretStore,
+                jobs: deps.jobs,
+                paymentWallet,
+              },
+              run,
+              step.purchase,
+              step.field,
+            );
+            if ("error" in resolved) return resolved;
+            addRunSecrets(ctx, resolved.redactions);
+            if (!paying) ctx.state.walletHosts.add(new URL(resolved.origin).host);
+            return { text: resolved.text, origin: resolved.origin };
+          },
+          resolveCodeFill: async (step, index) => {
+            if (step.secret) {
               const resolved = await resolveLoginFill({
                 prisma: deps.prisma,
                 secretStore: deps.secretStore,
                 scope: run,
                 runId: run.id,
                 name: step.secret,
-                field: step.field,
+                field: LOGIN_CODE_FIELD,
+                code: true,
                 approval: vaultLoginUseOf(args.loginApproval),
                 pageUrl: ctx.state.pageUrl,
-                external: providerFillFor(ctx, call),
+                externalCode: providerCodeFor(ctx, call),
               });
               if ("error" in resolved) return resolved;
+              if (!resolved.used || !resolved.login)
+                return {
+                  error:
+                    "This login has no authenticator key. Use request_secret with oneTimeCode.",
+                };
               addRunSecrets(ctx, resolved.redactions);
               loginFills.push({ ...resolved, index });
-              const { used } = resolved;
-              return {
-                text: resolved.text,
-                origin: resolved.origin,
-                hidden: resolved.hidden,
-                ...(used && { typed: () => recordVaultUse(ctx, name, used, resolved.origin) }),
-              };
-            },
-            resolveCardFill: async (step) => {
-              if ("card" in step) {
-                // Only the card and checkout the person approved for this call.
-                const approvedCard = vaultCardUseOf(args.cardApproval);
-                if (approvedCard?.card !== step.card || approvedCard.site !== step.site)
-                  return { error: "The user has not approved typing this card here." };
-                const resolved = await resolveVaultCardFill({
-                  prisma: deps.prisma,
-                  secretStore: deps.secretStore,
-                  scope: run,
-                  name: step.card,
-                  field: step.field,
-                  site: step.site,
-                  savedAt: approvedCard.savedAt,
-                });
-                if ("error" in resolved) return resolved;
-                addRunSecrets(ctx, resolved.redactions);
-                // No pass for the pay click: approving the card named no amount, so the click
-                // that places the order still asks, showing what the page charges.
-                return {
-                  text: resolved.text,
-                  origin: resolved.origin,
-                  typed: () => recordVaultUse(ctx, name, resolved.used, resolved.origin),
-                };
-              }
-              const paymentWallet = deps.paymentWallet;
-              if (!paymentWallet) return { error: "Card fills are unavailable here." };
-              const resolved = await resolvePurchaseCardFill(
-                {
-                  prisma: deps.prisma,
-                  secretStore: deps.secretStore,
-                  jobs: deps.jobs,
-                  paymentWallet,
-                },
-                run,
-                step.purchase,
-                step.field,
-              );
-              if ("error" in resolved) return resolved;
-              addRunSecrets(ctx, resolved.redactions);
-              if (!paying) ctx.state.walletHosts.add(new URL(resolved.origin).host);
-              return { text: resolved.text, origin: resolved.origin };
-            },
-            resolveCodeFill: async (step, index) => {
-              if (step.secret) {
-                const resolved = await resolveLoginFill({
-                  prisma: deps.prisma,
-                  secretStore: deps.secretStore,
-                  scope: run,
-                  runId: run.id,
-                  name: step.secret,
-                  field: LOGIN_CODE_FIELD,
-                  code: true,
-                  approval: vaultLoginUseOf(args.loginApproval),
-                  pageUrl: ctx.state.pageUrl,
-                  externalCode: providerCodeFor(ctx, call),
-                });
-                if ("error" in resolved) return resolved;
-                if (!resolved.used || !resolved.login)
-                  return {
-                    error:
-                      "This login has no authenticator key. Use request_secret with oneTimeCode.",
-                  };
-                addRunSecrets(ctx, resolved.redactions);
-                loginFills.push({ ...resolved, index });
-                const { used, codeEnds } = resolved;
-                // Counted and taken just before the page is asked, as one step.
-                const code = loginCodeClaim({
-                  prisma: deps.prisma,
-                  secretStore: deps.secretStore,
-                  scope: run,
-                  runId: run.id,
-                  login: resolved.login,
-                  origin: resolved.origin,
-                  code: resolved.text,
-                });
-                return {
-                  text: resolved.text,
-                  origin: resolved.origin,
-                  // The rest of the call was resolved since the code was made. One the
-                  // authenticator has moved on from is neither typed nor counted.
-                  claim: async () =>
-                    codeEnds !== undefined && Date.now() >= codeEnds
-                      ? LOGIN_CODE_CHANGED
-                      : code.claim(),
-                  restore: code.restore,
-                  typed: () => recordVaultUse(ctx, name, used, resolved.origin),
-                };
-              }
-              const resolved = await resolveCodeFill({
+              const { used, codeEnds } = resolved;
+              // Counted and taken just before the page is asked, as one step.
+              const code = loginCodeClaim({
                 prisma: deps.prisma,
                 secretStore: deps.secretStore,
                 scope: run,
                 runId: run.id,
+                login: resolved.login,
+                origin: resolved.origin,
+                code: resolved.text,
               });
-              if ("error" in resolved) return resolved;
-              addRunSecrets(ctx, resolved.redactions);
-              const { text, origin, claim, restore } = resolved;
-              // A code the person entered for this run was never in the vault: no item, no use.
-              return { text, origin, claim, restore };
-            },
-            resolvePayTokenFill: async (step) => {
-              const paymentWallet = deps.paymentWallet;
-              if (!paymentWallet) return { error: "Pay tokens are unavailable here." };
-              const resolved = await resolvePurchasePayTokenFill(
-                {
-                  prisma: deps.prisma,
-                  secretStore: deps.secretStore,
-                  jobs: deps.jobs,
-                  paymentWallet,
-                },
-                run,
-                step.purchase,
-              );
-              if ("error" in resolved) return resolved;
-              addRunSecrets(ctx, resolved.redactions);
-              const { text, origin, merchantAccountId } = resolved;
-              if (!paying) ctx.state.walletHosts.add(new URL(origin).host);
-              return { text, origin, merchantAccountId };
-            },
+              return {
+                text: resolved.text,
+                origin: resolved.origin,
+                // The rest of the call was resolved since the code was made. One the
+                // authenticator has moved on from is neither typed nor counted.
+                claim: async () =>
+                  codeEnds !== undefined && Date.now() >= codeEnds
+                    ? LOGIN_CODE_CHANGED
+                    : code.claim(),
+                restore: code.restore,
+                typed: () => recordVaultUse(ctx, name, used, resolved.origin),
+              };
+            }
+            const resolved = await resolveCodeFill({
+              prisma: deps.prisma,
+              secretStore: deps.secretStore,
+              scope: run,
+              runId: run.id,
+            });
+            if ("error" in resolved) return resolved;
+            addRunSecrets(ctx, resolved.redactions);
+            const { text, origin, claim, restore } = resolved;
+            // A code the person entered for this run was never in the vault: no item, no use.
+            return { text, origin, claim, restore };
           },
-        );
+          resolvePayTokenFill: async (step) => {
+            const paymentWallet = deps.paymentWallet;
+            if (!paymentWallet) return { error: "Pay tokens are unavailable here." };
+            const resolved = await resolvePurchasePayTokenFill(
+              {
+                prisma: deps.prisma,
+                secretStore: deps.secretStore,
+                jobs: deps.jobs,
+                paymentWallet,
+              },
+              run,
+              step.purchase,
+            );
+            if ("error" in resolved) return resolved;
+            addRunSecrets(ctx, resolved.redactions);
+            const { text, origin, merchantAccountId } = resolved;
+            if (!paying) ctx.state.walletHosts.add(new URL(origin).host);
+            return { text, origin, merchantAccountId };
+          },
+        });
     // The run saw the page on one of a login's sites, but it had moved to another: now that the run
     // knows where it is, the same call fills there.
     // Only when that fill itself was refused, surely and with no word of its own from the page.
@@ -517,6 +519,20 @@ export async function pageBrowserTool(ctx: RunContext, call: ToolCall) {
   }, call.finish);
 }
 
+function reconcileBotBrowserSync(ctx: RunContext, computer: ComputerRef): Promise<unknown> {
+  return hydrateSyncedBrowserSession(
+    {
+      browserSyncEnabled: ctx.deps.browserSyncEnabled,
+      prisma: ctx.deps.prisma,
+      secrets: ctx.deps.secretStore,
+      sandbox: ctx.deps.sandbox,
+    },
+    computer,
+    ctx.context,
+    { botId: ctx.bot.id },
+  );
+}
+
 /** Capture only the screen assigned to this run, subject to its screen turn. */
 export async function captureBotScreen(
   ctx: RunContext,
@@ -526,6 +542,7 @@ export async function captureBotScreen(
   if (blocked) return { error: blocked };
   return withComputerScreenAvailability(async () => {
     const computer = await ctx.computer.get("tool", toolName);
+    await reconcileBotBrowserSync(ctx, computer);
     ctx.context.signal.throwIfAborted();
     return ctx.deps.sandbox.observe(computer, ctx.context);
   });
@@ -550,6 +567,7 @@ export const computerTools: ToolHandlers = {
     ctx.computer.checkpoint.markDirty();
     return computerScreenToolResult(async () => {
       const computer = await ctx.computer.get("tool", name);
+      await reconcileBotBrowserSync(ctx, computer);
       // Counted just before the press; a desktop press is never known not to have happened.
       const refused = await countPayment(ctx, call);
       if (refused) return { error: refused };
@@ -776,8 +794,10 @@ export const computerTools: ToolHandlers = {
     ctx.computer.checkpoint.markDirty();
     return computerScreenToolResult(async () => {
       try {
+        const computer = await ctx.computer.get("tool", name);
+        await reconcileBotBrowserSync(ctx, computer);
         const result = await deps.sandbox.act(
-          await ctx.computer.get("tool", name),
+          computer,
           {
             actions: [
               {
@@ -813,8 +833,10 @@ export const computerTools: ToolHandlers = {
     ctx.computer.checkpoint.markDirty();
     return computerScreenToolResult(async () => {
       try {
+        const computer = await ctx.computer.get("tool", name);
+        await reconcileBotBrowserSync(ctx, computer);
         const result = await deps.sandbox.act(
-          await ctx.computer.get("tool", name),
+          computer,
           {
             actions: [
               {

@@ -719,6 +719,16 @@ phase and error number. Preserve the saved workspace while investigating.
 Use disposable dev sandboxes for temporary checkouts and build output. Files left
 on the persistent computer, including runtime archives, can increase restore time.
 
+To test active use across a Boat deadline outside CI, supply a development
+`BOAT_API_KEY` and run the command below. It creates a billable disposable
+computer, sets a one-minute deadline and verifies that a passive status check
+leaves it unchanged. The execution check must renew the deadline and a single
+process must survive past the original cutoff. The test removes the guest afterward.
+
+```sh
+pnpm exec tsx packages/adapters/src/providers/computer/boat/check-boat-renewal.ts
+```
+
 To test full and incremental restore, stop and resume on the same disk, and
 verify a new checkpoint outside CI, supply a development
 `BOAT_API_KEY` and run the following command. This creates a billable test machine
@@ -730,6 +740,11 @@ The default run also saves both exports as independently compressed, encrypted
 blocks in a temporary local directory. It reports the bytes written for each
 revision and restores both from their ordered block lists. This experiment
 does not change the hosted storage format or reduce the guest download.
+Add `--cold-recovery` to delete the first guest before restoring the latest
+encrypted revision to a second billable guest. The test exports that guest's
+workspace into an empty checkout, compares the full digest and removes the guest.
+Use this option with the default fixture or `--low-space`.
+
 Add `--low-space` to test batched exports with two 32 MiB random files. The test
 reports 48 MiB free to the guest archive command and enforces a 48 MiB file
 size limit for that command. It checks both files and the small fixtures after
@@ -744,6 +759,21 @@ Allow at least 20 GiB of local scratch space. The 6 GiB limit applies only to th
 
 ```sh
 pnpm exec tsx packages/adapters/src/providers/computer/boat/check-boat-restore.ts
+```
+
+### Check development sandbox templates
+
+With a disposable account's `BOAT_API_KEY`, this paid check creates two small
+guests in sequence. It saves a local Python dependency, deletes the source guest,
+then checks that a fresh guest can import the dependency with its own bot identity.
+It stops and resumes that guest, then verifies the dependency, a file created after
+the template, the bot identity and the short idle deadline. It deletes both guests
+and confirms removal of the named template. The timings include
+startup and the first command. A tiny test dependency does not predict the cost of
+setting up a real project.
+
+```sh
+pnpm exec tsx packages/adapters/src/providers/computer/boat/check-boat-template.ts
 ```
 
 ### Boat computer snapshot

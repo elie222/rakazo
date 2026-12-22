@@ -18,14 +18,29 @@ import { gunzipSync } from "node:zlib";
 import type { WorkspaceExportLimits } from "@rakazo/adapter-kit";
 import { SandboxUnresponsiveError } from "@rakazo/adapter-kit";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { RestoreFiles } from "../../../computers/computer-workspace.js";
+import {
+  checkpointComputerWorkspace,
+  RestoreFiles,
+} from "../../../computers/computer-workspace.js";
 import { ExportCacheMiss, WorkspaceExport } from "../../../computers/workspace-export.js";
 import { LocalAgentHomeStore } from "../../../storage/home.js";
 import { packHome } from "../../../storage/home-archive.js";
 import { readWorkspaceArchive } from "../../../storage/workspace-archive.js";
+import { directFileCommand, directMetadata, verifiedFile } from "./boat-direct-export.js";
 import { filterExport } from "./boat-export.js";
-import { PARTS_READY, parseParts } from "./boat-export-parts.js";
-import { archivePartCommand } from "./boat-files.js";
+import {
+  archivePartCommand,
+  archiveSpace,
+  memoryArchive,
+  PARTS_READY,
+  parseParts,
+  parseSelection,
+  planArchiveParts,
+  prepareParts,
+  reportLimit,
+  USE_MEMORY,
+} from "./boat-export-parts.js";
+
 import { inventoryCommand, restoreCommand, uploadRestore } from "./boat-restore.js";
 import { archiveBoatWorkspaceCommand } from "./boat-sandbox.js";
 import { FakeBoatApi, fakeBoatProvider } from "./boat-sandbox.test-support.js";
@@ -83,6 +98,119 @@ async function read(archive: string): Promise<[string, string, boolean][]> {
   return files.sort(([a], [b]) => a.localeCompare(b));
 }
 
+it("rejects a truncated second transfer even after the first one succeeded", async () => {
+  let first = true;
+  const run = async () => {
+    const chunk = first ? Buffer.alloc(640 * 1024) : Buffer.alloc(0);
+    first = false;
+    return {
+      exitCode: 0,
+      stdout: `${640 * 1024 + 1}\n${chunk.toString("base64")}`,
+      stderr: "",
+      timedOut: false,
+    };
+  };
+  const response = await memoryArchive("/dev/shm/test", run);
+  await expect(response.arrayBuffer()).rejects.toThrow("Could not transfer");
+});
+
+it("uses memory with little disk space and groups more files than the part limit", async () => {
+  const { archive } = await workspace();
+  const df = 'df() { if [ "$3" = /tmp ]; then echo 600000000; else echo 536870912; fi; }';
+  const probe = spawnSync("bash", [
+    "-c",
+    [
+      df,
+      ...archiveSpace(false).map((line) => line.replace("[ -w /dev/shm ]", "[ -w /tmp ]")),
+      "exit 1",
+    ].join("\n"),
+  ]);
+  expect(probe.status).toBe(USE_MEMORY);
+  const size = 1024 ** 2;
+  const entries = Array.from({ length: 5000 }, (_, index) => `./file-${index}\0`);
+  await writeFile(archive + ".list", entries.join(""));
+  await writeFile(archive + ".sizes", `${size}\n`.repeat(entries.length));
+  const split = spawnSync("bash", ["-c", [df, ...archiveSpace(true), prepareParts].join("\n")], {
+    env: { ...process.env, archive },
+    encoding: "utf8",
+  });
+  expect(split.status).toBe(PARTS_READY);
+  const result = parseParts(split.stdout, {
+    maxFiles: entries.length,
+    maxBytes: size * entries.length,
+  });
+  expect(result.bytes).toBe(size * entries.length);
+  expect(result.parts.length).toBeLessThan(entries.length);
+});
+
+it("reserves space for the inventory and rejects part lists that crowd out the archive", async () => {
+  const { archive } = await workspace();
+  await writeFile(`${archive}.list`, "./large\0./empty\0");
+  await writeFile(`${archive}.sizes`, "24117248\n0\n");
+  const run = (remaining: number) => {
+    const df = `df() { if [ -f "$archive.part.0" ]; then echo ${remaining}; else echo 20971520; fi; }`;
+    return spawnSync("bash", ["-c", [df, ...planArchiveParts(true, ":")].join("\n")], {
+      env: { ...process.env, archive, files: "2", bytes: "24117248" },
+      encoding: "utf8",
+    });
+  };
+  const result = run(20971520);
+  expect(result.status).toBe(PARTS_READY);
+  expect(result.stdout).toContain("RKZPARTS 20971520 ");
+  await rm(`${archive}.part.0`);
+  await rm(`${archive}.part.1`);
+  expect(run(10485760).status).toBe(1);
+});
+
+it("refuses disk fallback when the inventory needs more than 4096 parts", async () => {
+  const { archive } = await workspace();
+  const entries = Array.from({ length: 4097 }, (_, index) => `./file-${index}\0`);
+  await writeFile(archive + ".list", entries.join(""));
+  await writeFile(archive + ".sizes", "1048576\n".repeat(entries.length));
+  const split = spawnSync("bash", ["-c", prepareParts], {
+    env: { ...process.env, available: "1048576", archive },
+    encoding: "utf8",
+  });
+  expect(split.status).toBe(1);
+  expect(split.stderr).toBe("");
+});
+
+it("streams a single file larger than available space and rejects changed bytes or links", async () => {
+  const { home, archive, put } = await workspace();
+  const name = "nested/file\\with spaces";
+  await put(name, "payload", 0o755);
+  await writeFile(archive + ".list", "./" + name + "\0");
+  await writeFile(archive + ".sizes", "7\n");
+  const split = spawnSync("bash", ["-c", prepareParts], {
+    env: { ...process.env, available: "5", archive },
+    encoding: "utf8",
+  });
+  expect(split.status).toBe(PARTS_READY);
+  const [part] = parseParts(split.stdout, { maxFiles: 1, maxBytes: 7 }).parts;
+  const command = directFileCommand(archive, 0, home, 7);
+  const output = execFileSync("bash", ["-c", command], { encoding: "utf8" });
+  const meta = directMetadata(output, part!.digest);
+  expect(meta).toMatchObject({
+    guestPath: name,
+    path: "nested/file/with spaces",
+    executable: true,
+  });
+  expect(() => directMetadata(output, "0".repeat(64))).toThrow();
+  const file = path.join(home, meta.guestPath);
+  const read = async () => {
+    const chunks = [];
+    for await (const chunk of verifiedFile(createReadStream(file), 7, meta.digest))
+      chunks.push(chunk);
+    return Buffer.concat(chunks).toString();
+  };
+  expect(await read()).toBe("payload");
+  await put(name, "changed");
+  await expect(read()).rejects.toThrow();
+  await rm(file);
+  await symlink(archive + ".list", file);
+  expect(spawnSync("bash", ["-c", command]).status).not.toBe(0);
+});
+
 it("rejects truncated or over-budget multi-part inventories before downloading", () => {
   const part = `1:3:${"a".repeat(64)}`;
   const limits = { maxFiles: 2, maxBytes: 6 };
@@ -92,6 +220,32 @@ it("rejects truncated or over-budget multi-part inventories before downloading",
     `RKZPARTS 5 ${part} ${part} ${part} END`,
   ])
     expect(() => parseParts(report, limits)).toThrow();
+});
+
+it("groups oversized exports without returning filenames or trusting mismatched totals", async () => {
+  const { archive } = await workspace();
+  await writeFile(
+    archive + ".list",
+    "./private\nname.tar\0./src/.git/pack.zip\0./.browser-profiles/a/x\0./readme\0",
+  );
+  await writeFile(archive + ".sizes", "10\n20\n5\n1\n");
+  const result = spawnSync("bash", ["-c", reportLimit], {
+    encoding: "utf8",
+    env: { ...process.env, archive, counts: "4 36" },
+  });
+  expect(result.status).toBe(0);
+  expect(result.stdout).not.toContain("private");
+  expect(parseSelection(result.stdout)).toEqual({
+    files: 4,
+    bytes: 36,
+    groups: [
+      { kind: "archives", files: 1, bytes: 10 },
+      { kind: "git", files: 1, bytes: 20 },
+      { kind: "browser", files: 1, bytes: 5 },
+      { kind: "other", files: 1, bytes: 1 },
+    ],
+  });
+  expect(parseSelection(result.stdout.replace("4 36", "4 37"))).toEqual({ files: 4, bytes: 37 });
 });
 
 describe.skipIf(!gnuTools)("Boat workspace archive script", () => {
@@ -148,9 +302,9 @@ describe.skipIf(!gnuTools)("Boat workspace archive script", () => {
     );
   });
 
-  it("stages one archive at a time on a tight disk and rejects a changed list", async () => {
+  it.each([5, 7])("splits 6 bytes with %i free and rejects a changed list", async (free) => {
     const { dir, put, home, archive } = await workspace();
-    await writeFile(path.join(dir, "df"), "#!/bin/sh\necho 5\n", { mode: 0o755 });
+    await writeFile(path.join(dir, "df"), `#!/bin/sh\necho ${free}\n`, { mode: 0o755 });
     await put("a\nfile", "one");
     await put("b", "two");
     const limits = { maxFiles: 2, maxBytes: 6 };
@@ -371,6 +525,45 @@ describe.skipIf(process.platform === "win32")("Boat restore", () => {
   });
 });
 
+it("resumes large file reuse after a deleted bot's files are gone", async () => {
+  const { dir } = await workspace();
+  const store = new LocalAgentHomeStore(dir);
+  const provider = fakeBoatProvider(new FakeBoatApi());
+  const context = {
+    operationId: "test",
+    traceId: "trace",
+    spaceId: "space",
+    userId: "user",
+    signal: new AbortController().signal,
+  };
+  const computer = { id: "team", botId: "team", kind: "boat", providerRef: "guest" } as const;
+  const candidates: number[] = [];
+  const bytes = Buffer.alloc(16 * 1024 ** 2);
+  provider.exportWorkspace = async function* (_, ctx, limits) {
+    const plan = WorkspaceExport.plans.get(limits!)!;
+    await plan.prepare(ctx.signal);
+    candidates.push(plan.candidates.size);
+    if (candidates.length === 1) yield { path: "bots/gone/private", content: Buffer.from("old") };
+    const file = {
+      path: "shared/large",
+      body: (async function* () {
+        yield bytes;
+      })(),
+    };
+    yield { path: file.path, body: plan.track(file) };
+  };
+  for (let i = 0; i < 3; i++) {
+    await checkpointComputerWorkspace(store, provider, "team", computer, context, {
+      prisma: {
+        botDeletion: { findMany: async () => [{ id: "gone" }] },
+        computer: { findFirst: async () => ({ state: "running", screenGeneration: 1 }) },
+      } as never,
+      computer: { id: "team", spaceId: "space", scope: "team" },
+    });
+  }
+  expect(candidates).toEqual([0, 0, 1]);
+});
+
 it.skipIf(process.platform === "win32")(
   "only reuses unchanged regular files from the current inventory",
   async () => {
@@ -397,7 +590,8 @@ it.skipIf(process.platform === "win32")(
     first.remember();
     const second = plan();
     await second.prepare(signal);
-    const filter = async (entry: string) => {
+    const filter = async (entry: string, sizes = entry ? bytes.length + "\n" : "") => {
+      await writeFile(archive + ".sizes", sizes);
       await writeFile(`${archive}.list`, entry);
       const report = execFileSync(
         "bash",
@@ -409,9 +603,28 @@ it.skipIf(process.platform === "win32")(
     const entry = `./${name}\0`;
     const hit = await filter(entry);
     expect(hit.list).toBe("");
-    expect((await filter("")).report.trim()).toBe("RKZ1 END");
+    expect((await filter("")).report.trim()).toBe("RKZ2 END");
+    const mixed = await filter(`./one\0${entry}./two\0`, `3\n${bytes.length}\n5\n`);
+    expect(mixed.report).toBe(hit.report);
+    const split = spawnSync("bash", ["-c", prepareParts], {
+      env: { ...process.env, available: "6", archive },
+      encoding: "utf8",
+    });
+    expect(split.status).toBe(PARTS_READY);
+    const { parts } = parseParts(split.stdout, { maxFiles: 2, maxBytes: 8 });
+    expect(parts.map((part) => part.maxBytes)).toEqual([3, 5]);
     await chmod(file, 0o700);
-    expect((await filter(entry)).list).toBe(entry);
+    const changed = await filter(entry);
+    expect(changed.list).toBe("");
+    const modePlan = plan();
+    await modePlan.prepare(signal);
+    for await (const f of modePlan.recover(changed.report, signal)) {
+      expect(f.executable).toBe(true);
+      await drain(f.body);
+    }
+    expect(modePlan.reusedBytes).toBe(bytes.length);
+    const counts = { bytes: bytes.length, files: 1 };
+    expect(modePlan.summary(counts)).not.toEqual(first.summary(counts));
     await chmod(file, 0o600);
     bytes[0] = 43;
     await writeFile(file, bytes);

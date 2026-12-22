@@ -32,6 +32,7 @@ import {
   isUniqueViolation,
   loadMessageAuthor,
   lockSpaceGroup,
+  readCodeModeActivity,
   runAsTenant,
   storedMessageBlocks,
   THREAD_LOCK_TRANSACTION_OPTIONS,
@@ -347,6 +348,9 @@ export function threadsRoutes(ctx: RouterContext) {
         await clearThreadCart(deps.prisma, target.threadId, input.only);
         return { ok: true };
       }),
+      codeModeActivity: authed.threads.codeModeActivity.handler(({ context, input }) =>
+        readCodeModeActivity(deps.prisma, context.actor, input.messageId, input.threadId),
+      ),
       messages: authed.threads.messages.handler(async ({ context, input }) => {
         const target = await resolveThreadTarget(deps.prisma, context.actor, input, {
           includeArchived: true,

@@ -316,6 +316,17 @@ export interface RunHold extends RunClaim {
   dispatchHandedOff: boolean;
 }
 
+// Only the drain deadline changes. Lease loss and cancellation still abort the same controller.
+export function bindRunShutdown(hold: RunHold, signal: AbortSignal | undefined) {
+  hold.detachShutdown?.();
+  hold.deps.shutdownSignal = signal;
+  if (!signal) return;
+  const onShutdown = () => hold.abort.controller?.abort(signal.reason);
+  if (signal.aborted) onShutdown();
+  else signal.addEventListener("abort", onShutdown, { once: true });
+  hold.detachShutdown = () => signal.removeEventListener("abort", onShutdown);
+}
+
 export function holdRun(baseDeps: ExecutorDeps, claim: RunClaim): RunHold {
   const { run, runId, workerId, fence } = claim;
   // A newer claim of this run now rejects this attempt's history writes.
@@ -447,6 +458,9 @@ export async function releaseRunHold(hold: RunHold, endRunConnectorState: (runId
     reason: computerUse.reason,
     tool: computerUse.tool,
     ready: Boolean(computerUse.screenRelease),
+    leaseWaitMs: computerUse.leaseWaitMs,
+    firstUseMs: computerUse.firstUseMs,
+    afterProvisionMs: computerUse.afterProvisionMs,
   });
   hold.detachShutdown?.();
   clearInterval(heartbeat);
