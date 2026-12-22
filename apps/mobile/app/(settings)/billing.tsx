@@ -11,10 +11,15 @@ import {
   DEFAULT_MONTHLY_CREDIT_AMOUNT,
   HeldCreditAmountSchema,
   isCancelledTrial,
-  MODEL_CREDIT_AMOUNTS,
   ModelCreditAmountSchema,
+  offeredCreditAmounts,
 } from "@rakazo/contracts";
-import { ownKeySubscriptionCents, subscribedTier, tierPriceCents } from "@rakazo/core";
+import {
+  formatComputerHoursLeft,
+  ownKeySubscriptionCents,
+  subscribedTier,
+  tierPriceCents,
+} from "@rakazo/core";
 import { writeSaved } from "@rakazo/core/query";
 import {
   formatBillingAmount,
@@ -208,7 +213,7 @@ export default function BillingScreen() {
             status.state === "trialing" || status.byokFreeUntil
               ? t`Free trial`
               : plan === "byok"
-                ? t`Your subscription or API key`
+                ? t`Own key or subscription`
                 : plan === "credits"
                   ? status.planUsage
                     ? t`AI included`
@@ -225,7 +230,8 @@ export default function BillingScreen() {
                 : [
                     {
                       id: offer.tier,
-                      title: `${offer.name} · ${tierPrice(cents)}`,
+                      title: offer.name,
+                      subtitle: tierPrice(cents),
                       state: offer.tier === currentTier.tier ? ("on" as const) : ("off" as const),
                     },
                   ];
@@ -275,7 +281,7 @@ export default function BillingScreen() {
         {canBuy || offersPlayPlan(status) ? (
           <SettingsRow
             title={plan && !status.byokFreeUntil ? t`Change plan` : t`Choose a plan`}
-            prominent
+            chevron="right"
             onPress={() => openFromSettingsSheet(router, "/paywall?dismissible=1")}
           />
         ) : null}
@@ -290,7 +296,10 @@ export default function BillingScreen() {
                 : undefined
           }
         >
-          <SettingsRow title={t`Computer hours left`} value={String(status.computerHoursLeft)} />
+          <SettingsRow
+            title={t`Computer hours left`}
+            value={formatComputerHoursLeft(status.computerHoursLeft, locale)}
+          />
           {status.computerHoursResetAt ? (
             <SettingsRow title={t`Resets`} value={formatDate(status.computerHoursResetAt)} />
           ) : null}
@@ -417,6 +426,7 @@ export default function BillingScreen() {
               <MenuView
                 actions={creditAmountChoices(
                   HeldCreditAmountSchema.catch(amount).parse(status.monthlyAmountCents),
+                  offeredCreditAmounts(status),
                 ).map((value) => {
                   const usage = planUsageLabel(value, locale);
                   return {
@@ -460,7 +470,7 @@ export default function BillingScreen() {
           ) : null}
           {canBuy ? (
             <MenuView
-              actions={MODEL_CREDIT_AMOUNTS.map((value) => ({
+              actions={offeredCreditAmounts(status).map((value) => ({
                 id: String(value),
                 title: usd(value),
               }))}

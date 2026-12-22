@@ -479,10 +479,6 @@ msgstr "{count, plural, one {# бот має власну модель: {names}}
 msgid "{count, plural, one {# message with {peer}} other {# messages with {peer}}}"
 msgstr "{count, plural, one {# повідомлення з {peer}} few {# повідомлення з {peer}} many {# повідомлень з {peer}} other {# повідомлення з {peer}}}"
 
-#: apps/web/src/components/messages/markdown-copy.tsx
-msgid "{count, plural, one {# row} other {# rows}}"
-msgstr "{count, plural, one {# рядок} few {# рядки} many {# рядків} other {# рядка}}"
-
 #: apps/mobile/components/thread/selection-bar.tsx
 msgid "{count, plural, one {# selected} other {# selected}}"
 msgstr "{count, plural, one {# вибрано} few {# вибрано} many {# вибрано} other {# вибрано}}"
@@ -584,6 +580,10 @@ msgstr "{duration} збережено на цьому пристрої"
 msgid "{email} on {server}"
 msgstr "{email} на {server}"
 
+#: packages/i18n/src/computer-preview.ts
+msgid "{excess, plural, one {Backup skipped. Move at least # file out of the workspace.} other {Backup skipped. Move at least # files out of the workspace.}}"
+msgstr "{excess, plural, one {Резервну копію пропущено. Перенесіть із робочого простору щонайменше # файл.} few {Резервну копію пропущено. Перенесіть із робочого простору щонайменше # файли.} many {Резервну копію пропущено. Перенесіть із робочого простору щонайменше # файлів.} other {Резервну копію пропущено. Перенесіть із робочого простору щонайменше # файла.}}"
+
 #: apps/mobile/components/thread/message-bubble.tsx
 msgid "{from} messaged {to}"
 msgstr "{from} написав {to}"
@@ -591,10 +591,6 @@ msgstr "{from} написав {to}"
 #: packages/i18n/src/cron.ts
 msgid "{from} to {to}"
 msgstr "{from} до {to}"
-
-#: apps/web/src/components/messages/markdown-copy.tsx
-msgid "{from}–{to} of {total} rows"
-msgstr "{from}–{to} з {total} рядків"
 
 #: apps/web/src/components/messages/markdown-copy.tsx
 msgid "{header}, column {index}"
@@ -1269,6 +1265,11 @@ msgstr "Налаштування бота, щоб він відповідав к
 msgid "A command's output"
 msgstr "Вивід команди"
 
+#: apps/mobile/app/(settings)/general.tsx
+#: apps/web/src/pages/settings/AccountSettingsOverlay.tsx
+msgid "A link from a bot can lead somewhere other than it shows."
+msgstr "Посилання від бота може вести не туди, куди здається."
+
 #: apps/mobile/components/settings/approval-settings-rows.tsx
 #: apps/web/src/components/settings/ApprovalRulesSettings.tsx
 msgid "A model approves routine actions and asks you about the rest."
@@ -1278,8 +1279,10 @@ msgstr "Модель схвалює звичайні дії, а про решт�
 msgid "A product restock"
 msgstr "Поповнення товару"
 
+#: apps/mobile/app/page.tsx
 #: apps/mobile/lib/thread/send/thread-send.ts
 #: apps/web/src/pages/shell/composer/use-composer-actions.ts
+#: apps/web/src/pages/shell/composer/use-page-citations.ts
 msgid "A reply can quote up to {MAX_REPLY_QUOTES} passages."
 msgstr "Відповідь може цитувати до {MAX_REPLY_QUOTES} уривків."
 
@@ -1458,6 +1461,7 @@ msgid "Active: {name}"
 msgstr "Активний: {name}"
 
 #: apps/mobile/components/inbox/inbox-header.tsx
+#: apps/mobile/components/thread/special-message-card.tsx
 #: apps/mobile/components/vault/vault-item-sheet.tsx
 #: apps/mobile/lib/inbox/use-inbox-header.ts
 #: apps/web/src/components/vault/VaultItemActivity.tsx
@@ -1613,11 +1617,6 @@ msgstr "Додати ключ автентифікатора"
 #: apps/web/src/pages/integrations/McpServersOverlay.tsx
 msgid "Add an HTTPS server URL."
 msgstr "Додайте URL сервера HTTPS."
-
-#: apps/mobile/components/thread/quote-sheet.tsx
-#: apps/web/src/pages/shell/composer/composer-quotes.tsx
-msgid "Add an optional comment…"
-msgstr "Додайте необов’язковий коментар…"
 
 #: apps/mobile/components/cards/AppConnectCard.tsx
 #: apps/mobile/components/composer/bot-chip-picker.tsx
@@ -1951,6 +1950,7 @@ msgstr "Увесь день"
 msgid "All files"
 msgstr "Усі файли"
 
+#: apps/mobile/app/(settings)/account.tsx
 #: apps/web/src/pages/settings/UsageSettingsPanel.tsx
 msgid "All models"
 msgstr "Усі моделі"
@@ -2626,6 +2626,10 @@ msgstr "Попросіть цього бота в чаті налаштуват�
 msgid "Ask your bot about anything on your screen."
 msgstr "Запитайте свого бота про будь-що на вашому екрані."
 
+#: packages/i18n/src/computer-preview.ts
+msgid "Ask your bot to find files to move. Save a copy elsewhere first."
+msgstr "Попросіть бота знайти файли для перенесення. Спершу збережіть копію в іншому місці."
+
 #: apps/mobile/app/sign-in.tsx
 #: apps/web/src/pages/auth/PasswordResetUnavailable.tsx
 msgid "Ask your server administrator for help, or configure an email provider on the server to enable password resets."
@@ -2772,6 +2776,7 @@ msgstr "Доступні кредити"
 
 #: apps/mobile/components/settings/space-availability.tsx
 #: apps/web/src/components/integrations/space-availability.tsx
+#: apps/web/src/pages/integrations/McpServersOverlay.tsx
 msgid "Available in"
 msgstr "Доступно в"
 
@@ -2890,6 +2895,18 @@ msgstr "Повернутися до зустрічей"
 #: apps/web/src/pages/auth/Auth.tsx
 msgid "Back to sign in"
 msgstr "Повернутися до входу"
+
+#: packages/i18n/src/computer-preview.ts
+msgid "Backup skipped. Check for large files."
+msgstr "Резервну копію пропущено. Перевірте, чи немає великих файлів."
+
+#: packages/i18n/src/computer-preview.ts
+msgid "Backup skipped. Move at least {size} out of the workspace."
+msgstr "Резервну копію пропущено. Перенесіть із робочого простору щонайменше {size}."
+
+#: packages/i18n/src/computer-preview.ts
+msgid "Backup skipped. Too many files."
+msgstr "Резервну копію пропущено. Забагато файлів."
 
 #: apps/mobile/app/(settings)/organization/models.tsx
 #: apps/web/src/components/models/ProviderSettingsForm.tsx
@@ -3673,6 +3690,7 @@ msgid "Change bot"
 msgstr "Змінити бота"
 
 #: apps/mobile/lib/cards/run-error-presentation.ts
+#: apps/web/src/pages/shell/composer/chat-composer-area.tsx
 #: apps/web/src/pages/shell/composer/composer-error.tsx
 msgid "Change model"
 msgstr "Змінити модель"
@@ -3836,9 +3854,9 @@ msgstr "Перевірте це самі"
 msgid "Check with me before"
 msgstr "Питати мене перед"
 
+#: apps/web/src/components/pages/OpenPage.tsx
 #: apps/web/src/components/pages/PageDrawing.tsx
 #: apps/web/src/components/pages/PageReviewHost.tsx
-#: apps/web/src/components/pages/PageViewHost.tsx
 #: apps/web/src/pages/PageAppPage.tsx
 msgid "Check your connection and try again."
 msgstr "Перевірте з'єднання й спробуйте ще раз."
@@ -4029,8 +4047,10 @@ msgstr "Вибрані боти"
 msgid "CI result"
 msgstr "Результат CI"
 
+#: apps/mobile/app/page.tsx
 #: apps/mobile/components/thread/message-row.tsx
 #: apps/mobile/components/thread/quote-sheet.tsx
+#: apps/web/src/lib/pages/pages.ts
 #: apps/web/src/pages/shell/chat/quote-selection-button.tsx
 msgid "Cite"
 msgstr "Цитувати"
@@ -4139,6 +4159,7 @@ msgstr "Секрет клієнта (необов'язково)"
 #: apps/mobile/app/new-group.tsx
 #: apps/mobile/app/page.tsx
 #: apps/mobile/app/paywall.tsx
+#: apps/mobile/app/peer-chat.tsx
 #: apps/mobile/app/search.tsx
 #: apps/mobile/app/share.tsx
 #: apps/mobile/app/space-members.tsx
@@ -4214,6 +4235,7 @@ msgid "Close page"
 msgstr "Закрити сторінку"
 
 #: apps/web/src/pages/shell/bots/bot-panel.tsx
+#: apps/web/src/pages/shell/chat/helper-details.tsx
 #: apps/web/src/pages/shell/side-panel.tsx
 #: apps/web/src/pages/space/GroupPanel.tsx
 msgid "Close panel"
@@ -4222,6 +4244,10 @@ msgstr "Закрити панель"
 #: apps/web/src/components/messages/ArtifactFileCard.tsx
 msgid "Close preview"
 msgstr "Закрити перегляд"
+
+#: apps/web/src/pages/shell/side-chat/side-chat-panel.tsx
+msgid "Close side chat"
+msgstr "Закрити бічний чат"
 
 #: apps/web/src/components/integrations/skills-dialog.tsx
 msgid "Close skills"
@@ -4280,6 +4306,10 @@ msgstr "Код"
 msgid "Code from {host}"
 msgstr "Код із {host}"
 
+#: apps/web/src/components/messages/CodeModeActivity.tsx
+msgid "Code Mode for this run"
+msgstr "Режим коду для цього запуску"
+
 #. js-lingui-explicit-id
 #: packages/i18n/src/avatar-messages.ts
 msgid "Coffee"
@@ -4329,8 +4359,11 @@ msgstr "Команда"
 msgid "Command menu"
 msgstr "Меню команд"
 
+#: apps/mobile/app/page-review.tsx
+#: apps/mobile/app/page.tsx
 #: apps/mobile/lib/pages/page-review-comments.tsx
 #: apps/web/src/components/pages/PageReviewComments.tsx
+#: apps/web/src/lib/pages/pages.ts
 #: apps/web/src/pages/space/Board.tsx
 msgid "Comment"
 msgstr "Коментар"
@@ -5155,7 +5188,7 @@ msgid "Could not change where this is available"
 msgstr "Не вдалося змінити, де це доступно"
 
 #: apps/mobile/app/page-share.tsx
-#: apps/web/src/components/pages/PageViewHost.tsx
+#: apps/web/src/components/pages/OpenPage.tsx
 msgid "Could not change who can view this page. Try again."
 msgstr "Не вдалося змінити, хто може переглядати цю сторінку. Спробуйте ще раз."
 
@@ -5626,6 +5659,7 @@ msgstr "Не вдалося завантажити артефакти."
 
 #: apps/mobile/app/(settings)/billing.tsx
 #: apps/mobile/app/paywall.tsx
+#: apps/mobile/lib/billing/access-gate.tsx
 #: apps/web/src/pages/settings/BillingSettingsPanel.tsx
 msgid "Could not load billing"
 msgstr "Не вдалося завантажити оплату"
@@ -6137,8 +6171,8 @@ msgstr "Не вдалося перейменувати простір"
 msgid "Could not rename the page."
 msgstr "Не вдалося перейменувати сторінку."
 
+#: apps/web/src/components/pages/OpenPage.tsx
 #: apps/web/src/components/pages/PagesList.tsx
-#: apps/web/src/components/pages/PageViewHost.tsx
 msgid "Could not rename this page. Try again."
 msgstr "Не вдалося перейменувати цю сторінку. Спробуйте ще раз."
 
@@ -6672,7 +6706,8 @@ msgstr "Не вдалося оновити сповіщення"
 msgid "Could not update phone access"
 msgstr "Не вдалося змінити доступ для телефонів"
 
-#: apps/web/src/components/pages/PageViewHost.tsx
+#: apps/mobile/app/page.tsx
+#: apps/web/src/components/pages/OpenPage.tsx
 #: apps/web/src/pages/space/Collections.tsx
 msgid "Could not update pin"
 msgstr "Не вдалося змінити закріплення"
@@ -6768,6 +6803,10 @@ msgstr "Не вдалося скасувати схвалення Live."
 msgid "Couldn't install this app. Try again."
 msgstr "Не вдалося встановити цей застосунок. Спробуйте ще раз."
 
+#: apps/web/src/components/messages/CodeModeActivity.tsx
+msgid "Couldn’t load activity. Reopen to retry."
+msgstr "Не вдалося завантажити активність. Відкрийте знову, щоб повторити."
+
 #: apps/mobile/app/mail/index.tsx
 #: apps/web/src/pages/space/Mail.tsx
 msgid "Couldn't load conversation"
@@ -6795,6 +6834,10 @@ msgstr "Не вдалося завантажити поштові скриньк
 msgid "Couldn't load messaging settings"
 msgstr "Не вдалося завантажити налаштування обміну повідомленнями"
 
+#: apps/web/src/pages/shell/side-chat/side-chat-panel.tsx
+msgid "Couldn’t load older messages."
+msgstr "Не вдалося завантажити старіші повідомлення."
+
 #: apps/web/src/components/pages/PagesList.tsx
 msgid "Couldn't load pages."
 msgstr "Не вдалося завантажити сторінки."
@@ -6810,6 +6853,10 @@ msgstr "Не вдалося завантажити спільні боти"
 #: apps/web/src/pages/plugins/PluginSubmissionsPanel.tsx
 msgid "Couldn't load submissions"
 msgstr "Не вдалося завантажити подання"
+
+#: apps/web/src/pages/shell/side-chat/side-chat-panel.tsx
+msgid "Couldn’t load the side chat."
+msgstr "Не вдалося завантажити бічний чат."
 
 #: apps/web/src/pages/SharedPage.tsx
 msgid "Couldn't load this page. Try again."
@@ -6863,6 +6910,11 @@ msgstr "Не вдалося запустити керування наживо. 
 #: apps/mobile/app/computer.tsx
 msgid "Couldn't start the computer"
 msgstr "Не вдалося запустити комп'ютер"
+
+#: apps/mobile/components/thread/side-chats.tsx
+#: apps/web/src/pages/shell/side-chat/use-side-chats.tsx
+msgid "Couldn’t start the side chat."
+msgstr "Не вдалося почати бічний чат."
 
 #: apps/mobile/components/cards/OutgoingDraftCard.tsx
 #: apps/web/src/components/messages/OutgoingDraftCard.tsx
@@ -7059,6 +7111,10 @@ msgstr "Створити розділ"
 msgid "Create space"
 msgstr "Створити простір"
 
+#: apps/mobile/app/new-group.tsx
+msgid "Create without a name"
+msgstr "Створити без назви"
+
 #: apps/mobile/app/sign-in.tsx
 #: apps/web/src/pages/auth/Auth.tsx
 msgid "Create your account"
@@ -7182,6 +7238,10 @@ msgstr "Власний конектор"
 #: apps/web/src/components/vault/VaultItemEditor.tsx
 msgid "Custom header"
 msgstr "Власний заголовок"
+
+#: packages/i18n/src/billing.ts
+msgid "Custom models use current names. Usage is grouped by model ID across servers."
+msgstr "Користувацькі моделі використовують поточні назви. Використання групується за ідентифікатором моделі на всіх серверах."
 
 #: apps/mobile/app/sign-in.tsx
 msgid "Custom server"
@@ -7352,6 +7412,7 @@ msgstr "Типовий обсяг"
 #: apps/mobile/app/index.tsx
 #: apps/mobile/app/meeting-transcript.tsx
 #: apps/mobile/app/pages.tsx
+#: apps/mobile/app/paywall.tsx
 #: apps/mobile/app/routine.tsx
 #: apps/mobile/app/routines.tsx
 #: apps/mobile/components/bots/bot-profile-menu.tsx
@@ -7996,6 +8057,10 @@ msgstr "Завантажити CSV"
 msgid "Download PDF"
 msgstr "Завантажити PDF"
 
+#: apps/web/src/pages/shell/sidebar/sidebar-footer.tsx
+msgid "Downloading update… {percent}%"
+msgstr "Завантаження оновлення… {percent}%"
+
 #: apps/web/src/components/DesktopUpdates.tsx
 msgid "Downloading…"
 msgstr "Завантажуємо…"
@@ -8074,7 +8139,9 @@ msgstr "Редагувати аватар"
 msgid "Edit budget"
 msgstr "Редагувати бюджет"
 
+#. placeholder {0}: q.text
 #. placeholder {0}: quote.text
+#: apps/mobile/app/page.tsx
 #: apps/mobile/components/thread/thread-composer-dock.tsx
 msgid "Edit citation: {0}"
 msgstr "Редагувати цитату: {0}"
@@ -9004,6 +9071,10 @@ msgstr "Згенерувати портрет"
 msgid "Generate a set"
 msgstr "Згенерувати набір"
 
+#: apps/web/src/components/messages/CodeModeActivity.tsx
+msgid "Generated"
+msgstr "Згенеровано"
+
 #: apps/mobile/app/(settings)/billing.tsx
 msgid "Get a free month for each friend who starts a trial."
 msgstr "Отримуйте безплатний місяць за кожного друга, який почне пробний період."
@@ -9433,6 +9504,10 @@ msgstr "Як часто"
 msgid "How other bots see it"
 msgstr "Як це бачать інші боти"
 
+#: apps/mobile/app/computer.tsx
+msgid "How to fix"
+msgstr "Як виправити"
+
 #: packages/i18n/src/account/server-admin.ts
 msgid "How to get access"
 msgstr "Як отримати доступ"
@@ -9600,6 +9675,15 @@ msgstr "Розмова · {clock}"
 msgid "In cart"
 msgstr "У кошику"
 
+#: apps/mobile/app/page.tsx
+#: apps/web/src/components/pages/OpenPage.tsx
+msgid "In chat"
+msgstr "У чаті"
+
+#: apps/mobile/app/page.tsx
+msgid "In chat list"
+msgstr "У списку чатів"
+
 #: apps/mobile/lib/board/board.ts
 #: apps/mobile/lib/collections/crm-sheets.tsx
 #: apps/web/src/pages/space/collection-dialogs.tsx
@@ -9611,6 +9695,10 @@ msgstr "Виконується"
 #: apps/web/src/pages/space/ticket-status.ts
 msgid "In review"
 msgstr "На перевірці"
+
+#: apps/web/src/components/pages/OpenPage.tsx
+msgid "In sidebar"
+msgstr "На бічній панелі"
 
 #: apps/web/src/pages/routines/routine-editor/trigger-cards.tsx
 msgid "In stock"
@@ -9868,7 +9956,7 @@ msgstr "Він уміє:"
 msgid "It could not be opened. Try again from the sidebar."
 msgstr "Не вдалося відкрити. Спробуйте ще раз із бічної панелі."
 
-#: apps/web/src/components/pages/PageViewHost.tsx
+#: apps/web/src/components/pages/OpenPage.tsx
 #: apps/web/src/pages/PageAppPage.tsx
 msgid "It may have been deleted, or it belongs to someone else."
 msgstr "Можливо, його видалено або він належить комусь іншому."
@@ -10390,6 +10478,7 @@ msgstr "Завантажуємо налаштування пам'яті…"
 msgid "Loading model catalog…"
 msgstr "Завантажуємо каталог моделей…"
 
+#: apps/mobile/app/(settings)/account.tsx
 #: apps/web/src/pages/settings/UsageSettingsPanel.tsx
 msgid "Loading model name…"
 msgstr "Завантажуємо назву моделі…"
@@ -10449,11 +10538,13 @@ msgstr "Завантажуємо постачальників голосу…"
 #: apps/mobile/app/sign-in.tsx
 #: apps/mobile/components/integrations/integration-plugins.tsx
 #: apps/mobile/components/thread/thread-list-controls.tsx
+#: apps/mobile/lib/billing/access-gate.tsx
 #: apps/web/src/components/bot-templates/bot-templates-dialog.tsx
 #: apps/web/src/components/bot-templates/share-bot-template-dialog.tsx
 #: apps/web/src/components/credential-providers/ProviderLogins.tsx
 #: apps/web/src/components/integrations/plugin-marketplace.tsx
 #: apps/web/src/components/integrations/skills-dialog.tsx
+#: apps/web/src/components/messages/CodeModeActivity.tsx
 #: apps/web/src/components/PageLoading.tsx
 #: apps/web/src/components/spaces/OrganizationMembersSettings.tsx
 #: apps/web/src/components/spaces/SpaceMembersSettings.tsx
@@ -11098,10 +11189,12 @@ msgid "Model id"
 msgstr "Ідентифікатор моделі"
 
 #: apps/mobile/app/(settings)/organization/models.tsx
+#: apps/web/src/pages/model-settings/deployment-model-settings.tsx
 #: apps/web/src/pages/settings/OrganizationModelsSettings.tsx
 msgid "Model ID"
 msgstr "Ідентифікатор моделі"
 
+#: apps/mobile/app/(settings)/account.tsx
 #: apps/web/src/pages/settings/UsageSettingsPanel.tsx
 msgid "Model name unavailable"
 msgstr "Назва моделі недоступна"
@@ -11641,10 +11734,6 @@ msgstr "Наступний місяць"
 msgid "Next or previous bot"
 msgstr "Наступний або попередній бот"
 
-#: apps/web/src/components/messages/markdown-copy.tsx
-msgid "Next page"
-msgstr "Наступна сторінка"
-
 #: apps/web/src/pages/shell/chat/products-block.tsx
 msgid "Next products"
 msgstr "Наступні продукти"
@@ -11960,6 +12049,10 @@ msgstr "Жоден запуск не відповідає цим фільтра�
 #: apps/web/src/pages/space/ActivityList.tsx
 msgid "No runs yet"
 msgstr "Запусків ще немає"
+
+#: apps/web/src/components/messages/CodeModeActivity.tsx
+msgid "No script available."
+msgstr "Скрипт недоступний."
 
 #: apps/web/src/components/views/board-view.tsx
 msgid "No select field for board view"
@@ -12534,6 +12627,7 @@ msgstr "Відкрити комп'ютер"
 msgid "Open computer settings"
 msgstr "Відкрити налаштування комп'ютера"
 
+#: apps/mobile/app/page.tsx
 #: apps/mobile/app/routine.tsx
 msgid "Open conversation"
 msgstr "Відкрити розмову"
@@ -12577,6 +12671,11 @@ msgstr "Відкрити в Rakazo"
 msgid "Open link"
 msgstr "Відкрити посилання"
 
+#: apps/mobile/app/(settings)/general.tsx
+#: apps/web/src/pages/settings/AccountSettingsOverlay.tsx
+msgid "Open links without asking"
+msgstr "Відкривати посилання без запиту"
+
 #: apps/web/src/pages/shell/chat/chat-header.tsx
 msgid "Open navigation"
 msgstr "Відкрити навігацію"
@@ -12603,6 +12702,11 @@ msgstr "Відкрити «Запис екрана»"
 msgid "Open settings"
 msgstr "Відкрити налаштування"
 
+#: apps/mobile/lib/thread/send/thread-send.ts
+#: apps/web/src/pages/shell/composer/chat-composer-area.tsx
+msgid "Open Side chat first to attach files or reply."
+msgstr "Спершу відкрийте бічний чат, щоб прикріпити файли або відповісти."
+
 #: apps/web/src/pages/shell/sidebar/PointAskOffer.tsx
 msgid "Open System Settings"
 msgstr "Відкрити системні налаштування"
@@ -12615,6 +12719,11 @@ msgstr "Відкриті завдання"
 #: packages/i18n/src/products/cart-checkout.ts
 msgid "Open the chat composer before checking out."
 msgstr "Відкрийте поле введення чату, перш ніж оформлювати замовлення."
+
+#: apps/mobile/lib/thread/send/thread-send.ts
+#: apps/web/src/pages/shell/composer/use-composer-actions.ts
+msgid "Open the main chat to send to a group or run a routine."
+msgstr "Відкрийте основний чат, щоб надіслати повідомлення в групу або запустити рутину."
 
 #: apps/web/src/pages/auth/Auth.tsx
 msgid "Open the setup link from your server."
@@ -12658,6 +12767,7 @@ msgstr "Відкриває діалог друку вашого браузера
 #: apps/mobile/app/(settings)/voice.tsx
 #: apps/web/src/components/account/SignupSurvey.tsx
 #: apps/web/src/pages/model-settings/connection-controls.tsx
+#: apps/web/src/pages/model-settings/deployment-model-settings.tsx
 #: apps/web/src/pages/onboarding/model-step.tsx
 #: apps/web/src/pages/settings/VoiceSettingsOverlay.tsx
 #: apps/web/src/pages/settings/VoiceSpeechModelRow.tsx
@@ -12788,6 +12898,7 @@ msgstr "Інші застосунки"
 msgid "Other computers"
 msgstr "Інші комп'ютери"
 
+#: apps/mobile/app/(settings)/model-connection.tsx
 #: apps/mobile/components/models/compatible-endpoint-form.tsx
 #: apps/web/src/components/models/FoundModelPicker.tsx
 #: apps/web/src/pages/model-settings/compatible-model-fields.tsx
@@ -12818,6 +12929,10 @@ msgstr "Вихідні дані"
 #: apps/web/src/pages/shell/bots/bot-panel.tsx
 msgid "Own computer"
 msgstr "Власний комп'ютер"
+
+#: apps/mobile/app/(settings)/billing.tsx
+msgid "Own key or subscription"
+msgstr "Власний ключ або підписка"
 
 #: apps/web/src/pages/shell/bots/avatar-studio-popover.tsx
 msgid "Own shape"
@@ -12860,10 +12975,6 @@ msgstr "Сторінка · видалено"
 #: apps/web/src/components/pages/PageCard.tsx
 msgid "Page · Updated below"
 msgstr "Сторінка · оновлено нижче"
-
-#: apps/web/src/components/messages/markdown-copy.tsx
-msgid "Page {page} of {count}"
-msgstr "Сторінка {page} з {count}"
 
 #: apps/web/src/components/pages/PublicPageShell.tsx
 msgid "Page actions"
@@ -13125,6 +13236,10 @@ msgstr "Очікує"
 msgid "Permissions"
 msgstr "Дозволи"
 
+#: apps/web/src/pages/shell/composer/composer-parts.tsx
+msgid "Person"
+msgstr "Особа"
+
 #: apps/web/src/pages/shell/bots/agent-import-plan.tsx
 msgid "Persona"
 msgstr "Персона"
@@ -13227,11 +13342,9 @@ msgstr "Виберіть сервер MCP"
 msgid "Pilot"
 msgstr "Пілот"
 
-#: apps/mobile/app/pages.tsx
 #: apps/mobile/components/inbox/bot-organize-modal.tsx
 #: apps/mobile/components/media/image-markup.tsx
 #: apps/mobile/lib/inbox/inbox-swipe.ts
-#: apps/web/src/components/pages/PagesList.tsx
 #: apps/web/src/pages/shell/chat/bot-context-menu.tsx
 #: apps/web/src/pages/shell/chat/image-markup.tsx
 msgid "Pin"
@@ -13242,8 +13355,18 @@ msgstr "Закріпити"
 msgid "Pin message"
 msgstr "Закріпити повідомлення"
 
+#: apps/mobile/components/pages/page-pin-menu.ios.tsx
+#: apps/mobile/components/pages/page-pin-menu.tsx
+#: apps/web/src/components/pages/OpenPage.tsx
+msgid "Pin page"
+msgstr "Закріпити сторінку"
+
+#: apps/mobile/app/pages.tsx
+msgid "Pin to chat list"
+msgstr "Закріпити у списку чатів"
+
 #: apps/mobile/app/collections/index.tsx
-#: apps/web/src/components/pages/PageViewHost.tsx
+#: apps/web/src/components/pages/PagesList.tsx
 #: apps/web/src/pages/space/Collections.tsx
 msgid "Pin to sidebar"
 msgstr "Закріпити на бічній панелі"
@@ -13253,6 +13376,7 @@ msgstr "Закріпити на бічній панелі"
 #: apps/mobile/lib/inbox/bot-reorder.ts
 #: apps/mobile/lib/inbox/inbox-spaces.ts
 #: apps/web/src/components/pages/PagesList.tsx
+#: apps/web/src/pages/shell/chat/message-pins.tsx
 #: apps/web/src/pages/shell/sidebar/sidebar-pins.tsx
 #: apps/web/src/pages/shell/sidebar/use-sidebar-view.ts
 msgid "Pinned"
@@ -13451,10 +13575,6 @@ msgstr "Попередній збіг"
 #: apps/web/src/components/views/calendar-view.tsx
 msgid "Previous month"
 msgstr "Попередній місяць"
-
-#: apps/web/src/components/messages/markdown-copy.tsx
-msgid "Previous page"
-msgstr "Попередня сторінка"
 
 #: apps/web/src/pages/shell/chat/products-block.tsx
 msgid "Previous products"
@@ -14431,6 +14551,10 @@ msgstr "Замінює збережений логін для {0}"
 msgid "Replaces the login saved for {site}"
 msgstr "Замінює збережений логін для {site}"
 
+#: apps/web/src/components/messages/CodeModeActivity.tsx
+msgid "Replay"
+msgstr "Повторити"
+
 #: apps/mobile/app/(settings)/general.tsx
 msgid "Replies and completed work"
 msgstr "Відповіді та завершена робота"
@@ -14595,7 +14719,12 @@ msgstr "Перезапустити для оновлення"
 msgid "Restarting interrupts work and loses unsaved changes. If the computer is gone, only the last saved workspace can be restored."
 msgstr "Перезапуск перериває роботу, і незбережені зміни буде втрачено. Якщо комп'ютер зник, можна відновити лише останній збережений робочий простір."
 
+#: apps/web/src/pages/shell/sidebar/sidebar-footer.tsx
+msgid "Restarting to update…"
+msgstr "Перезапуск для оновлення…"
+
 #: apps/web/src/components/computers/ComputerRestartButton.tsx
+#: apps/web/src/components/DesktopUpdates.tsx
 msgid "Restarting…"
 msgstr "Перезапуск…"
 
@@ -14858,10 +14987,6 @@ msgstr "Рутини"
 #: apps/web/src/pages/auth/Paywall.tsx
 msgid "Routines that run while you're away"
 msgstr "Рутини, що працюють, поки вас немає"
-
-#: apps/web/src/components/messages/markdown-copy.tsx
-msgid "Row"
-msgstr "Рядок"
 
 #. js-lingui-explicit-id
 #: packages/i18n/src/vault.ts
@@ -15540,6 +15665,11 @@ msgstr "Надішліть <0>{code}</0> з {app} протягом 10 хвили
 msgid "Send <0>{code}</0> to <1>{address}</1> from {app} within 10 minutes."
 msgstr "Надішліть <0>{code}</0> на <1>{address}</1> з {app} протягом 10 хвилин."
 
+#: apps/mobile/lib/thread/send/thread-send.ts
+#: apps/web/src/pages/shell/composer/chat-composer-area.tsx
+msgid "Send a message before starting a side chat."
+msgstr "Надішліть повідомлення, перш ніж почати бічний чат."
+
 #: apps/web/src/pages/auth/Redeem.tsx
 msgid "Send a new code"
 msgstr "Надіслати новий код"
@@ -15624,7 +15754,6 @@ msgid "Sending when transcription finishes…"
 msgstr "Надішлемо, коли транскрибування завершиться…"
 
 #: apps/mobile/app/(settings)/feedback/index.tsx
-#: apps/mobile/components/thread/failed-send-bubble.tsx
 #: apps/web/src/components/account/FeedbackDialog.tsx
 #: apps/web/src/components/bot-templates/share-bot-template-dialog.tsx
 #: apps/web/src/components/messages/AskCard.tsx
@@ -15703,6 +15832,7 @@ msgstr "Сервер оновлено. Перезавантажте, щоб ви
 #: apps/web/src/components/integrations/IntegrationSetup.tsx
 #: apps/web/src/pages/integrations/McpServerForm.tsx
 #: apps/web/src/pages/model-settings/compatible-model-fields.tsx
+#: apps/web/src/pages/model-settings/deployment-model-settings.tsx
 #: apps/web/src/pages/onboarding/model-step.tsx
 #: apps/web/src/pages/settings/VoiceSettingsOverlay.tsx
 #: apps/web/src/pages/shell/chat/message-cards.tsx
@@ -16121,6 +16251,16 @@ msgstr "Останні отримані дані"
 msgid "Showing the last loaded messages."
 msgstr "Показано останні завантажені повідомлення."
 
+#: apps/mobile/components/composer/thread-composer.tsx
+#: apps/mobile/components/thread/header/chat-route-header.tsx
+#: apps/mobile/components/thread/side-chats.tsx
+#: apps/mobile/components/thread/thread-screen.tsx
+#: apps/web/src/pages/shell/composer/composer-mentions.tsx
+#: apps/web/src/pages/shell/side-chat/side-chat-panel.tsx
+#: apps/web/src/pages/shell/side-chat/use-side-chats.tsx
+msgid "Side chat"
+msgstr "Бічний чат"
+
 #: apps/web/src/pages/settings/AccountSettingsOverlay.tsx
 #: apps/web/src/pages/settings/settings-search.ts
 msgid "Sidebar density"
@@ -16343,7 +16483,6 @@ msgstr "Навички"
 
 #: apps/mobile/app/(settings)/signup-survey.tsx
 #: apps/mobile/app/computer.tsx
-#: apps/mobile/app/new-group.tsx
 #: apps/mobile/components/cards/ComputerCard.tsx
 #: apps/web/src/components/account/SignupSurvey.tsx
 #: apps/web/src/components/computers/ComputerCard.tsx
@@ -16500,6 +16639,10 @@ msgstr "Звук для сповіщень, що потребують уваги
 #: apps/web/src/pages/routines/routine-editor/mcp-event-fields.tsx
 msgid "Source"
 msgstr "Джерело"
+
+#: apps/web/src/components/messages/CodeModeActivity.tsx
+msgid "Source withheld for privacy."
+msgstr "Джерело приховано з міркувань приватності."
 
 #: apps/mobile/app/(settings)/_layout.tsx
 #: apps/mobile/app/new-bot.tsx
@@ -16663,6 +16806,10 @@ msgstr "Почати користуватися Rakazo"
 #: apps/web/src/pages/shell/composer/composer-parts.tsx
 msgid "Start voice chat"
 msgstr "Почати голосовий чат"
+
+#: packages/i18n/src/computer-preview.ts
+msgid "Start with old archives. Back them up elsewhere before removing them."
+msgstr "Почніть зі старих архівів. Перш ніж видаляти їх, створіть резервну копію в іншому місці."
 
 #: apps/mobile/app/(settings)/billing.tsx
 #: apps/web/src/components/billing/ModelCredits.tsx
@@ -17671,10 +17818,10 @@ msgid "This page couldn't be shown."
 msgstr "Цю сторінку не вдалося показати."
 
 #: apps/mobile/lib/pages/page-card.tsx
+#: apps/web/src/components/pages/OpenPage.tsx
 #: apps/web/src/components/pages/PageCard.tsx
 #: apps/web/src/components/pages/PageDrawing.tsx
 #: apps/web/src/components/pages/PageReviewHost.tsx
-#: apps/web/src/components/pages/PageViewHost.tsx
 #: apps/web/src/pages/PageAppPage.tsx
 msgid "This page couldn't load"
 msgstr "Цю сторінку не вдалося завантажити"
@@ -17682,8 +17829,8 @@ msgstr "Цю сторінку не вдалося завантажити"
 #: apps/mobile/app/page-review.tsx
 #: apps/mobile/app/page-share.tsx
 #: apps/mobile/app/page.tsx
+#: apps/web/src/components/pages/OpenPage.tsx
 #: apps/web/src/components/pages/PageReviewHost.tsx
-#: apps/web/src/components/pages/PageViewHost.tsx
 #: apps/web/src/pages/PageAppPage.tsx
 #: apps/web/src/pages/SharedPage.tsx
 msgid "This page isn't available"
@@ -18006,6 +18153,12 @@ msgstr "Аргументи інструмента мають бути об'єк�
 msgid "Tool arguments must be JSON"
 msgstr "Аргументи інструмента мають бути JSON"
 
+#. placeholder {0}: item.inputBytes
+#. placeholder {1}: item.outputBytes
+#: apps/web/src/components/messages/CodeModeActivity.tsx
+msgid "Tool data {0} bytes, returned {1} bytes"
+msgstr "Дані інструмента: {0} Б, повернуто: {1} Б"
+
 #: apps/web/src/pages/routines/routine-editor/trigger-cards.tsx
 msgid "Tool name"
 msgstr "Назва інструмента"
@@ -18153,6 +18306,7 @@ msgstr "Довірені сайти"
 #: apps/mobile/components/routines/routine-run-history.tsx
 #: apps/mobile/components/thread/failed-send-bubble.tsx
 #: apps/mobile/components/ui/app-error-boundary.tsx
+#: apps/mobile/lib/billing/access-gate.tsx
 #: apps/mobile/lib/pages/page-load-failure.tsx
 #: apps/mobile/lib/pages/page-routine-action.tsx
 #: apps/web/src/components/credential-providers/ProviderLogins.tsx
@@ -18185,6 +18339,7 @@ msgstr "Спробувати ще раз"
 #: apps/mobile/app/index.tsx
 #: apps/mobile/app/meeting-calendar.tsx
 #: apps/mobile/app/new-organization.tsx
+#: apps/mobile/app/page.tsx
 #: apps/mobile/app/peer-chat.tsx
 #: apps/mobile/app/routine.tsx
 #: apps/mobile/app/routines.tsx
@@ -18314,6 +18469,7 @@ msgstr "Одиниця"
 msgid "Unlink"
 msgstr "Відв'язати"
 
+#: apps/mobile/app/(settings)/account.tsx
 #: apps/web/src/pages/settings/UsageSettingsPanel.tsx
 msgid "Unlisted model"
 msgstr "Модель поза списком"
@@ -18325,18 +18481,20 @@ msgstr "Модель поза списком"
 msgid "Unmute"
 msgstr "Увімкнути звук"
 
-#: apps/mobile/app/pages.tsx
 #: apps/mobile/components/inbox/bot-organize-modal.tsx
 #: apps/mobile/components/inbox/pinned-pages-section.tsx
 #: apps/mobile/lib/inbox/inbox-swipe.ts
-#: apps/web/src/components/pages/PagesList.tsx
 #: apps/web/src/pages/shell/chat/bot-context-menu.tsx
 #: apps/web/src/pages/shell/sidebar/sidebar-pins.tsx
 msgid "Unpin"
 msgstr "Відкріпити"
 
+#: apps/mobile/app/pages.tsx
+msgid "Unpin from chat list"
+msgstr "Відкріпити від списку чатів"
+
 #: apps/mobile/app/collections/index.tsx
-#: apps/web/src/components/pages/PageViewHost.tsx
+#: apps/web/src/components/pages/PagesList.tsx
 #: apps/web/src/pages/space/Collections.tsx
 msgid "Unpin from sidebar"
 msgstr "Відкріпити від бічної панелі"
@@ -18897,6 +19055,10 @@ msgstr "Модель відео"
 #: apps/web/src/pages/plugins/plugin-browse.tsx
 msgid "View all"
 msgstr "Переглянути все"
+
+#: apps/web/src/pages/shell/chat/helper-details.tsx
+msgid "View files in chat"
+msgstr "Переглянути файли в чаті"
 
 #: apps/mobile/components/thread/products-block.tsx
 #: apps/web/src/pages/shell/chat/products-block.tsx
@@ -19531,8 +19693,8 @@ msgstr "З вашої картки нічого не списали"
 
 #: apps/mobile/app/page-review.tsx
 #: apps/mobile/app/page.tsx
+#: apps/web/src/components/pages/OpenPage.tsx
 #: apps/web/src/components/pages/PageReviewHost.tsx
-#: apps/web/src/components/pages/PageViewHost.tsx
 #: apps/web/src/pages/PageAppPage.tsx
 msgid "Your changes aren't saved. Check your connection."
 msgstr "Ваші зміни не збережено. Перевірте з'єднання."
@@ -19649,7 +19811,6 @@ msgstr "Ваш сеанс завершився"
 msgid "Your skills"
 msgstr "Ваші навички"
 
-#: apps/mobile/app/(settings)/billing.tsx
 #: apps/mobile/app/paywall.tsx
 #: apps/web/src/components/billing/ModelCredits.tsx
 msgid "Your subscription or API key"

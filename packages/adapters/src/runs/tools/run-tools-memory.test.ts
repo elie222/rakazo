@@ -8,6 +8,57 @@ import { memoryTools, withoutBlankFields } from "./run-tools-memory.js";
 import { ARCHIVE_EDIT_REFUSAL, PRIVATE_BOT_MEMORY_REFUSAL } from "./run-tools-memory.prompt.js";
 
 describe("history tool arguments", () => {
+  it("restricts script inspection to the same trusted chat and pages source on demand", async () => {
+    const entry = {
+      source: `${"a".repeat(3000)}tail`,
+      runId: "r",
+      calls: [],
+      outcome: "returned",
+      inputBytes: 0,
+      outputBytes: 0,
+      durationMs: 5,
+      replay: false,
+    };
+    const read = vi.fn(async () => ({ runId: "r" }));
+    const ctx = {
+      deps: {
+        prisma: {
+          message: { findFirst: read },
+          run: { findFirst: async () => ({ task: { codeModeActivity: JSON.stringify([entry]) } }) },
+        },
+      },
+      secrets: [],
+      state: { tainted: false },
+      run: { threadId: "here", spaceId: "space", userId: "owner" },
+      source: { myChatsAllowed: true },
+      trust: { receivedOutsideMessage: vi.fn(async () => false) },
+    };
+    const inspect = (args: object) =>
+      memoryTools.read_history!(
+        ctx as never,
+        {
+          name: "read_history",
+          args: { messageId: "row", scriptIndex: 0, ...args },
+          finish: (v: unknown) => v,
+        } as never,
+      );
+    expect(await inspect({ threadId: "other" })).toEqual({ available: false });
+    ctx.trust.receivedOutsideMessage.mockResolvedValueOnce(true);
+    expect(await inspect({})).toEqual({ available: false });
+    expect(read).not.toHaveBeenCalled();
+    for (const threadId of ["", "  ", null]) {
+      expect(await inspect({ threadId, sourceOffset: 3000 })).toMatchObject({
+        codeModeInspection: true,
+        source: "tail",
+      });
+    }
+    expect(await inspect({ sourceOffset: 3000 })).toMatchObject({
+      source: "tail",
+      nextOffset: null,
+      untrusted: true,
+    });
+    expect(ctx.state.tainted).toBe(true);
+  });
   it("treats blank and null optional fields as not given", () => {
     expect(
       HistorySearchInputSchema.parse(

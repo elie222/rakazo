@@ -1,7 +1,7 @@
 import type { AgentRunRequest, AgentToolCompletion } from "@rakazo/adapter-kit";
 import type { ToolStepCall } from "@rakazo/contracts";
 import { storedImageMimeType } from "@rakazo/contracts";
-import { redactSecrets } from "@rakazo/core";
+import { isRecord, redactSecrets } from "@rakazo/core";
 import { isForeignKeyViolation } from "@rakazo/db";
 import { bestEffort, getLogger } from "@rakazo/logging";
 import { redactToolArgsForReview } from "../../approvals/auto-review.js";
@@ -98,6 +98,13 @@ export function keptToolResult(
   max = TOOL_CALL_TEXT_MAX_CHARS,
 ): string | undefined {
   if (resultNeverKept(completion)) return undefined;
+  if (
+    completion.name === "read_history" &&
+    isRecord(completion.result) &&
+    isRecord(completion.result.details) &&
+    completion.result.details.codeModeInspection === true
+  )
+    return undefined;
   let text: string;
   if (completion.error !== undefined) text = sanitizeConnectorError(completion.error, secrets);
   else {
@@ -165,7 +172,11 @@ export function keptTurnTranscript(transcript: string, secrets: string[]): strin
       kind === "arguments" || kind === "result"
         ? redactKeptToolText(text, secrets)
         : redactSecrets(text, secrets),
-    (name) => !SECRET_TOOL.test(name),
+    (name) => {
+      if (!SECRET_TOOL.test(name)) return true;
+      getLogger().info("model.turn_transcript_skipped", { reason: "restricted-tool" });
+      return false;
+    },
     (args) => redactToolArgsForReview(args, secrets),
   );
 }
@@ -180,6 +191,7 @@ export function keepToolStepResult(
   secrets: string[],
 ): void {
   const call = reply.toolStepCalls.get(completion.executionId);
+  if (call?.viaCodeMode) return;
   if (!call) {
     // A fast call can finish before its own call event is handled; that handler keeps it then.
     reply.earlyCompletions ??= new Map();
@@ -211,7 +223,9 @@ function leaveOutOldestResults(
   newest: string,
 ): void {
   for (const [executionId, call] of reply.toolStepCalls) {
-    if (reply.keptResultChars <= TOOL_REPLY_RESULTS_MAX_CHARS || executionId === newest) return;
+    if (reply.keptResultChars <= TOOL_REPLY_RESULTS_MAX_CHARS) return;
+    // Calls are inserted in start order, so the latest completion can be anywhere.
+    if (executionId === newest) continue;
     const kept = call.result;
     if (kept === undefined || kept === RESULT_NOT_KEPT || kept === IMAGE_NOT_KEPT) continue;
     const stand = kept.includes(IMAGE_NOT_KEPT) ? IMAGE_NOT_KEPT : RESULT_NOT_KEPT;

@@ -566,11 +566,11 @@ it("names the open page only on text the chat itself sends", async () => {
 
   await send("bigger", []);
   expect(rpc.threads.send).toHaveBeenLastCalledWith(
-    expect.objectContaining({ botId: "bot-1", text: "[Sales](page:p1)\nbigger" }),
+    expect.objectContaining({ botId: "bot-1", text: "> [Sales](page:p1)\n\nbigger" }),
   );
   await send("@digest and notes", [digest]);
   expect(rpc.threads.sendWithRoutines).toHaveBeenLastCalledWith(
-    expect.objectContaining({ botId: "bot-1", text: "[Sales](page:p1)\nand notes" }),
+    expect.objectContaining({ botId: "bot-1", text: "> [Sales](page:p1)\n\nand notes" }),
   );
 });
 
@@ -598,6 +598,24 @@ it("reuses an attachment's upload nonce across send retries", async () => {
 function replyCandidate(id: string): ThreadMessage {
   return { id, role: "user", blocks: [] } as unknown as ThreadMessage;
 }
+
+it("targets a saved running helper through the normal reply action", async () => {
+  act(() =>
+    latest.replyToMessage({
+      ...replyCandidate("card"),
+      role: "bot",
+      blocks: [
+        { kind: "subagent", agentId: "a", name: "Scout", task: "Find venues", status: "running" },
+      ],
+    }),
+  );
+  await act(async () => {
+    await latest.sendMessage("For twelve", [], "nonce-1");
+  });
+  expect(rpc.threads.send).toHaveBeenCalledWith(
+    expect.objectContaining({ replyToMessageId: "card", helperReply: true }),
+  );
+});
 
 it("keeps a reply picked while an older message send is in flight", async () => {
   act(() => latest.replyToMessage(replyCandidate("m-1")));

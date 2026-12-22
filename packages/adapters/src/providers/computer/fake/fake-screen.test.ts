@@ -1,9 +1,10 @@
+import http from "node:http";
 import { connect } from "node:net";
 import {
   addScreenProxyCapability,
   openScreenCapability,
 } from "@rakazo/core/node/screen-capability";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { FakeScreenServer } from "./fake-screen.js";
 
 const servers: FakeScreenServer[] = [];
@@ -18,6 +19,27 @@ function screenServer() {
 }
 
 describe("FakeScreenServer", () => {
+  it("retries a failed screen listener on the next request", async () => {
+    const screen = screenServer();
+    const listen = vi.spyOn(http.Server.prototype, "listen").mockImplementation(function (
+      this: http.Server,
+    ) {
+      queueMicrotask(() => this.emit("error", new Error("bind failed")));
+      return this;
+    });
+    try {
+      const first = screen.url("a", "default");
+      const second = screen.url("b", "default");
+      await expect(first).rejects.toThrow("bind failed");
+      await expect(second).rejects.toThrow("bind failed");
+      expect(listen).toHaveBeenCalledTimes(1);
+      await expect(screen.url("a", "default")).rejects.toThrow("bind failed");
+      expect(listen).toHaveBeenCalledTimes(2);
+    } finally {
+      listen.mockRestore();
+    }
+  });
+
   it("serves a connected desktop page on loopback", async () => {
     const url = new URL(await screenServer().url("fake-bot", "default"));
     expect(url.origin).toMatch(/^http:\/\/127\.0\.0\.1:\d+$/);

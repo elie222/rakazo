@@ -51,6 +51,7 @@ export const ID_MESSAGES: Record<string, string> = {
   "Checking for Updates…": "Memeriksa Pembaruan…",
   "Downloading Update…": "Mengunduh Pembaruan…",
   "Restart to Update…": "Mulai Ulang untuk Memperbarui…",
+  "Installing Update…": "Memasang Pembaruan…",
   "Downloading Rakazo {version}…": "Mengunduh Rakazo {version}…",
   "Rakazo {version} is ready to install.": "Rakazo {version} siap dipasang.",
   Restart: "Mulai ulang",

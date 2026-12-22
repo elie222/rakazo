@@ -23,6 +23,7 @@ import {
   spacePaused,
   visibleBotWhere,
 } from "@rakazo/db";
+import { listedBotAvatar } from "../bots/bot-avatar-file.js";
 import { clientErrorStatus } from "../client-error-status.js";
 import type { createRouter } from "../router.js";
 import { handleRpcError } from "../rpc-errors.js";
@@ -259,7 +260,7 @@ export function createBotAccess(deps: BotAccessDeps) {
 
   async function ownTaskId(
     actor: Actor,
-    sent: { threadId: string; clientNonce: string; taskId: string },
+    sent: { threadId: string; clientNonce: string; taskId?: string },
   ): Promise<{ taskId: string; seq: number | undefined }> {
     const own = await runAsTenant(actor, () => ownSentTask(prisma, actor, sent));
     if (!own)
@@ -437,6 +438,8 @@ export function createBotAccess(deps: BotAccessDeps) {
   return {
     assertCanFollow,
     authenticate,
+    avatar: (caller: BotCaller, spaceId: string, botId: string) =>
+      listedBotAvatar(prisma, caller.userId, spaceId, botId),
     listBots,
     resolveBot,
     createTask,

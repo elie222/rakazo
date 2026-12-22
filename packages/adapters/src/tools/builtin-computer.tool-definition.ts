@@ -40,7 +40,7 @@ export const attachFileWithScreenshot: ConnectorTool = {
     ...attachFileTool.inputSchema,
     properties: {
       ...attachFileTool.inputSchema.properties,
-      screenshot: { type: "boolean", const: true },
+      screenshot: { type: "boolean", const: true, description: "Only without path." },
     },
     required: [],
     oneOf: [{ required: ["path"] }, { required: ["screenshot"] }],
@@ -88,11 +88,12 @@ export const computerTools: ConnectorTool[] = [
   {
     name: "generate_video",
     description:
-      "Submit a short video from a prompt (may incur charges). It is attached to the chat when ready, without polling; pass jobId only to check progress. Do not resubmit failed or uncertain jobs automatically.",
+      "Submit a video from a prompt (may incur charges). Set durationSeconds for a requested length. Do not claim an exact runtime without verifying the output. It is attached to the chat when ready, without polling; pass jobId only to check progress. Do not resubmit failed or uncertain jobs automatically.",
     inputSchema: {
       type: "object",
       properties: {
         prompt: { type: "string", minLength: 1, maxLength: 4000 },
+        durationSeconds: { type: "integer", minimum: 1 },
         jobId: { type: "string", minLength: 1, maxLength: 200 },
       },
     },

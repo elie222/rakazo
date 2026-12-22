@@ -572,12 +572,15 @@ it("resets a customized model to its defaults", async () => {
 it("lets a model the catalog cannot describe read images and think", async () => {
   vi.mocked(rpc.me).mockResolvedValue(account("openai-compatible", "model-a"));
   models.list.mockResolvedValue([compatibleEntry]);
-  models.credentials.mockResolvedValue([compatibleCredential]);
+  models.credentials.mockResolvedValue([
+    { ...compatibleCredential, modelLabels: { "model-a": "Local Vision" } },
+  ]);
   models.saveModelSettings.mockResolvedValue({ ok: true });
 
   const view = await renderSettings();
   try {
     await rowMenu("Manage model");
+    expect(view.container.textContent).toContain("Local Vision");
     expect(labeled(view.container, "Maximum output tokens")?.placeholder).toBe("4096");
     expect(labeled(view.container, "Maximum images per request")).toBeNull();
     await click(labeled(view.container, "Supports images"));

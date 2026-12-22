@@ -484,10 +484,6 @@ msgstr "{count, plural, one {# bot tem modelo próprio: {names}} other {# bots t
 msgid "{count, plural, one {# message with {peer}} other {# messages with {peer}}}"
 msgstr "{count, plural, one {# mensagem com {peer}} other {# mensagens com {peer}}}"
 
-#: apps/web/src/components/messages/markdown-copy.tsx
-msgid "{count, plural, one {# row} other {# rows}}"
-msgstr "{count, plural, one {# linha} other {# linhas}}"
-
 #: apps/mobile/components/thread/selection-bar.tsx
 msgid "{count, plural, one {# selected} other {# selected}}"
 msgstr "{count, plural, one {# selecionada} other {# selecionadas}}"
@@ -589,6 +585,10 @@ msgstr "Salvo neste dispositivo: {duration}"
 msgid "{email} on {server}"
 msgstr "{email} em {server}"
 
+#: packages/i18n/src/computer-preview.ts
+msgid "{excess, plural, one {Backup skipped. Move at least # file out of the workspace.} other {Backup skipped. Move at least # files out of the workspace.}}"
+msgstr "{excess, plural, one {Backup ignorado. Mova pelo menos # arquivo para fora do workspace.} other {Backup ignorado. Mova pelo menos # arquivos para fora do workspace.}}"
+
 #: apps/mobile/components/thread/message-bubble.tsx
 msgid "{from} messaged {to}"
 msgstr "{from} enviou mensagem para {to}"
@@ -596,10 +596,6 @@ msgstr "{from} enviou mensagem para {to}"
 #: packages/i18n/src/cron.ts
 msgid "{from} to {to}"
 msgstr "{from} a {to}"
-
-#: apps/web/src/components/messages/markdown-copy.tsx
-msgid "{from}–{to} of {total} rows"
-msgstr "{from}–{to} de {total} linhas"
 
 #: apps/web/src/components/messages/markdown-copy.tsx
 msgid "{header}, column {index}"
@@ -1274,6 +1270,11 @@ msgstr "Uma configuração do bot para responder em algumas mensagens curtas, co
 msgid "A command's output"
 msgstr "A saída de um comando"
 
+#: apps/mobile/app/(settings)/general.tsx
+#: apps/web/src/pages/settings/AccountSettingsOverlay.tsx
+msgid "A link from a bot can lead somewhere other than it shows."
+msgstr "Um link enviado por um bot pode levar a um lugar diferente do que aparenta."
+
 #: apps/mobile/components/settings/approval-settings-rows.tsx
 #: apps/web/src/components/settings/ApprovalRulesSettings.tsx
 msgid "A model approves routine actions and asks you about the rest."
@@ -1283,8 +1284,10 @@ msgstr "Um modelo aprova as ações rotineiras e pergunta a você sobre o resto.
 msgid "A product restock"
 msgstr "A reposição de um produto"
 
+#: apps/mobile/app/page.tsx
 #: apps/mobile/lib/thread/send/thread-send.ts
 #: apps/web/src/pages/shell/composer/use-composer-actions.ts
+#: apps/web/src/pages/shell/composer/use-page-citations.ts
 msgid "A reply can quote up to {MAX_REPLY_QUOTES} passages."
 msgstr "Uma resposta pode citar até {MAX_REPLY_QUOTES} trechos."
 
@@ -1463,6 +1466,7 @@ msgid "Active: {name}"
 msgstr "Ativa: {name}"
 
 #: apps/mobile/components/inbox/inbox-header.tsx
+#: apps/mobile/components/thread/special-message-card.tsx
 #: apps/mobile/components/vault/vault-item-sheet.tsx
 #: apps/mobile/lib/inbox/use-inbox-header.ts
 #: apps/web/src/components/vault/VaultItemActivity.tsx
@@ -1618,11 +1622,6 @@ msgstr "Adicionar uma chave de autenticador"
 #: apps/web/src/pages/integrations/McpServersOverlay.tsx
 msgid "Add an HTTPS server URL."
 msgstr "Adicione um URL do servidor HTTPS."
-
-#: apps/mobile/components/thread/quote-sheet.tsx
-#: apps/web/src/pages/shell/composer/composer-quotes.tsx
-msgid "Add an optional comment…"
-msgstr "Adicionar um comentário opcional…"
 
 #: apps/mobile/components/cards/AppConnectCard.tsx
 #: apps/mobile/components/composer/bot-chip-picker.tsx
@@ -1956,6 +1955,7 @@ msgstr "Dia inteiro"
 msgid "All files"
 msgstr "Todos os arquivos"
 
+#: apps/mobile/app/(settings)/account.tsx
 #: apps/web/src/pages/settings/UsageSettingsPanel.tsx
 msgid "All models"
 msgstr "Todos os modelos"
@@ -2631,6 +2631,10 @@ msgstr "Peça a este bot no chat para configurar uma rotina."
 msgid "Ask your bot about anything on your screen."
 msgstr "Pergunte ao seu bot sobre qualquer coisa na sua tela."
 
+#: packages/i18n/src/computer-preview.ts
+msgid "Ask your bot to find files to move. Save a copy elsewhere first."
+msgstr "Peça ao seu bot para encontrar arquivos para mover. Antes, salve uma cópia em outro lugar."
+
 #: apps/mobile/app/sign-in.tsx
 #: apps/web/src/pages/auth/PasswordResetUnavailable.tsx
 msgid "Ask your server administrator for help, or configure an email provider on the server to enable password resets."
@@ -2777,6 +2781,7 @@ msgstr "Créditos disponíveis"
 
 #: apps/mobile/components/settings/space-availability.tsx
 #: apps/web/src/components/integrations/space-availability.tsx
+#: apps/web/src/pages/integrations/McpServersOverlay.tsx
 msgid "Available in"
 msgstr "Disponível em"
 
@@ -2895,6 +2900,18 @@ msgstr "Voltar às reuniões"
 #: apps/web/src/pages/auth/Auth.tsx
 msgid "Back to sign in"
 msgstr "Voltar para o login"
+
+#: packages/i18n/src/computer-preview.ts
+msgid "Backup skipped. Check for large files."
+msgstr "Backup ignorado. Verifique se há arquivos grandes."
+
+#: packages/i18n/src/computer-preview.ts
+msgid "Backup skipped. Move at least {size} out of the workspace."
+msgstr "Backup ignorado. Mova pelo menos {size} para fora do workspace."
+
+#: packages/i18n/src/computer-preview.ts
+msgid "Backup skipped. Too many files."
+msgstr "Backup ignorado. Há arquivos demais."
 
 #: apps/mobile/app/(settings)/organization/models.tsx
 #: apps/web/src/components/models/ProviderSettingsForm.tsx
@@ -3678,6 +3695,7 @@ msgid "Change bot"
 msgstr "Trocar bot"
 
 #: apps/mobile/lib/cards/run-error-presentation.ts
+#: apps/web/src/pages/shell/composer/chat-composer-area.tsx
 #: apps/web/src/pages/shell/composer/composer-error.tsx
 msgid "Change model"
 msgstr "Trocar modelo"
@@ -3841,9 +3859,9 @@ msgstr "Confira você mesmo"
 msgid "Check with me before"
 msgstr "Consulte-me antes de"
 
+#: apps/web/src/components/pages/OpenPage.tsx
 #: apps/web/src/components/pages/PageDrawing.tsx
 #: apps/web/src/components/pages/PageReviewHost.tsx
-#: apps/web/src/components/pages/PageViewHost.tsx
 #: apps/web/src/pages/PageAppPage.tsx
 msgid "Check your connection and try again."
 msgstr "Verifique sua conexão e tente novamente."
@@ -4034,8 +4052,10 @@ msgstr "Bots escolhidos"
 msgid "CI result"
 msgstr "resultado da CI"
 
+#: apps/mobile/app/page.tsx
 #: apps/mobile/components/thread/message-row.tsx
 #: apps/mobile/components/thread/quote-sheet.tsx
+#: apps/web/src/lib/pages/pages.ts
 #: apps/web/src/pages/shell/chat/quote-selection-button.tsx
 msgid "Cite"
 msgstr "Citar"
@@ -4144,6 +4164,7 @@ msgstr "Segredo do cliente (opcional)"
 #: apps/mobile/app/new-group.tsx
 #: apps/mobile/app/page.tsx
 #: apps/mobile/app/paywall.tsx
+#: apps/mobile/app/peer-chat.tsx
 #: apps/mobile/app/search.tsx
 #: apps/mobile/app/share.tsx
 #: apps/mobile/app/space-members.tsx
@@ -4219,6 +4240,7 @@ msgid "Close page"
 msgstr "Fechar página"
 
 #: apps/web/src/pages/shell/bots/bot-panel.tsx
+#: apps/web/src/pages/shell/chat/helper-details.tsx
 #: apps/web/src/pages/shell/side-panel.tsx
 #: apps/web/src/pages/space/GroupPanel.tsx
 msgid "Close panel"
@@ -4227,6 +4249,10 @@ msgstr "Fechar painel"
 #: apps/web/src/components/messages/ArtifactFileCard.tsx
 msgid "Close preview"
 msgstr "Fechar pré-visualização"
+
+#: apps/web/src/pages/shell/side-chat/side-chat-panel.tsx
+msgid "Close side chat"
+msgstr "Fechar chat paralelo"
 
 #: apps/web/src/components/integrations/skills-dialog.tsx
 msgid "Close skills"
@@ -4285,6 +4311,10 @@ msgstr "Código"
 msgid "Code from {host}"
 msgstr "Código de {host}"
 
+#: apps/web/src/components/messages/CodeModeActivity.tsx
+msgid "Code Mode for this run"
+msgstr "Modo Código para esta execução"
+
 #. js-lingui-explicit-id
 #: packages/i18n/src/avatar-messages.ts
 msgid "Coffee"
@@ -4334,8 +4364,11 @@ msgstr "Comando"
 msgid "Command menu"
 msgstr "Menu de comandos"
 
+#: apps/mobile/app/page-review.tsx
+#: apps/mobile/app/page.tsx
 #: apps/mobile/lib/pages/page-review-comments.tsx
 #: apps/web/src/components/pages/PageReviewComments.tsx
+#: apps/web/src/lib/pages/pages.ts
 #: apps/web/src/pages/space/Board.tsx
 msgid "Comment"
 msgstr "Comentário"
@@ -5160,7 +5193,7 @@ msgid "Could not change where this is available"
 msgstr "Não foi possível alterar onde isto está disponível"
 
 #: apps/mobile/app/page-share.tsx
-#: apps/web/src/components/pages/PageViewHost.tsx
+#: apps/web/src/components/pages/OpenPage.tsx
 msgid "Could not change who can view this page. Try again."
 msgstr "Não foi possível mudar quem pode ver esta página. Tente de novo."
 
@@ -5631,6 +5664,7 @@ msgstr "Não foi possível carregar os artefatos."
 
 #: apps/mobile/app/(settings)/billing.tsx
 #: apps/mobile/app/paywall.tsx
+#: apps/mobile/lib/billing/access-gate.tsx
 #: apps/web/src/pages/settings/BillingSettingsPanel.tsx
 msgid "Could not load billing"
 msgstr "Não foi possível carregar a cobrança"
@@ -6142,8 +6176,8 @@ msgstr "Não foi possível renomear o espaço"
 msgid "Could not rename the page."
 msgstr "Não foi possível renomear a página."
 
+#: apps/web/src/components/pages/OpenPage.tsx
 #: apps/web/src/components/pages/PagesList.tsx
-#: apps/web/src/components/pages/PageViewHost.tsx
 msgid "Could not rename this page. Try again."
 msgstr "Não foi possível renomear esta página. Tente de novo."
 
@@ -6677,7 +6711,8 @@ msgstr "Não foi possível atualizar as notificações"
 msgid "Could not update phone access"
 msgstr "Não foi possível atualizar o acesso dos telefones"
 
-#: apps/web/src/components/pages/PageViewHost.tsx
+#: apps/mobile/app/page.tsx
+#: apps/web/src/components/pages/OpenPage.tsx
 #: apps/web/src/pages/space/Collections.tsx
 msgid "Could not update pin"
 msgstr "Não foi possível atualizar a fixação"
@@ -6773,6 +6808,10 @@ msgstr "Não foi possível esquecer a aprovação do Live."
 msgid "Couldn't install this app. Try again."
 msgstr "Não foi possível instalar este app. Tente novamente."
 
+#: apps/web/src/components/messages/CodeModeActivity.tsx
+msgid "Couldn’t load activity. Reopen to retry."
+msgstr "Não foi possível carregar a atividade. Reabra para tentar novamente."
+
 #: apps/mobile/app/mail/index.tsx
 #: apps/web/src/pages/space/Mail.tsx
 msgid "Couldn't load conversation"
@@ -6800,6 +6839,10 @@ msgstr "Não foi possível carregar as caixas de e-mail"
 msgid "Couldn't load messaging settings"
 msgstr "Não foi possível carregar as configurações de mensagens"
 
+#: apps/web/src/pages/shell/side-chat/side-chat-panel.tsx
+msgid "Couldn’t load older messages."
+msgstr "Não foi possível carregar as mensagens anteriores."
+
 #: apps/web/src/components/pages/PagesList.tsx
 msgid "Couldn't load pages."
 msgstr "Não foi possível carregar as páginas."
@@ -6815,6 +6858,10 @@ msgstr "Não foi possível carregar os bots compartilhados"
 #: apps/web/src/pages/plugins/PluginSubmissionsPanel.tsx
 msgid "Couldn't load submissions"
 msgstr "Não foi possível carregar os envios"
+
+#: apps/web/src/pages/shell/side-chat/side-chat-panel.tsx
+msgid "Couldn’t load the side chat."
+msgstr "Não foi possível carregar o chat paralelo."
 
 #: apps/web/src/pages/SharedPage.tsx
 msgid "Couldn't load this page. Try again."
@@ -6868,6 +6915,11 @@ msgstr "Não foi possível iniciar o controle ao vivo. Verifique as configuraç�
 #: apps/mobile/app/computer.tsx
 msgid "Couldn't start the computer"
 msgstr "Não foi possível iniciar o computador"
+
+#: apps/mobile/components/thread/side-chats.tsx
+#: apps/web/src/pages/shell/side-chat/use-side-chats.tsx
+msgid "Couldn’t start the side chat."
+msgstr "Não foi possível iniciar o chat paralelo."
 
 #: apps/mobile/components/cards/OutgoingDraftCard.tsx
 #: apps/web/src/components/messages/OutgoingDraftCard.tsx
@@ -7064,6 +7116,10 @@ msgstr "Criar seção"
 msgid "Create space"
 msgstr "Criar espaço"
 
+#: apps/mobile/app/new-group.tsx
+msgid "Create without a name"
+msgstr "Criar sem nome"
+
 #: apps/mobile/app/sign-in.tsx
 #: apps/web/src/pages/auth/Auth.tsx
 msgid "Create your account"
@@ -7187,6 +7243,10 @@ msgstr "Conector personalizado"
 #: apps/web/src/components/vault/VaultItemEditor.tsx
 msgid "Custom header"
 msgstr "Cabeçalho personalizado"
+
+#: packages/i18n/src/billing.ts
+msgid "Custom models use current names. Usage is grouped by model ID across servers."
+msgstr "Modelos personalizados usam os nomes atuais. O uso é agrupado por ID do modelo em todos os servidores."
 
 #: apps/mobile/app/sign-in.tsx
 msgid "Custom server"
@@ -7357,6 +7417,7 @@ msgstr "Escopo padrão"
 #: apps/mobile/app/index.tsx
 #: apps/mobile/app/meeting-transcript.tsx
 #: apps/mobile/app/pages.tsx
+#: apps/mobile/app/paywall.tsx
 #: apps/mobile/app/routine.tsx
 #: apps/mobile/app/routines.tsx
 #: apps/mobile/components/bots/bot-profile-menu.tsx
@@ -8001,6 +8062,10 @@ msgstr "Baixar CSV"
 msgid "Download PDF"
 msgstr "Baixar PDF"
 
+#: apps/web/src/pages/shell/sidebar/sidebar-footer.tsx
+msgid "Downloading update… {percent}%"
+msgstr "Baixando atualização… {percent}%"
+
 #: apps/web/src/components/DesktopUpdates.tsx
 msgid "Downloading…"
 msgstr "Baixando…"
@@ -8079,7 +8144,9 @@ msgstr "Editar avatar"
 msgid "Edit budget"
 msgstr "Editar orçamento"
 
+#. placeholder {0}: q.text
 #. placeholder {0}: quote.text
+#: apps/mobile/app/page.tsx
 #: apps/mobile/components/thread/thread-composer-dock.tsx
 msgid "Edit citation: {0}"
 msgstr "Editar citação: {0}"
@@ -9009,6 +9076,10 @@ msgstr "Gerar um retrato"
 msgid "Generate a set"
 msgstr "Gerar um conjunto"
 
+#: apps/web/src/components/messages/CodeModeActivity.tsx
+msgid "Generated"
+msgstr "Gerado"
+
 #: apps/mobile/app/(settings)/billing.tsx
 msgid "Get a free month for each friend who starts a trial."
 msgstr "Ganhe um mês grátis para cada amigo que começar um teste."
@@ -9438,6 +9509,10 @@ msgstr "Com que frequência"
 msgid "How other bots see it"
 msgstr "Como outros bots o veem"
 
+#: apps/mobile/app/computer.tsx
+msgid "How to fix"
+msgstr "Como corrigir"
+
 #: packages/i18n/src/account/server-admin.ts
 msgid "How to get access"
 msgstr "Como obter acesso"
@@ -9605,6 +9680,15 @@ msgstr "Em ligação · {clock}"
 msgid "In cart"
 msgstr "No carrinho"
 
+#: apps/mobile/app/page.tsx
+#: apps/web/src/components/pages/OpenPage.tsx
+msgid "In chat"
+msgstr "No chat"
+
+#: apps/mobile/app/page.tsx
+msgid "In chat list"
+msgstr "Na lista de chats"
+
 #: apps/mobile/lib/board/board.ts
 #: apps/mobile/lib/collections/crm-sheets.tsx
 #: apps/web/src/pages/space/collection-dialogs.tsx
@@ -9616,6 +9700,10 @@ msgstr "Em andamento"
 #: apps/web/src/pages/space/ticket-status.ts
 msgid "In review"
 msgstr "Em revisão"
+
+#: apps/web/src/components/pages/OpenPage.tsx
+msgid "In sidebar"
+msgstr "Na barra lateral"
 
 #: apps/web/src/pages/routines/routine-editor/trigger-cards.tsx
 msgid "In stock"
@@ -9873,7 +9961,7 @@ msgstr "Ele pode:"
 msgid "It could not be opened. Try again from the sidebar."
 msgstr "Não foi possível abri-lo. Tente de novo pela barra lateral."
 
-#: apps/web/src/components/pages/PageViewHost.tsx
+#: apps/web/src/components/pages/OpenPage.tsx
 #: apps/web/src/pages/PageAppPage.tsx
 msgid "It may have been deleted, or it belongs to someone else."
 msgstr "Ela pode ter sido excluída ou pertencer a outra pessoa."
@@ -10395,6 +10483,7 @@ msgstr "Carregando configurações de memória..."
 msgid "Loading model catalog…"
 msgstr "Carregando catálogo de modelos..."
 
+#: apps/mobile/app/(settings)/account.tsx
 #: apps/web/src/pages/settings/UsageSettingsPanel.tsx
 msgid "Loading model name…"
 msgstr "Carregando nome do modelo…"
@@ -10454,11 +10543,13 @@ msgstr "Carregando provedores de voz..."
 #: apps/mobile/app/sign-in.tsx
 #: apps/mobile/components/integrations/integration-plugins.tsx
 #: apps/mobile/components/thread/thread-list-controls.tsx
+#: apps/mobile/lib/billing/access-gate.tsx
 #: apps/web/src/components/bot-templates/bot-templates-dialog.tsx
 #: apps/web/src/components/bot-templates/share-bot-template-dialog.tsx
 #: apps/web/src/components/credential-providers/ProviderLogins.tsx
 #: apps/web/src/components/integrations/plugin-marketplace.tsx
 #: apps/web/src/components/integrations/skills-dialog.tsx
+#: apps/web/src/components/messages/CodeModeActivity.tsx
 #: apps/web/src/components/PageLoading.tsx
 #: apps/web/src/components/spaces/OrganizationMembersSettings.tsx
 #: apps/web/src/components/spaces/SpaceMembersSettings.tsx
@@ -11103,10 +11194,12 @@ msgid "Model id"
 msgstr "ID do modelo"
 
 #: apps/mobile/app/(settings)/organization/models.tsx
+#: apps/web/src/pages/model-settings/deployment-model-settings.tsx
 #: apps/web/src/pages/settings/OrganizationModelsSettings.tsx
 msgid "Model ID"
 msgstr "ID do modelo"
 
+#: apps/mobile/app/(settings)/account.tsx
 #: apps/web/src/pages/settings/UsageSettingsPanel.tsx
 msgid "Model name unavailable"
 msgstr "Nome do modelo indisponível"
@@ -11646,10 +11739,6 @@ msgstr "Próximo mês"
 msgid "Next or previous bot"
 msgstr "Próximo ou anterior bot"
 
-#: apps/web/src/components/messages/markdown-copy.tsx
-msgid "Next page"
-msgstr "Próxima página"
-
 #: apps/web/src/pages/shell/chat/products-block.tsx
 msgid "Next products"
 msgstr "Próximos produtos"
@@ -11965,6 +12054,10 @@ msgstr "Nenhuma execução corresponde a estes filtros."
 #: apps/web/src/pages/space/ActivityList.tsx
 msgid "No runs yet"
 msgstr "Nenhuma execução ainda"
+
+#: apps/web/src/components/messages/CodeModeActivity.tsx
+msgid "No script available."
+msgstr "Nenhum script disponível."
 
 #: apps/web/src/components/views/board-view.tsx
 msgid "No select field for board view"
@@ -12539,6 +12632,7 @@ msgstr "Abrir computador"
 msgid "Open computer settings"
 msgstr "Abrir configurações do computador"
 
+#: apps/mobile/app/page.tsx
 #: apps/mobile/app/routine.tsx
 msgid "Open conversation"
 msgstr "Abrir conversa"
@@ -12582,6 +12676,11 @@ msgstr "Abrir no Rakazo"
 msgid "Open link"
 msgstr "Abrir link"
 
+#: apps/mobile/app/(settings)/general.tsx
+#: apps/web/src/pages/settings/AccountSettingsOverlay.tsx
+msgid "Open links without asking"
+msgstr "Abrir links sem perguntar"
+
 #: apps/web/src/pages/shell/chat/chat-header.tsx
 msgid "Open navigation"
 msgstr "Abrir a navegação"
@@ -12608,6 +12707,11 @@ msgstr "Abrir Gravação de Tela"
 msgid "Open settings"
 msgstr "Abrir configurações"
 
+#: apps/mobile/lib/thread/send/thread-send.ts
+#: apps/web/src/pages/shell/composer/chat-composer-area.tsx
+msgid "Open Side chat first to attach files or reply."
+msgstr "Abra o chat paralelo primeiro para anexar arquivos ou responder."
+
 #: apps/web/src/pages/shell/sidebar/PointAskOffer.tsx
 msgid "Open System Settings"
 msgstr "Abrir Ajustes do Sistema"
@@ -12620,6 +12724,11 @@ msgstr "Tarefas abertas"
 #: packages/i18n/src/products/cart-checkout.ts
 msgid "Open the chat composer before checking out."
 msgstr "Abra o campo de mensagem do chat antes de finalizar a compra."
+
+#: apps/mobile/lib/thread/send/thread-send.ts
+#: apps/web/src/pages/shell/composer/use-composer-actions.ts
+msgid "Open the main chat to send to a group or run a routine."
+msgstr "Abra o chat principal para enviar a um grupo ou executar uma rotina."
 
 #: apps/web/src/pages/auth/Auth.tsx
 msgid "Open the setup link from your server."
@@ -12663,6 +12772,7 @@ msgstr "Abre a caixa de impressão do navegador. Escolha Salvar como PDF como de
 #: apps/mobile/app/(settings)/voice.tsx
 #: apps/web/src/components/account/SignupSurvey.tsx
 #: apps/web/src/pages/model-settings/connection-controls.tsx
+#: apps/web/src/pages/model-settings/deployment-model-settings.tsx
 #: apps/web/src/pages/onboarding/model-step.tsx
 #: apps/web/src/pages/settings/VoiceSettingsOverlay.tsx
 #: apps/web/src/pages/settings/VoiceSpeechModelRow.tsx
@@ -12793,6 +12903,7 @@ msgstr "Outros apps"
 msgid "Other computers"
 msgstr "Outros computadores"
 
+#: apps/mobile/app/(settings)/model-connection.tsx
 #: apps/mobile/components/models/compatible-endpoint-form.tsx
 #: apps/web/src/components/models/FoundModelPicker.tsx
 #: apps/web/src/pages/model-settings/compatible-model-fields.tsx
@@ -12823,6 +12934,10 @@ msgstr "Saída"
 #: apps/web/src/pages/shell/bots/bot-panel.tsx
 msgid "Own computer"
 msgstr "Computador próprio"
+
+#: apps/mobile/app/(settings)/billing.tsx
+msgid "Own key or subscription"
+msgstr "Chave própria ou assinatura"
 
 #: apps/web/src/pages/shell/bots/avatar-studio-popover.tsx
 msgid "Own shape"
@@ -12865,10 +12980,6 @@ msgstr "Página · Excluída"
 #: apps/web/src/components/pages/PageCard.tsx
 msgid "Page · Updated below"
 msgstr "Página · Atualizada abaixo"
-
-#: apps/web/src/components/messages/markdown-copy.tsx
-msgid "Page {page} of {count}"
-msgstr "Página {page} de {count}"
 
 #: apps/web/src/components/pages/PublicPageShell.tsx
 msgid "Page actions"
@@ -13130,6 +13241,10 @@ msgstr "Pendente"
 msgid "Permissions"
 msgstr "Permissões"
 
+#: apps/web/src/pages/shell/composer/composer-parts.tsx
+msgid "Person"
+msgstr "Pessoa"
+
 #: apps/web/src/pages/shell/bots/agent-import-plan.tsx
 msgid "Persona"
 msgstr "Persona"
@@ -13232,11 +13347,9 @@ msgstr "Escolha um servidor MCP"
 msgid "Pilot"
 msgstr "Piloto"
 
-#: apps/mobile/app/pages.tsx
 #: apps/mobile/components/inbox/bot-organize-modal.tsx
 #: apps/mobile/components/media/image-markup.tsx
 #: apps/mobile/lib/inbox/inbox-swipe.ts
-#: apps/web/src/components/pages/PagesList.tsx
 #: apps/web/src/pages/shell/chat/bot-context-menu.tsx
 #: apps/web/src/pages/shell/chat/image-markup.tsx
 msgid "Pin"
@@ -13247,8 +13360,18 @@ msgstr "Fixar"
 msgid "Pin message"
 msgstr "Fixar mensagem"
 
+#: apps/mobile/components/pages/page-pin-menu.ios.tsx
+#: apps/mobile/components/pages/page-pin-menu.tsx
+#: apps/web/src/components/pages/OpenPage.tsx
+msgid "Pin page"
+msgstr "Fixar página"
+
+#: apps/mobile/app/pages.tsx
+msgid "Pin to chat list"
+msgstr "Fixar na lista de chats"
+
 #: apps/mobile/app/collections/index.tsx
-#: apps/web/src/components/pages/PageViewHost.tsx
+#: apps/web/src/components/pages/PagesList.tsx
 #: apps/web/src/pages/space/Collections.tsx
 msgid "Pin to sidebar"
 msgstr "Fixar na barra lateral"
@@ -13258,6 +13381,7 @@ msgstr "Fixar na barra lateral"
 #: apps/mobile/lib/inbox/bot-reorder.ts
 #: apps/mobile/lib/inbox/inbox-spaces.ts
 #: apps/web/src/components/pages/PagesList.tsx
+#: apps/web/src/pages/shell/chat/message-pins.tsx
 #: apps/web/src/pages/shell/sidebar/sidebar-pins.tsx
 #: apps/web/src/pages/shell/sidebar/use-sidebar-view.ts
 msgid "Pinned"
@@ -13456,10 +13580,6 @@ msgstr "Ocorrência anterior"
 #: apps/web/src/components/views/calendar-view.tsx
 msgid "Previous month"
 msgstr "Mês anterior"
-
-#: apps/web/src/components/messages/markdown-copy.tsx
-msgid "Previous page"
-msgstr "Página anterior"
 
 #: apps/web/src/pages/shell/chat/products-block.tsx
 msgid "Previous products"
@@ -14436,6 +14556,10 @@ msgstr "Substitui o login salvo para {0}"
 msgid "Replaces the login saved for {site}"
 msgstr "Substitui o login salvo para {site}"
 
+#: apps/web/src/components/messages/CodeModeActivity.tsx
+msgid "Replay"
+msgstr "Reproduzir"
+
 #: apps/mobile/app/(settings)/general.tsx
 msgid "Replies and completed work"
 msgstr "Respostas e trabalho concluído"
@@ -14600,7 +14724,12 @@ msgstr "Reiniciar para atualizar"
 msgid "Restarting interrupts work and loses unsaved changes. If the computer is gone, only the last saved workspace can be restored."
 msgstr "Reiniciar interrompe o trabalho e descarta as alterações não salvas. Se o computador não existir mais, só será possível restaurar o último espaço de trabalho salvo."
 
+#: apps/web/src/pages/shell/sidebar/sidebar-footer.tsx
+msgid "Restarting to update…"
+msgstr "Reiniciando para atualizar…"
+
 #: apps/web/src/components/computers/ComputerRestartButton.tsx
+#: apps/web/src/components/DesktopUpdates.tsx
 msgid "Restarting…"
 msgstr "Reiniciando…"
 
@@ -14863,10 +14992,6 @@ msgstr "Rotinas"
 #: apps/web/src/pages/auth/Paywall.tsx
 msgid "Routines that run while you're away"
 msgstr "Rotinas que rodam enquanto você está ausente"
-
-#: apps/web/src/components/messages/markdown-copy.tsx
-msgid "Row"
-msgstr "Linha"
 
 #. js-lingui-explicit-id
 #: packages/i18n/src/vault.ts
@@ -15545,6 +15670,11 @@ msgstr "Envie <0>{code}</0> pelo {app} em até 10 minutos."
 msgid "Send <0>{code}</0> to <1>{address}</1> from {app} within 10 minutes."
 msgstr "Envie <0>{code}</0> para <1>{address}</1> pelo {app} em até 10 minutos."
 
+#: apps/mobile/lib/thread/send/thread-send.ts
+#: apps/web/src/pages/shell/composer/chat-composer-area.tsx
+msgid "Send a message before starting a side chat."
+msgstr "Envie uma mensagem antes de iniciar um chat paralelo."
+
 #: apps/web/src/pages/auth/Redeem.tsx
 msgid "Send a new code"
 msgstr "Enviar um novo código"
@@ -15629,7 +15759,6 @@ msgid "Sending when transcription finishes…"
 msgstr "Enviando quando a transcrição terminar…"
 
 #: apps/mobile/app/(settings)/feedback/index.tsx
-#: apps/mobile/components/thread/failed-send-bubble.tsx
 #: apps/web/src/components/account/FeedbackDialog.tsx
 #: apps/web/src/components/bot-templates/share-bot-template-dialog.tsx
 #: apps/web/src/components/messages/AskCard.tsx
@@ -15708,6 +15837,7 @@ msgstr "Servidor atualizado. Recarregue para usar a nova versão."
 #: apps/web/src/components/integrations/IntegrationSetup.tsx
 #: apps/web/src/pages/integrations/McpServerForm.tsx
 #: apps/web/src/pages/model-settings/compatible-model-fields.tsx
+#: apps/web/src/pages/model-settings/deployment-model-settings.tsx
 #: apps/web/src/pages/onboarding/model-step.tsx
 #: apps/web/src/pages/settings/VoiceSettingsOverlay.tsx
 #: apps/web/src/pages/shell/chat/message-cards.tsx
@@ -16126,6 +16256,16 @@ msgstr "Exibindo a última medição"
 msgid "Showing the last loaded messages."
 msgstr "Mostrando as últimas mensagens carregadas."
 
+#: apps/mobile/components/composer/thread-composer.tsx
+#: apps/mobile/components/thread/header/chat-route-header.tsx
+#: apps/mobile/components/thread/side-chats.tsx
+#: apps/mobile/components/thread/thread-screen.tsx
+#: apps/web/src/pages/shell/composer/composer-mentions.tsx
+#: apps/web/src/pages/shell/side-chat/side-chat-panel.tsx
+#: apps/web/src/pages/shell/side-chat/use-side-chats.tsx
+msgid "Side chat"
+msgstr "Chat paralelo"
+
 #: apps/web/src/pages/settings/AccountSettingsOverlay.tsx
 #: apps/web/src/pages/settings/settings-search.ts
 msgid "Sidebar density"
@@ -16348,7 +16488,6 @@ msgstr "Habilidades"
 
 #: apps/mobile/app/(settings)/signup-survey.tsx
 #: apps/mobile/app/computer.tsx
-#: apps/mobile/app/new-group.tsx
 #: apps/mobile/components/cards/ComputerCard.tsx
 #: apps/web/src/components/account/SignupSurvey.tsx
 #: apps/web/src/components/computers/ComputerCard.tsx
@@ -16505,6 +16644,10 @@ msgstr "Som para alertas que precisam de atenção"
 #: apps/web/src/pages/routines/routine-editor/mcp-event-fields.tsx
 msgid "Source"
 msgstr "Origem"
+
+#: apps/web/src/components/messages/CodeModeActivity.tsx
+msgid "Source withheld for privacy."
+msgstr "Código-fonte omitido por privacidade."
 
 #: apps/mobile/app/(settings)/_layout.tsx
 #: apps/mobile/app/new-bot.tsx
@@ -16668,6 +16811,10 @@ msgstr "Comece a usar o Rakazo"
 #: apps/web/src/pages/shell/composer/composer-parts.tsx
 msgid "Start voice chat"
 msgstr "Iniciar chat de voz"
+
+#: packages/i18n/src/computer-preview.ts
+msgid "Start with old archives. Back them up elsewhere before removing them."
+msgstr "Comece pelos arquivos antigos. Faça backup deles em outro lugar antes de removê-los."
 
 #: apps/mobile/app/(settings)/billing.tsx
 #: apps/web/src/components/billing/ModelCredits.tsx
@@ -17676,10 +17823,10 @@ msgid "This page couldn't be shown."
 msgstr "Não foi possível mostrar esta página."
 
 #: apps/mobile/lib/pages/page-card.tsx
+#: apps/web/src/components/pages/OpenPage.tsx
 #: apps/web/src/components/pages/PageCard.tsx
 #: apps/web/src/components/pages/PageDrawing.tsx
 #: apps/web/src/components/pages/PageReviewHost.tsx
-#: apps/web/src/components/pages/PageViewHost.tsx
 #: apps/web/src/pages/PageAppPage.tsx
 msgid "This page couldn't load"
 msgstr "Não foi possível carregar esta página"
@@ -17687,8 +17834,8 @@ msgstr "Não foi possível carregar esta página"
 #: apps/mobile/app/page-review.tsx
 #: apps/mobile/app/page-share.tsx
 #: apps/mobile/app/page.tsx
+#: apps/web/src/components/pages/OpenPage.tsx
 #: apps/web/src/components/pages/PageReviewHost.tsx
-#: apps/web/src/components/pages/PageViewHost.tsx
 #: apps/web/src/pages/PageAppPage.tsx
 #: apps/web/src/pages/SharedPage.tsx
 msgid "This page isn't available"
@@ -18011,6 +18158,12 @@ msgstr "Os argumentos devem ser um objeto JSON"
 msgid "Tool arguments must be JSON"
 msgstr "Os argumentos devem ser JSON"
 
+#. placeholder {0}: item.inputBytes
+#. placeholder {1}: item.outputBytes
+#: apps/web/src/components/messages/CodeModeActivity.tsx
+msgid "Tool data {0} bytes, returned {1} bytes"
+msgstr "Dados da ferramenta: {0} bytes; retornados: {1} bytes"
+
 #: apps/web/src/pages/routines/routine-editor/trigger-cards.tsx
 msgid "Tool name"
 msgstr "Nome da ferramenta"
@@ -18158,6 +18311,7 @@ msgstr "Sites confiáveis"
 #: apps/mobile/components/routines/routine-run-history.tsx
 #: apps/mobile/components/thread/failed-send-bubble.tsx
 #: apps/mobile/components/ui/app-error-boundary.tsx
+#: apps/mobile/lib/billing/access-gate.tsx
 #: apps/mobile/lib/pages/page-load-failure.tsx
 #: apps/mobile/lib/pages/page-routine-action.tsx
 #: apps/web/src/components/credential-providers/ProviderLogins.tsx
@@ -18190,6 +18344,7 @@ msgstr "Tentar novamente"
 #: apps/mobile/app/index.tsx
 #: apps/mobile/app/meeting-calendar.tsx
 #: apps/mobile/app/new-organization.tsx
+#: apps/mobile/app/page.tsx
 #: apps/mobile/app/peer-chat.tsx
 #: apps/mobile/app/routine.tsx
 #: apps/mobile/app/routines.tsx
@@ -18319,6 +18474,7 @@ msgstr "Unidade"
 msgid "Unlink"
 msgstr "Desvincular"
 
+#: apps/mobile/app/(settings)/account.tsx
 #: apps/web/src/pages/settings/UsageSettingsPanel.tsx
 msgid "Unlisted model"
 msgstr "Modelo não listado"
@@ -18330,18 +18486,20 @@ msgstr "Modelo não listado"
 msgid "Unmute"
 msgstr "Reativar som"
 
-#: apps/mobile/app/pages.tsx
 #: apps/mobile/components/inbox/bot-organize-modal.tsx
 #: apps/mobile/components/inbox/pinned-pages-section.tsx
 #: apps/mobile/lib/inbox/inbox-swipe.ts
-#: apps/web/src/components/pages/PagesList.tsx
 #: apps/web/src/pages/shell/chat/bot-context-menu.tsx
 #: apps/web/src/pages/shell/sidebar/sidebar-pins.tsx
 msgid "Unpin"
 msgstr "Desafixar"
 
+#: apps/mobile/app/pages.tsx
+msgid "Unpin from chat list"
+msgstr "Desafixar da lista de chats"
+
 #: apps/mobile/app/collections/index.tsx
-#: apps/web/src/components/pages/PageViewHost.tsx
+#: apps/web/src/components/pages/PagesList.tsx
 #: apps/web/src/pages/space/Collections.tsx
 msgid "Unpin from sidebar"
 msgstr "Desafixar da barra lateral"
@@ -18902,6 +19060,10 @@ msgstr "Modelo de vídeo"
 #: apps/web/src/pages/plugins/plugin-browse.tsx
 msgid "View all"
 msgstr "Ver tudo"
+
+#: apps/web/src/pages/shell/chat/helper-details.tsx
+msgid "View files in chat"
+msgstr "Ver arquivos no chat"
 
 #: apps/mobile/components/thread/products-block.tsx
 #: apps/web/src/pages/shell/chat/products-block.tsx
@@ -19536,8 +19698,8 @@ msgstr "Seu cartão não foi cobrado"
 
 #: apps/mobile/app/page-review.tsx
 #: apps/mobile/app/page.tsx
+#: apps/web/src/components/pages/OpenPage.tsx
 #: apps/web/src/components/pages/PageReviewHost.tsx
-#: apps/web/src/components/pages/PageViewHost.tsx
 #: apps/web/src/pages/PageAppPage.tsx
 msgid "Your changes aren't saved. Check your connection."
 msgstr "Suas alterações não foram salvas. Verifique sua conexão."
@@ -19654,7 +19816,6 @@ msgstr "Sua sessão expirou"
 msgid "Your skills"
 msgstr "Suas habilidades"
 
-#: apps/mobile/app/(settings)/billing.tsx
 #: apps/mobile/app/paywall.tsx
 #: apps/web/src/components/billing/ModelCredits.tsx
 msgid "Your subscription or API key"

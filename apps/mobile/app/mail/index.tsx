@@ -24,6 +24,7 @@ import { LoadingIndicator } from "../../components/ui/loading-indicator";
 import { useSpaceChanges } from "../../lib/api/roster-signals";
 import { errorText } from "../../lib/api/user-error";
 import { useSideInsets } from "../../lib/layout/side-insets";
+import { afterReplySent } from "../../lib/mail/reply";
 import { presentMessageActionSheet } from "../../lib/messages/message-action-sheet";
 import { native, useResolvedAppearance, useThemedStyles } from "../../lib/native/native";
 import { iosAtLeast } from "../../lib/native/native-controls";
@@ -62,7 +63,8 @@ export default function MailScreen() {
     mailboxId: string;
     threadId: string;
   } | null>(null);
-  const [replyText, setReplyText] = useState("");
+  const [draft, setDraft] = useState({ text: "" });
+  const replyText = draft.text;
   const [refreshing, setRefreshing] = useState(false);
 
   const mailboxesRead = rpcQuery("mail/mailboxes");
@@ -117,7 +119,7 @@ export default function MailScreen() {
   });
 
   useEffect(() => {
-    setReplyText("");
+    setDraft({ text: "" });
   }, [selectedThread?.mailboxId, selectedThread?.threadId]);
 
   useSpaceChanges(
@@ -155,7 +157,7 @@ export default function MailScreen() {
       await send("mail/send", input);
     },
     stale: [threadsRead.queryKey, threadDetailRead.queryKey],
-    onSaved: () => setReplyText(""),
+    onSaved: () => setDraft((current) => afterReplySent(current, draft)),
     onFailed: (cause) => Alert.alert(t`Mail`, errorText(cause, t`Could not send reply`)),
   });
 
@@ -168,7 +170,7 @@ export default function MailScreen() {
 
   const closeThread = useCallback(() => {
     setSelectedThread(null);
-    setReplyText("");
+    setDraft({ text: "" });
   }, []);
 
   const detail = selectedThread ? threadDetailQuery.data : undefined;
@@ -287,7 +289,7 @@ export default function MailScreen() {
   }
 
   function openThread(item: MailThreadSummaryDto) {
-    setReplyText("");
+    setDraft({ text: "" });
     setSelectedThread({ mailboxId: item.mailboxId, threadId: item.id });
     if (item.unread) {
       setThreadState.run({
@@ -411,7 +413,7 @@ export default function MailScreen() {
                 <TextInput
                   style={styles.replyInput}
                   value={replyText}
-                  onChangeText={setReplyText}
+                  onChangeText={(text) => setDraft({ text })}
                   placeholder={t`Reply to ${replyTo}…`}
                   multiline
                 />

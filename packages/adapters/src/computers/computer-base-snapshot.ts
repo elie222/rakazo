@@ -24,6 +24,7 @@ export type BaseSnapshotStatus = "ready" | "saving" | "absent";
 export class BaseSnapshotCache {
   private state?: "ready" | "missing";
   private build?: Promise<void>;
+  private generation = 0;
   private retryAt = 0;
 
   constructor(
@@ -42,22 +43,26 @@ export class BaseSnapshotCache {
     signal: AbortSignal,
     lookup: () => Promise<BaseSnapshotStatus>,
   ): Promise<string | undefined> {
-    if (this.state === "ready") return this.options.name;
+    const ready = this.readyName();
+    if (ready !== undefined) return ready;
     if (this.build || Date.now() < this.retryAt) return undefined;
-    let status: BaseSnapshotStatus;
+    // A concurrent lookup can publish readiness or start a build before this one returns.
+    const generation = this.generation;
+    let status: BaseSnapshotStatus | "unknown";
     try {
       status = await lookup();
     } catch (error) {
       // A cancelled boot says nothing about the snapshot.
       if (signal.aborted) throw error;
-      this.retryAt = Date.now() + BASE_SNAPSHOT_LOOKUP_RETRY_MS;
-      return undefined;
+      status = "unknown";
     }
+    if (generation !== this.generation) return this.readyName();
     if (status === "ready") {
+      this.generation++;
       this.state = "ready";
       return this.options.name;
     }
-    if (status === "saving") {
+    if (status === "saving" || status === "unknown") {
       this.retryAt = Date.now() + BASE_SNAPSHOT_LOOKUP_RETRY_MS;
       return undefined;
     }
@@ -71,8 +76,13 @@ export class BaseSnapshotCache {
     this.missing();
   }
 
+  private readyName(): string | undefined {
+    return this.state === "ready" ? this.options.name : undefined;
+  }
+
   private missing(): void {
     if (this.build) return;
+    this.generation++;
     const { provider, name, warnMissingOnce } = this.options;
     if (!warnMissingOnce || this.state !== "missing") {
       this.state = "missing";

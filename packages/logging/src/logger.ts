@@ -43,14 +43,6 @@ class LoggerImpl implements Logger {
   }
 
   error(message: string, errorOrBindings?: unknown, bindings?: LogBindings): void {
-    if (errorOrBindings === undefined) {
-      this.emit("error", message);
-      return;
-    }
-    if (isPlainBindings(errorOrBindings)) {
-      this.emit("error", message, { ...errorOrBindings, ...bindings });
-      return;
-    }
     this.emit("error", message, bindings, errorOrBindings);
   }
 
@@ -86,7 +78,11 @@ class LoggerImpl implements Logger {
     if (LOG_LEVELS[level] < LOG_LEVELS[this.level]) return;
     // A binding that throws while it is read loses only its own line, never the caller's work.
     try {
-      this.write(level, message, bindings, error);
+      if (isPlainBindings(error)) {
+        this.write(level, message, { ...error, ...bindings });
+      } else {
+        this.write(level, message, bindings, error);
+      }
     } catch (failure) {
       reportDroppedLine(failure);
     }

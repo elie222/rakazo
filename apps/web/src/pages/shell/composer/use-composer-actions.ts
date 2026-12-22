@@ -26,6 +26,7 @@ import {
   foldPeerReplies,
   inferAttachmentMimeType,
   isImageInputConfirmation,
+  isRunningHelperCard,
   isTimeoutError,
   newClientId,
   replyTextWithComments,
@@ -57,6 +58,7 @@ import { uploadArtifactFile } from "../../../lib/pages/artifact-open";
 import type { PageSession } from "../../../lib/pages/pages";
 import { requestBrowserNotificationPermission } from "../../../lib/platform/browser-notifications";
 import { foregroundMacAppsDeviceKey } from "../../../lib/platform/desktop-mac-apps";
+import { trackSend } from "../../../lib/platform/reply-timing";
 import type { SpaceQueries } from "../../../lib/query/query";
 import { useSave } from "../../../lib/query/query";
 import type { createSpaceRpc } from "../../../lib/query/rpc";
@@ -84,6 +86,7 @@ type RetryTarget = ({ botId: string; groupId?: never } | { groupId: string; botI
  * answers, reactions, and the errors they leave.
  */
 export function useComposerActions({
+  sideThreadId,
   rpc,
   queries,
   spaceId,
@@ -108,6 +111,7 @@ export function useComposerActions({
   clearReadBoundary,
   flushPendingBrowserNotifications,
 }: {
+  sideThreadId?: string;
   rpc: ReturnType<typeof createSpaceRpc>;
   queries: SpaceQueries;
   spaceId: string | null;
@@ -309,7 +313,7 @@ export function useComposerActions({
       ? activeGroupId.current === target.groupId
       : activeBotId.current === target.botId;
   const retrySave = useSave({
-    save: (target: RetryTarget) => rpc.threads.retry(target),
+    save: (target: RetryTarget) => rpc.threads.retry({ ...target, sideThreadId }),
     stale: (target) => [
       queries.threads.get.queryKey({
         input: target.groupId !== undefined ? { groupId: target.groupId } : { botId: target.botId },
@@ -402,6 +406,7 @@ export function useComposerActions({
       if (!botId && !groupId) return;
       clearReadBoundary();
       await rpc.threads.answer({
+        sideThreadId,
         ...(groupId ? { groupId } : { botId: botId! }),
         runId: message.runId ?? "",
         messageId: message.id,
@@ -428,6 +433,7 @@ export function useComposerActions({
       if (!botId && !groupId) return;
       try {
         const result = await rpc.threads.react({
+          sideThreadId,
           ...(groupId ? { groupId } : { botId: botId! }),
           messageId: message.id,
           reaction,
@@ -525,6 +531,7 @@ export function useComposerActions({
     ) => {
       const initialBotTarget = activeBotId.current;
       const initialGroupTarget = activeGroupId.current;
+      const sendStarted = performance.now();
       const originThreadKey = initialGroupTarget ?? initialBotTarget;
       const busy = (key: string) =>
         sendingThreadsRef.current.has(key) || stoppingThreadsRef.current.has(key);
@@ -553,6 +560,10 @@ export function useComposerActions({
       const reroutedToGroup = Boolean(
         plan.rerouteGroupId && plan.rerouteGroupId !== initialGroupTarget,
       );
+      if (sideThreadId && (reroutedToGroup || plan.shouldRunRoutines)) {
+        setSendError(t`Open the main chat to send to a group or run a routine.`);
+        return false;
+      }
       const groupTarget = plan.rerouteGroupId ?? initialGroupTarget;
       // A send rerouted to a group holds that group too, so a send there cannot overtake it;
       // a bare mention only opens the group.
@@ -594,7 +605,7 @@ export function useComposerActions({
       }
       // The open page rides only on text this chat sends, never on a group or routine-only send.
       const fromPage =
-        plan.shouldSend && !reroutedToGroup
+        plan.shouldSend && !reroutedToGroup && !sideThreadId
           ? pageSession.send(plan.trimmed, activeSnapshot?.messages ?? [], replyAtSend?.id)
           : { text: plan.trimmed, replyToMessageId: undefined };
       const trimmed = fromPage.text.trim();
@@ -742,6 +753,7 @@ export function useComposerActions({
         for (const source of pointSources ?? [])
           if (source.imageArtifactId) artifactIds.push(source.imageArtifactId);
         const payload = {
+          sideThreadId,
           ...(groupTarget ? { groupId: groupTarget } : { botId: botTarget! }),
           clientNonce,
           imageHandling: imageHandling ?? "confirm",
@@ -754,6 +766,13 @@ export function useComposerActions({
               ? undefined
               : (replyToMessageId ?? replyAtSend?.id),
           replyQuotes: sentQuotes.length ? sentQuotes : undefined,
+          helperReply:
+            !reroutedToGroup &&
+            !sentQuotes.length &&
+            !replyToMessageId &&
+            isRunningHelperCard(replyAtSend)
+              ? true
+              : undefined,
           fromPage: !reroutedToGroup && replyToMessageId ? true : undefined,
           expectedThreadId,
           nativeCalendarDeviceKey: groupTarget ? undefined : foregroundMacAppsDeviceKey(),
@@ -764,6 +783,7 @@ export function useComposerActions({
           ? (await rpc.threads.sendWithRoutines({ ...payload, routineIds: plan.routineIds })).send
           : await rpc.threads.send(payload);
         if (sent?.runId && botTarget) {
+          trackSend(sent.runId, sendStarted);
           const ids = sentRunIds.current;
           ids.add(sent.runId);
           if (ids.size > 100) {
@@ -774,17 +794,10 @@ export function useComposerActions({
         accepted = true;
         if (pointSend && sent) pointSend.sent(sent.seq);
         settlePendingSend(sent?.seq);
-        if (sent && botTarget && activeBotId.current === botTarget) {
+        if (sent?.runId && sent.taskId && botTarget && activeBotId.current === botTarget) {
+          const receipt = { botId: botTarget, runId: sent.runId, taskId: sent.taskId };
           updateSnapshot((current) =>
-            applyThreadSendReceipt(
-              current,
-              {
-                botId: botTarget,
-                runId: sent.runId,
-                taskId: sent.taskId,
-              },
-              terminalRunReceipts.current,
-            ),
+            applyThreadSendReceipt(current, receipt, terminalRunReceipts.current),
           );
         }
         uploadedSendArtifacts.current.delete(clientNonce);
@@ -885,7 +898,7 @@ export function useComposerActions({
       if (!botTarget) return;
       setSendError(null);
       try {
-        await rpc.threads.stop({ botId: botTarget });
+        await rpc.threads.stop({ botId: botTarget, sideThreadId });
       } catch (error) {
         if (activeBotId.current === botTarget) {
           setSendError(errorText(error, t`Failed to stop`));
@@ -955,7 +968,12 @@ export function useComposerActions({
     pendingSends,
     sentCount,
     /** Laid over the transcript's own props: scroll on send, and the sends not stored yet. */
+    sideThreadId,
     transcriptProps: {
+      onAnswer: answerMessage,
+      onReact: reactToMessage,
+      meId,
+      rpc,
       followRequest: sentCount,
       ...(pendingTranscript ? { transcript: pendingTranscript } : {}),
     },

@@ -3,6 +3,7 @@ import { COMPUTER_BUSY_ERROR } from "@rakazo/contracts";
 import {
   ACTIVE_RUN_STATUSES,
   abortableDelay,
+  anySignal,
   ClientError,
   computerUsingRuns,
   isRetryableError,
@@ -21,6 +22,7 @@ import {
   withTransactionRetry,
 } from "@rakazo/db";
 import { bestEffort } from "@rakazo/logging";
+import type { ExportClaim } from "../storage/home-records.js";
 export const EXECUTION_LEASE_MS = 5 * 60_000;
 /**
  * Dedicated / lease-less boots never write an execution-lease row, so this stamp age is the
@@ -39,6 +41,12 @@ export function isAbandonedLifecycleClaim(
   now = Date.now(),
 ): boolean {
   return updatedAt instanceof Date && now - updatedAt.getTime() >= BOOT_CLAIM_STALE_MS;
+}
+
+// Control renewals can advance updatedAt without replacing the claim. Takeover
+// requires a full lease, so leave half a lease for clock skew between processes.
+export function suspensionWindow(start: Date) {
+  return { gte: start, lt: new Date(start.getTime() + EXECUTION_LEASE_MS / 2) };
 }
 
 export function isLiveSuspending(computer: { state: string; updatedAt?: Date | null }): boolean {
@@ -583,4 +591,43 @@ export async function keepBootClaim(
   } catch (error) {
     lost.abort(error);
   }
+}
+
+export function exportClaim(providerRef: string, start: Date): ExportClaim {
+  return { state: "suspending", providerRef, updatedAt: suspensionWindow(start) };
+}
+
+/** A completed run no longer renews its lease. Keep the export fenced independently. */
+export function keepExportClaim(
+  prisma: PrismaClient,
+  id: string,
+  claim: ExportClaim,
+  signal: AbortSignal,
+) {
+  const finished = new AbortController();
+  const lost = new AbortController();
+  const renewing = keepBootClaim(
+    async () => {
+      const updatedAt = new Date();
+      if (isAbandonedLifecycleClaim(claim.updatedAt.gte)) return false;
+      const renewed = await prisma.computer.updateMany({
+        where: { id, ...claim },
+        data: { updatedAt },
+      });
+      if (renewed.count !== 1) return false;
+      // Publication and release must match the renewed window, never a replacement claim.
+      claim.updatedAt = suspensionWindow(updatedAt);
+      return !isAbandonedLifecycleClaim(updatedAt);
+    },
+    finished.signal,
+    lost,
+  );
+  return {
+    signal: anySignal([signal, lost.signal]),
+    async stop() {
+      finished.abort();
+      await renewing;
+      lost.signal.throwIfAborted();
+    },
+  };
 }

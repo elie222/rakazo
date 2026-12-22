@@ -1,6 +1,6 @@
 import { routineJobKey, routineWakeupJob } from "@rakazo/adapter-kit";
 import { ROUTINE_NAME_MAX_LENGTH, TimeZoneSchema } from "@rakazo/contracts";
-import { isOneShotRoutineCrons, nextCronDateAcross } from "@rakazo/core";
+import { isOneShotRoutineCrons, nextCronDateAcross, offsetDateTime } from "@rakazo/core";
 import { Prisma } from "@rakazo/db";
 import { mcpEventToolError, validateMcpRoutineEvent } from "../../mcp/events/event-client.js";
 import {
@@ -337,7 +337,7 @@ export async function updateScheduleFromTool(
     name: name ?? existing.name,
     active,
     crons,
-    nextRunAt: nextRunAt?.toISOString() ?? null,
+    nextRunAt: nextRunAt ? offsetDateTime(nextRunAt, timezone) : null,
     oneShot: isOneShotRoutineCrons(crons),
     ...timing,
     ...(watch ? { everyMinutes: watch.everyMinutes } : {}),

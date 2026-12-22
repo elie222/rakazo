@@ -429,6 +429,7 @@ function toAgentTool(
             executionId,
             response: host.modelResponses,
             ...(viaUseTool ? { viaUseTool } : {}),
+            ...(host.scriptExecution ? { viaCodeMode: true } : {}),
           });
           const startedAt = Date.now();
           let result: unknown;
@@ -622,9 +623,12 @@ function toAgentTool(
                 details: { error: "no executor" },
               };
             })();
+            const reported = markSoftFailure(result as AgentToolResult<unknown>);
+            // The sandbox needs intact data without model-facing budget warnings.
+            if (host.scriptExecution) return reported;
             const finished = keepToolResultWhole(tool.name, args)
-              ? (result as AgentToolResult<unknown>)
-              : boundAgentToolResult(result as AgentToolResult<unknown>);
+              ? reported
+              : boundAgentToolResult(reported);
             // Counted when the call finishes, so parallel siblings have taken their slots.
             const budgetWarning = host.steersBudgetWarning
               ? undefined
@@ -913,7 +917,7 @@ function beginToolCall(host: ToolHost): boolean {
 }
 
 export function toolCallBudgetWarningFor(budget: ToolCallBudget): string | undefined {
-  const remaining = budget.limit - budget.count;
+  const remaining = Math.max(0, budget.limit - budget.count);
   if (budget.limit <= 0 || remaining >= TOOL_CALL_BUDGET_WARNING_AT) return undefined;
   return toolCallBudgetWarning(remaining, budget.limit);
 }
@@ -956,4 +960,14 @@ export function createQueue(): EventQueue {
       }
     },
   };
+}
+
+/**
+ * A tool that returns `{ error }` or `isError: true` instead of throwing has failed. Mark the
+ * result so the model gets a failed call, as for a thrown error, rather than ordinary output.
+ */
+function markSoftFailure(result: AgentToolResult<unknown>): AgentToolResult<unknown> {
+  return result.isError !== true && toolResultError(result) !== undefined
+    ? { ...result, isError: true }
+    : result;
 }

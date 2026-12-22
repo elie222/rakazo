@@ -484,10 +484,6 @@ msgstr "{count, plural, one {# botun kendi modeli var: {names}} other {# botun k
 msgid "{count, plural, one {# message with {peer}} other {# messages with {peer}}}"
 msgstr "{count, plural, one {{peer} ile # mesaj} other {{peer} ile # mesaj}}"
 
-#: apps/web/src/components/messages/markdown-copy.tsx
-msgid "{count, plural, one {# row} other {# rows}}"
-msgstr "{count, plural, one {# satır} other {# satır}}"
-
 #: apps/mobile/components/thread/selection-bar.tsx
 msgid "{count, plural, one {# selected} other {# selected}}"
 msgstr "{count, plural, one {# seçili} other {# seçili}}"
@@ -589,6 +585,10 @@ msgstr "{duration} bu cihaza kaydedildi"
 msgid "{email} on {server}"
 msgstr "{server} üzerinde {email}"
 
+#: packages/i18n/src/computer-preview.ts
+msgid "{excess, plural, one {Backup skipped. Move at least # file out of the workspace.} other {Backup skipped. Move at least # files out of the workspace.}}"
+msgstr "{excess, plural, one {Yedekleme atlandı. Çalışma alanından en az # dosyayı taşı.} other {Yedekleme atlandı. Çalışma alanından en az # dosyayı taşı.}}"
+
 #: apps/mobile/components/thread/message-bubble.tsx
 msgid "{from} messaged {to}"
 msgstr "{from}, {to} kişisine mesaj gönderdi"
@@ -596,10 +596,6 @@ msgstr "{from}, {to} kişisine mesaj gönderdi"
 #: packages/i18n/src/cron.ts
 msgid "{from} to {to}"
 msgstr "{from} - {to}"
-
-#: apps/web/src/components/messages/markdown-copy.tsx
-msgid "{from}–{to} of {total} rows"
-msgstr "{from}–{to} / {total} satır"
 
 #: apps/web/src/components/messages/markdown-copy.tsx
 msgid "{header}, column {index}"
@@ -1274,6 +1270,11 @@ msgstr "Botun, mesajlaşır gibi birkaç kısa mesajla yanıt vermesini ve çal�
 msgid "A command's output"
 msgstr "Bir komutun çıktısı"
 
+#: apps/mobile/app/(settings)/general.tsx
+#: apps/web/src/pages/settings/AccountSettingsOverlay.tsx
+msgid "A link from a bot can lead somewhere other than it shows."
+msgstr "Bir bottan gelen bağlantı, göründüğünden farklı bir yere götürebilir."
+
 #: apps/mobile/components/settings/approval-settings-rows.tsx
 #: apps/web/src/components/settings/ApprovalRulesSettings.tsx
 msgid "A model approves routine actions and asks you about the rest."
@@ -1283,8 +1284,10 @@ msgstr "Bir model rutin işlemleri onaylar, geri kalanını sana sorar."
 msgid "A product restock"
 msgstr "Bir ürünün yeniden stoğa girmesi"
 
+#: apps/mobile/app/page.tsx
 #: apps/mobile/lib/thread/send/thread-send.ts
 #: apps/web/src/pages/shell/composer/use-composer-actions.ts
+#: apps/web/src/pages/shell/composer/use-page-citations.ts
 msgid "A reply can quote up to {MAX_REPLY_QUOTES} passages."
 msgstr "Bir yanıt en fazla {MAX_REPLY_QUOTES} bölümü alıntılayabilir."
 
@@ -1463,6 +1466,7 @@ msgid "Active: {name}"
 msgstr "Etkin: {name}"
 
 #: apps/mobile/components/inbox/inbox-header.tsx
+#: apps/mobile/components/thread/special-message-card.tsx
 #: apps/mobile/components/vault/vault-item-sheet.tsx
 #: apps/mobile/lib/inbox/use-inbox-header.ts
 #: apps/web/src/components/vault/VaultItemActivity.tsx
@@ -1618,11 +1622,6 @@ msgstr "Kimlik doğrulayıcı anahtarı ekle"
 #: apps/web/src/pages/integrations/McpServersOverlay.tsx
 msgid "Add an HTTPS server URL."
 msgstr "Bir HTTPS sunucu URL'si gir."
-
-#: apps/mobile/components/thread/quote-sheet.tsx
-#: apps/web/src/pages/shell/composer/composer-quotes.tsx
-msgid "Add an optional comment…"
-msgstr "İsteğe bağlı yorum ekle…"
 
 #: apps/mobile/components/cards/AppConnectCard.tsx
 #: apps/mobile/components/composer/bot-chip-picker.tsx
@@ -1956,6 +1955,7 @@ msgstr "Tüm gün"
 msgid "All files"
 msgstr "Tüm dosyalar"
 
+#: apps/mobile/app/(settings)/account.tsx
 #: apps/web/src/pages/settings/UsageSettingsPanel.tsx
 msgid "All models"
 msgstr "Tüm modeller"
@@ -2631,6 +2631,10 @@ msgstr "Rutin kurmak için sohbette bu bota sor."
 msgid "Ask your bot about anything on your screen."
 msgstr "Botuna ekranındaki her şeyi sor."
 
+#: packages/i18n/src/computer-preview.ts
+msgid "Ask your bot to find files to move. Save a copy elsewhere first."
+msgstr "Botundan taşınacak dosyaları bulmasını iste. Önce bir kopyasını başka bir yere kaydet."
+
 #: apps/mobile/app/sign-in.tsx
 #: apps/web/src/pages/auth/PasswordResetUnavailable.tsx
 msgid "Ask your server administrator for help, or configure an email provider on the server to enable password resets."
@@ -2777,6 +2781,7 @@ msgstr "Kullanılabilir krediler"
 
 #: apps/mobile/components/settings/space-availability.tsx
 #: apps/web/src/components/integrations/space-availability.tsx
+#: apps/web/src/pages/integrations/McpServersOverlay.tsx
 msgid "Available in"
 msgstr "Kullanılabilir:"
 
@@ -2895,6 +2900,18 @@ msgstr "Toplantılara dön"
 #: apps/web/src/pages/auth/Auth.tsx
 msgid "Back to sign in"
 msgstr "Oturum açmaya geri dön"
+
+#: packages/i18n/src/computer-preview.ts
+msgid "Backup skipped. Check for large files."
+msgstr "Yedekleme atlandı. Büyük dosyaları kontrol et."
+
+#: packages/i18n/src/computer-preview.ts
+msgid "Backup skipped. Move at least {size} out of the workspace."
+msgstr "Yedekleme atlandı. Çalışma alanından en az {size} taşı."
+
+#: packages/i18n/src/computer-preview.ts
+msgid "Backup skipped. Too many files."
+msgstr "Yedekleme atlandı. Çok fazla dosya var."
 
 #: apps/mobile/app/(settings)/organization/models.tsx
 #: apps/web/src/components/models/ProviderSettingsForm.tsx
@@ -3678,6 +3695,7 @@ msgid "Change bot"
 msgstr "Botu değiştir"
 
 #: apps/mobile/lib/cards/run-error-presentation.ts
+#: apps/web/src/pages/shell/composer/chat-composer-area.tsx
 #: apps/web/src/pages/shell/composer/composer-error.tsx
 msgid "Change model"
 msgstr "Modeli değiştir"
@@ -3841,9 +3859,9 @@ msgstr "Bunu kendin kontrol et"
 msgid "Check with me before"
 msgstr "Şunlardan önce bana sor"
 
+#: apps/web/src/components/pages/OpenPage.tsx
 #: apps/web/src/components/pages/PageDrawing.tsx
 #: apps/web/src/components/pages/PageReviewHost.tsx
-#: apps/web/src/components/pages/PageViewHost.tsx
 #: apps/web/src/pages/PageAppPage.tsx
 msgid "Check your connection and try again."
 msgstr "Bağlantınızı kontrol edip yeniden deneyin."
@@ -4034,8 +4052,10 @@ msgstr "Seçili botlar"
 msgid "CI result"
 msgstr "CI sonucu"
 
+#: apps/mobile/app/page.tsx
 #: apps/mobile/components/thread/message-row.tsx
 #: apps/mobile/components/thread/quote-sheet.tsx
+#: apps/web/src/lib/pages/pages.ts
 #: apps/web/src/pages/shell/chat/quote-selection-button.tsx
 msgid "Cite"
 msgstr "Alıntıla"
@@ -4144,6 +4164,7 @@ msgstr "İstemci gizli anahtarı (isteğe bağlı)"
 #: apps/mobile/app/new-group.tsx
 #: apps/mobile/app/page.tsx
 #: apps/mobile/app/paywall.tsx
+#: apps/mobile/app/peer-chat.tsx
 #: apps/mobile/app/search.tsx
 #: apps/mobile/app/share.tsx
 #: apps/mobile/app/space-members.tsx
@@ -4219,6 +4240,7 @@ msgid "Close page"
 msgstr "Sayfayı kapat"
 
 #: apps/web/src/pages/shell/bots/bot-panel.tsx
+#: apps/web/src/pages/shell/chat/helper-details.tsx
 #: apps/web/src/pages/shell/side-panel.tsx
 #: apps/web/src/pages/space/GroupPanel.tsx
 msgid "Close panel"
@@ -4227,6 +4249,10 @@ msgstr "Paneli kapat"
 #: apps/web/src/components/messages/ArtifactFileCard.tsx
 msgid "Close preview"
 msgstr "Önizlemeyi kapat"
+
+#: apps/web/src/pages/shell/side-chat/side-chat-panel.tsx
+msgid "Close side chat"
+msgstr "Yan sohbeti kapat"
 
 #: apps/web/src/components/integrations/skills-dialog.tsx
 msgid "Close skills"
@@ -4285,6 +4311,10 @@ msgstr "Kod"
 msgid "Code from {host}"
 msgstr "{host} kodu"
 
+#: apps/web/src/components/messages/CodeModeActivity.tsx
+msgid "Code Mode for this run"
+msgstr "Bu çalıştırma için Kod Modu"
+
 #. js-lingui-explicit-id
 #: packages/i18n/src/avatar-messages.ts
 msgid "Coffee"
@@ -4334,8 +4364,11 @@ msgstr "Komut"
 msgid "Command menu"
 msgstr "Komut menüsü"
 
+#: apps/mobile/app/page-review.tsx
+#: apps/mobile/app/page.tsx
 #: apps/mobile/lib/pages/page-review-comments.tsx
 #: apps/web/src/components/pages/PageReviewComments.tsx
+#: apps/web/src/lib/pages/pages.ts
 #: apps/web/src/pages/space/Board.tsx
 msgid "Comment"
 msgstr "Yorum"
@@ -5160,7 +5193,7 @@ msgid "Could not change where this is available"
 msgstr "Kullanılabilir alanlar değiştirilemedi"
 
 #: apps/mobile/app/page-share.tsx
-#: apps/web/src/components/pages/PageViewHost.tsx
+#: apps/web/src/components/pages/OpenPage.tsx
 msgid "Could not change who can view this page. Try again."
 msgstr "Bu sayfayı kimin görebileceği değiştirilemedi. Tekrar deneyin."
 
@@ -5631,6 +5664,7 @@ msgstr "Çıktılar yüklenemedi."
 
 #: apps/mobile/app/(settings)/billing.tsx
 #: apps/mobile/app/paywall.tsx
+#: apps/mobile/lib/billing/access-gate.tsx
 #: apps/web/src/pages/settings/BillingSettingsPanel.tsx
 msgid "Could not load billing"
 msgstr "Faturalandırma yüklenemedi"
@@ -6142,8 +6176,8 @@ msgstr "Space yeniden adlandırılamadı"
 msgid "Could not rename the page."
 msgstr "Sayfa yeniden adlandırılamadı."
 
+#: apps/web/src/components/pages/OpenPage.tsx
 #: apps/web/src/components/pages/PagesList.tsx
-#: apps/web/src/components/pages/PageViewHost.tsx
 msgid "Could not rename this page. Try again."
 msgstr "Bu sayfa yeniden adlandırılamadı. Tekrar deneyin."
 
@@ -6677,7 +6711,8 @@ msgstr "Bildirimler güncellenemedi"
 msgid "Could not update phone access"
 msgstr "Telefon erişimi güncellenemedi"
 
-#: apps/web/src/components/pages/PageViewHost.tsx
+#: apps/mobile/app/page.tsx
+#: apps/web/src/components/pages/OpenPage.tsx
 #: apps/web/src/pages/space/Collections.tsx
 msgid "Could not update pin"
 msgstr "Sabitleme durumu güncellenemedi"
@@ -6773,6 +6808,10 @@ msgstr "Live onayı unutulamadı."
 msgid "Couldn't install this app. Try again."
 msgstr "Bu uygulama yüklenemedi. Yeniden dene."
 
+#: apps/web/src/components/messages/CodeModeActivity.tsx
+msgid "Couldn’t load activity. Reopen to retry."
+msgstr "Etkinlik yüklenemedi. Yeniden denemek için tekrar açın."
+
 #: apps/mobile/app/mail/index.tsx
 #: apps/web/src/pages/space/Mail.tsx
 msgid "Couldn't load conversation"
@@ -6800,6 +6839,10 @@ msgstr "Posta kutuları yüklenemedi"
 msgid "Couldn't load messaging settings"
 msgstr "Mesajlaşma ayarları yüklenemedi"
 
+#: apps/web/src/pages/shell/side-chat/side-chat-panel.tsx
+msgid "Couldn’t load older messages."
+msgstr "Eski mesajlar yüklenemedi."
+
 #: apps/web/src/components/pages/PagesList.tsx
 msgid "Couldn't load pages."
 msgstr "Sayfalar yüklenemedi."
@@ -6815,6 +6858,10 @@ msgstr "Paylaşılan botlar yüklenemedi"
 #: apps/web/src/pages/plugins/PluginSubmissionsPanel.tsx
 msgid "Couldn't load submissions"
 msgstr "Gönderimler yüklenemedi"
+
+#: apps/web/src/pages/shell/side-chat/side-chat-panel.tsx
+msgid "Couldn’t load the side chat."
+msgstr "Yan sohbet yüklenemedi."
 
 #: apps/web/src/pages/SharedPage.tsx
 msgid "Couldn't load this page. Try again."
@@ -6868,6 +6915,11 @@ msgstr "Canlı kontrol başlatılamadı. Ses ayarlarını kontrol edip tekrar de
 #: apps/mobile/app/computer.tsx
 msgid "Couldn't start the computer"
 msgstr "Bilgisayar başlatılamadı"
+
+#: apps/mobile/components/thread/side-chats.tsx
+#: apps/web/src/pages/shell/side-chat/use-side-chats.tsx
+msgid "Couldn’t start the side chat."
+msgstr "Yan sohbet başlatılamadı."
 
 #: apps/mobile/components/cards/OutgoingDraftCard.tsx
 #: apps/web/src/components/messages/OutgoingDraftCard.tsx
@@ -7064,6 +7116,10 @@ msgstr "Bölüm oluştur"
 msgid "Create space"
 msgstr "Alan oluştur"
 
+#: apps/mobile/app/new-group.tsx
+msgid "Create without a name"
+msgstr "Adsız oluştur"
+
 #: apps/mobile/app/sign-in.tsx
 #: apps/web/src/pages/auth/Auth.tsx
 msgid "Create your account"
@@ -7187,6 +7243,10 @@ msgstr "Özel bağlayıcı"
 #: apps/web/src/components/vault/VaultItemEditor.tsx
 msgid "Custom header"
 msgstr "Özel başlık"
+
+#: packages/i18n/src/billing.ts
+msgid "Custom models use current names. Usage is grouped by model ID across servers."
+msgstr "Özel modeller güncel adları kullanır. Kullanım, sunucular genelinde model kimliğine göre gruplanır."
 
 #: apps/mobile/app/sign-in.tsx
 msgid "Custom server"
@@ -7357,6 +7417,7 @@ msgstr "Varsayılan kapsam"
 #: apps/mobile/app/index.tsx
 #: apps/mobile/app/meeting-transcript.tsx
 #: apps/mobile/app/pages.tsx
+#: apps/mobile/app/paywall.tsx
 #: apps/mobile/app/routine.tsx
 #: apps/mobile/app/routines.tsx
 #: apps/mobile/components/bots/bot-profile-menu.tsx
@@ -8001,6 +8062,10 @@ msgstr "CSV indir"
 msgid "Download PDF"
 msgstr "PDF indir"
 
+#: apps/web/src/pages/shell/sidebar/sidebar-footer.tsx
+msgid "Downloading update… {percent}%"
+msgstr "Güncelleme indiriliyor… %{percent}"
+
 #: apps/web/src/components/DesktopUpdates.tsx
 msgid "Downloading…"
 msgstr "İndiriliyor…"
@@ -8079,7 +8144,9 @@ msgstr "Avatarı düzenle"
 msgid "Edit budget"
 msgstr "Bütçeyi düzenle"
 
+#. placeholder {0}: q.text
 #. placeholder {0}: quote.text
+#: apps/mobile/app/page.tsx
 #: apps/mobile/components/thread/thread-composer-dock.tsx
 msgid "Edit citation: {0}"
 msgstr "Alıntıyı düzenle: {0}"
@@ -9009,6 +9076,10 @@ msgstr "Portre oluştur"
 msgid "Generate a set"
 msgstr "Set oluştur"
 
+#: apps/web/src/components/messages/CodeModeActivity.tsx
+msgid "Generated"
+msgstr "Oluşturuldu"
+
 #: apps/mobile/app/(settings)/billing.tsx
 msgid "Get a free month for each friend who starts a trial."
 msgstr "Deneme başlatan her arkadaşın için bir ay ücretsiz kazan."
@@ -9438,6 +9509,10 @@ msgstr "Ne sıklıkla"
 msgid "How other bots see it"
 msgstr "Diğer botlar onu nasıl görüyor"
 
+#: apps/mobile/app/computer.tsx
+msgid "How to fix"
+msgstr "Nasıl düzeltilir"
+
 #: packages/i18n/src/account/server-admin.ts
 msgid "How to get access"
 msgstr "Erişim nasıl alınır"
@@ -9605,6 +9680,15 @@ msgstr "Aramada · {clock}"
 msgid "In cart"
 msgstr "Sepette"
 
+#: apps/mobile/app/page.tsx
+#: apps/web/src/components/pages/OpenPage.tsx
+msgid "In chat"
+msgstr "Sohbette"
+
+#: apps/mobile/app/page.tsx
+msgid "In chat list"
+msgstr "Sohbet listesinde"
+
 #: apps/mobile/lib/board/board.ts
 #: apps/mobile/lib/collections/crm-sheets.tsx
 #: apps/web/src/pages/space/collection-dialogs.tsx
@@ -9616,6 +9700,10 @@ msgstr "Devam ediyor"
 #: apps/web/src/pages/space/ticket-status.ts
 msgid "In review"
 msgstr "İncelemede"
+
+#: apps/web/src/components/pages/OpenPage.tsx
+msgid "In sidebar"
+msgstr "Kenar çubuğunda"
 
 #: apps/web/src/pages/routines/routine-editor/trigger-cards.tsx
 msgid "In stock"
@@ -9873,7 +9961,7 @@ msgstr "Şunları yapabilir:"
 msgid "It could not be opened. Try again from the sidebar."
 msgstr "Açılamadı. Kenar çubuğundan tekrar dene."
 
-#: apps/web/src/components/pages/PageViewHost.tsx
+#: apps/web/src/components/pages/OpenPage.tsx
 #: apps/web/src/pages/PageAppPage.tsx
 msgid "It may have been deleted, or it belongs to someone else."
 msgstr "Silinmiş veya başka birine ait olabilir."
@@ -10395,6 +10483,7 @@ msgstr "Hafıza ayarları yükleniyor…"
 msgid "Loading model catalog…"
 msgstr "Model kataloğu yükleniyor…"
 
+#: apps/mobile/app/(settings)/account.tsx
 #: apps/web/src/pages/settings/UsageSettingsPanel.tsx
 msgid "Loading model name…"
 msgstr "Model adı yükleniyor…"
@@ -10454,11 +10543,13 @@ msgstr "Ses sağlayıcıları yükleniyor…"
 #: apps/mobile/app/sign-in.tsx
 #: apps/mobile/components/integrations/integration-plugins.tsx
 #: apps/mobile/components/thread/thread-list-controls.tsx
+#: apps/mobile/lib/billing/access-gate.tsx
 #: apps/web/src/components/bot-templates/bot-templates-dialog.tsx
 #: apps/web/src/components/bot-templates/share-bot-template-dialog.tsx
 #: apps/web/src/components/credential-providers/ProviderLogins.tsx
 #: apps/web/src/components/integrations/plugin-marketplace.tsx
 #: apps/web/src/components/integrations/skills-dialog.tsx
+#: apps/web/src/components/messages/CodeModeActivity.tsx
 #: apps/web/src/components/PageLoading.tsx
 #: apps/web/src/components/spaces/OrganizationMembersSettings.tsx
 #: apps/web/src/components/spaces/SpaceMembersSettings.tsx
@@ -11103,10 +11194,12 @@ msgid "Model id"
 msgstr "Model kimliği"
 
 #: apps/mobile/app/(settings)/organization/models.tsx
+#: apps/web/src/pages/model-settings/deployment-model-settings.tsx
 #: apps/web/src/pages/settings/OrganizationModelsSettings.tsx
 msgid "Model ID"
 msgstr "Model kimliği"
 
+#: apps/mobile/app/(settings)/account.tsx
 #: apps/web/src/pages/settings/UsageSettingsPanel.tsx
 msgid "Model name unavailable"
 msgstr "Model adı kullanılamıyor"
@@ -11646,10 +11739,6 @@ msgstr "Sonraki ay"
 msgid "Next or previous bot"
 msgstr "Sonraki veya önceki bot"
 
-#: apps/web/src/components/messages/markdown-copy.tsx
-msgid "Next page"
-msgstr "Sonraki sayfa"
-
 #: apps/web/src/pages/shell/chat/products-block.tsx
 msgid "Next products"
 msgstr "Sonraki ürünler"
@@ -11965,6 +12054,10 @@ msgstr "Bu filtrelerle eşleşen çalıştırma yok."
 #: apps/web/src/pages/space/ActivityList.tsx
 msgid "No runs yet"
 msgstr "Henüz çalıştırma yok"
+
+#: apps/web/src/components/messages/CodeModeActivity.tsx
+msgid "No script available."
+msgstr "Kullanılabilir betik yok."
 
 #: apps/web/src/components/views/board-view.tsx
 msgid "No select field for board view"
@@ -12539,6 +12632,7 @@ msgstr "Bilgisayarı aç"
 msgid "Open computer settings"
 msgstr "Bilgisayar ayarlarını aç"
 
+#: apps/mobile/app/page.tsx
 #: apps/mobile/app/routine.tsx
 msgid "Open conversation"
 msgstr "Sohbeti aç"
@@ -12582,6 +12676,11 @@ msgstr "Rakazo'da aç"
 msgid "Open link"
 msgstr "Bağlantıyı aç"
 
+#: apps/mobile/app/(settings)/general.tsx
+#: apps/web/src/pages/settings/AccountSettingsOverlay.tsx
+msgid "Open links without asking"
+msgstr "Bağlantıları sormadan aç"
+
 #: apps/web/src/pages/shell/chat/chat-header.tsx
 msgid "Open navigation"
 msgstr "Gezinmeyi aç"
@@ -12608,6 +12707,11 @@ msgstr "Ekran Kaydı'nı aç"
 msgid "Open settings"
 msgstr "Ayarları aç"
 
+#: apps/mobile/lib/thread/send/thread-send.ts
+#: apps/web/src/pages/shell/composer/chat-composer-area.tsx
+msgid "Open Side chat first to attach files or reply."
+msgstr "Dosya eklemek veya yanıtlamak için önce Yan sohbeti aç."
+
 #: apps/web/src/pages/shell/sidebar/PointAskOffer.tsx
 msgid "Open System Settings"
 msgstr "Sistem Ayarları'nı aç"
@@ -12620,6 +12724,11 @@ msgstr "Açık görevler"
 #: packages/i18n/src/products/cart-checkout.ts
 msgid "Open the chat composer before checking out."
 msgstr "Ödemeye geçmeden önce sohbet yazma alanını aç."
+
+#: apps/mobile/lib/thread/send/thread-send.ts
+#: apps/web/src/pages/shell/composer/use-composer-actions.ts
+msgid "Open the main chat to send to a group or run a routine."
+msgstr "Bir gruba göndermek veya rutin çalıştırmak için ana sohbeti aç."
 
 #: apps/web/src/pages/auth/Auth.tsx
 msgid "Open the setup link from your server."
@@ -12663,6 +12772,7 @@ msgstr "Tarayıcınızın yazdırma penceresini açar. Hedef olarak PDF olarak k
 #: apps/mobile/app/(settings)/voice.tsx
 #: apps/web/src/components/account/SignupSurvey.tsx
 #: apps/web/src/pages/model-settings/connection-controls.tsx
+#: apps/web/src/pages/model-settings/deployment-model-settings.tsx
 #: apps/web/src/pages/onboarding/model-step.tsx
 #: apps/web/src/pages/settings/VoiceSettingsOverlay.tsx
 #: apps/web/src/pages/settings/VoiceSpeechModelRow.tsx
@@ -12793,6 +12903,7 @@ msgstr "Diğer uygulamalar"
 msgid "Other computers"
 msgstr "Diğer bilgisayarlar"
 
+#: apps/mobile/app/(settings)/model-connection.tsx
 #: apps/mobile/components/models/compatible-endpoint-form.tsx
 #: apps/web/src/components/models/FoundModelPicker.tsx
 #: apps/web/src/pages/model-settings/compatible-model-fields.tsx
@@ -12823,6 +12934,10 @@ msgstr "Çıktı"
 #: apps/web/src/pages/shell/bots/bot-panel.tsx
 msgid "Own computer"
 msgstr "Kendi bilgisayarı"
+
+#: apps/mobile/app/(settings)/billing.tsx
+msgid "Own key or subscription"
+msgstr "Kendi anahtarınız veya abonelik"
 
 #: apps/web/src/pages/shell/bots/avatar-studio-popover.tsx
 msgid "Own shape"
@@ -12865,10 +12980,6 @@ msgstr "Sayfa · Silindi"
 #: apps/web/src/components/pages/PageCard.tsx
 msgid "Page · Updated below"
 msgstr "Sayfa · Aşağıda güncellendi"
-
-#: apps/web/src/components/messages/markdown-copy.tsx
-msgid "Page {page} of {count}"
-msgstr "Sayfa {page} / {count}"
 
 #: apps/web/src/components/pages/PublicPageShell.tsx
 msgid "Page actions"
@@ -13130,6 +13241,10 @@ msgstr "Beklemede"
 msgid "Permissions"
 msgstr "İzinler"
 
+#: apps/web/src/pages/shell/composer/composer-parts.tsx
+msgid "Person"
+msgstr "Kişi"
+
 #: apps/web/src/pages/shell/bots/agent-import-plan.tsx
 msgid "Persona"
 msgstr "Kişilik"
@@ -13232,11 +13347,9 @@ msgstr "Bir MCP sunucusu seç"
 msgid "Pilot"
 msgstr "Pilot"
 
-#: apps/mobile/app/pages.tsx
 #: apps/mobile/components/inbox/bot-organize-modal.tsx
 #: apps/mobile/components/media/image-markup.tsx
 #: apps/mobile/lib/inbox/inbox-swipe.ts
-#: apps/web/src/components/pages/PagesList.tsx
 #: apps/web/src/pages/shell/chat/bot-context-menu.tsx
 #: apps/web/src/pages/shell/chat/image-markup.tsx
 msgid "Pin"
@@ -13247,8 +13360,18 @@ msgstr "Sabitle"
 msgid "Pin message"
 msgstr "Mesajı sabitle"
 
+#: apps/mobile/components/pages/page-pin-menu.ios.tsx
+#: apps/mobile/components/pages/page-pin-menu.tsx
+#: apps/web/src/components/pages/OpenPage.tsx
+msgid "Pin page"
+msgstr "Sayfayı sabitle"
+
+#: apps/mobile/app/pages.tsx
+msgid "Pin to chat list"
+msgstr "Sohbet listesine sabitle"
+
 #: apps/mobile/app/collections/index.tsx
-#: apps/web/src/components/pages/PageViewHost.tsx
+#: apps/web/src/components/pages/PagesList.tsx
 #: apps/web/src/pages/space/Collections.tsx
 msgid "Pin to sidebar"
 msgstr "Kenar çubuğuna sabitle"
@@ -13258,6 +13381,7 @@ msgstr "Kenar çubuğuna sabitle"
 #: apps/mobile/lib/inbox/bot-reorder.ts
 #: apps/mobile/lib/inbox/inbox-spaces.ts
 #: apps/web/src/components/pages/PagesList.tsx
+#: apps/web/src/pages/shell/chat/message-pins.tsx
 #: apps/web/src/pages/shell/sidebar/sidebar-pins.tsx
 #: apps/web/src/pages/shell/sidebar/use-sidebar-view.ts
 msgid "Pinned"
@@ -13456,10 +13580,6 @@ msgstr "Önceki eşleşme"
 #: apps/web/src/components/views/calendar-view.tsx
 msgid "Previous month"
 msgstr "Önceki ay"
-
-#: apps/web/src/components/messages/markdown-copy.tsx
-msgid "Previous page"
-msgstr "Önceki sayfa"
 
 #: apps/web/src/pages/shell/chat/products-block.tsx
 msgid "Previous products"
@@ -14436,6 +14556,10 @@ msgstr "{0} için kayıtlı girişin yerini alır"
 msgid "Replaces the login saved for {site}"
 msgstr "{site} için kayıtlı girişin yerine geçer"
 
+#: apps/web/src/components/messages/CodeModeActivity.tsx
+msgid "Replay"
+msgstr "Yeniden oynat"
+
 #: apps/mobile/app/(settings)/general.tsx
 msgid "Replies and completed work"
 msgstr "Yanıtlar ve tamamlanan işler"
@@ -14600,7 +14724,12 @@ msgstr "Güncellemek için yeniden başlat"
 msgid "Restarting interrupts work and loses unsaved changes. If the computer is gone, only the last saved workspace can be restored."
 msgstr "Yeniden başlatmak çalışmayı keser ve kaydedilmemiş değişiklikleri kaybettirir. Bilgisayar yoksa yalnızca en son kaydedilen çalışma alanı geri yüklenebilir."
 
+#: apps/web/src/pages/shell/sidebar/sidebar-footer.tsx
+msgid "Restarting to update…"
+msgstr "Güncellemek için yeniden başlatılıyor…"
+
 #: apps/web/src/components/computers/ComputerRestartButton.tsx
+#: apps/web/src/components/DesktopUpdates.tsx
 msgid "Restarting…"
 msgstr "Yeniden başlatılıyor…"
 
@@ -14863,10 +14992,6 @@ msgstr "Rutinler"
 #: apps/web/src/pages/auth/Paywall.tsx
 msgid "Routines that run while you're away"
 msgstr "Sen yokken çalışan rutinler"
-
-#: apps/web/src/components/messages/markdown-copy.tsx
-msgid "Row"
-msgstr "Satır"
 
 #. js-lingui-explicit-id
 #: packages/i18n/src/vault.ts
@@ -15545,6 +15670,11 @@ msgstr "10 dakika içinde {app} üzerinden <0>{code}</0> gönder."
 msgid "Send <0>{code}</0> to <1>{address}</1> from {app} within 10 minutes."
 msgstr "10 dakika içinde {app} üzerinden <1>{address}</1> adresine <0>{code}</0> gönder."
 
+#: apps/mobile/lib/thread/send/thread-send.ts
+#: apps/web/src/pages/shell/composer/chat-composer-area.tsx
+msgid "Send a message before starting a side chat."
+msgstr "Yan sohbet başlatmadan önce bir mesaj gönder."
+
 #: apps/web/src/pages/auth/Redeem.tsx
 msgid "Send a new code"
 msgstr "Yeni kod gönder"
@@ -15629,7 +15759,6 @@ msgid "Sending when transcription finishes…"
 msgstr "Yazıya dökme bitince gönderilecek…"
 
 #: apps/mobile/app/(settings)/feedback/index.tsx
-#: apps/mobile/components/thread/failed-send-bubble.tsx
 #: apps/web/src/components/account/FeedbackDialog.tsx
 #: apps/web/src/components/bot-templates/share-bot-template-dialog.tsx
 #: apps/web/src/components/messages/AskCard.tsx
@@ -15708,6 +15837,7 @@ msgstr "Sunucu güncellendi. Yeni sürümü kullanmak için yeniden yükle."
 #: apps/web/src/components/integrations/IntegrationSetup.tsx
 #: apps/web/src/pages/integrations/McpServerForm.tsx
 #: apps/web/src/pages/model-settings/compatible-model-fields.tsx
+#: apps/web/src/pages/model-settings/deployment-model-settings.tsx
 #: apps/web/src/pages/onboarding/model-step.tsx
 #: apps/web/src/pages/settings/VoiceSettingsOverlay.tsx
 #: apps/web/src/pages/shell/chat/message-cards.tsx
@@ -16126,6 +16256,16 @@ msgstr "Son ölçüm gösteriliyor"
 msgid "Showing the last loaded messages."
 msgstr "Son yüklenen mesajlar gösteriliyor."
 
+#: apps/mobile/components/composer/thread-composer.tsx
+#: apps/mobile/components/thread/header/chat-route-header.tsx
+#: apps/mobile/components/thread/side-chats.tsx
+#: apps/mobile/components/thread/thread-screen.tsx
+#: apps/web/src/pages/shell/composer/composer-mentions.tsx
+#: apps/web/src/pages/shell/side-chat/side-chat-panel.tsx
+#: apps/web/src/pages/shell/side-chat/use-side-chats.tsx
+msgid "Side chat"
+msgstr "Yan sohbet"
+
 #: apps/web/src/pages/settings/AccountSettingsOverlay.tsx
 #: apps/web/src/pages/settings/settings-search.ts
 msgid "Sidebar density"
@@ -16348,7 +16488,6 @@ msgstr "Beceriler"
 
 #: apps/mobile/app/(settings)/signup-survey.tsx
 #: apps/mobile/app/computer.tsx
-#: apps/mobile/app/new-group.tsx
 #: apps/mobile/components/cards/ComputerCard.tsx
 #: apps/web/src/components/account/SignupSurvey.tsx
 #: apps/web/src/components/computers/ComputerCard.tsx
@@ -16505,6 +16644,10 @@ msgstr "Dikkat gerektiren uyarılar için ses"
 #: apps/web/src/pages/routines/routine-editor/mcp-event-fields.tsx
 msgid "Source"
 msgstr "Kaynak"
+
+#: apps/web/src/components/messages/CodeModeActivity.tsx
+msgid "Source withheld for privacy."
+msgstr "Kaynak, gizlilik nedeniyle gösterilmiyor."
 
 #: apps/mobile/app/(settings)/_layout.tsx
 #: apps/mobile/app/new-bot.tsx
@@ -16668,6 +16811,10 @@ msgstr "Rakazo'yu kullanmaya başla"
 #: apps/web/src/pages/shell/composer/composer-parts.tsx
 msgid "Start voice chat"
 msgstr "Sesli sohbet başlat"
+
+#: packages/i18n/src/computer-preview.ts
+msgid "Start with old archives. Back them up elsewhere before removing them."
+msgstr "Eski arşivlerle başla. Kaldırmadan önce başka bir yere yedekle."
 
 #: apps/mobile/app/(settings)/billing.tsx
 #: apps/web/src/components/billing/ModelCredits.tsx
@@ -17676,10 +17823,10 @@ msgid "This page couldn't be shown."
 msgstr "Bu sayfa gösterilemedi."
 
 #: apps/mobile/lib/pages/page-card.tsx
+#: apps/web/src/components/pages/OpenPage.tsx
 #: apps/web/src/components/pages/PageCard.tsx
 #: apps/web/src/components/pages/PageDrawing.tsx
 #: apps/web/src/components/pages/PageReviewHost.tsx
-#: apps/web/src/components/pages/PageViewHost.tsx
 #: apps/web/src/pages/PageAppPage.tsx
 msgid "This page couldn't load"
 msgstr "Bu sayfa yüklenemedi"
@@ -17687,8 +17834,8 @@ msgstr "Bu sayfa yüklenemedi"
 #: apps/mobile/app/page-review.tsx
 #: apps/mobile/app/page-share.tsx
 #: apps/mobile/app/page.tsx
+#: apps/web/src/components/pages/OpenPage.tsx
 #: apps/web/src/components/pages/PageReviewHost.tsx
-#: apps/web/src/components/pages/PageViewHost.tsx
 #: apps/web/src/pages/PageAppPage.tsx
 #: apps/web/src/pages/SharedPage.tsx
 msgid "This page isn't available"
@@ -18011,6 +18158,12 @@ msgstr "Araç bağımsız değişkenleri bir JSON nesnesi olmalıdır"
 msgid "Tool arguments must be JSON"
 msgstr "Araç bağımsız değişkenleri JSON olmalıdır"
 
+#. placeholder {0}: item.inputBytes
+#. placeholder {1}: item.outputBytes
+#: apps/web/src/components/messages/CodeModeActivity.tsx
+msgid "Tool data {0} bytes, returned {1} bytes"
+msgstr "Araç verisi {0} bayt, döndürülen {1} bayt"
+
 #: apps/web/src/pages/routines/routine-editor/trigger-cards.tsx
 msgid "Tool name"
 msgstr "Araç adı"
@@ -18158,6 +18311,7 @@ msgstr "Güvenilen siteler"
 #: apps/mobile/components/routines/routine-run-history.tsx
 #: apps/mobile/components/thread/failed-send-bubble.tsx
 #: apps/mobile/components/ui/app-error-boundary.tsx
+#: apps/mobile/lib/billing/access-gate.tsx
 #: apps/mobile/lib/pages/page-load-failure.tsx
 #: apps/mobile/lib/pages/page-routine-action.tsx
 #: apps/web/src/components/credential-providers/ProviderLogins.tsx
@@ -18190,6 +18344,7 @@ msgstr "Tekrar dene"
 #: apps/mobile/app/index.tsx
 #: apps/mobile/app/meeting-calendar.tsx
 #: apps/mobile/app/new-organization.tsx
+#: apps/mobile/app/page.tsx
 #: apps/mobile/app/peer-chat.tsx
 #: apps/mobile/app/routine.tsx
 #: apps/mobile/app/routines.tsx
@@ -18319,6 +18474,7 @@ msgstr "Birim"
 msgid "Unlink"
 msgstr "Bağlantıyı kaldır"
 
+#: apps/mobile/app/(settings)/account.tsx
 #: apps/web/src/pages/settings/UsageSettingsPanel.tsx
 msgid "Unlisted model"
 msgstr "Listede olmayan model"
@@ -18330,18 +18486,20 @@ msgstr "Listede olmayan model"
 msgid "Unmute"
 msgstr "Sesi aç"
 
-#: apps/mobile/app/pages.tsx
 #: apps/mobile/components/inbox/bot-organize-modal.tsx
 #: apps/mobile/components/inbox/pinned-pages-section.tsx
 #: apps/mobile/lib/inbox/inbox-swipe.ts
-#: apps/web/src/components/pages/PagesList.tsx
 #: apps/web/src/pages/shell/chat/bot-context-menu.tsx
 #: apps/web/src/pages/shell/sidebar/sidebar-pins.tsx
 msgid "Unpin"
 msgstr "Sabitlemeyi kaldır"
 
+#: apps/mobile/app/pages.tsx
+msgid "Unpin from chat list"
+msgstr "Sohbet listesinden kaldır"
+
 #: apps/mobile/app/collections/index.tsx
-#: apps/web/src/components/pages/PageViewHost.tsx
+#: apps/web/src/components/pages/PagesList.tsx
 #: apps/web/src/pages/space/Collections.tsx
 msgid "Unpin from sidebar"
 msgstr "Kenar çubuğundan kaldır"
@@ -18902,6 +19060,10 @@ msgstr "Video modeli"
 #: apps/web/src/pages/plugins/plugin-browse.tsx
 msgid "View all"
 msgstr "Tümünü gör"
+
+#: apps/web/src/pages/shell/chat/helper-details.tsx
+msgid "View files in chat"
+msgstr "Sohbetteki dosyaları görüntüle"
 
 #: apps/mobile/components/thread/products-block.tsx
 #: apps/web/src/pages/shell/chat/products-block.tsx
@@ -19536,8 +19698,8 @@ msgstr "Kartından ücret alınmadı"
 
 #: apps/mobile/app/page-review.tsx
 #: apps/mobile/app/page.tsx
+#: apps/web/src/components/pages/OpenPage.tsx
 #: apps/web/src/components/pages/PageReviewHost.tsx
-#: apps/web/src/components/pages/PageViewHost.tsx
 #: apps/web/src/pages/PageAppPage.tsx
 msgid "Your changes aren't saved. Check your connection."
 msgstr "Değişikliklerin kaydedilmedi. Bağlantını kontrol et."
@@ -19654,7 +19816,6 @@ msgstr "Oturumunun süresi doldu"
 msgid "Your skills"
 msgstr "Becerilerin"
 
-#: apps/mobile/app/(settings)/billing.tsx
 #: apps/mobile/app/paywall.tsx
 #: apps/web/src/components/billing/ModelCredits.tsx
 msgid "Your subscription or API key"

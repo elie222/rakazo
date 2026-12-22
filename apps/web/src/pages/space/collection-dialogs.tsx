@@ -1,6 +1,7 @@
 import { Trans, useLingui } from "@lingui/react/macro";
 import type { Collection, CollectionField, CollectionRecord } from "@rakazo/contracts";
 import { defaultCollectionFields } from "@rakazo/contracts";
+import { collectionRecordTitle, formatFieldValue } from "@rakazo/core";
 import {
   Badge,
   Button,
@@ -27,11 +28,7 @@ import { Pencil, Trash2 } from "lucide-react";
 import { useEffect, useState } from "react";
 import { ConfirmDialog } from "../../components/ConfirmDialog";
 import { IconTooltip } from "../../components/IconTooltip";
-import {
-  collectionRecordTitle,
-  fieldDateKey,
-  formatFieldValue,
-} from "../../components/views/record-format";
+import { fieldDateKey } from "../../components/views/record-format";
 import { useSave, useSpaceQueries } from "../../lib/query/query";
 
 export function CreateCollectionDialog({
@@ -86,34 +83,36 @@ export function CreateCollectionDialog({
             create.run(undefined);
           }}
         >
-          <FieldGroup>
-            <Field>
-              <FieldLabel htmlFor="col-new-name">
-                <Trans>Name</Trans>
-              </FieldLabel>
-              <Input
-                id="col-new-name"
-                value={name}
-                onChange={(e) => setName(e.target.value)}
-                placeholder={t`Contacts, Deals, Projects`}
-                required
-              />
-            </Field>
-            <Field orientation="horizontal">
-              <FieldLabel htmlFor="col-new-status">
-                <Trans>Include status field</Trans>
-              </FieldLabel>
-              <Switch id="col-new-status" checked={withStatus} onCheckedChange={setWithStatus} />
-            </Field>
-            <DialogFooter>
-              <Button type="button" variant="secondary" onClick={() => onOpenChange(false)}>
-                <Trans>Cancel</Trans>
-              </Button>
-              <Button type="submit" disabled={create.pending || !name.trim()}>
-                <Trans>Create</Trans>
-              </Button>
-            </DialogFooter>
-          </FieldGroup>
+          <fieldset className="min-w-0" disabled={create.pending}>
+            <FieldGroup>
+              <Field>
+                <FieldLabel htmlFor="col-new-name">
+                  <Trans>Name</Trans>
+                </FieldLabel>
+                <Input
+                  id="col-new-name"
+                  value={name}
+                  onChange={(e) => setName(e.target.value)}
+                  placeholder={t`Contacts, Deals, Projects`}
+                  required
+                />
+              </Field>
+              <Field orientation="horizontal">
+                <FieldLabel htmlFor="col-new-status">
+                  <Trans>Include status field</Trans>
+                </FieldLabel>
+                <Switch id="col-new-status" checked={withStatus} onCheckedChange={setWithStatus} />
+              </Field>
+              <DialogFooter>
+                <Button type="button" variant="secondary" onClick={() => onOpenChange(false)}>
+                  <Trans>Cancel</Trans>
+                </Button>
+                <Button type="submit" disabled={create.pending || !name.trim()}>
+                  <Trans>Create</Trans>
+                </Button>
+              </DialogFooter>
+            </FieldGroup>
+          </fieldset>
         </form>
       </DialogContent>
     </Dialog>
@@ -169,24 +168,26 @@ export function CreateRecordDialog({
             save.run(undefined);
           }}
         >
-          <FieldGroup>
-            {editableFields.map((field) => (
-              <RecordFieldEditor
-                key={field.id}
-                field={field}
-                value={values[field.id]}
-                onChange={(val) => setValues((prev) => ({ ...prev, [field.id]: val }))}
-              />
-            ))}
-            <DialogFooter>
-              <Button type="button" variant="secondary" onClick={() => onOpenChange(false)}>
-                <Trans>Cancel</Trans>
-              </Button>
-              <Button type="submit" disabled={save.pending}>
-                <Trans>Save</Trans>
-              </Button>
-            </DialogFooter>
-          </FieldGroup>
+          <fieldset className="min-w-0" disabled={save.pending}>
+            <FieldGroup>
+              {editableFields.map((field) => (
+                <RecordFieldEditor
+                  key={field.id}
+                  field={field}
+                  value={values[field.id]}
+                  onChange={(val) => setValues((prev) => ({ ...prev, [field.id]: val }))}
+                />
+              ))}
+              <DialogFooter>
+                <Button type="button" variant="secondary" onClick={() => onOpenChange(false)}>
+                  <Trans>Cancel</Trans>
+                </Button>
+                <Button type="submit" disabled={save.pending}>
+                  <Trans>Save</Trans>
+                </Button>
+              </DialogFooter>
+            </FieldGroup>
+          </fieldset>
         </form>
       </DialogContent>
     </Dialog>
@@ -501,47 +502,49 @@ export function RecordDetailSheet({
                 save.run(undefined);
               }}
             >
-              <FieldGroup>
-                {displayFields.map((field) => (
-                  <RecordFieldEditor
-                    key={field.id}
-                    field={field}
-                    value={
-                      field.id in dirtyValues ? dirtyValues[field.id] : record.values[field.id]
+              <fieldset className="min-w-0" disabled={save.pending}>
+                <FieldGroup>
+                  {displayFields.map((field) => (
+                    <RecordFieldEditor
+                      key={field.id}
+                      field={field}
+                      value={
+                        field.id in dirtyValues ? dirtyValues[field.id] : record.values[field.id]
+                      }
+                      onChange={(val) => setDirtyValues((prev) => ({ ...prev, [field.id]: val }))}
+                    />
+                  ))}
+                  <FormActions
+                    className="pt-2"
+                    destructive={
+                      <Button
+                        type="button"
+                        variant="destructive-secondary"
+                        size="sm"
+                        disabled={remove.pending}
+                        onClick={() => setConfirmDelete(true)}
+                      >
+                        <Trash2 data-icon="inline-start" aria-hidden="true" />
+                        <Trans>Delete</Trans>
+                      </Button>
                     }
-                    onChange={(val) => setDirtyValues((prev) => ({ ...prev, [field.id]: val }))}
-                  />
-                ))}
-                <FormActions
-                  className="pt-2"
-                  destructive={
+                  >
                     <Button
                       type="button"
-                      variant="destructive-secondary"
-                      size="sm"
-                      disabled={remove.pending}
-                      onClick={() => setConfirmDelete(true)}
+                      variant="secondary"
+                      onClick={() => {
+                        setDirtyValues({});
+                        setEditing(false);
+                      }}
                     >
-                      <Trash2 data-icon="inline-start" aria-hidden="true" />
-                      <Trans>Delete</Trans>
+                      <Trans>Cancel</Trans>
                     </Button>
-                  }
-                >
-                  <Button
-                    type="button"
-                    variant="secondary"
-                    onClick={() => {
-                      setDirtyValues({});
-                      setEditing(false);
-                    }}
-                  >
-                    <Trans>Cancel</Trans>
-                  </Button>
-                  <Button type="submit" disabled={save.pending}>
-                    <Trans>Save</Trans>
-                  </Button>
-                </FormActions>
-              </FieldGroup>
+                    <Button type="submit" disabled={save.pending}>
+                      <Trans>Save</Trans>
+                    </Button>
+                  </FormActions>
+                </FieldGroup>
+              </fieldset>
             </form>
           )}
         </SheetContent>

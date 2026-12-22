@@ -362,28 +362,35 @@ export async function returnHelperOutcome(
       outcome.status === "stopped"
         ? STOPPED_HELPER_RESULT
         : helperResultText(outcome.text.trim() || "done.", undefined, RESULT_LIMIT);
-    const settled: HelperBlock = {
-      ...helper,
-      status: outcome.status === "completed" ? "completed" : "failed",
-      progress: undefined,
-      result,
+    const settle = async (
+      detail?: Pick<HelperBlock, "activity" | "filesMessageId">,
+      wakeRunId?: string,
+    ) => {
+      const settled: HelperBlock = {
+        ...helper,
+        status: outcome.status === "completed" ? "completed" : "failed",
+        ...detail,
+        progress: undefined,
+        result,
+      };
+      const next = changeMessageBlocks(card, (block) => (block === helper ? settled : block));
+      if (!next) return null;
+      const nextBlocks = next.blocks;
+      await tx.message.update({ where: { id: card.id }, data: { blocks: next.stored } });
+      const event = await appendEventInTransaction(tx, {
+        spaceId: run.spaceId,
+        threadId: card.threadId,
+        botId: run.botId,
+        type: "thread.message.updated",
+        payload: { messageId: card.id, role: "bot", blocks: nextBlocks },
+      });
+      return { threadId: card.threadId, eventSeq: event.seq, wakeRunId };
     };
-    const next = changeMessageBlocks(card, (block) => (block === helper ? settled : block));
-    if (!next) return null;
-    const nextBlocks = next.blocks;
-    await tx.message.update({ where: { id: card.id }, data: { blocks: next.stored } });
-    const event = await appendEventInTransaction(tx, {
-      spaceId: run.spaceId,
-      threadId: card.threadId,
-      botId: run.botId,
-      type: "thread.message.updated",
-      payload: { messageId: card.id, role: "bot", blocks: nextBlocks },
-    });
     if (
       outcome.status === "stopped" ||
       (card.thread?.group && (card.thread.group.archivedAt || !card.thread.group.members.length))
     )
-      return { threadId: card.threadId, eventSeq: event.seq };
+      return settle();
     // Like the cloud-agent wake: only for a person still in the space and a bot still active
     // there. In a shared space that bot may be another member's; the turn runs as this person.
     const [member, bot] = await Promise.all([
@@ -396,7 +403,7 @@ export async function returnHelperOutcome(
         select: { id: true },
       }),
     ]);
-    if (!member || !bot) return { threadId: card.threadId, eventSeq: event.seq };
+    if (!member || !bot) return settle();
     const task = await tx.task.create({
       data: {
         spaceId: run.spaceId,
@@ -421,12 +428,27 @@ export async function returnHelperOutcome(
       },
       select: { id: true },
     });
+    // The last model turn may already have started when the user replied.
+    // Let this helper's result turn take any reply the helper missed.
+    await tx.steeringMessage.updateMany({
+      where: {
+        runId: run.id,
+        message: { threadId: card.threadId, replyToMessageId: card.id },
+        ...(outcome.status === "completed" ? { claimedAt: null } : {}),
+      },
+      data: { runId: wake.id, claimedAt: null },
+    });
     // Only the helper's own thread: whatever it already posted to this chat (an ask) is there.
     const replies = await tx.message.findMany({
       where: { runId: run.id, role: "bot", threadId: { not: card.threadId } },
       orderBy: { seq: "asc" },
       select: { id: true, blocks: true },
     });
+    const output = replies.flatMap((reply) => storedMessageBlocks(reply));
+    // Only public action labels and counts, never notes, tool arguments or private text.
+    const activity = output.flatMap((block) =>
+      block.kind === "steps" ? block.steps.map(({ label, count }) => ({ label, count })) : [],
+    );
     const attachments = await shownInParentChat(
       tx,
       run,
@@ -434,9 +456,9 @@ export async function returnHelperOutcome(
         groupId: card.thread?.groupId ?? null,
         memberUserId: card.thread?.memberUserId ?? null,
       },
-      replies.flatMap((reply) => storedMessageBlocks(reply)),
+      output,
     );
-    let eventSeq = event.seq;
+    let filesMessageId: string | undefined;
     if (attachments.length) {
       const attached = await createThreadMessageInTransaction(tx, {
         threadId: card.threadId,
@@ -445,18 +467,21 @@ export async function returnHelperOutcome(
         runId: wake.id,
         blocks: attachments,
       });
-      eventSeq = (
-        await appendEventInTransaction(tx, {
-          spaceId: run.spaceId,
-          threadId: card.threadId,
-          botId: run.botId,
-          runId: wake.id,
-          type: "thread.message.created",
-          payload: { messageId: attached.id, role: "bot", blocks: attachments },
-        })
-      ).seq;
+      if (attachments.some((block) => block.kind === "file" || block.kind === "image"))
+        filesMessageId = attached.id;
+      await appendEventInTransaction(tx, {
+        spaceId: run.spaceId,
+        threadId: card.threadId,
+        botId: run.botId,
+        runId: wake.id,
+        type: "thread.message.created",
+        payload: { messageId: attached.id, role: "bot", blocks: attachments },
+      });
     }
-    return { threadId: card.threadId, eventSeq, wakeRunId: wake.id };
+    return settle(
+      { ...(activity.length ? { activity } : {}), ...(filesMessageId ? { filesMessageId } : {}) },
+      wake.id,
+    );
   }, THREAD_LOCK_TRANSACTION_OPTIONS);
   if (!committed) return;
   await deps.events.notify(committed.threadId, committed.eventSeq);

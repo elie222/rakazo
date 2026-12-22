@@ -71,7 +71,7 @@ async function claimSteeringOnce(
         userId: true,
         trigger: true,
         delegatedFromRunId: true,
-        sourceMessage: { select: { id: true, blocks: true } },
+        sourceMessage: { select: { id: true, blocks: true, threadId: true } },
       },
     });
     if (!run || run.trigger === "created") return [];
@@ -139,7 +139,11 @@ async function claimSteeringOnce(
             ? [pendingWhere, { runId: input.runId }]
             : [{ runId: input.runId }],
         message: {
-          threadId: input.threadId,
+          // A direct reply lives in the chat with the helper's card. Never read
+          // other messages from that chat or another helper's replies.
+          ...(run.trigger === BACKGROUND_HELPER_TRIGGER && run.sourceMessage
+            ? { threadId: run.sourceMessage.threadId, replyToMessageId: run.sourceMessage.id }
+            : { threadId: input.threadId }),
           // Private follow-ups remain unclaimed for the existing private continuation.
           ...(channelId
             ? { blocks: { array_contains: [{ kind: "channel_message", channelId }] } }
@@ -279,9 +283,9 @@ export async function discardAnsweredSteering(
  * continuation again, without end. Anything else handed to it waits for a run of its own.
  */
 export async function settleCompletedRunSteering(tx: Prisma.TransactionClient, runId: string) {
-  const { sourceMessage } = await tx.run.findUniqueOrThrow({
+  const { threadId, sourceMessage } = await tx.run.findUniqueOrThrow({
     where: { id: runId },
-    select: { sourceMessage: { select: { threadId: true, seq: true } } },
+    select: { threadId: true, sourceMessage: { select: { threadId: true, seq: true } } },
   });
   await tx.steeringMessage.deleteMany({
     where: {
@@ -295,7 +299,11 @@ export async function settleCompletedRunSteering(tx: Prisma.TransactionClient, r
       ],
     },
   });
-  await tx.steeringMessage.updateMany({ where: { runId }, data: { runId: null } });
+  // Late replies in the parent chat stay bound until the helper returns its result.
+  await tx.steeringMessage.updateMany({
+    where: { runId, message: { threadId } },
+    data: { runId: null },
+  });
 }
 
 /** Release steering a failed reply never answered. Return whether its source can be retried. */
@@ -317,7 +325,9 @@ export async function settleFailedRunSteering(
   await tx.steeringMessage.updateMany({
     where: {
       runId: input.runId,
-      message: sourceMessage ? { seq: { gt: sourceMessage.seq } } : undefined,
+      message: sourceMessage
+        ? { threadId: input.threadId, seq: { gt: sourceMessage.seq } }
+        : undefined,
     },
     data: { runId: null },
   });

@@ -3,6 +3,7 @@ import { useTimeout } from "@rakazo/chat-ui/hooks";
 import { botColors, typeScale } from "@rakazo/ui-tokens";
 import type { NativeStackNavigationProp } from "expo-router";
 import { useFocusEffect, useNavigation, useRouter } from "expo-router";
+import type { ReactElement } from "react";
 import {
   useCallback,
   useContext,
@@ -12,7 +13,7 @@ import {
   useState,
   useSyncExternalStore,
 } from "react";
-import type { TextInputInstance } from "react-native";
+import type { StyleProp, TextInputInstance, TextStyle } from "react-native";
 import {
   AccessibilityInfo,
   Alert,
@@ -307,7 +308,7 @@ export default function SearchSheet() {
               </View>
               {/* Two lines, so the matched words fit after the text before them. */}
               <Text numberOfLines={2} style={styles.preview}>
-                {item.preview}
+                {highlightSearchPreview(item.preview, query, styles.previewMatch)}
               </Text>
             </View>
           </Pressable>
@@ -371,8 +372,35 @@ function createStyles() {
       ...typeScale.secondary,
       writingDirection: "auto",
     },
+    previewMatch: {
+      color: native.label,
+      fontWeight: "600",
+    },
     empty: { color: native.secondaryLabel, fontSize: 16, paddingHorizontal: 20, paddingTop: 28 },
     failure: { alignItems: "flex-start", gap: 12, paddingHorizontal: 20, paddingTop: 28 },
     error: { color: tokens.destructive, fontSize: 14 },
   });
+}
+
+function highlightSearchPreview(preview: string, query: string, matchStyle: StyleProp<TextStyle>) {
+  const needle = query.trim();
+  if (!needle) return preview;
+  const lowerPreview = preview.toLowerCase();
+  const lowerNeedle = needle.toLowerCase();
+  const parts: Array<string | ReactElement> = [];
+  let start = 0;
+  let matchIndex = lowerPreview.indexOf(lowerNeedle, start);
+  while (matchIndex !== -1) {
+    if (matchIndex > start) parts.push(preview.slice(start, matchIndex));
+    parts.push(
+      <Text key={matchIndex} style={matchStyle}>
+        {preview.slice(matchIndex, matchIndex + needle.length)}
+      </Text>,
+    );
+    start = matchIndex + needle.length;
+    matchIndex = lowerPreview.indexOf(lowerNeedle, start);
+  }
+  if (parts.length === 0) return preview;
+  if (start < preview.length) parts.push(preview.slice(start));
+  return parts;
 }

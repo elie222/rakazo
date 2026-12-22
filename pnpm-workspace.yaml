@@ -94,6 +94,7 @@ patchedDependencies:
   "@daytona/sdk@0.231.0": patches/@daytona__sdk@0.231.0.patch
   "@expo/ui@58.1.1": patches/@expo__ui@58.1.1.patch
   dockerode@5.0.1: patches/dockerode@5.0.1.patch
+  expo-audio@58.0.12: patches/expo-audio@58.0.12.patch
   expo-sharing@58.0.24: patches/expo-sharing@58.0.24.patch
   expo-speech@58.0.4: patches/expo-speech@58.0.4.patch
   fflate@0.8.3: patches/fflate@0.8.3.patch
