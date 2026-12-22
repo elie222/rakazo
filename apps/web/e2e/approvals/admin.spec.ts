@@ -20,6 +20,20 @@ test("server admins can open the admin tools from one page", async ({ page }, te
   await page.route("**/rpc/releaseFreshness", (route) =>
     route.fulfill({ json: { json: { latestRelease: "v0.18.0", daysBehind: 21 } } }),
   );
+  await page.route("**/rpc/updater/status", (route) =>
+    route.fulfill({
+      json: {
+        json: {
+          available: false,
+          running: false,
+          currentTag: null,
+          previousTag: null,
+          revision: "1a2b3c4d5e6f1a2b3c4d5e6f1a2b3c4d5e6f1a2b",
+          lastRun: null,
+        },
+      },
+    }),
+  );
   await page.goto("/admin");
 
   await expect(page.getByText("This server is 21 days behind v0.18.0.")).toBeVisible();
@@ -27,6 +41,7 @@ test("server admins can open the admin tools from one page", async ({ page }, te
     "href",
     "https://rakazo.com/docs/self-host-upgrading/",
   );
+  await expect(page.getByText("Server version: 1a2b3c4", { exact: true })).toBeVisible();
   const freeAccess = page.getByRole("link", { name: "Free access" });
   const pluginSubmissions = page.getByRole("link", { name: "Plugin submissions" });
   await expect(freeAccess).toHaveAttribute("href", "/admin/access");
@@ -41,6 +56,7 @@ test("server admins can open the admin tools from one page", async ({ page }, te
     await page.reload();
     await expect(page.getByRole("heading", { name: "Admin" })).toBeVisible();
     await expect(page.getByText("This server is 21 days behind v0.18.0.")).toBeVisible();
+    await expect(page.getByText("Server version: 1a2b3c4", { exact: true })).toBeVisible();
     await captureScreenshot(page, testInfo, `admin-home-${theme}`);
   }
 });
@@ -189,6 +205,7 @@ test("an admin can trigger a server update when the updater sidecar is enabled",
   await page.goto("/admin");
   const section = page.getByTestId("server-update-section");
   await expect(section.getByText("Update available")).toBeVisible();
+  await expect(section.getByText("Server version: 1111111", { exact: true })).toBeVisible();
   const updateButton = section.getByRole("button", { name: "Update server" });
   await expect(updateButton).toBeEnabled();
 
