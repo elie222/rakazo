@@ -508,7 +508,7 @@ function CreateCalendarEntryDialog({
   });
 
   return (
-    <Dialog open={open} onOpenChange={onOpenChange}>
+    <Dialog open={open} onOpenChange={(next) => !create.pending && onOpenChange(next)}>
       <DialogContent>
         <DialogHeader>
           <DialogTitle>
@@ -687,7 +687,7 @@ function CalendarEntryDetailDialog({
 
   return (
     <>
-      <Dialog open onOpenChange={(open) => !open && onClose()}>
+      <Dialog open onOpenChange={(open) => !open && !update.pending && onClose()}>
         <DialogContent>
           <DialogHeader>
             <DialogTitle>{editing ? t`Edit entry` : entry.title}</DialogTitle>

@@ -261,3 +261,42 @@ it("keeps local changes during refresh and reads refreshed data after Cancel", a
     unmount();
   }
 });
+
+it("keeps a pending edit recoverable through a close attempt and failed save", async () => {
+  const { unmount } = await openEntry();
+  const update = deferred<void>();
+  api.calendar.updateEntry.mockReset().mockReturnValueOnce(update.promise).mockResolvedValue({});
+  try {
+    await click("Edit");
+    await fill("cal-edit-title", "Revised");
+    await click("Save");
+    await click("Close");
+    await act(async () => update.reject(new Error("Offline")));
+    expect(input("cal-edit-title")?.value).toBe("Revised");
+    await click("Save");
+    expect(api.calendar.updateEntry).toHaveBeenCalledTimes(2);
+    expect(input("cal-edit-title")).toBeNull();
+  } finally {
+    unmount();
+  }
+});
+
+it("keeps a pending creation recoverable after dismissal and failure", async () => {
+  api.calendar.range.mockResolvedValue([]);
+  const create = deferred<void>();
+  api.calendar.createEntry.mockReset().mockReturnValueOnce(create.promise).mockResolvedValue({});
+  const unmount = await mount();
+  try {
+    await click("New");
+    await fill("cal-new-title", "Workshop");
+    await click("Save");
+    await click("Close");
+    await act(async () => create.reject(new Error("Offline")));
+    expect(input("cal-new-title")?.value).toBe("Workshop");
+    await click("Save");
+    expect(api.calendar.createEntry).toHaveBeenCalledTimes(2);
+    await vi.waitFor(() => expect(input("cal-new-title")).toBeNull());
+  } finally {
+    unmount();
+  }
+});
