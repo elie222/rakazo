@@ -751,6 +751,7 @@ describe("web markdown footnotes", () => {
     expect(scrolled.map((element) => element.textContent?.trim())).toEqual([
       expect.stringContaining("Second source"),
     ]);
+    expect(document.activeElement).toBe(second.querySelector("li[id]"));
     expect(open).not.toHaveBeenCalled();
     open.mockRestore();
     Element.prototype.scrollIntoView = scrollIntoView;

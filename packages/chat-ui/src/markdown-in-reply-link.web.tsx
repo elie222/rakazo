@@ -13,9 +13,14 @@ export function InReplyAnchor({
         event.preventDefault();
         const reply = event.currentTarget.closest(".rk-chat-markdown");
         const id = href.slice(1);
-        [...(reply?.querySelectorAll("[id]") ?? [])]
-          .find((element) => element.id === id)
-          ?.scrollIntoView({ block: "nearest" });
+        const target = [...(reply?.querySelectorAll<HTMLElement>("[id]") ?? [])].find(
+          (element) => element.id === id,
+        );
+        if (!target) return;
+        // Focus follows, as the browser's own jump would move it, so Tab continues from the note.
+        if (!target.matches("a[href], [tabindex]")) target.tabIndex = -1;
+        target.focus({ preventScroll: true });
+        target.scrollIntoView({ block: "nearest" });
       }}
     />
   );
