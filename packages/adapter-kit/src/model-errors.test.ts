@@ -40,6 +40,10 @@ describe("transient model errors", () => {
     ].map((message): [string, unknown] => [message, { status: 429, message }]),
     ["service unavailable", { status: 503, message: "service unavailable" }],
     ["bad gateway", new Error("502 Bad Gateway")],
+    [
+      "gateway reporting a failed provider behind it",
+      'openai-compatible API error (424): {"code":"server_error","message":"Provider \'example\' errored"}',
+    ],
     ["empty truncated stream", new Error("Stream ended without finish_reason")],
     [
       "stream ended without a finish reason",

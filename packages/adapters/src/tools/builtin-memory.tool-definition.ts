@@ -105,7 +105,7 @@ export const memoryTools: ConnectorTool[] = [
   {
     name: "send_email",
     description:
-      "Send email from your own address to your owner's verified address or an operator-approved recipient. If external replies are enabled, you can also reply to the authenticated sender of an incoming email received in the last 30 days. Pass its id as inReplyTo to keep the thread; the subject defaults to Re: its subject. Every To and CC recipient, including failed attempts, counts against the account's rolling 24-hour allowance, initially ten deliveries shared by all its bots. For other recipients, offer to use the owner's connected email app with their permission. Replies come back to your inbox. Write as yourself, never as your owner. Never put passwords or codes in an email.",
+      "Send from your own address. New To and CC addresses may prompt your owner for approval. If external replies are enabled, you can also reply to the authenticated sender of an incoming email received in the last 30 days. Pass its id as inReplyTo to keep the thread; the subject defaults to Re: its subject. Every To and CC recipient, including failed attempts, counts against the account's rolling 24-hour allowance, initially ten deliveries shared by all its bots. If blocked, tell the owner which addresses need approval. Replies come back to your inbox. Write as yourself, never as your owner. Never put passwords or codes in an email.",
     inputSchema: {
       type: "object",
       properties: {

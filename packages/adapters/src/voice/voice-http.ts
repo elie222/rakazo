@@ -12,6 +12,9 @@ import { readBodyCapped } from "../web/web-ssrf.js";
 
 export const MAX_SPEAK_CHARS = 2000;
 export const MAX_VOICE_JSON_BYTES = 1024 * 1024;
+/** A JSON reply that carries a whole clip as base64, which is a third longer than its bytes. */
+export const MAX_VOICE_AUDIO_JSON_BYTES =
+  Math.ceil(MAX_VOICE_AUDIO_BYTES / 3) * 4 + MAX_VOICE_JSON_BYTES;
 const VOICE_RESPONSE_TOO_LARGE = "Voice response is too large.";
 
 /** Header-safe speech model id. A connection override wins over the deployment default. */
@@ -65,11 +68,11 @@ export async function readVoiceText(res: Response): Promise<string | null> {
 
 export async function readVoiceJson(
   res: Response,
-  options: { requireValid?: boolean; rawOnInvalid?: boolean } = {},
+  options: { requireValid?: boolean; rawOnInvalid?: boolean; maxBytes?: number } = {},
 ): Promise<unknown> {
   let bytes: Uint8Array;
   try {
-    bytes = await readVoiceBytes(res, MAX_VOICE_JSON_BYTES);
+    bytes = await readVoiceBytes(res, options.maxBytes ?? MAX_VOICE_JSON_BYTES);
   } catch (error) {
     if (error instanceof ResponseTooLargeError) throw error;
     if (options.requireValid) throw new Error("Voice provider response could not be read.");

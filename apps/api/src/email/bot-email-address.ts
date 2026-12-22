@@ -4,7 +4,8 @@ import type { BotEmailAddress, BotEmailAddresses } from "@rakazo/contracts";
 import { BOT_EMAIL_NAME_TAKEN } from "@rakazo/contracts";
 import { ClientError } from "@rakazo/core";
 import type { PrismaClient } from "@rakazo/db";
-import { claimBotEmailName } from "@rakazo/db";
+import { claimBotEmailName, organizationPolicyForSpace, updateBotRecipients } from "@rakazo/db";
+import type { RouterContext } from "../routes/context.js";
 
 /** The bot's address, once claimed; null when this server receives no email. */
 export async function botEmailAddress(
@@ -15,9 +16,13 @@ export async function botEmailAddress(
   if (!domain) return null;
   const row = await prisma.botEmailAddress.findUnique({
     where: { botId },
-    select: { name: true },
+    select: { name: true, allowedRecipients: true },
   });
-  return { domain, address: row ? `${row.name}@${domain}` : null };
+  return {
+    domain,
+    ...(row ? { allowedRecipients: row.allowedRecipients } : {}),
+    address: row ? `${row.name}@${domain}` : null,
+  };
 }
 
 /** The addresses of the owner's own bots in this Space, for the Vault; null without email. */
@@ -67,4 +72,45 @@ export async function assertEmailTrigger(
 ): Promise<void> {
   const error = await emailTriggerError(prisma, domain, botId);
   if (error) throw new ClientError("BAD_REQUEST", error);
+}
+
+export function botEmailRoutes({ authed, repos, deps }: RouterContext) {
+  return {
+    emailAddress: authed.bots.emailAddress.handler(async ({ context, input }) => {
+      const bot = await repos.getBot(context.actor, input.botId);
+      // The address and its inbox are the owner's: other members of the Space never see it.
+      if (bot.userId !== context.actor.userId) return null;
+      const email = await botEmailAddress(deps.prisma, deps.env.inboundEmailDomain, bot.id);
+      if (!email) return null;
+      const owner = await deps.prisma.user.findUnique({
+        where: { id: bot.userId },
+        select: { botEmailOwnerApprovals: true },
+      });
+      if (
+        owner?.botEmailOwnerApprovals &&
+        (await organizationPolicyForSpace(deps.prisma, context.actor.spaceId))
+          .allowPermanentApprovals
+      )
+        // Both clients retain this capability when they fill in the newly claimed address.
+        return { ...email, allowedRecipients: email.allowedRecipients ?? [] };
+      return { address: email.address, domain: email.domain };
+    }),
+    setEmailRecipient: authed.bots.setEmailRecipient.handler(async ({ context, input }) => {
+      const bot = await repos.getBot(context.actor, input.botId);
+      if (bot.userId !== context.actor.userId) throw new ORPCError("FORBIDDEN");
+      const addresses = await deps.prisma.$transaction((tx) =>
+        updateBotRecipients(tx, { ...context.actor, botId: bot.id }, [input.address], input.allow),
+      );
+      await deps.events.publishSpaceChange?.(context.actor.spaceId, "mail");
+      return addresses;
+    }),
+    emailAddresses: authed.bots.emailAddresses.handler(async ({ context }) =>
+      botEmailAddresses(deps.prisma, deps.env.inboundEmailDomain, context.actor),
+    ),
+    claimEmailAddress: authed.bots.claimEmailAddress.handler(async ({ context, input }) => {
+      const bot = await repos.getBot(context.actor, input.botId);
+      if (bot.userId !== context.actor.userId) throw new ORPCError("FORBIDDEN");
+      return claimBotEmailAddress(deps.prisma, deps.env.inboundEmailDomain, bot.id, input.name);
+    }),
+  };
 }

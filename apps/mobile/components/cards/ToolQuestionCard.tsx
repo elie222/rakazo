@@ -1,16 +1,10 @@
 import { useLingui } from "@lingui/react/macro";
+import type { ToolAnswer } from "@rakazo/chat-ui/tool-question";
+import { useToolQuestion } from "@rakazo/chat-ui/tool-question";
 import type { MessageBlock, ToolQuestionDraft, ToolQuestionField } from "@rakazo/contracts";
-import {
-  toolApprovalChoices,
-  toolApprovalText,
-  toolQuestionInitialDraft,
-  toolQuestionReceipt,
-  toolQuestionSentValues,
-  toolQuestionShownStatus,
-} from "@rakazo/contracts";
+import { toolApprovalText } from "@rakazo/contracts";
 import { toolApprovalLabel, toolApprovalSource } from "@rakazo/i18n/approval-action";
 import { fontWeight, typeScale } from "@rakazo/ui-tokens";
-import { useState } from "react";
 import { StyleSheet, Text, TextInput, View } from "react-native";
 import { errorText } from "../../lib/api/user-error";
 import type { MobileArtifactTarget } from "../../lib/artifacts/artifact-open";
@@ -153,25 +147,11 @@ export function ToolQuestionCard({
   const tokens = useMobileTokens();
   const readOnly = useThreadReadOnly();
   const { question } = block;
-  const [values, setValues] = useState<ToolQuestionDraft>(() =>
-    toolQuestionInitialDraft(question.fields),
-  );
   const answer = useSave({
-    save: (input: { action: "accept" | "decline"; values?: ToolQuestionDraft }, send) =>
-      send("threads/answerToolQuestion", {
-        ...target,
-        messageId,
-        action: input.action,
-        ...(input.values ? { values: toolQuestionSentValues(question.fields, input.values) } : {}),
-      }),
+    save: (input: ToolAnswer, send) =>
+      send("threads/answerToolQuestion", { ...target, messageId, ...input }),
   });
-  const sent = answer.input && !answer.pending && !answer.error ? answer.input.action : undefined;
-  const status = toolQuestionShownStatus(block.status, sent);
-  const approval = toolApprovalChoices(question.fields);
-  const receipt = toolQuestionReceipt(
-    status,
-    approval && sent === "accept" ? answer.input?.values?.approval_choice : undefined,
-  );
+  const { approval, receipt, status, accept, decline, fieldProps } = useToolQuestion(block, answer);
   const open = status === "pending" && canAnswer && !readOnly;
   return (
     <ThreadCard testID="tool-question-card" gap={10}>
@@ -209,20 +189,14 @@ export function ToolQuestionCard({
                   prominence={option.primary ? "primary" : "secondary"}
                   disabled={answer.pending}
                   busy={answer.pending && answer.input?.values?.approval_choice === option.value}
-                  onPress={() => answer.run({ action: "accept", values: option.values })}
+                  onPress={() => accept(option.values)}
                 />
               ))}
             </>
           ) : (
             <>
               {question.fields.map((field) => (
-                <QuestionField
-                  key={field.name}
-                  field={field}
-                  value={values[field.name]}
-                  disabled={answer.pending}
-                  onChange={(value) => setValues((now) => ({ ...now, [field.name]: value }))}
-                />
+                <QuestionField key={field.name} {...fieldProps(field)} />
               ))}
               <ThreadCardActions>
                 <NativeActionButton
@@ -230,13 +204,13 @@ export function ToolQuestionCard({
                   fill={false}
                   busy={answer.pending && answer.input?.action === "accept"}
                   disabled={answer.pending}
-                  onPress={() => answer.run({ action: "accept", values })}
+                  onPress={() => accept()}
                 />
                 <NativeActionButton
                   label={t`Decline`}
                   prominence="secondary"
                   disabled={answer.pending}
-                  onPress={() => answer.run({ action: "decline" })}
+                  onPress={decline}
                 />
               </ThreadCardActions>
             </>

@@ -4,10 +4,10 @@ import type {
   RakazoDesktopPointAskState,
   ThreadMessage,
 } from "@rakazo/contracts";
+import { isLiveMessage } from "@rakazo/core";
 import { BotAvatar } from "@rakazo/ui-web";
 import { AppWindow } from "lucide-react";
 import { use } from "react";
-import { isLiveMessage } from "../../../lib/composer/pending-send";
 import { PointPanelContext } from "./point-panel-context";
 import { PointWorking } from "./point-working";
 

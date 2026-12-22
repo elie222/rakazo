@@ -520,6 +520,39 @@ it("says Apply now on the card whose approval replaces a bot's instructions", as
   expect(button("Allow once")).toBeUndefined();
 });
 
+it.each([false, true])("previews the email before approval (long: %s)", async (long) => {
+  const answer = vi.fn();
+  await render(
+    {
+      kind: "ask",
+      text: "Send email?",
+      status: "pending",
+      approvalEffectId: "effect",
+      emailRecipients: ["copy@example.test"],
+      emailEnvelope: { to: ["reports@example.test"], cc: ["copy@example.test"] },
+      detailFormat: "text",
+      detail:
+        "Weekly totals\n\nHere are the figures." + (long ? " More.".repeat(120) + " End." : ""),
+      actions: [
+        { id: "allow", label: "Allow once" },
+        { id: "always", label: "Allow recipients for this bot" },
+        { id: "deny", label: "Deny" },
+      ],
+    },
+    undefined,
+    answer,
+  );
+  expect(container.textContent).toContain("reports@example.test");
+  expect(container.textContent).toContain("copy@example.test");
+  expect(container.textContent).toContain("Weekly totals");
+  expect(container.textContent).toContain("Here are the figures.");
+  if (long) {
+    expect(container.textContent).not.toContain("End.");
+    await act(async () => button("Show more")!.click());
+    expect(container.textContent).toContain("End.");
+  } else expect(button("Show more")).toBeUndefined();
+  expect(answer).not.toHaveBeenCalled();
+});
 it("offers Always allow only when the approval card does", async () => {
   const card: AskBlock = {
     kind: "ask",

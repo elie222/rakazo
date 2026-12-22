@@ -1,13 +1,8 @@
 import { Trans, useLingui } from "@lingui/react/macro";
+import type { ToolAnswer } from "@rakazo/chat-ui/tool-question";
+import { useToolQuestion } from "@rakazo/chat-ui/tool-question";
 import type { ThreadMessage, ToolQuestionDraft, ToolQuestionField } from "@rakazo/contracts";
-import {
-  toolApprovalChoices,
-  toolApprovalText,
-  toolQuestionInitialDraft,
-  toolQuestionReceipt,
-  toolQuestionSentValues,
-  toolQuestionShownStatus,
-} from "@rakazo/contracts";
+import { toolApprovalText } from "@rakazo/contracts";
 import { toolApprovalLabel, toolApprovalSource } from "@rakazo/i18n/approval-action";
 import {
   Button,
@@ -18,7 +13,7 @@ import {
   Input,
   OptionSelect,
 } from "@rakazo/ui-web";
-import { useId, useState } from "react";
+import { useId } from "react";
 import type { ArtifactTarget } from "../../lib/pages/artifact-open";
 import { useSave } from "../../lib/query/query";
 import { errorText } from "../../lib/query/user-error";
@@ -119,25 +114,11 @@ export function ToolQuestionCard({
 }) {
   const { t } = useLingui();
   const { question } = block;
-  const [values, setValues] = useState<ToolQuestionDraft>(() =>
-    toolQuestionInitialDraft(question.fields),
-  );
   const answer = useSave({
-    save: (input: { action: "accept" | "decline"; values?: ToolQuestionDraft }, rpc) =>
-      rpc.threads.answerToolQuestion({
-        ...target,
-        messageId,
-        action: input.action,
-        ...(input.values ? { values: toolQuestionSentValues(question.fields, input.values) } : {}),
-      }),
+    save: (input: ToolAnswer, rpc) =>
+      rpc.threads.answerToolQuestion({ ...target, messageId, ...input }),
   });
-  const sent = answer.input && !answer.pending && !answer.error ? answer.input.action : undefined;
-  const status = toolQuestionShownStatus(block.status, sent);
-  const approval = toolApprovalChoices(question.fields);
-  const receipt = toolQuestionReceipt(
-    status,
-    approval && sent === "accept" ? answer.input?.values?.approval_choice : undefined,
-  );
+  const { approval, receipt, status, accept, decline, fieldProps } = useToolQuestion(block, answer);
   const open = status === "pending" && canAnswer;
   return (
     <ChatCard data-testid="tool-question-card">
@@ -177,7 +158,7 @@ export function ToolQuestionCard({
                   className="h-auto min-h-9 whitespace-normal break-words py-2"
                   variant={option.primary ? "default" : "secondary"}
                   disabled={answer.pending}
-                  onClick={() => answer.run({ action: "accept", values: option.values })}
+                  onClick={() => accept(option.values)}
                 >
                   {toolApprovalLabel(option.value)}
                 </Button>
@@ -188,28 +169,17 @@ export function ToolQuestionCard({
               className="mt-3 space-y-3"
               onSubmit={(event) => {
                 event.preventDefault();
-                answer.run({ action: "accept", values });
+                accept();
               }}
             >
               {question.fields.map((field) => (
-                <QuestionField
-                  key={field.name}
-                  field={field}
-                  value={values[field.name]}
-                  disabled={answer.pending}
-                  onChange={(value) => setValues((now) => ({ ...now, [field.name]: value }))}
-                />
+                <QuestionField key={field.name} {...fieldProps(field)} />
               ))}
               <ChatCardActions className="mt-0">
                 <Button type="submit" disabled={answer.pending}>
                   <Trans>Accept</Trans>
                 </Button>
-                <Button
-                  type="button"
-                  variant="outline"
-                  disabled={answer.pending}
-                  onClick={() => answer.run({ action: "decline" })}
-                >
+                <Button type="button" variant="outline" disabled={answer.pending} onClick={decline}>
                   <Trans>Decline</Trans>
                 </Button>
               </ChatCardActions>
