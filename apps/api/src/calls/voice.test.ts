@@ -47,6 +47,16 @@ describe("toVoiceStatus", () => {
     expect(openai("gpt-live")).toBeUndefined();
   });
 
+  it("is ready for calls alone on a provider that cannot speak or transcribe", () => {
+    expect(toVoiceStatus({ provider: "chatgpt", voiceId: "cove" })).toMatchObject({
+      ready: true,
+      realtime: true,
+      realtimeOnly: true,
+      liveOnly: true,
+      transcribe: false,
+    });
+  });
+
   it("is ready once a voice is chosen", () => {
     expect(toVoiceStatus({ provider: "cartesia", voiceId: "katie" }).ready).toBe(true);
     expect(toVoiceStatus({ provider: "cartesia", voiceId: "katie" }).transcribe).toBe(false);
@@ -704,6 +714,15 @@ describe("voiceCredentialPlaintext", () => {
     expect(() => voiceCredentialPlaintext({ provider: "elevenlabs", plaintext: "" })).toThrow(
       "Enter an API key.",
     );
+  });
+
+  it("takes no pasted token where only a Models connection may be used", () => {
+    expect(voiceCredentialPlaintext({ provider: "chatgpt", plaintext: "" })).toBe(
+      adapters.modelConnectionVoiceSecret(),
+    );
+    expect(() =>
+      voiceCredentialPlaintext({ provider: "chatgpt", plaintext: "pasted-access-token" }),
+    ).toThrow("takes no API key");
   });
 
   it("ignores any pasted key for a keyless provider", () => {

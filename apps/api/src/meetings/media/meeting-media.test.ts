@@ -2,7 +2,7 @@ import type { AgentRunRequest, AgentRuntime, VoiceProvider } from "@rakazo/adapt
 import { ModelAccountError, VoiceAccountError } from "@rakazo/adapter-kit";
 import { NoVoiceConfigured, UnavailableModelForAuthError } from "@rakazo/adapters";
 import { MEETING_MEDIA_PATH } from "@rakazo/adapters/meeting-media";
-import { MISSING_MODEL_RUN_ERROR } from "@rakazo/core";
+import { ClientError, MISSING_MODEL_RUN_ERROR } from "@rakazo/core";
 import type { PrismaClient } from "@rakazo/db";
 import { getLogger } from "@rakazo/logging";
 import { Hono } from "hono";
@@ -297,8 +297,13 @@ describe("meeting microphone readiness", () => {
     );
     expect(hasDeploymentVoiceConsent).not.toHaveBeenCalled();
 
-    vi.mocked(resolveVoiceTarget).mockRejectedValue(new NoVoiceConfigured("voice"));
-    expect(await meetingVoiceReady(voiceDeps, actor, "emulator-bot")).toBe(false);
+    for (const refusal of [
+      new NoVoiceConfigured("voice"),
+      new ClientError("BAD_REQUEST", "Calls only.", "VOICE_CALLS_ONLY"),
+    ]) {
+      vi.mocked(resolveVoiceTarget).mockRejectedValue(refusal);
+      expect(await meetingVoiceReady(voiceDeps, actor, "emulator-bot")).toBe(false);
+    }
   });
 
   it.each([

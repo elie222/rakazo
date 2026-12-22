@@ -21,6 +21,18 @@ export const VoiceCatalogEntrySchema = z.object({
    * optional. Set only for an account that has one.
    */
   modelConnection: z.boolean().optional(),
+  /**
+   * The provider this one is another way to connect. Settings lists that provider alone and offers
+   * the ways to connect it inside.
+   */
+  alternativeTo: z.string().optional(),
+  /** The message id of a `name` that is translated. */
+  nameId: z.string().optional(),
+  /**
+   * The Models provider whose connection this one always uses, so it takes no key of its own.
+   * Without it, `modelConnection` means a connection to the provider of the same id.
+   */
+  modelProvider: z.string().optional(),
   /** The account's model connections to this provider that voice can use instead of a key. */
   modelConnections: z.array(z.object({ id: z.string(), label: z.string() })).optional(),
   /**
@@ -40,6 +52,8 @@ export const VoiceCatalogEntrySchema = z.object({
   voiceLookup: z.boolean().optional(),
   /** The provider supports low-latency bidirectional live speech-to-speech sessions. */
   realtime: z.boolean().optional(),
+  /** It only holds live calls in the app: it neither reads text aloud nor transcribes. */
+  liveOnly: z.boolean().optional(),
   /** The live call models to choose from, the default one first, when there is a choice. */
   realtimeModels: z
     .array(
@@ -105,6 +119,8 @@ export const VoiceStatusSchema = z.object({
    * going on turn by turn at the expense of this provider's key.
    */
   realtimeOnly: z.boolean().optional(),
+  /** The configured provider cannot read text aloud, though it is ready for calls. */
+  liveOnly: z.boolean().optional(),
   provider: z.string().nullable(),
   voiceId: z.string(),
 });

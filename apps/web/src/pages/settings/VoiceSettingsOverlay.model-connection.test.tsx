@@ -47,12 +47,15 @@ const toast = vi.hoisted(() => ({ success: vi.fn(), error: vi.fn() }));
 vi.mock("@rakazo/ui-web", async (importOriginal) => {
   const {
     buttonVariants,
+    cn,
     Disclosure,
     FormActions,
     Label,
     OptionSelect,
     Stepper,
     Switch,
+    ToggleGroup,
+    ToggleGroupItem,
     useCopyText,
   } = await importOriginal<typeof UiWeb>();
   const Container = ({ children }: { children?: ReactNode }) => <div>{children}</div>;
@@ -69,6 +72,7 @@ vi.mock("@rakazo/ui-web", async (importOriginal) => {
     DialogContent: Container,
     DialogTitle: Container,
     buttonVariants,
+    cn,
     Disclosure,
     FormActions,
     Field: ({ children }: { children?: ReactNode }) => <div>{children}</div>,
@@ -79,6 +83,8 @@ vi.mock("@rakazo/ui-web", async (importOriginal) => {
     OptionSelect,
     Stepper,
     Switch,
+    ToggleGroup,
+    ToggleGroupItem,
     Label,
     useCopyText,
   };
@@ -128,7 +134,7 @@ describe("a provider the account's model connection can authenticate", () => {
 
   async function open(catalogEntry: object, credentials: object[] = []) {
     vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
-    voice.catalog.mockReset().mockResolvedValue([catalogEntry]);
+    voice.catalog.mockReset().mockResolvedValue([catalogEntry].flat());
     voice.credentials.mockReset().mockResolvedValue(credentials);
     voice.status.mockReset().mockResolvedValue({
       configured: credentials.length > 0,
@@ -226,6 +232,72 @@ describe("a provider the account's model connection can authenticate", () => {
       await click(button(container, "Use Work xAI"));
       expect(voice.connect).toHaveBeenCalledExactlyOnceWith(
         expect.objectContaining({ apiKey: "", modelCredentialId: "cred-model-2" }),
+      );
+    } finally {
+      await close();
+    }
+  });
+
+  it("offers only the sign-in, for the provider it belongs to, when no key is taken", async () => {
+    const { container, close } = await open({
+      ...xai,
+      modelProvider: "subscription",
+      modelSignIn: "Sign in with Subscription",
+    });
+    models.beginOAuth.mockReset().mockReturnValue(new Promise(() => undefined));
+    try {
+      expect(container.textContent).not.toContain("API key");
+      await click(button(container, "Sign in with Subscription"));
+      expect(models.beginOAuth).toHaveBeenCalledExactlyOnceWith(
+        expect.objectContaining({ provider: "subscription" }),
+        expect.anything(),
+      );
+    } finally {
+      await close();
+    }
+  });
+
+  it("lets one provider connect with either an API key or a subscription", async () => {
+    const { container, close } = await open(
+      [
+        xai,
+        {
+          id: "xai-plan",
+          name: "xAI subscription",
+          alternativeTo: "xai",
+          modelProvider: "subscription",
+          liveOnly: true,
+          modelSignIn: "Sign in with Subscription",
+        },
+      ],
+      [{ ...linkedCredential, hasKey: true }],
+    );
+    try {
+      expect(button(container, "API key")?.getAttribute("aria-pressed")).toBe("true");
+      expect(labelledInput(container, "API key")).toBeTruthy();
+      expect(button(container, "Sign in with Subscription")).toBeUndefined();
+      await click(button(container, "xAI subscription"));
+      expect(button(container, "xAI subscription")?.getAttribute("aria-pressed")).toBe("true");
+      expect(() => labelledInput(container, "API key")).toThrow();
+      expect(button(container, "Sign in with Subscription")).toBeTruthy();
+      expect(container.textContent).toContain("Calls only.");
+      // Looking at the other way neither renames the provider nor hides that it is connected.
+      expect(container.querySelector('[role="combobox"]')?.textContent).toBe("xAI (Connected)");
+    } finally {
+      await close();
+    }
+  });
+
+  it("connects the one subscription there is without naming it twice", async () => {
+    const { container, close } = await open({
+      ...xai,
+      modelProvider: "subscription",
+      modelConnections: [{ id: "cred-model-1", label: "Plan" }],
+    });
+    try {
+      await click(button(container, "Connect"));
+      expect(voice.connect).toHaveBeenCalledExactlyOnceWith(
+        expect.objectContaining({ apiKey: "", modelCredentialId: "cred-model-1" }),
       );
     } finally {
       await close();

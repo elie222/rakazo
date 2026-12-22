@@ -271,7 +271,7 @@ describe("updateVoiceSpeechModel", () => {
       });
 
       it("saves a model that runs on a ChatGPT sign-in only once there is one", async () => {
-        const { deps, account } = openai("marin");
+        const { deps, account } = openai("cedar");
         vi.spyOn(db, "findVoiceCredential").mockResolvedValue({
           id: "cred-1",
           provider: "openai",
@@ -297,7 +297,7 @@ describe("updateVoiceSpeechModel", () => {
       });
 
       it("still says which model connection it uses", async () => {
-        const { deps } = openai("marin");
+        const { deps } = speechDeps({ voiceId: "cove", isDefault: true }, { provider: "chatgpt" });
         vi.spyOn(db, "findVoiceCredential").mockResolvedValue(null);
         vi.mocked(deps.secrets.load).mockResolvedValue(
           adapters.modelConnectionVoiceSecret("model-cred-1"),
@@ -305,8 +305,8 @@ describe("updateVoiceSpeechModel", () => {
 
         await expect(
           updateVoiceRealtimeModel(deps, actor, {
-            provider: "openai",
-            realtimeModel: "gpt-live-1.1",
+            provider: "chatgpt",
+            realtimeModel: "gpt-live-1.2",
           }),
         ).resolves.toMatchObject({ hasKey: false, modelCredentialId: "model-cred-1" });
       });

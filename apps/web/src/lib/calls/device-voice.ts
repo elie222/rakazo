@@ -49,7 +49,11 @@ export function useCallVoice(status: VoiceStatus | null | undefined) {
     if (engine) setVoices(engine.getVoices());
   }, [engine]);
   const deviceVoice = language ? localVoice(voices, language) : undefined;
-  return { deviceVoice, ready: canListen && Boolean(status?.ready || deviceVoice) };
+  // A call that is always live sends its audio to the provider and needs no recognition here.
+  const ready = status?.realtimeOnly
+    ? status.ready
+    : canListen && Boolean(status?.ready || deviceVoice);
+  return { deviceVoice, ready };
 }
 
 export function speakOnDevice(text: string, voice: SpeechSynthesisVoice, signal: AbortSignal) {

@@ -1,5 +1,6 @@
+import { i18n } from "@lingui/core";
 import { t } from "@lingui/core/macro";
-import type { VoiceStatus } from "@rakazo/contracts";
+import type { VoiceCatalogEntry, VoiceStatus } from "@rakazo/contracts";
 import { INCLUDED_VOICE } from "@rakazo/contracts";
 import { modelBillingFailure } from "@rakazo/core";
 
@@ -21,6 +22,20 @@ export function cloudDefaultLabel() {
 
 export function includedVoiceOption(status: VoiceStatus | null) {
   return status?.included ? [{ value: INCLUDED_VOICE, label: cloudDefaultLabel() }] : [];
+}
+
+/** How one way to connect a provider reads beside the others: what it is, covers and costs. */
+export function voiceConnectionMethod(entry: VoiceCatalogEntry) {
+  const name = entry.nameId
+    ? /* lingui-extract-ignore */ i18n._({ id: entry.nameId, message: entry.name })
+    : entry.name;
+  return {
+    value: entry.id,
+    label: entry.modelProvider ? name : t`API key`,
+    description: entry.liveOnly
+      ? t`Calls only. Uses your plan, no API key.`
+      : t`Calls, dictation, and replies read aloud. Billed per use.`,
+  };
 }
 
 export function liveBackupDisclosure() {

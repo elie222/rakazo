@@ -89,18 +89,58 @@ export const OPENAI_LIVE_1_1_VOICES = OPENAI_LIVE_VOICES.filter(
   ({ id }) => !SINCE_LIVE_1_2.has(id),
 );
 
-/** Voices of GPT Live on a ChatGPT sign-in, the default one first. */
+/**
+ * Voices of GPT Live on a ChatGPT sign-in, the default one first. The route has no documentation,
+ * so these are the voices ChatGPT itself offers for voice mode, without the seasonal one:
+ * `GET /backend-api/settings/voices?voice_mode=wingman`. OpenAI's client also names `porto` and
+ * `selva`, which are not offered there and were refused when tried.
+ */
 export const CHATGPT_LIVE_VOICES: VoiceInfo[] = [
   { id: "cove", label: "Cove", description: "Direct" },
-  { id: "arbor", label: "Arbor", description: "Easygoing" },
+  { id: "fathom", label: "Arbor", description: "Easygoing" },
   { id: "breeze", label: "Breeze", description: "Animated" },
   { id: "ember", label: "Ember", description: "Confident" },
   { id: "juniper", label: "Juniper", description: "Upbeat" },
   { id: "maple", label: "Maple", description: "Cheerful" },
-  { id: "sol", label: "Sol", description: "Relaxed" },
-  { id: "spruce", label: "Spruce", description: "Calm" },
+  { id: "glimmer", label: "Sol", description: "Relaxed" },
+  { id: "orbit", label: "Spruce", description: "Calm" },
   { id: "vale", label: "Vale", description: "Bright" },
+  { id: "bubbie", label: "Bubbie" },
+  { id: "flint", label: "Flint", description: "British" },
+  { id: "ivy", label: "Ivy", description: "British" },
+  { id: "opal", label: "Opal", description: "Australian" },
+  { id: "reef2", label: "Reef", description: "Australian" },
+  { id: "fern", label: "Fern", description: "Irish" },
+  { id: "rowan", label: "Rowan", description: "Irish" },
+  { id: "avani", label: "Avani", description: "Indian English" },
+  { id: "kavi", label: "Kavi", description: "Indian English" },
+  { id: "viola", label: "Viola", description: "Brazilian Portuguese" },
+  { id: "rio", label: "Rio", description: "Brazilian Portuguese" },
+  { id: "tonada", label: "Tonada", description: "Argentine Spanish" },
+  { id: "faro", label: "Faro", description: "Argentine Spanish" },
+  { id: "tinta", label: "Tinta", description: "Mexican Spanish" },
+  { id: "arrullo", label: "Arrullo", description: "Mexican Spanish" },
+  { id: "malva", label: "Malva", description: "European Spanish" },
+  { id: "ambar", label: "Ámbar", description: "European Spanish" },
+  { id: "sonna", label: "Sonna", description: "German" },
+  { id: "miko", label: "Miko", description: "German" },
+  { id: "aube", label: "Aube", description: "French" },
+  { id: "rivage", label: "Rivage", description: "French" },
+  { id: "leher", label: "Leher", description: "Hindi" },
+  { id: "neer", label: "Neer", description: "Hindi" },
+  { id: "himari", label: "Himari", description: "Japanese" },
+  { id: "rindo", label: "Rindō", description: "Japanese" },
+  { id: "haetsal", label: "Haetsal", description: "Korean" },
+  { id: "hanul", label: "Hanul", description: "Korean" },
+  { id: "yulan", label: "Yulan", description: "Mandarin Chinese" },
+  { id: "wutong", label: "Wutong", description: "Mandarin Chinese" },
+  { id: "duru", label: "Duru", description: "Turkish" },
+  { id: "demir", label: "Demir", description: "Turkish" },
+  { id: "noor", label: "Noor", description: "Egyptian Arabic" },
 ];
+
+/** Saved before these voices were listed under the ids ChatGPT gives them. */
+const RENAMED_VOICES: Record<string, string> = { arbor: "fathom", sol: "glimmer", spruce: "orbit" };
 
 /** The wanted voice when `voices` has it, else the model's default one. */
 export function openAIVoice(
@@ -108,12 +148,14 @@ export function openAIVoice(
   voices: VoiceInfo[],
   fallback = DEFAULT_VOICE,
 ): string {
-  return voices.some(({ id }) => id === wanted) ? wanted! : fallback;
+  const id = wanted && (RENAMED_VOICES[wanted] ?? wanted);
+  return voices.find((voice) => voice.id === id)?.id ?? fallback;
 }
 
 /** Stands in for a voice only GPT Live has; any other id is the speech endpoint's to judge. */
 export function openAISpeechVoice(wanted: string): string {
-  return [...LIVE_ONLY_VOICES, ...CHATGPT_LIVE_VOICES].some(({ id }) => id === wanted)
+  const id = RENAMED_VOICES[wanted] ?? wanted;
+  return [...LIVE_ONLY_VOICES, ...CHATGPT_LIVE_VOICES].some((voice) => voice.id === id)
     ? DEFAULT_VOICE
     : wanted;
 }

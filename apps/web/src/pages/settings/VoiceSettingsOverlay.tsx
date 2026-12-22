@@ -12,14 +12,17 @@ import type {
 import {
   DEFAULT_COMPATIBLE_STT_MODEL,
   DEFAULT_COMPATIBLE_TTS_MODEL,
+  hiddenVoiceConnections,
   INCLUDED_VOICE,
+  listedVoiceProviders,
   MAX_TRANSCRIPTION_VOCABULARY_LENGTH,
-  OPENAI_COMPATIBLE_PROVIDER_ID,
   observeVoiceSettingsRead,
+  preferredVoiceMethod,
   savedVoiceTranscriptionVocabulary,
   selectVoiceProvider,
   voiceConnectionForm,
   voiceConnectionInput,
+  voiceConnectionMethods,
   voiceProviderSelection,
   voiceUsesServerEndpoint,
 } from "@rakazo/contracts";
@@ -56,17 +59,12 @@ import { preferencesChanges } from "../../lib/query/space-changes";
 import { useBoundSpaceId, useSpaceRpc } from "../../lib/query/space-rpc";
 import { errorText } from "../../lib/query/user-error";
 import { useEventListener } from "../../lib/use-event-listener";
-import { isComposingKey } from "../shell/shell-shortcuts";
 import { VoiceIdLookupRow } from "./VoiceIdLookupRow";
 import { VoiceSpeechModelRow } from "./VoiceSpeechModelRow";
 import { VoiceCallModelRow } from "./voice-call-model-row";
+import { VoiceConnectionMethodRow } from "./voice-connection-method-row";
+import { VoiceIdInput } from "./voice-id-input";
 import { VoiceModelConnectionActions } from "./voice-model-connection-actions";
-
-function blurOnEnter(event: React.KeyboardEvent<HTMLInputElement>) {
-  if (event.key !== "Enter" || isComposingKey(event.nativeEvent)) return;
-  event.preventDefault();
-  event.currentTarget.blur();
-}
 
 export function VoiceSettingsOverlay({
   onClose,
@@ -325,9 +323,9 @@ export function VoiceSettingsOverlay({
 
   const selected = catalog.find((entry) => entry.id === provider);
   const credential = credentials.find((entry) => entry.provider === provider);
-  const hiddenSelfHosted =
-    !catalog.some((entry) => entry.id === OPENAI_COMPATIBLE_PROVIDER_ID) &&
-    credentials.some((entry) => entry.provider === OPENAI_COMPATIBLE_PROVIDER_ID);
+  const { listed, methods } = voiceConnectionMethods(catalog, provider);
+  const choosesMethod = methods.length > 1;
+  const hidden = scope === "account" ? hiddenVoiceConnections(catalog, credentials) : [];
   const { choices: voiceOptions, rememberVoice } = useVoiceChoices(voices, provider, voiceId);
 
   const selfHosted = voiceUsesServerEndpoint(selected);
@@ -365,7 +363,7 @@ export function VoiceSettingsOverlay({
   // Connections are managed from the account; a Space can still connect one it lacks.
   const managesConnection = scope === "account" || !credential;
   const keyless = Boolean(selected?.keyless);
-  const { linked, canConnect, modelConnections, modelSignIn } = voiceConnectionForm({
+  const { linked, acceptsKey, canConnect, modelConnections, modelSignIn } = voiceConnectionForm({
     entry: selected && { ...selected, serverEndpoint: selfHosted },
     credential,
     apiKey,
@@ -373,7 +371,11 @@ export function VoiceSettingsOverlay({
   });
   const offersModelConnection = modelConnections.length > 0 || Boolean(modelSignIn);
   const keyFolded =
-    !linked && !credential?.hasKey && offersModelConnection && keyShownFor !== selected?.id;
+    acceptsKey &&
+    !linked &&
+    !credential?.hasKey &&
+    offersModelConnection &&
+    keyShownFor !== selected?.id;
 
   /** Connects with the key form, or through the account's model connection when given one. */
   async function connect(modelCredentialId?: string): Promise<boolean> {
@@ -580,6 +582,211 @@ export function VoiceSettingsOverlay({
     </Button>
   );
 
+  const connectionForm = (
+    <div className="mt-3 empty:hidden">
+      {hidden.map(({ id, name }) => (
+        <Button
+          key={id}
+          variant="ghost"
+          disabled={busy}
+          onClick={() => void disconnectProvider(id)}
+        >
+          <Trans>Disconnect {name}</Trans>
+        </Button>
+      ))}
+      {selected && managesConnection ? (
+        <>
+          <VoiceModelConnectionActions
+            provider={selected.modelProvider ?? selected.id}
+            choices={modelConnections}
+            signInLabel={modelSignIn}
+            linked={linked}
+            subscription={Boolean(selected.modelProvider)}
+            disabled={busy || signingIn}
+            signIn={signIn}
+            onChoose={connect}
+          />
+          {keyFolded ? (
+            // Only the summary shows here; opening it swaps in the key form below.
+            <Disclosure
+              className="mt-5 text-body-sm leading-[1.5] text-muted-foreground"
+              open={false}
+              onOpenChange={() => setKeyShownFor(selected.id)}
+              summary={<Trans>Or paste an API key</Trans>}
+            >
+              {null}
+            </Disclosure>
+          ) : null}
+          {selfHosted ? (
+            <Field className="mt-5">
+              <FieldLabel htmlFor={baseUrlId}>
+                <Trans>Server URL</Trans>
+              </FieldLabel>
+              <Input
+                id={baseUrlId}
+                type="url"
+                autoComplete="off"
+                spellCheck={false}
+                value={baseUrl}
+                onChange={(event) => {
+                  edited.current.add("baseUrl");
+                  setBaseUrl(event.target.value);
+                }}
+                placeholder="http://192.168.1.10:8880/v1"
+              />
+            </Field>
+          ) : null}
+          {!acceptsKey || linked || keyFolded ? null : (
+            <Field className="mt-5">
+              <FieldLabel htmlFor={apiKeyId}>
+                <Trans>API key</Trans>
+              </FieldLabel>
+              <Input
+                id={apiKeyId}
+                type="password"
+                autoComplete="new-password"
+                value={apiKey}
+                onChange={(event) => {
+                  // The key belongs to this address, so a refresh must not swap it.
+                  edited.current.add("baseUrl");
+                  setApiKey(event.target.value);
+                }}
+                placeholder={
+                  selfHosted
+                    ? t`Optional`
+                    : credential
+                      ? t`Paste a replacement key`
+                      : t`Paste your API key`
+                }
+              />
+            </Field>
+          )}
+          {selfHosted ? (
+            <>
+              <Field className="mt-5">
+                <FieldLabel htmlFor={ttsModelId}>
+                  <Trans>Speech model</Trans>
+                </FieldLabel>
+                <Input
+                  id={ttsModelId}
+                  autoComplete="off"
+                  spellCheck={false}
+                  value={ttsModel}
+                  maxLength={200}
+                  onChange={(event) => {
+                    edited.current.add("ttsModel");
+                    setTtsModel(event.target.value);
+                  }}
+                  placeholder={DEFAULT_COMPATIBLE_TTS_MODEL}
+                />
+              </Field>
+              <Field className="mt-5">
+                <FieldLabel htmlFor={sttModelId}>
+                  <Trans>Transcription model</Trans>
+                </FieldLabel>
+                <Input
+                  id={sttModelId}
+                  autoComplete="off"
+                  spellCheck={false}
+                  value={sttModel}
+                  maxLength={200}
+                  onChange={(event) => {
+                    edited.current.add("sttModel");
+                    setSttModel(event.target.value);
+                  }}
+                  placeholder={DEFAULT_COMPATIBLE_STT_MODEL}
+                />
+              </Field>
+              {selected.transcriptionVocabulary ? (
+                <Field className="mt-5">
+                  <FieldLabel htmlFor={transcriptionVocabularyId}>
+                    <Trans>Transcription vocabulary</Trans>
+                  </FieldLabel>
+                  <Input
+                    id={transcriptionVocabularyId}
+                    autoComplete="off"
+                    spellCheck={false}
+                    maxLength={MAX_TRANSCRIPTION_VOCABULARY_LENGTH}
+                    placeholder={t`Names and terms (optional)`}
+                    value={
+                      transcriptionVocabulary ??
+                      savedVoiceTranscriptionVocabulary(credential, baseUrl, sttBaseUrl)
+                    }
+                    onChange={(event) => {
+                      edited.current.add("transcriptionVocabulary");
+                      edited.current.add("baseUrl");
+                      edited.current.add("sttBaseUrl");
+                      setTranscriptionVocabulary(event.target.value);
+                    }}
+                  />
+                </Field>
+              ) : null}
+              <Field className="mt-5">
+                <FieldLabel htmlFor={sttBaseUrlId}>
+                  <Trans>Transcription server URL</Trans>
+                </FieldLabel>
+                <Input
+                  id={sttBaseUrlId}
+                  type="url"
+                  autoComplete="off"
+                  spellCheck={false}
+                  value={sttBaseUrl}
+                  onChange={(event) => {
+                    edited.current.add("sttBaseUrl");
+                    setSttBaseUrl(event.target.value);
+                  }}
+                  placeholder={baseUrl.trim() || "http://192.168.1.10:8880/v1"}
+                />
+              </Field>
+              {sttBaseUrl.trim() ? (
+                <Field className="mt-5">
+                  <FieldLabel htmlFor={sttApiKeyId}>
+                    <Trans>Transcription API key</Trans>
+                  </FieldLabel>
+                  <Input
+                    id={sttApiKeyId}
+                    type="password"
+                    autoComplete="new-password"
+                    value={sttApiKey}
+                    onChange={(event) => {
+                      // The key belongs to this address, so a refresh must not swap it.
+                      edited.current.add("sttBaseUrl");
+                      setSttApiKey(event.target.value);
+                    }}
+                    placeholder={t`Optional`}
+                  />
+                </Field>
+              ) : null}
+            </>
+          ) : null}
+          {(keyless ? credential : !acceptsKey) || linked || keyFolded ? null : (
+            <FormActions className="mt-3">
+              <Button
+                type="button"
+                variant={offersModelConnection ? "outline" : "default"}
+                disabled={busy || signingIn || !canConnect}
+                onClick={() => void connect()}
+              >
+                {/* A keyless option has nothing to connect; choosing it turns voice on. */}
+                {pending === "connect" ? (
+                  <Trans>Connecting…</Trans>
+                ) : keyless ? (
+                  <Trans>Turn on</Trans>
+                ) : credential && selfHosted ? (
+                  <Trans>Reconnect</Trans>
+                ) : credential ? (
+                  <Trans>Replace key</Trans>
+                ) : (
+                  <Trans>Connect</Trans>
+                )}
+              </Button>
+            </FormActions>
+          )}
+        </>
+      ) : null}
+    </div>
+  );
+
   const content = (
     <div className="space-y-4">
       {loading && !catalog.length ? (
@@ -602,19 +809,23 @@ export function VoiceSettingsOverlay({
                   <OptionSelect
                     id={providerSelectId}
                     className="w-56 max-w-full"
-                    value={provider || null}
+                    value={listed || null}
                     placeholder={t`Choose a provider`}
                     disabled={busy || signingIn}
                     options={[
                       ...includedVoiceOption(status),
-                      ...catalog.map((entry) => ({
+                      ...listedVoiceProviders(catalog).map((entry) => ({
                         value: entry.id,
-                        label: credentials.some((cred) => cred.provider === entry.id)
+                        label: voiceConnectionMethods(catalog, entry.id).methods.some(({ id }) =>
+                          credentials.some((cred) => cred.provider === id),
+                        )
                           ? `${entry.name} (${t`Connected`})`
                           : entry.name,
                       })),
                     ]}
-                    onValueChange={(next) => void chooseProvider(next)}
+                    onValueChange={(next) =>
+                      void chooseProvider(preferredVoiceMethod(catalog, next, status, credentials))
+                    }
                   />
                   {provider === INCLUDED_VOICE && status?.included === "active" && status.ready
                     ? sampleButton
@@ -638,207 +849,18 @@ export function VoiceSettingsOverlay({
                 </>
               }
             >
-              <div className="mt-3 empty:hidden">
-                {hiddenSelfHosted && scope === "account" ? (
-                  <Button
-                    variant="ghost"
-                    disabled={busy}
-                    onClick={() => void disconnectProvider(OPENAI_COMPATIBLE_PROVIDER_ID)}
-                  >
-                    <Trans>Disconnect Self-hosted</Trans>
-                  </Button>
-                ) : null}
-                {selected && managesConnection ? (
-                  <>
-                    <VoiceModelConnectionActions
-                      provider={selected.id}
-                      choices={modelConnections}
-                      signInLabel={modelSignIn}
-                      linked={linked}
-                      disabled={busy || signingIn}
-                      signIn={signIn}
-                      onChoose={connect}
-                    />
-                    {keyFolded ? (
-                      // Only the summary shows here; opening it swaps in the key form below.
-                      <Disclosure
-                        className="mt-5 text-body-sm leading-[1.5] text-muted-foreground"
-                        open={false}
-                        onOpenChange={() => setKeyShownFor(selected.id)}
-                        summary={<Trans>Or paste an API key</Trans>}
-                      >
-                        {null}
-                      </Disclosure>
-                    ) : null}
-                    {selfHosted ? (
-                      <Field className="mt-5">
-                        <FieldLabel htmlFor={baseUrlId}>
-                          <Trans>Server URL</Trans>
-                        </FieldLabel>
-                        <Input
-                          id={baseUrlId}
-                          type="url"
-                          autoComplete="off"
-                          spellCheck={false}
-                          value={baseUrl}
-                          onChange={(event) => {
-                            edited.current.add("baseUrl");
-                            setBaseUrl(event.target.value);
-                          }}
-                          placeholder="http://192.168.1.10:8880/v1"
-                        />
-                      </Field>
-                    ) : null}
-                    {keyless || linked || keyFolded ? null : (
-                      <Field className="mt-5">
-                        <FieldLabel htmlFor={apiKeyId}>
-                          <Trans>API key</Trans>
-                        </FieldLabel>
-                        <Input
-                          id={apiKeyId}
-                          type="password"
-                          autoComplete="new-password"
-                          value={apiKey}
-                          onChange={(event) => {
-                            // The key belongs to this address, so a refresh must not swap it.
-                            edited.current.add("baseUrl");
-                            setApiKey(event.target.value);
-                          }}
-                          placeholder={
-                            selfHosted
-                              ? t`Optional`
-                              : credential
-                                ? t`Paste a replacement key`
-                                : t`Paste your API key`
-                          }
-                        />
-                      </Field>
-                    )}
-                    {selfHosted ? (
-                      <>
-                        <Field className="mt-5">
-                          <FieldLabel htmlFor={ttsModelId}>
-                            <Trans>Speech model</Trans>
-                          </FieldLabel>
-                          <Input
-                            id={ttsModelId}
-                            autoComplete="off"
-                            spellCheck={false}
-                            value={ttsModel}
-                            maxLength={200}
-                            onChange={(event) => {
-                              edited.current.add("ttsModel");
-                              setTtsModel(event.target.value);
-                            }}
-                            placeholder={DEFAULT_COMPATIBLE_TTS_MODEL}
-                          />
-                        </Field>
-                        <Field className="mt-5">
-                          <FieldLabel htmlFor={sttModelId}>
-                            <Trans>Transcription model</Trans>
-                          </FieldLabel>
-                          <Input
-                            id={sttModelId}
-                            autoComplete="off"
-                            spellCheck={false}
-                            value={sttModel}
-                            maxLength={200}
-                            onChange={(event) => {
-                              edited.current.add("sttModel");
-                              setSttModel(event.target.value);
-                            }}
-                            placeholder={DEFAULT_COMPATIBLE_STT_MODEL}
-                          />
-                        </Field>
-                        {selected.transcriptionVocabulary ? (
-                          <Field className="mt-5">
-                            <FieldLabel htmlFor={transcriptionVocabularyId}>
-                              <Trans>Transcription vocabulary</Trans>
-                            </FieldLabel>
-                            <Input
-                              id={transcriptionVocabularyId}
-                              autoComplete="off"
-                              spellCheck={false}
-                              maxLength={MAX_TRANSCRIPTION_VOCABULARY_LENGTH}
-                              placeholder={t`Names and terms (optional)`}
-                              value={
-                                transcriptionVocabulary ??
-                                savedVoiceTranscriptionVocabulary(credential, baseUrl, sttBaseUrl)
-                              }
-                              onChange={(event) => {
-                                edited.current.add("transcriptionVocabulary");
-                                edited.current.add("baseUrl");
-                                edited.current.add("sttBaseUrl");
-                                setTranscriptionVocabulary(event.target.value);
-                              }}
-                            />
-                          </Field>
-                        ) : null}
-                        <Field className="mt-5">
-                          <FieldLabel htmlFor={sttBaseUrlId}>
-                            <Trans>Transcription server URL</Trans>
-                          </FieldLabel>
-                          <Input
-                            id={sttBaseUrlId}
-                            type="url"
-                            autoComplete="off"
-                            spellCheck={false}
-                            value={sttBaseUrl}
-                            onChange={(event) => {
-                              edited.current.add("sttBaseUrl");
-                              setSttBaseUrl(event.target.value);
-                            }}
-                            placeholder={baseUrl.trim() || "http://192.168.1.10:8880/v1"}
-                          />
-                        </Field>
-                        {sttBaseUrl.trim() ? (
-                          <Field className="mt-5">
-                            <FieldLabel htmlFor={sttApiKeyId}>
-                              <Trans>Transcription API key</Trans>
-                            </FieldLabel>
-                            <Input
-                              id={sttApiKeyId}
-                              type="password"
-                              autoComplete="new-password"
-                              value={sttApiKey}
-                              onChange={(event) => {
-                                // The key belongs to this address, so a refresh must not swap it.
-                                edited.current.add("sttBaseUrl");
-                                setSttApiKey(event.target.value);
-                              }}
-                              placeholder={t`Optional`}
-                            />
-                          </Field>
-                        ) : null}
-                      </>
-                    ) : null}
-                    {(keyless && credential) || linked || keyFolded ? null : (
-                      <FormActions className="mt-3">
-                        <Button
-                          type="button"
-                          variant={offersModelConnection ? "outline" : "default"}
-                          disabled={busy || signingIn || !canConnect}
-                          onClick={() => void connect()}
-                        >
-                          {/* A keyless option has nothing to connect; choosing it turns voice on. */}
-                          {pending === "connect" ? (
-                            <Trans>Connecting…</Trans>
-                          ) : keyless ? (
-                            <Trans>Turn on</Trans>
-                          ) : credential && selfHosted ? (
-                            <Trans>Reconnect</Trans>
-                          ) : credential ? (
-                            <Trans>Replace key</Trans>
-                          ) : (
-                            <Trans>Connect</Trans>
-                          )}
-                        </Button>
-                      </FormActions>
-                    )}
-                  </>
-                ) : null}
-              </div>
+              {choosesMethod ? null : connectionForm}
             </SettingsRow>
+          ) : null}
+          {choosesMethod && selected ? (
+            <VoiceConnectionMethodRow
+              methods={methods}
+              selected={selected}
+              disabled={busy || signingIn}
+              onSelect={(next) => void chooseProvider(next)}
+            >
+              {connectionForm}
+            </VoiceConnectionMethodRow>
           ) : null}
           {selected && credential && selected.speechModel ? (
             <VoiceSpeechModelRow
@@ -875,32 +897,20 @@ export function VoiceSettingsOverlay({
                 <>
                   <div className="w-56">
                     {typedVoice ? (
-                      <>
-                        <Input
-                          id={voiceSelectId}
-                          list={`${voiceSelectId}-list`}
-                          className="w-full"
-                          value={voiceId}
-                          disabled={busy}
-                          onChange={(event) => {
-                            edited.current.add("voiceId");
-                            setVoiceId(event.target.value);
-                          }}
-                          onBlur={() => {
-                            const next = voiceId.trim();
-                            if (next && next !== credential?.voiceId) void chooseVoice(next);
-                          }}
-                          onKeyDown={blurOnEnter}
-                        />
-                        <datalist id={`${voiceSelectId}-list`}>
-                          {voiceOptions.map((voice) => (
-                            <option key={voice.id} value={voice.id}>
-                              {voice.label}
-                              {voice.description ? ` (${voice.description})` : ""}
-                            </option>
-                          ))}
-                        </datalist>
-                      </>
+                      <VoiceIdInput
+                        id={voiceSelectId}
+                        value={voiceId}
+                        voices={voiceOptions}
+                        disabled={busy}
+                        onChange={(next) => {
+                          edited.current.add("voiceId");
+                          setVoiceId(next);
+                        }}
+                        onBlur={() => {
+                          const next = voiceId.trim();
+                          if (next && next !== credential?.voiceId) void chooseVoice(next);
+                        }}
+                      />
                     ) : (
                       <OptionSelect
                         id={voiceSelectId}
@@ -916,7 +926,7 @@ export function VoiceSettingsOverlay({
                       />
                     )}
                   </div>
-                  {sampleButton}
+                  {selected.liveOnly ? null : sampleButton}
                 </>
               }
             >

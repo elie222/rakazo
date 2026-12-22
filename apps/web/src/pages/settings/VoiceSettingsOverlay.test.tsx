@@ -130,7 +130,9 @@ it("selects an available provider when the saved self-hosted provider is hidden"
     { id: "elevenlabs", name: "ElevenLabs", description: "", transcribe: true },
   ]);
   voice.credentials
-    .mockResolvedValueOnce([{ ...fish, provider: "openai-compatible" }])
+    .mockResolvedValueOnce([
+      { ...fish, provider: "openai-compatible", providerName: "Self-hosted" },
+    ])
     .mockResolvedValue([]);
   voice.disconnect.mockClear().mockResolvedValue(undefined);
   voice.status.mockResolvedValue({ ready: true, provider: "openai-compatible" });

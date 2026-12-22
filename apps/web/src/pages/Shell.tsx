@@ -252,7 +252,7 @@ function SpaceShell({ inbox }: { inbox: ReturnType<typeof useInboxNavigation> })
     },
   );
   useDesktopMacApps(rpc, shellSpaceId, inGroup ? undefined : active?.id);
-  const live = voiceStatus?.realtime && voiceStatus.ready;
+  const live = voiceStatus?.realtime && voiceStatus.ready && !voiceStatus.liveOnly;
   const pointAsk = usePointAsk({ bots, activeBotId: active?.id, navigate, me: bootstrapMe, live });
   const read = useChatRead({
     snapshot: searchParams.get("m") ? null : snapshot,
@@ -690,7 +690,7 @@ function SpaceShell({ inbox }: { inbox: ReturnType<typeof useInboxNavigation> })
     onRefresh: refreshActiveThread,
     onBotChanged: refreshBots,
     onAddRoutine: addSkillRoutine,
-    voiceReady: Boolean(voiceStatus?.ready),
+    voiceReady: Boolean(voiceStatus?.ready && !voiceStatus.liveOnly),
     speakingMessageId,
     callHoldsSpeaker,
     onSpeak: speakMessage,

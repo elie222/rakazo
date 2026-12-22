@@ -50,9 +50,11 @@ export async function resolveVoiceCallPlan(
   if (deviceVoiceEnabled) {
     return status.transcribe ? { kind: "device", transcribe: true } : { kind: "dictation" };
   }
-  if (autoLanguage && !status.transcribe) return { kind: "dictation" };
+  // A call that is always live sends its audio to the provider and needs no recognition here.
+  const listens = status.transcribe || status.realtimeOnly;
+  if (autoLanguage && !listens) return { kind: "dictation" };
   if (!status.ready) return { kind: "settings" };
-  if (!status.transcribe && !(await deps.dictationAvailable())) return { kind: "dictation" };
+  if (!listens && !(await deps.dictationAvailable())) return { kind: "dictation" };
 
   return {
     kind: "provider",
