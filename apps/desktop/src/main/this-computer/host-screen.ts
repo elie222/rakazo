@@ -196,6 +196,7 @@ export function createDesktopHostScreen(options: {
   /** A locked screen hides every window, so apps opened behind it show none. */
   locked: () => boolean;
   liveTarget?: (grant: string) => LiveWindowTarget | undefined;
+  control?: CuaHostScreenOptions["control"];
   watch?: CuaHostScreenOptions["watch"];
   fitImage?: AgentDesktopHostScreenOptions["fitImage"];
 }): HostScreen | undefined {
@@ -203,6 +204,11 @@ export function createDesktopHostScreen(options: {
   if (options.platform === "darwin")
     screen = createCuaHostScreen({
       watch: options.watch,
+      control:
+        options.control ??
+        (() => {
+          throw new HostScreenError("Mac control unavailable.");
+        }),
       connect: async () =>
         cuaDriverConnector({ command: await options.driver(), home: options.home })(),
       permissions: () => ensureScreenPermissions(options.permissions),

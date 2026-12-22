@@ -89,7 +89,12 @@ export function createHostComputerRunner(options: {
     context: AdapterContext,
   ): AsyncIterable<unknown> {
     const computer = ref(input.botId);
-    const scope = { botId: input.botId, signal: context.signal };
+    const scope = {
+      botId: input.botId,
+      runId: input.runId,
+      signal: context.signal,
+      ...("botName" in input ? { botName: input.botName } : {}),
+    };
     switch (input.method) {
       case "browserEgressStatus":
         yield (await options.browserEgressStatus?.(input)) ?? null;

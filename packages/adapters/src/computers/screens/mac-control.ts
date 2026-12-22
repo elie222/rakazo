@@ -1,0 +1,162 @@
+import { deadlineSignal, withAbort } from "@rakazo/core";
+import type { HostScreenAction, HostScreenScope } from "./host-screen.js";
+import { HostScreenError } from "./host-screen.js";
+
+type ControlHelper = {
+  request(message: Record<string, unknown>, signal: AbortSignal): Promise<Record<string, unknown>>;
+  stop(): void;
+};
+
+export type MacTarget = {
+  pid: number;
+  windowId: number;
+  name: string;
+  bundleId?: string;
+  title?: string;
+};
+
+const stale = "Window changed or in use. Pause and observe again before continuing.";
+const uncertain = "Dispatch uncertain. Verify the result. Do not repeat this action.";
+
+// One helper owns the original AX references and listens for takeover from before
+// the read until dispatch. A replacement process cannot reconstruct this lease.
+export function macControl(start: (pid: number, windowId: number) => ControlHelper) {
+  const pending = new Map<number, ReturnType<typeof begin>>();
+  function begin(target: MacTarget, scope: HostScreenScope) {
+    let stopped = false;
+    const helper = start(target.pid, target.windowId);
+    const controls = new Map<number, { role: string; label: string } | null>();
+    const nonce = crypto.randomUUID();
+    const timer = setTimeout(stop, 60_000);
+    timer.unref();
+    function stop() {
+      clearTimeout(timer);
+      if (pending.get(target.windowId)?.nonce === nonce) pending.delete(target.windowId);
+      stopped = true;
+      helper.stop();
+    }
+    async function send(step: string, data: Record<string, unknown>, signal: AbortSignal) {
+      if (stopped) throw new HostScreenError(stale);
+      const timeout = deadlineSignal(step === "approve" ? 15_000 : 3000);
+      const bound = AbortSignal.any([signal, timeout]);
+      let reply: Record<string, unknown>;
+      try {
+        reply = await withAbort(
+          helper.request({ op: "control", nonce, step, ...data }, bound),
+          bound,
+        );
+        bound.throwIfAborted();
+        if (stopped) throw new HostScreenError(stale);
+      } catch {
+        throw new HostScreenError(step === "press" ? uncertain : stale);
+      }
+      if (reply.status === "element_outside_target_window") throw new HostScreenError(reply.status);
+      if (reply.status === "uncertain") throw new HostScreenError(uncertain);
+      if (reply.status !== "ok")
+        throw new HostScreenError(
+          step === "approve" ? "Foreground control declined or unavailable." : stale,
+        );
+    }
+    function bind(tree: string, snapshot: string) {
+      // Keep only the action labels. Field values stay out of the input monitor.
+      for (const row of tree.split("\n")) {
+        const match = row
+          .trimStart()
+          .match(
+            /^- \[(\d+)\] (AXButton|AXMenuButton|AXPopUpButton|AXMenuItem|AXCheckBox|AXRadioButton) "([^"\n]{1,200})"(?: |$)/,
+          );
+        if (!match) continue;
+        const id = Number(match[1]);
+        controls.set(id, controls.has(id) ? null : { role: match[2]!, label: match[3]! });
+      }
+      lease.snapshot = snapshot;
+    }
+    const lease = { nonce, target, scope, send, stop, bind, controls, snapshot: "", busy: false };
+    return lease;
+  }
+  return {
+    // Freeze the eligible observations before resolving the app asynchronously.
+    // A pending action must never inherit a newer observation of the same window.
+    capture() {
+      const observed = new Map([...pending].filter(([, entry]) => entry.snapshot && !entry.busy));
+      return (windowId: number) => {
+        const entry = observed.get(windowId);
+        if (!entry?.snapshot || pending.get(windowId) !== entry) throw new HostScreenError(stale);
+      };
+    },
+    async observe(target: MacTarget, scope: HostScreenScope, signal: AbortSignal) {
+      pending.get(target.windowId)?.stop();
+      const lease = begin(target, scope);
+      pending.set(target.windowId, lease);
+      try {
+        await lease.send("begin", { bot: scope.botName || "Rakazo" }, signal);
+        return lease;
+      } catch {
+        lease.stop();
+        signal.throwIfAborted();
+        // A read is still useful when the window cannot safely be driven.
+      }
+    },
+    async execute(
+      target: MacTarget,
+      scope: HostScreenScope,
+      snapshot: string | undefined,
+      action: HostScreenAction,
+      revalidate: () => Promise<void>,
+      dispatch: () => Promise<void>,
+    ) {
+      const lease = pending.get(target.windowId);
+      if (
+        (!scope.runId && !scope.liveGrant) ||
+        !lease ||
+        !snapshot ||
+        lease.snapshot !== snapshot ||
+        lease.target.pid !== target.pid ||
+        lease.target.bundleId !== target.bundleId ||
+        lease.target.title !== target.title ||
+        lease.scope.botId !== scope.botId ||
+        lease.scope.runId !== scope.runId ||
+        lease.scope.liveGrant !== scope.liveGrant
+      )
+        throw new HostScreenError(stale);
+      if (lease.busy) throw new HostScreenError(stale);
+      lease.busy = true;
+      try {
+        const signal = scope.signal;
+        if (
+          action.kind === "click" &&
+          action.element !== undefined &&
+          !action.double &&
+          action.button !== "right"
+        ) {
+          const control = lease.controls.get(action.element);
+          if (!control) throw new HostScreenError("No unique accessible control. Observe again.");
+          await lease.send("press", control, signal);
+          return;
+        }
+        const started = performance.now();
+        if (action.kind !== "fill") await lease.send("approve", {}, signal);
+        await revalidate();
+        await lease.send(action.kind === "fill" ? "fill" : "commit", {}, signal);
+        signal.throwIfAborted();
+        if (performance.now() - started >= 15_000 || pending.get(target.windowId) !== lease)
+          throw new HostScreenError(stale);
+        try {
+          await dispatch();
+        } catch (error) {
+          if (
+            error instanceof HostScreenError &&
+            error.message.includes("element_outside_target_window")
+          )
+            throw error;
+          throw new HostScreenError(uncertain);
+        }
+      } finally {
+        lease.stop();
+      }
+    },
+    close() {
+      for (const lease of pending.values()) lease.stop();
+    },
+  };
+}

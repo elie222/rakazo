@@ -168,6 +168,7 @@ export async function liveScreenApprovalId(
 
 /** Each turn has one consumable view. Speech and app changes invalidate old targets. */
 export function liveScreenSession(input: {
+  botName?: string;
   devices: UserDeviceGateway;
   actor: Actor;
   botId: string;
@@ -183,12 +184,8 @@ export function liveScreenSession(input: {
   approval: (request?: ScreenApproval) => void;
   refused: (error: ClientError) => void;
 }) {
-  const {
-    devices,
-    actor,
-    botId,
-    target: { deviceId },
-  } = input;
+  const { devices, actor, botId } = input;
+  const { deviceId } = input.target;
   let app = input.target.app;
   let selection = input.target.selection;
   let current: AbortController | undefined;
@@ -371,8 +368,7 @@ export function liveScreenSession(input: {
 
   async function requestWindow<T>(request: HostComputerRequest, signal: AbortSignal) {
     // An action includes a follow-up read. Never replay it if the desktop fails to respond.
-    // A search can need both a locator and a compact snapshot, plus the device round trip.
-    // Reopened desktop windows may need time to publish the first accessibility tree.
+    // Allow for a second read during search or while a reopened window is drawing.
     const extendedRead = request.method === "screenObserve" && (request.query || input.onApp);
     const deadline = requestDeadline(
       request.method === "screenSession" && request.switchTo
@@ -406,6 +402,7 @@ export function liveScreenSession(input: {
         app: targetApp,
         liveGrant: input.target.liveGrant,
         method: "screenObserve",
+        botName: input.botName,
         ...(query ? { query } : {}),
       },
       signal,
@@ -503,7 +500,7 @@ export function liveScreenSession(input: {
     watching?.abort();
     view = undefined;
     await requireAccess(signal);
-    const request = { botId, app, liveGrant: input.target.liveGrant };
+    const request = { botId, botName: input.botName, app, liveGrant: input.target.liveGrant };
     const first = !acted;
     if (first) {
       acted = true;

@@ -501,7 +501,13 @@ export function createLineHelper(start: () => ChildProcessWithoutNullStreams) {
           if (!pending.has(id)) return;
           // Dropping a late reply is enough for reads. A queued write must
           // not run after Stop or a switch to another app.
-          if (message.op === "fill") return stop();
+          if (
+            message.op === "fill" ||
+            message.op === "control" ||
+            message.op === "switchApp" ||
+            message.op === "openMaps"
+          )
+            return stop();
           reject(new Error("aborted"));
           const stuck = setTimeout(() => {
             if (pending.has(id)) stop();
@@ -529,6 +535,12 @@ function pointHelperPath(file: string): string {
     : file === "rakazo-point"
       ? path.join(app.getAppPath(), "build", "point", file)
       : path.join(app.getAppPath(), "native", "point", file);
+}
+
+export function macControlHelper(pid: number, windowId: number) {
+  return createLineHelper(() =>
+    quiet(pointHelperPath("rakazo-point"), ["--control", String(pid), String(windowId)]),
+  );
 }
 
 export async function* liveWindowFrames(pid: number, windowId: number, signal: AbortSignal) {

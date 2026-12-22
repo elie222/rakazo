@@ -127,11 +127,13 @@ export function windowsScreenActionError(actions: readonly HostScreenAction[]): 
 export const hostScreenMethods = {
   screenObserve: {
     app,
+    botName: z.string().max(256).optional(),
     liveGrant: z.string().min(1).max(64).optional(),
     query: z.string().trim().min(1).max(200).optional(),
   },
   screenAct: {
     app,
+    botName: z.string().max(256).optional(),
     liveGrant: z.string().min(1).max(64).optional(),
     snapshot: z.string().min(1).max(512).optional(),
     actions: z.array(hostScreenAction).min(1).max(HOST_SCREEN_MAX_ACTIONS),
@@ -166,6 +168,8 @@ export interface HostScreenActResult {
 
 export type HostScreenScope = {
   botId: string;
+  botName?: string;
+  runId?: string;
   signal: AbortSignal;
   live?: boolean;
   liveGrant?: string;
