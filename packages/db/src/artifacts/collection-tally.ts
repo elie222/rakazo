@@ -1,10 +1,13 @@
 import { Decimal } from "@prisma/client/runtime/client";
 
+// Keep the full span of finite number inputs (1e-324 to 1e308) plus room for carries.
+const Sum = Decimal.clone({ precision: 650 });
+
 export type Tally = { count: number; numbers: number; sum: Decimal; min: number; max: number };
 export const emptyTally = (): Tally => ({
   count: 0,
   numbers: 0,
-  sum: new Decimal(0),
+  sum: new Sum(0),
   min: Number.POSITIVE_INFINITY,
   max: Number.NEGATIVE_INFINITY,
 });
