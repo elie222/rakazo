@@ -71,7 +71,7 @@ export function useThreadRead({
 
   // After "Mark as unread" on a message, the chat stays unread for the rest of this visit. The
   // hold names the visit, so returning to the chat (a new visit) reads it again.
-  const heldUnread = useRef<number | null>(null);
+  const heldUnread = useRef<{ visit: number; pending: number; confirmed: boolean } | null>(null);
   const [markedUnread, setMarkedUnread] = useState<{ visit: number; messageId: string } | null>(
     null,
   );
@@ -84,7 +84,12 @@ export function useThreadRead({
     const session = currentSessionGeneration();
     const space = selectedSpaceId();
     const current = () => session === currentSessionGeneration() && space === selectedSpaceId();
-    heldUnread.current = visit;
+    const hold =
+      heldUnread.current?.visit === visit
+        ? heldUnread.current
+        : { visit, pending: 0, confirmed: false };
+    heldUnread.current = hold;
+    hold.pending++;
     // Through the chat's read queue, so a read already sent lands first and this one wins.
     void writeInboxRead(
       unreadOverrideKey(groupId ? "group" : "bot", sideThreadId ?? target),
@@ -100,12 +105,18 @@ export function useThreadRead({
     )
       .then((answer) => {
         if (!answer || !current()) return;
+        hold.confirmed = true;
         if (readVisit.current.visit === visit) {
           setMarkedUnread({ visit, messageId: message.id });
         }
       })
+      .finally(() => {
+        hold.pending--;
+        if (heldUnread.current === hold && !hold.pending && !hold.confirmed) {
+          heldUnread.current = null;
+        }
+      })
       .catch((err) => {
-        if (heldUnread.current === visit) heldUnread.current = null;
         Alert.alert(t`Could not update chat`, errorText(err, t`Try again.`));
       });
   };
@@ -113,7 +124,7 @@ export function useThreadRead({
   const markReadIfVisible = useCallback(() => {
     if (
       readOnly ||
-      heldUnread.current === readVisit.current.visit ||
+      heldUnread.current?.visit === readVisit.current.visit ||
       AppState.currentState !== "active" ||
       !navigation.isFocused()
     )
@@ -144,7 +155,7 @@ export function useThreadRead({
       hasNewerMessages ? undefined : false,
       () =>
         current() &&
-        heldUnread.current !== visit &&
+        heldUnread.current?.visit !== visit &&
         (cap !== undefined ||
           (readVisit.current.visit === visit &&
             AppState.currentState === "active" &&

@@ -165,6 +165,41 @@ it("sends the unread write through the chat's read queue and skips queued reads 
   });
 });
 
+it("keeps a newer unread request held when the first request fails", async () => {
+  const first = deferred();
+  const second = deferred<{ ok: boolean }>();
+  state.rpc.mockResolvedValue({ unread: false });
+  render({ botId: "a", focused: true, displayedSeq: 4 });
+  await flush();
+  state.rpc.mockReturnValueOnce(first.promise).mockReturnValueOnce(second.promise);
+  act(() => latest.markUnreadFrom(message));
+  await flush();
+  act(() => latest.markUnreadFrom({ ...message, id: "message-2" }));
+  first.reject(new Error("offline"));
+  await flush();
+  render({ botId: "a", focused: true, displayedSeq: 5 });
+  second.resolve({ ok: true });
+  await flush();
+  expect(latest.markedUnreadMessageId).toBe("message-2");
+  expect(calls("threads/markRead")).toBe(1);
+  expect(overrides.get("bot:a")).toBe(true);
+});
+
+it("keeps a confirmed unread when moving it to another message fails", async () => {
+  state.rpc.mockResolvedValue({ unread: false });
+  render({ botId: "a", focused: true, displayedSeq: 4 });
+  await flush();
+  act(() => latest.markUnreadFrom(message));
+  await flush();
+  state.rpc.mockRejectedValueOnce(new Error("offline"));
+  act(() => latest.markUnreadFrom({ ...message, id: "message-2" }));
+  await flush();
+  render({ botId: "a", focused: true, displayedSeq: 5 });
+  await flush();
+  expect(latest.markedUnreadMessageId).toBe(message.id);
+  expect(calls("threads/markRead")).toBe(1);
+});
+
 it("releases the hold and alerts when marking unread fails", async () => {
   state.rpc.mockImplementation((method: string) =>
     method === "threads/markUnread" ? Promise.reject(new Error("offline")) : Promise.resolve({}),
