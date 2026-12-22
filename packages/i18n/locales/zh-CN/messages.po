@@ -1276,11 +1276,6 @@ msgstr "7 天"
 msgid "A bit of everything"
 msgstr "什么都做一点"
 
-#: apps/mobile/app/(settings)/labs.tsx
-#: apps/web/src/pages/settings/LabsSettingsPanel.tsx
-msgid "A bot setting to reply in a few short messages, like texting, with its working kept out of the chat"
-msgstr "一项 Bot 设置：像发短信一样分几条简短消息回复，处理过程不显示在聊天中"
-
 #: apps/web/src/pages/routines/routine-editor/trigger-cards.tsx
 msgid "A command's output"
 msgstr "命令的输出"
@@ -11635,6 +11630,10 @@ msgstr "新的 Bearer token"
 msgid "New bot"
 msgstr "新建 Bot"
 
+#: apps/web/src/pages/settings/AccountSettingsOverlay.tsx
+msgid "New bots reply in short texts. You can change this in each bot’s settings."
+msgstr "新 Bot 会用简短的文字回复。你可以在每个 Bot 的设置中更改此项。"
+
 #: apps/web/src/pages/space/Calendar.tsx
 msgid "New calendar entry"
 msgstr "新建日程"
@@ -16195,8 +16194,13 @@ msgstr "已与访客共享"
 msgid "Shares its name, description, instructions, routines and skills. Chats, memory, files and connections stay private. An admin reviews it first."
 msgstr "将共享其名称、描述、指令、例行任务和技能。聊天、记忆、文件和连接仍保持私密。需先由管理员审核。"
 
-#: apps/mobile/app/(settings)/labs.tsx
-#: apps/web/src/pages/settings/LabsSettingsPanel.tsx
+#: apps/mobile/app/(settings)/general.tsx
+#: apps/web/src/pages/settings/AccountSettingsOverlay.tsx
+#: apps/web/src/pages/settings/settings-search.ts
+msgid "Short replies in new chats"
+msgstr "新聊天中使用简短回复"
+
+#: apps/web/src/pages/settings/settings-search.ts
 msgid "Short texts"
 msgstr "简短消息"
 

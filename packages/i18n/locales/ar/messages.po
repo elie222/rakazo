@@ -1276,11 +1276,6 @@ msgstr "7 أيام"
 msgid "A bit of everything"
 msgstr "قليل من كل شيء"
 
-#: apps/mobile/app/(settings)/labs.tsx
-#: apps/web/src/pages/settings/LabsSettingsPanel.tsx
-msgid "A bot setting to reply in a few short messages, like texting, with its working kept out of the chat"
-msgstr "إعداد للبوت ليرد في بضع رسائل قصيرة، كما في الرسائل النصية، مع إبقاء خطوات عمله خارج المحادثة"
-
 #: apps/web/src/pages/routines/routine-editor/trigger-cards.tsx
 msgid "A command's output"
 msgstr "مخرجات أمر"
@@ -11635,6 +11630,10 @@ msgstr "رمز Bearer جديد"
 msgid "New bot"
 msgstr "بوت جديد"
 
+#: apps/web/src/pages/settings/AccountSettingsOverlay.tsx
+msgid "New bots reply in short texts. You can change this in each bot’s settings."
+msgstr "ترد البوتات الجديدة برسائل قصيرة. يمكنك تغيير ذلك من إعدادات كل بوت."
+
 #: apps/web/src/pages/space/Calendar.tsx
 msgid "New calendar entry"
 msgstr "إدخال جديد في التقويم"
@@ -16195,8 +16194,13 @@ msgstr "مشترك مع الضيوف"
 msgid "Shares its name, description, instructions, routines and skills. Chats, memory, files and connections stay private. An admin reviews it first."
 msgstr "يشارك اسمه ووصفه وتعليماته وروتيناته ومهاراته. تبقى المحادثات والذاكرة والملفات والاتصالات خاصة. يراجعه مسؤول أولًا."
 
-#: apps/mobile/app/(settings)/labs.tsx
-#: apps/web/src/pages/settings/LabsSettingsPanel.tsx
+#: apps/mobile/app/(settings)/general.tsx
+#: apps/web/src/pages/settings/AccountSettingsOverlay.tsx
+#: apps/web/src/pages/settings/settings-search.ts
+msgid "Short replies in new chats"
+msgstr "ردود قصيرة في المحادثات الجديدة"
+
+#: apps/web/src/pages/settings/settings-search.ts
 msgid "Short texts"
 msgstr "رسائل قصيرة"
 

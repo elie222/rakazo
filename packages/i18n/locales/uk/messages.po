@@ -1271,11 +1271,6 @@ msgstr "7 днів"
 msgid "A bit of everything"
 msgstr "Потроху всього"
 
-#: apps/mobile/app/(settings)/labs.tsx
-#: apps/web/src/pages/settings/LabsSettingsPanel.tsx
-msgid "A bot setting to reply in a few short messages, like texting, with its working kept out of the chat"
-msgstr "Налаштування бота, щоб він відповідав кількома короткими повідомленнями, як у листуванні, а хід роботи не показував у чаті"
-
 #: apps/web/src/pages/routines/routine-editor/trigger-cards.tsx
 msgid "A command's output"
 msgstr "Вивід команди"
@@ -11630,6 +11625,10 @@ msgstr "Новий токен Bearer"
 msgid "New bot"
 msgstr "Новий бот"
 
+#: apps/web/src/pages/settings/AccountSettingsOverlay.tsx
+msgid "New bots reply in short texts. You can change this in each bot’s settings."
+msgstr "Нові боти відповідають короткими повідомленнями. Це можна змінити в налаштуваннях кожного бота."
+
 #: apps/web/src/pages/space/Calendar.tsx
 msgid "New calendar entry"
 msgstr "Нова подія в календарі"
@@ -16190,8 +16189,13 @@ msgstr "Спільне з гостями"
 msgid "Shares its name, description, instructions, routines and skills. Chats, memory, files and connections stay private. An admin reviews it first."
 msgstr "Публікуються ім'я, опис, інструкції, рутини й навички. Чати, пам'ять, файли та з'єднання залишаються приватними. Спершу його перевірить адміністратор."
 
-#: apps/mobile/app/(settings)/labs.tsx
-#: apps/web/src/pages/settings/LabsSettingsPanel.tsx
+#: apps/mobile/app/(settings)/general.tsx
+#: apps/web/src/pages/settings/AccountSettingsOverlay.tsx
+#: apps/web/src/pages/settings/settings-search.ts
+msgid "Short replies in new chats"
+msgstr "Короткі відповіді в нових чатах"
+
+#: apps/web/src/pages/settings/settings-search.ts
 msgid "Short texts"
 msgstr "Короткі повідомлення"
 

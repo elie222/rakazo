@@ -1277,11 +1277,6 @@ msgstr "7 天"
 msgid "A bit of everything"
 msgstr "什麼都做一點"
 
-#: apps/mobile/app/(settings)/labs.tsx
-#: apps/web/src/pages/settings/LabsSettingsPanel.tsx
-msgid "A bot setting to reply in a few short messages, like texting, with its working kept out of the chat"
-msgstr "機器人設定：像傳簡訊一樣用幾則簡短訊息回覆，處理過程不顯示在聊天中"
-
 #: apps/web/src/pages/routines/routine-editor/trigger-cards.tsx
 msgid "A command's output"
 msgstr "命令的輸出"
@@ -11636,6 +11631,10 @@ msgstr "新的 Bearer 權杖"
 msgid "New bot"
 msgstr "新增機器人"
 
+#: apps/web/src/pages/settings/AccountSettingsOverlay.tsx
+msgid "New bots reply in short texts. You can change this in each bot’s settings."
+msgstr "新的機器人會以簡短訊息回覆。你可以在每個機器人的設定中變更。"
+
 #: apps/web/src/pages/space/Calendar.tsx
 msgid "New calendar entry"
 msgstr "新增行程"
@@ -16196,8 +16195,13 @@ msgstr "已與訪客共用"
 msgid "Shares its name, description, instructions, routines and skills. Chats, memory, files and connections stay private. An admin reviews it first."
 msgstr "將共享其名稱、描述、指令、例行任務和技能。聊天、記憶、檔案和連線仍保持私密。需先由管理員審核。"
 
-#: apps/mobile/app/(settings)/labs.tsx
-#: apps/web/src/pages/settings/LabsSettingsPanel.tsx
+#: apps/mobile/app/(settings)/general.tsx
+#: apps/web/src/pages/settings/AccountSettingsOverlay.tsx
+#: apps/web/src/pages/settings/settings-search.ts
+msgid "Short replies in new chats"
+msgstr "新聊天中的簡短回覆"
+
+#: apps/web/src/pages/settings/settings-search.ts
 msgid "Short texts"
 msgstr "簡短訊息"
 

@@ -1276,11 +1276,6 @@ msgstr "7 दिन"
 msgid "A bit of everything"
 msgstr "थोड़ा-थोड़ा सब कुछ"
 
-#: apps/mobile/app/(settings)/labs.tsx
-#: apps/web/src/pages/settings/LabsSettingsPanel.tsx
-msgid "A bot setting to reply in a few short messages, like texting, with its working kept out of the chat"
-msgstr "बॉट सेटिंग जो टेक्स्ट मैसेज की तरह कुछ छोटे संदेशों में जवाब देती है, और उसका काम चैट से बाहर रखती है"
-
 #: apps/web/src/pages/routines/routine-editor/trigger-cards.tsx
 msgid "A command's output"
 msgstr "कमांड का आउटपुट"
@@ -11635,6 +11630,10 @@ msgstr "नया बियरर टोकन"
 msgid "New bot"
 msgstr "नया बॉट"
 
+#: apps/web/src/pages/settings/AccountSettingsOverlay.tsx
+msgid "New bots reply in short texts. You can change this in each bot’s settings."
+msgstr "नए बॉट छोटे टेक्स्ट में जवाब देते हैं। आप इसे हर बॉट की सेटिंग में बदल सकते हैं।"
+
 #: apps/web/src/pages/space/Calendar.tsx
 msgid "New calendar entry"
 msgstr "नया कैलेंडर इवेंट"
@@ -16195,8 +16194,13 @@ msgstr "मेहमानों के साथ शेयर किया ग�
 msgid "Shares its name, description, instructions, routines and skills. Chats, memory, files and connections stay private. An admin reviews it first."
 msgstr "इसका नाम, विवरण, निर्देश, रूटीन्स और स्किल्स शेयर होते हैं। चैट, मेमोरी, फ़ाइलें और कनेक्शन निजी रहते हैं। पहले एक एडमिन इसकी समीक्षा करता है।"
 
-#: apps/mobile/app/(settings)/labs.tsx
-#: apps/web/src/pages/settings/LabsSettingsPanel.tsx
+#: apps/mobile/app/(settings)/general.tsx
+#: apps/web/src/pages/settings/AccountSettingsOverlay.tsx
+#: apps/web/src/pages/settings/settings-search.ts
+msgid "Short replies in new chats"
+msgstr "नई चैट में छोटे जवाब"
+
+#: apps/web/src/pages/settings/settings-search.ts
 msgid "Short texts"
 msgstr "छोटे संदेश"
 

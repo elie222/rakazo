@@ -1276,11 +1276,6 @@ msgstr "7일"
 msgid "A bit of everything"
 msgstr "이것저것 모두"
 
-#: apps/mobile/app/(settings)/labs.tsx
-#: apps/web/src/pages/settings/LabsSettingsPanel.tsx
-msgid "A bot setting to reply in a few short messages, like texting, with its working kept out of the chat"
-msgstr "문자를 주고받듯 짧은 메시지 몇 개로 답장하고, 작업 과정은 채팅에 표시하지 않는 봇 설정"
-
 #: apps/web/src/pages/routines/routine-editor/trigger-cards.tsx
 msgid "A command's output"
 msgstr "명령 출력"
@@ -11635,6 +11630,10 @@ msgstr "새 Bearer 토큰"
 msgid "New bot"
 msgstr "새 Bot 만들기"
 
+#: apps/web/src/pages/settings/AccountSettingsOverlay.tsx
+msgid "New bots reply in short texts. You can change this in each bot’s settings."
+msgstr "새 봇은 짧은 텍스트로 답변합니다. 각 봇의 설정에서 변경할 수 있습니다."
+
 #: apps/web/src/pages/space/Calendar.tsx
 msgid "New calendar entry"
 msgstr "새 캘린더 일정"
@@ -16195,8 +16194,13 @@ msgstr "게스트와 공유됨"
 msgid "Shares its name, description, instructions, routines and skills. Chats, memory, files and connections stay private. An admin reviews it first."
 msgstr "이름, 설명, 지침, 자동 실행, 스킬을 공유합니다. 채팅, 기억, 파일, 연결은 비공개로 유지됩니다. 관리자가 먼저 검토합니다."
 
-#: apps/mobile/app/(settings)/labs.tsx
-#: apps/web/src/pages/settings/LabsSettingsPanel.tsx
+#: apps/mobile/app/(settings)/general.tsx
+#: apps/web/src/pages/settings/AccountSettingsOverlay.tsx
+#: apps/web/src/pages/settings/settings-search.ts
+msgid "Short replies in new chats"
+msgstr "새 채팅에서 짧게 답변"
+
+#: apps/web/src/pages/settings/settings-search.ts
 msgid "Short texts"
 msgstr "짧은 메시지"
 
