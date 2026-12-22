@@ -263,7 +263,14 @@ everything from the computer. This needs `python3` in the guest; without it ever
 copies everything. The full workspace still counts toward save limits. Track
 the savings with `computer.workspace_archive` and its `reusedBytes` field.
 
-The first save of each UTC day is read back in full before publication. Later
+A streamed save that is interrupted, for example because a bot needs its
+computer or the worker restarts, leaves an encrypted record of the parts it
+stored. The next save within 20 hours continues from them, however often it is
+interrupted. `home.resumed` on `home.storage.uploaded` shows that it did. The
+sweep removes parts that no save picked up after a day.
+
+Each part a streamed save writes is read back at once. For staged saves, the
+first save of each UTC day is read back in full before publication, and later
 saves that day read back their index and the parts they wrote. Reused parts
 were read back when they were written, so these saves only confirm that each
 is still stored at its recorded size, and upload any that is not. An unchanged

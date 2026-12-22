@@ -41,6 +41,7 @@ import {
   ObjectAgentHomeStore,
   PrismaAgentHomeRecords,
 } from "./home-object-store.js";
+import { SaveProgress } from "./home-save-progress.js";
 import { homeCacheSweeper, homeStorageSweeper, sweepHomeCache } from "./home-sweep.js";
 import { HomeRestoreRunningError, HomeVersionNotFoundError } from "./home-versions.js";
 import { MemoryObjectStorage } from "./object-storage.test-support.js";
@@ -2492,6 +2493,38 @@ describe("the local cache of object-backed homes", () => {
     });
   });
 
+  /**
+   * Stands in for a computer that leaves out stored files: it sees only the proofs, and reports
+   * the files it left out. `copy` runs before each file it does copy.
+   */
+  function partialSandbox(files: Map<string, Buffer>, copy?: (name: string) => Promise<void>) {
+    const { sandbox } = remoteSandbox(async function* () {});
+    let copied: string[] = [];
+    sandbox.exportWorkspace = async function* (_, _ctx, limits) {
+      const plan = StoredFileExport.plans.get(limits!)!;
+      const known = new Set<string>();
+      for (let i = 0; i < plan.proofs.length; i += 32)
+        known.add(plan.proofs.subarray(i, i + 32).toString("hex"));
+      const sha = (bytes: Uint8Array | string) => createHash("sha256").update(bytes).digest("hex");
+      const report: string[] = [];
+      copied = [];
+      for (const [name, content] of files) {
+        const hashes: string[] = [];
+        for (let i = 0; i < content.length; i += 8 * 1024 ** 2)
+          hashes.push(sha(content.subarray(i, i + 8 * 1024 ** 2)));
+        if (content.length >= 2 * 1024 ** 2 && hashes.every((hash) => known.has(sha(hash)))) {
+          report.push(JSON.stringify([name, 0, content.length, hashes]));
+          continue;
+        }
+        await copy?.(name);
+        copied.push(name);
+        yield { path: name, content };
+      }
+      yield* plan.files(Buffer.from([...report, "END"].join("\n")), (name) => name);
+    };
+    return { sandbox, copied: () => copied };
+  }
+
   it("copies only changed large files and publishes nothing for an unchanged computer", async ({
     onTestFinished,
   }) => {
@@ -2515,31 +2548,8 @@ describe("the local cache of object-backed homes", () => {
       ["video", randomBytes(9 * 1024 ** 2)],
       ["dir/clip", randomBytes(2 * 1024 ** 2)],
     ]);
-    const { sandbox } = remoteSandbox(async function* () {});
-    let copied: string[] = [];
+    const { sandbox, copied } = partialSandbox(files);
     const keep = new Set<string>();
-    // Stands in for the computer: it sees only the proofs, and reports the files it left out.
-    sandbox.exportWorkspace = async function* (_, _ctx, limits) {
-      const plan = StoredFileExport.plans.get(limits!)!;
-      const known = new Set<string>();
-      for (let i = 0; i < plan.proofs.length; i += 32)
-        known.add(plan.proofs.subarray(i, i + 32).toString("hex"));
-      const sha = (bytes: Uint8Array | string) => createHash("sha256").update(bytes).digest("hex");
-      const report: string[] = [];
-      copied = [];
-      for (const [name, content] of files) {
-        const hashes: string[] = [];
-        for (let i = 0; i < content.length; i += 8 * 1024 ** 2)
-          hashes.push(sha(content.subarray(i, i + 8 * 1024 ** 2)));
-        if (content.length >= 2 * 1024 ** 2 && hashes.every((hash) => known.has(sha(hash)))) {
-          report.push(JSON.stringify([name, 0, content.length, hashes]));
-          continue;
-        }
-        copied.push(name);
-        yield { path: name, content };
-      }
-      yield* plan.files(Buffer.from([...report, "END"].join("\n")), (name) => name);
-    };
     const save = (onExported?: () => void) =>
       checkpointComputerWorkspace(store, sandbox, "bot-1", boatComputer, context, {
         prisma: prisma as PrismaClient,
@@ -2555,9 +2565,9 @@ describe("the local cache of object-backed homes", () => {
         );
     };
     await save();
-    expect(copied).toEqual(["small", "video", "dir/clip"]);
+    expect(copied()).toEqual(["small", "video", "dir/clip"]);
     const unchanged = await save();
-    expect(copied).toEqual(["small"]);
+    expect(copied()).toEqual(["small"]);
     const objects = storage.objects.size;
     expect(await save()).toBe(unchanged);
     expect(storage.objects.size).toBe(objects);
@@ -2566,13 +2576,13 @@ describe("the local cache of object-backed homes", () => {
     files.set("small", Buffer.from("edited"));
     files.get("video")![8 * 1024 ** 2] = files.get("video")![8 * 1024 ** 2]! ^ 1;
     expect(await save()).not.toBe(unchanged);
-    expect(copied).toEqual(["small", "video"]);
+    expect(copied()).toEqual(["small", "video"]);
     await restored();
 
     // A file changed since the day's baseline is still not copied again.
     files.set("small", Buffer.from("edited again"));
     await save();
-    expect(copied).toEqual(["small"]);
+    expect(copied()).toEqual(["small"]);
     await restored();
     const repeated = rows[0]!.homeStorageRevision;
     // Nor does an unchanged save copy, within storage, parts it has no use for.
@@ -2588,7 +2598,7 @@ describe("the local cache of object-backed homes", () => {
     })!;
     storage.objects.delete(clip[0]);
     await save();
-    expect(copied).toEqual(["small", "dir/clip"]);
+    expect(copied()).toEqual(["small", "dir/clip"]);
     await restored();
 
     // A computer that restarted meanwhile is saved later instead.
@@ -2604,7 +2614,7 @@ describe("the local cache of object-backed homes", () => {
     vi.setSystemTime(new Date("2026-05-11T12:00:00Z"));
     for (const key of storage.objects.keys()) keep.add(key);
     await save();
-    expect(copied).toEqual(["small"]);
+    expect(copied()).toEqual(["small"]);
     await restored();
     await store.sweep(Date.now() + 48 * 3600000);
     await restored();
@@ -2614,8 +2624,182 @@ describe("the local cache of object-backed homes", () => {
     for (const [key, { bytes }] of storage.objects)
       if (!keep.has(key) && bytes.length > 1024 ** 2) bytes.fill(0);
     await save();
-    expect(copied).toEqual(["small", "video", "dir/clip"]);
+    expect(copied()).toEqual(["small", "video", "dir/clip"]);
     await restored();
+  });
+
+  describe("a save interrupted while it streams", () => {
+    const mib = 1024 ** 2;
+    const start = new Date("2026-05-10T12:00:00Z");
+
+    async function interruptible(names: string[]) {
+      vi.useFakeTimers({ toFake: ["Date"] });
+      vi.setSystemTime(start);
+      const { root, storage, records, rows, otherHost, prisma } = await setup();
+      const open = () =>
+        new ObjectAgentHomeStore(root, storage, records, undefined, undefined, true, "true");
+      const files = new Map(names.map((name) => [name, Buffer.alloc(9 * mib, name)]));
+      files.set("small", Buffer.from("a"));
+      const put = storage.put.bind(storage);
+      const kept = vi.spyOn(SaveProgress.prototype, "add");
+      let sent = 0;
+      storage.put = async (key, body) => {
+        if (key.includes("/blocks/")) sent++;
+        else if (stop?.at === "publish") stop.controller.abort();
+        await put(key, body);
+      };
+      let stop: { at: string; controller: AbortController } | undefined;
+      const { sandbox, copied } = partialSandbox(files, async (name) => {
+        if (name === stop?.at) {
+          // Parts still uploading when a save stops are lost, so let them finish.
+          await vi.waitFor(() => expect(kept.mock.calls.length).toBe(sent), 5_000);
+          stop.controller.abort();
+        }
+        stop?.controller.signal.throwIfAborted();
+      });
+      /** Saves, giving the computer up just before copying `at`, or publishing. */
+      const save = async (at?: string) => {
+        const controller = new AbortController();
+        stop = at ? { at, controller } : undefined;
+        const saving = checkpointComputerWorkspace(
+          open(),
+          sandbox,
+          "bot-1",
+          boatComputer,
+          { ...context, signal: controller.signal },
+          {
+            prisma: prisma as PrismaClient,
+            computer: { ...boatComputer, scope: "bot", spaceId: "space-1" },
+          },
+        );
+        if (at) await expect(saving).rejects.toThrow();
+        else expect(await saving).toBe(rows[0]!.homeStorageRevision);
+        return copied();
+      };
+      const restored = async () => {
+        const reader = await otherHost();
+        await reader.hydrate("bot-1");
+        for (const [name, content] of files)
+          expect((await readFile(path.join(reader.pathFor("bot-1"), name))).equals(content)).toBe(
+            true,
+          );
+      };
+      const groups = () =>
+        new Set(
+          [...storage.objects.keys()].flatMap((key) => key.match(/blocks\/(rev-[^/]+)/)?.[1] ?? []),
+        );
+      const unfinished = () =>
+        [...storage.objects.keys()].filter((key) => key.includes("/partial-"));
+      return { storage, rows, files, save, restored, groups, unfinished, open };
+    }
+
+    afterEach(() => {
+      vi.useRealTimers();
+      vi.restoreAllMocks();
+    });
+
+    it("continues across interruptions and publishes one group of parts", async () => {
+      const home = await interruptible(["a", "b", "c"]);
+      expect(await home.save("b")).toEqual(["a"]);
+      expect(await home.save("c")).toEqual(["b"]);
+      expect(home.unfinished()).toHaveLength(1);
+      expect(home.rows[0]!.homeStorageRevision).toBeNull();
+      const puts = vi.spyOn(home.storage, "put");
+      expect(await home.save()).toEqual(["c", "small"]);
+      // Only the last file and small parts are written, never the parts already stored.
+      expect(puts.mock.calls.length).toBeLessThan(8);
+      expect(home.groups().size).toBe(1);
+      expect(home.unfinished()).toEqual([]);
+      await home.open().sweep(Date.now() + 48 * 3_600_000);
+      await home.restored();
+      // The next save builds on it as on any other.
+      home.files.set("small", Buffer.from("edited"));
+      expect(await home.save()).toEqual(["small"]);
+      await home.restored();
+    });
+
+    it("keeps the published group when an unfinished edit is small beside it", async () => {
+      const home = await interruptible(["a", "b", "c", "d", "e"]);
+      await home.save();
+      const [baseline] = home.groups();
+      home.files.set("f", Buffer.alloc(9 * mib, "f"));
+      home.files.set("g", Buffer.alloc(9 * mib, "g"));
+      expect(await home.save("g")).toEqual(["small", "f"]);
+      expect(await home.save()).toEqual(["small", "g"]);
+      expect(home.rows[0]!.homeStorageRevision).toContain(`-b1-${baseline}`);
+      await home.open().sweep(Date.now() + 48 * 3_600_000);
+      await home.restored();
+    });
+
+    it("keeps earlier progress when a later attempt stops before using it", async () => {
+      const home = await interruptible(["a", "b", "c", "d", "e", "f", "g", "h", "i"]);
+      await home.save();
+      // Sent before the parts already stored, so each attempt stops with only its own.
+      const saved = [...home.files];
+      home.files.clear();
+      for (const name of ["0", "1", "2"]) home.files.set(name, Buffer.alloc(9 * mib, name));
+      for (const [name, content] of saved) home.files.set(name, content);
+      expect(await home.save("1")).toEqual(["0"]);
+      expect(await home.save("2")).toEqual(["1"]);
+      expect(await home.save()).toEqual(["2", "small"]);
+      await home.open().sweep(Date.now() + 48 * 3_600_000);
+      await home.restored();
+    });
+
+    it("keeps progress when writing the index fails", async () => {
+      const home = await interruptible(["a"]);
+      const put = home.storage.put.bind(home.storage);
+      vi.spyOn(home.storage, "put").mockImplementation(async (key, body) => {
+        if (/\/rev-[^/]+$/.test(key)) throw new Error("Storage is unavailable");
+        await put(key, body);
+      });
+      await expect(home.save()).rejects.toThrow(/unavailable/);
+      vi.mocked(home.storage.put).mockRestore();
+      expect(await home.save()).toEqual(["small"]);
+      await home.restored();
+    });
+
+    it("finds what a worker that died had stored", async () => {
+      const home = await interruptible(["a", "b", "c"]);
+      const put = home.storage.put.bind(home.storage);
+      let dead = false;
+      vi.spyOn(home.storage, "put").mockImplementation(async (key, body) => {
+        if (dead) throw new Error("The worker is gone");
+        await put(key, body);
+        if (key.includes("/blocks/")) vi.setSystemTime(Date.now() + 31_000);
+        if (key.includes("/partial-")) dead = true;
+      });
+      await home.save("c");
+      expect(home.unfinished()).toHaveLength(1);
+      vi.mocked(home.storage.put).mockRestore();
+      expect(await home.save()).not.toContain("a");
+      await home.restored();
+    });
+
+    it("copies again what is truncated or about to be swept", async () => {
+      const home = await interruptible(["a", "b"]);
+      await home.save("b");
+      vi.setSystemTime(start.getTime() + 21 * 3_600_000);
+      expect(await home.save("b")).toEqual(["a"]);
+      for (const [key, part] of home.storage.objects)
+        if (key.includes("/blocks/")) part.bytes = part.bytes.subarray(1);
+      expect(await home.save()).toEqual(["a", "b", "small"]);
+      await home.restored();
+    });
+
+    it("still keeps a new day's recovery point when nothing changed since", async () => {
+      const home = await interruptible(["a", "b"]);
+      await home.save();
+      home.files.set("small", Buffer.from("edited"));
+      await home.save();
+      const yesterday = home.rows[0]!.homeStorageRevision;
+      vi.setSystemTime(start.getTime() + 24 * 3_600_000);
+      await home.save("publish");
+      expect(home.unfinished()).toHaveLength(1);
+      await home.save();
+      expect(home.rows[0]!.homeStorageRevision).not.toBe(yesterday);
+      await home.restored();
+    });
   });
 
   it("refuses a report naming parts that are not stored or do not fit the file", async () => {
