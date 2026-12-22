@@ -330,7 +330,7 @@ describe("useThreadVoiceCall hand-over", () => {
     expect(Alert.alert).toHaveBeenCalledWith("Could not start the call", "Unauthorized");
   });
 
-  it("guides missing transcription to the Space's own Voice settings when the Space overrides voice", async () => {
+  it("offers both device language and Space provider settings for missing transcription", async () => {
     await saveCallAutoLanguage(true);
     vi.mocked(rpc).mockImplementation((async (proc: string) => {
       if (proc === "voice/status") return { ready: true, transcribe: false };
@@ -351,6 +351,12 @@ describe("useThreadVoiceCall hand-over", () => {
       pathname: "/voice",
       params: { spaceId: "space-riley" },
     });
+    const device = buttons?.find((button) => button.text === "This device");
+    device?.onPress?.();
+    expect(router.push).toHaveBeenLastCalledWith("/voice");
+    render("max");
+    device?.onPress?.();
+    expect(router.push).toHaveBeenCalledTimes(2);
   });
 
   it("guides to the Space's own Voice settings when the Space overrides voice", async () => {

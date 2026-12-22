@@ -309,6 +309,11 @@ export function useThreadVoiceCall({
         const voiceRoute = overrides?.includes("voice")
           ? ({ pathname: "/voice", params: { spaceId } } as const)
           : "/voice";
+        const openVoice = (route: typeof voiceRoute) => () => {
+          if (stillHere()) router.push(route);
+        };
+        const separateLanguageSetting =
+          plan.kind === "dictation" && autoLanguage && voiceRoute !== "/voice";
         Alert.alert(
           plan.kind === "settings" ? t`Connect a voice provider` : t`Calls need transcription`,
           plan.kind === "settings"
@@ -318,12 +323,10 @@ export function useThreadVoiceCall({
               : t`Allow speech recognition in Settings, or connect a voice provider that transcribes.`,
           [
             { text: t`Not now`, style: "cancel" },
-            {
-              text: t`Open Voice`,
-              onPress: () => {
-                if (stillHere()) router.push(voiceRoute);
-              },
-            },
+            ...(separateLanguageSetting
+              ? [{ text: t`This device`, onPress: openVoice("/voice") }]
+              : []),
+            { text: t`Open Voice`, onPress: openVoice(voiceRoute) },
           ],
         );
         return;
