@@ -234,6 +234,10 @@ export function accountRoutes(ctx: RouterContext) {
       startStorePurchase: authed.billing.startStorePurchase.handler(({ context }) =>
         requireBilling(deps).startStorePurchase(context.actor),
       ),
+      accountDeletion: authed.billing.accountDeletion.handler(async ({ context }) => ({
+        storeCancelRequired:
+          (await deps.billing?.deletionNeedsStoreCancel(context.actor.userId)) ?? false,
+      })),
       abandonStorePurchase: authed.billing.abandonStorePurchase.handler(async ({ context }) => {
         await requireBilling(deps).abandonStorePurchase(context.actor);
         return { ok: true as const };

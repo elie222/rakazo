@@ -164,11 +164,13 @@ dbTests("own-key plan", () => {
       await expect(billing.portal(actor)).resolves.toMatchObject({
         url: expect.stringContaining("apps.apple.com"),
       });
+      await expect(billing.deletionNeedsStoreCancel(userId)).resolves.toBe(true);
       // Deleting the organization must not fail on a store it cannot cancel with.
       await billing.cancelOrganizationSubscriptions(organizationId);
       appStore.update("1", { autoRenew: false });
       await billing.syncStorePurchase(token);
       expect((await billing.status(actor)).storeCancelRequired).toBeUndefined();
+      await expect(billing.deletionNeedsStoreCancel(userId)).resolves.toBe(false);
     } finally {
       await prisma.billingAccount.deleteMany({ where: { organizationId } });
       await prisma.modelCreditAccount.deleteMany({ where: { organizationId } });

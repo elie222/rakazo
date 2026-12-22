@@ -54,8 +54,6 @@ import {
   organizationOwnerHadTrial,
   organizationOwnerId,
   organizationSeatCount,
-  ownedBillingAccounts,
-  personalOrganizationIds,
   publishOrganizationChange,
   releaseByokTrialCheckout,
   releaseByokTrialCheckouts,
@@ -91,7 +89,7 @@ import { createPartnerSales } from "./partner-sales.js";
 import { schedulePlanStartEmails } from "./plan-start-emails.js";
 import { createReferrals } from "./referrals.js";
 import { createSeatReconciliation } from "./seat-count.js";
-import { createStoreBilling, storeCheckoutOpen } from "./store-billing.js";
+import { createStoreBilling, departingAccounts, storeCheckoutOpen } from "./store-billing.js";
 import { trialOutcome } from "./trial-outcome.js";
 
 export { TRIAL_DAYS };
@@ -551,7 +549,7 @@ export function createBillingService(deps: {
     }
   }
 
-  const { stores, storeFor, ...storeBilling } = createStoreBilling({
+  const { stores, storeFor, storeCancelRequired, ...storeBilling } = createStoreBilling({
     ...deps,
     managedOrganization,
     organizationBeingDeleted,
@@ -718,9 +716,6 @@ export function createBillingService(deps: {
         const now = new Date();
         const subscriptionStatus = account?.status ?? null;
         const canChange = isOwner && !account?.storePurchaseToken;
-        const managingStore = stores.find(
-          (store) => account?.storePurchaseToken && store.ownsToken(account.storePurchaseToken),
-        );
         const buyableStores =
           canChange &&
           !hasBillingAccess(subscriptionStatus) &&
@@ -747,9 +742,7 @@ export function createBillingService(deps: {
           access,
           ...(account?.storePurchaseToken && {
             storeManaged: true as const,
-            ...(managingStore &&
-              !managingStore.cancel &&
-              !account.cancelAtPeriodEnd && { storeCancelRequired: true as const }),
+            ...(storeCancelRequired(account) && { storeCancelRequired: true as const }),
           }),
           ...(buyableStores.includes("google-play") && { storeBilling: "google-play" as const }),
           ...(buyableStores.includes("app-store") && { appStoreBilling: true as const }),
@@ -980,9 +973,8 @@ export function createBillingService(deps: {
     },
 
     async cancelForDeletedUser(userId) {
-      const departing = new Set(await personalOrganizationIds(prisma, userId));
-      for (const account of await ownedBillingAccounts(prisma, userId))
-        if (departing.has(account.organizationId)) await cancel(account.organizationId);
+      for (const account of await departingAccounts(prisma, userId))
+        await cancel(account.organizationId);
     },
 
     async cancelOrganizationSubscriptions(organizationId, expectedCustomerId) {

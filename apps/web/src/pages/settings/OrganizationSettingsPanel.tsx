@@ -19,7 +19,7 @@ import {
 import { MoreHorizontal } from "lucide-react";
 import { useEffect, useId, useState } from "react";
 import { AuditLog } from "../../components/audit/AuditLog";
-import { StoreCancelNotice } from "../../components/billing/StoreCancelNotice";
+import { OrganizationStoreCancelNotice } from "../../components/billing/StoreCancelNotice";
 import { ConfirmDialog } from "../../components/ConfirmDialog";
 import { Notice } from "../../components/Notice";
 import { SettingsPageHeader } from "../../components/settings/SettingsPageHeader";
@@ -332,7 +332,7 @@ export function DeleteOrganizationDialog({
       }}
       confirmLabel={deleting ? <Trans>Deleting…</Trans> : <Trans>Delete</Trans>}
     >
-      <StoreCancelNotice />
+      <OrganizationStoreCancelNotice />
       <Field>
         <FieldLabel htmlFor={confirmId} className="break-words">
           {t`Type ${name} to confirm`}

@@ -12,6 +12,8 @@ import {
   creditAccount,
   hasBillingAccess,
   needsBillingPortal,
+  ownedBillingAccounts,
+  personalOrganizationIds,
   publishOrganizationChange,
   releaseByokTrialCheckouts,
 } from "@rakazo/db";
@@ -19,6 +21,14 @@ import { withCheckoutLease } from "./checkout-lease.js";
 
 export function storeCheckoutOpen(account: BillingAccount): boolean {
   return account.storeCheckoutUntil !== null && account.storeCheckoutUntil > new Date();
+}
+
+/** The billing accounts of the organizations that go when this user does. */
+export async function departingAccounts(prisma: PrismaClient, userId: string) {
+  const departing = new Set(await personalOrganizationIds(prisma, userId));
+  return (await ownedBillingAccounts(prisma, userId)).filter((account) =>
+    departing.has(account.organizationId),
+  );
 }
 
 export function createStoreBilling(deps: {
@@ -52,6 +62,13 @@ export function createStoreBilling(deps: {
     const store = stores.find((candidate) => candidate.ownsToken(token));
     if (!store) throw new ClientError("NOT_FOUND", "Store billing is unavailable.");
     return store;
+  }
+
+  /** Whether only the subscriber can stop this account's renewals, in the store. */
+  function storeCancelRequired(account: BillingAccount) {
+    const token = account.storePurchaseToken;
+    const store = token ? stores.find((candidate) => candidate.ownsToken(token)) : undefined;
+    return Boolean(store && !store.cancel && !account.cancelAtPeriodEnd);
   }
 
   async function syncStorePurchase(token: string, actor?: Actor) {
@@ -109,6 +126,9 @@ export function createStoreBilling(deps: {
   return {
     stores,
     storeFor,
+    storeCancelRequired,
+    deletionNeedsStoreCancel: async (userId: string) =>
+      (await departingAccounts(prisma, userId)).some(storeCancelRequired),
     syncStorePurchase,
     verifyStorePurchase: (actor: Actor, token: string) => syncStorePurchase(token, actor),
     async abandonStorePurchase(actor: Actor) {

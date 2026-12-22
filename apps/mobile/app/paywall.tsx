@@ -71,6 +71,8 @@ import { confirmUnsentSendLoss } from "../lib/thread/send/unsent-send-warning";
 
 type SymbolName = ComponentProps<typeof NativeSymbol>["android"];
 
+/** The free offer set up on the store products. */
+const STORE_TRIAL_DAYS = 7;
 const TERMS_URL = "https://rakazo.com/terms/";
 
 // Bots carry the app's only colour, so the paywall's colour is a small crew of them.
@@ -422,11 +424,13 @@ export default function Paywall() {
     </View>
   );
 
-  if (!webCheckout && !store && !status.storeManaged)
+  // Google Play builds may not open the web portal that recovers a web subscription.
+  const recoverable = paymentOverdue(status) && (status.storeManaged || Platform.OS !== "android");
+  if (!webCheckout && !store && !status.storeManaged && !recoverable)
     return notice(t`No plan yet`, t`Plans can't be bought in this app.`, null);
 
   // A new plan would bill beside the overdue one, so only the billing portal is offered.
-  if (status.storeManaged || (paymentOverdue(status) && !dismissible)) {
+  if (status.storeManaged || (paymentOverdue(status) && (!dismissible || !webCheckout))) {
     return notice(
       status.storeManaged && !paymentOverdue(status)
         ? t`Your subscription or API key`
@@ -445,7 +449,7 @@ export default function Paywall() {
   }
 
   const offer = store ? (store[interval].trial ? "trial" : "subscribe") : ownKeyOffer(status);
-  const trialDays = store ? 7 : status.trialDays;
+  const trialDays = store ? STORE_TRIAL_DAYS : status.trialDays;
   // From Billing, the plan already paid for is marked and cannot be bought again.
   const subscribed = dismissible ? subscribedPlan(status) : null;
   const annualCents = status.byokPriceCents ? status.byokAnnualPriceCents : null;
@@ -482,18 +486,24 @@ export default function Paywall() {
       : offer === "trial"
         ? t`Start free trial`
         : t`Continue`;
+  const ownKeyTerms = (price: string, freeDays: number | null) =>
+    freeDays
+      ? yearly
+        ? t`${ph({ days: freeDays })} days free, then ${ph({ price })} / year. Cancel anytime.`
+        : t`${ph({ days: freeDays })} days free, then ${ph({ price })} / month. Cancel anytime.`
+      : yearly
+        ? t`${ph({ price })} / year. Cancel anytime.`
+        : t`${ph({ price })} / month. Cancel anytime.`;
   const terms =
     plan === "credits"
       ? t`${ph({ price: creditPrice })} / month. Cancel anytime.`
-      : offer === "trial" && ownKeyPrice
-        ? yearly
-          ? t`${ph({ days: trialDays })} days free, then ${ph({ price: ownKeyPrice })} / year. Cancel anytime.`
-          : t`${ph({ days: trialDays })} days free, then ${ph({ price: ownKeyPrice })} / month. Cancel anytime.`
-        : ownKeyPrice
-          ? yearly
-            ? t`${ph({ price: ownKeyPrice })} / year. Cancel anytime.`
-            : t`${ph({ price: ownKeyPrice })} / month. Cancel anytime.`
-          : null;
+      : ownKeyPrice
+        ? ownKeyTerms(ownKeyPrice, offer === "trial" ? trialDays : null)
+        : null;
+  // Apple sets its own price, and may refuse a trial this Apple Account already used.
+  const secondOffer = webCheckout && plan === "byok" ? storeOffer?.[interval] : undefined;
+  const secondTerms =
+    secondOffer && ownKeyTerms(secondOffer.price, secondOffer.trial ? STORE_TRIAL_DAYS : null);
 
   return (
     <View style={[styles.screen, { backgroundColor: tokens.background }, sideInsets]}>
@@ -689,7 +699,10 @@ export default function Paywall() {
                 disabled={plan === subscribed}
                 onPress={() => choose(store ? "store" : "web")}
               />
-              {webCheckout && storeOffer && plan === "byok" ? (
+              {terms && plan !== subscribed ? (
+                <Text style={[styles.terms, { color: tokens.mutedForeground }]}>{terms}</Text>
+              ) : null}
+              {secondOffer ? (
                 <NativeActionButton
                   label={t`Subscribe with the App Store`}
                   prominence="plain"
@@ -697,8 +710,8 @@ export default function Paywall() {
                   onPress={() => choose("store")}
                 />
               ) : null}
-              {terms && plan !== subscribed ? (
-                <Text style={[styles.terms, { color: tokens.mutedForeground }]}>{terms}</Text>
+              {secondTerms && secondTerms !== terms ? (
+                <Text style={[styles.terms, { color: tokens.mutedForeground }]}>{secondTerms}</Text>
               ) : null}
             </>
           ) : (
