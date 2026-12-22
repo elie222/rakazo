@@ -51,7 +51,7 @@ async function fill(id: string, value: string) {
   });
 }
 
-async function mount() {
+async function mount(client = new QueryClient()) {
   api.notifications.subscribe.mockReturnValue(
     (async function* () {
       await new Promise(() => {});
@@ -62,7 +62,7 @@ async function mount() {
   const root = createRoot(container);
   await act(async () =>
     root.render(
-      <QueryClientProvider client={new QueryClient()}>
+      <QueryClientProvider client={client}>
         <MemoryRouter>
           <CalendarPage />
         </MemoryRouter>
@@ -210,9 +210,10 @@ async function openEntry() {
     entry,
     { ...entry, id: "rec:2", recordId: "2", title: "Lunch" },
   ]);
-  const unmount = await mount();
+  const client = new QueryClient();
+  const unmount = await mount(client);
   await click("Workshop");
-  return { unmount, entry };
+  return { unmount, entry, client };
 }
 
 it("discards cancelled changes before editing the same entry again", async () => {
@@ -225,6 +226,37 @@ it("discards cancelled changes before editing the same entry again", async () =>
     await click("Edit");
     expect(input("cal-edit-title").value).toBe("Workshop");
     expect(input("cal-edit-end").value).toBe("2026-06-10T11:00");
+  } finally {
+    unmount();
+  }
+});
+
+it("opens the latest version after a range refresh while reading details", async () => {
+  const { unmount, entry, client } = await openEntry();
+  try {
+    api.calendar.range.mockResolvedValue([{ ...entry, title: "Revised", notes: "Updated" }]);
+    await act(async () => client.refetchQueries());
+    await vi.waitFor(() => expect(buttons("Revised")).toHaveLength(1));
+    await click("Edit");
+    expect(input("cal-edit-title").value).toBe("Revised");
+    expect(input("cal-edit-notes").value).toBe("Updated");
+  } finally {
+    unmount();
+  }
+});
+
+it("keeps local changes during refresh and reads refreshed data after Cancel", async () => {
+  const { unmount, entry, client } = await openEntry();
+  try {
+    await click("Edit");
+    await fill("cal-edit-title", "Draft");
+    api.calendar.range.mockResolvedValue([{ ...entry, title: "Remote" }]);
+    await act(async () => client.refetchQueries());
+    await vi.waitFor(() => expect(buttons("Remote")).toHaveLength(1));
+    expect(input("cal-edit-title").value).toBe("Draft");
+    await click("Cancel");
+    await click("Edit");
+    expect(input("cal-edit-title").value).toBe("Remote");
   } finally {
     unmount();
   }
