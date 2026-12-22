@@ -193,7 +193,7 @@ function BotSettings() {
     const nextDescription = next.description ?? "";
     if (!previous || priorDescription !== nextDescription) {
       setDescription((current) =>
-        !previous || current.trim() === priorDescription ? nextDescription : current,
+        !previous || current.trim() === priorDescription.trim() ? nextDescription : current,
       );
     }
     follow(setInstructions, (from) => from.instructions ?? "");
@@ -376,6 +376,7 @@ function BotSettings() {
     },
     onFailed: (failure) => setError(errorText(failure)),
   });
+  const descriptionChanged = description.trim() !== (bot?.description ?? "").trim();
   const saving = useSave({
     save: async (_, send) => {
       const reads = botReadsIn(botId);
@@ -394,7 +395,7 @@ function BotSettings() {
         thinkingLevel?: ThinkingLevel | null;
         autoSpeak?: boolean;
       } = { botId };
-      if (description.trim() !== (bot.description ?? "")) update.description = description.trim();
+      if (descriptionChanged) update.description = description.trim();
       if (instructions !== bot.instructions) {
         update.instructions = instructions;
         update.expectedInstructions = bot.instructions;
@@ -469,7 +470,7 @@ function BotSettings() {
 
   const dirty =
     bot &&
-    (description.trim() !== (bot.description ?? "") ||
+    (descriptionChanged ||
       instructions !== (bot.instructions ?? "") ||
       color !== bot.color ||
       avatarSet !== resolveBotAvatarSet(bot.avatarSet) ||

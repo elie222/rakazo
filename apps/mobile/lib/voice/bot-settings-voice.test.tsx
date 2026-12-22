@@ -816,16 +816,21 @@ describe("bot settings device voice menu", () => {
     expect(container.querySelector('[aria-label="Name"]')).toBeNull();
   });
 
-  it("follows a new description after a whitespace-only edit", async () => {
-    mocks.description = "Original";
+  it.each([
+    ["whitespace-only edit", "Original", "Original "],
+    ["untouched padded description", " Original ", null],
+  ])("follows a new description with %s", async (_, original, edit) => {
+    mocks.description = original;
     await render();
     const input = container.querySelector<HTMLTextAreaElement>(
       '[aria-label="How other bots see it"]',
     )!;
-    await act(async () => {
-      input.value = "Original ";
-      input.dispatchEvent(new Event("input", { bubbles: true }));
-    });
+    if (edit !== null) {
+      await act(async () => {
+        input.value = edit;
+        input.dispatchEvent(new Event("input", { bubbles: true }));
+      });
+    }
     expect(headerButton("Save")).toBeFalsy();
     mocks.description = "Updated";
     await act(async () => queryClient.refetchQueries({ type: "active" }));
