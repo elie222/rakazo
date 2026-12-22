@@ -11,7 +11,6 @@ import {
   MAX_PART_BYTES,
   PART_BOUNDARY,
   READ_CHUNK,
-  StoredBody,
   StoredPart,
 } from "./home-archive.js";
 import { compressHome, decodeHome } from "./home-blocks.js";
@@ -252,8 +251,8 @@ function partHash(chunks: readonly Uint8Array[]) {
 export class StoredPartError extends Error {}
 
 /**
- * The parts of the previous save and of those since interrupted, offered to an export so it can leave
- * out files made only of them.
+ * The parts of the previous save and of those since interrupted, offered to an export so it can
+ * leave them out.
  * A revision can reference one earlier group of parts; the save copies any others within storage.
  */
 export class StoredParts {
@@ -276,14 +275,9 @@ export class StoredParts {
     return [...this.parts.values()].flatMap(({ part }) => (part.bytes ? [part.hash] : []));
   }
 
-  /** A file of `size` bytes made of these parts, or undefined unless every one is stored and fits. */
-  file(size: number, hashes: readonly string[]) {
-    if (!hashes.length || hashes.length !== Math.ceil(size / MAX_PART_BYTES)) return;
-    const parts = hashes.map(
-      (hash, i) => new StoredPart(hash, Math.min(MAX_PART_BYTES, size - i * MAX_PART_BYTES)),
-    );
-    if (parts.some((part) => this.parts.get(part.hash)?.part.bytes !== part.length)) return;
-    return new StoredBody(parts, ({ hash }) => this.read(hash));
+  /** The stored part with this hash, or undefined unless it has exactly `length` bytes. */
+  part(hash: string, length: number) {
+    if (this.parts.get(hash)?.part.bytes === length) return new StoredPart(hash, length);
   }
 
   async read(hash: string, signal?: AbortSignal) {
@@ -412,6 +406,12 @@ export async function* homePartGroups(source: AsyncIterable<ArchiveChunk>) {
     consecutive = full ? consecutive + 1 : 0;
     chunks.push(chunk);
     size += chunk.length;
+    // Store a finished part now, not once the computer sends more of the file.
+    if (ownParts && size === MAX_PART_BYTES) {
+      yield chunks;
+      chunks = [];
+      size = 0;
+    }
   }
   if (size) yield chunks;
 }
