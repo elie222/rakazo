@@ -438,7 +438,7 @@ export function ComposerActions({
   secondRow: string;
   talk: ReturnType<typeof useHoldToTalk>;
   running: boolean;
-  voiceCall?: { open: () => void; ready: boolean; active: boolean };
+  voiceCall?: { open: () => void; ready: boolean; loading?: boolean; active: boolean };
   showTalk: boolean | "voice";
   talkDisabled: boolean;
   sendDisabled: boolean | undefined;
@@ -491,7 +491,13 @@ export function ComposerActions({
                 aria-label={callLabel}
                 data-testid="call-button"
                 data-voice-ready={voiceCall.ready ? "" : undefined}
-                disabled={sending || stopping || Boolean(talk.recording) || talk.transcribing}
+                disabled={
+                  voiceCall.loading ||
+                  sending ||
+                  stopping ||
+                  Boolean(talk.recording) ||
+                  talk.transcribing
+                }
                 onClick={voiceCall.open}
                 style={sendStyle}
                 className={sendClassName}
