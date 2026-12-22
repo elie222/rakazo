@@ -115,3 +115,28 @@ it("does not step to the next match on an IME composition Enter", () => {
   });
   expect(status()).toBe("2/2");
 });
+
+it("keeps the first returning match selected when older history arrives", async () => {
+  vi.useFakeTimers();
+  try {
+    type("world");
+    const message = scopeElement.firstElementChild!;
+    async function refresh() {
+      await act(async () => {});
+      act(() => {
+        vi.advanceTimersByTime(250);
+      });
+    }
+    message.textContent = "hello";
+    await refresh();
+    expect(status()).toBe("No matches");
+    message.textContent = "hello world";
+    await refresh();
+    expect(status()).toBe("1/1");
+    scopeElement.insertAdjacentHTML("afterbegin", '<div data-message-id="older">world</div>');
+    await refresh();
+    expect(status()).toBe("2/2");
+  } finally {
+    vi.useRealTimers();
+  }
+});
