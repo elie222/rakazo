@@ -835,7 +835,10 @@ export const MessageView = memo(function MessageView({
           }
           if (block.kind === "ask") {
             return (
-              <div key={i} className="relative w-full min-w-0">
+              <div
+                key={i}
+                className="relative w-fit min-w-0 max-w-full [@media(hover:none)]:w-full"
+              >
                 {block.outgoingDraft ? (
                   <OutgoingDraftCard
                     block={block}
