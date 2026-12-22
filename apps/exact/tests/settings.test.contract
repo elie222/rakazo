@@ -519,7 +519,7 @@ test "the General section saves bot style, language, timezone and chat preferenc
   clock data
   expect text "general-error" == "Couldn't update bot style"
   answer fetch "https://rakazo.test/rpc/preferences/update" with 200 {"json": {"userId": "u1", "name": "Ada", "email": "ada@rakazo.test", "spaceId": "s1", "timezone": "UTC"}}
-  answer fetch "https://rakazo.test/rpc/me" with 200 {"json": {"userId": "u1", "name": "Ada", "email": "ada@rakazo.test", "spaceId": "s1", "botAvatarSet": "rakazo", "locale": "de", "timezone": "UTC", "chatPreferences": {"composerModelPicker": true, "streamReplies": true, "notificationSounds": true}, "labs": [], "labsAvailable": []}}
+  answer fetch "https://rakazo.test/rpc/me" with 200 {"json": {"userId": "u1", "name": "Ada", "email": "ada@rakazo.test", "spaceId": "s1", "botAvatarSet": "rakazo", "locale": "de", "timezone": "UTC", "chatPreferences": {"composerModelPicker": true, "streamReplies": true, "shortReplies": true, "notificationSounds": true}, "labs": [], "labsAvailable": []}}
   expect tree has "timezone-use-device"
   tap "timezone-use-device"
   clock data
@@ -528,6 +528,9 @@ test "the General section saves bot style, language, timezone and chat preferenc
   expect tree has "notification-sounds"
   type "locale" "fr"
   clock data
+  tap "chat-short-replies"
+  clock data
+  expect tree missing "general-error"
   tap "chat-model-picker"
   clock data
   expect tree missing "general-error"

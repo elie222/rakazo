@@ -730,6 +730,7 @@ test "Short texts is available in bot settings without Labs"
   clock data
   tap "open-bot-settings"
   clock data
+  clock settle
   expect tree has "bot-brief-updates"
   answer fetch "https://rakazo.test/rpc/bots/update" with 409 {"json":{"message":"The bot changed. Try again."}}
   tap "bot-brief-updates"
