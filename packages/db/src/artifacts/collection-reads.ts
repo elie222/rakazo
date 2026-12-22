@@ -1,6 +1,7 @@
 import type { CollectionField } from "@rakazo/contracts";
 import { ClientError, localDayOfIso } from "@rakazo/core";
 import type { Prisma, PrismaClient } from "../generated/prisma/client.js";
+import { groupsOf } from "./collection-groups.js";
 import type { Tally } from "./collection-tally.js";
 import { add, emptyTally, tallied } from "./collection-tally.js";
 import type { CollectionActor } from "./collections.js";
@@ -110,14 +111,6 @@ export type CollectionSummaryInput = {
   from?: string;
   to?: string;
 };
-
-function groupsOf(field: CollectionField, value: unknown): string[] {
-  if (value === undefined || value === null || value === "") return ["(empty)"];
-  if (field.type === "date") return [(localDayOfIso(String(value)) ?? String(value)).slice(0, 7)];
-  const label = (item: unknown) =>
-    field.options?.find((option) => option.id === item)?.label ?? String(item);
-  return Array.isArray(value) ? value.map(label) : [label(value)];
-}
 
 /**
  * Totals over every record of a list, counted here rather than by the model from the rows it can
