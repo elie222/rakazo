@@ -27,6 +27,7 @@ import {
   userComputerAppName,
 } from "../computers/host/user-computer-tools.js";
 import type { UserDeviceGateway } from "../computers/host/user-device-protocol.js";
+import { controlRows } from "../computers/screens/control-rows.js";
 import type {
   HostScreenActResult,
   HostScreenObservation,
@@ -34,6 +35,7 @@ import type {
 } from "../computers/screens/host-screen.js";
 import {
   EXPIRED_LIVE_GRANT_MESSAGE,
+  FOREGROUND_APPROVAL_MS,
   HOST_SCREEN_MAX_TREE_CHARS,
   LIVE_SCREEN_ACTION_MS,
   LIVE_SCREEN_READ_MS,
@@ -49,9 +51,9 @@ import {
 import { lastDeviceValue, screenApprovalId } from "../runs/tools/run-tools-user-computer.js";
 import {
   canNavigate,
-  controlRows,
   inspectControls,
   liveDestination,
+  liveView,
   mentionsName,
   observe,
   requestedControl,
@@ -101,16 +103,6 @@ export class LiveScreenDenied extends ClientError {
     );
   }
 }
-
-const liveView = z.object({
-  tree: z.string().max(HOST_SCREEN_MAX_TREE_CHARS),
-  snapshot: z.string().min(1).max(512),
-  treeComplete: z.boolean().optional(),
-  canWatch: z.boolean().optional(),
-  canPressKey: z.boolean().optional(),
-  canFill: z.boolean().optional(),
-  guideWindow: z.string().max(4096).optional(),
-});
 
 export async function liveScreenApprovalId(
   prisma: PrismaClient,
@@ -366,17 +358,19 @@ export function liveScreenSession(input: {
     signal.throwIfAborted();
   }
 
-  async function requestWindow<T>(request: HostComputerRequest, signal: AbortSignal) {
-    // An action includes a follow-up read. Never replay it if the desktop fails to respond.
-    // Allow for a second read during search or while a reopened window is drawing.
+  async function requestWindow<T>(
+    request: HostComputerRequest,
+    signal: AbortSignal,
+    consent = false,
+  ) {
     const extendedRead = request.method === "screenObserve" && (request.query || input.onApp);
     const deadline = requestDeadline(
       request.method === "screenSession" && request.switchTo
-        ? 9_500 // Allow the native eight-second launch deadline plus transport.
+        ? 9_500 + FOREGROUND_APPROVAL_MS // An app switch can also require consent.
         : extendedRead
           ? 2 * LIVE_SCREEN_READ_MS + 1000
           : request.method === "screenAct"
-            ? LIVE_SCREEN_ACTION_MS
+            ? LIVE_SCREEN_ACTION_MS + (consent ? FOREGROUND_APPROVAL_MS : 0)
             : LIVE_SCREEN_READ_MS,
       WINDOW_TIMEOUT_MESSAGE,
       signal,
@@ -495,8 +489,12 @@ export function liveScreenSession(input: {
       | z.infer<typeof liveFill>,
     signal: AbortSignal,
   ) {
-    const snapshot = view?.snapshot;
-    if (!snapshot) return;
+    if (!view?.snapshot) return;
+    const { snapshot, backgroundPressElements } = view;
+    const consent =
+      backgroundPressElements !== undefined &&
+      action.kind !== "fill" &&
+      !(action.kind === "click" && backgroundPressElements.includes(action.element));
     watching?.abort();
     view = undefined;
     await requireAccess(signal);
@@ -512,6 +510,7 @@ export function liveScreenSession(input: {
     const result = await requestWindow<HostScreenActResult>(
       { ...request, method: "screenAct", snapshot, actions: [action] },
       signal,
+      consent,
     );
     if (first && result.completed > 0)
       getLogger().info("live_screen.first_result", {

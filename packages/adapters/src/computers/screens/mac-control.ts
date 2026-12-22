@@ -1,6 +1,7 @@
 import { deadlineSignal, withAbort } from "@rakazo/core";
+import { controlRows } from "./control-rows.js";
 import type { HostScreenAction, HostScreenScope } from "./host-screen.js";
-import { HostScreenError } from "./host-screen.js";
+import { FOREGROUND_APPROVAL_MS, HostScreenError, LIVE_SCREEN_ACTION_MS } from "./host-screen.js";
 
 type ControlHelper = {
   request(message: Record<string, unknown>, signal: AbortSignal): Promise<Record<string, unknown>>;
@@ -25,7 +26,7 @@ export function macControl(start: (pid: number, windowId: number) => ControlHelp
   function begin(target: MacTarget, scope: HostScreenScope) {
     let stopped = false;
     const helper = start(target.pid, target.windowId);
-    const controls = new Map<number, { role: string; label: string } | null>();
+    const controls = new Map<number, { role: string; label: string } | "foreground" | null>();
     const nonce = crypto.randomUUID();
     const timer = setTimeout(stop, 60_000);
     timer.unref();
@@ -37,7 +38,7 @@ export function macControl(start: (pid: number, windowId: number) => ControlHelp
     }
     async function send(step: string, data: Record<string, unknown>, signal: AbortSignal) {
       if (stopped) throw new HostScreenError(stale);
-      const timeout = deadlineSignal(step === "approve" ? 15_000 : 3000);
+      const timeout = deadlineSignal(step === "approve" ? FOREGROUND_APPROVAL_MS : 3000);
       const bound = AbortSignal.any([signal, timeout]);
       let reply: Record<string, unknown>;
       try {
@@ -59,15 +60,18 @@ export function macControl(start: (pid: number, windowId: number) => ControlHelp
     }
     function bind(tree: string, snapshot: string) {
       // Keep only the action labels. Field values stay out of the input monitor.
-      for (const row of tree.split("\n")) {
-        const match = row
-          .trimStart()
-          .match(
-            /^- \[(\d+)\] (AXButton|AXMenuButton|AXPopUpButton|AXMenuItem|AXCheckBox|AXRadioButton) "([^"\n]{1,200})"(?: |$)/,
-          );
-        if (!match) continue;
-        const id = Number(match[1]);
-        controls.set(id, controls.has(id) ? null : { role: match[2]!, label: match[3]! });
+      for (const { element, role, label } of controlRows(tree)) {
+        if (controls.has(element)) {
+          controls.set(element, null);
+          continue;
+        }
+        const pressable = /^(Button|MenuButton|PopUpButton|MenuItem|CheckBox|RadioButton)$/.test(
+          role,
+        );
+        controls.set(
+          element,
+          pressable && label && label.length <= 200 ? { role: `AX${role}`, label } : "foreground",
+        );
       }
       lease.snapshot = snapshot;
     }
@@ -102,8 +106,8 @@ export function macControl(start: (pid: number, windowId: number) => ControlHelp
       scope: HostScreenScope,
       snapshot: string | undefined,
       action: HostScreenAction,
-      revalidate: () => Promise<void>,
-      dispatch: () => Promise<void>,
+      revalidate: (signal: AbortSignal) => Promise<void>,
+      dispatch: (signal: AbortSignal) => Promise<void>,
     ) {
       const lease = pending.get(target.windowId);
       if (
@@ -131,18 +135,27 @@ export function macControl(start: (pid: number, windowId: number) => ControlHelp
         ) {
           const control = lease.controls.get(action.element);
           if (!control) throw new HostScreenError("No unique accessible control. Observe again.");
-          await lease.send("press", control, signal);
-          return;
+          if (control !== "foreground") {
+            await lease.send("press", control, signal);
+            return;
+          }
         }
         const started = performance.now();
         if (action.kind !== "fill") await lease.send("approve", {}, signal);
-        await revalidate();
-        await lease.send(action.kind === "fill" ? "fill" : "commit", {}, signal);
-        signal.throwIfAborted();
-        if (performance.now() - started >= 15_000 || pending.get(target.windowId) !== lease)
+        const execution =
+          scope.liveGrant && action.kind !== "fill"
+            ? deadlineSignal(LIVE_SCREEN_ACTION_MS, signal)
+            : signal;
+        await revalidate(execution);
+        await lease.send(action.kind === "fill" ? "fill" : "commit", {}, execution);
+        execution.throwIfAborted();
+        if (
+          performance.now() - started >= FOREGROUND_APPROVAL_MS ||
+          pending.get(target.windowId) !== lease
+        )
           throw new HostScreenError(stale);
         try {
-          await dispatch();
+          await withAbort(dispatch(execution), execution);
         } catch (error) {
           if (
             error instanceof HostScreenError &&

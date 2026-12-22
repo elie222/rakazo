@@ -21,6 +21,7 @@ function fixture() {
     missing: false,
     uncertain: false,
     revision: 0,
+    row: "",
   };
   const controls = ["Gear", "Resolution", "3840x2160 30 fps"];
   const effects: string[] = [];
@@ -43,7 +44,9 @@ function fixture() {
           return {
             structuredContent: {
               snapshot_id: String(++state.revision),
-              tree_markdown: `- [1] ${state.control ? "AXMenuItem" : "AXButton"} "${controls[state.control]}"`,
+              tree_markdown:
+                state.row ||
+                `- [1] ${state.control ? "AXMenuItem" : "AXButton"} "${controls[state.control]}"`,
             },
           };
         default:
@@ -113,6 +116,45 @@ describe("Mac window control", () => {
     expect(f.approve).not.toHaveBeenCalled();
     await f.screen.close();
   });
+  it.each(["AXLink", "AXTab", "AXTextField"])(
+    "requires one Allow for a numbered %s",
+    async (role) => {
+      const f = fixture();
+      f.state.row = `- [1] ${role} "Example"`;
+      await f.observe();
+      expect((await f.press()).completed).toBe(0);
+      expect(f.effects).toEqual([]);
+      await f.observe();
+      f.state.allow = true;
+      expect((await f.press()).completed).toBe(1);
+      expect(f.effects).toEqual(["click"]);
+      expect(f.approve).toHaveBeenCalledTimes(2);
+      await f.screen.close();
+    },
+  );
+  it("presses a description-only button without foreground control", async () => {
+    const f = fixture();
+    f.state.row = "- [1] AXButton (Gear)";
+    const view = await f.screen.observe({ ...f.scope, live: true }, "Camera");
+    expect(view.backgroundPressElements).toEqual([1]);
+    expect((await f.press()).completed).toBe(1);
+    expect(f.effects).toEqual(["Gear"]);
+    expect(f.approve).not.toHaveBeenCalled();
+    await f.screen.close();
+  });
+  it.each(['- [2] AXLink "Help"', '- [1] AXLink "Help"\n- [1] AXButton "Gear"'])(
+    "refuses missing or ambiguous numbers without a fallback",
+    async (row) => {
+      const f = fixture();
+      f.state.row = row;
+      f.state.allow = true;
+      await f.observe();
+      expect((await f.press()).completed).toBe(0);
+      expect(f.approve).not.toHaveBeenCalled();
+      expect(f.effects).toEqual([]);
+      await f.screen.close();
+    },
+  );
   it("invalidates on takeover, requires a new read and refuses a dismissed menu", async () => {
     const f = fixture();
     await f.observe();

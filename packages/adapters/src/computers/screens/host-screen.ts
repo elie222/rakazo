@@ -6,6 +6,7 @@ import { OMITTED_ROWS } from "./host-screen.prompt.js";
 const HOST_SCREEN_MAX_ACTIONS = 24;
 export const LIVE_SCREEN_READ_MS = 1500;
 export const LIVE_SCREEN_ACTION_MS = 3000;
+export const FOREGROUND_APPROVAL_MS = 15_000;
 /** Tree text the model reads per window; the driver walks at most this many elements. */
 export const HOST_SCREEN_MAX_TREE_CHARS = 40_000;
 export const HOST_SCREEN_MAX_ELEMENTS = 400;
@@ -145,6 +146,8 @@ export interface HostScreenObservation {
   bundleId?: string;
   canWatch?: boolean;
   canPressKey?: boolean;
+  /** When supplied, other actions may need local foreground consent. */
+  backgroundPressElements?: number[];
   canFill?: boolean;
   guideWindow?: string;
   app: string;

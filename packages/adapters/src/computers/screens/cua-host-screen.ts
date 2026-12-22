@@ -344,6 +344,13 @@ export function createCuaHostScreen(options: CuaHostScreenOptions): HostScreen {
         ? {
             treeComplete: treeComplete && !query,
             canPressKey: true,
+            ...(lease
+              ? {
+                  backgroundPressElements: Array.from(lease.controls).flatMap(([id, value]) =>
+                    value && value !== "foreground" ? [id] : [],
+                  ),
+                }
+              : {}),
             guideWindow: String(found.windowId),
             snapshot: screenSnapshot(found.windowId, snapshot),
           }
@@ -497,7 +504,7 @@ export function createCuaHostScreen(options: CuaHostScreenOptions): HostScreen {
           const found = await target(app, scope, scope.signal, false);
           if (action.kind !== "wait") requireOriginal?.(found.windowId);
           checkScreenSnapshot(scope, found.windowId, snapshots.get(found.windowId));
-          const dispatch = async () => {
+          const dispatch = async (signal: AbortSignal) => {
             if (action.kind === "fill") {
               if (
                 actions.length !== 1 ||
@@ -505,20 +512,14 @@ export function createCuaHostScreen(options: CuaHostScreenOptions): HostScreen {
                 !scope.liveGrant ||
                 !scope.pid ||
                 !scope.fill ||
-                !(await scope.fill(
-                  found.pid,
-                  found.windowId,
-                  action.label,
-                  action.value,
-                  scope.signal,
-                ))
+                !(await scope.fill(found.pid, found.windowId, action.label, action.value, signal))
               )
                 throw new HostScreenError("The field is no longer empty or available.");
               return;
             }
-            await perform(found, action, scope.signal);
+            await perform(found, action, signal);
           };
-          if (!control || action.kind === "wait") await dispatch();
+          if (!control || action.kind === "wait") await dispatch(scope.signal);
           else {
             const snapshot = snapshots.get(found.windowId);
             await control.execute(
@@ -526,8 +527,8 @@ export function createCuaHostScreen(options: CuaHostScreenOptions): HostScreen {
               scope,
               snapshot,
               action,
-              async () => {
-                const current = await frontWindow(found.pid, scope.signal, found.bundleId);
+              async (signal) => {
+                const current = await frontWindow(found.pid, signal, found.bundleId);
                 if (
                   current?.window_id !== found.windowId ||
                   current.title !== found.title ||

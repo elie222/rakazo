@@ -112,6 +112,7 @@ function fixture(
     treeComplete: true as boolean | undefined,
     canWatch: shareImages,
     canPressKey: false,
+    backgroundPressElements: undefined as number[] | undefined,
     canFill: false,
     image: { data: "pixels" },
   };
@@ -1126,6 +1127,25 @@ it("releases typed input if a desktop ignores cancellation and discards its late
   }
 });
 
+it("allows time for a local foreground decision before completing a live click", async () => {
+  vi.useFakeTimers();
+  const { session, view, context, dispatch, finish } = fixture();
+  view.backgroundPressElements = [];
+  try {
+    session.begin();
+    await context.promise;
+    session.transcript("Click Green");
+    const result = session.tool(click);
+    const signal = await dispatch.promise;
+    await vi.advanceTimersByTimeAsync(12_000);
+    expect(signal.aborted).toBe(false);
+    finish.resolve();
+    expect(await result).toContain('"completed":1');
+  } finally {
+    finish.resolve();
+    vi.useRealTimers();
+  }
+});
 it("bounds a stalled action refresh and never repeats the uncertain action", async () => {
   vi.useFakeTimers();
   const { session, context, dispatch, finish, requests } = fixture();
