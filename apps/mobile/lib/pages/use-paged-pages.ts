@@ -2,7 +2,7 @@ import type { PageSummary } from "@rakazo/contracts";
 import { PAGE_LIST_MAX_LIMIT } from "@rakazo/contracts";
 import { uniquePages } from "@rakazo/core";
 import { useFocusEffect } from "expo-router";
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { rpc } from "../api/api";
 
 const PAGE_SIZE = 5;
@@ -30,6 +30,10 @@ export function usePagedPages(owner: { botId?: string; groupId?: string }) {
   const { botId, groupId } = owner;
   const [listed, setListed] = useState<PagedPages>({ status: "loading" });
   const generation = useRef(0);
+  useLayoutEffect(() => {
+    generation.current++;
+    setListed({ status: "loading" });
+  }, [botId, groupId]);
   const loadingMore = useRef(false);
   // How many of whose pages are shown: another bot or group starts again from five.
   const shown = useRef({ owner: "", count: 0 });
