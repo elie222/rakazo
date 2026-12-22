@@ -46,6 +46,13 @@ describe("withPendingSends", () => {
     });
   });
 
+  it("shows a quote-only reply once when its live update beats the receipt", () => {
+    const replyQuotes = [{ messageId: "m1", quote: "hi" }];
+    const reply = { ...pending, text: "", replyQuotes };
+    const arrived = [...messages, { ...stored(3, "", "me"), blocks: [], replyQuotes }];
+    expect(withPendingSends(arrived, [reply], "bot1", "t1", "me")).toEqual(arrived);
+  });
+
   it("keeps a confirmed send until its stored message arrives", () => {
     const confirmed = { ...pending, state: "accepted" as const, acceptedSeq: 3 };
     expect(withPendingSends(messages, [confirmed], "bot1", "t1", "me")).toHaveLength(3);

@@ -82,7 +82,7 @@ export function unmatchedSends<T extends SendState & { afterSeq?: number }>(
     const after = send.afterSeq;
     if (send.state !== "pending" || after === undefined) return true;
     const text = textOf(send);
-    if (!text) return true;
+    if (text === undefined) return true;
     return !claim(
       (message) =>
         message.seq !== undefined &&
