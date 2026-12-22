@@ -661,7 +661,10 @@ async function buildApp(overrides: CreateAppOverrides): Promise<AppHandles> {
       providerId: meetingProvider.describe().id,
       enabled: (spaceId) => meetings.enabled(spaceId),
     });
-  const pluginMarketplace = createPluginMarketplace(pluginMarketplaceRead);
+  const pluginMarketplace = createPluginMarketplace(
+    pluginMarketplaceRead,
+    env.pluginRegistriesEnabled === false ? [] : undefined,
+  );
   const routerDeps: RouterDeps = {
     realtime,
     phoneCalls: phoneCalls.service,
