@@ -31,6 +31,11 @@ function savedChat(): { chat: NotificationRoute; sideThreadId?: string } | null 
   }
 }
 
+function chatRouteId({ params }: { params?: object }): string | undefined {
+  const { sideThreadId, groupId, botId } = (params ?? {}) as Record<string, string | undefined>;
+  return sideThreadId ?? groupId ?? botId;
+}
+
 type ChatNavigation = Pick<
   ReturnType<typeof useNavigationContainerRef>,
   "addListener" | "dispatch" | "getRootState"
@@ -61,16 +66,21 @@ export function restoreOpenChat(navigation: ChatNavigation): () => void {
           ...CommonActions.reset({ ...stack, index: routes.length - 1, routes }),
           target: stack.key,
         });
-        const restoredId = "groupId" in chat.params ? chat.params.groupId : chat.params.botId;
+        const restored = routes.slice(1).map(chatRouteId);
         setLeaveRestoredChat((chatId) => {
           const current = findChatStack(navigation.getRootState());
-          const [list, open, ...above] = current?.routes ?? [];
-          const params = open?.params as { botId?: string; groupId?: string } | undefined;
-          if (chatId !== restoredId || (params?.groupId ?? params?.botId) !== chatId) return;
-          if (!current || !list || above.length > 0) return;
-          setLeaveRestoredChat(null);
+          if (!current || !restored.includes(chatId)) return;
+          const ids = current.routes.map(chatRouteId);
+          const gone = ids.indexOf(chatId);
+          // Something opened since then stays; a side chat goes with the chat it belongs to.
+          if (gone < 1 || !ids.slice(gone).every((id) => restored.includes(id))) return;
+          if (gone === 1) setLeaveRestoredChat(null);
           navigation.dispatch({
-            ...CommonActions.reset({ ...current, index: 0, routes: [list] }),
+            ...CommonActions.reset({
+              ...current,
+              index: gone - 1,
+              routes: current.routes.slice(0, gone),
+            }),
             target: current.key,
           });
         });

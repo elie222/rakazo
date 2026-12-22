@@ -174,8 +174,8 @@ export function useThreadSync({
       targetGroupId ? { groupId: targetGroupId } : { botId: targetBotId!, sideThreadId },
       { requestContext: await threadContext() },
     ).catch((error: unknown) => {
-      const chatId = targetGroupId ?? targetBotId;
-      if (chatId && !sideThreadId && errorCode(error) === "NOT_FOUND") restoredChatMissing(chatId);
+      const chatId = sideThreadId ?? targetGroupId ?? targetBotId;
+      if (chatId && errorCode(error) === "NOT_FOUND") restoredChatMissing(chatId);
       throw error;
     });
     if (

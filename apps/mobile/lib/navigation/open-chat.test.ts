@@ -126,3 +126,24 @@ it("reopens a side chat over the chat it belongs to", async () => {
   await next.go([inbox, bot]);
   expect((await launch([inbox])).shown()).toHaveLength(2);
 });
+
+it("drops a restored side chat that is gone, and both once the bot is", async () => {
+  const side = { name: "thread", params: { botId: "bot-2", sideThreadId: "side-1" } };
+  await (await launch([inbox])).go([inbox, bot, side]);
+  const sideGone = await launch([inbox]);
+  sideGone.restoredChatMissing("side-1");
+  expect(sideGone.shown()).toHaveLength(2);
+  sideGone.restoredChatMissing("bot-2");
+  expect(sideGone.shown()).toHaveLength(1);
+
+  await sideGone.go([inbox, bot, side]);
+  const botGone = await launch([inbox]);
+  botGone.restoredChatMissing("bot-2");
+  expect(botGone.shown()).toHaveLength(1);
+
+  await botGone.go([inbox, bot]);
+  const busy = await launch([inbox]);
+  await busy.go([inbox, bot, { name: "(settings)" }]);
+  busy.restoredChatMissing("bot-2");
+  expect(busy.shown()).toHaveLength(3);
+});
