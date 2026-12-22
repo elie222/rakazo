@@ -28,8 +28,10 @@ export function useShellStatus(queries: SpaceQueries, signedIn: boolean) {
     () => chatConnectionsFrom(messagingStatus, installations),
     [messagingStatus, installations],
   );
-  const voiceStatus: VoiceStatus | null =
-    useQuery(queries.voice.status.queryOptions()).data ?? null;
+  const voice = useQuery(queries.voice.status.queryOptions());
+  /** Undefined while it loads, null when it could not. */
+  const voiceStatus: VoiceStatus | null | undefined =
+    voice.data ?? (voice.isPending ? undefined : null);
   return {
     agentSkills,
     refreshAgentSkills,
