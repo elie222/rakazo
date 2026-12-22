@@ -118,6 +118,14 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
+it("drops focus reads queued before the chat shell unmounts", async () => {
+  await open({ active: botA });
+  await focus();
+  act(() => root.render(null));
+  await settle(0);
+  expect(sent()).toEqual([["markRead", botA.id]]);
+});
+
 describe("useChatRead automatic reads", () => {
   it("waits for the transcript to open when only the composer has focus", async () => {
     await open({ active: botA, hidden: true });

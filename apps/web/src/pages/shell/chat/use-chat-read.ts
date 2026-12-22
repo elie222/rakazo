@@ -2,7 +2,7 @@ import type { Bot, Group, ThreadSnapshot } from "@rakazo/contracts";
 import type { ReadBoundary } from "@rakazo/core";
 import { chatWoke, createChatQueues, newestMessageSeq, settleReadBoundary } from "@rakazo/core";
 import type { Dispatch, SetStateAction } from "react";
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { autoReadStillWanted } from "../../../lib/chat/auto-read";
 import type { createSpaceRpc } from "../../../lib/query/rpc";
 import { useEventListener } from "../../../lib/use-event-listener";
@@ -109,11 +109,20 @@ export function useChatRead({
     if (openChat && id) manuallyUnread.current.delete(id);
   }, [openChat, id]);
 
+  const mounted = useRef(false);
+  useLayoutEffect(() => {
+    mounted.current = true;
+    return () => {
+      mounted.current = false;
+    };
+  }, []);
   const markVisibleRead = () => {
     if (!openChat || !id || displayedSeq === null) return;
     const visit = readVisit.current.visit;
     const wanted = () =>
-      !manuallyUnread.current.has(id) && autoReadStillWanted(readVisit.current.visit, visit);
+      mounted.current &&
+      !manuallyUnread.current.has(id) &&
+      autoReadStillWanted(readVisit.current.visit, visit);
     if (!wanted()) return;
     const target = groupId ? { groupId } : { botId: id };
     void readInOrder(openChat, () =>
