@@ -172,7 +172,9 @@ export function buildBotMessageWakePrompt(args: {
       : delegatedAnswerAction(
           intent,
           safeName,
-          answersOwnRequest || args.alwaysShown ? "" : keepsShown,
+          answersOwnRequest || args.alwaysShown
+            ? ""
+            : `${safeName} tells the user the outcome, so do not message the user about it too. Use ask_user only for a decision or approval you need from them. A file attached to your reply is shown in this chat.`,
         );
   return [
     `${BOT_MESSAGE_WAKE_CUE} A message just arrived from another of your user's bots: ${safeName} (id: ${safeId}).`,
