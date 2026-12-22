@@ -920,7 +920,7 @@ function SpaceShell({ inbox }: { inbox: ReturnType<typeof useInboxNavigation> })
         <AppOverlays
           overlay={overlay}
           setOverlay={setOverlay}
-          activeBotId={activeBotId.current}
+          activeBotId={active?.id}
           activeBot={active}
           activeGroupId={inGroup ? groupId : undefined}
           activeThreadId={shownBotThreadId(active?.id, activeSnapshot, active?.threadId)}
