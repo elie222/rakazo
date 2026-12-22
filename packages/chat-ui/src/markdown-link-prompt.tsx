@@ -1,5 +1,6 @@
 import type { ReactNode } from "react";
 import { createContext, useContext, useMemo } from "react";
+import type { TrustedLinkSites } from "./markdown";
 
 type MarkdownLinkCopy = {
   title: string;
@@ -17,7 +18,7 @@ const defaultMarkdownLinkCopy: MarkdownLinkCopy = {
 
 type MarkdownLinkTrust = {
   /** Sites the reader opens without the prompt. */
-  sites: readonly string[];
+  sites: TrustedLinkSites;
   /** Saves a link's site as trusted; null where the app cannot. A failed save is ignored. */
   trust: ((url: string) => void) | null;
 };
@@ -35,7 +36,7 @@ export function MarkdownLinkPromptProvider({
 }: {
   copy?: MarkdownLinkCopy;
   appOrigin?: string | null;
-  trustedSites?: readonly string[];
+  trustedSites?: TrustedLinkSites;
   /** Saves the site of a link the reader chose to always open. */
   trustSite?: (url: string) => unknown;
   children: ReactNode;

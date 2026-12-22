@@ -2,7 +2,7 @@
 
 import { i18n } from "@lingui/core";
 import type { Deferred } from "@rakazo/core/test-async";
-import { deferred } from "@rakazo/core/test-async";
+import { deferred, flush } from "@rakazo/core/test-async";
 import type { ComponentProps, ReactNode } from "react";
 import { act } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -49,6 +49,10 @@ vi.mock("../../components/spaces/SpaceMembersSettings", () => ({
 vi.mock("./SpacePolicySettings", () => ({ SpacePolicySettings: () => null }));
 
 const client = vi.hoisted(() => ({
+  spaceSettings: { browser: vi.fn(async () => null) },
+  browserSync: {
+    status: vi.fn(async () => ({ enabled: false, connection: null, sites: [] })),
+  },
   spaces: {},
   bots: { list: async (): Promise<{ id: string; name: string }[]> => [] },
 }));
@@ -78,6 +82,7 @@ async function render(props: Partial<Props>) {
         {...props}
       />,
     );
+    await flush();
   });
 }
 
@@ -136,13 +141,58 @@ afterEach(async () => {
 });
 
 describe("SpaceSettingsPanel", () => {
-  it("renames the space when its name field is left", async () => {
+  it("offers a retry when the browser setting cannot be read and hides it after an unsupported response", async () => {
+    root.queryClient.setDefaultOptions({ queries: { retry: false } });
+    client.spaceSettings.browser.mockRejectedValueOnce(new Error("offline"));
+    await render({});
+    await act(flush);
+    expect(button("Retry")).toBeDefined();
+    await click("Retry");
+    await act(flush);
+    expect(button("Retry")).toBeUndefined();
+    expect(container.querySelector('[role="alert"]')).toBeNull();
+  });
+
+  it.each([null, "Support "])(
+    "does not undo a refreshed rename on blur with draft %j",
+    async (draft) => {
+      const onRename = vi.fn(async () => undefined);
+      await render({ onRename });
+      const input = container.querySelector("input") as HTMLInputElement;
+      input.focus();
+      if (draft) await type(draft);
+      const space = { id: "space-a", name: "Inbox", canRename: true, canDelete: true };
+      await render({ space, onRename });
+      await act(async () => input.blur());
+      expect(onRename).not.toHaveBeenCalled();
+      expect(input.value).toBe("Inbox");
+    },
+  );
+
+  it("keeps an edit across a roster refresh and cancels to the latest name", async () => {
     const onRename = vi.fn(async () => undefined);
+    await render({ onRename });
+    await type("Draft");
+    const space = { id: "space-a", name: "Inbox", canRename: true, canDelete: true };
+    await render({ space, onRename });
+    expect(container.querySelector("input")?.value).toBe("Draft");
+    await commit("Escape");
+    expect(container.querySelector("input")?.value).toBe("Inbox");
+    expect(onRename).not.toHaveBeenCalled();
+  });
+
+  it("renames the space when its name field is left", async () => {
+    const finish = deferred();
+    const onRename = vi.fn(() => finish.promise);
     await render({ onRename });
     expect(container.querySelector("input")?.value).toBe("Support");
     await type("  Help desk  ");
     await commit();
     expect(onRename).toHaveBeenCalledWith("Help desk", client);
+    // The shell applies the rename before its roster refresh finishes.
+    const space = { id: "space-a", name: "Help desk", canRename: true, canDelete: true };
+    await render({ space, onRename });
+    await act(async () => finish.resolve());
     expect(container.querySelector("input")?.value).toBe("Help desk");
   });
 

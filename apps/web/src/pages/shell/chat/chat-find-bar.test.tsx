@@ -99,6 +99,28 @@ it("shows nothing before a query, a position for a match, and No matches when no
   expect(status()).toBeUndefined();
 });
 
+it("keeps the second occurrence selected as the reply streams", async () => {
+  vi.useFakeTimers();
+  try {
+    const text = scopeElement.firstElementChild!.firstChild!;
+    text.nodeValue = "hello hello";
+    type("hello");
+    const input = container.querySelector("input")!;
+    act(() => {
+      input.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true }));
+    });
+    expect(status()).toBe("2/2");
+    text.nodeValue = "hello hello hello";
+    await act(async () => {});
+    act(() => {
+      vi.advanceTimersByTime(250);
+    });
+    expect(status()).toBe("2/3");
+  } finally {
+    vi.useRealTimers();
+  }
+});
+
 it("does not step to the next match on an IME composition Enter", () => {
   scopeElement.innerHTML = '<div data-message-id="m1">alpha alpha</div>';
   type("alpha");
@@ -114,4 +136,29 @@ it("does not step to the next match on an IME composition Enter", () => {
     input.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true }));
   });
   expect(status()).toBe("2/2");
+});
+
+it("keeps the first returning match selected when older history arrives", async () => {
+  vi.useFakeTimers();
+  try {
+    type("world");
+    const message = scopeElement.firstElementChild!;
+    async function refresh() {
+      await act(async () => {});
+      act(() => {
+        vi.advanceTimersByTime(250);
+      });
+    }
+    message.textContent = "hello";
+    await refresh();
+    expect(status()).toBe("No matches");
+    message.textContent = "hello world";
+    await refresh();
+    expect(status()).toBe("1/1");
+    scopeElement.insertAdjacentHTML("afterbegin", '<div data-message-id="older">world</div>');
+    await refresh();
+    expect(status()).toBe("2/2");
+  } finally {
+    vi.useRealTimers();
+  }
 });

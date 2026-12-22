@@ -1,5 +1,5 @@
 import { t } from "@lingui/core/macro";
-import { agentImportErrorReason, GROK_BOT_EXPORT_MAX_LENGTH } from "@rakazo/contracts";
+import { GROK_BOT_EXPORT_MAX_LENGTH } from "@rakazo/contracts";
 import type { GrokBotExportBundle, GrokBotExportErrorCode } from "@rakazo/core";
 import {
   AGENT_IMPORT_ARCHIVE_LIMITS,
@@ -11,6 +11,7 @@ import {
   parseGrokBotBundle,
   readGrokBotArchive,
 } from "@rakazo/core";
+import { agentImportErrorText, grokBotErrorText } from "@rakazo/i18n/agent-import-errors";
 import * as DocumentPicker from "expo-document-picker";
 import { File } from "expo-file-system";
 
@@ -102,47 +103,13 @@ export function grokImportArchiveErrorText(error: unknown): string | undefined {
   if (error instanceof GrokBotExportError) {
     return grokExportErrorText(error.code);
   }
-  return agentImportReasonText(error);
+  return agentImportErrorText(error);
 }
 
 export function grokExportErrorText(code: GrokBotExportErrorCode): string {
-  switch (code) {
-    case "not_export":
-      return t`That isn't a Grok Bot export. Choose the .zip or paste the Bot's whole reply.`;
-    case "cut_off":
-      return t`The reply looks cut off. Ask the Bot for the rest, then paste both.`;
-    case "too_large":
-      return t`This export is too large to import.`;
-    case "newer_version":
-      return t`This export is newer than Rakazo can read. Update Rakazo and try again.`;
-  }
-}
-
-function agentImportReasonText(error: unknown): string | undefined {
-  switch (agentImportErrorReason(error)) {
-    case "selection_mismatch":
-      return t`These files or choices no longer match. Choose the files again.`;
-    case "cannot_run_here":
-      return t`Something you chose cannot work here. Untick it and try again.`;
-    case "model_needs_key":
-      return t`Connect this model's provider first.`;
-    case "instructions_too_long":
-      return t`Instructions are too long. Untick some files.`;
-    case "import_reused":
-      return t`This import was already used. Choose the files again.`;
-    case "name_just_taken":
-      return t`Something with the same name was just added. Try again.`;
-    case "name_required":
-      return t`This bot has no name. Review it to give it one.`;
-    case "workspace_file_blocked":
-      return t`A selected workspace file cannot be imported. Untick it and try again.`;
-    case "group_too_few_members":
-      return t`Needs at least 2 imported bots.`;
-    case "group_too_many_members":
-      return t`Groups can have at most 10 bots.`;
-    default:
-      return undefined;
-  }
+  return code === "not_export"
+    ? t`That isn't a Grok Bot export. Choose the .zip or paste the Bot's whole reply.`
+    : grokBotErrorText(code);
 }
 
 export function isWithinGrokExportLimit(content: string): boolean {

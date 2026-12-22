@@ -197,12 +197,14 @@ export class OpenRouterVoiceProvider implements VoiceProvider {
 
 export const openRouterVoice: VoiceProviderDefinition = {
   transcriptionUsageUnit: (model) => (SECONDS_BILLED_STT.has(model) ? "seconds" : undefined),
+  modelScopedVoices: true,
   catalog: {
     name: "OpenRouter",
     description: "Speech and transcription from many providers, with one key.",
     transcribe: true,
     speechModel: true,
     speechModels: true,
+    defaultSpeechModel: TTS_MODEL,
     freeformVoice: true,
     modelConnection: true,
   },

@@ -116,6 +116,10 @@ The DigitalOcean adapter calls the Harness Runtime REST API directly; there is n
 
 The Boat adapter uses Boat's official TypeScript SDK for lifecycle, command, and file operations. It creates and resumes sandboxes with `noEnv: true`, as required when a third party supplies the API key, and keeps a two-hour TTL refreshed while the computer is active. The shared runtime creates each bot's display and noVNC transports, exposed through protected Boat port hosting. Rakazo's encrypted screen capability proxy binds the view/control policy and keeps the provider credentials out of browser-visible URLs. Observations and actions target the assigned bot display.
 
+Boat's auto-stop deadline is independent of Rakazo's idle timer. Reusing a running computer for work renews the two-hour deadline when 30 minutes or less remain. Long runs send a heartbeat every ten minutes while their execution lease renews. A status read alone never renews the deadline. Compare `sandbox.deadline` events by sandbox ID with `sandbox.wait`, `computer.sleep_held` and `computer.wake_preference` events to investigate unexpected stops. A failed renewal leaves the computer eligible to retry on its next use.
+
+Normal stops request an exact disk snapshot. A cold resume can lose running processes even when all their files survive. For a service the user wants restarted, enable a systemd unit that runs as the guest user. A timed hold can keep a one-off command running without installing a service.
+
 Boat stop archives the machine and resume reconnects the same opaque sandbox id. Each bot’s Chrome profile lives under the portable workspace and is included in checkpoint/export. Boat states the API cannot recover from (deleted, cancelled, snapshot data expired, or an `error` that recover cannot fix) are reported as gone, so the computer is replaced and restored from its last checkpoint.
 
 ## Persistence
@@ -140,6 +144,8 @@ The [agent verification guide](agent-verification.md) also describes a determini
 contacts-export replay through real Pi, with either a stateful fake computer or
 real Docker Chromium. It requires no inference and complements the vision
 acceptance test below.
+
+To replay auto-stop offline, run `pnpm exec vitest run packages/adapters/src/providers/computer/boat/boat-sandbox.test.ts packages/adapters/src/computers/computer-lifecycle.test.ts packages/adapters/src/computers/computer-idle.test.ts`. The fake Boat API observes the test clock on access. Advance it with `vi.setSystemTime` to cross renewal, archive and cold resume boundaries without waiting in real time.
 
 Offline tests cover tool-result images, action parsing, provider conformance (including the page-browser adapter and computer_act fallback), workspace checkpoint/restore, provider SDK translation, lifecycle integration, and the real Boat adapter against an in-memory Boat API. They never call a model or live sandbox.
 
@@ -186,3 +192,24 @@ replaces it. Any other computer left mid-save, mid-teardown or mid-boot becomes 
 error. Recover is then available. Progress reports
 actual lifecycle stages rather than estimated percentages; workspace files and
 browser profiles are portable, while system packages outside the workspace are not.
+
+### Recovery statechart
+
+User-visible states and recovery transitions enforced by `packages/adapters/src/computers/computer-recovery.ts`:
+
+```mermaid
+stateDiagram-v2
+  [*] --> booting: Start or wake
+  booting --> running: Provision + restore succeed
+  booting --> error: Provision fails (safe rollback)
+  booting --> quarantined: Damaged or unsafe stop
+  running --> suspended: Idle suspend / provider pause
+  running --> stopped: Explicit stop
+  running --> running: Reconnect fails (workspace intact)
+  running --> quarantined: Damaged reconnect or unsafe stop
+  suspended --> booting: Wake
+  stopped --> booting: Start
+  error --> booting: Recover / Update / Reset
+  quarantined --> booting: Recover / Update / Reset
+  quarantined --> quarantined: Replacement fails before stop
+```

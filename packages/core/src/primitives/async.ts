@@ -100,17 +100,24 @@ export function requestDeadline(
   parent?: AbortSignal,
 ): { signal: AbortSignal; dispose: () => void } {
   const controller = new AbortController();
-  const abortFromParent = () => controller.abort(parent?.reason);
-  if (parent?.aborted) abortFromParent();
-  else parent?.addEventListener("abort", abortFromParent, { once: true });
-  const timer = setTimeout(() => controller.abort(new Error(message)), timeoutMs);
-  return {
-    signal: controller.signal,
-    dispose() {
-      clearTimeout(timer);
-      parent?.removeEventListener("abort", abortFromParent);
-    },
+  if (parent?.aborted) {
+    controller.abort(parent.reason);
+    return { signal: controller.signal, dispose() {} };
+  }
+  const dispose = () => {
+    clearTimeout(timer);
+    parent?.removeEventListener("abort", abortFromParent);
   };
+  const abortFromParent = () => {
+    dispose();
+    controller.abort(parent?.reason);
+  };
+  parent?.addEventListener("abort", abortFromParent, { once: true });
+  const timer = setTimeout(() => {
+    dispose();
+    controller.abort(new Error(message));
+  }, timeoutMs);
+  return { signal: controller.signal, dispose };
 }
 
 /**

@@ -70,6 +70,17 @@ export function permissionTarget(): AppTarget | null {
   return appTarget(desktop.mainWindow);
 }
 
+/** Direct host execution already exposes the screen through the local computer bridge. */
+export function deviceServerOrigin() {
+  const url = permissionTarget()?.url;
+  if (
+    desktop.currentSetup?.mode === "new" &&
+    (url !== desktop.localStack.webUrl() || desktop.hostComputer?.isEnabled())
+  )
+    return null;
+  return secureHttpOrigin(url);
+}
+
 export const pointAskWindow: { current: BrowserWindow | null } = { current: null };
 
 export function pointAskTarget(): AppTarget | null {

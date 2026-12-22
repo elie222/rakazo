@@ -61,6 +61,18 @@ describe("client monitoring contract", () => {
     expect(source.stack).toContain(path);
   });
 
+  it("redacts secret-named keys in error.meta", () => {
+    const source = Object.assign(new Error("Request failed"), {
+      meta: { password: "plain-password", token: "abc12345", code: "P2002" },
+    });
+    const safe = sanitizedError(source) as Error & { meta: Record<string, unknown> };
+    expect(safe.meta).toEqual({
+      password: "[Redacted]",
+      token: "[Redacted]",
+      code: "P2002",
+    });
+  });
+
   it("scrubs spaced Windows profiles from monitoring messages and frames", () => {
     const path = "C:\\Users\\Example User\\app.js";
     const result = sanitizeMonitoringEvent({

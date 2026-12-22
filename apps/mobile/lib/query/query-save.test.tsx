@@ -5,6 +5,7 @@ import { act } from "react";
 import type { Root } from "react-dom/client";
 import { createRoot } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { useTemplateSave } from "../bot-templates/use-template-save";
 import type { SaveSend } from "./query";
 import { queryClient, rpcQuery, useSave } from "./query";
 import type { SettingsTarget } from "./settings-target";
@@ -32,6 +33,7 @@ vi.mock("../api/session", () => ({ currentSessionGeneration: () => scope.generat
 const save = vi.fn<(name: string, send: SaveSend) => Promise<string>>();
 const onSaved = vi.fn();
 const onFailed = vi.fn();
+let sensitive = false;
 let closesScreen = false;
 let target: SettingsTarget | undefined;
 let screen: ReturnType<typeof useSave<string, string>> & { name: unknown };
@@ -39,7 +41,15 @@ function Screen() {
   const read = rpcQuery("voice/status");
   const { data } = useQuery(read, queryClient);
   screen = {
-    ...useSave({ save, stale: [read.queryKey], onSaved, onFailed, closesScreen, target }),
+    ...useSave({
+      save,
+      sensitive,
+      stale: [read.queryKey],
+      onSaved,
+      onFailed,
+      closesScreen,
+      target,
+    }),
     name: data,
   };
   return null;
@@ -58,6 +68,7 @@ beforeEach(async () => {
   save.mockReset();
   onSaved.mockReset();
   onFailed.mockReset();
+  sensitive = false;
   closesScreen = false;
   container = document.createElement("div");
   document.body.appendChild(container);
@@ -380,3 +391,50 @@ it.each(outcomes)(
     expect(screen.error).toBeNull();
   },
 );
+
+it("keeps sensitive submissions out of the screen during and after a failed save", async () => {
+  sensitive = true;
+  await act(async () => root.render(<Screen />));
+  const saving = deferred<string>();
+  save.mockReturnValueOnce(saving.promise);
+  act(() => screen.run("private-input"));
+  expect(screen.pending).toBe(true);
+  expect(screen.input).toBeUndefined();
+  await act(async () => saving.reject(new Error("failed")));
+  await settle();
+  expect(screen.pending).toBe(false);
+  expect(screen.input).toBeUndefined();
+});
+
+describe("template actions", () => {
+  let actions: ReturnType<typeof useTemplateSave>;
+  function Template() {
+    actions = useTemplateSave("bot", "revision", onSaved);
+    return null;
+  }
+
+  beforeEach(async () => {
+    await act(async () => root.render(<Template />));
+    scope.rpc.mockClear();
+  });
+
+  it("shows a stop failure after a failed submission", async () => {
+    const failure = new Error("stop failed");
+    scope.rpc.mockRejectedValueOnce(new Error("submission failed")).mockRejectedValueOnce(failure);
+    await act(async () => actions.submit("draft"));
+    await act(async () => actions.stop());
+    expect(actions.error).toBe(failure);
+  });
+
+  it("ignores a stop tapped before the submission renders pending", async () => {
+    const request = deferred();
+    scope.rpc.mockReturnValue(request.promise);
+    await act(async () => {
+      actions.submit("draft");
+      actions.stop();
+    });
+    expect(scope.rpc).toHaveBeenCalledTimes(1);
+    expect(scope.rpc.mock.calls[0]?.[0]).toBe("bots/shareTemplate");
+    await act(async () => request.resolve());
+  });
+});

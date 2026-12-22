@@ -3,7 +3,7 @@ import { act } from "react";
 import type { Root } from "react-dom/client";
 import { createRoot } from "react-dom/client";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
-import { useNow, useTimeout } from "./hooks";
+import { useExpiredModelSignIn, useNow, useTimeout, useVoiceChatDuration } from "./hooks";
 
 let root: Root;
 let container: HTMLDivElement;
@@ -98,4 +98,87 @@ it("stops ticking after unmount", () => {
   act(() => vi.advanceTimersByTime(1_000));
   expect(seen).toHaveLength(renders);
   root = createRoot(container);
+});
+
+it("ticks only the current voice chat between messages and returns to recorded time on hang-up", () => {
+  const started = Date.now();
+  let active = true;
+  const listeners = new Set<() => void>();
+  const clock = {
+    subscribe(listener: () => void) {
+      listeners.add(listener);
+      return () => listeners.delete(listener);
+    },
+    startedAt: (id: string) => (active && id === "current" ? started : null),
+  };
+  function Card({ id }: { id: string }) {
+    const seconds = useVoiceChatDuration(
+      {
+        kind: "voiceChat",
+        key: id,
+        callId: id,
+        messages: [],
+        marker:
+          active || id === "past"
+            ? undefined
+            : {
+                id: "end",
+                role: "bot",
+                blocks: [{ kind: "voice_call", title: "Call", farewell: "", durationSeconds: 12 }],
+              },
+      },
+      clock,
+    );
+    return <span>{seconds}</span>;
+  }
+  act(() =>
+    root.render(
+      <>
+        <Card id="past" />
+        <Card id="current" />
+      </>,
+    ),
+  );
+  act(() => vi.advanceTimersByTime(7000));
+  expect(container.lastElementChild?.textContent).toBe("7");
+  expect(container.firstElementChild?.textContent).toBe("0");
+  act(() => {
+    active = false;
+    for (const listener of listeners) listener();
+  });
+  act(() => vi.advanceTimersByTime(8000));
+  expect(container.lastElementChild?.textContent).toBe("12");
+});
+
+it("offers the expired sign-in, then a retry only once that connection is renewed", () => {
+  const refetch = vi.fn(async () => undefined);
+  let state: ReturnType<typeof useExpiredModelSignIn> | undefined;
+  function SignIn({
+    data,
+    runId,
+  }: {
+    data: { id: string; reconnectRequired?: boolean }[];
+    runId: string;
+  }) {
+    state = useExpiredModelSignIn({ data, refetch }, runId);
+    return null;
+  }
+  const show = (data: { id: string; reconnectRequired?: boolean }[], runId = "run-1") =>
+    act(() => root.render(<SignIn data={data} runId={runId} />));
+  const expired = { id: "claude", reconnectRequired: true };
+
+  // A list read before the failure must not pass for a renewed sign-in.
+  show([{ id: "claude" }]);
+  expect(refetch).toHaveBeenCalledOnce();
+  expect(state).toEqual({ expired: undefined, renewed: false });
+  show([expired]);
+  expect(state).toEqual({ expired, renewed: false });
+  show([]);
+  expect(state).toEqual({ expired: undefined, renewed: false });
+  show([{ id: "claude" }]);
+  expect(state).toEqual({ expired: undefined, renewed: true });
+  show([{ id: "claude" }], "run-2");
+  expect(state).toEqual({ expired: undefined, renewed: false });
+  show([expired, { id: "chatgpt", reconnectRequired: true }], "run-2");
+  expect(state).toEqual({ expired: undefined, renewed: false });
 });

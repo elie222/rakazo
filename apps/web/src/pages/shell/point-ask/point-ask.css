@@ -7,6 +7,11 @@
   background-color: var(--muted);
 }
 
+/* Keep the unsaved composer mounted as voice availability and the live session change. */
+.point-composer:has(+ .point-live-session) {
+  display: none;
+}
+
 .point-header {
   grid-template-columns: 1fr auto 1fr;
 }

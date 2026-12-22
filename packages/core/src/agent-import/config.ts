@@ -94,7 +94,7 @@ const PROVIDER_ALIASES: Readonly<Record<string, string>> = {
 
 export function normalizeImportProvider(provider: string): string {
   const id = provider.trim().toLowerCase();
-  return PROVIDER_ALIASES[id] ?? id;
+  return Object.hasOwn(PROVIDER_ALIASES, id) ? PROVIDER_ALIASES[id]! : id;
 }
 
 export function parseDotEnv(content: string): Record<string, string> {

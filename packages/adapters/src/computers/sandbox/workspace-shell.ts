@@ -42,6 +42,8 @@ export function parseFindEntries(output: string): FoundEntry[] {
 /** An entry `find` reports as vanished mid-walk; the rest of the walk is intact. */
 export const VANISHED_ENTRY_ERROR = "No such file or directory";
 
+const TAR_FAILURE_SUMMARY = "Exiting with failure status due to previous errors";
+
 /**
  * tar reports these for a file that vanished or changed while it was archived. A file that shrank
  * ("padding with zeros") is left out: its archived bytes are not the file's.
@@ -50,10 +52,16 @@ export const ARCHIVE_TOLERATED_ERRORS = [
   VANISHED_ENTRY_ERROR,
   "File removed before we read it",
   "file changed as we read it",
-  "Exiting with failure status due to previous errors",
 ];
 
 /** `grep` arguments matching a line that ends with any of `errors`. */
 export function grepLineEndings(errors: readonly string[]): string {
   return errors.map((error) => `-e ${shellQuote(`${error}$`)}`).join(" ");
+}
+
+// A full disk can leave an empty error file. Require a specific diagnostic, and
+// distinguish grep's "no other lines" (1) from failure to read the file (2).
+export function onlyArchiveErrors(file: "errors" | "find-errors", reasons: readonly string[]) {
+  const allowed = file === "errors" ? [...reasons, TAR_FAILURE_SUMMARY] : reasons;
+  return `grep -q ${grepLineEndings(reasons)} "$archive.${file}" && { grep -qv ${grepLineEndings(allowed)} "$archive.${file}"; [ "$?" -eq 1 ]; }`;
 }

@@ -148,3 +148,22 @@ it("refreshes only after restore succeeds and shows no error", async () => {
   expect(refreshBots).toHaveBeenCalledExactlyOnceWith(true);
   expect(toast.error).not.toHaveBeenCalled();
 });
+
+it("shares a pending restore across the menu and button until refresh settles", async () => {
+  const restore = deferred();
+  const refresh = deferred();
+  restoreGroup.mockReturnValueOnce(restore.promise).mockRejectedValue(new Error("offline"));
+  refreshBots.mockReturnValueOnce(refresh.promise);
+  await render();
+  const button = () =>
+    container.querySelector<HTMLButtonElement>('button[aria-label="Restore Sample group"]')!;
+  await act(async () => groupMenuItem().click());
+  await act(async () => button().click());
+  await act(async () => restore.resolve());
+  await act(async () => button().click());
+  await act(async () => refresh.resolve());
+
+  expect(toast.error).not.toHaveBeenCalled();
+  expect(restoreGroup).toHaveBeenCalledTimes(1);
+  expect(refreshBots).toHaveBeenCalledExactlyOnceWith(true);
+});

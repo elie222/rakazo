@@ -89,6 +89,14 @@ describe("find_tool by name", () => {
 });
 
 describe("app catalog source", () => {
+  it("reports incomplete results when only the preset catalog fails", async () => {
+    const source = appCatalogSource([], context, undefined, async () => {
+      throw new Error("Catalog unavailable");
+    });
+    const result = await searchToolSources([source], { ids: ["notes"] });
+    expect(result.unavailableSources).toEqual(["apps"]);
+  });
+
   const apps = catalogOf([
     app("Pagesnap"),
     app("Userback"),

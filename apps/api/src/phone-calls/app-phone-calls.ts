@@ -1,6 +1,7 @@
 import type { IncomingMessage } from "node:http";
 import type { Duplex } from "node:stream";
 import type { JobPublisher, NotificationProvider, RealtimeFanout } from "@rakazo/adapter-kit";
+import type { UserDeviceGateway } from "@rakazo/adapters";
 import { configuredPhoneCalls, PhoneCallBridge } from "@rakazo/adapters";
 import type { Actor } from "@rakazo/contracts";
 import type { ThreadEvents } from "@rakazo/db";
@@ -9,6 +10,7 @@ import { isTrustedOrigin } from "../auth/trusted-origins.js";
 import { apiLiveVoice } from "../calls/app-live-voice.js";
 import type { VoiceDeps } from "../calls/voice.js";
 import type { AppEnv } from "../env.js";
+import { allowPhoneHandover } from "../http/drain.js";
 import { mountPhoneCallWebhooks } from "./phone-call-routes.js";
 import { openPhoneCallRealtime } from "./phone-call-voice.js";
 
@@ -41,6 +43,7 @@ export async function apiPhoneCalls(
       jobs: deps.jobs,
       realtime: deps.realtime,
       service,
+      onAuthenticated: allowPhoneHandover,
       openRealtime: (owner, request) => openPhoneCallRealtime(deps, owner, request),
     });
   let closeLiveVoice: (() => Promise<void>) | undefined;
@@ -55,6 +58,7 @@ export async function apiPhoneCalls(
       app: Hono,
       devices: { handleUpgrade: UpgradeListener } | undefined,
       authenticate?: (request: Request) => Promise<Actor | null>,
+      userDevices?: UserDeviceGateway,
     ): { handleUpgrade?: UpgradeListener; handleInboundUpgrade?: UpgradeListener } {
       const liveVoice = authenticate
         ? apiLiveVoice(
@@ -62,6 +66,7 @@ export async function apiPhoneCalls(
             {
               ...deps,
               authenticate,
+              userDevices,
               trustedOrigin: (origin) => isTrustedOrigin(origin, deps.env),
             },
             devices,

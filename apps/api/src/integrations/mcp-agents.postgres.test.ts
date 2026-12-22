@@ -84,6 +84,19 @@ describe.skipIf(!enabled)("MCP server agents (PostgreSQL)", () => {
           color: "red",
         },
       });
+      await prisma.member.create({
+        data: { id: randomUUID(), organizationId, userId, role: "owner", createdAt: new Date() },
+      });
+      await prisma.spaceMember.createMany({
+        skipDuplicates: true,
+        data: [spaceId, otherSpaceId].map((id) => ({
+          id: randomUUID(),
+          spaceId: id,
+          userId,
+          organizationId,
+          createdAt: new Date(),
+        })),
+      });
       actor = { spaceId, userId, email: `${userId}@example.test`, isDeploymentOwner: false };
     }),
   );
@@ -96,6 +109,35 @@ describe.skipIf(!enabled)("MCP server agents (PostgreSQL)", () => {
         await db.pool.end();
       }
       await secrets.close();
+    }),
+  );
+
+  it(
+    "creates a connection only in the requested spaces for the chosen bot",
+    asActor(async () => {
+      const config = {
+        transport: "streamable_http" as const,
+        slug: "limited",
+        name: "Limited",
+        endpoint: "https://mcp.example.test/mcp",
+        headers: {},
+        enabled: true,
+      };
+      const access = { allBots: false, botIds: [botIds.chief] };
+      const api = client().mcp.servers;
+      await expect(
+        api.createInSpaces({ config, access, spaceIds: [actor.spaceId, "unknown"] }),
+      ).rejects.toMatchObject({ code: "NOT_FOUND" });
+      const spaceIds = [actor.spaceId, `mcp-agents-other-space-${suffix}`];
+      const server = await api.createInSpaces({ config, access, spaceIds });
+      expect(server.availability).toEqual({ allSpaces: false, spaceIds });
+      expect(server.allBots).toBe(false);
+      expect(
+        (await client().mcp.assignments.all())
+          .filter((row) => row.serverId === server.id)
+          .map((row) => row.botId),
+      ).toEqual([botIds.chief]);
+      await api.remove({ id: server.id });
     }),
   );
 

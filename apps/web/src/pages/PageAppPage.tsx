@@ -4,7 +4,7 @@ import {
   pageWebAppIconUrl,
   pageWebAppManifestUrl,
 } from "@rakazo/contracts";
-import { followStream } from "@rakazo/core";
+import { followStream, readWhenSpaceAvailable, signalSpaceAvailabilityChange } from "@rakazo/core";
 import { Button, SectionHeading } from "@rakazo/ui-web";
 import { useQuery } from "@tanstack/react-query";
 import { useEffect, useRef, useState } from "react";
@@ -17,6 +17,7 @@ import {
   askPageBot,
   pageAskChat,
   usePageDocument,
+  usePageLists,
   usePageSourceReader,
   useReviewedPageContent,
 } from "../lib/pages/pages";
@@ -68,13 +69,20 @@ function PageApp({
       followStream(
         (signal) => subscribe(undefined, { signal }),
         (frame) => {
+          if (frame.type === "organizations") signalSpaceAvailabilityChange();
           if (frame.type === "pages") void spaceChanged("pages");
         },
+        // A revoked subscription cannot send the organization frame that wakes a paused read.
+        signalSpaceAvailabilityChange,
       ),
     [subscribe],
   );
   const read = queries.pages.get.queryOptions({ input: { pageId } });
-  const page = useQuery({ ...read, refetchOnWindowFocus: "always" });
+  const page = useQuery({
+    ...read,
+    queryFn: (context) => readWhenSpaceAvailable(async () => read.queryFn(context), context.signal),
+    refetchOnWindowFocus: "always",
+  });
   const data = page.data;
   const savedState = data?.readerState;
   const rpc = useSpaceRpc();
@@ -88,16 +96,20 @@ function PageApp({
   const askChat =
     !printOnly && data?.abilities.includes("ask") === true && pageAskChat(data) !== null;
   const readSource = usePageSourceReader(rpc, printOnly ? undefined : data);
+  const lists = usePageLists(rpc, data);
   const viewer = usePageDocument(
     useReviewedPageContent(pageId, data),
     "card",
     false,
-    0,
+    undefined,
     false,
     undefined,
     savedState,
     askChat,
     readSource !== undefined,
+    false,
+    undefined,
+    true,
   );
   const readerState = usePageStateSaver(pageId, read.queryKey);
   const drawing = usePageDrawing(data ? viewer.document : null);
@@ -113,7 +125,7 @@ function PageApp({
   const failed = page.isError && data === undefined;
   const code = errorCode(page.error);
   const notice =
-    page.isError && (code === "NOT_FOUND" || code === "FORBIDDEN") ? (
+    page.isError && (code === "NOT_FOUND" || code === "FORBIDDEN" || code === "UNAUTHORIZED") ? (
       <PageNotice
         title={t`This page isn't available`}
         detail={t`It may have been deleted, or it belongs to someone else.`}
@@ -141,7 +153,7 @@ function PageApp({
           {!notice && drawing.drawn ? <DownloadPdfButton className="shrink-0" /> : null}
         </header>
         <div className="min-h-0 flex-1 print:overflow-visible">
-          {notice ?? <PageDrawing drawing={drawing} title={data?.title ?? ""} />}
+          {notice ?? <PageDrawing drawing={drawing} title={data?.title ?? ""} lists={lists} />}
         </div>
       </main>
     );
@@ -152,6 +164,7 @@ function PageApp({
           drawing={drawing}
           title={data?.title ?? ""}
           onSource={readSource}
+          lists={lists}
           onSaveState={savedState ? readerState.save : undefined}
           onAsk={
             data && askChat

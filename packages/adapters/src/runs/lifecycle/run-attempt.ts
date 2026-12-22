@@ -1,4 +1,4 @@
-import type { AgentContextStrategy } from "@rakazo/adapter-kit";
+import type { AgentContextStrategy, ComputerRef } from "@rakazo/adapter-kit";
 import type { RunStatus } from "@rakazo/contracts";
 import { BACKGROUND_HELPER_TRIGGER, isTerminal } from "@rakazo/core";
 import {
@@ -27,6 +27,7 @@ import {
   renewComputerExecutionLease,
 } from "../../computers/computer-lifecycle.js";
 import { runComputerTarget } from "../../computers/member-computers.js";
+import { sandboxAllowanceUsedUp } from "../../computers/sandbox/sandbox-allowance.js";
 import { lateRoutineRunDueAt } from "../../routines/routine-lateness.js";
 import type {
   RunComputerUseState,
@@ -315,6 +316,17 @@ export interface RunHold extends RunClaim {
   dispatchHandedOff: boolean;
 }
 
+// Only the drain deadline changes. Lease loss and cancellation still abort the same controller.
+export function bindRunShutdown(hold: RunHold, signal: AbortSignal | undefined) {
+  hold.detachShutdown?.();
+  hold.deps.shutdownSignal = signal;
+  if (!signal) return;
+  const onShutdown = () => hold.abort.controller?.abort(signal.reason);
+  if (signal.aborted) onShutdown();
+  else signal.addEventListener("abort", onShutdown, { once: true });
+  hold.detachShutdown = () => signal.removeEventListener("abort", onShutdown);
+}
+
 export function holdRun(baseDeps: ExecutorDeps, claim: RunClaim): RunHold {
   const { run, runId, workerId, fence } = claim;
   // A newer claim of this run now rejects this attempt's history writes.
@@ -340,6 +352,17 @@ export function holdRun(baseDeps: ExecutorDeps, claim: RunClaim): RunHold {
   const runningHelpers = new Map<string, RunningHelper>();
   const settleHelpers = () => settleRunningHelpers(deps, run, runningHelpers);
 
+  const renewProvider = async (ref: ComputerRef) => {
+    if (await sandboxAllowanceUsedUp(deps, { ...ref, spaceId: run.spaceId })) return;
+    if (
+      lease.valid &&
+      !lease.completed &&
+      !computerRenewalPaused &&
+      computerUse.screenRelease?.computer === ref
+    )
+      await deps.sandbox.keepAlive?.(ref);
+  };
+  let lastProviderHeartbeat = Date.now();
   let computerRenewalPaused = false;
   let computerRenewals = Promise.resolve();
   const renewComputerLease = () => {
@@ -361,6 +384,17 @@ export function holdRun(baseDeps: ExecutorDeps, claim: RunClaim): RunHold {
         if (lease.completed) return;
         if (runRenewed && computerRenewed) {
           lease.renewedAt = Date.now();
+          const ref = computerUse.screenRelease?.computer;
+          // A single command can outlast a provider deadline even with idle sleep disabled.
+          if (
+            ref &&
+            hold.computerLease &&
+            !computerRenewalPaused &&
+            lease.renewedAt - lastProviderHeartbeat >= 10 * 60_000
+          ) {
+            lastProviderHeartbeat = lease.renewedAt;
+            void bestEffort("extend executing computer", renewProvider(ref));
+          }
           return;
         }
         lease.valid = false;
@@ -424,6 +458,9 @@ export async function releaseRunHold(hold: RunHold, endRunConnectorState: (runId
     reason: computerUse.reason,
     tool: computerUse.tool,
     ready: Boolean(computerUse.screenRelease),
+    leaseWaitMs: computerUse.leaseWaitMs,
+    firstUseMs: computerUse.firstUseMs,
+    afterProvisionMs: computerUse.afterProvisionMs,
   });
   hold.detachShutdown?.();
   clearInterval(heartbeat);

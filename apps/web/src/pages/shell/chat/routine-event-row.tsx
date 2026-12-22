@@ -11,7 +11,7 @@ import { REVEAL_MS } from "../../../components/vault/VaultItemDetail";
 import type { createSpaceRpc } from "../../../lib/query/rpc";
 import { errorCode, errorText } from "../../../lib/query/user-error";
 import { appBotInboundUrl, useInboundOrigin } from "../../../lib/routines/inbound-url";
-import { InboundKeyRows } from "../../routines/routine-editor/trigger-cards";
+import { InboundKeyRows } from "../../routines/routine-editor/inbound-key-rows";
 
 type RoutineEventBlock = Extract<MessageBlock, { kind: "routine_event" }>;
 

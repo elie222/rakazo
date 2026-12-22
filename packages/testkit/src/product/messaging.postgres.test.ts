@@ -552,8 +552,13 @@ describeMessaging("messaging surface journeys", () => {
       waitForDatabase(async () =>
         prisma.run.findFirst({ where: { botId: identity.botId, status: "running" } }),
       );
-    const confirmations = () =>
-      prisma.messagingOutbound.count({ where: { identityId: identity.id, body: note } });
+    const confirmations = async () =>
+      (
+        await prisma.messagingOutbound.findMany({
+          where: { identityId: identity.id },
+          select: { body: true },
+        })
+      ).filter((row) => row.body === note).length;
     const notes = async () =>
       (await prisma.message.findMany({ where: { threadId: thread.id, role: "system" } })).filter(
         (message: { blocks: unknown }) => JSON.stringify(message.blocks).includes(note),

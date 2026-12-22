@@ -6,6 +6,7 @@ import {
   foldPeerReplies,
   isActive,
   isRunWorking,
+  shownBotThreadId,
   workingRoutineName,
 } from "@rakazo/core";
 import type { GroupAvatarMember } from "@rakazo/ui-web";
@@ -97,6 +98,9 @@ export function useTranscriptView({
   );
   return {
     activeSnapshot,
+    shownThreadId: inGroup
+      ? activeSnapshot?.threadId
+      : shownBotThreadId(active?.id, activeSnapshot, active?.threadId),
     transcript,
     artifactTarget,
     composerRunning: currentRuns.some((run) => isActive(run.status)),

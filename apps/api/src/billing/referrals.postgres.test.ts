@@ -219,6 +219,7 @@ dbTests("referrals", () => {
   it("finishes an approved reward the same way after the referrer changes funding", async () => {
     const referrer = await newOrganization("decided-referrer");
     const referrerCustomer = await startTrial(referrer);
+    const before = (await service.status(referrer)).balanceUsd;
     const friend = await newOrganization("decided-friend");
     await service.claimReferral(friend, await inviteCode(referrer));
     await service.selectFunding(friend, "byok");
@@ -238,7 +239,7 @@ dbTests("referrals", () => {
       BYOK_TIERS.standard.monthlyPriceCents,
     );
     await expect(service.status(referrer)).resolves.toMatchObject({
-      balanceUsd: 0,
+      balanceUsd: before,
       referral: { rewards: 1 },
     });
   });

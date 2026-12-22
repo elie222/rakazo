@@ -12,7 +12,11 @@ reply=$(env -i PATH="$PATH" HOME="$claude_home" CLAUDE_CODE_OAUTH_TOKEN="$CLAUDE
   --restricted --strict-mcp-config --permission-mode dontAsk --permission-prompts none \
   --no-session-persistence --output-format json "$@" 2>/dev/null) || status=$?
 if (( status != 0 )); then
-  echo "::error::Claude inference exited with status $status" >&2
+  # Only the CLI's own stop reason and HTTP status, never model or submission text.
+  reason=$(jq -rs 'map(select(.type == "result"))[0] // {}
+    | "\(.terminal_reason // "unknown")\(if .api_error_status then " \(.api_error_status)" else "" end)"' \
+    <<< "$reply" 2>/dev/null) || reason=unknown
+  echo "::error::Claude inference exited with status $status ($reason)" >&2
   exit "$status"
 fi
 

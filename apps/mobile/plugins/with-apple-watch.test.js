@@ -65,7 +65,7 @@ it("embeds one watch app with the correct sources, icon, and companion identity"
     expect(embed[0].files).toHaveLength(1);
     const sources = target.buildPhases.find(({ comment }) => comment === "Sources");
     expect(regenerated.hash.project.objects.PBXSourcesBuildPhase[sources.value].files).toHaveLength(
-      5,
+      13,
     );
 
     const watchSigning = config.expo.extra.eas.build.experimental.ios.appExtensions.find(
@@ -136,6 +136,13 @@ it("embeds the complications in the watch app with their sources and shared App 
     expect(
       regenerated.hash.project.objects.PBXSourcesBuildPhase[complicationSources.value].files,
     ).toHaveLength(2);
+    // Without its images the complication that opens the app has no icon.
+    const resources = complicationsTarget.buildPhases.find(
+      ({ comment }) => comment === "Resources",
+    );
+    expect(
+      regenerated.hash.project.objects.PBXResourcesBuildPhase[resources.value].files,
+    ).toHaveLength(1);
     const watchSigning = config.expo.extra.eas.build.experimental.ios.appExtensions.find(
       ({ targetName }) => targetName === "RakazoWatch",
     );

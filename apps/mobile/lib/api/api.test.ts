@@ -21,6 +21,7 @@ import type { UnsentDisk } from "../thread/send/thread-feedback.js";
 import { configureUnsentSends } from "../thread/send/thread-feedback.js";
 import {
   captureApiRequestContext,
+  configureClientBuild,
   fetchAuthenticatedAccountJson,
   fetchMobileJson,
   isServerReachable,
@@ -1035,6 +1036,35 @@ describe("mobile API requests", () => {
     expect(clear).not.toHaveBeenCalled();
   });
 
+  it("probes a removed chat Space without replaying the chat or clearing a newer selection", async () => {
+    const store = new Map([
+      ["rakazo.session_token", "session-token"],
+      ["rakazo.space_id", "space-removed"],
+    ]);
+    mockSecureStore(store);
+    await loadApiBase();
+    const fetchMock = vi
+      .fn()
+      .mockResolvedValueOnce(rpcErrorResponse(401, "UNAUTHORIZED", "Unauthorized"))
+      .mockResolvedValueOnce(rpcErrorResponse(401, "UNAUTHORIZED", "Unauthorized"))
+      .mockResolvedValueOnce(jsonResponse({ json: { spaces: [] } }));
+    vi.stubGlobal("fetch", fetchMock);
+    const stale = await captureApiRequestContext();
+    await selectSpace("space-other");
+    await selectSpace("space-removed");
+    const read = (requestContext: typeof stale) =>
+      rpc("threads/get", { botId: "bot" }, { requestContext });
+    await expect(read(stale)).rejects.toThrow("Unauthorized");
+    expect(selectedSpaceId()).toBe("space-removed");
+    await expect(read(await captureApiRequestContext())).rejects.toThrow("Unauthorized");
+    expect(fetchMock).toHaveBeenCalledTimes(3);
+    expect(fetchMock.mock.calls[2]![0]).toContain("/rpc/spaces/list");
+    expect(fetchMock.mock.calls[2]![1].headers["x-rakazo-space-id"]).toBeUndefined();
+    expect(selectedSpaceId()).toBeNull();
+    expect(store.has("rakazo.space_id")).toBe(false);
+    expect(store.get("rakazo.session_token")).toBe("session-token");
+  });
+
   it("checks Space access before treating a 401 as a rejected session", async () => {
     const store = new Map<string, string>([
       ["rakazo.session_token", "session-token"],
@@ -1236,5 +1266,25 @@ describe("mobile API requests", () => {
     expect(fetchMock.mock.calls[0]![1].headers["x-rakazo-space-id"]).toBe("space-support");
     expect(String(fetchMock.mock.calls[1]![0])).toContain("/rpc/spaces/list");
     expect(fetchMock.mock.calls[1]![1].headers["x-rakazo-space-id"]).toBeUndefined();
+  });
+
+  it("cleans up the request when building auth headers fails", async () => {
+    vi.useFakeTimers();
+    const controller = new AbortController();
+    const remove = vi.spyOn(controller.signal, "removeEventListener");
+    const failure = new Error("build headers unavailable");
+    configureClientBuild({
+      headers: () => {
+        throw failure;
+      },
+      onUpdateRequired: vi.fn(),
+    });
+    try {
+      await expect(rpc("bots/list", {}, { signal: controller.signal })).rejects.toBe(failure);
+      expect(remove).toHaveBeenCalledWith("abort", expect.any(Function));
+      expect(vi.getTimerCount()).toBe(0);
+    } finally {
+      configureClientBuild({ headers: () => ({}), onUpdateRequired: vi.fn() });
+    }
   });
 });

@@ -127,6 +127,58 @@ function tx(options?: {
 }
 
 describe("expireStuckRun", () => {
+  it.each([
+    ["a weekly quota reset", 168],
+    ["a reset due now", 0],
+    ["a reset due 23 hours ago", -23],
+  ] as const)("protects a queued run waiting for %s", async (_label, hours) => {
+    const client = tx();
+    const wakeAt = new Date(now.getTime() + hours * 3600000);
+
+    client.run.findUnique.mockResolvedValueOnce({
+      status: "queued",
+      updatedAt,
+      startedAt: null,
+      wakeAt,
+    } as never);
+
+    const result = await expireStuckRun(client as unknown as Prisma.TransactionClient, {
+      runId: "run-1",
+      threadId: "thread-1",
+      status: "queued",
+      updatedAt,
+      now,
+      respectScheduledWake: true,
+    });
+
+    expect(result).toBeNull();
+    expect(client.run.updateMany).not.toHaveBeenCalled();
+    expect(client.externalEffect.deleteMany).not.toHaveBeenCalled();
+  });
+
+  it("allows expiration after the scheduled wake and grace period have passed", async () => {
+    const client = tx();
+
+    client.run.findUnique.mockResolvedValueOnce({
+      status: "queued",
+      updatedAt,
+      startedAt: null,
+      wakeAt: new Date(now.getTime() - 25 * 3600000),
+    } as never);
+
+    const result = await expireStuckRun(client as unknown as Prisma.TransactionClient, {
+      runId: "run-1",
+      threadId: "thread-1",
+      status: "queued",
+      updatedAt,
+      now,
+      respectScheduledWake: true,
+    });
+
+    expect(result).not.toBeNull();
+    expect(client.run.updateMany).toHaveBeenCalled();
+  });
+
   it("cancels the wait, leaves the status line, and continues pending steering", async () => {
     const client = tx({ steering: true });
     const result = await expireStuckRun(client as unknown as Prisma.TransactionClient, {
@@ -151,14 +203,14 @@ describe("expireStuckRun", () => {
     expect(client.message.create).toHaveBeenCalledWith({
       data: expect.objectContaining({
         role: "system",
-        clientNonce: "stuck-expired:run-1",
+        runId: undefined,
         blocks: [{ kind: "meta", text: stuckWorkStatusMessage("queued") }],
       }),
     });
     expect(client.snapshot().messages).toEqual([
       expect.objectContaining({
         role: "system",
-        clientNonce: "stuck-expired:run-1",
+        runId: undefined,
         blocks: [{ kind: "meta", text: stuckWorkStatusMessage("queued") }],
       }),
     ]);

@@ -8,12 +8,13 @@ import {
   Collapsible,
   CollapsibleContent,
   CollapsibleTrigger,
+  Disclosure,
   Input,
   SectionHeading,
 } from "@rakazo/ui-web";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { ChevronDown, Plus, Undo2, X } from "lucide-react";
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { openWorkFoldedPreference } from "../../lib/preferences/open-work-folded-pref";
 import { useSave, useSpaceQueries } from "../../lib/query/query";
 
@@ -41,6 +42,7 @@ export function ScratchpadSection({
   const [adding, setAdding] = useState(false);
   // Long open work pushes Settings down the page, so it can be folded; the choice is kept on this device.
   const folded = openWorkFoldedPreference.use();
+  const draftRevision = useRef(0);
   const [draft, setDraft] = useState("");
 
   function setItems(update: (current: ScratchpadItem[]) => ScratchpadItem[]) {
@@ -51,13 +53,16 @@ export function ScratchpadSection({
     stale: [list.queryKey],
     save: async (input: Change, rpc) => {
       if ("title" in input) {
+        const revision = draftRevision.current;
         const created = await rpc.scratchpad.create({
           botId,
           title: input.title,
           conversationMode,
         });
-        setDraft("");
-        setAdding(false);
+        if (draftRevision.current === revision) {
+          setDraft("");
+          setAdding(false);
+        }
         await setItems((current) => [created, ...current.filter((item) => item.id !== created.id)]);
       } else if ("status" in input) {
         const updated = await rpc.scratchpad.update({
@@ -99,7 +104,7 @@ export function ScratchpadSection({
     run({ title });
   }
 
-  if (!items.length && !error && !adding) return null;
+  if (!items.length && !error && !adding && !draft.trim()) return null;
 
   return (
     <Collapsible
@@ -152,17 +157,33 @@ export function ScratchpadSection({
                 className="mt-[3px]"
               />
               <div className="min-w-0 flex-1 break-words">
-                <div
-                  className={`text-start text-body-lg ${item.status === "done" ? "text-muted-foreground/80 line-through" : item.status === "parked" ? "text-muted-foreground" : "text-foreground"}`}
-                  dir="auto"
-                >
-                  {item.title}
-                </div>
                 {item.notes ? (
-                  <div className="mt-0.5 text-body-sm text-muted-foreground/80" dir="auto">
-                    {item.notes}
+                  <Disclosure
+                    summaryClassName={`w-full items-start text-body-lg [&>svg]:mt-1 ${item.status === "parked" ? "text-muted-foreground" : "text-foreground"}`}
+                    summary={
+                      <span
+                        dir="auto"
+                        className="min-w-0 flex-1 line-clamp-2 group-data-open/disclosure:line-clamp-none"
+                      >
+                        {item.title}
+                      </span>
+                    }
+                  >
+                    <div
+                      className="mt-1 whitespace-pre-wrap text-body-sm text-muted-foreground"
+                      dir="auto"
+                    >
+                      {item.notes}
+                    </div>
+                  </Disclosure>
+                ) : (
+                  <div
+                    className={`text-start text-body-lg ${item.status === "parked" ? "text-muted-foreground" : "text-foreground"}`}
+                    dir="auto"
+                  >
+                    {item.title}
                   </div>
-                ) : null}
+                )}
               </div>
               {item.status === "parked" ? (
                 <Button
@@ -210,7 +231,10 @@ export function ScratchpadSection({
               <Input
                 autoFocus
                 value={draft}
-                onChange={(event) => setDraft(event.target.value)}
+                onChange={(event) => {
+                  draftRevision.current++;
+                  setDraft(event.target.value);
+                }}
                 placeholder={t`Add item`}
                 aria-label={t`New open-work item`}
                 maxLength={200}

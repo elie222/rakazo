@@ -26,10 +26,23 @@ e2e=false
 www=false
 native=false
 compose=false
+computer_lifecycle=false
 all_packages=false
 unit_packages=false
 unit_site=false
 while IFS= read -r file; do
+  # Include the database suite itself before the unit-test shortcut below.
+  case "$file" in
+    apps/api/src/app.ts | apps/api/src/index.ts | apps/api/src/http/run-drain.postgres.test.ts | apps/worker/src/index.ts | \
+      packages/adapters/src/runs/wakeups/run-wakeup.ts | packages/adapters/src/runs/turn/run-model-turn.ts | \
+      packages/adapters/src/runs/lifecycle/run-drain.postgres.test.ts | packages/adapters/src/runs/lifecycle/run-attempt.ts | \
+      packages/adapters/src/runs/lifecycle/run-lifecycle.ts | packages/adapters/src/runs/assembly/run-assembly-capabilities.ts | \
+      packages/adapters/src/computers/computer-* | packages/adapters/src/providers/computer/boat/* | \
+      packages/adapters/src/storage/home* | packages/adapters/src/storage/workspace-save-policy* | \
+      packages/db/src/computers/* | packages/db/prisma/schema.prisma | packages/db/prisma/migrations/* | \
+      apps/api/src/computers/* | apps/api/src/routes/computer.ts | packages/testkit/src/computers/computer-*.postgres.test.ts)
+      computer_lifecycle=true ;;
+  esac
   case "$file" in
     */Dockerfile*) all_packages=true ;;
     apps/*/package.json | packages/*/package.json | infra/*/package.json) all_packages=true ;;
@@ -39,6 +52,7 @@ while IFS= read -r file; do
       packages/chat-ui/src/native-test-stubs.tsx | \
       packages/chat-ui/src/enriched-markdown-test-stub.tsx | \
       packages/testkit/src/expo-secure-store.ts | \
+      apps/desktop/src/electron-test-stub.ts | \
       apps/mobile/lib/navigation/expo-router-test-stub.tsx) all_packages=true ;;
     docs/* | apps/www/*) unit_site=true ;;
     # Packaged CLI README and checked-in example skills are real build/test inputs, not prose-only.
@@ -79,6 +93,7 @@ while IFS= read -r file; do
     .github/workflows/ci.yml | .github/workflows/test-suites.yml | .github/workflows/playwright.yml | .depot/workflows/* | .github/actions/setup-workspace/* | .github/actions/start-postgres/* | .github/scripts/changed-areas.sh | .github/scripts/restore-postgres-image.sh | pnpm-lock.yaml | package.json)
       native=true
       compose=true
+      computer_lifecycle=true
       www=true
       all_packages=true
       ;;
@@ -144,5 +159,6 @@ echo "e2e=$e2e"
 echo "www=$www"
 echo "native=$native"
 echo "compose=$compose"
+echo "computer_lifecycle=$computer_lifecycle"
 echo "all_packages=$all_packages"
 echo "unit_shards=$unit_shards"

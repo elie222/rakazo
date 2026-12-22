@@ -41,6 +41,19 @@ const markdownPath = currentPath === DOCS_PATH ? "/docs.md" : `${currentPath.sli
   description={entry.data.description ?? `${title} in the Rakazo documentation.`}
   markdownAlternate={markdownPath}
 >
+  {
+    entry.id === "bot-api" && (
+      <script is:inline>
+        function redirectMovedSection() {
+          if (location.hash === "#mcp-server") location.replace("/docs/mcp-server/");
+          if (location.hash === "#cli") location.replace("/docs/cli/");
+          if (location.hash === "#build-from-source") location.replace("/docs/cli/#build-from-source");
+        }
+        window.addEventListener("hashchange", redirectMovedSection);
+        redirectMovedSection();
+      </script>
+    )
+  }
   <div class="docs-topbar">
     <div class="docs-shell">
       <Header starsLabel={starsLabel} section={{ label: "Docs", href: DOCS_PATH }}>

@@ -178,7 +178,7 @@ function modelFailureClass(
   // Output diagnostics can quote generated text that looks like a timeout.
   if (kind === "output") return MODEL_FAILURE_RANK.indexOf(ModelOutputError);
   // OpenCode drops chat sessions on its side; the next send opens a new one.
-  if (isTransientModelError(error) || message === OPENCODE_SESSION_ERROR)
+  if (isTransientModelError({ message: error, status }) || message === OPENCODE_SESSION_ERROR)
     return MODEL_FAILURE_RANK.indexOf(TransientModelError);
   // A refresh token the provider no longer accepts; the credential is already retired.
   if (terminalOAuthRefreshErrorMarker(message))

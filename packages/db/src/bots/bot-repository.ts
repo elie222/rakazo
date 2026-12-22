@@ -295,6 +295,7 @@ export function createRepos(
           })
         : spaceIds.map((spaceId) => ({ spaceId, role: "member" }));
     const ownerSpaceIds = memberships.filter((m) => isOwnerRole(m.role)).map((m) => m.spaceId);
+    const ownerSpaceSet = new Set(ownerSpaceIds);
     const memberSpaceIds = memberships.filter((m) => !isOwnerRole(m.role)).map((m) => m.spaceId);
     if (ownerSpaceIds.length === 0 && memberSpaceIds.length === 0) return [];
     const where: Prisma.BotWhereInput = {
@@ -312,6 +313,7 @@ export function createRepos(
         select: {
           id: true,
           spaceId: true,
+          userId: true,
           name: true,
           color: true,
           avatarSet: true,
@@ -322,6 +324,7 @@ export function createRepos(
           parentBotId: true,
           conversationMode: true,
           access: true,
+          members: { where: { userId }, select: { role: true } },
           thread: { select: { id: true, reads: readStateFor(userId) } },
           memberThreads: {
             where: { memberUserId: userId },
@@ -336,6 +339,7 @@ export function createRepos(
     return bots.map((bot) => {
       if (!bot.thread) throw new IsolationError("Bot is missing its thread");
       const activeRun = primaryActiveRun(bot.runs);
+      const spaceOwner = ownerSpaceSet.has(bot.spaceId);
       return {
         id: bot.id,
         spaceId: bot.spaceId,
@@ -356,6 +360,8 @@ export function createRepos(
         updatedAt: rosterUpdatedAt(bot.thread.messages[0], bot.updatedAt).toISOString(),
         conversationMode: conversationModeOf(bot),
         access: botAccessOf(bot),
+        canEdit: canEditBotRecord(bot, userId, spaceOwner, bot.members?.[0]?.role),
+        canManageAccess: canManageBotAccessRecord(bot, userId, spaceOwner),
       };
     });
   }
@@ -455,6 +461,8 @@ export function createRepos(
         canManageAccess,
         ...(options.detail && {
           ...botHistory(bot),
+          speakInExternalMeetings: bot.speakInExternalMeetings,
+          speakInInternalMeetings: bot.speakInInternalMeetings,
           avatarSetPinned: bot.avatarSetPinned,
           defaultAvatarSet: avatarOwner ? resolveBotAvatarSet(avatarOwner.botAvatarSet) : undefined,
         }),
@@ -746,8 +754,8 @@ export function createRepos(
           });
           // A bot follows its owner's default set unless created with another, which pins it.
           // Held until this bot commits, so a concurrent default change restyles it afterwards.
-          const [owner] = await tx.$queryRaw<{ botAvatarSet: string }[]>`
-            SELECT "botAvatarSet" FROM "user" WHERE id = ${actor.userId} FOR SHARE`;
+          const [owner] = await tx.$queryRaw<{ botAvatarSet: string; shortReplies: boolean }[]>`
+            SELECT "botAvatarSet", "shortReplies" FROM "user" WHERE id = ${actor.userId} FOR SHARE`;
           const defaultSet = owner
             ? resolveBotAvatarSet(owner.botAvatarSet)
             : DEFAULT_NEW_BOT_AVATAR_SET;
@@ -791,7 +799,7 @@ export function createRepos(
               notifyOnFinish: input.notifyOnFinish,
               dailyCheckIns: input.dailyCheckIns,
               fleetManagement: input.fleetManagement,
-              replyMode: input.replyMode,
+              replyMode: input.replyMode ?? (owner?.shortReplies === false ? "chat" : "messages"),
               conversationMode: input.conversationMode,
               color: avatar.color,
               avatarSet,

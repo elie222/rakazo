@@ -195,3 +195,15 @@ it("maps an unavailable session endpoint", async () => {
   });
   await expect(continueWithSso()).rejects.toThrow("Could not reach the server");
 });
+it("maps a malformed oauth_state cookie to a friendly error instead of URIError", async () => {
+  vi.mocked(fetchMobileJson).mockReset();
+  vi.mocked(fetchMobileJson).mockResolvedValueOnce({
+    response: new Response(null, {
+      status: 200,
+      headers: { "set-cookie": "better-auth.oauth_state=%ZZ; Path=/" },
+    }),
+    body: { url: "https://identity.example.test/authorize?state=test-state" },
+  });
+  await expect(continueWithSso()).rejects.toThrow("Could not continue");
+  expect(openAuthSessionAsync).not.toHaveBeenCalled();
+});

@@ -3,6 +3,8 @@ import {
   BillingEmulator,
   createLifecycleEmailSender,
   EmailEmulator,
+  GooglePlayBillingProvider,
+  GooglePlayEmulator,
   LIFECYCLE_EMAIL_GAP_MS,
 } from "@rakazo/adapters";
 import { writeEmailCopyDir } from "@rakazo/auth/test-email-copy";
@@ -26,6 +28,7 @@ dbTests("model connection email", () => {
   const stamp = `connect-${process.pid}-${Date.now()}`;
   const ids: string[] = [];
   const provider = new BillingEmulator({ modelCredits: true, namespace: stamp });
+  const play = new GooglePlayEmulator();
   const email = new EmailEmulator();
   const queued: BackgroundJob[] = [];
   const jobs = {
@@ -50,6 +53,7 @@ dbTests("model connection email", () => {
     billing = createBillingService({
       prisma,
       provider,
+      store: new GooglePlayBillingProvider(play.config()),
       webOrigin: WEB_ORIGIN,
       scheduleLifecycleEmail: lifecycleEmailScheduler({
         kinds: LIFECYCLE_EMAIL_KINDS,
@@ -76,8 +80,7 @@ dbTests("model connection email", () => {
     await db.pool.end();
   });
 
-  /** An owner whose own-key trial just started, and the job that start queued. */
-  async function subscriber(label: string, service = billing) {
+  async function createOwner(label: string) {
     const id = `${stamp}-${label}`;
     ids.push(id);
     const actor: Actor = {
@@ -97,10 +100,17 @@ dbTests("model connection email", () => {
     await prisma.member.create({
       data: { id, organizationId: id, userId: id, role: "owner", createdAt },
     });
+    return { id, actor };
+  }
+
+  /** An owner whose own-key plan just started, and the job that start queued. */
+  async function subscriber(label: string, service = billing, trial = false) {
+    const { id, actor } = await createOwner(label);
     const before = queued.length;
     await service.selectFunding(actor, "byok");
     const customer = (await billingAccountForOrganization(prisma, id))!.customerId;
     provider.completeByokCheckout(customer);
+    if (!trial) provider.setStatus(customer, "active");
     await service.sync(customer);
     const [job, importJob] = queued.slice(before);
     return {
@@ -118,6 +128,28 @@ dbTests("model connection email", () => {
   const balance = async (id: string) =>
     (await prisma.modelCreditAccount.findUnique({ where: { organizationId: id } }))
       ?.balanceMicros ?? 0n;
+
+  it("queues onboarding once when a pending Play purchase becomes paid without a trial", async () => {
+    const { id, actor } = await createOwner("play");
+    const before = queued.length;
+    const { accountId } = await billing.startStorePurchase(actor);
+    play.buy("purchase", { accountId });
+    play.update("purchase", { subscriptionState: "SUBSCRIPTION_STATE_PENDING" });
+    await billing.verifyStorePurchase(actor, "purchase");
+    expect(queued).toHaveLength(before);
+
+    play.update("purchase", { subscriptionState: "SUBSCRIPTION_STATE_ACTIVE" });
+    await billing.syncStorePurchase("purchase");
+    await billing.verifyStorePurchase(actor, "purchase");
+    const added = queued.slice(before);
+    expect(added).toMatchObject([
+      { payload: { kind: "model-credit", organizationId: id, userId: id } },
+      { payload: { kind: "agent-import", organizationId: id, userId: id } },
+    ]);
+    expect(await balance(id)).toBe(0n);
+    await send(added[0]!.payload as LifecycleJob);
+    expect(await balance(id)).toBe(2_000_000n);
+  });
 
   it("queues one job a day after an own-key plan starts, grants the credit and mails it once", async () => {
     const before = queued.length;
@@ -156,6 +188,17 @@ dbTests("model connection email", () => {
       [id, { name: "model_credit_granted" }],
       [id, { name: "lifecycle_email_sent", email: "model-credit" }],
     ]);
+  });
+
+  it("skips the reminder after the trial owner has tried the starter credits", async () => {
+    const { id, job } = await subscriber("tried", billing, true);
+    expect(await balance(id)).toBe(2_000_000n);
+    await prisma.modelCreditLot.updateMany({
+      where: { organizationId: id },
+      data: { usedMicros: 1n, availableMicros: 1_999_999n },
+    });
+    await send(job);
+    expect(sentTo(id)).toHaveLength(0);
   });
 
   it("drops the job once the owner has connected a model", async () => {

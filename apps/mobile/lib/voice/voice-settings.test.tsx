@@ -63,7 +63,7 @@ vi.mock("../../components/ui/menu-picker", () => ({
     disabled,
   }: {
     disabled?: boolean;
-    choices: { key: string; label: string }[];
+    choices: { key: string; label: string; disabled?: boolean }[];
     value: string;
     onChange: (key: string) => void;
   }) => (
@@ -72,7 +72,7 @@ vi.mock("../../components/ui/menu-picker", () => ({
         <button
           key={choice.key}
           type="button"
-          disabled={disabled}
+          disabled={disabled || choice.disabled}
           aria-pressed={choice.key === value}
           onClick={() => onChange(choice.key)}
         >
@@ -311,6 +311,65 @@ it("keeps selected voices when a hidden provider disconnects and the read fails"
   expect(container.textContent).not.toContain("Disconnect Self-hosted");
 });
 
+it.each([true, false])(
+  "activates a saved connection to the same provider (included speech ready: %s)",
+  async (speechReady) => {
+    state.load.mockResolvedValue(false);
+    const original = state.rpc.getMockImplementation()!;
+    let included = true;
+    state.rpc.mockImplementation(async (proc: string, args?: { useIncluded?: boolean }) => {
+      if (proc === "voice/setVoice") included = Boolean(args?.useIncluded);
+      if (proc === "voice/status" || proc === "voice/setVoice") {
+        return {
+          ready: !included || speechReady,
+          transcribe: true,
+          provider: "fish-audio",
+          included: included ? "active" : speechReady ? "available" : undefined,
+        };
+      }
+      return original(proc, args);
+    });
+    await render();
+    selected("Cloud default");
+    expect(state.rpc).not.toHaveBeenCalledWith("voice/voices", expect.anything());
+    await click("Fish Audio");
+    expect(state.rpc).toHaveBeenCalledWith("voice/setVoice", {
+      scope: "account",
+      provider: "fish-audio",
+      voiceId: "fish-voice",
+    });
+    selected("Fish Audio");
+    if (!speechReady) {
+      expect(container.textContent).not.toContain("Cloud default");
+      return;
+    }
+    await click("Cloud default");
+    expect(state.rpc).toHaveBeenCalledWith("voice/setVoice", {
+      scope: "account",
+      useIncluded: true,
+    });
+    selected("Cloud default");
+    expect(container.querySelector("input")).toBeNull();
+  },
+);
+
+it("keeps device speech when included voice only transcribes", async () => {
+  const original = state.rpc.getMockImplementation()!;
+  state.rpc.mockImplementation((proc: string, args?: { provider: string }) =>
+    proc === "voice/status"
+      ? { ready: false, transcribe: true, provider: "fish-audio", included: "active" }
+      : original(proc, args),
+  );
+  await render();
+  selected("This device");
+  expect(button("Cloud default").disabled).toBe(true);
+  await click("Cloud default");
+  selected("This device");
+  expect(state.save).not.toHaveBeenCalled();
+  await click("Fish Audio");
+  selected("Fish Audio");
+});
+
 it("disables provider rows until the saved device preference has loaded", async () => {
   const finish = deferred<boolean>();
   state.load.mockReturnValue(finish.promise);
@@ -324,15 +383,15 @@ it("disables provider rows until the saved device preference has loaded", async 
   selected("This device");
 });
 
-it("saves device voice off before activating a connected provider's saved voice", async () => {
+it("leaves the device preference untouched until the account voice is saved", async () => {
   await render();
   const finish = deferred();
-  state.save.mockReturnValue(finish.promise);
+  state.held = finish.promise;
   await click("Other provider");
-  expect(state.save).toHaveBeenCalledWith(false);
-  expect(state.rpc).not.toHaveBeenCalledWith("voice/setVoice", expect.anything());
+  expect(state.save).not.toHaveBeenCalled();
   expect(button("Fish Audio").disabled).toBe(true);
   await act(async () => finish.resolve());
+  expect(state.save).toHaveBeenCalledExactlyOnceWith(false);
   expect(state.rpc).toHaveBeenCalledWith("voice/setVoice", {
     provider: "other",
     voiceId: "other-voice",
@@ -351,14 +410,15 @@ it("keeps the device selected if saving its preference fails", async () => {
   selected("This device");
   unselected("Other provider");
   expect(container.querySelector("input")).toBeNull();
-  expect(state.rpc).not.toHaveBeenCalledWith("voice/setVoice", expect.anything());
-  expect(container.textContent).toContain("Could not save that preference");
-  await click("Fish Audio");
-  selected("Fish Audio");
+  expect(container.textContent).toContain("This phone still uses its own voice");
+  await click("New provider");
+  await click("Retry");
+  selected("Other provider");
+  expect(state.rpc.mock.calls.filter(([proc]) => proc === "voice/setVoice")).toHaveLength(1);
 });
 
 it.each([true, false])(
-  "restores the previous provider and device preference after activation fails (device: %s)",
+  "leaves the previous preference untouched after activation fails (device: %s)",
   async (device) => {
     state.load.mockResolvedValue(device);
     await render();
@@ -371,12 +431,10 @@ it.each([true, false])(
     await click("Other provider");
     unselected("Other provider");
     expect(container.textContent).toContain("Could not save that voice");
+    expect(state.save).not.toHaveBeenCalled();
     if (device) {
       selected("This device");
-      expect(state.save.mock.calls).toEqual([[false], [true]]);
       await click("Fish Audio");
-    } else {
-      expect(state.save.mock.calls).toEqual([[false]]);
     }
     selected("Fish Audio");
   },
@@ -390,7 +448,58 @@ it.each(["Fish Audio", "New provider"])(
     selected(name);
     unselected("This device");
     expect(state.rpc).not.toHaveBeenCalledWith("voice/setVoice", expect.anything());
-    if (name === "New provider") expect(container.textContent).toContain("Connect");
+    if (name === "New provider") {
+      expect(container.textContent).toContain("Connect");
+      expect(state.save).not.toHaveBeenCalled();
+    } else expect(state.save).toHaveBeenCalledWith(false);
+  },
+);
+
+it("keeps an unconfirmed device preference until provider setup succeeds", async () => {
+  const original = state.rpc.getMockImplementation()!;
+  state.rpc.mockImplementation((proc: string, args?: { provider: string }) =>
+    proc === "voice/connect" ? { provider: "new", voiceId: "new-voice" } : original(proc, args),
+  );
+  await render();
+  await click("New provider");
+  expect(state.save).not.toHaveBeenCalled();
+  const finish = await revisit();
+  await finish();
+  selected("This device");
+  expect(state.save).not.toHaveBeenCalled();
+  await click("New provider");
+  await typeInto("API key", "example-test-key");
+  await click("Connect");
+  expect(state.save).toHaveBeenCalledExactlyOnceWith(false);
+});
+
+it.each(["voice/connect", "voice/setVoice"])(
+  "retries only the phone preference after %s succeeds",
+  async (mutation) => {
+    const original = state.rpc.getMockImplementation()!;
+    const connection = { provider: "new", voiceId: "" };
+    state.rpc.mockImplementation((proc: string, args?: { provider: string }) => {
+      if (proc === "voice/credentials") return [...credentials, connection];
+      if (proc === mutation) {
+        connection.voiceId = "new-voice";
+        activeProvider = "new";
+        return { ...connection, ready: true };
+      }
+      return original(proc, args);
+    });
+    await render();
+    await click("New provider");
+    state.save.mockRejectedValueOnce(new Error("locked"));
+    if (mutation === "voice/connect") {
+      await typeInto("API key", "example-test-key");
+      await click("Replace key");
+    } else await click("new voice");
+    selected("This device");
+    expect(container.textContent).toContain("This phone still uses its own voice");
+    await click("Retry");
+    selected("New provider");
+    expect(state.rpc.mock.calls.filter(([proc]) => proc === mutation)).toHaveLength(1);
+    expect(state.save.mock.calls).toEqual([[false], [false]]);
   },
 );
 

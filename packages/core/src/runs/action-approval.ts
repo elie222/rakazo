@@ -2,6 +2,7 @@ import type { ActionApprovalRule as StoredActionApprovalRule } from "@rakazo/con
 import {
   ALLOW_ANY_SITE_ANSWER,
   ANY_SITE_RULE_VALUE,
+  NATIVE_DEVICE_WRITES,
   parseConnectionToolRuleValue,
 } from "@rakazo/contracts";
 
@@ -9,7 +10,6 @@ export { isSecretAskBlock } from "../asks/ask-kind.js";
 
 import { urlSite } from "../primitives/egress.js";
 import { isRecord } from "../primitives/records.js";
-import { isSkillWriteTool } from "../skills/skill-nudge.js";
 import { argumentGiven, writesRoutinePrompt } from "./given-arguments.js";
 import { HTTP_LINK, productLinks } from "./show-products-links.js";
 
@@ -22,8 +22,8 @@ const APPROVAL_EXEMPT_TOOLS = new Set([
   "list_files",
   "user_computer_list",
   "read_file",
+  "diagnose",
   "read_history",
-  "read_memory_archive",
   "search_history",
   "write_file",
   "shell",
@@ -36,6 +36,7 @@ const APPROVAL_EXEMPT_TOOLS = new Set([
   "request_secret",
   "generate_secret",
   "run_subagent",
+  "stop_subagent",
   "spawn_bot",
   "schedule_create",
   "schedule_list",
@@ -68,11 +69,11 @@ const OUTSIDE_RUN_SAFE_BUILTIN_TOOLS = new Set([
   "read_email",
   "read_file",
   "read_history",
-  "read_memory_archive",
   "recall_memory",
   "reflect_memory",
   "request_takeover",
   "run_subagent",
+  "stop_subagent",
   "schedule_list",
   "schedule_events",
   "scratchpad_list",
@@ -83,10 +84,8 @@ const OUTSIDE_RUN_SAFE_BUILTIN_TOOLS = new Set([
   "web_search",
 ]);
 
-const APPROVAL_REQUIRED_BUILTIN_TOOLS = new Set([
-  "create_calendar_event",
-  "create_reminder",
-  "complete_reminder",
+const APPROVAL_REQUIRED_BUILTIN_TOOLS = new Set<string>([
+  ...NATIVE_DEVICE_WRITES,
   "generate_image",
   "generate_video",
   "service_call",
@@ -110,6 +109,8 @@ const APPROVAL_REQUIRED_BUILTIN_TOOLS = new Set([
   "create_space",
   "set_child_bot_model",
 ]);
+// Speaks as the owner to someone else, so no mode or rule sends it without them.
+const ASKS_IN_EVERY_MODE_BUILTIN_TOOLS = new Set(["send_mac_message"]);
 const EXPLICIT_APPROVAL_BUILTIN_TOOLS = new Set([
   // Permanent: the owner sees the exact address before it is theirs for good.
   "claim_email_address",
@@ -118,6 +119,7 @@ const EXPLICIT_APPROVAL_BUILTIN_TOOLS = new Set([
   "respond_agent_connection",
   "set_child_instructions",
   "suggest_approval_rule",
+  ...ASKS_IN_EVERY_MODE_BUILTIN_TOOLS,
 ]);
 
 const READ_ONLY_CONNECTOR_PATTERN = /(^|[_-])(get|list|search|find|read)([_-]|$)/i;
@@ -158,13 +160,20 @@ export function connectorKindFromToolName(toolName: string, connectorKinds: stri
 
 /**
  * `readOnly` is the connector tool's declared effect (for installed APIs, derived from the stored
- * HTTP method and read-only flag). A declared write always needs approval. A declared read never
- * relaxes the name check: the provider chooses both the name and the hint.
+ * HTTP method and read-only flag). A declared write always needs approval. A server's own read hint
+ * never relaxes the name check: the server chooses both the name and the hint, and could lie.
+ * `vettedRead` is a read declared by an integration provider that vets its tools' effects, which
+ * frees a tool whose name names no read; a name that says it writes still asks.
  */
-export function connectorToolRequiresApproval(toolName: string, readOnly?: boolean): boolean {
+export function connectorToolRequiresApproval(
+  toolName: string,
+  readOnly?: boolean,
+  vettedRead = false,
+): boolean {
   if (readOnly === false) return true;
   if (MUTATING_CONNECTOR_PATTERN.test(toolName)) return true;
   if (COMPOUND_CONNECTOR_ACTION_PATTERN.test(toolName)) return true;
+  if (vettedRead) return false;
   return !READ_ONLY_CONNECTOR_PATTERN.test(toolName);
 }
 
@@ -173,6 +182,7 @@ export function watchToolRefusal(input: {
   toolName: string;
   toolAliases?: readonly string[];
   readOnly?: boolean;
+  vettedRead?: boolean;
   connectorKind?: string;
   rules: ActionApprovalRule[];
 }): string | null {
@@ -185,6 +195,7 @@ export function watchToolRefusal(input: {
     toolAliases: input.toolAliases,
     connectorKind: input.connectorKind,
     readOnly,
+    vettedRead: input.vettedRead,
     rules: input.rules,
   }).decision;
   if (decision === "deny") return `${toolName} is blocked, so a change trigger can't run it.`;
@@ -198,11 +209,12 @@ export function toolRequiresApproval(
   toolName: string,
   viaConnector: boolean,
   readOnly?: boolean,
+  vettedRead = false,
 ): boolean {
   if (APPROVAL_EXEMPT_TOOLS.has(toolName)) return false;
   if (toolRequiresExplicitApproval(toolName)) return true;
   if (APPROVAL_REQUIRED_BUILTIN_TOOLS.has(toolName)) return true;
-  if (viaConnector) return connectorToolRequiresApproval(toolName, readOnly);
+  if (viaConnector) return connectorToolRequiresApproval(toolName, readOnly, vettedRead);
   return false;
 }
 
@@ -248,6 +260,11 @@ function innerToolSlugs(args: unknown): string[] {
 /** Security-boundary changes cannot be auto-reviewed or permanently allowed. */
 export function toolRequiresExplicitApproval(toolName: string): boolean {
   return EXPLICIT_APPROVAL_BUILTIN_TOOLS.has(toolName);
+}
+
+/** Asks even in Never ask: the call speaks as the owner (see toolRequiresExplicitApproval). */
+export function toolAsksInEveryMode(toolName: string): boolean {
+  return ASKS_IN_EVERY_MODE_BUILTIN_TOOLS.has(toolName);
 }
 
 const MCP_CONTINUATION_RULE_NAME =
@@ -319,12 +336,14 @@ export function approvalCardExpires(trigger: string): boolean {
  */
 const OWN_STATE_RESULT_TOOLS = new Set([
   "ask_user",
+  "get_current_location",
   // Only confirms what the bot itself sent.
   "send_email",
   "connect_app",
   // Only confirms the bot's own address.
   "claim_email_address",
   "delete_email",
+  "diagnose",
   "end_call",
   "feedback",
   "generate_secret",
@@ -349,7 +368,6 @@ const OWN_STATE_RESULT_TOOLS = new Set([
   "schedule_list",
   "schedule_update",
   "scratchpad_add",
-  "scratchpad_complete",
   "scratchpad_list",
   "scratchpad_remove",
   "scratchpad_update",
@@ -378,26 +396,6 @@ export function connectorReadRequiresApproval(input: {
   connectorTrusted: boolean;
 }): boolean {
   return input.tainted && !input.connectorTrusted;
-}
-
-const MEMORY_WRITE_TOOLS = new Set(["remember", "save_memory", "suggest_team_learning"]);
-
-/** A memory or skill save, whose text later runs read as their own context. */
-export function isSavedContextWriteTool(toolName: string): boolean {
-  return MEMORY_WRITE_TOOLS.has(toolName) || isSkillWriteTool(toolName);
-}
-
-/**
- * A memory or skill save is checked by the approval model in Auto once outside text entered the
- * run (see isRunTainted): saved text outlives the run, so text written there would steer every
- * later run. Like every taint check it only informs the review; Ask and Never ask treat the save
- * as they treat any other. The predicate is only checked for these writes.
- */
-export async function savedContextWriteNeedsReview(
-  toolName: string,
-  actionTainted: () => Promise<boolean>,
-): Promise<boolean> {
-  return isSavedContextWriteTool(toolName) && (await actionTainted());
 }
 
 export type LastingWrite = "memory" | "routine" | "instructions";
@@ -582,9 +580,10 @@ function categoryMatches(
   toolName: string,
   connectorKind: string,
   readOnly: boolean | undefined,
+  vettedRead: boolean | undefined,
 ): boolean {
   const normalized = category.toLowerCase();
-  const consequential = connectorToolRequiresApproval(toolName, readOnly);
+  const consequential = connectorToolRequiresApproval(toolName, readOnly, vettedRead);
   if (normalized === "email") {
     if (EMAIL_CONNECTOR_SLUGS.has(connectorKind.toLowerCase())) return consequential;
     return consequential && /send.*mail|gmail_send|outlook_send/i.test(toolName);
@@ -607,6 +606,7 @@ function ruleMatches(
   toolName: string,
   connectorKind: string,
   readOnly: boolean | undefined,
+  vettedRead: boolean | undefined,
   site: string | undefined,
 ): boolean {
   if (
@@ -625,7 +625,7 @@ function ruleMatches(
     case "connector":
       return connectorKind.toLowerCase() === value;
     case "category":
-      return categoryMatches(rule.matchValue, toolName, connectorKind, readOnly);
+      return categoryMatches(rule.matchValue, toolName, connectorKind, readOnly, vettedRead);
     default:
       return false;
   }
@@ -685,6 +685,7 @@ export function resolveActionApprovalDetail(input: {
   toolAliases?: readonly string[];
   connectorKind?: string;
   readOnly?: boolean;
+  vettedRead?: boolean;
   site?: string;
   connectionId?: string;
   connectionRevision?: number;
@@ -703,7 +704,14 @@ export function resolveActionApprovalDetail(input: {
     }
     if (input.connectionId && rule.effect === "always_allow") return false;
     return (
-      ruleMatches(rule, input.toolName, connectorKind, input.readOnly, input.site) ||
+      ruleMatches(
+        rule,
+        input.toolName,
+        connectorKind,
+        input.readOnly,
+        input.vettedRead,
+        input.site,
+      ) ||
       (rule.matchKind === "tool" &&
         input.toolAliases?.some((alias) => alias.toLowerCase() === rule.matchValue.toLowerCase()))
     );
@@ -790,6 +798,7 @@ export function resolveActionApprovalForTools(input: {
     aliases?: readonly string[];
     connectorKind?: string;
     readOnly?: boolean;
+    vettedRead?: boolean;
     connectionId?: string;
     connectionRevision?: number;
   }>;
@@ -802,19 +811,13 @@ export function resolveActionApprovalForTools(input: {
   site?: string;
   rules: ActionApprovalRule[];
 }): ActionApprovalResolved {
-  const resolve = (tool: {
-    name: string;
-    aliases?: readonly string[];
-    connectorKind?: string;
-    readOnly?: boolean;
-    connectionId?: string;
-    connectionRevision?: number;
-  }) =>
+  const resolve = (tool: (typeof input.tools)[number]) =>
     resolveActionApprovalDetail({
       toolName: tool.name,
       toolAliases: tool.aliases,
       connectorKind: tool.connectorKind,
       readOnly: tool.readOnly,
+      vettedRead: tool.vettedRead,
       connectionId: tool.connectionId,
       connectionRevision: tool.connectionRevision,
       site: input.site,
@@ -879,6 +882,8 @@ export function planActionGate(input: {
   mandatory?: boolean;
   /** Never ask refuses it: the owner did not start this run, or outside content entered it. */
   steerable?: boolean;
+  /** Asks in Never ask too (see toolAsksInEveryMode). */
+  everyMode?: boolean;
   consequential: boolean;
   /**
    * A call outside content may have steered (a connector read, a memory or skill save, a routine
@@ -886,7 +891,10 @@ export function planActionGate(input: {
    * computer). Only the approval model checks it.
    */
   reviewOnly?: boolean;
-  /** A memory or skill save that outside content may have steered. */
+  /**
+   * A memory or skill save that outside content may have steered, in a run the owner started:
+   * only such a run can wait for the owner to read the save; others keep the review-only path.
+   */
   savedContextWrite?: boolean;
   checkerConfigured: boolean;
   /** A fetch to a site the run was not given (see outboundSiteGate). */
@@ -895,6 +903,7 @@ export function planActionGate(input: {
   purchase?: boolean;
 }): "ask" | "allow" | "judge" | "deny" {
   if (input.resolved.decision === "deny") return "deny";
+  if (input.everyMode) return "ask";
   if (input.mode === "never")
     return input.steerable || input.resolved.source === "stale_connection" ? "deny" : "allow";
   if (input.purchase || input.mandatory) return "ask";
@@ -932,16 +941,17 @@ export const CARD_TITLE_ESCAPED_CHARACTERS = "[\\\\`*_[\\]<>~|]";
 
 /**
  * The answers an approval card offers in the menu beside its title rather than as buttons: a
- * routine's Always allow, and every site on a fetch.
+ * routine or email's standing approval, and every site on a fetch.
  */
 export function approvalMenuAnswers(block: {
   routineUpdate?: unknown;
+  emailEnvelope?: unknown;
   anySite?: boolean;
   actions?: Array<{ id: string }>;
 }): string[] {
   if (!block.actions?.some((action) => action.id === "always")) return [];
   return [
-    ...(block.routineUpdate ? ["always"] : []),
+    ...(block.routineUpdate || block.emailEnvelope ? ["always"] : []),
     ...(block.anySite ? [ALLOW_ANY_SITE_ANSWER] : []),
   ];
 }

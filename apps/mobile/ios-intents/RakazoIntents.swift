@@ -409,20 +409,26 @@ struct RakazoSession {
 
   /// Verify the account using this exact server and bearer before using a saved shortcut.
   func currentUserId() async throws -> String {
-    guard let url = URL(string: "\(apiBase)/api/auth/get-session") else {
-      throw MessageBotError.signedOut
-    }
-    var request = URLRequest(url: url, timeoutInterval: 5)
-    for (name, value) in headers { request.setValue(value, forHTTPHeaderField: name) }
-    request.setValue("rakazo://", forHTTPHeaderField: "origin")
-    request.setValue("Bearer \(token)", forHTTPHeaderField: "authorization")
-    let (data, response) = try await Self.transport.data(for: request)
-    try checkResponse(response)
+    let (status, data) = try await get("/api/auth/get-session", timeout: 5)
+    guard (200..<300).contains(status) else { throw MessageBotError.server(nil) }
     // An expired bearer can answer 200 with no user; that is a sign-in prompt, not a retry.
     guard let userId = try? JSONDecoder().decode(SessionIdentity.self, from: data).user.id,
       !userId.isEmpty
     else { throw MessageBotError.signedOut }
     return userId
+  }
+
+  /// Reads one of the server's plain HTTP routes, answering its status and body.
+  func get(_ path: String, timeout: TimeInterval) async throws -> (Int, Data) {
+    guard let url = URL(string: "\(apiBase)\(path)") else { throw MessageBotError.signedOut }
+    var request = URLRequest(url: url, timeoutInterval: timeout)
+    for (name, value) in headers { request.setValue(value, forHTTPHeaderField: name) }
+    request.setValue("rakazo://", forHTTPHeaderField: "origin")
+    request.setValue("Bearer \(token)", forHTTPHeaderField: "authorization")
+    let (data, response) = try await Self.transport.data(for: request)
+    let status = (response as? HTTPURLResponse)?.statusCode ?? 0
+    if status == 401 { throw MessageBotError.signedOut }
+    return (status, data)
   }
 
   /// The app asks before AI first sees the user's data; an action from here cannot ask.
@@ -469,6 +475,9 @@ struct RakazoSession {
     defer { stream.invalidateAndCancel() }
     do {
       let (bytes, response) = try await stream.bytes(for: request)
+      if let status = (response as? HTTPURLResponse)?.statusCode, status == 403 || status == 404 {
+        throw MessageBotError.rejected(status: status, message: nil)
+      }
       try checkResponse(response)
       var frame = Data()
       var previousLf = false
@@ -515,20 +524,35 @@ struct RakazoSession {
   }
 
   private func request(
-    path: String, body: [String: Any], spaceId: String?, timeout: TimeInterval
+    path: String, body: [String: Any]?, spaceId: String?, timeout: TimeInterval
   ) throws -> URLRequest {
     guard let url = URL(string: "\(apiBase)\(path)") else {
       throw MessageBotError.signedOut
     }
     var request = URLRequest(url: url, timeoutInterval: timeout)
-    request.httpMethod = "POST"
     for (name, value) in headers { request.setValue(value, forHTTPHeaderField: name) }
-    request.setValue("application/json", forHTTPHeaderField: "content-type")
+    if let body {
+      request.httpMethod = "POST"
+      request.setValue("application/json", forHTTPHeaderField: "content-type")
+      request.httpBody = try JSONSerialization.data(withJSONObject: body)
+    }
     request.setValue("rakazo://", forHTTPHeaderField: "origin")
     request.setValue("Bearer \(token)", forHTTPHeaderField: "authorization")
     if let spaceId { request.setValue(spaceId, forHTTPHeaderField: "x-rakazo-space-id") }
-    request.httpBody = try JSONSerialization.data(withJSONObject: body)
     return request
+  }
+
+  /// Validate the roster copy without downloading the same image again.
+  func canReadAvatar(spaceId: String, bot: String, version: String) async throws -> Bool {
+    guard [spaceId, bot].allSatisfy({ id in
+      !id.isEmpty && id.allSatisfy { $0.isASCII && ($0.isLetter || $0.isNumber || $0 == "-" || $0 == "_") }
+    }) else { return false }
+    var check = try request(path: "/api/v1/bot-avatars/\(spaceId)/\(bot)/\(version)",
+      body: nil, spaceId: spaceId, timeout: 8)
+    check.cachePolicy = .reloadIgnoringLocalCacheData
+    check.setValue("\"\(version)\"", forHTTPHeaderField: "If-None-Match")
+    let (_, response) = try await Self.transport.data(for: check)
+    return (response as? HTTPURLResponse)?.statusCode == 304
   }
 
   /// Posts JSON to one of the server's plain HTTP routes, answering its status and body.
@@ -630,6 +654,7 @@ private struct BotRoutines: Decodable {
   let routines: [Routine]
 }
 struct ThreadEventSummary: Decodable {
+  let seq: Int?
   let runId: String?
   let type: String
 }

@@ -10,7 +10,7 @@ members App
   resource callInputLevel = audioLevel(track=handsFreeTrack, interval=100, history=1) as shape AudioLevel else empty()
   task sampleHandsFreeTurn when handsFreeTrack != "" and dictation.recording and not dictation.waiting key=handsFreeTrack
     every(100, watchCallInput)
-  task pauseBackgroundCallMic when callHandsFree and not page.hasFocus key=callId
+  task pauseBackgroundCallMic when callHandsFree and not page.hasFocus and not appleCall key=callId
     after(1, pauseHandsFreeCall)
   task pauseFailedCallMic when callHandsFree and (callError != "" or (dictation.chat == callChat and dictation.error != "") or (readingError != "" and readingVersion == callSpeechVersion)) key=callId
     after(1, pauseHandsFreeCall)
@@ -34,7 +34,7 @@ members App
       callError = ""
       dictationError = ""
   action resumeHandsFreeCall
-    if callHandsFree and callListenReady and page.hasFocus and not voiceCall.playing and not dictation.busy
+    if callHandsFree and callListenReady and (page.hasFocus or appleCall) and appleCallAudio and not voiceCall.playing and not dictation.busy
       callListenReady = false
       recordVoiceTurn()
   action startCallInputMeter

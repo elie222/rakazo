@@ -4,15 +4,18 @@ import * as SecureStore from "expo-secure-store";
 import { resumeLiveNotifications } from "../notifications/live-notifications";
 import type { PendingSignOut } from "./api";
 import {
+  captureApiRequestContext,
   clearStoredValue,
   currentApiBase,
   currentSpaceSelectionGeneration,
   deliverSignOutRecord,
+  fetchMobileJson,
   flushPendingSignOut,
   nextSpaceSelectionRequest,
   promotePendingSignOut,
   queueEndpointChange,
   rawSelectedSpaceId,
+  rejectAccountSession,
   removePendingSignOut,
   resumeSelectedSpaceNotifications,
   SPACE_KEY,
@@ -48,6 +51,7 @@ import {
 } from "./server-sessions";
 import {
   clearSessionToken,
+  currentSessionAccountGeneration,
   currentSessionGeneration,
   holdSessionReads,
   restoreSessionToken,
@@ -78,6 +82,21 @@ async function readSecureItem(
   } catch {
     return { ok: false };
   }
+}
+
+/** Check a rejected destination without changing the selected space. A valid session may have no open spaces. */
+export async function checkAccountSession(signal: AbortSignal): Promise<void> {
+  const context = await captureApiRequestContext(null);
+  const { response, body, invalidJson } = await fetchMobileJson<unknown>(
+    `${context.apiBase}/api/auth/get-session`,
+    { signal, headers: { ...context.headers, origin: "rakazo://" } },
+    {},
+  );
+  if (
+    !signal.aborted &&
+    (response.status === 401 || (response.status === 200 && !invalidJson && body === null))
+  )
+    await rejectAccountSession(context);
 }
 
 export async function loadApiBase() {
@@ -111,12 +130,37 @@ export async function loadApiBase() {
   void flushPendingSignOut(true);
   return currentApiBase();
 }
-export async function selectSpace(id: string) {
+// A newer selection can finish persisting before an older write lands.
+async function reconcileSpaceWrite(written: string) {
+  const live = rawSelectedSpaceId();
+  if (live && live !== written) await writeStoredValue(SPACE_KEY, live);
+}
+// Selection listeners can start roster reads before the new selection is durable.
+let pendingSelection: { generation: number; saved: Promise<boolean> } | undefined;
+export async function selectionIsDurable(generation: number) {
+  if (pendingSelection?.generation === generation && !(await pendingSelection.saved)) return false;
+  return generation === currentSpaceSelectionGeneration();
+}
+
+export async function selectSpace(id: string, canCommit?: () => boolean) {
+  const account = currentSessionAccountGeneration();
   const requestGeneration = nextSpaceSelectionRequest();
-  if (!(await clearStoredValue(SPACE_ROLLBACK_KEY))) return false;
-  // Rollback cleanup is the first await. A newer selection may have claimed
-  // the live space while this call was still deleting the rollback record.
-  if (requestGeneration !== spaceSelectionSeq()) return false;
+  const ownsRequest = () =>
+    account === currentSessionAccountGeneration() &&
+    requestGeneration === spaceSelectionSeq() &&
+    canCommit?.() !== false;
+  if (canCommit) {
+    // Cancellation during cleanup must leave a durable copy of a rollback-only selection.
+    const rollback = await readSecureItem(SPACE_ROLLBACK_KEY);
+    if (!rollback.ok || !ownsRequest()) return false;
+    const current = selectedSpaceId();
+    if (rollback.value && current) {
+      if (!(await writeStoredValue(SPACE_KEY, current))) return false;
+      await reconcileSpaceWrite(current);
+    }
+    if (!ownsRequest()) return false;
+  }
+  if (!(await clearStoredValue(SPACE_ROLLBACK_KEY)) || !ownsRequest()) return false;
   // Claim memory before persisting: recovery paths reconcile against the
   // in-memory selection, so a durable write must never precede its owner.
   const previousSpaceId = rawSelectedSpaceId();
@@ -124,23 +168,20 @@ export async function selectSpace(id: string) {
   // Generation ownership distinguishes A→B→A from "we still own this claim":
   // an ID-only check would treat a later same-id selection as ours.
   const claimGeneration = currentSpaceSelectionGeneration();
-  try {
-    await SecureStore.setItemAsync(SPACE_KEY, id);
-    // Our write may have landed stale behind a newer overlapping selection's
-    // write. Re-assert the live selection best-effort so durable converges
-    // to it; each selector heals at most once, so overlapping chains settle
-    // on the latest claim. Never delete here: a missing memory owner means
-    // another path (recovery, sign-out) owns cleanup.
-    const liveSpaceId = rawSelectedSpaceId();
-    if (liveSpaceId && liveSpaceId !== id) {
-      await writeStoredValue(SPACE_KEY, liveSpaceId);
-    }
-  } catch {
+  const saved = writeStoredValue(SPACE_KEY, id);
+  pendingSelection = { generation: claimGeneration, saved };
+  const persisted = await saved;
+  if (pendingSelection?.generation === claimGeneration) pendingSelection = undefined;
+  if (!persisted) {
     // Roll back the claim and heal durable state: a concurrent recovery may
     // have persisted the rolled-back id after reading it, which would leave
     // restart opening a Space the live session is not using. A newer
     // overlapping selection owns both by now, so only heal a claim we hold.
-    if (rawSelectedSpaceId() === id && currentSpaceSelectionGeneration() === claimGeneration) {
+    if (
+      account === currentSessionAccountGeneration() &&
+      rawSelectedSpaceId() === id &&
+      currentSpaceSelectionGeneration() === claimGeneration
+    ) {
       setSelectedSpace(previousSpaceId);
       const rollbackGeneration = currentSpaceSelectionGeneration();
       if (previousSpaceId) await writeStoredValue(SPACE_KEY, previousSpaceId);
@@ -149,6 +190,9 @@ export async function selectSpace(id: string) {
     }
     return false;
   }
+  if (account !== currentSessionAccountGeneration()) return false;
+  await reconcileSpaceWrite(id);
+  if (account !== currentSessionAccountGeneration()) return false;
   // Playback belongs to the conversation being left; the listener in voice.ts
   // stops it once a switch to another Space is confirmed. A fallback that
   // failed to persist left its origin pending; this confirmed switch consumes
@@ -156,7 +200,7 @@ export async function selectSpace(id: string) {
   if ((pendingFallbackSwitchFrom ?? previousSpaceId) !== id) noteConfirmedSpaceSwitch();
   pendingFallbackSwitchFrom = null;
   await resumeSelectedSpaceNotifications(id, claimGeneration);
-  return true;
+  return account === currentSessionAccountGeneration();
 }
 /** Keep requests usable after the server deleted the selected Space but native
  * storage could not replace it. Neutralize any same-endpoint rollback before
@@ -210,6 +254,24 @@ export async function selectInitialSpace(id: string) {
   if (selectedSpaceId()) return true;
   return selectSpace(id);
 }
+/** Accept both inbox replies together, including recovery that cleared a stale selection. */
+export async function acceptInboxSpace(
+  selection: number,
+  rosterId: string,
+  accountSpaceId: string,
+) {
+  if (!(await selectionIsDurable(selection))) return false;
+  if (selection !== currentSpaceSelectionGeneration()) return false;
+  // Two default-space reads can straddle a membership change. Surface a retryable load failure.
+  const current = selectedSpaceId();
+  if (rosterId !== accountSpaceId || (current && rosterId !== current))
+    throw new Error(t`Could not load bots`);
+  if (current) return true;
+  if (!(await selectInitialSpace(accountSpaceId))) {
+    throw new Error(t`Could not save the default space`);
+  }
+  return currentSpaceSelectionGeneration() === selection + 1 && selectedSpaceId() === rosterId;
+}
 export async function loadOrganizationSpaces(): Promise<Record<string, string>> {
   try {
     const parsed: unknown = JSON.parse(
@@ -230,7 +292,9 @@ export async function rememberOrganizationSpace(
   organizationId: string,
   spaceId: string,
 ): Promise<void> {
+  const account = currentSessionAccountGeneration();
   const spaces = await loadOrganizationSpaces();
+  if (account !== currentSessionAccountGeneration()) return;
   await writeStoredValue(
     ORGANIZATION_SPACES_KEY,
     JSON.stringify({ ...spaces, [organizationId]: spaceId }),

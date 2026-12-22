@@ -80,13 +80,18 @@ def assert_file_chooser_portals():
     )
 
 
-def assert_browser_cookies(commands, bot):
+def assert_browser_cookies(commands, bot, path=None):
     pages = []
     for _ in range(100):
         try:
             with urlopen(f"http://127.0.0.1:{commands['debug' + bot]}/json/list", timeout=1) as response:
                 pages = json.load(response)
-            if any(f"bot_{bot}=saved" in page.get("title", "") for page in pages):
+            # Restored tabs can already have the cookie while the requested page is still opening.
+            if any(
+                page.get("url", "").endswith("/" + (path or bot))
+                and f"bot_{bot}=saved" in page.get("title", "")
+                for page in pages
+            ):
                 assert all(f"bot_{other}=saved" not in page.get("title", "") for page in pages for other in "abc" if other != bot), pages
                 return
         except OSError:
@@ -188,13 +193,13 @@ def main():
     run(commands, "ensureb")
     commands["readb"] = commands["openb"].replace("/b </dev/null", "/read </dev/null")
     run(commands, "readb")
-    assert_browser_cookies(commands, "b")
+    assert_browser_cookies(commands, "b", "read")
     run(commands, "stopb")
     run(commands, "stopc")
     run(commands, "ensurea")
     commands["reada"] = commands["opena"].replace("/a </dev/null", "/read </dev/null")
     run(commands, "reada")
-    assert_browser_cookies(commands, "a")
+    assert_browser_cookies(commands, "a", "read")
     assert login.read_text() == "preserved-after-browser-restart"
     run(commands, "opena")
     assert_browser_cookies(commands, "a")

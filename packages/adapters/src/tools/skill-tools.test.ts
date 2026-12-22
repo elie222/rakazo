@@ -47,7 +47,12 @@ function makePrisma(
 ) {
   const store = [...rows];
   const client = {
-    space: { findFirst: vi.fn(async () => ({ organizationId: "org-1" })) },
+    space: {
+      findFirst: vi.fn(async () => ({
+        organizationId: "org-1",
+        organization: { allowPersonalPlugins: true, members: [{ id: "member" }] },
+      })),
+    },
     agentSkill: {
       findMany: vi.fn(async ({ where }: { where?: Scope } = {}) =>
         store.filter((row) => !where || inScope(row, where)).map((row) => ({ ...row })),
@@ -384,12 +389,16 @@ describe("skill tools", () => {
       body: "body",
     });
     const skillId = String(created.id);
-    expect(await withSkillTargetName(prisma as never, owner, { skillId, body: "new" })).toEqual({
+    expect(
+      await withSkillTargetName(prisma as never, owner, "skill_update", { skillId, body: "new" }),
+    ).toEqual({
       skillId,
       body: "new",
       name: "Weekly report",
     });
-    expect(await withSkillTargetName(prisma as never, owner, { skillId: "missing" })).toEqual({
+    expect(
+      await withSkillTargetName(prisma as never, owner, "skill_update", { skillId: "missing" }),
+    ).toEqual({
       skillId: "missing",
     });
   });

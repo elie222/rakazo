@@ -99,6 +99,14 @@ export class InstalledMessagingSurface implements MessagingSurface {
     return this.webhook(request);
   }
 
+  handleInstallationWebhook(
+    provider: string,
+    installationId: string,
+    request: Request,
+  ): Promise<Response> | null {
+    return this.fallback?.handleInstallationWebhook?.(provider, installationId, request) ?? null;
+  }
+
   private async webhook(request: Request): Promise<Response> {
     let verified: Awaited<ReturnType<MessagingInstallProvider["parseWebhook"]>>;
     try {

@@ -9,9 +9,9 @@ import type { Prisma } from "@rakazo/db";
 import { HOLDS_CHAT, handQueuedRunToWorkingRun } from "@rakazo/db";
 import { bestEffort, getLogger } from "@rakazo/logging";
 import { dueRoutineHandoverPrompt } from "../../routines/routine-conversation.prompt.js";
-import { ROUTINE_WATCH_NOTE_START } from "../../routines/routine-watch.prompt.js";
 import type { ExecutorDeps } from "../executor/executor-deps.js";
 import { wakeRun } from "../wakeups/wake-run.js";
+import { routineHandoverInstructions } from "./routine-skills.js";
 
 /** How long a run waits for its busy chat before it looks again, or a scheduled task hands over. */
 export const CHAT_WAIT_MS = 5 * 60_000;
@@ -124,17 +124,21 @@ export async function holdRunForChat(deps: ExecutorDeps, run: ChatWaitingRun): P
   if (run.trigger === "routine" && now >= waitEnds) {
     const task = await deps.prisma.task.findUnique({
       where: { id: run.taskId },
-      select: { prompt: true },
+      select: {
+        prompt: true,
+        spaceId: true,
+        userId: true,
+        routinePromptPluginFree: true,
+        routinePromptSnapshot: true,
+      },
     });
-    // A task queued while its routine watched still quotes what the watch read, even once the
-    // routine stops watching.
-    const handed =
-      task && !task.prompt.includes(ROUTINE_WATCH_NOTE_START)
-        ? await handQueuedRunToWorkingRun(deps.prisma, {
-            runId: run.id,
-            text: dueRoutineHandoverPrompt(run.routine?.name ?? null, task.prompt),
-          })
-        : null;
+    const prompt = task && (await routineHandoverInstructions(deps.prisma, task));
+    const handed = prompt
+      ? await handQueuedRunToWorkingRun(deps.prisma, {
+          runId: run.id,
+          text: dueRoutineHandoverPrompt(run.routine?.name ?? null, prompt),
+        })
+      : null;
     if (handed) {
       getLogger().info("routine.handed_to_working_run", {
         "run.id": run.id,

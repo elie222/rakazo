@@ -1,4 +1,5 @@
 import { useLingui } from "@lingui/react/macro";
+import { selectionPlacement } from "@rakazo/core/page-review";
 import { Button, cn } from "@rakazo/ui-web";
 import { TextQuote } from "lucide-react";
 import { memo, useLayoutEffect, useRef, useState } from "react";
@@ -31,15 +32,7 @@ export const QuoteSelectionButton = memo(function QuoteSelectionButton({
     const rect = range.getBoundingClientRect();
     const width = buttonRef.current?.offsetWidth ?? 0;
     const height = buttonRef.current?.offsetHeight ?? 0;
-    const above = rect.top >= height + 8;
-    setPlacement({
-      top: above ? rect.top - 8 : rect.bottom + 8,
-      left: Math.min(
-        Math.max(rect.left + rect.width / 2, width / 2 + 8),
-        window.innerWidth - width / 2 - 8,
-      ),
-      above,
-    });
+    setPlacement(selectionPlacement(rect, width, height, window.innerWidth));
   };
   useLayoutEffect(update, [range]);
   useEventListener(window, "resize", update);
@@ -70,7 +63,7 @@ export const QuoteSelectionButton = memo(function QuoteSelectionButton({
         className="px-3 shadow-md"
       >
         <TextQuote strokeWidth={2} />
-        {t`Reply`}
+        {t`Cite`}
         <span className="hidden text-label text-muted-foreground pointer-fine:inline">
           {quoteShortcutLabel({ desktop: Boolean(desktopBridge()), apple: isApplePlatform() })}
         </span>

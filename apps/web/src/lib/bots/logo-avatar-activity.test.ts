@@ -1,5 +1,5 @@
 import type { ProductEvent } from "@rakazo/contracts";
-import { afterEach, expect, it } from "vitest";
+import { afterEach, expect, it, vi } from "vitest";
 import {
   newLogoAvatarActivitySource,
   openLogoAvatarActivityFeed,
@@ -76,5 +76,14 @@ it("clears settled identity changes and rejects old managed feed callbacks", () 
   webLogoAvatarActivity.apply(next, tool);
   expect(webLogoAvatarActivity.getActivity("bot-a")).toBe("reading");
   syncWebLogoAvatarIdentity(null);
+  expect(webLogoAvatarActivity.getActivity("bot-a", "idle")).toBe("idle");
+});
+
+it("does not hydrate or connect when the signal is already aborted", async () => {
+  const abort = new AbortController();
+  abort.abort();
+  const connect = vi.fn(async () => (async function* () {})());
+  await openLogoAvatarActivityFeed("chat", snapshot, 10, abort.signal, connect);
+  expect(connect).not.toHaveBeenCalled();
   expect(webLogoAvatarActivity.getActivity("bot-a", "idle")).toBe("idle");
 });

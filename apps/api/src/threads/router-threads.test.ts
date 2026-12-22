@@ -390,6 +390,19 @@ describe("thread stream authorization", () => {
     return { client, emit, follow, stillAuthorized };
   }
 
+  it("only streams personal card creation and updates to the requester", async () => {
+    const { client, emit } = threadStream();
+    const stream = await client.threads.subscribe({ botId: "bot-1", cursor: -1 });
+    const payload = (requestedByUserId: string) => ({
+      blocks: [{ kind: "app_connect", requestedByUserId, accountServerId: "personal" }],
+    });
+    emit(1, "", { payload: payload("other") });
+    emit(2, "", { type: "thread.message.updated", payload: payload("other") });
+    emit(3, "", { type: "thread.message.updated", payload: payload("user-1") });
+    await expect(stream.next()).resolves.toMatchObject({ value: { seq: 3 } });
+    await stream.return?.();
+  });
+
   it("stops delivering a busy thread once the session is revoked", async () => {
     const { client, emit, follow, stillAuthorized } = threadStream();
     const stream = await client.threads.subscribe({ botId: "bot-1", cursor: -1 });
@@ -804,5 +817,82 @@ describe("threads.endCall", () => {
     expect(events).toEqual([]);
     expect(tx.run.create).not.toHaveBeenCalled();
     expect(enqueue).not.toHaveBeenCalled();
+  });
+});
+
+describe("threads.markUnread", () => {
+  function fixture() {
+    const order: string[] = [];
+    const upsert = vi.fn(async () => {
+      order.push("threadRead.upsert");
+      return {};
+    });
+    const tx = {
+      $queryRaw: vi.fn(async () => [{ nextMessageSeq: 6 }]),
+      message: {
+        findFirst: vi.fn(async () => ({ seq: 4 })),
+      },
+      threadRead: { upsert },
+    };
+    const prisma = {
+      bot: {
+        findFirst: vi
+          .fn()
+          .mockResolvedValue({ id: "bot-1", thread: { id: "thread-1" }, computer: null }),
+      },
+      $transaction: vi.fn(async (run: (client: typeof tx) => unknown) => {
+        const result = await run(tx);
+        order.push("transaction.commit");
+        return result;
+      }),
+    } as unknown as PrismaClient;
+    const publishSpaceChange = vi.fn(async () => {
+      order.push("publishSpaceChange");
+    });
+    const deps = {
+      prisma,
+      events: { publishSpaceChange },
+      env: { sandboxProvider: "fake" },
+    } as unknown as RouterDeps;
+    const actor = {
+      spaceId: "space-1",
+      userId: "user-1",
+      email: "user@rakazo.test",
+      isDeploymentOwner: true,
+    } satisfies Actor;
+    const client = createRouterClient(createRouter(deps), { context: { actor } });
+    return { client, order, upsert, publishSpaceChange };
+  }
+
+  it("publishes a runs space change after moving the read position back for a message", async () => {
+    const { client, order, upsert, publishSpaceChange } = fixture();
+
+    await expect(
+      client.threads.markUnread({ botId: "bot-1", messageId: "message-4" }),
+    ).resolves.toEqual({ ok: true });
+
+    expect(upsert).toHaveBeenCalledWith(
+      expect.objectContaining({
+        create: expect.objectContaining({ unread: true, lastReadSeq: 3 }),
+        update: { unread: true, lastReadSeq: 3 },
+      }),
+    );
+    expect(publishSpaceChange).toHaveBeenCalledExactlyOnceWith("space-1", "runs");
+    expect(order).toEqual(["threadRead.upsert", "transaction.commit", "publishSpaceChange"]);
+  });
+
+  it("does not publish a runs space change when marking a thread unread without a messageId", async () => {
+    const { client, order, upsert, publishSpaceChange } = fixture();
+
+    await expect(client.threads.markUnread({ botId: "bot-1" })).resolves.toEqual({ ok: true });
+
+    expect(upsert).toHaveBeenCalledWith(
+      expect.objectContaining({
+        create: expect.objectContaining({ unread: true, lastReadSeq: 5 }),
+        update: { unread: true },
+      }),
+    );
+    expect(publishSpaceChange).not.toHaveBeenCalled();
+    expect(order).toEqual(["threadRead.upsert", "transaction.commit"]);
   });
 });

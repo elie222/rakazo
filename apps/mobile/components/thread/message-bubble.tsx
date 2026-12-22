@@ -1,13 +1,19 @@
-import { ph } from "@lingui/core/macro";
 import { useLingui } from "@lingui/react/macro";
 import { ChatMarkdown, MarkdownLongPressContext, withBlockMentions } from "@rakazo/chat-ui/native";
 import type { LoginFieldInput, MessageBlock } from "@rakazo/contracts";
 import { isAttachmentAudioMimeType } from "@rakazo/contracts";
 import type { ChildBotBlock, PeerExchange } from "@rakazo/core";
-import { isApprovalAskBlock, isQuestionAskBlock, messagingProviderLabel } from "@rakazo/core";
+import {
+  askDetailIsMarkdown,
+  emailApprovalContent,
+  isApprovalAskBlock,
+  isQuestionAskBlock,
+  messagingProviderLabel,
+  productOffset,
+} from "@rakazo/core";
 import { fontWeight, typeScale } from "@rakazo/ui-tokens";
-import type { ComponentProps } from "react";
-import { memo, useContext, useMemo, useState } from "react";
+import type { ComponentProps, ReactNode } from "react";
+import { memo, useMemo, useState } from "react";
 import type { PressableProps, TextProps } from "react-native";
 import { Alert, Pressable, Text, View } from "react-native";
 import type { MobileBot, MobileMessage, MobileSnapshot } from "../../lib/api/mobile-types";
@@ -18,12 +24,7 @@ import type { MobileArtifactTarget } from "../../lib/artifacts/artifact-open";
 import { openMobileArtifact } from "../../lib/artifacts/artifact-open";
 import { attachmentGroups } from "../../lib/messages/attachment-groups";
 import { isInlineImageBlock } from "../../lib/messages/inline-image";
-import {
-  mentionedBots,
-  textWithMentions,
-  UserMentionsContext,
-  userMentionTargets,
-} from "../../lib/messages/message-mentions";
+import { UserMentionsContext, userMentionTargets } from "../../lib/messages/message-mentions";
 import {
   askOptions,
   hasMessageSenderContent,
@@ -33,7 +34,7 @@ import {
 import type { RoutineEventBlock } from "../../lib/messages/routine-event-label";
 import type { UserBubble } from "../../lib/messages/user-bubble";
 import { withUserBubble } from "../../lib/messages/user-bubble";
-import { useResolvedAppearance } from "../../lib/native/native";
+import { useMobileTokens, useResolvedAppearance } from "../../lib/native/native";
 import { PageCard } from "../../lib/pages/page-card";
 import { botDisplayName, speakerColorFor } from "../../lib/thread/thread-message-text";
 import { AppConnectCard } from "../cards/AppConnectCard";
@@ -60,6 +61,7 @@ import { ImageAttachmentDeck } from "../media/image-attachment-deck";
 import { InlineImageAttachment } from "../media/inline-image-attachment";
 import { MessageMentions } from "../messages/bot-mention";
 import { MessageCaption } from "../messages/message-caption";
+import { MessageTextCard } from "../messages/message-text-card";
 import { NativeSymbol } from "../native/native-symbol";
 import { AskBlock } from "./ask-block";
 import { McpAppCard } from "./mcp-app-card";
@@ -181,6 +183,10 @@ function MessageBubbleBody(props: ComponentProps<typeof MessageBubbleContent>) {
           items={first.items}
           actionProps={props.actionProps}
           target={target}
+          cart={{
+            messageId: message.id,
+            offset: productOffset(message.blocks, message.blocks.indexOf(first)),
+          }}
         />
       );
     if (first.kind === "app")
@@ -206,12 +212,19 @@ function MessageBubbleBody(props: ComponentProps<typeof MessageBubbleContent>) {
       <MessageBubbleContent
         {...props}
         key={`content-${index}`}
+        quoteLines={index === firstContent ? props.quoteLines : undefined}
         hideSenderLabel={props.hideSenderLabel || index !== firstContent}
         message={{ ...message, blocks }}
         onAnswer={(_, ...answer) => props.onAnswer(message, ...answer)}
       />
     );
   });
+  if (props.quoteLines && firstContent === -1) {
+    // A standalone card has no caption in which to show the citations.
+    content.unshift(
+      <MessageBubbleContent {...props} key="quotes" message={{ ...message, blocks: [] }} />,
+    );
+  }
   return content.length === 1 ? (
     content[0]
   ) : (
@@ -244,6 +257,7 @@ const MessageBubbleContent = memo(function MessageBubbleContent({
   attachmentSwipe,
   surfaceGestures = false,
   userBubble,
+  quoteLines,
 }: {
   onHelperToggle?: MessageRowActions["helperToggle"];
   botId: string;
@@ -279,6 +293,7 @@ const MessageBubbleContent = memo(function MessageBubbleContent({
   attachmentSwipe?: Pick<PressableProps, "onPressIn" | "onMoveShouldSetResponderCapture">;
   surfaceGestures?: boolean;
   userBubble?: UserBubble;
+  quoteLines?: ReactNode;
 }) {
   const colorScheme = useResolvedAppearance();
   const tokens = withUserBubble(mobileTokens(), userBubble);
@@ -496,10 +511,18 @@ const MessageBubbleContent = memo(function MessageBubbleContent({
                     }
                   />
                 ) : null}
-                {askBlock.routineUpdate ? (
+                {askBlock.emailEnvelope ? (
+                  <EmailApprovalDetail block={askBlock} />
+                ) : askBlock.routineUpdate ? (
                   <RoutineApprovalDetail review={askBlock.routineUpdate} />
                 ) : askBlock.receipt ? (
                   <AskReceiptView receipt={askBlock.receipt} />
+                ) : askBlock.detail && askDetailIsMarkdown(askBlock) ? (
+                  <View style={{ marginTop: askBlock.text ? 8 : 0 }}>
+                    <ChatMarkdown palette={tokens} colorScheme={colorScheme}>
+                      {askBlock.detail}
+                    </ChatMarkdown>
+                  </View>
                 ) : askBlock.detail ? (
                   <Text
                     {...(askBlock.text ? {} : actionProps)}
@@ -564,6 +587,7 @@ const MessageBubbleContent = memo(function MessageBubbleContent({
                     approval={isApprovalAskBlock(askBlock)}
                     instructions={askBlock.instructionUpdate?.after}
                     routineUpdate={Boolean(askBlock.routineUpdate)}
+                    emailEnvelope={Boolean(askBlock.emailEnvelope)}
                     accessibilityActions={actionProps.accessibilityActions}
                     onAccessibilityAction={actionProps.onAccessibilityAction}
                     onAnswer={(answer) => onAnswer(message, answer)}
@@ -636,7 +660,7 @@ const MessageBubbleContent = memo(function MessageBubbleContent({
         onMoveShouldSetResponderCapture={attachmentSwipe?.onMoveShouldSetResponderCapture}
         style={hasInlineImages ? { maxWidth: "100%", gap: 8 } : bubbleStyle}
       >
-        {(showSpeaker && speaker) || caption ? (
+        {(showSpeaker && speaker) || caption || quoteLines ? (
           <View style={hasInlineImages ? bubbleStyle : undefined}>
             {showSpeaker && speaker ? (
               <Text
@@ -645,6 +669,7 @@ const MessageBubbleContent = memo(function MessageBubbleContent({
                 {speaker}
               </Text>
             ) : null}
+            {quoteLines}
             {caption ? (
               <MessageCaption
                 role={message.role}
@@ -707,14 +732,22 @@ const MessageBubbleContent = memo(function MessageBubbleContent({
                         : undefined
                     }
                   >
-                    <Text
-                      style={{
-                        color: outgoing ? tokens.chatUserForeground : tokens.foreground,
-                        fontSize: 15,
-                      }}
-                    >
-                      🖼 {group.attachment.name ?? t`Image`}
-                    </Text>
+                    <View style={{ flexDirection: "row", alignItems: "center", gap: 6 }}>
+                      <NativeSymbol
+                        ios="photo"
+                        android="image-outline"
+                        size={16}
+                        color={outgoing ? tokens.chatUserForeground : tokens.foreground}
+                      />
+                      <Text
+                        style={{
+                          color: outgoing ? tokens.chatUserForeground : tokens.foreground,
+                          fontSize: 15,
+                        }}
+                      >
+                        {t`Image`}
+                      </Text>
+                    </View>
                   </Pressable>
                 )
               ) : group.attachment.artifactId &&
@@ -766,6 +799,7 @@ const MessageBubbleContent = memo(function MessageBubbleContent({
     );
   }
   const segments = messagePresentationSegments(message.blocks);
+  if (quoteLines && !segments.length) segments.push({ kind: "content", blocks: [] });
   const speaker =
     message.role === "bot" ? (botDisplayName(members, bots, message.botId) ?? botName) : authorName;
   const speakerColor =
@@ -786,6 +820,7 @@ const MessageBubbleContent = memo(function MessageBubbleContent({
       {segments.map((segment, index) => (
         <MessageTextCard
           key={`${message.id}-content-${index}`}
+          quoteLines={index === firstContent ? quoteLines : undefined}
           message={{ ...message, blocks: segment.blocks }}
           outgoing={outgoing}
           speaker={showSpeaker && index === firstContent ? speaker : undefined}
@@ -844,93 +879,6 @@ const MessageBubbleContent = memo(function MessageBubbleContent({
   );
 });
 
-const OPEN_BOT_ACTION = "open-bot:";
-
-function MessageTextCard({
-  message,
-  outgoing,
-  speaker,
-  speakerColor,
-  actionProps,
-  surfaceGestures = false,
-  userBubble,
-}: {
-  message: MobileMessage;
-  outgoing: boolean;
-  speaker?: string;
-  speakerColor?: string;
-  actionProps: MessageActionProps;
-  surfaceGestures?: boolean;
-  userBubble?: UserBubble;
-}) {
-  const colorScheme = useResolvedAppearance();
-  const tokens = withUserBubble(mobileTokens(), userBubble);
-  const contentText = blockText(message);
-  const { t } = useLingui();
-  const userMentions = useContext(UserMentionsContext);
-  if (!contentText) return null;
-  // The surface is one accessibility element, so the bots a message names are offered as its
-  // actions too; a tap on the name still opens the chat for everyone else.
-  const bots =
-    message.role === "user" && userMentions
-      ? mentionedBots(textWithMentions(contentText, userMentions.targets))
-      : [];
-  const accessibilityActions = bots.length
-    ? [
-        ...(actionProps.accessibilityActions ?? []),
-        ...bots.map((bot) => ({
-          name: `${OPEN_BOT_ACTION}${bot.id}`,
-          label: t`Open ${ph({ name: bot.name })}`,
-        })),
-      ]
-    : actionProps.accessibilityActions;
-  // The menu wrapper owns surface gestures; links and code controls remain responders.
-  const Surface = surfaceGestures ? View : Pressable;
-  return (
-    <Surface
-      {...actionProps}
-      accessible
-      accessibilityActions={accessibilityActions}
-      onAccessibilityAction={(event) => {
-        const actionName = event.nativeEvent.actionName;
-        const bot = bots.find((candidate) => `${OPEN_BOT_ACTION}${candidate.id}` === actionName);
-        if (bot) userMentions?.onOpenBot(bot.id, bot.name);
-        else actionProps.onAccessibilityAction?.(event);
-      }}
-      onLongPress={surfaceGestures ? undefined : actionProps.onLongPress}
-      style={{
-        flexShrink: 1,
-        minWidth: 0,
-        maxWidth: "100%",
-        backgroundColor: outgoing ? tokens.chatUser : tokens.muted,
-        paddingHorizontal: 14,
-        paddingVertical: 9,
-        borderRadius: 20,
-      }}
-    >
-      {speaker ? (
-        <Text
-          style={{
-            color: speakerColor ?? tokens.mutedForeground,
-            ...typeScale.footnote,
-            marginBottom: 4,
-          }}
-        >
-          {speaker}
-        </Text>
-      ) : null}
-      <MessageCaption
-        role={message.role}
-        received={!outgoing}
-        text={contentText}
-        tokens={tokens}
-        colorScheme={colorScheme}
-        streaming={message.id.startsWith("progress:")}
-      />
-    </Surface>
-  );
-}
-
 function AgentEventLabel({
   label,
   detail,
@@ -983,5 +931,62 @@ function AgentEventLabel({
         </View>
       ) : null}
     </Pressable>
+  );
+}
+
+function EmailApprovalDetail({ block }: { block: Extract<MessageBlock, { kind: "ask" }> }) {
+  const { t } = useLingui();
+  const tokens = useMobileTokens();
+  const [open, setOpen] = useState(false);
+  const email = emailApprovalContent(block.detail ?? "", open);
+  return (
+    <View style={{ gap: 6, marginTop: 8 }}>
+      {(["to", "cc"] as const).map((field) =>
+        block.emailEnvelope?.[field].length ? (
+          <View key={field} style={{ flexDirection: "row", gap: 12 }}>
+            <Text style={{ ...typeScale.body, color: tokens.mutedForeground, width: 30 }}>
+              {field === "to" ? t`To` : t`Cc`}
+            </Text>
+            <View style={{ flex: 1 }}>
+              {block.emailEnvelope[field].map((address, index) => (
+                <Text
+                  key={`${address}-${index}`}
+                  style={{ ...typeScale.body, color: tokens.foreground }}
+                >
+                  {address}
+                  {block.emailRecipients?.includes(address) ? (
+                    <Text style={{ color: tokens.mutedForeground }}> {t`New`}</Text>
+                  ) : null}
+                </Text>
+              ))}
+            </View>
+          </View>
+        ) : null,
+      )}
+      {email.subject ? (
+        <Text
+          style={{
+            ...typeScale.body,
+            color: tokens.foreground,
+            fontWeight: fontWeight.medium,
+            marginTop: 8,
+          }}
+        >
+          {email.subject}
+        </Text>
+      ) : null}
+      <Text style={{ ...typeScale.body, color: tokens.foreground }}>{email.body}</Text>
+      {email.long ? (
+        <Pressable
+          accessibilityRole="button"
+          accessibilityState={{ expanded: open }}
+          onPress={() => setOpen(!open)}
+        >
+          <Text style={{ ...typeScale.body, color: tokens.mutedForeground }}>
+            {open ? t`Show less` : t`Show more`}
+          </Text>
+        </Pressable>
+      ) : null}
+    </View>
   );
 }

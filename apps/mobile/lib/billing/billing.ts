@@ -1,8 +1,9 @@
 import type { BillingStatus } from "@rakazo/contracts";
-import { MOBILE_BILLING_CALLBACK_URL } from "@rakazo/contracts";
+import { GOOGLE_PLAY_SUBSCRIPTIONS_URL, MOBILE_BILLING_CALLBACK_URL } from "@rakazo/contracts";
 import { subscriptionLive } from "@rakazo/core";
 import { Linking } from "react-native";
 import type { SaveSend } from "../query/query";
+import { allowsWebCheckout } from "./store-billing";
 
 export type Plan = "byok" | "credits";
 
@@ -67,6 +68,11 @@ export function isPaywallShown() {
  * app does not wait on the webhook.
  */
 export async function openBillingPage(url: string, send: SaveSend): Promise<BillingStatus> {
+  if (!allowsWebCheckout()) {
+    // The subscription can expire between loading Settings and requesting the portal.
+    if (url.startsWith(`${GOOGLE_PLAY_SUBSCRIPTIONS_URL}?`)) await Linking.openURL(url);
+    return send("billing/refresh", undefined);
+  }
   // Defer the native module so billing still opens (in Safari) on older binaries.
   const browser = await import("expo-web-browser").catch(() => null);
   // Ephemeral, so iOS opens checkout without asking to "sign in" with the payment site first.

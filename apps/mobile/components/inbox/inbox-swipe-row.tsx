@@ -20,6 +20,8 @@ export type InboxSwipeRowProps = {
   snoozed?: boolean;
   /** An ISO wake time, or null to unsnooze. Without it the menu offers no snooze. */
   onSnooze?: (until: string | null) => void;
+  /** Enters reorder mode for bots in the inbox. */
+  onReorder?: () => void;
   children: ReactElement;
 };
 

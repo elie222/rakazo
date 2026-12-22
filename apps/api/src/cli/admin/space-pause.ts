@@ -3,6 +3,7 @@ import {
   cancelPausedSpaceRuns,
   createThreadEvents,
   pausedSpaceWorkersStopBy,
+  publishRosterChange,
   queueSteeringAfterResume,
   setSpacePaused,
   tryRecordAuditEvent,
@@ -48,44 +49,59 @@ async function findSpace(context: AdminContext, spaceId: string) {
 async function pauseSpace(context: AdminContext, spaceId: string): Promise<AdminResult> {
   const space = await findSpace(context, spaceId);
   const changed = await setSpacePaused(context.prisma, space.id, true);
-  const audited = !changed || (await record("space.paused", space));
   const events = createThreadEvents(context.prisma, context.realtime);
-  const stopped = await cancelPausedSpaceRuns(context.prisma, events, space.id);
-  await events.publishSpaceChange?.(space.id, "runs");
-  const { activeRuns, workersStopBy } = await settling(context, space.id);
-  const paused = changed ? "Paused" : "Already paused";
-  return {
-    text: [
-      `${paused} ${space.name} (${space.id}). Stopped ${stopped} run${stopped === 1 ? "" : "s"}.`,
-      STOPS_RUNS,
-      ...(activeRuns ? [`${activeRuns} runs are still active: run this again.`] : []),
-      ...(workersStopBy ? [workersNote(workersStopBy)] : []),
-      ...(audited ? [] : [AUDIT_FAILED]),
-    ].join("\n"),
-    json: {
-      spaceId: space.id,
-      paused: true,
-      changed,
-      stoppedRuns: stopped,
-      activeRuns,
-      workersStopBy: workersStopBy?.toISOString() ?? null,
-    },
-  };
+  const delivery =
+    changed &&
+    publishRosterChange(context.realtime, { spaceIds: [space.id] }, { waitForDelivery: true });
+  try {
+    const audited = !changed || (await record("space.paused", space));
+    const stopped = await cancelPausedSpaceRuns(context.prisma, events, space.id);
+    await events.publishSpaceChange?.(space.id, "runs");
+    const { activeRuns, workersStopBy } = await settling(context, space.id);
+    const paused = changed ? "Paused" : "Already paused";
+    return {
+      text: [
+        `${paused} ${space.name} (${space.id}). Stopped ${stopped} run${stopped === 1 ? "" : "s"}.`,
+        STOPS_RUNS,
+        ...(activeRuns ? [`${activeRuns} runs are still active: run this again.`] : []),
+        ...(workersStopBy ? [workersNote(workersStopBy)] : []),
+        ...(audited ? [] : [AUDIT_FAILED]),
+      ].join("\n"),
+      json: {
+        spaceId: space.id,
+        paused: true,
+        changed,
+        stoppedRuns: stopped,
+        activeRuns,
+        workersStopBy: workersStopBy?.toISOString() ?? null,
+      },
+    };
+  } finally {
+    await delivery;
+  }
 }
 
 async function resumeSpace(context: AdminContext, spaceId: string): Promise<AdminResult> {
   const space = await findSpace(context, spaceId);
   const changed = await setSpacePaused(context.prisma, space.id, false);
-  const audited = !changed || (await record("space.resumed", space));
-  await queueSteeringAfterResume(context.prisma, space.id);
-  await createThreadEvents(context.prisma, context.realtime).publishSpaceChange?.(space.id, "runs");
-  return {
-    text: [
-      `${changed ? "Resumed" : "Not paused:"} ${space.name} (${space.id}).`,
-      ...(audited ? [] : [AUDIT_FAILED]),
-    ].join("\n"),
-    json: { spaceId: space.id, paused: false, changed },
-  };
+  const events = createThreadEvents(context.prisma, context.realtime);
+  const delivery =
+    changed &&
+    publishRosterChange(context.realtime, { spaceIds: [space.id] }, { waitForDelivery: true });
+  try {
+    const audited = !changed || (await record("space.resumed", space));
+    await queueSteeringAfterResume(context.prisma, space.id);
+    await events.publishSpaceChange?.(space.id, "runs");
+    return {
+      text: [
+        `${changed ? "Resumed" : "Not paused:"} ${space.name} (${space.id}).`,
+        ...(audited ? [] : [AUDIT_FAILED]),
+      ].join("\n"),
+      json: { spaceId: space.id, paused: false, changed },
+    };
+  } finally {
+    await delivery;
+  }
 }
 
 async function spaceStatus(context: AdminContext, spaceId: string): Promise<AdminResult> {

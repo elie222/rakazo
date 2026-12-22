@@ -215,6 +215,54 @@ describe("computer browser provider", () => {
     vi.restoreAllMocks();
   });
 
+  it("reports crashes even on failed calls and keeps untrusted diagnostics out of logs and tool results", async () => {
+    const warn = vi.fn();
+    const info = vi.fn();
+    vi.spyOn(Logging, "getLogger").mockReturnValue({ warn, info } as never);
+    const computer: ComputerRef = { id: "c", botId: "b", kind: "boat", providerRef: "vm" };
+    const provider = new ComputerBrowserProvider({
+      pages,
+      liveDriver: vi
+        .fn()
+        .mockResolvedValueOnce({
+          ok: false,
+          error: "Page unavailable",
+          browserCrash: {
+            status: "crashed",
+            errorCode: 139,
+            version: "151.0.1234.5",
+            targetId: "private",
+          },
+          browserHealth: { memoryAvailableBytes: 512, memoryTotalBytes: 4096 },
+        })
+        .mockResolvedValueOnce({
+          ok: true,
+          url: "https://example.test/",
+          title: "",
+          tree: "",
+          elements: [],
+          browserCrash: { status: "private", errorCode: 9, version: "private" },
+        }),
+    });
+    for (let i = 0; i < 2; i++) {
+      expect(await provider.snapshot(computer, {}, baseContext)).not.toHaveProperty("browserCrash");
+    }
+    expect(warn.mock.calls).toEqual([
+      [
+        "computer.browser_crashed",
+        expect.objectContaining({
+          "browser.crash.status": "crashed",
+          "browser.crash.error_code": 139,
+          "browser.version": "151.0.1234.5",
+          "computer.memory.available_bytes": 512,
+        }),
+      ],
+      ["computer.browser_crashed", expect.objectContaining({ "browser.crash.status": "unknown" })],
+    ]);
+    expect(JSON.stringify([warn.mock.calls, info.mock.calls])).not.toContain("private");
+    vi.restoreAllMocks();
+  });
+
   it("logs why a live page browser call failed, without the page's words", async () => {
     const info = vi.fn();
     vi.spyOn(Logging, "getLogger").mockReturnValue({ info } as never);

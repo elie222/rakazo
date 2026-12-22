@@ -2,15 +2,11 @@ import { AsyncLocalStorage } from "node:async_hooks";
 import type { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import type {
   CallToolResult,
+  CallToolResultSchema,
   ClientCapabilities,
   ElicitResult,
 } from "@modelcontextprotocol/sdk/types.js";
-import {
-  CallToolResultSchema,
-  ElicitRequestSchema,
-  ErrorCode,
-  McpError,
-} from "@modelcontextprotocol/sdk/types.js";
+import { ElicitRequestSchema, ErrorCode, McpError } from "@modelcontextprotocol/sdk/types.js";
 import type { ToolAsk } from "@rakazo/adapter-kit";
 import type { ToolQuestion, ToolQuestionField } from "@rakazo/contracts";
 import {
@@ -23,6 +19,7 @@ import {
 } from "@rakazo/contracts";
 import { isRecord } from "@rakazo/core";
 import { bestEffort, getLogger } from "@rakazo/logging";
+import { ToleratedCallToolResultSchema } from "./mcp-output-schema.js";
 import { mcpRequestDecoration } from "./mcp-request-protocol.js";
 
 /** Form mode only: a server never sends this client to a URL. */
@@ -307,6 +304,7 @@ type InFlightCall = {
   source: string;
   ask?: ToolAsk;
   clock?: McpCallClock;
+  authorize?: () => Promise<void>;
   /** Ends when the call does: its question closes with it. */
   signal?: AbortSignal;
 };
@@ -331,7 +329,7 @@ export class McpElicitationRouter {
 
   install(client: Client): void {
     client.setRequestHandler(ElicitRequestSchema, (request, extra) =>
-      this.answer(request.params as FormParams, extra.signal),
+      this.answer(request.params as FormParams, extra.signal, "direct"),
     );
   }
 
@@ -344,7 +342,11 @@ export class McpElicitationRouter {
   }
 
   /** Answers one question, from a server's request or from a call's `inputRequests`. */
-  async answer(params: FormParams, signal: AbortSignal): Promise<ElicitResult> {
+  async answer(
+    params: FormParams,
+    signal: AbortSignal,
+    channel: "direct" | "input_required",
+  ): Promise<ElicitResult> {
     let calls = [...this.calls];
     if (new Set(calls.map((call) => call.owner)).size > 1) {
       const origin = askingOwner.getStore();
@@ -377,7 +379,18 @@ export class McpElicitationRouter {
       )) ?? {
         action: "cancel",
       };
-      if (answer.action === "accept") return { action: "accept", content: answer.values };
+      if (answer.action === "accept") {
+        // Only direct replies bypass the next tools/call. The server may be asking
+        // for any call on this session, so each candidate must still have access.
+        if (channel === "direct") {
+          try {
+            for (const call of calls) if (call.authorize) await call.authorize();
+          } catch {
+            return decline("access_unavailable");
+          }
+        }
+        return { action: "accept", content: answer.values };
+      }
       return { action: answer.action };
     } finally {
       callsEnded.stop();
@@ -409,7 +422,7 @@ export const MCP_CALL_ROUNDS_MAX = 4;
  * A result that still needs input carries no output yet. Marked an error, it skips the SDK's
  * output-schema check, which runs on every result that is not one.
  */
-const CallRoundResultSchema = CallToolResultSchema.transform((result) =>
+const CallRoundResultSchema = ToleratedCallToolResultSchema.transform((result) =>
   result.resultType === "input_required" ? { ...result, isError: true } : result,
 ) as unknown as typeof CallToolResultSchema;
 
@@ -429,7 +442,13 @@ export async function callMcpToolAsking(
   router: McpElicitationRouter | undefined,
   name: string,
   args: Record<string, unknown>,
-  options: { signal?: AbortSignal; idleMs: number; totalMs: number; asker?: McpCallAsker },
+  options: {
+    signal?: AbortSignal;
+    idleMs: number;
+    totalMs: number;
+    asker?: McpCallAsker;
+    authorize?: () => Promise<void>;
+  },
 ) {
   // The SDK leaves its abort listener attached after a response. Node keeps composite
   // signals with listeners alive, so give the SDK a plain signal and unlink it on return.
@@ -450,6 +469,7 @@ export async function callMcpToolAsking(
     owner,
     source: options.asker?.source ?? "",
     ask: options.asker?.ask,
+    authorize: options.authorize,
     clock,
     signal: callSignal,
   });
@@ -459,6 +479,7 @@ export async function callMcpToolAsking(
     return await askingOwner.run(owner, async () => {
       let params: typeof request & { requestState?: string; inputResponses?: unknown } = request;
       for (let round = 1; ; round += 1) {
+        if (options.authorize) await options.authorize();
         const result = await client.callTool(params, CallRoundResultSchema, {
           signal,
           timeout: NO_SDK_TIMEOUT_MS,
@@ -516,7 +537,7 @@ async function answerInputRequests(
   for (const [key, request] of Object.entries(requests)) {
     const parsed = ElicitRequestSchema.safeParse(request);
     if (!parsed.success) return undefined;
-    answers[key] = await router.answer(parsed.data.params as FormParams, signal);
+    answers[key] = await router.answer(parsed.data.params as FormParams, signal, "input_required");
   }
   return answers;
 }
