@@ -504,6 +504,9 @@ test("Skills search explains an empty result", async ({ page }, testInfo) => {
   await dialog
     .getByRole("textbox", { name: "Search skills", exact: true })
     .fill("zzzz-no-matching-skill");
-  await expect(dialog.getByRole("status")).toHaveText("No skills match your search.");
+  // The loading spinners are statuses too, so look for this one by its words.
+  await expect(
+    dialog.getByRole("status").filter({ hasText: "No skills match your search." }),
+  ).toBeVisible();
   await captureScreenshot(page, testInfo, "skills-search-empty");
 });
