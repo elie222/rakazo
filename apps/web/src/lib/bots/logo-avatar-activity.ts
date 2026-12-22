@@ -43,31 +43,33 @@ export async function openLogoAvatarActivityFeed(
   if (signal.aborted) {
     return (async function* () {})();
   }
-  if (snapshot)
-    webLogoAvatarActivity.hydrate(source, {
-      ...snapshot,
-      cursor: Math.max(cursor, snapshot.cursor),
-    });
-  const clear = () => webLogoAvatarActivity.resetSource(source);
-  signal.addEventListener("abort", clear, { once: true });
+  // A replacement can reuse the source before this connection or its last read settles.
+  let cleared = false;
+  const clear = () => {
+    if (cleared) return;
+    cleared = true;
+    signal.removeEventListener("abort", clear);
+    webLogoAvatarActivity.resetSource(source);
+  };
+  signal.addEventListener("abort", clear);
   let stream: AsyncIterable<ProductEvent>;
   try {
+    if (snapshot)
+      webLogoAvatarActivity.hydrate(source, {
+        ...snapshot,
+        cursor: Math.max(cursor, snapshot.cursor),
+      });
+    if (signal.aborted) return (async function* () {})();
     stream = await connect();
   } catch (error) {
-    signal.removeEventListener("abort", clear);
     clear();
     throw error;
   }
-  if (signal.aborted) {
-    signal.removeEventListener("abort", clear);
-    clear();
-    return (async function* () {})();
-  }
+  if (signal.aborted) return (async function* () {})();
   return (async function* () {
     try {
       for await (const event of stream) yield event;
     } finally {
-      signal.removeEventListener("abort", clear);
       clear();
     }
   })();
