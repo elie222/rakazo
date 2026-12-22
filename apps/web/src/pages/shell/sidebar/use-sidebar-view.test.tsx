@@ -50,7 +50,7 @@ it("waits for a fresh roster before clearing the inbox filter on a Space switch"
       bootstrapMe: null,
       isMobile: false,
       spaces,
-      rosterRefreshed: refreshed,
+      roster: { rosterRefreshed: refreshed, retryTray: useRef(null) },
       bots: [],
       groups: [],
       botSections: [],

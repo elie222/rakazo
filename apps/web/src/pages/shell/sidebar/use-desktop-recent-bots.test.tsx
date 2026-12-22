@@ -40,7 +40,9 @@ it("shows the five latest unsnoozed bots across Spaces and opens a bot in its ow
   ];
   const root = createRoot(document.createElement("div"));
   function Fixture({ userId }: { userId?: string }) {
-    useDesktopRecentBots(spaces, userId, Date.parse("2026-12-08T00:00:00Z"), openSpaceChat);
+    useDesktopRecentBots(spaces, userId, Date.parse("2026-12-08T00:00:00Z"), openSpaceChat, {
+      current: null,
+    });
     return null;
   }
 
@@ -92,16 +94,19 @@ it("retries an unchanged menu after a failed publish and skips it after success"
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
   vi.stubGlobal("rakazoDesktop", { tray: { setRecentBots: publish, onOpenBot: vi.fn() } });
   const root = createRoot(document.createElement("div"));
+  const spaces: { bots: SpaceBot[] }[] = [];
+  const retryTray = { current: null as (() => void) | null };
+  const open = { current: vi.fn() };
   function Fixture() {
-    useDesktopRecentBots([], "user", 0, { current: vi.fn() });
+    useDesktopRecentBots(spaces, "user", 0, open, retryTray);
     return null;
   }
 
   try {
     await act(async () => root.render(<Fixture />));
-    await act(async () => root.render(<Fixture />));
+    await act(async () => retryTray.current?.());
     expect(publish).toHaveBeenCalledTimes(2);
-    await act(async () => root.render(<Fixture />));
+    await act(async () => retryTray.current?.());
     expect(publish).toHaveBeenCalledTimes(2);
   } finally {
     await act(async () => root.unmount());
