@@ -1510,3 +1510,57 @@ it("leaves organization models out of the account's list while the Space keeps i
   });
   expect(container.textContent).not.toContain("Shared");
 });
+
+it.each(["options", "connection"])(
+  "refreshes an open image picker after losing its %s",
+  async (loss) => {
+    saved.roleSettings = {
+      primary: {
+        provider: "openai-compatible",
+        modelId: "model-fixture",
+        credentialId: "credential-fixture",
+      },
+      backups: [],
+      seesImages: false,
+    };
+    saved.media.image = {
+      options: [
+        {
+          credentialId: "credential-fixture",
+          modelId: "draw",
+          label: "Draw",
+          provider: "openai-compatible",
+          connectionLabel: "Work",
+        },
+      ],
+      selected: null,
+    };
+    await remount(async () => {
+      await act(async () => root.render(createElement(Models)));
+    });
+    const row = (label: string) =>
+      [...container.querySelectorAll("button")].find((button) =>
+        button.textContent?.includes(label),
+      )!;
+    await act(async () => row("More models").click());
+    await act(async () => row("None").click());
+    const route = push.mock.calls.at(-1)![0] as { params: { requestId: string } };
+    const { requestId } = route.params;
+    expect(modelPickerRequest(requestId)?.choices).toHaveLength(1);
+    focus.on = false;
+    try {
+      await act(async () => root.render(createElement(Models)));
+      if (loss === "connection") saved.firstPicker = "quick";
+      saved.media = { ...saved.media, image: { options: [], selected: null } };
+      await act(async () => {
+        for (const listener of [...preferenceListeners]) await listener();
+      });
+      expect(container.textContent).not.toContain("More models");
+      expect(modelPickerRequest(requestId)?.choices).toEqual([]);
+    } finally {
+      focus.on = true;
+      await act(async () => root.render(createElement(Models)));
+    }
+    expect(modelPickerRequest(requestId)).toBeUndefined();
+  },
+);
