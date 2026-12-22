@@ -235,6 +235,28 @@ it("acknowledges again when the rendered frontier advances while the chat stays 
   expect(caps).toContain(11);
 });
 
+it("deduplicates the newer frontier after the previous read fails", async () => {
+  const first = deferred();
+  state.rpc.mockReturnValueOnce(first.promise).mockResolvedValue({ unread: false });
+  render({ botId: "a", focused: true, displayedSeq: 4 });
+  await flush();
+  render({ botId: "a", focused: true, displayedSeq: 5 });
+  first.reject(new Error("offline"));
+  await flush();
+  act(() => latest.markReadIfVisible());
+  await flush();
+  expect(calls("threads/markRead")).toBe(2);
+});
+
+it("allows a visible retry when the latest read fails", async () => {
+  state.rpc.mockRejectedValueOnce(new Error("offline")).mockResolvedValue({ unread: false });
+  render({ botId: "a", focused: true, displayedSeq: 4 });
+  await flush();
+  act(() => latest.markReadIfVisible());
+  await flush();
+  expect(calls("threads/markRead")).toBe(2);
+});
+
 it("waits for the snapshot frontier before the first acknowledgement (#8449)", async () => {
   state.rpc.mockResolvedValue({ unreadAfterSeq: 10 });
   // The screen focuses before the cached snapshot has hydrated: an immediate ack must not be

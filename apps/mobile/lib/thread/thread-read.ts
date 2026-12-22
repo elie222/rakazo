@@ -52,7 +52,7 @@ export function useThreadRead({
   const snapshotReadyRef = useRef(snapshotReady);
   snapshotReadyRef.current = snapshotReady;
   // Cap already sent for the current visit/target, so a re-render does not re-ack the same frontier.
-  const readAckedSeq = useRef<number | undefined>(undefined);
+  const readAck = useRef<{ cap: number | undefined } | null>(null);
   // What the user had read up to when this chat opened; the "New" divider follows it all visit.
   // Each open or return to a chat is a new visit.
   const readVisit = useRef<{ target: string | undefined; visit: number; focused: boolean }>({
@@ -65,7 +65,7 @@ export function useThreadRead({
   if (readVisit.current.target !== threadKey || (focused && !readVisit.current.focused)) {
     readVisit.current = { target: threadKey, visit: readVisit.current.visit + 1, focused };
     readVisibleTarget.current = null;
-    readAckedSeq.current = undefined;
+    readAck.current = null;
   }
   readVisit.current.focused = focused;
 
@@ -139,9 +139,15 @@ export function useThreadRead({
     // server must not acknowledge unseen messages (rakazo#8449).
     const cap = displayedSeqRef.current;
     // The same visit re-acks only when the rendered frontier advanced.
-    if (readVisibleTarget.current === target && readAckedSeq.current === cap) return;
+    if (readVisibleTarget.current === target && readAck.current?.cap === cap) return;
     readVisibleTarget.current = target;
-    readAckedSeq.current = cap;
+    const ack = { cap };
+    readAck.current = ack;
+    const resetAck = () => {
+      if (readAck.current !== ack) return;
+      readVisibleTarget.current = null;
+      readAck.current = null;
+    };
     const visit = readVisit.current.visit;
     if (activeThreadId.current) {
       void dismissThreadNotifications({ threadId: activeThreadId.current }).catch(() => undefined);
@@ -168,11 +174,7 @@ export function useThreadRead({
       (answer) => (current() ? answer?.unread : undefined),
     )
       .then((answer) => {
-        if (!answer) {
-          if (readVisibleTarget.current === target) readVisibleTarget.current = null;
-          if (readAckedSeq.current === cap) readAckedSeq.current = undefined;
-          return;
-        }
+        if (!answer) return resetAck();
         if (!current()) return;
         if (readVisit.current.visit !== visit || !navigation.isFocused()) notifyInboxChanged();
         setReadBoundary((current) =>
@@ -182,10 +184,7 @@ export function useThreadRead({
           }),
         );
       })
-      .catch(() => {
-        if (readVisibleTarget.current === target) readVisibleTarget.current = null;
-        if (readAckedSeq.current === cap) readAckedSeq.current = undefined;
-      });
+      .catch(resetAck);
   }, [botId, sideThreadId, groupId, hasNewerMessages, navigation, readOnly]);
 
   // Once the snapshot is ready, and again when a refreshed/longer transcript renders a new
