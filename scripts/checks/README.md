@@ -58,6 +58,8 @@ Require up-to-date branches so the comparison runs again after the base moves. U
 
 Run `pnpm duplicates --report` to see cross-client matches ranked by size. The pinned jscpd binary runs locally over production TypeScript and TSX. It compares token sequences with consistent renames, joins close matches across small edits, and compares function syntax trees. No code leaves the machine.
 
-`pnpm lint` checks for new matches of at least 80 tokens. Similar matches also need a score of at least 0.80. Smaller or less similar matches are leads for review. A match can be intentional, and different implementations can have the same bug or diverge without matching. Use shared behavior tests for invariants.
+`pnpm lint` checks for new matches of at least 80 tokens. Similar matches also need a score of at least 0.80. PR lint compares with the merge commit’s first parent using `pnpm lint --compare-base`. For smaller or less similar matches it posts one notice per file pair, showing the largest new match. Run the full report to see every location.
+
+The scanner looks across gaps of up to ten lines and reports structural similarity from 0.55 to catch shared logic around different API calls. It skips renamed fragments made up of long identifier lists, such as React dependencies and destructured props. Exact copies still count. A match can be intentional, and different implementations can have the same bug or diverge without matching. Use shared behavior tests for invariants.
 
 The baseline records each pair of paths and a digest of both fragments without line numbers. After removing a match or deciding it belongs on both platforms, run `pnpm duplicates --write-baseline` and review the diff. Explain any new allowances in the PR.

@@ -1310,8 +1310,7 @@ msgstr "सैंडबॉक्स अतिरिक्त सुरक्ष�
 msgid "A selected workspace file cannot be imported. Untick it and try again."
 msgstr "कार्यस्थान की चुनी गई एक फ़ाइल इंपोर्ट नहीं की जा सकती। उसे अनचेक करके फिर कोशिश करें।"
 
-#: apps/mobile/app/(settings)/labs.tsx
-#: apps/web/src/pages/settings/LabsSettingsPanel.tsx
+#: packages/i18n/src/workspace-apps.ts
 msgid "A shared task list and kanban board your bots can work on"
 msgstr "एक साझा टास्क सूची और कानबान बोर्ड, जिस पर आपके बॉट काम कर सकते हैं"
 
@@ -1319,8 +1318,7 @@ msgstr "एक साझा टास्क सूची और कानबा�
 msgid "A subscription is required to use Rakazo."
 msgstr "Rakazo का उपयोग करने के लिए सब्सक्रिप्शन ज़रूरी है।"
 
-#: apps/mobile/app/(settings)/labs.tsx
-#: apps/web/src/pages/settings/LabsSettingsPanel.tsx
+#: packages/i18n/src/workspace-apps.ts
 msgid "A unified calendar of dated records, routines, and meetings"
 msgstr "तारीख वाले रिकॉर्ड, रूटीन्स और मीटिंग के लिए एक कैलेंडर"
 
@@ -1865,6 +1863,7 @@ msgstr "क्या जोड़ा जाएगा"
 #: apps/mobile/app/(settings)/organization/members.tsx
 #: apps/web/src/components/spaces/OrganizationMembersSettings.tsx
 #: apps/web/src/pages/auth/AdminPage.tsx
+#: packages/i18n/src/account/member-usage.ts
 msgid "Admin"
 msgstr "एडमिन"
 
@@ -3326,9 +3325,7 @@ msgid "Calendar"
 msgstr "कैलेंडर"
 
 #: apps/mobile/app/_layout.tsx
-#: apps/mobile/app/(settings)/labs.tsx
 #: apps/mobile/app/calendar/index.tsx
-#: apps/web/src/pages/settings/LabsSettingsPanel.tsx
 #: apps/web/src/pages/space/Calendar.tsx
 #: apps/web/src/pages/space/Collections.tsx
 #: packages/i18n/src/workspace-apps.ts
@@ -4533,8 +4530,7 @@ msgstr "कंप्यूटर रीस्टart हो गया, लेक�
 msgid "Computer size"
 msgstr "कंप्यूटर का साइज़"
 
-#: apps/mobile/app/(settings)/models.tsx
-#: apps/web/src/pages/model-settings/ModelSettingsOverlay.tsx
+#: packages/i18n/src/model-provider.ts
 msgid "Computer-use"
 msgstr "कंप्यूटर उपयोग"
 
@@ -7273,9 +7269,7 @@ msgid "Credits: {spent}, held: {held}, budget: {limit}"
 msgstr "क्रेडिट: {spent}, रोके गए: {held}, बजट: {limit}"
 
 #: apps/mobile/app/_layout.tsx
-#: apps/mobile/app/(settings)/labs.tsx
 #: apps/mobile/app/collections/index.tsx
-#: apps/web/src/pages/settings/LabsSettingsPanel.tsx
 #: apps/web/src/pages/space/Collections.tsx
 #: packages/i18n/src/workspace-apps.ts
 msgid "CRM"
@@ -8642,8 +8636,7 @@ msgstr "हर साइट"
 msgid "Every version of each file is deleted. This can't be undone."
 msgstr "हर फ़ाइल के सभी वर्शन डिलीट हो जाएँगे। इसे पूर्ववत नहीं किया जा सकता।"
 
-#: apps/mobile/app/(settings)/organization/members.tsx
-#: apps/web/src/components/spaces/OrganizationMembersSettings.tsx
+#: packages/i18n/src/account/member-usage.ts
 msgid "Everyone"
 msgstr "सभी"
 
@@ -9330,6 +9323,7 @@ msgstr "जिन समूहों में दो से कम सक्र
 
 #: apps/mobile/app/(settings)/organization/members.tsx
 #: apps/web/src/components/spaces/OrganizationMembersSettings.tsx
+#: packages/i18n/src/account/member-usage.ts
 msgid "Guest"
 msgstr "मेहमान"
 
@@ -9678,13 +9672,12 @@ msgstr "अगर आपने वह सुना, तो आवाज़ त�
 msgid "Ignore"
 msgstr "अनदेखा करें"
 
-#: apps/mobile/app/(settings)/models.tsx
 #: apps/mobile/components/thread/failed-send-bubble.tsx
 #: apps/mobile/components/thread/message-bubble.tsx
 #: apps/mobile/components/thread/thread-composer-dock.tsx
 #: apps/mobile/components/thread/thread-pins.ts
-#: apps/web/src/pages/model-settings/ModelSettingsOverlay.tsx
 #: apps/web/src/pages/shell/chat/message-pins.tsx
+#: packages/i18n/src/model-provider.ts
 msgid "Image"
 msgstr "इमेज"
 
@@ -10024,6 +10017,7 @@ msgstr "लोगों को आमंत्रित करें"
 
 #: apps/mobile/app/(settings)/organization/members.tsx
 #: apps/web/src/components/spaces/OrganizationMembersSettings.tsx
+#: packages/i18n/src/account/member-usage.ts
 msgid "Invited"
 msgstr "आमंत्रित"
 
@@ -10740,9 +10734,7 @@ msgid "Magnifying glass"
 msgstr "आवर्धक लेंस"
 
 #: apps/mobile/app/_layout.tsx
-#: apps/mobile/app/(settings)/labs.tsx
 #: apps/mobile/app/mail/index.tsx
-#: apps/web/src/pages/settings/LabsSettingsPanel.tsx
 #: apps/web/src/pages/space/Mail.tsx
 #: packages/i18n/src/workspace-apps.ts
 msgid "Mail"
@@ -11026,8 +11018,7 @@ msgstr "मीटिंग रिकॉर्डिंग"
 msgid "Meetings"
 msgstr "मीटिंग"
 
-#: apps/mobile/app/(settings)/organization/members.tsx
-#: apps/web/src/components/spaces/OrganizationMembersSettings.tsx
+#: packages/i18n/src/account/member-usage.ts
 #: packages/i18n/src/identity-display.ts
 msgid "Member"
 msgstr "सदस्य"
@@ -13050,6 +13041,7 @@ msgstr "अपना आकार"
 #: apps/web/src/pages/shell/bots/bot-access-section.tsx
 #: apps/web/src/pages/space/board-views.tsx
 #: apps/web/src/pages/space/Board.tsx
+#: packages/i18n/src/account/member-usage.ts
 #: packages/i18n/src/identity-display.ts
 msgid "Owner"
 msgstr "मालिक"
@@ -13963,8 +13955,7 @@ msgstr "उत्तर पढ़कर सुनाएं"
 msgid "Read-only files were kept."
 msgstr "केवल-पढ़ने योग्य फ़ाइलें रखी गईं।"
 
-#: apps/mobile/app/(settings)/labs.tsx
-#: apps/web/src/pages/settings/LabsSettingsPanel.tsx
+#: packages/i18n/src/workspace-apps.ts
 msgid "Read, reply to, and approve your bots' email conversations"
 msgstr "अपने बॉट्स की ईमेल बातचीत पढ़ें, उसका जवाब दें और उसे मंज़ूरी दें"
 
@@ -17348,9 +17339,7 @@ msgid "Task actions"
 msgstr "टास्क क्रियाएँ"
 
 #: apps/mobile/app/_layout.tsx
-#: apps/mobile/app/(settings)/labs.tsx
 #: apps/mobile/app/board.tsx
-#: apps/web/src/pages/settings/LabsSettingsPanel.tsx
 #: apps/web/src/pages/space/Board.tsx
 #: packages/i18n/src/workspace-apps.ts
 msgid "Tasks"
@@ -18343,8 +18332,7 @@ msgstr "विषय निगरानी"
 msgid "Total"
 msgstr "कुल"
 
-#: apps/mobile/app/(settings)/labs.tsx
-#: apps/web/src/pages/settings/LabsSettingsPanel.tsx
+#: packages/i18n/src/workspace-apps.ts
 msgid "Track contacts, deals, projects, and custom lists your bots keep up to date"
 msgstr "संपर्क, डील, प्रोजेक्ट और कस्टम सूचियाँ ट्रैक करें, जिन्हें आपके बॉट अपडेट रखते हैं"
 
@@ -19195,8 +19183,7 @@ msgstr "संस्करण"
 msgid "Via {0}"
 msgstr "{0} के ज़रिए"
 
-#: apps/mobile/app/(settings)/models.tsx
-#: apps/web/src/pages/model-settings/ModelSettingsOverlay.tsx
+#: packages/i18n/src/model-provider.ts
 msgid "Video"
 msgstr "वीडियो"
 

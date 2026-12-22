@@ -1304,8 +1304,7 @@ msgstr "Sandbox membatasi akses ke komputer Anda demi keamanan tambahan. Menggun
 msgid "A selected workspace file cannot be imported. Untick it and try again."
 msgstr "Salah satu file ruang kerja yang dipilih tidak bisa diimpor. Hapus centangnya lalu coba lagi."
 
-#: apps/mobile/app/(settings)/labs.tsx
-#: apps/web/src/pages/settings/LabsSettingsPanel.tsx
+#: packages/i18n/src/workspace-apps.ts
 msgid "A shared task list and kanban board your bots can work on"
 msgstr "Daftar tugas bersama dan papan kanban yang dapat dikerjakan bot Anda"
 
@@ -1313,8 +1312,7 @@ msgstr "Daftar tugas bersama dan papan kanban yang dapat dikerjakan bot Anda"
 msgid "A subscription is required to use Rakazo."
 msgstr "Langganan diperlukan untuk menggunakan Rakazo."
 
-#: apps/mobile/app/(settings)/labs.tsx
-#: apps/web/src/pages/settings/LabsSettingsPanel.tsx
+#: packages/i18n/src/workspace-apps.ts
 msgid "A unified calendar of dated records, routines, and meetings"
 msgstr "Satu kalender untuk rekaman bertanggal, rutinitas, dan rapat"
 
@@ -1859,6 +1857,7 @@ msgstr "Penambahan"
 #: apps/mobile/app/(settings)/organization/members.tsx
 #: apps/web/src/components/spaces/OrganizationMembersSettings.tsx
 #: apps/web/src/pages/auth/AdminPage.tsx
+#: packages/i18n/src/account/member-usage.ts
 msgid "Admin"
 msgstr "Admin"
 
@@ -3320,9 +3319,7 @@ msgid "Calendar"
 msgstr "Kalender"
 
 #: apps/mobile/app/_layout.tsx
-#: apps/mobile/app/(settings)/labs.tsx
 #: apps/mobile/app/calendar/index.tsx
-#: apps/web/src/pages/settings/LabsSettingsPanel.tsx
 #: apps/web/src/pages/space/Calendar.tsx
 #: apps/web/src/pages/space/Collections.tsx
 #: packages/i18n/src/workspace-apps.ts
@@ -4527,8 +4524,7 @@ msgstr "Komputer dimulai ulang, tetapi layar tidak dapat dimuat ulang. Sambungka
 msgid "Computer size"
 msgstr "Ukuran komputer"
 
-#: apps/mobile/app/(settings)/models.tsx
-#: apps/web/src/pages/model-settings/ModelSettingsOverlay.tsx
+#: packages/i18n/src/model-provider.ts
 msgid "Computer-use"
 msgstr "Penggunaan komputer"
 
@@ -7267,9 +7263,7 @@ msgid "Credits: {spent}, held: {held}, budget: {limit}"
 msgstr "Kredit: {spent}, ditahan: {held}, anggaran: {limit}"
 
 #: apps/mobile/app/_layout.tsx
-#: apps/mobile/app/(settings)/labs.tsx
 #: apps/mobile/app/collections/index.tsx
-#: apps/web/src/pages/settings/LabsSettingsPanel.tsx
 #: apps/web/src/pages/space/Collections.tsx
 #: packages/i18n/src/workspace-apps.ts
 msgid "CRM"
@@ -8636,8 +8630,7 @@ msgstr "Semua situs"
 msgid "Every version of each file is deleted. This can't be undone."
 msgstr "Semua versi dari setiap file akan dihapus. Tindakan ini tidak dapat dibatalkan."
 
-#: apps/mobile/app/(settings)/organization/members.tsx
-#: apps/web/src/components/spaces/OrganizationMembersSettings.tsx
+#: packages/i18n/src/account/member-usage.ts
 msgid "Everyone"
 msgstr "Semua orang"
 
@@ -9324,6 +9317,7 @@ msgstr "Grup yang tersisa dengan kurang dari dua bot aktif juga akan dihapus, te
 
 #: apps/mobile/app/(settings)/organization/members.tsx
 #: apps/web/src/components/spaces/OrganizationMembersSettings.tsx
+#: packages/i18n/src/account/member-usage.ts
 msgid "Guest"
 msgstr "Tamu"
 
@@ -9672,13 +9666,12 @@ msgstr "Jika Anda mendengarnya, suara sudah siap."
 msgid "Ignore"
 msgstr "Abaikan"
 
-#: apps/mobile/app/(settings)/models.tsx
 #: apps/mobile/components/thread/failed-send-bubble.tsx
 #: apps/mobile/components/thread/message-bubble.tsx
 #: apps/mobile/components/thread/thread-composer-dock.tsx
 #: apps/mobile/components/thread/thread-pins.ts
-#: apps/web/src/pages/model-settings/ModelSettingsOverlay.tsx
 #: apps/web/src/pages/shell/chat/message-pins.tsx
+#: packages/i18n/src/model-provider.ts
 msgid "Image"
 msgstr "Gambar"
 
@@ -10018,6 +10011,7 @@ msgstr "Undang orang"
 
 #: apps/mobile/app/(settings)/organization/members.tsx
 #: apps/web/src/components/spaces/OrganizationMembersSettings.tsx
+#: packages/i18n/src/account/member-usage.ts
 msgid "Invited"
 msgstr "Diundang"
 
@@ -10734,9 +10728,7 @@ msgid "Magnifying glass"
 msgstr "Kaca pembesar"
 
 #: apps/mobile/app/_layout.tsx
-#: apps/mobile/app/(settings)/labs.tsx
 #: apps/mobile/app/mail/index.tsx
-#: apps/web/src/pages/settings/LabsSettingsPanel.tsx
 #: apps/web/src/pages/space/Mail.tsx
 #: packages/i18n/src/workspace-apps.ts
 msgid "Mail"
@@ -11020,8 +11012,7 @@ msgstr "Rekaman rapat"
 msgid "Meetings"
 msgstr "Rapat"
 
-#: apps/mobile/app/(settings)/organization/members.tsx
-#: apps/web/src/components/spaces/OrganizationMembersSettings.tsx
+#: packages/i18n/src/account/member-usage.ts
 #: packages/i18n/src/identity-display.ts
 msgid "Member"
 msgstr "Anggota"
@@ -13044,6 +13035,7 @@ msgstr "Bentuk sendiri"
 #: apps/web/src/pages/shell/bots/bot-access-section.tsx
 #: apps/web/src/pages/space/board-views.tsx
 #: apps/web/src/pages/space/Board.tsx
+#: packages/i18n/src/account/member-usage.ts
 #: packages/i18n/src/identity-display.ts
 msgid "Owner"
 msgstr "Pemilik"
@@ -13957,8 +13949,7 @@ msgstr "Bacakan balasan"
 msgid "Read-only files were kept."
 msgstr "File hanya-baca tetap disimpan."
 
-#: apps/mobile/app/(settings)/labs.tsx
-#: apps/web/src/pages/settings/LabsSettingsPanel.tsx
+#: packages/i18n/src/workspace-apps.ts
 msgid "Read, reply to, and approve your bots' email conversations"
 msgstr "Baca, balas, dan setujui percakapan email bot Anda"
 
@@ -17342,9 +17333,7 @@ msgid "Task actions"
 msgstr "Tindakan tugas"
 
 #: apps/mobile/app/_layout.tsx
-#: apps/mobile/app/(settings)/labs.tsx
 #: apps/mobile/app/board.tsx
-#: apps/web/src/pages/settings/LabsSettingsPanel.tsx
 #: apps/web/src/pages/space/Board.tsx
 #: packages/i18n/src/workspace-apps.ts
 msgid "Tasks"
@@ -18337,8 +18326,7 @@ msgstr "Pemantauan topik"
 msgid "Total"
 msgstr "Total"
 
-#: apps/mobile/app/(settings)/labs.tsx
-#: apps/web/src/pages/settings/LabsSettingsPanel.tsx
+#: packages/i18n/src/workspace-apps.ts
 msgid "Track contacts, deals, projects, and custom lists your bots keep up to date"
 msgstr "Lacak kontak, kesepakatan, proyek, dan daftar kustom yang terus diperbarui oleh bot Anda"
 
@@ -19189,8 +19177,7 @@ msgstr "Versi"
 msgid "Via {0}"
 msgstr "Melalui {0}"
 
-#: apps/mobile/app/(settings)/models.tsx
-#: apps/web/src/pages/model-settings/ModelSettingsOverlay.tsx
+#: packages/i18n/src/model-provider.ts
 msgid "Video"
 msgstr "Video"
 

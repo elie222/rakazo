@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import {
   appendConnectorIntent,
   buildComposerMentionOptions,
+  composerMentionGroup,
   connectorIntentLine,
   filterComposerMentionTargets,
   mentionChipKey,
@@ -76,9 +77,10 @@ describe("buildComposerMentionOptions", () => {
     }));
     const options = buildComposerMentionOptions({
       query: "",
-      currentGroupId: "g1",
-      includeEveryone: true,
-      groupMemberBotIds: ["b11", "b10"],
+      ...composerMentionGroup("g1", [
+        { botId: "b11", name: "Eleven" },
+        { botId: "b10", name: "Ten" },
+      ]),
       bots,
       groups: [],
       routines: [],

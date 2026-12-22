@@ -1310,8 +1310,7 @@ msgstr "Sandbox giới hạn truy cập vào máy của bạn để tăng bảo 
 msgid "A selected workspace file cannot be imported. Untick it and try again."
 msgstr "Không thể nhập một tệp không gian làm việc đã chọn. Hãy bỏ chọn tệp đó rồi thử lại."
 
-#: apps/mobile/app/(settings)/labs.tsx
-#: apps/web/src/pages/settings/LabsSettingsPanel.tsx
+#: packages/i18n/src/workspace-apps.ts
 msgid "A shared task list and kanban board your bots can work on"
 msgstr "Danh sách tác vụ và bảng kanban dùng chung để trợ lý của bạn xử lý"
 
@@ -1319,8 +1318,7 @@ msgstr "Danh sách tác vụ và bảng kanban dùng chung để trợ lý của
 msgid "A subscription is required to use Rakazo."
 msgstr "Cần có gói đăng ký để dùng Rakazo."
 
-#: apps/mobile/app/(settings)/labs.tsx
-#: apps/web/src/pages/settings/LabsSettingsPanel.tsx
+#: packages/i18n/src/workspace-apps.ts
 msgid "A unified calendar of dated records, routines, and meetings"
 msgstr "Lịch chung cho các bản ghi có ngày, tác vụ định kỳ và cuộc họp"
 
@@ -1865,6 +1863,7 @@ msgstr "Thêm"
 #: apps/mobile/app/(settings)/organization/members.tsx
 #: apps/web/src/components/spaces/OrganizationMembersSettings.tsx
 #: apps/web/src/pages/auth/AdminPage.tsx
+#: packages/i18n/src/account/member-usage.ts
 msgid "Admin"
 msgstr "Quản trị"
 
@@ -3326,9 +3325,7 @@ msgid "Calendar"
 msgstr "Lịch"
 
 #: apps/mobile/app/_layout.tsx
-#: apps/mobile/app/(settings)/labs.tsx
 #: apps/mobile/app/calendar/index.tsx
-#: apps/web/src/pages/settings/LabsSettingsPanel.tsx
 #: apps/web/src/pages/space/Calendar.tsx
 #: apps/web/src/pages/space/Collections.tsx
 #: packages/i18n/src/workspace-apps.ts
@@ -4533,8 +4530,7 @@ msgstr "Máy tính đã khởi động lại nhưng màn hình không thể làm
 msgid "Computer size"
 msgstr "Cỡ máy tính"
 
-#: apps/mobile/app/(settings)/models.tsx
-#: apps/web/src/pages/model-settings/ModelSettingsOverlay.tsx
+#: packages/i18n/src/model-provider.ts
 msgid "Computer-use"
 msgstr "Điều khiển máy tính"
 
@@ -7273,9 +7269,7 @@ msgid "Credits: {spent}, held: {held}, budget: {limit}"
 msgstr "Tín dụng: {spent}, đang giữ: {held}, ngân sách: {limit}"
 
 #: apps/mobile/app/_layout.tsx
-#: apps/mobile/app/(settings)/labs.tsx
 #: apps/mobile/app/collections/index.tsx
-#: apps/web/src/pages/settings/LabsSettingsPanel.tsx
 #: apps/web/src/pages/space/Collections.tsx
 #: packages/i18n/src/workspace-apps.ts
 msgid "CRM"
@@ -8642,8 +8636,7 @@ msgstr "Mọi trang"
 msgid "Every version of each file is deleted. This can't be undone."
 msgstr "Mọi phiên bản của từng tệp sẽ bị xoá. Không thể hoàn tác."
 
-#: apps/mobile/app/(settings)/organization/members.tsx
-#: apps/web/src/components/spaces/OrganizationMembersSettings.tsx
+#: packages/i18n/src/account/member-usage.ts
 msgid "Everyone"
 msgstr "Mọi người"
 
@@ -9330,6 +9323,7 @@ msgstr "Các nhóm còn lại ít hơn hai trợ lý đang hoạt động cũng 
 
 #: apps/mobile/app/(settings)/organization/members.tsx
 #: apps/web/src/components/spaces/OrganizationMembersSettings.tsx
+#: packages/i18n/src/account/member-usage.ts
 msgid "Guest"
 msgstr "Khách"
 
@@ -9678,13 +9672,12 @@ msgstr "Nếu bạn nghe thấy, giọng nói đã sẵn sàng."
 msgid "Ignore"
 msgstr "Bỏ qua"
 
-#: apps/mobile/app/(settings)/models.tsx
 #: apps/mobile/components/thread/failed-send-bubble.tsx
 #: apps/mobile/components/thread/message-bubble.tsx
 #: apps/mobile/components/thread/thread-composer-dock.tsx
 #: apps/mobile/components/thread/thread-pins.ts
-#: apps/web/src/pages/model-settings/ModelSettingsOverlay.tsx
 #: apps/web/src/pages/shell/chat/message-pins.tsx
+#: packages/i18n/src/model-provider.ts
 msgid "Image"
 msgstr "Ảnh"
 
@@ -10024,6 +10017,7 @@ msgstr "Mời mọi người"
 
 #: apps/mobile/app/(settings)/organization/members.tsx
 #: apps/web/src/components/spaces/OrganizationMembersSettings.tsx
+#: packages/i18n/src/account/member-usage.ts
 msgid "Invited"
 msgstr "Đã mời"
 
@@ -10740,9 +10734,7 @@ msgid "Magnifying glass"
 msgstr "Kính lúp"
 
 #: apps/mobile/app/_layout.tsx
-#: apps/mobile/app/(settings)/labs.tsx
 #: apps/mobile/app/mail/index.tsx
-#: apps/web/src/pages/settings/LabsSettingsPanel.tsx
 #: apps/web/src/pages/space/Mail.tsx
 #: packages/i18n/src/workspace-apps.ts
 msgid "Mail"
@@ -11026,8 +11018,7 @@ msgstr "Bản ghi âm cuộc họp"
 msgid "Meetings"
 msgstr "Cuộc họp"
 
-#: apps/mobile/app/(settings)/organization/members.tsx
-#: apps/web/src/components/spaces/OrganizationMembersSettings.tsx
+#: packages/i18n/src/account/member-usage.ts
 #: packages/i18n/src/identity-display.ts
 msgid "Member"
 msgstr "Thành viên"
@@ -13050,6 +13041,7 @@ msgstr "Hình dạng riêng"
 #: apps/web/src/pages/shell/bots/bot-access-section.tsx
 #: apps/web/src/pages/space/board-views.tsx
 #: apps/web/src/pages/space/Board.tsx
+#: packages/i18n/src/account/member-usage.ts
 #: packages/i18n/src/identity-display.ts
 msgid "Owner"
 msgstr "Chủ sở hữu"
@@ -13963,8 +13955,7 @@ msgstr "Đọc to câu trả lời"
 msgid "Read-only files were kept."
 msgstr "Các tệp chỉ đọc đã được giữ lại."
 
-#: apps/mobile/app/(settings)/labs.tsx
-#: apps/web/src/pages/settings/LabsSettingsPanel.tsx
+#: packages/i18n/src/workspace-apps.ts
 msgid "Read, reply to, and approve your bots' email conversations"
 msgstr "Đọc, trả lời và phê duyệt các cuộc trò chuyện qua email của trợ lý"
 
@@ -17348,9 +17339,7 @@ msgid "Task actions"
 msgstr "Thao tác tác vụ"
 
 #: apps/mobile/app/_layout.tsx
-#: apps/mobile/app/(settings)/labs.tsx
 #: apps/mobile/app/board.tsx
-#: apps/web/src/pages/settings/LabsSettingsPanel.tsx
 #: apps/web/src/pages/space/Board.tsx
 #: packages/i18n/src/workspace-apps.ts
 msgid "Tasks"
@@ -18343,8 +18332,7 @@ msgstr "Theo dõi chủ đề"
 msgid "Total"
 msgstr "Tổng"
 
-#: apps/mobile/app/(settings)/labs.tsx
-#: apps/web/src/pages/settings/LabsSettingsPanel.tsx
+#: packages/i18n/src/workspace-apps.ts
 msgid "Track contacts, deals, projects, and custom lists your bots keep up to date"
 msgstr "Theo dõi liên hệ, giao dịch, dự án và các danh sách tuỳ chỉnh do trợ lý của bạn cập nhật"
 
@@ -19195,8 +19183,7 @@ msgstr "Phiên bản"
 msgid "Via {0}"
 msgstr "Qua {0}"
 
-#: apps/mobile/app/(settings)/models.tsx
-#: apps/web/src/pages/model-settings/ModelSettingsOverlay.tsx
+#: packages/i18n/src/model-provider.ts
 msgid "Video"
 msgstr "Video"
 

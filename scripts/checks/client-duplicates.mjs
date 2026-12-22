@@ -1,36 +1,13 @@
 import { createHash } from "node:crypto";
 import { readFileSync, writeFileSync } from "node:fs";
 import { relative, sep } from "node:path";
-import { getJscpdReport } from "jscpd";
+import { scanClients } from "./scan-clients.mjs";
 
 const baseline = new URL("./client-duplicates.baseline.json", import.meta.url);
-const { duplicates, statistics } = getJscpdReport([
-  "apps/web/src",
-  "apps/mobile/lib",
-  "apps/mobile/components",
-  "apps/mobile/app",
-  "--absolute",
-  "--fail-on-empty",
-  "--workers",
-  "2",
-  "--pattern",
-  "**/*.{ts,tsx}",
-  "--ignore",
-  "**/*.test.*,**/*.spec.*,**/*.test-support.*,**/*.d.ts,**/__tests__/**",
-  "--skip-comments",
-  "--min-lines",
-  "6",
-  "--min-tokens",
-  "55",
-  "--ignore-identifiers=consistent",
-  "--similarity=0.60",
-  "--min-nodes",
-  "40",
-  "--max-gap-lines",
-  "5",
-  "--cross-formats",
-  "typescript,tsx",
-]);
+const { duplicates, statistics } = scanClients(
+  ["apps/web/src", "apps/mobile/lib", "apps/mobile/components", "apps/mobile/app"],
+  process.argv.includes("--compare-base") ? "HEAD^1" : undefined,
+);
 
 const pathOf = (file) => relative(process.cwd(), file.name).split(sep).join("/");
 function fingerprint(mobile, web) {
@@ -53,7 +30,14 @@ for (const match of duplicates) {
   const detail = `${match.tokens} tokens (${kind}) ${pathOf(mobile)}:${mobile.start} ↔ ${pathOf(web)}:${web.start}`;
   const large = match.tokens >= 80 && (match.similarity ?? 1) >= 0.8;
   const key = large ? fingerprint(mobile, web) : null;
-  findings.push({ key, detail, large, tokens: match.tokens });
+  findings.push({
+    key,
+    detail,
+    large,
+    tokens: match.tokens,
+    isNew: match.isNew,
+    pair: JSON.stringify([mobile.name, web.name]),
+  });
 }
 const keys = findings
   .filter((f) => f.large)
@@ -65,10 +49,17 @@ const added = [];
 console.log(
   `Scanned ${statistics.total.sources} files. Found ${findings.length} cross-client matches, ${keys.length} above the CI threshold.`,
 );
-for (const { key, detail, large } of findings.sort((a, b) => b.tokens - a.tokens)) {
+const notified = new Set();
+for (const { key, detail, large, isNew, pair } of findings.sort((a, b) => b.tokens - a.tokens)) {
   const index = large ? remaining.indexOf(key) : -1;
   if (index >= 0) remaining.splice(index, 1);
   if (large && index < 0) added.push(detail);
+  if (!large && isNew && !notified.has(pair)) {
+    notified.add(pair);
+    console.log(
+      `::notice title=Review cross-client duplication::${detail.replaceAll("%", "%25").replaceAll("\r", "%0D").replaceAll("\n", "%0A")}`,
+    );
+  }
   if (process.argv.includes("--report")) console.log(large ? "large" : "review", detail);
 }
 if (process.argv.includes("--write-baseline")) {

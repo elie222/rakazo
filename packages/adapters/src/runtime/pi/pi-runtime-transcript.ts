@@ -96,7 +96,12 @@ export function captureTurnTranscript(
   const previous = tagged[lastHistory];
   const afterReply = previous?.role === "assistant" ? previous.rakazoMessageId : undefined;
   if (start > 0 && isRecall(tagged[start - 1]!)) start -= 1;
-  const messages = [...sent.slice(start), reply].map(sentForm);
+  // A tool found mid-turn is announced in a system message. The next run declares its own tools,
+  // so that notice is not part of what a later turn replays.
+  const messages = [
+    ...sent.slice(start).filter((message) => (message.role as string) !== "system"),
+    reply,
+  ].map(sentForm);
   // Full turn replay would bypass the compact activity marker and re-send source.
   if (
     messages.some(

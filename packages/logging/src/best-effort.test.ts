@@ -50,6 +50,16 @@ describe("bestEffort", () => {
     expect(events).toEqual([]);
   });
 
+  it("logs nothing when the caller's signal was aborted with its own reason", async () => {
+    const events = captureLogs();
+    const reason = new Error("aborted");
+    const work = Promise.reject(reason);
+    await expect(
+      bestEffort("look up the address", work, AbortSignal.abort(reason)),
+    ).resolves.toBeUndefined();
+    expect(events).toEqual([]);
+  });
+
   it("resolves to undefined without logging when the work was cancelled", async () => {
     const events = captureLogs();
     const controller = new AbortController();

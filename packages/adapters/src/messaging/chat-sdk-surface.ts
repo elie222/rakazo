@@ -322,7 +322,11 @@ export class ChatSdkMessagingSurface implements MessagingSurface {
     const platforms = await Promise.all(
       [...this.byProvider.values()].map(async ({ platform }) => {
         const address = platform.resolveAddress
-          ? await bestEffort("resolve messaging link address", platform.resolveAddress(signal))
+          ? await bestEffort(
+              "resolve messaging link address",
+              platform.resolveAddress(signal),
+              signal,
+            )
           : platform.address;
         return { provider: platform.provider, address };
       }),
