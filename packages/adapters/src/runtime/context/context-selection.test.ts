@@ -33,6 +33,38 @@ describe("bounded context selection", () => {
       selectContext([user("long ".repeat(2000))], { budget, strategy: "current" }),
     ).toThrow(MODEL_REQUIRED_CONTEXT_ERROR);
   });
+  it("reports the prompt, tool definitions and largest protected step without their content", () => {
+    const tools = [{ name: "lookup", description: "Private schema", parameters: {} }];
+    const step = (id: string, content: string) => [
+      { role: "assistant", content: [{ type: "toolCall", id, name: "lookup", arguments: {} }] },
+      { role: "toolResult", toolCallId: id, content },
+    ];
+    const large = step("one", "Private result ".repeat(800));
+    const small = step("two", "ok");
+    try {
+      selectContext([...step("old", "omitted ".repeat(5000)), ...large, ...small], {
+        strategy: "retrieval",
+        budget: { ...budget, tools },
+        protectedIndexes: [2],
+        truncateToolResults: false,
+      });
+      expect.fail("The protected steps exceed the available context");
+    } catch (error) {
+      if (!(error instanceof ContextBudgetError)) throw error;
+      const cost = (messages: typeof large) =>
+        providerContextPrefix("", [], messages).messages.reduce(
+          (total, message) => total + estimateContextTokens(message),
+          0,
+        );
+      expect(error.budget).toMatchObject({
+        systemPromptTokens: estimateContextTokens(budget.systemPrompt),
+        toolDefinitionTokens: estimateContextTokens(tools),
+        protectedToolStepTokens: cost(large) + cost(small),
+        largestProtectedToolStepTokens: cost(large),
+      });
+      expect(JSON.stringify(error.budget)).not.toContain("Private");
+    }
+  });
   it("accounts for instructions, tools, images and output reserve", () => {
     expect(estimateContextTokens([{ type: "image", data: "base64" }], 1000)).toBeGreaterThan(1000);
     const selected = selectContext([user("current")], { budget, strategy: "retrieval" });

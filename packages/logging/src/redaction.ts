@@ -40,8 +40,11 @@ const TOKEN_BUDGET_KEYS = new Set([
   "requestedmaxtokens",
   "effectivemaxtokens",
   "fixedtokens",
+  "systemprompttokens",
+  "tooldefinitiontokens",
   "protectedtokens",
   "protectedtoolsteptokens",
+  "largestprotectedtoolsteptokens",
 ]);
 
 function redactValue(value: unknown, seen = new WeakSet<object>()): unknown {
