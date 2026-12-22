@@ -59,6 +59,29 @@ it("runs one Show more at a time, drops a page that started before a reload, and
   expect(items()).toEqual(["f", "a"]);
 });
 
+it("ignores a refresh retained by a pending change to another bot's pages", async () => {
+  const read = vi.mocked(rpc);
+  read.mockReset();
+  read.mockResolvedValueOnce({ items: [page("a")], nextCursor: null } as never);
+  read.mockResolvedValueOnce({ items: [page("b")], nextCursor: null } as never);
+  read.mockResolvedValueOnce({ items: [page("a")], nextCursor: null } as never);
+  function List({ botId }: { botId: string }) {
+    hook = usePagedPages({ botId });
+    return null;
+  }
+  await act(async () => root.render(createElement(List, { botId: "b1" })));
+  const change = deferred();
+  const done = change.promise.then(hook.refresh);
+  await act(async () => root.render(createElement(List, { botId: "b2" })));
+  expect(items()).toEqual(["b"]);
+  await act(async () => {
+    change.resolve();
+    await done;
+  });
+  expect(items()).toEqual(["b"]);
+  expect(read).toHaveBeenCalledTimes(2);
+});
+
 it("waits for the refreshed cursor before reading another page", async () => {
   const read = vi.mocked(rpc);
   read.mockReset();
