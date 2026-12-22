@@ -34,6 +34,8 @@ import type { FenceStyles } from "./styles";
 
 const MONO_FONT = Platform.select({ ios: "Menlo", default: "monospace" });
 const BLOCK_GAP = 8;
+// A single newline in a reply is a line break, as remark-breaks makes it on web and desktop.
+const MD4C_FLAGS = { hardSoftBreaks: true } as const;
 const WEBSITE_LINK = "^[Hh][Tt][Tt][Pp][Ss]?://";
 const MENTION_LINK = "^rakazo-mention:";
 const PAGE_LINK = "^page:";
@@ -304,6 +306,7 @@ export function NativeMarkdown({
       // A new resolver only applies to a fresh view, so allowing remote images remounts it.
       key={loadRemote ? "remote" : "local"}
       flavor="github"
+      md4cFlags={MD4C_FLAGS}
       markdown={renderedMarkdown}
       markdownStyle={style}
       linkPillContent={pillContent}

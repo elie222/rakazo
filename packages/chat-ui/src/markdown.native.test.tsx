@@ -361,6 +361,11 @@ describe("native markdown view", () => {
     expect(nativeProps().streamingAnimation).toBe(false);
   });
 
+  it("shows each line of a reply on its own line, as web and desktop do", () => {
+    renderToStaticMarkup(<ChatMarkdown>{"A. Book it\nB. Wait"}</ChatMarkdown>);
+    expect(nativeProps().md4cFlags).toMatchObject({ hardSoftBreaks: true });
+  });
+
   it("draws tables on the message's own background", () => {
     renderToStaticMarkup(<ChatMarkdown>{"| A |\n| - |\n| 1 |"}</ChatMarkdown>);
     expect(nativeProps().markdownStyle?.table).toMatchObject({
