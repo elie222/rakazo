@@ -151,12 +151,13 @@ function withLockTimeout(url: string, ms: number) {
 }
 
 const LOCK_CONFLICT = /\b(40P01|55P03)\b/;
-const NOT_ONE_TRANSACTION = /\b(CONCURRENTLY|COMMIT)\b/i;
+const UNSAFE_TO_RETRY = /\b(CONCURRENTLY|COMMIT)\b|;\s*\S/i;
 const LOCK_RETRY_DELAYS_MS = [2_000, 10_000];
 
 /**
  * Marks the failed migration rolled back when it lost a lock to live traffic (a deadlock or lock
- * timeout) and ran as one transaction, so nothing of it stayed applied and running it again is safe.
+ * timeout) and ran as a single transactional statement. Prisma can send statements separately,
+ * so earlier statements may already have committed even without an explicit COMMIT.
  */
 async function rollBackLockConflict(migrationUrl: string, migrationsPath: string) {
   const client = new Client({ connectionString: migrationUrl });
@@ -175,7 +176,12 @@ async function rollBackLockConflict(migrationUrl: string, migrationsPath: string
       path.join(migrationsPath, failed.migration_name, "migration.sql"),
       "utf8",
     );
-    if (NOT_ONE_TRANSACTION.test(sql)) return undefined;
+    // Ignore line comments only when they cannot close a literal or block comment.
+    // Stripping more could hide a real transaction boundary, e.g. SELECT '--'; COMMIT;
+    const statement = sql.replace(/--[^\r\n]*/g, (comment) =>
+      /['"$]|\*\//.test(comment) ? comment : " ",
+    );
+    if (UNSAFE_TO_RETRY.test(statement)) return undefined;
     await client.query(
       "UPDATE _prisma_migrations SET rolled_back_at = now() WHERE id = $1 AND finished_at IS NULL AND rolled_back_at IS NULL",
       [failed.id],
