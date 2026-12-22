@@ -219,6 +219,20 @@ describe("record components", () => {
     expect(host.querySelector(".rk-table")?.textContent).toContain("Acme12.5Lead");
   });
 
+  it("keeps newer records first when undoing a deletion", async () => {
+    render(<App id={declare()} />);
+    const newer = { ...record("b", { name: "New" }), createdAt: "2026-02-01T00:00:00.000Z" };
+    const older = record("a", { name: "Old" });
+    await answer(last(), page([newer, older]));
+    act(() => host.querySelector<HTMLElement>("tbody tr:last-child")?.click());
+    await click("Delete");
+    expect(last()?.change).toEqual({ kind: "delete", recordId: "a" });
+    await answer(last(), { record: null });
+    await click("Undo");
+    await answer(last(), { record: older });
+    expect(host.querySelector("tbody tr")?.textContent).toContain("New");
+  });
+
   it("opens a row, saves only what changed, and brings back what was deleted", async () => {
     render(<App id={declare()} />);
     await answer(
