@@ -473,7 +473,7 @@ describe("ObjectAgentHomeStore", () => {
       expect(await readFile(path.join(reader.pathFor("bot-1"), name), "utf8")).toBe(payload);
   });
 
-  it("keeps the published backup on interruption and repairs a corrupted shared block from staging", async ({
+  it("keeps the published backup on interruption and uploads a lost or truncated shared block again", async ({
     onTestFinished,
   }) => {
     vi.useFakeTimers({ toFake: ["Date"] });
@@ -505,14 +505,87 @@ describe("ObjectAgentHomeStore", () => {
     ).rejects.toThrow();
     expect((await records.load("bot-1"))?.revision).toBe(previous);
     expect((await exported(await otherHost(), "bot-1")).marker).toBe("a");
-    const parts = [...storage.objects].filter(([key]) => key.includes("/blocks/"));
-    for (const [, part] of parts) part.bytes.fill(0);
-    await expect((await otherHost()).hydrate("bot-1")).rejects.toThrow();
+    const damage = [
+      () => {
+        for (const key of [...storage.objects.keys()])
+          if (key.includes("/blocks/")) storage.objects.delete(key);
+      },
+      () => {
+        for (const [key, part] of storage.objects)
+          if (key.includes("/blocks/")) part.bytes = part.bytes.subarray(1);
+      },
+    ];
+    for (const [round, lose] of damage.entries()) {
+      lose();
+      await expect((await otherHost()).hydrate("bot-1")).rejects.toThrow();
+      await writeFile(path.join(dir, "marker"), `repaired ${round}`);
+      await writer.commit("bot-1", dir, context);
+      expect((await exported(await otherHost(), "bot-1")).marker).toBe(`repaired ${round}`);
+      // The unchanged save checks for lost parts too.
+      lose();
+      await writer.commit("bot-1", dir, context);
+      expect((await exported(await otherHost(), "bot-1")).marker).toBe(`repaired ${round}`);
+    }
+  });
+
+  it("reads back only what a later save wrote, and everything on the day's first save", async ({
+    onTestFinished,
+  }) => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(new Date("2026-05-10T12:00:00Z"));
+    onTestFinished(() => {
+      vi.useRealTimers();
+    });
+    const { root, storage, records, otherHost } = await setup();
+    const writer = new ObjectAgentHomeStore(
+      root,
+      storage,
+      records,
+      undefined,
+      undefined,
+      true,
+      "true",
+    );
+    const dir = await staged({ marker: "a" });
+    const payload = randomBytes(3 * 1024 ** 2);
+    await writeFile(path.join(dir, "payload"), payload);
+    const get = storage.get.bind(storage);
+    let read = 0;
+    vi.spyOn(storage, "get").mockImplementation(async function* (key) {
+      for await (const chunk of get(key)) {
+        read += chunk.length;
+        yield chunk;
+      }
+    });
+    const save = async () => {
+      read = 0;
+      const revision = await writer.commit("bot-1", dir, context);
+      return { revision, read };
+    };
+    expect((await save()).read).toBeGreaterThan(payload.length);
+    await writeFile(path.join(dir, "marker"), "b");
+    const edited = await save();
+    expect(edited.read).toBeLessThan(65536);
+    const unchanged = await save();
+    expect(unchanged.revision).toBe(edited.revision);
+    expect(unchanged.read).toBeLessThan(65536);
+    const reader = await otherHost();
+    await reader.hydrate("bot-1");
+    expect((await readFile(path.join(reader.pathFor("bot-1"), "payload"))).equals(payload)).toBe(
+      true,
+    );
+    // A part this save wrote must still survive being read back.
+    const put = storage.put.bind(storage);
+    vi.spyOn(storage, "put").mockImplementationOnce(async (...args) => {
+      await put(...args);
+      storage.objects.get(args[0])!.bytes.fill(0);
+    });
+    await writeFile(path.join(dir, "marker"), "c");
     const repaired = await writer.commit("bot-1", dir, context);
     expect(repaired).not.toContain("-b1-");
-    expect((await exported(await otherHost(), "bot-1")).marker).toBe("b");
-    await writer.sweep(Date.now() + 48 * 3600000);
-    expect([...storage.objects.keys()]).not.toContain(parts.at(-1)![0]);
+    expect((await exported(await otherHost(), "bot-1")).marker).toBe("c");
+    vi.setSystemTime(new Date("2026-05-11T12:00:00Z"));
+    expect((await save()).read).toBeGreaterThan(payload.length);
   });
 
   it("closes a cancelled export download and preserves the prior cache", async () => {
