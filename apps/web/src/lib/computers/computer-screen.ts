@@ -166,6 +166,20 @@ export function screenFrameError(message: ScreenFrameMessage, fallback: string):
   return message.rakazoScreen === "disconnected" ? t`The screen connection closed.` : fallback;
 }
 
+/** Send this device's clipboard to a control screen. False when the clipboard cannot be read. */
+export async function pasteClipboardIntoScreen(frame: HTMLIFrameElement): Promise<boolean> {
+  let text: string;
+  try {
+    text = await navigator.clipboard.readText();
+  } catch {
+    return false;
+  }
+  frame.focus();
+  // The frame has an opaque origin, so only "*" reaches it.
+  if (text) frame.contentWindow?.postMessage({ rakazoScreenPaste: text }, "*");
+  return true;
+}
+
 /**
  * Cookies a screen probe may attach. The capability in the URL authorizes the screen, so a host
  * that is not this page never receives the session cookie. A same-origin http(s) probe includes

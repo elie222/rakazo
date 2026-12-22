@@ -75,6 +75,8 @@ describe("noVNC storage shim gate", () => {
     const stock = '<head><script type="module" src="app/ui.js"></script></head>';
     const bridge = 'import UI from "./app/ui.js"';
     expect(injectNovncStorageShim(stock)).toContain(bridge);
+    const inline = `<head><script type="module">\n  import UI from "./app/ui.js";\n</script></head>`;
+    expect(injectNovncStorageShim(inline).split(bridge)).toHaveLength(3);
     expect(injectNovncStorageShim(stock, { viewOnly: true })).not.toContain(bridge);
     expect(injectNovncStorageShim("<head></head>")).not.toContain(bridge);
   });
@@ -389,14 +391,19 @@ describe("noVNC frame state report", () => {
       canvas?: boolean;
       statusBar?: boolean;
       nativeApp?: boolean;
+      viewOnly?: boolean;
     } = {},
   ) {
     const posted: unknown[] = [];
     const nativePosted: unknown[] = [];
+    const pasted: string[] = [];
     const canvas = {
       focused: 0,
       focus() {
         this.focused += 1;
+      },
+      dispatchEvent(event: Event & { clipboardData?: DataTransfer }) {
+        pasted.push(`${event.type}:${event.clipboardData?.getData("text/plain")}`);
       },
     };
     const windowListeners: Record<string, (event: unknown) => void> = {};
@@ -425,6 +432,7 @@ describe("noVNC frame state report", () => {
       },
     };
     const window = {
+      Event,
       parent: { postMessage: (data: unknown) => posted.push(data) },
       addEventListener: (type: string, listener: (event: unknown) => void) => {
         windowListeners[type] = listener;
@@ -439,7 +447,8 @@ describe("noVNC frame state report", () => {
       }
       observe() {}
     }
-    const script = injectNovncStorageShim("<head>").match(/<script>([\s\S]*)<\/script>/)?.[1] ?? "";
+    const html = injectNovncStorageShim("<head>", { viewOnly: options.viewOnly });
+    const script = html.match(/<script>([\s\S]*)<\/script>/)?.[1] ?? "";
     new Function("window", "document", "MutationObserver", "Object", script)(
       window,
       document,
@@ -450,6 +459,7 @@ describe("noVNC frame state report", () => {
       posted,
       nativePosted,
       canvas,
+      pasted,
       parent: window.parent,
       windowListeners,
       classes,
@@ -515,6 +525,22 @@ describe("noVNC frame state report", () => {
     expect(p.canvas.focused).toBe(0);
     message({ source: p.parent, data: { rakazoScreenFocus: true } });
     expect(p.canvas.focused).toBe(1);
+  });
+
+  it("pastes the app's text into a control screen only", () => {
+    const p = page({ canvas: true });
+    const message = p.windowListeners.message!;
+    message({ source: {}, data: { rakazoScreenPaste: "other frame" } });
+    message({ source: p.parent, data: { rakazoScreenPaste: 1 } });
+    message({ source: p.parent, data: { rakazoScreenPaste: "" } });
+    message({ source: p.parent, data: { rakazoScreenPaste: "h\u00e9llo\nworld" } });
+    expect(p.pasted).toEqual(["paste:h\u00e9llo\nworld"]);
+    const viewer = page({ canvas: true, viewOnly: true });
+    viewer.windowListeners.message!({
+      source: viewer.parent,
+      data: { rakazoScreenPaste: "text" },
+    });
+    expect(viewer.pasted).toEqual([]);
   });
 
   it("reports noVNC's status bar error with its text", () => {
