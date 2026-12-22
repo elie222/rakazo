@@ -60,6 +60,7 @@ final class WatchCall: WatchCallLinkHost {
     self.file = file
     audio.onCapture = { [weak self] in self?.captured($0) }
     audio.onDrained = { [weak self] in self?.drained() }
+    audio.onInterrupted = { [weak self] in self?.hearing = false }
     audio.onFailed = { [weak self] in self?.finish(.failed(.sound)) }
   }
 
@@ -134,7 +135,7 @@ final class WatchCall: WatchCallLinkHost {
     guard ending == nil else { return }
     if !hearing {
       hearing = true
-      WKInterfaceDevice.current().play(.start)
+      if phase == .connecting { WKInterfaceDevice.current().play(.start) }
     }
     guard !muted, !leaving, !(audio.playing && audio.hearsItself) else { return }
     let payload = data.base64EncodedString()
@@ -223,10 +224,16 @@ final class WatchCall: WatchCallLinkHost {
     link = nil
     guard readyAt == nil else { return finish(.failed(.connection)) }
     guard status == 401, !renewed else { return finish(.failed(status == 401 ? .refused : .start)) }
-    // The sign-in behind the saved access ended, as after a password change.
+    // The server no longer takes the saved access. The same sign-in gets the call going again; a new
+    // one, as after a password change, is saved for the next try.
     renewed = true
     Task {
-      do { opened = try await access(true) } catch { return finish(.failed(.refused)) }
+      do {
+        let renewed = try await access(true)
+        // A new sign-in can be another person's, who must not get what was said for this one.
+        guard renewed.identity == opened?.identity else { return finish(.failed(.start)) }
+        opened = renewed
+      } catch { return finish(.failed(.refused)) }
       connect()
     }
   }

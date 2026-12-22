@@ -52,8 +52,8 @@ struct WatchCallBacklog {
 /// in Swift, with the messages of packages/contracts/src/models/voice-live.ts. Change them together.
 ///
 /// Unlike there, the first connection is tried again too: a watch that was just raised is often
-/// still joining the network. And the caller may speak before the call is ready, which `sendBacklog`
-/// makes up for.
+/// still joining the network. And the caller speaks before the call is ready, which `sendBacklog` makes up
+/// for: a tap on the watch face leaves no time to look at the screen, as a call on the phone does.
 @MainActor
 final class WatchCallLink {
   struct Message: Decodable {
@@ -154,7 +154,8 @@ final class WatchCallLink {
   func sendAudio(_ payload: String) {
     guard !over, opened else { return }
     guard backlog.payloads.isEmpty else {
-      _ = backlog.keep(payload)
+      // Half a minute behind, the connection cannot carry the call; going on would lose words.
+      if !backlog.keep(payload) { lost() }
       return
     }
     let open = socket?.isOpen == true

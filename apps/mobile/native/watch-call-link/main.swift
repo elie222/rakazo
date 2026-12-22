@@ -276,6 +276,16 @@ do {
   expect(Array(socket.sent.dropFirst(sent)), ["end"])
 }
 
+// Gives up a call that falls half a minute behind, rather than lose words without a sign.
+do {
+  let call = Call.ready()
+  call.link.sendBacklog(backlog(1...300))
+  for number in 301...319 { call.link.sendAudio(speech(number)) }
+  expect(call.events, [])
+  call.link.sendAudio(speech(320))
+  expect(call.events, ["lost"])
+}
+
 // Keeps half a minute and says when there is no room for more.
 do {
   var full = backlog(1...300)
