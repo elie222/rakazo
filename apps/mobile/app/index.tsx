@@ -969,9 +969,7 @@ function Home({
         />
       )}
       {/* Keep Settings available even if the account details haven't loaded. */}
-      {embedded && !onShareSelect && !reordering ? (
-        <InboxFooter columnInsets={columnInsets} />
-      ) : null}
+      {embedded && !onShareSelect && !reordering && <InboxFooter columnInsets={columnInsets} />}
       {organizeChat && organizeTarget ? (
         <BotOrganizeModal
           bot={organizeChat}
