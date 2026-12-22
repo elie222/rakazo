@@ -139,9 +139,12 @@ export async function threadSnapshot(
             botId: target.botId,
             botName: target.bot.name,
           }));
-        const currentRun =
-          pickPrimaryPrivateActiveRun(activeRuns) ??
-          (newestTerminal?.status === "failed" ? newestTerminal : null);
+        const primary = pickPrimaryPrivateActiveRun(activeRuns);
+        const failure = newestTerminal?.status === "failed" ? newestTerminal : null;
+        // A question left unanswered can wait for days; it must not hide a later reply's failure.
+        const failedSince =
+          primary?.status === "waiting_input" && failure && failure.createdAt > primary.createdAt;
+        const currentRun = failedSince ? failure : (primary ?? failure);
         const liveRuns = activeRuns.filter((run) => run.trigger !== "bot_message");
         const [liveEvents, helperQuestionRuns] = await Promise.all([
           loadLiveEvents(tx, target.threadId, liveRuns),
