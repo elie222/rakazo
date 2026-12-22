@@ -176,5 +176,34 @@ describe("collection views", () => {
       unassignedColumn.dispatchEvent(makeDragEvent("drop"));
     });
     expect(onMove).toHaveBeenCalledWith("rec-1", "status", null);
+
+    // Both fields group this card under the same option id.
+    await act(async () => {
+      card.dispatchEvent(makeDragEvent("dragstart"));
+    });
+    const stage = { ...fields[1]!, id: "stage", name: "Stage" };
+    const updated = { ...records[0]!, values: { title: "Updated", status: "open", stage: "open" } };
+    const onSelect = vi.fn();
+    await act(async () =>
+      root.render(
+        <I18nProvider i18n={i18n}>
+          <CollectionBoardView
+            fields={[...fields, stage]}
+            records={[updated, unassignedRecord]}
+            groupByFieldId="stage"
+            onSelectRecord={onSelect}
+            onMoveRecord={onMove}
+          />
+        </I18nProvider>,
+      ),
+    );
+    const target = host.querySelectorAll("section")[1]!;
+    await act(async () => {
+      target.dispatchEvent(makeDragEvent("dragover"));
+      target.dispatchEvent(makeDragEvent("drop"));
+    });
+    expect(onMove).toHaveBeenCalledTimes(2);
+    await act(async () => host.querySelector("button")!.click());
+    expect(onSelect).toHaveBeenCalledWith(updated);
   });
 });
