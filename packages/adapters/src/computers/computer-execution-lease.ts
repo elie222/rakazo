@@ -1,4 +1,4 @@
-import type { AdapterContext, RealtimeFanout } from "@rakazo/adapter-kit";
+import type { AdapterContext, AgentHomeStore, RealtimeFanout } from "@rakazo/adapter-kit";
 import { COMPUTER_BUSY_ERROR } from "@rakazo/contracts";
 import {
   ACTIVE_RUN_STATUSES,
@@ -637,7 +637,7 @@ async function yieldToWaitingRun(
  * computer up to a run that needs it: the files stay on it for the next save.
  */
 export function keepExportClaim(
-  prisma: PrismaClient,
+  { prisma, home }: { prisma: PrismaClient; home: AgentHomeStore },
   id: string,
   claim: ExportClaim,
   context: Pick<AdapterContext, "signal" | "screenLeaseId">,
@@ -645,12 +645,13 @@ export function keepExportClaim(
   const finished = new AbortController();
   const lost = new AbortController();
   const yielding = new AbortController();
+  const storing = new AbortController();
   const own = context.screenLeaseId ? parseScreenLeaseId(context.screenLeaseId) : undefined;
   const watching = yieldToWaitingRun(
     prisma,
     id,
     own,
-    anySignal([finished.signal, yielding.signal]),
+    anySignal([finished.signal, yielding.signal, storing.signal]),
     yielding,
   );
   const renewing = keepBootClaim(
@@ -670,6 +671,14 @@ export function keepExportClaim(
     lost,
   );
   return {
+    record: {
+      claim,
+      // Object storage publishes a save in one step. Other stores replace files one by one, so
+      // stopping there would leave a mix of old and new files.
+      onExported: () => {
+        if (home.describe?.().id !== "object-storage") storing.abort();
+      },
+    },
     signal: anySignal([context.signal, lost.signal, yielding.signal]),
     yielded: () => yielding.signal.aborted && !context.signal.aborted && !lost.signal.aborted,
     async stop() {

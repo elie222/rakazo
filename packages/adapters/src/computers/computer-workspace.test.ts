@@ -728,6 +728,54 @@ describe("Team run checkpoints", () => {
     },
   );
 
+  it.each(["object-storage", "remote-disk"])(
+    "stops storing a save for a waiting run only when the store publishes in one step (%s)",
+    async (store) => {
+      vi.useFakeTimers({ toFake: ["Date", "setTimeout", "clearTimeout"] });
+      onTestFinished(() => {
+        vi.useRealTimers();
+      });
+      const storing = deferred<AbortSignal>();
+      const finish = deferred<void>();
+      const deps = {
+        prisma: {
+          computer: {
+            updateMany: async () => ({ count: 1 }),
+            findFirst: async () => ({ state: "suspending", screenGeneration: 0 }),
+          },
+          computerExecutionLease: { findFirst: async () => ({ id: "waiting" }) },
+        },
+        home: {
+          describe: () => ({ id: store }),
+          commit: async (_key: string, _source: string, ctx: typeof context) => {
+            storing.resolve(ctx.signal);
+            await finish.promise;
+            ctx.signal.throwIfAborted();
+            return "revision";
+          },
+        },
+        sandbox: {
+          async *exportWorkspace() {
+            yield { path: "file", content: new Uint8Array([1]) };
+          },
+        },
+      };
+      const saving = checkpointRunComputerWorkspace(
+        deps as never,
+        { id: "computer", homeKey: "home", scope: "dedicated", spaceId: "workspace" },
+        { id: "remote", providerRef: "remote", kind: "boat", botId: "home" },
+        context,
+        { resumedSave: true },
+      );
+      const signal = await storing.promise;
+      await vi.advanceTimersByTimeAsync(60_000);
+      const stops = store === "object-storage";
+      expect(signal.aborted).toBe(stops);
+      finish.resolve();
+      await expect(saving).resolves.toBe(stops ? undefined : "revision");
+    },
+  );
+
   it("restores the running state when an exclusive remote export fails", async () => {
     const { checkpointRunComputerWorkspace } = await import("./computer-workspace.js");
     const updateMany = vi.fn().mockResolvedValue({ count: 1 });

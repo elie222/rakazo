@@ -870,7 +870,7 @@ export async function checkpointAndRecordComputerWorkspace(
   { claim, ...options }: SaveOptions = {},
 ): Promise<string | undefined> {
   const checkpointedAt = new Date();
-  const heartbeat = claim && keepExportClaim(deps.prisma, computerRecord.id, claim, context);
+  const heartbeat = claim && keepExportClaim(deps, computerRecord.id, claim, context);
   let revision: string | undefined;
   try {
     revision = await checkpointComputerWorkspace(
@@ -879,7 +879,7 @@ export async function checkpointAndRecordComputerWorkspace(
       computerRecord.homeKey,
       computer,
       heartbeat ? { ...context, signal: heartbeat.signal } : context,
-      { prisma: deps.prisma, computer: computerRecord, claim, ...options },
+      { prisma: deps.prisma, computer: computerRecord, ...heartbeat?.record, ...options },
     );
   } catch (error) {
     if (!heartbeat?.yielded()) throw error;
