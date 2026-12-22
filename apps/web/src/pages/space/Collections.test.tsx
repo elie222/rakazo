@@ -180,7 +180,7 @@ beforeEach(() => {
   });
 });
 
-it("opens the first CRM list directly on /app/collections and switches via the header menu", async () => {
+it("opens the first list directly on /app/collections and switches via the header menu", async () => {
   api.collections.list.mockResolvedValue([collection, secondCollection]);
   const view = mount("/app/collections");
   await act(async () => {
@@ -190,7 +190,7 @@ it("opens the first CRM list directly on /app/collections and switches via the h
   });
 
   const switcher = view.container.querySelector(
-    'h2 button[aria-label="CRM list: Deals"]',
+    'h2 button[aria-label="List: Deals"]',
   ) as HTMLButtonElement | null;
   expect(switcher?.textContent).toContain("Deals");
 
@@ -213,7 +213,7 @@ it("opens the first CRM list directly on /app/collections and switches via the h
   await act(async () => {
     await vi.waitFor(() => {
       const afterBackSwitcher = view.container.querySelector(
-        'h2 button[aria-label="CRM list: Contacts"]',
+        'h2 button[aria-label="List: Contacts"]',
       );
       expect(afterBackSwitcher?.textContent).toContain("Contacts");
     });
@@ -224,7 +224,7 @@ it("opens the first CRM list directly on /app/collections and switches via the h
   await act(async () => {
     await vi.waitFor(() => {
       const revisitedSwitcher = revisited.container.querySelector(
-        'h2 button[aria-label="CRM list: Contacts"]',
+        'h2 button[aria-label="List: Contacts"]',
       );
       expect(revisitedSwitcher?.textContent).toContain("Contacts");
     });
@@ -232,7 +232,7 @@ it("opens the first CRM list directly on /app/collections and switches via the h
   revisited.unmount();
 });
 
-it("deletes a CRM list after confirmation and redirects to the CRM index", async () => {
+it("deletes a list after confirmation and redirects to the lists index", async () => {
   const view = mount();
   await act(flush);
 
@@ -261,7 +261,7 @@ it("deletes a CRM list after confirmation and redirects to the CRM index", async
     archived: true,
   });
   expect(view.pathname()).toBe("/app/collections");
-  expect(view.container.textContent).toContain("No CRM lists yet");
+  expect(view.container.textContent).toContain("No lists yet");
   view.unmount();
 });
 
@@ -311,7 +311,7 @@ it("omits Delete list from the menu for the system Calendar collection", async (
   view.unmount();
 });
 
-it("deletes a CRM record from the record detail sheet after confirmation", async () => {
+it("deletes a record from the record detail sheet after confirmation", async () => {
   const view = mount();
   await act(flush);
   await act(flush);

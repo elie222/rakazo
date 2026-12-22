@@ -332,13 +332,16 @@ export function Input({
   placeholder,
   type = "text",
   min,
+  onSubmit,
 }: {
   label?: string;
   value?: string | number;
   onChange?: (value: string) => void;
   placeholder?: string;
-  type?: "text" | "number" | "search";
+  type?: "text" | "number" | "search" | "date" | "email" | "url" | "tel";
   min?: number;
+  /** Called when the reader presses Enter. */
+  onSubmit?: () => void;
 }) {
   const id = useId();
   return (
@@ -353,10 +356,51 @@ export function Input({
         className="rk-input"
         type={type}
         min={type === "number" ? min : undefined}
+        step={type === "number" ? "any" : undefined}
         // The phone decimal pad has no minus key, so only a field that can't go negative gets it.
         inputMode={
           type === "number" && min !== undefined && Number(min) >= 0 ? "decimal" : undefined
         }
+        value={value === undefined || value === null ? "" : String(value)}
+        placeholder={placeholder}
+        aria-label={label ? undefined : placeholder}
+        onChange={(event) => onChange?.(event.target.value)}
+        onKeyDown={
+          onSubmit &&
+          ((event) => {
+            if (event.key !== "Enter" || event.nativeEvent.isComposing) return;
+            event.preventDefault();
+            onSubmit();
+          })
+        }
+      />
+    </div>
+  );
+}
+
+export function TextArea({
+  label,
+  value,
+  onChange,
+  placeholder,
+}: {
+  label?: string;
+  value?: string;
+  onChange?: (value: string) => void;
+  placeholder?: string;
+}) {
+  const id = useId();
+  return (
+    <div className="rk-field">
+      {label ? (
+        <label className="rk-field-label" htmlFor={id}>
+          {label}
+        </label>
+      ) : null}
+      <textarea
+        id={id}
+        className="rk-textarea"
+        rows={3}
         value={value === undefined || value === null ? "" : String(value)}
         placeholder={placeholder}
         aria-label={label ? undefined : placeholder}

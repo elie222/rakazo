@@ -287,6 +287,16 @@ function checklistKeys(items: ChecklistItem[]): string[] {
   });
 }
 
+/** The round box of something to tick off. */
+export function CheckMark({ done }: { done: boolean }) {
+  return (
+    <svg className="rk-check-mark" viewBox="0 0 20 20" aria-hidden="true">
+      <circle cx="10" cy="10" r="9" />
+      {done ? <path d="M6 10.4l2.6 2.6L14 7.6" /> : null}
+    </svg>
+  );
+}
+
 export function Checklist({ items = [], saveAs }: { items?: ChecklistItem[]; saveAs?: string }) {
   const tickable = typeof saveAs === "string" && saveAs !== "";
   const [ticks, setTicks] = usePageState<Record<string, boolean>>(tickable ? saveAs : "", {});
@@ -309,10 +319,7 @@ export function Checklist({ items = [], saveAs }: { items?: ChecklistItem[]; sav
                   setTicks((current) => ({ ...current, [key]: checked }));
                 }}
               />
-              <svg className="rk-check-mark" viewBox="0 0 20 20" aria-hidden="true">
-                <circle cx="10" cy="10" r="9" />
-                {done ? <path d="M6 10.4l2.6 2.6L14 7.6" /> : null}
-              </svg>
+              <CheckMark done={done} />
               <span className="rk-check-text">
                 <Inline>{item.text}</Inline>
               </span>
@@ -333,7 +340,12 @@ export type TableCell =
   | null
   | undefined
   | ReactNode
-  | { text: ReactNode; tone?: Tone };
+  | {
+      text: ReactNode;
+      tone?: Tone;
+      /** What the column sorts by, when it is not how the cell reads. */
+      sort?: string | number | null;
+    };
 
 function cellContent(cell: TableCell): ReactNode {
   if (cell === null || typeof cell !== "object" || isValidElement(cell) || Array.isArray(cell)) {
@@ -381,6 +393,9 @@ function cellText(cell: TableCell): string {
 
 /** "$1,200", "-4.5%" and "12k" sort as the numbers they show. */
 function sortKey(cell: TableCell, usesDecimalComma: boolean): number | string {
+  if (cell && typeof cell === "object" && "sort" in cell) {
+    return typeof cell.sort === "number" ? cell.sort : String(cell.sort ?? "").toLowerCase();
+  }
   if (typeof cell === "number") return cell;
   const raw = cellText(cell).trim();
   if (FIGURE.test(raw)) {
@@ -445,12 +460,18 @@ export function Table({
   align,
   emphasis,
   sortable = false,
+  onOpen,
+  openColumn = 0,
 }: {
   columns?: ReactNode[];
   rows?: TableCell[][];
   align?: Align[];
   emphasis?: number;
   sortable?: boolean;
+  /** Makes rows clickable; gets the row's index in `rows`. */
+  onOpen?: (row: number) => void;
+  /** The column whose text is the button that opens a row. */
+  openColumn?: number;
 }) {
   const words = useWords();
   const heads = Array.isArray(columns) ? columns : [];
@@ -588,10 +609,26 @@ export function Table({
             </thead>
             <tbody>
               {visible.map(({ row, index: rowIndex }) => (
-                <tr key={rowIndex}>
+                <tr
+                  key={rowIndex}
+                  data-open={onOpen ? true : undefined}
+                  onClick={
+                    onOpen &&
+                    (() => {
+                      // Selecting a cell's text is not opening its row.
+                      if (!window.getSelection()?.toString()) onOpen(rowIndex);
+                    })
+                  }
+                >
                   {indexes.map((index) => (
                     <td key={index} className={cellClass(index)}>
-                      {cellContent(row[index])}
+                      {onOpen && index === openColumn ? (
+                        <button type="button" className="rk-open">
+                          {cellContent(row[index])}
+                        </button>
+                      ) : (
+                        cellContent(row[index])
+                      )}
                     </td>
                   ))}
                 </tr>

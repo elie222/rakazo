@@ -1332,7 +1332,7 @@ it("shows the Board shortcut only to accounts that turned it on in Labs", async 
 
   account.me = { ...account.me, labs: ["mail", "calendar", "board", "collections"] };
   const on = titles(await renderAccount());
-  expect(on).toEqual(expect.arrayContaining(["Mail", "Calendar", "Tasks", "CRM"]));
+  expect(on).toEqual(expect.arrayContaining(["Mail", "Calendar", "Tasks", "Lists"]));
   expect(on).not.toContain("mail");
   expect(on).not.toContain("calendar");
   expect(on).not.toContain("collections");

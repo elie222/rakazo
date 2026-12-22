@@ -106,7 +106,7 @@ export default function CollectionsScreen() {
       }
     },
     stale: [listRead.queryKey, rpcQuery("pins/list", {}).queryKey.slice(0, -1)],
-    onFailed: (cause) => Alert.alert(t`CRM`, errorText(cause, t`Try again.`)),
+    onFailed: (cause) => Alert.alert(t`Lists`, errorText(cause, t`Try again.`)),
   });
 
   const deleteCollection = useSave({
@@ -123,7 +123,7 @@ export default function CollectionsScreen() {
 
   function confirmDeleteCollection(col: Collection) {
     if (deleteCollection.pending) return;
-    Alert.alert(t`Delete list?`, t`This removes the list and its records from CRM.`, [
+    Alert.alert(t`Delete list?`, t`This removes the list and its records.`, [
       { text: t`Cancel`, style: "cancel" },
       {
         text: t`Delete`,
@@ -134,7 +134,7 @@ export default function CollectionsScreen() {
   }
 
   useScreenHeader({
-    title: activeCollection?.name ?? t`CRM`,
+    title: activeCollection?.name ?? t`Lists`,
     actions: !listQuery.data
       ? null
       : activeCollection
@@ -213,7 +213,7 @@ export default function CollectionsScreen() {
     return (
       <View style={[styles.screen, sideInsets]}>
         <LoadFailure
-          message={errorText(listQuery.error, t`Could not load CRM.`)}
+          message={errorText(listQuery.error, t`Could not load lists.`)}
           onRetry={() => void listQuery.refetch()}
         />
       </View>
@@ -249,14 +249,14 @@ export default function CollectionsScreen() {
           }
         >
           <EmptyState
-            title={t`No CRM lists yet`}
+            title={t`No lists yet`}
             action={{
               label: t`New list`,
               prominence: "primary",
               onPress: () => setCreatingList(true),
             }}
           >
-            <AskBotButton prompt={t`Create a CRM list for `} />
+            <AskBotButton prompt={t`Create a list for `} />
           </EmptyState>
         </ScrollView>
         {createListSheet}
@@ -319,7 +319,7 @@ export default function CollectionsScreen() {
             >
               <AskBotButton
                 conversationMode={activeCollection.memberUserId ? "private" : "shared"}
-                prompt={t`Add records to the "${activeCollection.name}" CRM list: `}
+                prompt={t`Add records to the "${activeCollection.name}" list: `}
               />
             </EmptyState>
           )
