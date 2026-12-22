@@ -64,6 +64,10 @@ function toQueuedJob(job: BackgroundJob): QueuedJob {
   };
 }
 
+function byDueTime(a: QueuedJob, b: QueuedJob, now: number): number {
+  return (a.availableAt?.getTime() ?? now) - (b.availableAt?.getTime() ?? now);
+}
+
 export class InMemoryJobQueue implements JobPublisher, JobQueueOrder, JobWorkerHost {
   private handlers: BackgroundJobHandlers | undefined;
   private readonly timers = new Set<ReturnType<typeof setTimeout>>();
@@ -276,7 +280,8 @@ export class InMemoryJobQueue implements JobPublisher, JobQueueOrder, JobWorkerH
   }
 
   private dispatchDue(handlers: BackgroundJobHandlers, queueName?: string): void {
-    for (const [timer, job] of [...this.scheduled]) {
+    const now = Date.now();
+    for (const [timer, job] of [...this.scheduled].sort(([, a], [, b]) => byDueTime(a, b, now))) {
       if (!this.scheduled.has(timer)) continue;
       if (this.busy(job) || (queueName !== undefined && job.queueName !== queueName)) continue;
       if (job.availableAt && job.availableAt.getTime() > Date.now()) continue;
@@ -361,7 +366,8 @@ export class InMemoryJobQueue implements JobPublisher, JobQueueOrder, JobWorkerH
     await Promise.all(this.active);
     this.acceptingClosingJobs = false;
     const handlers = this.handlers;
-    const closingJobs = this.closingJobs;
+    const now = Date.now();
+    const closingJobs = this.closingJobs.sort((a, b) => byDueTime(a, b, now));
     if (!handlers && closingJobs.length > 0) {
       throw new Error("Background job publisher is closing");
     }

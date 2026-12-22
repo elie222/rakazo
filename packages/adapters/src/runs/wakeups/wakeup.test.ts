@@ -96,6 +96,27 @@ describe("InMemoryJobQueue", () => {
     }
   });
 
+  it("starts overdue jobs in a named queue by deadline even if enqueued in reverse", async () => {
+    vi.useFakeTimers();
+    const queue = new InMemoryJobQueue();
+    const target = handlers();
+    await queue.start(target);
+    const now = Date.now();
+    for (const delay of [20, 10]) {
+      await queue.enqueue({
+        ...messagingSendJob(String(delay), new Date(now + delay)),
+        queueName: "outbound",
+      });
+    }
+    vi.setSystemTime(now + 30);
+    await queue.awaitIdle();
+    expect(vi.mocked(target["messaging.send"]).mock.calls.map(([job]) => job.outboundId)).toEqual([
+      "10",
+      "20",
+    ]);
+    await queue.close();
+  });
+
   it("keeps a distant routine scheduled across the timer limit", async () => {
     vi.useFakeTimers();
     const queue = new InMemoryJobQueue();
