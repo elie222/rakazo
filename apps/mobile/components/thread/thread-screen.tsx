@@ -292,18 +292,11 @@ export function Thread({ sessionEpoch, userId }: { sessionEpoch: number; userId:
     [userId, botId, groupId, shownThreadId],
   );
   const attachments = useThreadAttachments({ botId, groupId, readOnly, uploadConfig, draftScope });
-  const echoed = useMemo(
-    () =>
-      snap && (snap.groupId ?? snap.botId) === threadKey
-        ? new Set(
-            snap.messages.flatMap((message) =>
-              message.role === "user" && message.seq !== undefined ? [message.seq] : [],
-            ),
-          )
-        : undefined,
-    [snap, threadKey],
+  const feedback = useThreadFeedback(
+    sideThreadId ?? threadKey,
+    newClientId,
+    snap && (snap.groupId ?? snap.botId) === threadKey ? snap.messages : undefined,
   );
-  const feedback = useThreadFeedback(sideThreadId ?? threadKey, newClientId, echoed);
   const { error, errorFromFetch, setError } = feedback;
   const setFetchError = (value: string | null) => setError(value, { fetch: true });
   const [selectableText, setSelectableText] = useState<string | null>(null);

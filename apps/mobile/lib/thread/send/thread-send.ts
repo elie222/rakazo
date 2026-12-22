@@ -3,7 +3,6 @@ import type { LoginFieldInput, MessageReaction } from "@rakazo/contracts";
 import {
   FEEDBACK_ISSUE_URL,
   MAX_REPLY_QUOTES,
-  messageTextFits,
   THREAD_MESSAGE_TEXT_MAX_LENGTH,
 } from "@rakazo/contracts";
 import type { SlashActionId } from "@rakazo/core";
@@ -11,11 +10,11 @@ import {
   applyThreadSendReceipt,
   attachmentsForThread,
   isDiagnoseCommand,
-  isRunningHelperCard,
   newClientId,
   pageReply,
-  replyTextWithComments,
+  prepareSendReply,
   resolveComposerSendPlan,
+  sendDestination,
   sideChatQuestion,
 } from "@rakazo/core";
 import { useNavigation, useRouter } from "expo-router";
@@ -343,11 +342,11 @@ export function useThreadSend({
       JSON.stringify(submitted) !== JSON.stringify(composerRef.current?.snapshot())
     )
       return;
-    const reroutedToGroup = Boolean(
-      plan.rerouteGroupId && plan.rerouteGroupId !== initialGroupTarget,
+    const { reroutedToGroup, groupTarget, botTarget } = sendDestination(
+      initialBotTarget,
+      initialGroupTarget,
+      plan.rerouteGroupId,
     );
-    const groupTarget = plan.rerouteGroupId ?? initialGroupTarget;
-    const botTarget = reroutedToGroup ? undefined : initialBotTarget;
     // As on the web: a page's reply goes to its card here, or names the page when none is loaded.
     const messages = history.snapRef.current?.messages ?? [];
     const fromPage =
@@ -355,22 +354,14 @@ export function useThreadSend({
         ? pageReply(plan.trimmed, messages, replyPage.current, replyTarget?.id)
         : { text: plan.trimmed };
     const pageCard = messages.find((message) => message.id === fromPage.replyToMessageId);
-    const sentQuotes = (pageCard || reroutedToGroup ? NO_QUOTES : replyQuotes).map(
-      ({ message, text, comment }) => ({
-        messageId: message.id,
-        text,
-        ...(comment?.trim() ? { comment: comment.trim() } : {}),
-      }),
-    );
-    if (
-      plan.shouldSend &&
-      !messageTextFits(
-        replyTextWithComments(
-          sentQuotes.map((quote) => quote.comment),
-          fromPage.text,
-        ),
-      )
-    ) {
+    const { sentQuotes, pendingText, fits, reply } = prepareSendReply({
+      text: fromPage.text,
+      reroutedToGroup,
+      pageCardId: pageCard?.id,
+      target: replyTarget,
+      quotes: replyQuotes,
+    });
+    if (plan.shouldSend && !fits) {
       const limit = new Intl.NumberFormat(dateLocaleForUi()).format(THREAD_MESSAGE_TEXT_MAX_LENGTH);
       Alert.alert(t`Failed to send message`, t`Messages can be up to ${limit} characters.`);
       return;
@@ -381,12 +372,7 @@ export function useThreadSend({
       attempt = feedback.sendAttempt({
         originThreadKey: originThreadKey!,
         sideThreadId,
-        displayText: sentQuotes.length
-          ? replyTextWithComments(
-              sentQuotes.map((quote) => quote.comment),
-              typedText,
-            )
-          : typedText,
+        displayText: sentQuotes.length ? pendingText : typedText,
         replyPreview: pageCard
           ? previewMessageText(pageCard)
           : (sentQuotes[0]?.text ?? (replyTarget ? previewMessageText(replyTarget) : null)),
@@ -396,11 +382,10 @@ export function useThreadSend({
         reroutedToGroup,
         plan: { ...plan, trimmed: fromPage.text },
         attachments,
-        helperReply:
-          !pageCard && !sentQuotes.length && isRunningHelperCard(replyTarget) ? true : undefined,
-        replyTargetId: pageCard?.id ?? (sentQuotes.length ? undefined : replyTarget?.id),
+        helperReply: reply.helperReply,
+        replyTargetId: reply.replyToMessageId,
         ...(sentQuotes.length ? { replyQuotes: sentQuotes } : {}),
-        fromPage: pageCard ? true : undefined,
+        fromPage: reply.fromPage,
         expectedThreadId: botTarget ? initialThreadId : undefined,
       });
     } catch (error) {

@@ -7,9 +7,17 @@ export { usePageRoutineConfirmation } from "./page-routine-action.js";
 
 import type { AnalyticsSurface, StarterCreditRecoveryInput } from "@rakazo/contracts";
 import type { ListSearchOptions, VoiceChatGroup } from "@rakazo/core";
-import { listSearch, voiceChatDuration } from "@rakazo/core";
+import { listSearch, nextChatWake, voiceChatDuration } from "@rakazo/core";
 import { bestEffort } from "@rakazo/logging/best-effort";
-import { useEffect, useEffectEvent, useRef, useState, useSyncExternalStore } from "react";
+import {
+  useCallback,
+  useEffect,
+  useEffectEvent,
+  useMemo,
+  useRef,
+  useState,
+  useSyncExternalStore,
+} from "react";
 
 /** Mount with the recovery button. A quick tap can precede the impression response. */
 export function useStarterCreditRecovery(
@@ -80,4 +88,21 @@ export function useSecondsSince(key: unknown, running: boolean): number {
 export function useListSearch<T>(items: readonly T[], options: ListSearchOptions<T>) {
   const [query, setQuery] = useState("");
   return { query, setQuery, ...listSearch(items, query, options) };
+}
+
+// Longer waits re-check, since suspended apps can miss timers.
+const MAX_WAIT_MS = 60 * 60 * 1000;
+
+/** The time the roster reads snoozes against, moved forward when one of these chats wakes. */
+export function useChatWakeTimer(chats: Iterable<{ snoozedUntil?: string | null }>) {
+  const [now, setNow] = useState(Date.now);
+  // Against the clock the roster reads, so a wake that passed since it last moved ticks at once.
+  const next = nextChatWake(chats, now);
+  const wait = useMemo(
+    () => (next === null ? null : Math.min(Math.max(next - Date.now(), 0), MAX_WAIT_MS)),
+    [next, now],
+  );
+  const tick = useCallback(() => setNow(Date.now()), []);
+  useTimeout(tick, wait, now);
+  return { now, tick };
 }
