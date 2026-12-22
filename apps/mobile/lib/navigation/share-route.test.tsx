@@ -269,7 +269,7 @@ describe("share route", () => {
     expect(state.prevented.has("share")).toBe(false);
     expect(state.cancel).not.toHaveBeenCalled();
     expect(state.pending).toBe(share);
-    expect(state.choose).toHaveBeenCalledExactlyOnceWith("example");
+    expect(state.choose).toHaveBeenCalledExactlyOnceWith("example", share);
     expect(routeNames()).toEqual(["index", "note", "thread"]);
     expect(stack.routes.at(-1)?.params).toEqual({ botId: "example", name: "Bot" });
   });
