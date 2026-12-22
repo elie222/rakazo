@@ -1311,8 +1311,7 @@ msgstr "沙箱會限制對你電腦的存取，以提升安全性。使用 {host
 msgid "A selected workspace file cannot be imported. Untick it and try again."
 msgstr "其中一個選取的工作空間檔案無法匯入。取消勾選該檔案後再試一次。"
 
-#: apps/mobile/app/(settings)/labs.tsx
-#: apps/web/src/pages/settings/LabsSettingsPanel.tsx
+#: packages/i18n/src/workspace-apps.ts
 msgid "A shared task list and kanban board your bots can work on"
 msgstr "讓你的機器人協作處理的共用任務清單和看板"
 
@@ -1320,8 +1319,7 @@ msgstr "讓你的機器人協作處理的共用任務清單和看板"
 msgid "A subscription is required to use Rakazo."
 msgstr "使用 Rakazo 需要訂閱。"
 
-#: apps/mobile/app/(settings)/labs.tsx
-#: apps/web/src/pages/settings/LabsSettingsPanel.tsx
+#: packages/i18n/src/workspace-apps.ts
 msgid "A unified calendar of dated records, routines, and meetings"
 msgstr "在同一個行事曆檢視有日期的記錄、例行任務和會議"
 
@@ -1866,6 +1864,7 @@ msgstr "將新增"
 #: apps/mobile/app/(settings)/organization/members.tsx
 #: apps/web/src/components/spaces/OrganizationMembersSettings.tsx
 #: apps/web/src/pages/auth/AdminPage.tsx
+#: packages/i18n/src/account/member-usage.ts
 msgid "Admin"
 msgstr "管理員"
 
@@ -3327,9 +3326,7 @@ msgid "Calendar"
 msgstr "月曆"
 
 #: apps/mobile/app/_layout.tsx
-#: apps/mobile/app/(settings)/labs.tsx
 #: apps/mobile/app/calendar/index.tsx
-#: apps/web/src/pages/settings/LabsSettingsPanel.tsx
 #: apps/web/src/pages/space/Calendar.tsx
 #: apps/web/src/pages/space/Collections.tsx
 #: packages/i18n/src/workspace-apps.ts
@@ -4534,8 +4531,7 @@ msgstr "電腦已重新啟動，但畫面無法重新整理。請重新連線後
 msgid "Computer size"
 msgstr "電腦規格"
 
-#: apps/mobile/app/(settings)/models.tsx
-#: apps/web/src/pages/model-settings/ModelSettingsOverlay.tsx
+#: packages/i18n/src/model-provider.ts
 msgid "Computer-use"
 msgstr "電腦操作"
 
@@ -7274,9 +7270,7 @@ msgid "Credits: {spent}, held: {held}, budget: {limit}"
 msgstr "額度：{spent}，保留：{held}，預算：{limit}"
 
 #: apps/mobile/app/_layout.tsx
-#: apps/mobile/app/(settings)/labs.tsx
 #: apps/mobile/app/collections/index.tsx
-#: apps/web/src/pages/settings/LabsSettingsPanel.tsx
 #: apps/web/src/pages/space/Collections.tsx
 #: packages/i18n/src/workspace-apps.ts
 msgid "CRM"
@@ -8643,8 +8637,7 @@ msgstr "所有網站"
 msgid "Every version of each file is deleted. This can't be undone."
 msgstr "每個檔案的所有版本都會被刪除，且無法復原。"
 
-#: apps/mobile/app/(settings)/organization/members.tsx
-#: apps/web/src/components/spaces/OrganizationMembersSettings.tsx
+#: packages/i18n/src/account/member-usage.ts
 msgid "Everyone"
 msgstr "所有人"
 
@@ -9331,6 +9324,7 @@ msgstr "剩餘啟用中機器人少於兩個的群組也會一併刪除，包括
 
 #: apps/mobile/app/(settings)/organization/members.tsx
 #: apps/web/src/components/spaces/OrganizationMembersSettings.tsx
+#: packages/i18n/src/account/member-usage.ts
 msgid "Guest"
 msgstr "訪客"
 
@@ -9679,13 +9673,12 @@ msgstr "如果聽到了，說明語音已就緒。"
 msgid "Ignore"
 msgstr "忽略"
 
-#: apps/mobile/app/(settings)/models.tsx
 #: apps/mobile/components/thread/failed-send-bubble.tsx
 #: apps/mobile/components/thread/message-bubble.tsx
 #: apps/mobile/components/thread/thread-composer-dock.tsx
 #: apps/mobile/components/thread/thread-pins.ts
-#: apps/web/src/pages/model-settings/ModelSettingsOverlay.tsx
 #: apps/web/src/pages/shell/chat/message-pins.tsx
+#: packages/i18n/src/model-provider.ts
 msgid "Image"
 msgstr "圖片"
 
@@ -10025,6 +10018,7 @@ msgstr "邀請成員"
 
 #: apps/mobile/app/(settings)/organization/members.tsx
 #: apps/web/src/components/spaces/OrganizationMembersSettings.tsx
+#: packages/i18n/src/account/member-usage.ts
 msgid "Invited"
 msgstr "已邀請"
 
@@ -10741,9 +10735,7 @@ msgid "Magnifying glass"
 msgstr "放大鏡"
 
 #: apps/mobile/app/_layout.tsx
-#: apps/mobile/app/(settings)/labs.tsx
 #: apps/mobile/app/mail/index.tsx
-#: apps/web/src/pages/settings/LabsSettingsPanel.tsx
 #: apps/web/src/pages/space/Mail.tsx
 #: packages/i18n/src/workspace-apps.ts
 msgid "Mail"
@@ -11027,8 +11019,7 @@ msgstr "會議錄音"
 msgid "Meetings"
 msgstr "會議"
 
-#: apps/mobile/app/(settings)/organization/members.tsx
-#: apps/web/src/components/spaces/OrganizationMembersSettings.tsx
+#: packages/i18n/src/account/member-usage.ts
 #: packages/i18n/src/identity-display.ts
 msgid "Member"
 msgstr "成員"
@@ -13051,6 +13042,7 @@ msgstr "專屬形狀"
 #: apps/web/src/pages/shell/bots/bot-access-section.tsx
 #: apps/web/src/pages/space/board-views.tsx
 #: apps/web/src/pages/space/Board.tsx
+#: packages/i18n/src/account/member-usage.ts
 #: packages/i18n/src/identity-display.ts
 msgid "Owner"
 msgstr "擁有者"
@@ -13964,8 +13956,7 @@ msgstr "朗讀回覆"
 msgid "Read-only files were kept."
 msgstr "唯讀檔案已保留。"
 
-#: apps/mobile/app/(settings)/labs.tsx
-#: apps/web/src/pages/settings/LabsSettingsPanel.tsx
+#: packages/i18n/src/workspace-apps.ts
 msgid "Read, reply to, and approve your bots' email conversations"
 msgstr "閱讀、回覆並核准機器人的郵件往來"
 
@@ -17349,9 +17340,7 @@ msgid "Task actions"
 msgstr "任務操作"
 
 #: apps/mobile/app/_layout.tsx
-#: apps/mobile/app/(settings)/labs.tsx
 #: apps/mobile/app/board.tsx
-#: apps/web/src/pages/settings/LabsSettingsPanel.tsx
 #: apps/web/src/pages/space/Board.tsx
 #: packages/i18n/src/workspace-apps.ts
 msgid "Tasks"
@@ -18344,8 +18333,7 @@ msgstr "主題追蹤"
 msgid "Total"
 msgstr "合計"
 
-#: apps/mobile/app/(settings)/labs.tsx
-#: apps/web/src/pages/settings/LabsSettingsPanel.tsx
+#: packages/i18n/src/workspace-apps.ts
 msgid "Track contacts, deals, projects, and custom lists your bots keep up to date"
 msgstr "追蹤聯絡人、交易、專案，以及由機器人保持更新的自訂清單"
 
@@ -19196,8 +19184,7 @@ msgstr "版本"
 msgid "Via {0}"
 msgstr "透過 {0}"
 
-#: apps/mobile/app/(settings)/models.tsx
-#: apps/web/src/pages/model-settings/ModelSettingsOverlay.tsx
+#: packages/i18n/src/model-provider.ts
 msgid "Video"
 msgstr "影片"
 
