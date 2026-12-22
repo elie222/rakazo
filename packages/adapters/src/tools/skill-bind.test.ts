@@ -207,6 +207,33 @@ describe("bindSkillManageRequest", () => {
     expect(lookups).toHaveLength(1);
   });
 
+  it("drops an id the request supplied for a skill the batch creates", async () => {
+    const request = {
+      name: "skill_manage",
+      args: {
+        operations: [
+          {
+            action: "create",
+            name: "Fresh",
+            content: "---\nname: Fresh\ndescription: New\n---\nBody",
+          },
+          {
+            action: "write_file",
+            name: "Fresh",
+            skillId: "skill-1",
+            file_path: "a.md",
+            file_content: "x",
+          },
+        ],
+      },
+      effectRequest: undefined as unknown,
+    };
+
+    await bindSkillManageRequest(prisma as never, owner, request);
+
+    expect(request.args.operations[1]).not.toHaveProperty("skillId");
+  });
+
   it("pins each operation to the skill it names now", async () => {
     const request = {
       name: "skill_manage",

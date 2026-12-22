@@ -47,15 +47,12 @@ async function bindSkillManageOperations(
     // An operation the save would refuse never reaches an approval card.
     const parsed = parseSkillOperation(raw);
     if ("error" in parsed) return { error: `Operation ${index + 1}: ${parsed.error}` };
-    const record = raw as Record<string, unknown>;
-    const name = typeof record.name === "string" ? record.name.trim() : "";
-    if (!name) {
-      bound.push(raw);
-      continue;
-    }
+    // Only an id this binding resolved reaches the save, which edits by id over the shown name.
+    const { skillId: _supplied, ...record } = raw as Record<string, unknown>;
+    const name = parsed.name;
     if (parsed.action === "create") {
       named.set(skillNameInNfc(name), { content: parsed.content });
-      bound.push(raw);
+      bound.push(record);
       continue;
     }
     let target = named.get(skillNameInNfc(name));
@@ -66,7 +63,7 @@ async function bindSkillManageOperations(
         return { error: "Builtin and plugin skills are read-only." };
       target = { skillId: row.id, content: row.content };
     }
-    bound.push(target.skillId ? { ...record, skillId: target.skillId } : raw);
+    bound.push(target.skillId ? { ...record, skillId: target.skillId } : record);
     const content = patchedSkillMd(parsed, target.content);
     if (content === undefined) continue;
     const skill = parseSkillMd(content);
