@@ -110,6 +110,7 @@ async function signInInPopup(
     let settled = false;
     let captured = false;
     let pollTimer = 0;
+    let graceTimer = 0;
     let timeoutTimer = 0;
     let unsubscribe: (() => void) | undefined;
     const finish = (result: McpOauthResult | Error) => {
@@ -124,6 +125,7 @@ async function signInInPopup(
         }
       }
       window.clearInterval(pollTimer);
+      window.clearTimeout(graceTimer);
       window.clearTimeout(timeoutTimer);
       channel.close();
       unsubscribe?.();
@@ -138,7 +140,7 @@ async function signInInPopup(
       // A captured sign-in closes the popup as it hands over the code; give
       // that message its turn before counting the closed window as a cancel.
       window.clearInterval(pollTimer);
-      window.setTimeout(() => {
+      graceTimer = window.setTimeout(() => {
         if (captured) return;
         // COOP can misreport an open popup as closed; close it so a sign-in
         // nobody is waiting for cannot be finished there.

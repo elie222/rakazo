@@ -242,3 +242,38 @@ it("does not offer a loopback redirect from a browser or an older desktop app", 
     delete window.rakazoDesktop;
   }
 });
+
+it("clears the capture grace timer when sign-in finishes during the grace window", async () => {
+  vi.useFakeTimers();
+  let captured: ((callback: RakazoDesktopMcpOAuthCallback) => void) | undefined;
+  window.rakazoDesktop = {
+    platform: "darwin",
+    mcpBrowser: {
+      clear: vi.fn(),
+      onOAuthCallback: (listener: (callback: RakazoDesktopMcpOAuthCallback) => void) => {
+        captured = listener;
+        return () => undefined;
+      },
+    },
+  } as unknown as NonNullable<Window["rakazoDesktop"]>;
+  const popup = openPopup();
+  vi.spyOn(document, "hasFocus").mockReturnValue(true);
+
+  try {
+    const connecting = connectMcpOauth("clx123");
+    await vi.advanceTimersByTimeAsync(0);
+    expect(captured).toBeTypeOf("function");
+
+    popup.closed = true;
+    await vi.advanceTimersByTimeAsync(500);
+    expect(vi.getTimerCount()).toBeGreaterThan(0);
+
+    captured?.({ serverId: "clx123", code: "code-1", state: "session-1" });
+    await expect(connecting).resolves.toBe("connected");
+    expect(vi.getTimerCount()).toBe(0);
+    expect(popup.close).not.toHaveBeenCalled();
+  } finally {
+    vi.useRealTimers();
+    delete window.rakazoDesktop;
+  }
+});
