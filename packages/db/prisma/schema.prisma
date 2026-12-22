@@ -78,6 +78,7 @@ model User {
   /// Null lets each client keep its previous device preference.
   composerModelPicker          Boolean?
   streamReplies                Boolean?
+  shortReplies                 Boolean                      @default(true)
   unifiedInbox                 Boolean                       @default(true)
   notificationSounds           Boolean                       @default(false)
   /// Chat links leave the app without the external-link prompt.
