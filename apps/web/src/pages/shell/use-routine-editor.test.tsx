@@ -449,3 +449,22 @@ it.each(["success", "failure"])("drops %s after a new link", async (outcome) => 
   expect(editor.editorProps!.error).toBeNull();
   expect(editor.editorProps!.saving).toBe(false);
 });
+
+it("keeps a delayed one-shot validation error off a replacement draft", async () => {
+  const pending = deferred<{ secret: null }>();
+  ensureWebhookSecret.mockReturnValueOnce(pending.promise);
+  act(() => editor.editRoutine({ ...routine, crons: ["@once"], webhookEnabled: true }));
+  act(() => editor.editorProps!.onChange({ ...editor.editorProps!.draft, runAtLocal: "" }));
+  let saving!: Promise<void>;
+  act(() => {
+    saving = editor.editorProps!.onSave() as unknown as Promise<void>;
+  });
+  expect(ensureWebhookSecret).toHaveBeenCalledOnce();
+  act(() => editor.editRoutine({ ...routine, id: "routine-2" }));
+  await act(async () => {
+    pending.resolve({ secret: null });
+    await saving;
+  });
+  expect(editor.editorProps!.error).toBeNull();
+  expect(editor.editorProps!.saving).toBe(false);
+});

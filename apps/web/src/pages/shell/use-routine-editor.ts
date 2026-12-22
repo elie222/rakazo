@@ -309,13 +309,15 @@ export function useRoutineEditor({
               const armOneShot = routineNeedsOneShotArm(targetRoutine, crons);
               let runAt: string | undefined;
               if (armOneShot) {
+                const current =
+                  routineSaveRequest.current === saveRequest && activeBotId.current === targetBotId;
                 if (!routineDraft.runAtLocal) {
-                  setRoutineError(t`Add a run time for this one-shot.`);
+                  if (current) setRoutineError(t`Add a run time for this one-shot.`);
                   return;
                 }
                 const parsed = zonedDateTime(routineDraft.runAtLocal, targetRoutine.timezone);
                 if (!parsed || parsed.getTime() <= Date.now()) {
-                  setRoutineError(t`Run time must be in the future.`);
+                  if (current) setRoutineError(t`Run time must be in the future.`);
                   return;
                 }
                 runAt = parsed.toISOString();
