@@ -101,14 +101,15 @@ Mac the folder it is in. It then shows each server's exact command, and nothing 
 choose a command, file or variable.
 
 - The config and its secrets stay on your computer. Rakazo's server sees the server's name, its tools,
-  and what your bots send and receive when they use one. Values set in the config's `env` are removed
-  from answers.
+  and what your bots send and receive when they use one. Values of six or more characters set in the
+  config's `env` are removed from both the tool list and answers. The prompt shows those variables,
+  hiding the values of ones named like a key, token or password.
 - An approval covers your bots in that space. If the config or the command it finds changes, the
   server stops working until you approve it again. Changes inside the program itself are not checked.
 - Tools use the same search, approval cards and Allow and Block rules as other MCP tools. A tool that
   doesn't declare itself read-only always counts as a change.
-- They work only in chats you start with your own bots while the desktop app is open and connected,
-  never from routines, helpers or other people's messages.
+- They work only in your own chat with your own bots, while the desktop app is open and connected,
+  never in groups or from routines, helpers or other people's messages.
 - Each chat gets its own running server, so ids it hands out keep working between messages. It stops
   after 30 minutes without use, when the app disconnects, or when you remove it. The next call then
   tells the bot to look things up again instead of reusing an old id.

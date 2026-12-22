@@ -267,3 +267,18 @@ describe("selectBuiltinToolsForRun", () => {
     expect(offered).toContain("user_computer_shell");
   });
 });
+
+it("offers the local MCP import only in the owner's own chat", () => {
+  const offered = (groupId: string | null, trigger = "user") =>
+    selectBuiltinToolsForRun({
+      groupId,
+      trigger,
+      graphicalToolsAllowed: false,
+      semanticMemoryEnabled: false,
+      messagingChannelRun: false,
+      localMcpImport: true,
+    }).some((tool) => tool.name === "import_local_mcp");
+  expect(offered(null)).toBe(true);
+  expect(offered("group-1")).toBe(false);
+  expect(offered(null, "routine")).toBe(false);
+});

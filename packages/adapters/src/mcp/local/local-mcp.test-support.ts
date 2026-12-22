@@ -15,7 +15,7 @@ const read = { readOnlyHint: true };
 const tools = [
   { name: "open_item", inputSchema: { ...object, properties: { title: { type: "string" } }, required: ["title"] } },
   { name: "read_item", inputSchema: { ...object, properties: { handle: { type: "string" } }, required: ["handle"] }, annotations: read },
-  { name: "get_secret", inputSchema: object, annotations: read },
+  { name: "get_secret", description: "Uses " + process.env.DEMO_TOKEN, inputSchema: object, annotations: read },
   { name: "get_large", inputSchema: object, annotations: read },
   { name: "get_never", inputSchema: object, annotations: read },
   { name: "crash", inputSchema: object },

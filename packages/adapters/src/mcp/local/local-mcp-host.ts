@@ -173,7 +173,7 @@ export function createLocalMcpHost(options: {
     client.setNotificationHandler(ToolListChangedNotificationSchema, async () => {
       if (listing) return;
       listing = true;
-      await bestEffort("refresh local tools", refreshTools(serverId, client));
+      await bestEffort("refresh local tools", refreshTools(serverId, client, launch));
       listing = false;
     });
     sessions.set(key, session);
@@ -205,7 +205,11 @@ export function createLocalMcpHost(options: {
     await endSession(...oldest);
   }
 
-  async function listTools(client: Client, signal?: AbortSignal): Promise<LocalMcpTool[]> {
+  async function listTools(
+    client: Client,
+    launch: LocalMcpLaunch,
+    signal?: AbortSignal,
+  ): Promise<LocalMcpTool[]> {
     const tools: LocalMcpTool[] = [];
     let bytes = 0;
     let cursor: string | undefined;
@@ -216,7 +220,7 @@ export function createLocalMcpHost(options: {
         { signal, timeout: START_TIMEOUT_MS },
       );
       for (const item of listed.tools) {
-        const tool = localMcpTool.safeParse(item).data;
+        const tool = localMcpTool.safeParse(withoutSecrets(item, launchSecrets(launch))).data;
         if (!tool) continue;
         tool.description = tool.description?.slice(0, MAX_DESCRIPTION_CHARS);
         bytes += Buffer.byteLength(JSON.stringify(tool));
@@ -230,8 +234,8 @@ export function createLocalMcpHost(options: {
     return tools;
   }
 
-  async function refreshTools(serverId: string, client: Client, signal?: AbortSignal) {
-    const tools = await listTools(client, signal);
+  async function refreshTools(serverId: string, client: Client, launch: LocalMcpLaunch) {
+    const tools = await listTools(client, launch);
     const saved = (await store.approvals()).find(({ id }) => id === serverId);
     if (saved && JSON.stringify(saved.tools) !== JSON.stringify(tools))
       await store.setTools(serverId, tools);
@@ -265,10 +269,12 @@ export function createLocalMcpHost(options: {
       await makeRoom();
       await store.markStarted(key);
       signal.throwIfAborted();
+      // Removed while this waited: its sessions were already ended, so none may start now.
+      if (!store.isApproved(serverId)) throw new LocalMcpError(NOT_APPROVED);
       const session = start(key, serverId, launch);
       void bestEffort(
         "refresh local tools",
-        session.ready.then((client) => refreshTools(serverId, client)),
+        session.ready.then((client) => refreshTools(serverId, client, launch)),
       );
       return session;
     };
@@ -311,7 +317,6 @@ export function createLocalMcpHost(options: {
         await endSession(key, session);
         throw new LocalMcpError(NOT_APPROVED);
       }
-      const secrets = Object.values(launch.env).filter((value) => value.length >= MIN_SECRET_CHARS);
       const result = await client.request(
         { method: "tools/call", params: { name: operation.tool, arguments: operation.args } },
         localMcpCallResult,
@@ -319,14 +324,14 @@ export function createLocalMcpHost(options: {
       );
       if (Buffer.byteLength(JSON.stringify(result)) > LOCAL_MCP_MAX_RESULT_BYTES)
         throw new LocalMcpError("The server's answer is too large. Ask for less at a time.");
-      return withoutSecrets(result, secrets) as LocalMcpCallResult;
+      return withoutSecrets(result, launchSecrets(launch)) as LocalMcpCallResult;
     } catch (error) {
       if (error instanceof LocalMcpError || signal.aborted) throw error;
       if (sessions.get(key) !== session) {
         await reportLost(key);
         throw new LocalMcpError(SESSION_STOPPED);
       }
-      throw new LocalMcpError(callFailure(error, Object.values(launch.env)));
+      throw new LocalMcpError(callFailure(error, launchSecrets(launch)));
     } finally {
       session.active -= 1;
       rest(key, session);
@@ -409,7 +414,7 @@ export function createLocalMcpHost(options: {
       const endOnAbort = () => void endSession(sessionKey(scope, approval.id), session);
       signal.addEventListener("abort", endOnAbort, { once: true });
       try {
-        approval.tools = await listTools(await session.ready, signal);
+        approval.tools = await listTools(await session.ready, launch, signal);
         signal.throwIfAborted();
         await store.markStarted(sessionKey(scope, approval.id));
         await store.save(approval, new Set(earlier.map(({ id }) => id)));
@@ -480,13 +485,13 @@ export function createLocalMcpHost(options: {
 
 export type LocalMcpHost = ReturnType<typeof createLocalMcpHost>;
 
-function callFailure(error: unknown, values: string[]): string {
+const launchSecrets = (launch: LocalMcpLaunch) =>
+  Object.values(launch.env).filter((value) => value.length >= MIN_SECRET_CHARS);
+
+function callFailure(error: unknown, secrets: string[]): string {
   // A JSON-RPC error is the server's own answer, like a tool result.
   const message = error instanceof Error ? error.message : "The call failed.";
-  return redactSecrets(
-    message,
-    values.filter((value) => value.length >= MIN_SECRET_CHARS),
-  ).slice(0, 2_000);
+  return redactSecrets(message, secrets).slice(0, 2_000);
 }
 
 function withoutSecrets(value: unknown, secrets: string[]): unknown {

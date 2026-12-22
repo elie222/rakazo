@@ -76,6 +76,7 @@ describe("local MCP servers", () => {
     expect(server!.tools.map((tool) => tool.name)).toContain("open_item");
     // Nothing the server learns about it says where it is or how it runs.
     expect(JSON.stringify(server)).not.toContain(fixture.root);
+    expect(JSON.stringify(server)).not.toContain(DEMO_TOKEN);
     expect(await fixture.launches()).toHaveLength(1);
   });
 
@@ -191,6 +192,17 @@ describe("local MCP servers", () => {
     await expect(use(fixture.host(), id, "open_item", { title: "x" })).rejects.toThrow(
       "not approved",
     );
+  });
+
+  it("starts nothing for a call still waiting when its server is removed", async () => {
+    const { host, id } = await connected();
+    const scope = { ...DEMO_SCOPE, threadId: "thread-2" };
+    const call = use(host, id, "open_item", { title: "x" }, { scope });
+    const refused = expect(call).rejects.toThrow("not approved");
+    // Finishes while the call is still reading the config from disk.
+    await host.remove(id);
+    await refused;
+    expect(await fixture.launches()).toHaveLength(1);
   });
 
   it("passes no app environment, uses no shell and hides configured secrets", async () => {

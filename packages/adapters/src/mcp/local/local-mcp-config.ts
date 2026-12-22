@@ -14,6 +14,9 @@ const CONFIG_NAMES = [".mcp.json", "mcp.json"];
 /** These load code into the process, which the reviewed command would not show. */
 const CODE_LOADING_ENV = /^(?:DYLD_|LD_|NODE_OPTIONS$|ELECTRON_RUN_AS_NODE$)/i;
 
+/** Hidden in the prompt. Any other variable is shown, since some make the program load other code. */
+const CREDENTIAL_ENV = /key|token|secret|passw|credential|auth/i;
+
 /** One launch exactly as it runs. `env` values never leave the computer. */
 export interface LocalMcpLaunch {
   command: string;
@@ -200,9 +203,8 @@ export function launchReviewLines(launch: LocalMcpLaunch): string[] {
     ...(launch.target === launch.command ? [] : [`→ ${visibleLaunchText(launch.target)}`]),
     ...launch.args.map((arg) => `  ${visibleLaunchText(arg)}`),
     `cwd ${visibleLaunchText(launch.cwd)}`,
-    // PATH picks what the command starts next, so it is reviewed. Others may be secret.
     ...Object.entries(launch.env).map(([name, value]) =>
-      /^path$/i.test(name) ? `env ${name}=${visibleLaunchText(value)}` : `env ${name}=••••`,
+      CREDENTIAL_ENV.test(name) ? `env ${name}=••••` : `env ${name}=${visibleLaunchText(value)}`,
     ),
   ];
 }

@@ -66,6 +66,8 @@ export function createLocalMcpStore(storage: LocalMcpStorage) {
   }
 
   return {
+    /** Read without waiting, so nothing can come between this and starting a server. */
+    isApproved: (id: string) => current.approvals.some((item) => item.id === id),
     async approvals() {
       return (await load()).approvals;
     },

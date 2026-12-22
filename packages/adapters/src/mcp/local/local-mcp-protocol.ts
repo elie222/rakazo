@@ -4,7 +4,8 @@ import { z } from "zod";
 export const LOCAL_MCP_HEADER = "x-rakazo-device-local-mcp";
 export const LOCAL_MCP_MAX_SERVERS = 50;
 export const LOCAL_MCP_MAX_TOOLS = 200;
-export const LOCAL_MCP_MAX_TOOL_LIST_BYTES = 1024 * 1024;
+/** Every server at its limit still fits the one message that lists them all. */
+export const LOCAL_MCP_MAX_TOOL_LIST_BYTES = 200 * 1024;
 export const LOCAL_MCP_MAX_RESULT_BYTES = 4 * 1024 * 1024;
 
 const id = z.string().min(1).max(128);

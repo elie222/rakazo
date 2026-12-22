@@ -428,7 +428,7 @@ export function selectBuiltinToolsForRun(options: {
         !options.voiceCall) ||
         !MAC_APP_NAMES.has(tool.name)) &&
       (options.phoneAppUsage || tool.name !== PHONE_APP_USAGE_TOOL) &&
-      ((options.localMcpImport && PERSON_TRIGGERS.has(options.trigger)) ||
+      ((options.localMcpImport && ownChatRun && PERSON_TRIGGERS.has(options.trigger)) ||
         tool.name !== IMPORT_LOCAL_MCP_TOOL) &&
       (options.routineItemsEnabled || tool.name !== ROUTINE_ITEMS_TOOL) &&
       ((options.phoneCallsEnabled && ownChatRun && !options.voiceCall) ||

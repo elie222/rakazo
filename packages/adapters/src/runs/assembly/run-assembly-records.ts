@@ -568,7 +568,9 @@ export async function connectRun(
     botUserId: bot.userId,
     ownerComputerRoutine: false,
   });
-  if (ownerId) context.ownerChat = { threadId: thread.id };
+  // Results would reach everyone in a group, and others there could steer the call.
+  if (ownerId && !parts.records.conversationThread.groupId)
+    context.ownerChat = { threadId: thread.id };
   const memoryScope = configuredMemory
     ? effectiveMemoryScope(bot.memoryScope, configuredMemory.defaultScope)
     : null;
