@@ -15666,6 +15666,8 @@ msgstr "Keamanan & Operasi"
 msgid "Security code"
 msgstr "Kode keamanan"
 
+#: apps/mobile/app/new-bot.tsx
+#: apps/mobile/app/new-section.tsx
 #: apps/mobile/lib/collections/crm-sheets.tsx
 #: apps/web/src/pages/space/Artifacts.tsx
 #: apps/web/src/pages/space/collection-dialogs.tsx
@@ -17491,6 +17493,11 @@ msgstr "Endpoint model sedang dijeda. Lanjutkan di penyedia Anda atau pilih mode
 #: packages/i18n/src/run-error.ts
 msgid "The model hit its output limit before finishing its reply."
 msgstr "Model mencapai batas keluarannya sebelum menyelesaikan balasan."
+
+#. js-lingui-explicit-id
+#: packages/i18n/src/run-error.ts
+msgid "The model provider blocked this request. Rephrase it or choose another model."
+msgstr "Penyedia model memblokir permintaan ini. Ubah susunan kalimatnya atau pilih model lain."
 
 #. js-lingui-explicit-id
 #: packages/i18n/src/run-error.ts

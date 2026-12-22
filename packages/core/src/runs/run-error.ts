@@ -290,6 +290,9 @@ export function isMalformedToolCallArguments(details: string): boolean {
 const MODEL_GARBLED_OUTPUT =
   /^(?:(?:Provider (?:finish_reason|stopped with)|Unhandled stop reason): (?:MALFORMED_(?:RESPONSE|FUNCTION_CALL)|(?:network_)?error)$|Provider returned an empty response\b|[Tt]ool call validation failed\b|Parsing failed\. The model generated output that could not be parsed\b|Upstream request failed: \[api_error\] Upstream response was not valid JSON\b|(?:[\w.]+Error: )?unexpected tokens remaining in message header:)/;
 
+/** The provider's own rules refused this request; the same one is refused again. */
+const MODEL_REQUEST_BLOCKED = /^(?:Codex error: )?Request blocked\.?$/i;
+
 /** The provider cut off the model's reply, such as a half-written tool call, at its output limit. */
 const MODEL_OUTPUT_LIMIT_REACHED = /\bcut ?off by max_(?:completion_|output_)?tokens\b/i;
 
@@ -476,6 +479,18 @@ export function normalizeRunError(
       recovery: "model",
       kind: "context",
       status,
+      providerMessage: message,
+    };
+  }
+  if (MODEL_REQUEST_BLOCKED.test(message)) {
+    return {
+      summary: translate(
+        "The model provider blocked this request. Rephrase it or choose another model.",
+      ),
+      details,
+      recovery: "model",
+      kind: "output",
+      ...(status !== undefined ? { status } : {}),
       providerMessage: message,
     };
   }

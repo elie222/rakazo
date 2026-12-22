@@ -424,6 +424,14 @@ export function createGroupRepos(prisma: PrismaClient) {
 
     listSpaceGroupsForSpaces,
 
+    async groupExists(actor: Actor, groupId: string) {
+      const group = await prisma.chatGroup.findFirst({
+        where: { id: groupId, spaceId: actor.spaceId },
+        select: { id: true },
+      });
+      return group !== null;
+    },
+
     async getGroup(actor: Actor, groupId: string, options: { includeArchived?: boolean } = {}) {
       const group = await prisma.chatGroup.findFirst({
         where: {

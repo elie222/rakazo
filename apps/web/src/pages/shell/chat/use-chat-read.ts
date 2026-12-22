@@ -39,9 +39,12 @@ export function useChatRead({
     const hold = holds.get(id) ?? { count: 0 };
     hold.count++;
     holds.set(id, hold);
-    return () => {
-      hold.count--;
-      if (!hold.count && holds.get(id) === hold) holds.delete(id);
+    return {
+      current: () => holds.get(id) === hold,
+      release: () => {
+        hold.count--;
+        if (!hold.count && holds.get(id) === hold) holds.delete(id);
+      },
     };
   }, []);
   const [markedUnread, setMarkedUnread] = useState<{ visit: number; messageId: string } | null>(
@@ -93,7 +96,7 @@ export function useChatRead({
   );
   const markBotUnread = useCallback(
     async (id: string, messageId?: string) => {
-      const release = holdUnread(id);
+      const hold = holdUnread(id);
       const visit = readVisit.current.visit;
       try {
         // Through the chat's read queue, so a read already sent lands first and this one wins.
@@ -101,10 +104,12 @@ export function useChatRead({
           rpc.threads.markUnread({ botId: id, ...(messageId ? { messageId } : {}) }),
         );
       } catch (err) {
-        release();
+        hold.release();
         throw err;
       }
-      if (messageId && readVisit.current.visit === visit) setMarkedUnread({ visit, messageId });
+      if (messageId && readVisit.current.visit === visit && hold.current()) {
+        setMarkedUnread({ visit, messageId });
+      }
       updateBotUnread(id, true);
     },
     [readInOrder, updateBotUnread, holdUnread],
@@ -164,25 +169,25 @@ export function useChatRead({
   /** Mark as Unread from a group message: the next open starts the New divider there. */
   const markGroupUnreadFrom = useCallback(
     (groupId: string, messageId: string) => {
-      const release = holdUnread(groupId);
+      const hold = holdUnread(groupId);
       const visit = readVisit.current.visit;
       void readInOrder(`group:${groupId}`, () => rpc.threads.markUnread({ groupId, messageId }))
         .then(() => {
-          if (readVisit.current.visit === visit) {
+          if (readVisit.current.visit === visit && hold.current()) {
             setMarkedUnread({ visit, messageId });
           }
           setGroups((current) =>
             current.map((group) => (group.id === groupId ? { ...group, unread: true } : group)),
           );
         })
-        .catch(release);
+        .catch(hold.release);
     },
     [readInOrder, rpc, setGroups, holdUnread],
   );
 
   /** Mark as Read or Unread from the chat list. */
   function toggleGroupUnread(groupId: string, unread: boolean) {
-    const release = unread ? holdUnread(groupId) : undefined;
+    const hold = unread ? holdUnread(groupId) : undefined;
     if (!unread) {
       manuallyUnread.current.delete(groupId);
       if (readVisit.current.chat === `group:${groupId}`) setMarkedUnread(null);
@@ -200,7 +205,7 @@ export function useChatRead({
       )
       .catch(() => {
         // A failed Mark as Unread leaves the group as it was, readable again.
-        release?.();
+        hold?.release();
       });
   }
 

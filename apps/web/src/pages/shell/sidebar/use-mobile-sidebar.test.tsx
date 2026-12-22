@@ -23,7 +23,7 @@ function Harness() {
   latest = useMobileSidebar();
   return (
     <>
-      <button type="button" data-navigation-trigger="">
+      <button type="button" data-navigation-trigger="" {...latest.swipeHandlers}>
         Open navigation
       </button>
       <ComposerReplyPreview author="Helper" text="Quote" onDismiss={dismissReply} />
@@ -205,4 +205,29 @@ it("returns focus to the computer when it still covers the chat", () => {
   pressEscape();
   expect(document.activeElement).toBe(closeComputer);
   closeComputer.remove();
+});
+
+it("ignores a swipe started before navigation but accepts a fresh swipe", () => {
+  menuOpen = false;
+  mount(false);
+  const trigger = container!.querySelector("[data-navigation-trigger]")!;
+  function touch(type: "touchstart" | "touchend") {
+    const point = { clientX: type === "touchstart" ? 8 : 96, clientY: 20 };
+    const event = Object.assign(new Event(type, { bubbles: true }), {
+      touches: type === "touchstart" ? [point] : [],
+      changedTouches: [point],
+    });
+    act(() => {
+      trigger.dispatchEvent(event);
+    });
+  }
+
+  touch("touchstart");
+  act(() => latest.setMobileSidebarOpen(false));
+  touch("touchend");
+  expect(latest.mobileSidebarOpen).toBe(false);
+
+  touch("touchstart");
+  touch("touchend");
+  expect(latest.mobileSidebarOpen).toBe(true);
 });

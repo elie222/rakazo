@@ -15672,6 +15672,8 @@ msgstr "Security & Ops"
 msgid "Security code"
 msgstr "Security code"
 
+#: apps/mobile/app/new-bot.tsx
+#: apps/mobile/app/new-section.tsx
 #: apps/mobile/lib/collections/crm-sheets.tsx
 #: apps/web/src/pages/space/Artifacts.tsx
 #: apps/web/src/pages/space/collection-dialogs.tsx
@@ -17497,6 +17499,11 @@ msgstr "The model endpoint is paused. Resume it with your provider or choose ano
 #: packages/i18n/src/run-error.ts
 msgid "The model hit its output limit before finishing its reply."
 msgstr "The model hit its output limit before finishing its reply."
+
+#. js-lingui-explicit-id
+#: packages/i18n/src/run-error.ts
+msgid "The model provider blocked this request. Rephrase it or choose another model."
+msgstr "The model provider blocked this request. Rephrase it or choose another model."
 
 #. js-lingui-explicit-id
 #: packages/i18n/src/run-error.ts

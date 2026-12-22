@@ -15672,6 +15672,8 @@ msgstr "Bảo mật & Vận hành"
 msgid "Security code"
 msgstr "Mã bảo mật"
 
+#: apps/mobile/app/new-bot.tsx
+#: apps/mobile/app/new-section.tsx
 #: apps/mobile/lib/collections/crm-sheets.tsx
 #: apps/web/src/pages/space/Artifacts.tsx
 #: apps/web/src/pages/space/collection-dialogs.tsx
@@ -17497,6 +17499,11 @@ msgstr "Endpoint của mô hình đang tạm dừng. Hãy bật lại ở nhà c
 #: packages/i18n/src/run-error.ts
 msgid "The model hit its output limit before finishing its reply."
 msgstr "Mô hình chạm giới hạn đầu ra trước khi trả lời xong."
+
+#. js-lingui-explicit-id
+#: packages/i18n/src/run-error.ts
+msgid "The model provider blocked this request. Rephrase it or choose another model."
+msgstr "Nhà cung cấp mô hình đã chặn yêu cầu này. Hãy diễn đạt lại hoặc chọn mô hình khác."
 
 #. js-lingui-explicit-id
 #: packages/i18n/src/run-error.ts

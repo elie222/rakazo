@@ -15672,6 +15672,8 @@ msgstr "אבטחה ותפעול"
 msgid "Security code"
 msgstr "קוד אבטחה"
 
+#: apps/mobile/app/new-bot.tsx
+#: apps/mobile/app/new-section.tsx
 #: apps/mobile/lib/collections/crm-sheets.tsx
 #: apps/web/src/pages/space/Artifacts.tsx
 #: apps/web/src/pages/space/collection-dialogs.tsx
@@ -17497,6 +17499,11 @@ msgstr "נקודת הקצה של המודל מושהית. אפשר לחדש או
 #: packages/i18n/src/run-error.ts
 msgid "The model hit its output limit before finishing its reply."
 msgstr "המודל הגיע למגבלת הפלט שלו לפני שסיים את התשובה."
+
+#. js-lingui-explicit-id
+#: packages/i18n/src/run-error.ts
+msgid "The model provider blocked this request. Rephrase it or choose another model."
+msgstr "ספק המודל חסם את הבקשה הזו. אפשר לנסח אותה מחדש או לבחור מודל אחר."
 
 #. js-lingui-explicit-id
 #: packages/i18n/src/run-error.ts

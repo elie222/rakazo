@@ -15672,6 +15672,8 @@ msgstr "الأمان والعمليات"
 msgid "Security code"
 msgstr "رمز الأمان"
 
+#: apps/mobile/app/new-bot.tsx
+#: apps/mobile/app/new-section.tsx
 #: apps/mobile/lib/collections/crm-sheets.tsx
 #: apps/web/src/pages/space/Artifacts.tsx
 #: apps/web/src/pages/space/collection-dialogs.tsx
@@ -17497,6 +17499,11 @@ msgstr "نقطة نهاية النموذج متوقفة مؤقتًا. استأن
 #: packages/i18n/src/run-error.ts
 msgid "The model hit its output limit before finishing its reply."
 msgstr "بلغ النموذج حد المخرجات قبل إنهاء رده."
+
+#. js-lingui-explicit-id
+#: packages/i18n/src/run-error.ts
+msgid "The model provider blocked this request. Rephrase it or choose another model."
+msgstr "حظر مزوّد النموذج هذا الطلب. أعد صياغته أو اختر نموذجًا آخر."
 
 #. js-lingui-explicit-id
 #: packages/i18n/src/run-error.ts

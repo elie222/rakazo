@@ -171,10 +171,11 @@ export default function NewBot() {
         <View style={{ alignItems: "center", marginTop: 8, marginBottom: 24 }}>
           <BotAvatar color={appearance.color} identity={identity} avatarSet={avatarSet} size={96} />
         </View>
-        {spaces.length > 1 ? (
+        {spaces.length > 1 || (targetMissing && spaces.length === 1) ? (
           <View style={{ marginBottom: 20 }}>
             <MenuPicker
               label={t`Space`}
+              placeholder={t`Select`}
               choices={spaces.map((space) => ({ key: space.id, label: space.name }))}
               value={spaceId ?? ""}
               onChange={setSpaceId}

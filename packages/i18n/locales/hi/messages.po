@@ -15672,6 +15672,8 @@ msgstr "सुरक्षा और ऑप्स"
 msgid "Security code"
 msgstr "सुरक्षा कोड"
 
+#: apps/mobile/app/new-bot.tsx
+#: apps/mobile/app/new-section.tsx
 #: apps/mobile/lib/collections/crm-sheets.tsx
 #: apps/web/src/pages/space/Artifacts.tsx
 #: apps/web/src/pages/space/collection-dialogs.tsx
@@ -17497,6 +17499,11 @@ msgstr "मॉडल एंडपॉइंट रुका हुआ है। �
 #: packages/i18n/src/run-error.ts
 msgid "The model hit its output limit before finishing its reply."
 msgstr "मॉडल अपना जवाब पूरा करने से पहले अपनी आउटपुट सीमा तक पहुँच गया।"
+
+#. js-lingui-explicit-id
+#: packages/i18n/src/run-error.ts
+msgid "The model provider blocked this request. Rephrase it or choose another model."
+msgstr "मॉडल प्रदाता ने इस अनुरोध को ब्लॉक कर दिया। इसे दूसरे शब्दों में लिखें या कोई दूसरा मॉडल चुनें।"
 
 #. js-lingui-explicit-id
 #: packages/i18n/src/run-error.ts

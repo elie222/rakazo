@@ -15672,6 +15672,8 @@ msgstr "보안 및 운영"
 msgid "Security code"
 msgstr "보안 코드"
 
+#: apps/mobile/app/new-bot.tsx
+#: apps/mobile/app/new-section.tsx
 #: apps/mobile/lib/collections/crm-sheets.tsx
 #: apps/web/src/pages/space/Artifacts.tsx
 #: apps/web/src/pages/space/collection-dialogs.tsx
@@ -17497,6 +17499,11 @@ msgstr "모델 엔드포인트가 일시 중지되었습니다. 제공업체에�
 #: packages/i18n/src/run-error.ts
 msgid "The model hit its output limit before finishing its reply."
 msgstr "모델이 답변을 끝내기 전에 출력 한도에 도달했습니다."
+
+#. js-lingui-explicit-id
+#: packages/i18n/src/run-error.ts
+msgid "The model provider blocked this request. Rephrase it or choose another model."
+msgstr "모델 제공자에서 이 요청을 차단했습니다. 요청을 다르게 표현하거나 다른 모델을 선택하세요."
 
 #. js-lingui-explicit-id
 #: packages/i18n/src/run-error.ts

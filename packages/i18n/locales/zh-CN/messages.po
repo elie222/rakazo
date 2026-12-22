@@ -15672,6 +15672,8 @@ msgstr "安全与运维"
 msgid "Security code"
 msgstr "安全码"
 
+#: apps/mobile/app/new-bot.tsx
+#: apps/mobile/app/new-section.tsx
 #: apps/mobile/lib/collections/crm-sheets.tsx
 #: apps/web/src/pages/space/Artifacts.tsx
 #: apps/web/src/pages/space/collection-dialogs.tsx
@@ -17497,6 +17499,11 @@ msgstr "模型端点已暂停。请在提供商处恢复它，或选择其他模
 #: packages/i18n/src/run-error.ts
 msgid "The model hit its output limit before finishing its reply."
 msgstr "模型在完成回复前达到了输出上限。"
+
+#. js-lingui-explicit-id
+#: packages/i18n/src/run-error.ts
+msgid "The model provider blocked this request. Rephrase it or choose another model."
+msgstr "模型提供商拦截了此请求。请换种说法，或选择其他模型。"
 
 #. js-lingui-explicit-id
 #: packages/i18n/src/run-error.ts

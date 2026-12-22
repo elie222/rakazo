@@ -15666,6 +15666,8 @@ msgstr "ความปลอดภัยและการปฏิบัติ
 msgid "Security code"
 msgstr "รหัสความปลอดภัย"
 
+#: apps/mobile/app/new-bot.tsx
+#: apps/mobile/app/new-section.tsx
 #: apps/mobile/lib/collections/crm-sheets.tsx
 #: apps/web/src/pages/space/Artifacts.tsx
 #: apps/web/src/pages/space/collection-dialogs.tsx
@@ -17491,6 +17493,11 @@ msgstr "เอนด์พอยต์ของโมเดลหยุดชั
 #: packages/i18n/src/run-error.ts
 msgid "The model hit its output limit before finishing its reply."
 msgstr "โมเดลถึงขีดจำกัดเอาต์พุตก่อนตอบกลับจะเสร็จ"
+
+#. js-lingui-explicit-id
+#: packages/i18n/src/run-error.ts
+msgid "The model provider blocked this request. Rephrase it or choose another model."
+msgstr "ผู้ให้บริการโมเดลบล็อกคำขอนี้ ลองเรียบเรียงคำขอใหม่หรือเลือกโมเดลอื่น"
 
 #. js-lingui-explicit-id
 #: packages/i18n/src/run-error.ts

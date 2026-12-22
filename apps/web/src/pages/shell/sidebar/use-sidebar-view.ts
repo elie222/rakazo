@@ -18,6 +18,7 @@ import { useDesktopRecentBots } from "./use-desktop-recent-bots";
  */
 export function useSidebarView({
   filter,
+  rosterRefreshed,
   setFilter,
   userId,
   isMobile,
@@ -30,6 +31,7 @@ export function useSidebarView({
   now,
   openSpaceChat,
 }: {
+  rosterRefreshed: boolean;
   filter: string | null;
   setFilter: (value: string | null) => void;
   userId: string | undefined;
@@ -87,12 +89,14 @@ export function useSidebarView({
   );
   useEffect(() => {
     if (
+      // A revisited Space can still show an older set of organizations.
+      rosterRefreshed &&
       filter &&
       spaces.length &&
       (inbox.options.length < 2 || !inbox.options.some(({ value }) => value === filter))
     )
       setFilter(null);
-  }, [filter, spaces.length, inbox.options, setFilter]);
+  }, [rosterRefreshed, filter, spaces.length, inbox.options, setFilter]);
   const sidebarGroups = useMemo(() => {
     const sections = sidebarGroupsForSpaces(
       inbox.spaces,

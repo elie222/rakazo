@@ -8,7 +8,7 @@ import type {
   SettingsScope,
   ThinkingLevel,
 } from "@rakazo/contracts";
-import { modelRoleChoiceKey } from "@rakazo/contracts";
+import { canAddModelRoleChoice, modelRoleChoiceKey } from "@rakazo/contracts";
 
 /** The same model on another connection is another row. */
 export function sameModelRoleChoice(left: ModelRoleChoice, right: ModelRoleChoice): boolean {
@@ -109,6 +109,7 @@ export function createModelRoleSettings(
       }
       if (state.busy || state.stale || !state.settings) return;
       const patch = typeof update === "function" ? update(state.settings) : update;
+      if (!Object.keys(patch).length) return;
       const current = generation;
       publish({ settings: { ...state.settings, ...patch }, error: null });
       const queue = pendingWrites.get(scopeKey) ?? { tail: Promise.resolve(), failures: 0 };
@@ -166,6 +167,35 @@ export function moreModelsSectionState({
     ...(hasVideoModels ? (["video"] as const) : []),
   ];
   return { mainSeesImages, roles, hasMoreModels: roles.length > 0 };
+}
+
+export function modelRolePrimaryPatch(current: ModelRoleSettings, primary: ModelRoleChoice | null) {
+  return {
+    primary,
+    backups: primary
+      ? current.backups.filter((item) => !sameModelRoleChoice(item, primary))
+      : current.backups,
+  };
+}
+
+/** Resolve the original fallback against the refreshed list. A stale pick must
+ * never replace another row, promote a backup or recreate a removed fallback. */
+export function modelRoleFallbackPatch(
+  current: ModelRoleSettings,
+  target: ModelRoleChoice | "add",
+  choice: ModelRoleChoice,
+): Partial<ModelRoleSettings> {
+  const { primary, backups } = current;
+  const index =
+    target === "add"
+      ? backups.length
+      : backups.findIndex((item) => sameModelRoleChoice(item, target));
+  if (index < 0 || (target !== "add" && sameModelRoleChoice(target, choice))) return {};
+  const others = backups.filter((_, i) => i !== index);
+  if (!canAddModelRoleChoice(choice, primary ? [primary, ...others] : others)) return {};
+  const next = [...backups];
+  next[index] = choice;
+  return { backups: next };
 }
 
 /**

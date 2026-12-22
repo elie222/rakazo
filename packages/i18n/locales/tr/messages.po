@@ -15672,6 +15672,8 @@ msgstr "Güvenlik ve Operasyon"
 msgid "Security code"
 msgstr "Güvenlik kodu"
 
+#: apps/mobile/app/new-bot.tsx
+#: apps/mobile/app/new-section.tsx
 #: apps/mobile/lib/collections/crm-sheets.tsx
 #: apps/web/src/pages/space/Artifacts.tsx
 #: apps/web/src/pages/space/collection-dialogs.tsx
@@ -17497,6 +17499,11 @@ msgstr "Model uç noktası duraklatıldı. Sağlayıcından devam ettir veya ba�
 #: packages/i18n/src/run-error.ts
 msgid "The model hit its output limit before finishing its reply."
 msgstr "Model, yanıtını bitirmeden çıktı sınırına ulaştı."
+
+#. js-lingui-explicit-id
+#: packages/i18n/src/run-error.ts
+msgid "The model provider blocked this request. Rephrase it or choose another model."
+msgstr "Model sağlayıcı bu isteği engelledi. İsteği yeniden ifade edin veya başka bir model seçin."
 
 #. js-lingui-explicit-id
 #: packages/i18n/src/run-error.ts

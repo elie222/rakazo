@@ -77,10 +77,13 @@ export function ChatFindBar({
       const next = findTextRanges(transcript, query);
       setFound((previous) => {
         const selected = previous.ranges[previous.index];
-        const kept = selected ? next.findIndex((range) => sameStart(range, selected)) : -1;
+        const kept =
+          selected && !selected.collapsed
+            ? next.findIndex((range) => sameStart(range, selected))
+            : -1;
         return {
           ranges: next,
-          index: kept === -1 ? Math.min(previous.index, next.length - 1) : kept,
+          index: kept === -1 ? Math.min(previous.index, Math.max(0, next.length - 1)) : kept,
         };
       });
     },
