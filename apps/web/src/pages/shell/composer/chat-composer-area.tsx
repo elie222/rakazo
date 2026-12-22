@@ -1,7 +1,7 @@
 import { Trans, useLingui } from "@lingui/react/macro";
 import type { AgentSkillCatalogEntry, Bot, Group, ThreadMessage } from "@rakazo/contracts";
 import { chatThreadKey, messageAuthorName, shownBotThreadId } from "@rakazo/core";
-import type { ComponentProps } from "react";
+import type { ComponentProps, RefObject } from "react";
 import { useEffect } from "react";
 import { forwardComposerOffers } from "../../../lib/composer/composer-draft";
 import type { ArtifactTarget } from "../../../lib/pages/artifact-open";
@@ -43,6 +43,7 @@ export function ChatComposerArea({
   openChatSettings,
   setPanel,
   setModelFocusRequest,
+  transcriptScroll,
   onOpenAsk,
 }: {
   composer: ReturnType<typeof useComposerActions>;
@@ -77,7 +78,9 @@ export function ChatComposerArea({
   openChatSettings: (kind: "bot" | "group", id: string) => void;
   setPanel: (panel: Panel) => void;
   setModelFocusRequest: (request: number) => void;
-  /** Scrolls to a request's card. */
+  /** The transcript's scroller. */
+  transcriptScroll: RefObject<HTMLElement | null>;
+  /** Scrolls to a request's card and moves the focus there. */
   onOpenAsk: (messageId: string) => void;
 }) {
   const { t } = useLingui();
@@ -110,7 +113,7 @@ export function ChatComposerArea({
           <Trans>Teaching in progress. Stop teaching before sending a new message.</Trans>
         </div>
       ) : null}
-      <PendingAsks requests={view.pendingAsks} onOpen={onOpenAsk} />
+      <PendingAsks requests={view.pendingAsks} scrollRef={transcriptScroll} onOpen={onOpenAsk} />
       <Composer
         key={draftKey}
         draftKey={point ? "" : draftKey}

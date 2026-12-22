@@ -2,6 +2,7 @@ import { plural } from "@lingui/core/macro";
 import { useLingui } from "@lingui/react/macro";
 import { Button } from "@rakazo/ui-web";
 import { CircleHelp } from "lucide-react";
+import type { RefObject } from "react";
 import { useEffect, useState } from "react";
 
 export type PendingAsk = { messageId: string; text: string };
@@ -12,13 +13,19 @@ export type PendingAsk = { messageId: string; text: string };
  */
 export function PendingAsks({
   requests,
+  scrollRef,
   onOpen,
 }: {
   requests: readonly PendingAsk[];
+  /** The transcript's scroller. */
+  scrollRef: RefObject<HTMLElement | null>;
   onOpen: (messageId: string) => void;
 }) {
   const { t } = useLingui();
-  const inView = useRowsInView(requests.map((request) => request.messageId));
+  const inView = useRowsInView(
+    requests.map((request) => request.messageId),
+    scrollRef,
+  );
   const offScreen = requests.filter((request) => !inView.has(request.messageId));
   const next = offScreen[0];
   if (!next) return null;
@@ -51,10 +58,11 @@ export function PendingAsks({
 }
 
 /**
- * The ids among `ids` whose transcript rows are at least half on screen. A row scrolled out of
- * the transcript is clipped by it, so the viewport is the root.
+ * The ids among `ids` whose transcript rows are on screen: at least half of the row shows, or the
+ * row is so tall that it fills at least half of the transcript. The floating header and composer
+ * cover the scroll padding, so a row behind them does not count.
  */
-function useRowsInView(ids: readonly string[]) {
+function useRowsInView(ids: readonly string[], scrollRef: RefObject<HTMLElement | null>) {
   const [inView, setInView] = useState<ReadonlySet<string>>(() => new Set());
   const key = ids.join("\n");
   useEffect(() => {
@@ -66,25 +74,47 @@ function useRowsInView(ids: readonly string[]) {
     const rows = new Map<string, Element>();
     const visible = new Set<string>();
     const publish = () => setInView(new Set(visible));
-    const observer = new IntersectionObserver(
-      (entries) => {
-        for (const entry of entries) {
-          const id = (entry.target as HTMLElement).dataset.messageId;
-          if (!id) continue;
-          if (entry.intersectionRatio >= 0.5) visible.add(id);
-          else visible.delete(id);
-        }
-        publish();
-      },
-      { threshold: 0.5 },
-    );
+    let scroller: HTMLElement | null = null;
+    let observer: IntersectionObserver | null = null;
+    const observe = (root: HTMLElement) => {
+      const { scrollPaddingTop, scrollPaddingBottom } = getComputedStyle(root);
+      const inset = (padding: string) => -(Number.parseFloat(padding) || 0);
+      return new IntersectionObserver(
+        (entries) => {
+          for (const entry of entries) {
+            const id = (entry.target as HTMLElement).dataset.messageId;
+            if (!id) continue;
+            const height = entry.rootBounds?.height ?? 0;
+            const fills = height > 0 && entry.intersectionRect.height >= height / 2;
+            if (entry.intersectionRatio >= 0.5 || fills) visible.add(id);
+            else visible.delete(id);
+          }
+          publish();
+        },
+        {
+          root,
+          rootMargin: `${inset(scrollPaddingTop)}px 0px ${inset(scrollPaddingBottom)}px 0px`,
+          // Steps small enough to notice when a tall row starts to fill the transcript.
+          threshold: Array.from({ length: 21 }, (_, step) => step / 20),
+        },
+      );
+    };
     // Rows mount and unmount as the transcript pages and jumps, so follow them.
     const sync = () => {
       let removed = false;
+      // Another chat mounts another scroller.
+      if (scrollRef.current !== scroller) {
+        observer?.disconnect();
+        rows.clear();
+        removed = visible.size > 0;
+        visible.clear();
+        scroller = scrollRef.current;
+        observer = scroller ? observe(scroller) : null;
+      }
       for (const id of wanted) {
-        const row = document.querySelector(`[data-message-id="${CSS.escape(id)}"]`);
+        const row = scroller?.querySelector(`[data-message-id="${CSS.escape(id)}"]`);
         const previous = rows.get(id);
-        if (row === previous) continue;
+        if (row === previous || !observer) continue;
         if (previous) observer.unobserve(previous);
         if (row) {
           rows.set(id, row);
@@ -101,8 +131,8 @@ function useRowsInView(ids: readonly string[]) {
     sync();
     return () => {
       mutations.disconnect();
-      observer.disconnect();
+      observer?.disconnect();
     };
-  }, [key]);
+  }, [key, scrollRef]);
   return inView;
 }

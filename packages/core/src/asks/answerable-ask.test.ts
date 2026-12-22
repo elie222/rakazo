@@ -48,6 +48,28 @@ describe("pendingAskRequests", () => {
     expect(pendingAskRequests(null, "me")).toEqual([]);
   });
 
+  it("lists only the open takeover of a run that paused again, with its reason", () => {
+    const snapshot = {
+      activeRuns: [{ id: "paused", status: "waiting_takeover", userId: "me" }],
+      messages: [
+        {
+          id: "settled",
+          runId: "paused",
+          blocks: [{ kind: "computer", state: "Done", text: "Sign in to the shop" }],
+        },
+        {
+          id: "open",
+          runId: "paused",
+          blocks: [{ kind: "computer", state: "Needs you", text: "Enter the **code** you got" }],
+        },
+      ],
+    };
+
+    expect(pendingAskRequests(snapshot, "me")).toEqual([
+      { messageId: "open", text: "Enter the code you got" },
+    ]);
+  });
+
   it("keeps a tool question's literal text", () => {
     const snapshot = {
       activeRuns: [{ id: "working", status: "running", userId: "me" }],

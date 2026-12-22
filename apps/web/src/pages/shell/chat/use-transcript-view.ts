@@ -1,9 +1,10 @@
-import type { Bot, Group, ThreadSnapshot } from "@rakazo/contracts";
+import type { Bot, Group, ThreadMessage, ThreadSnapshot } from "@rakazo/contracts";
 import {
   activeThreadRuns,
   answerableAskMessageIds,
   dismissableAskMessageIds,
   foldPeerReplies,
+  groupVoiceChats,
   isActive,
   isRunWorking,
   pendingAskRequests,
@@ -14,6 +15,22 @@ import { useCallback, useMemo } from "react";
 import type { ArtifactTarget } from "../../../lib/pages/artifact-open";
 import { FALLBACK_BOT_COLOR } from "./chat-shared";
 import { resolveTranscriptMemberName as groupTranscriptMemberName } from "./transcript-member-name";
+
+/** The open requests that have a card to jump to. A voice call's row shows only what was said. */
+export function shownAskRequests(
+  snapshot: ThreadSnapshot | null,
+  messages: ThreadMessage[],
+  meId: string | undefined,
+) {
+  const requests = pendingAskRequests(snapshot, meId);
+  if (requests.length === 0) return requests;
+  const inCall = new Set(
+    groupVoiceChats(messages).flatMap((item) =>
+      item.kind === "voiceChat" ? item.messages.map((message) => message.id) : [],
+    ),
+  );
+  return requests.filter((request) => !inCall.has(request.messageId));
+}
 
 /** What the open chat's transcript shows: its snapshot, the runs working in it, and who is who. */
 export function useTranscriptView({
@@ -51,13 +68,13 @@ export function useTranscriptView({
     () => dismissableAskMessageIds(activeSnapshot, meId),
     [activeSnapshot, meId],
   );
-  const pendingAsks = useMemo(
-    () => pendingAskRequests(activeSnapshot, meId),
-    [activeSnapshot, meId],
-  );
   const transcript = useMemo(
     () => foldPeerReplies(activeSnapshot?.messages ?? [], { includePeerReceipts: true }),
     [activeSnapshot?.messages],
+  );
+  const pendingAsks = useMemo(
+    () => shownAskRequests(activeSnapshot, transcript.messages, meId),
+    [activeSnapshot, meId, transcript],
   );
   const artifactTarget = useMemo<ArtifactTarget>(
     () => (inGroup ? { groupId: groupId ?? "" } : { botId: active?.id ?? "" }),

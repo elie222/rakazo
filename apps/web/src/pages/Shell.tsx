@@ -787,7 +787,8 @@ function SpaceShell({ sidebarScrollRef }: { sidebarScrollRef: Ref<HTMLDivElement
             openChatSettings={openChatSettings}
             setPanel={setPanel}
             setModelFocusRequest={setModelFocusRequest}
-            onOpenAsk={jumpToReplyMessage}
+            transcriptScroll={thread.messageScroll}
+            onOpenAsk={(messageId) => jumpToReplyMessage(messageId, { focus: true })}
           />
         }
       >

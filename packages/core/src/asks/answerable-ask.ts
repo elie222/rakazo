@@ -1,5 +1,6 @@
 import { plainTextFromMarkdown } from "../messages/markdown-plain.js";
 import { isSecretAskBlock } from "../runs/action-approval.js";
+import { TAKEOVER_COMPUTER_PENDING_STATE } from "../threads/thread-message-updates.js";
 
 type AskSnapshot = {
   messages: readonly {
@@ -8,6 +9,8 @@ type AskSnapshot = {
     blocks: readonly {
       kind: string;
       status?: string;
+      /** A computer card's state: a settled takeover keeps its card in the chat. */
+      state?: string;
       input?: string;
       approvalEffectId?: string;
       text?: string;
@@ -66,13 +69,15 @@ export function pendingAskRequests(
     const block = message.blocks.find(
       (candidate) =>
         (candidate.kind === "ask" && candidate.status !== "answered") ||
-        (candidate.kind === "tool_question" && candidate.status === "pending"),
+        (candidate.kind === "tool_question" && candidate.status === "pending") ||
+        (candidate.kind === "computer" && candidate.state === TAKEOVER_COMPUTER_PENDING_STATE),
     );
-    if (block?.kind === "ask") {
+    if (!block) return [];
+    if (block.kind !== "tool_question") {
       return [{ messageId: message.id, text: plainTextFromMarkdown(block.text ?? "") }];
     }
     // A tool question's message is literal text, as its card shows it, not Markdown.
-    const question = block?.question;
+    const question = block.question;
     const literal = typeof question === "object" ? (question.message ?? "") : "";
     return [{ messageId: message.id, text: literal.replace(/\s+/g, " ").trim() }];
   });
