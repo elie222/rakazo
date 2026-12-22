@@ -235,3 +235,35 @@ export const COMPUTER_CONTROL_HEARTBEAT_MS = 15_000;
  * mobile apps check in every 60 seconds, so this leaves them a margin.
  */
 export const COMPUTER_CONTROL_LEASE_MS = 90_000;
+
+/** Drop the body without reading it. React Native may follow redirects despite manual mode. */
+export async function screenProbeStatus(
+  url: string,
+  {
+    credentials,
+    checkResponseUrl,
+    fetchImpl,
+    signal,
+  }: {
+    credentials: "omit" | "same-origin";
+    checkResponseUrl?: boolean;
+    fetchImpl: typeof fetch;
+    signal?: AbortSignal;
+  },
+): Promise<number | null> {
+  try {
+    const response = await fetchImpl(url, {
+      cache: "no-store",
+      credentials,
+      redirect: "manual",
+      signal,
+    });
+    void response.body?.cancel().catch(() => undefined);
+    if (response.type === "opaqueredirect") return 0;
+    if (checkResponseUrl && (response.redirected || (response.url && response.url !== url)))
+      return 0;
+    return response.status;
+  } catch {
+    return null;
+  }
+}

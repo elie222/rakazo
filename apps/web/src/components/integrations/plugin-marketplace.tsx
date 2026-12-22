@@ -6,12 +6,13 @@ import type {
   PluginPart,
   PluginPreview,
 } from "@rakazo/contracts";
-import { MCP_OAUTH_CLIENT_REQUIRED, PluginPreviewSchema } from "@rakazo/contracts";
+import { MCP_OAUTH_CLIENT_REQUIRED } from "@rakazo/contracts";
 import {
   activeOrganizationForSpace,
   canShareWithOrganization,
-  installedPluginParts,
   organizationOfSpace,
+  pluginInstallDetails,
+  pluginInstallInput,
   pluginInstallIsReadOnly,
   pluginInstallScope,
   pluginServerSetup,
@@ -287,13 +288,7 @@ export function PluginDetail({
     organizationScope,
   );
   const readOnly = pluginInstallIsReadOnly(install, organizationScope, canShare);
-  const parts = install ? installedPluginParts(install.config) : [];
-  const servers =
-    install && parts.includes("connector")
-      ? allServers.filter((server) => server.installId === install.id)
-      : [];
-  const parsed = install ? PluginPreviewSchema.safeParse(install.config) : null;
-  const detail = parsed?.success ? parsed.data : preview;
+  const { parts, detail, servers, toggle } = pluginInstallDetails(install, preview, allServers);
   const installed = Boolean(install);
 
   useEffect(() => {
@@ -330,31 +325,20 @@ export function PluginDetail({
     }
   }
 
-  /** The first part installs the plugin; later changes keep its pinned version. */
   const setParts = (key: string, next: PluginPart[], failure: string) =>
     run(
       key,
       async () => {
         if (install) await client.capabilities.pluginParts({ id: install.id, parts: next });
         else if (preview)
-          await client.capabilities.install({
-            kind: "plugin",
-            name: preview.name,
-            source: preview.pinnedSource ?? selection.source,
-            pluginDigest: preview.digest,
-            ...(organizationScope ? { organization: true } : {}),
-            config: {},
-            pluginParts: next,
-          });
+          await client.capabilities.install(
+            pluginInstallInput(preview, selection.source, organizationScope, next),
+          );
         setConfirmRemove(false);
         await onChanged();
       },
       failure,
     );
-  const toggle = (part: PluginPart, on: boolean) =>
-    on
-      ? [...parts.filter((value) => value !== part), part]
-      : parts.filter((value) => value !== part);
 
   const signIn = (server: McpServer) =>
     run(

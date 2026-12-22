@@ -5,6 +5,8 @@
   "private": true,
   "type": "module",
   "exports": {
+    "./agent-import-errors": "./src/bots/agent-import-errors.ts",
+    "./signup-survey": "./src/account/signup-survey.ts",
     "./activity": "./src/activity.ts",
     "./activity-preview": "./src/activity-preview.ts",
     "./avatar-messages": "./src/avatar-messages.ts",
