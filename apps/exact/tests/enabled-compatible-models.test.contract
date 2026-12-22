@@ -4,8 +4,8 @@ answer fetch "https://rakazo.test/api/auth/sign-in/email" with 200 {"token":"fix
 answer fetch "https://rakazo.test/rpc/me" with 200 {"json":{"userId":"u1","name":"Ada","email":"ada@rakazo.test","spaceId":"s1"}}
 answer fetch "https://rakazo.test/rpc/spaces/list" with 200 {"json":{"current":{"id":"s1","name":"Personal","bots":[],"groups":[]},"spaces":[{"id":"s1","name":"Personal","bots":[],"groups":[]}]}}
 answer fetch "https://rakazo.test/rpc/models/list" with 200 {"json":[{"provider":"openai-compatible","providerName":"Custom server","id":"custom","label":"Custom","placeholder":true}]}
-answer fetch "https://rakazo.test/rpc/models/credentials" with 200 {"json":[{"id":"c1","provider":"openai-compatible","label":"Example gateway","modelId":"main-model","baseUrl":"https://models.example.test/v1","hasKey":false,"enabledModelIds":["main-model","existing-model"]}]}
-answer fetch "https://rakazo.test/rpc/models/probeOpenAiCompatible" with 200 {"json":{"models":["main-model","existing-model","extra-model"]}}
+answer fetch "https://rakazo.test/rpc/models/credentials" with 200 {"json":[{"id":"c1","provider":"openai-compatible","label":"Example gateway","modelId":"main-model","baseUrl":"https://models.example.test/v1","hasKey":false,"modelLabels":{"main-model":"Saved default","existing-model":"Saved   title","a":"Retired title"},"enabledModelIds":["main-model","existing-model","a"]}]}
+answer fetch "https://rakazo.test/rpc/models/probeOpenAiCompatible" with 200 {"json":{"models":["main-model","extra-model","a","b","c","d","e","f","g"],"modelLabels":{"main-model":"Chat","extra-model":"Chat"}}}
 
 test "A compatible connection can enable another discovered model"
   type "server" "rakazo.test"
@@ -18,12 +18,50 @@ test "A compatible connection can enable another discovered model"
   clock +500
   clock data
   clock settle
+  expect text "connection-model" == "Chat (main-model)"
   tap "connection-enabled-models"
+  type "connection-enabled-models-search" "Saved title"
+  expect tree has "connection-enabled-model-0"
+  expect tree missing "connection-enabled-model-1"
+  type "connection-enabled-models-search" "Saved   title"
+  expect tree has "connection-enabled-model-0"
+  type "connection-enabled-models-search" "Retired title"
+  expect tree missing "connection-enabled-model-0"
+  type "connection-enabled-models-search" ""
   expect tree has "connection-enabled-model-0"
   expect tree has "connection-enabled-model-1"
-  tap "connection-enabled-model-1"
-  answer fetch "https://rakazo.test/rpc/models/connect" with 200 {"json":{"id":"c1","provider":"openai-compatible","modelId":"main-model","enabledModelIds":["main-model","existing-model","extra-model"]}}
+  tap "connection-enabled-model-2"
+  answer fetch "https://rakazo.test/rpc/models/connect" with 200 {"json":{"id":"c1","provider":"openai-compatible","modelId":"main-model","enabledModelIds":["main-model","existing-model","a","extra-model"]}}
   tap "connection-save"
   clock data
   clock settle
   expect tree has "connection-notice"
+
+test "A partial probe keeps the saved default title"
+  answer fetch "https://rakazo.test/rpc/models/probeOpenAiCompatible" with 200 {"json":{"models":["extra-model"]}}
+  type "server" "rakazo.test"
+  type "email" "ada@rakazo.test"
+  type "password" "correct-password"
+  tap "sign-in-submit"
+  clock data
+  type "home" "/settings/models/connection/c1"
+  clock data
+  clock +500
+  clock data
+  clock settle
+  expect text "connection-model" == "Saved default"
+
+test "A partial probe disambiguates the default against a saved model"
+  answer fetch "https://rakazo.test/rpc/models/credentials" with 200 {"json":[{"id":"c1","provider":"openai-compatible","label":"Example gateway","modelId":"main-model","baseUrl":"https://models.example.test/v1","hasKey":false,"modelLabels":{"main-model":"Chat (main-model)","existing-model":"Chat (existing-model)","a":"Retired title"},"originalModelNames":{"main-model":"Chat","existing-model":"Chat"},"enabledModelIds":["main-model","existing-model","a"]}]}
+  answer fetch "https://rakazo.test/rpc/models/probeOpenAiCompatible" with 200 {"json":{"models":["main-model"],"modelLabels":{"main-model":"Chat"}}}
+  type "server" "rakazo.test"
+  type "email" "ada@rakazo.test"
+  type "password" "correct-password"
+  tap "sign-in-submit"
+  clock data
+  type "home" "/settings/models/connection/c1"
+  clock data
+  clock +500
+  clock data
+  clock settle
+  expect text "connection-model" == "Chat (main-model)"
