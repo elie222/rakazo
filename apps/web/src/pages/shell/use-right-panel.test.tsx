@@ -62,3 +62,13 @@ it("closes group settings while the next bot's saved routine is loading", () => 
     expect(render("bot", true).panel).toBe("routines");
   });
 });
+
+it("consumes a panel choice when the same chat regains its key", () => {
+  withPanel((render) => {
+    expect(render("group").panel).toBe("group-settings");
+    const pending = render();
+    act(() => pending.setPanel("create-group"));
+    expect(render("group").panel).toBe("create-group");
+    expect(render("bot", true).panel).toBe("routines");
+  });
+});
