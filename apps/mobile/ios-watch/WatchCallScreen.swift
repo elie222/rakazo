@@ -62,7 +62,8 @@ struct WatchCallScreen: View {
   private var status: LocalizedStringKey {
     if call.away { return "Reconnecting…" }
     switch call.phase {
-    case .connecting: return "Connecting…"
+    case .connecting:
+      return call.hearing && !call.muted ? "Listening · Connecting…" : "Connecting…"
     case .listening: return call.muted ? "Muted" : "Listening"
     case .thinking: return "Thinking"
     case .speaking: return call.onlyTapInterrupts ? "Tap to interrupt" : "Speaking"

@@ -83,6 +83,10 @@ a bot's chat starts a live call from the watch. So do **Talk to Bot** and a bot 
 Without one, and for bots outside the Space the iPhone has open, they record a message. **Open App**
 on the watch face shows your chats.
 
+You can speak as soon as the watch says **Listening**, even while the call still connects. The watch
+keeps up to 30 seconds of what you say in memory, sends it once your server accepts the call, and
+drops it if you hang up or the call does not start.
+
 The call goes straight from the watch to your server, so it also works without the iPhone nearby,
 and goes on with your wrist down. Interrupt the bot by speaking, or tap the screen while it talks.
 

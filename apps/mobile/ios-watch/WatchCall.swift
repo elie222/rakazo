@@ -21,6 +21,8 @@ final class WatchCall: WatchCallLinkHost {
   private(set) var ending: Ending?
   /// Work went to the bot during the call, so it can ask for something.
   private(set) var handedOver = 0
+  /// The microphone is on, so the caller can speak, even while the call still connects.
+  private(set) var hearing = false
   var muted = false
 
   /// Reads the saved access, or asks the iPhone for a new one.
@@ -32,6 +34,9 @@ final class WatchCall: WatchCallLinkHost {
   @ObservationIgnored private var opened: WatchCallAccess?
   @ObservationIgnored private let callId = UUID().uuidString.lowercased()
   @ObservationIgnored private var readyAt: Date?
+  /// What the caller said before the call was ready. It goes to the server only once that has
+  /// accepted the call, and with it checked who calls and what they agreed to share.
+  @ObservationIgnored private var early = WatchCallBacklog()
   @ObservationIgnored private var renewed = false
   @ObservationIgnored private var awayCue: Task<Void, Never>?
   @ObservationIgnored private var awayCued = false
@@ -67,13 +72,17 @@ final class WatchCall: WatchCallLinkHost {
     guard await AVAudioApplication.requestRecordPermission() else {
       return finish(.failed(.microphone))
     }
+    guard ending == nil else { return }
+    // The caller speaks right after the tap, so the microphone does not wait for the iPhone.
+    let opening = Task { try await access(false) }
+    do { try await audio.start() } catch { return finish(.failed(.sound)) }
     do {
-      opened = try await access(false)
+      let access = try await opening.value
+      guard ending == nil else { return }
+      opened = access
     } catch {
       return finish(.failed(.access(error as? WatchFailure ?? .unavailable)))
     }
-    guard ending == nil else { return }
-    do { try await audio.start() } catch { return finish(.failed(.sound)) }
     connect()
   }
 
@@ -108,6 +117,7 @@ final class WatchCall: WatchCallLinkHost {
     awayCue?.cancel()
     link?.end()
     link = nil
+    early = WatchCallBacklog()
     audio.stop()
     WKInterfaceDevice.current().play(ending == .done ? .stop : .failure)
     if let readyAt, let opened {
@@ -121,8 +131,16 @@ final class WatchCall: WatchCallLinkHost {
 
   private func captured(_ data: Data) {
     link?.beat()
-    guard !muted, !leaving, readyAt != nil, !(audio.playing && audio.hearsItself) else { return }
-    link?.sendAudio(data.base64EncodedString())
+    guard ending == nil else { return }
+    if !hearing {
+      hearing = true
+      WKInterfaceDevice.current().play(.start)
+    }
+    guard !muted, !leaving, !(audio.playing && audio.hearsItself) else { return }
+    let payload = data.base64EncodedString()
+    if readyAt != nil { link?.sendAudio(payload) }
+    // Losing words without a sign would be worse than a call that did not start.
+    else if !early.keep(payload) { finish(.failed(.start)) }
   }
 
   private func drained() {
@@ -152,7 +170,8 @@ final class WatchCall: WatchCallLinkHost {
     case "ready":
       readyAt = .now
       phase = .listening
-      WKInterfaceDevice.current().play(.start)
+      link?.sendBacklog(early)
+      early = WatchCallBacklog()
     case "audio":
       guard let payload = message.payload, let data = Data(base64Encoded: payload) else { return }
       let now = ProcessInfo.processInfo.systemUptime
