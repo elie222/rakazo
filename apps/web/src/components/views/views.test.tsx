@@ -206,4 +206,24 @@ describe("collection views", () => {
     await act(async () => host.querySelector("button")!.click());
     expect(onSelect).toHaveBeenCalledWith(updated);
   });
+
+  it("keeps a select option named __none__ distinct from unassigned records", async () => {
+    const status = { ...fields[1]!, options: [{ id: "__none__", label: "Deferred" }] };
+    const assigned = { ...records[0]!, values: { title: "Later", status: "__none__" } };
+    const unset = { ...records[0]!, id: "rec-2", values: { title: "New" } };
+    await act(async () =>
+      root.render(
+        <CollectionBoardView
+          fields={[fields[0]!, status]}
+          records={[assigned, unset]}
+          onSelectRecord={vi.fn()}
+        />,
+      ),
+    );
+    expect(
+      Array.from(host.querySelectorAll("section"), (section) =>
+        Array.from(section.querySelectorAll("button"), (card) => card.textContent),
+      ),
+    ).toEqual([["Later"], ["New"]]);
+  });
 });

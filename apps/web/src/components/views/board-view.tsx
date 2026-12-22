@@ -13,7 +13,7 @@ import { SquareKanban } from "lucide-react";
 import { useId } from "react";
 
 const RECORD_DRAG_TYPE = "application/x-rakazo-collection-record";
-const UNASSIGNED_COLUMN = "__none__";
+const UNASSIGNED_COLUMN = "";
 
 type BoardProps = {
   fields: readonly CollectionField[];
