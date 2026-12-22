@@ -155,6 +155,7 @@ export function useRoutineEditor({
   }
   const routineRunPending = useRef(false);
   const addSkillRoutine = useCallback((name: string, prompt: string) => {
+    leaveRoutine();
     setRoutineDraft({ ...emptyRoutineDraftState(), name, prompt });
     setRevealedWebhookSecrets({});
     setEditingRoutine(null);
@@ -162,20 +163,13 @@ export function useRoutineEditor({
   }, []);
 
   function restoreRoutine(routine: Routine | null) {
+    leaveRoutine();
     setEditingRoutine(routine);
     setRoutineDraft(routine ? draftStateFromRoutine(routine) : emptyRoutineDraftState());
     setRevealedWebhookSecrets({});
-  }
-  function editRoutine(routine: Routine) {
-    setRoutineDraft(draftStateFromRoutine(routine));
-    setRevealedWebhookSecrets({});
-    setEditingRoutine(routine);
   }
   function startRoutine(routine?: Routine) {
-    setRoutineDraft(routine ? draftStateFromRoutine(routine) : emptyRoutineDraftState());
-    setRevealedWebhookSecrets({});
-    setEditingRoutine(routine ?? null);
-    setRoutineError(null);
+    restoreRoutine(routine ?? null);
     setPanel("routine");
   }
   function resetRoutineTarget() {
@@ -491,7 +485,7 @@ export function useRoutineEditor({
     deleteDialogProps,
     editingRoutine,
     restoreRoutine,
-    editRoutine,
+    editRoutine: restoreRoutine,
     startRoutine,
     runFromList: runningRoutine
       ? undefined

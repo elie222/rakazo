@@ -430,3 +430,22 @@ it("keeps whole the words set in chat when another field is saved or the routine
   });
   expect(create).toHaveBeenCalledWith(expect.objectContaining({ eventFilters }));
 });
+
+it.each(["success", "failure"])("drops %s after a new link", async (outcome) => {
+  act(() => editor.editRoutine(routine));
+  let saving!: Promise<void>;
+  act(() => {
+    saving = editor.editorProps!.onSave() as unknown as Promise<void>;
+  });
+  const other = { ...routine, id: "routine-2", name: "Weekly" };
+  act(() => editor.editRoutine(other));
+  await act(async () => {
+    if (outcome === "success") finishUpdate.resolve({ ...routine, prompt: "Check in." });
+    else finishUpdate.reject(new Error("Save failed"));
+    await saving;
+  });
+  expect(editor.editingRoutine).toEqual(other);
+  expect(editor.editorProps!.draft.prompt).toBe(other.prompt);
+  expect(editor.editorProps!.error).toBeNull();
+  expect(editor.editorProps!.saving).toBe(false);
+});
