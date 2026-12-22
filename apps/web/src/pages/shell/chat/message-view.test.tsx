@@ -519,7 +519,7 @@ it("opens a direct chat mention but keeps the same name in a URL and email liter
   );
   const bubble = container.querySelector('[data-testid="message-user-bubble"]')!;
   const chips = [...bubble.querySelectorAll("button")].filter(
-    (button) => button.textContent === "Coder",
+    (button) => button.textContent === "@Coder",
   );
   expect(chips).toHaveLength(1);
   act(() => chips[0]!.click());

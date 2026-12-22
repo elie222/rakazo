@@ -17,6 +17,8 @@ import {
 } from "./composer-mentions.js";
 import { mentionedGroupBotIds } from "./group-mentions.js";
 
+import { userMentionTargets } from "./user-mentions.js";
+
 describe("buildComposerMentionOptions", () => {
   it("offers other people only in groups and keeps their names and IDs on send", () => {
     const roster = {
@@ -492,6 +494,22 @@ describe("splitMentionText", () => {
       { text: ", " },
       { text: "@everyone", target: targets[2] },
       { text: "!" },
+    ]);
+  });
+
+  it("keeps a shared longer name plain without linking its unique prefix", () => {
+    const text = "ask @Research Writer and @Research";
+    const roster = userMentionTargets(
+      [
+        { botId: "short", name: "Research", color: "orange" },
+        { botId: "long", name: "Research Writer", color: "green" },
+      ],
+      text,
+      [{ id: "other", name: "research writer", color: "blue" }],
+    );
+    expect(splitMentionText(text, roster)).toEqual([
+      { text: "ask @Research Writer and " },
+      { text: "@Research", target: expect.objectContaining({ id: "short" }) },
     ]);
   });
 

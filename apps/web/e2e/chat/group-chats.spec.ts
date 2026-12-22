@@ -180,9 +180,12 @@ test("create group from + and see two bots in one transcript", async ({ page }, 
   });
   const transcript = page.getByTestId("transcript");
   const sent = transcript.getByTestId("message-user-bubble").filter({ hasText: "gather sources." });
-  await expect(sent.getByRole("button", { name: "Researcher", exact: true })).toBeVisible();
-  await expect(sent.getByRole("button", { name: "Research Writer", exact: true })).toBeVisible();
+  await expect(sent.getByRole("button", { name: "@Researcher", exact: true })).toBeVisible();
+  await expect(sent.getByRole("button", { name: "@Research Writer", exact: true })).toBeVisible();
   await captureScreenshot(page, testInfo, "sent-mentions");
+  await sent.selectText();
+  expect(await page.evaluate(() => window.getSelection()?.toString())).toBe(sentText);
+  await page.evaluate(() => window.getSelection()?.removeAllRanges());
   const researcherMessage = transcript
     .locator("[data-message-id]")
     .filter({ has: page.getByText("Researcher", { exact: true }) })

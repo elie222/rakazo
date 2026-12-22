@@ -4,7 +4,14 @@ import { everyoneWords, groupMentionNames } from "./group-mentions.js";
 
 /** A bot a sent message can name with `@Name`, or everyone in the group. */
 export type UserMentionTarget =
-  | { kind: "bot"; id: string; name: string; color: string; avatarSet?: BotAvatarSet }
+  | {
+      kind: "bot";
+      id: string;
+      name: string;
+      color: string;
+      avatarSet?: BotAvatarSet;
+      ambiguous?: boolean;
+    }
   | { kind: "everyone"; id: "everyone"; name: string };
 
 /**
@@ -33,14 +40,15 @@ export function userMentionTargets(
     members.length >= 2
       ? everyoneWords(names).filter((word) => word === "everyone" || written.has(word))
       : [];
-  const counts = new Map<string, number>(everyone.map((word) => [word, 1]));
+  const counts = new Map<string, number>();
   for (const { name } of named)
     counts.set(name.toLowerCase(), (counts.get(name.toLowerCase()) ?? 0) + 1);
   const targets: UserMentionTarget[] = named
-    .filter(({ name }) => counts.get(name.toLowerCase()) === 1)
+    .filter(({ name }) => !everyone.includes(name.toLowerCase()))
     .map(({ member, name }) => ({
       kind: "bot",
       id: member.botId,
+      ambiguous: counts.get(name.toLowerCase()) !== 1,
       name,
       color: member.color,
       avatarSet: member.avatarSet,
