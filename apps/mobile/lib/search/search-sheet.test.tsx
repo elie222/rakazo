@@ -646,3 +646,18 @@ it.each(["session", "server", "selection"])(
     expect(state.selectSpace).toHaveBeenCalledOnce();
   },
 );
+
+it("drops a server hit missing from the inbox when another space wins during dismissal", async () => {
+  state.search.mockResolvedValue([{ ...message, botId: "bot-outside-roster" }]);
+  await type("matching");
+  await act(async () => vi.advanceTimersByTime(200));
+  const held = deferred();
+  state.dismiss.mockReturnValueOnce(held.promise);
+  await act(async () => row("Found note, Message").click());
+  expect(state.dismiss).toHaveBeenCalledOnce();
+  await act(async () => {
+    await selectSpace("space-b");
+    held.resolve();
+  });
+  expect(state.replace).not.toHaveBeenCalled();
+});
