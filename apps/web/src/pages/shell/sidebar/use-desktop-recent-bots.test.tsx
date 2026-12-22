@@ -85,3 +85,29 @@ function makeBot(day: number, spaceId: string): SpaceBot {
     updatedAt: `2026-12-0${day}T00:00:00.000Z`,
   };
 }
+
+it("retries a rejected tray update on the next equivalent roster refresh", async () => {
+  const publish = vi.fn(async (_bots: DesktopRecentBot[]) => {});
+  publish.mockRejectedValueOnce(new Error("Tray unavailable"));
+  vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+  vi.stubGlobal("rakazoDesktop", {
+    tray: { setRecentBots: publish, onOpenBot: () => () => {} },
+  });
+  const root = createRoot(document.createElement("div"));
+  const openSpaceChat = { current: vi.fn() };
+  function Fixture() {
+    useDesktopRecentBots([{ bots: [] }], "user", 0, openSpaceChat);
+    return null;
+  }
+
+  try {
+    await act(async () => root.render(<Fixture />));
+    await act(async () => root.render(<Fixture />));
+    expect(publish).toHaveBeenCalledTimes(2);
+    await act(async () => root.render(<Fixture />));
+    expect(publish).toHaveBeenCalledTimes(2);
+  } finally {
+    await act(async () => root.unmount());
+    vi.unstubAllGlobals();
+  }
+});
