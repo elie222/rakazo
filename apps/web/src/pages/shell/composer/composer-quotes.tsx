@@ -64,7 +64,7 @@ function Citation({
   function cancel() {
     setOpen(false);
     if (saved === null) remove();
-    else actions.comment(index, saved);
+    else if (saved !== (quote.comment ?? "")) actions.comment(index, saved);
     onSave();
   }
   function finish(send: boolean) {
