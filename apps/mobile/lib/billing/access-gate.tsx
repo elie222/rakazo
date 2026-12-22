@@ -42,7 +42,13 @@ export function useAppAccess() {
         const token = await settledSessionSnapshot();
         if (!token.ok) throw new Error("Session unavailable");
         if (!token.value) return (await hasSignedInBefore()) ? "sign-in" : "sign-up";
-        return (await me.queryFn(context)).billingEnabled ? "billing" : "self-hosted";
+        try {
+          return (await me.queryFn(context)).billingEnabled ? "billing" : "self-hosted";
+        } catch (error) {
+          // Replace any prior approval so an offline retry cannot undo a rejection.
+          if (isServerUnreachable(error)) throw error;
+          return { error };
+        }
       },
     },
     queryClient,
@@ -64,13 +70,14 @@ export function useAppAccess() {
     if (session.data === "self-hosted") forgetReferrals();
     if (session.data === "billing" && billing.data) rememberReferral(space, billing.data.referral);
   }, [space, session.data, billing.data]);
+  const rejection = typeof session.data === "object" ? session.data : null;
   const failed =
-    session.isError && (!session.data || !isServerUnreachable(session.error))
+    rejection || (session.isError && (!session.data || !isServerUnreachable(session.error)))
       ? "session"
       : session.data === "billing" && billing.isError && !billing.data
         ? "billing"
         : null;
-  const error = failed === "session" ? session.error : billing.error;
+  const error = failed === "session" ? (session.error ?? rejection?.error) : billing.error;
   useEffect(() => {
     if (failed)
       reportMobileError(

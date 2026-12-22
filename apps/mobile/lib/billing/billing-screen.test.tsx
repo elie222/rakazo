@@ -327,10 +327,8 @@ it.each(["me", "billing/status"])(
 );
 
 it("keeps verified chat visible during a failed session refresh but honors a rejection", async () => {
-  mocks.rpc
-    .mockResolvedValue({ billingEnabled: true })
-    .mockResolvedValueOnce({ billingEnabled: true })
-    .mockResolvedValueOnce(status);
+  const verified = async (method: string) => (method === "me" ? { billingEnabled: true } : status);
+  mocks.rpc.mockImplementation(verified);
   await act(async () => root.render(<ProtectedRoute />));
   const queryKey = [...rpcQuery("me").queryKey, "access"];
   mocks.rpc.mockRejectedValue(new TypeError("Network request failed"));
@@ -339,6 +337,15 @@ it("keeps verified chat visible during a failed session refresh but honors a rej
   mocks.rpc.mockRejectedValue(Object.assign(new Error("Unauthorized"), { status: 401 }));
   await act(async () => queryClient.refetchQueries({ queryKey }));
   expect(button("retry")).toBeTruthy();
+  mocks.rpc.mockRejectedValue(new TypeError("Network request failed"));
+  await act(async () => button("retry").click());
+  await act(async () => {
+    await vi.waitFor(() => expect(queryClient.isFetching({ queryKey })).toBe(0));
+  });
+  expect(button("retry")).toBeTruthy();
+  mocks.rpc.mockImplementation(verified);
+  await act(async () => button("retry").click());
+  expect(container.textContent).toBe("chat");
 });
 
 it("opens self-hosted chats without requesting billing", async () => {
