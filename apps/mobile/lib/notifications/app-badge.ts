@@ -5,7 +5,7 @@ type InboxChats = {
   groups: readonly { unread?: boolean }[];
 };
 
-let written: number | null = null;
+let written: { count: number } | null = null;
 let generation = 0;
 
 /** Chats with unread replies across every Space in the inbox: what the app icon shows. */
@@ -30,10 +30,11 @@ export function forgetAppBadge(): void {
 
 /** Puts the count on the app icon, writing only when it changes. iOS ignores it without permission. */
 export async function syncAppBadge(count: number): Promise<void> {
-  if (count === written) return;
-  written = count;
+  if (count === written?.count) return;
+  const write = { count };
+  written = write;
   const set = await Notifications.setBadgeCountAsync(count).catch(() => false);
-  if (!set && written === count) written = null;
+  if (!set && written === write) written = null;
 }
 
 /** Capture when an inbox request starts; pre-foreground responses cannot overwrite a push. */
