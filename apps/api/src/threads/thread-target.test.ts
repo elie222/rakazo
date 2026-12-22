@@ -1009,7 +1009,7 @@ describe("threadSnapshot", () => {
 
   it.each([
     ["shows a failure over an older unanswered question", "waiting_input", 1, "run-failed"],
-    ["shows a question asked after the failure", "waiting_input", 3, "run-active"],
+    ["shows a question an older run asked after the failure", "waiting_input", 3, "run-active"],
     ["keeps older running work over a failure", "running", 1, "run-active"],
     ["keeps an older takeover over a failure", "waiting_takeover", 1, "run-active"],
   ])("%s", async (_, status, second, shown) => {
@@ -1025,7 +1025,8 @@ describe("threadSnapshot", () => {
       error: status === "failed" ? "sign-in expired" : null,
       startedAt: null,
       completedAt: null,
-      createdAt: new Date(Date.UTC(2026, 7, 23, 0, 0, second)),
+      createdAt: new Date(Date.UTC(2026, 7, 23, 0, 0, 0)),
+      updatedAt: new Date(Date.UTC(2026, 7, 23, 0, 0, second)),
     });
     const active = run("run-active", status, second);
     const tx = {
@@ -1038,7 +1039,10 @@ describe("threadSnapshot", () => {
         findMany: vi.fn().mockResolvedValue([]),
       },
       run: {
-        findFirst: vi.fn().mockResolvedValue(run("run-failed", "failed", 2)),
+        findFirst: vi.fn().mockResolvedValue({
+          ...run("run-failed", "failed", 2),
+          completedAt: new Date(Date.UTC(2026, 7, 23, 0, 0, 2)),
+        }),
         findMany: groupRunFindMany({ active: [active] }),
       },
     };
