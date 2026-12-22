@@ -332,6 +332,21 @@ it("writes an answer only when it changed, without rescanning the folder", async
   expect(state.lists).toBe(lists);
 });
 
+it("waits for an active observer if a read turns off while loading from disk", async () => {
+  await answerAndSave(catalogRead(), [app]);
+  relaunch();
+  const pending = deferred<typeof state.verified>();
+  state.loadVerified.mockReturnValueOnce(pending.promise);
+  const shown = open(catalogRead());
+  shown.setOptions({ ...catalogRead(), enabled: false });
+  pending.resolve(state.verified);
+  await flush();
+  await flush();
+  expect(shown.getCurrentResult().data).toBeUndefined();
+  shown.setOptions({ ...catalogRead(), enabled: true });
+  await vi.waitFor(() => expect(shown.getCurrentResult().data).toEqual([app]));
+});
+
 it("paints a read that a screen turns on after opening it", async () => {
   await answerAndSave(catalogRead(), [app]);
   relaunch();
