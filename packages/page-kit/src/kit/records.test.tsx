@@ -292,6 +292,47 @@ describe("record components", () => {
     expect(last()?.change).toEqual({ kind: "update", recordId: "a", values: { stage: "won" } });
   });
 
+  it("reaches every card of a long column", async () => {
+    render(<App id={declare()} />);
+    const many = Array.from({ length: 150 }, (_, n) =>
+      record(`r${n}`, { name: `Deal ${n}`, stage: "lead" }),
+    );
+    await answer(last(), page(many));
+    const cards = () => host.querySelectorAll(".rk-board-card").length;
+    expect(cards()).toBe(100);
+    act(() =>
+      [...host.querySelectorAll<HTMLElement>(".rk-board-column button")]
+        .find((item) => item.textContent === "Show more")
+        ?.click(),
+    );
+    expect(cards()).toBe(150);
+  });
+
+  it("takes any text for choices without options, and saves an untouched switch as off", async () => {
+    function Form({ id }: { id: string }) {
+      return <RecordForm list={useCollection(id)} />;
+    }
+    render(<Form id={declare()} />);
+    const fields: PageCollectionField[] = [
+      { id: "name", name: "Name", type: "text", primary: true },
+      { id: "source", name: "Source", type: "select" },
+      { id: "tags", name: "Tags", type: "multi_select" },
+      { id: "paid", name: "Paid", type: "boolean", required: true },
+    ];
+    await answer(last(), page([], { fields }));
+    const name = type("Name", "A".repeat(60));
+    expect(name.isConnected).toBe(true);
+    type("Source", "Referral");
+    type("Tags", "new, big");
+    await click("Add");
+    expect(last()?.change?.values).toEqual({
+      name: "A".repeat(60),
+      source: "Referral",
+      tags: ["new", " big"],
+      paid: false,
+    });
+  });
+
   it("only shows records to a reader who may not change them", async () => {
     render(<App id={declare()} />);
     await answer(last(), page([record("a", { name: "Acme", amount: 5 })], { can: [] }));

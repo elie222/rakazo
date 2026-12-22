@@ -130,6 +130,21 @@ function LinkedChoices({
   return <Choices label={field.name} options={options} value={value} onChange={onChange} />;
 }
 
+/** One line or a taller box, by the text it opened with: swapping while typing would lose the cursor. */
+function TextValue({
+  label,
+  value,
+  onChange,
+}: {
+  label: string;
+  value: string;
+  onChange: (value: unknown) => void;
+}) {
+  const [tall] = useState(() => value.length > LONG_TEXT || value.includes("\n"));
+  const Control = tall ? TextArea : Input;
+  return <Control label={label} value={value} onChange={onChange} />;
+}
+
 const INPUT_TYPES = { number: "number", date: "date", url: "url", email: "email", phone: "tel" };
 
 function FieldInput({
@@ -147,6 +162,8 @@ function FieldInput({
     case "boolean":
       return <Toggle label={field.name} value={value === true} onChange={onChange} />;
     case "select":
+      if (!options.length)
+        return <Input label={field.name} value={textOf(value)} onChange={onChange} />;
       return (
         <Select
           label={field.name}
@@ -157,19 +174,21 @@ function FieldInput({
         />
       );
     case "multi_select":
+      if (!options.length)
+        return (
+          <Input
+            label={field.name}
+            value={listOf(value).join(",")}
+            onChange={(text: string) => onChange(text ? text.split(",") : [])}
+          />
+        );
       return (
         <Choices label={field.name} options={options} value={listOf(value)} onChange={onChange} />
       );
     case "relation":
       return <LinkedChoices field={field} value={listOf(value)} onChange={onChange} />;
-    case "text": {
-      const text = textOf(value);
-      return text.length > LONG_TEXT || text.includes("\n") ? (
-        <TextArea label={field.name} value={text} onChange={onChange} />
-      ) : (
-        <Input label={field.name} value={text} onChange={onChange} />
-      );
-    }
+    case "text":
+      return <TextValue label={field.name} value={textOf(value)} onChange={onChange} />;
     default:
       return (
         <Input
@@ -215,6 +234,11 @@ export function RecordForm({
     (field) => field.type !== "relation" || field.source,
   );
 
+  // A switch nobody touched shows as off, so it is saved as off.
+  const switchedOff = Object.fromEntries(
+    shown.filter((field) => field.type === "boolean").map((field) => [field.id, false]),
+  );
+
   async function submit() {
     if (!list || saving) return;
     setSaving(true);
@@ -224,7 +248,7 @@ export function RecordForm({
         ? Object.keys(draft).length
           ? await list.update(editing.id, draft)
           : editing
-        : await list.create({ ...starting, ...draft });
+        : await list.create({ ...switchedOff, ...starting, ...draft });
       setDraft({});
       onSaved?.(saved);
       // Ready for the next one, without raising a phone's keyboard over what was just added.
@@ -527,13 +551,16 @@ export function RecordBoard({
   const [open, setOpen] = useState<Open>(null);
   const [over, setOver] = useState<string | null>(null);
   const [error, setError] = useState("");
+  /** How many cards each column shows, once more were asked for. */
+  const [shown, setShown] = useState<Record<string, number>>({});
   const list = asList(given);
   if (!list) return null;
   if (list.status !== "ready") return <ListNotice list={list} />;
   const group =
     list.fields.find((field) => field.id === groupBy && field.type === "select") ??
     list.fields.find((field) => field.type === "select");
-  if (!group) return <RecordTable list={list} records={some} fields={fields} format={format} />;
+  if (!group?.options?.length)
+    return <RecordTable list={list} records={some} fields={fields} format={format} />;
   const records = shownRecords(list, some);
   const custom = format && typeof format === "object" ? format : undefined;
   const heading = titleField(list.fields);
@@ -588,7 +615,7 @@ export function RecordBoard({
               <span>{column.label}</span>
               <span className="rk-board-count">{words.number(column.records.length)}</span>
             </div>
-            {column.records.slice(0, BOARD_CARDS).map((record) => (
+            {column.records.slice(0, shown[column.id] ?? BOARD_CARDS).map((record) => (
               <button
                 key={record.id}
                 type="button"
@@ -619,10 +646,19 @@ export function RecordBoard({
                 })}
               </button>
             ))}
-            {column.records.length > BOARD_CARDS ? (
-              <span className="rk-note">
-                {words.t("moreCount", { count: column.records.length - BOARD_CARDS })}
-              </span>
+            {column.records.length > (shown[column.id] ?? BOARD_CARDS) ? (
+              <button
+                type="button"
+                className="rk-board-add"
+                onClick={() =>
+                  setShown((old) => ({
+                    ...old,
+                    [column.id]: (old[column.id] ?? BOARD_CARDS) + BOARD_CARDS,
+                  }))
+                }
+              >
+                {words.t("showMore")}
+              </button>
             ) : null}
             {add !== false && list.canCreate && column.id ? (
               <button

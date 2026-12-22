@@ -57,7 +57,9 @@ function parseValue(field: CollectionField, value: unknown): unknown {
     case "select":
       return optionOf(field, value);
     case "multi_select":
-      return [...new Set(listOf(field, value).map((item) => optionOf(field, item)))];
+      return [...new Set(listOf(field, value).map((item) => optionOf(field, item)))].filter(
+        Boolean,
+      );
     default:
       return textOf(field, value);
   }
