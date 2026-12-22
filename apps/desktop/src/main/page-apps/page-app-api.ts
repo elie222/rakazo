@@ -53,7 +53,7 @@ export class PageAppRequestError extends Error {
 
 type Fetch = typeof fetch;
 
-async function* lines(body: ReadableStream<Uint8Array>): AsyncGenerator<string> {
+export async function* lines(body: ReadableStream<Uint8Array>): AsyncGenerator<string> {
   const decoder = new TextDecoder();
   let buffered = "";
   for await (const chunk of body) {
@@ -65,6 +65,7 @@ async function* lines(body: ReadableStream<Uint8Array>): AsyncGenerator<string> 
       end = buffered.indexOf("\n");
     }
   }
+  buffered += decoder.decode();
   if (buffered) yield buffered;
 }
 
