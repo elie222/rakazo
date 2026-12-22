@@ -78,6 +78,20 @@ describe("ChatModelPicker", () => {
       input.dispatchEvent(new Event("input", { bubbles: true }));
     });
 
+  it("accepts keyboard selection when there is no search field", async () => {
+    const list = choices(2).slice(1);
+    render(list, list[0]!.key);
+    await act(async () => container.querySelector<HTMLButtonElement>("button#model")!.click());
+    await vi.waitFor(() => expect(document.activeElement?.closest("[cmdk-root]")).toBeTruthy());
+    const last = options().at(-1)!.getAttribute("aria-label");
+    for (const key of ["End", "Enter"]) {
+      act(() => {
+        document.activeElement!.dispatchEvent(new KeyboardEvent("keydown", { key, bubbles: true }));
+      });
+    }
+    expect(onChange).toHaveBeenCalledWith(list.find((choice) => choice.label === last)!.key);
+  });
+
   it("lists a short list in the popover without a search box", () => {
     render(choices(9), "");
     expect(container.querySelector("select")).toBeNull();
