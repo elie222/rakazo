@@ -966,7 +966,9 @@ export const Transcript = memo(function Transcript({
       <span role="status" data-testid="reply-announcement" className="sr-only">
         {announcement}
       </span>
-      {quoteDraft ? <QuoteSelectionButton range={quoteDraft.range} onQuote={applyQuote} /> : null}
+      {quoteDraft ? (
+        <QuoteSelectionButton range={quoteDraft.range} scrollRef={scrollRef} onQuote={applyQuote} />
+      ) : null}
       <Button
         ref={jumpButtonRef}
         variant="floating"

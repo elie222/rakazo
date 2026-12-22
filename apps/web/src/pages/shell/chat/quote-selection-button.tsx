@@ -2,6 +2,7 @@ import { useLingui } from "@lingui/react/macro";
 import { selectionPlacement } from "@rakazo/core/page-review";
 import { Button, cn } from "@rakazo/ui-web";
 import { TextQuote } from "lucide-react";
+import type { RefObject } from "react";
 import { memo, useLayoutEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { isDetachedRange } from "../../../lib/chat/quote-selection";
@@ -11,9 +12,11 @@ import { isApplePlatform, quoteShortcutLabel } from "../shell-shortcuts";
 
 export const QuoteSelectionButton = memo(function QuoteSelectionButton({
   range,
+  scrollRef,
   onQuote,
 }: {
   range: Range;
+  scrollRef: RefObject<HTMLDivElement | null>;
   onQuote: () => void;
 }) {
   const { t } = useLingui();
@@ -30,6 +33,11 @@ export const QuoteSelectionButton = memo(function QuoteSelectionButton({
       return;
     }
     const rect = range.getBoundingClientRect();
+    const viewport = scrollRef.current?.getBoundingClientRect();
+    if (viewport && (rect.bottom <= viewport.top || rect.top >= viewport.bottom)) {
+      setPlacement(null);
+      return;
+    }
     const width = buttonRef.current?.offsetWidth ?? 0;
     const height = buttonRef.current?.offsetHeight ?? 0;
     setPlacement(selectionPlacement(rect, width, height, window.innerWidth));
