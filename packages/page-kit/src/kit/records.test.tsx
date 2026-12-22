@@ -282,6 +282,22 @@ describe("record components", () => {
     expect(host.querySelector(".rk-undo")).toBeNull();
   });
 
+  it("does not bring back a rejected edit when the next edit also fails", async () => {
+    render(<App id={declare()} />);
+    const fields = [{ id: "done", name: "Done", type: "boolean" }, ...FIELDS];
+    await answer(last(), page([record("a", { name: "Item", done: false })], { fields }));
+    const box = host.querySelector<HTMLInputElement>("tbody input[type=checkbox]")!;
+    await act(async () => box.click());
+    const first = last();
+    await act(async () => box.click());
+    const second = last();
+    expect(first?.change?.values).toEqual({ done: true });
+    expect(second?.change?.values).toEqual({ done: false });
+    await answer(first, { error: "failed" });
+    await answer(second, { error: "failed" });
+    expect(box.checked).toBe(false);
+  });
+
   it("ticks a yes or no in place at once, and takes it back when that was refused", async () => {
     render(<App id={declare()} />);
     const fields = [{ id: "done", name: "Done", type: "boolean" }, ...FIELDS];

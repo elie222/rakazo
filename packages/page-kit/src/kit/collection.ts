@@ -178,6 +178,8 @@ function subscribe(listener: () => void) {
   };
 }
 
+const rejected = new WeakMap<PageRecord, PageRecord>();
+
 /** Shows an edit at once, before the server has it; returns how to take it back. */
 function preview(store: Store, { recordId, values }: { recordId: string; values: Values }) {
   const old = store.records.find((item) => item.id === recordId);
@@ -192,7 +194,13 @@ function preview(store: Store, { recordId, values }: { recordId: string; values:
   const swap = (from: PageRecord, to: PageRecord) =>
     commit(store, { records: store.records.map((item) => (item === from ? to : item)) });
   swap(old, shown);
-  return () => swap(shown, old);
+  return () => {
+    // A later edit may still hold this preview as its rollback target.
+    rejected.set(shown, old);
+    let previous = old;
+    while (rejected.has(previous)) previous = rejected.get(previous)!;
+    swap(shown, previous);
+  };
 }
 
 async function change(store: Store, wanted: PageCollectionChange): Promise<PageRecord | null> {
