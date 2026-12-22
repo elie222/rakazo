@@ -1,7 +1,9 @@
-import { execFileSync, spawnSync } from "node:child_process";
+import { execFileSync, spawn, spawnSync } from "node:child_process";
 import { generateKeyPairSync, sign } from "node:crypto";
+import { once } from "node:events";
 import {
   appendFileSync,
+  copyFileSync,
   existsSync,
   mkdirSync,
   mkdtempSync,
@@ -110,6 +112,26 @@ describe.runIf(process.platform === "linux" && process.arch === "x64")("install-
     writeFileSync(other, "");
     expect(run("--uninstall")).toMatchObject({ status: 0 });
     expect([appDir, entry, other].map((file) => existsSync(file))).toEqual([false, false, true]);
+  });
+
+  it("leaves an open unpacked app alone", async () => {
+    await release("1.2.3", false);
+    expect(run()).toMatchObject({ status: 0 });
+    const binary = path.join(appDir, "app/rakazo");
+    copyFileSync("/bin/bash", binary);
+    const app = spawn(binary, ["-c", "read"], { stdio: ["pipe", "ignore", "ignore"] });
+    await once(app, "spawn");
+    try {
+      for (const result of [run(), run("--uninstall")]) {
+        expect(result.status).toBe(1);
+        expect(result.stderr).toContain("Rakazo is open.");
+      }
+      expect(existsSync(binary)).toBe(true);
+    } finally {
+      app.stdin.end();
+      await once(app, "exit");
+    }
+    expect(run("--uninstall")).toMatchObject({ status: 0 });
   });
 
   it("keeps the installed app when a download does not match its signature", async () => {

@@ -47,6 +47,14 @@ can_mount() {
   [[ "$mountpoint" == /* ]]
 }
 
+# An open unpacked app still reads its files, so they cannot be replaced or removed under it.
+require_closed() {
+  local exe
+  for exe in /proc/[0-9]*/exe; do
+    [[ ! "$exe" -ef "$1/app/rakazo" ]] || fail "Rakazo is open. Quit it, then run this script again."
+  done
+}
+
 main() {
   local uninstall=false version="" base="${RAKAZO_DOWNLOAD_BASE:-}"
   while (($#)); do
@@ -69,6 +77,7 @@ main() {
   # The app looks for an entry with this exact name when it registers rakazo:// links at launch.
   local entry="$data/applications/rakazo.desktop"
 
+  require_closed "$dir"
   if [[ "$uninstall" == true ]]; then
     if grep -qsF "$dir/rakazo" "$entry"; then rm -f -- "$entry"; fi
     rm -rf -- "$dir"
@@ -127,6 +136,7 @@ LAUNCH
     image="$staging/launch"
   fi
 
+  require_closed "$dir"
   cp -- "$staging/squashfs-root/$icon" "$dir/rakazo.png"
   rm -rf -- "$dir/app"
   if [[ "$unpacked" == true ]]; then mv -- "$staging/squashfs-root" "$dir/app"; fi
