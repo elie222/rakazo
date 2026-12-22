@@ -540,3 +540,26 @@ it("keeps the controls disabled after a delete until the screen has closed", asy
   expect(button("Delete")?.disabled).toBe(true);
   expect((await headerSave()).disabled).toBe(true);
 });
+
+it("keeps trailing input and retries against the saved revision", async () => {
+  const pending = deferred<typeof note>();
+  mocks.rpc.mockImplementation((proc: string) =>
+    proc === "memory/list" ? Promise.resolve([note]) : pending.promise,
+  );
+  await render();
+  await type("First");
+  await headerSave();
+  await type("First draft");
+  await act(async () => pending.resolve({ ...note, content: "First", revision: 4 }));
+  expect(mocks.back).not.toHaveBeenCalled();
+  expect(editor()?.value).toBe("First draft");
+  expect(mocks.preventRemove.active).toBe(true);
+  mocks.rpc.mockResolvedValue({ ...note, content: "First draft", revision: 5 });
+  await headerSave();
+  expect(mocks.rpc).toHaveBeenLastCalledWith(
+    "memory/update",
+    { documentId: note.id, content: "First draft", expectedRevision: 4 },
+    expect.anything(),
+  );
+  expect(mocks.back).toHaveBeenCalledOnce();
+});
