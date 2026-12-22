@@ -33,7 +33,75 @@ const VOICE_MAX_PAGES = 10;
  * The `audio_data` JSON of the largest clip the shared audio cap allows, plus its wrapper:
  * a 2,000-character utterance at a high MP3 bitrate far exceeds the 1 MiB JSON cap.
  */
-const MAX_SPEECH_JSON_BYTES = Math.ceil((MAX_VOICE_AUDIO_BYTES * 4) / 3) + 64;
+const MAX_SPEECH_BASE64_CHARS = 4 * Math.ceil(MAX_VOICE_AUDIO_BYTES / 3);
+const MAX_SPEECH_JSON_BYTES = MAX_SPEECH_BASE64_CHARS + 64;
+
+/** https://docs.mistral.ai/studio/audio/specs-and-limits/languages */
+const STT_LANGUAGES = new Set([
+  "ar",
+  "bn",
+  "bg",
+  "my",
+  "yue",
+  "ca",
+  "zh",
+  "cs",
+  "da",
+  "nl",
+  "en",
+  "et",
+  "tl",
+  "fi",
+  "fr",
+  "de",
+  "el",
+  "gu",
+  "hi",
+  "hu",
+  "is",
+  "id",
+  "it",
+  "ja",
+  "kn",
+  "km",
+  "ko",
+  "lv",
+  "lt",
+  "lb",
+  "mk",
+  "ms",
+  "ml",
+  "mt",
+  "mr",
+  "no",
+  "or",
+  "fa",
+  "pl",
+  "pt",
+  "pa",
+  "ro",
+  "ru",
+  "sr",
+  "sk",
+  "sl",
+  "es",
+  "sv",
+  "ta",
+  "te",
+  "th",
+  "tr",
+  "uk",
+  "vi",
+]);
+
+// BCP-47 and Mistral use different codes for the same language in STT and voice catalogs.
+const STT_LANGUAGE_ALIASES: Record<string, string> = { fil: "tl", nb: "no", nn: "no" };
+const VOICE_LANGUAGE_ALIASES: Record<string, string> = { nb: "no", nn: "no", tl: "fil" };
+
+function normalizeLanguage(language: string | undefined, aliases: Record<string, string>) {
+  const hint = voiceLanguageHint(language);
+  return hint ? (aliases[hint] ?? hint) : undefined;
+}
 
 export class MistralVoiceProvider implements VoiceProvider {
   describe(): AdapterDescriptor<VoiceCapabilities> {
@@ -60,7 +128,7 @@ export class MistralVoiceProvider implements VoiceProvider {
     options: VoiceListOptions = {},
   ): Promise<VoiceInfo[]> {
     const signal = deadlineSignal(20_000, context.signal);
-    const language = voiceLanguageHint(options.language);
+    const language = normalizeLanguage(options.language, VOICE_LANGUAGE_ALIASES);
     const voices: VoiceInfo[] = [];
     const seen = new Set<string>();
     let pageToken: string | undefined;
@@ -98,7 +166,8 @@ export class MistralVoiceProvider implements VoiceProvider {
       method: "POST",
       headers: { ...bearer(request.apiKey), "content-type": "application/json" },
       body: JSON.stringify({
-        model: request.model?.trim() || TTS_MODEL,
+        // Keep one model until voice availability can be filtered for each model generation.
+        model: TTS_MODEL,
         voice_id: request.voiceId,
         input: request.text,
         response_format: "mp3",
@@ -110,17 +179,8 @@ export class MistralVoiceProvider implements VoiceProvider {
       maxBytes: res.ok ? MAX_SPEECH_JSON_BYTES : undefined,
     });
     if (!res.ok) throw voiceRequestError(res.status, PROVIDER, "speaking", body);
-    const audioData = (body as { audio_data?: unknown } | null)?.audio_data;
-    // Mistral returns the clip base64-encoded in JSON instead of as raw audio bytes.
-    const bytes =
-      typeof audioData === "string" && audioData
-        ? Uint8Array.from(Buffer.from(audioData, "base64"))
-        : undefined;
-    if (!bytes?.length) throw new Error("Mistral did not return audio.");
-    if (bytes.length > MAX_VOICE_AUDIO_BYTES) {
-      throw new ResponseTooLargeError("Voice response is too large.");
-    }
-    const providerRequestId = res.headers.get("x-request-id") ?? undefined;
+    const bytes = decodeSpeechAudio((body as { audio_data?: unknown } | null)?.audio_data);
+    const providerRequestId = mistralRequestId(res);
     return {
       ...(providerRequestId ? { providerRequestId } : {}),
       bytes,
@@ -133,11 +193,12 @@ export class MistralVoiceProvider implements VoiceProvider {
     context: AdapterContext,
   ): Promise<{ text: string; usage?: VoiceUsage; providerRequestId?: string }> {
     const signal = deadlineSignal(60_000, request.signal ?? context.signal);
-    const model = request.model?.trim() || STT_MODEL;
+    const model = STT_MODEL;
     const form = new FormData();
     form.set("model", model);
-    const language = voiceLanguageHint(request.language);
-    if (language) form.set("language", language);
+    const language = normalizeLanguage(request.language, STT_LANGUAGE_ALIASES);
+    // An unsupported hint causes a 422; omitting it lets Mistral detect the recording language.
+    if (language && STT_LANGUAGES.has(language)) form.set("language", language);
     form.set(
       "file",
       new Blob([new Uint8Array(request.audio)], { type: request.mimeType || "audio/webm" }),
@@ -156,7 +217,7 @@ export class MistralVoiceProvider implements VoiceProvider {
       usage?: { prompt_audio_seconds?: unknown };
     } | null;
     const seconds = result?.usage?.prompt_audio_seconds;
-    const providerRequestId = res.headers.get("x-request-id") ?? undefined;
+    const providerRequestId = mistralRequestId(res);
     return {
       text: String(result?.text ?? "").trim(),
       ...(providerRequestId ? { providerRequestId } : {}),
@@ -165,6 +226,32 @@ export class MistralVoiceProvider implements VoiceProvider {
         : {}),
     };
   }
+}
+
+function decodeSpeechAudio(audioData: unknown): Uint8Array {
+  if (typeof audioData !== "string" || !audioData) {
+    throw new Error("Mistral did not return audio.");
+  }
+  if (audioData.length % 4 !== 0 || !/^[A-Za-z0-9+/]*={0,2}$/.test(audioData)) {
+    throw new Error("Mistral returned invalid audio.");
+  }
+  if (audioData.length > MAX_SPEECH_BASE64_CHARS) {
+    throw new ResponseTooLargeError("Voice response is too large.");
+  }
+  const bytes = Uint8Array.from(Buffer.from(audioData, "base64"));
+  if (!bytes.length) throw new Error("Mistral did not return audio.");
+  if (bytes.length > MAX_VOICE_AUDIO_BYTES) {
+    throw new ResponseTooLargeError("Voice response is too large.");
+  }
+  return bytes;
+}
+
+function mistralRequestId(res: Response): string | undefined {
+  for (const header of ["mistral-correlation-id", "x-kong-request-id", "x-request-id"]) {
+    const value = res.headers.get(header);
+    if (value) return value;
+  }
+  return undefined;
 }
 
 function bearer(apiKey: string): Record<string, string> {
@@ -188,13 +275,13 @@ function voiceInfo(entry: unknown): VoiceInfo | undefined {
 }
 
 export const mistralVoice: VoiceProviderDefinition = {
+  synthesisModel: TTS_MODEL,
+  transcriptionModel: STT_MODEL,
   transcriptionUsageUnit: () => "seconds",
   catalog: {
     name: "Mistral",
-    description: "Voxtral speech and transcription. Reuse a Mistral connection or key.",
+    description: "Voxtral 3 speech and transcription. Reuse a Mistral connection or key.",
     transcribe: true,
-    speechModel: true,
-    defaultSpeechModel: TTS_MODEL,
     modelConnection: true,
     freeformVoice: true,
     languages: true,

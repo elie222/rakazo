@@ -177,28 +177,33 @@ describe("deployment speech default", () => {
       ),
     ).toThrow("Invalid DEPLOYMENT_VOICE");
   });
-  it("validates a provider's fixed transcription model independently", () => {
+  it.each([
+    ["xai", "tts", "grok-voice-transcribe-2.0"],
+    ["mistral", "voxtral-mini-tts-3-0", "voxtral-mini-transcribe-3"],
+  ])("validates fixed speech and transcription models for %s", (provider, tts, stt) => {
     const valid = {
       ...config,
-      provider: "xai",
+      provider,
       allowUnmeteredUsage: undefined,
       pricing: {
-        synthesize: { ...price, model: "tts" },
-        transcribe: { ...price, unit: "seconds", model: "grok-voice-transcribe-2.0" },
+        synthesize: { ...price, model: tts },
+        transcribe: { ...price, unit: "seconds", model: stt },
       },
     };
     expect(deploymentVoiceFromEnv(JSON.stringify(valid))).toBeDefined();
-    expect(() =>
-      deploymentVoiceFromEnv(
-        JSON.stringify({
-          ...valid,
-          pricing: {
-            ...valid.pricing,
-            transcribe: { ...valid.pricing.transcribe, model: "mistyped-model" },
-          },
-        }),
-      ),
-    ).toThrow("Invalid DEPLOYMENT_VOICE");
+    for (const operation of ["synthesize", "transcribe"] as const) {
+      expect(() =>
+        deploymentVoiceFromEnv(
+          JSON.stringify({
+            ...valid,
+            pricing: {
+              ...valid.pricing,
+              [operation]: { ...valid.pricing[operation], model: "mistyped-model" },
+            },
+          }),
+        ),
+      ).toThrow("Invalid DEPLOYMENT_VOICE");
+    }
   });
   it("rejects transcription pricing units that disagree with the adapter's usage", () => {
     for (const allowUnmeteredUsage of [false, true]) {

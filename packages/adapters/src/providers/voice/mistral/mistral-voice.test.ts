@@ -75,18 +75,24 @@ describe("MistralVoiceProvider", () => {
     expect(second.searchParams.get("page_token")).toBe("page-2");
   });
 
-  it("filters voices by language when asked", async () => {
+  it.each([
+    ["pt-BR", "pt"],
+    ["fil-PH", "fil"],
+    ["tl-PH", "fil"],
+    ["nb-NO", "no"],
+    ["nn-NO", "no"],
+  ])("normalizes voice filter language %s", async (language, expected) => {
     const fetch = stubFetch(() => Response.json({ data: [], next_page_token: null }));
-    await new MistralVoiceProvider().listVoices("key", context, { language: "pt-BR" });
+    await new MistralVoiceProvider().listVoices("key", context, { language });
     const url = new URL(String(fetch.mock.calls[0]![0]));
-    expect(url.searchParams.get("language")).toBe("pt");
+    expect(url.searchParams.get("language")).toBe(expected);
   });
 
   it("speaks by decoding the base64 audio Mistral returns", async () => {
     const fetch = stubFetch(() =>
       Response.json(
         { audio_data: Buffer.from(MPEG).toString("base64") },
-        { headers: { "x-request-id": "req-1" } },
+        { headers: { "mistral-correlation-id": "req-1" } },
       ),
     );
     const clip = await new MistralVoiceProvider().synthesize(
@@ -107,18 +113,28 @@ describe("MistralVoiceProvider", () => {
     });
   });
 
-  it("uses the chosen speech model and refuses a response without audio", async () => {
-    stubFetch(() => Response.json({ audio_data: Buffer.from(MPEG).toString("base64") }));
+  it("keeps speech on Voxtral 3 even when an override is supplied", async () => {
+    const fetch = stubFetch(() =>
+      Response.json({ audio_data: Buffer.from(MPEG).toString("base64") }),
+    );
     const clip = await new MistralVoiceProvider().synthesize(
-      { text: "Hi", voiceId: "en_paul_neutral", apiKey: "key", model: "voxtral-mini-tts-2603" },
+      { text: "Hi", voiceId: "voice_478", apiKey: "key", model: "voxtral-mini-tts-2603" },
       context,
     );
     expect(clip.bytes).toEqual(MPEG);
+    expect(body(fetch).model).toBe("voxtral-mini-tts-3-0");
+  });
 
+  it("refuses missing or malformed audio", async () => {
     stubFetch(() => Response.json({}));
     await expect(
       new MistralVoiceProvider().synthesize({ text: "Hi", voiceId: "v", apiKey: "key" }, context),
     ).rejects.toThrow("did not return audio");
+
+    stubFetch(() => Response.json({ audio_data: "!!!!" }));
+    await expect(
+      new MistralVoiceProvider().synthesize({ text: "Hi", voiceId: "v", apiKey: "key" }, context),
+    ).rejects.toThrow("invalid audio");
   });
 
   it("speaks clips too large for the shared JSON cap", async () => {
@@ -142,21 +158,31 @@ describe("MistralVoiceProvider", () => {
     ).rejects.toThrow("Voice not found");
   });
 
-  it("transcribes with reported seconds and the language hint", async () => {
+  it("transcribes with the fixed model, seconds, language hint and request ID", async () => {
     const fetch = stubFetch(() =>
-      Response.json({
-        model: "voxtral-mini-transcribe-3",
-        text: " olá mundo ",
-        language: null,
-        usage: { prompt_audio_seconds: 34 },
-      }),
+      Response.json(
+        {
+          model: "voxtral-mini-transcribe-3",
+          text: " olá mundo ",
+          language: null,
+          usage: { prompt_audio_seconds: 34 },
+        },
+        { headers: { "x-kong-request-id": "req-stt" } },
+      ),
     );
     const result = await new MistralVoiceProvider().transcribe(
-      { audio: new Uint8Array([1]), mimeType: "audio/webm", apiKey: "key", language: "pt-BR" },
+      {
+        audio: new Uint8Array([1]),
+        mimeType: "audio/webm",
+        apiKey: "key",
+        language: "pt-BR",
+        model: "voxtral-mini-2507",
+      },
       context,
     );
     expect(result).toEqual({
       text: "olá mundo",
+      providerRequestId: "req-stt",
       usage: { model: "voxtral-mini-transcribe-3", unit: "seconds", units: 34 },
     });
     expect(String(fetch.mock.calls[0]![0])).toBe("https://api.mistral.ai/v1/audio/transcriptions");
@@ -166,7 +192,23 @@ describe("MistralVoiceProvider", () => {
     expect((form.get("file") as File).name).toBe("speech.webm");
   });
 
-  it.each([undefined, "", "not a tag"])(
+  it.each([
+    ["fil-PH", "tl"],
+    ["tl-PH", "tl"],
+    ["nb-NO", "no"],
+    ["nn-NO", "no"],
+    ["yue", "yue"],
+  ])("normalizes transcription language %s", async (language, expected) => {
+    const fetch = stubFetch(() => Response.json({ text: "hi", usage: {} }));
+    await new MistralVoiceProvider().transcribe(
+      { audio: new Uint8Array([1]), mimeType: "audio/webm", apiKey: "key", language },
+      context,
+    );
+    const form = fetch.mock.calls[0]![1]?.body as FormData;
+    expect(form.get("language")).toBe(expected);
+  });
+
+  it.each([undefined, "", "not a tag", "he-IL", "xx-ZZ"])(
     "leaves transcription language detection to Mistral for %j",
     async (language) => {
       const fetch = stubFetch(() => Response.json({ text: "hi", usage: {} }));
@@ -184,7 +226,11 @@ describe("MistralVoiceProvider", () => {
     expect(mistralVoice.catalog).toMatchObject({
       modelConnection: true,
       transcribe: true,
-      defaultSpeechModel: "voxtral-mini-tts-3-0",
+    });
+    expect(mistralVoice.catalog).not.toHaveProperty("speechModel");
+    expect(mistralVoice).toMatchObject({
+      synthesisModel: "voxtral-mini-tts-3-0",
+      transcriptionModel: "voxtral-mini-transcribe-3",
     });
     expect(mistralVoice.transcriptionUsageUnit?.("voxtral-mini-transcribe-3")).toBe("seconds");
     expect(new MistralVoiceProvider().describe()).toMatchObject({
