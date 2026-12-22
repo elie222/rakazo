@@ -72,7 +72,7 @@ export default function SearchSheet() {
   const field = useRef<TextInputInstance>(null);
   const opening = useRef(false);
   const attempt = useRef(0);
-  const rollback = useRef<{ from: number; to: number } | null>(null);
+  const rollback = useRef<{ from: number; to: number; target: string | null } | null>(null);
   const focused = useRef(false);
   const [query, setQuery] = useState("");
   const spaces = useSyncExternalStore(subscribeSearchInbox, getSearchInbox);
@@ -141,13 +141,10 @@ export default function SearchSheet() {
         selected = await selectSpaceAcrossOrganizations(row.spaceId, async (spaceId) => {
           const seq = spaceSelectionSeq();
           if (!isCurrent()) return false;
-          // A cancelled tap can restore its space while this tap looks up the organization.
-          if (
-            initialSeq !== seq &&
-            !(rollback.current?.from === initialSeq && rollback.current.to === seq)
-          )
-            return false;
-          previousSpaceId = selectedSpaceId();
+          const restore = rollback.current?.to === seq ? rollback.current : null;
+          if (initialSeq !== seq && restore?.from !== initialSeq) return false;
+          // Restoration claims its sequence before storage cleanup changes the selected space.
+          previousSpaceId = restore ? restore.target : selectedSpaceId();
           const selection = selectSpace(spaceId);
           selectionSeq = spaceSelectionSeq();
           return selection;
@@ -190,7 +187,7 @@ export default function SearchSheet() {
         apiBase === currentApiBase()
       ) {
         const restored = selectSpace(previousSpaceId ?? "");
-        rollback.current = { from: selectionSeq, to: spaceSelectionSeq() };
+        rollback.current = { from: selectionSeq, to: spaceSelectionSeq(), target: previousSpaceId };
         await restored.catch(() => false);
       }
       if (isCurrent()) opening.current = false;
