@@ -2,7 +2,6 @@ import { i18n } from "@lingui/core";
 import { useLingui } from "@lingui/react/macro";
 import { useTimeout } from "@rakazo/chat-ui/hooks";
 import type {
-  BotAvatarSet,
   ComputerReleaseReason,
   LoginFieldInput,
   MessageReaction,
@@ -120,6 +119,7 @@ export const Transcript = memo(function Transcript({
   sideChats,
   onOpenPeerMessages,
   memberName,
+  mentionTargets,
   peerBot,
   onRefresh,
   onBotChanged,
@@ -178,10 +178,9 @@ export const Transcript = memo(function Transcript({
   onJumpToMessage: (messageId: string) => void;
   sideChats?: ReadonlyMap<string, React.ReactNode[]>;
   onOpenPeerMessages: (peer: { peerBotId: string; peerBotName: string }) => void;
-  memberName?: (botId: string | undefined) => string | undefined;
-  peerBot: (
-    botId: string,
-  ) => { name?: string; color: string; status?: string; avatarSet?: BotAvatarSet } | undefined;
+  mentionTargets?: React.ComponentProps<typeof MessageView>["mentionTargets"];
+  memberName?: React.ComponentProps<typeof MessageView>["memberName"];
+  peerBot: React.ComponentProps<typeof MessageView>["peerBot"];
   onRefresh: () => Promise<void>;
   onBotChanged: () => Promise<void>;
   onAddRoutine: (name: string, prompt: string) => void;
@@ -909,6 +908,7 @@ export const Transcript = memo(function Transcript({
                               : undefined
                         }
                         memberName={memberName}
+                        mentionTargets={mentionTargets}
                         peerBot={peerBot}
                         replyParent={
                           message.replyToMessageId
