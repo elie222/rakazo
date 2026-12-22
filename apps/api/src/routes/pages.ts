@@ -15,6 +15,7 @@ import {
   revokePage,
   savePageReaderState,
 } from "../content/page-collaboration.js";
+import { followPageCollections, pageCollections } from "../content/page-collections.js";
 import { askPageRevision, getPageDraft, publishPageDraft } from "../content/page-revisions.js";
 import { pageRoutineRevision, pageRoutineTarget } from "../content/page-routine-action.js";
 import { followPageSource, pageSourceReader, storedPageBinding } from "../content/page-source.js";
@@ -148,6 +149,23 @@ export function pagesRoutes(ctx: RouterContext) {
       followSource: authed.pages.followSource.handler(async function* ({ context, input }) {
         const frames = withHeartbeats(context, (signal) =>
           followPageSource(storedPageBinding(deps.prisma), context.actor, input, signal),
+        );
+        for await (const frame of frames) {
+          yield frame === HEARTBEAT ? { type: "heartbeat" as const } : frame;
+        }
+      }),
+      readCollection: authed.pages.readCollection.handler(({ context, input }) =>
+        pageCollections(deps).read(context.actor, input),
+      ),
+      writeCollection: authed.pages.writeCollection.handler(({ context, input }) =>
+        pageCollections(deps).write(context.actor, input),
+      ),
+      followCollections: authed.pages.followCollections.handler(async function* ({
+        context,
+        input,
+      }) {
+        const frames = withHeartbeats(context, (signal) =>
+          followPageCollections(deps, context.actor, input.pageId, signal),
         );
         for await (const frame of frames) {
           yield frame === HEARTBEAT ? { type: "heartbeat" as const } : frame;

@@ -2242,15 +2242,39 @@ describe("streamed text the person reads as the reply", () => {
     for (const payload of status) expect(payload).not.toHaveProperty("shown");
   });
 
-  it("keeps activity but sends no partial text in messages mode", async () => {
+  it("streams in messages mode too, unmarked so a call never speaks working text", async () => {
     const { append } = await runTurn("", false, undefined, [], "fyi", {
       runtimeEvents,
       replyMode: "messages",
     });
     const payloads = progress(append);
-    expect(payloads.some((payload) => payload.streaming === true)).toBe(false);
+    const written = payloads.filter((payload) => payload.streaming === true);
+    expect(written.map((payload) => payload.text ?? payload.delta).join("")).toBe(
+      "Checking the logs. All clear.",
+    );
+    expect(written.length).toBeGreaterThan(1);
     expect(payloads.some((payload) => payload.activity === true)).toBe(true);
     for (const payload of payloads) expect(payload).not.toHaveProperty("shown");
+  });
+
+  it("takes text written before a step back out of the live reply in messages mode", async () => {
+    const { append } = await runTurn("", false, undefined, [], "fyi", {
+      runtimeEvents: [
+        { type: "text", text: "Checking the logs." },
+        { type: "tool", name: "read_file", args: {}, executionId: "call-1" },
+        { type: "text", text: "All clear." },
+        { type: "done", text: "All clear." },
+      ],
+      replyMode: "messages",
+    });
+    const blocks = progress(append).reduce<MessageBlock[]>(
+      (current, payload) => reduceLiveMessageBlocks(current, { type: "progress", payload }),
+      [],
+    );
+    const shown = blocks.flatMap((block) =>
+      block.kind === "text" || (block.kind === "progress" && !block.activity) ? [block.text] : [],
+    );
+    expect(shown).toEqual(["All clear."]);
   });
 });
 

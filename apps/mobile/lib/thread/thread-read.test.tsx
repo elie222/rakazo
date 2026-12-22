@@ -32,7 +32,7 @@ vi.mock("../notifications/live-notifications", () => ({
 }));
 vi.mock("../api/user-error", () => ({ errorText: (_: unknown, fallback: string) => fallback }));
 
-import { useInboxReads } from "../inbox/inbox-reads";
+import { useInboxReads, writeInboxSwipe } from "../inbox/inbox-reads";
 import { applyUnreadOverrides } from "../inbox/inbox-swipe";
 import { useThreadRead } from "./thread-read";
 
@@ -165,6 +165,41 @@ it("sends the unread write through the chat's read queue and skips queued reads 
   });
 });
 
+it("keeps a newer unread request held when the first request fails", async () => {
+  const first = deferred();
+  const second = deferred<{ ok: boolean }>();
+  state.rpc.mockResolvedValue({ unread: false });
+  render({ botId: "a", focused: true, displayedSeq: 4 });
+  await flush();
+  state.rpc.mockReturnValueOnce(first.promise).mockReturnValueOnce(second.promise);
+  act(() => latest.markUnreadFrom(message));
+  await flush();
+  act(() => latest.markUnreadFrom({ ...message, id: "message-2" }));
+  first.reject(new Error("offline"));
+  await flush();
+  render({ botId: "a", focused: true, displayedSeq: 5 });
+  second.resolve({ ok: true });
+  await flush();
+  expect(latest.markedUnreadMessageId).toBe("message-2");
+  expect(calls("threads/markRead")).toBe(1);
+  expect(overrides.get("bot:a")).toBe(true);
+});
+
+it("keeps a confirmed unread when moving it to another message fails", async () => {
+  state.rpc.mockResolvedValue({ unread: false });
+  render({ botId: "a", focused: true, displayedSeq: 4 });
+  await flush();
+  act(() => latest.markUnreadFrom(message));
+  await flush();
+  state.rpc.mockRejectedValueOnce(new Error("offline"));
+  act(() => latest.markUnreadFrom({ ...message, id: "message-2" }));
+  await flush();
+  render({ botId: "a", focused: true, displayedSeq: 5 });
+  await flush();
+  expect(latest.markedUnreadMessageId).toBe(message.id);
+  expect(calls("threads/markRead")).toBe(1);
+});
+
 it("releases the hold and alerts when marking unread fails", async () => {
   state.rpc.mockImplementation((method: string) =>
     method === "threads/markUnread" ? Promise.reject(new Error("offline")) : Promise.resolve({}),
@@ -176,6 +211,21 @@ it("releases the hold and alerts when marking unread fails", async () => {
   act(() => latest.markReadIfVisible());
   await flush();
   expect(calls("threads/markRead")).toBe(1);
+});
+
+it("acknowledges messages rendered during a failed unread request", async () => {
+  const manual = deferred();
+  state.rpc.mockResolvedValue({ unread: false });
+  render({ botId: "a", focused: true, displayedSeq: 4 });
+  await flush();
+  state.rpc.mockReturnValueOnce(manual.promise);
+  act(() => latest.markUnreadFrom(message));
+  await flush();
+  render({ botId: "a", focused: true, displayedSeq: 5 });
+  expect(calls("threads/markRead")).toBe(1);
+  manual.reject(new Error("offline"));
+  await flush();
+  expect(state.rpc).toHaveBeenLastCalledWith("threads/markRead", { botId: "a", displayedSeq: 5 });
 });
 
 it("sends the displayed frontier as displayedSeq so a cached transcript cannot over-read (#8449)", async () => {
@@ -200,6 +250,28 @@ it("acknowledges again when the rendered frontier advances while the chat stays 
   expect(caps).toContain(11);
 });
 
+it("deduplicates the newer frontier after the previous read fails", async () => {
+  const first = deferred();
+  state.rpc.mockReturnValueOnce(first.promise).mockResolvedValue({ unread: false });
+  render({ botId: "a", focused: true, displayedSeq: 4 });
+  await flush();
+  render({ botId: "a", focused: true, displayedSeq: 5 });
+  first.reject(new Error("offline"));
+  await flush();
+  act(() => latest.markReadIfVisible());
+  await flush();
+  expect(calls("threads/markRead")).toBe(2);
+});
+
+it("allows a visible retry when the latest read fails", async () => {
+  state.rpc.mockRejectedValueOnce(new Error("offline")).mockResolvedValue({ unread: false });
+  render({ botId: "a", focused: true, displayedSeq: 4 });
+  await flush();
+  act(() => latest.markReadIfVisible());
+  await flush();
+  expect(calls("threads/markRead")).toBe(2);
+});
+
 it("waits for the snapshot frontier before the first acknowledgement (#8449)", async () => {
   state.rpc.mockResolvedValue({ unreadAfterSeq: 10 });
   // The screen focuses before the cached snapshot has hydrated: an immediate ack must not be
@@ -220,6 +292,20 @@ it("acknowledges without a cap once an empty snapshot is ready", async () => {
   render({ botId: "bot-1", focused: true, snapshotReady: true });
   await flush();
   expect(state.rpc).toHaveBeenCalledWith("threads/markRead", { botId: "bot-1" });
+});
+
+it("drops a queued read to latest once a capped transcript replaces the empty snapshot", async () => {
+  const swipe = deferred<boolean>();
+  const pending = writeInboxSwipe("bot:a", true, () => swipe.promise);
+  state.rpc.mockResolvedValue({ unread: true });
+  render({ botId: "a", focused: true, snapshotReady: true });
+  await flush();
+  render({ botId: "a", focused: true, displayedSeq: 5, hasNewerMessages: true });
+  swipe.resolve(true);
+  await act(async () => {
+    await pending;
+  });
+  expect(state.rpc.mock.calls.map(([, input]) => input.displayedSeq)).toEqual([5]);
 });
 
 it("keeps the last rendered read when switching chats with one-second RPC latency", async () => {

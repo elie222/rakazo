@@ -12,6 +12,7 @@ import {
   containsSecret,
   displayName,
   MISSING_TOOL_FINAL_RESPONSE_ERROR,
+  MODEL_SIGN_IN_EXPIRED_ERROR,
   normalizeRunError,
   parseModelFallbackFailure,
   redactSecrets,
@@ -156,13 +157,15 @@ export async function failRun(
     error: message,
     // A fresh run has fresh tool effect keys. Only offer it when this was the first
     // attempt and its model failed, or answered with nothing usable, before any tool
-    // could have done work. A refused request or a reply cut at its limit would fail again.
+    // could have done work. A refused request or a reply cut at its limit would fail again;
+    // an expired sign-in works once renewed.
     retryable:
       run.trigger === "user" &&
       ctx.fence === 1 &&
       !ctx.state.toolStarted &&
       partialReply.length === 0 &&
       (error instanceof TransientModelError ||
+        message === MODEL_SIGN_IN_EXPIRED_ERROR ||
         (error instanceof ModelOutputError && normalizeRunError(message).retryMayHelp === true)),
     ...(partialReply.length > 0 ? { partialReply } : {}),
   });

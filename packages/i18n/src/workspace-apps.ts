@@ -11,7 +11,7 @@ export function workspaceAppLabel(id: WorkspaceAppId): string {
     case "board":
       return t`Tasks`;
     case "collections":
-      return t`CRM`;
+      return t`Lists`;
   }
 }
 

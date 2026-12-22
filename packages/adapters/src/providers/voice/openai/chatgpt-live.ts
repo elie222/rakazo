@@ -16,7 +16,7 @@ import { CHATGPT_LIVE_VOICES, openAIVoice } from "../../../voice/openai-voices.j
 import type { RealtimeSocketHandle } from "../../../voice/realtime-ws.js";
 import { openRealtimeSocket } from "../../../voice/realtime-ws.js";
 import { VoiceProviderUnavailableError } from "../../../voice/voice-http.js";
-import { LiveConversation } from "./live-conversation.js";
+import { LiveConversation, textPieces } from "./live-conversation.js";
 import { openWebRtcAudio } from "./webrtc-audio.js";
 
 /** The saved choice: GPT Live on the account's ChatGPT sign-in, whose plan pays for the call. */
@@ -28,8 +28,6 @@ const SESSION_URL = "wss://api.openai.com/v1/live/";
 const CALL_TIMEOUT_MS = 15_000;
 /** The service now and then fails a call at once and takes the next one. */
 const QUICK_FAILURE_MS = 5_000;
-/** The service refuses longer pieces of text. */
-const MAX_TEXT_BYTES = 500;
 
 interface LiveServerEvent {
   type?: string;
@@ -61,25 +59,6 @@ function callRefusal(status: number): Error {
     undefined,
     "ChatGPT refused the call. Your plan may not include GPT Live, or its voice time is used up. Choose another call model in Voice settings.",
   );
-}
-
-/** Cuts text into pieces the service accepts, between characters. */
-function textPieces(text: string): string[] {
-  const pieces: string[] = [];
-  let piece = "";
-  let bytes = 0;
-  for (const character of text) {
-    const size = Buffer.byteLength(character);
-    if (bytes + size > MAX_TEXT_BYTES) {
-      pieces.push(piece);
-      piece = "";
-      bytes = 0;
-    }
-    piece += character;
-    bytes += size;
-  }
-  if (piece) pieces.push(piece);
-  return pieces;
 }
 
 /** Trying again does not help a network that blocks the audio. */
@@ -145,11 +124,22 @@ async function openSession(
   };
 
   const log = getLogger();
+  let socket: RealtimeSocketHandle | undefined;
+  /** What the model is to know and not to talk about. */
+  const giveBackground = (text: string) => {
+    for (const piece of textPieces(text)) {
+      socket?.send({
+        type: "session.context.append",
+        channel: "commentary",
+        content: [{ type: "input_text", text: piece }],
+      });
+    }
+  };
   const conversation = new LiveConversation(onEvent, {
     partyTurnsEnd: true,
     onCaption: request.onCaption,
+    onFirstWords: () => giveBackground(request.initialHistory ?? ""),
   });
-  let socket: RealtimeSocketHandle | undefined;
   let audioReady = false;
   let sessionReady = false;
   const openWhenReady = () => {
@@ -178,13 +168,7 @@ async function openSession(
     switch (event.type) {
       case "session.started":
         // Taken for what it knows about this call; in the instructions it is not.
-        for (const text of textPieces(delegation.context ?? "")) {
-          handle.send({
-            type: "session.context.append",
-            channel: "commentary",
-            content: [{ type: "input_text", text }],
-          });
-        }
+        giveBackground(delegation.context ?? "");
         sessionReady = true;
         openWhenReady();
         return;

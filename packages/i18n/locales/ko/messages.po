@@ -1713,8 +1713,8 @@ msgstr "서비스 추가"
 #. placeholder {0}: activeCollection.name
 #: apps/mobile/app/collections/index.tsx
 #: apps/web/src/pages/space/Collections.tsx
-msgid "Add records to the \"{0}\" CRM list: "
-msgstr "\"{0}\" CRM 목록에 레코드 추가: "
+msgid "Add records to the \"{0}\" list: "
+msgstr "\"{0}\" 목록에 레코드 추가: "
 
 #: apps/mobile/lib/personal-calendar/device-calendar.ts
 msgid "Add reminder?"
@@ -3398,7 +3398,9 @@ msgstr "카메라"
 msgid "Camera"
 msgstr "카메라"
 
+#: apps/mobile/app/page-share.tsx
 #: apps/mobile/components/bots/bot-sharing.tsx
+#: apps/web/src/components/pages/SharePopover.tsx
 #: apps/web/src/pages/shell/bots/bot-access-section.tsx
 msgid "Can edit"
 msgstr "편집 가능"
@@ -3407,6 +3409,11 @@ msgstr "편집 가능"
 #: apps/web/src/pages/shell/bots/bot-access-section.tsx
 msgid "Can use"
 msgstr "사용 가능"
+
+#: apps/mobile/app/page-share.tsx
+#: apps/web/src/components/pages/SharePopover.tsx
+msgid "Can view"
+msgstr "볼 수 있음"
 
 #: apps/web/src/components/pages/SharePopover.tsx
 msgid "Can view without signing in"
@@ -5765,10 +5772,6 @@ msgstr "컴퓨터 설정을 불러오지 못했습니다"
 msgid "Could not load credentials."
 msgstr "자격 증명을 불러오지 못했습니다."
 
-#: apps/mobile/app/collections/index.tsx
-msgid "Could not load CRM."
-msgstr "CRM을 불러오지 못했습니다."
-
 #: apps/mobile/lib/thread/send/thread-send.ts
 #: apps/web/src/pages/shell/composer/diagnose-reply.tsx
 msgid "Could not load diagnostics"
@@ -5799,6 +5802,10 @@ msgstr "설치된 스킬 팩을 불러올 수 없습니다."
 #: apps/web/src/pages/plugins/use-plugin-connections.ts
 msgid "Could not load integrations"
 msgstr "연동 목록을 불러오지 못했습니다."
+
+#: apps/mobile/app/collections/index.tsx
+msgid "Could not load lists."
+msgstr "목록을 불러오지 못했습니다."
 
 #: apps/web/src/pages/routines/routine-editor/mcp-event-fields.tsx
 msgid "Could not load MCP events"
@@ -7089,8 +7096,8 @@ msgstr "작업을 배정하려면 먼저 봇을 만드세요."
 
 #: apps/mobile/app/collections/index.tsx
 #: apps/web/src/pages/space/Collections.tsx
-msgid "Create a CRM list for "
-msgstr "다음 용도의 CRM 목록 만들기: "
+msgid "Create a list for "
+msgstr "목록 만들기: "
 
 #: apps/mobile/components/cards/AppConnectCard.tsx
 #: apps/mobile/components/integrations/add-custom-integration.tsx
@@ -7247,18 +7254,6 @@ msgstr "크레딧: {spent}, 예산: {limit}"
 #: packages/i18n/src/account/member-usage.ts
 msgid "Credits: {spent}, held: {held}, budget: {limit}"
 msgstr "크레딧: {spent}, 보류: {held}, 예산: {limit}"
-
-#: apps/mobile/app/_layout.tsx
-#: apps/mobile/app/collections/index.tsx
-#: apps/web/src/pages/space/Collections.tsx
-#: packages/i18n/src/workspace-apps.ts
-msgid "CRM"
-msgstr "CRM"
-
-#. placeholder {0}: activeCollection.name
-#: apps/web/src/pages/space/Collections.tsx
-msgid "CRM list: {0}"
-msgstr "CRM 목록: {0}"
 
 #: packages/i18n/src/cron.ts
 msgid "Cron"
@@ -8646,6 +8641,12 @@ msgstr "스페이스의 모든 사람"
 #: apps/web/src/pages/settings/MessagingSettingsPanel.tsx
 msgid "Everyone in this bot's space can read the chats it gets from {app}."
 msgstr "이 봇의 스페이스에 있는 모든 사람이 {app}에서 받은 채팅을 읽을 수 있습니다."
+
+#: apps/mobile/app/page-share.tsx
+#: apps/web/src/components/pages/SharePopover.tsx
+#: packages/i18n/src/page-review.ts
+msgid "Everyone in this Space"
+msgstr "이 스페이스의 모든 사용자"
 
 #: apps/web/src/components/computers/ComputerProviderSettings.tsx
 msgid "Everyone's computers run on"
@@ -10435,6 +10436,11 @@ msgstr "목록 옵션"
 msgid "List view"
 msgstr "목록 보기"
 
+#. placeholder {0}: activeCollection.name
+#: apps/web/src/pages/space/Collections.tsx
+msgid "List: {0}"
+msgstr "목록: {0}"
+
 #: apps/mobile/app/(settings)/bot-templates/share.tsx
 #: apps/web/src/components/bot-templates/share-bot-template-dialog.tsx
 msgid "Listed in Bot templates."
@@ -10448,6 +10454,13 @@ msgstr "듣는 중"
 #: apps/web/src/pages/shell/composer/hold-to-talk.tsx
 msgid "Listening…"
 msgstr "듣는 중…"
+
+#: apps/mobile/app/_layout.tsx
+#: apps/mobile/app/collections/index.tsx
+#: apps/web/src/pages/space/Collections.tsx
+#: packages/i18n/src/workspace-apps.ts
+msgid "Lists"
+msgstr "목록"
 
 #: apps/web/src/pages/shell/point-ask/point-live.tsx
 msgid "Live"
@@ -11930,11 +11943,6 @@ msgstr "설정할 수 있는 도구가 없습니다."
 msgid "No conversations"
 msgstr "대화가 없습니다"
 
-#: apps/mobile/app/collections/index.tsx
-#: apps/web/src/pages/space/Collections.tsx
-msgid "No CRM lists yet"
-msgstr "아직 CRM 목록이 없습니다"
-
 #. js-lingui-explicit-id
 #: packages/i18n/src/avatar-messages.ts
 msgid "No headwear"
@@ -11953,6 +11961,11 @@ msgstr "아직 항목이 없습니다."
 #: packages/i18n/src/account/member-usage.ts
 msgid "No limit"
 msgstr "제한 없음"
+
+#: apps/mobile/app/collections/index.tsx
+#: apps/web/src/pages/space/Collections.tsx
+msgid "No lists yet"
+msgstr "아직 목록이 없습니다"
 
 #: apps/web/src/components/computers/PhonePairingSettings.tsx
 msgid "No local network IP was found. Connect this computer to Wi-Fi or Ethernet."
@@ -12270,6 +12283,11 @@ msgstr "연결되지 않음"
 #: apps/web/src/components/credential-providers/CredentialProvidersSection.tsx
 msgid "Not connected"
 msgstr "연결되지 않음"
+
+#: apps/mobile/app/page-share.tsx
+#: apps/web/src/components/pages/SharePopover.tsx
+msgid "Not for pages that show lists"
+msgstr "목록을 표시하는 페이지에는 사용할 수 없습니다"
 
 #: apps/mobile/app/(settings)/agent-import.tsx
 #: apps/web/src/pages/shell/bots/agent-import-plan.tsx
@@ -12727,15 +12745,15 @@ msgstr "이미지 {name} 열기"
 msgid "Open in browser"
 msgstr "브라우저에서 열기"
 
-#: apps/mobile/app/calendar/index.tsx
-#: apps/web/src/pages/space/Calendar.tsx
-msgid "Open in CRM"
-msgstr "CRM에서 열기"
-
 #: apps/mobile/app/computer.tsx
 #: apps/web/src/pages/shell/computers/computer-panel.tsx
 msgid "Open in full window"
 msgstr "전체 창으로 열기"
+
+#: apps/mobile/app/calendar/index.tsx
+#: apps/web/src/pages/space/Calendar.tsx
+msgid "Open in Lists"
+msgstr "목록에서 열기"
 
 #: apps/web/src/pages/shell/sidebar/sidebar-footer.tsx
 msgid "Open in new window"
@@ -13313,6 +13331,11 @@ msgstr "결제에 실패했습니다"
 #: apps/web/src/pages/settings/MessagingSettingsPanel.tsx
 msgid "Pending"
 msgstr "대기 중"
+
+#: apps/mobile/app/page-share.tsx
+#: apps/web/src/components/pages/SharePopover.tsx
+msgid "People you share with see your lists on this page: {lists}"
+msgstr "공유 대상자는 이 페이지에서 내 목록을 볼 수 있습니다: {lists}"
 
 #: apps/mobile/app/bot-settings.tsx
 #: apps/web/src/pages/settings/settings-search.ts
@@ -16404,11 +16427,13 @@ msgstr "로그인"
 #: apps/mobile/components/settings/account-deletion.tsx
 #: apps/mobile/components/vault/confirm-identity.tsx
 #: apps/mobile/lib/auth/passkey.ts
+#: apps/mobile/lib/cards/run-error-presentation.ts
 #: apps/web/src/components/account/AccountAccess.tsx
 #: apps/web/src/components/account/ConfirmIdentityDialog.tsx
 #: apps/web/src/lib/auth/passkeys.ts
 #: apps/web/src/pages/model-settings/connection-controls.tsx
 #: apps/web/src/pages/model-settings/providers-section.tsx
+#: apps/web/src/pages/shell/composer/composer-error.tsx
 #: packages/i18n/src/user-error.ts
 msgid "Sign in again"
 msgstr "다시 로그인"
@@ -17597,11 +17622,6 @@ msgstr "여기에서 클라이언트를 추가하기 전까지는 서버 환경�
 msgid "The shared link stops working"
 msgstr "공유 링크가 더 이상 작동하지 않음"
 
-#. js-lingui-explicit-id
-#: packages/i18n/src/run-error.ts
-msgid "The sign-in token expired or was revoked. Connect that model provider again."
-msgstr "로그인 토큰이 만료되었거나 취소되었습니다. 해당 모델 제공업체를 다시 연결하세요."
-
 #: apps/mobile/app/meeting-transcript.tsx
 #: apps/web/src/pages/shell/meetings/meeting-transcript.tsx
 msgid "The transcript will be removed from Rakazo."
@@ -18014,8 +18034,8 @@ msgstr "모든 대화에서 이 라벨이 제거됩니다. 메일은 그대로 �
 
 #: apps/mobile/app/collections/index.tsx
 #: apps/web/src/pages/space/Collections.tsx
-msgid "This removes the list and its records from CRM."
-msgstr "CRM에서 목록과 해당 레코드가 삭제됩니다."
+msgid "This removes the list and its records."
+msgstr "목록과 목록의 레코드가 삭제됩니다."
 
 #: apps/mobile/lib/collections/crm-sheets.tsx
 #: apps/web/src/pages/space/collection-dialogs.tsx
@@ -19383,6 +19403,12 @@ msgstr "다시 오신 것을 환영합니다"
 msgid "Welcome to Rakazo"
 msgstr "Rakazo에 오신 것을 환영합니다"
 
+#. placeholder {0}: person.email
+#: apps/mobile/app/page-share.tsx
+#: apps/web/src/components/pages/PagePeople.tsx
+msgid "What {0} can do"
+msgstr "{0}에게 허용되는 작업"
+
 #: apps/web/src/pages/shell/create-delete-dialogs.tsx
 msgid "What about its memories?"
 msgstr "이 Bot의 기억은 어떻게 할까요?"
@@ -19399,6 +19425,11 @@ msgstr "Rakazo가 가장 도와주었으면 하는 일은 무엇인가요?"
 #: apps/web/src/pages/shell/chat/message-cards.tsx
 msgid "What do you want me on first?"
 msgstr "무엇부터 시작할까요?"
+
+#: apps/mobile/app/page-share.tsx
+#: apps/web/src/components/pages/SharePopover.tsx
+msgid "What everyone in this Space can do"
+msgstr "이 스페이스의 모든 사용자에게 허용되는 작업"
 
 #: apps/mobile/app/(settings)/feedback/index.tsx
 #: apps/web/src/components/account/FeedbackDialog.tsx
@@ -19747,6 +19778,16 @@ msgstr "준비가 끝났습니다"
 msgid "You're not a server admin"
 msgstr "서버 관리자가 아닙니다"
 
+#: apps/mobile/lib/models/model-sign-in.ts
+#: apps/web/src/pages/shell/composer/composer-error.tsx
+msgid "You're signed in again."
+msgstr "다시 로그인되었습니다."
+
+#: apps/mobile/lib/models/model-sign-in.ts
+#: apps/web/src/pages/shell/composer/composer-error.tsx
+msgid "Your {name} sign-in expired."
+msgstr "{name} 로그인이 만료되었습니다."
+
 #: apps/mobile/app/(settings)/account.tsx
 #: apps/mobile/app/(settings)/profile.tsx
 msgid "Your account"
@@ -19848,6 +19889,11 @@ msgstr "무료 체험이 시작되었습니다"
 #: packages/i18n/src/run-error.ts
 msgid "Your model provider"
 msgstr "사용 중인 모델 제공업체"
+
+#. js-lingui-explicit-id
+#: packages/i18n/src/run-error.ts
+msgid "Your model provider signed you out. Sign in again to keep using it."
+msgstr "모델 제공업체에서 로그아웃되었습니다. 계속 사용하려면 다시 로그인해 주세요."
 
 #: apps/web/src/pages/auth/Auth.tsx
 msgid "Your name"

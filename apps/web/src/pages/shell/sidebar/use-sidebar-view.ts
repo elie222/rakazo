@@ -11,6 +11,7 @@ import {
 import type { SnoozedChat } from "./snoozed-chats";
 import { countUnreadChats, sidebarGroupsForSpaces, unifiedSidebarGroups } from "./space-sidebar";
 import { useDesktopRecentBots } from "./use-desktop-recent-bots";
+import type { SpaceRoster } from "./use-space-roster";
 
 /**
  * What the sidebar shows: whether it is collapsed, every space's chats grouped for the roster, the
@@ -18,7 +19,7 @@ import { useDesktopRecentBots } from "./use-desktop-recent-bots";
  */
 export function useSidebarView({
   filter,
-  rosterRefreshed,
+  roster: { rosterRefreshed, retryTray },
   setFilter,
   userId,
   isMobile,
@@ -31,7 +32,7 @@ export function useSidebarView({
   now,
   openSpaceChat,
 }: {
-  rosterRefreshed: boolean;
+  roster: Pick<SpaceRoster, "rosterRefreshed" | "retryTray">;
   filter: string | null;
   setFilter: (value: string | null) => void;
   userId: string | undefined;
@@ -116,7 +117,7 @@ export function useSidebarView({
     [sidebarSpaces, now],
   );
   useDesktopBadge(userId ? unreadChatCount : 0);
-  useDesktopRecentBots(sidebarSpaces, userId, now, openSpaceChat);
+  useDesktopRecentBots(sidebarSpaces, userId, now, openSpaceChat, retryTray);
   const snoozed: SnoozedChat[] = inbox.spaces.flatMap((space) => [
     ...space.bots
       .filter((chat) => chatSnoozed(chat, now))

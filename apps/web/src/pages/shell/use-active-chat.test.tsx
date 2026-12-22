@@ -7,7 +7,7 @@ import { createRoot } from "react-dom/client";
 import { expect, it, vi } from "vitest";
 import { useActiveChat } from "./use-active-chat";
 
-it("keeps callbacks on the visible chat while a group switch suspends", async () => {
+it("keeps callbacks and the saved chat on the visible one while a group switch suspends", async () => {
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
   const host = document.createElement("div");
   const root = createRoot(host);
@@ -23,6 +23,7 @@ it("keeps callbacks on the visible chat while a group switch suspends", async ()
       bots: [{ id: "cached", color: "#335599" } as Bot],
       groups: [{ id: "room" } as Group],
       now: 0,
+      openSpaceId: "space-a",
     });
     useLayoutEffect(() => {
       readTarget = () => [activeBotId.current, activeGroupId.current];
@@ -55,6 +56,7 @@ it("keeps callbacks on the visible chat while a group switch suspends", async ()
     expect(attempted).toBe(true);
     expect(host.textContent).toBe("cached");
     expect(read()).toEqual(["cached", undefined]);
+    expect(localStorage.getItem("rakazo:last-chat")).toBeNull();
     await act(async () =>
       root.render(
         <Suspense>
@@ -64,6 +66,7 @@ it("keeps callbacks on the visible chat while a group switch suspends", async ()
     );
     expect(host.textContent).toBe("room");
     expect(read()).toEqual([undefined, "room"]);
+    expect(localStorage.getItem("rakazo:last-chat")).toContain("/app/g/room");
   } finally {
     await act(async () => root.unmount());
     vi.unstubAllGlobals();

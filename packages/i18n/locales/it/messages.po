@@ -1707,8 +1707,8 @@ msgstr "Aggiungi provider"
 #. placeholder {0}: activeCollection.name
 #: apps/mobile/app/collections/index.tsx
 #: apps/web/src/pages/space/Collections.tsx
-msgid "Add records to the \"{0}\" CRM list: "
-msgstr "Aggiungi record all'elenco CRM \"{0}\": "
+msgid "Add records to the \"{0}\" list: "
+msgstr "Aggiungi record all'elenco \"{0}\": "
 
 #: apps/mobile/lib/personal-calendar/device-calendar.ts
 msgid "Add reminder?"
@@ -3392,7 +3392,9 @@ msgstr "Fotocamera"
 msgid "Camera"
 msgstr "Fotocamera"
 
+#: apps/mobile/app/page-share.tsx
 #: apps/mobile/components/bots/bot-sharing.tsx
+#: apps/web/src/components/pages/SharePopover.tsx
 #: apps/web/src/pages/shell/bots/bot-access-section.tsx
 msgid "Can edit"
 msgstr "Può modificare"
@@ -3401,6 +3403,11 @@ msgstr "Può modificare"
 #: apps/web/src/pages/shell/bots/bot-access-section.tsx
 msgid "Can use"
 msgstr "Può usare"
+
+#: apps/mobile/app/page-share.tsx
+#: apps/web/src/components/pages/SharePopover.tsx
+msgid "Can view"
+msgstr "Può visualizzare"
 
 #: apps/web/src/components/pages/SharePopover.tsx
 msgid "Can view without signing in"
@@ -5759,10 +5766,6 @@ msgstr "Impossibile caricare le impostazioni del computer"
 msgid "Could not load credentials."
 msgstr "Impossibile caricare le credenziali."
 
-#: apps/mobile/app/collections/index.tsx
-msgid "Could not load CRM."
-msgstr "Impossibile caricare il CRM."
-
 #: apps/mobile/lib/thread/send/thread-send.ts
 #: apps/web/src/pages/shell/composer/diagnose-reply.tsx
 msgid "Could not load diagnostics"
@@ -5793,6 +5796,10 @@ msgstr "Impossibile caricare i pacchetti di skill installati."
 #: apps/web/src/pages/plugins/use-plugin-connections.ts
 msgid "Could not load integrations"
 msgstr "Impossibile caricare le integrazioni"
+
+#: apps/mobile/app/collections/index.tsx
+msgid "Could not load lists."
+msgstr "Impossibile caricare gli elenchi."
 
 #: apps/web/src/pages/routines/routine-editor/mcp-event-fields.tsx
 msgid "Could not load MCP events"
@@ -7083,8 +7090,8 @@ msgstr "Crea prima un bot per assegnare attività."
 
 #: apps/mobile/app/collections/index.tsx
 #: apps/web/src/pages/space/Collections.tsx
-msgid "Create a CRM list for "
-msgstr "Crea un elenco CRM per "
+msgid "Create a list for "
+msgstr "Crea un elenco per "
 
 #: apps/mobile/components/cards/AppConnectCard.tsx
 #: apps/mobile/components/integrations/add-custom-integration.tsx
@@ -7241,18 +7248,6 @@ msgstr "Crediti: {spent}, budget: {limit}"
 #: packages/i18n/src/account/member-usage.ts
 msgid "Credits: {spent}, held: {held}, budget: {limit}"
 msgstr "Crediti: {spent}, trattenuti: {held}, budget: {limit}"
-
-#: apps/mobile/app/_layout.tsx
-#: apps/mobile/app/collections/index.tsx
-#: apps/web/src/pages/space/Collections.tsx
-#: packages/i18n/src/workspace-apps.ts
-msgid "CRM"
-msgstr "CRM"
-
-#. placeholder {0}: activeCollection.name
-#: apps/web/src/pages/space/Collections.tsx
-msgid "CRM list: {0}"
-msgstr "Elenco CRM: {0}"
 
 #: packages/i18n/src/cron.ts
 msgid "Cron"
@@ -8640,6 +8635,12 @@ msgstr "Tutti nello spazio"
 #: apps/web/src/pages/settings/MessagingSettingsPanel.tsx
 msgid "Everyone in this bot's space can read the chats it gets from {app}."
 msgstr "Tutti nello spazio di questo bot possono leggere le chat che riceve da {app}."
+
+#: apps/mobile/app/page-share.tsx
+#: apps/web/src/components/pages/SharePopover.tsx
+#: packages/i18n/src/page-review.ts
+msgid "Everyone in this Space"
+msgstr "Tutti in questo Spazio"
 
 #: apps/web/src/components/computers/ComputerProviderSettings.tsx
 msgid "Everyone's computers run on"
@@ -10429,6 +10430,11 @@ msgstr "Opzioni elenco"
 msgid "List view"
 msgstr "Vista elenco"
 
+#. placeholder {0}: activeCollection.name
+#: apps/web/src/pages/space/Collections.tsx
+msgid "List: {0}"
+msgstr "Elenco: {0}"
+
 #: apps/mobile/app/(settings)/bot-templates/share.tsx
 #: apps/web/src/components/bot-templates/share-bot-template-dialog.tsx
 msgid "Listed in Bot templates."
@@ -10442,6 +10448,13 @@ msgstr "In ascolto"
 #: apps/web/src/pages/shell/composer/hold-to-talk.tsx
 msgid "Listening…"
 msgstr "In ascolto…"
+
+#: apps/mobile/app/_layout.tsx
+#: apps/mobile/app/collections/index.tsx
+#: apps/web/src/pages/space/Collections.tsx
+#: packages/i18n/src/workspace-apps.ts
+msgid "Lists"
+msgstr "Elenchi"
 
 #: apps/web/src/pages/shell/point-ask/point-live.tsx
 msgid "Live"
@@ -11924,11 +11937,6 @@ msgstr "Nessuno strumento configurabile."
 msgid "No conversations"
 msgstr "Nessuna conversazione"
 
-#: apps/mobile/app/collections/index.tsx
-#: apps/web/src/pages/space/Collections.tsx
-msgid "No CRM lists yet"
-msgstr "Ancora nessun elenco CRM"
-
 #. js-lingui-explicit-id
 #: packages/i18n/src/avatar-messages.ts
 msgid "No headwear"
@@ -11947,6 +11955,11 @@ msgstr "Ancora nessun elemento."
 #: packages/i18n/src/account/member-usage.ts
 msgid "No limit"
 msgstr "Nessun limite"
+
+#: apps/mobile/app/collections/index.tsx
+#: apps/web/src/pages/space/Collections.tsx
+msgid "No lists yet"
+msgstr "Ancora nessun elenco"
 
 #: apps/web/src/components/computers/PhonePairingSettings.tsx
 msgid "No local network IP was found. Connect this computer to Wi-Fi or Ethernet."
@@ -12264,6 +12277,11 @@ msgstr "Non connesso"
 #: apps/web/src/components/credential-providers/CredentialProvidersSection.tsx
 msgid "Not connected"
 msgstr "Non connesso"
+
+#: apps/mobile/app/page-share.tsx
+#: apps/web/src/components/pages/SharePopover.tsx
+msgid "Not for pages that show lists"
+msgstr "Non per le pagine che mostrano elenchi"
 
 #: apps/mobile/app/(settings)/agent-import.tsx
 #: apps/web/src/pages/shell/bots/agent-import-plan.tsx
@@ -12721,15 +12739,15 @@ msgstr "Apri immagine {name}"
 msgid "Open in browser"
 msgstr "Apri nel browser"
 
-#: apps/mobile/app/calendar/index.tsx
-#: apps/web/src/pages/space/Calendar.tsx
-msgid "Open in CRM"
-msgstr "Apri nel CRM"
-
 #: apps/mobile/app/computer.tsx
 #: apps/web/src/pages/shell/computers/computer-panel.tsx
 msgid "Open in full window"
 msgstr "Apri a finestra intera"
+
+#: apps/mobile/app/calendar/index.tsx
+#: apps/web/src/pages/space/Calendar.tsx
+msgid "Open in Lists"
+msgstr "Apri in Elenchi"
 
 #: apps/web/src/pages/shell/sidebar/sidebar-footer.tsx
 msgid "Open in new window"
@@ -13307,6 +13325,11 @@ msgstr "Pagamento non riuscito"
 #: apps/web/src/pages/settings/MessagingSettingsPanel.tsx
 msgid "Pending"
 msgstr "In attesa"
+
+#: apps/mobile/app/page-share.tsx
+#: apps/web/src/components/pages/SharePopover.tsx
+msgid "People you share with see your lists on this page: {lists}"
+msgstr "Le persone con cui condividi vedono i tuoi elenchi in questa pagina: {lists}"
 
 #: apps/mobile/app/bot-settings.tsx
 #: apps/web/src/pages/settings/settings-search.ts
@@ -16398,11 +16421,13 @@ msgstr "Accedi"
 #: apps/mobile/components/settings/account-deletion.tsx
 #: apps/mobile/components/vault/confirm-identity.tsx
 #: apps/mobile/lib/auth/passkey.ts
+#: apps/mobile/lib/cards/run-error-presentation.ts
 #: apps/web/src/components/account/AccountAccess.tsx
 #: apps/web/src/components/account/ConfirmIdentityDialog.tsx
 #: apps/web/src/lib/auth/passkeys.ts
 #: apps/web/src/pages/model-settings/connection-controls.tsx
 #: apps/web/src/pages/model-settings/providers-section.tsx
+#: apps/web/src/pages/shell/composer/composer-error.tsx
 #: packages/i18n/src/user-error.ts
 msgid "Sign in again"
 msgstr "Accedi di nuovo"
@@ -17591,11 +17616,6 @@ msgstr "L'ambiente del server imposta questi client finché non ne aggiungi uno 
 msgid "The shared link stops working"
 msgstr "Il link condiviso smette di funzionare"
 
-#. js-lingui-explicit-id
-#: packages/i18n/src/run-error.ts
-msgid "The sign-in token expired or was revoked. Connect that model provider again."
-msgstr "Il token di accesso è scaduto o è stato revocato. Riconnetti quel provider di modelli."
-
 #: apps/mobile/app/meeting-transcript.tsx
 #: apps/web/src/pages/shell/meetings/meeting-transcript.tsx
 msgid "The transcript will be removed from Rakazo."
@@ -18008,8 +18028,8 @@ msgstr "L’etichetta verrà rimossa da tutte le conversazioni, senza eliminare 
 
 #: apps/mobile/app/collections/index.tsx
 #: apps/web/src/pages/space/Collections.tsx
-msgid "This removes the list and its records from CRM."
-msgstr "L'elenco e i suoi record verranno rimossi dal CRM."
+msgid "This removes the list and its records."
+msgstr "Questo rimuove l'elenco e i suoi record."
 
 #: apps/mobile/lib/collections/crm-sheets.tsx
 #: apps/web/src/pages/space/collection-dialogs.tsx
@@ -19377,6 +19397,12 @@ msgstr "Bentornato"
 msgid "Welcome to Rakazo"
 msgstr "Benvenuto su Rakazo"
 
+#. placeholder {0}: person.email
+#: apps/mobile/app/page-share.tsx
+#: apps/web/src/components/pages/PagePeople.tsx
+msgid "What {0} can do"
+msgstr "Cosa può fare {0}"
+
 #: apps/web/src/pages/shell/create-delete-dialogs.tsx
 msgid "What about its memories?"
 msgstr "E i suoi ricordi?"
@@ -19393,6 +19419,11 @@ msgstr "In cosa vuoi che Rakazo ti aiuti di più?"
 #: apps/web/src/pages/shell/chat/message-cards.tsx
 msgid "What do you want me on first?"
 msgstr "Su cosa vuoi che inizi?"
+
+#: apps/mobile/app/page-share.tsx
+#: apps/web/src/components/pages/SharePopover.tsx
+msgid "What everyone in this Space can do"
+msgstr "Cosa possono fare tutti in questo Spazio"
 
 #: apps/mobile/app/(settings)/feedback/index.tsx
 #: apps/web/src/components/account/FeedbackDialog.tsx
@@ -19741,6 +19772,16 @@ msgstr "Tutto pronto"
 msgid "You're not a server admin"
 msgstr "Non sei un amministratore del server"
 
+#: apps/mobile/lib/models/model-sign-in.ts
+#: apps/web/src/pages/shell/composer/composer-error.tsx
+msgid "You're signed in again."
+msgstr "Hai effettuato di nuovo l'accesso."
+
+#: apps/mobile/lib/models/model-sign-in.ts
+#: apps/web/src/pages/shell/composer/composer-error.tsx
+msgid "Your {name} sign-in expired."
+msgstr "L'accesso a {name} è scaduto."
+
 #: apps/mobile/app/(settings)/account.tsx
 #: apps/mobile/app/(settings)/profile.tsx
 msgid "Your account"
@@ -19842,6 +19883,11 @@ msgstr "La tua prova gratuita è iniziata"
 #: packages/i18n/src/run-error.ts
 msgid "Your model provider"
 msgstr "Il tuo provider di modelli"
+
+#. js-lingui-explicit-id
+#: packages/i18n/src/run-error.ts
+msgid "Your model provider signed you out. Sign in again to keep using it."
+msgstr "Il provider del modello ti ha disconnesso. Accedi di nuovo per continuare a usarlo."
 
 #: apps/web/src/pages/auth/Auth.tsx
 msgid "Your name"

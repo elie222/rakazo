@@ -43,7 +43,7 @@ describe("pageMutationOptions", () => {
     expect(client.getQueryState(key("B"))?.isInvalidated).toBe(false);
     options.setVisibility.onSuccess(
       { visibility: "link", shareUrl: "https://rakazo.example/p/a-x" },
-      { pageId: "A" },
+      { pageId: "A", visibility: "link" },
     );
 
     expect(client.getQueryData<PageDetail>(key("A"))).toMatchObject({

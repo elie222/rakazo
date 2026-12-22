@@ -10,7 +10,7 @@ import {
   COMPUTER_RECOVERY_REQUIRED_ERROR,
   COMPUTER_START_FAILED_ERROR,
 } from "@rakazo/contracts";
-import { normalizeRunError } from "@rakazo/core";
+import { MODEL_SIGN_IN_EXPIRED_ERROR, normalizeRunError } from "@rakazo/core";
 import { databaseOutage } from "@rakazo/db";
 import type { TestSink } from "@rakazo/logging";
 import { createLogger, createTestSink, installLogger } from "@rakazo/logging";
@@ -164,6 +164,29 @@ describe("failing a run before its turn", () => {
     expect(notifyRun).toHaveBeenCalledOnce();
     expect(returnHelperOutcome).toHaveBeenCalledOnce();
   });
+});
+
+it("offers a reply again only when an expired sign-in stopped its first start", async () => {
+  const finalizeRun = vi.fn(async () => null);
+  const deps = { events: { finalizeRun } } as unknown as ExecutorDeps;
+  const run = {
+    id: "run",
+    spaceId: "space",
+    userId: "user",
+    botId: "bot",
+    threadId: "thread",
+    taskId: "task",
+    trigger: "user",
+  };
+  const retryable = async (message: string, fence: number) => {
+    await failRunBeforeTurn(deps, run, "Chief", { attemptId: "a", workerId: "w", fence }, message);
+    return finalizeRun.mock.lastCall;
+  };
+  const offers = (value: boolean) => [expect.objectContaining({ retryable: value })];
+  expect(await retryable(MODEL_SIGN_IN_EXPIRED_ERROR, 1)).toEqual(offers(true));
+  // A later attempt may follow one that already used tools.
+  expect(await retryable(MODEL_SIGN_IN_EXPIRED_ERROR, 2)).toEqual(offers(false));
+  expect(await retryable("model not connected", 1)).toEqual(offers(false));
 });
 
 describe("retrying a run whose setup failed", () => {

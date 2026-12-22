@@ -1707,8 +1707,8 @@ msgstr "เพิ่มผู้ให้บริการ"
 #. placeholder {0}: activeCollection.name
 #: apps/mobile/app/collections/index.tsx
 #: apps/web/src/pages/space/Collections.tsx
-msgid "Add records to the \"{0}\" CRM list: "
-msgstr "เพิ่มระเบียนลงในรายการ CRM \"{0}\": "
+msgid "Add records to the \"{0}\" list: "
+msgstr "เพิ่มระเบียนในรายการ \"{0}\": "
 
 #: apps/mobile/lib/personal-calendar/device-calendar.ts
 msgid "Add reminder?"
@@ -3392,7 +3392,9 @@ msgstr "กล้อง"
 msgid "Camera"
 msgstr "กล้อง"
 
+#: apps/mobile/app/page-share.tsx
 #: apps/mobile/components/bots/bot-sharing.tsx
+#: apps/web/src/components/pages/SharePopover.tsx
 #: apps/web/src/pages/shell/bots/bot-access-section.tsx
 msgid "Can edit"
 msgstr "แก้ไขได้"
@@ -3401,6 +3403,11 @@ msgstr "แก้ไขได้"
 #: apps/web/src/pages/shell/bots/bot-access-section.tsx
 msgid "Can use"
 msgstr "ใช้งานได้"
+
+#: apps/mobile/app/page-share.tsx
+#: apps/web/src/components/pages/SharePopover.tsx
+msgid "Can view"
+msgstr "ดูได้"
 
 #: apps/web/src/components/pages/SharePopover.tsx
 msgid "Can view without signing in"
@@ -5759,10 +5766,6 @@ msgstr "โหลดการตั้งค่าคอมพิวเตอร
 msgid "Could not load credentials."
 msgstr "โหลดข้อมูลลับไม่สำเร็จ"
 
-#: apps/mobile/app/collections/index.tsx
-msgid "Could not load CRM."
-msgstr "โหลด CRM ไม่สำเร็จ"
-
 #: apps/mobile/lib/thread/send/thread-send.ts
 #: apps/web/src/pages/shell/composer/diagnose-reply.tsx
 msgid "Could not load diagnostics"
@@ -5793,6 +5796,10 @@ msgstr "โหลดแพ็กสกิลที่ติดตั้งไว
 #: apps/web/src/pages/plugins/use-plugin-connections.ts
 msgid "Could not load integrations"
 msgstr "โหลดการผสานรวมไม่สำเร็จ"
+
+#: apps/mobile/app/collections/index.tsx
+msgid "Could not load lists."
+msgstr "ไม่สามารถโหลดรายการได้"
 
 #: apps/web/src/pages/routines/routine-editor/mcp-event-fields.tsx
 msgid "Could not load MCP events"
@@ -7083,8 +7090,8 @@ msgstr "สร้างบอทก่อนเพื่อมอบหมาย
 
 #: apps/mobile/app/collections/index.tsx
 #: apps/web/src/pages/space/Collections.tsx
-msgid "Create a CRM list for "
-msgstr "สร้างรายการ CRM สำหรับ "
+msgid "Create a list for "
+msgstr "สร้างรายการสำหรับ "
 
 #: apps/mobile/components/cards/AppConnectCard.tsx
 #: apps/mobile/components/integrations/add-custom-integration.tsx
@@ -7241,18 +7248,6 @@ msgstr "เครดิต: {spent}, งบประมาณ: {limit}"
 #: packages/i18n/src/account/member-usage.ts
 msgid "Credits: {spent}, held: {held}, budget: {limit}"
 msgstr "เครดิต: {spent}, กันไว้: {held}, งบประมาณ: {limit}"
-
-#: apps/mobile/app/_layout.tsx
-#: apps/mobile/app/collections/index.tsx
-#: apps/web/src/pages/space/Collections.tsx
-#: packages/i18n/src/workspace-apps.ts
-msgid "CRM"
-msgstr "CRM"
-
-#. placeholder {0}: activeCollection.name
-#: apps/web/src/pages/space/Collections.tsx
-msgid "CRM list: {0}"
-msgstr "รายการ CRM: {0}"
 
 #: packages/i18n/src/cron.ts
 msgid "Cron"
@@ -8640,6 +8635,12 @@ msgstr "ทุกคนในสเปซ"
 #: apps/web/src/pages/settings/MessagingSettingsPanel.tsx
 msgid "Everyone in this bot's space can read the chats it gets from {app}."
 msgstr "ทุกคนในสเปซของบอทนี้อ่านแชทที่ได้รับจาก {app} ได้"
+
+#: apps/mobile/app/page-share.tsx
+#: apps/web/src/components/pages/SharePopover.tsx
+#: packages/i18n/src/page-review.ts
+msgid "Everyone in this Space"
+msgstr "ทุกคนในสเปซนี้"
 
 #: apps/web/src/components/computers/ComputerProviderSettings.tsx
 msgid "Everyone's computers run on"
@@ -10429,6 +10430,11 @@ msgstr "ตัวเลือกรายการ"
 msgid "List view"
 msgstr "มุมมองรายการ"
 
+#. placeholder {0}: activeCollection.name
+#: apps/web/src/pages/space/Collections.tsx
+msgid "List: {0}"
+msgstr "รายการ: {0}"
+
 #: apps/mobile/app/(settings)/bot-templates/share.tsx
 #: apps/web/src/components/bot-templates/share-bot-template-dialog.tsx
 msgid "Listed in Bot templates."
@@ -10442,6 +10448,13 @@ msgstr "กำลังฟัง"
 #: apps/web/src/pages/shell/composer/hold-to-talk.tsx
 msgid "Listening…"
 msgstr "กำลังฟัง…"
+
+#: apps/mobile/app/_layout.tsx
+#: apps/mobile/app/collections/index.tsx
+#: apps/web/src/pages/space/Collections.tsx
+#: packages/i18n/src/workspace-apps.ts
+msgid "Lists"
+msgstr "รายการ"
 
 #: apps/web/src/pages/shell/point-ask/point-live.tsx
 msgid "Live"
@@ -11924,11 +11937,6 @@ msgstr "ไม่มีเครื่องมือที่ตั้งค่
 msgid "No conversations"
 msgstr "ไม่มีการสนทนา"
 
-#: apps/mobile/app/collections/index.tsx
-#: apps/web/src/pages/space/Collections.tsx
-msgid "No CRM lists yet"
-msgstr "ยังไม่มีรายการ CRM"
-
 #. js-lingui-explicit-id
 #: packages/i18n/src/avatar-messages.ts
 msgid "No headwear"
@@ -11947,6 +11955,11 @@ msgstr "ยังไม่มีรายการ"
 #: packages/i18n/src/account/member-usage.ts
 msgid "No limit"
 msgstr "ไม่จำกัด"
+
+#: apps/mobile/app/collections/index.tsx
+#: apps/web/src/pages/space/Collections.tsx
+msgid "No lists yet"
+msgstr "ยังไม่มีรายการ"
 
 #: apps/web/src/components/computers/PhonePairingSettings.tsx
 msgid "No local network IP was found. Connect this computer to Wi-Fi or Ethernet."
@@ -12264,6 +12277,11 @@ msgstr "ไม่ได้เชื่อมต่อ"
 #: apps/web/src/components/credential-providers/CredentialProvidersSection.tsx
 msgid "Not connected"
 msgstr "ไม่ได้เชื่อมต่อ"
+
+#: apps/mobile/app/page-share.tsx
+#: apps/web/src/components/pages/SharePopover.tsx
+msgid "Not for pages that show lists"
+msgstr "ไม่ใช้กับหน้าที่แสดงรายการ"
 
 #: apps/mobile/app/(settings)/agent-import.tsx
 #: apps/web/src/pages/shell/bots/agent-import-plan.tsx
@@ -12721,15 +12739,15 @@ msgstr "เปิดรูปภาพ {name}"
 msgid "Open in browser"
 msgstr "เปิดในเบราว์เซอร์"
 
-#: apps/mobile/app/calendar/index.tsx
-#: apps/web/src/pages/space/Calendar.tsx
-msgid "Open in CRM"
-msgstr "เปิดใน CRM"
-
 #: apps/mobile/app/computer.tsx
 #: apps/web/src/pages/shell/computers/computer-panel.tsx
 msgid "Open in full window"
 msgstr "เปิดแบบเต็มหน้าต่าง"
+
+#: apps/mobile/app/calendar/index.tsx
+#: apps/web/src/pages/space/Calendar.tsx
+msgid "Open in Lists"
+msgstr "เปิดในรายการ"
 
 #: apps/web/src/pages/shell/sidebar/sidebar-footer.tsx
 msgid "Open in new window"
@@ -13307,6 +13325,11 @@ msgstr "ชำระเงินไม่สำเร็จ"
 #: apps/web/src/pages/settings/MessagingSettingsPanel.tsx
 msgid "Pending"
 msgstr "รอดำเนินการ"
+
+#: apps/mobile/app/page-share.tsx
+#: apps/web/src/components/pages/SharePopover.tsx
+msgid "People you share with see your lists on this page: {lists}"
+msgstr "คนที่คุณแชร์ด้วยจะเห็นรายการของคุณในหน้านี้: {lists}"
 
 #: apps/mobile/app/bot-settings.tsx
 #: apps/web/src/pages/settings/settings-search.ts
@@ -16398,11 +16421,13 @@ msgstr "เข้าสู่ระบบ"
 #: apps/mobile/components/settings/account-deletion.tsx
 #: apps/mobile/components/vault/confirm-identity.tsx
 #: apps/mobile/lib/auth/passkey.ts
+#: apps/mobile/lib/cards/run-error-presentation.ts
 #: apps/web/src/components/account/AccountAccess.tsx
 #: apps/web/src/components/account/ConfirmIdentityDialog.tsx
 #: apps/web/src/lib/auth/passkeys.ts
 #: apps/web/src/pages/model-settings/connection-controls.tsx
 #: apps/web/src/pages/model-settings/providers-section.tsx
+#: apps/web/src/pages/shell/composer/composer-error.tsx
 #: packages/i18n/src/user-error.ts
 msgid "Sign in again"
 msgstr "เข้าสู่ระบบอีกครั้ง"
@@ -17591,11 +17616,6 @@ msgstr "สภาพแวดล้อมของเซิร์ฟเวอร
 msgid "The shared link stops working"
 msgstr "ลิงก์ที่แชร์จะใช้ไม่ได้"
 
-#. js-lingui-explicit-id
-#: packages/i18n/src/run-error.ts
-msgid "The sign-in token expired or was revoked. Connect that model provider again."
-msgstr "โทเค็นการเข้าสู่ระบบหมดอายุหรือถูกเพิกถอน เชื่อมต่อผู้ให้บริการโมเดลนั้นอีกครั้ง"
-
 #: apps/mobile/app/meeting-transcript.tsx
 #: apps/web/src/pages/shell/meetings/meeting-transcript.tsx
 msgid "The transcript will be removed from Rakazo."
@@ -18008,8 +18028,8 @@ msgstr "ป้ายกำกับนี้จะถูกนำออกจา
 
 #: apps/mobile/app/collections/index.tsx
 #: apps/web/src/pages/space/Collections.tsx
-msgid "This removes the list and its records from CRM."
-msgstr "การดำเนินการนี้จะลบรายการและระเบียนในรายการออกจาก CRM"
+msgid "This removes the list and its records."
+msgstr "การดำเนินการนี้จะลบรายการและระเบียนในรายการ"
 
 #: apps/mobile/lib/collections/crm-sheets.tsx
 #: apps/web/src/pages/space/collection-dialogs.tsx
@@ -19377,6 +19397,12 @@ msgstr "ยินดีต้อนรับกลับ"
 msgid "Welcome to Rakazo"
 msgstr "ยินดีต้อนรับสู่ Rakazo"
 
+#. placeholder {0}: person.email
+#: apps/mobile/app/page-share.tsx
+#: apps/web/src/components/pages/PagePeople.tsx
+msgid "What {0} can do"
+msgstr "สิ่งที่ {0} ทำได้"
+
 #: apps/web/src/pages/shell/create-delete-dialogs.tsx
 msgid "What about its memories?"
 msgstr "จะทำอย่างไรกับความจำของมัน"
@@ -19393,6 +19419,11 @@ msgstr "ต้องการให้ Rakazo ช่วยอะไรมาก�
 #: apps/web/src/pages/shell/chat/message-cards.tsx
 msgid "What do you want me on first?"
 msgstr "อยากให้เริ่มจากอะไรก่อน"
+
+#: apps/mobile/app/page-share.tsx
+#: apps/web/src/components/pages/SharePopover.tsx
+msgid "What everyone in this Space can do"
+msgstr "สิ่งที่ทุกคนในสเปซนี้ทำได้"
 
 #: apps/mobile/app/(settings)/feedback/index.tsx
 #: apps/web/src/components/account/FeedbackDialog.tsx
@@ -19741,6 +19772,16 @@ msgstr "พร้อมใช้งานแล้ว"
 msgid "You're not a server admin"
 msgstr "คุณไม่ได้เป็นผู้ดูแลเซิร์ฟเวอร์"
 
+#: apps/mobile/lib/models/model-sign-in.ts
+#: apps/web/src/pages/shell/composer/composer-error.tsx
+msgid "You're signed in again."
+msgstr "คุณเข้าสู่ระบบอีกครั้งแล้ว"
+
+#: apps/mobile/lib/models/model-sign-in.ts
+#: apps/web/src/pages/shell/composer/composer-error.tsx
+msgid "Your {name} sign-in expired."
+msgstr "การเข้าสู่ระบบ {name} ของคุณหมดอายุแล้ว"
+
 #: apps/mobile/app/(settings)/account.tsx
 #: apps/mobile/app/(settings)/profile.tsx
 msgid "Your account"
@@ -19842,6 +19883,11 @@ msgstr "ช่วงทดลองใช้ฟรีเริ่มแล้ว
 #: packages/i18n/src/run-error.ts
 msgid "Your model provider"
 msgstr "ผู้ให้บริการโมเดลของคุณ"
+
+#. js-lingui-explicit-id
+#: packages/i18n/src/run-error.ts
+msgid "Your model provider signed you out. Sign in again to keep using it."
+msgstr "ผู้ให้บริการโมเดลของคุณออกจากระบบให้คุณ เข้าสู่ระบบอีกครั้งเพื่อใช้งานต่อ"
 
 #: apps/web/src/pages/auth/Auth.tsx
 msgid "Your name"

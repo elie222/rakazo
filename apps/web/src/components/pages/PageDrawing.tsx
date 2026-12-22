@@ -53,6 +53,7 @@ export function PageDrawing({
   onRunRoutine,
   routineVersion,
   onSource,
+  lists,
   onComment,
   onSections,
   onSaveState,
@@ -65,6 +66,7 @@ export function PageDrawing({
   onRunRoutine?: (id: string) => void;
   onAsk?: ComponentProps<typeof PageFrame>["onAsk"];
   onSource?: ComponentProps<typeof PageFrame>["onSource"];
+  lists?: ComponentProps<typeof PageFrame>["lists"];
   onComment?: (selection: PageSelection) => void;
   onSections?: (sections: PageSectionAnchor[]) => void;
   onSaveState?: (values: PageState) => void;
@@ -87,6 +89,7 @@ export function PageDrawing({
             onAsk={onAsk}
             onRunRoutine={onRunRoutine}
             onSource={onSource}
+            lists={lists}
             onComment={onComment}
             onSections={onSections}
             onSaveState={onSaveState}

@@ -27,8 +27,9 @@ function DesktopAppIconPicker({ bridge }: { bridge: NonNullable<RakazoDesktop["a
   const change = useSave({
     save: async (icon: AppIcon) => {
       if (!(await bridge.set(icon))) throw new Error("The desktop app kept its icon.");
+      await queryClient.cancelQueries({ queryKey: APP_ICON_KEY });
+      queryClient.setQueryData(APP_ICON_KEY, icon);
     },
-    onSaved: (_done, icon) => queryClient.setQueryData(APP_ICON_KEY, icon),
     // The bridge's reason is for logs, not the screen.
     onFailed: () => toast.error(t`Couldn't change the app icon`),
   });

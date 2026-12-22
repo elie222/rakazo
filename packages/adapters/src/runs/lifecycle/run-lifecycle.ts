@@ -11,6 +11,7 @@ import {
   displayName,
   isConversationalRun,
   isTerminal,
+  MODEL_SIGN_IN_EXPIRED_ERROR,
   nextFence,
   PERSON_RUN_TRIGGERS,
   redactSecrets,
@@ -165,6 +166,9 @@ export async function failRunBeforeTurn(
     leaseFence: lease.fence,
     outcome: "failed",
     error: message,
+    // Nothing has run yet, so the reply can start afresh once the sign-in is renewed.
+    retryable:
+      run.trigger === "user" && lease.fence === 1 && message === MODEL_SIGN_IN_EXPIRED_ERROR,
   });
   if (!failed) return false;
   await enqueueSteeringContinuation(deps, failed.continuationRunId);

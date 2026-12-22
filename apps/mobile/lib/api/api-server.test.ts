@@ -1539,6 +1539,51 @@ describe("mobile API server and Space selection", () => {
     expect(storage.get("rakazo.space_id")).toBe("space-newer");
   });
 
+  it.each(["cleanup", "write", "clear", "rollback"])(
+    "keeps a newer saved space when fallback %s finishes late",
+    async (step) => {
+      const storage = new Map([["rakazo.space_id", "space-left"]]);
+      vi.mocked(SecureStore.getItemAsync).mockImplementation(
+        async (key) => storage.get(key) ?? null,
+      );
+      await loadApiBase();
+      const started = deferred();
+      const release = deferred();
+      let held = false;
+      async function pause() {
+        if (held) return;
+        held = true;
+        started.resolve();
+        await release.promise;
+      }
+      vi.mocked(SecureStore.deleteItemAsync).mockImplementation(async (key) => {
+        if (
+          (step === "cleanup" && key === "rakazo.space_rollback") ||
+          (step === "clear" && key === "rakazo.space_id")
+        )
+          await pause();
+        storage.delete(key);
+      });
+      vi.mocked(SecureStore.setItemAsync).mockImplementation(async (key, value) => {
+        if (key === "rakazo.space_id" && value === "space-fallback") {
+          if (step === "write") await pause();
+          if (step === "clear" || step === "rollback") throw new Error("device locked");
+        }
+        if (step === "rollback" && key === "rakazo.space_rollback") await pause();
+        storage.set(key, value);
+      });
+      const pending = adoptDeletedSpaceFallback("space-fallback");
+      await started.promise;
+      await expect(selectSpace("space-new")).resolves.toBe(true);
+      release.resolve();
+      await pending;
+      expect(selectedSpaceId()).toBe("space-new");
+      expect(storage.get("rakazo.space_id")).toBe("space-new");
+      await loadApiBase();
+      expect(selectedSpaceId()).toBe("space-new");
+    },
+  );
+
   it("converges durable state to the latest overlapping selection", async () => {
     const storage = new Map<string, string>([["rakazo.space_id", "space-support"]]);
     vi.mocked(SecureStore.getItemAsync).mockImplementation(async (key) => storage.get(key) ?? null);
