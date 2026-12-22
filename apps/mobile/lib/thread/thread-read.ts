@@ -164,6 +164,8 @@ export function useThreadRead({
         heldUnread.current?.visit !== visit &&
         (cap !== undefined ||
           (readVisit.current.visit === visit &&
+            snapshotReadyRef.current &&
+            displayedSeqRef.current === undefined &&
             AppState.currentState === "active" &&
             navigation.isFocused()))
           ? rpc("threads/markRead", {
