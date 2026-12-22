@@ -32,6 +32,7 @@ import { ArtifactFileCard } from "../../../components/messages/ArtifactFileCard"
 import { AskCard } from "../../../components/messages/AskCard";
 import { ChatBubble } from "../../../components/messages/ChatBubble";
 import { CloudAgentCard } from "../../../components/messages/CloudAgentCard";
+import { McpAppFrame } from "../../../components/messages/McpAppFrame";
 import { OutgoingDraftCard } from "../../../components/messages/OutgoingDraftCard";
 import { SubagentCard } from "../../../components/messages/SubagentCard";
 import {
@@ -616,7 +617,7 @@ export const MessageView = memo(function MessageView({
           if (block.kind === "app") {
             return (
               <div key={i} className="flex justify-start">
-                <Suspense fallback={null}>
+                <Suspense fallback={<McpAppFrame block={block} />}>
                   <McpAppCard block={block} target={artifactTarget} />
                 </Suspense>
               </div>
