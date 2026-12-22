@@ -40,6 +40,7 @@ vi.mock("../../../lib/calls/call-session", () => ({
 vi.mock("../../../lib/spaces/organizations", () => ({ leaveOrganization: async () => {} }));
 vi.mock("../../../lib/query/query", () => ({
   queryClient: { getQueryData: () => undefined, setQueryData: () => {} },
+  spaceQueries: () => ({ threads: { get: { queryKey: () => [] } } }),
   spaceSeedKey: () => [],
   lastChatKey: () => [],
   seedOnLeave: () => undefined,

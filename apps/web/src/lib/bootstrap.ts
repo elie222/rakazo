@@ -79,11 +79,13 @@ export function takeInitialBootstrap(botId?: string, groupId?: string) {
     if (primed.seed) applyCapabilities(primed.seed);
     return (
       primed.spaceId === undefined ? primed.promise : primed.promise.then(applyCapabilities)
-    ).then(
-      (value) => displayIdentityResult(["bootstrap"], value, identityLabels()) as AppBootstrap,
-    );
+    ).then(displayBootstrap);
   }
   return requestBootstrap(botId, undefined, groupId);
+}
+
+function displayBootstrap(bootstrap: AppBootstrap): AppBootstrap {
+  return displayIdentityResult(["bootstrap"], bootstrap, identityLabels()) as AppBootstrap;
 }
 
 /**
@@ -101,6 +103,11 @@ export function primeSpaceBootstrap(
   void promise.catch(() => undefined);
   primedBootstrap = { botId, spaceId, promise, seed };
   return promise;
+}
+
+/** Lets the shell render a bootstrap that has already loaded at once, instead of first rendering empty. */
+export function seedPrimedBootstrap(promise: Promise<AppBootstrap>, loaded: AppBootstrap): void {
+  if (primedBootstrap?.promise === promise) primedBootstrap.seed = displayBootstrap(loaded);
 }
 
 /** Drops a primed bootstrap nobody will take, so a later shell cannot take another space's. */

@@ -8,12 +8,10 @@ import type {
   ThreadSnapshot,
 } from "@rakazo/contracts";
 import {
-  activeThreadRuns,
   appendNewerThreadPage,
   createRefreshCoalescer,
   forwardProbeAfterPage,
   isRunTerminalEvent,
-  isRunWorking,
   isThreadSnapshotEvent,
   leaveThreadWindow,
   needsThreadSnapshotAfterEvent,
@@ -31,6 +29,7 @@ import {
   openLogoAvatarActivityFeed,
   webLogoAvatarActivity,
 } from "../../../lib/bots/logo-avatar-activity.js";
+import { firstFrameThread } from "../../../lib/chat/first-frame";
 import { noteThreadCached, takeInflightThread } from "../../../lib/chat/preload-chats";
 import {
   firstVisibleTranscriptRow,
@@ -488,20 +487,9 @@ export function useThreadSync({
     expandedHistoryThread.current = null;
     historyEpoch.current += 1;
     const threadKey = cachedThreadKey({ botId: active.id });
-    const cachedThread = pendingJump
-      ? undefined
-      : (queryClient.getQueryData(threadKey) ??
-        (seed?.thread?.botId === active.id ? seed.thread : undefined));
+    const cachedThread = pendingJump ? undefined : firstFrameThread(queries, seed, active);
     let paintedCached: ThreadSnapshot | undefined;
-    if (
-      cachedThread &&
-      // A bot switched between shared and private chats opens the viewer's other chat.
-      cachedThread.threadId === active.threadId &&
-      snapshotRef.current?.botId !== active.id &&
-      (active.threadStatus === undefined ||
-        activeThreadRuns(cachedThread).some((run) => isRunWorking(run.status)) ===
-          isRunWorking(active.threadStatus))
-    ) {
+    if (cachedThread && snapshotRef.current?.botId !== active.id) {
       paintedCached = cachedThread;
       commitSnapshot(cachedThread);
     }
