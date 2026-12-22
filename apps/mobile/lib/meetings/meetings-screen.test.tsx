@@ -4,6 +4,7 @@ import type { ReactNode } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { beforeEach, expect, it, vi } from "vitest";
 import MeetingsScreen from "../../app/meetings";
+import { queryClient } from "../query/query";
 
 type Meetings = {
   enabled: boolean;
@@ -19,6 +20,7 @@ type Meetings = {
 
 const mocks = vi.hoisted(() => ({
   botId: "bot-1",
+  signal: undefined as (() => unknown) | undefined,
   list: {
     data: undefined as Meetings | undefined,
     error: null as Error | null,
@@ -38,8 +40,10 @@ vi.mock("./recording-device", () => ({
 }));
 vi.mock("../platform/app-foreground", () => ({ useAppForeground: () => true }));
 vi.mock("../calls/call-session", () => ({ useCallActive: () => false }));
-vi.mock("@rakazo/contracts", () => ({ canLeaveMeeting: () => false }));
-vi.mock("@rakazo/core", () => ({ showCalendarStatusRetry: () => mocks.calendarRetry }));
+vi.mock("@rakazo/core", async (original) => ({
+  ...(await original<typeof import("@rakazo/core")>()),
+  showCalendarStatusRetry: () => mocks.calendarRetry,
+}));
 vi.mock("../platform/open-url", () => ({ openExternalUrl: vi.fn() }));
 vi.mock("@rakazo/i18n/meeting", () => ({
   meetingSetup: () => ({
@@ -106,7 +110,11 @@ vi.mock("../../components/settings/settings-group", () => ({
     return <div>{value ? `${title} ${value}` : title}</div>;
   },
 }));
-vi.mock("../api/roster-signals", () => ({ useSpaceChanges: () => undefined }));
+vi.mock("../api/roster-signals", () => ({
+  useSpaceChanges: (_kind: string, read: () => unknown, enabled: boolean) => {
+    mocks.signal = enabled ? read : undefined;
+  },
+}));
 vi.mock("../api/user-error", () => ({ errorText: (error: Error) => error.message }));
 vi.mock("../appearance/appearance", () => ({ mobileTokens: () => ({}) }));
 vi.mock("../i18n/i18n", () => ({ useDateLocale: () => "en-US" }));
@@ -117,7 +125,8 @@ vi.mock("../native/native", () => ({
   useThemedStyles: <T,>(factory: () => T) => factory(),
 }));
 vi.mock("../navigation/screen-header", () => ({ useScreenHeader: () => undefined }));
-vi.mock("../query/query", () => ({
+vi.mock("../query/query", async () => ({
+  queryClient: new (await import("@tanstack/react-query")).QueryClient(),
   rpcQuery: (method: string) => ({ queryKey: [method] }),
   useSave: ({ onSaved }: { onSaved?: () => void }) => ({
     error: onSaved ? mocks.joinError : mocks.leaveError,
@@ -224,4 +233,41 @@ it("keeps unavailable state and calendar retry separate from the meetings retry"
   mocks.actions.get("Could not load calendar")?.();
   expect(mocks.calendar.refetch).toHaveBeenCalledTimes(1);
   expect(mocks.list.refetch).not.toHaveBeenCalled();
+});
+
+it("reads again when a meeting changes during the opening read", async () => {
+  const opening = deferred<Meetings>();
+  const read = vi
+    .fn<() => Promise<Meetings>>()
+    .mockReturnValueOnce(opening.promise)
+    .mockResolvedValue({
+      enabled: true,
+      meetings: [
+        {
+          id: "meeting-1",
+          platform: "zoom",
+          status: "ready",
+          transcriptAvailable: true,
+          createdAt: "2026-01-01T10:00:00Z",
+        },
+      ],
+    });
+  const observer = new QueryObserver(queryClient, {
+    queryKey: ["meetings/list"],
+    queryFn: read,
+  });
+  const unsubscribe = observer.subscribe(({ data, error, isFetching }) =>
+    Object.assign(mocks.list, { data, error, isFetching }),
+  );
+  mocks.list.refetch.mockImplementation((options) => observer.refetch(options));
+  try {
+    render();
+    const refreshed = mocks.signal?.();
+    opening.resolve({ enabled: true, meetings: [] });
+    await refreshed;
+    expect(render()).toContain("Recent meetings");
+  } finally {
+    unsubscribe();
+    queryClient.clear();
+  }
 });
