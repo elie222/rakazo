@@ -44,6 +44,10 @@ export type DeploymentModelDefaults = {
   includedApproval?: boolean;
   /** The member's own-key organization still has its one-time credit grant to spend. */
   unspentCreditGrant?: boolean;
+  /** The deployment's managed model for accounts its rule matches. */
+  managedModel?: { provider: string; modelId: string } | null;
+  /** Matching accounts must use the managed model; their own choices do not apply. */
+  managedOnly?: boolean;
 };
 
 /** What runs for a purpose without a member's choice, in the same shape as one. */
@@ -67,6 +71,17 @@ export function deploymentModelRole(
     : undefined;
   if (cheapest)
     return { primary: { provider: cheapest.provider, modelId: cheapest.modelId }, backups: [] };
+  const managed = role === "main" ? defaults.managedModel : undefined;
+  if (managed) {
+    const offerings = modelCreditOfferings(defaults.env);
+    if (
+      !offerings ||
+      offerings.offerings.some(
+        (entry) => entry.provider === managed.provider && entry.modelId === managed.modelId,
+      )
+    )
+      return { primary: { provider: managed.provider, modelId: managed.modelId }, backups: [] };
+  }
   const admin = adminDeploymentModel(defaults.settings, defaults.env);
   const provider =
     admin?.provider ?? defaults.settings?.defaultModelProvider ?? defaults.deployment?.provider;
@@ -105,6 +120,14 @@ export async function effectiveModelRole(
   defaults: DeploymentModelDefaults,
   requested?: SettingsScope,
 ): Promise<EffectiveModelRole> {
+  const managed = role === "main" ? defaults.managedModel : undefined;
+  if (managed && defaults.managedOnly) {
+    return {
+      primary: { provider: managed.provider, modelId: managed.modelId },
+      backups: [],
+      primarySource: "deployment",
+    };
+  }
   const own = await appliedModelRole(prisma, scope, role, requested);
   if (own.primary) return { ...own, primarySource: "member" };
   const deployment = deploymentModelRole(role, defaults);
@@ -268,6 +291,15 @@ export function selectConfiguredModel(input: {
   defaults: DeploymentModelDefaults;
 }) {
   const { override: bot, overrideCredential, main } = input;
+  if (input.defaults.managedOnly && input.defaults.managedModel)
+    return {
+      provider: input.defaults.managedModel.provider,
+      id: input.defaults.managedModel.modelId,
+      credential: null,
+      connectionId: undefined,
+      fixedPersonalConnection: undefined,
+      thinkingLevel: null as AgentRunRequest["model"]["thinkingLevel"],
+    };
   const hasOverride = Boolean(bot?.modelProvider && usableModelId(bot.modelId));
   // A model runs on its own connection, or on the deployment's for its funded provider.
   const runnable = (

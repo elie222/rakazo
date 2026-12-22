@@ -7,6 +7,7 @@ import {
   connectionModelSettings,
   findConnectedModelCredential,
   knownModelImageInput,
+  managedModelDefaults,
   memberOrganizationMainModel,
   modelAcceptsImageInput,
   modelProviderAllowed,
@@ -84,6 +85,7 @@ export async function assertThreadImageInput(
     defaults: {
       settings: await prisma.deploymentSettings.findUnique({ where: { id: "default" } }),
       deployment: configuration?.deployment ?? null,
+      ...(await managedModelDefaults(prisma, actor)),
     },
     hostedProvider: configuration?.hostedProvider,
   });

@@ -1,4 +1,10 @@
-import { canonicalPiProviderId, storedPiProviderIds, usableModelId } from "@rakazo/contracts";
+import type { ManagedModelPolicy } from "@rakazo/contracts";
+import {
+  canonicalPiProviderId,
+  managedModelPolicy,
+  storedPiProviderIds,
+  usableModelId,
+} from "@rakazo/contracts";
 import type { PrismaClient } from "../database/client.js";
 
 export const newestCredentialOrder = [
@@ -16,8 +22,27 @@ export function modelCredentialProviderFilter(provider: string): string | { in: 
 
 type ModelCredentialScope = { userId: string; spaceId: string };
 
+/** The user where-condition for accounts the managed model applies to. */
+function managedModelUserWhere(policy: ManagedModelPolicy) {
+  if (!policy.rules.length) return null;
+  return {
+    OR: policy.rules.map((rule) =>
+      rule.kind === "domain"
+        ? { email: { endsWith: `@${rule.domain}`, mode: "insensitive" as const } }
+        : { accounts: { some: { providerId: rule.method } } },
+    ),
+  };
+}
+
 /** Check the organization of the active Space, including for a guest with a different home organization. */
 export function personalModelIn({ userId, spaceId }: ModelCredentialScope, provider?: string) {
+  const policy = managedModelPolicy();
+  const managedOnly = policy?.only === true;
+  // Managed-model-only accounts get no personal connection at all.
+  if (managedOnly && policy && !policy.rules.length) {
+    return { userId, id: { in: [] as string[] } };
+  }
+  const managedMatch = managedOnly && policy ? managedModelUserWhere(policy) : null;
   return {
     userId,
     ...(provider !== undefined ? { provider: modelCredentialProviderFilter(provider) } : {}),
@@ -25,6 +50,7 @@ export function personalModelIn({ userId, spaceId }: ModelCredentialScope, provi
       members: {
         some: { organization: { allowPersonalModels: true, spaces: { some: { id: spaceId } } } },
       },
+      ...(managedMatch ? { NOT: managedMatch } : {}),
     },
   };
 }

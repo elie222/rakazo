@@ -38,6 +38,7 @@ import {
   cloudflareProviderEnv,
 } from "../../models/endpoints/cloudflare-ai-gateway.js";
 import { assertAllowedOpenAiCompatibleUrl } from "../../models/endpoints/openai-compatible-url.js";
+import { managedModelDefaults, managedModelSelection } from "../../models/managed-model.js";
 import { readModelCredential } from "../../models/model-credential-read.js";
 import {
   kickModelCredentialRefresh,
@@ -52,6 +53,7 @@ import {
   modelProviderAllowed,
   modelProviderAllowlist,
 } from "../../models/model-provider-allowlist.js";
+import { modelProviderDefinition } from "../../models/model-provider-registry.js";
 import {
   memberHoldsUnspentCreditGrant,
   ORGANIZATION_MODEL_CONNECTION_PREFIX,
@@ -136,6 +138,7 @@ export async function fleetPrepareDeps(
             deployment: deps.deploymentModelConfigured ? resolveDeploymentModel() : null,
             unspentCreditGrant:
               Boolean(hostedProvider) && (await memberHoldsUnspentCreditGrant(deps.prisma, scope)),
+            ...(await managedModelDefaults(deps.prisma, scope)),
           },
         });
         return { provider: selected.provider ?? null, model: selected.id ?? null };
@@ -145,7 +148,14 @@ export async function fleetPrepareDeps(
 }
 
 function operatorModelKey(deps: ExecutorDeps, provider: string) {
-  return provider === resolveDeploymentModel().provider ? deps.deploymentModelKey : undefined;
+  if (provider === resolveDeploymentModel().provider) return deps.deploymentModelKey;
+  const managed = managedModelSelection();
+  if (managed && canonicalPiProviderId(provider) === managed.provider) {
+    const keyEnv = modelProviderDefinition(provider)?.deployment?.keyEnv;
+    const key = keyEnv ? process.env[keyEnv]?.trim() : undefined;
+    return key || undefined;
+  }
+  return undefined;
 }
 
 /**
@@ -804,6 +814,7 @@ export async function resolveRunModel(
       unspentCreditGrant:
         (await modelCreditBillingEnabled(deps)) &&
         (await memberHoldsUnspentCreditGrant(deps.prisma, scope)),
+      ...(await managedModelDefaults(deps.prisma, scope)),
     },
   });
   const { credential, thinkingLevel } = selected;

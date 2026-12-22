@@ -3724,6 +3724,138 @@ describe("createRunExecutor", () => {
     expect(runtimeRun).not.toHaveBeenCalled();
   });
 
+  it("runs the managed model for a pinned routine owned by a managed-only account", async () => {
+    const runtimeRun = vi.fn(async function* () {
+      yield { type: "text" as const, text: "Done" };
+    });
+    const finalizeRun = vi.fn(async () => ({ continuationRunId: null }));
+    const run = {
+      id: "run-1",
+      botId: "bot-1",
+      threadId: "thread-1",
+      taskId: "task-1",
+      userId: "user-1",
+      spaceId: "ws-1",
+      status: "queued",
+      trigger: "routine",
+      routineId: "routine-1",
+      modelProvider: "openai-compatible",
+      modelId: "private-model",
+      thinkingLevel: "low",
+      modelPinned: true,
+      sourceMessageId: null,
+      checkpoint: null,
+      leaseFence: 0,
+    };
+    const prisma = {
+      $transaction: vi.fn(async (fn: (tx: unknown) => unknown) => fn(prisma)),
+      $queryRaw: vi.fn(async () => []),
+      space: { findUnique: vi.fn(async () => null), findFirst: vi.fn(async () => null) },
+      routine: { findUnique: vi.fn(async () => null) },
+      user: {
+        findUnique: vi.fn(async () => ({
+          email: "person@company.com",
+          accounts: [{ providerId: "credential" }],
+        })),
+      },
+      spaceMember: { findUnique: vi.fn(async () => ({ id: "member-1" })) },
+      run: {
+        findUnique: vi.fn(async (args: { select?: { status?: boolean } }) =>
+          args.select?.status ? { status: "running", leaseOwner: "worker-1", leaseFence: 1 } : run,
+        ),
+        findUniqueOrThrow: vi.fn(async () => ({ status: "leased", startedAt: null })),
+        updateMany: vi.fn(async () => ({ count: 1 })),
+      },
+      bot: {
+        findMany: vi.fn(async () => []),
+        findUniqueOrThrow: vi.fn(async (args: { select?: { computerId?: boolean } }) =>
+          args.select?.computerId
+            ? { computerId: "computer-1", computerSwitching: false }
+            : {
+                id: "bot-1",
+                name: "Assistant",
+                modelProvider: null,
+                modelId: null,
+                thinkingLevel: null,
+                memoryScope: "isolated",
+                computer: { id: "computer-1", scope: "dedicated" },
+              },
+        ),
+      },
+      computer: {
+        findUniqueOrThrow: vi.fn(async () => ({ scope: "dedicated", state: "running" })),
+      },
+      attempt: {
+        findMany: vi.fn(async () => []),
+        update: vi.fn(async () => ({})),
+        create: vi.fn(async () => ({ id: "attempt-1" })),
+        updateMany: vi.fn(async () => ({ count: 1 })),
+      },
+      thread: {
+        findUniqueOrThrow: vi.fn(async () => ({
+          id: "thread-1",
+          groupId: null,
+          historyCompactionSummary: null,
+          historyCompactedUpToSeq: null,
+          historyCompactionGeneration: 0,
+        })),
+      },
+      steeringMessage: { findMany: vi.fn(async () => []) },
+      message: { findMany: vi.fn(async () => []) },
+      task: { findUniqueOrThrow: vi.fn(async () => ({ id: "task-1", prompt: "hello" })) },
+      connection: { findMany: vi.fn(async () => []) },
+      chatGroup: { findMany: vi.fn(async () => []) },
+      externalEffect: { findMany: vi.fn(async () => []) },
+      userModelPreference: {
+        findFirst: vi.fn(async (args: { where: { isDefault?: boolean } }) =>
+          args.where.isDefault
+            ? modelPreference({
+                provider: "openrouter",
+                secretId: "secret-or",
+                modelId: "deepseek/deepseek-v4-flash-0731",
+              })
+            : null,
+        ),
+      },
+      userModelCredential: { findMany: vi.fn(async () => []), findFirst: vi.fn(async () => null) },
+      deploymentSettings: { findUnique: vi.fn(async () => null) },
+      spacePolicy: { findUnique: async () => null },
+      taughtSkill: { findMany: vi.fn(async () => []) },
+      secret: { findMany: vi.fn(async () => []) },
+      vaultCredential: { findMany: vi.fn(async () => []) },
+      agentSkill: { findMany: vi.fn(async () => []) },
+      scratchpadItem: { findMany: vi.fn(async () => []), count: vi.fn(async () => 0) },
+    } as unknown as PrismaClient;
+    withSpaceMain(prisma, "openrouter", "deepseek/deepseek-v4-flash-0731");
+    const executor = createRunExecutor(
+      executorDeps({
+        prisma,
+        runtime: fakeRuntime(runtimeRun),
+        memoryProviders: { resolve: vi.fn(async () => null) },
+        memory: { read: vi.fn(async () => ({ documents: [] })) },
+        events: { append: vi.fn(async () => undefined), finalizeRun },
+      }),
+    );
+
+    vi.stubEnv("RAKAZO_MANAGED_MODEL_PROVIDER", "local");
+    vi.stubEnv("RAKAZO_MANAGED_MODEL", "managed-model");
+    vi.stubEnv("RAKAZO_MANAGED_MODEL_FOR", "@company.com");
+    vi.stubEnv("RAKAZO_MANAGED_MODEL_ONLY", "true");
+    try {
+      await executor.continueRun("run-1", "worker-1");
+    } finally {
+      vi.unstubAllEnvs();
+    }
+
+    expect(runtimeRun).toHaveBeenCalledWith(
+      expect.objectContaining({
+        model: expect.objectContaining({ provider: "local", id: "managed-model" }),
+      }),
+      expect.anything(),
+    );
+    expect(finalizeRun).toHaveBeenCalledWith(expect.objectContaining({ outcome: "completed" }));
+  });
+
   it("fails a run once the organization's own-key plan has no access", async () => {
     const runtimeRun = vi.fn();
     const finalizeRun = vi.fn(async () => ({ continuationRunId: null }));

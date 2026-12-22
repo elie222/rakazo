@@ -31,6 +31,7 @@ import { API_KEY_RATE_LIMIT, oidcAuthorizationParams, socialAuthFromFields } fro
 import type { LabFeature, MinimumClientBuilds, NavLink } from "@rakazo/contracts";
 import {
   isPrivateNetworkHost,
+  managedModelPolicy,
   parseMinimumClientBuilds,
   parseNavLinks,
   secureHttpOrigin,
@@ -378,6 +379,7 @@ export function loadEnv(source: NodeJS.ProcessEnv = process.env): AppEnv {
   const sandboxProvider = resolveSandboxProvider(source);
   const cloudAgentProvider = resolveCloudAgentProvider(source);
   const deploymentModel = resolveDeploymentModel(source);
+  validateManagedModel(source);
   let sandboxOptions: SandboxProviderOptions | undefined;
   return {
     passwordAuth,
@@ -541,6 +543,11 @@ export function parseExtraAuthOrigins(value: string | undefined): string[] {
     }
   }
   return [...origins];
+}
+
+function validateManagedModel(source: NodeJS.ProcessEnv): void {
+  // Throws on a partial or malformed managed model setting at startup.
+  managedModelPolicy(source);
 }
 
 function required(source: NodeJS.ProcessEnv, key: string): string {

@@ -17,6 +17,7 @@ import {
   listPiCatalog,
   liveCatalogEntry,
   ModelCheckError,
+  managedModelForUser,
   modelCredentialDto,
   modelDisplay,
   parseModelSecret,
@@ -103,6 +104,8 @@ export async function requirePersonalModels(deps: RouterDeps, actor: Actor) {
       "FORBIDDEN",
       "Your organization doesn't allow personal model connections.",
     );
+  if ((await managedModelForUser(deps.prisma, actor))?.only)
+    throw new ClientError("FORBIDDEN", "This server requires its managed model.");
 }
 
 /**

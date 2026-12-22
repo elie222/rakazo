@@ -6,6 +6,8 @@ import {
   findConnectedModelCredential,
   hasHostedModelCredits,
   hostCredentialSource,
+  managedModelDefaults,
+  managedModelForUser,
   mcpStdioAvailable,
   resolveMemberMainModel,
   sandboxKindCapabilities,
@@ -166,23 +168,27 @@ export async function deploymentModelAccess(
     creditsAvailable = modelCreditsUsd(funding) !== null;
     creditPurchasesEnabled = Boolean(funding?.creditPurchasesEnabled);
   }
+  const managed = await managedModelForUser(deps.prisma, actor);
   return {
     starterCredits,
     creditsAvailable,
     hasDeployment:
-      (Boolean(deps.env.deploymentModelConfigured) || Boolean(adminDeploymentModel(settings))) &&
-      (!creditPurchasesEnabled || creditsAvailable),
+      Boolean(managed) ||
+      ((Boolean(deps.env.deploymentModelConfigured) || Boolean(adminDeploymentModel(settings))) &&
+        (!creditPurchasesEnabled || creditsAvailable)),
   };
 }
 
 /** The main model chat runs: the member's while it can run, else the deployment's. */
 export async function modelSetup(deps: RouterDeps, actor: Actor) {
-  const [member, settings] = await Promise.all([
+  const [member, settings, managedDefaults] = await Promise.all([
     resolveMemberMainModel({ prisma: deps.prisma, secretStore: deps.secrets }, actor),
     deps.prisma.deploymentSettings.findUnique({ where: { id: "default" } }),
+    managedModelDefaults(deps.prisma, actor),
   ]);
   const main =
     member &&
+    !managedDefaults.managedOnly &&
     (member.credential ||
       member.organizationConnectionId ||
       (deps.billing?.modelCreditsEnabled &&
@@ -199,6 +205,7 @@ export async function modelSetup(deps: RouterDeps, actor: Actor) {
         settings,
         deployment: { provider: deps.env.defaultProvider, model: deps.env.defaultModel },
         unspentCreditGrant: starterCredits,
+        ...managedDefaults,
       }).primary,
     settings,
     ...access,

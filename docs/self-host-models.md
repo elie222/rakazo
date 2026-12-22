@@ -57,6 +57,29 @@ are turned on at startup only when the environment configures a model.
 
 `RAKAZO_LIVE_MODEL_CATALOG=off` (or `false`, `0`, `no`) disables provider and Codex live catalog probing; the default is on, and an unrecognized value stops the API at startup.
 
+### Managed model for matched accounts
+
+Use `RAKAZO_MANAGED_MODEL_PROVIDER` and `RAKAZO_MANAGED_MODEL` to give one model to the accounts a
+rule matches, such as everyone who signs in through SSO or has a company email address:
+
+```env
+RAKAZO_MANAGED_MODEL_PROVIDER=local
+RAKAZO_MANAGED_MODEL=qwen3-vl
+RAKAZO_MANAGED_MODEL_FOR=@company.com,oidc
+RAKAZO_MANAGED_MODEL_ONLY=true
+```
+
+`RAKAZO_MANAGED_MODEL_FOR` takes a comma-separated list of email domains (`@company.com`) and
+sign-in methods (`credential`, `oidc`, `google`, `apple`), or `everyone` (the default when unset).
+Matching accounts use the managed model as their main model instead of the deployment default.
+With `RAKAZO_MANAGED_MODEL_ONLY=true` they cannot use their own model connections: those
+connections are hidden and refused, and runs use the managed model even when a bot names another
+one. Without it, the managed model is only the preselected default for matching accounts. The
+provider runs with the same operator key or host credentials as a deployment model, so set the
+provider's key (for example `RAKAZO_LOCAL_MODELS_API_KEY` for a local server) and keep the provider
+in `RAKAZO_MODEL_PROVIDER_ALLOWLIST` when that list is used. Restart the API and worker after
+changing these variables.
+
 ### DigitalOcean models
 
 DigitalOcean serverless inference runs models from several makers through one DigitalOcean API

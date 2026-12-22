@@ -69,6 +69,64 @@ describe("team chat engagement judge", () => {
     });
   });
 
+  it("runs the managed model for a managed-only account instead of the bot override", async () => {
+    vi.stubEnv("RAKAZO_MANAGED_MODEL_PROVIDER", "openai");
+    vi.stubEnv("RAKAZO_MANAGED_MODEL", "managed-model");
+    vi.stubEnv("RAKAZO_MANAGED_MODEL_FOR", "@company.com");
+    vi.stubEnv("RAKAZO_MANAGED_MODEL_ONLY", "true");
+    try {
+      const run = vi.fn(async function* (_input: Record<string, unknown>) {
+        yield { type: "done", text: '{"act":true}' };
+      });
+      const prisma = {
+        user: {
+          findUnique: vi.fn(async () => ({
+            email: "person@company.com",
+            accounts: [{ providerId: "credential" }],
+          })),
+        },
+        deploymentSettings: { findUnique: vi.fn(async () => null) },
+        userModelPreference: { findFirst: vi.fn(async () => null) },
+        userModelCredential: {
+          findMany: vi.fn(async () => []),
+          findFirst: vi.fn(async () => null),
+        },
+        spaceMember: { findUnique: vi.fn(async () => null) },
+      };
+      const judge = new ModelTeamChatEngagementJudge({
+        prisma: prisma as never,
+        runtime: { run } as never,
+        secrets: { load: async () => "fixture-key" } as never,
+        deploymentProvider: "openai",
+        deploymentModel: "deployment-model",
+        deploymentModelKey: "fixture-deployment-key",
+      });
+      await expect(
+        judge.decide({
+          bot: {
+            id: "bot",
+            spaceId: "space",
+            userId: "member",
+            name: "Fixture",
+            modelProvider: "anthropic",
+            modelId: "claude-sonnet-5",
+            modelCredentialId: "credential-fixture",
+          },
+          channelId: "channel",
+          rules: "",
+          messages: [],
+        }),
+      ).resolves.toEqual({ act: true });
+      expect(run.mock.calls[0]?.[0]?.model).toMatchObject({
+        provider: "openai",
+        id: "managed-model",
+        apiKey: "fixture-deployment-key",
+      });
+    } finally {
+      vi.unstubAllEnvs();
+    }
+  });
+
   it("keeps saved project routing when deciding whether to engage", async () => {
     const prisma = {
       user: { findUnique: vi.fn(async () => null) },
