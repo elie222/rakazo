@@ -258,7 +258,8 @@ PI_DEFAULT_MODEL=claude-sonnet-5
 ```
 
 Use a full model id the CLI accepts with `claude --model`, so Rakazo knows the model's context
-and output limits. Usage counts against your own Claude plan and its limits, which assume
+and output limits. `PI_DEFAULT_MODEL` is the default; a bot's model picker also offers the other
+Claude models Rakazo knows, which run on the same sign-in. Usage counts against your own Claude plan and its limits, which assume
 ordinary individual use; Rakazo shows no cost for these runs, and once the plan's limit is reached
 runs fail with a rate-limit error until it resets. Your use of Claude Code is covered by
 Anthropic's terms; see [Legal and compliance](https://code.claude.com/docs/en/legal-and-compliance).
@@ -266,8 +267,7 @@ Anthropic's terms; see [Legal and compliance](https://code.claude.com/docs/en/le
 The CLI runs in an empty private temporary directory with an allowlisted environment. API keys and
 other server secrets, including `ANTHROPIC_API_KEY`, are never passed to it, so it always uses its
 own sign-in. `RAKAZO_CLAUDE_CODE_SETUP_TOKEN=1` adds only `CLAUDE_CODE_OAUTH_TOKEN`, which the CLI
-reads and Rakazo does not. Only the deployment model runs on Claude Code; it is not offered as a
-connection in **Settings → Models**.
+reads and Rakazo does not. Claude Code is not offered as a connection in **Settings → Models**.
 
 ## OpenCode CLI
 

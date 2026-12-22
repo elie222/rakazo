@@ -241,6 +241,7 @@ export { configuredBillingProviders } from "./providers/billing/configured.js";
 export { GooglePlayBillingProvider } from "./providers/billing/google-play/google-play-billing.js";
 export { GooglePlayEmulator } from "./providers/billing/google-play/google-play-emulator.js";
 export * from "./providers/billing/stripe/stripe-billing.js";
+export { runsOnClaudeCodeDeployment } from "./providers/cli-model/claude-code/deployment-models.js";
 export * from "./providers/cloud-agent/cursor/cursor-cloud-agent.js";
 export { T3CodeConnections } from "./providers/cloud-agent/t3code/t3code-connections.js";
 export {

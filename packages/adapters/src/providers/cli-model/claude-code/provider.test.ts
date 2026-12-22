@@ -22,10 +22,12 @@ import {
   PERSONAL_CLI_SHARED_REFUSAL,
   personalCliAccessCheck,
 } from "../../../cli-models/personal-access.js";
+import { personalCliCatalogEntries } from "../../../cli-models/personal-cli-connections.js";
 import { cliModelRuntime } from "../../../cli-models/runtime.js";
 import { hostCredentialSource, resolveDeploymentModel } from "../../../models/deployment-model.js";
+import { selectConfiguredModel } from "../../../models/model-roles.js";
 import { knownModelImageInput, modelAcceptsImageInput } from "../../../models/model-vision.js";
-import { listPiCatalog } from "../../../runtime/pi/models/pi-models.js";
+import { hiddenCatalogModel, listPiCatalog } from "../../../runtime/pi/models/pi-models.js";
 import { resolveRuntimeModel } from "../../../runtime/pi/pi-runtime-models.js";
 import { scopedRuntimeModels } from "../../../runtime/pi/pi-runtime-scope.js";
 import { normalizePiUsage } from "../../../runtime/pi/usage/pi-usage.js";
@@ -44,6 +46,12 @@ vi.mock("node:fs/promises", async (importOriginal) => {
   const original = await importOriginal<typeof FsPromises>();
   return { ...original, writeFile: vi.fn(original.writeFile) };
 });
+
+/** Claude models of Anthropic's catalog that agents can run, as the sign-in offers them. */
+const catalogClaudeModels = builtinModels()
+  .getModels("anthropic")
+  .map((card) => card.id)
+  .filter((id) => !hiddenCatalogModel({ provider: "anthropic", id }));
 
 const FAKE_CLI = fileURLToPath(new URL("./fake-cli.test-support.mjs", import.meta.url));
 const MODEL_ID = "claude-sonnet-5";
@@ -808,13 +816,28 @@ describe("Claude Code deployment", () => {
     expect(hostCredentialSource(CLAUDE_CODE_PROVIDER_ID)).toBe("CLI");
   });
 
-  it("registers the explicitly supplied model without rereading process settings", () => {
+  it("registers the explicitly supplied model first without rereading process settings", () => {
     vi.stubEnv("PI_DEFAULT_PROVIDER", "openrouter");
-    expect(
-      claudeCodeProvider(builtinModels(), { modelId: MODEL_ID })
-        .getModels()
-        .map((card) => card.id),
-    ).toEqual([MODEL_ID]);
+    const ids = claudeCodeProvider(builtinModels(), { modelId: "claude-custom" })
+      .getModels()
+      .map((card) => card.id);
+    expect(ids[0]).toBe("claude-custom");
+    expect(ids).toEqual(expect.arrayContaining(catalogClaudeModels));
+  });
+
+  it("offers every bot the catalog's Claude models, the deployment model first", async () => {
+    for (const [name, value] of Object.entries(env)) vi.stubEnv(name, value);
+    const prisma = {
+      user: { count: async () => 1 },
+      deploymentSettings: { findUnique: async () => ({ modelCreditsEnabled: false }) },
+    } as unknown as PrismaClient;
+    const entries = (await personalCliCatalogEntries({ prisma, hostEligible: () => false })).filter(
+      (entry) => entry.provider === CLAUDE_CODE_PROVIDER_ID,
+    );
+    expect(entries.map((entry) => entry.id)).toEqual([
+      ...new Set([MODEL_ID, ...catalogClaudeModels]),
+    ]);
+    expect(entries.every((entry) => entry.managed)).toBe(true);
   });
 
   it("is never offered in the model catalog", () => {
@@ -936,6 +959,54 @@ describe("Claude Code bridge sources", () => {
 
 describe.skipIf(process.platform === "win32")("runtime-scoped CLI models", () => {
   afterAll(() => vi.unstubAllEnvs());
+
+  it("runs a bot's own catalog Claude model on the sign-in with --model", async () => {
+    const cli = fakeClaude("reply");
+    vi.stubEnv("PI_DEFAULT_PROVIDER", CLAUDE_CODE_PROVIDER_ID);
+    vi.stubEnv("PI_DEFAULT_MODEL", MODEL_ID);
+    vi.stubEnv("PI_DEFAULT_CREDENTIALS", "host");
+    const chosen = catalogClaudeModels.find((id) => id !== MODEL_ID)!;
+    const selected = selectConfiguredModel({
+      override: { modelProvider: CLAUDE_CODE_PROVIDER_ID, modelId: chosen, thinkingLevel: null },
+      overrideCredential: null,
+      main: null,
+      defaults: {},
+    });
+    expect(selected).toMatchObject({ provider: CLAUDE_CODE_PROVIDER_ID, id: chosen });
+    const base: AgentRuntime = {
+      describe: () => ({
+        id: "test",
+        contractVersion: "1",
+        adapterVersion: "1",
+        capabilities: { streaming: true, compaction: false, tools: true, scripted: false },
+      }),
+      abort: async () => {},
+      async *run() {
+        const resolved = resolveRuntimeModel({ provider: selected.provider!, id: selected.id! });
+        const result = await resolved.models.streamSimple(resolved.model!, hello).result();
+        yield { type: "text", text: result.errorMessage ?? "ran" };
+      },
+    };
+    const runtime = cliModelRuntime(
+      {
+        defaultProvider: CLAUDE_CODE_PROVIDER_ID,
+        defaultModel: MODEL_ID,
+        deploymentModelConfigured: true,
+      },
+      base,
+      {
+        prisma: {
+          user: { count: async () => 1 },
+          deploymentSettings: { findUnique: async () => ({ modelCreditsEnabled: false }) },
+        } as unknown as PrismaClient,
+      },
+    );
+    const events: AgentRuntimeEvent[] = [];
+    for await (const event of runtime.run({} as AgentRunRequest)) events.push(event);
+    expect(events).toEqual([{ type: "text", text: "ran" }]);
+    const { args } = cli.read();
+    expect(args[args.indexOf("--model") + 1]).toBe(chosen);
+  });
 
   it("uses supplied deployment settings and keeps concurrent access policies independent", async () => {
     fakeClaude("reply");

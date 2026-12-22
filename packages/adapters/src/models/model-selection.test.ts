@@ -20,7 +20,6 @@ import {
   inboundRoutineModelPin,
   loadStoredModelSecret,
   modelCredentialAuthKindsForSpace,
-  pinnedModelCredentialError,
   prepareAllowedThinkingLevels,
   readStoredModelAuth,
   routineRunModelPin,
@@ -32,6 +31,7 @@ import {
   validateConnectedModelChoice,
   validateModelAuthAvailability,
 } from "./model-selection.js";
+import { pinnedModelCredentialError } from "./pinned-model.js";
 
 function credential(provider: string, defaultModel: string | null) {
   return {

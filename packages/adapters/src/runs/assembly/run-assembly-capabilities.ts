@@ -50,9 +50,9 @@ import {
 import {
   findConnectedModelCredential,
   PINNED_PROVIDER_NOT_CONNECTED,
-  pinnedModelCredentialError,
 } from "../../models/model-selection.js";
 import { modelAcceptsImageInput } from "../../models/model-vision.js";
+import { pinnedModelCredentialError } from "../../models/pinned-model.js";
 import { paymentWalletConnected } from "../../payments/payment-wallets.js";
 import { macAppsAvailable } from "../../personal-calendar/native-calendar.js";
 import { phoneCallToolAccess } from "../../phone-calls/phone-call-tool-access.js";

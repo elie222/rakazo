@@ -73,6 +73,7 @@ import {
   validateModelAuthAvailability,
 } from "../../models/model-selection.js";
 import { connectionModelSettings } from "../../models/model-settings.js";
+import { runsOnClaudeCodeDeployment } from "../../providers/cli-model/claude-code/deployment-models.js";
 import { codexLiveModel } from "../../runtime/pi/models/pi-codex-catalog.js";
 import { LOCAL_PROVIDER_ID } from "../../runtime/pi/models/pi-local-provider.js";
 import {
@@ -615,8 +616,8 @@ export function resolvedModelRunFields(
 }
 
 /**
- * A role row's model on its own connection, or on the deployment's for its funded provider.
- * The connection is returned with the key so a run can record which one served it.
+ * A role row's model on its own connection, or on the deployment's for its funded provider or
+ * sign-in. The connection is returned with the key so a run can record which one served it.
  */
 export async function resolveConnectedModelKey(
   deps: ExecutorDeps,
@@ -639,6 +640,19 @@ export async function resolveConnectedModelKey(
         deps,
         scope,
         credentialId,
+        provider,
+        modelId,
+        registerSecrets,
+      ),
+    };
+  if (!credentialId && runsOnClaudeCodeDeployment(provider, modelId))
+    return {
+      credential: null,
+      resolved: await resolveModelKey(
+        deps,
+        scope.userId,
+        scope.spaceId,
+        null,
         provider,
         modelId,
         registerSecrets,
