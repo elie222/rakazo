@@ -81,6 +81,17 @@ describe.runIf(Boolean(testDeno || codeModeRuntime("bot")))("isolated code mode"
     );
     expect(JSON.stringify(record.mock.calls)).not.toMatch(/never-store-this|hidden rows/);
   });
+  it("reports each tool the script ran to the host", async () => {
+    const host = hostFor(async () => ({ subject: "row" }));
+    const ran = vi.fn();
+    host.onScriptToolCall = ran;
+    await script(host)!.execute("one", {
+      code: 'await tools.call({name:"inbox"});await tools.call({name:"inbox"});return 1',
+    });
+    expect(ran).toHaveBeenCalledTimes(2);
+    expect(ran).toHaveBeenCalledWith("inbox", expect.anything(), expect.anything(), false);
+  });
+
   it("runs a saved inbox script before the next model choice with fresh data and matching scope", async () => {
     const run = {
       trigger: "routine",

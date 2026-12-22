@@ -79,6 +79,8 @@ export function createTurnOutput(
   let lastAssistantText = quotaContinuation?.text ?? "";
   let assistantTextStart = 0;
   let toolCalls = 0;
+  host.onScriptToolCall = (name, args, result, isError) =>
+    nudges.completed(name, args, result, isError);
   let toolActivityShowing = false;
   const runningToolSteps = new Map<string, string>();
   let silentToolContinuations = 0;
@@ -527,7 +529,7 @@ export function createTurnOutput(
     },
     recordReplayedCall(call: { name: string; arguments: unknown }, result: { isError?: boolean }) {
       toolCalls += 1;
-      nudges.replayed(call.name, call.arguments, result, result.isError ?? false);
+      nudges.completed(call.name, call.arguments, result, result.isError ?? false);
     },
     /** A restored call resolves without a live tool-result turn, so its reminder goes before
      * the continue that lets the model answer. */

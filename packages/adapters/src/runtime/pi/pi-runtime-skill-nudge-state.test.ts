@@ -11,10 +11,25 @@ describe("skill nudge tracker", () => {
   it("counts a call completed while restoring a paused turn", () => {
     const tracker = new SkillNudgeTracker({ toolCallsSinceSkill: 9, nudgesSent: 0 });
 
-    tracker.replayed("read_file", {}, {}, false);
+    tracker.completed("read_file", {}, {}, false);
 
     expect(tracker.checkpoint().toolCallsSinceSkill).toBe(10);
     expect(tracker.due(true)).toBe(true);
+  });
+
+  it("counts the tools a script ran instead of the script itself", () => {
+    const tracker = new SkillNudgeTracker({ toolCallsSinceSkill: 5, nudgesSent: 1 });
+
+    tracker.completed("read_file", {}, {}, false);
+    tracker.completed("read_file", {}, {}, false);
+    tracker.started("script", "code_mode", { code: "" });
+    tracker.ended("script", false, {});
+    expect(tracker.checkpoint().toolCallsSinceSkill).toBe(7);
+
+    tracker.completed("skill_update", { name: "Saved" }, { details: { ok: true } }, false);
+    tracker.started("script", "code_mode", { code: "" });
+    tracker.ended("script", false, {});
+    expect(tracker.checkpoint()).toEqual({ toolCallsSinceSkill: 0, nudgesSent: 1 });
   });
 
   it("resets on a successful write reached through use_tool", () => {
@@ -55,7 +70,7 @@ describe("skill nudge tracker", () => {
   it("does not count a skipped call replayed after a pause", () => {
     const tracker = new SkillNudgeTracker({ toolCallsSinceSkill: 9, nudgesSent: 0 });
 
-    tracker.replayed("read_file", {}, { details: { skipped: true } }, false);
+    tracker.completed("read_file", {}, { details: { skipped: true } }, false);
 
     expect(tracker.checkpoint().toolCallsSinceSkill).toBe(9);
   });
@@ -97,7 +112,12 @@ describe("skill nudge tracker", () => {
   it("does not count a paused call replayed after a pause", () => {
     const tracker = new SkillNudgeTracker({ toolCallsSinceSkill: 9, nudgesSent: 0 });
 
-    tracker.replayed("skill_update", { name: "Saved" }, { details: { approval: "paused" } }, false);
+    tracker.completed(
+      "skill_update",
+      { name: "Saved" },
+      { details: { approval: "paused" } },
+      false,
+    );
 
     expect(tracker.checkpoint().toolCallsSinceSkill).toBe(9);
   });
@@ -128,13 +148,13 @@ describe("when a reminder can still be followed", () => {
     expect(wrapped.take(true)).toBe(false);
 
     const resumed = new SkillNudgeTracker({ toolCallsSinceSkill: 9, nudgesSent: 0 });
-    resumed.replayed("archive_bot", {}, { details: { note: SELF_ARCHIVED_NOTE } }, false);
+    resumed.completed("archive_bot", {}, { details: { note: SELF_ARCHIVED_NOTE } }, false);
     expect(resumed.take(true)).toBe(false);
   });
 
   it("keeps an ended stage across a checkpoint", () => {
     const before = new SkillNudgeTracker({ toolCallsSinceSkill: 9, nudgesSent: 0 });
-    before.replayed("handoff_to_bot", {}, { details: { ok: true, handedOff: true } }, false);
+    before.completed("handoff_to_bot", {}, { details: { ok: true, handedOff: true } }, false);
     const after = new SkillNudgeTracker(before.checkpoint());
     expect(after.take(true)).toBe(false);
   });

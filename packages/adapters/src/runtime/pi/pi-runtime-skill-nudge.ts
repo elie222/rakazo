@@ -120,15 +120,17 @@ export class SkillNudgeTracker {
   }
 
   /**
-   * A call completed while restoring a paused turn. Its start was never counted, because a call
-   * counts when it ends, so it counts here.
+   * A call that finished outside the agent's own tool events: restored when a paused turn
+   * resumes, or run inside a code_mode script.
    */
-  replayed(name: string, args: unknown, result: unknown, isError: boolean): void {
+  completed(name: string, args: unknown, result: unknown, isError: boolean): void {
     if (unfinished(result)) return;
     this.#counted(name, args, result, isError);
   }
 
   #counted(name: string, args: unknown, result: unknown, isError: boolean): void {
+    // Each tool a script runs counts on its own, so the script itself does not.
+    if (name === "code_mode") return;
     this.#toolCallsSinceSkill += 1;
     if (isError) return;
     if (endsStage(name, args, result)) this.#stageEnded = true;

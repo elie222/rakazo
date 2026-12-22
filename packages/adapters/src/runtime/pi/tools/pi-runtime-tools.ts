@@ -751,6 +751,8 @@ export interface ToolHost {
   signal: AbortSignal;
   agentNamespace?: string;
   scriptExecution?: import("../pi-runtime-checkpoint.js").ScriptExecution;
+  /** A tool a code_mode script ran finished; the script's own tool events cover only the wrapper. */
+  onScriptToolCall?: (name: string, args: unknown, result: unknown, isError: boolean) => void;
   pausePending: boolean;
   captureCheckpoint?: (toolCallId: string, executionId: string) => Promise<void>;
   /** Shell commands that returned output and are still running. */

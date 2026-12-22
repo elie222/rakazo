@@ -219,6 +219,7 @@ export function codeModeAgentTool(
               ? "running"
               : "completed";
           script.completed.push({ name: data.call.name, failed });
+          host.onScriptToolCall?.(data.call.name, data.call.arguments, response, failed);
           const text = response.content
             .filter((part) => part.type === "text")
             .map((part) => part.text)
