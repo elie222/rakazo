@@ -328,10 +328,9 @@ const ComposerBody = memo(function Composer({
   // A draft reloaded without edits may still belong to a send whose answer never
   // came; its nonce is stored beside it. Anything that would change the next
   // payload (attachments, an armed reply, an open page) disqualifies the stored nonce.
+  const nonceRecoverable = !replyTarget && !hasExtras && openPageId === null;
   const [storedRetryNonce] = useState(() =>
-    !pickKeys && pendingAttachments.length === 0 && !replyTarget && openPageId === null
-      ? readComposerRetryNonce(draftKey)
-      : null,
+    nonceRecoverable ? readComposerRetryNonce(draftKey) : null,
   );
   const retryNonce = useRef(storedRetryNonce);
   // Opening or closing a page counts as an edit, like a reply change.
@@ -499,7 +498,6 @@ const ComposerBody = memo(function Composer({
     setLargePaste(null);
     const revision = editRevision.current;
     // Recovery rebuilds only plain text. Reusing a nonce for a different payload would lose edits.
-    const nonceRecoverable = !replyTarget && !hasExtras && openPageId === null;
     const clientNonce =
       retryNonce.current ??
       // A chat reopened before its unsettled send failed has not edited since
