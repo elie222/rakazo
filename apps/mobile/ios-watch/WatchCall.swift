@@ -22,6 +22,12 @@ final class WatchCall: WatchCallLinkHost {
   /// Work went to the bot during the call, so it can ask for something.
   private(set) var handedOver = 0
   var muted = false
+  var volume = WatchCallVolume(savedIn: .standard) {
+    didSet {
+      audio.gain = volume.gain
+      volume.save(in: .standard)
+    }
+  }
 
   /// Reads the saved access, or asks the iPhone for a new one.
   @ObservationIgnored private let access: (_ renew: Bool) async throws -> WatchCallAccess
@@ -53,6 +59,7 @@ final class WatchCall: WatchCallLinkHost {
     self.bot = bot
     self.access = access
     self.file = file
+    audio.gain = volume.gain
     audio.onCapture = { [weak self] in self?.captured($0) }
     audio.onDrained = { [weak self] in self?.drained() }
     audio.onFailed = { [weak self] in self?.finish(.failed(.sound)) }
