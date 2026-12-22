@@ -23,6 +23,7 @@ const { organizations, wrote, toast, copy } = vi.hoisted(() => ({
 }));
 vi.mock("../../lib/query/rpc", async (original) => {
   const clientFor = (spaceId: string | null) => ({
+    billing: { status: async () => ({}) },
     organizations: {
       list: organizations.list,
       integrations: () => organizations.integrations(spaceId),
@@ -127,19 +128,22 @@ it("enables Delete only once the organization's exact name is typed", async () =
   const onConfirm = vi.fn(async () => undefined);
   await act(async () =>
     root.render(
-      <DeleteOrganizationDialog
-        organization={{
-          id: "org-work",
-          name: "Work",
-          defaultSpaceId: "s2",
-          spaceIds: ["s2"],
-          canManage: true,
-          role: "owner",
-          memberCount: 1,
-        }}
-        onCancel={() => undefined}
-        onConfirm={onConfirm}
-      />,
+      <QueryClientProvider client={queryClient}>
+        {" "}
+        <DeleteOrganizationDialog
+          organization={{
+            id: "org-work",
+            name: "Work",
+            defaultSpaceId: "s2",
+            spaceIds: ["s2"],
+            canManage: true,
+            role: "owner",
+            memberCount: 1,
+          }}
+          onCancel={() => undefined}
+          onConfirm={onConfirm}
+        />
+      </QueryClientProvider>,
     ),
   );
   const label = container.querySelector("label")!;
