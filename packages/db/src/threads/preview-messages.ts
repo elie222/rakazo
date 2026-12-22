@@ -15,6 +15,8 @@ export interface SidebarPreviewMessage {
   runId: string | null;
   clientNonce: string | null;
   createdAt: Date;
+  /** When the thread's newest message was added, a call's closing marker included. */
+  newestAt: Date;
 }
 
 /**
@@ -34,7 +36,10 @@ export async function withNewestThreadMessages<T extends { thread: { id: string 
       ? []
       : await prisma.$queryRaw<SidebarPreviewMessage[]>(Prisma.sql`
           SELECT m.id, m."threadId", m.seq, m.role, m.blocks, m."botId",
-            m."replyToMessageId", m."replyQuote", m."runId", m."clientNonce", m."createdAt"
+            m."replyToMessageId", m."replyQuote", m."runId", m."clientNonce", m."createdAt",
+            (
+              SELECT "createdAt" FROM messages WHERE "threadId" = t.id ORDER BY seq DESC LIMIT 1
+            ) AS "newestAt"
           FROM unnest(${threadIds}::text[]) AS t(id)
           CROSS JOIN LATERAL (
             SELECT id, "threadId", seq, role, blocks, "botId", "replyToMessageId", "replyQuote",

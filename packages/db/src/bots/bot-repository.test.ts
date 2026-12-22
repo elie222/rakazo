@@ -524,6 +524,7 @@ describe("createRepos.listSpaceBotsForSpaces", () => {
             runId: null,
             clientNonce: null,
             createdAt: new Date("2026-08-19T12:00:00.000Z"),
+            newestAt: new Date("2026-08-19T12:00:00.000Z"),
           },
         ]),
     } as unknown as PrismaClient);
