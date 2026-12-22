@@ -27,6 +27,7 @@ import type { SettingsSection } from "../shell-overlay-url";
 import { Composer } from "./composer";
 import { DiagnoseReply } from "./diagnose-reply";
 import type { useComposerActions } from "./use-composer-actions";
+import { useModelSignInRecovery } from "./use-model-sign-in-recovery";
 
 const ComposerModelPicker = lazyComponent(() =>
   import("./composer-model-picker").then((module) => module.ComposerModelPicker),
@@ -106,6 +107,13 @@ export function ChatComposerArea({
   const { t } = useLingui();
   const [diagnosing, setDiagnosing] = useState(false);
   const lockedModel = useMemberLimits().model;
+  const failedRun = activeSnapshot?.run;
+  const modelSignIn = useModelSignInRecovery(
+    composer.displayedRunError,
+    // Only the run's owner can renew the sign-in it used.
+    failedRun?.userId === meId ? composer.displayedRunErrorId : null,
+    (provider) => openSettings("models", null, provider),
+  );
   const chatKey = inGroup ? `group:${groupId}` : `bot:${active?.id}`;
   // A bot that moves this person between its shared and private chats leaves each its own draft.
   const point = composer.pointAsk;
@@ -222,6 +230,7 @@ export function ChatComposerArea({
         onOpenBilling={() => openSettings("billing")}
         runError={composer.displayedRunError}
         runErrorId={composer.displayedRunErrorId}
+        modelSignIn={modelSignIn}
         onRunErrorPresented={composer.handleRunErrorPresented}
         onDismissError={composer.dismissComposerError}
         onRetryRun={composer.retryRun}

@@ -54,6 +54,7 @@ import type { PendingAttachment } from "../chat/chat-shared";
 import { previewMessageText } from "../chat/chat-shared";
 import { isApplePlatform, isEditableTarget, primaryModifier } from "../shell-shortcuts";
 import { ComposerDock, noDock } from "./composer-dock";
+import type { ComposerErrorProps } from "./composer-error";
 import { ComposerError } from "./composer-error";
 import { ComposerChip, ComposerMentionHighlights } from "./composer-mentions";
 import {
@@ -94,6 +95,7 @@ const ComposerBody = memo(function Composer({
   onOpenBilling,
   runError,
   runErrorId,
+  modelSignIn,
   onRunErrorPresented,
   onDismissError,
   onRetryRun,
@@ -127,24 +129,13 @@ const ComposerBody = memo(function Composer({
   sendColors,
   modelPicker,
   docked = false,
-}: {
+}: Omit<ComposerErrorProps, "onSendAsFile" | "textareaRef"> & {
   activeName?: string;
   running: boolean;
   disabled?: boolean;
   pendingAttachments: PendingAttachment[];
   attachmentNotice: string | null;
-  sendError: string | null;
-  imageConfirmation?: boolean;
   onDraftEdited?: () => void;
-  onOpenModels: () => void;
-  onOpenConnections: () => void;
-  onOpenBilling: () => void;
-  runError: string | null;
-  runErrorId: string | null;
-  onRunErrorPresented: (runId: string) => void;
-  onDismissError: () => void;
-  /** Present while the failed reply on screen can run again. */
-  onRetryRun?: () => void;
   sending: boolean;
   stopping: boolean;
   fileInputRef: RefObject<HTMLInputElement | null>;
@@ -677,6 +668,7 @@ const ComposerBody = memo(function Composer({
         onSendAsFile={imageConfirmation && !sending ? () => void send("file") : undefined}
         runError={runError}
         runErrorId={runErrorId}
+        modelSignIn={modelSignIn}
         onRunErrorPresented={onRunErrorPresented}
         onOpenModels={onOpenModels}
         onOpenConnections={onOpenConnections}
