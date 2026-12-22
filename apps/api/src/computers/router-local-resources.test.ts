@@ -36,6 +36,7 @@ interface FixtureOptions {
   deployment?: LocalComputerResources | null;
   owner?: string;
   spaceRole?: string | null;
+  lockedSpaceRole?: string;
   desktopHostChoiceEnabled?: boolean;
   updateCount?: number;
   connectScreen?: (
@@ -109,6 +110,8 @@ function fixture(options: FixtureOptions = {}) {
     },
     computerExecutionLease: { findUnique: vi.fn(async () => null) },
     $executeRaw: vi.fn(),
+    $queryRaw: vi.fn(async () => [{ ...row, spaceRole: options.lockedSpaceRole ?? row.spaceRole }]),
+    $transaction: vi.fn(async (work: (tx: unknown) => unknown) => work(prisma)),
   } as unknown as PrismaClient;
   const publishSpaceChange = vi.fn(async () => {});
   const enqueue = vi.fn(async () => undefined);
@@ -350,6 +353,14 @@ describe("computer local resources RPC", () => {
     expect(result.body).toMatchObject({
       json: { message: expect.stringMatching(message) },
     });
+    expect(f.botUpdateMany).not.toHaveBeenCalled();
+    expect(f.publishSpaceChange).not.toHaveBeenCalled();
+  });
+
+  it("refuses a save when edit access is removed after the first check", async () => {
+    const f = fixture({ owner: "another-user", lockedSpaceRole: "user" });
+    const result = await f.call("setLocalResources", { resources: customResources });
+    expect(result.status).toBe(403);
     expect(f.botUpdateMany).not.toHaveBeenCalled();
     expect(f.publishSpaceChange).not.toHaveBeenCalled();
   });

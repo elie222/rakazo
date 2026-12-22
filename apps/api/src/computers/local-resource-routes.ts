@@ -3,6 +3,7 @@ import { localSizingAllowed } from "@rakazo/contracts";
 import { ClientError } from "@rakazo/core";
 import {
   assertCanChangeBot,
+  assertCanChangeLockedBot,
   deploymentModelChangesScope,
   Prisma,
   readLocalComputerResources,
@@ -60,19 +61,23 @@ export function computerLocalResourceRoutes({ deps, authed, repos }: RouterConte
           "BAD_REQUEST",
           "Those local computer resources are not supported on this computer.",
         );
-      const updated = await deps.prisma.bot.updateMany({
-        where: {
-          id: bot.id,
-          spaceId: context.actor.spaceId,
-          archivedAt: null,
-          computerId: computer.id,
-          computerSwitching: false,
-          computer: { id: computer.id, scope: "dedicated", kind: computer.kind },
-        },
-        data: {
-          localResources:
-            input.resources === null ? Prisma.DbNull : (input.resources as Prisma.InputJsonValue),
-        },
+      const updated = await deps.prisma.$transaction(async (tx) => {
+        // Edit access may have been removed since the check above.
+        await assertCanChangeLockedBot(tx, context.actor, bot.id);
+        return tx.bot.updateMany({
+          where: {
+            id: bot.id,
+            spaceId: context.actor.spaceId,
+            archivedAt: null,
+            computerId: computer.id,
+            computerSwitching: false,
+            computer: { id: computer.id, scope: "dedicated", kind: computer.kind },
+          },
+          data: {
+            localResources:
+              input.resources === null ? Prisma.DbNull : (input.resources as Prisma.InputJsonValue),
+          },
+        });
       });
       if (updated.count !== 1)
         throw new ClientError("CONFLICT", "The bot's computer changed. Refresh and try again.");
