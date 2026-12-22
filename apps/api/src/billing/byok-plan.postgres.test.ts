@@ -1,6 +1,8 @@
 import type { MediaGenerationProvider, SandboxProvider } from "@rakazo/adapter-kit";
 import type * as Adapters from "@rakazo/adapters";
 import {
+  AppStoreBillingProvider,
+  AppStoreEmulator,
   BillingEmulator,
   GooglePlayBillingProvider,
   GooglePlayEmulator,
@@ -73,7 +75,7 @@ dbTests("own-key plan", () => {
     const billing = createBillingService({
       prisma,
       provider,
-      store: new GooglePlayBillingProvider(play.config()),
+      stores: [new GooglePlayBillingProvider(play.config())],
       webOrigin: "https://example.test",
     });
     try {
@@ -123,6 +125,52 @@ dbTests("own-key plan", () => {
         access: false,
         state: "canceled",
       });
+    } finally {
+      await prisma.billingAccount.deleteMany({ where: { organizationId } });
+      await prisma.modelCreditAccount.deleteMany({ where: { organizationId } });
+    }
+  });
+
+  it("sells through both stores and says when only the subscriber can cancel", async () => {
+    const play = new GooglePlayEmulator();
+    const appStore = new AppStoreEmulator();
+    const billing = createBillingService({
+      prisma,
+      provider,
+      stores: [
+        new GooglePlayBillingProvider(play.config()),
+        new AppStoreBillingProvider(appStore.config()),
+      ],
+      webOrigin: "https://example.test",
+    });
+    try {
+      await expect(billing.status(actor)).resolves.toMatchObject({
+        storeBilling: "google-play",
+        appStoreBilling: true,
+      });
+      await billing.startStorePurchase(actor);
+      await expect(billing.checkout(actor)).rejects.toThrow(/app store/);
+      await billing.abandonStorePurchase(actor);
+      await expect(billing.checkout(actor)).resolves.toMatchObject({ url: expect.any(String) });
+      const { accountId } = await billing.startStorePurchase(actor);
+      const token = appStore.buy("1", { accountId });
+      await billing.verifyStorePurchase(actor, token);
+      await expect(billing.status(actor)).resolves.toMatchObject({
+        access: true,
+        state: "active",
+        storeManaged: true,
+        storeCancelRequired: true,
+      });
+      await expect(billing.portal(actor)).resolves.toMatchObject({
+        url: expect.stringContaining("apps.apple.com"),
+      });
+      await expect(billing.deletionNeedsStoreCancel(userId)).resolves.toBe(true);
+      // Deleting the organization must not fail on a store it cannot cancel with.
+      await billing.cancelOrganizationSubscriptions(organizationId);
+      appStore.update("1", { autoRenew: false });
+      await billing.syncStorePurchase(token);
+      expect((await billing.status(actor)).storeCancelRequired).toBeUndefined();
+      await expect(billing.deletionNeedsStoreCancel(userId)).resolves.toBe(false);
     } finally {
       await prisma.billingAccount.deleteMany({ where: { organizationId } });
       await prisma.modelCreditAccount.deleteMany({ where: { organizationId } });
