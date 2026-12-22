@@ -343,3 +343,26 @@ describe("notification message jump coordination", () => {
     }
   });
 });
+
+it.each(["success", "failure"])("keeps newer replies during jump page %s", async (result) => {
+  const head = snapshot(["first"]);
+  const page = deferred<unknown>();
+  vi.mocked(rpc).mockImplementation(
+    async (method) =>
+      (method === "threads/messages" ? page.promise : structuredClone(head)) as never,
+  );
+  const { probe, render, unmount } = mountSync({ botId: "bot-1" });
+  try {
+    await render();
+    await render({ botId: "bot-1", messageId: "first" });
+    act(() => probe.history.commitSnap(snapshot(["first", "reply"])));
+    await act(async () => {
+      if (result === "failure") page.reject(new Error("page failed"));
+      else page.resolve(head);
+    });
+    expect(probe.history.snap?.messages.map((message) => message.id)).toEqual(["first", "reply"]);
+    expect(probe.history.snapRef.current?.cursor).toBe(2);
+  } finally {
+    unmount();
+  }
+});
