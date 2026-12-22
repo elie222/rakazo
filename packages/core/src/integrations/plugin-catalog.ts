@@ -1,10 +1,18 @@
 import type {
   CapabilityInstall,
   ConnectionCatalogItem,
+  McpServer,
   PluginMarketplaceEntry,
   PluginPart,
+  PluginPreview,
 } from "@rakazo/contracts";
-import { PLUGIN_CATEGORIES, PluginPartSchema, PluginPreviewSchema } from "@rakazo/contracts";
+import {
+  mcpServerConnection,
+  mcpServerNeedsSignIn,
+  PLUGIN_CATEGORIES,
+  PluginPartSchema,
+  PluginPreviewSchema,
+} from "@rakazo/contracts";
 import { catalogItemKey } from "./connection-catalog.js";
 
 export { PLUGIN_CATEGORIES } from "@rakazo/contracts";
@@ -594,5 +602,28 @@ export function installedPluginSelection(
     site: entry ? (pluginSite(entry) ?? undefined) : undefined,
     installId: install.id,
     organization: install.organization,
+  };
+}
+
+export function pluginServerSetup(
+  server: McpServer,
+  preview: PluginPreview | null | undefined,
+  editingOAuthId: string | null,
+  noAuth: ReadonlySet<string>,
+) {
+  const state = mcpServerConnection(server);
+  const manageable = server.manageable !== false;
+  const needsClient = state === "needs_client";
+  return {
+    state,
+    needsClient,
+    showSetup: manageable && (needsClient || editingOAuthId === server.id),
+    showSignIn:
+      manageable && !needsClient && !noAuth.has(server.id) && mcpServerNeedsSignIn(server),
+    authorizationServer:
+      server.oauthAuthorizationServer ??
+      preview?.mcpServers.find((entry) => entry.endpoint === server.endpoint)
+        ?.oauthAuthorizationServer ??
+      null,
   };
 }

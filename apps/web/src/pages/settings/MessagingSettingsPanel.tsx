@@ -16,6 +16,7 @@ import {
   createMessagingLinkGuard,
   isRetryableError,
   isTelegramProvider,
+  messagingChannelLabels,
   messagingChatApps,
   messagingLinkUrl,
   messagingRequests,
@@ -296,19 +297,8 @@ export function MessagingSettingsPanel({
     },
     [linkGuard],
   );
+  const channelLabel = messagingChannelLabels(status);
   const botName = (botId: string) => accountBots.find((bot) => bot.id === botId)?.name;
-  // A joined group names its agent only once a second chat app is linked: the
-  // same group can then hold two of the caller's memberships, one per agent.
-  const agentByIdentity = new Map(status?.identities.map((i) => [i.id, i.botName]) ?? []);
-  function channelMeta(channel: MessagingChannelMembership): string {
-    return [
-      providerLabel(channel.provider),
-      agentByIdentity.size > 1 ? agentByIdentity.get(channel.identityId) : undefined,
-    ]
-      .filter(Boolean)
-      .join(", ");
-  }
-
   const identities = status?.identities ?? [];
   const slackInstallations = installationStatus.installations.filter(
     (installation) => installation.provider === "slack",
@@ -892,7 +882,7 @@ export function MessagingSettingsPanel({
                 }
               >
                 {channel.name ?? t`Group`}
-                <Meta>{channelMeta(channel)}</Meta>
+                <Meta>{channelLabel(channel)}</Meta>
               </Row>
             ))}
             {otherConnections.map((connection) => (
