@@ -53,6 +53,18 @@ export function resolveSignupWalkthroughStep(
   return raw as SignupWalkthroughStep;
 }
 
+export function signupWalkthrough(raw: string | null | undefined, use: SignupSurvey["use"]) {
+  const steps = signupWalkthroughSteps(use);
+  const currentStep = resolveSignupWalkthroughStep(raw, use);
+  const index = steps.indexOf(currentStep);
+  return {
+    currentStep,
+    isIntro: currentStep === "team" || currentStep === "routines" || currentStep === "models",
+    prevStep: steps[index - 1],
+    nextStep: steps[index + 1],
+  };
+}
+
 export type SignupSurveyTeamSize = (typeof SIGNUP_SURVEY_TEAM_SIZES)[number];
 
 export const SIGNUP_SURVEY_TEAM_SIZE_CHOICES = SIGNUP_SURVEY_TEAM_SIZES.map((key) => ({
