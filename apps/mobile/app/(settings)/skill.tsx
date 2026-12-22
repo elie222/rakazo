@@ -60,8 +60,10 @@ function SkillEditor({ id }: { id?: string }) {
       return null;
     },
     onSaved: (saved) => {
-      if (saved) queryClient.setQueryData(skillRead.queryKey, saved);
-      else router.back();
+      if (!saved) return router.back();
+      const { queryKey } = skillRead;
+      void queryClient.cancelQueries({ queryKey, exact: true });
+      queryClient.setQueryData(queryKey, saved);
     },
     onFailed: (failure) => announceToScreenReader(saveFailure(failure)),
   });

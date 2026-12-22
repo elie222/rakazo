@@ -472,3 +472,31 @@ it.each([
   await pending.finish();
   expect(mocks.back).not.toHaveBeenCalled();
 });
+
+it("keeps Save disabled when a refresh started before the update returns old text", async () => {
+  mocks.params = { id: own.id };
+  const update = hold("agentSkills/update");
+  const initial = { ...own, content: "alpha" };
+  mocks.rpc.mockResolvedValueOnce(initial);
+  await render();
+  const refresh = deferred<typeof own>();
+  mocks.rpc.mockReturnValueOnce(refresh.promise);
+  const reading = queryClient.refetchQueries({ type: "active" });
+  await settle();
+  expect(mocks.rpc).toHaveBeenCalledTimes(2);
+
+  await type("beta");
+  await pressSave();
+  expect(update.calls()).toHaveLength(1);
+  await update.finish();
+  await settle();
+  expect(headerSave().save?.disabled).toBe(true);
+
+  await act(async () => {
+    refresh.resolve(initial);
+    await reading;
+  });
+  await settle();
+  expect(editor().value).toBe("beta");
+  expect(headerSave().save?.disabled).toBe(true);
+});
