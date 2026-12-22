@@ -379,6 +379,28 @@ describe("record components", () => {
     expect(rowsFor("$119")).toEqual(["Deal 19$119Lead"]);
   });
 
+  it("does not take focus back from another input after creating a record", async () => {
+    function List({ id }: { id: string }) {
+      return (
+        <>
+          <RecordForm list={useCollection(id)} />
+          <input aria-label="Search" />
+        </>
+      );
+    }
+    render(<List id={declare()} />);
+    await answer(last(), page([]));
+    const name = type("Name", "First");
+    name.focus();
+    await act(async () => {
+      name.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true }));
+    });
+    const search = host.querySelector<HTMLInputElement>('input[aria-label="Search"]')!;
+    search.focus();
+    await answer(last(), { record: record("a", { name: "First" }) });
+    expect(document.activeElement).toBe(search);
+  });
+
   it("keeps what is typed while a record is being saved", async () => {
     render(<App id={declare()} />);
     await answer(last(), page([]));
