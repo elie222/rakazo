@@ -10,7 +10,7 @@ import type { DataKey } from "@rakazo/db";
 import { ContentDecryptionError, openArtifact, sealArtifact } from "@rakazo/db";
 import { bestEffort, getLogger } from "@rakazo/logging";
 import { newRevision } from "./home.js";
-import type { HomeArchiveLimits } from "./home-archive.js";
+import type { ArchiveChunk, HomeArchiveLimits } from "./home-archive.js";
 import {
   ByteReader,
   checkHomeArchive,
@@ -18,9 +18,10 @@ import {
   hashHomeArchive,
   packHome,
   packWorkspace,
+  StoredPart,
 } from "./home-archive.js";
 import { compressHome, decodeHome } from "./home-blocks.js";
-import type { BlockPlan } from "./home-incremental.js";
+import type { BlockPlan, StoredParts } from "./home-incremental.js";
 import {
   blockOwners,
   blocksPresent,
@@ -40,8 +41,11 @@ import {
 import { WORKSPACE_SAVE_LIMITS } from "./workspace-save-policy.js";
 
 export type WorkspaceStream = {
-  files: AsyncIterable<PortableFile | StreamedPortableFile>;
+  /** Receives the parts an incremental save can reuse, so the files made of them need no copying. */
+  files: (stock?: StoredParts) => AsyncIterable<PortableFile | StreamedPortableFile>;
   beforePublish: () => Promise<void>;
+  /** Copies everything into a fresh baseline, after an earlier part turned out unreadable. */
+  fresh?: boolean;
 };
 
 export function packCheckpoint(
@@ -49,9 +53,10 @@ export function packCheckpoint(
   limits: HomeArchiveLimits,
   save: WorkspaceExportLimits | undefined,
   record: (name: string, size?: number) => void,
-) {
+  stock?: StoredParts,
+): AsyncIterable<ArchiveChunk> {
   return typeof source === "object"
-    ? packWorkspace(source.files, limits, save ?? WORKSPACE_SAVE_LIMITS, record)
+    ? packWorkspace(source.files(stock), limits, save ?? WORKSPACE_SAVE_LIMITS, record)
     : packHome(source, limits, save, record);
 }
 
@@ -159,7 +164,14 @@ export function exportLocalHome(
   };
 }
 
-function measured(source: AsyncIterable<Buffer>) {
+async function* wholeArchive(source: AsyncIterable<ArchiveChunk>) {
+  for await (const chunk of source) {
+    if (chunk instanceof StoredPart) throw new Error("Only an incremental save can reuse parts");
+    if (chunk.length) yield chunk;
+  }
+}
+
+function measured<T extends ArchiveChunk>(source: AsyncIterable<T>) {
   let bytes = 0;
   async function* stream() {
     for await (const chunk of source) {
@@ -200,6 +212,10 @@ export async function archiveDigest(
   return digest.digest("hex");
 }
 
+export function isFresh(source: string | WorkspaceStream) {
+  return typeof source === "object" && !!source.fresh;
+}
+
 export function planHomeBlocks(
   storage: Pick<ObjectStorage, "get" | "list">,
   stored: StoredHome,
@@ -218,7 +234,7 @@ export async function uploadHome(
   storage: Pick<ObjectStorage, "get" | "put">,
   stored: StoredHome,
   plan: string | BlockPlan,
-  source: AsyncIterable<Buffer>,
+  source: AsyncIterable<ArchiveChunk>,
   compress: boolean,
   signal?: AbortSignal,
 ) {
@@ -228,7 +244,9 @@ export async function uploadHome(
     typeof plan === "string"
       ? undefined
       : await writeBlocks(storage, stored, plan, archive.stream, signal);
-  const body = blocks?.source ?? archive.stream;
+  if (blocks?.unchanged)
+    return { archive, bytes: 0, reused: blocks.reused, unchanged: true as const };
+  const body = blocks?.source ?? wholeArchive(archive.stream);
   const object = measured(
     sealArtifact(
       stored.key,
@@ -238,23 +256,29 @@ export async function uploadHome(
   );
   await storage.put(objectKey(stored.storageId, revision), object.stream, signal);
   const owners = blockOwners(revision);
+  // Each day's first save is its own baseline, so it is always read back in full.
+  const full = !owners || owners.base === owners.own;
+  /** Reads the upload back and throws unless it is what was sent. */
+  const check = async (expected: string, limits: HomeArchiveLimits) => {
+    if (blocks) {
+      const index = downloadObject(storage, stored, revision, signal);
+      const parts = { entries: blocks.entries, written: full ? [] : blocks.written };
+      await checkWrittenBlocks(storage, stored, revision, parts, index, signal);
+    }
+    if (!full) return;
+    // Reading an incremental archive checks every part against its hash in the index.
+    const digest = await archiveDigest(storage, stored, revision, limits, signal);
+    if ((blocks?.digestible ?? true) && digest !== expected)
+      throw new Error("Stored home does not match what was uploaded");
+  };
+  const written = object.bytes() + (blocks?.bytes ?? 0);
   return {
     archive,
-    bytes: object.bytes() + (blocks?.bytes ?? 0),
+    bytes: written,
     reused: blocks?.reused,
-    // Each day's first save is its own baseline, so it is always read back in full.
-    checkWritten:
-      blocks && owners && owners.base !== owners.own
-        ? () =>
-            checkWrittenBlocks(
-              storage,
-              stored,
-              revision,
-              blocks,
-              downloadObject(storage, stored, revision, signal),
-              signal,
-            )
-        : undefined,
+    unchanged: false as const,
+    full,
+    check,
   };
 }
 
@@ -343,17 +367,41 @@ export async function reuseCheckpoint(
     : await matchesArchive(source, downloadHome(storage, stored, revision, signal), signal);
   signal?.throwIfAborted();
   if (compared === undefined) return false;
+  await confirmUnchanged(
+    records,
+    homeKey,
+    stored,
+    { bytes: () => compared },
+    started,
+    source,
+    signal,
+  );
+  return true;
+}
+
+/** Keeps the current revision for an identical export, unless another save replaced it. */
+export async function confirmUnchanged(
+  records: AgentHomeRecords,
+  homeKey: string,
+  stored: StoredHome,
+  archive: { bytes: () => number },
+  started: number,
+  source: AsyncIterable<Buffer> | string | WorkspaceStream,
+  signal?: AbortSignal,
+) {
+  if (typeof source === "object" && "beforePublish" in source) await source.beforePublish();
   const current = await records.cacheState(homeKey);
   signal?.throwIfAborted();
   if (
     current?.storageId !== stored.storageId ||
+    !stored.revision ||
     current.storedRevision !== stored.revision ||
     current.restoreId !== stored.restoreId
   )
     throw new HomeSaveConflictError();
   getLogger().info("home.storage.reused", {
-    "home.archive.bytes": compared,
+    "home.archive.bytes": archive.bytes(),
     "home.verify.ms": Math.round(performance.now() - started),
   });
-  return true;
+  return { revision: stored.revision };
 }

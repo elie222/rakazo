@@ -31,19 +31,26 @@ with open(components[-1],'rb',opener=lambda p,f: os.open(p,f | os.O_NOFOLLOW | o
 export function directMetadata(output: string, expected: string) {
   const match = /^([A-Za-z0-9+/=]{1,5464}) ([01]) ([a-f0-9]{64})$/.exec(output.trim());
   if (!match) throw new Error("Invalid direct file metadata");
+  const { guestPath, path } = decodeGuestPath(match[1]!);
+  if (createHash("sha256").update(`./${guestPath}\0`).digest("hex") !== expected)
+    throw new Error("Invalid direct file path");
+  return { guestPath, path, executable: match[2] === "1", digest: match[3]! };
+}
+
+/** Checks a base64 path the computer reported before anything uses it. */
+export function decodeGuestPath(encoded: string) {
   const guestPath = new TextDecoder("utf8", { fatal: true, ignoreBOM: true }).decode(
-    Buffer.from(match[1]!, "base64"),
+    Buffer.from(encoded, "base64"),
   );
   const path = normalizeWorkspacePath(guestPath);
   if (
     !path ||
     guestPath.includes("\0") ||
     guestPath.split("/").some((part) => !part || part === "." || part === "..") ||
-    shouldSkipPortableWorkspaceFile(path) ||
-    createHash("sha256").update(`./${guestPath}\0`).digest("hex") !== expected
+    shouldSkipPortableWorkspaceFile(path)
   )
     throw new Error("Invalid direct file path");
-  return { guestPath, path, executable: match[2] === "1", digest: match[3]! };
+  return { guestPath, path };
 }
 
 export async function* verifiedFile(

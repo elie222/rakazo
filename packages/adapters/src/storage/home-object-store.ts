@@ -28,8 +28,10 @@ import { blockOwners, incrementalHomes } from "./home-incremental.js";
 import type { ExportCounts, WorkspaceStream } from "./home-object.js";
 import {
   archiveDigest,
+  confirmUnchanged,
   downloadHome,
   exportsDiffer,
+  isFresh,
   objectKey,
   packCheckpoint,
   planHomeBlocks,
@@ -729,7 +731,7 @@ export class ObjectAgentHomeStore extends LocalAgentHomeStore {
     }
     const blocks =
       this.incremental(botId) && options.source && !options.full
-        ? await planHomeBlocks(this.storage, stored, base, signal)
+        ? await planHomeBlocks(this.storage, stored, isFresh(options.source) ? null : base, signal)
         : undefined;
     const revision = blocks?.revision ?? newRevision();
     const save = {
@@ -782,18 +784,19 @@ export class ObjectAgentHomeStore extends LocalAgentHomeStore {
     const index = teamEntries(key);
     const digest = createHash("sha256");
     const home = this.pathFor(botId);
+    const source = options.source ?? home;
     if (!base && !options.source && !options.recovery) await mkdir(home, { recursive: true });
     if ((base || options.recovery) && !options.source && !(await this.hasCache(botId)))
       throw new StaleHomeCacheError();
     const discard = () => this.storage.delete([key]).catch(() => undefined);
     signal?.throwIfAborted();
     const started = performance.now();
-    const { archive, bytes, reused, checkWritten } = await uploadHome(
+    const saved = await uploadHome(
       this.storage,
       stored,
       blocks ?? revision,
       hashHomeArchive(
-        packCheckpoint(options.source ?? home, this.limits, this.saveLimits, index.record),
+        packCheckpoint(source, this.limits, this.saveLimits, index.record, blocks?.stock),
         digest,
         signal,
       ),
@@ -805,15 +808,14 @@ export class ObjectAgentHomeStore extends LocalAgentHomeStore {
       await discard();
       signal.throwIfAborted();
     }
+    const { archive, bytes, reused } = saved;
+    if (saved.unchanged)
+      return confirmUnchanged(this.records, botId, stored, archive, started, source, signal);
     const expected = digest.digest("hex");
     const verify = options.verify || this.compress || typeof options.source === "object";
     if (verify) {
       try {
-        if (checkWritten) await checkWritten();
-        else if (
-          (await archiveDigest(this.storage, stored, revision, this.limits, signal)) !== expected
-        )
-          throw new Error("Stored home does not match what was uploaded");
+        await saved.check(expected, this.limits);
         if (typeof options.source === "object") await options.source.beforePublish();
         signal?.throwIfAborted();
       } catch (error) {
@@ -832,7 +834,7 @@ export class ObjectAgentHomeStore extends LocalAgentHomeStore {
       "home.object.bytes": bytes,
       "home.reused.bytes": reused,
       "home.upload.ms": Math.round(uploaded - started),
-      "home.verify.full": verify && !checkWritten,
+      "home.verify.full": verify && saved.full,
       "home.verify.ms": verify ? Math.round(performance.now() - uploaded) : undefined,
     });
     // Only a confirmed refusal discards the upload. An error may hide a committed update, so
