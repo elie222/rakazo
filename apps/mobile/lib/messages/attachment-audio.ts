@@ -72,6 +72,7 @@ export function createAttachmentAudioPlayer(
         }
         if (ended) {
           await player.seekTo(0);
+          if (!player) return;
           ended = false;
         }
         await enterReadAloudAudio();
