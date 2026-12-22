@@ -91,6 +91,8 @@ export interface AppEnv extends MessagingEnvironmentValues {
   passkeyAppleAppIds: string[];
   /** SHA-256 signing certificate fingerprints of Android apps that may use this domain's passkeys. */
   passkeyAndroidCertFingerprints: string[];
+  /** Application ID of the Android app those certificates sign. */
+  passkeyAndroidPackage: string;
   privacyPolicyUrl?: string;
   apiUrl: string;
   /** The public origin outside services post webhooks to, when an ingress provider publishes one. */
@@ -401,6 +403,7 @@ export function loadEnv(source: NodeJS.ProcessEnv = process.env): AppEnv {
     extraAuthOrigins: parseExtraAuthOrigins(source.RAKAZO_EXTRA_AUTH_ORIGINS),
     passkeyAppleAppIds: list(source.PASSKEY_APPLE_APP_IDS),
     passkeyAndroidCertFingerprints: androidCertFingerprints(source.PASSKEY_ANDROID_CERT_SHA256),
+    passkeyAndroidPackage: androidPackage(source.PASSKEY_ANDROID_PACKAGE),
     privacyPolicyUrl: optional(source.PRIVACY_POLICY_URL),
     ...messagingEnvFromProcess(source),
     apiUrl: source.API_URL ?? "http://127.0.0.1:3100",
@@ -644,6 +647,14 @@ function androidCertFingerprints(value: string | undefined): string[] {
     }
     return hex.toUpperCase().match(/../g)!.join(":");
   });
+}
+
+function androidPackage(value: string | undefined): string {
+  const name = optional(value) ?? "com.rakazo.app";
+  if (!/^[a-z]\w*(\.[a-z]\w*)+$/i.test(name)) {
+    throw new Error("PASSKEY_ANDROID_PACKAGE must be an Android application ID");
+  }
+  return name;
 }
 
 function demoAccountFromEnv(source: NodeJS.ProcessEnv) {
