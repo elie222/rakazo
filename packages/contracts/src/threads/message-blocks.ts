@@ -1,5 +1,6 @@
 import * as z from "zod";
 import { PAGE_TITLE_MAX_LENGTH } from "../artifacts/pages.js";
+import { BotEmailRecipientSchema } from "../bots/bot-email.js";
 import {
   botSecretDestinationSchema,
   LoginFieldLabels,
@@ -202,6 +203,10 @@ export const MessageBlock = z.discriminatedUnion("kind", [
     /** On a fetch approval, the site an "always" answer allows. */
     site: z.string().optional(),
     /** On a fetch approval, the card may also be answered to allow every site. */
+    emailEnvelope: z
+      .object({ to: z.array(BotEmailRecipientSchema), cc: z.array(BotEmailRecipientSchema) })
+      .optional(),
+    emailRecipients: z.array(BotEmailRecipientSchema).min(1).max(10).optional(),
     anySite: z.literal(true).optional(),
     status: z.enum(["pending", "answered"]).optional(),
     answer: z.string().optional(),
