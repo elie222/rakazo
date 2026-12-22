@@ -32,7 +32,7 @@ vi.mock("../notifications/live-notifications", () => ({
 }));
 vi.mock("../api/user-error", () => ({ errorText: (_: unknown, fallback: string) => fallback }));
 
-import { useInboxReads } from "../inbox/inbox-reads";
+import { useInboxReads, writeInboxSwipe } from "../inbox/inbox-reads";
 import { applyUnreadOverrides } from "../inbox/inbox-swipe";
 import { useThreadRead } from "./thread-read";
 
@@ -277,6 +277,20 @@ it("acknowledges without a cap once an empty snapshot is ready", async () => {
   render({ botId: "bot-1", focused: true, snapshotReady: true });
   await flush();
   expect(state.rpc).toHaveBeenCalledWith("threads/markRead", { botId: "bot-1" });
+});
+
+it("drops a queued read to latest once a capped transcript replaces the empty snapshot", async () => {
+  const swipe = deferred<boolean>();
+  const pending = writeInboxSwipe("bot:a", true, () => swipe.promise);
+  state.rpc.mockResolvedValue({ unread: true });
+  render({ botId: "a", focused: true, snapshotReady: true });
+  await flush();
+  render({ botId: "a", focused: true, displayedSeq: 5, hasNewerMessages: true });
+  swipe.resolve(true);
+  await act(async () => {
+    await pending;
+  });
+  expect(state.rpc.mock.calls.map(([, input]) => input.displayedSeq)).toEqual([5]);
 });
 
 it("keeps the last rendered read when switching chats with one-second RPC latency", async () => {
