@@ -301,7 +301,7 @@ export function createUserDeviceAccess(deps: {
       system: {
         platform: process.platform,
         home,
-        searchPath: localMcpSearchPath(process.env, home, process.platform),
+        searchPath: localMcpSearchPath(process.env.PATH ?? "", home, process.platform),
       },
     });
   }

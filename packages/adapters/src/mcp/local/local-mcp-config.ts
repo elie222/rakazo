@@ -31,14 +31,14 @@ export interface LocalMcpHostSystem {
   searchPath: string[];
 }
 
-export function localMcpSearchPath(env: NodeJS.ProcessEnv, home: string, platform: string) {
+export function localMcpSearchPath(inherited: string, home: string, platform: string) {
   const paths = platform === "win32" ? path.win32 : path.posix;
   // An app opened from the desktop gets a short PATH without the usual install folders.
   const usual =
     platform === "win32"
       ? []
       : ["/opt/homebrew/bin", "/usr/local/bin", paths.join(home, ".local", "bin")];
-  const given = (env.PATH ?? env.Path ?? "").split(paths.delimiter);
+  const given = inherited.split(paths.delimiter);
   return [...new Set([...given, ...usual])].filter((dir) => paths.isAbsolute(dir));
 }
 
