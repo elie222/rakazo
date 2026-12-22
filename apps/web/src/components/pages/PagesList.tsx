@@ -316,7 +316,7 @@ function OwnerPages({
         <div className="grid place-items-center py-6 text-muted-foreground">
           <Spinner />
         </div>
-      ) : !pages.isError && items.length === 0 ? (
+      ) : !pages.isError && !pages.isPlaceholderData && items.length === 0 ? (
         <p className="px-2 py-1 text-body-sm text-muted-foreground">
           <Trans>No pages match “{query}”.</Trans>
         </p>
