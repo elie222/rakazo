@@ -241,8 +241,6 @@
   "packages/adapters/src/cloud-agents/coding-agent-activity.ts:CODING_AGENTS",
   "packages/adapters/src/cloud-agents/coding-agent-activity.ts:CODING_AGENT_PROBE",
   "packages/adapters/src/cloud-agents/coding-agent-activity.ts:CodingAgent",
-  "packages/adapters/src/computers/computer-base-snapshot.ts:BaseSnapshotStatus",
-  "packages/adapters/src/computers/computer-disk.ts:ComputerDisk",
   "packages/adapters/src/computers/computer-disk.ts:DISK_NOTE_PERCENT",
   "packages/adapters/src/computers/computer-provider-descriptor.ts:ComputerSettingsField",
   "packages/adapters/src/computers/computer-provider-descriptor.ts:EnvBinding",

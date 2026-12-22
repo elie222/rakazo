@@ -1,6 +1,6 @@
 import type { ThreadMessage } from "@rakazo/contracts";
 import { truncateReplyQuote } from "@rakazo/contracts";
-import { isPendingSendMessage } from "../composer/pending-send";
+import { isPendingSendMessage } from "@rakazo/core";
 
 /**
  * Resolves a text selection to the message it quotes. A quote stays scoped to

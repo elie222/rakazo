@@ -231,6 +231,25 @@ the deployment model switch to DigitalOcean only through the two settings above,
 `SANDBOX_PROVIDER` or `PI_DEFAULT_PROVIDER` is never overridden. Set
 `DIGITALOCEAN_ACTION_GATEWAY_TOKEN` only to use a different token for apps.
 
+### What it costs
+
+Rakazo is free; DigitalOcean bills your team. An example for one person running their own server,
+at December 2026 prices:
+
+|                                | Light use               | Daily use                 |
+| ------------------------------ | ----------------------- | ------------------------- |
+| Droplet (Basic, 2 vCPUs, 4 GB) | $24                     | $24                       |
+| Bot computer (Medium sandbox)  | 10 hours, under $1.30   | 40 hours, about $5        |
+| Model (Kimi K2.6)              | 5 tasks a day, about $8 | 20 tasks a day, about $33 |
+| **Total a month**              | **about $33**           | **about $62**             |
+
+A task here is about 50,000 input and 2,000 output tokens. Cached input costs a fifth as much, so
+long conversations often cost less. Most tasks never open the computer, and Rakazo pauses it when
+idle. Sandboxes bill per second, at most $0.126 an hour; a running computer that is waiting pays
+only for memory, about $0.04 an hour, and a paused one only for storage. Action Gateway costs $0.10
+per 1,000 app actions. Check [DigitalOcean's pricing](https://www.digitalocean.com/pricing) for
+current rates.
+
 ## Configure and operate
 
 - [Configuration](./self-host-configuration.md): how settings reach each service, run limits, the

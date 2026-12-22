@@ -288,8 +288,6 @@ export class PiAgentRuntime implements AgentRuntime {
         const prepared = await preparePiTurn(host, allTools, this.sessionRecorder);
         const {
           toolsByAgentName,
-          turnMessageIds,
-          restored,
           history,
           representedHistoryIds,
           systemPrompt,
@@ -593,15 +591,17 @@ export class PiAgentRuntime implements AgentRuntime {
         agent = new Agent({
           sessionId: conversationSessionId(request.threadId, request.botId),
           steeringMode: "all",
-          streamFn: (_m, ctx, options) =>
-            uniqueToolCallIdStream(
+          streamFn: (_m, ctx, options) => {
+            request.onResponseStage?.("model_request");
+            return uniqueToolCallIdStream(
               fallbackAwareModelStream(
                 fallbackState,
                 ctx,
                 withAutomatedLabels({ ...options, fetch: this.modelFetch ?? options?.fetch }),
               ),
               toolCallIds,
-            ),
+            );
+          },
           getApiKey:
             hasBackups || computer
               ? async () => activeStreamTarget.credentials?.accessToken ?? activeStreamTarget.apiKey
@@ -732,6 +732,7 @@ export class PiAgentRuntime implements AgentRuntime {
             modelId: activeStreamTarget.model.id,
             systemPrompt,
             representedHistoryIds,
+            turnMessageIds: prepared.turnMessageIds,
             foundConnectorTools: host.foundConnectorTools,
           });
         };
@@ -843,12 +844,12 @@ export class PiAgentRuntime implements AgentRuntime {
           providerFailures,
           rejectedRequests,
         });
-        // A turn that started fresh and ended in the model's own reply is kept as it was sent.
+        // A turn that ended in the model's own reply is kept as it was sent.
         // Only a turn with its person's message in history can stand in for it there.
         if (
           request.onTranscript &&
           request.sourceMessageId &&
-          !restored &&
+          prepared.turnMessageIds &&
           !budgetExceeded &&
           !output.terminatedReply
         ) {
@@ -857,7 +858,7 @@ export class PiAgentRuntime implements AgentRuntime {
             : captureTurnTranscript(
                 sentContext?.context.messages,
                 terminalMessage,
-                [...turnMessageIds],
+                [...prepared.turnMessageIds],
                 request.sourceMessageId,
                 contextPolicy.turnCache(),
               );

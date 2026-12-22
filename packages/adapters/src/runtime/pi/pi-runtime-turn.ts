@@ -27,7 +27,9 @@ import { fallbackSystemPrompt, withInitialSteering } from "../runtime.prompt.js"
 import { sanitizeError } from "./pi-runtime-errors.js";
 import {
   HISTORY_ASSISTANT,
+  isEmptySystemNotice,
   isHistoryReply,
+  isTurnInterim,
   NO_USAGE,
   speakerText,
   toHistory,
@@ -64,16 +66,21 @@ export async function preparePiTurn(
       initialSteering.some((item) => item.images?.length && !item.imageFileFallback),
   );
   seenSteeringIds.push(...initialSteering.map((item) => item.id));
-  // The history messages this turn's transcript stands for: its prompt and its steering.
-  // A steering continuation's source is also one of its steering messages.
-  const turnMessageIds = new Set([
-    ...(request.sourceMessageId ? [request.sourceMessageId] : []),
-    ...initialSteering.map((item) => item.messageId),
-  ]);
   // A computer-mode checkpoint was written by the computer model; keep its thinking.
   const restored = request.turnCheckpoint
     ? restoreTurnCheckpoint(request.turnCheckpoint, host.activeModel.model)
     : undefined;
+  // The history messages this turn's transcript stands for: its prompt and its steering.
+  // A steering continuation's source is also one of its steering messages.
+  let turnMessageIds =
+    request.sourceMessageId &&
+    (!restored || restored.turnMessageIds?.[0] === request.sourceMessageId)
+      ? new Set([
+          request.sourceMessageId,
+          ...(restored?.turnMessageIds ?? []),
+          ...initialSteering.map((item) => item.messageId),
+        ])
+      : undefined;
   if (restored?.foundConnectorTools)
     host.foundConnectorTools = new Map(restored.foundConnectorTools);
   const history =
@@ -154,7 +161,7 @@ export async function preparePiTurn(
     seenSteeringIds.push(...steering.map((item) => item.id));
     for (const item of steering) {
       representedHistoryIds.add(item.messageId);
-      turnMessageIds.add(item.messageId);
+      turnMessageIds?.add(item.messageId);
     }
     if (steering.some((item) => item.images?.length && !item.imageFileFallback))
       hasCurrentImages = true;
@@ -199,7 +206,15 @@ export async function preparePiTurn(
             : midTaskMessageFromPrompt(steeringText(item), item.origin),
         request.promptSpeaker ? speakerText(request.promptSpeaker, request.prompt) : request.prompt,
       );
-      if (initialSteering.length || images?.length) request.routineScript = undefined;
+      if (request.routineScript) {
+        const interrupted = Boolean(initialSteering.length || images?.length);
+        getLogger().info("routine.script_offer", {
+          available: offeredToolNames.has("code_mode"),
+          interrupted,
+          cached: Boolean(request.routineScript.code),
+        });
+        if (interrupted) request.routineScript = undefined;
+      }
       const script = request.routineScript;
       const tool = script?.code && getTools().find((t) => t.name === "code_mode");
       if (!tool || !script?.code) {
@@ -218,7 +233,7 @@ export async function preparePiTurn(
         { role: "user", content: prompt, timestamp },
         {
           role: "assistant",
-          content: [{ type: "toolCall", id, name: tool.name, arguments: args }],
+          content: [{ type: "toolCall", id, name: tool.name, arguments: { saved: true } }],
           ...HISTORY_ASSISTANT,
           usage: NO_USAGE,
           stopReason: "toolUse",
@@ -361,14 +376,28 @@ export async function preparePiTurn(
       if (host.pausePending || replayTerminated) break;
     }
     restoringCalls = false;
-    for (const id of request.resumeToolResult?.historyMessageIds ?? [])
+    for (const id of request.resumeToolResult?.historyMessageIds ?? []) {
       representedHistoryIds.add(id);
+      turnMessageIds?.add(id);
+    }
 
     if (host.pausePending || replayTerminated) return;
     const addedHistory = withoutSteeringMessages(request.history, initialSteering).filter(
-      (message) => message.id && !representedHistoryIds.has(message.id),
+      (message) =>
+        message.id && !representedHistoryIds.has(message.id) && !isEmptySystemNotice(message),
     );
-    const replayed = toHistory(addedHistory, "", undefined, offeredToolNames, deferredToolNames);
+    // Interleaved history belongs to other turns. Never claim it or save just the suffix
+    // after it, even if the run checkpoints again.
+    const interleaved = addedHistory.some((message) => !isTurnInterim(message, request.runId));
+    if (interleaved && turnMessageIds) {
+      getLogger().info("model.turn_transcript_skipped", { reason: "interleaved" });
+      turnMessageIds = undefined;
+    }
+    // Our own updates travel with the final reply. Inserting them before steering
+    // would mark the preceding tool calls as history and cut them out of the saved turn.
+    const replayed = interleaved
+      ? toHistory(addedHistory, "", undefined, offeredToolNames, deferredToolNames)
+      : [];
     for (const id of runToolCallIds(replayed as Message[]).used) toolCallIds.used.add(id);
     // A checkpoint saved by a run that loaded no thread history (for
     // example a routine strategic-initiative check-in) owns only its
@@ -447,8 +476,9 @@ export async function preparePiTurn(
     get hasCurrentImages() {
       return hasCurrentImages;
     },
-    turnMessageIds,
-    restored,
+    get turnMessageIds() {
+      return turnMessageIds;
+    },
     history,
     representedHistoryIds,
     systemPrompt,

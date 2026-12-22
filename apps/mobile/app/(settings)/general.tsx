@@ -289,17 +289,19 @@ export default function General() {
       </View>
 
       {me ? (
-        <View style={styles.section}>
-          <AvatarPackPicker
-            label={t`Bot style`}
-            disabled={botStyle.pending || designer.pending}
-            onCustom={
-              canCreateAvatarDesigner(generation.data) ? () => designer.run(me.userId) : undefined
-            }
-            onChange={updateBotStyle}
-            value={botStyle.pending ? botStyle.input : me.botAvatarSet}
-          />
-        </View>
+        <SettingsGroup>
+          <View style={{ paddingHorizontal: 16, paddingVertical: 4 }}>
+            <AvatarPackPicker
+              label={t`Bot style`}
+              disabled={botStyle.pending || designer.pending}
+              onCustom={
+                canCreateAvatarDesigner(generation.data) ? () => designer.run(me.userId) : undefined
+              }
+              onChange={updateBotStyle}
+              value={botStyle.pending ? botStyle.input : me.botAvatarSet}
+            />
+          </View>
+        </SettingsGroup>
       ) : null}
 
       {admin ? (
@@ -429,6 +431,14 @@ export default function General() {
         </SettingsGroup>
       ) : null}
       <SettingsGroup>
+        {me?.chatPreferences?.shortReplies !== undefined ? (
+          <SettingsSwitch
+            label={t`Short replies in new chats`}
+            value={me.chatPreferences.shortReplies}
+            disabled={chatSaveDisabled}
+            onChange={(shortReplies) => chatSave.run({ shortReplies })}
+          />
+        ) : null}
         <SettingsSwitch
           label={t`Stream replies`}
           value={me?.chatPreferences?.streamReplies ?? deviceStreamReplies}

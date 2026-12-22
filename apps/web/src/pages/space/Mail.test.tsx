@@ -481,7 +481,11 @@ it("stays on a conversation when e is pressed while its archive is still saving"
 
 it("offers an inline email claim CTA when no bot mailboxes exist", async () => {
   api.mail.mailboxes.mockResolvedValue([]);
-  api.bots.list.mockResolvedValue([{ id: "bot-1", name: "Helper", archivedAt: null }]);
+  api.bots.list.mockResolvedValue([
+    { id: "archived", name: "Archived", archivedAt: "2026-01-01T00:00:00Z" },
+    { id: "other", name: "Other", archivedAt: null, ownerId: "another-user" },
+    { id: "bot-1", name: "Helper", archivedAt: null },
+  ]);
   api.bots.emailAddresses.mockResolvedValue({ domain: "bots.test", addresses: [] });
 
   await renderMail(false);

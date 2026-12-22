@@ -18,6 +18,7 @@ import type { CSSProperties, KeyboardEvent, ReactNode, RefObject } from "react";
 import { useEffect, useRef, useState } from "react";
 import { IconTooltip } from "../../../components/IconTooltip";
 import type { PendingAttachment } from "../chat/chat-shared";
+import { hasOpenDismissOverlay } from "../shell-shortcuts";
 import { MentionOptionIcon, slashActionLabel } from "./composer-mentions";
 import type { useHoldToTalk } from "./hold-to-talk";
 import { HoldToTalkControls } from "./hold-to-talk";
@@ -173,6 +174,7 @@ export function MentionPicker({
     connector: t`Connector`,
   };
   const kindBadges: Partial<Record<ComposerMention["kind"], string>> = {
+    person: t`Person`,
     bot: t`Bot`,
     connector: t`Connector`,
     group: t`Group`,
@@ -201,7 +203,7 @@ export function MentionPicker({
               : mention.authStatus === "connected"
                 ? t`Connected`
                 : mention.subtitle
-            : mention.kind === "routine" || mention.kind === "everyone"
+            : mention.kind === "person" || mention.kind === "routine" || mention.kind === "everyone"
               ? mention.subtitle
               : undefined;
         const badge = kindBadges[mention.kind];
@@ -336,7 +338,7 @@ export function SlashPicker({
 }
 
 /** Escape on its own: not repeated, ending an IME composition, or with a modifier. */
-export function isBareEscape(event: KeyboardEvent) {
+function isBareEscape(event: KeyboardEvent) {
   return (
     event.key === "Escape" &&
     !event.repeat &&
@@ -347,6 +349,40 @@ export function isBareEscape(event: KeyboardEvent) {
     !event.metaKey &&
     !event.altKey
   );
+}
+
+/** Handles bare Escape in the composer: stop an active run before dismissing the side panel. */
+export function handleComposerEscape(
+  event: KeyboardEvent,
+  {
+    pickKeys,
+    running,
+    stopping,
+    recordingLocked,
+    onStop,
+    onDismissPanel,
+  }: {
+    pickKeys: string | undefined;
+    running: boolean;
+    stopping: boolean;
+    recordingLocked: boolean;
+    onStop: () => Promise<void>;
+    onDismissPanel?: () => boolean;
+  },
+) {
+  if (
+    !isBareEscape(event) ||
+    event.defaultPrevented ||
+    pickKeys !== undefined ||
+    hasOpenDismissOverlay()
+  )
+    return;
+  if (running && !stopping && !recordingLocked) {
+    event.preventDefault();
+    void onStop();
+    return;
+  }
+  if (!recordingLocked && onDismissPanel?.()) event.preventDefault();
 }
 
 export function ComposerAttach({

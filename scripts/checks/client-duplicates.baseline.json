@@ -1,0 +1,7 @@
+[
+  "apps/mobile/components/inbox/inbox-activity.tsx ↔ apps/web/src/pages/space/ActivityList.tsx a3b1190f7b444d87",
+  "apps/mobile/components/thread/message-row.tsx ↔ apps/web/src/pages/shell/chat/message-view.tsx eed0e5784a04e67b",
+  "apps/mobile/components/thread/message-row.tsx ↔ apps/web/src/pages/shell/chat/transcript.tsx b53269a562aae5c5",
+  "apps/mobile/components/thread/message-row.tsx ↔ apps/web/src/pages/shell/composer/composer.tsx 9307eea10031e7a2",
+  "apps/mobile/lib/calls/call-session.ts ↔ apps/web/src/lib/calls/call-session.ts 6b8d778fb9097a81"
+]

@@ -292,18 +292,11 @@ export function Thread({ sessionEpoch, userId }: { sessionEpoch: number; userId:
     [userId, botId, groupId, shownThreadId],
   );
   const attachments = useThreadAttachments({ botId, groupId, readOnly, uploadConfig, draftScope });
-  const echoed = useMemo(
-    () =>
-      snap && (snap.groupId ?? snap.botId) === threadKey
-        ? new Set(
-            snap.messages.flatMap((message) =>
-              message.role === "user" && message.seq !== undefined ? [message.seq] : [],
-            ),
-          )
-        : undefined,
-    [snap, threadKey],
+  const feedback = useThreadFeedback(
+    sideThreadId ?? threadKey,
+    newClientId,
+    snap && (snap.groupId ?? snap.botId) === threadKey ? snap.messages : undefined,
   );
-  const feedback = useThreadFeedback(sideThreadId ?? threadKey, newClientId, echoed);
   const { error, errorFromFetch, setError } = feedback;
   const setFetchError = (value: string | null) => setError(value, { fetch: true });
   const [selectableText, setSelectableText] = useState<string | null>(null);
@@ -316,11 +309,17 @@ export function Thread({ sessionEpoch, userId }: { sessionEpoch: number; userId:
   // The group's members in its order, once the chat or its group list has loaded them; the
   // title seats the inbox's copy until then.
   const groupMembers = threadGroupMembers(groupId, snap, mentionGroups);
+  const spaceId = uploadConfig?.spaceId;
+  const people = useScreenQuery(rpcQuery("spaces/members/list", { spaceId: spaceId ?? "" }), {
+    enabled: inGroup && Boolean(spaceId),
+  }).data?.members;
   const composerMentionTargets = useMemo(
     () =>
       buildComposerMentionOptions({
         query: "",
         includeEveryone: inGroup,
+        people,
+        myUserId: userId,
         currentGroupId: groupId,
         groupMemberNames: groupMembers?.map((member) => member.name),
         groupMemberBotIds: groupMembers?.map((member) => member.botId),
@@ -344,6 +343,8 @@ export function Thread({ sessionEpoch, userId }: { sessionEpoch: number; userId:
     [
       groupId,
       groupMembers,
+      people,
+      userId,
       inGroup,
       locale,
       mentionBots,
@@ -586,6 +587,7 @@ export function Thread({ sessionEpoch, userId }: { sessionEpoch: number; userId:
     currentBotStatus,
     canManageAccess: currentBot?.canManageAccess,
     composingBots,
+    pinnedPages: pins.pages,
     onShowPins: pins.show,
     onShowCart: cart.show,
     cartCount: cart.count,

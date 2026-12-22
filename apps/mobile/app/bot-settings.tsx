@@ -5,7 +5,6 @@ import {
   BOT_DESCRIPTION_MAX_LENGTH,
   BOT_INSTRUCTIONS_MAX_LENGTH,
   BOT_NAME_MAX_LENGTH,
-  hasLab,
   memberLimits,
   parseWardrobe,
   resolveBotAvatarSet,
@@ -111,7 +110,6 @@ function BotSettings() {
     readAloud: boolean;
     dailyCheckIns: boolean;
     crossSpaceCommunication: boolean;
-    replyMode: boolean;
   } | null>(null);
   const meQuery = useScreenQuery(rpcQuery("me"));
   const catalogQuery = useScreenQuery(rpcQuery("models/list"));
@@ -206,7 +204,6 @@ function BotSettings() {
           readAloud: next.autoSpeak,
           dailyCheckIns: next.dailyCheckIns === false,
           crossSpaceCommunication: next.crossSpaceCommunication === false,
-          replyMode: next.replyMode === "messages",
         },
     );
   }, [botQuery.data]);
@@ -759,20 +756,18 @@ function BotSettings() {
                 {deviceVoiceEnabled ? voiceRow : null}
               </SettingsGroup>
             ) : null}
-            {changed?.replyMode || hasLab(me?.labs, "brief_updates") ? (
-              <SettingsGroup>
-                <SettingsSwitch
-                  label={t`Reply in short texts`}
-                  value={replyMode.value === "messages"}
-                  disabled={saving.pending || !canEdit}
-                  onChange={(value) => {
-                    if (!botId) return;
-                    setError(null);
-                    replyMode.set(value ? "messages" : "chat");
-                  }}
-                />
-              </SettingsGroup>
-            ) : null}
+            <SettingsGroup>
+              <SettingsSwitch
+                label={t`Reply in short texts`}
+                value={replyMode.value === "messages"}
+                disabled={saving.pending || !canEdit}
+                onChange={(value) => {
+                  if (!botId) return;
+                  setError(null);
+                  replyMode.set(value ? "messages" : "chat");
+                }}
+              />
+            </SettingsGroup>
             {speech.rows}
             {bot ? (
               <SettingsGroup label={t`Permissions`}>

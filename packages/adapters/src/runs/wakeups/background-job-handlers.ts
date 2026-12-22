@@ -21,6 +21,7 @@ import {
   SandboxUnavailableError,
   SandboxUnresponsiveError,
 } from "@rakazo/adapter-kit";
+import { deadlineSignal } from "@rakazo/core";
 import type { PrismaClient, ThreadEvents } from "@rakazo/db";
 import { runAsSystem, runAsTenant, SpacePausedError, spacePaused } from "@rakazo/db";
 import { enrichLogContext, getLogger } from "@rakazo/logging";
@@ -38,6 +39,7 @@ import {
   sleepComputerIfIdle,
 } from "../../computers/computer-idle.js";
 import { performComputerUpdate } from "../../computers/computer-update.js";
+import { checkpointRunComputerWorkspace } from "../../computers/computer-workspace.js";
 import {
   cleanupDevSandbox,
   deleteDevSandboxMachine,
@@ -73,6 +75,11 @@ import { compactHistory } from "../../runtime/context/history-compaction.js";
 import { expireRunSecrets } from "../../secrets/run-secrets-expiry.js";
 import { retrySecretCleanup } from "../../secrets/secret-cleanup.js";
 import { deliverTaskCallback } from "../../tasks/task-callbacks.js";
+import {
+  replySaveTimeout,
+  runningComputerForSave,
+  workspaceSaveTarget,
+} from "../assembly/run-computer.js";
 import type { createRunExecutor } from "../executor/executor.js";
 
 type Tenant = { spaceId: string; userId: string };
@@ -405,6 +412,27 @@ export function createBackgroundJobHandlers(deps: {
       await deliverTaskCallback(
         { prisma: deps.prisma, jobs: deps.jobs, rootKey: deps.taskCallbackRootKey },
         taskId,
+      );
+    }),
+    "computer.checkpoint": asOwner(computer, async ({ computerId, target }, _execution, tenant) => {
+      const ref = await runningComputerForSave(deps.prisma, computerId);
+      if (!ref || workspaceSaveTarget(computerId, ref) !== target) return;
+      const record = await deps.prisma.computer.findUnique({
+        where: { id: computerId },
+        select: { id: true, homeKey: true, scope: true, spaceId: true },
+      });
+      if (!record) return;
+      await checkpointRunComputerWorkspace(
+        deps,
+        record,
+        ref,
+        {
+          ...tenant,
+          operationId: "computer.checkpoint",
+          traceId: "computer.checkpoint",
+          signal: deadlineSignal(replySaveTimeout(deps.home)),
+        },
+        { resumedSave: true },
       );
     }),
     "computer.sleep": asOwner(computer, async (payload) => {

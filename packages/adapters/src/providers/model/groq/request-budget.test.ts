@@ -8,6 +8,10 @@ it("derives a smaller request window only from the token-rate rejection", () => 
   expect(groqRequestContextWindow(413, error(), 4000)).toBeUndefined();
   expect(groqRequestContextWindow(429, error(), 32000)).toBeUndefined();
 });
+it("also reduces the window for an input-only token limit", () => {
+  const inputLimit = error().replace("tokens per minute (TPM)", "input tokens per minute (ITPM)");
+  expect(groqRequestContextWindow(413, inputLimit, 32000)).toBe(5100);
+});
 it.each([
   undefined,
   "413: invalid JSON",

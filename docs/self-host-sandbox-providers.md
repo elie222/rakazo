@@ -711,19 +711,47 @@ Local and object-backed saves transfer as independently compressed parts. The gu
 checks a staged copy before swapping it into place. Leave room on the guest for the
 compressed parts and the restored files alongside any existing workspace.
 
-After a failed restore, automatic starts pause for 15 minutes, then six hours on
-repeated failures. A successful start clears the delay. Check the logs for
-`sandbox.restore_source`, `computer.restore_part_retry`, `computer.restore_progress`,
-`computer.restore_verified` and `computer.restore_backoff`. The last event gives
-the earliest next attempt. Preserve the saved workspace while investigating.
+After a failed workspace restore, the next start can retry once. If that restore
+also fails, the computer stops until its owner uses Recover. Check
+`computer.provision_failed` and `computer.restore_command_failed` for the failure
+phase and error number. Preserve the saved workspace while investigating.
 
 Use disposable dev sandboxes for temporary checkouts and build output. Files left
 on the persistent computer, including runtime archives, can increase restore time.
 
+To test active use across a Boat deadline outside CI, supply a development
+`BOAT_API_KEY` and run the command below. It creates a billable disposable
+computer, sets a one-minute deadline and verifies that a passive status check
+leaves it unchanged. The execution check must renew the deadline and a single
+process must survive past the original cutoff. The test removes the guest afterward.
+
+```sh
+pnpm exec tsx packages/adapters/src/providers/computer/boat/check-boat-renewal.ts
+```
+
 To test full and incremental restore, stop and resume on the same disk, and
 verify a new checkpoint outside CI, supply a development
 `BOAT_API_KEY` and run the following command. This creates a billable test machine
-and deletes it afterward. Add `--large` to generate 80,000 files and a random
+and deletes it afterward. The test checks that the incremental restore skips the
+unchanged random payload. The default run also makes a one-byte edit and reports
+both checkpoint archive sizes when Boat supplies the download lengths. These
+measure transfers between Boat and the test runner, excluding object storage.
+The default run also saves both exports as independently compressed, encrypted
+blocks in a temporary local directory. It reports the bytes written for each
+revision and restores both from their ordered block lists. This experiment
+does not change the hosted storage format or reduce the guest download.
+Add `--cold-recovery` to delete the first guest before restoring the latest
+encrypted revision to a second billable guest. The test exports that guest's
+workspace into an empty checkout, compares the full digest and removes the guest.
+Use this option with the default fixture or `--low-space`.
+
+Add `--low-space` to test batched exports with two 32 MiB random files. The test
+reports 48 MiB free to the guest archive command and enforces a 48 MiB file
+size limit for that command. It checks both files and the small fixtures after
+a stop and resume without filling the guest disk. Run this separately from the
+other size options.
+
+Add `--large` to generate 80,000 files and a random
 payload over 2 GiB on the local disk. Alternatively, use `--above-limit` to restore
 an encrypted, compressed local checkpoint with 5 GiB of zeros and 32 MiB of random
 data onto a new guest, then verify the payload after stop, resume and export.
@@ -731,6 +759,21 @@ Allow at least 20 GiB of local scratch space. The 6 GiB limit applies only to th
 
 ```sh
 pnpm exec tsx packages/adapters/src/providers/computer/boat/check-boat-restore.ts
+```
+
+### Check development sandbox templates
+
+With a disposable account's `BOAT_API_KEY`, this paid check creates two small
+guests in sequence. It saves a local Python dependency, deletes the source guest,
+then checks that a fresh guest can import the dependency with its own bot identity.
+It stops and resumes that guest, then verifies the dependency, a file created after
+the template, the bot identity and the short idle deadline. It deletes both guests
+and confirms removal of the named template. The timings include
+startup and the first command. A tiny test dependency does not predict the cost of
+setting up a real project.
+
+```sh
+pnpm exec tsx packages/adapters/src/providers/computer/boat/check-boat-template.ts
 ```
 
 ### Boat computer snapshot

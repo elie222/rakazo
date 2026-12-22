@@ -83,11 +83,7 @@ import { enqueueBotIntroRun } from "../bots/bot-intro.js";
 import { validateBotModelUpdate } from "../bots/bot-model-update.js";
 import { loadBotForRemoval, memberComputersOnModeSwitch } from "../bots/bot-removal.js";
 import { anySharedAsTemplate } from "../bots/bot-template-shares.js";
-import {
-  botEmailAddress,
-  botEmailAddresses,
-  claimBotEmailAddress,
-} from "../email/bot-email-address.js";
+import { botEmailRoutes } from "../email/bot-email-address.js";
 import type { RouterDeps } from "../router.js";
 import { restoreBotAndRoutines, resumeRoutinesAfterRestore } from "../routines/routine-resume.js";
 import { changedBotSettings } from "../telemetry/bot-setting-analytics.js";
@@ -640,20 +636,7 @@ export function botsRoutes(ctx: RouterContext) {
         const bot = await loadBotForRemoval(deps.prisma, repos, context.actor, input.botId);
         return groupsRemovedByDeletingBot(deps.prisma, bot.id);
       }),
-      emailAddress: authed.bots.emailAddress.handler(async ({ context, input }) => {
-        const bot = await repos.getBot(context.actor, input.botId);
-        // The address and its inbox are the owner's: other members of the Space never see it.
-        if (bot.userId !== context.actor.userId) return null;
-        return botEmailAddress(deps.prisma, deps.env.inboundEmailDomain, bot.id);
-      }),
-      emailAddresses: authed.bots.emailAddresses.handler(async ({ context }) =>
-        botEmailAddresses(deps.prisma, deps.env.inboundEmailDomain, context.actor),
-      ),
-      claimEmailAddress: authed.bots.claimEmailAddress.handler(async ({ context, input }) => {
-        const bot = await repos.getBot(context.actor, input.botId);
-        if (bot.userId !== context.actor.userId) throw new ORPCError("FORBIDDEN");
-        return claimBotEmailAddress(deps.prisma, deps.env.inboundEmailDomain, bot.id, input.name);
-      }),
+      ...botEmailRoutes(ctx),
       rotateWebhookSecret: authed.bots.rotateWebhookSecret.handler(async ({ context, input }) => {
         const bot = await repos.getBot(context.actor, input.botId);
         // Webhook runs act as the bot's creator, so only the creator can issue its secret.

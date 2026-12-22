@@ -1,11 +1,12 @@
 import type { RouterUtils } from "@orpc/tanstack-query";
 import { createTanstackQueryUtils } from "@orpc/tanstack-query";
+import { useScopedSave } from "@rakazo/chat-ui/scoped-save";
 import type { AppBootstrap } from "@rakazo/contracts";
 import { isRetryableError, retryDelayMs } from "@rakazo/core";
 import { toast } from "@rakazo/ui-web";
 import type { DataTag, QueryKey } from "@tanstack/react-query";
 import { QueryClient, useQueryClient } from "@tanstack/react-query";
-import { createContext, useContext, useEffect, useRef, useState } from "react";
+import { createContext, useContext } from "react";
 import type { RpcClient } from "./rpc";
 import { createSpaceRpc, rpcForSpace, selectedSpaceId } from "./rpc";
 import { useBoundSpaceId } from "./space-rpc";
@@ -168,80 +169,20 @@ export function useSave<Input = void, Saved = unknown>(options: {
     const spaceId = boundSpaceId === undefined ? selectedSpaceId() : boundSpaceId;
     return { spaceId, key: scopePath(userId, spaceId).join("\n") };
   };
-  const [saves, setSaves] = useState<
-    Record<string, { input: Input | undefined; pending: boolean; error: Error | null }>
-  >({});
-  // React state is a render behind; this is what a second call in the same tick is checked against.
-  const inFlight = useRef(new Set<string>());
-  // What the screen shows by the time a save ends, which can differ from what it was started for.
-  const shownScope = useRef(scopeNow);
-  shownScope.current = scopeNow;
-  const mounted = useRef(false);
-  useEffect(() => {
-    mounted.current = true;
-    return () => {
-      mounted.current = false;
-    };
-  }, []);
-  const current = saves[scopeNow().key];
-  return {
-    run(input: Input) {
-      const { spaceId, key } = scopeNow();
-      if (inFlight.current.has(key)) return;
-      inFlight.current.add(key);
-      const visibleInput = options.sensitive ? undefined : input;
-      setSaves((now) => ({ ...now, [key]: { input: visibleInput, pending: true, error: null } }));
-      const { save, stale = [], onSaved, failed, onFailed, closesScreen } = options;
-      const shown = () => mounted.current && shownScope.current().key === key;
-      const finish = (error: Error | null) => {
-        inFlight.current.delete(key);
-        const result = { input: visibleInput, pending: false, error };
-        if (mounted.current) setSaves((now) => ({ ...now, [key]: result }));
-        return result;
-      };
-      const rpc = spaceId ? rpcForSpace(spaceId) : createSpaceRpc(null);
-      void (async () => save(input, rpc))().then(
-        async (saved) => {
-          const reads = typeof stale === "function" ? stale(input) : stale;
-          await Promise.allSettled(
-            reads.map((queryKey) => queryClient.invalidateQueries({ queryKey })),
-          );
-          const settledSave = !closesScreen || !shown() ? finish(null) : null;
-          if (!shown()) return;
-          try {
-            await onSaved?.(saved, input);
-          } catch (error) {
-            if (!settledSave) finish(error as Error);
-            else if (mounted.current) {
-              setSaves((now) => {
-                if (now[key] !== settledSave) return now;
-                return { ...now, [key]: { ...settledSave, error: error as Error } };
-              });
-            }
-            if (failed && shown()) toast.error(errorText(error, failed));
-          }
-        },
-        (error: Error) => {
-          finish(error);
-          if (!shown()) return;
-          if (failed) toast.error(errorText(error, failed));
-          void onFailed?.(error, input);
-        },
+  const { save, stale = [], failed } = options;
+  return useScopedSave<Input, Saved, ReturnType<typeof scopeNow>>({
+    ...options,
+    scopeNow,
+    async save(input, { spaceId }) {
+      const saved = await save(input, spaceId ? rpcForSpace(spaceId) : createSpaceRpc(null));
+      const reads = typeof stale === "function" ? stale(input) : stale;
+      await Promise.allSettled(
+        reads.map((queryKey) => queryClient.invalidateQueries({ queryKey })),
       );
+      return saved;
     },
-    pending: current?.pending ?? false,
-    /** What the pending or failed save was sent with. */
-    input: current?.input,
-    error: current?.error ?? null,
-    /** Forgets a failure, as when the draft it was about changes. */
-    reset: () => {
-      const { key } = scopeNow();
-      setSaves((now) => {
-        const { [key]: shown, ...rest } = now;
-        return shown && !shown.pending ? rest : now;
-      });
-    },
-  };
+    onError: failed ? (error) => toast.error(errorText(error, failed)) : undefined,
+  });
 }
 
 let cachedUserId: string | null | undefined;

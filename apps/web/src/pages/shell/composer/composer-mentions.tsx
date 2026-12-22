@@ -2,7 +2,7 @@ import { t } from "@lingui/core/macro";
 import type { ComposerMention, ComposerMentionBinding, SlashActionId } from "@rakazo/core";
 import { composerMentionSegments, mentionChipKey } from "@rakazo/core";
 import { BotAvatar, cn, resolvePersonaColorDef } from "@rakazo/ui-web";
-import { Box, Clock, Plug, X } from "lucide-react";
+import { Box, Clock, Plug, User, X } from "lucide-react";
 import type { Ref } from "react";
 import { Fragment, useState } from "react";
 import { FALLBACK_BOT_COLOR } from "../chat/chat-shared";
@@ -50,6 +50,8 @@ export function MentionOptionIcon({
   mention: ComposerMention;
   compact?: boolean;
 }) {
+  if (mention.kind === "person")
+    return <User size={compact ? 12 : 16} className="shrink-0 text-muted-foreground" />;
   if (mention.kind === "bot") {
     return (
       <BotAvatar

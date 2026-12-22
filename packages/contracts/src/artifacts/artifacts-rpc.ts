@@ -253,7 +253,18 @@ export const artifactsRpc = {
       .output(
         z.strictObject({ visibility: PageVisibilitySchema, shareUrl: z.string().nullable() }),
       ),
-    pin: oc.input(z.strictObject({ pageId: Id, pinned: z.boolean() })).output(PageSummarySchema),
+    chatPins: oc
+      .input(z.strictObject({ botId: Id.optional(), groupId: Id.optional() }))
+      .output(z.array(PageSummarySchema.pick({ id: true, title: true }))),
+    pin: oc
+      .input(
+        z.strictObject({
+          pageId: Id,
+          pinned: z.boolean(),
+          destination: z.enum(["chat", "sidebar"]).optional(),
+        }),
+      )
+      .output(PageSummarySchema),
     remove: oc.input(z.strictObject({ pageId: Id })).output(z.object({ ok: z.literal(true) })),
     /** A page's question to its bot, sent in the page's chat; ends with the bot's answer. */
     ask: oc

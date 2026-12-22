@@ -1,3 +1,4 @@
+import type { DemoTrigger } from "./components/product-demo-when";
 import type { DemoTextKey } from "./i18n/demo-text";
 
 /** `Text` is `DemoTextKey` for the English seed, so every seeded string must have a translation. */
@@ -18,6 +19,7 @@ export type DemoMessage<Text extends string = string> =
 export type DemoRoutine<Text extends string = string> = {
   name: Text;
   when: Text;
+  triggers?: DemoTrigger[];
   instruction?: Text;
   active?: boolean;
   runs?: DemoRoutineRun<Text>[];

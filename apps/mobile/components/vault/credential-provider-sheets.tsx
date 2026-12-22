@@ -1,4 +1,5 @@
 import { ph } from "@lingui/core/macro";
+import { useProviderLoginDraft } from "@rakazo/chat-ui/settings";
 /**
  * The sheets of Settings → Vault's credential providers. They load only once one opens, so a
  * deployment without a provider never loads them.
@@ -7,7 +8,7 @@ import { ph } from "@lingui/core/macro";
 import { MenuView } from "@expo/ui/community/menu";
 import { useLingui } from "@lingui/react/macro";
 import type { CredentialProviderConnection, ProviderLogin } from "@rakazo/contracts";
-import { isIdentityConfirmationRequired, itemHttpsSites, neverAnswered } from "@rakazo/contracts";
+import { isIdentityConfirmationRequired, neverAnswered } from "@rakazo/contracts";
 import { siteHost } from "@rakazo/core";
 import { bestEffort } from "@rakazo/logging/best-effort";
 import * as Clipboard from "expo-clipboard";
@@ -424,14 +425,8 @@ export function NewProviderLoginSheet({
 }) {
   const { t } = useLingui();
   const styles = useThemedStyles(createStyles);
-  const items = (connection?.items ?? []).filter((item) => itemHttpsSites(item.urls).length > 0);
-  const [itemId, setItemId] = useState("");
-  const item = items.find((entry) => entry.id === itemId) ?? items[0];
-  const sites = item ? itemHttpsSites(item.urls) : [];
-  const [site, setSite] = useState("");
-  const chosenSite = sites.includes(site) ? site : sites[0];
-  const [title, setTitle] = useState("");
-  const [note, setNote] = useState("");
+  const { items, item, sites, chosenSite, setItemId, setSite, title, setTitle, note, setNote } =
+    useProviderLoginDraft(connection);
   const ready = Boolean(connection && item && chosenSite);
   const creating = useSave({
     target,

@@ -91,27 +91,37 @@ export async function listModelCredentials(
     const runsMain = main?.credential && main.credential.id === row.id;
     const source = details.get(row.secretId);
     if (!source && runnable) return null;
-    const listed = modelCredentialDto(own, source);
-    // The connection running the main model shows that model, as apps read it,
-    // while its own model stays enabled.
+    // Keep the connection's implicit model in the list before deriving names and capabilities.
+    const display =
+      runsMain &&
+      own.defaultModel &&
+      (source?.kind === "openai_compatible" || source?.kind === "cli") &&
+      source.enabledModelIds &&
+      !source.enabledModelIds.includes(own.defaultModel)
+        ? { ...source, enabledModelIds: [...source.enabledModelIds, own.defaultModel] }
+        : source;
     const shown = runsMain
-      ? modelCredentialDto(
-          {
-            ...row,
-            isDefault: true,
-            defaultModel: main.modelId,
-            thinkingLevel: main.thinkingLevel ?? null,
-          },
-          source,
-        )
-      : listed;
+      ? {
+          ...row,
+          isDefault: true,
+          defaultModel: main.modelId,
+          thinkingLevel: main.thinkingLevel ?? null,
+        }
+      : own;
+    const credential = modelCredentialDto(shown, display);
     return {
-      ...shown,
-      ...(shown.enabledModelIds
+      ...credential,
+      ...(runsMain && own.defaultModel !== shown.defaultModel
+        ? { preferenceModelId: own.defaultModel }
+        : {}),
+      ...(runsMain &&
+      shown.defaultModel &&
+      display?.kind === "openai_compatible" &&
+      display.enabledModelIds &&
+      !display.enabledModelIds.includes(shown.defaultModel)
         ? {
-            enabledModelIds: [
-              ...new Set([...shown.enabledModelIds, ...(listed.enabledModelIds ?? [])]),
-            ],
+            displayOnlyModelId: shown.defaultModel,
+            enabledModelIds: credential.enabledModelIds?.filter((id) => id !== shown.defaultModel),
           }
         : {}),
       ...(preference ? { preferenceRank: preferenceRanks.get(preference.credentialId) } : {}),

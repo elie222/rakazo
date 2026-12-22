@@ -8,16 +8,22 @@ import type {
 } from "@rakazo/contracts";
 import type { SlashActionId } from "@rakazo/core";
 import { chatThreadKey, messageAuthorName, shownBotThreadId, sideChatQuestion } from "@rakazo/core";
-import { toast } from "@rakazo/ui-web";
+import { Button, toast } from "@rakazo/ui-web";
 import type { ComponentProps } from "react";
-import { useEffect } from "react";
+import { Suspense, useEffect } from "react";
+import { ErrorBoundary } from "../../../components/ErrorBoundary";
 import { forwardComposerOffers } from "../../../lib/composer/composer-draft";
 import type { ArtifactTarget } from "../../../lib/pages/artifact-open";
+import { lazyComponent } from "../../../lib/platform/preload-recovery";
+import { useMemberLimits } from "../../../lib/spaces/space-policy";
 import type { Panel } from "../right-panel-state";
 import type { SettingsSection } from "../shell-overlay-url";
 import { Composer } from "./composer";
-import { ComposerModelPicker } from "./composer-model-picker";
 import type { useComposerActions } from "./use-composer-actions";
+
+const ComposerModelPicker = lazyComponent(() =>
+  import("./composer-model-picker").then((module) => module.ComposerModelPicker),
+);
 
 type ComposerProps = ComponentProps<typeof Composer>;
 
@@ -51,6 +57,7 @@ export function ChatComposerArea({
   openChatSettings,
   startSideChat,
   setPanel,
+  onDismissPanel,
   setModelFocusRequest,
 }: {
   composer: ReturnType<typeof useComposerActions>;
@@ -86,9 +93,11 @@ export function ChatComposerArea({
   openChatSettings: (kind: "bot" | "group", id: string) => void;
   startSideChat?: (question: string, clientNonce?: string) => Promise<boolean>;
   setPanel: (panel: Panel) => void;
+  onDismissPanel?: ComposerProps["onDismissPanel"];
   setModelFocusRequest: (request: number) => void;
 }) {
   const { t } = useLingui();
+  const lockedModel = useMemberLimits().model;
   const chatKey = inGroup ? `group:${groupId}` : `bot:${active?.id}`;
   // A bot that moves this person between its shared and private chats leaves each its own draft.
   const point = composer.pointAsk;
@@ -108,6 +117,17 @@ export function ChatComposerArea({
       bot: t`Bot`,
     });
   const replyTargetName = replyTarget ? authorOf(replyTarget) : undefined;
+  const openModels = () => {
+    // A group's failed run belongs to one member; change that bot's model.
+    const failedBotId = inGroup && composer.displayedRunError ? activeSnapshot?.run?.botId : null;
+    if (active && !inGroup) {
+      setPanel("settings");
+      setModelFocusRequest(Date.now());
+    } else if (failedBotId) {
+      openChatSettings("bot", failedBotId);
+      setModelFocusRequest(Date.now());
+    } else openSettings("models");
+  };
   const sendMessage: ComposerProps["onSend"] = async (text, ...rest) => {
     const question = inGroup || !active ? null : sideChatQuestion(text);
     if (question === null) return composer.sendMessage(text, ...rest);
@@ -138,15 +158,31 @@ export function ChatComposerArea({
         enterToSend={enterToSend}
         sendColors={sendColors}
         modelPicker={
-          modelPicker && active && !inGroup && !point ? (
-            <ComposerModelPicker
-              bot={active}
-              disabled={recordingSkill}
-              {...modelPicker}
-              onConnect={() => openSettings("models")}
-              onConnectProvider={(provider) => openSettings("models", null, provider)}
-              onSaved={onBotSaved}
-            />
+          modelPicker && active && !inGroup && !point && !lockedModel ? (
+            <ErrorBoundary
+              fallback={
+                <Button
+                  type="button"
+                  variant="link"
+                  disabled={recordingSkill}
+                  onClick={openModels}
+                  className="h-auto p-0 text-label text-muted-foreground"
+                >
+                  {t`Change model`}
+                </Button>
+              }
+            >
+              <Suspense fallback={null}>
+                <ComposerModelPicker
+                  bot={active}
+                  disabled={recordingSkill}
+                  {...modelPicker}
+                  onConnect={() => openSettings("models")}
+                  onConnectProvider={(provider) => openSettings("models", null, provider)}
+                  onSaved={onBotSaved}
+                />
+              </Suspense>
+            </ErrorBoundary>
           ) : undefined
         }
         activeName={inGroup ? (activeGroup?.name ?? activeSnapshot?.groupName) : active?.name}
@@ -157,18 +193,7 @@ export function ChatComposerArea({
         sendError={composer.sendError}
         imageConfirmation={composer.imageConfirmation}
         onDraftEdited={composer.clearImageConfirmation}
-        onOpenModels={() => {
-          // A group's failed run belongs to one member; change that bot's model.
-          const failedBotId =
-            inGroup && composer.displayedRunError ? activeSnapshot?.run?.botId : null;
-          if (active && !inGroup) {
-            setPanel("settings");
-            setModelFocusRequest(Date.now());
-          } else if (failedBotId) {
-            openChatSettings("bot", failedBotId);
-            setModelFocusRequest(Date.now());
-          } else openSettings("models");
-        }}
+        onOpenModels={openModels}
         onOpenConnections={() => openSettings("models")}
         onOpenBilling={() => openSettings("billing")}
         runError={composer.displayedRunError}
@@ -183,6 +208,7 @@ export function ChatComposerArea({
         onRemoveAttachment={composer.removeAttachment}
         onSend={sendMessage}
         onStop={composer.stopRun}
+        onDismissPanel={onDismissPanel}
         phoneCallsEnabled={phoneCallsEnabled}
         voiceCall={point ? undefined : voiceCall}
         dictationTranscribe={dictationTranscribe}

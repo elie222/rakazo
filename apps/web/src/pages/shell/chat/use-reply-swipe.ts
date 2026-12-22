@@ -1,8 +1,8 @@
 import { canSwipeToReply, createReplySwipe, REPLY_OFFSET } from "@rakazo/chat-ui/reply-swipe";
 import type { ThreadMessage } from "@rakazo/contracts";
+import { isPendingSendMessage } from "@rakazo/core";
 import type { RefObject, TouchEvent } from "react";
 import { useMemo, useRef } from "react";
-import { isPendingSendMessage } from "../../../lib/composer/pending-send";
 import { useEventListener } from "../../../lib/use-event-listener";
 
 function ownsTouch(target: EventTarget, frame: HTMLElement) {

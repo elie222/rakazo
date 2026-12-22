@@ -60,6 +60,21 @@ describe("computer recovery transitions", () => {
     expect(failure.data).toMatchObject({ state: "error", restorePending: true });
   });
 
+  it.each(["machine", "replacement"])(
+    "never adopts a fresh guest at %s when cleanup fails before the first save",
+    (providerRef) => {
+      const original = { ...existing, state: "suspended", homeRevision: "empty" };
+      const failure = failedProvision(original, {
+        ...reconnect,
+        provisioned: { ...ref, providerRef, fresh: true },
+        reconnecting: false,
+        rollbackFailed: true,
+      });
+      expect(failure.kept).toBeUndefined();
+      expect(failure.data).toEqual({ state: "quarantined" });
+    },
+  );
+
   it("preserves isolation across replacement failures only until the stop commits", () => {
     expect(failedReplacementState("quarantined", "recreating", false)).toBe("quarantined");
     expect(failedReplacementState("quarantined", "stopped", false)).toBeUndefined();
