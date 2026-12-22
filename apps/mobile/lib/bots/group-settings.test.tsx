@@ -306,3 +306,21 @@ it("announces a failed load once, when it appears", async () => {
   expect(container.textContent).toContain("Groups are unavailable");
   expect(announce).toHaveBeenCalledExactlyOnceWith("Groups are unavailable");
 });
+
+it.each(["success", "failure"])("keeps a previous group's %s off the new form", async (result) => {
+  await act(async () => root.render(<GroupSettingsScreen />));
+  await rename("Draft");
+  await act(async () => headerButton("Save")!.click());
+  params.groupId = otherGroup.id;
+  await act(async () => root.render(<GroupSettingsScreen />));
+  await rename("Second draft");
+  await act(async () => {
+    if (result === "success") write.resolve({});
+    else write.reject(new Error("Name taken"));
+  });
+  expect(router.back).not.toHaveBeenCalled();
+  expect(alert).not.toHaveBeenCalled();
+  expect(container.textContent).not.toContain("Name taken");
+  expect(headerButton("Save")!.disabled).toBe(false);
+  expect(container.querySelector("input")!.value).toBe("Second draft");
+});
