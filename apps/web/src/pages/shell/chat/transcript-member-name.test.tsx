@@ -146,6 +146,7 @@ it("group-removed-member-keeps-author-label", () => {
     [
       message("g1", G1, [{ kind: "text", text: "Hello" }]),
       message("hand", G1, [{ kind: "handoff", fromBotId: G1, toBotId: G2, text: "Your turn" }]),
+      message("after", G1, [{ kind: "text", text: "Sent" }]),
       message("g2", G2, [{ kind: "text", text: "Au" }]),
       message("gone", DELETED, [{ kind: "text", text: "Gone" }]),
       message("reply", G1, [{ kind: "text", text: "Seen" }], {
@@ -166,14 +167,18 @@ it("group-removed-member-keeps-author-label", () => {
 
   expect({
     g1: header("g1"),
+    handoffLabel: header("hand"),
     handoff: handoffLine("hand"),
+    after: header("after"),
     g2: header("g2"),
     gone: header("gone"),
     reply: replyLine("reply"),
     plain: header("plain"),
   }).toEqual({
     g1: "G1",
+    handoffLabel: null,
     handoff: "G1 messaged G2",
+    after: "G1",
     g2: "G2",
     gone: "Deleted bot",
     reply: expect.stringContaining("Deleted bot: Gone"),

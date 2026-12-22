@@ -84,6 +84,10 @@ export function bubbleFrameWidth(role: ThreadMessage["role"]) {
 const FIRST_FRAME_ROWS = 20;
 const PAGE_PREVIEW_SCROLL = "[data-page-preview-scroll]";
 
+/** Its line already names both bots, so it takes no sender label. */
+const isHandoff = (message: Pick<ThreadMessage, "blocks">) =>
+  message.blocks.some((block) => block.kind === "handoff");
+
 export const Transcript = memo(function Transcript({
   scrollRef,
   floatingHeader = false,
@@ -362,7 +366,12 @@ export const Transcript = memo(function Transcript({
       )
     : items.filter((item) => item.kind === "voiceChat" || inOwnRow(item.message));
   const shownItems = showTail ? exchangeItems.slice(-FIRST_FRAME_ROWS) : exchangeItems;
-  const continuedSenderIds = continuedSenderMessageIds(shownItems, separatorIds, unreadDividerId);
+  const continuedSenderIds = continuedSenderMessageIds(
+    shownItems,
+    separatorIds,
+    unreadDividerId,
+    (message) => !isHandoff(message),
+  );
   const activity = liveActivityLine(messages);
   const retrying = activity?.modelRetry;
   const activityLine = modelRetryLabel(activity) ?? (activity?.text.trim() || undefined);
@@ -852,8 +861,9 @@ export const Transcript = memo(function Transcript({
                       className={
                         peerReceipt
                           ? undefined
-                          : message.blocks.some((block) => block.kind === "handoff")
-                            ? "relative w-full min-w-0"
+                          : isHandoff(message)
+                            ? // Centered where it fits, with room kept for the actions beside it.
+                              "relative ms-auto me-[max(8rem,calc((100%_-_39rem)/2))] w-full min-w-0 max-w-[39rem] [@media(hover:none)]:me-auto"
                             : message.blocks.some(
                                   (block) =>
                                     block.kind === "ask" ||
@@ -899,7 +909,7 @@ export const Transcript = memo(function Transcript({
                         onOpenBot={onOpenBot}
                         onOpenPeerMessages={onOpenPeerMessages}
                         peerExchange={exchanges.lines.get(message.id)}
-                        hideSenderLabel={continuedSenderIds.has(message.id)}
+                        hideSenderLabel={isHandoff(message) || continuedSenderIds.has(message.id)}
                         onAnswer={onAnswer}
                         speakerName={
                           peerReceipt
