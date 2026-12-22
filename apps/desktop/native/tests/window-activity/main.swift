@@ -22,3 +22,7 @@ precondition(fresh.interrupted)
 var menu = WindowActivity(pid: 42, window: 7)
 menu.pointer(owner: 42, number: 8, floating: true)
 precondition(menu.interrupted)
+
+precondition(controlBotLabel("“Pi\u{202e}p”\n\u{2069}") == "Pip")
+precondition(controlBotLabel(" \u{2028}\u{200f}") == "Unnamed bot")
+precondition(controlBotLabel("助手") == "助手")

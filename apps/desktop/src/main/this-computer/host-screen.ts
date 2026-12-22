@@ -180,6 +180,7 @@ export type LiveWindowTarget = {
   session?: (
     signal: AbortSignal,
     switchTo?: ScreenDestination,
+    botName?: string,
   ) => Promise<{ app: string; name: string; handsFree?: boolean } | undefined>;
   application?: HostScreenScope["application"];
   fill?: HostScreenScope["fill"];
@@ -251,11 +252,11 @@ export function createDesktopHostScreen(options: {
     };
   }
   return {
-    async liveSession(grant, signal, switchTo) {
+    async liveSession(grant, signal, switchTo, botName) {
       unlocked();
       const target = options.liveTarget?.(grant);
       if (!target?.session || target.signal.aborted) return;
-      return target.session(signal, switchTo);
+      return target.session(signal, switchTo, botName);
     },
     hasLiveGrant(grant, app) {
       return !options.locked() && !!liveTarget(grant, app);

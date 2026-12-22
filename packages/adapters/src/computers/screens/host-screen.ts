@@ -201,6 +201,7 @@ export interface HostScreen {
     grant: string,
     signal: AbortSignal,
     switchTo?: ScreenDestination,
+    botName?: string,
   ): Promise<{ app: string; name: string; handsFree?: boolean } | undefined>;
   hasLiveGrant?(grant: string, app: string): boolean;
   watch?(scope: HostScreenScope, app: string): AsyncIterable<string>;

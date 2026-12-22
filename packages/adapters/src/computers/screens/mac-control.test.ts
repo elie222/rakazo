@@ -56,6 +56,8 @@ function fixture() {
     },
     async close() {},
   };
+  const lifetime = new AbortController();
+  const afterCommit = vi.fn(() => {});
   const approve = vi.fn(async () => state.allow);
   const screen = createCuaHostScreen({
     connect: async () => client,
@@ -64,11 +66,13 @@ function fixture() {
     control: (_pid, window) => {
       const observed = state.control;
       return {
+        lifetime: lifetime.signal,
         stop() {},
         async request({ step, bot, label }) {
           if (step === "begin") expect(bot).toBe("Pip");
           if (state.takeover || state.window !== window) return { status: "stale" };
           if (step === "approve" && !(await approve())) return { status: "denied" };
+          if (step === "commit") afterCommit();
           if (step === "press") {
             if (state.missing || observed !== state.control || label !== controls[observed])
               return { status: "element_outside_target_window" };
@@ -97,6 +101,8 @@ function fixture() {
     effects,
     pointers,
     beforeLookup,
+    afterCommit,
+    lifetime,
   };
 }
 
@@ -227,6 +233,16 @@ describe("Mac window control", () => {
     await f.observe();
     decision.resolve(true);
     expect((await pending).completed).toBe(0);
+    expect(f.effects).toEqual([]);
+    await f.screen.close();
+  });
+  it("cancels a committed action if takeover arrives before dispatch", async () => {
+    const f = fixture();
+    f.state.allow = true;
+    await f.observe();
+    f.afterCommit.mockImplementationOnce(() => queueMicrotask(() => f.lifetime.abort()));
+    expect((await f.key()).completed).toBe(0);
+    expect(f.afterCommit).toHaveBeenCalledOnce();
     expect(f.effects).toEqual([]);
     await f.screen.close();
   });

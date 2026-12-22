@@ -38,6 +38,7 @@ export type PointBackend = {
   switchApp?(
     name: ScreenDestination,
     signal: AbortSignal,
+    botName?: string,
   ): Promise<{ pid: number; appId: string; name: string } | undefined>;
   application?: HostScreenScope["application"];
   fill?: HostScreenScope["fill"];
@@ -162,10 +163,10 @@ export function helperBackend(helper: LineHelper, scale: ScreenScale | null): Po
   const toDevice = (point: Point) => (scale ? scale.toDevice(point) : point);
   const place = (rect: Rect) => (scale ? scale.fromDeviceRect(rect) : rect);
   return {
-    async switchApp(name, signal) {
+    async switchApp(name, signal, botName) {
       const reply = await helper.request(
         typeof name === "string"
-          ? { op: "switchApp", name }
+          ? { op: "switchApp", name, bot: botName }
           : { op: "openMaps", route: name.route },
         signal,
       );
@@ -429,7 +430,7 @@ type Pending = {
   cleanup: () => void;
 };
 
-export function createLineHelper(start: () => ChildProcessWithoutNullStreams) {
+export function createLineHelper(start: () => ChildProcessWithoutNullStreams, onStop?: () => void) {
   let child: ChildProcessWithoutNullStreams | null = null;
   let nextId = 1;
   const pending = new Map<number, Pending>();
@@ -442,6 +443,7 @@ export function createLineHelper(start: () => ChildProcessWithoutNullStreams) {
       request.reject(new Error("stopped"));
     }
     pending.clear();
+    if (running) onStop?.();
     if (running && running.exitCode === null && !running.killed) running.kill();
   }
 
@@ -454,6 +456,8 @@ export function createLineHelper(start: () => ChildProcessWithoutNullStreams) {
     }
     if (!reply || typeof reply !== "object" || !("id" in reply) || typeof reply.id !== "number")
       return;
+    // Request ids start at one. Zero is the control helper's takeover signal.
+    if (reply.id === 0 && onStop) return stop();
     const request = pending.get(reply.id);
     if (!request) return;
     pending.delete(reply.id);
@@ -537,10 +541,16 @@ function pointHelperPath(file: string): string {
       : path.join(app.getAppPath(), "native", "point", file);
 }
 
-export function macControlHelper(pid: number, windowId: number) {
-  return createLineHelper(() =>
-    quiet(pointHelperPath("rakazo-point"), ["--control", String(pid), String(windowId)]),
+export function macControlHelper(
+  pid: number,
+  windowId: number,
+): LineHelper & { lifetime: AbortSignal } {
+  const lifetime = new AbortController();
+  const helper = createLineHelper(
+    () => quiet(pointHelperPath("rakazo-point"), ["--control", String(pid), String(windowId)]),
+    () => lifetime.abort(),
   );
+  return { ...helper, lifetime: lifetime.signal };
 }
 
 export async function* liveWindowFrames(pid: number, windowId: number, signal: AbortSignal) {

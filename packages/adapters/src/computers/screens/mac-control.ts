@@ -4,6 +4,7 @@ import type { HostScreenAction, HostScreenScope } from "./host-screen.js";
 import { FOREGROUND_APPROVAL_MS, HostScreenError, LIVE_SCREEN_ACTION_MS } from "./host-screen.js";
 
 type ControlHelper = {
+  lifetime: AbortSignal;
   request(message: Record<string, unknown>, signal: AbortSignal): Promise<Record<string, unknown>>;
   stop(): void;
 };
@@ -75,7 +76,18 @@ export function macControl(start: (pid: number, windowId: number) => ControlHelp
       }
       lease.snapshot = snapshot;
     }
-    const lease = { nonce, target, scope, send, stop, bind, controls, snapshot: "", busy: false };
+    const lease = {
+      nonce,
+      target,
+      scope,
+      send,
+      stop,
+      bind,
+      controls,
+      lifetime: helper.lifetime,
+      snapshot: "",
+      busy: false,
+    };
     return lease;
   }
   return {
@@ -93,7 +105,7 @@ export function macControl(start: (pid: number, windowId: number) => ControlHelp
       const lease = begin(target, scope);
       pending.set(target.windowId, lease);
       try {
-        await lease.send("begin", { bot: scope.botName || "Rakazo" }, signal);
+        await lease.send("begin", { bot: scope.botName }, signal);
         return lease;
       } catch {
         lease.stop();
@@ -126,7 +138,9 @@ export function macControl(start: (pid: number, windowId: number) => ControlHelp
       if (lease.busy) throw new HostScreenError(stale);
       lease.busy = true;
       try {
-        const signal = scope.signal;
+        // Keep input cancellation connected until the driver acknowledges dispatch.
+        const signal = AbortSignal.any([scope.signal, lease.lifetime]);
+        if (signal.aborted) throw new HostScreenError(stale);
         if (
           action.kind === "click" &&
           action.element !== undefined &&

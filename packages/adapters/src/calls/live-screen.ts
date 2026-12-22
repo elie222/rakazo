@@ -177,6 +177,7 @@ export function liveScreenSession(input: {
   refused: (error: ClientError) => void;
 }) {
   const { devices, actor, botId } = input;
+  const requester = { botId, botName: input.botName, liveGrant: input.target.liveGrant };
   const { deviceId } = input.target;
   let app = input.target.app;
   let selection = input.target.selection;
@@ -392,11 +393,9 @@ export function liveScreenSession(input: {
     const readStarted = performance.now();
     const observation = await requestWindow<HostScreenObservation>(
       {
-        botId,
+        ...requester,
         app: targetApp,
-        liveGrant: input.target.liveGrant,
         method: "screenObserve",
-        botName: input.botName,
         ...(query ? { query } : {}),
       },
       signal,
@@ -498,7 +497,6 @@ export function liveScreenSession(input: {
     watching?.abort();
     view = undefined;
     await requireAccess(signal);
-    const request = { botId, botName: input.botName, app, liveGrant: input.target.liveGrant };
     const first = !acted;
     if (first) {
       acted = true;
@@ -508,7 +506,7 @@ export function liveScreenSession(input: {
     }
     const dispatched = performance.now();
     const result = await requestWindow<HostScreenActResult>(
-      { ...request, method: "screenAct", snapshot, actions: [action] },
+      { ...requester, app, method: "screenAct", snapshot, actions: [action] },
       signal,
       consent,
     );
@@ -562,7 +560,7 @@ export function liveScreenSession(input: {
   });
   async function desktopApp(signal: AbortSignal, switchTo?: ScreenDestination) {
     const result = await requestWindow<unknown>(
-      { botId, method: "screenSession", liveGrant: input.target.liveGrant, switchTo },
+      { ...requester, method: "screenSession", switchTo },
       signal,
     );
     const next = (!switchTo && !app ? waiting : activeApp).safeParse(result).data;

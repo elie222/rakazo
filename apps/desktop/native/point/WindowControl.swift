@@ -43,6 +43,7 @@ func runControl(_ pid: pid_t, _ number: CGWindowID) -> Never {
   let events: NSEvent.EventTypeMask = [.keyDown, .flagsChanged, .leftMouseDown, .rightMouseDown,
     .otherMouseDown, .leftMouseDragged, .rightMouseDragged, .otherMouseDragged, .scrollWheel]
   guard let monitor = NSEvent.addGlobalMonitorForEvents(matching: events, handler: { event in
+    guard !activity.interrupted else { return }
     if event.type == .keyDown || event.type == .flagsChanged {
       guard app.isActive else { return }
       let focused: AXUIElement? = attribute(application, kAXFocusedWindowAttribute)
@@ -50,6 +51,7 @@ func runControl(_ pid: pid_t, _ number: CGWindowID) -> Never {
     } else if let location = event.cgEvent?.location, let top = topWindow(at: location) {
       activity.pointer(owner: top.pid, number: top.number, floating: top.over != nil)
     } else { activity.pointer(owner: nil, number: nil, floating: false) }
+    if activity.interrupted { emit(["id": 0, "status": "takeover"]) }
   }) else { exit(1) }
   func valid() -> Bool {
     guard !activity.interrupted, !app.isTerminated, !screenLocked(),
@@ -64,7 +66,7 @@ func runControl(_ pid: pid_t, _ number: CGWindowID) -> Never {
     return valid()
   }
   var nonce: String?
-  var bot = "Rakazo"
+  var bot = ""
   var original: [Control]?
   var approved = false
   var approvedAt: TimeInterval = 0
@@ -80,10 +82,7 @@ func runControl(_ pid: pid_t, _ number: CGWindowID) -> Never {
       drain() else { return "stale" }
     if step == "begin", nonce == nil {
       nonce = key
-      if let name = request["bot"] as? String {
-        let clean = name.unicodeScalars.filter { !CharacterSet.controlCharacters.contains($0) }
-        if !clean.isEmpty { bot = String(clean.prefix(32)) }
-      }
+      bot = controlBotLabel(request["bot"] as? String)
       original = controls(root)
       focused = attribute(application, kAXFocusedUIElementAttribute)
       return drain() ? "ok" : "stale"

@@ -535,7 +535,7 @@ func launch(_ application: URL, opening url: URL? = nil) -> NSRunningApplication
 }
 
 // Resolve an exact app name locally. Never pass dictated text to a shell or use it as a path.
-func switchApp(_ name: String) -> NSRunningApplication? {
+func switchApp(_ name: String, bot: String) -> NSRunningApplication? {
   guard !screenLocked(), !name.isEmpty, name.count <= 120 else { return nil }
   func matches(_ value: String?) -> Bool {
     value?.localizedCaseInsensitiveCompare(name) == .orderedSame
@@ -558,7 +558,7 @@ func switchApp(_ name: String) -> NSRunningApplication? {
       let command = URL(string: "raycast://extensions/raycast/raycast-notes/raycast-notes")
     else { return nil }
     _ = NSApplication.shared
-    guard allowForeground(bot: "Rakazo", target: name, valid: { !screenLocked() }) else { return nil }
+    guard allowForeground(bot: bot, target: name, valid: { !screenLocked() }) else { return nil }
     return launch(app, opening: command)
   }
   let running = NSWorkspace.shared.runningApplications.filter {
@@ -603,7 +603,9 @@ while let line = readLine(strippingNewline: true) {
   CFRunLoopRunInMode(.defaultMode, 0, false)
   switch op {
   case "switchApp", "openMaps":
-    let selected = op == "openMaps" ? openMaps(request) : (request["name"] as? String).flatMap(switchApp)
+    let selected = op == "openMaps" ? openMaps(request) : (request["name"] as? String).flatMap {
+      switchApp($0, bot: controlBotLabel(request["bot"] as? String))
+    }
     guard let app = selected, !screenLocked(),
       app.processIdentifier != ownPid, !app.isTerminated,
       canSelect(app),

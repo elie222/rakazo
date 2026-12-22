@@ -151,6 +151,7 @@ function fixture(
     actor,
     devices,
     botId: "bot",
+    botName: "Pip",
     target: { app, deviceId: "laptop", liveGrant: "grant", selection },
     image,
     onApp,
@@ -511,11 +512,12 @@ it("prefetches on speech, sends only the tree and dispatches one action per curr
   expect(JSON.parse((await action)!)).toMatchObject({ completed: 1, view: { revision: 2 } });
   await session.tool(click);
   expect(requests).toEqual([
-    { method: "screenObserve", botId: "bot", app: "Notes", liveGrant: "grant" },
+    { method: "screenObserve", botId: "bot", botName: "Pip", app: "Notes", liveGrant: "grant" },
     {
       method: "screenAct",
       liveGrant: "grant",
       botId: "bot",
+      botName: "Pip",
       app: "Notes",
       snapshot: "private-token",
       actions: [{ kind: "click", element: 1 }],
@@ -1279,7 +1281,7 @@ it("abandons an unfinished screen read for the final app, ignoring earlier parti
   await flush();
   expect(requests).toMatchObject([
     { method: "screenObserve" },
-    { method: "screenSession", switchTo: "Notes" },
+    { method: "screenSession", switchTo: "Notes", botName: "Pip" },
   ]);
   expect(onApp).toHaveBeenCalledExactlyOnceWith("Notes");
 });

@@ -148,7 +148,9 @@ export function createCuaHostScreen(options: CuaHostScreenOptions): HostScreen {
       }
       let result: CuaToolResult;
       try {
-        result = await (await client).call(name, args, signal);
+        const connected = await client;
+        signal.throwIfAborted();
+        result = await connected.call(name, args, signal);
       } catch (error) {
         if (signal.aborted || error instanceof HostScreenError) throw error;
         // A driver that crashed or hung starts fresh on the next call.

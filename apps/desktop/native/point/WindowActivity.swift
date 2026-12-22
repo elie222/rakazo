@@ -19,3 +19,16 @@ struct WindowActivity {
     !interrupted && owner == pid && number == window && !covered
   }
 }
+
+// Keep the requester on one line, inside the panel's own quotation and direction boundaries.
+func controlBotLabel(_ name: String?) -> String {
+  let safe = (name ?? "").unicodeScalars.filter { scalar in
+    switch scalar.properties.generalCategory {
+    case .control, .format, .lineSeparator, .paragraphSeparator, .initialPunctuation, .finalPunctuation:
+      return false
+    default: return scalar != "\""
+    }
+  }
+  let label = String(safe).drop(while: { $0.isWhitespace }).prefix(32)
+  return label.isEmpty ? "Unnamed bot" : String(label)
+}

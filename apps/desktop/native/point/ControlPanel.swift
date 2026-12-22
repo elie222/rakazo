@@ -23,17 +23,20 @@ private class Decision: NSObject {
 func allowForeground(bot: String, target: String, valid: () -> Bool) -> Bool {
   guard valid(), let screen = NSScreen.main else { return false }
   let decision = Decision()
-  let panel = PassivePanel(size: NSSize(width: 360, height: 116))
+  let panel = PassivePanel(size: NSSize(width: 360, height: 136))
   let box = NSVisualEffectView(frame: panel.contentView!.bounds)
   box.material = .popover
   box.state = .active
   box.wantsLayer = true
   box.layer?.cornerRadius = 14
   panel.contentView = box
-  let title = NSTextField(wrappingLabelWithString: "\(bot) needs foreground control for a moment")
+  let title = NSTextField(wrappingLabelWithString: "Rakazo needs foreground control for a moment")
   title.font = .boldSystemFont(ofSize: 13)
-  title.frame = NSRect(x: 16, y: 72, width: 328, height: 34)
+  title.frame = NSRect(x: 16, y: 92, width: 328, height: 34)
   box.addSubview(title)
+  let requester = NSTextField(labelWithString: "Bot: “\u{2068}\(bot)\u{2069}”")
+  requester.frame = NSRect(x: 16, y: 72, width: 328, height: 20)
+  box.addSubview(requester)
   let label = NSTextField(labelWithString: target)
   label.frame = NSRect(x: 16, y: 50, width: 328, height: 20)
   box.addSubview(label)
