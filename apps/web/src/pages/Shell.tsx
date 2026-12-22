@@ -574,6 +574,7 @@ function SpaceShell({ inbox }: { inbox: ReturnType<typeof useInboxNavigation> })
     markGroupUnreadFrom: read.markGroupUnreadFrom,
   });
   const { teachBusy, stopTeaching, refreshActiveTeaching } = useTeaching({
+    activeId: active?.id,
     rpc,
     queries,
     thread,
@@ -581,7 +582,6 @@ function SpaceShell({ inbox }: { inbox: ReturnType<typeof useInboxNavigation> })
     refreshThreadRef,
     closeComputer: () => setComputerOpen(false),
   });
-
   const paletteActions = usePaletteActions({
     me: bootstrapMe,
     messagingEnabled: messagingSurfaceEnabled,

@@ -516,6 +516,21 @@ describe("InMemoryJobQueue", () => {
     await queue.close();
   });
 
+  it("keeps exhausted jobs out of named queue order and dispatch until replaced", async () => {
+    vi.useFakeTimers();
+    const queue = new InMemoryJobQueue();
+    const target = handlers();
+    await queue.start(target);
+    const job = { ...messagingSendJob("spent", new Date()), queueName: "outbound", maxAttempts: 1 };
+    await queue.enqueue(job);
+    queue.recordFailedAttempt(messagingSendJobKey("spent"));
+    const ahead = await queue.pendingUntil("outbound");
+    await vi.advanceTimersByTimeAsync(1);
+    expect(ahead.until).toBeNull();
+    expect(target["messaging.send"]).not.toHaveBeenCalled();
+    await queue.close();
+  });
+
   it("re-enqueues an exhausted keyed job with fresh attempts", async () => {
     vi.useFakeTimers();
     const queue = new InMemoryJobQueue();
