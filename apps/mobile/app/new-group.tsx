@@ -1,5 +1,6 @@
 import { useLingui } from "@lingui/react/macro";
 import {
+  canJoinGroup,
   defaultGroupName,
   GROUP_MEMBER_MAX,
   GROUP_MEMBER_MIN,
@@ -44,10 +45,7 @@ export default function NewGroup() {
   // earlier visit left is not it.
   const botsRead = useQuery(formRead(rpcQuery("bots/list", undefined, spaceId)), queryClient);
   const listed = botsRead.isFetchedAfterMount ? botsRead.data : undefined;
-  const bots = useMemo<MobileBot[]>(
-    () => (listed ?? []).filter((bot) => !bot.archivedAt),
-    [listed],
-  );
+  const bots = useMemo<MobileBot[]>(() => (listed ?? []).filter(canJoinGroup), [listed]);
   const [step, setStep] = useState<"bots" | "name">("bots");
   const [name, setName] = useState("");
   const [selected, setSelected] = useState<string[]>([]);
