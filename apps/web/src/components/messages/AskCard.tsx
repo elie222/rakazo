@@ -12,6 +12,7 @@ import {
   approvalMenuAnswers,
   askDetailIsMarkdown,
   askOptionLetter,
+  emailApprovalContent,
   inlineCustomAskAnswer,
   isApprovalAccepted,
   isApprovalAskBlock,
@@ -191,6 +192,8 @@ function PromptAskCard({
   onOpenApprovalSettings,
 }: AskCardProps) {
   const { t } = useLingui();
+  const [expanded, setExpanded] = useState(false);
+  const email = block.emailEnvelope ? emailApprovalContent(block.detail ?? "", expanded) : null;
   const [editing, setEditing] = useState(false);
   const [answer, setAnswer] = useState(block.instructionUpdate?.after ?? "");
   const [customOpen, setCustomOpen] = useState(false);
@@ -422,7 +425,11 @@ function PromptAskCard({
             optionQuestion && !answered && !canAnswer && "text-foreground/55",
           )}
         >
-          {block.instructionUpdate ? (
+          {block.emailEnvelope ? (
+            <span className="font-medium">
+              <Trans>Send email?</Trans>
+            </span>
+          ) : block.instructionUpdate ? (
             <Trans>Update instructions?</Trans>
           ) : (
             <ChatMarkdown>{block.text}</ChatMarkdown>
@@ -463,7 +470,52 @@ function PromptAskCard({
           </DropdownMenu>
         ) : null}
       </div>
-      {routineUpdate ? (
+      {block.emailEnvelope ? (
+        <div className="mt-2 space-y-2 text-body-lg">
+          <div className="grid grid-cols-[auto_minmax(0,1fr)] gap-x-3 gap-y-1">
+            {(["to", "cc"] as const).map((field) =>
+              block.emailEnvelope?.[field].length ? (
+                <div className="contents" key={field}>
+                  <span className="text-muted-foreground">{field === "to" ? t`To` : t`Cc`}</span>
+                  <div>
+                    {block.emailEnvelope[field].map((address, index) => (
+                      <div key={`${address}-${index}`} className="break-all">
+                        {address}
+                        {block.emailRecipients?.includes(address) ? (
+                          <span className="ms-2 text-muted-foreground">
+                            <Trans>New</Trans>
+                          </span>
+                        ) : null}
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              ) : null,
+            )}
+          </div>
+          <div className="mt-3 space-y-2 border-t border-border pt-3">
+            {email?.subject ? (
+              <div dir="auto" className="break-words font-medium">
+                {email.subject}
+              </div>
+            ) : null}
+            <div dir="auto" className="whitespace-pre-wrap break-words leading-relaxed">
+              {email?.body}
+            </div>
+            {email?.long ? (
+              <Button
+                variant="link"
+                size="sm"
+                className="px-0"
+                aria-expanded={expanded}
+                onClick={() => setExpanded(!expanded)}
+              >
+                {expanded ? t`Show less` : t`Show more`}
+              </Button>
+            ) : null}
+          </div>
+        </div>
+      ) : routineUpdate ? (
         <RoutineApprovalDetail review={routineUpdate} />
       ) : block.receipt ? (
         <AskReceiptView receipt={block.receipt} />
@@ -676,7 +728,7 @@ function PromptAskCard({
           className={cn(
             "mt-3.5 flex gap-2",
             // A narrow card stacks an approval's answers at one width rather than wrapping them.
-            approvalActions && !routineUpdate && !block.instructionUpdate
+            approvalActions && !routineUpdate && !block.instructionUpdate && !block.emailEnvelope
               ? "flex-col @xs:flex-row @xs:flex-wrap"
               : "flex-wrap",
           )}
@@ -686,7 +738,7 @@ function PromptAskCard({
               key={action.id}
               variant={action.id === "allow" ? "default" : "outline"}
               // Wraps long site names like the other cards' buttons.
-              size={routineUpdate ? "sm" : undefined}
+              size={routineUpdate || block.emailEnvelope ? "sm" : undefined}
               className={
                 routineUpdate
                   ? undefined

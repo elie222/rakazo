@@ -68,6 +68,7 @@ function redactReceipt(receipt: AskReceipt, secrets: string[]): AskReceipt {
 }
 
 export type ApprovalCardOptions = {
+  emailPreview?: { blocked: string[]; to: string[]; cc: string[]; subject: string; text: string };
   reviewReason?: string;
   summary?: FleetCardSummary;
   batch?: ToolBatch;
@@ -98,6 +99,27 @@ function approvalAskBlock(
   options?: ApprovalCardOptions,
 ): Extract<MessageBlock, { kind: "ask" }> {
   const onceOnly = !toolAllowsStandingApproval(toolName) || Boolean(options?.onceOnly);
+  if (toolName === "send_email" && options?.emailPreview) {
+    const { blocked, to, cc, subject, text } = options.emailPreview;
+    return {
+      kind: "ask",
+      approvalEffectId: effectId,
+      status: "pending",
+      emailRecipients: blocked,
+      emailEnvelope: { to, cc },
+      text: `Send email to ${to.join(", ")}${cc.length ? ` (Cc: ${cc.join(", ")})` : ""}?`.replace(
+        new RegExp(CARD_TITLE_ESCAPED_CHARACTERS, "g"),
+        "\\$&",
+      ),
+      detailFormat: "text",
+      detail: `${subject}\n\n${text}`,
+      actions: [
+        { id: "allow", label: "Allow once" },
+        ...(onceOnly ? [] : [{ id: "always", label: "Allow recipients for this bot" }]),
+        { id: "deny", label: "Deny" },
+      ],
+    };
+  }
   const draft = options?.allowOutgoingDraft
     ? outgoingDraftForApproval(options, args, secrets)
     : undefined;

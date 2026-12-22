@@ -24,7 +24,7 @@ import { useQuery } from "@tanstack/react-query";
 import { ChevronDown, ChevronLeft, ChevronRight, MoreHorizontal, Plus, X } from "lucide-react";
 import type { ComponentProps, ReactNode } from "react";
 import { Suspense, useEffect, useId, useRef, useState } from "react";
-import { BotEmailAddressField } from "../../../components/BotEmailAddressField";
+import { BotEmailAddressField, BotEmailRecipients } from "../../../components/BotEmailAddressField";
 import { ComputerAwake } from "../../../components/computers/ComputerAwake";
 import { ComputerHomeVersions } from "../../../components/computers/ComputerHomeVersions";
 import { ErrorBoundary, lazyOverlay, SectionLoadFailed } from "../../../components/ErrorBoundary";
@@ -667,6 +667,13 @@ export function BotSettings({
                 domain={email.domain}
                 address={email.address}
               />
+              {email.address && email.allowedRecipients ? (
+                <BotEmailRecipients
+                  key={bot.id}
+                  botId={bot.id}
+                  addresses={email.allowedRecipients}
+                />
+              ) : null}
             </div>
           ) : null}
         </div>
