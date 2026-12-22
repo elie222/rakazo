@@ -17500,6 +17500,11 @@ msgstr "بلغ النموذج حد المخرجات قبل إنهاء رده."
 
 #. js-lingui-explicit-id
 #: packages/i18n/src/run-error.ts
+msgid "The model provider blocked this request. Rephrase it or choose another model."
+msgstr "حظر مزوّد النموذج هذا الطلب. أعد صياغته أو اختر نموذجًا آخر."
+
+#. js-lingui-explicit-id
+#: packages/i18n/src/run-error.ts
 msgid "The model provider rejected the request as too large. Send less content or choose another model."
 msgstr "رفض مزوّد النموذج الطلب لأنه كبير جدًا. أرسل محتوى أقل أو اختر نموذجًا آخر."
 

@@ -17500,6 +17500,11 @@ msgstr "Модель достигла лимита вывода, не закон
 
 #. js-lingui-explicit-id
 #: packages/i18n/src/run-error.ts
+msgid "The model provider blocked this request. Rephrase it or choose another model."
+msgstr "Поставщик модели заблокировал этот запрос. Переформулируйте его или выберите другую модель."
+
+#. js-lingui-explicit-id
+#: packages/i18n/src/run-error.ts
 msgid "The model provider rejected the request as too large. Send less content or choose another model."
 msgstr "Провайдер модели отклонил запрос как слишком большой. Отправьте меньше содержимого или выберите другую модель."
 

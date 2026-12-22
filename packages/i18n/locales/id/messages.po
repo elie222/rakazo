@@ -17494,6 +17494,11 @@ msgstr "Model mencapai batas keluarannya sebelum menyelesaikan balasan."
 
 #. js-lingui-explicit-id
 #: packages/i18n/src/run-error.ts
+msgid "The model provider blocked this request. Rephrase it or choose another model."
+msgstr "Penyedia model memblokir permintaan ini. Ubah susunan kalimatnya atau pilih model lain."
+
+#. js-lingui-explicit-id
+#: packages/i18n/src/run-error.ts
 msgid "The model provider rejected the request as too large. Send less content or choose another model."
 msgstr "Penyedia model menolak permintaan karena terlalu besar. Kirim lebih sedikit konten atau pilih model lain."
 

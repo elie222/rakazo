@@ -17500,6 +17500,11 @@ msgstr "Le modèle a atteint sa limite de sortie avant de terminer sa réponse."
 
 #. js-lingui-explicit-id
 #: packages/i18n/src/run-error.ts
+msgid "The model provider blocked this request. Rephrase it or choose another model."
+msgstr "Le fournisseur du modèle a bloqué cette demande. Reformulez-la ou choisissez un autre modèle."
+
+#. js-lingui-explicit-id
+#: packages/i18n/src/run-error.ts
 msgid "The model provider rejected the request as too large. Send less content or choose another model."
 msgstr "Le fournisseur du modèle a refusé la requête, jugée trop volumineuse. Envoyez moins de contenu ou choisissez un autre modèle."
 

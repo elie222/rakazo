@@ -17494,6 +17494,11 @@ msgstr "โมเดลถึงขีดจำกัดเอาต์พุต
 
 #. js-lingui-explicit-id
 #: packages/i18n/src/run-error.ts
+msgid "The model provider blocked this request. Rephrase it or choose another model."
+msgstr "ผู้ให้บริการโมเดลบล็อกคำขอนี้ ลองเรียบเรียงคำขอใหม่หรือเลือกโมเดลอื่น"
+
+#. js-lingui-explicit-id
+#: packages/i18n/src/run-error.ts
 msgid "The model provider rejected the request as too large. Send less content or choose another model."
 msgstr "ผู้ให้บริการโมเดลปฏิเสธคำขอเพราะมีขนาดใหญ่เกินไป ส่งเนื้อหาให้น้อยลงหรือเลือกโมเดลอื่น"
 

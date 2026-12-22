@@ -17500,6 +17500,11 @@ msgstr "Model osiągnął limit odpowiedzi przed jej ukończeniem."
 
 #. js-lingui-explicit-id
 #: packages/i18n/src/run-error.ts
+msgid "The model provider blocked this request. Rephrase it or choose another model."
+msgstr "Dostawca modelu zablokował to żądanie. Sformułuj je inaczej lub wybierz inny model."
+
+#. js-lingui-explicit-id
+#: packages/i18n/src/run-error.ts
 msgid "The model provider rejected the request as too large. Send less content or choose another model."
 msgstr "Dostawca modelu odrzucił żądanie jako zbyt duże. Wyślij mniej treści lub wybierz inny model."
 
