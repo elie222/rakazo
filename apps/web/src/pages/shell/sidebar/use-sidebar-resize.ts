@@ -16,11 +16,13 @@ function direction() {
 }
 
 export function useSidebarResize({
+  disabled = false,
   userId,
   collapsed,
   onCollapsedChange,
   onPreviewCollapsedChange,
 }: {
+  disabled?: boolean;
   userId: string | null | undefined;
   collapsed: boolean;
   onCollapsedChange: (collapsed: boolean) => void;
@@ -93,6 +95,14 @@ export function useSidebarResize({
     drag.current = null;
     setDragWidth(null);
   }
+
+  useEffect(() => {
+    if (disabled && drag.current) {
+      onPreviewCollapsedChange(drag.current.initialCollapsed);
+      drag.current = null;
+      setDragWidth(null);
+    }
+  }, [disabled, onPreviewCollapsedChange]);
 
   const handleProps: HTMLAttributes<HTMLElement> = {
     role: "separator",

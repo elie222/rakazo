@@ -12,10 +12,11 @@ let current: ReturnType<typeof useSidebarResize>;
 let renders = 0;
 const commitCollapsed = vi.fn();
 
-function Harness({ userId = "user" }: { userId?: string }) {
+function Harness({ userId = "user", covered = false }: { userId?: string; covered?: boolean }) {
   const [collapsed, setCollapsed] = useState(false);
   renders += 1;
   current = useSidebarResize({
+    disabled: covered,
     userId,
     collapsed,
     onCollapsedChange: (value) => {
@@ -24,6 +25,7 @@ function Harness({ userId = "user" }: { userId?: string }) {
     },
     onPreviewCollapsedChange: setCollapsed,
   });
+  if (covered) return null;
   return <hr {...current.handleProps} aria-label="Resize bots" data-collapsed={collapsed} />;
 }
 
@@ -192,4 +194,14 @@ it("restores the starting mode and width when a snap is cancelled or capture is 
   expect(host.querySelector("hr")?.getAttribute("data-collapsed")).toBe("true");
   expect(commitCollapsed).not.toHaveBeenCalled();
   expect(readBotsSidebarWidth("user")).toBe(316);
+});
+
+it("abandons the preview when the overlay removes the separator", async () => {
+  await pointer("pointerdown", 316);
+  await pointer("pointermove", 120);
+  await act(async () => root.render(<Harness covered />));
+  await act(async () => root.render(<Harness />));
+  expect(current.resizing).toBe(false);
+  expect(current.width).toBe(316);
+  expect(commitCollapsed).not.toHaveBeenCalled();
 });
