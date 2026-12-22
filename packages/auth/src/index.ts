@@ -1235,9 +1235,9 @@ function loopbackTwinOrigins(origin: string): string[] {
 }
 
 /**
- * Spaces are Better Auth organizations, but their lifecycle belongs to the
- * product RPCs. No client calls the organization plugin over HTTP, so every
- * route under it stays closed, including ones a future plugin version adds.
+ * Organizations and the Spaces inside them are managed through the product RPCs.
+ * No client calls the organization plugin over HTTP, so every route under it
+ * stays closed, including ones a future plugin version adds.
  */
 export function isBlockedAuthPath(path: string): boolean {
   // API keys are managed through the app's procedures, which ask the person to confirm it's them.
