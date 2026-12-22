@@ -66,3 +66,9 @@ export function localMcpPrompts(host: string): LocalMcpPrompts {
     },
   };
 }
+
+/** Settings lists the approved servers and may be open while a bot connects one. */
+export function sendLocalMcpChange() {
+  const win = desktop.mainWindow;
+  if (win && !win.isDestroyed()) win.webContents.send("desktop.device.localMcpChanged");
+}

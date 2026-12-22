@@ -25,7 +25,7 @@ import { registerBrowserSignIns } from "./auth/browser-sign-ins.js";
 import { chooseLinuxKeyring, deviceTokenCipher } from "./auth/device-token-cipher.js";
 import { associatedPasskeyRpIds } from "./auth/passkeys.js";
 import { desktop, deviceServerOrigin, permissionTarget, pointAskWindow } from "./desktop-state.js";
-import { localMcpPrompts } from "./devices/local-mcp-prompts.js";
+import { localMcpPrompts, sendLocalMcpChange } from "./devices/local-mcp-prompts.js";
 import { deviceName, remoteComputerRoot } from "./devices/user-device.js";
 import { confirmBrowserEgress, registerUserDeviceIpc } from "./devices/user-device-ipc.js";
 import { createWindowDevices } from "./devices/window-devices.js";
@@ -702,6 +702,7 @@ app.whenReady().then(async () => {
     confirm: (host) => confirmRemoteComputerAccess(host),
     confirmBrowserEgress,
     localMcpPrompts,
+    onLocalMcpChange: sendLocalMcpChange,
     prepareAccess: prepareComputerAccess,
     connect: (origin, token, events) => {
       const root = remoteComputerRoot(userDataDir, origin);

@@ -4,6 +4,7 @@ import { secureHttpOrigin } from "@rakazo/contracts/network-host";
 import { Button, toast } from "@rakazo/ui-web";
 import { queryOptions, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Trash2 } from "lucide-react";
+import { useEffect } from "react";
 import { listUserDevices, removeUserDevice } from "../../lib/auth/user-devices";
 import { desktopBridge } from "../../lib/platform/desktop";
 import { useQueryUserId, useSave } from "../../lib/query/query";
@@ -62,6 +63,21 @@ function localMcpServersQuery(userId: string | null) {
     queryFn: async () => (await device?.localMcpServers?.()) ?? [],
     enabled: Boolean(device?.localMcpServers),
   });
+}
+
+/** Read again when the desktop app says one was approved or removed, as when a bot connects one. */
+function useLocalMcpServers() {
+  const userId = useQueryUserId();
+  const queryClient = useQueryClient();
+  useEffect(
+    () =>
+      desktopBridge()?.device?.onLocalMcpChange?.(
+        () =>
+          void queryClient.invalidateQueries({ queryKey: localMcpServersQuery(userId).queryKey }),
+      ),
+    [queryClient, userId],
+  );
+  return useQuery(localMcpServersQuery(userId)).data ?? [];
 }
 
 /**
@@ -139,7 +155,7 @@ export function ComputerDeviceSettings() {
   const access = useDeviceChange();
   const { thisComputer, thisComputerPending, plainHttp, devicesQuery, change } = access;
   const devicesRead = useQuery(devicesQuery);
-  const localMcpServers = useQuery(localMcpServersQuery(useQueryUserId())).data ?? [];
+  const localMcpServers = useLocalMcpServers();
   const devices = devicesRead.data?.devices ?? [];
   const phones = devicesRead.data?.phones ?? [];
   const devicesFailed = !devicesRead.data && devicesRead.isError;

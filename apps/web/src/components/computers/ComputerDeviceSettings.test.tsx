@@ -371,3 +371,25 @@ it("lists MCP servers approved on this computer and removes one", async () => {
   await act(flush);
   expect(host.textContent).not.toContain("Demo");
 });
+
+it("shows an MCP server a bot connects while Settings is open", async () => {
+  vi.mocked(listUserDevices).mockResolvedValue(listed([]));
+  let changed = () => {};
+  desktopWith({
+    state: async () => ({ deviceId: "d1", name: "Laptop", allowed: false }),
+    setAllowed: async () => null,
+    localMcpServers: vi
+      .fn()
+      .mockResolvedValueOnce([])
+      .mockResolvedValue([{ id: "server-1", name: "Demo" }]),
+    onLocalMcpChange: (listener) => {
+      changed = listener;
+      return () => undefined;
+    },
+  });
+  await renderSettings();
+  expect(host.textContent).not.toContain("Demo");
+  await act(async () => changed());
+  await act(flush);
+  await vi.waitFor(() => expect(host.textContent).toContain("Demo"));
+});

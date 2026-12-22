@@ -207,6 +207,29 @@ describe("local MCP servers", () => {
     expect(await fixture.launches()).toHaveLength(1);
   });
 
+  it("still stops a server whose call was cancelled before it started", async () => {
+    const { host, id } = await connected({ idleMs: 50 });
+    const cancelled = new AbortController();
+    const { write } = fixture.storage;
+    // The call saves its session just before it starts one.
+    fixture.storage.write = async (contents) => {
+      cancelled.abort();
+      await write(contents);
+    };
+    const scope = { ...DEMO_SCOPE, threadId: "thread-2" };
+    await expect(
+      use(host, id, "open_item", { title: "x" }, { scope, signal: cancelled.signal }),
+    ).rejects.toThrow();
+    await vi.waitFor(
+      async () => {
+        const launches = await fixture.launches();
+        expect(launches).toHaveLength(2);
+        for (const { pid } of launches) expect(running(pid)).toBe(false);
+      },
+      { timeout: 5_000 },
+    );
+  });
+
   it("passes no app environment, uses no shell and hides configured secrets", async () => {
     vi.stubEnv("SYNTHETIC_APP_SECRET", "not-for-servers");
     const literal = "$(exit 1); `id` && $HOME";

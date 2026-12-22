@@ -128,6 +128,7 @@ test("launches with a narrow preload bridge and an isolated renderer", async () 
   ]);
   expect(renderer.deviceKeys).toEqual([
     "localMcpServers",
+    "onLocalMcpChange",
     "removeLocalMcpServer",
     "setAllowed",
     "setBrowserEgress",

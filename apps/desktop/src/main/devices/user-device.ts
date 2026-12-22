@@ -203,6 +203,7 @@ export function createUserDeviceAccess(deps: {
   ) => Promise<boolean>;
   /** The native import and approval prompts for tool servers on this computer. */
   localMcpPrompts?: (host: string) => LocalMcpPrompts;
+  onLocalMcpChange?: () => void;
   /** Optional screen setup follows the persisted consent, including consent asked by a bot. */
   prepareAccess?: (valid: () => boolean) => Promise<void>;
   serverHeaders: (url: string) => Record<string, string>;
@@ -298,6 +299,7 @@ export function createUserDeviceAccess(deps: {
       identity: { userId, deviceId },
       storage: localMcpStorage(deviceFile(deps.userDataDir, origin, ".local-mcp"), deps.cipher),
       prompts: deps.localMcpPrompts(new URL(origin).host),
+      onChange: deps.onLocalMcpChange,
       system: {
         platform: process.platform,
         home,

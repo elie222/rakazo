@@ -97,6 +97,8 @@ export function createLocalMcpHost(options: {
   storage: LocalMcpStorage;
   prompts: LocalMcpPrompts;
   system: LocalMcpHostSystem;
+  /** The approved servers changed, so whoever lists them reads again. */
+  onChange?: () => void;
   idleMs?: number;
   callTimeoutMs?: number;
   lostGraceMs?: number;
@@ -274,6 +276,8 @@ export function createLocalMcpHost(options: {
       // Removed while this waited: its sessions were already ended, so none may start now.
       if (!store.isApproved(serverId)) throw new LocalMcpError(NOT_APPROVED);
       const session = start(key, serverId, launch);
+      // The call that wanted it may already be cancelled, and then nothing else would stop it.
+      rest(key, session);
       void bestEffort(
         "refresh local tools",
         session.ready.then((client) => refreshTools(serverId, client, launch)),
@@ -430,6 +434,7 @@ export function createLocalMcpHost(options: {
       }
       await Promise.all(earlier.map(({ id }) => endSessions(id)));
       rest(sessionKey(scope, approval.id), session);
+      options.onChange?.();
       result.connected.push(name);
     }
     result.status = result.connected.length
@@ -474,6 +479,7 @@ export function createLocalMcpHost(options: {
     async remove(id: string) {
       if (!(await owned()).some((item) => item.id === id)) return;
       await store.remove(id);
+      options.onChange?.();
       await endSessions(id);
     },
     /** Stops every server but keeps approvals, as when the connection or consent goes away. */
