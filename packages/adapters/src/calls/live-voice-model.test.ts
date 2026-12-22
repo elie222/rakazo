@@ -157,3 +157,93 @@ it("ends the call when a new session would not help or cannot be had", async () 
   await vi.advanceTimersByTimeAsync(0);
   expect(events).toEqual([{ type: "closed", error: "No voice time left." }]);
 });
+
+it("seeds call context for tool sessions even when delegation setup is present", async () => {
+  const requests: Array<{
+    history?: string;
+    delegated?: string;
+    appended: string[];
+    emit: (event: RealtimeVoiceEvent) => void;
+  }> = [];
+  const plain = new LiveVoiceModel({
+    request: {
+      instructions: "Speak.",
+      tools: [],
+      initialHistory: "The call starts now. Time: 10:00.",
+      delegation: { instructions: "Hand over.", context: "old" },
+    },
+    open: async (request) => {
+      const entry = {
+        history: request.initialHistory,
+        delegated: request.delegation?.context,
+        emit: request.onEvent,
+        appended: [] as string[],
+      };
+      const session: RealtimeVoiceSession = {
+        appendAudio: () => true,
+        appendText: (text, respond) => {
+          if (!respond) entry.appended.push(text);
+          return true;
+        },
+        instruct: () => undefined,
+        toolResult: () => undefined,
+        close: async () => undefined,
+      };
+      requests.push(entry);
+      return { provider: "fake", session };
+    },
+    renewedContext: (said) => `Renewed context. Time: 10:05. Said: ${said}`,
+    onEvent: () => undefined,
+  });
+
+  await plain.open();
+  expect(requests[0]!.history).toBe("The call starts now. Time: 10:00.");
+  requests[0]!.emit({ type: "transcript", speaker: "party", text: "Remind me tomorrow." });
+  vi.advanceTimersByTime(60_000);
+  requests[0]!.emit({ type: "closed", error: "lost", renewable: true });
+  await vi.advanceTimersByTimeAsync(0);
+  expect(requests[1]!.history).toContain("Renewed context. Time: 10:05.");
+  expect(requests[1]!.history).toContain("User: Remind me tomorrow.");
+  expect(requests[1]!.delegated).toBe(requests[1]!.history);
+  expect(requests[0]!.appended).toEqual([requests[0]!.history]);
+  expect(requests[1]!.appended).toEqual([requests[1]!.history]);
+});
+
+it("does not append call context to a session that uses delegations", async () => {
+  const appended: string[] = [];
+  const contexts: Array<string | undefined> = [];
+  let emit: (event: RealtimeVoiceEvent) => void = () => undefined;
+  const delegated = new LiveVoiceModel({
+    request: {
+      instructions: "Speak.",
+      tools: [],
+      initialHistory: "Call context",
+      delegation: { instructions: "Hand over.", context: "Call context" },
+    },
+    open: async (request) => {
+      emit = request.onEvent;
+      contexts.push(request.delegation?.context);
+      const session: RealtimeVoiceSession = {
+        delegates: true,
+        appendAudio: () => true,
+        appendText: (text, respond) => {
+          if (!respond) appended.push(text);
+          return true;
+        },
+        instruct: () => undefined,
+        toolResult: () => undefined,
+        close: async () => undefined,
+      };
+      return { provider: "fake", session };
+    },
+    renewedContext: (said) => `Renewed context. Said: ${said}`,
+    onEvent: () => undefined,
+  });
+
+  await delegated.open();
+  vi.advanceTimersByTime(60_000);
+  emit({ type: "closed", error: "lost", renewable: true });
+  await vi.advanceTimersByTimeAsync(0);
+  expect(contexts).toEqual(["Call context", "Renewed context. Said: "]);
+  expect(appended).toEqual([]);
+});

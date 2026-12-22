@@ -734,7 +734,7 @@ export class LiveVoiceBridge {
           instructions:
             setup?.instructions ??
             liveVoiceInstructions({ botName: "Rakazo", screen: true, standalone: true }),
-          initialHistory: setup?.chat || undefined,
+          initialHistory: setup?.callContext() || undefined,
           delegation: setup?.delegation,
           tools: params.screen
             ? [
@@ -753,8 +753,6 @@ export class LiveVoiceBridge {
       const opened = await model.open();
       if (closed) return;
       if (setup && !params.screen && model.delegates) delegations = delegated;
-      else if (setup?.chat && !model.session?.historySeeded)
-        model.session?.appendText?.(setup.chat, false);
 
       if (opened.maxDurationSeconds && opened.maxDurationSeconds > 0) {
         durationTimer = setTimeout(() => {
