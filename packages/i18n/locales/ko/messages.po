@@ -15672,6 +15672,8 @@ msgstr "보안 및 운영"
 msgid "Security code"
 msgstr "보안 코드"
 
+#: apps/mobile/app/new-bot.tsx
+#: apps/mobile/app/new-section.tsx
 #: apps/mobile/lib/collections/crm-sheets.tsx
 #: apps/web/src/pages/space/Artifacts.tsx
 #: apps/web/src/pages/space/collection-dialogs.tsx

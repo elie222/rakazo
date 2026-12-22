@@ -15667,6 +15667,8 @@ msgstr "Безпека й операції"
 msgid "Security code"
 msgstr "Код безпеки"
 
+#: apps/mobile/app/new-bot.tsx
+#: apps/mobile/app/new-section.tsx
 #: apps/mobile/lib/collections/crm-sheets.tsx
 #: apps/web/src/pages/space/Artifacts.tsx
 #: apps/web/src/pages/space/collection-dialogs.tsx
