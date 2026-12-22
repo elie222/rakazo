@@ -263,7 +263,7 @@ export function GroupSettings({
   const [shownGroup, setShownGroup] = useState(group);
   if (group !== shownGroup) {
     setShownGroup(group);
-    if (name === shownGroup.name) setName(group.name);
+    if (group.name !== shownGroup.name && name.trim() === shownGroup.name) setName(group.name);
     const shownMembers = shownGroup.members.map((member) => member.botId);
     if (sameMembers(selected, shownMembers)) {
       setSelected(group.members.map((member) => member.botId));
