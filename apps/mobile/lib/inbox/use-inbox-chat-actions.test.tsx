@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 
 import type { Deferred } from "@rakazo/core/test-async";
-import { deferred } from "@rakazo/core/test-async";
+import { deferred, flush } from "@rakazo/core/test-async";
 import { useEffect } from "react";
 import type { Root } from "react-dom/client";
 import { createRoot } from "react-dom/client";
@@ -625,7 +625,7 @@ it("leaves a dissolved group open beside the inbox after bot deletion", async ()
 it.each([true, false])(
   "checks the live group after a concurrent deletion (exists=%s)",
   async (exists) => {
-    const h = await handlers(async () => (exists ? [{ id: "group-current" }] : []));
+    const h = await handlers(async () => exists);
     session.route = { name: "group-thread", params: { groupId: "group-current" } };
     await h.runRowAction("bot", { id: "x", name: "Ada" }, "delete");
     vi.mocked(confirmDeleteBot).mock.calls[0]![1]!([], {
@@ -653,10 +653,17 @@ it("preserves another Space's open group after concurrent deletion", async () =>
   expect(session.replace).not.toHaveBeenCalled();
 });
 
-it("preserves an archived group after concurrent deletion", async () => {
-  const h = await handlers(async (procedure) =>
-    procedure === "groups/listArchived" ? [{ id: "archived-group" }] : [],
-  );
+it("keeps a group restored between the active and archived reads", async () => {
+  let archived = true;
+  const h = await handlers(async (procedure) => {
+    if (procedure === "groups/exists") return true;
+    if (procedure === "groups/list") {
+      const groups = archived ? [] : [{ id: "archived-group" }];
+      archived = false;
+      return groups;
+    }
+    return archived ? [{ id: "archived-group" }] : [];
+  });
   session.route = { name: "group-thread", params: { groupId: "archived-group" } };
   await h.runRowAction("bot", { id: "x", name: "Ada" }, "delete");
   vi.mocked(confirmDeleteBot).mock.calls[0]![1]!([], {
@@ -664,9 +671,7 @@ it("preserves an archived group after concurrent deletion", async () => {
     headers: { "x-rakazo-space-id": "space-a" },
     sessionGeneration: 1,
   });
-  await Promise.resolve();
-  await Promise.resolve();
-  await Promise.resolve();
+  await flush();
   expect(session.replace).not.toHaveBeenCalled();
 });
 

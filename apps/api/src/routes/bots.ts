@@ -757,6 +757,9 @@ export function botsRoutes(ctx: RouterContext) {
       listArchived: authed.groups.listArchived.handler(async ({ context }) =>
         groupRepos.listGroups(context.actor, { archived: true }),
       ),
+      exists: authed.groups.exists.handler(async ({ context, input }) =>
+        groupRepos.groupExists(context.actor, input.groupId),
+      ),
       get: authed.groups.get.handler(async ({ context, input }) => {
         const group = await groupRepos.getGroup(context.actor, input.groupId);
         return {
