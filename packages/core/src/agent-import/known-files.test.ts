@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { parseAgentImport } from "./index.js";
+import { isOpenClawDefault } from "./stock.js";
 
 // A heading layout like the document the import prompt asks another assistant for.
 const headed = "# Instructions\nBe brief.\n\n# Memory\n- Likes tea.\n\n# Skills\nNone yet.\n";
@@ -24,5 +25,12 @@ describe("a single file with document headings", () => {
       if ("error" in result) throw new Error(result.error);
       expect(result.source, path).toBe("document");
     }
+  });
+});
+
+describe("isOpenClawDefault", () => {
+  it("returns false for Object.prototype property names", () => {
+    expect(isOpenClawDefault("toString", "")).toBe(false);
+    expect(isOpenClawDefault("constructor", "")).toBe(false);
   });
 });

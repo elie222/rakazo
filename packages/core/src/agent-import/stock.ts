@@ -101,6 +101,7 @@ const HERMES_SOUL_DEFAULTS = versions([
 ]);
 
 export function isOpenClawDefault(path: string, content: string): boolean {
+  if (!Object.hasOwn(OPENCLAW_DEFAULTS, path)) return false;
   return OPENCLAW_DEFAULTS[path]?.has(fingerprint(withoutFrontmatter(content))) === true;
 }
 
