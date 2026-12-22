@@ -325,7 +325,7 @@ export const fleetTools: ToolHandlers = {
       );
     }
     try {
-      await assertCanChangeBot(deps.prisma, actor, bot);
+      if (!isMuteOnlyToolChange(args)) await assertCanChangeBot(deps.prisma, actor, bot);
     } catch (error) {
       if (error instanceof ClientError || error instanceof IsolationError) {
         return call.finish({ error: error.message });
