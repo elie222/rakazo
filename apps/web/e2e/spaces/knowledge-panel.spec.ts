@@ -272,14 +272,11 @@ test("memory and skills are readable and editable in the app", async ({ page }, 
   const skillRefreshGate = new Promise<void>((resolve) => {
     releaseSkillRefresh = resolve;
   });
-  await page.route(
-    "**/rpc/agentSkills/list",
-    async (route) => {
-      await skillRefreshGate;
-      await route.continue();
-    },
-    { times: 1 },
-  );
+  // A save can refresh the list more than once, so hold every read.
+  await page.route("**/rpc/agentSkills/list", async (route) => {
+    await skillRefreshGate;
+    await route.continue();
+  });
   await knowledge.getByRole("button", { name: "Save", exact: true }).click();
   try {
     await expect(editor).toBeHidden();
@@ -287,6 +284,7 @@ test("memory and skills are readable and editable in the app", async ({ page }, 
     await captureScreenshot(page, testInfo, "85-skill-refresh-pending");
   } finally {
     releaseSkillRefresh();
+    await page.unroute("**/rpc/agentSkills/list");
   }
   await skillRow.click();
   await expect(editor).toHaveValue(/warm greeting/);
