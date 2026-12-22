@@ -76,9 +76,9 @@ export function useComputerMaintenanceRows(
   if (!status.isFetchedAfterMount) return [];
   if (!botId || !computer || computer.botId !== botId) return [];
   const computerId = computer.computerId;
-  if (computerId && until !== undefined) {
-    const choices = awakeChoices(until);
-    return [
+  const choices = computerId && until !== undefined ? awakeChoices(until) : null;
+  const awake =
+    computerId && choices ? (
       <MenuView
         key="awake"
         actions={choices.options.map((option) => ({
@@ -98,47 +98,50 @@ export function useComputerMaintenanceRows(
           chevron="down"
           disabled={change.pending}
         />
-      </MenuView>,
-    ];
-  }
+      </MenuView>
+    ) : null;
   if (computer.state !== "error") {
-    if (
-      !canEdit ||
-      !computer.canUpdate ||
-      computer.runsOnUserMachine ||
-      computer.controlledByOther ||
-      (computer.state !== "running" &&
-        computer.state !== "suspended" &&
-        computer.state !== "stopped")
-    )
-      return [];
+    const canOfferUpdate =
+      canEdit &&
+      computer.canUpdate &&
+      !computer.runsOnUserMachine &&
+      !computer.controlledByOther &&
+      (computer.state === "running" ||
+        computer.state === "suspended" ||
+        computer.state === "stopped");
+    if (!awake && !canOfferUpdate) return [];
     const busy = computerRepairBlocked(computer) || repair.pending || status.isFetching;
     return [
-      <SettingsRow
-        key="update"
-        accessibilityRole="button"
-        accessibilityState={{ disabled: busy }}
-        disabled={busy}
-        dimmed={busy}
-        title={repair.pending ? t`Updating…` : t`Update computer`}
-        onPress={() =>
-          Alert.alert(
-            t`Update computer?`,
-            t`The computer saves its workspace and rebuilds with the configured image.`,
-            [
-              { text: t`Cancel`, style: "cancel" },
-              {
-                text: t`Update`,
-                onPress: () => {
-                  if (botId && !busy) repair.run({ botId, action: "update" });
-                },
-              },
-            ],
-          )
-        }
-      />,
-      ...(error
-        ? [<SettingsRow key="error" accessibilityRole="alert" destructive title={error} />]
+      ...(awake ? [awake] : []),
+      ...(canOfferUpdate
+        ? [
+            <SettingsRow
+              key="update"
+              accessibilityRole="button"
+              accessibilityState={{ disabled: busy }}
+              disabled={busy}
+              dimmed={busy}
+              title={repair.pending ? t`Updating…` : t`Update computer`}
+              onPress={() =>
+                Alert.alert(
+                  t`Update computer?`,
+                  t`The computer saves its workspace and rebuilds with the configured image.`,
+                  [
+                    { text: t`Cancel`, style: "cancel" },
+                    {
+                      text: t`Update`,
+                      onPress: () => {
+                        if (botId && !busy) repair.run({ botId, action: "update" });
+                      },
+                    },
+                  ],
+                )
+              }
+            />,
+            ...(error
+              ? [<SettingsRow key="error" accessibilityRole="alert" destructive title={error} />]
+              : []),
+          ]
         : []),
     ];
   }

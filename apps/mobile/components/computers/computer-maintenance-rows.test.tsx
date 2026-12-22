@@ -46,6 +46,9 @@ vi.mock("../settings/settings-group", () => ({
     disabled?: boolean;
   }) => createElement("button", { type: "button", onClick: onPress, disabled }, title),
 }));
+vi.mock("@expo/ui/community/menu", () => ({
+  MenuView: ({ children }: { children?: unknown }) => children ?? null,
+}));
 
 // Cache updates reach the screen inside act instead of on a later timer.
 notifyManager.setScheduler((callback) => callback());
@@ -221,6 +224,15 @@ describe("computer maintenance rows", () => {
     expect(button("Restore last save")!.disabled).toBe(true);
     await act(async () => reread.resolve(status({ canUpdate: false })));
     expect(button("Restore last save")!.disabled).toBe(false);
+  });
+
+  it("offers Update computer beside keep-awake when a running computer can stay awake", async () => {
+    rpc.mockResolvedValue(status({ state: "running", computerId: "computer-1", awakeUntil: null }));
+    await act(async () => root.render(createElement(Rows)));
+    expect([...container.querySelectorAll("button")].map((item) => item.textContent)).toEqual([
+      "Keep computer awake",
+      "Update computer",
+    ]);
   });
 
   it("offers Update computer while a healthy computer can update in place", async () => {
