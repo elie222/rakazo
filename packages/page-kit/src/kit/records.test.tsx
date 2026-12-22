@@ -292,6 +292,22 @@ describe("record components", () => {
     expect(last()?.change).toEqual({ kind: "update", recordId: "a", values: { stage: "won" } });
   });
 
+  it("does not move a failed tick to another row after a list refresh", async () => {
+    function List({ id }: { id: string }) {
+      return <RecordTable list={useCollection(id)} />;
+    }
+    render(<List id={declare()} />);
+    const fields = [...FIELDS, { id: "done", name: "Done", type: "boolean" }];
+    const first = record("a", { name: "First" });
+    await answer(last(), page([first], { fields }));
+    await act(async () => host.querySelector<HTMLInputElement>("tbody input")!.click());
+    await answer(last(), { error: "failed" });
+    expect(host.querySelector("tbody [role=alert]")).not.toBeNull();
+    await send({ type: "rakazo-page:lists-changed" });
+    await answer(last(), page([record("b", { name: "Second" }), first], { fields }));
+    expect(host.querySelector("tbody tr:first-child [role=alert]")).toBeNull();
+  });
+
   it("finds rows of a long table by what they show", async () => {
     function Deals({ id }: { id: string }) {
       return <RecordTable list={useCollection(id)} format={{ amount: (value) => `$${value}` }} />;

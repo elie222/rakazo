@@ -499,7 +499,12 @@ export function RecordTable({
                 field.type === "url" || field.type === "email" ? list.text(record, field.id) : null;
               return {
                 text: tickable(field) ? (
-                  <Tick list={list} field={field} record={record} />
+                  <Tick
+                    key={JSON.stringify([list.id, record.id, field.id])}
+                    list={list}
+                    field={field}
+                    record={record}
+                  />
                 ) : (
                   (text ?? (
                     <DisplayValue list={list} field={field} record={record} format={custom} />
