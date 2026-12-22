@@ -128,6 +128,32 @@ describe("collection views", () => {
     expect(host.textContent).toContain("Prepare launch");
   });
 
+  it("offers a focusable record action that follows the row across updates", async () => {
+    const onSelect = vi.fn();
+    const first = records[0]!;
+    const other = { ...first, id: "rec-2", values: { title: "Other" } };
+    const render = async (rows: CollectionRecord[]) =>
+      act(async () =>
+        root.render(
+          <I18nProvider i18n={i18n}>
+            <CollectionTableView fields={fields} records={rows} onSelectRecord={onSelect} />
+          </I18nProvider>,
+        ),
+      );
+    await render([first, other]);
+    const action = host.querySelector("tbody button");
+    expect(action).toBeInstanceOf(HTMLButtonElement);
+    if (!(action instanceof HTMLButtonElement)) return;
+    action.focus();
+    const updated = { ...first, values: { title: "Revised" } };
+    await render([other, updated]);
+    expect(document.activeElement).toBe(action);
+    expect(action.textContent).toBe("Revised");
+    await act(async () => action.click());
+    expect(onSelect).toHaveBeenCalledTimes(1);
+    expect(onSelect).toHaveBeenCalledWith(updated);
+  });
+
   it("names the calendar month and weekdays in the app's language", async () => {
     vi.useFakeTimers({ now: new Date(2024, 0, 15) });
     i18n.loadAndActivate({ locale: "es", messages: {} });

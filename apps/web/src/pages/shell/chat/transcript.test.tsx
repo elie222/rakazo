@@ -204,6 +204,29 @@ it("clears the selection before quoting so the composer keeps its caret", () => 
   expect(rangeCounts).toEqual([0]);
 });
 
+it("rejects a second selection range both before and after selectionchange", () => {
+  Range.prototype.getBoundingClientRect = () => new DOMRect(100, 100, 40, 20);
+  const props = baseProps(history());
+  const armed: { current: (() => boolean) | null } = { current: null };
+  const register = (handler: (() => boolean) | null) => {
+    armed.current = handler;
+  };
+  render({ ...props, onQuoteShortcutChange: register });
+  selectText(container.querySelector('[data-message-id="m2"]')!, "cabins near");
+  const selection = window.getSelection()!;
+  // jsdom stores only one range. Firefox can keep the first and add another.
+  vi.spyOn(selection, "rangeCount", "get").mockReturnValue(2);
+  vi.spyOn(selection, "toString").mockReturnValue("cabins nearpick the dates");
+  act(() => {
+    expect.soft(armed.current!()).toBe(false);
+  });
+  selectText(container.querySelector('[data-message-id="m2"]')!, "cabins near", false);
+  act(() => document.dispatchEvent(new Event("selectionchange")));
+  expect(document.querySelector("[data-quote-selection]")).toBeNull();
+  expect(armed.current).toBeNull();
+  expect(props.onQuote).not.toHaveBeenCalled();
+});
+
 it("keeps the quote draft for an Escape another handler consumed", () => {
   Range.prototype.getBoundingClientRect = () =>
     ({ top: 100, bottom: 120, left: 100, width: 40 }) as DOMRect;
