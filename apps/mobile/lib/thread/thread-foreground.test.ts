@@ -50,6 +50,50 @@ afterEach(() => {
 });
 
 describe("thread foreground subscription", () => {
+  it("ignores an opening failure after another chat connects", async () => {
+    const opening = deferred<MobileSnapshot>();
+    vi.mocked(subscribeThread).mockImplementation(async (_target, _cursor, _onEvent, signal) => {
+      await new Promise<void>((resolve) => signal.addEventListener("abort", () => resolve()));
+    });
+    const refresh = vi.fn(async () => ({ cursor: 3 }) as MobileSnapshot);
+    refresh.mockReturnValueOnce(opening.promise);
+    const options = {
+      botId: "bot-1",
+      foreground: true,
+      readOnly: false,
+      sessionEpoch: 1,
+      userId: "user-1",
+      historyEpoch: ref(0),
+      expandedHistoryThread: ref(null),
+      pinnedAroundRef: ref(null),
+      jumpScrollTarget: ref(null),
+      jumpAnchor: ref({ release: vi.fn() } as unknown as ThreadJumpAnchor),
+      snapRef: ref(null),
+      terminalRunIds: ref(new Set<string>()),
+      readVisibleTarget: ref(null),
+      showSavedThread: vi.fn(),
+      refresh,
+      commitSnap: vi.fn(),
+      setError: vi.fn(),
+      refreshMentionBots: vi.fn(async () => {}),
+      markReadIfVisible: vi.fn(),
+    };
+    const root = createRoot(document.createElement("div"));
+    let connected = ref(false);
+    function Probe({ chatThreadId }: { chatThreadId: string }) {
+      connected = useThreadLiveSubscription({ ...options, chatThreadId });
+      return null;
+    }
+    const render = (chatThreadId: string) =>
+      act(async () => root.render(createElement(Probe, { chatThreadId })));
+    await render("first");
+    await render("second");
+    await act(async () => opening.reject(new Error("offline")));
+    expect(connected.current).toBe(true);
+    expect(options.setError).not.toHaveBeenCalled();
+    act(() => root.unmount());
+  });
+
   it("loads the person's other chat when the bot switches between shared and private chats", async () => {
     vi.mocked(subscribeThread).mockImplementation(async (_target, _cursor, _onEvent, signal) => {
       await new Promise<void>((resolve) => signal?.addEventListener("abort", () => resolve()));
