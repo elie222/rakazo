@@ -103,7 +103,9 @@ test("an owner invites someone to the organization, who joins with a private Spa
   settings = await openUserSettings(ownerPage, "organization");
   await expect(settings.getByRole("button", { name: /^Members/ })).toContainText("2");
   await settings.getByRole("button", { name: /^Members/ }).click();
-  await expect(settings.getByText("Bob Invitee")).toBeVisible();
+  await expect(
+    settings.getByRole("list", { name: "Members" }).getByText("Bob Invitee"),
+  ).toBeVisible();
   await expect(settings.getByText("Invited", { exact: true })).toHaveCount(0);
   await captureScreenshot(ownerPage, testInfo, "org-members");
 
