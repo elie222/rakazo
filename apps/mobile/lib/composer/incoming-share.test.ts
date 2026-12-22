@@ -75,6 +75,7 @@ vi.mock("expo-file-system", () => {
 });
 const {
   chooseIncomingShareThread,
+  getIncomingShare,
   isIncomingShareCurrent,
   receiveIncomingShare,
   takeIncomingShare,
@@ -103,7 +104,7 @@ afterEach(() => {
 function receive() {
   state.payloads = [{ value: " https://example.com/a ", shareType: "url" }];
   receiveIncomingShare(true, false);
-  chooseIncomingShareThread("bot");
+  chooseIncomingShareThread("bot", getIncomingShare());
 }
 const take = () => takeIncomingShare("bot");
 describe("incoming share", () => {
@@ -117,7 +118,7 @@ describe("incoming share", () => {
     state.payloads = [{ value: "https://example.com/a", shareType: "url" }];
     receiveIncomingShare(true, false);
     expect(take()).toBeNull();
-    chooseIncomingShareThread("other");
+    chooseIncomingShareThread("other", getIncomingShare());
     expect(take()).toBeNull();
     expect(hasIncomingShare()).toBe(true);
     expect(takeIncomingShare("other")?.text).toBe("https://example.com/a");
@@ -129,14 +130,25 @@ describe("incoming share", () => {
     expect(take()).toBeNull();
     expect(hasIncomingShare()).toBe(true);
   });
+  it("ignores a stale picker selection after a newer share arrives", () => {
+    state.payloads = [{ value: "first", shareType: "text" }];
+    receiveIncomingShare(true, false);
+    const preview = getIncomingShare();
+    state.payloads = [{ value: "second", shareType: "text" }];
+    receiveIncomingShare(true, false);
+    expect(chooseIncomingShareThread("bot", preview)).toBeUndefined();
+    expect(take()).toBeNull();
+    chooseIncomingShareThread("other", getIncomingShare());
+    expect(takeIncomingShare("other")?.text).toBe("second");
+  });
   it("can undo a stalled choice and leave the share available to pick again", () => {
     state.payloads = [{ value: "https://example.com/a", shareType: "url" }];
     receiveIncomingShare(true, false);
-    const releaseChoice = chooseIncomingShareThread("bot");
+    const releaseChoice = chooseIncomingShareThread("bot", getIncomingShare());
     expect(releaseChoice).toBeTypeOf("function");
     releaseChoice?.();
     expect(take()).toBeNull();
-    chooseIncomingShareThread("other");
+    chooseIncomingShareThread("other", getIncomingShare());
     expect(takeIncomingShare("other")?.text).toBe("https://example.com/a");
   });
   it("cancel clears and prevents a failed in-flight import reviving it", () => {
@@ -228,7 +240,7 @@ const GROUP = "file:///group/";
 function receiveIos(names: string[], initial = false) {
   state.payloads = names.map((name) => ({ value: `${GROUP}${name}`, shareType: "image" }));
   receiveIncomingShare(true, initial);
-  chooseIncomingShareThread("bot");
+  chooseIncomingShareThread("bot", getIncomingShare());
 }
 describe("incoming share on iOS", () => {
   beforeEach(() => {

@@ -155,6 +155,17 @@ test("an owner invites someone by link and both see the space's members", async 
   await expect(homeHeading.locator("svg.lucide-globe")).toBeVisible();
   await captureScreenshot(ownerPage, testInfo, "shared-thread-owner");
 
+  const familyComposer = ownerPage.getByRole("combobox", { name: "Message Family" });
+  await familyComposer.fill("@bo");
+  const teammate = ownerPage.getByRole("option", { name: "@Bob Invitee", exact: true });
+  await expect(teammate).toBeVisible();
+  await captureScreenshot(ownerPage, testInfo, "shared-bot-person-picker");
+  await teammate.click();
+  await familyComposer.pressSequentially("can you bring drinks?");
+  const familySent = ownerPage.waitForResponse("**/rpc/threads/send");
+  await familyComposer.press("Enter");
+  expect(await (await familySent).json()).toMatchObject({ json: { runIds: [] } });
+
   // A group in the shared space: each bot's reply is named and in its own color.
   const group = await post<{ id: string }>("groups/create", {
     name: "Household",

@@ -22,6 +22,7 @@ import {
   computerStatus,
   getComputerBot,
   legacyLocalMemoryClaim,
+  lostMachine,
   otherActiveRunOnComputer,
 } from "./computer-control.js";
 
@@ -133,7 +134,10 @@ export async function stopComputer(
               ...stoppedComputer({ machine: "kept", control: "keep" }),
               ...controlAfterPause(controlLeaseId),
             }
-          : stoppedComputer({ machine: gone ? "gone" : "kept", control: "release" }),
+          : stoppedComputer({
+              machine: gone ? await lostMachine(deps.prisma, bot.computer) : "kept",
+              control: "release",
+            }),
     });
     if (stopped.count !== 1) return computerStatus(deps, actor, botId);
     await recordComputerRunEnd(deps.prisma, bot.computer, gone || paused ? "gone" : "stopped");

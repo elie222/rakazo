@@ -235,9 +235,8 @@ function MemoryDocumentList({
                   </button>
                   <Tooltip>
                     <TooltipTrigger
-                      render={<Button variant="ghost" size="icon" />}
+                      render={<Button variant="ghost" size="icon" disabled={busy} />}
                       aria-label={t`Download`}
-                      disabled={busy}
                       onClick={() => change.run({ kind: "download", doc })}
                     >
                       <Download className="size-4" />

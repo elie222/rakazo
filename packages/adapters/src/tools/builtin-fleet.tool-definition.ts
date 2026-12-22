@@ -414,7 +414,7 @@ export const fleetTools: ConnectorTool[] = [
   {
     name: "message_bot",
     description:
-      "Message a teammate directly. For a delegated request or question, your final reply goes back automatically. Never send that result twice. Skip acknowledgements and routine progress.",
+      "Message a teammate directly. Your final reply already answers a delegated request; never send it twice. You relay a teammate's result, so don't ask it to update the user. Skip acknowledgements and routine progress.",
     inputSchema: {
       type: "object",
       properties: {

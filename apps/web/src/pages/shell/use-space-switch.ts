@@ -51,7 +51,7 @@ export function useOpenSpaceChat({
     (spaceId: string, path: string) => {
       closeMobileSidebar();
       const request = ++spaceSwitchRequest.current;
-      const startedNavigation = navigationRevision.current;
+      const startedNavigation = ++navigationRevision.current;
       const startedOverlay = overlayRevision.current;
       const startedIndex = window.history.state?.idx;
       const previousEffective = selectedSpaceId() ?? bootstrapSpaceId;

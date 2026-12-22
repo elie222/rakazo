@@ -7,7 +7,7 @@ import { createRoot } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { useTemplateSave } from "../bot-templates/use-template-save";
 import type { SaveSend } from "./query";
-import { queryClient, rpcQuery, useSave } from "./query";
+import { formRead, queryClient, rpcQuery, useSave } from "./query";
 import type { SettingsTarget } from "./settings-target";
 
 const scope = vi.hoisted(() => ({
@@ -436,5 +436,48 @@ describe("template actions", () => {
     expect(scope.rpc).toHaveBeenCalledTimes(1);
     expect(scope.rpc.mock.calls[0]?.[0]).toBe("bots/shareTemplate");
     await act(async () => request.resolve());
+  });
+});
+
+describe("mounted template", () => {
+  let actions: ReturnType<typeof useTemplateSave>;
+  function Sharing() {
+    const read = formRead(rpcQuery("bots/templateSharing", { botId: "bot" }));
+    const { data } = useQuery(read, queryClient);
+    return data ? <Form fingerprint={data.fingerprint} /> : null;
+  }
+  function Form({ fingerprint }: { fingerprint: string }) {
+    actions = useTemplateSave("bot", fingerprint, onSaved);
+    return null;
+  }
+
+  beforeEach(async () => {
+    scope.rpc.mockResolvedValueOnce({ fingerprint: "old", latest: null, listed: false });
+    await act(async () => root.render(<Sharing />));
+    await settle();
+    scope.rpc.mockClear();
+  });
+
+  it("holds retry until the replacement fingerprint arrives after a conflict", async () => {
+    const refresh = deferred<{ fingerprint: string; latest: null; listed: boolean }>();
+    const conflict = new Error("changed");
+    scope.rpc.mockRejectedValueOnce(conflict).mockReturnValueOnce(refresh.promise);
+    await act(async () => actions.submit("draft"));
+    expect(scope.rpc.mock.calls.map(([proc]) => proc)).toEqual([
+      "bots/shareTemplate",
+      "bots/templateSharing",
+    ]);
+    expect(actions.error).toBe(conflict);
+    expect(actions.pending).toBe(true);
+    await act(async () => refresh.resolve({ fingerprint: "new", latest: null, listed: false }));
+    await settle();
+    expect(actions.pending).toBe(false);
+    await act(async () => actions.submit("retry"));
+    expect(scope.rpc.mock.calls[2]?.[1]).toEqual({
+      botId: "bot",
+      fingerprint: "new",
+      summary: "retry",
+    });
+    expect(onSaved).toHaveBeenCalledTimes(1);
   });
 });

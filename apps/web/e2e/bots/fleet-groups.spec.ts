@@ -127,7 +127,10 @@ test(
     await deny.scrollIntoViewIfNeeded();
     await captureScreenshot(page, testInfo, "fleet-model-change-approval-narrow");
     await deny.click();
-    await expect(card.getByText("Denied", { exact: true })).toHaveClass(/text-muted-foreground/);
+    const settled = page
+      .getByTestId("settled-approval")
+      .filter({ hasText: "Change the model of Scout" });
+    await expect(settled.getByText("Denied", { exact: true })).toHaveClass(/text-muted-foreground/);
   },
 );
 

@@ -27,12 +27,14 @@ import {
   blocksPresent,
   checkWrittenBlocks,
   matchesBlocks,
+  newRevisionId,
   planBlocks,
   readBlocks,
   writeBlocks,
 } from "./home-incremental.js";
 import type { AgentHomeRecords, StoredHome } from "./home-records.js";
 import { createHomeKey } from "./home-records.js";
+import { SaveProgress } from "./home-save-progress.js";
 import {
   HomeSaveConflictError,
   HomeVersionNotFoundError,
@@ -216,17 +218,27 @@ export function isFresh(source: string | WorkspaceStream) {
   return typeof source === "object" && !!source.fresh;
 }
 
-export function planHomeBlocks(
-  storage: Pick<ObjectStorage, "get" | "list">,
+export async function planHomeBlocks(
+  storage: Pick<ObjectStorage, "get" | "put" | "list" | "delete">,
   stored: StoredHome,
-  previous: string | null,
+  current: string | null,
+  source: string | WorkspaceStream,
   signal?: AbortSignal,
 ) {
+  const fresh = isFresh(source);
+  const previous = fresh ? null : current;
+  const own = newRevisionId();
+  // Staged files stay on this host, so only a save streamed from the computer is worth resuming.
+  const progress =
+    typeof source === "object"
+      ? await SaveProgress.open(storage, stored, own, { fresh, signal })
+      : undefined;
   return planBlocks(
     storage,
     stored,
     previous,
     previous ? downloadObject(storage, stored, previous, signal) : undefined,
+    { own, progress },
   );
 }
 
@@ -240,12 +252,18 @@ export async function uploadHome(
 ) {
   const archive = measured(source);
   const revision = typeof plan === "string" ? plan : plan.revision;
+  const keepProgress = async (error: unknown) => {
+    if (typeof plan === "object") await plan.progress?.record();
+    throw error;
+  };
   const blocks =
     typeof plan === "string"
       ? undefined
-      : await writeBlocks(storage, stored, plan, archive.stream, signal);
-  if (blocks?.unchanged)
+      : await writeBlocks(storage, stored, plan, archive.stream, signal).catch(keepProgress);
+  if (blocks?.unchanged) {
+    if (typeof plan === "object") await plan.progress?.clear();
     return { archive, bytes: 0, reused: blocks.reused, unchanged: true as const };
+  }
   const body = blocks?.source ?? wholeArchive(archive.stream);
   const object = measured(
     sealArtifact(
@@ -254,10 +272,13 @@ export async function uploadHome(
       compress ? compressHome(body) : body,
     ),
   );
-  await storage.put(objectKey(stored.storageId, revision), object.stream, signal);
+  await storage
+    .put(objectKey(stored.storageId, revision), object.stream, signal)
+    .catch(keepProgress);
   const owners = blockOwners(revision);
-  // Each day's first save is its own baseline, so it is always read back in full.
-  const full = !owners || owners.base === owners.own;
+  // Each day's first save is its own baseline, so it is always read back in full. A streamed save
+  // already read back each part as it was written.
+  const full = !owners || (owners.base === owners.own && !blocks?.verified);
   /** Reads the upload back and throws unless it is what was sent. */
   const check = async (expected: string, limits: HomeArchiveLimits) => {
     if (blocks) {
