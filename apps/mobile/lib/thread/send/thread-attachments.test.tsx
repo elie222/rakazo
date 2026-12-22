@@ -475,6 +475,37 @@ it("keeps the share copy an earlier unsent attachment still uses when a later sh
   );
 });
 
+it("releases a reused share URI only after its last attachment leaves", async () => {
+  const file = { uri: "file:///group/reused.txt", name: "reused.txt", mimeType: "text/plain" };
+  for (const generation of [1, 2]) {
+    vi.mocked(takeIncomingShare).mockReturnValueOnce({
+      text: "",
+      files: [file],
+      arrivedAt: Date.now(),
+      generation,
+    });
+    vi.mocked(readSharedFiles).mockResolvedValueOnce({
+      attachments: [picked("copy-" + generation)],
+      skipped: [],
+      failedFiles: [],
+      sources: [file.uri],
+    });
+    if (generation === 2) unmount();
+    mount(<ImportProbe botId="two-owners" uploadConfig={twoAttachments} />);
+    await act(async () => {});
+  }
+  expect(attachments.activePendingAttachments).toHaveLength(2);
+  vi.mocked(releaseIncomingShareFiles).mockClear();
+  act(() => attachments.setPendingAttachments((items) => items.slice(1)));
+  expect(releaseIncomingShareFiles).not.toHaveBeenCalledWith(
+    expect.arrayContaining([expect.objectContaining({ uri: file.uri })]),
+  );
+  act(() => attachments.setPendingAttachments([]));
+  expect(releaseIncomingShareFiles).toHaveBeenCalledWith([
+    expect.objectContaining({ uri: file.uri }),
+  ]);
+});
+
 it("keeps a share whose read settles between a warm link's commit and its effects", async () => {
   const files = [{ uri: "file:///group/w1.txt", name: "w1.txt", mimeType: "text/plain" }];
   const share = { text: "", files, arrivedAt: Date.now(), generation: 1 };
