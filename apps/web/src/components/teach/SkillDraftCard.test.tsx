@@ -144,6 +144,20 @@ it("opens every field for editing behind Edit", async () => {
   await view.cleanup();
 });
 
+it("keeps the last written name when the editor is cleared before a refresh", async () => {
+  rpcMock.skills.updateDraft.mockResolvedValue({ name: "New title", status: "draft" });
+  rpcMock.skills.save.mockResolvedValue({ name: "New title", status: "saved" });
+  const view = await render();
+  await click(buttonNamed(view.container, "Edit"));
+  const input = view.container.querySelector("input")!;
+  await type(input, "New title");
+  await click(buttonNamed(view.container, "Save skill"));
+  await type(input, " ");
+  await click(buttonNamed(view.container, "Done"));
+  expect(view.container.textContent).toMatch(/^New title/);
+  await view.cleanup();
+});
+
 it("keeps the saved name as the title while the name is blank", async () => {
   const view = await render();
   await click(buttonNamed(view.container, "Edit"));
