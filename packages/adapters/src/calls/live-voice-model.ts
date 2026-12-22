@@ -45,6 +45,7 @@ export class LiveVoiceModel {
   private readonly answerable = new Set<string>();
   private said = "";
   private lastSpeaker: "agent" | "party" | undefined;
+  private callerSpoke = false;
   /** A renewed session remarks on what it was told, which is not for the caller to hear. */
   private muted = false;
   /** What the model was given to say and has not said; `marked` when it marks that line. */
@@ -139,8 +140,10 @@ export class LiveVoiceModel {
       event.type === "party_speaking" ||
       event.type === "speech_started" ||
       (event.type === "transcript" && event.speaker === "party")
-    )
+    ) {
       this.muted = false;
+      this.callerSpoke = true;
+    }
     if (
       this.muted &&
       (event.type === "audio" || (event.type === "transcript" && event.speaker === "agent"))
@@ -187,14 +190,19 @@ export class LiveVoiceModel {
     await bestEffort("live-voice.close-broken-session", broken.close());
     if (this.closed) return;
     const { request } = this.host;
+    // The caller's last words may still need an answer, before they speak again.
+    const history = this.callerSpoke ? request.initialHistory : undefined;
     try {
       await this.openSession({
         ...request,
         ...(request.delegation
           ? {
+              initialHistory: history ? undefined : request.initialHistory,
               delegation: {
                 ...request.delegation,
-                context: this.host.renewedContext(this.said.trim()),
+                context: [this.host.renewedContext(this.said.trim()), history]
+                  .filter(Boolean)
+                  .join("\n\n"),
               },
             }
           : {}),

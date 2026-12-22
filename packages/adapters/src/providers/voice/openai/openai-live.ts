@@ -14,7 +14,7 @@ import {
   realtimeAudioFormatSpec,
 } from "../../../voice/realtime-ws.js";
 import { voiceAccountIssue } from "../../../voice/voice-http.js";
-import { LiveConversation } from "./live-conversation.js";
+import { LiveConversation, textPieces } from "./live-conversation.js";
 
 /** The saved choice, which stays the same when the model version moves on. */
 export const OPENAI_LIVE_CHOICE = "gpt-live";
@@ -65,7 +65,15 @@ export function openOpenAILiveSession(
     );
   }
   const log = getLogger();
-  const conversation = new LiveConversation(onEvent, { onCaption: request.onCaption });
+  let socket: RealtimeSocketHandle | undefined;
+  const conversation = new LiveConversation(onEvent, {
+    onCaption: request.onCaption,
+    onFirstWords: () => {
+      for (const content of textPieces(request.initialHistory ?? "")) {
+        socket?.send({ type: "session.thinking.append", delegation_id: null, content });
+      }
+    },
+  });
 
   let started = false;
   let silenceTimer: ReturnType<typeof setInterval> | undefined;
@@ -77,6 +85,7 @@ export function openOpenAILiveSession(
     switch (event.type) {
       case "session.started":
         started = true;
+        socket = handle;
         // The model expects a microphone that never pauses; a muted or stalled client sends nothing.
         silenceTimer = setInterval(() => {
           if (Date.now() - lastInputAt < SILENCE_AFTER_MS) return;

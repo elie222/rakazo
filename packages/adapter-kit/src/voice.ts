@@ -123,7 +123,10 @@ export interface RealtimeVoiceSessionRequest {
   voiceId?: string;
   instructions: string;
   tools: RealtimeVoiceTool[];
-  /** Prior conversation for adapters that need history during setup. Never prompts a reply. */
+  /**
+   * Prior conversation, which never prompts a reply. A session that can speak unprompted takes it
+   * only once the far end speaks, where the provider allows that.
+   */
   initialHistory?: string;
   /** BCP-47 language the call is expected in, as a transcription hint. */
   language?: string;
