@@ -9,6 +9,7 @@ import type {
   ThinkingLevel,
 } from "@rakazo/contracts";
 import {
+  canAddModelRoleChoice,
   canMoveModelRoleRow,
   connectedBackupOptions,
   filterRoleConnectProviders,
@@ -24,7 +25,9 @@ import {
   createModelRoleSettings,
   modelDefaultThinkingLevel,
   modelMark,
+  modelRoleFallbackPatch,
   modelRoleListPatch,
+  modelRolePrimaryPatch,
   modelRoleThinkingPatch,
   modelSettingsEditable,
   modelThinkingLevels,
@@ -214,7 +217,7 @@ export function ModelRoleSettings({
   } | null>(null);
   // After a connection the slot's picker reopens on that provider's models.
   const [reopen, setReopen] = useState<{
-    slot: "primary" | number | "add";
+    slot: string;
     query: string;
     key: number;
   } | null>(null);
@@ -366,26 +369,11 @@ export function ModelRoleSettings({
     canMoveModelRoleRow(rows, index, target, hiddenPrimaryCount, isCliChoice);
   // A replaced row is found by its model in the loaded list, since a reload may reorder it.
   const place = (slot: ModelRoleChoice | "add", choice: ModelRoleChoice) =>
-    save((current) => {
-      const list = current.primary ? [current.primary, ...current.backups] : current.backups;
-      // A pick made from rows that were still catching up may already be in the loaded
-      // list; it keeps its place rather than moving and displacing the main model.
-      if (list.some((item) => sameModelRoleChoice(item, choice))) return {};
-      const at = slot === "add" ? -1 : list.findIndex((item) => sameModelRoleChoice(item, slot));
-      return modelRoleListPatch(
-        current,
-        at < 0 ? [...list, choice] : list.map((item, index) => (index === at ? choice : item)),
-      );
-    });
+    save((current) => modelRoleFallbackPatch(current, slot, choice));
   const setThinking = (target: ModelRoleChoice, level: ThinkingLevel | null) =>
     save((current) => modelRoleThinkingPatch(current, target, level));
   const setPrimary = (choice: ModelRoleChoice | null) =>
-    save((current) => ({
-      primary: choice,
-      backups: choice
-        ? current.backups.filter((item) => !sameModelRoleChoice(item, choice))
-        : current.backups,
-    }));
+    save((current) => modelRolePrimaryPatch(current, choice));
   const move = (index: number, target: number) => {
     if (!canMove(index, target)) return;
     const next = [...rows];
@@ -412,7 +400,7 @@ export function ModelRoleSettings({
     setDrag(null);
   };
   const remove = (index: number) => void commit(rows.filter((_, item) => item !== index));
-  const connectFor = (slot: "primary" | number | "add") => (provider: ConnectableProvider) =>
+  const connectFor = (slot: string) => (provider: ConnectableProvider) =>
     onConnect(provider, {
       // Behind an organization model, the new connection waits for a pick that replaces it.
       makeDefault: role === "main" && slot === "primary" && !primary && !organizationId,
@@ -422,7 +410,7 @@ export function ModelRoleSettings({
         setReopen({ slot, query: providerName(choice), key: Date.now() });
       },
     });
-  const reopenFor = (slot: "primary" | number | "add") =>
+  const reopenFor = (slot: string) =>
     reopen?.slot === slot ? { query: reopen.query, key: reopen.key } : undefined;
 
   const canAdd = (primary || deployment || organizationId) && backups.length < MAX_MODEL_BACKUPS;
@@ -529,6 +517,7 @@ export function ModelRoleSettings({
           if (index < hiddenPrimaryCount) return null;
           const dragged = drag?.key === modelRoleChoiceKey(choice);
           const isPrimary = Boolean(primary) && index === 0;
+          const otherRows = rows.filter((row) => !sameModelRoleChoice(row, choice));
           const name = modelLabel(choice);
           const offset = primary ? 0 : 1;
           const connection = connectionFor(choice);
@@ -586,7 +575,11 @@ export function ModelRoleSettings({
                   <ModelMarkIcon mark={mark} className="size-4 shrink-0 text-foreground" />,
                 )}
                 label={t`Change ${name}`}
-                options={isPrimary ? primaryOptions : options}
+                options={
+                  isPrimary
+                    ? primaryOptions
+                    : options.filter((option) => canAddModelRoleChoice(choiceOf(option), otherRows))
+                }
                 current={choice}
                 defaultOption={
                   isPrimary && role !== "main" && deployment
@@ -602,8 +595,8 @@ export function ModelRoleSettings({
                       ? void place(choice, choiceOf(option))
                       : void setPrimary(null)
                 }
-                onConnect={connectFor(isPrimary ? "primary" : index)}
-                reopen={reopenFor(isPrimary ? "primary" : index)}
+                onConnect={connectFor(isPrimary ? "primary" : modelRoleChoiceKey(choice))}
+                reopen={reopenFor(isPrimary ? "primary" : modelRoleChoiceKey(choice))}
                 onReopened={() => setReopen(null)}
               />
               {thinkingLevels.length ? (
@@ -722,9 +715,7 @@ export function ModelRoleSettings({
                 </button>
               }
               label={t`Add fallback`}
-              options={options.filter((option) =>
-                rows.every((row) => !sameModelRoleChoice(row, choiceOf(option))),
-              )}
+              options={options.filter((option) => canAddModelRoleChoice(choiceOf(option), rows))}
               providers={backupProviders}
               disabled={pickerLocked}
               onPick={(option) => (option ? void place("add", choiceOf(option)) : null)}
