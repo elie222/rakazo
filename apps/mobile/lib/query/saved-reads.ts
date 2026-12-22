@@ -138,6 +138,10 @@ async function paint(query: Query, meta: RpcReadMeta, undisturbed: () => boolean
   if (checked.issues) return;
   // The fetch that opened the read may have answered while the file was read.
   if (query.state.data !== undefined || !isCurrent(meta) || !undisturbed()) return;
+  if (!query.isActive()) {
+    seeded.delete(query);
+    return;
+  }
   onDisk.set(target.file.uri, JSON.stringify(saved.data));
   query.setState({
     data: displayIdentityResult(meta.proc.split("/"), checked.value, identityLabels()),
