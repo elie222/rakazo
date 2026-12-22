@@ -406,6 +406,26 @@ it("shows only the pointed exchange in the point panel, the bot alone first and 
   expect(dots()?.children).toHaveLength(3);
 });
 
+it("offers a call only once the voice status is known", () => {
+  let result: ReturnType<typeof useBotCall> | undefined;
+  function CallHost({ voiceStatus }: { voiceStatus: null | undefined }) {
+    result = useBotCall({
+      bot: { id: "bot", name: "Helper" } as Bot,
+      phoneCallsEnabled: true,
+      voiceStatus,
+      openVoiceSettings: vi.fn(),
+      spaceId: null,
+    });
+    return null;
+  }
+  act(() => root.render(<CallHost voiceStatus={undefined} />));
+  expect(result?.voiceCall?.loading).toBe(true);
+  expect(result?.onCallBack).toBeUndefined();
+  act(() => root.render(<CallHost voiceStatus={null} />));
+  expect(result?.voiceCall?.loading).toBe(false);
+  expect(result?.onCallBack).toBeDefined();
+});
+
 it("keeps the transcript callback stable and opens the current voice settings", () => {
   const bot = { id: "bot", name: "Helper" } as Bot;
   const first = vi.fn();
