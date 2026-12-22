@@ -5,7 +5,11 @@ import { act, createElement, useLayoutEffect } from "react";
 import { createRoot } from "react-dom/client";
 import type { PressableProps } from "react-native";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
-import { imageArtifactPreview } from "../../lib/artifacts/artifact-open";
+import {
+  imageArtifactPreview,
+  peekImageArtifactPreview,
+  subscribeImageArtifactPreview,
+} from "../../lib/artifacts/artifact-open";
 import { InlineImageAttachment } from "./inline-image-attachment";
 
 const recordPressable = vi.hoisted(() => vi.fn<(props: PressableProps) => void>());
@@ -39,6 +43,8 @@ beforeEach(() => {
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
   recordPressable.mockClear();
   vi.mocked(imageArtifactPreview).mockReset();
+  vi.mocked(peekImageArtifactPreview).mockReset();
+  vi.mocked(subscribeImageArtifactPreview).mockClear();
 });
 afterEach(() => {
   vi.unstubAllGlobals();
@@ -95,8 +101,15 @@ it.each(["failed", "ready"] as const)(
       });
       expect(container.querySelector('[aria-label="Loading image…"]')).toBeNull();
       expect(container.textContent).not.toContain(name);
-      if (outcome === "failed") expect(container.textContent).toContain("Tap to open");
-      else expect(container.querySelector("[data-preview]")).not.toBeNull();
+      if (outcome === "failed") {
+        expect(container.textContent).toContain("Tap to open");
+        vi.mocked(peekImageArtifactPreview).mockReturnValue({
+          uri: "file:///replacement.png",
+          size: { width: 50, height: 40 },
+        });
+        await act(async () => vi.mocked(subscribeImageArtifactPreview).mock.lastCall?.[3]());
+      }
+      expect(container.querySelector("[data-preview]")).not.toBeNull();
     } finally {
       await act(async () => root.unmount());
     }
