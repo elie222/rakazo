@@ -1430,6 +1430,14 @@ describe("bot settings device voice menu", () => {
     },
   );
 
+  it("offers the only voice when the bot has none assigned", async () => {
+    mocks.deviceVoices.mockResolvedValue(offered.slice(0, 1));
+    mocks.voiceForBot.mockResolvedValue(undefined);
+    await render();
+    await act(async () => menu()!.querySelector("button")!.click());
+    expect(mocks.setVoiceForBot).toHaveBeenCalledWith("bot-fixture", "voice-a");
+  });
+
   it("keeps a destructive retry row after failure and replaces it with a menu on success", async () => {
     mocks.deviceVoices.mockRejectedValueOnce(new Error("Load failed"));
     await render();
