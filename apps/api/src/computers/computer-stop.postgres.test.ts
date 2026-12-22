@@ -256,6 +256,13 @@ describePostgres("computer stop (PostgreSQL)", () => {
             context: { actor },
           })
         ).response?.status,
+      screenUrl: async () =>
+        (
+          await restartHandler.handle(computerRequest("screenUrl", { botId: bot.id }), {
+            prefix: "/rpc",
+            context: { actor },
+          })
+        ).response?.status,
       boot,
       staleRead,
       afterStopped,
@@ -673,5 +680,91 @@ describePostgres("computer stop (PostgreSQL)", () => {
     expect(await system.computer.findUniqueOrThrow({ where: { id: computer.id } })).toMatchObject({
       state: "error",
     });
+  });
+
+  // Providers that name their machines give a replacement the reference of the one it replaces.
+  it.each([
+    { asked: "before a start", answered: "after it finished" },
+    { asked: "during a start", answered: "during it" },
+    { asked: "during a start", answered: "after it finished" },
+  ])(
+    "keeps a replacement when a screen asked for $asked is answered gone $answered",
+    async ({ asked, answered }) => {
+      const { computer, sandbox, stop, boot, screenUrl } = await runningComputer();
+      // A saved workspace, so a start may replace the lost machine.
+      expect(await stop()).toBe(200);
+      await boot();
+      const row = () => system.computer.findUniqueOrThrow({ where: { id: computer.id } });
+      const { providerRef } = await row();
+      sandbox.boxes.delete(providerRef!);
+      const provisioning = deferred();
+      const machineReady = deferred();
+      const provision = sandbox.provision.bind(sandbox);
+      vi.spyOn(sandbox, "provision").mockImplementation(async (...args) => {
+        provisioning.resolve();
+        await machineReady.promise;
+        return provision(...args);
+      });
+      const connecting = deferred();
+      const answer = deferred();
+      vi.spyOn(sandbox, "connectScreen").mockImplementation(async () => {
+        connecting.resolve();
+        await answer.promise;
+        throw Object.assign(new Error("gone"), { name: "SandboxNotFoundError" });
+      });
+      const openScreen = async () => {
+        const opened = screenUrl();
+        await connecting.promise;
+        return { opened };
+      };
+
+      const early = asked === "before a start" ? await openScreen() : undefined;
+      const starting = boot();
+      await provisioning.promise;
+      const { opened } = early ?? (await openScreen());
+      if (answered === "during it") {
+        answer.resolve();
+        expect(await opened).toBe(200);
+        expect(await row()).toMatchObject({ state: "booting", providerRef });
+      }
+      machineReady.resolve();
+      await starting;
+      answer.resolve();
+      expect(await opened).toBe(200);
+
+      expect(await row()).toMatchObject({ state: "running", providerRef });
+    },
+  );
+
+  it.each([
+    { start: "an abandoned", minutes: 6, leased: false, state: "stopped" },
+    { start: "a recent", minutes: 1, leased: false, state: "booting" },
+    { start: "a slow but live", minutes: 6, leased: true, state: "booting" },
+  ])("leaves $start start $state when its machine is gone", async ({ minutes, leased, state }) => {
+    const { bot, computer, sandbox, screenUrl } = await runningComputer();
+    await system.computer.update({
+      where: { id: computer.id },
+      data: { state: "booting", updatedAt: new Date(Date.now() - minutes * 60_000) },
+    });
+    if (leased) {
+      await system.computerExecutionLease.create({
+        data: {
+          computerId: computer.id,
+          botId: bot.id,
+          runId: `boot:${randomUUID()}`,
+          fence: 1,
+          expiresAt: new Date(Date.now() + 60_000),
+        },
+      });
+    }
+    vi.spyOn(sandbox, "connectScreen").mockRejectedValue(
+      Object.assign(new Error("gone"), { name: "SandboxNotFoundError" }),
+    );
+
+    expect(await screenUrl()).toBe(200);
+
+    expect((await system.computer.findUniqueOrThrow({ where: { id: computer.id } })).state).toBe(
+      state,
+    );
   });
 });

@@ -14,7 +14,10 @@ import {
   expireComputerControl,
   hasActiveComputerControl,
   hasComputerRepairConflict,
+  hasLiveForeignRunLease,
+  heldByNobodyElse,
   holdsUserControl,
+  isAbandonedLifecycleClaim,
   isSandboxGoneError,
   isSandboxPausedError,
   memberComputerFor,
@@ -522,14 +525,16 @@ export async function computerScreenContext(
 /** A paused guest retains its disk and spent lease until resume can finish teardown. */
 export async function recordUnavailableSandbox(
   deps: RouterDeps,
-  computer: Parameters<typeof needsOriginalDisk>[0] & {
-    id: string;
-    homeKey: string;
-    runningSince?: Date | null;
-    spaceId: string;
-    controlLeaseId: string | null;
-    updatedAt: Date;
-  },
+  computer: Parameters<typeof needsOriginalDisk>[0] &
+    Parameters<typeof hasLiveForeignRunLease>[1] & {
+      homeKey: string;
+      runningSince?: Date | null;
+      state: string;
+      screenGeneration: number;
+      spaceId: string;
+      controlLeaseId: string | null;
+      updatedAt: Date;
+    },
   error: unknown,
 ): Promise<"recorded" | "stale"> {
   if (isSandboxPausedError(error)) {
@@ -562,9 +567,25 @@ export async function recordUnavailableSandbox(
     return "recorded";
   }
   if (!isSandboxGoneError(error)) throw error;
-  getLogger().warn(`computer ${computer.id} sandbox ${computer.providerRef} is gone`, { error });
+  const { id, providerRef, state, screenGeneration, updatedAt } = computer;
+  // A live start may be replacing this machine, so leave the row to it. Clients wait on "booting"
+  // instead of starting again, so end one whose process died.
+  const starting = state === "booting";
+  if (
+    starting &&
+    (!isAbandonedLifecycleClaim(updatedAt) || (await hasLiveForeignRunLease(deps.prisma, computer)))
+  )
+    return "stale";
+  getLogger().warn(`computer ${id} sandbox ${providerRef} is gone`, { error });
   const cleared = await deps.prisma.computer.updateMany({
-    where: { id: computer.id, providerRef: computer.providerRef },
+    where: {
+      id,
+      providerRef,
+      state,
+      // A replacement can reuse the reference, but its start moves the generation.
+      screenGeneration,
+      ...(starting ? { updatedAt, ...heldByNobodyElse(null) } : {}),
+    },
     data: stoppedComputer({
       machine: needsOriginalDisk(computer) ? "kept" : "gone",
       control: "keep",
