@@ -1,6 +1,6 @@
 import type { RunActivityRow } from "@rakazo/contracts";
 import type { RefObject } from "react";
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { useSpaceChanges } from "../api/roster-signals";
 import { fetchSpaceActivity } from "./activity";
 
@@ -25,6 +25,16 @@ export function useSpaceActivity({
   const [activityStatus, setActivityStatus] = useState<SpaceActivityStatus>("loading");
   const activityRequestId = useRef(0);
 
+  // A space switch can finish after the view changes or unmounts.
+  const enabled = useRef<boolean | null>(null);
+  useLayoutEffect(() => {
+    enabled.current = hasSession && activityMode;
+    return () => {
+      enabled.current = null;
+      activityRequestId.current += 1;
+    };
+  }, [activityMode, hasSession]);
+
   const clearActivity = useCallback(() => {
     setActivity({ active: [], recent: [] });
     setActivityStatus("loading");
@@ -32,7 +42,8 @@ export function useSpaceActivity({
 
   const loadActivity = useCallback(async () => {
     if (spaceActionRef.current.busy || spaceActionRef.current.recoveryId) return;
-    if (!hasSession || !activityMode) {
+    if (enabled.current === null) return;
+    if (!enabled.current) {
       activityRequestId.current += 1;
       clearActivity();
       return;
@@ -48,20 +59,13 @@ export function useSpaceActivity({
       if (requestId !== activityRequestId.current) return;
       setActivityStatus("failed");
     }
-  }, [activityMode, clearActivity, hasSession]);
+  }, [clearActivity, spaceActionRef]);
 
   const shown = hasSession && activityMode && inSight;
   useEffect(() => {
     if (shown) void loadActivity();
   }, [shown, loadActivity]);
   useSpaceChanges("runs", loadActivity, shown);
-
-  useEffect(
-    () => () => {
-      activityRequestId.current += 1;
-    },
-    [activityMode, hasSession],
-  );
 
   return { activity, activityStatus, clearActivity, activityRequestId, loadActivity };
 }
