@@ -161,6 +161,19 @@ describe("ChatModelPicker", () => {
     expect(options()).toHaveLength(0);
   });
 
+  it("keeps keyboard focus when a refresh shortens a filtered list", () => {
+    const list = choices(11).slice(1);
+    render(list, list[0]!.key);
+    act(() => container.querySelector<HTMLButtonElement>("button#model")!.click());
+    const input = document.querySelector<HTMLInputElement>('input[aria-label="Search models"]')!;
+    act(() => input.focus());
+    search("vendor/model-7");
+    render(list.slice(0, 3), list[0]!.key);
+    search("");
+    expect(document.activeElement?.closest("[cmdk-root]")).toBeTruthy();
+    expect(options()).toHaveLength(3);
+  });
+
   it("starts unfiltered after its owner closes and reopens it", () => {
     const show = (open: boolean) =>
       act(() =>

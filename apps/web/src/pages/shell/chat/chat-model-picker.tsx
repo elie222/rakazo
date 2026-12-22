@@ -94,9 +94,19 @@ export function ChatModelPicker({
     ],
     [choices, connectChoices],
   );
-  const { query, setQuery, showSearch, visible } = useListSearch(rows, {
+  const {
+    query,
+    setQuery,
+    showSearch: searchable,
+    visible,
+  } = useListSearch(rows, {
     text: (row) => modelChoiceSearchText(row.choice),
   });
+  // Keep the focused field mounted when a refresh shortens the list.
+  const [hadSearch, setHadSearch] = useState(false);
+  const showSearch = searchable || hadSearch;
+  if (hadSearch !== (open && showSearch)) setHadSearch(open && showSearch);
+
   // Older versions of each model wait behind Show more, one provider at a time.
   const [expanded, setExpanded] = useState<ReadonlySet<string>>(new Set());
   const sections = useMemo(
