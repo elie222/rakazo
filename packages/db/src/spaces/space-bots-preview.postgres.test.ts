@@ -259,6 +259,28 @@ describePostgres("cross-space bot sidebar previews (PostgreSQL)", () => {
     expect(rowCount).toBe(MESSAGE_BOTS.length);
   });
 
+  it("keeps the last message as the preview after a call is hung up", async () => {
+    const [name, preview] = [expected[0]!.name, expected[0]!.preview];
+    await runAsTenant({ ...owner, spaceId: spaceB }, async () => {
+      const thread = await prisma.thread.findFirstOrThrow({
+        where: { bot: { name, spaceId: spaceB } },
+        select: { id: true, nextMessageSeq: true },
+      });
+      await prisma.message.create({
+        data: {
+          threadId: thread.id,
+          seq: thread.nextMessageSeq + 1_000,
+          role: "bot",
+          blocks: [{ kind: "voice_call", callId: "call-1", title: "", farewell: "" }],
+        },
+      });
+    });
+    const listed = await runAsSystem("space navigation across the member's Spaces", () =>
+      createRepos(prisma).listSpaceBotsForSpaces([spaceB], owner.userId),
+    );
+    expect(listed.find((bot) => bot.name === name)?.preview).toBe(preview);
+  });
+
   it("reads no messages when the member has no other spaces", async () => {
     const { result, rowCount, statements } = await messageRowsDuring(
       "listSpaceBotsForSpaces empty",

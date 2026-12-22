@@ -15,7 +15,6 @@ import { FIRST_BOT_SPAWN_KEY, MAC_DEVICE_PREFIX, sendHasContent } from "@rakazo/
 import {
   CALL_CLIENT_NONCE_PREFIX,
   ClientError,
-  callClientNonce,
   QUEUE_HOLDING_RUN_STATUSES,
   resolveAskChoice,
 } from "@rakazo/core";

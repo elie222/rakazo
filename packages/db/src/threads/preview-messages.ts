@@ -18,8 +18,8 @@ export interface SidebarPreviewMessage {
 }
 
 /**
- * One indexed read of the newest `limit` messages per thread. A nested `take`
- * on `findMany` is applied in memory and would load every message.
+ * One indexed read of the newest `limit` messages per thread, past the textless marker that
+ * closes a call. A nested `take` on `findMany` is applied in memory and would load every message.
  */
 export async function withNewestThreadMessages<T extends { thread: { id: string } | null }>(
   prisma: PrismaClient,
@@ -40,7 +40,7 @@ export async function withNewestThreadMessages<T extends { thread: { id: string 
             SELECT id, "threadId", seq, role, blocks, "botId", "replyToMessageId", "replyQuote",
               "runId", "clientNonce", "createdAt"
             FROM messages
-            WHERE "threadId" = t.id
+            WHERE "threadId" = t.id AND NOT blocks @> '[{"kind":"voice_call"}]'
             ORDER BY seq DESC
             LIMIT ${limit}
           ) m
