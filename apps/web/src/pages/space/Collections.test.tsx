@@ -523,3 +523,59 @@ it("holds the list name while creation is pending", async () => {
     view.unmount();
   }
 });
+
+it("opens a linked record outside the current list search", async () => {
+  const other = { ...record, id: "rec-2", values: { title: "Other", status: "open" } };
+  api.collections.list.mockResolvedValue([
+    {
+      ...collection,
+      fields: [...collection.fields, { id: "related", name: "Related", type: "relation" }],
+    },
+  ]);
+  api.collections.records.list.mockImplementation(async ({ query }) =>
+    query ? [record] : [record, other],
+  );
+  api.collections.records.relations.mockResolvedValue([
+    {
+      direction: "outgoing",
+      fieldId: "related",
+      collectionId: collection.id,
+      collectionName: collection.name,
+      recordId: other.id,
+      title: other.values.title,
+    },
+  ]);
+  const view = mount();
+  try {
+    const search = await waitForElement(() =>
+      view.container.querySelector<HTMLInputElement>('input[placeholder="Search records"]'),
+    );
+    act(() => {
+      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(
+        search,
+        "Acme",
+      );
+      search.dispatchEvent(new Event("input", { bubbles: true }));
+    });
+    await act(async () => {
+      await vi.waitFor(() =>
+        expect(api.collections.records.list.mock.lastCall?.[0].query).toBe("Acme"),
+      );
+    });
+    const card = await waitForElement(() =>
+      view.container.querySelector<HTMLButtonElement>(
+        "[data-testid='collection-board-card-rec-1']",
+      ),
+    );
+    act(() => card.click());
+    const link = await waitForElement(() =>
+      Array.from(document.querySelectorAll("button")).find((el) => el.textContent === "OtherDeals"),
+    );
+    act(() => link.click());
+    await waitForElement(() =>
+      Array.from(document.querySelectorAll("dd")).find((el) => el.textContent === "Other"),
+    );
+  } finally {
+    view.unmount();
+  }
+});
