@@ -24,9 +24,13 @@ it.each([
   ["opencode-go", "jev-1.14", 0.042, "https://opencode.ai/docs/console/go/"],
   ["opencode-go", "gemini-decision-1", 0.1, "https://opencode.ai/docs/console/go/"],
   ["opencode-go", "gpt-6-luna-decision", 0.1, "https://opencode.ai/docs/console/go/"],
+  ["opencode-go", "jev-1.16", 0.042, "https://opencode.ai/docs/console/go/"],
+  ["opencode-go", "gemini-decision-2", 0.1, "https://opencode.ai/docs/console/go/"],
   ["opencode", "jev-1.14", 0.042, "https://opencode.ai/docs/console/models/"],
   ["opencode", "gemini-decision-1", 0.1, "https://opencode.ai/docs/console/models/"],
   ["opencode", "gpt-6-luna-decision", 0.1, "https://opencode.ai/docs/console/models/"],
+  ["opencode", "jev-1.16", 0.042, "https://opencode.ai/docs/console/models/"],
+  ["opencode", "gemini-decision-2", 0.1, "https://opencode.ai/docs/console/models/"],
 ])(
   "resolves %s/%s through its provider descriptor",
   (provider, id, inputUsdPerMillion, pricingUrl) => {
@@ -63,6 +67,12 @@ it("keeps protocol IDs provider-scoped and publishes only declared catalog entri
       id: "gpt-6-luna-decision",
       protocol: "decisions",
     }),
+    expect.objectContaining({ provider: "opencode-go", id: "jev-1.16", protocol: "decisions" }),
+    expect.objectContaining({
+      provider: "opencode-go",
+      id: "gemini-decision-2",
+      protocol: "decisions",
+    }),
     expect.objectContaining({ provider: "opencode", id: "jev-1.14", protocol: "decisions" }),
     expect.objectContaining({
       provider: "opencode",
@@ -72,6 +82,12 @@ it("keeps protocol IDs provider-scoped and publishes only declared catalog entri
     expect.objectContaining({
       provider: "opencode",
       id: "gpt-6-luna-decision",
+      protocol: "decisions",
+    }),
+    expect.objectContaining({ provider: "opencode", id: "jev-1.16", protocol: "decisions" }),
+    expect.objectContaining({
+      provider: "opencode",
+      id: "gemini-decision-2",
       protocol: "decisions",
     }),
   ]);
