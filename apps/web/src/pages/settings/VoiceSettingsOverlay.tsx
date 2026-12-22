@@ -379,7 +379,6 @@ export function VoiceSettingsOverlay({
   async function connect(modelCredentialId?: string): Promise<boolean> {
     if (!selected || (!modelCredentialId && !canConnect)) return false;
     setError(null);
-    // What this connect carries; anything typed after this point was not saved.
     markPending("connect");
     try {
       let connected: VoiceCredential;

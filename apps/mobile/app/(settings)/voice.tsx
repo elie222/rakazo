@@ -435,7 +435,6 @@ export default function VoiceSettings() {
   /** Connects with the typed key, or through one of the account's model connections. */
   async function connect(modelCredentialId?: string): Promise<boolean> {
     if (!selected || !(modelCredentialId || canConnect)) return false;
-    // What this connect carries; anything typed after this point was not saved.
     setPending("connect");
     setError(null);
     if (status) setLoadError(null);
