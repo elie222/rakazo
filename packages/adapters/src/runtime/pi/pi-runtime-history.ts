@@ -369,17 +369,25 @@ function replayOrder(history: HistoryEntry[]) {
   const prior = [...history];
   const records = new Map<HistoryEntry, StoredTurn | undefined>();
   const prefixes = new Map<string, TurnCache>();
+  const links = new Map<HistoryEntry, { id: string; afterReply: string }>();
   for (const entry of prior) {
     if (entry.role !== "assistant" || entry.speaker || !entry.transcript) continue;
     const record = readTurnTranscript(entry.transcript);
-    if (record && "promptId" in record) prefixes.set(record.promptId, record.cache);
-    else records.set(entry, record);
+    if (record && "promptId" in record) {
+      prefixes.set(record.promptId, record.cache);
+      if (record.afterReply)
+        links.set(entry, { id: record.promptId, afterReply: record.afterReply });
+    } else {
+      records.set(entry, record);
+      const prompt = record?.prompt;
+      if (prompt?.afterReply && record?.represents[0] === prompt.id)
+        links.set(entry, { id: prompt.id, afterReply: prompt.afterReply });
+    }
   }
   const positions = new Map(prior.map((m, i) => [m.id, i]));
   for (let index = prior.length - 1; index >= 0; index--) {
-    const turn = records.get(prior[index]!);
-    const prompt = turn?.prompt;
-    if (!prompt?.afterReply || turn?.represents[0] !== prompt.id) continue;
+    const prompt = links.get(prior[index]!);
+    if (!prompt) continue;
     const source = positions.get(prompt.id);
     const after = positions.get(prompt.afterReply);
     if (source === undefined || after === undefined || source >= after || after >= index) continue;
@@ -390,8 +398,8 @@ function replayOrder(history: HistoryEntry[]) {
     // Only cross saved replies and their own updates or explicitly linked prompts.
     let boundary = after;
     while (boundary > source) {
-      const crossed = records.get(prior[boundary]!);
-      if (!crossed) break;
+      const crossed = links.get(prior[boundary]!);
+      if (!crossed && !records.get(prior[boundary]!)) break;
       const owner = prior[boundary]!.turn;
       boundary--;
       if (owner?.kind === "reply") {
@@ -401,11 +409,10 @@ function replayOrder(history: HistoryEntry[]) {
       // place that exact prompt immediately after the preceding saved reply.
       if (
         boundary > source + 1 &&
-        crossed.prompt?.afterReply &&
-        crossed.represents[0] === crossed.prompt.id &&
+        crossed &&
         prior[boundary]!.role === "user" &&
-        prior[boundary]!.id === crossed.prompt.id &&
-        prior[boundary - 1]!.id === crossed.prompt.afterReply
+        prior[boundary]!.id === crossed.id &&
+        prior[boundary - 1]!.id === crossed.afterReply
       )
         boundary--;
     }
