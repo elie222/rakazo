@@ -586,6 +586,31 @@ describe("bot profile notifications", () => {
   const notificationsSwitch = () =>
     container.querySelector<HTMLInputElement>('input[aria-label="Notifications"]');
 
+  it("keeps the confirmed switch when a stale read lands during device sync and refresh fails", async () => {
+    const stale = deferred<typeof fixtureBot>();
+    const sync = deferred<undefined>();
+    afterChatNotifyChange.mockImplementationOnce(() => sync.promise);
+    const bot = vi
+      .fn()
+      .mockResolvedValueOnce(fixtureBot)
+      .mockReturnValueOnce(stale.promise)
+      .mockRejectedValueOnce(new Error("offline"));
+    profileRpc(async () => [], {
+      bot,
+      update: async () => ({ ...fixtureBot, notifyOnFinish: false }),
+    });
+    await render(createElement(BotProfile));
+    await act(async () => {
+      for (const effect of focus) effect();
+    });
+    await act(async () => notificationsSwitch()!.click());
+    expect(afterChatNotifyChange).toHaveBeenCalledTimes(1);
+    await act(async () => stale.resolve(fixtureBot));
+    await act(async () => sync.resolve(undefined));
+    expect(bot).toHaveBeenCalledTimes(3);
+    expect(notificationsSwitch()!.checked).toBe(false);
+  });
+
   it("shows no switch until the bot has loaded", async () => {
     let load!: Deferred<unknown>;
     profileRpc(async () => [], {
@@ -1033,9 +1058,11 @@ describe("routines screen", () => {
     await act(async () => reads[1]!([digest()]));
     expect(switchFor("Morning digest")!.checked).toBe(false);
 
-    // The next read that started after the save shows the server again.
+    // The save restarts the interrupted read. A later signal supersedes that retry.
+    expect(reads).toHaveLength(3);
     await routinesChanged();
-    await act(async () => reads[2]!([{ ...digest(), active: true }]));
+    await act(async () => reads[3]!([{ ...digest(), active: true }]));
+    await act(async () => reads[2]!([{ ...digest(), active: false }]));
     expect(switchFor("Morning digest")!.checked).toBe(true);
   });
 

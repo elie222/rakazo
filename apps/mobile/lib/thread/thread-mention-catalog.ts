@@ -1,18 +1,18 @@
 import type { Connection, ConnectionCatalogItem, Routine } from "@rakazo/contracts";
 import type { MentionPickerConnector } from "@rakazo/core";
 import { createRoutineMentionBatcher, mentionConnectorsFrom } from "@rakazo/core";
-import { useCallback, useEffect, useState, useSyncExternalStore } from "react";
+import { useCallback, useEffect, useMemo, useState, useSyncExternalStore } from "react";
 import { captureApiRequestContext, currentApiBase, rpc, selectedSpaceId } from "../api/api";
 import { currentSessionGeneration, subscribeSessionGeneration } from "../api/session";
 
 type MentionBot = { id: string; name: string };
 type MentionCatalog = {
-  routines: Array<Routine & { botName: string }>;
+  routinesByBot: ReadonlyMap<string, Routine[]>;
   connectors: MentionPickerConnector[];
 };
 type MentionCatalogState = MentionCatalog & { scope: string; activation: symbol | null };
 
-const EMPTY_CATALOG: MentionCatalog = { routines: [], connectors: [] };
+const EMPTY_CATALOG: MentionCatalog = { routinesByBot: new Map(), connectors: [] };
 
 export function useThreadMentionCatalog(owner: string, bots: readonly MentionBot[]) {
   const generation = useSyncExternalStore(subscribeSessionGeneration, currentSessionGeneration);
@@ -100,23 +100,22 @@ export function useThreadMentionCatalog(owner: string, bots: readonly MentionBot
         if (!isCurrent()) throw new Error("Request aborted.");
         return { ...options, signal };
       };
-      const lists: MentionCatalog["routines"][] = new Array(bots.length);
+      const routinesByBot = new Map<string, Routine[]>();
       const loadRoutineMentions = createRoutineMentionBatcher(
         (botIds, signal) => rpc("routines/listForMentions", { botIds }, requestOptions(signal)),
         (botId, signal) => rpc("routines/list", { botId }, requestOptions(signal)),
       );
       const routines = Promise.all(
-        bots.map(async (bot, index) => {
+        bots.map(async (bot) => {
           try {
             const rows = await loadRoutineMentions(bot.id, abort.signal);
             if (!isCurrent()) return;
-            lists[index] = rows.map((routine) => ({ ...routine, botName: bot.name }));
+            routinesByBot.set(bot.id, rows);
           } catch {
             failed = true;
-            lists[index] = [];
           }
         }),
-      ).then(() => update({ routines: lists.flat() }));
+      ).then(() => update({ routinesByBot }));
       const connectors = Promise.all([
         rpc("connections/list", {}, options).catch(() => {
           failed = true;
@@ -138,8 +137,18 @@ export function useThreadMentionCatalog(owner: string, bots: readonly MentionBot
   }, [activation, apiBase, bots, generation, scope, spaceId]);
 
   const catalog = state.scope === scope ? state : EMPTY_CATALOG;
+  const routines = useMemo(
+    () =>
+      bots.flatMap((bot) =>
+        (catalog.routinesByBot.get(bot.id) ?? []).map((routine) => ({
+          ...routine,
+          botName: bot.name,
+        })),
+      ),
+    [bots, catalog.routinesByBot],
+  );
   return {
-    routines: catalog.routines,
+    routines,
     connectors: catalog.connectors,
     onMentionRequested,
   };

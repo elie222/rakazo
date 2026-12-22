@@ -1,6 +1,6 @@
 import { Trans, useLingui } from "@lingui/react/macro";
 import type { CollectionField, CollectionRecord } from "@rakazo/contracts";
-import { collectionRecordTitle, formatFieldValue } from "@rakazo/core";
+import { collectionRecordTitleSource, formatFieldValue } from "@rakazo/core";
 import { Empty, EmptyContent, EmptyHeader, EmptyMedia, EmptyTitle } from "@rakazo/ui-web";
 import { List } from "lucide-react";
 import type { ReactNode } from "react";
@@ -44,10 +44,12 @@ export function CollectionListView({
   return (
     <div className="divide-y divide-border overflow-hidden rounded-xl border border-border bg-card">
       {records.map((record) => {
-        const title = collectionRecordTitle(fields, record, t`Untitled`);
-        const secondary = secondaryField
-          ? formatFieldValue(secondaryField, record.values[secondaryField.id], t`Yes`, t`No`)
-          : "";
+        const source = collectionRecordTitleSource(fields, record);
+        const title = source?.title ?? t`Untitled`;
+        const secondary =
+          secondaryField && secondaryField.id !== source?.fieldId
+            ? formatFieldValue(secondaryField, record.values[secondaryField.id], t`Yes`, t`No`)
+            : "";
         return (
           <button
             key={record.id}

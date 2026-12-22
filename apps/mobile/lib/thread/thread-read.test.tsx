@@ -32,7 +32,7 @@ vi.mock("../notifications/live-notifications", () => ({
 }));
 vi.mock("../api/user-error", () => ({ errorText: (_: unknown, fallback: string) => fallback }));
 
-import { useInboxReads } from "../inbox/inbox-reads";
+import { useInboxReads, writeInboxSwipe } from "../inbox/inbox-reads";
 import { applyUnreadOverrides } from "../inbox/inbox-swipe";
 import { useThreadRead } from "./thread-read";
 
@@ -213,6 +213,21 @@ it("releases the hold and alerts when marking unread fails", async () => {
   expect(calls("threads/markRead")).toBe(1);
 });
 
+it("acknowledges messages rendered during a failed unread request", async () => {
+  const manual = deferred();
+  state.rpc.mockResolvedValue({ unread: false });
+  render({ botId: "a", focused: true, displayedSeq: 4 });
+  await flush();
+  state.rpc.mockReturnValueOnce(manual.promise);
+  act(() => latest.markUnreadFrom(message));
+  await flush();
+  render({ botId: "a", focused: true, displayedSeq: 5 });
+  expect(calls("threads/markRead")).toBe(1);
+  manual.reject(new Error("offline"));
+  await flush();
+  expect(state.rpc).toHaveBeenLastCalledWith("threads/markRead", { botId: "a", displayedSeq: 5 });
+});
+
 it("sends the displayed frontier as displayedSeq so a cached transcript cannot over-read (#8449)", async () => {
   state.rpc.mockResolvedValue({ unreadAfterSeq: 10 });
   render({ botId: "bot-1", focused: true, displayedSeq: 10 });
@@ -277,6 +292,20 @@ it("acknowledges without a cap once an empty snapshot is ready", async () => {
   render({ botId: "bot-1", focused: true, snapshotReady: true });
   await flush();
   expect(state.rpc).toHaveBeenCalledWith("threads/markRead", { botId: "bot-1" });
+});
+
+it("drops a queued read to latest once a capped transcript replaces the empty snapshot", async () => {
+  const swipe = deferred<boolean>();
+  const pending = writeInboxSwipe("bot:a", true, () => swipe.promise);
+  state.rpc.mockResolvedValue({ unread: true });
+  render({ botId: "a", focused: true, snapshotReady: true });
+  await flush();
+  render({ botId: "a", focused: true, displayedSeq: 5, hasNewerMessages: true });
+  swipe.resolve(true);
+  await act(async () => {
+    await pending;
+  });
+  expect(state.rpc.mock.calls.map(([, input]) => input.displayedSeq)).toEqual([5]);
 });
 
 it("keeps the last rendered read when switching chats with one-second RPC latency", async () => {

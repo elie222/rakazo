@@ -5,6 +5,7 @@ import { identityLabels } from "@rakazo/i18n/identity-display";
 import { initialBootstrapTarget } from "./bootstrap-target";
 import { markOnce } from "./platform/performance";
 import { rpc, selectedSpaceId } from "./query/rpc";
+import { reopenLastChat } from "./spaces/last-chat";
 
 let labs: readonly LabFeature[] = [];
 let maxUploadSizeBytes = ATTACHMENT_MAX_BYTES;
@@ -37,6 +38,8 @@ let primedBootstrap: {
   seed?: AppBootstrap;
 } | null = null;
 
+// Before the router reads the URL, so the first request already names the chat.
+reopenLastChat();
 const initialTarget = initialBootstrapTarget(
   window.location.pathname,
   Boolean(window.rakazoDesktop),

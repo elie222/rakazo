@@ -78,7 +78,10 @@ export function CollectionTableView({
         </TableHeader>
         <TableBody>
           {records.map((record) => {
-            const title = collectionRecordTitle(fields, record, t`Untitled`);
+            const title = primaryField
+              ? formatFieldValue(primaryField, record.values[primaryField.id], t`Yes`, t`No`) ||
+                t`Untitled`
+              : collectionRecordTitle(visibleFields, record, t`Untitled`);
             return (
               <TableRow
                 key={record.id}
@@ -86,7 +89,12 @@ export function CollectionTableView({
                 className="cursor-pointer border-border hover:bg-accent/50"
               >
                 <TableCell className="max-w-xs truncate px-4 py-2.5 font-medium text-foreground">
-                  {title}
+                  <button
+                    type="button"
+                    className="block max-w-full cursor-pointer truncate text-start focus-visible:outline-offset-[-2px]"
+                  >
+                    {title}
+                  </button>
                 </TableCell>
                 {secondaryFields.map((field) => (
                   <TableCell

@@ -9,7 +9,12 @@ const rename = vi.hoisted(() => vi.fn());
 const pageItems = vi.hoisted(() => ({
   current: [] as { id: string; title: string; updatedAt: string }[],
 }));
-const pageRead = vi.hoisted(() => ({ isError: false, isPending: false, refetch: vi.fn() }));
+const pageRead = vi.hoisted(() => ({
+  isError: false,
+  isPending: false,
+  isPlaceholderData: false,
+  refetch: vi.fn(),
+}));
 const page = (index: number) => ({
   id: `page-${index}`,
   title: `Plan ${index}`,
@@ -32,6 +37,7 @@ vi.mock("@tanstack/react-query", () => ({
         : { pages: [{ items: pageItems.current }] },
     isError: pageRead.isError,
     isPending: pageRead.isPending,
+    isPlaceholderData: pageRead.isPlaceholderData,
     refetch: pageRead.refetch,
   }),
 }));
@@ -48,6 +54,7 @@ vi.mock("@rakazo/ui-web", async (importActual) => ({
 }));
 beforeEach(() => {
   pageRead.isError = false;
+  pageRead.isPlaceholderData = false;
   pageRead.isPending = false;
   pageItems.current = [{ id: "page-1", title: "Plan", updatedAt: new Date().toISOString() }];
 });
@@ -146,6 +153,13 @@ it("keeps the search field editable after a failed search and distinguishes no m
     pageRead.isPending = false;
     await show();
     expect(host.textContent).toContain("No pages match");
+    pageRead.isPlaceholderData = true;
+    await type("Plan");
+    expect(host.textContent).not.toContain("No pages match");
+    pageRead.isPlaceholderData = false;
+    pageItems.current = [page(1)];
+    await show();
+    expect(host.textContent).toContain("Plan 1");
     expect(host.querySelector('[role="alert"]')).toBeNull();
   } finally {
     await act(async () => root.unmount());
@@ -184,4 +198,25 @@ it("keeps a plain heading when the preview shows every page", async () => {
   expect(host.querySelectorAll("li")).toHaveLength(2);
   expect([...host.querySelectorAll("button")].some((b) => b.textContent === "Pages")).toBe(false);
   await act(async () => root.unmount());
+});
+
+it("does not undo a refreshed title when an unchanged rename field loses focus", async () => {
+  pageItems.current = [page(1), page(2)];
+  const { host, root, onOpenAll } = await renderPreview();
+  try {
+    await act(async () => {
+      [...host.querySelectorAll("button")]
+        .find((button) => button.textContent === "Rename")!
+        .click();
+    });
+    const input = host.querySelector<HTMLInputElement>('[aria-label="Page title"]')!;
+    expect(document.activeElement).toBe(input);
+    pageItems.current = [page(2), { ...page(1), title: "Updated plan" }];
+    await act(async () => root.render(<PagesList botId="bot-1" preview={{ onOpenAll }} />));
+    await act(async () => input.blur());
+    expect(host.textContent).toContain("Updated plan");
+    expect(rename).not.toHaveBeenCalled();
+  } finally {
+    await act(async () => root.unmount());
+  }
 });
