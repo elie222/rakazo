@@ -243,9 +243,13 @@ export function useMessageJump({
     initiallyScrolledThread.current = snapshot.threadId;
   }, [active, groupId, inGroup, snapshot?.botId, snapshot?.groupId, snapshot?.threadId]);
 
+  const clearJumpParamRef = useRef(clearJumpParam);
+  clearJumpParamRef.current = clearJumpParam;
   const jumpToMessageRef = useRef(jumpToMessage);
   jumpToMessageRef.current = jumpToMessage;
   const jumpToReplyMessage = useCallback((replyId: string) => {
+    const pending = searchParamsRef.current.get("m");
+    if (pending) clearJumpParamRef.current({ messageId: pending });
     const messageId = jumpTargetId(transcriptRef.current, replyId);
     const inTranscript =
       transcriptRef.current.markerOf.has(messageId) ||
