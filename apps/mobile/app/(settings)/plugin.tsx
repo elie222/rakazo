@@ -1,12 +1,7 @@
 import { ph } from "@lingui/core/macro";
 import { useLingui } from "@lingui/react/macro";
 import type { McpServer, PluginPart } from "@rakazo/contracts";
-import {
-  MCP_OAUTH_CLIENT_REQUIRED,
-  mcpServerConnection,
-  mcpServerNeedsSignIn,
-  PluginPreviewSchema,
-} from "@rakazo/contracts";
+import { MCP_OAUTH_CLIENT_REQUIRED, PluginPreviewSchema } from "@rakazo/contracts";
 import {
   canShareWithOrganization,
   catalogItemKey,
@@ -17,6 +12,7 @@ import {
   isCatalogItemConnected,
   pluginInstallIsReadOnly,
   pluginInstallScope,
+  pluginServerSetup,
   selectPluginInstall,
 } from "@rakazo/core";
 import { useQuery } from "@tanstack/react-query";
@@ -444,15 +440,8 @@ function PluginScreen() {
                 </View>
               ) : servers.length ? (
                 servers.map((server, index) => {
-                  const state = mcpServerConnection(server);
-                  const manageable = server.manageable !== false;
-                  const needsClient = state === "needs_client";
-                  const showSetup = manageable && (needsClient || editingOAuthId === server.id);
-                  const authorizationServer =
-                    server.oauthAuthorizationServer ??
-                    detail?.mcpServers.find((entry) => entry.endpoint === server.endpoint)
-                      ?.oauthAuthorizationServer ??
-                    null;
+                  const { state, needsClient, showSetup, showSignIn, authorizationServer } =
+                    pluginServerSetup(server, detail, editingOAuthId, noAuth);
                   return (
                     <View
                       key={server.id}
@@ -474,10 +463,7 @@ function PluginScreen() {
                         {state === "connected" ? <ConnectedMark label={t`Connected`} /> : null}
                       </View>
                       <View style={styles.itemActions}>
-                        {!manageable ||
-                        needsClient ||
-                        !mcpServerNeedsSignIn(server) ||
-                        noAuth.has(server.id) ? null : (
+                        {!showSignIn ? null : (
                           <>
                             <NativeActionButton
                               busy={pending === server.id}
