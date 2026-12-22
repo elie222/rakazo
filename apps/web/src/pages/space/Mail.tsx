@@ -153,6 +153,19 @@ export function MailPage() {
   const activeMailbox = selectedMailbox(mailboxes, selectedMailboxId);
   const activeMailboxId = activeMailbox?.id ?? null;
 
+  function selectMailbox(id: string | null) {
+    setSelectedMailboxId(id);
+    setSelectedLabelId(null);
+    setSelectedThreadId(null);
+    setSelectedThreadMailboxId(null);
+    setFocusedIndex(0);
+  }
+
+  // Keep the default selection through reorders, and reset the reader if it disappears.
+  if (mailboxesQuery.isSuccess && selectedMailboxId !== activeMailboxId) {
+    selectMailbox(activeMailboxId);
+  }
+
   const labelsQuery = useQuery({
     ...queries.mail.labels.list.queryOptions({
       input: { mailboxId: activeMailboxId ?? "" },
@@ -473,12 +486,7 @@ export function MailPage() {
                 <OptionSelect
                   size="sm"
                   value={activeMailboxId ?? ""}
-                  onValueChange={(value) => {
-                    setSelectedMailboxId(value);
-                    setSelectedLabelId(null);
-                    setSelectedThreadId(null);
-                    setFocusedIndex(0);
-                  }}
+                  onValueChange={selectMailbox}
                   options={mailboxes.map((m) => ({
                     value: m.id,
                     label: `${m.displayName} (${m.address})`,

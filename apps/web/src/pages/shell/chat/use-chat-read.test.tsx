@@ -118,6 +118,14 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
+it("drops focus reads queued before the chat shell unmounts", async () => {
+  await open({ active: botA });
+  await focus();
+  act(() => root.render(null));
+  await settle(0);
+  expect(sent()).toEqual([["markRead", botA.id]]);
+});
+
 describe("useChatRead automatic reads", () => {
   it("waits for the transcript to open when only the composer has focus", async () => {
     await open({ active: botA, hidden: true });
@@ -293,4 +301,20 @@ describe("useChatRead Mark as Unread", () => {
     await flush();
     expect(sent()).toHaveLength(2);
   });
+});
+
+it.each([1, 2])("keeps the successful message hold when mark %i fails", async (failed) => {
+  await open({ group: groupG });
+  await settle(0);
+  latest.read.markGroupUnreadFrom(groupG.id, "first");
+  latest.read.markGroupUnreadFrom(groupG.id, "second");
+  for (const index of [1, 2]) {
+    await flush();
+    if (index === failed) requests[index]!.reject(new Error("offline"));
+    else requests[index]!.resolve();
+  }
+  await flush();
+  await focus();
+  expect(sent()).toHaveLength(3);
+  expect(latest.read.markedUnreadMessageId).toBe(failed === 1 ? "second" : "first");
 });

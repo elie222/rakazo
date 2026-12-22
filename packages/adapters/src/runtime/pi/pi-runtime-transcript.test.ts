@@ -395,7 +395,7 @@ describe("Pi turn transcript", () => {
       const record = history[3]!.transcript;
       expect(record).toBeDefined();
       expect(record).not.toMatch(/iVBOR|Inspect the picture|Blue/);
-      expect(diagnostics.at(-1)).toMatchObject({ imagePrefix: true, reason: "matched" });
+      expect(diagnostics.at(-1)).toMatchObject({ historyPrefix: true, reason: "matched" });
       expect(content(follow.slice(0, original.length - 1))).toBe(content(original.slice(0, -1)));
       expect(content(follow).includes("iVBORw0KGgo=")).toBe(picture === "available");
       for (const part of ["Inspect the picture.", "Blue.", "What color?"])
@@ -416,7 +416,7 @@ describe("Pi turn transcript", () => {
     expect(content(bodies[2]![0]!.messages)).not.toMatch(/iVBOR|Private screenshot text/);
     expect(diagnostics.at(-1)).toMatchObject({
       reason: "digest",
-      imagePrefix: true,
+      historyPrefix: true,
       systemChanged: true,
     });
     const segments = [
@@ -449,7 +449,7 @@ describe("Pi turn transcript", () => {
       const prefix = bodies.at(-2)![0]!.messages.slice(0, -1);
       const follow = bodies.at(-1)![0]!.messages;
       expect(diagnostics.at(-1)).toMatchObject({
-        imagePrefix: true,
+        historyPrefix: true,
         reason: "retained",
         ageMs: 90_000,
       });
@@ -1018,6 +1018,27 @@ it("falls back to compact history instead of retaining generated or requested sc
       ],
     };
     expect(captureTurnTranscript([prompt, call], reply, [])).toBeUndefined();
+    const previous = { ...prompt, rakazoMessageId: "previous" };
+    const digest = "1".repeat(64);
+    const prefix = "2".repeat(64);
+    const record = captureTurnTranscript([previous, prompt, call], reply, ["current"], "current", {
+      startedAt: 1,
+      count: 3,
+      digest,
+      shortened: [2],
+      diagnostics: {
+        route: digest,
+        system: digest,
+        tools: digest,
+        history: digest,
+        latest: { count: 2, digest, prefix },
+      },
+    });
+    expect(JSON.parse(record!)).toEqual({
+      version: 2,
+      promptId: "current",
+      cache: { startedAt: 1, count: 1, digest: prefix, shortened: [] },
+    });
   }
 });
 

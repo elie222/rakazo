@@ -193,11 +193,9 @@ export function useRoutineEditor({
     try {
       const { groupId } = await rpc.routines.testRun({ routineId: routine.id });
       // A group routine runs in its group; follow it there unless they've moved on.
-      if (groupId) {
-        if (activeBotId.current === routine.botId) openGroup(groupId);
-      } else {
-        await refreshThread(routine.botId);
-      }
+      if (activeBotId.current !== routine.botId) return;
+      if (groupId) openGroup(groupId);
+      else await refreshThread(routine.botId);
     } catch (error) {
       onError(errorText(error, t`Could not run routine`));
     } finally {
@@ -443,7 +441,9 @@ export function useRoutineEditor({
             routineSavePending.current = false;
             setSavingRoutine(false);
           }
-          await refreshThread(targetBotId).catch(() => undefined);
+          if (activeBotId.current === targetBotId) {
+            await refreshThread(targetBotId).catch(() => undefined);
+          }
         },
         onCopy: () => {
           if (!editingRoutine) return;

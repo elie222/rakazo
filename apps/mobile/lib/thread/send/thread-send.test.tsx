@@ -479,3 +479,24 @@ it("keeps a side chat follow-up in its own outbox and thread", async () => {
     await act(async () => view.root.unmount());
   }
 });
+
+it("handles /diagnose as a local action without sending a chat turn", async () => {
+  const view = await chat([], { botId: "bot-1", threadId: "current" });
+  try {
+    vi.mocked(rpc).mockResolvedValueOnce("sample report");
+    view.sender().composerRef.current!.addReply("/diagnose");
+    await act(async () => view.sender().send());
+    expect(view.payloads).toHaveLength(0);
+    expect(rpc).toHaveBeenCalledWith(
+      "threads/diagnose",
+      expect.objectContaining({ botId: "bot-1", expectedThreadId: "current" }),
+    );
+    expect(Alert.alert).toHaveBeenCalledWith(
+      expect.any(String),
+      "sample report",
+      expect.any(Array),
+    );
+  } finally {
+    await act(async () => view.root.unmount());
+  }
+});

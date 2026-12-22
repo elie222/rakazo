@@ -375,19 +375,19 @@ msgstr "{agent} запрошено до групи"
 msgid "{amount} / {period}"
 msgstr "{amount} / {period}"
 
-#: apps/mobile/lib/account/spending-limit.ts
+#: packages/i18n/src/billing.ts
 msgid "{amount} a day"
 msgstr "{amount} на день"
 
-#: apps/mobile/lib/account/spending-limit.ts
+#: packages/i18n/src/billing.ts
 msgid "{amount} a month"
 msgstr "{amount} на місяць"
 
-#: apps/mobile/lib/account/spending-limit.ts
+#: packages/i18n/src/billing.ts
 msgid "{amount} a week"
 msgstr "{amount} на тиждень"
 
-#: apps/mobile/lib/account/spending-limit.ts
+#: packages/i18n/src/billing.ts
 msgid "{amount} in total"
 msgstr "{amount} загалом"
 
@@ -395,19 +395,19 @@ msgstr "{amount} загалом"
 msgid "{amount} left"
 msgstr "залишилось {amount}"
 
-#: apps/mobile/lib/account/spending-limit.ts
+#: packages/i18n/src/billing.ts
 msgid "{amount} spent"
 msgstr "витрачено {amount}"
 
-#: apps/mobile/lib/account/spending-limit.ts
+#: packages/i18n/src/billing.ts
 msgid "{amount} spent this month"
 msgstr "витрачено цього місяця: {amount}"
 
-#: apps/mobile/lib/account/spending-limit.ts
+#: packages/i18n/src/billing.ts
 msgid "{amount} spent this week"
 msgstr "витрачено цього тижня: {amount}"
 
-#: apps/mobile/lib/account/spending-limit.ts
+#: packages/i18n/src/billing.ts
 msgid "{amount} spent today"
 msgstr "витрачено сьогодні: {amount}"
 
@@ -1002,38 +1002,6 @@ msgstr "годин зведень: {sender}"
 msgid "{shared, plural, one {# shared connection} other {# shared connections}}"
 msgstr "{shared, plural, one {# спільне з'єднання} few {# спільні з'єднання} many {# спільних з'єднань} other {# спільного з'єднання}}"
 
-#: apps/web/src/components/billing/SpendingLimitSettings.tsx
-msgid "{shown} a day"
-msgstr "{shown} на день"
-
-#: apps/web/src/components/billing/SpendingLimitSettings.tsx
-msgid "{shown} a month"
-msgstr "{shown} на місяць"
-
-#: apps/web/src/components/billing/SpendingLimitSettings.tsx
-msgid "{shown} a week"
-msgstr "{shown} на тиждень"
-
-#: apps/web/src/components/billing/SpendingLimitSettings.tsx
-msgid "{shown} in total"
-msgstr "{shown} загалом"
-
-#: apps/web/src/components/billing/SpendingLimitSettings.tsx
-msgid "{shown} spent"
-msgstr "витрачено {shown}"
-
-#: apps/web/src/components/billing/SpendingLimitSettings.tsx
-msgid "{shown} spent this month"
-msgstr "витрачено цього місяця: {shown}"
-
-#: apps/web/src/components/billing/SpendingLimitSettings.tsx
-msgid "{shown} spent this week"
-msgstr "витрачено цього тижня: {shown}"
-
-#: apps/web/src/components/billing/SpendingLimitSettings.tsx
-msgid "{shown} spent today"
-msgstr "витрачено сьогодні: {shown}"
-
 #: apps/web/src/components/messages/ArtifactFileCard.tsx
 msgid "{size} B"
 msgstr "{size} Б"
@@ -1300,8 +1268,7 @@ msgstr "Відповідь може цитувати до {MAX_REPLY_QUOTES} у�
 msgid "A sandbox limits access to your computer for added security. Using {hostLabel} lets bots work with your local files and tools."
 msgstr "Пісочниця обмежує доступ до вашого комп'ютера для більшої безпеки. Використання {hostLabel} дає ботам змогу працювати з вашими локальними файлами та інструментами."
 
-#: apps/mobile/lib/bots/grok-bot-import.ts
-#: apps/web/src/lib/bots/agent-import-errors.ts
+#: packages/i18n/src/bots/agent-import-errors.ts
 msgid "A selected workspace file cannot be imported. Untick it and try again."
 msgstr "Не вдалося імпортувати один із вибраних файлів робочого простору. Зніміть із нього позначку й повторіть спробу."
 
@@ -2002,21 +1969,20 @@ msgstr "Усі завдання"
 msgid "All time"
 msgstr "За весь час"
 
-#. js-lingui-explicit-id
-#: packages/i18n/src/vault.ts
-msgid "Allow"
-msgstr "Дозволити"
-
 #: apps/mobile/app/(settings)/messaging.tsx
-#: apps/mobile/components/integrations/tool-permissions.tsx
 #: apps/mobile/lib/pages/page-widget.tsx
 #: apps/mobile/lib/personal-calendar/device-calendar.ts
 #: apps/mobile/lib/settings/ai-consent.ts
 #: apps/web/src/components/BotEmailAddressField.tsx
 #: apps/web/src/components/call/AiDataConsentDialog.tsx
 #: apps/web/src/components/settings/ApprovalRulesSettings.tsx
-#: apps/web/src/pages/plugins/tool-permissions.tsx
 #: apps/web/src/pages/settings/MessagingSettingsPanel.tsx
+#: packages/i18n/src/approval-action.ts
+msgid "Allow"
+msgstr "Дозволити"
+
+#. js-lingui-explicit-id
+#: packages/i18n/src/vault.ts
 msgid "Allow"
 msgstr "Дозволити"
 
@@ -2291,11 +2257,11 @@ msgstr "Зовнішній сервіс пам'яті для зберіганн�
 msgid "An HTTPS endpoint"
 msgstr "Кінцева точка HTTPS"
 
-#: apps/web/src/lib/bots/agent-import-errors.ts
+#: packages/i18n/src/bots/agent-import-errors.ts
 msgid "An imported API key could not be checked. Try again."
 msgstr "Не вдалося перевірити імпортований ключ API. Спробуйте ще раз."
 
-#: apps/web/src/lib/bots/agent-import-errors.ts
+#: packages/i18n/src/bots/agent-import-errors.ts
 msgid "An imported API key could not be used. Untick it and try again."
 msgstr "Не вдалося використати імпортований ключ API. Зніміть позначку й спробуйте ще раз."
 
@@ -2619,10 +2585,9 @@ msgstr "Артефакти"
 msgid "Artist"
 msgstr "Художник"
 
-#: apps/mobile/components/integrations/tool-permissions.tsx
 #: apps/mobile/components/settings/approval-settings-rows.tsx
 #: apps/web/src/components/settings/ApprovalRulesSettings.tsx
-#: apps/web/src/pages/plugins/tool-permissions.tsx
+#: packages/i18n/src/approval-action.ts
 msgid "Ask"
 msgstr "Запитати"
 
@@ -3009,14 +2974,13 @@ msgstr "Призначте в робочому середовищі"
 msgid "Birds"
 msgstr "Птахи"
 
-#. js-lingui-explicit-id
-#: packages/i18n/src/vault.ts
+#: apps/web/src/components/settings/ApprovalRulesSettings.tsx
+#: packages/i18n/src/approval-action.ts
 msgid "Block"
 msgstr "Блокувати"
 
-#: apps/mobile/components/integrations/tool-permissions.tsx
-#: apps/web/src/components/settings/ApprovalRulesSettings.tsx
-#: apps/web/src/pages/plugins/tool-permissions.tsx
+#. js-lingui-explicit-id
+#: packages/i18n/src/vault.ts
 msgid "Block"
 msgstr "Блокувати"
 
@@ -3166,8 +3130,7 @@ msgstr "Бот для запитання"
 msgid "Bot's model"
 msgstr "Модель бота"
 
-#: apps/mobile/app/(settings)/signup-survey.tsx
-#: apps/web/src/components/account/SignupSurvey.tsx
+#: packages/i18n/src/account/signup-survey.ts
 msgid "Both"
 msgstr "Обидва"
 
@@ -4207,6 +4170,7 @@ msgstr "Секрет клієнта (необов'язково)"
 #: apps/mobile/components/integrations/mcp-oauth-client-setup.tsx
 #: apps/mobile/components/native/sheet-close-button.ios.tsx
 #: apps/mobile/components/native/sheet-close-button.tsx
+#: apps/mobile/lib/thread/send/thread-send.ts
 #: apps/web/src/components/ErrorBoundary.tsx
 #: apps/web/src/components/I18nBootstrap.tsx
 #: apps/web/src/components/integrations/McpOAuthClientSetup.tsx
@@ -4725,8 +4689,7 @@ msgstr "Під'єднати власний"
 msgid "Connect OAuth"
 msgstr "Під'єднати OAuth"
 
-#: apps/mobile/lib/bots/grok-bot-import.ts
-#: apps/web/src/lib/bots/agent-import-errors.ts
+#: packages/i18n/src/bots/agent-import-errors.ts
 msgid "Connect this model's provider first."
 msgstr "Спершу під'єднайте постачальника цієї моделі."
 
@@ -4960,6 +4923,7 @@ msgstr "Розмови, імена, спогади, пошукові запит�
 #: apps/mobile/components/integrations/mcp-oauth-client-group.tsx
 #: apps/mobile/components/integrations/mcp-oauth-client-setup.tsx
 #: apps/mobile/components/messages/code-copy-button.tsx
+#: apps/mobile/lib/thread/send/thread-send.ts
 #: apps/web/src/components/account/FeedbackDialog.tsx
 #: apps/web/src/components/BotEmailAddressField.tsx
 #: apps/web/src/components/computers/PhonePairingSettings.tsx
@@ -4981,6 +4945,7 @@ msgstr "Розмови, імена, спогади, пошукові запит�
 #: apps/web/src/pages/shell/bots/agent-import.tsx
 #: apps/web/src/pages/shell/chat/message-cards.tsx
 #: apps/web/src/pages/shell/chat/message-hover-actions.tsx
+#: apps/web/src/pages/shell/composer/diagnose-reply.tsx
 #: apps/web/src/pages/space/Artifacts.tsx
 msgid "Copied"
 msgstr "Скопійовано"
@@ -5056,6 +5021,11 @@ msgstr "Копіювати джерело діаграми"
 msgid "Copy export prompt"
 msgstr "Копіювати промпт для експорту"
 
+#: apps/mobile/lib/thread/send/thread-send.ts
+#: apps/web/src/pages/shell/composer/diagnose-reply.tsx
+msgid "Copy failed"
+msgstr "Не вдалося скопіювати"
+
 #: apps/mobile/components/thread/message-row.tsx
 #: apps/web/src/pages/shell/chat/message-hover-actions.tsx
 msgid "Copy id"
@@ -5093,6 +5063,11 @@ msgstr "Копіювати підказку"
 #: apps/web/src/components/integrations/McpOAuthClientSetup.tsx
 msgid "Copy redirect URI"
 msgstr "Копіювати URI перенаправлення"
+
+#: apps/mobile/lib/thread/send/thread-send.ts
+#: apps/web/src/pages/shell/composer/diagnose-reply.tsx
+msgid "Copy report"
+msgstr "Копіювати звіт"
 
 #: apps/mobile/app/page-share.tsx
 #: apps/web/src/components/pages/PagePeople.tsx
@@ -5788,6 +5763,11 @@ msgstr "Не вдалося завантажити облікові дані."
 #: apps/mobile/app/collections/index.tsx
 msgid "Could not load CRM."
 msgstr "Не вдалося завантажити CRM."
+
+#: apps/mobile/lib/thread/send/thread-send.ts
+#: apps/web/src/pages/shell/composer/diagnose-reply.tsx
+msgid "Could not load diagnostics"
+msgstr "Не вдалося завантажити діагностику"
 
 #: apps/mobile/lib/thread/thread-paging.ts
 msgid "Could not load earlier messages"
@@ -7354,8 +7334,7 @@ msgstr "Налаштувати {setting}"
 msgid "Customize bot avatar"
 msgstr "Налаштувати аватар бота"
 
-#: apps/mobile/app/(settings)/spending-limit.tsx
-#: apps/web/src/components/billing/SpendingLimitSettings.tsx
+#: packages/i18n/src/billing.ts
 msgid "Daily"
 msgstr "Щодня"
 
@@ -7437,13 +7416,12 @@ msgstr "Відхилено"
 #: apps/mobile/app/(settings)/voice.tsx
 #: apps/mobile/app/bot-settings.tsx
 #: apps/mobile/components/bots/bot-look-picker.tsx
-#: apps/mobile/components/integrations/tool-permissions.tsx
 #: apps/web/src/components/computers/ComputerProviderSettings.tsx
 #: apps/web/src/pages/model-settings/deployment-model-settings.tsx
 #: apps/web/src/pages/model-settings/models-in-use.tsx
 #: apps/web/src/pages/model-settings/role-model-picker.tsx
-#: apps/web/src/pages/plugins/tool-permissions.tsx
 #: apps/web/src/pages/settings/VoiceSpeechModelRow.tsx
+#: packages/i18n/src/approval-action.ts
 #: packages/i18n/src/computer-usage.ts
 msgid "Default"
 msgstr "Типове"
@@ -7815,6 +7793,11 @@ msgstr "Розробник"
 #: apps/mobile/app/bot-settings.tsx
 msgid "Device voice"
 msgstr "Голос пристрою"
+
+#: apps/mobile/components/composer/thread-composer.tsx
+#: apps/web/src/pages/shell/composer/composer-mentions.tsx
+msgid "Diagnose reply"
+msgstr "Діагностувати відповідь"
 
 #: apps/mobile/components/messages/mermaid-diagram.tsx
 msgid "Diagram"
@@ -9191,8 +9174,7 @@ msgstr "Початок роботи"
 msgid "Get the mobile app"
 msgstr "Отримати застосунок для телефона"
 
-#: apps/mobile/components/computers/computer-update-progress.tsx
-#: apps/web/src/components/computers/ComputerUpdateProgress.tsx
+#: packages/i18n/src/computer-usage.ts
 msgid "Getting ready"
 msgstr "Готуємося"
 
@@ -9306,9 +9288,8 @@ msgid "Groups"
 msgstr "Групи"
 
 #: apps/mobile/app/(settings)/agent-import.tsx
-#: apps/mobile/lib/bots/grok-bot-import.ts
-#: apps/web/src/lib/bots/agent-import-errors.ts
 #: apps/web/src/pages/shell/bots/bot-export-picker.tsx
+#: packages/i18n/src/bots/agent-import-errors.ts
 msgid "Groups can have at most 10 bots."
 msgstr "У групі може бути не більше ніж 10 ботів."
 
@@ -9912,9 +9893,8 @@ msgid "Instructions {position}"
 msgstr "Інструкції {position}"
 
 #: apps/mobile/app/(settings)/agent-import.tsx
-#: apps/mobile/lib/bots/grok-bot-import.ts
-#: apps/web/src/lib/bots/agent-import-errors.ts
 #: apps/web/src/pages/shell/bots/agent-import-plan.tsx
+#: packages/i18n/src/bots/agent-import-errors.ts
 msgid "Instructions are too long. Untick some files."
 msgstr "Інструкції задовгі. Зніміть позначки з частини файлів."
 
@@ -10063,7 +10043,7 @@ msgstr "Його розмову, файли й рутини буде остат�
 msgid "Its conversation, files, and routines will be permanently deleted. What should happen to its memories?"
 msgstr "Його розмову, файли й рутини буде остаточно видалено. Що робити з його спогадами?"
 
-#: apps/web/src/lib/bots/agent-import-errors.ts
+#: packages/i18n/src/bots/agent-import-errors.ts
 msgid "Its instructions are longer than a bot can have."
 msgstr "Його інструкції довші, ніж може мати бот."
 
@@ -10645,6 +10625,7 @@ msgstr "Завантажуємо постачальників голосу…"
 #: apps/web/src/pages/settings/PeerMessagesOverlay.tsx
 #: apps/web/src/pages/shell/bots/agent-import.tsx
 #: apps/web/src/pages/shell/chat/transcript.tsx
+#: apps/web/src/pages/shell/composer/diagnose-reply.tsx
 #: apps/web/src/pages/space/artifact-list.tsx
 #: apps/web/src/pages/space/Artifacts.tsx
 #: packages/i18n/src/computer-usage.ts
@@ -11342,7 +11323,7 @@ msgstr "Місяць"
 #: apps/mobile/app/paywall.tsx
 #: apps/web/src/components/billing/PlanControls.tsx
 #: apps/web/src/components/billing/PlanUsage.tsx
-#: apps/web/src/components/billing/SpendingLimitSettings.tsx
+#: packages/i18n/src/billing.ts
 #: packages/i18n/src/cron.ts
 msgid "Monthly"
 msgstr "Щомісяця"
@@ -11557,9 +11538,8 @@ msgid "Needs an OAuth client ID"
 msgstr "Потрібен ідентифікатор клієнта OAuth"
 
 #: apps/mobile/app/(settings)/agent-import.tsx
-#: apps/mobile/lib/bots/grok-bot-import.ts
-#: apps/web/src/lib/bots/agent-import-errors.ts
 #: apps/web/src/pages/shell/bots/bot-export-picker.tsx
+#: packages/i18n/src/bots/agent-import-errors.ts
 msgid "Needs at least 2 imported bots."
 msgstr "Потрібно імпортувати щонайменше 2 ботів."
 
@@ -12106,8 +12086,12 @@ msgstr "Віддалених серверів MCP не знайдено"
 msgid "No reply"
 msgstr "Без відповіді"
 
-#: apps/mobile/app/(settings)/spending-limit.tsx
-#: apps/web/src/components/billing/SpendingLimitSettings.tsx
+#: apps/mobile/lib/thread/send/thread-send.ts
+#: apps/web/src/pages/shell/composer/diagnose-reply.tsx
+msgid "No reply to diagnose"
+msgstr "Немає відповіді для діагностики"
+
+#: packages/i18n/src/billing.ts
 msgid "No reset"
 msgstr "Без скидання"
 
@@ -12676,7 +12660,9 @@ msgid "Open {title}"
 msgstr "Відкрити {title}"
 
 #: apps/mobile/app/(settings)/account.tsx
+#: apps/mobile/lib/thread/send/thread-send.ts
 #: apps/web/src/components/account/FeedbackDialog.tsx
+#: apps/web/src/pages/shell/composer/diagnose-reply.tsx
 msgid "Open a GitHub issue"
 msgstr "Створити issue на GitHub"
 
@@ -12967,8 +12953,7 @@ msgstr "OTA {id}, {date}"
 msgid "Other"
 msgstr "Інше"
 
-#: apps/mobile/components/integrations/tool-permissions.tsx
-#: apps/web/src/pages/plugins/tool-permissions.tsx
+#: packages/i18n/src/approval-action.ts
 msgid "Other actions"
 msgstr "Інші дії"
 
@@ -13337,9 +13322,8 @@ msgstr "Особа"
 msgid "Persona"
 msgstr "Персона"
 
-#: apps/mobile/app/(settings)/signup-survey.tsx
 #: apps/mobile/app/index.tsx
-#: apps/web/src/components/account/SignupSurvey.tsx
+#: packages/i18n/src/account/signup-survey.ts
 msgid "Personal"
 msgstr "Особисте"
 
@@ -13954,8 +13938,7 @@ msgstr "Файли лише для читання збережено."
 msgid "Read, reply to, and approve your bots' email conversations"
 msgstr "Читайте листування ваших ботів, відповідайте на листи й схвалюйте їх надсилання"
 
-#: apps/mobile/components/integrations/tool-permissions.tsx
-#: apps/web/src/pages/plugins/tool-permissions.tsx
+#: packages/i18n/src/approval-action.ts
 msgid "Reads"
 msgstr "Читає"
 
@@ -14054,9 +14037,8 @@ msgstr "Під'єднати знову"
 msgid "Reconnect OAuth"
 msgstr "Під'єднати OAuth знову"
 
-#: apps/mobile/components/computers/computer-update-progress.tsx
 #: apps/web/src/App.tsx
-#: apps/web/src/components/computers/ComputerUpdateProgress.tsx
+#: packages/i18n/src/computer-usage.ts
 msgid "Reconnecting"
 msgstr "Під'єднуємося знову"
 
@@ -14125,37 +14107,27 @@ msgstr "Запис: {0}"
 msgid "Recordings"
 msgstr "Записи"
 
-#. placeholder {0}: update.name
-#: apps/web/src/components/computers/ComputerUpdateProgress.tsx
-msgid "Recovering {0}’s Computer"
-msgstr "Відновлюємо комп'ютер {0}"
-
-#: apps/mobile/components/computers/computer-update-progress.tsx
+#: packages/i18n/src/computer-usage.ts
 msgid "Recovering {name}’s Computer"
 msgstr "Відновлюємо комп'ютер {name}"
 
-#: apps/mobile/components/computers/computer-update-progress.tsx
-#: apps/web/src/components/computers/ComputerUpdateProgress.tsx
+#: packages/i18n/src/computer-usage.ts
 msgid "Recovering Team Computer"
 msgstr "Відновлюємо командний комп'ютер"
 
-#: apps/mobile/components/computers/computer-update-progress.tsx
-#: apps/web/src/components/computers/ComputerUpdateProgress.tsx
+#: packages/i18n/src/computer-usage.ts
 msgid "Recovery failed"
 msgstr "Відновлення не вдалося"
 
-#: apps/mobile/components/computers/computer-update-progress.tsx
-#: apps/web/src/components/computers/ComputerUpdateProgress.tsx
+#: packages/i18n/src/computer-usage.ts
 msgid "Recovery is unavailable until the previous operation has stopped."
 msgstr "Відновлення недоступне, доки не завершиться попередня операція."
 
-#: apps/mobile/components/computers/computer-update-progress.tsx
-#: apps/web/src/components/computers/ComputerUpdateProgress.tsx
+#: packages/i18n/src/computer-usage.ts
 msgid "Recovery restores the last saved workspace. Unsaved work may be lost."
 msgstr "Відновлення повертає останній збережений робочий простір. Незбережена робота може бути втрачена."
 
-#: apps/mobile/components/computers/computer-update-progress.tsx
-#: apps/web/src/components/computers/ComputerUpdateProgress.tsx
+#: packages/i18n/src/computer-usage.ts
 msgid "Recreating the computer"
 msgstr "Створюємо комп'ютер заново"
 
@@ -14693,6 +14665,11 @@ msgstr "Відповісти"
 msgid "Reply cancelled"
 msgstr "Відповідь скасовано"
 
+#: apps/mobile/lib/thread/send/thread-send.ts
+#: apps/web/src/pages/shell/composer/diagnose-reply.tsx
+msgid "Reply diagnostics"
+msgstr "Діагностика відповіді"
+
 #: apps/mobile/app/bot-settings.tsx
 #: apps/web/src/pages/shell/bots/bot-panel.tsx
 msgid "Reply in short texts"
@@ -14897,8 +14874,7 @@ msgstr "Відновити завдання"
 msgid "Restored"
 msgstr "Відновлено"
 
-#: apps/mobile/components/computers/computer-update-progress.tsx
-#: apps/web/src/components/computers/ComputerUpdateProgress.tsx
+#: packages/i18n/src/computer-usage.ts
 msgid "Restoring your workspace"
 msgstr "Відновлюємо ваш робочий простір"
 
@@ -15425,8 +15401,7 @@ msgstr "Збережено, але цей сервер заповнює логі
 msgid "Saved."
 msgstr "Збережено."
 
-#: apps/mobile/components/computers/computer-update-progress.tsx
-#: apps/web/src/components/computers/ComputerUpdateProgress.tsx
+#: packages/i18n/src/computer-usage.ts
 msgid "Saving your workspace"
 msgstr "Зберігаємо ваш робочий простір"
 
@@ -16734,13 +16709,11 @@ msgstr "Щось пішло не так. Спробуйте ще раз."
 msgid "Something went wrong. Try again."
 msgstr "Щось пішло не так. Спробуйте ще раз."
 
-#: apps/mobile/lib/bots/grok-bot-import.ts
-#: apps/web/src/lib/bots/agent-import-errors.ts
+#: packages/i18n/src/bots/agent-import-errors.ts
 msgid "Something with the same name was just added. Try again."
 msgstr "Щойно додано щось із такою самою назвою. Спробуйте ще раз."
 
-#: apps/mobile/lib/bots/grok-bot-import.ts
-#: apps/web/src/lib/bots/agent-import-errors.ts
+#: packages/i18n/src/bots/agent-import-errors.ts
 msgid "Something you chose cannot work here. Untick it and try again."
 msgstr "Щось із вашого вибору тут не працює. Зніміть позначку й спробуйте ще раз."
 
@@ -17408,7 +17381,7 @@ msgstr "Це не схоже на URL"
 msgid "That group is busy. Try again in a moment."
 msgstr "Ця група зайнята. Спробуйте ще раз за мить."
 
-#: apps/web/src/lib/bots/agent-import-errors.ts
+#: packages/i18n/src/bots/agent-import-errors.ts
 msgid "That isn't a bot export from Rakazo."
 msgstr "Це не експорт бота з Rakazo."
 
@@ -17416,7 +17389,7 @@ msgstr "Це не експорт бота з Rakazo."
 msgid "That isn't a Grok Bot export. Choose the .zip or paste the Bot's whole reply."
 msgstr "Це не експорт Grok Bot. Виберіть ZIP-архів або вставте повну відповідь бота."
 
-#: apps/web/src/lib/bots/agent-import-errors.ts
+#: packages/i18n/src/bots/agent-import-errors.ts
 msgid "That isn't a Grok Bot export. Paste the Bot's whole reply."
 msgstr "Це не експорт Grok Bot. Вставте всю відповідь бота."
 
@@ -17555,8 +17528,7 @@ msgstr "Постачальник отримав забагато запитів,
 msgid "The provider refused the key this bot used for its reply."
 msgstr "Постачальник відхилив ключ, який цей бот використав для відповіді."
 
-#: apps/mobile/lib/bots/grok-bot-import.ts
-#: apps/web/src/lib/bots/agent-import-errors.ts
+#: packages/i18n/src/bots/agent-import-errors.ts
 msgid "The reply looks cut off. Ask the Bot for the rest, then paste both."
 msgstr "Відповідь виглядає обірваною. Попросіть бота про решту, потім вставте обидві частини."
 
@@ -17645,8 +17617,7 @@ msgstr "Тема"
 msgid "These files are too large to import."
 msgstr "Ці файли завеликі для імпорту."
 
-#: apps/mobile/lib/bots/grok-bot-import.ts
-#: apps/web/src/lib/bots/agent-import-errors.ts
+#: packages/i18n/src/bots/agent-import-errors.ts
 msgid "These files or choices no longer match. Choose the files again."
 msgstr "Ці файли або вибори більше не збігаються. Виберіть файли знову."
 
@@ -17741,8 +17712,7 @@ msgstr "Цю резервну копію не вдалося прочитати.
 msgid "This bot can't use this item. Change it in the Vault, or dismiss the request."
 msgstr "Цей бот не може використати цей елемент. Змініть це в сховищі або відхиліть запит."
 
-#: apps/mobile/lib/bots/grok-bot-import.ts
-#: apps/web/src/lib/bots/agent-import-errors.ts
+#: packages/i18n/src/bots/agent-import-errors.ts
 msgid "This bot has no name. Review it to give it one."
 msgstr "У цього бота немає назви. Перегляньте його, щоб дати назву."
 
@@ -17855,13 +17825,11 @@ msgstr "Цю чернетку буде втрачено, якщо перезап
 msgid "This email already has an account. Sign in the way you did before, then link this sign-in method in settings."
 msgstr "Ця адреса вже має обліковий запис. Увійдіть так, як раніше, потім прив'яжіть цей спосіб входу в налаштуваннях."
 
-#: apps/mobile/lib/bots/grok-bot-import.ts
-#: apps/web/src/lib/bots/agent-import-errors.ts
+#: packages/i18n/src/bots/agent-import-errors.ts
 msgid "This export is newer than Rakazo can read. Update Rakazo and try again."
 msgstr "Цей експорт новіший, ніж Rakazo може прочитати. Оновіть Rakazo і спробуйте ще раз."
 
-#: apps/mobile/lib/bots/grok-bot-import.ts
-#: apps/web/src/lib/bots/agent-import-errors.ts
+#: packages/i18n/src/bots/agent-import-errors.ts
 msgid "This export is too large to import."
 msgstr "Цей експорт завеликий для імпорту."
 
@@ -17883,8 +17851,7 @@ msgstr "Цей файл завеликий для імпорту."
 msgid "This file is too large to preview. Share it to open it in another app."
 msgstr "Цей файл завеликий для попереднього перегляду. Поділіться ним, щоб відкрити в іншому застосунку."
 
-#: apps/mobile/lib/bots/grok-bot-import.ts
-#: apps/web/src/lib/bots/agent-import-errors.ts
+#: packages/i18n/src/bots/agent-import-errors.ts
 msgid "This import was already used. Choose the files again."
 msgstr "Цей імпорт уже використано. Виберіть файли знову."
 
@@ -18740,8 +18707,7 @@ msgstr "Оновити"
 msgid "Update available"
 msgstr "Доступне оновлення"
 
-#: apps/mobile/components/computers/computer-update-progress.tsx
-#: apps/web/src/components/computers/ComputerUpdateProgress.tsx
+#: packages/i18n/src/computer-usage.ts
 msgid "Update failed"
 msgstr "Оновлення не вдалося"
 
@@ -18798,12 +18764,7 @@ msgstr "Оновлено рутину «{name}»"
 msgid "Updates"
 msgstr "Оновлення"
 
-#. placeholder {0}: update.name
-#: apps/web/src/components/computers/ComputerUpdateProgress.tsx
-msgid "Updating {0}’s Computer"
-msgstr "Оновлюємо комп'ютер {0}"
-
-#: apps/mobile/components/computers/computer-update-progress.tsx
+#: packages/i18n/src/computer-usage.ts
 msgid "Updating {name}’s Computer"
 msgstr "Оновлюємо комп'ютер {name}"
 
@@ -18811,8 +18772,7 @@ msgstr "Оновлюємо комп'ютер {name}"
 msgid "Updating server…"
 msgstr "Оновлення сервера…"
 
-#: apps/mobile/components/computers/computer-update-progress.tsx
-#: apps/web/src/components/computers/ComputerUpdateProgress.tsx
+#: packages/i18n/src/computer-usage.ts
 msgid "Updating Team Computer"
 msgstr "Оновлюємо командний комп'ютер"
 
@@ -19395,9 +19355,8 @@ msgid "Weekends"
 msgstr "Вихідні"
 
 #: apps/mobile/app/(settings)/account.tsx
-#: apps/mobile/app/(settings)/spending-limit.tsx
 #: apps/web/src/components/billing/PlanUsage.tsx
-#: apps/web/src/components/billing/SpendingLimitSettings.tsx
+#: packages/i18n/src/billing.ts
 msgid "Weekly"
 msgstr "Щотижня"
 
@@ -19611,8 +19570,7 @@ msgstr "Прокинувся"
 msgid "Won't do"
 msgstr "Не робитиму"
 
-#: apps/mobile/app/(settings)/signup-survey.tsx
-#: apps/web/src/components/account/SignupSurvey.tsx
+#: packages/i18n/src/account/signup-survey.ts
 msgid "Work"
 msgstr "Робота"
 

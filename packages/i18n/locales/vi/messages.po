@@ -380,19 +380,19 @@ msgstr "{agent} được mời vào một nhóm"
 msgid "{amount} / {period}"
 msgstr "{amount} / {period}"
 
-#: apps/mobile/lib/account/spending-limit.ts
+#: packages/i18n/src/billing.ts
 msgid "{amount} a day"
 msgstr "{amount} mỗi ngày"
 
-#: apps/mobile/lib/account/spending-limit.ts
+#: packages/i18n/src/billing.ts
 msgid "{amount} a month"
 msgstr "{amount} mỗi tháng"
 
-#: apps/mobile/lib/account/spending-limit.ts
+#: packages/i18n/src/billing.ts
 msgid "{amount} a week"
 msgstr "{amount} mỗi tuần"
 
-#: apps/mobile/lib/account/spending-limit.ts
+#: packages/i18n/src/billing.ts
 msgid "{amount} in total"
 msgstr "{amount} tổng cộng"
 
@@ -400,19 +400,19 @@ msgstr "{amount} tổng cộng"
 msgid "{amount} left"
 msgstr "Còn {amount}"
 
-#: apps/mobile/lib/account/spending-limit.ts
+#: packages/i18n/src/billing.ts
 msgid "{amount} spent"
 msgstr "Đã chi {amount}"
 
-#: apps/mobile/lib/account/spending-limit.ts
+#: packages/i18n/src/billing.ts
 msgid "{amount} spent this month"
 msgstr "Đã chi {amount} tháng này"
 
-#: apps/mobile/lib/account/spending-limit.ts
+#: packages/i18n/src/billing.ts
 msgid "{amount} spent this week"
 msgstr "Đã chi {amount} tuần này"
 
-#: apps/mobile/lib/account/spending-limit.ts
+#: packages/i18n/src/billing.ts
 msgid "{amount} spent today"
 msgstr "Đã chi {amount} hôm nay"
 
@@ -1007,38 +1007,6 @@ msgstr "Giờ tổng hợp {sender}"
 msgid "{shared, plural, one {# shared connection} other {# shared connections}}"
 msgstr "{shared, plural, other {# kết nối dùng chung}}"
 
-#: apps/web/src/components/billing/SpendingLimitSettings.tsx
-msgid "{shown} a day"
-msgstr "{shown} mỗi ngày"
-
-#: apps/web/src/components/billing/SpendingLimitSettings.tsx
-msgid "{shown} a month"
-msgstr "{shown} mỗi tháng"
-
-#: apps/web/src/components/billing/SpendingLimitSettings.tsx
-msgid "{shown} a week"
-msgstr "{shown} mỗi tuần"
-
-#: apps/web/src/components/billing/SpendingLimitSettings.tsx
-msgid "{shown} in total"
-msgstr "{shown} tổng cộng"
-
-#: apps/web/src/components/billing/SpendingLimitSettings.tsx
-msgid "{shown} spent"
-msgstr "Đã chi {shown}"
-
-#: apps/web/src/components/billing/SpendingLimitSettings.tsx
-msgid "{shown} spent this month"
-msgstr "Đã chi {shown} tháng này"
-
-#: apps/web/src/components/billing/SpendingLimitSettings.tsx
-msgid "{shown} spent this week"
-msgstr "Đã chi {shown} tuần này"
-
-#: apps/web/src/components/billing/SpendingLimitSettings.tsx
-msgid "{shown} spent today"
-msgstr "Đã chi {shown} hôm nay"
-
 #: apps/web/src/components/messages/ArtifactFileCard.tsx
 msgid "{size} B"
 msgstr "{size} B"
@@ -1305,8 +1273,7 @@ msgstr "Một câu trả lời có thể trích dẫn tối đa {MAX_REPLY_QUOTE
 msgid "A sandbox limits access to your computer for added security. Using {hostLabel} lets bots work with your local files and tools."
 msgstr "Sandbox giới hạn truy cập vào máy của bạn để tăng bảo mật. Dùng {hostLabel} cho phép trợ lý làm việc với tệp và công cụ cục bộ của bạn."
 
-#: apps/mobile/lib/bots/grok-bot-import.ts
-#: apps/web/src/lib/bots/agent-import-errors.ts
+#: packages/i18n/src/bots/agent-import-errors.ts
 msgid "A selected workspace file cannot be imported. Untick it and try again."
 msgstr "Không thể nhập một tệp không gian làm việc đã chọn. Hãy bỏ chọn tệp đó rồi thử lại."
 
@@ -2007,21 +1974,20 @@ msgstr "Tất cả tác vụ"
 msgid "All time"
 msgstr "Toàn thời gian"
 
-#. js-lingui-explicit-id
-#: packages/i18n/src/vault.ts
-msgid "Allow"
-msgstr "Cho phép"
-
 #: apps/mobile/app/(settings)/messaging.tsx
-#: apps/mobile/components/integrations/tool-permissions.tsx
 #: apps/mobile/lib/pages/page-widget.tsx
 #: apps/mobile/lib/personal-calendar/device-calendar.ts
 #: apps/mobile/lib/settings/ai-consent.ts
 #: apps/web/src/components/BotEmailAddressField.tsx
 #: apps/web/src/components/call/AiDataConsentDialog.tsx
 #: apps/web/src/components/settings/ApprovalRulesSettings.tsx
-#: apps/web/src/pages/plugins/tool-permissions.tsx
 #: apps/web/src/pages/settings/MessagingSettingsPanel.tsx
+#: packages/i18n/src/approval-action.ts
+msgid "Allow"
+msgstr "Cho phép"
+
+#. js-lingui-explicit-id
+#: packages/i18n/src/vault.ts
 msgid "Allow"
 msgstr "Cho phép"
 
@@ -2296,11 +2262,11 @@ msgstr "Một dịch vụ bộ nhớ ngoài để lưu và gợi lại ngữ c�
 msgid "An HTTPS endpoint"
 msgstr "Một endpoint HTTPS"
 
-#: apps/web/src/lib/bots/agent-import-errors.ts
+#: packages/i18n/src/bots/agent-import-errors.ts
 msgid "An imported API key could not be checked. Try again."
 msgstr "Không kiểm tra được một khoá API đã nhập. Thử lại."
 
-#: apps/web/src/lib/bots/agent-import-errors.ts
+#: packages/i18n/src/bots/agent-import-errors.ts
 msgid "An imported API key could not be used. Untick it and try again."
 msgstr "Không dùng được một khoá API đã nhập. Bỏ chọn nó và thử lại."
 
@@ -2624,10 +2590,9 @@ msgstr "Tác phẩm"
 msgid "Artist"
 msgstr "Hoạ sĩ"
 
-#: apps/mobile/components/integrations/tool-permissions.tsx
 #: apps/mobile/components/settings/approval-settings-rows.tsx
 #: apps/web/src/components/settings/ApprovalRulesSettings.tsx
-#: apps/web/src/pages/plugins/tool-permissions.tsx
+#: packages/i18n/src/approval-action.ts
 msgid "Ask"
 msgstr "Hỏi"
 
@@ -3014,14 +2979,13 @@ msgstr "Gán trong màn hình nền"
 msgid "Birds"
 msgstr "Chim"
 
-#. js-lingui-explicit-id
-#: packages/i18n/src/vault.ts
+#: apps/web/src/components/settings/ApprovalRulesSettings.tsx
+#: packages/i18n/src/approval-action.ts
 msgid "Block"
 msgstr "Chặn"
 
-#: apps/mobile/components/integrations/tool-permissions.tsx
-#: apps/web/src/components/settings/ApprovalRulesSettings.tsx
-#: apps/web/src/pages/plugins/tool-permissions.tsx
+#. js-lingui-explicit-id
+#: packages/i18n/src/vault.ts
 msgid "Block"
 msgstr "Chặn"
 
@@ -3171,8 +3135,7 @@ msgstr "Trợ lý để hỏi"
 msgid "Bot's model"
 msgstr "Mô hình của trợ lý"
 
-#: apps/mobile/app/(settings)/signup-survey.tsx
-#: apps/web/src/components/account/SignupSurvey.tsx
+#: packages/i18n/src/account/signup-survey.ts
 msgid "Both"
 msgstr "Cả hai"
 
@@ -4212,6 +4175,7 @@ msgstr "Client secret (tuỳ chọn)"
 #: apps/mobile/components/integrations/mcp-oauth-client-setup.tsx
 #: apps/mobile/components/native/sheet-close-button.ios.tsx
 #: apps/mobile/components/native/sheet-close-button.tsx
+#: apps/mobile/lib/thread/send/thread-send.ts
 #: apps/web/src/components/ErrorBoundary.tsx
 #: apps/web/src/components/I18nBootstrap.tsx
 #: apps/web/src/components/integrations/McpOAuthClientSetup.tsx
@@ -4730,8 +4694,7 @@ msgstr "Kết nối của riêng tôi"
 msgid "Connect OAuth"
 msgstr "Kết nối OAuth"
 
-#: apps/mobile/lib/bots/grok-bot-import.ts
-#: apps/web/src/lib/bots/agent-import-errors.ts
+#: packages/i18n/src/bots/agent-import-errors.ts
 msgid "Connect this model's provider first."
 msgstr "Kết nối nhà cung cấp của mô hình này trước."
 
@@ -4965,6 +4928,7 @@ msgstr "Hội thoại, tên, bộ nhớ, nội dung tìm kiếm và ID của tr�
 #: apps/mobile/components/integrations/mcp-oauth-client-group.tsx
 #: apps/mobile/components/integrations/mcp-oauth-client-setup.tsx
 #: apps/mobile/components/messages/code-copy-button.tsx
+#: apps/mobile/lib/thread/send/thread-send.ts
 #: apps/web/src/components/account/FeedbackDialog.tsx
 #: apps/web/src/components/BotEmailAddressField.tsx
 #: apps/web/src/components/computers/PhonePairingSettings.tsx
@@ -4986,6 +4950,7 @@ msgstr "Hội thoại, tên, bộ nhớ, nội dung tìm kiếm và ID của tr�
 #: apps/web/src/pages/shell/bots/agent-import.tsx
 #: apps/web/src/pages/shell/chat/message-cards.tsx
 #: apps/web/src/pages/shell/chat/message-hover-actions.tsx
+#: apps/web/src/pages/shell/composer/diagnose-reply.tsx
 #: apps/web/src/pages/space/Artifacts.tsx
 msgid "Copied"
 msgstr "Đã sao chép"
@@ -5061,6 +5026,11 @@ msgstr "Sao chép nguồn sơ đồ"
 msgid "Copy export prompt"
 msgstr "Sao chép prompt xuất dữ liệu"
 
+#: apps/mobile/lib/thread/send/thread-send.ts
+#: apps/web/src/pages/shell/composer/diagnose-reply.tsx
+msgid "Copy failed"
+msgstr "Sao chép thất bại"
+
 #: apps/mobile/components/thread/message-row.tsx
 #: apps/web/src/pages/shell/chat/message-hover-actions.tsx
 msgid "Copy id"
@@ -5098,6 +5068,11 @@ msgstr "Sao chép prompt"
 #: apps/web/src/components/integrations/McpOAuthClientSetup.tsx
 msgid "Copy redirect URI"
 msgstr "Sao chép Redirect URI"
+
+#: apps/mobile/lib/thread/send/thread-send.ts
+#: apps/web/src/pages/shell/composer/diagnose-reply.tsx
+msgid "Copy report"
+msgstr "Sao chép báo cáo"
 
 #: apps/mobile/app/page-share.tsx
 #: apps/web/src/components/pages/PagePeople.tsx
@@ -5793,6 +5768,11 @@ msgstr "Không tải được thông tin đăng nhập."
 #: apps/mobile/app/collections/index.tsx
 msgid "Could not load CRM."
 msgstr "Không tải được CRM."
+
+#: apps/mobile/lib/thread/send/thread-send.ts
+#: apps/web/src/pages/shell/composer/diagnose-reply.tsx
+msgid "Could not load diagnostics"
+msgstr "Không thể tải dữ liệu chẩn đoán"
 
 #: apps/mobile/lib/thread/thread-paging.ts
 msgid "Could not load earlier messages"
@@ -7359,8 +7339,7 @@ msgstr "Tuỳ chỉnh {setting}"
 msgid "Customize bot avatar"
 msgstr "Tuỳ chỉnh avatar trợ lý"
 
-#: apps/mobile/app/(settings)/spending-limit.tsx
-#: apps/web/src/components/billing/SpendingLimitSettings.tsx
+#: packages/i18n/src/billing.ts
 msgid "Daily"
 msgstr "Hằng ngày"
 
@@ -7442,13 +7421,12 @@ msgstr "Đã từ chối"
 #: apps/mobile/app/(settings)/voice.tsx
 #: apps/mobile/app/bot-settings.tsx
 #: apps/mobile/components/bots/bot-look-picker.tsx
-#: apps/mobile/components/integrations/tool-permissions.tsx
 #: apps/web/src/components/computers/ComputerProviderSettings.tsx
 #: apps/web/src/pages/model-settings/deployment-model-settings.tsx
 #: apps/web/src/pages/model-settings/models-in-use.tsx
 #: apps/web/src/pages/model-settings/role-model-picker.tsx
-#: apps/web/src/pages/plugins/tool-permissions.tsx
 #: apps/web/src/pages/settings/VoiceSpeechModelRow.tsx
+#: packages/i18n/src/approval-action.ts
 #: packages/i18n/src/computer-usage.ts
 msgid "Default"
 msgstr "Mặc định"
@@ -7820,6 +7798,11 @@ msgstr "Nhà phát triển"
 #: apps/mobile/app/bot-settings.tsx
 msgid "Device voice"
 msgstr "Giọng nói của thiết bị"
+
+#: apps/mobile/components/composer/thread-composer.tsx
+#: apps/web/src/pages/shell/composer/composer-mentions.tsx
+msgid "Diagnose reply"
+msgstr "Chẩn đoán phản hồi"
 
 #: apps/mobile/components/messages/mermaid-diagram.tsx
 msgid "Diagram"
@@ -9196,8 +9179,7 @@ msgstr "Bắt đầu"
 msgid "Get the mobile app"
 msgstr "Tải ứng dụng di động"
 
-#: apps/mobile/components/computers/computer-update-progress.tsx
-#: apps/web/src/components/computers/ComputerUpdateProgress.tsx
+#: packages/i18n/src/computer-usage.ts
 msgid "Getting ready"
 msgstr "Đang chuẩn bị"
 
@@ -9311,9 +9293,8 @@ msgid "Groups"
 msgstr "Nhóm"
 
 #: apps/mobile/app/(settings)/agent-import.tsx
-#: apps/mobile/lib/bots/grok-bot-import.ts
-#: apps/web/src/lib/bots/agent-import-errors.ts
 #: apps/web/src/pages/shell/bots/bot-export-picker.tsx
+#: packages/i18n/src/bots/agent-import-errors.ts
 msgid "Groups can have at most 10 bots."
 msgstr "Mỗi nhóm có tối đa 10 trợ lý."
 
@@ -9917,9 +9898,8 @@ msgid "Instructions {position}"
 msgstr "Chỉ dẫn {position}"
 
 #: apps/mobile/app/(settings)/agent-import.tsx
-#: apps/mobile/lib/bots/grok-bot-import.ts
-#: apps/web/src/lib/bots/agent-import-errors.ts
 #: apps/web/src/pages/shell/bots/agent-import-plan.tsx
+#: packages/i18n/src/bots/agent-import-errors.ts
 msgid "Instructions are too long. Untick some files."
 msgstr "Chỉ dẫn quá dài. Bỏ chọn bớt một số tệp."
 
@@ -10068,7 +10048,7 @@ msgstr "Hội thoại, tệp và tác vụ định kỳ của nó sẽ bị xoá
 msgid "Its conversation, files, and routines will be permanently deleted. What should happen to its memories?"
 msgstr "Hội thoại, tệp và tác vụ định kỳ của nó sẽ bị xoá vĩnh viễn. Xử lý bộ nhớ của nó thế nào?"
 
-#: apps/web/src/lib/bots/agent-import-errors.ts
+#: packages/i18n/src/bots/agent-import-errors.ts
 msgid "Its instructions are longer than a bot can have."
 msgstr "Chỉ dẫn của nó dài hơn mức một trợ lý được phép."
 
@@ -10650,6 +10630,7 @@ msgstr "Đang tải nhà cung cấp giọng nói…"
 #: apps/web/src/pages/settings/PeerMessagesOverlay.tsx
 #: apps/web/src/pages/shell/bots/agent-import.tsx
 #: apps/web/src/pages/shell/chat/transcript.tsx
+#: apps/web/src/pages/shell/composer/diagnose-reply.tsx
 #: apps/web/src/pages/space/artifact-list.tsx
 #: apps/web/src/pages/space/Artifacts.tsx
 #: packages/i18n/src/computer-usage.ts
@@ -11347,7 +11328,7 @@ msgstr "Tháng"
 #: apps/mobile/app/paywall.tsx
 #: apps/web/src/components/billing/PlanControls.tsx
 #: apps/web/src/components/billing/PlanUsage.tsx
-#: apps/web/src/components/billing/SpendingLimitSettings.tsx
+#: packages/i18n/src/billing.ts
 #: packages/i18n/src/cron.ts
 msgid "Monthly"
 msgstr "Hằng tháng"
@@ -11562,9 +11543,8 @@ msgid "Needs an OAuth client ID"
 msgstr "Cần OAuth client ID"
 
 #: apps/mobile/app/(settings)/agent-import.tsx
-#: apps/mobile/lib/bots/grok-bot-import.ts
-#: apps/web/src/lib/bots/agent-import-errors.ts
 #: apps/web/src/pages/shell/bots/bot-export-picker.tsx
+#: packages/i18n/src/bots/agent-import-errors.ts
 msgid "Needs at least 2 imported bots."
 msgstr "Cần nhập ít nhất 2 trợ lý."
 
@@ -12111,8 +12091,12 @@ msgstr "Không tìm thấy máy chủ MCP từ xa nào"
 msgid "No reply"
 msgstr "Không trả lời"
 
-#: apps/mobile/app/(settings)/spending-limit.tsx
-#: apps/web/src/components/billing/SpendingLimitSettings.tsx
+#: apps/mobile/lib/thread/send/thread-send.ts
+#: apps/web/src/pages/shell/composer/diagnose-reply.tsx
+msgid "No reply to diagnose"
+msgstr "Không có phản hồi để chẩn đoán"
+
+#: packages/i18n/src/billing.ts
 msgid "No reset"
 msgstr "Không đặt lại"
 
@@ -12681,7 +12665,9 @@ msgid "Open {title}"
 msgstr "Mở {title}"
 
 #: apps/mobile/app/(settings)/account.tsx
+#: apps/mobile/lib/thread/send/thread-send.ts
 #: apps/web/src/components/account/FeedbackDialog.tsx
+#: apps/web/src/pages/shell/composer/diagnose-reply.tsx
 msgid "Open a GitHub issue"
 msgstr "Mở issue trên GitHub"
 
@@ -12972,8 +12958,7 @@ msgstr "OTA {id}, {date}"
 msgid "Other"
 msgstr "Khác"
 
-#: apps/mobile/components/integrations/tool-permissions.tsx
-#: apps/web/src/pages/plugins/tool-permissions.tsx
+#: packages/i18n/src/approval-action.ts
 msgid "Other actions"
 msgstr "Thao tác khác"
 
@@ -13342,9 +13327,8 @@ msgstr "Người"
 msgid "Persona"
 msgstr "Tính cách"
 
-#: apps/mobile/app/(settings)/signup-survey.tsx
 #: apps/mobile/app/index.tsx
-#: apps/web/src/components/account/SignupSurvey.tsx
+#: packages/i18n/src/account/signup-survey.ts
 msgid "Personal"
 msgstr "Cá nhân"
 
@@ -13959,8 +13943,7 @@ msgstr "Các tệp chỉ đọc đã được giữ lại."
 msgid "Read, reply to, and approve your bots' email conversations"
 msgstr "Đọc, trả lời và phê duyệt các cuộc trò chuyện qua email của trợ lý"
 
-#: apps/mobile/components/integrations/tool-permissions.tsx
-#: apps/web/src/pages/plugins/tool-permissions.tsx
+#: packages/i18n/src/approval-action.ts
 msgid "Reads"
 msgstr "Lượt đọc"
 
@@ -14059,9 +14042,8 @@ msgstr "Kết nối lại"
 msgid "Reconnect OAuth"
 msgstr "Kết nối lại OAuth"
 
-#: apps/mobile/components/computers/computer-update-progress.tsx
 #: apps/web/src/App.tsx
-#: apps/web/src/components/computers/ComputerUpdateProgress.tsx
+#: packages/i18n/src/computer-usage.ts
 msgid "Reconnecting"
 msgstr "Đang kết nối lại"
 
@@ -14130,37 +14112,27 @@ msgstr "Đang ghi: {0}"
 msgid "Recordings"
 msgstr "Bản ghi âm"
 
-#. placeholder {0}: update.name
-#: apps/web/src/components/computers/ComputerUpdateProgress.tsx
-msgid "Recovering {0}’s Computer"
-msgstr "Đang khôi phục máy tính của {0}"
-
-#: apps/mobile/components/computers/computer-update-progress.tsx
+#: packages/i18n/src/computer-usage.ts
 msgid "Recovering {name}’s Computer"
 msgstr "Đang khôi phục máy tính của {name}"
 
-#: apps/mobile/components/computers/computer-update-progress.tsx
-#: apps/web/src/components/computers/ComputerUpdateProgress.tsx
+#: packages/i18n/src/computer-usage.ts
 msgid "Recovering Team Computer"
 msgstr "Đang khôi phục máy tính nhóm"
 
-#: apps/mobile/components/computers/computer-update-progress.tsx
-#: apps/web/src/components/computers/ComputerUpdateProgress.tsx
+#: packages/i18n/src/computer-usage.ts
 msgid "Recovery failed"
 msgstr "Khôi phục thất bại"
 
-#: apps/mobile/components/computers/computer-update-progress.tsx
-#: apps/web/src/components/computers/ComputerUpdateProgress.tsx
+#: packages/i18n/src/computer-usage.ts
 msgid "Recovery is unavailable until the previous operation has stopped."
 msgstr "Chưa khôi phục được cho tới khi thao tác trước dừng hẳn."
 
-#: apps/mobile/components/computers/computer-update-progress.tsx
-#: apps/web/src/components/computers/ComputerUpdateProgress.tsx
+#: packages/i18n/src/computer-usage.ts
 msgid "Recovery restores the last saved workspace. Unsaved work may be lost."
 msgstr "Khôi phục sẽ đưa về không gian làm việc đã lưu gần nhất. Phần chưa lưu có thể bị mất."
 
-#: apps/mobile/components/computers/computer-update-progress.tsx
-#: apps/web/src/components/computers/ComputerUpdateProgress.tsx
+#: packages/i18n/src/computer-usage.ts
 msgid "Recreating the computer"
 msgstr "Đang tạo lại máy tính"
 
@@ -14698,6 +14670,11 @@ msgstr "Trả lời"
 msgid "Reply cancelled"
 msgstr "Đã huỷ trả lời"
 
+#: apps/mobile/lib/thread/send/thread-send.ts
+#: apps/web/src/pages/shell/composer/diagnose-reply.tsx
+msgid "Reply diagnostics"
+msgstr "Chẩn đoán phản hồi"
+
 #: apps/mobile/app/bot-settings.tsx
 #: apps/web/src/pages/shell/bots/bot-panel.tsx
 msgid "Reply in short texts"
@@ -14902,8 +14879,7 @@ msgstr "Khôi phục tác vụ"
 msgid "Restored"
 msgstr "Đã khôi phục"
 
-#: apps/mobile/components/computers/computer-update-progress.tsx
-#: apps/web/src/components/computers/ComputerUpdateProgress.tsx
+#: packages/i18n/src/computer-usage.ts
 msgid "Restoring your workspace"
 msgstr "Đang khôi phục không gian làm việc"
 
@@ -15430,8 +15406,7 @@ msgstr "Đã lưu, nhưng máy chủ này chỉ điền thông tin đăng nhập
 msgid "Saved."
 msgstr "Đã lưu."
 
-#: apps/mobile/components/computers/computer-update-progress.tsx
-#: apps/web/src/components/computers/ComputerUpdateProgress.tsx
+#: packages/i18n/src/computer-usage.ts
 msgid "Saving your workspace"
 msgstr "Đang lưu không gian làm việc"
 
@@ -16739,13 +16714,11 @@ msgstr "Đã có lỗi. Thử lại."
 msgid "Something went wrong. Try again."
 msgstr "Đã có lỗi. Thử lại."
 
-#: apps/mobile/lib/bots/grok-bot-import.ts
-#: apps/web/src/lib/bots/agent-import-errors.ts
+#: packages/i18n/src/bots/agent-import-errors.ts
 msgid "Something with the same name was just added. Try again."
 msgstr "Một mục cùng tên vừa được thêm. Thử lại."
 
-#: apps/mobile/lib/bots/grok-bot-import.ts
-#: apps/web/src/lib/bots/agent-import-errors.ts
+#: packages/i18n/src/bots/agent-import-errors.ts
 msgid "Something you chose cannot work here. Untick it and try again."
 msgstr "Một mục bạn chọn không dùng được ở đây. Bỏ chọn rồi thử lại."
 
@@ -17413,7 +17386,7 @@ msgstr "Có vẻ đó không phải URL"
 msgid "That group is busy. Try again in a moment."
 msgstr "Nhóm đó đang bận. Hãy thử lại sau giây lát."
 
-#: apps/web/src/lib/bots/agent-import-errors.ts
+#: packages/i18n/src/bots/agent-import-errors.ts
 msgid "That isn't a bot export from Rakazo."
 msgstr "Đó không phải bản xuất trợ lý từ Rakazo."
 
@@ -17421,7 +17394,7 @@ msgstr "Đó không phải bản xuất trợ lý từ Rakazo."
 msgid "That isn't a Grok Bot export. Choose the .zip or paste the Bot's whole reply."
 msgstr "Đây không phải dữ liệu xuất từ Grok Bot. Hãy chọn tệp .zip hoặc dán toàn bộ câu trả lời của trợ lý."
 
-#: apps/web/src/lib/bots/agent-import-errors.ts
+#: packages/i18n/src/bots/agent-import-errors.ts
 msgid "That isn't a Grok Bot export. Paste the Bot's whole reply."
 msgstr "Đó không phải bản xuất Grok Bot. Hãy dán toàn bộ câu trả lời của Bot."
 
@@ -17560,8 +17533,7 @@ msgstr "Nhà cung cấp nhận quá nhiều yêu cầu nên không trả lời �
 msgid "The provider refused the key this bot used for its reply."
 msgstr "Nhà cung cấp từ chối key mà trợ lý này dùng để trả lời."
 
-#: apps/mobile/lib/bots/grok-bot-import.ts
-#: apps/web/src/lib/bots/agent-import-errors.ts
+#: packages/i18n/src/bots/agent-import-errors.ts
 msgid "The reply looks cut off. Ask the Bot for the rest, then paste both."
 msgstr "Câu trả lời có vẻ bị cắt. Hãy nhờ Trợ lý gửi phần còn lại, rồi dán cả hai."
 
@@ -17650,8 +17622,7 @@ msgstr "Giao diện"
 msgid "These files are too large to import."
 msgstr "Các tệp này quá lớn để nhập."
 
-#: apps/mobile/lib/bots/grok-bot-import.ts
-#: apps/web/src/lib/bots/agent-import-errors.ts
+#: packages/i18n/src/bots/agent-import-errors.ts
 msgid "These files or choices no longer match. Choose the files again."
 msgstr "Các tệp hoặc lựa chọn này không còn khớp. Hãy chọn lại tệp."
 
@@ -17746,8 +17717,7 @@ msgstr "Không đọc được bản sao lưu này."
 msgid "This bot can't use this item. Change it in the Vault, or dismiss the request."
 msgstr "Trợ lý này không dùng được mục này. Hãy đổi trong Quản lý khoá, hoặc bỏ qua yêu cầu."
 
-#: apps/mobile/lib/bots/grok-bot-import.ts
-#: apps/web/src/lib/bots/agent-import-errors.ts
+#: packages/i18n/src/bots/agent-import-errors.ts
 msgid "This bot has no name. Review it to give it one."
 msgstr "Trợ lý này chưa có tên. Hãy xem lại để đặt tên."
 
@@ -17860,13 +17830,11 @@ msgstr "Bản nháp này sẽ mất nếu bạn khởi động lại ứng dụn
 msgid "This email already has an account. Sign in the way you did before, then link this sign-in method in settings."
 msgstr "Email này đã có tài khoản. Hãy đăng nhập theo cách bạn từng dùng, rồi liên kết phương thức đăng nhập này trong cài đặt."
 
-#: apps/mobile/lib/bots/grok-bot-import.ts
-#: apps/web/src/lib/bots/agent-import-errors.ts
+#: packages/i18n/src/bots/agent-import-errors.ts
 msgid "This export is newer than Rakazo can read. Update Rakazo and try again."
 msgstr "Bản xuất này mới hơn mức Rakazo đọc được. Hãy cập nhật Rakazo rồi thử lại."
 
-#: apps/mobile/lib/bots/grok-bot-import.ts
-#: apps/web/src/lib/bots/agent-import-errors.ts
+#: packages/i18n/src/bots/agent-import-errors.ts
 msgid "This export is too large to import."
 msgstr "Bản xuất này quá lớn để nhập."
 
@@ -17888,8 +17856,7 @@ msgstr "Tệp này quá lớn để nhập."
 msgid "This file is too large to preview. Share it to open it in another app."
 msgstr "Tệp này quá lớn để xem trước. Hãy chia sẻ tệp để mở trong ứng dụng khác."
 
-#: apps/mobile/lib/bots/grok-bot-import.ts
-#: apps/web/src/lib/bots/agent-import-errors.ts
+#: packages/i18n/src/bots/agent-import-errors.ts
 msgid "This import was already used. Choose the files again."
 msgstr "Lần nhập này đã được dùng. Hãy chọn lại tệp."
 
@@ -18745,8 +18712,7 @@ msgstr "Cập nhật"
 msgid "Update available"
 msgstr "Có bản cập nhật"
 
-#: apps/mobile/components/computers/computer-update-progress.tsx
-#: apps/web/src/components/computers/ComputerUpdateProgress.tsx
+#: packages/i18n/src/computer-usage.ts
 msgid "Update failed"
 msgstr "Cập nhật thất bại"
 
@@ -18803,12 +18769,7 @@ msgstr "Đã cập nhật tác vụ định kỳ \"{name}\""
 msgid "Updates"
 msgstr "Cập nhật"
 
-#. placeholder {0}: update.name
-#: apps/web/src/components/computers/ComputerUpdateProgress.tsx
-msgid "Updating {0}’s Computer"
-msgstr "Đang cập nhật máy tính của {0}"
-
-#: apps/mobile/components/computers/computer-update-progress.tsx
+#: packages/i18n/src/computer-usage.ts
 msgid "Updating {name}’s Computer"
 msgstr "Đang cập nhật máy tính của {name}"
 
@@ -18816,8 +18777,7 @@ msgstr "Đang cập nhật máy tính của {name}"
 msgid "Updating server…"
 msgstr "Đang cập nhật máy chủ…"
 
-#: apps/mobile/components/computers/computer-update-progress.tsx
-#: apps/web/src/components/computers/ComputerUpdateProgress.tsx
+#: packages/i18n/src/computer-usage.ts
 msgid "Updating Team Computer"
 msgstr "Đang cập nhật máy tính nhóm"
 
@@ -19400,9 +19360,8 @@ msgid "Weekends"
 msgstr "Cuối tuần"
 
 #: apps/mobile/app/(settings)/account.tsx
-#: apps/mobile/app/(settings)/spending-limit.tsx
 #: apps/web/src/components/billing/PlanUsage.tsx
-#: apps/web/src/components/billing/SpendingLimitSettings.tsx
+#: packages/i18n/src/billing.ts
 msgid "Weekly"
 msgstr "Hằng tuần"
 
@@ -19616,8 +19575,7 @@ msgstr "Đã đánh thức"
 msgid "Won't do"
 msgstr "Sẽ không làm"
 
-#: apps/mobile/app/(settings)/signup-survey.tsx
-#: apps/web/src/components/account/SignupSurvey.tsx
+#: packages/i18n/src/account/signup-survey.ts
 msgid "Work"
 msgstr "Công việc"
 

@@ -313,7 +313,8 @@ export function startCall(call: StartCallOptions): void {
     }, neverStarted);
   else startAudio();
   function startAudio() {
-    if (call.realtime && typeof WebSocket !== "undefined") {
+    const hasSocket = typeof WebSocket !== "undefined";
+    if (call.realtime && (hasSocket || call.realtimeOnly)) {
       liveMode = true;
       liveOnly = call.realtimeOnly === true;
       // Already picked up, so it connects rather than rings.
@@ -338,6 +339,7 @@ export function startCall(call: StartCallOptions): void {
         subscribeLegacyAudio();
         openTurns(state.connectedAt ?? undefined, reason);
       };
+      if (!hasSocket) return fallback();
       const spaceId = callSpaceId;
       const connect = () =>
         import("./live-voice-client.js")

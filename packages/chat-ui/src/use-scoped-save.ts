@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 
 /** A save owns its scope until settlement. Only the screen still showing it gets callbacks. */
 export function useScopedSave<Input, Saved, Scope extends { key: string }>(options: {
@@ -18,7 +18,9 @@ export function useScopedSave<Input, Saved, Scope extends { key: string }>(optio
   const inFlight = useRef(new Set<string>());
   // What the screen shows by the time a save ends, which can differ from what it was started for.
   const shownScope = useRef(scopeNow);
-  shownScope.current = scopeNow;
+  useLayoutEffect(() => {
+    shownScope.current = scopeNow;
+  }, [scopeNow]);
   const mounted = useRef(false);
   useEffect(() => {
     mounted.current = true;
