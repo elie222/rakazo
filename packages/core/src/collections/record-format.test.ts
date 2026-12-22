@@ -1,6 +1,18 @@
 import type { CollectionField } from "@rakazo/contracts";
 import { describe, expect, it } from "vitest";
-import { formatFieldValue } from "./record-format.js";
+import { collectionRecordTitle, formatFieldValue } from "./record-format.js";
+
+it("uses the current option label when a select supplies the record title", () => {
+  const field: CollectionField = {
+    id: "stage",
+    name: "Stage",
+    type: "select",
+    primary: true,
+    options: [{ id: "s1", label: "In progress" }],
+  };
+  const record = { values: { stage: "s1", title: "Fallback" } };
+  expect(collectionRecordTitle([field], record, "Untitled")).toBe("In progress");
+});
 
 describe("formatFieldValue", () => {
   it("shows option labels for a multi-select field instead of option ids", () => {
