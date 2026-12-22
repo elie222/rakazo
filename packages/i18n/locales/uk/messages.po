@@ -17495,6 +17495,11 @@ msgstr "Модель досягла ліміту вихідних даних, н
 
 #. js-lingui-explicit-id
 #: packages/i18n/src/run-error.ts
+msgid "The model provider blocked this request. Rephrase it or choose another model."
+msgstr "Постачальник моделі заблокував цей запит. Переформулюйте його або виберіть іншу модель."
+
+#. js-lingui-explicit-id
+#: packages/i18n/src/run-error.ts
 msgid "The model provider rejected the request as too large. Send less content or choose another model."
 msgstr "Постачальник моделі відхилив запит як завеликий. Надішліть менше вмісту або виберіть іншу модель."
 

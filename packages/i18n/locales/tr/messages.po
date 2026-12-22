@@ -17500,6 +17500,11 @@ msgstr "Model, yanıtını bitirmeden çıktı sınırına ulaştı."
 
 #. js-lingui-explicit-id
 #: packages/i18n/src/run-error.ts
+msgid "The model provider blocked this request. Rephrase it or choose another model."
+msgstr "Model sağlayıcı bu isteği engelledi. İsteği yeniden ifade edin veya başka bir model seçin."
+
+#. js-lingui-explicit-id
+#: packages/i18n/src/run-error.ts
 msgid "The model provider rejected the request as too large. Send less content or choose another model."
 msgstr "Model sağlayıcısı isteği çok büyük olduğu için reddetti. Daha az içerik gönder veya başka bir model seç."
 

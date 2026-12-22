@@ -17500,6 +17500,11 @@ msgstr "모델이 답변을 끝내기 전에 출력 한도에 도달했습니다
 
 #. js-lingui-explicit-id
 #: packages/i18n/src/run-error.ts
+msgid "The model provider blocked this request. Rephrase it or choose another model."
+msgstr "모델 제공자에서 이 요청을 차단했습니다. 요청을 다르게 표현하거나 다른 모델을 선택하세요."
+
+#. js-lingui-explicit-id
+#: packages/i18n/src/run-error.ts
 msgid "The model provider rejected the request as too large. Send less content or choose another model."
 msgstr "모델 제공업체가 요청이 너무 크다며 거부했습니다. 보내는 내용을 줄이거나 다른 모델을 선택하세요."
 

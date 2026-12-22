@@ -17500,6 +17500,11 @@ msgstr "मॉडल अपना जवाब पूरा करने से 
 
 #. js-lingui-explicit-id
 #: packages/i18n/src/run-error.ts
+msgid "The model provider blocked this request. Rephrase it or choose another model."
+msgstr "मॉडल प्रदाता ने इस अनुरोध को ब्लॉक कर दिया। इसे दूसरे शब्दों में लिखें या कोई दूसरा मॉडल चुनें।"
+
+#. js-lingui-explicit-id
+#: packages/i18n/src/run-error.ts
 msgid "The model provider rejected the request as too large. Send less content or choose another model."
 msgstr "मॉडल प्रोवाइडर ने अनुरोध को बहुत बड़ा बताकर अस्वीकार कर दिया। कम सामग्री भेजें या कोई दूसरा मॉडल चुनें।"
 
