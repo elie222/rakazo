@@ -162,8 +162,8 @@ export default function SearchSheet() {
         !isCurrent() ||
         generation !== currentSessionGeneration() ||
         apiBase !== currentApiBase() ||
-        (selectionSeq !== undefined &&
-          (selectionSeq !== spaceSelectionSeq() || selectedSpaceId() !== row.spaceId))
+        (selectionSeq ?? initialSeq) !== spaceSelectionSeq() ||
+        (selectionSeq !== undefined && selectedSpaceId() !== row.spaceId)
       )
         return;
       // Replace removes the sheet from history while preserving messageId search jumps.
