@@ -265,3 +265,20 @@ it("retires a rejection draft when a refresh replaces the request for the same b
   await act(async () => button("Reject")!.click());
   expect(container.querySelector("textarea")!.value).toBe("");
 });
+
+it("keeps the submitted reason fixed until the review settles", async () => {
+  const review = deferred();
+  bots.reviewTemplateShare.mockReturnValue(review.promise);
+  const { reason } = await openRejection();
+  await act(async () =>
+    container.querySelector<HTMLButtonElement>('button[type="submit"]')!.click(),
+  );
+  expect(bots.reviewTemplateShare).toHaveBeenCalledWith({
+    id: "request",
+    decision: "reject",
+    reason: "Needs changes",
+  });
+  expect(reason.readOnly || reason.disabled).toBe(true);
+  await act(async () => review.resolve());
+  expect(container.querySelector("form")).toBeNull();
+});

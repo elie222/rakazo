@@ -191,6 +191,7 @@ export function SharedBotsPanel() {
               aria-label={t`Reason`}
               placeholder={t`Reason`}
               value={reason}
+              readOnly={review.pending}
               maxLength={1000}
               required
               autoFocus
