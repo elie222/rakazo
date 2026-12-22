@@ -858,7 +858,7 @@ export const Transcript = memo(function Transcript({
                                   block.kind === "mcp_approval" ||
                                   block.kind === "tool_question",
                               )
-                            ? "relative w-full min-w-0 max-w-[min(calc(100%_-_8rem),36rem)] [@media(hover:none)]:max-w-xl"
+                            ? "relative w-fit min-w-0 max-w-[min(calc(100%_-_8rem),36rem)] [@media(hover:none)]:max-w-xl"
                             : // Product cards scroll across the transcript, wider than a bubble, but
                               // still leave room for the actions beside them.
                               message.blocks.some((block) => block.kind === "products")
@@ -866,7 +866,6 @@ export const Transcript = memo(function Transcript({
                               : `relative ${
                                   message.blocks.some(
                                     (block) =>
-                                      block.kind === "app_connect" ||
                                       block.kind === "page" ||
                                       block.kind === "computer" ||
                                       block.kind === "phone_call" ||
