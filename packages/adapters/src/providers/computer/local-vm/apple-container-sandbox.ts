@@ -166,6 +166,7 @@ export class AppleContainerSandboxProvider extends ImageComputerSandbox {
       homePath: string;
       providerRef?: string;
       providerKind?: ComputerRef["kind"];
+      resumeOnly?: boolean;
     } & LocalVmProvisionOptions,
     context: AdapterContext,
   ): Promise<ComputerRef> {
@@ -191,9 +192,11 @@ export class AppleContainerSandboxProvider extends ImageComputerSandbox {
         await this.waitForReady(name, request.botId, context);
         return reused;
       }
-      if (existing) await this.remove(name);
+      if (existing && !request.resumeOnly) await this.remove(name);
     }
     await this.removeOrphans(request.botId, request.providerRef, signal);
+    if (request.resumeOnly)
+      throw sandboxNotFoundError(`VM computer ${request.providerRef} is no longer running`);
     await request.beforeLocalVmCreate?.();
     const name = `rakazo-${randomUUID()}`;
     const fresh: ComputerRef = {

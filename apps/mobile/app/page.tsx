@@ -18,6 +18,7 @@ import {
   pageSourceRequest,
   pageStateRequest,
 } from "@rakazo/core";
+import { bestEffort } from "@rakazo/logging/best-effort";
 import { webTokensForAppearance } from "@rakazo/ui-tokens";
 import * as Clipboard from "expo-clipboard";
 import { Stack, useFocusEffect, useLocalSearchParams, useNavigation, useRouter } from "expo-router";
@@ -36,13 +37,17 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { ReplyDismissButton } from "../components/composer/reply-dismiss-button";
 import { SandboxedHtmlPreview } from "../components/media/sandboxed-html-preview";
 import { NativeActionButton } from "../components/native/native-action-button";
+import type { PagePinMenuProps } from "../components/pages/page-pin-menu";
+import { PagePinMenu } from "../components/pages/page-pin-menu";
 import { QuoteSheet } from "../components/thread/quote-sheet";
 import { currentApiBase } from "../lib/api/api";
+import { errorText } from "../lib/api/user-error";
 import { useTopBarInset } from "../lib/layout/floating-header";
 import { useSideInsets } from "../lib/layout/side-insets";
 import { useMobileTokens, useResolvedAppearance } from "../lib/native/native";
 import { HEADER_CONTROL_SIZE } from "../lib/native/native-controls";
 import { askPageBot } from "../lib/pages/page-ask";
+import { usePageLists } from "../lib/pages/page-lists";
 import { PageLoadFailure } from "../lib/pages/page-load-failure";
 import { usePageRoutineAction } from "../lib/pages/page-routine-action";
 import { createPageSourceReader } from "../lib/pages/page-source";
@@ -58,13 +63,13 @@ import {
   pageMessage,
 } from "../lib/pages/pages";
 import { usePageTap } from "../lib/pages/use-page-tap";
+import { rpcQuery, useSave } from "../lib/query/query";
 
 type Loaded =
   | { status: "loading" }
   | { status: "error"; error: unknown }
   | { status: "ready"; page: PageDetail; document: string };
 
-/** A page full screen: the page itself under a close button and a share button. */
 export default function PageScreen() {
   const { pageId, widgetOpen } = useLocalSearchParams<{ pageId: string; widgetOpen?: string }>();
   return <PageReader key={pageId} pageId={pageId} widgetOpen={widgetOpen} />;
@@ -81,6 +86,41 @@ function PageReader({ pageId, widgetOpen }: { pageId: string; widgetOpen?: strin
   // Pages paint the web palette's background; the screen around them matches it.
   const pageBackground = webTokensForAppearance(theme).background;
   const [loaded, setLoaded] = useState<Loaded>({ status: "loading" });
+  const pin = useSave({
+    save: async (input: { destination: "chat" | "sidebar"; pinned: boolean }, send) => {
+      try {
+        return await send("pages/pin", { pageId, ...input });
+      } catch (error) {
+        // The write may have committed before the reply was lost.
+        const current = await bestEffort("check page pins", send("pages/get", { pageId }));
+        if (!current) throw error;
+        const checked = input.destination === "chat" ? !!current.chatPinned : current.pinned;
+        if (checked !== input.pinned) throw error;
+        return current;
+      }
+    },
+    stale: [
+      rpcQuery("pins/list", {}).queryKey.slice(0, -1),
+      rpcQuery("pages/chatPins", {}).queryKey.slice(0, -1),
+    ],
+    onSaved: ({ pinned, chatPinned }) =>
+      setLoaded((current) =>
+        current.status === "ready"
+          ? { ...current, page: { ...current.page, pinned, chatPinned } }
+          : current,
+      ),
+    onFailed: (error) => Alert.alert(t`Could not update pin`, errorText(error, t`Try again.`)),
+  });
+  const page = loaded.status === "ready" ? loaded.page : undefined;
+  const pinOptions = [
+    ...(page && pageChat(page)
+      ? [{ id: "chat" as const, title: t`In chat`, checked: !!page.chatPinned }]
+      : []),
+    { id: "sidebar" as const, title: t`In chat list`, checked: !!page?.pinned },
+  ].map((option) => ({
+    ...option,
+    onPress: () => pin.run({ destination: option.id, pinned: !option.checked }),
+  }));
   const [attempt, setAttempt] = useState(0);
 
   const topBarInset = useTopBarInset();
@@ -133,6 +173,7 @@ function PageReader({ pageId, widgetOpen }: { pageId: string; widgetOpen?: strin
             ask: pageAsks(page),
             runRoutine: pageOffersRoutine(page),
             live: true,
+            lists: true,
             state: page.readerState,
           },
         );
@@ -148,6 +189,10 @@ function PageReader({ pageId, widgetOpen }: { pageId: string; widgetOpen?: strin
     };
   }, [pageId, widgetOpen, theme, t, attempt]);
 
+  const lists = usePageLists(
+    page?.id === pageId ? page : undefined,
+    loaded.status === "ready" ? loaded.document : undefined,
+  );
   const openLink = useNativeLinkConfirm();
   const stateSaver = usePageStateSaver(pageId);
   // A page still on screen while another loads saves nothing under the new page.
@@ -182,6 +227,9 @@ function PageReader({ pageId, widgetOpen }: { pageId: string; widgetOpen?: strin
       const allowed = pageActionAllowed(tappedAt.current, Date.now());
       const message = pageMessage(data) as { type?: unknown; text?: unknown } | null;
       const page = loaded.status === "ready" ? loaded.page : null;
+      // Keys pressed in the page are not seen here, so a list change needs a tap on the page
+      // since it opened rather than one just now.
+      if (lists?.receive(message, tappedAt.current !== null, answer)) return;
       const source = pageSourceRequest(message);
       if (source) {
         // Reads need no tap, and only this screen's own page is read: the page names the source.
@@ -251,7 +299,19 @@ function PageReader({ pageId, widgetOpen }: { pageId: string; widgetOpen?: strin
           .then((ok) => answer(pageCopyResult(copy.id, ok !== false)));
       }
     },
-    [openLink, loaded, citations, openReply, t, offerRoutine, pageId, router, saving, stateSaver],
+    [
+      openLink,
+      lists,
+      loaded,
+      citations,
+      openReply,
+      t,
+      offerRoutine,
+      pageId,
+      router,
+      saving,
+      stateSaver,
+    ],
   );
 
   return (
@@ -361,7 +421,13 @@ function PageReader({ pageId, widgetOpen }: { pageId: string; widgetOpen?: strin
             <Stack.Toolbar.Button icon="xmark" accessibilityLabel={t`Close`} onPress={close} />
           </Stack.Toolbar>
           {loaded.status === "ready" ? (
-            <PageActions page={loaded.page} review={review} share={share} />
+            <PageActions
+              pinOptions={pinOptions}
+              pinPending={pin.pending}
+              page={loaded.page}
+              review={review}
+              share={share}
+            />
           ) : null}
         </>
       ) : (
@@ -378,6 +444,7 @@ function PageReader({ pageId, widgetOpen }: { pageId: string; widgetOpen?: strin
           />
           {loaded.status === "ready" ? (
             <View style={styles.actions}>
+              <PagePinMenu options={pinOptions} pending={pin.pending} />
               <NativeActionButton
                 accessibilityLabel={t`Review page`}
                 icon={{ ios: "bubble", android: "chatbubble-outline", size: 20 }}
@@ -401,10 +468,14 @@ function PageReader({ pageId, widgetOpen }: { pageId: string; widgetOpen?: strin
 }
 
 function PageActions({
+  pinOptions,
+  pinPending,
   page,
   review,
   share,
 }: {
+  pinOptions: PagePinMenuProps["options"];
+  pinPending: boolean;
   page: PageDetail;
   review: () => void;
   share: () => void;
@@ -414,6 +485,9 @@ function PageActions({
   return (
     <Stack.Toolbar placement="right">
       {widget ? <Stack.Toolbar.Button icon="rectangle.grid.2x2" {...widget} /> : null}
+      <Stack.Toolbar.View>
+        <PagePinMenu options={pinOptions} pending={pinPending} />
+      </Stack.Toolbar.View>
       <Stack.Toolbar.Button icon="bubble" accessibilityLabel={t`Review page`} onPress={review} />
       <Stack.Toolbar.Button
         icon="square.and.arrow.up"

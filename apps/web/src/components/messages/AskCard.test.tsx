@@ -7,12 +7,15 @@ import {
   BLOCKED_ITEM_ANSWER,
   UNCHOSEN_ITEM_ANSWER,
 } from "@rakazo/contracts";
+import { deferred, flush } from "@rakazo/core/test-async";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import type { ReactNode } from "react";
 import { act } from "react";
 import type { Root } from "react-dom/client";
 import { createRoot } from "react-dom/client";
+import { MemoryRouter, Route, Routes } from "react-router-dom";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import ConversationAsksPage from "../../pages/ConversationAsksPage";
 
 const favicon = vi.hoisted(() => ({ icon: null as string | null, asked: [] as string[] }));
 vi.mock("@rakazo/chat-ui/web", () => ({
@@ -520,6 +523,39 @@ it("says Apply now on the card whose approval replaces a bot's instructions", as
   expect(button("Allow once")).toBeUndefined();
 });
 
+it.each([false, true])("previews the email before approval (long: %s)", async (long) => {
+  const answer = vi.fn();
+  await render(
+    {
+      kind: "ask",
+      text: "Send email?",
+      status: "pending",
+      approvalEffectId: "effect",
+      emailRecipients: ["copy@example.test"],
+      emailEnvelope: { to: ["reports@example.test"], cc: ["copy@example.test"] },
+      detailFormat: "text",
+      detail:
+        "Weekly totals\n\nHere are the figures." + (long ? " More.".repeat(120) + " End." : ""),
+      actions: [
+        { id: "allow", label: "Allow once" },
+        { id: "always", label: "Allow recipients for this bot" },
+        { id: "deny", label: "Deny" },
+      ],
+    },
+    undefined,
+    answer,
+  );
+  expect(container.textContent).toContain("reports@example.test");
+  expect(container.textContent).toContain("copy@example.test");
+  expect(container.textContent).toContain("Weekly totals");
+  expect(container.textContent).toContain("Here are the figures.");
+  if (long) {
+    expect(container.textContent).not.toContain("End.");
+    await act(async () => button("Show more")!.click());
+    expect(container.textContent).toContain("End.");
+  } else expect(button("Show more")).toBeUndefined();
+  expect(answer).not.toHaveBeenCalled();
+});
 it("offers Always allow only when the approval card does", async () => {
   const card: AskBlock = {
     kind: "ask",
@@ -1360,4 +1396,79 @@ it("decodes Markdown escapes in settled approval titles", async () => {
   expect(container.querySelector('[data-testid="settled-approval"]')?.textContent).toContain(
     "Use Foo_Bar*app on your computer",
   );
+});
+
+const question = {
+  id: "message",
+  runId: "run",
+  blocks: [
+    {
+      kind: "ask",
+      text: "Which city?",
+      status: "pending",
+      actions: [
+        { id: "paris", label: "Paris" },
+        { id: "london", label: "London" },
+      ],
+    },
+  ],
+};
+
+async function openConversation() {
+  const client = new QueryClient({
+    defaultOptions: { queries: { retry: false, gcTime: Infinity } },
+  });
+  await act(async () => {
+    root.render(
+      <QueryClientProvider client={client}>
+        <MemoryRouter initialEntries={["/app/c/sample?space=team"]}>
+          <Routes>
+            <Route path="/app/c/:conversationId" element={<ConversationAsksPage />} />
+          </Routes>
+        </MemoryRouter>
+      </QueryClientProvider>,
+    );
+  });
+  await act(flush);
+}
+
+it("conversation lifecycle keeps one stream across the initial read and catch-up", async () => {
+  const first = deferred<void>();
+  const stop = deferred<void>();
+  const opened = vi.fn();
+  let initial = true;
+  const asks = vi.fn(async () => {
+    if (initial) {
+      initial = false;
+      await first.promise;
+      return { title: "Planning", messages: [question] };
+    }
+    return { title: "Planning", messages: [] };
+  });
+  Object.assign(rpc, {
+    externalConversations: { asks },
+    notifications: {
+      subscribe: async function* () {
+        opened();
+        yield { type: "runs" };
+        await stop.promise;
+      },
+    },
+  });
+  try {
+    await openConversation();
+    expect(asks).toHaveBeenCalledTimes(1);
+    first.resolve();
+    await act(flush);
+    await act(flush);
+    await act(flush);
+    expect(opened).toHaveBeenCalledTimes(1);
+    expect(asks).toHaveBeenCalledTimes(2);
+    expect(container.textContent).toContain("Nothing is waiting on you here.");
+  } finally {
+    await act(async () => root.render(null));
+    stop.resolve();
+    Reflect.deleteProperty(rpc, "externalConversations");
+    Reflect.deleteProperty(rpc, "notifications");
+  }
 });

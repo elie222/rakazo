@@ -5,6 +5,7 @@ import {
   activeThreadRuns,
   buildComposerMentionOptions,
   chatUserBubbleColors,
+  composerMentionGroup,
   isComposingProgress,
   isRunWaitingOnUser,
   isRunWorking,
@@ -292,18 +293,11 @@ export function Thread({ sessionEpoch, userId }: { sessionEpoch: number; userId:
     [userId, botId, groupId, shownThreadId],
   );
   const attachments = useThreadAttachments({ botId, groupId, readOnly, uploadConfig, draftScope });
-  const echoed = useMemo(
-    () =>
-      snap && (snap.groupId ?? snap.botId) === threadKey
-        ? new Set(
-            snap.messages.flatMap((message) =>
-              message.role === "user" && message.seq !== undefined ? [message.seq] : [],
-            ),
-          )
-        : undefined,
-    [snap, threadKey],
+  const feedback = useThreadFeedback(
+    sideThreadId ?? threadKey,
+    newClientId,
+    snap && (snap.groupId ?? snap.botId) === threadKey ? snap.messages : undefined,
   );
-  const feedback = useThreadFeedback(sideThreadId ?? threadKey, newClientId, echoed);
   const { error, errorFromFetch, setError } = feedback;
   const setFetchError = (value: string | null) => setError(value, { fetch: true });
   const [selectableText, setSelectableText] = useState<string | null>(null);
@@ -316,35 +310,28 @@ export function Thread({ sessionEpoch, userId }: { sessionEpoch: number; userId:
   // The group's members in its order, once the chat or its group list has loaded them; the
   // title seats the inbox's copy until then.
   const groupMembers = threadGroupMembers(groupId, snap, mentionGroups);
+  const spaceId = uploadConfig?.spaceId;
+  const people = useScreenQuery(rpcQuery("spaces/members/list", { spaceId: spaceId ?? "" }), {
+    enabled: inGroup && Boolean(spaceId),
+  }).data?.members;
   const composerMentionTargets = useMemo(
     () =>
       buildComposerMentionOptions({
         query: "",
-        includeEveryone: inGroup,
-        currentGroupId: groupId,
-        groupMemberNames: groupMembers?.map((member) => member.name),
-        groupMemberBotIds: groupMembers?.map((member) => member.botId),
-        bots: mentionBots.map((bot) => ({
-          id: bot.id,
-          name: bot.name,
-          color: bot.color,
-          avatarSet: bot.avatarSet,
-        })),
-        groups: mentionGroups.map((group) => ({ id: group.id, name: group.name })),
-        routines: mentionRoutines.map((routine) => ({
-          id: routine.id,
-          name: routine.name,
-          crons: routine.crons,
-          botId: routine.botId,
-          botName: routine.botName,
-        })),
+        ...composerMentionGroup(groupId, groupMembers),
+        people,
+        myUserId: userId,
+        bots: mentionBots,
+        groups: mentionGroups,
+        routines: mentionRoutines,
         connectors: mentionConnectors,
         cronLabels: cronLabels(locale),
       }),
     [
       groupId,
       groupMembers,
-      inGroup,
+      people,
+      userId,
       locale,
       mentionBots,
       mentionConnectors,
@@ -586,6 +573,7 @@ export function Thread({ sessionEpoch, userId }: { sessionEpoch: number; userId:
     currentBotStatus,
     canManageAccess: currentBot?.canManageAccess,
     composingBots,
+    pinnedPages: pins.pages,
     onShowPins: pins.show,
     onShowCart: cart.show,
     cartCount: cart.count,

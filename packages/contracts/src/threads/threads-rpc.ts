@@ -12,6 +12,7 @@ import { NativeCalendarRequest } from "../native-device/native-device.js";
 import { CalendarResponse } from "../personal-calendar/personal-calendar.js";
 import { botId } from "../rpc/inputs.js";
 import { SpaceChangeKind } from "../spaces/space.js";
+import { CodeModeActivity } from "./code-mode.js";
 import { ProductEventSchema } from "./events.js";
 import {
   ExternalConversationAsksSchema,
@@ -98,6 +99,9 @@ export const threadsRpc = {
         }),
       )
       .output(ThreadMessagePageSchema),
+    codeModeActivity: oc
+      .input(z.object({ threadId: Id, messageId: Id }))
+      .output(z.array(CodeModeActivity)),
     /** The whole chat as a Markdown file, for anyone who can read it. */
     exportMarkdown: oc
       .input(threadTarget)
@@ -134,6 +138,9 @@ export const threadsRpc = {
         }),
       )
       .output(z.object({ accepted: z.boolean() })),
+    diagnose: oc
+      .input(chatTarget.safeExtend({ messageId: Id.optional(), expectedThreadId: Id.optional() }))
+      .output(z.string().nullable()),
     pins: oc.input(chatTarget).output(z.array(PinnedMessageSchema)),
     createReplyPage: oc
       .input(chatTarget.safeExtend({ messageId: Id }))

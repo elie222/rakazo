@@ -40,7 +40,7 @@ afterEach(() => {
 });
 
 /** Thread reads held until the test releases them, so the chat can change first. */
-function heldRpc() {
+function heldRpc(withTarget = false) {
   const held = deferred();
   const rpc = {
     threads: {
@@ -48,22 +48,27 @@ function heldRpc() {
         await held.promise;
         return { threadId: "thread-a", messages: [], olderCursor: null };
       }),
-      messages: vi.fn(async () => {
+      messages: vi.fn(async ({ around }: { around: { messageId: string } }) => {
         await held.promise;
-        return { threadId: "thread-a", messages: [], olderCursor: null };
+        const messages = withTarget ? [{ id: around.messageId, seq: 1, blocks: [] }] : [];
+        return { threadId: "thread-a", messages, olderCursor: null };
       }),
     },
   } as unknown as ReturnType<typeof createSpaceRpc>;
-  return { rpc, release: held.resolve };
+  return { rpc, release: held.resolve, reject: held.reject };
 }
 
 function Harness({
   rpc,
   locations,
   navigateRef,
+  jumpRef,
+  commitSnapshot = () => undefined,
 }: {
   rpc: ReturnType<typeof createSpaceRpc>;
   locations: string[];
+  jumpRef?: { current: ((id: string) => void) | null };
+  commitSnapshot?: ThreadState["commitSnapshot"];
   navigateRef: { current: NavigateFunction | null };
 }) {
   const { kind, id } = useParams();
@@ -77,7 +82,7 @@ function Harness({
   activeGroupId.current = inGroup ? id : undefined;
   const thread = {
     snapshot: null,
-    commitSnapshot: () => undefined,
+    commitSnapshot,
     routines: [],
     setRoutines: () => undefined,
     routinesBotId: null,
@@ -87,7 +92,7 @@ function Harness({
     messageScroll: useRef<HTMLDivElement>(null),
     pinnedAroundRef: useRef(null),
   } as unknown as ThreadState;
-  useMessageJump({
+  const jump = useMessageJump({
     rpc,
     queries,
     thread,
@@ -105,6 +110,7 @@ function Harness({
     editRoutine: () => undefined,
     resetRoutineTarget: () => undefined,
   });
+  if (jumpRef) jumpRef.current = jump.jumpToReplyMessage;
   useEffect(() => {
     locations.push(`${location.pathname}${location.search}`);
   }, [location.pathname, location.search]);
@@ -144,28 +150,80 @@ it.each([
   expect(locations.at(-1)).toBe("/app/bot/bot-b?settings=models");
 });
 
-it("strips the jump from the address once it lands in the same chat", async () => {
-  const { rpc, release } = heldRpc();
-  const locations: string[] = [];
+it.each(["success", "failure"])(
+  "cleans up a same-chat message link after read %s",
+  async (outcome) => {
+    const { rpc, release, reject } = heldRpc();
+    const commitSnapshot = vi.fn();
+    const locations: string[] = [];
+    const navigateRef: { current: NavigateFunction | null } = { current: null };
+    const container = document.createElement("div");
+    root = createRoot(container);
+    act(() =>
+      root?.render(
+        <MemoryRouter initialEntries={["/app/bot/bot-a?m=message-a"]}>
+          <Routes>
+            <Route
+              path="/app/:kind/:id"
+              element={
+                <Harness
+                  commitSnapshot={commitSnapshot}
+                  rpc={rpc}
+                  locations={locations}
+                  navigateRef={navigateRef}
+                />
+              }
+            />
+          </Routes>
+        </MemoryRouter>,
+      ),
+    );
+    await act(async () => {
+      if (outcome === "failure") reject(new Error("History unavailable"));
+      else release();
+      await flush();
+    });
+    expect(commitSnapshot).toHaveBeenCalledTimes(outcome === "success" ? 1 : 0);
+    expect(locations.at(-1)).toBe("/app/bot/bot-a");
+  },
+);
+
+it("keeps a reply click ahead of a pending link when routines refresh", async () => {
+  const { rpc, release } = heldRpc(true);
+  const commitSnapshot = vi.fn();
+  const jumpRef: { current: ((id: string) => void) | null } = { current: null };
   const navigateRef: { current: NavigateFunction | null } = { current: null };
-  const container = document.createElement("div");
-  root = createRoot(container);
-  act(() =>
+  const locations: string[] = [];
+  root = createRoot(document.createElement("div"));
+  const render = () =>
     root?.render(
       <MemoryRouter initialEntries={["/app/bot/bot-a?m=message-a"]}>
         <Routes>
           <Route
             path="/app/:kind/:id"
-            element={<Harness rpc={rpc} locations={locations} navigateRef={navigateRef} />}
+            element={
+              <Harness
+                rpc={rpc}
+                locations={locations}
+                navigateRef={navigateRef}
+                jumpRef={jumpRef}
+                commitSnapshot={commitSnapshot}
+              />
+            }
           />
         </Routes>
       </MemoryRouter>,
-    ),
-  );
+    );
+  act(render);
+  act(() => jumpRef.current?.("message-b"));
+  // Harness supplies a new routines list on render.
+  act(render);
   await act(async () => {
     release();
     await flush();
   });
+  expect(commitSnapshot).toHaveBeenCalledTimes(1);
+  expect(commitSnapshot.mock.calls[0]?.[0].messages[0]?.id).toBe("message-b");
   expect(locations.at(-1)).toBe("/app/bot/bot-a");
 });
 
@@ -257,4 +315,82 @@ it.each([
   });
 
   expect(locations.at(-1)).toBe("/app/artifacts?view=grid");
+});
+
+it("drops pending history when the same chat replaces its jump URL", async () => {
+  const { rpc, release } = heldRpc(true);
+  const commitSnapshot = vi.fn();
+  const navigateRef: { current: NavigateFunction | null } = { current: null };
+  root = createRoot(document.createElement("div"));
+  act(() =>
+    root?.render(
+      <MemoryRouter initialEntries={["/app/group/group-a?m=message-a"]}>
+        <Routes>
+          <Route
+            path="/app/:kind/:id"
+            element={
+              <Harness
+                rpc={rpc}
+                locations={[]}
+                navigateRef={navigateRef}
+                commitSnapshot={commitSnapshot}
+              />
+            }
+          />
+        </Routes>
+      </MemoryRouter>,
+    ),
+  );
+  expect(rpc.threads.messages).toHaveBeenCalledTimes(1);
+  act(() => navigateRef.current?.("/app/group/group-a", { replace: true }));
+  await act(async () => {
+    release();
+    await flush();
+  });
+  expect(commitSnapshot).not.toHaveBeenCalled();
+});
+
+it("keeps a repeated jump in the URL until its current reads finish", async () => {
+  const first = heldRpc(true);
+  const second = heldRpc(true);
+  const rpc = second.rpc;
+  vi.mocked(rpc.threads.get).mockImplementationOnce(first.rpc.threads.get);
+  vi.mocked(rpc.threads.messages).mockImplementationOnce(first.rpc.threads.messages);
+  const locations: string[] = [];
+  const navigateRef: { current: NavigateFunction | null } = { current: null };
+  const commitSnapshot = vi.fn();
+  root = createRoot(document.createElement("div"));
+  act(() =>
+    root?.render(
+      <StrictMode>
+        <MemoryRouter initialEntries={["/app/group/group-a?m=message-a"]}>
+          <Routes>
+            <Route
+              path="/app/:kind/:id"
+              element={
+                <Harness
+                  rpc={rpc}
+                  locations={locations}
+                  navigateRef={navigateRef}
+                  commitSnapshot={commitSnapshot}
+                />
+              }
+            />
+          </Routes>
+        </MemoryRouter>
+      </StrictMode>,
+    ),
+  );
+  expect(rpc.threads.messages).toHaveBeenCalledTimes(2);
+  await act(async () => {
+    first.release();
+    await flush();
+  });
+  expect(locations.at(-1)).toBe("/app/group/group-a?m=message-a");
+  await act(async () => {
+    second.release();
+    await flush();
+  });
+  expect(commitSnapshot).toHaveBeenCalledTimes(1);
+  expect(locations.at(-1)).toBe("/app/group/group-a");
 });

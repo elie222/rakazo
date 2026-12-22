@@ -88,7 +88,7 @@ function fakeS3() {
       partsSending.count += 1;
       await partsSending.hold?.promise;
       partsSending.count -= 1;
-      uploads.get(query.get("uploadId")!)!.parts.set(Number(query.get("partNumber")), body);
+      uploads.get(query.get("uploadId")!)?.parts.set(Number(query.get("partNumber")), body);
       return send(200, "", { ETag: `"part-${query.get("partNumber")}"` });
     }
     if (req.method === "PUT") {
@@ -261,6 +261,40 @@ describe("S3ObjectStorage", () => {
         .get("parallel/home")!
         .body.equals(Buffer.concat(sizes.map((_, index) => body(index)))),
     ).toBe(true);
+  });
+
+  it("cancels stalled parts and discards the upload without replacing the saved home", async () => {
+    const store = storage("drain/");
+    const stop = new AbortController();
+    const previous = Buffer.from("previous");
+    await store.put(
+      "home",
+      (async function* () {
+        yield previous;
+      })(),
+    );
+    fake.requests.length = 0;
+    fake.partsSending.hold = deferred();
+    const result = store
+      .put(
+        "home",
+        (async function* () {
+          yield Buffer.alloc(17 * 1024 * 1024);
+        })(),
+        stop.signal,
+      )
+      .catch((error: unknown) => error);
+    try {
+      await vi.waitFor(() => expect(fake.partsSending.count).toBe(2));
+      stop.abort();
+      await vi.waitFor(() => expect(fake.requests.at(-1)).toBe("DELETE object?uploadId"));
+    } finally {
+      fake.partsSending.hold.resolve();
+      fake.partsSending.hold = undefined;
+      await result;
+    }
+    expect(await result).toBe(stop.signal.reason);
+    expect(fake.objects.get("drain/home")?.body).toEqual(previous);
   });
 
   it("aborts a multipart upload when the source fails", async () => {

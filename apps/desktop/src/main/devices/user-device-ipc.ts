@@ -1,11 +1,10 @@
 import type { RakazoDesktopDevice } from "@rakazo/contracts";
 import { BrowserEgressHosts, Id } from "@rakazo/contracts";
 import { dialog } from "electron";
-import { desktop } from "../desktop-state.js";
+import { desktop, deviceServerOrigin } from "../desktop-state.js";
 import { t } from "../i18n.js";
 import type { IpcCaller } from "../ipc/ipc.js";
 import { handleIpc, sentFrom } from "../ipc/ipc.js";
-import { remoteServerOrigin } from "../windows/app-window.js";
 import { deviceName } from "./user-device.js";
 
 export async function confirmBrowserEgress(
@@ -32,22 +31,20 @@ export async function confirmBrowserEgress(
 }
 
 export function registerUserDeviceIpc() {
-  /** The remote server the app window shows; null for the local stack, or once the window moved on. */
-  const remoteDeviceOrigin = (event: IpcCaller) =>
-    sentFrom("app", event) ? remoteServerOrigin() : null;
+  const deviceOrigin = (event: IpcCaller) => (sentFrom("app", event) ? deviceServerOrigin() : null);
   const deviceState = async (origin: string | null): Promise<RakazoDesktopDevice | null> => {
     const state = origin === null ? null : desktop.userDevices?.state(origin);
     return state ? { ...state, name: await deviceName() } : null;
   };
-  handleIpc("desktop.device.state", (event) => deviceState(remoteDeviceOrigin(event)));
+  handleIpc("desktop.device.state", (event) => deviceState(deviceOrigin(event)));
   handleIpc("desktop.device.setAllowed", async (event, allowed) => {
-    const origin = remoteDeviceOrigin(event);
+    const origin = deviceOrigin(event);
     if (origin === null || typeof allowed !== "boolean") return null;
     await desktop.userDevices?.setAllowed(origin, allowed);
-    return deviceState(remoteDeviceOrigin(event));
+    return deviceState(deviceOrigin(event));
   });
   handleIpc("desktop.device.setBrowserEgress", async (event, botId, hosts) => {
-    const origin = remoteDeviceOrigin(event);
+    const origin = deviceOrigin(event);
     const id = Id.safeParse(botId);
     const approved = BrowserEgressHosts.safeParse(hosts);
     if (origin === null || !id.success || !approved.success) return null;

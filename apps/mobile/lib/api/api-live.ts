@@ -1,7 +1,13 @@
-import type { IncomingBotCall, PageAskEvent, PageSourceTick } from "@rakazo/contracts";
+import type {
+  IncomingBotCall,
+  PageAskEvent,
+  PageCollectionsTick,
+  PageSourceTick,
+} from "@rakazo/contracts";
 import {
   IncomingBotCallSchema,
   PageAskEventSchema,
+  PageCollectionsTickSchema,
   PageSourceTickSchema,
   SpaceChangeKind,
 } from "@rakazo/contracts";
@@ -132,31 +138,30 @@ export async function askPage(
   );
   return answer;
 }
-/**
- * The server's signals for one live source of a page, as this viewer: a content-free tick at the
- * interval the page declares, and heartbeats between. Ends when the stream does; a refusal throws.
- */
-export async function* pageSourceTicks(
-  page: { id: string; version: number; viewerSpaceId?: string },
-  sourceId: string,
+/** A server stream as an async iterator. Ends when the stream does; a refusal throws. */
+async function* rpcEvents<T extends { type: string }>(
+  procedure: string,
+  input: Record<string, unknown>,
+  parse: (json: unknown) => T | null,
   signal: AbortSignal,
-): AsyncGenerator<PageSourceTick> {
-  const context = await captureApiRequestContext(page.viewerSpaceId);
-  const queue: PageSourceTick[] = [];
+  viewerSpaceId: string | undefined,
+): AsyncGenerator<T> {
+  const context = await captureApiRequestContext(viewerSpaceId);
+  const queue: T[] = [];
   let wake: (() => void) | undefined;
   let ended = false;
   let failure: unknown;
-  void subscribeRpcEvents<PageSourceTick>(
-    "pages/followSource",
-    { pageId: page.id, version: page.version, sourceId },
-    (tick) => {
-      queue.push(tick);
+  void subscribeRpcEvents<T>(
+    procedure,
+    input,
+    (event) => {
+      queue.push(event);
       wake?.();
     },
     signal,
     context,
     undefined,
-    (json) => PageSourceTickSchema.safeParse(json).data ?? null,
+    parse,
   )
     .catch((error: unknown) => {
       failure = error;
@@ -166,8 +171,8 @@ export async function* pageSourceTicks(
       wake?.();
     });
   for (;;) {
-    const tick = queue.shift();
-    if (tick) yield tick;
+    const event = queue.shift();
+    if (event) yield event;
     else if (ended) break;
     else
       await new Promise<void>((resolve) => {
@@ -175,6 +180,38 @@ export async function* pageSourceTicks(
       });
   }
   if (failure !== undefined) throw failure;
+}
+
+/**
+ * The server's signals for one live source of a page, as this viewer: a content-free tick at the
+ * interval the page declares, and heartbeats between.
+ */
+export function pageSourceTicks(
+  page: { id: string; version: number; viewerSpaceId?: string },
+  sourceId: string,
+  signal: AbortSignal,
+): AsyncGenerator<PageSourceTick> {
+  return rpcEvents(
+    "pages/followSource",
+    { pageId: page.id, version: page.version, sourceId },
+    (json) => PageSourceTickSchema.safeParse(json).data ?? null,
+    signal,
+    page.viewerSpaceId,
+  );
+}
+
+/** The server's content-free signals that a list this page shows may have changed. */
+export function pageListTicks(
+  page: { id: string; viewerSpaceId?: string },
+  signal: AbortSignal,
+): AsyncGenerator<PageCollectionsTick> {
+  return rpcEvents(
+    "pages/followCollections",
+    { pageId: page.id },
+    (json) => PageCollectionsTickSchema.safeParse(json).data ?? null,
+    signal,
+    page.viewerSpaceId,
+  );
 }
 // Heartbeats prove liveness only; forwarding one would advance the caller's cursor.
 const threadEventFrame = (json: ThreadEvent) =>

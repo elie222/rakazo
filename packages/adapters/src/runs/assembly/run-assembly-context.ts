@@ -133,6 +133,8 @@ export async function createRunContext(
     storedComputer,
     workspaceCheckpoint,
   } = parts.computer;
+  if (parts.saved.pendingWorkspaceSave)
+    workspaceCheckpoint.resume(parts.saved.pendingWorkspaceSave);
   const {
     acceptsImages,
     callClientNonceForRun,
@@ -229,6 +231,7 @@ export async function createRunContext(
         : { ...task, prompt: parts.turnContext.routinePrompt },
     context,
     abortController: runAbortController,
+    toolAbortController: parts.connected.toolAbortController,
     runtimeAbortController: new AbortController(),
     fleetRun,
     secrets: runSecrets,
@@ -279,6 +282,7 @@ export async function createRunContext(
         : undefined,
     },
     trust: { ...trustLoaders, searchResultUrls },
+    collectionsEnabled: parts.records.collectionsEnabled,
     memory: {
       native: parts.turnContext.nativeMemoryEnabled,
       semantic: parts.turnContext.semanticMemoryEnabled ? semanticMemory : null,

@@ -9,6 +9,7 @@ const RELAYED = new Set([
   "rakazo-page:copy",
   "rakazo-page:ask",
   "rakazo-page:source-fetch",
+  "rakazo-page:list",
   "rakazo-page:notify",
 ]);
 // As in the web viewer: the guard placed first in the page reports each trusted click or key with
@@ -18,6 +19,8 @@ const GESTURE_WINDOW_MS = 1000;
 let gestureKey = "";
 let gesture = 0;
 let gestureAt = 0;
+// A drag can outlast the browser's own activation, so a real drop counts without it.
+let dropped = false;
 
 function show(screen) {
   if (!screen) return;
@@ -53,7 +56,8 @@ window.addEventListener("message", async (event) => {
   if (!data || typeof data !== "object") return;
   const active = navigator.userActivation ? navigator.userActivation.isActive : false;
   if (data.type === "rakazo-page:gesture") {
-    if (gestureKey && data.key === gestureKey && active) {
+    if (gestureKey && data.key === gestureKey && (active || data.drop === true)) {
+      dropped = data.drop === true;
       gesture += 1;
       gestureAt = Date.now();
     }
@@ -61,7 +65,7 @@ window.addEventListener("message", async (event) => {
   }
   if (!RELAYED.has(data.type)) return;
   const fresh =
-    active && gesture > 0 && Date.now() - gestureAt <= GESTURE_WINDOW_MS
+    (active || dropped) && gesture > 0 && Date.now() - gestureAt <= GESTURE_WINDOW_MS
       ? `${gestureKey}:${gesture}`
       : null;
   const shown = frame.getAttribute("src");

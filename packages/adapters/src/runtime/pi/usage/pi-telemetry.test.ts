@@ -169,6 +169,41 @@ describe("Pi OpenTelemetry", () => {
     );
   });
 
+  it("redacts serialized tool fields, including repeated references and escaped keys", async () => {
+    const { output, provider } = setup(true);
+    vi.stubEnv("OTEL_CAPTURE_CONTENT", "true");
+    const secret = 'fixture-"quoted"\\key';
+    class Result {
+      token = secret;
+    }
+    const result = new Result();
+    const credential = JSON.stringify({ token: "fixture\ncredential" }, null, 2);
+    const secrets = [secret, credential];
+    await withPiTelemetry({ ...ids, secrets }, async (span) => {
+      secrets.push("123456", "true", "null");
+      recordPiTelemetryContent(span, "pi.agent.tool.result", {
+        [secret]: [result, result],
+        text: JSON.stringify(result),
+        nested: JSON.stringify({ body: JSON.stringify(result) }),
+        credentials: JSON.stringify({ [credential]: credential }),
+        mixed: JSON.stringify({ code: 123456, body: JSON.stringify(result) }),
+        custom: { toJSON: () => ({ code: 123456, count: 2 }) },
+        flags: [true, false, null],
+      });
+    });
+    await provider.forceFlush();
+    const captured = output.getFinishedSpans()[0]!.attributes["pi.agent.tool.result"];
+    expect(JSON.parse(String(captured))).toEqual({
+      "[redacted]": [{ token: "[redacted]" }, { token: "[redacted]" }],
+      text: JSON.stringify({ token: "[redacted]" }),
+      nested: JSON.stringify({ body: JSON.stringify({ token: "[redacted]" }) }),
+      credentials: JSON.stringify({ "[redacted]": "[redacted]" }),
+      mixed: "[redacted]",
+      custom: { code: "[redacted]", count: 2 },
+      flags: ["[redacted]", false, "[redacted]"],
+    });
+  });
+
   it("keeps location-capable runs out of content capture without losing spans", async () => {
     const { output, provider } = setup(true);
     vi.stubEnv("OTEL_CAPTURE_CONTENT", "true");
@@ -424,6 +459,7 @@ describe("Pi OpenTelemetry", () => {
         ...ids,
         threadId: "thread-fixture",
         prompt: "private prompt",
+        secrets: ["private"],
         instructions: "fixture",
         history: [],
         model: {
@@ -453,7 +489,8 @@ describe("Pi OpenTelemetry", () => {
       await provider.forceFlush();
       expect(executeTool).toHaveBeenCalledOnce();
       const spans = output.getFinishedSpans();
-      expect(spans.filter((span) => span.name === "pi.ai.request")).toHaveLength(2);
+      const requests = spans.filter((span) => span.name === "pi.ai.request");
+      expect(requests).toHaveLength(2);
       const tool = spans.find((span) => span.name === "pi.agent.tool")!;
       expect(tool.attributes).toMatchObject({
         "rakazo.bot.id": ids.botId,
@@ -465,15 +502,14 @@ describe("Pi OpenTelemetry", () => {
       expect(tool.status.code).toBe(failed ? SpanStatusCode.ERROR : SpanStatusCode.UNSET);
       const data = JSON.stringify(spans.map((span) => span.attributes));
       expect(data).not.toContain("fake-fixture-key");
+      expect(data).not.toContain("private");
+      if (!capture) expect(data).not.toContain("[redacted]");
       if (capture) {
-        for (const content of [
-          "private prompt",
-          "private response",
-          "private args",
-          "private result",
-        ])
-          expect(data).toContain(content);
-      } else expect(data).not.toContain("private");
+        expect(tool.attributes["pi.agent.tool.arguments"]).toContain("[redacted] args");
+        expect(tool.attributes["pi.agent.tool.result"]).toContain("[redacted] result");
+        expect(requests[0]?.attributes["pi.ai.prompt"]).toContain("[redacted] prompt");
+        expect(requests[1]?.attributes["pi.ai.response"]).toContain("[redacted] response");
+      }
     } finally {
       server.closeAllConnections();
       await new Promise<void>((resolve, reject) =>

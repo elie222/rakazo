@@ -25,6 +25,7 @@ function handlers(): BackgroundJobHandlers {
     "routine.wakeup": vi.fn(async () => undefined),
     "routine.retry": vi.fn(async () => undefined),
     "computer.update": vi.fn(async () => undefined),
+    "computer.checkpoint": vi.fn(async () => undefined),
     "computer.sleep": vi.fn(async () => undefined),
     "task.callback": vi.fn(async () => undefined),
     "computer.control-expire": vi.fn(async () => undefined),
@@ -512,6 +513,21 @@ describe("InMemoryJobQueue", () => {
       undefined,
       LAST_ATTEMPT,
     );
+    await queue.close();
+  });
+
+  it("keeps exhausted jobs out of named queue order and dispatch until replaced", async () => {
+    vi.useFakeTimers();
+    const queue = new InMemoryJobQueue();
+    const target = handlers();
+    await queue.start(target);
+    const job = { ...messagingSendJob("spent", new Date()), queueName: "outbound", maxAttempts: 1 };
+    await queue.enqueue(job);
+    queue.recordFailedAttempt(messagingSendJobKey("spent"));
+    const ahead = await queue.pendingUntil("outbound");
+    await vi.advanceTimersByTimeAsync(1);
+    expect(ahead.until).toBeNull();
+    expect(target["messaging.send"]).not.toHaveBeenCalled();
     await queue.close();
   });
 

@@ -41,7 +41,6 @@ vi.mock("../this-computer/stop-local-stack.js", () => ({
   quitAndStopBotsItem: () => ({ visible: false }),
 }));
 vi.mock("../updates/auto-update.js", () => ({ updaterSupport: () => ({ supported: true }) }));
-vi.mock("./app-window.js", () => ({ remoteServerOrigin: () => null }));
 
 function item(label: string, items = mocks.template): MenuItemConstructorOptions | undefined {
   for (const entry of items) {

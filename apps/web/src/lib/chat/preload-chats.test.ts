@@ -41,6 +41,26 @@ afterEach(() => {
 });
 
 describe("preload-chats", () => {
+  it("keeps an open chat reading when the sidebar stops warming", async () => {
+    const pending = deferred<ThreadSnapshot>();
+    const queries = fakeQueries("space-open");
+    const target = { botId: "bot-1" };
+    const key = queries.threads.get.queryKey({ input: target });
+    const sidebar = new AbortController();
+    const get = vi.fn((_target: unknown, options?: { signal?: AbortSignal }) => {
+      options?.signal?.addEventListener("abort", () => pending.reject(options.signal?.reason));
+      return pending.promise;
+    });
+    const rpc = { threads: { get } } as unknown as RpcClient;
+    const warming = preloadTopChats({ queries, rpc, targets: [target], signal: sidebar.signal });
+    const open = takeInflightThread(key, new AbortController().signal);
+    sidebar.abort();
+    pending.resolve(snap(target));
+    await expect(open).resolves.toEqual(snap(target));
+    await expect(warming).resolves.toBe(false);
+    expect(get).toHaveBeenCalledTimes(1);
+  });
+
   it("coalesces concurrent prefetches and lets a switch attach via takeInflightThread", async () => {
     const pending = deferred<ThreadSnapshot>();
     const get = vi.fn(() => pending.promise);

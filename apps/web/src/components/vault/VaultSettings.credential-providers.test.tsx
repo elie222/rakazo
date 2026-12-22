@@ -320,6 +320,30 @@ describe("VaultSettings with a credential provider", () => {
     expect(find("vault-provider-login")).toBeNull();
   });
 
+  it("starts each edit with the latest login and keeps typing through refreshes", async () => {
+    await render();
+    await click(rowNamed("bank"));
+    const refresh = async (title: string) => {
+      credentialProviders.logins.mockResolvedValue([login({ title, note: "New note" })]);
+      await act(async () => {
+        await queryClient.invalidateQueries();
+      });
+      await settle();
+      expect(find("vault-provider-login")?.textContent).toContain(title);
+    };
+
+    await refresh("Updated");
+    await click("vault-item-edit");
+    expect(field("Name").value).toBe("Updated");
+    expect(field("When to use").value).toBe("New note");
+    await type(field("Name"), "Draft");
+    await refresh("Latest");
+    expect(field("Name").value).toBe("Draft");
+    await click(button("Cancel"));
+    await click("vault-item-edit");
+    expect(field("Name").value).toBe("Latest");
+  });
+
   it("renames a provider login without touching what it fills", async () => {
     credentialProviders.saveLogin.mockResolvedValueOnce(login({ title: "Bank work" }));
     await render();

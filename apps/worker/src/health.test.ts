@@ -1,9 +1,11 @@
 import { readFileSync } from "node:fs";
+import { createLogger, createTestSink, getLogger, installLogger } from "@rakazo/logging";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import {
   JOBS_DOWN_LIMIT_MS,
   startWorkerHealth,
   WORKER_HEALTH_FILE,
+  watchWorkerMemory,
   workerHealthIsFresh,
 } from "./health.js";
 
@@ -19,6 +21,40 @@ afterEach(() => {
 });
 
 describe("worker health", () => {
+  it("captures short heap spikes, rate limits samples and follows the worker through drain", async ({
+    onTestFinished,
+  }) => {
+    vi.useFakeTimers();
+    const previous = getLogger();
+    onTestFinished(() => installLogger(previous));
+    const sink = createTestSink();
+    installLogger(createLogger({ service: "rakazo-worker", sinks: [sink], level: "info" }));
+    const shutdown = new AbortController();
+    let used = 10;
+    const stop = watchWorkerMemory(
+      () => 2,
+      shutdown.signal,
+      () => ({ used_heap_size: used, heap_size_limit: 100 }),
+    );
+    used = 85;
+    await vi.advanceTimersByTimeAsync(1000);
+    used = 20;
+    await vi.advanceTimersByTimeAsync(4000);
+    expect(sink.events[1]).toMatchObject({
+      "memory.heap_peak_bytes": 85,
+      "memory.heap_used_bytes": 20,
+      "worker.active_runs": 2,
+    });
+    await vi.advanceTimersByTimeAsync(58_000);
+    expect(sink.events).toHaveLength(2);
+    shutdown.abort();
+    await vi.advanceTimersByTimeAsync(1000);
+    expect(sink.events[2]).toMatchObject({ "worker.draining": true, "memory.heap_peak_bytes": 20 });
+    stop();
+    await vi.advanceTimersByTimeAsync(60_000);
+    expect(sink.events).toHaveLength(3);
+  });
+
   it("publishes reconciliation freshness and removes its heartbeat on shutdown", async () => {
     vi.useFakeTimers();
     const stop = startWorkerHealth(

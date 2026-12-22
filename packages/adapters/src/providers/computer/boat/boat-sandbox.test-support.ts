@@ -1,5 +1,3 @@
-import { buffer } from "node:stream/consumers";
-import { gunzipSync } from "node:zlib";
 import type {
   ApiResponse,
   ArtifactRequest,
@@ -46,7 +44,7 @@ import type {
   UpdateRequest,
   WriteFileRequest,
 } from "@boatdev/sdk";
-import { ResponseError } from "@boatdev/sdk";
+import { CreateSandboxResponseFromJSON, ResponseError } from "@boatdev/sdk";
 import { parse } from "shell-quote";
 import { vi } from "vitest";
 import { shouldSkipPortableWorkspaceFile } from "../../../computers/computer-workspace.js";
@@ -55,9 +53,10 @@ import {
   desktopCommandResponder,
   simpleCommand,
 } from "../../../computers/screens/linux-desktop.test-support.js";
-import { DEFAULT_HOME_ARCHIVE_LIMITS, readHomeArchive } from "../../../storage/home-archive.js";
 import { workspaceArchive } from "../../../storage/workspace-archive.test-support.js";
 import type { BoatSandboxSdk } from "./boat-client.js";
+import type { FakeFile, InstallRestore } from "./boat-restore.test-support.js";
+import { emulateRestore } from "./boat-restore.test-support.js";
 import {
   BOAT_COMPUTER_SNAPSHOT,
   BOAT_WRITABLE_WORKSPACE_COMMAND,
@@ -73,13 +72,6 @@ export type BoatRecovery =
   | "sandbox_is_reachable"
   | "recover_unsupported"
   | "reset_failed";
-
-interface FakeFile {
-  content: Uint8Array;
-  executable: boolean;
-  /** Like a git pack: Boat's file API cannot overwrite it. */
-  readOnly?: boolean;
-}
 
 interface FakeSandbox {
   sandbox: Sandbox;
@@ -252,7 +244,23 @@ export class FakeBoatApi implements BoatSandboxSdk {
     }
   }
 
+  private readonly createdByKey = new Map<string, CreateSandboxResponse>();
+  /** Simulate an accepted create whose response lost the sandbox object. */
+  incompleteCreateResponses = 0;
+
   async create(request: CreateRequest = {}): Promise<CreateSandboxResponse> {
+    const key = request.idempotencyKey;
+    const previous = key && this.createdByKey.get(key);
+    const result = previous || this.allocate(request);
+    if (key) this.createdByKey.set(key, result);
+    if (this.incompleteCreateResponses > 0) {
+      this.incompleteCreateResponses--;
+      return CreateSandboxResponseFromJSON({ ok: true, type: result.type, status: result.status });
+    }
+    return result;
+  }
+
+  private allocate(request: CreateRequest): CreateSandboxResponse {
     this.start();
     this.checkType(request.createSandboxRequest?.type);
     const from = request.createSandboxRequest?.from;
@@ -797,30 +805,16 @@ export class FakeBoatApi implements BoatSandboxSdk {
     };
   }
 
+  /** Exercise the guest installer against a real filesystem in process tests. */
+  installRestore?: InstallRestore;
+
   private async shell(box: FakeSandbox, wrapped: string): Promise<CommandResponse> {
     // The adapter wraps commands as `timeout ... bash -lc <command>`.
     const tokens = parse(wrapped, (name) => `$${name}`);
     const last = tokens.at(-1);
     const command = tokens[0] === "timeout" && typeof last === "string" ? last : wrapped;
     if (command.startsWith("python3 -I -c ") && command.includes("RKZH")) {
-      const [home, dir, count] = parse(command).slice(-4).map(String);
-      async function* frames() {
-        for (let i = 0; i < Number(count); i++)
-          yield gunzipSync(box.files.get(`${dir}/${i}`)!.content);
-      }
-      const restored = new Map<string, FakeFile>();
-      await readHomeArchive(frames(), DEFAULT_HOME_ARCHIVE_LIMITS, {
-        async directory() {},
-        async file(name, mode, body) {
-          restored.set(`${home}/${name}`, {
-            content: await buffer(body),
-            executable: Boolean(mode & 0o100),
-          });
-        },
-      });
-      for (const path of box.files.keys()) if (path.startsWith(`${home}/`)) box.files.delete(path);
-      for (const [name, file] of restored) box.files.set(name, file);
-      return finished({});
+      return finished(await emulateRestore(command, box.files, this.installRestore));
     }
     const desktop = this.desktop(command);
     if (desktop) return finished(desktop);

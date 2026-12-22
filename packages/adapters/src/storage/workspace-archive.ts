@@ -23,8 +23,10 @@ const HEADER_BYTES_PER_FILE = 16 * 1024;
  * The most a workspace within `limits` can decompress to, so nothing in the archive, not even
  * entries the reader skips, can make it decompress more than the save allows.
  */
-function decompressedBudget(limits: WorkspaceExportLimits): number {
-  return limits.maxBytes + (limits.maxFiles + 1) * HEADER_BYTES_PER_FILE + MAX_TRAILING_BYTES;
+export function workspaceArchiveBudget(limits: WorkspaceExportLimits) {
+  return {
+    remaining: limits.maxBytes + (limits.maxFiles + 1) * HEADER_BYTES_PER_FILE + MAX_TRAILING_BYTES,
+  };
 }
 
 /**
@@ -37,7 +39,7 @@ function decompressedBudget(limits: WorkspaceExportLimits): number {
  */
 export async function* readWorkspaceArchive(
   gzipped: AsyncIterable<Uint8Array>,
-  limits?: WorkspaceExportLimits,
+  limits?: WorkspaceExportLimits | ReturnType<typeof workspaceArchiveBudget>,
 ): AsyncGenerator<PortableFile | StreamedPortableFile> {
   const gunzip = createGunzip();
   const piping = pipeline(Readable.from(gzipped, { objectMode: false }), gunzip);
@@ -45,7 +47,7 @@ export async function* readWorkspaceArchive(
   piping.catch(() => undefined);
   const reader = new ByteReader(
     gunzip[Symbol.asyncIterator](),
-    limits ? decompressedBudget(limits) : Number.POSITIVE_INFINITY,
+    limits && "maxBytes" in limits ? workspaceArchiveBudget(limits) : limits,
   );
   try {
     yield* readTar(reader);
@@ -95,7 +97,7 @@ async function* readTar(reader: ByteReader): AsyncGenerator<PortableFile | Strea
           continue;
         }
         const body = new EntryBody(reader, size);
-        yield { path, body, ...executable };
+        yield { path, body, size, ...executable };
         // Whatever the caller left unread is skipped, so the next header is read in place.
         await body.close();
         await reader.skip(padding);
@@ -234,11 +236,10 @@ class EntryBody implements AsyncIterable<Uint8Array> {
 /** Exact-length reads over a byte stream, failing when it ends mid-read. */
 class ByteReader {
   private current: Buffer = Buffer.alloc(0);
-  private total = 0;
 
   constructor(
     private readonly source: AsyncIterator<Buffer>,
-    private readonly budget: number,
+    private readonly budget?: ReturnType<typeof workspaceArchiveBudget>,
   ) {}
 
   async read(size: number): Promise<Uint8Array>;
@@ -300,8 +301,10 @@ class ByteReader {
     while (!this.current.length) {
       const next = await this.source.next();
       if (next.done) return false;
-      this.total += next.value.length;
-      if (this.total > this.budget) throw new WorkspaceTooLargeError("bytes");
+      if (this.budget) {
+        this.budget.remaining -= next.value.length;
+        if (this.budget.remaining < 0) throw new WorkspaceTooLargeError("bytes");
+      }
       this.current = next.value;
     }
     return true;

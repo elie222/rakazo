@@ -13,6 +13,7 @@ import {
 } from "@rakazo/adapters";
 import type { Actor } from "@rakazo/contracts";
 import { DEFAULT_LOCAL_COMPUTER_RESOURCES } from "@rakazo/contracts";
+import { deferred } from "@rakazo/core/test-async";
 import type { PrismaClient } from "@rakazo/db";
 import {
   asSystem,
@@ -139,9 +140,23 @@ describePostgres("computer stop (PostgreSQL)", () => {
     let afterRead: (() => Promise<unknown>) | undefined;
     // Runs once, right after force restart records the provider-confirmed stop.
     let afterStoppedWrite: (() => Promise<void>) | undefined;
+    let onWakeLeaseRead: (() => void) | undefined;
     const reading = new Proxy(prisma, {
       get(target, key) {
         const value = Reflect.get(target, key);
+        if (key === "computerExecutionLease") {
+          return {
+            ...value,
+            findUnique: async (
+              ...args: Parameters<typeof prisma.computerExecutionLease.findUnique>
+            ) => {
+              const row = await prisma.computerExecutionLease.findUnique(...args);
+              if (row?.runId.startsWith("boot:") && row.expiresAt.getTime() > Date.now())
+                onWakeLeaseRead?.();
+              return row;
+            },
+          };
+        }
         if (key === "bot") {
           return new Proxy(value, {
             get(bots, method) {
@@ -232,6 +247,18 @@ describePostgres("computer stop (PostgreSQL)", () => {
       jobs,
       stop,
       restart,
+      waitForWakeLeaseRead: () => {
+        const read = deferred();
+        onWakeLeaseRead = read.resolve;
+        return read.promise;
+      },
+      wake: async () =>
+        (
+          await restartHandler.handle(computerRequest("boot", { botId: bot.id }), {
+            prefix: "/rpc",
+            context: { actor },
+          })
+        ).response?.status,
       boot,
       staleRead,
       afterStopped,
@@ -746,6 +773,23 @@ describePostgres("computer stop (PostgreSQL)", () => {
         where: { computerId_botId: { computerId: computer.id, botId: bot.id } },
       }),
     ).toMatchObject({ runId: run.id, fence: 1 });
+  });
+
+  it("answers two overlapping manual wakes with one provision", async () => {
+    const { stop, sandbox, wake, waitForWakeLeaseRead } = await runningComputer();
+    expect(await stop()).toBe(200);
+    const started = deferred();
+    const provision = sandbox.provision.bind(sandbox);
+    const starts = vi.spyOn(sandbox, "provision").mockImplementation(async (...args) => {
+      const leaseRead = waitForWakeLeaseRead();
+      started.resolve();
+      await leaseRead;
+      return provision(...args);
+    });
+    const first = wake();
+    await started.promise;
+    expect(await Promise.all([first, wake()])).toEqual([200, 200]);
+    expect(starts).toHaveBeenCalledOnce();
   });
 
   it.each(["manual", "other bot"] as const)(

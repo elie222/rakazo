@@ -623,6 +623,31 @@ describe("AppleContainerSandboxProvider", () => {
     },
   );
 
+  it.each([true, false])(
+    "keeps the original's disk and creates nothing when only it may resume (exists: %s)",
+    async (exists) => {
+      const original = { "rakazo-old": { botId: "bot-a", state: "stopped" } };
+      const fake = fakeCli({
+        ...(exists ? original : {}),
+        "rakazo-orphan": { botId: "bot-a", state: "stopped" },
+      });
+      await expect(
+        fake.provider.provision(
+          {
+            botId: "bot-a",
+            homePath: "/unused",
+            providerKind: "local-vm",
+            providerRef: "rakazo-old",
+            resumeOnly: true,
+          },
+          context,
+        ),
+      ).rejects.toMatchObject({ name: "SandboxNotFoundError" });
+      expect(Object.keys(fake.vms())).toEqual(exists ? ["rakazo-old"] : []);
+      expect(fake.calls().some((call) => call.argv[0] === "run")).toBe(false);
+    },
+  );
+
   it("refuses to replace a missing VM when the capacity check fails", async () => {
     const fake = fakeCli();
     const beforeLocalVmCreate = vi.fn(async () => {

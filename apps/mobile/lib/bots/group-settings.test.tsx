@@ -68,8 +68,27 @@ vi.mock("react-native", () => {
 });
 vi.mock("../../components/native/glass-title", () => ({ glassHeaderOptions: () => ({}) }));
 vi.mock("../../components/bots/bot-member-picker", () => ({
-  BotMemberPicker: ({ selected, disabled }: { selected: string[]; disabled?: boolean }) => (
-    <output data-disabled={String(Boolean(disabled))}>{selected.join(",")}</output>
+  BotMemberPicker: ({
+    bots,
+    selected,
+    disabled,
+    onChange,
+  }: {
+    bots: { id: string; name: string }[];
+    selected: string[];
+    disabled?: boolean;
+    onChange: (next: string[]) => void;
+  }) => (
+    <>
+      {bots
+        .filter((bot) => !selected.includes(bot.id))
+        .map((bot) => (
+          <button key={bot.id} type="button" onClick={() => onChange([...selected, bot.id])}>
+            {bot.name}
+          </button>
+        ))}
+      <output data-disabled={String(Boolean(disabled))}>{selected.join(",")}</output>
+    </>
   ),
 }));
 vi.mock("../../components/native/native-action-button", () => ({
@@ -172,6 +191,22 @@ it("shows a failed save and offers Save again", async () => {
   expect(alert).toHaveBeenCalledExactlyOnceWith("Name taken");
   expect(headerButton("Save")!.disabled).toBe(false);
   expect(router.back).not.toHaveBeenCalled();
+});
+
+it("drops a pending addition when the bot becomes restricted during editing", async () => {
+  await act(async () => root.render(<GroupSettingsScreen />));
+  await act(async () => button("Cy")!.click());
+  expect(container.querySelector("output")!.textContent).toBe("bot-1,bot-2,bot-3");
+  rpc.mockImplementation(async (procedure: string) =>
+    procedure === "groups/list"
+      ? [group]
+      : bots.map((bot) => (bot.id === "bot-3" ? { ...bot, access: "selected" } : bot)),
+  );
+  await act(async () => {
+    for (const listener of archivedListeners) listener();
+  });
+  expect(button("Cy")).toBeUndefined();
+  expect(container.querySelector("output")!.textContent).toBe("bot-1,bot-2");
 });
 
 it("keeps an edited name when the group is read again", async () => {

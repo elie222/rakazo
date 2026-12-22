@@ -5,7 +5,7 @@ import vm from "node:vm";
 import type { DesktopUpdateState, RakazoDesktop } from "@rakazo/contracts";
 import type { BrowserWindow, WebContents } from "electron";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { appWindowTargets, desktop, pointAskWindow } from "../desktop-state.js";
+import { appWindowTargets, desktop, deviceServerOrigin, pointAskWindow } from "../desktop-state.js";
 import { reportDesktopError } from "../system/monitoring.js";
 import { createComputerAccessHandler } from "../this-computer/computer-access.js";
 import { commitServerWindow } from "../windows/server-windows.js";
@@ -47,6 +47,49 @@ function open() {
   return { app, setup };
 }
 
+it("pairs the managed sandbox like a connected server and retires its grant for direct execution", async () => {
+  const { app } = open();
+  const { localStack, hostComputer, currentSetup, userDevices } = desktop;
+  const url = "http://127.0.0.1:45173";
+  app.frame.url = `${url}/app`;
+  appWindowTargets.set(app.win, url);
+  desktop.currentSetup = { mode: "new", serverUrl: url };
+  desktop.localStack = { ...localStack, webUrl: () => url, matchesDesiredStack: async () => true };
+  let direct = false;
+  let allowed = true;
+  desktop.hostComputer = {
+    isEnabled: () => direct,
+    activate: vi.fn(),
+    grant: async () => {
+      direct = true;
+    },
+  } as unknown as typeof hostComputer;
+  desktop.userDevices = {
+    setAllowed: async (origin: string, value: boolean) => {
+      if (origin === url) allowed = value;
+    },
+  } as unknown as typeof userDevices;
+  try {
+    expect(deviceServerOrigin()).toBe(url);
+    mocks.showMessageBox.mockResolvedValueOnce({ response: 1 });
+    const request = createComputerAccessHandler({
+      isSwitching: () => false,
+      persistHostChoice: vi.fn(),
+      syncHostComputerAccess: vi.fn(),
+      prepareAccess: async () => {},
+    });
+    expect(await request(app.event)).toBe(true);
+    expect(deviceServerOrigin()).toBeNull();
+    direct = false;
+    expect(deviceServerOrigin()).toBe(url);
+    expect(allowed).toBe(false);
+    appWindowTargets.set(app.win, APP_URL);
+    expect(deviceServerOrigin()).toBeNull();
+  } finally {
+    Object.assign(desktop, { localStack, hostComputer, currentSetup, userDevices });
+  }
+});
+
 it("keeps computer access paused when a server switch starts during consent", async () => {
   const { app } = open();
   const { localStack, hostComputer, currentSetup } = desktop;
@@ -72,7 +115,7 @@ it("keeps computer access paused when a server switch starts during consent", as
     const request = createComputerAccessHandler({
       isSwitching: () => switching,
       persistHostChoice: vi.fn(),
-      installApplicationMenu: vi.fn(),
+      syncHostComputerAccess: vi.fn(),
       prepareAccess: vi.fn(),
     });
     expect(await request(app.event)).toBe(false);

@@ -53,33 +53,32 @@ export function prefetchThread(
   ) {
     return Promise.resolve(undefined);
   }
-  return bestEffort(
-    "prefetch thread snapshot",
-    sharedInflight(inflightThreads, key, async () => {
-      const initial = queryClient.getQueryData<ThreadSnapshot>(queryKey);
-      const snap = await rpc.threads.get(target, signal ? { signal } : undefined);
-      // Cold prefetches need no merge. Read the latest cache again after the import.
-      const updates = !queryClient.getQueryData<ThreadSnapshot>(queryKey)?.computer
-        ? undefined
-        : await bestEffort("load computer updates", import("@rakazo/core/reconcile-prefetch"));
-      const latest = queryClient.setQueryData<ThreadSnapshot>(queryKey, (existing) => {
-        if (!existing || existing.threadId !== snap.threadId) return snap;
-        const inputs = updates?.withComputerUpdates(initial, existing, snap);
-        // Progress can arrive before the request that carries the corresponding run record.
-        const { snapshot, computer } = reconcileRefreshedThread(
-          existing,
-          inputs?.refreshed ?? snap,
-          inputs?.local ?? existing.computer ?? null,
-        );
-        return (snapshot.computer ?? null) === computer
-          ? snapshot
-          : { ...snapshot, computer: computer ?? undefined };
-      });
-      cachedAt.set(key, Date.now());
-      // A chat opened during the fetch shares this result and writes it back to the cache.
-      return latest ?? snap;
-    }),
-  );
+  // Sidebar cleanup cancels its wait. An open chat may still need the shared read.
+  const pending = sharedInflight(inflightThreads, key, async () => {
+    const initial = queryClient.getQueryData<ThreadSnapshot>(queryKey);
+    const snap = await rpc.threads.get(target);
+    // Cold prefetches need no merge. Read the latest cache again after the import.
+    const updates = !queryClient.getQueryData<ThreadSnapshot>(queryKey)?.computer
+      ? undefined
+      : await bestEffort("load computer updates", import("@rakazo/core/reconcile-prefetch"));
+    const latest = queryClient.setQueryData<ThreadSnapshot>(queryKey, (existing) => {
+      if (!existing || existing.threadId !== snap.threadId) return snap;
+      const inputs = updates?.withComputerUpdates(initial, existing, snap);
+      // Progress can arrive before the request that carries the corresponding run record.
+      const { snapshot, computer } = reconcileRefreshedThread(
+        existing,
+        inputs?.refreshed ?? snap,
+        inputs?.local ?? existing.computer ?? null,
+      );
+      return (snapshot.computer ?? null) === computer
+        ? snapshot
+        : { ...snapshot, computer: computer ?? undefined };
+    });
+    cachedAt.set(key, Date.now());
+    // A chat opened during the fetch shares this result and writes it back to the cache.
+    return latest ?? snap;
+  });
+  return bestEffort("prefetch thread snapshot", withAbort(pending, signal), signal);
 }
 
 /**

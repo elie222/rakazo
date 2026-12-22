@@ -7,6 +7,10 @@ import {
   settleModelCreditsTx,
 } from "./model-credits.js";
 
+// Settling a call waits for the organization's wallet lock, which its other calls hold in turn.
+// Prisma's 5s default counts that wait, and expiring fails a run whose reply already finished.
+const USAGE_TRANSACTION_OPTIONS = { timeout: 20_000 };
+
 type UsageEvent = Extract<AgentRuntimeEvent, { type: "usage" }>;
 export interface UsageAttribution {
   fundingSource?: "customer" | "operator";
@@ -129,6 +133,6 @@ export async function recordUsage(
           ...(complete ? { nextReconcileAt: null } : {}),
         },
       });
-    }),
+    }, USAGE_TRANSACTION_OPTIONS),
   );
 }

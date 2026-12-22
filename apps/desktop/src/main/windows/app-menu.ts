@@ -10,7 +10,6 @@ import {
 import type { createLocalComputerChoice } from "../this-computer/local-settings.js";
 import { quitAndStopBotsItem } from "../this-computer/stop-local-stack.js";
 import { updaterSupport } from "../updates/auto-update.js";
-import { remoteServerOrigin } from "./app-window.js";
 import { revealSecondInstanceWindow, secondInstanceWindow } from "./second-instance.js";
 import { switchServer } from "./server-switch.js";
 
@@ -230,7 +229,7 @@ export function applicationMenuInstaller({
     };
     const revokeComputerAccess: Electron.MenuItemConstructorOptions = {
       label: t("Revoke Local Computer Access"),
-      visible: remoteServerOrigin() === null && desktop.hostComputer?.isEnabled() === true,
+      visible: desktop.currentSetup?.mode === "new" && desktop.hostComputer?.isEnabled() === true,
       click: () => void revokeLocalComputerAccess().catch(() => undefined),
     };
     // Cmd+, is the macOS Settings chord, and no page keydown can see it: the OS takes

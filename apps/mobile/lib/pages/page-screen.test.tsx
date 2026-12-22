@@ -41,6 +41,23 @@ const host = vi.hoisted(() => ({
   },
 }));
 
+vi.mock("@expo/ui/community/menu", () => ({
+  MenuView: ({
+    actions,
+    onPressAction,
+  }: {
+    actions: { id: string; state: string }[];
+    onPressAction: (event: { nativeEvent: { event: string } }) => void;
+  }) =>
+    actions.map(({ id, state }) =>
+      createElement("input", {
+        type: "checkbox",
+        key: id,
+        checked: state === "on",
+        onChange: () => onPressAction({ nativeEvent: { event: id } }),
+      }),
+    ),
+}));
 vi.mock("expo-modules-core", () => ({ requireOptionalNativeModule: () => null }));
 vi.mock("react-native", () => ({
   ActivityIndicator: () => null,
@@ -132,31 +149,41 @@ vi.mock("../api/api", () => ({
   captureApiRequestContext: async () => ({
     apiBase: "https://app.example",
     sessionGeneration: 0,
-    headers: {},
+    headers: { "x-rakazo-space-id": "space-1" },
   }),
-  rpc: vi.fn(async (proc: string, input: { requestId?: string }) => {
-    if (proc === "pages/routineAction" || proc === "routines/runFromPage") {
-      host.routineCalls.push({ proc, input });
-      return { name: "Refresh report", revision: "a".repeat(64) };
-    }
-    if (proc === "pageReviews/get")
-      return {
-        id: "page-1",
-        title: "Plan",
-        code: "review",
-        version: 1,
-        currentVersion: 1,
-        owner: true,
-        canRequestRevision: true,
-      };
-    if (proc === "pageReviews/draft") return { code: input.requestId };
-    if (proc === "pageReviews/publish") throw new Error("Draft could not publish");
-    if (proc === "pageReviews/list") {
-      if (host.sharedListFails) throw new Error("Shared Pages could not load");
-      return { items: [{ id: "page-1", title: "Shared plan" }], nextCursor: null };
-    }
-    throw new Error(`unexpected ${proc}`);
-  }),
+  rpc: vi.fn(
+    async (proc: string, input: { requestId?: string; destination?: string; pinned?: boolean }) => {
+      if (proc === "pages/get") return { pinned: true, chatPinned: true };
+      if (proc === "pages/pin" && input.destination === "sidebar" && input.pinned)
+        throw new Error("Lost reply");
+      if (proc === "pages/pin")
+        return {
+          pinned: input.destination === "sidebar" && input.pinned,
+          chatPinned: input.destination === "chat" && input.pinned,
+        };
+      if (proc === "pages/routineAction" || proc === "routines/runFromPage") {
+        host.routineCalls.push({ proc, input });
+        return { name: "Refresh report", revision: "a".repeat(64) };
+      }
+      if (proc === "pageReviews/get")
+        return {
+          id: "page-1",
+          title: "Plan",
+          code: "review",
+          version: 1,
+          currentVersion: 1,
+          owner: true,
+          canRequestRevision: true,
+        };
+      if (proc === "pageReviews/draft") return { code: input.requestId };
+      if (proc === "pageReviews/publish") throw new Error("Draft could not publish");
+      if (proc === "pageReviews/list") {
+        if (host.sharedListFails) throw new Error("Shared Pages could not load");
+        return { items: [{ id: "page-1", title: "Shared plan" }], nextCursor: null };
+      }
+      throw new Error(`unexpected ${proc}`);
+    },
+  ),
 }));
 vi.mock("../api/session", () => ({
   currentSessionGeneration: () => 0,
@@ -681,7 +708,7 @@ it("says a page that could not load in the user's words, with Try again unless i
   await act(async () => gone.root.unmount());
 });
 
-it("closes and shares the page with the native icon buttons", async () => {
+it("closes, pins and shares the page with the native icon buttons", async () => {
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
   host.went = [];
   const container = document.createElement("div");
@@ -701,6 +728,13 @@ it("closes and shares the page with the native icon buttons", async () => {
   ]);
   await act(async () => buttons[0]!.click());
   await act(async () => buttons[1]!.click());
+  const pins = container.querySelectorAll<HTMLInputElement>('input[type="checkbox"]');
+  await act(async () => pins[0]!.click());
+  expect([...pins].map((pin) => pin.checked)).toEqual([true, false]);
+  await act(async () => pins[1]!.click());
+  expect([...pins].map((pin) => pin.checked)).toEqual([true, true]);
+  await act(async () => pins[1]!.click());
+  expect(pins[1]!.checked).toBe(false);
   await act(async () => buttons[2]!.click());
   expect(host.went).toEqual([
     "back",

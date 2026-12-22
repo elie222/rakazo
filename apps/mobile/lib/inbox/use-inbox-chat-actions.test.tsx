@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 
 import type { Deferred } from "@rakazo/core/test-async";
-import { deferred } from "@rakazo/core/test-async";
+import { deferred, flush } from "@rakazo/core/test-async";
 import { useEffect } from "react";
 import type { Root } from "react-dom/client";
 import { createRoot } from "react-dom/client";
@@ -95,6 +95,7 @@ async function handlers(
   confirmationActive?: boolean,
 ) {
   vi.mocked(rpc).mockImplementation(respond as typeof rpc);
+  const inboxRequestId = { current: 0 };
   const lists = {
     bots: [{ id: "b1", unread: false }] as MobileBot[],
     groups: [{ id: "g1", unread: true }] as MobileGroup[],
@@ -116,6 +117,7 @@ async function handlers(
     reads = useInboxReads();
     actions = useInboxChatActions({
       confirmationActive,
+      inboxRequestId,
       loadBots,
       setBots: update("bots"),
       setGroups: update("groups"),
@@ -130,6 +132,7 @@ async function handlers(
   await mounted.promise;
   const current = () => actions!;
   return {
+    inboxRequestId,
     loadBots,
     refresh() {
       reads.dispatch({ type: "refreshStarted" });
@@ -451,6 +454,18 @@ it("tells the user when a heading rename is refused", async () => {
   expect(h.loadBots).not.toHaveBeenCalled();
 });
 
+it("invalidates an older inbox read before a failed archive refresh", async () => {
+  const h = await handlers(async () => ({ ok: true }));
+  const requestId = ++h.inboxRequestId.current;
+  const stale = h.state.groups;
+  h.loadBots.mockImplementationOnce(async () => {
+    if (requestId === h.inboxRequestId.current) h.state.groups = stale;
+    return false;
+  });
+  await h.runRowAction("group", { id: "g1" }, "archive");
+  expect(h.state.groups).toEqual([]);
+});
+
 it("hides an archived chat at the tap and keeps it hidden from a reload until it settles", async () => {
   let finish!: Deferred<unknown>;
   const h = await handlers(() => {
@@ -625,7 +640,7 @@ it("leaves a dissolved group open beside the inbox after bot deletion", async ()
 it.each([true, false])(
   "checks the live group after a concurrent deletion (exists=%s)",
   async (exists) => {
-    const h = await handlers(async () => (exists ? [{ id: "group-current" }] : []));
+    const h = await handlers(async () => exists);
     session.route = { name: "group-thread", params: { groupId: "group-current" } };
     await h.runRowAction("bot", { id: "x", name: "Ada" }, "delete");
     vi.mocked(confirmDeleteBot).mock.calls[0]![1]!([], {
@@ -653,10 +668,17 @@ it("preserves another Space's open group after concurrent deletion", async () =>
   expect(session.replace).not.toHaveBeenCalled();
 });
 
-it("preserves an archived group after concurrent deletion", async () => {
-  const h = await handlers(async (procedure) =>
-    procedure === "groups/listArchived" ? [{ id: "archived-group" }] : [],
-  );
+it("keeps a group restored between the active and archived reads", async () => {
+  let archived = true;
+  const h = await handlers(async (procedure) => {
+    if (procedure === "groups/exists") return true;
+    if (procedure === "groups/list") {
+      const groups = archived ? [] : [{ id: "archived-group" }];
+      archived = false;
+      return groups;
+    }
+    return archived ? [{ id: "archived-group" }] : [];
+  });
   session.route = { name: "group-thread", params: { groupId: "archived-group" } };
   await h.runRowAction("bot", { id: "x", name: "Ada" }, "delete");
   vi.mocked(confirmDeleteBot).mock.calls[0]![1]!([], {
@@ -664,9 +686,7 @@ it("preserves an archived group after concurrent deletion", async () => {
     headers: { "x-rakazo-space-id": "space-a" },
     sessionGeneration: 1,
   });
-  await Promise.resolve();
-  await Promise.resolve();
-  await Promise.resolve();
+  await flush();
   expect(session.replace).not.toHaveBeenCalled();
 });
 
@@ -721,4 +741,29 @@ it("keeps both earlier swipes ahead of a newly opened chat, even during a slow r
     refresh.resolve();
     await Promise.all([read, unread]);
   }
+});
+
+it("keeps a retry hidden when the failed archive's refresh finishes", async () => {
+  const reload = deferred();
+  const retry = deferred();
+  let first = true;
+  const h = await handlers(async () => {
+    if (first) {
+      first = false;
+      throw new Error("offline");
+    }
+    await retry.promise;
+  });
+  h.loadBots.mockReturnValueOnce(reload.promise);
+  const failed = h.runRowAction("bot", { id: "b1" }, "archive");
+  await vi.waitFor(() => expect(h.loadBots).toHaveBeenCalledOnce());
+  const pending = h.runRowAction("bot", { id: "b1" }, "archive");
+  await vi.waitFor(() => expect(h.state.archiving.has("bot:b1")).toBe(true));
+  reload.resolve();
+  await failed;
+  const other = h.runRowAction("group", { id: "g1" }, "archive");
+  await vi.waitFor(() => expect(h.state.archiving.has("group:g1")).toBe(true));
+  expect(withoutArchiving("bot", h.state.bots, h.state.archiving)).toEqual([]);
+  retry.resolve();
+  await Promise.all([pending, other]);
 });

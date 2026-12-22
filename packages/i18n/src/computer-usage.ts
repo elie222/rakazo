@@ -5,9 +5,36 @@ import type {
   ComputerBrowser,
   ComputerMode,
   ComputerSize,
+  ComputerUpdate,
   RpcOutput,
 } from "@rakazo/contracts";
 import { AWAKE_HOURS, COMPUTER_SIZE_SPECS, computerSizeUsageRate } from "@rakazo/contracts";
+import { computerUpdateNeedsAttention } from "@rakazo/core";
+
+export function computerUpdateLabels(): Record<ComputerUpdate["stage"], string> {
+  return {
+    preparing: t`Getting ready`,
+    saving: t`Saving your workspace`,
+    recreating: t`Recreating the computer`,
+    restoring: t`Restoring your workspace`,
+    reconnecting: t`Reconnecting`,
+  };
+}
+
+export function computerUpdateTitle(update: ComputerUpdate) {
+  const { name, mode, action } = update;
+  if (computerUpdateNeedsAttention(update))
+    return action === "recover" ? t`Recovery failed` : t`Update failed`;
+  if (action === "recover")
+    return mode === "team" ? t`Recovering Team Computer` : t`Recovering ${name}’s Computer`;
+  return mode === "team" ? t`Updating Team Computer` : t`Updating ${name}’s Computer`;
+}
+
+export function computerRecoveryMessage(update: ComputerUpdate) {
+  return update.status === "interrupted"
+    ? t`Recovery is unavailable until the previous operation has stopped.`
+    : t`Recovery restores the last saved workspace. Unsaved work may be lost.`;
+}
 
 export function tierComputerDescription(offer: NonNullable<BillingStatus["byokTiers"]>[number]) {
   const { vcpus, memoryGb } = COMPUTER_SIZE_SPECS[offer.computerSize];

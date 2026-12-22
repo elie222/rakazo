@@ -26,6 +26,8 @@ export * from "./bots/group-handoff.js";
 export * from "./bots/teaching-session.js";
 export * from "./browser/browser-emulator.js";
 export * from "./browser/browser-provider-factory.js";
+export * from "./browser/browser-sync-hydrate.js";
+export * from "./browser/browser-sync-store.js";
 export * from "./browser/browser-tools.js";
 export * from "./browser/fake-browser.js";
 export * from "./browser/page-browser-session.js";
@@ -65,6 +67,7 @@ export type {
   SettingsComputerProvider,
 } from "./computers/computer-provider-descriptor.js";
 export * from "./computers/computer-provider-registry.js";
+export { needsOriginalDisk } from "./computers/computer-recovery.js";
 export { signalComputerStop } from "./computers/computer-status-events.js";
 export * from "./computers/computer-update.js";
 export * from "./computers/computer-wake.js";

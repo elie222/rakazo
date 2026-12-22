@@ -7,7 +7,7 @@ import {
   Prisma,
   readLocalComputerResources,
 } from "@rakazo/db";
-import type { RouterContext } from "./context.js";
+import type { RouterContext } from "../routes/context.js";
 
 /** Local computer resource settings for a bot's own computer. */
 export function computerLocalResourceRoutes({ deps, authed, repos }: RouterContext) {

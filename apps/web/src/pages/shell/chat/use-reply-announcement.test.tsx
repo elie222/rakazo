@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 
 import type { ThreadMessage } from "@rakazo/contracts";
+import { reduceThreadSnapshot } from "@rakazo/core";
 import { act } from "react";
 import type { Root } from "react-dom/client";
 import { createRoot } from "react-dom/client";
@@ -52,6 +53,20 @@ afterEach(async () => {
   container.remove();
   vi.unstubAllGlobals();
   vi.useRealTimers();
+});
+
+it("announces a completed reply while a live helper has no message sequence", async () => {
+  const messages = [message(1, "Earlier.")];
+  const snapshot = reduceThreadSnapshot(
+    { threadId: "fixture-thread", messages, olderCursor: null, run: null },
+    { type: "thread.subagent", payload: { agentId: "helper", name: "Helper", task: "Read" } },
+  );
+  if (!snapshot) throw new Error("Missing thread");
+  await render(messages);
+  await render(snapshot.messages);
+  expect(live().textContent).toBe("");
+  await render([...snapshot.messages, message(2, "Finished.")]);
+  expect(live().textContent).toBe("Sample Bot: Finished.");
 });
 
 it("clears and republishes identical completed replies in the same live region", async () => {

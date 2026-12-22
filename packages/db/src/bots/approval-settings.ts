@@ -1,5 +1,10 @@
 import type { EffectiveApprovalTarget, SettingsScope } from "@rakazo/contracts";
-import { ANY_SITE_RULE_VALUE, APPROVAL_RULES_CHANGED, ScopedBatchAction } from "@rakazo/contracts";
+import {
+  ANY_SITE_RULE_VALUE,
+  APPROVAL_RULES_CHANGED,
+  connectionToolRuleValue,
+  ScopedBatchAction,
+} from "@rakazo/contracts";
 import { approvalRuleTargetKey, ClientError, toolAllowsStandingApproval } from "@rakazo/core";
 import * as z from "zod";
 import type { PrismaClient } from "../database/client.js";
@@ -343,5 +348,27 @@ export async function saveAutoReviewPreference(
       create: { spaceId: scope.spaceId, userId: scope.userId, ...create },
       update,
     });
+  }
+}
+
+export async function saveStandingApprovals(
+  tx: ConfirmationsTx,
+  scope: Scope,
+  standingApproval: {
+    site: string | undefined;
+    tools: NonNullable<ReturnType<typeof storedBatchActions>>;
+  },
+) {
+  const { site, tools } = standingApproval;
+  // Saved where the member's confirmations apply in this Space: the account or its override.
+  for (const tool of site ? [site] : tools) {
+    const target =
+      typeof tool === "string"
+        ? { matchKind: site ? "site" : "tool", matchValue: tool }
+        : {
+            matchKind: "connection_tool",
+            matchValue: connectionToolRuleValue(tool),
+          };
+    await saveStandingApproval(tx, scope, target);
   }
 }

@@ -1,5 +1,10 @@
 import { useLingui } from "@lingui/react/macro";
-import { GROUP_MEMBER_MAX, GROUP_MEMBER_MIN, GROUP_NAME_MAX_LENGTH } from "@rakazo/contracts";
+import {
+  canJoinGroup,
+  GROUP_MEMBER_MAX,
+  GROUP_MEMBER_MIN,
+  GROUP_NAME_MAX_LENGTH,
+} from "@rakazo/contracts";
 import { useQuery } from "@tanstack/react-query";
 import { Stack, useLocalSearchParams, useRouter } from "expo-router";
 import { useContext, useEffect, useRef, useState } from "react";
@@ -81,10 +86,8 @@ export default function GroupSettingsScreen() {
       setGroup(null);
       return;
     }
-    const ids = new Set([
-      ...nextBots.map((bot) => bot.id),
-      ...nextGroup.members.map((member) => member.botId),
-    ]);
+    const eligible = nextBots.filter(canJoinGroup);
+    const ids = new Set(eligible.map((bot) => bot.id));
     const previous = baseline.current;
     const previousMembers = new Set(previous?.members.map((member) => member.botId));
     // Another group opened in place starts from its own read, not the previous group's edits.
@@ -110,7 +113,7 @@ export default function GroupSettingsScreen() {
             ]),
           ],
     );
-    setBots(nextBots.filter((bot) => !bot.archivedAt));
+    setBots(eligible);
   }, [
     groupsQuery.isFetchedAfterMount,
     groupsQuery.data,

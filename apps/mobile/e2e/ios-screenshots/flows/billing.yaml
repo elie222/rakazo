@@ -12,9 +12,9 @@ name: Billing
 - waitForAnimationToEnd:
     timeout: 3000
 - takeScreenshot: 01-billing
-- tapOn: "Standard"
+- tapOn: ".*Standard.*"
 - extendedWaitUntil:
-    visible: "Max · .*"
+    visible: ".*Max.*"
     timeout: 10000
 - waitForAnimationToEnd:
     timeout: 3000

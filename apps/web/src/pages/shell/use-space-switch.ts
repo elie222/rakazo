@@ -1,5 +1,6 @@
 import { abortableDelay } from "@rakazo/core";
 import { useCallback, useEffect, useRef } from "react";
+import { parsePath } from "react-router-dom";
 import { discardPrimedBootstrap, primeSpaceBootstrap } from "../../lib/bootstrap";
 import { initialBootstrapTarget } from "../../lib/bootstrap-target";
 import { getSnapshot as getCallSnapshot, isLeavingSession } from "../../lib/calls/call-session";
@@ -67,10 +68,13 @@ export function useOpenSpaceChat({
         window.location.assign(destination());
         return true;
       };
-      const destination = () =>
-        overlayRevision.current === startedOverlay
-          ? path
-          : `${path}${searchString(withShellOverlay(new URLSearchParams(), readShellOverlay(new URLSearchParams(window.location.search))))}`;
+      const destination = () => {
+        if (overlayRevision.current === startedOverlay) return path;
+        const { pathname, search, hash } = parsePath(path);
+        const overlay = readShellOverlay(new URLSearchParams(window.location.search));
+        const params = withShellOverlay(new URLSearchParams(search), overlay);
+        return `${pathname ?? ""}${searchString(params)}${hash ?? ""}`;
+      };
       // Another space is an auth boundary: its bootstrap is loaded first, under that
       // space's header, then the shell remounts so none of this space's state survives.
       // A call in progress, or a page outside the shell, still reloads.
@@ -100,7 +104,11 @@ export function useOpenSpaceChat({
         void leaveOrganization(userId ?? null, previousEffective, spaceId);
         // Playback belongs to the conversation being left.
         speaker.stop();
-        navigate(destination());
+        // Resolving a link in its own space must not leave a second copy for Back.
+        const next = destination();
+        const { pathname, search, hash } = window.location;
+        if (next === pathname + search + hash) navigate(next, { replace: true });
+        else navigate(next);
         return "commit";
       };
       /** What `commit` decided once the shell could remount; a commit that threw abandoned. */

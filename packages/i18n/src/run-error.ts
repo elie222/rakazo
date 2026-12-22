@@ -62,10 +62,10 @@ export const translateRunError: RunErrorTranslator = (message, values) => {
         message: "Connect a model in Settings before running bots.",
         values,
       });
-    case "The sign-in token expired or was revoked. Connect that model provider again.":
+    case "Your model provider signed you out. Sign in again to keep using it.":
       return i18n._({
-        id: "The sign-in token expired or was revoked. Connect that model provider again.",
-        message: "The sign-in token expired or was revoked. Connect that model provider again.",
+        id: "Your model provider signed you out. Sign in again to keep using it.",
+        message: "Your model provider signed you out. Sign in again to keep using it.",
         values,
       });
     case "Connect your own API key in Models or choose Rakazo credits in Billing.":
@@ -108,6 +108,12 @@ export const translateRunError: RunErrorTranslator = (message, values) => {
       return i18n._({
         id: "{provider} denied access to this model.",
         message: "{provider} denied access to this model.",
+        values,
+      });
+    case "The model provider blocked this request. Rephrase it or choose another model.":
+      return i18n._({
+        id: "The model provider blocked this request. Rephrase it or choose another model.",
+        message: "The model provider blocked this request. Rephrase it or choose another model.",
         values,
       });
     case "The model returned an unusable response. Try again.":

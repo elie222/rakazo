@@ -1,9 +1,15 @@
 import { useLingui } from "@lingui/react/macro";
-import type { PageSectionAnchor, PageVisibility } from "@rakazo/contracts";
+import type { PageAccessLevel, PageSectionAnchor, PageVisibility } from "@rakazo/contracts";
 import { pageOffersRoutine, pageReviewPath } from "@rakazo/contracts";
 import type { PageSelection } from "@rakazo/core";
 import { pageReviewContent } from "@rakazo/core";
-import { Button } from "@rakazo/ui-web";
+import {
+  Button,
+  DropdownMenu,
+  DropdownMenuCheckboxItem,
+  DropdownMenuContent,
+  DropdownMenuTrigger,
+} from "@rakazo/ui-web";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Pin } from "lucide-react";
 import { useCallback, useEffect, useRef, useState } from "react";
@@ -17,13 +23,13 @@ import {
   pageAskChat,
   useMedia,
   usePageDocument,
+  usePageLists,
   usePageSourceReader,
   useReviewedPageContent,
 } from "../../lib/pages/pages";
 import { useSave, useSpaceQueries } from "../../lib/query/query";
 import { useSpaceRpc } from "../../lib/query/space-rpc";
 import { errorCode } from "../../lib/query/user-error";
-import { IconTooltip } from "../IconTooltip";
 import { PageAppButton } from "./PageAppButton";
 import { PageNotice } from "./PageNotice";
 import { PagePeople } from "./PagePeople";
@@ -73,6 +79,7 @@ export default function OpenPage({
     page.data?.abilities.includes("ask") === true &&
     pageAskChat(page.data) !== null;
   const readSource = usePageSourceReader(rpc, pageId === null ? undefined : page.data);
+  const lists = usePageLists(rpc, pageId === null ? undefined : page.data);
   // Keep the iframe document unchanged while it animates out after browser Back.
   // Loading a new srcdoc during Back can consume the Forward history entry.
   const canRunRoutine = !!page.data && pageOffersRoutine(page.data);
@@ -91,6 +98,7 @@ export default function OpenPage({
     true,
     canRunRoutine,
     routineVersion,
+    true,
   );
   const [shareOpen, setShareOpen] = useState(false);
   const [comments, setCommentsOpen] = useState<boolean | (PageSelection & { version: number })>(
@@ -144,8 +152,9 @@ export default function OpenPage({
     onFailed: reconcile,
   });
   const pin = useSave({
-    save: (pinned: boolean, rpc) => rpc.pages.pin({ pageId: shownId, pinned }),
-    stale: [...reads, queries.pins.list.key()],
+    save: (input: { destination: "chat" | "sidebar"; pinned: boolean }, rpc) =>
+      rpc.pages.pin({ pageId: shownId, ...input }),
+    stale: [...reads, queries.pins.list.key(), queries.pages.chatPins.key()],
     failed: t`Could not update pin`,
     onFailed: reconcile,
   });
@@ -154,8 +163,8 @@ export default function OpenPage({
     queries.pages.get.queryKey({ input: { pageId: shownId } }),
   );
   const visibility = useSave({
-    save: (visibility: PageVisibility, rpc) =>
-      rpc.pages.setVisibility({ pageId: shownId, visibility }),
+    save: (input: { visibility: PageVisibility; spaceAccess?: PageAccessLevel }, rpc) =>
+      rpc.pages.setVisibility({ pageId: shownId, ...input }),
     stale: [...reads, queries.pageReviews.grants.key()],
     onFailed: reconcile,
   });
@@ -186,7 +195,7 @@ export default function OpenPage({
     showingDraft: false,
     reported: anchors && anchors.document === viewer.document ? anchors : undefined,
   });
-  const pinLabel = data?.pinned ? t`Unpin from sidebar` : t`Pin to sidebar`;
+  const pinned = data?.pinned || data?.chatPinned;
   return (
     <PageView
       open={open}
@@ -243,6 +252,7 @@ export default function OpenPage({
       onRunRoutine={pageId && canRunRoutine ? routineAction.prepare : undefined}
       routineVersion={routineVersion}
       onSource={readSource}
+      lists={lists}
       onComment={
         data && pageId
           ? (selection) => {
@@ -262,28 +272,42 @@ export default function OpenPage({
         data ? (
           <>
             <PageAppButton page={data} />
-            <IconTooltip label={pinLabel}>
-              <Button
-                variant="floating"
-                size="icon-lg"
-                aria-label={pinLabel}
-                aria-pressed={data.pinned}
-                disabled={pin.pending}
-                onClick={() => {
-                  if (pageId && !pin.pending) pin.run(!data.pinned);
-                }}
+            <DropdownMenu>
+              <DropdownMenuTrigger
+                aria-label={t`Pin page`}
+                render={<Button variant="floating" size="icon-lg" />}
               >
-                <Pin
-                  className={data.pinned ? "size-4 fill-current" : "size-4"}
-                  strokeWidth={1.75}
-                />
-              </Button>
-            </IconTooltip>
+                <Pin className={pinned ? "size-4 fill-current" : "size-4"} strokeWidth={1.75} />
+              </DropdownMenuTrigger>
+              <DropdownMenuContent align="end" sideOffset={8}>
+                {data.botId || data.groupId ? (
+                  <DropdownMenuCheckboxItem
+                    checked={!!data.chatPinned}
+                    disabled={pin.pending}
+                    closeOnClick={false}
+                    onCheckedChange={(checked) => pin.run({ destination: "chat", pinned: checked })}
+                  >
+                    {t`In chat`}
+                  </DropdownMenuCheckboxItem>
+                ) : null}
+                <DropdownMenuCheckboxItem
+                  checked={data.pinned}
+                  disabled={pin.pending}
+                  closeOnClick={false}
+                  onCheckedChange={(checked) =>
+                    pin.run({ destination: "sidebar", pinned: checked })
+                  }
+                >
+                  {t`In sidebar`}
+                </DropdownMenuCheckboxItem>
+              </DropdownMenuContent>
+            </DropdownMenu>
             <SharePopover
               compact={compact}
               title={data.title}
               owner={data.owner}
               visibility={shownVisibility}
+              sharing={link.isError ? undefined : link.data?.sharing}
               shareUrl={
                 !link.isError && link.data?.visibility === shownVisibility
                   ? (link.data?.shareUrl ?? null)
@@ -295,6 +319,7 @@ export default function OpenPage({
                 shareOpen ? (
                   <PagePeople
                     pageId={shownId}
+                    editable={link.data?.sharing?.editable === true}
                     url={
                       link.data?.visibility === "people" && !link.isError
                         ? link.data.shareUrl
@@ -307,10 +332,9 @@ export default function OpenPage({
               error={
                 visibility.error ? t`Could not change who can view this page. Try again.` : null
               }
-              onVisibilityChange={(next) => {
-                if (pageId && next !== shownVisibility && !visibility.pending) {
-                  visibility.run(next);
-                }
+              onVisibilityChange={(next, spaceAccess) => {
+                if (pageId && !visibility.pending)
+                  visibility.run({ visibility: next, spaceAccess });
               }}
             />
             <PageCommentsPopover

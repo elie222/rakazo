@@ -8,7 +8,7 @@ import type {
 } from "@rakazo/adapter-kit";
 import type { Actor, MessageBlock } from "@rakazo/contracts";
 import type { LiveVoiceServerMessage } from "@rakazo/contracts/voice-live";
-import { callClientNonce, callRequestClientNonce } from "@rakazo/core";
+import { callClientNonce, callRequestClientNonce, modelFallbackFailure } from "@rakazo/core";
 import type { Prisma } from "@rakazo/db";
 import {
   createThreadEvents,
@@ -412,9 +412,8 @@ postgres("live voice bridge (PostgreSQL)", () => {
         recent: true,
         historySeeded: mode === "setup",
       });
-      const history = delegates
-        ? session.request.delegation?.context
-        : session.request.initialHistory;
+      const history = session.request.initialHistory;
+      expect(session.request.delegation?.context).not.toContain("jacket");
       expect(history).toMatch(/jacket for cycling.*Which colour.*Green or blue/s);
       expect(history).not.toContain("too old");
       expect(history).not.toContain("private receipt");
@@ -868,6 +867,44 @@ postgres("live voice bridge (PostgreSQL)", () => {
     expect((await comeBack({ token: "AAAA" })).toClient).toEqual(over);
     expect((await comeBack()).toClient[0]).toMatchObject({ type: "returned" });
   });
+
+  it.each(["primary", "backup", "skipped"] as const)(
+    "reports %s billing failures without forwarding provider text",
+    async (mode) => {
+      const { session, newestRun, setRun } = await connect({ delegates: false });
+      session.hear("Check my calendar");
+      session.emit({
+        type: "tool_call",
+        callId: "lookup",
+        name: "ask_bot",
+        arguments: JSON.stringify({ request: "Read calendar" }),
+      });
+      const run = await newestRun(1);
+      const reason = '402 {"error":{"message":"private diagnostic"}}';
+      const error =
+        mode === "primary"
+          ? reason
+          : modelFallbackFailure("Model request timed out", [
+              {
+                provider: "test",
+                modelId: "other",
+                status: mode === "skipped" ? "skipped" : "failed",
+                reason,
+              },
+            ]);
+      await setRun(run.id, { status: "failed", error });
+      const expected = {
+        primary: LIVE_VOICE_TOOL_REPLIES.modelBilling,
+        backup: LIVE_VOICE_TOOL_REPLIES.backupBilling,
+        skipped: LIVE_VOICE_TOOL_REPLIES.actionFailed,
+      };
+      await vi.waitFor(() =>
+        expect(session.toolResults).toEqual([
+          { callId: "lookup", output: expected[mode], respond: true },
+        ]),
+      );
+    },
+  );
 
   it("withholds a finished reply when access was revoked during work", async () => {
     const { session, newestRun, finish, revoke, client } = await connect({ delegates: false });

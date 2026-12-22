@@ -380,8 +380,8 @@ describePages("pages", () => {
       ...input,
       email: unknownEmail,
     });
-    expect(pendingGrant).toEqual({ id: expect.any(String), email: reviewerEmail });
-    expect(unknown).toEqual({ id: expect.any(String), email: unknownEmail });
+    expect(pendingGrant).toEqual({ id: expect.any(String), email: reviewerEmail, access: "view" });
+    expect(unknown).toEqual({ id: expect.any(String), email: unknownEmail, access: "view" });
     expect(await rpc(app, owner, "pageReviews/grants", input)).toEqual([pendingGrant, unknown]);
     expect((await raw(app, reviewer, "pageReviews/get", input)).status).toBe(404);
     await db().user.update({ where: { id: reviewerId }, data: { emailVerified: true } });

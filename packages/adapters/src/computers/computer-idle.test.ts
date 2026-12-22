@@ -95,6 +95,23 @@ describe("sandbox idle", () => {
     },
   );
 
+  it("does not announce that a computer is still running after losing the sleep claim", async () => {
+    const harness = idleHarness({ exportError: new WorkspaceTooLargeError("bytes") });
+    const updateMany = harness.prisma.computer.updateMany.getMockImplementation()!;
+    harness.prisma.computer.updateMany.mockImplementation(async (args) => {
+      if (args.data.state === "running") return { count: 0 };
+      return updateMany(args);
+    });
+
+    await sleepComputerIfIdle(harness.deps, harness.computer.id);
+
+    expect(harness.prisma.computer.updateMany).toHaveBeenCalledWith(
+      expect.objectContaining({ data: expect.objectContaining({ state: "running" }) }),
+    );
+    expect(harness.prisma.message.create).not.toHaveBeenCalled();
+    expect(harness.events.notify).not.toHaveBeenCalled();
+  });
+
   it("defaults to ten minutes when SANDBOX_IDLE_MS is unset", () => {
     expect(computerIdleSleepEnabled()).toBe(true);
     expect(sandboxIdleMs()).toBe(10 * 60 * 1000);
@@ -987,7 +1004,7 @@ describe("sandbox idle", () => {
     expect(goneRuns(harness)).toEqual([harness.computer.id]);
   });
 
-  it("clears a paused guest that disappears during stop", async () => {
+  it("retains the original disk reference when a paused guest disappears during stop", async () => {
     const paused = new SandboxPausedError("paused");
     const harness = idleHarness({
       probeError: paused,
@@ -999,26 +1016,30 @@ describe("sandbox idle", () => {
     );
     await sleepComputerIfIdle(harness.deps, harness.computer.id);
     expect(harness.computer.state).toBe("stopped");
-    expect(harness.computer.providerRef).toBeNull();
+    expect(harness.computer.providerRef).toBe("computer");
     expect(goneRuns(harness)).toEqual([harness.computer.id]);
     expect(harness.jobs.enqueue).not.toHaveBeenCalled();
   });
 
-  it("stops a computer whose sandbox is gone instead of retrying the checkpoint", async () => {
-    const gone = Object.assign(new Error("Paused sandbox computer not found"), {
-      name: "SandboxNotFoundError",
-    });
-    const harness = idleHarness({ exportError: gone, runningSince: new Date(0) });
+  it.each(["empty", "rev-before"])(
+    "ends a lost runtime with home revision %s",
+    async (revision) => {
+      const gone = Object.assign(new Error("Paused sandbox computer not found"), {
+        name: "SandboxNotFoundError",
+      });
+      const harness = idleHarness({ exportError: gone, runningSince: new Date(0) });
 
-    await sleepComputerIfIdle(harness.deps, harness.computer.id);
+      Object.assign(harness.computer, { kind: "boat", homeRevision: revision });
+      await sleepComputerIfIdle(harness.deps, harness.computer.id);
 
-    expect(harness.computer.state).toBe("stopped");
-    expect(harness.computer.providerRef).toBeNull();
-    expect(harness.home.commit).not.toHaveBeenCalled();
-    expect(harness.sandbox.stop).not.toHaveBeenCalled();
-    expect(harness.jobs.enqueue).not.toHaveBeenCalled();
-    expect(goneRuns(harness)).toEqual([harness.computer.id]);
-  });
+      expect(harness.computer.state).toBe("stopped");
+      expect(harness.computer.providerRef).toBe(revision === "empty" ? "computer" : null);
+      expect(harness.home.commit).not.toHaveBeenCalled();
+      expect(harness.sandbox.stop).not.toHaveBeenCalled();
+      expect(harness.jobs.enqueue).not.toHaveBeenCalled();
+      expect(goneRuns(harness)).toEqual([harness.computer.id]);
+    },
+  );
 
   it("notes when the provider last reported the computer running", async () => {
     const runningSince = new Date(Date.now() - 30 * 60_000);
@@ -1394,6 +1415,37 @@ describe("maximum active lifetime", () => {
     expect(harness.computer.state).toBe("running");
     expect(harness.jobs.enqueue).toHaveBeenCalledOnce();
   });
+
+  it.each(["interrupted", "restore pending"])(
+    "preserves the current disk when a stop is refused past the limit (%s)",
+    async (reason) => {
+      const harness = idleHarness({
+        billsWhileRunning: true,
+        runningSince: longAgo,
+        persistentHome: true,
+        exportError: new SandboxUnresponsiveError("download interrupted"),
+      });
+      if (reason === "restore pending")
+        harness.prisma.computer.findFirst.mockImplementationOnce(async () => ({
+          ...harness.computer,
+          screenGeneration: 0,
+          restorePending: true,
+        }));
+      harness.sandbox.stop.mockRejectedValueOnce(new SandboxUnresponsiveError("archive failed"));
+
+      await sleepComputerIfIdle(harness.deps, harness.computer.id);
+
+      expect(harness.sandbox.stop).toHaveBeenCalledExactlyOnceWith(
+        expect.anything(),
+        expect.anything(),
+        undefined,
+      );
+      expect(harness.computer.state).toBe("running");
+      expect(harness.computer.homeRevision).toBe("rev-before");
+      expect(harness.jobs.enqueue).toHaveBeenCalledOnce();
+      expect(harness.prisma.message.create).toHaveBeenCalledOnce();
+    },
+  );
 
   it("forces a refused stop past the limit", async () => {
     const harness = idleHarness({ billsWhileRunning: true, runningSince: longAgo });
@@ -2065,15 +2117,48 @@ describe("background work launch and probe", () => {
     markers.clear();
   });
 
-  function probeBackgroundWork(markerId: string, setup = ""): Promise<number> {
-    const child = spawn(
-      "bash",
-      ["-c", `${setup}\n${BACKGROUND_WORK_PROBE}`, "rakazo-background-probe", markerId],
-      { stdio: "ignore", detached: true },
-    );
+  function probeBackgroundWork(
+    markerId: string,
+    setup = "",
+    probe = BACKGROUND_WORK_PROBE,
+  ): Promise<number> {
+    const child = spawn("bash", ["-c", `${setup}\n${probe}`, "rakazo-background-probe", markerId], {
+      stdio: "ignore",
+      detached: true,
+    });
     children.push(child);
     return processExit(child);
   }
+
+  it.skipIf(process.platform === "win32")(
+    "lets an idle computer sleep when only the clipboard helper holds a marker",
+    async () => {
+      const id = randomUUID();
+      const marker = `/tmp/rakazo-background-${id}-run-active`;
+      const proc = `/tmp/rakazo-proc-${id}`;
+      markers.add(marker);
+      markers.add(proc);
+      writeFileSync(marker, "");
+      const hold = (pid: number, executable: string) => {
+        mkdirSync(`${proc}/${pid}/fd`, { recursive: true });
+        symlinkSync(marker, `${proc}/${pid}/fd/9`);
+        symlinkSync(executable, `${proc}/${pid}/exe`);
+      };
+      const probe = BACKGROUND_WORK_PROBE.replaceAll("/proc", proc);
+      hold(3, "/usr/bin/xclip");
+      writeFileSync(`${proc}/3/status`, "PPid:\t2\n");
+      writeFileSync(`${proc}/3/wchan`, "do_poll");
+      expect(await probeBackgroundWork(id, "", probe)).toBe(0);
+      writeFileSync(`${proc}/3/status`, "PPid:\t1\n");
+      writeFileSync(`${proc}/3/wchan`, "pipe_read");
+      expect(await probeBackgroundWork(id, "", probe)).toBe(0);
+      writeFileSync(`${proc}/3/wchan`, "do_poll");
+      expect(await probeBackgroundWork(id, "", probe)).toBe(1);
+      expect(existsSync(marker)).toBe(true);
+      hold(2, "/usr/bin/sleep");
+      expect(await probeBackgroundWork(id, "", probe)).toBe(0);
+    },
+  );
 
   it.skipIf(process.platform === "win32")(
     "detects active work only for the literal launch marker id, including glob characters",

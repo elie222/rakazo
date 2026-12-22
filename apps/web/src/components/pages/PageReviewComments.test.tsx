@@ -9,6 +9,19 @@ import { PageReviewComments } from "./PageReviewComments";
 
 const commentCreatedAt = "2026-12-07T10:30:00.000Z";
 
+const comment = {
+  id: "comment-1",
+  pageId: "page-1",
+  version: 1,
+  section: "Overview",
+  sectionOccurrence: 0,
+  author: "Alex",
+  body: "Looks good",
+  createdAt: commentCreatedAt,
+  resolvedAt: null,
+  revisionRequest: null,
+};
+
 vi.mock("../../lib/query/query", () => ({
   useSpaceQueries: () => ({
     pageReviews: {
@@ -17,25 +30,15 @@ vi.mock("../../lib/query/query", () => ({
         key: () => ["pageReviews", "comments"],
         infiniteOptions: () => ({
           queryKey: ["pageReviews", "comments", "page-1"],
-          queryFn: async () => ({
-            items: [
-              {
-                id: "comment-1",
-                pageId: "page-1",
-                version: 1,
-                section: "Overview",
-                sectionOccurrence: 0,
-                author: "Alex",
-                body: "Looks good",
-                createdAt: commentCreatedAt,
-                resolvedAt: null,
-                revisionRequest: null,
-              },
-            ],
-            nextCursor: null,
-          }),
+          queryFn: async ({ pageParam }: { pageParam: string | null }) => {
+            if (pageParam) return { items: [], nextCursor: null };
+            return {
+              items: [comment],
+              nextCursor: null,
+            };
+          },
           initialPageParam: null,
-          getNextPageParam: () => null,
+          getNextPageParam: (page: { nextCursor: string | null }) => page.nextCursor,
         }),
       },
     },
@@ -47,11 +50,39 @@ vi.mock("../../lib/query/query", () => ({
   }),
 }));
 
-describe("PageReviewComments date locale", () => {
+describe("PageReviewComments", () => {
   afterEach(() => {
     i18n.loadAndActivate({ locale: "en", messages: {} });
     vi.unstubAllGlobals();
     document.body.replaceChildren();
+  });
+
+  it("keeps fresh comments when older comments are clicked as a refresh starts", async () => {
+    vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+    i18n.loadAndActivate({ locale: "en", messages: {} });
+    const queryClient = new QueryClient({ defaultOptions: { queries: { staleTime: Infinity } } });
+    const queryKey = ["pageReviews", "comments", "page-1"];
+    queryClient.setQueryData(queryKey, {
+      pages: [{ items: [{ ...comment, id: "previous", body: "Previous" }], nextCursor: "older" }],
+      pageParams: [null],
+    });
+    const { container, root } = await mountComments(queryClient);
+    try {
+      const older = Array.from(container.querySelectorAll("button")).find(
+        (button) => button.textContent === "Older comments",
+      );
+      if (!older) throw new Error("Missing older comments button");
+      await act(async () => {
+        const refresh = queryClient.invalidateQueries({ queryKey });
+        older.click();
+        await refresh;
+        await flush();
+      });
+      expect(container.textContent).toContain("Looks good");
+    } finally {
+      await act(async () => root.unmount());
+      queryClient.clear();
+    }
   });
 
   it.each(["zh-CN", "zh-TW", "es"] as const)(
@@ -63,31 +94,7 @@ describe("PageReviewComments date locale", () => {
       const queryClient = new QueryClient({
         defaultOptions: { queries: { retry: false } },
       });
-      const container = document.createElement("div");
-      document.body.appendChild(container);
-      const root = createRoot(container);
-
-      await act(async () => {
-        root.render(
-          <QueryClientProvider client={queryClient}>
-            <PageReviewComments
-              page={{
-                id: "page-1",
-                title: "Plan",
-                code: "",
-                images: {},
-                version: 1,
-                currentVersion: 1,
-                owner: true,
-                canRequestRevision: false,
-              }}
-              sections={[]}
-              onRevision={vi.fn()}
-              onDraft={vi.fn()}
-            />
-          </QueryClientProvider>,
-        );
-      });
+      const { container, root } = await mountComments(queryClient);
       await act(async () => {
         await flush();
       });
@@ -108,3 +115,32 @@ describe("PageReviewComments date locale", () => {
     },
   );
 });
+
+async function mountComments(queryClient: QueryClient) {
+  const container = document.createElement("div");
+  document.body.appendChild(container);
+  const root = createRoot(container);
+
+  await act(async () => {
+    root.render(
+      <QueryClientProvider client={queryClient}>
+        <PageReviewComments
+          page={{
+            id: "page-1",
+            title: "Plan",
+            code: "",
+            images: {},
+            version: 1,
+            currentVersion: 1,
+            owner: true,
+            canRequestRevision: false,
+          }}
+          sections={[]}
+          onRevision={vi.fn()}
+          onDraft={vi.fn()}
+        />
+      </QueryClientProvider>,
+    );
+  });
+  return { container, root };
+}

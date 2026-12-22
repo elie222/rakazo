@@ -2,7 +2,7 @@ import { PAGE_SOURCE_MAX_BYTES } from "@rakazo/contracts";
 import { describe, expect, it } from "vitest";
 import { pageViewerCode } from "./compile.js";
 import { PAGE_HELPERS, PAGE_KIT_COMPONENTS } from "./components.js";
-import { checkPageSource, PAGE_KIT_GUIDE } from "./validate.js";
+import { checkPageSource, PAGE_KIT_GUIDE, PAGE_LISTS_GUIDE } from "./validate.js";
 
 const page = (body: string) => `${body}\nexport default App;\n`;
 
@@ -17,13 +17,17 @@ describe("checkPageSource", () => {
       code: pageViewerCode(example),
       abilities: [],
     });
+    const lists = PAGE_LISTS_GUIDE.slice(
+      PAGE_LISTS_GUIDE.indexOf("### Example") + "### Example".length,
+    );
+    expect(checkPageSource(lists)).toMatchObject({ ok: true });
   });
 
   it("documents every component and helper the kit gives a page", () => {
     const undocumented = [...PAGE_KIT_COMPONENTS, ...PAGE_HELPERS].filter(
       (name) =>
         !new RegExp(`(^|[\\s(,])${name}\\b`, "m").test(
-          PAGE_KIT_GUIDE.slice(PAGE_KIT_GUIDE.indexOf("## Components")),
+          PAGE_KIT_GUIDE.slice(PAGE_KIT_GUIDE.indexOf("## Components")) + PAGE_LISTS_GUIDE,
         ),
     );
     expect(undocumented).toEqual([]);
@@ -563,6 +567,20 @@ describe("checkPageSource", () => {
           "function useTotal() { return 3; }\nconst total = useTotal();\nexport default function App() { return <Text>{total}</Text>; }\n",
         ),
       ).toEqual({ ok: true, code: expect.any(String), abilities: [] });
+    });
+  });
+});
+
+describe("lists a page reads", () => {
+  const page = (id: string) =>
+    `/* page-sources {"deals": {"collection": "abc"}} */\nexport default function App() {\n  const list = useCollection("${id}");\n  return <Page><RecordTable list={list} /></Page>;\n}`;
+  it("must be declared, under the name the page gave them", () => {
+    expect(checkPageSource(page("deals"))).toMatchObject({ ok: true });
+    expect(checkPageSource(page("abc"))).toEqual({
+      ok: false,
+      errors: [
+        'line 3: useCollection("abc") names no list of this page; use one of the names it declares: deals.',
+      ],
     });
   });
 });

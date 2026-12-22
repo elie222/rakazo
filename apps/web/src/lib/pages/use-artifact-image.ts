@@ -125,11 +125,11 @@ export function useArtifactImage(
   enabled = true,
   keeper?: ArtifactImageKeeper,
 ) {
-  const [src, setSrc] = useState<string | null>(null);
+  const [image, setImage] = useState<{ key: string; src: string } | null>(null);
   const botId = target && "botId" in target ? target.botId : undefined;
   const groupId = target && "groupId" in target ? target.groupId : undefined;
   useEffect(() => {
-    setSrc(null);
+    setImage(null);
     if (!enabled || (!botId && !groupId)) return;
     let cancelled = false;
     const owner: ArtifactTarget = botId ? { botId } : { groupId: groupId! };
@@ -138,7 +138,7 @@ export function useArtifactImage(
       .then((objectUrl) => {
         if (cancelled) return;
         keeper?.keep(download.key, download.entry);
-        setSrc(objectUrl);
+        setImage({ key: download.key, src: objectUrl });
       })
       .catch(() => undefined);
     return () => {
@@ -146,5 +146,5 @@ export function useArtifactImage(
       download.release();
     };
   }, [artifactId, botId, groupId, enabled, keeper]);
-  return src;
+  return enabled && target && image?.key === downloadKey({ target, artifactId }) ? image.src : null;
 }

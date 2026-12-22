@@ -3,6 +3,7 @@ import { describe, expect, it, vi } from "vitest";
 import { deferred } from "../primitives/async.test-support.js";
 import {
   createModelRoleSettings,
+  modelRoleFallbackPatch,
   modelRoleListPatch,
   modelRoleThinkingPatch,
   sameModelRoleChoice,
@@ -167,6 +168,24 @@ describe("shared model role settings lifecycle", () => {
       seesImages: false,
     });
   });
+});
+
+it("targets the original fallback after a reload and skips obsolete picks", async () => {
+  const { controller, transport } = setup();
+  const primary = { provider: "openrouter", modelId: "main" };
+  const target = { ...primary, modelId: "first" };
+  const other = { ...primary, modelId: "second" };
+  const choice = { ...primary, modelId: "new" };
+  transport.load.mockResolvedValue({ primary, backups: [other, target] });
+  await controller.load();
+  await controller.save((current) => modelRoleFallbackPatch(current, target, choice));
+  expect(transport.save).toHaveBeenCalledExactlyOnceWith({ backups: [other, choice] });
+
+  transport.load.mockResolvedValue({ primary: target, backups: [other] });
+  await controller.load();
+  await controller.save((current) => modelRoleFallbackPatch(current, target, choice));
+  await controller.save((current) => modelRoleFallbackPatch(current, "add", target));
+  expect(transport.save).toHaveBeenCalledTimes(1);
 });
 
 describe("modelRoleListPatch", () => {

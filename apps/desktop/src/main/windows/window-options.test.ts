@@ -43,6 +43,19 @@ describe("desktop window chrome", () => {
 });
 
 describe("app window size", () => {
+  it("starts at or above its minimum on compact work areas", () => {
+    for (const area of [
+      { width: 480, height: 540 },
+      { width: 300, height: 400 },
+    ]) {
+      const opts = browserWindowOptions("win32", area);
+      expect(opts.width).toBeGreaterThanOrEqual(opts.minWidth);
+      expect(opts.height).toBeGreaterThanOrEqual(opts.minHeight);
+      expect(opts.width).toBeLessThanOrEqual(area.width);
+      expect(opts.height).toBeLessThanOrEqual(area.height);
+    }
+  });
+
   it("opens smaller than a laptop screen so it reads as a window, not full screen", () => {
     const opts = browserWindowOptions("darwin", laptop);
     expect(opts.width).toBeLessThan(laptop.width);

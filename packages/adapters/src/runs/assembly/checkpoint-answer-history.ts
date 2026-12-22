@@ -1,7 +1,7 @@
 import type { AgentRunRequest } from "@rakazo/adapter-kit";
 import { isQuestionAskBlock, resolveAskChoice } from "@rakazo/core";
 import type { PrismaClient } from "@rakazo/db";
-import { storedMessageBlocks } from "@rakazo/db";
+import { readMessageBlocks, storedMessageBlocks } from "@rakazo/db";
 import { neutralizeSpeakerLabels } from "../../runtime/context/history-speakers.js";
 import { messageToAgentHistoryText } from "./reply-context.js";
 
@@ -30,22 +30,25 @@ export async function checkpointAnswerHistory(
   >();
   const cardIds = new Set<string>();
   for (const card of cards) {
-    for (const block of storedMessageBlocks(card)) {
-      if (
-        block.kind !== "ask" ||
-        !isQuestionAskBlock(block) ||
-        block.status !== "answered" ||
-        !block.answerMessageId ||
-        !block.answer
-      )
-        continue;
-      cardIds.add(card.id);
-      answers.set(block.answerMessageId, {
-        text: block.answer,
-        choiceId: resolveAskChoice(block.answer, block.actions)?.id,
-        actions: block.actions,
-      });
-    }
+    const { blocks, intact } = readMessageBlocks(card);
+    if (!intact || blocks.length !== 1) continue;
+    const block = blocks[0]!;
+
+    if (
+      block.kind !== "ask" ||
+      !isQuestionAskBlock(block) ||
+      block.status !== "answered" ||
+      !block.answer
+    )
+      continue;
+    cardIds.add(card.id);
+    // A direct card choice has no separate chat message to remove.
+    if (!block.answerMessageId) continue;
+    answers.set(block.answerMessageId, {
+      text: block.answer,
+      choiceId: resolveAskChoice(block.answer, block.actions)?.id,
+      actions: block.actions,
+    });
   }
   const representedMessageIds = [...cardIds];
   const answerReplyContexts = new Map<string, string>();

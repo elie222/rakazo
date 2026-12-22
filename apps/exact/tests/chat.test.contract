@@ -495,7 +495,7 @@ test "a failed run says why and can be run again"
   expect text "message-m2" == "Done."
 
 test "a table in a reply is drawn as a table between its text"
-  answer fetch "https://rakazo.test/rpc/threads/get" with 200 {"json": {"threadId": "t1", "botId": "b1", "cursor": 2, "olderCursor": null, "run": null, "messages": [{"id": "m1", "threadId": "t1", "seq": 1, "role": "bot", "createdAt": "2026-01-01T09:00:00.000Z", "blocks": [{"kind": "text", "text": "The numbers:\n\n| Region | Sales |\n| --- | ---: |\n| North | 12 |\n| South | 9 |\n\nThat is all."}]}]}}
+  answer fetch "https://rakazo.test/rpc/threads/get" with 200 {"json": {"threadId": "t1", "botId": "b1", "cursor": 2, "olderCursor": null, "run": null, "messages": [{"id": "m1", "threadId": "t1", "seq": 1, "role": "bot", "createdAt": "2026-01-01T09:00:00.000Z", "blocks": [{"kind": "text", "text": "The numbers:\n\n| Region | Sales |\n| --- | ---: |\n| North | 12 |\n| South | 9\\|\n| Root | C:\\\\|\n\nThat is all."}]}]}}
   type "server" "rakazo.test"
   type "email" "ada@rakazo.test"
   type "password" "correct-password"
@@ -506,6 +506,8 @@ test "a table in a reply is drawn as a table between its text"
   expect text "message-m1" == "The numbers:"
   expect text "th-m1#0:table1-1" == "Sales"
   expect text "td-m1#0:table1-2-0" == "South"
+  expect text "td-m1#0:table1-2-1" == "9|"
+  expect text "td-m1#0:table1-3-1" == "C:\\\\"
   expect text "message-m1#0:2" == "That is all."
 
 test "a reply of only a table offers copy, reply and react"

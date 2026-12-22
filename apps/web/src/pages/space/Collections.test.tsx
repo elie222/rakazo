@@ -101,11 +101,13 @@ function mount(initialEntry = "/app/collections/col-1") {
     defaultOptions: { queries: { retry: false } },
   });
   let currentPath = initialEntry;
+  let back = () => {};
   let goTo: (to: string) => void = () => {};
   function RouterProbe() {
     const location = useLocation();
     const navigate = useNavigate();
     currentPath = location.pathname;
+    back = () => void navigate(-1);
     goTo = (to) => navigate(to);
     return null;
   }
@@ -125,6 +127,7 @@ function mount(initialEntry = "/app/collections/col-1") {
   });
   return {
     container,
+    back: () => act(back),
     pathname: () => currentPath,
     navigate: (to: string) => act(() => goTo(to)),
     unmount: () => {
@@ -180,7 +183,7 @@ beforeEach(() => {
   });
 });
 
-it("opens the first CRM list directly on /app/collections and switches via the header menu", async () => {
+it("opens the first list directly on /app/collections and switches via the header menu", async () => {
   api.collections.list.mockResolvedValue([collection, secondCollection]);
   const view = mount("/app/collections");
   await act(async () => {
@@ -190,7 +193,7 @@ it("opens the first CRM list directly on /app/collections and switches via the h
   });
 
   const switcher = view.container.querySelector(
-    'h2 button[aria-label="CRM list: Deals"]',
+    'h2 button[aria-label="List: Deals"]',
   ) as HTMLButtonElement | null;
   expect(switcher?.textContent).toContain("Deals");
 
@@ -213,7 +216,7 @@ it("opens the first CRM list directly on /app/collections and switches via the h
   await act(async () => {
     await vi.waitFor(() => {
       const afterBackSwitcher = view.container.querySelector(
-        'h2 button[aria-label="CRM list: Contacts"]',
+        'h2 button[aria-label="List: Contacts"]',
       );
       expect(afterBackSwitcher?.textContent).toContain("Contacts");
     });
@@ -224,7 +227,7 @@ it("opens the first CRM list directly on /app/collections and switches via the h
   await act(async () => {
     await vi.waitFor(() => {
       const revisitedSwitcher = revisited.container.querySelector(
-        'h2 button[aria-label="CRM list: Contacts"]',
+        'h2 button[aria-label="List: Contacts"]',
       );
       expect(revisitedSwitcher?.textContent).toContain("Contacts");
     });
@@ -232,7 +235,7 @@ it("opens the first CRM list directly on /app/collections and switches via the h
   revisited.unmount();
 });
 
-it("deletes a CRM list after confirmation and redirects to the CRM index", async () => {
+it("deletes a list after confirmation and redirects to the lists index", async () => {
   const view = mount();
   await act(flush);
 
@@ -261,7 +264,7 @@ it("deletes a CRM list after confirmation and redirects to the CRM index", async
     archived: true,
   });
   expect(view.pathname()).toBe("/app/collections");
-  expect(view.container.textContent).toContain("No CRM lists yet");
+  expect(view.container.textContent).toContain("No lists yet");
   view.unmount();
 });
 
@@ -311,7 +314,24 @@ it("omits Delete list from the menu for the system Calendar collection", async (
   view.unmount();
 });
 
-it("deletes a CRM record from the record detail sheet after confirmation", async () => {
+it("closes the linked record when Back returns to the plain list URL", async () => {
+  const view = mount();
+  try {
+    await waitForElement(() =>
+      view.container.querySelector("[data-testid='collection-board-card-rec-1']"),
+    );
+    view.navigate("/app/collections/col-1?record=rec-1");
+    await waitForElement(() => document.querySelector("[role=dialog]"));
+    view.back();
+    await act(async () => {
+      await vi.waitFor(() => expect(document.querySelector("[role=dialog]")).toBeNull());
+    });
+  } finally {
+    view.unmount();
+  }
+});
+
+it("deletes a record from the record detail sheet after confirmation", async () => {
   const view = mount();
   await act(flush);
   await act(flush);
@@ -519,6 +539,62 @@ it("holds the list name while creation is pending", async () => {
     });
     expect(name.matches(":disabled")).toBe(true);
     await act(async () => creating.resolve(collection));
+  } finally {
+    view.unmount();
+  }
+});
+
+it("opens a linked record outside the current list search", async () => {
+  const other = { ...record, id: "rec-2", values: { title: "Other", status: "open" } };
+  api.collections.list.mockResolvedValue([
+    {
+      ...collection,
+      fields: [...collection.fields, { id: "related", name: "Related", type: "relation" }],
+    },
+  ]);
+  api.collections.records.list.mockImplementation(async ({ query }) =>
+    query ? [record] : [record, other],
+  );
+  api.collections.records.relations.mockResolvedValue([
+    {
+      direction: "outgoing",
+      fieldId: "related",
+      collectionId: collection.id,
+      collectionName: collection.name,
+      recordId: other.id,
+      title: other.values.title,
+    },
+  ]);
+  const view = mount();
+  try {
+    const search = await waitForElement(() =>
+      view.container.querySelector<HTMLInputElement>('input[placeholder="Search records"]'),
+    );
+    act(() => {
+      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(
+        search,
+        "Acme",
+      );
+      search.dispatchEvent(new Event("input", { bubbles: true }));
+    });
+    await act(async () => {
+      await vi.waitFor(() =>
+        expect(api.collections.records.list.mock.lastCall?.[0].query).toBe("Acme"),
+      );
+    });
+    const card = await waitForElement(() =>
+      view.container.querySelector<HTMLButtonElement>(
+        "[data-testid='collection-board-card-rec-1']",
+      ),
+    );
+    act(() => card.click());
+    const link = await waitForElement(() =>
+      Array.from(document.querySelectorAll("button")).find((el) => el.textContent === "OtherDeals"),
+    );
+    act(() => link.click());
+    await waitForElement(() =>
+      Array.from(document.querySelectorAll("dd")).find((el) => el.textContent === "Other"),
+    );
   } finally {
     view.unmount();
   }

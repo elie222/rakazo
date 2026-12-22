@@ -234,6 +234,19 @@ describe("notifications in a shared Space", () => {
     }
   });
 
+  it("limits pushes and live alerts to named space members", async () => {
+    const { value, publish, send } = deps({ members: [...shared, "user-3"] });
+    await notifyMemberMessage(value, {
+      spaceId: "space-1",
+      threadId: "thread-1",
+      authorUserId: "user-1",
+      text: "@Bea",
+      alertUserIds: ["user-2", "outside"],
+    });
+    expect(recipients(send)).toEqual(["user-2"]);
+    expect(publish).toHaveBeenCalledTimes(1);
+  });
+
   it("pushes Ada's message to Bea, never to Ada or someone outside the Space", async () => {
     const { value, publish, send } = deps({ members: shared });
     await notifyMemberMessage(value, {

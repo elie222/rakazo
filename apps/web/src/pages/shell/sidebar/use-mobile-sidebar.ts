@@ -1,5 +1,5 @@
-import type { TouchEvent } from "react";
-import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import type { SetStateAction, TouchEvent } from "react";
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { useEventListener } from "../../../lib/use-event-listener";
 import { isComposingKey } from "../shell-shortcuts";
 
@@ -16,7 +16,7 @@ function isRtl() {
 
 /** The phone sidebar drawer, opened by its button or a swipe in from the leading edge. */
 export function useMobileSidebar() {
-  const [mobileSidebarOpen, setMobileSidebarOpen] = useState(false);
+  const [mobileSidebarOpen, setOpen] = useState(false);
   const restoreFocus = useRef(false);
   useLayoutEffect(() => {
     if (!mobileSidebarOpen && restoreFocus.current) {
@@ -32,6 +32,12 @@ export function useMobileSidebar() {
     }
   }, [mobileSidebarOpen]);
   const swipeRef = useRef<{ startX: number; startY: number } | null>(null);
+
+  // A navigation close can supersede a swipe even when the drawer is already closed.
+  const setMobileSidebarOpen = useCallback((next: SetStateAction<boolean>) => {
+    swipeRef.current = null;
+    setOpen(next);
+  }, []);
 
   const [desktop] = useState(() => window.matchMedia("(min-width: 768px)"));
   const closeMobileSidebar = () => {

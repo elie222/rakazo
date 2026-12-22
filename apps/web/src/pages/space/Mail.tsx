@@ -1,13 +1,7 @@
 import { Trans, useLingui } from "@lingui/react/macro";
-import type {
-  Bot,
-  MailFolderView,
-  MailLabelDto,
-  MailMailboxDto,
-  MailThreadSummaryDto,
-} from "@rakazo/contracts";
+import type { Bot, MailFolderView, MailLabelDto, MailThreadSummaryDto } from "@rakazo/contracts";
 import { MAIL_FOLDERS } from "@rakazo/contracts";
-import { followStream } from "@rakazo/core";
+import { botsForMailboxClaim, followStream, selectedMailbox } from "@rakazo/core";
 import { writeSaved } from "@rakazo/core/query";
 import { bestEffort } from "@rakazo/logging/best-effort";
 import {
@@ -151,24 +145,26 @@ export function MailPage() {
     ...queries.bots.emailAddresses.queryOptions(),
     enabled: noMailboxes,
   });
-  const activeBots = useMemo(
-    () => (botsQuery.data ?? []).filter((bot) => !bot.archivedAt),
-    [botsQuery.data],
-  );
   const claimableBots = useMemo(
-    () => activeBots.filter((bot) => !bot.ownerId || (Boolean(userId) && bot.ownerId === userId)),
-    [activeBots, userId],
+    () => botsForMailboxClaim(botsQuery.data ?? [], userId),
+    [botsQuery.data, userId],
   );
   const emailDomain = emailAddressesQuery.data?.domain ?? null;
+  const activeMailbox = selectedMailbox(mailboxes, selectedMailboxId);
+  const activeMailboxId = activeMailbox?.id ?? null;
 
-  const activeMailboxId = useMemo(() => {
-    if (selectedMailboxId && mailboxes.some((m) => m.id === selectedMailboxId)) {
-      return selectedMailboxId;
-    }
-    return mailboxes[0]?.id ?? null;
-  }, [mailboxes, selectedMailboxId]);
+  function selectMailbox(id: string | null) {
+    setSelectedMailboxId(id);
+    setSelectedLabelId(null);
+    setSelectedThreadId(null);
+    setSelectedThreadMailboxId(null);
+    setFocusedIndex(0);
+  }
 
-  const activeMailbox: MailMailboxDto | undefined = mailboxes.find((m) => m.id === activeMailboxId);
+  // Keep the default selection through reorders, and reset the reader if it disappears.
+  if (mailboxesQuery.isSuccess && selectedMailboxId !== activeMailboxId) {
+    selectMailbox(activeMailboxId);
+  }
 
   const labelsQuery = useQuery({
     ...queries.mail.labels.list.queryOptions({
@@ -490,12 +486,7 @@ export function MailPage() {
                 <OptionSelect
                   size="sm"
                   value={activeMailboxId ?? ""}
-                  onValueChange={(value) => {
-                    setSelectedMailboxId(value);
-                    setSelectedLabelId(null);
-                    setSelectedThreadId(null);
-                    setFocusedIndex(0);
-                  }}
+                  onValueChange={selectMailbox}
                   options={mailboxes.map((m) => ({
                     value: m.id,
                     label: `${m.displayName} (${m.address})`,

@@ -42,6 +42,9 @@ export function InstructionSettings({
   const [baseline, setBaseline] = useState(initialSource.instructions);
   const [instructions, setInstructions] = useState(initialSource.instructions);
   const [conflict, setConflict] = useState(false);
+  if (instructions === current.instructions && instructions !== baseline) {
+    setBaseline(instructions);
+  }
   if (detailOwnsInstructions && detail !== previousDetail) {
     setPreviousDetail(detail);
     if (detail) {

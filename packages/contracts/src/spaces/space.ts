@@ -155,6 +155,7 @@ export type SpaceMemoryConfig = z.infer<typeof SpaceMemoryConfigSchema>;
 export const SpaceChangeKind = z.enum([
   "computerUpdates",
   "browserRouting",
+  "browserSync",
   "capabilities",
   "deploymentModel",
   "botTemplates",

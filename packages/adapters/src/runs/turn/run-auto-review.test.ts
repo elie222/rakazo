@@ -592,3 +592,31 @@ it("passes the data retention choice and who pays to a language-model checker", 
     billing: "api_key",
   });
 });
+
+it.each([
+  ["responses", "openai-responses"],
+  ["anthropic-messages", "anthropic-messages"],
+] as const)(
+  "calls a compatible checker over the connection's %s protocol",
+  async (apiProtocol, api) => {
+    const run = vi.fn(async function* (_request: AgentRunRequest) {
+      yield { type: "done", text: '{"decision":"pass","reason":"Fits."}' };
+    });
+    vi.mocked(resolveModelKey).mockResolvedValueOnce({
+      apiKey: "fixture-model-key",
+      baseUrl: "https://models.example.com/v1",
+      apiProtocol,
+    } as Awaited<ReturnType<typeof resolveModelKey>>);
+    const provider = await autoReviewCheckerProvider(
+      {
+        ...checkerDeps,
+        runtime: { describe: () => ({ capabilities: { scripted: false } }), run },
+      } as unknown as ExecutorDeps,
+      reviewScope,
+      { memberChecker: true, registerSecrets: vi.fn() },
+      { provider: "openai-compatible", model: "example/model" },
+    );
+    await provider.review(reviewRequest, reviewContext);
+    expect(resolveRuntimeModel(run.mock.calls[0]![0].model).model?.api).toBe(api);
+  },
+);

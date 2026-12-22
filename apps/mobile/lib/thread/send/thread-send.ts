@@ -1,19 +1,20 @@
 import { useLingui } from "@lingui/react/macro";
 import type { LoginFieldInput, MessageReaction } from "@rakazo/contracts";
 import {
+  FEEDBACK_ISSUE_URL,
   MAX_REPLY_QUOTES,
-  messageTextFits,
   THREAD_MESSAGE_TEXT_MAX_LENGTH,
 } from "@rakazo/contracts";
 import type { SlashActionId } from "@rakazo/core";
 import {
   applyThreadSendReceipt,
   attachmentsForThread,
-  isRunningHelperCard,
+  isDiagnoseCommand,
   newClientId,
   pageReply,
-  replyTextWithComments,
+  prepareSendReply,
   resolveComposerSendPlan,
+  sendDestination,
   sideChatQuestion,
 } from "@rakazo/core";
 import { useNavigation, useRouter } from "expo-router";
@@ -35,6 +36,7 @@ import { cancelFocusPrompt } from "../../notifications/focus-prompt";
 import { resumeLiveNotifications } from "../../notifications/live-notifications";
 import { startWorkActivity } from "../../notifications/work-activity";
 import { takePageReply } from "../../pages/pages";
+import { openExternalUrl } from "../../platform/open-url";
 import type { ThreadListScroll } from "../scroll/thread-list-scroll";
 import { answerThreadMessage } from "../thread-answer";
 import type { ThreadHistory } from "../thread-history";
@@ -190,7 +192,58 @@ export function useThreadSend({
     replyPage.current = null;
   }, []);
 
+  async function diagnose() {
+    const origin = currentSessionGeneration();
+    const space = selectedSpaceId();
+    const stillInChat = () =>
+      origin === currentSessionGeneration() &&
+      space === selectedSpaceId() &&
+      isCurrentTarget(botId, groupId);
+    try {
+      const report = await rpc("threads/diagnose", {
+        ...(groupId ? { groupId } : { botId, sideThreadId }),
+        expectedThreadId: sideThreadId ?? history.snapRef.current?.threadId,
+        messageId: replyTarget?.id,
+      });
+      if (!stillInChat()) return;
+      if (!report) {
+        Alert.alert(t`No reply to diagnose`);
+        return;
+      }
+      Alert.alert(t`Reply diagnostics`, report, [
+        { text: t`Close`, style: "cancel" },
+        {
+          text: t`Copy report`,
+          onPress: async () => {
+            try {
+              const clipboard = await import("expo-clipboard");
+              if (await clipboard.setStringAsync(report)) {
+                Alert.alert(t`Copied`, undefined, [
+                  { text: t`Close`, style: "cancel" },
+                  {
+                    text: t`Open a GitHub issue`,
+                    onPress: () => void openExternalUrl(FEEDBACK_ISSUE_URL),
+                  },
+                ]);
+                return;
+              }
+            } catch {
+              // The OS may refuse clipboard access.
+            }
+            Alert.alert(t`Copy failed`);
+          },
+        },
+      ]);
+    } catch (error) {
+      if (stillInChat()) Alert.alert(errorText(error, t`Could not load diagnostics`));
+    }
+  }
+
   function runSlashAction(action: SlashActionId) {
+    if (action === "diagnose") {
+      void diagnose();
+      return;
+    }
     if (action === "side-chat") {
       void startSideChat?.("");
       return;
@@ -232,6 +285,11 @@ export function useThreadSend({
     const initialThreadId = shownThreadId();
     // The chat the attachments were picked for, never another chat of the same bot.
     const attachments = attachmentsForThread(pendingAttachments, attachmentKey);
+    if (isDiagnoseCommand(submitted.promptText) && !attachments.length) {
+      composerRef.current?.reset();
+      void diagnose();
+      return;
+    }
     const question =
       initialBotTarget && !sideThreadId ? sideChatQuestion(submitted.promptText) : null;
     if (question !== null) {
@@ -284,11 +342,11 @@ export function useThreadSend({
       JSON.stringify(submitted) !== JSON.stringify(composerRef.current?.snapshot())
     )
       return;
-    const reroutedToGroup = Boolean(
-      plan.rerouteGroupId && plan.rerouteGroupId !== initialGroupTarget,
+    const { reroutedToGroup, groupTarget, botTarget } = sendDestination(
+      initialBotTarget,
+      initialGroupTarget,
+      plan.rerouteGroupId,
     );
-    const groupTarget = plan.rerouteGroupId ?? initialGroupTarget;
-    const botTarget = reroutedToGroup ? undefined : initialBotTarget;
     // As on the web: a page's reply goes to its card here, or names the page when none is loaded.
     const messages = history.snapRef.current?.messages ?? [];
     const fromPage =
@@ -296,22 +354,14 @@ export function useThreadSend({
         ? pageReply(plan.trimmed, messages, replyPage.current, replyTarget?.id)
         : { text: plan.trimmed };
     const pageCard = messages.find((message) => message.id === fromPage.replyToMessageId);
-    const sentQuotes = (pageCard || reroutedToGroup ? NO_QUOTES : replyQuotes).map(
-      ({ message, text, comment }) => ({
-        messageId: message.id,
-        text,
-        ...(comment?.trim() ? { comment: comment.trim() } : {}),
-      }),
-    );
-    if (
-      plan.shouldSend &&
-      !messageTextFits(
-        replyTextWithComments(
-          sentQuotes.map((quote) => quote.comment),
-          fromPage.text,
-        ),
-      )
-    ) {
+    const { sentQuotes, pendingText, fits, reply } = prepareSendReply({
+      text: fromPage.text,
+      reroutedToGroup,
+      pageCardId: pageCard?.id,
+      target: replyTarget,
+      quotes: replyQuotes,
+    });
+    if (plan.shouldSend && !fits) {
       const limit = new Intl.NumberFormat(dateLocaleForUi()).format(THREAD_MESSAGE_TEXT_MAX_LENGTH);
       Alert.alert(t`Failed to send message`, t`Messages can be up to ${limit} characters.`);
       return;
@@ -322,12 +372,7 @@ export function useThreadSend({
       attempt = feedback.sendAttempt({
         originThreadKey: originThreadKey!,
         sideThreadId,
-        displayText: sentQuotes.length
-          ? replyTextWithComments(
-              sentQuotes.map((quote) => quote.comment),
-              typedText,
-            )
-          : typedText,
+        displayText: sentQuotes.length ? pendingText : typedText,
         replyPreview: pageCard
           ? previewMessageText(pageCard)
           : (sentQuotes[0]?.text ?? (replyTarget ? previewMessageText(replyTarget) : null)),
@@ -337,11 +382,10 @@ export function useThreadSend({
         reroutedToGroup,
         plan: { ...plan, trimmed: fromPage.text },
         attachments,
-        helperReply:
-          !pageCard && !sentQuotes.length && isRunningHelperCard(replyTarget) ? true : undefined,
-        replyTargetId: pageCard?.id ?? (sentQuotes.length ? undefined : replyTarget?.id),
+        helperReply: reply.helperReply,
+        replyTargetId: reply.replyToMessageId,
         ...(sentQuotes.length ? { replyQuotes: sentQuotes } : {}),
-        fromPage: pageCard ? true : undefined,
+        fromPage: reply.fromPage,
         expectedThreadId: botTarget ? initialThreadId : undefined,
       });
     } catch (error) {

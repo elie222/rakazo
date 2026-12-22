@@ -1,6 +1,6 @@
 import type { Bot, Group } from "@rakazo/contracts";
 import { chatSnoozed, chatUserBubbleColors } from "@rakazo/core";
-import { useMemo, useRef } from "react";
+import { useLayoutEffect, useMemo, useRef } from "react";
 import type { ChatTarget } from "../../lib/query/query";
 
 /** The chat the shell shows: the one the route names, or one to stand in for it. */
@@ -35,9 +35,12 @@ export function useActiveChat({
     [active?.color, active?.id],
   );
   const activeGroup = groups.find((group) => group.id === groupId);
-  const activeBotId = useRef<string | undefined>(inGroup ? undefined : active?.id);
-  activeBotId.current = inGroup ? undefined : active?.id;
-  const activeGroupId = useRef<string | undefined>(groupId);
-  activeGroupId.current = groupId;
+  const activeBotId = useRef(active?.id);
+  const activeGroupId = useRef(groupId);
+  // A suspended switch must leave callbacks targeting the still-visible chat.
+  useLayoutEffect(() => {
+    activeBotId.current = active?.id;
+    activeGroupId.current = groupId;
+  }, [active?.id, groupId]);
   return { inGroup, routeChat, active, activeGroup, activeBotId, activeGroupId, userBubble };
 }

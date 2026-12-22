@@ -1,6 +1,6 @@
 import { Trans, useLingui } from "@lingui/react/macro";
 import { PageIcon } from "@rakazo/chat-ui/web";
-import type { PageSummary, PageVisibility } from "@rakazo/contracts";
+import type { PageSummary } from "@rakazo/contracts";
 import { PAGE_TITLE_MAX_LENGTH } from "@rakazo/contracts";
 import { uniquePages } from "@rakazo/core";
 import { pageSharingLabel } from "@rakazo/i18n/page-review";
@@ -23,8 +23,8 @@ import { useOpenPage } from "../../lib/pages/pages";
 import { useSpaceQueries } from "../../lib/query/query";
 import { DeleteItemDialog } from "../../pages/shell/create-delete-dialogs";
 
-function PageAudience({ visibility }: { visibility: PageVisibility }) {
-  const label = pageSharingLabel(visibility);
+function PageAudience({ visibility, spaceWide }: Pick<PageSummary, "visibility" | "spaceWide">) {
+  const label = pageSharingLabel(visibility, spaceWide);
   if (!label) return null;
   const Icon = visibility === "people" ? Users : Globe;
   return (
@@ -197,7 +197,7 @@ function OwnerPages({
               {page.title}
             </span>
             <span className="flex items-center gap-1 text-label text-muted-foreground">
-              <PageAudience visibility={page.visibility} />
+              <PageAudience visibility={page.visibility} spaceWide={page.spaceWide} />
               <span>{formatRelativeTime(page.updatedAt)}</span>
             </span>
           </span>
@@ -227,7 +227,7 @@ function OwnerPages({
               pin.mutate({ pageId: page.id, pinned: !page.pinned });
             }}
           >
-            {page.pinned ? <Trans>Unpin</Trans> : <Trans>Pin</Trans>}
+            {page.pinned ? <Trans>Unpin from sidebar</Trans> : <Trans>Pin to sidebar</Trans>}
           </DropdownMenuItem>
           <DropdownMenuItem variant="destructive" onClick={() => setDeleting(page)}>
             <Trans>Delete</Trans>

@@ -7,6 +7,7 @@ import {
   hasLiveForeignRunLease,
   isAbandonedLifecycleClaim,
   isSandboxGoneError,
+  needsOriginalDisk,
   rateLimitEnds,
   sandboxKindCapabilities,
   scheduleComputerSleep,
@@ -262,7 +263,7 @@ export async function restartComputer(
       // instead of restoring the older saved home over files the stop just archived.
       data: {
         ...stoppedComputer({
-          machine: gone || !computer.providerRef ? "gone" : "kept",
+          machine: gone && !needsOriginalDisk(computer) ? "gone" : "kept",
           control: "release",
         }),
         updatedAt: claimStamp,

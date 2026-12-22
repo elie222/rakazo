@@ -1,9 +1,9 @@
 import { useLingui } from "@lingui/react/macro";
 import type { SpendingStatus } from "@rakazo/contracts";
+import { spendingLimitSummary } from "@rakazo/i18n/billing";
 import { router } from "expo-router";
 import type { ReactNode } from "react";
-import { spendingLimitSummary } from "../../lib/account/spending-limit";
-import { useUiLocale } from "../../lib/i18n/i18n";
+import { dateLocaleForUi, useUiLocale } from "../../lib/i18n/i18n";
 import { accountRpcQuery } from "../../lib/query/query";
 import { useScreenQuery } from "../../lib/query/screen-query";
 import { SettingsRow } from "./settings-group";
@@ -33,7 +33,7 @@ export function SpendingLimitRow({
       leading={leading}
       onPress={() => router.push("/spending-limit")}
       title={t`Spending limit`}
-      value={status.limit ? spendingLimitSummary(locale, status.limit) : t`None`}
+      value={status.limit ? spendingLimitSummary(dateLocaleForUi(locale), status.limit) : t`None`}
     />
   );
 }
