@@ -11,14 +11,19 @@ import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import SpaceMembersScreen from "../../app/space-members";
 import { queryClient } from "../query/query";
 
-const { rpc, selectSpace, selectedSpaceId, alert, share, router } = vi.hoisted(() => ({
-  rpc: vi.fn(),
-  selectSpace: vi.fn(async () => true),
-  selectedSpaceId: vi.fn(() => "space-shared"),
-  alert: vi.fn(),
-  share: vi.fn(async () => ({ action: "sharedAction" })),
-  router: { back: vi.fn(), dismissAll: vi.fn(), replace: vi.fn() },
-}));
+const { rpc, adoptDeletedSpaceFallback, selectSpace, selectedSpaceId, alert, share, router } =
+  vi.hoisted(() => ({
+    rpc: vi.fn(),
+    adoptDeletedSpaceFallback: vi.fn(async (id: string) => {
+      selectedSpaceId.mockReturnValue(id);
+      return false;
+    }),
+    selectSpace: vi.fn(async () => true),
+    selectedSpaceId: vi.fn(() => "space-shared"),
+    alert: vi.fn(),
+    share: vi.fn(async () => ({ action: "sharedAction" })),
+    router: { back: vi.fn(), dismissAll: vi.fn(), replace: vi.fn() },
+  }));
 
 vi.mock("../api/api", () => ({
   rpc,
@@ -35,6 +40,7 @@ vi.mock("../layout/side-insets", () => ({ useSideInsets: () => ({}) }));
 vi.mock("../platform/app-foreground", () => ({ useAppForeground: () => true }));
 vi.mock("../api/api-server", () => ({
   selectSpace,
+  adoptDeletedSpaceFallback,
 }));
 vi.mock("../../components/native/native-action-button", () => ({
   NativeActionButton: ({ label, onPress }: { label: string; onPress: () => void }) =>
@@ -548,3 +554,13 @@ it.each(["unmount", "switch", "unmount during selection", "switch during selecti
     expect(router.replace).not.toHaveBeenCalled();
   },
 );
+
+it("returns home in the fallback space when storage fails after leaving", async () => {
+  await render(false);
+  selectSpace.mockResolvedValueOnce(false);
+  await act(async () => buttonNamed("Leave space")?.click());
+  await act(async () => pressAlertButton("Leave"));
+  await act(flush);
+  expect(adoptDeletedSpaceFallback).toHaveBeenCalledWith("space-own");
+  expect(router.replace).toHaveBeenCalledWith("/");
+});

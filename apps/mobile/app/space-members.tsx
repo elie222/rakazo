@@ -17,7 +17,7 @@ import {
 } from "../components/settings/settings-group";
 import { LoadFailure } from "../components/ui/load-failure";
 import { selectedSpaceId } from "../lib/api/api";
-import { selectSpace } from "../lib/api/api-server";
+import { adoptDeletedSpaceFallback, selectSpace } from "../lib/api/api-server";
 import { errorText } from "../lib/api/user-error";
 import { useSideInsets } from "../lib/layout/side-insets";
 import {
@@ -118,7 +118,10 @@ export default function SpaceMembersScreen() {
       const initial = selectedSpaceId();
       const result = await send("spaces/members/leave", { spaceId });
       if (selectedSpaceId() !== spaceId) return initial;
-      await selectSpace(result.activeSpaceId);
+      if (!(await selectSpace(result.activeSpaceId)) && selectedSpaceId() === spaceId) {
+        // Membership is already gone. Keep the fallback in memory even if storage fails.
+        await adoptDeletedSpaceFallback(result.activeSpaceId);
+      }
       return result.activeSpaceId;
     },
     onSaved: (destination) => {
