@@ -31,8 +31,17 @@ function savedChat(): { chat: NotificationRoute; sideThreadId?: string } | null 
   }
 }
 
-function chatRouteId({ params }: { params?: object }): string | undefined {
-  const { sideThreadId, groupId, botId } = (params ?? {}) as Record<string, string | undefined>;
+function isChat({ name }: { name: string }): boolean {
+  return name === "thread" || name === "group-thread";
+}
+
+function chatRouteId(route: { name: string; params?: object }): string | undefined {
+  // A bot's settings carry its id too, and are not its chat.
+  if (!isChat(route)) return undefined;
+  const { sideThreadId, groupId, botId } = (route.params ?? {}) as Record<
+    string,
+    string | undefined
+  >;
   return sideThreadId ?? groupId ?? botId;
 }
 
@@ -88,9 +97,8 @@ export function restoreOpenChat(navigation: ChatNavigation): () => void {
       }
     }
     const route = stack.routes.findLast(
-      ({ name, params }) =>
-        (name === "thread" || name === "group-thread") &&
-        (params as { readOnly?: string } | undefined)?.readOnly !== "1",
+      (item) =>
+        isChat(item) && (item.params as { readOnly?: string } | undefined)?.readOnly !== "1",
     );
     const params = route?.params as Record<string, unknown> | undefined;
     const next = params

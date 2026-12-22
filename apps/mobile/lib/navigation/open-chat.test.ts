@@ -143,7 +143,7 @@ it("drops a restored side chat that is gone, and both once the bot is", async ()
 
   await botGone.go([inbox, bot]);
   const busy = await launch([inbox]);
-  await busy.go([inbox, bot, { name: "(settings)" }]);
+  await busy.go([inbox, bot, { name: "bot-settings", params: { botId: "bot-2" } }]);
   busy.restoredChatMissing("bot-2");
   expect(busy.shown()).toHaveLength(3);
 });
