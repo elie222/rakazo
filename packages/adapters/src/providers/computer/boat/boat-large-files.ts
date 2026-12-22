@@ -100,6 +100,7 @@ export function bundleCommand(
     maxBytes,
     memory ? 0 : MIN_DISK_BUNDLE_BYTES,
     MAX_PART_BYTES,
+    shellQuote(`${archive}.pin`),
   ];
   return `cd ${shellQuote(workspace)} || exit 2\npython3 -I -c ${shellQuote(bundle)} ${args.join(" ")}`;
 }
@@ -108,14 +109,37 @@ const FRAME_BYTES = 17;
 const bundle = String.raw`
 import base64, errno, hashlib, json, os, stat, struct, sys, time
 large, known_path, target = sys.argv[1:4]
-index, part, size, most, least, step = map(int, sys.argv[4:])
+index, part, size, most, least, step = map(int, sys.argv[4:10])
+pin = sys.argv[10]
 frame = struct.Struct('>cIIQ')
+# A file can be replaced between bundles. A hard link keeps the one being copied, so its parts all
+# come from the same file, and its identity catches a replacement where linking is not allowed.
+def identity(found):
+    return '%d %d' % (found.st_dev, found.st_ino)
+def started():
+    with open(pin + '.id') as src:
+        return src.read()
+def release():
+    try:
+        os.unlink(pin)
+    except FileNotFoundError:
+        pass
+def hold(name, found):
+    release()
+    with open(pin + '.id', 'w') as out:
+        out.write(identity(found))
+    try:
+        os.link(name, pin)
+    except OSError:
+        pass
 def attempt():
     global index, part, size
     known = set()
     if known_path:
         with open(known_path, 'rb') as src:
             known.update(iter(lambda: src.read(32), b''))
+    # The last bundle has been read, so its space counts too.
+    open(target, 'wb').close()
     room = os.statvfs(os.path.dirname(target))
     room = room.f_bavail * room.f_frsize * 3 // 4
     if room < least:
@@ -127,14 +151,17 @@ def attempt():
     with open(target, 'wb') as out:
         while index < len(names):
             name = b'./' + base64.b64decode(names[index])
+            held = size >= 0 and os.path.lexists(pin)
             try:
-                fd = os.open(name, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
+                fd = os.open(pin if held else name, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
             except OSError as error:
                 if error.errno not in (errno.ENOENT, errno.ENOTDIR, errno.ELOOP, errno.ENXIO):
                     raise
                 fd = os.open(os.devnull, os.O_RDONLY)
             with open(fd, 'rb') as src:
                 found = os.fstat(fd)
+                if size >= 0 and identity(found) != started():
+                    raise OSError(errno.ESTALE, 'A file was replaced while it was copied')
                 if size < 0:
                     if not stat.S_ISREG(found.st_mode):
                         out.write(frame.pack(b'G', index, 0, 0))
@@ -153,12 +180,16 @@ def attempt():
                         out.write(frame.pack(b'K', index, part, length) + bytes.fromhex(digest))
                     elif sent and (out.tell() + length > room or time.monotonic() - began > 30):
                         out.write(frame.pack(b'M', index, part, size))
+                        if not held:
+                            hold(name, found)
                         return 0
                     else:
                         out.write(frame.pack(b'N', index, part, length))
                         out.write(data)
                         sent = True
                     part += 1
+            if held:
+                release()
             index, part, size = index + 1, 0, -1
         out.write(frame.pack(b'E', index, 0, 0))
     return 0

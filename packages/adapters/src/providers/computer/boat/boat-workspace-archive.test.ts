@@ -9,6 +9,7 @@ import {
   mkdtemp,
   readdir,
   readFile,
+  rename,
   rm,
   stat,
   symlink,
@@ -670,7 +671,8 @@ describe.skipIf(process.platform === "win32")("large files sent part by part", (
     const known = new Map<string, Buffer>();
     const sent: number[] = [];
     /** Reads the listed files the way an export does, with small bundles. */
-    const read = async (maxBytes = 9 * mib) => {
+    const read = async (between?: () => Promise<void>) => {
+      const maxBytes = 9 * mib;
       const { paths } = parseLargeList(await readFile(largeListPath(archive)));
       const proofs = [...known.keys()].map((hash) => sha(hash).digest());
       await writeFile(knownPartsPath(archive), Buffer.concat(proofs));
@@ -682,6 +684,7 @@ describe.skipIf(process.platform === "win32")("large files sent part by part", (
         read: async (part: StoredPart) => [known.get(part.hash)!],
       };
       const open = async (position: Parameters<typeof bundleCommand>[2]) => {
+        if (position.part) await between?.();
         const command = bundleCommand(archive, home, position, {
           memory: false,
           sentParts: true,
@@ -746,6 +749,25 @@ describe.skipIf(process.platform === "win32")("large files sent part by part", (
     const found = await computer.read();
     expect([...found.keys()]).toEqual(["grown"]);
     expect(found.get("grown")!.content.equals(grown)).toBe(true);
+  });
+
+  it("keeps to one version of a file that is replaced while it is copied", async () => {
+    const film = randomBytes(19 * mib);
+    const computer = await guest({ film });
+    computer.separate();
+    const target = path.join(computer.home, "film");
+    const replace = async () => {
+      await writeFile(`${target}.new`, randomBytes(19 * mib));
+      await rename(`${target}.new`, target);
+    };
+    expect((await computer.read(replace)).get("film")!.content.equals(film)).toBe(true);
+    // Without the link, the replacement is noticed instead of mixed in.
+    await expect(
+      computer.read(async () => {
+        await rm(`${computer.archive}.pin`, { force: true });
+        await replace();
+      }),
+    ).rejects.toThrow(/replaced while it was copied/);
   });
 
   it("copies everything when the computer cannot separate large files", async () => {
