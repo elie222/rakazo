@@ -105,6 +105,20 @@ describe("ChatModelPicker", () => {
     );
   });
 
+  it("moves from the space default to a model with the keyboard", () => {
+    const list = choices(11);
+    render(list, "");
+    act(() => container.querySelector<HTMLButtonElement>("button#model")!.click());
+    const input = document.querySelector<HTMLInputElement>('input[aria-label="Search models"]')!;
+    const next = options()[1]!.getAttribute("aria-label");
+    for (const key of ["ArrowDown", "Enter"]) {
+      act(() => {
+        input.dispatchEvent(new KeyboardEvent("keydown", { key, bubbles: true }));
+      });
+    }
+    expect(onChange).toHaveBeenCalledWith(list.find((choice) => choice.label === next)!.key);
+  });
+
   it("searches a long list by name or id and picks from it", () => {
     render(choices(11), "openrouter::vendor/model-2b");
     expect(container.querySelector("select")).toBeNull();
