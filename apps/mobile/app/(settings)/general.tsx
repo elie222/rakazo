@@ -259,6 +259,7 @@ export default function General() {
           await openPromotedNotificationSettings();
         }
         await registerPushToken();
+        setNotificationError(null);
       },
       onError: (cause) => setNotificationError(errorText(cause, t`Could not update notifications`)),
     });
