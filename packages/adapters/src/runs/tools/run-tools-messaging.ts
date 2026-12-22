@@ -315,7 +315,9 @@ export const messagingTools: ToolHandlers = {
     const { args } = call;
     const { reply } = ctx.state;
     const rawMessage = redactSecrets(String(args.message ?? ""), ctx.secrets);
-    const maxLength = messageUserMaxLength();
+    // A teammate gets this turn's reply, so a message is the only way to give the user a full answer.
+    const maxLength =
+      ctx.run.trigger === "bot_message" ? BOT_MESSAGE_MAX_LENGTH : messageUserMaxLength();
     const text = clampUserProgressMessage(rawMessage, maxLength);
     if (!text) return call.finish({ error: "message is required" });
     const truncated = isProgressMessageTruncated(rawMessage, maxLength);
