@@ -61,7 +61,7 @@ async function expectSidebarEdgeClickReachesComputer(page: Page) {
 }
 
 async function mockGroupComputerCard(page: Page, groupId: string, botId: string) {
-  const { id: userId } = await rpc<{ id: string }>(page, "me", {});
+  const { userId } = await rpc<{ userId: string }>(page, "me", {});
   await page.route("**/rpc/threads/get", async (route) => {
     const post = route.request().postData() ?? "";
     if (!post.includes(groupId)) {

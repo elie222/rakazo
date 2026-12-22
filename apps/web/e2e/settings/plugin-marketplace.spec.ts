@@ -327,9 +327,9 @@ test("shows directly registered MCP servers in Integrations without catalog conn
     await expect(server.getByText(label, { exact: true }).locator("..")).toHaveClass(
       new RegExp(tone),
     );
-    await expect(server.locator("svg[aria-hidden='true']")).toHaveCount(
-      label === "Not connected" || label === "Disabled" ? 0 : 1,
-    );
+    await expect(
+      server.getByText(label, { exact: true }).locator("..").locator("svg[aria-hidden='true']"),
+    ).toHaveCount(label === "Not connected" || label === "Disabled" ? 0 : 1);
   }
   await expect(servers).not.toContainText("fake-mcp-credential");
   await expect(
