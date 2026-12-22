@@ -77,6 +77,8 @@ describe("local MCP servers", () => {
     // Nothing the server learns about it says where it is or how it runs.
     expect(JSON.stringify(server)).not.toContain(fixture.root);
     expect(JSON.stringify(server)).not.toContain(DEMO_TOKEN);
+    // An ordinary setting's value is ordinary text in a tool too.
+    expect(JSON.stringify(server)).toContain("in production");
     expect(await fixture.launches()).toHaveLength(1);
   });
 

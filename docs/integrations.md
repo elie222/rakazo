@@ -101,9 +101,10 @@ Mac the folder it is in. It then shows each server's exact command, and nothing 
 choose a command, file or variable.
 
 - The config and its secrets stay on your computer. Rakazo's server sees the server's name, its tools,
-  and what your bots send and receive when they use one. Values of six or more characters set in the
-  config's `env` are removed from both the tool list and answers. The prompt shows those variables,
-  hiding the values of ones named like a key, token or password.
+  and what your bots send and receive when they use one. The prompt shows the variables set in
+  the config's `env`, hiding ones named like a key, token or password and addresses that contain a
+  password. Those hidden values, if six or more characters, are also removed from the tool list and
+  answers.
 - An approval covers your bots in that space. If the config or the command it finds changes, the
   server stops working until you approve it again. Changes inside the program itself are not checked.
 - Tools use the same search, approval cards and Allow and Block rules as other MCP tools. A tool that

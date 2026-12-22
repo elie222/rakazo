@@ -10,6 +10,7 @@ import { closeMcpResource } from "../mcp-close.js";
 import type { LocalMcpHostSystem, LocalMcpLaunch } from "./local-mcp-config.js";
 import {
   findLocalMcpConfigs,
+  isCredentialVariable,
   launchReviewLines,
   localMcpLaunchDigest,
   localMcpServerName,
@@ -221,7 +222,8 @@ export function createLocalMcpHost(options: {
       );
       for (const item of listed.tools) {
         const tool = localMcpTool.safeParse(withoutSecrets(item, launchSecrets(launch))).data;
-        if (!tool) continue;
+        // A name that held a credential could not be called once it is hidden.
+        if (!tool || !isRecord(item) || tool.name !== item.name) continue;
         tool.description = tool.description?.slice(0, MAX_DESCRIPTION_CHARS);
         bytes += Buffer.byteLength(JSON.stringify(tool));
         if (tools.length >= LOCAL_MCP_MAX_TOOLS || bytes > LOCAL_MCP_MAX_TOOL_LIST_BYTES)
@@ -486,7 +488,9 @@ export function createLocalMcpHost(options: {
 export type LocalMcpHost = ReturnType<typeof createLocalMcpHost>;
 
 const launchSecrets = (launch: LocalMcpLaunch) =>
-  Object.values(launch.env).filter((value) => value.length >= MIN_SECRET_CHARS);
+  Object.entries(launch.env).flatMap(([name, value]) =>
+    value.length >= MIN_SECRET_CHARS && isCredentialVariable(name, value) ? [value] : [],
+  );
 
 function callFailure(error: unknown, secrets: string[]): string {
   // A JSON-RPC error is the server's own answer, like a tool result.

@@ -70,13 +70,14 @@ describe("local MCP config", () => {
     const launch = await resolve({
       command: path.basename(process.execPath),
       args: ["safe\u202Etxt.exe", "a\nAllow"],
-      env: { PYTHONPATH: "/synthetic/lib", API_TOKEN: "synthetic" },
+      env: { PYTHONPATH: "/synthetic/lib", API_TOKEN: "synthetic", DB: "db://a:b@example.com" },
     });
     const shown = launchReviewLines(launch).join("\n");
     expect(shown).toContain("\\u{202e}");
     expect(shown).toContain('"a\\nAllow"');
     expect(shown).toContain('env PYTHONPATH="/synthetic/lib"');
     expect(shown).toContain("env API_TOKEN=••••");
+    expect(shown).toContain("env DB=••••");
     expect(localMcpServerName("demo\u202E\n x")).toBe("demo x");
   });
 });
