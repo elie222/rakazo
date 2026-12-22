@@ -1387,8 +1387,8 @@ it("holds a Labs switch while it saves, then reads the account again", async () 
   expect(board().disabled).toBe(false);
 });
 
-it("turns a Labs switch back and releases it when the save fails", async () => {
-  account.me = { ...account.me, labs: ["board"] };
+it("keeps refreshed Labs choices when another switch is saving and then fails", async () => {
+  account.me = { ...account.me, labs: ["board"], labsAvailable: ["board", "mail"] };
   const view = await renderAccount(Labs);
   const board = () =>
     view.screen.querySelector<HTMLButtonElement>('[role="switch"][aria-label="Tasks"]')!;
@@ -1400,10 +1400,20 @@ it("turns a Labs switch back and releases it when the save fails", async () => {
     expect.anything(),
   );
   expect(board().getAttribute("aria-checked")).toBe("false");
+  await act(async () => {
+    queryClient.setQueryData(accountRpcQuery("me").queryKey, (me) =>
+      me ? { ...me, labs: [...me.labs, "mail" as const] } : me,
+    );
+  });
+  await act(flush);
+  const mail = view.screen.querySelector<HTMLButtonElement>('[role="switch"][aria-label="Mail"]')!;
+  expect(mail.getAttribute("aria-checked")).toBe("true");
+  expect(board().getAttribute("aria-checked")).toBe("false");
   await act(async () => saving.reject(new Error("offline")));
   await act(flush);
   expect(board().getAttribute("aria-checked")).toBe("true");
   expect(board().disabled).toBe(false);
+  expect(mail.getAttribute("aria-checked")).toBe("true");
   expect(Alert.alert).toHaveBeenCalledWith("Labs", "offline");
 });
 
