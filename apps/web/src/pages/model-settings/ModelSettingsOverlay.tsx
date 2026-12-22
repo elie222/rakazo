@@ -61,7 +61,7 @@ export function ModelSettingsOverlay({
    * account-wide, so a Space shows only its role lists.
    */
   scope: SettingsScope;
-  /** Opens directly on this provider's connection setup form once the catalog loads. */
+  /** Opens on this provider's setup form, or its expired connection, once the catalog loads. */
   initialProvider?: string | null;
   /** Clears `initialProvider` from the URL once it has been consumed. */
   onClearInitialProvider?: () => void;
@@ -218,6 +218,8 @@ export function ModelSettingsOverlay({
   const appliedInitialProvider = useRef<string | null>(null);
   const openConnectionRef = useRef(openConnection);
   openConnectionRef.current = openConnection;
+  const openProviderRef = useRef(openProvider);
+  openProviderRef.current = openProvider;
   useEffect(() => {
     if (!initialProvider) {
       appliedInitialProvider.current = null;
@@ -226,6 +228,10 @@ export function ModelSettingsOverlay({
     if (loading || appliedInitialProvider.current === initialProvider) return;
     if (credentialByProvider.has(initialProvider)) {
       appliedInitialProvider.current = initialProvider;
+      const expired = credentials.find(
+        (entry) => entry.provider === initialProvider && entry.reconnectRequired,
+      );
+      if (expired) openProviderRef.current(expired.id);
       onClearInitialProvider?.();
       return;
     }
@@ -242,6 +248,7 @@ export function ModelSettingsOverlay({
   }, [
     allProviders,
     credentialByProvider,
+    credentials,
     firstConnection,
     initialProvider,
     loading,

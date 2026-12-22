@@ -2293,3 +2293,37 @@ it("ModelSettingsOverlay opens directly on an initial local CLI provider", async
     await view.unmount();
   }
 });
+
+it("opens an initial provider's expired connection, ready to sign in again", async () => {
+  models.list.mockResolvedValue([
+    {
+      provider: "openai-codex",
+      providerName: "ChatGPT",
+      id: "fixture-model",
+      label: "Fixture model",
+      billing: "Subscription",
+      auth: "oauth",
+      signIn: "device-code",
+      oauthLabel: "Sign in with ChatGPT",
+    },
+  ]);
+  models.credentials.mockResolvedValue([
+    { id: "work", label: "Work", provider: "openai-codex", authKind: "oauth" },
+    {
+      id: "home",
+      label: "Home",
+      provider: "openai-codex",
+      authKind: "oauth",
+      reconnectRequired: true,
+    },
+  ]);
+  const view = await renderSettings(true, testQueryClient(), "account", "openai-codex");
+  try {
+    await act(flush);
+    const page = view.container.querySelector('[data-testid="model-provider-page"]');
+    expect(page?.textContent).toContain("Home");
+    expect(buttons(view.container, "Sign in again")).toHaveLength(1);
+  } finally {
+    await view.unmount();
+  }
+});

@@ -5,6 +5,7 @@ import type { normalizeRunError, RunErrorRecovery } from "@rakazo/core";
 /** The label of the one action that fixes the failure; transient failures have none. */
 export function runErrorActionLabel(error: { recovery?: RunErrorRecovery; kind?: string }) {
   if (error.recovery === "model") return t`Change model`;
+  if (error.recovery === "signIn") return t`Sign in again`;
   if (error.recovery === "connection") return error.kind === "auth" ? t`Replace key` : t`Add model`;
   return null;
 }
@@ -58,8 +59,8 @@ export function runErrorWhatHappened(error: {
   period?: string;
   recovery?: RunErrorRecovery;
 }) {
-  // The summary already names the plan's hours as the cause.
-  if (error.recovery === "plan") return null;
+  // The summary already names the cause.
+  if (error.recovery === "plan" || error.recovery === "signIn") return null;
   if (error.kind === "key") {
     switch (error.period) {
       case "daily":

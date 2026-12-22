@@ -506,6 +506,41 @@ test("a rejected subscription sign-in asks to sign in again", async ({ page }, t
   await question.getByRole("button", { name: "Cancel" }).click();
 });
 
+test("a reply stopped by an expired sign-in leads to signing in again", async ({
+  page,
+}, testInfo) => {
+  await signup(page, `signed-out-${Date.now()}@rakazo.test`, "password12", "Signed Out");
+  await completeOnboarding(page);
+  await page.route("**/rpc/models/credentials", (route) =>
+    route.fulfill({
+      json: {
+        json: [
+          {
+            id: "cred-claude",
+            provider: "anthropic",
+            label: "Anthropic",
+            hasKey: false,
+            isDefault: true,
+            authKind: "oauth",
+            reconnectRequired: true,
+          },
+        ],
+      },
+    }),
+  );
+  await page.getByPlaceholder(/^Message /).fill("fail this run, signed out");
+  await page.getByRole("button", { name: "Send" }).click();
+  const error = page.getByTestId("composer-error");
+  await expect(error).toContainText("Your Claude subscription sign-in expired.", {
+    timeout: 30_000,
+  });
+  await captureScreenshot(page, testInfo, "run-error-sign-in-expired");
+  await error.getByRole("button", { name: "Sign in again" }).click();
+  await expect(
+    page.getByTestId("model-provider-page").getByRole("button", { name: "Sign in again" }),
+  ).toBeVisible();
+});
+
 test("a refused private model server names the setting that allows it", async ({
   page,
 }, testInfo) => {
