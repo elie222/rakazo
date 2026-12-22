@@ -63,6 +63,7 @@ let shell: {
   signals: RosterSignals;
   refreshBots: () => Promise<void>;
   navigate: NavigateFunction;
+  setOverlay: ReturnType<typeof useShellNavigation>["setOverlay"];
   openSpaceChat: (spaceId: string, path: string) => void;
 };
 /** Settles the load of the other space, in the order the switches asked for it. */
@@ -126,7 +127,7 @@ function SpaceShell() {
   const botId = useMatch("/app/:botId")?.params.botId;
   const [shellSpaceId] = useState(state.space);
   const [rpc] = useState(() => rpcOf(shellSpaceId));
-  const { navigate, navigationRevision, overlayRevision, redirectKeepingOverlay } =
+  const { navigate, navigationRevision, overlayRevision, redirectKeepingOverlay, setOverlay } =
     useShellNavigation();
   const roster = useSpaceRoster({
     rpc,
@@ -167,6 +168,7 @@ function SpaceShell() {
     setBootstrapMe: roster.setBootstrapMe,
     signals,
     refreshBots: roster.refreshBots,
+    setOverlay,
     navigate,
     openSpaceChat,
   };
@@ -462,6 +464,15 @@ describe("a roster re-read while the shell opens a chat in another space", () =>
     expect(state.space).toBe("club");
     expect(window.location.pathname).toBe("/app/chess");
   });
+});
+
+it("keeps the linked message when settings open while the other space loads", async () => {
+  await open("/app/sales?message=m1");
+  await act(async () => shell.setOverlay({ kind: "settings", section: "general", spaceId: null }));
+  await finishLoadingSpace();
+  expect(window.location.pathname + window.location.search).toBe(
+    "/app/sales?message=m1&settings=general",
+  );
 });
 
 it("keeps the linked pricing plan when the shell opens an existing chat", async () => {
