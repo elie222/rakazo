@@ -227,6 +227,27 @@ it("changes meeting speech independently without overwriting the other audience"
   expect(updateSpeech).toHaveBeenCalledWith({ botId: bot.id, speakInExternalMeetings: true });
 });
 
+it("keeps a saved speech choice when the refresh fails so it can be reversed", async () => {
+  const { rpc } = await import("../../../lib/query/rpc");
+  const details = {
+    ...bot,
+    meetingVoiceAvailable: true,
+    speakInInternalMeetings: true,
+    speakInExternalMeetings: false,
+  };
+  vi.mocked(rpc.bots.get)
+    .mockResolvedValueOnce(details)
+    .mockRejectedValueOnce(new Error("Read failed"))
+    .mockResolvedValueOnce(details);
+  await renderSettings(async () => undefined);
+  const external = container.querySelector<HTMLLabelElement>('label[for$="-external-speech"]');
+  await act(async () => external?.click());
+  await act(flush);
+  expect(updateSpeech).toHaveBeenLastCalledWith({ botId: bot.id, speakInExternalMeetings: true });
+  await act(async () => external?.click());
+  expect(updateSpeech).toHaveBeenLastCalledWith({ botId: bot.id, speakInExternalMeetings: false });
+});
+
 describe("BotSettings rarely changed settings", () => {
   const rows = ["-auto-speak", "-daily-check-ins", "-cross-space"];
 
