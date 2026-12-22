@@ -65,6 +65,7 @@ export function useHoldToTalk({
         setTranscribing(snapshot.status === "transcribing");
         if (snapshot.status !== "idle" || !started.current) return;
         started.current = false;
+        gesture.current = null;
         recordingRef.current = null;
         setRecording(null);
         setTranscribing(false);

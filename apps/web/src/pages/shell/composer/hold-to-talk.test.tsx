@@ -196,6 +196,15 @@ describe("hold to talk", () => {
     expect(dictation.submitHold).not.toHaveBeenCalled();
   });
 
+  it("does not cancel a replacement session when the old pointer is cancelled", () => {
+    const mic = button("Hold to talk");
+    pointer(mic, "pointerdown");
+    act(() => emit({ status: "idle", transcript: "" }));
+    act(() => emit({ status: "listening", transcript: "another session" }));
+    pointer(mic, "pointercancel");
+    expect(dictation.stop).not.toHaveBeenCalled();
+  });
+
   it("discards a locked recording", () => {
     const mic = button("Hold to talk");
     pointer(mic, "pointerdown", 400);
