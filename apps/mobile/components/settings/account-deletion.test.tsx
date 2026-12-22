@@ -131,6 +131,7 @@ vi.mock("../../lib/account/delete-account-prompt", () => ({
 }));
 vi.mock("react-native-safe-area-context", () => ({ useSafeAreaInsets: () => ({ bottom: 34 }) }));
 vi.mock("../../lib/auth/returning-user", () => ({ forgetSignedIn: vi.fn() }));
+vi.mock("../../lib/billing/store-cancel", () => ({ storeCancelRequired: async () => false }));
 vi.mock("../../lib/auth/sso", () => ({ continueWithSso: vi.fn() }));
 
 const passwordless: AccountSecurity = {

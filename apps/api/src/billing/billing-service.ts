@@ -43,6 +43,7 @@ export interface BillingService extends ComputerSizes {
     tier?: ByokTier,
   ): Promise<{ url: string }>;
   startStorePurchase(actor: Actor): Promise<{ accountId: string }>;
+  abandonStorePurchase(actor: Actor): Promise<void>;
   verifyStorePurchase(actor: Actor, token: string): Promise<void>;
   syncStorePurchase(token: string): Promise<void>;
   portal(actor: Actor, client?: BillingClient): Promise<{ url: string }>;

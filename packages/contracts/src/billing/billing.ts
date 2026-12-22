@@ -204,7 +204,11 @@ export const BillingStatusSchema = z.object({
   canRenewByokTrial: z.literal(true).optional(),
   /** The app store whose purchases of the own-key plan this server takes. */
   storeBilling: z.enum(["google-play"]).optional(),
+  /** The own-key plan can be bought through the App Store now. */
+  appStoreBilling: z.literal(true).optional(),
   storeManaged: z.literal(true).optional(),
+  /** The store keeps billing until the subscriber cancels there, even once the account is deleted. */
+  storeCancelRequired: z.literal(true).optional(),
   /** The tiers on offer, in order; absent when the own-key plan is free. */
   byokTiers: z
     .array(

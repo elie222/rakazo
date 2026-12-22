@@ -9,6 +9,7 @@ import { BILLING_RETURN_PATH } from "./billing.js";
 
 export const BILLING_WEBHOOK_PATH = "/api/v1/billing/webhook";
 export const STORE_WEBHOOK_PATH = "/api/v1/billing/store/webhook";
+const APP_STORE_WEBHOOK_PATH = "/api/v1/billing/store/app-store/webhook";
 export const BILLING_WEBHOOK_MAX_BODY_BYTES = 512 * 1024;
 
 export function mountBillingRoutes(
@@ -16,23 +17,23 @@ export function mountBillingRoutes(
   deps: {
     billing: BillingService;
     provider: Pick<BillingProvider, "parseWebhook" | "customerForPayment">;
-    store?: {
-      provider: StoreBillingProvider;
-      sync: (purchaseToken: string) => Promise<void>;
-    };
+    stores: StoreBillingProvider[];
     webOrigin: string;
     authenticate: (request: Request) => Promise<Actor | null>;
   },
 ): void {
-  const { store } = deps;
-  if (store) {
-    app.post(STORE_WEBHOOK_PATH, async (c) => {
+  for (const store of deps.stores) {
+    const path =
+      store.describe().capabilities.store === "app-store"
+        ? APP_STORE_WEBHOOK_PATH
+        : STORE_WEBHOOK_PATH;
+    app.post(path, async (c) => {
       const raw = await readBoundedBody(c.req.raw, BILLING_WEBHOOK_MAX_BODY_BYTES);
       if (raw === null) return c.json({ error: "Payload too large" }, 413);
       try {
-        const event = await store.provider.parseNotification(raw, c.req.raw.headers);
+        const event = await store.parseNotification(raw, c.req.raw.headers);
         if (!event) return c.json({ error: "Invalid signature" }, 401);
-        if (event !== "ignored") await store.sync(event.purchaseToken);
+        if (event !== "ignored") await deps.billing.syncStorePurchase(event.purchaseToken);
         return c.json({ ok: true });
       } catch {
         // A failed delivery must be retried. Provider errors may contain purchase credentials.

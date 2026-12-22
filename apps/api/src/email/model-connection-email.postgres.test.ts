@@ -53,7 +53,7 @@ dbTests("model connection email", () => {
     billing = createBillingService({
       prisma,
       provider,
-      store: new GooglePlayBillingProvider(play.config()),
+      stores: [new GooglePlayBillingProvider(play.config())],
       webOrigin: WEB_ORIGIN,
       scheduleLifecycleEmail: lifecycleEmailScheduler({
         kinds: LIFECYCLE_EMAIL_KINDS,

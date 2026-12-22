@@ -12,6 +12,6 @@ function localBillingProvider(env: AppEnv) {
 }
 
 export function billingProviders(env: AppEnv, billingOverride?: BillingProvider) {
-  const { store, web } = configuredBillingProviders(env);
-  return { store, billingProvider: billingOverride ?? web ?? localBillingProvider(env) };
+  const { stores, web } = configuredBillingProviders(env);
+  return { stores, billingProvider: billingOverride ?? web ?? localBillingProvider(env) };
 }

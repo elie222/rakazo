@@ -33,10 +33,11 @@ it("uses the local recurring price and only picks the seven-day trial for eligib
   };
   expect(playOffer([base, trial], "month", true)).toEqual({
     price: "€15",
-    token: "intro",
+    productId: "own_key",
+    offerToken: "intro",
     trial: true,
   });
-  expect(playOffer([trial, base], "month", false)?.token).toBe("standard");
+  expect(playOffer([trial, base], "month", false)?.offerToken).toBe("standard");
   expect(playOffer([trial], "month", false)).toBeNull();
   expect(playOffer([base], "year", true)).toBeNull();
 });

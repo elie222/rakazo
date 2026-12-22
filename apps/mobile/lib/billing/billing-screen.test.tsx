@@ -25,10 +25,19 @@ const mocks = vi.hoisted(() => ({
   openAuthSessionAsync: vi.fn(async () => ({ type: "dismiss" })),
   platform: { OS: "ios" },
   openURL: vi.fn(),
+  /** Null in a build made before in-app purchases. */
+  storefront: null as string | null,
 }));
 vi.mock("../platform/app-version", () => ({ analyticsAppVersion: () => undefined }));
 vi.mock("../layout/side-insets", () => ({ useSideInsets: () => ({}) }));
 vi.mock("../i18n/i18n", () => ({ useDateLocale: () => mocks.locale }));
+vi.mock("./store-purchase", () => ({
+  storeLibrary: async () =>
+    mocks.storefront && {
+      initConnection: async () => true,
+      getStorefront: async () => mocks.storefront,
+    },
+}));
 vi.mock("./referral", () => ({ rememberReferral: vi.fn(), forgetReferrals: vi.fn() }));
 vi.mock("../settings/settings-sheet", () => ({ openFromSettingsSheet: vi.fn() }));
 vi.mock("expo-web-browser", () => ({ openAuthSessionAsync: mocks.openAuthSessionAsync }));
@@ -122,6 +131,7 @@ beforeEach(() => {
   mocks.focused = true;
   mocks.locale = "en-US";
   mocks.platform.OS = "ios";
+  mocks.storefront = null;
   container = document.createElement("div");
   document.body.appendChild(container);
   root = createRoot(container);
@@ -257,6 +267,23 @@ it("lets Android owners choose a Play plan without offering web billing or top-u
   await act(async () => actions[0]!.click());
   expect(openFromSettingsSheet).toHaveBeenCalledWith(expect.anything(), "/paywall?dismissible=1");
   expect(mocks.openAuthSessionAsync).not.toHaveBeenCalled();
+});
+
+it.each([
+  ["USA", true],
+  ["DEU", false],
+] as const)("offers web purchases on the %s App Store storefront: %s", async (storefront, web) => {
+  mocks.storefront = storefront;
+  mocks.rpc.mockImplementation(async (method: string) => {
+    if (method === "billing/status") return status;
+    throw new Error(`Unexpected ${method}`);
+  });
+  await render();
+  await vi.waitFor(() => expect(queryClient.getQueryData(["web-checkout"])).toBe(web));
+  await act(async () => {});
+  expect(container.textContent?.includes("Change plan")).toBe(web);
+  // An existing web subscriber can still cancel or fix a card anywhere.
+  expect(container.textContent).toContain("Manage billing");
 });
 
 vi.mock("../../components/ui/loading-indicator", () => ({ LoadingIndicator: () => null }));

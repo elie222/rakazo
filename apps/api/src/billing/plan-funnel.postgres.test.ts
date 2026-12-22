@@ -228,7 +228,7 @@ dbTests("plan choice funnel", () => {
     const billing = createBillingService({
       prisma,
       provider,
-      store: new GooglePlayBillingProvider(store.config()),
+      stores: [new GooglePlayBillingProvider(store.config())],
       webOrigin: "https://example.test",
       analytics,
     });
