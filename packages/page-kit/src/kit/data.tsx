@@ -345,6 +345,8 @@ export type TableCell =
       tone?: Tone;
       /** What the column sorts by, when it is not how the cell reads. */
       sort?: string | number | null;
+      /** What the filter finds the cell by, when a component draws its text. */
+      search?: string;
     };
 
 function cellContent(cell: TableCell): ReactNode {
@@ -378,7 +380,7 @@ const LONG_TABLE = 15;
 /** Rows drawn at first; the rest arrive with "Show more" so huge tables stay quick. */
 const PAGE_ROWS = 200;
 
-function cellText(cell: TableCell): string {
+export function cellText(cell: TableCell): string {
   if (Array.isArray(cell)) return cell.map((item) => cellText(item)).join("");
   if (typeof cell === "string" || typeof cell === "number") return String(cell);
   if (cell && typeof cell === "object" && !isValidElement(cell) && "text" in cell) {
@@ -390,6 +392,9 @@ function cellText(cell: TableCell): string {
   }
   return "";
 }
+
+const searchText = (cell: TableCell): string =>
+  (cell && typeof cell === "object" && "search" in cell && cell.search) || cellText(cell);
 
 /** "$1,200", "-4.5%" and "12k" sort as the numbers they show. */
 function sortKey(cell: TableCell, usesDecimalComma: boolean): number | string {
@@ -515,7 +520,7 @@ export function Table({
   let shown = body.map((row, index) => ({ row, index }));
   if (needle) {
     shown = shown.filter(({ row }) =>
-      row.some((cell) => cellText(cell).toLowerCase().includes(needle)),
+      row.some((cell) => searchText(cell).toLowerCase().includes(needle)),
     );
   }
   const activeSort = sortable && sort && hasColumnHeader(heads[sort.column]) ? sort : null;

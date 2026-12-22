@@ -5,7 +5,7 @@ import { useRef, useState } from "react";
 import type { PageCollection } from "./collection.js";
 import { titleField, useLinkedCollection } from "./collection.js";
 import { Button, Input, Select, TextArea, TextLink, Toggle } from "./controls.js";
-import { CheckMark, Properties, Status, Table } from "./data.js";
+import { CheckMark, cellText, Properties, Status, Table } from "./data.js";
 import { Dialog } from "./dialog.js";
 import { useWords } from "./labels.js";
 
@@ -236,6 +236,7 @@ export function RecordForm({
 
   async function submit() {
     if (!list || saving) return;
+    const from = document.activeElement;
     setSaving(true);
     setError("");
     try {
@@ -244,11 +245,16 @@ export function RecordForm({
           ? await list.update(editing.id, draft)
           : editing
         : await list.create({ ...starting, ...draft });
-      setDraft({});
+      // What was typed while this was being saved stays, and so does the cursor.
+      setDraft((now) =>
+        Object.fromEntries(Object.entries(now).filter(([id, value]) => value !== draft[id])),
+      );
       onSaved?.(saved);
       // Ready for the next one, without raising a phone's keyboard over what was just added.
-      const typing = document.activeElement instanceof HTMLInputElement;
-      if (!editing && (typing || !matchMedia("(pointer:coarse)").matches))
+      const active = document.activeElement;
+      const typing = active instanceof HTMLInputElement;
+      const moved = active !== from && form.current?.contains(active);
+      if (!editing && !moved && (typing || !matchMedia("(pointer:coarse)").matches))
         form.current?.querySelector<HTMLElement>("input,select,textarea")?.focus({
           preventScroll: true,
         });
@@ -487,6 +493,8 @@ export function RecordTable({
           rows={records.map((record) =>
             columns.map((field) => {
               const value = record.values[field.id];
+              const own = custom?.[field.id];
+              const drawn = typeof own === "function" ? cellText(own(value, record)) : "";
               const text =
                 field.type === "url" || field.type === "email" ? list.text(record, field.id) : null;
               return {
@@ -502,6 +510,8 @@ export function RecordTable({
                   typeof value === "number" || field.type === "date"
                     ? (value as string | number | null)
                     : list.text(record, field.id),
+                // As drawn, and a number also without its separators.
+                search: `${drawn} ${list.text(record, field.id)} ${typeof value === "number" ? value : ""}`,
               };
             }),
           )}

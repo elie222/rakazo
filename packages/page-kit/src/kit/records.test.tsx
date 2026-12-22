@@ -292,6 +292,44 @@ describe("record components", () => {
     expect(last()?.change).toEqual({ kind: "update", recordId: "a", values: { stage: "won" } });
   });
 
+  it("finds rows of a long table by what they show", async () => {
+    function Deals({ id }: { id: string }) {
+      return <RecordTable list={useCollection(id)} format={{ amount: (value) => `$${value}` }} />;
+    }
+    render(<Deals id={declare()} />);
+    const many = Array.from({ length: 20 }, (_, n) =>
+      record(`r${n}`, { name: `Deal ${n}`, amount: 100 + n, stage: n === 7 ? "won" : "lead" }),
+    );
+    await answer(last(), page(many));
+    const filter = host.querySelector<HTMLInputElement>("input[type=search]")!;
+    const rowsFor = (text: string) => {
+      act(() => {
+        Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")?.set?.call(
+          filter,
+          text,
+        );
+        filter.dispatchEvent(new Event("input", { bubbles: true }));
+      });
+      return [...host.querySelectorAll("tbody tr")].map((row) => row.textContent);
+    };
+    expect(rowsFor("deal 12")).toEqual(["Deal 12$112Lead"]);
+    expect(rowsFor("won")).toEqual(["Deal 7$107Won"]);
+    expect(rowsFor("$119")).toEqual(["Deal 19$119Lead"]);
+  });
+
+  it("keeps what is typed while a record is being saved", async () => {
+    render(<App id={declare()} />);
+    await answer(last(), page([]));
+    type("Amount", "5");
+    const name = type("Name", "Acme");
+    await click("Add");
+    type("Name", "Globex");
+    await answer(last(), { record: record("a", { name: "Acme", amount: 5, stage: "lead" }) });
+    expect(name.value).toBe("Globex");
+    await click("Add");
+    expect(last()?.change?.values).toEqual({ name: "Globex", stage: "lead" });
+  });
+
   it("reaches every card of a long column", async () => {
     render(<App id={declare()} />);
     const many = Array.from({ length: 150 }, (_, n) =>
