@@ -129,6 +129,8 @@ it("switches between voice chat and sending text or attachments without hiding d
   expect(send()).toBeNull();
   act(() => call()?.click());
   expect(open).toHaveBeenCalledOnce();
+  rerenderComposer({ voiceCall: { open, ready: false, loading: true, active: false } });
+  expect(call()?.disabled).toBe(true);
   type(field, "hello");
   expect(call()).toBeNull();
   expect(send()?.disabled).toBe(false);

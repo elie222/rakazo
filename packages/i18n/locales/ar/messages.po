@@ -601,6 +601,7 @@ msgid "{excess, plural, one {Backup skipped. Move at least # file out of the wor
 msgstr "{excess, plural, zero {تم تخطي النسخ الاحتياطي. انقل ملفًا واحدًا على الأقل خارج مساحة العمل.} one {تم تخطي النسخ الاحتياطي. انقل ملفًا واحدًا على الأقل خارج مساحة العمل.} two {تم تخطي النسخ الاحتياطي. انقل ملفين على الأقل خارج مساحة العمل.} few {تم تخطي النسخ الاحتياطي. انقل # ملفات على الأقل خارج مساحة العمل.} many {تم تخطي النسخ الاحتياطي. انقل # ملفًا على الأقل خارج مساحة العمل.} other {تم تخطي النسخ الاحتياطي. انقل # ملف على الأقل خارج مساحة العمل.}}"
 
 #: apps/mobile/components/thread/message-bubble.tsx
+#: apps/web/src/pages/shell/chat/handoff-row.tsx
 msgid "{from} messaged {to}"
 msgstr "راسل {from} {to}"
 
