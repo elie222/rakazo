@@ -2294,7 +2294,7 @@ it("ModelSettingsOverlay opens directly on an initial local CLI provider", async
   }
 });
 
-it("opens an initial provider's expired connection, ready to sign in again", async () => {
+it("opens an initial provider's connection that expired since settings last showed it", async () => {
   models.list.mockResolvedValue([
     {
       provider: "openai-codex",
@@ -2307,17 +2307,16 @@ it("opens an initial provider's expired connection, ready to sign in again", asy
       oauthLabel: "Sign in with ChatGPT",
     },
   ]);
-  models.credentials.mockResolvedValue([
-    { id: "work", label: "Work", provider: "openai-codex", authKind: "oauth" },
-    {
-      id: "home",
-      label: "Home",
-      provider: "openai-codex",
-      authKind: "oauth",
-      reconnectRequired: true,
-    },
-  ]);
-  const view = await renderSettings(true, testQueryClient(), "account", "openai-codex");
+  const work = { id: "work", label: "Work", provider: "openai-codex", authKind: "oauth" };
+  const home = { id: "home", label: "Home", provider: "openai-codex", authKind: "oauth" };
+  const queryClient = testQueryClient();
+  models.credentials.mockResolvedValue([work, home]);
+  const earlier = await renderSettings(true, queryClient);
+  await act(flush);
+  await earlier.unmount();
+
+  models.credentials.mockResolvedValue([work, { ...home, reconnectRequired: true }]);
+  const view = await renderSettings(true, queryClient, "account", "openai-codex");
   try {
     await act(flush);
     const page = view.container.querySelector('[data-testid="model-provider-page"]');

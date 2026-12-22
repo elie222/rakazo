@@ -94,6 +94,7 @@ export function ModelSettingsOverlay({
     pending,
     provider,
     refresh,
+    refreshed,
     selected,
     selectedConnectionName,
     selectedProviderName,
@@ -227,6 +228,7 @@ export function ModelSettingsOverlay({
     }
     if (loading || appliedInitialProvider.current === initialProvider) return;
     if (credentialByProvider.has(initialProvider)) {
+      if (!refreshed) return;
       appliedInitialProvider.current = initialProvider;
       const expired = credentials.find(
         (entry) => entry.provider === initialProvider && entry.reconnectRequired,
@@ -253,6 +255,7 @@ export function ModelSettingsOverlay({
     initialProvider,
     loading,
     onClearInitialProvider,
+    refreshed,
   ]);
 
   // A form's failure goes with it; left behind, it would show at the top of the lists.
