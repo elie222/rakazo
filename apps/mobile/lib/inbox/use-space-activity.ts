@@ -1,21 +1,20 @@
 import type { RunActivityRow } from "@rakazo/contracts";
 import type { RefObject } from "react";
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
-import { useSpaceChanges } from "../api/roster-signals";
-import { fetchSpaceActivity } from "./activity";
+import type { fetchSpaceActivity } from "./activity";
 
 export type SpaceActivityStatus = "loading" | "loaded" | "failed";
 
 /** The Space's running and recent work, read while the activity view is on and in sight. */
 export function useSpaceActivity({
-  hasSession,
-  activityMode,
+  active,
   inSight,
+  readActivity,
   spaceActionRef,
 }: {
-  hasSession: boolean;
-  activityMode: boolean;
+  active: boolean;
   inSight: boolean;
+  readActivity: typeof fetchSpaceActivity;
   spaceActionRef: RefObject<{ busy: boolean; recoveryId: string | null }>;
 }) {
   const [activity, setActivity] = useState<{ active: RunActivityRow[]; recent: RunActivityRow[] }>({
@@ -28,12 +27,12 @@ export function useSpaceActivity({
   // A space switch can finish after the view changes or unmounts.
   const enabled = useRef<boolean | null>(null);
   useLayoutEffect(() => {
-    enabled.current = hasSession && activityMode;
+    enabled.current = active;
     return () => {
       enabled.current = null;
       activityRequestId.current += 1;
     };
-  }, [activityMode, hasSession]);
+  }, [active]);
 
   const clearActivity = useCallback(() => {
     setActivity({ active: [], recent: [] });
@@ -50,7 +49,7 @@ export function useSpaceActivity({
     }
     const requestId = ++activityRequestId.current;
     try {
-      const next = await fetchSpaceActivity();
+      const next = await readActivity();
       if (requestId !== activityRequestId.current) return;
       setActivity(next);
       setActivityStatus("loaded");
@@ -59,13 +58,12 @@ export function useSpaceActivity({
       if (requestId !== activityRequestId.current) return;
       setActivityStatus("failed");
     }
-  }, [clearActivity, spaceActionRef]);
+  }, [clearActivity, readActivity, spaceActionRef]);
 
-  const shown = hasSession && activityMode && inSight;
+  const shown = active && inSight;
   useEffect(() => {
     if (shown) void loadActivity();
   }, [shown, loadActivity]);
-  useSpaceChanges("runs", loadActivity, shown);
 
   return { activity, activityStatus, clearActivity, activityRequestId, loadActivity };
 }
