@@ -104,8 +104,11 @@ export function parseRecordValues(
     } else parsed.push([id, parseValue(field, value)]);
   }
   if (creating)
-    for (const field of fields)
-      if (field.required && field.type !== "relation" && isEmpty(values[field.id]))
-        refuse(field, "is required");
+    for (const field of fields) {
+      if (!field.required || field.type === "relation" || !isEmpty(values[field.id])) continue;
+      // A switch nobody touched shows as off, so it is saved as off.
+      if (field.type === "boolean") parsed.push([field.id, false]);
+      else refuse(field, "is required");
+    }
   return { values: Object.fromEntries(parsed), relations: Object.fromEntries(relations) };
 }

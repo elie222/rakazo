@@ -682,7 +682,7 @@ export async function saveCollectionRecord(
         },
       });
     } else {
-      parseRecordValues(fields, input.values, { creating: true });
+      const created = parseRecordValues(fields, input.values, { creating: true });
       const nextStartsAt = input.startsAt ? new Date(input.startsAt) : null;
       const nextEndsAt = input.endsAt ? new Date(input.endsAt) : null;
       if (nextStartsAt && nextEndsAt && nextEndsAt.getTime() < nextStartsAt.getTime()) {
@@ -693,7 +693,7 @@ export async function saveCollectionRecord(
           ...(newRecordId ? { id: newRecordId } : {}),
           spaceId: actor.spaceId,
           collectionId: collection.id,
-          values: parsed.values as Prisma.InputJsonValue,
+          values: created.values as Prisma.InputJsonValue,
           startsAt: nextStartsAt,
           endsAt: nextEndsAt,
           allDay: input.allDay ?? false,

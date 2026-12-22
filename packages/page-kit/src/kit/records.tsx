@@ -234,11 +234,6 @@ export function RecordForm({
     (field) => field.type !== "relation" || field.source,
   );
 
-  // A switch nobody touched shows as off, so it is saved as off.
-  const switchedOff = Object.fromEntries(
-    shown.filter((field) => field.type === "boolean").map((field) => [field.id, false]),
-  );
-
   async function submit() {
     if (!list || saving) return;
     setSaving(true);
@@ -248,7 +243,7 @@ export function RecordForm({
         ? Object.keys(draft).length
           ? await list.update(editing.id, draft)
           : editing
-        : await list.create({ ...switchedOff, ...starting, ...draft });
+        : await list.create({ ...starting, ...draft });
       setDraft({});
       onSaved?.(saved);
       // Ready for the next one, without raising a phone's keyboard over what was just added.

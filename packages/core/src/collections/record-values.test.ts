@@ -60,6 +60,12 @@ describe("parseRecordValues", () => {
     expect(parse({ amount: 1 }).values).toEqual({ amount: 1 });
   });
 
+  it("saves a required switch nobody touched as off, only when creating", () => {
+    const paid: CollectionField = { id: "paid", name: "Paid", type: "boolean", required: true };
+    expect(parseRecordValues([paid], {}, { creating: true }).values).toEqual({ paid: false });
+    expect(parseRecordValues([paid], {}, { creating: false }).values).toEqual({});
+  });
+
   it.each([
     [{ amount: "twelve" }, "must be a number"],
     [{ amount: Number.POSITIVE_INFINITY }, "must be a number"],

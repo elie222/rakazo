@@ -308,7 +308,7 @@ describe("record components", () => {
     expect(cards()).toBe(150);
   });
 
-  it("takes any text for choices without options, and saves an untouched switch as off", async () => {
+  it("takes any text for choices without options, however long the text gets", async () => {
     function Form({ id }: { id: string }) {
       return <RecordForm list={useCollection(id)} />;
     }
@@ -317,7 +317,6 @@ describe("record components", () => {
       { id: "name", name: "Name", type: "text", primary: true },
       { id: "source", name: "Source", type: "select" },
       { id: "tags", name: "Tags", type: "multi_select" },
-      { id: "paid", name: "Paid", type: "boolean", required: true },
     ];
     await answer(last(), page([], { fields }));
     const name = type("Name", "A".repeat(60));
@@ -329,7 +328,6 @@ describe("record components", () => {
       name: "A".repeat(60),
       source: "Referral",
       tags: ["new", " big"],
-      paid: false,
     });
   });
 
