@@ -1,6 +1,7 @@
 import { useLingui } from "@lingui/react/macro";
 import type { LoginFieldInput, MessageReaction } from "@rakazo/contracts";
 import {
+  FEEDBACK_ISSUE_URL,
   MAX_REPLY_QUOTES,
   messageTextFits,
   THREAD_MESSAGE_TEXT_MAX_LENGTH,
@@ -9,6 +10,7 @@ import type { SlashActionId } from "@rakazo/core";
 import {
   applyThreadSendReceipt,
   attachmentsForThread,
+  isDiagnoseCommand,
   isRunningHelperCard,
   newClientId,
   pageReply,
@@ -35,6 +37,7 @@ import { cancelFocusPrompt } from "../../notifications/focus-prompt";
 import { resumeLiveNotifications } from "../../notifications/live-notifications";
 import { startWorkActivity } from "../../notifications/work-activity";
 import { takePageReply } from "../../pages/pages";
+import { openExternalUrl } from "../../platform/open-url";
 import type { ThreadListScroll } from "../scroll/thread-list-scroll";
 import { answerThreadMessage } from "../thread-answer";
 import type { ThreadHistory } from "../thread-history";
@@ -190,7 +193,58 @@ export function useThreadSend({
     replyPage.current = null;
   }, []);
 
+  async function diagnose() {
+    const origin = currentSessionGeneration();
+    const space = selectedSpaceId();
+    const stillInChat = () =>
+      origin === currentSessionGeneration() &&
+      space === selectedSpaceId() &&
+      isCurrentTarget(botId, groupId);
+    try {
+      const report = await rpc("threads/diagnose", {
+        ...(groupId ? { groupId } : { botId, sideThreadId }),
+        expectedThreadId: sideThreadId ?? history.snapRef.current?.threadId,
+        messageId: replyTarget?.id,
+      });
+      if (!stillInChat()) return;
+      if (!report) {
+        Alert.alert(t`No reply to diagnose`);
+        return;
+      }
+      Alert.alert(t`Reply diagnostics`, report, [
+        { text: t`Close`, style: "cancel" },
+        {
+          text: t`Copy report`,
+          onPress: async () => {
+            try {
+              const clipboard = await import("expo-clipboard");
+              if (await clipboard.setStringAsync(report)) {
+                Alert.alert(t`Copied`, undefined, [
+                  { text: t`Close`, style: "cancel" },
+                  {
+                    text: t`Open a GitHub issue`,
+                    onPress: () => void openExternalUrl(FEEDBACK_ISSUE_URL),
+                  },
+                ]);
+                return;
+              }
+            } catch {
+              // The OS may refuse clipboard access.
+            }
+            Alert.alert(t`Copy failed`);
+          },
+        },
+      ]);
+    } catch (error) {
+      if (stillInChat()) Alert.alert(errorText(error, t`Could not load diagnostics`));
+    }
+  }
+
   function runSlashAction(action: SlashActionId) {
+    if (action === "diagnose") {
+      void diagnose();
+      return;
+    }
     if (action === "side-chat") {
       void startSideChat?.("");
       return;
@@ -232,6 +286,11 @@ export function useThreadSend({
     const initialThreadId = shownThreadId();
     // The chat the attachments were picked for, never another chat of the same bot.
     const attachments = attachmentsForThread(pendingAttachments, attachmentKey);
+    if (isDiagnoseCommand(submitted.promptText) && !attachments.length) {
+      composerRef.current?.reset();
+      void diagnose();
+      return;
+    }
     const question =
       initialBotTarget && !sideThreadId ? sideChatQuestion(submitted.promptText) : null;
     if (question !== null) {

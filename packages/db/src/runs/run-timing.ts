@@ -47,6 +47,15 @@ export function isRunResponse(type: string, payload: Record<string, unknown>): b
   });
 }
 
+export const runTimingSelect = {
+  trigger: true,
+  createdAt: true,
+  startedAt: true,
+  completedAt: true,
+  firstResponseAt: true,
+  sourceMessage: { select: { createdAt: true } },
+} as const;
+
 export function runTimingFields(run: {
   trigger: string;
   createdAt: Date;
@@ -80,14 +89,7 @@ export async function readRunTimingFields(prisma: PrismaClient, runId: string) {
   try {
     const run = await prisma.run.findUnique({
       where: { id: runId },
-      select: {
-        trigger: true,
-        createdAt: true,
-        startedAt: true,
-        completedAt: true,
-        firstResponseAt: true,
-        sourceMessage: { select: { createdAt: true } },
-      },
+      select: runTimingSelect,
     });
     return run ? runTimingFields(run) : {};
   } catch {

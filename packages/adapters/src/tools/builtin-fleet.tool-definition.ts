@@ -537,6 +537,18 @@ export const fleetTools: ConnectorTool[] = [
     },
   },
   {
+    name: "diagnose",
+    description:
+      "Only on request or after a clear Rakazo failure, inspect the previous reply's server timings, tool delays and errors in this chat. Never routine checks. Report evidence, not guesses.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        messageId: { type: "string", description: "Earlier message to inspect instead." },
+      },
+      additionalProperties: false,
+    },
+  },
+  {
     name: "feedback",
     description:
       "Send a bug report or product feedback about Rakazo to the people who run this server. Only when the user asks you to report something. Describe what happened and what was expected in general terms; leave out names, contact details, message text, credentials and other personal details. The report already identifies this chat, bot and run.",

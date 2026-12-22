@@ -22,6 +22,7 @@ const APPROVAL_EXEMPT_TOOLS = new Set([
   "list_files",
   "user_computer_list",
   "read_file",
+  "diagnose",
   "read_history",
   "search_history",
   "write_file",
@@ -342,6 +343,7 @@ const OWN_STATE_RESULT_TOOLS = new Set([
   // Only confirms the bot's own address.
   "claim_email_address",
   "delete_email",
+  "diagnose",
   "end_call",
   "feedback",
   "generate_secret",
