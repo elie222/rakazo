@@ -531,6 +531,23 @@ it.each(["space switch", "keyboard dismiss"])(
   },
 );
 
+it("keeps a reopened tap when the cancelled tap restores its space during lookup", async () => {
+  const keyboard = deferred();
+  state.dismiss.mockReturnValueOnce(keyboard.promise);
+  await act(async () => row("Team, Group").click());
+  expect(state.dismiss).toHaveBeenCalledOnce();
+  act(() => state.transitionStart?.({ data: { closing: true } }));
+  act(() => state.transitionStart?.({ data: { closing: false } }));
+  await act(async () => {
+    row("Scout, Bot").click();
+    keyboard.resolve();
+  });
+  expect(state.replace).toHaveBeenCalledWith({
+    pathname: "/thread",
+    params: { botId: "bot-a", name: "Scout" },
+  });
+});
+
 it("opens results again after an abandoned dismissal gesture", async () => {
   act(() => state.transitionStart?.({ data: { closing: true } }));
   act(() => state.transitionStart?.({ data: { closing: false } }));

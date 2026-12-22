@@ -72,6 +72,7 @@ export default function SearchSheet() {
   const field = useRef<TextInputInstance>(null);
   const opening = useRef(false);
   const attempt = useRef(0);
+  const rollback = useRef<{ from: number; to: number } | null>(null);
   const focused = useRef(false);
   const [query, setQuery] = useState("");
   const spaces = useSyncExternalStore(subscribeSearchInbox, getSearchInbox);
@@ -138,7 +139,14 @@ export default function SearchSheet() {
     try {
       if (row.spaceId) {
         selected = await selectSpaceAcrossOrganizations(row.spaceId, async (spaceId) => {
-          if (!isCurrent() || initialSeq !== spaceSelectionSeq()) return false;
+          const seq = spaceSelectionSeq();
+          if (!isCurrent()) return false;
+          // A cancelled tap can restore its space while this tap looks up the organization.
+          if (
+            initialSeq !== seq &&
+            !(rollback.current?.from === initialSeq && rollback.current.to === seq)
+          )
+            return false;
           previousSpaceId = selectedSpaceId();
           const selection = selectSpace(spaceId);
           selectionSeq = spaceSelectionSeq();
@@ -181,7 +189,9 @@ export default function SearchSheet() {
         generation === currentSessionGeneration() &&
         apiBase === currentApiBase()
       ) {
-        await selectSpace(previousSpaceId ?? "").catch(() => false);
+        const restored = selectSpace(previousSpaceId ?? "");
+        rollback.current = { from: selectionSeq, to: spaceSelectionSeq() };
+        await restored.catch(() => false);
       }
       if (isCurrent()) opening.current = false;
     }
