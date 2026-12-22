@@ -311,6 +311,10 @@ describe("live catalog merge and execution", () => {
     expect(liveCatalogEntry("opencode-go", "jev-1.14")).toBeUndefined();
     expect(liveCatalogEntry("opencode-go", "gemini-decision-1")).toBeUndefined();
     expect(liveCatalogEntry("opencode", "jev-1.14")).toBeUndefined();
+    expect(liveCatalogEntry("opencode-go", "jev-1.16")).toBeUndefined();
+    expect(liveCatalogEntry("opencode-go", "gemini-decision-2")).toBeUndefined();
+    expect(liveCatalogEntry("opencode", "jev-1.16")).toBeUndefined();
+    expect(liveCatalogEntry("opencode", "gemini-decision-2")).toBeUndefined();
   });
 });
 
