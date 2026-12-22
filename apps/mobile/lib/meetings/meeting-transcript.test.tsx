@@ -11,6 +11,7 @@ import { queryClient } from "../query/query";
 
 const mocks = vi.hoisted(() => ({
   rpc: vi.fn(),
+  change: vi.fn<() => unknown>(),
   id: "meeting-fixture",
 }));
 vi.mock("../api/api", () => ({
@@ -20,7 +21,9 @@ vi.mock("../api/api", () => ({
   rpc: (method: string, input: unknown) => mocks.rpc(method, input),
 }));
 vi.mock("../api/roster-signals", () => ({
-  useSpaceChanges: () => undefined,
+  useSpaceChanges: (_kind: string, change: () => unknown, enabled: boolean) => {
+    mocks.change.mockImplementation(enabled ? change : () => undefined);
+  },
 }));
 vi.mock("../api/session", () => ({ currentSessionGeneration: () => 1 }));
 vi.mock("../appearance/appearance", () => ({ mobileTokens: () => ({}) }));
@@ -178,4 +181,16 @@ it("names who attended above the transcript", async () => {
   expect(container.textContent).toContain(
     "Attended by Example host and Silent guest and possibly others",
   );
+});
+
+it("reads again when a meeting changes during the initial read", async () => {
+  const old = deferred<typeof fixture>();
+  mocks.rpc.mockReturnValueOnce(old.promise).mockResolvedValue(fixture);
+  await render();
+  await act(async () => {
+    void mocks.change();
+  });
+  await act(async () => old.resolve({ ...fixture, turns: [] }));
+  await act(flush);
+  expect(container.textContent).toContain(fixture.turns[0]?.text);
 });
