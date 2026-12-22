@@ -527,11 +527,11 @@ it("opens a direct chat mention but keeps the same name in a URL and email liter
 });
 
 it("switches a formatted message back to its complete source and back again", async () => {
-  const text = "**Update** [Read more](https://example.test/news?q=1)\n\n> Draft";
+  const text = "**Update** ~~[Read more](https://example.test/news?q=1)~~\n\n> Draft";
   renderView("user", [{ kind: "text", text }]);
   const bubble = () => container.querySelector('[data-testid="message-user-bubble"]')!;
   expect(bubble().querySelector("strong")?.textContent).toBe("Update");
-  expect(bubble().querySelector("a")?.textContent).toContain("example.test");
+  expect(bubble().querySelector("a s")?.textContent).toContain("example.test");
   expect(bubble().querySelector("em")?.textContent).toBe("Draft");
   async function choose(label: string) {
     await openMore();

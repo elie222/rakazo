@@ -775,7 +775,12 @@ class PlainTextOnFailure extends Component<{ text: string; children: ReactNode }
 function userText(part: UserPart, renderText?: (text: string) => ReactNode) {
   if (part.literal) return part.value;
   if (part.code) return <code>{part.value}</code>;
-  let content = renderText ? renderText(part.value) : part.value;
+  let content =
+    part.type === "link"
+      ? linkLabel(part.value, part.href)
+      : renderText
+        ? renderText(part.value)
+        : part.value;
   if (part.bold) content = <strong>{content}</strong>;
   if (part.italic) content = <em>{content}</em>;
   if (part.strike) content = <s>{content}</s>;
@@ -791,15 +796,15 @@ export function LinkifiedText({ parts, renderText, children, onOpenPage }: Linki
           <Fragment key={index}>{userText(part, renderText)}</Fragment>
         ) : part.type === "page" ? (
           <PageChip key={index} pageId={part.pageId} openPage={onOpenPage}>
-            {part.value}
+            {userText(part)}
           </PageChip>
         ) : linkFaviconOrigin(part.href) ? (
           <WebsiteLink key={index} href={part.href} className="rk-chat-link-in-bubble">
-            {linkLabel(part.value, part.href)}
+            {userText(part)}
           </WebsiteLink>
         ) : (
           <ConfirmableAnchor key={index} href={part.href} className="underline">
-            {part.value}
+            {userText(part)}
           </ConfirmableAnchor>
         ),
       )}

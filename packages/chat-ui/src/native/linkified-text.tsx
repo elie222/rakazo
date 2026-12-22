@@ -52,13 +52,6 @@ export const LinkifiedText = memo(function LinkifiedText({
   onOpenPage,
 }: LinkifiedTextProps & { color: string; linkColor: string; palette: ColorTokens }) {
   const openLink = useNativeLinkConfirm();
-  const labelStyle: TextStyle = {
-    color,
-    fontWeight: "500",
-    textDecorationLine: "underline",
-    // Links in a bubble are the bubble's text colour, so the underline is what marks them.
-    textDecorationColor: linkColor,
-  };
   const paragraph = (text: string, key?: number) => (
     <Text
       key={key}
@@ -91,12 +84,19 @@ export const LinkifiedText = memo(function LinkifiedText({
             part.value
           );
         }
+        // Keep the underline for tap targets even when a sender strikes out the link.
+        const labelStyle = {
+          fontWeight: part.bold ? "600" : undefined,
+          fontStyle: part.italic ? "italic" : undefined,
+          textDecorationLine: part.strike ? "underline line-through" : "underline",
+          textDecorationColor: linkColor,
+        } satisfies TextStyle;
         if (part.type === "page") {
           return (
             <MarkdownPageChip
               key={index}
               pageId={part.pageId}
-              titleStyle={{ textDecorationLine: "underline", textDecorationColor: linkColor }}
+              titleStyle={labelStyle}
               onOpenPage={onOpenPage}
             >
               {part.value}
@@ -111,7 +111,7 @@ export const LinkifiedText = memo(function LinkifiedText({
             <Text
               accessibilityRole="link"
               key={index}
-              style={{ color: linkColor, textDecorationLine: "underline" }}
+              style={{ color: linkColor, ...labelStyle }}
               onPress={open}
             >
               {part.value}
@@ -124,7 +124,7 @@ export const LinkifiedText = memo(function LinkifiedText({
             accessibilityRole="link"
             accessibilityLabel={label}
             key={index}
-            style={{ color, fontWeight: "500" }}
+            style={{ color, fontWeight: part.bold ? "600" : "500" }}
             onPress={open}
           >
             <LinkFavicon

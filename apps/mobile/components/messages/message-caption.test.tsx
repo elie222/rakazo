@@ -70,7 +70,7 @@ vi.mock("react-native", () => {
 describe("attachment captions", () => {
   let root: Root;
   let container: HTMLDivElement;
-  const caption = "**important** https://example.test/docs";
+  const caption = "**important** ~~https://example.test/docs~~";
 
   beforeEach(() => {
     vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
@@ -112,9 +112,7 @@ describe("attachment captions", () => {
   it("hands bot Markdown to the native Markdown view", () => {
     render("bot");
 
-    expect(container.querySelector("rn-enriched-markdown")?.textContent).toBe(
-      "**important** https://example.test/docs",
-    );
+    expect(container.querySelector("rn-enriched-markdown")?.textContent).toBe(caption);
   });
 
   it("formats user Markdown and links explicit URLs", async () => {
@@ -125,6 +123,9 @@ describe("attachment captions", () => {
     const link = container.querySelector<HTMLElement>('[role="link"]');
     expect(link?.textContent).toBe("\u2060\u2068example.test/docs\u2069");
 
+    expect(link?.querySelector('[style*="underline line-through"]')?.textContent).toBe(
+      "example.test/docs",
+    );
     await act(async () => link?.click());
 
     expect(linking.openURL).toHaveBeenCalledWith("https://example.test/docs");
