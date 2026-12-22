@@ -84,6 +84,88 @@ describeRunsList("runs.list activity tracker", () => {
     expect(recent.runs.some((run) => run.botName === "Beta")).toBe(false);
   });
 
+  it("reads through hidden steps only after the last visible peer reply is displayed", async () => {
+    const cookie = await signup(app, `peer-read-${stamp}@rakazo.test`, "Reader");
+    const { id: botId } = await rpc<{ id: string }>(app, cookie, "bots/create", {
+      name: "Assistant",
+    });
+    const run = await seedRun(prisma, botId, "completed", "Peer work");
+    await prisma.run.update({ where: { id: run.id }, data: { trigger: "bot_message" } });
+    const message = { threadId: run.threadId, role: "bot" as const, botId, runId: run.id };
+    const first = await createThreadMessage(prisma, {
+      ...message,
+      blocks: [{ kind: "text", text: "First reply" }],
+    });
+    const last = await createThreadMessage(prisma, {
+      ...message,
+      blocks: [{ kind: "text", text: "Second reply" }],
+    });
+    await createThreadMessage(prisma, {
+      ...message,
+      blocks: [{ kind: "steps", steps: [] }],
+      markUnread: false,
+    });
+    const snapshot = await rpc<{ messages: { seq: number }[] }>(app, cookie, "threads/get", {
+      botId,
+    });
+    expect(snapshot.messages.at(-1)?.seq).toBe(last.seq);
+    const read = (displayedSeq: number) =>
+      rpc(app, cookie, "threads/markRead", { botId, displayedSeq });
+    await expect(read(first.seq)).resolves.toMatchObject({ unread: true });
+    await expect(read(last.seq)).resolves.toMatchObject({ unread: false });
+  });
+
+  it("clears a waiting card once read and only resurfaces a new request", async () => {
+    const cookie = await signup(app, `runs-read-${stamp}@rakazo.test`, "Reader");
+    const { id: botId } = await rpc<{ id: string }>(app, cookie, "bots/create", {
+      name: "Assistant",
+    });
+    const run = await seedRun(prisma, botId, "waiting_input", "Original task");
+    const message = { threadId: run.threadId, role: "bot" as const, botId };
+    const ask = () =>
+      createThreadMessage(prisma, {
+        ...message,
+        runId: run.id,
+        blocks: [{ kind: "ask", text: "Continue?", status: "pending" }],
+      });
+    const active = async () =>
+      (
+        await rpc<{ runs: RunActivityRow[] }>(app, cookie, "runs/list", { filter: "active" })
+      ).runs.map((row) => row.waitingMessageId);
+    const read = (displayedSeq: number) =>
+      rpc(app, cookie, "threads/markRead", { botId, displayedSeq });
+    const first = await ask();
+    await createThreadMessage(prisma, {
+      ...message,
+      blocks: [{ kind: "text", text: "Later reply" }],
+    });
+    expect(await active()).toEqual([first.id]);
+    await read(first.seq);
+    expect(await active()).toEqual([]);
+    expect((await prisma.run.findUniqueOrThrow({ where: { id: run.id } })).status).toBe(
+      "waiting_input",
+    );
+    await createThreadMessage(prisma, {
+      ...message,
+      blocks: [{ kind: "text", text: "Another update" }],
+    });
+    expect(await active()).toEqual([]);
+    const next = await ask();
+    await read(next.seq - 1);
+    expect(await active()).toEqual([next.id]);
+    await read(next.seq);
+    expect(await active()).toEqual([]);
+    const takeover = await seedRun(prisma, botId, "waiting_takeover", "Take over");
+    const card = await createThreadMessage(prisma, {
+      ...message,
+      runId: takeover.id,
+      blocks: [{ kind: "computer", state: "Needs you", text: "Sign in" }],
+    });
+    expect(await active()).toEqual([card.id]);
+    await rpc(app, cookie, "threads/markRead", { botId });
+    expect(await active()).toEqual([]);
+  });
+
   it("never returns runs from another workspace", async () => {
     const ownerCookie = await signup(app, `runs-owner-${stamp}@rakazo.test`, "Owner");
     const ownerBot = await rpc<{ id: string }>(app, ownerCookie, "bots/create", {
@@ -322,7 +404,7 @@ describeRunsList("runs.list activity tracker", () => {
 async function seedRun(
   prisma: PrismaClient,
   botId: string,
-  status: "queued" | "running" | "completed" | "failed",
+  status: RunActivityRow["status"],
   prompt: string,
   completedAt?: Date | null,
   threadId?: string,

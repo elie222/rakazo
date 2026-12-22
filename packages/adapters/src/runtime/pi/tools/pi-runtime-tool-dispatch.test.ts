@@ -331,25 +331,25 @@ vi.mock("@earendil-works/pi-agent-core", () => ({
 
       if (fakeAgentState.mode === "parallel-steps") {
         const result = { content: [] };
-        const start = (toolCallId: string, command: string) =>
+        const start = (toolCallId: string, toolName: string) =>
           this.emit({
             type: "tool_execution_start",
             toolCallId,
-            toolName: "shell",
-            args: { command },
+            toolName,
+            args: {},
           });
-        const end = (toolCallId: string) =>
+        const end = (toolCallId: string, toolName: string) =>
           this.emit({
             type: "tool_execution_end",
             toolCallId,
-            toolName: "shell",
+            toolName,
             result,
             isError: false,
           });
-        start("call-a", "echo a");
-        start("call-b", "echo b");
-        end("call-b");
-        end("call-a");
+        start("call-a", "shell");
+        start("call-b", "web_search");
+        end("call-b", "web_search");
+        end("call-a", "shell");
         return;
       }
 
@@ -405,13 +405,17 @@ vi.mock("@earendil-works/pi-agent-core", () => ({
         const askArgs = {
           question: "Which option?",
           options: ["Keep going", "Stop here"],
+          detail: "**Choose** a plan.",
+          detail_markdown: true,
         };
         this.emit({
           type: "tool_execution_start",
           toolName: askUser.name,
           args: askArgs,
         });
-        if (!this.aborted) await askUser.execute("ask-1", askArgs);
+        // Pi prepares the model's arguments before it runs the tool.
+        const preparedAsk = askUser.prepareArguments?.(askArgs) ?? askArgs;
+        if (!this.aborted) await askUser.execute("ask-1", preparedAsk);
         return;
       }
 
@@ -1533,7 +1537,7 @@ describe("Pi connector tool dispatch", () => {
     expect(prepare({ shared: true, operations })).toEqual({ shared: true, operations });
   });
 
-  it("runs schedule tools, remember and request_secret sequentially", async () => {
+  it("runs schedule tools, remember, request_secret and actions that ask first sequentially", async () => {
     const executeTool = vi.fn(async () => ({ ok: true }));
     const runtime = new PiAgentRuntime();
 
@@ -1550,6 +1554,7 @@ describe("Pi connector tool dispatch", () => {
           scheduleListTool,
           scheduleCancelTool,
           destinationTool,
+          { ...destinationTool, name: "destination_list" },
           builtinAgentTools.find((tool) => tool.name === "remember")!,
           builtinAgentTools.find((tool) => tool.name === "request_secret")!,
           builtinAgentTools.find((tool) => tool.name === "computer_act")!,
@@ -1584,7 +1589,8 @@ describe("Pi connector tool dispatch", () => {
     // Page and desktop actions can change the page a sibling page action would type into.
     expect(modes.get("computer_act")).toBe("sequential");
     expect(modes.get("browser_act")).toBe("sequential");
-    expect(modes.get("destination_write")).toBe("default");
+    expect(modes.get("destination_write")).toBe("sequential");
+    expect(modes.get("destination_list")).toBe("default");
   });
 
   it("does not claim a tool-only turn finished work the model never described", async () => {
@@ -2485,7 +2491,7 @@ describe("Pi connector tool dispatch", () => {
       if (event.type === "progress" && event.activity) steps.push(event.text);
     }
 
-    expect(steps).toEqual(["Running: echo a", "Running: echo b", "Running: echo a", ""]);
+    expect(steps).toEqual(["Running a command", "Searching the web", "Running a command", ""]);
   });
 
   it("ends the run with the reply a terminating tool result carries", async () => {
@@ -2860,6 +2866,8 @@ describe("Pi connector tool dispatch", () => {
       expect.objectContaining({
         type: "ask",
         text: "Which option?",
+        detail: "**Choose** a plan.",
+        detailMarkdown: true,
       }),
     );
 

@@ -3,7 +3,7 @@ import type { JobPublisher, JobQueueOrder, JobWorkerHost } from "@rakazo/adapter
 import { liveModelCatalogEnabled, unwrapEnvFromKeyManager } from "@rakazo/adapters";
 import { loadRootEnv } from "@rakazo/core/node/load-root-env";
 import { stopOnShutdownSignals } from "@rakazo/core/node/shutdown-signals";
-import { startWorkerHealth } from "./health.js";
+import { startWorkerHealth, watchWorkerMemory } from "./health.js";
 
 loadRootEnv();
 await unwrapEnvFromKeyManager();
@@ -34,7 +34,7 @@ import {
   createRunRuntime,
   createRunSandbox,
   createTicketChangeNotifier,
-  drainRuns,
+  drainRunAttempts,
   emailProviderConfigFromEnv,
   GraphileJobPublisher,
   homeCacheSweeper,
@@ -46,7 +46,6 @@ import {
   PiAgentRuntime,
   PostgresRealtimeFanout,
   RemoteDiskAgentHomeStore,
-  RUN_DRAIN_MS,
   RunJobPublisher,
   RunStarter,
   RunWorkerHost,
@@ -104,6 +103,7 @@ async function main() {
   // A larger max competes for Postgres max_connections (53300).
   const created = createDb(databaseUrl, {
     poolMax,
+    idleTimeoutMillis: parsePositiveInteger(process.env.DB_POOL_IDLE_MS, 0),
     applicationName: "rakazo-worker",
     keyProvider: contentKeyProviderFromEnv(),
   });
@@ -117,7 +117,7 @@ async function main() {
     encryptionKey: resolveEncryptionKey(process.env),
     runningExperiments: process.env.EXPERIMENTS,
   });
-  const { prisma, realtime, secrets, analytics, events } = foundation;
+  const { prisma, realtime, secrets, analytics, experiments, events } = foundation;
   // Fail at boot rather than on the first catalog read, which would fail a run.
   liveModelCatalogEnabled(process.env);
   const env = runRuntimeEnvFromProcess(process.env);
@@ -141,11 +141,10 @@ async function main() {
   // A stop lets the runs this worker is executing end their turn before they are handed back.
   // Only where the deployment says a stopping worker is left alone that long: one killed
   // within seconds would leave a run mid-turn waiting for its lease to expire.
-  const runDrain = drainRuns(
-    shutdown.signal,
-    process.env.RUN_DRAIN_ENABLED === "true" ? RUN_DRAIN_MS : 0,
-  );
+  const draining = process.env.RUN_DRAIN_ENABLED === "true";
+  const runDrain = drainRunAttempts(shutdown.signal, draining);
   const runs = new RunStarter(realtime, { signal: shutdown.signal });
+  const stopMemoryWatch = watchWorkerMemory(() => runs.activeRuns, shutdown.signal);
   const jobs: JobPublisher & JobQueueOrder =
     inMemoryJobs ?? new RunJobPublisher(prisma, new GraphileJobPublisher(pool, prisma), runs);
   foundation.useJobs(jobs);
@@ -218,21 +217,16 @@ async function main() {
     provider: meetingProvider,
     meetings,
     calendar: meetingCalendar,
-  } = await createMeetingServices({
-    prisma,
-    jobs,
-    events,
-    webOrigin: env.webOrigin,
-  });
+  } = await createMeetingServices({ prisma, jobs, events, env });
   const phoneCalls = await configuredPhoneCalls({ prisma, events, jobs, realtime, notifications });
   const { executor, jobHandlers, messagingDelivery, teamChat } = createRunRuntime(env, connectors, {
     analytics,
+    experiments,
     phoneCalls,
     pageRevisionRuntime: new PiAgentRuntime(),
     mediaGeneration,
     meetingWork: meetingProvider && meetings.work.bind(meetings),
-    meetingCalendarSync:
-      meetingCalendar && (({ connectionId }) => meetingCalendar.sync(connectionId)),
+    meetingCalendar,
     prisma,
     runtime,
     // Live per-account Codex catalog; never refreshes or writes credentials.
@@ -271,8 +265,7 @@ async function main() {
     ),
     paymentWallet,
     realtime,
-    stoppingSignal: shutdown.signal,
-    shutdownSignal: runDrain.signal,
+    ...runDrain.signals,
   });
 
   const jobHost: JobWorkerHost =
@@ -286,8 +279,10 @@ async function main() {
 
   const reconciler = createRunReconciler(
     {
+      analytics,
       prisma,
       secretStore: secrets,
+      phoneCalls,
       jobs,
       events,
       notifications,
@@ -316,7 +311,6 @@ async function main() {
     (stopped ??= (async () => {
       stopping = true;
       shutdown.abort();
-      stopStallWatch();
       try {
         await stopHealth?.();
         await reconciler.stop();
@@ -329,6 +323,8 @@ async function main() {
         // wait is bounded; the process exits right after.
         await Promise.race([bestEffort("close database pool", pool.end()), abortableDelay(10_000)]);
       } finally {
+        stopStallWatch();
+        stopMemoryWatch();
         await analytics?.flush();
         await shutdownPiTelemetry();
         await logger.flush({ timeoutMs: 2_000 });

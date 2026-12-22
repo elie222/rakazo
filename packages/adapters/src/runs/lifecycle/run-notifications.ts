@@ -1,6 +1,7 @@
 import type { NotificationMessage } from "@rakazo/adapter-kit";
 import type { MessageBlock } from "@rakazo/contracts";
 import {
+  abortableDelay,
   BACKGROUND_HELPER_TRIGGER,
   displayName,
   isBackgroundRunTrigger,
@@ -185,8 +186,7 @@ export async function notifyRun(
 }
 
 /**
- * Another member's message in a chat: everyone else in the Space hears about it, as they would a
- * reply. Nothing goes to the person who wrote it, or anywhere when the chat is muted.
+ * A group mention limits alerts to the people named. Nothing goes to the person who wrote it, or anywhere when the chat is muted.
  */
 export async function notifyMemberMessage(
   deps: Pick<ExecutorDeps, "prisma" | "events" | "notifications">,
@@ -196,11 +196,13 @@ export async function notifyMemberMessage(
     authorUserId: string;
     text: string;
     messageId?: string;
+    alertUserIds?: string[];
   },
 ) {
   if (!deps.notifications && !deps.events.publishChatAlert) return;
   const recipients = (await spaceMemberIds(deps.prisma, input.spaceId)).filter(
-    (userId) => userId !== input.authorUserId,
+    (userId) =>
+      userId !== input.authorUserId && (!input.alertUserIds || input.alertUserIds.includes(userId)),
   );
   if (!recipients.length) return;
   const [thread, author] = await Promise.all([
@@ -349,7 +351,9 @@ async function deliverChatNotice(
   // Team-chat runs live on an external conversation thread; the mobile push route opens the bot's
   // own chat, where this message ID cannot be resolved.
   const { messageId: _externalMessageId, ...withoutMessageId } = input.message;
-  const message = input.externalConversationId ? withoutMessageId : input.message;
+  const message: NotificationMessage = input.externalConversationId
+    ? withoutMessageId
+    : input.message;
   // News in a chat waits for whoever snoozed it. Questions, takeovers and failures still reach
   // the person whose run it is: the chat is hidden, so this is how they would hear of it.
   const snoozing =
@@ -361,20 +365,42 @@ async function deliverChatNotice(
           return new Set<string>();
         })
       : new Set<string>();
-  const recipients = input.recipients.filter((userId) => !snoozing.has(userId));
-  for (const userId of recipients) {
-    publishChatAlert(
-      deps.events,
-      { spaceId, userId },
-      message,
-      groupId,
-      input.externalConversationId,
-    );
-  }
+  const recipients = input.recipients
+    .filter((userId) => !snoozing.has(userId))
+    .map((userId) => ({
+      userId,
+      alertPublishedAt: publishChatAlert(
+        deps.events,
+        { spaceId, userId },
+        message,
+        groupId,
+        input.externalConversationId,
+      ),
+    }));
   const notifications = deps.notifications;
   if (!notifications || !recipients.length) return;
+  // One deadline across recipient batches. A later reply cannot postpone this one.
+  const readBy = Date.now() + 1500;
+  const replyId = message.kind === "completion" && message.runId ? message.messageId : undefined;
+  async function skipPhonePush(replyId: string, userId: string) {
+    const remaining = readBy - Date.now();
+    if (remaining > 0) await abortableDelay(remaining);
+    // Each recipient owns their read position, even when someone else started the run.
+    const reply = await runAsSystem("check whether a push recipient saw the reply", () =>
+      deps.prisma.message.findFirst({
+        where: { id: replyId, threadId: message.threadId, thread: { spaceId } },
+        select: {
+          seq: true,
+          thread: {
+            select: { reads: { where: { userId }, select: { lastReadSeq: true } } },
+          },
+        },
+      }),
+    );
+    return !reply || (reply.thread.reads[0]?.lastReadSeq ?? -1) >= reply.seq;
+  }
   const sender = bot && (await notificationIdentity(bot));
-  const deliver = async (userId: string) => {
+  const deliver = async ({ userId, alertPublishedAt }: (typeof recipients)[number]) => {
     // The icon shows what the inbox shows: unread chats across the user's Spaces. Without a
     // count the push leaves the badge as it is.
     const badge = await countUnreadInboxChats(deps.prisma, { spaceId, userId }).catch((error) => {
@@ -385,8 +411,10 @@ async function deliverChatNotice(
       .send(
         {
           ...message,
+          alertPublishedAt,
+          skipPhonePush: replyId ? () => skipPhonePush(replyId, userId) : undefined,
           ...(sender ? { sender } : {}),
-          ...(groupId ? { groupId } : {}),
+          ...notificationChat(message.kind, groupId, input.externalConversationId),
           ...(badge === undefined ? {} : { badge }),
         },
         {
@@ -416,8 +444,20 @@ async function deliverChatNotice(
   if (failed && input.retryOnFailure) throw failed.error;
 }
 
-/** Open apps alert from the same message. Not awaited, so it never holds up the push. */
-export function publishChatAlert(
+/** A team-chat page answers questions. Ordinary replies still open the bot. */
+export function notificationChat(
+  kind: NotificationMessage["kind"],
+  groupId: string | null,
+  externalConversationId?: string | null,
+) {
+  return {
+    ...(groupId ? { groupId } : {}),
+    ...(externalConversationId && kind === "help" ? { externalConversationId } : {}),
+  };
+}
+
+/** Start the live broadcast alongside phone delivery. A failed broadcast needs desktop push. */
+export async function publishChatAlert(
   events: Pick<ThreadEvents, "publishChatAlert"> | undefined,
   run: { spaceId: string; userId: string },
   message: NotificationMessage,
@@ -425,18 +465,23 @@ export function publishChatAlert(
   /** A team-chat conversation's thread, whose page answers what its runs ask. */
   externalConversationId?: string | null,
 ) {
-  void (async () =>
-    events?.publishChatAlert?.(run.userId, {
+  if (!events?.publishChatAlert) return null;
+  const startedAt = new Date();
+  try {
+    await events.publishChatAlert(run.userId, {
       kind: message.kind,
       title: truncatePlainText(message.title, COMPLETION_NOTIFICATION_MAX_CHARS),
       body: truncatePlainText(message.body, COMPLETION_NOTIFICATION_MAX_CHARS),
       spaceId: run.spaceId,
       botId: message.botId,
       threadId: message.threadId,
-      ...(groupId ? { groupId } : {}),
-      // Only a question goes to that page: it answers asks, and only the run's own person sees it.
-      ...(externalConversationId && message.kind === "help" ? { externalConversationId } : {}),
-    }))().catch((error) => getLogger().error("chat alert publish", error));
+      ...notificationChat(message.kind, groupId, externalConversationId),
+    });
+    return startedAt;
+  } catch (error) {
+    getLogger().error("chat alert publish", error);
+    return null;
+  }
 }
 
 export function runSendsFinishNotification(trigger: string): boolean {

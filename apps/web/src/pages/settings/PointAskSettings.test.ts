@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { acceleratorFromKey, bindLines } from "./PointAskSettings";
+import { bindLines } from "./PointAskSettings";
+import { acceleratorFromKey } from "./PointShortcut";
 
 const key = (
   code: string,

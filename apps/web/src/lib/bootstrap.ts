@@ -5,6 +5,7 @@ import { identityLabels } from "@rakazo/i18n/identity-display";
 import { initialBootstrapTarget } from "./bootstrap-target";
 import { markOnce } from "./platform/performance";
 import { rpc, selectedSpaceId } from "./query/rpc";
+import { reopenLastChat } from "./spaces/last-chat";
 
 let labs: readonly LabFeature[] = [];
 let maxUploadSizeBytes = ATTACHMENT_MAX_BYTES;
@@ -37,6 +38,8 @@ let primedBootstrap: {
   seed?: AppBootstrap;
 } | null = null;
 
+// Before the router reads the URL, so the first request already names the chat.
+reopenLastChat();
 const initialTarget = initialBootstrapTarget(
   window.location.pathname,
   Boolean(window.rakazoDesktop),
@@ -107,7 +110,7 @@ export function discardPrimedBootstrap(promise: Promise<AppBootstrap>): void {
 
 function requestBootstrap(botId?: string, spaceId?: string, groupId?: string) {
   markOnce("rk:renderer:bootstrap-request-start");
-  const input = { ...(botId ? { botId } : {}), ...(groupId ? { groupId } : {}) };
+  const input = { inbox: true, ...(botId ? { botId } : {}), ...(groupId ? { groupId } : {}) };
   const request = spaceId ? rpc.bootstrap(input, { context: { spaceId } }) : rpc.bootstrap(input);
   return request.then((bootstrap) => {
     markOnce("rk:renderer:bootstrap-response");

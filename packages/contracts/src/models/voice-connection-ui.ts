@@ -1,6 +1,7 @@
 import { ConnectionSetupError } from "../integrations/connection-setup-error.js";
+import { OPENAI_COMPATIBLE_PROVIDER_ID } from "./model-connections.js";
 import { normalizeOpenAiCompatibleBaseUrl } from "./openai-compatible-ui.js";
-import type { VoiceCatalogEntry, VoiceCredential } from "./voice.js";
+import type { VoiceCatalogEntry, VoiceCredential, VoiceStatus } from "./voice.js";
 import { MIN_VOICE_API_KEY_LENGTH } from "./voice.js";
 
 const CONNECTION_FIELDS = [
@@ -14,9 +15,43 @@ const CONNECTION_FIELDS = [
 
 export type VoiceDraftField = "voiceId" | (typeof CONNECTION_FIELDS)[number];
 type VoiceConnectionDraft = Record<
-  (typeof CONNECTION_FIELDS)[number] | "apiKey" | "sttApiKey",
-  string | undefined
->;
+  Exclude<(typeof CONNECTION_FIELDS)[number], "transcriptionVocabulary"> | "apiKey" | "sttApiKey",
+  string
+> & { transcriptionVocabulary: string | undefined };
+
+/** Older catalogs omit the endpoint flag on the built-in server connection. */
+export function voiceUsesServerEndpoint(entry: VoiceCatalogEntry | undefined) {
+  return entry?.serverEndpoint ?? entry?.id === OPENAI_COMPATIBLE_PROVIDER_ID;
+}
+
+export function voiceConnectionInput(
+  entry: VoiceCatalogEntry,
+  draft: VoiceConnectionDraft,
+  edited: ReadonlySet<VoiceDraftField>,
+  voiceId: string,
+  modelCredentialId?: string,
+) {
+  return {
+    provider: entry.id,
+    apiKey: modelCredentialId ? "" : draft.apiKey.trim(),
+    ...(modelCredentialId ? { modelCredentialId } : {}),
+    // The server drops this voice when the address or speech model really changed.
+    voiceId: voiceId || undefined,
+    ...(entry.speechModel ? { speechModel: draft.speechModel.trim() } : {}),
+    ...(voiceUsesServerEndpoint(entry)
+      ? {
+          baseUrl: draft.baseUrl.trim(),
+          ttsModel: draft.ttsModel.trim() || undefined,
+          sttModel: draft.sttModel.trim() || undefined,
+          ...(entry.transcriptionVocabulary && edited.has("transcriptionVocabulary")
+            ? { transcriptionVocabulary: draft.transcriptionVocabulary }
+            : {}),
+          sttBaseUrl: draft.sttBaseUrl.trim(),
+          sttApiKey: draft.sttApiKey.trim(),
+        }
+      : {}),
+  };
+}
 
 export function remainingVoiceDraftEdits(
   edited: ReadonlySet<VoiceDraftField>,
@@ -103,11 +138,47 @@ export function savedVoiceTranscriptionVocabulary(
   }
 }
 
+export const INCLUDED_VOICE = "included";
+
+/** The active connection can differ from the provider whose setup form is open. */
+export function activeVoiceProvider(status: VoiceStatus | null): string {
+  return status?.included === "active" ? INCLUDED_VOICE : (status?.provider ?? "");
+}
+
 export function selectVoiceProvider(
   catalog: VoiceCatalogEntry[],
-  ...preferred: (string | null | undefined)[]
+  status: VoiceStatus,
+  credentials: VoiceCredential[],
+  ...preferred: (string | undefined)[]
 ): string {
-  return preferred.find((id) => catalog.some((entry) => entry.id === id)) ?? catalog[0]?.id ?? "";
+  for (const id of preferred) {
+    if (id === INCLUDED_VOICE && status.included) return id;
+    if (id && catalog.some((entry) => entry.id === id)) return id;
+  }
+  const active = activeVoiceProvider(status);
+  if (active === INCLUDED_VOICE || catalog.some((entry) => entry.id === active)) return active;
+  // A saved voice needs an explicit selection to activate it, even when listed first.
+  const first = catalog[0]?.id;
+  return credentials.some((entry) => entry.provider === first && entry.voiceId)
+    ? ""
+    : (first ?? "");
+}
+
+export function voiceProviderSelection(
+  provider: string,
+  status: VoiceStatus | null,
+  credential: VoiceCredential | undefined,
+  scope: "account" | "space",
+) {
+  if (provider === INCLUDED_VOICE) {
+    return scope === "account" && status?.included === "available"
+      ? ({ scope, useIncluded: true } as const)
+      : undefined;
+  }
+  if (credential?.voiceId && activeVoiceProvider(status) !== provider) {
+    return { scope, provider, voiceId: credential.voiceId };
+  }
+  return undefined;
 }
 
 /** Open Voice settings can be refreshed again before a previous read has settled. */

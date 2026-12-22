@@ -9,15 +9,18 @@ import {
   assertTransition,
   BACKGROUND_HELPER_TRIGGER,
   displayName,
+  isConversationalRun,
   isTerminal,
+  MODEL_SIGN_IN_EXPIRED_ERROR,
   nextFence,
   PERSON_RUN_TRIGGERS,
   redactSecrets,
   truncatePlainText,
   userRunError,
 } from "@rakazo/core";
-import type { Prisma, PrismaClient } from "@rakazo/db";
+import type { Bot, Prisma, PrismaClient } from "@rakazo/db";
 import {
+  appendEventInTransaction,
   databaseOutage,
   retryWhileDatabaseUnavailable,
   spaceTakesWork,
@@ -38,6 +41,7 @@ import {
 } from "../../computers/computer-lifecycle.js";
 import { withComputerScreenAvailability } from "../../computers/screens/computer-screens.js";
 import { returnBotMessageOutcome } from "../../messaging/bot-messages.js";
+import { pauseRoutineAfterRepeatedFailures } from "../../routines/routine-failure-pause.js";
 import { VaultKeyUnavailableError } from "../../secrets/bot-secrets.js";
 import { returnHelperOutcome } from "../../tasks/background-helpers.js";
 import {
@@ -64,27 +68,54 @@ import { RunOriginUnauthorizedError } from "./run-origin.js";
  * sleep checkpoints them again before stopping it. Only cancelling the run stops it.
  */
 export function createRunWorkspaceCheckpoint(
-  checkpoint: () => Promise<unknown>,
+  checkpoint: (target?: string) => Promise<unknown>,
   computer: { id: string; kind: string },
   signal?: AbortSignal,
+  cancellationState?: () => { shuttingDown: boolean; leaseValid: boolean },
 ) {
-  let dirty = false;
+  type Save = "clean" | "local" | { target: string };
+  let save: Save = "clean";
+  function logCancellation(phase: "before_start" | "in_progress") {
+    getLogger().info("computer.checkpoint_cancelled", {
+      "computer.id": computer.id,
+      provider: computer.kind,
+      phase,
+      ...cancellationState?.(),
+    });
+  }
   return {
+    pendingTarget() {
+      return typeof save === "object" ? save.target : undefined;
+    },
+    hasLocalChanges() {
+      return save === "local";
+    },
+    resume(target: string) {
+      if (save === "clean") save = { target };
+    },
     markDirty() {
-      dirty = true;
+      save = "local";
     },
     markFiles(files: readonly unknown[]) {
-      if (files.length > 0) dirty = true;
+      if (files.length > 0) save = "local";
     },
     async flush() {
-      if (!dirty) return false;
-      dirty = false;
+      if (save === "clean") return false;
+      if (signal?.aborted) {
+        logCancellation("before_start");
+        signal.throwIfAborted();
+      }
+      const pending = save;
+      save = "clean";
       try {
-        await checkpoint();
+        await checkpoint(pending === "local" ? undefined : pending.target);
         return true;
       } catch (error) {
-        dirty = true;
-        if (signal?.aborted) throw error;
+        if (save === "clean") save = pending;
+        if (signal?.aborted) {
+          logCancellation("in_progress");
+          throw error;
+        }
         getLogger().warn("computer.checkpoint_deferred", {
           "computer.id": computer.id,
           provider: computer.kind,
@@ -122,6 +153,7 @@ export async function failRunBeforeTurn(
   botName: string,
   lease: { attemptId: string; workerId: string; fence: number },
   message: string,
+  options?: { pauseRoutineOnRepeat?: boolean },
 ): Promise<boolean> {
   const failed = await deps.events.finalizeRun({
     spaceId: run.spaceId,
@@ -134,9 +166,20 @@ export async function failRunBeforeTurn(
     leaseFence: lease.fence,
     outcome: "failed",
     error: message,
+    // Nothing has run yet, so the reply can start afresh once the sign-in is renewed.
+    retryable:
+      run.trigger === "user" && lease.fence === 1 && message === MODEL_SIGN_IN_EXPIRED_ERROR,
   });
   if (!failed) return false;
   await enqueueSteeringContinuation(deps, failed.continuationRunId);
+  if (options?.pauseRoutineOnRepeat && run.trigger === "routine" && run.routineId) {
+    await pauseRoutineAfterRepeatedFailures(deps, {
+      routineId: run.routineId,
+      userId: run.userId,
+      spaceId: run.spaceId,
+      botId: run.botId,
+    });
+  }
   if (run.trigger === "bot_message") {
     await returnBotMessageOutcome(
       deps,
@@ -365,24 +408,78 @@ export async function requeueInterruptedRun(
   workerId: string,
   fence: number,
   wakeAt = new Date(),
+  quotaWait?: {
+    threadId: string;
+    bot: Pick<Bot, "id" | "spaceId" | "modelProvider" | "modelId" | "modelCredentialId">;
+  },
 ): Promise<boolean> {
-  const released = await deps.prisma.run.updateMany({
-    where: {
-      id: runId,
-      status: "running",
-      leaseOwner: workerId,
-      leaseFence: fence,
-    },
-    data: {
-      status: "queued",
-      error: null,
-      leaseOwner: null,
-      leaseExpiresAt: null,
-      wakeAt,
-    },
-  });
-  if (released.count !== 1) return false;
-  await wakeRun(deps.jobs, runId, { at: wakeAt });
+  const release = (db: Prisma.TransactionClient, at: Date, waiting = false) =>
+    db.run.updateMany({
+      where: {
+        id: runId,
+        status: "running",
+        leaseOwner: workerId,
+        leaseFence: fence,
+      },
+      data: {
+        status: "queued",
+        error: null,
+        leaseOwner: null,
+        leaseExpiresAt: null,
+        wakeAt: at,
+        ...(waiting && { checkpoint: "quota" }),
+      },
+    });
+
+  if (quotaWait) {
+    const result = await deps.prisma.$transaction(async (tx) => {
+      await tx.$queryRaw`SELECT id FROM threads WHERE id = ${quotaWait.threadId} FOR UPDATE`;
+      // A switch before this lock has already tried to wake the still-running turn.
+      // A later switch waits for commit and can see the queued quota wait.
+      const { bot } = quotaWait;
+      const [current] = await tx.$queryRaw<
+        Array<Pick<Bot, "modelProvider" | "modelId" | "modelCredentialId">>
+      >`
+        SELECT "modelProvider", "modelId", "modelCredentialId" FROM bots
+        WHERE id = ${bot.id} FOR SHARE`;
+      if (!current) return null;
+      const waiting =
+        current.modelProvider === bot.modelProvider &&
+        current.modelId === bot.modelId &&
+        current.modelCredentialId === bot.modelCredentialId;
+      const at = waiting ? wakeAt : new Date();
+      const released = await release(tx, at, waiting);
+      if (released.count !== 1) return null;
+
+      if (!waiting) return { at };
+      const event = await appendEventInTransaction(tx, {
+        spaceId: bot.spaceId,
+        threadId: quotaWait.threadId,
+        botId: bot.id,
+        runId,
+        type: "thread.progress",
+        payload: {
+          text: "Waiting for model usage limit",
+          activity: true,
+          quotaRetryAt: wakeAt.getTime(),
+        },
+      });
+      return { at, event };
+    }, THREAD_LOCK_TRANSACTION_OPTIONS);
+
+    if (!result) return false;
+    wakeAt = result.at;
+    if (result.event)
+      await bestEffort(
+        "run.quota_wait.notify",
+        deps.events.notify(quotaWait.threadId, result.event.seq),
+      );
+  } else {
+    const released = await release(deps.prisma, wakeAt);
+    if (released.count !== 1) return false;
+  }
+
+  await wakeRun(deps.jobs, runId, { at: wakeAt, keepExisting: true });
   return true;
 }
 
@@ -449,7 +546,7 @@ export async function claimRun(
           await tx.$queryRaw`SELECT id FROM threads WHERE id = ${run.threadId} FOR NO KEY UPDATE`;
         }
         const now = new Date();
-        return tx.run.updateMany({
+        const claimed = await tx.run.updateMany({
           where: {
             id: run.id,
             ...continueRunClaimFence(run),
@@ -474,6 +571,15 @@ export async function claimRun(
             wakeAt: null,
           },
         });
+        // A crashed worker never reaches finishRunAttempt. Retire only attempts
+        // fenced out by this successful takeover, in the same transaction.
+        if (claimed.count === 1 && (run.status === "running" || run.status === "leased")) {
+          await tx.attempt.updateMany({
+            where: { runId: run.id, fence: { lt: fence }, status: "running" },
+            data: { status: "interrupted", finishedAt: now },
+          });
+        }
+        return claimed;
       },
       waitsForChat ? THREAD_LOCK_TRANSACTION_OPTIONS : undefined,
     );
@@ -583,6 +689,7 @@ export async function retryRunSetup(
       bot?.name ?? "",
       { attemptId: attempt.id, workerId, fence },
       setupMessage,
+      { pauseRoutineOnRepeat: diskTooLarge || recoveryRequired },
     );
     return;
   }
@@ -659,12 +766,33 @@ export async function finishRunAttempt(
         .releaseScreen?.(computerUse.screenRelease.computer, releaseContext)
         .catch(() => undefined);
     }
+    if (computerLease && computerUse.screenRelease && lease.valid) {
+      // Work started near the end of a long run gets the full background window.
+      await bestEffort(
+        "record foreground completion",
+        deps.prisma.computer.updateMany({
+          where: {
+            id: computerLease.computerId,
+            state: "running",
+            providerRef: computerUse.screenRelease.computer.providerRef,
+            executionLeases: {
+              some: { runId, botId: computerLease.botId, fence: computerLease.fence },
+            },
+          },
+          data: { lastForegroundAt: new Date() },
+        }),
+      );
+    }
     await bestEffort(
       "release computer execution lease",
       releaseComputerExecutionLease(deps.prisma, computerLease),
     );
-    if (run.trigger === "routine" && computerLease && computerUse.screenRelease?.computer.started) {
-      scheduleComputerSleep(deps.jobs, computerLease.computerId, routineSleepNotAfter());
+    if (computerLease && computerUse.screenRelease && lease.valid) {
+      if (isConversationalRun(run.trigger)) {
+        scheduleComputerSleep(deps.jobs, computerLease.computerId);
+      } else if (computerUse.screenRelease.computer.started) {
+        scheduleComputerSleep(deps.jobs, computerLease.computerId, routineSleepNotAfter());
+      }
     }
     // A stopping process requeues this run instead, and a run handed back after a database
     // outage resumes here; either must keep its turn.

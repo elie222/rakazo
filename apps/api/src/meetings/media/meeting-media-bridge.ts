@@ -87,7 +87,7 @@ export function createMeetingMediaBridge(deps: {
         c.html(meetingPage, 200, {
           ...NO_STORE,
           "content-security-policy":
-            "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'; connect-src 'self'; worker-src 'self'; base-uri 'none'; frame-ancestors 'none'",
+            "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'; connect-src 'self'; worker-src 'self' blob:; base-uri 'none'; frame-ancestors 'none'",
           "permissions-policy": "microphone=(self), camera=()",
           "referrer-policy": "no-referrer",
         }),

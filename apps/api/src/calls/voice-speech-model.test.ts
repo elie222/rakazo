@@ -3,7 +3,7 @@ import type { Actor } from "@rakazo/contracts";
 import * as db from "@rakazo/db";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { VoiceDeps } from "./voice.js";
-import { updateVoiceSpeechModel } from "./voice.js";
+import { updateVoiceRealtimeModel, updateVoiceSpeechModel } from "./voice-models.js";
 
 const actor = { userId: "user-1", spaceId: "space-1" } as Actor;
 
@@ -225,6 +225,81 @@ describe("updateVoiceSpeechModel", () => {
       expect(account.upsert).toHaveBeenCalledWith(
         expect.objectContaining({ update: { speechModel: "a/b" } }),
       );
+    });
+
+    describe("for calls", () => {
+      const openai = (voiceId: string) =>
+        speechDeps({ voiceId, isDefault: true }, { provider: "openai" });
+
+      it("saves GPT Live and replaces a voice it does not speak", async () => {
+        const { deps, account } = openai("onyx");
+        vi.spyOn(db, "findVoiceCredential").mockResolvedValue({
+          id: "cred-1",
+          provider: "openai",
+          secretId: "secret-1",
+        } as never);
+
+        await updateVoiceRealtimeModel(deps, actor, {
+          provider: "openai",
+          realtimeModel: "gpt-live",
+        });
+
+        expect(account.upsert).toHaveBeenCalledWith(
+          expect.objectContaining({ update: { realtimeModel: "gpt-live", voiceId: "alloy" } }),
+        );
+      });
+
+      it("keeps the default model as no choice, so it follows the catalog", async () => {
+        const { deps, account } = openai("marin");
+        vi.spyOn(db, "findVoiceCredential").mockResolvedValue({
+          id: "cred-1",
+          provider: "openai",
+          secretId: "secret-1",
+        } as never);
+
+        await updateVoiceRealtimeModel(deps, actor, {
+          provider: "openai",
+          realtimeModel: "gpt-realtime",
+        });
+
+        expect(account.upsert).toHaveBeenCalledWith(
+          expect.objectContaining({ update: { realtimeModel: null } }),
+        );
+      });
+
+      it("saves a model that runs on a ChatGPT sign-in only once there is one", async () => {
+        const { deps, account } = openai("marin");
+        vi.spyOn(db, "findVoiceCredential").mockResolvedValue({
+          id: "cred-1",
+          provider: "openai",
+          secretId: "secret-1",
+        } as never);
+        const signIn = vi.spyOn(db, "findModelCredential").mockResolvedValue(null);
+        const choose = () =>
+          updateVoiceRealtimeModel(deps, actor, {
+            provider: "openai",
+            realtimeModel: "gpt-live-chatgpt",
+          });
+
+        await expect(choose()).rejects.toThrow("Connect OpenAI Codex in Models settings first.");
+        expect(account.upsert).not.toHaveBeenCalled();
+
+        signIn.mockResolvedValue({ id: "model-cred-1" } as never);
+        await choose();
+        expect(account.upsert).toHaveBeenCalledWith(
+          expect.objectContaining({
+            update: { realtimeModel: "gpt-live-chatgpt", voiceId: "cove" },
+          }),
+        );
+      });
+
+      it("refuses a model the provider does not offer", async () => {
+        const { deps, account } = openai("marin");
+        await expect(
+          updateVoiceRealtimeModel(deps, actor, { provider: "openai", realtimeModel: "gpt-9" }),
+        ).rejects.toThrow("no such call model");
+        expect(account.upsert).not.toHaveBeenCalled();
+      });
     });
   });
 });

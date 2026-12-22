@@ -6,6 +6,8 @@
 //   "takeover"    calls request_takeover, then waits to be cancelled
 //   "native"      reports a call to a tool of its own
 //   "permission"  asks permission to run a tool of its own
+//   "unheard"     waits without sending a session update
+//   "partial"     errors after the first thought
 //   "fail"        answers the prompt with an error
 //   "silent"      ends the turn without a reply
 //   "twice"       calls get_weather twice, then ends the turn without a reply
@@ -89,6 +91,14 @@ async function callTool(sessionId, name, args) {
 async function prompt(params) {
   const { sessionId } = params;
   const text = params.prompt.map((block) => block.text ?? "").join("\n");
+  if (text === "advertise compact") {
+    update(sessionId, {
+      sessionUpdate: "available_commands_update",
+      availableCommands: [{ name: "compact", description: "Compact conversation" }],
+    });
+  }
+  if (text === "/compact") return { stopReason: "end_turn" };
+  if (text.includes("unheard")) await cancelled;
   if (text.includes("fail"))
     throw Object.assign(new Error("Model is overloaded"), { code: -32603 });
   if (text.includes("native")) {
@@ -162,6 +172,7 @@ async function prompt(params) {
     sessionUpdate: "agent_thought_chunk",
     content: { type: "text", text: "hmm" },
   });
+  if (text.includes("partial")) throw new Error("Stream interrupted");
   if (text.includes("silent")) return { stopReason: "end_turn" };
   if (text.includes("twice")) {
     for (const city of ["Paris", "Rome"]) {

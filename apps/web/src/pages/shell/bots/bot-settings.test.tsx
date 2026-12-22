@@ -10,13 +10,16 @@ import { act } from "react";
 import type { Root } from "react-dom/client";
 import { createRoot } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { setLabs } from "../../../lib/bootstrap";
 import { subscribeComposerOffer } from "../../../lib/composer/composer-draft";
 
+const updateSpeech = vi.fn(async (_input: unknown) => ({}));
 vi.mock("../../../lib/query/rpc", () => {
   const rpc = {
     // No earlier versions of the computer's files to restore.
-    computer: { homeVersions: vi.fn(async () => []) },
+    computer: {
+      status: vi.fn(async () => ({ state: "stopped" })),
+      homeVersions: vi.fn(async () => []),
+    },
     botAvatars: { generation: vi.fn(async () => ({ available: false })) },
     voice: { voices: vi.fn(async () => []) },
     models: {
@@ -37,6 +40,7 @@ vi.mock("../../../lib/query/rpc", () => {
       browserEgress: vi.fn(async () => ({ available: false, setting: null })),
       emailAddress: vi.fn(async () => null),
       get: vi.fn(async () => bot),
+      update: (input: unknown) => updateSpeech(input),
     },
   };
   return {
@@ -205,22 +209,36 @@ async function renderSettings(onSave: (patch: SavePatch) => Promise<void>, curre
   await act(flush);
 }
 
-describe("BotSettings rarely changed settings", () => {
-  const rows = [
-    "-auto-speak",
-    "-daily-check-ins",
-    "-cross-space",
-    "-fleet-management",
-    "-brief-updates",
-  ];
+it("changes meeting speech independently without overwriting the other audience", async () => {
+  const { rpc } = await import("../../../lib/query/rpc");
+  vi.mocked(rpc.bots.get).mockResolvedValueOnce({
+    ...bot,
+    meetingVoiceAvailable: true,
+    speakInInternalMeetings: true,
+    speakInExternalMeetings: false,
+  });
+  await renderSettings(async () => undefined);
+  const external = container.querySelector<HTMLButtonElement>('[id$="-external-speech"]');
+  expect(container.querySelector('[id$="-internal-speech"]')?.getAttribute("aria-checked")).toBe(
+    "true",
+  );
+  expect(external?.getAttribute("aria-checked")).toBe("false");
+  await act(async () => external?.click());
+  expect(updateSpeech).toHaveBeenCalledWith({ botId: bot.id, speakInExternalMeetings: true });
+});
 
-  it("hides them while the bot keeps the defaults", async () => {
-    await renderSettings(
-      vi.fn(async () => undefined),
-      { ...bot, disabledBuiltinTools: [] },
-    );
+describe("BotSettings rarely changed settings", () => {
+  const rows = ["-auto-speak", "-daily-check-ins", "-cross-space"];
+
+  it("hides retired rows at defaults and lets the user turn off bot management", async () => {
+    const onSave = vi.fn<(patch: SavePatch) => Promise<void>>(async () => undefined);
+    await renderSettings(onSave, { ...bot, disabledBuiltinTools: [] });
     for (const row of rows) expect(container.querySelector(`[id$="${row}"]`)).toBeNull();
     expect(container.querySelector('[data-testid="bot-settings-tools"]')).toBeNull();
+    const toggle = container.querySelector<HTMLButtonElement>('button[id$="-fleet-management"]')!;
+    expect(toggle.getAttribute("aria-checked")).toBe("true");
+    await act(async () => toggle.click());
+    expect(onSave).toHaveBeenCalledExactlyOnceWith({ fleetManagement: false });
   });
 
   it("shows each one the bot has changed, and keeps it after it is put back", async () => {
@@ -255,17 +273,14 @@ describe("BotSettings rarely changed settings", () => {
     }
   });
 
-  it("offers short texts as soon as the account turns that lab on", async () => {
+  it("offers short texts without enabling a lab", async () => {
     const onSave = vi.fn<(patch: SavePatch) => Promise<void>>(async () => undefined);
     await renderSettings(onSave);
-    expect(container.querySelector('[id$="-brief-updates"]')).toBeNull();
-    await act(async () => setLabs(["brief_updates"]));
     const toggle = container.querySelector<HTMLButtonElement>('[id$="-brief-updates"]')!;
     expect(toggle.getAttribute("aria-checked")).toBe("false");
     await act(async () => toggle.click());
     await flush();
     expect(onSave).toHaveBeenLastCalledWith({ replyMode: "messages" });
-    setLabs([]);
   });
 });
 

@@ -7,6 +7,10 @@ export interface NotificationMessage {
    * than Android's 96px limit, when one fits the payload budget.
    */
   sender?: { botId: string; name: string; avatar?: string; avatarLarge?: string };
+  /** Resolves to the start of a successful live broadcast, or null if push must cover it. */
+  alertPublishedAt?: Promise<Date | null>;
+  /** Checked only for registered phones, before validating their sessions. */
+  skipPhonePush?: () => Promise<boolean>;
   kind: ChatAlert["kind"];
   title: string;
   body: string;
@@ -18,6 +22,8 @@ export interface NotificationMessage {
   runId?: string;
   /** Group chat that owns threadId, so a tap does not open the bot's direct thread. */
   groupId?: string;
+  /** The team-chat page where the recipient can answer a question. */
+  externalConversationId?: string;
   /** Unread chats to show on the app icon, when the sender knows them. */
   badge?: number;
 }
@@ -35,3 +41,13 @@ export interface TransactionalEmail {
   html?: string;
   headers?: Record<string, string>;
 }
+
+export type IncomingCallNotification = {
+  callId: string;
+  botId: string;
+  botName: string;
+  expiresAt: string;
+  spaceId?: string;
+  /** Stops a ring that is still going on Android devices for a call settled elsewhere. */
+  ended?: true;
+};

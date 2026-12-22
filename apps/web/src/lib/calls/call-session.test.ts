@@ -15,12 +15,21 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { recheckSessionOnUnauthorized, rpc } from "../query/rpc.js";
 import { callAutoLanguage } from "./call-language-preference.js";
 import { pickUp } from "./call-pickup.js";
-import { endCall, getSnapshot, startCall, toggleMute } from "./call-session";
+import {
+  answerCallApproval,
+  endCall,
+  forgetSignedInUser,
+  getSnapshot,
+  startCall,
+  syncCallIdentity,
+  toggleMute,
+} from "./call-session";
 import {
   dictation as composerDictation,
   callDictation as dictation,
   usesServerDictation,
 } from "./dictation.js";
+import { startLiveVoiceSession } from "./live-voice-client.js";
 import { speaker } from "./tts.js";
 
 // The macro compiles away in the app build; tests run the source, so tag the template as-is.
@@ -65,9 +74,9 @@ vi.mock("./tts.js", () => ({
   },
 }));
 
-vi.mock("../query/rpc.js", () => ({
-  recheckSessionOnUnauthorized: vi.fn(),
-  rpc: {
+vi.mock("../query/rpc.js", () => {
+  const client = {
+    aiConsent: { status: vi.fn().mockRejectedValue(new Error("offline")) },
     threads: {
       answer: vi.fn(),
       endCall: vi.fn(async () => ({ ok: true })),
@@ -77,7 +86,20 @@ vi.mock("../query/rpc.js", () => ({
       send: vi.fn(),
       subscribe: vi.fn(),
     },
-  },
+  };
+  return {
+    recheckSessionOnUnauthorized: vi.fn(),
+    rpc: client,
+    createSpaceRpc: () => client,
+    selectedSpaceId: () => null,
+  };
+});
+
+const toastError = vi.hoisted(() => vi.fn());
+vi.mock("@rakazo/ui-web", () => ({ toast: { error: toastError } }));
+
+vi.mock("./live-voice-client.js", () => ({
+  startLiveVoiceSession: vi.fn(() => ({ setMuted: vi.fn(), close: vi.fn() })),
 }));
 
 const listen = vi.mocked(dictation.listen);
@@ -109,6 +131,119 @@ describe("call session", () => {
   afterEach(() => {
     endCall();
     vi.useRealTimers();
+  });
+
+  /** A live call that has asked the server for its session, and the hooks that session calls. */
+  async function liveCall(options: Partial<Parameters<typeof startCall>[0]> = {}) {
+    startCall({ botId: "call-bot", botName: "Ada", realtime: true, ...options });
+    await vi.waitFor(() => expect(startLiveVoiceSession).toHaveBeenCalled());
+    return vi.mocked(startLiveVoiceSession).mock.calls[0]![0];
+  }
+
+  it("goes on turn by turn, saying why, when a live call is refused", async () => {
+    const live = await liveCall();
+    live.onFallback("No access to this model.");
+    expect(getSnapshot()).toMatchObject({
+      phase: "listening",
+      caption: "No access to this model.",
+    });
+    expect(listen).toHaveBeenCalledOnce();
+  });
+
+  it("releases a live-only answer when the browser has no WebSocket", async () => {
+    vi.stubGlobal("WebSocket", undefined);
+    try {
+      const settle = vi.fn();
+      startCall({
+        botId: "call-bot",
+        botName: "Test",
+        realtime: true,
+        realtimeOnly: true,
+        answered: { callId: "incoming", opening: "Hello", settle },
+      });
+      await vi.advanceTimersByTimeAsync(0);
+      expect(settle.mock.calls).toEqual([[false]]);
+      expect(getSnapshot()).toBeNull();
+      expect(pickUp).not.toHaveBeenCalled();
+      expect(speak).not.toHaveBeenCalled();
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it("ends a refused live call that must not be billed to the voice provider", async () => {
+    const live = await liveCall({ realtimeOnly: true });
+    live.onFallback("No voice time left.");
+    expect(getSnapshot()).toBeNull();
+    expect(listen).not.toHaveBeenCalled();
+    expect(toastError.mock.calls).toEqual([["No voice time left."]]);
+  });
+
+  it("lets only the live voice say goodbye when the bot hangs up such a call", async () => {
+    const live = await liveCall({ realtimeOnly: true });
+    live.onUpdate({ phase: "speaking" });
+    const feed = vi.mocked(runThreadSubscription).mock.calls.at(-1)![0];
+    feed.onEvent?.(callEndedEvent(live.callId), { threadId: "thread-1", cursor: 3 });
+    expect(getSnapshot()).not.toBeNull();
+    live.onUpdate({ phase: "listening" });
+    expect(getSnapshot()).toBeNull();
+    expect(speak).not.toHaveBeenCalled();
+    expect(queue).not.toHaveBeenCalled();
+  });
+
+  it("opens a live call for a bot's call, and leaves its opening to the live voice", async () => {
+    const settle = vi.fn();
+    const answered = { callId: "call-1", opening: "Someone is on the terrace.", settle };
+    const live = await liveCall({ realtimeOnly: true, answered });
+    expect(live.callId).toBe("call-1");
+    expect(getSnapshot()?.phase).not.toBe("ringing");
+    expect(settle).not.toHaveBeenCalled();
+    live.onUpdate({ phase: "listening", connectedAt: Date.now() });
+    live.onEnd("The voice service ended the call.");
+    expect(settle.mock.calls).toEqual([[true]]);
+    expect(speak).not.toHaveBeenCalled();
+  });
+
+  it("gives back a bot's call whose live voice never started, without another voice", async () => {
+    const settle = vi.fn();
+    const answered = { callId: "call-1", opening: "Someone is on the terrace.", settle };
+    const live = await liveCall({ realtimeOnly: true, answered });
+    live.onFallback("Sign in to ChatGPT again.");
+    expect(settle.mock.calls).toEqual([[false]]);
+    expect(speak).not.toHaveBeenCalled();
+    expect(getSnapshot()).toBeNull();
+    expect(toastError.mock.calls).toEqual([["Sign in to ChatGPT again."]]);
+  });
+
+  it("gives back a bot's call that ends at the question about a backup service", async () => {
+    const settle = vi.fn();
+    const answered = { callId: "call-1", opening: "Someone is on the terrace.", settle };
+    startCall({
+      botId: "call-bot",
+      botName: "Ada",
+      realtime: true,
+      liveFallbacks: true,
+      answered,
+    });
+    await vi.waitFor(() => expect(getSnapshot()).toBeNull());
+    expect(settle.mock.calls).toEqual([[false]]);
+    expect(startLiveVoiceSession).not.toHaveBeenCalled();
+  });
+
+  it("says the opening itself when a bot's call may go on without live voice", async () => {
+    const settle = vi.fn();
+    const answered = { callId: "call-1", opening: "Someone is on the terrace.", settle };
+    const live = await liveCall({ answered });
+    live.onFallback("No access to this model.");
+    expect(settle.mock.calls).toEqual([[true]]);
+    expect(speak).toHaveBeenCalledWith("Someone is on the terrace.", expect.anything());
+  });
+
+  it("says why a live call broke off", async () => {
+    const live = await liveCall();
+    live.onEnd("The voice service ended the call.");
+    expect(getSnapshot()).toBeNull();
+    expect(toastError.mock.calls).toEqual([["The voice service ended the call."]]);
   });
 
   it("ends the call once the bot has moved this person to another chat", async () => {
@@ -427,6 +562,7 @@ describe("call session", () => {
         botId: "call-bot",
         messageId: "current-reply",
         callId: expect.any(String),
+        spaceId: null,
       });
       expect(getSnapshot()?.exchanges).toEqual([
         { role: "user", text: "continue the current task" },
@@ -526,6 +662,7 @@ describe("call session", () => {
       botId: "call-bot",
       messageId: "current",
       callId: expect.any(String),
+      spaceId: null,
     });
   });
 
@@ -701,6 +838,53 @@ describe("call session", () => {
       "Finished.",
       expect.objectContaining({ messageId: "message-1" }),
     );
+  });
+
+  it("speaks the reply to a pending approval tapped before the caller speaks", async () => {
+    vi.stubGlobal("window", { addEventListener: () => undefined });
+    try {
+      syncCallIdentity("me");
+      await answeredCall({ botId: "call-bot", botName: "Ada" });
+      const feed = vi.mocked(runThreadSubscription).mock.calls.at(-1)![0];
+      const card = approvalMessage();
+      const waiting = { ...waitingRun!, userId: "me" };
+      getThread.mockResolvedValue(snapshot([card], { ...waiting, userId: "other" }));
+      await feed.refresh();
+      expect(getSnapshot()?.approval).toBeUndefined();
+
+      getThread.mockResolvedValue(snapshot([card], waiting));
+      await feed.refresh();
+      const approval = getSnapshot()?.approval;
+      expect(approval?.block.approvalEffectId).toBe("effect-1");
+      const submitted = deferred<{ ok: true }>();
+      answer.mockReturnValueOnce(submitted.promise);
+      const tap = answerCallApproval(approval!, "allow");
+      expect(answer).toHaveBeenCalledExactlyOnceWith({
+        botId: "call-bot",
+        expectedThreadId: "thread-1",
+        messageId: card.id,
+        runId: card.runId,
+        approvalEffectId: "effect-1",
+        answer: "allow",
+      });
+
+      getThread.mockResolvedValue(snapshot([answered(card)], waiting));
+      await feed.refresh();
+      expect(getSnapshot()?.approval).toBeUndefined();
+      await expect(answerCallApproval(approval!, "deny")).rejects.toThrow();
+      expect(answer).toHaveBeenCalledOnce();
+      getThread.mockResolvedValue(snapshot([answered(card), botMessage("after", "Fetched it.")]));
+      await feed.refresh();
+      submitted.resolve({ ok: true });
+      await tap;
+      expect(speak).toHaveBeenCalledExactlyOnceWith(
+        "Fetched it.",
+        expect.objectContaining({ messageId: "after" }),
+      );
+    } finally {
+      forgetSignedInUser();
+      vi.unstubAllGlobals();
+    }
   });
 
   it("speaks only an approval's own reply to the tap, and keeps spoken answers off it", async () => {
@@ -1666,6 +1850,7 @@ describe("call session", () => {
         botId: "call-bot",
         messageId: "progress:run-1",
         callId: expect.any(String),
+        spaceId: null,
       });
       expect(speak).not.toHaveBeenCalled();
       expect(getSnapshot()?.exchanges.at(-1)).toEqual({ role: "bot", text: "Booked for Friday." });
@@ -1696,6 +1881,7 @@ describe("call session", () => {
         botId: "call-bot",
         messageId: "progress:run-1",
         callId: expect.any(String),
+        spaceId: null,
       });
       expect(getSnapshot()?.exchanges.at(-1)).toEqual({
         role: "bot",
@@ -2327,6 +2513,7 @@ describe("answered incoming call", () => {
     expect(speak).toHaveBeenCalledWith("You missed my reminders, so I'm calling.", {
       botId: "call-bot",
       callId: "bot-call-1",
+      spaceId: null,
     });
     expect(listen).not.toHaveBeenCalled();
     expect(getSnapshot()?.exchanges).toEqual([

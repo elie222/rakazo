@@ -50,6 +50,17 @@ function openFence(prefix: string, content: string): FenceState | null {
  * pipes inside inline code spans intact. Returns null when the line has no
  * unescaped pipe outside code spans.
  */
+function hasExactBacktickRun(text: string, from: number, length: number): boolean {
+  for (let i = from; i < text.length; i += 1) {
+    if (text[i] !== "`") continue;
+    let run = 1;
+    while (text[i + run] === "`") run += 1;
+    if (run === length) return true;
+    i += run - 1;
+  }
+  return false;
+}
+
 function splitTableRow(content: string): string[] | null {
   const trimmed = content.trim();
   if (!trimmed.includes("|")) return null;
@@ -84,9 +95,7 @@ function splitTableRow(content: string): string[] | null {
       let run = 1;
       while (trimmed[i + run] === "`") run += 1;
       // Only open an inline code span if a matching closing run exists on the line.
-      const rest = trimmed.slice(i + run);
-      const closer = "`".repeat(run);
-      if (rest.includes(closer)) {
+      if (hasExactBacktickRun(trimmed, i + run, run)) {
         codeFenceLen = run;
       }
       current += trimmed.slice(i, i + run);

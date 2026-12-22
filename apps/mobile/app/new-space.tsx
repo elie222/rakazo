@@ -1,10 +1,9 @@
 import { useLingui } from "@lingui/react/macro";
-import { Stack, useNavigation, useRouter } from "expo-router";
+import { Stack, useLocalSearchParams, useNavigation, useRouter } from "expo-router";
 import { useState } from "react";
 import { AccessibilityInfo, Alert, ScrollView, Text, TextInput } from "react-native";
 import { NativeActionButton } from "../components/native/native-action-button";
 import { cancelHeaderOptions } from "../components/native/sheet-header";
-import { selectSpace } from "../lib/api/api-server";
 import { errorText } from "../lib/api/user-error";
 import { useSideInsets } from "../lib/layout/side-insets";
 import { hapticSuccess } from "../lib/native/haptics";
@@ -12,25 +11,28 @@ import { native, useMobileTokens } from "../lib/native/native";
 import { useSave } from "../lib/query/query";
 import { ACCOUNT_SETTINGS } from "../lib/query/settings-target";
 import { isSearchInboxSession, searchInboxSession } from "../lib/search/search-inbox";
-import { refreshOrganizations } from "../lib/spaces/organizations";
+import { refreshOrganizations, selectSpaceAcrossOrganizations } from "../lib/spaces/organizations";
 
 export default function NewSpace() {
   const sideInsets = useSideInsets();
   const { t } = useLingui();
   const tokens = useMobileTokens();
   const router = useRouter();
+  const { spaceId } = useLocalSearchParams<{ spaceId?: string }>();
   const navigation = useNavigation();
   const [name, setName] = useState("");
   const creationError = (failure: Error) => errorText(failure, t`Could not create space`);
   const creation = useSave({
-    // A new Space belongs to the account, so opening it does not end the save that made it.
-    target: ACCOUNT_SETTINGS,
+    target: spaceId ? { scope: "space", spaceId } : ACCOUNT_SETTINGS,
     save: async (ask: { name: string; askedIn: ReturnType<typeof searchInboxSession> }, send) => {
       const space = await send("spaces/create", { name: ask.name });
-      if (navigation.isFocused() && isSearchInboxSession(ask.askedIn)) hapticSuccess();
+      if (!isSearchInboxSession(ask.askedIn)) return;
+      if (navigation.isFocused()) hapticSuccess();
       void refreshOrganizations();
       // The Space exists by now, so it is opened even when this sheet has been closed meanwhile.
-      if (!(await selectSpace(space.id)))
+      const opened = await selectSpaceAcrossOrganizations(space.id);
+      if (!isSearchInboxSession(ask.askedIn)) return;
+      if (!opened)
         Alert.alert(t`Space created`, t`It could not be opened. Try again from the sidebar.`);
       router.dismissAll();
       router.replace("/");

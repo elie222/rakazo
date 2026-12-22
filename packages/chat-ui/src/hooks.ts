@@ -1,8 +1,43 @@
+export {
+  mcpApprovalSetup,
+  useAppConnectAccount,
+  useOAuthClientSignIn,
+} from "./app-connect-account.js";
 export { usePageRoutineConfirmation } from "./page-routine-action.js";
 
-import type { ListSearchOptions } from "@rakazo/core";
-import { listSearch } from "@rakazo/core";
-import { useEffect, useEffectEvent, useState } from "react";
+import type { AnalyticsSurface, StarterCreditRecoveryInput } from "@rakazo/contracts";
+import type { ListSearchOptions, VoiceChatGroup } from "@rakazo/core";
+import { listSearch, nextChatWake, voiceChatDuration } from "@rakazo/core";
+import { bestEffort } from "@rakazo/logging/best-effort";
+import {
+  useCallback,
+  useEffect,
+  useEffectEvent,
+  useMemo,
+  useRef,
+  useState,
+  useSyncExternalStore,
+} from "react";
+
+/** Mount with the recovery button. A quick tap can precede the impression response. */
+export function useStarterCreditRecovery(
+  surface: AnalyticsSurface | undefined,
+  send: (input: StarterCreditRecoveryInput) => Promise<{ attempt: number | null }>,
+) {
+  const shown = useRef<Promise<{ attempt: number | null } | undefined> | null>(null);
+  const show = useEffectEvent((surface: AnalyticsSurface) => send({ step: "shown", surface }));
+  useEffect(() => {
+    if (surface) shown.current = bestEffort("report credit recovery offer", show(surface));
+  }, [surface]);
+  return () => {
+    void bestEffort(
+      "report credit recovery click",
+      shown.current?.then((result) =>
+        result?.attempt ? send({ step: "clicked", attempt: result.attempt }) : undefined,
+      ),
+    );
+  };
+}
 
 /**
  * Calls `callback` once, `ms` after mount. A new `ms` or `restartKey` starts the wait again and
@@ -29,6 +64,18 @@ export function useNow(ms: number | null): number {
   return now;
 }
 
+export interface CallClock {
+  subscribe: (listener: () => void) => () => void;
+  startedAt: (id: string) => number | null;
+}
+
+export function useVoiceChatDuration(group: VoiceChatGroup, clock: CallClock) {
+  const snapshot = () => clock.startedAt(group.callId);
+  const start = useSyncExternalStore(clock.subscribe, snapshot, snapshot);
+  const now = useNow(start === null ? null : 1000);
+  return start === null ? voiceChatDuration(group) : Math.max(0, Math.floor((now - start) / 1000));
+}
+
 /** Whole seconds since this component first saw the current `key`, ticking while `running`. */
 export function useSecondsSince(key: unknown, running: boolean): number {
   const [since, setSince] = useState(() => ({ key, at: Date.now() }));
@@ -41,4 +88,47 @@ export function useSecondsSince(key: unknown, running: boolean): number {
 export function useListSearch<T>(items: readonly T[], options: ListSearchOptions<T>) {
   const [query, setQuery] = useState("");
   return { query, setQuery, ...listSearch(items, query, options) };
+}
+
+// Longer waits re-check, since suspended apps can miss timers.
+const MAX_WAIT_MS = 60 * 60 * 1000;
+
+/** The time the roster reads snoozes against, moved forward when one of these chats wakes. */
+export function useChatWakeTimer(chats: Iterable<{ snoozedUntil?: string | null }>) {
+  const [now, setNow] = useState(Date.now);
+  // Against the clock the roster reads, so a wake that passed since it last moved ticks at once.
+  const next = nextChatWake(chats, now);
+  const wait = useMemo(
+    () => (next === null ? null : Math.min(Math.max(next - Date.now(), 0), MAX_WAIT_MS)),
+    [next, now],
+  );
+  const tick = useCallback(() => setNow(Date.now()), []);
+  useTimeout(tick, wait, now);
+  return { now, tick };
+}
+
+/**
+ * The one connection to sign in to again after a run failed on an expired sign-in, and whether
+ * it was renewed while this failure was showing. Several expired connections name none.
+ */
+export function useExpiredModelSignIn<T extends { id: string; reconnectRequired?: boolean }>(
+  credentials: { data?: readonly T[]; refetch: () => Promise<unknown> },
+  failedRunId: string | null,
+): { expired: T | undefined; renewed: boolean } {
+  const { data, refetch } = credentials;
+  // A list read before the failure does not know the sign-in expired.
+  useEffect(() => {
+    if (failedRunId) void refetch();
+  }, [failedRunId, refetch]);
+  const required = failedRunId ? (data?.filter((entry) => entry.reconnectRequired) ?? []) : [];
+  const expired = required.length === 1 ? required[0] : undefined;
+  const [seen, setSeen] = useState<{ runId: string; id: string } | null>(null);
+  if (failedRunId && expired && (seen?.runId !== failedRunId || seen.id !== expired.id)) {
+    setSeen({ runId: failedRunId, id: expired.id });
+  }
+  const renewed =
+    seen !== null &&
+    seen.runId === failedRunId &&
+    data?.some((entry) => entry.id === seen.id && !entry.reconnectRequired) === true;
+  return { expired, renewed };
 }

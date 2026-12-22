@@ -517,8 +517,8 @@ describe("OIDC environment", () => {
       loadEnv({ ...base, ...oidc, OIDC_AUTHORIZATION_PARAMS: "prompt=select_account&prompt=none" }),
     ).toThrow("OIDC_AUTHORIZATION_PARAMS sets prompt twice");
   });
-  it("reads a discovery document outside the issuer's standard path", () => {
-    const discoveryUrl = "https://identity.example.test/client/.well-known/openid-configuration";
+  it("accepts an explicitly configured discovery host", () => {
+    const discoveryUrl = "https://metadata.example.test/client/.well-known/openid-configuration";
     expect(loadEnv({ ...base, ...oidc, OIDC_DISCOVERY_URL: discoveryUrl }).oidc?.discoveryUrl).toBe(
       discoveryUrl,
     );
@@ -650,6 +650,37 @@ describe("social sign-in environment", () => {
     });
   });
 
+  it("allows Google alone without passwords and refuses to disable the last provider", () => {
+    const google = {
+      ...base,
+      AUTH_PASSWORD_ENABLED: "false",
+      GOOGLE_CLIENT_ID: "c",
+      GOOGLE_CLIENT_SECRET: "s",
+    };
+    expect(loadEnv(google)).toMatchObject({
+      passwordAuth: false,
+      social: { providers: [{ id: "google" }] },
+    });
+    expect(() => loadEnv({ ...google, AUTH_SOCIAL_ENABLED: "false" })).toThrow(/requires OIDC/);
+  });
+
+  it("requires an explicit opt-in to add social providers to SSO-only servers", () => {
+    const server = {
+      ...base,
+      ...apple,
+      GOOGLE_CLIENT_ID: "c",
+      GOOGLE_CLIENT_SECRET: "s",
+      OIDC_ISSUER: "https://identity.example.test",
+      OIDC_CLIENT_ID: "client",
+      OIDC_CLIENT_SECRET: "secret",
+      AUTH_PASSWORD_ENABLED: "false",
+    };
+    expect(loadEnv(server).social).toBeUndefined();
+    expect(
+      loadEnv({ ...server, AUTH_SOCIAL_ENABLED: "true" }).social?.providers.map((p) => p.id),
+    ).toEqual(["google", "apple"]);
+  });
+
   it("reads the Apple private key from a file", () => {
     const dir = mkdtempSync(join(tmpdir(), "rakazo-apple-"));
     const file = join(dir, "key.p8");
@@ -752,6 +783,19 @@ describe("web origin", () => {
 });
 
 describe("directory provisioning environment", () => {
+  it("requires a single explicit enrollment target and a configured identity source", () => {
+    const config = { ...base, SCIM_BEARER_TOKEN: "a".repeat(32) };
+    expect(loadEnv(config).enrollmentOrganizationId).toBeUndefined();
+    expect(
+      loadEnv({ ...config, AUTH_ENROLLMENT_ORGANIZATION_ID: " org-1 " }).enrollmentOrganizationId,
+    ).toBe("org-1");
+    expect(() => loadEnv({ ...base, AUTH_ENROLLMENT_ORGANIZATION_ID: "org-1" })).toThrow(
+      "AUTH_ENROLLMENT_ORGANIZATION_ID",
+    );
+    expect(() => loadEnv({ ...config, AUTH_ENROLLMENT_ORGANIZATION_ID: "one,two" })).toThrow(
+      "AUTH_ENROLLMENT_ORGANIZATION_ID",
+    );
+  });
   it("stays off without a token and keeps a long one", () => {
     expect(loadEnv(base).scimBearerToken).toBeUndefined();
     expect(loadEnv({ ...base, SCIM_BEARER_TOKEN: " " }).scimBearerToken).toBeUndefined();

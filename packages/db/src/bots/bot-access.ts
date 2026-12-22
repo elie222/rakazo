@@ -11,7 +11,12 @@ import { isOwnerRole } from "../billing/billing.js";
 import type { PrismaClient } from "../database/client.js";
 import { Prisma } from "../database/client.js";
 import { IsolationError } from "../database/scope.js";
-import { isSpaceOwner } from "../spaces/space-members.js";
+import { organizationRole } from "../spaces/organization-members.js";
+import {
+  addableOrganizationMembers,
+  addSpaceMemberInTransaction,
+  isSpaceOwner,
+} from "../spaces/space-members.js";
 import {
   assertCanChangeBot,
   isPrivateBot,
@@ -190,7 +195,10 @@ async function botRestrictReason(
 }
 
 async function readBotAccessDetails(
-  db: Pick<PrismaClient, "bot" | "botMember" | "spaceMember" | "chatGroupMember" | "computer">,
+  db: Pick<
+    PrismaClient,
+    "bot" | "botMember" | "spaceMember" | "chatGroupMember" | "computer" | "member"
+  >,
   actor: Pick<Actor, "spaceId" | "userId">,
   botId: string,
   ownerKnown?: boolean,
@@ -205,6 +213,8 @@ async function readBotAccessDetails(
     select: {
       id: true,
       userId: true,
+      conversationMode: true,
+      space: { select: { organizationId: true, name: true } },
       access: true,
       spaceRole: true,
       computerId: true,
@@ -230,6 +240,7 @@ async function readBotAccessDetails(
         role: true,
         member: {
           select: {
+            role: true,
             user: {
               select: { id: true, name: true, email: true, image: true },
             },
@@ -275,7 +286,13 @@ async function readBotAccessDetails(
     members.push({ ...person, role: botMemberRoleOf(member.role) });
   }
 
+  const self = spaceMemberRows.find((row) => row.userId === actor.userId);
+  const people =
+    spaceOwner && isPrivateBot(bot) && self && organizationRole(self.member.role) !== "member"
+      ? await addableOrganizationMembers(db, bot.space.organizationId, actor.spaceId)
+      : undefined;
   return {
+    ...(people?.length ? { organizationSharing: { spaceName: bot.space.name, people } } : {}),
     botId: bot.id,
     access: botAccessOf(bot),
     spaceRole: botSpaceRoleOf(bot),
@@ -285,6 +302,39 @@ async function readBotAccessDetails(
     canRestrictReason,
     updatedAt: bot.updatedAt.toISOString(),
   };
+}
+
+/** Join the Space and grant use in one commit, without changing who else sees the bot. */
+export async function distributeBot(
+  prisma: PrismaClient,
+  actor: Pick<Actor, "spaceId" | "userId">,
+  input: { botId: string; userId: string; expectedUpdatedAt: string },
+) {
+  return prisma.$transaction(async (tx) => {
+    const added = await addSpaceMemberInTransaction(tx, {
+      ...actor,
+      memberUserId: input.userId,
+      requireOrganizationAdmin: true,
+    });
+    const bot = await lockBotForSettings(tx, actor, input.botId);
+    if (!added || !isPrivateBot(bot) || bot.updatedAt.toISOString() !== input.expectedUpdatedAt)
+      throw new ClientError("CONFLICT", "Sharing changed. Refresh and try again.");
+    if (bot.access === "selected") {
+      await tx.botMember.create({
+        data: {
+          botId: input.botId,
+          spaceId: actor.spaceId,
+          userId: input.userId,
+          role: "user",
+        },
+      });
+    }
+    await tx.bot.update({
+      where: { id: input.botId },
+      data: { ...(bot.access === "space" ? { spaceRole: "user" } : {}), updatedAt: new Date() },
+    });
+    return readBotAccessDetails(tx, actor, input.botId, true);
+  });
 }
 
 export async function getBotAccess(
@@ -303,8 +353,13 @@ export async function setBotAccess(
   prisma: PrismaClient,
   actor: Pick<Actor, "spaceId" | "userId">,
   input: SetBotAccessInput,
+  onRestricted?: (
+    tx: Prisma.TransactionClient,
+    retainedUsers: string[],
+  ) => Promise<(() => Promise<unknown>) | undefined>,
 ): Promise<BotAccessDetails> {
-  return prisma.$transaction(async (tx) => {
+  let afterCommit: (() => Promise<unknown>) | undefined;
+  const details = await prisma.$transaction(async (tx) => {
     const locked = await lockBotForSettings(tx, actor, input.botId);
     const spaceOwner = await isSpaceOwner(tx, actor);
 
@@ -392,6 +447,11 @@ export async function setBotAccess(
           })),
         });
       }
+      afterCommit = await onRestricted?.(tx, [
+        locked.userId,
+        ...spaceMembers.filter((member) => isOwnerRole(member.role)).map((member) => member.userId),
+        ...deduped.keys(),
+      ]);
     } else {
       await tx.bot.update({
         where: { id: input.botId },
@@ -406,4 +466,6 @@ export async function setBotAccess(
 
     return readBotAccessDetails(tx, actor, input.botId, spaceOwner);
   });
+  void afterCommit?.();
+  return details;
 }

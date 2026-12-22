@@ -1,6 +1,6 @@
 import type { Bot, ChatAlert, ProductEvent } from "@rakazo/contracts";
 import { botAvatarPhoto, chatAlertNeedsAttention } from "@rakazo/contracts";
-import { chatSnoozed, followStream } from "@rakazo/core";
+import { chatSnoozed, followStream, retry, signalSpaceAvailabilityChange } from "@rakazo/core";
 import { bestEffort } from "@rakazo/logging/best-effort";
 import type { RefObject } from "react";
 import { useCallback, useEffect, useRef } from "react";
@@ -10,17 +10,32 @@ import {
   deliverBrowserNotification as deliverNativeBrowserNotification,
   shouldNotifyBrowser,
 } from "../../lib/platform/browser-notifications";
+import type { RakazoDesktop } from "../../lib/platform/desktop";
 import { desktopBridge } from "../../lib/platform/desktop";
+import { macAppsSignalled } from "../../lib/platform/desktop-mac-apps";
 import type { RpcClient } from "../../lib/query/rpc";
 import {
   isReadChangeKind,
   refreshOnboardingChecklist,
+  refreshSpaceMembers,
   spaceChanged,
 } from "../../lib/query/space-changes";
 import {
   organizationsChanged,
   organizationUnreadMayHaveChanged,
 } from "../../lib/spaces/organizations";
+
+// The main process hands out a launch click once. A remount must join the pending read.
+type DesktopPush = NonNullable<RakazoDesktop["push"]>;
+const opening = new WeakMap<DesktopPush, ReturnType<DesktopPush["takeOpened"]>>();
+
+function takeOpened(push: DesktopPush) {
+  const pending = opening.get(push);
+  if (pending) return pending;
+  const read = push.takeOpened().finally(() => opening.delete(push));
+  opening.set(push, read);
+  return read;
+}
 
 type NotificationIcons = typeof import("../../lib/platform/notification-icon");
 
@@ -41,6 +56,7 @@ type ChatAlertOptions = {
   rpc: Pick<RpcClient, "notifications">;
   activeBotId: RefObject<string | undefined>;
   activeGroupId: RefObject<string | undefined>;
+  /** A desktop notification's chat can belong to another Space than the shell's. */
   openChat: (
     chat: Pick<ChatAlert, "botId" | "groupId"> &
       Partial<Pick<ChatAlert, "spaceId" | "externalConversationId">>,
@@ -178,26 +194,72 @@ export function useBrowserNotifications(
         // Some browsers only allow notifications from a service worker.
       }
     };
+    const desktop = desktopBridge();
     const stop = followStream(
-      (signal) => rpc.notifications.subscribe(undefined, { signal }),
+      (signal) =>
+        rpc.notifications.subscribe(
+          desktop?.push &&
+            !desktop.pointAsk &&
+            typeof Notification !== "undefined" &&
+            Notification.permission === "granted"
+            ? { desktopAlerts: true }
+            : undefined,
+          { signal },
+        ),
       (frame) => {
         if (frame.type === "roster") {
           rosterRef.current?.changed();
+          if (!frame.chatOnly) void refreshSpaceMembers();
           void spaceChanged("browserRouting");
           void refreshOnboardingChecklist();
           void organizationUnreadMayHaveChanged();
         } else if (frame.type === "organizations") {
+          signalSpaceAvailabilityChange();
+          rosterRef.current?.changed();
           void organizationsChanged();
+          void refreshSpaceMembers();
           // A new role can change which shared skills and plugins the person manages.
           void spaceChanged("capabilities");
         } else if (frame.type === "computerUpdates") computerUpdates.signalled();
+        else if (frame.type === "nativeCalendar") macAppsSignalled();
         else if (isReadChangeKind(frame.type)) void spaceChanged(frame.type);
         else if (frame.alert) show(frame.alert);
       },
     );
     return () => {
       stop();
-      for (const notification of shown.current) notification.close();
+      for (const notification of shown.current) {
+        notification.onclick = null;
+        notification.close();
+      }
+    };
+  }, [rpc]);
+  // Notifications while the desktop app is closed: open the chat a click launched the app for,
+  // then register its token. A server that cannot send them answers NOT_FOUND.
+  useEffect(() => {
+    const push = desktopBridge()?.push;
+    if (!push) return;
+    const stopped = new AbortController();
+    // First and on its own: a slow token or server must not hold up the clicked chat.
+    void bestEffort(
+      "open the chat a desktop notification launched",
+      takeOpened(push).then((opened) => {
+        if (opened && !stopped.signal.aborted) openChatRef.current(opened);
+      }),
+    );
+    void (async () => {
+      const token = await bestEffort("read the desktop push token", push.token());
+      if (!token || stopped.signal.aborted) return;
+      await bestEffort(
+        "register desktop push",
+        retry(() => rpc.notifications.registerDesktopPush({ token }, { signal: stopped.signal }), {
+          attempts: 5,
+          signal: stopped.signal,
+        }),
+      );
+    })();
+    return () => {
+      stopped.abort();
     };
   }, [rpc]);
   const notifiedBrowserEvents = useRef(new Set<string>());

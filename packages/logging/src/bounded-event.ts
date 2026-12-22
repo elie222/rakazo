@@ -65,13 +65,24 @@ function cap(value: string, limit: number): string {
  */
 function standIn(event: LogEvent, flag: string): Record<string, unknown> {
   const fields: Array<[string, unknown]> = [];
-  if (event.error) {
-    fields.push(["error.name", event.error.name], ["error.message", event.error.message]);
+  try {
+    if (event.error) {
+      fields.push(["error.name", event.error.name], ["error.message", event.error.message]);
+    }
+  } catch {
+    // Skip an unreadable error field on an unserializable event.
   }
   // Identifiers first, so a line with many fields still keeps what ties it to its run. Appended
   // one by one: spreading a very large set of fields into one call can throw.
   const rest: Array<[string, unknown]> = [];
-  for (const entry of Object.entries(event)) (isEssential(entry[0]) ? fields : rest).push(entry);
+  for (const key of Object.keys(event)) {
+    try {
+      const entry: [string, unknown] = [key, event[key]];
+      (isEssential(key) ? fields : rest).push(entry);
+    } catch {
+      // Skip fields whose getters throw.
+    }
+  }
   for (const entry of rest) fields.push(entry);
   // The flag goes last so no field of the same name can overwrite it.
   const kept = { ...plainFields(fields, STAND_IN), [flag]: true };

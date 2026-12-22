@@ -1,7 +1,6 @@
 import type { BotMessageIntent } from "@rakazo/contracts";
-import { BOT_DESCRIPTION_MAX_LENGTH } from "@rakazo/contracts";
+import { BOT_DESCRIPTION_MAX_LENGTH, escapePromptData } from "@rakazo/contracts";
 import { truncatePlainText } from "../messages/markdown-plain.js";
-import { escapePromptData } from "../primitives/prompt-data.js";
 import type { BotAddress } from "./bot-messages.js";
 import { BOT_DIRECTORY_DESCRIPTIONS_MAX_LENGTH, isQuietPeerUpdate } from "./bot-messages.js";
 
@@ -54,7 +53,7 @@ export function renderBotDirectory(
       ? "message_bot, or create_child_routine for a schedule"
       : "message_bot";
     lines.push(
-      "Use message_bot for questions, blockers and results, not each step. Delivery is async and does not end your turn. Continue independent work; do not send ack-only messages.",
+      "Use message_bot for questions and blockers. Your final reply already answers a delegated request. Delivery is async and does not end your turn. Skip acknowledgements.",
       `Bots on a Team Computer share the computer and have separate screens. Your subagents share your screen. Give ${work} work, including independent parts of parallel computer work, to the teammate whose area it is (${route}). To wait on a teammate, ask it to message you when ready instead of polling or watching its files.`,
     );
   } else if (canSchedule) {
@@ -205,8 +204,9 @@ function delegatedAnswerAction(
       ? "Answer it if you can."
       : "Complete it unless you believe its premise is wrong; then reply with your objection instead.";
   return [
-    `This is a ${intent}. ${answer} Your final written response is automatically returned to ${sender}: give your result there, not with message_bot.`,
+    `This is a ${intent}. ${answer}`,
     quietGuidance,
+    `Your final reply is automatically returned to ${sender}. For short tasks, give one final reply without messaging anyone separately. Use find_tool if you need a messaging tool for a blocker.`,
   ]
     .filter(Boolean)
     .join(" ");

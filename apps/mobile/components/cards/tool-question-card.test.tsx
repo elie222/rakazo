@@ -96,3 +96,43 @@ it("announces a failed answer as an alert", async () => {
   expect(failure?.dataset.role).toBe("alert");
   expect(button("Accept")!.disabled).toBe(false);
 });
+
+it.each([
+  ["Allow once", "ALLOW_ONCE", "Approved"],
+  ["Always allow this tool", "ALLOW_TOOL_ALWAYS", "Approved"],
+  ["Deny", "DENY_ONCE", "Declined"],
+])("submits %s directly and prevents a second decision", async (label, value, receipt) => {
+  await render({
+    block: {
+      ...block,
+      question: {
+        source: "Mail",
+        message: 'Read **2 items**: **"First"**, **"Second"**. Continue?',
+        fields: [
+          {
+            name: "approval_choice",
+            type: "choice",
+            label: "Allow access?",
+            required: true,
+            options: [
+              { value: "ALLOW_TOOL_ALWAYS", label: "Allow once" },
+              { value: "ALLOW_ONCE", label: "Allow once" },
+              { value: "DENY_ONCE", label: "Don't allow" },
+            ],
+          },
+        ],
+      },
+    },
+  });
+  expect(container.textContent).toContain("• First\n• Second");
+  expect(button("Accept")).toBeUndefined();
+  await act(async () => button(label)!.click());
+  expect(rpc).toHaveBeenCalledWith(
+    "threads/answerToolQuestion",
+    expect.objectContaining({ action: "accept", values: { approval_choice: value } }),
+    expect.anything(),
+  );
+  expect([...container.querySelectorAll("button")].every((item) => item.disabled)).toBe(true);
+  await act(async () => answer.resolve({ ok: true }));
+  expect(container.textContent).toContain(receipt);
+});

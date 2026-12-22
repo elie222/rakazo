@@ -4,7 +4,6 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { after, test } from "node:test";
 import { count as countDeadlineJoins } from "./ratchets/async/no-inline-deadline-signal.mjs";
-import { count as countFileLines } from "./ratchets/max-file-lines.mjs";
 import { count as countClientlessQueries } from "./ratchets/ui/mobile-queries-name-the-client.mjs";
 import {
   formatBaseline,
@@ -19,6 +18,7 @@ import {
 } from "./ratchets.mjs";
 
 const rules = await loadRules();
+const countFileLines = rules.find((rule) => rule.name === "max-file-lines").hits;
 const files = repoFiles();
 const found = scan(rules, files);
 
@@ -30,6 +30,19 @@ test("counts source files above 1,000 lines", () => {
       { line: 1001, text: "1001 lines, limit 1000" },
     ]);
   }
+});
+
+test("a grandfathered file can shrink but cannot grow back", () => {
+  const file = "src/old.ts";
+  const found = (lines) => new Map([[file, countFileLines("line\n".repeat(lines), file)]]);
+  const baseline = tighten({ [file]: 500 }, found(1200));
+  assert.deepEqual(baseline, { [file]: 200 });
+  assert.deepEqual(violations(baseline, found(1200)), []);
+  const offenders = violations(baseline, found(1201));
+  assert.equal(offenders.length, 1);
+  const rule = rules.find((rule) => rule.name === "max-file-lines");
+  assert.equal(report(rule, offenders).split("\n").length, 3);
+  assert.deepEqual(tighten(baseline, found(1000)), {});
 });
 
 test("flags a signal join that passes a timeout made earlier in the file", () => {
@@ -165,6 +178,21 @@ const sources = {
   "src/long.md": "1\n2\n3\n4\n",
 };
 for (const [file, text] of Object.entries(sources)) writeFileSync(path.join(fixture, file), text);
+
+test("a single rule can run when an unrelated module cannot load", async () => {
+  const dir = path.join(fixture, "single");
+  mkdirSync(dir);
+  writeFileSync(path.join(dir, "broken.mjs"), 'throw new Error("unexpected import");');
+  writeFileSync(
+    path.join(dir, "no-sleep.mjs"),
+    readFileSync(path.join(fixture, "rules/no-sleep.mjs")),
+  );
+  const rules = await loadRules(dir, "no-sleep");
+  assert.deepEqual(
+    rules.map((rule) => rule.name),
+    ["no-sleep"],
+  );
+});
 
 async function scanFixture() {
   const fixtureRules = await loadRules(path.join(fixture, "rules"));

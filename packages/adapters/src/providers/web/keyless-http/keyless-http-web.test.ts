@@ -337,6 +337,55 @@ describe("keyless HTTP web provider", () => {
     expect(last).toMatchObject({ text: long.slice(360), truncated: false });
   });
 
+  it("keeps a listing preview URL without accepting credentials or non-HTTPS images", async () => {
+    const listing = (image: string) => {
+      const html = `<html><head><meta property="og:image" content="${image}"></head><body><p>Daypack</p></body></html>`;
+      const provider = new KeylessHttpWebProvider({
+        fetch: async () => new Response(html, { headers: { "content-type": "text/html" } }),
+        resolveHostname: publicResolver,
+      });
+      return webFetchFromTool(provider, ctx, { url: "https://shop.example.test/packs/blue" });
+    };
+    expect(await listing("../blue.jpg")).toMatchObject({
+      previewImageUrl: "https://shop.example.test/blue.jpg",
+      text: "Daypack",
+    });
+    for (const image of [
+      "http://shop.example.test/photo",
+      "https://user@shop.example.test/photo",
+      "//192.168.1.1/photo",
+      "https://printer.local/photo",
+      "https://[::1]/photo",
+      "data:image/png,abc",
+    ]) {
+      expect(await listing(image)).not.toHaveProperty("previewImageUrl");
+    }
+  });
+
+  it("keeps paragraphs, lists, table rows, code and link addresses apart", async () => {
+    const prose = "A long sentence, with commas, so the extractor keeps this article. ".repeat(8);
+    const html = `<html><head><title>Plans</title></head><body><article>
+      <p>${prose}First end.</p><p>Second. See <a href="/limits">rate limits</a>, <a href="#top">top</a>,
+      <a href="javascript:alert(1)">run</a> and <a href="https://example.test/raw">https://example.test/raw</a>.</p>
+      <ul><li>Alpha</li><li>
+        Beta</li></ul>
+      <table><tr><th>Plan</th><th>Price</th></tr><tr>
+        <td><p>Pro</p></td>
+        <td>20</td></tr></table>
+      <table><tr><td><pre>1\n2</pre></td><td><pre>one()\ntwo()</pre></td></tr></table>
+      <div>Intro<p>Last.</p></div></article></body></html>`;
+    const { text } = await extractReadableText(html, "https://example.test/plans");
+    const lines = text.split("\n").map((line) => line.trim());
+    expect(lines).toEqual(
+      expect.arrayContaining(["- Alpha", "- Beta", "Plan | Price", "Pro | 20", "one()", "two()"]),
+    );
+    expect(lines).toEqual(expect.arrayContaining(["Intro", "Last."]));
+    expect(text).toMatch(/First end\.\n+\s*Second\./);
+    expect(text).toContain("rate limits (https://example.test/limits), top,");
+    expect(text).not.toContain("javascript:");
+    expect(text).not.toContain("raw (");
+  });
+
   it("falls back to HTML strip when Readability finds nothing", async () => {
     const extracted = await extractReadableText(
       "<html><title>Plain</title><body><div>just text here</div></body></html>",
@@ -368,6 +417,8 @@ describe("keyless HTTP web provider", () => {
       "nested elements",
       '<div><div><span><i></i></span><a href="/">x</a></div></div>'.repeat(5_000),
     ],
+    ["table rows", `<table>${"<tr><td>a</td><td>b</td></tr>".repeat(3_000)}</table>`],
+    ["links", `<p>${'<a href="/a">a</a>, '.repeat(9_000)}</p>`],
   ])("extracts a page full of %s in linear time", async (_name, html) => {
     await expectLinearTime(() => extractReadableText(html, "https://example.test/"));
   });

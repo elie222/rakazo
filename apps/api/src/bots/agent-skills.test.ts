@@ -94,7 +94,14 @@ function setup(rows: SavedSkillRow[] = []) {
       return { hiddenBuiltinSkills };
     }),
   };
+  const space = {
+    findFirst: vi.fn(async () => ({
+      organizationId: "org",
+      organization: { allowPersonalPlugins: true, members: [] },
+    })),
+  };
   const tx = {
+    space,
     agentSkill,
     routine,
     user,
@@ -102,7 +109,6 @@ function setup(rows: SavedSkillRow[] = []) {
     $queryRaw: vi.fn(async () => []),
   };
   const $transaction = vi.fn(async (run: (client: typeof tx) => unknown) => run(tx));
-  const space = { findFirst: vi.fn(async () => null) };
   const prisma = { agentSkill, space, user, $transaction } as unknown as PrismaClient;
   const publishSpaceChange = vi.fn(async () => undefined);
   return {

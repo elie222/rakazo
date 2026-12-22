@@ -32,6 +32,15 @@ switching skips those checks and allows both directions, including yearly back t
 own proration, so enable it only if that is acceptable; the yearly price exists after the first yearly checkout or switch. Runs check
 access on the server, so a lapsed organization's bots and routines stop until it subscribes.
 
+## Existing seat subscriptions
+
+Joining or removing a full member starts a seat update immediately. Guests do not count.
+On a migrated database, each membership change also saves a seat update backup in the same
+database transaction. If the API restarts before the update finishes, a billing-enabled API
+instance picks up the backup and recounts current members. Keep billing credentials on the API.
+General workers do not need them. Seat backups use Graphile even when ordinary jobs run
+in memory (`WAKEUP_DRIVER=memory`). Only the in-memory jobs are lost on restart.
+
 ## Model credits
 
 Configure the managed default model through the existing [model connection settings](./self-host-models.md#deployment-model).
@@ -148,3 +157,45 @@ from `stripe listen` and test API credentials; keep them in an ignored environme
 ## Support chat
 
 `CRISP_WEBSITE_ID` on the API shows a [Crisp](https://crisp.chat) support chat on the paywall.
+
+## Member usage and budgets
+
+In organization settings, open **Members** on web, desktop or mobile. Owners and admins see
+the current UTC calendar month for each current member. The report counts customer-funded
+usage records in the organization's existing Spaces. It separates provider-reported and fixed
+tariff costs from estimates, flags calls without prices and shows only known token totals.
+Personal connections can contribute to these costs. Operator expenses are excluded.
+
+**Credits** shows settled charges to this organization's wallet. **Held** shows outstanding
+reservations. These can overlap with reported model costs, so don't add the figures together.
+A guest's calls paid from their own wallet do not use the host's credits.
+
+Choose **Edit budget** to set a recurring USD limit. Zero blocks new credit reservations.
+Clear the field and choose **Remove budget** to restore unlimited access. Owners can edit all
+budgets. Admins can edit anyone except themselves and the owner. The limit belongs to the
+membership and is removed if the membership is deleted.
+
+The server checks each attributed hosted model or paid service reservation against settled
+charges and holds from the same UTC month, including activity before the limit was set.
+Settlement replaces the hold in the original reservation month. A final cost above the hold
+can put a member over budget. Lowering a limit leaves existing work in place. Personal keys,
+subscriptions, computer time, separate media charges and purchases outside the credit wallet
+are outside this limit. Reopen Members to refresh usage.
+
+## Android subscriptions
+
+To offer the Standard own-key plan alongside web billing, upload an Android build with
+Play Billing support. In Play Console, create the subscription `own_key` with auto-renewing
+base plans `monthly` and `yearly`. Add a seven-day new-customer offer named `trial` to each.
+The app displays the recurring price returned by Play.
+
+Enable the Android Publisher API and grant a dedicated service account access to view
+financial data and manage subscriptions for this app. Configure Play to publish subscription
+and voided purchase notifications to a Pub/Sub topic. Create an authenticated push subscription
+using that account, with the endpoint and audience both set to
+`https://app.example.com/api/v1/billing/store/webhook` on your own domain. Keep the Pub/Sub envelope.
+
+Set `STORE_BILLING_CONFIG` on the API to the service account JSON with two additional fields,
+`packageName` (the Android application ID) and `pushAudience` (the exact audience above).
+Store it as a secret. Omit it to leave store billing disabled. Use an internal track and a
+Play license tester to verify activation, renewal and cancellation before rollout.

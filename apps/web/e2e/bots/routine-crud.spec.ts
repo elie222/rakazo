@@ -244,10 +244,26 @@ test("routine editing updates in place, preserves timezone, deletion persists, a
   await expect(updatedButton).toHaveCount(0);
 });
 
-test("a routine owner can turn on item tracking", async ({ page }, testInfo) => {
+test("a routine owner can change delivery and item tracking", async ({ page }, testInfo) => {
   await signup(page, `routine-items-${Date.now()}@rakazo.test`, "password12", "Routine items");
   await completeOnboarding(page);
   const botId = activeBotId(page);
+  await page.route("**/rpc/messaging/status", (route) =>
+    route.fulfill({
+      json: {
+        json: {
+          enabled: true,
+          providers: ["telegram"],
+          addresses: {},
+          openSignup: false,
+          identities: [
+            { id: "linked", botId, botName: "Chief", provider: "telegram", address: "example" },
+          ],
+        },
+      },
+    }),
+  );
+  await page.reload();
   const routine = await rpc<Routine>(page, "routines/create", {
     botId,
     name: "Morning digest",
@@ -258,6 +274,9 @@ test("a routine owner can turn on item tracking", async ({ page }, testInfo) => 
   await page.getByRole("button", { name: /Morning digest/ }).click();
   await page.getByRole("button", { name: "Advanced", exact: true }).click();
 
+  const delivery = page.getByRole("switch", { name: "Also send replies to Telegram" });
+  await expect(delivery).toBeChecked();
+  await delivery.click();
   const setting = page.getByRole("checkbox", { name: "Remember reported and skipped items" });
   await expect(setting).not.toBeChecked();
   await setting.click();
@@ -270,10 +289,14 @@ test("a routine owner can turn on item tracking", async ({ page }, testInfo) => 
   await page.keyboard.press("Escape");
   expect(await saveAndReturn(page, "routines/update")).toMatchObject({
     routineId: routine.id,
+    sendToMessagingApp: false,
     rememberItems: true,
   });
   const saved = await rpc<Routine[]>(page, "routines/list", { botId });
-  expect(saved.find(({ id }) => id === routine.id)?.rememberItems).toBe(true);
+  expect(saved.find(({ id }) => id === routine.id)).toMatchObject({
+    rememberItems: true,
+    sendToMessagingApp: false,
+  });
 });
 
 test("a routine's end date shows in its row and the editor removes it", async ({

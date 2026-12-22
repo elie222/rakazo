@@ -3,6 +3,8 @@ import type { SkillRecord, SkillSource } from "@rakazo/core";
 import {
   buildSkillMd,
   ClientError,
+  curatedSkillDescription,
+  editCuratedSkillFiles,
   findSkillByName,
   isSkillReadOnly,
   mergeBuiltinSkills,
@@ -16,14 +18,14 @@ import {
   AVAILABILITY_SELECT,
   assertNameFreeWhereAvailable,
   availableInSpace,
+  availableSkillsIn,
   isUniqueViolation,
   lockOwner,
   personalOrOrganizationItemIn,
-  personalOrOrganizationItemListIn,
   runAsSystemInTransaction,
   spaceAvailability,
 } from "@rakazo/db";
-import { bestEffort } from "@rakazo/logging";
+import { bestEffort, getLogger } from "@rakazo/logging";
 import { builtinAgentSkillRecords, hiddenBuiltinSkillNames } from "./builtin-skill-records.js";
 import { BUILTIN_AGENT_SKILLS } from "./builtin-skills.prompt.js";
 import {
@@ -35,9 +37,10 @@ import {
   updateSkillFiles,
   validateSkillFile,
 } from "./skill-file-operations.js";
+import type { SkillManageOperation } from "./skill-operation-parse.js";
+import { parseSkillOperation } from "./skill-operation-parse.js";
 import {
   MAX_SKILL_CONTENT_CHARS,
-  rejectDirectionMarks,
   rejectInvalidCategory,
   rejectInvalidSkillFields,
   rejectOversizedContent,
@@ -68,6 +71,7 @@ type AgentSkillRow = {
   files?: Prisma.JsonValue;
   source: string;
   organizationId?: string | null;
+  install?: { source: string } | null;
 };
 
 function asSource(value: string): SkillSource {
@@ -80,17 +84,18 @@ function toRecord(row: AgentSkillRow): SkillRecord & { id: string } {
   return {
     id: row.id,
     name: row.name,
-    description: row.description,
+    description: curatedSkillDescription(row.install?.source) ?? row.description,
     category: skillCategory(row.content),
     content: row.content,
     source,
+    ...(row.organizationId ? { organization: true } : {}),
     readOnly: isSkillReadOnly(source) || Boolean(row.organizationId),
   };
 }
 
 /** Repairs references in the same transaction as the skill rename. */
 export async function renameSkillInRoutines(
-  db: Pick<Prisma.TransactionClient, "agentSkill" | "routine"> &
+  db: Pick<Prisma.TransactionClient, "agentSkill" | "routine" | "space"> &
     Partial<Pick<Prisma.TransactionClient, "user">>,
   scope: { organizationId: string } | { userId: string; spaceIds: string[] | null },
   skillId: string,
@@ -117,7 +122,7 @@ export async function renameSkillInRoutines(
     let rows = catalogs.get(key);
     if (!rows) {
       rows = await db.agentSkill.findMany({
-        ...visibleSkillQuery(routine),
+        ...(await visibleSkillListQuery(db, routine)),
         select: { id: true, name: true },
       });
       catalogs.set(key, rows);
@@ -175,16 +180,9 @@ export const VISIBLE_SKILL_ORDER = [
   { id: "asc" },
 ] satisfies Prisma.AgentSkillOrderByWithRelationInput[];
 
-function visibleSkillQuery(owner: SkillOwner) {
-  return {
-    where: personalOrOrganizationItemIn(owner),
-    orderBy: VISIBLE_SKILL_ORDER,
-  } satisfies Prisma.AgentSkillFindManyArgs;
-}
-
 async function visibleSkillListQuery(prisma: Pick<PrismaClient, "space">, owner: SkillOwner) {
   return {
-    where: await personalOrOrganizationItemListIn(prisma, owner),
+    where: await availableSkillsIn(prisma, owner),
     orderBy: VISIBLE_SKILL_ORDER,
   } satisfies Prisma.AgentSkillFindManyArgs;
 }
@@ -198,6 +196,7 @@ async function listVisibleSkillRecords(
       ...(await visibleSkillListQuery(prisma, owner)),
       // Reference files are read one at a time through skill_read, never with the catalog.
       omit: { files: true },
+      include: { install: { select: { source: true } } },
     }),
     hiddenBuiltinSkillNames(prisma, owner.userId),
   ]);
@@ -287,10 +286,28 @@ async function findPersonalSkillName(
   return findSkillByName(rows, name) ?? (builtin ? { id: builtin.id, name: builtin.name } : null);
 }
 
+/** What a skill with scripts puts on the bot's computer. */
+export type SkillOnComputer = {
+  id: string;
+  name: string;
+  content: string;
+  files: Record<string, string>;
+};
+
+/** Agent Skills keep runnable code under scripts/; a skill with none needs no computer. */
+function hasScripts(files: Record<string, string>): boolean {
+  return Object.keys(files).some((file) => file.startsWith("scripts/"));
+}
+
+/**
+ * Reads a skill, or one of its files. `install` copies a skill with scripts to the run's
+ * computer and returns the folder it is in there; without a computer the skill is only read.
+ */
 export async function skillReadFromTool(
   prisma: PrismaClient,
   owner: SkillOwner,
   input: { name?: string; skillId?: string; file?: string },
+  install?: (skill: SkillOnComputer) => Promise<string>,
 ): Promise<Record<string, unknown>> {
   const [keys, hidden] = await Promise.all([
     prisma.agentSkill.findMany({
@@ -324,11 +341,17 @@ export async function skillReadFromTool(
           organizationId: true,
           content: true,
           files: true,
+          install: { select: { source: true } },
         },
       });
   const skill = builtin ?? (row && toRecord(row));
   if (!skill) return { error: "Skill not found." };
-  const files = skillFiles(row?.files, row?.id);
+  const { files, missed } = editCuratedSkillFiles(
+    row?.install?.source,
+    skillFiles(row?.files, row?.id),
+  );
+  if (missed.length)
+    getLogger().warn("skill.curated_edit_missed", { skill: skill.name, files: missed });
   const paths = Object.keys(files).sort();
   const wanted = input.file?.trim().replace(/^\.\//, "");
   if (wanted) {
@@ -338,7 +361,7 @@ export async function skillReadFromTool(
     // The source travels with the file, so a plugin's text still taints the run.
     return { name: skill.name, source: skill.source, file: wanted, content: text };
   }
-  return {
+  const result = {
     name: skill.name,
     description: skill.description,
     ...(skill.category ? { category: skill.category } : {}),
@@ -347,6 +370,14 @@ export async function skillReadFromTool(
     content: skill.content,
     ...(paths.length ? { files: paths } : {}),
   };
+  if (!install || !hasScripts(files)) return result;
+  try {
+    const folder = await install({ id: skill.id, name: skill.name, content: skill.content, files });
+    return { ...result, folder };
+  } catch (error) {
+    const reason = error instanceof Error ? error.message : "unknown error";
+    return { ...result, folderError: `Could not copy the skill to your computer: ${reason}` };
+  }
 }
 
 export async function skillCreateFromTool(
@@ -639,21 +670,6 @@ export async function skillDeleteFromTool(
   return { ok: true, name: existing.name };
 }
 
-type SkillManageOperation = { skillId?: string } & (
-  | { action: "create"; name: string; content: string; category?: string }
-  | {
-      action: "patch";
-      name: string;
-      old_string?: string;
-      new_string?: string;
-      replace_all?: boolean;
-      file_path?: string;
-      content?: string;
-    }
-  | { action: "write_file"; name: string; file_path: string; file_content: string }
-  | { action: "remove_file"; name: string; file_path: string }
-);
-
 class SkillManageError extends ClientError {
   constructor(message: string) {
     super("BAD_REQUEST", message);
@@ -671,7 +687,7 @@ const SKILL_ROW_SELECT = {
 } as const;
 
 export async function findOwnedSkillRow(
-  prisma: Pick<Prisma.TransactionClient, "agentSkill">,
+  prisma: Pick<Prisma.TransactionClient, "agentSkill" | "space">,
   owner: SkillOwner,
   input: SkillLookup,
 ): Promise<AgentSkillRow | undefined> {
@@ -685,7 +701,7 @@ export async function findOwnedSkillRow(
   if (!input.name?.trim()) return undefined;
   // The same name match and order as skill_read, so an edit lands on the skill the bot read.
   const rows = await prisma.agentSkill.findMany({
-    ...visibleSkillQuery(owner),
+    ...(await visibleSkillListQuery(prisma, owner)),
     select: { id: true, name: true },
   });
   const match = matchSkill(rows, input);
@@ -696,125 +712,6 @@ export async function findOwnedSkillRow(
   });
   // A rename between the two reads must not bind the renamed skill under the old name.
   return found && matchSkill([found], input) ? found : undefined;
-}
-
-function optionalText(value: unknown): string | undefined {
-  return value === undefined || value === null ? undefined : String(value);
-}
-
-export function parseSkillOperation(raw: unknown): SkillManageOperation | { error: string } {
-  if (!raw || typeof raw !== "object" || Array.isArray(raw)) return { error: "Invalid operation." };
-  const record = raw as Record<string, unknown>;
-  if (record.action != null && typeof record.action !== "string") {
-    return { error: "action must be text." };
-  }
-  if (record.name != null && typeof record.name !== "string") {
-    return { error: "name must be text." };
-  }
-  const action = optionalText(record.action) ?? "";
-  const name = (optionalText(record.name) ?? "").trim();
-  const skillId = optionalText(record.skillId)?.trim();
-  if (!name) return { error: "Every operation needs a skill name." };
-  const marks = rejectDirectionMarks(name);
-  if (marks) return { error: marks };
-  // Only a create takes a category; a patch would otherwise accept one and ignore it.
-  if (action !== "create" && record.category != null) {
-    return { error: "category applies to create; change it in SKILL.md instead." };
-  }
-  switch (action) {
-    case "create": {
-      if (record.content != null && typeof record.content !== "string") {
-        return { error: "create content must be text." };
-      }
-      if (record.category != null && typeof record.category !== "string") {
-        return { error: "category must be text." };
-      }
-      if (record.file_path != null || record.file_content != null) {
-        return { error: "create takes the main document; add files with write_file." };
-      }
-      const content = optionalText(record.content) ?? "";
-      if (!content.trim()) return { error: "create needs full SKILL.md content." };
-      const oversized = rejectOversizedContent(content);
-      if (oversized) return { error: oversized };
-      const category = optionalText(record.category)?.trim();
-      return {
-        action,
-        name,
-        content,
-        ...(category ? { category } : {}),
-        ...(skillId ? { skillId } : {}),
-      };
-    }
-    case "patch": {
-      for (const key of ["content", "old_string", "new_string"] as const) {
-        if (record[key] != null && typeof record[key] !== "string") {
-          return { error: `${key} must be text.` };
-        }
-      }
-      const content = optionalText(record.content);
-      const oldString = optionalText(record.old_string);
-      const newString = optionalText(record.new_string);
-      if (content !== undefined && (oldString !== undefined || newString !== undefined)) {
-        return { error: "patch takes either content or old_string/new_string, not both." };
-      }
-      if (content !== undefined && !content.trim()) {
-        return { error: "patch content cannot be blank." };
-      }
-      // Refused before an approval card, which would otherwise show text the save rejects.
-      const oversized = content === undefined ? undefined : rejectOversizedContent(content);
-      if (oversized) return { error: oversized };
-      if (content === undefined && (oldString === undefined || newString === undefined)) {
-        return { error: "patch needs content, or old_string and new_string." };
-      }
-      if (record.file_path !== undefined && record.file_path !== null) {
-        if (typeof record.file_path !== "string" || !record.file_path.trim()) {
-          return { error: "patch file_path must be a path." };
-        }
-      }
-      const filePath =
-        typeof record.file_path === "string" && record.file_path.trim()
-          ? record.file_path.trim()
-          : undefined;
-      if (content !== undefined && filePath && filePath !== "SKILL.md") {
-        return {
-          error:
-            "patch with content rewrites SKILL.md; omit file_path or use old_string and new_string for a file.",
-        };
-      }
-      return {
-        action,
-        name,
-        ...(content !== undefined
-          ? { content }
-          : { old_string: oldString!, new_string: newString! }),
-        ...(record.replace_all === true ? { replace_all: true } : {}),
-        ...(filePath ? { file_path: filePath } : {}),
-        ...(skillId ? { skillId } : {}),
-      };
-    }
-    case "write_file": {
-      // Text only, so the approval card shows the same path the write uses.
-      const filePath = typeof record.file_path === "string" ? record.file_path.trim() : "";
-      if (!filePath) return { error: "write_file needs file_path." };
-      if (typeof record.file_content !== "string") {
-        return { error: "write_file needs file_content." };
-      }
-      return {
-        action,
-        name,
-        file_path: filePath,
-        file_content: record.file_content,
-        ...(skillId ? { skillId } : {}),
-      };
-    }
-    case "remove_file": {
-      const filePath = typeof record.file_path === "string" ? record.file_path.trim() : "";
-      if (!filePath) return { error: "remove_file needs file_path." };
-      return { action, name, file_path: filePath, ...(skillId ? { skillId } : {}) };
-    }
-    default:
-      return { error: "Unknown skill action." };
-  }
 }
 
 async function applySkillOperation(

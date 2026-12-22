@@ -12,6 +12,7 @@ import {
   CARD_TITLE_ESCAPED_CHARACTERS,
   connectionToolActionLabel,
   instructionUpdateDiff,
+  markHiddenCharacters,
   messagingProviderName,
   parseSkillMd,
   redactSecrets,
@@ -25,6 +26,7 @@ import {
   USER_COMPUTER_SCREEN_TOOLS,
   userComputerAppName,
 } from "../computers/host/user-computer-tools.js";
+import { unscopedConnectorToolName } from "../integrations/connector-tool-name.js";
 
 export const MAX_APPROVAL_SUMMARY_LENGTH = 500;
 export const MAX_APPROVAL_DETAIL_LENGTH = 4_000;
@@ -74,6 +76,7 @@ function redactReceipt(receipt: AskReceipt, secrets: string[]): AskReceipt {
 }
 
 export type ApprovalCardOptions = {
+  emailPreview?: { blocked: string[]; to: string[]; cc: string[]; subject: string; text: string };
   reviewReason?: string;
   summary?: FleetCardSummary;
   batch?: ToolBatch;
@@ -83,14 +86,48 @@ export type ApprovalCardOptions = {
   allowOutgoingDraft?: boolean;
 };
 
-export function buildApprovalAskBlock(
+// A typed `\u{` shows its backslash as a marker too, so input cannot pass for a marked character.
+const markCardText = (text: string) => markHiddenCharacters(text.replace(/\\(?=u\{)/g, "\\u{5c}"));
+
+/** The card a person reads. Only its title and detail are marked, never the arguments that run. */
+export function buildApprovalAskBlock(...input: Parameters<typeof approvalAskBlock>): MessageBlock {
+  const block = approvalAskBlock(...input);
+  return {
+    ...block,
+    text: markCardText(block.text),
+    detail: block.detail && markCardText(block.detail),
+  };
+}
+
+function approvalAskBlock(
   effectId: string,
   toolName: string,
   args: Record<string, unknown>,
   secrets: string[],
   options?: ApprovalCardOptions,
-): MessageBlock {
+): Extract<MessageBlock, { kind: "ask" }> {
   const onceOnly = !toolAllowsStandingApproval(toolName) || Boolean(options?.onceOnly);
+  if (toolName === "send_email" && options?.emailPreview) {
+    const { blocked, to, cc, subject, text } = options.emailPreview;
+    return {
+      kind: "ask",
+      approvalEffectId: effectId,
+      status: "pending",
+      emailRecipients: blocked,
+      emailEnvelope: { to, cc },
+      text: `Send email to ${to.join(", ")}${cc.length ? ` (Cc: ${cc.join(", ")})` : ""}?`.replace(
+        new RegExp(CARD_TITLE_ESCAPED_CHARACTERS, "g"),
+        "\\$&",
+      ),
+      detailFormat: "text",
+      detail: `${subject}\n\n${text}`,
+      actions: [
+        { id: "allow", label: "Allow once" },
+        ...(onceOnly ? [] : [{ id: "always", label: "Allow recipients for this bot" }]),
+        { id: "deny", label: "Deny" },
+      ],
+    };
+  }
   const draft = options?.allowOutgoingDraft
     ? outgoingDraftForApproval(options, args, secrets)
     : undefined;
@@ -535,7 +572,7 @@ function argumentText(value: unknown): string {
  * `GMAIL_FETCH_EMAILS` reads "Gmail fetch emails" and `createIssue` reads "Create issue".
  */
 export function readableToolName(name: string): string {
-  const words = name
+  const words = unscopedConnectorToolName(name)
     // A connected server's tools carry our `mcp__` namespace, which means nothing to the reader.
     .replace(/^mcp__/, "")
     // An installed app's tools carry `installed__<installId>__`, whose id is no more readable.
@@ -558,9 +595,17 @@ function readableArgumentName(key: string): string {
     .join(" ");
 }
 
-/** Redacts every string inside a value, since JSON escaping could hide a secret from the card. */
+/** A number written out as text, such as a coordinate, can be a secret the run keeps hidden. */
+export function redactNumber(value: number, secrets: string[]): number | string {
+  const text = String(value);
+  const clean = redactSecrets(text, secrets);
+  return clean === text ? value : clean;
+}
+
+/** Redacts every string and number inside a value, since JSON escaping could hide a secret from the card. */
 function redactLeaves(value: unknown, secrets: string[]): unknown {
   if (typeof value === "string") return redactSecrets(value, secrets);
+  if (typeof value === "number") return redactNumber(value, secrets);
   if (Array.isArray(value)) return value.map((item) => redactLeaves(item, secrets));
   if (value && typeof value === "object")
     return Object.fromEntries(
@@ -620,18 +665,9 @@ function redactWritten(value: unknown, secrets: string[]): string {
 /** A skill batch whose action lines all fit on one card, so the owner sees every target. */
 export function skillBatchFitsOnCard(operations: unknown[], secrets: string[]): boolean {
   return (
-    skillManageCardLines(operations, secrets, false).actions.join("\n").length <=
+    markCardText(skillManageCardLines(operations, secrets, false).actions.join("\n")).length <=
     SKILL_ACTIONS_CARD_CHARS
   );
-}
-
-const BIDI_CONTROLS = /[\u061C\u200E\u200F\u202A-\u202E\u2066-\u2069]/gu;
-
-function spellOut(text: string, pattern: RegExp): string {
-  return text.replace(pattern, (char) => {
-    const code = char.codePointAt(0) ?? 0;
-    return code > 0xffff ? `\\u{${code.toString(16)}}` : `\\u${code.toString(16).padStart(4, "0")}`;
-  });
 }
 
 /** One line per action naming its skill and exact file, then the content each one writes. */
@@ -643,16 +679,10 @@ function skillManageCardLines(
   const actions: string[] = [];
   const previews: string[] = [];
   // Quoted, so a name or path with spaces, quotes or line breaks cannot read as another target.
-  // Invisible format characters (bidi overrides and the like) and line separators are spelled
-  // out, so they cannot make one target look like another.
-  const quoted = (text: string) =>
-    spellOut(JSON.stringify(redactSecrets(text, secrets)), /[\p{Cf}\p{Zl}\p{Zp}]/gu);
+  // The card marks hidden characters, so they cannot make one target look like another.
+  const quoted = (text: string) => JSON.stringify(redactSecrets(text, secrets));
   // Each preview line is quoted, so the text cannot pass for a heading or an action.
-  const fenced = (text: string) => text.replace(/^/gm, "> ");
-  // Content keeps emoji joiners; only direction controls, which can reorder what the card shows.
-  const preview = (text: string) => fenced(spellOut(redactWritten(text, secrets), BIDI_CONTROLS));
-  // Patch text is matched exactly, so every invisible character it adds or removes shows.
-  const exact = (text: string) => fenced(spellOut(redactWritten(text, secrets), /\p{Cf}/gu));
+  const preview = (text: string) => redactWritten(text, secrets).replace(/^/gm, "> ");
   for (const operation of operations) {
     if (!operation || typeof operation !== "object") continue;
     const op = operation as Record<string, unknown>;
@@ -712,10 +742,10 @@ function skillManageCardLines(
     }
     if (action !== "patch") continue;
     if (typeof op.old_string === "string") {
-      previews.push(`Old text for ${target}:\n${exact(op.old_string)}`);
+      previews.push(`Old text for ${target}:\n${preview(op.old_string)}`);
     }
     if (typeof op.new_string === "string") {
-      previews.push(`New text for ${target}:\n${exact(op.new_string)}`);
+      previews.push(`New text for ${target}:\n${preview(op.new_string)}`);
     }
   }
   return { actions, previews };
@@ -793,6 +823,11 @@ function draftKeys(
     : descriptor.keys;
 }
 
+function matchesDefault(expected: string | boolean | readonly [], value: unknown): boolean {
+  if (Array.isArray(expected)) return Array.isArray(value) && value.length === 0;
+  return value === expected;
+}
+
 function previewOutgoingDraft(
   descriptor: NonNullable<ConnectorTool["outgoingDraft"]>,
   args: Record<string, unknown>,
@@ -801,17 +836,33 @@ function previewOutgoingDraft(
   const { kind, source, defaults = {} } = descriptor;
   const keys = draftKeys(descriptor, args);
   const editable = new Set(Object.values(keys));
+  const preserved = new Set(descriptor.preservedKeys ?? []);
   // Attachments, extra recipients, formatting and other options stay on the full approval card.
   if (
-    Object.entries(args).some(
-      ([key, value]) =>
-        !editable.has(key) && (!Object.hasOwn(defaults, key) || value !== defaults[key]),
-    )
+    Object.entries(args).some(([key, value]) => {
+      if (editable.has(key)) return false;
+      if (Object.hasOwn(defaults, key) && matchesDefault(defaults[key]!, value)) return false;
+      if (preserved.has(key)) {
+        if (typeof value === "boolean") return false;
+        if (
+          typeof value === "string" &&
+          value.length > 0 &&
+          value === redactSecrets(value, secrets)
+        )
+          return false;
+      }
+      return true;
+    })
   )
     return undefined;
+  const rawTo = keys.to ? args[keys.to] : undefined;
+  const to =
+    kind === "email" && Array.isArray(rawTo) && rawTo.length === 1 && typeof rawTo[0] === "string"
+      ? rawTo[0]
+      : rawTo;
   const values = {
     kind,
-    ...(keys.to ? { to: args[keys.to] } : {}),
+    ...(keys.to ? { to } : {}),
     body: kind === "email" && !Object.hasOwn(args, keys.body) ? "" : args[keys.body],
     ...(keys.subject ? { subject: args[keys.subject] } : {}),
     ...(keys.replyTo ? { replyTo: args[keys.replyTo] } : {}),

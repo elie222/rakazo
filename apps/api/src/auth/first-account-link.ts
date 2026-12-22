@@ -1,7 +1,7 @@
 import { createHash, randomBytes } from "node:crypto";
 import { MESSAGING_EMAIL_SUFFIX } from "@rakazo/core";
 import type { Db, Prisma } from "@rakazo/db";
-import { runAsSystem } from "@rakazo/db";
+import { runAsSystem, spaceCreationOptions } from "@rakazo/db";
 
 const verificationId = "rakazo:first-account";
 const linkLifetimeMs = 15 * 60 * 1000;
@@ -63,7 +63,7 @@ export function withFirstAccountSetupTransaction<T>(
       await tx.$queryRaw`SELECT "id" FROM "deployment_settings" WHERE "id" = 'default' FOR UPDATE`;
       return work(tx);
     },
-    { timeout: 15_000 },
+    spaceCreationOptions(prisma, 1, 15_000),
   );
 }
 

@@ -1,4 +1,5 @@
 import { t } from "@lingui/core/macro";
+import type { VoiceTiming } from "@rakazo/contracts";
 import {
   ACTIVE_RUN_STATUSES,
   abortableDelay,
@@ -9,8 +10,10 @@ import {
   reduceThreadSnapshot,
   retryDelayMs,
   speechFromBlocks,
+  voiceTiming,
 } from "@rakazo/core";
 import { bestEffort } from "@rakazo/logging/best-effort";
+import { Alert, Platform } from "react-native";
 import type { ApiRequestContext } from "../api/api";
 import { captureApiRequestContext, rpc } from "../api/api";
 import { subscribeThread } from "../api/api-live";
@@ -18,7 +21,6 @@ import type { MobileMessage, MobileSnapshot } from "../api/mobile-types";
 import { currentSessionGeneration } from "../api/session";
 import { deviceLanguage, getActiveUiLocale } from "../i18n/i18n";
 import * as dictation from "../voice/dictation";
-import type { SpeechOwner } from "../voice/voice";
 import {
   createSpeechOwner,
   ensureVoiceConsent,
@@ -27,15 +29,24 @@ import {
   speakText,
   stopSpeaking,
 } from "../voice/voice";
-import { recordClip, transcribeClip } from "../voice/voice-clip";
+import { microphonePermission, recordClip, transcribeClip } from "../voice/voice-clip";
 import type { CallDeps, CallEnded, DictationHandlers } from "./call-session";
 import {
+  loadCallSoundsEnabled,
   playCallCue,
   preloadWaitSound,
   releaseWaitSound,
   startWaitSound,
   stopWaitSound,
 } from "./call-sounds";
+import type { NativeLiveAudioModule } from "./live-voice-client";
+import { startMobileLiveVoiceSession } from "./live-voice-client";
+
+async function loadNativeLiveAudio(): Promise<NativeLiveAudioModule | null> {
+  if (typeof WebSocket === "undefined") return null;
+  const { requireOptionalNativeModule } = await import("expo-modules-core");
+  return requireOptionalNativeModule<NativeLiveAudioModule>("RakazoLiveAudio");
+}
 
 /** A call that cannot reach the microphone or the server this many turns in a row hangs up. */
 export const MAX_TURN_FAILURES = 3;
@@ -52,6 +63,7 @@ export type CallDepsContext = {
   /** The session the call started in: a late request fails instead of going out with a newer one. */
   generation: number;
   requestContext?: ApiRequestContext;
+  deviceOnly?: boolean;
   /** The server rejected the call's session; `own` tells whether these deps still serve the call. */
   onUnauthorized: (own: CallDeps) => void;
   /** The live feed cannot go on: the call hangs up from the caller's side. */
@@ -64,6 +76,7 @@ export function productionDeps({
   callId: sessionCallId,
   autoLanguage,
   generation,
+  deviceOnly,
   requestContext,
   onUnauthorized,
   onFeedLost,
@@ -78,12 +91,40 @@ export function productionDeps({
       throw new Error(t`Something went wrong. Try again.`);
     return context;
   };
+  const reportTiming = (event: VoiceTiming) => {
+    const surface = Platform.OS;
+    if (
+      (surface !== "ios" && surface !== "android") ||
+      !requestContext ||
+      currentSessionGeneration() !== generation
+    )
+      return;
+    void bestEffort(
+      "report voice timing",
+      rpc(
+        "analytics/voiceTiming",
+        { ...event, surface },
+        { requestContext, skipSpaceAuthRecovery: true },
+      ),
+    );
+  };
+  let attemptedLive = false;
+  let turn: ReturnType<typeof voiceTiming> | undefined;
+  let onPlaybackStart: (() => void) | undefined;
   // The server rejected this call's session: stop listening instead of opening the
   // microphone for another turn. The next ordinary request handles the sign-out.
-  const endOnUnauthorized = async <T>(request: Promise<T>): Promise<T> => {
+  const sendTurn = async <T>(request: Promise<T>): Promise<T> => {
+    turn?.finish("superseded");
+    const current = voiceTiming(attemptedLive ? "fallback" : "regular", reportTiming);
+    turn = current;
+    onPlaybackStart = () => {
+      current.mark("playbackStartMs");
+      current.finish("playing");
+    };
     try {
       return await request;
     } catch (error) {
+      current.finish("error");
       if ((error as { status?: unknown }).status === 401) onUnauthorized(own);
       throw error;
     }
@@ -101,7 +142,7 @@ export function productionDeps({
         autoLanguage: autoLanguage(),
       }),
     send: (botId, text, clientNonce) =>
-      endOnUnauthorized(
+      sendTurn(
         callContext().then(async (requestContext) => {
           const sent = await threadGuard.run((expectedThreadId) =>
             rpc("threads/send", { botId, clientNonce, text, expectedThreadId }, { requestContext }),
@@ -110,7 +151,7 @@ export function productionDeps({
         }),
       ),
     answer: (botId, ask, clientNonce) =>
-      endOnUnauthorized(
+      sendTurn(
         callContext().then(async (requestContext) => {
           await threadGuard.run((expectedThreadId) =>
             rpc(
@@ -122,7 +163,7 @@ export function productionDeps({
         }),
       ),
     followUp: (botId, text, clientNonce) =>
-      endOnUnauthorized(
+      sendTurn(
         callContext().then(async (requestContext) => {
           await threadGuard.run((expectedThreadId) =>
             rpc(
@@ -133,9 +174,33 @@ export function productionDeps({
           );
         }),
       ),
-    endCall: async (botId, id) => closeCall(botId, id, await callContext()),
-    speak: (botId, text, queue) =>
-      speakReply(botId, text, speechOwner, sessionCallId, requestContext, queue),
+    finishTurnTiming: () => turn?.finish("ended"),
+    endCall: async (botId, callId, durationSeconds) => {
+      await rpc(
+        "threads/endCall",
+        { botId, callId, durationSeconds },
+        { requestContext: await callContext() },
+      );
+    },
+    speak: (botId, text, queue) => {
+      const current = turn;
+      current?.mark("replyReadyMs");
+      return speakReply(
+        text,
+        {
+          botId,
+          owner: speechOwner,
+          callId: sessionCallId,
+          requestContext,
+          deviceOnly,
+          onPlaybackStart,
+        },
+        queue,
+      ).catch((error) => {
+        if (!queue) current?.finish("error");
+        throw error;
+      });
+    },
     stopSpeaking: () => stopSpeaking(speechOwner),
     audio: setCallAudio,
     cue: playCallCue,
@@ -160,6 +225,19 @@ export function productionDeps({
         },
         requestContext,
       ),
+    startLive: (host) => {
+      attemptedLive = true;
+      return startMobileLiveVoiceSession(host, {
+        reportTiming,
+        loadNative: loadNativeLiveAudio,
+        warmMicrophone: Platform.OS === "ios",
+        restartStalledCapture: Platform.OS === "ios",
+        ensureConsent: (context) => ensureVoiceConsent(context, undefined, undefined, "live"),
+        requestMicPermission: microphonePermission,
+        callSoundsEnabled: loadCallSoundsEnabled,
+      });
+    },
+    showError: (message) => Alert.alert(message),
   };
   return own;
 }
@@ -172,24 +250,13 @@ async function dictateTurn(handlers: DictationHandlers, signal: AbortSignal): Pr
   return true;
 }
 
-async function closeCall(
-  botId: string,
-  id: string,
-  requestContext: ApiRequestContext,
-): Promise<void> {
-  await rpc("threads/endCall", { botId, callId: id }, { requestContext });
-}
-
 async function speakReply(
-  botId: string,
   text: string,
-  owner: SpeechOwner,
-  callId: string,
-  requestContext?: ApiRequestContext,
+  options: Parameters<typeof speakText>[1],
   queue = false,
 ): Promise<void> {
   const say = queue ? queueSpeech : speakText;
-  if (!(await say(text, { botId, owner, callId, requestContext }))) {
+  if (!(await say(text, options))) {
     throw new Error(t`Add a voice provider in Voice settings.`);
   }
 }

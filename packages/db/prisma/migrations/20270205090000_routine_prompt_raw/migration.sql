@@ -1,0 +1,1 @@
+ALTER TABLE "tasks" ADD COLUMN "routinePromptRaw" BOOLEAN NOT NULL DEFAULT false;

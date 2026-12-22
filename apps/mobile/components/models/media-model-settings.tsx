@@ -7,12 +7,14 @@ import type {
 } from "@rakazo/contracts";
 import { withConnectionName } from "@rakazo/contracts";
 import type { DataTag, QueryKey } from "@tanstack/react-query";
+import { View } from "react-native";
 import { errorText } from "../../lib/api/user-error";
 import type { ModelPickerRequest } from "../../lib/models/model-picker-selection";
 import { useLiveModelPicker } from "../../lib/models/model-picker-selection";
 import { queryClient, useSave } from "../../lib/query/query";
 import type { SettingsTarget } from "../../lib/query/settings-target";
 import { SettingsGroup, SettingsRow } from "../settings/settings-group";
+import { RowMenuButton, rowMenuStyles } from "./model-role-settings";
 
 const choiceKey = (choice: MediaModelChoice) =>
   JSON.stringify([choice.credentialId, choice.modelId]);
@@ -24,6 +26,7 @@ export function MediaModelSettings({
   scope,
   readKey,
   openPicker,
+  visible = true,
 }: {
   view: MediaModelsView;
   target: SettingsTarget;
@@ -31,12 +34,19 @@ export function MediaModelSettings({
   /** The screen's read of `view`, which a save answers with the new one. */
   readKey: DataTag<QueryKey, MediaModelsView, Error>;
   openPicker: (request: ModelPickerRequest) => string;
+  /** Keep the hook mounted while collapsed so an in-flight save cannot be overlapped on reopen. */
+  visible?: boolean;
 }) {
   const { t } = useLingui();
   const saving = useSave({
     target,
-    save: (input: { role: MediaModelRole; choice: MediaModelChoice }, send) =>
-      send("models/setMedia", { role: input.role, ...input.choice, scope }),
+    save: (input: { role: MediaModelRole; choice: MediaModelChoice | null }, send) =>
+      send("models/setMedia", {
+        role: input.role,
+        credentialId: input.choice?.credentialId ?? null,
+        modelId: input.choice?.modelId ?? null,
+        scope,
+      }),
     onSaved: (next) => queryClient.setQueryData(readKey, next),
   });
   const roles = (
@@ -45,9 +55,13 @@ export function MediaModelSettings({
       ["video", t`Video model`],
     ] as const
   ).filter(([role]) => view[role].options.length > 0);
+  function selectedChoice(role: MediaModelRole): MediaModelChoice | null {
+    if (saving.pending && saving.input?.role === role) return saving.input.choice;
+    return view[role].selected;
+  }
   function selectedKey(role: MediaModelRole) {
-    const pending = saving.pending && saving.input?.role === role ? saving.input.choice : null;
-    return choiceKey(pending ?? view[role].selected ?? { credentialId: "", modelId: "" });
+    const choice = selectedChoice(role);
+    return choice ? choiceKey(choice) : "";
   }
   const openMediaPicker = useLiveModelPicker(
     openPicker,
@@ -76,9 +90,16 @@ export function MediaModelSettings({
       };
     },
   );
-  if (roles.length === 0) return null;
+  if (!visible || roles.length === 0) return null;
   return roles.map(([role, title]) => {
-    const shown = view[role].options.find((option) => choiceKey(option) === selectedKey(role));
+    const shownKey = selectedKey(role);
+    const shown = shownKey
+      ? view[role].options.find((option) => choiceKey(option) === shownKey)
+      : undefined;
+    const emptyLabel = view[role].usesMainModel ? t`Same as main model` : t`None`;
+    const remove = () => {
+      if (!saving.pending) saving.run({ role, choice: null });
+    };
     return (
       <SettingsGroup
         key={role}
@@ -90,13 +111,42 @@ export function MediaModelSettings({
             : undefined
         }
       >
-        <SettingsRow
-          accessibilityRole="button"
-          title={shown?.label ?? t`Choose a model`}
-          detail={shown?.connectionLabel}
-          disabled={saving.pending}
-          onPress={() => openMediaPicker({ role, title })}
-        />
+        {shown ? (
+          <View style={rowMenuStyles.row}>
+            <View style={rowMenuStyles.content}>
+              <SettingsRow
+                accessibilityRole="button"
+                title={shown.label}
+                detail={shown.connectionLabel}
+                disabled={saving.pending}
+                onPress={() => openMediaPicker({ role, title })}
+                accessibilityActions={[{ name: "remove", label: t`Remove` }]}
+                onAccessibilityAction={remove}
+              />
+            </View>
+            <RowMenuButton
+              title={shown.label}
+              connection={shown.connectionLabel}
+              actions={[
+                {
+                  id: "remove",
+                  title: t`Remove`,
+                  image: "minus.circle",
+                  attributes: { destructive: true },
+                },
+              ]}
+              disabled={saving.pending}
+              onAction={remove}
+            />
+          </View>
+        ) : (
+          <SettingsRow
+            accessibilityRole="button"
+            title={emptyLabel}
+            disabled={saving.pending}
+            onPress={() => openMediaPicker({ role, title })}
+          />
+        )}
       </SettingsGroup>
     );
   });

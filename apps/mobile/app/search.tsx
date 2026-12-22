@@ -3,6 +3,7 @@ import { useTimeout } from "@rakazo/chat-ui/hooks";
 import { botColors, typeScale } from "@rakazo/ui-tokens";
 import type { NativeStackNavigationProp } from "expo-router";
 import { useFocusEffect, useNavigation, useRouter } from "expo-router";
+import type { ReactElement } from "react";
 import {
   useCallback,
   useContext,
@@ -12,7 +13,7 @@ import {
   useState,
   useSyncExternalStore,
 } from "react";
-import type { TextInputInstance } from "react-native";
+import type { StyleProp, TextInputInstance, TextStyle } from "react-native";
 import {
   AccessibilityInfo,
   Alert,
@@ -46,6 +47,7 @@ import { getSearchInbox, subscribeSearchInbox } from "../lib/search/search-inbox
 import type { SearchSheetRow } from "../lib/search/search-sheet";
 import { searchSheetRows } from "../lib/search/search-sheet";
 import { useSearch } from "../lib/search/use-search";
+import { selectSpaceAcrossOrganizations } from "../lib/spaces/organizations";
 
 const kindIcons = {
   conversation: { ios: "bubble.left.and.bubble.right", android: "chatbubbles-outline" },
@@ -70,6 +72,7 @@ export default function SearchSheet() {
   const field = useRef<TextInputInstance>(null);
   const opening = useRef(false);
   const attempt = useRef(0);
+  const rollback = useRef<{ from: number; to: number; target: string | null } | null>(null);
   const focused = useRef(false);
   const [query, setQuery] = useState("");
   const spaces = useSyncExternalStore(subscribeSearchInbox, getSearchInbox);
@@ -126,7 +129,8 @@ export default function SearchSheet() {
     opening.current = true;
     const currentAttempt = ++attempt.current;
     const isCurrent = () => focused.current && attempt.current === currentAttempt;
-    const previousSpaceId = selectedSpaceId();
+    let previousSpaceId = selectedSpaceId();
+    const initialSeq = spaceSelectionSeq();
     const generation = currentSessionGeneration();
     const apiBase = currentApiBase();
     let selected = false;
@@ -134,11 +138,21 @@ export default function SearchSheet() {
     let navigated = false;
     try {
       if (row.spaceId) {
-        const selection = selectSpace(row.spaceId);
-        selectionSeq = spaceSelectionSeq();
-        selected = await selection;
+        selected = await selectSpaceAcrossOrganizations(row.spaceId, async (spaceId) => {
+          const seq = spaceSelectionSeq();
+          if (!isCurrent()) return false;
+          const restore = rollback.current?.to === seq ? rollback.current : null;
+          if (initialSeq !== seq && restore?.from !== initialSeq) return false;
+          // Restoration claims its sequence before storage cleanup changes the selected space.
+          previousSpaceId = restore ? restore.target : selectedSpaceId();
+          const selection = selectSpace(spaceId);
+          selectionSeq = spaceSelectionSeq();
+          return selection;
+        });
         if (
           !isCurrent() ||
+          generation !== currentSessionGeneration() ||
+          apiBase !== currentApiBase() ||
           selectionSeq !== spaceSelectionSeq() ||
           (selected && selectedSpaceId() !== row.spaceId)
         )
@@ -151,8 +165,10 @@ export default function SearchSheet() {
       await KeyboardController.dismiss();
       if (
         !isCurrent() ||
-        (selectionSeq !== undefined &&
-          (selectionSeq !== spaceSelectionSeq() || selectedSpaceId() !== row.spaceId))
+        generation !== currentSessionGeneration() ||
+        apiBase !== currentApiBase() ||
+        (selectionSeq ?? initialSeq) !== spaceSelectionSeq() ||
+        (selectionSeq !== undefined && selectedSpaceId() !== row.spaceId)
       )
         return;
       // Replace removes the sheet from history while preserving messageId search jumps.
@@ -170,7 +186,9 @@ export default function SearchSheet() {
         generation === currentSessionGeneration() &&
         apiBase === currentApiBase()
       ) {
-        await selectSpace(previousSpaceId ?? "").catch(() => false);
+        const restored = selectSpace(previousSpaceId ?? "");
+        rollback.current = { from: selectionSeq, to: spaceSelectionSeq(), target: previousSpaceId };
+        await restored.catch(() => false);
       }
       if (isCurrent()) opening.current = false;
     }
@@ -297,7 +315,7 @@ export default function SearchSheet() {
               </View>
               {/* Two lines, so the matched words fit after the text before them. */}
               <Text numberOfLines={2} style={styles.preview}>
-                {item.preview}
+                {highlightSearchPreview(item.preview, query, styles.previewMatch)}
               </Text>
             </View>
           </Pressable>
@@ -361,8 +379,35 @@ function createStyles() {
       ...typeScale.secondary,
       writingDirection: "auto",
     },
+    previewMatch: {
+      color: native.label,
+      fontWeight: "600",
+    },
     empty: { color: native.secondaryLabel, fontSize: 16, paddingHorizontal: 20, paddingTop: 28 },
     failure: { alignItems: "flex-start", gap: 12, paddingHorizontal: 20, paddingTop: 28 },
     error: { color: tokens.destructive, fontSize: 14 },
   });
+}
+
+function highlightSearchPreview(preview: string, query: string, matchStyle: StyleProp<TextStyle>) {
+  const needle = query.trim();
+  if (!needle) return preview;
+  const lowerPreview = preview.toLowerCase();
+  const lowerNeedle = needle.toLowerCase();
+  const parts: Array<string | ReactElement> = [];
+  let start = 0;
+  let matchIndex = lowerPreview.indexOf(lowerNeedle, start);
+  while (matchIndex !== -1) {
+    if (matchIndex > start) parts.push(preview.slice(start, matchIndex));
+    parts.push(
+      <Text key={matchIndex} style={matchStyle}>
+        {preview.slice(matchIndex, matchIndex + needle.length)}
+      </Text>,
+    );
+    start = matchIndex + needle.length;
+    matchIndex = lowerPreview.indexOf(lowerNeedle, start);
+  }
+  if (parts.length === 0) return preview;
+  if (start < preview.length) parts.push(preview.slice(start));
+  return parts;
 }

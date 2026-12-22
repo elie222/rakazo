@@ -82,10 +82,6 @@ export function isAgedStuckWork(
   return stuckWorkAgeMs(updatedAt, new Date(now)) >= STUCK_WORK_NOTIFY_AFTER_MS;
 }
 
-export function stuckWorkExpiredNonce(runId: string): string {
-  return `stuck-expired:${runId}`;
-}
-
 /** Status line left in the thread when the wait is cancelled. */
 export function stuckWorkStatusMessage(status: ExpirableWaitStatus): string {
   switch (status) {

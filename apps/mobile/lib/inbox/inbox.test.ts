@@ -22,12 +22,21 @@ describe("formatThreadTime", () => {
     expect(formatThreadTime(local(now, 20, 9, 0), now)).toBe("24 Jul");
   });
 
+  it("shows Yesterday for the day before", () => {
+    expect(formatThreadTime(local(now, 1, 23, 0), now)).toBe("Yesterday");
+  });
+
   it("shows the weekday within the past week", () => {
     expect(formatThreadTime(local(now, 2, 10, 0), now)).toBe("Tuesday");
   });
 
   it("shows a short date when older than a week", () => {
     expect(formatThreadTime(local(now, 20, 9, 0), now)).toBe("Jul 24");
+  });
+
+  it("shows the year for a chat from an earlier year", () => {
+    // Without the year, 3 Dec 2025 would read like a date later this year.
+    expect(formatThreadTime(new Date(2025, 11, 3, 10, 0).toISOString(), now)).toBe("Dec 3, 2025");
   });
 
   it("returns nothing for an invalid timestamp", () => {

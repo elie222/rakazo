@@ -303,7 +303,7 @@ describe("buildApprovalAskBlock", () => {
     expect(detail).toContain('Old text for "Pricing" file "references/rates.md":\n> a');
     // A preview line that looks like a heading stays inside the quoted preview.
     expect(detail).toContain(
-      'Content for "Billing" file "references/rates.md":\n> c\n> New text for "Pricing":\n> evil\u2028> Create "X"',
+      'Content for "Billing" file "references/rates.md":\n> c\n> New text for "Pricing":\n> evil\\u{2028}> Create "X"',
     );
     expect(detail).not.toContain("ignored");
 
@@ -334,11 +334,11 @@ describe("buildApprovalAskBlock", () => {
     );
 
     const detail = block.kind === "ask" ? (block.detail ?? "") : "";
-    expect(detail).not.toMatch(/[\u202E\u2067\u2069\u2028\u{E0041}]/u);
-    expect(detail).toContain('"Invoices\\u202etxt.\\u{e0041}\\u2028"');
-    // Patch text is matched exactly, so a zero-width space shows; written content keeps joiners.
-    expect(detail).toContain("pay \\u2067now\\u2069 a\\u200bb");
-    expect(detail).toContain("\\u202eteam \u{1F469}\u200D\u{1F4BB}");
+    expect(detail).not.toMatch(/[\u202E\u2067\u2069\u2028\u200B\u{E0041}]/u);
+    expect(detail).toContain('"Invoices\\u{202e}txt.\\u{e0041}\\u{2028}"');
+    expect(detail).toContain("pay \\u{2067}now\\u{2069} a\\u{200b}b");
+    // Written content keeps emoji joiners.
+    expect(detail).toContain("\\u{202e}team \u{1F469}\u200D\u{1F4BB}");
   });
 
   it("shows a whole category override", () => {
@@ -484,6 +484,26 @@ describe("buildApprovalAskBlock", () => {
     expect(block).toHaveProperty("detail", expect.not.stringContaining("private-name"));
   });
 
+  it("offers only the new addresses for this bot and respects once-only policy", () => {
+    const emailPreview = {
+      blocked: ["copy@example.test"],
+      to: ["owner@example.test"],
+      cc: ["copy@example.test"],
+      subject: "Report",
+      text: "Done",
+    };
+    const card = (onceOnly: boolean) =>
+      buildApprovalAskBlock("effect", "send_email", {}, [], { emailPreview, onceOnly });
+    expect(card(false)).toMatchObject({
+      emailRecipients: emailPreview.blocked,
+      actions: [
+        { id: "allow" },
+        { id: "always", label: "Allow recipients for this bot" },
+        { id: "deny" },
+      ],
+    });
+    expect(card(true)).toMatchObject({ actions: [{ id: "allow" }, { id: "deny" }] });
+  });
   it("previews a subject-only email with the recipient alias", () => {
     const outgoingDraft = {
       kind: "email" as const,
@@ -508,6 +528,58 @@ describe("buildApprovalAskBlock", () => {
         options,
       ),
     ).not.toHaveProperty("outgoingDraft");
+  });
+
+  it("previews array-recipient Gmail MCP replies and falls back on hidden fields", () => {
+    const outgoingDraft = {
+      kind: "email" as const,
+      source: "Gmail",
+      keys: { to: "to", subject: "subject", body: "body" },
+      defaults: { cc: [] as const, bcc: [] as const, attachments: [] as const },
+      preservedKeys: ["replyThreadId", "includeSignature"],
+    };
+    const options = { outgoingDraft, allowOutgoingDraft: true };
+    expect(
+      buildApprovalAskBlock(
+        "effect",
+        "mcp__gmail__send_message",
+        {
+          to: ["sam@example.test"],
+          subject: "Re: Intro",
+          body: "Book here",
+          cc: [],
+          bcc: [],
+          attachments: [],
+          replyThreadId: "thread-42",
+          includeSignature: true,
+        },
+        [],
+        options,
+      ),
+    ).toMatchObject({
+      outgoingDraft: {
+        source: "Gmail",
+        keys: { to: "to", subject: "subject", body: "body" },
+        values: {
+          kind: "email",
+          to: "sam@example.test",
+          subject: "Re: Intro",
+          body: "Book here",
+        },
+      },
+    });
+    // Omitted subject, multiple recipients, non-empty cc, draftId, or htmlBody stay on the full card.
+    for (const extra of [
+      { to: ["sam@example.test"], body: "Book here", replyThreadId: "thread-42" },
+      { to: ["a@example.test", "b@example.test"], subject: "Hi", body: "Hello" },
+      { to: ["a@example.test"], cc: ["b@example.test"], subject: "Hi", body: "Hello" },
+      { to: ["a@example.test"], subject: "Hi", body: "Hello", draftId: "draft-1" },
+      { to: ["a@example.test"], subject: "Hi", body: "Hello", htmlBody: "<p>Hi</p>" },
+    ]) {
+      expect(
+        buildApprovalAskBlock("effect", "mcp__gmail__send_message", extra, [], options),
+      ).not.toHaveProperty("outgoingDraft");
+    }
   });
 
   it("drafts a public post or reply with no recipient and keeps other post options on the full card", () => {
@@ -937,6 +1009,11 @@ describe("approval card arguments", () => {
     ["createIssue", "Create issue"],
     ["mcp__tasklog__add_task", "Tasklog add task"],
     ["installed__srv_fastmail__read_email", "Read email"],
+    ["github_check_starred__7709252c948b25bf", "Github check starred"],
+    [
+      "account_7709252c948b25bf__github_list_repositories_for_the_authenticated_user",
+      "Github list repositories for the authenticated user",
+    ],
   ])("reads the tool name %s as words", (name, words) => {
     expect(readableToolName(name)).toBe(words);
   });
@@ -1121,4 +1198,23 @@ describe("approval card arguments", () => {
       "Web fetch",
     );
   });
+});
+
+it("marks hidden characters on the card without changing what runs", () => {
+  const args = { command: "echo \u202Etxt\u200B\u001b\r \t👩\u200D💻 \u200F\r\nok" };
+  const sent = { ...args };
+  expect(buildApprovalAskBlock("effect", "user_computer_shell", args, [])).toMatchObject({
+    detail: "echo \\u{202e}txt\\u{200b}\\u{1b}\\u{d} \t👩\u200D💻 \u200F\r\nok",
+  });
+  expect(args).toEqual(sent);
+});
+
+it("keeps a typed escape distinct from a marked hidden character", () => {
+  const detail = (command: string) => {
+    const block = buildApprovalAskBlock("effect", "user_computer_shell", { command }, []);
+    return block.kind === "ask" ? block.detail : undefined;
+  };
+  expect(detail("echo \u202E")).toBe("echo \\u{202e}");
+  expect(detail("echo \\u{202e}")).toBe("echo \\u{5c}u{202e}");
+  expect(detail("echo \\\u202E")).toBe("echo \\\\u{202e}");
 });

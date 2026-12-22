@@ -8,7 +8,7 @@ on:
       - "scripts/checks/dependency-audit.mjs"
       - "pnpm-lock.yaml"
       - "infra/sandboxes/protected-browser/package*.json"
-      # Its auditConfig lists the advisories the audit ignores.
+      # Workspace settings can change which advisories pnpm reports.
       - "pnpm-workspace.yaml"
       # Its packageManager field picks the pnpm that runs the audit.
       - "package.json"

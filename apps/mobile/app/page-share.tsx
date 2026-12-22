@@ -1,5 +1,5 @@
 import { useLingui } from "@lingui/react/macro";
-import type { PageVisibility } from "@rakazo/contracts";
+import type { PageAccessLevel, PageVisibility } from "@rakazo/contracts";
 import { accountDisplay } from "@rakazo/core";
 import * as Clipboard from "expo-clipboard";
 import { useLocalSearchParams } from "expo-router";
@@ -15,8 +15,10 @@ import {
   Text,
   View,
 } from "react-native";
+import { NativeMenuPicker } from "../components/native/native-menu-picker";
 import { NativeSymbol } from "../components/native/native-symbol";
 import {
+  SettingsFooter,
   SettingsGroup,
   SettingsInputRow,
   SettingsRow,
@@ -32,7 +34,8 @@ import { rpcQuery, useSave } from "../lib/query/query";
 import { useScreenQuery } from "../lib/query/screen-query";
 
 type ShareAction =
-  | { kind: "visibility"; value: PageVisibility }
+  | { kind: "visibility"; value: PageVisibility; spaceAccess?: PageAccessLevel }
+  | { kind: "access"; value: string; access: PageAccessLevel }
   | { kind: "add" | "revoke"; value: string };
 
 export default function PageShareScreen() {
@@ -54,7 +57,13 @@ export default function PageShareScreen() {
   const save = useSave({
     save: async (action: ShareAction, send) => {
       if (action.kind === "visibility")
-        await send("pages/setVisibility", { pageId, visibility: action.value });
+        await send("pages/setVisibility", {
+          pageId,
+          visibility: action.value,
+          spaceAccess: action.spaceAccess,
+        });
+      else if (action.kind === "access")
+        await send("pageReviews/grant", { pageId, email: action.value, access: action.access });
       else if (action.kind === "add")
         await send("pageReviews/grant", { pageId, email: action.value });
       else await send("pageReviews/revoke", { pageId, grantId: action.value });
@@ -88,6 +97,32 @@ export default function PageShareScreen() {
   const grantsError = shown === "people" ? grants.error : null;
   const link = !save.pending && shown ? page.data.shareUrl : null;
   const owner = accountDisplay(page.data.owner, t`You`);
+  const sharing = page.data.sharing;
+  const spaceAccess = shown === "people" ? (sharing?.spaceAccess ?? null) : null;
+  const audience = spaceAccess ? "space" : shown;
+  const lists = sharing?.lists.join(", ");
+  const accessPicker = (
+    label: string,
+    value: PageAccessLevel,
+    onChange: (access: PageAccessLevel) => void,
+    onRemove?: () => void,
+  ) =>
+    sharing?.editable ? (
+      <NativeMenuPicker
+        label={label}
+        choices={[
+          { key: "view", label: t`Can view` },
+          { key: "edit", label: t`Can edit` },
+          ...(onRemove ? [{ key: "remove", label: t`Remove access` }] : []),
+        ]}
+        value={value}
+        onChange={(key) => {
+          if (save.pending || key === value) return;
+          if (key === "remove") onRemove?.();
+          else onChange(key === "edit" ? "edit" : "view");
+        }}
+      />
+    ) : undefined;
   const options = [
     {
       value: "private",
@@ -101,6 +136,17 @@ export default function PageShareScreen() {
             ? t`The shared link stops working`
             : undefined,
     },
+    ...(sharing?.hasSpaceMembers || spaceAccess
+      ? [
+          {
+            value: "space" as const,
+            title: t`Everyone in this Space`,
+            ios: "building.2" as const,
+            android: "business-outline" as const,
+            detail: shown === "link" ? t`The shared link stops working` : undefined,
+          },
+        ]
+      : []),
     {
       value: "people",
       title: t`Specific people`,
@@ -113,12 +159,17 @@ export default function PageShareScreen() {
       title: t`Anyone with the link`,
       ios: "globe",
       android: "globe-outline",
-      detail:
-        shown === "people" ? t`Anyone can view. Removes people you added.` : t`No sign-in needed`,
+      disabled: Boolean(lists),
+      detail: lists
+        ? t`Not for pages that show lists`
+        : shown === "people"
+          ? t`Anyone can view. Removes people you added.`
+          : t`No sign-in needed`,
     },
   ] as const;
   return (
     <ScrollView
+      keyboardShouldPersistTaps="handled"
       style={sideInsets}
       contentInsetAdjustmentBehavior="automatic"
       contentContainerStyle={styles.content}
@@ -127,19 +178,20 @@ export default function PageShareScreen() {
         <SettingsRow title={owner.label} value={t`Owner`} />
       </SettingsGroup>
       <SettingsGroup label={t`Who can view`}>
-        {options.map(({ value, title, ios, android, detail }) => (
+        {options.map(({ value, title, ios, android, detail, ...option }) => (
           <SettingsRow
             key={value}
             title={title}
             detail={detail}
             accessibilityRole="radio"
-            accessibilityState={{ checked: shown === value }}
-            disabled={save.pending}
+            accessibilityState={{ checked: audience === value }}
+            disabled={save.pending || ("disabled" in option && option.disabled)}
+            dimmed={"disabled" in option && option.disabled}
             leading={
               <NativeSymbol ios={ios} android={android} size={18} color={tokens.foreground} />
             }
             trailing={
-              shown === value ? (
+              audience === value ? (
                 <NativeSymbol
                   ios="checkmark"
                   android="checkmark"
@@ -149,13 +201,30 @@ export default function PageShareScreen() {
               ) : null
             }
             onPress={() => {
-              if (shown === value) return;
+              if (audience === value) return;
               setCopied(false);
-              save.run({ kind: "visibility", value });
+              save.run(
+                value === "space"
+                  ? { kind: "visibility", value: "people", spaceAccess: "view" }
+                  : { kind: "visibility", value },
+              );
             }}
           />
         ))}
       </SettingsGroup>
+      {spaceAccess && sharing?.editable ? (
+        <SettingsGroup>
+          <SettingsRow
+            title={t`Everyone in this Space`}
+            trailing={accessPicker(t`What everyone in this Space can do`, spaceAccess, (access) =>
+              save.run({ kind: "visibility", value: "people", spaceAccess: access }),
+            )}
+          />
+        </SettingsGroup>
+      ) : null}
+      {lists ? (
+        <SettingsFooter>{t`People you share with see your lists on this page: ${lists}`}</SettingsFooter>
+      ) : null}
       {page.isError ? (
         <PageLoadFailure
           error={page.error}
@@ -185,23 +254,33 @@ export default function PageShareScreen() {
           />
           {grants.isError
             ? null
-            : grants.data?.map((person) => (
-                <SettingsRow
-                  key={person.id}
-                  title={person.email}
-                  disabled={save.pending}
-                  onPress={() =>
-                    Alert.alert(t`Remove access?`, person.email, [
-                      { text: t`Cancel`, style: "cancel" },
-                      {
-                        text: t`Remove access`,
-                        style: "destructive",
-                        onPress: () => save.run({ kind: "revoke", value: person.id }),
-                      },
-                    ])
-                  }
-                />
-              ))}
+            : grants.data?.map((person) => {
+                const remove = () =>
+                  Alert.alert(t`Remove access?`, person.email, [
+                    { text: t`Cancel`, style: "cancel" },
+                    {
+                      text: t`Remove access`,
+                      style: "destructive",
+                      onPress: () => save.run({ kind: "revoke", value: person.id }),
+                    },
+                  ]);
+                const picker = accessPicker(
+                  t`What ${person.email} can do`,
+                  person.access,
+                  (access) => save.run({ kind: "access", value: person.email, access }),
+                  remove,
+                );
+                return (
+                  <SettingsRow
+                    key={person.id}
+                    title={person.email}
+                    disabled={save.pending}
+                    trailing={picker}
+                    // A row and the menu inside it would both take the same tap.
+                    onPress={picker ? undefined : remove}
+                  />
+                );
+              })}
         </SettingsGroup>
       ) : null}
       {save.error || linkProblem || grantsError ? (

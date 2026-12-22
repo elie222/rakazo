@@ -17,9 +17,10 @@ import type { InboxItem, InboxSpace } from "../../lib/inbox/inbox-spaces";
 import { inboxItemKey, spaceInboxItems } from "../../lib/inbox/inbox-spaces";
 import { useCollapsedSections } from "../../lib/inbox/sections/use-collapsed-sections";
 import { useInboxDay } from "../../lib/inbox/use-inbox-day";
+import { useInboxView } from "../../lib/inbox/use-inbox-view";
 import { scheduleFocusPrompt } from "../../lib/notifications/focus-prompt";
 import type { SaveSend } from "../../lib/query/query";
-import { usePublishSearchInbox } from "../../lib/search/use-publish-search-inbox";
+import { searchSheetRows } from "../../lib/search/search-sheet";
 import type { NativeRowMenu } from "../native/native-row";
 import { useInboxRenderItem } from "./inbox-render-item";
 import { BotRow } from "./inbox-rows";
@@ -672,7 +673,7 @@ it("collapses a section from its heading and keeps the choice for the account", 
 it("waits for a saved or live inbox before publishing a remounted session's search roster", () => {
   const publish = ui.setSearchInbox.mockReset();
   function PublishRoster({ me, inboxSpaces }: { me: object | null; inboxSpaces: InboxSpace[] }) {
-    usePublishSearchInbox(inboxSpaces, me !== null);
+    useInboxView(inboxSpaces, me !== null, null);
     return null;
   }
   const me = { spaceId: "space-a" };
@@ -693,6 +694,32 @@ it("waits for a saved or live inbox before publishing a remounted session's sear
   // A loaded inbox may legitimately become empty; only the initial placeholder is skipped.
   render(<PublishRoster key="session-2" me={me} inboxSpaces={[]} />);
   expect(publish).toHaveBeenLastCalledWith([]);
+});
+
+it("keeps blank and typed search results across organizations while the inbox is filtered", () => {
+  const roster = ["active", "other"].map((id) => ({
+    id,
+    name: id,
+    inboxOrganization: { id, name: id },
+    isDefault: true,
+    hasContent: true,
+    bots: [{ id, spaceId: id, name: `Helper ${id}`, preview: "" } as MobileBot],
+    groups: [],
+    botSections: [],
+  }));
+  function FilteredInbox() {
+    const view = useInboxView(roster, true, "other");
+    return <span>{view.spaces.map((space) => space.id).join()}</span>;
+  }
+  render(<FilteredInbox />);
+  expect(container.textContent).toBe("other");
+  const published = ui.setSearchInbox.mock.lastCall![0];
+  for (const query of ["", "Helper"]) {
+    expect(searchSheetRows(published, query, []).map((row) => row.spaceId)).toEqual([
+      "active",
+      "other",
+    ]);
+  }
 });
 
 it("opens bots in each space in share mode without swipe actions or long-press menus", () => {

@@ -149,15 +149,34 @@ describe("optional Parallel web provider", () => {
         {
           url: "https://example.test/first",
           title: "First",
+          publish_date: "2026-07-28",
           excerpts: ["a".repeat(600_000), "b".repeat(600_000)],
         },
-        { url: "https://example.test/second", title: "Second", excerpts: ["second"] },
+        {
+          url: "https://example.test/second",
+          title: "Second",
+          publish_date: "last week",
+          excerpts: ["second"],
+        },
       ],
     };
     const peer = parallelMcpFixture({ result: { content: [], structuredContent: data } });
     const provider = createWebProvider("parallel", peer.network);
     expect(await webSearchFromTool(provider, context, { query: "q", maxResults: 1 })).toEqual({
-      results: [{ url: "https://example.test/first", title: "First", snippet: "a".repeat(8_000) }],
+      results: [
+        {
+          url: "https://example.test/first",
+          title: "First",
+          snippet: "a".repeat(8_000),
+          published: "2026-07-28",
+        },
+      ],
+    });
+    expect(await webSearchFromTool(provider, context, { query: "q", maxResults: 2 })).toEqual({
+      results: [
+        expect.objectContaining({ title: "First" }),
+        { url: "https://example.test/second", title: "Second", snippet: "second" },
+      ],
     });
     expect(
       await webFetchFromTool(provider, context, {

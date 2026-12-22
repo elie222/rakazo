@@ -55,7 +55,12 @@ function makePrisma(
 ) {
   const store = [...rows];
   const client = {
-    space: { findFirst: vi.fn(async () => ({ organizationId: "org-1" })) },
+    space: {
+      findFirst: vi.fn(async () => ({
+        organizationId: "org-1",
+        organization: { allowPersonalPlugins: true, members: [{ id: "member" }] },
+      })),
+    },
     agentSkill: {
       // Personal rows first, as VISIBLE_SKILL_ORDER sorts them.
       findMany: vi.fn(async ({ where }: { where?: Scope } = {}) =>
@@ -1320,6 +1325,7 @@ describe("findOwnedSkillRow", () => {
     };
     const wrong = { ...right, id: "wrong", name: "100% archived" };
     const prisma = {
+      space: { findFirst: async () => null },
       agentSkill: {
         findFirst: async ({ where }: { where: { id?: string } }) =>
           where.id === right.id ? right : wrong,
@@ -1346,6 +1352,7 @@ describe("findOwnedSkillRow", () => {
       organizationId: null,
     };
     const prisma = {
+      space: { findFirst: async () => null },
       agentSkill: {
         findFirst: async () => renamed,
         findMany: async () => [{ id: "skill-1", name: "Invoices" }],
@@ -1371,6 +1378,7 @@ describe("findOwnedSkillRow", () => {
     const legacy = row("legacy", " Notes ", null);
     const shared = row("shared", "Notes", "org-1");
     const prisma = {
+      space: { findFirst: async () => null },
       agentSkill: {
         findFirst: async ({ where }: { where: { id?: string } }) =>
           where.id === legacy.id ? legacy : shared,

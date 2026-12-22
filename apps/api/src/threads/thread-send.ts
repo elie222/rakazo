@@ -1,6 +1,6 @@
 import { ORPCError } from "@orpc/server";
 import type { CodexLiveCatalog } from "@rakazo/adapters";
-import { nativeCalendarDeviceDigest } from "@rakazo/adapters";
+import { isStopMessage, nativeCalendarDeviceDigest } from "@rakazo/adapters";
 import type { Actor } from "@rakazo/contracts";
 import { AttachmentValidationError, ClientError, MODEL_REQUIRED_SEND_ERROR } from "@rakazo/core";
 import type { PrismaClient } from "@rakazo/db";
@@ -8,13 +8,13 @@ import { assertTeachingSendAllowed } from "../bots/taught-skills.js";
 import type { RouterDeps } from "../router.js";
 import { botsRunOwnModels, modelSetup } from "../routes/shared.js";
 import { assertShownThread } from "./chat-moved.js";
-import { isStopMessage } from "./thread-stop.js";
+import { sendThreadMessage } from "./thread-dispatch.js";
 import { takeoverReleaser } from "./thread-takeover.js";
 import {
+  groupMentionPeople,
   replyParentBotId,
   resolveThreadTarget,
   sendTargetBotIds,
-  sendThreadMessage,
 } from "./thread-target.js";
 
 export type UserSendInput = Parameters<typeof sendThreadMessage>[3] & {
@@ -39,11 +39,18 @@ export async function sendAsUser(
   const target = await resolveThreadTarget(deps.prisma, actor, input);
   assertShownThread(target, input.expectedThreadId);
   // A bot with its own runnable model needs no main model, and stopping work needs none.
-  const replied =
-    target.kind === "group" ? await replyParentBotId(deps.prisma, target, input) : undefined;
-  const noModel =
-    setup.needsModel &&
-    !(await botsRunOwnModels(deps, actor, sendTargetBotIds(target, input, replied)));
+  let noModel = false;
+  if (setup.needsModel) {
+    const [replied, people] =
+      target.kind === "group"
+        ? await Promise.all([
+            replyParentBotId(deps.prisma, target, input),
+            groupMentionPeople(deps.prisma, actor, input),
+          ])
+        : [undefined, []];
+    const botIds = sendTargetBotIds(target, input, replied, people);
+    noModel = botIds.length > 0 && !(await botsRunOwnModels(deps, actor, botIds));
+  }
   if (noModel && !isStopMessage(input)) {
     throw new ORPCError("BAD_REQUEST", { message: MODEL_REQUIRED_SEND_ERROR });
   }
@@ -109,7 +116,7 @@ export const TASK_EVENTS: ReadonlySet<string> = new Set([
 export async function ownSentTask(
   prisma: PrismaClient,
   actor: Actor,
-  sent: { threadId: string; clientNonce: string; taskId: string },
+  sent: { threadId: string; clientNonce: string; taskId?: string },
 ): Promise<{ taskId: string; seq: number | undefined } | null> {
   const message = await prisma.message.findFirst({
     where: { threadId: sent.threadId, clientNonce: sent.clientNonce },
@@ -122,6 +129,7 @@ export async function ownSentTask(
       })
     : null;
   if (run) return { taskId: run.taskId, seq: message?.seq };
+  if (!sent.taskId) return null;
   const task = await prisma.task.findFirst({
     where: { id: sent.taskId, userId: actor.userId },
     select: { id: true },

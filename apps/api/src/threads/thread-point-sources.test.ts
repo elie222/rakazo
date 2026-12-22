@@ -1,8 +1,8 @@
 import type { Actor } from "@rakazo/contracts";
 import type { PrismaClient } from "@rakazo/db";
 import { describe, expect, it, vi } from "vitest";
+import { sendThreadMessage } from "./thread-dispatch.js";
 import type { ThreadTarget } from "./thread-target.js";
-import { sendThreadMessage } from "./thread-target.js";
 
 const actor = { spaceId: "space-1", userId: "user-1" } as Actor;
 const source = { app: "Mail", role: "message", label: "Invoice from Acme" } as const;

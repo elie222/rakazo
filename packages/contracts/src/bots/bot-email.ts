@@ -92,6 +92,7 @@ export function parseBotEmailName(
 export const BotEmailAddressSchema = z
   .object({
     domain: z.string(),
+    allowedRecipients: z.array(BotEmailRecipientSchema).optional(),
     /** Null until the owner claims a name. */
     address: z.string().nullable(),
   })

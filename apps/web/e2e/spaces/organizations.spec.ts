@@ -62,6 +62,30 @@ async function switchFromAvatarMenu(page: Page, name: string, spaceId: string) {
   expect(await selectedSpace(page)).toBe(spaceId);
 }
 
+test("new private Spaces belong to the organization shown in settings", async ({ page }) => {
+  await signup(page, `org-settings-${Date.now()}@rakazo.test`, "password12", "Org Owner");
+  await completeOnboarding(page);
+  const work = await rpc<{ id: string; defaultSpaceId: string }>(page, "organizations/create", {
+    name: "Work",
+  });
+  await page.goto(`/app?settings=spaces&space=${work.defaultSpaceId}`);
+  const settings = page.getByTestId("settings-spaces");
+  await expect(settings.getByRole("button", { name: "Manage Work" })).toBeVisible();
+  expect(await selectedSpace(page)).not.toBe(work.defaultSpaceId);
+  await settings.getByRole("button", { name: "New private space" }).click();
+  const dialog = page.getByRole("dialog", { name: "New space" });
+  await dialog.getByLabel("Name").fill("Projects");
+  await dialog.getByRole("button", { name: "Create space", exact: true }).click();
+  await expect
+    .poll(async () => {
+      const { spaces } = await rpc<{
+        spaces: { name: string; inboxOrganization?: { id: string } }[];
+      }>(page, "spaces/list", { inbox: true });
+      return spaces.find((space) => space.name === "Projects")?.inboxOrganization?.id;
+    })
+    .toBe(work.id);
+});
+
 test("create, switch, rename and delete an organization", async ({ page }, testInfo) => {
   const stamp = Date.now();
   await signup(page, `organizations-${stamp}@rakazo.test`, "password12", "Org Owner");
@@ -82,6 +106,13 @@ test("create, switch, rename and delete an organization", async ({ page }, testI
   await expect(page.getByRole("menuitem", { name: "Delete organization" })).toHaveCount(0);
   await page.keyboard.press("Escape");
   await captureScreenshot(page, testInfo, "org-settings-single");
+  await single.getByRole("button", { name: "Policies" }).click();
+  const guests = settings.getByRole("switch", { name: "Allow new guests" });
+  await expect(guests).toBeChecked();
+  await guests.click();
+  await expect(guests).not.toBeChecked();
+  await captureScreenshot(page, testInfo, "organization-policies");
+  await settings.getByRole("button", { name: "Back", exact: true }).click();
   await single.getByRole("button", { name: "Shared logins" }).click();
   await expect(settings.getByRole("heading", { name: "Shared logins" })).toBeVisible();
   await expect(settings.getByText("Protected sign-in is unavailable.")).toBeVisible();
@@ -199,7 +230,18 @@ test("create, switch, rename and delete an organization", async ({ page }, testI
   );
   const workInRail = rail.getByRole("button", { name: "Work (unread)", exact: true });
   await expect(workInRail).toBeVisible();
+  const filter = page.getByRole("combobox", { name: "Filter by organization" });
+  const scoutRow = page.locator(`[data-roster-bot-id="${scout.id}"]`);
+  await expect(filter).toContainText("All organizations");
+  await expect(scoutRow.getByText("Work", { exact: true })).toBeVisible();
   await captureScreenshot(page, testInfo, "org-rail-unread");
+  await filter.click();
+  await page.getByRole("option", { name: "Personal", exact: true }).click();
+  await expect(scoutRow).toHaveCount(0);
+  await filter.click();
+  await page.getByRole("option", { name: "All organizations", exact: true }).click();
+  await expect(scoutRow).toBeVisible();
+  expect(await selectedSpace(page)).toBe(personal.defaultSpaceId);
   await workInRail.click();
   await expect.poll(() => selectedSpace(page)).toBe(work.defaultSpaceId);
   await expect(rail.getByRole("button", { name: "Work", exact: true })).toHaveAttribute(

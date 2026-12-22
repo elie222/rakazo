@@ -96,6 +96,9 @@ export function sidebarMarkCount(availableWidth: number) {
   return Math.max(0, Math.min(3, Math.floor((availableWidth - 22) / 18) + 1));
 }
 
+const UPDATE_RING_RADIUS = 16.5;
+const UPDATE_RING_CIRCUMFERENCE = 2 * Math.PI * UPDATE_RING_RADIUS;
+
 export function SidebarFooter({
   mini = false,
   name,
@@ -427,20 +430,86 @@ export function SidebarFooter({
           />
         </Button>
       ) : null}
-      {update.available ? (
-        <IconTooltip label={t`Install update`}>
-          <Button
-            size="icon-lg"
-            className="rounded-full"
-            aria-label={t`Install update`}
-            disabled={update.busy}
-            onClick={update.install}
-          >
-            <Download aria-hidden="true" />
-          </Button>
-        </IconTooltip>
-      ) : null}
+      {update.available ? <SidebarUpdateButton update={update} /> : null}
     </div>
+  );
+}
+
+function SidebarUpdateButton({ update }: { update: ReturnType<typeof useSidebarUpdate> }) {
+  const { t } = useLingui();
+  const inProgress = update.downloading || update.installing;
+  const percent = update.percent ?? 0;
+  const label = update.downloading
+    ? t`Downloading update… ${percent}%`
+    : update.installing
+      ? t`Restarting to update…`
+      : t`Install update`;
+  const dashOffset = UPDATE_RING_CIRCUMFERENCE * (1 - percent / 100);
+  return (
+    <IconTooltip label={label}>
+      <Button
+        size="icon-lg"
+        variant={inProgress ? "secondary" : "default"}
+        className={
+          inProgress
+            ? "relative cursor-default rounded-full hover:bg-secondary active:translate-y-0"
+            : "rounded-full"
+        }
+        aria-label={label}
+        aria-busy={inProgress || undefined}
+        aria-disabled={inProgress || undefined}
+        disabled={update.busy}
+        onClick={inProgress ? undefined : update.install}
+      >
+        {inProgress ? (
+          <svg
+            viewBox="0 0 36 36"
+            className={
+              update.downloading
+                ? "pointer-events-none absolute inset-0 size-full -rotate-90"
+                : "pointer-events-none absolute inset-0 size-full motion-safe:animate-spin"
+            }
+            aria-hidden="true"
+          >
+            <circle
+              cx="18"
+              cy="18"
+              r={UPDATE_RING_RADIUS}
+              fill="none"
+              stroke="currentColor"
+              strokeOpacity="0.15"
+              strokeWidth="2.5"
+            />
+            {update.downloading ? (
+              <circle
+                cx="18"
+                cy="18"
+                r={UPDATE_RING_RADIUS}
+                fill="none"
+                stroke="currentColor"
+                strokeWidth="2.5"
+                strokeLinecap={percent > 0 ? "round" : "butt"}
+                strokeDasharray={UPDATE_RING_CIRCUMFERENCE}
+                strokeDashoffset={dashOffset}
+                className="transition-[stroke-dashoffset] duration-300 ease-out"
+              />
+            ) : (
+              <circle
+                cx="18"
+                cy="18"
+                r={UPDATE_RING_RADIUS}
+                fill="none"
+                stroke="currentColor"
+                strokeWidth="2.5"
+                strokeLinecap="round"
+                strokeDasharray="34 70"
+              />
+            )}
+          </svg>
+        ) : null}
+        <Download aria-hidden="true" />
+      </Button>
+    </IconTooltip>
   );
 }
 

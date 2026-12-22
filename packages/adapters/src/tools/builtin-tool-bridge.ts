@@ -9,6 +9,7 @@ import { DEV_SANDBOX_TOOL } from "../computers/dev-sandboxes/dev-sandbox.tool-de
 import { READ_MEETING_TRANSCRIPT } from "../meetings/meeting-chat.tool-definition.js";
 import { BUILTIN_AGENT_TOOL_NAMES } from "../runs/tools/run-tool-selection.js";
 import { bridgeToolDefinitions } from "./builtin.tool-definition.js";
+import { connectRemoteApp } from "./builtin-computer.tool-definition.js";
 import type { CatalogEntry } from "./lazy-tool-catalog.js";
 import {
   catalogEntries,
@@ -52,6 +53,7 @@ export const CORE_BUILTIN_TOOL_NAMES: ReadonlySet<string> = new Set([
   "request_secret",
   "connect_app",
   "run_subagent",
+  "stop_subagent",
   "message_bot",
   "handoff_to_bot",
   "skill_read",
@@ -61,13 +63,11 @@ export const CORE_BUILTIN_TOOL_NAMES: ReadonlySet<string> = new Set([
   "update_bot",
   "update_preferences",
   "remember",
-  "read_memory_archive",
-  "suggest_team_learning",
   "save_memory",
   "recall_memory",
-  "reflect_memory",
   "schedule_create",
   "schedule_list",
+  "task_catalog",
   "search_history",
   "read_history",
   "routine_items",
@@ -114,8 +114,21 @@ export function partitionTools(tools: readonly ConnectorTool[]): {
   listed: ConnectorTool[];
   deferred: ConnectorTool[];
 } {
-  const deferred = tools.filter((tool) => isDeferredTool(tool.name));
-  const listed = tools.filter((tool) => !isDeferredTool(tool.name));
+  const deferred: ConnectorTool[] = [];
+  const listed: ConnectorTool[] = [];
+  const unified =
+    tools.some((tool) => tool.name === "connect_app") &&
+    tools.some((tool) => tool.name === "add_mcp_server");
+  for (const tool of tools) {
+    if (unified && tool.name === "add_mcp_server") continue;
+    if (unified && tool.name === "connect_app") {
+      listed.push(connectRemoteApp);
+      continue;
+    }
+    if (isDeferredTool(tool.name) || (tool.deferred && BUILTIN_AGENT_TOOL_NAMES.has(tool.name)))
+      deferred.push(tool);
+    else listed.push(tool);
+  }
   const canSearchPaid = listed.some((tool) => tool.name === "service_call");
   if (!deferred.length && !canSearchPaid) return { listed, deferred };
 

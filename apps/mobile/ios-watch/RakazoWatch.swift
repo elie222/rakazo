@@ -1,5 +1,5 @@
 import SwiftUI
-import WatchConnectivity
+import WatchKit
 import WidgetKit
 
 @main
@@ -11,113 +11,60 @@ struct RakazoWatch: App {
   }
 }
 
-@MainActor @Observable
-private final class WatchConnection: NSObject, WCSessionDelegate {
-  private(set) var reachable = false
-  private(set) var chatRevision: String?
-  private(set) var identityRevision: String?
-  private(set) var rosterRevision: String?
-
-  override init() {
-    super.init()
-    WCSession.default.delegate = self
-    WCSession.default.activate()
-  }
-
-  nonisolated func session(
-    _ session: WCSession, activationDidCompleteWith state: WCSessionActivationState, error: Error?
-  ) {
-    sessionReachabilityDidChange(session)
-  }
-
-  nonisolated func sessionReachabilityDidChange(_ session: WCSession) {
-    Task { @MainActor in
-      updateRevisions()
-      reachable = WCSession.default.isReachable
-    }
-  }
-
-  nonisolated func session(
-    _ session: WCSession, didReceiveApplicationContext applicationContext: [String: Any]
-  ) {
-    Task { @MainActor in updateRevisions() }
-  }
-
-  private func updateRevisions() {
-    let session = WCSession.default
-    guard session.activationState == .activated else { return }
-    let context = session.receivedApplicationContext
-    identityRevision = context["identityRevision"] as? String
-    rosterRevision = context["rosterRevision"] as? String
-    chatRevision = context["chatRevision"] as? String
-  }
-
-  func request(_ request: WatchRequest) async throws -> WatchReply {
-    guard WCSession.default.isReachable else { throw WatchFailure.unavailable }
-    let data = try JSONEncoder().encode(request)
-    let received: Data = try await withCheckedThrowingContinuation { continuation in
-      WCSession.default.sendMessageData(data) {
-        continuation.resume(returning: $0)
-      } errorHandler: { _ in
-        let error: WatchFailure
-        switch request.action {
-        case .send: error = .sendUnconfirmed
-        case .answer: error = .answerUnconfirmed
-        case .transcribe: error = .voiceFailed
-        case .chats, .thread, .wait: error = .unavailable
-        }
-        continuation.resume(throwing: error)
-      }
-    }
-    let reply = try JSONDecoder().decode(WatchReply.self, from: received)
-    if let error = reply.error { throw error }
-    return reply
-  }
-
-  /// Sends a recording in parts that each fit one message, and answers its words.
-  func transcribe(_ audio: Data, scope: UUID, chat: WatchChat) async throws -> String {
-    let id = UUID()
-    let size = 40_000
-    let parts = (audio.count + size - 1) / size
-    var reply = WatchReply()
-    for part in 0..<parts {
-      let start = audio.startIndex + part * size
-      try Task.checkCancellation()
-      reply = try await request(
-        WatchRequest(
-          action: .transcribe, scope: scope, chat: chat, nonce: id,
-          audio: audio[start..<min(start + size, audio.endIndex)], part: part, parts: parts))
-    }
-    return reply.text ?? ""
-  }
-}
-
 private struct WatchChats: View {
   let connection: WatchConnection
   @Environment(\.scenePhase) private var phase
   @State private var scope: UUID?
+  @State private var rosterVersion = 0
   @State private var chats: [WatchChatRow] = []
   @State private var path: [WatchChatRow.ID] = []
   @State private var failure: WatchFailure?
   @State private var loading = false
   @State private var needsReload = false
   @State private var canTranscribe: Bool?
+  @State private var pictureBatch = UUID()
   /// The chat a complication opened, waiting for the list that has it.
   @State private var voiceTarget: WatchChat?
-  @State private var listen = false
+  @State private var listenFor: String?
+  /// The Space whose bots take live calls: as the iPhone said last, or as the saved access lets them.
+  @State private var liveSpace: String?
+  @State private var call: WatchCall?
+  @State private var callRequest: WatchMessage?
+  @State private var reviewing: WatchMessage?
+  @State private var answering = false
 
   var body: some View {
     NavigationStack(path: $path) {
       List {
         if let failure {
           Text(failure.label)
+          let callable = failure == .unavailable ? WatchShelf.load().filter(takesCalls) : []
+          if !callable.isEmpty {
+            Section("Call") {
+              ForEach(callable) { bot in
+                Button { startCall(bot) } label: {
+                  HStack(spacing: 8) {
+                    WatchAvatar(bot: bot)
+                    Text(bot.name).lineLimit(1)
+                  }
+                }
+              }
+            }
+          }
         } else if scope == nil {
           ProgressView()
         } else if chats.isEmpty {
-          Text("No chats in this Space")
+          Text("No chats")
         }
-        ForEach(chats) { row in
-          NavigationLink(value: row.id) { WatchChatSummary(row: row) }
+        // The relay names Spaces only when there are several, and sends each Space's chats together.
+        ForEach(sections, id: \.first?.id) { rows in
+          Section {
+            ForEach(rows) { row in
+              NavigationLink(value: row.id) { WatchChatSummary(row: row) }
+            }
+          } header: {
+            if let space = rows.first?.space { Text(space) }
+          }
         }
       }
       .navigationTitle("Chats")
@@ -131,20 +78,27 @@ private struct WatchChats: View {
       .navigationDestination(for: WatchChatRow.ID.self) { id in
         if let scope, let row = chats.first(where: { $0.id == id }) {
           WatchConversation(
-            connection: connection, row: row, scope: scope, canTranscribe: canTranscribe != false,
-            listen: $listen
+            connection: connection, row: row, scope: scope, rosterVersion: rosterVersion, fallbackVoice: canTranscribe,
+            listenFor: $listenFor,
+            call: takesCalls(WatchShelfChat(row)) ? { startCall(WatchShelfChat(row)) } : nil
           ) {
-            path = []
-            await load()
+            // Only a refreshed roster can establish that the open chat is gone.
+            needsReload = true
           }
         }
       }
     }
-    .task(id: connection.reachable && phase == .active) {
-      guard path.isEmpty else { return }
-      if connection.reachable && phase == .active { await load() }
-      else if phase == .active && chats.isEmpty { failure = .unavailable }
+    .task(id: [connection.reachable, phase == .active]) {
+      guard phase == .active else { return }
+      if connection.reachable {
+        if loading { needsReload = true } else { await load() }
+        return
+      }
+      // The iPhone is found a moment after the start.
+      try? await Task.sleep(for: .seconds(1))
+      if !Task.isCancelled && chats.isEmpty { failure = .unavailable }
     }
+    .onChange(of: path) { if path.isEmpty { listenFor = nil } }
     .onChange(of: connection.rosterRevision) {
       needsReload = true
     }
@@ -158,20 +112,124 @@ private struct WatchChats: View {
       WatchLaunch.shared.url = nil
       openVoiceURL(url)
     }
-    .onChange(of: needsReload && !loading && path.isEmpty && phase == .active) { _, ready in
+    .onChange(of: needsReload && !loading && phase == .active) { _, ready in
       guard ready else { return }
       needsReload = false
       Task { await load() }
     }
     .onChange(of: phase) {
       if phase == .background { clearChats() }
+      if phase == .active { call?.appBecameActive() }
+    }
+    // Read when someone looks: the app can start in the background, with the watch locked.
+    .onChange(of: phase, initial: true) {
+      if phase == .active && liveSpace == nil { liveSpace = connection.callSpace }
+    }
+    .onChange(of: connection.callIdentity) {
+      liveSpace = connection.callSpace
+      if let identity = connection.callIdentity { call?.identityChanged(to: identity) }
+    }
+    .fullScreenCover(isPresented: .init(get: { call != nil }, set: { if !$0 { closeCall() } })) {
+      if let call {
+        WatchCallScreen(
+          call: call, request: callRequest, review: { reviewing = $0 },
+          retry: { startCall(call.bot) }, close: closeCall
+        )
+        .presentationBackground(.black)
+        .toolbar(.hidden, for: .navigationBar)
+        .interactiveDismissDisabled()
+        .onChange(of: call.ending) { if call.ending == .done { closeCall() } }
+        .task(id: FollowedCall(call: call, scope: scope, near: connection.reachable)) {
+          await followWork(of: call)
+        }
+        .sheet(item: $reviewing) { message in
+          if let prompt = message.prompt {
+            WatchReview(prompt: prompt, busy: $answering) { answer(message, $0, in: call) }
+          }
+        }
+      }
+    }
+  }
+
+  private func takesCalls(_ bot: WatchShelfChat) -> Bool {
+    bot.kind == WatchChat.Kind.bot.rawValue && liveSpace != nil && bot.spaceId == liveSpace
+  }
+
+  private func startCall(_ bot: WatchShelfChat) {
+    call?.hangUp()
+    closeCall()
+    let call = WatchCall(bot: bot, access: connection.callAccess, file: connection.file)
+    self.call = call
+    Task { await call.start() }
+  }
+
+  private func closeCall() {
+    call?.hangUp()
+    call = nil
+    callRequest = nil
+    reviewing = nil
+  }
+
+  /// Restarts when the bot is handed more work, or the iPhone can tell about it again.
+  private struct FollowedCall: Equatable {
+    let handedOver: Int
+    let scope: UUID?
+    let near: Bool
+
+    @MainActor init(call: WatchCall, scope: UUID?, near: Bool) {
+      handedOver = call.handedOver
+      self.scope = scope
+      self.near = near
+    }
+  }
+
+  /// Shows what the bot asks for while it works on something from the call. The server says by
+  /// voice that it waits; answering needs the chat, which the iPhone reads.
+  private func followWork(of call: WatchCall) async {
+    guard call.handedOver > 0, connection.reachable, let scope else { return }
+    let chat = WatchChat(kind: .bot, id: call.bot.id, name: call.bot.name)
+    while !Task.isCancelled, call.ending == nil {
+      guard
+        let thread = try? await connection.request(
+          WatchRequest(action: .thread, scope: scope, chat: chat)), !Task.isCancelled
+      else { return }
+      let asked = thread.messages?.last { $0.prompt != nil }
+      if let asked, asked.id != callRequest?.id { WKInterfaceDevice.current().play(.notification) }
+      callRequest = asked
+      guard thread.botWorking == true || asked != nil else { return }
+      guard
+        (try? await connection.request(WatchRequest(action: .wait, scope: scope, chat: chat))) != nil
+      else { return }
+    }
+  }
+
+  private func answer(_ message: WatchMessage, _ answer: String, in call: WatchCall) -> Task<Void, Error>? {
+    guard let scope, let prompt = message.prompt else { return nil }
+    let chat = WatchChat(kind: .bot, id: call.bot.id, name: call.bot.name)
+    return Task {
+      _ = try await connection.request(
+        WatchRequest(action: .answer, scope: scope, chat: chat, text: answer, nonce: UUID(),
+          messageId: message.id, prompt: prompt))
+      if callRequest?.id == message.id { callRequest = nil }
+    }
+  }
+
+  private var sections: [[WatchChatRow]] {
+    chats.reduce(into: []) { sections, row in
+      if let last = sections.last?.last, last.chat.spaceId == row.chat.spaceId { sections[sections.count - 1].append(row) }
+      else { sections.append([row]) }
     }
   }
 
   private func openVoiceURL(_ url: URL) {
     guard let target = WatchShelf.voiceTarget(url), let kind = WatchChat.Kind(rawValue: target.kind)
     else { return }
-    let name = WatchShelf.load().first { $0.id == target.id }?.name ?? ""
+    let shelved = WatchShelf.load().first { $0.id == target.id }
+    if kind == .bot, let shelved, let space = connection.callSpace, shelved.spaceId == space {
+      if call?.bot.id != shelved.id || call?.ending != nil { startCall(shelved) }
+      return
+    }
+    let name = shelved?.name ?? ""
     voiceTarget = WatchChat(kind: kind, id: target.id, name: name)
     openVoiceTarget()
     if voiceTarget != nil { Task { await load() } }
@@ -183,57 +241,128 @@ private struct WatchChats: View {
     else { return }
     voiceTarget = nil
     path = [row.id]
-    listen = true
+    listenFor = row.id
   }
 
-  private func saveShelf(_ bots: [WatchBot], rows: [WatchChatRow]) {
+  private func saveShelf(_ bots: [WatchBot], rows: [WatchChatRow]) -> Bool {
+    let before = WatchShelf.load()
     let saved = bots.map { bot in
       WatchShelfChat(
         kind: WatchChat.Kind.bot.rawValue, id: bot.id, name: bot.name, color: bot.color,
-        avatar: rows.first { $0.chat.kind == .bot && $0.id == bot.id }?.avatar)
+        // A list that did not wait for a picture must not take it off the watch face.
+        avatar: rows.first { $0.chat.kind == .bot && $0.id == bot.id }?.avatar
+          ?? before.first { $0.id == bot.id && $0.color == bot.color }?.avatar,
+        space: bot.space, spaceId: bot.spaceId, picture: bot.picture)
     }
-    guard WatchShelf.save(saved) else { return }
+    if before == saved { return true }
+    guard WatchShelf.save(saved) else { return false }
     WidgetCenter.shared.invalidateConfigurationRecommendations()
     WidgetCenter.shared.reloadTimelines(ofKind: WatchShelf.complicationKind)
     RakazoShortcuts.updateAppShortcutParameters()
+    return true
+  }
+
+  /// Any bot on the bounded shelf can have a complication. Fetch only missing pictures, newest first.
+  private func loadFacePictures(
+    _ bots: [WatchBot], scope: UUID, batch: UUID, refreshAccess: Bool
+  ) async {
+    guard batch == pictureBatch, self.scope == scope else { return }
+    let pictured = bots.filter { $0.picture != nil }
+    var changed = false
+    defer {
+      if changed { WidgetCenter.shared.reloadTimelines(ofKind: WatchShelf.complicationKind) }
+    }
+    for bot in pictured {
+      guard batch == pictureBatch, self.scope == scope else { return }
+      let id = bot.id
+      guard let key = bot.picture, WatchShelf.facePicture(id, key: key) == nil else { continue }
+      let picture: Data
+      do {
+        let reply = try await connection.request(
+          WatchRequest(action: .picture, scope: scope, bot: id, pictureKey: key))
+        guard let data = reply.picture else { continue }
+        picture = data
+      } catch WatchFailure.reload where !refreshAccess {
+        // The refreshed roster can still include a bot whose picture is unavailable.
+        continue
+      } catch WatchFailure.reload, WatchFailure.signIn {
+        // A picture check can be the first sign that a saved bot is no longer accessible.
+        guard batch == pictureBatch, self.scope == scope, phase == .active else { return }
+        if refreshAccess { await load(refreshPictureAccess: false) }
+        return
+      } catch {
+        continue
+      }
+      guard batch == pictureBatch, self.scope == scope else { return }
+      changed = WatchShelf.saveFacePicture(picture, id: id, key: key) || changed
+    }
   }
 
   private func clearChats() {
     voiceTarget = nil
+    listenFor = nil
     path = []
     chats = []
     scope = nil
     failure = nil
   }
 
-  private func load() async {
+  private func load(refreshPictureAccess: Bool = true) async {
     guard !loading else { return }
     let identity = connection.identityRevision
     let requested = voiceTarget
+    let visible = chats.first { $0.id == path.last }?.chat
     loading = true
     defer { loading = false }
     do {
       // The relay keeps the chat a complication opened in the list, however old it is.
-      let reply = try await connection.request(WatchRequest(action: .chats, chat: voiceTarget))
+      let reply = try await connection.request(WatchRequest(action: .chats, chat: requested ?? visible))
       guard phase == .active, !Task.isCancelled, identity == connection.identityRevision
       else { return }
+      // A newly opened chat may be outside the bounded roster this request pinned.
+      // Keep its view alive and ask again with the new selection.
+      if let id = path.last, id != visible?.id, id != requested?.id,
+        reply.chats?.contains(where: { $0.id == id }) != true {
+        needsReload = true
+        return
+      }
       scope = reply.scope
+      rosterVersion += 1
       chats = reply.chats ?? []
+      if let id = path.last, !chats.contains(where: { $0.id == id }) {
+        path = []
+        listenFor = nil
+      }
       canTranscribe = reply.transcribe
       failure = nil
-      saveShelf(reply.bots ?? [], rows: chats)
+      if let space = reply.liveSpace { liveSpace = space }
+      let saved = saveShelf(reply.bots ?? [], rows: chats)
       openVoiceTarget()
+      let batch = UUID()
+      pictureBatch = batch
+      if saved, let scope {
+        Task {
+          await loadFacePictures(reply.bots ?? [], scope: scope, batch: batch, refreshAccess: refreshPictureAccess)
+        }
+      }
       // A tap during a load that asked for another bot or none asks again. A bot that is gone
       // opens nothing, and a later load must not start listening by itself.
       if voiceTarget != nil && voiceTarget != requested { Task { await load() } }
       else { voiceTarget = nil }
+      await connection.refreshCallAccess(liveSpace: reply.liveSpace)
     } catch {
       guard !Task.isCancelled, identity == connection.identityRevision else { return }
+      failure = error as? WatchFailure ?? .unavailable
+      listenFor = nil
+      if !path.isEmpty && (failure == .unavailable || failure == .reload) { return }
+      path = []
       chats = []
       scope = nil
-      failure = error as? WatchFailure ?? .unavailable
       // Signed out: the face stops offering the account's bots. Each load replaces them otherwise.
-      if failure == .signIn { saveShelf([], rows: []) }
+      if failure == .signIn {
+        _ = saveShelf([], rows: [])
+        WatchShelf.keepFacePictures(of: [])
+      }
     }
   }
 }
@@ -244,7 +373,7 @@ private struct WatchChatSummary: View {
   var body: some View {
     VStack(alignment: .leading, spacing: 4) {
       HStack(spacing: 8) {
-        WatchAvatar(row: row)
+        WatchAvatar(bot: WatchShelfChat(row))
         VStack(alignment: .leading, spacing: 0) {
           Text(row.chat.name).font(.headline).lineLimit(1)
           if let date = WatchDate.parse(row.updatedAt) {
@@ -261,25 +390,25 @@ private struct WatchChatSummary: View {
   }
 }
 
-private struct WatchAvatar: View {
-  let row: WatchChatRow
+struct WatchAvatar: View {
+  let bot: WatchShelfChat
   var size: CGFloat = 32
 
   var body: some View {
-    let color = row.color.flatMap(Color.init(hex:)) ?? Color.gray
+    let color = bot.color.flatMap(Color.init(hex:)) ?? Color.gray
     Group {
-      if let data = row.avatar, let image = UIImage(data: data) {
+      if let data = bot.avatar, let image = UIImage(data: data) {
         Image(uiImage: image).resizable().scaledToFill()
       } else {
         ZStack {
           color
-          if row.chat.kind == .group {
+          if bot.kind == WatchChat.Kind.group.rawValue {
             Image(systemName: "person.2.fill").font(.system(size: size * 0.4))
           } else {
-            Text(row.chat.name.prefix(1).uppercased()).font(.system(size: size * 0.5, weight: .semibold))
+            Text(bot.name.prefix(1).uppercased()).font(.system(size: size * 0.5, weight: .semibold))
           }
         }
-        .foregroundStyle(row.color.map(Color.isLight(hex:)) == true ? .black : .white)
+        .foregroundStyle(bot.color.map(Color.isLight(hex:)) == true ? .black : .white)
       }
     }
     .frame(width: size, height: size)
@@ -288,28 +417,50 @@ private struct WatchAvatar: View {
   }
 }
 
+private extension WatchShelfChat {
+  init(_ row: WatchChatRow) {
+    self.init(
+      kind: row.chat.kind.rawValue, id: row.id, name: row.chat.name, color: row.color,
+      avatar: row.avatar, spaceId: row.chat.spaceId)
+  }
+}
+
 private struct WatchConversation: View {
   let connection: WatchConnection
   let row: WatchChatRow
   let scope: UUID
-  let canTranscribe: Bool
+  let rosterVersion: Int
+  @State private var retriedAccess = false
+  @State private var recoveringWait = false
+  let fallbackVoice: Bool?
+  @State private var canTranscribe: Bool?
   /// Set when a complication or shortcut opened the chat to speak a message.
-  @Binding var listen: Bool
-  let reloadChats: () async -> Void
+  @Binding var listenFor: String?
+  /// Starts a live call with the bot; nil when it takes none.
+  let call: (() -> Void)?
+  let reloadChats: () -> Void
 
   @Environment(\.scenePhase) private var phase
   @State private var messages: [WatchMessage] = []
   @State private var botWorking = false
   @State private var working = false
   @State private var failure: WatchFailure?
+  @State private var sendFailure: WatchFailure?
   @State private var draft = ""
   @State private var sendNonce = UUID()
   @State private var sendingText: String?
   @State private var needsRefresh = false
+  @State private var needsFullRefresh = false
   @State private var recording = false
   @State private var sendAfterWork = false
   @FocusState private var typing: Bool
   @State private var waits = 0
+
+  private var followCursor: Int? {
+    guard waits > 0, failure == nil,
+      connection.reachable, phase == .active else { return nil }
+    return waits
+  }
 
   private var chat: WatchChat { row.chat }
   private var tint: Color { row.color.flatMap(Color.init(hex:)) ?? Color.gray }
@@ -336,15 +487,22 @@ private struct WatchConversation: View {
             }
           }
           if botWorking { WatchTypingBubble(tint: tint) }
-          if let failure {
+          if let failure = failure ?? sendFailure {
             Text(failure.label).font(.footnote).foregroundStyle(.secondary)
           }
           HStack(spacing: 4) {
             TextField("Message", text: $draft)
               .onSubmit { startSend() }
               .focused($typing)
-            if canTranscribe {
+            if canTranscribe == true {
               Button("Speak", systemImage: "mic.fill") { recording = true }
+                .labelStyle(.iconOnly)
+                .buttonStyle(.bordered)
+                .buttonBorderShape(.circle)
+                .fixedSize()
+            }
+            if let call {
+              Button("Call", systemImage: "waveform", action: call)
                 .labelStyle(.iconOnly)
                 .buttonStyle(.bordered)
                 .buttonBorderShape(.circle)
@@ -360,6 +518,11 @@ private struct WatchConversation: View {
       .onChange(of: messages.last?.id) { proxy.scrollTo(Self.composer, anchor: .bottom) }
       .onChange(of: botWorking) { proxy.scrollTo(Self.composer, anchor: .bottom) }
     }
+    .onChange(of: rosterVersion) {
+      guard failure == .reload, !retriedAccess else { return }
+      retriedAccess = true
+      needsRefresh = true
+    }
     .onChange(of: connection.chatRevision) {
       guard phase == .active else { return }
       needsRefresh = true
@@ -367,17 +530,20 @@ private struct WatchConversation: View {
     .onChange(of: needsRefresh && !working) { _, ready in
       guard ready, phase == .active else { return }
       needsRefresh = false
-      Task { await refresh() }
+      let fullRefresh = needsFullRefresh
+      needsFullRefresh = false
+      Task { await refresh(fullRefresh: fullRefresh) }
     }
     .onChange(of: working) {
       guard !working, sendAfterWork else { return }
       sendAfterWork = false
       startSend()
     }
-    .onChange(of: listen, initial: true) {
-      guard listen else { return }
-      listen = false
-      if canTranscribe { recording = true } else { typing = true }
+    .onChange(of: listenFor == chat.id && (call != nil || canTranscribe != nil), initial: true) {
+      guard listenFor == chat.id, call != nil || canTranscribe != nil else { return }
+      listenFor = nil
+      if let call { call() }
+      else if canTranscribe == true { recording = true } else { typing = true }
     }
     .sheet(isPresented: $recording) {
       WatchVoiceSheet { audio in
@@ -397,56 +563,95 @@ private struct WatchConversation: View {
     .navigationTitle(chat.name)
     .toolbar {
       ToolbarItem(placement: .topBarTrailing) {
-        Button("Refresh", systemImage: "arrow.clockwise") { Task { await refresh() } }
+        Button("Refresh", systemImage: "arrow.clockwise") { Task { await refresh(fullRefresh: true) } }
           .labelStyle(.iconOnly)
           .disabled(working)
       }
     }
     .task(id: connection.reachable && phase == .active) {
-      if connection.reachable && phase == .active { await refresh() }
-      else if phase == .active { failure = .unavailable }
+      if connection.reachable && phase == .active { await refresh(fullRefresh: true) }
+      else if phase == .active {
+        if listenFor == chat.id { listenFor = nil }
+        failure = .unavailable
+      }
     }
-    // A suspended iPhone app cannot publish a revision, so ask it to wait for the reply.
-    .task(id: botWorking && connection.reachable && phase == .active ? waits : nil) {
-      guard botWorking, connection.reachable, phase == .active else { return }
-      do {
-        let reply = try await connection.request(WatchRequest(action: .wait, scope: scope, chat: chat))
-        guard !Task.isCancelled else { return }
-        if reply.changed == true { await refresh() } else { waits += 1 }
-      } catch {
-        // Stop rather than retry; the message asks for a refresh.
-        if !Task.isCancelled { failure = error as? WatchFailure ?? .unavailable }
+    // The phone's active Space may differ, so follow the visible chat even while idle.
+    .task(id: followCursor) {
+      guard followCursor != nil else { return }
+      for delay in [1, 2, 4, 0] {
+        do {
+          let reply = try await connection.request(WatchRequest(action: .wait, scope: scope, chat: chat))
+          guard !Task.isCancelled else { return }
+          recoveringWait = false
+          retriedAccess = false
+          if reply.changed == true { await refresh() } else { waits += 1 }
+          return
+        } catch {
+          guard !Task.isCancelled else { return }
+          let reason = error as? WatchFailure ?? .unavailable
+          if reason == .reload {
+            // Read with the refreshed scope before resuming the live feed.
+            recoveringWait = true
+            recoverAccess()
+            return
+          }
+          guard reason == .unavailable, delay > 0 else {
+            failure = reason
+            return
+          }
+          // The feed replays from the last read after a server restart.
+          do { try await Task.sleep(for: .seconds(delay)) } catch { return }
+        }
       }
     }
   }
 
   private static let composer = "composer"
 
-  private func refresh() async {
+  private func recoverAccess() {
+    // A denied read or stream can persist even after discovery. Retry once per recovery.
+    failure = .reload
+    if !retriedAccess { reloadChats() }
+  }
+
+  private func refresh(fullRefresh: Bool = false) async {
+    if fullRefresh {
+      retriedAccess = false
+      recoveringWait = false
+    }
     guard !working else {
+      needsFullRefresh = needsFullRefresh || fullRefresh
       needsRefresh = true
       return
     }
     working = true
     defer { working = false }
-    await read()
+    await read(fullRefresh: fullRefresh)
   }
 
-  private func read() async {
+  private func read(fullRefresh: Bool = false) async {
     let identity = connection.identityRevision
     do {
-      let reply = try await connection.request(WatchRequest(action: .thread, scope: scope, chat: chat))
+      let reply = try await connection.request(WatchRequest(
+        action: .thread, scope: scope, chat: chat, includeVoiceStatus: fullRefresh || canTranscribe == nil)
+      )
       guard !Task.isCancelled, identity == connection.identityRevision else { return }
+      canTranscribe = reply.transcribe ?? canTranscribe ?? fallbackVoice ?? true
       messages = reply.messages ?? []
       botWorking = reply.botWorking == true
+      // A refresh lets the sender check delivery. Keep the draft and nonce for a safe retry.
+      if fullRefresh && sendFailure == .sendUnconfirmed { sendFailure = nil }
+      // A successful read recovers a stale read. Only a live reply recovers a denied wait.
+      if !recoveringWait { retriedAccess = false }
       failure = nil
       waits += 1
     } catch {
       guard !Task.isCancelled, identity == connection.identityRevision else { return }
       let reason = error as? WatchFailure ?? .unavailable
+      if listenFor == chat.id && (reason != .reload || retriedAccess) { listenFor = nil }
       messages = []
       botWorking = false
-      if reason == .reload { await reloadChats() }
+      if reason == .reload { recoverAccess() }
       else { failure = reason }
     }
   }
@@ -459,6 +664,7 @@ private struct WatchConversation: View {
 
   private func send() async {
     defer { working = false }
+    sendFailure = nil
     let text = draft
     if text != sendingText {
       sendingText = text
@@ -468,7 +674,13 @@ private struct WatchConversation: View {
       _ = try await connection.request(
         WatchRequest(action: .send, scope: scope, chat: chat, text: text, nonce: sendNonce))
     } catch {
-      failure = error as? WatchFailure ?? .sendUnconfirmed
+      let reason = error as? WatchFailure ?? .sendUnconfirmed
+      if reason == .reload {
+        sendFailure = .sendRejected
+        reloadChats()
+      }
+      else if reason == .signIn || reason == .unlockPhone { failure = reason }
+      else { sendFailure = reason }
       return
     }
     // Words spoken while this sent wait to go next.
@@ -600,7 +812,7 @@ enum WatchMarkdown {
   }
 }
 
-private enum WatchDate {
+enum WatchDate {
   static func parse(_ value: String) -> Date? {
     let formatter = ISO8601DateFormatter()
     formatter.formatOptions = [.withInternetDateTime, .withFractionalSeconds]

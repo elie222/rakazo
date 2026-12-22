@@ -616,8 +616,9 @@ test("the setup probe refuses redirects instead of following them", async () => 
   }
 });
 
-test("an unreachable saved server falls back to setup with a recovery message", async () => {
+test("an unreachable saved server stays in the app window with retry and switch server", async () => {
   const closedUrl = await reserveClosedPort();
+  const closedHost = new URL(closedUrl).host;
   await writeFile(
     path.join(userData, "setup.json"),
     `${JSON.stringify({ mode: "existing", serverUrl: closedUrl }, null, 2)}\n`,
@@ -625,15 +626,22 @@ test("an unreachable saved server falls back to setup with a recovery message", 
   );
 
   app = await launch();
-  const setup = await app.firstWindow();
+  const offline = await app.firstWindow();
 
+  await expect(offline.getByRole("heading", { name: `Can’t reach ${closedHost}` })).toBeVisible();
+  await expect(offline.getByRole("button", { name: "Retry" })).toBeVisible();
+  await expect(offline.getByRole("button", { name: "Switch server" })).toBeVisible();
+  await offline.screenshot({
+    path: path.join(import.meta.dirname, "screenshots", "05-saved-server-recovery.png"),
+  });
+
+  // Switching servers from the offline screen still opens setup with the saved address prefilled.
+  const setupPromise = app.waitForEvent("window");
+  await offline.getByRole("button", { name: "Switch server" }).click();
+  const setup = await setupPromise;
   await expect(setup.getByRole("heading", { name: "Welcome to Rakazo" })).toBeVisible();
   await expect(setup.getByRole("radio", { name: /Existing instance/ })).toBeChecked();
   await expect(setup.locator("#server-url")).toHaveValue(closedUrl);
-  await expect(setup.locator("#status")).toContainText("Could not reconnect to the saved server.");
-  await setup.screenshot({
-    path: path.join(import.meta.dirname, "screenshots", "05-saved-server-recovery.png"),
-  });
 });
 
 test("the native application menu can reopen setup without exposing setup IPC to the server", async () => {

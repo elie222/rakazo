@@ -5,6 +5,7 @@ import type { PrismaClient } from "@rakazo/db";
 import {
   answerRunInput,
   asSystem,
+  claimSteering,
   createDb,
   createPendingSteeringRun,
   createThreadMessage,
@@ -16,8 +17,8 @@ import {
   SpaceDeletionInProgressError,
 } from "@rakazo/db";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
+import { sendThreadMessage } from "./thread-dispatch.js";
 import type { ThreadTarget } from "./thread-target.js";
-import { sendThreadMessage } from "./thread-target.js";
 
 const databaseUrl = process.env.DATABASE_URL;
 const enabled = process.env.VERIFY_DATABASE === "1" && Boolean(databaseUrl);
@@ -133,6 +134,89 @@ describe.skipIf(!enabled)("typed replies to waiting cards (PostgreSQL)", () => {
     },
   );
 
+  it.each([
+    ["bot", "user"],
+    ["group", "user"],
+    ["bot", "reaction"],
+    ["bot", "follow_up"],
+  ] as const)(
+    "routes a %s helper reply for a %s run and refuses stale sends",
+    async (kind, trigger) => {
+      const target = kind === "group" ? groupTarget : privateTarget();
+      const parent = await send(target);
+      const card = await createThreadMessage(system, {
+        threadId: target.threadId,
+        botId,
+        role: "bot",
+        blocks: [
+          {
+            kind: "subagent",
+            agentId: "scout",
+            name: "Scout",
+            task: "Find venues",
+            status: "running",
+          },
+        ],
+      });
+      const thread = await system.thread.create({ data: { ...actor, helperBotId: botId } });
+      const scope = { spaceId: actor.spaceId, userId: actor.userId, botId, threadId: thread.id };
+      const task = await system.task.create({
+        data: { ...scope, prompt: "Find venues", status: "running" },
+      });
+      const helper = await system.run.create({
+        data: {
+          ...scope,
+          taskId: task.id,
+          status: "running",
+          trigger: "helper",
+          sourceMessageId: card.id,
+          delegatedFromRunId: parent.runId,
+          leaseOwner: "worker",
+          leaseFence: 1,
+        },
+      });
+      const reply = (clientNonce: string) =>
+        runAsTenant(actor, () =>
+          sendThreadMessage(
+            {
+              prisma,
+              sandbox: {} as never,
+              events: { notify } as never,
+              jobs: { enqueue } as never,
+            },
+            actor,
+            target,
+            { text: "stop", clientNonce, replyToMessageId: card.id, helperReply: true },
+          ),
+        );
+      await system.run.update({ where: { id: helper.id }, data: { userId: randomUUID() } });
+      await expect(reply("not-owner")).rejects.toMatchObject({ code: "FORBIDDEN" });
+      await system.run.update({ where: { id: helper.id }, data: { userId: actor.userId } });
+      await system.run.update({ where: { id: parent.runId }, data: { trigger: "messaging" } });
+      await expect(reply("external")).rejects.toMatchObject({ code: "CONFLICT" });
+      await system.run.update({ where: { id: parent.runId }, data: { trigger } });
+      expect((await reply("first")).runIds).toEqual([helper.id]);
+      expect((await reply("first")).runIds).toEqual([helper.id]);
+      const claimed = await runAsSystem("claim helper reply", () =>
+        claimSteering(system, {
+          threadId: thread.id,
+          botId,
+          runId: helper.id,
+          leaseOwner: "worker",
+          leaseFence: 1,
+          seenIds: [],
+        }),
+      );
+      expect(claimed.map((item) => item.text)).toEqual(["stop"]);
+      await system.run.update({ where: { id: helper.id }, data: { status: "waiting_input" } });
+      await expect(reply("paused")).rejects.toMatchObject({ code: "CONFLICT" });
+      expect(await system.message.count({ where: { replyToMessageId: card.id } })).toBe(1);
+      expect((await system.run.findUniqueOrThrow({ where: { id: parent.runId } })).status).toBe(
+        "queued",
+      );
+    },
+  );
+
   it("serializes simultaneous text sends into one run and steering", async () => {
     const [first, second] = await Promise.all([
       send(privateTarget(), "First simultaneous message", "parallel-send-first"),
@@ -240,6 +324,61 @@ describe.skipIf(!enabled)("typed replies to waiting cards (PostgreSQL)", () => {
       );
     },
   );
+
+  it("leaves computer control with the user on a transcript send and replay", async () => {
+    const { run } = await waitingCard();
+    const wait = (id: string) =>
+      system.run.update({ where: { id }, data: { status: "waiting_takeover" } });
+    await wait(run.id);
+    const release = vi.fn().mockResolvedValue(undefined);
+    const clientNonce = randomUUID();
+    const submit = () =>
+      runAsTenant(actor, () =>
+        sendThreadMessage(
+          { prisma, sandbox: {} as never, events: { notify } as never, jobs: { enqueue } as never },
+          actor,
+          privateTarget(),
+          { meetingTranscript: "Done", clientNonce },
+          release,
+        ),
+      );
+    const sent = await submit();
+    expect(sent.runId).not.toBe(run.id);
+    expect(await system.steeringMessage.count({ where: { runId: run.id } })).toBe(0);
+    await wait(sent.runId!);
+    enqueue.mockClear();
+    expect((await submit()).runId).toBe(sent.runId);
+    expect(release).not.toHaveBeenCalled();
+    expect(enqueue).not.toHaveBeenCalled();
+  });
+
+  it("keeps a pending question open when meeting speech arrives", async () => {
+    const { run } = await waitingCard({
+      kind: "ask",
+      text: "Which city?",
+      status: "pending",
+    });
+    const result = await runAsTenant(actor, () =>
+      sendThreadMessage(
+        { prisma, sandbox: {} as never, events: { notify } as never, jobs: { enqueue } as never },
+        actor,
+        privateTarget(),
+        { meetingTranscript: "Paris" },
+      ),
+    );
+    expect(result.runId).not.toBe(run.id);
+    expect(await system.run.findUniqueOrThrow({ where: { id: run.id } })).toMatchObject({
+      status: "waiting_input",
+    });
+    await createThreadMessage(system, {
+      threadId,
+      botId,
+      runId: result.runId,
+      role: "bot",
+      blocks: [{ kind: "text", text: "Transcript received." }],
+    });
+    expect((await send(privateTarget(), "Berlin")).runId).toBe(run.id);
+  });
 
   it("uses the owner's first composer reply as the resumed intro's source", async () => {
     const intro = await waitingCard(question, threadId, botId, "created");

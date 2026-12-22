@@ -1,4 +1,4 @@
-import { randomBytes } from "node:crypto";
+import { createHash, randomBytes, randomUUID } from "node:crypto";
 import {
   chmod,
   mkdir,
@@ -22,15 +22,20 @@ import {
   LeaseLostError,
   LocalKeyProvider,
 } from "@rakazo/db";
+import { createLogger, createTestSink, getLogger, installLogger } from "@rakazo/logging";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import {
   checkpointAndStopComputer,
   checkpointComputerWorkspace,
   checkpointRunComputerWorkspace,
+  RestoreFiles,
   restoreComputerWorkspace,
 } from "../computers/computer-workspace.js";
+import { StoredFileExport } from "../computers/stored-file-export.js";
 import { createAgentHomeStore } from "./create-home-store.js";
 import { LocalAgentHomeStore } from "./home.js";
+import { unpackHome } from "./home-archive.js";
+import { StoredParts } from "./home-incremental.js";
 import {
   HomeSaveConflictError,
   ObjectAgentHomeStore,
@@ -271,6 +276,319 @@ async function exported(store: LocalAgentHomeStore, homeKey: string) {
 }
 
 describe("ObjectAgentHomeStore", () => {
+  it("limits incremental saves to enrolled homes and keeps the pilot readable after rollback", async () => {
+    const { root, storage, records, otherHost, store } = await setup(["bot-1", "bot-2"]);
+    const digest = createHash("sha256").update("bot-1").digest("hex");
+    const pilot = new ObjectAgentHomeStore(
+      root,
+      storage,
+      records,
+      undefined,
+      undefined,
+      true,
+      `sha256:${digest}`,
+    );
+    const dir = await staged({ marker: "pilot" });
+    expect(await pilot.commit("bot-2", dir, context)).not.toContain("-b1-");
+    const saved = await pilot.commit("bot-1", dir, context);
+    expect(saved).toContain("-b1-");
+    expect((await exported(await otherHost(), "bot-1")).marker).toBe("pilot");
+    await writeFile(path.join(dir, "marker"), "rollback");
+    expect(await store.commit("bot-1", dir, context)).not.toContain("-b1-");
+    expect((await exported(await otherHost(), "bot-1")).marker).toBe("rollback");
+    // Count keys returned by storage, including any unrelated payload blocks.
+    const keys: string[] = [];
+    const list = storage.list.bind(storage);
+    vi.spyOn(storage, "list").mockImplementation(async function* (prefix) {
+      for await (const object of list(prefix)) {
+        keys.push(object.key);
+        yield object;
+      }
+    });
+    expect(await store.earlierVersions("bot-1")).toMatchObject([{ revision: saved }]);
+    expect(keys).toHaveLength(1);
+    await store.restoreVersion("bot-1", saved);
+    // Restoring checks the index and its referenced block, without scanning other homes.
+    expect(keys).toHaveLength(3);
+    expect(keys[2]).toContain("/blocks/");
+    expect((await exported(await otherHost(), "bot-1")).marker).toBe("pilot");
+  });
+  it("reuses encrypted payloads across remote saves and restores after pruning and sweep", async ({
+    onTestFinished,
+  }) => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(new Date("2026-05-10T12:00:00Z"));
+    onTestFinished(() => {
+      vi.useRealTimers();
+    });
+    const { root, storage, records, otherHost, store } = await setup();
+    const writer = new ObjectAgentHomeStore(
+      root,
+      storage,
+      records,
+      undefined,
+      undefined,
+      true,
+      "true",
+    );
+    const dir = await staged({ marker: "a" });
+    await store.commit("bot-1", dir, context);
+    // The day's first incremental save predates the large file.
+    await writeFile(path.join(dir, "marker"), "initial");
+    await writer.commit("bot-1", dir, context);
+    const payload = randomBytes(2 * 1024 ** 2);
+    await writeFile(path.join(dir, "payload"), payload);
+    await writer.commit("bot-1", dir, context);
+    const first = new Set(storage.objects.keys());
+    for (const marker of ["b", "c", "d"]) {
+      await writeFile(path.join(dir, "marker"), marker);
+      await writer.commit("bot-1", dir, context);
+    }
+    const written = [...storage.objects]
+      .filter(([key]) => !first.has(key))
+      .reduce((n, [, v]) => n + v.bytes.length, 0);
+    expect(written).toBeLessThan(32768);
+    await writer.sweep(Date.now() + 48 * 3600000);
+    const reader = await otherHost();
+    await reader.hydrate("bot-1");
+    expect((await readFile(path.join(reader.pathFor("bot-1"), "payload"))).equals(payload)).toBe(
+      true,
+    );
+    expect(await readFile(path.join(reader.pathFor("bot-1"), "marker"), "utf8")).toBe("d");
+
+    // A new UTC day must not depend on the previous baseline, even with identical bytes.
+    vi.setSystemTime(new Date("2026-05-11T12:00:00Z"));
+    await writer.commit("bot-1", dir, context);
+    await storage.delete([...first].filter((key) => key.includes("/blocks/")));
+    const fresh = await otherHost();
+    await fresh.hydrate("bot-1");
+    expect((await readFile(path.join(fresh.pathFor("bot-1"), "payload"))).equals(payload)).toBe(
+      true,
+    );
+  });
+
+  it("stops re-uploading stable payloads added in separate saves", async ({ onTestFinished }) => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(new Date("2026-05-10T12:00:00Z"));
+    onTestFinished(() => {
+      vi.useRealTimers();
+    });
+    const { root, storage, records, otherHost } = await setup();
+    const writer = new ObjectAgentHomeStore(
+      root,
+      storage,
+      records,
+      undefined,
+      undefined,
+      true,
+      "true",
+    );
+    const dir = await staged({ marker: "initial" });
+    const a = randomBytes(2 * 1024 ** 2);
+    const b = randomBytes(a.length);
+    await writeFile(path.join(dir, "a"), a);
+    await writer.commit("bot-1", dir, context);
+    await writeFile(path.join(dir, "b"), b);
+    await writer.commit("bot-1", dir, context);
+    const edit = async (marker: string) => {
+      await writeFile(path.join(dir, "marker"), marker);
+      await writer.commit("bot-1", dir, context);
+    };
+    await edit("one");
+    await edit("two");
+    const keys = new Set(storage.objects.keys());
+    await edit("three");
+    const written = [...storage.objects]
+      .filter(([key]) => !keys.has(key))
+      .reduce((n, [, v]) => n + v.bytes.length, 0);
+    expect(written).toBeLessThan(32768);
+    await writer.sweep(Date.now() + 48 * 3600000);
+    const reader = await otherHost();
+    await reader.hydrate("bot-1");
+    for (const [name, expected] of [
+      ["a", a],
+      ["b", b],
+      ["marker", Buffer.from("three")],
+    ] as const) {
+      expect((await readFile(path.join(reader.pathFor("bot-1"), name))).equals(expected)).toBe(
+        true,
+      );
+    }
+  });
+
+  it("reuses a block still in flight and publishes only after it finishes", async () => {
+    const { root, storage, records, otherHost } = await setup();
+    const writer = new ObjectAgentHomeStore(
+      root,
+      storage,
+      records,
+      undefined,
+      undefined,
+      true,
+      "true",
+    );
+    const payload = "p".repeat(2 * 1024 ** 2);
+    const dir = await staged({ a: payload, b: payload, c: "tail" });
+    const release = deferred();
+    const put = storage.put.bind(storage);
+    const writes = vi
+      .spyOn(storage, "put")
+      .mockImplementationOnce(put)
+      .mockImplementationOnce(async (...args) => {
+        await release.promise;
+        await put(...args);
+      });
+    const commit = writer.commit("bot-1", dir, context);
+    try {
+      // Headers for a, b and the tail plus one shared payload.
+      await vi.waitFor(() => expect(storage.objects.size).toBe(3));
+      expect(writes).toHaveBeenCalledTimes(4);
+      expect((await records.load("bot-1"))?.revision).toBeFalsy();
+    } finally {
+      release.resolve();
+      await commit;
+    }
+    const reader = await otherHost();
+    // Complete later parts first. The reader must leave the next batch alone
+    // until it can deliver this one in order.
+    const first = deferred();
+    const get = storage.get.bind(storage);
+    let started = 0;
+    let finished = 0;
+    vi.spyOn(storage, "get").mockImplementation(async function* (key) {
+      if (!key.includes("/blocks/")) return yield* get(key);
+      if (++started === 1) await first.promise;
+      yield* get(key);
+      finished++;
+    });
+    const reading = reader.hydrate("bot-1");
+    try {
+      await vi.waitFor(() => expect(finished).toBe(2));
+      expect(started).toBe(3);
+    } finally {
+      first.resolve();
+      await reading;
+    }
+    expect(started).toBe(4);
+    for (const name of ["a", "b"])
+      expect(await readFile(path.join(reader.pathFor("bot-1"), name), "utf8")).toBe(payload);
+  });
+
+  it("keeps the published backup on interruption and uploads a lost or truncated shared block again", async ({
+    onTestFinished,
+  }) => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(new Date("2026-05-10T12:00:00Z"));
+    onTestFinished(() => {
+      vi.useRealTimers();
+    });
+    const { root, storage, records, otherHost } = await setup();
+    const writer = new ObjectAgentHomeStore(
+      root,
+      storage,
+      records,
+      undefined,
+      undefined,
+      true,
+      "true",
+    );
+    const dir = await staged({ marker: "a", payload: "p".repeat(2 * 1024 ** 2) });
+    const previous = await writer.commit("bot-1", dir, context);
+    await writeFile(path.join(dir, "marker"), "b");
+    const put = storage.put.bind(storage);
+    const stop = new AbortController();
+    vi.spyOn(storage, "put").mockImplementationOnce(async (...args) => {
+      await put(...args);
+      stop.abort();
+    });
+    await expect(
+      writer.commit("bot-1", dir, { ...context, signal: stop.signal }),
+    ).rejects.toThrow();
+    expect((await records.load("bot-1"))?.revision).toBe(previous);
+    expect((await exported(await otherHost(), "bot-1")).marker).toBe("a");
+    const damage = [
+      () => {
+        for (const key of [...storage.objects.keys()])
+          if (key.includes("/blocks/")) storage.objects.delete(key);
+      },
+      () => {
+        for (const [key, part] of storage.objects)
+          if (key.includes("/blocks/")) part.bytes = part.bytes.subarray(1);
+      },
+    ];
+    for (const [round, lose] of damage.entries()) {
+      lose();
+      await expect((await otherHost()).hydrate("bot-1")).rejects.toThrow();
+      await writeFile(path.join(dir, "marker"), `repaired ${round}`);
+      await writer.commit("bot-1", dir, context);
+      expect((await exported(await otherHost(), "bot-1")).marker).toBe(`repaired ${round}`);
+      // The unchanged save checks for lost parts too.
+      lose();
+      await writer.commit("bot-1", dir, context);
+      expect((await exported(await otherHost(), "bot-1")).marker).toBe(`repaired ${round}`);
+    }
+  });
+
+  it("reads back only what a later save wrote, and everything on the day's first save", async ({
+    onTestFinished,
+  }) => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(new Date("2026-05-10T12:00:00Z"));
+    onTestFinished(() => {
+      vi.useRealTimers();
+    });
+    const { root, storage, records, otherHost } = await setup();
+    const writer = new ObjectAgentHomeStore(
+      root,
+      storage,
+      records,
+      undefined,
+      undefined,
+      true,
+      "true",
+    );
+    const dir = await staged({ marker: "a" });
+    const payload = randomBytes(3 * 1024 ** 2);
+    await writeFile(path.join(dir, "payload"), payload);
+    const get = storage.get.bind(storage);
+    let read = 0;
+    vi.spyOn(storage, "get").mockImplementation(async function* (key) {
+      for await (const chunk of get(key)) {
+        read += chunk.length;
+        yield chunk;
+      }
+    });
+    const save = async () => {
+      read = 0;
+      const revision = await writer.commit("bot-1", dir, context);
+      return { revision, read };
+    };
+    expect((await save()).read).toBeGreaterThan(payload.length);
+    await writeFile(path.join(dir, "marker"), "b");
+    const edited = await save();
+    expect(edited.read).toBeLessThan(65536);
+    const unchanged = await save();
+    expect(unchanged.revision).toBe(edited.revision);
+    expect(unchanged.read).toBeLessThan(65536);
+    const reader = await otherHost();
+    await reader.hydrate("bot-1");
+    expect((await readFile(path.join(reader.pathFor("bot-1"), "payload"))).equals(payload)).toBe(
+      true,
+    );
+    // A part this save wrote must still survive being read back.
+    const put = storage.put.bind(storage);
+    vi.spyOn(storage, "put").mockImplementationOnce(async (...args) => {
+      await put(...args);
+      storage.objects.get(args[0])!.bytes.fill(0);
+    });
+    await writeFile(path.join(dir, "marker"), "c");
+    const repaired = await writer.commit("bot-1", dir, context);
+    expect(repaired).not.toContain("-b1-");
+    expect((await exported(await otherHost(), "bot-1")).marker).toBe("c");
+    vi.setSystemTime(new Date("2026-05-11T12:00:00Z"));
+    expect((await save()).read).toBeGreaterThan(payload.length);
+  });
+
   it("closes a cancelled export download and preserves the prior cache", async () => {
     const { store, storage, otherHost } = await setup();
     await store.commit("bot-1", await staged({ "notes.txt": "previous" }), context);
@@ -390,6 +708,91 @@ describe("ObjectAgentHomeStore", () => {
     expect(rows[0]!.homeStorageRevision).toBe("rev-1");
     expect(rows[0]!.updatedAt.getTime()).toBe(claimedAt.getTime() + 2);
     expect(await records.advance("bot-1", stored!.storageId, null, "rev-2")).toBe(false);
+  });
+
+  it("restores compressed saves with writing disabled and can return to legacy writes", async () => {
+    const { root, storage, records, otherHost } = await setup();
+    const writer = new ObjectAgentHomeStore(root, storage, records, undefined, undefined, true);
+    const text = "compressible".repeat(200_000);
+    await writer.commit("bot-1", await staged({ "a.txt": text }), context);
+    expect([...storage.objects.values()][0]!.bytes.length).toBeLessThan(10_000);
+    const reader = await otherHost();
+    expect(await reader.readFile("bot-1", "a.txt", context)).toBe(text);
+    await reader.commit("bot-1", await staged({ "a.txt": "legacy" }), context);
+    expect(await writer.readFile("bot-1", "a.txt", context)).toBe("legacy");
+  });
+
+  it("reuses only a readable, byte-identical remote checkpoint", async () => {
+    const { root, storage, records, otherHost } = await setup();
+    const writer = new ObjectAgentHomeStore(root, storage, records, undefined, undefined, true);
+    const save = async (value: string) =>
+      writer.commit("bot-1", await staged({ file: value }), context);
+    const first = await save("same");
+    const put = vi.spyOn(storage, "put");
+    expect(await save("same")).toBe(first);
+    expect(put).not.toHaveBeenCalled();
+    const bytes = [...storage.objects.values()][0]!.bytes;
+    bytes[bytes.length - 1]! ^= 1;
+    const repaired = await save("same");
+    expect(repaired).not.toBe(first);
+    expect(await exported(await otherHost(), "bot-1")).toEqual({ file: "same" });
+    storage.objects.clear();
+    expect(await save("same")).not.toBe(repaired);
+    expect(await exported(await otherHost(), "bot-1")).toEqual({ file: "same" });
+    await save("edit");
+    expect(await exported(await otherHost(), "bot-1")).toEqual({ file: "edit" });
+  });
+
+  it("keeps the first save of a new UTC day even when its contents match an older revision", async () => {
+    const { root, storage, records, versions } = await setup();
+    const writer = new ObjectAgentHomeStore(root, storage, records, undefined, undefined, true);
+    const save = async (value: string) =>
+      writer.commit("bot-1", await staged({ file: value }), context);
+    const old = await save("same");
+    versions[0]!.savedAt = new Date(Date.now() - 8 * 86400000);
+    const today = await save("same");
+    expect(today).not.toBe(old);
+    expect(await save("same")).toBe(today);
+    await save("edit");
+    await save("another");
+    expect(versions.some((v) => v.revision === today)).toBe(true);
+  });
+
+  it("rejects an unchanged checkpoint when another writer advances during verification", async () => {
+    const { root, storage, records, otherHost } = await setup();
+    const writer = new ObjectAgentHomeStore(root, storage, records, undefined, undefined, true);
+    await writer.commit("bot-1", await staged({ file: "old" }), context);
+    const winner = await otherHost();
+    const get = storage.get.bind(storage);
+    let advanced = false;
+    storage.get = async function* (key) {
+      yield* get(key);
+      if (!advanced) {
+        advanced = true;
+        await winner.commit("bot-1", await staged({ file: "new" }), context);
+      }
+    };
+    await expect(writer.commit("bot-1", await staged({ file: "old" }), context)).rejects.toThrow(
+      HomeSaveConflictError,
+    );
+    expect(await exported(await otherHost(), "bot-1")).toEqual({ file: "new" });
+  });
+
+  it("keeps the last good backup when a compressed upload cannot be verified", async () => {
+    const { root, storage, records, store, otherHost } = await setup();
+    await store.commit("bot-1", await staged({ "a.txt": "safe" }), context);
+    const put = storage.put.bind(storage);
+    storage.put = async (...args) => {
+      await put(...args);
+      const { bytes } = storage.objects.get(args[0])!;
+      bytes[bytes.length - 1]! ^= 1;
+    };
+    const writer = new ObjectAgentHomeStore(root, storage, records, undefined, undefined, true);
+    await expect(writer.commit("bot-1", await staged({ "a.txt": "new" }), context)).rejects.toThrow(
+      ContentDecryptionError,
+    );
+    expect(storage.objects.size).toBe(1);
+    expect(await exported(await otherHost(), "bot-1")).toEqual({ "a.txt": "safe" });
   });
 
   it("restores a home on a host whose cache is empty", async () => {
@@ -1375,6 +1778,62 @@ describe("ObjectAgentHomeStore", () => {
     },
   );
 
+  it.each(["archive", "block"])(
+    "reads the new backup if the old %s is pruned during download",
+    async (part) => {
+      const { root, store, storage, records, versions, otherHost } = await setup();
+      const writer =
+        part === "block"
+          ? new ObjectAgentHomeStore(root, storage, records, undefined, undefined, true, "true")
+          : store;
+      await writer.commit("bot-1", await staged({ file: "baseline" }), context);
+      await writer.commit("bot-1", await staged({ file: "old" }), context);
+      versions[0]!.savedAt = new Date(Date.UTC(2020, 0, 1));
+      versions[1]!.savedAt = new Date(Date.UTC(2020, 0, 1, 1));
+      const get = storage.get.bind(storage);
+      const download = vi.spyOn(storage, "get");
+      if (part === "block") download.mockImplementationOnce(get); // read the manifest
+      let removed: string | undefined;
+      download.mockImplementationOnce(async function* (key) {
+        for (const file of ["next", "current"])
+          await writer.commit("bot-1", await staged({ file }), context);
+        if (part === "block") await writer.sweep(Date.now() + 48 * 3600000);
+        if (!storage.objects.has(key)) removed = key;
+        yield* get(key);
+      });
+      const reader = await otherHost();
+      expect(await reader.readFile("bot-1", "file", context)).toBe("current");
+      expect(removed?.includes("/blocks/")).toBe(part === "block");
+    },
+  );
+
+  it("leaves the current backup selected when an earlier index has a missing or truncated payload", async () => {
+    const { root, store, storage, records, rows } = await setup();
+    const writer = new ObjectAgentHomeStore(
+      root,
+      storage,
+      records,
+      undefined,
+      undefined,
+      true,
+      "true",
+    );
+    const earlier = await writer.commit("bot-1", await staged({ file: "old" }), context);
+    const block = [...storage.objects.keys()].find((key) => key.includes("/blocks/"))!;
+    const payload = storage.objects.get(block)!;
+    const current = await store.commit("bot-1", await staged({ file: "new" }), context);
+    storage.objects.delete(block);
+
+    await expect(store.restoreVersion("bot-1", earlier)).rejects.toThrow(HomeVersionNotFoundError);
+    expect(rows[0]!.homeStorageRevision).toBe(current);
+    storage.objects.set(block, { ...payload, bytes: payload.bytes.subarray(0, -1) });
+    await expect(store.restoreVersion("bot-1", earlier)).rejects.toThrow(HomeVersionNotFoundError);
+    expect(rows[0]!.homeStorageRevision).toBe(current);
+    storage.objects.set(block, payload);
+    await store.restoreVersion("bot-1", earlier);
+    expect(rows[0]!.homeStorageRevision).toBe(earlier);
+  });
+
   it("restores an earlier version, keeping the one it replaces restorable", async () => {
     const { store, rows, otherHost } = await setup();
     const first = await store.commit("bot-1", await staged({ "a.txt": "good" }), context);
@@ -1481,7 +1940,7 @@ describe("ObjectAgentHomeStore", () => {
   });
 
   it("deletes the objects of a deleted computer, and stale revisions, when sweeping", async () => {
-    const { store, storage, rows, versions } = await setup(["bot-1", "bot-2"]);
+    const { store, storage, rows, versions, records } = await setup(["bot-1", "bot-2"]);
     await store.commit("bot-1", await staged({ "a.txt": "keep" }), context);
     await store.commit("bot-2", await staged({ "a.txt": "delete" }), context);
     const kept = `homes/${rows[0]!.homeStorageId}/${rows[0]!.homeStorageRevision}`;
@@ -1500,10 +1959,40 @@ describe("ObjectAgentHomeStore", () => {
     const inProgress = `homes/${rows[0]!.homeStorageId}/rev-in-progress`;
     storage.objects.set(inProgress, { bytes: Buffer.from("x"), lastModified: new Date() });
     // Deleting the bot deletes its computer row, and with it the wrapped data key.
+    const deleted = `homes/${rows[1]!.homeStorageId}/${rows[1]!.homeStorageRevision}`;
+    const deletedSize = storage.objects.get(deleted)!.bytes.length;
     rows.splice(1, 1);
 
-    expect(await store.sweep()).toBe(2);
-    expect([...storage.objects.keys()].sort()).toEqual([kept, earlier, inProgress].sort());
+    // A long-running save publishes its revision after the first reference scan.
+    const published = `homes/${rows[0]!.homeStorageId}/rev-published`;
+    storage.objects.set(published, { bytes: Buffer.from("saved"), lastModified: new Date(0) });
+    const revisions = records.revisions.bind(records);
+    vi.spyOn(records, "revisions").mockImplementationOnce(async (ids) => {
+      const snapshot = await revisions(ids);
+      rows[0]!.homeStorageRevision = "rev-published";
+      return snapshot;
+    });
+    const previous = getLogger();
+    const sink = createTestSink();
+    installLogger(createLogger({ service: "test", sinks: [sink] }));
+    try {
+      expect(await store.sweep()).toBe(2);
+      expect(sink.events.find((event) => event.message === "home.storage.inventory")).toMatchObject(
+        {
+          objects: 6,
+          retainedBytes: storage.objects.get(kept)!.bytes.length + 1 + 5,
+          pendingBytes: 1,
+          removableBytes: deletedSize + 1,
+          unknownSizes: 0,
+          removableObjects: 2,
+        },
+      );
+    } finally {
+      installLogger(previous);
+    }
+    expect([...storage.objects.keys()].sort()).toEqual(
+      [kept, earlier, inProgress, published].sort(),
+    );
   });
 
   it("removes folders from the stored copy, so another host never gets them back", async () => {
@@ -1915,6 +2404,273 @@ describe("the local cache of object-backed homes", () => {
     } as unknown as SandboxProvider;
     return { sandbox, restored };
   }
+
+  it("streams a measured large export and preserves its revision on a short body or changed generation", async () => {
+    const { root, storage, records, rows, otherHost, prisma } = await setup();
+    const limits = { maxBytes: 100 * 1024 ** 3, maxFiles: 1000000 };
+    const writer = new ObjectAgentHomeStore(
+      root,
+      storage,
+      records,
+      undefined,
+      limits,
+      true,
+      "true",
+    );
+    const payload = Buffer.alloc(1024 ** 2 + 7, 65);
+    let size = payload.length;
+    const { sandbox } = remoteSandbox(async function* () {
+      yield {
+        path: "dir/tool",
+        size,
+        executable: true,
+        body: (async function* () {
+          yield payload.subarray(0, 17);
+          yield payload.subarray(17);
+        })(),
+      };
+      yield { path: "dir/marker", content: Buffer.from("done") };
+    });
+    const full = sandbox.exportWorkspace;
+    sandbox.exportWorkspace = async function* (ref, ctx, budget) {
+      if (budget && budget.maxBytes < limits.maxBytes)
+        throw new WorkspaceTooLargeError("bytes", { bytes: 13 * 1024 ** 3, files: 2 });
+      yield* full(ref, ctx, budget);
+    };
+    const save = (onExported?: () => void) =>
+      checkpointComputerWorkspace(writer, sandbox, "bot-1", boatComputer, context, {
+        prisma: prisma as PrismaClient,
+        computer: { ...boatComputer, scope: "bot", spaceId: "space-1" },
+        onExported,
+      });
+    const revision = await save();
+    expect(revision).toContain("-b1-");
+    size++;
+    await expect(save()).rejects.toThrow(/truncated/);
+    size -= 2;
+    await expect(save()).rejects.toThrow(/exceeds declared/);
+    size++;
+    payload.fill(66);
+    expect(
+      await save(() => {
+        rows[0]!.screenGeneration = 42;
+      }),
+    ).toBeUndefined();
+    payload.fill(65);
+    expect(rows[0]!.homeStorageRevision).toBe(revision);
+    const cold = await otherHost();
+    const guest = await staged({});
+    sandbox.importWorkspace = async (_ref, files) => {
+      if (!(files instanceof RestoreFiles)) throw new Error("Missing packed restore");
+      await unpackHome(files.archive(), guest);
+    };
+    await restoreComputerWorkspace(cold, sandbox, "bot-1", boatComputer, context);
+    await expect(stat(cold.pathFor("bot-1"))).rejects.toMatchObject({ code: "ENOENT" });
+    const dir = path.join(guest, "dir");
+    expect((await readFile(path.join(dir, "tool"))).equals(payload)).toBe(true);
+    expect((await stat(path.join(dir, "tool"))).mode & 0o100).toBeTruthy();
+    expect(await readFile(path.join(dir, "marker"), "utf8")).toBe("done");
+  });
+
+  it("publishes verified logical file sizes without keeping paths or counting directories", async () => {
+    const { root, storage, records, rows } = await setup();
+    const store = new ObjectAgentHomeStore(root, storage, records, undefined, undefined, true);
+    const revision = await store.commit(
+      "bot-1",
+      await staged({ "folder/a": "abc", b: "é", empty: "" }),
+      context,
+    );
+    expect(rows[0]).toMatchObject({
+      homeStorageRevision: revision,
+      homeInventory: {
+        revision,
+        files: 3,
+        bytes: 5,
+        largestFileBytes: 3,
+        verifiedAt: expect.any(String),
+      },
+    });
+  });
+
+  it("copies only changed large files and publishes nothing for an unchanged computer", async ({
+    onTestFinished,
+  }) => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(new Date("2026-05-10T12:00:00Z"));
+    onTestFinished(() => {
+      vi.useRealTimers();
+    });
+    const { root, storage, records, rows, otherHost, prisma } = await setup();
+    const store = new ObjectAgentHomeStore(
+      root,
+      storage,
+      records,
+      undefined,
+      undefined,
+      true,
+      "true",
+    );
+    const files = new Map([
+      ["small", Buffer.from("a")],
+      ["video", randomBytes(9 * 1024 ** 2)],
+      ["dir/clip", randomBytes(2 * 1024 ** 2)],
+    ]);
+    const { sandbox } = remoteSandbox(async function* () {});
+    let copied: string[] = [];
+    const keep = new Set<string>();
+    // Stands in for the computer: it sees only the proofs, and reports the files it left out.
+    sandbox.exportWorkspace = async function* (_, _ctx, limits) {
+      const plan = StoredFileExport.plans.get(limits!)!;
+      const known = new Set<string>();
+      for (let i = 0; i < plan.proofs.length; i += 32)
+        known.add(plan.proofs.subarray(i, i + 32).toString("hex"));
+      const sha = (bytes: Uint8Array | string) => createHash("sha256").update(bytes).digest("hex");
+      const report: string[] = [];
+      copied = [];
+      for (const [name, content] of files) {
+        const hashes: string[] = [];
+        for (let i = 0; i < content.length; i += 8 * 1024 ** 2)
+          hashes.push(sha(content.subarray(i, i + 8 * 1024 ** 2)));
+        if (content.length >= 2 * 1024 ** 2 && hashes.every((hash) => known.has(sha(hash)))) {
+          report.push(JSON.stringify([name, 0, content.length, hashes]));
+          continue;
+        }
+        copied.push(name);
+        yield { path: name, content };
+      }
+      yield* plan.files(Buffer.from([...report, "END"].join("\n")), (name) => name);
+    };
+    const save = (onExported?: () => void) =>
+      checkpointComputerWorkspace(store, sandbox, "bot-1", boatComputer, context, {
+        prisma: prisma as PrismaClient,
+        computer: { ...boatComputer, scope: "bot", spaceId: "space-1" },
+        onExported,
+      });
+    const restored = async () => {
+      const reader = await otherHost();
+      await reader.hydrate("bot-1");
+      for (const [name, content] of files)
+        expect((await readFile(path.join(reader.pathFor("bot-1"), name))).equals(content)).toBe(
+          true,
+        );
+    };
+    await save();
+    expect(copied).toEqual(["small", "video", "dir/clip"]);
+    const unchanged = await save();
+    expect(copied).toEqual(["small"]);
+    const objects = storage.objects.size;
+    expect(await save()).toBe(unchanged);
+    expect(storage.objects.size).toBe(objects);
+    await restored();
+
+    files.set("small", Buffer.from("edited"));
+    files.get("video")![8 * 1024 ** 2] = files.get("video")![8 * 1024 ** 2]! ^ 1;
+    expect(await save()).not.toBe(unchanged);
+    expect(copied).toEqual(["small", "video"]);
+    await restored();
+
+    // A file changed since the day's baseline is still not copied again.
+    files.set("small", Buffer.from("edited again"));
+    await save();
+    expect(copied).toEqual(["small"]);
+    await restored();
+    const repeated = rows[0]!.homeStorageRevision;
+    // Nor does an unchanged save copy, within storage, parts it has no use for.
+    const puts = vi.spyOn(storage, "put");
+    expect(await save()).toBe(repeated);
+    expect(puts).not.toHaveBeenCalled();
+    puts.mockRestore();
+
+    // A lost part is no longer offered, so its file is copied again.
+    const clip = [...storage.objects].find(([, { bytes }]) => {
+      const size = bytes.length - 2 * 1024 ** 2;
+      return size > 0 && size < 65536;
+    })!;
+    storage.objects.delete(clip[0]);
+    await save();
+    expect(copied).toEqual(["small", "dir/clip"]);
+    await restored();
+
+    // A computer that restarted meanwhile is saved later instead.
+    const current = rows[0]!.homeStorageRevision;
+    expect(
+      await save(() => {
+        rows[0]!.screenGeneration = 42;
+      }),
+    ).toBeUndefined();
+    expect(rows[0]!.homeStorageRevision).toBe(current);
+
+    // A new day's baseline is built from the parts of the last save.
+    vi.setSystemTime(new Date("2026-05-11T12:00:00Z"));
+    for (const key of storage.objects.keys()) keep.add(key);
+    await save();
+    expect(copied).toEqual(["small"]);
+    await restored();
+    await store.sweep(Date.now() + 48 * 3600000);
+    await restored();
+
+    // A damaged part is found when it is copied, and the save starts over from the computer.
+    vi.setSystemTime(new Date("2026-05-12T12:00:00Z"));
+    for (const [key, { bytes }] of storage.objects)
+      if (!keep.has(key) && bytes.length > 1024 ** 2) bytes.fill(0);
+    await save();
+    expect(copied).toEqual(["small", "video", "dir/clip"]);
+    await restored();
+  });
+
+  it("refuses a report naming parts that are not stored or do not fit the file", async () => {
+    const mib = 1024 ** 2;
+    const hash = "a".repeat(64);
+    const part = { id: randomUUID(), hash, bytes: 3 * mib, baseline: true };
+    const stock = new StoredParts(new MemoryObjectStorage(), {} as never, { own: "a", base: "a" }, [
+      part,
+    ]);
+    const plan = new StoredFileExport({ maxBytes: mib, maxFiles: 1 }, stock);
+    const read = (size: number, hashes: string[]) =>
+      plan.files(Buffer.from(`${JSON.stringify(["a", 0, size, hashes])}\nEND`), (name) => name);
+    expect(read(3 * mib, [hash])).toHaveLength(1);
+    const cut = Buffer.from(JSON.stringify(["a", 0, 3 * mib, [hash]]));
+    expect(() => plan.files(cut, (name) => name)).toThrow(/Incomplete/);
+    for (const [size, hashes] of [
+      [3 * mib - 1, [hash]],
+      [3 * mib, [hash, hash]],
+      [3 * mib, ["b".repeat(64)]],
+      [3 * mib, []],
+    ] as const)
+      expect(() => read(size, [...hashes])).toThrow();
+  });
+
+  it("skips comparison only for a known different export of the current revision", async ({
+    onTestFinished,
+  }) => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    onTestFinished(() => {
+      vi.useRealTimers();
+    });
+    const { root, storage, records, otherHost } = await setup();
+    const store = new ObjectAgentHomeStore(root, storage, records, undefined, undefined, true);
+    let value = "a";
+    const { sandbox } = remoteSandbox(async function* () {
+      yield { path: "notes", content: Buffer.from(value) };
+    });
+    const save = (host = store) =>
+      checkpointComputerWorkspace(host, sandbox, "bot-1", boatComputer, context);
+    await save();
+    const downloads = vi.spyOn(storage, "get");
+    const newWorker = new ObjectAgentHomeStore(root, storage, records, undefined, undefined, true);
+    value = "longer";
+    const changed = await save(newWorker);
+    expect(downloads.mock.calls.map(([key]) => key.split("/").pop())).toEqual([changed]);
+    downloads.mockClear();
+    value = "edited";
+    const edited = await save();
+    expect(edited).not.toBe(changed);
+    expect(downloads.mock.calls.map(([key]) => key.split("/").pop())).toEqual([changed, edited]);
+    expect(await exported(await otherHost(), "bot-1")).toEqual({ notes: "edited" });
+    value = "another host wrote this";
+    const remote = await save(await otherHost());
+    expect(await save()).toBe(remote);
+  });
 
   it("saves a remote computer straight from its staged files and keeps no copy", async () => {
     const { root, store, otherHost } = await setup();

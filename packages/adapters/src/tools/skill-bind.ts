@@ -1,20 +1,16 @@
 import type { Prisma } from "@rakazo/db";
 import { skillBatchFitsOnCard } from "../approvals/approval-ask.js";
 import { refusal } from "../runs/turn/tool-refusal.js";
+import { parseSkillOperation } from "./skill-operation-parse.js";
 import type { SkillOwner } from "./skill-tools.js";
-import {
-  findOwnedSkillRow,
-  MAX_SKILL_OPERATIONS,
-  parseSkillOperation,
-  skillNameInNfc,
-} from "./skill-tools.js";
+import { findOwnedSkillRow, MAX_SKILL_OPERATIONS, skillNameInNfc } from "./skill-tools.js";
 
 /**
  * Binds each operation to the skill it names now, so an approval answered after a rename or a
  * replacement still edits the skill the card described.
  */
 async function bindSkillManageOperations(
-  prisma: Pick<Prisma.TransactionClient, "agentSkill">,
+  prisma: Pick<Prisma.TransactionClient, "agentSkill" | "space">,
   owner: SkillOwner,
   operations: unknown,
   secrets: string[],
@@ -59,7 +55,7 @@ async function bindSkillManageOperations(
  * still acts on the skill the card described.
  */
 export async function bindSkillManageRequest(
-  prisma: Pick<Prisma.TransactionClient, "agentSkill">,
+  prisma: Pick<Prisma.TransactionClient, "agentSkill" | "space">,
   run: SkillOwner,
   request: {
     name: string;

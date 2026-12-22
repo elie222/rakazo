@@ -423,8 +423,13 @@ describe.skipIf(!enabled)("per-bot access control & edit roles (PostgreSQL)", ()
     const avatarPath = `${BOT_AVATAR_FILE_PATH}/${spaceA}/${restrictedA}/${version}`;
     currentUser = bob;
     expect((await app.request(avatarPath)).status).toBe(200);
+    const cached = { headers: { "if-none-match": `"${version}"` } };
+    expect((await app.request(avatarPath, cached)).status).toBe(304);
+    const smallPath = `${BOT_AVATAR_FILE_PATH}/${spaceA}/${restrictedA}/small`;
+    expect((await app.request(smallPath)).headers.get("content-type")).toBe("image/jpeg");
     currentUser = carol;
-    expect((await app.request(avatarPath)).status).toBe(404);
+    expect((await app.request(avatarPath, cached)).status).toBe(404);
+    expect((await app.request(smallPath)).status).toBe(404);
 
     // Seed message, artifact, routine, and public task on restrictedA.
     await system.$transaction((tx) =>
@@ -508,6 +513,17 @@ describe.skipIf(!enabled)("per-bot access control & edit roles (PostgreSQL)", ()
       ),
     ).rejects.toBeInstanceOf(IsolationError);
 
+    await expect(as(carol).artifacts.removeMany({ artifactIds: [artifact.id] })).resolves.toEqual({
+      readOnlyIds: [],
+    });
+    await expect(
+      as(bob).artifacts.removeMany({
+        artifactIds: [artifact.id, botlessArtifact.id, botlessArtifact.id],
+      }),
+    ).resolves.toEqual({ readOnlyIds: [artifact.id] });
+    expect(await system.artifact.findUnique({ where: { id: artifact.id } })).not.toBeNull();
+    expect(await system.artifact.findUnique({ where: { id: botlessArtifact.id } })).toBeNull();
+
     // Revocation: create a task owned by bob on restrictedA, verify bob can read it, then revoke bob -> null.
     const task = await system.task.create({
       data: {
@@ -530,5 +546,52 @@ describe.skipIf(!enabled)("per-bot access control & edit roles (PostgreSQL)", ()
       readPublicTask(db, { taskId: task.id, userId: bob, spaceId: spaceA }),
     );
     expect(afterRevoke).toBeNull();
+  });
+
+  it("requires organization management as well as ownership of the Space", async () => {
+    const { botId } = await seedBot(`admin-${suffix}`, {
+      spaceId: spaceB,
+      userId: bob,
+      conversationMode: "private",
+    });
+    const owner = as(bob, spaceB).bots;
+    const before = await owner.getAccess({ botId });
+    expect(before.organizationSharing).toBeUndefined();
+    const invite = { botId, userId: carol, expectedUpdatedAt: before.updatedAt };
+    await expect(owner.distribute(invite)).rejects.toThrow(/admins/);
+    await system.member.update({ where: { id: `orgmem-${bob}` }, data: { role: "admin" } });
+    const after = await owner.distribute(invite);
+    expect(after.spaceRole).toBe("user");
+    expect((await as(carol, spaceB).bots.get({ botId })).canEdit).toBe(false);
+    await owner.update({ botId, conversationMode: "shared" });
+    await expect(as(carol, spaceB).bots.update({ botId, name: "Changed" })).rejects.toThrow();
+  });
+
+  it("distributes a private bot atomically to a colleague without granting edit rights", async () => {
+    const { botId } = await seedBot(`distributed-${suffix}`, { conversationMode: "private" });
+    const owner = as(alice).bots;
+    const access = await owner.setAccess({
+      botId,
+      access: "selected",
+      members: [{ userId: bob, role: "user" }],
+    });
+    expect(access.organizationSharing?.people.map((p) => p.userId)).toEqual([dave]);
+    const invite = { botId, userId: dave, expectedUpdatedAt: access.updatedAt };
+    await expect(as(bob).bots.distribute(invite)).rejects.toThrow();
+    await expect(owner.distribute({ ...invite, expectedUpdatedAt: "stale" })).rejects.toThrow();
+    expect(await system.spaceMember.count({ where: { spaceId: spaceA, userId: dave } })).toBe(0);
+    const shared = await owner.distribute(invite);
+    expect(shared.members.map((m) => m.userId).sort()).toEqual([bob, dave]);
+    const view = await as(dave).bots.get({ botId });
+    expect(view).toMatchObject({
+      canEdit: false,
+      canManageAccess: false,
+      conversationMode: "private",
+    });
+    expect(view.threadId).not.toBe((await owner.get({ botId })).threadId);
+    await expect(as(dave).bots.update({ botId, name: "Changed" })).rejects.toThrow();
+    await expect(as(carol).bots.get({ botId })).rejects.toThrow();
+    await owner.setAccess({ botId, access: "selected", members: [] });
+    await expect(as(dave).bots.get({ botId })).rejects.toThrow();
   });
 });

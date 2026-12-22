@@ -41,6 +41,7 @@ export async function probeAcpAgent(
   try {
     const launch = await raceAbort(
       descriptor.launch({
+        cwd,
         files,
         instructions: "",
         toolServer: "",

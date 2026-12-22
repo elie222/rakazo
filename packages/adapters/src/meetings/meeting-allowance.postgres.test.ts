@@ -2,7 +2,7 @@ import { randomUUID } from "node:crypto";
 import type { JobPublisher } from "@rakazo/adapter-kit";
 import { createDb, createThreadEvents, runAsSystem } from "@rakazo/db";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { MeetingEmulator } from "../providers/meeting/emulator/meeting-emulator.js";
+import { RecallMeetingProvider } from "../providers/meeting/recall/recall-meeting.js";
 import {
   countSpaceMeetingsForDay,
   countSpaceMeetingsInPastDay,
@@ -32,7 +32,20 @@ describe.skipIf(!databaseUrl)("meeting allowance after a bot is deleted (Postgre
       cancel: vi.fn(resolved),
       cancelIn: vi.fn(resolved),
     } as unknown as JobPublisher;
-    const provider = new MeetingEmulator();
+    const externalId = randomUUID();
+    const reservations = new Set([externalId]);
+    const provider = new RecallMeetingProvider({
+      origin: "https://meeting.example.test",
+      apiKey: "test",
+      verification: { prefix: "webhook", secret: "test" },
+      fetch: async (input, init) => {
+        if (String(input).endsWith(`/bot/${externalId}/`)) {
+          if (init?.method === "DELETE") reservations.delete(externalId);
+          return Response.json({ id: externalId });
+        }
+        return Response.json({ results: [] });
+      },
+    });
     const service = new MeetingService({
       prisma,
       jobs,
@@ -47,6 +60,7 @@ describe.skipIf(!databaseUrl)("meeting allowance after a bot is deleted (Postgre
     const session = (patch: {
       createdAt: Date;
       scheduledFor?: Date;
+      externalId?: string;
       status?: string;
       receivedAt?: Date;
     }) => ({
@@ -81,6 +95,7 @@ describe.skipIf(!databaseUrl)("meeting allowance after a bot is deleted (Postgre
               createdAt: now,
               scheduledFor: new Date(now.getTime() + 2 * HOUR),
               status: "scheduled",
+              externalId,
             }),
             session({ createdAt: now, scheduledFor: tomorrow, receivedAt: now }),
           ],
@@ -97,13 +112,21 @@ describe.skipIf(!databaseUrl)("meeting allowance after a bot is deleted (Postgre
         }));
       expect(await usage()).toEqual({ today: 3, pastDay: 2, tomorrow: 1 });
 
-      await runAsSystem("delete the bot", () =>
+      const retirements = await runAsSystem("delete the bot", () =>
         prisma.$transaction(async (tx) => {
-          await service.recordBotRetirements(tx, { spaceId, id: botId });
+          const work = await service.recordBotRetirements(tx, { spaceId, id: botId });
           await tx.bot.delete({ where: { id: botId } });
+          return work;
         }),
       );
 
+      await service.retireDeletedBotSessions(retirements);
+      expect(reservations.size).toBe(0);
+      const pending = retirements.find(
+        (job) => job.payload.detached?.scheduled && !job.payload.detached.externalId,
+      );
+      expect(pending).toBeDefined();
+      expect(jobs.cancel).not.toHaveBeenCalledWith(pending!.replaceKey);
       expect(await usage()).toEqual({ today: 2, pastDay: 2, tomorrow: 1 });
       expect(
         await runAsSystem("read kept uses", () =>

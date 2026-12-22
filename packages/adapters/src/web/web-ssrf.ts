@@ -1,12 +1,6 @@
 import { lookup } from "node:dns/promises";
 import { MIMEType } from "node:util";
-import {
-  ipVersion,
-  isCloudMetadataHost,
-  isInternalHostname,
-  isNonPublicAddress,
-  normalizeHost,
-} from "@rakazo/contracts";
+import { isBlockedHostname, isNonPublicAddress } from "@rakazo/contracts";
 import {
   parseRetryAfter,
   ResponseTooLargeError,
@@ -15,7 +9,7 @@ import {
 } from "@rakazo/core";
 import type { Dispatcher } from "undici";
 import type { ResolvedAddress, ResolveHostname } from "../network/network-address.js";
-import { egressRefused } from "../network/network-address.js";
+import { egressRefused, privateAddressReason } from "../network/network-address.js";
 import { createCheckedProxyDispatcher } from "../network/proxy-dispatcher.js";
 import { dispatcherFetch, fetchPairedWithDispatcher } from "../network/undici-fetch.js";
 
@@ -111,11 +105,7 @@ async function resolvePublicHost(
   return addresses;
 }
 
-export function isBlockedHostname(hostname: string): boolean {
-  const host = normalizeHost(hostname);
-  if (isInternalHostname(host) || isCloudMetadataHost(host)) return true;
-  return ipVersion(host) !== 0 && isNonPublicAddress(host);
-}
+export { isBlockedHostname };
 
 type SafeWebResponse<Body> = {
   url: string;
@@ -439,7 +429,7 @@ async function readBodyPrefix(
 
 function assertPublicAddresses(addresses: ResolvedAddress[]): void {
   if (addresses.length === 0 || addresses.some((entry) => isNonPublicAddress(entry.address))) {
-    throw new Error("URL resolves to a private address");
+    throw new Error(`URL ${privateAddressReason(addresses)}`);
   }
 }
 

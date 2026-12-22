@@ -485,6 +485,7 @@ async function removeHome(deps: HomeRetentionDeps, computerId: string, signal: A
         homeStorageId: null,
         homeStorageKey: null,
         homeStorageRevision: null,
+        homeInventory: Prisma.DbNull,
         homeDiskProvider: null,
         homeDiskId: null,
         homeDiskMountTokenId: null,

@@ -38,7 +38,7 @@ import {
   ownerEmailPrompt,
 } from "../messaging/inbound-delivery.prompt.js";
 import type { WebhookDeps } from "../webhooks/webhook-inbound.js";
-import { deliverWebhookEvent, inboundRoutineOwnerWhere } from "../webhooks/webhook-inbound.js";
+import { deliverWebhookEvent, findInboundRoutines } from "../webhooks/webhook-inbound.js";
 
 export const INBOUND_EMAIL_PATH = "/api/v1/email/inbound";
 
@@ -196,27 +196,11 @@ export async function receiveBotEmail(deps: EmailInboundDeps, recipient: string,
           : [];
   // Filtered in the query, so routines this sender cannot start never crowd out ones it can.
   const candidates = allowed.length
-    ? await deps.prisma.routine.findMany({
-        where: {
-          botId: bot.id,
-          spaceId: bot.spaceId,
-          // The run acts as the bot's owner, so only their own routines may ride on it.
-          ...inboundRoutineOwnerWhere(bot.userId, thread.id),
-          active: true,
-          emailSenders: { in: allowed },
-        },
-        select: {
-          id: true,
-          name: true,
-          prompt: true,
-          modelProvider: true,
-          modelId: true,
-          thinkingLevel: true,
-          eventFilters: true,
-          memberUserId: true,
-        },
-        orderBy: { updatedAt: "desc" },
-      })
+    ? await findInboundRoutines(
+        deps.prisma,
+        { bot, threadId: thread.id },
+        { emailSenders: { in: allowed } },
+      )
     : [];
   // A routine that asks for certain words starts only on mail that has them: narrowed before the
   // cap for the same reason.

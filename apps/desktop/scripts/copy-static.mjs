@@ -6,6 +6,9 @@ import { fileURLToPath } from "node:url";
 // window's static assets have to be copied into dist alongside them.
 const STATIC_FILES = [
   "preload/preload.cjs",
+  "preload/point-permission.cjs",
+  "point-overlay-renderer/point-permission.html",
+  "point-overlay-renderer/point-permission.css",
   "preload/setup-preload.cjs",
   "preload/page-app-preload.cjs",
   "preload/point-overlay-preload.cjs",
@@ -18,6 +21,9 @@ const STATIC_FILES = [
   "setup-renderer/setup.html",
   "setup-renderer/setup.css",
   "setup-renderer/setup.js",
+  "offline-renderer/offline.html",
+  "offline-renderer/offline.css",
+  "offline-renderer/offline.js",
 ];
 const TOKENS_FILE = path.resolve(
   path.dirname(fileURLToPath(import.meta.url)),

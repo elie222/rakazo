@@ -55,7 +55,9 @@ export const DOCS_NAV = [
       { slug: "fleet-management", label: "Bots that manage bots" },
       { slug: "build-a-plugin", label: "Build a plugin" },
       { slug: "board", label: "Tasks" },
-      { slug: "bot-api", label: "API, MCP and CLI" },
+      { slug: "bot-api", label: "Bot API" },
+      { slug: "mcp-server", label: "MCP server" },
+      { slug: "cli", label: "CLI" },
     ],
   },
   {

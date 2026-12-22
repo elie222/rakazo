@@ -229,7 +229,11 @@ export function ConnectionControls({
                 aria-describedby={adviceId}
                 value={apiKey}
                 onChange={(event) => updateApiKey(event.target.value)}
-                placeholder={credential?.hasKey ? t`Paste a replacement key` : "sk-…"}
+                placeholder={
+                  credential?.hasKey
+                    ? t`Paste a replacement key`
+                    : (selected?.keyPlaceholder ?? "sk-…")
+                }
                 type="password"
                 autoComplete="new-password"
                 size="lg"

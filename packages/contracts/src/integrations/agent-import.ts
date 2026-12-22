@@ -222,7 +222,6 @@ export const AgentImportSkipReasonSchema = z.enum([
   /** Kept by the bot it was exported from: a Rakazo bot's workspace files and chat history. */
   "not_copied",
 ]);
-export type AgentImportSkipReason = z.infer<typeof AgentImportSkipReasonSchema>;
 
 /** What the import cannot create itself. The new bot is asked to set it up in its chat. */
 export const AgentImportLeftoverSchema = z.object({
@@ -257,7 +256,14 @@ export const AgentImportPlanSchema = z.object({
   apiKeys: z.array(AgentImportApiKeySchema),
   leftovers: z.array(AgentImportLeftoverSchema).default([]),
   workspaceFiles: z.array(AgentImportWorkspaceFileSchema).default([]),
-  skipped: z.array(z.object({ path: z.string(), reason: AgentImportSkipReasonSchema })),
+  skipped: z.array(
+    z.object({
+      path: z.string(),
+      reason: AgentImportSkipReasonSchema,
+      // Existing clients parse a closed reason enum and ignore extra fields.
+      blockedByOrganization: z.boolean().optional(),
+    }),
+  ),
 });
 export type AgentImportPlan = z.infer<typeof AgentImportPlanSchema>;
 

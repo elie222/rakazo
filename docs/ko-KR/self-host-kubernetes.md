@@ -37,7 +37,8 @@ API와 worker가 같은 노드의 데이터 볼륨을 공유하므로, 여러 �
 다음 조건을 먼저 확인하세요.
 
 - Kubernetes **1.35 이상**, 정식 `ValidatingAdmissionPolicy` API, 초기 설치용
-  클러스터 관리자 권한이 필요합니다. Pod Security baseline은 v1.35에 맞췄습니다.
+  클러스터 관리자 권한이 필요합니다. Pod Security 기준은 v1.35에 맞췄으며,
+  앱 네임스페이스에는 `restricted`, 컴퓨터에는 `baseline`을 적용합니다.
 - `local-path` 저장소가 있어야 합니다. 예제는 `kube-system`의 CoreDNS에
   `k8s-app=kube-dns`, Traefik에 `app.kubernetes.io/name=traefik` 라벨이 있다고
   가정합니다. 다르면 실제 라벨에 맞추세요.
@@ -47,11 +48,16 @@ API와 worker가 같은 노드의 데이터 볼륨을 공유하므로, 여러 �
   필요합니다. 컴퓨터 한 대의 한도는 CPU 2개와 메모리 4 GiB이며 앱과 서버 몫도
   남겨야 합니다. local-path 볼륨의 요청 크기는 **디스크 사용량 제한이 아닙니다**.
 
-예제의 앱·컴퓨터 이미지는 공개 리비전
-`235018325032825a5e12f856c4ac0481c168aa5d`의 일치하는 조합으로 고정했습니다.
+예제의 앱·컴퓨터 이미지는 v0.32.0(리비전
+`8ac2e56031fc68773f65367977f441e38f7407bb`)의 일치하는 조합으로 고정했습니다.
 재현 가능한 출발점이며 최신 버전을 보장하지 않습니다. 업그레이드할 때는
 일치하는 조합을 선택하고 Job을 포함한 모든 앱 이미지와 컴퓨터 이미지 설정을
 함께 바꾸세요. PostgreSQL은 별도로 18 버전에 고정되어 있습니다.
+
+이 예제의 이전 버전으로 설치했다면 기존 PostgreSQL digest를 그대로 유지하세요.
+현재 digest는 텍스트 정렬 방식이 다른 최신 Debian을 사용합니다. 기존 데이터베이스를
+옮기려면 앱을 다시 시작하기 전에 `REINDEX DATABASE rakazo;`를 실행한 다음
+`ALTER DATABASE rakazo REFRESH COLLATION VERSION;`을 실행해야 합니다.
 
 ## 실행하기 전에 설정을 준비합니다
 
@@ -81,6 +87,10 @@ cp migration.env.example migration.env
 `SMTP_URL`은 `secrets.env`에, 비밀이 아닌 메일 설정은 `config.env`에 넣습니다.
 아래 foundation 단계를 적용하고 설정 변경 뒤 API와 worker를 모두 재시작하세요.
 비밀번호 재설정 메일을 요청해 실제 수신까지 확인한 뒤 복구 수단으로 사용합니다.
+
+사설 주소에 있는 모델 서버나 객체 저장소에도 별도의 egress 규칙이 필요합니다.
+같은 방법으로 주소와 포트를 함께 지정해 기존 규칙 뒤에 추가하세요.
+Kustomize가 `spec.egress.5`를 순서로 찾아 바꾸기 때문입니다.
 
 이번에는 API와 worker가 Kubernetes에 요청할 주소를 확인합니다.
 
@@ -118,6 +128,10 @@ Pod 주소를 DNS로 알려 줍니다. selector를 클러스터에 맞추고, `1
 클러스터의 Secret 암호화와 접근 제한도 설정하세요.
 데이터베이스 소유자 로그인은 PostgreSQL과 마이그레이션 Job만 사용하고,
 앱은 별도의 제한된 실행용 로그인을 사용합니다.
+
+나중에 `secrets.env`에 추가한 키(예: `OIDC_CLIENT_SECRET`,
+`OBJECT_STORAGE_SECRET_ACCESS_KEY`)는 그 값이 필요한 `workloads.yaml`의 각 Deployment에
+대응하는 `secretKeyRef`를 추가해야 적용됩니다. `SMTP_URL`은 이미 연결되어 있습니다.
 
 ## 결과를 확인할 수 있는 순서로 시작합니다
 
@@ -298,6 +312,15 @@ ConfigMap 읽기 권한을 추가할 필요가 없습니다. 정책 템플릿만
 렌더링된 설치 구성을 적용하세요.
 컴퓨터 두 대라는 전체 할당량도 둡니다. 사용자별 제한만으로는 모든 사용자의
 총합을 제한할 수 없기 때문입니다.
+
+Kubernetes에는 Pod에 직접 지정하는 프로세스 수 제한이 없어서 컴퓨터 한 대가 노드의
+프로세스 ID를 모두 쓸 수 있습니다. kubelet의 `podPidsLimit`을 설정하세요. k3s에서는
+`/etc/rancher/k3s/config.yaml`에 `kubelet-arg: ["pod-max-pids=4096"]`을 추가하고
+k3s를 재시작합니다. 이 제한은 노드의 모든 Pod에 적용됩니다.
+
+`limits.yaml`은 컴퓨터마다 임시 디스크를 8 GiB까지 허용합니다. 이 한도를 넘으면
+Kubernetes가 컴퓨터를 제거하며, 마지막 저장 이후 바뀐 파일은 사라집니다.
+앱의 디스크 경고는 노드의 디스크를 측정하므로 이 한도를 알지 못합니다.
 
 컴퓨터에는 DNS와 공개 HTTP(S) 통신을 허용하고 해당 허용 규칙에서 내부 IPv4
 대역을 제외합니다. IPv6 외부 통신은 허용하지 않습니다. 다만 **노드 자체와

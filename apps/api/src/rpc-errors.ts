@@ -5,6 +5,7 @@ import {
   SandboxAllowanceUsedError,
   SandboxDamagedError,
   SandboxDiskTooLargeError,
+  SandboxProviderAccountError,
   SandboxRateLimitError,
   SandboxUnavailableError,
   SandboxUnresponsiveError,
@@ -114,6 +115,11 @@ export function handleRpcError(
       message: error.message,
       cause: error,
     });
+  }
+  // The computer provider account the person connected refused to start it: theirs to fix.
+  if (error instanceof SandboxProviderAccountError && error.ownAccount) {
+    getLogger().warn(`rpc ${path.join("/")} own computer account refused the request`);
+    throw new ORPCError("CONFLICT", { message: error.message, cause: error });
   }
   // The computer provider did not start the computer in time, or could not be reached: an outage
   // on its side the user can retry, not a server failure.

@@ -1,4 +1,4 @@
-import { plural } from "@lingui/core/macro";
+import { ph, plural } from "@lingui/core/macro";
 import { useLingui } from "@lingui/react/macro";
 import {
   markRemoteImageLoaded,
@@ -7,8 +7,16 @@ import {
   useLinkFavicon,
   useNativeLinkConfirm,
 } from "@rakazo/chat-ui/native";
+import { productIllustration } from "@rakazo/chat-ui/product-art";
 import type { ProductItem } from "@rakazo/contracts";
-import { productLinkHref, productPhotos, productRestockCard, productStoreName } from "@rakazo/core";
+import {
+  productLinkHref,
+  productListingTarget,
+  productPhotos,
+  productRestockCard,
+  productStoreName,
+} from "@rakazo/core";
+import { productBuyText } from "@rakazo/i18n/product-buy";
 import { restockNotifyText } from "@rakazo/i18n/restock-notify";
 import type { ColorTokens } from "@rakazo/ui-tokens";
 import { darkTokens, fontWeight, typeScale } from "@rakazo/ui-tokens";
@@ -30,6 +38,7 @@ import { useMobileTokens } from "../../lib/native/native";
 import { useThreadReadOnly } from "../../lib/thread/thread-read-only";
 import { NativeActionButton } from "../native/native-action-button";
 import type { MessageActionProps } from "./message-bubble";
+import { ThreadCartContext } from "./thread-cart-context";
 
 const CARD_GAP = 12;
 const CARD_MAX_WIDTH = 280;
@@ -39,14 +48,23 @@ export function ProductsBlockView({
   items,
   actionProps,
   target,
+  cart: { messageId, offset },
 }: {
   items: readonly ProductItem[];
   actionProps: MessageActionProps;
-  /** The chat whose composer a sold-out item's restock watch is offered to. */
+  /** The chat whose composer an item's purchase or a sold-out item's restock watch is offered to. */
   target: { botId: string } | { groupId: string };
+  cart: { messageId: string; offset: number };
 }) {
   const { t } = useLingui();
   const readOnly = useThreadReadOnly();
+  const cartItems = useContext(ThreadCartContext);
+  const onBuy = readOnly
+    ? undefined
+    : (item: ProductItem) => {
+        const text = productBuyText(item);
+        if (text) offerComposerText("botId" in target ? target.botId : target.groupId, text);
+      };
   const onNotifyRestock = readOnly
     ? undefined
     : (item: ProductItem) => {
@@ -88,18 +106,29 @@ export function ProductsBlockView({
         style={{ marginEnd: -bleed }}
         contentContainerStyle={[styles.strip, { paddingEnd: bleed }]}
       >
-        {items.map((item, index) => (
-          <ProductCard
-            key={`${item.title}-${index}`}
-            item={item}
-            width={cardWidth}
-            actionProps={actionProps}
-            onNotifyRestock={onNotifyRestock}
-            tokens={tokens}
-            loads={loads}
-            onFail={(src) => setFailed((current) => new Set(current).add(src))}
-          />
-        ))}
+        {items.map((item, index) => {
+          const entryId = cartItems?.entryId(messageId, offset + index);
+          return (
+            <ProductCard
+              key={`${item.title}-${index}`}
+              item={item}
+              index={index}
+              width={cardWidth}
+              actionProps={actionProps}
+              onNotifyRestock={onNotifyRestock}
+              tokens={tokens}
+              loads={loads}
+              onFail={(src) => setFailed((current) => new Set(current).add(src))}
+              onBuy={entryId && onBuy ? () => cartItems?.buy?.(entryId) : onBuy}
+              buyDisabled={Boolean(entryId && !cartItems?.buy)}
+              inCart={cartItems ? Boolean(entryId) : undefined}
+              onCart={
+                cartItems?.set &&
+                ((inCart) => cartItems.set?.({ messageId, index: offset + index, inCart }))
+              }
+            />
+          );
+        })}
       </ScrollView>
       {held.length > 0 && (
         <NativeActionButton
@@ -119,13 +148,19 @@ export function ProductsBlockView({
 
 function ProductCard({
   item,
+  index,
   width,
   actionProps,
   onNotifyRestock,
   tokens,
   loads,
   onFail,
+  onBuy,
+  buyDisabled,
+  inCart,
+  onCart,
 }: {
+  index: number;
   item: ProductItem;
   width: number;
   actionProps: MessageActionProps;
@@ -133,11 +168,20 @@ function ProductCard({
   tokens: ColorTokens;
   loads: (src: string) => boolean;
   onFail: (src: string) => void;
+  onBuy?: (item: ProductItem) => void;
+  buyDisabled: boolean;
+  /** Absent where the chat has no cart. */
+  inCart?: boolean;
+  onCart?: (inCart: boolean) => void;
 }) {
+  const { t } = useLingui();
+  const open = useNativeLinkConfirm();
+  const order = productLinkHref(item.orderHref);
+  const buy = productListingTarget(item) ? onBuy : undefined;
   // Swiping between a product's photos would fight the swipe between products, so the card shows
   // the first photo that loads.
-  const { t } = useLingui();
   const photo = productPhotos(item).find(loads);
+  const booking = item.isHotel && Boolean(buy);
   const stock = productRestockCard(item);
   const badge = stock.outOfStockBadge ? t`Out of stock` : item.badge;
   const notify = stock.watchUrl ? onNotifyRestock : undefined;
@@ -149,6 +193,7 @@ function ProductCard({
         <View
           style={[
             styles.photo,
+            (item.isHotel || !item.images.length) && styles.cover,
             { height: Math.round(width * 0.55) },
             { backgroundColor: photo ? tokens.faviconPlate : tokens.muted },
           ]}
@@ -157,9 +202,16 @@ function ProductCard({
             <Image
               key={photo}
               source={{ uri: photo }}
-              resizeMode="contain"
+              resizeMode={item.isHotel ? "cover" : "contain"}
               accessibilityIgnoresInvertColors
               onError={() => onFail(photo)}
+              style={styles.photoImage}
+            />
+          ) : item.isHotel || !item.images.length ? (
+            <Image
+              source={productIllustration(item.isHotel, index)}
+              accessible={false}
+              resizeMode="cover"
               style={styles.photoImage}
             />
           ) : (
@@ -172,21 +224,27 @@ function ProductCard({
           )}
         </View>
         <View style={styles.details}>
-          <Text numberOfLines={1} style={[styles.title, { color: tokens.foreground }]}>
-            {item.title}
-          </Text>
+          <View style={styles.headline}>
+            <Text
+              numberOfLines={item.isHotel ? 2 : 1}
+              style={[styles.title, styles.shrink, { color: tokens.foreground }]}
+            >
+              {item.title}
+            </Text>
+            {item.isHotel && <ProductMeta item={item} tokens={tokens} />}
+          </View>
           {item.variant && (
             <Text numberOfLines={1} style={[styles.detail, { color: tokens.mutedForeground }]}>
               {item.variant}
             </Text>
           )}
-          <ProductMeta item={item} tokens={tokens} />
-          {item.price && (
+          {!item.isHotel && <ProductMeta item={item} tokens={tokens} />}
+          {!booking && item.price && (
             <Text numberOfLines={1} style={[styles.title, { color: tokens.foreground }]}>
               {item.price}
             </Text>
           )}
-          {productStoreName(item) && (
+          {!item.isHotel && productStoreName(item) && (
             <View style={styles.store}>
               <StoreMark item={item} size={20} radius={6} tokens={tokens} />
               <Text
@@ -199,13 +257,61 @@ function ProductCard({
           )}
         </View>
       </ProductLink>
+      {order ? (
+        <NativeActionButton
+          label={t`View order`}
+          // A row of cards holds several, so each names its product.
+          accessibilityLabel={t`View order for ${ph({ title: item.title })}`}
+          prominence="secondary"
+          size="compact"
+          onPress={() => open(order)}
+          style={styles.action}
+        />
+      ) : (
+        buy && (
+          <View style={styles.actions}>
+            {booking && item.price && (
+              <Text style={[styles.title, styles.rate, { color: tokens.foreground }]}>
+                {item.price}
+              </Text>
+            )}
+            <NativeActionButton
+              label={item.isHotel ? t`Book` : t`Buy`}
+              accessibilityLabel={
+                item.isHotel
+                  ? t`Book ${ph({ title: item.title })}`
+                  : t`Buy ${ph({ title: item.title })}`
+              }
+              prominence={item.isHotel ? "primary" : "secondary"}
+              fill={false}
+              size="compact"
+              disabled={buyDisabled}
+              onPress={() => buy(item)}
+            />
+            {inCart !== undefined && !item.isHotel && (
+              <NativeActionButton
+                label={inCart ? t`In cart` : t`Add to cart`}
+                accessibilityLabel={
+                  inCart
+                    ? t`Remove ${ph({ title: item.title })} from cart`
+                    : t`Add ${ph({ title: item.title })} to cart`
+                }
+                prominence="secondary"
+                size="compact"
+                disabled={!onCart}
+                onPress={() => onCart?.(!inCart)}
+              />
+            )}
+          </View>
+        )
+      )}
       {notify && (
         <NativeActionButton
           label={t`Notify me`}
           prominence="secondary"
           size="compact"
           onPress={() => notify(item)}
-          style={styles.notify}
+          style={styles.action}
         />
       )}
     </View>
@@ -319,8 +425,19 @@ const styles = StyleSheet.create({
   showPhotos: { marginTop: 8 },
   card: { borderRadius: 24, borderWidth: StyleSheet.hairlineWidth, overflow: "hidden" },
   link: { flexGrow: 1 },
-  notify: { alignSelf: "flex-start", marginHorizontal: 16, marginBottom: 16 },
+  action: { alignSelf: "flex-start", marginHorizontal: 16, marginBottom: 16 },
+  headline: { flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: 8 },
+  rate: { flex: 1 },
+  actions: {
+    alignItems: "center",
+    flexDirection: "row",
+    flexWrap: "wrap",
+    gap: 8,
+    marginHorizontal: 16,
+    marginBottom: 16,
+  },
   photo: { alignItems: "center", justifyContent: "center", padding: 12 },
+  cover: { padding: 0 },
   photoImage: { width: "100%", height: "100%" },
   badge: {
     ...typeScale.caption,

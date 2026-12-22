@@ -11,7 +11,10 @@ const row = {
   source: "user",
   organizationId: null,
 };
+// The Space read decides which skills the bot sees; no organization here.
+const space = { findFirst: async () => null };
 const prisma = {
+  space,
   agentSkill: {
     findFirst: async () => row,
     findMany: async () => [{ id: row.id, name: row.name }],
@@ -47,7 +50,7 @@ describe("bindSkillManageRequest", () => {
   });
 
   it("lets a later operation name a new skill in an equivalent spelling", async () => {
-    const empty = { agentSkill: { findFirst: async () => null, findMany: async () => [] } };
+    const empty = { space, agentSkill: { findFirst: async () => null, findMany: async () => [] } };
     const request = {
       name: "skill_manage",
       args: {
@@ -103,7 +106,7 @@ describe("bindSkillManageRequest", () => {
 
     expect(
       await bindSkillManageRequest(
-        { agentSkill: { ...prisma.agentSkill, findFirst: async () => plugin } } as never,
+        { ...prisma, agentSkill: { ...prisma.agentSkill, findFirst: async () => plugin } } as never,
         owner,
         request,
       ),
@@ -150,6 +153,7 @@ describe("bindSkillManageRequest", () => {
 
   it("refuses a delete whose name no longer exists", async () => {
     const missing = {
+      space,
       agentSkill: { findFirst: async () => null, findMany: async () => [] },
     };
     const request = { name: "skill_delete", args: { name: "Gone" } };

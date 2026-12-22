@@ -1,30 +1,54 @@
 import { useFocusEffect } from "expo-router";
 import { useCallback, useRef, useState } from "react";
+import { currentSessionAccountGeneration } from "../../api/session";
 import {
   archivedChatCounts,
-  loadAllArchivedChats as loadArchivedChats,
+  loadArchivedChatsBySpace,
   onArchivedChatsChanged,
 } from "./archived-chats";
 
-/** How many chats this space has archived, for the row at the end of the inbox. */
-export function useArchivedCount(spaceId: string | undefined, hasSession: boolean) {
-  const [archived, setArchived] = useState({ spaceId: "", count: 0 });
+/** Archive count for the current inbox, refreshed when its visible Spaces change. */
+export function useArchivedCount(
+  spaceId: string | undefined,
+  hasSession: boolean,
+  spaces: readonly { id: string }[] = [],
+  organizationId?: string,
+) {
+  const account = currentSessionAccountGeneration();
+  const scope =
+    spaceId &&
+    JSON.stringify([account, spaceId, organizationId, ...spaces.map((space) => space.id)]);
+  const [archived, setArchived] = useState({ scope: "", count: 0 });
   // All spaces’ archived chats; a list that fails to load keeps its last count.
-  const archivedCounts = useRef({ spaceId: "", bots: 0, groups: 0 });
+  const archivedCounts = useRef(new Map<string, ReturnType<typeof archivedChatCounts>>());
+  const countsAccount = useRef(account);
   const archivedRequestId = useRef(0);
   // Another space's count never shows while this space's is loading.
-  const archivedCount = archived.spaceId === spaceId ? archived.count : 0;
+  const archivedCount = archived.scope === scope ? archived.count : 0;
   const loadArchivedCount = useCallback(async () => {
-    if (!spaceId) return;
+    if (!scope) return;
     const requestId = ++archivedRequestId.current;
-    const loaded = await loadArchivedChats();
-    if (requestId !== archivedRequestId.current) return;
-    const previous =
-      archivedCounts.current.spaceId === spaceId ? archivedCounts.current : { bots: 0, groups: 0 };
-    archivedCounts.current = { spaceId, ...archivedChatCounts(previous, loaded) };
-    setArchived({ spaceId, count: archivedCounts.current.bots + archivedCounts.current.groups });
-  }, [spaceId]);
-  // Not part of the poll: the count changes only through archive and restore, which signal it.
+    const { spaces } = await loadArchivedChatsBySpace(undefined, organizationId);
+    if (!spaces || requestId !== archivedRequestId.current) return;
+    if (account !== currentSessionAccountGeneration()) return;
+    if (countsAccount.current !== account) {
+      archivedCounts.current.clear();
+      countsAccount.current = account;
+    }
+    // Only an unfiltered roster can tell us which Spaces have gone away.
+    const counts = organizationId
+      ? archivedCounts.current
+      : new Map<string, ReturnType<typeof archivedChatCounts>>();
+    let count = 0;
+    for (const list of spaces) {
+      const previous = archivedCounts.current.get(list.spaceId) ?? { bots: 0, groups: 0 };
+      const next = archivedChatCounts(previous, list);
+      counts.set(list.spaceId, next);
+      count += next.bots + next.groups;
+    }
+    archivedCounts.current = counts;
+    setArchived({ scope, count });
+  }, [scope, organizationId, account]);
   useFocusEffect(
     useCallback(() => {
       if (!hasSession) return;

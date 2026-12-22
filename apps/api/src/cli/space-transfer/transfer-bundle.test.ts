@@ -19,6 +19,12 @@ async function bundleLines(write: (writer: BundleWriter) => Promise<void>) {
 }
 
 describe("space transfer bundle", () => {
+  it("rejects trailing JSON even when it looks like end of input", async () => {
+    const lines = await bundleLines(async () => {});
+    const input = Readable.from([...lines, "null\n", ...lines]);
+    await expect(Readable.from(readBundle(input)).toArray()).rejects.toThrow("continues after");
+  });
+
   it("keeps a row whole when its text holds Unicode line or paragraph separators", async () => {
     const text = "first second third";
     const lines = await bundleLines((writer) =>

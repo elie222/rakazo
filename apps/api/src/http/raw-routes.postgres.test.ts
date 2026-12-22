@@ -41,6 +41,12 @@ describe.skipIf(!databaseUrl)("raw routes", () => {
       slackClientSecret: "raw-routes-client-secret",
       slackSigningSecret: "raw-routes-signing-secret",
       billingEmulator: true,
+      storeBillingConfig: JSON.stringify({
+        client_email: "billing@example.test",
+        private_key: "unused",
+        packageName: "test.example.app",
+        pushAudience: "https://billing.example.test",
+      }),
       userDevicesEnabled: true,
       emailEmulator: true,
       nodeEnv: "development",
