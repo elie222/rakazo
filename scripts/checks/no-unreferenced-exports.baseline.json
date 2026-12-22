@@ -752,7 +752,6 @@
   "packages/core/src/models/model-oauth.ts:ModelOAuthCompletion",
   "packages/core/src/models/model-probe.ts:ModelProbeState",
   "packages/core/src/models/model-providers.ts:COMPATIBLE_THINKING_LEVELS",
-  "packages/core/src/models/model-providers.ts:POPULAR_MODEL_PROVIDER_IDS",
   "packages/core/src/models/model-role-settings.ts:ModelRoleState",
   "packages/core/src/models/model-role-settings.ts:ModelRoleTransport",
   "packages/core/src/models/model-settings-form.ts:ModelSettingsInvalidField",

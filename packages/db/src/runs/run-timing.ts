@@ -47,6 +47,15 @@ export function isRunResponse(type: string, payload: Record<string, unknown>): b
   });
 }
 
+export const runTimingSelect = {
+  trigger: true,
+  createdAt: true,
+  startedAt: true,
+  completedAt: true,
+  firstResponseAt: true,
+  sourceMessage: { select: { createdAt: true } },
+} as const;
+
 export function runTimingFields(run: {
   trigger: string;
   createdAt: Date;
@@ -56,6 +65,11 @@ export function runTimingFields(run: {
   sourceMessage: { createdAt: Date } | null;
 }): Record<string, string | number> {
   const origin = run.sourceMessage?.createdAt ?? run.createdAt;
+  // A non-streaming reply can be written after the run is marked complete in the same transaction.
+  const endAt =
+    run.completedAt && run.firstResponseAt && run.firstResponseAt > run.completedAt
+      ? run.firstResponseAt
+      : run.completedAt;
   const elapsed = (end: Date, start: Date) => Math.max(0, end.getTime() - start.getTime());
   return {
     "run.trigger": run.trigger,
@@ -64,12 +78,10 @@ export function runTimingFields(run: {
     ...(run.firstResponseAt
       ? { "run.first_response_ms": elapsed(run.firstResponseAt, origin) }
       : {}),
-    ...(run.completedAt
+    ...(endAt
       ? {
-          "run.total_ms": elapsed(run.completedAt, origin),
-          ...(run.startedAt
-            ? { "run.execution_wall_ms": elapsed(run.completedAt, run.startedAt) }
-            : {}),
+          "run.total_ms": elapsed(endAt, origin),
+          ...(run.startedAt ? { "run.execution_wall_ms": elapsed(endAt, run.startedAt) } : {}),
         }
       : {}),
   };
@@ -80,14 +92,7 @@ export async function readRunTimingFields(prisma: PrismaClient, runId: string) {
   try {
     const run = await prisma.run.findUnique({
       where: { id: runId },
-      select: {
-        trigger: true,
-        createdAt: true,
-        startedAt: true,
-        completedAt: true,
-        firstResponseAt: true,
-        sourceMessage: { select: { createdAt: true } },
-      },
+      select: runTimingSelect,
     });
     return run ? runTimingFields(run) : {};
   } catch {
