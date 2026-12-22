@@ -189,7 +189,13 @@ function BotSettings() {
     function follow<T>(set: Dispatch<SetStateAction<T>>, read: (from: Bot) => T) {
       set((current) => (!previous || current === read(previous) ? read(next!) : current));
     }
-    follow(setDescription, (from) => from.description ?? "");
+    const priorDescription = previous?.description ?? "";
+    const nextDescription = next.description ?? "";
+    if (!previous || priorDescription !== nextDescription) {
+      setDescription((current) =>
+        !previous || current.trim() === priorDescription ? nextDescription : current,
+      );
+    }
     follow(setInstructions, (from) => from.instructions ?? "");
     follow(setColor, (from) => from.color);
     follow(setAvatarSet, (from) => resolveBotAvatarSet(from.avatarSet));
