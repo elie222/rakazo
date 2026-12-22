@@ -175,10 +175,14 @@ test("create group from + and see two bots in one transcript", async ({ page }, 
   await composer.fill(sentText);
   await composer.press("Enter");
 
-  await expect(page.getByTestId("transcript")).toContainText(/handled|on it|gather/i, {
-    timeout: 60_000,
-  });
   const transcript = page.getByTestId("transcript");
+  // A reply means the sent message is saved, so its row is no longer replaced.
+  await expect(
+    transcript
+      .getByTestId("message-bot-bubble")
+      .filter({ hasText: /handled|on it|gather/i })
+      .first(),
+  ).toBeVisible({ timeout: 60_000 });
   const sent = transcript.getByTestId("message-user-bubble").filter({ hasText: "gather sources." });
   await expect(sent.getByRole("button", { name: "@Researcher", exact: true })).toBeVisible();
   await expect(sent.getByRole("button", { name: "@Research Writer", exact: true })).toBeVisible();
