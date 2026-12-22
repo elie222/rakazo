@@ -285,6 +285,8 @@ export function useThreadLiveSubscription({
         const seen = spaceAvailabilityGeneration();
         let failure: unknown;
         try {
+          const context = threadContext && (await threadContext());
+          if (abort.signal.aborted || sessionGeneration !== currentSessionGeneration()) return;
           liveSubscribed.current = true;
           await subscribeThread(
             groupId ? { groupId } : { botId: botId!, sideThreadId },
@@ -367,7 +369,7 @@ export function useThreadLiveSubscription({
               }
             },
             abort.signal,
-            threadContext && (await threadContext()),
+            context,
           );
         } catch (error) {
           // A full refresh reconciles visible state; the event cursor still resumes without gaps.
