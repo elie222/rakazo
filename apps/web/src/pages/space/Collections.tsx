@@ -568,6 +568,7 @@ export function CollectionsPage() {
               `/app/collections/${encodeURIComponent(targetCollectionId)}?record=${encodeURIComponent(targetRecordId)}`,
             );
             if (targetCollectionId === activeCollection.id) {
+              if (!records.some((item) => item.id === targetRecordId)) setSearch("");
               setSelectedRecordId(targetRecordId);
             }
           }}
