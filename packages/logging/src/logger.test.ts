@@ -7,6 +7,28 @@ import { logSinkHealth } from "./sink-guard.js";
 import { createTestSink } from "./test-sink.js";
 
 describe("logger", () => {
+  it("emits context overflow counts while redacting non-numeric values under the same keys", () => {
+    const sink = createTestSink();
+    const logger = createLogger({ service: "test", sinks: [sink] });
+    const counts = {
+      systemPromptTokens: 120,
+      toolDefinitionTokens: 35,
+      largestProtectedToolStepTokens: 0,
+    };
+    logger.warn("model.context_limit.exceeded", counts);
+    logger.warn("model.context_limit.exceeded", {
+      systemPromptTokens: "private",
+      toolDefinitionTokens: ["private"],
+      largestProtectedToolStepTokens: { value: 1 },
+    });
+    expect(sink.events[0]).toMatchObject(counts);
+    expect(sink.events[1]).toMatchObject({
+      systemPromptTokens: "[Redacted]",
+      toolDefinitionTokens: "[Redacted]",
+      largestProtectedToolStepTokens: "[Redacted]",
+    });
+  });
+
   it("drops only the line whose binding throws while it is read, without throwing", () => {
     const sink = createTestSink();
     const logger = createLogger({ service: "rakazo-worker", sinks: [sink] });
