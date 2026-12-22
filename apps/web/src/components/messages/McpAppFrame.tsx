@@ -44,8 +44,9 @@ export function McpAppFrame({
               bordered ? "bg-card" : "bg-background",
             )}
           >
-            <Skeleton className="h-5 w-2/5 rounded-[6px] motion-reduce:animate-none" />
-            <Skeleton className="flex-1 rounded-sm motion-reduce:animate-none" />
+            {/* The default fill is the card's own gray. */}
+            <Skeleton className="h-5 w-2/5 bg-foreground/10 rounded-[6px] motion-reduce:animate-none" />
+            <Skeleton className="flex-1 bg-foreground/10 rounded-sm motion-reduce:animate-none" />
           </div>
         ) : null}
       </BuiCard>
