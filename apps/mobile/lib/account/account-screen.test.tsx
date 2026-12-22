@@ -1570,20 +1570,27 @@ it("blocks sign-out during a pending server switch and skips dismissing if Accou
   }
 });
 
-it("keeps Android settings closed if live status was turned back off during the check", async () => {
-  const previous = Platform.OS;
-  Object.assign(Platform, { OS: "android" });
-  try {
-    const permission = deferred<boolean>();
-    vi.mocked(canPostPromotedNotifications).mockReturnValueOnce(permission.promise);
-    const view = await renderAccount(General);
-    await view.press("Live working status");
-    expect(canPostPromotedNotifications).toHaveBeenCalledOnce();
-    await view.press("Live working status");
-    await act(async () => permission.resolve(false));
-    expect(openPromotedNotificationSettings).not.toHaveBeenCalled();
-    expect(setLiveNotificationSettings).toHaveBeenCalledTimes(2);
-  } finally {
-    Object.assign(Platform, { OS: previous });
-  }
-});
+it.each(["denied", "failed"])(
+  "finishes turning live status off after a %s Android check",
+  async (outcome) => {
+    const previous = Platform.OS;
+    Object.assign(Platform, { OS: "android" });
+    try {
+      const permission = deferred<boolean>();
+      vi.mocked(canPostPromotedNotifications).mockReturnValueOnce(permission.promise);
+      const view = await renderAccount(General);
+      await view.press("Live working status");
+      expect(canPostPromotedNotifications).toHaveBeenCalledOnce();
+      await view.press("Live working status");
+      await act(async () => {
+        if (outcome === "failed") permission.reject(new Error("Check failed"));
+        else permission.resolve(false);
+      });
+      expect(view.screen.textContent).not.toContain("Check failed");
+      expect(openPromotedNotificationSettings).not.toHaveBeenCalled();
+      expect(setLiveNotificationSettings).toHaveBeenCalledTimes(2);
+    } finally {
+      Object.assign(Platform, { OS: previous });
+    }
+  },
+);
