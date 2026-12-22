@@ -1,6 +1,7 @@
 import {
   COMPUTER_ALLOWANCE_USED_ERROR,
   COMPUTER_DAMAGED_ERROR,
+  COMPUTER_OWN_ACCOUNT_ERROR,
   COMPUTER_PROVIDER_UNAVAILABLE_ERROR,
   COMPUTER_RATE_LIMIT_ERROR,
   COMPUTER_RECOVERY_REQUIRED_ERROR,
@@ -578,6 +579,16 @@ describe("normalizeRunError", () => {
       });
     });
 
+    it("says the provider blocked a request that would be blocked again", () => {
+      const blocked = normalizeRunError("Codex error: Request blocked.");
+      expect(blocked).toMatchObject({
+        summary: "The model provider blocked this request. Rephrase it or choose another model.",
+        kind: "output",
+        recovery: "model",
+      });
+      expect(blocked.retryMayHelp).toBeUndefined();
+    });
+
     it("says a retry may help only when the answer was garbled or empty", () => {
       for (const garbled of [
         "Unhandled stop reason: MALFORMED_RESPONSE",
@@ -847,6 +858,7 @@ it.each([
 it.each([
   COMPUTER_RATE_LIMIT_ERROR,
   COMPUTER_PROVIDER_UNAVAILABLE_ERROR,
+  COMPUTER_OWN_ACCOUNT_ERROR,
   COMPUTER_UNRESPONSIVE_ERROR,
   COMPUTER_START_FAILED_ERROR,
   COMPUTER_DAMAGED_ERROR,

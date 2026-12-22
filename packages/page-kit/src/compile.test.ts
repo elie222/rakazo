@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, it } from "vitest";
 import {
   declaredSources,
+  pageCollectionBindings,
   pageLiveBindings,
   pageViewerCode,
   pageWidget,
@@ -90,5 +91,23 @@ describe("page widgets", () => {
   });
   it("rejects ambiguous widget definitions before saving the page", () => {
     expect(() => declaredSources(declare({ sales, another: sales }))).toThrow(/Only one/);
+  });
+});
+
+describe("page lists", () => {
+  const lists = { deals: { collection: "list-secret-id", fields: ["title"], allow: ["create"] } };
+  it.each([" ", "\n"])(
+    "reads them declared after %j and shows the page only their names",
+    (gap) => {
+      const source = `/* page-sources${gap}${JSON.stringify(lists)} */\nexport default 1;`;
+      expect(pageCollectionBindings(source)).toEqual(lists);
+      const code = pageViewerCode(source);
+      expect(code).toContain('"deals":{"collection":true}');
+      expect(code).not.toContain("list-secret-id");
+    },
+  );
+  it("refuses a declaration it does not understand", () => {
+    const source = `/* page-sources {"deals":{"collection":"a","allow":["drop"]}} */`;
+    expect(() => pageCollectionBindings(source)).toThrow('Source "deals"');
   });
 });

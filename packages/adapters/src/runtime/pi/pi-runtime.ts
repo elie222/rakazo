@@ -17,7 +17,7 @@ import { withCloudflareAuth } from "../../models/endpoints/cloudflare-ai-gateway
 import { turnMedia } from "../../models/endpoints/turn-media.js";
 import { CUT_REPLY_CONTINUATION_PROMPT } from "../../runs/assembly/continuation.prompt.js";
 import { uniqueToolCallIdStream } from "../../runs/turn/tool-call-ids.js";
-import type { ComputerModeCheckpoint } from "../../runs/turn/turn-checkpoint.js";
+import type { ComputerModeCheckpoint, TurnCheckpoint } from "../../runs/turn/turn-checkpoint.js";
 import { restoreTurnCheckpoint, serializeTurnCheckpoint } from "../../runs/turn/turn-checkpoint.js";
 import { ContextBudgetError } from "../context/context-selection.js";
 import { projectReplayedToolResults } from "../context/replayed-tool-results.js";
@@ -296,17 +296,17 @@ export class PiAgentRuntime implements AgentRuntime {
         } = prepared;
         let tools = allTools;
         const thinkingLevel = thinkingLevelFor(model, request.model.thinkingLevel);
-        let contextPolicy = createRuntimeContextPolicy(request, context, {
-          credentialScope: apiKey,
-          imageTokens: estimatePiImageTokens,
-          toolResultRecoveryNotice: host.toolResultRecovery?.notice,
-        });
-        const contextPolicyFor = (target: RuntimeModelTarget) =>
+        const contextPolicyFor = (
+          target: RuntimeModelTarget,
+          checkpointProof?: TurnCheckpoint["cacheProof"],
+        ) =>
           createRuntimeContextPolicy({ ...request, model: target.config }, context, {
+            checkpointProof,
             credentialScope: target.credentials?.accessToken ?? target.apiKey,
             imageTokens: estimatePiImageTokens,
             toolResultRecoveryNotice: host.toolResultRecovery?.notice,
           });
+        let contextPolicy = contextPolicyFor(host.activeModel, saved?.cacheProof);
         const replayBudget = Number(process.env.RAKAZO_REPLAYED_TOOL_TEXT_BUDGET_BYTES ?? 0);
         const wireContext = (prepared: Context) =>
           withLeadingUser(
@@ -515,8 +515,8 @@ export class PiAgentRuntime implements AgentRuntime {
           host.models = target.models;
           host.model = target.model;
           host.apiKey = target.credentials?.accessToken ?? target.apiKey;
-          contextPolicy = contextPolicyFor(target);
           if (agent) {
+            contextPolicy = contextPolicyFor(target);
             agent.state.model = target.model;
             agent.state.thinkingLevel = thinkingLevelFor(target.model, target.config.thinkingLevel);
           }
@@ -717,7 +717,7 @@ export class PiAgentRuntime implements AgentRuntime {
             (saved?.backupModel || !sameModelTarget(active, request.model))
               ? turnModelSelection(active)
               : undefined;
-          return buildTurnCheckpoint({
+          const checkpoint = buildTurnCheckpoint({
             sentContext,
             stateMessages: agent.state.messages,
             scriptExecution: host.scriptExecution,
@@ -735,6 +735,7 @@ export class PiAgentRuntime implements AgentRuntime {
             turnMessageIds: prepared.turnMessageIds,
             foundConnectorTools: host.foundConnectorTools,
           });
+          return { ...checkpoint, cacheProof: contextPolicy.checkpointProof() };
         };
         host.captureCheckpoint = async (toolCallId, executionId) => {
           if (!request.onCheckpoint) return;
@@ -863,6 +864,10 @@ export class PiAgentRuntime implements AgentRuntime {
                 contextPolicy.turnCache(),
               );
           if (transcript) request.onTranscript(transcript);
+        } else if (request.onTranscript && request.sourceMessageId && prepared.turnMessageIds) {
+          getLogger().info("model.turn_transcript_skipped", {
+            reason: budgetExceeded ? "budget" : "tool-terminated",
+          });
         }
         queue.push(streamed.trim() ? { type: "done", text: streamed } : { type: "done" });
       } catch (error) {

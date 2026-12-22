@@ -317,6 +317,8 @@ export function ThreadComposer({
         return t`Settings: General`;
       case "settings-usage":
         return t`Settings: Usage`;
+      case "diagnose":
+        return t`Diagnose reply`;
       case "side-chat":
         return t`Side chat`;
     }
@@ -652,8 +654,8 @@ export function ThreadComposer({
               }}
             >
               <NativeSymbol
-                ios="gearshape"
-                android="settings-outline"
+                ios={action.id === "diagnose" ? "waveform.path.ecg" : "gearshape"}
+                android={action.id === "diagnose" ? "pulse-outline" : "settings-outline"}
                 size={16}
                 color={tokens.mutedForeground}
               />

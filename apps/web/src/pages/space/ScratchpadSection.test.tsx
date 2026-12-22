@@ -298,7 +298,15 @@ it.each(["remove", "complete"])("keeps the draft after the last item is %s", asy
     expect(host.querySelector<HTMLInputElement>('[aria-label="New open-work item"]')?.value).toBe(
       added.title,
     );
-    await act(async () => input.form!.requestSubmit());
+    const toggleDraft = () =>
+      host.querySelector<HTMLButtonElement>('[aria-label="Add open work"]')!.click();
+    await act(async () => toggleDraft());
+    expect(host.querySelector<HTMLInputElement>('[aria-label="New open-work item"]')).toBeNull();
+    expect(host.querySelector('[aria-label="Add open work"]')).not.toBeNull();
+    await act(async () => toggleDraft());
+    const reopened = host.querySelector<HTMLInputElement>('[aria-label="New open-work item"]')!;
+    expect(reopened.value).toBe(added.title);
+    await act(async () => reopened.form!.requestSubmit());
     await act(flush);
     expect(rpcMock.scratchpad.create).toHaveBeenCalledWith({
       botId: "bot-fixture",
@@ -369,6 +377,40 @@ it("opens folded open work when adding an item", async () => {
   } finally {
     await act(async () => root.unmount());
     host.remove();
+    vi.unstubAllGlobals();
+  }
+});
+
+it("keeps the next draft typed while a creation is pending", async () => {
+  vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+  const existing = workItem("a", "Existing task");
+  const added = workItem("b", "First draft");
+  const creation = deferred<ScratchpadItem>();
+  rpcMock.scratchpad.list.mockResolvedValueOnce([existing]).mockResolvedValue([added, existing]);
+  rpcMock.scratchpad.create.mockReturnValueOnce(creation.promise);
+  const host = document.createElement("div");
+  const root = createRoot(host);
+  try {
+    await mount(root, "bot-fixture");
+    await act(async () =>
+      host.querySelector<HTMLButtonElement>('[aria-label="Add open work"]')!.click(),
+    );
+    const input = host.querySelector<HTMLInputElement>('[aria-label="New open-work item"]')!;
+    function typeDraft(value: string) {
+      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(input, value);
+      input.dispatchEvent(new Event("input", { bubbles: true }));
+    }
+    await act(async () => typeDraft(added.title));
+    await act(async () => input.form!.requestSubmit());
+    await act(async () => typeDraft("Next draft"));
+    await act(async () => creation.resolve(added));
+    await act(flush);
+    expect(host.textContent).toContain(added.title);
+    expect(host.querySelector<HTMLInputElement>('[aria-label="New open-work item"]')?.value).toBe(
+      "Next draft",
+    );
+  } finally {
+    await act(async () => root.unmount());
     vi.unstubAllGlobals();
   }
 });

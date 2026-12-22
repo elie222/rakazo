@@ -14,7 +14,7 @@ import {
 } from "@rakazo/ui-web";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { ChevronDown, Plus, Undo2, X } from "lucide-react";
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { openWorkFoldedPreference } from "../../lib/preferences/open-work-folded-pref";
 import { useSave, useSpaceQueries } from "../../lib/query/query";
 
@@ -42,6 +42,7 @@ export function ScratchpadSection({
   const [adding, setAdding] = useState(false);
   // Long open work pushes Settings down the page, so it can be folded; the choice is kept on this device.
   const folded = openWorkFoldedPreference.use();
+  const draftRevision = useRef(0);
   const [draft, setDraft] = useState("");
 
   function setItems(update: (current: ScratchpadItem[]) => ScratchpadItem[]) {
@@ -52,13 +53,16 @@ export function ScratchpadSection({
     stale: [list.queryKey],
     save: async (input: Change, rpc) => {
       if ("title" in input) {
+        const revision = draftRevision.current;
         const created = await rpc.scratchpad.create({
           botId,
           title: input.title,
           conversationMode,
         });
-        setDraft("");
-        setAdding(false);
+        if (draftRevision.current === revision) {
+          setDraft("");
+          setAdding(false);
+        }
         await setItems((current) => [created, ...current.filter((item) => item.id !== created.id)]);
       } else if ("status" in input) {
         const updated = await rpc.scratchpad.update({
@@ -100,7 +104,7 @@ export function ScratchpadSection({
     run({ title });
   }
 
-  if (!items.length && !error && !adding) return null;
+  if (!items.length && !error && !adding && !draft.trim()) return null;
 
   return (
     <Collapsible
@@ -227,7 +231,10 @@ export function ScratchpadSection({
               <Input
                 autoFocus
                 value={draft}
-                onChange={(event) => setDraft(event.target.value)}
+                onChange={(event) => {
+                  draftRevision.current++;
+                  setDraft(event.target.value);
+                }}
                 placeholder={t`Add item`}
                 aria-label={t`New open-work item`}
                 maxLength={200}

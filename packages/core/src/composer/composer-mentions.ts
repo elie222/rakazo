@@ -7,7 +7,7 @@ import type {
 import { displayName } from "../bots/display-name.js";
 import type { CronLabels } from "../routines/schedule.js";
 import { ENGLISH_CRON_LABELS, formatCron } from "../routines/schedule.js";
-import { CJK_CHAR, everyoneWords, mentionSpans } from "./group-mentions.js";
+import { CJK_CHAR, everyoneWords, mentionSpans, mentionStandsAlone } from "./group-mentions.js";
 
 export const COMPOSER_MENTION_KINDS = [
   "bot",
@@ -262,7 +262,7 @@ export function completeComposerMention(
 ): { text: string; caret: number } {
   const suffix = text.slice(query.end);
   const token = `@${mention.name}`;
-  const separator = suffix.length === 0 ? " " : "";
+  const separator = !suffix || !mentionStandsAlone(token + suffix, 0, token.length) ? " " : "";
   return {
     text: `${text.slice(0, query.start)}${token}${separator}${suffix}`,
     caret: query.start + token.length + (separator || suffix.startsWith(" ") ? 1 : 0),
@@ -413,6 +413,18 @@ export function routineScheduleSubtitle(
   const name = displayName(botName, "");
   if (name) return `${schedule} (${name})`;
   return schedule;
+}
+
+export function composerMentionGroup(
+  currentGroupId: string | null | undefined,
+  members?: readonly { botId: string; name: string }[],
+) {
+  return {
+    currentGroupId,
+    includeEveryone: Boolean(currentGroupId),
+    groupMemberNames: members?.map((member) => member.name),
+    groupMemberBotIds: members?.map((member) => member.botId),
+  };
 }
 
 export function buildComposerMentionOptions(input: {

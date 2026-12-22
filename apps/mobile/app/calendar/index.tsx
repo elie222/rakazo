@@ -163,7 +163,7 @@ export default function CalendarScreen() {
     if (entry.collectionId && collectionsEnabled) {
       const collectionId = entry.collectionId;
       buttons.push({
-        text: t`Open in CRM`,
+        text: t`Open in Lists`,
         onPress: () => router.push({ pathname: "/collections", params: { collectionId } }),
       });
     }

@@ -103,7 +103,7 @@ export function useMessageJump({
     setSearchParams(next, { replace: true });
   }
 
-  async function jumpToMessage(target: JumpTarget) {
+  async function jumpToMessage(target: JumpTarget, fromUrl = false) {
     const threadTarget = searchHitThreadTarget(target);
     const epoch = historyEpoch.current;
     jumpGeneration.current += 1;
@@ -118,6 +118,7 @@ export function useMessageJump({
     if (epoch !== historyEpoch.current || jumpId !== jumpGeneration.current) return;
     if (target.groupId && activeGroupId.current !== target.groupId) return;
     if (target.botId && activeBotId.current !== target.botId) return;
+    if (fromUrl && searchParamsRef.current.get("m") !== target.messageId) return;
     // A reply folded under its peer marker counts: the transcript expands the marker to show it.
     const pageTranscript = foldPeerReplies(page.messages, { includePeerReceipts: true });
     // A relay's dropped marker (e.g. a search hit) lands on its "Messaged X" receipt.
@@ -188,7 +189,7 @@ export function useMessageJump({
     if (inGroup && groupId && messageId) {
       const target = { groupId, messageId };
       // Keep expandedHistoryThread; only strip the jump URL so refresh does not remount.
-      void jumpToMessage(target).finally(() => clearJumpParam(target));
+      void jumpToMessage(target, true).finally(() => clearJumpParam(target));
       return;
     }
     if (!active) return;
@@ -206,7 +207,7 @@ export function useMessageJump({
     }
     if (messageId) {
       const target = { botId: active.id, messageId };
-      void jumpToMessage(target).finally(() => clearJumpParam(target));
+      void jumpToMessage(target, true).finally(() => clearJumpParam(target));
     }
   }, [active?.id, groupId, inGroup, routines, routinesBotId, searchParams, setSearchParams]);
 

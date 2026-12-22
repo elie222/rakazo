@@ -10,6 +10,7 @@ import type {
 import { pageSourceErrorOf } from "@rakazo/contracts";
 import type { PageCitation, PageSelection } from "@rakazo/core";
 import {
+  createPageLists,
   createPageSourceFollower,
   ensureAiDataConsent,
   followStream,
@@ -35,6 +36,7 @@ import {
 } from "react";
 import { useSearchParams } from "react-router-dom";
 import { promptDataConsent } from "../calls/voice-consent";
+import { appVisible } from "../platform/app-visible";
 import { useSpaceQueries } from "../query/query";
 import type { RpcClient } from "../query/rpc";
 import { errorCode } from "../query/user-error";
@@ -158,6 +160,8 @@ export function usePageDocument(
   live = false,
   runRoutine = false,
   routineVersion?: number,
+  /** The host reads and changes the page's lists as the person viewing. */
+  lists = false,
 ): { document: string | null; failed: boolean; retry: () => void } {
   const { t, i18n } = useLingui();
   const theme = useAppTheme();
@@ -188,6 +192,7 @@ export function usePageDocument(
             ask,
             runRoutine,
             live,
+            lists,
             topInset,
             bottomInset,
             review: Boolean(review),
@@ -210,6 +215,7 @@ export function usePageDocument(
       ask,
       runRoutine,
       live,
+      lists,
       topInset,
       bottomInset,
       review,
@@ -300,6 +306,37 @@ export function usePageSourceReader(
     };
   }, [reader]);
   return reader?.read;
+}
+
+/** The lists of an open page, read and changed as the person viewing; it ends with the page. */
+export function usePageLists(
+  rpc: RpcClient,
+  page: { id: string; version: number; viewerSpaceId?: string } | undefined,
+) {
+  const pageId = page?.id;
+  const version = page?.version;
+  const viewerSpaceId = page?.viewerSpaceId;
+  const lists = useMemo(() => {
+    if (pageId === undefined) return undefined;
+    const context = { spaceId: viewerSpaceId };
+    return createPageLists({
+      read: (input) => rpc.pages.readCollection({ ...input, pageId }, { context }),
+      write: (input) => rpc.pages.writeCollection({ ...input, pageId }, { context }),
+      follow: (signal) => rpc.pages.followCollections({ pageId }, { signal, context }),
+      visible: appVisible,
+    });
+    // A new version is a new document, which nobody has clicked in yet.
+  }, [rpc, pageId, version, viewerSpaceId]);
+  useEffect(() => () => lists?.stop(), [lists]);
+  return lists;
+}
+
+/** The lists of a page's preview, read as the person viewing: nothing in it changes them. */
+export function usePagePreviewLists(rpc: RpcClient, pageId: string) {
+  return useMemo(
+    () => createPageLists({ read: (input) => rpc.pages.readCollection({ ...input, pageId }) }),
+    [rpc, pageId],
+  );
 }
 
 const ASK_USES: AiDataUse[] = ["model", "memory"];

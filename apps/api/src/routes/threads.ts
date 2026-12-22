@@ -33,6 +33,7 @@ import {
   loadMessageAuthor,
   lockSpaceGroup,
   readCodeModeActivity,
+  readRunDiagnostics,
   runAsTenant,
   storedMessageBlocks,
   THREAD_LOCK_TRANSACTION_OPTIONS,
@@ -311,6 +312,21 @@ export function threadsRoutes(ctx: RouterContext) {
           ...(await threadSnapshot(deps, target, context.actor.userId)),
           spaceId: context.actor.spaceId,
         };
+      }),
+      diagnose: authed.threads.diagnose.handler(async ({ context, input }) => {
+        const target = await resolveThreadTarget(deps.prisma, context.actor, input, {
+          includeArchived: true,
+        });
+        assertShownThread(target, input.expectedThreadId);
+        const report = await readRunDiagnostics(
+          deps.prisma,
+          { ...context.actor, threadId: target.threadId },
+          { messageId: input.messageId },
+        );
+        const revision = deps.env?.gitSha;
+        return report && revision && /^[0-9a-f]{7,40}$/.test(revision)
+          ? `${report}\nRevision: ${revision.slice(0, 12)}`
+          : report;
       }),
       pins: authed.threads.pins.handler(async ({ context, input }) => {
         const { threadId } = await resolveThreadTarget(deps.prisma, context.actor, input, {

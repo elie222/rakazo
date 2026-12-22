@@ -164,6 +164,7 @@ export async function autoReviewCheckerProvider(
       region: judgeKey.region,
       zeroDataRetention: judgeKey.zeroDataRetention,
       baseUrl: judgeKey.baseUrl,
+      apiProtocol: judgeKey.apiProtocol,
       headers: judgeKey.headers,
       allowPrivateEndpoint: judgeKey.allowPrivateEndpoint,
       cacheCapabilities: judgeKey.cacheCapabilities,

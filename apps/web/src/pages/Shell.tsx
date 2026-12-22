@@ -152,7 +152,6 @@ function SpaceShell({ inbox }: { inbox: ReturnType<typeof useInboxNavigation> })
     refreshBots,
   });
   const { collapsedSidebarSections, toggleSidebarSection } = useSidebarExpansion(userId);
-  const search = useSidebarSearch({ rpc, navigate });
   const { data: me } = useQuery({
     ...chatPreferencesQuery(queries, userId),
     placeholderData: bootstrapMe && bootstrapMe.userId === userId ? bootstrapMe : undefined,
@@ -179,11 +178,13 @@ function SpaceShell({ inbox }: { inbox: ReturnType<typeof useInboxNavigation> })
     voiceStatus,
   } = useShellStatus(queries, Boolean(session.data?.user));
   const { mobileSidebarOpen, setMobileSidebarOpen, swipeHandlers } = useMobileSidebar();
+  const search = useSidebarSearch({ rpc, navigate, setMobileSidebarOpen });
   const isMobileSidebar = useIsMobile();
   const pages = usePagesForChat();
   const openSpaceChatRef = useRef<(spaceId: string, path: string) => void>(() => {});
   const sidebar = useSidebarView({
     filter: inbox.filter,
+    rosterRefreshed: roster.rosterRefreshed,
     setFilter: inbox.setFilter,
     userId,
     isMobile: isMobileSidebar,
@@ -378,7 +379,7 @@ function SpaceShell({ inbox }: { inbox: ReturnType<typeof useInboxNavigation> })
     setSearchParams,
     spaces,
     currentSpaceId: selectedSpaceId() ?? bootstrapMe?.spaceId ?? null,
-    initialBotsLoaded,
+    rosterRefreshed: roster.rosterRefreshed,
     refreshActiveThread,
   });
   const openSpaceChat = useOpenSpaceChat({
@@ -920,7 +921,7 @@ function SpaceShell({ inbox }: { inbox: ReturnType<typeof useInboxNavigation> })
         <AppOverlays
           overlay={overlay}
           setOverlay={setOverlay}
-          activeBotId={activeBotId.current}
+          activeBotId={active?.id}
           activeBot={active}
           activeGroupId={inGroup ? groupId : undefined}
           activeThreadId={shownBotThreadId(active?.id, activeSnapshot, active?.threadId)}

@@ -48,6 +48,24 @@ signed-in session, and mobile also pauses it while the app is in the background.
 - Live data is read, and refreshed automatically, on web, desktop and mobile. Rakazo Exact shows
   the snapshot.
 
+## Apps built on your lists
+
+Ask a bot for something you will keep using and it can build a small app: an expense tracker, a CRM
+or a trip planner. Turn on **Lists** in **Settings → Labs** first.
+
+- "Make me an app to log what I spend each day."
+- "Build a board for our deals, with contacts linked to each one."
+
+The records are kept in a list, not in the page, so your bots and your other pages work with the
+same ones. On web, desktop and mobile you can add, edit and delete records on the page, move cards
+between the columns of a board, and undo a delete. A change shows up on every open copy of the page.
+
+- The bot declares which lists and fields a page uses, and whether people may add, change or delete
+  records there. The server checks this on every read and change.
+- A page shows up to 8 lists, and up to 5,000 records of each.
+- A page changes nothing until someone taps or clicks in it.
+- Rakazo Exact does not show the records.
+
 ## Find your pages
 
 On web and desktop, select the bot or group name at the top of the chat to open its panel.
@@ -77,6 +95,20 @@ read the page from the revision you shared onward and join its review. Remove a 
 **Share** to revoke their access. Switching away from **Specific people** removes those grants. If someone verifies their
 account after you add their address, add it again to give them access. If their account was deleted,
 adding their new verified account starts access at the current revision.
+
+### Share with everyone in your Space
+
+Choose **Everyone in this Space** to share a page with all its members, including people who join
+later. It appears in **Pages shared with you**, and stops being available to anyone who leaves.
+
+### Let people change a page's lists
+
+People you share with see the lists on the page, whoever owns them. **Share** names those lists.
+Each person, or everyone in the Space, starts with **Can view**; pick **Can edit** to let them
+change records too. Their changes are made to your list.
+
+A page that shows lists can't be opened to anyone with the link. Sharing a list that belongs to the
+whole Space with someone outside it takes a Space owner.
 
 ### Review a page
 

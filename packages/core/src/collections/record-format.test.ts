@@ -1,6 +1,18 @@
 import type { CollectionField } from "@rakazo/contracts";
 import { describe, expect, it } from "vitest";
-import { formatFieldValue } from "./record-format.js";
+import { collectionRecordTitle, formatFieldValue } from "./record-format.js";
+
+it("uses the current option label when a select supplies the record title", () => {
+  const field: CollectionField = {
+    id: "stage",
+    name: "Stage",
+    type: "select",
+    primary: true,
+    options: [{ id: "s1", label: "In progress" }],
+  };
+  const record = { values: { stage: "s1", title: "Fallback" } };
+  expect(collectionRecordTitle([field], record, "Untitled")).toBe("In progress");
+});
 
 describe("formatFieldValue", () => {
   it("shows option labels for a multi-select field instead of option ids", () => {
@@ -42,4 +54,23 @@ describe("formatFieldValue", () => {
       }),
     );
   });
+});
+
+it("keeps a calendar date even when the viewer's zone skipped the whole day", () => {
+  const previous = process.env.TZ;
+  try {
+    process.env.TZ = "Pacific/Apia";
+    const field: CollectionField = { id: "due", name: "Due", type: "date" };
+    expect(formatFieldValue(field, "2011-12-30", "Yes", "No")).toBe(
+      new Date("2011-12-30").toLocaleDateString(undefined, {
+        timeZone: "UTC",
+        month: "short",
+        day: "numeric",
+        year: "numeric",
+      }),
+    );
+  } finally {
+    if (previous === undefined) delete process.env.TZ;
+    else process.env.TZ = previous;
+  }
 });

@@ -52,7 +52,7 @@ export function useShellNavigation() {
   const redirectKeepingOverlay = useCallback(
     (pathname: string) =>
       guardedNavigate(
-        { pathname, search: shellOverlaySearch(searchParamsRef.current) },
+        { pathname, search: shellOverlaySearch(new URLSearchParams(window.location.search)) },
         { replace: true },
       ),
     [guardedNavigate],

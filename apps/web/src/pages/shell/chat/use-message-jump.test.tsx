@@ -40,7 +40,7 @@ afterEach(() => {
 });
 
 /** Thread reads held until the test releases them, so the chat can change first. */
-function heldRpc() {
+function heldRpc(withTarget = false) {
   const held = deferred();
   const rpc = {
     threads: {
@@ -50,7 +50,8 @@ function heldRpc() {
       }),
       messages: vi.fn(async () => {
         await held.promise;
-        return { threadId: "thread-a", messages: [], olderCursor: null };
+        const messages = withTarget ? [{ id: "message-a", seq: 1, blocks: [] }] : [];
+        return { threadId: "thread-a", messages, olderCursor: null };
       }),
     },
   } as unknown as ReturnType<typeof createSpaceRpc>;
@@ -61,9 +62,11 @@ function Harness({
   rpc,
   locations,
   navigateRef,
+  commitSnapshot = () => undefined,
 }: {
   rpc: ReturnType<typeof createSpaceRpc>;
   locations: string[];
+  commitSnapshot?: ThreadState["commitSnapshot"];
   navigateRef: { current: NavigateFunction | null };
 }) {
   const { kind, id } = useParams();
@@ -77,7 +80,7 @@ function Harness({
   activeGroupId.current = inGroup ? id : undefined;
   const thread = {
     snapshot: null,
-    commitSnapshot: () => undefined,
+    commitSnapshot,
     routines: [],
     setRoutines: () => undefined,
     routinesBotId: null,
@@ -257,4 +260,37 @@ it.each([
   });
 
   expect(locations.at(-1)).toBe("/app/artifacts?view=grid");
+});
+
+it("drops pending history when the same chat replaces its jump URL", async () => {
+  const { rpc, release } = heldRpc(true);
+  const commitSnapshot = vi.fn();
+  const navigateRef: { current: NavigateFunction | null } = { current: null };
+  root = createRoot(document.createElement("div"));
+  act(() =>
+    root?.render(
+      <MemoryRouter initialEntries={["/app/group/group-a?m=message-a"]}>
+        <Routes>
+          <Route
+            path="/app/:kind/:id"
+            element={
+              <Harness
+                rpc={rpc}
+                locations={[]}
+                navigateRef={navigateRef}
+                commitSnapshot={commitSnapshot}
+              />
+            }
+          />
+        </Routes>
+      </MemoryRouter>,
+    ),
+  );
+  expect(rpc.threads.messages).toHaveBeenCalledTimes(1);
+  act(() => navigateRef.current?.("/app/group/group-a", { replace: true }));
+  await act(async () => {
+    release();
+    await flush();
+  });
+  expect(commitSnapshot).not.toHaveBeenCalled();
 });

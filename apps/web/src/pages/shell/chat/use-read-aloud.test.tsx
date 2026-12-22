@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 
 import type { Bot, ThreadMessage, ThreadSnapshot } from "@rakazo/contracts";
+import { deferred } from "@rakazo/core/test-async";
 import { act, useRef } from "react";
 import type { Root } from "react-dom/client";
 import { createRoot } from "react-dom/client";
@@ -8,7 +9,7 @@ import { afterEach, expect, it, vi } from "vitest";
 import { useReadAloud } from "./use-read-aloud";
 
 const speakerMock = vi.hoisted(() => ({
-  speak: vi.fn(async () => undefined),
+  speak: vi.fn(async (): Promise<string | undefined> => undefined),
   stop: vi.fn(),
   subscribe: (listener: (snapshot: { status: string }) => void) => {
     listener({ status: "idle" });
@@ -165,6 +166,19 @@ it.each(["local-run", "remote-run"])(
   },
 );
 
+it("does not restart a manual read when its hidden reply gets a send receipt", () => {
+  const visibility = vi.spyOn(document, "visibilityState", "get").mockReturnValue("hidden");
+  const reply = message("m2", "reply", "local-run");
+  const finished = snapshot([reply]);
+  renderRead({ snapshot: snapshot([]), pendingSendBotId: speaking.id });
+  rerenderRead({ snapshot: finished, pendingSendBotId: speaking.id });
+  visibility.mockReturnValue("visible");
+  act(() => latest.speakMessage(reply));
+  expect(speak).toHaveBeenCalledTimes(1);
+  rerenderRead({ snapshot: finished, sentRunIds: new Set(["local-run"]) });
+  expect(speak).toHaveBeenCalledTimes(1);
+});
+
 it("does not start a manual read while a call is active", () => {
   renderRead({ snapshot: snapshot([message("m1", "first reply")]), callBotId: "bot-a" });
   act(() => latest.speakMessage(message("m2", "spoken words")));
@@ -240,4 +254,17 @@ it("dismisses its toast when the shell unmounts", () => {
   act(() => root?.unmount());
   root = null;
   expect(toastDismiss).toHaveBeenCalledWith("read-aloud-error");
+});
+
+it("ignores a read failure that arrives after the shell unmounts", async () => {
+  const pending = deferred<string | undefined>();
+  speak.mockReturnValueOnce(pending.promise);
+  const reply = message("m1", "reply");
+  renderRead({ snapshot: snapshot([reply]) });
+  act(() => latest.speakMessage(reply));
+  act(() => root?.unmount());
+  root = null;
+  pending.resolve(NOT_READY);
+  await pending.promise;
+  expect(toastError).not.toHaveBeenCalled();
 });

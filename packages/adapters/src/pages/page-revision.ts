@@ -26,6 +26,7 @@ import {
   withLease,
 } from "@rakazo/db";
 import { bestEffort, getLogger } from "@rakazo/logging";
+import { pageCollectionBindings } from "@rakazo/page-kit/compile";
 import { checkPageSource } from "@rakazo/page-kit/validate";
 import { aiRecipient } from "../models/ai-consent.js";
 import { inboundRoutineModelRefusal } from "../models/model-roles.js";
@@ -347,8 +348,12 @@ async function generateDraft(
     )
   )
     return;
+  // A reviewer's comment never changes which lists the page reaches or what readers may do there.
+  if (listAccess(draftSource) !== listAccess(source)) return;
   return { draftSource, draftCode: checked.code };
 }
+
+const listAccess = (source: string) => JSON.stringify(pageCollectionBindings(source));
 
 async function assertRevisionSpacesRunning(
   db: Pick<PrismaClient, "space">,

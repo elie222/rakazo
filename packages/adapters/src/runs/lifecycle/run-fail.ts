@@ -186,7 +186,7 @@ export async function failRun(
   };
 
   if (
-    (computerFailed && !(error instanceof SandboxProviderAccountError)) ||
+    (error instanceof SandboxProviderAccountError ? error.ownAccount : computerFailed) ||
     (error instanceof BrowserEgressUnavailableError && error.cause === undefined) ||
     error instanceof TransientModelError ||
     error instanceof ModelAccountError ||

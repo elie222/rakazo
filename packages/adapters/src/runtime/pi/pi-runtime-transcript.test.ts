@@ -1,3 +1,4 @@
+import type { Message } from "@earendil-works/pi-ai";
 import type { AgentRunRequest } from "@rakazo/adapter-kit";
 import { createLogger, createTestSink, getLogger, installLogger } from "@rakazo/logging";
 import { describe, expect, it, vi } from "vitest";
@@ -15,7 +16,7 @@ import type { TurnDiagnostic } from "../context/turn-cache.js";
 import { turnCacheMiss } from "../context/turn-cache.js";
 import { PiAgentRuntime } from "./pi-runtime.js";
 import { HISTORY_ASSISTANT, NO_USAGE, toHistory } from "./pi-runtime-history.js";
-import { captureTurnTranscript } from "./pi-runtime-transcript.js";
+import { captureTurnTranscript, readTurnTranscript } from "./pi-runtime-transcript.js";
 
 type Block = { type: string; cache_control?: unknown } & Record<string, unknown>;
 type Body = {
@@ -394,7 +395,7 @@ describe("Pi turn transcript", () => {
       const record = history[3]!.transcript;
       expect(record).toBeDefined();
       expect(record).not.toMatch(/iVBOR|Inspect the picture|Blue/);
-      expect(diagnostics.at(-1)).toMatchObject({ imagePrefix: true, reason: "matched" });
+      expect(diagnostics.at(-1)).toMatchObject({ historyPrefix: true, reason: "matched" });
       expect(content(follow.slice(0, original.length - 1))).toBe(content(original.slice(0, -1)));
       expect(content(follow).includes("iVBORw0KGgo=")).toBe(picture === "available");
       for (const part of ["Inspect the picture.", "Blue.", "What color?"])
@@ -415,7 +416,7 @@ describe("Pi turn transcript", () => {
     expect(content(bodies[2]![0]!.messages)).not.toMatch(/iVBOR|Private screenshot text/);
     expect(diagnostics.at(-1)).toMatchObject({
       reason: "digest",
-      imagePrefix: true,
+      historyPrefix: true,
       systemChanged: true,
     });
     const segments = [
@@ -448,7 +449,7 @@ describe("Pi turn transcript", () => {
       const prefix = bodies.at(-2)![0]!.messages.slice(0, -1);
       const follow = bodies.at(-1)![0]!.messages;
       expect(diagnostics.at(-1)).toMatchObject({
-        imagePrefix: true,
+        historyPrefix: true,
         reason: "retained",
         ageMs: 90_000,
       });
@@ -1017,5 +1018,59 @@ it("falls back to compact history instead of retaining generated or requested sc
       ],
     };
     expect(captureTurnTranscript([prompt, call], reply, [])).toBeUndefined();
+    const previous = { ...prompt, rakazoMessageId: "previous" };
+    const digest = "1".repeat(64);
+    const prefix = "2".repeat(64);
+    const record = captureTurnTranscript([previous, prompt, call], reply, ["current"], "current", {
+      startedAt: 1,
+      count: 3,
+      digest,
+      shortened: [2],
+      diagnostics: {
+        route: digest,
+        system: digest,
+        tools: digest,
+        history: digest,
+        latest: { count: 2, digest, prefix },
+      },
+    });
+    expect(JSON.parse(record!)).toEqual({
+      version: 2,
+      promptId: "current",
+      cache: { startedAt: 1, count: 1, digest: prefix, shortened: [] },
+    });
   }
+});
+
+it("keeps a turn readable when a tool became available partway through it", () => {
+  const assistant = { ...HISTORY_ASSISTANT, role: "assistant" as const, usage: NO_USAGE };
+  const sent: Message[] = [
+    { role: "user", content: "Check", timestamp: 1 },
+    {
+      ...assistant,
+      stopReason: "toolUse",
+      timestamp: 2,
+      content: [{ type: "toolCall", id: "call", name: "find_tool", arguments: {} }],
+    },
+    { role: "system", content: "", timestamp: 3 },
+    {
+      role: "toolResult",
+      toolCallId: "call",
+      toolName: "find_tool",
+      content: [{ type: "text", text: "Found" }],
+      isError: false,
+      timestamp: 4,
+    },
+  ];
+  const reply = {
+    ...assistant,
+    stopReason: "stop" as const,
+    timestamp: 5,
+    content: [{ type: "text" as const, text: "Done" }],
+  };
+  const stored = readTurnTranscript(captureTurnTranscript(sent, reply, ["ask"], "ask"));
+  expect(stored).toMatchObject({
+    prompt: { at: 0, id: "ask" },
+    messages: [{ role: "user" }, { role: "assistant" }, { role: "toolResult" }, reply],
+  });
 });
