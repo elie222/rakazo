@@ -168,8 +168,13 @@ export function listedDetails({
   thinkingControl,
 }: ListedModelDetails): ListedModelDetails {
   return Object.fromEntries(
-    Object.entries({ displayName, contextWindow, maxTokens, images, reasoning, thinkingControl }).filter(
-      ([, value]) => value !== undefined,
-    ),
+    Object.entries({
+      displayName,
+      contextWindow,
+      maxTokens,
+      images,
+      reasoning,
+      thinkingControl,
+    }).filter(([, value]) => value !== undefined),
   );
 }
