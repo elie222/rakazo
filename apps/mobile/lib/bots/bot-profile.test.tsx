@@ -586,6 +586,31 @@ describe("bot profile notifications", () => {
   const notificationsSwitch = () =>
     container.querySelector<HTMLInputElement>('input[aria-label="Notifications"]');
 
+  it("keeps the confirmed switch when a stale read lands during device sync and refresh fails", async () => {
+    const stale = deferred<typeof fixtureBot>();
+    const sync = deferred<undefined>();
+    afterChatNotifyChange.mockImplementationOnce(() => sync.promise);
+    const bot = vi
+      .fn()
+      .mockResolvedValueOnce(fixtureBot)
+      .mockReturnValueOnce(stale.promise)
+      .mockRejectedValueOnce(new Error("offline"));
+    profileRpc(async () => [], {
+      bot,
+      update: async () => ({ ...fixtureBot, notifyOnFinish: false }),
+    });
+    await render(createElement(BotProfile));
+    await act(async () => {
+      for (const effect of focus) effect();
+    });
+    await act(async () => notificationsSwitch()!.click());
+    expect(afterChatNotifyChange).toHaveBeenCalledTimes(1);
+    await act(async () => stale.resolve(fixtureBot));
+    await act(async () => sync.resolve(undefined));
+    expect(bot).toHaveBeenCalledTimes(3);
+    expect(notificationsSwitch()!.checked).toBe(false);
+  });
+
   it("shows no switch until the bot has loaded", async () => {
     let load!: Deferred<unknown>;
     profileRpc(async () => [], {
