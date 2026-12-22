@@ -101,11 +101,13 @@ function mount(initialEntry = "/app/collections/col-1") {
     defaultOptions: { queries: { retry: false } },
   });
   let currentPath = initialEntry;
+  let back = () => {};
   let goTo: (to: string) => void = () => {};
   function RouterProbe() {
     const location = useLocation();
     const navigate = useNavigate();
     currentPath = location.pathname;
+    back = () => void navigate(-1);
     goTo = (to) => navigate(to);
     return null;
   }
@@ -125,6 +127,7 @@ function mount(initialEntry = "/app/collections/col-1") {
   });
   return {
     container,
+    back: () => act(back),
     pathname: () => currentPath,
     navigate: (to: string) => act(() => goTo(to)),
     unmount: () => {
@@ -309,6 +312,23 @@ it("omits Delete list from the menu for the system Calendar collection", async (
   expect(menuItems).toContain("Pin to sidebar");
   expect(menuItems.some((label) => label.includes("Delete list"))).toBe(false);
   view.unmount();
+});
+
+it("closes the linked record when Back returns to the plain list URL", async () => {
+  const view = mount();
+  try {
+    await waitForElement(() =>
+      view.container.querySelector("[data-testid='collection-board-card-rec-1']"),
+    );
+    view.navigate("/app/collections/col-1?record=rec-1");
+    await waitForElement(() => document.querySelector("[role=dialog]"));
+    view.back();
+    await act(async () => {
+      await vi.waitFor(() => expect(document.querySelector("[role=dialog]")).toBeNull());
+    });
+  } finally {
+    view.unmount();
+  }
 });
 
 it("deletes a CRM record from the record detail sheet after confirmation", async () => {
