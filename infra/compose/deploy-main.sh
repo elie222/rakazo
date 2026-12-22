@@ -5,7 +5,7 @@
 # and always runs this file from origin/main. The deploy user needs passwordless sudo for Docker.
 #
 # CI publishes the app image for a main commit before it deploys that commit, so this pulls
-# <RAKAZO_DEPLOY_IMAGE>:sha-<commit> instead of building on the host that serves traffic. It builds
+# a commit-specific tag instead of building on the host that serves traffic. It builds
 # the checkout instead when the pull fails or times out, or when no image repository is configured.
 set -Eeuo pipefail
 
@@ -26,7 +26,7 @@ PULL_TIMEOUT="${RAKAZO_DEPLOY_PULL_TIMEOUT:-5m}"
 BUILD_TIMEOUT="${RAKAZO_DEPLOY_BUILD_TIMEOUT:-15m}"
 UP_TIMEOUT="${RAKAZO_DEPLOY_UP_TIMEOUT:-5m}"
 ROLLBACK_TIMEOUT="${RAKAZO_DEPLOY_ROLLBACK_TIMEOUT:-8m}"
-# Longer than a replaced API takes to stop: its HTTP drain, RUN_DRAIN_MS, then handing back.
+# Allow ordinary turns to finish and hand back. A final backup may use the worker wait too.
 API_DRAIN_TIMEOUT=360
 # Before it starts the next new API or worker, a deploy waits up to API_DRAIN_TIMEOUT or this many
 # seconds for the one it replaced to exit, so the host runs at most one extra of each.
@@ -42,7 +42,7 @@ BUILD_CACHE_GB="${RAKAZO_DEPLOY_BUILD_CACHE_GB:-8}"
 
 cd "${APP_DIR}"
 # Where CI publishes the app image. Unset: the GHCR app image of the GitHub repository the checkout
-# tracks, which is where publish-server-image.yml pushes. Empty: always build on the host.
+# tracks, where both image workflows publish. Empty: always build on the host.
 if [[ -z "${RAKAZO_DEPLOY_IMAGE+set}" ]]; then
   RAKAZO_DEPLOY_IMAGE=""
   origin_url="$(git config --get remote.origin.url || true)"
@@ -108,15 +108,30 @@ compose_app_image() {
 use_revision_image() {
   local revision="$1" limit="$2" published
   if [[ -n "${RAKAZO_DEPLOY_IMAGE}" ]]; then
-    published="${RAKAZO_DEPLOY_IMAGE}:sha-${revision}"
-    if timeout --kill-after=30s "${PULL_TIMEOUT}" sudo docker pull --quiet "${published}" >/dev/null; then
+    local multi="${RAKAZO_DEPLOY_IMAGE}:sha-${revision}"
+    local -a images=("${multi}")
+    # Launcher rollouts and their rollbacks can target commits with only a cloud tag.
+    if [[ -n "${RAKAZO_DEPLOY_REVISION:-}" && "$(uname -m)" == x86_64 ]]; then
+      images=("${RAKAZO_DEPLOY_IMAGE}:cloud-amd64-${revision}" "${multi}")
+    fi
+    # The child shell tries both tags under one pull deadline.
+    # shellcheck disable=SC2016
+    if published="$(timeout --kill-after=30s "${PULL_TIMEOUT}" bash -c '
+      for image in "$@"; do
+        if sudo docker pull --quiet "$image" >/dev/null; then
+          echo "$image"
+          exit 0
+        fi
+      done
+      exit 1
+    ' pull "${images[@]}")"; then
       sudo docker tag "${published}" "${app_image}"
-      # Drop the sha- tag; the image stays as the app image, so these tags never pile up.
+      # Drop the commit tag; the image stays as the app image, so these tags never pile up.
       sudo docker rmi "${published}" >/dev/null || true
       echo "Using the published image ${published}."
       return 0
     fi
-    echo "::warning::Could not pull ${published}; building ${revision} on this host instead, with the default email copy." >&2
+    echo "::warning::Could not pull ${images[*]}; building ${revision} on this host instead, with the default email copy." >&2
   fi
   compose "${limit}" build --build-arg "GIT_SHA=${revision}"
 }
@@ -215,8 +230,8 @@ service_containers() {
 
 # Waits for draining containers to exit and removes them, the worker's and then the API's unless
 # one service is named. docker stop gives a worker the rest of its stop_grace_period before it
-# kills one. An API hands back what is still running at RUN_DRAIN_MS and exits by itself; one still
-# there after API_DRAIN_TIMEOUT is stopped as before.
+# kills one. An API can finish a final backup while the worker drains. After API_DRAIN_TIMEOUT
+# the ordinary stop signal ends even that backup and hands the run back.
 finish_draining() {
   local workers="" apis=""
   [[ "${1:-worker}" != worker ]] || workers="$(service_containers worker draining)"
@@ -294,7 +309,7 @@ replace_worker() {
 # Replaces the API, web and worker without a gap: each new container starts beside the running
 # ones, and the old one it replaces stops only once it passes its health check. Caddy dials whichever container
 # answers, so requests keep flowing through a deploy. The old API and worker end the turns they
-# were executing or, past RUN_DRAIN_MS, hand them back. Every other service is then reconciled
+# were executing or hand them back at their deadlines. Every other service is then reconciled
 # normally; the replaced containers already match the new configuration and stay as they are.
 # Compose leaves the API and worker alone there, since it would stop a draining one.
 roll_out() {

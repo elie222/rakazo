@@ -156,6 +156,7 @@ describePostgres("space deletion lease (PostgreSQL)", () => {
               meetingCalendar: {
                 disconnectSpace,
                 disconnectOwner: vi.fn(),
+                prepareCalendarCleanup: vi.fn(),
                 disconnectUser: vi.fn(),
               },
             },

@@ -11,6 +11,25 @@ const key = (...procedure: string[]) => [
   { type: "query" },
 ];
 
+it("refreshes only an open inventory when its counts change", async () => {
+  const client = new QueryClient();
+  const queryKey = key("organizations", "integrations");
+  client.setQueryData(queryKey, []);
+  const observer = new QueryObserver(client, {
+    queryKey,
+    staleTime: Infinity,
+    queryFn: async () => [{ name: "Slack" }],
+  });
+  const unsubscribe = observer.subscribe(() => {});
+  const billing = key("billing", "status");
+  client.setQueryData(billing, {});
+  await spaceChanged("integrationInventory", client);
+  expect(client.getQueryState(billing)?.isInvalidated).toBe(false);
+  expect(observer.getCurrentResult().data).toEqual([{ name: "Slack" }]);
+  unsubscribe();
+  client.clear();
+});
+
 it("marks only the reads a change kind covers as stale", async () => {
   const client = new QueryClient();
   const keys = {
@@ -19,6 +38,7 @@ it("marks only the reads a change kind covers as stale", async () => {
     usage: key("usage", "breakdown"),
     generation: key("botAvatars", "generation"),
     routines: key("routines", "list"),
+    routineMentions: key("routines", "listForMentions"),
     bots: key("bots", "list"),
   };
   for (const queryKey of Object.values(keys)) client.setQueryData(queryKey, []);
@@ -30,9 +50,16 @@ it("marks only the reads a change kind covers as stale", async () => {
   await spaceChanged("runs", client);
   expect(invalidated()).toEqual(["runs", "history", "usage"]);
   await spaceChanged("routines", client);
-  expect(invalidated()).toEqual(["runs", "history", "usage", "routines"]);
+  expect(invalidated()).toEqual(["runs", "history", "usage", "routines", "routineMentions"]);
   await spaceChanged("capabilities", client);
-  expect(invalidated()).toEqual(["runs", "history", "usage", "generation", "routines"]);
+  expect(invalidated()).toEqual([
+    "runs",
+    "history",
+    "usage",
+    "generation",
+    "routines",
+    "routineMentions",
+  ]);
 });
 
 it("marks applied main-role reads stale after a preferences signal, but not scoped ones", async () => {
@@ -55,9 +82,11 @@ it("marks applied main-role reads stale after a preferences signal, but not scop
   expect(client.getQueryState(bots)?.isInvalidated).toBe(false);
 });
 
-it("marks the nested MCP server list stale after a capabilities signal", async () => {
+it("marks the MCP server list and Space access stale after a capabilities signal", async () => {
   const client = new QueryClient();
   const servers = key("mcp", "servers", "list");
+  const access = key("mcp", "servers", "spaceAccess");
+  client.setQueryData(access, {});
   const tools = key("mcp", "servers", "tools");
   client.setQueryData(servers, []);
   client.setQueryData(tools, []);
@@ -65,6 +94,7 @@ it("marks the nested MCP server list stale after a capabilities signal", async (
   await spaceChanged("capabilities", client);
 
   expect(client.getQueryState(servers)?.isInvalidated).toBe(true);
+  expect(client.getQueryState(access)?.isInvalidated).toBe(true);
   expect(client.getQueryState(tools)?.isInvalidated).toBe(false);
 });
 

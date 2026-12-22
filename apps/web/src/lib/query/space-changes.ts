@@ -12,7 +12,11 @@ type Procedure = {
 }[keyof RpcClient & string];
 
 const READS: Record<ReadChangeKind, readonly Procedure[]> = {
-  browserRouting: [["bots", "browserEgress"]],
+  browserRouting: [
+    ["bots", "browserEgress"],
+    ["spaceSettings", "browser"],
+  ],
+  browserSync: [["browserSync", "status"]],
   deploymentModel: [],
   botTemplates: [
     ["bots", "templates"],
@@ -20,6 +24,7 @@ const READS: Record<ReadChangeKind, readonly Procedure[]> = {
     ["bots", "templateShares"],
   ],
   capabilities: [],
+  integrationInventory: [["organizations", "integrations"]],
   integrations: [
     ["connections", "catalog"],
     ["connections", "list"],
@@ -55,6 +60,7 @@ const READS: Record<ReadChangeKind, readonly Procedure[]> = {
   ],
   routines: [
     ["routines", "list"],
+    ["routines", "listForMentions"],
     ["calendar", "range"],
   ],
   nativeCalendar: [],
@@ -70,12 +76,14 @@ const READS: Record<ReadChangeKind, readonly Procedure[]> = {
   ],
   artifacts: [["artifacts", "listSpace"]],
   messagePins: [["threads", "pins"]],
+  cart: [["threads", "cart"]],
   board: [
     ["tickets", "list"],
     ["tickets", "comments"],
   ],
   vault: [["vault", "list"]],
   pages: [
+    ["pages", "chatPins"],
     ["pages", "get"],
     ["pages", "list"],
     ["pins", "list"],
@@ -96,6 +104,7 @@ const READS: Record<ReadChangeKind, readonly Procedure[]> = {
     ["calendar", "range"],
   ],
   mail: [
+    ["bots", "emailAddress"],
     ["mail", "mailboxes"],
     ["mail", "threads"],
     ["mail", "thread"],
@@ -143,6 +152,14 @@ const hasScopeInput = (options: unknown) => {
   return Boolean(input && typeof input === "object" && "scope" in input && input.scope);
 };
 
+export function refreshSpaceMembers() {
+  const filters: QueryFilters = {
+    predicate: ({ queryKey: [path] }) =>
+      Array.isArray(path) && path.slice(-3).join(".") === "spaces.members.list",
+  };
+  return refreshQueriesAfterInFlight(queryClient, filters);
+}
+
 /** Reads again what the server says may have changed; only screens showing it refetch. */
 export async function spaceChanged(kind: ReadChangeKind, client = queryClient): Promise<void> {
   const procedures = READS[kind].map((procedure) => procedure.join("."));
@@ -151,7 +168,8 @@ export async function spaceChanged(kind: ReadChangeKind, client = queryClient): 
       if (!Array.isArray(path)) return false;
       // The credential provider reads, kept under their own key in the space's.
       if (kind === "vault" && segment === "credential-providers") return true;
-      if (kind === "deploymentModel") return path[2] === "me" || path[2] === "models";
+      if (kind === "deploymentModel")
+        return path[2] === "me" || path[2] === "models" || path[2] === "cloudAccounts";
       if (
         kind === "preferences" &&
         (path[2] === "me" ||

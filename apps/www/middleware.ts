@@ -39,7 +39,11 @@ function cachingHeaders(response: Response): Record<string, string> {
 
 /** Serves a page's Markdown twin, or the Markdown 404 when the path has no page. */
 async function markdownTwin(request: Request, twin: URL): Promise<Response> {
-  const init = { method: request.method, headers: request.headers };
+  // Serve whole Markdown documents, including the fallback for missing pages.
+  const headers = new Headers(request.headers);
+  headers.delete("Range");
+  headers.delete("If-Range");
+  const init = { method: request.method, headers };
   const found = await fetch(twin, init);
   if (found.status !== 404)
     return new Response(found.body, {

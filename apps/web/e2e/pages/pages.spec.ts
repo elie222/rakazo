@@ -573,6 +573,7 @@ test("a bot's page shows in its reply, opens full screen, is shared by link and 
   await page.addInitScript(() => localStorage.setItem("rakazo.uiAppearance", "dark"));
   await page.setViewportSize({ width: 1280, height: 860 });
   await signup(page, `pages-${Date.now()}@rakazo.test`, "password12", "Page Owner");
+  await rpc(page, "preferences/update", { chatPreferences: { openLinksWithoutPrompt: false } });
   await completeOnboarding(page);
 
   const title = "Test dashboard (example data)";
@@ -598,8 +599,8 @@ test("a bot's page shows in its reply, opens full screen, is shared by link and 
     pageFrame(page, title).getByRole("heading", { name: "Test dashboard", level: 1 }),
   ).toBeVisible();
   await captureScreenshot(page, testInfo, "page-full-screen");
-  // Opening lands on Close, and Tab reaches the title, Download PDF, Install as app, Pin to
-  // sidebar, Share and Comments before anything in the page.
+  // Opening lands on Close, and Tab reaches the title, Download PDF, Install as app, Pin page,
+  // Share and Comments before anything in the page.
   await expect(view.getByRole("button", { name: "Close page" })).toBeFocused();
   await page.keyboard.press("Tab");
   await expect(view.getByRole("button", { name: title })).toBeFocused();
@@ -608,7 +609,16 @@ test("a bot's page shows in its reply, opens full screen, is shared by link and 
   await page.keyboard.press("Tab");
   await expect(view.getByRole("button", { name: "Install as app" })).toBeFocused();
   await page.keyboard.press("Tab");
-  await expect(view.getByRole("button", { name: "Pin to sidebar" })).toBeFocused();
+  const pinPage = view.getByRole("button", { name: "Pin page" });
+  await expect(pinPage).toBeFocused();
+  await pinPage.press("Enter");
+  const chatPin = page.getByRole("menuitemcheckbox", { name: "In chat", exact: true });
+  await chatPin.click();
+  await expect(chatPin).toBeChecked();
+  await expect(page.getByRole("menuitemcheckbox", { name: "In sidebar" })).not.toBeChecked();
+  await captureScreenshot(page, testInfo, "page-pin-destinations");
+  await page.keyboard.press("Escape");
+  await expect(pinPage).toBeFocused();
   await page.keyboard.press("Tab");
   await expect(view.getByRole("button", { name: "Share" })).toBeFocused();
   await page.keyboard.press("Tab");
@@ -1380,6 +1390,7 @@ test("a page acts for its reader only after a click in it, never on load or from
 }, testInfo) => {
   await page.setViewportSize({ width: 1280, height: 860 });
   await signup(page, `pages-rogue-${Date.now()}@rakazo.test`, "password12", "Rogue Reader");
+  await rpc(page, "preferences/update", { chatPreferences: { openLinksWithoutPrompt: false } });
   await completeOnboarding(page);
   await page.context().grantPermissions(["clipboard-read", "clipboard-write"]);
   await page.evaluate(() => navigator.clipboard.writeText("untouched"));
@@ -1505,6 +1516,19 @@ test("specific people review a version and lose access when removed", async ({
     await expect(
       pageFrame(reviewer, title).getByRole("heading", { name: "Release readiness", exact: true }),
     ).toHaveCount(2);
+    const report = pageFrame(reviewer, title);
+    const passage = "The rollout date is still open.";
+    await report.getByText(passage, { exact: true }).click({ clickCount: 3 });
+    const comment = report.getByRole("button", { name: "Comment", exact: true });
+    await expect(comment).toBeVisible();
+    await captureScreenshot(reviewer, testInfo, "page-select-text");
+    await comment.click();
+    await expect(reviewer.getByRole("blockquote")).toHaveText(passage);
+    await expect(reviewer.getByRole("button", { name: "Post comment" })).toBeDisabled();
+    await captureScreenshot(reviewer, testInfo, "page-comment-on-selection");
+    await reviewer.keyboard.press("Escape");
+    await expect(reviewer.getByRole("blockquote")).toBeHidden();
+
     await reviewer.getByRole("button", { name: "Comments", exact: true }).click();
     await reviewer.getByRole("combobox", { name: "Section", exact: true }).click();
     await reviewer.getByRole("option", { name: "Release readiness (2)", exact: true }).click();

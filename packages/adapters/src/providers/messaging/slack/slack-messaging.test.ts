@@ -370,6 +370,43 @@ describe("Slack thread broadcasts, links and deletes", () => {
 
   const requests = (method: string) => slack.requests.filter((r) => r.method === method);
 
+  const upload = {
+    threadId: "slack:CTEST:1700.1",
+    body: "",
+    attachment: { name: "report.csv", mimeType: "text/csv", data: Buffer.from("a,b") },
+  };
+
+  it("shares the uploaded file in the original thread without a second text post", () =>
+    withSurface(async (surface) => {
+      slack.results["files.getUploadURLExternal"] = {
+        ok: true,
+        upload_url: "https://upload.example.test/file",
+        file_id: "FTEST",
+      };
+      slack.results["https://upload.example.test/file"] = { ok: true };
+      slack.results["files.completeUploadExternal"] = { ok: true, files: [{ id: "FTEST" }] };
+      await surface.sendToThread(upload, context);
+      expect(requests("files.completeUploadExternal").map((r) => r.params)).toEqual([
+        expect.objectContaining({ channel_id: "CTEST", thread_ts: "1700.1" }),
+      ]);
+      expect(requests("chat.postMessage")).toEqual([]);
+    }));
+
+  it("stops retrying an upload without files:write", () =>
+    withSurface(async (surface) => {
+      slack.results["files.getUploadURLExternal"] = {
+        ok: false,
+        error: "missing_scope",
+        needed: "files:write",
+      };
+      await expect(surface.sendToThread(upload, context)).rejects.toMatchObject({
+        name: "MessagingSendError",
+        permanent: true,
+      });
+      expect(requests("files.getUploadURLExternal")).toHaveLength(1);
+      expect(requests("chat.postMessage")).toEqual([]);
+    }));
+
   it("posts a broadcast reply into its thread and the channel", () =>
     withSurface(async (surface) => {
       await expect(

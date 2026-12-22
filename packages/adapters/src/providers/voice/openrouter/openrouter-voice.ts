@@ -14,8 +14,9 @@ import type {
   VoiceVerifyResult,
 } from "@rakazo/adapter-kit";
 import { deadlineSignal } from "@rakazo/core";
-import { gptRealtimeSessionUpdate } from "../../../voice/gpt-realtime.js";
+import { OPENAI_REALTIME_VOICES, openAIVoice } from "../../../voice/openai-voices.js";
 import { parsePcmContentType, pcmToWav } from "../../../voice/pcm-wav.js";
+import { realtimeAudioConfig } from "../../../voice/realtime-audio-session.js";
 import { openOpenAiStyleRealtimeSession } from "../../../voice/realtime-ws.js";
 import {
   readVoiceAudio,
@@ -77,16 +78,15 @@ async function fetchSpeechModels(apiKey: string, signal: AbortSignal): Promise<S
 }
 
 export function openRouterRealtimeConfig(request: RealtimeVoiceSessionRequest) {
-  const url = new URL(REALTIME_URL);
-  url.searchParams.set("model", request.model || REALTIME_MODEL);
-  return {
+  return realtimeAudioConfig(request, {
     providerName: PROVIDER,
-    url,
-    apiKey: request.apiKey,
-    onEvent: request.onEvent,
-    signal: request.signal,
-    sessionUpdate: gptRealtimeSessionUpdate(request),
-  };
+    url: new URL(REALTIME_URL),
+    model: request.model || REALTIME_MODEL,
+    sessionModel: false,
+    voice: openAIVoice(request.voiceId, OPENAI_REALTIME_VOICES),
+    transcriptionModel: "gpt-4o-mini-transcribe",
+    turnDetection: "semantic_vad",
+  });
 }
 
 export class OpenRouterVoiceProvider implements VoiceProvider {
@@ -223,6 +223,7 @@ export class OpenRouterVoiceProvider implements VoiceProvider {
 export const openRouterVoice: VoiceProviderDefinition = {
   checkRealtimeBeforeDial: true,
   transcriptionUsageUnit: (model) => (SECONDS_BILLED_STT.has(model) ? "seconds" : undefined),
+  modelScopedVoices: true,
   catalog: {
     name: "OpenRouter",
     description: "Speech and transcription from many providers, with one key.",
@@ -230,6 +231,7 @@ export const openRouterVoice: VoiceProviderDefinition = {
     realtime: true,
     speechModel: true,
     speechModels: true,
+    defaultSpeechModel: TTS_MODEL,
     freeformVoice: true,
     modelConnection: true,
   },

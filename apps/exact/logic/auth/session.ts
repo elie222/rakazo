@@ -492,10 +492,11 @@ export const sessionSources: Pick<
 > = {
   // A kept token is trusted until the server refuses it, so the app opens signed in, with the
   // saved chat list, without waiting for the network. `checkSession` asks the server afterwards.
-  session: (_args, store) =>
-    store.get(KEPT.token)
-      ? { signedIn: true, server: serverBase(store), ...keptProfile(store) }
-      : signedOut(store),
+  session: (_args, store) => {
+    if (!store.get(KEPT.token)) return signedOut(store);
+    const { botAvatarSet: _avatarSet, ...profile } = keptProfile(store);
+    return { signedIn: true, server: serverBase(store), ...profile };
+  },
 
   checkSession: async (_args, store, storage) => {
     const token = store.get(KEPT.token);

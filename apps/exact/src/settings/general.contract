@@ -125,6 +125,10 @@ component GeneralPane
           SwitchRow(label="Model picker in chat", first=false,
             checked=(switching == "composerModelPicker" ? switchingTo : prefs.modelPicker), enabled=(not busy),
             native=(page.platform == "ios"), toggle=flip("composerModelPicker"), testId="chat-model-picker")
+          if prefs.shortRepliesOffered
+            SwitchRow(label="Short replies in new chats", first=false,
+              checked=(switching == "shortReplies" ? switchingTo : prefs.shortReplies), enabled=(not busy),
+              native=(page.platform == "ios"), toggle=flip("shortReplies"), testId="chat-short-replies")
           SwitchRow(label="Stream replies", first=false,
             checked=(switching == "streamReplies" ? switchingTo : prefs.streamReplies), enabled=(not busy),
             native=(page.platform == "ios"), toggle=flip("streamReplies"), testId="chat-stream-replies")

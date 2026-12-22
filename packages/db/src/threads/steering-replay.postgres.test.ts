@@ -5,6 +5,7 @@ import { createDb } from "../database/client.js";
 import { asSystem, runAsSystem, runAsTenant } from "../database/row-security.js";
 import { provisionMessagingIdentity } from "../messaging/messaging.js";
 import { expireStuckRun } from "../runs/expire-stuck-run.js";
+import { readRunDiagnostics } from "../runs/run-diagnostics.js";
 import { finalizeRun, sendUserMessage } from "./events.js";
 import { createThreadMessage, loadRunHistoryMessages } from "./messages.js";
 import { claimSteering, createPendingSteeringRun } from "./thread-steering.js";
@@ -262,6 +263,47 @@ describePostgres("steering after a run ends without completing (PostgreSQL)", ()
     expect(await system.steeringMessage.count({ where: { runId: fixture.run.id } })).toBe(0);
   });
 
+  it("does not start a continuation again for the message a completed one never claimed", async () => {
+    const fixture = await runSteeredByMessage("running");
+    await system.steeringMessage.deleteMany({ where: { botId } });
+    const message = await createThreadMessage(system, {
+      threadId,
+      role: "user",
+      authorUserId: userId,
+      blocks: [{ kind: "text", text: "Only the headlines, please" }],
+    });
+    await system.steeringMessage.create({ data: { messageId: message.id, botId, userId } });
+    await system.run.update({ where: { id: fixture.run.id }, data: { status: "completed" } });
+    const continuationId = await asOwner(() =>
+      prisma.$transaction((tx) => createPendingSteeringRun(tx, { spaceId, threadId, botId })),
+    );
+    const continuation = await system.run.update({
+      where: { id: continuationId! },
+      data: { status: "running", startedAt: new Date(), leaseOwner: "worker-1", leaseFence: 1 },
+    });
+    const attempt = await system.attempt.create({
+      data: { runId: continuation.id, fence: 1, status: "running" },
+    });
+
+    const result = await asOwner(() =>
+      finalizeRun(prisma, {
+        spaceId,
+        threadId,
+        botId,
+        runId: continuation.id,
+        taskId: continuation.taskId,
+        attemptId: attempt.id,
+        leaseOwner: "worker-1",
+        leaseFence: 1,
+        outcome: "completed",
+        blocks: [{ kind: "text", text: "Done." }],
+      }),
+    );
+
+    expect(result).toMatchObject({ continuationRunId: null });
+    expect(await system.steeringMessage.count({ where: { messageId: message.id } })).toBe(0);
+  });
+
   it("still continues a message the failed run claimed but never replied to", async () => {
     const fixture = await runSteeredByMessage("running");
 
@@ -387,6 +429,15 @@ describePostgres("steering after a run ends without completing (PostgreSQL)", ()
     });
     expect(continuation.sourceMessageId).toBe(inbound.messageId);
     expect(continuation.trigger).toBe("messaging");
+    const diagnose = () =>
+      asOwner(() =>
+        readRunDiagnostics(prisma, { spaceId, userId, threadId }, { messageId: inbound.messageId }),
+      );
+    expect(await diagnose()).toContain("Status: queued");
+    // Completed continuations no longer have steering rows.
+    await system.steeringMessage.deleteMany({ where: { runId: continuation.id } });
+    await system.run.update({ where: { id: continuation.id }, data: { status: "completed" } });
+    expect(await diagnose()).toContain("Status: completed");
   });
 
   it("keeps a private batch with a direct-line message a messaging run, even when the app wrote last", async () => {

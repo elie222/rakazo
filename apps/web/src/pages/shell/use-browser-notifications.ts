@@ -1,6 +1,6 @@
 import type { Bot, ChatAlert, ProductEvent } from "@rakazo/contracts";
 import { botAvatarPhoto, chatAlertNeedsAttention } from "@rakazo/contracts";
-import { chatSnoozed, followStream, retry } from "@rakazo/core";
+import { chatSnoozed, followStream, retry, signalSpaceAvailabilityChange } from "@rakazo/core";
 import { bestEffort } from "@rakazo/logging/best-effort";
 import type { RefObject } from "react";
 import { useCallback, useEffect, useRef } from "react";
@@ -12,10 +12,12 @@ import {
 } from "../../lib/platform/browser-notifications";
 import type { RakazoDesktop } from "../../lib/platform/desktop";
 import { desktopBridge } from "../../lib/platform/desktop";
+import { macAppsSignalled } from "../../lib/platform/desktop-mac-apps";
 import type { RpcClient } from "../../lib/query/rpc";
 import {
   isReadChangeKind,
   refreshOnboardingChecklist,
+  refreshSpaceMembers,
   spaceChanged,
 } from "../../lib/query/space-changes";
 import {
@@ -207,21 +209,29 @@ export function useBrowserNotifications(
       (frame) => {
         if (frame.type === "roster") {
           rosterRef.current?.changed();
+          if (!frame.chatOnly) void refreshSpaceMembers();
           void spaceChanged("browserRouting");
           void refreshOnboardingChecklist();
           void organizationUnreadMayHaveChanged();
         } else if (frame.type === "organizations") {
+          signalSpaceAvailabilityChange();
+          rosterRef.current?.changed();
           void organizationsChanged();
+          void refreshSpaceMembers();
           // A new role can change which shared skills and plugins the person manages.
           void spaceChanged("capabilities");
         } else if (frame.type === "computerUpdates") computerUpdates.signalled();
+        else if (frame.type === "nativeCalendar") macAppsSignalled();
         else if (isReadChangeKind(frame.type)) void spaceChanged(frame.type);
         else if (frame.alert) show(frame.alert);
       },
     );
     return () => {
       stop();
-      for (const notification of shown.current) notification.close();
+      for (const notification of shown.current) {
+        notification.onclick = null;
+        notification.close();
+      }
     };
   }, [rpc]);
   // Notifications while the desktop app is closed: open the chat a click launched the app for,

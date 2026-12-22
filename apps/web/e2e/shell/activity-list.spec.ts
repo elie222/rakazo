@@ -327,15 +327,11 @@ test("activity groups what needs you, what is working, and unread chats", async 
       return active.runs.some((run) => run.botId === writer);
     })
     .toBe(false);
-  await createNamedBot(page, "Head of Marketing");
-  await rpc(page, "threads/markUnread", { botId: writer });
-  await page.getByPlaceholder("Message Head of Marketing").fill("ask me which city to use");
-  await page.keyboard.press("Enter");
-  // The sidebar row shows the same text as its preview once the run ends, so read the transcript.
-  await expect(
-    page.getByTestId("transcript").getByText("Which city should I use?", { exact: true }),
-  ).toBeVisible();
+  const marketing = await createNamedBot(page, "Head of Marketing");
   const researcher = await createNamedBot(page, "Researcher");
+  await rpc(page, "threads/markUnread", { botId: writer });
+  // Ask in a different chat so the question stays unread until its activity row opens.
+  await rpc(page, "threads/send", { botId: marketing, text: "ask me which city to use" });
   await page.getByPlaceholder("Message Researcher").fill("keep working until I stop you");
   await page.keyboard.press("Enter");
   await expect(page.getByRole("button", { name: "Stop", exact: true })).toBeVisible();
@@ -361,5 +357,11 @@ test("activity groups what needs you, what is working, and unread chats", async 
   await expect(working.getByRole("button", { name: /^Researcher,/ })).toBeVisible({
     timeout: 20_000,
   });
+  await attention.getByRole("button", { name: /^Head of Marketing,/ }).click();
+  await expect(
+    page.getByTestId("transcript").getByText("Which city should I use?", { exact: true }),
+  ).toBeVisible();
+  await expect(attention).toBeHidden();
+  await captureActivitySidebar(page, testInfo, "61c-activity-request-read");
   await rpc(page, "threads/stop", { botId: researcher });
 });

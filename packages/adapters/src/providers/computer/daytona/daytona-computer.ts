@@ -1,11 +1,13 @@
 import { DEFAULT_COMPUTER_SCREEN } from "@rakazo/core";
 import type { ComputerProviderDefinition } from "../../../computers/computer-provider-descriptor.js";
-import { raw } from "../../../computers/computer-provider-descriptor.js";
+import { linuxComputerBrowsers, raw } from "../../../computers/computer-provider-descriptor.js";
 
 export const daytonaComputer: ComputerProviderDefinition = {
   capabilities: {
+    browsers: linuxComputerBrowsers,
     terminal: true,
     inPlaceUpdate: true,
+    forceRestart: true,
     nativeShell: false,
     runsOnUserMachine: false,
     screen: DEFAULT_COMPUTER_SCREEN,

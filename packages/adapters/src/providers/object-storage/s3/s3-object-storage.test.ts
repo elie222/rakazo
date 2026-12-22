@@ -88,7 +88,7 @@ function fakeS3() {
       partsSending.count += 1;
       await partsSending.hold?.promise;
       partsSending.count -= 1;
-      uploads.get(query.get("uploadId")!)!.parts.set(Number(query.get("partNumber")), body);
+      uploads.get(query.get("uploadId")!)?.parts.set(Number(query.get("partNumber")), body);
       return send(200, "", { ETag: `"part-${query.get("partNumber")}"` });
     }
     if (req.method === "PUT") {
@@ -261,6 +261,40 @@ describe("S3ObjectStorage", () => {
         .get("parallel/home")!
         .body.equals(Buffer.concat(sizes.map((_, index) => body(index)))),
     ).toBe(true);
+  });
+
+  it("cancels stalled parts and discards the upload without replacing the saved home", async () => {
+    const store = storage("drain/");
+    const stop = new AbortController();
+    const previous = Buffer.from("previous");
+    await store.put(
+      "home",
+      (async function* () {
+        yield previous;
+      })(),
+    );
+    fake.requests.length = 0;
+    fake.partsSending.hold = deferred();
+    const result = store
+      .put(
+        "home",
+        (async function* () {
+          yield Buffer.alloc(17 * 1024 * 1024);
+        })(),
+        stop.signal,
+      )
+      .catch((error: unknown) => error);
+    try {
+      await vi.waitFor(() => expect(fake.partsSending.count).toBe(2));
+      stop.abort();
+      await vi.waitFor(() => expect(fake.requests.at(-1)).toBe("DELETE object?uploadId"));
+    } finally {
+      fake.partsSending.hold.resolve();
+      fake.partsSending.hold = undefined;
+      await result;
+    }
+    expect(await result).toBe(stop.signal.reason);
+    expect(fake.objects.get("drain/home")?.body).toEqual(previous);
   });
 
   it("aborts a multipart upload when the source fails", async () => {
@@ -562,5 +596,26 @@ describe("objectStorageConfigFromEnv", () => {
     expect(() => objectStorageConfigFromEnv({ ...base, OBJECT_STORAGE_PATH_STYLE: "yes" })).toThrow(
       /PATH_STYLE/,
     );
+  });
+
+  it("retries S3 client initialization after an initial connect failure", async () => {
+    let reads = 0;
+    const config = {
+      bucket: "homes",
+      endpoint: "http://127.0.0.1:9",
+      accessKeyId: "id",
+      secretAccessKey: "secret",
+      prefix: "",
+      pathStyle: true,
+      get region() {
+        reads += 1;
+        if (reads === 1) throw new Error("transient config failure");
+        return "us-east-1";
+      },
+    };
+    const store = new S3ObjectStorage(config);
+    await expect(store.delete([])).rejects.toThrow("transient config failure");
+    await expect(store.delete([])).resolves.toBeUndefined();
+    expect(reads).toBe(2);
   });
 });

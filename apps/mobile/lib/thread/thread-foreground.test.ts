@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 
 import type * as CoreModule from "@rakazo/core";
-import { reduceThreadSnapshot } from "@rakazo/core";
+import { reduceThreadSnapshot, signalSpaceAvailabilityChange } from "@rakazo/core";
 import { deferred } from "@rakazo/core/test-async";
 import { act, createElement } from "react";
 import { createRoot } from "react-dom/client";
@@ -50,6 +50,50 @@ afterEach(() => {
 });
 
 describe("thread foreground subscription", () => {
+  it("ignores an opening failure after another chat connects", async () => {
+    const opening = deferred<MobileSnapshot>();
+    vi.mocked(subscribeThread).mockImplementation(async (_target, _cursor, _onEvent, signal) => {
+      await new Promise<void>((resolve) => signal.addEventListener("abort", () => resolve()));
+    });
+    const refresh = vi.fn(async () => ({ cursor: 3 }) as MobileSnapshot);
+    refresh.mockReturnValueOnce(opening.promise);
+    const options = {
+      botId: "bot-1",
+      foreground: true,
+      readOnly: false,
+      sessionEpoch: 1,
+      userId: "user-1",
+      historyEpoch: ref(0),
+      expandedHistoryThread: ref(null),
+      pinnedAroundRef: ref(null),
+      jumpScrollTarget: ref(null),
+      jumpAnchor: ref({ release: vi.fn() } as unknown as ThreadJumpAnchor),
+      snapRef: ref(null),
+      terminalRunIds: ref(new Set<string>()),
+      readVisibleTarget: ref(null),
+      showSavedThread: vi.fn(),
+      refresh,
+      commitSnap: vi.fn(),
+      setError: vi.fn(),
+      refreshMentionBots: vi.fn(async () => {}),
+      markReadIfVisible: vi.fn(),
+    };
+    const root = createRoot(document.createElement("div"));
+    let connected = ref(false);
+    function Probe({ chatThreadId }: { chatThreadId: string }) {
+      connected = useThreadLiveSubscription({ ...options, chatThreadId });
+      return null;
+    }
+    const render = (chatThreadId: string) =>
+      act(async () => root.render(createElement(Probe, { chatThreadId })));
+    await render("first");
+    await render("second");
+    await act(async () => opening.reject(new Error("offline")));
+    expect(connected.current).toBe(true);
+    expect(options.setError).not.toHaveBeenCalled();
+    act(() => root.unmount());
+  });
+
   it("loads the person's other chat when the bot switches between shared and private chats", async () => {
     vi.mocked(subscribeThread).mockImplementation(async (_target, _cursor, _onEvent, signal) => {
       await new Promise<void>((resolve) => signal?.addEventListener("abort", () => resolve()));
@@ -89,23 +133,13 @@ describe("thread foreground subscription", () => {
     act(() => root.unmount());
   });
 
-  it("resumes from the saved snapshot cursor when the opening fetch fails (#8448)", async () => {
-    vi.mocked(subscribeThread).mockImplementation(async (_target, _cursor, _onEvent, signal) => {
-      await new Promise<void>((resolve) => signal?.addEventListener("abort", () => resolve()));
-    });
-    // The opening threads/get failed; the saved transcript is already committed at event cursor 50.
-    const snapRef = ref<MobileSnapshot | null>({
-      botId: "bot-1",
-      threadId: "thread-1",
-      cursor: 50,
-      messages: [],
-      run: null,
-    } as unknown as MobileSnapshot);
-    const refresh = vi.fn(async () => undefined);
+  it("reports disconnection before the aborted stream settles", async () => {
+    const stream = deferred<void>();
+    vi.mocked(subscribeThread).mockReturnValueOnce(stream.promise);
+    const refresh = vi.fn(async () => ({ cursor: 3 }) as MobileSnapshot);
     const options = {
       botId: "bot-1",
       foreground: true,
-      focused: true,
       readOnly: false,
       sessionEpoch: 1,
       userId: "user-1",
@@ -114,7 +148,7 @@ describe("thread foreground subscription", () => {
       pinnedAroundRef: ref(null),
       jumpScrollTarget: ref(null),
       jumpAnchor: ref({ release: vi.fn() } as unknown as ThreadJumpAnchor),
-      snapRef,
+      snapRef: ref(null),
       terminalRunIds: ref(new Set<string>()),
       readVisibleTarget: ref(null),
       showSavedThread: vi.fn(),
@@ -125,14 +159,128 @@ describe("thread foreground subscription", () => {
       markReadIfVisible: vi.fn(),
     };
     const root = createRoot(document.createElement("div"));
-    function Probe() {
-      useThreadLiveSubscription(options);
+    let connected = ref(false);
+    function Probe({ chatThreadId }: { chatThreadId: string }) {
+      connected = useThreadLiveSubscription({ ...options, chatThreadId });
       return null;
     }
-    await act(async () => root.render(createElement(Probe, null)));
-    await vi.waitFor(() => expect(subscribeThread).toHaveBeenCalledTimes(1));
-    expect(vi.mocked(subscribeThread).mock.calls[0]![1]).toBe(50);
+    const render = (chatThreadId: string) =>
+      act(async () => root.render(createElement(Probe, { chatThreadId })));
+    await render("first");
+    expect(connected.current).toBe(true);
     act(() => root.unmount());
+    const atCleanup = connected.current;
+    await act(async () => stream.resolve());
+    expect(atCleanup).toBe(false);
+  });
+
+  it.each(["saved", "opening", "stream"])(
+    "resumes from a snapshot after a refusal (%s)",
+    async (scenario) => {
+      vi.mocked(subscribeThread).mockImplementation(async (_target, _cursor, _onEvent, signal) => {
+        await new Promise<void>((resolve) => signal?.addEventListener("abort", () => resolve()));
+      });
+      const paused = Object.assign(new Error("paused"), { status: 403, code: "SPACE_PAUSED" });
+      const snapshot = {
+        botId: "bot-1",
+        threadId: "thread-1",
+        cursor: 50,
+        messages: [],
+        run: null,
+      } as unknown as MobileSnapshot;
+      const snapRef = ref<MobileSnapshot | null>(scenario === "saved" ? snapshot : null);
+      const refresh = vi
+        .fn(async () => snapshot)
+        .mockRejectedValueOnce(scenario === "opening" ? paused : new Error("offline"));
+      if (scenario === "stream") vi.mocked(subscribeThread).mockRejectedValueOnce(paused);
+      const context = {
+        apiBase: "https://api.example.test",
+        headers: { "x-rakazo-space-id": "original" },
+      };
+      const options = {
+        threadContext: async () => context,
+        botId: "bot-1",
+        foreground: true,
+        focused: true,
+        readOnly: false,
+        sessionEpoch: 1,
+        userId: "user-1",
+        historyEpoch: ref(0),
+        expandedHistoryThread: ref(null),
+        pinnedAroundRef: ref(null),
+        jumpScrollTarget: ref(null),
+        jumpAnchor: ref({ release: vi.fn() } as unknown as ThreadJumpAnchor),
+        snapRef,
+        terminalRunIds: ref(new Set<string>()),
+        readVisibleTarget: ref(null),
+        showSavedThread: vi.fn(),
+        refresh,
+        commitSnap: vi.fn(),
+        setError: vi.fn(),
+        refreshMentionBots: vi.fn(async () => {}),
+        markReadIfVisible: vi.fn(),
+      };
+      const root = createRoot(document.createElement("div"));
+      function Probe() {
+        useThreadLiveSubscription(options);
+        return null;
+      }
+      await act(async () => root.render(createElement(Probe, null)));
+      expect(subscribeThread).toHaveBeenCalledTimes(scenario === "opening" ? 0 : 1);
+      if (scenario !== "saved") {
+        expect(refresh).toHaveBeenCalledTimes(1);
+        await act(async () => signalSpaceAvailabilityChange());
+        expect(refresh).toHaveBeenCalledTimes(2);
+        expect(subscribeThread).toHaveBeenCalledTimes(scenario === "opening" ? 1 : 2);
+      }
+      expect(vi.mocked(subscribeThread).mock.calls.at(-1)![1]).toBe(50);
+      expect(vi.mocked(subscribeThread).mock.calls.at(-1)![4]).toBe(context);
+      act(() => root.unmount());
+    },
+  );
+
+  it("does not open a stream when preparation finishes after cleanup", async () => {
+    const context = deferred<{ apiBase: string; headers: Record<string, string> }>();
+    const refresh = vi.fn(async () => ({ cursor: 3 }) as MobileSnapshot);
+    vi.mocked(subscribeThread).mockResolvedValueOnce(undefined);
+    const options = {
+      botId: "bot-1",
+      foreground: true,
+      readOnly: false,
+      sessionEpoch: 1,
+      userId: "user-1",
+      historyEpoch: ref(0),
+      expandedHistoryThread: ref(null),
+      pinnedAroundRef: ref(null),
+      jumpScrollTarget: ref(null),
+      jumpAnchor: ref({ release: vi.fn() } as unknown as ThreadJumpAnchor),
+      snapRef: ref(null),
+      terminalRunIds: ref(new Set<string>()),
+      readVisibleTarget: ref(null),
+      showSavedThread: vi.fn(),
+      refresh,
+      commitSnap: vi.fn(),
+      setError: vi.fn(),
+      refreshMentionBots: vi.fn(async () => {}),
+      markReadIfVisible: vi.fn(),
+    };
+    const root = createRoot(document.createElement("div"));
+    let connected = ref(false);
+    function Probe({ chatThreadId }: { chatThreadId: string }) {
+      connected = useThreadLiveSubscription({
+        ...options,
+        chatThreadId,
+        threadContext: () => context.promise,
+      });
+      return null;
+    }
+    const render = (chatThreadId: string) =>
+      act(async () => root.render(createElement(Probe, { chatThreadId })));
+    await render("first");
+    act(() => root.unmount());
+    await act(async () => context.resolve({ apiBase: "https://example.test", headers: {} }));
+    expect(subscribeThread).not.toHaveBeenCalled();
+    expect(connected.current).toBe(false);
   });
 
   it("falls back to -1 for an old saved snapshot that has no cursor (#8448)", async () => {
@@ -631,6 +779,7 @@ describe("thread foreground subscription", () => {
         10,
         expect.anything(),
         expect.anything(),
+        undefined,
       );
       deliver({
         type: "thread.message.created",
@@ -665,9 +814,9 @@ describe("thread foreground subscription", () => {
     }
   });
 
-  it.each([503, 403])(
-    "bounds a slow feedback lookup and handles HTTP %s without holding up chat",
-    async (status) => {
+  it.each([{ status: 503 }, { status: 403 }, { status: 403, code: "SPACE_PAUSED" }])(
+    "bounds a slow feedback lookup and handles $status $code without holding up chat",
+    async (failure) => {
       vi.useFakeTimers();
       const actual = await vi.importActual<typeof CoreModule>("@rakazo/core");
       vi.mocked(reduceThreadSnapshot).mockImplementation(actual.reduceThreadSnapshot);
@@ -737,21 +886,23 @@ describe("thread foreground subscription", () => {
           10,
           expect.any(Function),
           expect.any(AbortSignal),
+          undefined,
         );
         deliver(complete(11, "failed-window"));
         expect(snapRef.current?.cursor).toBe(11);
         expect(hapticSuccess).not.toHaveBeenCalled();
-        await act(async () => first.reject(Object.assign(new Error("Unavailable"), { status })));
-        if (status === 403) {
+        await act(async () => first.reject(Object.assign(new Error("Unavailable"), failure)));
+        if (failure.status === 403 && !failure.code) {
           await act(async () => vi.advanceTimersByTimeAsync(10_000));
           expect(rpc).toHaveBeenCalledTimes(1);
           deliver(complete(12, "after-refusal"));
           expect(hapticSuccess).not.toHaveBeenCalled();
           return;
         }
-        await act(async () => vi.advanceTimersByTimeAsync(249));
+        await act(async () => vi.advanceTimersByTimeAsync(failure.code ? 10_000 : 249));
         expect(rpc).toHaveBeenCalledTimes(1);
-        await act(async () => vi.advanceTimersByTimeAsync(1));
+        if (failure.code) await act(async () => signalSpaceAvailabilityChange());
+        else await act(async () => vi.advanceTimersByTimeAsync(1));
         expect(rpc).toHaveBeenCalledTimes(2);
         deliver(complete(12, "retry-catch-up"));
         await act(async () => retry.resolve({ cursor: 12, threadId: "thread-1" }));

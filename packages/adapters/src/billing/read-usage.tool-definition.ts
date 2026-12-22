@@ -14,7 +14,7 @@ export const READ_USAGE_OUTSIDE_ERROR = "Usage is available only in a conversati
 export const readUsageTool: ConnectorTool = {
   name: READ_USAGE,
   description:
-    "Read the user's own model usage and routine runs, to say what is using the most and where it is wasted: totals, each day, top models and bots, and each routine's runs, failures and slowest run. Defaults to this bot and the last 7 days. A null cost is unknown, not zero. Read-only: it changes nothing.",
+    "Read the user's own model usage and routine runs, to say what is using the most and where it is wasted: totals, each day, top models and bots, and each routine's runs, failures and slowest run. Defaults to this bot and the last 7 days. A null cost is unknown, not zero; a partial figure is a lower bound. Read-only: it changes nothing.",
   inputSchema: z.toJSONSchema(readUsageArgs, { io: "input" }),
   readOnly: true,
 };

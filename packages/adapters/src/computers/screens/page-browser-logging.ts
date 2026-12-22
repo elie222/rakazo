@@ -35,6 +35,44 @@ function healthFields(computer: ComputerRef, value: unknown) {
   };
 }
 
+const browserCrash = z.object({
+  status: z
+    .enum([
+      "crashed",
+      "killed",
+      "abnormal",
+      "oom",
+      "oom killed",
+      "evicted for memory",
+      "failed to launch",
+      "unknown",
+    ])
+    .catch("unknown"),
+  errorCode: z.int32(),
+  version: z
+    .string()
+    .regex(/^\d{1,4}(?:\.\d{1,6}){3}$/)
+    .optional()
+    .catch(undefined),
+});
+
+export function logBrowserCrash(
+  computer: ComputerRef,
+  request: PageBrowserCommand,
+  context: AdapterContext,
+  result: { browserCrash?: unknown; browserHealth?: unknown },
+) {
+  const { data } = browserCrash.safeParse(result.browserCrash);
+  if (!data) return;
+  getLogger().warn("computer.browser_crashed", {
+    ...browserFields(computer, request, context),
+    ...healthFields(computer, result.browserHealth),
+    "browser.crash.status": data.status,
+    "browser.crash.error_code": data.errorCode,
+    "browser.version": data.version,
+  });
+}
+
 const HEALTH_WINDOW_MS = 60_000;
 let healthWindow = -1;
 const sampledBrowsers = new Set<string>();

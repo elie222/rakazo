@@ -128,10 +128,9 @@ test("an interrupted live call explains why the call card closed", async ({ page
     socket.send(JSON.stringify({ type: "ready", callId: "test", provider: "scripted" }));
   });
   const call = await startCall(page);
-  live!.send(JSON.stringify({ type: "closed", error: "private details" }));
+  live!.send(JSON.stringify({ type: "closed", error: "Call duration limit reached." }));
   await expect(call).toBeHidden();
-  await expect(page.getByText(/live voice connection failed/i)).toBeVisible();
-  await expect(page.getByText("private details")).toHaveCount(0);
+  await expect(page.getByText("Call duration limit reached.")).toBeVisible();
   await captureScreenshot(page, testInfo, "live-call-interrupted");
 });
 

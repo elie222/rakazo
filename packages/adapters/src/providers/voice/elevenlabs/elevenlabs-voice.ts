@@ -4,6 +4,7 @@ import type {
   SpeechClip,
   VoiceCapabilities,
   VoiceInfo,
+  VoiceModelInfo,
   VoiceProvider,
   VoiceSynthesizeRequest,
   VoiceTranscribeRequest,
@@ -43,6 +44,31 @@ export class ElevenLabsVoiceProvider implements VoiceProvider {
       signal: context.signal,
       provider: "ElevenLabs",
     });
+  }
+
+  async listModels(apiKey: string, context: AdapterContext): Promise<VoiceModelInfo[]> {
+    const res = await fetch(`${API}/models`, {
+      headers: { "xi-api-key": apiKey },
+      signal: deadlineSignal(20_000, context.signal),
+    });
+    const body = await readVoiceJson(res, { requireValid: res.ok });
+    if (!res.ok) throw voiceRequestError(res.status, "ElevenLabs", "listing models", body);
+    const items = Array.isArray(body) ? body : [];
+    const seen = new Set<string>();
+    const models: VoiceModelInfo[] = [];
+    for (const entry of items) {
+      if (!entry || typeof entry !== "object") continue;
+      const { model_id, name, can_do_text_to_speech } = entry as Record<string, unknown>;
+      if (can_do_text_to_speech !== true) continue;
+      const id = typeof model_id === "string" ? model_id.trim() : "";
+      if (!id || seen.has(id)) continue;
+      seen.add(id);
+      models.push({
+        id,
+        label: typeof name === "string" && name.trim() ? name.trim() : id,
+      });
+    }
+    return models;
   }
 
   async listVoices(apiKey: string, context: AdapterContext): Promise<VoiceInfo[]> {
@@ -124,6 +150,8 @@ export const elevenlabsVoice: VoiceProviderDefinition = {
     description: "Highest quality and cloning. Flash v2.5 for conversational calls.",
     transcribe: true,
     speechModel: true,
+    speechModels: true,
+    defaultSpeechModel: MODEL,
   },
   create: () => new ElevenLabsVoiceProvider(),
 };

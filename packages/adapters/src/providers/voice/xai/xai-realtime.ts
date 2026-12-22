@@ -28,6 +28,7 @@ export function openXaiRealtimeSession(
   return openOpenAiStyleRealtimeSession(
     {
       providerName: "xAI",
+      screen: request.tools.some((tool) => tool.name === "screen"),
       url,
       apiKey: request.apiKey,
       onEvent: request.onEvent,

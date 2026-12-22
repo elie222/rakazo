@@ -287,9 +287,9 @@ export function useComposerDictation({
   function finish(then: () => void) {
     const mine = session.current;
     if (!mine) return;
-    if (mine.live) {
+    if (mine.live || mine.transcribing) {
       mine.afterWords = then;
-      mine.finish();
+      if (mine.live) mine.finish();
       return;
     }
     // Before the mic opens there are no words to wait for: drop the setup and go on.

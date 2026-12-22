@@ -4,10 +4,13 @@ import {
   asSystem,
   createDb,
   creditAccount,
+  grantModelCredit,
   reconcileCreditPurchase,
   recordModelCreditReceipt,
   recordUsage,
+  rememberStarterCreditFailure,
   reserveModelCredits,
+  trackStarterCreditRecovery,
 } from "@rakazo/db";
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import { offeringUsage } from "../../model-credits/offerings.js";
@@ -31,7 +34,7 @@ dbTests("durable model credit audit", () => {
     await db.prisma.$disconnect();
     await db.pool.end();
   });
-  async function fixture() {
+  async function fixture(starter = false) {
     const id = `audit-${process.pid}-${crypto.randomUUID()}`;
     const organizationId = `${id}-org`,
       userId = `${id}-user`,
@@ -52,12 +55,21 @@ dbTests("durable model credit audit", () => {
     await creditAccount(prisma, organizationId);
     await prisma.modelCreditAccount.update({
       where: { organizationId },
-      data: { mode: "credits" },
+      data: { mode: starter ? "byok" : "credits" },
     });
-    await reconcileCreditPurchase(prisma, organizationId, {
-      id: `${id}-purchase`,
-      amountCents: 1000,
-    });
+    if (starter) {
+      await prisma.member.create({
+        data: { id, organizationId, userId, role: "owner", createdAt: new Date() },
+      });
+      await prisma.billingAccount.create({
+        data: { organizationId, customerId: id, status: "trialing" },
+      });
+      await grantModelCredit(prisma, { organizationId, ownerUserId: userId });
+    } else
+      await reconcileCreditPurchase(prisma, organizationId, {
+        id: `${id}-purchase`,
+        amountCents: 1000,
+      });
     const callId = `${id}-call`;
     await reserveModelCredits(prisma, organizationId, 2, {
       callId,
@@ -103,6 +115,51 @@ dbTests("durable model credit audit", () => {
       await prisma.billingAuditEvent.count({ where: { callId: f.callId, kind: "usage" } }),
     ).toBe(0);
     expect((await creditAccount(prisma, f.organizationId)).balanceMicros).toBe(8_000_000n);
+  });
+  it("counts a completed starter reply when its pending charge settles without replaying completion", async () => {
+    const f = await fixture(true);
+    const { spaceId, userId, callId } = f;
+    const analytics = { capture: vi.fn(), setPersonProperties: vi.fn(), flush: async () => {} };
+    const failure = { method: "oauth", surface: "android", attempt: 1, errorKind: "auth" } as const;
+    await prisma.user.update({ where: { id: userId }, data: { modelConnectStarts: 1 } });
+    await rememberStarterCreditFailure(prisma, userId, failure);
+    await trackStarterCreditRecovery(prisma, analytics, userId, {
+      step: "shown",
+      surface: "android",
+    });
+    await trackStarterCreditRecovery(prisma, analytics, userId, { step: "clicked", attempt: 1 });
+    const { id: botId } = await prisma.bot.create({
+      data: { spaceId, userId, name: "Example", color: "blue" },
+    });
+    const { id: threadId } = await prisma.thread.create({ data: { spaceId, userId, botId } });
+    const refs = { spaceId, userId, threadId, botId };
+    const { id: taskId } = await prisma.task.create({
+      data: { ...refs, prompt: "hello", status: "completed" },
+    });
+    const completedAt = new Date();
+    const { id: runId } = await prisma.run.create({
+      data: { ...refs, taskId, status: "completed", trigger: "user", completedAt },
+    });
+    await prisma.message.create({
+      data: { runId, threadId, botId, seq: 1, role: "bot", blocks: [{ kind: "text", text: "Hi" }] },
+    });
+    await prisma.modelCreditEntry.update({ where: { callId }, data: { runId } });
+    await recordUsage(prisma, { ...f.event, costUsd: null, costSource: null }, { ...f, runId });
+    expect(
+      await trackStarterCreditRecovery(prisma, analytics, userId, { step: "succeeded", runId }),
+    ).toBeNull();
+    await recordModelCreditReceipt(prisma, callId, f.usage);
+    const reconcile = createModelCreditReconciler({
+      prisma,
+      analytics,
+      now: () => new Date(Date.now() + 10 * 60_000),
+    });
+    await reconcile();
+    expect(analytics.capture).toHaveBeenLastCalledWith(
+      userId,
+      { name: "starter_credits_recovery_succeeded", ...failure },
+      { id: runId, at: completedAt },
+    );
   });
   it("recovers a durable receipt when the process died before usage insertion", async () => {
     const f = await fixture();

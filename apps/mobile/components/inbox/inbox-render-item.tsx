@@ -65,15 +65,26 @@ export function InboxNewBot({ onPress }: { onPress: () => void }) {
 export function InboxListFooter({
   onNewBot,
   archivedCount,
+  organizationId,
 }: {
   onNewBot?: () => void;
   archivedCount: number;
+  organizationId?: string;
 }) {
   const router = useRouter();
   return (
     <>
       {onNewBot ? <InboxNewBot onPress={onNewBot} /> : null}
-      <ArchivedChatsRow count={archivedCount} onPress={() => router.push("/archived-bots")} />
+      <ArchivedChatsRow
+        count={archivedCount}
+        onPress={() =>
+          router.push(
+            organizationId
+              ? { pathname: "/archived-bots", params: { organizationId } }
+              : "/archived-bots",
+          )
+        }
+      />
     </>
   );
 }
@@ -306,6 +317,7 @@ export function useInboxRenderItem({
   organizeBot,
   organizeFromMenu,
   organizeGroup,
+  onReorderBots,
   sharing,
   snoozeChat,
   spaces,
@@ -335,6 +347,8 @@ export function useInboxRenderItem({
   openGroup: (group: MobileGroup | SpaceGroup) => void;
   organizeBot: (bot: MobileBot | SpaceBot) => void;
   organizeGroup: (group: MobileGroup | SpaceGroup) => void;
+  /** Enters reorder mode for bots in the inbox. */
+  onReorderBots?: () => void;
   /** Picking a chat for an incoming share: rows only open, without menus or swipe actions. */
   sharing: boolean;
   /** The listed spaces, whose sections each chat's row menu can move it between. */
@@ -368,6 +382,7 @@ export function useInboxRenderItem({
             onOrganize={organizeFromMenu}
             onEditSection={editSectionFromMenu}
             onSnooze={snoozeChat}
+            onReorder={onReorderBots}
           />
         </AvatarRow>
       ) : item.type === "heading" ? (
@@ -456,6 +471,7 @@ export function useInboxRenderItem({
       ) : item.type === "group" ? (
         <GroupRow
           group={item.group}
+          origin={item.origin}
           day={day}
           now={now}
           onPress={openGroup}
@@ -465,10 +481,12 @@ export function useInboxRenderItem({
           onOrganize={organizeFromMenu}
           onEditSection={editSectionFromMenu}
           onSnooze={snoozeChat}
+          onReorder={!sharing ? onReorderBots : undefined}
         />
       ) : (
         <BotRow
           bot={item.bot}
+          origin={item.origin}
           day={day}
           now={now}
           onPress={openBot}
@@ -478,6 +496,7 @@ export function useInboxRenderItem({
           onOrganize={organizeFromMenu}
           onEditSection={editSectionFromMenu}
           onSnooze={snoozeChat}
+          onReorder={!sharing ? onReorderBots : undefined}
         />
       );
     },
@@ -499,6 +518,7 @@ export function useInboxRenderItem({
       organizeBot,
       organizeFromMenu,
       organizeGroup,
+      onReorderBots,
       router,
       sectionsOf,
       sharing,

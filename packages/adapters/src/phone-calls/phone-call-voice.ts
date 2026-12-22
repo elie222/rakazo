@@ -4,7 +4,6 @@ import { ClientError, deadlineSignal, isTimeoutError } from "@rakazo/core";
 import type { PrismaClient } from "@rakazo/db";
 import { findDefaultVoiceCredential, runAsTenant } from "@rakazo/db";
 import { getLogger } from "@rakazo/logging";
-import { hasCredentialVoiceConsent } from "../voice/credential-consent.js";
 import { realtimeUpgradeRefusal } from "../voice/realtime-ws.js";
 import { VoiceProviderRefusedError, VoiceProviderUnavailableError } from "../voice/voice-http.js";
 import { resolveVoiceKey } from "../voice/voice-model-connection.js";
@@ -67,16 +66,6 @@ export function checkPhoneVoice(
       plaintext,
       signal,
     );
-    const allowed = await Promise.all(
-      (["synthesize", "transcribe"] as const).map((operation) =>
-        hasCredentialVoiceConsent(prisma, owner, credential.provider, apiKey, operation),
-      ),
-    );
-    if (!allowed.every(Boolean))
-      throw new PhoneVoiceRefusal(
-        "FORBIDDEN",
-        "Allow audio sharing in Voice settings before calling.",
-      );
     const provider = definition.create({});
     if (!provider.openRealtimeSession)
       throw new PhoneVoiceRefusal(

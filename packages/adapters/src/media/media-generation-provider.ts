@@ -14,6 +14,21 @@ import type { ResolveHostname } from "../web/web-ssrf.js";
 import { fetchSafeWebBytes } from "../web/web-ssrf.js";
 import { FAKE_VIDEO_BASE64 } from "./fake-media-assets.js";
 
+export function mediaHttpError(status: number, submitting = false): MediaGenerationError {
+  if (submitting && (status === 400 || status === 422))
+    return new MediaGenerationError("invalid_input");
+  return new MediaGenerationError(
+    status === 429
+      ? "rate_limit"
+      : [401, 403].includes(status)
+        ? "authentication"
+        : "provider_failure",
+  );
+}
+
+/** Generated clips are server-side artifacts, not base64 chat uploads. */
+export const GENERATED_VIDEO_MAX_BYTES = 50 * 1024 * 1024;
+export const videoDurationSchema = z.number().int().positive();
 export const mediaPromptSchema = z.object({ prompt: z.string().trim().min(1).max(4000) });
 /** The image formats a generated image may arrive in; anything else is refused. */
 export const GENERATED_IMAGE_MIME_TYPES: ReadonlySet<string> = new Set<GeneratedMedia["mimeType"]>([
@@ -29,7 +44,9 @@ export function validateGeneratedMedia(output: GeneratedMedia, kind: "image" | "
   if (!supported || !output.bytes.byteLength) {
     throw new MediaGenerationError("provider_failure");
   }
-  if (output.bytes.byteLength > ATTACHMENT_MAX_BYTES) {
+  if (
+    output.bytes.byteLength > (kind === "video" ? GENERATED_VIDEO_MAX_BYTES : ATTACHMENT_MAX_BYTES)
+  ) {
     throw new MediaGenerationError("output_limit");
   }
 }
@@ -159,13 +176,7 @@ export class FalMediaGenerationProvider implements MediaGenerationProvider {
       });
       if (!response.ok) {
         await response.body?.cancel();
-        throw new MediaGenerationError(
-          response.status === 429
-            ? "rate_limit"
-            : [401, 403].includes(response.status)
-              ? "authentication"
-              : "provider_failure",
-        );
+        throw mediaHttpError(response.status, body !== undefined);
       }
       return JSON.parse(new TextDecoder().decode(await boundedBytes(response, 100_000)));
     } catch (error) {
@@ -227,7 +238,7 @@ export class FalMediaGenerationProvider implements MediaGenerationProvider {
         fetch: this.options.fetch,
         resolveHostname: this.options.resolveHostname,
         signal: context.signal,
-        maxBytes: ATTACHMENT_MAX_BYTES,
+        maxBytes: video ? GENERATED_VIDEO_MAX_BYTES : ATTACHMENT_MAX_BYTES,
         maxRedirects: 0,
         timeoutMs: 60_000,
       });
@@ -262,10 +273,15 @@ export class FalMediaGenerationProvider implements MediaGenerationProvider {
     }
     throw new MediaGenerationError("provider_failure");
   }
+  async quoteVideo(seconds = 4) {
+    return seconds === 4 ? this.prices.videoMicros : undefined;
+  }
   async generateVideo(
     input: MediaGenerationInput,
     context: AdapterContext,
   ): Promise<MediaVideoJob> {
+    if (input.durationSeconds !== undefined && input.durationSeconds !== 4)
+      throw new MediaGenerationError("unsupported");
     return { id: await this.submit(input, true, context), status: "queued" };
   }
   async pollVideo(id: string, context: AdapterContext): Promise<MediaVideoJob> {

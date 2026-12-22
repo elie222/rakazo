@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 import {
   EncryptedSecretStore,
-  loadAdminDeploymentModelKey,
+  loadAdminDeploymentConnection,
   matchingAdminDeploymentModel,
 } from "@rakazo/adapters";
 import type { Actor } from "@rakazo/contracts";
@@ -56,11 +56,11 @@ it.skipIf(!databaseUrl)(
       expect(row?.deploymentModelCredentialCipher).toBeTruthy();
       expect(row?.deploymentModelCredentialCipher).not.toContain("fake-admin-key");
       await expect(
-        loadAdminDeploymentModelKey(
+        loadAdminDeploymentConnection(
           secrets,
           matchingAdminDeploymentModel(row, "anthropic", "claude-sonnet-5")!.cipher,
         ),
-      ).resolves.toBe("fake-admin-key");
+      ).resolves.toEqual({ apiKey: "fake-admin-key" });
       expect(await getDeploymentModelSettings(deps, admin)).toMatchObject({
         provider: "anthropic",
         modelId: "claude-sonnet-5",

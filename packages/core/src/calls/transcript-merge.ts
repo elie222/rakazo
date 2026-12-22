@@ -76,7 +76,7 @@ export function combineTranscript(prefix: string, speechText: string): string {
     const bare = overlapStart(head, normalizedTail);
     if (bare !== undefined) {
       // A replay that adds no words keeps the carried mark, such as a question's "?".
-      if (head.length - bare === normalizedTail.length) return carried;
+      if (head.slice(bare).toLowerCase() === normalizedTail.toLowerCase()) return carried;
       return head.slice(0, bare) + normalizedTail;
     }
   }

@@ -38,7 +38,7 @@ jobs:
     uses: ./.github/workflows/pr-screenshots.yml
     permissions:
       actions: read
-      contents: read
+      contents: write
       pull-requests: write
     with:
       head_sha: ${{ needs.head.outputs.sha }}

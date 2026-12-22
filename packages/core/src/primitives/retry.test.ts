@@ -98,6 +98,21 @@ describe("retry", () => {
     expect(delay).not.toHaveBeenCalled();
   });
 
+  it("does not invoke onRetry when the signal is already aborted", async () => {
+    const controller = new AbortController();
+    const onRetry = vi.fn();
+    await expect(
+      retry(
+        async () => {
+          controller.abort(new Error("cancelled"));
+          throw withStatus(503);
+        },
+        { attempts: 3, delayMs: 10, signal: controller.signal, onRetry },
+      ),
+    ).rejects.toThrow("cancelled");
+    expect(onRetry).not.toHaveBeenCalled();
+  });
+
   it("reports each failure it is about to retry", async () => {
     const first = withStatus(500);
     const second = withStatus(502);

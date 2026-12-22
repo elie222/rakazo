@@ -1,5 +1,10 @@
 import type { MessageBlock, ReplyPreview } from "@rakazo/contracts";
-import { droppedTableHtmlText, linkLabel, truncateReplyQuote } from "@rakazo/contracts";
+import {
+  droppedTableHtmlText,
+  linkLabel,
+  truncateReplyQuote,
+  visibleTranscriptBlock,
+} from "@rakazo/contracts";
 import { toText } from "hast-util-to-text";
 import { toHast } from "mdast-util-to-hast";
 import remarkGfm from "remark-gfm";
@@ -149,7 +154,10 @@ export function messageReplyExcerpt(blocks: MessageBlock[], role: string): strin
         block.kind !== "text" && block.kind !== "channel_message" && !isQuestionAskBlock(block),
     ),
   ]) {
-    const source = replyBlockText(block).slice(0, MAX_QUOTABLE_SOURCE_LENGTH);
+    const source = replyBlockText(visibleTranscriptBlock(block)).slice(
+      0,
+      MAX_QUOTABLE_SOURCE_LENGTH,
+    );
     const visible =
       block.kind === "text" && role !== "user" ? visibleTextFromMarkdown(source) : source;
     const excerpt = compactReplyExcerpt(visible);

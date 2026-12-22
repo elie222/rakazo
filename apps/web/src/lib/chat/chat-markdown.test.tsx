@@ -185,10 +185,9 @@ describe("ChatMarkdown", () => {
     expect(html).toContain('aria-label="Sort by Product"');
     expect(html).not.toContain("aria-sort");
     expect(html).toContain('aria-label="Copy rows"');
-    expect(html).toContain('aria-label="Download CSV"');
     expect(html).toContain('aria-label="Expand table"');
     expect(html).toContain("Alpha");
-    expect(html).toContain("2 rows");
+    expect(html).not.toContain("2 rows");
   });
 
   it("right-aligns numeric table columns", () => {
@@ -248,7 +247,7 @@ describe("ChatMarkdown", () => {
     const html = renderToStaticMarkup(
       <ChatMarkdown>{`| Description |\n| --- |\n| ${image} |`}</ChatMarkdown>,
     );
-    expect(html).toContain(">Chart</span>");
+    expect(html).toContain(">Chart</td>");
     expect(html).not.toContain("Decorative");
     expect(html).not.toContain("<img");
   });

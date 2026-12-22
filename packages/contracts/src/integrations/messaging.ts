@@ -2,6 +2,7 @@ import * as z from "zod";
 import { Id } from "../ids.js";
 
 export const MessagingLinkedIdentitySchema = z.object({
+  replyOnly: z.boolean().optional(),
   id: Id,
   provider: z.string(),
   address: z.string(),
@@ -63,6 +64,12 @@ export const MessagingStatusSchema = z.object({
   channelBots: z.array(z.object({ botId: Id, provider: z.string() })).optional(),
   /** Chat apps reached only through workspace installations; a link made without one is retired. */
   workspaceProviders: z.array(z.string()).optional(),
+  /** True when this user can bring their own Linq account (iMessage/SMS or WhatsApp). */
+  personalLinqAvailable: z.boolean().optional(),
+  /** True when this user can configure deployment-wide messaging apps in the UI. */
+  canManageDeployment: z.boolean().optional(),
+  /** Public app names only. No deployment configuration is disclosed. */
+  setupApps: z.array(z.string()).optional(),
 });
 export type MessagingStatus = z.infer<typeof MessagingStatusSchema>;
 
@@ -90,3 +97,40 @@ export const MessagingAgentConnectionSchema = z.object({
   incoming: z.boolean(),
 });
 export type MessagingAgentConnection = z.infer<typeof MessagingAgentConnectionSchema>;
+
+export const PersonalLinqProviderSchema = z.enum(["linq", "linq-whatsapp"]);
+export type PersonalLinqProvider = z.infer<typeof PersonalLinqProviderSchema>;
+
+export const PersonalLinqConnectionSchema = z.object({
+  id: Id,
+  provider: PersonalLinqProviderSchema,
+  phoneNumber: z.string(),
+  botId: Id,
+  botName: z.string().optional(),
+  webhookUrl: z.string(),
+  allowedMarkets: z.array(z.string()).optional(),
+});
+export type PersonalLinqConnection = z.infer<typeof PersonalLinqConnectionSchema>;
+
+const DeploymentMessagingFieldSchema = z.object({
+  key: z.string(),
+  label: z.string(),
+  secret: z.boolean().optional(),
+  required: z.boolean().optional(),
+  placeholder: z.string().optional(),
+  defaultValue: z.string().optional(),
+  options: z.array(z.object({ value: z.string(), label: z.string() })).optional(),
+});
+export type DeploymentMessagingField = z.infer<typeof DeploymentMessagingFieldSchema>;
+
+export const DeploymentMessagingProviderSchema = z.object({
+  provider: z.string(),
+  label: z.string(),
+  configured: z.boolean(),
+  enabled: z.boolean(),
+  source: z.enum(["database", "environment", "none"]),
+  address: z.string().optional(),
+  webhookUrl: z.string(),
+  fields: z.array(DeploymentMessagingFieldSchema),
+});
+export type DeploymentMessagingProvider = z.infer<typeof DeploymentMessagingProviderSchema>;

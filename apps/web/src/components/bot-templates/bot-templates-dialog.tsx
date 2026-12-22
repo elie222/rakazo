@@ -217,7 +217,8 @@ function TemplateDetail({
               name,
             })
           ).bot,
-    stale: (input) => ("botId" in input ? [] : [queries.bots.list.key()]),
+    stale: (input) =>
+      "botId" in input ? [] : [queries.bots.list.key(), queries.bots.templates.key()],
     closesScreen: true,
     onSaved: (bot) => onOpenBot(bot),
     onFailed: (error, input) => {

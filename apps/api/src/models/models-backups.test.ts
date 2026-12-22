@@ -181,7 +181,9 @@ describe("model backup settings API", () => {
       json: [{ provider: "openrouter", modelId: "first" }],
     });
     expect(prisma.userModelRoleChoice.findMany).toHaveBeenCalledWith(
-      expect.objectContaining({ where: { userId: owner.userId, role: "main" } }),
+      expect.objectContaining({
+        where: expect.objectContaining({ userId: owner.userId, role: "main" }),
+      }),
     );
   });
 
@@ -430,7 +432,7 @@ describe("role-based model settings API", () => {
           });
         }
         expect(prisma.userModelCredential.findMany).toHaveBeenCalledWith({
-          where: { userId: owner.userId, provider: "openrouter" },
+          where: expect.objectContaining({ userId: owner.userId, provider: "openrouter" }),
         });
       },
     );

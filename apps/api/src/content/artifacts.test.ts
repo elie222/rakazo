@@ -556,6 +556,31 @@ describe("markUpArtifact", () => {
   });
 });
 
+it("keeps uploaded bytes when the database loses the commit response", async () => {
+  const remove = vi.fn().mockResolvedValue(undefined);
+  const artifacts = { put: async () => ({ id: "stored" }), remove } as unknown as ArtifactStore;
+  const tx = {
+    $queryRaw: async () => [],
+    artifact: { create: async () => ({ id: "saved" }) },
+  };
+  const prisma = {
+    $transaction: async (work: (client: typeof tx) => Promise<unknown>) => {
+      await work(tx);
+      throw new Error("lost commit response");
+    },
+  } as unknown as PrismaClient;
+  await expect(
+    createOwnedArtifact({ prisma, artifacts }, actor, {
+      botId: "bot-1",
+      groupId: "group-1",
+      name: "notes.txt",
+      mimeType: "text/plain",
+      contentBase64: "YXVkaW8=",
+    }),
+  ).rejects.toThrow("lost commit response");
+  expect(remove).not.toHaveBeenCalled();
+});
+
 describe("configured artifact upload limit", () => {
   it("normalizes uploads before validation/storage", async () => {
     const reachedStorage = new Error("reached storage");

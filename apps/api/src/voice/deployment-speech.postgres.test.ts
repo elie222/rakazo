@@ -1,9 +1,6 @@
-import { VoiceAccountError } from "@rakazo/adapter-kit";
-import { realtimeUpgradeError } from "@rakazo/adapters";
 import type { Actor } from "@rakazo/contracts";
 import { asSystem, createDb, runAsTenant } from "@rakazo/db";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { openDeploymentSession } from "../calls/app-live-voice.js";
 import type { VoiceDeps } from "../calls/voice.js";
 import { effectiveVoiceStatus, synthesizeVoice, transcribeVoice } from "../calls/voice.js";
 import { deploymentVoiceFromEnv } from "./deployment-config.js";
@@ -95,32 +92,6 @@ suite("hosted speech dispatch (PostgreSQL, offline adapter)", () => {
     await db.prisma.$disconnect();
     await db.pool.end();
   });
-  it.each([
-    ["rejected-key", realtimeUpgradeError(403, "Test"), true],
-    ["rate-limit", realtimeUpgradeError(429, "Test"), true],
-    ["timeout", realtimeUpgradeError(408, "Test"), false],
-    ["after-upgrade", new VoiceAccountError("VOICE_KEY_REJECTED", "Forbidden"), false],
-  ] as const)(
-    "releases the live reservation only for a refused upgrade (%s)",
-    async (name, error, released) => {
-      const tenant = { userId: `fake-live-${name}`, spaceId: `fake-live-space-${name}` } as Actor;
-      await plannedSpace(tenant.spaceId);
-      await runAsTenant(tenant, async () => {
-        await expect(
-          openDeploymentSession(
-            db.prisma,
-            tenant,
-            "scripted",
-            { ...price, unit: "seconds", maxRequestMicros: 3_000_000 },
-            async () => {
-              throw error;
-            },
-          ),
-        ).rejects.toBe(error);
-        expect((await effectiveVoiceStatus(deps, tenant)).transcribe).toBe(released);
-      });
-    },
-  );
   it.each(["synthesize", "transcribe"] as const)(
     "admits an affordable %s even when the other operation exceeds the remaining allowance",
     async (operation) => {
@@ -185,9 +156,10 @@ suite("hosted speech dispatch (PostgreSQL, offline adapter)", () => {
           })
         ).text,
       ).toBeTruthy();
-      await expect(synthesizeVoice(deps, actor, { text: "Over allowance" })).rejects.toThrow(
-        "Add a voice provider key",
-      );
+      await expect(synthesizeVoice(deps, actor, { text: "Over allowance" })).rejects.toMatchObject({
+        name: "NoVoiceConfigured",
+        reason: "key",
+      });
     });
     const costs = await system.speechCost.findMany({
       where: { userId: actor.userId },

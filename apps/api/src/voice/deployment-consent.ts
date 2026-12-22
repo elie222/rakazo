@@ -7,7 +7,7 @@ import type { DeploymentVoice } from "./deployment-config.js";
 
 /** Shared disclosure identity for each operation's actual deployment endpoint. */
 export function deploymentVoiceRecipients(
-  deployment: DeploymentVoice,
+  deployment: Pick<DeploymentVoice, "provider" | "connection">,
   operations: { synthesize: boolean; transcribe: boolean },
 ) {
   const { provider, connection } = deployment;
@@ -23,7 +23,7 @@ export function deploymentVoiceRecipients(
 export async function hasDeploymentVoiceConsent(
   prisma: Pick<PrismaClient, "aiDataConsent">,
   owner: Pick<Actor, "userId" | "spaceId">,
-  deployment: DeploymentVoice,
+  deployment: Pick<DeploymentVoice, "provider" | "connection">,
   operations: { synthesize: boolean; transcribe: boolean },
 ): Promise<boolean> {
   const recipients = deploymentVoiceRecipients(deployment, operations);

@@ -46,7 +46,12 @@ function makePrisma(
 ) {
   const store = [...rows];
   const client = {
-    space: { findFirst: vi.fn(async () => ({ organizationId: "org-1" })) },
+    space: {
+      findFirst: vi.fn(async () => ({
+        organizationId: "org-1",
+        organization: { allowPersonalPlugins: true, members: [{ id: "member" }] },
+      })),
+    },
     agentSkill: {
       findMany: vi.fn(async ({ where }: { where?: Scope } = {}) =>
         store.filter((row) => !where || inScope(row, where)).map((row) => ({ ...row })),

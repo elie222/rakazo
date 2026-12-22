@@ -2,7 +2,12 @@ import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import type { ArtifactStore, JobPublisher } from "@rakazo/adapter-kit";
-import { BillingEmulator, ConnectorRegistry } from "@rakazo/adapters";
+import {
+  BillingEmulator,
+  ConnectorRegistry,
+  GooglePlayBillingProvider,
+  GooglePlayEmulator,
+} from "@rakazo/adapters";
 import type { Actor } from "@rakazo/contracts";
 import { deferred } from "@rakazo/core/test-async";
 import type { PrismaClient } from "@rakazo/db";
@@ -94,6 +99,73 @@ dbTests("own-key trial across organizations", () => {
     organizationIds.push(owner.first.organizationId, owner.second.organizationId);
     return owner;
   }
+
+  function playBilling() {
+    const play = new GooglePlayEmulator();
+    const billing = createBillingService({
+      prisma,
+      provider,
+      store: new GooglePlayBillingProvider(play.config()),
+      webOrigin: "https://example.test",
+    });
+    return { billing, play };
+  }
+
+  it("keeps the original Play checkout deadline on retry and releases web checkout at expiry", async () => {
+    const {
+      first: { actor, organizationId },
+    } = await ownerWith("play-retry");
+    const { billing } = playBilling();
+    const start = await billing.startStorePurchase(actor);
+    const deadline = new Date(Date.now() + 60_000);
+    const where = { organizationId };
+    await prisma.billingAccount.update({ where, data: { storeCheckoutUntil: deadline } });
+    await expect(billing.startStorePurchase(actor)).resolves.toEqual(start);
+    await expect(billingAccountForOrganization(prisma, organizationId)).resolves.toMatchObject({
+      storeCheckoutUntil: deadline,
+    });
+    await expect(billing.checkout(actor)).rejects.toThrow(/app store/);
+    await prisma.billingAccount.update({ where, data: { storeCheckoutUntil: new Date(0) } });
+    await expect(billing.checkout(actor)).resolves.toMatchObject({ url: expect.any(String) });
+  });
+
+  it("grants only one simultaneous Play trial per owner and still accepts paid access", async () => {
+    const { first, second } = await ownerWith("play");
+    const { billing, play } = playBilling();
+    const purchases = [first, second].map(({ actor }, index) => ({
+      actor,
+      token: `purchase-${index}`,
+    }));
+    for (const { actor, token } of purchases) {
+      const { accountId } = await billing.startStorePurchase(actor);
+      play.buy(token, { accountId, trial: true });
+      play.update(token, { subscriptionState: "SUBSCRIPTION_STATE_PENDING" });
+      await billing.verifyStorePurchase(actor, token);
+      play.update(token, { subscriptionState: "SUBSCRIPTION_STATE_ACTIVE" });
+    }
+    await Promise.all(purchases.map(({ token }) => billing.syncStorePurchase(token)));
+    const granted = purchases.filter(({ token }) => play.subscriptions.get(token)?.acknowledged);
+    expect(granted).toHaveLength(1);
+    await expect(billing.status(granted[0]!.actor)).resolves.toMatchObject({
+      access: true,
+      balanceUsd: 2,
+      state: "trialing",
+    });
+    const { actor, token } = purchases.find((purchase) => purchase !== granted[0])!;
+    await expect(billing.verifyStorePurchase(actor, token)).rejects.toThrow(/subscription changed/);
+    await expect(billing.status(actor)).resolves.toMatchObject({
+      access: false,
+      balanceUsd: 0,
+      state: "incomplete",
+    });
+    play.update(token, { freeTrial: false });
+    await billing.syncStorePurchase(token);
+    await expect(billing.status(actor)).resolves.toMatchObject({
+      access: true,
+      balanceUsd: 0,
+      state: "active",
+    });
+  });
 
   it("keeps the trial for the same organization's reopened checkout", async () => {
     const owner = await ownerWith("reopen");

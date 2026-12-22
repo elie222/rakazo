@@ -1,5 +1,5 @@
 import type { MessageBlock } from "@rakazo/contracts";
-import { REPLY_QUOTE_MAX_LENGTH } from "@rakazo/contracts";
+import { meetingTranscriptMessage, REPLY_QUOTE_MAX_LENGTH } from "@rakazo/contracts";
 import { describe, expect, it } from "vitest";
 import {
   deriveMessageQuote,
@@ -22,6 +22,13 @@ describe("visibleTextFromMarkdown", () => {
   it("keeps literal code content but drops fence metadata", () => {
     expect(visibleTextFromMarkdown("```text\nalpha\n---\nomega\n```")).toBe("alpha\n---\nomega\n");
   });
+});
+
+it("quotes the spoken words when replying to an entire meeting", () => {
+  const speech = "Review R&D <draft> today";
+  expect(messageReplyPreview(textBlock(meetingTranscriptMessage(speech)), "user").text).toBe(
+    speech,
+  );
 });
 
 it("uses product titles in a reply preview", () => {

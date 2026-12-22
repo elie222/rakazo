@@ -1,5 +1,6 @@
 import { t } from "@lingui/core/macro";
 import { Trans, useLingui } from "@lingui/react/macro";
+import { majorityDirection } from "@rakazo/chat-ui/text-direction";
 import { ChatMarkdown } from "@rakazo/chat-ui/web";
 import type { AskReceipt, LoginFieldInput, ThreadMessage } from "@rakazo/contracts";
 import {
@@ -9,7 +10,9 @@ import {
 } from "@rakazo/contracts";
 import {
   approvalMenuAnswers,
+  askDetailIsMarkdown,
   askOptionLetter,
+  emailApprovalContent,
   inlineCustomAskAnswer,
   isApprovalAccepted,
   isApprovalAskBlock,
@@ -189,6 +192,8 @@ function PromptAskCard({
   onOpenApprovalSettings,
 }: AskCardProps) {
   const { t } = useLingui();
+  const [expanded, setExpanded] = useState(false);
+  const email = block.emailEnvelope ? emailApprovalContent(block.detail ?? "", expanded) : null;
   const [editing, setEditing] = useState(false);
   const [answer, setAnswer] = useState(block.instructionUpdate?.after ?? "");
   const [customOpen, setCustomOpen] = useState(false);
@@ -199,7 +204,6 @@ function PromptAskCard({
   const [error, setError] = useState<string | null>(null);
   const submitting = pendingAction !== null;
   const answered = block.status === "answered" || acceptedAnswer !== undefined;
-  const answeredQuestion = answered && isQuestionAskBlock(block);
   const displayedAnswer = block.status === "answered" ? block.answer : acceptedAnswer;
   const approvalActions = isApprovalAskBlock(block) ? block.actions : undefined;
   // The import option opens the importer instead of answering, so it has no place once answered.
@@ -321,6 +325,8 @@ function PromptAskCard({
       </BuiCard>
     );
 
+  const detailDirection =
+    block.detailFormat === "code" ? "ltr" : majorityDirection(block.detail ?? "");
   if (isSettledApprovalBlock(block, answered)) {
     const accepted = isApprovalAccepted(block, displayedAnswer);
     const statusLabel = block.expired
@@ -367,6 +373,7 @@ function PromptAskCard({
         <CollapsibleContent>
           <pre
             data-testid="ask-detail"
+            dir={detailDirection}
             className={
               block.detailFormat === "text"
                 ? "ms-5 mt-1 max-h-60 overflow-auto whitespace-pre-wrap break-words border-s border-border py-1 ps-3 font-sans text-body-sm leading-[1.5] text-muted-foreground"
@@ -408,20 +415,21 @@ function PromptAskCard({
               : undefined
       }
       size={routineUpdate ? "md" : approvalActions && !block.instructionUpdate ? "lg" : "xl"}
-      className={cn(
-        "@container",
-        answeredQuestion && !optionQuestion && "opacity-50 [&_button:disabled]:opacity-100",
-      )}
+      className="@container"
     >
       <div className="flex items-start gap-2">
         <div
           className={cn(
             "min-w-0 flex-1 text-body-lg leading-[1.5] text-foreground",
             routineUpdate && "font-semibold",
-            optionQuestion && optionsClosed && "text-foreground/55",
+            optionQuestion && !answered && !canAnswer && "text-foreground/55",
           )}
         >
-          {block.instructionUpdate ? (
+          {block.emailEnvelope ? (
+            <span className="font-medium">
+              <Trans>Send email?</Trans>
+            </span>
+          ) : block.instructionUpdate ? (
             <Trans>Update instructions?</Trans>
           ) : (
             <ChatMarkdown>{block.text}</ChatMarkdown>
@@ -462,7 +470,52 @@ function PromptAskCard({
           </DropdownMenu>
         ) : null}
       </div>
-      {routineUpdate ? (
+      {block.emailEnvelope ? (
+        <div className="mt-2 space-y-2 text-body-lg">
+          <div className="grid grid-cols-[auto_minmax(0,1fr)] gap-x-3 gap-y-1">
+            {(["to", "cc"] as const).map((field) =>
+              block.emailEnvelope?.[field].length ? (
+                <div className="contents" key={field}>
+                  <span className="text-muted-foreground">{field === "to" ? t`To` : t`Cc`}</span>
+                  <div>
+                    {block.emailEnvelope[field].map((address, index) => (
+                      <div key={`${address}-${index}`} className="break-all">
+                        {address}
+                        {block.emailRecipients?.includes(address) ? (
+                          <span className="ms-2 text-muted-foreground">
+                            <Trans>New</Trans>
+                          </span>
+                        ) : null}
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              ) : null,
+            )}
+          </div>
+          <div className="mt-3 space-y-2 border-t border-border pt-3">
+            {email?.subject ? (
+              <div dir="auto" className="break-words font-medium">
+                {email.subject}
+              </div>
+            ) : null}
+            <div dir="auto" className="whitespace-pre-wrap break-words leading-relaxed">
+              {email?.body}
+            </div>
+            {email?.long ? (
+              <Button
+                variant="link"
+                size="sm"
+                className="px-0"
+                aria-expanded={expanded}
+                onClick={() => setExpanded(!expanded)}
+              >
+                {expanded ? t`Show less` : t`Show more`}
+              </Button>
+            ) : null}
+          </div>
+        </div>
+      ) : routineUpdate ? (
         <RoutineApprovalDetail review={routineUpdate} />
       ) : block.receipt ? (
         <AskReceiptView receipt={block.receipt} />
@@ -482,25 +535,39 @@ function PromptAskCard({
               <Trans>Details</Trans>
             </CollapsibleTrigger>
             <CollapsibleContent>
-              <pre className="mt-1 max-h-60 overflow-auto whitespace-pre-wrap break-words border-s border-border py-1 ps-3 font-mono text-body-sm leading-[1.5] text-muted-foreground">
+              <pre
+                dir={majorityDirection(collapsibleDetail.rest)}
+                className="mt-1 max-h-60 overflow-auto whitespace-pre-wrap break-words border-s border-border py-1 ps-3 font-mono text-body-sm leading-[1.5] text-muted-foreground"
+              >
                 {collapsibleDetail.rest}
               </pre>
             </CollapsibleContent>
           </Collapsible>
         </div>
       ) : block.detail ? (
-        <pre
-          data-testid="ask-detail"
-          className={
-            block.detailFormat === "text"
-              ? "mt-3 max-h-72 overflow-auto whitespace-pre-wrap break-words font-sans text-body-lg leading-[1.5] text-foreground"
-              : compactDetail
-                ? "mt-1.5 max-h-32 overflow-auto whitespace-pre-wrap break-all font-mono text-body-sm leading-[1.5] text-muted-foreground"
-                : "mt-2.5 max-h-72 overflow-auto whitespace-pre-wrap break-words rounded-lg border border-border/60 bg-background/50 px-3 py-2 font-mono text-body-sm leading-[1.55] text-foreground/90"
-          }
-        >
-          {block.detail}
-        </pre>
+        askDetailIsMarkdown(block) ? (
+          <div
+            data-testid="ask-detail"
+            dir={detailDirection}
+            className="mt-3 max-h-72 overflow-auto break-words text-body-lg leading-[1.5] text-foreground"
+          >
+            <ChatMarkdown>{block.detail}</ChatMarkdown>
+          </div>
+        ) : (
+          <pre
+            data-testid="ask-detail"
+            dir={detailDirection}
+            className={
+              block.detailFormat === "text"
+                ? "mt-3 max-h-72 overflow-auto whitespace-pre-wrap break-words font-sans text-body-lg leading-[1.5] text-foreground"
+                : compactDetail
+                  ? "mt-1.5 max-h-32 overflow-auto whitespace-pre-wrap break-all font-mono text-body-sm leading-[1.5] text-muted-foreground"
+                  : "mt-2.5 max-h-72 overflow-auto whitespace-pre-wrap break-words rounded-lg border border-border/60 bg-background/50 px-3 py-2 font-mono text-body-sm leading-[1.55] text-foreground/90"
+            }
+          >
+            {block.detail}
+          </pre>
+        )
       ) : null}
       {block.instructionUpdate && editing && canAnswer && !answered ? (
         <form
@@ -625,6 +692,7 @@ function PromptAskCard({
         answerIsSeparate ? null : (
           <blockquote
             data-testid="ask-answer"
+            dir={majorityDirection(typedAnswer)}
             className="mt-3 whitespace-pre-wrap break-words border-s-2 border-border ps-3 text-body-lg leading-[1.5] text-muted-foreground"
           >
             {typedAnswer}
@@ -660,7 +728,7 @@ function PromptAskCard({
           className={cn(
             "mt-3.5 flex gap-2",
             // A narrow card stacks an approval's answers at one width rather than wrapping them.
-            approvalActions && !routineUpdate && !block.instructionUpdate
+            approvalActions && !routineUpdate && !block.instructionUpdate && !block.emailEnvelope
               ? "flex-col @xs:flex-row @xs:flex-wrap"
               : "flex-wrap",
           )}
@@ -670,7 +738,7 @@ function PromptAskCard({
               key={action.id}
               variant={action.id === "allow" ? "default" : "outline"}
               // Wraps long site names like the other cards' buttons.
-              size={routineUpdate ? "sm" : undefined}
+              size={routineUpdate || block.emailEnvelope ? "sm" : undefined}
               className={
                 routineUpdate
                   ? undefined

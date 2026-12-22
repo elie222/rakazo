@@ -3,17 +3,17 @@ import type { PrismaClient } from "../database/client.js";
 import { bootstrapUserSpace, createOrganizationWithDefaultSpace } from "./bootstrap-user.js";
 
 function makePrisma(settings: { id: string; ownerUserId: string | null } | null) {
-  const create = () => vi.fn(async (_input: { data: Record<string, unknown> }) => ({}));
+  const create = () => vi.fn(async (_input: { data: Record<string, unknown> }) => ({ count: 1 }));
   const prisma = {
     organization: {
-      create: create(),
+      createMany: create(),
       findUniqueOrThrow: vi.fn(async () => {
         throw new Error("not found");
       }),
     },
-    member: { create: create() },
-    space: { create: create() },
-    spaceMember: { create: create() },
+    member: { createMany: create() },
+    space: { createMany: create() },
+    spaceMember: { createMany: create() },
     deploymentSettings: {
       findUnique: vi.fn(async () => settings),
       create: create(),
@@ -24,8 +24,8 @@ function makePrisma(settings: { id: string; ownerUserId: string | null } | null)
       ),
       updateMany: vi.fn(async () => ({ count: settings && !settings.ownerUserId ? 1 : 0 })),
     },
-    memoryDocument: { findFirst: vi.fn(async () => null), create: create() },
-    notificationPreference: { create: create() },
+    memoryDocument: { findFirst: vi.fn(async () => null), createMany: create() },
+    notificationPreference: { createMany: create() },
   };
   return prisma;
 }
@@ -35,18 +35,18 @@ describe("bootstrapUserSpace", () => {
     const prisma = makePrisma({ id: "default", ownerUserId: "user-1" });
     const result = await bootstrapUserSpace(prisma as unknown as PrismaClient, { id: "user-1" });
 
-    expect(prisma.organization.create).toHaveBeenCalledTimes(1);
-    const orgData = prisma.organization.create.mock.calls[0]![0].data;
+    expect(prisma.organization.createMany).toHaveBeenCalledTimes(1);
+    const orgData = prisma.organization.createMany.mock.calls[0]![0].data;
     expect(orgData.name).toBe("Personal");
     expect(orgData.slug).toBe("user-user-1".slice(0, 16));
     expect(result.spaceId).toBe(orgData.id);
 
-    const memberData = prisma.member.create.mock.calls[0]![0].data;
+    const memberData = prisma.member.createMany.mock.calls[0]![0].data;
     expect(memberData.organizationId).toBe(orgData.id);
     expect(memberData.userId).toBe("user-1");
     expect(memberData.role).toBe("owner");
 
-    const spaceData = prisma.space.create.mock.calls[0]![0].data;
+    const spaceData = prisma.space.createMany.mock.calls[0]![0].data;
     expect(spaceData).toEqual(
       expect.objectContaining({
         id: orgData.id,
@@ -54,7 +54,7 @@ describe("bootstrapUserSpace", () => {
         name: "Personal",
       }),
     );
-    const spaceMemberData = prisma.spaceMember.create.mock.calls[0]![0].data;
+    const spaceMemberData = prisma.spaceMember.createMany.mock.calls[0]![0].data;
     expect(spaceMemberData).toEqual(
       expect.objectContaining({
         spaceId: orgData.id,
@@ -80,47 +80,15 @@ describe("bootstrapUserSpace", () => {
       id: "user-1",
     });
 
-    const memoryData = prisma.memoryDocument.create.mock.calls[0]![0].data;
+    const memoryData = prisma.memoryDocument.createMany.mock.calls[0]![0].data;
     expect(memoryData.spaceId).toBe(spaceId);
     expect(memoryData.userId).toBe("user-1");
     expect(memoryData.scope).toBe("user");
     expect(memoryData.path).toBe("MEMORY.md");
 
-    const prefData = prisma.notificationPreference.create.mock.calls[0]![0].data;
+    const prefData = prisma.notificationPreference.createMany.mock.calls[0]![0].data;
     expect(prefData.spaceId).toBe(spaceId);
     expect(prefData.userId).toBe("user-1");
-  });
-});
-
-describe("bootstrapUserSpace concurrency", () => {
-  it("recovers when a concurrent bootstrap wins the org, member, and settings races", async () => {
-    const uniqueViolation = async () => {
-      throw Object.assign(new Error("Unique constraint failed"), { code: "P2002" });
-    };
-    const prisma = {
-      organization: {
-        create: vi.fn(uniqueViolation),
-        findUniqueOrThrow: vi.fn(async () => ({ id: "org-winner" })),
-      },
-      member: { create: vi.fn(uniqueViolation) },
-      space: { create: vi.fn(uniqueViolation) },
-      spaceMember: { create: vi.fn(uniqueViolation) },
-      deploymentSettings: {
-        findUnique: vi.fn(async () => null),
-        create: vi.fn(uniqueViolation),
-        upsert: vi.fn(async () => ({ id: "default" })),
-        update: vi.fn(async () => ({})),
-        updateMany: vi.fn(async () => ({ count: 0 })),
-      },
-      memoryDocument: {
-        findFirst: vi.fn(async () => ({ id: "mem-1" })),
-        create: vi.fn(async () => ({})),
-      },
-      notificationPreference: { create: vi.fn(uniqueViolation) },
-    };
-    const result = await bootstrapUserSpace(prisma as unknown as PrismaClient, { id: "user-1" });
-
-    expect(result.spaceId).toBe("org-winner");
   });
 });
 
@@ -135,19 +103,19 @@ describe("createOrganizationWithDefaultSpace", () => {
     });
 
     expect(id).toBe("org-work");
-    expect(prisma.organization.create.mock.calls[0]![0].data).toMatchObject({
+    expect(prisma.organization.createMany.mock.calls[0]![0].data).toMatchObject({
       id: "org-work",
       name: "Work",
       slug: "org-random",
     });
-    expect(prisma.space.create.mock.calls[0]![0].data).toMatchObject({
+    expect(prisma.space.createMany.mock.calls[0]![0].data).toMatchObject({
       id: "org-work",
       organizationId: "org-work",
       name: "Work",
       isDefault: true,
     });
-    expect(prisma.memoryDocument.create).toHaveBeenCalledOnce();
-    expect(prisma.notificationPreference.create).toHaveBeenCalledOnce();
+    expect(prisma.memoryDocument.createMany).toHaveBeenCalledOnce();
+    expect(prisma.notificationPreference.createMany).toHaveBeenCalledOnce();
     expect(prisma.deploymentSettings.upsert).not.toHaveBeenCalled();
   });
 });

@@ -1,7 +1,13 @@
 import type { Page } from "@playwright/test";
 import { expect, test } from "@playwright/test";
 import { deferred } from "@rakazo/core/test-async";
-import { captureScreenshot, completeOnboarding, rpc, signup } from "../helpers/helpers";
+import {
+  captureScreenshot,
+  completeOnboarding,
+  openUserSettings,
+  rpc,
+  signup,
+} from "../helpers/helpers";
 
 async function openBotInSpace(page: Page, spaceId: string, botId: string, name: string) {
   await page.evaluate((id) => localStorage.setItem("rakazo:space-id", id), spaceId);
@@ -156,6 +162,20 @@ test("an owner invites someone by link and both see the space's members", async 
   });
   await inviteePage.evaluate((id) => localStorage.setItem("rakazo:space-id", id), home.id);
   await inviteePage.goto(`/app/g/${group.id}`);
+  const composer = inviteePage.getByRole("combobox", { name: "Message Household" });
+  await composer.fill("@");
+  const person = inviteePage.getByRole("option", { name: "@Ada Owner", exact: true });
+  await expect(person).toBeVisible();
+  await captureScreenshot(inviteePage, testInfo, "shared-group-person-picker");
+  await person.click();
+  await composer.pressSequentially("can you bring bread?");
+  const sent = inviteePage.waitForResponse("**/rpc/threads/send");
+  await composer.press("Enter");
+  expect(await (await sent).json()).toMatchObject({ json: { runIds: [] } });
+  await ownerPage.goto(`/app/g/${group.id}`);
+  await expect(
+    ownerPage.getByTestId("message-user-bubble").filter({ hasText: "can you bring bread?" }),
+  ).toBeVisible();
   await send(inviteePage, "@everyone what should we cook tonight?");
   await expect(inviteePage.getByTestId("message-bot-bubble")).toHaveCount(2, { timeout: 30_000 });
   await expect(inviteePage.getByText("Planner", { exact: true }).last()).toBeVisible();
@@ -172,6 +192,12 @@ test("an owner invites someone by link and both see the space's members", async 
     inviteePage.getByRole("heading", { name: "This invite link is no longer valid." }),
   ).toBeVisible();
   await captureScreenshot(inviteePage, testInfo, "space-invite-invalid");
+
+  const organization = await openUserSettings(ownerPage, "organization");
+  await organization.getByRole("button", { name: /^Members/ }).click();
+  const guest = organization.getByRole("listitem").filter({ hasText: "Bob Invitee" });
+  await expect(guest.getByText("Guest", { exact: true })).toBeVisible();
+  await captureScreenshot(ownerPage, testInfo, "org-guest-list");
 
   await owner.close();
   await invitee.close();

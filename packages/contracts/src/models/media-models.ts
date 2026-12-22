@@ -5,7 +5,7 @@ import { Id } from "../ids.js";
 export const MediaModelRoleSchema = z.enum(["image", "video"]);
 export type MediaModelRole = z.infer<typeof MediaModelRoleSchema>;
 
-export const MediaModelChoiceSchema = z.object({
+const MediaModelChoiceSchema = z.object({
   credentialId: Id,
   modelId: z.string().min(1).max(200),
 });
@@ -21,11 +21,15 @@ export type MediaModelOption = z.infer<typeof MediaModelOptionSchema>;
 
 /**
  * The models the member's own connections offer for one kind of media, and the one bots use:
- * the chosen one, else the newest connection's default. No options means the deployment's.
+ * the chosen one, else the main model when it makes that media, else the newest connection's
+ * default. `selected: null` means no dedicated override (using the main model if `usesMainModel`,
+ * otherwise off).
  */
 export const MediaModelRoleViewSchema = z.object({
   options: z.array(MediaModelOptionSchema),
   selected: MediaModelChoiceSchema.nullable(),
+  /** True when the member's main model itself handles this media when no override is set. */
+  usesMainModel: z.boolean().optional(),
 });
 export type MediaModelRoleView = z.infer<typeof MediaModelRoleViewSchema>;
 

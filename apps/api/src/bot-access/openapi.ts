@@ -96,6 +96,23 @@ const PUBLIC_API_PATHS = {
       },
     },
   },
+  "/bot-avatars/{spaceId}/{botId}": {
+    get: {
+      summary: "Fetch the current thumbnail of a listed bot",
+      parameters: ["spaceId", "botId"].map((name) => ({
+        name,
+        in: "path",
+        required: true,
+        schema: { type: "string" },
+      })),
+      responses: {
+        "200": { description: "The bot's avatar", content: { "image/png": {}, "image/jpeg": {} } },
+        "401": errors("OpenAiError")["401"],
+        "404": { description: "Bot or image unavailable" },
+        "429": errors("OpenAiError")["429"],
+      },
+    },
+  },
   "/chat/completions": {
     post: {
       summary: "Send the last user message to a bot and return its reply",
@@ -204,6 +221,11 @@ const PUBLIC_API_COMPONENTS = {
               object: { const: "model" },
               owned_by: { type: "string", description: "The bot's Space" },
               name: { type: "string" },
+              avatar: {
+                type: "string",
+                format: "uri-reference",
+                description: "Origin-relative image path. Fetch with the same API key.",
+              },
             },
             required: ["id", "object", "name"],
           },

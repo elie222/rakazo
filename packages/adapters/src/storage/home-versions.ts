@@ -12,7 +12,10 @@ const RECENT_HOME_VERSIONS = 2;
  * first save is from before anything that went wrong later that day.
  */
 const HOME_VERSION_DAYS = 7;
-const DAY_MS = 24 * 60 * 60_000;
+export function homeVersionDay(date: Date) {
+  return Math.floor(date.getTime() / (24 * 60 * 60_000));
+}
+
 /** Only a computer that is not running can have its home replaced. */
 const IDLE_STATES = ["stopped", "suspended", "error"];
 
@@ -113,11 +116,11 @@ export function keptHomeRevisions(
   const kept = new Set<string>(current ? [current] : []);
   const newest = [...versions].sort((a, b) => b.savedAt.getTime() - a.savedAt.getTime());
   for (const version of newest.slice(0, RECENT_HOME_VERSIONS)) kept.add(version.revision);
-  const firstDay = Math.floor(now.getTime() / DAY_MS) - (HOME_VERSION_DAYS - 1);
+  const firstDay = homeVersionDay(now) - (HOME_VERSION_DAYS - 1);
   const firstOfDay = new Map<number, HomeVersion>();
   // Newest first, so the last one seen for a day is its first save.
   for (const version of newest) {
-    const day = Math.floor(version.savedAt.getTime() / DAY_MS);
+    const day = homeVersionDay(version.savedAt);
     if (day >= firstDay) firstOfDay.set(day, version);
   }
   for (const version of firstOfDay.values()) kept.add(version.revision);

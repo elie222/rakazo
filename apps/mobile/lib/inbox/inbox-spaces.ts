@@ -5,8 +5,9 @@ import {
   chatSnoozed,
   groupBotsForSidebar,
   logoAvatarNeedsAttention,
+  unifiedInboxGroups,
 } from "@rakazo/core";
-import { rpc, selectedSpaceId } from "../api/api";
+import { captureApiRequestContext, rpc, selectedSpaceId } from "../api/api";
 import { adoptDeletedSpaceFallback, selectSpace } from "../api/api-server";
 import type { MobileBot, MobileGroup, MobileSpace } from "../api/mobile-types";
 import { mobileLogoAvatarActivity } from "../bots/logo-avatar-activity";
@@ -17,6 +18,8 @@ export type InboxSpace = Pick<
   | "id"
   | "name"
   | "isDefault"
+  | "paused"
+  | "inboxOrganization"
   | "hasContent"
   | "canDelete"
   | "botCount"
@@ -31,8 +34,9 @@ export type InboxSpaceItem =
   | {
       type: "bot";
       bot: MobileBot | SpaceBot;
+      origin?: string;
     }
-  | { type: "group"; group: MobileGroup | SpaceGroup }
+  | { type: "group"; group: MobileGroup | SpaceGroup; origin?: string }
   | {
       type: "heading";
       key: string;
@@ -44,8 +48,8 @@ export type InboxSpaceItem =
     };
 
 export type PinnedChat =
-  | { kind: "bot"; bot: MobileBot | SpaceBot }
-  | { kind: "group"; group: MobileGroup | SpaceGroup };
+  | { kind: "bot"; bot: MobileBot | SpaceBot; origin?: string }
+  | { kind: "group"; group: MobileGroup | SpaceGroup; origin?: string };
 export type InboxItem = InboxSpaceItem | { type: "pinned"; chats: PinnedChat[] };
 
 /** A bot waiting on you: a question or an approval only you can answer. */
@@ -122,6 +126,108 @@ export function spaceHeadingKey(spaceId: string) {
   return `space:${spaceId}`;
 }
 
+/** Pins stay above the list unless snoozed. Keep the Space identity even for current chats. */
+export function buildInboxListData(
+  { spaces, labels }: { spaces: InboxSpace[]; labels: ReadonlyMap<string, string> },
+  collapsed: ReadonlySet<string>,
+  editableSpaceId: string | undefined,
+  now: number,
+  sharing: boolean,
+): InboxItem[] {
+  if (sharing) {
+    return spaceInboxItems(
+      spaces.filter((space) => space.bots.length > 0).map((space) => ({ ...space, groups: [] })),
+      collapsed,
+      undefined,
+      now,
+    );
+  }
+  const pinned: PinnedChat[] = [];
+  const listed = spaces.map((space) => {
+    if (labels.size && !space.hasGuests) return space;
+    const origin = labels.get(space.id);
+    const bots = space.bots.filter((bot) => {
+      if (!bot.pinned || chatSnoozed(bot, now)) return true;
+      pinned.push({ kind: "bot", bot, origin });
+      return false;
+    });
+    const groups = space.groups.filter((group) => {
+      if (!group.pinned || chatSnoozed(group, now)) return true;
+      pinned.push({ kind: "group", group, origin });
+      return false;
+    });
+    return { ...space, bots, groups };
+  });
+  if (labels.size) {
+    const {
+      pinned: tiles,
+      recent,
+      separate,
+    } = unifiedInboxGroups(
+      listed,
+      (space) => ({
+        hasGuests: space.hasGuests,
+        keepEmpty: !space.hasContent,
+        rows: spaceRows(space, labels.get(space.id)),
+      }),
+      (row) => {
+        const chat = rowChat(row);
+        return { pinned: chat.pinned && !chatSnoozed(chat, now), updatedAt: chat.updatedAt };
+      },
+    );
+    const { chats, tail } = splitRows(recent, now, "inbox:snoozed", collapsed);
+    const items: InboxItem[] = [
+      ...chats,
+      ...tail,
+      ...spaceInboxItems(separate, collapsed, editableSpaceId, now, labels),
+    ];
+    for (const row of tiles) {
+      pinned.push(
+        row.type === "bot"
+          ? { kind: "bot", bot: row.bot, origin: row.origin }
+          : { kind: "group", group: row.group, origin: row.origin },
+      );
+    }
+    return pinned.length ? [{ type: "pinned", chats: pinned }, ...items] : items;
+  }
+  const items = spaceInboxItems(listed, collapsed, editableSpaceId, now);
+  return pinned.length ? [{ type: "pinned", chats: pinned }, ...items] : items;
+}
+
+type InboxChat = Extract<InboxSpaceItem, { type: "bot" | "group" }>;
+
+function rowChat(item: InboxChat) {
+  return item.type === "bot" ? item.bot : item.group;
+}
+
+function spaceRows(space: InboxSpace, origin?: string): InboxChat[] {
+  return [
+    ...space.bots.map((bot) => ({ type: "bot" as const, bot, origin })),
+    ...space.groups.map((group) => ({ type: "group" as const, group, origin })),
+  ];
+}
+
+function splitRows(rows: InboxChat[], now: number, key: string, collapsed: ReadonlySet<string>) {
+  const chats: InboxChat[] = [];
+  const snoozed: InboxChat[] = [];
+  for (const row of rows) {
+    (chatSnoozed(rowChat(row), now) ? snoozed : chats).push(row);
+  }
+  const tail: InboxSpaceItem[] = [];
+  if (snoozed.length) {
+    const folded = !collapsed.has(key);
+    tail.push({
+      type: "heading",
+      key,
+      title: t`Snoozed`,
+      collapsed: folded,
+      count: snoozed.length,
+    });
+    if (!folded) tail.push(...snoozed);
+  }
+  return { chats, tail };
+}
+
 /**
  * `collapsed` holds Space and section heading keys; for the snoozed heading, which starts folded,
  * it holds it open. Snoozed chats leave their sections for that heading, at the end of their space.
@@ -131,31 +237,21 @@ export function spaceInboxItems(
   collapsed: ReadonlySet<string> = new Set(),
   editableSpaceId?: string,
   now = Date.now(),
+  labels?: ReadonlyMap<string, string>,
 ): InboxSpaceItem[] {
   return spaces.flatMap((space): InboxSpaceItem[] => {
-    const allChats = [
-      ...space.bots.map((chat) => ({
-        type: "bot" as const,
-        bot: chat,
-        id: chat.id,
-        pinned: chat.pinned,
-        sectionId: chat.sectionId,
-      })),
-      ...space.groups.map((chat) => ({
-        type: "group" as const,
-        group: chat,
-        id: chat.id,
-        pinned: chat.pinned,
-        sectionId: chat.sectionId,
-      })),
-    ];
-    const isSnoozed = (item: (typeof allChats)[number]) =>
-      chatSnoozed(item.type === "bot" ? item.bot : item.group, now);
-    const snoozed = allChats.filter(isSnoozed);
-    const chats = allChats.filter((item) => !isSnoozed(item));
+    const origin = labels?.get(space.id);
+    const allChats = spaceRows(space, origin);
+    const { chats, tail } = splitRows(allChats, now, snoozedHeadingKey(space.id), collapsed);
     const items: InboxSpaceItem[] = [];
     // A Space with guests keeps its heading, which marks them, even as the only one.
-    if (spaces.length > 1 || !space.isDefault || allChats.length === 0 || space.hasGuests) {
+    if (
+      labels?.size ||
+      spaces.length > 1 ||
+      !space.isDefault ||
+      allChats.length === 0 ||
+      space.hasGuests
+    ) {
       // Only Spaces with rows beneath their heading (chats or saved sections) can fold; an empty
       // Space or one whose chats are all pinned tiles above the list has nothing here to hide.
       if (allChats.length > 0 || space.botSections.length > 0) {
@@ -163,7 +259,7 @@ export function spaceInboxItems(
         items.push({
           type: "heading",
           key: space.id,
-          title: space.name,
+          title: origin ?? space.name,
           space,
           collapsed: folded,
           count: allChats.length,
@@ -171,10 +267,14 @@ export function spaceInboxItems(
         // A folded Space hides its chats and its section headings.
         if (folded) return items;
       } else {
-        items.push({ type: "heading", key: space.id, title: space.name, space });
+        items.push({ type: "heading", key: space.id, title: origin ?? space.name, space });
       }
     }
-    for (const group of groupBotsForSidebar(chats, space.botSections, {
+    const sectionRows = chats.map((row) => {
+      const { id, pinned, sectionId } = rowChat(row);
+      return { id, pinned, sectionId, row };
+    });
+    for (const group of groupBotsForSidebar(sectionRows, space.botSections, {
       includeEmptySections: true,
       labels: { pinned: t`Pinned`, unassigned: t`Unassigned` },
     })) {
@@ -192,40 +292,18 @@ export function spaceInboxItems(
         });
         if (collapsed.has(key)) continue;
       }
-      for (const item of group.bots) {
-        if (item.type === "bot") {
-          items.push({ type: "bot", bot: item.bot });
-        } else {
-          items.push({ type: "group", group: item.group });
-        }
-      }
+      for (const item of group.bots) items.push(item.row);
     }
-    if (snoozed.length > 0) {
-      const key = snoozedHeadingKey(space.id);
-      const folded = !collapsed.has(key);
-      items.push({
-        type: "heading",
-        key,
-        title: t`Snoozed`,
-        collapsed: folded,
-        count: snoozed.length,
-      });
-      if (!folded) {
-        for (const item of snoozed) {
-          items.push(
-            item.type === "bot"
-              ? { type: "bot", bot: item.bot }
-              : { type: "group", group: item.group },
-          );
-        }
-      }
-    }
-    return items;
+    return [...items, ...tail];
   });
 }
 
-export async function selectInboxSpace(spaceId: string, refresh: () => Promise<void>) {
-  if (!(await selectSpace(spaceId).catch(() => false))) return false;
+export async function selectInboxSpace(
+  spaceId: string,
+  refresh: () => Promise<void>,
+  select: (spaceId: string) => Promise<boolean>,
+) {
+  if (!(await select(spaceId).catch(() => false))) return false;
   await refresh();
   return true;
 }
@@ -242,7 +320,11 @@ export async function removeInboxSpace(
   spaceId: string,
   refresh: () => Promise<void>,
 ): Promise<string | null> {
-  const response = await rpc("spaces/remove", { spaceId });
+  const response = await rpc(
+    "spaces/remove",
+    { spaceId },
+    { requestContext: await captureApiRequestContext(spaceId) },
+  );
   if (selectedSpaceId() === spaceId) {
     if (await selectSpace(response.activeSpaceId).catch(() => false)) {
       await refresh();

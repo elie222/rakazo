@@ -4,7 +4,6 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { after, test } from "node:test";
 import { count as countDeadlineJoins } from "./ratchets/async/no-inline-deadline-signal.mjs";
-import { count as countFileLines } from "./ratchets/max-file-lines.mjs";
 import { count as countClientlessQueries } from "./ratchets/ui/mobile-queries-name-the-client.mjs";
 import {
   formatBaseline,
@@ -19,6 +18,7 @@ import {
 } from "./ratchets.mjs";
 
 const rules = await loadRules();
+const countFileLines = rules.find((rule) => rule.name === "max-file-lines").hits;
 const files = repoFiles();
 const found = scan(rules, files);
 
@@ -178,6 +178,21 @@ const sources = {
   "src/long.md": "1\n2\n3\n4\n",
 };
 for (const [file, text] of Object.entries(sources)) writeFileSync(path.join(fixture, file), text);
+
+test("a single rule can run when an unrelated module cannot load", async () => {
+  const dir = path.join(fixture, "single");
+  mkdirSync(dir);
+  writeFileSync(path.join(dir, "broken.mjs"), 'throw new Error("unexpected import");');
+  writeFileSync(
+    path.join(dir, "no-sleep.mjs"),
+    readFileSync(path.join(fixture, "rules/no-sleep.mjs")),
+  );
+  const rules = await loadRules(dir, "no-sleep");
+  assert.deepEqual(
+    rules.map((rule) => rule.name),
+    ["no-sleep"],
+  );
+});
 
 async function scanFixture() {
   const fixtureRules = await loadRules(path.join(fixture, "rules"));

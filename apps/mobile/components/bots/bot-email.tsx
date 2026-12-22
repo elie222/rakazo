@@ -7,7 +7,7 @@ import { writeSaved } from "@rakazo/core/query";
 import * as Clipboard from "expo-clipboard";
 import type { ReactElement } from "react";
 import { useEffect, useState } from "react";
-import { Text } from "react-native";
+import { Alert, Text } from "react-native";
 import { errorText } from "../../lib/api/user-error";
 import { native, useMobileTokens } from "../../lib/native/native";
 import {
@@ -89,6 +89,16 @@ export function useBotEmailRows({
     },
     onSaved: (claimed) => email.setAddress(claimed.address),
   });
+  const [recipient, setRecipient] = useState("");
+  const change = useSave({
+    save: (input: { address: string; allow: boolean }, send) =>
+      send("bots/setEmailRecipient", { botId, ...input }),
+    onSaved: () => {
+      setRecipient("");
+      void refreshRpcQueries("bots/emailAddress");
+    },
+  });
+  const recipients = email.address?.allowedRecipients;
   const claimError =
     problem ?? (claiming.error ? errorText(claiming.error, t`That address isn't available`) : null);
   const [copied, setCopied] = useState<object | null>(null);
@@ -136,6 +146,61 @@ export function useBotEmailRows({
           })
         }
       />,
+      ...(recipients
+        ? [
+            ...recipients.map((item) => (
+              <SettingsRow
+                key={item}
+                title={item}
+                detail={t`Allowed recipient`}
+                accessibilityRole="button"
+                dimmed={change.pending}
+                onPress={() =>
+                  Alert.alert(t`Remove recipient?`, item, [
+                    { text: t`Cancel`, style: "cancel" },
+                    {
+                      text: t`Remove`,
+                      style: "destructive",
+                      onPress: () => change.run({ address: item, allow: false }),
+                    },
+                  ])
+                }
+              />
+            )),
+            <SettingsInputRow
+              key="recipient"
+              autoCapitalize="none"
+              autoCorrect={false}
+              keyboardType="email-address"
+              accessibilityLabel={t`Recipient email`}
+              placeholder={t`Recipient email`}
+              value={recipient}
+              onChangeText={setRecipient}
+            />,
+            <SettingsRow
+              key="allow"
+              title={t`Allow recipient`}
+              accessibilityRole="button"
+              tinted
+              dimmed={!recipient.trim() || change.pending}
+              onPress={() => {
+                if (recipient.trim() && !change.pending)
+                  change.run({ address: recipient.trim(), allow: true });
+              }}
+            />,
+            ...(change.error
+              ? [
+                  <Text
+                    key="recipientError"
+                    accessibilityRole="alert"
+                    style={{ color: tokens.destructive, padding: 16 }}
+                  >
+                    {errorText(change.error, t`Could not update email recipients`)}
+                  </Text>,
+                ]
+              : []),
+          ]
+        : []),
     ];
   }
   return [

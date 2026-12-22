@@ -502,6 +502,7 @@ async function* spaceRecords(
       timezone: routine.timezone,
       active: routine.active,
       notify: routine.notify,
+      sendToMessagingApp: routine.sendToMessagingApp,
       inChat: routine.inChat,
       messageProvider: routine.messageProvider,
       // An import brings routines in paused, so a condition that cannot be read is left for the

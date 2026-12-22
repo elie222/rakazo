@@ -50,6 +50,7 @@ export function phoneCallFixture() {
   const organizationIds: string[] = [];
   // One phone network for the file, so provider ids stay unique across its calls.
   const telephony = new TelephonyEmulator();
+  const providerId = `emulator-${randomUUID()}`;
 
   /** A user with one bot, its thread and a running run, as `place` receives them. */
   async function seed(): Promise<PlaceCallRun> {
@@ -112,9 +113,9 @@ export function phoneCallFixture() {
       jobs,
       realtime: options.realtime,
       telephony,
-      providerId: "emulator",
+      providerId,
       publicOrigin: "http://127.0.0.1:3110",
-      limits: { maxNumbers: 10, dailyCalls: 10, maxCallMinutes: 5, ...options.limits },
+      limits: { maxNumbers: 100, dailyCalls: 10, maxCallMinutes: 5, ...options.limits },
     });
     return { calls, telephony, jobs, events };
   }
@@ -146,6 +147,7 @@ export function phoneCallFixture() {
           outcome: true,
           externalId: true,
           streamTokenHash: true,
+          wakePending: true,
         },
       }),
     );

@@ -1,4 +1,5 @@
 import type { ToolSearchRequest, ToolSearchResult } from "@rakazo/adapter-kit";
+import { organizationPolicyForSpace } from "@rakazo/db";
 import { mcpPresetCatalogItems } from "../../integrations/connect-app.js";
 import { connectableApps, withAllowedConnections } from "../../integrations/connection-context.js";
 import { PAID_SERVICE_SEARCH_LIMIT } from "../../payments/paid-service-tools.js";
@@ -11,6 +12,7 @@ import { searchToolSources } from "../../tools/tool-search/tool-search.js";
 import type { RunContext } from "../assembly/run-context.js";
 import { markReadOutsideContent } from "../assembly/run-context.js";
 import { modelCreditBillingEnabled } from "../turn/run-model.js";
+import { locationInputRefusal } from "../turn/tool-refusal.js";
 
 /**
  * find_tool's search beyond the listed tools, over what this run was offered: a connector's held
@@ -22,6 +24,7 @@ export async function searchRunTools(
   ctx: RunContext,
   request: ToolSearchRequest,
 ): Promise<ToolSearchResult> {
+  if (locationInputRefusal(ctx, request)) return { hits: [] };
   const sources = await runSearchSources(ctx, request.source);
   if (request.source === "paid_services" && !sources.length)
     return { hits: [], unavailableSources: ["paid services"] };
@@ -40,7 +43,8 @@ export async function searchRunTools(
     request.source !== "paid_services" &&
     "query" in request &&
     ctx.deps.searchPublicMcpCatalog &&
-    ctx.tools.offered.some((tool) => tool.name === "add_mcp_server")
+    ctx.tools.offered.some((tool) => tool.name === "add_mcp_server") &&
+    (await organizationPolicyForSpace(ctx.deps.prisma, ctx.context.spaceId)).allowPersonalMcp
   ) {
     const publicSearch = await searchPublicMcpDirectoryHits(
       ctx.deps.searchPublicMcpCatalog,
@@ -58,6 +62,10 @@ export async function searchRunTools(
   // is the deployment's own, and hits the runtime passed alongside were already in front of the model.
   const outside = result.hits.filter((hit) => hit.next !== "connect_app" && !alongside.has(hit));
   if (outside.length) await markReadOutsideContent(ctx, outside);
+  // Directory results stay outside content even when presented as app connections.
+  if (ctx.tools.offered.some((tool) => tool.name === "connect_app")) {
+    for (const hit of result.hits) if (hit.next === "add_mcp_server") hit.next = "connect_app";
+  }
   return result;
 }
 

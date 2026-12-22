@@ -116,6 +116,17 @@ export function prepareUnsentSends(): Promise<void> {
 // Configure the wipe before bootstrap can replace credentials or the saved server.
 configureUnsentSends({
   foregroundCalendarDeviceKey,
+  seedImagePreview: async (target, artifactId, mimeType, source) => {
+    const generation = currentSessionGeneration();
+    const selectionId = selectedSpaceId();
+    const { seedImageArtifactPreview } = await import("../../artifacts/artifact-open");
+    await seedImageArtifactPreview(target, artifactId, mimeType, {
+      ...source,
+      expectedScope: source.expectedScope
+        ? { ...source.expectedScope, selectionId, generation }
+        : undefined,
+    });
+  },
   request: async (proc, body, options, spaceId) => {
     const generation = currentSessionGeneration();
     const context = await captureApiRequestContext();

@@ -34,8 +34,16 @@ import {
   OPENAI_IMAGE_MODELS,
   OpenAIMediaGenerationProvider,
 } from "../providers/media/openai/openai-media.js";
+import {
+  OPENAI_CODEX_IMAGE_MODELS,
+  OpenAICodexMediaGenerationProvider,
+} from "../providers/media/openai-codex/openai-codex-media.js";
 import { OpenRouterMediaGenerationProvider } from "../providers/media/openrouter/openrouter-media.js";
 import { openRouterMediaModels } from "../providers/media/openrouter/openrouter-media-models.js";
+import {
+  DIGITALOCEAN_MODEL_PROVIDER_ID,
+  DIGITALOCEAN_TOKEN_ENV,
+} from "../providers/model/digitalocean/digitalocean-model-provider.js";
 import { groqRequestContextWindow } from "../providers/model/groq/request-budget.js";
 import { OpenRouterUsageLookup } from "./endpoints/openrouter-usage.js";
 
@@ -44,6 +52,7 @@ import { OpenRouterUsageLookup } from "./endpoints/openrouter-usage.js";
  * without an entry is used exactly as the registry describes it.
  */
 export interface ModelProviderDefinition {
+  inlineMedia?: (modelId: string, api: string) => readonly string[] | undefined;
   preserveModelOrder?: true;
   /** Kept where the registry renamed a provider, so existing names stay. */
   displayName?: string;
@@ -54,6 +63,8 @@ export interface ModelProviderDefinition {
   recommendedModel?: string;
   /** A small, cheap model that checks actions in Auto when nobody chose an approval model. */
   reviewModel?: string;
+  /** How the provider's keys start, shown in an empty key field. */
+  keyPlaceholder?: string;
   /** What a new subscription sign-in runs, where the plan covers a stronger model than a key. */
   subscriptionModel?: { id: string; thinkingLevel: ThinkingLevel };
   /** Bundled or live-listed ids the provider refuses agent runs for every new account. */
@@ -104,13 +115,16 @@ export interface ModelProviderDefinition {
   routingFields?: ModelRoutingField[];
   /** A connection can ask that requests only reach endpoints that keep no prompts or replies. */
   dataRetentionControl?: true;
-  /** An API key connection can also generate media, which bots then use instead of the hosted provider. */
+  /** A connection can also generate media, which bots then use instead of the hosted provider. */
   media?: {
     images?: MediaModelList;
     video?: MediaModelList;
+    /** True when this main chat model itself generates images (e.g. via a built-in tool). */
+    supportsMainModel?: (modelId: string) => boolean;
     /** A model left out is the list's default. */
     create(connection: {
       apiKey: string;
+      accountId?: string;
       zeroDataRetention?: boolean;
       imageModel?: string;
       videoModel?: string;
@@ -122,6 +136,10 @@ const bearer = (apiKey: string) => ({ Authorization: `Bearer ${apiKey}` });
 const unauthorized = async (response: Response) =>
   response.status === 401 || response.status === 403 ? MODEL_KEY_REJECTED_ERROR : undefined;
 
+const openAICodexImages: MediaModelList = {
+  defaultModel: OPENAI_CODEX_IMAGE_MODELS[0]!,
+  models: async () => OPENAI_CODEX_IMAGE_MODELS.map(({ id, label }) => ({ id, label })),
+};
 const openAIImages: MediaModelList = {
   defaultModel: OPENAI_IMAGE_MODELS[0]!,
   models: async () => OPENAI_IMAGE_MODELS.map(({ id, label }) => ({ id, label })),
@@ -163,8 +181,23 @@ export const modelProviders = {
       },
     },
     planLimits: chatGptPlanLimitsProvider,
+    media: {
+      images: openAICodexImages,
+      supportsMainModel: (modelId) =>
+        OPENAI_CODEX_IMAGE_MODELS.some((model) => model.id === modelId),
+      create: ({ apiKey, accountId, imageModel }) =>
+        new OpenAICodexMediaGenerationProvider({
+          accessToken: apiKey,
+          accountId,
+          imageModel: imageModel ?? openAICodexImages.defaultModel.id,
+        }),
+    },
   },
   openai: {
+    inlineMedia: (id, api) =>
+      api === "openai-responses" && id === "gpt-6.3-astra"
+        ? ["audio/mpeg", "audio/wav"]
+        : undefined,
     recommendedModel: "gpt-6-luna",
     reviewModel: "gpt-6-luna",
     media: {
@@ -202,10 +235,10 @@ export const modelProviders = {
   anthropic: {
     recommendedModel: "claude-haiku-5-5",
     reviewModel: "claude-haiku-5-5",
-    subscriptionModel: { id: "claude-opus-5-5", thinkingLevel: "low" },
+    subscriptionModel: { id: "claude-opus-5-6", thinkingLevel: "low" },
     subscriptionName: subscriptionNames.anthropic.message,
     subscriptionNameId: subscriptionNames.anthropic.id,
-    deployment: { keyEnv: "ANTHROPIC_API_KEY", defaultModel: "claude-sonnet-5-5" },
+    deployment: { keyEnv: "ANTHROPIC_API_KEY", defaultModel: "claude-sonnet-5-6" },
     signIn: {
       mode: "auth-url",
       loginLabel: "Sign in with Claude",
@@ -216,6 +249,24 @@ export const modelProviders = {
     planLimits: claudePlanLimitsProvider,
   },
   google: {
+    inlineMedia: (id, api) =>
+      api === "google-generative-ai" &&
+      [
+        "gemini-4-hydrogen",
+        "gemini-3.8-flash",
+        "gemini-3.7-flash",
+        "gemini-3.6-flash",
+        "gemini-3.5-flash",
+        "gemini-3.5-flash-lite",
+        "gemini-3.1-flash-lite",
+        "gemini-3.1-pro-preview",
+        "gemini-3-flash-preview",
+        "gemini-2.5-flash",
+        "gemini-2.5-flash-lite",
+        "gemini-2.5-pro",
+      ].includes(id)
+        ? ["audio/mpeg", "audio/wav", "audio/ogg", "video/mp4", "video/quicktime", "video/3gpp"]
+        : undefined,
     recommendedModel: "gemini-4-hydrogen",
     // "No longer available to new users" (the 2.5 family).
     unservedModels: ["gemini-2.5-flash", "gemini-2.5-flash-lite", "gemini-2.5-pro"],
@@ -250,7 +301,7 @@ export const modelProviders = {
   "opencode-go": { recommendedModel: "claude-haiku-5-5" },
   huggingface: { recommendedModel: "deepseek-ai/DeepSeek-V4.1-Flash" },
   baseten: { recommendedModel: "deepseek-ai/DeepSeek-V4.1-Flash" },
-  nvidia: { recommendedModel: "minimaxai/minimax-m3.1-flash" },
+  nvidia: { recommendedModel: "nvidia/nemotron-3.5-lightning-30b-a3b" },
   "qwen-token-plan": { recommendedModel: "deepseek-v4.1-flash" },
   "qwen-token-plan-cn": { recommendedModel: "deepseek-v4.1-flash" },
   "qwen-token-plan-individual": { recommendedModel: "deepseek-v4.1-flash" },
@@ -279,6 +330,17 @@ export const modelProviders = {
     keyCheck: { url: "https://api.deepseek.com/models", headers: bearer, rejection: unauthorized },
     deployment: { keyEnv: "DEEPSEEK_API_KEY", defaultModel: "deepseek-flash" },
     reviewModel: "deepseek-flash",
+  },
+  [DIGITALOCEAN_MODEL_PROVIDER_ID]: {
+    recommendedModel: "kimi-k2.6",
+    reviewModel: "glm-5.3-flash",
+    keyPlaceholder: "dop_v1_…",
+    keyCheck: {
+      url: "https://inference.do-ai.run/v1/models",
+      headers: bearer,
+      rejection: unauthorized,
+    },
+    deployment: { keyEnv: DIGITALOCEAN_TOKEN_ENV, defaultModel: "kimi-k2.6" },
   },
   "cloudflare-workers-ai": { recommendedModel: "@cf/openai/gpt-oss-20b" },
   azure: { displayName: "Azure OpenAI", recommendedModel: "gpt-6-luna" },

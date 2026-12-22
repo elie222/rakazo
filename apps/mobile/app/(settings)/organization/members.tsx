@@ -1,8 +1,11 @@
 import { MenuView } from "@expo/ui/community/menu";
 import { ph } from "@lingui/core/macro";
 import { useLingui } from "@lingui/react/macro";
+import { useMemberBudget } from "@rakazo/chat-ui/settings";
 import type { OrganizationInvitation, OrganizationMember } from "@rakazo/contracts";
-import { accountDisplay } from "@rakazo/core";
+import type { MemberFilter } from "@rakazo/core";
+import { accountDisplay, invitationAddresses } from "@rakazo/core";
+import { organizationMemberView } from "@rakazo/i18n/member-usage";
 import { useIsFocused, useLocalSearchParams } from "expo-router";
 import { useState } from "react";
 import { ActivityIndicator, Alert, Platform, ScrollView, Share, StyleSheet } from "react-native";
@@ -46,6 +49,8 @@ export default function OrganizationMembersScreen() {
   // Someone else's change to the members reaches this screen as a signal on the live stream.
   useLiveStream(useIsFocused());
   const members = query.data ?? null;
+  const [search, setSearch] = useState("");
+  const [filter, setFilter] = useState<MemberFilter>("all");
   const [email, setEmail] = useState("");
   const loadError =
     query.error && !query.isFetching ? errorText(query.error, t`Could not load members`) : null;
@@ -54,7 +59,10 @@ export default function OrganizationMembersScreen() {
     target: ACCOUNT_SETTINGS,
     save: async (ask: Change, send) => {
       if (ask.kind === "invite") {
-        return send("organizations/invitations/create", { organizationId, email: ask.email });
+        return send("organizations/invitations/createMany", {
+          organizationId,
+          emails: invitationAddresses(ask.email),
+        });
       }
       if (ask.kind === "cancel") {
         await send("organizations/invitations/cancel", {
@@ -76,9 +84,13 @@ export default function OrganizationMembersScreen() {
     stale: [read.queryKey],
     onSaved: async (sent, ask) => {
       if (ask.kind !== "invite" || !sent) return;
-      setEmail("");
-      // Without an email from this server, the link goes to them by hand.
-      if (!sent.emailed) await shareLink(sent.url);
+      setEmail(sent.failed.join(", "));
+      if (sent.failed.length || sent.manual.length > 1)
+        Alert.alert(
+          sent.failed.length ? t`Could not invite the remaining addresses` : t`Invited`,
+          sent.manual.length ? t`Share unsent links from Invited` : undefined,
+        );
+      else if (sent.manual.length) await shareLink(sent.manual[0]!.url);
     },
     onFailed: (err, ask) =>
       Alert.alert(
@@ -91,6 +103,24 @@ export default function OrganizationMembersScreen() {
               : t`Could not change role`,
         errorText(err, t`Try again.`),
       ),
+  });
+
+  const {
+    editing,
+    amount,
+    setAmount,
+    budgetCents,
+    edit,
+    close: closeBudget,
+    input: budgetInput,
+  } = useMemberBudget();
+  const budget = useSave({
+    target: ACCOUNT_SETTINGS,
+    save: (input: { userId: string; budgetCents: number | null }, send) =>
+      send("organizations/members/setBudget", { organizationId, ...input }),
+    stale: [read.queryKey],
+    onFailed: (error) => Alert.alert(t`Could not save budget`, errorText(error, t`Try again.`)),
+    onSaved: closeBudget,
   });
 
   const [domain, setDomain] = useState("");
@@ -130,17 +160,28 @@ export default function OrganizationMembersScreen() {
   }
 
   function confirmRemove(member: OrganizationMember, label: string) {
-    Alert.alert(t`Remove ${ph({ name: label })}?`, t`Spaces only they use pass to you.`, [
-      { text: t`Cancel`, style: "cancel" },
-      {
-        text: t`Remove`,
-        style: "destructive",
-        onPress: () => change.run({ kind: "remove", member }),
-      },
-    ]);
+    Alert.alert(
+      t`Remove ${ph({ name: label })}?`,
+      t`They lose access to all spaces in this organization. Any spaces they own pass to another member or to you.`,
+      [
+        { text: t`Cancel`, style: "cancel" },
+        {
+          text: t`Remove`,
+          style: "destructive",
+          onPress: () => change.run({ kind: "remove", member }),
+        },
+      ],
+    );
   }
 
-  const canManage = members?.canManage === true;
+  const { canManage, visible, filters, selected, usageRows } = organizationMemberView(
+    members,
+    search,
+    filter,
+  );
+  function saveBudget() {
+    if (budgetInput) budget.run(budgetInput);
+  }
   const allowedDomains = members?.allowedDomains ?? [];
   return (
     <ScrollView
@@ -156,16 +197,16 @@ export default function OrganizationMembersScreen() {
           <SettingsInputRow
             key="email"
             accessibilityLabel={t`Email`}
-            placeholder={t`Email`}
+            placeholder={t`Emails separated by commas`}
             autoCapitalize="none"
-            autoComplete="email"
+            multiline
             autoCorrect={false}
             keyboardType="email-address"
-            textContentType="emailAddress"
             returnKeyType="send"
             editable={!change.pending}
             value={email}
             onChangeText={setEmail}
+            submitBehavior="submit"
             onSubmitEditing={invite}
           />
           <SettingsRow
@@ -179,8 +220,8 @@ export default function OrganizationMembersScreen() {
                 color={tokens.link}
               />
             }
-            disabled={change.pending || !email.trim()}
-            dimmed={!email.trim()}
+            disabled={change.pending || !invitationAddresses(email).length}
+            dimmed={!invitationAddresses(email).length}
             accessibilityRole="button"
             onPress={invite}
           />
@@ -188,7 +229,30 @@ export default function OrganizationMembersScreen() {
       ) : null}
       {members ? (
         <SettingsGroup accessibilityLabel={t`Members`}>
-          {members.members.map((member) => {
+          <SettingsInputRow
+            key="search"
+            accessibilityLabel={t`Search members`}
+            placeholder={t`Search members`}
+            value={search}
+            onChangeText={setSearch}
+            autoCapitalize="none"
+            autoCorrect={false}
+          />
+          <MenuView
+            key="filter"
+            colorScheme={appearance}
+            actions={filters}
+            onPressAction={({ nativeEvent }) => {
+              const next = filters.find((option) => option.id === nativeEvent.event);
+              if (next) setFilter(next.id);
+            }}
+          >
+            <SettingsRow title={t`Filter members`} value={selected?.title} />
+          </MenuView>
+          {!visible.members.length && !visible.invitations.length ? (
+            <SettingsRow key="empty" title={t`No matches`} />
+          ) : null}
+          {visible.members.map((member) => {
             const display = accountDisplay(member, member.email);
             const row = (
               <SettingsRow
@@ -231,7 +295,7 @@ export default function OrganizationMembersScreen() {
                 <SettingsRow
                   title={display.label}
                   detail={display.label === member.email ? undefined : member.email}
-                  value={member.role === "admin" ? t`Admin` : undefined}
+                  value={member.guest ? t`Guest` : member.role === "admin" ? t`Admin` : undefined}
                   accessibilityActions={[
                     ...(member.roleChangeable ? [{ name: "role", label: roleTitle }] : []),
                     { name: "remove", label: t`Remove` },
@@ -244,7 +308,7 @@ export default function OrganizationMembersScreen() {
               </MenuView>
             );
           })}
-          {members.invitations.map((invitation) => (
+          {visible.invitations.map((invitation) => (
             <MenuView
               key={invitation.id}
               shouldOpenOnLongPress
@@ -278,6 +342,59 @@ export default function OrganizationMembersScreen() {
               />
             </MenuView>
           ))}
+        </SettingsGroup>
+      ) : null}
+      {usageRows.length > 0 ? (
+        <SettingsGroup label={t`Usage this month (UTC)`}>
+          {usageRows.map(({ userId, name, usage, summary }) => {
+            return [
+              <SettingsRow
+                key={userId}
+                title={name}
+                detail={summary}
+                value={usage.editable && editing !== userId ? t`Edit budget` : undefined}
+                disabled={budget.pending}
+                onPress={
+                  usage.editable && editing !== userId
+                    ? () => edit(userId, usage.budgetCents)
+                    : undefined
+                }
+              />,
+              editing === userId && usage.editable ? (
+                <SettingsInputRow
+                  key={`amount-${userId}`}
+                  accessibilityLabel={t`Monthly credit budget (USD)`}
+                  placeholder={t`USD (blank for no limit)`}
+                  keyboardType="decimal-pad"
+                  value={amount}
+                  onChangeText={setAmount}
+                  editable={!budget.pending}
+                />
+              ) : null,
+              editing === userId && usage.editable ? (
+                <SettingsRow
+                  key={`save-${userId}`}
+                  title={amount.trim() ? t`Save budget` : t`Remove budget`}
+                  detail={
+                    budgetCents === undefined
+                      ? t`Enter a USD amount with up to two decimal places.`
+                      : undefined
+                  }
+                  tinted
+                  disabled={budget.pending || budgetCents === undefined}
+                  onPress={saveBudget}
+                />
+              ) : null,
+              editing === userId && usage.editable ? (
+                <SettingsRow
+                  key={`cancel-${userId}`}
+                  title={t`Cancel`}
+                  disabled={budget.pending}
+                  onPress={closeBudget}
+                />
+              ) : null,
+            ];
+          })}
         </SettingsGroup>
       ) : null}
       {allowedDomains && (canManage || allowedDomains.length > 0) ? (

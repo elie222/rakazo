@@ -23,8 +23,28 @@ const pending: Extract<MessageBlock, { kind: "ask" }> = {
     { id: "deny", label: "Deny" },
   ],
 };
+const email: Extract<MessageBlock, { kind: "ask" }> = {
+  kind: "ask",
+  approvalEffectId: "fixture-email",
+  status: "pending",
+  text: "Send email to alex@example.test?",
+  emailEnvelope: { to: ["alex@example.test"], cc: ["team@example.test"] },
+  emailRecipients: ["alex@example.test"],
+  detailFormat: "text",
+  detail:
+    "Friday’s design review\n\nHi Alex,\n\nCan we move Friday’s review to 2 pm? I’ll bring the updated sketches.\n\nThanks,\nSam",
+  actions: [
+    { id: "allow", label: "Allow once" },
+    { id: "always", label: "Allow recipients for this bot" },
+    { id: "deny", label: "Deny" },
+  ],
+};
 const answered = new URLSearchParams(location.search).has("answered");
-const block = answered ? { ...pending, status: "answered" as const, answer: "allow" } : pending;
+const block = new URLSearchParams(location.search).has("email")
+  ? email
+  : answered
+    ? { ...pending, status: "answered" as const, answer: "allow" }
+    : pending;
 
 void bootstrapI18n("en").then(() => {
   createRoot(document.getElementById("root")!).render(
