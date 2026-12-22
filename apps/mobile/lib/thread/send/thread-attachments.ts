@@ -194,6 +194,7 @@ export function useThreadAttachments({
         attachmentMaxCount(uploadConfig),
       );
     } catch (error) {
+      if (attachmentKeyRef.current !== targetKey) return;
       // A picker that fails to open reports it instead of rejecting unhandled.
       setAttachmentNotice(errorText(error, t`Could not attach files`));
       return;

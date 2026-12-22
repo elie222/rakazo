@@ -248,6 +248,16 @@ it("restores the destination chat's draft on a warm link to another chat", () =>
   expect(attachments.activePendingAttachments.map((item) => item.id)).toEqual(["b1"]);
 });
 
+it("ignores a picker failure after switching chats", async () => {
+  const picker = deferred<Read>();
+  vi.mocked(pickDocuments).mockReturnValueOnce(picker.promise);
+  mount(<Probe botId="first" />);
+  act(() => attachments.attachFrom("file"));
+  act(() => root.render(<Probe botId="second" />));
+  await act(async () => picker.reject(new Error("Picker unavailable")));
+  expect(attachments.attachmentNotice).toBeNull();
+});
+
 it("drops the skipped-file notice on a warm link to another chat", async () => {
   const scope = (threadKey: string) => ({
     apiBase: "https://example.test",
