@@ -13,6 +13,10 @@ These settings change downloads; model and remote-computer providers still need 
 
 English | [简体中文](./zh-CN/self-host-restricted-network.md)
 
+Opening `/admin` makes the API ask the public GitHub API how far behind the build is. Set
+`RELEASE_CHECK_ENABLED=false` in `.env` to stop that request; see
+[knowing you are behind](./self-host-upgrading.md#knowing-you-are-behind).
+
 ## Installer script
 
 When raw GitHub is unreachable, download the installer from your mirror:
