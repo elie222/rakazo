@@ -378,18 +378,31 @@ export async function writeBlocks(
   let reused = 0;
   const written: Part[] = [];
   let digestible = true;
-  const upload = async (group: Buffer[] | StoredPart) => {
+  // While the archive repeats the previous one, leave out what this revision cannot reference.
+  // Only a difference needs those parts, and storage already has them.
+  let repeats = owners.base !== owners.own;
+  const postponed: { position: number; part: StoredPart }[] = [];
+  const upload = async (group: Buffer[] | StoredPart, partNumber: number) => {
     signal?.throwIfAborted();
     if (group instanceof StoredPart) digestible = false;
     const hash = group instanceof StoredPart ? group.hash : partHash(group);
     const length =
       group instanceof StoredPart ? group.length : group.reduce((n, chunk) => n + chunk.length, 0);
+    const position = partNumber - 1;
+    repeats &&= previous[position]?.hash === hash;
     const existing = known.get(hash);
     if (existing) {
       reused += length;
       existing.bytes ??= length;
       return existing;
     }
+    if (repeats) {
+      postponed.push({ position, part: new StoredPart(hash, length) });
+      return previous[position]!;
+    }
+    return store(group, hash, length);
+  };
+  const store = async (group: Buffer[] | StoredPart, hash: string, length: number) => {
     // Read before writing, so an unreadable part is never mistaken for a failed upload.
     const chunks = group instanceof StoredPart ? await stock?.read(hash, signal) : group;
     if (!chunks) throw new StoredPartError("Unknown backup part");
@@ -432,6 +445,11 @@ export async function writeBlocks(
     await groups.return(undefined);
   }
   signal?.throwIfAborted();
+  const unchanged = repeats && entries.length === previous.length;
+  if (!unchanged)
+    await mapConcurrent(postponed, READ_CONCURRENCY, async ({ position, part }) => {
+      entries[position] = await store(part, part.hash, part.length);
+    });
   return {
     bytes,
     reused,
@@ -439,10 +457,7 @@ export async function writeBlocks(
     written,
     /** Every byte passed through here, so the archive has a digest to compare with. */
     digestible,
-    unchanged:
-      owners.base !== owners.own &&
-      entries.length === previous.length &&
-      entries.every((part, i) => part.hash === previous[i]!.hash),
+    unchanged,
     source: Readable.from([Buffer.from(JSON.stringify(manifest.parse(entries)))]),
   };
 }

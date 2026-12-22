@@ -2575,7 +2575,11 @@ describe("the local cache of object-backed homes", () => {
     expect(copied).toEqual(["small"]);
     await restored();
     const repeated = rows[0]!.homeStorageRevision;
+    // Nor does an unchanged save copy, within storage, parts it has no use for.
+    const puts = vi.spyOn(storage, "put");
     expect(await save()).toBe(repeated);
+    expect(puts).not.toHaveBeenCalled();
+    puts.mockRestore();
 
     // A lost part is no longer offered, so its file is copied again.
     const clip = [...storage.objects].find(([, { bytes }]) => {

@@ -189,15 +189,14 @@ export class BoatFiles {
         }
       };
       const proofs = stored?.proofs;
-      if (proofs?.length) {
-        // Without them the computer copies everything, so a full disk must not stop the save.
-        const known = knownPartsPath(diskArchive);
-        await bestEffort(
+      // Without them the computer copies everything, so a full disk must not stop the save.
+      const sentProofs =
+        proofs?.length &&
+        (await bestEffort(
           "send known backup parts",
-          this.uploadBytes(sandbox, known, proofs, context),
-        );
-        context.signal.throwIfAborted();
-      }
+          this.uploadBytes(sandbox, knownPartsPath(diskArchive), proofs, context).then(() => true),
+        ));
+      context.signal.throwIfAborted();
       const inventory = { limits, stored: stored && diskArchive };
       let result = await run(archiveBoatWorkspaceCommand(archive, inventory));
 
@@ -253,7 +252,7 @@ export class BoatFiles {
               : diskFailure(result.stderr);
           throw reason ? new WorkspaceSaveFailedError(reason, { cause: failure }) : failure;
         }
-        if (index === 0 && stored && proofs?.length) {
+        if (index === 0 && stored && sentProofs) {
           const report = await this.readRemoteFile(
             sandbox,
             storedReportPath(diskArchive),

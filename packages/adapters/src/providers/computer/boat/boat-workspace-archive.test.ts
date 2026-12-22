@@ -691,6 +691,14 @@ it.skipIf(process.platform === "win32")(
     video[8 * mib] = video[8 * mib]! ^ 1;
     await writeFile(path.join(home, names[0]!), video);
     expect(await run(proofs)).toMatchObject({ list: everything, report: "" });
+    // Without room for the report, the computer still copies everything.
+    await rm(`${archive}.stored`);
+    await mkdir(`${archive}.stored`);
+    await writeFile(`${archive}.list`, list(names));
+    const full = ['archive="$1"', ...leaveOutStoredFiles(archive, "exit 9"), "exit 0"].join("\n");
+    execFileSync("bash", ["-c", full, "bash", archive], { cwd: home });
+    expect(await readFile(`${archive}.list`, "utf8")).toBe(list(names));
+    await rm(`${archive}.stored`, { recursive: true });
     // A list it cannot follow is left exactly as it was.
     expect(await run(proofs, "./cut short")).toMatchObject({ list: "./cut short", report: "" });
   },

@@ -13,14 +13,15 @@ export const storedReportPath = (archive: string) => `${archive}.stored`;
  */
 export function leaveOutStoredFiles(archive: string, cleanup: string) {
   const report = shellQuote(storedReportPath(archive));
-  const args = [shellQuote(knownPartsPath(archive)), report, OWN_PARTS_FILE_BYTES, MAX_PART_BYTES];
+  const known = shellQuote(knownPartsPath(archive));
+  const args = [known, report, OWN_PARTS_FILE_BYTES, MAX_PART_BYTES];
   return [
-    `: > ${report} || { ${cleanup}; exit 2; }`,
-    `if python3 -I -c ${shellQuote(script)} "$archive" ${args.join(" ")} 2>/dev/null; then`,
+    `if { : > ${report}; } 2>/dev/null && python3 -I -c ${shellQuote(script)} "$archive" ${args.join(" ")} 2>/dev/null; then`,
     `  mv -f -- "$archive.list.delta" "$archive.list" && mv -f -- "$archive.sizes.delta" "$archive.sizes" || { ${cleanup}; exit 2; }`,
     "else",
     '  rm -f -- "$archive.list.delta" "$archive.sizes.delta"',
-    `  : > ${report}`,
+    // A full disk may have no room for another file, so an empty report can replace the parts.
+    `  { : > ${known} && mv -f -- ${known} ${report}; } 2>/dev/null || :`,
     "fi",
   ];
 }
