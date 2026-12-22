@@ -185,9 +185,11 @@ it("group-removed-member-keeps-author-label", () => {
     plain: null,
   });
   const handoff = container.querySelector('[data-message-id="hand"]')!;
-  expect(handoff.textContent).not.toContain("Your turn");
+  const body = handoff.querySelector("[data-handoff]")!;
+  expect(body.getAttribute("hidden")).toBe("until-found");
   act(() => handoff.querySelector<HTMLButtonElement>('[data-testid="handoff-row"]')!.click());
-  expect(handoff.textContent).toContain("Your turn");
+  expect(body.hasAttribute("hidden")).toBe(false);
+  expect(body.textContent).toContain("Your turn");
   expect(container.querySelector(`[data-message-id="plain"]`)?.textContent).not.toContain(
     "Deleted bot",
   );
