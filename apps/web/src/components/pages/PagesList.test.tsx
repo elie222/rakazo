@@ -185,3 +185,24 @@ it("keeps a plain heading when the preview shows every page", async () => {
   expect([...host.querySelectorAll("button")].some((b) => b.textContent === "Pages")).toBe(false);
   await act(async () => root.unmount());
 });
+
+it("does not undo a refreshed title when an unchanged rename field loses focus", async () => {
+  pageItems.current = [page(1), page(2)];
+  const { host, root, onOpenAll } = await renderPreview();
+  try {
+    await act(async () => {
+      [...host.querySelectorAll("button")]
+        .find((button) => button.textContent === "Rename")!
+        .click();
+    });
+    const input = host.querySelector<HTMLInputElement>('[aria-label="Page title"]')!;
+    expect(document.activeElement).toBe(input);
+    pageItems.current = [page(2), { ...page(1), title: "Updated plan" }];
+    await act(async () => root.render(<PagesList botId="bot-1" preview={{ onOpenAll }} />));
+    await act(async () => input.blur());
+    expect(host.textContent).toContain("Updated plan");
+    expect(rename).not.toHaveBeenCalled();
+  } finally {
+    await act(async () => root.unmount());
+  }
+});

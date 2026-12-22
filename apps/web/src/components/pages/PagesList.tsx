@@ -98,7 +98,9 @@ function OwnerPages({
   const remove = useMutation(actions.remove);
   const rename = useMutation(actions.rename);
   const [deleting, setDeleting] = useState<PageSummary | null>(null);
-  const [renaming, setRenaming] = useState<{ id: string; draft: string } | null>(null);
+  const [renaming, setRenaming] = useState<{ id: string; draft: string; original: string } | null>(
+    null,
+  );
   if (preview && !pages.isError && !pages.data?.pages.some((read) => read.items.length > 0))
     return null;
   // A search with nothing to show yet waits under its field, so the field stays editable.
@@ -146,7 +148,7 @@ function OwnerPages({
     const next = renaming.draft.trim();
     const page = items.find((item) => item.id === renaming.id);
     setRenaming(null);
-    if (page && next !== "" && next !== page.title) {
+    if (page && next !== "" && next !== renaming.original && next !== page.title) {
       pin.reset();
       rename.mutate({ pageId: page.id, title: next });
     }
@@ -166,7 +168,7 @@ function OwnerPages({
             aria-label={t`Page title`}
             value={renaming.draft}
             maxLength={PAGE_TITLE_MAX_LENGTH}
-            onChange={(event) => setRenaming({ id: page.id, draft: event.target.value })}
+            onChange={(event) => setRenaming({ ...renaming, draft: event.target.value })}
             onFocus={(event) => event.currentTarget.select()}
             onBlur={commitRename}
             onKeyDown={(event) => {
@@ -214,7 +216,9 @@ function OwnerPages({
           <DropdownMenuItem onClick={() => openPage(page.id)}>
             <Trans>Open</Trans>
           </DropdownMenuItem>
-          <DropdownMenuItem onClick={() => setRenaming({ id: page.id, draft: page.title })}>
+          <DropdownMenuItem
+            onClick={() => setRenaming({ id: page.id, draft: page.title, original: page.title })}
+          >
             <Trans>Rename</Trans>
           </DropdownMenuItem>
           <DropdownMenuItem onClick={() => openPage(page.id, { share: true })}>
