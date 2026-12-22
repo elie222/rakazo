@@ -392,6 +392,21 @@ it("holds a share import to the attachment limit when a picker opened before it 
   expect(releaseIncomingShareFiles).toHaveBeenLastCalledWith(share.files);
 });
 
+it("uses the current limit when an earlier picker finishes after a share", async () => {
+  const picker = deferred<Read>();
+  vi.mocked(pickDocuments).mockReturnValueOnce(picker.promise);
+  mount(<ImportProbe botId="limit-change" />);
+  act(() => attachments.attachFrom("file"));
+  const share = slowShare();
+  act(() => root.render(<ImportProbe botId="limit-change" uploadConfig={twoAttachments} />));
+
+  await act(async () => share.settle());
+  await act(async () => picker.resolve({ attachments: [picked("extra")], skipped: [] }));
+
+  expect(attachments.activePendingAttachments.map((item) => item.id)).toEqual(["s1", "s2"]);
+  expect(attachments.attachmentNotice).toContain("extra.txt (max 2 attachments)");
+});
+
 it("holds a share import to the attachment limit when files are dropped during it", async () => {
   const share = slowShare();
   mount(<ImportProbe botId="bot-share-drop" uploadConfig={twoAttachments} />);

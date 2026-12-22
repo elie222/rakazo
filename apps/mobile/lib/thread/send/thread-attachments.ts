@@ -103,9 +103,12 @@ export function useThreadAttachments({
   // The committed chat's key, read after an await: set at commit, so a render that React
   // discards never moves it.
   const attachmentKeyRef = useRef(attachmentKey);
+  const maxCount = attachmentMaxCount(uploadConfig);
+  const maxCountRef = useRef(maxCount);
   useLayoutEffect(() => {
     attachmentKeyRef.current = attachmentKey;
-  }, [attachmentKey]);
+    maxCountRef.current = maxCount;
+  }, [attachmentKey, maxCount]);
   const [pendingAttachments, setPendingAttachments] = useState<PendingAttachment[]>(() =>
     draftScope ? (retainedDraftAttachments.get(retainedScopeKey(draftScope)) ?? []) : [],
   );
@@ -204,8 +207,7 @@ export function useThreadAttachments({
     // is now, not as it was when this read began.
     const room = Math.max(
       0,
-      attachmentMaxCount(uploadConfig) -
-        attachmentsForThread(pendingAttachmentsRef.current, targetKey).length,
+      maxCountRef.current - attachmentsForThread(pendingAttachmentsRef.current, targetKey).length,
     );
     const accepted = result.attachments
       .slice(0, room)
@@ -220,7 +222,7 @@ export function useThreadAttachments({
       ...result.skipped,
       ...result.attachments.slice(room).map((attachment) => ({
         name: attachment.name,
-        reason: attachmentCountSkipReason(attachmentMaxCount(uploadConfig)),
+        reason: attachmentCountSkipReason(maxCountRef.current),
       })),
     ];
     setAttachmentNotice(
