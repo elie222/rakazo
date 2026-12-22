@@ -153,8 +153,12 @@ export function receiveIncomingShare(isShare: boolean, initial: boolean) {
 }
 
 /** Binds the share to one chat and lets the picker undo that choice if opening it stalls. */
-export function chooseIncomingShareThread(threadKey: string): (() => void) | undefined {
-  if (!pending) return undefined;
+export function chooseIncomingShareThread(
+  threadKey: string,
+  preview: IncomingShare | null,
+): (() => void) | undefined {
+  // A space switch can finish after the picker has received another share.
+  if (!pending || pending !== preview) return undefined;
   const choice = { generation: pending.generation, threadKey };
   chosen = choice;
   return () => {
