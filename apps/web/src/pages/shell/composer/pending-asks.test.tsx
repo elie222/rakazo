@@ -5,6 +5,8 @@ import type { Root } from "react-dom/client";
 import { createRoot } from "react-dom/client";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { shownAskRequests } from "../chat/use-transcript-view";
+import { PointPanelContext } from "../point-ask/point-panel-context";
+import { pointPanelParts } from "../point-ask/point-panel-parts";
 import { PendingAsks } from "./pending-asks";
 
 /** An observer whose rows report the sizes a test gives them. */
@@ -44,19 +46,32 @@ beforeEach(() => {
   container = document.createElement("div");
   document.body.append(scroller, container);
   root = createRoot(container);
+  render();
+});
+
+function render(since?: number) {
+  const pendingAsks = (
+    <PendingAsks
+      requests={[
+        { messageId: "form", text: "Fill in the form", seq: 3 },
+        { messageId: "size", text: "Which size?", seq: 6 },
+      ]}
+      scrollRef={{ current: scroller }}
+      onOpen={() => undefined}
+    />
+  );
   act(() =>
     root.render(
-      <PendingAsks
-        requests={[
-          { messageId: "form", text: "Fill in the form" },
-          { messageId: "size", text: "Which size?" },
-        ]}
-        scrollRef={{ current: scroller }}
-        onOpen={() => undefined}
-      />,
+      since === undefined ? (
+        pendingAsks
+      ) : (
+        <PointPanelContext value={{ icons: new Map(), since, ...pointPanelParts }}>
+          {pendingAsks}
+        </PointPanelContext>
+      ),
     ),
   );
-});
+}
 
 afterEach(() => {
   act(() => root.unmount());
@@ -89,6 +104,11 @@ it("keeps the shortcut of a short request that is mostly covered", () => {
   expect(pill()).toBe("Fill in the form+1");
 });
 
+it("offers only the current exchange's requests in Point and Ask", () => {
+  render(5);
+  expect(pill()).toBe("Which size?");
+});
+
 it("leaves out a request that a voice call's row absorbed", () => {
   const ask = (id: string, runId: string, callId?: string): ThreadMessage => ({
     id,
@@ -111,6 +131,6 @@ it("leaves out a request that a voice call's row absorbed", () => {
   } as unknown as Parameters<typeof shownAskRequests>[0];
 
   expect(shownAskRequests(snapshot, messages, "me")).toEqual([
-    { messageId: "in-chat", text: "in-chat" },
+    { messageId: "in-chat", text: "in-chat", seq: 1 },
   ]);
 });

@@ -23,13 +23,18 @@ export function shownAskRequests(
   meId: string | undefined,
 ) {
   const requests = pendingAskRequests(snapshot, meId);
-  if (requests.length === 0) return requests;
+  if (requests.length === 0) return [];
+  // From the snapshot: the transcript folds a peer's messages away, and a jump unfolds them.
+  const seqs = new Map(snapshot?.messages.map((message) => [message.id, message.seq]));
   const inCall = new Set(
     groupVoiceChats(messages).flatMap((item) =>
       item.kind === "voiceChat" ? item.messages.map((message) => message.id) : [],
     ),
   );
-  return requests.filter((request) => !inCall.has(request.messageId));
+  return requests.flatMap((request) => {
+    const seq = seqs.get(request.messageId);
+    return seq === undefined || inCall.has(request.messageId) ? [] : [{ ...request, seq }];
+  });
 }
 
 /** What the open chat's transcript shows: its snapshot, the runs working in it, and who is who. */

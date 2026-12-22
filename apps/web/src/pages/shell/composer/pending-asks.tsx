@@ -3,16 +3,17 @@ import { useLingui } from "@lingui/react/macro";
 import { Button } from "@rakazo/ui-web";
 import { CircleHelp } from "lucide-react";
 import type { RefObject } from "react";
-import { useEffect, useState } from "react";
+import { use, useEffect, useState } from "react";
+import { PointPanelContext } from "../point-ask/point-panel-context";
 
-export type PendingAsk = { messageId: string; text: string };
+export type PendingAsk = { messageId: string; text: string; seq: number };
 
 /**
  * The oldest request the person can answer whose card is not on screen, as one pill above the
  * composer. Clicking it scrolls to the card; nothing opens on its own, so typing is never cut off.
  */
 export function PendingAsks({
-  requests,
+  requests: all,
   scrollRef,
   onOpen,
 }: {
@@ -22,6 +23,11 @@ export function PendingAsks({
   onOpen: (messageId: string) => void;
 }) {
   const { t } = useLingui();
+  // Point and Ask shows only the current exchange, so an older card has no row to jump to.
+  const panel = use(PointPanelContext);
+  const requests = panel
+    ? all.filter(({ messageId: id, seq }) => panel.inExchange({ id, seq }, panel.since))
+    : all;
   const inView = useRowsInView(
     requests.map((request) => request.messageId),
     scrollRef,
