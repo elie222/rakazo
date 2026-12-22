@@ -202,14 +202,7 @@ function FieldInput({
 }
 
 /** Fields to add a record to a list, or to change one; draws nothing for a reader who may not. */
-export function RecordForm({
-  list: given,
-  record,
-  fields,
-  defaults,
-  submitLabel,
-  onSaved,
-}: {
+type RecordFormProps = {
   list?: PageCollection;
   record?: PageRecord;
   fields?: string[];
@@ -217,7 +210,20 @@ export function RecordForm({
   defaults?: Values;
   submitLabel?: string;
   onSaved?: (record: PageRecord) => void;
-}) {
+};
+
+export function RecordForm(props: RecordFormProps) {
+  return <RecordEditor key={JSON.stringify([props.list?.id, props.record?.id])} {...props} />;
+}
+
+function RecordEditor({
+  list: given,
+  record,
+  fields,
+  defaults,
+  submitLabel,
+  onSaved,
+}: RecordFormProps) {
   const words = useWords();
   const list = asList(given);
   const editing = record?.values ? record : undefined;
