@@ -759,7 +759,43 @@ describe("append-only run transcript boundaries", () => {
     expect(changed.policy.getDecision()?.turnReuse).toMatchObject({
       reason: "digest",
       historyChanged: true,
+      firstChangedMessage: 4,
     });
+  });
+
+  it("checks a resumed prefix against the saved model request and keeps fresh tool output", () => {
+    const run = driver(request({ contextStrategy: "retrieval" }, 0));
+    for (const id of ["a", "b", "c"]) run.act(run.send(), id, id.repeat(24000));
+    const sent = run.send();
+    const proof = run.policy.checkpointProof()!;
+    run.act(sent, "resume", "latest tool result");
+    function resume(cacheProof?: typeof proof) {
+      const turnCheckpoint = serializeTurnCheckpoint({
+        version: 1,
+        provider: model.provider,
+        model: model.id,
+        systemPrompt: run.state.systemPrompt,
+        pendingToolCallId: "resume",
+        messages: [...sent.messages, ...run.messages.slice(-2)],
+        cacheProof,
+      });
+      const restored = restoreTurnCheckpoint(turnCheckpoint, model);
+      const input = request({ contextStrategy: "retrieval", turnCheckpoint }, 0);
+      const policy = createRuntimeContextPolicy(input, undefined, {
+        checkpointProof: restored.cacheProof,
+      });
+      const next = policy.prepareContext({ ...run.state, messages: restored.messages }, model);
+      expect(JSON.stringify(next)).toContain("latest tool result");
+      expect(extendsPrevious(sent, next)).toBe(cacheProof === proof);
+      return policy.getDecision()?.turnReuse;
+    }
+    expect(resume()).toMatchObject({ reason: "checkpoint" });
+    expect(resume(proof)).toMatchObject({ reason: "retained", resumed: true });
+    expect(resume({ ...proof, digest: "0".repeat(64) })).toMatchObject({
+      reason: "digest",
+      resumed: true,
+    });
+    expect(resume({ ...proof, startedAt: 0 })).toMatchObject({ reason: "expired", resumed: true });
   });
 
   it("replays history edits after a checkpoint moves the run to another worker", () => {
