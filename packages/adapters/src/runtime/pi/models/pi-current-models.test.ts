@@ -38,6 +38,40 @@ describe("current model compatibility", () => {
   });
 
   it.each([
+    ["claude-opus-5-6", "Claude Opus 5.6", { input: 4, output: 20, cacheRead: 0.2, cacheWrite: 5 }],
+    [
+      "claude-sonnet-5-6",
+      "Claude Sonnet 5.6",
+      { input: 2, output: 10, cacheRead: 0.1, cacheWrite: 2.5 },
+    ],
+  ] as const)("offers %s through anthropic ahead of Pi's catalog", (id, name, cost) => {
+    const provider = "anthropic";
+    const entries = listPiCatalog().filter(
+      (entry) => entry.provider === provider && entry.id === id,
+    );
+    expect(entries).toHaveLength(1);
+    expect(entries[0]).toMatchObject({
+      label: name,
+      images: true,
+      thinkingLevels: ["low", "medium", "high", "xhigh", "max"],
+      contextWindow: 1_000_000,
+      maxTokens: 128_000,
+      recommended: false,
+    });
+    const model = modelsForRequest({ model: { provider, id } }, provider).getModel(provider, id);
+    expect(model).toMatchObject({
+      id,
+      name,
+      api: "anthropic-messages",
+      contextWindow: 1_000_000,
+      maxTokens: 128_000,
+      cost,
+      // Edited history must drop mismatched thinking, not fail the request.
+      compat: { forceAdaptiveThinking: true, supportsMidConvoEffort: true },
+    });
+  });
+
+  it.each([
     [
       "mistral-5-nano",
       "Mistral 5 Nano",
