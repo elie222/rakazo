@@ -27,6 +27,7 @@ import { canDetachHome, sameComputer, withHomeEvictionLock } from "./home-cache-
 import { blockOwners, incrementalHomes } from "./home-incremental.js";
 import type { ExportCounts, WorkspaceStream } from "./home-object.js";
 import {
+  archiveDigest,
   downloadHome,
   exportsDiffer,
   objectKey,
@@ -714,11 +715,12 @@ export class ObjectAgentHomeStore extends LocalAgentHomeStore {
       base &&
       !changed &&
       (await reuseCheckpoint(
+        this.storage,
         this.records,
         botId,
         stored,
+        base,
         packHome(options.source, this.limits, this.saveLimits),
-        downloadHome(this.storage, stored, base, signal),
         signal,
       ))
     ) {
@@ -786,7 +788,7 @@ export class ObjectAgentHomeStore extends LocalAgentHomeStore {
     const discard = () => this.storage.delete([key]).catch(() => undefined);
     signal?.throwIfAborted();
     const started = performance.now();
-    const { archive, bytes, reused } = await uploadHome(
+    const { archive, bytes, reused, checkWritten } = await uploadHome(
       this.storage,
       stored,
       blocks ?? revision,
@@ -807,7 +809,10 @@ export class ObjectAgentHomeStore extends LocalAgentHomeStore {
     const verify = options.verify || this.compress || typeof options.source === "object";
     if (verify) {
       try {
-        if ((await this.archiveDigest(stored, revision, signal)) !== expected)
+        if (checkWritten) await checkWritten();
+        else if (
+          (await archiveDigest(this.storage, stored, revision, this.limits, signal)) !== expected
+        )
           throw new Error("Stored home does not match what was uploaded");
         if (typeof options.source === "object") await options.source.beforePublish();
         signal?.throwIfAborted();
@@ -827,6 +832,7 @@ export class ObjectAgentHomeStore extends LocalAgentHomeStore {
       "home.object.bytes": bytes,
       "home.reused.bytes": reused,
       "home.upload.ms": Math.round(uploaded - started),
+      "home.verify.full": verify && !checkWritten,
       "home.verify.ms": verify ? Math.round(performance.now() - uploaded) : undefined,
     });
     // Only a confirmed refusal discards the upload. An error may hide a committed update, so
@@ -888,7 +894,7 @@ export class ObjectAgentHomeStore extends LocalAgentHomeStore {
         winner.revision === base ||
         winner.storageId !== stored.storageId ||
         winner.restoreId !== restoreId ||
-        (await this.archiveDigest(winner, winner.revision)) !== expected
+        (await archiveDigest(this.storage, winner, winner.revision, this.limits)) !== expected
       )
         throw new HomeSaveConflictError();
       published = winner.revision;
@@ -972,15 +978,6 @@ export class ObjectAgentHomeStore extends LocalAgentHomeStore {
       await this.upload(botId, { base, verify: true, marker: await this.localRevision(botId) });
       return "uploaded";
     });
-  }
-
-  private async archiveDigest(stored: StoredHome, revision: string, signal?: AbortSignal) {
-    const digest = createHash("sha256");
-    await checkHomeArchive(
-      hashHomeArchive(downloadHome(this.storage, stored, revision, signal), digest, signal),
-      this.limits,
-    );
-    return digest.digest("hex");
   }
 }
 
