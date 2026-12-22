@@ -7,7 +7,10 @@ import { createUserDeviceAccess } from "./user-device.js";
 
 /** Focus decides who may start work. Each connection lives until its window closes. */
 export function createWindowDevices(
-  deps: Omit<Parameters<typeof createUserDeviceAccess>[0], "serverHeaders" | "fetch">,
+  deps: Omit<
+    Parameters<typeof createUserDeviceAccess>[0],
+    "serverHeaders" | "fetch" | "onLocalMcpChange"
+  >,
 ) {
   const connections = new Map<BrowserWindow, UserDeviceAccess>();
   return {
@@ -36,6 +39,10 @@ export function createWindowDevices(
           !win.isDestroyed() &&
           (deps.isActive?.() ?? true),
         serverHeaders: (url) => serverHeadersFor(url, setup),
+        // Settings in this window lists them, whichever window has focus now.
+        onLocalMcpChange: () => {
+          if (!win.isDestroyed()) win.webContents.send("desktop.device.localMcpChanged");
+        },
         fetch: (url, init) => session.fetch(url, { ...init, bypassCustomProtocolHandlers: true }),
       });
       connections.set(win, access);
