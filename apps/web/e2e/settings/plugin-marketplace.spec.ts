@@ -312,7 +312,10 @@ test("shows directly registered MCP servers in Integrations without catalog conn
     } else {
       await expect(server.getByText(name.charAt(0), { exact: true })).toBeVisible();
     }
-    await expect(server.getByRole("button")).toHaveCount(0);
+    // Rows say who can use a server; signing in and removing stay in MCP settings.
+    await expect(server.getByRole("button", { name: /Connect|Sign in|Remove|Delete/ })).toHaveCount(
+      0,
+    );
     const tone =
       label === "Connected"
         ? "text-success"
