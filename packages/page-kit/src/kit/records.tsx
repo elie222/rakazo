@@ -529,7 +529,12 @@ export function RecordTable({
       {add !== false && list.canCreate ? (
         <Button label={words.t("add")} onClick={() => setOpen({ defaults })} />
       ) : null}
-      <OpenRecord list={list} open={open} format={custom} onClose={() => setOpen(null)} />
+      <OpenRecord
+        list={list}
+        open={open}
+        format={custom}
+        onClose={() => setOpen((current) => (current === open ? null : current))}
+      />
     </div>
   );
 }
@@ -684,7 +689,12 @@ export function RecordBoard({
         </p>
       ) : null}
       <CutOff list={list} />
-      <OpenRecord list={list} open={open} format={custom} onClose={() => setOpen(null)} />
+      <OpenRecord
+        list={list}
+        open={open}
+        format={custom}
+        onClose={() => setOpen((current) => (current === open ? null : current))}
+      />
     </div>
   );
 }
