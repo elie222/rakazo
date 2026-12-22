@@ -737,16 +737,20 @@ describePostgres("computer stop (PostgreSQL)", () => {
   );
 
   it.each([
-    { start: "an abandoned", minutes: 6, leased: false, state: "stopped" },
-    { start: "a recent", minutes: 1, leased: false, state: "booting" },
-    { start: "a slow but live", minutes: 6, leased: true, state: "booting" },
-  ])("leaves $start start $state when its machine is gone", async ({ minutes, leased, state }) => {
-    const { bot, computer, sandbox, screenUrl } = await runningComputer();
+    { start: "an abandoned", minutes: 6, holder: undefined, state: "stopped" },
+    { start: "a recent", minutes: 1, holder: undefined, state: "booting" },
+    { start: "a person's slow", minutes: 6, holder: "manual", state: "booting" },
+    { start: "a run's slow", minutes: 6, holder: "run", state: "booting" },
+  ])("leaves $start start $state when its machine is gone", async ({ minutes, holder, state }) => {
+    const { id, bot, computer, thread, sandbox, screenUrl } = await runningComputer();
     await system.computer.update({
       where: { id: computer.id },
       data: { state: "booting", updatedAt: new Date(Date.now() - minutes * 60_000) },
     });
-    if (leased) {
+    if (holder === "run") {
+      await startRunningRun({ spaceId: id, userId: id, botId: bot.id, threadId: thread.id });
+    }
+    if (holder === "manual") {
       await system.computerExecutionLease.create({
         data: {
           computerId: computer.id,
