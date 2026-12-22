@@ -67,6 +67,9 @@ export interface SandboxProviderOptions {
   exeComputerImage?: string;
   exeCpus?: number;
   exeMemory?: string;
+  cloudflareUrl?: string;
+  cloudflareToken?: string;
+  cloudflareInstance?: string;
   localVmCli?: string;
   localVmComputerImage?: string;
   localVmCpus?: string;
