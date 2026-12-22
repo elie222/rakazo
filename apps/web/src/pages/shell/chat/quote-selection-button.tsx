@@ -33,14 +33,18 @@ export const QuoteSelectionButton = memo(function QuoteSelectionButton({
       return;
     }
     const rect = range.getBoundingClientRect();
-    const viewport = scrollRef.current?.getBoundingClientRect();
-    if (viewport && (rect.bottom <= viewport.top || rect.top >= viewport.bottom)) {
+    const scroller = scrollRef.current;
+    if (!scroller) return;
+    const viewport = scroller.getBoundingClientRect();
+    const visibleTop =
+      viewport.top + (Number.parseFloat(getComputedStyle(scroller).scrollPaddingTop) || 0);
+    if (rect.bottom <= visibleTop || rect.top >= viewport.bottom) {
       setPlacement(null);
       return;
     }
     const width = buttonRef.current?.offsetWidth ?? 0;
     const height = buttonRef.current?.offsetHeight ?? 0;
-    setPlacement(selectionPlacement(rect, width, height, window.innerWidth));
+    setPlacement(selectionPlacement(rect, width, height, window.innerWidth, visibleTop));
   };
   useLayoutEffect(update, [range]);
   useEventListener(window, "resize", update);

@@ -194,6 +194,7 @@ it("hides Cite while the selection is scrolled out of the transcript and restore
   Range.prototype.getBoundingClientRect = () => new DOMRect(100, top, 40, 20);
   render(baseProps(history()));
   const scroller = scrollRef.current!;
+  scroller.style.scrollPaddingTop = "48px";
   vi.spyOn(scroller, "getBoundingClientRect").mockReturnValue(new DOMRect(0, 80, 400, 400));
   selectText(container.querySelector('[data-message-id="m2"]')!, "cabins near");
   const pill = document.querySelector<HTMLElement>("[data-quote-selection]")!;
@@ -204,6 +205,11 @@ it("hides Cite while the selection is scrolled out of the transcript and restore
     });
   };
   expect(pill.style.visibility).not.toBe("hidden");
+  scroll(100);
+  expect(pill.style.visibility).toBe("hidden");
+  scroll(130);
+  expect(pill.style.visibility).not.toBe("hidden");
+  expect(pill.style.top).toBe("158px");
   scroll(50);
   expect(pill.style.visibility).toBe("hidden");
   scroll(490);
