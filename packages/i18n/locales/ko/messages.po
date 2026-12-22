@@ -5686,6 +5686,7 @@ msgid "Could not load"
 msgstr "불러올 수 없음"
 
 #: apps/mobile/components/bots/bot-sharing.tsx
+#: apps/mobile/lib/billing/access-gate.tsx
 msgid "Could not load access"
 msgstr "접근 권한을 불러오지 못했습니다"
 
@@ -6099,6 +6100,7 @@ msgstr "해당 서버에 연결할 수 없습니다"
 
 #: apps/mobile/components/inbox/inbox-error-state.tsx
 #: apps/mobile/lib/api/user-error.ts
+#: apps/mobile/lib/billing/access-gate.tsx
 #: apps/mobile/lib/pages/page-load-failure.tsx
 #: apps/web/src/components/account/PasskeyOffer.tsx
 #: apps/web/src/components/account/PasskeySettings.tsx
