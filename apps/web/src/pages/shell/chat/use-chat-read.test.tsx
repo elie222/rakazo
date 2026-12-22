@@ -294,3 +294,19 @@ describe("useChatRead Mark as Unread", () => {
     expect(sent()).toHaveLength(2);
   });
 });
+
+it.each([1, 2])("keeps the successful message hold when mark %i fails", async (failed) => {
+  await open({ group: groupG });
+  await settle(0);
+  latest.read.markGroupUnreadFrom(groupG.id, "first");
+  latest.read.markGroupUnreadFrom(groupG.id, "second");
+  for (const index of [1, 2]) {
+    await flush();
+    if (index === failed) requests[index]!.reject(new Error("offline"));
+    else requests[index]!.resolve();
+  }
+  await flush();
+  await focus();
+  expect(sent()).toHaveLength(3);
+  expect(latest.read.markedUnreadMessageId).toBe(failed === 1 ? "second" : "first");
+});
