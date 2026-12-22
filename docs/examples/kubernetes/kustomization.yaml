@@ -10,7 +10,7 @@ resources:
 # KUBERNETES_SANDBOX_COMPUTER_IMAGE in config.env.
 images:
   - name: ghcr.io/elie222/rakazo/app
-    digest: sha256:2cac746493c6595746802a68a7ce4d2ccf1f47585930071acd778500194f8fe5
+    digest: sha256:9a12299a900ce8ea9cd6460a2a963c90be9b9fc0c77b3f7e68ff0373f2985b22
 configMapGenerator:
   - name: rakazo-config
     namespace: rakazo
