@@ -133,6 +133,26 @@ describe("buildApprovalAskBlock", () => {
     expect(block).toHaveProperty("detail", expect.not.stringContaining("private-name"));
   });
 
+  it("offers only the new addresses for this bot and respects once-only policy", () => {
+    const emailPreview = {
+      blocked: ["copy@example.test"],
+      to: ["owner@example.test"],
+      cc: ["copy@example.test"],
+      subject: "Report",
+      text: "Done",
+    };
+    const card = (onceOnly: boolean) =>
+      buildApprovalAskBlock("effect", "send_email", {}, [], { emailPreview, onceOnly });
+    expect(card(false)).toMatchObject({
+      emailRecipients: emailPreview.blocked,
+      actions: [
+        { id: "allow" },
+        { id: "always", label: "Allow recipients for this bot" },
+        { id: "deny" },
+      ],
+    });
+    expect(card(true)).toMatchObject({ actions: [{ id: "allow" }, { id: "deny" }] });
+  });
   it("previews a subject-only email with the recipient alias", () => {
     const outgoingDraft = {
       kind: "email" as const,

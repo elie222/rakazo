@@ -608,6 +608,10 @@ describeWithDatabase("API authorization and resource isolation", () => {
       ["bots/revealWebhookSecret", { botId: "missing-bot" }],
       ["bots/emailAddress", { botId: "missing-bot" }],
       ["bots/emailAddresses"],
+      [
+        "bots/setEmailRecipient",
+        { botId: "missing-bot", address: "reports@example.test", allow: true },
+      ],
       ["bots/claimEmailAddress", { botId: "missing-bot", name: "intruder" }],
       ["groups/create", { name: "Nope", botIds: ["missing-a", "missing-b"] }],
       ["groups/list"],
@@ -1275,6 +1279,10 @@ describeWithDatabase("API authorization and resource isolation", () => {
       ["bots/archive", { botId: ownerBot.id }],
       ["bots/restore", { botId: ownerBot.id }],
       ["bots/emailAddress", { botId: ownerBot.id }],
+      [
+        "bots/setEmailRecipient",
+        { botId: ownerBot.id, address: "reports@example.test", allow: true },
+      ],
       ["bots/claimEmailAddress", { botId: ownerBot.id, name: "intruder-claim" }],
       ["threads/get", { botId: ownerBot.id }],
       ["threads/sideChats", { botId: ownerBot.id }],
