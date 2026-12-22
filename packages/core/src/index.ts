@@ -119,6 +119,7 @@ export * from "./locale/device-timezone.js";
 export * from "./locale/text-direction.js";
 export * from "./locale/translate.js";
 export * from "./locale/ui-locale.js";
+export * from "./mail/mailbox.js";
 export * from "./meetings/calendar-availability.js";
 export * from "./meetings/local-recording.js";
 export * from "./meetings/meeting-display.js";
