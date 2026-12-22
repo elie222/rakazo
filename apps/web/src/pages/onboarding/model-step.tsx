@@ -56,6 +56,7 @@ export function ModelStep({
     error,
     funding,
     needsPlan,
+    creditAmounts,
     amount,
     setAmount,
     offerCredits,
@@ -320,7 +321,7 @@ export function ModelStep({
               plan won’t renew.
             </Trans>
           </p>
-          <CreditAmountSelect monthly value={amount} onChange={setAmount} />
+          <CreditAmountSelect monthly offered={creditAmounts} value={amount} onChange={setAmount} />
         </div>
       ) : null}
       {error ? (
@@ -374,6 +375,7 @@ function CompatibleModelSelection({ model }: { model: OnboardingModel }) {
     modelId,
     discoverModels,
     probeError,
+    probeLabels,
     probeModels,
     probing,
     resetOpenAiCompatibleProbe,
@@ -391,6 +393,7 @@ function CompatibleModelSelection({ model }: { model: OnboardingModel }) {
         {probeModels.length && !manualModelId ? (
           <FoundModelPicker
             models={probeModels}
+            labels={probeLabels}
             value={modelId}
             onChange={(next) => {
               setManualModelId(next === CUSTOM_MODEL_OPTION);

@@ -77,7 +77,6 @@ export function SharePopover({
 }) {
   const { t } = useLingui();
   const shownOwner = accountDisplay(owner, t`You`);
-  const [copied, copy, copyFailed] = useCopyText();
   const shared = visibility === "link";
   const options: { value: PageVisibility; title: string; detail?: string; icon: ReactNode }[] = [
     {
@@ -197,32 +196,7 @@ export function SharePopover({
           </RadioGroup>
         </div>
         {visibility === "people" ? people : null}
-        {shared && shareUrl !== null ? (
-          <div className="mt-0.5 flex flex-col gap-2 px-4">
-            <div className="flex gap-2">
-              <Button
-                variant="ghost"
-                className={`${LINK_PILL} ${copied ? "text-success" : ""}`}
-                onClick={() => copy(shareUrl)}
-              >
-                {copied ? <Check className="size-[14px]" strokeWidth={1.8} /> : <CopyGlyph />}
-                <span className="truncate">
-                  {copied ? <Trans>Copied</Trans> : <Trans>Copy link</Trans>}
-                </span>
-              </Button>
-              <a href={shareUrl} target="_blank" rel="noopener noreferrer" className={LINK_PILL}>
-                <ArrowUpRight className="size-4" strokeWidth={1.6} />
-                <span className="truncate">
-                  <Trans>Open link</Trans>
-                </span>
-              </a>
-            </div>
-            {copyFailed ? <ManualCopy url={shareUrl} /> : null}
-            <span role="status" className="sr-only">
-              {copied ? t`Link copied` : ""}
-            </span>
-          </div>
-        ) : null}
+        {shared && shareUrl !== null ? <ShareLink key={shareUrl} shareUrl={shareUrl} /> : null}
         {error ? (
           <p role="alert" className="px-4 text-label text-destructive">
             {error}
@@ -230,6 +204,37 @@ export function SharePopover({
         ) : null}
       </PopoverContent>
     </Popover>
+  );
+}
+
+function ShareLink({ shareUrl }: { shareUrl: string }) {
+  const { t } = useLingui();
+  const [copied, copy, copyFailed] = useCopyText();
+  return (
+    <div className="mt-0.5 flex flex-col gap-2 px-4">
+      <div className="flex gap-2">
+        <Button
+          variant="ghost"
+          className={`${LINK_PILL} ${copied ? "text-success" : ""}`}
+          onClick={() => copy(shareUrl)}
+        >
+          {copied ? <Check className="size-[14px]" strokeWidth={1.8} /> : <CopyGlyph />}
+          <span className="truncate">
+            {copied ? <Trans>Copied</Trans> : <Trans>Copy link</Trans>}
+          </span>
+        </Button>
+        <a href={shareUrl} target="_blank" rel="noopener noreferrer" className={LINK_PILL}>
+          <ArrowUpRight className="size-4" strokeWidth={1.6} />
+          <span className="truncate">
+            <Trans>Open link</Trans>
+          </span>
+        </a>
+      </div>
+      {copyFailed ? <ManualCopy url={shareUrl} /> : null}
+      <span role="status" className="sr-only">
+        {copied ? t`Link copied` : ""}
+      </span>
+    </div>
   );
 }
 

@@ -62,6 +62,23 @@ vi.mock("react-native-safe-area-context", () => ({
   SafeAreaView: ({ children }: { children?: ReactNode }) => <div>{children}</div>,
 }));
 vi.mock("../../components/native/native-symbol", () => ({ NativeSymbol: () => null }));
+vi.mock("../../components/settings/settings-group", () => ({
+  useStackedSettings: () => false,
+  SettingsGroup: ({ children }: { children?: ReactNode }) => <div>{children}</div>,
+  SettingsRow: ({
+    title,
+    onPress,
+    disabled,
+  }: {
+    title: string;
+    onPress?: () => void;
+    disabled?: boolean;
+  }) => (
+    <button type="button" disabled={disabled} onClick={onPress}>
+      {title}
+    </button>
+  ),
+}));
 vi.mock("../../components/native/native-action-button", () => ({
   NativeActionButton: ({
     label,

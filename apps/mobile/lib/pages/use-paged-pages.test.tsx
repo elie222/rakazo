@@ -59,6 +59,29 @@ it("runs one Show more at a time, drops a page that started before a reload, and
   expect(items()).toEqual(["f", "a"]);
 });
 
+it("ignores a refresh retained by a pending change to another bot's pages", async () => {
+  const read = vi.mocked(rpc);
+  read.mockReset();
+  read.mockResolvedValueOnce({ items: [page("a")], nextCursor: null } as never);
+  read.mockResolvedValueOnce({ items: [page("b")], nextCursor: null } as never);
+  read.mockResolvedValueOnce({ items: [page("a")], nextCursor: null } as never);
+  function List({ botId }: { botId: string }) {
+    hook = usePagedPages({ botId });
+    return null;
+  }
+  await act(async () => root.render(createElement(List, { botId: "b1" })));
+  const change = deferred();
+  const done = change.promise.then(hook.refresh);
+  await act(async () => root.render(createElement(List, { botId: "b2" })));
+  expect(items()).toEqual(["b"]);
+  await act(async () => {
+    change.resolve();
+    await done;
+  });
+  expect(items()).toEqual(["b"]);
+  expect(read).toHaveBeenCalledTimes(2);
+});
+
 it("waits for the refreshed cursor before reading another page", async () => {
   const read = vi.mocked(rpc);
   read.mockReset();
@@ -177,4 +200,22 @@ it("starts from five again when the screen moves to another bot or a group", asy
   await act(async () => root.render(createElement(Owner, { owner: { groupId: "g1" } })));
   expect(read).toHaveBeenLastCalledWith("pages/list", { groupId: "g1", limit: 5 });
   read.mockReset();
+});
+
+it("hides the previous owner's pages while the next list is loading", async () => {
+  const read = vi.mocked(rpc);
+  read.mockReset();
+  read.mockResolvedValueOnce({ items: [page("a")], nextCursor: null } as never);
+  const next = deferred<unknown>();
+  read.mockReturnValueOnce(next.promise as never);
+  function List({ group }: { group: boolean }) {
+    hook = usePagedPages(group ? { groupId: "g1" } : { botId: "b1" });
+    return null;
+  }
+  await act(async () => root.render(createElement(List, { group: false })));
+  expect(items()).toEqual(["a"]);
+  await act(async () => root.render(createElement(List, { group: true })));
+  expect(hook.listed.status).toBe("loading");
+  await act(async () => next.resolve({ items: [page("b")], nextCursor: null }));
+  expect(items()).toEqual(["b"]);
 });

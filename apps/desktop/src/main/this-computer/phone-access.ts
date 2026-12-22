@@ -70,7 +70,7 @@ function isRfc1918Ipv4(address: string): boolean {
 
 const VIRTUAL_INTERFACE =
   /^(?:docker|br-|veth|virbr|vboxnet|vmnet|utun|tun|tap|wg|tailscale|bridge|awdl|llw|anpi|lo)/i;
-const PREFERRED_LAN_INTERFACE = /^(?:en\d|eth\d|wlan\d|wl[a-z0-9]|wi-fi|ethernet)/i;
+const PREFERRED_LAN_INTERFACE = /^(?:en[ops]?\d|eth\d|wlan\d|wl[a-z0-9]|wi-fi|ethernet)/i;
 
 /**
  * Picks the host's private LAN IPv4 address (RFC1918), skipping loopback, link-local,

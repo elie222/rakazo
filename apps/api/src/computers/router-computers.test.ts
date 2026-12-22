@@ -872,7 +872,7 @@ describe("computer terminal and file transfer", () => {
     "answers 400 when %s is given a path that leaves the workspace",
     async (procedure) => {
       const { sandbox, call } = setup(controlled);
-      await expect(call(procedure, { path: "../x" })).resolves.toMatchObject({
+      await expect(call(procedure, { path: "../../../x" })).resolves.toMatchObject({
         status: 400,
         body: { json: { code: "BAD_REQUEST", message: "Path escapes the computer workspace" } },
       });

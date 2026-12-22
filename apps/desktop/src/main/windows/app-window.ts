@@ -956,17 +956,6 @@ function oauthPopupWindowOptions(partition: string | null) {
     webPreferences: oauthPopupSessionPreferences(partition),
   };
 }
-/** The server the app window shows, unless it is the app-managed local stack. */
-export function remoteServerOrigin() {
-  if (
-    desktop.currentSetup?.mode === "new" ||
-    desktop.mainWindow === null ||
-    desktop.mainWindow.isDestroyed()
-  )
-    return null;
-  const target = appWindowTargets.get(desktop.mainWindow);
-  return target === undefined ? null : safeOrigin(target);
-}
 function safeOrigin(targetUrl: string) {
   try {
     return new URL(targetUrl).origin;

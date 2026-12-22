@@ -3,6 +3,7 @@ import type { SpendingCurrency, SpendingLimit, SpendingPeriod } from "@rakazo/co
 import { SPENDING_CURRENCIES } from "@rakazo/contracts";
 import { formatMinorAmount, parseLimitInput } from "@rakazo/core";
 import { writeSaved } from "@rakazo/core/query";
+import { spendingPeriods, spendingSpentSummary } from "@rakazo/i18n/billing";
 import { useFocusEffect } from "expo-router";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Alert, Platform, ScrollView, StyleSheet, View } from "react-native";
@@ -15,7 +16,6 @@ import {
 import { LoadFailure } from "../../components/ui/load-failure";
 import { MenuPickerMenu } from "../../components/ui/menu-picker";
 import { TextFieldDialog } from "../../components/ui/name-dialog";
-import { spendingSpentSummary } from "../../lib/account/spending-limit";
 import { errorText } from "../../lib/api/user-error";
 import { dateLocaleForUi, useUiLocale } from "../../lib/i18n/i18n";
 import { formatActivityRelativeTime } from "../../lib/inbox/activity";
@@ -96,9 +96,12 @@ export default function SpendingLimitSettings() {
       setDraft(current);
       return;
     }
+    const currencyLabel = (limit?.currency ?? "usd").toUpperCase();
+    const periodLabel =
+      periods.find((entry) => entry.key === (limit?.period ?? "month"))?.label ?? t`Monthly`;
     Alert.prompt(
       t`Spending limit`,
-      undefined,
+      `${periodLabel} (${currencyLabel})`,
       [
         { text: t`Cancel`, style: "cancel" },
         { text: t`Save`, onPress: (entered?: string) => saveAmount(entered ?? "") },
@@ -109,12 +112,7 @@ export default function SpendingLimitSettings() {
     );
   }
 
-  const periods: Array<{ key: SpendingPeriod; label: string }> = [
-    { key: "day", label: t`Daily` },
-    { key: "week", label: t`Weekly` },
-    { key: "month", label: t`Monthly` },
-    { key: "none", label: t`No reset` },
-  ];
+  const periods = spendingPeriods().map(({ value, label }) => ({ key: value, label }));
   const currencies = SPENDING_CURRENCIES.map((key) => ({ key, label: key.toUpperCase() }));
   const chooser = (
     label: string,
@@ -167,7 +165,12 @@ export default function SpendingLimitSettings() {
           <SettingsGroup>
             <SettingsRow
               accessibilityRole="button"
-              detail={limit ? spendingSpentSummary(locale, status.spent, limit) : undefined}
+              chevron="right"
+              detail={
+                limit
+                  ? spendingSpentSummary(dateLocaleForUi(locale), status.spent, limit)
+                  : undefined
+              }
               dimmed={pending}
               onPress={askAmount}
               title={t`Amount`}

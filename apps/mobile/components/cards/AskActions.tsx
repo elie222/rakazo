@@ -29,6 +29,7 @@ export function AskActions({
   approval,
   instructions,
   routineUpdate,
+  emailEnvelope,
   disabled,
   selectedAnswer,
   answerIsSeparate,
@@ -41,6 +42,7 @@ export function AskActions({
   approval: boolean;
   instructions?: string;
   routineUpdate?: boolean;
+  emailEnvelope?: boolean;
   disabled?: boolean;
   selectedAnswer?: string;
   answerIsSeparate?: boolean;
@@ -66,10 +68,10 @@ export function AskActions({
     : undefined;
   const customLetter = askOptionLetter(actions.length);
   // An approval's answers stack at one width; a phone has no room for three in a row.
-  const stacked = approval && !routineUpdate && instructions === undefined;
+  const stacked = approval && !routineUpdate && !emailEnvelope && instructions === undefined;
   const row = approval && !stacked;
   // These sit in the menu beside the card's title (AskTitle).
-  const menuAnswers = approvalMenuAnswers({ routineUpdate, actions });
+  const menuAnswers = approvalMenuAnswers({ routineUpdate, emailEnvelope, actions });
   const displayActions =
     instructions !== undefined
       ? actions.flatMap((action) =>

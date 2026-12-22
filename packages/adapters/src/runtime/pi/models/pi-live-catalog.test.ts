@@ -276,6 +276,9 @@ describe("live catalog merge and execution", () => {
     "tts-1",
     "tts_1",
     "whisper-1",
+    "meta-llama/llama-prompt-guard-2-22m",
+    "meta-llama/llama-guard-4-12b",
+    "canopylabs/orpheus-v1-english",
     "transcribe",
     "gpt-audio",
     "gpt-realtime",
@@ -308,6 +311,10 @@ describe("live catalog merge and execution", () => {
     expect(liveCatalogEntry("opencode-go", "jev-1.14")).toBeUndefined();
     expect(liveCatalogEntry("opencode-go", "gemini-decision-1")).toBeUndefined();
     expect(liveCatalogEntry("opencode", "jev-1.14")).toBeUndefined();
+    expect(liveCatalogEntry("opencode-go", "jev-1.16")).toBeUndefined();
+    expect(liveCatalogEntry("opencode-go", "gemini-decision-2")).toBeUndefined();
+    expect(liveCatalogEntry("opencode", "jev-1.16")).toBeUndefined();
+    expect(liveCatalogEntry("opencode", "gemini-decision-2")).toBeUndefined();
   });
 });
 

@@ -73,6 +73,7 @@ export * from "./runs/lease-signals.js";
 export * from "./runs/other-members-runs.js";
 export * from "./runs/routine-items.js";
 export * from "./runs/routine-run-health.js";
+export * from "./runs/run-diagnostics.js";
 export * from "./runs/run-secrets.js";
 export * from "./runs/run-timing.js";
 export * from "./runs/run-turn-checkpoint.js";
@@ -100,6 +101,7 @@ export * from "./spaces/spaces.js";
 export * from "./speech/costs.js";
 export * from "./threads/approval-locks.js";
 export * from "./threads/chat-alerts.js";
+export * from "./threads/code-mode.js";
 export {
   eventsAfter,
   followThreadEvents,
@@ -123,3 +125,4 @@ export {
 export * from "./threads/thread-takeover.js";
 export * from "./threads/tool-questions.js";
 export * from "./threads/unread-inbox-chats.js";
+export * from "./threads/visible-messages.js";

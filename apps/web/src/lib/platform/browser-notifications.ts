@@ -79,7 +79,10 @@ export function shouldNotifyBrowser(
   const notifiable =
     (event.type === "thread.message.created" &&
       messageUnreadFor(event.payload, context.meId) &&
-      (event.payload.role === "bot" || memberMessageAlerts(event.payload))) ||
+      (event.payload.role === "bot" ||
+        (memberMessageAlerts(event.payload) &&
+          (!Array.isArray(event.payload.alertUserIds) ||
+            event.payload.alertUserIds.includes(context.meId))))) ||
     event.type === "run.failed" ||
     event.type === "run.cancelled";
   return (

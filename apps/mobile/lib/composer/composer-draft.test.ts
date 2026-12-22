@@ -148,3 +148,16 @@ it("migrates a legacy bot:<id> draft once into the first thread-qualified scope"
   expect(readComposerDraft(legacyScope).text).toBe("");
   expect(readComposerDraft(privateScope).text).toBe("");
 });
+
+it("retries legacy cleanup when clearing a migrated draft after a delete failure", () => {
+  const thread = { ...scope, threadKey: "bot:bot-1:retry" };
+  expect(writeComposerDraft(scope, "Send once", [])).toBe(true);
+  failing.remove = draftPath("document");
+  try {
+    expect(readComposerDraft(thread).text).toBe("Send once");
+  } finally {
+    failing.remove = "";
+  }
+  expect(writeComposerDraft(thread, "", [])).toBe(true);
+  expect(readComposerDraft(thread).text).toBe("");
+});

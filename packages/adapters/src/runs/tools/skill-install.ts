@@ -58,6 +58,12 @@ export async function installSkillOnComputer(
   const shown = `./${folder}`;
   if (installed === fingerprint) return shown;
   ctx.computer.checkpoint.markDirty();
+  // A failed update must not leave the previous version marked as complete.
+  await ctx.deps.sandbox.writeFile(
+    computer,
+    { path: target(STAMP_FILE), content: new TextEncoder().encode("pending") },
+    ctx.context,
+  );
   const files = Object.entries({ ...skill.files, "SKILL.md": skill.content });
   await mapConcurrent(files, WRITES_AT_ONCE, ([file, text]) =>
     ctx.deps.sandbox.writeFile(

@@ -8,11 +8,16 @@ export const SLASH_ACTIONS = [
   { id: "chat-settings" as const, label: "Chat Settings" },
   { id: "settings-general" as const, label: "Settings: General" },
   { id: "settings-usage" as const, label: "Settings: Usage" },
+  { id: "diagnose" as const, label: "Diagnose reply" },
   /** `/btw`: a private side chat beside a bot's chat. */
   { id: "side-chat" as const, label: "btw: Side chat" },
 ] as const;
 
 export type SlashActionId = (typeof SLASH_ACTIONS)[number]["id"];
+
+export function isDiagnoseCommand(text: string): boolean {
+  return text.trim().toLowerCase() === "/diagnose";
+}
 
 /** The words after a typed `/btw`, or null when the message is not one. */
 export function sideChatQuestion(text: string): string | null {

@@ -99,7 +99,8 @@ function PagePreview({
         if (!entry) return;
         if (!entry.isIntersecting) {
           const preview = livePreviews.get(key);
-          if (preview) preview.near = false;
+          if (preview && livePreviews.size > LIVE_PREVIEWS) preview.drop();
+          else if (preview) preview.near = false;
           return;
         }
         livePreviews.delete(key);

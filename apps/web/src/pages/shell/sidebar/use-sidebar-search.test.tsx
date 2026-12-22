@@ -6,6 +6,7 @@ import { act } from "react";
 import type { Root } from "react-dom/client";
 import { createRoot } from "react-dom/client";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import { ACTIVITY_MODE_KEY } from "../../../lib/preferences/activity-mode";
 import type { SidebarSearch } from "./use-sidebar-search";
 import { useSidebarSearch } from "./use-sidebar-search";
 
@@ -180,3 +181,30 @@ it.each(["result", "error"])(
     expect(latest.searchLoading).toBe(false);
   },
 );
+
+it("does not restart a closed search when another tab switches Activity on and off", async () => {
+  async function switchTabMode(active: boolean) {
+    await act(async () => {
+      if (active) localStorage.setItem(ACTIVITY_MODE_KEY, "1");
+      else localStorage.removeItem(ACTIVITY_MODE_KEY);
+      window.dispatchEvent(
+        new StorageEvent("storage", { key: ACTIVITY_MODE_KEY, storageArea: localStorage }),
+      );
+    });
+  }
+
+  await act(async () => latest.setSearchOpen(true));
+  await search("invoice");
+  await switchTabMode(true);
+  expect(latest.activityMode).toBe(true);
+  expect(requests[0]!.signal.aborted).toBe(true);
+  await act(async () => {
+    latest.setActivityFilters({ ...latest.activityFilters, query: "" });
+    latest.setSearchOpen(false);
+  });
+  await switchTabMode(false);
+  await act(async () => vi.advanceTimersByTime(200));
+  expect(requests).toHaveLength(1);
+  expect(latest.query).toBe("");
+  expect(latest.showSpaceSearch).toBe(false);
+});

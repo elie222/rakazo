@@ -11,7 +11,7 @@ import {
   TEAM_CHAT_RULES_MAX_LENGTH,
   ThinkingLevelSchema,
 } from "@rakazo/contracts";
-import { scheduleCreateBranch } from "./builtin-work.tool-definition.js";
+import { scheduleTimingBranches } from "./builtin-work.tool-definition.js";
 
 const childRoutineTargetProperties = {
   bot_id: { type: "string", description: "Id of a bot in this space." },
@@ -20,13 +20,7 @@ const childRoutineTargetProperties = {
 
 /** Same exactly-one-timing-method rule as schedule_create, without watches, plus the target bot. */
 const createChildRoutineInputSchema = {
-  oneOf: [
-    scheduleCreateBranch(["cron"], childRoutineTargetProperties),
-    scheduleCreateBranch(["every", "unit"], childRoutineTargetProperties),
-    scheduleCreateBranch(["runAt"], childRoutineTargetProperties),
-    scheduleCreateBranch(["delayMinutes"], childRoutineTargetProperties),
-    scheduleCreateBranch(["delaySeconds"], childRoutineTargetProperties),
-  ],
+  oneOf: scheduleTimingBranches(childRoutineTargetProperties),
 };
 
 const fleetBotTargetProperties = {
@@ -539,6 +533,18 @@ export const fleetTools: ConnectorTool[] = [
         reason: { type: "string", maxLength: 200, description: "Shown on the card." },
       },
       required: ["change"],
+      additionalProperties: false,
+    },
+  },
+  {
+    name: "diagnose",
+    description:
+      "Only on request or after a clear Rakazo failure, inspect the previous reply's server timings, tool delays and errors in this chat. Never routine checks. Report evidence, not guesses.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        messageId: { type: "string", description: "Earlier message to inspect instead." },
+      },
       additionalProperties: false,
     },
   },

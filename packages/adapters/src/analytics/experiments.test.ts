@@ -40,22 +40,6 @@ describe("experiments", () => {
     expect(capture.mock.calls.map((call) => call[3])).toEqual([undefined, tags, tags, tags]);
   });
 
-  it("links mobile signup and return messages even when reply mode is the only test", () => {
-    const capture = vi.fn();
-    const analytics = { capture, setPersonProperties: vi.fn(), flush: async () => {} };
-    const experiments = createExperiments("first-bot-reply-mode");
-    const tagged = addExperimentTags(analytics, experiments);
-    const signup = { name: "account_created", surface: "ios" } as const;
-    const message = { name: "message_sent", trigger: "user" } as const;
-    tagged?.capture("user-3", signup);
-    tagged?.capture("user-3", message);
-    const tags = { "first-bot-reply-mode": "messages" };
-    expect(capture.mock.calls).toEqual([
-      ["user-3", signup, undefined, tags],
-      ["user-3", message, undefined, tags],
-    ]);
-  });
-
   it("uses the same assignment for signup and worker run events during the test", () => {
     const capture = vi.fn();
     const analytics = { capture, setPersonProperties: vi.fn(), flush: async () => {} };

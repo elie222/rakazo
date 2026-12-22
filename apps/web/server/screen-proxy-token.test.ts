@@ -340,6 +340,8 @@ describe("a screen behind its provider's tunnel", () => {
     const { origin } = await startProxy();
     const nothing = createHttpServer();
     const deadScreen = await listen(nothing);
+    // Bind the tunnel before releasing the port so it cannot become the dead screen.
+    const tunnel = await providerTunnel(deadScreen, []);
     await close(nothing);
     const page = new URL(
       addScreenProxyCapability(
@@ -349,7 +351,7 @@ describe("a screen behind its provider's tunnel", () => {
         screenScope("view"),
         undefined,
         { authorization: `Bearer ${tunnelToken}` },
-        await providerTunnel(deadScreen, []),
+        tunnel,
       ),
     );
     expect(await upgrade(origin, novncSocketPath(page))).toBe("");

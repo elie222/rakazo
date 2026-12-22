@@ -316,6 +316,30 @@ describe("KubernetesSandboxProvider", () => {
     expect(create).not.toHaveBeenCalled();
   });
 
+  it("does not recreate a missing unmounted pod before the first save", async () => {
+    const create = vi.fn().mockResolvedValue(readyPod);
+    const provider = providerFor({
+      readNamespacedPod: vi
+        .fn()
+        .mockRejectedValueOnce(Object.assign(new Error("missing"), { code: 404 }))
+        .mockResolvedValue(readyPod),
+      createNamespacedPod: create,
+    });
+    await expect(
+      provider.provision(
+        {
+          botId: computer.botId,
+          homePath: "/unused",
+          providerKind: "kubernetes",
+          providerRef: computer.providerRef,
+          resumeOnly: true,
+        },
+        context,
+      ),
+    ).rejects.toMatchObject({ name: "SandboxNotFoundError" });
+    expect(create).not.toHaveBeenCalled();
+  });
+
   it("handles a create conflict by reconnecting to the matching pod", async () => {
     const read = vi
       .fn()

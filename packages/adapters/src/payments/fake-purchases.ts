@@ -127,14 +127,32 @@ export function fakePurchasePrisma(fixture: {
       purchases.find((row) => matches(row, where)) ?? null,
     findFirst: async ({ where }: { where: Row }) =>
       purchases.find((row) => matches(row, where)) ?? null,
-    findMany: async ({ where, select }: { where: Row; select?: Record<string, boolean> }) =>
-      purchases
-        .filter((row) => matches(row, where))
+    findMany: async ({
+      where,
+      select,
+      orderBy,
+      take,
+    }: {
+      where: Row;
+      select?: Record<string, boolean>;
+      orderBy?: Row[];
+      take?: number;
+    }) => {
+      const found = purchases.filter((row) => matches(row, where));
+      if (orderBy?.[0]?.nextPollAt === "asc" && orderBy[1]?.id === "asc") {
+        // Reconciliation selects only due rows and breaks ties by id.
+        found.sort(
+          (a, b) => a.nextPollAt!.getTime() - b.nextPollAt!.getTime() || a.id.localeCompare(b.id),
+        );
+      }
+      return found
+        .slice(0, take)
         .map((row) =>
           Object.fromEntries(
             Object.keys(select ?? { id: true }).map((key) => [key, row[key as keyof Purchase]]),
           ),
-        ),
+        );
+    },
     upsert: async ({ where, create }: { where: Row; create: Row }) => {
       const existing = purchases.find((row) => matches(row, where));
       if (existing) return existing;

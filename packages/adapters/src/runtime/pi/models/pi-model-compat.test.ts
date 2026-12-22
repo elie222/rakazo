@@ -81,12 +81,36 @@ describe("Mistral 5 compatibility models", () => {
   });
 });
 
+describe("Claude 5.6 compatibility models", () => {
+  it("adds Opus and Sonnet once, even when applied twice", () => {
+    const models = applyPiModelCompatibility(applyPiModelCompatibility(builtinModels()));
+    const ids = models
+      .getProvider("anthropic")!
+      .getModels()
+      .filter((model) => model.id.endsWith("-5-6"))
+      .map((model) => model.id);
+    expect(ids).toEqual(["claude-opus-5-6", "claude-sonnet-5-6"]);
+  });
+
+  it("keeps a native Claude 5.6 entry Pi already ships", () => {
+    const models = builtinModels();
+    const anthropic = models.getProvider("anthropic")!;
+    const base = models.getModel("anthropic", "claude-opus-5-5")!;
+    const native = { ...base, id: "claude-opus-5-6", name: "Native Opus" } as typeof base;
+    const listed = [...anthropic.getModels(), native];
+    models.setProvider({ ...anthropic, getModels: () => listed, getAllModels: () => listed });
+    const result = applyPiModelCompatibility(models).getProvider("anthropic")!.getModels();
+    expect(result.filter((model) => model.id === "claude-opus-5-6")).toEqual([native]);
+    expect(result.some((model) => model.id === "claude-sonnet-5-6")).toBe(true);
+  });
+});
+
 describe("provider compatibility boundaries", () => {
   it("keeps other providers unchanged", () => {
     const original = builtinModels();
-    const anthropic = original.getProvider("anthropic");
-    expect(anthropic).toBeDefined();
-    expect(applyPiModelCompatibility(original).getProvider("anthropic")).toBe(anthropic);
+    const xai = original.getProvider("xai");
+    expect(xai).toBeDefined();
+    expect(applyPiModelCompatibility(original).getProvider("xai")).toBe(xai);
   });
 });
 

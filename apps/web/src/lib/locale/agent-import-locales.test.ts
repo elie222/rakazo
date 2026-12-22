@@ -38,7 +38,10 @@ const catalog = (locale: string) =>
         references: (block.match(/^#: .*$/gm) ?? [])
           .flatMap((line) => line.slice(3).split(" "))
           .map((reference) => reference.replace(/:\d+$/, ""))
-          .filter((reference) => reference.startsWith("apps/web/")),
+          .filter(
+            (reference) =>
+              reference.startsWith("apps/web/") || reference.endsWith("/agent-import-errors.ts"),
+          ),
       };
     })
     .filter((entry) => entry.id);
