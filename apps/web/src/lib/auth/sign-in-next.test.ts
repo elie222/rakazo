@@ -1,13 +1,12 @@
 import { expect, it } from "vitest";
+import { adminPages } from "../../pages/auth/admin-pages.js";
 import { newAccountDestination, signInNext } from "./sign-in-next.js";
 
-it("returns to integration setup, plugin admin, MCP sign-in and invite links only", () => {
+it("returns to integration setup, MCP sign-in and invite links only", () => {
   expect(signInNext("/integrations/setup")).toBe("/integrations/setup");
   expect(signInNext("/account-data/export")).toBe("/account-data/export");
   expect(signInNext("/account-data/import")).toBe("/account-data/import");
   expect(signInNext("/account/api-keys")).toBe("/account/api-keys");
-  expect(signInNext("/admin/plugins")).toBe("/admin/plugins");
-  expect(signInNext("/admin/templates")).toBe("/admin/templates");
   expect(signInNext("/onboarding/model")).toBe("/onboarding/model");
   expect(signInNext("/onboarding/model/../../app")).toBeNull();
   expect(signInNext("/mcp/oauth/callback?code=c&state=s")).toBe(
@@ -65,8 +64,11 @@ it("returns to a bot's chat", () => {
   expect(signInNext("/app/bot/../../admin")).toBeNull();
 });
 
-it("returns to the admin page after sign-in", () => {
-  expect(signInNext("/admin")).toBe("/admin");
+it("returns to the admin menu and every page it lists", () => {
+  for (const next of ["/admin", ...adminPages.map((page) => page.path)])
+    expect(signInNext(next)).toBe(next);
+  for (const next of ["/admin/../app", "/admin//evil.test", "/admin/access?next=//evil.test"])
+    expect(signInNext(next)).toBeNull();
 });
 
 it("carries a pricing plan through sign-in or new-account onboarding", () => {

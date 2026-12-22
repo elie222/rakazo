@@ -54,6 +54,7 @@ import { remoteImagesPreference } from "./lib/preferences/remote-images-preferen
 import { QueryUserProvider, setQueryUser } from "./lib/query/query";
 import { rpc } from "./lib/query/rpc";
 import { useWorkspaceApps } from "./lib/use-lab";
+import { adminPages } from "./pages/auth/admin-pages";
 import { IntegrationCallbackPage } from "./pages/integrations/IntegrationCallback";
 import { ShellPage } from "./pages/Shell";
 import { AppRailLayout } from "./pages/shell/app-rail";
@@ -122,22 +123,8 @@ const CollectionsPage = lazyComponent(() =>
 const MailPage = lazyComponent(() =>
   import("./pages/space/Mail").then((module) => module.MailPage),
 );
-const AdminDefaultsPage = lazyComponent(() =>
-  import("./pages/auth/AdminDefaultsPage").then((module) => module.AdminDefaultsPage),
-);
 const AdminPage = lazyComponent(() =>
   import("./pages/auth/AdminPage").then((module) => module.AdminPage),
-);
-const AdminPluginsPage = lazyComponent(() =>
-  import("./pages/plugins/AdminPluginsPage").then((module) => module.AdminPluginsPage),
-);
-const AdminBotTemplatesPage = lazyComponent(() =>
-  import("./pages/bot-templates/AdminBotTemplatesPage").then(
-    (module) => module.AdminBotTemplatesPage,
-  ),
-);
-const AdminAccessPage = lazyComponent(() =>
-  import("./pages/auth/AdminAccessPage").then((module) => module.AdminAccessPage),
 );
 const NavLinkPage = lazyComponent(() =>
   import("./pages/NavLinkPage").then((module) => module.NavLinkPage),
@@ -459,26 +446,13 @@ function SessionApp() {
                 path="/admin"
                 element={user ? <AdminPage /> : <Navigate to="/sign-in?next=/admin" replace />}
               />
-              <Route
-                path="/admin/plugins"
-                element={
-                  user ? (
-                    <AdminPluginsPage />
-                  ) : (
-                    <Navigate to="/sign-in?next=/admin/plugins" replace />
-                  )
-                }
-              />
-              <Route
-                path="/admin/templates"
-                element={
-                  user ? (
-                    <AdminBotTemplatesPage />
-                  ) : (
-                    <Navigate to="/sign-in?next=/admin/templates" replace />
-                  )
-                }
-              />
+              {adminPages.map(({ path, Page }) => (
+                <Route
+                  key={path}
+                  path={path}
+                  element={user ? <Page /> : <Navigate to={`/sign-in?next=${path}`} replace />}
+                />
+              ))}
               <Route
                 path="/join/:invitationId"
                 element={
@@ -507,22 +481,6 @@ function SessionApp() {
                   ) : (
                     <DefaultAuthRedirect next={pathname} keepNextWhenOpen />
                   )
-                }
-              />
-              <Route
-                path="/admin/defaults"
-                element={
-                  user ? (
-                    <AdminDefaultsPage />
-                  ) : (
-                    <Navigate to="/sign-in?next=/admin/defaults" replace />
-                  )
-                }
-              />
-              <Route
-                path="/admin/access"
-                element={
-                  user ? <AdminAccessPage /> : <Navigate to="/sign-in?next=/admin/access" replace />
                 }
               />
               <Route

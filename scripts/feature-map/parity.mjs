@@ -24,7 +24,8 @@ function webRoutes() {
   const mapped = [...app.matchAll(/\{\[((?:\s*"[^"]+",?)+)\s*\]\.map\(\(path\)/g)].flatMap(
     (match) => [...match[1].matchAll(/"([^"]+)"/g)].map((entry) => entry[1]),
   );
-  return [...single, ...mapped];
+  const admin = listIn("apps/web/src/pages/auth/admin-pages.ts", /([\s\S]*)/, /path: "([^"]+)"/g);
+  return [...single, ...mapped, ...admin];
 }
 
 function mobileRoutes(folder = "") {

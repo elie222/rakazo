@@ -10,6 +10,7 @@ import { PageLoading } from "../../components/PageLoading";
 import { WindowChrome } from "../../components/WindowChrome";
 import { useSpaceQueries } from "../../lib/query/query";
 import { errorDetails } from "../../lib/query/user-error";
+import { adminPages } from "./admin-pages";
 import { ServerUpdateSection } from "./ServerUpdateSection";
 
 export function AdminPage() {
@@ -58,34 +59,15 @@ export function AdminPage() {
               {freshness.data ? <ReleaseFreshnessNotice {...freshness.data} /> : null}
               <ServerUpdateSection enabled={me.data?.isAdmin === true} />
               <nav className="space-y-1">
-                <Link to="/admin/access" className={linkClass}>
-                  <Trans>Free access</Trans>
-                  <ChevronRight
-                    aria-hidden="true"
-                    className="text-muted-foreground rtl:rotate-180"
-                  />
-                </Link>
-                <Link to="/admin/plugins" className={linkClass}>
-                  <Trans>Plugin submissions</Trans>
-                  <ChevronRight
-                    aria-hidden="true"
-                    className="text-muted-foreground rtl:rotate-180"
-                  />
-                </Link>
-                <Link to="/admin/templates" className={linkClass}>
-                  <Trans>Shared bots</Trans>
-                  <ChevronRight
-                    aria-hidden="true"
-                    className="text-muted-foreground rtl:rotate-180"
-                  />
-                </Link>
-                <Link to="/admin/defaults" className={linkClass}>
-                  <Trans>Server defaults</Trans>
-                  <ChevronRight
-                    aria-hidden="true"
-                    className="text-muted-foreground rtl:rotate-180"
-                  />
-                </Link>
+                {adminPages.map(({ path, label }) => (
+                  <Link key={path} to={path} className={linkClass}>
+                    {t(label)}
+                    <ChevronRight
+                      aria-hidden="true"
+                      className="text-muted-foreground rtl:rotate-180"
+                    />
+                  </Link>
+                ))}
               </nav>
             </>
           )}
