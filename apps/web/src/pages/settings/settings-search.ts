@@ -4,6 +4,7 @@ import type { LabFeature } from "@rakazo/contracts";
 import { labCopy } from "@rakazo/i18n/workspace-apps";
 import { useEffect, useRef, useState } from "react";
 import { desktopBridge } from "../../lib/platform/desktop";
+import { useEventListener } from "../../lib/use-event-listener";
 import type { SettingsSection } from "../shell/shell-overlay-url";
 import type { SettingsNavItem } from "./settings-nav";
 
@@ -76,9 +77,14 @@ export function useSettingsSearch(
   const searchInput = useRef<HTMLInputElement>(null);
   const [jump, setJump] = useState<{ id: SettingsSection; label?: string } | null>(null);
   const scrollRef = useRef<HTMLDivElement>(null);
+  useEventListener(jump ? document : null, "focusin", () => setJump(null));
   useEffect(() => {
     const body = scrollRef.current;
     if (!jump || jump.id !== section || !body) return;
+    if (active) {
+      setJump(null);
+      return;
+    }
     body.scrollTop = 0;
     if (!jump.label) {
       setJump(null);
@@ -105,7 +111,7 @@ export function useSettingsSearch(
     });
     observer.observe(body, { childList: true, subtree: true });
     return () => observer.disconnect();
-  }, [jump, section]);
+  }, [active, jump, section]);
 
   function select(id: SettingsSection, label?: string) {
     setJump(active ? { id, label } : null);
