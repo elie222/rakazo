@@ -16,13 +16,14 @@ import { FAKE_VIDEO_BASE64 } from "./fake-media-assets.js";
 
 export function mediaHttpError(status: number, submitting = false): MediaGenerationError {
   if (submitting && (status === 400 || status === 422))
-    return new MediaGenerationError("invalid_input");
+    return new MediaGenerationError("invalid_input", `http_${status}`);
   return new MediaGenerationError(
     status === 429
       ? "rate_limit"
       : [401, 403].includes(status)
         ? "authentication"
         : "provider_failure",
+    `http_${status}`,
   );
 }
 
