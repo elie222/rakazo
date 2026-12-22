@@ -1,6 +1,7 @@
 import type { PageComment, PageImages, PageReview, PageSectionAnchor } from "@rakazo/contracts";
 import { pageLink, quotePageContent } from "../messages/page-links.js";
 import { newClientId } from "../primitives/client-id.js";
+import { sliceWellFormed } from "../primitives/slice-well-formed.js";
 
 type PageCommentDraft = Pick<PageComment, "version" | "body"> & PageSectionAnchor;
 export type PageCommentSubmission = PageCommentDraft & { submissionId: string };
@@ -86,6 +87,11 @@ export function pageCommentTarget(
 ) {
   const prefix = selection ? `“${selection.text}”\n\n` : "";
   return { anchor: selection?.anchor ?? anchor, prefix, maxLength: 4000 - prefix.length };
+}
+
+export function selectionComment(selected: string, anchor?: PageSectionAnchor) {
+  const text = selected.length > 1000 ? `${sliceWellFormed(selected, 999).trimEnd()}…` : selected;
+  return { text, ...(anchor ?? { section: sliceWellFormed(text, 200) }) };
 }
 
 export function selectionPlacement(
