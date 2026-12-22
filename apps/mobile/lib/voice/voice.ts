@@ -502,13 +502,21 @@ function openQueuedSpeech(opts: SpeechOptions): QueuedSpeech {
       engineChoices = botVoiceChoices();
       engine = undefined;
     }
-    engine ??= loadExpoSpeech().then(async (Speech) => {
-      void loadSpeechRate();
-      return {
-        Speech,
-        voice: opts.botId ? await voiceForBot(opts.botId).catch(() => undefined) : undefined,
-      };
-    });
+    if (!engine) {
+      const pending = loadExpoSpeech()
+        .then(async (Speech) => {
+          void loadSpeechRate();
+          return {
+            Speech,
+            voice: opts.botId ? await voiceForBot(opts.botId).catch(() => undefined) : undefined,
+          };
+        })
+        .catch((error: unknown) => {
+          if (engine === pending) engine = undefined;
+          throw error;
+        });
+      engine = pending;
+    }
     return engine;
   };
   // The device voice plays an utterance itself; a hosted voice plays the audio rendered for it.
