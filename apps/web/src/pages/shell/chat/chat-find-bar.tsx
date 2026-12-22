@@ -80,7 +80,7 @@ export function ChatFindBar({
         const kept = selected ? next.findIndex((range) => sameStart(range, selected)) : -1;
         return {
           ranges: next,
-          index: kept === -1 ? Math.min(previous.index, next.length - 1) : kept,
+          index: kept === -1 ? Math.min(previous.index, Math.max(0, next.length - 1)) : kept,
         };
       });
     },
