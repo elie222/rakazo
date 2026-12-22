@@ -2,9 +2,11 @@ import { randomUUID } from "node:crypto";
 import type { PageAbility, PageAppView, PageState } from "@rakazo/contracts";
 import {
   abortableDelay,
+  createPageLists,
   createPageSourceFollower,
   deadlineSignal,
   followStream,
+  PAGE_LISTS_CHANGED,
   pageAskAnswer,
   pageCopyResult,
   pageSourceAnswer,
@@ -56,7 +58,7 @@ export type PageAppHost = {
  * key in a closure, so a page can report no click or key the person did not make.
  */
 function gestureGuard(key: string): string {
-  return `<script>(() => { const up = parent, key = ${JSON.stringify(key).replace(/</g, "\\u003c")}; document.currentScript.remove(); const apply = Reflect.apply, repeat = Object.getOwnPropertyDescriptor(KeyboardEvent.prototype, "repeat").get; const tell = () => up.postMessage({ type: "rakazo-page:gesture", key }, "*"); addEventListener("pointerup", (event) => { if (event.isTrusted) tell(); }, true); addEventListener("keydown", (event) => { if (event.isTrusted && !apply(repeat, event, [])) tell(); }, true); addEventListener("click", (event) => { const link = event.isTrusted && !event.defaultPrevented && event.target instanceof Element ? event.target.closest("a[href]") : null; if (!link) return; const href = link.getAttribute("href"); if (href.startsWith("#")) { event.preventDefault(); try { document.getElementById(decodeURIComponent(href.slice(1)))?.scrollIntoView(); } catch {} } else if (/^https?:\\/\\//i.test(href) || /^mailto:/i.test(href)) { event.preventDefault(); up.postMessage({ type: "rakazo-page:open-link", url: link.href }, "*"); } }); })();</script>`;
+  return `<script>(() => { const up = parent, key = ${JSON.stringify(key).replace(/</g, "\\u003c")}; document.currentScript.remove(); const apply = Reflect.apply, repeat = Object.getOwnPropertyDescriptor(KeyboardEvent.prototype, "repeat").get; const tell = (drop) => up.postMessage({ type: "rakazo-page:gesture", key, drop }, "*"); addEventListener("pointerup", (event) => { if (event.isTrusted) tell(); }, true); addEventListener("drop", (event) => { if (event.isTrusted) tell(true); }, true); addEventListener("keydown", (event) => { if (event.isTrusted && !apply(repeat, event, [])) tell(); }, true); addEventListener("click", (event) => { const link = event.isTrusted && !event.defaultPrevented && event.target instanceof Element ? event.target.closest("a[href]") : null; if (!link) return; const href = link.getAttribute("href"); if (href.startsWith("#")) { event.preventDefault(); try { document.getElementById(decodeURIComponent(href.slice(1)))?.scrollIntoView(); } catch {} } else if (/^https?:\\/\\//i.test(href) || /^mailto:/i.test(href)) { event.preventDefault(); up.postMessage({ type: "rakazo-page:open-link", url: link.href }, "*"); } }); })();</script>`;
 }
 
 /** JSON with object keys sorted, since the database keeps its own key order. */
@@ -109,9 +111,26 @@ export function createPageAppController(api: PageAppApi, host: PageAppHost) {
   let gestureKey = "";
   let usedGesture: string | null = null;
   let consenting = false;
+  /** The lists of the shown frame; each new frame waits for its own first click or key. */
+  let lists = pageLists();
   /** The live sources of the shown frame, read again on the server's signals. */
   let sources: { frame: number; follower: ReturnType<typeof sourceFollower> } | null = null;
   stopped.signal.addEventListener("abort", () => sources?.follower.stop(), { once: true });
+
+  function pageLists() {
+    const noticed = (error: unknown) => {
+      if (isRemoved(error)) fail(error);
+      throw error;
+    };
+    return createPageLists({
+      read: (input) => api.readList(input).catch(noticed),
+      write: (input) => api.writeList(input).catch(noticed),
+    });
+  }
+
+  function listsChanged() {
+    if (frame.id) host.pushSource(`${FRAME_ORIGIN}/${frame.id}`, PAGE_LISTS_CHANGED);
+  }
 
   function show(next: PageAppScreen) {
     screen = next;
@@ -190,6 +209,7 @@ export function createPageAppController(api: PageAppApi, host: PageAppHost) {
       lang: desktopLocale(),
       // This app reads the page's live sources itself, as its owner.
       live: true,
+      lists: true,
       // Values not saved yet are the reader's latest, over the server's older copy.
       state: { ...next.page.readerState, ...unsaved },
       ask,
@@ -197,6 +217,7 @@ export function createPageAppController(api: PageAppApi, host: PageAppHost) {
     gestureKey = randomUUID();
     sources?.follower.stop();
     sources = null;
+    lists = pageLists();
     frame = {
       id: frame.id + 1,
       document: withSandboxedArtifactCsp(
@@ -236,11 +257,13 @@ export function createPageAppController(api: PageAppApi, host: PageAppHost) {
     while (!stopped.signal.aborted) {
       try {
         let opened = false;
-        for await (const _ of api.changes(stopped.signal)) {
+        for await (const changed of api.changes(stopped.signal)) {
+          // A new stream may follow a gap in which a list changed.
+          if (!opened || changed === "lists") listsChanged();
           // Every stream opens with a signal, so only a later one shows the stream holds.
           if (opened) delay = 1_000;
           opened = true;
-          refresh();
+          if (changed === "page") refresh();
         }
       } catch (error) {
         if (isRemoved(error)) return fail(error);
@@ -310,9 +333,12 @@ export function createPageAppController(api: PageAppApi, host: PageAppHost) {
     }
   }
 
+  const isGesture = (gesture: unknown): gesture is string =>
+    typeof gesture === "string" && gesture.startsWith(`${gestureKey}:`);
+
   /** A fresh click or key, used at most once: what copy, links and questions each need. */
   function takeGesture(gesture: unknown): boolean {
-    if (typeof gesture !== "string" || !gesture.startsWith(`${gestureKey}:`)) return false;
+    if (!isGesture(gesture)) return false;
     if (gesture === usedGesture) return false;
     usedGesture = gesture;
     return true;
@@ -394,8 +420,13 @@ export function createPageAppController(api: PageAppApi, host: PageAppHost) {
     frameDocument: (id: number) => (id === frame.id ? frame.document : null),
     message: async (data: unknown, from: unknown) => {
       if (from !== `${FRAME_ORIGIN}/${frame.id}`) return null;
-      const request = frameRequest(data);
-      return request ? answer(request, (data as { gesture?: unknown }).gesture) : null;
+      const gesture = (data as { gesture?: unknown } | null)?.gesture;
+      return new Promise((resolve, reject) => {
+        if (lists.receive(data, isGesture(gesture), resolve)) return;
+        const request = frameRequest(data);
+        if (request) answer(request, gesture).then(resolve, reject);
+        else resolve(null);
+      });
     },
     view: () => view,
   };

@@ -68,7 +68,7 @@ Names: ${ICON_LIST}.
 - Status {tone?}: a short status word in a tinted pill, e.g. <Status tone="success">Shipped</Status>; tone "neutral" or none is grey.
 - Rows {rows: [{title, lead?, detail?, meta?, status?: {label, tone}, icon?}]}: a list; lead sits in a narrow column before the title, the status follows the title in its tone, meta sits at the right.
 - Steps {steps: [{title, detail?, icon?}]}: a numbered sequence. Checklist {items: [{text, done, meta?, id?}], saveAs?}: progress. With saveAs (a usePageState key) the reader ticks items and the ticks are saved; done is where each starts.
-- Table {columns: string[], rows: cell[][], align?: ("auto" | "start" | "end" | "center")[], emphasis?: column, sortable?: boolean}: a cell is text, a number, {text, tone?} or a Status. Figures and single short words align to the end. Wide tables scroll sideways; long ones get a filter box and a sticky header; sortable makes headers sort.
+- Table {columns: string[], rows: cell[][], align?: ("auto" | "start" | "end" | "center")[], emphasis?: column, sortable?: boolean, onOpen?: (rowIndex) => void}: a cell is text, a number, {text, tone?} or a Status. Figures and single short words align to the end. Wide tables scroll sideways; long ones get a filter box and a sticky header; sortable makes headers sort; onOpen makes rows clickable.
 
 ### Charts
 - Plot {spec, data?}: reuse a render_plot chart with the same JSON spec and rows. Include only data readers may see.
@@ -91,8 +91,9 @@ LineChart, Columns, ColumnSeries, Scatter, Heatmap and CalendarHeatmap show exac
 - Segmented {options: (string | {value, label, count?})[], value, onChange}: tabs for switching views. Wraps onto more lines; the chosen tab always shows.
 Keep each control's value in useState, or in usePageState when the reader should find it again next time. A control placed straight in a Section or Grid is compact; inside your own element it is full size.
 - Button {label, onClick, variant?: "quiet" | "primary", disabled?}: one primary per group.
-- Select {label?, options: [{value, label}], value, onChange, placeholder?, disabled?}. Input {label?, value, onChange, placeholder?, type?: "text" | "number" | "search", min?: number}. Set min={0} on a number that can't go negative.
-- Toggle {label, value, onChange, disabled?}. Checkbox {label, value}: shows a recorded yes or no; the reader cannot change it, so a list the reader ticks off is a Checklist with saveAs. A number the reader steps (servings, quantity) is a row of Button "−", the value and Button "+". Input has no Enter or submit event: act on onChange, or put a Button beside it.
+- Select {label?, options: [{value, label}], value, onChange, placeholder?, disabled?}. Input {label?, value, onChange, placeholder?, type?: "text" | "number" | "search" | "date" | "email" | "url" | "tel", min?: number, onSubmit?: () => void}; onSubmit runs on Enter. Set min={0} on a number that can't go negative.
+- Toggle {label, value, onChange, disabled?}. Checkbox {label, value}: shows a recorded yes or no; the reader cannot change it, so a list the reader ticks off is a Checklist with saveAs. A number the reader steps (servings, quantity) is a row of Button "−", the value and Button "+".
+- TextArea {label?, value, onChange, placeholder?}: longer text. Dialog {open, title, onClose}: a panel over the page for one task.
 - LinkButton {label, href, variant?: "button" | "text"} and TextLink {href, children}: web or mail links, opened by the app.
 - CopyButton {label, text?, copiedLabel?}: copies text (else the label) and shows "Copied"; where copying is blocked it shows the text to select. For your own copy buttons call copyText(text), which resolves true once copied; navigator.clipboard is blocked in pages.
 - RunRoutineButton {label, routineId}: asks the owner to confirm running an existing routine in the same bot chat. Routines that use the owner’s paired computer must be run from Routines instead. It does not take prompt text or arguments.
@@ -166,4 +167,44 @@ function Dashboard() {
 }
 
 export default Dashboard;
+`;
+
+/** Added to the kit guide where the Space has lists. */
+export const PAGE_LISTS_GUIDE = `## Lists: pages people work in
+Connect a page to lists when someone wants an app they keep using: a tracker, a CRM, an inventory, a shared plan. The records live in the list, so you, the reader and other pages see the same ones. First create the lists with save_collection (or reuse one from list_collections), then declare them in the comment that opens the file:
+/* page-sources {"deals": {"collection": "<collection id>", "allow": ["create", "update", "delete"]}, "contacts": {"collection": "<collection id>"}} */
+- allow says what people may do from the page, usually all three; leave it out to only show the list. fields: ["<field id>"] limits which fields the page sees; use it when a shared page should hide some. At most 8 lists. Declare every list a relation field links to, so its records have names and can be picked.
+- useCollection("deals"), by its name in that comment, returns {name, fields, records: [{id, values, createdAt, updatedAt}], status: "loading" | "ready" | "error" | "unavailable", canCreate, canUpdate, canDelete, text(record, fieldId), title(record), create(values), update(recordId, values), remove(recordId)}. records is the whole list, last added first, and updates itself; sort it for the page, for example expenses by date and a plan by day and start time (text like 09:30). values are keyed by field id: numbers are numbers, dates "YYYY-MM-DD", select an option id, multi_select option ids, relation ids of linked records; a field with no value may be absent. text() gives the readable form (option label, linked titles, local date).
+- create, update and remove save to the list, return promises and need a click or key in the page first. Deleting offers Undo by itself.
+- RecordForm {list, fields?, defaults?, record?, submitLabel?, onSaved?}: inputs for each field and a button; without record it adds one. fields are field ids in order; defaults are starting values.
+- RecordTable {list, records?, fields?, format?, defaults?, add?}: sortable; a row opens the record to edit or delete, a yes/no field ticks in place, and an Add button adds one. Leave long text out of its fields; the opened record shows it. records is a filtered or sorted part of list.records; under a filtered table give defaults the filtered values, so an added record shows up there. format is {fieldId: (value, record) => node}, for example money. add={false} hides the button when a RecordForm is on the page.
+- RecordBoard {list, groupBy, records?, fields?, format?, add?}: a column per option of a select field; cards open and drag between columns; fields show under each title; pass format here too.
+These handle loading, errors, readers who can only view, and empty lists. Compute every total, count and chart from records in code, never write them in the page. While status is "loading" records is empty, so show figures only once it is "ready". Use useCollection with your own elements only for what these three cannot do.
+
+### Example
+/* page-sources {"expenses": {"collection": "<collection id>", "allow": ["create", "update", "delete"]}} */
+const money = (n) => new Intl.NumberFormat("en-US", { style: "currency", currency: "USD" }).format(n ?? 0);
+
+export default function Expenses() {
+  const expenses = useCollection("expenses");
+  const today = new Date().toLocaleDateString("en-CA");
+  const month = today.slice(0, 7);
+  const thisMonth = expenses.records.filter((r) => r.values.date?.startsWith(month));
+  const byDate = [...expenses.records].sort((a, b) => (b.values.date ?? "").localeCompare(a.values.date ?? ""));
+  const sum = (records) => records.reduce((total, r) => total + (r.values.amount ?? 0), 0);
+  const categories = (expenses.fields.find((f) => f.id === "category")?.options ?? [])
+    .map((o) => ({ label: o.label, value: sum(thisMonth.filter((r) => r.values.category === o.id)) }))
+    .filter((c) => c.value > 0)
+    .map((c) => ({ ...c, display: money(c.value) }));
+  return (
+    <Page title="Expenses">
+      {expenses.status === "ready" ? (
+        <Metrics metrics={[{ value: money(sum(thisMonth)), label: "This month" }, { value: String(thisMonth.length), label: "Expenses" }]} />
+      ) : null}
+      <Section heading="Add an expense"><RecordForm list={expenses} defaults={{ date: today }} /></Section>
+      {categories.length ? <Section heading="By category this month"><Bars bars={categories} /></Section> : null}
+      <Section heading="All expenses"><RecordTable list={expenses} records={byDate} format={{ amount: money }} add={false} /></Section>
+    </Page>
+  );
+}
 `;

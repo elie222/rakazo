@@ -174,7 +174,7 @@ it("opens integrations and keeps the existing account actions and links", async 
     "Mail",
     "Calendar",
     "Tasks",
-    "CRM",
+    "Lists",
     "Get the mobile app",
     "Docs",
     "Changelog",

@@ -723,7 +723,7 @@ function CalendarEntryDetailDialog({
                       onClick={onClose}
                     >
                       <ExternalLink data-icon="inline-start" aria-hidden="true" />
-                      <Trans>Open in CRM</Trans>
+                      <Trans>Open in Lists</Trans>
                     </Link>
                   ) : null}
                   {entry.routineId && entry.botId ? (
