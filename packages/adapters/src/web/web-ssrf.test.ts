@@ -441,6 +441,47 @@ describe("web SSRF policy", () => {
     expect(cancel).toHaveBeenCalledOnce();
   });
 
+  it("releases the stream lock when reading a truncated body prefix", async () => {
+    const fullCancel = vi.fn();
+    const fullResponse = new Response(
+      new ReadableStream<Uint8Array>({
+        start(controller) {
+          controller.enqueue(new TextEncoder().encode("short"));
+          controller.close();
+        },
+        cancel: fullCancel,
+      }),
+    );
+    const fullResult = await fetchSafeWebBytes("https://example.test/short", {
+      fetch: async () => fullResponse,
+      resolveHostname: publicResolver,
+      maxBytes: 100,
+      truncate: true,
+    });
+    expect(new TextDecoder().decode(fullResult.body)).toBe("short");
+    expect(fullResponse.body?.locked).toBe(false);
+    expect(fullCancel).not.toHaveBeenCalled();
+
+    const truncatedCancel = vi.fn(() => new Promise<void>(() => undefined));
+    const truncatedResponse = new Response(
+      new ReadableStream<Uint8Array>({
+        start(controller) {
+          controller.enqueue(new TextEncoder().encode("0123456789"));
+        },
+        cancel: truncatedCancel,
+      }),
+    );
+    const truncatedResult = await fetchSafeWebBytes("https://example.test/long", {
+      fetch: async () => truncatedResponse,
+      resolveHostname: publicResolver,
+      maxBytes: 4,
+      truncate: true,
+    });
+    expect(new TextDecoder().decode(truncatedResult.body)).toBe("0123");
+    expect(truncatedResponse.body?.locked).toBe(false);
+    expect(truncatedCancel).toHaveBeenCalledOnce();
+  });
+
   it("accepts a streamed body that stays under maxBytes", async () => {
     const stream = new ReadableStream<Uint8Array>({
       start(controller) {

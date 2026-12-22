@@ -423,16 +423,31 @@ async function readBodyPrefix(
   const reader = response.body.getReader();
   const prefix = new Uint8Array(maxBytes);
   let total = 0;
+  let finished = false;
   try {
     while (total < maxBytes) {
       const { done, value } = await withAbort(reader.read(), signal);
-      if (done) break;
+      if (done) {
+        finished = true;
+        break;
+      }
       const take = Math.min(value.byteLength, maxBytes - total);
       prefix.set(value.subarray(0, take), total);
       total += take;
     }
   } finally {
-    void Promise.resolve(reader.cancel()).catch(() => undefined);
+    if (!finished) {
+      try {
+        void Promise.resolve(reader.cancel()).catch(() => undefined);
+      } catch {
+        // Best-effort release, including injected streams that throw synchronously.
+      }
+    }
+    try {
+      reader.releaseLock();
+    } catch {
+      // Already cancelled or released.
+    }
   }
   return prefix.slice(0, total);
 }
