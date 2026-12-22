@@ -34,10 +34,15 @@ export function useSidebarSearch({
     Number(activityFilters.status !== "all") +
     Number(Boolean(activityFilters.dateRange.from)) +
     Number(Boolean(activityFilters.dateRange.to));
-  const toggleActivityMode = useCallback(() => {
+  // A storage event from another tab can also switch modes.
+  const [previousActivityMode, setPreviousActivityMode] = useState(activityMode);
+  if (previousActivityMode !== activityMode) {
+    setPreviousActivityMode(activityMode);
     setQuery("");
     setActivityFilters(emptyActivityFilters());
     setActivityFiltersExpanded(false);
+  }
+  const toggleActivityMode = useCallback(() => {
     activityModePreference.set(!activityModePreference.get());
   }, []);
   const spaceQuery = query.trim();
