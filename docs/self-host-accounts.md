@@ -441,9 +441,9 @@ There is nothing to configure or register. The page is the provider's own: it de
 sessions end, and does not lead back to Rakazo. This applies to anyone whose account is linked
 to SSO, however they signed in this time.
 
-Desktop opens the page in the default browser, where its SSO sign-in runs. Mobile and Exact end
-only the Rakazo session. So does every app when the provider lists no logout page or its discovery
-document could not be loaded.
+Desktop opens the page where its SSO sign-in runs: the default browser, or a window in the app
+when the browser cannot return to it. Mobile and Exact end only the Rakazo session. So does every
+app when the provider lists no logout page or its discovery document could not be loaded.
 
 ### Sign-in hints
 

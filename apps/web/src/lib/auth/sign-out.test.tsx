@@ -79,7 +79,18 @@ describe("signOut", () => {
 
   it.each([
     ["web", undefined, "https://identity.example.test/logout", []],
-    ["desktop", {}, "/sign-in", ["https://identity.example.test/logout"]],
+    [
+      "desktop signing in through the browser",
+      { sso: {} },
+      "/sign-in",
+      [["https://identity.example.test/logout", "_blank"]],
+    ],
+    [
+      "desktop signing in through its popup",
+      {},
+      "/sign-in",
+      [["https://identity.example.test/logout", "rakazo-sso-oauth"]],
+    ],
   ])("signs out at the identity provider on %s", async (_surface, bridge, assigned, opened) => {
     const open = vi.fn();
     vi.stubGlobal("open", open);
@@ -90,7 +101,7 @@ describe("signOut", () => {
     });
     await signOut("/sign-in");
     expect(location.assign).toHaveBeenCalledExactlyOnceWith(assigned);
-    expect(open.mock.calls.map(([url]) => url)).toEqual(opened);
+    expect(open.mock.calls.map(([url, target]) => [url, target])).toEqual(opened);
     // Going Back to sign-in must not start SSO by itself.
     expect(ssoAutoStartAllowed()).toBe(false);
   });

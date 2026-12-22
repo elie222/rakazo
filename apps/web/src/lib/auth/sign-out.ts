@@ -10,6 +10,7 @@ import { desktopBridge } from "../platform/desktop";
 import { clearSpaceSelection } from "../query/rpc";
 import { authClient } from "./auth";
 import { holdSsoAutoStart } from "./sso-auto-start";
+import { openSsoPopup } from "./sso-flow";
 
 /** Kept across the reload after a failed sign-out, so the fresh page can say it failed. */
 export const LOG_OUT_FAILED_KEY = "rakazo.logOutFailed";
@@ -39,9 +40,14 @@ export async function signOut(destination: string): Promise<void> {
     clearSpaceSelection();
     clearComposerDrafts();
     const provider = providerSignOutUrl(result.data);
-    // Desktop signs in through the user's browser, so the provider's session is there.
-    if (provider && desktopBridge()) window.open(provider, "_blank", "noopener,noreferrer");
-    window.location.assign(provider && !desktopBridge() ? provider : destination);
+    const desktop = desktopBridge();
+    if (provider && desktop) {
+      // Where sign-in ran, so where the provider's session is: the user's browser, or the app's
+      // own popup when the browser cannot return to the app.
+      if (desktop.sso) window.open(provider, "_blank", "noopener,noreferrer");
+      else openSsoPopup(provider);
+    }
+    window.location.assign(provider && !desktop ? provider : destination);
   } else {
     try {
       sessionStorage.setItem(LOG_OUT_FAILED_KEY, "1");

@@ -86,6 +86,11 @@ export function returnedTarget(href: string, callbacks: readonly URL[]): URL | n
     : null;
 }
 
+/** On desktop, a window inside the app that shares its cookies. */
+export function openSsoPopup(url: string): Window | null {
+  return window.open(url, SSO_CHANNEL, "popup,width=560,height=720");
+}
+
 /** Account linking and reauthentication share the desktop session through a popup. */
 export async function runSessionSsoFlow(
   begin: Begin,
@@ -119,7 +124,7 @@ export async function runSessionSsoFlow(
   };
   const unregister = registerSsoAttempt(cancel);
   try {
-    popup = window.open("about:blank", SSO_CHANNEL, "popup,width=560,height=720");
+    popup = openSsoPopup("about:blank");
     if (!popup) throw new Error(t`Could not continue`);
     const timeout = new Promise<never>((_resolve, reject) => {
       timer = setTimeout(() => reject(new Error(t`Could not continue`)), SSO_TIMEOUT_MS);
