@@ -340,9 +340,9 @@ export const Transcript = memo(function Transcript({
     return { visibleReceipts, items };
   }, [reactionView.visibleMessages, showToolActivity]);
   const exchanges = peerExchangeLines({ ...transcript, messages: visibleReceipts });
-  const shownMessages = visibleReceipts.filter(
-    (message) => !exchanges.lineOf.has(message.id) || exchanges.lines.has(message.id),
-  );
+  const inOwnRow = (message: ThreadMessage) =>
+    !exchanges.lineOf.has(message.id) || exchanges.lines.has(message.id);
+  const shownMessages = visibleReceipts.filter(inOwnRow);
   const pointPanel = use(PointPanelContext);
   const separatorIds = pointPanel ? new Set<string>() : timeSeparatorIds(shownMessages);
   const unreadDividerId = pointPanel
@@ -360,7 +360,7 @@ export const Transcript = memo(function Transcript({
           pointPanel.inExchange(message, pointPanel.since),
         ),
       )
-    : items;
+    : items.filter((item) => item.kind === "voiceChat" || inOwnRow(item.message));
   const shownItems = showTail ? exchangeItems.slice(-FIRST_FRAME_ROWS) : exchangeItems;
   const continuedSenderIds = continuedSenderMessageIds(shownItems, separatorIds, unreadDividerId);
   const activity = liveActivityLine(messages);
