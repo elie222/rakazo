@@ -54,6 +54,7 @@ beforeEach(() => {
 
 afterEach(async () => {
   await act(async () => root.unmount());
+  vi.useRealTimers();
   host.remove();
 });
 
@@ -109,11 +110,13 @@ describe("collection views", () => {
     expect(host.textContent).toContain("Prepare launch");
   });
 
-  it("names calendar weekdays in the app's language", async () => {
+  it("names the calendar month and weekdays in the app's language", async () => {
+    vi.useFakeTimers({ now: new Date(2024, 0, 15) });
     i18n.loadAndActivate({ locale: "es", messages: {} });
     await act(async () =>
       root.render(<CollectionCalendarView fields={fields} records={[]} onSelectRecord={vi.fn()} />),
     );
+    expect(host.textContent).toContain("enero de 2024");
     expect(host.textContent).toContain(["dom", "lun", "mar", "mié", "jue", "vie", "sáb"].join(""));
   });
 
