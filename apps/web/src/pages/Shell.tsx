@@ -198,7 +198,7 @@ function SpaceShell({ inbox }: { inbox: ReturnType<typeof useInboxNavigation> })
     openSpaceChat: openSpaceChatRef,
   });
   const { inGroup, routeChat, active, activeGroup, activeBotId, activeGroupId, userBubble } =
-    useActiveChat({ botId, groupId, startChat, bots, groups, now: snoozeNow });
+    useActiveChat({ botId, groupId, startChat, bots, groups, now: snoozeNow, openSpaceId });
   const { call, onCallBack, voiceCall, voice } = useBotCall({
     bot: inGroup ? undefined : active,
     phoneCallsEnabled: Boolean(bootstrapMe?.phoneCallsEnabled),

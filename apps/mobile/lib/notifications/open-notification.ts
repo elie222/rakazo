@@ -23,7 +23,7 @@ type NotificationNavigation = Pick<
 // Screens a notification may replace. Settings is closed for a notification either way.
 const replaceableScreens = new Set(["index", "thread", "group-thread", "(settings)"]);
 
-function findChatStack(root: NavigationState | undefined): NavigationState | undefined {
+export function findChatStack(root: NavigationState | undefined): NavigationState | undefined {
   let state: NavigationState | PartialState<NavigationState> | undefined = root;
   // Expo Router wraps the app's stack in its own root navigator.
   while (state?.stale === false) {

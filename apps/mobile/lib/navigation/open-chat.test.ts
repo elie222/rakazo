@@ -1,0 +1,77 @@
+import type { NavigationState } from "expo-router/react-navigation";
+import { deleteItemAsync } from "expo-secure-store";
+import { beforeEach, expect, it, vi } from "vitest";
+
+const { space } = vi.hoisted(() => ({ space: { id: "space-a" as string | null } }));
+vi.mock("expo-router/react-navigation", () => ({
+  CommonActions: { reset: (payload: unknown) => ({ type: "RESET", payload }) },
+}));
+vi.mock("../notifications/open-notification", () => ({
+  findChatStack: (state: NavigationState | undefined) => state,
+}));
+vi.mock("../api/api", () => ({ selectedSpaceId: () => space.id }));
+
+type Routes = { name: string; params?: object }[];
+const inbox = { name: "index" };
+const bot = { name: "thread", params: { botId: "bot-2", name: "Writer" } };
+
+/** One app process: its own module state over the storage the last one left. */
+async function launch(initial: Routes) {
+  vi.resetModules();
+  const { loadOpenChat, restoreOpenChat, forgetOpenChat } = await import("./open-chat");
+  await loadOpenChat();
+  let routes = initial;
+  let changed = () => {};
+  const go = async (next: Routes) => {
+    routes = next;
+    changed();
+    await vi.dynamicImportSettled();
+  };
+  restoreOpenChat({
+    getRootState: () => ({ key: "stack", routes }) as never,
+    addListener: ((_: string, listener: () => void) => {
+      changed = listener;
+      return () => {};
+    }) as never,
+    dispatch: ((action: { payload: { routes: Routes } }) => {
+      void go(action.payload.routes);
+    }) as never,
+  });
+  await vi.dynamicImportSettled();
+  return { go, forgetOpenChat, shown: () => routes.map(({ name, params }) => [name, params]) };
+}
+
+beforeEach(() => {
+  void deleteItemAsync("rakazo.open_chat");
+  space.id = "space-a";
+});
+
+it("reopens the chat that was open, with the list under it", async () => {
+  const first = await launch([inbox]);
+  await first.go([inbox, bot, { name: "(settings)" }]);
+  const next = await launch([inbox]);
+  expect(next.shown()).toEqual([
+    ["index", undefined],
+    ["thread", { ...bot.params, spaceId: "space-a" }],
+  ]);
+});
+
+it("opens the list after the chat was closed or the account signed out", async () => {
+  const first = await launch([inbox]);
+  await first.go([inbox, bot]);
+  await first.go([inbox]);
+  expect((await launch([inbox])).shown()).toHaveLength(1);
+  await first.go([inbox, bot]);
+  await first.forgetOpenChat();
+  expect((await launch([inbox])).shown()).toHaveLength(1);
+});
+
+it("keeps what a link opened, and skips a chat from another Space", async () => {
+  await (await launch([inbox])).go([inbox, bot]);
+  space.id = "space-b";
+  expect((await launch([inbox])).shown()).toHaveLength(1);
+  space.id = "space-a";
+  await (await launch([inbox])).go([inbox, bot]);
+  const share = [inbox, { name: "share" }];
+  expect((await launch(share)).shown().at(-1)?.[0]).toBe("share");
+});
