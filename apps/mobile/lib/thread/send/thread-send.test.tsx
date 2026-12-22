@@ -90,7 +90,7 @@ async function chat(
       sideThreadId,
       botId: "bot-1",
       readOnly: false,
-      threadKey: "bot-1",
+      threadKey: sideThreadId ?? "bot-1",
       history: {
         snapRef,
         pinnedAroundRef: { current: null },
@@ -167,6 +167,23 @@ async function chat(
       }),
   };
 }
+
+it("routes a side chat offer to its mounted draft while the main chat stays open", async () => {
+  const main = await chat([]);
+  const side = await chat([], {}, undefined, "side-1");
+  try {
+    const draft = () => main.sender().composerRef.current!.snapshot().promptText;
+    main.sender().composerRef.current!.addReply("Existing");
+    side.sender().offerText("Buy tea");
+    expect(draft()).toBe("Existing");
+    expect(side.sender().composerRef.current!.snapshot().promptText).toBe("Buy tea");
+  } finally {
+    await act(async () => {
+      side.root.unmount();
+      main.root.unmount();
+    });
+  }
+});
 
 it("keeps purchase offers out of a dictation send even when dictation starts during checkout", async () => {
   const view = await chat([], { botId: "bot-1", threadId: "chat" });

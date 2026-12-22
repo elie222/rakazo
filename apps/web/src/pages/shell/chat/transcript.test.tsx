@@ -189,6 +189,53 @@ it("shares the armed quote action with the pill and replaces quotes on new selec
   expect(props.onQuote).toHaveBeenCalledTimes(3);
 });
 
+it("hides Cite while the selection is scrolled out of the transcript and restores it on return", () => {
+  let top = 140;
+  let height = 20;
+  Range.prototype.getBoundingClientRect = () => new DOMRect(100, top, 40, height);
+  render({ ...baseProps(history()), floatingHeader: true });
+  const scroller = scrollRef.current!;
+  scroller.style.scrollPaddingTop = "48px";
+  vi.spyOn(scroller, "getBoundingClientRect").mockReturnValue(new DOMRect(0, 80, 400, 400));
+  selectText(container.querySelector('[data-message-id="m2"]')!, "cabins near");
+  const pill = document.querySelector<HTMLElement>("[data-quote-selection]")!;
+  const scroll = (next: number) => {
+    top = next;
+    act(() => {
+      scroller.dispatchEvent(new Event("scroll"));
+    });
+  };
+  expect(pill.style.visibility).not.toBe("hidden");
+  scroll(100);
+  expect(pill.style.visibility).toBe("hidden");
+  scroll(130);
+  expect(pill.style.visibility).not.toBe("hidden");
+  expect(pill.style.top).toBe("158px");
+  const button = pill.querySelector("button")!;
+  vi.spyOn(button, "offsetHeight", "get").mockReturnValue(28);
+  height = 600;
+  scroll(140);
+  expect(pill.style.top).toBe("444px");
+  height = 20;
+  scroll(50);
+  expect(pill.style.visibility).toBe("hidden");
+  scroll(490);
+  expect(pill.style.visibility).toBe("hidden");
+  scroll(140);
+  expect(pill.style.visibility).not.toBe("hidden");
+});
+
+it("keeps Cite visible in the top padding when the header sits above the transcript", () => {
+  Range.prototype.getBoundingClientRect = () => new DOMRect(100, 100, 40, 20);
+  render(baseProps(history()));
+  const scroller = scrollRef.current!;
+  scroller.style.scrollPaddingTop = "84px";
+  vi.spyOn(scroller, "getBoundingClientRect").mockReturnValue(new DOMRect(0, 80, 400, 400));
+  selectText(container.querySelector('[data-message-id="m2"]')!, "cabins near");
+  const pill = document.querySelector<HTMLElement>("[data-quote-selection]")!;
+  expect(pill.style.visibility).not.toBe("hidden");
+});
+
 it("clears the selection before quoting so the composer keeps its caret", () => {
   Range.prototype.getBoundingClientRect = () =>
     ({ top: 100, bottom: 120, left: 100, width: 40 }) as DOMRect;
