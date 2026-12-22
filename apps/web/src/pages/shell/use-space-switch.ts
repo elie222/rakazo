@@ -104,7 +104,11 @@ export function useOpenSpaceChat({
         void leaveOrganization(userId ?? null, previousEffective, spaceId);
         // Playback belongs to the conversation being left.
         speaker.stop();
-        navigate(destination());
+        // Resolving a link in its own space must not leave a second copy for Back.
+        const next = destination();
+        const { pathname, search, hash } = window.location;
+        if (next === pathname + search + hash) navigate(next, { replace: true });
+        else navigate(next);
         return "commit";
       };
       /** What `commit` decided once the shell could remount; a commit that threw abandoned. */
