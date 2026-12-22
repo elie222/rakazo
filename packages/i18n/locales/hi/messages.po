@@ -380,19 +380,19 @@ msgstr "{agent} को एक समूह में आमंत्रित �
 msgid "{amount} / {period}"
 msgstr "{amount} / {period}"
 
-#: apps/mobile/lib/account/spending-limit.ts
+#: packages/i18n/src/billing.ts
 msgid "{amount} a day"
 msgstr "{amount} प्रतिदिन"
 
-#: apps/mobile/lib/account/spending-limit.ts
+#: packages/i18n/src/billing.ts
 msgid "{amount} a month"
 msgstr "{amount} प्रति माह"
 
-#: apps/mobile/lib/account/spending-limit.ts
+#: packages/i18n/src/billing.ts
 msgid "{amount} a week"
 msgstr "{amount} प्रति सप्ताह"
 
-#: apps/mobile/lib/account/spending-limit.ts
+#: packages/i18n/src/billing.ts
 msgid "{amount} in total"
 msgstr "कुल {amount}"
 
@@ -400,19 +400,19 @@ msgstr "कुल {amount}"
 msgid "{amount} left"
 msgstr "{amount} शेष"
 
-#: apps/mobile/lib/account/spending-limit.ts
+#: packages/i18n/src/billing.ts
 msgid "{amount} spent"
 msgstr "{amount} खर्च हुए"
 
-#: apps/mobile/lib/account/spending-limit.ts
+#: packages/i18n/src/billing.ts
 msgid "{amount} spent this month"
 msgstr "इस महीने {amount} खर्च हुए"
 
-#: apps/mobile/lib/account/spending-limit.ts
+#: packages/i18n/src/billing.ts
 msgid "{amount} spent this week"
 msgstr "इस सप्ताह {amount} खर्च हुए"
 
-#: apps/mobile/lib/account/spending-limit.ts
+#: packages/i18n/src/billing.ts
 msgid "{amount} spent today"
 msgstr "आज {amount} खर्च हुए"
 
@@ -1007,38 +1007,6 @@ msgstr "{sender} रोलअप घंटे"
 msgid "{shared, plural, one {# shared connection} other {# shared connections}}"
 msgstr "{shared, plural, one {# साझा कनेक्शन} other {# साझा कनेक्शन}}"
 
-#: apps/web/src/components/billing/SpendingLimitSettings.tsx
-msgid "{shown} a day"
-msgstr "{shown} प्रति दिन"
-
-#: apps/web/src/components/billing/SpendingLimitSettings.tsx
-msgid "{shown} a month"
-msgstr "{shown} प्रति माह"
-
-#: apps/web/src/components/billing/SpendingLimitSettings.tsx
-msgid "{shown} a week"
-msgstr "{shown} प्रति सप्ताह"
-
-#: apps/web/src/components/billing/SpendingLimitSettings.tsx
-msgid "{shown} in total"
-msgstr "कुल {shown}"
-
-#: apps/web/src/components/billing/SpendingLimitSettings.tsx
-msgid "{shown} spent"
-msgstr "{shown} खर्च हुए"
-
-#: apps/web/src/components/billing/SpendingLimitSettings.tsx
-msgid "{shown} spent this month"
-msgstr "इस महीने {shown} खर्च हुए"
-
-#: apps/web/src/components/billing/SpendingLimitSettings.tsx
-msgid "{shown} spent this week"
-msgstr "इस सप्ताह {shown} खर्च हुए"
-
-#: apps/web/src/components/billing/SpendingLimitSettings.tsx
-msgid "{shown} spent today"
-msgstr "आज {shown} खर्च हुए"
-
 #: apps/web/src/components/messages/ArtifactFileCard.tsx
 msgid "{size} B"
 msgstr "{size} B"
@@ -1305,8 +1273,7 @@ msgstr "एक उत्तर में अधिकतम {MAX_REPLY_QUOTES} �
 msgid "A sandbox limits access to your computer for added security. Using {hostLabel} lets bots work with your local files and tools."
 msgstr "सैंडबॉक्स अतिरिक्त सुरक्षा के लिए आपके कंप्यूटर तक पहुँच सीमित करता है। {hostLabel} का उपयोग करने से बॉट आपकी लोकल फ़ाइलों और टूल के साथ काम कर सकते हैं।"
 
-#: apps/mobile/lib/bots/grok-bot-import.ts
-#: apps/web/src/lib/bots/agent-import-errors.ts
+#: packages/i18n/src/bots/agent-import-errors.ts
 msgid "A selected workspace file cannot be imported. Untick it and try again."
 msgstr "कार्यस्थान की चुनी गई एक फ़ाइल इंपोर्ट नहीं की जा सकती। उसे अनचेक करके फिर कोशिश करें।"
 
@@ -2007,21 +1974,20 @@ msgstr "सभी टास्क"
 msgid "All time"
 msgstr "अब तक"
 
-#. js-lingui-explicit-id
-#: packages/i18n/src/vault.ts
-msgid "Allow"
-msgstr "अनुमति दें"
-
 #: apps/mobile/app/(settings)/messaging.tsx
-#: apps/mobile/components/integrations/tool-permissions.tsx
 #: apps/mobile/lib/pages/page-widget.tsx
 #: apps/mobile/lib/personal-calendar/device-calendar.ts
 #: apps/mobile/lib/settings/ai-consent.ts
 #: apps/web/src/components/BotEmailAddressField.tsx
 #: apps/web/src/components/call/AiDataConsentDialog.tsx
 #: apps/web/src/components/settings/ApprovalRulesSettings.tsx
-#: apps/web/src/pages/plugins/tool-permissions.tsx
 #: apps/web/src/pages/settings/MessagingSettingsPanel.tsx
+#: packages/i18n/src/approval-action.ts
+msgid "Allow"
+msgstr "अनुमति दें"
+
+#. js-lingui-explicit-id
+#: packages/i18n/src/vault.ts
 msgid "Allow"
 msgstr "अनुमति दें"
 
@@ -2296,11 +2262,11 @@ msgstr "चैट में संदर्भ सहेजने और या�
 msgid "An HTTPS endpoint"
 msgstr "एक HTTPS एंडपॉइंट"
 
-#: apps/web/src/lib/bots/agent-import-errors.ts
+#: packages/i18n/src/bots/agent-import-errors.ts
 msgid "An imported API key could not be checked. Try again."
 msgstr "इंपोर्ट की गई एक API कुंजी जाँची नहीं जा सकी। दोबारा कोशिश करें।"
 
-#: apps/web/src/lib/bots/agent-import-errors.ts
+#: packages/i18n/src/bots/agent-import-errors.ts
 msgid "An imported API key could not be used. Untick it and try again."
 msgstr "इंपोर्ट की गई एक API कुंजी इस्तेमाल नहीं हो सकी। उसे अनचेक करके दोबारा कोशिश करें।"
 
@@ -2624,10 +2590,9 @@ msgstr "आर्टिफ़ैक्ट"
 msgid "Artist"
 msgstr "कलाकार"
 
-#: apps/mobile/components/integrations/tool-permissions.tsx
 #: apps/mobile/components/settings/approval-settings-rows.tsx
 #: apps/web/src/components/settings/ApprovalRulesSettings.tsx
-#: apps/web/src/pages/plugins/tool-permissions.tsx
+#: packages/i18n/src/approval-action.ts
 msgid "Ask"
 msgstr "पूछें"
 
@@ -3014,14 +2979,13 @@ msgstr "इसे अपने डेस्कटॉप में सेट क�
 msgid "Birds"
 msgstr "पक्षी"
 
-#. js-lingui-explicit-id
-#: packages/i18n/src/vault.ts
+#: apps/web/src/components/settings/ApprovalRulesSettings.tsx
+#: packages/i18n/src/approval-action.ts
 msgid "Block"
 msgstr "ब्लॉक करें"
 
-#: apps/mobile/components/integrations/tool-permissions.tsx
-#: apps/web/src/components/settings/ApprovalRulesSettings.tsx
-#: apps/web/src/pages/plugins/tool-permissions.tsx
+#. js-lingui-explicit-id
+#: packages/i18n/src/vault.ts
 msgid "Block"
 msgstr "ब्लॉक करें"
 
@@ -3171,8 +3135,7 @@ msgstr "पूछने के लिए बॉट"
 msgid "Bot's model"
 msgstr "बॉट का मॉडल"
 
-#: apps/mobile/app/(settings)/signup-survey.tsx
-#: apps/web/src/components/account/SignupSurvey.tsx
+#: packages/i18n/src/account/signup-survey.ts
 msgid "Both"
 msgstr "दोनों"
 
@@ -4730,8 +4693,7 @@ msgstr "अपना कनेक्ट करें"
 msgid "Connect OAuth"
 msgstr "OAuth कनेक्ट करें"
 
-#: apps/mobile/lib/bots/grok-bot-import.ts
-#: apps/web/src/lib/bots/agent-import-errors.ts
+#: packages/i18n/src/bots/agent-import-errors.ts
 msgid "Connect this model's provider first."
 msgstr "पहले इस मॉडल का प्रदाता कनेक्ट करें।"
 
@@ -7359,8 +7321,7 @@ msgstr "{setting} कस्टमाइज़ करें"
 msgid "Customize bot avatar"
 msgstr "बॉट अवतार अनुकूलित करें"
 
-#: apps/mobile/app/(settings)/spending-limit.tsx
-#: apps/web/src/components/billing/SpendingLimitSettings.tsx
+#: packages/i18n/src/billing.ts
 msgid "Daily"
 msgstr "रोज़"
 
@@ -7442,13 +7403,12 @@ msgstr "अस्वीकार किया गया"
 #: apps/mobile/app/(settings)/voice.tsx
 #: apps/mobile/app/bot-settings.tsx
 #: apps/mobile/components/bots/bot-look-picker.tsx
-#: apps/mobile/components/integrations/tool-permissions.tsx
 #: apps/web/src/components/computers/ComputerProviderSettings.tsx
 #: apps/web/src/pages/model-settings/deployment-model-settings.tsx
 #: apps/web/src/pages/model-settings/models-in-use.tsx
 #: apps/web/src/pages/model-settings/role-model-picker.tsx
-#: apps/web/src/pages/plugins/tool-permissions.tsx
 #: apps/web/src/pages/settings/VoiceSpeechModelRow.tsx
+#: packages/i18n/src/approval-action.ts
 #: packages/i18n/src/computer-usage.ts
 msgid "Default"
 msgstr "डिफ़ॉल्ट"
@@ -9196,8 +9156,7 @@ msgstr "शुरू करें"
 msgid "Get the mobile app"
 msgstr "मोबाइल ऐप पाएँ"
 
-#: apps/mobile/components/computers/computer-update-progress.tsx
-#: apps/web/src/components/computers/ComputerUpdateProgress.tsx
+#: packages/i18n/src/computer-usage.ts
 msgid "Getting ready"
 msgstr "तैयार हो रहा है"
 
@@ -9311,9 +9270,8 @@ msgid "Groups"
 msgstr "समूह"
 
 #: apps/mobile/app/(settings)/agent-import.tsx
-#: apps/mobile/lib/bots/grok-bot-import.ts
-#: apps/web/src/lib/bots/agent-import-errors.ts
 #: apps/web/src/pages/shell/bots/bot-export-picker.tsx
+#: packages/i18n/src/bots/agent-import-errors.ts
 msgid "Groups can have at most 10 bots."
 msgstr "एक समूह में ज़्यादा से ज़्यादा 10 बॉट्स हो सकते हैं।"
 
@@ -9917,9 +9875,8 @@ msgid "Instructions {position}"
 msgstr "निर्देश {position}"
 
 #: apps/mobile/app/(settings)/agent-import.tsx
-#: apps/mobile/lib/bots/grok-bot-import.ts
-#: apps/web/src/lib/bots/agent-import-errors.ts
 #: apps/web/src/pages/shell/bots/agent-import-plan.tsx
+#: packages/i18n/src/bots/agent-import-errors.ts
 msgid "Instructions are too long. Untick some files."
 msgstr "निर्देश बहुत लंबे हैं। कुछ फ़ाइलों से टिक हटाएँ।"
 
@@ -10068,7 +10025,7 @@ msgstr "इसकी बातचीत, फ़ाइलें और रूट�
 msgid "Its conversation, files, and routines will be permanently deleted. What should happen to its memories?"
 msgstr "इसकी बातचीत, फ़ाइलें और रूटीन्स स्थायी रूप से डिलीट हो जाएँगे। इसकी मेमोरी का क्या करें?"
 
-#: apps/web/src/lib/bots/agent-import-errors.ts
+#: packages/i18n/src/bots/agent-import-errors.ts
 msgid "Its instructions are longer than a bot can have."
 msgstr "इसके निर्देश किसी बॉट की सीमा से लंबे हैं।"
 
@@ -11347,7 +11304,7 @@ msgstr "महीना"
 #: apps/mobile/app/paywall.tsx
 #: apps/web/src/components/billing/PlanControls.tsx
 #: apps/web/src/components/billing/PlanUsage.tsx
-#: apps/web/src/components/billing/SpendingLimitSettings.tsx
+#: packages/i18n/src/billing.ts
 #: packages/i18n/src/cron.ts
 msgid "Monthly"
 msgstr "मासिक"
@@ -11562,9 +11519,8 @@ msgid "Needs an OAuth client ID"
 msgstr "OAuth क्लाइंट ID चाहिए"
 
 #: apps/mobile/app/(settings)/agent-import.tsx
-#: apps/mobile/lib/bots/grok-bot-import.ts
-#: apps/web/src/lib/bots/agent-import-errors.ts
 #: apps/web/src/pages/shell/bots/bot-export-picker.tsx
+#: packages/i18n/src/bots/agent-import-errors.ts
 msgid "Needs at least 2 imported bots."
 msgstr "कम से कम 2 बॉट्स इंपोर्ट करने होंगे।"
 
@@ -12111,8 +12067,7 @@ msgstr "कोई रिमोट MCP सर्वर नहीं मिला"
 msgid "No reply"
 msgstr "कोई जवाब नहीं"
 
-#: apps/mobile/app/(settings)/spending-limit.tsx
-#: apps/web/src/components/billing/SpendingLimitSettings.tsx
+#: packages/i18n/src/billing.ts
 msgid "No reset"
 msgstr "रीसेट नहीं"
 
@@ -12972,8 +12927,7 @@ msgstr "OTA {id}, {date}"
 msgid "Other"
 msgstr "अन्य"
 
-#: apps/mobile/components/integrations/tool-permissions.tsx
-#: apps/web/src/pages/plugins/tool-permissions.tsx
+#: packages/i18n/src/approval-action.ts
 msgid "Other actions"
 msgstr "अन्य क्रियाएँ"
 
@@ -13342,9 +13296,8 @@ msgstr "व्यक्ति"
 msgid "Persona"
 msgstr "व्यक्तित्व"
 
-#: apps/mobile/app/(settings)/signup-survey.tsx
 #: apps/mobile/app/index.tsx
-#: apps/web/src/components/account/SignupSurvey.tsx
+#: packages/i18n/src/account/signup-survey.ts
 msgid "Personal"
 msgstr "व्यक्तिगत"
 
@@ -13959,8 +13912,7 @@ msgstr "केवल-पढ़ने योग्य फ़ाइलें र�
 msgid "Read, reply to, and approve your bots' email conversations"
 msgstr "अपने बॉट्स की ईमेल बातचीत पढ़ें, उसका जवाब दें और उसे मंज़ूरी दें"
 
-#: apps/mobile/components/integrations/tool-permissions.tsx
-#: apps/web/src/pages/plugins/tool-permissions.tsx
+#: packages/i18n/src/approval-action.ts
 msgid "Reads"
 msgstr "पढ़ना"
 
@@ -14059,9 +14011,8 @@ msgstr "फिर से कनेक्ट करें"
 msgid "Reconnect OAuth"
 msgstr "OAuth पुनः कनेक्ट करें"
 
-#: apps/mobile/components/computers/computer-update-progress.tsx
 #: apps/web/src/App.tsx
-#: apps/web/src/components/computers/ComputerUpdateProgress.tsx
+#: packages/i18n/src/computer-usage.ts
 msgid "Reconnecting"
 msgstr "पुनः कनेक्ट हो रहा है"
 
@@ -14130,37 +14081,27 @@ msgstr "रिकॉर्डिंग: {0}"
 msgid "Recordings"
 msgstr "रिकॉर्डिंग"
 
-#. placeholder {0}: update.name
-#: apps/web/src/components/computers/ComputerUpdateProgress.tsx
-msgid "Recovering {0}’s Computer"
-msgstr "{0} का कंप्यूटर रिकवर हो रहा है"
-
-#: apps/mobile/components/computers/computer-update-progress.tsx
+#: packages/i18n/src/computer-usage.ts
 msgid "Recovering {name}’s Computer"
 msgstr "{name} का कंप्यूटर रिकवर हो रहा है"
 
-#: apps/mobile/components/computers/computer-update-progress.tsx
-#: apps/web/src/components/computers/ComputerUpdateProgress.tsx
+#: packages/i18n/src/computer-usage.ts
 msgid "Recovering Team Computer"
 msgstr "टीम कंप्यूटर रिकवर हो रहा है"
 
-#: apps/mobile/components/computers/computer-update-progress.tsx
-#: apps/web/src/components/computers/ComputerUpdateProgress.tsx
+#: packages/i18n/src/computer-usage.ts
 msgid "Recovery failed"
 msgstr "रिकवरी विफल रही"
 
-#: apps/mobile/components/computers/computer-update-progress.tsx
-#: apps/web/src/components/computers/ComputerUpdateProgress.tsx
+#: packages/i18n/src/computer-usage.ts
 msgid "Recovery is unavailable until the previous operation has stopped."
 msgstr "पिछला ऑपरेशन रुकने तक रिकवरी उपलब्ध नहीं है।"
 
-#: apps/mobile/components/computers/computer-update-progress.tsx
-#: apps/web/src/components/computers/ComputerUpdateProgress.tsx
+#: packages/i18n/src/computer-usage.ts
 msgid "Recovery restores the last saved workspace. Unsaved work may be lost."
 msgstr "रिकवरी आखिरी सहेजे गए कार्यक्षेत्र को बहाल करती है। बिना सहेजा गया काम खो सकता है।"
 
-#: apps/mobile/components/computers/computer-update-progress.tsx
-#: apps/web/src/components/computers/ComputerUpdateProgress.tsx
+#: packages/i18n/src/computer-usage.ts
 msgid "Recreating the computer"
 msgstr "कंप्यूटर फिर से बनाया जा रहा है"
 
@@ -14902,8 +14843,7 @@ msgstr "टास्क बहाल करें"
 msgid "Restored"
 msgstr "बहाल किया गया"
 
-#: apps/mobile/components/computers/computer-update-progress.tsx
-#: apps/web/src/components/computers/ComputerUpdateProgress.tsx
+#: packages/i18n/src/computer-usage.ts
 msgid "Restoring your workspace"
 msgstr "आपका वर्कस्पेस बहाल हो रहा है"
 
@@ -15430,8 +15370,7 @@ msgstr "सहेजा गया, लेकिन यह सर्वर लॉ
 msgid "Saved."
 msgstr "सहेजा गया।"
 
-#: apps/mobile/components/computers/computer-update-progress.tsx
-#: apps/web/src/components/computers/ComputerUpdateProgress.tsx
+#: packages/i18n/src/computer-usage.ts
 msgid "Saving your workspace"
 msgstr "आपका वर्कस्पेस सहेजा जा रहा है"
 
@@ -16739,13 +16678,11 @@ msgstr "कुछ गलत हो गया। फिर से कोशिश
 msgid "Something went wrong. Try again."
 msgstr "कुछ गलत हो गया। फिर से कोशिश करें।"
 
-#: apps/mobile/lib/bots/grok-bot-import.ts
-#: apps/web/src/lib/bots/agent-import-errors.ts
+#: packages/i18n/src/bots/agent-import-errors.ts
 msgid "Something with the same name was just added. Try again."
 msgstr "अभी इसी नाम से कुछ जोड़ा गया है। दोबारा कोशिश करें।"
 
-#: apps/mobile/lib/bots/grok-bot-import.ts
-#: apps/web/src/lib/bots/agent-import-errors.ts
+#: packages/i18n/src/bots/agent-import-errors.ts
 msgid "Something you chose cannot work here. Untick it and try again."
 msgstr "आपका चुना हुआ कुछ यहाँ काम नहीं कर सकता। उसे अनचेक करके दोबारा कोशिश करें।"
 
@@ -17413,7 +17350,7 @@ msgstr "यह URL जैसा नहीं दिखता"
 msgid "That group is busy. Try again in a moment."
 msgstr "वह ग्रुप व्यस्त है। थोड़ी देर बाद फिर कोशिश करें।"
 
-#: apps/web/src/lib/bots/agent-import-errors.ts
+#: packages/i18n/src/bots/agent-import-errors.ts
 msgid "That isn't a bot export from Rakazo."
 msgstr "यह Rakazo का बॉट एक्सपोर्ट नहीं है।"
 
@@ -17421,7 +17358,7 @@ msgstr "यह Rakazo का बॉट एक्सपोर्ट नहीं 
 msgid "That isn't a Grok Bot export. Choose the .zip or paste the Bot's whole reply."
 msgstr "यह Grok Bot का एक्सपोर्ट नहीं है। .zip फ़ाइल चुनें या बॉट का पूरा जवाब पेस्ट करें।"
 
-#: apps/web/src/lib/bots/agent-import-errors.ts
+#: packages/i18n/src/bots/agent-import-errors.ts
 msgid "That isn't a Grok Bot export. Paste the Bot's whole reply."
 msgstr "यह Grok बॉट एक्सपोर्ट नहीं है। बॉट का पूरा जवाब पेस्ट करें।"
 
@@ -17560,8 +17497,7 @@ msgstr "इस बॉट को जवाब देने के लिए प�
 msgid "The provider refused the key this bot used for its reply."
 msgstr "प्रोवाइडर ने वह कुंजी अस्वीकार कर दी जो इस बॉट ने अपने जवाब के लिए उपयोग की।"
 
-#: apps/mobile/lib/bots/grok-bot-import.ts
-#: apps/web/src/lib/bots/agent-import-errors.ts
+#: packages/i18n/src/bots/agent-import-errors.ts
 msgid "The reply looks cut off. Ask the Bot for the rest, then paste both."
 msgstr "जवाब अधूरा लगता है। बॉट से बाकी हिस्सा माँगें, फिर दोनों पेस्ट करें।"
 
@@ -17650,8 +17586,7 @@ msgstr "थीम"
 msgid "These files are too large to import."
 msgstr "ये फ़ाइलें इंपोर्ट के लिए बहुत बड़ी हैं।"
 
-#: apps/mobile/lib/bots/grok-bot-import.ts
-#: apps/web/src/lib/bots/agent-import-errors.ts
+#: packages/i18n/src/bots/agent-import-errors.ts
 msgid "These files or choices no longer match. Choose the files again."
 msgstr "ये फ़ाइलें या विकल्प अब मेल नहीं खाते। फ़ाइलें फिर से चुनें।"
 
@@ -17746,8 +17681,7 @@ msgstr "यह बैकअप पढ़ा नहीं जा सका।"
 msgid "This bot can't use this item. Change it in the Vault, or dismiss the request."
 msgstr "यह बॉट इस आइटम का इस्तेमाल नहीं कर सकता। इसे वॉल्ट में बदलें, या अनुरोध खारिज करें।"
 
-#: apps/mobile/lib/bots/grok-bot-import.ts
-#: apps/web/src/lib/bots/agent-import-errors.ts
+#: packages/i18n/src/bots/agent-import-errors.ts
 msgid "This bot has no name. Review it to give it one."
 msgstr "इस बॉट का कोई नाम नहीं है। नाम देने के लिए इसकी समीक्षा करें।"
 
@@ -17860,13 +17794,11 @@ msgstr "ऐप दोबारा शुरू करने पर यह ड्
 msgid "This email already has an account. Sign in the way you did before, then link this sign-in method in settings."
 msgstr "इस ईमेल का पहले से एक खाता है। पहले की तरह साइन इन करें, फिर सेटिंग्स में इस साइन-इन तरीके को लिंक करें।"
 
-#: apps/mobile/lib/bots/grok-bot-import.ts
-#: apps/web/src/lib/bots/agent-import-errors.ts
+#: packages/i18n/src/bots/agent-import-errors.ts
 msgid "This export is newer than Rakazo can read. Update Rakazo and try again."
 msgstr "यह एक्सपोर्ट इतना नया है कि Rakazo इसे पढ़ नहीं सकता। Rakazo अपडेट करें और फिर से कोशिश करें।"
 
-#: apps/mobile/lib/bots/grok-bot-import.ts
-#: apps/web/src/lib/bots/agent-import-errors.ts
+#: packages/i18n/src/bots/agent-import-errors.ts
 msgid "This export is too large to import."
 msgstr "यह एक्सपोर्ट इम्पोर्ट करने के लिए बहुत बड़ा है।"
 
@@ -17888,8 +17820,7 @@ msgstr "यह फ़ाइल इम्पोर्ट करने के ल�
 msgid "This file is too large to preview. Share it to open it in another app."
 msgstr "यह फ़ाइल प्रीव्यू के लिए बहुत बड़ी है। इसे किसी दूसरे ऐप में खोलने के लिए शेयर करें।"
 
-#: apps/mobile/lib/bots/grok-bot-import.ts
-#: apps/web/src/lib/bots/agent-import-errors.ts
+#: packages/i18n/src/bots/agent-import-errors.ts
 msgid "This import was already used. Choose the files again."
 msgstr "यह इंपोर्ट पहले ही इस्तेमाल हो चुका है। फ़ाइलें फिर से चुनें।"
 
@@ -18745,8 +18676,7 @@ msgstr "अपडेट करें"
 msgid "Update available"
 msgstr "अपडेट उपलब्ध है"
 
-#: apps/mobile/components/computers/computer-update-progress.tsx
-#: apps/web/src/components/computers/ComputerUpdateProgress.tsx
+#: packages/i18n/src/computer-usage.ts
 msgid "Update failed"
 msgstr "अपडेट विफल रहा"
 
@@ -18803,12 +18733,7 @@ msgstr "रूटीन \"{name}\" अपडेट किया गया"
 msgid "Updates"
 msgstr "अपडेट"
 
-#. placeholder {0}: update.name
-#: apps/web/src/components/computers/ComputerUpdateProgress.tsx
-msgid "Updating {0}’s Computer"
-msgstr "{0} का कंप्यूटर अपडेट हो रहा है"
-
-#: apps/mobile/components/computers/computer-update-progress.tsx
+#: packages/i18n/src/computer-usage.ts
 msgid "Updating {name}’s Computer"
 msgstr "{name} का कंप्यूटर अपडेट हो रहा है"
 
@@ -18816,8 +18741,7 @@ msgstr "{name} का कंप्यूटर अपडेट हो रहा 
 msgid "Updating server…"
 msgstr "सर्वर अपडेट हो रहा है…"
 
-#: apps/mobile/components/computers/computer-update-progress.tsx
-#: apps/web/src/components/computers/ComputerUpdateProgress.tsx
+#: packages/i18n/src/computer-usage.ts
 msgid "Updating Team Computer"
 msgstr "टीम कंप्यूटर अपडेट हो रहा है"
 
@@ -19400,9 +19324,8 @@ msgid "Weekends"
 msgstr "सप्ताहांत"
 
 #: apps/mobile/app/(settings)/account.tsx
-#: apps/mobile/app/(settings)/spending-limit.tsx
 #: apps/web/src/components/billing/PlanUsage.tsx
-#: apps/web/src/components/billing/SpendingLimitSettings.tsx
+#: packages/i18n/src/billing.ts
 msgid "Weekly"
 msgstr "हर हफ़्ते"
 
@@ -19616,8 +19539,7 @@ msgstr "स्नूज़ खत्म"
 msgid "Won't do"
 msgstr "नहीं करेंगे"
 
-#: apps/mobile/app/(settings)/signup-survey.tsx
-#: apps/web/src/components/account/SignupSurvey.tsx
+#: packages/i18n/src/account/signup-survey.ts
 msgid "Work"
 msgstr "काम"
 

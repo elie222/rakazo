@@ -374,19 +374,19 @@ msgstr "{agent} diundang ke sebuah grup"
 msgid "{amount} / {period}"
 msgstr "{amount} / {period}"
 
-#: apps/mobile/lib/account/spending-limit.ts
+#: packages/i18n/src/billing.ts
 msgid "{amount} a day"
 msgstr "{amount} per hari"
 
-#: apps/mobile/lib/account/spending-limit.ts
+#: packages/i18n/src/billing.ts
 msgid "{amount} a month"
 msgstr "{amount} per bulan"
 
-#: apps/mobile/lib/account/spending-limit.ts
+#: packages/i18n/src/billing.ts
 msgid "{amount} a week"
 msgstr "{amount} per minggu"
 
-#: apps/mobile/lib/account/spending-limit.ts
+#: packages/i18n/src/billing.ts
 msgid "{amount} in total"
 msgstr "Total {amount}"
 
@@ -394,19 +394,19 @@ msgstr "Total {amount}"
 msgid "{amount} left"
 msgstr "Tersisa {amount}"
 
-#: apps/mobile/lib/account/spending-limit.ts
+#: packages/i18n/src/billing.ts
 msgid "{amount} spent"
 msgstr "{amount} terpakai"
 
-#: apps/mobile/lib/account/spending-limit.ts
+#: packages/i18n/src/billing.ts
 msgid "{amount} spent this month"
 msgstr "{amount} terpakai bulan ini"
 
-#: apps/mobile/lib/account/spending-limit.ts
+#: packages/i18n/src/billing.ts
 msgid "{amount} spent this week"
 msgstr "{amount} terpakai minggu ini"
 
-#: apps/mobile/lib/account/spending-limit.ts
+#: packages/i18n/src/billing.ts
 msgid "{amount} spent today"
 msgstr "{amount} terpakai hari ini"
 
@@ -1001,38 +1001,6 @@ msgstr "Jam rekap {sender}"
 msgid "{shared, plural, one {# shared connection} other {# shared connections}}"
 msgstr "{shared, plural, other {# koneksi bersama}}"
 
-#: apps/web/src/components/billing/SpendingLimitSettings.tsx
-msgid "{shown} a day"
-msgstr "{shown} per hari"
-
-#: apps/web/src/components/billing/SpendingLimitSettings.tsx
-msgid "{shown} a month"
-msgstr "{shown} per bulan"
-
-#: apps/web/src/components/billing/SpendingLimitSettings.tsx
-msgid "{shown} a week"
-msgstr "{shown} per minggu"
-
-#: apps/web/src/components/billing/SpendingLimitSettings.tsx
-msgid "{shown} in total"
-msgstr "{shown} total"
-
-#: apps/web/src/components/billing/SpendingLimitSettings.tsx
-msgid "{shown} spent"
-msgstr "{shown} terpakai"
-
-#: apps/web/src/components/billing/SpendingLimitSettings.tsx
-msgid "{shown} spent this month"
-msgstr "{shown} terpakai bulan ini"
-
-#: apps/web/src/components/billing/SpendingLimitSettings.tsx
-msgid "{shown} spent this week"
-msgstr "{shown} terpakai minggu ini"
-
-#: apps/web/src/components/billing/SpendingLimitSettings.tsx
-msgid "{shown} spent today"
-msgstr "{shown} terpakai hari ini"
-
 #: apps/web/src/components/messages/ArtifactFileCard.tsx
 msgid "{size} B"
 msgstr "{size} B"
@@ -1299,8 +1267,7 @@ msgstr "Satu balasan dapat mengutip hingga {MAX_REPLY_QUOTES} bagian."
 msgid "A sandbox limits access to your computer for added security. Using {hostLabel} lets bots work with your local files and tools."
 msgstr "Sandbox membatasi akses ke komputer Anda demi keamanan tambahan. Menggunakan {hostLabel} memungkinkan bot bekerja dengan file dan alat lokal Anda."
 
-#: apps/mobile/lib/bots/grok-bot-import.ts
-#: apps/web/src/lib/bots/agent-import-errors.ts
+#: packages/i18n/src/bots/agent-import-errors.ts
 msgid "A selected workspace file cannot be imported. Untick it and try again."
 msgstr "Salah satu file ruang kerja yang dipilih tidak bisa diimpor. Hapus centangnya lalu coba lagi."
 
@@ -2001,21 +1968,20 @@ msgstr "Semua tugas"
 msgid "All time"
 msgstr "Sepanjang waktu"
 
-#. js-lingui-explicit-id
-#: packages/i18n/src/vault.ts
-msgid "Allow"
-msgstr "Izinkan"
-
 #: apps/mobile/app/(settings)/messaging.tsx
-#: apps/mobile/components/integrations/tool-permissions.tsx
 #: apps/mobile/lib/pages/page-widget.tsx
 #: apps/mobile/lib/personal-calendar/device-calendar.ts
 #: apps/mobile/lib/settings/ai-consent.ts
 #: apps/web/src/components/BotEmailAddressField.tsx
 #: apps/web/src/components/call/AiDataConsentDialog.tsx
 #: apps/web/src/components/settings/ApprovalRulesSettings.tsx
-#: apps/web/src/pages/plugins/tool-permissions.tsx
 #: apps/web/src/pages/settings/MessagingSettingsPanel.tsx
+#: packages/i18n/src/approval-action.ts
+msgid "Allow"
+msgstr "Izinkan"
+
+#. js-lingui-explicit-id
+#: packages/i18n/src/vault.ts
 msgid "Allow"
 msgstr "Izinkan"
 
@@ -2290,11 +2256,11 @@ msgstr "Layanan memori eksternal untuk menyimpan dan memanggil kembali konteks a
 msgid "An HTTPS endpoint"
 msgstr "Endpoint HTTPS"
 
-#: apps/web/src/lib/bots/agent-import-errors.ts
+#: packages/i18n/src/bots/agent-import-errors.ts
 msgid "An imported API key could not be checked. Try again."
 msgstr "Kunci API yang diimpor tidak dapat diperiksa. Coba lagi."
 
-#: apps/web/src/lib/bots/agent-import-errors.ts
+#: packages/i18n/src/bots/agent-import-errors.ts
 msgid "An imported API key could not be used. Untick it and try again."
 msgstr "Kunci API yang diimpor tidak dapat digunakan. Hapus centangnya dan coba lagi."
 
@@ -2618,10 +2584,9 @@ msgstr "Artefak"
 msgid "Artist"
 msgstr "Seniman"
 
-#: apps/mobile/components/integrations/tool-permissions.tsx
 #: apps/mobile/components/settings/approval-settings-rows.tsx
 #: apps/web/src/components/settings/ApprovalRulesSettings.tsx
-#: apps/web/src/pages/plugins/tool-permissions.tsx
+#: packages/i18n/src/approval-action.ts
 msgid "Ask"
 msgstr "Tanya"
 
@@ -3008,14 +2973,13 @@ msgstr "Atur di desktop Anda"
 msgid "Birds"
 msgstr "Burung"
 
-#. js-lingui-explicit-id
-#: packages/i18n/src/vault.ts
+#: apps/web/src/components/settings/ApprovalRulesSettings.tsx
+#: packages/i18n/src/approval-action.ts
 msgid "Block"
 msgstr "Blokir"
 
-#: apps/mobile/components/integrations/tool-permissions.tsx
-#: apps/web/src/components/settings/ApprovalRulesSettings.tsx
-#: apps/web/src/pages/plugins/tool-permissions.tsx
+#. js-lingui-explicit-id
+#: packages/i18n/src/vault.ts
 msgid "Block"
 msgstr "Blokir"
 
@@ -3165,8 +3129,7 @@ msgstr "Bot yang ditanya"
 msgid "Bot's model"
 msgstr "Model bot"
 
-#: apps/mobile/app/(settings)/signup-survey.tsx
-#: apps/web/src/components/account/SignupSurvey.tsx
+#: packages/i18n/src/account/signup-survey.ts
 msgid "Both"
 msgstr "Keduanya"
 
@@ -4724,8 +4687,7 @@ msgstr "Hubungkan milik saya"
 msgid "Connect OAuth"
 msgstr "Hubungkan OAuth"
 
-#: apps/mobile/lib/bots/grok-bot-import.ts
-#: apps/web/src/lib/bots/agent-import-errors.ts
+#: packages/i18n/src/bots/agent-import-errors.ts
 msgid "Connect this model's provider first."
 msgstr "Hubungkan penyedia model ini terlebih dahulu."
 
@@ -7353,8 +7315,7 @@ msgstr "Sesuaikan {setting}"
 msgid "Customize bot avatar"
 msgstr "Sesuaikan avatar bot"
 
-#: apps/mobile/app/(settings)/spending-limit.tsx
-#: apps/web/src/components/billing/SpendingLimitSettings.tsx
+#: packages/i18n/src/billing.ts
 msgid "Daily"
 msgstr "Harian"
 
@@ -7436,13 +7397,12 @@ msgstr "Ditolak"
 #: apps/mobile/app/(settings)/voice.tsx
 #: apps/mobile/app/bot-settings.tsx
 #: apps/mobile/components/bots/bot-look-picker.tsx
-#: apps/mobile/components/integrations/tool-permissions.tsx
 #: apps/web/src/components/computers/ComputerProviderSettings.tsx
 #: apps/web/src/pages/model-settings/deployment-model-settings.tsx
 #: apps/web/src/pages/model-settings/models-in-use.tsx
 #: apps/web/src/pages/model-settings/role-model-picker.tsx
-#: apps/web/src/pages/plugins/tool-permissions.tsx
 #: apps/web/src/pages/settings/VoiceSpeechModelRow.tsx
+#: packages/i18n/src/approval-action.ts
 #: packages/i18n/src/computer-usage.ts
 msgid "Default"
 msgstr "Default"
@@ -9190,8 +9150,7 @@ msgstr "Mulai"
 msgid "Get the mobile app"
 msgstr "Dapatkan aplikasi seluler"
 
-#: apps/mobile/components/computers/computer-update-progress.tsx
-#: apps/web/src/components/computers/ComputerUpdateProgress.tsx
+#: packages/i18n/src/computer-usage.ts
 msgid "Getting ready"
 msgstr "Sedang menyiapkan"
 
@@ -9305,9 +9264,8 @@ msgid "Groups"
 msgstr "Grup"
 
 #: apps/mobile/app/(settings)/agent-import.tsx
-#: apps/mobile/lib/bots/grok-bot-import.ts
-#: apps/web/src/lib/bots/agent-import-errors.ts
 #: apps/web/src/pages/shell/bots/bot-export-picker.tsx
+#: packages/i18n/src/bots/agent-import-errors.ts
 msgid "Groups can have at most 10 bots."
 msgstr "Setiap grup dapat berisi paling banyak 10 bot."
 
@@ -9911,9 +9869,8 @@ msgid "Instructions {position}"
 msgstr "Instruksi {position}"
 
 #: apps/mobile/app/(settings)/agent-import.tsx
-#: apps/mobile/lib/bots/grok-bot-import.ts
-#: apps/web/src/lib/bots/agent-import-errors.ts
 #: apps/web/src/pages/shell/bots/agent-import-plan.tsx
+#: packages/i18n/src/bots/agent-import-errors.ts
 msgid "Instructions are too long. Untick some files."
 msgstr "Instruksi terlalu panjang. Hapus centang beberapa file."
 
@@ -10062,7 +10019,7 @@ msgstr "Percakapan, file, dan rutinitasnya akan dihapus permanen. Bot yang dibua
 msgid "Its conversation, files, and routines will be permanently deleted. What should happen to its memories?"
 msgstr "Percakapan, file, dan rutinitasnya akan dihapus permanen. Apa yang harus dilakukan dengan memorinya?"
 
-#: apps/web/src/lib/bots/agent-import-errors.ts
+#: packages/i18n/src/bots/agent-import-errors.ts
 msgid "Its instructions are longer than a bot can have."
 msgstr "Instruksinya lebih panjang dari batas yang dapat dimiliki bot."
 
@@ -11341,7 +11298,7 @@ msgstr "Bulan"
 #: apps/mobile/app/paywall.tsx
 #: apps/web/src/components/billing/PlanControls.tsx
 #: apps/web/src/components/billing/PlanUsage.tsx
-#: apps/web/src/components/billing/SpendingLimitSettings.tsx
+#: packages/i18n/src/billing.ts
 #: packages/i18n/src/cron.ts
 msgid "Monthly"
 msgstr "Bulanan"
@@ -11556,9 +11513,8 @@ msgid "Needs an OAuth client ID"
 msgstr "Perlu ID klien OAuth"
 
 #: apps/mobile/app/(settings)/agent-import.tsx
-#: apps/mobile/lib/bots/grok-bot-import.ts
-#: apps/web/src/lib/bots/agent-import-errors.ts
 #: apps/web/src/pages/shell/bots/bot-export-picker.tsx
+#: packages/i18n/src/bots/agent-import-errors.ts
 msgid "Needs at least 2 imported bots."
 msgstr "Perlu mengimpor minimal 2 bot."
 
@@ -12105,8 +12061,7 @@ msgstr "Tidak ada server MCP jarak jauh yang ditemukan"
 msgid "No reply"
 msgstr "Tidak ada balasan"
 
-#: apps/mobile/app/(settings)/spending-limit.tsx
-#: apps/web/src/components/billing/SpendingLimitSettings.tsx
+#: packages/i18n/src/billing.ts
 msgid "No reset"
 msgstr "Tanpa reset"
 
@@ -12966,8 +12921,7 @@ msgstr "OTA {id}, {date}"
 msgid "Other"
 msgstr "Lainnya"
 
-#: apps/mobile/components/integrations/tool-permissions.tsx
-#: apps/web/src/pages/plugins/tool-permissions.tsx
+#: packages/i18n/src/approval-action.ts
 msgid "Other actions"
 msgstr "Tindakan lainnya"
 
@@ -13336,9 +13290,8 @@ msgstr "Orang"
 msgid "Persona"
 msgstr "Persona"
 
-#: apps/mobile/app/(settings)/signup-survey.tsx
 #: apps/mobile/app/index.tsx
-#: apps/web/src/components/account/SignupSurvey.tsx
+#: packages/i18n/src/account/signup-survey.ts
 msgid "Personal"
 msgstr "Pribadi"
 
@@ -13953,8 +13906,7 @@ msgstr "File hanya-baca tetap disimpan."
 msgid "Read, reply to, and approve your bots' email conversations"
 msgstr "Baca, balas, dan setujui percakapan email bot Anda"
 
-#: apps/mobile/components/integrations/tool-permissions.tsx
-#: apps/web/src/pages/plugins/tool-permissions.tsx
+#: packages/i18n/src/approval-action.ts
 msgid "Reads"
 msgstr "Pembacaan"
 
@@ -14053,9 +14005,8 @@ msgstr "Hubungkan ulang"
 msgid "Reconnect OAuth"
 msgstr "Hubungkan ulang OAuth"
 
-#: apps/mobile/components/computers/computer-update-progress.tsx
 #: apps/web/src/App.tsx
-#: apps/web/src/components/computers/ComputerUpdateProgress.tsx
+#: packages/i18n/src/computer-usage.ts
 msgid "Reconnecting"
 msgstr "Menghubungkan ulang"
 
@@ -14124,37 +14075,27 @@ msgstr "Rekaman: {0}"
 msgid "Recordings"
 msgstr "Rekaman"
 
-#. placeholder {0}: update.name
-#: apps/web/src/components/computers/ComputerUpdateProgress.tsx
-msgid "Recovering {0}’s Computer"
-msgstr "Memulihkan Komputer {0}"
-
-#: apps/mobile/components/computers/computer-update-progress.tsx
+#: packages/i18n/src/computer-usage.ts
 msgid "Recovering {name}’s Computer"
 msgstr "Memulihkan Komputer {name}"
 
-#: apps/mobile/components/computers/computer-update-progress.tsx
-#: apps/web/src/components/computers/ComputerUpdateProgress.tsx
+#: packages/i18n/src/computer-usage.ts
 msgid "Recovering Team Computer"
 msgstr "Memulihkan Komputer Tim"
 
-#: apps/mobile/components/computers/computer-update-progress.tsx
-#: apps/web/src/components/computers/ComputerUpdateProgress.tsx
+#: packages/i18n/src/computer-usage.ts
 msgid "Recovery failed"
 msgstr "Pemulihan gagal"
 
-#: apps/mobile/components/computers/computer-update-progress.tsx
-#: apps/web/src/components/computers/ComputerUpdateProgress.tsx
+#: packages/i18n/src/computer-usage.ts
 msgid "Recovery is unavailable until the previous operation has stopped."
 msgstr "Pemulihan tidak tersedia hingga operasi sebelumnya berhenti."
 
-#: apps/mobile/components/computers/computer-update-progress.tsx
-#: apps/web/src/components/computers/ComputerUpdateProgress.tsx
+#: packages/i18n/src/computer-usage.ts
 msgid "Recovery restores the last saved workspace. Unsaved work may be lost."
 msgstr "Pemulihan akan mengembalikan ruang kerja terakhir yang disimpan. Pekerjaan yang belum disimpan mungkin hilang."
 
-#: apps/mobile/components/computers/computer-update-progress.tsx
-#: apps/web/src/components/computers/ComputerUpdateProgress.tsx
+#: packages/i18n/src/computer-usage.ts
 msgid "Recreating the computer"
 msgstr "Membuat ulang komputer"
 
@@ -14896,8 +14837,7 @@ msgstr "Pulihkan tugas"
 msgid "Restored"
 msgstr "Dipulihkan"
 
-#: apps/mobile/components/computers/computer-update-progress.tsx
-#: apps/web/src/components/computers/ComputerUpdateProgress.tsx
+#: packages/i18n/src/computer-usage.ts
 msgid "Restoring your workspace"
 msgstr "Memulihkan ruang kerja Anda"
 
@@ -15424,8 +15364,7 @@ msgstr "Tersimpan, tetapi server ini hanya mengisi info masuk di situsnya sendir
 msgid "Saved."
 msgstr "Tersimpan."
 
-#: apps/mobile/components/computers/computer-update-progress.tsx
-#: apps/web/src/components/computers/ComputerUpdateProgress.tsx
+#: packages/i18n/src/computer-usage.ts
 msgid "Saving your workspace"
 msgstr "Menyimpan ruang kerja Anda"
 
@@ -16733,13 +16672,11 @@ msgstr "Terjadi kesalahan. Coba lagi."
 msgid "Something went wrong. Try again."
 msgstr "Terjadi kesalahan. Coba lagi."
 
-#: apps/mobile/lib/bots/grok-bot-import.ts
-#: apps/web/src/lib/bots/agent-import-errors.ts
+#: packages/i18n/src/bots/agent-import-errors.ts
 msgid "Something with the same name was just added. Try again."
 msgstr "Sesuatu dengan nama yang sama baru saja ditambahkan. Coba lagi."
 
-#: apps/mobile/lib/bots/grok-bot-import.ts
-#: apps/web/src/lib/bots/agent-import-errors.ts
+#: packages/i18n/src/bots/agent-import-errors.ts
 msgid "Something you chose cannot work here. Untick it and try again."
 msgstr "Salah satu pilihan Anda tidak dapat digunakan di sini. Hapus centangnya dan coba lagi."
 
@@ -17407,7 +17344,7 @@ msgstr "Itu tidak terlihat seperti URL"
 msgid "That group is busy. Try again in a moment."
 msgstr "Grup itu sedang sibuk. Coba lagi sebentar lagi."
 
-#: apps/web/src/lib/bots/agent-import-errors.ts
+#: packages/i18n/src/bots/agent-import-errors.ts
 msgid "That isn't a bot export from Rakazo."
 msgstr "Itu bukan ekspor bot dari Rakazo."
 
@@ -17415,7 +17352,7 @@ msgstr "Itu bukan ekspor bot dari Rakazo."
 msgid "That isn't a Grok Bot export. Choose the .zip or paste the Bot's whole reply."
 msgstr "Ini bukan hasil ekspor Grok Bot. Pilih file .zip atau tempel seluruh balasan bot."
 
-#: apps/web/src/lib/bots/agent-import-errors.ts
+#: packages/i18n/src/bots/agent-import-errors.ts
 msgid "That isn't a Grok Bot export. Paste the Bot's whole reply."
 msgstr "Itu bukan ekspor Bot Grok. Tempel seluruh balasan Bot."
 
@@ -17554,8 +17491,7 @@ msgstr "Penyedia menerima terlalu banyak permintaan untuk menjawab bot ini."
 msgid "The provider refused the key this bot used for its reply."
 msgstr "Penyedia menolak kunci yang digunakan bot ini untuk membalas."
 
-#: apps/mobile/lib/bots/grok-bot-import.ts
-#: apps/web/src/lib/bots/agent-import-errors.ts
+#: packages/i18n/src/bots/agent-import-errors.ts
 msgid "The reply looks cut off. Ask the Bot for the rest, then paste both."
 msgstr "Balasan terlihat terpotong. Minta Bot untuk lanjutannya, lalu tempel keduanya."
 
@@ -17644,8 +17580,7 @@ msgstr "Tema"
 msgid "These files are too large to import."
 msgstr "File ini terlalu besar untuk diimpor."
 
-#: apps/mobile/lib/bots/grok-bot-import.ts
-#: apps/web/src/lib/bots/agent-import-errors.ts
+#: packages/i18n/src/bots/agent-import-errors.ts
 msgid "These files or choices no longer match. Choose the files again."
 msgstr "File atau pilihan ini tidak lagi cocok. Pilih file kembali."
 
@@ -17740,8 +17675,7 @@ msgstr "Cadangan ini tidak dapat dibaca."
 msgid "This bot can't use this item. Change it in the Vault, or dismiss the request."
 msgstr "Bot ini tidak dapat menggunakan item ini. Ubah di Brankas, atau abaikan permintaan."
 
-#: apps/mobile/lib/bots/grok-bot-import.ts
-#: apps/web/src/lib/bots/agent-import-errors.ts
+#: packages/i18n/src/bots/agent-import-errors.ts
 msgid "This bot has no name. Review it to give it one."
 msgstr "Bot ini belum memiliki nama. Tinjau untuk memberinya nama."
 
@@ -17854,13 +17788,11 @@ msgstr "Draf ini akan hilang jika Anda memulai ulang aplikasi."
 msgid "This email already has an account. Sign in the way you did before, then link this sign-in method in settings."
 msgstr "Email ini sudah memiliki akun. Masuk dengan cara yang sama seperti sebelumnya, lalu tautkan metode masuk ini di pengaturan."
 
-#: apps/mobile/lib/bots/grok-bot-import.ts
-#: apps/web/src/lib/bots/agent-import-errors.ts
+#: packages/i18n/src/bots/agent-import-errors.ts
 msgid "This export is newer than Rakazo can read. Update Rakazo and try again."
 msgstr "Ekspor ini lebih baru daripada yang dapat dibaca Rakazo. Perbarui Rakazo dan coba lagi."
 
-#: apps/mobile/lib/bots/grok-bot-import.ts
-#: apps/web/src/lib/bots/agent-import-errors.ts
+#: packages/i18n/src/bots/agent-import-errors.ts
 msgid "This export is too large to import."
 msgstr "Ekspor ini terlalu besar untuk diimpor."
 
@@ -17882,8 +17814,7 @@ msgstr "File ini terlalu besar untuk diimpor."
 msgid "This file is too large to preview. Share it to open it in another app."
 msgstr "File ini terlalu besar untuk dipratinjau. Bagikan untuk membukanya di aplikasi lain."
 
-#: apps/mobile/lib/bots/grok-bot-import.ts
-#: apps/web/src/lib/bots/agent-import-errors.ts
+#: packages/i18n/src/bots/agent-import-errors.ts
 msgid "This import was already used. Choose the files again."
 msgstr "Impor ini sudah digunakan. Pilih file kembali."
 
@@ -18739,8 +18670,7 @@ msgstr "Perbarui"
 msgid "Update available"
 msgstr "Pembaruan tersedia"
 
-#: apps/mobile/components/computers/computer-update-progress.tsx
-#: apps/web/src/components/computers/ComputerUpdateProgress.tsx
+#: packages/i18n/src/computer-usage.ts
 msgid "Update failed"
 msgstr "Pembaruan gagal"
 
@@ -18797,12 +18727,7 @@ msgstr "Rutinitas \"{name}\" diperbarui"
 msgid "Updates"
 msgstr "Pembaruan"
 
-#. placeholder {0}: update.name
-#: apps/web/src/components/computers/ComputerUpdateProgress.tsx
-msgid "Updating {0}’s Computer"
-msgstr "Memperbarui Komputer {0}"
-
-#: apps/mobile/components/computers/computer-update-progress.tsx
+#: packages/i18n/src/computer-usage.ts
 msgid "Updating {name}’s Computer"
 msgstr "Memperbarui Komputer {name}"
 
@@ -18810,8 +18735,7 @@ msgstr "Memperbarui Komputer {name}"
 msgid "Updating server…"
 msgstr "Memperbarui server…"
 
-#: apps/mobile/components/computers/computer-update-progress.tsx
-#: apps/web/src/components/computers/ComputerUpdateProgress.tsx
+#: packages/i18n/src/computer-usage.ts
 msgid "Updating Team Computer"
 msgstr "Memperbarui Komputer Tim"
 
@@ -19394,9 +19318,8 @@ msgid "Weekends"
 msgstr "Akhir pekan"
 
 #: apps/mobile/app/(settings)/account.tsx
-#: apps/mobile/app/(settings)/spending-limit.tsx
 #: apps/web/src/components/billing/PlanUsage.tsx
-#: apps/web/src/components/billing/SpendingLimitSettings.tsx
+#: packages/i18n/src/billing.ts
 msgid "Weekly"
 msgstr "Mingguan"
 
@@ -19610,8 +19533,7 @@ msgstr "Terbangun"
 msgid "Won't do"
 msgstr "Tidak akan dilakukan"
 
-#: apps/mobile/app/(settings)/signup-survey.tsx
-#: apps/web/src/components/account/SignupSurvey.tsx
+#: packages/i18n/src/account/signup-survey.ts
 msgid "Work"
 msgstr "Pekerjaan"
 

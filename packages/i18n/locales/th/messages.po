@@ -374,19 +374,19 @@ msgstr "{agent} ได้รับเชิญเข้ากลุ่ม"
 msgid "{amount} / {period}"
 msgstr "{amount} / {period}"
 
-#: apps/mobile/lib/account/spending-limit.ts
+#: packages/i18n/src/billing.ts
 msgid "{amount} a day"
 msgstr "วันละ {amount}"
 
-#: apps/mobile/lib/account/spending-limit.ts
+#: packages/i18n/src/billing.ts
 msgid "{amount} a month"
 msgstr "เดือนละ {amount}"
 
-#: apps/mobile/lib/account/spending-limit.ts
+#: packages/i18n/src/billing.ts
 msgid "{amount} a week"
 msgstr "สัปดาห์ละ {amount}"
 
-#: apps/mobile/lib/account/spending-limit.ts
+#: packages/i18n/src/billing.ts
 msgid "{amount} in total"
 msgstr "รวม {amount}"
 
@@ -394,19 +394,19 @@ msgstr "รวม {amount}"
 msgid "{amount} left"
 msgstr "เหลือ {amount}"
 
-#: apps/mobile/lib/account/spending-limit.ts
+#: packages/i18n/src/billing.ts
 msgid "{amount} spent"
 msgstr "ใช้ไป {amount}"
 
-#: apps/mobile/lib/account/spending-limit.ts
+#: packages/i18n/src/billing.ts
 msgid "{amount} spent this month"
 msgstr "เดือนนี้ใช้ไป {amount}"
 
-#: apps/mobile/lib/account/spending-limit.ts
+#: packages/i18n/src/billing.ts
 msgid "{amount} spent this week"
 msgstr "สัปดาห์นี้ใช้ไป {amount}"
 
-#: apps/mobile/lib/account/spending-limit.ts
+#: packages/i18n/src/billing.ts
 msgid "{amount} spent today"
 msgstr "วันนี้ใช้ไป {amount}"
 
@@ -1001,38 +1001,6 @@ msgstr "จำนวนชั่วโมงสรุปอัปเดตขอ
 msgid "{shared, plural, one {# shared connection} other {# shared connections}}"
 msgstr "{shared, plural, other {การเชื่อมต่อที่แชร์ # รายการ}}"
 
-#: apps/web/src/components/billing/SpendingLimitSettings.tsx
-msgid "{shown} a day"
-msgstr "{shown} ต่อวัน"
-
-#: apps/web/src/components/billing/SpendingLimitSettings.tsx
-msgid "{shown} a month"
-msgstr "{shown} ต่อเดือน"
-
-#: apps/web/src/components/billing/SpendingLimitSettings.tsx
-msgid "{shown} a week"
-msgstr "{shown} ต่อสัปดาห์"
-
-#: apps/web/src/components/billing/SpendingLimitSettings.tsx
-msgid "{shown} in total"
-msgstr "รวม {shown}"
-
-#: apps/web/src/components/billing/SpendingLimitSettings.tsx
-msgid "{shown} spent"
-msgstr "ใช้ไป {shown}"
-
-#: apps/web/src/components/billing/SpendingLimitSettings.tsx
-msgid "{shown} spent this month"
-msgstr "เดือนนี้ใช้ไป {shown}"
-
-#: apps/web/src/components/billing/SpendingLimitSettings.tsx
-msgid "{shown} spent this week"
-msgstr "สัปดาห์นี้ใช้ไป {shown}"
-
-#: apps/web/src/components/billing/SpendingLimitSettings.tsx
-msgid "{shown} spent today"
-msgstr "วันนี้ใช้ไป {shown}"
-
 #: apps/web/src/components/messages/ArtifactFileCard.tsx
 msgid "{size} B"
 msgstr "{size} B"
@@ -1299,8 +1267,7 @@ msgstr "การตอบกลับสามารถอ้างอิงข
 msgid "A sandbox limits access to your computer for added security. Using {hostLabel} lets bots work with your local files and tools."
 msgstr "แซนด์บ็อกซ์จำกัดการเข้าถึงคอมพิวเตอร์ของคุณเพื่อความปลอดภัยที่มากขึ้น การใช้ {hostLabel} ช่วยให้บอททำงานกับไฟล์และเครื่องมือในเครื่องของคุณได้"
 
-#: apps/mobile/lib/bots/grok-bot-import.ts
-#: apps/web/src/lib/bots/agent-import-errors.ts
+#: packages/i18n/src/bots/agent-import-errors.ts
 msgid "A selected workspace file cannot be imported. Untick it and try again."
 msgstr "นำเข้าไฟล์เวิร์กสเปซที่เลือกไว้ไฟล์หนึ่งไม่ได้ ยกเลิกการเลือกไฟล์นั้นแล้วลองอีกครั้ง"
 
@@ -2001,21 +1968,20 @@ msgstr "งานทั้งหมด"
 msgid "All time"
 msgstr "ทุกช่วงเวลา"
 
-#. js-lingui-explicit-id
-#: packages/i18n/src/vault.ts
-msgid "Allow"
-msgstr "อนุญาต"
-
 #: apps/mobile/app/(settings)/messaging.tsx
-#: apps/mobile/components/integrations/tool-permissions.tsx
 #: apps/mobile/lib/pages/page-widget.tsx
 #: apps/mobile/lib/personal-calendar/device-calendar.ts
 #: apps/mobile/lib/settings/ai-consent.ts
 #: apps/web/src/components/BotEmailAddressField.tsx
 #: apps/web/src/components/call/AiDataConsentDialog.tsx
 #: apps/web/src/components/settings/ApprovalRulesSettings.tsx
-#: apps/web/src/pages/plugins/tool-permissions.tsx
 #: apps/web/src/pages/settings/MessagingSettingsPanel.tsx
+#: packages/i18n/src/approval-action.ts
+msgid "Allow"
+msgstr "อนุญาต"
+
+#. js-lingui-explicit-id
+#: packages/i18n/src/vault.ts
 msgid "Allow"
 msgstr "อนุญาต"
 
@@ -2290,11 +2256,11 @@ msgstr "บริการความจำภายนอกสำหรับ
 msgid "An HTTPS endpoint"
 msgstr "HTTPS endpoint"
 
-#: apps/web/src/lib/bots/agent-import-errors.ts
+#: packages/i18n/src/bots/agent-import-errors.ts
 msgid "An imported API key could not be checked. Try again."
 msgstr "ตรวจสอบ API key ที่นำเข้าไม่สำเร็จ ลองอีกครั้ง"
 
-#: apps/web/src/lib/bots/agent-import-errors.ts
+#: packages/i18n/src/bots/agent-import-errors.ts
 msgid "An imported API key could not be used. Untick it and try again."
 msgstr "ใช้ API key ที่นำเข้าไม่ได้ ให้ยกเลิกการเลือก แล้วลองอีกครั้ง"
 
@@ -2618,10 +2584,9 @@ msgstr "อาร์ติแฟกต์"
 msgid "Artist"
 msgstr "ศิลปิน"
 
-#: apps/mobile/components/integrations/tool-permissions.tsx
 #: apps/mobile/components/settings/approval-settings-rows.tsx
 #: apps/web/src/components/settings/ApprovalRulesSettings.tsx
-#: apps/web/src/pages/plugins/tool-permissions.tsx
+#: packages/i18n/src/approval-action.ts
 msgid "Ask"
 msgstr "ถามก่อน"
 
@@ -3008,14 +2973,13 @@ msgstr "ตั้งค่าในเดสก์ท็อปของคุณ
 msgid "Birds"
 msgstr "นก"
 
-#. js-lingui-explicit-id
-#: packages/i18n/src/vault.ts
+#: apps/web/src/components/settings/ApprovalRulesSettings.tsx
+#: packages/i18n/src/approval-action.ts
 msgid "Block"
 msgstr "บล็อก"
 
-#: apps/mobile/components/integrations/tool-permissions.tsx
-#: apps/web/src/components/settings/ApprovalRulesSettings.tsx
-#: apps/web/src/pages/plugins/tool-permissions.tsx
+#. js-lingui-explicit-id
+#: packages/i18n/src/vault.ts
 msgid "Block"
 msgstr "บล็อก"
 
@@ -3165,8 +3129,7 @@ msgstr "บอทที่จะถาม"
 msgid "Bot's model"
 msgstr "โมเดลของบอท"
 
-#: apps/mobile/app/(settings)/signup-survey.tsx
-#: apps/web/src/components/account/SignupSurvey.tsx
+#: packages/i18n/src/account/signup-survey.ts
 msgid "Both"
 msgstr "ทั้งสอง"
 
@@ -4724,8 +4687,7 @@ msgstr "เชื่อมต่อของฉันเอง"
 msgid "Connect OAuth"
 msgstr "เชื่อมต่อ OAuth"
 
-#: apps/mobile/lib/bots/grok-bot-import.ts
-#: apps/web/src/lib/bots/agent-import-errors.ts
+#: packages/i18n/src/bots/agent-import-errors.ts
 msgid "Connect this model's provider first."
 msgstr "เชื่อมต่อผู้ให้บริการของโมเดลนี้ก่อน"
 
@@ -7353,8 +7315,7 @@ msgstr "ปรับแต่ง {setting}"
 msgid "Customize bot avatar"
 msgstr "ปรับแต่งอวตารของบอท"
 
-#: apps/mobile/app/(settings)/spending-limit.tsx
-#: apps/web/src/components/billing/SpendingLimitSettings.tsx
+#: packages/i18n/src/billing.ts
 msgid "Daily"
 msgstr "รายวัน"
 
@@ -7436,13 +7397,12 @@ msgstr "ปฏิเสธแล้ว"
 #: apps/mobile/app/(settings)/voice.tsx
 #: apps/mobile/app/bot-settings.tsx
 #: apps/mobile/components/bots/bot-look-picker.tsx
-#: apps/mobile/components/integrations/tool-permissions.tsx
 #: apps/web/src/components/computers/ComputerProviderSettings.tsx
 #: apps/web/src/pages/model-settings/deployment-model-settings.tsx
 #: apps/web/src/pages/model-settings/models-in-use.tsx
 #: apps/web/src/pages/model-settings/role-model-picker.tsx
-#: apps/web/src/pages/plugins/tool-permissions.tsx
 #: apps/web/src/pages/settings/VoiceSpeechModelRow.tsx
+#: packages/i18n/src/approval-action.ts
 #: packages/i18n/src/computer-usage.ts
 msgid "Default"
 msgstr "ค่าเริ่มต้น"
@@ -9190,8 +9150,7 @@ msgstr "เริ่มต้นใช้งาน"
 msgid "Get the mobile app"
 msgstr "รับแอปมือถือ"
 
-#: apps/mobile/components/computers/computer-update-progress.tsx
-#: apps/web/src/components/computers/ComputerUpdateProgress.tsx
+#: packages/i18n/src/computer-usage.ts
 msgid "Getting ready"
 msgstr "กำลังเตรียมพร้อม"
 
@@ -9305,9 +9264,8 @@ msgid "Groups"
 msgstr "กลุ่ม"
 
 #: apps/mobile/app/(settings)/agent-import.tsx
-#: apps/mobile/lib/bots/grok-bot-import.ts
-#: apps/web/src/lib/bots/agent-import-errors.ts
 #: apps/web/src/pages/shell/bots/bot-export-picker.tsx
+#: packages/i18n/src/bots/agent-import-errors.ts
 msgid "Groups can have at most 10 bots."
 msgstr "แต่ละกลุ่มมีบอทได้สูงสุด 10 ตัว"
 
@@ -9911,9 +9869,8 @@ msgid "Instructions {position}"
 msgstr "คำสั่ง {position}"
 
 #: apps/mobile/app/(settings)/agent-import.tsx
-#: apps/mobile/lib/bots/grok-bot-import.ts
-#: apps/web/src/lib/bots/agent-import-errors.ts
 #: apps/web/src/pages/shell/bots/agent-import-plan.tsx
+#: packages/i18n/src/bots/agent-import-errors.ts
 msgid "Instructions are too long. Untick some files."
 msgstr "คำสั่งยาวเกินไป ยกเลิกการเลือกไฟล์บางรายการ"
 
@@ -10062,7 +10019,7 @@ msgstr "บทสนทนา ไฟล์ และรูทีนจะถู�
 msgid "Its conversation, files, and routines will be permanently deleted. What should happen to its memories?"
 msgstr "บทสนทนา ไฟล์ และรูทีนจะถูกลบอย่างถาวร แล้วความจำจะเป็นอย่างไร"
 
-#: apps/web/src/lib/bots/agent-import-errors.ts
+#: packages/i18n/src/bots/agent-import-errors.ts
 msgid "Its instructions are longer than a bot can have."
 msgstr "คำสั่งยาวเกินกว่าที่บอทรองรับได้"
 
@@ -11341,7 +11298,7 @@ msgstr "เดือน"
 #: apps/mobile/app/paywall.tsx
 #: apps/web/src/components/billing/PlanControls.tsx
 #: apps/web/src/components/billing/PlanUsage.tsx
-#: apps/web/src/components/billing/SpendingLimitSettings.tsx
+#: packages/i18n/src/billing.ts
 #: packages/i18n/src/cron.ts
 msgid "Monthly"
 msgstr "รายเดือน"
@@ -11556,9 +11513,8 @@ msgid "Needs an OAuth client ID"
 msgstr "ต้องการ OAuth client ID"
 
 #: apps/mobile/app/(settings)/agent-import.tsx
-#: apps/mobile/lib/bots/grok-bot-import.ts
-#: apps/web/src/lib/bots/agent-import-errors.ts
 #: apps/web/src/pages/shell/bots/bot-export-picker.tsx
+#: packages/i18n/src/bots/agent-import-errors.ts
 msgid "Needs at least 2 imported bots."
 msgstr "ต้องนำเข้าบอทอย่างน้อย 2 ตัว"
 
@@ -12105,8 +12061,7 @@ msgstr "ไม่พบเซิร์ฟเวอร์ MCP ระยะไก�
 msgid "No reply"
 msgstr "ไม่มีการตอบกลับ"
 
-#: apps/mobile/app/(settings)/spending-limit.tsx
-#: apps/web/src/components/billing/SpendingLimitSettings.tsx
+#: packages/i18n/src/billing.ts
 msgid "No reset"
 msgstr "ไม่รีเซ็ต"
 
@@ -12966,8 +12921,7 @@ msgstr "OTA {id}, {date}"
 msgid "Other"
 msgstr "อื่น ๆ"
 
-#: apps/mobile/components/integrations/tool-permissions.tsx
-#: apps/web/src/pages/plugins/tool-permissions.tsx
+#: packages/i18n/src/approval-action.ts
 msgid "Other actions"
 msgstr "การทำงานอื่น ๆ"
 
@@ -13336,9 +13290,8 @@ msgstr "บุคคล"
 msgid "Persona"
 msgstr "เปอร์โซนา"
 
-#: apps/mobile/app/(settings)/signup-survey.tsx
 #: apps/mobile/app/index.tsx
-#: apps/web/src/components/account/SignupSurvey.tsx
+#: packages/i18n/src/account/signup-survey.ts
 msgid "Personal"
 msgstr "ส่วนตัว"
 
@@ -13953,8 +13906,7 @@ msgstr "ไฟล์แบบอ่านอย่างเดียวถูก
 msgid "Read, reply to, and approve your bots' email conversations"
 msgstr "อ่าน ตอบกลับ และอนุมัติการสนทนาทางอีเมลของบอท"
 
-#: apps/mobile/components/integrations/tool-permissions.tsx
-#: apps/web/src/pages/plugins/tool-permissions.tsx
+#: packages/i18n/src/approval-action.ts
 msgid "Reads"
 msgstr "การอ่าน"
 
@@ -14053,9 +14005,8 @@ msgstr "เชื่อมต่อใหม่"
 msgid "Reconnect OAuth"
 msgstr "เชื่อมต่อ OAuth ใหม่"
 
-#: apps/mobile/components/computers/computer-update-progress.tsx
 #: apps/web/src/App.tsx
-#: apps/web/src/components/computers/ComputerUpdateProgress.tsx
+#: packages/i18n/src/computer-usage.ts
 msgid "Reconnecting"
 msgstr "กำลังเชื่อมต่อใหม่"
 
@@ -14124,37 +14075,27 @@ msgstr "กำลังบันทึกวิดีโอ: {0}"
 msgid "Recordings"
 msgstr "การบันทึก"
 
-#. placeholder {0}: update.name
-#: apps/web/src/components/computers/ComputerUpdateProgress.tsx
-msgid "Recovering {0}’s Computer"
-msgstr "กำลังกู้คืนคอมพิวเตอร์ของ {0}"
-
-#: apps/mobile/components/computers/computer-update-progress.tsx
+#: packages/i18n/src/computer-usage.ts
 msgid "Recovering {name}’s Computer"
 msgstr "กำลังกู้คืนคอมพิวเตอร์ของ {name}"
 
-#: apps/mobile/components/computers/computer-update-progress.tsx
-#: apps/web/src/components/computers/ComputerUpdateProgress.tsx
+#: packages/i18n/src/computer-usage.ts
 msgid "Recovering Team Computer"
 msgstr "กำลังกู้คืนคอมพิวเตอร์ของทีม"
 
-#: apps/mobile/components/computers/computer-update-progress.tsx
-#: apps/web/src/components/computers/ComputerUpdateProgress.tsx
+#: packages/i18n/src/computer-usage.ts
 msgid "Recovery failed"
 msgstr "กู้คืนไม่สำเร็จ"
 
-#: apps/mobile/components/computers/computer-update-progress.tsx
-#: apps/web/src/components/computers/ComputerUpdateProgress.tsx
+#: packages/i18n/src/computer-usage.ts
 msgid "Recovery is unavailable until the previous operation has stopped."
 msgstr "กู้คืนไม่ได้จนกว่าการทำงานก่อนหน้าจะสิ้นสุด"
 
-#: apps/mobile/components/computers/computer-update-progress.tsx
-#: apps/web/src/components/computers/ComputerUpdateProgress.tsx
+#: packages/i18n/src/computer-usage.ts
 msgid "Recovery restores the last saved workspace. Unsaved work may be lost."
 msgstr "การกู้คืนจะคืนค่าพื้นที่ทำงานที่บันทึกไว้ล่าสุด งานที่ยังไม่ได้บันทึกอาจสูญหาย"
 
-#: apps/mobile/components/computers/computer-update-progress.tsx
-#: apps/web/src/components/computers/ComputerUpdateProgress.tsx
+#: packages/i18n/src/computer-usage.ts
 msgid "Recreating the computer"
 msgstr "กำลังสร้างคอมพิวเตอร์ใหม่"
 
@@ -14896,8 +14837,7 @@ msgstr "กู้คืนงาน"
 msgid "Restored"
 msgstr "คืนค่าแล้ว"
 
-#: apps/mobile/components/computers/computer-update-progress.tsx
-#: apps/web/src/components/computers/ComputerUpdateProgress.tsx
+#: packages/i18n/src/computer-usage.ts
 msgid "Restoring your workspace"
 msgstr "กำลังคืนค่าพื้นที่ทำงาน"
 
@@ -15424,8 +15364,7 @@ msgstr "บันทึกแล้ว แต่เซิร์ฟเวอร�
 msgid "Saved."
 msgstr "บันทึกแล้ว"
 
-#: apps/mobile/components/computers/computer-update-progress.tsx
-#: apps/web/src/components/computers/ComputerUpdateProgress.tsx
+#: packages/i18n/src/computer-usage.ts
 msgid "Saving your workspace"
 msgstr "กำลังบันทึกพื้นที่ทำงาน"
 
@@ -16733,13 +16672,11 @@ msgstr "เกิดข้อผิดพลาด ลองอีกครั�
 msgid "Something went wrong. Try again."
 msgstr "เกิดข้อผิดพลาด ลองอีกครั้ง"
 
-#: apps/mobile/lib/bots/grok-bot-import.ts
-#: apps/web/src/lib/bots/agent-import-errors.ts
+#: packages/i18n/src/bots/agent-import-errors.ts
 msgid "Something with the same name was just added. Try again."
 msgstr "เพิ่งมีการเพิ่มรายการชื่อเดียวกัน ลองอีกครั้ง"
 
-#: apps/mobile/lib/bots/grok-bot-import.ts
-#: apps/web/src/lib/bots/agent-import-errors.ts
+#: packages/i18n/src/bots/agent-import-errors.ts
 msgid "Something you chose cannot work here. Untick it and try again."
 msgstr "รายการที่เลือกบางอย่างใช้ที่นี่ไม่ได้ ยกเลิกการเลือกแล้วลองอีกครั้ง"
 
@@ -17407,7 +17344,7 @@ msgstr "ดูเหมือนจะไม่ใช่ URL"
 msgid "That group is busy. Try again in a moment."
 msgstr "กลุ่มนั้นไม่ว่างในขณะนี้ โปรดลองอีกครั้งในอีกสักครู่"
 
-#: apps/web/src/lib/bots/agent-import-errors.ts
+#: packages/i18n/src/bots/agent-import-errors.ts
 msgid "That isn't a bot export from Rakazo."
 msgstr "นี่ไม่ใช่ไฟล์ส่งออกบอทจาก Rakazo"
 
@@ -17415,7 +17352,7 @@ msgstr "นี่ไม่ใช่ไฟล์ส่งออกบอทจา
 msgid "That isn't a Grok Bot export. Choose the .zip or paste the Bot's whole reply."
 msgstr "นี่ไม่ใช่ข้อมูลส่งออกของ Grok Bot เลือกไฟล์ .zip หรือวางคำตอบทั้งหมดของบอท"
 
-#: apps/web/src/lib/bots/agent-import-errors.ts
+#: packages/i18n/src/bots/agent-import-errors.ts
 msgid "That isn't a Grok Bot export. Paste the Bot's whole reply."
 msgstr "นี่ไม่ใช่ไฟล์ส่งออกของ Grok Bot ให้วางคำตอบทั้งหมดของบอท"
 
@@ -17554,8 +17491,7 @@ msgstr "ผู้ให้บริการได้รับคำขอมา
 msgid "The provider refused the key this bot used for its reply."
 msgstr "ผู้ให้บริการปฏิเสธ key ที่บอทนี้ใช้ในการตอบกลับ"
 
-#: apps/mobile/lib/bots/grok-bot-import.ts
-#: apps/web/src/lib/bots/agent-import-errors.ts
+#: packages/i18n/src/bots/agent-import-errors.ts
 msgid "The reply looks cut off. Ask the Bot for the rest, then paste both."
 msgstr "ดูเหมือนคำตอบจะถูกตัดกลางคัน ให้ขอส่วนที่เหลือจากบอทแล้ววางทั้งสองส่วนรวมกัน"
 
@@ -17644,8 +17580,7 @@ msgstr "ธีม"
 msgid "These files are too large to import."
 msgstr "ไฟล์เหล่านี้มีขนาดใหญ่เกินกว่าจะนำเข้า"
 
-#: apps/mobile/lib/bots/grok-bot-import.ts
-#: apps/web/src/lib/bots/agent-import-errors.ts
+#: packages/i18n/src/bots/agent-import-errors.ts
 msgid "These files or choices no longer match. Choose the files again."
 msgstr "ไฟล์หรือตัวเลือกไม่ตรงกับเดิมแล้ว เลือกไฟล์อีกครั้ง"
 
@@ -17740,8 +17675,7 @@ msgstr "อ่านไฟล์สำรองนี้ไม่ได้"
 msgid "This bot can't use this item. Change it in the Vault, or dismiss the request."
 msgstr "บอทนี้ใช้รายการนี้ไม่ได้ ให้เปลี่ยนในห้องนิรภัย หรือปิดคำขอ"
 
-#: apps/mobile/lib/bots/grok-bot-import.ts
-#: apps/web/src/lib/bots/agent-import-errors.ts
+#: packages/i18n/src/bots/agent-import-errors.ts
 msgid "This bot has no name. Review it to give it one."
 msgstr "บอทนี้ยังไม่มีชื่อ ตรวจสอบเพื่อตั้งชื่อให้"
 
@@ -17854,13 +17788,11 @@ msgstr "ฉบับร่างนี้จะหายไปหากรีส
 msgid "This email already has an account. Sign in the way you did before, then link this sign-in method in settings."
 msgstr "อีเมลนี้มีบัญชีอยู่แล้ว เข้าสู่ระบบด้วยวิธีเดิมที่เคยใช้ แล้วเชื่อมโยงวิธีเข้าสู่ระบบนี้ในการตั้งค่า"
 
-#: apps/mobile/lib/bots/grok-bot-import.ts
-#: apps/web/src/lib/bots/agent-import-errors.ts
+#: packages/i18n/src/bots/agent-import-errors.ts
 msgid "This export is newer than Rakazo can read. Update Rakazo and try again."
 msgstr "ไฟล์ส่งออกนี้ใหม่เกินกว่า Rakazo จะอ่านได้ ให้อัปเดต Rakazo แล้วลองอีกครั้ง"
 
-#: apps/mobile/lib/bots/grok-bot-import.ts
-#: apps/web/src/lib/bots/agent-import-errors.ts
+#: packages/i18n/src/bots/agent-import-errors.ts
 msgid "This export is too large to import."
 msgstr "ไฟล์ส่งออกนี้มีขนาดใหญ่เกินกว่าจะนำเข้า"
 
@@ -17882,8 +17814,7 @@ msgstr "ไฟล์นี้มีขนาดใหญ่เกินกว่
 msgid "This file is too large to preview. Share it to open it in another app."
 msgstr "ไฟล์นี้มีขนาดใหญ่เกินกว่าจะแสดงตัวอย่างได้ แชร์ไฟล์เพื่อเปิดในแอปอื่น"
 
-#: apps/mobile/lib/bots/grok-bot-import.ts
-#: apps/web/src/lib/bots/agent-import-errors.ts
+#: packages/i18n/src/bots/agent-import-errors.ts
 msgid "This import was already used. Choose the files again."
 msgstr "ไฟล์นำเข้านี้ถูกใช้ไปแล้ว เลือกไฟล์อีกครั้ง"
 
@@ -18739,8 +18670,7 @@ msgstr "อัปเดต"
 msgid "Update available"
 msgstr "มีอัปเดต"
 
-#: apps/mobile/components/computers/computer-update-progress.tsx
-#: apps/web/src/components/computers/ComputerUpdateProgress.tsx
+#: packages/i18n/src/computer-usage.ts
 msgid "Update failed"
 msgstr "อัปเดตไม่สำเร็จ"
 
@@ -18797,12 +18727,7 @@ msgstr "อัปเดตรูทีน “{name}” แล้ว"
 msgid "Updates"
 msgstr "อัปเดต"
 
-#. placeholder {0}: update.name
-#: apps/web/src/components/computers/ComputerUpdateProgress.tsx
-msgid "Updating {0}’s Computer"
-msgstr "กำลังอัปเดตคอมพิวเตอร์ของ {0}"
-
-#: apps/mobile/components/computers/computer-update-progress.tsx
+#: packages/i18n/src/computer-usage.ts
 msgid "Updating {name}’s Computer"
 msgstr "กำลังอัปเดตคอมพิวเตอร์ของ {name}"
 
@@ -18810,8 +18735,7 @@ msgstr "กำลังอัปเดตคอมพิวเตอร์ขอ
 msgid "Updating server…"
 msgstr "กำลังอัปเดตเซิร์ฟเวอร์…"
 
-#: apps/mobile/components/computers/computer-update-progress.tsx
-#: apps/web/src/components/computers/ComputerUpdateProgress.tsx
+#: packages/i18n/src/computer-usage.ts
 msgid "Updating Team Computer"
 msgstr "กำลังอัปเดตคอมพิวเตอร์ของทีม"
 
@@ -19394,9 +19318,8 @@ msgid "Weekends"
 msgstr "วันหยุดสุดสัปดาห์"
 
 #: apps/mobile/app/(settings)/account.tsx
-#: apps/mobile/app/(settings)/spending-limit.tsx
 #: apps/web/src/components/billing/PlanUsage.tsx
-#: apps/web/src/components/billing/SpendingLimitSettings.tsx
+#: packages/i18n/src/billing.ts
 msgid "Weekly"
 msgstr "รายสัปดาห์"
 
@@ -19610,8 +19533,7 @@ msgstr "ปลุกแล้ว"
 msgid "Won't do"
 msgstr "จะไม่ทำ"
 
-#: apps/mobile/app/(settings)/signup-survey.tsx
-#: apps/web/src/components/account/SignupSurvey.tsx
+#: packages/i18n/src/account/signup-survey.ts
 msgid "Work"
 msgstr "งาน"
 
