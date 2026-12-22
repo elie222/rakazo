@@ -837,3 +837,13 @@ it("marks hidden characters on the card without changing what runs", () => {
   });
   expect(args).toEqual(sent);
 });
+
+it("keeps a typed escape distinct from a marked hidden character", () => {
+  const detail = (command: string) => {
+    const block = buildApprovalAskBlock("effect", "user_computer_shell", { command }, []);
+    return block.kind === "ask" ? block.detail : undefined;
+  };
+  expect(detail("echo \u202E")).toBe("echo \\u{202e}");
+  expect(detail("echo \\u{202e}")).toBe("echo \\u{5c}u{202e}");
+  expect(detail("echo \\\u202E")).toBe("echo \\\\u{202e}");
+});
