@@ -32,6 +32,7 @@ final class WatchCall: WatchCallLinkHost {
   @ObservationIgnored private var link: WatchCallLink?
   /// Held for the whole call, so a watch that locks can still take it back.
   @ObservationIgnored private var opened: WatchCallAccess?
+  @ObservationIgnored private var owner: WatchCallOwner
   @ObservationIgnored private let callId = UUID().uuidString.lowercased()
   @ObservationIgnored private var readyAt: Date?
   /// What the caller said before the call was ready. It goes to the server only once that has
@@ -52,10 +53,12 @@ final class WatchCall: WatchCallLinkHost {
   private static let replyGap = 0.6
 
   init(
-    bot: WatchShelfChat, access: @escaping (_ renew: Bool) async throws -> WatchCallAccess,
+    bot: WatchShelfChat, identity: String?,
+    access: @escaping (_ renew: Bool) async throws -> WatchCallAccess,
     file: @escaping (WatchEndedCall) -> Void
   ) {
     self.bot = bot
+    owner = WatchCallOwner(identity)
     self.access = access
     self.file = file
     audio.onCapture = { [weak self] in self?.captured($0) }
@@ -80,6 +83,7 @@ final class WatchCall: WatchCallLinkHost {
     do {
       let access = try await opening.value
       guard ending == nil else { return }
+      guard owner.matches(access.identity) else { return finish(.failed(.refused)) }
       opened = access
     } catch {
       return finish(.failed(.access(error as? WatchFailure ?? .unavailable)))
@@ -102,7 +106,7 @@ final class WatchCall: WatchCallLinkHost {
 
   /// The iPhone signed out, or opened another account, server or Space.
   func identityChanged(to identity: String) {
-    if let opened, opened.identity != identity { finish(.failed(.refused)) }
+    if !owner.matches(identity) { finish(.failed(.refused)) }
   }
 
   private func connect() {
@@ -231,7 +235,7 @@ final class WatchCall: WatchCallLinkHost {
       do {
         let renewed = try await access(true)
         // A new sign-in can be another person's, who must not get what was said for this one.
-        guard renewed.identity == opened?.identity else { return finish(.failed(.start)) }
+        guard owner.matches(renewed.identity) else { return finish(.failed(.start)) }
         opened = renewed
       } catch { return finish(.failed(.refused)) }
       connect()

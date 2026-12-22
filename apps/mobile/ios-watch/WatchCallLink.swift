@@ -48,6 +48,21 @@ struct WatchCallBacklog {
   }
 }
 
+/// The sign-in a call is for: the first one it learns of. The caller speaks before the call has its
+/// access, and what they say for one sign-in must not reach another.
+struct WatchCallOwner {
+  private var identity: String?
+
+  /// `identity` is what the iPhone last said, if it has said anything yet.
+  init(_ identity: String?) { self.identity = identity }
+
+  /// False when the call is for another sign-in.
+  mutating func matches(_ identity: String) -> Bool {
+    if self.identity == nil { self.identity = identity }
+    return self.identity == identity
+  }
+}
+
 /// The watch's end of a live call: `LiveVoiceLink` of packages/core/src/calls/live-voice-link.ts
 /// in Swift, with the messages of packages/contracts/src/models/voice-live.ts. Change them together.
 ///

@@ -294,3 +294,15 @@ do {
   expect(full.takeFirst(), speech(1))
   expect(full.keep(speech(301)), true)
 }
+
+// Knows another sign-in than the one the caller began to speak for.
+do {
+  // The iPhone switched accounts before the access came: it is for the new one.
+  var known = WatchCallOwner("a")
+  expect(known.matches("b"), false)
+  expect(known.matches("a"), true)
+  // The watch was just opened, and heard of the switch before the saved access was read.
+  var unknown = WatchCallOwner(nil)
+  expect(unknown.matches("b"), true)
+  expect(unknown.matches("a"), false)
+}
