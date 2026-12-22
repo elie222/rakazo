@@ -13,6 +13,9 @@ export function createWindowDevices(
   >,
 ) {
   const connections = new Map<BrowserWindow, UserDeviceAccess>();
+  /** Windows whose list changed while another had focus, when their page may not read it. */
+  const changed = new Set<BrowserWindow>();
+  const sendChange = (win: BrowserWindow) => win.webContents.send("desktop.device.localMcpChanged");
   return {
     select(origin: string | null) {
       const win = desktop.mainWindow;
@@ -23,6 +26,7 @@ export function createWindowDevices(
         return undefined;
       }
       if (existing) {
+        if (changed.delete(win)) sendChange(win);
         void bestEffort("reconnect paired computer", existing.select(origin));
         // Sign-in may have finished while another server was selected.
         if (desktop.userDevices !== existing)
@@ -39,15 +43,17 @@ export function createWindowDevices(
           !win.isDestroyed() &&
           (deps.isActive?.() ?? true),
         serverHeaders: (url) => serverHeadersFor(url, setup),
-        // Settings in this window lists them, whichever window has focus now.
         onLocalMcpChange: () => {
-          if (!win.isDestroyed()) win.webContents.send("desktop.device.localMcpChanged");
+          if (win.isDestroyed()) return;
+          if (desktop.mainWindow === win) sendChange(win);
+          else changed.add(win);
         },
         fetch: (url, init) => session.fetch(url, { ...init, bypassCustomProtocolHandlers: true }),
       });
       connections.set(win, access);
       win.once("closed", () => {
         connections.delete(win);
+        changed.delete(win);
         access.close();
         if (desktop.userDevices === access) desktop.userDevices = undefined;
       });
