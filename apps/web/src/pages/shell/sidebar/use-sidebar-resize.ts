@@ -1,5 +1,5 @@
 import type { HTMLAttributes, PointerEvent } from "react";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import {
   BOTS_SIDEBAR_MIN_WIDTH,
   BOTS_SIDEBAR_MINI_WIDTH,
@@ -52,6 +52,14 @@ export function useSidebarResize({
     drag.current = null;
     setDragWidth(null);
   }, [userId]);
+
+  // A shell shortcut can change the mode independently of the pointer preview.
+  useLayoutEffect(() => {
+    if (drag.current && collapsed !== drag.current.mini) {
+      drag.current = null;
+      setDragWidth(null);
+    }
+  }, [collapsed]);
 
   useEventListener(window, "resize", () => setMaxWidth(maximumBotsSidebarWidth(window.innerWidth)));
 
@@ -158,7 +166,11 @@ export function useSidebarResize({
       } else if (event.key === "Enter" || event.key === " ") {
         event.preventDefault();
         onCollapsedChange(!collapsed);
+      } else {
+        return;
       }
+      drag.current = null;
+      setDragWidth(null);
     },
   };
 
