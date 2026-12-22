@@ -667,7 +667,7 @@ export function BotSettings({
                 domain={email.domain}
                 address={email.address}
               />
-              {email.allowedRecipients ? (
+              {email.address && email.allowedRecipients ? (
                 <BotEmailRecipients
                   key={bot.id}
                   botId={bot.id}

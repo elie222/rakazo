@@ -81,7 +81,7 @@ export function botEmailRoutes({ authed, repos, deps }: RouterContext) {
       // The address and its inbox are the owner's: other members of the Space never see it.
       if (bot.userId !== context.actor.userId) return null;
       const email = await botEmailAddress(deps.prisma, deps.env.inboundEmailDomain, bot.id);
-      if (!email?.address) return email;
+      if (!email) return null;
       const owner = await deps.prisma.user.findUnique({
         where: { id: bot.userId },
         select: { botEmailOwnerApprovals: true },
@@ -91,7 +91,8 @@ export function botEmailRoutes({ authed, repos, deps }: RouterContext) {
         (await organizationPolicyForSpace(deps.prisma, context.actor.spaceId))
           .allowPermanentApprovals
       )
-        return email;
+        // Both clients retain this capability when they fill in the newly claimed address.
+        return { ...email, allowedRecipients: email.allowedRecipients ?? [] };
       return { address: email.address, domain: email.domain };
     }),
     setEmailRecipient: authed.bots.setEmailRecipient.handler(async ({ context, input }) => {
