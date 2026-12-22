@@ -493,7 +493,7 @@ function BotSettings() {
       : null,
   });
 
-  const hasVoiceMenu = !voiceError && voices.length > 1;
+  const hasVoiceMenu = !voiceError && voices.some((voice) => voice.identifier !== voiceId);
   const voiceRowContent = (
     <SettingsRow
       accessible
