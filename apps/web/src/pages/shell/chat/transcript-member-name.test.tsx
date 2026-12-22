@@ -129,10 +129,7 @@ function header(messageId: string): string | null {
 
 function handoffLine(messageId: string): string {
   const row = container.querySelector(`[data-message-id="${messageId}"]`);
-  const line = [...(row?.querySelectorAll("span") ?? [])].find((span) =>
-    span.textContent?.includes("↪"),
-  );
-  return line?.textContent?.replace(/\s+/g, " ").trim() ?? "";
+  return row?.querySelector('[data-testid="handoff-row"]')?.textContent ?? "";
 }
 
 function replyLine(messageId: string): string {
@@ -176,12 +173,16 @@ it("group-removed-member-keeps-author-label", () => {
     plain: header("plain"),
   }).toEqual({
     g1: "G1",
-    handoff: "↪ G2 ← G1",
+    handoff: "G1 messaged G2",
     g2: "G2",
     gone: "Deleted bot",
     reply: expect.stringContaining("Deleted bot: Gone"),
     plain: null,
   });
+  const handoff = container.querySelector('[data-message-id="hand"]')!;
+  expect(handoff.textContent).not.toContain("Your turn");
+  act(() => handoff.querySelector<HTMLButtonElement>('[data-testid="handoff-row"]')!.click());
+  expect(handoff.textContent).toContain("Your turn");
   expect(container.querySelector(`[data-message-id="plain"]`)?.textContent).not.toContain(
     "Deleted bot",
   );
