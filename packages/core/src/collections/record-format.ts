@@ -6,6 +6,13 @@ export function collectionRecordTitle(
   record: Pick<CollectionRecord, "values">,
   untitled: string,
 ): string {
+  return collectionRecordTitleSource(fields, record)?.title ?? untitled;
+}
+
+export function collectionRecordTitleSource(
+  fields: readonly CollectionField[],
+  record: Pick<CollectionRecord, "values">,
+) {
   const primary = fields.find((f) => f.primary);
   const candidates = [
     primary?.id,
@@ -18,9 +25,12 @@ export function collectionRecordTitle(
     const candidate = record.values[id];
     if (typeof candidate !== "string" || !candidate.trim()) continue;
     const field = fields.find((f) => f.id === id);
-    return field?.type === "select" ? optionLabel(field, candidate).trim() : candidate.trim();
+    return {
+      fieldId: id,
+      title: field?.type === "select" ? optionLabel(field, candidate).trim() : candidate.trim(),
+    };
   }
-  return untitled;
+  return null;
 }
 
 function optionLabel(field: CollectionField, value: unknown): string {
