@@ -663,12 +663,18 @@ it.skipIf(process.platform === "win32")(
     const proofs = Buffer.concat(hashes.map((hash) => sha(hash).digest()));
     const sizes = [9 * mib, 5, 2 * mib, 9 * mib];
     const list = (entries: string[]) => entries.map((name) => `./${name}\0`).join("");
-    const run = async (known: Uint8Array | undefined, listed = list(names)) => {
+    const run = async (
+      known: Uint8Array | undefined,
+      listed = list(names),
+      sentParts = !!known,
+    ) => {
       await writeFile(`${archive}.list`, listed);
       await writeFile(`${archive}.sizes`, sizes.map((size) => `${size}\n`).join(""));
       await rm(`${archive}.known`, { force: true });
       if (known) await writeFile(`${archive}.known`, known);
-      const script = ['archive="$1"', ...leaveOutStoredFiles(archive, ":")].join("\n");
+      const script = ['archive="$1"', ...leaveOutStoredFiles({ archive, sentParts }, ":")].join(
+        "\n",
+      );
       execFileSync("bash", ["-c", script, "bash", archive], { cwd: home });
       return {
         list: await readFile(`${archive}.list`, "utf8"),
@@ -679,23 +685,29 @@ it.skipIf(process.platform === "win32")(
     const kept = await run(proofs);
     expect(kept.list).toBe(list(["small", "link", "new"]));
     expect(kept.sizes).toEqual([5, 9 * mib, 2 * mib]);
-    const [name, executable, size, found] = JSON.parse(kept.report);
+    const [name, executable, size, found] = JSON.parse(kept.report.split("\n")[0]!);
     expect(decodeGuestPath(name).path).toBe(names[0]);
     expect([executable, size, found]).toEqual([1, 9 * mib, hashes]);
 
     const everything = list(["small", names[0]!, "link", "new"]);
     // One missing part, a changed byte, or no known parts copies the file.
     for (const known of [proofs.subarray(32), undefined]) {
-      expect(await run(known)).toMatchObject({ list: everything, report: "" });
+      expect(await run(known)).toMatchObject({ list: everything, report: "END\n" });
     }
+    // The parts arrived but the worker never heard, so it will not read the report.
+    expect(await run(proofs, list(names), false)).toMatchObject({ list: everything });
     video[8 * mib] = video[8 * mib]! ^ 1;
     await writeFile(path.join(home, names[0]!), video);
-    expect(await run(proofs)).toMatchObject({ list: everything, report: "" });
+    expect(await run(proofs)).toMatchObject({ list: everything, report: "END\n" });
     // Without room for the report, the computer still copies everything.
     await rm(`${archive}.stored`);
     await mkdir(`${archive}.stored`);
     await writeFile(`${archive}.list`, list(names));
-    const full = ['archive="$1"', ...leaveOutStoredFiles(archive, "exit 9"), "exit 0"].join("\n");
+    const full = [
+      'archive="$1"',
+      ...leaveOutStoredFiles({ archive, sentParts: true }, "exit 9"),
+      "exit 0",
+    ].join("\n");
     execFileSync("bash", ["-c", full, "bash", archive], { cwd: home });
     expect(await readFile(`${archive}.list`, "utf8")).toBe(list(names));
     await rm(`${archive}.stored`, { recursive: true });

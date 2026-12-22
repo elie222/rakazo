@@ -47,6 +47,8 @@ export class StoredFileExport {
   /** The files a computer left out, from its report of one JSON line per file. */
   files(report: Uint8Array, decodePath: (name: string) => string): StreamedPortableFile[] {
     const lines = Buffer.from(report).toString("utf8").split("\n").filter(Boolean);
+    // Empty when the computer had no room to write it, and then nothing was left out.
+    if (lines.length && lines.pop() !== "END") throw new StoredPartError("Incomplete report");
     return lines.map((line) => {
       const [name, executable, size, hashes] = parseLine(line);
       const body = this.stock?.file(size, hashes);

@@ -6,15 +6,25 @@ export const MAX_STORED_REPORT_BYTES = 64 * 1024 ** 2;
 export const knownPartsPath = (archive: string) => `${archive}.known`;
 export const storedReportPath = (archive: string) => `${archive}.stored`;
 
+export type StoredFileLists = {
+  /** The archive path the lists sit beside, always on disk. */
+  archive: string;
+  /**
+   * Whether the known parts surely arrived. Only then does the worker read the report, so only
+   * then may the computer leave anything out.
+   */
+  sentParts: boolean;
+};
+
 /**
  * Moves large files after the small ones in the inventory, and leaves out each one whose parts
  * are all known. Small files share parts, so a fixed order, apart from the large ones, keeps
  * those parts the same between saves. Any failure keeps the whole inventory, which copies everything.
  */
-export function leaveOutStoredFiles(archive: string, cleanup: string) {
+export function leaveOutStoredFiles({ archive, sentParts }: StoredFileLists, cleanup: string) {
   const report = shellQuote(storedReportPath(archive));
   const known = shellQuote(knownPartsPath(archive));
-  const args = [known, report, OWN_PARTS_FILE_BYTES, MAX_PART_BYTES];
+  const args = [sentParts ? known : "''", report, OWN_PARTS_FILE_BYTES, MAX_PART_BYTES];
   return [
     `if { : > ${report}; } 2>/dev/null && python3 -I -c ${shellQuote(script)} "$archive" ${args.join(" ")} 2>/dev/null; then`,
     `  mv -f -- "$archive.list.delta" "$archive.list" && mv -f -- "$archive.sizes.delta" "$archive.sizes" || { ${cleanup}; exit 2; }`,
@@ -82,4 +92,5 @@ with open(archive+'.list', 'rb') as src, open(archive+'.sizes', 'rb') as sizes, 
         else:
             out.write(name + b'\0')
             kept.write(size)
+    report.write('END\n')
 `;

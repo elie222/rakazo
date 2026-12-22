@@ -79,6 +79,7 @@ import type { BoatLifecycle, BoatTarget } from "./boat-lifecycle.js";
 import { waitWithSignal } from "./boat-lifecycle.js";
 
 import { inventoryCommand, restoreCommand, uploadRestore } from "./boat-restore.js";
+import type { StoredFileLists } from "./boat-stored-files.js";
 import {
   knownPartsPath,
   leaveOutStoredFiles,
@@ -190,14 +191,14 @@ export class BoatFiles {
       };
       const proofs = stored?.proofs;
       // Without them the computer copies everything, so a full disk must not stop the save.
-      const sentProofs =
-        proofs?.length &&
-        (await bestEffort(
+      const sentParts =
+        !!proofs?.length &&
+        !!(await bestEffort(
           "send known backup parts",
           this.uploadBytes(sandbox, knownPartsPath(diskArchive), proofs, context).then(() => true),
         ));
       context.signal.throwIfAborted();
-      const inventory = { limits, stored: stored && diskArchive };
+      const inventory = { limits, stored: stored && { archive: diskArchive, sentParts } };
       let result = await run(archiveBoatWorkspaceCommand(archive, inventory));
 
       if (result.exitCode === USE_MEMORY && !result.timedOut && limits) {
@@ -252,7 +253,7 @@ export class BoatFiles {
               : diskFailure(result.stderr);
           throw reason ? new WorkspaceSaveFailedError(reason, { cause: failure }) : failure;
         }
-        if (index === 0 && stored && sentProofs) {
+        if (index === 0 && stored && sentParts) {
           const report = await this.readRemoteFile(
             sandbox,
             storedReportPath(diskArchive),
@@ -925,8 +926,8 @@ export function archiveBoatWorkspaceCommand(
     limits?: WorkspaceExportLimits;
     workspace?: string;
     diskOnly?: boolean;
-    /** Leaves out files already backed up; their lists sit beside this archive path, on disk. */
-    stored?: string;
+    /** Leaves out files already backed up. */
+    stored?: StoredFileLists;
   } = {},
 ): string {
   const { limits, workspace = BOAT_WORKSPACE } = options;

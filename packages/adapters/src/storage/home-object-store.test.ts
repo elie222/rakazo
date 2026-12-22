@@ -2538,7 +2538,7 @@ describe("the local cache of object-backed homes", () => {
         copied.push(name);
         yield { path: name, content };
       }
-      yield* plan.files(Buffer.from(report.join("\n")), (name) => name);
+      yield* plan.files(Buffer.from([...report, "END"].join("\n")), (name) => name);
     };
     const save = (onExported?: () => void) =>
       checkpointComputerWorkspace(store, sandbox, "bot-1", boatComputer, context, {
@@ -2627,8 +2627,10 @@ describe("the local cache of object-backed homes", () => {
     ]);
     const plan = new StoredFileExport({ maxBytes: mib, maxFiles: 1 }, stock);
     const read = (size: number, hashes: string[]) =>
-      plan.files(Buffer.from(JSON.stringify(["a", 0, size, hashes])), (name) => name);
+      plan.files(Buffer.from(`${JSON.stringify(["a", 0, size, hashes])}\nEND`), (name) => name);
     expect(read(3 * mib, [hash])).toHaveLength(1);
+    const cut = Buffer.from(JSON.stringify(["a", 0, 3 * mib, [hash]]));
+    expect(() => plan.files(cut, (name) => name)).toThrow(/Incomplete/);
     for (const [size, hashes] of [
       [3 * mib - 1, [hash]],
       [3 * mib, [hash, hash]],
