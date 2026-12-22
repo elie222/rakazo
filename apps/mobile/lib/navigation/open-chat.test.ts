@@ -19,6 +19,7 @@ const bot = { name: "thread", params: { botId: "bot-2", name: "Writer" } };
 async function launch(initial: Routes) {
   vi.resetModules();
   const { loadOpenChat, restoreOpenChat, forgetOpenChat } = await import("./open-chat");
+  const { restoredChatMissing } = await import("./restored-chat");
   await loadOpenChat();
   let routes = initial;
   let changed = () => {};
@@ -38,7 +39,12 @@ async function launch(initial: Routes) {
     }) as never,
   });
   await vi.dynamicImportSettled();
-  return { go, forgetOpenChat, shown: () => routes.map(({ name, params }) => [name, params]) };
+  return {
+    go,
+    forgetOpenChat,
+    restoredChatMissing,
+    shown: () => routes.map(({ name, params }) => [name, params]),
+  };
 }
 
 beforeEach(() => {
@@ -74,4 +80,19 @@ it("keeps what a link opened, and skips a chat from another Space", async () => 
   await (await launch([inbox])).go([inbox, bot]);
   const share = [inbox, { name: "share" }];
   expect((await launch(share)).shown().at(-1)?.[0]).toBe("share");
+});
+
+it("returns to the list when the restored chat is gone, but leaves other chats open", async () => {
+  await (await launch([inbox])).go([inbox, bot]);
+  const next = await launch([inbox]);
+  next.restoredChatMissing("bot-1");
+  expect(next.shown()).toHaveLength(2);
+  next.restoredChatMissing("bot-2");
+  await vi.dynamicImportSettled();
+  expect(next.shown()).toEqual([["index", undefined]]);
+  await next.go([inbox, bot]);
+  next.restoredChatMissing("bot-2");
+  expect(next.shown()).toHaveLength(2);
+  await next.go([inbox]);
+  expect((await launch([inbox])).shown()).toHaveLength(1);
 });

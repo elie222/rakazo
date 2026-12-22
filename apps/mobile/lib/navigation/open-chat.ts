@@ -6,6 +6,7 @@ import type { NotificationRoute } from "../notifications/notification-open";
 import { notificationOpenTarget } from "../notifications/notification-open";
 import { findChatStack } from "../notifications/open-notification";
 import { createDevicePreference } from "../preferences/device-preference";
+import { setLeaveRestoredChat } from "./restored-chat";
 
 /** The chat on screen or under another page; null while only the chat list is open. */
 const openChat = createDevicePreference<string | null>({
@@ -53,6 +54,19 @@ export function restoreOpenChat(navigation: ChatNavigation): () => void {
           }),
           target: stack.key,
         });
+        const restoredId = "groupId" in chat.params ? chat.params.groupId : chat.params.botId;
+        setLeaveRestoredChat((chatId) => {
+          const current = findChatStack(navigation.getRootState());
+          const [list, open, ...above] = current?.routes ?? [];
+          const params = open?.params as { botId?: string; groupId?: string } | undefined;
+          if (chatId !== restoredId || (params?.groupId ?? params?.botId) !== chatId) return;
+          if (!current || !list || above.length > 0) return;
+          setLeaveRestoredChat(null);
+          navigation.dispatch({
+            ...CommonActions.reset({ ...current, index: 0, routes: [list] }),
+            target: current.key,
+          });
+        });
         return;
       }
     }
@@ -74,7 +88,10 @@ export function restoreOpenChat(navigation: ChatNavigation): () => void {
   };
   const stop = navigation.addListener("state", sync);
   sync();
-  return stop;
+  return () => {
+    stop();
+    setLeaveRestoredChat(null);
+  };
 }
 
 export function useOpenChatRestore(ready: boolean): void {
