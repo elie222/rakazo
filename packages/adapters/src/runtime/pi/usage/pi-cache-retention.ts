@@ -1,5 +1,6 @@
 import type { Api, Model, SimpleStreamOptions } from "@earendil-works/pi-ai";
 import type { CacheCapabilities } from "@rakazo/adapter-kit";
+import { isRecord } from "@rakazo/core";
 import { promptCacheDeclaredOff } from "../models/pi-local-provider-id.js";
 
 function usesAnthropicMarkers(model: Pick<Model<Api>, "api" | "compat">) {
@@ -73,4 +74,45 @@ export function requestedPiCacheWriteRetention(
   requested: SimpleStreamOptions["cacheRetention"],
 ): "1h" | undefined {
   return requested === "long" && usesAnthropicMarkers(model) ? "1h" : undefined;
+}
+
+/**
+ * A later tool may return an image, forcing the live turn to be rebuilt on
+ * replay. Write the preceding reply boundary now, before that turn starts.
+ * Spend a spare Messages API breakpoint there, using the SDK's own TTL.
+ */
+export function markBeforePrompt(body: unknown) {
+  if (!isRecord(body) || body.cache_control || !Array.isArray(body.messages)) return body;
+  // Pi can append a system entry for the active reasoning effort.
+  const index = body.messages.findLastIndex((m) => m.role !== "system");
+  const prompt = body.messages[index];
+  const reply = body.messages[index - 1];
+  if (
+    prompt?.role !== "user" ||
+    reply?.role !== "assistant" ||
+    !Array.isArray(prompt.content) ||
+    !Array.isArray(reply.content)
+  )
+    return body;
+  const marker = prompt.content.at(-1)?.cache_control;
+  const last = reply.content.at(-1);
+  if (
+    marker?.type !== "ephemeral" ||
+    last?.type !== "text" ||
+    last.cache_control ||
+    prompt.content.some((b: unknown) => isRecord(b) && b.type === "tool_result")
+  )
+    return body;
+  const count = (parts: unknown) =>
+    Array.isArray(parts) ? parts.filter((b) => b?.cache_control).length : 0;
+  const used =
+    count(body.tools) +
+    count(body.system) +
+    body.messages.reduce((n, m) => n + count(m.content), 0);
+  if (used >= 4) return body;
+  const marked = {
+    ...reply,
+    content: [...reply.content.slice(0, -1), { ...last, cache_control: marker }],
+  };
+  return { ...body, messages: body.messages.with(index - 1, marked) };
 }
