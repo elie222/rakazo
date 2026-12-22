@@ -48,25 +48,31 @@ function openFence(prefix: string, content: string): FenceState | null {
 }
 
 /**
+ * Where the last backtick run of each length starts, read in one pass so a line of many runs is
+ * not rescanned for each of them.
+ */
+function lastBacktickRuns(text: string): Map<number, number> {
+  const last = new Map<number, number>();
+  for (let i = 0; i < text.length; i += 1) {
+    if (text[i] !== "`") continue;
+    let run = 1;
+    while (text[i + run] === "`") run += 1;
+    last.set(run, i);
+    i += run - 1;
+  }
+  return last;
+}
+
+/**
  * Splits a GFM table row into trimmed cells, keeping escaped pipes (`\|`) and
  * pipes inside inline code spans intact. Returns null when the line has no
  * unescaped pipe outside code spans.
  */
-function hasExactBacktickRun(text: string, from: number, length: number): boolean {
-  for (let i = from; i < text.length; i += 1) {
-    if (text[i] !== "`") continue;
-    let run = 1;
-    while (text[i + run] === "`") run += 1;
-    if (run === length) return true;
-    i += run - 1;
-  }
-  return false;
-}
-
 function splitTableRow(content: string): string[] | null {
   const trimmed = content.trim();
   if (!trimmed.includes("|")) return null;
 
+  const lastRun = lastBacktickRuns(trimmed);
   const cells: string[] = [];
   let current = "";
   let codeFenceLen = 0;
@@ -97,7 +103,7 @@ function splitTableRow(content: string): string[] | null {
       let run = 1;
       while (trimmed[i + run] === "`") run += 1;
       // Only open an inline code span if a matching closing run exists on the line.
-      if (hasExactBacktickRun(trimmed, i + run, run)) {
+      if ((lastRun.get(run) ?? -1) >= i + run) {
         codeFenceLen = run;
       }
       current += trimmed.slice(i, i + run);
