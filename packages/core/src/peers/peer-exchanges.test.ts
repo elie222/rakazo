@@ -59,6 +59,7 @@ describe("peer exchanges", () => {
     ).toEqual([file]);
     const transcript = foldPeerReplies(deliveries, { includePeerReceipts: true });
     expect(transcript.messages).toContainEqual(deliveries[1]);
+    expect([...peerExchangeLines(transcript).lines.keys()]).toEqual(["m1", "m2"]);
   });
 
   it("keeps a linked shared-computer file delivery in the transcript", () => {

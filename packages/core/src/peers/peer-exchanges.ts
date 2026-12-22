@@ -112,7 +112,9 @@ export function peerExchangeLines<T extends Message>(transcript: FoldedTranscrip
         (b) => b.kind === "bot_message_sent" || b.kind === "bot_message_received",
       ).length + (unreturned.get(message.id)?.length ?? 0);
     let current = open.get(receipt.peerBotId);
-    if (current && !peerReceiptMarksUnread(message.blocks)) {
+    // The row also draws attached files, so merging it away would hide them.
+    const hasAttachment = message.blocks.some((b) => b.kind === "file" || b.kind === "image");
+    if (current && !hasAttachment && !peerReceiptMarksUnread(message.blocks)) {
       current.line.peerBotName = receipt.peerBotName;
       current.line.count += count;
     } else {
