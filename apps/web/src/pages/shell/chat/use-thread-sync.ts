@@ -231,6 +231,18 @@ export function useThreadSync({
     pendingSnaps.current.add(frame);
   }
 
+  /** The first load brings everything the chat shows but these, which say if a skill is being recorded. */
+  function loadTaughtSkills(id: string) {
+    void bestEffort(
+      "load bot skills",
+      fetchFresh(queryClient, queries.skills.list.queryOptions({ input: { botId: id } })),
+    ).then((skills) => {
+      if (!skills || activeBotId.current !== id) return;
+      setTaughtSkills(skills);
+      setTaughtSkillsBotId(id);
+    });
+  }
+
   function loadBotSideData(
     id: string,
     epoch: number,
@@ -514,7 +526,10 @@ export function useThreadSync({
       loadInitial: async () => {
         const primed = bootstrappedThread.current;
         bootstrappedThread.current = null;
-        if (primed?.botId === active.id) return primed;
+        if (primed?.botId === active.id) {
+          loadTaughtSkills(active.id);
+          return primed;
+        }
         // Pending search jumps load the around-page separately; avoid replacing it with latest.
         if (pendingJump) return rpc.threads.get({ botId: active.id }, { signal: abort.signal });
         if (paintedCached && typeof rpc.threads.head === "function") {
