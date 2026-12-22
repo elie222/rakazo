@@ -1,7 +1,12 @@
 import { randomUUID } from "node:crypto";
 import path from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
-import type { BrowserProvider, ComputerObservation, SandboxProvider } from "@rakazo/adapter-kit";
+import type {
+  BrowserProvider,
+  ComputerObservation,
+  ComputerRef,
+  SandboxProvider,
+} from "@rakazo/adapter-kit";
 import { SandboxCwdMissingError } from "@rakazo/adapter-kit";
 import type { ComputerCommand } from "@rakazo/contracts";
 import { COMPUTER_COMMAND_OUTPUT_MAX_CHARS } from "@rakazo/contracts";
@@ -283,17 +288,7 @@ export async function pageBrowserTool(ctx: RunContext, call: ToolCall) {
   };
   return computerScreenToolResult(async () => {
     const computerRef = await ctx.computer.get("tool", name);
-    await hydrateSyncedBrowserSession(
-      {
-        browserSyncEnabled: deps.browserSyncEnabled,
-        prisma: deps.prisma,
-        secrets: deps.secretStore,
-        sandbox: deps.sandbox,
-      },
-      computerRef,
-      context,
-      { botId: bot.id },
-    );
+    await reconcileBotBrowserSync(ctx, computerRef);
     // A call that presses an approved purchase spends it: a card it types leaves no pass for the next one.
     const paying = purchaseApprovalOf(args.purchaseApproval);
     // The sites of the saved logins this call fills, and the one each was sent for.
@@ -524,6 +519,20 @@ export async function pageBrowserTool(ctx: RunContext, call: ToolCall) {
   }, call.finish);
 }
 
+function reconcileBotBrowserSync(ctx: RunContext, computer: ComputerRef): Promise<unknown> {
+  return hydrateSyncedBrowserSession(
+    {
+      browserSyncEnabled: ctx.deps.browserSyncEnabled,
+      prisma: ctx.deps.prisma,
+      secrets: ctx.deps.secretStore,
+      sandbox: ctx.deps.sandbox,
+    },
+    computer,
+    ctx.context,
+    { botId: ctx.bot.id },
+  );
+}
+
 /** Capture only the screen assigned to this run, subject to its screen turn. */
 export async function captureBotScreen(
   ctx: RunContext,
@@ -533,17 +542,7 @@ export async function captureBotScreen(
   if (blocked) return { error: blocked };
   return withComputerScreenAvailability(async () => {
     const computer = await ctx.computer.get("tool", toolName);
-    await hydrateSyncedBrowserSession(
-      {
-        browserSyncEnabled: ctx.deps.browserSyncEnabled,
-        prisma: ctx.deps.prisma,
-        secrets: ctx.deps.secretStore,
-        sandbox: ctx.deps.sandbox,
-      },
-      computer,
-      ctx.context,
-      { botId: ctx.bot.id },
-    );
+    await reconcileBotBrowserSync(ctx, computer);
     ctx.context.signal.throwIfAborted();
     return ctx.deps.sandbox.observe(computer, ctx.context);
   });
@@ -568,17 +567,7 @@ export const computerTools: ToolHandlers = {
     ctx.computer.checkpoint.markDirty();
     return computerScreenToolResult(async () => {
       const computer = await ctx.computer.get("tool", name);
-      await hydrateSyncedBrowserSession(
-        {
-          browserSyncEnabled: deps.browserSyncEnabled,
-          prisma: deps.prisma,
-          secrets: deps.secretStore,
-          sandbox: deps.sandbox,
-        },
-        computer,
-        context,
-        { botId: ctx.bot.id },
-      );
+      await reconcileBotBrowserSync(ctx, computer);
       // Counted just before the press; a desktop press is never known not to have happened.
       const refused = await countPayment(ctx, call);
       if (refused) return { error: refused };
@@ -805,8 +794,10 @@ export const computerTools: ToolHandlers = {
     ctx.computer.checkpoint.markDirty();
     return computerScreenToolResult(async () => {
       try {
+        const computer = await ctx.computer.get("tool", name);
+        await reconcileBotBrowserSync(ctx, computer);
         const result = await deps.sandbox.act(
-          await ctx.computer.get("tool", name),
+          computer,
           {
             actions: [
               {
@@ -842,8 +833,10 @@ export const computerTools: ToolHandlers = {
     ctx.computer.checkpoint.markDirty();
     return computerScreenToolResult(async () => {
       try {
+        const computer = await ctx.computer.get("tool", name);
+        await reconcileBotBrowserSync(ctx, computer);
         const result = await deps.sandbox.act(
-          await ctx.computer.get("tool", name),
+          computer,
           {
             actions: [
               {
