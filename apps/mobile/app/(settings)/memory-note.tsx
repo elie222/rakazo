@@ -23,12 +23,20 @@ function errorCode(error: unknown): unknown {
 
 /** One memory note: a bot's when opened with its id, otherwise one shared by the space's bots. */
 export default function MemoryNoteScreen() {
-  const params = useLocalSearchParams<{
-    id: string;
-    botId?: string;
-    scope?: string;
-    readOnly?: string;
-  }>();
+  const params = useLocalSearchParams<NoteParams>();
+  return (
+    <MemoryNoteEditor key={JSON.stringify([params.botId, params.scope, params.id])} {...params} />
+  );
+}
+
+type NoteParams = {
+  id: string;
+  botId?: string;
+  scope?: string;
+  readOnly?: string;
+};
+
+function MemoryNoteEditor(params: NoteParams) {
   const router = useRouter();
   const styles = useThemedStyles(createStyles);
   const { t } = useLingui();
@@ -59,23 +67,15 @@ export default function MemoryNoteScreen() {
   const listed =
     listQuery.isFetchedAfterMount && listQuery.status === "success" ? listQuery.data : undefined;
 
-  // A different note in the same screen starts from its own content, never the previous one's.
-  const [shown, setShown] = useState<string | null>(null);
-  const key = `${botId ?? ""}:${queryScope}:${id}`;
-  if (shown !== null && shown !== key) {
-    setShown(null);
-    setNote(null);
-    setDraft("");
-    setGone(false);
-  }
+  const [loaded, setLoaded] = useState(false);
   useEffect(() => {
-    if (!listed || shown === key) return;
+    if (!listed || loaded) return;
     const found = listed.find((doc) => doc.id === id);
-    setShown(key);
+    setLoaded(true);
     if (!found) return setGone(true);
     setNote(found);
     setDraft(found.content);
-  }, [listed, shown, key, id]);
+  }, [listed, loaded, id]);
 
   const saving = useSave({
     save: async (

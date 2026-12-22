@@ -446,13 +446,22 @@ it("does not offer to discard an edit while its save is in flight", async () => 
 
 it("loads the new note when the screen is reused for another one", async () => {
   const other = { ...note, id: "note-2", path: "sources.md", content: "Cite primary sources.\n" };
-  mocks.rpc.mockResolvedValue([note, other]);
+  const pending = deferred<typeof note>();
+  mocks.rpc.mockImplementation((proc: string) =>
+    proc === "memory/list" ? Promise.resolve([note, other]) : pending.promise,
+  );
   await render();
   expect(editor()?.value).toBe(note.content);
+  await type("Updated");
+  await headerSave();
   mocks.params = { id: other.id, botId: note.botId };
   await render();
   expect(editor()?.value).toBe(other.content);
   expect(mocks.options.title).toBe("sources.md");
+  await act(async () => pending.resolve({ ...note, content: "Updated", revision: 4 }));
+  expect(mocks.back).not.toHaveBeenCalled();
+  expect(editor()?.value).toBe(other.content);
+  expect(editor()?.readOnly).toBe(false);
 });
 
 it("saves once when Save is tapped twice before the first answer", async () => {
