@@ -1276,11 +1276,6 @@ msgstr "7 dni"
 msgid "A bit of everything"
 msgstr "Po trochu wszystkiego"
 
-#: apps/mobile/app/(settings)/labs.tsx
-#: apps/web/src/pages/settings/LabsSettingsPanel.tsx
-msgid "A bot setting to reply in a few short messages, like texting, with its working kept out of the chat"
-msgstr "Ustawienie bota, aby odpowiadał kilkoma krótkimi wiadomościami, jak w SMS-ach, bez pokazywania toku pracy na czacie"
-
 #: apps/web/src/pages/routines/routine-editor/trigger-cards.tsx
 msgid "A command's output"
 msgstr "Wynik polecenia"
@@ -11635,6 +11630,10 @@ msgstr "Nowy token Bearer"
 msgid "New bot"
 msgstr "Nowy bot"
 
+#: apps/web/src/pages/settings/AccountSettingsOverlay.tsx
+msgid "New bots reply in short texts. You can change this in each bot’s settings."
+msgstr "Nowe boty odpowiadają krótkimi wiadomościami. Możesz to zmienić w ustawieniach każdego bota."
+
 #: apps/web/src/pages/space/Calendar.tsx
 msgid "New calendar entry"
 msgstr "Nowy wpis w kalendarzu"
@@ -16195,8 +16194,13 @@ msgstr "Udostępnione gościom"
 msgid "Shares its name, description, instructions, routines and skills. Chats, memory, files and connections stay private. An admin reviews it first."
 msgstr "Udostępnia nazwę, opis, instrukcje, rutyny i umiejętności. Czaty, pamięć, pliki i połączenia pozostają prywatne. Najpierw sprawdzi go administrator."
 
-#: apps/mobile/app/(settings)/labs.tsx
-#: apps/web/src/pages/settings/LabsSettingsPanel.tsx
+#: apps/mobile/app/(settings)/general.tsx
+#: apps/web/src/pages/settings/AccountSettingsOverlay.tsx
+#: apps/web/src/pages/settings/settings-search.ts
+msgid "Short replies in new chats"
+msgstr "Krótkie odpowiedzi w nowych czatach"
+
+#: apps/web/src/pages/settings/settings-search.ts
 msgid "Short texts"
 msgstr "Krótkie wiadomości"
 

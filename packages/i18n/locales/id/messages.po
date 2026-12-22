@@ -1270,11 +1270,6 @@ msgstr "7 hari"
 msgid "A bit of everything"
 msgstr "Sedikit dari semuanya"
 
-#: apps/mobile/app/(settings)/labs.tsx
-#: apps/web/src/pages/settings/LabsSettingsPanel.tsx
-msgid "A bot setting to reply in a few short messages, like texting, with its working kept out of the chat"
-msgstr "Pengaturan bot untuk membalas dalam beberapa pesan singkat, seperti berkirim SMS, tanpa menampilkan proses kerjanya di obrolan"
-
 #: apps/web/src/pages/routines/routine-editor/trigger-cards.tsx
 msgid "A command's output"
 msgstr "Output perintah"
@@ -11629,6 +11624,10 @@ msgstr "Token bearer baru"
 msgid "New bot"
 msgstr "Bot baru"
 
+#: apps/web/src/pages/settings/AccountSettingsOverlay.tsx
+msgid "New bots reply in short texts. You can change this in each bot’s settings."
+msgstr "Bot baru membalas dengan teks singkat. Anda dapat mengubahnya di pengaturan masing-masing bot."
+
 #: apps/web/src/pages/space/Calendar.tsx
 msgid "New calendar entry"
 msgstr "Entri kalender baru"
@@ -16189,8 +16188,13 @@ msgstr "Dibagikan dengan tamu"
 msgid "Shares its name, description, instructions, routines and skills. Chats, memory, files and connections stay private. An admin reviews it first."
 msgstr "Membagikan nama, deskripsi, instruksi, rutinitas, dan keahliannya. Chat, memori, file, dan koneksi tetap privat. Admin meninjaunya terlebih dahulu."
 
-#: apps/mobile/app/(settings)/labs.tsx
-#: apps/web/src/pages/settings/LabsSettingsPanel.tsx
+#: apps/mobile/app/(settings)/general.tsx
+#: apps/web/src/pages/settings/AccountSettingsOverlay.tsx
+#: apps/web/src/pages/settings/settings-search.ts
+msgid "Short replies in new chats"
+msgstr "Balasan singkat di obrolan baru"
+
+#: apps/web/src/pages/settings/settings-search.ts
 msgid "Short texts"
 msgstr "Pesan singkat"
 
