@@ -253,7 +253,7 @@ export function RecordForm({
       // Ready for the next one, without raising a phone's keyboard over what was just added.
       const active = document.activeElement;
       const typing = active instanceof HTMLInputElement;
-      const moved = active !== from && form.current?.contains(active);
+      const moved = active !== from && active !== document.body;
       if (!editing && !moved && (typing || !matchMedia("(pointer:coarse)").matches))
         form.current?.querySelector<HTMLElement>("input,select,textarea")?.focus({
           preventScroll: true,
