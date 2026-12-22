@@ -173,3 +173,16 @@ describe("useThreadKeyboard", () => {
     expect(keyboard.height.value).toBe(0);
   });
 });
+
+it("settles a missed hide when focus and blur commit together after idle", () => {
+  act(() => vi.advanceTimersByTime(KEYBOARD_SETTLE_MS));
+  act(() => {
+    focus(true);
+    keyboardEnd(1);
+    focus(false);
+  });
+  expect(keyboard.height.value).toBe(300);
+  act(() => vi.advanceTimersByTime(KEYBOARD_SETTLE_MS));
+  expect(keyboard.height.value).toBe(0);
+  expect(keyboard.progress.value).toBe(0);
+});
