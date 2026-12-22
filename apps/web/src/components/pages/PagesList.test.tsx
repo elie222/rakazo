@@ -9,7 +9,12 @@ const rename = vi.hoisted(() => vi.fn());
 const pageItems = vi.hoisted(() => ({
   current: [] as { id: string; title: string; updatedAt: string }[],
 }));
-const pageRead = vi.hoisted(() => ({ isError: false, isPending: false, refetch: vi.fn() }));
+const pageRead = vi.hoisted(() => ({
+  isError: false,
+  isPending: false,
+  isPlaceholderData: false,
+  refetch: vi.fn(),
+}));
 const page = (index: number) => ({
   id: `page-${index}`,
   title: `Plan ${index}`,
@@ -32,6 +37,7 @@ vi.mock("@tanstack/react-query", () => ({
         : { pages: [{ items: pageItems.current }] },
     isError: pageRead.isError,
     isPending: pageRead.isPending,
+    isPlaceholderData: pageRead.isPlaceholderData,
     refetch: pageRead.refetch,
   }),
 }));
@@ -48,6 +54,7 @@ vi.mock("@rakazo/ui-web", async (importActual) => ({
 }));
 beforeEach(() => {
   pageRead.isError = false;
+  pageRead.isPlaceholderData = false;
   pageRead.isPending = false;
   pageItems.current = [{ id: "page-1", title: "Plan", updatedAt: new Date().toISOString() }];
 });
@@ -146,6 +153,13 @@ it("keeps the search field editable after a failed search and distinguishes no m
     pageRead.isPending = false;
     await show();
     expect(host.textContent).toContain("No pages match");
+    pageRead.isPlaceholderData = true;
+    await type("Plan");
+    expect(host.textContent).not.toContain("No pages match");
+    pageRead.isPlaceholderData = false;
+    pageItems.current = [page(1)];
+    await show();
+    expect(host.textContent).toContain("Plan 1");
     expect(host.querySelector('[role="alert"]')).toBeNull();
   } finally {
     await act(async () => root.unmount());
