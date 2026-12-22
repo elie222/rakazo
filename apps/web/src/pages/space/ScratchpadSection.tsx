@@ -104,7 +104,7 @@ export function ScratchpadSection({
     run({ title });
   }
 
-  if (!items.length && !error && !adding) return null;
+  if (!items.length && !error && !adding && !draft.trim()) return null;
 
   return (
     <Collapsible

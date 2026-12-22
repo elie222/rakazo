@@ -298,7 +298,15 @@ it.each(["remove", "complete"])("keeps the draft after the last item is %s", asy
     expect(host.querySelector<HTMLInputElement>('[aria-label="New open-work item"]')?.value).toBe(
       added.title,
     );
-    await act(async () => input.form!.requestSubmit());
+    const toggleDraft = () =>
+      host.querySelector<HTMLButtonElement>('[aria-label="Add open work"]')!.click();
+    await act(async () => toggleDraft());
+    expect(host.querySelector<HTMLInputElement>('[aria-label="New open-work item"]')).toBeNull();
+    expect(host.querySelector('[aria-label="Add open work"]')).not.toBeNull();
+    await act(async () => toggleDraft());
+    const reopened = host.querySelector<HTMLInputElement>('[aria-label="New open-work item"]')!;
+    expect(reopened.value).toBe(added.title);
+    await act(async () => reopened.form!.requestSubmit());
     await act(flush);
     expect(rpcMock.scratchpad.create).toHaveBeenCalledWith({
       botId: "bot-fixture",
