@@ -1,4 +1,4 @@
-import type { Page, Route } from "@playwright/test";
+import type { Locator, Page, Route } from "@playwright/test";
 import { expect, test } from "@playwright/test";
 import type { PageComment, PageDetail } from "@rakazo/contracts";
 import {
@@ -37,8 +37,11 @@ function Dashboard() {
 export default Dashboard;`;
 }
 
-/** The page document, two sandboxed frames down. */
-function pageFrame(page: Page, title: string) {
+/**
+ * The page document, two sandboxed frames down. A chat card's preview has the same title, so pass
+ * the open page's view to act on that page while it is still loading.
+ */
+function pageFrame(page: Page | Locator, title: string) {
   return page
     .locator(`iframe[title="${title}"]`)
     .last()
@@ -169,7 +172,8 @@ test("a reader's ticks and notes stay on the page after it reopens", async ({ pa
   await expect(card).toHaveCount(1, { timeout: 30_000 });
   await card.getByRole("button", { name: `Open ${title}` }).click();
   const pageId = new URL(page.url()).searchParams.get("page")!;
-  let frame = pageFrame(page, title);
+  const view = page.getByTestId("page-view");
+  let frame = pageFrame(view, title);
   await frame.getByText("Boarding pass on phone").click();
   await frame.getByLabel("Anything else").fill("Adapter for EU plugs");
   await expect
@@ -177,7 +181,7 @@ test("a reader's ticks and notes stay on the page after it reopens", async ({ pa
     .toEqual({ documents: { "Boarding pass on phone": true }, notes: "Adapter for EU plugs" });
 
   await page.reload();
-  frame = pageFrame(page, title);
+  frame = pageFrame(view, title);
   await expect(frame.getByRole("checkbox", { name: "Boarding pass on phone" })).toBeChecked();
   await expect(frame.getByRole("checkbox", { name: "Travel insurance card" })).not.toBeChecked();
   await expect(frame.getByLabel("Anything else")).toHaveValue("Adapter for EU plugs");
