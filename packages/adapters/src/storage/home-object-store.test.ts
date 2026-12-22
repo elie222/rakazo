@@ -2731,6 +2731,34 @@ describe("the local cache of object-backed homes", () => {
       await home.restored();
     });
 
+    it("keeps earlier progress when a later attempt stops before using it", async () => {
+      const home = await interruptible(["a", "b", "c", "d", "e", "f", "g", "h", "i"]);
+      await home.save();
+      // Sent before the parts already stored, so each attempt stops with only its own.
+      const saved = [...home.files];
+      home.files.clear();
+      for (const name of ["0", "1", "2"]) home.files.set(name, Buffer.alloc(9 * mib, name));
+      for (const [name, content] of saved) home.files.set(name, content);
+      expect(await home.save("1")).toEqual(["0"]);
+      expect(await home.save("2")).toEqual(["1"]);
+      expect(await home.save()).toEqual(["2", "small"]);
+      await home.open().sweep(Date.now() + 48 * 3_600_000);
+      await home.restored();
+    });
+
+    it("keeps progress when writing the index fails", async () => {
+      const home = await interruptible(["a"]);
+      const put = home.storage.put.bind(home.storage);
+      vi.spyOn(home.storage, "put").mockImplementation(async (key, body) => {
+        if (/\/rev-[^/]+$/.test(key)) throw new Error("Storage is unavailable");
+        await put(key, body);
+      });
+      await expect(home.save()).rejects.toThrow(/unavailable/);
+      vi.mocked(home.storage.put).mockRestore();
+      expect(await home.save()).toEqual(["small"]);
+      await home.restored();
+    });
+
     it("finds what a worker that died had stored", async () => {
       const home = await interruptible(["a", "b", "c"]);
       const put = home.storage.put.bind(home.storage);

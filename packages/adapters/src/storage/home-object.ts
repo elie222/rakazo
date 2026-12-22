@@ -252,13 +252,14 @@ export async function uploadHome(
 ) {
   const archive = measured(source);
   const revision = typeof plan === "string" ? plan : plan.revision;
+  const keepProgress = async (error: unknown) => {
+    if (typeof plan === "object") await plan.progress?.record();
+    throw error;
+  };
   const blocks =
     typeof plan === "string"
       ? undefined
-      : await writeBlocks(storage, stored, plan, archive.stream, signal).catch(async (error) => {
-          await plan.progress?.record();
-          throw error;
-        });
+      : await writeBlocks(storage, stored, plan, archive.stream, signal).catch(keepProgress);
   if (blocks?.unchanged) {
     if (typeof plan === "object") await plan.progress?.clear();
     return { archive, bytes: 0, reused: blocks.reused, unchanged: true as const };
@@ -271,7 +272,9 @@ export async function uploadHome(
       compress ? compressHome(body) : body,
     ),
   );
-  await storage.put(objectKey(stored.storageId, revision), object.stream, signal);
+  await storage
+    .put(objectKey(stored.storageId, revision), object.stream, signal)
+    .catch(keepProgress);
   const owners = blockOwners(revision);
   // Each day's first save is its own baseline, so it is always read back in full. A streamed save
   // already read back each part as it was written.

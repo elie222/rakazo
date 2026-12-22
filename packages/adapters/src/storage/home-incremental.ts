@@ -16,7 +16,7 @@ import {
 } from "./home-archive.js";
 import { compressHome, decodeHome } from "./home-blocks.js";
 import type { StoredHome } from "./home-records.js";
-import type { SaveProgress } from "./home-save-progress.js";
+import type { PartGroup, SaveProgress } from "./home-save-progress.js";
 import { uploadParts } from "./object-storage-common.js";
 
 /** Restrict new-format writes to one workspace during a pilot. Readers always support both formats. */
@@ -98,21 +98,21 @@ export async function planBlocks(
   }
   // A new day is always published, so an unchanged workspace still gets its recovery point.
   const comparable = base !== own;
-  const earlier = progress?.earlier;
-  const size = (parts: Iterable<Part>) =>
-    [...parts].reduce((bytes, part) => bytes + (part.bytes ?? 0), 0);
+  const earlier = progress?.earlier ?? [];
+  const [largest] = earlier;
   // A revision can reference one earlier group. Take the unfinished save's unless it is small
   // beside the published one, then copy the other's parts within storage.
-  const resumed = !!earlier && size(earlier.parts) * 4 > size(known.values());
+  const unfinished = partBytes(earlier.flatMap((group) => group.parts));
+  const resumed = !!largest && unfinished * 4 > partBytes(known.values());
   if (resumed) {
-    progress?.resume();
+    progress?.resume(largest);
     known.clear();
     displaced.clear();
-    for (const part of earlier.parts) known.set(part.hash, { ...part, baseline: true });
-    base = earlier.owner;
+    for (const part of largest.parts) known.set(part.hash, { ...part, baseline: true });
+    base = largest.owner;
   }
   const stock =
-    owners || earlier ? new StoredParts(storage, stored, owners, previous, earlier) : undefined;
+    owners || largest ? new StoredParts(storage, stored, owners, previous, earlier) : undefined;
   /** New parts join the resumed group, so any number of interruptions still leaves one. */
   const writer = resumed ? base : own;
   return {
@@ -145,6 +145,12 @@ export const manifest = z
   )
   .max(200000);
 export type Part = z.infer<typeof manifest>[number];
+
+export const partBytes = (parts: Iterable<Part>) => {
+  let bytes = 0;
+  for (const part of parts) bytes += part.bytes ?? 0;
+  return bytes;
+};
 
 export async function readJson(source: AsyncIterable<Uint8Array>): Promise<unknown> {
   const chunks: Buffer[] = [];
@@ -246,7 +252,7 @@ function partHash(chunks: readonly Uint8Array[]) {
 export class StoredPartError extends Error {}
 
 /**
- * The parts of the previous save and of one since interrupted, offered to an export so it can leave
+ * The parts of the previous save and of those since interrupted, offered to an export so it can leave
  * out files made only of them.
  * A revision can reference one earlier group of parts; the save copies any others within storage.
  */
@@ -258,13 +264,12 @@ export class StoredParts {
     private readonly stored: StoredHome,
     owners: Owners | undefined,
     parts: readonly Part[],
-    unfinished?: { owner: string; parts: readonly Part[] },
+    unfinished: readonly PartGroup[] = [],
   ) {
     if (owners) for (const part of parts) this.parts.set(part.hash, { part: { ...part }, owners });
-    for (const part of unfinished?.parts ?? []) {
-      const { owner } = unfinished!;
-      this.parts.set(part.hash, { part, owners: { own: owner, base: owner } });
-    }
+    for (const { owner, parts } of unfinished)
+      for (const part of parts)
+        this.parts.set(part.hash, { part, owners: { own: owner, base: owner } });
   }
 
   hashes() {
