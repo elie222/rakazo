@@ -294,3 +294,48 @@ it("drops pending history when the same chat replaces its jump URL", async () =>
   });
   expect(commitSnapshot).not.toHaveBeenCalled();
 });
+
+it("keeps a repeated jump in the URL until its current reads finish", async () => {
+  const first = heldRpc(true);
+  const second = heldRpc(true);
+  const rpc = second.rpc;
+  vi.mocked(rpc.threads.get).mockImplementationOnce(first.rpc.threads.get);
+  vi.mocked(rpc.threads.messages).mockImplementationOnce(first.rpc.threads.messages);
+  const locations: string[] = [];
+  const navigateRef: { current: NavigateFunction | null } = { current: null };
+  const commitSnapshot = vi.fn();
+  root = createRoot(document.createElement("div"));
+  act(() =>
+    root?.render(
+      <StrictMode>
+        <MemoryRouter initialEntries={["/app/group/group-a?m=message-a"]}>
+          <Routes>
+            <Route
+              path="/app/:kind/:id"
+              element={
+                <Harness
+                  rpc={rpc}
+                  locations={locations}
+                  navigateRef={navigateRef}
+                  commitSnapshot={commitSnapshot}
+                />
+              }
+            />
+          </Routes>
+        </MemoryRouter>
+      </StrictMode>,
+    ),
+  );
+  expect(rpc.threads.messages).toHaveBeenCalledTimes(2);
+  await act(async () => {
+    first.release();
+    await flush();
+  });
+  expect(locations.at(-1)).toBe("/app/group/group-a?m=message-a");
+  await act(async () => {
+    second.release();
+    await flush();
+  });
+  expect(commitSnapshot).toHaveBeenCalledTimes(1);
+  expect(locations.at(-1)).toBe("/app/group/group-a");
+});
