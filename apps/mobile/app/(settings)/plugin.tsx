@@ -50,7 +50,7 @@ import { sourceHref } from "../../lib/integrations/plugin-marketplace";
 import { useSideInsets } from "../../lib/layout/side-insets";
 import { native, useThemedStyles } from "../../lib/native/native";
 import { useScreenHeader } from "../../lib/navigation/screen-header";
-import { openExternalUrl } from "../../lib/platform/open-url";
+import { openExternalUrl, openSignInUrl } from "../../lib/platform/open-url";
 import type { SaveSend } from "../../lib/query/query";
 import { queryClient, rpcQuery, useSave } from "../../lib/query/query";
 import { useScreenQuery } from "../../lib/query/screen-query";
@@ -219,7 +219,7 @@ function PluginScreen() {
         const result = await connectCatalogItem(managedApp, connections, {
           begin: (input) => send("connections/begin", input),
           complete: (input) => send("connections/complete", input),
-          openUrl: openExternalUrl,
+          openUrl: openSignInUrl,
           signal: controller.signal,
           isCurrent: captureSessionScope(),
         }).finally(() => {

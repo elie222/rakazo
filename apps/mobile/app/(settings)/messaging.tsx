@@ -34,7 +34,7 @@ import { errorText } from "../../lib/api/user-error";
 import { mobileTokens } from "../../lib/appearance/appearance";
 import { useSideInsets } from "../../lib/layout/side-insets";
 import { native, useResolvedAppearance, useThemedStyles } from "../../lib/native/native";
-import { openExternalUrl } from "../../lib/platform/open-url";
+import { openSignInUrl } from "../../lib/platform/open-url";
 import type { SaveSend } from "../../lib/query/query";
 import { formRead, rpcQuery, useSave } from "../../lib/query/query";
 import { useScreenQuery } from "../../lib/query/screen-query";
@@ -246,7 +246,7 @@ export default function MessagingSettings() {
   function installSlack(botId: string | undefined) {
     act(async (send) => {
       const { url } = await send("messaging/installations/start", { botId });
-      await openExternalUrl(url);
+      await openSignInUrl(url);
     });
   }
 

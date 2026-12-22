@@ -20,7 +20,7 @@ import { errorText } from "../../lib/api/user-error";
 import { captureSessionScope } from "../../lib/api/verified-scope";
 import { loadLastBotId } from "../../lib/inbox/last-bot";
 import { signInToMcpServer } from "../../lib/integrations/mcp-oauth";
-import { openExternalUrl } from "../../lib/platform/open-url";
+import { openSignInUrl } from "../../lib/platform/open-url";
 import { queryClient, useSave } from "../../lib/query/query";
 
 type ConnectInput = { item: ConnectionCatalogItem; target: CatalogConnectionTarget };
@@ -134,7 +134,7 @@ export function useConnectionActions({
             reconnectOrganization: (input) => send("connections/reconnectOrganization", input),
           }),
           complete: (input) => send("connections/complete", input),
-          openUrl: openExternalUrl,
+          openUrl: openSignInUrl,
           signal: controller.signal,
           isCurrent: captureSessionScope(),
         });
