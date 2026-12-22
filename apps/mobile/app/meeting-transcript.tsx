@@ -102,7 +102,7 @@ export default function MeetingTranscriptScreen() {
         </View>
       }
       ListFooterComponent={
-        transcript.data?.artifactAvailable === false ? (
+        turns && transcript.data?.artifactAvailable === false ? (
           <View>
             <SettingsGroup>
               <SettingsRow
