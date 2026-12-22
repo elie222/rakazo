@@ -15672,6 +15672,8 @@ msgstr "Bảo mật & Vận hành"
 msgid "Security code"
 msgstr "Mã bảo mật"
 
+#: apps/mobile/app/new-bot.tsx
+#: apps/mobile/app/new-section.tsx
 #: apps/mobile/lib/collections/crm-sheets.tsx
 #: apps/web/src/pages/space/Artifacts.tsx
 #: apps/web/src/pages/space/collection-dialogs.tsx
