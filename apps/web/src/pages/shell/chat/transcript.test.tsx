@@ -12,6 +12,7 @@ import { useShellShortcuts } from "../shell-shortcuts";
 import { Transcript } from "./transcript";
 
 vi.mock("../../../lib/query/rpc", () => ({ rpc: {} }));
+vi.mock("../../../components/pages/PageBlockCard", () => ({ PageBlockCard: () => null }));
 
 let container: HTMLDivElement;
 let root: Root;
@@ -720,6 +721,69 @@ it("follows an attachment send past existing replies when leaving older history"
   expect(scrollTo).toHaveBeenLastCalledWith({ top: 2_000, behavior: "auto" });
 });
 
+it("keeps a side chat accessible when loading older messages merges its receipt", () => {
+  const sent: ThreadMessage = {
+    ...textMessage("sent", "bot", ""),
+    blocks: [
+      { kind: "bot_message_sent", toBotId: "peer", toBotName: "Atlas", text: "Check this." },
+    ],
+  };
+  const received: ThreadMessage = {
+    ...textMessage("received", "bot", ""),
+    replyToMessageId: sent.id,
+    blocks: [
+      {
+        kind: "bot_message_received",
+        fromBotId: "peer",
+        fromBotName: "Atlas",
+        text: "Done.",
+        intent: "result",
+      },
+    ],
+  };
+  const sideChats = new Map([[received.id, ["Follow up"]]]);
+  render({ ...baseProps([received]), sideChats });
+  expect(container.querySelector('[data-message-id="received"]')?.textContent).toContain(
+    "Follow up",
+  );
+  render({ ...baseProps([sent, received]), sideChats });
+  expect(container.querySelector('[data-message-id="sent"]')?.textContent).toContain("Follow up");
+});
+
+it("keeps both side chat links when a reaction folds under its parent", () => {
+  const parent = textMessage("parent", "bot", "Release notes");
+  const reply = { ...textMessage("reply", "user", "\u{1f44d}"), replyToMessageId: parent.id };
+  const sideChats = new Map([
+    [parent.id, ["Original question"]],
+    [reply.id, ["Follow-up question"]],
+  ]);
+  render({ ...baseProps([parent, reply]), sideChats });
+  const row = container.querySelector('[data-message-id="parent"]');
+  expect(row?.textContent).toContain("Original question");
+  expect(row?.textContent).toContain("Follow-up question");
+});
+
+it.each(["page", "reaction"])("centers the row displaying a folded %s link", (kind) => {
+  vi.stubGlobal("CSS", { ...globalThis.CSS, escape: (id: string) => id });
+  HTMLElement.prototype.animate = vi.fn();
+  const summary = textMessage("summary", "bot", "Notes from the meeting");
+  const messages: ThreadMessage[] =
+    kind === "page"
+      ? [
+          {
+            ...textMessage("link", "bot", ""),
+            blocks: [{ kind: "page", pageId: "notes", title: "Notes", version: 1 }],
+          },
+          summary,
+        ]
+      : [summary, { ...textMessage("link", "user", "👍"), replyToMessageId: summary.id }];
+  const props = baseProps(messages);
+  render({ ...props, scrollRequest: { messageId: "link", nonce: 1 } });
+  const row = container.querySelector('[data-message-id="summary"]');
+  expect(vi.mocked(HTMLElement.prototype.scrollIntoView).mock.contexts).toEqual([row]);
+  expect(props.onScrollRequestHandled).toHaveBeenCalledOnce();
+});
+
 it("centers a linked call message when the lazy transcript first mounts", async () => {
   const messages = history().map((message) => ({ ...message, callId: "call-1" }));
   const props = { ...baseProps(messages), scrollRequest: { messageId: "m2", nonce: 1 } };
@@ -734,4 +798,37 @@ it("centers a linked call message when the lazy transcript first mounts", async 
   expect(row).not.toBeNull();
   expect(vi.mocked(HTMLElement.prototype.scrollIntoView).mock.contexts).toEqual([row]);
   expect(props.onScrollRequestHandled).toHaveBeenCalledTimes(1);
+});
+
+it("keeps a side chat with a peer reply when its marker collapses or expands", () => {
+  const marker: ThreadMessage = {
+    ...textMessage("marker", "user", ""),
+    runId: "peer",
+    blocks: [
+      {
+        kind: "bot_message_received",
+        fromBotId: "peer",
+        fromBotName: "Atlas",
+        text: "Check",
+        intent: "question",
+      },
+    ],
+  };
+  const reply = { ...textMessage("reply", "bot", "Done"), runId: marker.runId };
+  const props = {
+    ...baseProps([marker, reply]),
+    sideChats: new Map([[reply.id, ["Follow up"]]]),
+  };
+  render(props);
+  expect(container.querySelector('[data-message-id="marker"]')?.textContent).toContain("Follow up");
+  vi.stubGlobal("CSS", { ...globalThis.CSS, escape: (id: string) => id });
+  HTMLElement.prototype.animate = vi.fn();
+  render({ ...props, scrollRequest: { messageId: reply.id, nonce: 1 } });
+  expect(container.querySelector('[data-message-id="reply"]')?.textContent).toContain("Follow up");
+});
+
+it("keeps a side chat below a call when its last message is grouped into the card", () => {
+  const messages = history().map((message) => ({ ...message, callId: "call-1" }));
+  render({ ...baseProps(messages), sideChats: new Map([["m4", ["After the call"]]]) });
+  expect(container.textContent).toContain("After the call");
 });

@@ -1,7 +1,9 @@
 import type { MessageBlock } from "@rakazo/contracts";
 import { AGENT_IMPORT_ASK_ACTION_ID } from "@rakazo/contracts";
-import { isRetiredImportSetup, isToolActivityBlock } from "@rakazo/core";
+import { DISMISSED_CHOICE_ANSWER_ID, isToolActivityBlock } from "@rakazo/core";
 import { MAX_QUOTABLE_SOURCE_LENGTH, visibleTextFromMarkdown } from "@rakazo/core/message-quote";
+
+export { DISMISSED_CHOICE_ANSWER_ID, hasVisibleMessagePresentation } from "@rakazo/core";
 
 export function isCenteredAgentEvent(blocks: readonly MessageBlock[]): boolean {
   return blocks.some(
@@ -76,13 +78,6 @@ export function hasMessageSenderContent(blocks: readonly MessageBlock[]): boolea
   return messagePresentationSegments(blocks).length > 0;
 }
 
-export function hasVisibleMessagePresentation(blocks: readonly MessageBlock[]): boolean {
-  return blocks.some(
-    (block) =>
-      !isToolActivityBlock(block) && !isDismissedChoice(block) && !isRetiredImportSetup(block),
-  );
-}
-
 type AskBlock = Extract<MessageBlock, { kind: "ask" }>;
 
 /** The options a question offers here: the agent import is in the web and desktop apps only. */
@@ -91,13 +86,6 @@ export function askOptions(block: AskBlock): NonNullable<AskBlock["actions"]> {
 }
 
 type ChoiceBlock = Extract<MessageBlock, { kind: "choice" }>;
-
-/** The answer id the server stores when the focus card is dismissed without a choice. */
-export const DISMISSED_CHOICE_ANSWER_ID = "_dismissed";
-
-function isDismissedChoice(block: MessageBlock): boolean {
-  return block.kind === "choice" && block.answerId === DISMISSED_CHOICE_ANSWER_ID;
-}
 
 /**
  * Mark choices the reader just dismissed, before the thread snapshot stores that answer.

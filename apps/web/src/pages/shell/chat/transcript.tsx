@@ -16,10 +16,12 @@ import {
   isComposingProgress,
   isPeerReceiptBlocks,
   liveActivityLine,
+  messageRowId,
   peerExchangeLines,
   projectBotMentions,
   projectMessageReactions,
   separateAskAnswers,
+  sideChatLinksByRow,
   timeSeparatorIds,
   unreadDividerMessageId,
   voiceChatHoldsMessage,
@@ -116,7 +118,7 @@ export const Transcript = memo(function Transcript({
   onQuoteShortcutChange,
   onReact,
   onJumpToMessage,
-  sideChats,
+  sideChats: savedSideChats,
   onOpenPeerMessages,
   memberName,
   peerBot,
@@ -296,23 +298,20 @@ export const Transcript = memo(function Transcript({
     if (committed.cardsKey === view.cardsKey) view.isSuperseded = committed.isSuperseded;
     return view;
   }, [mentionView]);
-  // A progress tick rebuilds these views. The jump still reads the latest folds, without a new
-  // callback that would rerender every memoized message.
-  const foldViews = useRef({ mentionView, pageView });
+  const reactionView = useMemo(() => projectMessageReactions(pageView.visibleMessages), [pageView]);
+  const folds = [mentionView.foldedInto, pageView.foldedInto, reactionView.foldedReactions];
+  const rowId = (id: string) => messageRowId(id, ...folds);
+  // Keep the callback stable for memoized messages while live updates change the folds.
+  const committedRowId = useRef(rowId);
   useLayoutEffect(() => {
-    foldViews.current = { mentionView, pageView };
+    committedRowId.current = rowId;
     committedMentions.current = mentionView.mentions;
     committedPages.current = pageView;
-  }, [mentionView, pageView]);
+  });
   const jumpToMessage = useCallback(
-    (messageId: string) => {
-      const views = foldViews.current;
-      const target = views.mentionView.foldedInto.get(messageId) ?? messageId;
-      onJumpToMessage(views.pageView.foldedInto.get(target) ?? target);
-    },
+    (id: string) => onJumpToMessage(committedRowId.current(id)),
     [onJumpToMessage],
   );
-  const reactionView = useMemo(() => projectMessageReactions(pageView.visibleMessages), [pageView]);
   const committedSeparateAnswers = useRef<ReturnType<typeof separateAskAnswers>>(new Map());
   const separateAnswers = useMemo(() => {
     const next = separateAskAnswers(reactionView.visibleMessages);
@@ -339,6 +338,13 @@ export const Transcript = memo(function Transcript({
     return { visibleReceipts, items };
   }, [reactionView.visibleMessages, showToolActivity]);
   const exchanges = peerExchangeLines({ ...transcript, messages: visibleReceipts });
+  const sideChats = sideChatLinksByRow(
+    savedSideChats,
+    transcript.markerOf,
+    expandedPeerMarkers,
+    ...folds,
+    exchanges.lineOf,
+  );
   const shownMessages = visibleReceipts.filter(
     (message) => !exchanges.lineOf.has(message.id) || exchanges.lines.has(message.id),
   );
@@ -553,17 +559,14 @@ export const Transcript = memo(function Transcript({
     setJumpScroll(null);
   }, []);
   useTimeout(endJumpScroll, jumpScroll === null ? null : 2_000, jumpScroll);
-  // A jump scroll must win over follow-the-tail: unfollow inside the commit
-  // that mounts the row so a live commit cannot cancel the animation, keep
-  // retrying while the pinned window is still rendering, and suppress the
-  // near-end follow re-arm only for the jump's own scroll events — scrollend
-  // (or user input interrupting it, which also fires scrollend) ends the
-  // suppression, with the timeout as fallback when no scroll happens.
+  const requestedId = scrollRequest && rowId(scrollRequest.messageId);
+  // Retry until the pinned row mounts. Stop following in that commit so live updates can't
+  // cancel the jump. Suppress re-arming until scrollend, user input or the no-scroll timeout.
   const scrollToRequestedMessage = useCallback(() => {
-    if (!scrollRequest || scrolledJump.current === scrollRequest.nonce) return;
+    if (!scrollRequest || !requestedId || scrolledJump.current === scrollRequest.nonce) return;
     const element = scrollRef.current;
     const row = element?.querySelector(
-      `[data-message-id="${CSS.escape(exchanges.lineOf.get(scrollRequest.messageId) ?? scrollRequest.messageId)}"]`,
+      `[data-message-id="${CSS.escape(exchanges.lineOf.get(requestedId) ?? requestedId)}"]`,
     );
     if (!element || !row) return;
     scrolledJump.current = scrollRequest.nonce;
@@ -587,7 +590,7 @@ export const Transcript = memo(function Transcript({
       { duration: 1200 },
     );
     onScrollRequestHandled();
-  }, [scrollRequest, scrollRef, onScrollRequestHandled, exchanges.lineOf]);
+  }, [scrollRequest, scrollRef, onScrollRequestHandled, exchanges.lineOf, requestedId]);
   useLayoutEffect(scrollToRequestedMessage, [messages, scrollToRequestedMessage]);
 
   const pageNearEnd = useCallback(() => {
@@ -815,10 +818,11 @@ export const Transcript = memo(function Transcript({
                   ) : null}
                   <LazyVoiceChatCard
                     group={item}
-                    revealMessageId={scrollRequest?.messageId}
+                    revealMessageId={requestedId ?? undefined}
                     onReveal={scrollToRequestedMessage}
                     onCallBack={onCallBack}
                   />
+                  {sideChats?.size ? item.messages.map((m) => sideChats.get(m.id)) : null}
                 </div>
               );
             }

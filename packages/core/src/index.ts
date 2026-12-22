@@ -126,6 +126,7 @@ export * from "./messages/markdown-plain.js";
 export * from "./messages/message-pages.js";
 export * from "./messages/message-reactions.js";
 export * from "./messages/message-replies.js";
+export * from "./messages/message-rows.js";
 export * from "./messages/message-text.js";
 export * from "./messages/message-visibility.js";
 export * from "./messages/page-links.js";

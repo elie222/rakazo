@@ -96,6 +96,7 @@ export function unreturnedPeerReplies<T extends Message>(
 
 /** Project only visible rows; callers remove invisible tool/reaction rows before grouping. */
 export function peerExchangeLines<T extends Message>(transcript: FoldedTranscript<T>) {
+  const visibleMessages: T[] = [];
   const lines = new Map<string, PeerExchange>();
   const lineOf = new Map<string, string>();
   const unreturned = unreturnedPeerReplies(transcript);
@@ -104,6 +105,7 @@ export function peerExchangeLines<T extends Message>(transcript: FoldedTranscrip
   for (const message of transcript.messages) {
     const receipt = peerReceipt(message.blocks);
     if (!receipt) {
+      visibleMessages.push(message);
       previous = undefined;
       continue;
     }
@@ -122,10 +124,16 @@ export function peerExchangeLines<T extends Message>(transcript: FoldedTranscrip
       firstId = message.id;
       previous = { ...receipt, count };
       lines.set(firstId, previous);
+      visibleMessages.push(message);
     }
     lineOf.set(message.id, firstId);
   }
-  return { lines, lineOf };
+  // A side chat may have been opened on the incoming receipt before its parent loaded.
+  for (const [id, parent] of transcript.mergedInto) {
+    const line = lineOf.get(parent);
+    if (line) lineOf.set(id, line);
+  }
+  return { lines, lineOf, visibleMessages };
 }
 
 /** The final translation decides avatar placement, including locales with trailing words. */

@@ -304,6 +304,35 @@ describe("mobile search jump", () => {
     }
   });
 
+  it("pins the rendered parent when a message link opens a folded reaction", async () => {
+    const latest: MobileSnapshot = {
+      threadId: "thread-1",
+      cursor: 3,
+      olderCursor: null,
+      run: null,
+      messages: [
+        { id: "older", seq: 1, role: "user", blocks: [{ kind: "text", text: "Hello" }] },
+        { id: "parent", seq: 2, role: "bot", blocks: [{ kind: "text", text: "Ready" }] },
+        {
+          id: "reaction",
+          seq: 3,
+          role: "user",
+          replyToMessageId: "parent",
+          blocks: [{ kind: "text", text: "👍" }],
+        },
+      ],
+    };
+    const { probe, container, unmount } = mountJumpProbe(latest, latest, "botId");
+    try {
+      await act(() => probe.jump({ botId: "target-1", messageId: "reaction" }));
+      expect(container.querySelector('[data-list="pinned"]')?.getAttribute("data-target")).toBe(
+        "parent",
+      );
+    } finally {
+      unmount();
+    }
+  });
+
   it("expands the peer marker a jumped-to reply folds under", async () => {
     const latest: MobileSnapshot = {
       threadId: "thread-1",
