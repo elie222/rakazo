@@ -688,12 +688,7 @@ export function useSpaceBootstrap({
           navigate(`/onboarding${linkedPlanSearch(window.location.search)}`, { replace: true });
           return;
         }
-        if (route.groupId) {
-          redirectKeepingOverlay(firstThreadRoute(bootstrap.bots, groupList));
-          return;
-        }
-        const selectedBotId = bootstrap.thread?.botId ?? bootstrap.bots[0]?.id;
-        if (selectedBotId) redirectKeepingOverlay(`/app/${selectedBotId}`);
+        redirectKeepingOverlay(firstThreadRoute(bootstrap.bots, groupList));
       })
       .catch(() => {
         if (cancelled) return;

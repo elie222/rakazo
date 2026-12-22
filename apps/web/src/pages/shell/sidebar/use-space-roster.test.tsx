@@ -868,3 +868,25 @@ describe("a first load that fails", () => {
     expect(state.applyAccount).toHaveBeenCalledWith(me);
   });
 });
+
+it("repairs a missing bot link when only a group remains", async () => {
+  server.personal = { bots: [], groups: ["room"] };
+  const answer = await openHoldingFirstLoad("/app/retired?settings=general&message=old");
+  await answer();
+  expect(window.location.pathname + window.location.search).toBe("/app/g/room?settings=general");
+});
+
+it("skips the snoozed first bot when opening the shell without a selection", async () => {
+  const bootstrap = bootstrapOf("personal");
+  const first = bootstrap.bots[0]!;
+  state.take.mockResolvedValueOnce({
+    ...bootstrap,
+    bots: [
+      { ...first, snoozedUntil: new Date(Date.now() + 60_000).toISOString() },
+      ...bootstrap.bots.slice(1),
+    ],
+    thread: { botId: first.id },
+  });
+  await open("/app");
+  expect(window.location.pathname).toBe("/app/errands");
+});
