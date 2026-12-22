@@ -16,16 +16,16 @@ const READ_ALOUD_TOAST = "read-aloud-error";
 function readAloud(
   text: string,
   opts: { botId: string; messageId: string },
-  openVoiceSettings: RefObject<() => void>,
+  openVoiceSettings: RefObject<(() => void) | null>,
 ) {
   void speaker.speak(text, opts).then((error) => {
-    if (!error) return;
+    if (!error || !openVoiceSettings.current) return;
     toast.error(error, {
       id: READ_ALOUD_TOAST,
       // The toast id is shared and an update keeps unset options, so other failures clear the action.
       action:
         error === voiceNotReadyText()
-          ? { label: t`Open Voice settings`, onClick: () => openVoiceSettings.current() }
+          ? { label: t`Open Voice settings`, onClick: () => openVoiceSettings.current?.() }
           : undefined,
     });
   });
@@ -49,11 +49,14 @@ export function useReadAloud({
   pendingSendBotId: string | undefined;
   openVoiceSettings: () => void;
 }) {
-  const openVoiceSettingsRef = useRef(openVoiceSettings);
-  openVoiceSettingsRef.current = openVoiceSettings;
+  const openVoiceSettingsRef = useRef<(() => void) | null>(openVoiceSettings);
+  useEffect(() => {
+    openVoiceSettingsRef.current = openVoiceSettings;
+  }, [openVoiceSettings]);
   // A space switch remounts the shell, so its toast would act on a shell that is gone.
   useEffect(
     () => () => {
+      openVoiceSettingsRef.current = null;
       toast.dismiss(READ_ALOUD_TOAST);
     },
     [],
