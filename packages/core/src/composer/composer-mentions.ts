@@ -127,7 +127,7 @@ export function mentionChipKey(mention: Pick<ComposerMention, "kind" | "id">): s
   return `${mention.kind}:${mention.id}`;
 }
 
-type MentionName = { name: string; kind?: string };
+type MentionName = { name: string; kind?: string; ambiguous?: boolean };
 
 /** Recognize each full mention once, so a name is not also its shorter prefix. */
 function composerMentionSpans(text: string, mentions: readonly MentionName[]) {
@@ -246,7 +246,8 @@ export function splitMentionText<T extends MentionName>(
   let index = 0;
   for (const span of spans) {
     const target = targets.find((candidate) => candidate.name.trim().toLowerCase() === span.name);
-    if (!target) continue;
+    // Match the full name before discarding ambiguity so a shorter prefix cannot win.
+    if (!target || target.ambiguous) continue;
     if (span.start > index) parts.push({ text: text.slice(index, span.start) });
     parts.push({ text: text.slice(span.start, span.end), target });
     index = span.end;
