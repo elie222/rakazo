@@ -184,7 +184,7 @@ function SpaceShell({ inbox }: { inbox: ReturnType<typeof useInboxNavigation> })
   const openSpaceChatRef = useRef<(spaceId: string, path: string) => void>(() => {});
   const sidebar = useSidebarView({
     filter: inbox.filter,
-    rosterRefreshed: roster.rosterRefreshed,
+    roster,
     setFilter: inbox.setFilter,
     userId,
     isMobile: isMobileSidebar,
