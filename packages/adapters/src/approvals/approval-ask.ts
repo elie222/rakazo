@@ -77,13 +77,16 @@ export type ApprovalCardOptions = {
   allowOutgoingDraft?: boolean;
 };
 
+// A typed `\u{` shows its backslash as a marker too, so input cannot pass for a marked character.
+const markCardText = (text: string) => markHiddenCharacters(text.replace(/\\(?=u\{)/g, "\\u{5c}"));
+
 /** The card a person reads. Only its title and detail are marked, never the arguments that run. */
 export function buildApprovalAskBlock(...input: Parameters<typeof approvalAskBlock>): MessageBlock {
   const block = approvalAskBlock(...input);
   return {
     ...block,
-    text: markHiddenCharacters(block.text),
-    detail: block.detail && markHiddenCharacters(block.detail),
+    text: markCardText(block.text),
+    detail: block.detail && markCardText(block.detail),
   };
 }
 
