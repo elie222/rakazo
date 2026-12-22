@@ -379,7 +379,7 @@ function SpaceShell({ inbox }: { inbox: ReturnType<typeof useInboxNavigation> })
     setSearchParams,
     spaces,
     currentSpaceId: selectedSpaceId() ?? bootstrapMe?.spaceId ?? null,
-    initialBotsLoaded,
+    rosterRefreshed: roster.rosterRefreshed,
     refreshActiveThread,
   });
   const openSpaceChat = useOpenSpaceChat({
