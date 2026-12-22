@@ -227,6 +227,21 @@ describe("withVoiceConnection on a provider outage", () => {
     ]);
   });
 
+  it("does not blame a linked connection for a request the caller cancelled", async () => {
+    const sink = createTestSink();
+    installLogger(createLogger({ service: "rakazo-api", sinks: [sink] }));
+    const cancelled = new Error("aborted");
+    await expect(
+      withVoiceConnection(
+        "voice-provider",
+        true,
+        () => Promise.reject(cancelled),
+        AbortSignal.abort(cancelled),
+      ),
+    ).rejects.toBe(cancelled);
+    expect(sink.events).toEqual([]);
+  });
+
   it("leaves other provider failures as they were", async () => {
     const refusal = new Error("speaking failed: voice not found");
     await expect(

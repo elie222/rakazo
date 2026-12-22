@@ -303,6 +303,7 @@ export async function withVoiceConnection<T>(
   provider: string,
   linked: boolean,
   run: () => Promise<T>,
+  signal?: AbortSignal,
 ): Promise<T> {
   try {
     return await run();
@@ -317,7 +318,8 @@ export async function withVoiceConnection<T>(
       markExpectedFailure();
       throw outage;
     }
-    if (!linked) throw error;
+    // A request the caller cancelled says nothing about the connection.
+    if (!linked || signal?.aborted) throw error;
     const name = voiceConnectionName(provider);
     if (error instanceof VoiceAccountError) {
       if (error.code === "VOICE_KEY_REJECTED") {
@@ -391,14 +393,18 @@ export async function loadVoiceCredential(
   const linked =
     isModelConnectionVoiceSecret(plaintext) &&
     Boolean(voiceCatalogEntry(cred.provider)?.modelConnection);
-  const apiKey = await withVoiceConnection(cred.provider, linked, () =>
-    resolveVoiceKey(
-      { prisma: deps.prisma, secretStore: deps.secrets },
-      { userId: actor.userId, spaceId: actor.spaceId },
-      cred.provider,
-      plaintext,
-      signal,
-    ),
+  const apiKey = await withVoiceConnection(
+    cred.provider,
+    linked,
+    () =>
+      resolveVoiceKey(
+        { prisma: deps.prisma, secretStore: deps.secrets },
+        { userId: actor.userId, spaceId: actor.spaceId },
+        cred.provider,
+        plaintext,
+        signal,
+      ),
+    signal,
   );
   return { cred, apiKey, linked, deployment: false };
 }
@@ -715,17 +721,21 @@ export async function synthesizeVoice(
       : target.voiceId;
   const speech = { operation: "synthesize" as const, text, signal: input.signal };
   return withSpeechCost(deps, { ...actor, callId: input.callId }, target, speech, () =>
-    withVoiceConnection(target.cred.provider, target.linked, () =>
-      provider.synthesize(
-        {
-          text,
-          voiceId,
-          apiKey: target.apiKey,
-          model: target.cred.speechModel || undefined,
-          signal: input.signal,
-        },
-        voiceContext(actor, input.signal),
-      ),
+    withVoiceConnection(
+      target.cred.provider,
+      target.linked,
+      () =>
+        provider.synthesize(
+          {
+            text,
+            voiceId,
+            apiKey: target.apiKey,
+            model: target.cred.speechModel || undefined,
+            signal: input.signal,
+          },
+          voiceContext(actor, input.signal),
+        ),
+      input.signal,
     ),
   );
 }
@@ -760,20 +770,24 @@ export async function transcribeVoice(
     throw new ORPCError("BAD_REQUEST", { message: "That recording is empty or too large." });
   }
   return withSpeechCost(deps, { ...actor, callId: input.callId }, loaded, TRANSCRIBE, () =>
-    withVoiceConnection(loaded.cred.provider, loaded.linked, () =>
-      provider.transcribe!(
-        {
-          audio: input.audio,
-          model: loaded.deployment
-            ? deps.env?.deploymentVoice?.pricing.transcribe.model
-            : undefined,
-          mimeType: input.mimeType || "audio/webm",
-          language: input.language,
-          apiKey: loaded.apiKey,
-          signal: input.signal,
-        },
-        voiceContext(actor, input.signal),
-      ),
+    withVoiceConnection(
+      loaded.cred.provider,
+      loaded.linked,
+      () =>
+        provider.transcribe!(
+          {
+            audio: input.audio,
+            model: loaded.deployment
+              ? deps.env?.deploymentVoice?.pricing.transcribe.model
+              : undefined,
+            mimeType: input.mimeType || "audio/webm",
+            language: input.language,
+            apiKey: loaded.apiKey,
+            signal: input.signal,
+          },
+          voiceContext(actor, input.signal),
+        ),
+      input.signal,
     ),
   );
 }
@@ -812,19 +826,23 @@ export async function transcribeInboundVoice(
   const provider = await voiceProviderFor(deps, loaded.cred.provider);
   if (!provider.transcribe) return null;
   const { text } = await withSpeechCost(deps, owner, loaded, TRANSCRIBE, () =>
-    withVoiceConnection(loaded.cred.provider, loaded.linked, () =>
-      provider.transcribe!(
-        {
-          audio: input.audio,
-          model: loaded.deployment
-            ? deps.env?.deploymentVoice?.pricing.transcribe.model
-            : undefined,
-          mimeType: input.mimeType,
-          apiKey: loaded.apiKey,
-          signal: input.signal,
-        },
-        voiceContext(owner, input.signal),
-      ),
+    withVoiceConnection(
+      loaded.cred.provider,
+      loaded.linked,
+      () =>
+        provider.transcribe!(
+          {
+            audio: input.audio,
+            model: loaded.deployment
+              ? deps.env?.deploymentVoice?.pricing.transcribe.model
+              : undefined,
+            mimeType: input.mimeType,
+            apiKey: loaded.apiKey,
+            signal: input.signal,
+          },
+          voiceContext(owner, input.signal),
+        ),
+      input.signal,
     ),
   );
   return text;
