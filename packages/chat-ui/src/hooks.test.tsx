@@ -4,6 +4,7 @@ import type { Root } from "react-dom/client";
 import { createRoot } from "react-dom/client";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import {
+  useDraft,
   useExpiredModelSignIn,
   useLatestGate,
   useNow,
@@ -207,4 +208,25 @@ it("useLatestGate invalidates in-flight attempts on scope change and unmount", (
 
   act(() => root.render(null));
   expect(second()).toBe(false);
+});
+
+it("useDraft tracks edits during a save and resets when switching items", () => {
+  let draft!: ReturnType<typeof useDraft<string>>;
+  function Form({ itemId, initial }: { itemId: string; initial: string }) {
+    draft = useDraft(initial, itemId);
+    return null;
+  }
+  act(() => root.render(<Form itemId="a" initial="hello" />));
+  expect(draft.value).toBe("hello");
+
+  const unchanged = draft.beginSave();
+  expect(unchanged()).toBe(true);
+  act(() => draft.set("hello world"));
+  expect(draft.value).toBe("hello world");
+  expect(unchanged()).toBe(false);
+
+  const beforeSwitch = draft.beginSave();
+  act(() => root.render(<Form itemId="b" initial="next" />));
+  expect(draft.value).toBe("next");
+  expect(beforeSwitch()).toBe(false);
 });
