@@ -8,13 +8,17 @@ export function collectionRecordTitle(
 ): string {
   const primary = fields.find((f) => f.primary);
   const candidates = [
-    primary ? record.values[primary.id] : undefined,
-    record.values.title,
-    record.values.name,
-    ...fields.filter((f) => f.type === "text").map((f) => record.values[f.id]),
+    primary?.id,
+    "title",
+    "name",
+    ...fields.filter((f) => f.type === "text").map((f) => f.id),
   ];
-  for (const candidate of candidates) {
-    if (typeof candidate === "string" && candidate.trim().length > 0) return candidate.trim();
+  for (const id of candidates) {
+    if (id === undefined) continue;
+    const candidate = record.values[id];
+    if (typeof candidate !== "string" || !candidate.trim()) continue;
+    const field = fields.find((f) => f.id === id);
+    return field?.type === "select" ? optionLabel(field, candidate).trim() : candidate.trim();
   }
   return untitled;
 }
