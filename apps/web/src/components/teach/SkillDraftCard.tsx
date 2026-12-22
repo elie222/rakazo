@@ -85,7 +85,7 @@ export function SkillDraftCard({
       synced.current.wrote = true;
       setWrittenName(updated.name);
       // A saved skill stays saved with the fields just written.
-      if (savedFields !== null) setSavedFields(sent);
+      if (updated.status === "saved" || savedFields !== null) setSavedFields(sent);
       await then(sent);
     } catch (err) {
       setError(errorText(err, failure));

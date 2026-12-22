@@ -210,6 +210,17 @@ it("announces a failed save as an alert", async () => {
   await view.cleanup();
 });
 
+it("recognizes a skill saved elsewhere when trying an edit", async () => {
+  rpcMock.skills.updateDraft.mockResolvedValue({ ...block, name: "New title", status: "saved" });
+  rpcMock.skills.testRun.mockResolvedValue({ runId: "run-1" });
+  const view = await render();
+  await click(buttonNamed(view.container, "Edit"));
+  await type(view.container.querySelector("input")!, "New title");
+  await click(buttonNamed(view.container, "Try it"));
+  expect(buttonNamed(view.container, "Saved").disabled).toBe(false);
+  await view.cleanup();
+});
+
 it("announces a failed test run as an alert", async () => {
   rpcMock.skills.updateDraft.mockResolvedValue({});
   rpcMock.skills.testRun.mockRejectedValue(new Error("Test run could not start"));
