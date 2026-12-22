@@ -27,6 +27,8 @@ export function usePageDrawing(
   const [attempt, setAttempt] = useState(0);
   const [shown, setShown] = useState({ document, routineVersion });
   if (shown.document !== document || shown.routineVersion !== routineVersion) {
+    // A queued height from the old document must come from a different frame.
+    if (shown.document !== document) setAttempt((count) => count + 1);
     setShown({ document, routineVersion });
     setDrawn(false);
     setStalled(false);
