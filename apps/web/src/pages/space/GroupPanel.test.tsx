@@ -182,6 +182,24 @@ afterEach(async () => {
 });
 
 describe("GroupSettings", () => {
+  it("does not undo a refreshed rename when only surrounding spaces changed", async () => {
+    const onSave = vi.fn(async () => undefined);
+    await render({ onSave });
+    const name = container.querySelector("input")!;
+    await act(async () => {
+      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(
+        name,
+        `${group.name} `,
+      );
+      name.dispatchEvent(new Event("input", { bubbles: true }));
+    });
+    await render({ onSave, group: { ...group, unread: true } });
+    expect(name.value).toBe(`${group.name} `);
+    await render({ onSave, group: { ...group, name: "Updated team" } });
+    await click("Save");
+    expect(onSave).toHaveBeenCalledWith({ name: undefined, botIds: undefined });
+  });
+
   it("follows a refreshed group in fields not edited and keeps the ones that were", async () => {
     const onSave = vi.fn(async () => undefined);
     await render({ onSave });
