@@ -45,17 +45,21 @@ async function render(draft = block) {
   const container = document.createElement("div");
   document.body.append(container);
   const root = createRoot(container);
-  await act(async () => {
-    root.render(
-      <SkillDraftCard
-        block={draft}
-        onRefresh={vi.fn().mockResolvedValue(undefined)}
-        onAddRoutine={vi.fn()}
-      />,
-    );
-  });
+  async function refresh(next: typeof block) {
+    await act(async () => {
+      root.render(
+        <SkillDraftCard
+          block={next}
+          onRefresh={vi.fn().mockResolvedValue(undefined)}
+          onAddRoutine={vi.fn()}
+        />,
+      );
+    });
+  }
+  await refresh(draft);
   return {
     container,
+    refresh,
     async cleanup() {
       await act(async () => root.unmount());
       container.remove();
@@ -86,6 +90,14 @@ async function type(field: HTMLTextAreaElement | HTMLInputElement, value: string
     field.dispatchEvent(new Event("input", { bubbles: true }));
   });
 }
+
+it("loads refreshed fields when a clean draft keeps its status", async () => {
+  const view = await render();
+  await view.refresh({ ...block, name: "New title" });
+  await click(buttonNamed(view.container, "Edit"));
+  expect(view.container.querySelector("input")?.value).toBe("New title");
+  await view.cleanup();
+});
 
 it("summarizes the skill with its first five steps and no form", async () => {
   const view = await render();
