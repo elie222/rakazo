@@ -95,6 +95,7 @@ async function handlers(
   confirmationActive?: boolean,
 ) {
   vi.mocked(rpc).mockImplementation(respond as typeof rpc);
+  const inboxRequestId = { current: 0 };
   const lists = {
     bots: [{ id: "b1", unread: false }] as MobileBot[],
     groups: [{ id: "g1", unread: true }] as MobileGroup[],
@@ -116,6 +117,7 @@ async function handlers(
     reads = useInboxReads();
     actions = useInboxChatActions({
       confirmationActive,
+      inboxRequestId,
       loadBots,
       setBots: update("bots"),
       setGroups: update("groups"),
@@ -130,6 +132,7 @@ async function handlers(
   await mounted.promise;
   const current = () => actions!;
   return {
+    inboxRequestId,
     loadBots,
     refresh() {
       reads.dispatch({ type: "refreshStarted" });
@@ -449,6 +452,18 @@ it("tells the user when a heading rename is refused", async () => {
     expect(session.alert).toHaveBeenCalledWith("Could not rename section", "Try again."),
   );
   expect(h.loadBots).not.toHaveBeenCalled();
+});
+
+it("invalidates an older inbox read before a failed archive refresh", async () => {
+  const h = await handlers(async () => ({ ok: true }));
+  const requestId = ++h.inboxRequestId.current;
+  const stale = h.state.groups;
+  h.loadBots.mockImplementationOnce(async () => {
+    if (requestId === h.inboxRequestId.current) h.state.groups = stale;
+    return false;
+  });
+  await h.runRowAction("group", { id: "g1" }, "archive");
+  expect(h.state.groups).toEqual([]);
 });
 
 it("hides an archived chat at the tap and keeps it hidden from a reload until it settles", async () => {
