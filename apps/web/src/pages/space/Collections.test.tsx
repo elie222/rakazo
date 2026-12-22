@@ -331,27 +331,20 @@ it("closes the linked record when Back returns to the plain list URL", async () 
   }
 });
 
-it("deletes a record from the record detail sheet after confirmation", async () => {
+it("deletes a record from the record detail sheet after confirmation", async ({
+  onTestFinished,
+}) => {
   const view = mount();
-  await act(flush);
-  await act(flush);
-
-  const card = Array.from(view.container.querySelectorAll("button")).find((el) =>
-    el.textContent?.includes("Follow up with Acme"),
+  onTestFinished(view.unmount);
+  const card = await waitForElement(() =>
+    view.container.querySelector<HTMLButtonElement>("[data-testid='collection-board-card-rec-1']"),
   );
-  expect(card).toBeTruthy();
+  act(() => card.click());
 
-  await act(async () => {
-    card!.click();
-    await flush();
-  });
-
-  const deleteButton = document.body.querySelector(
-    'button[aria-label="Delete record"]',
-  ) as HTMLButtonElement | null;
-  expect(deleteButton).toBeTruthy();
-
-  act(() => deleteButton!.click());
+  const deleteButton = await waitForElement(() =>
+    document.body.querySelector<HTMLButtonElement>('button[aria-label="Delete record"]'),
+  );
+  act(() => deleteButton.click());
 
   const dialog = document.body.querySelector('[role="alertdialog"]');
   expect(dialog?.textContent).toContain("Delete record?");
@@ -371,7 +364,6 @@ it("deletes a record from the record detail sheet after confirmation", async () 
     archived: true,
   });
   expect(document.body.querySelector('[data-slot="sheet-content"]')).toBeNull();
-  view.unmount();
 });
 
 it("keeps commas and spaces while a list without set options is typed", async () => {
