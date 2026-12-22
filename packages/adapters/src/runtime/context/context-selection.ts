@@ -81,8 +81,11 @@ interface ContextOverflow {
   contextWindow: number;
   outputReserve: number;
   fixedTokens: number;
+  systemPromptTokens: number;
+  toolDefinitionTokens: number;
   protectedTokens: number;
   protectedToolStepTokens: number;
+  largestProtectedToolStepTokens: number;
   protectedToolResults: number;
   protectedHistoryResults: number;
 }
@@ -195,7 +198,7 @@ export function estimateContextTokens(
     ) ?? "";
   return estimateTextTokens(serialized) + imageTotal + 16;
 }
-function fixedTokens(budget: ContextBudget): number {
+function fixedTokenCounts(budget: ContextBudget) {
   for (const value of [
     budget.contextWindow,
     budget.outputReserve,
@@ -205,11 +208,14 @@ function fixedTokens(budget: ContextBudget): number {
   }
   if (typeof budget.imageTokens === "number" && budget.imageTokens < 1)
     throw new Error("Invalid image token bound");
-  return (
-    estimateContextTokens(budget.systemPrompt) +
-    estimateContextTokens(budget.tools) +
-    (budget.extraContext ? estimateContextTokens(budget.extraContext) : 0)
-  );
+  const systemPromptTokens = estimateContextTokens(budget.systemPrompt);
+  const toolDefinitionTokens = estimateContextTokens(budget.tools);
+  const extra = budget.extraContext ? estimateContextTokens(budget.extraContext) : 0;
+  return {
+    systemPromptTokens,
+    toolDefinitionTokens,
+    total: systemPromptTokens + toolDefinitionTokens + extra,
+  };
 }
 interface HistoryTextReference {
   text: string;
@@ -727,7 +733,11 @@ export function selectContext<T extends ContextMessage>(
   availableMessageTokens: number;
   estimation: "text-estimate";
 } {
-  const fixed = fixedTokens(options.budget);
+  const {
+    total: fixed,
+    systemPromptTokens,
+    toolDefinitionTokens,
+  } = fixedTokenCounts(options.budget);
   const available = Math.floor(options.budget.contextWindow - options.budget.outputReserve - fixed);
   const groups = messageGroups(messages, options.budget.imageTokens);
   // Pi can carry mandatory instructions and tool schemas in system messages.
@@ -740,13 +750,17 @@ export function selectContext<T extends ContextMessage>(
   const overflowError = (reason: ContextOverflowReason, protectedGroups: Iterable<Group>) => {
     let protectedTokens = 0;
     let protectedToolStepTokens = 0;
+    let largestProtectedToolStepTokens = 0;
     let protectedToolResults = 0;
     let protectedHistoryResults = 0;
     for (const group of protectedGroups) {
       if (messages[group.indexes[0]!]!.role === "system") continue;
       protectedTokens += group.tokens;
       const results = group.indexes.filter((index) => messages[index]!.role === "toolResult");
-      if (results.length) protectedToolStepTokens += group.tokens;
+      if (results.length) {
+        protectedToolStepTokens += group.tokens;
+        largestProtectedToolStepTokens = Math.max(largestProtectedToolStepTokens, group.tokens);
+      }
       protectedToolResults += results.length;
       protectedHistoryResults += results.filter((index) => {
         const name = messages[index]!.toolName;
@@ -758,8 +772,11 @@ export function selectContext<T extends ContextMessage>(
       contextWindow: options.budget.contextWindow,
       outputReserve: options.budget.outputReserve,
       fixedTokens: requiredFixed,
+      systemPromptTokens,
+      toolDefinitionTokens,
       protectedTokens,
       protectedToolStepTokens,
+      largestProtectedToolStepTokens,
       protectedToolResults,
       protectedHistoryResults,
     });
