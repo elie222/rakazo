@@ -4169,6 +4169,7 @@ msgstr "Client secret (ไม่บังคับ)"
 #: apps/mobile/components/integrations/mcp-oauth-client-setup.tsx
 #: apps/mobile/components/native/sheet-close-button.ios.tsx
 #: apps/mobile/components/native/sheet-close-button.tsx
+#: apps/mobile/lib/thread/send/thread-send.ts
 #: apps/web/src/components/ErrorBoundary.tsx
 #: apps/web/src/components/I18nBootstrap.tsx
 #: apps/web/src/components/integrations/McpOAuthClientSetup.tsx
@@ -4921,6 +4922,7 @@ msgstr "การสนทนา ชื่อ ความจำ การค้
 #: apps/mobile/components/integrations/mcp-oauth-client-group.tsx
 #: apps/mobile/components/integrations/mcp-oauth-client-setup.tsx
 #: apps/mobile/components/messages/code-copy-button.tsx
+#: apps/mobile/lib/thread/send/thread-send.ts
 #: apps/web/src/components/account/FeedbackDialog.tsx
 #: apps/web/src/components/BotEmailAddressField.tsx
 #: apps/web/src/components/computers/PhonePairingSettings.tsx
@@ -4942,6 +4944,7 @@ msgstr "การสนทนา ชื่อ ความจำ การค้
 #: apps/web/src/pages/shell/bots/agent-import.tsx
 #: apps/web/src/pages/shell/chat/message-cards.tsx
 #: apps/web/src/pages/shell/chat/message-hover-actions.tsx
+#: apps/web/src/pages/shell/composer/diagnose-reply.tsx
 #: apps/web/src/pages/space/Artifacts.tsx
 msgid "Copied"
 msgstr "คัดลอกแล้ว"
@@ -5017,6 +5020,11 @@ msgstr "คัดลอกซอร์สไดอะแกรม"
 msgid "Copy export prompt"
 msgstr "คัดลอกพรอมต์สำหรับส่งออก"
 
+#: apps/mobile/lib/thread/send/thread-send.ts
+#: apps/web/src/pages/shell/composer/diagnose-reply.tsx
+msgid "Copy failed"
+msgstr "คัดลอกไม่สำเร็จ"
+
 #: apps/mobile/components/thread/message-row.tsx
 #: apps/web/src/pages/shell/chat/message-hover-actions.tsx
 msgid "Copy id"
@@ -5054,6 +5062,11 @@ msgstr "คัดลอกพรอมต์"
 #: apps/web/src/components/integrations/McpOAuthClientSetup.tsx
 msgid "Copy redirect URI"
 msgstr "คัดลอก Redirect URI"
+
+#: apps/mobile/lib/thread/send/thread-send.ts
+#: apps/web/src/pages/shell/composer/diagnose-reply.tsx
+msgid "Copy report"
+msgstr "คัดลอกรายงาน"
 
 #: apps/mobile/app/page-share.tsx
 #: apps/web/src/components/pages/PagePeople.tsx
@@ -5749,6 +5762,11 @@ msgstr "โหลดข้อมูลลับไม่สำเร็จ"
 #: apps/mobile/app/collections/index.tsx
 msgid "Could not load CRM."
 msgstr "โหลด CRM ไม่สำเร็จ"
+
+#: apps/mobile/lib/thread/send/thread-send.ts
+#: apps/web/src/pages/shell/composer/diagnose-reply.tsx
+msgid "Could not load diagnostics"
+msgstr "โหลดข้อมูลการวินิจฉัยไม่สำเร็จ"
 
 #: apps/mobile/lib/thread/thread-paging.ts
 msgid "Could not load earlier messages"
@@ -7774,6 +7792,11 @@ msgstr "นักพัฒนา"
 #: apps/mobile/app/bot-settings.tsx
 msgid "Device voice"
 msgstr "เสียงอุปกรณ์"
+
+#: apps/mobile/components/composer/thread-composer.tsx
+#: apps/web/src/pages/shell/composer/composer-mentions.tsx
+msgid "Diagnose reply"
+msgstr "วินิจฉัยการตอบกลับ"
 
 #: apps/mobile/components/messages/mermaid-diagram.tsx
 msgid "Diagram"
@@ -10601,6 +10624,7 @@ msgstr "กำลังโหลดผู้ให้บริการเสี
 #: apps/web/src/pages/settings/PeerMessagesOverlay.tsx
 #: apps/web/src/pages/shell/bots/agent-import.tsx
 #: apps/web/src/pages/shell/chat/transcript.tsx
+#: apps/web/src/pages/shell/composer/diagnose-reply.tsx
 #: apps/web/src/pages/space/artifact-list.tsx
 #: apps/web/src/pages/space/Artifacts.tsx
 #: packages/i18n/src/computer-usage.ts
@@ -12061,6 +12085,11 @@ msgstr "ไม่พบเซิร์ฟเวอร์ MCP ระยะไก�
 msgid "No reply"
 msgstr "ไม่มีการตอบกลับ"
 
+#: apps/mobile/lib/thread/send/thread-send.ts
+#: apps/web/src/pages/shell/composer/diagnose-reply.tsx
+msgid "No reply to diagnose"
+msgstr "ไม่มีการตอบกลับให้วินิจฉัย"
+
 #: packages/i18n/src/billing.ts
 msgid "No reset"
 msgstr "ไม่รีเซ็ต"
@@ -12630,7 +12659,9 @@ msgid "Open {title}"
 msgstr "เปิด {title}"
 
 #: apps/mobile/app/(settings)/account.tsx
+#: apps/mobile/lib/thread/send/thread-send.ts
 #: apps/web/src/components/account/FeedbackDialog.tsx
+#: apps/web/src/pages/shell/composer/diagnose-reply.tsx
 msgid "Open a GitHub issue"
 msgstr "เปิด issue บน GitHub"
 
@@ -14632,6 +14663,11 @@ msgstr "ตอบกลับ"
 #: apps/web/src/pages/shell/composer/composer.tsx
 msgid "Reply cancelled"
 msgstr "ยกเลิกการตอบกลับแล้ว"
+
+#: apps/mobile/lib/thread/send/thread-send.ts
+#: apps/web/src/pages/shell/composer/diagnose-reply.tsx
+msgid "Reply diagnostics"
+msgstr "การวินิจฉัยการตอบกลับ"
 
 #: apps/mobile/app/bot-settings.tsx
 #: apps/web/src/pages/shell/bots/bot-panel.tsx
