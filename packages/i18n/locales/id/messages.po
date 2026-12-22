@@ -217,6 +217,12 @@ msgstr "{0} (melebihi {1})"
 msgid "{0} / {1} claimed"
 msgstr "{0} / {1} diklaim"
 
+#. placeholder {0}: site.cookieCount
+#. placeholder {1}: site.storageCount
+#: apps/web/src/pages/settings/SpaceBrowserSyncSetting.tsx
+msgid "{0} cookies, {1} items"
+msgstr "{0} cookie, {1} item"
+
 #. placeholder {0}: draft.source
 #: apps/mobile/components/cards/OutgoingDraftCard.tsx
 #: apps/web/src/components/messages/OutgoingDraftCard.tsx
@@ -309,6 +315,11 @@ msgstr "{0} jam akumulasi"
 #: apps/web/src/pages/space/Artifacts.tsx
 msgid "{0} selected"
 msgstr "{0} dipilih"
+
+#. placeholder {0}: data.sites.length
+#: apps/web/src/pages/settings/SpaceBrowserSyncSetting.tsx
+msgid "{0} sites synced"
+msgstr "{0} situs disinkronkan"
 
 #. placeholder {0}: parts.amount
 #: apps/web/src/components/messages/ArtifactFileCard.tsx
@@ -1226,6 +1237,10 @@ msgstr "1 bulan gratis diperoleh"
 msgid "1 hour"
 msgstr "1 jam"
 
+#: apps/web/src/pages/settings/SpaceBrowserSyncSetting.tsx
+msgid "1 site synced"
+msgstr "1 situs disinkronkan"
+
 #: apps/web/src/components/integrations/space-availability.tsx
 msgid "1 space"
 msgstr "1 ruang"
@@ -1254,11 +1269,6 @@ msgstr "7 hari"
 #: apps/web/src/pages/shell/chat/message-cards.tsx
 msgid "A bit of everything"
 msgstr "Sedikit dari semuanya"
-
-#: apps/mobile/app/(settings)/labs.tsx
-#: apps/web/src/pages/settings/LabsSettingsPanel.tsx
-msgid "A bot setting to reply in a few short messages, like texting, with its working kept out of the chat"
-msgstr "Pengaturan bot untuk membalas dalam beberapa pesan singkat, seperti berkirim SMS, tanpa menampilkan proses kerjanya di obrolan"
 
 #: apps/web/src/pages/routines/routine-editor/trigger-cards.tsx
 msgid "A command's output"
@@ -3538,6 +3548,7 @@ msgstr "Tidak dapat membaca gambar"
 #: apps/web/src/pages/settings/OrganizationVaultSettings.tsx
 #: apps/web/src/pages/settings/PaymentWalletSettingsPanel.tsx
 #: apps/web/src/pages/settings/PointShortcut.tsx
+#: apps/web/src/pages/settings/SpaceBrowserSyncSetting.tsx
 #: apps/web/src/pages/shell/bots/create-bot-dialog.tsx
 #: apps/web/src/pages/shell/bots/memory-suggestions-section.tsx
 #: apps/web/src/pages/shell/chat/image-markup.tsx
@@ -4023,6 +4034,10 @@ msgstr "Pilih Jaringan yang sama untuk memasangkan ponsel di Wi-Fi tepercaya mel
 msgid "Choose where you installed Rakazo."
 msgstr "Pilih lokasi tempat Anda menginstal Rakazo."
 
+#: apps/web/src/pages/settings/SpaceBrowserSyncSetting.tsx
+msgid "Choose which sites to sync from the Chrome extension."
+msgstr "Pilih situs yang akan disinkronkan dari ekstensi Chrome."
+
 #: apps/web/src/pages/shell/bots/agent-import.tsx
 msgid "Choose your {home} folder, or a backup of it."
 msgstr "Pilih folder {home} Anda, atau cadangannya."
@@ -4041,6 +4056,14 @@ msgstr "Bot terpilih"
 #: apps/mobile/components/vault/vault-item-editor.tsx
 msgid "Chosen bots"
 msgstr "Bot terpilih"
+
+#: apps/web/src/pages/settings/SpaceBrowserSyncSetting.tsx
+msgid "Chrome extension"
+msgstr "Ekstensi Chrome"
+
+#: apps/web/src/pages/settings/SpaceBrowserSyncSetting.tsx
+msgid "Chrome session sync"
+msgstr "Sinkronisasi sesi Chrome"
 
 #: packages/i18n/src/routine-event-messages.ts
 msgid "CI result"
@@ -4656,6 +4679,14 @@ msgstr "Hubungkan aplikasi"
 msgid "Connect calendar"
 msgstr "Hubungkan kalender"
 
+#: apps/web/src/pages/settings/SpaceBrowserSyncSetting.tsx
+msgid "Connect Chrome"
+msgstr "Hubungkan Chrome"
+
+#: apps/web/src/pages/settings/SpaceBrowserSyncSetting.tsx
+msgid "Connect Chrome extension"
+msgstr "Hubungkan ekstensi Chrome"
+
 #: apps/web/src/pages/settings/messaging/PersonalLinqDialog.tsx
 msgid "Connect iMessage"
 msgstr "Hubungkan iMessage"
@@ -4727,6 +4758,10 @@ msgstr "Terhubung"
 msgid "Connected {0}"
 msgstr "Terhubung ke {0}"
 
+#: apps/web/src/pages/settings/SpaceBrowserSyncSetting.tsx
+msgid "Connected by another owner"
+msgstr "Dihubungkan oleh pemilik lain"
+
 #. placeholder {0}: phone.ipAddress
 #: apps/web/src/components/computers/PhonePairingSettings.tsx
 msgid "Connected from {0}"
@@ -4767,6 +4802,7 @@ msgid "Connecting…"
 msgstr "Menghubungkan…"
 
 #: apps/web/src/components/models/ProviderSettingsForm.tsx
+#: apps/web/src/pages/settings/SpaceBrowserSyncSetting.tsx
 msgid "Connection"
 msgstr "Koneksi"
 
@@ -4923,6 +4959,7 @@ msgstr "Percakapan, nama, memori, pencarian, serta ID bot dan Ruang dikirim untu
 #: apps/web/src/components/vault/VaultItemDetail.tsx
 #: apps/web/src/pages/routines/routine-editor/inbound-key-rows.tsx
 #: apps/web/src/pages/settings/ServerAdminRow.tsx
+#: apps/web/src/pages/settings/SpaceBrowserSyncSetting.tsx
 #: apps/web/src/pages/shell/bots/agent-import.tsx
 #: apps/web/src/pages/shell/chat/message-cards.tsx
 #: apps/web/src/pages/shell/chat/message-hover-actions.tsx
@@ -4974,6 +5011,7 @@ msgstr "Salin {name}"
 #: apps/mobile/components/messages/code-copy-button.tsx
 #: apps/mobile/components/thread/message-row.tsx
 #: apps/web/src/components/messages/markdown-copy.tsx
+#: apps/web/src/pages/settings/SpaceBrowserSyncSetting.tsx
 msgid "Copy code"
 msgstr "Salin kode"
 
@@ -5493,6 +5531,10 @@ msgstr "Tidak dapat memutuskan koneksi"
 #: apps/web/src/components/cloud-accounts/CloudAccountSettings.tsx
 msgid "Could not disconnect {0}"
 msgstr "Tidak dapat memutuskan koneksi {0}"
+
+#: apps/web/src/pages/settings/SpaceBrowserSyncSetting.tsx
+msgid "Could not disconnect Chrome"
+msgstr "Tidak dapat memutuskan Chrome"
 
 #: apps/web/src/pages/settings/MemorySettingsOverlay.tsx
 msgid "Could not disconnect memory provider"
@@ -6134,6 +6176,10 @@ msgstr "Tidak dapat menghapus keahlian"
 msgid "Could not remove source"
 msgstr "Tidak dapat menghapus sumber"
 
+#: apps/web/src/pages/settings/SpaceBrowserSyncSetting.tsx
+msgid "Could not remove synced site"
+msgstr "Tidak dapat menghapus situs yang disinkronkan"
+
 #: apps/web/src/components/integrations/McpDefaultClientsSettings.tsx
 msgid "Could not remove the client"
 msgstr "Tidak dapat menghapus klien"
@@ -6527,6 +6573,10 @@ msgstr "Tidak dapat membacakan"
 msgid "Could not speak that."
 msgstr "Tidak dapat membacakan itu."
 
+#: apps/web/src/pages/settings/SpaceBrowserSyncSetting.tsx
+msgid "Could not start Chrome session sync"
+msgstr "Tidak dapat memulai sinkronisasi sesi Chrome"
+
 #: apps/mobile/lib/calls/live-voice-client.ts
 msgid "Could not start live voice audio."
 msgstr "Tidak dapat memulai audio suara langsung."
@@ -6670,6 +6720,10 @@ msgstr "Tidak dapat memperbarui kalender"
 #: apps/mobile/lib/thread/thread-read.ts
 msgid "Could not update chat"
 msgstr "Tidak dapat memperbarui obrolan"
+
+#: apps/web/src/pages/settings/SpaceBrowserSyncSetting.tsx
+msgid "Could not update Chrome session sync"
+msgstr "Tidak dapat memperbarui sinkronisasi sesi Chrome"
 
 #: apps/mobile/components/computers/computer-maintenance-actions.tsx
 #: apps/web/src/components/computers/ComputerMaintenanceActions.tsx
@@ -7128,6 +7182,10 @@ msgstr "Dibuat"
 #: apps/web/src/pages/shell/chat/routine-event-row.tsx
 msgid "Created routine \"{name}\""
 msgstr "Rutinitas \"{name}\" dibuat"
+
+#: apps/web/src/pages/settings/SpaceBrowserSyncSetting.tsx
+msgid "Creating a new connection code immediately revokes the current Chrome token and deletes all synced sessions."
+msgstr "Membuat kode koneksi baru akan langsung mencabut token Chrome saat ini dan menghapus semua sesi yang disinkronkan."
 
 #: apps/mobile/app/(settings)/agent-import.tsx
 #: apps/mobile/app/new-bot.tsx
@@ -7825,6 +7883,7 @@ msgstr "Dibuang"
 #: apps/web/src/pages/settings/MemorySettingsOverlay.tsx
 #: apps/web/src/pages/settings/MessagingSettingsPanel.tsx
 #: apps/web/src/pages/settings/PaymentWalletSettingsPanel.tsx
+#: apps/web/src/pages/settings/SpaceBrowserSyncSetting.tsx
 #: apps/web/src/pages/settings/SpaceSettingOverrides.tsx
 #: apps/web/src/pages/settings/VoiceSettingsOverlay.tsx
 msgid "Disconnect"
@@ -7997,6 +8056,7 @@ msgstr "Selesai"
 #: apps/web/src/components/models/SubscriptionSignInSteps.tsx
 #: apps/web/src/components/teach/SkillDraftCard.tsx
 #: apps/web/src/components/vault/VaultImport.tsx
+#: apps/web/src/pages/settings/SpaceBrowserSyncSetting.tsx
 #: apps/web/src/pages/shell/bots/avatar-studio-popover.tsx
 #: apps/web/src/pages/shell/bots/bot-export-picker.tsx
 #: apps/web/src/pages/shell/bots/import-setup-card.tsx
@@ -10096,6 +10156,10 @@ msgstr "Pertahankan memori"
 msgid "Keep recording"
 msgstr "Lanjutkan merekam"
 
+#: apps/web/src/pages/settings/SpaceBrowserSyncSetting.tsx
+msgid "Keep selected signed-in sites available on your personal computers while your laptop sleeps."
+msgstr "Pertahankan situs terpilih yang sudah login tetap tersedia di komputer pribadi Anda saat laptop Anda tidur."
+
 #: apps/mobile/app/(settings)/mcp-server.tsx
 #: apps/web/src/pages/integrations/McpServerForm.tsx
 msgid "Keep tool results whole"
@@ -11559,6 +11623,10 @@ msgstr "Token bearer baru"
 #: apps/web/src/pages/shell/use-palette-actions.ts
 msgid "New bot"
 msgstr "Bot baru"
+
+#: apps/web/src/pages/settings/AccountSettingsOverlay.tsx
+msgid "New bots reply in short texts. You can change this in each bot’s settings."
+msgstr "Bot baru membalas dengan teks singkat. Anda dapat mengubahnya di pengaturan masing-masing bot."
 
 #: apps/web/src/pages/space/Calendar.tsx
 msgid "New calendar entry"
@@ -13190,6 +13258,10 @@ msgstr "Tempel balasan"
 msgid "Paste this into your provider's pairing command. It won't be shown again."
 msgstr "Tempel ini ke perintah pemasangan penyedia Anda. Ini tidak akan ditampilkan lagi."
 
+#: apps/web/src/pages/settings/SpaceBrowserSyncSetting.tsx
+msgid "Paste this secret code in the Rakazo Browser Sync extension in Chrome. Nothing is uploaded until you choose sites in Chrome. Synced sessions are available only on your personal Rakazo computers."
+msgstr "Tempel kode rahasia ini di ekstensi Rakazo Browser Sync di Chrome. Tidak ada yang diunggah sampai Anda memilih situs di Chrome. Sesi yang disinkronkan hanya tersedia di komputer Rakazo pribadi Anda."
+
 #: apps/mobile/app/(settings)/voice.tsx
 #: apps/web/src/pages/settings/VoiceSettingsOverlay.tsx
 msgid "Paste your API key"
@@ -13208,6 +13280,7 @@ msgstr "Jeda {name}"
 #: apps/mobile/lib/routines/routine.ts
 #: apps/web/src/pages/routines/RoutineList.tsx
 #: apps/web/src/pages/settings/messaging/DeploymentMessagingSection.tsx
+#: apps/web/src/pages/settings/SpaceBrowserSyncSetting.tsx
 #: packages/i18n/src/import-need.ts
 #: packages/i18n/src/routine-approval.ts
 msgid "Paused"
@@ -13945,6 +14018,7 @@ msgstr "Direkomendasikan"
 #: apps/mobile/components/integrations/integration-detail.tsx
 #: apps/web/src/components/integrations/plugin-marketplace.tsx
 #: apps/web/src/pages/plugins/connector-detail.tsx
+#: apps/web/src/pages/settings/SpaceBrowserSyncSetting.tsx
 #: apps/web/src/pages/settings/VoiceSettingsOverlay.tsx
 #: apps/web/src/pages/shell/chat/message-cards.tsx
 #: apps/web/src/pages/shell/computers/use-computer-controls.tsx
@@ -14220,6 +14294,7 @@ msgstr "Hapus"
 #: apps/mobile/components/thread/thread-cart.ts
 #: apps/web/src/components/computers/ComputerDeviceSettings.tsx
 #: apps/web/src/pages/plugins/manage-view.tsx
+#: apps/web/src/pages/settings/SpaceBrowserSyncSetting.tsx
 #: apps/web/src/pages/shell/bots/bot-access-section.tsx
 #: apps/web/src/pages/shell/composer/composer-parts.tsx
 msgid "Remove {0}"
@@ -14512,6 +14587,14 @@ msgstr "Ganti"
 #: apps/web/src/pages/model-settings/connection-controls.tsx
 msgid "Replace API key"
 msgstr "Ganti kunci API"
+
+#: apps/web/src/pages/settings/SpaceBrowserSyncSetting.tsx
+msgid "Replace Chrome connection?"
+msgstr "Ganti koneksi Chrome?"
+
+#: apps/web/src/pages/settings/SpaceBrowserSyncSetting.tsx
+msgid "Replace connection"
+msgstr "Ganti koneksi"
 
 #: apps/mobile/app/(settings)/voice.tsx
 #: apps/mobile/lib/cards/run-error-presentation.ts
@@ -14831,6 +14914,7 @@ msgstr "Lanjutkan notifikasi"
 #: apps/web/src/pages/settings/MemorySettingsOverlay.tsx
 #: apps/web/src/pages/settings/OrganizationModelsSettings.tsx
 #: apps/web/src/pages/settings/SpaceBrowserSetting.tsx
+#: apps/web/src/pages/settings/SpaceBrowserSyncSetting.tsx
 #: apps/web/src/pages/settings/SpaceSettingOverrides.tsx
 #: apps/web/src/pages/shell/bots/instruction-settings.tsx
 msgid "Retry"
@@ -16104,8 +16188,13 @@ msgstr "Dibagikan dengan tamu"
 msgid "Shares its name, description, instructions, routines and skills. Chats, memory, files and connections stay private. An admin reviews it first."
 msgstr "Membagikan nama, deskripsi, instruksi, rutinitas, dan keahliannya. Chat, memori, file, dan koneksi tetap privat. Admin meninjaunya terlebih dahulu."
 
-#: apps/mobile/app/(settings)/labs.tsx
-#: apps/web/src/pages/settings/LabsSettingsPanel.tsx
+#: apps/mobile/app/(settings)/general.tsx
+#: apps/web/src/pages/settings/AccountSettingsOverlay.tsx
+#: apps/web/src/pages/settings/settings-search.ts
+msgid "Short replies in new chats"
+msgstr "Balasan singkat di obrolan baru"
+
+#: apps/web/src/pages/settings/settings-search.ts
 msgid "Short texts"
 msgstr "Pesan singkat"
 
@@ -17139,6 +17228,10 @@ msgstr "Mengganti server akan menghapus pesan yang belum terkirim."
 #: apps/web/src/pages/model-settings/space-bots-model.tsx
 msgid "Switching…"
 msgstr "Beralih…"
+
+#: apps/web/src/pages/settings/SpaceBrowserSyncSetting.tsx
+msgid "Synced sessions"
+msgstr "Sesi yang disinkronkan"
 
 #: apps/mobile/app/(settings)/general.tsx
 #: apps/web/src/pages/settings/AppearancePicker.tsx
@@ -19157,6 +19250,14 @@ msgstr "Menunggu izin masuk"
 #: apps/web/src/components/bot-templates/share-bot-template-dialog.tsx
 msgid "Waiting for an admin to review it."
 msgstr "Menunggu admin meninjaunya."
+
+#: apps/web/src/pages/settings/SpaceBrowserSyncSetting.tsx
+msgid "Waiting for Chrome to pair"
+msgstr "Menunggu Chrome dipasangkan"
+
+#: apps/web/src/pages/settings/SpaceBrowserSyncSetting.tsx
+msgid "Waiting for Chrome to pair. Paste the connection code in the Chrome extension."
+msgstr "Menunggu Chrome dipasangkan. Tempel kode koneksi di ekstensi Chrome."
 
 #. js-lingui-explicit-id
 #: packages/i18n/src/meeting.ts

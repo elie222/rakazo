@@ -23,7 +23,7 @@ shape BotDetails
   // The voice that reads replies aloud, "" for the account's default.
   voice: string
   // The switches offered only once the bot has them changed from the default: "readAloud",
-  // "briefUpdates", "checkIns", "crossSpace", "fleet".
+  // "checkIns", "crossSpace".
   offers: string[]
   // Earlier instructions, newest first.
   history: InstructionVersion[]

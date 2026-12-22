@@ -12,6 +12,7 @@ import {
   CARD_TITLE_ESCAPED_CHARACTERS,
   connectionToolActionLabel,
   instructionUpdateDiff,
+  markHiddenCharacters,
   messagingProviderName,
   redactSecrets,
   SITE_SENDING_TOOLS,
@@ -76,13 +77,26 @@ export type ApprovalCardOptions = {
   allowOutgoingDraft?: boolean;
 };
 
-export function buildApprovalAskBlock(
+// A typed `\u{` shows its backslash as a marker too, so input cannot pass for a marked character.
+const markCardText = (text: string) => markHiddenCharacters(text.replace(/\\(?=u\{)/g, "\\u{5c}"));
+
+/** The card a person reads. Only its title and detail are marked, never the arguments that run. */
+export function buildApprovalAskBlock(...input: Parameters<typeof approvalAskBlock>): MessageBlock {
+  const block = approvalAskBlock(...input);
+  return {
+    ...block,
+    text: markCardText(block.text),
+    detail: block.detail && markCardText(block.detail),
+  };
+}
+
+function approvalAskBlock(
   effectId: string,
   toolName: string,
   args: Record<string, unknown>,
   secrets: string[],
   options?: ApprovalCardOptions,
-): MessageBlock {
+): Extract<MessageBlock, { kind: "ask" }> {
   const onceOnly = !toolAllowsStandingApproval(toolName) || Boolean(options?.onceOnly);
   const draft = options?.allowOutgoingDraft
     ? outgoingDraftForApproval(options, args, secrets)

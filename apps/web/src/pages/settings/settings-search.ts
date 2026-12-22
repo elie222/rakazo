@@ -36,6 +36,7 @@ export function useSettingsSearch(
         add(t`Chat`);
         add(t`Send with Enter`);
         add(t`Model picker in chat`);
+        add(t`Short replies in new chats`, t`Short texts`);
         add(t`Stream replies`);
         add(t`Show tool activity and thinking`);
         add(t`Load web images automatically`);

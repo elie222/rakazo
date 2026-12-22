@@ -10,7 +10,6 @@ import { act } from "react";
 import type { Root } from "react-dom/client";
 import { createRoot } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { setLabs } from "../../../lib/bootstrap";
 import { subscribeComposerOffer } from "../../../lib/composer/composer-draft";
 
 const updateSpeech = vi.fn(async (_input: unknown) => ({}));
@@ -229,7 +228,7 @@ it("changes meeting speech independently without overwriting the other audience"
 });
 
 describe("BotSettings rarely changed settings", () => {
-  const rows = ["-auto-speak", "-daily-check-ins", "-cross-space", "-brief-updates"];
+  const rows = ["-auto-speak", "-daily-check-ins", "-cross-space"];
 
   it("hides retired rows at defaults and lets the user turn off bot management", async () => {
     const onSave = vi.fn<(patch: SavePatch) => Promise<void>>(async () => undefined);
@@ -274,17 +273,14 @@ describe("BotSettings rarely changed settings", () => {
     }
   });
 
-  it("offers short texts as soon as the account turns that lab on", async () => {
+  it("offers short texts without enabling a lab", async () => {
     const onSave = vi.fn<(patch: SavePatch) => Promise<void>>(async () => undefined);
     await renderSettings(onSave);
-    expect(container.querySelector('[id$="-brief-updates"]')).toBeNull();
-    await act(async () => setLabs(["brief_updates"]));
     const toggle = container.querySelector<HTMLButtonElement>('[id$="-brief-updates"]')!;
     expect(toggle.getAttribute("aria-checked")).toBe("false");
     await act(async () => toggle.click());
     await flush();
     expect(onSave).toHaveBeenLastCalledWith({ replyMode: "messages" });
-    setLabs([]);
   });
 });
 

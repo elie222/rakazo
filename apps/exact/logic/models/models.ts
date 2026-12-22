@@ -12,11 +12,12 @@ import type {
 } from "@rakazo/contracts";
 import type { ConnectedBackupOption } from "@rakazo/contracts/model-backups";
 import {
-  backupChoiceKey,
   canAddModelRoleChoice,
   connectedBackupOptions,
   modelConnectionNames,
   modelRoleChoiceKey,
+  roleConnectionNames,
+  roleModelLabel,
   withConnectionName,
 } from "@rakazo/contracts/model-backups";
 import { MAX_MODEL_BACKUPS, MAX_MODEL_CONNECTION_LABEL } from "@rakazo/contracts/model-connections";
@@ -149,21 +150,24 @@ function roleList(
 ): Omit<RoleList, "connectable"> {
   const entryFor = (choice: ModelRoleChoice) =>
     catalogEntryFor(catalog, choice.provider, choice.modelId);
-  const optionFor = (choice: ModelRoleChoice) =>
-    options.find((option) => backupChoiceKey(option) === backupChoiceKey(choice));
   const modelLabel = (choice: ModelRoleChoice) =>
-    entryFor(choice)?.label ?? optionFor(choice)?.label ?? choice.modelId;
+    roleModelLabel(
+      choice,
+      entryFor(choice),
+      connectionFor(choice),
+      choice === view.deploymentPrimary && (spec.role === "main" || !!view.deploymentIncluded),
+    );
   const connectionFor = (choice: ModelRoleChoice) => connectionForModelChoice(credentials, choice);
   const names = (choice: ModelRoleChoice) =>
-    modelConnectionNames(
-      entryFor(choice) ?? {
-        provider: choice.provider,
-        providerName: optionFor(choice)?.providerName ?? choice.provider,
-      },
-      choice.credentialId ? connectionFor(choice) : undefined,
+    roleConnectionNames(choice, options, CREDITS, (providerName) =>
+      modelConnectionNames(
+        entryFor(choice) ?? {
+          provider: choice.provider,
+          providerName: providerName ?? choice.provider,
+        },
+        choice.credentialId ? connectionFor(choice) : undefined,
+      ),
     );
-  const connectionName = (choice: ModelRoleChoice) =>
-    choice.creditOfferingId ? CREDITS : names(choice).connectionName;
 
   const rows = listOf(view);
   const shared = organization?.selected;
@@ -220,7 +224,7 @@ function roleList(
           key,
           model: modelLabel(row),
           detail: [
-            connectionName(row),
+            names(row).connectionName,
             ...(level ? [`Thinking: ${THINKING_LABELS[level as ThinkingLevel]}`] : []),
           ].join(", "),
           connectionId: connection?.id ?? "",
