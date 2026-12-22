@@ -295,7 +295,7 @@ export function useThreadVoiceCall({
         return { plan, greet, callerName: live || !greet ? undefined : await profile };
       });
       if (!stillHere()) return;
-      if (plan.kind === "settings") {
+      if (plan.kind === "settings" || plan.kind === "dictation") {
         // The call read the selected Space's own voice when it has one, so open that copy.
         const overrides = spaceId
           ? await bestEffort(
@@ -310,8 +310,12 @@ export function useThreadVoiceCall({
           ? ({ pathname: "/voice", params: { spaceId } } as const)
           : "/voice";
         Alert.alert(
-          t`Connect a voice provider`,
-          t`Voice calls work best with a connected voice provider in Voice settings.`,
+          plan.kind === "settings" ? t`Connect a voice provider` : t`Calls need transcription`,
+          plan.kind === "settings"
+            ? t`Voice calls work best with a connected voice provider in Voice settings.`
+            : autoLanguage
+              ? autoLanguageNeedsTranscription()
+              : t`Allow speech recognition in Settings, or connect a voice provider that transcribes.`,
           [
             { text: t`Not now`, style: "cancel" },
             {
@@ -320,19 +324,6 @@ export function useThreadVoiceCall({
                 if (stillHere()) router.push(voiceRoute);
               },
             },
-          ],
-        );
-        return;
-      }
-      if (plan.kind === "dictation") {
-        Alert.alert(
-          t`Calls need transcription`,
-          autoLanguage
-            ? autoLanguageNeedsTranscription()
-            : t`Allow speech recognition in Settings, or connect a voice provider that transcribes.`,
-          [
-            { text: t`Not now`, style: "cancel" },
-            { text: t`Open Voice`, onPress: () => router.push("/voice") },
           ],
         );
         return;
