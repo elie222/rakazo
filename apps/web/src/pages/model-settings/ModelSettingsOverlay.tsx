@@ -12,10 +12,9 @@ import {
   connectionModels,
   connectionServesModel,
   isFirstModelConnection,
-  moreModelsSectionState,
   popularModelProvidersFirst,
 } from "@rakazo/core";
-import { localizeModelEntry } from "@rakazo/i18n/model-provider";
+import { localizeModelEntry, moreModelsSection } from "@rakazo/i18n/model-provider";
 import { Button, Disclosure, FormActions, SectionHeading, Spinner } from "@rakazo/ui-web";
 import { useQuery } from "@tanstack/react-query";
 import { Unplug, X } from "lucide-react";
@@ -183,21 +182,10 @@ export function ModelSettingsOverlay({
     mainModelKey,
     enabled: Boolean(me && !firstConnection),
   });
-  const {
-    mainSeesImages,
-    roles: moreModelRoles,
-    hasMoreModels,
-  } = moreModelsSectionState({
+  const { mainSeesImages, hasMoreModels, moreModelSummary } = moreModelsSection(
     mainRole,
-    hasImageModels: Boolean(mediaModels?.image.options.length),
-    hasVideoModels: Boolean(mediaModels?.video.options.length),
-  });
-  const moreModelRoleLabels = {
-    computer: t`Computer-use`,
-    image: t`Image`,
-    video: t`Video`,
-  } as const;
-  const moreModelSummary = moreModelRoles.map((role) => moreModelRoleLabels[role]).join(", ");
+    mediaModels,
+  );
   // Keep an open inline connection form in place until it closes, even if Main's vision changes.
   const promoteComputerModel = !mainSeesImages || (connectionAt === "computer" && !moreModelsOpen);
 

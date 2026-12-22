@@ -213,7 +213,8 @@ export function withReplyToolOutcomes(
 ): MessageBlock[] {
   return withToolStepOutcomes(
     reply.messageSegments,
-    reply.toolCalls.map(({ label, executionId, tool }) => ({
+    reply.toolCalls.map(({ label, executionId, tool, viaCodeMode }) => ({
+      viaCodeMode,
       label,
       outcome: reply.toolOutcomes.get(executionId) ?? unfinished,
       tool,
@@ -262,17 +263,15 @@ export function holdsTransientProgress(ctx: Pick<RunContext, "run" | "allowSilen
   );
 }
 
-/**
- * Marks streamed text the person reads as the reply, so a call can say it while it is written.
- * Messages-mode text stays private and is never marked.
- */
-function shownProgress(ctx: Pick<RunContext, "replyMode">) {
-  return ctx.replyMode === "chat" ? { shown: true as const } : {};
-}
-
 export async function flushProgress(ctx: RunContext) {
   const { deps, run, runId, bot, thread } = ctx;
   const { reply } = ctx.state;
+  // Short replies arrive whole through message_user or finalization. A token
+  // stream here would show unfinished text before we know if it is a tool note.
+  if (ctx.replyMode === "messages") {
+    reply.pendingProgress = "";
+    return;
+  }
   // Routines and webhook deliveries may finish silently. Do not leak narration or a
   // partial silence sentinel before the final outcome is known.
   if (
@@ -288,11 +287,12 @@ export async function flushProgress(ctx: RunContext) {
     botId: bot.id,
     type: "thread.progress",
     runId,
+    // Live calls speak chat text marked as shown.
     // The first flush replaces the "working…" placeholder outright — a delta here
     // would otherwise get appended straight onto it with no separator.
     payload: reply.hasStreamedText
-      ? { delta: reply.pendingProgress, streaming: true, ...shownProgress(ctx) }
-      : { text: reply.pendingProgress, streaming: true, ...shownProgress(ctx) },
+      ? { delta: reply.pendingProgress, streaming: true, shown: true }
+      : { text: reply.pendingProgress, streaming: true, shown: true },
   });
   reply.hasStreamedText = true;
   reply.pendingProgress = "";

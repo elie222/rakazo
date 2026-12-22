@@ -125,7 +125,10 @@ export async function enqueueConversationRetention(
 }
 
 /** The turn ended: apply a scripted runtime's files and memory, then finalize the reply. */
-export async function completeRun(ctx: RunContext) {
+export async function completeRun(
+  ctx: RunContext,
+  mark?: (stage: "checkpoint_start" | "checkpoint_done") => void,
+) {
   const { deps, run, runId, bot, thread } = ctx;
   const { reply } = ctx.state;
   recordExplicitNoResponse(reply, reply.assistantTurnText);
@@ -153,7 +156,9 @@ export async function completeRun(ctx: RunContext) {
       }
     : undefined;
   if (!backup) {
+    mark?.("checkpoint_start");
     await checkpoint.flush();
+    mark?.("checkpoint_done");
     ctx.state.terminalCheckpointComplete = true;
   }
 
@@ -203,6 +208,10 @@ export async function completeRun(ctx: RunContext) {
     );
   await ctx.settleRunningHelpers();
   const answeredMessageIds = await conversationRetentionMessages(ctx);
+  const routineScript =
+    ctx.state.routineScript && !containsSecret(ctx.state.routineScript, ctx.secrets)
+      ? ctx.state.routineScript
+      : undefined;
   const completed = await deps.events.finalizeRun({
     spaceId: run.spaceId,
     threadId: thread.id,
@@ -216,9 +225,7 @@ export async function completeRun(ctx: RunContext) {
     blocks: visibleBlocks,
     explicitSilence,
     ...(backup && { enqueueWorkspaceSave: (tx) => deps.jobs.enqueueIn(tx, backup) }),
-    ...(ctx.state.routineScript && !containsSecret(ctx.state.routineScript, ctx.secrets)
-      ? { routineScript: ctx.state.routineScript }
-      : {}),
+    ...(routineScript ? { routineScript } : {}),
     routineItemNotes: ctx.state.routineItemNotes?.filter(
       ({ key }) => !containsSecret(key, ctx.secrets),
     ),
@@ -231,9 +238,12 @@ export async function completeRun(ctx: RunContext) {
   if (!completed) return;
   ctx.stopHeartbeatAfterCompletion();
   ctx.state.terminalCheckpointComplete = true;
+  if (routineScript) getLogger().info("routine.script_saved", { runId });
   async function saveWorkspace() {
     if (!backup) return;
+    mark?.("checkpoint_start");
     const saved = await bestEffort("run.save_after_reply", checkpoint.flush());
+    mark?.("checkpoint_done");
     if (saved) await deps.jobs.cancel(backup.replaceKey);
     else await deps.jobs.enqueue({ ...backup, availableAt: new Date() });
   }

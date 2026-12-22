@@ -1,6 +1,7 @@
 import { Trans, useLingui } from "@lingui/react/macro";
+import { useProviderLoginDraft } from "@rakazo/chat-ui/settings";
 import type { BotSecretMetadata, ProviderLogin, SettingsScope } from "@rakazo/contracts";
-import { itemHttpsSites, neverAnswered } from "@rakazo/contracts";
+import { neverAnswered } from "@rakazo/contracts";
 import { siteHost } from "@rakazo/core";
 import {
   Button,
@@ -392,14 +393,8 @@ function ProviderLoginNewPage({
   const connection = useCredentialProviders().data?.connections.find(
     (entry) => entry.id === connectionId,
   );
-  const items = (connection?.items ?? []).filter((item) => itemHttpsSites(item.urls).length > 0);
-  const [itemId, setItemId] = useState("");
-  const item = items.find((entry) => entry.id === itemId) ?? items[0];
-  const sites = item ? itemHttpsSites(item.urls) : [];
-  const [site, setSite] = useState("");
-  const chosenSite = sites.includes(site) ? site : sites[0];
-  const [title, setTitle] = useState("");
-  const [note, setNote] = useState("");
+  const { items, item, sites, chosenSite, setItemId, setSite, title, setTitle, note, setNote } =
+    useProviderLoginDraft(connection);
   const [noteShown, setNoteShown] = useState(false);
   const label = connection?.label ?? "";
   const create = useSave({

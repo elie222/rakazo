@@ -16,3 +16,14 @@ test("a suggested approval rule shows the rule, applies only on a tap and reads 
   await expect(page.getByText("Approved", { exact: true })).toBeVisible();
   await expect(page.getByText("Allowed once", { exact: true })).toHaveCount(0);
 });
+
+test("the owner sees the email and can choose a mailbox-specific approval", async ({
+  page,
+}, testInfo) => {
+  await page.goto("/e2e/fixtures/approval-rule-suggestion.html?email");
+  await expect(page.getByText("Friday’s design review")).toBeVisible();
+  await expect(page.getByText(/Can we move Friday/)).toBeVisible();
+  await captureScreenshot(page, testInfo, "bot-email-approval");
+  await page.getByRole("button", { name: "More approval options" }).click();
+  await expect(page.getByRole("menuitem", { name: "Allow recipients for this bot" })).toBeVisible();
+});

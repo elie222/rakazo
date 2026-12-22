@@ -1,3 +1,5 @@
+import type { MessagingChannelMembership, MessagingStatus } from "@rakazo/contracts";
+
 const PROVIDER_NAMES: Record<string, string> = {
   sendblue: "iMessage",
   linq: "iMessage",
@@ -216,4 +218,16 @@ export function messagingChatApps<Identity extends { provider: string }>(input: 
       ({ provider }) => !installProviders.includes(provider) && !linkProviders.includes(provider),
     ),
   };
+}
+
+/** A joined group needs its agent name only when several identities could belong to it. */
+export function messagingChannelLabels(status: MessagingStatus | null | undefined) {
+  const agents = new Map(status?.identities.map((identity) => [identity.id, identity.botName]));
+  return (channel: MessagingChannelMembership) =>
+    [
+      messagingProviderName(channel.provider),
+      agents.size > 1 ? agents.get(channel.identityId) : undefined,
+    ]
+      .filter(Boolean)
+      .join(", ");
 }

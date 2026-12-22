@@ -34,6 +34,8 @@ dbTests("deferred migrations", () => {
   const rolloutTable = `deferred_rollout_${stamp}`;
   const rolloutAdded = `29990101000007_rollout_add_${stamp}`;
   const rolloutDropped = `29990101000008_rollout_drop_${stamp}`;
+  const retryTable = `deferred_retry_${stamp}`;
+  const retryIndex = `29990101000009_retry_index_${stamp}`;
   const freshSchema = `deferred_fresh_${stamp}`;
   const dir = mkdtempSync(path.join(tmpdir(), "deferred-migrations-"));
   let client: Client;
@@ -66,6 +68,7 @@ dbTests("deferred migrations", () => {
     await client.query(`DROP TABLE IF EXISTS "${lockTable}"`);
     await client.query(`DROP TABLE IF EXISTS "${indexTable}"`);
     await client.query(`DROP TABLE IF EXISTS "${rolloutTable}"`);
+    await client.query(`DROP TABLE IF EXISTS "${retryTable}"`);
     await client.query("DELETE FROM _prisma_migrations WHERE migration_name = ANY($1)", [
       [
         added,
@@ -78,6 +81,7 @@ dbTests("deferred migrations", () => {
         indexAdded,
         rolloutAdded,
         rolloutDropped,
+        retryIndex,
       ],
     ]);
     await client.query('DELETE FROM "_deferred_migrations" WHERE name = ANY($1)', [
@@ -229,5 +233,35 @@ await client.end();`,
       `${indexTable}_id`,
     ]);
     expect(rows).toHaveLength(1);
+  });
+
+  it("refuses to mark a concurrent index migration applied until its invalid index is repaired", async () => {
+    const index = `${retryTable}_uniqueId`;
+    const input = { migrationUrl: databaseUrl!, dbPackageDir, migrationsDir: dir };
+    await client.query(`CREATE TABLE "${retryTable}" (id INT)`);
+    await client.query(`INSERT INTO "${retryTable}" VALUES (1), (1)`);
+    migration(
+      retryIndex,
+      `-- build online\nCREATE UNIQUE INDEX CONCURRENTLY IF NOT EXISTS "${index}" ON "${retryTable}" (id);`,
+    );
+
+    // Duplicate keys leave an invalid index behind even after the failed migration is resolved.
+    await expect(deployMigrations(input)).rejects.toThrow();
+    // Until then, Prisma still reports the unresolved failure.
+    await expect(deployMigrations(input)).rejects.toMatchObject({ status: 1 });
+    await client.query(
+      "UPDATE _prisma_migrations SET rolled_back_at = now() WHERE migration_name = $1",
+      [retryIndex],
+    );
+    await client.query(`DELETE FROM "${retryTable}"`);
+    await expect(deployMigrations(input)).rejects.toThrow(`Index "${index}" is invalid`);
+    const applied = await client.query(
+      "SELECT 1 FROM _prisma_migrations WHERE migration_name = $1 AND finished_at IS NOT NULL",
+      [retryIndex],
+    );
+    expect(applied.rows).toHaveLength(0);
+
+    await client.query(`REINDEX INDEX "${index}"`);
+    await deployMigrations(input);
   });
 });

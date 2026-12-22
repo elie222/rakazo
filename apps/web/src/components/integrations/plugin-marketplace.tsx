@@ -6,12 +6,7 @@ import type {
   PluginPart,
   PluginPreview,
 } from "@rakazo/contracts";
-import {
-  MCP_OAUTH_CLIENT_REQUIRED,
-  mcpServerConnection,
-  mcpServerNeedsSignIn,
-  PluginPreviewSchema,
-} from "@rakazo/contracts";
+import { MCP_OAUTH_CLIENT_REQUIRED, PluginPreviewSchema } from "@rakazo/contracts";
 import {
   activeOrganizationForSpace,
   canShareWithOrganization,
@@ -19,6 +14,7 @@ import {
   organizationOfSpace,
   pluginInstallIsReadOnly,
   pluginInstallScope,
+  pluginServerSetup,
   pluginSite,
   selectPluginInstall,
 } from "@rakazo/core";
@@ -625,15 +621,8 @@ export function PluginDetail({
               </li>
             ) : servers.length ? (
               servers.map((server) => {
-                const state = mcpServerConnection(server);
-                const manageable = server.manageable !== false;
-                const needsClient = state === "needs_client";
-                const showSetup = manageable && (needsClient || editingOAuthId === server.id);
-                const authorizationServer =
-                  server.oauthAuthorizationServer ??
-                  detail?.mcpServers.find((entry) => entry.endpoint === server.endpoint)
-                    ?.oauthAuthorizationServer ??
-                  null;
+                const { state, needsClient, showSetup, showSignIn, authorizationServer } =
+                  pluginServerSetup(server, detail, editingOAuthId, noAuth);
                 return (
                   <li key={server.id} aria-label={server.name} className="px-4 py-3">
                     <div className="flex items-center gap-3">
@@ -654,10 +643,7 @@ export function PluginDetail({
                           aria-label={t`Connected`}
                           className="size-4 text-success"
                         />
-                      ) : !manageable ||
-                        needsClient ||
-                        noAuth.has(server.id) ||
-                        !mcpServerNeedsSignIn(server) ? null : (
+                      ) : !showSignIn ? null : (
                         <>
                           {server.oauthClientId && !showSetup ? (
                             <Button

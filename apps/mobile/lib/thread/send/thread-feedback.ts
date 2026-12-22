@@ -1,13 +1,23 @@
 import { t } from "@lingui/core/macro";
-import type { AgentSkillCatalogEntry, RpcPath } from "@rakazo/contracts";
-import type { ComposerMention, resolveComposerSendPlan } from "@rakazo/core";
+import type { AgentSkillCatalogEntry, ReplyQuoteInput, RpcPath } from "@rakazo/contracts";
+import type {
+  ComposerMention,
+  LiveThreadMessage,
+  resolveComposerSendPlan,
+  SendState,
+} from "@rakazo/core";
 import {
   abortableDelay,
   errorStatus,
   isImageInputConfirmation,
+  isLiveMessage,
   isModelRequiredSendError,
   isServerUnreachable,
+  replyTextWithComments,
   retryDelayMs,
+  sendAfterSeq,
+  transitionSend,
+  unmatchedSends,
 } from "@rakazo/core";
 import { bestEffort } from "@rakazo/logging/best-effort";
 import { useEffect, useRef, useState, useSyncExternalStore } from "react";
@@ -22,9 +32,6 @@ export type ComposerSnapshot = {
   replyQuotes: ReplyQuoteInput[];
   attachmentIds: string[];
 };
-
-/** A picked passage as a send carries it. */
-export type ReplyQuoteInput = { messageId: string; text: string; comment?: string };
 
 export function settleComposer(submitted: ComposerSnapshot, current: ComposerSnapshot) {
   return {
@@ -54,12 +61,11 @@ export type SendPayload = {
   expectedThreadId?: string;
 };
 
-export type SendAttempt = {
+export type SendAttempt = SendState & {
   payload: SendPayload;
   clientNonce: string;
   artifactIds: Map<string, string>;
-  state: "queued" | "pending" | "failed" | "refused";
-  acceptedSeq?: number;
+  afterSeq?: number;
   /** The run the accepted send started, shown as queued until the thread reports it. */
   acceptedRun?: { runId: string; taskId: string };
   apiBase: string;
@@ -358,8 +364,11 @@ function save(attempts: SendAttempt[]) {
   }, false);
 }
 function changed() {
-  unsentSends = [...unsentSends];
   if (restored && config) save(waiting());
+  notifyWatchers();
+}
+function notifyWatchers() {
+  unsentSends = [...unsentSends];
   for (const watcher of watchers) watcher();
 }
 function inScope(attempt: SendAttempt) {
@@ -378,7 +387,7 @@ function inScope(attempt: SendAttempt) {
  */
 function requeue(attempt: SendAttempt) {
   if (!unsentSends.includes(attempt)) return;
-  attempt.state = "queued";
+  Object.assign(attempt, transitionSend(attempt, { type: "queue" }));
   changed();
 }
 function remove(attempt: SendAttempt) {
@@ -475,8 +484,22 @@ export function sendWaitingMessages(force = false): Promise<void> {
         allowUnreachable = false;
         const attempt = unsentSends.find((a) => a.state === "queued" && inScope(a));
         if (!attempt) break;
-        attempt.state = "pending";
-        changed();
+        const seen = echoes.get(attempt.payload.originThreadKey);
+        attempt.afterSeq = seen
+          ? sendAfterSeq(
+              seen,
+              unsentSends.filter(
+                (other) =>
+                  other.payload.originThreadKey === attempt.payload.originThreadKey &&
+                  other.payload.expectedThreadId === attempt.payload.expectedThreadId &&
+                  inScope(other),
+              ),
+            )
+          : undefined;
+        Object.assign(attempt, transitionSend(attempt, { type: "dispatch" }));
+        // Pending is stored as queued. Retry storage only for sends still in memory.
+        if (unsentSends.some(isMemoryOnlySend)) changed();
+        else notifyWatchers();
         // A result from before a session change is stale even once the new scope is ready.
         const dispatched = config.scope();
         const stale = () => !inScope(attempt) || config?.scope() !== dispatched;
@@ -498,7 +521,8 @@ export function sendWaitingMessages(force = false): Promise<void> {
             requeue(attempt);
             continue;
           }
-          attempt.acceptedSeq = seq;
+          if (seq !== undefined)
+            Object.assign(attempt, transitionSend(attempt, { type: "accept", seq }));
           for (const listener of deliveredListeners) listener(attempt);
           if (
             !screens.has(attempt.payload.originThreadKey) ||
@@ -525,17 +549,19 @@ export function sendWaitingMessages(force = false): Promise<void> {
           const unreachable = isServerUnreachable(error);
           const waitingForRetry =
             sendStatus === 429 || (sendStatus === 401 && config.passwordChanging());
-          attempt.state =
-            waitingForRetry || unreachable
-              ? "queued"
-              : !isModelRequiredSendError(error) &&
-                  status &&
-                  status >= 400 &&
-                  status < 500 &&
-                  // A 409 or 426 clears once teaching stops or the app updates, so it stays retryable.
-                  ![408, 409, 425, 426, 429].includes(status)
-                ? "refused"
-                : "failed";
+          const refused =
+            !isModelRequiredSendError(error) &&
+            status &&
+            status >= 400 &&
+            status < 500 &&
+            // A 409 or 426 clears once teaching stops or the app updates.
+            ![408, 409, 425, 426, 429].includes(status);
+          Object.assign(
+            attempt,
+            transitionSend(attempt, {
+              type: waitingForRetry || unreachable ? "queue" : refused ? "refuse" : "fail",
+            }),
+          );
           attempt.imageConfirmation = isImageInputConfirmation(error);
           attempt.error = config.errorText(error);
           changed();
@@ -561,11 +587,10 @@ export function sendWaitingMessages(force = false): Promise<void> {
   running = task;
   return task;
 }
-/** `echoed` holds the seqs of the chat's user messages on screen; an echoed send hides in that render. */
 export function useThreadFeedback(
   threadKey: string | undefined,
   newNonce: () => string,
-  echoed?: ReadonlySet<number>,
+  messages?: readonly LiveThreadMessage[],
 ) {
   const [errorState, setErrorState] = useState<{ text: string; fetch: boolean } | null>(null);
   const allSends = useSyncExternalStore(subscribe, getUnsentSends, getUnsentSends);
@@ -590,8 +615,17 @@ export function useThreadFeedback(
     };
   }, [threadKey]);
   useEffect(() => {
-    if (threadKey && echoed) confirmEchoes(threadKey, echoed);
-  }, [threadKey, echoed]);
+    if (threadKey && messages)
+      confirmEchoes(
+        threadKey,
+        messages.flatMap((message) =>
+          message.role === "user" && message.seq !== undefined && !isLiveMessage(message)
+            ? [message.seq]
+            : [],
+        ),
+      );
+  }, [threadKey, messages]);
+  const inChat = allSends.filter((a) => a.payload.originThreadKey === threadKey && inScope(a));
   return {
     error: errorState?.text ?? null,
     errorFromFetch: errorState?.fetch ?? false,
@@ -603,12 +637,17 @@ export function useThreadFeedback(
     refreshed(key = threadKey) {
       if (key === activeThread.current) setErrorState(null);
     },
-    unsentSends: allSends.filter(
-      (a) =>
-        a.payload.originThreadKey === threadKey &&
-        inScope(a) &&
-        !(a.acceptedSeq !== undefined && echoed?.has(a.acceptedSeq)),
-    ),
+    unsentSends:
+      messages && inChat.length
+        ? unmatchedSends(messages, inChat, config?.scope()?.userId, ({ payload }) =>
+            payload.attachments.length || payload.reroutedToGroup
+              ? undefined
+              : replyTextWithComments(
+                  payload.replyQuotes?.map((quote) => quote.comment) ?? [],
+                  payload.plan.trimmed,
+                ),
+          )
+        : inChat,
     sendAttempt(payload: SendPayload): SendAttempt {
       const scope = config?.scope();
       // Saving before the restore would replace the queue still on disk.
@@ -646,19 +685,20 @@ export function useThreadFeedback(
       return attempt;
     },
     async send(attempt: SendAttempt, force = false) {
-      if (!inScope(attempt) || attempt.state === "pending" || attempt.state === "refused")
+      if (!inScope(attempt) || (attempt.state !== "queued" && attempt.state !== "failed"))
         return false;
       if (!unsentSends.includes(attempt)) unsentSends.push(attempt);
       else if (force) {
         attempt.retry = (attempt.retry ?? 0) + 1;
       }
-      attempt.state = "queued";
+      Object.assign(attempt, transitionSend(attempt, { type: "queue" }));
       changed();
       await sendWaitingMessages(force);
       return inScope(attempt) && attempt.acceptedSeq !== undefined;
     },
     discard(attempt: SendAttempt) {
-      if (attempt.state !== "pending") remove(attempt);
+      if (attempt.state === "queued" || attempt.state === "failed" || attempt.state === "refused")
+        remove(attempt);
     },
   };
 }

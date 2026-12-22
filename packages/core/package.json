@@ -300,6 +300,11 @@
       "development": "./src/computers/screen-reconnect.ts",
       "default": "./src/computers/screen-reconnect.ts"
     },
+    "./test-send": {
+      "types": "./src/composer/send.test-support.ts",
+      "development": "./src/composer/send.test-support.ts",
+      "default": "./src/composer/send.test-support.ts"
+    },
     "./test-async": {
       "types": "./src/primitives/async.test-support.ts",
       "development": "./src/primitives/async.test-support.ts",

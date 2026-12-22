@@ -6,6 +6,52 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+## [0.40.0] - 2026-12-22
+
+### Security
+
+- **Desktop:** The point overlay no longer exposes Electron's IPC channel to the page it draws on.
+- Hosted accounts need an active subscription or trial to create an API key. Starting checkout alone no longer allows it.
+
+### Added
+
+- Type `@` in a group chat to tag people, bots or both. Everyone can still read the message, but only tagged people get alerts and only tagged bots reply.
+- Bots can use Claude Opus 5.6 and Claude Sonnet 5.6 with an Anthropic connection, and the Claude defaults now point at them.
+- Files a bot attaches to its answer are sent into the Slack thread or DM the request came from.
+- **Self-host:** After connecting Gmail with your own Google OAuth client, Calendar and the other built-in Google services connect through Google sign-in without entering the client ID and secret again.
+- The computer panel shows how much to move out of a workspace when its backup is over a limit.
+
+### Changed
+
+- Finished answers are delivered as soon as the run ends instead of waiting for the workspace backup. Short replies arrive whole instead of streaming in.
+- Bots stop retrying lookups that hit a rate limit and answer with what they already have.
+- On a Team Computer, file tools accept paths such as `../../shared/notes.md`, resolved from the bot's home like its shell. Paths outside the Team root are still refused.
+- The shell safeguard on shared Team Computers allows commands that run on another machine over `ssh`.
+- Bots check their open tasks, routines and skills directly instead of looking up the task tool first.
+- When you say you're about to paste a draft and then ask for something else, the bot does the new request.
+- First credit purchases for hosted organizations are capped at $100. Organizations that have paid before can still buy $200.
+- The quote editor opens with an empty comment field and no placeholder.
+- **Mobile:** Sent messages show right away at full opacity, without a "Sending…" caption.
+
+### Fixed
+
+- Large workspaces back up and restore without needing a full temporary copy on the server, stream files too big for the computer's spare disk, and get enough time to finish every archive part. Backups on a nearly full disk no longer fail.
+- A computer update or rollback no longer replaces the original disk, or switches to an earlier backup, when that would hide newer unsaved work or select a backup with missing or truncated parts.
+- Deleting or archiving a bot no longer wakes its sleeping computer.
+- Cancelling a run stops it waiting for its computer to start.
+- Many bots starting at once no longer fail to create their computer's network.
+- Follow-up turns keep reusing earlier conversation after messages with images.
+- Editing a provider login no longer overwrites a newer name or note.
+- The routine editor's model picker shows the models and credentials of the routine's own Space.
+- **Mobile:** Collection records format titles and values the same as on web.
+- **Mobile:** Leaving the plugin screen stops a pending app connection instead of showing "Connection pending" later.
+- **Self-host:** An upgrade stops and names the index when a retried migration would skip an interrupted concurrent index build.
+- **Self-host:** A migration with a comment mentioning `commit` or `concurrently` can retry a lock timeout instead of failing the upgrade.
+
+### Self-host upgrade notes
+
+- Upgrading from a release before 0.39.0: update every messaging worker before sending Slack attachments, so older workers don't read an attachment as an empty message.
+
 ## [0.39.0] - 2026-12-21
 
 ### Security

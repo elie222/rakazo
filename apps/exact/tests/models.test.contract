@@ -234,7 +234,7 @@ test "a sign-in that fails after its code is accepted starts over" on web, macos
 test "a compatible server's models are found from its address" on web, macos
   answer fetch "https://rakazo.test/rpc/models/list" with 200 {"json": [{"provider": "openai-compatible", "providerName": "Custom server", "id": "custom", "label": "Custom", "placeholder": true}]}
   answer fetch "https://rakazo.test/rpc/models/credentials" with 200 {"json": []}
-  answer fetch "https://rakazo.test/rpc/models/probeOpenAiCompatible" with 200 {"json": {"models": ["llama-9", "qwen-4"]}}
+  answer fetch "https://rakazo.test/rpc/models/probeOpenAiCompatible" with 200 {"json": {"models": ["llama-9", "qwen-4"], "modelLabels": {"qwen-4": "Qwen Four"}}}
   type "server" "rakazo.test"
   type "email" "ada@rakazo.test"
   type "password" "correct-password"
@@ -250,7 +250,7 @@ test "a compatible server's models are found from its address" on web, macos
   expect text "connection-model" == "llama-9"
   tap "connection-model"
   tap "compatible-model-1"
-  expect text "connection-model" == "qwen-4"
+  expect text "connection-model" == "Qwen Four"
   expect enabled "connection-save"
 
 test "a model a compatible server does not list can be typed" on web, macos
@@ -277,7 +277,7 @@ test "a model a compatible server does not list can be typed" on web, macos
 
 test "a model's own settings save, and a limit out of range says why" on web, macos
   answer fetch "https://rakazo.test/rpc/models/list" with 200 {"json": [{"provider": "openai-compatible", "providerName": "Custom server", "id": "custom", "label": "Custom", "placeholder": true}]}
-  answer fetch "https://rakazo.test/rpc/models/credentials" with 200 {"json": [{"id": "k3", "provider": "openai-compatible", "label": "Lab", "modelId": "lab/llama-9", "enabledModelIds": ["lab/llama-9"], "baseUrl": "https://models.example.test/v1", "hasKey": false}]}
+  answer fetch "https://rakazo.test/rpc/models/credentials" with 200 {"json": [{"id": "k3", "provider": "openai-compatible", "label": "Lab", "modelId": "lab/llama-9", "enabledModelIds": ["lab/llama-9"], "modelLabels": {"lab/llama-9": "Lab Llama"}, "baseUrl": "https://models.example.test/v1", "hasKey": false}]}
   type "server" "rakazo.test"
   type "email" "ada@rakazo.test"
   type "password" "correct-password"
@@ -289,7 +289,7 @@ test "a model's own settings save, and a limit out of range says why" on web, ma
   tap "connection-model-0"
   clock data
   clock settle
-  expect text "model-options-title" == "lab/llama-9"
+  expect text "model-options-title" == "Lab Llama"
   expect disabled "model-options-save"
   type "model-max-tokens" "abc"
   tap "model-options-save"
@@ -484,6 +484,26 @@ test "reselecting a pinned Space default model keeps its connection and thinking
   expect tree missing "composer-model-error"
   expect text "composer-thinking" == "High"
 
+test "reselecting an unpinned override keeps automatic routing and thinking"
+  answer fetch "https://rakazo.test/rpc/me" with 200 {"json": {"userId": "u1", "name": "Ada", "email": "ada@rakazo.test", "spaceId": "s1", "defaultProvider": "acme", "defaultModel": "acme-fast", "defaultCredentialId": "k1", "chatPreferences": {"composerModelPicker": true, "streamReplies": null}}}
+  answer fetch "https://rakazo.test/rpc/models/list" with 200 {"json": [{"provider": "acme", "id": "acme-deep", "label": "Acme: Deep", "thinkingLevels": ["low", "medium", "high"]}]}
+  answer fetch "https://rakazo.test/rpc/models/credentials" with 200 {"json": [{"id": "k1", "preferenceRank": 0, "provider": "acme", "label": "Work", "modelId": "acme-deep"}, {"id": "k2", "provider": "acme", "label": "Home", "modelId": "acme-deep"}]}
+  answer fetch "https://rakazo.test/rpc/bots/get" with 200 {"json": {"id": "b1", "name": "Research", "instructions": "Cite sources.", "modelProvider": "acme", "modelId": "acme-deep", "thinkingLevel": "high"}}
+  answer fetch "https://rakazo.test/rpc/bots/update" with 409 {"json": {"message": "The bot changed elsewhere"}}
+  type "server" "rakazo.test"
+  type "email" "ada@rakazo.test"
+  type "password" "correct-password"
+  tap "sign-in-submit"
+  clock data
+  tap "chat-b1"
+  clock data
+  expect text "composer-thinking" == "High"
+  tap "composer-model"
+  tap "model-acme@k1::acme-deep"
+  clock data
+  expect tree missing "composer-model-error"
+  expect text "composer-thinking" == "High"
+
 test "a refused model pick shows in its own bot's chat only" on web, macos
   answer fetch "https://rakazo.test/rpc/me" with 200 {"json": {"userId": "u1", "name": "Ada", "email": "ada@rakazo.test", "spaceId": "s1", "defaultProvider": "acme", "defaultModel": "acme-swift", "chatPreferences": {"composerModelPicker": true, "streamReplies": null}}}
   answer fetch "https://rakazo.test/rpc/models/list" with 200 {"json": [{"provider": "acme", "id": "acme-swift", "label": "Acme: Swift"}, {"provider": "acme", "id": "acme-deep", "label": "Acme: Deep", "thinkingLevels": ["low", "medium", "high"]}]}
@@ -597,6 +617,42 @@ test "A custom address entered from a preset offers protocol selection"
   clock data
   expect text "connection-protocol" == "Anthropic Messages"
   expect enabled "connection-save"
+
+test "an equivalent URL keeps saved names when discovery omits the selected model" on web, macos
+  answer fetch "https://rakazo.test/rpc/models/list" with 200 {"json":[{"provider":"openai-compatible","providerName":"Custom server","id":"custom","label":"Custom","placeholder":true,"endpointPresets":[{"name":"Hosted preset","baseUrl":"https://preset.example.test/v1","apiProtocol":"chat-completions","publicModels":true}]}]}
+  answer fetch "https://rakazo.test/rpc/models/credentials" with 200 {"json":[{"id":"k3","provider":"openai-compatible","label":"Lab","modelId":"shared","enabledModelIds":["shared"],"modelLabels":{"shared":"Private Chat"},"baseUrl":"https://preset.example.test/v1","apiProtocol":"chat-completions","hasKey":true}]}
+  answer fetch "https://rakazo.test/rpc/models/probeOpenAiCompatible" with 200 {"json":{"models":["other"],"modelLabels":{"other":"Other Chat"}}}
+  type "server" "rakazo.test"
+  type "email" "ada@rakazo.test"
+  type "password" "correct-password"
+  tap "sign-in-submit"
+  clock data
+  type "home" "/settings/models/connection/k3"
+  clock data
+  clock settle
+  type "connection-url" "https://preset.example.test/v1/"
+  clock +500
+  clock data
+  expect text "connection-model" == "Private Chat"
+
+test "public discovery preserves a saved server title and the public menu order" on web, macos
+  answer fetch "https://rakazo.test/rpc/models/list" with 200 {"json":[{"provider":"openai-compatible","providerName":"Custom server","id":"custom","label":"Custom","placeholder":true,"endpointPresets":[{"name":"Hosted preset","baseUrl":"https://preset.example.test/v1","apiProtocol":"chat-completions","publicModels":true}]}]}
+  answer fetch "https://rakazo.test/rpc/models/credentials" with 200 {"json":[{"id":"k3","provider":"openai-compatible","label":"Lab","modelId":"shared","enabledModelIds":["shared"],"modelLabels":{"shared":"Private Chat"},"baseUrl":"https://preset.example.test/v1","apiProtocol":"chat-completions","hasKey":true}]}
+  answer fetch "https://rakazo.test/rpc/models/probeOpenAiCompatible" with 200 {"json":{"models":["other","shared"],"modelLabels":{"shared":"Public Chat","other":"Other Chat"}}}
+  type "server" "rakazo.test"
+  type "email" "ada@rakazo.test"
+  type "password" "correct-password"
+  tap "sign-in-submit"
+  clock data
+  type "home" "/settings/models/connection/k3"
+  clock data
+  clock settle
+  clock +500
+  clock data
+  expect text "connection-model" == "Private Chat"
+  tap "connection-model"
+  tap "compatible-model-0"
+  expect text "connection-model" == "Other Chat"
 
 test "A hosted address pasted into a custom connection still requires a key"
   answer fetch "https://rakazo.test/rpc/models/list" with 200 {"json":[{"provider":"openai-compatible","providerName":"Custom server","id":"custom","label":"Custom","placeholder":true,"endpointPresets":[{"name":"Hosted preset","baseUrl":"https://preset.example.test/v1","apiProtocol":"chat-completions","publicModels":true}]}]}

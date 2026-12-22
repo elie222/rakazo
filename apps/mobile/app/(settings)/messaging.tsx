@@ -12,6 +12,7 @@ import type {
 import {
   createMessagingLinkGuard,
   isTelegramProvider,
+  messagingChannelLabels,
   messagingChatApps,
   messagingLinkUrl,
   messagingProviderName,
@@ -189,17 +190,8 @@ export default function MessagingSettings() {
     },
     [linkGuard],
   );
+  const channelLabel = messagingChannelLabels(status);
   const botName = (id: string) => bots.find((bot) => bot.id === id)?.name;
-  // A joined group names its agent only once a second chat app is linked: the
-  // same group can then hold two of the caller's memberships, one per agent.
-  const agentByIdentity = new Map(status?.identities.map((i) => [i.id, i.botName]) ?? []);
-  const channelDetail = (channel: MessagingChannelMembership) =>
-    [
-      messagingProviderName(channel.provider),
-      agentByIdentity.size > 1 ? agentByIdentity.get(channel.identityId) : undefined,
-    ]
-      .filter(Boolean)
-      .join(", ");
   const { invites, connectionRequests } = messagingRequests({ status, channels, connections });
   const inviteTitle = (channel: MessagingChannelMembership, named: string | undefined) => {
     const agent = named ?? t`Your bot`;
@@ -713,7 +705,7 @@ export default function MessagingSettings() {
           <SettingsRow
             key={channel.id}
             title={channel.name ?? t`Group`}
-            detail={channelDetail(channel)}
+            detail={channelLabel(channel)}
             trailing={textAction(t`Leave`, (send) =>
               send("messaging/channels/leave", { membershipId: channel.id }),
             )}
