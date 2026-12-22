@@ -219,7 +219,7 @@ export function CollectionsPage() {
   }, [activeCollection?.id]);
 
   useEffect(() => {
-    if (recordParam && recordParamApplies) setSelectedRecordId(recordParam);
+    setSelectedRecordId(recordParamApplies ? recordParam : null);
   }, [recordParam, recordParamApplies]);
 
   function clearSelectedRecord() {
@@ -568,6 +568,7 @@ export function CollectionsPage() {
               `/app/collections/${encodeURIComponent(targetCollectionId)}?record=${encodeURIComponent(targetRecordId)}`,
             );
             if (targetCollectionId === activeCollection.id) {
+              if (!records.some((item) => item.id === targetRecordId)) setSearch("");
               setSelectedRecordId(targetRecordId);
             }
           }}
