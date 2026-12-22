@@ -274,6 +274,35 @@ it("resets copy feedback when a refresh supplies a different link", async () => 
   }
 });
 
+it("clears the copied mark when the next clipboard write fails", async () => {
+  host.server = { visibility: "link", shareUrl: "https://rakazo.example/p/a" };
+  const { root, row, press, text } = await sheet();
+  try {
+    await press("Copy link");
+    vi.mocked(Clipboard.setStringAsync).mockResolvedValueOnce(false);
+    await press("Copy link");
+    expect(text()).toContain("Could not copy the link.");
+    expect(row("Copy link")?.querySelector("i")?.dataset.symbol).toBe("doc.on.doc");
+  } finally {
+    await act(async () => root.unmount());
+  }
+});
+
+it("ignores a late clipboard failure after a successful retry", async () => {
+  host.server = { visibility: "link", shareUrl: "https://rakazo.example/p/a" };
+  const { root, press, text } = await sheet();
+  try {
+    const first = deferred<boolean>();
+    vi.mocked(Clipboard.setStringAsync).mockReturnValueOnce(first.promise);
+    await press("Copy link");
+    await press("Copy link");
+    await act(async () => first.resolve(false));
+    expect(text()).not.toContain("Could not copy the link.");
+  } finally {
+    await act(async () => root.unmount());
+  }
+});
+
 it("shows a save failure even after a copy failure", async () => {
   host.server = { visibility: "link", shareUrl: "https://rakazo.example/p/a" };
   const { root, press, text } = await sheet();
