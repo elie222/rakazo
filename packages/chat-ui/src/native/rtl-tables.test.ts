@@ -119,6 +119,10 @@ describe("separateTables", () => {
     expect(separateTables(["> Totals", ...table.map((row) => `> ${row}`)].join("\n"))).toBe(
       ["> Totals", ">", ...table.map((row) => `> ${row}`)].join("\n"),
     );
+    // A pipe in prose does not make the line a table row.
+    expect(separateTables(["**Summary | totals**", ...table].join("\n"))).toBe(
+      ["**Summary | totals**", "", ...table].join("\n"),
+    );
   });
 
   it("leaves tables that already start a block, and look-alikes, unchanged", () => {
@@ -128,7 +132,9 @@ describe("separateTables", () => {
       ["- item", ...table],
       ["---", ...table],
       ["| Earlier | Table |", "|---|---|", ...table],
+      ["| Earlier | Table |", "|---|---|", "Row without pipes", ...table],
       ["```", "Summary", ...table, "```"],
+      ["Example:", "", "    Summary", ...table.map((row) => `    ${row}`)],
       ["Summary", "| Column A | Column B |", "|---|---|---|"],
       ["> Totals", ...table],
     ]) {

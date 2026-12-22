@@ -20,7 +20,9 @@ function isThematicBreak(content: string): boolean {
 
 type FenceState = { char: "`" | "~"; length: number; prefix: string };
 
-function splitPrefix(line: string): { prefix: string; content: string } {
+type PrefixedLine = { prefix: string; content: string };
+
+function splitPrefix(line: string): PrefixedLine {
   const match = BLOCKQUOTE_PREFIX.exec(line);
   if (!match) return { prefix: "", content: line };
   const prefix = match[1] ?? "";
@@ -280,21 +282,22 @@ export function reorderRtlTables(markdown: string, nativeLayoutRtl: boolean): st
   return changed ? output.join(eol) : markdown;
 }
 
+const INDENTED_CODE = /^(?: {4}|\t)/;
+
 /** Plain paragraph text, which GFM lets a table header follow without a blank line. */
 function isParagraphLine(content: string): boolean {
   return (
     content.trim() !== "" &&
     !BLOCK_INTERRUPT.test(content) &&
     !isThematicBreak(content) &&
-    !FENCE_OPEN.test(content) &&
-    !splitTableRow(content)
+    !FENCE_OPEN.test(content)
   );
 }
 
 /**
  * The native parser (md4c) starts a table only on the first line of a block, while GFM, as the
  * web renders it, also lets one follow a paragraph line. A blank line before such a header keeps
- * the table. Fenced code blocks are skipped unchanged.
+ * the table. Fenced and indented code is left unchanged.
  */
 export function separateTables(markdown: string): string {
   if (!markdown.includes("|")) return markdown;
@@ -303,26 +306,40 @@ export function separateTables(markdown: string): string {
   const lines = markdown.split(/\r?\n/);
   const output: string[] = [];
   let fence: FenceState | null = null;
+  // The table the previous line belongs to, so its rows are never read as prose.
+  let table: { prefix: string; delimiterAt: number } | null = null;
   let changed = false;
 
   for (const [i, line] of lines.entries()) {
     const { prefix, content } = splitPrefix(line);
     if (fence) {
       if (prefix === fence.prefix && isClosingFence(content, fence)) fence = null;
-    } else {
-      fence = openFence(prefix, content);
-      const above = i > 0 ? splitPrefix(lines[i - 1]!) : null;
-      const below = lines[i + 1] === undefined ? null : splitPrefix(lines[i + 1]!);
-      if (
-        !fence &&
-        above?.prefix === prefix &&
-        below?.prefix === prefix &&
-        isParagraphLine(above.content) &&
-        tableStart(content, below.content)
-      ) {
+      output.push(line);
+      continue;
+    }
+    fence = openFence(prefix, content);
+    if (fence) table = null;
+    // As in GFM, any line up to a blank line or another block continues the table.
+    if (
+      table &&
+      (table.prefix !== prefix || (i !== table.delimiterAt && !isParagraphLine(content)))
+    )
+      table = null;
+    const below: PrefixedLine | null =
+      lines[i + 1] === undefined ? null : splitPrefix(lines[i + 1]!);
+    if (
+      !fence &&
+      !table &&
+      !INDENTED_CODE.test(content) &&
+      below?.prefix === prefix &&
+      tableStart(content, below.content)
+    ) {
+      const above: PrefixedLine | null = i > 0 ? splitPrefix(lines[i - 1]!) : null;
+      if (above?.prefix === prefix && isParagraphLine(above.content)) {
         output.push(prefix.trimEnd());
         changed = true;
       }
+      table = { prefix, delimiterAt: i + 1 };
     }
     output.push(line);
   }
