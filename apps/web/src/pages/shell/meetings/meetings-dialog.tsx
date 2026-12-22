@@ -25,10 +25,12 @@ import { canRecordMeeting } from "./recording-support";
 export default function MeetingsDialog({
   bot,
   showCalendar,
+  onToggleCalendar,
   onClose,
 }: {
   bot: MeetingBot;
   showCalendar: boolean;
+  onToggleCalendar: () => void;
   onClose: () => void;
 }) {
   const canRecord = canRecordMeeting();
@@ -141,7 +143,7 @@ export default function MeetingsDialog({
           ) : null}
           {error ? <ErrorNotice error={errorDetails(error, t`Could not update meetings`)} /> : null}
           {list.data?.enabled ? (
-            <MeetingCalendar botId={botId} initiallyOpen={showCalendar} />
+            <MeetingCalendar botId={botId} open={showCalendar} onToggle={onToggleCalendar} />
           ) : list.data && !list.error ? (
             <MeetingSetup reason="calendar" />
           ) : null}

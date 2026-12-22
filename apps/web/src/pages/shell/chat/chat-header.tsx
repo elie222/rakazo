@@ -169,6 +169,7 @@ function MeetingsControl({ bot }: { bot: ReturnType<typeof meetingDestination> }
           <MeetingsDialog
             bot={bot}
             showCalendar={view === "calendar"}
+            onToggleCalendar={() => setView(view === "calendar" ? "meetings" : "calendar")}
             onClose={() => setView("closed")}
           />
         </Suspense>

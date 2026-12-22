@@ -135,47 +135,57 @@ it("opens the invite with both rewards and copies the link", async () => {
   expect(dialog.textContent).toContain("Copied");
 });
 
-it("opens a pending calendar return reached with Back while the bot stays mounted", async () => {
-  i18n.load("en", {});
-  i18n.activate("en");
-  const client = new QueryClient({ defaultOptions: { queries: { enabled: false } } });
-  const queries = spaceQueries(null, null);
-  const input = { botId: "bot-1" };
-  client.setQueryData(queries.meetings.list.queryKey({ input }) as readonly unknown[], {
-    enabled: true,
-    meetings: [],
-  });
-  client.setQueryData(queries.meetingCalendar.status.queryKey({ input }) as readonly unknown[], {
-    available: true,
-  });
-  let navigate!: ReturnType<typeof useNavigate>;
-  function Chat() {
-    navigate = useNavigate();
-    return (
-      <ChatHeader
-        inGroup={false}
-        active={{ id: input.botId, name: "Helper", color: BOT_COLORS[0] } as Bot}
-        activeGroup={undefined}
-        activeSnapshot={null}
-        panelOpen={false}
-        onOpenNavigation={() => undefined}
-        onTogglePanel={() => undefined}
-      />
+it.each([false, true])(
+  "opens the calendar on Back with Meetings already open: %s",
+  async (alreadyOpen) => {
+    i18n.load("en", {});
+    i18n.activate("en");
+    const client = new QueryClient({ defaultOptions: { queries: { enabled: false } } });
+    const queries = spaceQueries(null, null);
+    const input = { botId: "bot-1" };
+    client.setQueryData(queries.meetings.list.queryKey({ input }) as readonly unknown[], {
+      enabled: true,
+      meetings: [],
+    });
+    client.setQueryData(queries.meetingCalendar.status.queryKey({ input }) as readonly unknown[], {
+      available: true,
+    });
+    let navigate!: ReturnType<typeof useNavigate>;
+    function Chat() {
+      navigate = useNavigate();
+      return (
+        <ChatHeader
+          inGroup={false}
+          active={{ id: input.botId, name: "Helper", color: BOT_COLORS[0] } as Bot}
+          activeGroup={undefined}
+          activeSnapshot={null}
+          panelOpen={false}
+          onOpenNavigation={() => undefined}
+          onTogglePanel={() => undefined}
+        />
+      );
+    }
+    await act(async () =>
+      root.render(
+        <QueryClientProvider client={client}>
+          <MemoryRouter initialEntries={["/app/bot-1?meeting-calendar=1", "/app/bot-1"]}>
+            <Routes>
+              <Route path="/app/:botId" element={<Chat />} />
+            </Routes>
+          </MemoryRouter>
+        </QueryClientProvider>,
+      ),
     );
-  }
-  await act(async () =>
-    root.render(
-      <QueryClientProvider client={client}>
-        <MemoryRouter initialEntries={["/app/bot-1?meeting-calendar=1", "/app/bot-1"]}>
-          <Routes>
-            <Route path="/app/:botId" element={<Chat />} />
-          </Routes>
-        </MemoryRouter>
-      </QueryClientProvider>,
-    ),
-  );
-  expect(container.querySelector('[role="dialog"]')).toBeNull();
-  await act(async () => navigate(-1));
-  await act(() => vi.dynamicImportSettled());
-  expect(container.querySelector('[role="dialog"] button[aria-expanded="true"]')).toBeTruthy();
-});
+    expect(container.querySelector('[role="dialog"]')).toBeNull();
+    if (alreadyOpen) {
+      await act(async () =>
+        container.querySelector<HTMLButtonElement>('button[aria-label="Meetings"]')!.click(),
+      );
+      await act(() => vi.dynamicImportSettled());
+      expect(container.querySelector('[role="dialog"] button[aria-expanded="false"]')).toBeTruthy();
+    }
+    await act(async () => navigate(-1));
+    await act(() => vi.dynamicImportSettled());
+    expect(container.querySelector('[role="dialog"] button[aria-expanded="true"]')).toBeTruthy();
+  },
+);
