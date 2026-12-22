@@ -4,16 +4,18 @@ import type {
   LiveVoiceClientMessage,
   LiveVoiceServerMessage,
 } from "@rakazo/contracts/voice-live";
-import { LIVE_VOICE_ALIVE_EVERY_MS, LIVE_VOICE_SILENT_MS } from "@rakazo/contracts/voice-live";
+import {
+  LIVE_VOICE_ALIVE_EVERY_MS,
+  LIVE_VOICE_SILENT_MS,
+  LIVE_VOICE_UPLOAD_BURST_BYTES,
+  LIVE_VOICE_UPLOAD_BYTES_PER_SECOND,
+} from "@rakazo/contracts/voice-live";
 import type { RawData, WebSocket } from "ws";
 import { CallerLoudness } from "../voice/pcm-loudness.js";
 
 /** How long a call waits for a device that lost its connection. The voice service bills for it. */
 const HOLD_MS = 30_000;
 const BEAT_MS = 250;
-/** 24 kHz mono PCM16 is ~64 KB/s base64; allow 128 KB/s sustained with 256 KB burst. */
-const INBOUND_AUDIO_BYTES_PER_SEC = 128 * 1024;
-const INBOUND_AUDIO_BURST_BYTES = 256 * 1024;
 /** Drop outbound audio frames to slow browsers if > 512 KiB is already queued. */
 const MAX_CLIENT_BUFFERED_BYTES = 512 * 1024;
 const PCM16_24K_BYTES_PER_MS = 48;
@@ -107,7 +109,7 @@ export class LiveVoiceDevice {
   private heardOutWaiters: (() => void)[] = [];
   private heardOutAt = 0;
   // Token bucket capping inbound audio bytes/sec per session to protect API CPU.
-  private audioBudget = INBOUND_AUDIO_BURST_BYTES;
+  private audioBudget = LIVE_VOICE_UPLOAD_BURST_BYTES;
   private budgetAt = Date.now();
 
   constructor(
@@ -174,7 +176,7 @@ export class LiveVoiceDevice {
     this.leave();
     this.listen(ws);
     // What the device recorded meanwhile comes all at once, and some of it maybe again.
-    this.audioBudget = (HOLD_MS / 1000) * INBOUND_AUDIO_BYTES_PER_SEC;
+    this.audioBudget = (HOLD_MS / 1000) * LIVE_VOICE_UPLOAD_BYTES_PER_SECOND;
     this.messageAt = Date.now();
     this.confirm(received);
     this.returning = true;
@@ -345,11 +347,11 @@ export class LiveVoiceDevice {
 
   private allow(bytes: number): boolean {
     const now = Date.now();
-    const refill = ((now - this.budgetAt) / 1000) * INBOUND_AUDIO_BYTES_PER_SEC;
+    const refill = ((now - this.budgetAt) / 1000) * LIVE_VOICE_UPLOAD_BYTES_PER_SECOND;
     // A returned device is let over the burst limit once, and then works the surplus off.
     this.audioBudget = Math.max(
       this.audioBudget,
-      Math.min(INBOUND_AUDIO_BURST_BYTES, this.audioBudget + refill),
+      Math.min(LIVE_VOICE_UPLOAD_BURST_BYTES, this.audioBudget + refill),
     );
     this.budgetAt = now;
     if (bytes > this.audioBudget) return false;

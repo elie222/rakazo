@@ -171,6 +171,23 @@ describe("call session", () => {
     }
   });
 
+  it.each([
+    [undefined, "Could not hear that. Please say it again."],
+    ["No voice time left.", "Could not hear that. Please say it again. No voice time left."],
+  ])("asks to repeat what a call that never started did not send (%s)", async (reason, caption) => {
+    const live = await liveCall();
+    live.onUpdate({ microphoneReady: true });
+    live.onFallback(reason);
+    expect(getSnapshot()).toMatchObject({ phase: "listening", caption });
+  });
+
+  it("keeps the microphone from a connecting call until its chat has loaded", async () => {
+    const live = await liveCall();
+    expect(live.isMuted()).toBe(true);
+    await vi.mocked(runThreadSubscription).mock.calls.at(-1)![0].refresh();
+    expect(live.isMuted()).toBe(false);
+  });
+
   it("ends a refused live call that must not be billed to the voice provider", async () => {
     const live = await liveCall({ realtimeOnly: true });
     live.onFallback("No voice time left.");

@@ -7,6 +7,8 @@ import {
   LIVE_VOICE_ALIVE_EVERY_MS,
   LIVE_VOICE_LOST_CLOSE_CODE,
   LIVE_VOICE_SILENT_MS,
+  LIVE_VOICE_UPLOAD_BURST_BYTES,
+  LIVE_VOICE_UPLOAD_BYTES_PER_SECOND,
 } from "@rakazo/contracts/voice-live";
 
 const BEAT_MS = 250;
@@ -18,6 +20,17 @@ const FIRST_ATTEMPT_MS = 2_000;
 const LONGEST_ATTEMPT_MS = 5_000;
 const MAX_UPLOAD_BUFFERED_BYTES = 256 * 1024;
 const OPEN = 1;
+/** Half a minute of speech as Base64: what the caller may be ahead of the server. */
+const MAX_BACKLOG_BYTES = 30 * 64_000;
+/**
+ * A backlog stays below what the server drops, counting what the connection may hold up and
+ * deliver together.
+ */
+const BACKLOG_BURST_BYTES = LIVE_VOICE_UPLOAD_BURST_BYTES - 16 * 1024;
+const BACKLOG_BYTES_PER_MS = (LIVE_VOICE_UPLOAD_BYTES_PER_SECOND - 8 * 1024) / 1000;
+const MAX_BACKLOG_IN_FLIGHT_BYTES = 120 * 1024;
+/** The JSON around a payload. */
+const ENVELOPE_BYTES = 64;
 
 /** The part of a WebSocket that browsers and React Native share. */
 export interface LiveVoiceSocket {
@@ -51,6 +64,9 @@ interface LiveVoiceLinkHost {
  * The client's end of a live call. Notices a lost connection within about two seconds and takes
  * the call back on a new one, with what the caller said meanwhile. Against a server that does
  * not offer that, the call ends with its connection.
+ *
+ * The caller may speak before the call is ready. That is kept in memory, and goes to the server only
+ * once it accepted the call, and with it checked who calls and what they agreed to share.
  */
 export class LiveVoiceLink {
   private socket: LiveVoiceSocket | null = null;
@@ -70,6 +86,12 @@ export class LiveVoiceLink {
   private sent = 0;
   private unconfirmed: { seq: number; payload: string }[] = [];
   private uploadLimit = MAX_UPLOAD_BUFFERED_BYTES;
+  private ready = false;
+  /** Goes out before anything newer, as fast as the server takes it. */
+  private backlog: string[] = [];
+  private backlogBytes = 0;
+  private backlogAllowance = BACKLOG_BURST_BYTES;
+  private backlogAt = Date.now();
 
   constructor(private readonly host: LiveVoiceLinkHost) {
     this.connect("offer");
@@ -81,9 +103,10 @@ export class LiveVoiceLink {
     this.send({ type: "playback_ready" });
   }
 
-  /** Sends a chunk of the caller's audio, or keeps it until the call is back. */
+  /** Sends a chunk of the caller's audio, or keeps it until the call is ready or back. */
   sendAudio(payload: string): boolean {
     if (this.over) return false;
+    if (!this.ready || this.backlog.length) return this.keep(payload);
     const { socket } = this;
     const open = socket?.readyState === OPEN;
     const bufferedAmount = socket?.bufferedAmount ?? 0;
@@ -98,9 +121,7 @@ export class LiveVoiceLink {
       if (bufferedAmount <= MAX_UPLOAD_BUFFERED_BYTES) this.uploadLimit = MAX_UPLOAD_BUFFERED_BYTES;
       if (bufferedAmount > this.uploadLimit) return false;
     }
-    this.sent += 1;
-    const chunk = { seq: this.sent, payload };
-    this.unconfirmed.push(chunk);
+    const chunk = this.number(payload);
     if (open) this.send({ type: "audio", ...chunk });
     return true;
   }
@@ -110,7 +131,11 @@ export class LiveVoiceLink {
    * still runs where timers are slowed down, as in a hidden tab.
    */
   beat(): void {
-    if (this.over || !this.resume) return;
+    if (this.over) return;
+    if (!this.resume) {
+      this.catchUp();
+      return;
+    }
     const now = Date.now();
     const stoodStill = now - this.beatAt > STALLED_MS;
     this.beatAt = now;
@@ -126,6 +151,7 @@ export class LiveVoiceLink {
       return;
     }
     if (now - this.aliveAt >= LIVE_VOICE_ALIVE_EVERY_MS) this.sayAlive(now);
+    this.catchUp();
   }
 
   /** Ends the call from this side. */
@@ -137,6 +163,55 @@ export class LiveVoiceLink {
     if (!socket) return;
     if (socket.readyState === OPEN) socket.send(JSON.stringify({ type: "end" }));
     socket.close(1000);
+  }
+
+  private keep(payload: string): boolean {
+    if (this.backlogBytes + payload.length > MAX_BACKLOG_BYTES) {
+      // The connection cannot carry the call; going on would lose words without a sign.
+      this.lost();
+      return false;
+    }
+    this.backlog.push(payload);
+    this.backlogBytes += payload.length;
+    return true;
+  }
+
+  private catchUp(): void {
+    const { socket } = this;
+    if (!this.ready || !this.backlog.length || socket?.readyState !== OPEN) return;
+    const now = Date.now();
+    this.backlogAllowance = Math.min(
+      BACKLOG_BURST_BYTES,
+      this.backlogAllowance + (now - this.backlogAt) * BACKLOG_BYTES_PER_MS,
+    );
+    this.backlogAt = now;
+    let inFlight = Math.max(
+      socket.bufferedAmount ?? 0,
+      this.unconfirmed.reduce((sum, { payload }) => sum + payload.length + ENVELOPE_BYTES, 0),
+    );
+    let sent = 0;
+    for (const payload of this.backlog) {
+      const bytes = payload.length + ENVELOPE_BYTES;
+      if (bytes > this.backlogAllowance || inFlight + bytes > MAX_BACKLOG_IN_FLIGHT_BYTES) break;
+      this.backlogAllowance -= bytes;
+      this.backlogBytes -= payload.length;
+      inFlight += bytes;
+      sent += 1;
+      this.send({ type: "audio", ...(this.resume ? this.number(payload) : { payload }) });
+    }
+    this.backlog.splice(0, sent);
+  }
+
+  private number(payload: string): { seq: number; payload: string } {
+    this.sent += 1;
+    const chunk = { seq: this.sent, payload };
+    this.unconfirmed.push(chunk);
+    return chunk;
+  }
+
+  private dropBacklog(): void {
+    this.backlog = [];
+    this.backlogBytes = 0;
   }
 
   private sayAlive(now: number): void {
@@ -197,8 +272,11 @@ export class LiveVoiceLink {
         this.host.onBack();
         return;
       case "ready":
+        this.ready = true;
         this.resume = message.resume;
-        break;
+        this.host.onMessage(message);
+        this.catchUp();
+        return;
       case "closed":
         this.finish();
         break;
@@ -215,6 +293,9 @@ export class LiveVoiceLink {
   private leave(): void {
     this.drop();
     this.away = true;
+    // A returned call may send all it has at once.
+    for (const payload of this.backlog) this.number(payload);
+    this.dropBacklog();
     this.host.onAway();
     this.tryReturn(Date.now());
   }
@@ -248,5 +329,7 @@ export class LiveVoiceLink {
   private finish(): void {
     this.over = true;
     clearInterval(this.timer);
+    this.dropBacklog();
+    this.unconfirmed = [];
   }
 }

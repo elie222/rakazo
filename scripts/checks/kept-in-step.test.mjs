@@ -27,6 +27,16 @@ test("Android's recent-runs page size matches the API's", () => {
   );
 });
 
+test("the watch sends early speech slower than the server drops it", () => {
+  const watch = "apps/mobile/ios-watch/WatchCallLink.swift";
+  const server = "packages/contracts/src/models/voice-live.ts";
+  for (const [ours, limit] of [
+    [/backlogBurst = (\d+)\.0 \* 1024/, /UPLOAD_BURST_BYTES = (\d+) \* 1024/],
+    [/backlogPerSecond = (\d+)\.0 \* 1024/, /UPLOAD_BYTES_PER_SECOND = (\d+) \* 1024/],
+  ])
+    assert.ok(Number(capture(watch, ours)) < Number(capture(server, limit)));
+});
+
 test("iOS file drop finds the composer by its test id", () => {
   assert.equal(
     capture(
