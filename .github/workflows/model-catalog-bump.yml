@@ -20,6 +20,8 @@ concurrency:
 jobs:
   update:
     name: Update pi packages and verify
+    # A fork lacks the credentials this needs, so only a manual run starts there.
+    if: github.event_name != 'schedule' || github.event.repository.fork == false
     runs-on: ubuntu-latest
     timeout-minutes: 20
     permissions:

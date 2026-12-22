@@ -15,7 +15,8 @@ concurrency:
 
 jobs:
   refresh:
-    if: github.ref == 'refs/heads/main'
+    # A fork lacks the credentials this needs, so only a manual run starts there.
+    if: github.ref == 'refs/heads/main' && (github.event_name != 'schedule' || github.event.repository.fork == false)
     runs-on: ubuntu-latest
     timeout-minutes: 5
     env:
