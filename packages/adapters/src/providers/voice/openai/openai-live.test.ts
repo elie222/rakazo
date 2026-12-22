@@ -61,7 +61,10 @@ function server(event: Record<string, unknown>) {
   provider!.send(JSON.stringify(event));
 }
 
-function open(overrides: { voiceId?: string; delegation?: undefined } = {}, choice = "gpt-live") {
+function open(
+  overrides: { voiceId?: string; initialHistory?: string; delegation?: undefined } = {},
+  choice = "gpt-live",
+) {
   const heardEvents = events;
   return openOpenAILiveSession(
     openAILiveModel(choice)!,
@@ -130,6 +133,23 @@ it("starts a session that hands work over instead of calling tools", async () =>
   expect(session.delegates).toBe(true);
   await session.close();
   expect(events).toEqual([{ type: "closed" }]);
+});
+
+it("gives the earlier chat silently, once, when the caller first speaks", async () => {
+  const history = "Earlier chat about a jacket. ".repeat(30);
+  const session = await open({ initialHistory: history });
+  const given = () => sent("session.thinking.append");
+  await deliver(said("Hello."), heard("[noise]"));
+  expect(JSON.stringify(received)).not.toContain("jacket");
+  await deliver(heard("Hi"), heard(" there."));
+  await session.close();
+  const pieces = given().map(({ content }) => content);
+  expect(pieces.join("")).toBe(history);
+  for (const { delegation_id, content } of given()) {
+    expect(delegation_id).toBeNull();
+    // The service takes at most 500 tokens at a time.
+    expect(Buffer.byteLength(content as string)).toBeLessThanOrEqual(500);
+  }
 });
 
 it("speaks with the default voice when the chosen one belongs to another model", async () => {

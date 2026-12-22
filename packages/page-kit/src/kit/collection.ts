@@ -165,7 +165,12 @@ function onMessage(event: MessageEvent) {
 }
 
 function subscribe(listener: () => void) {
-  if (listeners.size === 0) window.addEventListener("message", onMessage);
+  if (listeners.size === 0) {
+    window.addEventListener("message", onMessage);
+    // A change signal may have arrived while no part of the page was listening.
+    for (const store of stores.values())
+      if (store.loading || store.status === "ready" || store.status === "error") void load(store);
+  }
   listeners.add(listener);
   return () => {
     listeners.delete(listener);
@@ -206,7 +211,11 @@ async function change(store: Store, wanted: PageCollectionChange): Promise<PageR
     ? store.records.filter((item) => item.id !== id)
     : known
       ? store.records.map((item) => (item.id === id ? record : item))
-      : [record, ...store.records];
+      : [record, ...store.records].sort((a, b) => {
+          // Match the list cursor order, including restored records and late create replies.
+          if (a.createdAt !== b.createdAt) return a.createdAt > b.createdAt ? -1 : 1;
+          return a.id > b.id ? -1 : a.id < b.id ? 1 : 0;
+        });
   commit(store, { records });
   return record;
 }

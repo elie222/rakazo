@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import { lstat } from "node:fs/promises";
 import type {
   ObjectStorage,
@@ -12,7 +13,9 @@ import { newRevision } from "./home.js";
 import type { HomeArchiveLimits } from "./home-archive.js";
 import {
   ByteReader,
+  checkHomeArchive,
   DEFAULT_HOME_ARCHIVE_LIMITS,
+  hashHomeArchive,
   packHome,
   packWorkspace,
 } from "./home-archive.js";
@@ -21,6 +24,8 @@ import type { BlockPlan } from "./home-incremental.js";
 import {
   blockOwners,
   blocksPresent,
+  checkWrittenBlocks,
+  matchesBlocks,
   planBlocks,
   readBlocks,
   writeBlocks,
@@ -181,13 +186,29 @@ export function downloadHome(
   );
 }
 
-export function planHomeBlocks(
+/** Reads a whole stored revision back, checking its structure. */
+export async function archiveDigest(
   storage: Pick<ObjectStorage, "get" | "put">,
+  stored: StoredHome,
+  revision: string,
+  limits: HomeArchiveLimits,
+  signal?: AbortSignal,
+) {
+  const digest = createHash("sha256");
+  const archive = downloadHome(storage, stored, revision, signal);
+  await checkHomeArchive(hashHomeArchive(archive, digest, signal), limits);
+  return digest.digest("hex");
+}
+
+export function planHomeBlocks(
+  storage: Pick<ObjectStorage, "get" | "list">,
   stored: StoredHome,
   previous: string | null,
   signal?: AbortSignal,
 ) {
   return planBlocks(
+    storage,
+    stored,
     previous,
     previous ? downloadObject(storage, stored, previous, signal) : undefined,
   );
@@ -216,11 +237,29 @@ export async function uploadHome(
     ),
   );
   await storage.put(objectKey(stored.storageId, revision), object.stream, signal);
-  return { archive, bytes: object.bytes() + (blocks?.bytes ?? 0), reused: blocks?.reused };
+  const owners = blockOwners(revision);
+  return {
+    archive,
+    bytes: object.bytes() + (blocks?.bytes ?? 0),
+    reused: blocks?.reused,
+    // Each day's first save is its own baseline, so it is always read back in full.
+    checkWritten:
+      blocks && owners && owners.base !== owners.own
+        ? () =>
+            checkWrittenBlocks(
+              storage,
+              stored,
+              revision,
+              blocks,
+              downloadObject(storage, stored, revision, signal),
+              signal,
+            )
+        : undefined,
+  };
 }
 
 function downloadObject(
-  storage: Pick<ObjectStorage, "get" | "put">,
+  storage: Pick<ObjectStorage, "get">,
   stored: StoredHome,
   revision: string,
   signal?: AbortSignal,
@@ -250,13 +289,36 @@ export function exportsDiffer(a: ExportCounts, b: ExportCounts) {
   );
 }
 
+async function matchesArchive(
+  source: AsyncIterable<Buffer>,
+  previous: AsyncIterable<Uint8Array>,
+  signal?: AbortSignal,
+) {
+  const reader = new ByteReader(previous, signal);
+  let compared = 0;
+  try {
+    for await (const chunk of source) {
+      const matches = await bestEffort("compare saved workspace", reader.matches(chunk));
+      signal?.throwIfAborted();
+      if (!matches) return;
+      compared += chunk.length;
+    }
+    const complete = await bestEffort("verify saved workspace", reader.atEnd());
+    signal?.throwIfAborted();
+    return complete ? compared : undefined;
+  } finally {
+    await reader.close();
+  }
+}
+
 /** Only compare a completed remote export. A mounted home can still change as we read it. */
 export async function reuseCheckpoint(
+  storage: Pick<ObjectStorage, "get" | "put" | "list">,
   records: AgentHomeRecords,
   homeKey: string,
   stored: StoredHome,
+  revision: string,
   source: AsyncIterable<Buffer>,
-  previous: AsyncIterable<Uint8Array>,
   signal?: AbortSignal,
 ) {
   // Pruning keeps the first revision of each UTC day. Give a new day its
@@ -264,22 +326,23 @@ export async function reuseCheckpoint(
   const history = await records.versions(homeKey);
   const saved = history?.versions.find((v) => v.revision === stored.revision);
   if (!saved || homeVersionDay(saved.savedAt) !== homeVersionDay(new Date())) return false;
-  const reader = new ByteReader(previous, signal);
   const started = performance.now();
-  let compared = 0;
-  try {
-    for await (const chunk of source) {
-      const matches = await bestEffort("compare saved workspace", reader.matches(chunk));
-      signal?.throwIfAborted();
-      if (!matches) return false;
-      compared += chunk.length;
-    }
-    const complete = await bestEffort("verify saved workspace", reader.atEnd());
-    signal?.throwIfAborted();
-    if (!complete) return false;
-  } finally {
-    await reader.close();
-  }
+  const owners = blockOwners(revision);
+  const compared = owners
+    ? await bestEffort(
+        "compare saved workspace blocks",
+        matchesBlocks(
+          storage,
+          stored,
+          owners,
+          source,
+          downloadObject(storage, stored, revision, signal),
+          signal,
+        ),
+      )
+    : await matchesArchive(source, downloadHome(storage, stored, revision, signal), signal);
+  signal?.throwIfAborted();
+  if (compared === undefined) return false;
   const current = await records.cacheState(homeKey);
   signal?.throwIfAborted();
   if (

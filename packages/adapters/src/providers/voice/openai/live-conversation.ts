@@ -8,6 +8,27 @@ const HANGOVER_MS = 400;
 const LATE_WORDS_MS = 250;
 const MISSING_WORDS_MS = 1_000;
 const CLOSE_GRACE_MS = 3_000;
+/** Longer pieces are refused: by bytes on a ChatGPT sign-in, by tokens, never more, with a key. */
+const MAX_TEXT_BYTES = 500;
+
+/** Cuts text into pieces GPT Live accepts, between characters. */
+export function textPieces(text: string): string[] {
+  const pieces: string[] = [];
+  let piece = "";
+  let bytes = 0;
+  for (const character of text) {
+    const size = Buffer.byteLength(character);
+    if (bytes + size > MAX_TEXT_BYTES) {
+      pieces.push(piece);
+      piece = "";
+      bytes = 0;
+    }
+    piece += character;
+    bytes += size;
+  }
+  if (piece) pieces.push(piece);
+  return pieces;
+}
 
 /** Why the service ended a session nobody here closed. */
 function endReason(reason: string | undefined): string {
@@ -31,6 +52,7 @@ export class LiveConversation {
   private waiting: { callId: string; timer: ReturnType<typeof setTimeout> }[] = [];
   private lastWordAt = Number.NEGATIVE_INFINITY;
   private wordsSinceDelegation = false;
+  private callerSpoke = false;
   private confirmClosed!: () => void;
   private readonly sessionClosed = new Promise<void>((resolve) => {
     this.confirmClosed = resolve;
@@ -39,7 +61,15 @@ export class LiveConversation {
   constructor(
     private readonly onEvent: RealtimeVoiceSessionRequest["onEvent"],
     /** The service says when the caller's turn is over, with `partyTurnEnded`. */
-    options: { partyTurnsEnd?: boolean; onCaption?: RealtimeVoiceSessionRequest["onCaption"] } = {},
+    private readonly options: {
+      partyTurnsEnd?: boolean;
+      onCaption?: RealtimeVoiceSessionRequest["onCaption"];
+      /**
+       * The caller began to speak. Earlier chat waits for this: the model can speak at any
+       * moment, and would answer that chat if it had it while the line is still quiet.
+       */
+      onFirstWords?: () => void;
+    } = {},
   ) {
     this.transcript = new LiveTranscript(
       (speaker, text, relayed) =>
@@ -71,6 +101,8 @@ export class LiveConversation {
     if (!text || this.closing) return;
     this.transcript.add("party", text, at);
     if (hasWords(text) && !this.transcript.endsInCue("party")) {
+      if (!this.callerSpoke) this.options.onFirstWords?.();
+      this.callerSpoke = true;
       this.onEvent({ type: "party_speaking" });
     }
     this.lastWordAt = Date.now();

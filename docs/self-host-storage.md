@@ -236,7 +236,7 @@ stream into encrypted blocks. Cold restores of incremental backups stream back t
 without a full server checkout. Set `WORKSPACE_SAVE_MAX_GB` consistently on all writers
 (up to 100 GiB). This still counts uncompressed files. Allow guest space for
 archive transfer and extraction, and budget for a full verification read on
-each save. Other providers and local home edits still need staging space.
+the first save of each UTC day. Other providers and local home edits still need staging space.
 
 For a single-workspace pilot, use `HOME_STORAGE_INCREMENTAL=sha256:<digest>`
 instead of `true`. Compute the lowercase SHA-256 hex digest of the exact UTF-8
@@ -258,7 +258,15 @@ of at least 16 MiB each. Both the guest and the worker must verify the contents
 against a previous save. A cold cache uses a full export. A stale copy triggers
 a fresh export before publication. The full workspace still counts toward save
 limits. Track guest transfer savings with `computer.workspace_archive` and its
-`reusedBytes` field. The complete backup is read back before publication.
+`reusedBytes` field.
+
+The first save of each UTC day is read back in full before publication. Later
+saves that day read back their index and the parts they wrote. Reused parts
+were read back when they were written, so these saves only confirm that each
+is still stored at its recorded size, and upload any that is not. An unchanged
+workspace is compared by content hash. Damage that keeps a part's size is
+therefore repaired by the next day's first save, or found by a restore.
+`home.verify.full` on `home.storage.uploaded` shows which check ran.
 Allow for more object requests. Monitor `home.reused.bytes` for the uncompressed
 bytes reused and `home.object.bytes` for bytes written on uploaded revisions.
 

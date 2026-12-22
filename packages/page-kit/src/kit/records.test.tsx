@@ -156,6 +156,22 @@ describe("useCollection", () => {
     expect(last()?.id).not.toBe(stale?.id);
   });
 
+  it("catches up after the whole page stopped listening to changes", async () => {
+    const id = declare();
+    render(<Names id={id} />);
+    await answer(last(), page([record("a", { name: "Old" })]));
+    unmount?.();
+    posted = [];
+    await send({ type: "rakazo-page:lists-changed" });
+    expect(posted).toHaveLength(0);
+    render(<Names id={id} />);
+    await answer(
+      posted.find((request) => request.source === id),
+      page([record("a", { name: "New" })]),
+    );
+    expect(host.textContent).toContain("ready: New");
+  });
+
   it("names linked records from the page's own source for that list", async () => {
     const [deals, contacts] = [declare(), declare()];
     function Linked() {
@@ -217,6 +233,20 @@ describe("record components", () => {
     await answer(last(), { record: record("a", { name: "Acme", amount: 12.5, stage: "lead" }) });
     expect(name.value).toBe("");
     expect(host.querySelector(".rk-table")?.textContent).toContain("Acme12.5Lead");
+  });
+
+  it("keeps newer records first when undoing a deletion", async () => {
+    render(<App id={declare()} />);
+    const newer = { ...record("b", { name: "New" }), createdAt: "2026-02-01T00:00:00.000Z" };
+    const older = record("a", { name: "Old" });
+    await answer(last(), page([newer, older]));
+    act(() => host.querySelector<HTMLElement>("tbody tr:last-child")?.click());
+    await click("Delete");
+    expect(last()?.change).toEqual({ kind: "delete", recordId: "a" });
+    await answer(last(), { record: null });
+    await click("Undo");
+    await answer(last(), { record: older });
+    expect(host.querySelector("tbody tr")?.textContent).toContain("New");
   });
 
   it("opens a row, saves only what changed, and brings back what was deleted", async () => {

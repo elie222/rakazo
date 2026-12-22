@@ -7,12 +7,15 @@ import {
   BLOCKED_ITEM_ANSWER,
   UNCHOSEN_ITEM_ANSWER,
 } from "@rakazo/contracts";
+import { deferred, flush } from "@rakazo/core/test-async";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import type { ReactNode } from "react";
 import { act } from "react";
 import type { Root } from "react-dom/client";
 import { createRoot } from "react-dom/client";
+import { MemoryRouter, Route, Routes } from "react-router-dom";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import ConversationAsksPage from "../../pages/ConversationAsksPage";
 
 const favicon = vi.hoisted(() => ({ icon: null as string | null, asked: [] as string[] }));
 vi.mock("@rakazo/chat-ui/web", () => ({
@@ -1393,4 +1396,79 @@ it("decodes Markdown escapes in settled approval titles", async () => {
   expect(container.querySelector('[data-testid="settled-approval"]')?.textContent).toContain(
     "Use Foo_Bar*app on your computer",
   );
+});
+
+const question = {
+  id: "message",
+  runId: "run",
+  blocks: [
+    {
+      kind: "ask",
+      text: "Which city?",
+      status: "pending",
+      actions: [
+        { id: "paris", label: "Paris" },
+        { id: "london", label: "London" },
+      ],
+    },
+  ],
+};
+
+async function openConversation() {
+  const client = new QueryClient({
+    defaultOptions: { queries: { retry: false, gcTime: Infinity } },
+  });
+  await act(async () => {
+    root.render(
+      <QueryClientProvider client={client}>
+        <MemoryRouter initialEntries={["/app/c/sample?space=team"]}>
+          <Routes>
+            <Route path="/app/c/:conversationId" element={<ConversationAsksPage />} />
+          </Routes>
+        </MemoryRouter>
+      </QueryClientProvider>,
+    );
+  });
+  await act(flush);
+}
+
+it("conversation lifecycle keeps one stream across the initial read and catch-up", async () => {
+  const first = deferred<void>();
+  const stop = deferred<void>();
+  const opened = vi.fn();
+  let initial = true;
+  const asks = vi.fn(async () => {
+    if (initial) {
+      initial = false;
+      await first.promise;
+      return { title: "Planning", messages: [question] };
+    }
+    return { title: "Planning", messages: [] };
+  });
+  Object.assign(rpc, {
+    externalConversations: { asks },
+    notifications: {
+      subscribe: async function* () {
+        opened();
+        yield { type: "runs" };
+        await stop.promise;
+      },
+    },
+  });
+  try {
+    await openConversation();
+    expect(asks).toHaveBeenCalledTimes(1);
+    first.resolve();
+    await act(flush);
+    await act(flush);
+    await act(flush);
+    expect(opened).toHaveBeenCalledTimes(1);
+    expect(asks).toHaveBeenCalledTimes(2);
+    expect(container.textContent).toContain("Nothing is waiting on you here.");
+  } finally {
+    await act(async () => root.render(null));
+    stop.resolve();
+    Reflect.deleteProperty(rpc, "externalConversations");
+    Reflect.deleteProperty(rpc, "notifications");
+  }
 });

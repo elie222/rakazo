@@ -125,7 +125,12 @@ it.each(["provider", "space"])(
     await act(async () =>
       root.render(
         <QueryClientProvider client={client}>
-          <MeetingsDialog bot={bot} showCalendar={false} onClose={vi.fn()} />
+          <MeetingsDialog
+            bot={bot}
+            showCalendar={false}
+            onToggleCalendar={vi.fn()}
+            onClose={vi.fn()}
+          />
         </QueryClientProvider>,
       ),
     );
@@ -146,7 +151,12 @@ it.each(["en", "fr"])("names transcripts using their platform and %s row date", 
   await act(async () =>
     root.render(
       <QueryClientProvider client={client}>
-        <MeetingsDialog bot={bot} showCalendar={false} onClose={vi.fn()} />
+        <MeetingsDialog
+          bot={bot}
+          showCalendar={false}
+          onToggleCalendar={vi.fn()}
+          onClose={vi.fn()}
+        />
       </QueryClientProvider>,
     ),
   );
@@ -186,7 +196,12 @@ it("discloses transcript sharing when a link is entered", async () => {
   await act(async () =>
     root.render(
       <QueryClientProvider client={client}>
-        <MeetingsDialog bot={bot} showCalendar={false} onClose={vi.fn()} />
+        <MeetingsDialog
+          bot={bot}
+          showCalendar={false}
+          onToggleCalendar={vi.fn()}
+          onClose={vi.fn()}
+        />
       </QueryClientProvider>,
     ),
   );
