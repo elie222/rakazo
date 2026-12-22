@@ -134,6 +134,8 @@ describe("separateTables", () => {
       ["| Earlier | Table |", "|---|---|", ...table],
       ["| Earlier | Table |", "|---|---|", "Row without pipes", ...table],
       ["```", "Summary", ...table, "```"],
+      ["- ~~~markdown", "  Summary", ...table.map((row) => `  ${row}`), "  ~~~"],
+      ["1. ```", "   Summary", ...table.map((row) => `   ${row}`), "   ```"],
       ["Example:", "", "    Summary", ...table.map((row) => `    ${row}`)],
       ["Summary", "| Column A | Column B |", "|---|---|---|"],
       ["> Totals", ...table],

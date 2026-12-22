@@ -289,6 +289,7 @@ export function reorderRtlTables(markdown: string, nativeLayoutRtl: boolean): st
 }
 
 const INDENTED_CODE = /^(?: {4}|\t)/;
+const LIST_ITEM_MARKER = /^\s*(?:[-*+]|\d{1,9}[.)])[ \t]+/;
 
 /** Plain paragraph text, which GFM lets a table header follow without a blank line. */
 function isParagraphLine(content: string): boolean {
@@ -323,7 +324,8 @@ export function separateTables(markdown: string): string {
       output.push(line);
       continue;
     }
-    fence = openFence(prefix, content);
+    // A fence may also open on a list item's first line.
+    fence = openFence(prefix, content.replace(LIST_ITEM_MARKER, ""));
     if (fence) table = null;
     // As in GFM, any line up to a blank line or another block continues the table.
     if (
