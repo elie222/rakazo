@@ -55,7 +55,7 @@ function heldRpc(withTarget = false) {
       }),
     },
   } as unknown as ReturnType<typeof createSpaceRpc>;
-  return { rpc, release: held.resolve };
+  return { rpc, release: held.resolve, reject: held.reject };
 }
 
 function Harness({
@@ -150,30 +150,43 @@ it.each([
   expect(locations.at(-1)).toBe("/app/bot/bot-b?settings=models");
 });
 
-it("strips the jump from the address once it lands in the same chat", async () => {
-  const { rpc, release } = heldRpc();
-  const locations: string[] = [];
-  const navigateRef: { current: NavigateFunction | null } = { current: null };
-  const container = document.createElement("div");
-  root = createRoot(container);
-  act(() =>
-    root?.render(
-      <MemoryRouter initialEntries={["/app/bot/bot-a?m=message-a"]}>
-        <Routes>
-          <Route
-            path="/app/:kind/:id"
-            element={<Harness rpc={rpc} locations={locations} navigateRef={navigateRef} />}
-          />
-        </Routes>
-      </MemoryRouter>,
-    ),
-  );
-  await act(async () => {
-    release();
-    await flush();
-  });
-  expect(locations.at(-1)).toBe("/app/bot/bot-a");
-});
+it.each(["success", "failure"])(
+  "cleans up a same-chat message link after read %s",
+  async (outcome) => {
+    const { rpc, release, reject } = heldRpc();
+    const commitSnapshot = vi.fn();
+    const locations: string[] = [];
+    const navigateRef: { current: NavigateFunction | null } = { current: null };
+    const container = document.createElement("div");
+    root = createRoot(container);
+    act(() =>
+      root?.render(
+        <MemoryRouter initialEntries={["/app/bot/bot-a?m=message-a"]}>
+          <Routes>
+            <Route
+              path="/app/:kind/:id"
+              element={
+                <Harness
+                  commitSnapshot={commitSnapshot}
+                  rpc={rpc}
+                  locations={locations}
+                  navigateRef={navigateRef}
+                />
+              }
+            />
+          </Routes>
+        </MemoryRouter>,
+      ),
+    );
+    await act(async () => {
+      if (outcome === "failure") reject(new Error("History unavailable"));
+      else release();
+      await flush();
+    });
+    expect(commitSnapshot).toHaveBeenCalledTimes(outcome === "success" ? 1 : 0);
+    expect(locations.at(-1)).toBe("/app/bot/bot-a");
+  },
+);
 
 it("keeps a reply click ahead of a pending link when routines refresh", async () => {
   const { rpc, release } = heldRpc(true);
