@@ -44,6 +44,7 @@ export const COMPUTER_IMAGE_CONTEXT_FILES = [
   "rakazo-focus-or-launch",
   "rakazo-page-browser",
   "page_secrets.py",
+  "session_hydrate.py",
   "install-agent-browser.sh",
   "rakazo-browser.desktop",
   "mimeapps.list",

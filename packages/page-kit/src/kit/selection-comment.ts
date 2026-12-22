@@ -1,5 +1,5 @@
 import type { PageSectionAnchor } from "@rakazo/contracts";
-import { selectionPlacement } from "@rakazo/core/page-review";
+import { selectionComment, selectionPlacement } from "@rakazo/core/page-review";
 
 export function installSelectionComment(
   host: HTMLElement,
@@ -59,7 +59,6 @@ export function installSelectionComment(
     if (!range) return;
     const selected = window.getSelection()!.toString().trim();
     if (!selected) return;
-    const text = selected.length > 1000 ? `${selected.slice(0, 999).trimEnd()}…` : selected;
     let anchor: PageSectionAnchor | undefined;
     for (const [heading, target] of targets) {
       const section = heading.closest("section");
@@ -71,7 +70,7 @@ export function installSelectionComment(
         anchor = target;
     }
     window.parent.postMessage(
-      { type: "rakazo-page:comment", text, ...(anchor ?? { section: text.slice(0, 200) }) },
+      { type: "rakazo-page:comment", ...selectionComment(selected, anchor) },
       "*",
     );
     window.getSelection()?.removeAllRanges();

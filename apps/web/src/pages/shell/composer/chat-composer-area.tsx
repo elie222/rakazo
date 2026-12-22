@@ -64,6 +64,7 @@ export function ChatComposerArea({
   openChatSettings,
   startSideChat,
   setPanel,
+  onDismissPanel,
   setModelFocusRequest,
 }: {
   composer: ReturnType<typeof useComposerActions>;
@@ -99,6 +100,7 @@ export function ChatComposerArea({
   openChatSettings: (kind: "bot" | "group", id: string) => void;
   startSideChat?: (question: string, clientNonce?: string) => Promise<boolean>;
   setPanel: (panel: Panel) => void;
+  onDismissPanel?: ComposerProps["onDismissPanel"];
   setModelFocusRequest: (request: number) => void;
 }) {
   const { t } = useLingui();
@@ -230,6 +232,7 @@ export function ChatComposerArea({
         onRemoveAttachment={composer.removeAttachment}
         onSend={sendMessage}
         onStop={composer.stopRun}
+        onDismissPanel={onDismissPanel}
         phoneCallsEnabled={phoneCallsEnabled}
         voiceCall={point ? undefined : voiceCall}
         dictationTranscribe={dictationTranscribe}

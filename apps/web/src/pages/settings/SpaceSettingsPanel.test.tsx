@@ -50,6 +50,9 @@ vi.mock("./SpacePolicySettings", () => ({ SpacePolicySettings: () => null }));
 
 const client = vi.hoisted(() => ({
   spaceSettings: { browser: vi.fn(async () => null) },
+  browserSync: {
+    status: vi.fn(async () => ({ enabled: false, connection: null, sites: [] })),
+  },
   spaces: {},
   bots: { list: async (): Promise<{ id: string; name: string }[]> => [] },
 }));
@@ -79,6 +82,7 @@ async function render(props: Partial<Props>) {
         {...props}
       />,
     );
+    await flush();
   });
 }
 

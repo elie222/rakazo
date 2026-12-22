@@ -314,6 +314,12 @@ describe.runIf(Boolean(testDeno || codeModeRuntime("bot")))("isolated code mode"
       "returned",
       "paused",
     ]);
+    expect(attempts.at(-1)).toMatchObject({
+      toolCallCount: 1,
+      durationMs: expect.any(Number),
+      inputBytes: 0,
+      outputBytes: 0,
+    });
     expect(JSON.stringify(attempts)).not.toMatch(/oops|hello|inbox|tools.call/);
   });
   it("runs an unstarted timer script after approval without promoting it", async () => {

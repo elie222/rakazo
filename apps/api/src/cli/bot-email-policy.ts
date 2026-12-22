@@ -1,8 +1,7 @@
-// Operator-only: bot-email-policy.js status <email> | limit <email> <0..1000> | replies <email> on|off | allow|deny <email> <recipient>
-import { contentKeyProviderFromEnv, unwrapEnvFromKeyManager } from "@rakazo/adapters";
+// Operator-only: bot-email-policy.js status <email> | limit <email> <0..1000> | replies|approvals <email> on|off | allow|deny <email> <recipient>
+import { contentKeyProviderFromEnv, unwrapEnvFromKeyManager } from "@rakazo/adapters/key-provider";
 import { BotEmailRecipientSchema } from "@rakazo/contracts";
 import { createDb, runAsSystem } from "@rakazo/db";
-import { loadEnv } from "../env.js";
 
 const [action, address, value, ...extra] = process.argv.slice(2);
 const recipient = BotEmailRecipientSchema.safeParse(value?.trim());
@@ -12,19 +11,21 @@ if (
   !(
     (action === "status" && value === undefined) ||
     (action === "limit" && /^(?:0|[1-9]\d{0,3})$/.test(value ?? "") && Number(value) <= 1000) ||
-    (action === "replies" && (value === "on" || value === "off")) ||
+    ((action === "replies" || action === "approvals") && (value === "on" || value === "off")) ||
     ((action === "allow" || action === "deny") && recipient.success)
   )
 ) {
   process.stderr.write(
-    "Usage: bot-email-policy.js status <email> | limit <email> <0..1000> | replies <email> on|off | allow|deny <email> <recipient>\n",
+    "Usage: bot-email-policy.js status <email> | limit <email> <0..1000> | replies|approvals <email> on|off | allow|deny <email> <recipient>\n",
   );
   process.exit(2);
 }
 
 await unwrapEnvFromKeyManager();
-const env = loadEnv();
-const { prisma, pool } = createDb(env.databaseUrl, { keyProvider: contentKeyProviderFromEnv() });
+if (!process.env.DATABASE_URL) throw new Error("DATABASE_URL is required");
+const { prisma, pool } = createDb(process.env.DATABASE_URL, {
+  keyProvider: contentKeyProviderFromEnv(),
+});
 try {
   await runAsSystem("manage an account's bot email sending policy", () =>
     prisma.$transaction(async (tx) => {
@@ -39,6 +40,7 @@ try {
       const select = {
         botEmailDailyLimit: true,
         botEmailRepliesEnabled: true,
+        botEmailOwnerApprovals: true,
         botEmailAllowedRecipients: true,
       } as const;
       const previous = await tx.user.findUniqueOrThrow({
@@ -55,16 +57,23 @@ try {
               data:
                 action === "limit"
                   ? { botEmailDailyLimit: Number(value) }
-                  : action === "replies"
-                    ? { botEmailRepliesEnabled: value === "on" }
-                    : {
-                        botEmailAllowedRecipients:
-                          action === "allow"
-                            ? [...new Set([...previous.botEmailAllowedRecipients, recipient.data!])]
-                            : previous.botEmailAllowedRecipients.filter(
-                                (address) => address !== recipient.data!,
-                              ),
-                      },
+                  : action === "approvals"
+                    ? { botEmailOwnerApprovals: value === "on" }
+                    : action === "replies"
+                      ? { botEmailRepliesEnabled: value === "on" }
+                      : {
+                          botEmailAllowedRecipients:
+                            action === "allow"
+                              ? [
+                                  ...new Set([
+                                    ...previous.botEmailAllowedRecipients,
+                                    recipient.data!,
+                                  ]),
+                                ]
+                              : previous.botEmailAllowedRecipients.filter(
+                                  (address) => address !== recipient.data!,
+                                ),
+                        },
               select,
             });
       if (action !== "status")
@@ -75,6 +84,12 @@ try {
             metadata: {
               by: "operator",
               previousLimit: previous.botEmailDailyLimit,
+              ...(action === "approvals"
+                ? {
+                    previousApprovals: previous.botEmailOwnerApprovals,
+                    approvals: policy.botEmailOwnerApprovals,
+                  }
+                : {}),
               previousReplies: previous.botEmailRepliesEnabled,
               limit: policy.botEmailDailyLimit,
               replies: policy.botEmailRepliesEnabled,
@@ -82,6 +97,7 @@ try {
               previousRecipientCount: previous.botEmailAllowedRecipients.length,
               change: action,
               changed:
+                previous.botEmailOwnerApprovals !== policy.botEmailOwnerApprovals ||
                 previous.botEmailDailyLimit !== policy.botEmailDailyLimit ||
                 previous.botEmailRepliesEnabled !== policy.botEmailRepliesEnabled ||
                 previous.botEmailAllowedRecipients.length !==
@@ -93,7 +109,7 @@ try {
           },
         });
       process.stdout.write(
-        `Daily recipient allowance: ${policy.botEmailDailyLimit}\nExternal replies: ${policy.botEmailRepliesEnabled ? "on" : "off"}\nApproved recipients: ${policy.botEmailAllowedRecipients.length}\n`,
+        `Daily recipient allowance: ${policy.botEmailDailyLimit}\nExternal replies: ${policy.botEmailRepliesEnabled ? "on" : "off"}\nOwner approvals: ${policy.botEmailOwnerApprovals ? "on" : "off"}\nApproved recipients: ${policy.botEmailAllowedRecipients.length}\n`,
       );
       if (action === "status")
         for (const approved of policy.botEmailAllowedRecipients)

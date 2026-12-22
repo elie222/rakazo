@@ -431,6 +431,14 @@ export default function General() {
         </SettingsGroup>
       ) : null}
       <SettingsGroup>
+        {me?.chatPreferences?.shortReplies !== undefined ? (
+          <SettingsSwitch
+            label={t`Short replies in new chats`}
+            value={me.chatPreferences.shortReplies}
+            disabled={chatSaveDisabled}
+            onChange={(shortReplies) => chatSave.run({ shortReplies })}
+          />
+        ) : null}
         <SettingsSwitch
           label={t`Stream replies`}
           value={me?.chatPreferences?.streamReplies ?? deviceStreamReplies}

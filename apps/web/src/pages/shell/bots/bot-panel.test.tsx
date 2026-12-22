@@ -29,6 +29,7 @@ vi.mock("../../../lib/query/rpc", () => {
       list: vi.fn(async () => []),
       // This server receives no email, so the panel offers no address.
       emailAddress: vi.fn(async () => null),
+      claimEmailAddress: vi.fn(async () => ({ address: "ada@bots.test" })),
     },
     botAvatars: { generation: vi.fn(async () => ({ available: false })) },
     voice: { voices: vi.fn().mockResolvedValue([]) },
@@ -353,7 +354,13 @@ it("shows the profile and folds the settings away", async () => {
     [...card.querySelectorAll('label, button[id$="-model"]')].map(
       (node) => node.firstChild?.textContent,
     ),
-  ).toEqual(["Model", "Notifications", "Own computer", "Manage other bots"]);
+  ).toEqual([
+    "Model",
+    "Notifications",
+    "Own computer",
+    "Manage other bots",
+    "Reply in short texts",
+  ]);
 });
 
 it.each([
@@ -398,7 +405,11 @@ it("asks once before switching who sees the bot's chats", async () => {
 
 describe("BotSettings model choices", () => {
   it("offers an email address under the name until the bot has one", async () => {
-    vi.mocked(rpc.bots.emailAddress).mockResolvedValueOnce({ domain: "bots.test", address: null });
+    vi.mocked(rpc.bots.emailAddress).mockResolvedValueOnce({
+      domain: "bots.test",
+      address: null,
+      allowedRecipients: [],
+    });
     await render();
     const offer = [...document.querySelectorAll("button")].find(
       (button) => button.textContent === "Get an email address",
@@ -408,6 +419,13 @@ describe("BotSettings model choices", () => {
     expect(document.querySelector<HTMLInputElement>('[data-testid="bot-email"] input')?.value).toBe(
       "ada",
     );
+
+    const recipient = () => document.querySelector('input[aria-label="Recipient email"]');
+    expect(recipient()).toBeNull();
+    await act(async () =>
+      document.querySelector<HTMLFormElement>('[data-testid="bot-email"] form')!.requestSubmit(),
+    );
+    expect(recipient()).not.toBeNull();
 
     vi.mocked(rpc.bots.emailAddress).mockResolvedValueOnce({
       domain: "bots.test",
