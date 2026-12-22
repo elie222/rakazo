@@ -377,6 +377,7 @@ describe("handleIpc", () => {
   it("rejects only on the channels whose page has to be told nothing happened", () => {
     expect(names.filter((name) => ipcChannels[name].refused === REJECTS)).toEqual([
       "desktop.computer.requestAccess",
+      "desktop.device.removeLocalMcpServer",
       "desktop.mcpBrowser.clear",
       "desktop.mcpBrowser.open",
       "desktop.oauth.open",

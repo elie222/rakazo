@@ -92,12 +92,7 @@ import {
   unavailableBuiltinToolReasons,
 } from "../tools/run-tool-selection.js";
 import { historyMyChatsAllowed } from "../tools/run-tools-memory.js";
-import type { UserComputerState } from "../tools/run-tools-user-computer.js";
-import {
-  hasScreenControl,
-  USER_COMPUTER_SHELL_TOOL,
-  userComputerOwner,
-} from "../tools/run-tools-user-computer.js";
+import { pairedComputerTools, userComputerOwner } from "../tools/run-tools-user-computer.js";
 import {
   modelCreditBillingEnabled,
   resolvedModelRunFields,
@@ -637,31 +632,11 @@ export async function resolveRunCapabilities(
       parts.records.ownerComputerRoutine &&
       routineComputerFingerprint(parts.records.task.prompt, parts.records.agentSkills) !== null,
   });
-  let userComputer: UserComputerState;
-  let userComputerShell = false;
-  let userComputerScreen = false;
-  let userComputerConnected: boolean | undefined;
-  if (
-    userComputerOwnerId &&
-    deps.userDevices &&
-    !disabledBuiltinTools.has(USER_COMPUTER_SHELL_TOOL)
-  ) {
-    // Offered by what is paired, never by what is connected now: a desktop connecting or
-    // disconnecting would otherwise change the tools and system prompt, the provider's whole
-    // cached prefix. Each call checks the connection again, and the turn says whether it is up.
-    const computers = await bestEffort(
-      "list the user's paired computers",
-      deps.userDevices.list(userComputerOwnerId),
-    );
-    if (computers?.length) {
-      userComputerShell = computers.some((computer) => !computer.screenOnly);
-      userComputerScreen = computers.some((computer) => hasScreenControl(computer.platform));
-      if (userComputerShell || userComputerScreen) {
-        userComputer = "paired";
-        userComputerConnected = computers.some((computer) => computer.connected);
-      }
-    } else if (computers) userComputer = "unpaired";
-  }
+  const pairedComputers = await pairedComputerTools(
+    deps.userDevices,
+    userComputerOwnerId,
+    disabledBuiltinTools,
+  );
   // Offered by the grant, like a paired computer: each call checks the phone again.
   const phoneAppUsage = Boolean(
     userComputerOwnerId &&
@@ -716,10 +691,7 @@ export async function resolveRunCapabilities(
     botEmail,
     emailInbox,
     userComputerOwnerId,
-    userComputer,
-    userComputerShell,
-    userComputerScreen,
-    userComputerConnected,
+    ...pairedComputers,
     phoneAppUsage,
     ...access,
     cloudAgentCleanupEnabled,
@@ -771,6 +743,7 @@ export async function selectRunTools(
     emailName,
     graphicalToolsAllowed,
     hasMessagingIdentity,
+    localMcpImport,
     ownerStartedRun,
     pageBrowserAllowed,
     paymentWalletEnabled,
@@ -873,6 +846,7 @@ export async function selectRunTools(
       followUpFromUser: sourceMessage?.role === "user",
       userComputer: userComputerShell,
       userComputerScreen,
+      localMcpImport,
       phoneAppUsage,
       emailInbox,
       emailClaimable: Boolean(deps.inboundEmailDomain) && !emailName && run.userId === bot.userId,

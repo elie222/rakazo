@@ -1,8 +1,10 @@
 import { execFile } from "node:child_process";
 import { createHash, randomBytes, randomUUID } from "node:crypto";
 import { mkdir, readdir, rm } from "node:fs/promises";
-import { hostname } from "node:os";
+import { homedir, hostname } from "node:os";
 import path from "node:path";
+import type { LocalMcpHost, LocalMcpPrompts } from "@rakazo/adapters/local-mcp-host";
+import { createLocalMcpHost, localMcpSearchPath } from "@rakazo/adapters/local-mcp-host";
 import type { UserDeviceClientOptions } from "@rakazo/adapters/user-device-client";
 import type {
   BrowserEgressConsentProof,
@@ -42,6 +44,7 @@ const closingWrites = new Map<string, Promise<void>>();
 const egressSaves = new Map<string, Promise<boolean>>();
 
 const MAX_DEVICE_FILE_BYTES = 8 * 1024;
+const MAX_LOCAL_MCP_BYTES = 64 * 1024 * 1024;
 const MAX_TOKEN_LENGTH = 1024;
 const BROWSER_EGRESS_CHANGED = "Browser routing changed. Try again.";
 
@@ -150,6 +153,26 @@ export async function saveDeviceConsent(
   await writePrivateFile(file, JSON.stringify({ origin, consent, userId }));
 }
 
+/** Approved local tool servers, encrypted like the pairing token. */
+function localMcpStorage(file: string, cipher: DeviceTokenCipher) {
+  return {
+    async read() {
+      const sealed = await readPrivateFile(file, MAX_LOCAL_MCP_BYTES);
+      if (sealed === null) return null;
+      try {
+        return await cipher.decrypt(Buffer.from(sealed, "base64"));
+      } catch {
+        return null;
+      }
+    },
+    async write(contents: string) {
+      if (!(await cipher.available())) throw new Error("Secure storage is unavailable");
+      await mkdir(path.dirname(file), { recursive: true, mode: 0o700 });
+      await writePrivateFile(file, (await cipher.encrypt(contents)).toString("base64"));
+    },
+  };
+}
+
 export async function deviceName(platform = process.platform): Promise<string> {
   const fallback = hostname().replace(/\.local$/, "") || "Computer";
   if (platform !== "darwin") return fallback.slice(0, 128);
@@ -178,6 +201,8 @@ export function createUserDeviceAccess(deps: {
     botName: string,
     hosts: readonly string[],
   ) => Promise<boolean>;
+  /** The native import and approval prompts for tool servers on this computer. */
+  localMcpPrompts?: (host: string) => LocalMcpPrompts;
   /** Optional screen setup follows the persisted consent, including consent asked by a bot. */
   prepareAccess?: (valid: () => boolean) => Promise<void>;
   serverHeaders: (url: string) => Record<string, string>;
@@ -187,7 +212,7 @@ export function createUserDeviceAccess(deps: {
     token: string,
     events: Pick<
       UserDeviceClientOptions,
-      "onRevoked" | "authorize" | "serverHeaders" | "browserEgress"
+      "onRevoked" | "authorize" | "serverHeaders" | "browserEgress" | "localMcp"
     >,
   ) => { close(): void; cancelAll(): void };
 }) {
@@ -196,7 +221,14 @@ export function createUserDeviceAccess(deps: {
   let loading = false;
   let generation = 0;
   let client:
-    | { origin: string; token: string; signal: AbortSignal; close(): void; cancelAll(): void }
+    | {
+        origin: string;
+        token: string;
+        signal: AbortSignal;
+        localMcp?: LocalMcpHost;
+        close(): void;
+        cancelAll(): void;
+      }
     | undefined;
   const paired = new Map<string, Omit<PairedDevice, "token">>();
   const consent = new Map<string, SavedConsent | null>();
@@ -257,12 +289,31 @@ export function createUserDeviceAccess(deps: {
     abortBrowserApprovals();
   }
 
+  /** Approvals belong to one account, so a pairing that never learned its account has none. */
+  function localMcpHost(origin: string) {
+    const { userId, deviceId } = paired.get(origin) ?? {};
+    if (!deps.localMcpPrompts || !userId || !deviceId) return undefined;
+    const home = homedir();
+    return createLocalMcpHost({
+      identity: { userId, deviceId },
+      storage: localMcpStorage(deviceFile(deps.userDataDir, origin, ".local-mcp"), deps.cipher),
+      prompts: deps.localMcpPrompts(new URL(origin).host),
+      system: {
+        platform: process.platform,
+        home,
+        searchPath: localMcpSearchPath(process.env, home, process.platform),
+      },
+    });
+  }
+
   function start(origin: string, token: string) {
     disconnect();
     const lifetime = new AbortController();
+    const localMcp = localMcpHost(origin);
     const active = {
       origin,
       token,
+      localMcp,
       signal: lifetime.signal,
       close() {
         lifetime.abort();
@@ -272,6 +323,15 @@ export function createUserDeviceAccess(deps: {
     };
     const connection = deps.connect(origin, token, {
       serverHeaders: deps.serverHeaders,
+      // Each server has its own approval, so this needs no command access, only that it isn't off.
+      localMcp: localMcp && {
+        ...localMcp,
+        authorize: () =>
+          client === active &&
+          current === origin &&
+          isActive() &&
+          consent.get(origin)?.consent !== "declined",
+      },
       onRevoked: (reason) => {
         lifetime.abort();
         if (client === active) client = undefined;
@@ -286,6 +346,10 @@ export function createUserDeviceAccess(deps: {
         // stay unpaired until turned back on.
         if (reason !== "session-ended") {
           void decide(origin, "declined").catch(() => undefined);
+          void bestEffort(
+            "forget local tool servers",
+            rm(deviceFile(deps.userDataDir, origin, ".local-mcp"), { force: true }),
+          );
           return;
         }
         changes.set(origin, (changes.get(origin) ?? 0) + 1);
@@ -776,6 +840,12 @@ export function createUserDeviceAccess(deps: {
     },
     /** Pairs the current server when it is not paired yet, e.g. once the person signs in. */
     pair,
+    async localMcpServers(origin: string) {
+      return (client?.origin === origin && (await client.localMcp?.servers())) || [];
+    },
+    async removeLocalMcpServer(origin: string, id: string) {
+      if (client?.origin === origin) await client.localMcp?.remove(id);
+    },
     state(origin: string): Omit<RakazoDesktopDevice, "name"> | null {
       if (origin !== current) return null;
       return { deviceId: paired.get(origin)?.deviceId ?? null, allowed: isAllowed(origin) };

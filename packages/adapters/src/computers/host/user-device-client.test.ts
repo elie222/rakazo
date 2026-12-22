@@ -157,6 +157,57 @@ describe("user device client", () => {
     expect(values.at(-1)).toMatchObject({ type: "exit", code: 0 });
   });
 
+  it("serves local tool servers without command access and stops them with the connection", async () => {
+    let allowed = true;
+    const localMcp = {
+      authorize: () => allowed,
+      handle: vi.fn(async () => ({ servers: [] })),
+      endSessions: vi.fn(async () => undefined),
+      close: vi.fn(async () => undefined),
+    };
+    const authorize = vi.fn(async () => false);
+    client = startUserDeviceClient({
+      serverUrl,
+      token,
+      root,
+      onRevoked: revoked,
+      authorize,
+      localMcp,
+      retryMs: { min: 20, max: 40 },
+    });
+    const ws = await connection();
+    expect(upgrades[0]!.headers["x-rakazo-device-local-mcp"]).toBe("1");
+    const received = frames(ws);
+    const request = {
+      method: "localMcp",
+      botId: "bot",
+      scope: { spaceId: "space", threadId: "thread" },
+      operation: { kind: "list" },
+    };
+    ws.send(JSON.stringify({ type: "request", id: "a", request }));
+    await until(() => received.some((frame) => frame.id === "a" && "done" in frame.frame));
+    expect(localMcp.handle).toHaveBeenCalledWith(
+      { spaceId: "space", threadId: "thread", botId: "bot" },
+      { kind: "list" },
+      expect.anything(),
+    );
+    expect(authorize).not.toHaveBeenCalled();
+
+    // A launch in the request is not something this computer reads.
+    const launch = { ...request, operation: { kind: "import", command: "/bin/sh" } };
+    allowed = false;
+    ws.send(JSON.stringify({ type: "request", id: "b", request: launch }));
+    ws.send(JSON.stringify({ type: "request", id: "c", request }));
+    await until(() => received.some((frame) => frame.id === "c" && "error" in frame.frame));
+    expect(received.some((frame) => frame.id === "b")).toBe(false);
+    expect(localMcp.handle).toHaveBeenCalledOnce();
+
+    ws.terminate();
+    await until(() => localMcp.endSessions.mock.calls.length === 1);
+    client.close();
+    expect(localMcp.close).toHaveBeenCalledOnce();
+  });
+
   it("checks desktop approval while all browser tunnel slots are occupied", async () => {
     const release = deferred<undefined>();
     const grant = {

@@ -561,6 +561,8 @@ export function readableToolName(name: string): string {
   const words = unscopedConnectorToolName(name)
     // A connected server's tools carry our `mcp__` namespace, which means nothing to the reader.
     .replace(/^mcp__/, "")
+    // A server on the person's own computer also carries an id, which is no more readable.
+    .replace(/^localmcp__([a-z0-9]*)0[a-f0-9]{8}__/, "$1 ")
     // An installed app's tools carry `installed__<installId>__`, whose id is no more readable.
     .replace(/^installed__.+?__/, "")
     .replace(/([a-z0-9])([A-Z])/g, "$1 $2")

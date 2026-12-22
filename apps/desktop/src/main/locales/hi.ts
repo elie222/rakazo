@@ -95,6 +95,14 @@ export const HI_MESSAGES: Record<string, string> = {
   "Start live control": "लाइव नियंत्रण शुरू करें",
   "Allow local computer access?": "लोकल कंप्यूटर एक्सेस की अनुमति दें?",
   "Allow bots to use this computer?": "बॉट को इस कंप्यूटर का इस्तेमाल करने दें?",
+  "Connect an MCP server from this computer?": "इस कंप्यूटर से MCP सर्वर कनेक्ट करें?",
+  "A bot on {host} asked. Choose the config that lists the server. You approve each command before it runs.":
+    "{host} पर एक बॉट ने इसके लिए कहा है। वह कॉन्फ़िगरेशन चुनें जिसमें सर्वर है। हर कमांड चलने से पहले आप उसे मंज़ूरी देते हैं।",
+  "Choose…": "चुनें…",
+  "Let bots run {name} on this computer?": "बॉट को इस कंप्यूटर पर {name} चलाने दें?",
+  "Bots on {host} will use it with your account’s permissions.":
+    "{host} के बॉट इसे आपके अकाउंट की अनुमतियों के साथ इस्तेमाल करेंगे।",
+  Skip: "छोड़ें",
   "Let a bot browse through this computer?": "क्या बॉट को इस कंप्यूटर के ज़रिए वेब ब्राउज़ करने दें?",
   "Approved sites": "अनुमत साइटें",
   Cancel: "रद्द करें",

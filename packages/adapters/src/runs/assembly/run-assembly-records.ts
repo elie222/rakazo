@@ -1,4 +1,4 @@
-import type { AgentRunModel, SemanticMemoryProvider } from "@rakazo/adapter-kit";
+import type { AdapterContext, AgentRunModel, SemanticMemoryProvider } from "@rakazo/adapter-kit";
 import {
   commandVariableName,
   hasLab,
@@ -80,6 +80,7 @@ import {
   loadRunOrigin,
   RunOriginUnauthorizedError,
 } from "../lifecycle/run-origin.js";
+import { userComputerOwner } from "../tools/run-tools-user-computer.js";
 import { runReplaysToolHistory } from "../turn/tool-step-calls.js";
 import type { HistoryReach } from "./run-instructions.prompt.js";
 
@@ -547,7 +548,7 @@ export async function connectRun(
     storedConnections,
     connectedComposio.map((connection) => connection.provider),
   );
-  const context = {
+  const context: AdapterContext & { botId: string; runId: string } = {
     operationId: runId,
     traceId: runId,
     spaceId: run.spaceId,
@@ -558,6 +559,16 @@ export async function connectRun(
     signal: AbortSignal.any([runAbortController.signal, toolAbortController.signal]),
     ...connectedContext(connectedPlugins),
   };
+  // Only the owner's own message, never a helper, routine or channel, reaches their computer.
+  const ownerId = userComputerOwner({
+    trigger: run.trigger,
+    sourceRole: parts.records.sourceMessage?.role,
+    messagingChannelRun: parts.records.nonOwnerChatRun,
+    runUserId: run.userId,
+    botUserId: bot.userId,
+    ownerComputerRoutine: false,
+  });
+  if (ownerId) context.ownerChat = { threadId: thread.id };
   const memoryScope = configuredMemory
     ? effectiveMemoryScope(bot.memoryScope, configuredMemory.defaultScope)
     : null;

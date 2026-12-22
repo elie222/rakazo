@@ -96,6 +96,15 @@ export const TR_MESSAGES: Record<string, string> = {
   "Start live control": "Canlı kontrolü başlat",
   "Allow local computer access?": "Yerel bilgisayara erişime izin verilsin mi?",
   "Allow bots to use this computer?": "Botların bu bilgisayarı kullanmasına izin verilsin mi?",
+  "Connect an MCP server from this computer?": "Bu bilgisayardaki bir MCP sunucusu bağlansın mı?",
+  "A bot on {host} asked. Choose the config that lists the server. You approve each command before it runs.":
+    "{host} üzerindeki bir bot istedi. Sunucunun yer aldığı yapılandırmayı seçin. Her komutu çalışmadan önce siz onaylarsınız.",
+  "Choose…": "Seç…",
+  "Let bots run {name} on this computer?":
+    "Botların bu bilgisayarda {name} çalıştırmasına izin verilsin mi?",
+  "Bots on {host} will use it with your account’s permissions.":
+    "{host} üzerindeki botlar onu hesabınızın izinleriyle kullanır.",
+  Skip: "Atla",
   "Let a bot browse through this computer?":
     "Bir botun bu bilgisayar üzerinden internette gezinmesine izin verilsin mi?",
   "Approved sites": "Onaylanan siteler",

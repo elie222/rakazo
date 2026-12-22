@@ -259,6 +259,41 @@ describe("remote computer access", () => {
     expect(confirmBrowserEgress).not.toHaveBeenCalled();
   });
 
+  it("offers local tool servers to the paired account until access is turned off", async () => {
+    let active = true;
+    let localMcp: Parameters<
+      Parameters<typeof createUserDeviceAccess>[0]["connect"]
+    >[2]["localMcp"];
+    const chooseConfig = vi.fn(async () => null);
+    const { access } = setup({
+      isActive: () => active,
+      localMcpPrompts: () => ({ chooseConfig, approve: async () => "stop" }),
+      fetch: async () =>
+        Response.json({ deviceId: "device-1", token: "device-token", userId: "user-1" }),
+      connect: (_origin, _token, events) => {
+        localMcp = events.localMcp;
+        return { close: () => undefined, cancelAll: () => undefined };
+      },
+    });
+    await access.select(origin);
+    await access.pair();
+    // Its own prompt approves each server, so command access is not needed first.
+    expect(access.state(origin)).toMatchObject({ allowed: false });
+    expect(localMcp!.authorize()).toBe(true);
+    await localMcp!.handle(
+      { spaceId: "space-1", threadId: "thread-1", botId: "bot-1" },
+      { kind: "import" },
+      { signal: new AbortController().signal },
+    );
+    expect(chooseConfig).toHaveBeenCalledOnce();
+    expect(await access.localMcpServers(origin)).toEqual([]);
+    active = false;
+    expect(localMcp!.authorize()).toBe(false);
+    active = true;
+    await access.setAllowed(origin, false);
+    expect(localMcp!.authorize()).toBe(false);
+  });
+
   it("requires native approval per bot and revokes its live browser connections", async () => {
     await savePairedDevice(
       userData,

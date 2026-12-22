@@ -96,6 +96,15 @@ export const JA_MESSAGES: Record<string, string> = {
   "Start live control": "ライブ操作を開始",
   "Allow local computer access?": "ローカルコンピュータへのアクセスを許可しますか？",
   "Allow bots to use this computer?": "ボットにこのコンピュータの使用を許可しますか？",
+  "Connect an MCP server from this computer?": "このコンピューターの MCP サーバーを接続しますか？",
+  "A bot on {host} asked. Choose the config that lists the server. You approve each command before it runs.":
+    "{host} のボットからの依頼です。サーバーが記載された設定を選んでください。各コマンドは実行前にあなたが承認します。",
+  "Choose…": "選択…",
+  "Let bots run {name} on this computer?":
+    "このコンピューターで {name} の実行をボットに許可しますか？",
+  "Bots on {host} will use it with your account’s permissions.":
+    "{host} のボットが、あなたのアカウントの権限で使用します。",
+  Skip: "スキップ",
   "Let a bot browse through this computer?":
     "ボットがこのコンピュータを経由してウェブを閲覧することを許可しますか？",
   "Approved sites": "許可済みのサイト",

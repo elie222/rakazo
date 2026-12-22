@@ -78,6 +78,8 @@ The **+** in **Integrations** adds tools that aren't in the catalog:
 - **MCP server**: any remote MCP server at an HTTPS address. **Browse MCP servers** searches a public
   directory of them. A self-hosted server can also run local (stdio) MCP servers, which an admin
   adds; see [Tools and integrations](./self-host-integrations.md).
+  To use one already set up on your own computer, see
+  [MCP servers on your computer](#mcp-servers-on-your-computer).
 - **OpenAPI** and **GraphQL**: point at an API's description and the bot can call it.
 - **Executor**: a tool gateway you sign in to with your Executor account. For a self-hosted
   Executor, change the URL to its own `/mcp` address.
@@ -89,6 +91,34 @@ The **+** in **Integrations** adds tools that aren't in the catalog:
   [Tools and integrations](./self-host-integrations.md#connect-t3-code) for details and private
   network setup.
 - **From GitHub**: install a plugin from its repository. See [Build a plugin](./build-a-plugin.md).
+
+### MCP servers on your computer
+
+In the [desktop app](./desktop-app.md), ask a bot in your own chat to connect an MCP server from your
+computer. The app opens a prompt where you choose the config, such as a workspace's `.mcp.json`, or on a
+Mac the folder it is in. It then shows each server's exact command, and nothing runs until you choose
+**Allow**. This doesn't need **Let bots use this computer**, and the server you connect to can never
+choose a command, file or variable.
+
+- The config and its secrets stay on your computer. Rakazo's server sees the server's name, its tools,
+  and what your bots send and receive when they use one. Values set in the config's `env` are removed
+  from answers.
+- An approval covers your bots in that space. If the config or the command it finds changes, the
+  server stops working until you approve it again. Changes inside the program itself are not checked.
+- Tools use the same search, approval cards and Allow and Block rules as other MCP tools. A tool that
+  doesn't declare itself read-only always counts as a change.
+- They work only in chats you start with your own bots while the desktop app is open and connected,
+  never from routines, helpers or other people's messages.
+- Each chat gets its own running server, so ids it hands out keep working between messages. It stops
+  after 30 minutes without use, when the app disconnects, or when you remove it. The next call then
+  tells the bot to look things up again instead of reusing an old id.
+- Configs that use `${VARIABLES}` aren't supported; write the values in the config.
+
+To remove one, open **Settings → Computers** in the desktop app and find it under **Your devices**.
+Turning off **Allow personal MCP servers** for an organization, or limiting a space's tools, turns
+these off too.
+
+### Manage custom MCP servers
 
 For a custom MCP server, choose how to authenticate and which spaces and bots can use it.
 The current space is included when you add the server. Choose **Add server**, or **Save and sign in**

@@ -91,6 +91,14 @@ export const TH_MESSAGES: Record<string, string> = {
   "Start live control": "เริ่มควบคุมแบบเรียลไทม์",
   "Allow local computer access?": "อนุญาตให้เข้าถึงคอมพิวเตอร์ในเครื่องไหม",
   "Allow bots to use this computer?": "อนุญาตให้บอทใช้คอมพิวเตอร์เครื่องนี้ไหม",
+  "Connect an MCP server from this computer?": "เชื่อมต่อเซิร์ฟเวอร์ MCP จากคอมพิวเตอร์เครื่องนี้ไหม",
+  "A bot on {host} asked. Choose the config that lists the server. You approve each command before it runs.":
+    "บอตบน {host} ขอมา เลือกไฟล์ตั้งค่าที่มีเซิร์ฟเวอร์นี้ คุณจะอนุมัติแต่ละคำสั่งก่อนที่จะรัน",
+  "Choose…": "เลือก…",
+  "Let bots run {name} on this computer?": "อนุญาตให้บอตรัน {name} บนคอมพิวเตอร์เครื่องนี้ไหม",
+  "Bots on {host} will use it with your account’s permissions.":
+    "บอตบน {host} จะใช้เซิร์ฟเวอร์นี้ด้วยสิทธิ์ของบัญชีคุณ",
+  Skip: "ข้าม",
   "Let a bot browse through this computer?": "อนุญาตให้บอทท่องเว็บผ่านคอมพิวเตอร์เครื่องนี้ไหม",
   "Approved sites": "เว็บไซต์ที่อนุญาต",
   Cancel: "ยกเลิก",

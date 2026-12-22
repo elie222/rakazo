@@ -349,3 +349,25 @@ it("never marks an offline computer as bound", async () => {
   expect(host.textContent).toContain("Desk PCOffline");
   expect(host.textContent).not.toContain("Bound to bots");
 });
+
+it("lists MCP servers approved on this computer and removes one", async () => {
+  vi.mocked(listUserDevices).mockResolvedValue(listed([]));
+  const removeLocalMcpServer = vi.fn(async () => undefined);
+  desktopWith({
+    state: async () => ({ deviceId: "d1", name: "Laptop", allowed: false }),
+    setAllowed: async () => null,
+    localMcpServers: vi
+      .fn()
+      .mockResolvedValueOnce([{ id: "server-1", name: "Demo" }])
+      .mockResolvedValue([]),
+    removeLocalMcpServer,
+  });
+  await renderSettings();
+  await vi.waitFor(() => expect(host.textContent).toContain("DemoMCP server on this computer"));
+  await act(async () =>
+    host.querySelector<HTMLButtonElement>('[aria-label="Remove Demo"]')?.click(),
+  );
+  expect(removeLocalMcpServer).toHaveBeenCalledWith("server-1");
+  await act(flush);
+  expect(host.textContent).not.toContain("Demo");
+});

@@ -95,6 +95,14 @@ export const KO_MESSAGES: Record<string, string> = {
   "Start live control": "실시간 제어 시작",
   "Allow local computer access?": "로컬 컴퓨터 접근을 허용할까요?",
   "Allow bots to use this computer?": "봇이 이 컴퓨터를 사용하도록 허용할까요?",
+  "Connect an MCP server from this computer?": "이 컴퓨터의 MCP 서버를 연결할까요?",
+  "A bot on {host} asked. Choose the config that lists the server. You approve each command before it runs.":
+    "{host}의 봇이 요청했습니다. 서버가 있는 설정을 선택하세요. 각 명령은 실행 전에 직접 승인합니다.",
+  "Choose…": "선택…",
+  "Let bots run {name} on this computer?": "봇이 이 컴퓨터에서 {name}을(를) 실행하도록 허용할까요?",
+  "Bots on {host} will use it with your account’s permissions.":
+    "{host}의 봇이 내 계정 권한으로 사용합니다.",
+  Skip: "건너뛰기",
   "Let a bot browse through this computer?": "봇이 이 컴퓨터를 통해 웹을 탐색하도록 허용할까요?",
   "Approved sites": "승인된 사이트",
   Cancel: "취소",

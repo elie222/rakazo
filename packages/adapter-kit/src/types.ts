@@ -25,6 +25,8 @@ export interface AdapterContext {
   askPerson?: ToolAsk;
   /** Reads a file from the bot's computer for a tool's file input. Absent outside a run. */
   readComputerFile?: (path: string) => Promise<ComputerFile>;
+  /** The chat of a run its bot's owner started, so a connector may reach their own computer. */
+  ownerChat?: { threadId: string };
   /** Organization identity for a managed connector authorization. */
   organizationId?: string;
   /** Connected external accounts available to this run, including their owning connector. */

@@ -67,6 +67,11 @@ you need. In the intended server window, ask the bot to create a uniquely named 
 Find that file under `computers/servers` and copy only the files you recognize into the same
 folder. Keep the originals until you verify the copies.
 
+## Use MCP servers on this computer
+
+Bots can use MCP servers already configured on this computer after you approve each one in the app.
+See [MCP servers on your computer](./integrations.md#mcp-servers-on-your-computer).
+
 ## Route a bot’s browser through this computer
 
 In the desktop app, open the bot’s **Settings** and choose **Browser routing**. This option is

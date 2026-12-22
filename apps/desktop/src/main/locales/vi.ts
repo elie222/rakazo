@@ -96,6 +96,14 @@ export const VI_MESSAGES: Record<string, string> = {
   "Start live control": "Bắt đầu điều khiển trực tiếp",
   "Allow local computer access?": "Cho phép truy cập máy tính cục bộ?",
   "Allow bots to use this computer?": "Cho phép trợ lý dùng máy tính này?",
+  "Connect an MCP server from this computer?": "Kết nối máy chủ MCP từ máy tính này?",
+  "A bot on {host} asked. Choose the config that lists the server. You approve each command before it runs.":
+    "Một bot trên {host} đã yêu cầu. Hãy chọn cấu hình có máy chủ đó. Bạn phê duyệt từng lệnh trước khi chạy.",
+  "Choose…": "Chọn…",
+  "Let bots run {name} on this computer?": "Cho phép bot chạy {name} trên máy tính này?",
+  "Bots on {host} will use it with your account’s permissions.":
+    "Bot trên {host} sẽ dùng máy chủ này với quyền của tài khoản bạn.",
+  Skip: "Bỏ qua",
   "Let a bot browse through this computer?": "Cho phép bot duyệt web qua máy tính này?",
   "Approved sites": "Trang web được phép",
   Cancel: "Huỷ",

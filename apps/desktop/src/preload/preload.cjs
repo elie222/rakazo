@@ -91,6 +91,8 @@ contextBridge.exposeInMainWorld("rakazoDesktop", {
   device: {
     state: () => ipcRenderer.invoke("desktop.device.state"),
     setAllowed: (allowed) => ipcRenderer.invoke("desktop.device.setAllowed", allowed),
+    localMcpServers: () => ipcRenderer.invoke("desktop.device.localMcpServers"),
+    removeLocalMcpServer: (id) => ipcRenderer.invoke("desktop.device.removeLocalMcpServer", id),
     setBrowserEgress: (botId, hosts) =>
       ipcRenderer.invoke("desktop.device.setBrowserEgress", botId, hosts),
   },

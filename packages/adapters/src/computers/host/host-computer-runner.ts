@@ -4,6 +4,7 @@ import path from "node:path";
 import type { AdapterContext, ComputerRef } from "@rakazo/adapter-kit";
 import { SandboxFileTooLargeError } from "@rakazo/adapter-kit";
 import { ClientError } from "@rakazo/core";
+import { LocalMcpError } from "../../mcp/local/local-mcp-protocol.js";
 import { DesktopSandboxProvider } from "../../providers/computer/desktop/desktop-sandbox.js";
 import { WorkspacePathError } from "../screens/computer-support.js";
 import type { HostScreen } from "../screens/host-screen.js";
@@ -51,15 +52,21 @@ export function createHostComputerRunner(options: {
   browserEgressStatus?: (
     request: Extract<HostComputerRequest, { method: "browserEgressStatus" }>,
   ) => Promise<readonly string[] | null>;
+  localMcp?: (
+    request: Extract<HostComputerRequest, { method: "localMcp" }>,
+    signal: AbortSignal,
+  ) => Promise<unknown>;
 }) {
   let admission: "enabled" | "paused" | "disabled" = "disabled";
   const active = new Map<
     AbortController,
     { botId: string; runId?: string; method: string } | undefined
   >();
-  const browserRequests = {
+  /** Each has its own approval and slots, apart from commands. */
+  const separateRequests = {
     browserEgress: { active: new Set<AbortController>(), limit: 32 },
     browserEgressStatus: { active: new Set<AbortController>(), limit: 4 },
+    localMcp: { active: new Set<AbortController>(), limit: 16 },
   };
   const provider = new DesktopSandboxProvider({
     root: options.root,
@@ -97,6 +104,11 @@ export function createHostComputerRunner(options: {
       case "browserEgress":
         if (!options.browserEgress) throw new Error("Browser routing is unavailable");
         await options.browserEgress(input, context.signal);
+        break;
+      case "localMcp":
+        if (!options.localMcp)
+          throw new LocalMcpError("Local tool servers are not available on this computer.");
+        yield await options.localMcp(input, context.signal);
         break;
       case "screenSession":
         yield (await screen().liveSession?.(input.liveGrant, context.signal, input.switchTo)) ??
@@ -209,7 +221,7 @@ export function createHostComputerRunner(options: {
 
   function abortAll() {
     for (const controller of active.keys()) controller.abort();
-    for (const pool of Object.values(browserRequests)) {
+    for (const pool of Object.values(separateRequests)) {
       for (const controller of pool.active) controller.abort();
     }
     provider.cancelAllCommands();
@@ -232,11 +244,11 @@ export function createHostComputerRunner(options: {
     },
     /** Reserves a slot before the request body arrives, or null when execution capacity is full. */
     begin(pool: ReturnType<typeof hostComputerRequestPool> = "command"): HostComputerCall | null {
-      const browser = pool === "command" ? undefined : browserRequests[pool];
+      const separate = pool === "command" ? undefined : separateRequests[pool];
       // Keep four bounded slots for cancellation and shutdown when commands fill execution capacity.
-      if (browser ? browser.active.size >= browser.limit : active.size >= 20) return null;
+      if (separate ? separate.active.size >= separate.limit : active.size >= 20) return null;
       const controller = new AbortController();
-      if (browser) browser.active.add(controller);
+      if (separate) separate.active.add(controller);
       else active.set(controller, undefined);
       const signal = controller.signal;
       const abort = () => controller.abort();
@@ -244,7 +256,7 @@ export function createHostComputerRunner(options: {
         signal,
         abort,
         end: () => {
-          if (browser) browser.active.delete(controller);
+          if (separate) separate.active.delete(controller);
           else active.delete(controller);
         },
         async run(input, sink) {
@@ -253,7 +265,7 @@ export function createHostComputerRunner(options: {
           const lifecycle = isHostComputerLifecycle(parsed.data);
           if (signal.aborted || admission === "disabled" || (admission === "paused" && !lifecycle))
             return "disabled";
-          if (!browser) {
+          if (!separate) {
             if (!lifecycle && active.size > 16) return "busy";
             active.set(controller, {
               botId: parsed.data.botId,
@@ -313,6 +325,7 @@ function hostComputerErrorMessage(error: unknown) {
   if (
     error instanceof InvalidScreenTargetError ||
     error instanceof HostScreenError ||
+    error instanceof LocalMcpError ||
     error instanceof BrowserEgressRefusedError
   )
     return error.message;

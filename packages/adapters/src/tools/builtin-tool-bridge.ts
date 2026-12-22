@@ -122,7 +122,11 @@ export function partitionTools(tools: readonly ConnectorTool[]): {
       listed.push(connectRemoteApp);
       continue;
     }
-    if (isDeferredTool(tool.name) || (tool.deferred && BUILTIN_AGENT_TOOL_NAMES.has(tool.name)))
+    if (
+      isDeferredTool(tool.name) ||
+      (tool.deferred &&
+        (BUILTIN_AGENT_TOOL_NAMES.has(tool.name) || isLazyCatalogControlRoute(tool.route)))
+    )
       deferred.push(tool);
     else listed.push(tool);
   }

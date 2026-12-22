@@ -1372,62 +1372,70 @@ describe("Pi connector tool dispatch", () => {
     expect(executeTool).not.toHaveBeenCalled();
   });
 
-  it("runs a previously found connector tool after restoring its turn", async () => {
-    const executeTool = vi.fn(async () => ({ ok: true }));
-    for await (const _event of new PiAgentRuntime().run(
-      {
-        botId: "b",
-        threadId: "t",
-        runId: "r",
-        prompt: "what's on the calendar",
-        instructions: "",
-        history: [],
-        tools: [updateBotTool, scheduleCancelTool, ...lazyCatalogTools("connectors", "mcp", "MCP")],
-        model: { provider: "test", id: "dispatch-test-model" },
-        executeTool,
-        turnCheckpoint: serializeTurnCheckpoint({
-          version: 1,
-          provider: "test",
-          model: "dispatch-test-model",
-          systemPrompt: "",
-          pendingToolCallId: "call-1",
-          executionMode: "sequential",
-          messages: [
-            { role: "user", content: "what's on the calendar", timestamp: 0 },
-            {
-              role: "assistant",
-              content: [
-                {
-                  type: "toolCall",
-                  id: "call-1",
-                  name: "use_tool",
-                  arguments: { name: "server-1:get_calendar", arguments: { week: "next" } },
-                },
-              ],
-              stopReason: "toolUse",
-            },
-          ] as never,
-          foundConnectorTools: [["server-1:get_calendar", "mcp"]],
-        }),
-      },
-      {
-        operationId: "1",
-        traceId: "1",
-        spaceId: "w",
-        userId: "u",
-        signal: new AbortController().signal,
-      },
-    )) {
-      // Exhaust the runtime event stream so tool execution completes.
-    }
-    expect(executeTool).toHaveBeenCalledWith(
-      "connectors_execute_tool",
-      { id: "server-1:get_calendar", arguments: { week: "next" } },
-      expect.any(String),
-      { connectorId: "mcp", toolName: CATALOG_EXECUTE },
-      expect.anything(),
-    );
-  });
+  // A source with nothing connected at the start of the run keeps its catalog tools deferred.
+  it.each([false, true])(
+    "runs a previously found connector tool after restoring its turn (deferred: %s)",
+    async (deferred) => {
+      const catalog = lazyCatalogTools("connectors", "mcp", "MCP").map((tool) => ({
+        ...tool,
+        deferred,
+      }));
+      const executeTool = vi.fn(async () => ({ ok: true }));
+      for await (const _event of new PiAgentRuntime().run(
+        {
+          botId: "b",
+          threadId: "t",
+          runId: "r",
+          prompt: "what's on the calendar",
+          instructions: "",
+          history: [],
+          tools: [updateBotTool, scheduleCancelTool, ...catalog],
+          model: { provider: "test", id: "dispatch-test-model" },
+          executeTool,
+          turnCheckpoint: serializeTurnCheckpoint({
+            version: 1,
+            provider: "test",
+            model: "dispatch-test-model",
+            systemPrompt: "",
+            pendingToolCallId: "call-1",
+            executionMode: "sequential",
+            messages: [
+              { role: "user", content: "what's on the calendar", timestamp: 0 },
+              {
+                role: "assistant",
+                content: [
+                  {
+                    type: "toolCall",
+                    id: "call-1",
+                    name: "use_tool",
+                    arguments: { name: "server-1:get_calendar", arguments: { week: "next" } },
+                  },
+                ],
+                stopReason: "toolUse",
+              },
+            ] as never,
+            foundConnectorTools: [["server-1:get_calendar", "mcp"]],
+          }),
+        },
+        {
+          operationId: "1",
+          traceId: "1",
+          spaceId: "w",
+          userId: "u",
+          signal: new AbortController().signal,
+        },
+      )) {
+        // Exhaust the runtime event stream so tool execution completes.
+      }
+      expect(executeTool).toHaveBeenCalledWith(
+        "connectors_execute_tool",
+        { id: "server-1:get_calendar", arguments: { week: "next" } },
+        expect.any(String),
+        { connectorId: "mcp", toolName: CATALOG_EXECUTE },
+        expect.anything(),
+      );
+    },
+  );
 
   it("refuses a guessed connector name that was never returned by find_tool", async () => {
     const executeTool = vi.fn(async () => ({ ok: true }));

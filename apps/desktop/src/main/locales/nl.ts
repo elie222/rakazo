@@ -95,6 +95,14 @@ export const NL_MESSAGES: Record<string, string> = {
   "Start live control": "Livebediening starten",
   "Allow local computer access?": "Toegang tot de lokale computer toestaan?",
   "Allow bots to use this computer?": "Bots toestaan deze computer te gebruiken?",
+  "Connect an MCP server from this computer?": "Een MCP-server op deze computer verbinden?",
+  "A bot on {host} asked. Choose the config that lists the server. You approve each command before it runs.":
+    "Een bot op {host} vroeg hierom. Kies de configuratie waarin de server staat. Je keurt elke opdracht goed voordat die wordt uitgevoerd.",
+  "Choose…": "Kiezen…",
+  "Let bots run {name} on this computer?": "Bots {name} laten uitvoeren op deze computer?",
+  "Bots on {host} will use it with your account’s permissions.":
+    "Bots op {host} gebruiken deze met de rechten van je account.",
+  Skip: "Overslaan",
   "Let a bot browse through this computer?": "Een bot toestaan om via deze computer te surfen?",
   "Approved sites": "Goedgekeurde websites",
   Cancel: "Annuleer",

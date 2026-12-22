@@ -129,6 +129,9 @@ export const ipcChannels = {
   "desktop.clipboard.write": appPage<Desktop["clipboard"]["writeText"]>(false),
   "desktop.computer.requestAccess": appPage<Desktop["computer"]["requestAccess"]>(REJECTS),
   "desktop.computer.revokeAccess": appPage<Desktop["computer"]["revokeAccess"]>(undefined),
+  "desktop.device.localMcpServers": appPage<NonNullable<Desktop["device"]["localMcpServers"]>>([]),
+  "desktop.device.removeLocalMcpServer":
+    appPage<NonNullable<Desktop["device"]["removeLocalMcpServer"]>>(REJECTS),
   "desktop.device.setAllowed": appPage<Desktop["device"]["setAllowed"]>(null),
   "desktop.device.setBrowserEgress":
     appPage<NonNullable<Desktop["device"]["setBrowserEgress"]>>(null),

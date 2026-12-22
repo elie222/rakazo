@@ -1,6 +1,7 @@
 import type { ConnectorTool } from "@rakazo/adapter-kit";
 import { PURCHASE_CARD_FIELDS } from "@rakazo/contracts";
 import { BROWSER_ACT_KINDS } from "../browser/browser-tools.js";
+import { importLocalMcpTool } from "../mcp/local/local-mcp.tool-definition.js";
 
 export const connectRemoteApp: ConnectorTool = {
   name: "connect_app",
@@ -293,6 +294,7 @@ export const computerTools: ConnectorTool[] = [
       "List the user's connected, allowed computers with computerId, name, platform and bound (the computer used when computerId is omitted). Pass computerId to user_computer_shell, user_computer_observe or user_computer_act to target one explicitly.",
     inputSchema: { type: "object", properties: {} },
   },
+  importLocalMcpTool,
   {
     name: "user_computer_shell",
     description:

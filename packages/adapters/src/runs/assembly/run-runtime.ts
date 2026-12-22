@@ -42,6 +42,7 @@ import type { RemoteConnectorDependencies } from "../../integrations/installed-c
 import { InstalledConnectorProvider } from "../../integrations/installed-connectors.js";
 import { IntegrationProviderSettings } from "../../integrations/integration-provider-settings.js";
 import { McpEventClient } from "../../mcp/events/event-client.js";
+import { LocalMcpConnector } from "../../mcp/local/local-mcp-connector.js";
 import { McpConnector, mcpStdioOptionsFromEnv } from "../../mcp/mcp-connector.js";
 import { McpOAuthBroker } from "../../mcp/oauth/mcp-oauth.js";
 import type { McpOAuthDefaultClients } from "../../mcp/oauth/mcp-oauth-default-clients.js";
@@ -227,6 +228,7 @@ export function createConnectorRuntime(
     },
     mcpOAuth,
   );
+  const localMcp = new LocalMcpConnector(prisma);
   const mcpEvents = new McpEventClient(
     prisma,
     secrets,
@@ -263,6 +265,7 @@ export function createConnectorRuntime(
       .providers()
       .filter((provider) => !composio || provider.describe().id !== "composio"),
     mcp,
+    localMcp,
     ...(overrides.connectors ?? []),
   ]);
   integrationSettings.warmDirectories();
@@ -274,6 +277,7 @@ export function createConnectorRuntime(
     mcpOAuth,
     mcpOAuthDefaults,
     mcp,
+    localMcp,
     mcpEvents,
     pipedream,
     digitalocean,
@@ -336,6 +340,7 @@ export function createRunRuntime(
     ...executorDeps
   } = deps;
   const { meetingCalendar } = deps;
+  connectors.localMcp.useDevices(deps.userDevices);
   const runtime = cliModelRuntime(env, deps.runtime, deps);
   const messagingDelivery = messaging
     ? new MessagingDelivery({

@@ -285,7 +285,7 @@ function splitLong(text: string, maxChars: number): string[] {
 
 /** A tool-activity chip as a spoken progress line. Null when it is not worth hearing. */
 export function narrateTool(toolName: string): string | null {
-  const name = toolName.replace(/^mcp__[^_]+__/, "").trim();
+  const name = toolName.replace(/^(?:local)?mcp__[^_]+__/, "").trim();
   if (!name) return null;
   if (/^(auto-approved|error):/i.test(name)) return null;
 

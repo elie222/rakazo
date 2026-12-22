@@ -90,6 +90,14 @@ export const ZH_CN_MESSAGES: Record<string, string> = {
   "Start live control": "开始实时控制",
   "Allow local computer access?": "允许访问本地电脑？",
   "Allow bots to use this computer?": "允许 Bot 使用这台电脑？",
+  "Connect an MCP server from this computer?": "要连接这台电脑上的 MCP 服务器吗？",
+  "A bot on {host} asked. Choose the config that lists the server. You approve each command before it runs.":
+    "{host} 上的机器人提出了请求。请选择列有该服务器的配置。每条命令运行前都需要你批准。",
+  "Choose…": "选择…",
+  "Let bots run {name} on this computer?": "允许机器人在这台电脑上运行 {name} 吗？",
+  "Bots on {host} will use it with your account’s permissions.":
+    "{host} 上的机器人将以你账户的权限使用它。",
+  Skip: "跳过",
   "Let a bot browse through this computer?": "允许机器人通过这台电脑浏览网页吗？",
   "Approved sites": "已批准的网站",
   Cancel: "取消",

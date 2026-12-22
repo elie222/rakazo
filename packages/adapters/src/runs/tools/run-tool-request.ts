@@ -81,6 +81,7 @@ import {
 } from "../lifecycle/run-effects.js";
 import { fleetPrepareDeps } from "../turn/run-model.js";
 import { refusal } from "../turn/tool-refusal.js";
+import { ownerComputerRefusal, ownerDeviceRefusal } from "./run-tool-owner-device.js";
 import { dispatchToolName, FLEET_WRITE_TOOL_NAMES_SET } from "./run-tool-selection.js";
 import {
   prepareApprovalRuleSuggestion,
@@ -90,7 +91,6 @@ import { currentModelNames } from "./run-tools-fleet.js";
 import { holdSharedPageSave } from "./run-tools-pages.js";
 import { preparePlaceCall } from "./run-tools-phone-calls.js";
 import { scheduleCreateRefusal, scheduleUpdatePreview } from "./run-tools-tasks.js";
-import { USER_COMPUTER_TOOLS } from "./run-tools-user-computer.js";
 
 /** A tool call resolved to the tool it runs and the exact request an approval covers. */
 export interface ToolRequest {
@@ -123,37 +123,6 @@ export interface ToolRequest {
 }
 
 type ToolError = { error: string };
-
-/**
- * Why the owner's own device is off in this run even though the run is theirs: a routine whose
- * permission was turned off or edited mid-run, or a routine or webhook task handed to the run.
- */
-async function ownerDeviceRefusal(
-  ctx: RunContext,
-  device: "computer" | "phone",
-): Promise<string | undefined> {
-  const { prisma } = ctx.deps;
-  if (ctx.source.ownerComputerRoutine) {
-    const prompt = ctx.task.prompt;
-    if (
-      !(await routineRunUsesOwnerComputer(prisma, ctx.run)) ||
-      ((prompt.includes("@") || extractForcedSkillName(prompt)) &&
-        routineComputerFingerprint(prompt, await listAgentSkillRecords(prisma, ctx.run)) === null)
-    )
-      return `This routine no longer has permission to use the user's ${device}.`;
-  }
-  const handedOver = await prisma.steeringMessage.findFirst({
-    where: {
-      runId: ctx.runId,
-      claimedAt: { not: null },
-      originTrigger: { in: ["routine", "webhook"] },
-    },
-    select: { id: true, originTrigger: true },
-  });
-  if (!handedOver) return undefined;
-  const joined = handedOver.originTrigger === "webhook" ? "A webhook" : "A routine";
-  return `${joined} joined this run, so the user's ${device} is off until the run ends.`;
-}
 
 /** A prepare-step refusal: a plain error, or a result that ends the turn on a repeat. */
 type PrepareRefusal = ToolError | TerminatingToolResult;
@@ -499,18 +468,8 @@ export async function prepareToolRequest(
       "This tool is unavailable after a shared-channel message.",
     );
   }
-  // Before the gate, so a run that may never reach the user's computer shows no approval card.
-  if (USER_COMPUTER_TOOLS.has(name) || name === "user_computer_list") {
-    if (!ctx.source.userComputerOwner || !deps.userDevices)
-      return refusal(
-        "user_computer_unavailable",
-        "The user's computer is not available in this run.",
-      );
-    if (isSubagentToolExecution(executionId))
-      return refusal("helper_user_computer", "Helpers cannot use the user's computer.");
-    const refused = await ownerDeviceRefusal(ctx, "computer");
-    if (refused) return refusal("user_computer_unavailable", refused);
-  }
+  const ownerComputerRefused = await ownerComputerRefusal(ctx, request);
+  if (ownerComputerRefused) return ownerComputerRefused;
   if (name === PHONE_APP_USAGE_TOOL) {
     const owner = ctx.source.userComputerOwner;
     if (!owner || isSubagentToolExecution(executionId))
