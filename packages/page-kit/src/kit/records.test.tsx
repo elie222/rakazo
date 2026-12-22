@@ -314,6 +314,40 @@ describe("record components", () => {
     expect(host.querySelector("tbody [role=alert]")).not.toBeNull();
   });
 
+  it.each(["table", "board"])(
+    "keeps the next %s dialog open when a dismissed save finishes",
+    async (kind) => {
+      function List({ id }: { id: string }) {
+        const list = useCollection(id);
+        return kind === "table" ? <RecordTable list={list} /> : <RecordBoard list={list} />;
+      }
+      render(<List id={declare()} />);
+      await answer(
+        last(),
+        page([
+          record("a", { name: "First", stage: "lead" }),
+          record("b", { name: "Second", stage: "lead" }),
+        ]),
+      );
+      const open = (index: number) =>
+        act(() =>
+          host
+            .querySelectorAll<HTMLElement>(kind === "table" ? "tbody tr" : ".rk-board-card")
+            [index]!.click(),
+        );
+      open(0);
+      type("Name", "Updated");
+      await click("Save");
+      const pending = last();
+      await click("Close");
+      open(1);
+      const next = type("Name", "Unsent");
+      await answer(pending, { record: record("a", { name: "Updated", stage: "lead" }) });
+      expect(next.isConnected).toBe(true);
+      expect(next.value).toBe("Unsent");
+    },
+  );
+
   it("starts a record added under a filtered table with that table's values", async () => {
     const id = declare();
     function Won() {
@@ -379,6 +413,28 @@ describe("record components", () => {
     expect(rowsFor("$119")).toEqual(["Deal 19$119Lead"]);
   });
 
+  it("does not take focus back from another input after creating a record", async () => {
+    function List({ id }: { id: string }) {
+      return (
+        <>
+          <RecordForm list={useCollection(id)} />
+          <input aria-label="Search" />
+        </>
+      );
+    }
+    render(<List id={declare()} />);
+    await answer(last(), page([]));
+    const name = type("Name", "First");
+    name.focus();
+    await act(async () => {
+      name.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true }));
+    });
+    const search = host.querySelector<HTMLInputElement>('input[aria-label="Search"]')!;
+    search.focus();
+    await answer(last(), { record: record("a", { name: "First" }) });
+    expect(document.activeElement).toBe(search);
+  });
+
   it("keeps what is typed while a record is being saved", async () => {
     render(<App id={declare()} />);
     await answer(last(), page([]));
@@ -406,6 +462,34 @@ describe("record components", () => {
         ?.click(),
     );
     expect(cards()).toBe(150);
+  });
+
+  it.each([0, 8100])("offers another Undo after a restore fails after %i ms", async (delay) => {
+    function List({ id }: { id: string }) {
+      return <RecordTable list={useCollection(id)} />;
+    }
+    vi.useFakeTimers();
+    try {
+      render(<List id={declare()} />);
+      await answer(last(), page([record("a", { name: "First" })]));
+      act(() => host.querySelector<HTMLElement>("tbody tr")!.click());
+      await click("Delete");
+      await answer(last(), { record: null });
+      await click("Undo");
+      const restore = last();
+      await act(async () => {
+        vi.advanceTimersByTime(delay);
+      });
+      await answer(restore, { error: "failed" });
+      expect(button("Undo")?.disabled).toBe(false);
+      await click("Undo");
+      expect(last()).not.toBe(restore);
+      expect(last()?.change).toEqual({ kind: "restore", recordId: "a" });
+      await answer(last(), { record: record("a", { name: "First" }) });
+      expect(button("Undo")).toBeUndefined();
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it("takes any text for choices without options, however long the text gets", async () => {

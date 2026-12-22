@@ -263,7 +263,7 @@ function RecordEditor({
       // Ready for the next one, without raising a phone's keyboard over what was just added.
       const active = document.activeElement;
       const typing = active instanceof HTMLInputElement;
-      const moved = active !== from && form.current?.contains(active);
+      const moved = active !== from && active !== document.body;
       if (!editing && !moved && (typing || !matchMedia("(pointer:coarse)").matches))
         form.current?.querySelector<HTMLElement>("input,select,textarea")?.focus({
           preventScroll: true,
@@ -548,7 +548,12 @@ export function RecordTable({
       {add !== false && list.canCreate ? (
         <Button label={words.t("add")} onClick={() => setOpen({ defaults })} />
       ) : null}
-      <OpenRecord list={list} open={open} format={custom} onClose={() => setOpen(null)} />
+      <OpenRecord
+        list={list}
+        open={open}
+        format={custom}
+        onClose={() => setOpen((current) => (current === open ? null : current))}
+      />
     </div>
   );
 }
@@ -703,7 +708,12 @@ export function RecordBoard({
         </p>
       ) : null}
       <CutOff list={list} />
-      <OpenRecord list={list} open={open} format={custom} onClose={() => setOpen(null)} />
+      <OpenRecord
+        list={list}
+        open={open}
+        format={custom}
+        onClose={() => setOpen((current) => (current === open ? null : current))}
+      />
     </div>
   );
 }

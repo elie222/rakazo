@@ -12,7 +12,7 @@ import type { ReactNode } from "react";
 import { act, createElement, useEffect } from "react";
 import type { Root } from "react-dom/client";
 import { createRoot } from "react-dom/client";
-import { Alert } from "react-native";
+import { Alert, Platform } from "react-native";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import Account from "../../app/(settings)/account";
 import General from "../../app/(settings)/general";
@@ -40,6 +40,11 @@ import {
   readComposerDraft,
   writeComposerDraft,
 } from "../composer/composer-draft";
+import {
+  canPostPromotedNotifications,
+  openPromotedNotificationSettings,
+  setLiveNotificationSettings,
+} from "../notifications/live-notifications";
 import { setResponseStreamingPreference } from "../preferences/response-streaming";
 import { accountRpcQuery, queryClient, rpcQuery } from "../query/query";
 import { registerSettingsSheet } from "../settings/settings-sheet";
@@ -430,7 +435,6 @@ vi.mock("../spaces/organizations", () => ({
 }));
 vi.mock("../notifications/push", () => ({ registerPushToken: vi.fn() }));
 vi.mock("../auth/returning-user", () => ({ forgetSignedIn: vi.fn() }));
-vi.mock("../query/queued-save", () => ({ createQueuedSave: () => ({ save: vi.fn() }) }));
 vi.mock("../preferences/remote-images-preference", () => ({
   getCachedRemoteImagesEnabled: () => true,
   setRemoteImagesPreference: vi.fn(),
@@ -1565,3 +1569,28 @@ it("blocks sign-out during a pending server switch and skips dismissing if Accou
     await removeSavedServer(custom);
   }
 });
+
+it.each(["denied", "failed"])(
+  "finishes turning live status off after a %s Android check",
+  async (outcome) => {
+    const previous = Platform.OS;
+    Object.assign(Platform, { OS: "android" });
+    try {
+      const permission = deferred<boolean>();
+      vi.mocked(canPostPromotedNotifications).mockReturnValueOnce(permission.promise);
+      const view = await renderAccount(General);
+      await view.press("Live working status");
+      expect(canPostPromotedNotifications).toHaveBeenCalledOnce();
+      await view.press("Live working status");
+      await act(async () => {
+        if (outcome === "failed") permission.reject(new Error("Check failed"));
+        else permission.resolve(false);
+      });
+      expect(view.screen.textContent).not.toContain("Check failed");
+      expect(openPromotedNotificationSettings).not.toHaveBeenCalled();
+      expect(setLiveNotificationSettings).toHaveBeenCalledTimes(2);
+    } finally {
+      Object.assign(Platform, { OS: previous });
+    }
+  },
+);
