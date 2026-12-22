@@ -96,7 +96,10 @@ try {
     );
   }
   const extra = lowSpace ? randomBytes(32 * 1024 ** 2) : undefined;
-  if (extra) await writeFile(path.join(homePath, "extra"), extra);
+  if (extra) {
+    await writeFile(path.join(homePath, "extra"), extra);
+    await writeFile(path.join(homePath, "chunked"), extra.subarray(0, 16 * 1024 ** 2));
+  }
   const payload = await open(path.join(homePath, "payload.tar"), "wx");
   const expected = createHash("sha256");
   try {
@@ -173,7 +176,12 @@ try {
       for await (const chunk of createReadStream(path.join(saved, "payload.tar")))
         actual.update(chunk);
       assert.equal(actual.digest("hex"), payloadDigest);
-      if (extra) assert.ok((await readFile(path.join(saved, "extra"))).equals(extra));
+      if (extra) {
+        assert.ok((await readFile(path.join(saved, "extra"))).equals(extra));
+        assert.ok(
+          (await readFile(path.join(saved, "chunked"))).equals(extra.subarray(0, 16 * 1024 ** 2)),
+        );
+      }
       assert.equal(await readFile(path.join(saved, "marker"), "utf8"), marker);
     };
     let marker = "incremental";

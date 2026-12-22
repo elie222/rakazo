@@ -107,6 +107,7 @@ export interface TurnDiagnostic {
     | "partial"
     | "retained";
   earlierReply?: boolean;
+  imagePrefix?: boolean;
   latestHint?: TurnCacheMiss | "absent" | "route" | "system" | "tools" | "expired" | "clock-skew";
   hintMiss?: TurnCacheMiss;
   ageMs?: number;
@@ -169,6 +170,10 @@ export function lastHistoryIndex(messages: readonly Message[]) {
   );
 }
 
+export function containsImage(message: Message) {
+  return Array.isArray(message.content) && message.content.some((part) => part.type === "image");
+}
+
 export function makeTurnCache(
   request: AgentRunRequest,
   lastRequest: { model: Model<Api>; startedAt: number; inputTokens?: number },
@@ -178,21 +183,26 @@ export function makeTurnCache(
 ): TurnCache {
   const config = request.model;
   const shortened = new Set(shortenedResults);
+  const lastHistory = lastHistoryIndex(sent.messages);
+  // Image turns replay from current authorized media, never from a saved transcript.
+  const messages =
+    lastHistory >= 0 && sent.messages.some((m, i) => i > lastHistory && containsImage(m))
+      ? sent.messages.slice(0, lastHistory + 1)
+      : sent.messages;
   // These edits can precede a checkpoint. The original worker's object identities
   // do not survive the round trip, but the message tags do.
-  const stripped = sent.messages.flatMap((message, i) =>
+  const stripped = messages.flatMap((message, i) =>
     "rakazoRemovedThinking" in message ? [i] : [],
   );
-  const hashes = sent.messages.map(hash);
-  const lastHistory = lastHistoryIndex(sent.messages);
+  const hashes = messages.map(hash);
+  const latest = hashes.filter((_, i) => i > lastHistory && sent.messages[i]?.role !== "system");
   const prefix =
-    lastHistory < 0
+    !latest.length || lastHistory < 0
       ? undefined
       : turnDigest(config, lastRequest.model, sent.head, hashes.slice(0, lastHistory + 1));
-  const latest = hashes.filter((_, i) => i > lastHistory && sent.messages[i]?.role !== "system");
   return {
     startedAt: lastRequest.startedAt,
-    count: sent.messages.length,
+    count: messages.length,
     digest: turnDigest(config, lastRequest.model, sent.head, hashes),
     diagnostics: {
       ...turnComponents(config, lastRequest.model, sent, hashes),
@@ -201,7 +211,7 @@ export function makeTurnCache(
       inputTokens: lastRequest.inputTokens,
     },
     ...(stripped.length ? { stripped } : {}),
-    shortened: sent.messages.flatMap((message, i) =>
+    shortened: messages.flatMap((message, i) =>
       shortened.has(message) || "rakazoShortened" in message ? [i] : [],
     ),
   };
@@ -270,8 +280,8 @@ export function warmHistory(
   // A slow request can finish last even though its cache has already expired.
   for (let i = last; i >= 0; i--) {
     const message = ctx.messages[i] as CachedReply;
-    if (message.role !== "assistant") continue;
     const hint = message[turnCache];
+    if (message.role !== "assistant" && !hint) continue;
     const old = hint?.diagnostics;
     if (!hint) latestHint ??= message[turnCacheMiss] ?? "absent";
     else if (old && old.route !== current.route) latestHint ??= "route";
@@ -287,16 +297,30 @@ export function warmHistory(
       }
     }
   }
-  const end = candidate ?? fallback ?? last;
+  // Image turns carry their hint on the prompt, before any fresh media or tool results.
+  let latest = last;
+  if (!(ctx.messages[last] as CachedReply)[turnCache]) {
+    for (let i = last - 1; i >= 0; i--) {
+      const entry = ctx.messages[i] as CachedReply;
+      if (entry.role === "assistant") break;
+      if (entry.role === "user") {
+        if (entry[turnCache]) latest = i;
+        break;
+      }
+    }
+  }
+  const end = candidate ?? fallback ?? latest;
   const reply = ctx.messages[end] as CachedReply;
   const prior = reply[turnCache];
   if (!prior) return { reason: "no-hint", hintMiss: reply[turnCacheMiss] };
   if (now === undefined) return { reason: "no-clock" };
   const age = now - prior.startedAt;
   const stats = {
-    ...(end !== last && { earlierReply: true, latestHint }),
+    ...(reply.role === "user"
+      ? { imagePrefix: true }
+      : end !== last && { earlierReply: true, latestHint }),
     changedSections: changedInstructions(
-      ctx.messages[last] as CachedReply,
+      ctx.messages[latest] as CachedReply,
       request,
       current.system,
     ),
@@ -368,7 +392,10 @@ export function warmHistory(
     const tail = messages.slice(verified);
     if (tail.some((message, i) => message !== fresh[fresh.length - tail.length + i]))
       return { ...stats, reason: "selection" };
-    messages = withoutThinkingFrom(messages, verified === prior.count ? verified + 1 : verified);
+    messages = withoutThinkingFrom(
+      messages,
+      verified === prior.count && reply.role === "assistant" ? verified + 1 : verified,
+    );
   }
   if (messages.length === fresh.length && messages.every((message, i) => message === fresh[i]))
     return {

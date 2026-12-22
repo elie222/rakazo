@@ -90,6 +90,7 @@ export interface ExecutorDeps {
   /** Labs features this deployment turns on for every account. */
   deploymentLabs?: readonly LabFeature[];
   phoneCallsEnabled?: boolean;
+  browserSyncEnabled?: boolean;
   /** Calls a bot places to phone numbers; absent where telephony is not configured. */
   phoneCalls?: PhoneCallService;
   /** The domain bot email addresses are on; absent when this server receives no email. */

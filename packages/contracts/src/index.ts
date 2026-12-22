@@ -54,6 +54,7 @@ export * from "./clients/phone-pairing.js";
 export * from "./clients/server-headers.js";
 export * from "./clients/server-updates.js";
 export * from "./computers/browser-egress.js";
+export * from "./computers/browser-sync.js";
 export * from "./computers/computer.js";
 export * from "./computers/computer-command.js";
 export * from "./computers/terminal.js";
