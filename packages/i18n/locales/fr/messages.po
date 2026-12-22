@@ -1310,8 +1310,7 @@ msgstr "Un bac à sable limite l'accès à votre ordinateur pour plus de sécuri
 msgid "A selected workspace file cannot be imported. Untick it and try again."
 msgstr "Impossible d’importer un fichier sélectionné dans l’espace de travail. Décochez-le et réessayez."
 
-#: apps/mobile/app/(settings)/labs.tsx
-#: apps/web/src/pages/settings/LabsSettingsPanel.tsx
+#: packages/i18n/src/workspace-apps.ts
 msgid "A shared task list and kanban board your bots can work on"
 msgstr "Une liste de tâches partagée et un tableau kanban sur lesquels vos bots peuvent travailler"
 
@@ -1319,8 +1318,7 @@ msgstr "Une liste de tâches partagée et un tableau kanban sur lesquels vos bot
 msgid "A subscription is required to use Rakazo."
 msgstr "Un abonnement est nécessaire pour utiliser Rakazo."
 
-#: apps/mobile/app/(settings)/labs.tsx
-#: apps/web/src/pages/settings/LabsSettingsPanel.tsx
+#: packages/i18n/src/workspace-apps.ts
 msgid "A unified calendar of dated records, routines, and meetings"
 msgstr "Un calendrier commun pour les enregistrements datés, les routines et les réunions"
 
@@ -1865,6 +1863,7 @@ msgstr "Inclut"
 #: apps/mobile/app/(settings)/organization/members.tsx
 #: apps/web/src/components/spaces/OrganizationMembersSettings.tsx
 #: apps/web/src/pages/auth/AdminPage.tsx
+#: packages/i18n/src/account/member-usage.ts
 msgid "Admin"
 msgstr "Administrateur"
 
@@ -3326,9 +3325,7 @@ msgid "Calendar"
 msgstr "Calendrier"
 
 #: apps/mobile/app/_layout.tsx
-#: apps/mobile/app/(settings)/labs.tsx
 #: apps/mobile/app/calendar/index.tsx
-#: apps/web/src/pages/settings/LabsSettingsPanel.tsx
 #: apps/web/src/pages/space/Calendar.tsx
 #: apps/web/src/pages/space/Collections.tsx
 #: packages/i18n/src/workspace-apps.ts
@@ -4533,8 +4530,7 @@ msgstr "L’ordinateur a redémarré, mais l’écran n’a pas pu s’actualise
 msgid "Computer size"
 msgstr "Taille de l’ordinateur"
 
-#: apps/mobile/app/(settings)/models.tsx
-#: apps/web/src/pages/model-settings/ModelSettingsOverlay.tsx
+#: packages/i18n/src/model-provider.ts
 msgid "Computer-use"
 msgstr "Utilisation de l’ordinateur"
 
@@ -7273,9 +7269,7 @@ msgid "Credits: {spent}, held: {held}, budget: {limit}"
 msgstr "Crédits : {spent}, réservés : {held}, budget : {limit}"
 
 #: apps/mobile/app/_layout.tsx
-#: apps/mobile/app/(settings)/labs.tsx
 #: apps/mobile/app/collections/index.tsx
-#: apps/web/src/pages/settings/LabsSettingsPanel.tsx
 #: apps/web/src/pages/space/Collections.tsx
 #: packages/i18n/src/workspace-apps.ts
 msgid "CRM"
@@ -8642,8 +8636,7 @@ msgstr "Tous les sites"
 msgid "Every version of each file is deleted. This can't be undone."
 msgstr "Toutes les versions de chaque fichier seront supprimées. Cette action est irréversible."
 
-#: apps/mobile/app/(settings)/organization/members.tsx
-#: apps/web/src/components/spaces/OrganizationMembersSettings.tsx
+#: packages/i18n/src/account/member-usage.ts
 msgid "Everyone"
 msgstr "Tout le monde"
 
@@ -9330,6 +9323,7 @@ msgstr "Les groupes comptant moins de deux bots actifs sont également supprimé
 
 #: apps/mobile/app/(settings)/organization/members.tsx
 #: apps/web/src/components/spaces/OrganizationMembersSettings.tsx
+#: packages/i18n/src/account/member-usage.ts
 msgid "Guest"
 msgstr "Invité"
 
@@ -9678,13 +9672,12 @@ msgstr "Si vous avez entendu cela, la voix est prête."
 msgid "Ignore"
 msgstr "Ignorer"
 
-#: apps/mobile/app/(settings)/models.tsx
 #: apps/mobile/components/thread/failed-send-bubble.tsx
 #: apps/mobile/components/thread/message-bubble.tsx
 #: apps/mobile/components/thread/thread-composer-dock.tsx
 #: apps/mobile/components/thread/thread-pins.ts
-#: apps/web/src/pages/model-settings/ModelSettingsOverlay.tsx
 #: apps/web/src/pages/shell/chat/message-pins.tsx
+#: packages/i18n/src/model-provider.ts
 msgid "Image"
 msgstr "Image"
 
@@ -10024,6 +10017,7 @@ msgstr "Inviter des personnes"
 
 #: apps/mobile/app/(settings)/organization/members.tsx
 #: apps/web/src/components/spaces/OrganizationMembersSettings.tsx
+#: packages/i18n/src/account/member-usage.ts
 msgid "Invited"
 msgstr "Invité"
 
@@ -10740,9 +10734,7 @@ msgid "Magnifying glass"
 msgstr "Loupe"
 
 #: apps/mobile/app/_layout.tsx
-#: apps/mobile/app/(settings)/labs.tsx
 #: apps/mobile/app/mail/index.tsx
-#: apps/web/src/pages/settings/LabsSettingsPanel.tsx
 #: apps/web/src/pages/space/Mail.tsx
 #: packages/i18n/src/workspace-apps.ts
 msgid "Mail"
@@ -11026,8 +11018,7 @@ msgstr "Enregistrements de réunions"
 msgid "Meetings"
 msgstr "Réunions"
 
-#: apps/mobile/app/(settings)/organization/members.tsx
-#: apps/web/src/components/spaces/OrganizationMembersSettings.tsx
+#: packages/i18n/src/account/member-usage.ts
 #: packages/i18n/src/identity-display.ts
 msgid "Member"
 msgstr "Membre"
@@ -13050,6 +13041,7 @@ msgstr "Forme propre"
 #: apps/web/src/pages/shell/bots/bot-access-section.tsx
 #: apps/web/src/pages/space/board-views.tsx
 #: apps/web/src/pages/space/Board.tsx
+#: packages/i18n/src/account/member-usage.ts
 #: packages/i18n/src/identity-display.ts
 msgid "Owner"
 msgstr "Propriétaire"
@@ -13963,8 +13955,7 @@ msgstr "Lire les réponses à voix haute"
 msgid "Read-only files were kept."
 msgstr "Les fichiers en lecture seule ont été conservés."
 
-#: apps/mobile/app/(settings)/labs.tsx
-#: apps/web/src/pages/settings/LabsSettingsPanel.tsx
+#: packages/i18n/src/workspace-apps.ts
 msgid "Read, reply to, and approve your bots' email conversations"
 msgstr "Lisez et approuvez les échanges par e-mail de vos bots et répondez-y"
 
@@ -17348,9 +17339,7 @@ msgid "Task actions"
 msgstr "Actions de la tâche"
 
 #: apps/mobile/app/_layout.tsx
-#: apps/mobile/app/(settings)/labs.tsx
 #: apps/mobile/app/board.tsx
-#: apps/web/src/pages/settings/LabsSettingsPanel.tsx
 #: apps/web/src/pages/space/Board.tsx
 #: packages/i18n/src/workspace-apps.ts
 msgid "Tasks"
@@ -18343,8 +18332,7 @@ msgstr "Veille thématique"
 msgid "Total"
 msgstr "Total"
 
-#: apps/mobile/app/(settings)/labs.tsx
-#: apps/web/src/pages/settings/LabsSettingsPanel.tsx
+#: packages/i18n/src/workspace-apps.ts
 msgid "Track contacts, deals, projects, and custom lists your bots keep up to date"
 msgstr "Suivez les contacts, les affaires, les projets et les listes personnalisées que vos bots tiennent à jour"
 
@@ -19195,8 +19183,7 @@ msgstr "Versions"
 msgid "Via {0}"
 msgstr "Via {0}"
 
-#: apps/mobile/app/(settings)/models.tsx
-#: apps/web/src/pages/model-settings/ModelSettingsOverlay.tsx
+#: packages/i18n/src/model-provider.ts
 msgid "Video"
 msgstr "Vidéo"
 

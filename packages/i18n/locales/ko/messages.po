@@ -1310,8 +1310,7 @@ msgstr "샌드박스는 보안을 강화하기 위해 컴퓨터에 대한 액세
 msgid "A selected workspace file cannot be imported. Untick it and try again."
 msgstr "선택한 워크스페이스 파일 중 가져올 수 없는 파일이 있습니다. 해당 파일의 선택을 해제하고 다시 시도하세요."
 
-#: apps/mobile/app/(settings)/labs.tsx
-#: apps/web/src/pages/settings/LabsSettingsPanel.tsx
+#: packages/i18n/src/workspace-apps.ts
 msgid "A shared task list and kanban board your bots can work on"
 msgstr "봇이 함께 작업할 수 있는 공유 작업 목록과 칸반 보드"
 
@@ -1319,8 +1318,7 @@ msgstr "봇이 함께 작업할 수 있는 공유 작업 목록과 칸반 보드
 msgid "A subscription is required to use Rakazo."
 msgstr "Rakazo를 사용하려면 구독이 필요합니다."
 
-#: apps/mobile/app/(settings)/labs.tsx
-#: apps/web/src/pages/settings/LabsSettingsPanel.tsx
+#: packages/i18n/src/workspace-apps.ts
 msgid "A unified calendar of dated records, routines, and meetings"
 msgstr "날짜가 지정된 레코드, 자동 실행, 회의를 한곳에서 보는 캘린더"
 
@@ -1865,6 +1863,7 @@ msgstr "추가 항목"
 #: apps/mobile/app/(settings)/organization/members.tsx
 #: apps/web/src/components/spaces/OrganizationMembersSettings.tsx
 #: apps/web/src/pages/auth/AdminPage.tsx
+#: packages/i18n/src/account/member-usage.ts
 msgid "Admin"
 msgstr "관리자"
 
@@ -3326,9 +3325,7 @@ msgid "Calendar"
 msgstr "캘린더"
 
 #: apps/mobile/app/_layout.tsx
-#: apps/mobile/app/(settings)/labs.tsx
 #: apps/mobile/app/calendar/index.tsx
-#: apps/web/src/pages/settings/LabsSettingsPanel.tsx
 #: apps/web/src/pages/space/Calendar.tsx
 #: apps/web/src/pages/space/Collections.tsx
 #: packages/i18n/src/workspace-apps.ts
@@ -4533,8 +4530,7 @@ msgstr "컴퓨터가 다시 시작되었지만 화면을 새로고침하지 못�
 msgid "Computer size"
 msgstr "컴퓨터 크기"
 
-#: apps/mobile/app/(settings)/models.tsx
-#: apps/web/src/pages/model-settings/ModelSettingsOverlay.tsx
+#: packages/i18n/src/model-provider.ts
 msgid "Computer-use"
 msgstr "컴퓨터 사용"
 
@@ -7273,9 +7269,7 @@ msgid "Credits: {spent}, held: {held}, budget: {limit}"
 msgstr "크레딧: {spent}, 보류: {held}, 예산: {limit}"
 
 #: apps/mobile/app/_layout.tsx
-#: apps/mobile/app/(settings)/labs.tsx
 #: apps/mobile/app/collections/index.tsx
-#: apps/web/src/pages/settings/LabsSettingsPanel.tsx
 #: apps/web/src/pages/space/Collections.tsx
 #: packages/i18n/src/workspace-apps.ts
 msgid "CRM"
@@ -8642,8 +8636,7 @@ msgstr "모든 사이트"
 msgid "Every version of each file is deleted. This can't be undone."
 msgstr "각 파일의 모든 버전이 삭제됩니다. 이 작업은 되돌릴 수 없습니다."
 
-#: apps/mobile/app/(settings)/organization/members.tsx
-#: apps/web/src/components/spaces/OrganizationMembersSettings.tsx
+#: packages/i18n/src/account/member-usage.ts
 msgid "Everyone"
 msgstr "모든 사람"
 
@@ -9330,6 +9323,7 @@ msgstr "활성 봇이 2개 미만으로 남은 그룹도 메시지, 파일, 페�
 
 #: apps/mobile/app/(settings)/organization/members.tsx
 #: apps/web/src/components/spaces/OrganizationMembersSettings.tsx
+#: packages/i18n/src/account/member-usage.ts
 msgid "Guest"
 msgstr "게스트"
 
@@ -9678,13 +9672,12 @@ msgstr "샘플이 들렸다면 음성 설정이 완료되었습니다."
 msgid "Ignore"
 msgstr "무시"
 
-#: apps/mobile/app/(settings)/models.tsx
 #: apps/mobile/components/thread/failed-send-bubble.tsx
 #: apps/mobile/components/thread/message-bubble.tsx
 #: apps/mobile/components/thread/thread-composer-dock.tsx
 #: apps/mobile/components/thread/thread-pins.ts
-#: apps/web/src/pages/model-settings/ModelSettingsOverlay.tsx
 #: apps/web/src/pages/shell/chat/message-pins.tsx
+#: packages/i18n/src/model-provider.ts
 msgid "Image"
 msgstr "이미지"
 
@@ -10024,6 +10017,7 @@ msgstr "멤버 초대"
 
 #: apps/mobile/app/(settings)/organization/members.tsx
 #: apps/web/src/components/spaces/OrganizationMembersSettings.tsx
+#: packages/i18n/src/account/member-usage.ts
 msgid "Invited"
 msgstr "초대됨"
 
@@ -10740,9 +10734,7 @@ msgid "Magnifying glass"
 msgstr "돋보기"
 
 #: apps/mobile/app/_layout.tsx
-#: apps/mobile/app/(settings)/labs.tsx
 #: apps/mobile/app/mail/index.tsx
-#: apps/web/src/pages/settings/LabsSettingsPanel.tsx
 #: apps/web/src/pages/space/Mail.tsx
 #: packages/i18n/src/workspace-apps.ts
 msgid "Mail"
@@ -11026,8 +11018,7 @@ msgstr "회의 녹음"
 msgid "Meetings"
 msgstr "회의"
 
-#: apps/mobile/app/(settings)/organization/members.tsx
-#: apps/web/src/components/spaces/OrganizationMembersSettings.tsx
+#: packages/i18n/src/account/member-usage.ts
 #: packages/i18n/src/identity-display.ts
 msgid "Member"
 msgstr "멤버"
@@ -13050,6 +13041,7 @@ msgstr "원래 모양"
 #: apps/web/src/pages/shell/bots/bot-access-section.tsx
 #: apps/web/src/pages/space/board-views.tsx
 #: apps/web/src/pages/space/Board.tsx
+#: packages/i18n/src/account/member-usage.ts
 #: packages/i18n/src/identity-display.ts
 msgid "Owner"
 msgstr "소유자"
@@ -13963,8 +13955,7 @@ msgstr "답변을 자동으로 읽기"
 msgid "Read-only files were kept."
 msgstr "읽기 전용 파일은 삭제되지 않았습니다."
 
-#: apps/mobile/app/(settings)/labs.tsx
-#: apps/web/src/pages/settings/LabsSettingsPanel.tsx
+#: packages/i18n/src/workspace-apps.ts
 msgid "Read, reply to, and approve your bots' email conversations"
 msgstr "봇의 이메일 대화를 읽고 답장하거나 승인할 수 있습니다"
 
@@ -17348,9 +17339,7 @@ msgid "Task actions"
 msgstr "작업 동작"
 
 #: apps/mobile/app/_layout.tsx
-#: apps/mobile/app/(settings)/labs.tsx
 #: apps/mobile/app/board.tsx
-#: apps/web/src/pages/settings/LabsSettingsPanel.tsx
 #: apps/web/src/pages/space/Board.tsx
 #: packages/i18n/src/workspace-apps.ts
 msgid "Tasks"
@@ -18343,8 +18332,7 @@ msgstr "주제 모니터링"
 msgid "Total"
 msgstr "합계"
 
-#: apps/mobile/app/(settings)/labs.tsx
-#: apps/web/src/pages/settings/LabsSettingsPanel.tsx
+#: packages/i18n/src/workspace-apps.ts
 msgid "Track contacts, deals, projects, and custom lists your bots keep up to date"
 msgstr "봇이 최신 상태로 유지하는 연락처, 거래, 프로젝트, 사용자 지정 목록 관리"
 
@@ -19195,8 +19183,7 @@ msgstr "버전"
 msgid "Via {0}"
 msgstr "{0} 경유"
 
-#: apps/mobile/app/(settings)/models.tsx
-#: apps/web/src/pages/model-settings/ModelSettingsOverlay.tsx
+#: packages/i18n/src/model-provider.ts
 msgid "Video"
 msgstr "동영상"
 

@@ -1,8 +1,38 @@
-import type { CredentialProviderConnection } from "@rakazo/contracts";
+import type { CredentialProviderConnection, RpcOutput } from "@rakazo/contracts";
 import { itemHttpsSites, parseCreditBudget } from "@rakazo/contracts";
 import type { ExistingBotLook } from "@rakazo/core";
-import { newBotLook, reseedBotLook } from "@rakazo/core";
-import { useEffect, useRef, useState } from "react";
+import { createMessagingLinkGuard, newBotLook, reseedBotLook } from "@rakazo/core";
+import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
+import { useTimeout } from "./hooks.js";
+
+type MessagingLink = RpcOutput<"messaging/link/start"> & {
+  botId: string;
+  provider: string;
+  /** The row whose action issued the code, where it is shown. */
+  row: string;
+};
+
+export function useMessagingLink<T = unknown>(scope: object, session: string | number) {
+  const linkGuard = useMemo(() => createMessagingLinkGuard(scope, session), [scope, session]);
+  const issuingLink = useSyncExternalStore(
+    linkGuard.subscribe,
+    linkGuard.isPending,
+    linkGuard.isPending,
+  );
+  const [link, setLink] = useState<(MessagingLink & T) | null>(null);
+  const untilLinkExpiry = useMemo(
+    () => (link ? Math.max(0, Date.parse(link.expiresAt) - Date.now()) : null),
+    [link],
+  );
+  useTimeout(() => setLink(null), untilLinkExpiry, link);
+  useEffect(
+    () => () => {
+      linkGuard.invalidate();
+    },
+    [linkGuard],
+  );
+  return { link, setLink, linkGuard, issuingLink };
+}
 
 export function useMemberBudget() {
   const [editing, setEditing] = useState<string | null>(null);

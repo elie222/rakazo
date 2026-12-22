@@ -1304,8 +1304,7 @@ msgstr "แซนด์บ็อกซ์จำกัดการเข้าถ
 msgid "A selected workspace file cannot be imported. Untick it and try again."
 msgstr "นำเข้าไฟล์เวิร์กสเปซที่เลือกไว้ไฟล์หนึ่งไม่ได้ ยกเลิกการเลือกไฟล์นั้นแล้วลองอีกครั้ง"
 
-#: apps/mobile/app/(settings)/labs.tsx
-#: apps/web/src/pages/settings/LabsSettingsPanel.tsx
+#: packages/i18n/src/workspace-apps.ts
 msgid "A shared task list and kanban board your bots can work on"
 msgstr "รายการงานและบอร์ด Kanban ที่แชร์ร่วมกันให้บอทของคุณทำงานได้"
 
@@ -1313,8 +1312,7 @@ msgstr "รายการงานและบอร์ด Kanban ที่แ�
 msgid "A subscription is required to use Rakazo."
 msgstr "ต้องสมัครใช้งานเพื่อใช้ Rakazo"
 
-#: apps/mobile/app/(settings)/labs.tsx
-#: apps/web/src/pages/settings/LabsSettingsPanel.tsx
+#: packages/i18n/src/workspace-apps.ts
 msgid "A unified calendar of dated records, routines, and meetings"
 msgstr "ปฏิทินที่รวมระเบียนที่ระบุวันที่ รูทีน และการประชุมไว้ด้วยกัน"
 
@@ -1859,6 +1857,7 @@ msgstr "สิ่งที่จะเพิ่ม"
 #: apps/mobile/app/(settings)/organization/members.tsx
 #: apps/web/src/components/spaces/OrganizationMembersSettings.tsx
 #: apps/web/src/pages/auth/AdminPage.tsx
+#: packages/i18n/src/account/member-usage.ts
 msgid "Admin"
 msgstr "ผู้ดูแลระบบ"
 
@@ -3320,9 +3319,7 @@ msgid "Calendar"
 msgstr "ปฏิทิน"
 
 #: apps/mobile/app/_layout.tsx
-#: apps/mobile/app/(settings)/labs.tsx
 #: apps/mobile/app/calendar/index.tsx
-#: apps/web/src/pages/settings/LabsSettingsPanel.tsx
 #: apps/web/src/pages/space/Calendar.tsx
 #: apps/web/src/pages/space/Collections.tsx
 #: packages/i18n/src/workspace-apps.ts
@@ -4527,8 +4524,7 @@ msgstr "รีสตาร์ทคอมพิวเตอร์แล้ว �
 msgid "Computer size"
 msgstr "ขนาดคอมพิวเตอร์"
 
-#: apps/mobile/app/(settings)/models.tsx
-#: apps/web/src/pages/model-settings/ModelSettingsOverlay.tsx
+#: packages/i18n/src/model-provider.ts
 msgid "Computer-use"
 msgstr "ใช้งานคอมพิวเตอร์"
 
@@ -7267,9 +7263,7 @@ msgid "Credits: {spent}, held: {held}, budget: {limit}"
 msgstr "เครดิต: {spent}, กันไว้: {held}, งบประมาณ: {limit}"
 
 #: apps/mobile/app/_layout.tsx
-#: apps/mobile/app/(settings)/labs.tsx
 #: apps/mobile/app/collections/index.tsx
-#: apps/web/src/pages/settings/LabsSettingsPanel.tsx
 #: apps/web/src/pages/space/Collections.tsx
 #: packages/i18n/src/workspace-apps.ts
 msgid "CRM"
@@ -8636,8 +8630,7 @@ msgstr "ทุกไซต์"
 msgid "Every version of each file is deleted. This can't be undone."
 msgstr "ระบบจะลบทุกเวอร์ชันของแต่ละไฟล์ และเลิกทำไม่ได้"
 
-#: apps/mobile/app/(settings)/organization/members.tsx
-#: apps/web/src/components/spaces/OrganizationMembersSettings.tsx
+#: packages/i18n/src/account/member-usage.ts
 msgid "Everyone"
 msgstr "ทุกคน"
 
@@ -9324,6 +9317,7 @@ msgstr "กลุ่มที่เหลือบอทที่ใช้งา
 
 #: apps/mobile/app/(settings)/organization/members.tsx
 #: apps/web/src/components/spaces/OrganizationMembersSettings.tsx
+#: packages/i18n/src/account/member-usage.ts
 msgid "Guest"
 msgstr "ผู้เยี่ยมชม"
 
@@ -9672,13 +9666,12 @@ msgstr "ถ้าได้ยินเสียงนี้ แสดงว่�
 msgid "Ignore"
 msgstr "ไม่สนใจ"
 
-#: apps/mobile/app/(settings)/models.tsx
 #: apps/mobile/components/thread/failed-send-bubble.tsx
 #: apps/mobile/components/thread/message-bubble.tsx
 #: apps/mobile/components/thread/thread-composer-dock.tsx
 #: apps/mobile/components/thread/thread-pins.ts
-#: apps/web/src/pages/model-settings/ModelSettingsOverlay.tsx
 #: apps/web/src/pages/shell/chat/message-pins.tsx
+#: packages/i18n/src/model-provider.ts
 msgid "Image"
 msgstr "รูปภาพ"
 
@@ -10018,6 +10011,7 @@ msgstr "เชิญสมาชิก"
 
 #: apps/mobile/app/(settings)/organization/members.tsx
 #: apps/web/src/components/spaces/OrganizationMembersSettings.tsx
+#: packages/i18n/src/account/member-usage.ts
 msgid "Invited"
 msgstr "เชิญแล้ว"
 
@@ -10734,9 +10728,7 @@ msgid "Magnifying glass"
 msgstr "แว่นขยาย"
 
 #: apps/mobile/app/_layout.tsx
-#: apps/mobile/app/(settings)/labs.tsx
 #: apps/mobile/app/mail/index.tsx
-#: apps/web/src/pages/settings/LabsSettingsPanel.tsx
 #: apps/web/src/pages/space/Mail.tsx
 #: packages/i18n/src/workspace-apps.ts
 msgid "Mail"
@@ -11020,8 +11012,7 @@ msgstr "การบันทึกการประชุม"
 msgid "Meetings"
 msgstr "การประชุม"
 
-#: apps/mobile/app/(settings)/organization/members.tsx
-#: apps/web/src/components/spaces/OrganizationMembersSettings.tsx
+#: packages/i18n/src/account/member-usage.ts
 #: packages/i18n/src/identity-display.ts
 msgid "Member"
 msgstr "สมาชิก"
@@ -13044,6 +13035,7 @@ msgstr "รูปทรงของตัวเอง"
 #: apps/web/src/pages/shell/bots/bot-access-section.tsx
 #: apps/web/src/pages/space/board-views.tsx
 #: apps/web/src/pages/space/Board.tsx
+#: packages/i18n/src/account/member-usage.ts
 #: packages/i18n/src/identity-display.ts
 msgid "Owner"
 msgstr "เจ้าของ"
@@ -13957,8 +13949,7 @@ msgstr "อ่านข้อความตอบกลับออกเสี
 msgid "Read-only files were kept."
 msgstr "ไฟล์แบบอ่านอย่างเดียวถูกเก็บไว้"
 
-#: apps/mobile/app/(settings)/labs.tsx
-#: apps/web/src/pages/settings/LabsSettingsPanel.tsx
+#: packages/i18n/src/workspace-apps.ts
 msgid "Read, reply to, and approve your bots' email conversations"
 msgstr "อ่าน ตอบกลับ และอนุมัติการสนทนาทางอีเมลของบอท"
 
@@ -17342,9 +17333,7 @@ msgid "Task actions"
 msgstr "การดำเนินการกับงาน"
 
 #: apps/mobile/app/_layout.tsx
-#: apps/mobile/app/(settings)/labs.tsx
 #: apps/mobile/app/board.tsx
-#: apps/web/src/pages/settings/LabsSettingsPanel.tsx
 #: apps/web/src/pages/space/Board.tsx
 #: packages/i18n/src/workspace-apps.ts
 msgid "Tasks"
@@ -18337,8 +18326,7 @@ msgstr "ติดตามหัวข้อ"
 msgid "Total"
 msgstr "รวม"
 
-#: apps/mobile/app/(settings)/labs.tsx
-#: apps/web/src/pages/settings/LabsSettingsPanel.tsx
+#: packages/i18n/src/workspace-apps.ts
 msgid "Track contacts, deals, projects, and custom lists your bots keep up to date"
 msgstr "ติดตามรายชื่อติดต่อ ดีล โปรเจกต์ และรายการที่กำหนดเอง ซึ่งบอทของคุณอัปเดตให้เป็นปัจจุบัน"
 
@@ -19189,8 +19177,7 @@ msgstr "เวอร์ชัน"
 msgid "Via {0}"
 msgstr "ผ่าน {0}"
 
-#: apps/mobile/app/(settings)/models.tsx
-#: apps/web/src/pages/model-settings/ModelSettingsOverlay.tsx
+#: packages/i18n/src/model-provider.ts
 msgid "Video"
 msgstr "วิดีโอ"
 
