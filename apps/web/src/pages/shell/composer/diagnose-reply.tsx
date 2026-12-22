@@ -41,7 +41,7 @@ export function DiagnoseReply({
         if (!open) onClose();
       }}
     >
-      <DialogContent>
+      <DialogContent className="max-h-[calc(100%-2rem)] overflow-y-auto pointer-fine:max-h-[calc(100%-5rem)]">
         <DialogHeader>
           <DialogTitle>
             <Trans>Reply diagnostics</Trans>
@@ -55,7 +55,7 @@ export function DiagnoseReply({
           <Trans>No reply to diagnose</Trans>
         ) : (
           <>
-            <pre className="whitespace-pre-wrap text-body-sm">{data}</pre>
+            <pre className="wrap-anywhere whitespace-pre-wrap text-body-sm">{data}</pre>
             <DialogFooter>
               <a
                 className={buttonVariants({ variant: "secondary" })}

@@ -111,6 +111,10 @@ test("diagnose opens a copyable report without sharing chat text", async ({
   const copy = dialog.getByRole("button", { name: "Copy report" });
   await expect(copy).toBeVisible();
   await captureScreenshot(page, testInfo, "reply-diagnostics");
+  await page.setViewportSize({ width: 720, height: 240 });
+  await expect(dialog).toBeInViewport({ ratio: 0.99 });
+  await copy.scrollIntoViewIfNeeded();
+  await expect(copy).toBeInViewport({ ratio: 0.99 });
   await copy.click();
   await expect(dialog.getByRole("button", { name: "Copied" })).toBeVisible();
   const report = await page.evaluate(() => navigator.clipboard.readText());
