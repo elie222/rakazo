@@ -6,7 +6,6 @@ import type {
   OneTimeCodeTarget,
 } from "@rakazo/contracts";
 import {
-  AGENT_IMPORT_ASK_ACTION_ID,
   ALLOW_ANY_SITE_ANSWER,
   BOT_INSTRUCTIONS_MAX_LENGTH,
   BOT_SECRET_VALUE_MAX_LENGTH,
@@ -23,7 +22,6 @@ import {
   instructionUpdateDiff,
   isApprovalAskBlock,
   isConversationalRun,
-  isQuestionAskBlock,
   isSecretAskBlock,
   messageReaction,
   resolveAskChoice,
@@ -54,7 +52,7 @@ import {
   retireIntroTurnCheckpoint,
 } from "../runs/run-turn-checkpoint.js";
 import { publishSpaceChange } from "../spaces/space-changes.js";
-import { choiceAskCheckpoint, resumeChoiceLabel } from "./choice-ask-checkpoint.js";
+import { choiceAskCheckpoint, multiSelectAnswer, resumeChoiceLabel } from "./choice-ask.js";
 import { notifyCommittedEvent, notifyRealtime } from "./event-stream.js";
 import type { FinalizeRunResult } from "./events.js";
 import { appendEventInTransaction, transientRunEventsWhere } from "./events.js";
@@ -261,26 +259,11 @@ async function commitAnswerRunInput(
   )
     return null;
   const choiceAsk = !approvalAsk && !secretAsk && Boolean(pendingAsk.actions?.length);
-  const choices = input.choiceIds;
-  const otherAnswer = choices && input.answer.trim();
-  const selected =
-    choices &&
-    pendingAsk.actions?.filter(
-      (action) => action.id !== AGENT_IMPORT_ASK_ACTION_ID && choices.includes(action.id),
-    );
-  if (
-    choices &&
-    (!pendingAsk.multiple ||
-      !isQuestionAskBlock(pendingAsk) ||
-      input.clientNonce ||
-      !selected ||
-      (!selected.length && !otherAnswer) ||
-      selected.length !== choices.length)
-  ) {
-    throw new ClientError("BAD_REQUEST", "Select one or more of the offered options.");
-  }
+  const { selected, otherAnswer } = input.choiceIds
+    ? multiSelectAnswer(pendingAsk, input.choiceIds, input.answer, Boolean(input.clientNonce))
+    : {};
   const selectedChoice =
-    choiceAsk && !choices ? resolveAskChoice(input.answer, pendingAsk.actions) : undefined;
+    choiceAsk && !input.choiceIds ? resolveAskChoice(input.answer, pendingAsk.actions) : undefined;
   const dismissed = Boolean(input.dismiss);
   // A secret request can be turned down; every other card needs an answer.
   if (dismissed && (!secretAsk || input.answer)) return null;
