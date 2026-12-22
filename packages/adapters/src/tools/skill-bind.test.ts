@@ -164,6 +164,49 @@ describe("bindSkillManageRequest", () => {
     expect(request.args).toEqual({ name: "Gone" });
   });
 
+  it("lets a later operation use the name an earlier one gave the skill", async () => {
+    const lookups: unknown[] = [];
+    const request = {
+      name: "skill_manage",
+      args: {
+        operations: [
+          {
+            action: "patch",
+            name: "Invoices",
+            old_string: "name: Invoices",
+            new_string: "name: Billing",
+          },
+          {
+            action: "write_file",
+            name: "Billing",
+            file_path: "notes.md",
+            file_content: "Due dates",
+          },
+        ],
+      },
+      effectRequest: undefined as unknown,
+    };
+    const tracking = {
+      ...prisma,
+      agentSkill: {
+        ...prisma.agentSkill,
+        findFirst: async (query: unknown) => {
+          lookups.push(query);
+          return { ...row, content: "---\nname: Invoices\ndescription: Bills\n---\nBody" };
+        },
+      },
+    };
+
+    await expect(
+      bindSkillManageRequest(tracking as never, owner, request),
+    ).resolves.toBeUndefined();
+
+    expect(
+      (request.args.operations as Array<{ skillId?: string }>).map(({ skillId }) => skillId),
+    ).toEqual(["skill-1", "skill-1"]);
+    expect(lookups).toHaveLength(1);
+  });
+
   it("pins each operation to the skill it names now", async () => {
     const request = {
       name: "skill_manage",
