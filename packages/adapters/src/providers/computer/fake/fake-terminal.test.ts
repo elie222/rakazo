@@ -1,3 +1,4 @@
+import http from "node:http";
 import { encodeTerminalInput, encodeTerminalResize } from "@rakazo/contracts";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { FakeTerminalGateway } from "./fake-terminal.js";
@@ -103,5 +104,23 @@ describe("fake terminal gateway", () => {
     const { closed } = await connect(undefined, gateway);
     gateway.close();
     await expect(closed).resolves.toBeDefined();
+  });
+
+  it("retries starting after a failed listen", async () => {
+    const gateway = new FakeTerminalGateway();
+    gateways.push(gateway);
+    const listenSpy = vi.spyOn(http.Server.prototype, "listen").mockImplementationOnce(function (
+      this: http.Server,
+    ) {
+      queueMicrotask(() => this.emit("error", new Error("listen failed")));
+      return this;
+    });
+    try {
+      await expect(gateway.open("computer-1", "lease-1", "/tmp")).rejects.toThrow("listen failed");
+    } finally {
+      listenSpy.mockRestore();
+    }
+    const { waitFor } = await connect("/tmp", gateway);
+    await waitFor(/^\$ $/);
   });
 });

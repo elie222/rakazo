@@ -54,19 +54,25 @@ export class FakeTerminalGateway {
   }
 
   private start() {
-    this.listening ??= new Promise<number>((resolve, reject) => {
+    if (this.listening) return this.listening;
+    const pending = new Promise<number>((resolve, reject) => {
       const server = http.createServer((_req, res) => {
         res.writeHead(404).end();
       });
       server.on("upgrade", (req, socket) => this.upgrade(req, socket));
-      server.once("error", reject);
+      server.once("error", (error) => {
+        if (this.listening === pending) this.listening = null;
+        if (this.server === server) this.server = null;
+        reject(error);
+      });
       server.listen(0, "127.0.0.1", () => {
         server.unref();
         resolve((server.address() as AddressInfo).port);
       });
       this.server = server;
     });
-    return this.listening;
+    this.listening = pending;
+    return pending;
   }
 
   private upgrade(req: http.IncomingMessage, socket: Duplex) {
