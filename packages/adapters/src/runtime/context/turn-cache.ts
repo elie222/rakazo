@@ -108,6 +108,7 @@ export interface TurnDiagnostic {
     | "selection"
     | "budget"
     | "cost"
+    | "stale-page"
     | "stale"
     | "matched"
     | "partial"
@@ -416,6 +417,9 @@ export function warmHistory(
     )
       return miss;
   }
+  // A valid digest proves what was sent, not that an old page still belongs in context.
+  if (resumed && pruneStalePageStateContext(messages) !== messages)
+    return { ...stats, reason: "stale-page" };
   if (resumed || verified !== prior.count || end !== last) {
     // Require the fresh suffix, including every intervening message. Signatures
     // from another turn can be bound to a different system prompt.

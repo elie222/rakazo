@@ -790,11 +790,16 @@ describe("append-only run transcript boundaries", () => {
         });
         const next = policy.prepareContext({ ...run.state, messages: restored.messages }, model);
         expect(JSON.stringify(next)).toContain("latest tool result");
-        expect(extendsPrevious(sent, next)).toBe(cacheProof === proof);
+        if (toolName === "browser_snapshot")
+          expect(JSON.stringify(next)).not.toContain("a".repeat(1000));
+        expect(extendsPrevious(sent, next)).toBe(cacheProof === proof && toolName === "shell");
         return policy.getDecision()?.turnReuse;
       }
       expect(resume()).toMatchObject({ reason: "checkpoint" });
-      expect(resume(proof)).toMatchObject({ reason: "retained", resumed: true });
+      expect(resume(proof)).toMatchObject({
+        reason: toolName === "shell" ? "retained" : "stale-page",
+        resumed: true,
+      });
       expect(resume({ ...proof, digest: "0".repeat(64) })).toMatchObject({
         reason: "digest",
         resumed: true,
