@@ -363,6 +363,7 @@ vi.mock("react-native", () => {
       placeholder,
       value,
       onChangeText,
+      editable,
       secureTextEntry,
       maxLength,
     }: {
@@ -370,6 +371,7 @@ vi.mock("react-native", () => {
       placeholder?: string;
       value: string;
       onChangeText: (value: string) => void;
+      editable?: boolean;
       secureTextEntry?: boolean;
       maxLength?: number;
     }) =>
@@ -378,6 +380,7 @@ vi.mock("react-native", () => {
         placeholder,
         value,
         maxLength,
+        disabled: editable === false,
         type: secureTextEntry ? "password" : "text",
         onInput: (event: { currentTarget: HTMLInputElement }) =>
           onChangeText(event.currentTarget.value),
@@ -1067,6 +1070,28 @@ describe("a model's own settings", () => {
     } finally {
       saved.modelSettings = undefined;
     }
+  });
+
+  it("waits for the returning read before accepting edits or saving the previous draft", async () => {
+    await change("Maximum output tokens", "8192");
+    focus.on = false;
+    await show();
+    const release = hold();
+    focus.on = true;
+    await show();
+    try {
+      expect(field("Context limit")?.disabled).toBe(true);
+      expect(headerSave()?.disabled).toBe(true);
+      const high = [...container.querySelectorAll("button")].find(
+        (button) => button.textContent === "High",
+      )!;
+      await act(async () => high.click());
+      expect(high.getAttribute("aria-pressed")).toBe("false");
+    } finally {
+      await release();
+    }
+    expect(field("Context limit")?.disabled).toBe(false);
+    expect(headerSave()).toBeUndefined();
   });
 
   it("reads the settings again on return to the screen, and starts again from what is saved", async () => {
