@@ -86,7 +86,12 @@ export function CollectionTableView({
                 className="cursor-pointer border-border hover:bg-accent/50"
               >
                 <TableCell className="max-w-xs truncate px-4 py-2.5 font-medium text-foreground">
-                  {title}
+                  <button
+                    type="button"
+                    className="block max-w-full cursor-pointer truncate text-start focus-visible:outline-offset-[-2px]"
+                  >
+                    {title}
+                  </button>
                 </TableCell>
                 {secondaryFields.map((field) => (
                   <TableCell
