@@ -18,9 +18,14 @@ const openChat = createDevicePreference<string | null>({
 export const loadOpenChat = openChat.load;
 export const forgetOpenChat = () => openChat.set(null);
 
-function savedChat(): NotificationRoute | null {
+function savedChat(): { chat: NotificationRoute; sideThreadId?: string } | null {
   try {
-    return notificationOpenTarget(JSON.parse(openChat.get() ?? "null"));
+    const saved = JSON.parse(openChat.get() ?? "null");
+    const chat = notificationOpenTarget(saved);
+    if (!chat) return null;
+    return typeof saved.sideThreadId === "string"
+      ? { chat, sideThreadId: saved.sideThreadId }
+      : { chat };
   } catch {
     return null;
   }
@@ -42,16 +47,18 @@ export function restoreOpenChat(navigation: ChatNavigation): () => void {
     if (!stack) return;
     if (!started) {
       started = true;
-      const chat = savedChat();
+      const saved = savedChat();
+      const chat = saved?.chat;
       const selected = selectedSpaceId();
       const inSpace = !chat?.params.spaceId || !selected || chat.params.spaceId === selected;
       if (chat && inSpace && stack.routes.length === 1 && stack.routes[0]?.name === "index") {
+        const route = { name: chat.pathname.slice(1), params: chat.params };
+        const routes: { name: string; params?: object }[] = [...stack.routes, route];
+        // A side chat goes back over the bot's chat it was opened from.
+        if (saved.sideThreadId)
+          routes.push({ ...route, params: { ...chat.params, sideThreadId: saved.sideThreadId } });
         navigation.dispatch({
-          ...CommonActions.reset({
-            ...stack,
-            index: 1,
-            routes: [...stack.routes, { name: chat.pathname.slice(1), params: chat.params }],
-          }),
+          ...CommonActions.reset({ ...stack, index: routes.length - 1, routes }),
           target: stack.key,
         });
         const restoredId = "groupId" in chat.params ? chat.params.groupId : chat.params.botId;
@@ -81,6 +88,7 @@ export function restoreOpenChat(navigation: ChatNavigation): () => void {
           botId: params.botId,
           groupId: params.groupId,
           name: params.name,
+          sideThreadId: params.sideThreadId,
           spaceId: params.spaceId ?? selectedSpaceId() ?? undefined,
         })
       : null;

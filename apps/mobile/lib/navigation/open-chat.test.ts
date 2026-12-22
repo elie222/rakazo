@@ -113,3 +113,16 @@ it("returns to the list when the restored chat is gone, but leaves other chats o
   await next.go([inbox]);
   expect((await launch([inbox])).shown()).toHaveLength(1);
 });
+
+it("reopens a side chat over the chat it belongs to", async () => {
+  const side = { name: "thread", params: { botId: "bot-2", sideThreadId: "side-1" } };
+  await (await launch([inbox])).go([inbox, bot, side]);
+  const next = await launch([inbox]);
+  expect(next.shown()).toEqual([
+    ["index", undefined],
+    ["thread", { botId: "bot-2", spaceId: "space-a" }],
+    ["thread", { botId: "bot-2", spaceId: "space-a", sideThreadId: "side-1" }],
+  ]);
+  await next.go([inbox, bot]);
+  expect((await launch([inbox])).shown()).toHaveLength(2);
+});
