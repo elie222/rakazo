@@ -415,6 +415,18 @@ export function routineScheduleSubtitle(
   return schedule;
 }
 
+export function composerMentionGroup(
+  currentGroupId: string | null | undefined,
+  members?: readonly { botId: string; name: string }[],
+) {
+  return {
+    currentGroupId,
+    includeEveryone: Boolean(currentGroupId),
+    groupMemberNames: members?.map((member) => member.name),
+    groupMemberBotIds: members?.map((member) => member.botId),
+  };
+}
+
 export function buildComposerMentionOptions(input: {
   query: string;
   bots: readonly MentionPickerBot[];

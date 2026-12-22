@@ -164,6 +164,19 @@ describe("pollPurchase", () => {
 });
 
 describe("reconcilePurchases", () => {
+  it("re-enqueues the earliest 100 purchases and breaks ties by id", async () => {
+    const env = await setup();
+    env.row().nextPollAt = new Date(2);
+    const ids = Array.from({ length: 100 }, (_, i) => `purchase-${1000 + i}`);
+    for (const id of ids.toReversed()) {
+      env.purchases.push({ ...env.row(), id, operationKey: id, nextPollAt: new Date(1) });
+    }
+    await reconcilePurchases(env.deps);
+    expect(env.enqueued.map((job) => job.payload)).toEqual(
+      ids.map((purchaseId) => ({ purchaseId })),
+    );
+  });
+
   it("re-enqueues due polls for the configured wallet", async () => {
     const env = await setup();
     env.row().nextPollAt = new Date(Date.now() - 1);

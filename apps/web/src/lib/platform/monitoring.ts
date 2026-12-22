@@ -4,7 +4,7 @@ import {
   isConnectionFailure,
   isServerUnreachable,
 } from "@rakazo/core/user-error";
-import type { ClientOperation, MonitoringConfig } from "@rakazo/logging/monitoring";
+import type { MonitoringConfig } from "@rakazo/logging/monitoring";
 import {
   createClientErrorReporter,
   isMonitoringUserId,
@@ -25,21 +25,13 @@ let userId: string | undefined;
 let identifications = 0;
 // Unknown until the session resolves; false means signed out.
 let signedInState: boolean | undefined;
-const errors = createClientErrorReporter();
+const errors = createClientErrorReporter(isConnectionFailure);
 let explicitlyDisabled = false;
 let starting: Promise<boolean> | undefined;
 let retries = 0;
 let retryTimer: ReturnType<typeof setTimeout> | undefined;
 
-export function reportClientError(
-  error: unknown,
-  operation: ClientOperation,
-  tags?: Record<string, string>,
-): void {
-  // A request that lost its connection, timed out or was cancelled is the network, not a bug.
-  if (operation === "rpc.transport" && isConnectionFailure(error)) return;
-  errors.capture(error, operation, tags);
-}
+export const reportClientError = errors.capture;
 
 /** Runs before the application imports, so module evaluation failures are captured too. */
 export function installEarlyErrorReporting(target: Window = window): void {

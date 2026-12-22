@@ -390,7 +390,22 @@ function requeue(attempt: SendAttempt) {
   Object.assign(attempt, transitionSend(attempt, { type: "queue" }));
   changed();
 }
+function sameChat(a: SendAttempt, b: SendAttempt) {
+  return (
+    a.spaceId === b.spaceId &&
+    a.payload.originThreadKey === b.payload.originThreadKey &&
+    a.payload.expectedThreadId === b.payload.expectedThreadId
+  );
+}
 function remove(attempt: SendAttempt) {
+  // The last screen can close before the echo arrives. A queued send may then
+  // resume against a cached transcript that still predates this receipt.
+  if (attempt.state === "accepted" && !attempt.payload.reroutedToGroup) {
+    for (const other of unsentSends) {
+      if (other.state === "queued" && sameChat(attempt, other))
+        other.afterSeq = Math.max(other.afterSeq ?? -1, attempt.acceptedSeq);
+    }
+  }
   unsentSends = unsentSends.filter((a) => a !== attempt);
   // A saved index may still list the message, so its files go only after the index drops it.
   removed.add(attempt);
@@ -486,13 +501,11 @@ export function sendWaitingMessages(force = false): Promise<void> {
         if (!attempt) break;
         const seen = echoes.get(attempt.payload.originThreadKey);
         attempt.afterSeq = seen
-          ? sendAfterSeq(
-              seen,
-              unsentSends.filter(
-                (other) =>
-                  other.payload.originThreadKey === attempt.payload.originThreadKey &&
-                  other.payload.expectedThreadId === attempt.payload.expectedThreadId &&
-                  inScope(other),
+          ? Math.max(
+              attempt.afterSeq ?? -1,
+              sendAfterSeq(
+                seen,
+                unsentSends.filter((other) => sameChat(attempt, other) && inScope(other)),
               ),
             )
           : undefined;

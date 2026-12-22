@@ -1652,6 +1652,38 @@ describe("a send and its echo", () => {
     expect(hasUnsentSends()).toBe(false);
   });
 
+  it("keeps the next identical queued send visible across a chat remount", async () => {
+    const accept = heldSend();
+    const first = feedback.sendAttempt(textPayload());
+    const second = feedback.sendAttempt(textPayload());
+    let sending!: Promise<boolean>;
+    act(() => {
+      sending = feedback.send(first);
+      void feedback.send(second);
+    });
+    reachable = false;
+    await act(async () => {
+      await accept({ seq: 42 });
+      await sending;
+    });
+    expect(second.state).toBe("queued");
+    act(() => root.render(null));
+    show(chat);
+    const finish = heldSend();
+    reachable = true;
+    let reconnect!: Promise<void>;
+    act(() => {
+      reconnect = sendWaitingMessages();
+    });
+    echo();
+    const visible = copies();
+    await act(async () => {
+      await finish({ seq: 43 });
+      await reconnect;
+    });
+    expect(visible).toBe(2);
+  });
+
   it("distinguishes a retry waiting behind another send from a server rejection", async () => {
     reachable = false;
     const first = feedback.sendAttempt(textPayload("First"));
