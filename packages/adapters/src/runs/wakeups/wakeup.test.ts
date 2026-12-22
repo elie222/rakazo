@@ -73,6 +73,29 @@ const LAST_ATTEMPT = { number: 1, max: 1 };
 const WHERE = { spaceId: "space-1", botId: "bot-1", receivedAt: 0 };
 
 describe("InMemoryJobQueue", () => {
+  it("waits for a named queue's running handler before starting its next job", async () => {
+    vi.useFakeTimers();
+    const queue = new InMemoryJobQueue();
+    const gate = deferred();
+    const send = vi.fn(async ({ outboundId }: { outboundId: string }) => {
+      if (outboundId === "first") await gate.promise;
+    });
+    await queue.start({ ...handlers(), "messaging.send": send });
+    try {
+      for (const id of ["first", "second"]) {
+        await queue.enqueue({ ...messagingSendJob(id, new Date()), queueName: "outbound" });
+      }
+      await vi.advanceTimersByTimeAsync(1);
+      expect(send).toHaveBeenCalledTimes(1);
+      gate.resolve();
+      await queue.awaitIdle();
+      expect(send.mock.calls.map(([job]) => job.outboundId)).toEqual(["first", "second"]);
+    } finally {
+      gate.resolve();
+      await queue.close();
+    }
+  });
+
   it("keeps a distant routine scheduled across the timer limit", async () => {
     vi.useFakeTimers();
     const queue = new InMemoryJobQueue();
