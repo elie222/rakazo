@@ -112,10 +112,10 @@ final class WatchCallAudio {
     WatchAudioSession.release(self)
   }
 
-  func play(_ pcm16: Data) {
+  func play(_ pcm16: Data, afterPauseMs pauseMs: Double?) {
     guard running else { return }
     playing = true
-    player.enqueue(pcm16)
+    player.enqueue(pcm16, afterPause: pauseMs.map { $0 / 1000 })
   }
 
   /// Drops speech that was not heard yet.

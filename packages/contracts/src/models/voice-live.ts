@@ -94,8 +94,12 @@ export type LiveVoiceCallMessage =
   | { type: "text_accepted"; text: string }
   | { type: "approval"; action?: ScreenApproval }
   | { type: "highlight"; label: string; window?: string }
-  /** Base64 PCM16 little-endian mono at `VOICE_LIVE_SAMPLE_RATE`. */
-  | { type: "audio"; payload: string }
+  /**
+   * Base64 PCM16 little-endian mono at `VOICE_LIVE_SAMPLE_RATE`. `pauseMs` is there when the
+   * server held this chunk back and left out so much silence before it, so the wait for it was the
+   * speaker's pause and not a late network.
+   */
+  | { type: "audio"; payload: string; pauseMs?: number }
   /** Caller began speaking; flush queued playback audio immediately. */
   | { type: "speech_started" }
   /** Ephemeral text replaced by later previews or a finished utterance. */

@@ -192,7 +192,7 @@ final class WatchCall: WatchCallLinkHost {
         return
       }
       skippingAt = nil
-      audio.play(data)
+      audio.play(data, afterPauseMs: message.pauseMs)
       phase = .speaking
     case "speech_started":
       skippingAt = nil

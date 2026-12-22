@@ -22,8 +22,10 @@ interface LiveAudioSubscription {
 
 export interface NativeLiveAudioModule {
   supportsTurnTiming?: boolean;
+  /** Whether `play` takes `pauseMs`; a module that does not know it refuses the call. */
+  supportsPauses?: boolean;
   start(sampleRate: number): Promise<void>;
-  play(base64: string): void;
+  play(base64: string, pauseMs?: number): void;
   flush(): void;
   setMuted(muted: boolean): void;
   stop(): Promise<void>;
@@ -403,7 +405,9 @@ export function startMobileLiveVoiceSession(
             clearCaptureTimer();
           }
           playing = true;
-          audio.play(msg.payload);
+          if (audio.supportsPauses && msg.pauseMs !== undefined) {
+            audio.play(msg.payload, msg.pauseMs);
+          } else audio.play(msg.payload);
           if (host.isActive()) host.onUpdate({ phase: "speaking" });
           return;
         case "speech_started":
