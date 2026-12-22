@@ -59,6 +59,24 @@ afterEach(async () => {
 });
 
 describe("collection views", () => {
+  it("keeps the first column aligned with its field when the primary changes", async () => {
+    const count: CollectionField = { id: "count", name: "Count", type: "number" };
+    const record = { ...records[0]!, startsAt: null, values: { title: "Sample", count: 0 } };
+    const render = async (columns: CollectionField[]) => {
+      await act(async () =>
+        root.render(
+          <I18nProvider i18n={i18n}>
+            <CollectionTableView fields={columns} records={[record]} onSelectRecord={vi.fn()} />
+          </I18nProvider>,
+        ),
+      );
+      return Array.from(host.querySelectorAll("tbody td"), (cell) => cell.textContent);
+    };
+    const title: CollectionField = { id: "title", name: "Title", type: "text" };
+    expect(await render([count, { ...title, primary: true }])).toEqual(["Sample", "0"]);
+    expect(await render([count, title])).toEqual(["0", "Sample"]);
+  });
+
   it("renders table, board, list, and calendar views and selects records", async () => {
     const onSelect = vi.fn();
 

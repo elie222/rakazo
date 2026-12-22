@@ -56,6 +56,8 @@ type ChatNavigation = Pick<
  */
 export function restoreOpenChat(navigation: ChatNavigation): () => void {
   let started = false;
+  let restored: (string | undefined)[] = [];
+  let keys: string[] | undefined;
   const sync = () => {
     const stack = findChatStack(navigation.getRootState());
     if (!stack) return;
@@ -71,18 +73,21 @@ export function restoreOpenChat(navigation: ChatNavigation): () => void {
         // A side chat goes back over the bot's chat it was opened from.
         if (saved.sideThreadId)
           routes.push({ ...route, params: { ...chat.params, sideThreadId: saved.sideThreadId } });
+        restored = routes.slice(1).map(chatRouteId);
         navigation.dispatch({
           ...CommonActions.reset({ ...stack, index: routes.length - 1, routes }),
           target: stack.key,
         });
-        const restored = routes.slice(1).map(chatRouteId);
         setLeaveRestoredChat((chatId) => {
           const current = findChatStack(navigation.getRootState());
           if (!current || !restored.includes(chatId)) return;
-          const ids = current.routes.map(chatRouteId);
-          const gone = ids.indexOf(chatId);
-          // Something opened since then stays; a side chat goes with the chat it belongs to.
-          if (gone < 1 || !ids.slice(gone).every((id) => restored.includes(id))) return;
+          const gone = restored.indexOf(chatId) + 1;
+          const chats = current.routes.slice(1);
+          if (gone > chats.length || chats.length > restored.length) return;
+          if (
+            chats.some((route, i) => route.key !== keys?.[i] || chatRouteId(route) !== restored[i])
+          )
+            return;
           if (gone === 1) setLeaveRestoredChat(null);
           navigation.dispatch({
             ...CommonActions.reset({
@@ -95,6 +100,15 @@ export function restoreOpenChat(navigation: ChatNavigation): () => void {
         });
         return;
       }
+    }
+    // A chat opened again has the same id but no longer belongs to the launch reset.
+    if (restored.length) {
+      keys ??= stack.routes.slice(1).map((route) => route.key);
+      const departed = restored.findIndex((id, i) => {
+        const route = stack.routes[i + 1];
+        return !route || route.key !== keys?.[i] || chatRouteId(route) !== id;
+      });
+      if (departed !== -1) restored.length = departed;
     }
     const route = stack.routes.findLast(
       (item) =>

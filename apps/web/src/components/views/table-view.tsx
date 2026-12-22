@@ -78,7 +78,10 @@ export function CollectionTableView({
         </TableHeader>
         <TableBody>
           {records.map((record) => {
-            const title = collectionRecordTitle(fields, record, t`Untitled`);
+            const title = primaryField
+              ? formatFieldValue(primaryField, record.values[primaryField.id], t`Yes`, t`No`) ||
+                t`Untitled`
+              : collectionRecordTitle(visibleFields, record, t`Untitled`);
             return (
               <TableRow
                 key={record.id}
