@@ -244,7 +244,7 @@ export function GroupSettings({
 }: {
   group: Group;
   bots: Bot[];
-  onSave: (input: { name?: string; botIds?: string[] }) => Promise<void>;
+  onSave: (input: { name?: string; botIds?: string[]; expectedBotIds?: string[] }) => Promise<void>;
   onRemove: () => Promise<void>;
   onClose: () => void;
   onOpenBot?: (botId: string) => void;
@@ -299,14 +299,10 @@ export function GroupSettings({
     setSaving(true);
     setError(null);
     try {
+      const members = group.members.map((member) => member.botId);
       await onSave({
         name: name.trim() !== group.name ? name.trim() : undefined,
-        botIds: sameMembers(
-          selected,
-          group.members.map((member) => member.botId),
-        )
-          ? undefined
-          : selected,
+        ...(sameMembers(selected, members) ? {} : { botIds: selected, expectedBotIds: members }),
       });
     } catch (cause) {
       setError(errorText(cause, t`Could not save group`));

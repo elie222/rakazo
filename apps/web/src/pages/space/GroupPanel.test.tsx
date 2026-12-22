@@ -306,6 +306,20 @@ describe("GroupSettings", () => {
   const rowNames = () =>
     [...container.querySelectorAll('[role="checkbox"]')].map((el) => el.parentElement?.textContent);
 
+  it("guards a roster replacement against intervening changes", async () => {
+    const onSave = vi.fn(async () => undefined);
+    await render({ onSave });
+    await click("Show all");
+    await act(async () => {
+      container.querySelector<HTMLElement>('[role="checkbox"][aria-label^="Add Runner"]')!.click();
+    });
+    await click("Save");
+    expect(onSave).toHaveBeenCalledWith({
+      botIds: ["bot-1", "bot-2", "bot-3"],
+      expectedBotIds: ["bot-1", "bot-2"],
+    });
+  });
+
   it("shows only group members until Show all expands the roster", async () => {
     await render();
     expect(rowNames()).toEqual(["Researcher", "Writer"]);
