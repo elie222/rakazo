@@ -31,3 +31,12 @@ it("does not report setup open after a claim completes during a read", async () 
   expect(await read).toBe(false);
   expect(await availability.read()).toBe(false);
 });
+
+it("retries immediately after a failed availability read", async () => {
+  vi.spyOn(Date, "now").mockReturnValue(0);
+  const load = vi.fn().mockRejectedValueOnce(new Error("db down")).mockResolvedValueOnce(true);
+  const availability = cacheFirstAccountAvailability(load);
+  await expect(availability.read()).rejects.toThrow("db down");
+  expect(await availability.read()).toBe(true);
+  expect(load).toHaveBeenCalledTimes(2);
+});

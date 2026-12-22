@@ -20,10 +20,14 @@ export function cacheFirstAccountAvailability(load: () => Promise<boolean>) {
         expiresAt: Infinity,
       };
       entry = next;
-      const expire = () => {
-        next.expiresAt = Date.now() + availabilityTtlMs;
-      };
-      void next.value.then(expire, expire);
+      void next.value.then(
+        () => {
+          next.expiresAt = Date.now() + availabilityTtlMs;
+        },
+        () => {
+          if (entry === next) entry = undefined;
+        },
+      );
       return next.value;
     },
     close() {
