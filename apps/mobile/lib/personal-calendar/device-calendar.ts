@@ -39,15 +39,22 @@ const apple = () => requireOptionalNativeModule<AppleCalendar>("RakazoCalendar")
 type Prepared = { perform: () => Promise<CalendarResponse> } | CalendarResponse;
 const ok = (data: unknown): CalendarResponse => ({ status: "ok", data });
 const unavailable: CalendarResponse = { status: "unavailable" };
+const deviceAccountFallback = "On this device";
 
 function androidInfo(calendar: AndroidCalendar): CalendarInfo {
+  // expo-calendar's Android records can carry null for these fields even though its TypeScript
+  // declarations say they are present.
+  const sourceName = calendar.source?.name?.trim();
+  const ownerAccount = calendar.ownerAccount?.trim();
+  const accountName = sourceName || ownerAccount || deviceAccountFallback;
+  const timeZone = calendar.timeZone?.trim();
   return {
     source: "device",
-    accountId: JSON.stringify([calendar.source.type, calendar.source.name]),
+    accountId: JSON.stringify([calendar.source?.type?.trim() || "device", accountName]),
     calendarId: calendar.id,
-    name: calendar.title,
-    accountName: calendar.source.name,
-    timeZone: calendar.timeZone,
+    name: calendar.title?.trim() || calendar.name?.trim() || accountName,
+    accountName,
+    ...(timeZone ? { timeZone } : {}),
     writable: calendar.allowsModifications,
   };
 }
