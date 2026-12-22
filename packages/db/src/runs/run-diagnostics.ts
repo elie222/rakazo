@@ -28,10 +28,20 @@ export async function readRunDiagnostics(
   const message = options.messageId
     ? await prisma.message.findFirst({
         where: { id: options.messageId, threadId },
-        select: { runId: true },
+        select: {
+          runId: true,
+          steeringMessages: { where: { userId }, select: { runId: true } },
+        },
       })
     : null;
   if (options.messageId && !message) return null;
+  // A held message points at the busy run. Its steering rows identify the answering
+  // runs until completion, when only the continuation's source message link remains.
+  const linkedRuns = message?.steeringMessages.length
+    ? message.steeringMessages.flatMap((row) => (row.runId ? [row.runId] : []))
+    : message?.runId
+      ? [message.runId]
+      : [];
   const run = await prisma.run.findFirst({
     where: {
       userId,
@@ -40,8 +50,9 @@ export async function readRunDiagnostics(
       sourceMessageId: { not: null },
       trigger: { in: [...PERSON_RUN_TRIGGERS] },
       ...(options.before && { createdAt: { lt: options.before } }),
-      ...(options.messageId &&
-        (message?.runId ? { id: message.runId } : { sourceMessageId: options.messageId })),
+      ...(options.messageId && {
+        OR: [{ sourceMessageId: options.messageId }, { id: { in: linkedRuns } }],
+      }),
     },
     orderBy: [{ createdAt: "desc" }, { id: "desc" }],
     select: {
