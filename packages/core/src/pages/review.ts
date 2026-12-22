@@ -99,10 +99,14 @@ export function selectionPlacement(
   width: number,
   height: number,
   viewportWidth: number,
+  viewportTop = 0,
+  viewportBottom = Infinity,
 ) {
-  const above = rect.top >= height + 8;
+  const above = rect.top >= viewportTop + height + 8;
   return {
-    top: above ? rect.top - 8 : rect.bottom + 8,
+    top: above
+      ? rect.top - 8
+      : Math.max(viewportTop, Math.min(rect.bottom + 8, viewportBottom - height - 8)),
     left: Math.min(
       Math.max(rect.left + rect.width / 2, width / 2 + 8),
       viewportWidth - width / 2 - 8,
