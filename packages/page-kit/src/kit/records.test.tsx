@@ -346,6 +346,34 @@ describe("record components", () => {
     expect(cards()).toBe(150);
   });
 
+  it.each([0, 8100])("offers another Undo after a restore fails after %i ms", async (delay) => {
+    function List({ id }: { id: string }) {
+      return <RecordTable list={useCollection(id)} />;
+    }
+    vi.useFakeTimers();
+    try {
+      render(<List id={declare()} />);
+      await answer(last(), page([record("a", { name: "First" })]));
+      act(() => host.querySelector<HTMLElement>("tbody tr")!.click());
+      await click("Delete");
+      await answer(last(), { record: null });
+      await click("Undo");
+      const restore = last();
+      await act(async () => {
+        vi.advanceTimersByTime(delay);
+      });
+      await answer(restore, { error: "failed" });
+      expect(button("Undo")?.disabled).toBe(false);
+      await click("Undo");
+      expect(last()).not.toBe(restore);
+      expect(last()?.change).toEqual({ kind: "restore", recordId: "a" });
+      await answer(last(), { record: record("a", { name: "First" }) });
+      expect(button("Undo")).toBeUndefined();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it("takes any text for choices without options, however long the text gets", async () => {
     function Form({ id }: { id: string }) {
       return <RecordForm list={useCollection(id)} />;
