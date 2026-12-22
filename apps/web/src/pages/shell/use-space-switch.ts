@@ -62,9 +62,20 @@ export function useOpenSpaceChat({
       }
       // Signing out clears the selected space; a switch that finishes afterwards must not select one.
       const live = () => request === spaceSwitchRequest.current && !isLeavingSession();
+      const startedAt = window.location.pathname;
+      const decision = () =>
+        spaceSwitchDecision(
+          live() &&
+            startedNavigation === navigationRevision.current &&
+            startedIndex === window.history.state?.idx,
+          startedAt,
+          window.location.pathname,
+          Boolean(getCallSnapshot()),
+        );
+      const current = () => decision() !== "abandon";
       const reload = async () => {
         await leaveOrganization(userId ?? null, previousEffective, spaceId);
-        if (!live() || !selectSpace(spaceId)) return false;
+        if (!current() || !selectSpace(spaceId)) return false;
         window.location.assign(destination());
         return true;
       };
@@ -83,17 +94,6 @@ export function useOpenSpaceChat({
         void reload();
         return;
       }
-      const startedAt = window.location.pathname;
-      const decision = () =>
-        spaceSwitchDecision(
-          live() &&
-            startedNavigation === navigationRevision.current &&
-            startedIndex === window.history.state?.idx,
-          startedAt,
-          window.location.pathname,
-          Boolean(getCallSnapshot()),
-        );
-      const current = () => decision() !== "abandon";
       // A space visited before opens at once with what it showed then, refreshing behind it.
       const cached = queryClient.getQueryData(spaceSeedKey(userId ?? null, spaceId));
       const primed = primeSpaceBootstrap(spaceId, target.botId, cached);
