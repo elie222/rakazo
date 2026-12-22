@@ -152,6 +152,9 @@ export function SideChatPanel({
           />
           <ChatComposerArea
             {...composerProps}
+            mentionTargets={composerProps.mentionTargets?.filter(
+              (target) => target.kind !== "person",
+            )}
             startSideChat={undefined}
             composer={{
               ...composer,
