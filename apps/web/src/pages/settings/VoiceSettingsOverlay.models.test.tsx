@@ -217,9 +217,9 @@ it("offers the call models of a provider and follows the new model's voices", as
     });
     const selects = () => [...container.querySelectorAll<HTMLElement>('[role="combobox"]')];
     await vi.waitFor(() => expect(selects()).toHaveLength(3));
-    expect(selects()[2]?.textContent).toContain("GPT Realtime");
+    expect(selects()[1]?.textContent).toContain("GPT Realtime");
 
-    await act(async () => selects()[2]!.click());
+    await act(async () => selects()[1]!.click());
     await act(async () =>
       [...document.querySelectorAll<HTMLElement>('[role="option"]')]
         .find((option) => option.textContent === "GPT Live")!
@@ -231,8 +231,8 @@ it("offers the call models of a provider and follows the new model's voices", as
       provider: "openai",
       realtimeModel: "gpt-live",
     });
-    await vi.waitFor(() => expect(selects()[1]?.textContent).toContain("Halo"));
-    expect(selects()[2]?.textContent).toContain("GPT Live");
+    await vi.waitFor(() => expect(selects()[2]?.textContent).toContain("Halo"));
+    expect(selects()[1]?.textContent).toContain("GPT Live");
   } finally {
     await act(async () => root.unmount());
     container.remove();

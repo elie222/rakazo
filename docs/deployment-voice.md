@@ -227,7 +227,7 @@ Omit the list or set it to `[]` to disable backups.
 
 ### Google live call models
 
-For a personal Google connection, pick Gemini Live 1 or Gemini Live Duplex 1 in web voice settings.
+For a personal Google connection, pick Gemini Live 1 or Gemini Live Duplex 1 in voice settings.
 Existing connections keep their default. For deployment voice, set `connection.realtimeModel` to
 `gemini-live-1` or `gemini-live-duplex-1` and set `pricing.live.model` to the same value.
 Supply the per-second estimate and request cap described above. These models use duration estimates.

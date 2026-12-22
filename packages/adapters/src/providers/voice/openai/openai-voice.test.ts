@@ -26,6 +26,21 @@ it.each(["marin"])("lists and sends the %s voice for speech", async (voiceId) =>
   });
 });
 
+it.each([
+  { model: undefined, lacks: ["tanyang", "haetsal", "cove"] },
+  { model: "gpt-live", lacks: ["haetsal", "cove", "onyx"] },
+  { model: "gpt-live-1.1", lacks: ["tanyang", "nader", "cove", "onyx"] },
+  { model: "gpt-live-chatgpt", lacks: ["tanyang", "cedar", "onyx"] },
+])("lists only the voices the $model call model speaks", async ({ model, lacks }) => {
+  const voices = await new OpenAIVoiceProvider().listVoices("test-key", context, {
+    realtime: true,
+    realtimeModel: model,
+  });
+  const ids = voices.map((voice) => voice.id);
+  expect(ids.filter((id) => lacks.includes(id))).toEqual([]);
+  expect(new Set(ids).size).toBe(ids.length);
+});
+
 it("reads text aloud in another voice when the chosen one only exists in GPT Live", async () => {
   const fetchMock = vi.fn().mockResolvedValue(new Response(new Uint8Array([1]), { status: 200 }));
   vi.stubGlobal("fetch", fetchMock);
