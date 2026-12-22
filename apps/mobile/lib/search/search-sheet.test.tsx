@@ -531,6 +531,23 @@ it.each(["space switch", "keyboard dismiss"])(
   },
 );
 
+it("keeps a reopened tap when the cancelled tap restores its space during lookup", async () => {
+  const keyboard = deferred();
+  state.dismiss.mockReturnValueOnce(keyboard.promise);
+  await act(async () => row("Team, Group").click());
+  expect(state.dismiss).toHaveBeenCalledOnce();
+  act(() => state.transitionStart?.({ data: { closing: true } }));
+  act(() => state.transitionStart?.({ data: { closing: false } }));
+  await act(async () => {
+    row("Scout, Bot").click();
+    keyboard.resolve();
+  });
+  expect(state.replace).toHaveBeenCalledWith({
+    pathname: "/thread",
+    params: { botId: "bot-a", name: "Scout" },
+  });
+});
+
 it("opens results again after an abandoned dismissal gesture", async () => {
   act(() => state.transitionStart?.({ data: { closing: true } }));
   act(() => state.transitionStart?.({ data: { closing: false } }));
@@ -660,4 +677,30 @@ it("drops a server hit missing from the inbox when another space wins during dis
     held.resolve();
   });
   expect(state.replace).not.toHaveBeenCalled();
+});
+
+it("returns to the original space when a reopened tap supersedes a pending restoration and closes", async () => {
+  const first = deferred();
+  const second = deferred();
+  const restoration = deferred<boolean>();
+  state.dismiss.mockReturnValueOnce(first.promise).mockReturnValueOnce(second.promise);
+  await act(async () => row("Team, Group").click());
+  act(() => state.transitionStart?.({ data: { closing: true } }));
+  act(() => state.transitionStart?.({ data: { closing: false } }));
+
+  // Storage cleanup delays the first restoration before it can update the selected space.
+  state.selectSpace.mockReturnValueOnce(restoration.promise);
+  await act(async () => {
+    row("Scout, Bot").click();
+    first.resolve();
+  });
+  expect(state.dismiss).toHaveBeenCalledTimes(2);
+  act(() => state.transitionStart?.({ data: { closing: true } }));
+  await act(async () => {
+    second.resolve();
+    restoration.resolve(false);
+  });
+  expect(state.replace).not.toHaveBeenCalled();
+  expect(state.spaceId).toBe("space-a");
+  expect(state.persistedSpaceId).toBe("space-a");
 });

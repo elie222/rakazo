@@ -5,6 +5,7 @@ import {
   projectBotMentions,
   projectMessageReactions,
   shouldShowBotSenderName,
+  threadWindowMessages,
 } from "@rakazo/core";
 import { useMemo, useRef, useState } from "react";
 import type { MobileMessage } from "../api/mobile-types";
@@ -61,7 +62,16 @@ function retainMap<K, V>(previous: Map<K, V>, next: Map<K, V>): Map<K, V> {
  * mentions and reactions folded into the message they belong to, and choices the user dismissed
  * here hidden.
  */
-export function useThreadTranscript(messages: MobileMessage[] | undefined, inGroup: boolean) {
+export function useThreadTranscript(
+  snapshotMessages: MobileMessage[] | undefined,
+  inGroup: boolean,
+  newerCursor: number | null,
+) {
+  // A pinned announcement must not fold into a reply beyond the gap.
+  const messages = useMemo(
+    () => snapshotMessages && threadWindowMessages(snapshotMessages, newerCursor),
+    [snapshotMessages, newerCursor],
+  );
   const [dismissedChoiceQuestions, setDismissedChoiceQuestions] = useState<
     ReadonlyMap<string, ReadonlySet<string>>
   >(() => new Map());

@@ -12,6 +12,7 @@ import { reportClientError } from "../platform/monitoring";
 
 const SPACE_STORAGE_KEY = "rakazo:space-id";
 export const ORGANIZATION_SPACES_STORAGE_KEY = "rakazo:org-spaces";
+export const LAST_CHAT_STORAGE_KEY = "rakazo:last-chat";
 
 type RpcClientContext = {
   expectedUserId?: string;
@@ -53,6 +54,7 @@ export function clearSpaceSelection(): void {
   try {
     window.localStorage.removeItem(SPACE_STORAGE_KEY);
     window.localStorage.removeItem(ORGANIZATION_SPACES_STORAGE_KEY);
+    window.localStorage.removeItem(LAST_CHAT_STORAGE_KEY);
   } catch {
     // Ignore storage failures on sign-out / reset paths.
   }

@@ -54,6 +54,7 @@ beforeEach(() => {
 
 afterEach(async () => {
   await act(async () => root.unmount());
+  vi.useRealTimers();
   host.remove();
 });
 
@@ -135,12 +136,23 @@ describe("collection views", () => {
     expect(onSelect).toHaveBeenCalledWith(updated);
   });
 
-  it("names calendar weekdays in the app's language", async () => {
+  it("names the calendar month and weekdays in the app's language", async () => {
+    vi.useFakeTimers({ now: new Date(2024, 0, 15) });
     i18n.loadAndActivate({ locale: "es", messages: {} });
     await act(async () =>
       root.render(<CollectionCalendarView fields={fields} records={[]} onSelectRecord={vi.fn()} />),
     );
+    expect(host.textContent).toContain("enero de 2024");
     expect(host.textContent).toContain(["dom", "lun", "mar", "mié", "jue", "vie", "sáb"].join(""));
+  });
+
+  it("links each column to its heading when option ids contain spaces", async () => {
+    const status = { ...fields[1]!, options: [{ id: "in progress", label: "Working" }] };
+    await act(async () =>
+      root.render(<CollectionBoardView fields={[status]} records={[]} onSelectRecord={vi.fn()} />),
+    );
+    const ids = host.querySelector("section")!.getAttribute("aria-labelledby")!.split(/\s+/);
+    expect(ids.map((id) => document.getElementById(id)?.textContent)).toEqual(["Working"]);
   });
 
   it("moves a record between columns on drag and drop", async () => {
@@ -202,5 +214,54 @@ describe("collection views", () => {
       unassignedColumn.dispatchEvent(makeDragEvent("drop"));
     });
     expect(onMove).toHaveBeenCalledWith("rec-1", "status", null);
+
+    // Both fields group this card under the same option id.
+    await act(async () => {
+      card.dispatchEvent(makeDragEvent("dragstart"));
+    });
+    const stage = { ...fields[1]!, id: "stage", name: "Stage" };
+    const updated = { ...records[0]!, values: { title: "Updated", status: "open", stage: "open" } };
+    const onSelect = vi.fn();
+    await act(async () =>
+      root.render(
+        <I18nProvider i18n={i18n}>
+          <CollectionBoardView
+            fields={[...fields, stage]}
+            records={[updated, unassignedRecord]}
+            groupByFieldId="stage"
+            onSelectRecord={onSelect}
+            onMoveRecord={onMove}
+          />
+        </I18nProvider>,
+      ),
+    );
+    const target = host.querySelectorAll("section")[1]!;
+    await act(async () => {
+      target.dispatchEvent(makeDragEvent("dragover"));
+      target.dispatchEvent(makeDragEvent("drop"));
+    });
+    expect(onMove).toHaveBeenCalledTimes(2);
+    await act(async () => host.querySelector("button")!.click());
+    expect(onSelect).toHaveBeenCalledWith(updated);
+  });
+
+  it("keeps a select option named __none__ distinct from unassigned records", async () => {
+    const status = { ...fields[1]!, options: [{ id: "__none__", label: "Deferred" }] };
+    const assigned = { ...records[0]!, values: { title: "Later", status: "__none__" } };
+    const unset = { ...records[0]!, id: "rec-2", values: { title: "New" } };
+    await act(async () =>
+      root.render(
+        <CollectionBoardView
+          fields={[fields[0]!, status]}
+          records={[assigned, unset]}
+          onSelectRecord={vi.fn()}
+        />,
+      ),
+    );
+    expect(
+      Array.from(host.querySelectorAll("section"), (section) =>
+        Array.from(section.querySelectorAll("button"), (card) => card.textContent),
+      ),
+    ).toEqual([["Later"], ["New"]]);
   });
 });

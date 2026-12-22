@@ -9,6 +9,7 @@ type StartupStep =
   | "modelPicker"
   | "enterToSend"
   | "inbox"
+  | "openChat"
   | "language";
 
 const STARTUP_TIMEOUT_MS = 20_000;

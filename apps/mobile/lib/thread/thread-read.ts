@@ -77,6 +77,7 @@ export function useThreadRead({
   );
   const markedUnreadMessageId =
     markedUnread?.visit === readVisit.current.visit ? markedUnread.messageId : undefined;
+  const [readRetry, setReadRetry] = useState(0);
   const markUnreadFrom = (message: MobileMessage) => {
     const visit = readVisit.current.visit;
     const target = groupId ?? botId;
@@ -118,6 +119,7 @@ export function useThreadRead({
       })
       .catch((err) => {
         Alert.alert(t`Could not update chat`, errorText(err, t`Try again.`));
+        if (current() && readVisit.current.visit === visit) setReadRetry((count) => count + 1);
       });
   };
 
@@ -164,6 +166,8 @@ export function useThreadRead({
         heldUnread.current?.visit !== visit &&
         (cap !== undefined ||
           (readVisit.current.visit === visit &&
+            snapshotReadyRef.current &&
+            displayedSeqRef.current === undefined &&
             AppState.currentState === "active" &&
             navigation.isFocused()))
           ? rpc("threads/markRead", {
@@ -193,7 +197,7 @@ export function useThreadRead({
   useEffect(() => {
     if (!snapshotReady) return;
     markReadIfVisible();
-  }, [snapshotReady, displayedSeq, markReadIfVisible]);
+  }, [snapshotReady, displayedSeq, markReadIfVisible, readRetry]);
 
   return {
     threadKey,
