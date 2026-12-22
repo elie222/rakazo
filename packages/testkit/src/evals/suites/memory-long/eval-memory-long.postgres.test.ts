@@ -45,8 +45,9 @@ describe.skipIf(!databaseAvailable)("memory-long eval harness through Postgres",
             id: "pad-done",
             name: "use_tool",
             arguments: {
-              name: "scratchpad_complete",
+              name: "scratchpad_update",
               arguments: {
+                status: "done",
                 itemId: new RegExp(`${TODO}[^\\n]*\\(id: ([^)]+)\\)`).exec(prompt(r))![1],
               },
             },

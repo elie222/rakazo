@@ -7,7 +7,7 @@ import type { Root } from "react-dom/client";
 import { createRoot } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-import { AvatarStudioPopover } from "./avatar-studio-popover";
+import { AvatarStudioPopover, BotLookPicker } from "./avatar-studio-popover";
 
 let container: HTMLDivElement;
 let root: Root;
@@ -125,9 +125,11 @@ describe("selectable bot icon sets", () => {
     expect(document.querySelector(`img[src="${photo}"]`)).toBeNull();
   });
 
-  it("leaves automatic accessories unpinned when clicked again", async () => {
+  it("leaves plain defaults unpinned when clicked again and keeps accessories auto-expanded on edit", async () => {
     await render("#FF781C", "graphic");
     await click("Customize bot avatar");
+    expect(button("No headwear").getAttribute("aria-pressed")).toBe("true");
+    expect(button("No accessory").getAttribute("aria-pressed")).toBe("true");
     const choices = document.querySelectorAll<HTMLButtonElement>(
       'button[aria-pressed="true"]:has(img)',
     );
@@ -139,6 +141,26 @@ describe("selectable bot icon sets", () => {
     );
     await act(async () => alternative!.click());
     expect(changed).toHaveBeenCalledOnce();
+  });
+
+  it("collapses accessories on creation until expanded, with none selected by default", async () => {
+    await act(async () =>
+      root.render(
+        <BotLookPicker
+          value="#FF781C"
+          identity="new-bot"
+          organicIdentities={["preview-1"]}
+          avatarSet="matte"
+          onChange={(next) => changed(next)}
+        />,
+      ),
+    );
+    const toggle = button("Accessories");
+    expect(toggle.getAttribute("aria-expanded")).toBe("false");
+    await click("Accessories");
+    expect(toggle.getAttribute("aria-expanded")).toBe("true");
+    expect(button("No headwear").getAttribute("aria-pressed")).toBe("true");
+    expect(button("No accessory").getAttribute("aria-pressed")).toBe("true");
   });
 
   it("keeps accessories when reselecting the bot's own shape", async () => {

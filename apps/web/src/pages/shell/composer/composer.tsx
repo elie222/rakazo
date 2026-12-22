@@ -26,9 +26,9 @@ import {
   useState,
   useSyncExternalStore,
 } from "react";
-import { createPortal } from "react-dom";
 import { useCallSession } from "../../../lib/calls/call-session";
 import { attachmentPickerAccept } from "../../../lib/composer/attachment-picker-accept";
+import { appendOfferText, useComposerOffers } from "../../../lib/composer/cart-composer";
 import {
   appendComposerDraftText,
   beginComposerDraftSubmission,
@@ -41,7 +41,6 @@ import {
   settleComposerDraftSubmission,
   subscribeComposerDraftAccepted,
   subscribeComposerDraftReplaced,
-  subscribeComposerOffer,
   writeComposerDraft,
   writeComposerRetryNonce,
 } from "../../../lib/composer/composer-draft";
@@ -54,12 +53,15 @@ import { ComposerReplyPreview } from "../chat/chat-context";
 import type { PendingAttachment } from "../chat/chat-shared";
 import { previewMessageText } from "../chat/chat-shared";
 import { isApplePlatform, isEditableTarget, primaryModifier } from "../shell-shortcuts";
+import { ComposerDock, noDock } from "./composer-dock";
+import type { ComposerErrorProps } from "./composer-error";
 import { ComposerError } from "./composer-error";
 import { ComposerChip, ComposerMentionHighlights } from "./composer-mentions";
 import {
   ComposerActions,
   ComposerAttach,
   composerGrid,
+  handleComposerEscape,
   MentionPicker,
   PendingAttachmentChips,
   SlashPicker,
@@ -72,6 +74,7 @@ import type { ArmedQuote } from "./use-composer-actions";
 import { useComposerFileDrop } from "./use-composer-file-drop";
 import { useComposerLayout } from "./use-composer-layout";
 import { useComposerTriggers } from "./use-composer-triggers";
+import { usePageCitations } from "./use-page-citations";
 
 export const LARGE_PASTE_THRESHOLD = 4_000;
 
@@ -92,15 +95,18 @@ const ComposerBody = memo(function Composer({
   onOpenBilling,
   runError,
   runErrorId,
+  modelSignIn,
   onRunErrorPresented,
   onDismissError,
   onRetryRun,
   sending,
+  stopping,
   fileInputRef,
   onAttachmentPick,
   onRemoveAttachment,
   onSend,
   onStop,
+  onDismissPanel,
   phoneCallsEnabled,
   voiceCall,
   dictationTranscribe,
@@ -113,7 +119,9 @@ const ComposerBody = memo(function Composer({
   agentSkills,
   onSlashOpen,
   onSlashAction,
+  hiddenSlashActions,
   draftKey,
+  groupMembers,
   pickKeys,
   point,
   leading,
@@ -121,25 +129,15 @@ const ComposerBody = memo(function Composer({
   sendColors,
   modelPicker,
   docked = false,
-}: {
+}: Omit<ComposerErrorProps, "onSendAsFile" | "textareaRef"> & {
   activeName?: string;
   running: boolean;
   disabled?: boolean;
   pendingAttachments: PendingAttachment[];
   attachmentNotice: string | null;
-  sendError: string | null;
-  imageConfirmation?: boolean;
   onDraftEdited?: () => void;
-  onOpenModels: () => void;
-  onOpenConnections: () => void;
-  onOpenBilling: () => void;
-  runError: string | null;
-  runErrorId: string | null;
-  onRunErrorPresented: (runId: string) => void;
-  onDismissError: () => void;
-  /** Present while the failed reply on screen can run again. */
-  onRetryRun?: () => void;
   sending: boolean;
+  stopping: boolean;
   fileInputRef: RefObject<HTMLInputElement | null>;
   onAttachmentPick: (files: FileList | readonly File[] | null) => boolean;
   onRemoveAttachment: (attachment: PendingAttachment) => void;
@@ -150,6 +148,8 @@ const ComposerBody = memo(function Composer({
     imageHandling?: "file",
   ) => Promise<boolean>;
   onStop: () => Promise<void>;
+  /** Closes an open details side panel on Escape while keeping composer focus. */
+  onDismissPanel?: () => boolean;
   phoneCallsEnabled?: boolean;
   voiceCall?: ComponentProps<typeof ComposerActions>["voiceCall"];
   /** Hold-to-talk falls back to the voice provider's transcription; undefined while unknown. */
@@ -164,7 +164,9 @@ const ComposerBody = memo(function Composer({
   agentSkills?: AgentSkillCatalogEntry[];
   onSlashOpen?: () => void;
   onSlashAction?: (action: SlashActionId) => void;
+  hiddenSlashActions?: readonly SlashActionId[];
   draftKey: string;
+  groupMembers?: readonly { botId: string; name: string }[];
   pickKeys?: string;
   point?: "pill" | "panel";
   leading?: ReactNode;
@@ -230,8 +232,8 @@ const ComposerBody = memo(function Composer({
     setMentionQuery,
     setMentionHighlightKey,
     setSlashQuery,
-    selectedSkill,
-    setSelectedSkill,
+    selectedSkills,
+    setSelectedSkills,
     updatePickers,
     updateSlashQuery,
     insertMention,
@@ -263,9 +265,15 @@ const ComposerBody = memo(function Composer({
     commitComposition,
     onSlashOpen,
     onSlashAction,
+    hiddenSlashActions,
   });
   const onCall = useCallSession() !== null;
-  const hasExtras = selectedSkill !== null || Boolean(pickKeys || pendingAttachments.length);
+  const pageSession = usePageSession();
+  const citations = usePageCitations(draftKey, pageSession, markEdited);
+  const hasExtras =
+    citations.items.length > 0 ||
+    selectedSkills.length > 0 ||
+    Boolean(pickKeys || pendingAttachments.length);
   const hasDraft = draft.trim().length > 0 || hasExtras;
   const talk = useHoldToTalk({
     draftKey,
@@ -315,16 +323,14 @@ const ComposerBody = memo(function Composer({
     updatePickers(text, text.length, text.length, bindings);
   };
   // An open page rewrites what this chat sends (pageReply), so it is part of the payload.
-  const pageSession = usePageSession();
   const dock = pageSession?.dock ?? noDock;
   const openPageId = useSyncExternalStore(dock.subscribe, () => dock.get().page?.id ?? null);
   // A draft reloaded without edits may still belong to a send whose answer never
   // came; its nonce is stored beside it. Anything that would change the next
   // payload (attachments, an armed reply, an open page) disqualifies the stored nonce.
+  const nonceRecoverable = !replyTarget && !hasExtras && openPageId === null;
   const [storedRetryNonce] = useState(() =>
-    !pickKeys && pendingAttachments.length === 0 && !replyTarget && openPageId === null
-      ? readComposerRetryNonce(draftKey)
-      : null,
+    nonceRecoverable ? readComposerRetryNonce(draftKey) : null,
   );
   const retryNonce = useRef(storedRetryNonce);
   // Opening or closing a page counts as an edit, like a reply change.
@@ -368,7 +374,7 @@ const ComposerBody = memo(function Composer({
     composerBarRef,
     composerFieldRef,
     expanded,
-  } = useComposerLayout(draft, selectedSkill !== null);
+  } = useComposerLayout(draft, selectedSkills.length > 0);
   const grid = composerGrid(expanded, docked, Boolean(modelPicker));
   // Cmd/Ctrl+D in the message field dictates hands-free, like a keyboard press on the mic button,
   // and sends once pressed again. The field hides while recording, so the key is heard window-wide.
@@ -400,28 +406,23 @@ const ComposerBody = memo(function Composer({
     textareaRef.current?.setSelectionRange(selection.start, selection.end);
     textareaRef.current?.focus();
   });
-  // A reply button on the open page adds its text here for the user to send, about that page
-  // rather than a message picked before it.
-  const clearReply = useRef(onClearReply);
-  clearReply.current = onClearReply;
-  const appendOffered = useRef((_text: string) => {});
-  appendOffered.current = (text: string) => {
-    clearReply.current?.();
-    const current = compositionRef.current.text;
-    editSelections.current = [{ start: current.length, end: current.length }];
-    const next = current.trim() ? `${current.trimEnd()} ${text}` : text;
-    updateDraft(next);
-    pendingCaret.current = { start: next.length, end: next.length };
-  };
-  useEffect(
-    () => pageSession?.subscribeReply((text) => appendOffered.current(text)),
-    [pageSession],
-  );
-  // An app card in this chat offers its text the same way.
-  useEffect(
-    () => subscribeComposerOffer(draftKey, (text) => appendOffered.current(text)),
-    [draftKey],
-  );
+  useComposerOffers({
+    draftKey,
+    groupMembers,
+    pageSession,
+    composition: compositionRef,
+    blocked: Boolean(
+      disabled || sending || talk.recording || openPageId || hasExtras || replyTarget || point,
+    ),
+    append(text) {
+      onClearReply?.();
+      const current = compositionRef.current.text;
+      editSelections.current = [{ start: current.length, end: current.length }];
+      const next = appendOfferText(current, text);
+      updateDraft(next);
+      pendingCaret.current = { start: next.length, end: next.length };
+    },
+  });
   const [replyAnnouncement, setReplyAnnouncement] = useState("");
   // What the live region currently holds — a send disarming the reply clears
   // "reply" text, while an explicit cancel must keep "Reply cancelled".
@@ -497,7 +498,6 @@ const ComposerBody = memo(function Composer({
     setLargePaste(null);
     const revision = editRevision.current;
     // Recovery rebuilds only plain text. Reusing a nonce for a different payload would lose edits.
-    const nonceRecoverable = !replyTarget && !hasExtras && openPageId === null;
     const clientNonce =
       retryNonce.current ??
       // A chat reopened before its unsettled send failed has not edited since
@@ -506,14 +506,17 @@ const ComposerBody = memo(function Composer({
       newClientId();
     retryNonce.current = null;
     const submitted = compositionRef.current;
-    const text = serializeComposerPrompt(submitted.text, selectedSkill);
-    const mentions = composerMentionsForPrompt(submitted.text, selectedSkill, submitted.bindings);
+    const text = citations.appendTo(
+      serializeComposerPrompt(submitted.text, selectedSkills),
+      replyTarget ? undefined : (openPageId ?? undefined),
+    );
+    const mentions = composerMentionsForPrompt(submitted.text, selectedSkills, submitted.bindings);
     const submission = beginComposerDraftSubmission(draftKey, draft);
     commitComposition({ text: "", bindings: [] }, false);
     setMentionQuery(null);
     setMentionHighlightKey(null);
     setSlashQuery(null);
-    setSelectedSkill(null);
+    setSelectedSkills([]);
     try {
       const accepted =
         (await (imageHandling
@@ -521,15 +524,15 @@ const ComposerBody = memo(function Composer({
           : onSend(text, mentions, clientNonce))) !== false;
       settleComposerDraftSubmission(draftKey, submission, accepted);
       if (accepted) {
+        citations.accepted();
         recordMessageSent();
         return;
       }
     } catch {
       settleComposerDraftSubmission(draftKey, submission, false);
-      // A rejected callback leaves acceptance unknown; do not restore a possible
-      // send. The saved draft still holds the words; only a recoverable plain
-      // text send keeps its nonce with them, so the retry is not mistaken for
-      // a reply-linked or otherwise different message.
+      // A rejected callback leaves acceptance unknown; do not restore a possible send. The saved
+      // draft still holds the words; only a recoverable plain text send keeps its nonce with
+      // them, so the retry is not mistaken for a reply-linked or otherwise different message.
       if (nonceRecoverable) keepComposerRetryNonce(draftKey, submission, clientNonce);
       return;
     }
@@ -545,7 +548,7 @@ const ComposerBody = memo(function Composer({
       const restored = { text: `${submitted.text} ${words}`, bindings: submitted.bindings };
       if (mountedRef.current && draftKeyRef.current === draftKey) {
         commitComposition(restored);
-        setSelectedSkill(selectedSkill);
+        setSelectedSkills(selectedSkills);
         return;
       }
       // Once the chat was left, a composer reopened for it owns the saved draft; only a draft
@@ -565,7 +568,7 @@ const ComposerBody = memo(function Composer({
     retryNonce.current = clientNonce;
     if (nonceRecoverable) keepComposerRetryNonce(draftKey, submission, clientNonce);
     commitComposition(submitted, false);
-    setSelectedSkill(selectedSkill);
+    setSelectedSkills(selectedSkills);
   }
 
   function handlePaste(event: ClipboardEvent<HTMLTextAreaElement>) {
@@ -604,7 +607,7 @@ const ComposerBody = memo(function Composer({
     pendingCaret.current = { start: largePaste.start, end: largePaste.end };
   }
 
-  const showComposerPlaceholder = draft.length === 0 && selectedSkill === null;
+  const showComposerPlaceholder = draft.length === 0 && selectedSkills.length === 0;
 
   const replyName = replyTarget ? (replyTargetName ?? previewMessageText(replyTarget)) : "";
   // A new object restarts the wait; null cancels it.
@@ -618,20 +621,13 @@ const ComposerBody = memo(function Composer({
     pendingAnnounce,
   );
 
-  // Arming or retargeting a reply unmounts the control that started it, so
-  // focus would drop to <body>; announce on start and when the target changes.
-  // A same-id rerender (e.g. the display name resolving after arming) must not
-  // cancel the pending announcement.
+  // Announce a new target once, even when its display name resolves later.
   useEffect(() => {
     const prev = prevReplyTarget.current;
     prevReplyTarget.current = replyTarget ?? null;
     if (!replyTarget) {
-      // Cancel (or send) within the delay must not let a stale "Replying to"
-      // overwrite the cancel announcement — kill the pending timer.
       setPendingAnnounce(null);
-      // A send disarms the reply without touching the region — drop the stale
-      // "Replying to" so it cannot linger or re-announce. An explicit cancel
-      // sets "Reply cancelled" in the same event, so only clear "reply" text.
+      // Keep an explicit cancellation announcement after clearing the reply.
       if (replyAnnouncementKind.current === "reply") {
         replyAnnouncementKind.current = null;
         setReplyAnnouncement("");
@@ -639,14 +635,13 @@ const ComposerBody = memo(function Composer({
       return;
     }
     if (!prev || prev.id !== replyTarget.id) {
-      textareaRef.current?.focus();
-      // Clear-then-set so a switch between same-author targets re-announces —
-      // identical live-region text would otherwise be a no-op.
+      if (!quoted) textareaRef.current?.focus();
+      // Clear first so a second reply to the same author is announced.
       setReplyAnnouncement("");
       replyAnnouncementKind.current = null;
       setPendingAnnounce({});
     }
-  }, [replyTarget, replyName, t]);
+  }, [replyTarget, replyName, quoted, t]);
   const cancelReply = () => {
     replyAnnouncementKind.current = "cancelled";
     setPendingAnnounce(null);
@@ -671,6 +666,7 @@ const ComposerBody = memo(function Composer({
         onSendAsFile={imageConfirmation && !sending ? () => void send("file") : undefined}
         runError={runError}
         runErrorId={runErrorId}
+        modelSignIn={modelSignIn}
         onRunErrorPresented={onRunErrorPresented}
         onOpenModels={onOpenModels}
         onOpenConnections={onOpenConnections}
@@ -679,8 +675,35 @@ const ComposerBody = memo(function Composer({
         onRetryRun={onRetryRun}
         textareaRef={textareaRef}
       />
+      {citations.items.length ? (
+        <ComposerQuotes
+          quotes={citations.items}
+          actions={citations}
+          onCancel={citations.clear}
+          onSave={() => textareaRef.current?.focus()}
+          onSend={() => void send()}
+          disabled={disabled || sending}
+        />
+      ) : null}
+      {citations.limit ? (
+        <p role="alert" className="mb-2 text-body-sm text-muted-foreground">
+          {citations.limit}
+        </p>
+      ) : null}
       {quoted && quoteActions ? (
-        <ComposerQuotes quotes={replyQuotes!} actions={quoteActions} onCancel={cancelReply} />
+        <ComposerQuotes
+          quotes={replyQuotes!.map(({ message, text, comment }) => ({
+            key: `${message.id}:${text}`,
+            author: quoteActions.authorOf(message),
+            text,
+            comment,
+          }))}
+          actions={quoteActions}
+          onCancel={cancelReply}
+          onSave={() => textareaRef.current?.focus()}
+          onSend={() => void send()}
+          disabled={disabled || sending}
+        />
       ) : replyTarget ? (
         <ComposerReplyPreview
           author={replyName}
@@ -786,17 +809,18 @@ const ComposerBody = memo(function Composer({
           data-testid="composer-field"
           className={`flex min-w-0 flex-wrap items-end gap-1.5 ${grid.field}`}
         >
-          {selectedSkill ? (
+          {selectedSkills.map((selectedSkill) => (
             <ComposerChip
+              key={selectedSkill.id}
               data-testid="skill-chip"
               icon={
                 <Box size={13} strokeWidth={1.7} className="shrink-0 text-muted-foreground/70" />
               }
               label={selectedSkill.name}
               removeLabel={t`Remove skill ${selectedSkill.name}`}
-              onRemove={removeSkill}
+              onRemove={() => removeSkill(selectedSkill)}
             />
-          ) : null}
+          ))}
           <HoldToTalkStrip talk={talk} />
           <div className="relative min-w-[min(8rem,100%)] flex-1" hidden={talk.recording !== null}>
             <textarea
@@ -845,7 +869,7 @@ const ComposerBody = memo(function Composer({
               onPaste={handlePaste}
               onKeyDown={(event) => {
                 rememberSelection(event.currentTarget);
-                if (event.key === "Backspace" && draft.length === 0 && selectedSkill !== null) {
+                if (event.key === "Backspace" && draft.length === 0 && selectedSkills.length > 0) {
                   event.preventDefault();
                   removeSkill();
                   return;
@@ -898,21 +922,14 @@ const ComposerBody = memo(function Composer({
                   void send();
                   return;
                 }
-                if (
-                  event.key !== "Escape" ||
-                  event.repeat ||
-                  event.nativeEvent.isComposing ||
-                  event.keyCode === 229 ||
-                  event.shiftKey ||
-                  event.ctrlKey ||
-                  event.metaKey ||
-                  event.altKey
-                )
-                  return;
-                if (pickKeys === undefined && running && !sending && !talk.recording?.locked) {
-                  event.preventDefault();
-                  void onStop();
-                }
+                handleComposerEscape(event, {
+                  pickKeys,
+                  running,
+                  stopping,
+                  recordingLocked: Boolean(talk.recording?.locked),
+                  onStop,
+                  onDismissPanel,
+                });
               }}
               disabled={disabled}
               placeholder={
@@ -956,6 +973,7 @@ const ComposerBody = memo(function Composer({
           talkDisabled={disabled || onCall}
           sendDisabled={sending || !canSend || disabled}
           sending={sending}
+          stopping={stopping}
           sendColors={sendColors}
           modelPicker={modelPicker}
           onSend={() => void send()}
@@ -966,34 +984,6 @@ const ComposerBody = memo(function Composer({
   );
 });
 
-const noDockState = { node: null, page: null };
-const noDock = { subscribe: () => () => {}, get: () => noDockState };
-
-/**
- * The chat's composer, floated over the open page while one is open. It stays one mount: its
- * element moves between the chat and the page, so a draft's chips, focus and dictation carry over.
- */
 export function Composer(props: Omit<ComponentProps<typeof ComposerBody>, "docked">) {
-  const dock = usePageSession()?.dock ?? noDock;
-  const { node: dockNode } = useSyncExternalStore(dock.subscribe, dock.get);
-  const [host] = useState(() => {
-    const element = document.createElement("div");
-    element.style.display = "contents";
-    return element;
-  });
-  const slot = useRef<HTMLDivElement>(null);
-  useLayoutEffect(() => {
-    const target = dockNode ?? slot.current;
-    if (!target || host.parentNode === target) return;
-    const focused = host.contains(document.activeElement) ? document.activeElement : null;
-    target.append(host);
-    if (focused instanceof HTMLElement) focused.focus({ preventScroll: true });
-  }, [dockNode, host]);
-  useEffect(() => () => host.remove(), [host]);
-  return (
-    <>
-      <div ref={slot} className="contents" />
-      {createPortal(<ComposerBody {...props} docked={dockNode !== null} />, host)}
-    </>
-  );
+  return <ComposerDock>{(docked) => <ComposerBody {...props} docked={docked} />}</ComposerDock>;
 }

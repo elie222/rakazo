@@ -7,6 +7,7 @@ import type { ScrollViewInstance } from "react-native";
 import { Pressable, ScrollView, Text, View } from "react-native";
 import { useMobileTokens } from "../../lib/native/native";
 import { BotAvatar } from "../bots/bot-avatar";
+import { ConnectorIcon } from "../integrations/connector-icon";
 import { NativeSymbol } from "../native/native-symbol";
 
 const MENTION_ROW_HEIGHT = 44;
@@ -37,6 +38,7 @@ export function ComposerMentionPicker({
       style={{
         flexGrow: 0,
         flexShrink: 1,
+        maxHeight: MENTION_ROW_HEIGHT * 5.5,
         marginTop: 12,
         borderRadius: 14,
         borderWidth: 1,
@@ -82,7 +84,9 @@ export function ComposerMentionPicker({
             >
               {mention.name}
             </Text>
-            {mention.kind === "routine" || mention.kind === "connector" ? (
+            {(mention.kind === "person" && mention.subtitle) ||
+            mention.kind === "routine" ||
+            mention.kind === "connector" ? (
               <Text
                 numberOfLines={1}
                 style={{
@@ -114,12 +118,17 @@ function MentionOptionIcon({ mention }: { mention: ComposerMention }) {
       />
     );
   }
+  if (mention.kind === "connector" && mention.logo) {
+    return <ConnectorIcon name={mention.name} logo={mention.logo} size={MENTION_AVATAR_SIZE} />;
+  }
   const symbol =
-    mention.kind === "routine"
-      ? ({ ios: "clock", android: "time-outline" } as const)
-      : mention.kind === "connector"
-        ? ({ ios: "puzzlepiece.extension", android: "extension-puzzle-outline" } as const)
-        : ({ ios: "person.3.fill", android: "people" } as const);
+    mention.kind === "person"
+      ? ({ ios: "person.fill", android: "person" } as const)
+      : mention.kind === "routine"
+        ? ({ ios: "clock", android: "time-outline" } as const)
+        : mention.kind === "connector"
+          ? ({ ios: "puzzlepiece.extension", android: "extension-puzzle-outline" } as const)
+          : ({ ios: "person.3.fill", android: "people" } as const);
   return (
     <View
       style={{

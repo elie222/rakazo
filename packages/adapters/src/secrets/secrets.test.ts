@@ -34,6 +34,42 @@ describe("EncryptedSecretStore", () => {
     expect(crypto.scrypt).toHaveBeenCalledTimes(3);
   });
 
+  it("derives keys off the event loop on put and skips onChange when aborted", async () => {
+    const store = new EncryptedSecretStore("test-only-encryption-key");
+    const onChange = vi.fn();
+    store.onChange(onChange);
+
+    const scryptMock = vi.mocked(crypto.scrypt);
+    scryptMock.mockClear();
+
+    const record = await store.put("secret-value", context, { recordId: "record" });
+    expect(scryptMock).toHaveBeenCalledTimes(1);
+    expect(onChange).toHaveBeenCalledTimes(1);
+    expect(onChange).toHaveBeenCalledWith(record.ref);
+    await expect(store.load(record.ciphertext, record.id)).resolves.toBe("secret-value");
+
+    onChange.mockClear();
+    scryptMock.mockClear();
+
+    const controller = new AbortController();
+    let finishDerive: (() => void) | undefined;
+    scryptMock.mockImplementationOnce(((_password, _salt, keylen, _options, callback) => {
+      finishDerive = () => {
+        (callback as (err: Error | null, derivedKey: Buffer) => void)(null, Buffer.alloc(keylen));
+      };
+    }) as typeof crypto.scrypt);
+
+    const pending = store.put("aborted-value", { ...context, signal: controller.signal });
+    expect(scryptMock).toHaveBeenCalledTimes(1);
+    expect(finishDerive).toBeDefined();
+
+    controller.abort();
+    finishDerive?.();
+
+    await expect(pending).rejects.toMatchObject({ name: "AbortError" });
+    expect(onChange).not.toHaveBeenCalled();
+  });
+
   it("redacts an sk- key but not a word that contains sk-", () => {
     const store = new EncryptedSecretStore("test-only-encryption-key");
     expect(store.redact("sk-abcdef123456 and ask-first-always")).toBe(

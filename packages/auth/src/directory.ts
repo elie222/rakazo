@@ -1,10 +1,22 @@
 import type { SCIMOptions } from "@better-auth/scim";
 import { displayName, isMessagingEmail } from "@rakazo/core";
 import type { PrismaClient } from "@rakazo/db";
+import {
+  AccountBeingDeletedError,
+  AccountDeactivatedError,
+  bootstrapSessionSpace,
+} from "@rakazo/db";
 import type { BetterAuthOptions } from "better-auth";
 import { betterAuth } from "better-auth";
 import { prismaAdapter } from "better-auth/adapters/prisma";
 import { APIError } from "better-auth/api";
+
+/** True when the directory provisioned the personal workspace and team membership together. */
+export type DirectoryEnrollment = (input: {
+  userId: string;
+  email: string;
+  source: "oidc" | "scim";
+}) => Promise<boolean>;
 
 /**
  * The directory's word on an account, inside a SCIM request that may still fail: on or off,
@@ -144,4 +156,48 @@ export async function createDirectory(
 /** Serves the SCIM routes under the auth base path. */
 export interface Directory {
   handler: (request: Request) => Promise<Response>;
+}
+
+export function directoryAdmission(prisma: PrismaClient, enabled: boolean | undefined) {
+  /** The directory provisioned this account, so it is admitted whatever the signup policy. */
+  const provisioned = async (userId: string) =>
+    Boolean(enabled) &&
+    Boolean(
+      await prisma.scimUser.findFirst({ where: { userId, active: true }, select: { id: true } }),
+    );
+  /**
+   * The directory created this account and nobody has signed in to it yet. Every first
+   * sign-in, by any method, gives the account its workspace, so one without a workspace has
+   * never been used. Its first SSO sign-in with the same verified email claims it.
+   */
+  const claimable = async (userId: string) => {
+    if (!enabled) return false;
+    const [subject, membership, user] = await Promise.all([
+      prisma.scimSubject.findUnique({ where: { userId }, select: { profileSourceId: true } }),
+      prisma.spaceMember.findFirst({ where: { userId }, select: { userId: true } }),
+      prisma.user.findUnique({ where: { id: userId }, select: { deactivatedAt: true } }),
+    ]);
+    // A deactivated account takes no new login, so nothing is linked while it is off.
+    return Boolean(subject?.profileSourceId) && !membership && !user?.deactivatedAt;
+  };
+  async function setupWorkspace(
+    user: { id: string; email: string; emailVerified: boolean },
+    oidc: boolean,
+    enroll?: DirectoryEnrollment,
+  ) {
+    try {
+      if (enroll && user.emailVerified) {
+        const source = oidc ? "oidc" : (await provisioned(user.id)) ? "scim" : undefined;
+        if (source && (await enroll({ userId: user.id, email: user.email, source }))) return;
+      }
+      await bootstrapSessionSpace(prisma, user);
+    } catch (error) {
+      if (error instanceof AccountBeingDeletedError)
+        throw new APIError("CONFLICT", { code: error.code, message: error.message });
+      if (error instanceof AccountDeactivatedError)
+        throw new APIError("FORBIDDEN", { code: error.code, message: error.message });
+      throw error;
+    }
+  }
+  return { provisioned, claimable, setupWorkspace };
 }

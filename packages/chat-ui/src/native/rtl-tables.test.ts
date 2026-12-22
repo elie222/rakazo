@@ -93,4 +93,18 @@ describe("reorderRtlTables", () => {
       "| Date | Source |\n| :--- | :--- |\n| Yesterday | News |",
     );
   });
+
+  it("does not treat a longer backtick run as closing an unmatched shorter backtick", () => {
+    const markdown = [
+      "| قیمت | کد | توضیح |",
+      "| --- | --- | --- |",
+      "| `100 | ``a | b`` | یادداشت |",
+    ].join("\n");
+
+    expect(reorderRtlTables(markdown, false)).toBe(
+      ["| توضیح | کد | قیمت |", "| ---: | ---: | ---: |", "| یادداشت | ``a | b`` | `100 |"].join(
+        "\n",
+      ),
+    );
+  });
 });

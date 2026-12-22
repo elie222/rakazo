@@ -411,7 +411,7 @@ it.each([
   {
     voice: true,
     notice:
-      "Rakazo is capturing audio to create a meeting transcript. It also processes speech in real time with AI services and may reply aloud when addressed by name.",
+      "Rakazo is capturing audio to create a meeting transcript. If enabled, it also processes speech in real time with AI services and may reply aloud when addressed by name.",
   },
 ])("discloses whether the branded camera has live voice ($voice)", async ({ voice, notice }) => {
   const emulator = new RecallMeetingEmulator();

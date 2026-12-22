@@ -1,5 +1,8 @@
+import { dot } from "@observablehq/plot";
 import type { ReactNode } from "react";
+import { useMemo } from "react";
 import { useWords } from "../labels.js";
+import { indexedMarks, PlotLayer } from "./plot-layer.js";
 import type { Formatter } from "./shared.js";
 import {
   axisGutter,
@@ -96,13 +99,36 @@ export function Scatter({
     });
     return best;
   });
-  if (shown.length === 0) return <EmptyChart />;
+
   const groups = [...new Set(shown.map((p) => (typeof p.series === "string" ? p.series : "")))];
   const colorOf = (p: ScatterPoint) =>
     seriesColor(Math.max(0, groups.indexOf(typeof p.series === "string" ? p.series : "")));
   const biggest = Math.max(0, ...shown.map((p) => (finite(p.size) && p.size > 0 ? p.size : 0)));
   const radius = (p: ScatterPoint) =>
     biggest > 0 && finite(p.size) && p.size > 0 ? Math.max(3, 8 * Math.sqrt(p.size / biggest)) : 3;
+  const layers = useMemo(() => {
+    const dots = shown
+      .map((point, index) => ({
+        index,
+        x: px(point.x),
+        y: py(point.y),
+        r: radius(point),
+        fill: colorOf(point),
+      }))
+      .sort((a, b) => b.r - a.r);
+    return [
+      dot(dots, {
+        x: "x",
+        y: "y",
+        r: "r",
+        fill: "fill",
+        className: "rk-dot",
+        sort: null,
+        render: indexedMarks(dots),
+      }),
+    ];
+  }, [points, width, left, xs.low, xs.high, ys.low, ys.high]);
+  if (shown.length === 0) return <EmptyChart />;
   // Least squares through every dot, clipped to the plot; dots far off it get their label.
   let fit: [number, number, number, number] | null = null;
   const outliers = new Set<number>();
@@ -135,9 +161,6 @@ export function Scatter({
       });
     }
   }
-  const order = shown
-    .map((_, index) => index)
-    .sort((a, b) => radius(shown[b]!) - radius(shown[a]!));
   const xTicks = xs.ticks.length > 6 ? xs.ticks.filter((_, i) => i % 2 === 0) : xs.ticks;
   const active = hover.active;
   const activePoint = active === null ? undefined : shown[active];
@@ -188,20 +211,7 @@ export function Scatter({
           {fit ? (
             <line className="rk-trend" x1={fit[0]} y1={fit[1]} x2={fit[2]} y2={fit[3]} />
           ) : null}
-          {order.map((index) => {
-            const p = shown[index]!;
-            return (
-              <circle
-                key={index}
-                className="rk-dot"
-                cx={px(p.x)}
-                cy={py(p.y)}
-                r={radius(p) + (active === index ? 1.5 : 0)}
-                data-dim={active !== null && active !== index ? true : undefined}
-                style={{ fill: colorOf(p) }}
-              />
-            );
-          })}
+          <PlotLayer width={width} height={height} active={active} marks={layers} />
           {[...outliers].map((index) => {
             const p = shown[index]!;
             const flip = px(p.x) > width * 0.75;

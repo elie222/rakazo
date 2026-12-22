@@ -154,7 +154,13 @@ async function executorHarness(server: ReturnType<typeof statefulMcpServer>) {
   });
   const events: AppendEventInput[] = [];
   const prisma = {
-    space: { findUnique: vi.fn(async () => null), findFirst: vi.fn(async () => null) },
+    space: {
+      findUniqueOrThrow: async () => ({
+        organization: { allowPersonalMcp: true, allowCustomApis: true },
+      }),
+      findUnique: vi.fn(async () => null),
+      findFirst: vi.fn(async () => null),
+    },
     spaceMember: { findUnique: vi.fn(async () => ({ id: "member-1" })) },
     user: { findUnique: vi.fn(async () => null) },
     run: {

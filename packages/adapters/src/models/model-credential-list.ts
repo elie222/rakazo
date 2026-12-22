@@ -1,7 +1,7 @@
 import type { SecretStore } from "@rakazo/adapter-kit";
 import type { Actor, ModelCredential } from "@rakazo/contracts";
 import type { PrismaClient } from "@rakazo/db";
-import { comparePreferenceOrder, newestModelCredentialOrder } from "@rakazo/db";
+import { comparePreferenceOrder, newestModelCredentialOrder, personalModelIn } from "@rakazo/db";
 import { modelCredentialDto } from "./model-connect.js";
 import { loadModelDetails } from "./model-display.js";
 import { modelProviderAllowed, modelProviderAllowlist } from "./model-provider-allowlist.js";
@@ -9,9 +9,14 @@ import { resolveMemberMainModel } from "./model-roles.js";
 
 type ListDeps = { prisma: PrismaClient; secretStore: Pick<SecretStore, "load"> };
 
-async function loadConnections(deps: ListDeps, userId: string, runnable: boolean) {
+async function loadConnections(
+  deps: ListDeps,
+  actor: Pick<Actor, "userId" | "spaceId">,
+  runnable: boolean,
+) {
+  const { userId } = actor;
   const allRows = await deps.prisma.userModelCredential.findMany({
-    where: { userId },
+    where: personalModelIn(actor),
     include: { userPreferences: { where: { userId } } },
     orderBy: newestModelCredentialOrder,
   });
@@ -61,7 +66,7 @@ export async function listModelCredentials(
   actor: Pick<Actor, "userId" | "spaceId">,
   { showMainModel = false, runnable = false }: { showMainModel?: boolean; runnable?: boolean } = {},
 ): Promise<ModelCredential[]> {
-  const connections = loadConnections(deps, actor.userId, runnable);
+  const connections = loadConnections(deps, actor, runnable);
   const displayModelIds = async (secretId: string) => {
     const source = (await connections).details.get(secretId);
     return source?.kind === "openai_compatible" ? source.enabledModelIds : [];
@@ -86,27 +91,37 @@ export async function listModelCredentials(
     const runsMain = main?.credential && main.credential.id === row.id;
     const source = details.get(row.secretId);
     if (!source && runnable) return null;
-    const listed = modelCredentialDto(own, source);
-    // The connection running the main model shows that model, as apps read it,
-    // while its own model stays enabled.
+    // Keep the connection's implicit model in the list before deriving names and capabilities.
+    const display =
+      runsMain &&
+      own.defaultModel &&
+      (source?.kind === "openai_compatible" || source?.kind === "cli") &&
+      source.enabledModelIds &&
+      !source.enabledModelIds.includes(own.defaultModel)
+        ? { ...source, enabledModelIds: [...source.enabledModelIds, own.defaultModel] }
+        : source;
     const shown = runsMain
-      ? modelCredentialDto(
-          {
-            ...row,
-            isDefault: true,
-            defaultModel: main.modelId,
-            thinkingLevel: main.thinkingLevel ?? null,
-          },
-          source,
-        )
-      : listed;
+      ? {
+          ...row,
+          isDefault: true,
+          defaultModel: main.modelId,
+          thinkingLevel: main.thinkingLevel ?? null,
+        }
+      : own;
+    const credential = modelCredentialDto(shown, display);
     return {
-      ...shown,
-      ...(shown.enabledModelIds
+      ...credential,
+      ...(runsMain && own.defaultModel !== shown.defaultModel
+        ? { preferenceModelId: own.defaultModel }
+        : {}),
+      ...(runsMain &&
+      shown.defaultModel &&
+      display?.kind === "openai_compatible" &&
+      display.enabledModelIds &&
+      !display.enabledModelIds.includes(shown.defaultModel)
         ? {
-            enabledModelIds: [
-              ...new Set([...shown.enabledModelIds, ...(listed.enabledModelIds ?? [])]),
-            ],
+            displayOnlyModelId: shown.defaultModel,
+            enabledModelIds: credential.enabledModelIds?.filter((id) => id !== shown.defaultModel),
           }
         : {}),
       ...(preference ? { preferenceRank: preferenceRanks.get(preference.credentialId) } : {}),

@@ -9,6 +9,12 @@ import { ChangeLatch, threadTopic } from "../threads/event-stream.js";
 /** Who may see a roster change: every member of these Spaces, and these people. */
 export type RosterChange = { spaceIds?: readonly string[]; userIds?: readonly string[] };
 
+/**
+ * A chat-only burst updates the sidebar without invalidating Space membership. "own" says the
+ * member's own state (a mute or a snooze) may have changed too, which a hidden tab still re-reads.
+ */
+export type RosterSignal = "chat" | "own" | void;
+
 /** What a member's sidebar shows: their Spaces, and the chats in them. */
 export type RosterScope = { spaceIds: readonly string[]; threadIds: readonly string[] };
 
@@ -29,19 +35,22 @@ const PUBLISH_RETRY_MS = 15_000;
 export function publishRosterChange(
   realtime: RealtimeFanout | undefined,
   change: RosterChange,
-  options: { sleep?: (ms: number) => Promise<void> } = {},
+  options: { sleep?: (ms: number) => Promise<void>; waitForDelivery?: boolean } = {},
 ): Promise<void> {
   if (!realtime) return Promise.resolve();
   const topics = [
     ...(change.spaceIds ?? []).map(spaceTopic),
     ...(change.userIds ?? []).map(userTopic),
   ];
-  for (const topic of topics)
-    void retryWhileDatabaseUnavailable(() => realtime.publish(topic, ""), {
+  const deliveries = topics.map((topic) =>
+    retryWhileDatabaseUnavailable(() => realtime.publish(topic, ""), {
       source: "roster signal",
       waitMs: PUBLISH_RETRY_MS,
-      ...options,
-    }).catch((error: unknown) => getLogger().warn("roster signal not published", { error }));
+      sleep: options.sleep,
+    }).catch((error: unknown) => getLogger().warn("roster signal not published", { error })),
+  );
+  // Short-lived commands close their database pool on exit.
+  if (options.waitForDelivery) return Promise.all(deliveries).then(() => undefined);
   return Promise.resolve();
 }
 
@@ -79,17 +88,15 @@ export async function* followRosterChanges(
   loadScope: () => Promise<RosterScope>,
   signal?: AbortSignal,
   spacingMs = ROSTER_SIGNAL_SPACING_MS,
-): AsyncGenerator<{ own: boolean }> {
+): AsyncGenerator<RosterSignal> {
+  let rosterPending = false;
+  let ownPending = false;
   const latch = new ChangeLatch();
-  let ownSignal = false;
   const subscriptions = new Map<string, () => Promise<void>>();
   const watch = async () => {
     const scope = await loadScope();
-    const topics = new Set([
-      userTopic(userId),
-      ...scope.spaceIds.map(spaceTopic),
-      ...scope.threadIds.map(threadTopic),
-    ]);
+    const rosterTopics = new Set([userTopic(userId), ...scope.spaceIds.map(spaceTopic)]);
+    const topics = new Set([...rosterTopics, ...scope.threadIds.map(threadTopic)]);
     for (const [topic, unsubscribe] of subscriptions) {
       if (topics.has(topic)) continue;
       subscriptions.delete(topic);
@@ -97,10 +104,13 @@ export async function* followRosterChanges(
     }
     for (const topic of topics) {
       if (subscriptions.has(topic)) continue;
+      const roster = rosterTopics.has(topic);
+      const own = topic === userTopic(userId);
       subscriptions.set(
         topic,
         await realtime.subscribe(topic, () => {
-          if (topic === userTopic(userId)) ownSignal = true;
+          rosterPending ||= roster;
+          ownPending ||= own;
           latch.notify();
         }),
       );
@@ -109,8 +119,10 @@ export async function* followRosterChanges(
   try {
     await watch();
     let seen = latch.generation;
+    rosterPending = false;
+    ownPending = false;
     // The first signal tells the client push works, and covers what it missed while away.
-    yield { own: true };
+    yield "own";
     while (!signal?.aborted) {
       await latch.waitForChange(seen, IDLE_WAIT_MS, signal);
       if (signal?.aborted) return;
@@ -120,11 +132,13 @@ export async function* followRosterChanges(
         continue;
       }
       seen = latch.generation;
+      const chatOnly = !rosterPending;
+      const own = ownPending;
+      rosterPending = false;
+      ownPending = false;
       // A failed re-read keeps the chats already watched; the next wake tries again.
       await watch().catch(() => undefined);
-      const own = ownSignal;
-      ownSignal = false;
-      yield { own };
+      yield own ? "own" : chatOnly ? "chat" : undefined;
       await abortableDelay(spacingMs, signal);
     }
   } finally {

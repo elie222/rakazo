@@ -83,7 +83,12 @@ const unreachable = {
 function setup() {
   const prisma = {
     spacePolicy: { findUnique: async () => null, findMany: async () => [] },
-    space: { findUnique: vi.fn(async () => null) },
+    space: {
+      findUnique: vi.fn(async () => null),
+      findUniqueOrThrow: async () => ({
+        organization: { allowPersonalPlugins: true, allowPersonalMcp: true },
+      }),
+    },
     $executeRaw: vi.fn(),
     $queryRaw: vi.fn().mockResolvedValue([{ bypass: null }]),
     capabilityInstall: {
@@ -660,6 +665,9 @@ describe("plugin RPC boundary", () => {
       digest,
       config: { parts: ["connector"], mcpServers: updated?.config.mcpServers },
     } as never);
+    prisma.space.findUniqueOrThrow = async () => ({
+      organization: { allowPersonalPlugins: true, allowPersonalMcp: false },
+    });
     const withSkills = await setPluginParts(
       { ...deps, inspectOAuth: inspectOAuthRequirements, removeServers: vi.fn() },
       actor,

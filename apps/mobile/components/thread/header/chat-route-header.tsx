@@ -8,7 +8,7 @@ import { threadEdgeOptions } from "../../../lib/thread/scroll/thread-edges";
 import { NativeSymbol } from "../../native/native-symbol";
 import type { ChatTitleParams } from "./chat-header-title";
 import { ChatHeaderTitle } from "./chat-header-title";
-import { chatMenuLead, openInvite, threadHeaderRight } from "./thread-header-right";
+import { chatMenuLead, threadHeaderRight } from "./thread-header-right";
 
 /**
  * Whether the chat sits beside the chat list, whether that list is hidden, and whether a
@@ -29,6 +29,8 @@ export function chatRouteHeader(
   router: ImperativeRouter,
   canInvite = false,
 ): NativeStackNavigationOptions {
+  if (route.params && "sideThreadId" in route.params && route.params.sideThreadId)
+    return { title: t`Side chat`, ...threadEdgeOptions() };
   const params = (route.params ?? {}) as ChatTitleParams;
   const { groupId, botId } = params;
   const readOnly = params.readOnly === "1";
@@ -43,10 +45,14 @@ export function chatRouteHeader(
       color,
       onGroupSettings: () =>
         router.push({ pathname: "/group-settings", params: { groupId: groupId ?? "" } }),
-      onInvite: canInvite && botId ? () => openInvite(router) : undefined,
       menu:
         botId && !groupId && !readOnly
-          ? chatMenuLead(router, { botId, name: params.name ?? "" })
+          ? chatMenuLead(router, {
+              canInvite,
+              botId,
+              threadId: params.threadId,
+              name: params.name ?? "",
+            })
           : undefined,
       restore: readOnly ? { onPress: () => undefined } : undefined,
     }),

@@ -2,11 +2,12 @@ import { describe, expect, it, vi } from "vitest";
 import { loadAgentScratchpadContext } from "./scratchpad-context.js";
 
 /** Serves the rows a mock returns as the database would: filtered by the status asked for. */
-function scratchpadDeps(rows: () => Promise<{ status: string }[]>) {
+function scratchpadDeps(rows: () => Promise<{ status: string }[]>, previousTurn?: Date) {
   const byStatus = async ({ where }: { where: { status: string } }) =>
     (await rows()).filter((row) => row.status === where.status);
   return {
     prisma: {
+      run: { findFirst: async () => (previousTurn ? { createdAt: previousTurn } : null) },
       scratchpadItem: {
         findMany: byStatus,
         count: async (query: { where: { status: string } }) => (await byStatus(query)).length,
@@ -21,6 +22,28 @@ describe("scratchpad prompt context", () => {
     await expect(
       loadAgentScratchpadContext(scratchpadDeps(rows), { spaceId: "ws", botId: "bot" }),
     ).resolves.toBeUndefined();
+  });
+
+  it("shows only new user check-offs on the next user turn, even with no open work", async () => {
+    const scope = { spaceId: "ws", botId: "bot", memberUserId: "member" };
+    const rows = async () => [
+      { status: "done", title: "Old", userCompletedAt: new Date(1) },
+      { status: "done", title: "By bot", userCompletedAt: null },
+      { status: "done", title: "File <report>", userCompletedAt: new Date(3) },
+    ];
+    const deps = scratchpadDeps(rows, new Date(2));
+    expect(await loadAgentScratchpadContext(deps, scope)).toBeUndefined();
+    const turn = { ...scope, userTurnAt: new Date(4) };
+    const result = await loadAgentScratchpadContext(deps, turn);
+    expect(result).toContain("File &lt;report&gt;");
+    expect(result).not.toContain("Old");
+    expect(result).not.toContain("By bot");
+    expect(
+      await loadAgentScratchpadContext(scratchpadDeps(rows, turn.userTurnAt), {
+        ...scope,
+        userTurnAt: new Date(5),
+      }),
+    ).toBeUndefined();
   });
 
   it("renders open items, counts parked ones and excludes completed history", async () => {

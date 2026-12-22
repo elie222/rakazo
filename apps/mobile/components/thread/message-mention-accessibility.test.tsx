@@ -85,6 +85,7 @@ vi.mock("../../lib/pages/page-card", () => ({ PageCard: () => null }));
 vi.mock("./mcp-app-card", () => ({ McpAppCard: () => null }));
 
 import { MessageBubble } from "./message-bubble";
+import { QuoteLines } from "./reply-line";
 
 type BubbleProps = ComponentProps<typeof MessageBubble>;
 
@@ -154,6 +155,34 @@ describe("bots named in a sent message", () => {
     return surfaces.find((props) => props.accessible) as SurfaceProps | undefined;
   }
   const action = (actionName: string) => ({ nativeEvent: { actionName } });
+
+  it("keeps message actions on each quote button without a separate caption", () => {
+    const root = createRoot(container);
+    const actions = [{ name: "reply", label: "Reply" }];
+    act(() =>
+      root.render(
+        <QuoteLines
+          quotes={[
+            { messageId: "first", quote: "When?" },
+            { messageId: "second", quote: "Where?" },
+          ]}
+          color="white"
+          hasBody={false}
+          onJump={vi.fn()}
+          actionProps={{ accessibilityActions: actions, onAccessibilityAction: forwarded }}
+        />,
+      ),
+    );
+    const buttons = surfaces.filter((props) => props.accessibilityRole === "button");
+    expect(buttons).toHaveLength(2);
+    for (const button of buttons as SurfaceProps[]) {
+      expect(button.accessible).not.toBe(false);
+      expect(button.accessibilityActions).toEqual(actions);
+      button.onAccessibilityAction?.(action("reply"));
+    }
+    expect(forwarded).toHaveBeenCalledTimes(2);
+    act(() => root.unmount());
+  });
 
   it("offers each named bot as an action of the message, next to the message's own", () => {
     const props = surface("@Ada and @Ben, then @Ada again");

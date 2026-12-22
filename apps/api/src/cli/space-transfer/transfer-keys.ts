@@ -135,6 +135,15 @@ export class SealTranslator {
     return (await this.destination.secrets.put(plaintext, context(this.signal), { recordId })).ref;
   }
 
+  async openSpaceKey(row: Row) {
+    const context = keyContext(row);
+    return {
+      id: String(row.id),
+      ...context,
+      key: await this.source.spaceKeys.unwrap(wrapped(row), context),
+    };
+  }
+
   /** The row's space key wrapped by the destination's active master key, checked both ways. */
   async spaceKey(row: Row): Promise<{ masterKeyId: string; wrappedKey: string }> {
     const key = Buffer.from(await this.source.spaceKeys.unwrap(wrapped(row), keyContext(row)));

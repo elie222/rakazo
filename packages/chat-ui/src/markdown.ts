@@ -301,14 +301,18 @@ function urlLinkParts(text: string): PlainTextPart[] {
   return parts.length > 0 ? parts : [{ type: "text", value: text }];
 }
 
+function normalizeMarkdownUrl(url: string) {
+  return url.replace(/[\t\n\r]/g, "").trim();
+}
+
 export function sanitizeMarkdownUrl(url: string, allowRelative = false): string | undefined {
-  const value = url.trim();
+  const value = normalizeMarkdownUrl(url);
   const protocol = value.match(protocolPattern)?.[1]?.toLowerCase();
 
   if (protocol) return safeProtocols.has(protocol) ? value : undefined;
   if (
     allowRelative &&
-    (value.startsWith("/") ||
+    ((value.startsWith("/") && !/^\/[/\\]/.test(value)) ||
       value.startsWith("./") ||
       value.startsWith("../") ||
       value.startsWith("#"))
@@ -321,32 +325,30 @@ export function sanitizeMarkdownUrl(url: string, allowRelative = false): string 
 const httpUrlProtocols = new Set(["http:", "https:"]);
 
 function markdownLinkBase(appOrigin?: string | null) {
-  if (!appOrigin) return "https://app.invalid";
+  if (!appOrigin) return undefined;
   try {
     return new URL(appOrigin).origin;
   } catch {
-    return "https://app.invalid";
+    return undefined;
+  }
+}
+
+function externalMarkdownLink(url: string, appOrigin?: string | null): URL | undefined {
+  const value = normalizeMarkdownUrl(url);
+  if (!protocolPattern.test(value) && !/^[/\\]{2}/.test(value)) return undefined;
+  const base = markdownLinkBase(appOrigin);
+  try {
+    const parsed = new URL(value, base ?? "https://app.invalid");
+    if (!httpUrlProtocols.has(parsed.protocol)) return undefined;
+    if (parsed.origin === base) return undefined;
+    return parsed;
+  } catch {
+    return undefined;
   }
 }
 
 export function markdownLinkRequiresConfirmation(url: string, appOrigin?: string | null): boolean {
-  const value = url.trim();
-  if (!value) return false;
-  let parsed: URL;
-  try {
-    parsed = new URL(value, markdownLinkBase(appOrigin));
-  } catch {
-    return false;
-  }
-  if (!httpUrlProtocols.has(parsed.protocol)) return false;
-  const explicitDestination = /^[a-z][a-z\d+.-]*:/i.test(value) || value.startsWith("//");
-  if (!explicitDestination) return false;
-  if (!appOrigin) return true;
-  try {
-    return parsed.origin !== new URL(appOrigin).origin;
-  } catch {
-    return true;
-  }
+  return externalMarkdownLink(url, appOrigin) !== undefined;
 }
 
 /**
@@ -357,14 +359,18 @@ export function markdownLinkSite(url: string): string | undefined {
   return urlSite(url);
 }
 
+/** Sites a reader opens without the prompt, or "all" once they turned the prompt off. */
+export type TrustedLinkSites = readonly string[] | "all";
+
 /** Whether a link shows the external-link prompt: it leaves the app to a site not trusted. */
 export function markdownLinkNeedsPrompt(
   url: string,
   appOrigin?: string | null,
-  trustedSites: readonly string[] = [],
+  trustedSites: TrustedLinkSites = [],
 ): boolean {
-  if (!markdownLinkRequiresConfirmation(url, appOrigin)) return false;
-  const site = markdownLinkSite(url);
+  const destination = externalMarkdownLink(url, appOrigin);
+  if (!destination || trustedSites === "all") return false;
+  const site = markdownLinkSite(destination.href);
   return !site || !trustedSites.includes(site);
 }
 
@@ -408,11 +414,7 @@ export function sanitizeMarkdownImageUrl(url: string): string | undefined {
 const inlineImagePattern = /^data:image\/(?:png|gif|jpe?g|webp);base64,[a-z\d+/=]+$/i;
 const MAX_INLINE_IMAGE_URL_LENGTH = 1024 * 1024;
 
-/**
- * Markdown images in bot output never fetch on their own: an image URL can carry conversation
- * data to any host the moment a reply renders. Only embedded raster data renders at once; a
- * remote image waits for the reader's tap unless they turned on loading web images.
- */
+/** Embedded raster images need no network request, so the web image setting does not apply. */
 export function inlineMarkdownImageSrc(url: string): string | undefined {
   const value = url.trim();
   return value.length <= MAX_INLINE_IMAGE_URL_LENGTH && inlineImagePattern.test(value)
@@ -642,10 +644,13 @@ export function closeUnterminatedFence(markdown: string): string {
   return openFence ? `${markdown}\n${openFence.marker.repeat(openFence.length)}` : markdown;
 }
 
-/**
- * A fence explicitly marked as plain text, such as a draft email: it wraps in the body font. Every
- * other fence, including one with no language, keeps the monospaced font and sideways scrolling.
- */
-export function isProseFence(language: string): boolean {
-  return ["text", "txt", "plaintext"].includes(language.toLowerCase());
+/** Plain-text drafts wrap, but diagrams need fixed-width columns and horizontal scrolling. */
+export function isProseFence(language: string, code: string): boolean {
+  if (!["text", "txt", "plaintext"].includes(language.toLowerCase())) return false;
+
+  let drawingLines = 0;
+  for (const line of code.split("\n")) {
+    if (/[\u2500-\u257f]|\+[-=]{2,}\+|\|.*\|/.test(line) && ++drawingLines === 2) return false;
+  }
+  return true;
 }

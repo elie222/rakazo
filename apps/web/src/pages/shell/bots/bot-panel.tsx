@@ -23,7 +23,8 @@ import { useQuery } from "@tanstack/react-query";
 import { ChevronDown, ChevronLeft, ChevronRight, MoreHorizontal, Plus, X } from "lucide-react";
 import type { ComponentProps, ReactNode } from "react";
 import { Suspense, useEffect, useId, useRef, useState } from "react";
-import { BotEmailAddressField } from "../../../components/BotEmailAddressField";
+import { BotEmailAddressField, BotEmailRecipients } from "../../../components/BotEmailAddressField";
+import { ComputerAwake } from "../../../components/computers/ComputerAwake";
 import { ComputerHomeVersions } from "../../../components/computers/ComputerHomeVersions";
 import { ErrorBoundary, lazyOverlay, SectionLoadFailed } from "../../../components/ErrorBoundary";
 import { PagesList } from "../../../components/pages/PagesList";
@@ -33,7 +34,6 @@ import { lazyComponent } from "../../../lib/platform/preload-recovery";
 import { useSpaceQueries } from "../../../lib/query/query";
 import { errorText } from "../../../lib/query/user-error";
 import { useMemberLimits } from "../../../lib/spaces/space-policy";
-import { useLab } from "../../../lib/use-lab";
 import { ROUTINE_PREVIEW_COUNT, RoutineList } from "../../routines/RoutineList";
 import { PanelHeader } from "../panel-header";
 import { AvatarStudioPopover } from "./avatar-studio-popover";
@@ -51,6 +51,7 @@ import {
 import { BrowserRoutingSetting } from "./browser-routing-setting";
 import { InlineProfileField } from "./inline-profile-field";
 import { InstructionSettings } from "./instruction-settings";
+import { MeetingSpeechSettings } from "./meeting-speech-settings";
 import { MemorySuggestionsSection } from "./memory-suggestions-section";
 import { useMemberNotify } from "./use-member-notify";
 
@@ -172,7 +173,6 @@ export function BotSettings({
   useEffect(() => setDailyCheckIns(bot.dailyCheckIns ?? true), [bot.dailyCheckIns]);
   const [fleetManagement, setFleetManagement] = useState(bot.fleetManagement);
   useEffect(() => setFleetManagement(bot.fleetManagement), [bot.fleetManagement]);
-  const briefUpdatesLab = useLab("brief_updates");
   const [replyMode, setReplyMode] = useState(bot.replyMode);
   useEffect(() => setReplyMode(bot.replyMode), [bot.replyMode]);
   const [conversationMode, setConversationMode] = useState(bot.conversationMode);
@@ -183,9 +183,7 @@ export function BotSettings({
     readAloud: bot.autoSpeak || Boolean(bot.voiceId),
     dailyCheckIns: bot.dailyCheckIns === false,
     crossSpaceCommunication: bot.crossSpaceCommunication === false,
-    fleetManagement: !bot.fleetManagement,
     tools: (bot.disabledBuiltinTools ?? []).length > 0,
-    replyMode: bot.replyMode === "messages",
   };
   // Once shown, a row stays, so newer bot data can reveal one but never hide one mid-edit.
   const [changedBefore, setChangedBefore] = useState(changedNow);
@@ -194,9 +192,7 @@ export function BotSettings({
     dailyCheckIns: changedBefore.dailyCheckIns || changedNow.dailyCheckIns,
     crossSpaceCommunication:
       changedBefore.crossSpaceCommunication || changedNow.crossSpaceCommunication,
-    fleetManagement: changedBefore.fleetManagement || changedNow.fleetManagement,
     tools: changedBefore.tools || changedNow.tools,
-    replyMode: changedBefore.replyMode || changedNow.replyMode,
   };
   if (
     Object.entries(changed).some(([key, on]) => on !== changedBefore[key as keyof typeof changed])
@@ -637,7 +633,7 @@ export function BotSettings({
       {view === "pages" ? <PagesList botId={bot.id} /> : null}
       {/* Stays mounted so drafts and the open sections survive a visit to a whole list. */}
       <div hidden={view !== "settings"}>
-        <PanelHeader align="end">
+        <PanelHeader actionsOnly>
           <DropdownMenu>
             <DropdownMenuTrigger
               render={<Button variant="floating" size="icon-lg" aria-label={t`More actions`} />}
@@ -679,6 +675,7 @@ export function BotSettings({
           <div className="flex justify-center pb-4">
             <AvatarStudioPopover
               value={color}
+              name={name}
               identity={bot.id}
               status={bot.status}
               size={76}
@@ -715,6 +712,13 @@ export function BotSettings({
                 domain={email.domain}
                 address={email.address}
               />
+              {email.address && email.allowedRecipients ? (
+                <BotEmailRecipients
+                  key={bot.id}
+                  botId={bot.id}
+                  addresses={email.allowedRecipients}
+                />
+              ) : null}
             </div>
           ) : null}
         </div>
@@ -822,6 +826,7 @@ export function BotSettings({
                 onChange={(checked) => setComputerMode(checked ? "dedicated" : "team")}
               />
               {/* Read only once the settings are open: listing versions reads object storage. */}
+              {settingsOpen && canEdit ? <ComputerAwake botId={bot.id} /> : null}
               {settingsOpen ? <ComputerHomeVersions botId={bot.id} /> : null}
               {settingsOpen ? <BrowserRoutingSetting key={bot.id} botId={bot.id} /> : null}
               {changed.readAloud ? (
@@ -866,31 +871,27 @@ export function BotSettings({
                   }}
                 />
               ) : null}
-              {changed.fleetManagement ? (
-                <SwitchRow
-                  id={`${ids}-fleet-management`}
-                  label={<Trans>Manage other bots</Trans>}
-                  checked={fleetManagement}
-                  disabled={saving || !canEdit}
-                  onChange={(checked) => {
-                    setFleetManagement(checked);
-                    void enqueueSave({ fleetManagement: checked });
-                  }}
-                />
-              ) : null}
-              {changed.replyMode || briefUpdatesLab ? (
-                <SwitchRow
-                  id={`${ids}-brief-updates`}
-                  label={<Trans>Reply in short texts</Trans>}
-                  checked={replyMode === "messages"}
-                  disabled={saving || !canEdit}
-                  onChange={(checked) => {
-                    const next = checked ? "messages" : "chat";
-                    setReplyMode(next);
-                    void enqueueSave({ replyMode: next });
-                  }}
-                />
-              ) : null}
+              <SwitchRow
+                id={`${ids}-fleet-management`}
+                label={<Trans>Manage other bots</Trans>}
+                checked={fleetManagement}
+                disabled={saving || !canEdit}
+                onChange={(checked) => {
+                  setFleetManagement(checked);
+                  void enqueueSave({ fleetManagement: checked });
+                }}
+              />
+              <SwitchRow
+                id={`${ids}-brief-updates`}
+                label={<Trans>Reply in short texts</Trans>}
+                checked={replyMode === "messages"}
+                disabled={saving || !canEdit}
+                onChange={(checked) => {
+                  const next = checked ? "messages" : "chat";
+                  setReplyMode(next);
+                  void enqueueSave({ replyMode: next });
+                }}
+              />
               {/* Only someone who can switch it sees a shared bot's choice; a private bot always says so. */}
               {bot.canChangeConversationMode || conversationMode === "private" ? (
                 <ConversationModeRow
@@ -904,6 +905,7 @@ export function BotSettings({
                 />
               ) : null}
             </SettingsCard>
+            {settingsOpen ? <MeetingSpeechSettings botId={bot.id} canEdit={canEdit} /> : null}
             {canManageAccess && settingsOpen ? (
               <BotAccessSection
                 botId={bot.id}

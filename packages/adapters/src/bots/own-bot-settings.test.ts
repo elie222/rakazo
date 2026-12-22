@@ -520,3 +520,28 @@ it("update_bot persists a daily check-in opt-out and returns the saved value", a
   expect(result).toMatchObject({ ok: true, dailyCheckIns: false });
   expect((await readSettings({ ...bot, dailyCheckIns: false })).dailyCheckIns).toBe(false);
 });
+
+it("refuses a profile edit when access changed after the run started", async () => {
+  const update = vi.fn();
+  const result = await updateOwnBotFromTool(
+    {
+      prisma: {
+        thread: { findUnique: vi.fn(async () => ({ id: "thread-1" })) },
+        $transaction: (write: (tx: unknown) => Promise<unknown>) =>
+          write({
+            $queryRaw: async () => [
+              { id: "thread-1", userId: "owner", access: "space", spaceRole: "user" },
+            ],
+            bot: { update },
+          }),
+      },
+    } as never,
+    { id: "run-1", userId: "user-1", spaceId: "space-1", sourceMessageId: null },
+    "thread-1",
+    { id: "bot-1", name: "Scout" },
+    { name: "Changed" },
+    {} as never,
+  );
+  expect(result).toHaveProperty("error");
+  expect(update).not.toHaveBeenCalled();
+});

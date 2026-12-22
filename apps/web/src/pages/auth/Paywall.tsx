@@ -8,6 +8,7 @@ import { useState } from "react";
 import { AccountMenu } from "../../components/account/AccountMenu";
 import { CreditChoice } from "../../components/billing/CreditChoice";
 import { useSignOut } from "../../lib/auth/sign-out";
+import { desktopBridge } from "../../lib/platform/desktop";
 import type { RpcClient } from "../../lib/query/rpc";
 import { AuthFrame, submitClass } from "./Auth";
 
@@ -17,6 +18,7 @@ export function PaywallPage({
   dismissible = false,
   initialTier,
   initialInterval,
+  onDesktopCheckout,
 }: {
   status: BillingStatus;
   /** The space `status` was read for, so a choice bills the organization whose prices show. */
@@ -25,23 +27,37 @@ export function PaywallPage({
   dismissible?: boolean;
   initialTier?: ByokTier;
   initialInterval?: ByokInterval;
+  onDesktopCheckout?: () => void;
 }) {
+  function openBilling(url: string) {
+    if (desktopBridge()) onDesktopCheckout?.();
+    window.location.assign(url);
+  }
   // A new plan would bill beside the overdue one, so only the billing portal is offered.
   return status.funding !== undefined && !(paymentOverdue(status) && !dismissible) ? (
     <CreditChoice
       key={`${initialTier ?? ""}:${initialInterval ?? ""}`}
       status={status}
       client={client}
+      openBilling={openBilling}
       dismissible={dismissible}
       initialTier={initialTier}
       initialInterval={initialInterval}
     />
   ) : (
-    <LegacyPaywallPage status={status} client={client} />
+    <LegacyPaywallPage status={status} client={client} openBilling={openBilling} />
   );
 }
 
-function LegacyPaywallPage({ status, client }: { status: BillingStatus; client: RpcClient }) {
+function LegacyPaywallPage({
+  status,
+  client,
+  openBilling,
+}: {
+  status: BillingStatus;
+  client: RpcClient;
+  openBilling: (url: string) => void;
+}) {
   const { t, i18n } = useLingui();
   const [pending, setPending] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -56,10 +72,10 @@ function LegacyPaywallPage({ status, client }: { status: BillingStatus; client: 
     setPending(true);
     setError(null);
     try {
-      const { url } = await (target === "checkout"
-        ? client.billing.checkout()
-        : client.billing.portal());
-      window.location.assign(url);
+      const { url } = await client.billing[target](
+        desktopBridge() ? { client: "desktop" } : undefined,
+      );
+      openBilling(url);
     } catch {
       setError(t`Could not open billing`);
     } finally {

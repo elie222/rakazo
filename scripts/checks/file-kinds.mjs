@@ -2,3 +2,5 @@ export const isTestFile = (file) => /(?:\.(?:test|spec)\.[^/]+|(?:^|\/)test_[^/]
 
 export const isEvalFile = (file) =>
   /^packages\/testkit\/src\/(?:evals\/|cli\/(?:evals|approval-eval)\.ts$)/.test(file);
+
+export const isSizeExempt = (file) => isTestFile(file) || isEvalFile(file);

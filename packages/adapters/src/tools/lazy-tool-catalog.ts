@@ -599,6 +599,28 @@ export function uniquifyInstalledToolName(installId: string, toolName: string): 
   return `installed__${installId}__${toolName}`;
 }
 
+/** A saved qualified name still designates its own install when a collision disappears. */
+export function resolveInstalledAlias(call: ConnectorCall, entries: CatalogEntry[]) {
+  const entry = entries.find(({ tool }) => {
+    if (tool.name === call.tool) return true;
+    const id = tool.route?.resourceId;
+    return (
+      id &&
+      !tool.name.startsWith("installed__") &&
+      uniquifyInstalledToolName(id, tool.name) === call.tool
+    );
+  });
+  if (!entry) return undefined;
+  const resolved = resolveCatalogCall(
+    { ...call, args: { id: entry.id, arguments: call.args } },
+    entries,
+  );
+  // Check approval rules under both the current name and the one the watch saved.
+  if (resolved.tool.name !== call.tool)
+    resolved.tool = { ...resolved.tool, previousName: call.tool };
+  return resolved;
+}
+
 /**
  * Prefix a name that appears on more than one install, shares a built-in's name, or already
  * looks prefixed, so every surface uses the same name and no server can imitate a built-in or

@@ -31,6 +31,8 @@ export function botUpdateData(
     sectionId: input.sectionId,
     voiceId: input.voiceId,
     autoSpeak: input.autoSpeak,
+    speakInInternalMeetings: input.speakInInternalMeetings,
+    speakInExternalMeetings: input.speakInExternalMeetings,
     ...resolved.modelPatch,
     thinkingLevel: resolved.thinkingLevel,
     ...(input.teamChatAmbientEnabled !== undefined

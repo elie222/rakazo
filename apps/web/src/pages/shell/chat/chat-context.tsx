@@ -8,8 +8,8 @@ import {
   replyLineLabel,
 } from "@rakazo/core";
 import { cn, SectionHeading } from "@rakazo/ui-web";
-import { X } from "lucide-react";
-import { useEffect, useRef } from "react";
+import { ArrowUpLeft, ChevronDown, Quote, X } from "lucide-react";
+import { useEffect, useRef, useState } from "react";
 import type { ArtifactTarget } from "../../../lib/pages/artifact-open";
 import { useArtifactImage } from "../../../lib/pages/use-artifact-image";
 import { useNearViewport } from "../../../lib/use-near-viewport";
@@ -199,50 +199,71 @@ export function ReplyLine({
   );
 }
 
-/** A reply's picked quotes, each with its comment, inside the reply's bubble. */
 export function QuoteWells({
   quotes,
-  own,
   onJump,
 }: {
   quotes: readonly ReplyQuote[];
-  /** In your own bubble, which wears the chat's colour. */
-  own: boolean;
   onJump?: (id: string) => void;
 }) {
   const { t } = useLingui();
   return (
-    <ul aria-label={t`Quotes`} className="m-0 mb-2 flex list-none flex-col gap-1.5 p-0 last:mb-0">
-      {quotes.map((quote, index) => {
-        const excerpt = quote.quote.replace(/\s+/gu, " ");
-        return (
-          <li
-            // The same words can be quoted twice from different messages.
-            key={`${quote.messageId}:${index}`}
-            className={cn(
-              "rounded-xl px-3 py-2",
-              own ? "bg-chat-user-foreground/15" : "bg-foreground/5",
-            )}
-          >
-            <button
-              type="button"
-              data-testid="reply-quote"
-              aria-label={t`Jump to quoted message: ${excerpt.slice(0, 120)}`}
-              onClick={() => onJump?.(quote.messageId)}
-              // The excerpt is not this reply's own text, so it cannot be quoted from here.
-              className="block w-full truncate text-start text-body-sm opacity-80 select-none hover:underline"
-              dir="auto"
-            >
-              {excerpt}
-            </button>
-            {quote.comment ? (
-              <p className="m-0 mt-1 whitespace-pre-wrap wrap-anywhere" dir="auto">
-                {quote.comment}
-              </p>
-            ) : null}
-          </li>
-        );
-      })}
+    <ul
+      aria-label={t`Quotes`}
+      className="m-0 mb-3 flex min-w-0 list-none flex-col gap-5 p-0 last:mb-0"
+    >
+      {quotes.map((quote, index) => (
+        <QuotedPassage key={`${quote.messageId}:${index}`} quote={quote} onJump={onJump} />
+      ))}
     </ul>
+  );
+}
+
+function QuotedPassage({ quote, onJump }: { quote: ReplyQuote; onJump?: (id: string) => void }) {
+  const { t } = useLingui();
+  const [expanded, setExpanded] = useState(false);
+  const excerpt = quote.quote.replace(/\s+/gu, " ");
+  return (
+    <li className="min-w-0">
+      <div className="flex items-start gap-2 text-body-sm opacity-90">
+        <button
+          type="button"
+          data-testid="reply-quote"
+          aria-expanded={expanded}
+          onClick={() => setExpanded((value) => !value)}
+          className="flex min-w-0 flex-1 items-start gap-1.5 text-start select-none hover:underline"
+        >
+          <Quote aria-hidden className="mt-0.5 size-3.5 shrink-0" />
+          <span
+            className={cn(
+              "min-w-0 flex-1",
+              expanded ? "whitespace-pre-wrap wrap-anywhere" : "truncate",
+            )}
+            dir="auto"
+          >
+            {expanded ? quote.quote : excerpt}
+          </span>
+          <ChevronDown
+            aria-hidden
+            className={cn("mt-0.5 size-3.5 shrink-0", expanded && "rotate-180")}
+          />
+        </button>
+        {expanded && onJump ? (
+          <button
+            type="button"
+            aria-label={t`Jump to quoted message: ${excerpt.slice(0, 120)}`}
+            onClick={() => onJump(quote.messageId)}
+            className="rounded hover:bg-current/10"
+          >
+            <ArrowUpLeft className="size-4" />
+          </button>
+        ) : null}
+      </div>
+      {quote.comment ? (
+        <p className="m-0 mt-1 whitespace-pre-wrap wrap-anywhere" dir="auto">
+          {quote.comment}
+        </p>
+      ) : null}
+    </li>
   );
 }

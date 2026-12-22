@@ -37,7 +37,7 @@ describe("followRosterChanges", () => {
       0,
     );
     // Opening catches the client up, including a mute it missed while away.
-    expect((await iterator.next()).value).toEqual({ own: true });
+    expect((await iterator.next()).value).toBe("own");
     expect(fanout.topics()).toEqual([
       "roster-space:space-1",
       "roster-user:user-1",
@@ -49,19 +49,23 @@ describe("followRosterChanges", () => {
     scope = { spaceIds: ["space-1"], threadIds: ["thread-1", "thread-2"] };
     await fanout.publish("thread:thread-1", JSON.stringify({ cursor: 4 }));
     // Activity in a chat is shared news; a hidden tab can leave the roster alone.
-    expect((await next).value).toEqual({ own: false });
+    expect(await next).toEqual({ done: false, value: "chat" });
     expect(fanout.topics()).toContain("thread:thread-2");
 
     next = iterator.next();
     await flush();
-    await publishRosterChange(fanout as never, { spaceIds: ["space-1"] });
-    expect((await next).value).toEqual({ own: false });
+    // A chat signal must not hide a membership change in the same burst.
+    await Promise.all([
+      publishRosterChange(fanout as never, { spaceIds: ["space-1"] }),
+      fanout.publish("thread:thread-1", ""),
+    ]);
+    expect(await next).toEqual({ done: false, value: undefined });
 
     next = iterator.next();
     await flush();
     await publishRosterChange(fanout as never, { userIds: ["user-1"] });
     // The member's own mute or snooze: a hidden tab must read this one.
-    expect((await next).value).toEqual({ own: true });
+    expect((await next).value).toBe("own");
     await iterator.return(undefined);
     expect(fanout.topics()).toEqual([]);
   });
@@ -174,9 +178,8 @@ describe("publishRosterChange", () => {
     await publishRosterChange(
       fanout as never,
       { spaceIds: ["space-1"], userIds: ["user-1"] },
-      { sleep: async () => {} },
+      { sleep: async () => {}, waitForDelivery: true },
     );
-    await flush();
     expect(calls).toEqual(["roster-space:space-1", "roster-user:user-1", "roster-space:space-1"]);
   });
 });

@@ -15,6 +15,7 @@ const snoozing = vi.hoisted(() => new Set<string>());
 const muted = vi.hoisted(() => new Map<string, boolean>());
 vi.mock("@rakazo/db", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@rakazo/db")>()),
+  runAsSystem: (_reason: string, action: () => unknown) => action(),
   countUnreadInboxChats: async (_: unknown, { userId }: { userId: string }) =>
     userId === "user-1" ? 2 : 5,
   ensureMemberThread: async () => "member-thread",
@@ -125,6 +126,33 @@ function deps({
 }
 
 describe("notifyRun chat alerts", () => {
+  it("checks each phone recipient against the saved reply after the live alert", async () => {
+    const { value, send } = deps({ members: ["user-1", "user-2"] });
+    const findFirst = vi
+      .fn()
+      .mockResolvedValueOnce({ seq: 4, thread: { reads: [{ lastReadSeq: 4 }] } })
+      .mockResolvedValueOnce({ seq: 4, thread: { reads: [{ lastReadSeq: 3 }] } })
+      .mockResolvedValueOnce({ seq: 4, thread: { reads: [] } })
+      .mockResolvedValueOnce(null);
+    Object.assign(value.prisma, { message: { findFirst } });
+    vi.useFakeTimers();
+    try {
+      await notifyRun(value, run, { ...message, messageId: "reply" });
+      expect(findFirst).not.toHaveBeenCalled();
+      const [first, second] = send.mock.calls.map(([notice]) => notice.skipPhonePush);
+      const decision = first?.();
+      vi.advanceTimersByTime(1499);
+      expect(findFirst).not.toHaveBeenCalled();
+      await vi.advanceTimersByTimeAsync(1);
+      await expect(decision).resolves.toBe(true);
+      await expect(second?.()).resolves.toBe(false);
+      await expect(second?.()).resolves.toBe(false);
+      await expect(second?.()).resolves.toBe(true);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it("publishes the alert for open apps alongside the push", async () => {
     const { value, publish, send } = deps();
     await notifyRun(value, run, message);
@@ -295,6 +323,19 @@ describe("notifications in a shared Space", () => {
       expect(recipients(send)).toEqual(["user-1"]);
       expect(publish.mock.calls.map((call) => (call as unknown[])[0])).toEqual(["user-1"]);
     }
+  });
+
+  it("limits pushes and live alerts to named space members", async () => {
+    const { value, publish, send } = deps({ members: [...shared, "user-3"] });
+    await notifyMemberMessage(value, {
+      spaceId: "space-1",
+      threadId: "thread-1",
+      authorUserId: "user-1",
+      text: "@Bea",
+      alertUserIds: ["user-2", "outside"],
+    });
+    expect(recipients(send)).toEqual(["user-2"]);
+    expect(publish).toHaveBeenCalledTimes(1);
   });
 
   it("pushes Ada's message to Bea, never to Ada or someone outside the Space", async () => {

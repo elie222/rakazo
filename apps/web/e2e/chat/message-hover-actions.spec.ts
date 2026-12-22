@@ -502,6 +502,7 @@ test("a reaction receipt refreshes live work and exposes Stop", async ({ page },
     const response = await route.fetch();
     const body = await response.json();
     if (reacted) {
+      const startedAt = new Date(Date.now() - 12_000).toISOString();
       const run = {
         id: "reaction-run",
         botId,
@@ -513,12 +514,22 @@ test("a reaction receipt refreshes live work and exposes Stop", async ({ page },
         modelProvider: null,
         modelId: null,
         error: null,
-        startedAt: new Date().toISOString(),
+        startedAt,
         completedAt: null,
-        createdAt: new Date().toISOString(),
+        createdAt: startedAt,
       };
       body.json.run = run;
       body.json.activeRuns = [run];
+      body.json.messages.push({
+        id: `progress:${run.id}`,
+        threadId: run.threadId,
+        runId: run.id,
+        botId,
+        role: "bot",
+        seq: 0,
+        createdAt: startedAt,
+        blocks: [{ kind: "steps", steps: [{ label: "Web search", count: 2 }] }],
+      });
     }
     await route.fulfill({ response, json: body });
   });
@@ -526,5 +537,30 @@ test("a reaction receipt refreshes live work and exposes Stop", async ({ page },
   await rail.getByRole("button", { name: "React" }).click();
   await page.getByRole("button", { name: "🎉", exact: true }).click();
   await expect(page.getByRole("button", { name: "Stop", exact: true })).toBeVisible();
+  await expect(page.getByRole("status").filter({ hasText: "Web searches" })).toHaveText(
+    "Web searches · 2",
+  );
   await captureScreenshot(page, testInfo, "reaction-run-working");
+});
+
+test("sharing a reply opens the new page with access still private", async ({ page }, testInfo) => {
+  await signup(page, `reply-page-${Date.now()}@rakazo.test`, "password12", "Page Owner");
+  await completeOnboarding(page);
+  await page.getByRole("button", { name: /Day-to-day work/ }).click();
+  const row = page
+    .getByTestId("transcript")
+    .locator("[data-message-id]")
+    .filter({ hasText: /Got it\./ })
+    .first();
+  await expect(row).toBeVisible({ timeout: 20_000 });
+  const rail = await revealHoverRail(row);
+  await rail.getByRole("button", { name: "More" }).click();
+  await page.getByRole("menuitem", { name: "Share as page" }).click();
+  const confirm = page.getByRole("alertdialog");
+  await expect(confirm).toBeVisible();
+  await captureScreenshot(page, testInfo, "reply-page-confirm");
+  await confirm.getByRole("button", { name: "Create page" }).click();
+  const share = page.getByTestId("page-share");
+  await expect(share.getByRole("radio", { name: /Only you/ })).toBeChecked();
+  await captureScreenshot(page, testInfo, "reply-page-private");
 });

@@ -1,7 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 import {
   addScratchpadItemFromTool,
-  completeScratchpadItemFromTool,
   listScratchpadItems,
   listScratchpadItemsFromTool,
   removeScratchpadItemFromTool,
@@ -116,9 +115,9 @@ describe("scratchpad tools store", () => {
       item: expect.objectContaining({ title: "Draft v2", status: "parked" }),
     });
 
-    const completed = await completeScratchpadItemFromTool(
+    const completed = await updateScratchpadItemFromTool(
       { prisma: prisma as never },
-      { spaceId: "ws", botId: "bot", userId: "user", itemId: "item-1" },
+      { status: "done", spaceId: "ws", botId: "bot", userId: "user", itemId: "item-1" },
     );
     expect(completed).toEqual({
       item: expect.objectContaining({ status: "done" }),

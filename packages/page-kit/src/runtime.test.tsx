@@ -152,18 +152,23 @@ it("reports repeated headings separately and finds a pending anchor after a reve
     window.RakazoPage!.mount({
       code: pageViewerCode(`
         export default function Report() {
-          return <><h2>Timeline</h2><div className="collapsed"><h2>Timeline</h2></div></>;
+          return <section>
+            <h2>Timeline</h2>
+            <section className="collapsed"><h3>Timeline</h3><p>Launch in August</p></section>
+            <p>Overall schedule</p>
+          </section>;
         }
       `),
       theme: "light",
       errorTitle: "Page error",
       review: true,
+      commentLabel: "Comment",
       reviewAnchor: "Timeline",
       reviewAnchorOccurrence: 1,
     });
     await flush();
   });
-  const [first, second] = document.querySelectorAll("h2");
+  const [first, second] = document.querySelectorAll("h2,h3");
   first!.scrollIntoView = () => scrolled(first);
   second!.scrollIntoView = () => scrolled(second);
   const firstAnchor = { section: "Timeline", sectionOccurrence: 0 };
@@ -191,6 +196,30 @@ it("reports repeated headings separately and finds a pending anchor after a reve
       sections: ["Timeline", "Timeline"],
       anchors: [firstAnchor, { section: "Timeline", sectionOccurrence: 1 }],
     },
+    "*",
+  );
+
+  const action = document.querySelector<HTMLButtonElement>(".rk-selection-comment")!;
+  function selectText(paragraph: Element, start: number, text: string) {
+    const range = document.createRange();
+    range.setStart(paragraph.firstChild!, start);
+    range.setEnd(paragraph.firstChild!, start + text.length);
+    range.getBoundingClientRect = () => new DOMRect(20, 60, 100, 20);
+    window.getSelection()!.addRange(range);
+    document.dispatchEvent(new Event("selectionchange"));
+    expect(action.hidden).toBe(false);
+    action.click();
+    expect(action.hidden).toBe(true);
+  }
+
+  selectText(wrapper.querySelector("p")!, 10, "August");
+  expect(posted).toHaveBeenLastCalledWith(
+    { type: "rakazo-page:comment", text: "August", section: "Timeline", sectionOccurrence: 1 },
+    "*",
+  );
+  selectText(wrapper.nextElementSibling!, 0, "Overall schedule");
+  expect(posted).toHaveBeenLastCalledWith(
+    { type: "rakazo-page:comment", text: "Overall schedule", ...firstAnchor },
     "*",
   );
 });

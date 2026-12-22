@@ -65,10 +65,10 @@ describe("notifications.subscribe", () => {
       await new Promise((resolve) => signal.addEventListener("abort", resolve));
     });
     const followRosterChanges = vi.fn(async function* () {
-      yield { own: true };
+      yield "own" as const;
       roster.resolve();
       await flush();
-      yield { own: false };
+      yield "chat" as const;
     });
     const client = createRouterClient(
       createRouter({
@@ -81,7 +81,7 @@ describe("notifications.subscribe", () => {
       const iterator = (await client.notifications.subscribe())[Symbol.asyncIterator]();
       expect((await iterator.next()).value).toEqual({ type: "roster", own: true });
       expect((await iterator.next()).value).toEqual({ type: "alert", alert });
-      expect((await iterator.next()).value).toEqual({ type: "roster", own: false });
+      expect((await iterator.next()).value).toEqual({ type: "roster", chatOnly: true });
       expect(followRosterChanges).toHaveBeenCalledWith(actor.userId, expect.any(AbortSignal));
     } finally {
       controller.abort();
@@ -95,9 +95,9 @@ describe("notifications.subscribe", () => {
       await flush();
       yield alert;
     });
-    const followRosterChanges = vi.fn(async function* (): AsyncGenerator<{ own: boolean }> {
+    const followRosterChanges = vi.fn(async function* (): AsyncGenerator<void> {
       await Promise.reject(new Error("roster lookup failed"));
-      yield { own: false };
+      yield;
     });
     const client = createRouterClient(
       createRouter({

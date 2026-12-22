@@ -865,6 +865,12 @@ describe("matchesArtifactDateFilter", () => {
     expect(matchesArtifactDateFilter(day(5), wednesday, "week", 1)).toBe(true);
   });
 
+  it("excludes the next week even if the viewer's clock is behind", () => {
+    expect(matchesArtifactDateFilter(day(11), wednesday, "week", 0)).toBe(false);
+    expect(matchesArtifactDateFilter(day(11), wednesday, "week", 1)).toBe(true);
+    expect(matchesArtifactDateFilter(day(12), wednesday, "week", 1)).toBe(false);
+  });
+
   it("counts days across a month boundary", () => {
     const sunday = { year: 2026, month: 1, date: 1, weekday: 0 };
     const saturday = { year: 2026, month: 0, date: 31, weekday: 6 };

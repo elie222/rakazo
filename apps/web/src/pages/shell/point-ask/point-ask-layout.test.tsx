@@ -18,12 +18,13 @@ it.each(["composing", "panel"] as const)(
         disconnect() {}
       },
     );
+    const navigate = vi.fn();
     const pointAsk = {
       bridge: { layout: vi.fn(async () => {}) } as unknown as RakazoDesktopPointAsk,
       state: {
         session: 2,
         phase,
-        botId: null,
+        botId: "bot-1",
         sources: [
           { key: "pick-1", source: { app: "Chromium", role: "text", label: "Search mail" } },
           {
@@ -35,7 +36,7 @@ it.each(["composing", "panel"] as const)(
       },
       bots: [{ id: "bot-1", name: "Bot", color: "#123456" }],
       active: undefined,
-      open: vi.fn(),
+      navigate,
       icons: new Map(),
       since: null,
       sending: false,
@@ -48,6 +49,8 @@ it.each(["composing", "panel"] as const)(
           <PointAskLayout pointAsk={pointAsk} transcript={null} composer={<textarea />} />,
         ),
       );
+      if (phase === "composing") expect(navigate).toHaveBeenCalledWith("/app/bot-1");
+      else expect(navigate).not.toHaveBeenCalled();
       expect(host.querySelector("textarea")).not.toBeNull();
       expect(host.textContent).not.toContain("Search mail");
       expect(host.querySelector("img")).toBeNull();
@@ -59,6 +62,58 @@ it.each(["composing", "panel"] as const)(
     }
   },
 );
+
+it("keeps the focused draft when live control becomes available or goes away", async () => {
+  vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+  vi.stubGlobal(
+    "ResizeObserver",
+    class {
+      observe() {}
+      disconnect() {}
+    },
+  );
+  const host = document.body.appendChild(document.createElement("div"));
+  const root = createRoot(host);
+  const active = { id: "bot", name: "Bot" };
+  const pointAsk = {
+    bridge: { layout: vi.fn(async () => {}) },
+    state: {
+      session: 2,
+      phase: "composing",
+      botId: active.id,
+      liveDeviceId: "device",
+      sources: [{ key: "pick", source: { app: "Notes", role: "text", label: "Title" } }],
+    },
+    active,
+    bots: [active],
+    navigate: vi.fn(),
+  } as unknown as PointAsk;
+  const show = (live: boolean) =>
+    act(async () =>
+      root.render(
+        <PointAskLayout
+          pointAsk={{ ...pointAsk, live }}
+          transcript={null}
+          composer={<textarea name="chat-message" />}
+        />,
+      ),
+    );
+  try {
+    await show(false);
+    const input = host.querySelector("textarea")!;
+    input.focus();
+    input.value = "unsent draft";
+    await show(true);
+    expect(host.querySelector("button")).not.toBeNull();
+    expect(document.activeElement).toBe(input);
+    await show(false);
+    expect(host.querySelector("textarea")?.value).toBe("unsent draft");
+  } finally {
+    await act(async () => root.unmount());
+    host.remove();
+    vi.unstubAllGlobals();
+  }
+});
 
 it("types what the user typed over the picker once the composer can take it", async () => {
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
@@ -77,7 +132,7 @@ it("types what the user typed over the picker once the composer can take it", as
       state: { session, phase: "composing", botId: null, sources: [], typed },
       bots: [{ id: "bot-1", name: "Bot", color: "#123456" }],
       active: undefined,
-      open: vi.fn(),
+      navigate: vi.fn(),
       icons: new Map(),
       since: null,
       sending: false,
@@ -106,6 +161,26 @@ it("types what the user typed over the picker once the composer can take it", as
   } finally {
     await act(async () => root.unmount());
     host.remove();
+    vi.unstubAllGlobals();
+  }
+});
+
+it("waits for desktop launch state before showing chat requirements", async () => {
+  vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+  const host = document.createElement("div");
+  const root = createRoot(host);
+  const pointAsk = {
+    bridge: {},
+    state: { session: 0, phase: "picking", botId: null, sources: [] },
+    bots: [],
+  } as unknown as PointAsk;
+  try {
+    await act(async () =>
+      root.render(<PointAskLayout pointAsk={pointAsk} transcript={null} composer={null} />),
+    );
+    expect(host.childElementCount).toBe(0);
+  } finally {
+    await act(async () => root.unmount());
     vi.unstubAllGlobals();
   }
 });

@@ -193,6 +193,8 @@ describe("this computer's screen on the desktop app's own server", () => {
     });
     const older = gateway(paired(olderThanHost));
     expect(await older.pairedSince("user")).toEqual(olderThanHost);
+    expect(await older.pairedSince("user", HOST_COMPUTER_DEVICE_ID)).toEqual(grantedAt);
+    expect(await gateway(paired(null)).pairedSince("user", "laptop")).toBeNull();
     expect((await older.connected("user"))?.deviceId).toBe("laptop");
     expect(
       await collect(

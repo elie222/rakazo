@@ -26,7 +26,9 @@ export async function withNewestThreadMessages<T extends { thread: { id: string 
   parents: T[],
   limit: number,
 ) {
-  const threadIds = parents.flatMap((parent) => (parent.thread ? [parent.thread.id] : []));
+  const threadIds = [
+    ...new Set(parents.flatMap((parent) => (parent.thread ? [parent.thread.id] : []))),
+  ];
   const loaded =
     threadIds.length === 0
       ? []

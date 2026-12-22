@@ -1,5 +1,6 @@
 import { Trans, useLingui } from "@lingui/react/macro";
 import type { MailLabelDto, MailMailboxDto, MailThreadDetailDto } from "@rakazo/contracts";
+import { formatMailTimestamp } from "@rakazo/core";
 import {
   Badge,
   Button,
@@ -38,38 +39,7 @@ import { WindowChrome } from "../../../components/WindowChrome";
 import { desktopBridge } from "../../../lib/platform/desktop";
 import { useSave } from "../../../lib/query/query";
 import { EmailBodyFrame } from "./EmailBodyFrame";
-
-export function formatMailTimestamp(iso: string): string {
-  const date = new Date(iso);
-  if (Number.isNaN(date.getTime())) return "";
-  const now = new Date();
-  const sameDay =
-    date.getFullYear() === now.getFullYear() &&
-    date.getMonth() === now.getMonth() &&
-    date.getDate() === now.getDate();
-  if (sameDay) {
-    return date.toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit" });
-  }
-  const sameYear = date.getFullYear() === now.getFullYear();
-  return date.toLocaleDateString(undefined, {
-    month: "short",
-    day: "numeric",
-    ...(sameYear ? {} : { year: "numeric" }),
-  });
-}
-
-/** Takes the address out of a pasted `Name <address>`; the server accepts bare addresses only. */
-function parseRecipientInput(raw: string): string[] {
-  return raw
-    .replace(/"[^"]*"/g, "")
-    .split(/[,;]/)
-    .flatMap((entry) => {
-      const named = [...entry.matchAll(/<([^<>]*)>/g)].map((match) => match[1]!);
-      return named.length > 0 ? named : entry.split(/\s+/);
-    })
-    .map((entry) => entry.trim())
-    .filter(Boolean);
-}
+import { parseRecipientInput } from "./recipient-input";
 
 export function ThreadViewer({
   detail,
@@ -383,7 +353,7 @@ export function ComposeMailDialog({
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="max-h-[calc(100%-2rem)] overflow-y-auto sm:max-w-[600px]">
+      <DialogContent className="max-h-[calc(100%-2rem)] overflow-y-auto pointer-fine:max-h-[calc(100%-5rem)] sm:max-w-[600px]">
         <DialogHeader>
           <DialogTitle>
             <Trans>New email</Trans>

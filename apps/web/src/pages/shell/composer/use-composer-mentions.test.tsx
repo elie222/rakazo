@@ -37,6 +37,16 @@ function fixture(space: string) {
       connections: { catalog: async () => [], list: async () => [] },
     },
     queries: {
+      spaces: {
+        members: {
+          list: {
+            queryOptions: () => ({
+              queryKey: [space, "members"],
+              queryFn: async () => ({ members: [] }),
+            }),
+          },
+        },
+      },
       routines: {
         list: {
           queryOptions: ({ input }: { input: { botId: string } }) => ({
@@ -52,7 +62,6 @@ function fixture(space: string) {
     },
     bots,
     groups: [],
-    inGroup: false,
     groupId: undefined,
     integrationsOpen: false,
     initialBotsLoaded: true,

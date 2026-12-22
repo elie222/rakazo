@@ -181,6 +181,21 @@ describe("createUpdaterClient", () => {
       },
     });
     await expect(unreachableClient.status()).resolves.toMatchObject({ available: false });
+
+    const unreadableEnvClient = createUpdaterClient({
+      updaterUrl: "http://updater:7092",
+      updaterToken: "fake-updater-token-00000000000000000000",
+      revision: undefined,
+      fetch: async () =>
+        new Response(JSON.stringify({ error: "Could not read the deployment environment file." }), {
+          status: 400,
+          headers: { "content-type": "application/json" },
+        }),
+    });
+    await expect(unreadableEnvClient.status()).rejects.toMatchObject({
+      code: "BAD_REQUEST",
+      message: "Could not read the deployment environment file.",
+    });
     await expect(unreachableClient.check()).rejects.toMatchObject({ code: "SERVICE_UNAVAILABLE" });
   });
 });

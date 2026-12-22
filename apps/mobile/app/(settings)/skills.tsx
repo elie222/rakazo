@@ -18,7 +18,9 @@ import { BotTemplateIcon } from "../../components/bots/bot-template-icon";
 import { PluginIcon } from "../../components/integrations/plugin-icon";
 import { SkillSymbol } from "../../components/integrations/skill-symbol";
 import { NativeActionButton } from "../../components/native/native-action-button";
+import { NativeSymbol } from "../../components/native/native-symbol";
 import { SettingsScreen } from "../../components/settings/settings-screen";
+import { EmptyState } from "../../components/ui/empty-state";
 import { ListSearchInput } from "../../components/ui/list-search-input";
 import { LoadFailure } from "../../components/ui/load-failure";
 import { LoadingIndicator } from "../../components/ui/loading-indicator";
@@ -210,6 +212,9 @@ export default function SkillsScreen() {
           onPress={() => router.push("/skill")}
           style={({ pressed }) => [styles.row, pressed && styles.pressed]}
         >
+          <View style={styles.skillMark}>
+            <NativeSymbol ios="plus" android="add" size={17} color={native.label} />
+          </View>
           <Text style={[styles.title, styles.grow]}>{t`New skill`}</Text>
           <Chevron />
         </Pressable>
@@ -289,7 +294,7 @@ export default function SkillsScreen() {
       !waitingForDirectory &&
       packs.length === 0 &&
       directoryResults.length === 0 ? (
-        <Text style={styles.secondary}>{t`No skills match your search.`}</Text>
+        <EmptyState message={t`No skills match your search.`} />
       ) : null}
       {directoryResults.length ? (
         <View testID="skill-directory-results" style={styles.list}>

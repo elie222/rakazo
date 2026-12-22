@@ -44,6 +44,7 @@ vi.mock("@rakazo/ui-web", () => {
     DialogTitle: Box,
     SectionHeading: Box,
     Spinner: () => <span role="status" />,
+    cn: (...classes: unknown[]) => classes.filter(Boolean).join(" "),
   };
 });
 vi.mock("../integrations/plugin-marketplace", () => ({ PluginLogo: () => null, ROW_HOVER: "" }));
@@ -91,7 +92,10 @@ async function render(listed: BotTemplateListing = template) {
   await act(async () =>
     container.querySelector<HTMLButtonElement>('[data-testid="bot-template-card"]')!.click(),
   );
-  return { close: () => act(async () => root.render(tree(false))) };
+  return {
+    close: () => act(async () => root.render(tree(false))),
+    reopen: () => act(async () => root.render(tree(true))),
+  };
 }
 
 beforeEach(() => {
@@ -193,4 +197,24 @@ it("shows the bot's description and each skill's description among what a templa
   await act(async () => rows[1]!.click());
   expect(container.textContent).toContain("Writes the digest.");
   expect(container.textContent).toContain("Skill steps.");
+});
+
+it("offers Open when creation finishes after the picker has reopened", async () => {
+  const creating = deferred<{ bot: Bot; created: boolean }>();
+  bots.createFromTemplate.mockReturnValue(creating.promise);
+  const dialog = await render();
+  await act(async () => button("Create bot")!.click());
+  await dialog.close();
+  await dialog.reopen();
+  await vi.waitFor(() => expect(bots.templates).toHaveBeenCalledTimes(2));
+  await act(async () =>
+    container.querySelector<HTMLButtonElement>('[data-testid="bot-template-card"]')!.click(),
+  );
+  expect(button("Create bot")).toBeTruthy();
+
+  bots.templates.mockResolvedValue([{ ...template, botId: made.id }]);
+  await act(async () => creating.resolve({ bot: made, created: true }));
+  await vi.waitFor(() => expect(bots.list).toHaveBeenCalledTimes(2));
+  await vi.waitFor(() => expect(button("Open")).toBeTruthy());
+  expect(onOpenBot).not.toHaveBeenCalled();
 });

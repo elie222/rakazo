@@ -1,6 +1,7 @@
 import type { NotificationMessage } from "@rakazo/adapter-kit";
 import type { MessageBlock } from "@rakazo/contracts";
 import {
+  abortableDelay,
   BACKGROUND_HELPER_TRIGGER,
   displayName,
   isBackgroundRunTrigger,
@@ -258,8 +259,7 @@ export async function notifyRun(
 }
 
 /**
- * Another member's message in a chat: everyone else in the Space hears about it, as they would a
- * reply. Nothing goes to the person who wrote it, or anywhere when the chat is muted.
+ * A group mention limits alerts to the people named. Nothing goes to the person who wrote it, or anywhere when the chat is muted.
  */
 export async function notifyMemberMessage(
   deps: Pick<ExecutorDeps, "prisma" | "events" | "notifications">,
@@ -269,11 +269,13 @@ export async function notifyMemberMessage(
     authorUserId: string;
     text: string;
     messageId?: string;
+    alertUserIds?: string[];
   },
 ) {
   if (!deps.notifications && !deps.events.publishChatAlert) return;
   const recipients = (await spaceMemberIds(deps.prisma, input.spaceId)).filter(
-    (userId) => userId !== input.authorUserId,
+    (userId) =>
+      userId !== input.authorUserId && (!input.alertUserIds || input.alertUserIds.includes(userId)),
   );
   if (!recipients.length) return;
   const [thread, author] = await Promise.all([
@@ -443,7 +445,9 @@ async function deliverChatNotice(
   // Team-chat runs live on an external conversation thread; the mobile push route opens the bot's
   // own chat, where this message ID cannot be resolved.
   const { messageId: _externalMessageId, ...withoutMessageId } = input.message;
-  const message = input.externalConversationId ? withoutMessageId : input.message;
+  const message: NotificationMessage = input.externalConversationId
+    ? withoutMessageId
+    : input.message;
   // News in a chat waits for whoever snoozed or muted it. Questions, takeovers and failures only
   // go to the person whose run it is, which `notifyRun` already let through.
   const holds =
@@ -480,6 +484,26 @@ async function deliverChatNotice(
     }));
   const notifications = deps.notifications;
   if (!notifications || !recipients.length) return;
+  // One deadline across recipient batches. A later reply cannot postpone this one.
+  const readBy = Date.now() + 1500;
+  const replyId = message.kind === "completion" && message.runId ? message.messageId : undefined;
+  async function skipPhonePush(replyId: string, userId: string) {
+    const remaining = readBy - Date.now();
+    if (remaining > 0) await abortableDelay(remaining);
+    // Each recipient owns their read position, even when someone else started the run.
+    const reply = await runAsSystem("check whether a push recipient saw the reply", () =>
+      deps.prisma.message.findFirst({
+        where: { id: replyId, threadId: message.threadId, thread: { spaceId } },
+        select: {
+          seq: true,
+          thread: {
+            select: { reads: { where: { userId }, select: { lastReadSeq: true } } },
+          },
+        },
+      }),
+    );
+    return !reply || (reply.thread.reads[0]?.lastReadSeq ?? -1) >= reply.seq;
+  }
   const sender = bot && (await notificationIdentity(bot));
   const deliver = async ({ userId, alertPublishedAt }: (typeof recipients)[number]) => {
     // The icon shows what the inbox shows: unread chats across the user's Spaces. Without a
@@ -493,6 +517,7 @@ async function deliverChatNotice(
         {
           ...message,
           alertPublishedAt,
+          skipPhonePush: replyId ? () => skipPhonePush(replyId, userId) : undefined,
           ...(sender ? { sender } : {}),
           ...notificationChat(message.kind, groupId, input.externalConversationId),
           ...(badge === undefined ? {} : { badge }),

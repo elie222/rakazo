@@ -24,7 +24,7 @@ import {
   voiceUnreachable,
 } from "../../../voice/voice-http.js";
 import type { VoiceProviderDefinition } from "../../../voice/voice-provider-descriptor.js";
-import { openXaiRealtimeSession } from "./xai-realtime.js";
+import { openXaiRealtimeSession, XAI_REALTIME_MODEL } from "./xai-realtime.js";
 
 export const XAI_VOICE_PROVIDER_ID = "xai";
 const TRANSCRIPTION_MODEL = "grok-voice-transcribe-2.0";
@@ -168,6 +168,12 @@ function xaiRequestError(status: number, what: string, body: unknown): Error {
 }
 
 export const xaiVoice: VoiceProviderDefinition = {
+  liveRate: {
+    model: XAI_REALTIME_MODEL,
+    microsPerUnit: 80000 / 60,
+    source: "https://x.ai/api/voice",
+    version: "2026-12-17",
+  },
   transcriptionUsageUnit: () => "seconds",
   synthesisModel: "tts",
   transcriptionModel: TRANSCRIPTION_MODEL,

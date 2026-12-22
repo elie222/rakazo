@@ -6,7 +6,12 @@ import {
   spaceToolAllowed,
   spaceToolKey,
 } from "@rakazo/contracts";
-import { BACKGROUND_HELPER_TRIGGER, isMessagingChannelRun, messagingChannelId } from "@rakazo/core";
+import {
+  BACKGROUND_HELPER_TRIGGER,
+  expandSkillReferencesInPrompt,
+  isMessagingChannelRun,
+  messagingChannelId,
+} from "@rakazo/core";
 import {
   connectionListIn,
   effectiveMemoryScope,
@@ -15,13 +20,14 @@ import {
   loadRunHistoryMessages,
   loadRunTurnState,
   ModelLockedError,
+  organizationPolicyForSpace,
   privateMemberOfRun,
   readMessageBlocks,
   readSpacePolicy,
   teamChatRunFromOwner,
 } from "@rakazo/db";
 import { bestEffort } from "@rakazo/logging";
-import { cloudAgentForActor } from "../../cloud-agents/cloud-agent-service.js";
+import { cloudAgentsForActor } from "../../cloud-agents/cloud-agent-service.js";
 import { screenLeaseIdForRun } from "../../computers/computer-lifecycle.js";
 import {
   isLostPinnedModel,
@@ -50,7 +56,9 @@ import {
   needsLivePluginSync,
   personalComposioConnections,
 } from "../../providers/integration/composio/composio-connector.js";
+import { routineTimerScheduledFor } from "../../routines/routine-coalescing.js";
 import { routineRunUsesOwnerComputer } from "../../routines/routine-owner-computer.js";
+import { routineTaskInstructions } from "../../routines/routine-watch.js";
 import { LEGACY_HISTORY_WINDOW_SIZE } from "../../runtime/context/history-compaction.js";
 import {
   restoreComputerModels,
@@ -63,7 +71,9 @@ import {
   loadRunLoginRedactions,
 } from "../../secrets/bot-secrets.js";
 import { listAgentSkillRecords } from "../../tools/skill-tools.js";
+import { mayContainSkillBody } from "../lifecycle/routine-skills.js";
 import type { RunExecutorServices, RunHold } from "../lifecycle/run-attempt.js";
+import { bindRunShutdown } from "../lifecycle/run-attempt.js";
 import { PausedTurnModelUnlistedError } from "../lifecycle/run-lifecycle.js";
 import {
   isDelegatedRun,
@@ -132,6 +142,7 @@ export async function loadSavedTurn(services: RunExecutorServices, hold: RunHold
   }
   return {
     turnCheckpoint,
+    pendingWorkspaceSave: saved?.pendingWorkspaceSave,
     introEffects: saved?.introEffects ?? [],
     checkpointLoadError,
     storedTurnCheckpoint,
@@ -221,6 +232,7 @@ export async function loadRunRecords(
     nonOwnerChat: (isDelegatedRun(run.trigger) && !origin) || messagingChannelRun,
   });
   const [
+    sourceMessage,
     { bot, ownerLabs },
     thread,
     messages,
@@ -238,6 +250,7 @@ export async function loadRunRecords(
     runLoginRedactions,
     runCodeRedactions,
   ] = await Promise.all([
+    loadRunSourceMessage(hold),
     deps.prisma.bot
       .findUniqueOrThrow({
         where: { id: run.botId },
@@ -321,6 +334,37 @@ export async function loadRunRecords(
     loadRunLoginRedactions(deps.prisma, deps.secretStore, run, run.id),
     loadRunCodeRedactions(deps.prisma, deps.secretStore, run, run.id),
   ]);
+  // Timer ticks and manual snapshots never append watch data, even when they quote its marker.
+  const routineInstructions =
+    run.trigger !== "routine"
+      ? undefined
+      : task.routinePromptLength != null
+        ? task.prompt.slice(0, task.routinePromptLength)
+        : task.routinePromptSnapshot ||
+            (run.routineId && routineTimerScheduledFor(run.routineId, run.clientNonce))
+          ? task.prompt
+          : routineTaskInstructions(task.prompt);
+  // A manual snapshot can contain a personal plugin that has since been disabled.
+  if (
+    routineInstructions !== undefined &&
+    !task.routinePromptPluginFree &&
+    (task.routinePromptSnapshot || mayContainSkillBody(routineInstructions)) &&
+    !(await organizationPolicyForSpace(deps.prisma, run.spaceId)).allowPersonalPlugins
+  ) {
+    if (!task.routinePromptSnapshot) throw new RunOriginUnauthorizedError();
+    const saved =
+      run.routineId &&
+      (await deps.prisma.routine.findUnique({
+        where: { id: run.routineId, spaceId: run.spaceId, botId: run.botId },
+        select: { prompt: true },
+      }));
+    if (
+      !saved ||
+      (routineInstructions !== saved.prompt &&
+        routineInstructions !== expandSkillReferencesInPrompt(saved.prompt, agentSkills))
+    )
+      throw new RunOriginUnauthorizedError();
+  }
   // Team chat reaches people besides the owner, so their runs get a group channel's limits.
   const conversationThread = origin?.thread ?? thread;
   const teamChatConversationId =
@@ -418,11 +462,13 @@ export async function loadRunRecords(
     ? await privateChatComputer(deps.prisma, bot, privateMemberUserId)
     : undefined;
   return {
+    sourceMessage,
     privateMemberUserId,
     // A private bot's shared computer is off for every chat; a private chat's run gets its member's own.
     computerOff: !memberComputer && (Boolean(privateMemberUserId) || isPrivateBot(bot)),
     historyReach,
     ownerComputerRoutine,
+    routineInstructions,
     routineItems,
     origin,
     conversationRun,
@@ -480,12 +526,10 @@ export async function connectRun(
   const { deps, run, runId, fence, computerLease, lease } = hold;
   const { bot, configuredMemory, privateMemberUserId, storedConnections, thread } = parts.records;
   const runAbortController = new AbortController();
+  const toolAbortController = new AbortController();
   hold.abort.controller = runAbortController;
   if (!lease.valid) runAbortController.abort();
-  if (deps.shutdownSignal?.aborted) runAbortController.abort(deps.shutdownSignal.reason);
-  const onShutdown = () => runAbortController?.abort(deps.shutdownSignal?.reason);
-  deps.shutdownSignal?.addEventListener("abort", onShutdown);
-  hold.detachShutdown = () => deps.shutdownSignal?.removeEventListener("abort", onShutdown);
+  bindRunShutdown(hold, deps.shutdownSignal);
   const composioRows = personalComposioConnections(storedConnections);
   let liveSlugs: string[] = [];
   if (needsLivePluginSync(composioRows)) {
@@ -511,7 +555,7 @@ export async function connectRun(
     botId: bot.id,
     runId,
     screenLeaseId: screenLeaseIdForRun(computerLease, runId, fence),
-    signal: runAbortController.signal,
+    signal: AbortSignal.any([runAbortController.signal, toolAbortController.signal]),
     ...connectedContext(connectedPlugins),
   };
   const memoryScope = configuredMemory
@@ -552,13 +596,14 @@ export async function connectRun(
   // Awaited steps later: if one before it throws, a rejection here would stop the process.
   void bestEffort("tool discovery", discoveredPromise);
   // A connection that cannot be read now leaves the cloud-agent tools out of this turn only.
-  const cloudAgentPromise = cloudAgentForActor(executorDeps, {
+  const cloudAgentPromise = cloudAgentsForActor(executorDeps, {
     spaceId: run.spaceId,
     userId: run.userId,
     botIds: [bot.id],
-  }).catch(() => null);
+  }).catch(() => []);
   return {
     runAbortController,
+    toolAbortController,
     connectedPlugins,
     context,
     memoryScope,
@@ -569,3 +614,21 @@ export async function connectRun(
 }
 
 export type ConnectedRun = Awaited<ReturnType<typeof connectRun>>;
+
+async function loadRunSourceMessage({ deps, run }: RunHold) {
+  const sourceMessage =
+    (run.trigger === "user" || run.trigger === "follow_up") && run.sourceMessageId
+      ? await deps.prisma.message.findUnique({
+          where: { id: run.sourceMessageId },
+          select: {
+            id: true,
+            nativeCalendarDeviceDigest: true,
+            clientNonce: true,
+            role: true,
+            blocks: true,
+            threadId: true,
+          },
+        })
+      : null;
+  return sourceMessage;
+}

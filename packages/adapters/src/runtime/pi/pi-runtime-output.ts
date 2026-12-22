@@ -4,6 +4,7 @@ import { ModelOutputError } from "@rakazo/adapter-kit";
 import {
   MISSING_TOOL_FINAL_RESPONSE_ERROR,
   MODEL_OUTPUT_CUT_ERROR,
+  MODEL_RETRY_ACTIVITY,
   modelFallbackFailure,
 } from "@rakazo/core";
 import { isTerminatingReplyResult, terminatingReplyText } from "../../approvals/approval-effect.js";
@@ -32,37 +33,54 @@ import {
   MAX_CONTINUATION_OVERLAP,
   MAX_SELF_RECOVERIES_PER_RUN,
 } from "./pi-runtime-fallback.js";
+import { isHistoryReply } from "./pi-runtime-history.js";
 import { modelTargetKey, sameModelTarget } from "./pi-runtime-models.js";
 import type { PiSessionHandle } from "./pi-session.js";
 import type { agentToolDefinitions, ToolHost } from "./tools/pi-runtime-tools.js";
 import {
-  describeToolActivity,
   redactAskUserDetailInMessage,
   toolCallBudgetExceededMessage,
   WRAP_UP_STOPPED_NOTE,
 } from "./tools/pi-runtime-tools.js";
+import { describeToolActivity } from "./tools/tool-activity.js";
 
 // Some OpenAI-compatible models return EOS immediately after a tool result
 // instead of taking another assistant turn. A bounded internal follow-up keeps
 // that provider quirk from making a long task look complete after one step.
 const MAX_SILENT_TOOL_CONTINUATIONS = 3;
 
-export function createTurnOutput(host: ToolHost) {
+export function createTurnOutput(host: ToolHost, quotaContinuation?: { text: string }) {
   const { request, queue, signal } = host;
-  let streamed = "";
+  let streamed = quotaContinuation?.text ?? "";
   // A tool result that ended the turn carries the reply the user must still see.
   let terminatedReply: string | undefined;
   // Pi publishes parallel results into state only after the entire batch.
   // Retain completed siblings separately so a pause can include them now.
   const finishedCalls = new Map<string, Message>();
   let currentMessageStreamed = "";
+  let lastAssistantText = quotaContinuation?.text ?? "";
+  let assistantTextStart = 0;
   let toolCalls = 0;
   let toolActivityShowing = false;
   const runningToolSteps = new Map<string, string>();
   let silentToolContinuations = 0;
   // A reply cut off by a dropped connection continues in the same bubble: no turn break,
   // and a continuation that starts by repeating the end of the cut text loses that repeat.
-  let joinCutReply: { tail: string; held: string; requested: boolean } | undefined;
+  let joinCutReply: { tail: string; held: string; requested: boolean } | undefined =
+    quotaContinuation ? { tail: quotaContinuation.text, held: "", requested: false } : undefined;
+  let retrying = false;
+  const onRetrying = (active: boolean) => {
+    // A resumed stream may repeat only the text already shown. Wait for the join
+    // to release its buffered text before removing the retry indicator.
+    if (retrying === active || (!active && joinCutReply)) return;
+    retrying = active;
+    queue.push({
+      type: "progress",
+      activity: true,
+      modelRetry: true,
+      text: active ? MODEL_RETRY_ACTIVITY : "",
+    });
+  };
   let limitContinuation: { tail: string; start: number } | undefined;
   let outputCutFailed = false;
   // What the last join dropped from the start of a continuation, which the completed
@@ -72,6 +90,7 @@ export function createTurnOutput(host: ToolHost) {
     if (!joinCutReply) return;
     const { tail, held, requested } = joinCutReply;
     joinCutReply = undefined;
+    onRetrying(false);
     joinDropped = held.slice(0, continuationRepeat(tail, held, requested));
     const text = held.slice(joinDropped.length);
     if (!text) return;
@@ -98,6 +117,19 @@ export function createTurnOutput(host: ToolHost) {
   ) {
     const { stopThinking, piSession, toolsByAgentName, getFallbackState } = options;
     agent.subscribe(async (event, turnSignal) => {
+      if (event.type === "message_update") {
+        const delta = event.assistantMessageEvent;
+        if (
+          (delta.type === "text_delta" ||
+            delta.type === "thinking_delta" ||
+            delta.type === "toolcall_delta") &&
+          delta.delta
+        ) {
+          request.onResponseStage?.("first_delta");
+          if (delta.type === "text_delta" && delta.delta.trim())
+            request.onResponseStage?.("first_text");
+        }
+      }
       if (event.type === "tool_execution_end" && isTerminatingReplyResult(event.result)) {
         terminatedReply = terminatingReplyText(event.result) ?? terminatedReply;
       }
@@ -154,7 +186,10 @@ export function createTurnOutput(host: ToolHost) {
         // A later assistant turn supersedes a terminating result's carried reply,
         // except the empty aborted message of a turn the result itself ended.
         if (event.message.stopReason !== "aborted") terminatedReply = undefined;
-        if (!joinCutReply) joinDropped = "";
+        if (!joinCutReply) {
+          joinDropped = "";
+          assistantTextStart = streamed.length;
+        }
         // A later message (after a finished shell or steering, not only a tool call)
         // must not run its text straight on from the previous one.
         if (streamed && !joinCutReply) queue.push({ type: "turn" });
@@ -229,6 +264,7 @@ export function createTurnOutput(host: ToolHost) {
       }
       if (event.type === "message_end" && event.message.role === "assistant") {
         const text = assistantText(event.message);
+
         // The completed text can hold more of a continuation than arrived as deltas, so its
         // repeat of the cut reply is judged on all of it.
         if (
@@ -254,6 +290,7 @@ export function createTurnOutput(host: ToolHost) {
           streamed = text;
           queue.push({ type: "text", text });
         }
+        lastAssistantText = streamed.slice(assistantTextStart);
         const fallbackState = getFallbackState();
         let cutBy = fallbackState.cutReplies?.get(event.message.content);
         let tail = text;
@@ -302,7 +339,9 @@ export function createTurnOutput(host: ToolHost) {
     // errorMessage set. Treat that as a soft stop so the turn still ends
     // with a durable assistant message instead of a failed run.
     let budgetExceeded = host.toolCallBudget.exceeded || options.ignoredWrapUp;
-    const terminalMessage = agent.state.messages.at(-1);
+    // A saved script can finish before this turn appends any messages.
+    const last = agent.state.messages.at(-1);
+    const terminalMessage = isHistoryReply(last) ? undefined : last;
     // pi-agent-core records provider failures as an empty assistant message and
     // still resolves the run; state.errorMessage misses length stops and failures
     // that never landed on state.
@@ -415,8 +454,7 @@ export function createTurnOutput(host: ToolHost) {
       }
     } else if (!streamed.trim() && !host.pausePending) {
       streamed = "";
-      const lastMessage = agent.state.messages.at(-1);
-      const fallback = lastMessage?.role === "assistant" ? assistantText(lastMessage) : "";
+      const fallback = terminalMessage?.role === "assistant" ? assistantText(terminalMessage) : "";
       if (fallback.trim()) {
         queue.push({ type: "text", text: fallback });
         streamed = fallback;
@@ -435,6 +473,8 @@ export function createTurnOutput(host: ToolHost) {
     finish,
     finishedCalls,
     releaseJoin,
+    quotaContinuation: () => (lastAssistantText.trim() ? { text: lastAssistantText } : undefined),
+    onRetrying,
     wouldEndEmpty,
     hasNarrated: () => Boolean(streamed.trim()),
     get terminatedReply() {

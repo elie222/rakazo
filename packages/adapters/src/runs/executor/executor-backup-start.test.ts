@@ -167,8 +167,8 @@ async function runTurn({
         }),
       },
       run: {
-        findUnique: vi.fn(async () => run),
-        findUniqueOrThrow: vi.fn(async () => run),
+        findUnique: vi.fn(async () => ({ ...run })),
+        findUniqueOrThrow: vi.fn(async () => ({ ...run })),
         findFirst: vi.fn(async () => ({
           bot: { notifyOnFinish: false },
           thread: { groupId: null },
@@ -254,7 +254,12 @@ async function runTurn({
       space: {
         findUnique: vi.fn(async () => ({ organizationId: "organization-1" })),
         findFirst: vi.fn(async () => ({
-          organization: { modelCredits: { mode: "credits", balanceMicros: 1_000_000n } },
+          organizationId: "organization-1",
+          organization: {
+            allowPersonalPlugins: true,
+            members: [{ id: "member-1" }],
+            modelCredits: { mode: "credits", balanceMicros: 1_000_000n },
+          },
         })),
       },
       member: { findUnique: vi.fn(async () => ({ role: "owner" })) },

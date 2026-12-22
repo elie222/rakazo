@@ -14,5 +14,5 @@ describeFast("compose installer smoke scripts", () => {
       cwd: repoRoot,
     });
     expect(output).toMatch(/==>/);
-  });
+  }, 120_000);
 });

@@ -1,6 +1,7 @@
 import type {
   AdapterContext,
   ConnectorCall,
+  ConnectorCapabilities,
   ManagedConnectorProvider,
   SecretStore,
 } from "@rakazo/adapter-kit";
@@ -13,9 +14,20 @@ import {
   ComposioConnector,
   sanitizeIntegrationError,
 } from "../providers/integration/composio/composio-connector.js";
+import { COMPOSIO_CONNECTOR_CAPABILITIES } from "../providers/integration/composio/composio-reads.js";
 import { DigitalOceanConnector } from "../providers/integration/digitalocean/digitalocean-connector.js";
-import { PipedreamConnector } from "../providers/integration/pipedream/pipedream-connector.js";
+import {
+  PIPEDREAM_CONNECTOR_CAPABILITIES,
+  PipedreamConnector,
+} from "../providers/integration/pipedream/pipedream-connector.js";
 import { credentialDigest } from "../secrets/credential-digest.js";
+import type { SecretCleanup, SecretCleanupDeps } from "../secrets/secret-cleanup.js";
+import {
+  cleanUpUnsavedSecret,
+  finishSecretCleanup,
+  recordSecretCleanup,
+  savedSecretIn,
+} from "../secrets/secret-cleanup.js";
 
 /** Each provider this build has, with the credentials it takes. */
 const IntegrationProviderConfigSchema = z.discriminatedUnion("provider", [
@@ -34,6 +46,13 @@ type IntegrationProviderId = IntegrationProviderConfig["provider"];
 const INTEGRATION_PROVIDER_IDS = IntegrationProviderConfigSchema.options.map(
   (option) => option.shape.provider.value,
 );
+
+/** Known before a provider is configured, so its tools are vetted the same either way. */
+const INTEGRATION_PROVIDER_CAPABILITIES: Record<IntegrationProviderId, ConnectorCapabilities> = {
+  digitalocean: { discover: true, oauth: true, secretsBrokered: true },
+  composio: COMPOSIO_CONNECTOR_CAPABILITIES,
+  pipedream: PIPEDREAM_CONNECTOR_CAPABILITIES,
+};
 
 const PLUGIN_SLUG_PROVIDER: IntegrationProviderId = "composio";
 
@@ -117,7 +136,7 @@ export class IntegrationProviderSettings {
         if (ref === row.ciphertext) invalidated = true;
       }) ?? (() => {});
     try {
-      const plaintext = await this.secrets.load(row.ciphertext, `integration-provider:${id}`);
+      const plaintext = await this.secrets.load(row.ciphertext, integrationProviderRecord(id));
       if (invalidated) return await this.prepare(id);
       const cached = this.cache.get(id);
       const digest = credentialDigest(plaintext);
@@ -134,7 +153,11 @@ export class IntegrationProviderSettings {
     }
   }
 
-  async save(submitted: SubmittedConfig, context: AdapterContext): Promise<void> {
+  async save(
+    submitted: SubmittedConfig,
+    context: AdapterContext,
+    jobs: SecretCleanupDeps["jobs"],
+  ): Promise<void> {
     if (!this.has(submitted.provider))
       throw new ClientError("BAD_REQUEST", "Unknown integration provider");
     const parsed = IntegrationProviderConfigSchema.safeParse(submitted);
@@ -149,17 +172,54 @@ export class IntegrationProviderSettings {
       // Provider errors can contain credentials or account details.
       throw new Error("Could not verify these credentials");
     }
+    const id = config.provider;
     const stored = await this.secrets.put(JSON.stringify(config), context, {
-      recordId: `integration-provider:${config.provider}`,
+      recordId: integrationProviderRecord(id),
     });
-    await this.prisma.integrationProviderConfig.upsert({
-      where: { id: config.provider },
-      create: { id: config.provider, ciphertext: stored.ciphertext },
-      update: { ciphertext: stored.ciphertext },
-    });
+    const replaced = await this.prisma
+      .$transaction(async (tx) => {
+        const current = await tx.integrationProviderConfig.findUnique({ where: { id } });
+        await tx.integrationProviderConfig.upsert({
+          where: { id },
+          create: { id, ciphertext: stored.ciphertext },
+          update: { ciphertext: stored.ciphertext },
+        });
+        await savedSecretIn({ secrets: this.secrets, jobs }, tx, stored.ciphertext);
+        if (!current || current.ciphertext === stored.ciphertext) return undefined;
+        const cleanup = integrationProviderSecret(id, current.ciphertext);
+        await recordSecretCleanup({ secrets: this.secrets, jobs }, tx, cleanup);
+        return cleanup;
+      })
+      .catch(async (error: unknown) => {
+        await cleanUpUnsavedSecret(
+          this.cleanupDeps(jobs),
+          integrationProviderSecret(id, stored.ciphertext),
+        );
+        throw error;
+      });
     // The store may have expired or invalidated this ref while persistence waited.
     // Re-resolve through it before retaining any provider credentials.
-    this.cache.delete(config.provider);
+    this.cache.delete(id);
+    if (replaced) await finishSecretCleanup(this.cleanupDeps(jobs), replaced);
+  }
+
+  /** Removes saved credentials; an environment fallback stays. */
+  async remove(id: string, jobs: SecretCleanupDeps["jobs"]): Promise<void> {
+    if (!this.has(id)) return;
+    const removed = await this.prisma.$transaction(async (tx) => {
+      const current = await tx.integrationProviderConfig.findUnique({ where: { id } });
+      if (!current) return undefined;
+      await tx.integrationProviderConfig.delete({ where: { id } });
+      const cleanup = integrationProviderSecret(id, current.ciphertext);
+      await recordSecretCleanup({ secrets: this.secrets, jobs }, tx, cleanup);
+      return cleanup;
+    });
+    this.cache.delete(id);
+    if (removed) await finishSecretCleanup(this.cleanupDeps(jobs), removed);
+  }
+
+  private cleanupDeps(jobs: SecretCleanupDeps["jobs"]): SecretCleanupDeps {
+    return { prisma: this.prisma, secrets: this.secrets, jobs };
   }
 
   /**
@@ -252,7 +312,7 @@ class ConfiguredIntegrationProvider implements ManagedConnectorProvider {
       id: this.id,
       contractVersion: "1",
       adapterVersion: "0.1.0",
-      capabilities: { discover: true, oauth: true, secretsBrokered: true },
+      capabilities: INTEGRATION_PROVIDER_CAPABILITIES[this.id],
     };
   }
   private async resolve() {
@@ -310,6 +370,17 @@ class ConfiguredIntegrationProvider implements ManagedConnectorProvider {
   async *execute(call: ConnectorCall, context: AdapterContext) {
     yield* (await this.required()).execute(call, context);
   }
+  async declaredReads(call: ConnectorCall, actions: readonly string[], context: AdapterContext) {
+    return (await (await this.resolve())?.declaredReads?.(call, actions, context)) ?? new Set();
+  }
+}
+
+function integrationProviderRecord(id: string) {
+  return `integration-provider:${id}`;
+}
+
+function integrationProviderSecret(id: string, ref: string): SecretCleanup {
+  return { kind: "secret_tables", recordId: integrationProviderRecord(id), ref };
 }
 
 export async function prepareManagedConnectorForTransaction(connector: ManagedConnectorProvider) {

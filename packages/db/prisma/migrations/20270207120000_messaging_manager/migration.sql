@@ -1,0 +1,1 @@
+ALTER TABLE "user" ADD COLUMN "canManageMessaging" BOOLEAN NOT NULL DEFAULT false;

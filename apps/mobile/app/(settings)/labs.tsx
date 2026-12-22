@@ -1,6 +1,7 @@
 import { useLingui } from "@lingui/react/macro";
 import type { LabFeature } from "@rakazo/contracts";
 import { parseLabs, withLab } from "@rakazo/contracts";
+import { labCopy } from "@rakazo/i18n/workspace-apps";
 import { Alert } from "react-native";
 import { SettingsGroup, SettingsSwitch } from "../../components/settings/settings-group";
 import { SettingsScreen } from "../../components/settings/settings-screen";
@@ -11,28 +12,7 @@ import { ACCOUNT_SETTINGS } from "../../lib/query/settings-target";
 
 export default function Labs() {
   const { t } = useLingui();
-  const copy: Record<LabFeature, { title: string; detail: string }> = {
-    mail: {
-      title: t`Mail`,
-      detail: t`Read, reply to, and approve your bots' email conversations`,
-    },
-    calendar: {
-      title: t`Calendar`,
-      detail: t`A unified calendar of dated records, routines, and meetings`,
-    },
-    board: {
-      title: t`Tasks`,
-      detail: t`A shared task list and kanban board your bots can work on`,
-    },
-    collections: {
-      title: t`CRM`,
-      detail: t`Track contacts, deals, projects, and custom lists your bots keep up to date`,
-    },
-    brief_updates: {
-      title: t`Short texts`,
-      detail: t`A bot setting to reply in a few short messages, like texting, with its working kept out of the chat`,
-    },
-  };
+  const copy = labCopy();
   const meRead = accountRpcQuery("me");
   const me = useScreenQuery(meRead).data;
   const change = useSave({
@@ -68,7 +48,7 @@ export default function Labs() {
             <SettingsSwitch
               key={feature}
               label={copy[feature].title}
-              detail={copy[feature].detail}
+              detail={copy[feature].description}
               value={labs.includes(feature)}
               disabled={change.pending}
               onChange={(enabled) => toggle(feature, enabled)}

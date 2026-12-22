@@ -1,14 +1,29 @@
 import { i18n } from "@lingui/core";
-import { plural } from "@lingui/core/macro";
-import type { BillingStatus } from "@rakazo/contracts";
+import { msg, ph, plural, t } from "@lingui/core/macro";
+import type {
+  BillingStatus,
+  SpendingLimit,
+  SpendingPeriod,
+  UsageBreakdown,
+} from "@rakazo/contracts";
 import { planUsageMultiple } from "@rakazo/contracts";
 import { billingDate, formatMinorAmount, futureTimeUntilParts } from "@rakazo/core";
+import { usageModelKey } from "@rakazo/core/usage-model-labels";
 
 /**
  * Prices and billing dates both apps show, kept here so they read the same on each. Static
  * descriptors keep the copy in Lingui extraction, under the macro-generated catalog IDs so the
  * existing translations still apply.
  */
+
+export function customUsageNote(
+  models: UsageBreakdown["modelOptions"],
+  names: ReadonlyMap<string, string>,
+) {
+  return models.some((row) => (names.get(usageModelKey(row)) ?? row.model) !== row.model)
+    ? i18n._(msg`Custom models use current names. Usage is grouped by model ID across servers.`)
+    : undefined;
+}
 
 type Price = NonNullable<BillingStatus["price"]>;
 
@@ -96,4 +111,38 @@ export function formatResetWait(iso: string | null, now = Date.now()): string {
     case "minute":
       return plural(wait.value, { one: "# minute", other: "# minutes" });
   }
+}
+
+export function spendingPeriods(): Array<{ value: SpendingPeriod; label: string }> {
+  return [
+    { value: "day", label: t`Daily` },
+    { value: "week", label: t`Weekly` },
+    { value: "month", label: t`Monthly` },
+    { value: "none", label: t`No reset` },
+  ];
+}
+
+/** The limit as one line, such as "$200.00 a month". */
+export function spendingLimitSummary(
+  locale: string,
+  { amount, currency, period }: SpendingLimit,
+): string {
+  const shown = formatMinorAmount(amount, currency, locale);
+  if (period === "day") return t`${ph({ amount: shown })} a day`;
+  if (period === "week") return t`${ph({ amount: shown })} a week`;
+  if (period === "month") return t`${ph({ amount: shown })} a month`;
+  return t`${ph({ amount: shown })} in total`;
+}
+
+/** What counts against the limit now, such as "$23.40 spent this month". */
+export function spendingSpentSummary(
+  locale: string,
+  spent: number,
+  { currency, period }: SpendingLimit,
+): string {
+  const shown = formatMinorAmount(spent, currency, locale);
+  if (period === "day") return t`${ph({ amount: shown })} spent today`;
+  if (period === "week") return t`${ph({ amount: shown })} spent this week`;
+  if (period === "month") return t`${ph({ amount: shown })} spent this month`;
+  return t`${ph({ amount: shown })} spent`;
 }

@@ -10,11 +10,12 @@ import type {
   ProviderHeaders,
 } from "@earendil-works/pi-ai";
 import { AssistantMessageEventStream } from "@earendil-works/pi-ai/utils/event-stream";
-import { isAbortError } from "@rakazo/core";
+import { isAbortError, requestDeadline } from "@rakazo/core";
+import { bestEffort } from "@rakazo/logging";
 import type { Dispatcher } from "undici";
 import { createNodeFetchDispatcher } from "../../../network/proxy-dispatcher.js";
 import { fetchPairedWithDispatcher, isNodeFetch } from "../../../network/undici-fetch.js";
-import { codexComputeResidency } from "../models/pi-oauth.js";
+import { CODEX_RESIDENCY_HEADER, codexComputeResidency } from "../models/model-auth-resolution.js";
 import {
   modelStreamIdleTimeoutMs,
   modelStreamMaxRetries,
@@ -191,6 +192,22 @@ function boundRetryableErrorBody(response: Response, idleTimeoutMs: number): Res
 
 let modelDispatcher: Dispatcher | undefined;
 
+function isBrokenHttp2SessionError(error: unknown, depth = 0): boolean {
+  if (depth > 4 || error == null || typeof error !== "object") return false;
+  const record = error as { code?: unknown; message?: unknown; cause?: unknown };
+  const text = `${typeof record.code === "string" ? record.code : ""} ${
+    typeof record.message === "string" ? record.message : ""
+  }`.toLowerCase();
+  if (
+    /err_http2_(?:invalid_session|goaway_session|stream_cancel)|session has been destroyed|pending stream has been canceled/.test(
+      text,
+    )
+  ) {
+    return true;
+  }
+  return isBrokenHttp2SessionError(record.cause, depth + 1);
+}
+
 function modelRequestFetch(
   fetchImpl: ModelsSimpleStreamOptions["fetch"],
   idleTimeoutMs: number,
@@ -203,7 +220,8 @@ function modelRequestFetch(
     const viaNodeFetch =
       !(init && "dispatcher" in init) && isNodeFetch(fetchImpl ?? globalThis.fetch);
     if (viaNodeFetch) modelDispatcher ??= createNodeFetchDispatcher();
-    const request = viaNodeFetch ? { ...init, dispatcher: modelDispatcher } : init;
+    const usedDispatcher = viaNodeFetch ? modelDispatcher : undefined;
+    const request = usedDispatcher ? { ...init, dispatcher: usedDispatcher } : init;
     const transport =
       request && "dispatcher" in request
         ? fetchPairedWithDispatcher(fetchImpl)
@@ -211,6 +229,14 @@ function modelRequestFetch(
     try {
       return boundRetryableErrorBody(await transport(input, request), idleTimeoutMs);
     } catch (error) {
+      if (
+        usedDispatcher &&
+        modelDispatcher === usedDispatcher &&
+        isBrokenHttp2SessionError(error)
+      ) {
+        modelDispatcher = undefined;
+        void bestEffort("close model dispatcher", usedDispatcher.close());
+      }
       const requestSignal = init?.signal ?? (input instanceof Request ? input.signal : undefined);
       // The SDK's per-request timer aborts its fetch while the stream's signal is still live.
       // Keep that distinction before the SDK flattens both the error and its cause into text.
@@ -227,8 +253,28 @@ function modelRequestFetch(
   };
 }
 
-// These Pi adapters reject fetch overrides other than globalThis.fetch.
-const APIS_WITHOUT_CUSTOM_FETCH = new Set<Api>(["google-generative-ai", "google-vertex"]);
+// Pi forwards fetch but not timeoutMs to the Google SDK. Share the remaining
+// model budget across SDK attempts, then let the idle watchdog own the body.
+function googleRequestFetch(
+  transport: typeof fetch,
+  streamSignal: AbortSignal,
+  timeoutMs: number,
+): typeof fetch {
+  const expires = Date.now() + timeoutMs;
+  return async (input, init) => {
+    const remaining = expires - Date.now();
+    const message = "Model request timed out";
+    if (remaining <= 0) throw new Error(message);
+    const deadline = requestDeadline(remaining, message);
+    const parent = init?.signal ?? (input instanceof Request ? input.signal : undefined);
+    const signal = AbortSignal.any([streamSignal, deadline.signal, ...(parent ? [parent] : [])]);
+    try {
+      return await transport(input, { ...init, signal });
+    } finally {
+      deadline.dispose();
+    }
+  };
+}
 
 export function reliableModelStream(
   models: Models,
@@ -242,14 +288,20 @@ export function reliableModelStream(
 ): AssistantMessageEventStream {
   const watchdog = modelStreamIdleWatchdog(options?.signal);
   try {
+    const request = modelRequestFetch(options?.fetch, modelStreamIdleTimeoutMs(), watchdog.signal);
     const preparedOptions = reliableStreamOptions(
       model,
       {
         ...options,
         signal: watchdog.signal,
-        fetch: APIS_WITHOUT_CUSTOM_FETCH.has(model.api)
-          ? options?.fetch
-          : modelRequestFetch(options?.fetch, modelStreamIdleTimeoutMs(), watchdog.signal),
+        fetch:
+          model.api === "google-generative-ai" || model.api === "google-vertex"
+            ? googleRequestFetch(
+                request,
+                watchdog.signal,
+                options?.timeoutMs ?? modelStreamTimeoutMs(),
+              )
+            : request,
         // Only a 2xx arms the shared watchdog. Error bodies are bounded by
         // the fetch wrapper where supported; caller hooks still see every status.
         onResponse: (response, requestModel) => {
@@ -270,8 +322,6 @@ export function reliableModelStream(
     throw error;
   }
 }
-
-const CODEX_RESIDENCY_HEADER = "x-openai-internal-codex-residency";
 
 /** Header names are case-insensitive: any caller-set casing counts as explicit. */
 function hasHeader(headers: ProviderHeaders | undefined, name: string): boolean {

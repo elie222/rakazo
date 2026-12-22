@@ -15,7 +15,10 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 vi.mock("../../../lib/query/rpc", () => {
   const rpc = {
     // No earlier versions of the computer's files to restore.
-    computer: { homeVersions: vi.fn(async () => []) },
+    computer: {
+      status: vi.fn(async () => ({ state: "stopped" })),
+      homeVersions: vi.fn(async () => []),
+    },
     bots: {
       get: vi.fn(),
       update: vi.fn(),
@@ -26,6 +29,7 @@ vi.mock("../../../lib/query/rpc", () => {
       list: vi.fn(async () => []),
       // This server receives no email, so the panel offers no address.
       emailAddress: vi.fn(async () => null),
+      claimEmailAddress: vi.fn(async () => ({ address: "ada@bots.test" })),
     },
     botAvatars: { generation: vi.fn(async () => ({ available: false })) },
     voice: { voices: vi.fn().mockResolvedValue([]) },
@@ -352,7 +356,13 @@ it("shows the profile and folds the settings away", async () => {
     [...card.querySelectorAll('label, button[id$="-model"]')].map(
       (node) => node.firstChild?.textContent,
     ),
-  ).toEqual(["Model", "Notifications", "Own computer"]);
+  ).toEqual([
+    "Model",
+    "Notifications",
+    "Own computer",
+    "Manage other bots",
+    "Reply in short texts",
+  ]);
 });
 
 it.each([
@@ -397,7 +407,11 @@ it("asks once before switching who sees the bot's chats", async () => {
 
 describe("BotSettings model choices", () => {
   it("offers an email address under the name until the bot has one", async () => {
-    vi.mocked(rpc.bots.emailAddress).mockResolvedValueOnce({ domain: "bots.test", address: null });
+    vi.mocked(rpc.bots.emailAddress).mockResolvedValueOnce({
+      domain: "bots.test",
+      address: null,
+      allowedRecipients: [],
+    });
     await render();
     const offer = [...document.querySelectorAll("button")].find(
       (button) => button.textContent === "Get an email address",
@@ -407,6 +421,13 @@ describe("BotSettings model choices", () => {
     expect(document.querySelector<HTMLInputElement>('[data-testid="bot-email"] input')?.value).toBe(
       "ada",
     );
+
+    const recipient = () => document.querySelector('input[aria-label="Recipient email"]');
+    expect(recipient()).toBeNull();
+    await act(async () =>
+      document.querySelector<HTMLFormElement>('[data-testid="bot-email"] form')!.requestSubmit(),
+    );
+    expect(recipient()).not.toBeNull();
 
     vi.mocked(rpc.bots.emailAddress).mockResolvedValueOnce({
       domain: "bots.test",
@@ -519,8 +540,12 @@ describe("BotSettings thinking options", () => {
     ]);
     await render("Billing", { modelProvider: "openai-compatible", modelId: "beta" });
     await act(() => flush());
-    const checked = (await openModelPicker()).find((option) => option.dataset.checked === "true");
-    expect(checked?.dataset.value).toBe("openai-compatible::beta");
+    const options = await openModelPicker();
+    expect(options.map((option) => option.dataset.value)).toContain(
+      "openai-compatible@newer::beta",
+    );
+    const checked = options.find((option) => option.dataset.checked === "true");
+    expect(checked?.dataset.value).toBe("openai-compatible@cred-compatible::beta");
     expect((await openOptions(thinkingField())).map((option) => option.textContent)).toEqual([
       "Minimal",
       "Low",
@@ -812,6 +837,7 @@ describe("BotSettings for someone who can only use the bot", () => {
       container.querySelector<HTMLButtonElement | HTMLTextAreaElement>(selector)?.disabled;
     expect(locked('[aria-label="Avatar color"]')).toBe(true);
     expect(descriptionField().disabled).toBe(true);
+    expect(locked('[id$="-fleet-management"]')).toBe(true);
     expect(locked('[aria-label="Enable Remember"]')).toBe(true);
   });
 });

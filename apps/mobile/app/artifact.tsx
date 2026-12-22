@@ -1,10 +1,8 @@
 import { ph, t } from "@lingui/core/macro";
 import { useLingui } from "@lingui/react/macro";
 import { ChatMarkdown } from "@rakazo/chat-ui/native";
-import { artifactPreviewKind } from "@rakazo/contracts";
 import { errorCode, errorStatus } from "@rakazo/core";
 import { bestEffort } from "@rakazo/logging/best-effort";
-import type { File } from "expo-file-system";
 import { useFocusEffect, useIsFocused, useLocalSearchParams, useRouter } from "expo-router";
 import type { ReactNode } from "react";
 import { useCallback, useMemo, useRef, useState } from "react";
@@ -23,6 +21,8 @@ import { ArtifactMediaPager } from "../components/media/artifact-media-pager";
 import { PdfPreview } from "../components/media/pdf-preview";
 import { SandboxedHtmlPreview } from "../components/media/sandboxed-html-preview";
 import { VideoPreview } from "../components/media/video-preview";
+import { GlassIconButton } from "../components/native/glass-icon-button";
+import { NativeActionButton } from "../components/native/native-action-button";
 import { NativeSymbol } from "../components/native/native-symbol";
 import { LoadFailure } from "../components/ui/load-failure";
 import { useSpaceChanges } from "../lib/api/roster-signals";
@@ -33,50 +33,29 @@ import { artifactContentRead } from "../lib/artifacts/artifact-detail-read";
 import { downloadArtifactToDevice } from "../lib/artifacts/artifact-download";
 import { isMediaArtifact, parseArtifactGallery } from "../lib/artifacts/artifact-gallery";
 import { shareLocalFile } from "../lib/artifacts/artifact-open";
+import type { PreviewContent } from "../lib/artifacts/artifact-preview";
+import { computePreview } from "../lib/artifacts/artifact-preview";
 import { artifactThreadTarget } from "../lib/artifacts/artifacts";
 import { formatActivityRelativeTime } from "../lib/inbox/activity";
 import { useFloatingHeaderInset } from "../lib/layout/floating-header";
 import { useSideInsets } from "../lib/layout/side-insets";
 import { presentMessageActionSheet } from "../lib/messages/message-action-sheet";
 import { native, useResolvedAppearance, useThemedStyles } from "../lib/native/native";
+import type { ScreenHeaderIconActionProps } from "../lib/navigation/screen-header";
 import { useScreenHeader } from "../lib/navigation/screen-header";
 import { rpcQuery, useSave } from "../lib/query/query";
 import { useScreenQuery } from "../lib/query/screen-query";
 
-type PreviewContent =
-  | { kind: "html"; html: string }
-  | { kind: "markdown"; text: string }
-  | { kind: "text"; text: string }
-  | { kind: "pdf"; uri: string }
-  | { kind: "image"; uri: string }
-  | { kind: "video"; uri: string }
-  | { kind: "unsupported" };
-
-/** Past this a plain-text view gets slow to lay out; share the file to read the rest. */
-const TEXT_PREVIEW_LIMIT = 100_000;
-
-async function computePreview(mimeType: string, file: File): Promise<PreviewContent> {
-  switch (artifactPreviewKind(mimeType)) {
-    case "html":
-      return { kind: "html", html: await file.text() };
-    case "markdown":
-      return { kind: "markdown", text: await file.text() };
-    case "text": {
-      const text = await file.text();
-      return {
-        kind: "text",
-        text: text.length > TEXT_PREVIEW_LIMIT ? `${text.slice(0, TEXT_PREVIEW_LIMIT)}\n…` : text,
-      };
-    }
-    case "pdf":
-      return { kind: "pdf", uri: file.uri };
-    case "image":
-      return { kind: "image", uri: file.uri };
-    case "video":
-      return { kind: "video", uri: file.uri };
-    case "none":
-      return { kind: "unsupported" };
-  }
+function ArtifactMoreFallback({ label, disabled, onPress }: ScreenHeaderIconActionProps) {
+  return (
+    <GlassIconButton
+      accessibilityLabel={label}
+      ios="ellipsis"
+      android="ellipsis-horizontal"
+      disabled={disabled}
+      onPress={onPress}
+    />
+  );
 }
 
 function artifactUnavailable(error: unknown): boolean {
@@ -295,7 +274,7 @@ function ArtifactDetail({
           ? [{ text: t`Download`, onPress: () => void exportArtifact(true, isCurrent) }]
           : []),
         { text: t`Share`, onPress: () => void exportArtifact(false, isCurrent) },
-        { text: t`Delete`, onPress: () => confirmDelete(isCurrent) },
+        { text: t`Delete`, destructive: true, onPress: () => confirmDelete(isCurrent) },
       ],
     });
   }
@@ -303,7 +282,14 @@ function ArtifactDetail({
   useScreenHeader({
     title: content?.artifact.name ?? pagerGallery?.find((item) => item.id === activeId)?.name ?? "",
     action: content
-      ? { label: t`More`, onPress: showActions, prominence: "secondary", busy: remove.pending }
+      ? {
+          kind: "icon",
+          label: t`More`,
+          symbol: "ellipsis",
+          onPress: showActions,
+          busy: remove.pending,
+          Fallback: ArtifactMoreFallback,
+        }
       : null,
   });
 
@@ -332,6 +318,10 @@ function ArtifactDetail({
       scrollHeader={scrolling ? versionPicker : undefined}
       name={content.artifact.name}
       onOpenImage={openImage}
+      onShare={() => {
+        const shown = versionContext.current;
+        if (shown) void exportArtifact(false, () => versionContext.current === shown);
+      }}
     />
   ) : (
     <View style={styles.centered}>
@@ -378,11 +368,13 @@ function ArtifactPreview({
   scrollHeader,
   name,
   onOpenImage,
+  onShare,
 }: {
   preview: PreviewContent;
   scrollHeader?: ReactNode;
   name: string;
   onOpenImage: (() => void) | null;
+  onShare: () => void;
 }) {
   const sideInsets = useSideInsets();
   const styles = useThemedStyles(createStyles);
@@ -452,7 +444,18 @@ function ArtifactPreview({
   }
   return (
     <View style={styles.centered}>
-      <Text style={styles.errorText}>{t`No preview for this file type.`}</Text>
+      <Text style={styles.errorText}>
+        {preview.kind === "too-large"
+          ? t`This file is too large to preview. Share it to open it in another app.`
+          : t`No preview for this file type.`}
+      </Text>
+      <NativeActionButton
+        fill={false}
+        label={t`Share`}
+        prominence="secondary"
+        onPress={onShare}
+        style={{ marginTop: 16, alignSelf: "center" }}
+      />
     </View>
   );
 }

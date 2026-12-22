@@ -93,7 +93,7 @@ export function repoIdentity(url: string): string | null {
   const host = scp?.groups?.host ?? safeHost(normalized.url);
   const path = scp?.groups?.path ?? safePath(normalized.url);
   if (host === null || path === null) return null;
-  return `${host}/${path.replace(/\.git$/, "")}`.toLowerCase();
+  return `${host}/${path.replace(/\.git$/i, "")}`.toLowerCase();
 }
 
 function safeHost(url: string): string | null {

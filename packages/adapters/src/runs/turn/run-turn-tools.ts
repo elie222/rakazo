@@ -3,7 +3,7 @@ import { getLogger } from "@rakazo/logging";
 import { isToolPauseResult } from "../../approvals/approval-effect.js";
 import { returnBotMessageOutcome } from "../../messaging/bot-messages.js";
 import { clearRoutineBackoff } from "../../routines/routine-backoff.js";
-import { connectorStepNames } from "../../runtime/pi/tools/pi-runtime-tools.js";
+import { connectorStepNames } from "../../runtime/pi/tools/tool-activity.js";
 import type { RunContext } from "../assembly/run-context.js";
 import { publishMessage, redactBlocks } from "../assembly/run-messages.js";
 import {
@@ -55,15 +55,19 @@ function showToolStep(ctx: RunContext, event: RuntimeEvent<"tool">) {
   const early = reply.earlyCompletions?.get(event.executionId);
   reply.earlyCompletions?.delete(event.executionId);
   if (ownStep) {
-    reply.toolStepCalls.set(event.executionId, {
-      arguments: keptToolArguments(event.args, ctx.secrets),
-    });
+    reply.toolStepCalls.set(
+      event.executionId,
+      event.viaCodeMode
+        ? { viaCodeMode: true }
+        : { arguments: keptToolArguments(event.args, ctx.secrets) },
+    );
     if (early) keepToolStepResult(reply, early, ctx.secrets);
   }
   reply.toolCalls.push(
     ...callSteps.map((name) => ({
       label: humanizeToolName(name),
       executionId: event.executionId,
+      ...(event.viaCodeMode ? { viaCodeMode: true as const } : {}),
       ...(ownStep ? { tool: event.name } : {}),
     })),
   );
@@ -89,7 +93,7 @@ export async function onToolCalled(ctx: RunContext, event: RuntimeEvent<"tool">)
       : await publishMidTurnNarration(ctx);
   // A step without a note of its own replaces the earlier one in the live view, so its status
   // lines show again.
-  if (!heldNote) reply.narrationStatusShowing = false;
+  if (!heldNote) reply.narrationStatus = undefined;
   reply.assistantTurnText = "";
   reply.textSinceLastStep = "";
   reply.assistantTurnBreakPending = true;

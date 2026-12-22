@@ -1,6 +1,7 @@
 import type { CalendarOperation } from "@rakazo/contracts";
+import { CalendarResults } from "@rakazo/contracts";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { prepareDeviceCalendar } from "./device-calendar";
+import { prepareDeviceCalendar, validateDeviceCalendarResult } from "./device-calendar";
 
 const native = vi.hoisted(() => ({
   platform: { OS: "android" },
@@ -208,5 +209,143 @@ describe("Android calendar writes", () => {
     const prepared = await prepareDeviceCalendar(event, () => true);
     expect(prepared).toEqual({ status: "cancelled" });
     expect(target.createEvent).not.toHaveBeenCalled();
+  });
+});
+
+describe("Android calendar listing", () => {
+  const list: CalendarOperation = { action: "list_calendars", input: { source: "device" } };
+
+  async function listedCalendars() {
+    native.getCalendarPermissions.mockResolvedValue({ granted: true });
+    const prepared = await prepareDeviceCalendar(list, () => true);
+    if (!("perform" in prepared)) throw new Error("Expected a prepared calendar list");
+    return validateDeviceCalendarResult(list, await prepared.perform());
+  }
+
+  it("lists a calendar whose Android record has null source, title and time zone", async () => {
+    native.getCalendars.mockResolvedValue([
+      {
+        id: calendar.calendarId,
+        title: null,
+        source: null,
+        timeZone: null,
+        ownerAccount: null,
+        name: null,
+        allowsModifications: true,
+      },
+    ]);
+
+    expect(await listedCalendars()).toEqual({
+      status: "ok",
+      data: {
+        calendars: [
+          {
+            source: "device",
+            accountId: JSON.stringify(["device", "On this device"]),
+            calendarId: calendar.calendarId,
+            name: "On this device",
+            accountName: "On this device",
+            writable: true,
+          },
+        ],
+        truncated: false,
+      },
+    });
+  });
+
+  it("falls back to the system name and owner account, keeping the source type", async () => {
+    native.getCalendars.mockResolvedValue([
+      {
+        id: "12",
+        title: "  ",
+        source: { type: " com.google ", name: "  " },
+        timeZone: " ",
+        ownerAccount: " Owner ",
+        name: " Work ",
+        allowsModifications: false,
+      },
+    ]);
+
+    const response = await listedCalendars();
+    expect(response).toEqual({
+      status: "ok",
+      data: {
+        calendars: [
+          {
+            source: "device",
+            accountId: JSON.stringify(["com.google", "Owner"]),
+            calendarId: "12",
+            name: "Work",
+            accountName: "Owner",
+            writable: false,
+          },
+        ],
+        truncated: false,
+      },
+    });
+  });
+
+  it("keeps the identity, title and time zone of an ordinary calendar", async () => {
+    native.getCalendars.mockResolvedValue([
+      {
+        id: "12",
+        title: " Selected calendar ",
+        source: { type: "local", name: "Owner" },
+        timeZone: " Europe/Paris ",
+        allowsModifications: true,
+      },
+    ]);
+
+    const response = await listedCalendars();
+    expect(response).toEqual({
+      status: "ok",
+      data: {
+        calendars: [
+          {
+            source: "device",
+            accountId: JSON.stringify(["local", "Owner"]),
+            calendarId: "12",
+            name: "Selected calendar",
+            accountName: "Owner",
+            timeZone: "Europe/Paris",
+            writable: true,
+          },
+        ],
+        truncated: false,
+      },
+    });
+  });
+
+  it("can write to a calendar that was listed with a null source", async () => {
+    const target = {
+      id: calendar.calendarId,
+      title: null,
+      source: null,
+      timeZone: null,
+      ownerAccount: null,
+      name: null,
+      allowsModifications: true,
+      createEvent: vi.fn(async () => ({ calendarId: calendar.calendarId, id: "saved" })),
+    };
+    native.getCalendars.mockResolvedValue([target]);
+    const listed = await listedCalendars();
+    if (listed.status !== "ok") throw new Error("Expected the listed calendar");
+    const [info] = CalendarResults.list_calendars.parse(listed.data).calendars;
+    if (!info) throw new Error("Expected the listed calendar");
+    const ref = { source: info.source, accountId: info.accountId, calendarId: info.calendarId };
+    native.alert.mockImplementation((_title, _message, actions) => actions[1].onPress());
+
+    const prepared = await prepareDeviceCalendar(
+      { ...event, input: { ...event.input, calendar: ref } },
+      () => true,
+    );
+    expect("perform" in prepared).toBe(true);
+    if ("perform" in prepared) {
+      expect(await prepared.perform()).toEqual({
+        status: "ok",
+        data: { id: "saved", calendar: ref },
+      });
+    }
+    expect(target.createEvent).toHaveBeenCalledOnce();
   });
 });

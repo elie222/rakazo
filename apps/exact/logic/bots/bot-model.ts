@@ -47,7 +47,8 @@ export const botModelSources: Pick<Sources, "botModel" | "saveBotModel" | "saveB
       shownKey: state.shownKey,
       defaultKey,
       savedKey: state.selectedModelKey,
-      pinnedRowKey: state.pinnedRowKey,
+      // Both menus skip this row when selecting it would leave the saved route unchanged.
+      pinnedRowKey: state.pickedModelKey(state.shownKey) === undefined ? state.shownKey : "",
       groups,
       thinking,
       thinkingTitle: state.thinkingLevels.length ? THINKING_LABELS[thinking] : "",

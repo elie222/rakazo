@@ -1,20 +1,13 @@
 import type { AgentRunModel, AgentRunRequest } from "@rakazo/adapter-kit";
 import { isModelCredentialRejected } from "@rakazo/adapter-kit";
 import type { ModelRoleChoice } from "@rakazo/contracts";
-import {
-  AI_CONSENT_REQUIRED,
-  creditOfferingFromConnectionId,
-  modelRoleConnectionId,
-} from "@rakazo/contracts";
+import { creditOfferingFromConnectionId, modelRoleConnectionId } from "@rakazo/contracts";
 import { MISSING_MODEL_RUN_ERROR, MODEL_ACCESS_REQUIRED_RUN_ERROR } from "@rakazo/core";
 import { memberHasModelAccess } from "@rakazo/db";
 import { getLogger } from "@rakazo/logging";
 import { HostedModelCreditsRequiredError } from "../../models/credits/model-credit-observer.js";
 import type { SavedDeploymentModel } from "../../models/deployment-model.js";
-import {
-  restoredModelsIncludeDeclinedRecipient,
-  withoutDeclinedModels,
-} from "../../models/model-ai-recipient.js";
+import { withoutDeclinedModels } from "../../models/model-ai-recipient.js";
 import type { DeploymentModelDefaults } from "../../models/model-roles.js";
 import {
   effectiveModelRole,
@@ -110,9 +103,6 @@ export async function startRunModel(
   backups: ReturnType<typeof runModelBackups>,
   registerSecrets: (values: string[]) => void,
 ) {
-  if (restored && (await restoredModelsIncludeDeclinedRecipient(deps.prisma, run, restored))) {
-    return { failure: { message: AI_CONSENT_REQUIRED, accountFailure: false } };
-  }
   const pinned = restored?.main;
   const modelAccessDenied = async () =>
     (await modelCreditBillingEnabled(deps)) && !(await memberHasModelAccess(deps.prisma, run));

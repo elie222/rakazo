@@ -104,6 +104,37 @@ describe("run activity copy", () => {
     });
   });
 
+  it("previews a peer bot's Markdown as one plain line", () => {
+    expect(
+      activityPreview({
+        trigger: "bot_message",
+        prompt: "internal",
+        sourceBlocks: [
+          {
+            kind: "bot_message_received",
+            fromBotId: "peer",
+            fromBotName: "Peer",
+            text: "**Done:** shipped `v1`.\n- Checked the build\n- Tagged the release",
+            intent: "result",
+          },
+        ],
+      }),
+    ).toEqual({
+      promptSnippet: "Update from Peer: Done: shipped v1. Checked the build Tagged the release",
+      agentMessage: {
+        fromBotName: "Peer",
+        kind: "update",
+        text: "Done: shipped v1. Checked the build Tagged the release",
+      },
+    });
+  });
+
+  it("keeps a person's own prompt as they wrote it", () => {
+    expect(activityPreview({ trigger: "user", prompt: "**Bold** and `code`" }).promptSnippet).toBe(
+      "**Bold** and `code`",
+    );
+  });
+
   it.each([
     undefined,
     null,

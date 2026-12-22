@@ -14,9 +14,10 @@ import {
 } from "@rakazo/db";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { McpEventClient } from "../../mcp/events/event-client.js";
-import { McpOAuthBroker } from "../../mcp/mcp-oauth.js";
+import { McpOAuthBroker } from "../../mcp/oauth/mcp-oauth.js";
 import { deleteSpentRoutine } from "../../routines/routine-end.js";
 import { routineGroupThreadId } from "../../routines/routine-thread.js";
+import { requireCurrentWatch, StaleWatch } from "../../routines/routine-watch-binding.js";
 import { createRunExecutor } from "../executor/executor.js";
 import { createJobReconciler } from "../wakeups/job-reconciler.js";
 
@@ -46,6 +47,31 @@ describePostgres("routine tick prompt and model consistency (PostgreSQL)", () =>
     if (db) {
       await db.prisma.$disconnect();
       await db.pool.end();
+    }
+  });
+
+  it("rejects an edited watch even when the scheduled time stays the same", async () => {
+    const due = new Date();
+    const routine = await system.routine.create({
+      data: {
+        ...identity,
+        name: "report",
+        prompt: "Check reports",
+        crons: [],
+        active: true,
+        nextRunAt: due,
+        watch: { kind: "command", command: "report" },
+      },
+    });
+    try {
+      await requireCurrentWatch(system, routine, due);
+      await system.routine.update({
+        where: { id: routine.id },
+        data: { watch: { kind: "files", paths: ["inbox"] } },
+      });
+      await expect(requireCurrentWatch(system, routine, due)).rejects.toThrow(StaleWatch);
+    } finally {
+      await system.routine.delete({ where: { id: routine.id } });
     }
   });
 
@@ -132,6 +158,7 @@ describePostgres("routine tick prompt and model consistency (PostgreSQL)", () =>
     const run = await system.run.findFirstOrThrow({ where: { routineId: routine.id } });
     const task = await system.task.findUniqueOrThrow({ where: { id: run.taskId } });
     expect(task.prompt).toContain("CORRECTED");
+    expect(task.routinePromptPluginFree).toBe(true);
     expect(run).toMatchObject({ modelProvider: "prov-b", modelId: "model-B", modelPinned: true });
   });
 

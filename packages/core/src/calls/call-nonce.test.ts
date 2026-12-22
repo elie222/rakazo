@@ -1,6 +1,11 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { newClientId } from "../primitives/client-id.js";
-import { callClientNonce, callIdFromClientNonce, isCallClientNonce } from "./call-nonce.js";
+import {
+  callClientNonce,
+  callIdFromClientNonce,
+  isCallClientNonce,
+  isLiveCallClientNonce,
+} from "./call-nonce.js";
 
 describe("call client nonce", () => {
   afterEach(() => {
@@ -11,6 +16,13 @@ describe("call client nonce", () => {
     const nonce = callClientNonce("call-1");
     expect(isCallClientNonce(nonce)).toBe(true);
     expect(callIdFromClientNonce(nonce)).toBe("call-1");
+  });
+
+  it("tells a live call from a turn-based one", () => {
+    const live = callClientNonce("call-1", { live: true });
+    expect(isLiveCallClientNonce(live)).toBe(true);
+    expect(callIdFromClientNonce(live)).toBe("call-1");
+    expect(isLiveCallClientNonce(callClientNonce("live-1"))).toBe(false);
   });
 
   it("stays unique per message within one call", () => {

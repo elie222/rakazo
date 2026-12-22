@@ -141,7 +141,8 @@ export function createCallReplySpeech() {
       const live = messages[liveMessageIndex(messages, runId)];
       if (live) {
         current.said = keysOf(liveSentences(live.blocks, false));
-        const tail = live.blocks.at(-1);
+        const last = live.blocks.at(-1);
+        const tail = last?.kind === "progress" && last.activity ? live.blocks.at(-2) : last;
         if (tail?.kind === "progress" && tail.shown) {
           current.cutOff = keysOf(sentencesOf(tail.text)).at(-1);
         }

@@ -264,6 +264,14 @@ postgres("call isolation and cooldown (PostgreSQL)", () => {
       expect((await incoming(bob)).map((call) => call.id)).toEqual([botId]);
       expect(await incoming(alice)).toEqual([]);
       await fixture(() =>
+        prisma.space.update({ where: { id: spaceId }, data: { pausedAt: new Date() } }),
+      );
+      expect(await incoming(bob)).toEqual([]);
+      await fixture(() =>
+        prisma.space.update({ where: { id: spaceId }, data: { pausedAt: null } }),
+      );
+      expect((await incoming(bob)).map((call) => call.id)).toEqual([botId]);
+      await fixture(() =>
         prisma.bot.update({ where: { id: botId }, data: { conversationMode: "shared" } }),
       );
       expect(await ring(threads[alice]!, alice)).toHaveProperty("error");

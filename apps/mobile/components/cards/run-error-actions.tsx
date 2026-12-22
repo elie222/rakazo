@@ -1,5 +1,4 @@
 import { useLingui } from "@lingui/react/macro";
-import { useWindowDimensions } from "react-native";
 import { NativeActionButton } from "../native/native-action-button";
 
 export type RunErrorRecoveryActionsProps = {
@@ -18,7 +17,7 @@ export function RunErrorRecoveryActions({ action, retry }: RunErrorRecoveryActio
   );
 }
 
-/** The primary action fills its row once large text would crowd it. */
+/** The primary action fills its card row so single-button recovery matches native iOS cards. */
 function RunErrorAction({
   label,
   onPress,
@@ -28,15 +27,8 @@ function RunErrorAction({
   onPress: () => void;
   busy?: boolean;
 }) {
-  const { fontScale } = useWindowDimensions();
   return (
-    <NativeActionButton
-      label={label}
-      onPress={onPress}
-      prominence="primary"
-      fill={fontScale > 1.3}
-      busy={busy}
-    />
+    <NativeActionButton label={label} onPress={onPress} prominence="primary" fill busy={busy} />
   );
 }
 

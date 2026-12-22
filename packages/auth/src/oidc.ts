@@ -69,6 +69,9 @@ export function oidcDiscovery(config: OidcConfig) {
         discoveryUrl:
           config.discoveryUrl ??
           `${config.issuer.replace(/\/$/, "")}/.well-known/openid-configuration`,
+        // The document supplies the endpoints and signing keys. Sending a header makes the
+        // library follow redirects itself and refuse a hop to another origin.
+        discoveryHeaders: { accept: "application/json" },
         clientId: config.clientId,
         clientSecret: config.clientSecret,
         scopes: [...new Set(["openid", "email", "profile", ...config.scopes])],

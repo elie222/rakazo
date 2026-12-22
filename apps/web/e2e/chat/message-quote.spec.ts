@@ -111,19 +111,26 @@ test("selecting a text span quotes it into a reply", async ({ page }, testInfo) 
   await expect(quoteButton).toHaveCount(0);
 
   // Quoting arms the existing reply flow with the excerpt in the chip. The
-  // pill unmounts on click, so focus must land in the composer — and the
+  // pill unmounts on click, so focus must land in the comment field — and the
   // chip's arrival is announced through the composer live region.
   await selectAndRelease(page, sourceRow, "**forty two percent**");
   await expect(quoteButton).toBeVisible();
   await quoteButton.click();
   const replyChip = page.getByTestId("reply-chip");
   await expect(replyChip).toBeVisible();
-  await expect(composer).toBeFocused();
+  await expect(page.getByTestId("quote-comment")).toBeFocused();
   await expect(page.getByTestId("composer-announcement")).toHaveText(/Replying to/);
   await expect(replyChip).toContainText(/forty two percent/);
   await expect(replyChip).toContainText("**forty two percent**");
 
-  // Another selection stacks below the first instead of replacing it.
+  await page.keyboard.type("How was this measured?");
+
+  await captureScreenshot(page, testInfo, "citation-editor");
+  await page.keyboard.press("Enter");
+  await expect(composer).toBeFocused();
+  await expect(replyChip).toContainText("How was this measured?");
+
+  // A second selection leaves the first answer in the draft.
   await sourceRow.click();
   await selectAndRelease(page, sourceRow, "growth");
   await expect(quoteButton).toBeVisible();
@@ -133,7 +140,9 @@ test("selecting a text span quotes it into a reply", async ({ page }, testInfo) 
   await expect(quoteButton).toHaveCount(0);
   await expect(replyChip).toHaveCount(2);
   await expect(replyChip.nth(1)).toContainText("growth");
-  await expect(composer).toBeFocused();
+  await expect(page.getByTestId("quote-comment")).toBeFocused();
+
+  await page.keyboard.press("Enter");
 
   // A bot message quotes the same way as one of my own, and the same passage twice stays one quote.
   await botRow.click();
@@ -142,6 +151,7 @@ test("selecting a text span quotes it into a reply", async ({ page }, testInfo) 
   await page.keyboard.press("ControlOrMeta+Shift+L");
   await expect(replyChip).toHaveCount(3);
   await expect(replyChip.nth(2)).toContainText("forty two percent");
+  await page.getByTestId("quote-comment").press("Enter");
   await sourceRow.click();
   await selectAndRelease(page, sourceRow, "**forty two percent**");
   await page.keyboard.press("ControlOrMeta+Shift+L");
@@ -152,7 +162,21 @@ test("selecting a text span quotes it into a reply", async ({ page }, testInfo) 
     .click();
   await expect(replyChip).toHaveCount(2);
 
-  await replyChip.nth(1).getByTestId("quote-comment").fill("why growth?");
+  await replyChip
+    .nth(1)
+    .getByRole("button", { name: /Edit citation/ })
+    .click();
+  await page.getByTestId("quote-comment").fill("why growth?");
+  await page.getByRole("button", { name: "Save", exact: true }).click();
+  await expect(replyChip.nth(1)).toContainText("why growth?");
+  await replyChip
+    .first()
+    .getByRole("button", { name: /Edit citation/ })
+    .click();
+  await page.getByTestId("quote-comment").fill("Discard this edit");
+  await page.keyboard.press("Escape");
+  await expect(page.getByTestId("quote-comment")).toHaveCount(0);
+  await expect(replyChip.first()).toContainText("How was this measured?");
   await captureScreenshot(page, testInfo, "message-quote-stack");
   const replyText = `quote-reply-${stamp} why this number?`;
   await composer.fill(replyText);
@@ -170,16 +194,21 @@ test("selecting a text span quotes it into a reply", async ({ page }, testInfo) 
   await expect(replyRow).toBeVisible({ timeout: 20_000 });
   const quotes = replyRow.getByTestId("reply-quote");
   await expect(quotes).toHaveCount(2);
-  // The accessible name names the action AND the excerpt.
-  await expect(quotes.first()).toHaveAccessibleName(/Jump to quoted message:.*forty two percent/);
+  await expect(quotes.first()).toHaveAttribute("aria-expanded", "false");
   await expect(quotes.first()).toContainText("**forty two percent**");
   await expect(quotes.first()).not.toContainText("quote-source");
   await expect(quotes.nth(1)).toContainText("growth");
   // The comment shows under its quote, not again in the reply's text.
+  await expect(replyRow.getByText("How was this measured?")).toHaveCount(1);
   await expect(replyRow.getByText("why growth?")).toHaveCount(1);
   await captureScreenshot(page, testInfo, "message-quote-reply");
 
   await quotes.first().click();
+  await expect(quotes.first()).toHaveAttribute("aria-expanded", "true");
+  await expect(quotes.nth(1)).toHaveAttribute("aria-expanded", "false");
+  await replyRow
+    .getByRole("button", { name: /Jump to quoted message:.*forty two percent/ })
+    .click();
   await expect(sourceRow).toBeInViewport();
 
   await page.reload();
@@ -218,6 +247,7 @@ test("an armed reply survives the parent paging out of the transcript", async ({
 
   await selectAndRelease(page, parentRow, `evict-parent-${stamp}`);
   await page.getByTestId("quote-selection").click();
+  await page.getByTestId("quote-comment").press("Enter");
   const replyChip = page.getByTestId("reply-chip");
   await expect(replyChip).toBeVisible();
   await expect(replyChip).toContainText(`evict-parent-${stamp}`);
@@ -269,6 +299,7 @@ test("an armed reply survives the parent paging out of the transcript", async ({
 
   // The link still reaches the evicted parent via the around-page jump.
   await parentPreview.click();
+  await replyRow.getByRole("button", { name: /Jump to quoted message/ }).click();
   await expect(userRow(parentText)).toBeVisible({ timeout: 20_000 });
 
   // Stop the reply's run so its continues cannot churn into the next test.
@@ -338,18 +369,19 @@ test("quoting a second message stacks it, and the quotes send on their own", asy
   await selectAndRelease(page, firstRow, firstText);
   await quoteButton.click();
   await expect(replyChip).toContainText("switch-a");
-  await expect(composer).toBeFocused();
+  await expect(page.getByTestId("quote-comment")).toBeFocused();
   await expect(page.getByTestId("composer-announcement")).toHaveText(/Replying to/);
 
+  await page.keyboard.press("Enter");
   await secondRow.scrollIntoViewIfNeeded();
   await selectAndRelease(page, secondRow, secondText);
   await quoteButton.click();
   await expect(replyChip).toHaveCount(2);
   await expect(replyChip.nth(1)).toContainText("switch-b");
-  await expect(composer).toBeFocused();
+  await expect(page.getByTestId("quote-comment")).toBeFocused();
 
   // With no words of its own, the reply is just its quotes.
-  await page.getByRole("button", { name: "Send", exact: true }).click();
+  await page.getByTestId("quote-comment").press("ControlOrMeta+Enter");
   await expect(replyChip).toHaveCount(0);
   const quotesOnly = transcript
     .locator("[data-message-id]")

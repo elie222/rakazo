@@ -4,6 +4,8 @@ import { LAST_SIGN_IN_COOKIE, lastSignInChoice, signInProviderGroups } from "@ra
 import { Button } from "@rakazo/ui-web";
 import { KeyRound, Mail } from "lucide-react";
 import { useState } from "react";
+import { cancelSsoFlow } from "../../lib/auth/sso-flow";
+import { desktopBridge } from "../../lib/platform/desktop";
 
 function lastSignIn() {
   const prefix = `${LAST_SIGN_IN_COOKIE}=`;
@@ -33,11 +35,21 @@ export function SocialSignInButtons({
 }: {
   providers: SignInProvider[];
   disabled?: boolean;
-  onPress: (providerId: string) => void;
+  onPress: (providerId: string) => Promise<void>;
   onEmail?: () => void;
   onPasskey?: () => void;
 }) {
   const [last] = useState(lastSignIn);
+  const [waiting, setWaiting] = useState(false);
+  async function start(provider: string) {
+    if (!desktopBridge()?.sso) return onPress(provider);
+    setWaiting(true);
+    try {
+      await onPress(provider);
+    } finally {
+      setWaiting(false);
+    }
+  }
   if (providers.length === 0 && !onEmail && !onPasskey) return null;
   const { primary, secondary } = signInProviderGroups(providers);
   return (
@@ -48,9 +60,9 @@ export function SocialSignInButtons({
           type="button"
           variant="outline"
           size="xl"
-          disabled={disabled}
+          disabled={disabled || waiting}
           className="relative w-full min-w-0 shadow-none"
-          onClick={() => onPress(provider.id)}
+          onClick={() => void start(provider.id)}
         >
           {provider.presentation?.mark ? (
             <svg viewBox={provider.presentation.mark.viewBox} className="size-5" aria-hidden="true">
@@ -84,7 +96,7 @@ export function SocialSignInButtons({
           type="button"
           variant="outline"
           size="xl"
-          disabled={disabled}
+          disabled={disabled || waiting}
           className="relative w-full min-w-0 shadow-none"
           onClick={onPasskey}
         >
@@ -99,15 +111,25 @@ export function SocialSignInButtons({
           type="button"
           variant="text"
           size="sm"
-          disabled={disabled}
+          disabled={disabled || waiting}
           className="max-w-full min-w-0 self-center text-muted-foreground hover:text-foreground"
-          onClick={() => onPress(provider.id)}
+          onClick={() => void start(provider.id)}
         >
           <span className="truncate">
             <Trans>Continue with {provider.name}</Trans>
           </span>
         </Button>
       ))}
+      {waiting ? (
+        <div className="flex items-center justify-center gap-2 text-body-sm">
+          <span role="status">
+            <Trans>Continue in your browser</Trans>
+          </span>
+          <Button type="button" size="sm" variant="link" onClick={cancelSsoFlow}>
+            <Trans>Cancel</Trans>
+          </Button>
+        </div>
+      ) : null}
     </div>
   );
 }

@@ -1217,6 +1217,33 @@ describe("schedule_create with a watch", () => {
     expect(create).not.toHaveBeenCalled();
   });
 
+  it.each(["native", "installed"])(
+    "binds a new %s watch before its first check",
+    async (connectorId) => {
+      const { deps: d, create } = deps();
+      d.connector = {
+        discoverTools: async () => [
+          {
+            name: "list_items",
+            readOnly: true,
+            description: "Read",
+            inputSchema: {},
+            route: { connectorId, resourceId: "app", toolName: "list_items" },
+          },
+        ],
+      } as unknown as typeof d.connector;
+      const result = await createScheduleFromTool(d, {
+        ...base,
+        schedule: { watch: { kind: "tool", tool: "list_items" } },
+      });
+      expect(create.mock.calls[0]?.[0].data.watch).toMatchObject(
+        connectorId === "installed" ? { installId: "app" } : { routeKey: expect.any(String) },
+      );
+      expect(result).not.toHaveProperty("watch.installId");
+      expect(result).not.toHaveProperty("watch.routeKey");
+    },
+  );
+
   it("rejects a write tool before persisting", async () => {
     const { deps: d, create } = deps();
     d.connector = {
@@ -1502,6 +1529,9 @@ describe("updateScheduleFromTool", () => {
 
   it("refuses another member's change to what a schedule does", async () => {
     const { updateMany, update } = setup();
+    await expect(update({ userId: "user-2", sendToMessagingApp: true })).resolves.toHaveProperty(
+      "error",
+    );
     await expect(update({ userId: "user-2", prompt: "Order less" })).resolves.toMatchObject({
       error: expect.stringContaining("Only the person who owns this routine"),
     });
@@ -1509,6 +1539,14 @@ describe("updateScheduleFromTool", () => {
       update({ userId: "user-2", schedule: { cron: "0 9 * * 1" } }),
     ).resolves.toHaveProperty("error");
     expect(updateMany).not.toHaveBeenCalled();
+  });
+
+  it("can change only external delivery without retiming or pausing the routine", async () => {
+    const { updateMany, update } = setup();
+    await expect(update({ sendToMessagingApp: false })).resolves.toMatchObject({ ok: true });
+    expect(updateMany).toHaveBeenCalledWith(
+      expect.objectContaining({ data: { sendToMessagingApp: false } }),
+    );
   });
 
   it("lets another member pause a schedule, which stays its owner's", async () => {
@@ -1574,7 +1612,7 @@ describe("updateScheduleFromTool", () => {
       name: "Groceries",
       active: true,
       crons: ["0 10 * * 1"],
-      nextRunAt: "2026-10-26T09:00:00.000Z",
+      nextRunAt: "2026-10-26T10:00:00+01:00",
       oneShot: false,
       timezone: "Europe/Berlin",
       schedule: "Every Monday at 10:00 AM",
@@ -1729,7 +1767,7 @@ describe("updateScheduleFromTool", () => {
     const first = new Date("2026-11-02T09:00:00.000Z");
     await expect(update({ schedule: { startAt: "2026-11-02" } })).resolves.toMatchObject({
       ok: true,
-      nextRunAt: first.toISOString(),
+      nextRunAt: "2026-11-02T10:00:00+01:00",
       nextRun: "Monday, 2026-11-02 10:00 (UTC+01:00)",
     });
     expect(updateMany).toHaveBeenCalledWith(
@@ -1746,43 +1784,43 @@ describe("updateScheduleFromTool", () => {
       "Europe/Berlin",
       "2026-11-16T09:00:00.000Z",
       "Europe/London",
-      "2026-11-16T10:00:00.000Z",
+      "2026-11-16T10:00:00+00:00",
     ],
     [
       "0 10 * * 1",
       "Europe/London",
       "2026-11-16T10:00:00.000Z",
       "Europe/Berlin",
-      "2026-11-16T09:00:00.000Z",
+      "2026-11-16T10:00:00+01:00",
     ],
-    ["30 2 * * 0", "UTC", "2027-03-28T02:30:00.000Z", "Europe/Berlin", "2027-03-28T01:30:00.000Z"],
+    ["30 2 * * 0", "UTC", "2027-03-28T02:30:00.000Z", "Europe/Berlin", "2027-03-28T03:30:00+02:00"],
     [
       "0 * * * *",
       "Asia/Kolkata",
       "2026-11-02T00:30:00.000Z",
       "Europe/Berlin",
-      "2026-11-02T01:00:00.000Z",
+      "2026-11-02T02:00:00+01:00",
     ],
     [
       "0 * * * *",
       "Europe/Berlin",
       "2026-11-02T01:00:00.000Z",
       "Asia/Kolkata",
-      "2026-11-01T20:30:00.000Z",
+      "2026-11-02T02:00:00+05:30",
     ],
     [
       "0 */7 * * *",
       "Europe/Berlin",
       "2026-10-20T03:00:00.000Z",
       "Europe/London",
-      "2026-10-20T03:00:00.000Z",
+      "2026-10-20T04:00:00+01:00",
     ],
     [
       "0 0 */3 * *",
       "Europe/Berlin",
       "2026-11-02T23:00:00.000Z",
       "America/New_York",
-      "2026-11-03T05:00:00.000Z",
+      "2026-11-03T00:00:00-05:00",
     ],
   ])(
     "keeps the next run (%s) when only the timezone changes from %s",
@@ -1824,7 +1862,7 @@ describe("updateScheduleFromTool", () => {
       crons: ["0 9 * * 1"],
       oneShot: false,
       timezone: "UTC",
-      nextRunAt: "2026-11-02T09:00:00.000Z",
+      nextRunAt: "2026-11-02T09:00:00+00:00",
     });
   });
 
@@ -1866,7 +1904,7 @@ describe("updateScheduleFromTool", () => {
     });
     await expect(update({ endAt: "2026-12-31" })).resolves.toMatchObject({
       ok: true,
-      nextRunAt: "2026-10-26T09:00:00.000Z",
+      nextRunAt: "2026-10-26T10:00:00+01:00",
     });
     expect(updateMany).toHaveBeenCalledWith(
       expect.objectContaining({
@@ -1896,7 +1934,7 @@ describe("updateScheduleFromTool", () => {
   it("resumes a paused repeat from now", async () => {
     const { enqueue, update } = setup({ ...weekly, active: false, nextRunAt: null });
     await expect(update({ active: true })).resolves.toMatchObject({
-      nextRunAt: "2026-10-26T09:00:00.000Z",
+      nextRunAt: "2026-10-26T10:00:00+01:00",
     });
     expect(enqueue).toHaveBeenCalledOnce();
   });

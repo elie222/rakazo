@@ -105,29 +105,55 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
+function renderNavigation() {
+  let redirect!: ReturnType<typeof useShellNavigation>["redirectKeepingOverlay"];
+  function NavigationHarness() {
+    const navigation = useShellNavigation();
+    redirect = navigation.redirectKeepingOverlay;
+    open = useOpenSpaceChat({
+      ...navigation,
+      bootstrapSpaceId: "old-space",
+      userId: "user",
+      closeMobileSidebar: () => {},
+      beginSpaceSwitch,
+    });
+    return null;
+  }
+  act(() =>
+    root.render(
+      <BrowserRouter>
+        <NavigationHarness />
+      </BrowserRouter>,
+    ),
+  );
+  return redirect;
+}
+
 describe("pending space switches", () => {
+  it("abandons a pending reload after a newer navigation", async () => {
+    state.call.mockReturnValue({});
+    state.select.mockReturnValue(false);
+    await act(async () => {
+      open("new-space", "/app/new");
+      navigationRevision.current++;
+    });
+    expect(state.select).not.toHaveBeenCalled();
+  });
+
+  it("keeps one history entry when resolving a calendar return in another space", async () => {
+    const path = "/app/target?meeting-calendar=1";
+    window.history.replaceState({ idx: 1 }, "", path);
+    renderNavigation();
+    act(() => open("new-space", path));
+    await ready();
+    act(() => expect(commits[0]!()).toBe(true));
+    expect(window.location.search).toBe("?meeting-calendar=1");
+    expect(window.history.state.idx).toBe(1);
+  });
+
   it("keeps a switch when an empty space automatically redirects to the same route", async () => {
     window.history.replaceState({ idx: 0 }, "", "/app");
-    let redirect!: ReturnType<typeof useShellNavigation>["redirectKeepingOverlay"];
-    function NavigationHarness() {
-      const navigation = useShellNavigation();
-      redirect = navigation.redirectKeepingOverlay;
-      open = useOpenSpaceChat({
-        ...navigation,
-        bootstrapSpaceId: "old-space",
-        userId: "user",
-        closeMobileSidebar: () => {},
-        beginSpaceSwitch,
-      });
-      return null;
-    }
-    act(() =>
-      root.render(
-        <BrowserRouter>
-          <NavigationHarness />
-        </BrowserRouter>,
-      ),
-    );
+    const redirect = renderNavigation();
     act(() => open("new-space", "/app/new"));
     act(() => redirect("/app"));
     await ready();
