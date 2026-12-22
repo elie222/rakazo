@@ -1,10 +1,11 @@
 import type { Page } from "@playwright/test";
 import { expect, test } from "@playwright/test";
-import type { PageDetail, PageSummary } from "@rakazo/contracts";
+import type { Collection, CollectionRecord, PageDetail, PageSummary } from "@rakazo/contracts";
 import {
   activeBotId,
   captureScreenshot,
   completeOnboarding,
+  openUserSettings,
   rpc,
   signup,
 } from "../helpers/helpers";
@@ -132,4 +133,87 @@ test("cite two page passages in a single chat draft", async ({ page }, testInfo)
   }
   await expect(page.getByTestId("composer-quotes").getByTestId("reply-chip")).toHaveCount(2);
   await captureScreenshot(page, testInfo, "page-citations");
+});
+
+test("a page changes the list behind it and never shares it by public link", async ({
+  page,
+}, testInfo) => {
+  await page.setViewportSize({ width: 1280, height: 860 });
+  await signup(page, `page-lists-${Date.now()}@rakazo.test`, "password12", "Deal Maker");
+  await completeOnboarding(page);
+  await page.getByTestId("user-menu-trigger").click();
+  await page.getByRole("button", { name: "Settings", exact: true }).click();
+  const settings = await openUserSettings(page, "labs");
+  await settings.getByTestId("lab-collections-toggle").click();
+  await expect(settings.getByTestId("lab-collections-toggle")).toBeEnabled();
+  await settings.getByRole("button", { name: "Close user settings" }).click();
+
+  const list = await rpc<Collection>(page, "collections/create", {
+    name: "Deals",
+    fields: [
+      { id: "name", name: "Name", type: "text", primary: true, required: true },
+      { id: "value", name: "Value", type: "number" },
+      {
+        id: "stage",
+        name: "Stage",
+        type: "select",
+        options: [
+          { id: "lead", label: "Lead" },
+          { id: "won", label: "Won" },
+        ],
+      },
+    ],
+  });
+  for (const values of [
+    { name: "Bakery refit", value: 1200, stage: "lead" },
+    { name: "Garden design", value: 800, stage: "won" },
+  ])
+    await rpc(page, "collections/records/save", { collectionId: list.id, values });
+  const saved = async () =>
+    (
+      await rpc<CollectionRecord[]>(page, "collections/records/list", { collectionId: list.id })
+    ).map(({ values }) => `${values.name}: ${values.stage}`);
+
+  const source = `/* page-sources {"deals": {"collection": "${list.id}", "allow": ["create", "update", "delete"]}} */
+export default function Deals() {
+  const deals = useCollection("deals");
+  const won = deals.records.filter((deal) => deal.values.stage === "won");
+  return <Page title="Deal board">
+    <Metrics metrics={[{ value: "$" + won.reduce((sum, deal) => sum + deal.values.value, 0), label: "Won" }]} />
+    <RecordBoard list={deals} groupBy="stage" fields={["value"]} />
+  </Page>;
+}`;
+  const composer = page.getByRole("combobox", { name: /^Message/ });
+  await composer.fill(
+    `call save_page with ${JSON.stringify({ title: "Deal board", source })}\nthen say Done.`,
+  );
+  await composer.press("Enter");
+  const card = page.getByTestId("page-card");
+  await expect(card).toHaveCount(1, { timeout: 30_000 });
+  await card.getByRole("button", { name: "Open Deal board" }).click();
+  const frame = page
+    .getByTestId("page-view")
+    .locator('iframe[title="Deal board"]')
+    .contentFrame()
+    .locator("iframe#preview")
+    .contentFrame();
+
+  await expect(frame.getByText("$800", { exact: true })).toBeVisible();
+  await frame.getByRole("button", { name: /Bakery refit/ }).click();
+  await frame.getByLabel("Stage").selectOption("won");
+  await frame.getByRole("button", { name: "Save" }).click();
+  await expect(frame.getByText("$2000", { exact: true })).toBeVisible();
+  expect((await saved()).sort()).toEqual(["Bakery refit: won", "Garden design: won"]);
+
+  await frame.getByRole("button", { name: /Garden design/ }).click();
+  await frame.getByRole("button", { name: "Delete" }).click();
+  await expect(frame.getByText("$1200", { exact: true })).toBeVisible();
+  expect(await saved()).toEqual(["Bakery refit: won"]);
+  await frame.getByRole("button", { name: "Undo" }).click();
+  await expect(frame.getByText("$2000", { exact: true })).toBeVisible();
+
+  await page.getByRole("button", { name: "Share", exact: true }).click();
+  await expect(page.getByText("Not for pages that show lists")).toBeVisible();
+  await expect(page.getByRole("radio", { name: /Anyone with the link/ })).toBeDisabled();
+  await captureScreenshot(page, testInfo, "page-list-board");
 });

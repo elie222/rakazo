@@ -8,6 +8,7 @@ import {
   createWorkspaceCalendarEntry,
   listWorkspaceCalendarRange,
 } from "./calendar.js";
+import { type CollectionSummaryInput, summarizeCollection } from "./collection-reads.js";
 import {
   archiveCollectionRecord,
   createCollection,
@@ -243,6 +244,44 @@ describe.skipIf(!enabled)("collections & calendar (PostgreSQL)", () => {
         listCollectionRecordRelations(prisma, ownerActor, people.id, person.id),
       ),
     ).toEqual([]);
+  });
+
+  it("totals a whole list by group and period, past what one read holds", async () => {
+    const actor = { spaceId: owner.spaceId, userId: owner.userId };
+    const { id: collectionId } = await runAsTenant(actor, () =>
+      createCollection(prisma, actor, {
+        name: "Expenses",
+        fields: [
+          { id: "title", name: "What", type: "text", primary: true },
+          { id: "amount", name: "Amount", type: "number" },
+          { id: "date", name: "Date", type: "date" },
+        ],
+      }),
+    );
+    await system.collectionRecord.createMany({
+      data: Array.from({ length: 700 }, (_, index) => ({
+        spaceId: owner.spaceId,
+        collectionId,
+        values: {
+          title: `Row ${index}`,
+          amount: 0.1,
+          date: index < 100 ? "2026-01-31" : "2026-02-01",
+        },
+      })),
+    });
+    const summary = (input: CollectionSummaryInput) =>
+      runAsTenant(actor, () => summarizeCollection(prisma, actor, collectionId, input));
+    expect(await summary({ numberField: "amount", groupBy: "date" })).toMatchObject({
+      count: 700,
+      sum: 70,
+      groups: [
+        { group: "2026-02", count: 600, sum: 60 },
+        { group: "2026-01", count: 100, sum: 10 },
+      ],
+    });
+    expect(
+      await summary({ numberField: "amount", dateField: "date", to: "2026-01-31" }),
+    ).toMatchObject({ count: 100, sum: 10 });
   });
 
   it("projects dated records and calendar entries into calendar range", async () => {

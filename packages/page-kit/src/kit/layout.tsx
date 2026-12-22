@@ -15,6 +15,7 @@ import { Icon } from "./icon.js";
 import { Inline, Link, webUrl } from "./inline.js";
 import { documentLanguage, PageLanguage, wordsFor } from "./labels.js";
 import { PageHero, PageMeta, slugify } from "./text.js";
+import { UndoBar } from "./undo.js";
 
 /**
  * Blocks a Section caption describes: it sits under the first of them, like a figure caption,
@@ -134,6 +135,7 @@ export function Page({
               </ol>
             </footer>
           ) : null}
+          <UndoBar />
         </main>
       </PageLanguage.Provider>
     </InPage.Provider>

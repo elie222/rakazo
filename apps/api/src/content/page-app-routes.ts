@@ -4,6 +4,8 @@ import {
   PAGE_APP_API_PATH,
   PAGE_STATE_MAX_BYTES,
   PageAppAbilitiesBodySchema,
+  PageAppCollectionReadBodySchema,
+  PageAppCollectionWriteBodySchema,
   PageAppSourceBodySchema,
   PageAppStateBodySchema,
   PageAskInputSchema,
@@ -28,6 +30,7 @@ import {
 } from "./page-apps.js";
 import { askFromPage } from "./page-ask.js";
 import { getPageImage, savePageReaderState } from "./page-collaboration.js";
+import { pageCollections } from "./page-collections.js";
 import {
   followPageSource,
   pageSourceReader,
@@ -44,6 +47,7 @@ const REQUESTS_PER_IP_PER_MINUTE = 1_200;
 const HEARTBEAT_MS = 25_000;
 const SMALL_BODY_BYTES = 4 * 1024;
 const PAGE_ASK_BODY_BYTES = 16 * 1024;
+const RECORD_BODY_BYTES = 256 * 1024;
 
 export type PageAppRouteDeps = RouterDeps & {
   sessionActor: (request: Request, spaceId?: string | null) => Promise<Actor | null>;
@@ -215,6 +219,24 @@ export function mountPageAppRoutes(
     }),
   );
 
+  app.post(`${PAGE_APP_API_PATH}/collection/read`, (c) =>
+    withApp(c, async (access) => {
+      const body = PageAppCollectionReadBodySchema.safeParse(await jsonBody(c, SMALL_BODY_BYTES));
+      if (!body.success) return c.json({ error: "Invalid list" }, 400, PAGE_APP_HEADERS);
+      const input = { ...body.data, pageId: access.pageId };
+      return c.json(await pageCollections(deps).read(access.actor, input), 200, PAGE_APP_HEADERS);
+    }),
+  );
+
+  app.post(`${PAGE_APP_API_PATH}/collection/write`, (c) =>
+    withApp(c, async (access) => {
+      const body = PageAppCollectionWriteBodySchema.safeParse(await jsonBody(c, RECORD_BODY_BYTES));
+      if (!body.success) return c.json({ error: "Invalid change" }, 400, PAGE_APP_HEADERS);
+      const input = { ...body.data, pageId: access.pageId };
+      return c.json(await pageCollections(deps).write(access.actor, input), 200, PAGE_APP_HEADERS);
+    }),
+  );
+
   /**
    * The signals of one live source of the app's page, for the app's owner alone: a content-free
    * tick at the interval the page declares, and a heartbeat in between. The app reads the source
@@ -348,6 +370,14 @@ export function mountPageAppRoutes(
                 // A failed subscription ends the stream, so the app reconnects and catches up.
                 close();
               }
+            })(),
+          );
+          // Lists change apart from the page; an app that knows lists reads them again.
+          void bestEffort(
+            "page app list changes",
+            (async () => {
+              for await (const kind of follow(access.actor.spaceId, stop.signal))
+                if (kind === "collections") send("data: collections\n\n");
             })(),
           );
           void bestEffort(

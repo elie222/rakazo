@@ -105,7 +105,7 @@ export default function PagesScreen() {
     }
   };
   const row = (page: PageSummary) => {
-    const sharing = pageSharingLabel(page.visibility);
+    const sharing = pageSharingLabel(page.visibility, page.spaceWide);
     const updated = formatActivityRelativeTime(page.updatedAt);
     return (
       <LongPressMenu
