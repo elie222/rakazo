@@ -39,8 +39,8 @@ vi.mock("expo-router", () => ({
   useFocusEffect: (effect: () => undefined | (() => void)) => useEffect(effect, [effect]),
 }));
 vi.mock("../../components/settings/settings-group", () => ({
-  SettingsGroup: () => null,
-  SettingsRow: () => null,
+  SettingsGroup: ({ children }: { children: ReactNode }) => <>{children}</>,
+  SettingsRow: ({ title }: { title: string }) => <button type="button">{title}</button>,
 }));
 vi.mock("../../components/native/native-action-button", () => ({
   NativeActionButton: ({ label, onPress }: { label: string; onPress: () => void }) => (
@@ -150,6 +150,19 @@ it("retries the same transcript after its first read fails", async () => {
   expect(alerts()).toHaveLength(0);
   expect(spinner()).toBeNull();
   expect(retry()).toBeUndefined();
+});
+
+it("hides sharing with the transcript when a refresh fails", async () => {
+  mocks.rpc
+    .mockResolvedValueOnce({ ...fixture, artifactAvailable: false })
+    .mockRejectedValueOnce(new Error("Failed to fetch"));
+  await render();
+  expect(container.querySelector("button")).not.toBeNull();
+
+  await act(async () => queryClient.invalidateQueries());
+  await act(flush);
+  expect(retry()).toBeDefined();
+  expect([...container.querySelectorAll("button")]).toEqual([retry()]);
 });
 
 it("names who attended above the transcript", async () => {
