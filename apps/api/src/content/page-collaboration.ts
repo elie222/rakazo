@@ -78,7 +78,7 @@ async function reviewAccess(db: Db, actor: Viewer, pageId: string, ownerOnly = f
         where: grantWhere(userId),
         orderBy: [{ firstVersion: "asc" }, { id: "asc" }],
         take: 1,
-        select: { id: true, firstVersion: true, canEdit: true },
+        select: { id: true, firstVersion: true, access: true },
       },
     },
   });
@@ -94,15 +94,17 @@ function readerGrant(page: {
   spaceAccess: string | null;
   spaceFirstVersion: number | null;
   space: { memberships: unknown[] };
-  grants: { id: string; firstVersion: number; canEdit: boolean }[];
+  grants: { id: string; firstVersion: number; access: string }[];
 }): { id: string | null; firstVersion: number; canEdit: boolean } | undefined {
   const named = page.grants[0];
-  if (!page.spaceAccess || page.space.memberships.length === 0) return named;
+  const namedCanEdit = named?.access === "edit";
+  if (!page.spaceAccess || page.space.memberships.length === 0)
+    return named && { id: named.id, firstVersion: named.firstVersion, canEdit: namedCanEdit };
   const firstVersion = page.spaceFirstVersion ?? 1;
   return {
     id: named?.id ?? null,
     firstVersion: Math.min(firstVersion, named?.firstVersion ?? firstVersion),
-    canEdit: page.spaceAccess === "edit" || named?.canEdit === true,
+    canEdit: page.spaceAccess === "edit" || namedCanEdit,
   };
 }
 type Access = Awaited<ReturnType<typeof reviewAccess>>;
@@ -217,6 +219,8 @@ export async function getPageImage(
   return readPageImage(deps.artifacts, actor, image);
 }
 
+const grantAccess = (access: string): PageAccessLevel => (access === "edit" ? "edit" : "view");
+
 export function getPageGrants(prisma: PrismaClient, actor: Actor, pageId: string) {
   return readPageReview(
     prisma,
@@ -226,13 +230,13 @@ export function getPageGrants(prisma: PrismaClient, actor: Actor, pageId: string
       if (page.visibility !== "people") return [];
       const grants = await tx.pageGrant.findMany({
         where: { pageId },
-        select: { id: true, recipientEmail: true, canEdit: true },
+        select: { id: true, recipientEmail: true, access: true },
         orderBy: { recipientEmail: "asc" },
       });
-      return grants.map(({ id, recipientEmail, canEdit }) => ({
+      return grants.map(({ id, recipientEmail, access }) => ({
         id,
         email: recipientEmail,
-        access: canEdit ? ("edit" as const) : ("view" as const),
+        access: grantAccess(access),
       }));
     },
     true,
@@ -278,7 +282,7 @@ export async function grantPage(
         userId,
         bound: Boolean(existing?.bound || userId),
         firstVersion: bound?.firstVersion ?? page.currentVersion,
-        ...(access ? { canEdit: access === "edit" } : {}),
+        ...(access ? { access } : {}),
       };
       // An explicit add can bind a replacement account, but the old account's drafts stay revoked.
       if (existing?.bound && !bound && userId) await cancelPageGrantRequests(tx, [existing.id]);
@@ -286,12 +290,12 @@ export async function grantPage(
         where,
         create: { pageId, recipientEmail, ...binding },
         update: binding,
-        select: { id: true, canEdit: true },
+        select: { id: true, access: true },
       });
       return {
         id: row.id,
         email: recipientEmail,
-        access: row.canEdit ? ("edit" as const) : ("view" as const),
+        access: grantAccess(row.access),
         userId,
       };
     },
