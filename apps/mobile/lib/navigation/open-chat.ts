@@ -4,8 +4,8 @@ import { useEffect } from "react";
 import { selectedSpaceId } from "../api/api";
 import type { NotificationRoute } from "../notifications/notification-open";
 import { notificationOpenTarget } from "../notifications/notification-open";
-import { findChatStack } from "../notifications/open-notification";
 import { createDevicePreference } from "../preferences/device-preference";
+import { findChatStack } from "./chat-stack";
 import { setLeaveRestoredChat } from "./restored-chat";
 
 /** The chat on screen or under another page; null while only the chat list is open. */

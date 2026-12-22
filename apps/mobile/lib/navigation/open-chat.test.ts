@@ -6,14 +6,30 @@ const { space } = vi.hoisted(() => ({ space: { id: "space-a" as string | null } 
 vi.mock("expo-router/react-navigation", () => ({
   CommonActions: { reset: (payload: unknown) => ({ type: "RESET", payload }) },
 }));
-vi.mock("../notifications/open-notification", () => ({
-  findChatStack: (state: NavigationState | undefined) => state,
-}));
 vi.mock("../api/api", () => ({ selectedSpaceId: () => space.id }));
 
 type Routes = { name: string; params?: object }[];
 const inbox = { name: "index" };
 const bot = { name: "thread", params: { botId: "bot-2", name: "Writer" } };
+
+/** Expo Router keeps the app's stack inside its own root navigator. */
+function rootWithChatStack(routes: Routes): NavigationState {
+  const navigator = { stale: false, type: "stack", routeKeySeq: 1 } as const;
+  const stack: NavigationState = {
+    ...navigator,
+    key: "app-stack",
+    index: routes.length - 1,
+    routeNames: ["index", "thread", "group-thread", "(settings)", "share"],
+    routes: routes.map((route, index) => ({ ...route, key: `${route.name}-${index}` })),
+  };
+  return {
+    ...navigator,
+    key: "expo-root",
+    index: 0,
+    routeNames: ["__root"],
+    routes: [{ name: "__root", key: "root-slot", state: stack }],
+  };
+}
 
 /** One app process: its own module state over the storage the last one left. */
 async function launch(initial: Routes) {
@@ -29,12 +45,13 @@ async function launch(initial: Routes) {
     await vi.dynamicImportSettled();
   };
   restoreOpenChat({
-    getRootState: () => ({ key: "stack", routes }) as never,
+    getRootState: () => rootWithChatStack(routes),
     addListener: ((_: string, listener: () => void) => {
       changed = listener;
       return () => {};
     }) as never,
-    dispatch: ((action: { payload: { routes: Routes } }) => {
+    dispatch: ((action: { target: string; payload: { routes: Routes } }) => {
+      expect(action.target).toBe("app-stack");
       void go(action.payload.routes);
     }) as never,
   });
