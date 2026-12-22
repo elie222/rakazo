@@ -362,7 +362,9 @@ export function warmHistory(
   // Selection keeps system messages even when older exchanges fall out of the window.
   // Drop only conversation messages so shortened indexes and the digest still line up.
   let remaining = start;
-  let messages = pruneStalePageStateContext(ctx.messages).filter((message, index) => {
+  // Within the same run, compare the unmodified handoff against the pruned rebuild.
+  const sourceMessages = resumed ? ctx.messages : pruneStalePageStateContext(ctx.messages);
+  let messages = sourceMessages.filter((message, index) => {
     if (!remaining || index >= end || message.role === "system") return true;
     remaining--;
     return false;
