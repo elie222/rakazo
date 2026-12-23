@@ -60,7 +60,12 @@ export async function signOut(destination: string): Promise<void> {
 
 /** The identity provider's logout page, when the server returned one for this account. */
 function providerSignOutUrl(data: { url?: string } | null): string | null {
-  return data?.url && URL.parse(data.url)?.protocol === "https:" ? data.url : null;
+  if (!data?.url) return null;
+  try {
+    return new URL(data.url).protocol === "https:" ? data.url : null;
+  } catch {
+    return null;
+  }
 }
 
 /**
