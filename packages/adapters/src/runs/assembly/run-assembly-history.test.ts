@@ -229,6 +229,7 @@ it.each([undefined, 2])(
       },
       ticketComment: { findMany: async () => [{ ticketId: "ticket", body: "sibling comment" }] },
       scratchpadItem: { findMany: async () => [note], count: async () => 0 },
+      $queryRaw: async () => [{ ...note, total: 1 }],
     };
     const { scratchpadContext, memoryDocuments, nativeMemoryEnabled, ticketContext } =
       await loadTurnContext(
