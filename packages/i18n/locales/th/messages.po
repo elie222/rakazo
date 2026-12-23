@@ -869,6 +869,10 @@ msgstr "เริ่มคิดค่าใช้จ่าย {price} / ปี"
 msgid "{price} / year. Cancel anytime."
 msgstr "{price} / ปี ยกเลิกได้ทุกเมื่อ"
 
+#: apps/mobile/app/paywall.tsx
+msgid "{price} in AI credits each month"
+msgstr "เครดิต AI มูลค่า {price} ทุกเดือน"
+
 #: apps/mobile/app/(settings)/billing.tsx
 msgid "{price}, {usage}"
 msgstr "{price}, {usage}"
@@ -12196,10 +12200,6 @@ msgstr "ไม่มีสคริปต์"
 #: apps/web/src/components/views/board-view.tsx
 msgid "No select field for board view"
 msgstr "ไม่มีฟิลด์ตัวเลือกสำหรับมุมมองกระดาน"
-
-#: apps/mobile/app/paywall.tsx
-msgid "No separate AI plan needed."
-msgstr "ไม่ต้องมีแพ็กเกจ AI แยกต่างหาก"
 
 #: packages/i18n/src/account/server-admin.ts
 msgid "No server admin configured"

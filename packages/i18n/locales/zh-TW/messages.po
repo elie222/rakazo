@@ -876,6 +876,10 @@ msgstr "開始按每年 {price} 計費"
 msgid "{price} / year. Cancel anytime."
 msgstr "每年 {price}。可隨時取消。"
 
+#: apps/mobile/app/paywall.tsx
+msgid "{price} in AI credits each month"
+msgstr "每月 {price} 的 AI 額度"
+
 #: apps/mobile/app/(settings)/billing.tsx
 msgid "{price}, {usage}"
 msgstr "{price}，{usage}"
@@ -12203,10 +12207,6 @@ msgstr "沒有可用的指令碼。"
 #: apps/web/src/components/views/board-view.tsx
 msgid "No select field for board view"
 msgstr "看板檢視缺少選擇欄位"
-
-#: apps/mobile/app/paywall.tsx
-msgid "No separate AI plan needed."
-msgstr "無需另外購買 AI 方案。"
 
 #: packages/i18n/src/account/server-admin.ts
 msgid "No server admin configured"
