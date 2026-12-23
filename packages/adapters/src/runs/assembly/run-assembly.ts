@@ -43,7 +43,7 @@ export async function assembleRunTurn(services: RunExecutorServices, hold: RunHo
 async function assemble(services: RunExecutorServices, hold: RunHold, timing: AssemblyTiming) {
   const saved = await loadSavedTurn(services, hold);
   timing.stage("records");
-  const records = await loadRunRecords(services, hold, { saved });
+  const records = await loadRunRecords(services, hold, { saved, timing });
   timing.stage("connect");
   const connected = await connectRun(services, hold, { records, timing });
   timing.stage("history");

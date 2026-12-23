@@ -32,6 +32,7 @@ import { COMPOSIO_MULTI_EXECUTE_TOOL } from "./composio-batch.js";
 import type { ToolkitDirectoryEntry } from "./composio-catalog-cache.js";
 import {
   composioToolkitDirectory,
+  createCatalogCache,
   createToolkitDirectoryCache,
   mergeCatalogWithConnected,
 } from "./composio-catalog-cache.js";
@@ -298,6 +299,9 @@ export class ComposioConnector implements ComposioProvider {
     );
     return active.includes(accountId) ? (await this.sdk()).tools : undefined;
   });
+  // Only project-level router definitions are shared. Never put tools from a
+  // person's session (which may include app or account details) in this cache.
+  private readonly routerCache = createCatalogCache<ConnectorTool>();
   private readonly catalogSessions = new Map<string, string>();
   private readonly executeSessions = new Map<string, { sessionId: string; key: string }>();
 
@@ -469,6 +473,7 @@ export class ComposioConnector implements ComposioProvider {
 
   async warmDirectory(): Promise<void> {
     await this.directory();
+    await this.routerTools();
   }
 
   private async canonicalizeToolkits(toolkits: string[]): Promise<string[]> {
@@ -642,10 +647,37 @@ export class ComposioConnector implements ComposioProvider {
     return [...personal, ...shared];
   }
 
+  private routerTools() {
+    return this.routerCache.get(async () => {
+      const session = await this.sessionFor("__rakazo_catalog__");
+      const tools = asConnectorTools(await session.tools());
+      // Account management, sandbox and individual app actions are never
+      // granted by a catalog session. Execution still checks live account pins.
+      return tools.filter(
+        (tool) => returnsToolSchemas(tool.name) || tool.name === COMPOSIO_MULTI_EXECUTE_TOOL,
+      );
+    });
+  }
+
   private async discoverPersonalTools(context: AdapterContext): Promise<ConnectorTool[]> {
     const connections = personalSessionConnections(context);
     if (connections.length === 0) return [];
     try {
+      if (context.mcpDiscovery === "deferred" && !context.pinnedWatch) {
+        const started = performance.now();
+        const cached = Boolean(this.routerCache.peek());
+        const router = await this.routerTools();
+        // Some compatible providers expose only direct actions.
+        const supported =
+          router.some((tool) => tool.name === COMPOSIO_MULTI_EXECUTE_TOOL) &&
+          router.some((tool) => tool.name === "COMPOSIO_SEARCH_TOOLS");
+        getLogger().info("composio.router_discovery", {
+          "composio.router_cached": cached,
+          "composio.router_supported": supported,
+          "composio.router_ms": Math.round(performance.now() - started),
+        });
+        if (supported) return router;
+      }
       const { session } = await this.sessionForExecute(context.userId, connections);
       if (!session) return [];
       return asConnectorTools(await session.tools());

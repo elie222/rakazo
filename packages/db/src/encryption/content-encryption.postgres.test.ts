@@ -15,7 +15,7 @@ import { appendEventInTransaction } from "../threads/events.js";
 import { createThreadMessage, createThreadMessageInTransaction } from "../threads/messages.js";
 import { claimSteering } from "../threads/thread-steering.js";
 import { ContentDecryptionError } from "./content-crypto.js";
-import { contentEncryptionOf } from "./content-encryption.js";
+import { contentEncryptionOf, measureContentRead } from "./content-encryption.js";
 import { LocalKeyProvider, masterKeysFromEnv } from "./content-keys.js";
 import {
   contentEncryptionStatus,
@@ -91,15 +91,21 @@ describePostgres("content encryption (PostgreSQL)", () => {
         blocks: [image],
       });
       expect(await rawBlocks(message.id)).not.toContain('"imageHandling"');
-      const found = await prisma.message.findMany({
-        where: {
-          id: message.id,
-          threadId,
-          role: "user",
-          blocks: { array_contains: [{ kind: "image" }] },
-        },
-        select: { blocks: true },
-      });
+      const timings: number[][] = [];
+      const found = await measureContentRead(
+        (...parts) => timings.push(parts),
+        () =>
+          prisma.message.findMany({
+            where: {
+              id: message.id,
+              threadId,
+              role: "user",
+              blocks: { array_contains: [{ kind: "image" }] },
+            },
+            select: { blocks: true },
+          }),
+      );
+      expect(timings).toEqual([[expect.any(Number), expect.any(Number)]]);
       expect(found).toEqual([{ blocks: [image] }]);
     }));
 

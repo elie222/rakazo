@@ -2,11 +2,7 @@ import { REPLY_QUOTE_MAX_LENGTH } from "@rakazo/contracts";
 import type { PrismaClient } from "@rakazo/db";
 import { describe, expect, it, vi } from "vitest";
 import { toHistory } from "../../runtime/pi/pi-runtime-history.js";
-import {
-  loadReplyContext,
-  messageToAgentHistorySegments,
-  messageToAgentHistoryText,
-} from "./reply-context.js";
+import { loadReplyContext, messageReplay, messageToAgentHistoryText } from "./reply-context.js";
 
 const OFFERED = new Set(["shell", "SLACK_FIND_CHANNELS", "read_file"]);
 
@@ -329,7 +325,7 @@ describe("earlier turns' tool work", () => {
           id: "bot-install",
           role: "assistant",
           content: messageToAgentHistoryText(message),
-          segments: messageToAgentHistorySegments(message),
+          segments: messageReplay(message).segments,
         },
       ],
       "Did you install the extension?",
@@ -344,7 +340,7 @@ describe("earlier turns' tool work", () => {
       ],
     });
     expect(
-      messageToAgentHistorySegments({ ...message, blocks: [{ kind: "text", text: "Hi." }] }),
+      messageReplay({ ...message, blocks: [{ kind: "text", text: "Hi." }] }).segments,
     ).toBeUndefined();
   });
 });
