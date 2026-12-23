@@ -6,7 +6,16 @@ Use completed user runs for baseline comparisons. Report failures, cancellations
 
 The existing run timings measure queue wait from run creation, then first response and total time from the source message when present. First response excludes activity placeholders.
 
-Join the worker event `run.response_timing` by `run.id`. Each invocation reports offsets in milliseconds from run.startedAt (falling back to local setup time when absent). A resumed run can have multiple records. Subtract offsets within one record. Missing stages were not observed.
+Join worker events on both `run.id` and `run.attempt_id`. Start with user runs where `run.resumed` is false. Group by `run.revision` (when the image sets GIT_SHA), host and `run.process_age_ms` at dispatch to isolate cold processes. Older builds could start the timer after assembly on the first attempt. Keep those builds out of setup comparisons.
+
+- `run.response_timing` reports `run.send_to_model_ms` from the source message timestamp when available, otherwise run creation. `run.attempt_to_model_ms` starts at executor dispatch and includes `run.lookup_ms` and `run.claim_ms`. Claim includes lease and attempt setup. The initial model is recorded even if a later call falls back.
+- `run.assembly_timing` includes stopped and failed attempts. Check `run.assembly_outcome`, `run.assembly_last_stage` and the individual stage durations. Parallel work overlaps. Never add discovery, memory, recall, images or other parallel tasks to the serial total.
+- Compare `run.assembly_connector_discovery_ms` with `run.assembly_connector_blocked_ms`. The latter is the time discovery alone held up the context join. Zero means other setup covered the wait. Missing means the join or discovery was skipped. This includes all connectors.
+- Drill into `mcp.discovery_timing` per `connector.id`. Check `mcp.session`, `mcp.cache_reason`, `mcp.outcome`, `mcp.session_ms`, `mcp.list_ms` and `mcp.list_attempts`. Sessions can be absent after routing changes, restarts or eviction. A cache miss alone cannot identify a deploy. Servers run concurrently and repeated discovery within an attempt is possible.
+- `model.credential.read` reports `model.read_ms` for each secret read, including failures. Its timestamp alone cannot identify the start of model inference.
+- `run.model_to_first_delta_ms` and `run.model_to_first_text_ms` start at the first logical stream request. Later streams can supply the first text after tools or retries. Compare to `run.first_response` for the first published reply.
+
+The following offsets in `run.response_timing` use the original execution start, including on resume. Subtract offsets within one record. Missing stages were not observed.
 
 - `run.context_ready_ms` covers setup through runtime dispatch.
 - `run.model_request_ms` marks the first Pi agent stream invocation, before transport. `run.model_calls` counts logical streams, excluding internal transport retries.

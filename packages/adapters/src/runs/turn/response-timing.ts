@@ -1,8 +1,14 @@
 import type { AgentRunRequest } from "@rakazo/adapter-kit";
 
-export function responseTiming(startedAt: Date | null, now = Date.now) {
+export function responseTiming(
+  startedAt: Date,
+  dispatch: { dispatchedAt: number; lookupDone: number; claimedAt: number; sentAt?: number },
+  now = Date.now,
+) {
   const fields: Record<string, number> = {};
-  const origin = startedAt?.getTime() ?? now();
+  const origin = startedAt.getTime();
+  fields["run.lookup_ms"] = Math.max(0, dispatch.lookupDone - dispatch.dispatchedAt);
+  fields["run.claim_ms"] = Math.max(0, dispatch.claimedAt - dispatch.lookupDone);
   let calls = 0;
   let afterReport: ((fields: Record<string, number>) => void) | undefined;
   const mark: NonNullable<AgentRunRequest["onResponseStage"]> = (stage) => {
@@ -22,6 +28,17 @@ export function responseTiming(startedAt: Date | null, now = Date.now) {
       fields["run.checkpoint_done_ms"] === undefined
     )
       afterReport = onLateCheckpoint;
+    const request = fields["run.model_request_ms"];
+    if (request !== undefined) {
+      fields["run.attempt_to_model_ms"] = Math.max(0, origin + request - dispatch.dispatchedAt);
+      if (dispatch.sentAt !== undefined)
+        fields["run.send_to_model_ms"] = Math.max(0, origin + request - dispatch.sentAt);
+      for (const stage of ["first_delta", "first_text"]) {
+        const offset = fields[`run.${stage}_ms`];
+        if (offset !== undefined)
+          fields[`run.model_to_${stage}_ms`] = Math.max(0, offset - request);
+      }
+    }
     return { ...fields, "run.model_calls": calls };
   }
   return { mark, finish };

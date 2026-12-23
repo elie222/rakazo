@@ -1,5 +1,6 @@
 import type { AgentRunRequest } from "@rakazo/adapter-kit";
 import { SecretStoreUnavailableError } from "@rakazo/adapter-kit";
+import { createLogger, createTestSink, getLogger, installLogger } from "@rakazo/logging";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { withModelRoles } from "../../models/model-roles.test-support.js";
 import { serializeModelSecret } from "../../models/model-secret.js";
@@ -95,6 +96,7 @@ async function runTurn({
     spaceId: "space-1",
     userId: USER_ID,
     status: "queued",
+    createdAt: new Date(),
     trigger: "user",
     leaseFence: 0,
   };
@@ -148,6 +150,7 @@ async function runTurn({
   let request: AgentRunRequest | undefined;
   const runtimeRun = vi.fn(async function* (next: AgentRunRequest) {
     request = next;
+    next.onResponseStage?.("model_request");
     yield { type: "done" as const, text: "Done" };
   });
   const prisma = withModelRoles(
@@ -339,6 +342,33 @@ describe("a main model that cannot start runs on the member's backup", () => {
   afterEach(() => {
     vi.unstubAllGlobals();
     vi.unstubAllEnvs();
+  });
+
+  it("correlates setup and the initial model request on the same attempt", async () => {
+    const original = getLogger();
+    const sink = createTestSink();
+    vi.stubEnv("GIT_SHA", "test-revision");
+    installLogger(createLogger({ service: "test", sinks: [sink] }));
+    try {
+      await runTurn({ primaryConnected: false });
+      const identity = {
+        "run.id": "run-1",
+        "run.attempt_id": "attempt-1",
+        "run.revision": "test-revision",
+        "run.process_age_ms": expect.any(Number),
+        "run.resumed": false,
+      };
+      expect(sink.events.find((e) => e.message === "run.assembly_timing")).toMatchObject(identity);
+      expect(sink.events.find((e) => e.message === "run.response_timing")).toMatchObject({
+        ...identity,
+        "model.provider": BACKUP.provider,
+        "model.id": BACKUP.modelId,
+        "run.send_to_model_ms": expect.any(Number),
+        "run.attempt_to_model_ms": expect.any(Number),
+      });
+    } finally {
+      installLogger(original);
+    }
   });
 
   it("starts on the explicit personal backup when its credit primary's operator key is missing", async () => {
