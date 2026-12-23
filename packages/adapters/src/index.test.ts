@@ -195,7 +195,7 @@ describe("builtin tools", () => {
       "write_file",
       "save_memory",
       "remember",
-      "skill_create",
+      "skill_manage",
       "schedule_create",
       "ask_user",
       "search_history",

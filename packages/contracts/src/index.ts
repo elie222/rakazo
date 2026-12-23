@@ -111,6 +111,7 @@ export * from "./personal-mail/personal-mail.js";
 export * from "./personal-notes/personal-notes.js";
 export * from "./phone-calls/phone-calls.js";
 export * from "./routines/routine.js";
+export * from "./routines/routine-subscriptions.js";
 export * from "./routines/routine-watch.js";
 export * from "./rpc/app-contract.js";
 export * from "./runs/runs.js";

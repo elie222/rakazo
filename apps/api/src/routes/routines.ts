@@ -34,9 +34,13 @@ import {
 import type { Actor, PageRoutineAction, RoutineWatch } from "@rakazo/contracts";
 import {
   canonicalPiProviderId,
+  legacyRoutineFromSubscriptions,
   ROUTINE_TRIGGER_REQUIRED,
+  RoutineEmailSendersSchema,
   RoutineEventFiltersSchema,
   routineEventFiltersIssue,
+  routineWatchNarrowable,
+  subscriptionsFromLegacyRoutine,
 } from "@rakazo/contracts";
 import {
   ACTIVE_RUN_STATUSES,
@@ -74,6 +78,7 @@ import {
   listRoutinesDto,
   manualRoutineInstructions,
   nextRoutineDate,
+  resolveCreateRoutineEvents,
   routineNextRunAt,
   routineRowData,
   routineRunNowTarget,
@@ -350,9 +355,10 @@ export function routinesRoutes(ctx: RouterContext) {
         assertRoutineSchedule(input);
         const bot = await repos.getBot(context.actor, input.botId);
         await assertCanChangeBot(deps.prisma, context.actor, bot, { ignorePrivateMode: true });
+        const events = resolveCreateRoutineEvents(input);
         // Webhook, GitHub, and email deliveries run as the bot's creator and select only their routines.
         if (
-          (input.webhookEnabled || input.githubEnabled || input.emailSenders) &&
+          (events.webhookEnabled || events.githubEnabled || events.emailSenders) &&
           context.actor.userId !== bot.userId
         ) {
           throw new ClientError(
@@ -361,7 +367,7 @@ export function routinesRoutes(ctx: RouterContext) {
           );
         }
         const binding = input.watch && (await validateWatch(input.watch, context.actor, bot));
-        if (input.emailSenders) {
+        if (events.emailSenders) {
           await assertEmailTrigger(deps.prisma, deps.env.inboundEmailDomain, bot.id);
         }
         await assertRoutineModel(deps, context.actor, input, codexCatalog);
@@ -375,7 +381,7 @@ export function routinesRoutes(ctx: RouterContext) {
           {
             ...data,
             watch: input.watch,
-            events: hasRoutineEvents(input),
+            events: hasRoutineEvents(events),
           },
           { end: true, nextRun: true },
         );
@@ -417,17 +423,39 @@ export function routinesRoutes(ctx: RouterContext) {
         const active = input.active ?? existing.active;
         const crons = input.crons ?? existing.crons;
         const timezone = input.timezone ?? existing.timezone;
-        const webhookEnabled = input.webhookEnabled ?? existing.webhookEnabled;
-        const githubEnabled = input.githubEnabled ?? existing.githubEnabled;
+        const previousWatch = parseRoutineWatch(existing.watch);
+        const watch = input.watch === undefined ? previousWatch : input.watch;
+        const preservedWatchFilter =
+          input.eventFilters !== undefined
+            ? input.eventFilters.watch
+            : input.watch === undefined || routineWatchNarrowable(watch)
+              ? RoutineEventFiltersSchema.safeParse(existing.eventFilters).data?.watch
+              : undefined;
+        const fromSubscriptions =
+          input.subscriptions !== undefined
+            ? legacyRoutineFromSubscriptions(input.subscriptions, preservedWatchFilter)
+            : undefined;
+        const webhookEnabled =
+          fromSubscriptions?.webhookEnabled ?? input.webhookEnabled ?? existing.webhookEnabled;
+        const githubEnabled =
+          fromSubscriptions?.githubEnabled ?? input.githubEnabled ?? existing.githubEnabled;
         const messageProvider =
-          input.messageProvider === undefined ? existing.messageProvider : input.messageProvider;
+          fromSubscriptions !== undefined
+            ? fromSubscriptions.messageProvider
+            : input.messageProvider === undefined
+              ? existing.messageProvider
+              : input.messageProvider;
         const emailSenders =
-          input.emailSenders === undefined ? existing.emailSenders : input.emailSenders;
+          fromSubscriptions !== undefined
+            ? fromSubscriptions.emailSenders
+            : input.emailSenders === undefined
+              ? existing.emailSenders
+              : input.emailSenders;
         // Webhook, GitHub, and email deliveries run as the bot's creator and select only their routines.
         if (
-          ((input.webhookEnabled && !existing.webhookEnabled) ||
-            (input.githubEnabled && !existing.githubEnabled) ||
-            (input.emailSenders && input.emailSenders !== existing.emailSenders)) &&
+          ((webhookEnabled && !existing.webhookEnabled) ||
+            (githubEnabled && !existing.githubEnabled) ||
+            (emailSenders && emailSenders !== existing.emailSenders)) &&
           existing.userId !== bot.userId
         ) {
           throw new ClientError(
@@ -435,11 +463,9 @@ export function routinesRoutes(ctx: RouterContext) {
             "Only the bot's creator can add a webhook, GitHub, or email trigger to its routines.",
           );
         }
-        if (input.emailSenders && input.emailSenders !== existing.emailSenders) {
+        if (emailSenders && emailSenders !== existing.emailSenders) {
           await assertEmailTrigger(deps.prisma, deps.env.inboundEmailDomain, bot.id);
         }
-        const previousWatch = parseRoutineWatch(existing.watch);
-        const watch = input.watch === undefined ? previousWatch : input.watch;
         const triggers = {
           webhookEnabled,
           githubEnabled,
@@ -447,15 +473,36 @@ export function routinesRoutes(ctx: RouterContext) {
           emailSenders,
           watch,
         };
+        const requestedFilters = fromSubscriptions?.eventFilters ?? input.eventFilters;
         const filterIssue =
-          input.eventFilters && routineEventFiltersIssue(input.eventFilters, triggers);
+          requestedFilters && routineEventFiltersIssue(requestedFilters, triggers);
         if (filterIssue) throw new ClientError("BAD_REQUEST", filterIssue.message);
         const eventFilters = eventFiltersAfterUpdate(
           existing,
-          input.eventFilters,
+          requestedFilters,
           triggers,
           input.watch !== undefined,
         );
+        const touchesEvents =
+          input.subscriptions !== undefined ||
+          input.webhookEnabled !== undefined ||
+          input.githubEnabled !== undefined ||
+          input.messageProvider !== undefined ||
+          input.emailSenders !== undefined ||
+          eventFilters !== undefined;
+        const nextSubscriptions = touchesEvents
+          ? (input.subscriptions ??
+            subscriptionsFromLegacyRoutine({
+              webhookEnabled,
+              githubEnabled,
+              messageProvider,
+              emailSenders: RoutineEmailSendersSchema.safeParse(emailSenders).data ?? null,
+              eventFilters:
+                eventFilters ??
+                RoutineEventFiltersSchema.safeParse(existing.eventFilters).data ??
+                {},
+            }))
+          : undefined;
         const modelProvider =
           input.modelProvider === undefined ? existing.modelProvider : input.modelProvider;
         const modelId = input.modelId === undefined ? existing.modelId : input.modelId;
@@ -679,10 +726,20 @@ export function routinesRoutes(ctx: RouterContext) {
               rememberItems: input.rememberItems,
               // Changing the prompt without this clears it (see the routines table's trigger).
               ...(computerPromptHash === undefined ? {} : { computerPromptHash }),
-              webhookEnabled: input.webhookEnabled,
-              githubEnabled: input.githubEnabled,
-              messageProvider: input.messageProvider,
-              emailSenders: input.emailSenders,
+              // compat-shim(after v0.41.0): dual-write canonical subscriptions alongside legacy columns.
+              ...(nextSubscriptions === undefined
+                ? {}
+                : { subscriptions: nextSubscriptions as Prisma.InputJsonValue }),
+              webhookEnabled: fromSubscriptions?.webhookEnabled ?? input.webhookEnabled,
+              githubEnabled: fromSubscriptions?.githubEnabled ?? input.githubEnabled,
+              messageProvider:
+                fromSubscriptions !== undefined
+                  ? fromSubscriptions.messageProvider
+                  : input.messageProvider,
+              emailSenders:
+                fromSubscriptions !== undefined
+                  ? fromSubscriptions.emailSenders
+                  : input.emailSenders,
               eventFilters: eventFilters as Prisma.InputJsonValue | undefined,
               ...(touchesModel ? { modelProvider, modelId, thinkingLevel } : {}),
               // Changing an MCP watch's interval preserves its subscription cursor.

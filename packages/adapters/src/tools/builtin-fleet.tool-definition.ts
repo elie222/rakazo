@@ -52,13 +52,21 @@ export const fleetTools: ConnectorTool[] = [
     },
   },
   {
-    name: "skill_create",
+    name: "skill_manage",
     description:
-      "Create a skill: a reusable how-to recipe. Use when a verified multi-step task is worth repeating or the user asks to save a skill. Keep standing account details in memory, not hardcoded in a generic skill.",
+      "Create, update, patch, or manage supporting files on user-created skills. Use when a verified multi-step task is worth repeating, steps are outdated, or when asked. Keep standing account details in memory, not hardcoded in a generic skill. Builtin and plugin skills are read-only.",
     inputSchema: {
       type: "object",
       properties: {
-        name: { type: "string", description: "Short skill name." },
+        action: {
+          type: "string",
+          enum: ["create", "update", "patch", "write_file", "remove_file"],
+          description:
+            "create: name + description + body (or content). update: name/skillId + fields to change. patch: old_string + new_string on SKILL.md or file. write_file: file + file_content. remove_file: file.",
+        },
+        name: { type: "string", description: "Skill name." },
+        skillId: { type: "string", description: "Optional skill id for an existing skill." },
+        newName: { type: "string", description: "New name when renaming with update." },
         description: {
           type: "string",
           description: "When to use this skill (shown in the / picker and used for auto-use).",
@@ -69,26 +77,19 @@ export const fleetTools: ConnectorTool[] = [
         },
         content: {
           type: "string",
-          description:
-            "Optional full SKILL.md (frontmatter + body) instead of name/description/body.",
+          description: "Optional full SKILL.md (frontmatter + body) for create or update.",
         },
+        old_string: { type: "string", description: "Exact text to replace (patch)." },
+        new_string: { type: "string", description: "Replacement text (patch)." },
+        replace_all: { type: "boolean", description: "Replace every match (patch)." },
+        file: {
+          type: "string",
+          description:
+            "Supporting file path under references/, templates/, scripts/, or assets/ (for write_file, remove_file, or patching a supporting file).",
+        },
+        file_content: { type: "string", description: "Full text of the file (write_file)." },
       },
-    },
-  },
-  {
-    name: "skill_update",
-    description:
-      "Update a user-created skill by name or id when its steps are outdated or improved, or when asked. Builtin and plugin skills are read-only.",
-    inputSchema: {
-      type: "object",
-      properties: {
-        name: { type: "string", description: "Current exact skill name." },
-        skillId: { type: "string" },
-        newName: { type: "string" },
-        description: { type: "string" },
-        body: { type: "string" },
-        content: { type: "string", description: "Optional full replacement SKILL.md." },
-      },
+      required: ["action"],
     },
   },
   {
