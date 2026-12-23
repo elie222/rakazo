@@ -19,12 +19,13 @@ export function useSpaceOrder({
   spaces,
   setSpaces,
   loadBots,
+  dropReads,
   onFailed,
 }: {
   spaces: MobileSpace[];
   setSpaces: Dispatch<SetStateAction<MobileSpace[]>>;
-  /** Reads the inbox after any read already on its way; true when it was applied. */
-  loadBots: () => Promise<boolean | undefined>;
+  loadBots: () => Promise<unknown>;
+  dropReads: () => void;
   onFailed: (error: unknown) => void;
 }) {
   const { run, pending, input } = useSave({
@@ -33,9 +34,10 @@ export function useSpaceOrder({
     target: ACCOUNT_SETTINGS,
     save: async (spaceIds: string[], send) => {
       await send("spaces/reorder", { spaceIds });
-      // The save stays pending over the reload, so an older read that lands first is not shown.
-      const reloaded = await bestEffort("reload inbox after moving a Space", loadBots());
-      if (!reloaded) setSpaces((current) => inSpaceOrder(current, spaceIds));
+      // An older read would bring the old order back, for good if the reload then fails.
+      dropReads();
+      setSpaces((current) => inSpaceOrder(current, spaceIds));
+      await bestEffort("reload inbox after moving a Space", loadBots());
     },
     onFailed,
   });

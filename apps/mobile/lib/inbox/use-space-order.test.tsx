@@ -26,15 +26,20 @@ vi.mock("../api/session", () => ({ currentSessionGeneration: () => 1 }));
 type Order = ReturnType<typeof useSpaceOrder>;
 
 const space = (id: string) => ({ id, name: id }) as unknown as MobileSpace;
-const loadBots = vi.fn<() => Promise<boolean | undefined>>();
+const loadBots = vi.fn<() => Promise<unknown>>();
 const onFailed = vi.fn<(error: unknown) => void>();
+/** The inbox's read counter: a read applies only while it is still the latest. */
+let latestRead = 0;
+const dropReads = () => {
+  latestRead += 1;
+};
 let screen: Order;
 let setInboxSpaces: Dispatch<SetStateAction<MobileSpace[]>>;
 
 function Harness({ initial }: { initial: MobileSpace[] }) {
   const [spaces, setSpaces] = useState(initial);
   setInboxSpaces = setSpaces;
-  screen = useSpaceOrder({ spaces, setSpaces, loadBots, onFailed });
+  screen = useSpaceOrder({ spaces, setSpaces, loadBots, dropReads, onFailed });
   return null;
 }
 
@@ -81,7 +86,7 @@ it("shows the moved order at once, keeps it through a load with the old order, a
   act(() => setInboxSpaces(["a", "b", "c"].map(space)));
   expect(screen.spaces.map((entry) => entry.id)).toEqual(["c", "a", "b"]);
 
-  const reloading = deferred<boolean>();
+  const reloading = deferred<void>();
   loadBots.mockReturnValue(reloading.promise);
   await act(async () => saving.resolve({ ok: true }));
   await settle();
@@ -91,7 +96,7 @@ it("shows the moved order at once, keeps it through a load with the old order, a
   expect(screen.spaces.map((entry) => entry.id)).toEqual(["c", "a", "b"]);
 
   act(() => setInboxSpaces(["c", "a", "b"].map(space)));
-  await act(async () => reloading.resolve(true));
+  await act(async () => reloading.resolve());
   await settle();
   expect(screen.spaces.map((entry) => entry.id)).toEqual(["c", "a", "b"]);
   expect(screen.moveSpace).toBeDefined();
@@ -115,9 +120,10 @@ it("returns to the server's order without reloading after a refused move", async
 
 it("keeps the saved order when an older read lands and the reload fails", async () => {
   mocks.rpc.mockResolvedValue({ ok: true });
+  const olderRead = latestRead;
   loadBots.mockImplementation(async () => {
-    setInboxSpaces(["a", "b", "c"].map(space));
-    return false;
+    if (olderRead === latestRead) setInboxSpaces(["a", "b", "c"].map(space));
+    throw new Error("offline");
   });
   act(() => screen.moveSpace!("c", "a"));
   await settle();
@@ -189,7 +195,6 @@ it("lets the newer order from the reload win", async () => {
   // The reload is newer than the move and may carry another device's order.
   loadBots.mockImplementation(async () => {
     setInboxSpaces(["b", "c", "a"].map(space));
-    return true;
   });
   act(() => screen.moveSpace!("c", "a"));
   await settle();

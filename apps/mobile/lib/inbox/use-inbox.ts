@@ -191,11 +191,11 @@ export function useInbox(
 
   const loadBots = useInboxLoader(fetchBots);
 
-  useEffect(() => {
-    return () => {
-      inboxRequestId.current += 1;
-    };
+  /** Makes a read already on its way stale, so it is neither shown nor saved. */
+  const dropReads = useCallback(() => {
+    inboxRequestId.current += 1;
   }, []);
+  useEffect(() => dropReads, [dropReads]);
 
   const prevVisible = useRef(visible);
   useEffect(() => {
@@ -217,6 +217,7 @@ export function useInbox(
     spaces,
     setSpaces,
     loadBots,
+    dropReads,
     onFailed: (err) => Alert.alert(t`Could not move space`, errorText(err, t`Try again.`)),
   });
 
