@@ -53,7 +53,7 @@ function shortenPaths(text: string): string {
  * CJK punctuation, which often has no space after it, so the words that follow are still said.
  */
 const BARE_LINK =
-  /\bhttps?:\/\/[^\s`、。〈-】（）！，：；？]*[^\s`、。〈-】（）！，：；？.,;:!?*]/g;
+  /\bhttps?:\/\/[^\s`、。〈-】（）！，．：；？｡…]*[^\s`、。〈-】（）！，．：；？｡….,;:!?*]/g;
 
 const ENDS_SENTENCE = /[.!?:;]\s*$/;
 
