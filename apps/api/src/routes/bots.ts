@@ -45,6 +45,7 @@ import {
   botInboundPath,
   botInboundUrl,
   disabledBuiltinToolSet,
+  mergeDisabledBuiltinTools,
   noneSkipped,
   resolveBotAvatarSet,
   VaultPolicy,
@@ -419,10 +420,8 @@ export function botsRoutes(ctx: RouterContext) {
         const expectedTools = input.expectedDisabledBuiltinTools;
         if (expectedTools) {
           const current = disabledBuiltinToolSet(existing.disabledBuiltinTools);
-          if (
-            expectedTools.length !== current.size ||
-            expectedTools.some((tool) => !current.has(tool))
-          ) {
+          const expected = disabledBuiltinToolSet(expectedTools);
+          if (expected.size !== current.size || [...expected].some((tool) => !current.has(tool))) {
             throw new ClientError("CONFLICT", "Tool settings changed. Try again.");
           }
         }
@@ -473,6 +472,13 @@ export function botsRoutes(ctx: RouterContext) {
           thinkingLevel: thinkingLevel as UpdateBotInput["thinkingLevel"],
           conversationMode: modeChange ? input.conversationMode : undefined,
         });
+        if (data.disabledBuiltinTools !== undefined) {
+          data.disabledBuiltinTools = mergeDisabledBuiltinTools(
+            data.disabledBuiltinTools,
+            existing.disabledBuiltinTools,
+            expectedTools,
+          );
+        }
         const expectedModel = expectedModelFor(
           existing,
           Boolean(modelPatch) || thinkingLevel !== undefined,
