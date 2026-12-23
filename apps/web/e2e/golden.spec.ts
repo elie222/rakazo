@@ -422,7 +422,11 @@ test("takeover, routine, plugins, and export are reachable", async ({ page }, te
 test("sign-in, spawn, and stop work in the shell", async ({ page }, testInfo) => {
   const browserErrors: string[] = [];
   const failedRequests: string[] = [];
-  const shellReads = new Set(["/rpc/messaging/installations/list", "/rpc/skills/list"]);
+  const shellReads = new Set([
+    "/rpc/messaging/installations/list",
+    "/rpc/models/credentials",
+    "/rpc/skills/list",
+  ]);
   const abortedReads = new Set<string>();
   const readKey = (request: Request) => JSON.stringify([request.url(), request.postData()]);
   page.on("response", (response) => {
@@ -436,7 +440,7 @@ test("sign-in, spawn, and stop work in the shell", async ({ page }, testInfo) =>
   });
   page.on("requestfailed", (request) => {
     // Leaving a page closes its live streams and can cancel a voice status read the shell starts again.
-    // Refetching can replace in-flight account, skill, and messaging installation reads.
+    // Refetching can replace in-flight account, model, skill, and messaging installation reads.
     const pathname = new URL(request.url()).pathname;
     // A replacement shell read must succeed before we accept a cancelled lookup for the same input.
     if (shellReads.has(pathname) && request.failure()?.errorText === "net::ERR_ABORTED") {
