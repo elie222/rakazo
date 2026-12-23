@@ -84,6 +84,9 @@ vi.mock("../../components/native/native-action-button", () => ({
       busy ? createElement("span", { role: "progressbar" }) : label,
     ),
 }));
+vi.mock("./board-suggestions", () => ({
+  BoardSuggestions: () => createElement("div", null, "Private suggestions"),
+}));
 vi.mock("./board-list", () => ({
   BoardList: ({
     sections,
@@ -162,6 +165,7 @@ it("keeps an older server's board tickets out of the archive view", async () => 
     { id: "board", label: "All tasks", selected: true },
     { id: "open", label: "Open tasks", selected: false },
     { id: "archived", label: "Archived", selected: false },
+    { id: "suggestions", label: "Suggestions", selected: false },
   ]);
   await act(async () => filterMenu.onSelect("archived"));
 
@@ -367,4 +371,15 @@ it("reads the board again when the server signals a ticket change", async () => 
   await vi.waitFor(() => expect(host.textContent).toContain("Example ticket"));
   await act(async () => void state.boardChanged?.());
   await vi.waitFor(() => expect(host.textContent).toContain("Renamed ticket"));
+});
+
+it("opens suggestions from the Board filter without switching ticket scope", async () => {
+  rpc.mockResolvedValue({ tickets: [ticket] });
+  await render();
+  await vi.waitFor(() => expect(host.textContent).toContain("Example ticket"));
+  await act(async () => header.mock.lastCall?.[0].actions[0].onSelect("suggestions"));
+  expect(header.mock.lastCall?.[0].title).toBe("Suggestions");
+  expect(host.textContent).toContain("Private suggestions");
+  await act(async () => header.mock.lastCall?.[0].actions[0].onSelect("board"));
+  await vi.waitFor(() => expect(host.textContent).toContain("Example ticket"));
 });

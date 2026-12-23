@@ -604,6 +604,8 @@ async function buildApp(overrides: CreateAppOverrides): Promise<AppHandles> {
           userCloudAgents,
           paymentWallet,
           mediaGeneration,
+          deploymentLabs: env.deploymentLabs,
+          boardSuggestionsEnabled: env.boardSuggestionsEnabled,
           billingEnabled: modelCreditsEnabled,
         },
         { reconcileDeadJobs: seatPool ? createDeadJobPruner(seatPool) : undefined },

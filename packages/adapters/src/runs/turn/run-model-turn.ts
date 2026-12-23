@@ -1,6 +1,6 @@
 import { createHash } from "node:crypto";
 import type { AgentRunRequest } from "@rakazo/adapter-kit";
-import { isModelImageBlock, modelRoleConnectionId } from "@rakazo/contracts";
+import { isBoardSuggestionRun, isModelImageBlock, modelRoleConnectionId } from "@rakazo/contracts";
 import {
   BACKGROUND_HELPER_TRIGGER,
   containsMeetingTranscript,
@@ -335,7 +335,9 @@ function modelTurnRequest(
       replyGuidance: runReplyGuidance(run.trigger, replyMode),
       // These runs get a narrow tool set, so guidance names only the tools they have.
       disabledBuiltinTools:
-        isStrategicInitiativeRun(run) || run.trigger === BACKGROUND_HELPER_TRIGGER
+        isStrategicInitiativeRun(run) ||
+        isBoardSuggestionRun(run) ||
+        run.trigger === BACKGROUND_HELPER_TRIGGER
           ? new Set(
               builtinAgentTools
                 .map((tool) => tool.name)

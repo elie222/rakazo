@@ -91,6 +91,12 @@ export const ENCRYPTED_MODELS: Record<string, ModelSpec> = {
     space: { column: "spaceId" },
     ownerRelation: "thread",
   },
+  BoardSuggestion: {
+    table: "board_suggestions",
+    fields: { proposal: { plainKeys: NO_PLAINTEXT_KEYS } },
+    space: { column: "spaceId" },
+    ownerRelation: "member",
+  },
   RoutineItem: {
     table: "routine_items",
     fields: { itemKey: { hidden: true } },

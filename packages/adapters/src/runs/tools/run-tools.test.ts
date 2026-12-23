@@ -501,3 +501,50 @@ describe("daily check-in dispatch restriction", () => {
     ).toEqual({ code: "daily_check_in_tool_not_allowed" });
   });
 });
+
+describe("Board suggestions dispatch restriction", () => {
+  it.each([
+    "computer_shell",
+    "browser_act",
+    "ticket_create",
+    "send_email",
+    "schedule_create",
+    "message_user",
+  ])("refuses %s before approval even during an enabled check", async (name) => {
+    const base = dispatchContext(false);
+    const ctx = {
+      ...base,
+      privateMemberUserId: "user-1",
+      run: {
+        trigger: "routine",
+        clientNonce: "board-suggestions:plan-1:123",
+        spaceId: "space-1",
+        userId: "user-1",
+      },
+      deps: {
+        boardSuggestionsEnabled: true,
+        prisma: {
+          ...base.deps.prisma,
+          boardSuggestionPlan: {
+            findFirst: async () => ({ id: "plan-1", updatedAt: new Date(123), connectionIds: [] }),
+          },
+          user: { findUnique: async () => ({ labs: ["board"] }) },
+        },
+      },
+    };
+    vi.mocked(gateToolCall).mockClear();
+    expect(await applyTool(ctx as never, name, {}, "call-1")).toMatchObject({
+      error: "Board checks can only read the selected sources and save private suggestions.",
+    });
+    expect(gateToolCall).not.toHaveBeenCalled();
+  });
+
+  it("refuses private suggestion writes from a regular conversation", async () => {
+    const ctx = dispatchContext(false);
+    vi.mocked(gateToolCall).mockClear();
+    expect(await applyTool(ctx as never, "ticket_suggest", {}, "call-1")).toMatchObject({
+      error: expect.stringContaining("opted-in Board check"),
+    });
+    expect(gateToolCall).not.toHaveBeenCalled();
+  });
+});

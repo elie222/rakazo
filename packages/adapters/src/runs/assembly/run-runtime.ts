@@ -92,6 +92,7 @@ import { localModelsApiKey } from "../../runtime/pi/models/pi-local-provider-id.
 import type { SecretCleanupDeps } from "../../secrets/secret-cleanup.js";
 import { webOriginFromEnv } from "../../server/server-foundation.js";
 import { workspaceSaveLimits } from "../../storage/workspace-save-policy.js";
+import { createBoardSuggestionReconciler } from "../../tasks/board-suggestion-sweep.js";
 import { taskCallbackRootKey } from "../../tasks/task-callbacks.js";
 import { createWebProvider } from "../../web/web-provider-factory.js";
 import { auditLogConfig, createAuditLogReconciler } from "../../webhooks/audit-forwarding.js";
@@ -123,6 +124,7 @@ export interface RunRuntimeEnv extends PipedreamEnvironmentValues, DigitalOceanE
   /** Clients registered for every user, keyed by authorization server (MCP_OAUTH_DEFAULT_CLIENTS). */
   mcpOAuthDefaultClients: McpOAuthDefaultClients;
   deploymentLabs: LabFeature[];
+  boardSuggestionsEnabled?: boolean;
   phoneCallsEnabled: boolean;
   browserSyncEnabled?: boolean;
   phoneCallRingSeconds: number;
@@ -168,6 +170,7 @@ export function runRuntimeEnvFromProcess(source: NodeJS.ProcessEnv): RunRuntimeE
     pipedreamEnvironment: source.PIPEDREAM_ENVIRONMENT,
     digitaloceanActionGatewayToken: digitalOceanActionGatewayTokenFromEnv(source),
     deploymentLabs: deploymentLabsFromEnv(source),
+    boardSuggestionsEnabled: source.BOARD_SUGGESTIONS_ENABLED === "true",
     ...phoneCallSettings(source),
     browserSyncEnabled: source.BROWSER_SYNC_ENABLED === "true",
     maxUploadSizeBytes: uploadSizeFromEnv(source),
@@ -300,6 +303,7 @@ type SetByRunRuntime =
   | "deploymentModelConfigured"
   | "dataDir"
   | "deploymentLabs"
+  | "boardSuggestionsEnabled"
   | "phoneCallsEnabled"
   | "browserSyncEnabled"
   | "phoneCallRingSeconds"
@@ -417,6 +421,7 @@ export function createRunRuntime(
     deploymentModelConfigured: env.deploymentModelConfigured,
     dataDir: env.dataDir,
     deploymentLabs: env.deploymentLabs,
+    boardSuggestionsEnabled: env.boardSuggestionsEnabled,
     phoneCallsEnabled: env.phoneCallsEnabled,
     browserSyncEnabled: env.browserSyncEnabled,
     phoneCallRingSeconds: env.phoneCallRingSeconds,
@@ -492,6 +497,8 @@ export function createRunReconciler(
     | "events"
     | "notifications"
     | "billingEnabled"
+    | "deploymentLabs"
+    | "boardSuggestionsEnabled"
     | "mediaGeneration"
     | "secretStore"
   > & {
@@ -534,11 +541,26 @@ export function createRunReconciler(
       lookup: deploymentModelUsageLookup(),
       lookupForOffering: (offering) => modelCreditUsageLookup(prisma, deps.secretStore, offering),
     }),
-    reconcileStrategicInitiatives: createStrategicInitiativeReconciler({
-      prisma,
-      jobs,
-      billingEnabled: deps.billingEnabled,
-    }),
+    reconcileStrategicInitiatives: (() => {
+      const ordinary = createStrategicInitiativeReconciler({
+        prisma,
+        jobs,
+        billingEnabled: deps.billingEnabled,
+      });
+      const suggestions = createBoardSuggestionReconciler({
+        prisma,
+        jobs,
+        billingEnabled: deps.billingEnabled,
+        deploymentLabs: deps.deploymentLabs,
+        enabled: deps.boardSuggestionsEnabled,
+        notifyBoard: deps.events.publishSpaceChange
+          ? (spaceId) => deps.events.publishSpaceChange!(spaceId, "board")
+          : undefined,
+      });
+      return async () => {
+        await Promise.all([ordinary(), suggestions()]);
+      };
+    })(),
     reconcileCloudAgents: () =>
       reconcileCloudAgents({ prisma, jobs, cloudAgent, userCloudAgents: deps.userCloudAgents }),
     reconcilePurchases: () => reconcilePurchases({ prisma, jobs, paymentWallet }),

@@ -294,6 +294,8 @@ async function main() {
       userCloudAgents: connectors.userCloudAgents,
       paymentWallet,
       mediaGeneration,
+      deploymentLabs: env.deploymentLabs,
+      boardSuggestionsEnabled: env.boardSuggestionsEnabled,
     },
     {
       leadership: createPostgresReconciliationLeadership(pool),

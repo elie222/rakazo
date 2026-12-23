@@ -1172,6 +1172,8 @@ model SpaceMember {
   settingOverrides SpaceSettingOverride[]
   threadReads      ThreadRead[]
   botMembers       BotMember[]
+  boardSuggestionPlan BoardSuggestionPlan?
+  boardSuggestions BoardSuggestion[]
 
   @@unique([spaceId, userId])
   @@index([organizationId, userId])
@@ -1491,6 +1493,8 @@ model Bot {
   assignedTickets   Ticket[]          @relation("TicketAssigneeBot")
   createdTickets    Ticket[]          @relation("TicketCreatorBot")
   ticketComments    TicketComment[]   @relation("TicketCommentAuthorBot")
+  boardSuggestionPlans BoardSuggestionPlan[]
+  boardSuggestions BoardSuggestion[]
   createdCollections Collection[]     @relation("CollectionCreatedByBot")
   createdCollectionRecords CollectionRecord[] @relation("CollectionRecordCreatedByBot")
 
@@ -3775,6 +3779,46 @@ model Ticket {
   @@index([spaceId, status])
   @@index([boardId, status])
   @@map("tickets")
+}
+
+model BoardSuggestionPlan {
+  id            String      @id @default(cuid())
+  spaceId       String
+  userId        String
+  member        SpaceMember @relation(fields: [spaceId, userId], references: [spaceId, userId], onDelete: Cascade)
+  botId         String
+  bot           Bot         @relation(fields: [botId], references: [id], onDelete: Cascade)
+  connectionIds String[]
+  enabled       Boolean     @default(false)
+  nextScanAt    DateTime?
+  createdAt     DateTime    @default(now())
+  updatedAt     DateTime    @updatedAt
+
+  @@unique([spaceId, userId])
+  @@index([enabled, nextScanAt])
+  @@map("board_suggestion_plans")
+}
+
+model BoardSuggestion {
+  id          String      @id @default(cuid())
+  spaceId     String
+  userId      String
+  member      SpaceMember @relation(fields: [spaceId, userId], references: [spaceId, userId], onDelete: Cascade)
+  botId       String
+  bot         Bot         @relation(fields: [botId], references: [id], onDelete: Cascade)
+  fingerprint String
+  proposal    Json
+  status      String      @default("pending")
+  snoozedUntil DateTime?
+  ticketId    String?
+  createdAt   DateTime    @default(now())
+  expiresAt   DateTime
+  updatedAt   DateTime    @updatedAt
+
+  @@unique([spaceId, userId, fingerprint])
+  @@index([spaceId, userId, status])
+  @@index([expiresAt])
+  @@map("board_suggestions")
 }
 
 model TicketComment {

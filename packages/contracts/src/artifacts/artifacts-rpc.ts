@@ -23,6 +23,12 @@ import {
   UpdateTicketInput,
 } from "./board.js";
 import {
+  BoardSuggestionConfigInput,
+  BoardSuggestionConfigSchema,
+  BoardSuggestionResolveInput,
+  BoardSuggestionSchema,
+} from "./board-suggestions.js";
+import {
   CalendarEntrySchema,
   CalendarRangeInput,
   CreateCalendarEntryInput,
@@ -102,6 +108,12 @@ export const artifactsRpc = {
     list: oc.output(z.array(BoardSchema)),
     get: oc.output(BoardSchema),
     rename: oc.input(RenameBoardInput).output(BoardSchema),
+    suggestions: oc.output(z.array(BoardSuggestionSchema)),
+    suggestionConfig: oc.output(BoardSuggestionConfigSchema),
+    configureSuggestions: oc.input(BoardSuggestionConfigInput).output(BoardSuggestionConfigSchema),
+    resolveSuggestion: oc
+      .input(BoardSuggestionResolveInput)
+      .output(z.object({ ticket: TicketSchema.nullable() })),
   },
   tickets: {
     list: oc.input(ListTicketsInput).output(ListTicketsOutput),

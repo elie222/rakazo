@@ -188,6 +188,8 @@ export const ROW_SECURITY_MODELS: ReadonlySet<string> = new Set([
   "DevSandbox",
   "DevSandboxTemplate",
   "Board",
+  "BoardSuggestionPlan",
+  "BoardSuggestion",
   "Ticket",
   "TicketComment",
   "MessagingIdentity",

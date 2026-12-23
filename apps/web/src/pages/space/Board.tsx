@@ -46,6 +46,7 @@ import { useSave, useSpaceQueries } from "../../lib/query/query";
 import { spaceChanged } from "../../lib/query/space-changes";
 import { errorText } from "../../lib/query/user-error";
 import { useAppRail } from "../shell/app-rail";
+import { BoardSuggestions } from "./board-suggestions";
 import { BoardColumns, TicketTable } from "./board-views";
 import { useTicketPriorityLabels } from "./ticket-priority";
 import { useTicketStatusLabels } from "./ticket-status";
@@ -59,6 +60,7 @@ export function BoardPage() {
   const rail = useAppRail();
   const [params, setParams] = useSearchParams();
   const view = params.get("view") === "table" ? "table" : "kanban";
+  const showSuggestions = params.get("view") === "suggestions";
   const filter = params.get("tickets");
   const scope = filter === "open" || filter === "archived" ? filter : "board";
   const queries = useSpaceQueries();
@@ -126,24 +128,40 @@ export function BoardPage() {
             <Trans>Tasks</Trans>
           </h1>
         </div>
-        <OptionSelect<TicketListScope>
-          aria-label={t`Filter tasks`}
-          className="app-no-drag w-auto max-w-full"
-          value={scope}
-          onValueChange={(value) => {
+        <Button
+          variant={showSuggestions ? "secondary" : "ghost"}
+          className="app-no-drag"
+          aria-pressed={showSuggestions}
+          onClick={() => {
             const next = new URLSearchParams(params);
-            if (value === "board") next.delete("tickets");
-            else next.set("tickets", value);
+            if (showSuggestions) next.delete("view");
+            else next.set("view", "suggestions");
             setSelectedId(null);
             setParams(next, { replace: true });
           }}
-          options={[
-            { value: "board", label: t`All tasks` },
-            { value: "open", label: t`Open tasks` },
-            { value: "archived", label: t`Archived` },
-          ]}
-        />
-        {scope !== "archived" ? (
+        >
+          <Trans>Suggestions</Trans>
+        </Button>
+        {!showSuggestions ? (
+          <OptionSelect<TicketListScope>
+            aria-label={t`Filter tasks`}
+            className="app-no-drag w-auto max-w-full"
+            value={scope}
+            onValueChange={(value) => {
+              const next = new URLSearchParams(params);
+              if (value === "board") next.delete("tickets");
+              else next.set("tickets", value);
+              setSelectedId(null);
+              setParams(next, { replace: true });
+            }}
+            options={[
+              { value: "board", label: t`All tasks` },
+              { value: "open", label: t`Open tasks` },
+              { value: "archived", label: t`Archived` },
+            ]}
+          />
+        ) : null}
+        {!showSuggestions && scope !== "archived" ? (
           <>
             <OptionSelect
               aria-label={t`Tasks view`}
@@ -178,7 +196,9 @@ export function BoardPage() {
         </Notice>
       ) : null}
       <main className="relative min-h-0 min-w-0 flex-1 overflow-auto p-4">
-        {view === "table" || scope === "archived" ? (
+        {showSuggestions ? (
+          <BoardSuggestions bots={bots} />
+        ) : view === "table" || scope === "archived" ? (
           <TicketTable
             tickets={shownTickets}
             bots={bots}
@@ -197,11 +217,11 @@ export function BoardPage() {
             onMove={(id, status) => change.run({ id, status })}
           />
         )}
-        {!error && ticketsQuery.isPending ? (
+        {!showSuggestions && !error && ticketsQuery.isPending ? (
           <div className="pointer-events-none absolute inset-0 flex items-center justify-center">
             <Spinner />
           </div>
-        ) : showEmpty ? (
+        ) : !showSuggestions && showEmpty ? (
           <div className="pointer-events-none absolute inset-0 flex items-center justify-center p-6">
             <Empty className="pointer-events-auto max-w-md flex-none bg-background/90 backdrop-blur-xs">
               <EmptyHeader>
