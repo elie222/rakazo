@@ -15,6 +15,7 @@ export interface ChecklistState {
   passes: number;
   previousCount?: number;
   lastUpdate?: number;
+  actions?: string[];
 }
 
 /** Snapshot by replacement so a checkpoint already captured cannot change under it. */
@@ -33,7 +34,14 @@ export class RunChecklist {
   reminder(count: number) {
     if (!this.remaining || count - (this.state.lastUpdate ?? 0) < 20) return;
     this.state = { ...this.state, lastUpdate: count };
-    return checklistReminder(this.state.items);
+    return checklistReminder(this.state);
+  }
+
+  // Keep only tool names. A call can be refused or time out after an external change.
+  recordAction(name: string) {
+    const actions = this.state.actions ?? [];
+    if (actions.length < 32 && !actions.includes(name))
+      this.state = { ...this.state, actions: [...actions, name] };
   }
 
   clear() {
@@ -53,6 +61,6 @@ export class RunChecklist {
   continue() {
     if (!this.canContinue) return;
     this.state = { ...this.state, passes: this.state.passes + 1, previousCount: this.remaining };
-    return checklistPrompt(this.state.items);
+    return checklistPrompt(this.state);
   }
 }

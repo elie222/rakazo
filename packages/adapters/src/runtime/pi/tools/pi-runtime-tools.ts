@@ -578,6 +578,7 @@ function toAgentTool(
                 };
               }
               if (host.request.executeTool) {
+                if (!tool.readOnly) host.checklist?.recordAction(exposedName);
                 const result = await host.request.executeTool(
                   tool.name,
                   args,

@@ -37,11 +37,13 @@ it("does not let secret notes replace a checklist or revive blocked work", () =>
 
 it("refreshes stale notes across a handback and drops them when the user redirects work", () => {
   const list = new RunChecklist();
+  list.recordAction("send_receipt");
   list.update({ items: [pending("Archive")] }, [], 5);
   expect(list.reminder(24)).toBeUndefined();
   expect(list.reminder(25)).toContain("Archive");
   const resumed = new RunChecklist(list.state);
   expect(resumed.reminder(26)).toBeUndefined();
+  expect(resumed.continue()).toContain("send_receipt");
   resumed.clear();
   expect(resumed.reminder(50)).toBeUndefined();
   expect(resumed.continue()).toBeUndefined();
