@@ -257,6 +257,62 @@ describe("expandCalendarObject", () => {
     ]);
   });
 
+  it("replaces a slot named in another time zone than the series", () => {
+    // As DAVx5 stored a change made on a phone set to Brussels for a series kept in Tokyo time.
+    const override = (slot: string, ...lines: string[]) => [
+      "BEGIN:VEVENT",
+      "UID:tokyo@example.test",
+      `RECURRENCE-ID;TZID=Europe/Brussels:${slot}`,
+      ...lines,
+      "END:VEVENT",
+    ];
+    const text = calendar(
+      ...brussels,
+      "BEGIN:VEVENT",
+      "UID:tokyo@example.test",
+      "DTSTART;TZID=Asia/Tokyo:20261118T180000",
+      "DTEND;TZID=Asia/Tokyo:20261118T190000",
+      "RRULE:FREQ=DAILY;COUNT=3",
+      "END:VEVENT",
+      ...override(
+        "20261119T100000",
+        "DTSTART;TZID=Europe/Brussels:20261119T150000",
+        "DTEND;TZID=Europe/Brussels:20261119T160000",
+      ),
+      ...override(
+        "20261120T100000",
+        "DTSTART;TZID=Europe/Brussels:20261120T100000",
+        "DTEND;TZID=Europe/Brussels:20261120T110000",
+        "STATUS:CANCELLED",
+      ),
+    );
+    expect(
+      expandCalendarObject(text, window, isMeeting).map(
+        ({ startsAt, recurrenceId, cancelled }) => ({
+          startsAt: startsAt.toISOString(),
+          recurrenceId,
+          cancelled,
+        }),
+      ),
+    ).toEqual([
+      {
+        startsAt: "2026-11-18T09:00:00.000Z",
+        recurrenceId: "2026-11-18T09:00:00.000Z",
+        cancelled: false,
+      },
+      {
+        startsAt: "2026-11-19T14:00:00.000Z",
+        recurrenceId: "2026-11-19T09:00:00.000Z",
+        cancelled: false,
+      },
+      {
+        startsAt: "2026-11-20T09:00:00.000Z",
+        recurrenceId: "2026-11-20T09:00:00.000Z",
+        cancelled: true,
+      },
+    ]);
+  });
+
   it("keeps an occurrence invited without its series", () => {
     const text = calendar(
       "BEGIN:VEVENT",
