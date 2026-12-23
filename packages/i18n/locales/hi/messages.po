@@ -8186,6 +8186,10 @@ msgstr "प्रत्येक सदस्य को अपनी अलग �
 msgid "Each name can be used once."
 msgstr "हर नाम का उपयोग केवल एक बार किया जा सकता है।"
 
+#: apps/web/src/lib/routines/routine-draft.ts
+msgid "Each Space event topic can only be added once."
+msgstr "हर कार्यस्थान इवेंट टॉपिक केवल एक बार जोड़ा जा सकता है।"
+
 #: packages/i18n/src/page-review.ts
 msgid "Earlier revision"
 msgstr "पिछला संशोधन"
@@ -8472,6 +8476,14 @@ msgstr "दशमलव के अधिकतम दो अंकों तक 
 #: packages/i18n/src/user-error.ts
 msgid "Enter a valid email"
 msgstr "मान्य ईमेल दर्ज करें"
+
+#: apps/web/src/lib/routines/routine-draft.ts
+msgid "Enter a valid event topic (lowercase letters, numbers, dots, hyphens, or underscores)."
+msgstr "मान्य इवेंट टॉपिक दर्ज करें (छोटे अक्षर, अंक, बिंदु, हाइफ़न या अंडरस्कोर)।"
+
+#: apps/mobile/app/routine.tsx
+msgid "Enter a valid event topic."
+msgstr "मान्य इवेंट टॉपिक दर्ज करें।"
 
 #: apps/web/src/pages/model-settings/model-settings-panel.tsx
 msgid "Enter a whole number from 1 to {MAX_MODEL_CONTEXT_WINDOW} for the context limit."
@@ -14548,6 +14560,11 @@ msgstr "स्किल {name} हटाएँ"
 msgid "Remove skills"
 msgstr "स्किल हटाएँ"
 
+#: apps/mobile/app/routine.tsx
+#: apps/web/src/pages/routines/routine-editor/trigger-cards.tsx
+msgid "Remove Space event"
+msgstr "कार्यस्थान इवेंट हटाएँ"
+
 #: apps/web/src/pages/routines/routine-editor/trigger-cards.tsx
 msgid "Remove the condition {condition}"
 msgstr "शर्त {condition} हटाएं"
@@ -16847,6 +16864,16 @@ msgstr "{name} के लिए स्पेस क्रियाएँ"
 msgid "Space created"
 msgstr "स्पेस बन गया"
 
+#: apps/mobile/app/routine.tsx
+#: apps/web/src/pages/routines/routine-editor/add-trigger-menu.tsx
+#: apps/web/src/pages/routines/routine-editor/trigger-cards.tsx
+msgid "Space event"
+msgstr "कार्यस्थान इवेंट"
+
+#: apps/mobile/app/routine.tsx
+msgid "Space event topic"
+msgstr "कार्यस्थान इवेंट टॉपिक"
+
 #. js-lingui-explicit-id
 #: packages/i18n/src/meeting-status.ts
 msgid "Space limit reached"
@@ -18378,6 +18405,10 @@ msgstr "टूल"
 #: apps/web/src/pages/plugins/parts.tsx
 msgid "Tools for your bot."
 msgstr "आपके बॉट के लिए टूल।"
+
+#: apps/web/src/pages/routines/routine-editor/trigger-cards.tsx
+msgid "Topic"
+msgstr "टॉपिक"
 
 #: packages/i18n/src/bot-template-copy.ts
 msgid "Topic watch"

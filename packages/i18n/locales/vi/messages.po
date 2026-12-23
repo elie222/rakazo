@@ -8186,6 +8186,10 @@ msgstr "Mỗi thành viên có hội thoại và máy tính riêng."
 msgid "Each name can be used once."
 msgstr "Mỗi tên chỉ dùng được một lần."
 
+#: apps/web/src/lib/routines/routine-draft.ts
+msgid "Each Space event topic can only be added once."
+msgstr "Mỗi chủ đề sự kiện Không gian chỉ có thể được thêm một lần."
+
 #: packages/i18n/src/page-review.ts
 msgid "Earlier revision"
 msgstr "Bản sửa trước"
@@ -8472,6 +8476,14 @@ msgstr "Nhập số tiền USD với tối đa hai chữ số thập phân."
 #: packages/i18n/src/user-error.ts
 msgid "Enter a valid email"
 msgstr "Nhập email hợp lệ"
+
+#: apps/web/src/lib/routines/routine-draft.ts
+msgid "Enter a valid event topic (lowercase letters, numbers, dots, hyphens, or underscores)."
+msgstr "Hãy nhập chủ đề sự kiện hợp lệ (chữ thường, số, dấu chấm, dấu gạch ngang hoặc dấu gạch dưới)."
+
+#: apps/mobile/app/routine.tsx
+msgid "Enter a valid event topic."
+msgstr "Hãy nhập chủ đề sự kiện hợp lệ."
 
 #: apps/web/src/pages/model-settings/model-settings-panel.tsx
 msgid "Enter a whole number from 1 to {MAX_MODEL_CONTEXT_WINDOW} for the context limit."
@@ -14548,6 +14560,11 @@ msgstr "Gỡ kỹ năng {name}"
 msgid "Remove skills"
 msgstr "Gỡ kỹ năng"
 
+#: apps/mobile/app/routine.tsx
+#: apps/web/src/pages/routines/routine-editor/trigger-cards.tsx
+msgid "Remove Space event"
+msgstr "Xoá sự kiện Không gian"
+
 #: apps/web/src/pages/routines/routine-editor/trigger-cards.tsx
 msgid "Remove the condition {condition}"
 msgstr "Gỡ điều kiện {condition}"
@@ -16847,6 +16864,16 @@ msgstr "Thao tác không gian cho {name}"
 msgid "Space created"
 msgstr "Đã tạo không gian"
 
+#: apps/mobile/app/routine.tsx
+#: apps/web/src/pages/routines/routine-editor/add-trigger-menu.tsx
+#: apps/web/src/pages/routines/routine-editor/trigger-cards.tsx
+msgid "Space event"
+msgstr "Sự kiện Không gian"
+
+#: apps/mobile/app/routine.tsx
+msgid "Space event topic"
+msgstr "Chủ đề sự kiện Không gian"
+
 #. js-lingui-explicit-id
 #: packages/i18n/src/meeting-status.ts
 msgid "Space limit reached"
@@ -18378,6 +18405,10 @@ msgstr "Công cụ"
 #: apps/web/src/pages/plugins/parts.tsx
 msgid "Tools for your bot."
 msgstr "Công cụ cho trợ lý của bạn."
+
+#: apps/web/src/pages/routines/routine-editor/trigger-cards.tsx
+msgid "Topic"
+msgstr "Chủ đề"
 
 #: packages/i18n/src/bot-template-copy.ts
 msgid "Topic watch"

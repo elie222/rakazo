@@ -8186,6 +8186,10 @@ msgstr "Chaque membre dispose de sa propre discussion et de son propre ordinateu
 msgid "Each name can be used once."
 msgstr "Chaque nom ne peut être utilisé qu’une fois."
 
+#: apps/web/src/lib/routines/routine-draft.ts
+msgid "Each Space event topic can only be added once."
+msgstr "Chaque sujet d’événement d’espace ne peut être ajouté qu’une seule fois."
+
 #: packages/i18n/src/page-review.ts
 msgid "Earlier revision"
 msgstr "Révision précédente"
@@ -8472,6 +8476,14 @@ msgstr "Saisissez un montant en USD avec au maximum deux décimales."
 #: packages/i18n/src/user-error.ts
 msgid "Enter a valid email"
 msgstr "Saisissez une adresse e-mail valide"
+
+#: apps/web/src/lib/routines/routine-draft.ts
+msgid "Enter a valid event topic (lowercase letters, numbers, dots, hyphens, or underscores)."
+msgstr "Saisissez un sujet d’événement valide (lettres minuscules, chiffres, points, traits d’union ou tirets bas)."
+
+#: apps/mobile/app/routine.tsx
+msgid "Enter a valid event topic."
+msgstr "Saisissez un sujet d’événement valide."
 
 #: apps/web/src/pages/model-settings/model-settings-panel.tsx
 msgid "Enter a whole number from 1 to {MAX_MODEL_CONTEXT_WINDOW} for the context limit."
@@ -14548,6 +14560,11 @@ msgstr "Retirer la compétence {name}"
 msgid "Remove skills"
 msgstr "Retirer les compétences"
 
+#: apps/mobile/app/routine.tsx
+#: apps/web/src/pages/routines/routine-editor/trigger-cards.tsx
+msgid "Remove Space event"
+msgstr "Supprimer l’événement d’espace"
+
 #: apps/web/src/pages/routines/routine-editor/trigger-cards.tsx
 msgid "Remove the condition {condition}"
 msgstr "Supprimer la condition {condition}"
@@ -16847,6 +16864,16 @@ msgstr "Actions d'espace pour {name}"
 msgid "Space created"
 msgstr "Espace créé"
 
+#: apps/mobile/app/routine.tsx
+#: apps/web/src/pages/routines/routine-editor/add-trigger-menu.tsx
+#: apps/web/src/pages/routines/routine-editor/trigger-cards.tsx
+msgid "Space event"
+msgstr "Événement d’espace"
+
+#: apps/mobile/app/routine.tsx
+msgid "Space event topic"
+msgstr "Sujet d’événement d’espace"
+
 #. js-lingui-explicit-id
 #: packages/i18n/src/meeting-status.ts
 msgid "Space limit reached"
@@ -18378,6 +18405,10 @@ msgstr "Outils"
 #: apps/web/src/pages/plugins/parts.tsx
 msgid "Tools for your bot."
 msgstr "Des outils pour votre bot."
+
+#: apps/web/src/pages/routines/routine-editor/trigger-cards.tsx
+msgid "Topic"
+msgstr "Sujet"
 
 #: packages/i18n/src/bot-template-copy.ts
 msgid "Topic watch"
