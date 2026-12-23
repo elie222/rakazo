@@ -19,6 +19,7 @@ import { buildAgentMemoryPrompt } from "../../memory/memory-context.prompt.js";
 import { prepareRoutineScript } from "../../routines/routine-script.js";
 import { isStrategicInitiativeRun } from "../../routines/strategic-initiative.js";
 import { personSpeaker } from "../../runtime/context/history-speakers.js";
+import { offersChecklist } from "../../runtime/pi/tools/checklist.js";
 import { turnMediaLoader } from "../../storage/thread-artifacts.js";
 import { backgroundHelpersAllowed, HELPER_RUN_LIMITS } from "../../tasks/background-helpers.js";
 import { builtinAgentTools } from "../../tools/builtin.tool-definition.js";
@@ -268,6 +269,7 @@ function modelTurnRequest(
     threadId: thread.id,
     runId,
     userTriggered: run.trigger === "user",
+    checklist: offersChecklist(run.trigger, tools),
     ...(run.trigger === "user" &&
     !turnCheckpoint &&
     !currentTurnImages?.length &&
