@@ -247,7 +247,11 @@ export function expandCalendarObject(
         }
         continue;
       }
-      const event = new ICAL.Event(master, { exceptions });
+      // ical.js pairs an override with its slot by local time as written, so it only gets the ones
+      // that also change later slots. The rest are paired by instant below.
+      const event = new ICAL.Event(master, {
+        exceptions: exceptions.filter((exception) => new ICAL.Event(exception).modifiesFuture()),
+      });
       if (!event.isRecurring()) {
         const found = occurrence(
           event,
@@ -268,8 +272,6 @@ export function expandCalendarObject(
       // ical.js drops unresolved TZIDs when cloning the series start for generated slots.
       const tzid = master.getFirstProperty("dtstart")?.getParameter("tzid");
       const seriesZone = typeof tzid === "string" ? tzid : window.timeZone;
-      // ical.js pairs an override with its slot by local time as written, which misses a
-      // RECURRENCE-ID given in another zone than the series, so pair them by instant.
       const overrides = new Map<number, ICAL.Event>();
       for (const exception of exceptions) {
         const override = new ICAL.Event(exception);
@@ -327,7 +329,7 @@ export function expandCalendarObject(
           true,
           matches,
           emails,
-          window.timeZone,
+          seriesZone,
         );
         if (inWindow(found)) results.push(found);
       }

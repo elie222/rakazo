@@ -313,6 +313,57 @@ describe("expandCalendarObject", () => {
     ]);
   });
 
+  it("changes one slot when another shares the local time an override names", () => {
+    const text = calendar(
+      ...brussels,
+      "BEGIN:VEVENT",
+      "UID:hourly@example.test",
+      "DTSTART;TZID=Europe/Brussels:20261119T090000",
+      "DTEND;TZID=Europe/Brussels:20261119T093000",
+      "RRULE:FREQ=HOURLY;COUNT=12",
+      "END:VEVENT",
+      // 18:00 in Tokyo is the 10:00 slot in Brussels, not the 18:00 one.
+      "BEGIN:VEVENT",
+      "UID:hourly@example.test",
+      "RECURRENCE-ID;TZID=Asia/Tokyo:20261119T180000",
+      "DTSTART;TZID=Asia/Tokyo:20261119T180000",
+      "DTEND;TZID=Asia/Tokyo:20261119T183000",
+      "STATUS:CANCELLED",
+      "END:VEVENT",
+    );
+    const found = expandCalendarObject(text, window, isMeeting);
+    expect(found).toHaveLength(12);
+    expect(
+      found.filter(({ cancelled }) => cancelled).map(({ recurrenceId }) => recurrenceId),
+    ).toEqual(["2026-11-19T09:00:00.000Z"]);
+  });
+
+  it("reads a slot without a zone in the series' zone when it moved in from outside the scan", () => {
+    const text = calendar(
+      ...brussels,
+      "BEGIN:VEVENT",
+      "UID:moved-in@example.test",
+      "DTSTART;TZID=Europe/Brussels:20261102T100000",
+      "DTEND;TZID=Europe/Brussels:20261102T110000",
+      "RRULE:FREQ=MONTHLY;COUNT=1",
+      "END:VEVENT",
+      "BEGIN:VEVENT",
+      "UID:moved-in@example.test",
+      "RECURRENCE-ID:20261102T100000",
+      "DTSTART;TZID=Europe/Brussels:20261119T100000",
+      "DTEND;TZID=Europe/Brussels:20261119T110000",
+      "END:VEVENT",
+    );
+    for (const timeZone of [undefined, "Asia/Tokyo"])
+      expect(
+        expandCalendarObject(text, { ...window, timeZone }, isMeeting).map(
+          ({ startsAt, recurrenceId }) => ({ startsAt: startsAt.toISOString(), recurrenceId }),
+        ),
+      ).toEqual([
+        { startsAt: "2026-11-19T09:00:00.000Z", recurrenceId: "2026-11-02T09:00:00.000Z" },
+      ]);
+  });
+
   it("keeps an occurrence invited without its series", () => {
     const text = calendar(
       "BEGIN:VEVENT",
