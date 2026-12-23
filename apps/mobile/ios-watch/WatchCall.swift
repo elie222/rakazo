@@ -21,6 +21,8 @@ final class WatchCall: WatchCallLinkHost {
   private(set) var ending: Ending?
   /// Work went to the bot during the call, so it can ask for something.
   private(set) var handedOver = 0
+  /// The microphone is on, so the caller can speak, even while the call still connects.
+  private(set) var hearing = false
   var muted = false
   var volume = WatchCallVolume(savedIn: .standard) {
     didSet {
@@ -36,8 +38,12 @@ final class WatchCall: WatchCallLinkHost {
   @ObservationIgnored private var link: WatchCallLink?
   /// Held for the whole call, so a watch that locks can still take it back.
   @ObservationIgnored private var opened: WatchCallAccess?
+  @ObservationIgnored private var owner: WatchCallOwner
   @ObservationIgnored private let callId = UUID().uuidString.lowercased()
   @ObservationIgnored private var readyAt: Date?
+  /// What the caller said before the call was ready. It goes to the server only once that has
+  /// accepted the call, and with it checked who calls and what they agreed to share.
+  @ObservationIgnored private var early = WatchCallBacklog()
   @ObservationIgnored private var renewed = false
   @ObservationIgnored private var awayCue: Task<Void, Never>?
   @ObservationIgnored private var awayCued = false
@@ -53,15 +59,18 @@ final class WatchCall: WatchCallLinkHost {
   private static let replyGap = 0.6
 
   init(
-    bot: WatchShelfChat, access: @escaping (_ renew: Bool) async throws -> WatchCallAccess,
+    bot: WatchShelfChat, identity: String?,
+    access: @escaping (_ renew: Bool) async throws -> WatchCallAccess,
     file: @escaping (WatchEndedCall) -> Void
   ) {
     self.bot = bot
+    owner = WatchCallOwner(identity)
     self.access = access
     self.file = file
     audio.gain = volume.gain
     audio.onCapture = { [weak self] in self?.captured($0) }
     audio.onDrained = { [weak self] in self?.drained() }
+    audio.onInterrupted = { [weak self] in self?.hearing = false }
     audio.onFailed = { [weak self] in self?.finish(.failed(.sound)) }
   }
 
@@ -74,13 +83,18 @@ final class WatchCall: WatchCallLinkHost {
     guard await AVAudioApplication.requestRecordPermission() else {
       return finish(.failed(.microphone))
     }
+    guard ending == nil else { return }
+    // The caller speaks right after the tap, so the microphone does not wait for the iPhone.
+    let opening = Task { try await access(false) }
+    do { try await audio.start() } catch { return finish(.failed(.sound)) }
     do {
-      opened = try await access(false)
+      let access = try await opening.value
+      guard ending == nil else { return }
+      guard owner.matches(access.identity) else { return finish(.failed(.refused)) }
+      opened = access
     } catch {
       return finish(.failed(.access(error as? WatchFailure ?? .unavailable)))
     }
-    guard ending == nil else { return }
-    do { try await audio.start() } catch { return finish(.failed(.sound)) }
     connect()
   }
 
@@ -99,7 +113,7 @@ final class WatchCall: WatchCallLinkHost {
 
   /// The iPhone signed out, or opened another account, server or Space.
   func identityChanged(to identity: String) {
-    if let opened, opened.identity != identity { finish(.failed(.refused)) }
+    if !owner.matches(identity) { finish(.failed(.refused)) }
   }
 
   private func connect() {
@@ -115,6 +129,7 @@ final class WatchCall: WatchCallLinkHost {
     awayCue?.cancel()
     link?.end()
     link = nil
+    early = WatchCallBacklog()
     audio.stop()
     WKInterfaceDevice.current().play(ending == .done ? .stop : .failure)
     if let readyAt, let opened {
@@ -128,8 +143,16 @@ final class WatchCall: WatchCallLinkHost {
 
   private func captured(_ data: Data) {
     link?.beat()
-    guard !muted, !leaving, readyAt != nil, !(audio.playing && audio.hearsItself) else { return }
-    link?.sendAudio(data.base64EncodedString())
+    guard ending == nil else { return }
+    if !hearing {
+      hearing = true
+      if phase == .connecting { WKInterfaceDevice.current().play(.start) }
+    }
+    guard !muted, !leaving, !(audio.playing && audio.hearsItself) else { return }
+    let payload = data.base64EncodedString()
+    if readyAt != nil { link?.sendAudio(payload) }
+    // Losing words without a sign would be worse than a call that did not start.
+    else if !early.keep(payload) { finish(.failed(.start)) }
   }
 
   private func drained() {
@@ -159,7 +182,8 @@ final class WatchCall: WatchCallLinkHost {
     case "ready":
       readyAt = .now
       phase = .listening
-      WKInterfaceDevice.current().play(.start)
+      link?.sendBacklog(early)
+      early = WatchCallBacklog()
     case "audio":
       guard let payload = message.payload, let data = Data(base64Encoded: payload) else { return }
       let now = ProcessInfo.processInfo.systemUptime
@@ -211,10 +235,16 @@ final class WatchCall: WatchCallLinkHost {
     link = nil
     guard readyAt == nil else { return finish(.failed(.connection)) }
     guard status == 401, !renewed else { return finish(.failed(status == 401 ? .refused : .start)) }
-    // The sign-in behind the saved access ended, as after a password change.
+    // The server no longer takes the saved access. The same sign-in gets the call going again; a new
+    // one, as after a password change, is saved for the next try.
     renewed = true
     Task {
-      do { opened = try await access(true) } catch { return finish(.failed(.refused)) }
+      do {
+        let renewed = try await access(true)
+        // A new sign-in can be another person's, who must not get what was said for this one.
+        guard owner.matches(renewed.identity) else { return finish(.failed(.start)) }
+        opened = renewed
+      } catch { return finish(.failed(.refused)) }
       connect()
     }
   }

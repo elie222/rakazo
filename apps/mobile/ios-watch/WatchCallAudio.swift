@@ -32,6 +32,8 @@ final class WatchCallAudio {
 
   var onCapture: ((Data) -> Void)?
   var onDrained: (() -> Void)?
+  /// Something else took the sound; `onCapture` goes on once it is back.
+  var onInterrupted: (() -> Void)?
   var onFailed: (() -> Void)?
 
   /// Speech is playing or about to.
@@ -206,6 +208,7 @@ final class WatchCallAudio {
     player.engineStopped()
     engine?.stop()
     stayAwake()
+    onInterrupted?()
   }
 
   /// A watch app without sound is suspended once the wrist is down, and its call would hang there.

@@ -25,8 +25,11 @@ struct WatchCallScreen: View {
           VStack(spacing: 6) {
             WatchAvatar(bot: call.bot, size: request == nil ? 64 : 32)
             Text(call.bot.name).font(.headline).lineLimit(1)
-            Text(status).font(.footnote).foregroundStyle(.secondary).lineLimit(1)
-              .contentTransition(.opacity)
+            HStack(spacing: 6) {
+              if connecting && hearing { Text("Connecting…") }
+              Text(status).contentTransition(.opacity)
+            }
+            .font(.footnote).foregroundStyle(.secondary).lineLimit(1)
           }
           .frame(maxWidth: .infinity, maxHeight: .infinity)
           .contentShape(Rectangle())
@@ -64,10 +67,14 @@ struct WatchCallScreen: View {
     Label(name, systemImage: symbol).frame(width: 28, height: 28)
   }
 
+  private var connecting: Bool { call.phase == .connecting && !call.away }
+  /// The caller can already speak, and it goes out once the call connects.
+  private var hearing: Bool { call.hearing && !call.muted }
+
   private var status: LocalizedStringKey {
     if call.away { return "Reconnecting…" }
     switch call.phase {
-    case .connecting: return "Connecting…"
+    case .connecting: return hearing ? "Listening" : "Connecting…"
     case .listening: return call.muted ? "Muted" : "Listening"
     case .thinking: return "Thinking"
     case .speaking: return call.onlyTapInterrupts ? "Tap to interrupt" : "Speaking"
