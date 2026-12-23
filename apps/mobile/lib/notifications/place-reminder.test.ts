@@ -2,6 +2,8 @@ import { deferred } from "@rakazo/core/test-async";
 import type { AlertButton } from "react-native";
 import { beforeEach, expect, it, vi } from "vitest";
 
+type Permission = { granted: boolean; ios?: { allowsAlert: boolean } };
+
 const native = {
   hasPlaceReminder: vi.fn(async () => false),
   cancelPlaceReminder: vi.fn(async () => undefined),
@@ -15,9 +17,7 @@ const device = vi.hoisted(() => ({
     buttons?.[device.choice]?.onPress?.();
   }),
   permissions: vi.fn(async () => ({ granted: true })),
-  request: vi.fn(async (): Promise<{ granted: boolean; ios?: { allowsAlert: boolean } }> => ({
-    granted: true,
-  })),
+  request: vi.fn(async (): Promise<Permission> => ({ granted: true })),
 }));
 
 vi.mock("expo-notifications", () => ({
@@ -34,7 +34,8 @@ vi.mock("../artifacts/artifact-cache-session", () => ({
 }));
 
 import type { PlaceReminders, ReminderTarget } from "./place-reminder-flow";
-import { canOfferPlaceReminder, managePlaceReminder } from "./place-reminder-flow";
+import { managePlaceReminder } from "./place-reminder-flow";
+import { canOfferPlaceReminder } from "./place-reminder-offer";
 
 const showPlaceReminder = (target: ReminderTarget) =>
   managePlaceReminder(native, device.alert, target);

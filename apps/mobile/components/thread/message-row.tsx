@@ -49,7 +49,7 @@ import { selectableTextFromMarkdown } from "../../lib/messages/selectable-text";
 import type { UserBubble } from "../../lib/messages/user-bubble";
 import { useMobileTokens, useResolvedAppearance } from "../../lib/native/native";
 import { canSetPlaceReminder, showPlaceReminder } from "../../lib/notifications/place-reminder";
-import { canOfferPlaceReminder } from "../../lib/notifications/place-reminder-flow";
+import { canOfferPlaceReminder } from "../../lib/notifications/place-reminder-offer";
 import { previewMessageText } from "../../lib/thread/thread-message-text";
 import { ThreadReadOnlyContext } from "../../lib/thread/thread-read-only";
 import { BotAvatar } from "../bots/bot-avatar";
