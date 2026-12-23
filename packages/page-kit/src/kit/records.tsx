@@ -4,7 +4,7 @@ import { createLatestGate } from "@rakazo/core";
 import type { ReactNode } from "react";
 import { useRef, useState } from "react";
 import type { PageCollection } from "./collection.js";
-import { titleField, useLinkedCollection } from "./collection.js";
+import { dayText, titleField, useLinkedCollection } from "./collection.js";
 import { Button, Input, Select, TextArea, TextLink, Toggle } from "./controls.js";
 import { CheckMark, cellText, Properties, Status, Table } from "./data.js";
 import { Dialog } from "./dialog.js";
@@ -195,7 +195,7 @@ function FieldInput({
         <Input
           label={field.name}
           type={INPUT_TYPES[field.type] as "number"}
-          value={field.type === "date" ? textOf(value).slice(0, 10) : textOf(value)}
+          value={field.type === "date" ? dayText(textOf(value)).slice(0, 10) : textOf(value)}
           onChange={onChange}
         />
       );
@@ -527,9 +527,11 @@ export function RecordTable({
                 ),
                 // Dates and numbers sort by what they are, not by how they read.
                 sort:
-                  typeof value === "number" || field.type === "date"
-                    ? (value as string | number | null)
-                    : list.text(record, field.id),
+                  typeof value === "number"
+                    ? value
+                    : field.type === "date"
+                      ? dayText(textOf(value))
+                      : list.text(record, field.id),
                 // As drawn, and a number also without its separators.
                 search: `${drawn} ${list.text(record, field.id)} ${typeof value === "number" ? value : ""}`,
               };

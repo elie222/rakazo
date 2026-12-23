@@ -262,6 +262,16 @@ describe("record components", () => {
     const rows = [...host.querySelectorAll("tbody tr")].map((row) => row.textContent);
     expect(rows[0]).toContain("Feb 28, 2025");
     expect(rows[1]).toContain("Mar 1, 2025");
+
+    const due = [...host.querySelectorAll<HTMLElement>("thead button")].find((button) =>
+      button.textContent?.includes("Due"),
+    );
+    act(() => due?.click());
+    expect(host.querySelector("tbody tr")?.textContent).toContain("Acme");
+    act(() => host.querySelector<HTMLElement>("tbody tr")?.click());
+    expect(document.querySelector<HTMLInputElement>("dialog input[type=date]")?.value).toBe(
+      "2025-02-28",
+    );
   });
 
   it("opens a row, saves only what changed, and brings back what was deleted", async () => {

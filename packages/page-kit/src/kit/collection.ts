@@ -260,6 +260,9 @@ export function titleField(
   );
 }
 
+/** The reader's local day of a stored date, as in the app: a timestamp's own, a plain date as written. */
+export const dayText = (value: unknown): string => localDayOfIso(String(value)) ?? String(value);
+
 const DAY = /^(\d{4})-(\d{2})-(\d{2})/;
 
 /** One value as a reader sees it: labels for choices, titles for links, local dates and numbers. */
@@ -271,8 +274,7 @@ function valueText(field: PageCollectionField, value: unknown, words: Words): st
     case "number":
       return typeof value === "number" ? words.number(value) : String(value);
     case "date": {
-      // A timestamp shows as the reader's local day, as in the app; the day is then formatted as is.
-      const day = DAY.exec(localDayOfIso(String(value)) ?? String(value));
+      const day = DAY.exec(dayText(value));
       if (!day) return String(value);
       const time = Date.UTC(Number(day[1]), Number(day[2]) - 1, Number(day[3]));
       const thisYear = new Date(time).getUTCFullYear() === new Date().getFullYear();
