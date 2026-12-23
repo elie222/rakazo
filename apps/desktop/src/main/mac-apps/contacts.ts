@@ -1,25 +1,16 @@
 import { CONTACTS_SEARCH_LIMIT, ContactInfo, ContactsOperation } from "@rakazo/contracts";
-import { t } from "../i18n.js";
 import type { MacAppHandler } from "./mac-apps.js";
-import { helperFailure, previewField, UNAVAILABLE } from "./mac-apps.js";
+import { helperFailure, UNAVAILABLE } from "./mac-apps.js";
 
 /** The people in the Mac's Contacts app, read only: names, organizations, emails and phones. */
 export const contactsHandler: MacAppHandler = {
-  async prepare(input, { helper, confirm }) {
+  async prepare(input, { helper }) {
     const parsed = ContactsOperation.safeParse(input);
     if (!parsed.success) return UNAVAILABLE;
     const { query } = parsed.data.input;
 
     const access = await helper("access");
     if (!access.ok) return helperFailure(access);
-    if (
-      !(await confirm({
-        title: t("Search contacts?"),
-        detail: previewField(query),
-        action: t("Allow"),
-      }))
-    )
-      return { status: "cancelled" };
     return {
       perform: async () => {
         const found = await helper("search", { query, limit: CONTACTS_SEARCH_LIMIT + 1 });

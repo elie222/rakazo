@@ -20,7 +20,6 @@ import {
   SITE_SENDING_TOOLS,
   savedContextWriteNeedsReview,
   textEditsGiven,
-  toolAsksInEveryMode,
   toolRequiresApproval,
   toolRequiresExplicitApproval,
   writesRoutinePrompt,
@@ -455,7 +454,6 @@ export async function gateToolCall(
         // A suggested rule changes what the owner approves, so it waits for them even in Never ask.
         mode: name === SUGGEST_APPROVAL_RULE && mode === "never" ? "ask" : mode,
         mandatory: mandatoryInAnyRun,
-        everyMode: toolAsksInEveryMode(name),
         steerable:
           mode === "never" &&
           (outsideScreenshot ||

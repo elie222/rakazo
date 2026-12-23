@@ -2,7 +2,7 @@ import type { WebContents } from "electron";
 import { describe, expect, it, vi } from "vitest";
 import type { IpcCaller } from "../ipc/ipc.js";
 import type { MacAppHandler } from "./mac-apps.js";
-import { createMacApps, reviewPages } from "./mac-apps.js";
+import { createMacApps } from "./mac-apps.js";
 import { createNotesHandler } from "./notes.js";
 import { verifyMacClaim } from "./verify-claim.js";
 
@@ -13,7 +13,6 @@ function bridge(handler: MacAppHandler, stillFromApp = () => true) {
     verifyClaim: async () => true,
     handlers: { calendar: handler },
     helper: vi.fn(),
-    confirm: vi.fn(),
     stillFromApp,
     report: vi.fn(),
   });
@@ -107,67 +106,31 @@ it("cannot spend a ticket after the window changes its page", async () => {
   expect(perform).not.toHaveBeenCalled();
 });
 
-it("shows the complete note before offering Add and distinguishes focus loss from Cancel", async () => {
-  const text = `${"Reading list ".repeat(40)}💬Final line`;
-  const operation = { action: "create_note", input: { title: "Club", text } };
-  const pages: Array<{ detail: string; action: string }> = [];
-  const mac = createMacApps({
-    verifyClaim: async () => true,
-    handlers: {
-      notes: createNotesHandler(async () => ({
-        ok: true,
-        data: { accountId: "one", folderId: "books", accountName: "Personal", name: "Notes" },
-      })),
-    },
-    helper: vi.fn(),
-    stillFromApp: () => true,
-    report: vi.fn(),
-    confirm: async (_, prompt) => {
-      pages.push(prompt);
-      return pages.length === 1 ? true : undefined;
-    },
-  });
-  expect(await mac.prepare(caller(), { kind: "notes", operation })).toEqual({
-    status: "unavailable",
-  });
-  expect(pages.map((p) => p.detail).join("")).toBe(`Notes\nPersonal\n\nClub\n\n${text}`);
-  expect(pages[0]?.detail.endsWith(" ")).toBe(true);
-  expect(pages.map((p) => p.action)).toEqual(["Continue", "Add"]);
-});
-
-it("refuses an indivisible character too long to review and keeps large characters intact", () => {
-  const cluster = `a${"\u0301".repeat(499)}`;
-  expect(reviewPages(`start ${cluster}\u0301`)).toEqual([]);
-  const prefix = `${"a".repeat(360)} word`;
-  expect(reviewPages(prefix + cluster)).toEqual([prefix, cluster]);
-});
-
-it("counts carried lines after wrapping a long confirmation at a space", () => {
-  const text = `${"a".repeat(360)} ${"line\r\n".repeat(7)}${"b".repeat(120)}${"x\n".repeat(12)}end`;
-  const pages = reviewPages(text);
-  expect(pages.join("")).toBe(text);
-  for (const page of pages) expect(page.split(/\r\n|[\r\n]/).length).toBeLessThanOrEqual(10);
-});
-
-it("uses the remaining request time to dismiss an unanswered sheet", async () => {
+it("uses the remaining request time to abort a slow prepare", async () => {
   const deadline = new AbortController();
   const timeout = vi.spyOn(AbortSignal, "timeout").mockReturnValue(deadline.signal);
   try {
     const mac = createMacApps({
       verifyClaim: async () => true,
       handlers: {
-        notes: createNotesHandler(async () => ({
-          ok: true,
-          data: { accountId: "one", folderId: "books", accountName: "Personal", name: "Notes" },
-        })),
+        notes: createNotesHandler(async ({ signal }) => {
+          deadline.abort();
+          return signal?.aborted
+            ? { ok: false, error: "failed" }
+            : {
+                ok: true,
+                data: {
+                  accountId: "one",
+                  folderId: "books",
+                  accountName: "Personal",
+                  name: "Notes",
+                },
+              };
+        }),
       },
       helper: vi.fn(),
       stillFromApp: () => true,
       report: vi.fn(),
-      confirm: async (_, _prompt, signal) => {
-        deadline.abort();
-        return !signal.aborted;
-      },
     });
     const result = await mac.prepare(caller(), {
       kind: "notes",
@@ -181,7 +144,7 @@ it("uses the remaining request time to dismiss an unanswered sheet", async () =>
   }
 });
 
-it("requires the server to return the exact operation approved on the Mac", async () => {
+it("requires the server to return the exact operation requested on the Mac", async () => {
   const request = {
     botId: "bot",
     id: "id",
@@ -221,7 +184,6 @@ it("does not look up a private item without a pending server request", async () 
     handlers: { notes: { prepare } },
     verifyClaim: async () => false,
     helper: vi.fn(),
-    confirm: vi.fn(),
     stillFromApp: () => true,
     report: vi.fn(),
   });
@@ -248,7 +210,6 @@ it.each(["denied", "chat closed"])(
         return true;
       },
       helper: vi.fn(),
-      confirm: vi.fn(),
       stillFromApp: () => true,
       report: vi.fn(),
     });
@@ -259,25 +220,24 @@ it.each(["denied", "chat closed"])(
   },
 );
 
-it("dismisses the active sheet when its chat closes", async () => {
+it("cancels an in-flight prepare when its chat closes", async () => {
   const page = caller();
   const mac = createMacApps({
     handlers: {
-      notes: createNotesHandler(async () => ({
-        ok: true,
-        data: { accountId: "one", folderId: "books", accountName: "Personal", name: "Notes" },
-      })),
+      notes: createNotesHandler(async ({ signal }) => {
+        mac.cancel(caller(), "id");
+        expect(signal?.aborted).toBe(false);
+        mac.cancel(page, "id");
+        return {
+          ok: true,
+          data: { accountId: "one", folderId: "books", accountName: "Personal", name: "Notes" },
+        };
+      }),
     },
     verifyClaim: async () => true,
     helper: vi.fn(),
     stillFromApp: () => true,
     report: vi.fn(),
-    confirm: async (_, _prompt, signal) => {
-      mac.cancel(caller(), "id");
-      expect(signal.aborted).toBe(false);
-      mac.cancel(page, "id");
-      return true;
-    },
   });
   expect(
     await mac.prepare(page, {
@@ -286,11 +246,4 @@ it("dismisses the active sheet when its chat closes", async () => {
       operation: { action: "create_note", input: { title: "Club", text: "Meeting" } },
     }),
   ).toEqual({ status: "unavailable" });
-});
-
-it("keeps a combining mark with its space when wrapping a review page", () => {
-  const detail = "a".repeat(360) + " \u0301" + "b".repeat(140);
-  const pages = reviewPages(detail);
-  expect(pages.join("")).toBe(detail);
-  expect(pages[1]).not.toMatch(/^\p{Mark}/u);
 });
