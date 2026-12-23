@@ -72,7 +72,7 @@ export const fleetTools: ConnectorTool[] = [
   {
     name: "skill_manage",
     description:
-      "Edit user-created skills in one ordered batch. A failed action rolls back the batch. Account details belong in routines.",
+      "Edit user-created skills in one ordered batch. A failed action rolls back the batch. Keep standing account details in memory.",
     inputSchema: {
       type: "object",
       properties: {

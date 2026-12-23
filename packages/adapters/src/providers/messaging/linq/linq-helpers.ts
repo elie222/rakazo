@@ -1,5 +1,6 @@
 import { createHash } from "node:crypto";
 import type { MessagingOutbound, MessagingOutboundStatus } from "@rakazo/adapter-kit";
+import { imessageTransport } from "../../../messaging/imessage-platform.js";
 import { asRecord, stringField } from "../../../messaging/messaging-platform-descriptor.js";
 import { splitPlainText } from "../../../messaging/plain-text-split.js";
 
@@ -60,9 +61,13 @@ function splitLinqReply(body: string): string[] {
   return splitPlainText(body, LINQ_UCS2_LIMIT);
 }
 
+/** Linq's pre-upload attachment endpoint (`POST /v3/attachments`) accepts files up to 100 MB. */
+const LINQ_UPLOAD_MAX_BYTES = 100_000_000;
+
 export const linqOutbound: MessagingOutbound = {
   markdown: false,
   split: splitLinqReply,
+  attachmentLimitBytes: LINQ_UPLOAD_MAX_BYTES,
 };
 
 /** Maps Linq's service value to Rakazo's user-facing transport label when recognized. */
@@ -73,7 +78,30 @@ export function linqTransport(raw: unknown): string | null {
     stringField(record, "service") ??
     stringField(asRecord(record.message) ?? {}, "service") ??
     stringField(asRecord(record.sender_handle) ?? {}, "service");
-  return service === "iMessage" || service === "SMS" || service === "RCS" ? service : null;
+  return imessageTransport(service);
+}
+
+/** Extracts group display name from a Linq inbound payload when present. */
+export function linqGroupName(raw: unknown): string | null {
+  const chat = asRecord(asRecord(raw)?.chat);
+  return chat ? (stringField(chat, "display_name") ?? null) : null;
+}
+
+/** Extracts normalized E.164 group participants from a Linq payload when a roster is present. */
+export function linqParticipants(raw: unknown, lineNumber: string): string[] {
+  const chat = asRecord(asRecord(raw)?.chat);
+  const handles = chat?.handles;
+  if (!Array.isArray(handles)) return [];
+  const participants: string[] = [];
+  for (const entry of handles) {
+    const handle = asRecord(entry);
+    if (!handle || handle.is_me === true) continue;
+    const phone = normalizeE164(stringField(handle, "handle"));
+    if (phone && phone !== lineNumber && !participants.includes(phone)) {
+      participants.push(phone);
+    }
+  }
+  return participants;
 }
 
 /** Provider-reported send time for an inbound Linq message (null when absent or invalid). */
