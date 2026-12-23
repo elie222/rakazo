@@ -148,7 +148,7 @@ export async function updateScratchpadItemFromTool(
   });
   if (!existing) return { error: "Scratchpad item not found." };
 
-  const data: { title?: string; status?: string; notes?: string } = {};
+  const data: { title?: string; status?: string; notes?: string; userCompletedAt?: null } = {};
   if (input.title !== undefined) {
     const title = input.title.trim();
     if (!title) return { error: "title cannot be empty." };
@@ -161,6 +161,7 @@ export async function updateScratchpadItemFromTool(
       return { error: "status must be open, parked, or done." };
     }
     data.status = input.status;
+    if (input.status !== "done") data.userCompletedAt = null;
   }
   if (input.notes !== undefined) {
     const notes = input.notes.trim();

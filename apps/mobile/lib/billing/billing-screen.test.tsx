@@ -8,27 +8,43 @@ import type { Root } from "react-dom/client";
 import { createRoot } from "react-dom/client";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import BillingScreen from "../../app/(settings)/billing";
-import { queryClient } from "../query/query";
+import { formRead, queryClient, rpcQuery } from "../query/query";
 import { openFromSettingsSheet } from "../settings/settings-sheet";
+import { AccessGate, AppAccess, useAppAccess } from "./access-gate";
 
 const mocks = vi.hoisted(() => ({
   selectedSpace: "space-1",
   focused: true,
+  session: { generation: 1, ready: 1 },
+  sessionChanged: new Set<() => void>(),
   locale: "en-US",
   rpc: vi.fn(),
+  push: vi.fn(),
+  replace: vi.fn(),
+  snapshot: vi.fn(async () => ({ ok: true, value: "test" })),
+  returning: vi.fn(),
   alert: vi.fn(),
   openAuthSessionAsync: vi.fn(async () => ({ type: "dismiss" })),
   platform: { OS: "ios" },
   openURL: vi.fn(),
+  /** Null in a build made before in-app purchases. */
+  storefront: null as string | null,
 }));
 vi.mock("../platform/app-version", () => ({ analyticsAppVersion: () => undefined }));
 vi.mock("../layout/side-insets", () => ({ useSideInsets: () => ({}) }));
 vi.mock("../i18n/i18n", () => ({ useDateLocale: () => mocks.locale }));
-vi.mock("./referral", () => ({ rememberReferral: vi.fn() }));
+vi.mock("./store-purchase", () => ({
+  storeLibrary: async () =>
+    mocks.storefront && {
+      initConnection: async () => true,
+      getStorefront: async () => mocks.storefront,
+    },
+}));
+vi.mock("./referral", () => ({ rememberReferral: vi.fn(), forgetReferrals: vi.fn() }));
 vi.mock("../settings/settings-sheet", () => ({ openFromSettingsSheet: vi.fn() }));
 vi.mock("expo-web-browser", () => ({ openAuthSessionAsync: mocks.openAuthSessionAsync }));
 vi.mock("expo-router", () => ({
-  useRouter: () => ({ replace: vi.fn() }),
+  useRouter: () => ({ replace: mocks.replace, push: mocks.push }),
   useIsFocused: () => mocks.focused,
   useFocusEffect: (callback: () => undefined | (() => void)) => {
     useEffect(() => callback(), [callback]);
@@ -36,6 +52,7 @@ vi.mock("expo-router", () => ({
 }));
 vi.mock("../api/api", () => ({
   rpc: mocks.rpc,
+  subscribeSpaceSelection: () => () => {},
   currentApiBase: () => "https://app.example.test",
   selectedSpaceId: () => mocks.selectedSpace,
   captureApiRequestContext: async (spaceId: string | null = mocks.selectedSpace) => ({
@@ -44,7 +61,16 @@ vi.mock("../api/api", () => ({
     headers: spaceId ? { "x-rakazo-space-id": spaceId } : {},
   }),
 }));
-vi.mock("../api/session", () => ({ currentSessionGeneration: () => 1 }));
+vi.mock("../api/session", () => ({
+  currentReadySessionGeneration: () => mocks.session.ready,
+  currentSessionGeneration: () => mocks.session.generation,
+  subscribeSessionGeneration: (listener: () => void) => {
+    mocks.sessionChanged.add(listener);
+    return () => mocks.sessionChanged.delete(listener);
+  },
+  settledSessionSnapshot: mocks.snapshot,
+}));
+vi.mock("../auth/returning-user", () => ({ hasSignedInBefore: mocks.returning }));
 vi.mock("../platform/app-foreground", () => ({ useAppForeground: () => true }));
 vi.mock("@expo/ui/community/menu", () => ({
   MenuView: ({ children }: { children?: ReactNode }) => <div>{children}</div>,
@@ -77,6 +103,7 @@ vi.mock("../../components/settings/settings-group", () => ({
 vi.mock("react-native", () => {
   const View = ({ children }: { children?: ReactNode }) => <div>{children}</div>;
   return {
+    View,
     ScrollView: View,
     Alert: { alert: mocks.alert },
     Linking: { openURL: mocks.openURL },
@@ -108,8 +135,10 @@ beforeEach(() => {
   queryClient.clear();
   mocks.selectedSpace = "space-1";
   mocks.focused = true;
+  mocks.session = { generation: 1, ready: 1 };
   mocks.locale = "en-US";
   mocks.platform.OS = "ios";
+  mocks.storefront = null;
   container = document.createElement("div");
   document.body.appendChild(container);
   root = createRoot(container);
@@ -246,3 +275,148 @@ it("lets Android owners choose a Play plan without offering web billing or top-u
   expect(openFromSettingsSheet).toHaveBeenCalledWith(expect.anything(), "/paywall?dismissible=1");
   expect(mocks.openAuthSessionAsync).not.toHaveBeenCalled();
 });
+
+it.each([
+  ["USA", true],
+  ["DEU", false],
+] as const)("offers web purchases on the %s App Store storefront: %s", async (storefront, web) => {
+  mocks.storefront = storefront;
+  mocks.rpc.mockImplementation(async (method: string) => {
+    if (method === "billing/status") return status;
+    throw new Error(`Unexpected ${method}`);
+  });
+  await render();
+  await vi.waitFor(() => expect(queryClient.getQueryData(["web-checkout"])).toBe(web));
+  await act(async () => {});
+  expect(container.textContent?.includes("Change plan")).toBe(web);
+  // An existing web subscriber can still cancel or fix a card anywhere.
+  expect(container.textContent).toContain("Manage billing");
+});
+
+vi.mock("../../components/ui/loading-indicator", () => ({ LoadingIndicator: () => null }));
+vi.mock("../../components/ui/load-failure", () => ({
+  LoadFailure: ({ onRetry }: { onRetry: () => void }) => (
+    <button type="button" onClick={onRetry}>
+      retry
+    </button>
+  ),
+}));
+
+function ProtectedRoute({ route = "thread" }: { route?: string }) {
+  const access = useAppAccess();
+  return (
+    <AppAccess.Provider value={access}>
+      <AccessGate route={route}>chat</AccessGate>
+    </AppAccess.Provider>
+  );
+}
+
+it("keeps a direct chat closed through an unavailable billing read and checkout until access lands", async () => {
+  const pending = deferred<typeof status>();
+  mocks.rpc.mockImplementation(async (method: string) =>
+    method === "me" ? { billingEnabled: true } : pending.promise,
+  );
+  await act(async () => root.render(<ProtectedRoute />));
+  expect(container.textContent).toBe("");
+  await act(async () => pending.reject(new Error("offline")));
+  mocks.rpc.mockResolvedValue({ ...status, access: false, funding: null });
+  await act(async () => button("retry").click());
+  expect(mocks.push).toHaveBeenCalledWith("/paywall");
+  expect(container.textContent).toBe("");
+  await act(async () => {
+    mocks.rpc.mockResolvedValue(status);
+    await queryClient.refetchQueries({ queryKey: formRead(rpcQuery("billing/status")).queryKey });
+  });
+  expect(container.textContent).toBe("chat");
+  mocks.rpc.mockImplementation(async (method: string) =>
+    method === "me" ? { billingEnabled: true } : { ...status, access: false, funding: null },
+  );
+  mocks.selectedSpace = "other";
+  await act(async () => root.render(<ProtectedRoute />));
+  expect(container.textContent).toBe("");
+});
+
+it.each(["me", "billing/status"])(
+  "recovers from a %s timeout without opening chat early",
+  async (path) => {
+    vi.useFakeTimers();
+    try {
+      let failed = false;
+      mocks.rpc.mockImplementation(async (method: string) => {
+        if (method === path && !failed) {
+          failed = true;
+          throw Object.assign(new Error("Request timed out"), { name: "TimeoutError" });
+        }
+        return method === "me" ? { billingEnabled: true } : status;
+      });
+      await act(async () => root.render(<ProtectedRoute />));
+      expect(container.textContent).toBe("");
+      await act(async () => vi.advanceTimersByTimeAsync(250));
+      expect(sent(path)).toHaveLength(2);
+      expect(container.textContent).toBe("chat");
+    } finally {
+      vi.useRealTimers();
+    }
+  },
+);
+
+it("keeps verified chat visible during a failed session refresh but honors a rejection", async () => {
+  const verified = async (method: string) => (method === "me" ? { billingEnabled: true } : status);
+  mocks.rpc.mockImplementation(verified);
+  await act(async () => root.render(<ProtectedRoute />));
+  const queryKey = [...rpcQuery("me").queryKey, "access"];
+  mocks.rpc.mockRejectedValue(new TypeError("Network request failed"));
+  await act(async () => queryClient.refetchQueries({ queryKey }));
+  expect(container.textContent).toBe("chat");
+  mocks.rpc.mockRejectedValue(Object.assign(new Error("Unauthorized"), { status: 401 }));
+  await act(async () => queryClient.refetchQueries({ queryKey }));
+  expect(button("retry")).toBeTruthy();
+  mocks.rpc.mockRejectedValue(new TypeError("Network request failed"));
+  await act(async () => button("retry").click());
+  await act(async () => {
+    await vi.waitFor(() => expect(queryClient.isFetching({ queryKey })).toBe(0));
+  });
+  expect(button("retry")).toBeTruthy();
+  mocks.rpc.mockImplementation(verified);
+  await act(async () => button("retry").click());
+  expect(container.textContent).toBe("chat");
+});
+
+it("opens self-hosted chats without requesting billing", async () => {
+  mocks.rpc.mockResolvedValue({ billingEnabled: false });
+  await act(async () => root.render(<ProtectedRoute />));
+  expect(container.textContent).toBe("chat");
+  expect(sent("billing/status")).toHaveLength(0);
+});
+
+it("opens chats after sign-in even when access was checked before the token was saved", async () => {
+  const change = (session: typeof mocks.session, token: string) =>
+    act(async () => {
+      mocks.session = session;
+      mocks.snapshot.mockResolvedValue({ ok: true, value: token });
+      for (const listener of mocks.sessionChanged) listener();
+    });
+  mocks.rpc.mockResolvedValue({ billingEnabled: false });
+  mocks.returning.mockResolvedValue(true);
+  mocks.snapshot.mockResolvedValue({ ok: true, value: "" });
+  await act(async () => root.render(<ProtectedRoute route="sign-in" />));
+  // Signing in changes the session first, and it reads as signed out until its token is saved.
+  await change({ generation: 2, ready: 1 }, "");
+  await change({ generation: 2, ready: 2 }, "test");
+  await act(async () => root.render(<ProtectedRoute route="thread" />));
+  expect(mocks.replace).not.toHaveBeenCalled();
+});
+
+it.each([true, false])(
+  "redirects a signed-out index without relying on the inbox sidebar (returning %s)",
+  async (returning) => {
+    mocks.snapshot.mockResolvedValueOnce({ ok: true, value: "" });
+    mocks.returning.mockResolvedValueOnce(returning);
+    await act(async () => root.render(<ProtectedRoute route="index" />));
+    expect(container.textContent).toBe("");
+    expect(mocks.replace).toHaveBeenCalledWith(
+      returning ? { pathname: "/sign-in", params: { mode: "in" } } : "/sign-in",
+    );
+    expect(mocks.rpc).not.toHaveBeenCalled();
+  },
+);

@@ -10,14 +10,16 @@ import { act } from "react";
 import type { Root } from "react-dom/client";
 import { createRoot } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { setLabs } from "../../../lib/bootstrap";
 import { subscribeComposerOffer } from "../../../lib/composer/composer-draft";
 
 const updateSpeech = vi.fn(async (_input: unknown) => ({}));
 vi.mock("../../../lib/query/rpc", () => {
   const rpc = {
     // No earlier versions of the computer's files to restore.
-    computer: { homeVersions: vi.fn(async () => []) },
+    computer: {
+      status: vi.fn(async () => ({ state: "stopped" })),
+      homeVersions: vi.fn(async () => []),
+    },
     botAvatars: { generation: vi.fn(async () => ({ available: false })) },
     voice: { voices: vi.fn(async () => []) },
     models: {
@@ -225,8 +227,29 @@ it("changes meeting speech independently without overwriting the other audience"
   expect(updateSpeech).toHaveBeenCalledWith({ botId: bot.id, speakInExternalMeetings: true });
 });
 
+it("keeps a saved speech choice when the refresh fails so it can be reversed", async () => {
+  const { rpc } = await import("../../../lib/query/rpc");
+  const details = {
+    ...bot,
+    meetingVoiceAvailable: true,
+    speakInInternalMeetings: true,
+    speakInExternalMeetings: false,
+  };
+  vi.mocked(rpc.bots.get)
+    .mockResolvedValueOnce(details)
+    .mockRejectedValueOnce(new Error("Read failed"))
+    .mockResolvedValueOnce(details);
+  await renderSettings(async () => undefined);
+  const external = container.querySelector<HTMLLabelElement>('label[for$="-external-speech"]');
+  await act(async () => external?.click());
+  await act(flush);
+  expect(updateSpeech).toHaveBeenLastCalledWith({ botId: bot.id, speakInExternalMeetings: true });
+  await act(async () => external?.click());
+  expect(updateSpeech).toHaveBeenLastCalledWith({ botId: bot.id, speakInExternalMeetings: false });
+});
+
 describe("BotSettings rarely changed settings", () => {
-  const rows = ["-auto-speak", "-daily-check-ins", "-cross-space", "-brief-updates"];
+  const rows = ["-auto-speak", "-daily-check-ins", "-cross-space"];
 
   it("hides retired rows at defaults and lets the user turn off bot management", async () => {
     const onSave = vi.fn<(patch: SavePatch) => Promise<void>>(async () => undefined);
@@ -271,17 +294,14 @@ describe("BotSettings rarely changed settings", () => {
     }
   });
 
-  it("offers short texts as soon as the account turns that lab on", async () => {
+  it("offers short texts without enabling a lab", async () => {
     const onSave = vi.fn<(patch: SavePatch) => Promise<void>>(async () => undefined);
     await renderSettings(onSave);
-    expect(container.querySelector('[id$="-brief-updates"]')).toBeNull();
-    await act(async () => setLabs(["brief_updates"]));
     const toggle = container.querySelector<HTMLButtonElement>('[id$="-brief-updates"]')!;
     expect(toggle.getAttribute("aria-checked")).toBe("false");
     await act(async () => toggle.click());
     await flush();
     expect(onSave).toHaveBeenLastCalledWith({ replyMode: "messages" });
-    setLabs([]);
   });
 });
 

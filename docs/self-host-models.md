@@ -38,7 +38,12 @@ the API and worker, for models that have no stored credential.
 
 ### Default for everyone
 
-[Server admins](./self-host-accounts.md#server-admin-setup) can set the deployment model in **Settings → General → Open admin → Server defaults**. Choose a provider that connects with an API key, paste the key and pick the model. It replaces `PI_DEFAULT_PROVIDER` and `PI_DEFAULT_MODEL` for everyone without a model of
+[Server admins](./self-host-accounts.md#server-admin-setup) can set the deployment model in **Settings → General → Open admin → Server defaults**. Choose a provider, paste the key and pick the model.
+For **OpenAI-compatible**, enter the server URL, the exact model ID and an optional API key.
+The [same endpoint restrictions](#openai-compatible-connections) apply as for personal connections.
+Changing the server URL discards the saved key. Enter a new one if the new server needs it.
+
+The saved choice replaces `PI_DEFAULT_PROVIDER` and `PI_DEFAULT_MODEL` for everyone without a model of
 their own, from their next run and without a restart; **Default** goes back to the environment's.
 The key is stored encrypted, is never shown again, and is redacted from run output like the
 environment's. Each change is recorded in the security audit log.

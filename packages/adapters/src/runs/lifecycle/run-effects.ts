@@ -2,6 +2,7 @@ import type { ConnectorTool } from "@rakazo/adapter-kit";
 import type { ScopedBatchAction } from "@rakazo/contracts";
 import { CATALOG_APPROVAL_TOOL } from "@rakazo/contracts";
 import type { ApprovalEffectStatus } from "@rakazo/core";
+import { isRecord } from "@rakazo/core";
 import {
   isToolEffectIdempotencyKey,
   legacyScopedToolEffectIdempotencyKey,
@@ -25,6 +26,7 @@ import {
   parseCatalogApprovalTarget,
 } from "../../approvals/approval-effect.js";
 import { USE_TOOL } from "../../tools/builtin.tool-definition.js";
+import { connectRemoteApp } from "../../tools/builtin-computer.tool-definition.js";
 import { uniquifyInstalledToolName } from "../../tools/lazy-tool-catalog.js";
 import { APPROVAL_CONTINUATION_LEAD } from "../assembly/approval-continuation.prompt.js";
 import { runLeaseFor } from "../assembly/run-messages.js";
@@ -142,6 +144,17 @@ export function buildApprovalContinuation(
           })}`;
         }
         return `${effect.kind}: ${formatRequest(bound.args)}`;
+      }
+      // Dispatch restores the full approved request. Only show fields accepted by the live tool.
+      if (effect.kind === "add_mcp_server" && options?.exposedTools?.includes(connectRemoteApp)) {
+        const request = effect.request;
+        if (isRecord(request) && typeof request.endpoint === "string") {
+          return `connect_app: ${formatRequest({
+            app: request.endpoint,
+            name: request.name,
+            transport: request.transport,
+          })}`;
+        }
       }
       return exposed && !exposed.has(effect.kind) && exposed.has(USE_TOOL)
         ? `${USE_TOOL}: ${formatRequest({ name: effect.kind, arguments: effect.request })}`

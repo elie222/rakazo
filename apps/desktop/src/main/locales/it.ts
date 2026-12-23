@@ -51,6 +51,7 @@ export const IT_MESSAGES: Record<string, string> = {
   "Checking for Updates…": "Verifica aggiornamenti…",
   "Downloading Update…": "Download aggiornamento…",
   "Restart to Update…": "Riavvia per aggiornare…",
+  "Installing Update…": "Installazione dell’aggiornamento…",
   "Downloading Rakazo {version}…": "Download di Rakazo {version}…",
   "Rakazo {version} is ready to install.": "Rakazo {version} è pronto per l'installazione.",
   Restart: "Riavvia",
@@ -85,6 +86,10 @@ export const IT_MESSAGES: Record<string, string> = {
     "{provider} riceve il tuo audio e può leggere i contenuti delle app che chiedi al controllo in tempo reale di aprire, controllarle e vedere immagini delle loro finestre. Puoi revocare questa autorizzazione nelle impostazioni del controllo in tempo reale.",
   "Live starts with {app} and can switch apps. {provider} receives your audio, window text and images of app windows. This applies to future Live sessions on this device. You can forget this approval in Live control settings.":
     "Il controllo in tempo reale si avvia con {app} e può passare da un’app all’altra. {provider} riceve il tuo audio, il testo delle finestre e immagini delle finestre delle app. Questo vale anche per le future sessioni di controllo in tempo reale su questo dispositivo. Puoi revocare questa autorizzazione nelle impostazioni del controllo in tempo reale.",
+  "Allow hands-free Live on this device":
+    "Consenti il controllo in tempo reale a mani libere su questo dispositivo",
+  "Hands-free Live can switch apps, click and fill empty fields without asking. Nearby voices or misleading screens could trigger actions.":
+    "In modalità a mani libere, il controllo in tempo reale può cambiare app, fare clic e compilare campi vuoti senza chiedere conferma. Voci nelle vicinanze o contenuti ingannevoli sullo schermo potrebbero attivare azioni.",
   "Allow and start Live": "Consenti e avvia il controllo in tempo reale",
   "Let your voice provider read and control {app} while you talk?":
     "Consentire al provider vocale di leggere i contenuti di {app} e controllare l’app mentre parli?",

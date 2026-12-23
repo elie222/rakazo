@@ -103,9 +103,24 @@ export async function connectionListIn(db: Pick<PrismaClient, "space">, scope: S
   };
 }
 
-/** The MCP servers a member's agents can use in this Space: their own and the organization's. */
+/** The items a member's agents can use in this Space: their own and the organization's. */
 export function personalOrOrganizationItemIn(scope: Scope) {
   return { OR: [availableInSpace(scope), organizationItemIn(scope)] };
+}
+
+/** An organization's MCP server reaches every Space of it, or only those its admins chose. */
+export function organizationServerIn(scope: Scope) {
+  return {
+    ...organizationItemIn(scope),
+    OR: [{ organizationWide: true }, { organizationSpaces: { some: { spaceId: scope.spaceId } } }],
+  } satisfies Prisma.McpServerWhereInput;
+}
+
+/** The MCP servers a member's agents can use in this Space: their own and the organization's. */
+export function mcpServerIn(scope: Scope) {
+  return {
+    OR: [availableInSpace(scope), organizationServerIn(scope)],
+  } satisfies Prisma.McpServerWhereInput;
 }
 
 /** A server's secret, which is the member's own or, for an organization's server, the organization's. */
@@ -204,7 +219,7 @@ export async function organizationServerAt(
   const href = (url: string) => (URL.canParse(url) ? new URL(url).href : url);
   const rows = await db.mcpServer.findMany({
     where: {
-      ...organizationItemIn(scope),
+      ...organizationServerIn(scope),
       endpoint: { not: null },
       ...(exceptId ? { NOT: { id: exceptId } } : {}),
     },

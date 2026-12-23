@@ -48,6 +48,7 @@ export const HI_MESSAGES: Record<string, string> = {
   "Checking for Updates…": "अपडेट देखे जा रहे हैं…",
   "Downloading Update…": "अपडेट डाउनलोड हो रहा है…",
   "Restart to Update…": "अपडेट के लिए रीस्टार्ट करें…",
+  "Installing Update…": "अपडेट इंस्टॉल हो रहा है…",
   "Downloading Rakazo {version}…": "Rakazo {version} डाउनलोड हो रहा है…",
   "Rakazo {version} is ready to install.": "Rakazo {version} इंस्टॉल होने के लिए तैयार है।",
   Restart: "रीस्टार्ट करें",
@@ -73,6 +74,9 @@ export const HI_MESSAGES: Record<string, string> = {
     "क्या बोलते समय अपनी वॉइस सेवा के प्रदाता को {app} का कॉन्टेंट पढ़ने और ऐप को नियंत्रित करने की अनुमति दें?",
   "It will receive your audio and window text, and may see images of the whole app window.":
     "प्रदाता को आपका ऑडियो और विंडो का टेक्स्ट मिलेगा। वह ऐप की पूरी विंडो की तस्वीरें भी देख सकता है।",
+  "Allow hands-free Live on this device": "इस डिवाइस पर हैंड्स-फ़्री Live की अनुमति दें",
+  "Hands-free Live can switch apps, click and fill empty fields without asking. Nearby voices or misleading screens could trigger actions.":
+    "हैंड्स-फ़्री Live बिना पूछे ऐप बदल सकता है, क्लिक कर सकता है और खाली फ़ील्ड भर सकता है। आस-पास की आवाज़ों या स्क्रीन पर भ्रामक सामग्री से भी कार्रवाइयाँ शुरू हो सकती हैं।",
   "Allow and start Live": "अनुमति दें और Live शुरू करें",
   "Allow {provider} to control apps when you start Live?":
     "Live शुरू करने पर क्या {provider} को ऐप्स नियंत्रित करने की अनुमति दें?",

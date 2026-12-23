@@ -48,6 +48,7 @@ export const JA_MESSAGES: Record<string, string> = {
   "Checking for Updates…": "アップデートを確認中…",
   "Downloading Update…": "アップデートをダウンロード中…",
   "Restart to Update…": "再起動してアップデート…",
+  "Installing Update…": "アップデートをインストール中…",
   "Downloading Rakazo {version}…": "Rakazo {version}をダウンロード中…",
   "Rakazo {version} is ready to install.": "Rakazo {version}をインストールする準備ができました。",
   Restart: "再起動",
@@ -88,6 +89,9 @@ export const JA_MESSAGES: Record<string, string> = {
     "{provider} には音声が送信されます。提供元は、ライブ操作で開くよう指示したアプリの内容を読み取って操作でき、ウィンドウの画像も確認できます。この許可は「ライブ操作」の設定で取り消せます。",
   "Live starts with {app} and can switch apps. {provider} receives your audio, window text and images of app windows. This applies to future Live sessions on this device. You can forget this approval in Live control settings.":
     "ライブ操作は {app} から始まり、他のアプリにも切り替えられます。{provider} には音声、ウィンドウ内のテキスト、アプリのウィンドウの画像が送信されます。この許可は、このデバイスで次回以降にライブ操作を使うときにも適用されます。この許可は「ライブ操作」の設定で取り消せます。",
+  "Allow hands-free Live on this device": "このデバイスでハンズフリーのライブ操作を許可",
+  "Hands-free Live can switch apps, click and fill empty fields without asking. Nearby voices or misleading screens could trigger actions.":
+    "ハンズフリーのライブ操作では、確認なしでアプリの切り替え、クリック、空欄への入力ができます。周囲の声や誤解を招く画面表示によって操作が実行されることがあります。",
   "Allow and start Live": "許可してライブ操作を開始",
   "Start live control": "ライブ操作を開始",
   "Allow local computer access?": "ローカルコンピュータへのアクセスを許可しますか？",

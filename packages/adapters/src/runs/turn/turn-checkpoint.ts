@@ -45,6 +45,7 @@ const replyMetadata = new Set([
 
 /** Internal, versioned transcript; never a client event payload. */
 export interface TurnCheckpoint {
+  cacheProof?: { count: number; digest: string; startedAt: number };
   version: 1;
   /** Credential-free role state; absent on legacy checkpoints. */
   computerMode?: ComputerModeCheckpoint;
@@ -56,6 +57,8 @@ export interface TurnCheckpoint {
   pendingToolCallId: string;
   messages: Message[];
   historyMessageIds?: string[];
+  /** The source first, then only messages represented by this turn, excluding prior history. */
+  turnMessageIds?: string[];
   /** Connector tool IDs shown by find_tool and the connector that owns each one. */
   foundConnectorTools?: [id: string, connectorId: string][];
   /** The instructions the saved system prompt was built from; own writes resume guarding on it. */
@@ -66,6 +69,8 @@ export interface TurnCheckpoint {
   toolCallCount?: number;
   /** The reply so far, saved only when the turn was handed back between steps. */
   reply?: unknown;
+  pendingWorkspaceSave?: string;
+  quotaContinuation?: { text: string };
   routineItemsEnabled?: true;
   routineItemNotes?: unknown;
   /** Only explicit sequential checkpoints guarantee an unstarted tail. */

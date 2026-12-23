@@ -6302,7 +6302,13 @@ describe("user computer screen control", () => {
     f.effects[0]!.status = "approved";
     await f.run();
     expect(requests).toEqual([
-      { method: "screenObserve", app: "TextEdit", botId: "bot-1", runId: "run-1" },
+      {
+        method: "screenObserve",
+        app: "TextEdit",
+        botId: "bot-1",
+        botName: "Assistant",
+        runId: "run-1",
+      },
     ]);
     const text = JSON.stringify(f.results.at(-1));
     expect(text).toContain("AXTextArea");
@@ -6325,6 +6331,7 @@ describe("user computer screen control", () => {
     expect(f.pauseRunForInput).toHaveBeenCalledOnce();
     expect(requests.at(-1)).toMatchObject({
       method: "screenAct",
+      botName: "Assistant",
       app: "textedit",
       actions: [{ kind: "type", text: "hi", element: 1 }],
     });
@@ -7435,6 +7442,41 @@ describe("Auto Review of actions on the bot's own computer after outside content
   });
 });
 
+it("asks the owner about a new CC even with a standing send rule", async () => {
+  const f = fixture({
+    name: "send_email",
+    builtin: true,
+    inbox: true,
+    rules: [{ effect: "always_allow", matchKind: "tool", matchValue: "send_email" }],
+  });
+  Object.assign(f.prisma.user, {
+    findUnique: async () => ({
+      email: "owner@example.test",
+      emailVerified: true,
+      botEmailDailyLimit: 10,
+      botEmailOwnerApprovals: true,
+      botEmailAllowedRecipients: [],
+    }),
+  });
+  const mailbox = {
+    name: "assistant",
+    allowedRecipients: [],
+    bot: { spaceId: "space-1", userId: "user-1" },
+  };
+  f.prisma.botEmailAddress.findUnique.mockResolvedValue(mailbox);
+  f.setCalls([
+    {
+      args: { to: ["owner@example.test"], cc: ["copy@example.test"], text: "Done" },
+      executionId: "send",
+    },
+  ]);
+  await f.run();
+  expect(f.pauseRunForInput).toHaveBeenCalledWith(
+    expect.objectContaining({
+      blocks: [expect.objectContaining({ emailRecipients: ["copy@example.test"] })],
+    }),
+  );
+});
 it("guides an addressless bot through setup before requesting send approval", async () => {
   const f = fixture({ name: "send_email", builtin: true, inbox: "claimable" });
   f.setCalls([

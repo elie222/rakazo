@@ -48,6 +48,7 @@ export const DE_MESSAGES: Record<string, string> = {
   "Checking for Updates…": "Nach Updates wird gesucht …",
   "Downloading Update…": "Update wird geladen …",
   "Restart to Update…": "Zum Aktualisieren neu starten …",
+  "Installing Update…": "Update wird installiert …",
   "Downloading Rakazo {version}…": "Rakazo {version} wird geladen …",
   "Rakazo {version} is ready to install.": "Rakazo {version} ist bereit zur Installation.",
   Restart: "Neu starten",
@@ -79,6 +80,9 @@ export const DE_MESSAGES: Record<string, string> = {
     "{provider} erhält deine Audiodaten und kann die Apps steuern, die du von Live öffnen lässt, ihre Inhalte lesen und Bilder ihrer Fenster sehen. Du kannst diese Erlaubnis in den Einstellungen für die Live-Steuerung widerrufen.",
   "Live starts with {app} and can switch apps. {provider} receives your audio, window text and images of app windows. This applies to future Live sessions on this device. You can forget this approval in Live control settings.":
     "Live startet mit {app} und kann zwischen Apps wechseln. {provider} erhält deine Audiodaten, den Fenstertext und Bilder der App-Fenster. Das gilt auch für künftige Live-Sitzungen auf diesem Gerät. Du kannst diese Erlaubnis in den Einstellungen für die Live-Steuerung widerrufen.",
+  "Allow hands-free Live on this device": "Freihändige Live-Steuerung auf diesem Gerät erlauben",
+  "Hands-free Live can switch apps, click and fill empty fields without asking. Nearby voices or misleading screens could trigger actions.":
+    "Im Freihandmodus kann Live ohne Rückfrage zwischen Apps wechseln, klicken und leere Felder ausfüllen. Stimmen in der Nähe oder irreführende Bildschirminhalte können Aktionen auslösen.",
   "Allow and start Live": "Erlauben und Live starten",
   "Let your voice provider read and control {app} while you talk?":
     "Darf dein Sprachdienst während des Gesprächs den Inhalt von {app} lesen und die App steuern?",

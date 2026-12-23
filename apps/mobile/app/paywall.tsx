@@ -1,12 +1,12 @@
 import { MenuView } from "@expo/ui/community/menu";
 import { ph } from "@lingui/core/macro";
 import { useLingui } from "@lingui/react/macro";
-import type { BillingStatus, ByokInterval } from "@rakazo/contracts";
+import type { BillingStatus, ByokInterval, ModelCreditAmount } from "@rakazo/contracts";
 import {
   AI_PRIVACY_URL,
   DEFAULT_MONTHLY_CREDIT_AMOUNT,
-  MODEL_CREDIT_AMOUNTS,
   ModelCreditAmountSchema,
+  offeredCreditAmounts,
   paymentOverdue,
   SELF_HOST_URL,
 } from "@rakazo/contracts";
@@ -17,7 +17,16 @@ import { botColors, botEyeColor, typeScale } from "@rakazo/ui-tokens";
 import { useLocalSearchParams, useRouter } from "expo-router";
 import type { ComponentProps, ReactNode } from "react";
 import { useEffect, useRef, useState } from "react";
-import { Alert, BackHandler, Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
+import {
+  Alert,
+  BackHandler,
+  Platform,
+  Pressable,
+  ScrollView,
+  StyleSheet,
+  Text,
+  View,
+} from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { BotAvatar } from "../components/bots/bot-avatar";
 import { useOrganizationMenuAction } from "../components/inbox/organization-menu";
@@ -42,8 +51,8 @@ import {
   setPaywallShown,
   subscribedPlan,
 } from "../lib/billing/billing";
-import { buyPlayPlan, playOffers } from "../lib/billing/play-purchase";
-import { allowsWebCheckout, offersPlayPlan } from "../lib/billing/store-billing";
+import { offersStorePlan, useWebCheckout } from "../lib/billing/store-billing";
+import { buyStorePlan, restoreStorePlan, storeOffers } from "../lib/billing/store-purchase";
 import { endCallBeforeSessionEnd } from "../lib/calls/call-session";
 import { useDateLocale } from "../lib/i18n/i18n";
 import { FORM_COLUMN_WIDTH } from "../lib/layout/adaptive-layout";
@@ -60,9 +69,10 @@ import {
 } from "../lib/spaces/organizations";
 import { confirmUnsentSendLoss } from "../lib/thread/send/unsent-send-warning";
 
-type Amount = (typeof MODEL_CREDIT_AMOUNTS)[number];
 type SymbolName = ComponentProps<typeof NativeSymbol>["android"];
 
+/** The free offer set up on the store products. */
+const STORE_TRIAL_DAYS = 7;
 const TERMS_URL = "https://rakazo.com/terms/";
 
 // Bots carry the app's only colour, so the paywall's colour is a small crew of them.
@@ -88,9 +98,9 @@ export default function Paywall() {
   const router = useRouter();
   const dismissible = useLocalSearchParams<{ dismissible?: string }>().dismissible === "1";
   const [plan, setPlan] = useState<Plan>("byok");
-  const [amount, setAmount] = useState<Amount>(DEFAULT_MONTHLY_CREDIT_AMOUNT);
+  const [amount, setAmount] = useState<ModelCreditAmount>(DEFAULT_MONTHLY_CREDIT_AMOUNT);
   const [interval, setByokInterval] = useState<ByokInterval>("month");
-  const webCheckout = allowsWebCheckout();
+  const webCheckout = useWebCheckout();
   const leaving = useRef(false);
   const deletion = useAccountDeletion();
   const organizations = useOrganizations(!dismissible).data;
@@ -144,26 +154,37 @@ export default function Paywall() {
       setStarted((current) => current ?? (status.funding === "credits" ? "credits" : "byok"));
   }, [status, dismissible, webCheckout]);
 
-  const showPlay = offersPlayPlan(status);
+  const sellsInStore = offersStorePlan(status);
   const trialAvailable = Boolean(status?.trialAvailable);
   const offers = useScreenQuery(
     {
-      queryKey: ["play-offers", trialAvailable],
-      queryFn: () => playOffers(trialAvailable),
+      queryKey: ["store-offers", trialAvailable],
+      queryFn: () => storeOffers(trialAvailable),
       gcTime: 0,
     },
-    { enabled: showPlay },
+    { enabled: sellsInStore },
   );
-  const store = showPlay ? offers.data : null;
+  const storeOffer = sellsInStore ? offers.data : null;
+  // The store's prices replace the web ones only where web checkout is not allowed.
+  const store = webCheckout ? null : storeOffer;
   const checkout = useSave({
     save: async (
-      input: { before: BillingStatus; plan: Plan; amount: Amount; interval: ByokInterval },
+      input: {
+        before: BillingStatus;
+        plan: Plan;
+        amount: ModelCreditAmount;
+        interval: ByokInterval;
+        via: "web" | "store" | "restore";
+      },
       send,
     ) => {
-      const { before, plan, amount, interval } = input;
-      if (!webCheckout) {
-        if (!store) return before;
-        const next = await buyPlayPlan(store[interval].token, send);
+      const { before, plan, amount, interval, via } = input;
+      if (via !== "web") {
+        if (!storeOffer) return before;
+        const next =
+          via === "restore"
+            ? await restoreStorePlan(send)
+            : await buyStorePlan(storeOffer[interval], send);
         if (!next) return before;
         await writeSaved(queryClient, statusRead.queryKey, () => next);
         return next;
@@ -186,6 +207,7 @@ export default function Paywall() {
     },
     onSaved: (next, input) => {
       if (purchaseCompleted(input.before, next)) setStarted(input.plan);
+      else if (input.via === "restore") Alert.alert(t`No subscription found`);
     },
     onFailed: (err) => Alert.alert(errorText(err, t`Could not open billing`)),
   });
@@ -200,8 +222,8 @@ export default function Paywall() {
     onFailed: (err) => Alert.alert(errorText(err, t`Could not open billing`)),
   });
 
-  function choose() {
-    if (status) checkout.run({ before: status, plan, amount, interval });
+  function choose(via: "web" | "store" | "restore") {
+    if (status) checkout.run({ before: status, plan, amount, interval, via });
   }
 
   async function leave() {
@@ -239,18 +261,33 @@ export default function Paywall() {
       ) : (
         <MenuView
           actions={[
-            ...organizationSwitchActions(organizations),
-            ...(deletableOrganization
+            ...(organizationSwitchActions(organizations).length
               ? [
                   {
-                    id: "delete-organization",
-                    title: t`Delete organization`,
-                    attributes: { destructive: true },
+                    id: "organizations",
+                    title: "",
+                    displayInline: true,
+                    subactions: organizationSwitchActions(organizations),
                   },
                 ]
               : []),
             { id: "sign-out", title: t`Sign out` },
-            { id: "delete", title: t`Delete account` },
+            {
+              id: "delete-menu",
+              title: t`Delete`,
+              subactions: [
+                ...(deletableOrganization
+                  ? [
+                      {
+                        id: "delete-organization",
+                        title: t`Delete organization`,
+                        attributes: { destructive: true },
+                      },
+                    ]
+                  : []),
+                { id: "delete", title: t`Delete account`, attributes: { destructive: true } },
+              ],
+            },
           ]}
           onPressAction={({ nativeEvent }) => {
             if (pending || deletion.pending) return;
@@ -283,7 +320,7 @@ export default function Paywall() {
     </View>
   );
 
-  if (!status || (showPlay && offers.isPending)) {
+  if (!status || webCheckout === undefined || (sellsInStore && !webCheckout && offers.isPending)) {
     return (
       <View style={[styles.screen, { backgroundColor: tokens.background }, sideInsets]}>
         {topBar}
@@ -387,11 +424,13 @@ export default function Paywall() {
     </View>
   );
 
-  if (!webCheckout && !store && !status.storeManaged)
+  // Google Play builds may not open the web portal that recovers a web subscription.
+  const recoverable = paymentOverdue(status) && (status.storeManaged || Platform.OS !== "android");
+  if (!webCheckout && !store && !status.storeManaged && !recoverable)
     return notice(t`No plan yet`, t`Plans can't be bought in this app.`, null);
 
   // A new plan would bill beside the overdue one, so only the billing portal is offered.
-  if (status.storeManaged || (paymentOverdue(status) && !dismissible)) {
+  if (status.storeManaged || (paymentOverdue(status) && (!dismissible || !webCheckout))) {
     return notice(
       status.storeManaged && !paymentOverdue(status)
         ? t`Your subscription or API key`
@@ -410,7 +449,7 @@ export default function Paywall() {
   }
 
   const offer = store ? (store[interval].trial ? "trial" : "subscribe") : ownKeyOffer(status);
-  const trialDays = store ? 7 : status.trialDays;
+  const trialDays = store ? STORE_TRIAL_DAYS : status.trialDays;
   // From Billing, the plan already paid for is marked and cannot be bought again.
   const subscribed = dismissible ? subscribedPlan(status) : null;
   const annualCents = status.byokPriceCents ? status.byokAnnualPriceCents : null;
@@ -447,18 +486,24 @@ export default function Paywall() {
       : offer === "trial"
         ? t`Start free trial`
         : t`Continue`;
+  const ownKeyTerms = (price: string, freeDays: number | null) =>
+    freeDays
+      ? yearly
+        ? t`${ph({ days: freeDays })} days free, then ${ph({ price })} / year. Cancel anytime.`
+        : t`${ph({ days: freeDays })} days free, then ${ph({ price })} / month. Cancel anytime.`
+      : yearly
+        ? t`${ph({ price })} / year. Cancel anytime.`
+        : t`${ph({ price })} / month. Cancel anytime.`;
   const terms =
     plan === "credits"
       ? t`${ph({ price: creditPrice })} / month. Cancel anytime.`
-      : offer === "trial" && ownKeyPrice
-        ? yearly
-          ? t`${ph({ days: trialDays })} days free, then ${ph({ price: ownKeyPrice })} / year. Cancel anytime.`
-          : t`${ph({ days: trialDays })} days free, then ${ph({ price: ownKeyPrice })} / month. Cancel anytime.`
-        : ownKeyPrice
-          ? yearly
-            ? t`${ph({ price: ownKeyPrice })} / year. Cancel anytime.`
-            : t`${ph({ price: ownKeyPrice })} / month. Cancel anytime.`
-          : null;
+      : ownKeyPrice
+        ? ownKeyTerms(ownKeyPrice, offer === "trial" ? trialDays : null)
+        : null;
+  // Apple sets its own price, and may refuse a trial this Apple Account already used.
+  const secondOffer = webCheckout && plan === "byok" ? storeOffer?.[interval] : undefined;
+  const secondTerms =
+    secondOffer && ownKeyTerms(secondOffer.price, secondOffer.trial ? STORE_TRIAL_DAYS : null);
 
   return (
     <View style={[styles.screen, { backgroundColor: tokens.background }, sideInsets]}>
@@ -574,7 +619,7 @@ export default function Paywall() {
                 label: t`${ph({ price: creditPrice })} / month`,
                 control: (
                   <MenuView
-                    actions={MODEL_CREDIT_AMOUNTS.map((value) => {
+                    actions={offeredCreditAmounts(status).map((value) => {
                       const usage = planUsageLabel(value, dateLocale);
                       return {
                         id: String(value),
@@ -652,10 +697,21 @@ export default function Paywall() {
                 label={cta}
                 busy={pending}
                 disabled={plan === subscribed}
-                onPress={choose}
+                onPress={() => choose(store ? "store" : "web")}
               />
               {terms && plan !== subscribed ? (
                 <Text style={[styles.terms, { color: tokens.mutedForeground }]}>{terms}</Text>
+              ) : null}
+              {secondOffer ? (
+                <NativeActionButton
+                  label={t`Subscribe with the App Store`}
+                  prominence="plain"
+                  disabled={pending}
+                  onPress={() => choose("store")}
+                />
+              ) : null}
+              {secondTerms && secondTerms !== terms ? (
+                <Text style={[styles.terms, { color: tokens.mutedForeground }]}>{secondTerms}</Text>
               ) : null}
             </>
           ) : (
@@ -666,6 +722,18 @@ export default function Paywall() {
           <View style={styles.legal}>
             <LegalLink label={t`Terms`} url={TERMS_URL} />
             <LegalLink label={t`Privacy`} url={AI_PRIVACY_URL} />
+            {storeOffer && Platform.OS === "ios" ? (
+              <Pressable
+                accessibilityRole="button"
+                disabled={pending}
+                hitSlop={8}
+                onPress={() => choose("restore")}
+              >
+                <Text style={[styles.legalLabel, { color: tokens.mutedForeground }]}>
+                  {t`Restore purchases`}
+                </Text>
+              </Pressable>
+            ) : null}
           </View>
         </View>
       </View>

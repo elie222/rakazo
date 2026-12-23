@@ -5,6 +5,7 @@ import {
   billingPortalOffered,
   DEFAULT_MONTHLY_CREDIT_AMOUNT,
   ModelCreditAmountSchema,
+  offeredCreditAmounts,
   SELF_HOST_URL,
 } from "@rakazo/contracts";
 import { formatBillingAmount, formatMonthlyPrice } from "@rakazo/i18n/billing";
@@ -98,6 +99,8 @@ function MonthlyPrice({ cents }: { cents: number }) {
   );
 }
 
+export type BillingTarget = "checkout" | "portal" | { monthlyAmountCents: number };
+
 export function CreditChoice({
   status,
   client,
@@ -108,7 +111,7 @@ export function CreditChoice({
 }: {
   status: BillingStatus;
   client: RpcClient;
-  openBilling?: (url: string) => void;
+  openBilling?: (url: string, target: BillingTarget) => void;
   dismissible?: boolean;
   initialTier?: ByokTier;
   initialInterval?: ByokInterval;
@@ -141,8 +144,8 @@ export function CreditChoice({
     };
   }, []);
   const target = desktopBridge() ? { client: "desktop" as const } : undefined;
-  function go(url: string) {
-    if (!closed.current) openBilling(url);
+  function go(url: string, destination: BillingTarget = "checkout") {
+    if (!closed.current) openBilling(url, destination);
   }
   // Reported once, as first shown, and only when required: opened from the app it is not a
   // first plan choice.
@@ -174,7 +177,7 @@ export function CreditChoice({
           amountCents: amount,
           monthly: true,
         });
-        go(url);
+        go(url, { monthlyAmountCents: amount });
       }
     } catch (error) {
       // A second attempt can discover that the first checkout already completed.
@@ -198,7 +201,7 @@ export function CreditChoice({
   async function openPortal() {
     setPending(true);
     try {
-      go((await client.billing.portal(target)).url);
+      go((await client.billing.portal(target)).url, "portal");
     } catch {
       toast.error(t`Could not open billing`);
     } finally {
@@ -305,6 +308,7 @@ export function CreditChoice({
           price={
             <CreditAmountSelect
               monthly
+              offered={offeredCreditAmounts(status)}
               value={amount}
               onChange={(next) => setAmount(ModelCreditAmountSchema.parse(next))}
             />

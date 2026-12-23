@@ -8,9 +8,9 @@ import {
   readJsonColumn,
   storedMessageBlocks,
   THREAD_LOCK_TRANSACTION_OPTIONS,
+  withoutPeerRunMessages,
 } from "@rakazo/db";
 import * as z from "zod";
-import { withoutPeerRunMessages } from "./thread-message-pages.js";
 import type { ThreadTarget } from "./thread-target.js";
 
 const retentionMs = 14 * 24 * 60 * 60_000;

@@ -3,12 +3,15 @@ import { isModelImageBlock } from "@rakazo/contracts";
 import {
   botMessageAllowsSilence,
   expandSkillReferencesInPrompt,
+  isApprovalAskBlock,
   sliceWellFormed,
   userTurnMessageForRun,
 } from "@rakazo/core";
 import {
   isPartialReplyClientNonce,
   loadCurrentRunImageMessages,
+  loadRunHistoryMessages,
+  readMessageBlocks,
   storedMessageBlocks,
 } from "@rakazo/db";
 import { loadAgentMemory } from "../../memory/memory-context.js";
@@ -31,6 +34,7 @@ import { loadAgentScratchpadContext } from "../../runtime/context/scratchpad-con
 import { mapTurnTranscript } from "../../runtime/pi/pi-runtime-transcript.js";
 import { loadAgentTicketContext } from "../../tasks/ticket-context.js";
 import type { RunHold } from "../lifecycle/run-attempt.js";
+import { isUserProgressClientNonce } from "../lifecycle/user-progress.js";
 import { loadCurrentTurnImages } from "../turn/run-turn-images.js";
 import {
   messageToAgentHistorySegments,
@@ -48,6 +52,41 @@ function clipRoutineReplay(text: string): string {
   const marker = "\n[clipped]";
   if (text.length <= ROUTINE_REPLAY_MESSAGE_MAX_CHARS) return text;
   return sliceWellFormed(text, ROUTINE_REPLAY_MESSAGE_MAX_CHARS - marker.length) + marker;
+}
+
+/** Only standalone messages from the run can accompany its saved reply. */
+function historyTurn(
+  message: RunRecords["messages"][number],
+  content: string,
+  transcript?: string,
+) {
+  const { runId, clientNonce } = message;
+  if (!runId) return;
+  if (transcript) return { runId, kind: "reply" } as const;
+  const { blocks, intact } = readMessageBlocks(message);
+  if (!intact || blocks.length !== 1) return;
+  const block = blocks[0]!;
+  // Tools publish these alongside their result. Keep the visible description
+  // with the final reply without splitting the tool call from its result.
+  switch (block.kind) {
+    case "bot_message_sent":
+    case "page":
+    case "file":
+    case "image":
+    case "chart":
+    case "products":
+    case "app":
+      return { runId, kind: "outbound" } as const;
+  }
+  // A display-only card contributes no message to the model. Steps can still
+  // carry structured calls even without text.
+  if (block.kind !== "steps" && !content.trim()) return { runId, kind: "outbound" } as const;
+  if (block.kind === "ask" && block.status === "answered" && block.settingsUpdate)
+    return { runId, kind: "outbound" } as const;
+  if (block.kind === "text" && isUserProgressClientNonce(clientNonce))
+    return { runId, kind: "progress" } as const;
+  if (block.kind === "ask" && block.status === "answered" && isApprovalAskBlock(block))
+    return { runId, kind: "approval" } as const;
 }
 
 export async function readThreadHistory(hold: RunHold, parts: { records: RunRecords }) {
@@ -71,7 +110,36 @@ export async function readThreadHistory(hold: RunHold, parts: { records: RunReco
           })
         ).historyCompactedUpToSeq
       : null;
-  const readable = cursor == null ? messages : messages.filter((message) => message.seq > cursor);
+  const readable =
+    cursor == null ? [...messages] : messages.filter((message) => message.seq > cursor);
+  if (thread.sideChatOfMessageId && historyReach === "all" && !nonOwnerChatRun) {
+    const anchor = await deps.prisma.message.findUniqueOrThrow({
+      where: { id: thread.sideChatOfMessageId },
+      select: { threadId: true, seq: true },
+    });
+    const parent = await loadRunHistoryMessages(
+      deps.prisma,
+      { ...run, threadId: anchor.threadId },
+      40,
+      undefined,
+      undefined,
+      { throughSeq: anchor.seq, includeToolHistory: false },
+    );
+    // Keep inherited context before the side thread's own zero-based sequence.
+    for (const message of parent) {
+      if (
+        message.role === "system" ||
+        storedMessageBlocks(message).some(
+          (block) =>
+            block.kind === "app_connect" &&
+            block.requestedByUserId &&
+            block.requestedByUserId !== run.userId,
+        )
+      )
+        continue;
+      readable.push({ ...message, seq: message.seq - anchor.seq - 1 });
+    }
+  }
   const boundedReplay = historyReach === "recent";
   const request = await teamChatRequest(deps.prisma, run, conversationRun, thread, messages);
   // In a team-chat conversation every request gets a run of its own, so a run reads the
@@ -141,7 +209,12 @@ export async function readThreadHistory(hold: RunHold, parts: { records: RunReco
                 kind === "result" || kind === "reply" ? neutral(value) : value,
               )
             : stored;
+        const turn =
+          m.role === "bot" && !speaker && !partial
+            ? historyTurn(m, content, transcript)
+            : undefined;
         return {
+          ...(turn && { turn }),
           id: m.id,
           createdAt: m.createdAt?.toISOString(),
           seq: m.seq,
@@ -170,6 +243,12 @@ export async function readThreadHistory(hold: RunHold, parts: { records: RunReco
     summary: threadContext.summary,
     historyCompactedUpToSeq: threadContext.historyCompactedUpToSeq,
   });
+  // The side thread's summary only covers its own turns, never the inherited prefix.
+  if (thread.sideChatOfMessageId && compactedHistory.usedLocalSummary) {
+    compactedHistory.history.unshift(
+      ...threadContext.messages.filter((message) => message.seq < 0 && !message.waiting),
+    );
+  }
   if (boundedReplay) {
     const earlierIds = new Set(
       readable.filter((message) => message.earlierRoutineResult).map((message) => message.id),
@@ -257,7 +336,8 @@ export async function loadTurnContext(
   const { context, discoveredPromise, memoryScope, semanticMemory } = parts.connected;
   const { compactedHistory, threadContext } = parts.thread;
   let history = compactedHistory.history.map(
-    ({ id, role, content, createdAt, speaker, segments, transcript }) => ({
+    ({ id, role, content, createdAt, speaker, segments, transcript, turn }) => ({
+      ...(turn ? { turn } : {}),
       id,
       createdAt,
       role,
@@ -362,6 +442,11 @@ export async function loadTurnContext(
       savedContextHidden
         ? Promise.resolve("")
         : loadAgentScratchpadContext(deps, {
+            userTurnAt:
+              run.trigger === "user" ||
+              (run.trigger === "follow_up" && parts.records.sourceMessage?.role === "user")
+                ? run.createdAt
+                : undefined,
             spaceId: run.spaceId,
             botId: bot.id,
             memberUserId: parts.records.privateMemberUserId,

@@ -22,7 +22,7 @@ export function useThreadCart({
   readOnly,
   checkoutComposer,
 }: {
-  target: { botId?: string; groupId?: string };
+  target: { botId?: string; groupId?: string; sideThreadId?: string };
   expectedThreadId?: string;
   focused: boolean;
   readOnly: boolean;

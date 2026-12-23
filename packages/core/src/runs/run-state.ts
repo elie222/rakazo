@@ -1,4 +1,15 @@
-import type { RunStatus, RunTrigger } from "@rakazo/contracts";
+import type { RunStatus, RunTrigger, ThreadMessage } from "@rakazo/contracts";
+
+/** Only persisted running cards identify independent background helpers. */
+export function isRunningHelperCard(
+  message: Pick<ThreadMessage, "id" | "blocks"> | null | undefined,
+) {
+  return (
+    !!message &&
+    !message.id.startsWith("subagent:") &&
+    message.blocks.some((block) => block.kind === "subagent" && block.status === "running")
+  );
+}
 
 /** Runs the bot is working on, which the chat shows as working. */
 export const WORKING_RUN_STATUSES = [

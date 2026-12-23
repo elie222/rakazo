@@ -203,6 +203,7 @@ export const SUBAGENT_HIDDEN_TOOLS: ReadonlySet<string> = new Set([
   "update_bot",
   "update_preferences",
   "suggest_approval_rule",
+  "diagnose",
   "feedback",
   BROADCAST_TEAM_CHAT_REPLY,
   DELETE_TEAM_CHAT_MESSAGE,
@@ -379,6 +380,7 @@ export function selectBuiltinToolsForRun(options: {
       (options.trigger !== "created" || CREATED_RUN_TOOL_NAMES.has(tool.name)) &&
       (options.trigger !== BACKGROUND_HELPER_TRIGGER || !SUBAGENT_HIDDEN_TOOLS.has(tool.name)) &&
       (!FLEET_TOOL_NAMES_SET.has(tool.name) || fleetToolsOffered) &&
+      (tool.name !== "diagnose" || (ownChatRun && options.trigger === "user")) &&
       (ownerStartedRun || (tool.name !== "update_preferences" && tool.name !== "feedback")) &&
       // Its card waits for the person talking to the bot; a routine or webhook has nobody to answer.
       ((ownerStartedRun && PERSON_TRIGGERS.has(options.trigger ?? "")) ||

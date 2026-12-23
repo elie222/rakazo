@@ -6,17 +6,20 @@ import type { PageKitComponentName } from "../components.js";
 import { PAGE_KIT_COMPONENTS } from "../components.js";
 import * as calendar from "./calendar.js";
 import * as charts from "./charts.js";
+import type { PageCollection } from "./collection.js";
 import * as controls from "./controls.js";
 import * as data from "./data.js";
 import * as dataviz from "./dataviz.js";
 import * as diagram from "./diagram.js";
+import * as dialog from "./dialog.js";
 import * as icon from "./icon.js";
 import * as layout from "./layout.js";
 import * as media from "./media.js";
+import * as records from "./records.js";
 import * as text from "./text.js";
 
 const modules = { ...calendar, ...charts, ...controls, ...data, ...dataviz, ...diagram, ...layout };
-const kit = { ...modules, ...media, ...text, ...icon };
+const kit = { ...modules, ...media, ...text, ...icon, ...dialog, ...records };
 type Props<K extends PageKitComponentName> = ComponentProps<(typeof kit)[K]>;
 
 // Every list or object prop of the kit, with the fields its items carry. A page's code is
@@ -71,6 +74,9 @@ const SHAPED: { [K in PageKitComponentName]?: { [P in keyof Props<K>]?: readonly
     source: ["value", "asOf", "fresh", "updating", "error", "status", "refresh"],
   },
   Select: { options: ["value", "label"] },
+  RecordForm: { list: [], record: ["id", "values"], fields: [], defaults: [] },
+  RecordTable: { list: [], records: ["id", "values"], fields: [], format: [] },
+  RecordBoard: { list: [], records: ["id", "values"], fields: [], format: [] },
   Gallery: { photos: ["src", "alt"] },
   PhotoStrip: { items: ["image", "alt", "title", "href", "price", "note"] },
   ProductCard: { photos: [] },
@@ -123,6 +129,8 @@ const PLAIN = new Set<PageKitComponentName>([
   "LinkButton",
   "TextLink",
   "Input",
+  "TextArea",
+  "Dialog",
   "Toggle",
   "Checkbox",
   "Image",
@@ -187,7 +195,28 @@ function hostile(fields: readonly string[], seed: number): unknown[] {
   return [...SHAPE_VALUES, [null], [1], ["x"], ...objects, ...halfFilled, ...generated];
 }
 
-const base = (name: PageKitComponentName) => (name === "Page" ? { title: "Hostile" } : {});
+const LIST: PageCollection = {
+  id: "deals",
+  name: "Deals",
+  status: "ready",
+  truncated: false,
+  fields: [
+    { id: "name", name: "Name", type: "text", primary: true },
+    { id: "stage", name: "Stage", type: "select", options: [{ id: "won", label: "Won" }] },
+  ],
+  records: [],
+  canCreate: true,
+  canUpdate: true,
+  canDelete: true,
+  text: () => "x",
+  title: () => "x",
+  create: () => Promise.reject(new Error("failed")),
+  update: () => Promise.reject(new Error("failed")),
+  remove: () => Promise.resolve(),
+  refresh: () => {},
+};
+const base = (name: PageKitComponentName) =>
+  name === "Page" ? { title: "Hostile" } : name.startsWith("Record") ? { list: LIST } : {};
 
 describe("kit components with hostile list data", () => {
   it("names every component as either shaped or plain", () => {

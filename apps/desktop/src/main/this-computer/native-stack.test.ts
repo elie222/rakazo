@@ -229,6 +229,22 @@ describe("choosePort", () => {
 });
 
 describe("NativeStackController", () => {
+  it("waits for the database when quitting during a stop", async () => {
+    const { deps, children } = harness();
+    const stack = new NativeStackController(deps);
+    expect((await stack.start()).phase).toBe("ready");
+
+    const exited = deferred<void>();
+    children[1]!.once("exit", () => exited.resolve());
+    const stopping = stack.stop();
+    await exited.promise;
+    const quitting = stack.stopBeforeQuit();
+    await stopping;
+    expect(quitting).not.toBeNull();
+    await quitting;
+    expect(stack.stopBeforeQuit()).toBeNull();
+  });
+
   it("offers a stop for a native stack reclaimed at a saved alias", async () => {
     const { deps } = harness();
     const stack = new NativeStackController({ ...deps, verifyAlias: async () => true });

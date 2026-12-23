@@ -228,7 +228,10 @@ export function useBrowserNotifications(
     );
     return () => {
       stop();
-      for (const notification of shown.current) notification.close();
+      for (const notification of shown.current) {
+        notification.onclick = null;
+        notification.close();
+      }
     };
   }, [rpc]);
   // Notifications while the desktop app is closed: open the chat a click launched the app for,

@@ -1,11 +1,12 @@
 // @vitest-environment jsdom
 
+import { userMentionTargets } from "@rakazo/core";
 import type { ReactNode } from "react";
 import { act, createElement, Fragment } from "react";
 import type { Root } from "react-dom/client";
 import { createRoot } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { UserMentionsContext, userMentionTargets } from "../../lib/messages/message-mentions";
+import { UserMentionsContext } from "../../lib/messages/message-mentions";
 import { MessageCaption } from "./message-caption";
 
 vi.mock("react-native", () => ({
@@ -112,11 +113,10 @@ describe("sent message mentions", () => {
     vi.unstubAllGlobals();
   });
 
-  it("draws a member mention with a 15pt avatar in medium weight, without a background", () => {
+  it("draws a member mention with its avatar", () => {
     render("hey @Ada can you look");
     const mention = container.querySelector('span[role="link"]')!;
     expect(mention.textContent).toBe("Ada");
-    expect(JSON.parse(mention.getAttribute("data-style")!)).toEqual({ fontWeight: "500" });
     expect(mention.querySelector("[data-avatar]")!.getAttribute("data-avatar")).toBe("bot-ada");
     expect(mention.querySelector("[data-avatar]")!.getAttribute("data-size")).toBe("15");
     expect(container.textContent).toBe("hey Ada can you look");

@@ -4,7 +4,8 @@ export function markOnce(name: string) {
 
 export function markAfterPaint(name: string) {
   if (performance.getEntriesByName(name).length > 0) return;
-  requestAnimationFrame(() => {
+  const frame = requestAnimationFrame(() => {
     requestAnimationFrame(() => markOnce(name));
   });
+  return () => cancelAnimationFrame(frame);
 }

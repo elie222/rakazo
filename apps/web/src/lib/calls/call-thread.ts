@@ -1,5 +1,11 @@
 import type { ThreadMessage, ThreadSnapshot } from "@rakazo/contracts";
-import { answerableAskMessageIds, isApprovalAskBlock, isRunWorking } from "@rakazo/core";
+import {
+  answerableAskMessageIds,
+  callRunStatus,
+  isActive,
+  isApprovalAskBlock,
+  isRunWorking,
+} from "@rakazo/core";
 import type { CallApproval } from "./call-state.js";
 
 export function pendingApproval(
@@ -47,4 +53,36 @@ export function replyFinished(thread: ThreadSnapshot | null, message: ThreadMess
 /** One sentence after another, with a full stop only where the first has no ending of its own. */
 export function thenSay(first: string, next: string): string {
   return /[.!?…]["'”’)\]]*\s*$/.test(first) ? `${first.trimEnd()} ${next}` : `${first}. ${next}`;
+}
+
+export function recordFinishedRuns(
+  previous: ThreadSnapshot | null,
+  next: ThreadSnapshot,
+  finishedRunIds: Set<string>,
+) {
+  const nextRuns = [...(next.activeRuns ?? []), ...(next.run ? [next.run] : [])];
+  for (const run of [...(previous?.activeRuns ?? []), ...(previous?.run ? [previous.run] : [])]) {
+    if (
+      isActive(run.status) &&
+      !nextRuns.some((nextRun) => nextRun.id === run.id && isActive(nextRun.status))
+    ) {
+      finishedRunIds.add(run.id);
+    }
+  }
+  for (const run of nextRuns) {
+    if (isActive(run.status)) finishedRunIds.delete(run.id);
+    else finishedRunIds.add(run.id);
+  }
+}
+
+export function sameCallApproval(a: CallApproval | undefined, b: CallApproval | undefined) {
+  return a?.block === b?.block && a?.messageId === b?.messageId;
+}
+
+export function runStillWorking(
+  thread: ThreadSnapshot | null,
+  runId: string,
+  finishedRunIds: ReadonlySet<string>,
+) {
+  return !finishedRunIds.has(runId) && isRunWorking(callRunStatus(thread, runId));
 }

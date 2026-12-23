@@ -426,17 +426,20 @@ describe("provisioning network rollback", () => {
     return { network, container };
   }
 
-  async function provision(homePath = path.join(process.env.DATA_DIR!, "homes", "bot")) {
+  async function provision(
+    homePath = path.join(process.env.DATA_DIR!, "homes", "bot"),
+    botId = "bot",
+  ) {
     const { supervisorApp } = await import("./index.js");
     return supervisorApp.request("/computers", {
       method: "POST",
       headers: {
         authorization: `Bearer ${resolveSupervisorToken(process.env)}`,
         "content-type": "application/json",
-        "x-rakazo-bot-id": "bot",
+        "x-rakazo-bot-id": botId,
         "x-rakazo-space-id": "space",
       },
-      body: JSON.stringify({ botId: "bot", spaceId: "space", homePath }),
+      body: JSON.stringify({ botId, spaceId: "space", homePath }),
     });
   }
 
@@ -553,6 +556,46 @@ describe("provisioning network rollback", () => {
     expect(await response.json()).toEqual({ error: "address pools exhausted" });
     expect(existing.remove).not.toHaveBeenCalled();
     expect(mocks.docker.createContainer).not.toHaveBeenCalled();
+  });
+
+  it("retries a Docker address-pool race while creating a computer network", async () => {
+    fixture();
+    mocks.docker.createNetwork
+      .mockRejectedValueOnce(
+        new Error(
+          "(HTTP code 403) unexpected - invalid pool request: Pool overlaps with other one on this address space",
+        ),
+      )
+      .mockResolvedValueOnce({ remove: vi.fn().mockResolvedValue(undefined) });
+    const response = await provision();
+    expect(response.status).toBe(200);
+    expect(mocks.docker.createNetwork).toHaveBeenCalledTimes(2);
+    expect(mocks.docker.createNetwork.mock.calls.map(([options]) => options.IPAM)).toEqual([
+      undefined,
+      undefined,
+    ]);
+    expect(mocks.docker.listNetworks).not.toHaveBeenCalled();
+  });
+
+  it("creates computer networks one at a time across bots", async () => {
+    fixture();
+    let inFlight = 0;
+    let maxInFlight = 0;
+    mocks.docker.createNetwork.mockImplementation(async () => {
+      inFlight += 1;
+      maxInFlight = Math.max(maxInFlight, inFlight);
+      await new Promise((resolve) => setTimeout(resolve, 40));
+      inFlight -= 1;
+      return { remove: vi.fn().mockResolvedValue(undefined) };
+    });
+    const [first, second] = await Promise.all([
+      provision(path.join(process.env.DATA_DIR!, "homes", "bot-a"), "bot-a"),
+      provision(path.join(process.env.DATA_DIR!, "homes", "bot-b"), "bot-b"),
+    ]);
+    expect(first.status).toBe(200);
+    expect(second.status).toBe(200);
+    expect(mocks.docker.createNetwork).toHaveBeenCalledTimes(2);
+    expect(maxInFlight).toBe(1);
   });
 
   it("picks the computer network's subnet itself once Docker's pools run out", async () => {

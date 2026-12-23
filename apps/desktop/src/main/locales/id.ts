@@ -51,6 +51,7 @@ export const ID_MESSAGES: Record<string, string> = {
   "Checking for Updates…": "Memeriksa Pembaruan…",
   "Downloading Update…": "Mengunduh Pembaruan…",
   "Restart to Update…": "Mulai Ulang untuk Memperbarui…",
+  "Installing Update…": "Memasang Pembaruan…",
   "Downloading Rakazo {version}…": "Mengunduh Rakazo {version}…",
   "Rakazo {version} is ready to install.": "Rakazo {version} siap dipasang.",
   Restart: "Mulai ulang",
@@ -93,6 +94,9 @@ export const ID_MESSAGES: Record<string, string> = {
     "{provider} menerima audio Anda serta dapat membaca isi dan mengontrol aplikasi yang Anda minta untuk dibuka melalui Kontrol langsung, termasuk melihat gambar jendela aplikasi tersebut. Anda dapat mencabut izin ini di pengaturan Kontrol langsung.",
   "Live starts with {app} and can switch apps. {provider} receives your audio, window text and images of app windows. This applies to future Live sessions on this device. You can forget this approval in Live control settings.":
     "Kontrol langsung dimulai di {app} dan dapat beralih ke aplikasi lain. {provider} menerima audio Anda, teks di jendela, dan gambar jendela aplikasi. Izin ini juga berlaku untuk sesi Kontrol langsung berikutnya di perangkat ini. Anda dapat mencabut izin ini di pengaturan Kontrol langsung.",
+  "Allow hands-free Live on this device": "Izinkan Kontrol langsung bebas genggam di perangkat ini",
+  "Hands-free Live can switch apps, click and fill empty fields without asking. Nearby voices or misleading screens could trigger actions.":
+    "Dalam mode bebas genggam, Kontrol langsung dapat beralih aplikasi, mengeklik, dan mengisi kolom kosong tanpa meminta izin. Suara di sekitar atau konten layar yang menyesatkan dapat memicu tindakan.",
   "Allow and start Live": "Izinkan dan mulai Kontrol langsung",
   "Start live control": "Mulai kontrol langsung",
   "Allow local computer access?": "Izinkan akses komputer lokal?",

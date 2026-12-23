@@ -1,6 +1,6 @@
 import { routineJobKey, routineWakeupJob } from "@rakazo/adapter-kit";
 import { ROUTINE_NAME_MAX_LENGTH, TimeZoneSchema } from "@rakazo/contracts";
-import { isOneShotRoutineCrons, nextCronDateAcross } from "@rakazo/core";
+import { isOneShotRoutineCrons, nextCronDateAcross, offsetDateTime } from "@rakazo/core";
 import { Prisma } from "@rakazo/db";
 import { mcpEventToolError, validateMcpRoutineEvent } from "../../mcp/events/event-client.js";
 import {
@@ -337,7 +337,7 @@ export async function updateScheduleFromTool(
     name: name ?? existing.name,
     active,
     crons,
-    nextRunAt: nextRunAt?.toISOString() ?? null,
+    nextRunAt: nextRunAt ? offsetDateTime(nextRunAt, timezone) : null,
     oneShot: isOneShotRoutineCrons(crons),
     ...timing,
     ...(watch ? { everyMinutes: watch.everyMinutes } : {}),
@@ -405,7 +405,7 @@ export async function updateScheduleFromTool(
   // The owner is part of the write, so a routine that changed hands since the read is left alone.
   // A name or prompt edit writes only those fields, so a run claimed meanwhile keeps its advance;
   // a timing edit applies only if no run advanced the routine since the read.
-  const { count } = await deps.prisma.routine.updateMany({
+  const change = {
     where: {
       ...scope,
       userId: existing.userId,
@@ -435,7 +435,18 @@ export async function updateScheduleFromTool(
       ...(eventsChanged ? events : {}),
       ...(endChanged ? { endsAt } : {}),
     },
-  });
+  } satisfies Prisma.RoutineUpdateManyArgs;
+  // A later resume must never lose its wake to a pause still publishing its change.
+  const { count } = timingChanged
+    ? await deps.prisma.$transaction(async (tx) => {
+        const updated = await tx.routine.updateMany(change);
+        if (!updated.count) return updated;
+        if (active && nextRunAt)
+          await deps.jobs.enqueueIn(tx, routineWakeupJob(existing.id, nextRunAt));
+        else if (existing.active) await deps.jobs.cancelIn(tx, routineJobKey(existing.id));
+        return updated;
+      })
+    : await deps.prisma.routine.updateMany(change);
   if (count === 0) {
     return {
       error:
@@ -446,10 +457,6 @@ export async function updateScheduleFromTool(
   }
   await deps.events.publishSpaceChange?.(input.spaceId, "routines");
 
-  if (timingChanged) {
-    if (active && nextRunAt) await deps.jobs.enqueue(routineWakeupJob(existing.id, nextRunAt));
-    else if (existing.active) await deps.jobs.cancel(routineJobKey(existing.id));
-  }
   try {
     await deps.events.append({
       spaceId: input.spaceId,

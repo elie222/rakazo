@@ -164,9 +164,13 @@ export interface SandboxProvider extends DevSandboxProviderMethods {
       /**
        * When the saved workspace a replacement would restore was read from the computer. A
        * provider that can only bring `providerRef` back from an older snapshot of its own
-       * reports it gone instead, so the newer save wins.
+       * reports it gone unless the caller first marks it for a verified restore.
        */
       savedAt?: Date;
+      /** The current disk is the only copy. Report its loss instead of creating a replacement. */
+      resumeOnly?: boolean;
+      /** Before starting an older, healthy disk as a restore base, fence it from use and saves. */
+      beginWorkspaceRestore?: () => Promise<void>;
       /**
        * The size to start at. A computer already running keeps its size; without one, a stopped
        * computer resumes at its current size and a new one starts at the standard size. A size
@@ -192,6 +196,8 @@ export interface SandboxProvider extends DevSandboxProviderMethods {
   provisionKind?(homeKey?: string): Promise<ComputerRef["kind"]>;
   /** Whether provision() would start this home on a provider account its owner connected. */
   ownConnection?(homeKey: string): Promise<boolean>;
+  /** Whether the provider provision() would start this home on serves `pageBrowser`. */
+  offersPageBrowser?(homeKey: string): Promise<boolean>;
   /**
    * Read-only probe that never starts or resumes anything. Resolves true only when the provider
    * reports this exact reference running, and false only when it reports it not running or gone;
@@ -468,8 +474,11 @@ export interface JobTransaction {
   $executeRawUnsafe(query: string, ...values: unknown[]): PromiseLike<unknown>;
 }
 
+/** A queue can offer to bring just this pending job forward until replaced or started. */
+export type OnJobScheduled = (advance: (at: Date) => Promise<void>) => void;
+
 export interface JobPublisher {
-  enqueue(job: BackgroundJob): Promise<void>;
+  enqueue(job: BackgroundJob, onScheduled?: OnJobScheduled): Promise<void>;
   /** Adds the job, or replaces the one with its key, as part of the caller's transaction. */
   enqueueIn(tx: JobTransaction, job: BackgroundJob): Promise<void>;
   /** `enqueueIn` for many jobs in one statement; a key given twice keeps its last job. */
@@ -615,16 +624,23 @@ export interface RemoteDiskProvider {
   listOwnedDiskIds?(context: AdapterContext): AsyncIterable<{ diskId: string; createdAt?: Date }>;
 }
 
+export interface ListedObject {
+  key: string;
+  lastModified: Date;
+  /** Physical object length when provided by the listing. */
+  size?: number;
+}
+
 /**
  * A bucket of opaque objects on an S3-compatible service (or a test fake). Only the API and
  * worker hold one; sandboxes never receive its credentials or object URLs.
  */
 export interface ObjectStorage {
   /** Writes the whole stream as one object, replacing any object with that key. */
-  put(key: string, body: AsyncIterable<Uint8Array>): Promise<void>;
+  put(key: string, body: AsyncIterable<Uint8Array>, signal?: AbortSignal): Promise<void>;
   /** Throws when the object does not exist. */
   get(key: string, signal?: AbortSignal): AsyncIterable<Uint8Array>;
-  list(prefix: string, signal?: AbortSignal): AsyncIterable<{ key: string; lastModified: Date }>;
+  list(prefix: string, signal?: AbortSignal): AsyncIterable<ListedObject>;
   /** Missing keys are not an error. */
   delete(keys: readonly string[], signal?: AbortSignal): Promise<void>;
 }

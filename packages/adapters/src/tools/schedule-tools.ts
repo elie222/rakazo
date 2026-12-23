@@ -12,6 +12,7 @@ import {
   isOneShotRoutineCron,
   isOneShotRoutineCrons,
   ONCE_ROUTINE_CRON,
+  offsetDateTime,
 } from "@rakazo/core";
 import type { Prisma, PrismaClient, ThreadEvents } from "@rakazo/db";
 import { assertCanChangeBot, IsolationError, runAsSystem } from "@rakazo/db";
@@ -55,6 +56,7 @@ export {
   isOneShotRoutineCron,
   isScheduleValueProvided,
   ONCE_ROUTINE_CRON,
+  offsetDateTime,
   resolveScheduleTiming,
   SCHEDULE_TIMING_FIELDS,
   scheduleTimingArgs,
@@ -374,7 +376,7 @@ export async function createScheduleFromTool(deps: ScheduleToolDeps, input: Sche
     routineId: row.id,
     name: row.name,
     cron: row.crons[0],
-    nextRunAt: row.nextRunAt?.toISOString() ?? null,
+    nextRunAt: row.nextRunAt ? offsetDateTime(row.nextRunAt, row.timezone) : null,
     oneShot: isOneShotRoutineCrons(row.crons),
     ...describeRoutineTiming(row),
     ...eventsResult(events),
@@ -605,7 +607,7 @@ export async function listSchedulesFromTool(
       inChat: row.inChat,
       active: row.active,
       ...(lastRunErrors.has(row.id) ? { lastRunError: lastRunErrors.get(row.id) } : {}),
-      nextRunAt: row.nextRunAt?.toISOString() ?? null,
+      nextRunAt: row.nextRunAt ? offsetDateTime(row.nextRunAt, row.timezone) : null,
       oneShot: isOneShotRoutineCrons(row.crons),
       ...(row.modelProvider && row.modelId
         ? { model: { provider: row.modelProvider, id: row.modelId } }

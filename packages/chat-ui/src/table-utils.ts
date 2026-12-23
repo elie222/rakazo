@@ -34,8 +34,6 @@ export type ExtractedTable = {
 
 export type TableSortDirection = "asc" | "desc";
 
-export const TABLE_PAGE_SIZE = 10;
-
 /** First tr's header cells become columns; later trs become rows. */
 export function extractTable(node: HastNode | undefined): ExtractedTable | null {
   if (!node) return null;
@@ -215,8 +213,8 @@ export function nextSort(
   return null;
 }
 
-// The .rk-table-cell-text max-width, so min-width never outgrows it.
-const MAX_WIDTH_CHARS = 60;
+// Longer cells wrap, so a prose column cannot squeeze the others to one word per line.
+const MAX_WIDTH_CHARS = 16;
 
 function isWideCodePoint(code: number): boolean {
   return (
@@ -253,7 +251,7 @@ export function columnMinWidths(columns: string[], rows: string[][]): Record<num
       const chars = cellDisplayWidth(row[i] ?? "");
       if (chars > maxChars) maxChars = chars;
     }
-    widths[i] = `calc(${Math.min(maxChars, MAX_WIDTH_CHARS)}ch + 1.5rem)`;
+    widths[i] = `calc(${Math.min(maxChars, MAX_WIDTH_CHARS)}ch + 1rem)`;
   });
   return widths;
 }

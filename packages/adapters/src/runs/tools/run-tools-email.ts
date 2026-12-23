@@ -6,10 +6,11 @@ import {
 } from "@rakazo/contracts";
 import { attachmentComputerPath, redactSecrets } from "@rakazo/core";
 import { emailHtmlFromMarkdown } from "@rakazo/core/email-markdown";
-import { claimBotEmailName, storedEmailAttachments } from "@rakazo/db";
+import { botEmailApprovalRecipients, claimBotEmailName, storedEmailAttachments } from "@rakazo/db";
 import { bestEffort } from "@rakazo/logging";
 import { z } from "zod";
 import { redactConnectorPayload } from "../../integrations/connector-safety.js";
+import { botEmailSubject, botReplySender } from "../../providers/mail/bot/bot-mail-provider.js";
 import {
   BOT_EMAIL_SEND_RECIPIENTS_MAX,
   BOT_EMAIL_SEND_TEXT_MAX_CHARS,
@@ -271,6 +272,42 @@ const SendEmailSchema = z
   })
   .strict();
 
+export async function emailApprovalPreview(ctx: RunContext, args: Record<string, unknown>) {
+  const { bot, run, deps } = ctx;
+  if (!deps.email || !deps.inboundEmailDomain || bot.userId !== run.userId) return;
+  const parsed = SendEmailSchema.safeParse(args);
+  if (!parsed.success) return;
+  const { to, cc = [], inReplyTo, subject, text } = parsed.data;
+  const recipients = [...to, ...cc];
+  const secrets = ctx.secrets.map((s) => s.toLowerCase());
+  if (
+    recipients.length > BOT_EMAIL_SEND_RECIPIENTS_MAX ||
+    recipients.some((a) => redactSecrets(a.toLowerCase(), secrets) !== a.toLowerCase())
+  )
+    return;
+  const original = inReplyTo
+    ? await deps.prisma.botEmailMessage.findFirst({
+        where: { id: inReplyTo, botId: bot.id },
+        select: { subject: true, verified: true, sent: true, receivedAt: true, fromAddress: true },
+      })
+    : null;
+  if (inReplyTo && !original) return;
+  const blocked = await botEmailApprovalRecipients(deps.prisma, {
+    botId: bot.id,
+    userId: run.userId,
+    recipients,
+    verifiedReplySender: botReplySender(original, deps.inboundEmailDomain),
+  });
+  if (!blocked.length) return;
+  return {
+    blocked,
+    to,
+    cc,
+    subject: botEmailSubject(subject, original, ctx.secrets),
+    text: redactSecrets(text, ctx.secrets),
+  };
+}
+
 /** Email from the bot's own address; replies come back to its inbox. */
 async function sendEmail(ctx: RunContext, call: ToolCall) {
   const { deps, bot, run } = ctx;
@@ -335,6 +372,10 @@ async function sendEmail(ctx: RunContext, call: ToolCall) {
       text,
       html,
       inReplyToMessageId: input.inReplyTo,
+      approvedRecipients:
+        call.applied?.effect.status === "approved"
+          ? call.applied.effect.approvedEmailRecipients
+          : undefined,
       idempotencyKey: call.effectKey,
       secrets: ctx.secrets,
     },

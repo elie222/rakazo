@@ -24,6 +24,7 @@ import { linkedPlanSearch } from "../../../lib/billing/plan-selection";
 import {
   applyAccountCapabilities,
   peekBootstrapSeed,
+  peekLoadedBootstrap,
   takeInitialBootstrap,
 } from "../../../lib/bootstrap";
 import {
@@ -141,7 +142,7 @@ export function useSpaceRoster({
   const [firstBotDue, setFirstBotDue] = useState(true);
   const [archivedBots, setArchivedBots] = useState<Bot[]>(seed?.archivedBots ?? []);
   const [archivedGroups, setArchivedGroups] = useState<Group[]>(seed?.archivedGroups ?? []);
-  const [initialBotsLoaded, setInitialBotsLoaded] = useState(Boolean(seed));
+  const [rosterRefreshed, setRosterRefreshed] = useState(false);
   // A failed first load falls back to the shell, whose re-reads and footer can still recover.
   const [initialLoadFailed, setInitialLoadFailed] = useState(false);
   const [bootstrapMe, setBootstrapMe] = useState<Me | null | undefined>(seed?.me);
@@ -183,6 +184,7 @@ export function useSpaceRoster({
   }, [bootstrapMe?.phoneCallsEnabled]);
   const botsRefreshEpoch = useRef(0);
   const botsRefreshApplied = useRef(0);
+  const retryTray = useRef<(() => void) | null>(null);
   const archivedBotsRefreshEpoch = useRef(0);
   const renderedPath = useRef("");
   renderedPath.current = useLocation().pathname;
@@ -259,8 +261,9 @@ export function useSpaceRoster({
         ),
       );
       setFirstBotDue(navigation.firstBotDue !== false);
-      setInitialBotsLoaded(true);
+      setRosterRefreshed(true);
       botsRefreshApplied.current = request;
+      retryTray.current?.();
       pendingRouteDecisionRef.current = null;
       const decideRoute = (route: ChatRoute) => {
         if (
@@ -472,8 +475,10 @@ export function useSpaceRoster({
     archivedGroups,
     setArchivedGroups,
     setBotSections,
-    initialBotsLoaded,
-    setInitialBotsLoaded,
+    initialBotsLoaded: Boolean(seed) || rosterRefreshed,
+    rosterRefreshed,
+    retryTray,
+    setRosterRefreshed,
     initialLoadFailed,
     setInitialLoadFailed,
     bootstrapMe,
@@ -545,7 +550,7 @@ export function useSpaceBootstrap({
     spaces,
     setSpaces,
     setFirstBotDue,
-    setInitialBotsLoaded,
+    setRosterRefreshed,
     setInitialLoadFailed,
     bootstrapMe,
     setBootstrapMe,
@@ -586,7 +591,21 @@ export function useSpaceBootstrap({
     archivedGroups,
     spaces,
   };
+  /** Opens on the chat a load brought with it, so its live updates start without another read. */
+  function showLoadedChat({ thread: loaded, routines }: AppBootstrap) {
+    if (groupId || !loaded) return;
+    bootstrappedThread.current = loaded;
+    commitSnapshot(loaded);
+    commitComputer(loaded.computer ?? null);
+    setRoutines(routines);
+    setRoutinesBotId(loaded.botId ?? null);
+    markOnce("rk:renderer:bots-response");
+    markOnce("rk:renderer:thread-response");
+  }
+  const [loadedBefore] = useState(() => peekLoadedBootstrap(botId));
   useLayoutEffect(() => {
+    // Before the chat's own effects run, which would otherwise read it again.
+    if (loadedBefore) showLoadedChat(loadedBefore);
     if (routeChat) {
       redirectKeepingOverlay(
         routeChat.groupId ? `/app/g/${routeChat.groupId}` : `/app/${routeChat.botId}`,
@@ -646,18 +665,10 @@ export function useSpaceBootstrap({
             roster.mergeOtherSpaceOrder(previous, bootstrap.spaces, otherSpaceEpochsAtStart),
           );
           setFirstBotDue(bootstrap.firstBotDue !== false);
-          setInitialBotsLoaded(true);
+          setRosterRefreshed(true);
         }
         // A seeded shell already loads its chat live; this older copy must not replace it.
-        if (!seed && !groupId && bootstrap.thread) {
-          bootstrappedThread.current = bootstrap.thread;
-          commitSnapshot(bootstrap.thread);
-          commitComputer(bootstrap.thread.computer ?? null);
-          setRoutines(bootstrap.routines);
-          setRoutinesBotId(bootstrap.thread.botId ?? null);
-          markOnce("rk:renderer:bots-response");
-          markOnce("rk:renderer:thread-response");
-        }
+        if (!seed) showLoadedChat(bootstrap);
         // The user may have opened another chat while this loaded, so the route is read now.
         const route = liveRoute();
         // A switch begun meanwhile is taking the user elsewhere, and moving the route cancels it.
@@ -688,12 +699,7 @@ export function useSpaceBootstrap({
           navigate(`/onboarding${linkedPlanSearch(window.location.search)}`, { replace: true });
           return;
         }
-        if (route.groupId) {
-          redirectKeepingOverlay(firstThreadRoute(bootstrap.bots, groupList));
-          return;
-        }
-        const selectedBotId = bootstrap.thread?.botId ?? bootstrap.bots[0]?.id;
-        if (selectedBotId) redirectKeepingOverlay(`/app/${selectedBotId}`);
+        redirectKeepingOverlay(firstThreadRoute(bootstrap.bots, groupList));
       })
       .catch(() => {
         if (cancelled) return;

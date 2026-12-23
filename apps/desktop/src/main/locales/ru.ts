@@ -48,6 +48,7 @@ export const RU_MESSAGES: Record<string, string> = {
   "Checking for Updates…": "Проверка обновлений…",
   "Downloading Update…": "Загрузка обновления…",
   "Restart to Update…": "Перезапустить для обновления…",
+  "Installing Update…": "Установка обновления…",
   "Downloading Rakazo {version}…": "Загрузка Rakazo {version}…",
   "Rakazo {version} is ready to install.": "Rakazo {version} готов к установке.",
   Restart: "Перезапустить",
@@ -75,6 +76,10 @@ export const RU_MESSAGES: Record<string, string> = {
     "Разрешить поставщику голосовых услуг читать содержимое приложения {app} и управлять им во время разговора?",
   "It will receive your audio and window text, and may see images of the whole app window.":
     "Поставщик получит аудио и текст из окна и может увидеть снимки всего окна приложения.",
+  "Allow hands-free Live on this device":
+    "Разрешить управление Live без помощи рук на этом устройстве",
+  "Hands-free Live can switch apps, click and fill empty fields without asking. Nearby voices or misleading screens could trigger actions.":
+    "В режиме без помощи рук Live может переключать приложения, нажимать на элементы и заполнять пустые поля без подтверждения. Голоса поблизости или вводящие в заблуждение данные на экране могут вызвать непреднамеренные действия.",
   "Allow and start Live": "Разрешить и запустить Live",
   "Allow {provider} to control apps when you start Live?":
     "Разрешить сервису {provider} управлять приложениями при запуске Live?",

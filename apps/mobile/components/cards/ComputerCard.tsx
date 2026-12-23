@@ -40,6 +40,7 @@ const styles = StyleSheet.create({
     justifyContent: "flex-end",
     marginTop: 12,
   },
+  singleAction: { width: "100%" },
 });
 
 type ComputerBlock = Extract<MessageBlock, { kind: "computer" }>;
@@ -184,12 +185,15 @@ export function ComputerCard({
                   />
                 </>
               ) : null}
-              <View testID="computer-card-open">
+              <View
+                testID="computer-card-open"
+                style={pending && botId && runId && canRelease ? undefined : styles.singleAction}
+              >
                 <NativeActionButton
                   label={t`Open computer`}
                   prominence={pending ? "primary" : "secondary"}
-                  fill={false}
-                  size="compact"
+                  fill={!(pending && botId && runId && canRelease)}
+                  size={pending && botId && runId && canRelease ? "compact" : "default"}
                   disabled={pending && releasing}
                   onPress={onOpen}
                 />

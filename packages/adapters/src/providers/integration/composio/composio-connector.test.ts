@@ -756,6 +756,48 @@ describe("composio tool mapping", () => {
       }
     });
 
+    it("keeps searched actions available through a listing outage but rechecks account access", async () => {
+      const restore = setup();
+      try {
+        const provider = new ComposioConnector();
+        const registry = new ConnectorRegistry([provider]);
+        const tools = await registry.discoverTools(context);
+        const search = tools.find(({ name }) => name === "composio_search_account_tools")!;
+        const [hit] = await execute(registry, {
+          tool: search.name,
+          route: search.route,
+          args: { query: "GMAIL_FETCH_EMAILS", group: "gmail (First inbox; mailbox-0)" },
+        });
+        if (hit?.type !== "result") throw new Error("Expected a catalog search result");
+        const { tools: matches } = hit.data as { tools: Array<{ id: string }> };
+        const run = tools.find(({ name }) => name === "composio_execute_tool")!;
+        const call = {
+          tool: run.name,
+          route: run.route,
+          args: { id: matches[0]!.id, arguments: {} },
+          executionId: "execute",
+        };
+        const list = vi.spyOn(provider, "listAppTools").mockRejectedValue(new Error("Offline"));
+        const resolved = await registry.resolveCall(call, context);
+        expect(resolved?.call.route?.connectionId).toBe("mailbox-0");
+        await expect(
+          registry.resolveCall(call, {
+            ...context,
+            connectedConnections: context.connectedConnections!.slice(1),
+          }),
+        ).rejects.toThrow("unknown or not authorized");
+        expect(list).not.toHaveBeenCalled();
+        const next = { ...context, signal: new AbortController().signal };
+        await expect(registry.resolveCall(call, next)).rejects.toThrow("unknown or not authorized");
+        list.mockRestore();
+        expect((await registry.resolveCall(call, next))?.call.route?.connectionId).toBe(
+          "mailbox-0",
+        );
+      } finally {
+        restore();
+      }
+    });
+
     it.each([1, 12])("runs each inbox's own route with %i tools per account", async (count) => {
       const restore = setup(count);
       try {

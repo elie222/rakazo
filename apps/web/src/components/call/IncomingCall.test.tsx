@@ -11,6 +11,7 @@ import { callAutoLanguage } from "../../lib/calls/call-language-preference";
 import { getSnapshot, isLeavingSession, startCall } from "../../lib/calls/call-session";
 import type { CallState } from "../../lib/calls/call-state";
 import { rpc } from "../../lib/query/rpc";
+import { SpaceRpcProvider } from "../../lib/query/space-rpc";
 import { IncomingCall } from "./IncomingCall";
 
 vi.mock("@rakazo/ui-web", () => ({
@@ -27,6 +28,7 @@ vi.mock("../../lib/calls/call-session", () => ({
   startCall: vi.fn(),
   useCallSession: () => null,
 }));
+const selection = vi.hoisted(() => ({ spaceId: "space-1" as string | null }));
 vi.mock("../../lib/query/rpc", () => ({
   rpc: {
     threads: {
@@ -37,7 +39,9 @@ vi.mock("../../lib/query/rpc", () => ({
     },
     notifications: { declineIncomingCall: vi.fn() },
   },
-  selectedSpaceId: () => "space-1",
+  selectedSpaceId: () => selection.spaceId,
+  createSpaceRpc: () => ({}),
+  rpcForSpace: () => ({}),
 }));
 
 let container: HTMLDivElement;
@@ -92,6 +96,7 @@ beforeEach(() => {
   visibility = "hidden";
   vi.spyOn(document, "visibilityState", "get").mockImplementation(() => visibility);
   vi.clearAllMocks();
+  selection.spaceId = "space-1";
   vi.mocked(rpc.threads.answerCall).mockReset();
   vi.mocked(rpc.notifications.declineIncomingCall).mockReset();
   vi.mocked(rpc.threads.endCall).mockReset();
@@ -412,4 +417,150 @@ it("leaves focus in the app beside the desktop card", async () => {
   expect(document.activeElement).toBe(composer);
   expect(composer.closest('[aria-hidden="true"]')).toBeNull();
   composer.remove();
+});
+
+it("answers, declines and starts the call in the Space the shell is pinned to", async () => {
+  const answering = deferred<{ opening: string; reason: string }>();
+  vi.mocked(rpc.threads.answerCall).mockReturnValueOnce(answering.promise);
+  vi.mocked(rpc.notifications.declineIncomingCall).mockResolvedValueOnce({ ok: true } as never);
+  // The global selection ("space-1") is another tab's; this shell shows space-x.
+  const pinned = (bots: Bot[]) =>
+    act(() =>
+      root.render(
+        <SpaceRpcProvider spaceId="space-x">
+          <IncomingCall ready bots={bots} onAnswered={vi.fn()} />
+        </SpaceRpcProvider>,
+      ),
+    );
+  const button = (label: string) =>
+    [...container.querySelectorAll("button")].find((item) => item.textContent === label)!;
+
+  pinned([bot("call-1", start + 45_000)]);
+  await act(async () => button("Decline").click());
+  expect(rpc.notifications.declineIncomingCall).toHaveBeenCalledWith(
+    { callId: "call-1" },
+    { context: { spaceId: "space-x" } },
+  );
+
+  pinned([bot("call-2", start + 45_000)]);
+  await act(async () => button("Answer").click());
+  // Another tab switches Spaces while answerCall is in flight.
+  selection.spaceId = "space-other";
+  await act(async () => answering.resolve({ opening: "Ready?", reason: "Review" }));
+  expect(rpc.threads.answerCall).toHaveBeenCalledWith(
+    { botId: "bot-1", callId: "call-2", answerKey: expect.any(String) },
+    { context: { spaceId: "space-x" } },
+  );
+  expect(rpc.threads.endCall).not.toHaveBeenCalled();
+  expect(startCall).toHaveBeenCalledWith(expect.objectContaining({ spaceId: "space-x" }));
+});
+
+it("answers and declines outside the shell in the ringing bot's Space when another tab switches", async () => {
+  const answering = deferred<{ opening: string; reason: string }>();
+  vi.mocked(rpc.threads.answerCall).mockReturnValueOnce(answering.promise);
+  vi.mocked(rpc.notifications.declineIncomingCall).mockResolvedValueOnce({ ok: true } as never);
+  const ringing = (callId: string) => ({ ...bot(callId, start + 45_000), spaceId: "space-call" });
+  const button = (label: string) =>
+    [...container.querySelectorAll("button")].find((item) => item.textContent === label)!;
+
+  const onAnswered = vi.fn();
+  const show = (callId: string) =>
+    act(() => root.render(<IncomingCall ready bots={[ringing(callId)]} onAnswered={onAnswered} />));
+  show("call-1");
+  selection.spaceId = "space-other";
+  await act(async () => button("Decline").click());
+  expect(rpc.notifications.declineIncomingCall).toHaveBeenCalledWith(
+    { callId: "call-1" },
+    { context: { spaceId: "space-call" } },
+  );
+
+  selection.spaceId = "space-1";
+  show("call-2");
+  await act(async () => button("Answer").click());
+  selection.spaceId = "space-other";
+  await act(async () => answering.resolve({ opening: "Ready?", reason: "Review" }));
+  expect(rpc.threads.answerCall).toHaveBeenCalledWith(
+    { botId: "bot-1", callId: "call-2", answerKey: expect.any(String) },
+    { context: { spaceId: "space-call" } },
+  );
+  expect(rpc.threads.endCall).not.toHaveBeenCalled();
+  expect(startCall).toHaveBeenCalledWith(expect.objectContaining({ spaceId: "space-call" }));
+  expect(onAnswered).toHaveBeenCalledWith("bot-1", "space-call");
+});
+
+it("keeps explicit default Space (null) isolated from another tab's selection", async () => {
+  const answering = deferred<{ opening: string; reason: string }>();
+  vi.mocked(rpc.threads.answerCall).mockReturnValueOnce(answering.promise);
+  vi.mocked(rpc.notifications.declineIncomingCall).mockResolvedValueOnce({ ok: true } as never);
+  selection.spaceId = "space-other";
+  const onAnswered = vi.fn();
+  const renderPinned = (bots: (Bot & { spaceId?: string })[]) =>
+    act(() =>
+      root.render(
+        <SpaceRpcProvider spaceId={null}>
+          <IncomingCall ready bots={bots} onAnswered={onAnswered} />
+        </SpaceRpcProvider>,
+      ),
+    );
+  const button = (label: string) =>
+    [...container.querySelectorAll("button")].find((item) => item.textContent === label)!;
+
+  // Without a caller spaceId, explicit null stays null instead of reading selectedSpaceId().
+  renderPinned([bot("call-null-1", start + 45_000)]);
+  await act(async () => button("Decline").click());
+  expect(rpc.notifications.declineIncomingCall).toHaveBeenCalledWith(
+    { callId: "call-null-1" },
+    { context: { spaceId: null } },
+  );
+
+  renderPinned([bot("call-null-2", start + 45_000)]);
+  await act(async () => button("Answer").click());
+  selection.spaceId = "space-third";
+  await act(async () => answering.resolve({ opening: "Ready?", reason: "Review" }));
+  expect(rpc.threads.answerCall).toHaveBeenCalledWith(
+    { botId: "bot-1", callId: "call-null-2", answerKey: expect.any(String) },
+    { context: { spaceId: null } },
+  );
+  expect(rpc.threads.endCall).not.toHaveBeenCalled();
+  expect(startCall).toHaveBeenCalledWith(expect.objectContaining({ spaceId: null }));
+  expect(onAnswered).toHaveBeenCalledWith("bot-1", null);
+
+  // With a resolved caller spaceId, explicit null prefers it over shared selection.
+  vi.mocked(rpc.threads.answerCall).mockResolvedValueOnce({ opening: "Ready?", reason: "Review" });
+  renderPinned([{ ...bot("call-default", start + 45_000), spaceId: "space-default" }]);
+  await act(async () => button("Answer").click());
+  expect(rpc.threads.answerCall).toHaveBeenLastCalledWith(
+    { botId: "bot-1", callId: "call-default", answerKey: expect.any(String) },
+    { context: { spaceId: "space-default" } },
+  );
+  expect(startCall).toHaveBeenLastCalledWith(expect.objectContaining({ spaceId: "space-default" }));
+  expect(onAnswered).toHaveBeenLastCalledWith("bot-1", "space-default");
+});
+
+it("hangs up an answer that lands after the bound Space changes in place", async () => {
+  const answering = deferred<{ opening: string; reason: string }>();
+  vi.mocked(rpc.threads.answerCall).mockReturnValueOnce(answering.promise);
+  vi.mocked(rpc.threads.endCall).mockResolvedValue({ ok: true });
+  const caller = bot("call-1", start + 45_000);
+  const renderInSpace = (spaceId: string) =>
+    act(() =>
+      root.render(
+        <SpaceRpcProvider spaceId={spaceId}>
+          <IncomingCall ready bots={[caller]} onAnswered={vi.fn()} />
+        </SpaceRpcProvider>,
+      ),
+    );
+  renderInSpace("space-1");
+  await act(async () =>
+    [...container.querySelectorAll("button")]
+      .find((item) => item.textContent === "Answer")!
+      .click(),
+  );
+  renderInSpace("space-2");
+  await act(async () => answering.resolve({ opening: "Ready?", reason: "Review" }));
+  expect(startCall).not.toHaveBeenCalled();
+  expect(rpc.threads.endCall).toHaveBeenCalledWith(
+    { botId: "bot-1", callId: "call-1" },
+    { context: { spaceId: "space-1" } },
+  );
 });

@@ -8,6 +8,7 @@ import type {
   NotificationProvider,
   PaymentWalletProvider,
   ProductAnalytics,
+  RealtimeFanout,
   SandboxProvider,
   SecretStore,
   TransactionalEmailProvider,
@@ -69,8 +70,10 @@ import { availabilityRoutes } from "./routes/availability.js";
 import { boardsRoutes } from "./routes/boards.js";
 import { botAvatarRoutes } from "./routes/bot-avatars.js";
 import { botsRoutes } from "./routes/bots.js";
+import { browserSyncRoutes } from "./routes/browser-sync.js";
 import { calendarRoutes } from "./routes/calendar.js";
 import { capabilitiesRoutes } from "./routes/capabilities.js";
+import { cloudAccountRoutes } from "./routes/cloud-accounts.js";
 import { collectionsRoutes } from "./routes/collections.js";
 import { computerRoutes } from "./routes/computer.js";
 import { computerProviderRoutes } from "./routes/computer-provider.js";
@@ -122,6 +125,7 @@ export interface RouterDeps {
   browserEgressEnabled?: boolean;
   prisma: PrismaClient;
   events: ThreadEvents;
+  realtime?: RealtimeFanout;
   boardEvents: BoardEvents;
   ticketChanges: TicketChangeNotifier;
   auth: Auth;
@@ -225,12 +229,14 @@ export interface RouterDeps {
     deploymentModelConfigured?: boolean;
     deploymentModelHostCredentials?: boolean;
     webOrigin: string;
+    apiUrl?: string;
     privacyPolicyUrl?: string;
     screenProxySecret: string;
     /** Keys the hash that names an invited address in the security log, so it can't be guessed. */
     invitationRecipientKey: string;
     sandboxProvider: string;
     gitSha?: string;
+    releaseCheckEnabled?: boolean;
     updaterUrl?: string;
     updaterToken?: string;
     integrationsCatalogUrl?: string;
@@ -238,6 +244,7 @@ export interface RouterDeps {
     mcpAllowPrivateEndpoint?: boolean;
     desktopHostChoiceEnabled?: boolean;
     computerSettingsEnabled?: boolean;
+    browserSyncEnabled?: boolean;
     /** The apps this deployment registered with computer providers, so accounts sign in to them. */
     computerSignInClients?: ComputerSignInClient[];
     /** Derived key for sealing short-lived OAuth device-flow sessions across replicas. */
@@ -265,8 +272,10 @@ export function createRouter(deps: RouterDeps) {
     ...botsRoutes(ctx),
     ...botAvatarRoutes(ctx),
     ...threadsRoutes(ctx),
+    ...browserSyncRoutes(ctx),
     ...computerRoutes(ctx),
     ...computerProviderRoutes(ctx),
+    ...cloudAccountRoutes(ctx),
     ...memoryRoutes(ctx),
     ...routinesRoutes(ctx),
     ...boardsRoutes(ctx),
@@ -314,6 +323,7 @@ export function routerEnv(env: AppEnv): RouterDeps["env"] {
     deploymentModelConfigured: env.deploymentModelConfigured,
     deploymentModelHostCredentials: env.deploymentModelHostCredentials,
     webOrigin: env.webOrigin,
+    apiUrl: env.apiUrl,
     privacyPolicyUrl: env.privacyPolicyUrl,
     screenProxySecret: env.screenProxySecret,
     invitationRecipientKey: createHmac("sha256", env.authSecret)
@@ -321,6 +331,7 @@ export function routerEnv(env: AppEnv): RouterDeps["env"] {
       .digest("hex"),
     sandboxProvider: env.sandboxProvider,
     gitSha: env.gitSha,
+    releaseCheckEnabled: env.releaseCheckEnabled,
     updaterUrl: env.updaterUrl,
     updaterToken: env.updaterToken,
     integrationsCatalogUrl: env.integrationsCatalogUrl,
@@ -328,6 +339,7 @@ export function routerEnv(env: AppEnv): RouterDeps["env"] {
     mcpAllowPrivateEndpoint: env.mcpAllowPrivateEndpoint,
     desktopHostChoiceEnabled: Boolean(env.desktopStackToken),
     computerSettingsEnabled: env.computerSettingsEnabled,
+    browserSyncEnabled: env.browserSyncEnabled,
     computerSignInClients: computerProviderRegistry.flatMap(
       (provider) => computerSignInClient(provider.id, env.sandboxOptions) ?? [],
     ),

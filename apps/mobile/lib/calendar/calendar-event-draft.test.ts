@@ -12,6 +12,15 @@ describe("calendar event draft", () => {
     expect(slot).toEqual({ day: "2026-05-15", time: "15:00" });
   });
 
+  it("keeps the selected year when building an event before year 100", () => {
+    const iso = buildStartsAtIso("0099-12-31", "09:30", false);
+    expect(iso).not.toBeNull();
+    const start = new Date(iso!);
+    expect(start.getFullYear()).toBe(99);
+    expect(start.getHours()).toBe(9);
+    expect(start.getMinutes()).toBe(30);
+  });
+
   it("rejects out-of-range calendar dates such as February 31", () => {
     expect(buildStartsAtIso("2026-02-31", "09:00", false)).toBeNull();
     expect(buildStartsAtIso("2026-04-31", "09:00", true)).toBeNull();

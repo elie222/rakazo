@@ -508,6 +508,8 @@ describe("computer hours left", () => {
 
   it("shows tenths when less than an hour is left", () => {
     expect(sandboxHoursLeft({ limitMicros: 5_000_000, usedMicros: 4_900_000 })).toBe(0.5);
+    expect(sandboxHoursLeft({ limitMicros: 5_000_000, usedMicros: 4_999_999 })).toBe(1 / 200_000);
+    expect(sandboxHoursLeft({ limitMicros: 5_000_000, usedMicros: 5_000_000 })).toBe(0);
   });
 
   it("never goes below zero once spent", () => {

@@ -41,11 +41,13 @@ export class LiveVoiceFloor {
   /** The caller said a word and may go on. */
   callerSpoke(): void {
     this.callerUntil = Date.now() + CALLER_PAUSE_MS;
+    this.next();
   }
 
   /** The provider heard the end of what the caller said. */
   callerFinished(): void {
     this.callerUntil = Math.min(this.callerUntil, Date.now());
+    this.next();
   }
 
   /** Audio of the model, which can arrive faster than it plays. */
@@ -78,6 +80,7 @@ export class LiveVoiceFloor {
     if (this.replayUntil <= Date.now()) return false;
     this.replayUntil = 0;
     this.modelUntil = 0;
+    this.next();
     return true;
   }
 

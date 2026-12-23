@@ -81,7 +81,7 @@ export type PointHost = {
     standalone: boolean,
     owner: string,
     consent?: LiveConsent,
-  ): Promise<boolean>;
+  ): Promise<boolean | "handsFree">;
   enabled(): boolean;
   targetUrl(): string | null;
   backend(): PointBackend;
@@ -742,10 +742,18 @@ export function createPointController(host: PointHost) {
       // An empty app id can only authorize a switch. The screen driver rejects it.
       const pid = pick ? Number(pick.windowKey.split(":")[0]) : 0;
       if (pick && (!Number.isSafeInteger(pid) || pid <= 0 || ownPids.has(pid))) return;
+      if (!owner) return;
       confirming = true;
+      let handsFree = false;
       try {
-        if (!owner || !(await host.confirmLive(pick?.source.app ?? "", liveLaunch, owner, consent)))
-          return;
+        const permission = await host.confirmLive(
+          pick?.source.app ?? "",
+          liveLaunch,
+          owner,
+          consent,
+        );
+        if (!permission) return;
+        handsFree = permission === "handsFree";
       } finally {
         confirming = false;
       }
@@ -783,13 +791,14 @@ export function createPointController(host: PointHost) {
         fill: backend?.fill,
       };
       if (liveLaunch) {
-        target.session = async (signal, switchTo) => {
+        target.session = async (signal, switchTo, botName) => {
           if (host.locked() || controller.signal.aborted || signal.aborted) return;
           if (switchTo) {
             const previous = currentWindow;
             const next = await backend?.switchApp?.(
               switchTo,
               AbortSignal.any([signal, target.signal]),
+              botName,
             );
             if (
               !next ||
@@ -809,7 +818,7 @@ export function createPointController(host: PointHost) {
             target.appId = next.appId;
             activeApp = next.name;
           }
-          return { app: target.appId, name: activeApp };
+          return { app: target.appId, name: activeApp, ...(handsFree ? { handsFree: true } : {}) };
         };
       }
       sharing = { target, grant: randomUUID(), controller };

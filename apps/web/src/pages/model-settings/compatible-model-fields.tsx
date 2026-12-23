@@ -1,6 +1,9 @@
 import { Plural, Trans, useLingui } from "@lingui/react/macro";
 import { useListSearch } from "@rakazo/chat-ui/hooks";
+import { modelMenuLabels } from "@rakazo/contracts";
 import {
+  compatibleModelLabel,
+  compatibleModelSearchText,
   isUnlistedCompatibleModel,
   offersFoundModels,
   sameCompatibleModelEndpoint,
@@ -45,6 +48,7 @@ export function CompatibleModelFields({
   setTypingAt,
   discoverModels,
   probeError,
+  probeLabels: serverLabels,
   probeModels,
   probing,
   selectionRevisionRef,
@@ -72,6 +76,7 @@ export function CompatibleModelFields({
   | "setTypingAt"
   | "discoverModels"
   | "probeError"
+  | "probeLabels"
   | "probeModels"
   | "probing"
   | "selectionRevisionRef"
@@ -81,6 +86,8 @@ export function CompatibleModelFields({
   | "updateBaseUrl"
 > & { keyField?: ReactNode }) {
   const { t } = useLingui();
+  const manual = t`Other model…`;
+  const probeLabels = modelMenuLabels(compatibleRows, serverLabels, manual);
   const {
     query,
     setQuery,
@@ -88,7 +95,7 @@ export function CompatibleModelFields({
     visible: visibleRows,
     hiddenSelectedCount,
   } = useListSearch(compatibleRows, {
-    text: (id) => id,
+    text: (id) => compatibleModelSearchText(probeLabels, id),
     id: (id) => id,
     selectedIds: [modelId, ...enabledModelIds],
   });
@@ -137,8 +144,11 @@ export function CompatibleModelFields({
             }}
             aria-label={t`Models from server`}
             options={[
-              ...compatibleRows.map((id) => ({ value: id, label: id })),
-              { value: OTHER_MODEL, label: t`Other model…` },
+              ...compatibleRows.map((id) => ({
+                value: id,
+                label: compatibleModelLabel(probeLabels, id),
+              })),
+              { value: OTHER_MODEL, label: manual },
             ]}
           />
         ) : (
@@ -187,7 +197,7 @@ export function CompatibleModelFields({
                       setEnabledModelIds((current) => toggleEnabledModelId(current, id, checked));
                     }}
                   />
-                  <span className="min-w-0 break-all">{id}</span>
+                  <span className="min-w-0 break-all">{compatibleModelLabel(probeLabels, id)}</span>
                 </Label>
               ))}
               {visibleRows.length ? null : (

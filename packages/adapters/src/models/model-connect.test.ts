@@ -4,6 +4,7 @@ import {
   ModelConnectInputSchema,
 } from "@rakazo/contracts";
 import { canUseCompatibleModelAsDefault } from "@rakazo/core";
+import { customUsageNames, usageModelKey, usageModelLabels } from "@rakazo/core/usage-model-labels";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import {
   CLOUDFLARE_AI_GATEWAY_CONFIG_MESSAGE,
@@ -429,6 +430,129 @@ describe("modelCredentialDto", () => {
       }
     },
   );
+
+  it("keeps server names separate from model ids and runtime settings", () => {
+    const plaintext = connectAsOwner(
+      {
+        provider: "openai-compatible",
+        baseUrl: "http://localhost:8080/v1",
+        modelId: "local-v2",
+      },
+      undefined,
+      {
+        listedModels: {
+          "local-v2": { displayName: "Local Chat", images: true },
+          disabled: { displayName: "Other" },
+        },
+      },
+    );
+    const dto = modelCredentialDto(
+      { id: "cred-1", provider: "openai-compatible", label: "Local", defaultModel: "local-v2" },
+      plaintext,
+    );
+    expect(dto.modelLabels).toEqual({ "local-v2": "Local Chat" });
+    expect(dto.modelId).toBe("local-v2");
+    expect(dto.modelDefaults?.["local-v2"]).toEqual({ images: true });
+  });
+
+  it("retains only omitted enabled names on a partial refresh of the same connection", () => {
+    const input = {
+      provider: "openai-compatible",
+      baseUrl: "https://models.example.test/v1",
+      modelId: "a",
+      enabledModelIds: ["a", "b", "c"],
+    };
+    const saved = connectAsOwner(input, undefined, {
+      listedModels: {
+        a: { displayName: "A" },
+        b: { displayName: "B" },
+        c: { displayName: "C" },
+      },
+    });
+    const refresh = { listedModels: { a: {} } };
+    const updated = connectAsOwner({ ...input, enabledModelIds: ["a", "b"] }, saved, refresh);
+    expect(parseModelSecret(updated)).toHaveProperty("listedModels", { b: { displayName: "B" } });
+    const changed = connectAsOwner({ ...input, apiKey: "other-key" }, saved, refresh);
+    expect(parseModelSecret(changed)).not.toHaveProperty("listedModels");
+  });
+
+  it("keeps old labels only for unchanged authentication without a new list", () => {
+    const input = {
+      provider: "openai-compatible",
+      baseUrl: "https://models.example.test/v1",
+      modelId: "a",
+    };
+    const saved = connectAsOwner(input, undefined, {
+      listedModels: { a: { displayName: "Previous", images: true } },
+    });
+    const resaved = connectAsOwner({ ...input, headers: {} }, saved);
+    expect(parseModelSecret(resaved)).toHaveProperty("listedModels.a.displayName", "Previous");
+    const changed = connectAsOwner({ ...input, headers: { "x-session": "new" } }, saved);
+    expect(parseModelSecret(changed)).not.toHaveProperty("listedModels.a.displayName");
+    const original = connectAsOwner({ ...input, headers: { "X-Session": "same" } }, undefined, {
+      listedModels: { a: { displayName: "Previous" } },
+    });
+    const equivalent = connectAsOwner({ ...input, headers: { "x-session": "same" } }, original);
+    expect(parseModelSecret(equivalent)).toHaveProperty("listedModels.a.displayName", "Previous");
+    const cleared = connectAsOwner({ ...input, headers: {} }, original);
+    expect(parseModelSecret(cleared)).not.toHaveProperty("listedModels.a.displayName");
+    const updated = connectAsOwner({ ...input, apiKey: "replacement-fixture-key" }, saved);
+    expect(parseModelSecret(updated)).toMatchObject({ listedModels: { a: { images: true } } });
+    expect(parseModelSecret(updated)).not.toHaveProperty("listedModels.a.displayName");
+  });
+
+  it("distinguishes enabled models sharing a display name", () => {
+    const dto = modelCredentialDto(
+      { id: "server", label: "Local", provider: "openai-compatible", defaultModel: "a" },
+      {
+        kind: "openai_compatible",
+        baseUrl: "http://localhost:8000/v1",
+        enabledModelIds: ["a", "b"],
+        listedModels: { a: { displayName: "Chat" }, b: { displayName: "Chat" } },
+      },
+    );
+    expect(dto.modelLabels).toEqual({ a: "Chat (a)", b: "Chat (b)" });
+  });
+
+  it("compares server names before disambiguating usage across connections", () => {
+    const provider = "openai-compatible";
+    const server = (id: string, names: Record<string, string>) =>
+      modelCredentialDto(
+        { id, label: id, provider, defaultModel: "a" },
+        {
+          kind: "openai_compatible",
+          baseUrl: "http://localhost:8000/v1",
+          enabledModelIds: Object.keys(names),
+          listedModels: Object.fromEntries(
+            Object.entries(names).map(([key, displayName]) => [key, { displayName }]),
+          ),
+        },
+      );
+    const east = server("east", { a: "Chat", b: "Chat" });
+    const west = server("west", { a: "Chat" });
+    const key = usageModelKey({ provider, model: "a" });
+    for (const pair of [
+      [east, west],
+      [west, east],
+    ]) {
+      expect(customUsageNames(pair).get(key)).toBe("Chat (a)");
+    }
+    const displayOnly = { ...server("old", {}), displayOnlyModelId: "a", enabledModelIds: ["a"] };
+    expect(customUsageNames([displayOnly, west]).get(key)).toBe("Chat");
+    expect(customUsageNames([displayOnly]).has(key)).toBe(false);
+    const retired = { provider, model: "Chat" };
+    const { byKey } = usageModelLabels(
+      [{ provider, model: "a" }, retired],
+      [],
+      "Unlisted model",
+      customUsageNames([west]),
+      "All models",
+    );
+    expect(byKey.get(key)?.label).toBe("Chat");
+    expect(byKey.get(usageModelKey(retired))?.label).toBe("Unlisted model");
+    // A server can also supply the literal text of another server's picker label.
+    expect(customUsageNames([east, server("other", { a: "Chat (a)" })]).get(key)).toBe("a");
+  });
 
   it("returns stored baseUrl and modelId for openai-compatible credentials", () => {
     const plaintext = serializeModelSecret({

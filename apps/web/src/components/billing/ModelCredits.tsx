@@ -10,8 +10,14 @@ import {
   isCancelledTrial,
   MODEL_CREDIT_AMOUNTS,
   ModelCreditAmountSchema,
+  offeredCreditAmounts,
 } from "@rakazo/contracts";
-import { ownKeySubscriptionCents, subscribedTier, tierPriceCents } from "@rakazo/core";
+import {
+  formatComputerHoursLeft,
+  ownKeySubscriptionCents,
+  subscribedTier,
+  tierPriceCents,
+} from "@rakazo/core";
 import {
   billingDateLabel,
   formatBillingAmount,
@@ -333,7 +339,9 @@ export function ModelCreditsSettings({
           <SectionHeading variant="label">
             <Trans>Computer hours left</Trans>
           </SectionHeading>
-          <p className="mt-2 text-display font-medium tabular-nums">{status.computerHoursLeft}</p>
+          <p className="mt-2 text-display font-medium tabular-nums">
+            {formatComputerHoursLeft(status.computerHoursLeft, i18n.locale || "en")}
+          </p>
           {status.computerHoursResetAt ? (
             <p className="mt-2 text-body text-muted-foreground">
               <Trans>
@@ -477,6 +485,7 @@ export function ModelCreditsSettings({
             <CreditAmountSelect
               monthly
               compact
+              offered={offeredCreditAmounts(status)}
               value={amount}
               held={
                 recurring
@@ -587,6 +596,7 @@ export function ModelCreditsSettings({
             </DialogDescription>
           </DialogHeader>
           <CreditAmountSelect
+            offered={offeredCreditAmounts(status)}
             value={topupAmount}
             onChange={(next) => setTopupAmount(ModelCreditAmountSchema.parse(next))}
           />

@@ -13,7 +13,7 @@ import {
   unreadDividerMessageId,
   voiceChatHoldsMessage,
 } from "@rakazo/core";
-import { useCallback, useLayoutEffect, useMemo, useRef } from "react";
+import { Fragment, useCallback, useLayoutEffect, useMemo, useRef } from "react";
 import type { ListRenderItemInfo } from "react-native";
 import { StyleSheet, View } from "react-native";
 import type { MobileBot, MobileMessage, MobileSnapshot } from "../../lib/api/mobile-types";
@@ -105,6 +105,7 @@ export function useLatestRowActions(current: MessageRowActions): MessageRowActio
 
 /** Renders the chat's message rows and voice call cards for the live list and pinned pages. */
 export function useThreadRows({
+  receipts,
   snap,
   userId,
   transcript,
@@ -126,6 +127,7 @@ export function useThreadRows({
   highlightedMessageId,
   selectedIds,
 }: {
+  receipts?: ReadonlyMap<string, React.ReactNode[]>;
   snap: MobileSnapshot | null;
   userId: string;
   transcript: ReturnType<typeof useThreadTranscript>;
@@ -236,7 +238,7 @@ export function useThreadRows({
         ? (snap?.activeRuns?.find((run) => run.botId === activityBotId)?.status ??
           (snap?.run?.botId === activityBotId ? snap.run.status : currentBotStatus))
         : undefined;
-      return (
+      const row = (
         <MessageRow
           key={message.id}
           message={message}
@@ -287,8 +289,26 @@ export function useThreadRows({
           selected={selectedIds?.has(message.id) ?? false}
         />
       );
+      const links = receipts?.get(message.id);
+      if (!links) return row;
+      // Pinned rows measure their offset relative to the scroll content.
+      if (options?.enableJump)
+        return (
+          <Fragment key={message.id}>
+            {row}
+            {links}
+          </Fragment>
+        );
+      // Only the inverted list needs a wrapper to keep links below the message.
+      return (
+        <View key={message.id} collapsable={false}>
+          {row}
+          {links}
+        </View>
+      );
     },
     [
+      receipts,
       messagesById,
       separateAnswers,
       continuedSenderIds,
@@ -395,6 +415,7 @@ export function useThreadRows({
   // Only cross-row inputs that affect already-settled rows invalidate FlatList cells.
   const listExtraData = useMemo(
     () => ({
+      receipts,
       continuedSenderIds,
       showBotSenderName,
       members: snap?.members,
@@ -428,6 +449,7 @@ export function useThreadRows({
       locale,
     }),
     [
+      receipts,
       continuedSenderIds,
       showBotSenderName,
       snap?.members,

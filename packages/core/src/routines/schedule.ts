@@ -146,7 +146,7 @@ export function presetFromCron(cron: string): CronPreset {
     return { ...base, freq: "Advanced", cron: ONCE_ROUTINE_CRON };
   }
   const parts = trimmed.split(/\s+/);
-  if (parts.length < 5) {
+  if (parts.length !== 5) {
     return { ...base, freq: "Advanced", cron: trimmed };
   }
   const minute = parts[0] ?? "*";

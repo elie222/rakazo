@@ -47,7 +47,8 @@ WAKEUP_DRIVER=graphile
 SANDBOX_IDLE_MS=600000    # pause or stop after 10 minutes idle; 0 disables idle sleep
 # Set 0 when self-hosting with Docker, where an idle computer costs nothing, to keep long-running apps and sessions up.
 # E2B, CreateOS and Boat still apply their own timeouts.
-COMPUTER_MAX_ACTIVE_MS=7200000 # uptime cap for providers that bill while running; minimum 60000; 0 disables
+COMPUTER_MAX_ACTIVE_MS=7200000 # Passive uptime cap for billed computers. Minimum 60000. Set 0 to disable.
+# COMPUTER_BACKGROUND_WORK_MAX_ACTIVE_MS=7200000 # Background work window from the latest foreground activity. See the sandbox provider guide.
 COMPUTER_MAX_ACTIVE_UNBILLED_MS=0 # uptime cap for providers that do not bill while running (Docker, Kubernetes, Incus); minimum 60000; 0 (default) disables; needs SANDBOX_IDLE_MS on
 SANDBOX_COMMAND_TIMEOUT_MS=300000 # stop a shell command after 5 minutes; values above 3600000 (1 hour) use 3600000
 MAX_TOOL_CALLS_PER_TURN=  # optional Pi turn tool-call fuse; unset/0 = unlimited; any non-integer fails at startup
@@ -85,9 +86,10 @@ silent stream sooner.
 
 - `MODEL_STREAM_TIMEOUT_MS` (default `120000`, range `1000`–`2147483647`) is the time budget
   for retrying the same model. It also controls the wait for response headers when using the
-  OpenAI Chat Completions, Responses or Codex API, Anthropic Messages, Mistral or Azure OpenAI.
-  Other APIs, such as Google, Vertex AI, Bedrock and some routed models, use their own client
-  timeouts.
+  OpenAI Chat Completions, Responses or Codex API, Anthropic Messages, Mistral, Azure OpenAI,
+  Google Gemini and Vertex AI. Google and Vertex share the remaining budget across attempts.
+  Once headers arrive, this deadline no longer limits the response body.
+  Bedrock and some routed models use their own client timeouts.
 - `MODEL_STREAM_IDLE_TIMEOUT_MS` (default `180000`, range `0`–`2147483647`) bounds how long
   a started response may remain silent. Set it to `0` to disable Rakazo's inactivity watchdog.
   Explicit request cancellation remains available. Disabling this protection can leave stalled
@@ -193,6 +195,11 @@ Run `pg_dump` as the owner. The app login would only dump rows it is allowed to 
 The API and worker each keep a pool of 8 Postgres connections by default. `DB_POOL_MAX` sets both
 to the same value, so size it for the worker: Graphile Worker needs at least 6, and the worker also
 holds three listening connections and a leadership connection.
+
+Idle pooled connections stay open by default, so a burst of work never waits on new connections.
+`DB_POOL_IDLE_MS` closes a connection after it has been idle that many milliseconds, in the API and
+the worker. Set it (for example `30000`) when many quiet deployments share one Postgres and their
+idle connections count against `max_connections`.
 On migrated databases, billing uses durable seat updates even with in-memory run wakeups.
 With billing enabled, each API reserves one additional connection for the seat worker’s
 listener. When `REALTIME_DATABASE_URL` differs, only that listener uses the separate address.

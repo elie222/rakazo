@@ -48,6 +48,7 @@ export const HE_MESSAGES: Record<string, string> = {
   "Checking for Updates…": "בודק עדכונים…",
   "Downloading Update…": "מוריד עדכון…",
   "Restart to Update…": "הפעלה מחדש לעדכון…",
+  "Installing Update…": "מתקין עדכון…",
   "Downloading Rakazo {version}…": "מוריד את Rakazo {version}…",
   "Rakazo {version} is ready to install.": "Rakazo {version} מוכן להתקנה.",
   Restart: "הפעלה מחדש",
@@ -72,6 +73,9 @@ export const HE_MESSAGES: Record<string, string> = {
     "לאפשר לספק השירות הקולי לקרוא את התוכן של {app} ולשלוט ביישום במהלך השיחה?",
   "It will receive your audio and window text, and may see images of the whole app window.":
     "הספק יקבל את השמע שלך ואת הטקסט שבחלון, וייתכן שיוכל לראות תמונות של חלון היישום כולו.",
+  "Allow hands-free Live on this device": "לאפשר שימוש ב-Live ללא ידיים במכשיר הזה",
+  "Hands-free Live can switch apps, click and fill empty fields without asking. Nearby voices or misleading screens could trigger actions.":
+    "במצב ללא ידיים, Live יכול לעבור בין אפליקציות, ללחוץ ולמלא שדות ריקים בלי לבקש אישור. קולות בסביבה או תוכן מטעה על המסך עלולים להפעיל פעולות.",
   "Allow and start Live": "אישור והפעלת Live",
   "Allow {provider} to control apps when you start Live?":
     "לאפשר ל־{provider} לשלוט ביישומים בעת הפעלת Live?",

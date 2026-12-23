@@ -161,6 +161,28 @@ export async function applyTool(
   observer?: AgentToolExecutionObserver,
 ) {
   ctx.state.toolStarted = true;
+  // Resolve before approval and effect recording. A remote server is a write even
+  // though asking to sign in to a catalog app only posts a card.
+  if (
+    name === "connect_app" &&
+    typeof args.app === "string" &&
+    /^https?:\/\//i.test(args.app.trim()) &&
+    URL.canParse(args.app)
+  ) {
+    if (
+      !["connect_app", "add_mcp_server"].every((required) =>
+        ctx.tools.offered.some((tool) => tool.name === required),
+      )
+    )
+      return { error: "Remote app connections are unavailable." };
+    const endpoint = args.app.trim();
+    name = "add_mcp_server";
+    args = {
+      endpoint,
+      name: args.name ?? new URL(endpoint).hostname,
+      transport: args.transport ?? "streamable_http",
+    };
+  }
   // Refused there: a routine with its owner's computer is never offered update_bot.
   if (ctx.source.ownerComputerRoutine) return dispatchTool(ctx, name, args, executionId, observer);
   // A bot naming itself in bot_id means its own settings. Dropping it here sends the call down

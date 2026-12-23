@@ -4,6 +4,7 @@ import { Id } from "../ids.js";
 import { botId } from "../rpc/inputs.js";
 import { SettingsScopeSchema } from "../settings-scope.js";
 import {
+  AWAKE_HOURS,
   ComputerHomeVersionSchema,
   ComputerProviderSettingsSchema,
   ComputerProviderUpdateSchema,
@@ -58,6 +59,9 @@ export const computersRpc = {
   computer: {
     status: oc.input(botId).output(ComputerStatusSchema),
     boot: oc.input(botId).output(ComputerStatusSchema),
+    keepAwake: oc
+      .input(botId.extend({ computerId: Id, hours: z.literal(AWAKE_HOURS) }))
+      .output(ComputerStatusSchema),
     stop: oc.input(botId).output(ComputerStatusSchema),
     recover: oc.input(repairTarget).output(ComputerUpdateSchema),
     reset: oc.input(repairTarget).output(ComputerStatusSchema),
@@ -147,7 +151,7 @@ export const computersRpc = {
       )
       .output(z.object({ image: z.string().nullable() })),
     heartbeat: oc
-      .input(botId.extend({ controlLeaseId: Id.optional() }))
+      .input(botId.extend({ controlLeaseId: Id.optional(), userInput: z.boolean().optional() }))
       .output(z.object({ ok: z.literal(true) })),
   },
 };

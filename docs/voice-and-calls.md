@@ -155,6 +155,7 @@ the bot while it's on the line. See [Phone calls](./self-host-phone-calls.md) fo
 
 To use the phone’s built-in voice instead, choose **This device** in **Settings → Voice**.
 System voice quality varies. Choose **Device voice** in a bot’s settings to change its voice.
+You can choose any voice installed on the phone, including one in another language.
 Automatic call language still uses the configured provider to transcribe your microphone audio.
 
 During calls, the microphone stays closed while the bot speaks and reopens after a short pause to

@@ -260,12 +260,12 @@ export function reviewPages(detail: string) {
   const pages = [];
   let page = "";
   let lines = 1;
+  let space = -1;
   for (const { segment } of new Intl.Segmenter().segment(detail)) {
     if (segment.length > 500) return [];
     const breaks = lineCount(segment) - 1;
     const full = lines + breaks > 10;
     if (page && (page.length + segment.length > 500 || full)) {
-      const space = page.lastIndexOf(" ");
       const end =
         !full && space >= 350 && page.length - space - 1 + segment.length <= 500
           ? space + 1
@@ -273,7 +273,9 @@ export function reviewPages(detail: string) {
       pages.push(page.slice(0, end));
       page = page.slice(end);
       lines = lineCount(page);
+      space = -1;
     }
+    if (segment === " ") space = page.length;
     page += segment;
     lines += breaks;
   }

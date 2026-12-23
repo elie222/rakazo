@@ -119,6 +119,13 @@ describe("deriveMessageQuote", () => {
     ).toBe("Review the diff\nRun the tests");
   });
 
+  it("matches shortened links in plain messages even when Markdown would parse indented code", () => {
+    const hint = "See example.test/docs now";
+    expect(
+      deriveMessageQuote(textBlock("    See https://example.test/docs now"), hint, "plain-text"),
+    ).toBe(hint);
+  });
+
   it("keeps markup literal for plain-text message roles", () => {
     expect(
       deriveMessageQuote(

@@ -11,7 +11,7 @@ import {
   TEAM_CHAT_RULES_MAX_LENGTH,
   ThinkingLevelSchema,
 } from "@rakazo/contracts";
-import { scheduleCreateBranch } from "./builtin-work.tool-definition.js";
+import { scheduleTimingBranches } from "./builtin-work.tool-definition.js";
 
 const childRoutineTargetProperties = {
   bot_id: { type: "string", description: "Id of a bot in this space." },
@@ -20,13 +20,7 @@ const childRoutineTargetProperties = {
 
 /** Same exactly-one-timing-method rule as schedule_create, without watches, plus the target bot. */
 const createChildRoutineInputSchema = {
-  oneOf: [
-    scheduleCreateBranch(["cron"], childRoutineTargetProperties),
-    scheduleCreateBranch(["every", "unit"], childRoutineTargetProperties),
-    scheduleCreateBranch(["runAt"], childRoutineTargetProperties),
-    scheduleCreateBranch(["delayMinutes"], childRoutineTargetProperties),
-    scheduleCreateBranch(["delaySeconds"], childRoutineTargetProperties),
-  ],
+  oneOf: scheduleTimingBranches(childRoutineTargetProperties),
 };
 
 const fleetBotTargetProperties = {
@@ -44,7 +38,7 @@ export const fleetTools: ConnectorTool[] = [
   {
     name: "skill_read",
     description:
-      "Load a skill (a reusable how-to recipe) by exact name. Call this when a catalog skill matches the user's request, then follow it immediately. When the result lists files, read one by calling again with its path in file.",
+      "Load a skill (a reusable how-to recipe) by exact name. Call this when a catalog skill matches the user's request, then follow it immediately. When the result lists files, read one by calling again with its path in file. A folder holds its files on your computer: run its scripts there.",
     inputSchema: {
       type: "object",
       properties: {
@@ -420,7 +414,7 @@ export const fleetTools: ConnectorTool[] = [
   {
     name: "message_bot",
     description:
-      "Message a teammate directly. For a delegated request or question, your final reply goes back automatically. Never send that result twice. Skip acknowledgements and routine progress.",
+      "Message a teammate directly. Your final reply already answers a delegated request; never send it twice. You relay a teammate's result, so don't ask it to update the user. Skip acknowledgements and routine progress.",
     inputSchema: {
       type: "object",
       properties: {
@@ -539,6 +533,18 @@ export const fleetTools: ConnectorTool[] = [
         reason: { type: "string", maxLength: 200, description: "Shown on the card." },
       },
       required: ["change"],
+      additionalProperties: false,
+    },
+  },
+  {
+    name: "diagnose",
+    description:
+      "Only on request or after a clear Rakazo failure, inspect the previous reply's server timings, tool delays and errors in this chat. Never routine checks. Report evidence, not guesses.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        messageId: { type: "string", description: "Earlier message to inspect instead." },
+      },
       additionalProperties: false,
     },
   },

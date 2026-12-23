@@ -21,6 +21,8 @@ import { ArtifactMediaPager } from "../components/media/artifact-media-pager";
 import { PdfPreview } from "../components/media/pdf-preview";
 import { SandboxedHtmlPreview } from "../components/media/sandboxed-html-preview";
 import { VideoPreview } from "../components/media/video-preview";
+import { GlassIconButton } from "../components/native/glass-icon-button";
+import { NativeActionButton } from "../components/native/native-action-button";
 import { NativeSymbol } from "../components/native/native-symbol";
 import { LoadFailure } from "../components/ui/load-failure";
 import { useSpaceChanges } from "../lib/api/roster-signals";
@@ -39,9 +41,22 @@ import { useFloatingHeaderInset } from "../lib/layout/floating-header";
 import { useSideInsets } from "../lib/layout/side-insets";
 import { presentMessageActionSheet } from "../lib/messages/message-action-sheet";
 import { native, useResolvedAppearance, useThemedStyles } from "../lib/native/native";
+import type { ScreenHeaderIconActionProps } from "../lib/navigation/screen-header";
 import { useScreenHeader } from "../lib/navigation/screen-header";
 import { rpcQuery, useSave } from "../lib/query/query";
 import { useScreenQuery } from "../lib/query/screen-query";
+
+function ArtifactMoreFallback({ label, disabled, onPress }: ScreenHeaderIconActionProps) {
+  return (
+    <GlassIconButton
+      accessibilityLabel={label}
+      ios="ellipsis"
+      android="ellipsis-horizontal"
+      disabled={disabled}
+      onPress={onPress}
+    />
+  );
+}
 
 function artifactUnavailable(error: unknown): boolean {
   const status = errorStatus(error);
@@ -259,7 +274,7 @@ function ArtifactDetail({
           ? [{ text: t`Download`, onPress: () => void exportArtifact(true, isCurrent) }]
           : []),
         { text: t`Share`, onPress: () => void exportArtifact(false, isCurrent) },
-        { text: t`Delete`, onPress: () => confirmDelete(isCurrent) },
+        { text: t`Delete`, destructive: true, onPress: () => confirmDelete(isCurrent) },
       ],
     });
   }
@@ -267,7 +282,14 @@ function ArtifactDetail({
   useScreenHeader({
     title: content?.artifact.name ?? pagerGallery?.find((item) => item.id === activeId)?.name ?? "",
     action: content
-      ? { label: t`More`, onPress: showActions, prominence: "secondary", busy: remove.pending }
+      ? {
+          kind: "icon",
+          label: t`More`,
+          symbol: "ellipsis",
+          onPress: showActions,
+          busy: remove.pending,
+          Fallback: ArtifactMoreFallback,
+        }
       : null,
   });
 
@@ -296,6 +318,10 @@ function ArtifactDetail({
       scrollHeader={scrolling ? versionPicker : undefined}
       name={content.artifact.name}
       onOpenImage={openImage}
+      onShare={() => {
+        const shown = versionContext.current;
+        if (shown) void exportArtifact(false, () => versionContext.current === shown);
+      }}
     />
   ) : (
     <View style={styles.centered}>
@@ -342,11 +368,13 @@ function ArtifactPreview({
   scrollHeader,
   name,
   onOpenImage,
+  onShare,
 }: {
   preview: PreviewContent;
   scrollHeader?: ReactNode;
   name: string;
   onOpenImage: (() => void) | null;
+  onShare: () => void;
 }) {
   const sideInsets = useSideInsets();
   const styles = useThemedStyles(createStyles);
@@ -421,6 +449,13 @@ function ArtifactPreview({
           ? t`This file is too large to preview. Share it to open it in another app.`
           : t`No preview for this file type.`}
       </Text>
+      <NativeActionButton
+        fill={false}
+        label={t`Share`}
+        prominence="secondary"
+        onPress={onShare}
+        style={{ marginTop: 16, alignSelf: "center" }}
+      />
     </View>
   );
 }

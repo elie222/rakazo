@@ -127,6 +127,7 @@ export function NewSpaceDialog({
                       <Checkbox
                         id={`new-space-item-${key(item)}`}
                         checked={chosen.has(key(item))}
+                        disabled={saving}
                         onCheckedChange={(checked) =>
                           setChosen((current) => {
                             const next = new Set(current);
@@ -183,6 +184,7 @@ export function NewSpaceDialog({
           <Input
             id={nameId}
             maxLength={60}
+            disabled={saving}
             value={name}
             onChange={(event) => setName(event.target.value)}
             onKeyDown={(event) => {
@@ -291,6 +293,7 @@ export function NewBotSectionDialog({
             <Input
               id={nameId}
               maxLength={60}
+              disabled={saving}
               value={name}
               onChange={(event) => setName(event.target.value)}
             />
@@ -355,6 +358,7 @@ export function RenameBotSectionDialog({
             <Input
               id={nameId}
               maxLength={60}
+              disabled={saving}
               value={name}
               onChange={(event) => setName(event.target.value)}
               autoFocus

@@ -286,6 +286,7 @@ export class KubernetesSandboxProvider extends ImageComputerSandbox {
       homePath: string;
       providerRef?: string;
       providerKind?: ComputerRef["kind"];
+      resumeOnly?: boolean;
     },
     context: AdapterContext,
   ): Promise<ComputerRef> {
@@ -297,6 +298,14 @@ export class KubernetesSandboxProvider extends ImageComputerSandbox {
     let pod = await this.readPod(podName, context.signal);
     if (pod && pod.metadata?.labels?.[BOT_ID_LABEL] !== request.botId) {
       throw new Error(`Kubernetes pod ${podName} belongs to another bot`);
+    }
+
+    if (
+      request.resumeOnly &&
+      (!pod || pod.metadata?.deletionTimestamp || isTerminalPod(pod)) &&
+      (!this.homeClaim || (pod && !podMountsHome(pod, request.botId, this.homeClaim)))
+    ) {
+      throw computerGoneError("Kubernetes", podName);
     }
 
     if (pod?.metadata?.deletionTimestamp) {
@@ -338,6 +347,8 @@ export class KubernetesSandboxProvider extends ImageComputerSandbox {
           if (existing?.metadata?.labels?.[BOT_ID_LABEL] !== request.botId) {
             throw new Error(`Kubernetes pod ${podName} belongs to another bot`);
           }
+          if (request.resumeOnly && !podMountsHome(existing, request.botId, this.homeClaim))
+            throw computerGoneError("Kubernetes", podName);
         }
       }
 

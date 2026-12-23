@@ -8,6 +8,12 @@ describe("providerQuotaResetAt", () => {
     `429 ${JSON.stringify({ error: { message: "Rate limit exceeded: free-models-per-day", code: 429, metadata: { headers } } })}`;
 
   it.each([
+    ["a provider reset time", JSON.stringify({ error: { resets_at: tomorrow / 1000 } }), tomorrow],
+    [
+      "a provider reset delay",
+      JSON.stringify({ error: { resets_in_seconds: 7200 } }),
+      now + 7_200_000,
+    ],
     ["an epoch in milliseconds", body({ "X-RateLimit-Reset": String(tomorrow) }), tomorrow],
     ["an epoch in seconds", body({ "X-RateLimit-Reset": String(tomorrow / 1000) }), tomorrow],
     ["a Retry-After in seconds", body({ "Retry-After": "7200" }), now + 7_200_000],

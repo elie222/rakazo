@@ -1,3 +1,5 @@
+import { sliceWellFormed } from "@rakazo/core";
+
 /** How a message the bot itself wrote is labeled when the chat is replayed to a new session. */
 export const OWN_SPEAKER = "You";
 /** How a person's message is labeled when nothing names them. */
@@ -25,7 +27,7 @@ export function conversationClose(fresh: boolean): string {
 /** Where an image came from, as the list of a message's images names it. */
 export function imageSource(line: string | undefined): string {
   return line
-    ? `From ${line.length > 80 ? `${line.slice(0, 80)}…` : line}`
+    ? `From ${line.length > 80 ? `${sliceWellFormed(line, 80)}…` : line}`
     : "Attached to this message";
 }
 

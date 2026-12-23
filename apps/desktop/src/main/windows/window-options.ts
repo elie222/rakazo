@@ -98,11 +98,13 @@ export const APP_WINDOW_MIN_HEIGHT = 480;
 
 /** Opens as a window inside the screen's work area rather than filling it. */
 export function browserWindowOptions(platform: NodeJS.Platform, workArea: WorkArea) {
+  const minWidth = Math.min(APP_WINDOW_MIN_WIDTH, workArea.width);
+  const minHeight = Math.min(APP_WINDOW_MIN_HEIGHT, workArea.height);
   return {
-    width: Math.min(1280, Math.round(workArea.width * 0.8)),
-    height: Math.min(840, Math.round(workArea.height * 0.85)),
-    minWidth: Math.min(APP_WINDOW_MIN_WIDTH, workArea.width),
-    minHeight: Math.min(APP_WINDOW_MIN_HEIGHT, workArea.height),
+    width: Math.max(minWidth, Math.min(1280, Math.round(workArea.width * 0.8))),
+    height: Math.max(minHeight, Math.min(840, Math.round(workArea.height * 0.85))),
+    minWidth,
+    minHeight,
     ...windowChrome(platform),
   };
 }

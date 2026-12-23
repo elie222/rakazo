@@ -147,7 +147,9 @@ describe("finalizeRun", () => {
             attemptId: "attempt-1",
             leaseOwner: "worker-1",
             leaseFence: 1,
-            ...(outcome === "failed" ? { outcome, error: "failed" } : { outcome, blocks: [] }),
+            ...(outcome === "failed"
+              ? { outcome, error: "failed" }
+              : { outcome, blocks: [], explicitSilence: true }),
           },
           { publish } as never,
         ),
@@ -157,6 +159,13 @@ describe("finalizeRun", () => {
         where: { runId: "run-1", kind: "runtime_checkpoint", status: "runtime_checkpoint" },
       });
       expect(createEvent).toHaveBeenCalledOnce();
+      if (outcome === "completed")
+        expect(createEvent).toHaveBeenCalledWith({
+          data: expect.objectContaining({
+            type: "run.completed",
+            payload: expect.objectContaining({ explicitSilence: true }),
+          }),
+        });
       expect(publish.mock.calls.map(([topic]) => topic)).toEqual([
         "thread:thread-1",
         "space-changes:space-1",
@@ -3388,7 +3397,7 @@ describe("answerRunInput approvals", () => {
     );
   });
 
-  it("records one-time approval when answering always on an older MCP resume card", async () => {
+  async function answerScopedApproval(answer: string, emailRecipients?: string[]) {
     const tx = {
       $queryRaw: vi.fn().mockResolvedValue([{ id: "thread-1" }]),
       message: {
@@ -3398,7 +3407,8 @@ describe("answerRunInput approvals", () => {
             {
               kind: "ask",
               approvalEffectId: "effect-1",
-              text: "Allow Demo resume?",
+              text: "Allow?",
+              emailRecipients,
               status: "pending",
               actions: [
                 { id: "allow", label: "Allow once" },
@@ -3422,13 +3432,15 @@ describe("answerRunInput approvals", () => {
         findFirst: vi.fn().mockResolvedValue({
           id: "effect-1",
           status: "intended",
-          kind: "installed__install-1__resume",
+          kind: emailRecipients ? "send_email" : "installed__install-1__resume",
           request: { executionId: "exec-1" },
           batchActions: null,
         }),
         updateMany: vi.fn().mockResolvedValue({ count: 1 }),
         update: vi.fn().mockResolvedValue({ id: "effect-1" }),
       },
+      user: { findUnique: async () => ({ botEmailOwnerApprovals: true }) },
+      botEmailAddress: { findFirst: async () => ({ allowedRecipients: [] }), update: vi.fn() },
       space: {
         findUniqueOrThrow: async () => ({ organization: { allowPermanentApprovals: true } }),
       },
@@ -3460,12 +3472,41 @@ describe("answerRunInput approvals", () => {
           runId: "run-1",
           messageId: "message-1",
           answeredByUserId: "user-1",
-          answer: "always",
+          answer,
         },
         new TestFanout(),
       ),
     ).resolves.toBe(true);
 
+    expect(tx.userActionApprovalRule.upsert).not.toHaveBeenCalled();
+    expect(tx.actionApprovalRule.upsert).not.toHaveBeenCalled();
+    return tx;
+  }
+
+  it.each(["allow", "always", "deny"])(
+    "scopes a recipient decision to the send or mailbox (%s)",
+    async (answer) => {
+      const emailRecipients = ["copy@example.test"];
+      const tx = await answerScopedApproval(answer, emailRecipients);
+      expect(tx.externalEffect.updateMany).toHaveBeenCalledWith(
+        expect.objectContaining({
+          data:
+            answer === "deny"
+              ? { status: "denied" }
+              : { status: "approved", approvedEmailRecipients: emailRecipients },
+        }),
+      );
+      if (answer === "always")
+        expect(tx.botEmailAddress.update).toHaveBeenCalledWith({
+          where: { botId: "bot-1" },
+          data: { allowedRecipients: emailRecipients },
+        });
+      else expect(tx.botEmailAddress.update).not.toHaveBeenCalled();
+    },
+  );
+
+  it("records one-time approval when answering always on an older MCP resume card", async () => {
+    const tx = await answerScopedApproval("always");
     expect(tx.externalEffect.updateMany).toHaveBeenCalledWith({
       where: { id: "effect-1", status: { in: ["intended"] } },
       data: { status: "approved" },
@@ -3474,8 +3515,6 @@ describe("answerRunInput approvals", () => {
       where: { id: "message-1" },
       data: { blocks: [expect.objectContaining({ status: "answered", answer: "allow" })] },
     });
-    expect(tx.userActionApprovalRule.upsert).not.toHaveBeenCalled();
-    expect(tx.actionApprovalRule.upsert).not.toHaveBeenCalled();
   });
 
   it("does not let another workspace member create an always-allow rule for the run owner", async () => {

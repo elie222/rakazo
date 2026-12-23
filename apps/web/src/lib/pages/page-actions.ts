@@ -39,9 +39,9 @@ export function pageMutationOptions(queries: SpaceQueries, queryClient: QueryCli
         queries.pages.setVisibility.call(input),
       onSuccess: (
         result: Pick<PageDetail, "visibility" | "shareUrl">,
-        input: { pageId: string },
+        input: Parameters<typeof queries.pages.setVisibility.call>[0],
       ) => {
-        patch(input.pageId, result);
+        patch(input.pageId, { ...result, spaceWide: input.spaceAccess !== undefined });
         void relist();
       },
       onError: reconcile,

@@ -22,7 +22,7 @@ describe("connector tool labels", () => {
 
   it("finds a tool under the name the model calls it", () => {
     const renamed: ConnectorTool = { ...search, name: "VENDOR SEARCH" };
-    const byAgentName = agentToolDefinitions([renamed]);
+    const byAgentName = agentToolDefinitions([renamed], "bot");
     expect(describeToolActivity("VENDOR_SEARCH", {}, (name) => byAgentName.get(name))).toBe(
       "Finding tools",
     );

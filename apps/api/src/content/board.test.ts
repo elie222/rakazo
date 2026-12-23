@@ -164,7 +164,7 @@ it.each([
   const { client } = meDeps(stored);
   await expect(client.me()).resolves.toMatchObject({
     labs,
-    labsAvailable: ["mail", "calendar", "board", "collections", "brief_updates"],
+    labsAvailable: ["mail", "calendar", "board", "collections"],
     ticketBoardEnabled,
   });
 });
@@ -173,7 +173,7 @@ it("reports a feature the deployment turns on as on and not switchable", async (
   const { client } = meDeps([], ["board"]);
   await expect(client.me()).resolves.toMatchObject({
     labs: ["board"],
-    labsAvailable: ["mail", "calendar", "collections", "brief_updates"],
+    labsAvailable: ["mail", "calendar", "collections"],
     ticketBoardEnabled: true,
   });
 });
@@ -191,7 +191,7 @@ it("labToggle updates one feature while preserving other and unknown stored lab 
   await expect(
     client.preferences.update({ labToggle: { feature: "board", enabled: true } }),
   ).resolves.toMatchObject({
-    labs: ["board", "brief_updates"],
+    labs: ["board"],
     ticketBoardEnabled: true,
   });
   expect(update).toHaveBeenCalledWith({
@@ -202,7 +202,7 @@ it("labToggle updates one feature while preserving other and unknown stored lab 
   await expect(
     client.preferences.update({ labToggle: { feature: "board", enabled: false } }),
   ).resolves.toMatchObject({
-    labs: ["brief_updates"],
+    labs: [],
     ticketBoardEnabled: false,
   });
   expect(update).toHaveBeenLastCalledWith({

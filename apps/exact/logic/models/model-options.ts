@@ -1,4 +1,5 @@
 import type { ModelSettings, ThinkingLevel } from "@rakazo/contracts";
+import { connectedModelLabel } from "@rakazo/contracts/model-backups";
 import {
   MAX_MODEL_CONTEXT_WINDOW,
   MAX_MODEL_MAX_TOKENS,
@@ -78,7 +79,7 @@ export const modelOptionsSources: Pick<Sources, "modelOptions" | "saveModelOptio
     return {
       loaded: true,
       gone: false,
-      title: entry?.label ?? modelId,
+      title: connectedModelLabel(credential, modelId, entry),
       contextWindow: saved.contextWindow,
       maxTokens: saved.maxTokens,
       contextDefault: defaults.contextWindow?.toString() ?? "",

@@ -12,6 +12,7 @@ import { NativeCalendarRequest } from "../native-device/native-device.js";
 import { CalendarResponse } from "../personal-calendar/personal-calendar.js";
 import { botId } from "../rpc/inputs.js";
 import { SpaceChangeKind } from "../spaces/space.js";
+import { CodeModeActivity } from "./code-mode.js";
 import { ProductEventSchema } from "./events.js";
 import {
   ExternalConversationAsksSchema,
@@ -23,6 +24,7 @@ import { SEARCH_QUERY_MAX_LENGTH, SearchQueryOutputSchema } from "./search.js";
 import { ChatAlertSchema, ThreadMessagePageSchema, ThreadSnapshotSchema } from "./thread.js";
 import { CartItemSchema, PinnedMessageSchema } from "./thread-message.js";
 import {
+  chatTarget,
   threadSendInput,
   threadSendOutput,
   threadSendWithRoutinesInput,
@@ -65,20 +67,26 @@ const answersOrDismisses = (input: CardAnswer) =>
 const ANSWERS_OR_DISMISSES = "Send either an answer or a dismissal";
 
 const externalConversationTarget = z.object({ externalConversationId: Id });
-const cartTarget = threadTarget.safeExtend({ expectedThreadId: Id });
+const cartTarget = chatTarget.safeExtend({ expectedThreadId: Id });
 
 export const threadsRpc = {
   threads: {
-    head: oc.input(threadTarget).output(
+    sideChats: oc
+      .input(botId)
+      .output(z.array(z.object({ id: Id, messageId: Id, question: z.string() }))),
+    startSideChat: oc
+      .input(botId.extend({ messageId: Id, clientNonce: Id.max(200).optional() }))
+      .output(z.object({ id: Id })),
+    head: oc.input(chatTarget).output(
       z.object({
         threadId: Id,
         cursor: z.number().int().min(-1),
       }),
     ),
-    get: oc.input(threadTarget).output(ThreadSnapshotSchema),
+    get: oc.input(chatTarget).output(ThreadSnapshotSchema),
     messages: oc
       .input(
-        threadTarget.safeExtend({
+        chatTarget.safeExtend({
           before: z.number().int().nonnegative().optional(),
           includePeerRuns: z.boolean().optional(),
           includePeerReceipts: z.boolean().optional(),
@@ -91,12 +99,15 @@ export const threadsRpc = {
         }),
       )
       .output(ThreadMessagePageSchema),
+    codeModeActivity: oc
+      .input(z.object({ threadId: Id, messageId: Id }))
+      .output(z.array(CodeModeActivity)),
     /** The whole chat as a Markdown file, for anyone who can read it. */
     exportMarkdown: oc
       .input(threadTarget)
       .output(z.object({ fileName: z.string(), markdown: z.string() })),
     subscribe: oc
-      .input(threadTarget.safeExtend({ cursor: z.number().int().min(-1) }))
+      .input(chatTarget.safeExtend({ cursor: z.number().int().min(-1) }))
       .output(eventIterator(ProductEventSchema)),
     send: oc.input(threadSendInput).output(threadSendOutput),
     /**
@@ -127,12 +138,15 @@ export const threadsRpc = {
         }),
       )
       .output(z.object({ accepted: z.boolean() })),
-    pins: oc.input(threadTarget).output(z.array(PinnedMessageSchema)),
+    diagnose: oc
+      .input(chatTarget.safeExtend({ messageId: Id.optional(), expectedThreadId: Id.optional() }))
+      .output(z.string().nullable()),
+    pins: oc.input(chatTarget).output(z.array(PinnedMessageSchema)),
     createReplyPage: oc
-      .input(threadTarget.safeExtend({ messageId: Id }))
+      .input(chatTarget.safeExtend({ messageId: Id }))
       .output(z.object({ pageId: Id })),
     setPin: oc
-      .input(threadTarget.safeExtend({ messageId: Id, pinned: z.boolean() }))
+      .input(chatTarget.safeExtend({ messageId: Id, pinned: z.boolean() }))
       .output(z.object({ ok: z.literal(true) })),
     cart: oc
       .input(cartTarget.safeExtend({ checkout: z.object({ botId: Id.optional() }).optional() }))
@@ -154,7 +168,7 @@ export const threadsRpc = {
       .output(z.object({ ok: z.literal(true) })),
     react: oc
       .input(
-        threadTarget.safeExtend({
+        chatTarget.safeExtend({
           messageId: Id,
           reaction: MessageReactionSchema,
           clientNonce: z.string().min(1).max(200),
@@ -162,14 +176,14 @@ export const threadsRpc = {
       )
       .output(z.object({ ok: z.literal(true), runIds: z.array(Id).optional() })),
     skipImage: oc
-      .input(threadTarget.safeExtend({ messageId: Id, artifactId: Id }))
+      .input(chatTarget.safeExtend({ messageId: Id, artifactId: Id }))
       .output(z.object({ ok: z.literal(true) })),
-    stop: oc.input(threadTarget).output(z.object({ ok: z.literal(true) })),
+    stop: oc.input(chatTarget).output(z.object({ ok: z.literal(true) })),
     /** Runs a failed reply again from the message that started it. */
-    retry: oc.input(threadTarget.safeExtend({ runId: Id })).output(z.object({ runId: Id })),
+    retry: oc.input(chatTarget.safeExtend({ runId: Id })).output(z.object({ runId: Id })),
     // Its own route, so a server without it refuses rather than stopping the whole chat.
     stopHelper: oc
-      .input(threadTarget.safeExtend({ messageId: Id }))
+      .input(chatTarget.safeExtend({ messageId: Id }))
       .output(z.object({ ok: z.literal(true) })),
     followUp: oc
       .input(
@@ -241,7 +255,7 @@ export const threadsRpc = {
     clear: oc.input(threadTarget).output(z.object({ ok: z.literal(true) })),
     answer: oc
       .input(
-        threadTarget
+        chatTarget
           .safeExtend({
             ...answerFields,
             /** The chat a call is in; refused when the bot's chat for this person moved. */
@@ -267,7 +281,7 @@ export const threadsRpc = {
     /** `unreadAfterSeq`: the seq read up to before this call, null when nothing was unread. */
     markRead: oc
       .input(
-        threadTarget.safeExtend({
+        chatTarget.safeExtend({
           // Highest sequence the client has actually rendered. Caps the advance so a cached
           // transcript cannot acknowledge unseen messages (rakazo#8449); omitted reads to latest.
           displayedSeq: z.number().int().nonnegative().optional(),
@@ -282,7 +296,7 @@ export const threadsRpc = {
       ),
     /** With `messageId`, the chat reads as unread from that message: the next open puts New above it. */
     markUnread: oc
-      .input(threadTarget.and(z.object({ messageId: Id.optional() })))
+      .input(chatTarget.and(z.object({ messageId: Id.optional() })))
       .output(z.object({ ok: z.literal(true) })),
     /** Hides the chat from the caller's list until `until`; null wakes it now. */
     snooze: oc

@@ -146,7 +146,7 @@ export class LiveVoiceLink {
 
   /** Sends a message that is worth nothing later, so it is not kept for a lost connection. */
   send(message: LiveVoiceClientMessage): void {
-    if (this.socket?.readyState !== OPEN) return;
+    if (this.over || this.socket?.readyState !== OPEN) return;
     this.socket.send(JSON.stringify(message));
     if (message.type === "audio") this.host.onAudioSent?.();
   }

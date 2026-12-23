@@ -48,6 +48,7 @@ export const TR_MESSAGES: Record<string, string> = {
   "Checking for Updates…": "Güncellemeler Denetleniyor…",
   "Downloading Update…": "Güncelleme İndiriliyor…",
   "Restart to Update…": "Güncellemek İçin Yeniden Başlat…",
+  "Installing Update…": "Güncelleme Yükleniyor…",
   "Downloading Rakazo {version}…": "Rakazo {version} indiriliyor…",
   "Rakazo {version} is ready to install.": "Rakazo {version} yüklenmeye hazır.",
   Restart: "Yeniden Başlat",
@@ -74,6 +75,9 @@ export const TR_MESSAGES: Record<string, string> = {
     "Siz konuşurken ses hizmeti sağlayıcınızın {app} uygulamasının içeriğini okumasına ve uygulamayı kontrol etmesine izin verilsin mi?",
   "It will receive your audio and window text, and may see images of the whole app window.":
     "Sağlayıcı sesinizi ve penceredeki metni alır. Ayrıca uygulama penceresinin tamamının görüntülerini görebilir.",
+  "Allow hands-free Live on this device": "Bu cihazda eller serbest Live kullanımına izin ver",
+  "Hands-free Live can switch apps, click and fill empty fields without asking. Nearby voices or misleading screens could trigger actions.":
+    "Eller serbest modunda Live, onay istemeden uygulamalar arasında geçiş yapabilir, tıklayabilir ve boş alanları doldurabilir. Yakındaki sesler veya ekrandaki yanıltıcı içerikler işlemleri tetikleyebilir.",
   "Allow and start Live": "İzin ver ve Live’ı başlat",
   "Allow {provider} to control apps when you start Live?":
     "Live’ı başlattığınızda {provider} uygulamaları kontrol edebilsin mi?",

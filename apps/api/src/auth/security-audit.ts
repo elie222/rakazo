@@ -50,6 +50,7 @@ export const AUDITED_PROCEDURES: Record<string, AuditedProcedure> = {
   "mcp.servers.create": { type: "credential.created", kind: "mcp" },
   "mcp.servers.addAccount": { type: "credential.created", kind: "mcp" },
   "mcp.servers.createForBots": { type: "credential.created", kind: "mcp" },
+  "mcp.servers.createInSpaces": { type: "credential.created", kind: "mcp" },
   "mcp.servers.connect": { type: "credential.created", kind: "mcp", fields: ["botId"] },
   "mcp.servers.update": { type: "credential.changed", kind: "mcp", fields: ["id"] },
   "mcp.servers.save": { type: "credential.changed", kind: "mcp", fields: ["id"] },
@@ -65,6 +66,16 @@ export const AUDITED_PROCEDURES: Record<string, AuditedProcedure> = {
     fields: ["connectionId"],
   },
   "integrationSetup.save": { type: "credential.changed", kind: "integration_provider" },
+  "cloudAccounts.connect": {
+    type: "credential.changed",
+    kind: "cloud_account",
+    fields: ["provider"],
+  },
+  "cloudAccounts.disconnect": {
+    type: "credential.deleted",
+    kind: "cloud_account",
+    fields: ["provider"],
+  },
   "agentSecrets.put": { type: "credential.changed", kind: "agent_secret" },
   "agentSecrets.remove": { type: "credential.deleted", kind: "agent_secret", fields: ["id"] },
   "botSecrets.put": {

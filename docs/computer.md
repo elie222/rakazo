@@ -99,7 +99,8 @@ where it can. Unsaved work is lost.
 In the [desktop app](./desktop-app.md), bots can also run commands and use apps on the computer the
 app is installed on. Turn on **Let bots use this computer** in **Settings → Computers** under
 **Your devices**. This works with Rakazo Cloud, an HTTPS server you connect to, and a
-loopback server.
+loopback server. If you run Rakazo locally, choose **Sandbox** in **Computer Access…** in the
+app menu first. Pairing then leaves each bot’s Private or Team computer in place.
 Using apps on screen works on Mac and Windows; on a Mac, allow Rakazo under **Accessibility** and
 **Screen Recording** in System Settings.
 Bots can use the Mac's Calendar without this; see

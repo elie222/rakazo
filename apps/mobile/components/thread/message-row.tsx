@@ -1,6 +1,7 @@
 import { useLingui } from "@lingui/react/macro";
 import { markdownCodeBlocks } from "@rakazo/chat-ui/native";
 import { canSwipeToReply } from "@rakazo/chat-ui/reply-swipe";
+import { UserMarkdownContext, useUserMarkdown } from "@rakazo/chat-ui/user-markdown";
 import type {
   BotAvatarSet,
   LoginFieldInput,
@@ -221,6 +222,16 @@ export const MessageRow = memo(function MessageRow({
   }, [hasLike]);
   const displayedReactions = new Map(messageReactions);
   if (optimisticLike && !hasLike) displayedReactions.set("👍", 1);
+  // A reply's quote comments show under its quotes, not again in its text.
+  const ownMessage = useMemo(
+    () =>
+      message.replyQuotes?.length
+        ? { ...message, blocks: blocksWithoutQuoteComments(message.blocks, message.replyQuotes) }
+        : message,
+    [message],
+  );
+
+  const markdown = useUserMarkdown(message.role === "user" ? ownMessage.blocks : undefined);
   const { actionProps, menu, onMenuAction, likeMessage } = useMemo<{
     actionProps: MessageActionProps;
     menu: ReturnType<typeof buildMessageContextMenu>;
@@ -228,6 +239,14 @@ export const MessageRow = memo(function MessageRow({
     likeMessage?: () => void;
   }>(() => {
     const messageText = selectableMessageText(message);
+    const formatAction = markdown
+      ? {
+          name: "format",
+          text: markdown.original ? t`Show formatted` : t`Show original`,
+          icon: "code-outline" as const,
+          onPress: markdown.toggle,
+        }
+      : undefined;
     const includeQuote =
       !readOnly &&
       !message.id.startsWith("progress:") &&
@@ -331,6 +350,7 @@ export const MessageRow = memo(function MessageRow({
       ...(includeSpeak ? [{ name: "speak", text: t`Speak message`, onPress: speakMessage }] : []),
       ...(includeSelect ? [{ name: "select", text: t`Select text`, onPress: select }] : []),
       ...(sharePage ? [sharePage] : []),
+      ...(formatAction ? [formatAction] : []),
       { name: "copy", text: t`Copy`, onPress: copy },
       ...(includeSelectMessages
         ? [{ name: "selectMessages", text: t`Select messages`, onPress: selectMessages }]
@@ -367,6 +387,7 @@ export const MessageRow = memo(function MessageRow({
         copyId: includeCopyId,
       },
     });
+    if (formatAction) menu.push({ id: formatAction.name, title: formatAction.text });
     if (sharePage) menu.push({ id: sharePage.name, title: sharePage.text });
     menu.push(...imageActions.map(({ name, text }) => ({ id: name, title: text })));
     const openSheet = (event: GestureResponderEvent) =>
@@ -411,6 +432,7 @@ export const MessageRow = memo(function MessageRow({
           ],
           [
             ...(sharePage ? [sharePage] : []),
+            ...(formatAction ? [formatAction] : []),
             { name: "copy", text: t`Copy`, icon: "copy-outline" as const, onPress: copy },
             ...imageActions.map((action) => ({ ...action, icon: "image-outline" as const })),
             ...(includeSelectMessages
@@ -481,6 +503,7 @@ export const MessageRow = memo(function MessageRow({
         }
         if (id === "reply") reply();
         if (id === sharePage?.name) sharePage.onPress();
+        if (id === formatAction?.name) formatAction.onPress();
         if (id === "copy") copy();
         if (id === "copyId") copyId();
         if (id === "quote") quote();
@@ -504,6 +527,7 @@ export const MessageRow = memo(function MessageRow({
     };
   }, [
     message,
+    markdown,
     actions,
     markedUnread,
     pinned,
@@ -517,15 +541,6 @@ export const MessageRow = memo(function MessageRow({
     hasLike,
     optimisticLike,
   ]);
-  // A reply's quote comments show under its quotes, not again in its text.
-  const ownMessage = useMemo(
-    () =>
-      message.replyQuotes?.length
-        ? { ...message, blocks: blocksWithoutQuoteComments(message.blocks, message.replyQuotes) }
-        : message,
-    [message],
-  );
-
   const layout = messageRowLayout(message.blocks, { activityBotId, inGroup, columnWidth });
   const choosable = selecting && canSelectMessage(message);
   const inlineControls = messageHasInlineControls(message.blocks);
@@ -554,7 +569,7 @@ export const MessageRow = memo(function MessageRow({
           flexDirection: "row",
           alignItems: "flex-start",
           gap: 8,
-          justifyContent: message.role === "user" ? "flex-end" : "flex-start",
+          justifyContent: message.role === "user" && !authorName ? "flex-end" : "flex-start",
         }}
       >
         {activityBotId ? (
@@ -624,50 +639,52 @@ export const MessageRow = memo(function MessageRow({
             onDoubleTap={inlineControls ? undefined : likeMessage}
           >
             <ThreadReadOnlyContext.Provider value={readOnly}>
-              <MessageBubble
-                quoteLines={
-                  message.replyQuotes?.length ? (
-                    <QuoteLines
-                      quotes={message.replyQuotes}
-                      color={
-                        authorName || message.role !== "user"
-                          ? tokens.foreground
-                          : (userBubble?.foreground ?? tokens.chatUserForeground)
-                      }
-                      onJump={actions.jump}
-                      actionProps={actionProps}
-                      hasBody={Boolean(blockText(ownMessage))}
-                    />
-                  ) : undefined
-                }
-                mentions={mentions}
-                botId={bubbleBotId}
-                groupId={groupId}
-                message={ownMessage}
-                authorName={authorName}
-                botName={botName}
-                hideSenderLabel={hideSenderLabel}
-                showBotSenderName={showBotSenderName}
-                bots={bots}
-                members={members}
-                canAnswer={canAnswer}
-                separateAnswers={separateAnswers}
-                canDismiss={canDismiss}
-                onAnswer={actions.answer}
-                onOpenBot={actions.openBot}
-                onOpenComputer={actions.openComputer}
-                onChoiceDismissed={onChoiceDismissed}
-                onPreviewFile={actions.previewFile}
-                onPreviewImage={onPreviewImage}
-                imageStackMaxWidth={layout.menuMaxWidth - selectionInset}
-                peerExchange={peerExchange}
-                onOpenPeerChat={actions.openPeerChat}
-                actionProps={actionProps}
-                attachmentSwipe={swipe.attachmentSwipe}
-                surfaceGestures={Boolean(likeMessage || swipe.onSwipeStart)}
-                onHelperToggle={actions.helperToggle}
-                userBubble={userBubble}
-              />
+              <UserMarkdownContext.Provider value={markdown}>
+                <MessageBubble
+                  quoteLines={
+                    message.replyQuotes?.length ? (
+                      <QuoteLines
+                        quotes={message.replyQuotes}
+                        color={
+                          authorName || message.role !== "user"
+                            ? tokens.foreground
+                            : (userBubble?.foreground ?? tokens.chatUserForeground)
+                        }
+                        onJump={actions.jump}
+                        actionProps={actionProps}
+                        hasBody={Boolean(blockText(ownMessage))}
+                      />
+                    ) : undefined
+                  }
+                  mentions={mentions}
+                  botId={bubbleBotId}
+                  groupId={groupId}
+                  message={ownMessage}
+                  authorName={authorName}
+                  botName={botName}
+                  hideSenderLabel={hideSenderLabel}
+                  showBotSenderName={showBotSenderName}
+                  bots={bots}
+                  members={members}
+                  canAnswer={canAnswer}
+                  separateAnswers={separateAnswers}
+                  canDismiss={canDismiss}
+                  onAnswer={actions.answer}
+                  onOpenBot={actions.openBot}
+                  onOpenComputer={actions.openComputer}
+                  onChoiceDismissed={onChoiceDismissed}
+                  onPreviewFile={actions.previewFile}
+                  onPreviewImage={onPreviewImage}
+                  imageStackMaxWidth={layout.menuMaxWidth - selectionInset}
+                  peerExchange={peerExchange}
+                  onOpenPeerChat={actions.openPeerChat}
+                  actionProps={actionProps}
+                  attachmentSwipe={swipe.attachmentSwipe}
+                  surfaceGestures={Boolean(likeMessage || swipe.onSwipeStart)}
+                  onHelperToggle={actions.helperToggle}
+                  userBubble={userBubble}
+                />
+              </UserMarkdownContext.Provider>
             </ThreadReadOnlyContext.Provider>
           </MessageContextMenu>
           {message.blocks.map((block) =>
@@ -687,7 +704,7 @@ export const MessageRow = memo(function MessageRow({
                 flexWrap: "wrap",
                 gap: 4,
                 marginTop: 4,
-                justifyContent: message.role === "user" ? "flex-end" : "flex-start",
+                justifyContent: message.role === "user" && !authorName ? "flex-end" : "flex-start",
               }}
             >
               {[...displayedReactions].map(([emoji, count]) => (

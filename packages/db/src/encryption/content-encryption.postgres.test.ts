@@ -8,7 +8,9 @@ import { createDb } from "../database/client.js";
 import { runAsSystem } from "../database/row-security.js";
 import type { ContentExportRecord } from "../history/content-export.js";
 import { exportContent } from "../history/content-export.js";
+import { createChatHistoryPruner } from "../history/history-retention.js";
 import { readHistory, searchHistory } from "../history/history-retrieval.js";
+import { codeModeRecorder, readCodeModeActivity } from "../threads/code-mode.js";
 import { appendEventInTransaction } from "../threads/events.js";
 import { createThreadMessage, createThreadMessageInTransaction } from "../threads/messages.js";
 import { claimSteering } from "../threads/thread-steering.js";
@@ -171,6 +173,62 @@ describePostgres("content encryption (PostgreSQL)", () => {
       } finally {
         await prisma.organization.delete({ where: { id: spaceId } });
       }
+    }));
+
+  it("opens sealed Code Mode records only for the originating message owner and thread", () =>
+    runAsSystem("activity fixture", async () => {
+      const task = await prisma.task.create({
+        data: { ...scope, prompt: "test", status: "completed" },
+      });
+      const run = await prisma.run.create({
+        data: {
+          ...scope,
+          taskId: task.id,
+          trigger: "user",
+          status: "completed",
+          leaseOwner: "worker",
+          leaseFence: 2,
+        },
+      });
+      const message = await createThreadMessage(prisma, {
+        threadId,
+        botId,
+        role: "bot",
+        runId: run.id,
+        blocks: [{ kind: "text", text: "Test" }],
+      });
+      const item = {
+        source: "return 123",
+        replay: false,
+        calls: [],
+        durationMs: 7,
+        inputBytes: 0,
+        outputBytes: 3,
+        outcome: "returned",
+      };
+      await codeModeRecorder(prisma, run, "worker", 1)(item);
+      expect(await readCodeModeActivity(prisma, scope, message.id, threadId)).toEqual([]);
+      await codeModeRecorder(prisma, run, "worker", 2)(item);
+      expect(
+        (await raw.query('SELECT "codeModeActivity" FROM tasks WHERE id=$1', [task.id])).rows[0]
+          .codeModeActivity,
+      ).toMatch(/^rkz1:/);
+      expect(await readCodeModeActivity(prisma, scope, message.id, threadId)).toEqual([item]);
+      expect(
+        await readCodeModeActivity(prisma, { ...scope, userId: "other" }, message.id, threadId),
+      ).toEqual([]);
+      expect(await readCodeModeActivity(prisma, scope, message.id, "other")).toEqual([]);
+      await prisma.task.update({ where: { id: task.id }, data: { createdAt: new Date(0) } });
+      expect(await readCodeModeActivity(prisma, scope, message.id, threadId)).toEqual([]);
+      await createChatHistoryPruner(prisma, null)();
+      expect(
+        (
+          await prisma.task.findUniqueOrThrow({
+            where: { id: task.id },
+            select: { codeModeActivity: true },
+          })
+        ).codeModeActivity,
+      ).toBeNull();
     }));
 
   it("seals saved scripts on completion and only opens them for explicit run lookups", () =>

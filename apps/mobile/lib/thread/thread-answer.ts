@@ -4,6 +4,7 @@ import type { MobileMessage } from "../api/mobile-types";
 import { hapticSuccess } from "../native/haptics";
 
 export type ThreadAnswerContext = {
+  sideThreadId?: string;
   botId: string | undefined;
   groupId: string | undefined;
   readOnly: boolean;
@@ -18,6 +19,7 @@ export type ThreadAnswerContext = {
 export async function answerThreadMessage(
   {
     botId,
+    sideThreadId,
     groupId,
     readOnly,
     rpc,
@@ -36,7 +38,7 @@ export async function answerThreadMessage(
   markRead();
   try {
     await rpc("threads/answer", {
-      ...(groupId ? { groupId } : { botId }),
+      ...(groupId ? { groupId } : { botId, sideThreadId }),
       runId: message.runId,
       messageId: message.id,
       answer,

@@ -14,7 +14,7 @@ import { recordAuditEventInTransaction } from "../account/audit-events.js";
 import { isOwnerRole } from "../billing/billing.js";
 import type { Prisma, PrismaClient } from "../database/client.js";
 import { runAsSystemInTransaction } from "../database/row-security.js";
-import { personalOrOrganizationItemIn } from "./organization-items.js";
+import { mcpServerIn } from "./organization-items.js";
 import { organizationPolicyForSpace } from "./organization-policy.js";
 import { isSpaceOwner, requireSpaceOwner } from "./space-members.js";
 
@@ -89,7 +89,7 @@ async function allowedMcpServerWhere(
 export async function enabledMcpServerIn(db: PolicyDb, scope: SpaceRef) {
   return {
     enabled: true,
-    ...personalOrOrganizationItemIn(scope),
+    ...mcpServerIn(scope),
     AND: [await allowedMcpServerWhere(db, scope.spaceId)],
   };
 }

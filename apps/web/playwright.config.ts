@@ -16,6 +16,7 @@ const skipHeavy = process.env.E2E_SKIP_HEAVY === "1";
 const heavySpecs = ["page-browser", "pages"];
 const prSmokeSpecs = [
   "golden.spec.ts",
+  "account/desktop-checkout.spec.ts",
   "account/first-account-setup.spec.ts",
   "account/onboarding-model-required.spec.ts",
   "approvals/consequential-approval.spec.ts",
@@ -33,6 +34,7 @@ const prSmokeSpecs = [
   "computers/computer-boot-leave.spec.ts",
   "pages/page-web-app.spec.ts",
   "settings/integration-setup.spec.ts",
+  "settings/trusted-link-sites-settings.spec.ts",
   "shell/point-ask.spec.ts",
   "shell/space-switch.spec.ts",
   "spaces/spaces.spec.ts",
