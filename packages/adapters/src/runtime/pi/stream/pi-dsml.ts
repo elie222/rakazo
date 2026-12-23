@@ -5,13 +5,20 @@ import { assistantText } from "../pi-runtime-errors.js";
 export const DSML_ERROR = "Tool call validation failed: provider returned DSML in reply text";
 
 const openings = ["<|DSML|calls>", "<|DSML|function_calls>", "<|DSML|tool_calls>"];
+// A Markdown code span: a backtick run, then the next run of exactly the same length.
+const codeSpan = /(?<!`)(`+)(?!`)[\s\S]*?(?<!`)\1(?!`)/g;
+
+function hasOpening(text: string) {
+  const compact = text.replace(/[ \t]/g, "").replaceAll("｜", "|");
+  return openings.some((tag) => compact.includes(tag));
+}
 
 class CallDetector {
   private prefix = "";
   private source = "";
   private line = 1;
   private lineStart = 0;
-  /** Tag lines that a Markdown parse has not yet shown to be fenced examples. */
+  /** Tag lines not yet shown to be fenced or inline-code examples. */
   private unchecked: Array<{ line: number; start: number }> = [];
   private parsedLength = 0;
   /** Where the first line with an unfenced tag starts, once a read returns "call". */
@@ -44,20 +51,35 @@ class CallDetector {
     return this.prefix || this.unchecked.length ? "pending" : "plain";
   }
 
-  /** Decides every tag line read so far. */
-  settle() {
+  /**
+   * Decides every tag line read so far. A line still being written that has a backtick waits:
+   * a later backtick can still close a code span around its tag.
+   */
+  settle(final = false) {
     if (this.unchecked.length) {
       const fenced = markdownFencedLines(this.source);
       this.parsedLength = this.source.length;
-      const leak = this.unchecked.find(({ line }) => !fenced.has(line));
-      if (leak) {
-        this.callStart = leak.start;
-        return "call";
+      const waiting: typeof this.unchecked = [];
+      for (const tagLine of this.unchecked) {
+        if (fenced.has(tagLine.line)) continue;
+        const end = this.source.indexOf("\n", tagLine.start);
+        const text = this.source.slice(tagLine.start, end < 0 ? undefined : end);
+        if (end < 0 && !final && text.includes("`")) waiting.push(tagLine);
+        else if (hasOpening(text.replace(codeSpan, ""))) {
+          this.callStart = tagLine.start;
+          return "call";
+        }
       }
-      this.unchecked = [];
+      this.unchecked = waiting;
     }
-    return this.prefix ? "pending" : "plain";
+    return this.prefix || this.unchecked.length ? "pending" : "plain";
   }
+}
+
+/** Whether a whole reply's text holds a call block. */
+function hasTextCall(text: string) {
+  const detector = new CallDetector();
+  return detector.read(text) === "call" || detector.settle(true) === "call";
 }
 
 // A provider can send its tool protocol as ordinary text. Hold only events that
@@ -96,11 +118,7 @@ export async function* rejectTextToolCalls(
     if (event.type === "done" || event.type === "error") {
       const message = event.type === "done" ? event.message : event.error;
       // The terminal message may carry no text, so decide what the stream still holds.
-      if (
-        leaked ||
-        detector.settle() === "call" ||
-        new CallDetector().read(assistantText(message)) === "call"
-      ) {
+      if (leaked || detector.settle(true) === "call" || hasTextCall(assistantText(message))) {
         const aborted = message.stopReason === "aborted";
         const reason = aborted ? "aborted" : "error";
         yield {
@@ -118,16 +136,14 @@ export async function* rejectTextToolCalls(
     } else {
       if (leaked) continue;
       if (event.type === "text_delta" || event.type === "text_end") {
-        const result = event.type === "text_delta" ? detector.read(event.delta) : detector.settle();
+        const result =
+          event.type === "text_delta" ? detector.read(event.delta) : detector.settle(true);
         if (result === "call") {
           yield* releaseBeforeCall();
           leaked = true;
           continue;
         }
-        if (
-          event.type === "text_end" &&
-          new CallDetector().read(assistantText(event.partial)) === "call"
-        ) {
+        if (event.type === "text_end" && hasTextCall(assistantText(event.partial))) {
           leaked = true;
           continue;
         }
