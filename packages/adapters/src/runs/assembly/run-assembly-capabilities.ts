@@ -945,15 +945,10 @@ export async function selectRunTools(
     historyReplaysOutsideContent(history);
   // What Auto Review checks a call's targets against: a run someone else started carries their
   // words in its task, and replayed history the results earlier turns read.
-  const initialOutsideText = replayOutsideText(
-    [
-      ...recordedHistory,
-      ...(taskPromptIsOutside(run, ownerStartedRun, task.prompt)
-        ? [parts.turnContext.routinePrompt ?? task.prompt]
-        : []),
-    ],
-    newestHistoryResults(history),
-  );
+  if (taskPromptIsOutside(run, ownerStartedRun, task.prompt)) {
+    recordedHistory.push(parts.turnContext.routinePrompt ?? task.prompt);
+  }
+  const initialOutsideText = replayOutsideText(recordedHistory, newestHistoryResults(history));
   // The creation intro only asks what the bot is for (see selectBuiltinToolsForRun),
   // so it gets no connector tools either.
   const tools =
