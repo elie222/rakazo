@@ -16,6 +16,7 @@ import {
 import type { Prisma, PrismaClient, ThreadEvents } from "@rakazo/db";
 import {
   AVAILABILITY_SELECT,
+  agentListFilters,
   assertNameFreeWhereAvailable,
   availableInSpace,
   availableSkillsIn,
@@ -190,10 +191,12 @@ async function visibleSkillListQuery(prisma: Pick<PrismaClient, "space">, owner:
 async function listVisibleSkillRecords(
   prisma: Prisma.TransactionClient,
   owner: SkillOwner,
+  where?: Awaited<ReturnType<typeof availableSkillsIn>>,
 ): Promise<Array<SkillRecord & { id: string }>> {
   const [rows, hidden] = await Promise.all([
     prisma.agentSkill.findMany({
-      ...(await visibleSkillListQuery(prisma, owner)),
+      where: where ?? (await availableSkillsIn(prisma, owner)),
+      orderBy: VISIBLE_SKILL_ORDER,
       // Reference files are read one at a time through skill_read, never with the catalog.
       omit: { files: true },
       include: { install: { select: { source: true } } },
@@ -204,7 +207,33 @@ async function listVisibleSkillRecords(
 }
 
 export async function listAgentSkillRecords(prisma: Prisma.TransactionClient, owner: SkillOwner) {
-  const records = await listVisibleSkillRecords(prisma, owner);
+  return uniqueSkills(await listVisibleSkillRecords(prisma, owner));
+}
+
+export async function loadRunCatalog(prisma: PrismaClient, owner: SkillOwner) {
+  const filters = await agentListFilters(prisma, owner);
+  const [storedConnections, records] = await Promise.all([
+    prisma.connection.findMany({
+      where: filters.connections,
+      // This order feeds the system prompt and must survive updates to the same rows.
+      orderBy: [{ createdAt: "asc" }, { id: "asc" }],
+      select: {
+        id: true,
+        organizationId: true,
+        connectorId: true,
+        provider: true,
+        providerRef: true,
+        displayName: true,
+        status: true,
+        updatedAt: true,
+      },
+    }),
+    listVisibleSkillRecords(prisma, owner, filters.skills),
+  ]);
+  return { storedConnections, agentSkills: uniqueSkills(records) };
+}
+
+function uniqueSkills(records: Awaited<ReturnType<typeof listVisibleSkillRecords>>) {
   const seen = new Set<string>();
   return records.filter((skill) => {
     const name = skill.name.trim().toLowerCase();

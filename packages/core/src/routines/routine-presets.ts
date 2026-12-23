@@ -38,7 +38,7 @@ export {
   routineHistoryPage,
   routineRunLateness,
 } from "./routine-runs.js";
-export type { CronFreq, CronPresetInput, CronUnit } from "./schedule.js";
+export type { CronFreq, CronPreset, CronPresetInput, CronUnit } from "./schedule.js";
 export {
   CRON_FREQ_LABELS,
   CRON_FREQS,

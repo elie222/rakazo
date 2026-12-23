@@ -114,8 +114,8 @@ export function canPublishDurableProgress(reply: ReplyState) {
 export function canPostUnwatchedUpdate(ctx: RunContext) {
   const { trigger } = ctx.run;
   return (
-    runAllowsSilentEmpty(trigger) &&
-    !isConversationalRun(trigger) &&
+    (trigger === "bot_message" ||
+      (runAllowsSilentEmpty(trigger) && !isConversationalRun(trigger))) &&
     midTurnProgressBudgetAllows(progressSinceBudgetStart(ctx.state.reply), Infinity)
   );
 }

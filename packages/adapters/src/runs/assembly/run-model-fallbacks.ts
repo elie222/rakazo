@@ -33,13 +33,16 @@ export async function loadModelFallbacks(
   const { bot } = parts.records;
   const { backups, runModelId, runModelProvider } = parts.model;
   const { mainRunModel } = parts.capabilities;
-  const verbatimMcpServers = await verbatimMcpServersForRun(deps.prisma, {
-    botId: bot.id,
-    spaceId: run.spaceId,
-    userId: run.userId,
-  });
+  const [verbatimMcpServers, candidates] = await Promise.all([
+    verbatimMcpServersForRun(deps.prisma, {
+      botId: bot.id,
+      spaceId: run.spaceId,
+      userId: run.userId,
+    }),
+    backups.load(),
+  ]);
   // The running model is not its own backup, unless another account serves it.
-  const fallbackModels = (await backups.load()).filter(
+  const fallbackModels = candidates.filter(
     (candidate) =>
       !backups.unavailable.has(candidate) &&
       (candidate.provider !== runModelProvider ||

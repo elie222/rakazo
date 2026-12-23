@@ -165,7 +165,7 @@ export function MailThreadList({
                       {item.messageCount}
                     </span>
                   ) : null}
-                  <span className="w-16 shrink-0 text-end text-caption tabular-nums text-muted-foreground group-hover:invisible">
+                  <span className="w-16 shrink-0 text-end text-caption tabular-nums text-muted-foreground group-hover:invisible group-has-focus-visible:invisible">
                     {formatMailTimestamp(item.lastMessageAt)}
                   </span>
                 </>
@@ -232,7 +232,7 @@ export function MailThreadList({
             </button>
 
             {layoutMode === "list" ? (
-              <div className="pointer-events-none absolute end-3 top-1/2 flex -translate-y-1/2 items-center gap-0.5 opacity-0 transition-opacity duration-150 group-hover:pointer-events-auto group-hover:opacity-100">
+              <div className="pointer-events-none absolute end-3 top-1/2 flex -translate-y-1/2 items-center gap-0.5 opacity-0 transition-opacity duration-150 group-hover:pointer-events-auto group-hover:opacity-100 group-has-focus-visible:pointer-events-auto group-has-focus-visible:opacity-100">
                 <IconTooltip label={item.archived ? t`Move to inbox (e)` : t`Archive (e)`}>
                   <Button
                     variant="ghost"

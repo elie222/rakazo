@@ -134,7 +134,7 @@ function telegramPlatform(
     capabilities: { direct: true, groups: options.groups, receipt: null, files: true },
     ...withTelegramRedelivery(adapter),
     ...telegramGroupHooks(adapter),
-    isPermanentSendError: isTelegramBlocked,
+    isPermanentSendError: isTelegramRefusal,
   };
 }
 
@@ -276,9 +276,20 @@ export function telegramPayloads(markdown: string): string[] {
   );
 }
 
-/** Telegram 403 (Chat SDK PermissionError): the user blocked the bot. */
-function isTelegramBlocked(error: unknown): boolean {
-  return error instanceof Error && error.name === "PermissionError";
+/**
+ * Telegram refusals the adapter maps from 4xx: 400 ValidationError, 401 AuthenticationError,
+ * 403 PermissionError (the user blocked the bot) and 404 ResourceNotFoundError. A 429 arrives as
+ * AdapterRateLimitError and stays retryable.
+ */
+const TELEGRAM_REFUSALS = new Set([
+  "ValidationError",
+  "AuthenticationError",
+  "PermissionError",
+  "ResourceNotFoundError",
+]);
+
+function isTelegramRefusal(error: unknown): boolean {
+  return error instanceof Error && TELEGRAM_REFUSALS.has(error.name);
 }
 
 /** Telegram caps a text message at 4096 UTF-16 units. */

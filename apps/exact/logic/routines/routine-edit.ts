@@ -1,6 +1,6 @@
 import type { Routine, RoutineEventTrigger } from "@rakazo/contracts";
 import { modelOptionKey } from "@rakazo/core/model-providers";
-import type { CronUnit } from "@rakazo/core/routine-presets";
+import type { CronPreset, CronUnit } from "@rakazo/core/routine-presets";
 import {
   CRON_FREQ_LABELS,
   CRON_FREQS,
@@ -127,7 +127,7 @@ function draftOf(routine: Routine): Draft {
     name: base.name,
     prompt: base.prompt,
     active: base.active,
-    schedules: base.schedules.map((schedule, id) => {
+    schedules: base.schedules.map((schedule: CronPreset, id: number) => {
       const unit: CronUnit = schedule.unit;
       return {
         id,

@@ -6,6 +6,11 @@ import {
   signup,
 } from "../helpers/helpers";
 
+test.afterEach(async ({ page }) => {
+  // A /rpc/me or /rpc/bootstrap route.fetch can still be in flight when the test finishes.
+  await page.unrouteAll({ behavior: "wait" });
+});
+
 // win32 shares the non-darwin "this computer" branch with linux.
 for (const platform of ["darwin", "linux"]) {
   test(`host computer choice explains file access on ${platform}`, async ({ page }, testInfo) => {

@@ -24,6 +24,7 @@ async function failingStreak(
 ): Promise<{
   name: string;
   error: string;
+  failureCount: number;
   routine: {
     threadId: string | null;
     spaceId: string;
@@ -57,16 +58,23 @@ async function failingStreak(
     select: { status: true, error: true },
   });
   const error = recent[0]?.error;
-  if (!error || isServerRunError(error) || recent.length < ROUTINE_FAILURE_PAUSE_AFTER) {
+  if (!error || isServerRunError(error)) {
     return null;
   }
+  // An expired sign-in is already retired, so retrying cannot succeed until the user signs in again.
+  const threshold = pauseThreshold(error);
+  if (recent.length < threshold) return null;
   // A different failure, such as an internal error the call site never counts, breaks it.
   const cause = failureCause(error);
-  return recent.every(
-    (row) => row.status === "failed" && row.error && failureCause(row.error) === cause,
-  )
-    ? { name: routine.name, error, routine }
+  return recent
+    .slice(0, threshold)
+    .every((row) => row.status === "failed" && row.error && failureCause(row.error) === cause)
+    ? { name: routine.name, error, failureCount: threshold, routine }
     : null;
+}
+
+function pauseThreshold(error: string): number {
+  return normalizeRunError(error).recovery === "signIn" ? 1 : ROUTINE_FAILURE_PAUSE_AFTER;
 }
 
 function failureCause(error: string): string {
@@ -101,13 +109,13 @@ export async function pauseRoutineAfterRepeatedFailures(
     }),
   );
   if (!paused) return;
-  const { kind, summary } = normalizeRunError(paused.error);
+  const { kind, recovery, summary } = normalizeRunError(paused.error);
   getLogger().warn("routine.paused_after_failures", {
     "routine.id": run.routineId,
     "space.id": run.spaceId,
     "bot.id": run.botId,
-    "routine.failure_count": ROUTINE_FAILURE_PAUSE_AFTER,
-    "run.failure_kind": kind ?? "unclassified",
+    "routine.failure_count": paused.failureCount,
+    "run.failure_kind": kind ?? recovery ?? "unclassified",
   });
   await bestEffort(
     "routine failure pause change",
@@ -119,12 +127,16 @@ export async function pauseRoutineAfterRepeatedFailures(
     routineHomeThreadId(deps.prisma, paused.routine, run.botId),
   );
   if (!threadId) return;
+  const text =
+    recovery === "signIn"
+      ? `I paused the **${paused.name}** routine because your model sign-in expired.\n\nSign in again in Settings → Models, then turn the routine back on.`
+      : `I paused the **${paused.name}** routine because its last ${paused.failureCount} runs failed: ${summary}\n\nReply here and I'll help fix it.`;
   await postRoutineWatchMessage(deps, {
     spaceId: run.spaceId,
     threadId,
     botId: run.botId,
     role: "bot",
-    text: `I paused the **${paused.name}** routine because its last ${ROUTINE_FAILURE_PAUSE_AFTER} runs failed: ${summary}\n\nReply here and I'll help fix it.`,
+    text,
   });
 }
 

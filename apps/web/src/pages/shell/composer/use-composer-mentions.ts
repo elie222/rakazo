@@ -2,6 +2,7 @@ import { useLingui } from "@lingui/react/macro";
 import type { Bot, Connection, ConnectionCatalogItem, Group, Routine } from "@rakazo/contracts";
 import {
   buildComposerMentionOptions,
+  canMentionTeammates,
   composerMentionGroup,
   connectedAppMarks,
   createRoutineMentionBatcher,
@@ -31,6 +32,7 @@ export function useComposerMentions({
   rpc,
   queries,
   bots,
+  activeBot,
   groups,
   groupId,
   integrationsOpen,
@@ -41,6 +43,7 @@ export function useComposerMentions({
   rpc: ReturnType<typeof createSpaceRpc>;
   queries: SpaceQueries;
   bots: Bot[];
+  activeBot?: Bot;
   groups: Group[];
   groupId: string | undefined;
   integrationsOpen: boolean;
@@ -112,10 +115,12 @@ export function useComposerMentions({
     return bots.length === 0 ? [] : mentionConnectorsFrom(connections ?? [], catalog ?? []);
   }, [bots.length, composerConnections.data]);
   const inGroup = Boolean(groupId);
-  const people = useQuery({
+  const showPeople = inGroup || canMentionTeammates(activeBot);
+  const roster = useQuery({
     ...queries.spaces.members.list.queryOptions({ input: { spaceId: spaceId ?? "" } }),
-    enabled: inGroup && Boolean(spaceId),
+    enabled: showPeople && Boolean(spaceId),
   }).data?.members;
+  const people = showPeople && spaceId ? roster : undefined;
   const groupMembers = groups.find((group) => group.id === groupId)?.members;
   const composerMentionTargets = useMemo(
     () =>

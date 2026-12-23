@@ -273,17 +273,23 @@ export function Steps({ steps = [] }: { steps?: Step[] }) {
 type ChecklistItem = { text: ReactNode; done?: boolean; meta?: ReactNode; id?: string };
 
 function checklistKeys(items: ChecklistItem[]): string[] {
+  const bases = items.map((item, index) =>
+    typeof item.id === "string" && item.id
+      ? item.id
+      : typeof item.text === "string" || typeof item.text === "number"
+        ? String(item.text)
+        : String(index),
+  );
+  const reserved = new Set(bases);
   const seen = new Map<string, number>();
-  return items.map((item, index) => {
-    const base =
-      typeof item.id === "string" && item.id
-        ? item.id
-        : typeof item.text === "string" || typeof item.text === "number"
-          ? String(item.text)
-          : String(index);
-    const count = seen.get(base) ?? 0;
-    seen.set(base, count + 1);
-    return count === 0 ? base : `${base}#${count + 1}`;
+  return bases.map((base) => {
+    const count = (seen.get(base) ?? 0) + 1;
+    seen.set(base, count);
+    if (count === 1) return base;
+    // Keep later saved numbers intact. A trailing # cannot be a generated number.
+    let key = `${base}#${count}`;
+    while (reserved.has(key)) key += "#";
+    return key;
   });
 }
 

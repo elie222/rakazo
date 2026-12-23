@@ -189,7 +189,13 @@ function BotSettings() {
     function follow<T>(set: Dispatch<SetStateAction<T>>, read: (from: Bot) => T) {
       set((current) => (!previous || current === read(previous) ? read(next!) : current));
     }
-    follow(setDescription, (from) => from.description ?? "");
+    const priorDescription = previous?.description ?? "";
+    const nextDescription = next.description ?? "";
+    if (!previous || priorDescription !== nextDescription) {
+      setDescription((current) =>
+        !previous || current.trim() === priorDescription.trim() ? nextDescription : current,
+      );
+    }
     follow(setInstructions, (from) => from.instructions ?? "");
     follow(setColor, (from) => from.color);
     follow(setAvatarSet, (from) => resolveBotAvatarSet(from.avatarSet));
@@ -370,6 +376,7 @@ function BotSettings() {
     },
     onFailed: (failure) => setError(errorText(failure)),
   });
+  const descriptionChanged = description.trim() !== (bot?.description ?? "").trim();
   const saving = useSave({
     save: async (_, send) => {
       const reads = botReadsIn(botId);
@@ -388,7 +395,7 @@ function BotSettings() {
         thinkingLevel?: ThinkingLevel | null;
         autoSpeak?: boolean;
       } = { botId };
-      if (description.trim() !== (bot.description ?? "")) update.description = description.trim();
+      if (descriptionChanged) update.description = description.trim();
       if (instructions !== bot.instructions) {
         update.instructions = instructions;
         update.expectedInstructions = bot.instructions;
@@ -463,7 +470,7 @@ function BotSettings() {
 
   const dirty =
     bot &&
-    (description.trim() !== (bot.description ?? "") ||
+    (descriptionChanged ||
       instructions !== (bot.instructions ?? "") ||
       color !== bot.color ||
       avatarSet !== resolveBotAvatarSet(bot.avatarSet) ||
@@ -486,7 +493,7 @@ function BotSettings() {
       : null,
   });
 
-  const hasVoiceMenu = !voiceError && voices.length > 1;
+  const hasVoiceMenu = !voiceError && voices.some((voice) => voice.identifier !== voiceId);
   const voiceRowContent = (
     <SettingsRow
       accessible

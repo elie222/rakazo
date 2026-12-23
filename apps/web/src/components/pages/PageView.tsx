@@ -160,7 +160,7 @@ export function PageView({
               )}
               style={{ height: height + 32 }}
             />
-            <IconTooltip label={t`Close page`}>
+            <IconTooltip label={t`Close page`} openOnFocus={false}>
               <DialogClose
                 ref={closeButton}
                 aria-label={t`Close page`}

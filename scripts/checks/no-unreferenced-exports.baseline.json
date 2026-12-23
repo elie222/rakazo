@@ -563,7 +563,6 @@
   "packages/auth/src/social.ts:SocialAuthFields",
   "packages/chat-ui/src/markdown-table.tsx:TableCard",
   "packages/chat-ui/src/markdown.ts:MarkdownLinkDisplayParts",
-  "packages/chat-ui/src/markdown.ts:PlainTextPart",
   "packages/chat-ui/src/markdown.ts:remoteImageLoaded",
   "packages/chat-ui/src/mermaid.ts:CHAT_DIAGRAM_FONT",
   "packages/chat-ui/src/native/code.tsx:CodeScrollView",

@@ -6,8 +6,8 @@ export {
 export { usePageRoutineConfirmation } from "./page-routine-action.js";
 
 import type { AnalyticsSurface, StarterCreditRecoveryInput } from "@rakazo/contracts";
-import type { ListSearchOptions, VoiceChatGroup } from "@rakazo/core";
-import { listSearch, nextChatWake, voiceChatDuration } from "@rakazo/core";
+import type { LatestGate, ListSearchOptions, VoiceChatGroup } from "@rakazo/core";
+import { createLatestGate, listSearch, nextChatWake, voiceChatDuration } from "@rakazo/core";
 import { bestEffort } from "@rakazo/logging/best-effort";
 import {
   useCallback,
@@ -37,6 +37,58 @@ export function useStarterCreditRecovery(
       ),
     );
   };
+}
+
+/**
+ * Tracks the latest async attempt in a component, invalidating any in-flight attempt on unmount
+ * or whenever `scopeKey` changes.
+ */
+export function useLatestGate(scopeKey?: unknown): LatestGate {
+  const gate = useRef<LatestGate | null>(null);
+  if (gate.current === null) gate.current = createLatestGate();
+  const prevScope = useRef(scopeKey);
+  if (!Object.is(prevScope.current, scopeKey)) {
+    prevScope.current = scopeKey;
+    gate.current.invalidate();
+  }
+  useEffect(() => {
+    const current = gate.current!;
+    return () => current.invalidate();
+  }, []);
+  return gate.current;
+}
+
+function resolveDraft<T>(initial: T | (() => T)): T {
+  return typeof initial === "function" ? (initial as () => T)() : initial;
+}
+
+/**
+ * Holds a form draft that resets whenever `resetKey` changes and tracks edits made while a save
+ * is in flight. Call `beginSave()` before saving so a late completion never discards newer edits.
+ */
+export function useDraft<T>(initial: T | (() => T), resetKey?: unknown) {
+  const [value, setValue] = useState<T>(() => resolveDraft(initial));
+  const edits = useLatestGate(resetKey);
+  const prevKey = useRef(resetKey);
+  if (!Object.is(prevKey.current, resetKey)) {
+    prevKey.current = resetKey;
+    setValue(resolveDraft(initial));
+  }
+  const set = useCallback(
+    (next: T | ((current: T) => T)) => {
+      edits.invalidate();
+      setValue(next);
+    },
+    [edits],
+  );
+  const reset = useCallback(
+    (next?: T) => {
+      edits.invalidate();
+      setValue(next !== undefined ? next : resolveDraft(initial));
+    },
+    [edits, initial],
+  );
+  return { value, set, reset, beginSave: edits.begin };
 }
 
 /**
@@ -131,4 +183,28 @@ export function useExpiredModelSignIn<T extends { id: string; reconnectRequired?
     seen.runId === failedRunId &&
     data?.some((entry) => entry.id === seen.id && !entry.reconnectRequired) === true;
   return { expired, renewed };
+}
+
+/**
+ * The earliest-expiring active subscription sign-in, with a per-expiry dismiss
+ * action so the user is warned calmly without nagging after dismissing it.
+ */
+export function useExpiringModelSignIn<
+  T extends { id: string; reconnectRequired?: boolean; signInExpiresAt?: string },
+>(credentials?: readonly T[]): { expiring: T | undefined; dismiss: () => void } {
+  const [dismissedKey, setDismissedKey] = useState<string | null>(null);
+  const candidate = credentials
+    ?.filter(
+      (entry): entry is T & { signInExpiresAt: string } =>
+        !entry.reconnectRequired && typeof entry.signInExpiresAt === "string",
+    )
+    .sort((left, right) => left.signInExpiresAt.localeCompare(right.signInExpiresAt))[0];
+  const key = candidate ? `${candidate.id}:${candidate.signInExpiresAt}` : null;
+  const expiring = key && key !== dismissedKey ? candidate : undefined;
+  return {
+    expiring,
+    dismiss: () => {
+      if (key) setDismissedKey(key);
+    },
+  };
 }

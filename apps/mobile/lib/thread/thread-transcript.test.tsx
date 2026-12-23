@@ -25,7 +25,7 @@ it("keeps an announcement visible until the pinned window reaches its reply", ()
   ];
   let transcript: ReturnType<typeof useThreadTranscript>;
   function Probe({ cursor }: { cursor: number | null }) {
-    transcript = useThreadTranscript(messages, false, cursor);
+    transcript = useThreadTranscript(messages, false, cursor, "me");
     return null;
   }
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
