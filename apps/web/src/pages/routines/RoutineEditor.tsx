@@ -41,6 +41,7 @@ import {
   EventWhereList,
   InboundTriggerCard,
   MessageTriggerCard,
+  SpaceEventTriggerCard,
   WatchTriggerCard,
 } from "./routine-editor/trigger-cards";
 
@@ -128,6 +129,7 @@ export function RoutineEditor({
     draft.schedules.length > 0 ||
     draft.webhookEnabled ||
     draft.githubEnabled ||
+    draft.spaceEvents.length > 0 ||
     Boolean(draft.messageProvider) ||
     Boolean(draft.emailSenders) ||
     Boolean(draft.watch);
@@ -364,6 +366,27 @@ export function RoutineEditor({
                 {condition("email")}
               </EmailTriggerCard>
             ) : null}
+
+            {draft.spaceEvents.map((eventSub, index) => (
+              <SpaceEventTriggerCard
+                key={index}
+                topic={eventSub.topic}
+                onChange={(topic) =>
+                  onChange({
+                    ...draft,
+                    spaceEvents: draft.spaceEvents.map((item, at) =>
+                      at === index ? { ...item, topic } : item,
+                    ),
+                  })
+                }
+                onRemove={() =>
+                  onChange({
+                    ...draft,
+                    spaceEvents: draft.spaceEvents.filter((_, at) => at !== index),
+                  })
+                }
+              />
+            ))}
 
             {repeats ? (
               <Field>

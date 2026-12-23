@@ -30,6 +30,7 @@ import {
   Mail,
   MessageSquare,
   MoreHorizontal,
+  Radio,
   RefreshCw,
   X,
 } from "lucide-react";
@@ -41,6 +42,52 @@ import { authClient } from "../../../lib/auth/auth";
 import type { RoutineWatchDraft } from "../../../lib/routines/routine-draft";
 import { InboundKeyRows } from "./inbound-key-rows";
 import { McpEventFields, mcpFilterSummary, useMcpEventCatalog } from "./mcp-event-fields";
+
+export function SpaceEventTriggerCard({
+  topic,
+  onChange,
+  onRemove,
+}: {
+  topic: string;
+  onChange: (topic: string) => void;
+  onRemove: () => void;
+}) {
+  const { t } = useLingui();
+  const id = useId();
+  return (
+    <div className="rounded-xl border border-border p-3" data-testid="routine-space-event-card">
+      <div className="flex items-center gap-2.5 px-0.5">
+        <Radio size={16} strokeWidth={1.6} className="text-muted-foreground" aria-hidden />
+        <div className="min-w-0 flex-1 text-body-lg text-foreground">
+          <Trans>Space event</Trans>
+        </div>
+        <Button
+          variant="ghost"
+          size="icon-xs"
+          onClick={onRemove}
+          className="shrink-0 text-muted-foreground hover:text-destructive"
+          aria-label={t`Remove Space event`}
+        >
+          <X />
+        </Button>
+      </div>
+      <Field className="mt-2.5">
+        <FieldLabel htmlFor={id} className="font-normal text-muted-foreground">
+          <Trans>Topic</Trans>
+        </FieldLabel>
+        <Input
+          id={id}
+          value={topic}
+          onChange={(event) => onChange(event.target.value)}
+          placeholder="server.cpu.high"
+          autoCapitalize="none"
+          autoCorrect="off"
+          spellCheck={false}
+        />
+      </Field>
+    </div>
+  );
+}
 
 export function WatchTriggerCard({
   botId,

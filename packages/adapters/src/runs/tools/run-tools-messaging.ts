@@ -22,6 +22,7 @@ import {
   normalizeWorkspacePath,
   resolveBotWorkspacePath,
 } from "../../computers/screens/computer-support.js";
+import { emitSpaceEvent } from "../../events/space-events.js";
 import { messageBot, unresolvedBotError } from "../../messaging/bot-messages.js";
 import { startBackgroundHelper } from "../../tasks/background-helpers.js";
 import { stopBackgroundHelper } from "../../tasks/running-helpers.js";
@@ -431,6 +432,27 @@ export const messagingTools: ToolHandlers = {
       name: sent.name,
       note: sent.note,
     });
+  },
+  async emit_event(ctx, call) {
+    const { deps, run, bot } = ctx;
+    const result = await emitSpaceEvent(
+      deps,
+      {
+        spaceId: run.spaceId,
+        botId: bot.id,
+        botName: bot.name,
+        userId: run.userId,
+        trigger: run.trigger,
+      },
+      {
+        topic: call.args.topic,
+        data: call.args.data,
+        deliveryKey: call.effectKey,
+        secrets: ctx.secrets,
+      },
+    );
+    if (!result.ok) return call.finish({ error: result.error });
+    return call.finish(result);
   },
   async connect_agent(ctx, call) {
     const { deps, run, bot } = ctx;
