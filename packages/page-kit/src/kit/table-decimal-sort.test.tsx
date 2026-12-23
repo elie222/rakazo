@@ -101,11 +101,13 @@ it("sorts dot-grouped whole numbers as thousands where the comma is the decimal 
     ["english-decimal", "0.125"],
     ["magnitude", "1.125k"],
     ["percent", "3.125%"],
+    ["wrapped-number", { text: 1.234, tone: "danger" }],
   ]);
   view.sort();
   expect(view.order()).toEqual([
     "negative",
     "english-decimal",
+    "wrapped-number",
     "percent",
     "small",
     "decimal",

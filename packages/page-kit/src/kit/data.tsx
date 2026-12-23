@@ -408,6 +408,9 @@ function sortKey(cell: TableCell, usesDecimalComma: boolean): number | string {
     return typeof cell.sort === "number" ? cell.sort : String(cell.sort ?? "").toLowerCase();
   }
   if (typeof cell === "number") return cell;
+  if (cell && typeof cell === "object" && !isValidElement(cell) && "text" in cell) {
+    return sortKey(cell.text as TableCell, usesDecimalComma);
+  }
   const raw = cellText(cell).trim();
   if (FIGURE.test(raw)) {
     const scale = /k$/i.test(raw) ? 1e3 : /M$/.test(raw) ? 1e6 : /B$/.test(raw) ? 1e9 : 1;
