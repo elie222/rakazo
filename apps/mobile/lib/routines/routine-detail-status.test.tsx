@@ -123,6 +123,7 @@ vi.mock("../../components/native/native-action-button", () => ({
   }) => createElement("button", { type: "button", disabled, onClick: onPress }, label),
 }));
 vi.mock("../../components/routines/routine-run-history", () => ({ RoutineRunHistory: () => null }));
+vi.mock("../../components/routines/routine-script", () => ({ RoutineScript: () => null }));
 vi.mock("expo-router", () => ({
   Stack: {
     Screen: ({ options }: { options?: { headerRight?: () => ReactNode } }) =>

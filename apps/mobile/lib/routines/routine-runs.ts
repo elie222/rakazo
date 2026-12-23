@@ -30,6 +30,7 @@ export function useRoutineRuns(routineId: string) {
   useSpaceChanges("runs", refetch, useIsFocused() && Boolean(routineId));
   return {
     runs: query.data ? mergeRoutineRunPages(query.data.pages) : null,
+    script: query.data?.pages[0]?.script,
     failed: query.isError,
     hasOlder: query.hasNextPage,
     loadingOlder: query.isFetchingNextPage,

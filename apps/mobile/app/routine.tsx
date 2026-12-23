@@ -27,6 +27,7 @@ import { NativeActionButton } from "../components/native/native-action-button";
 import { RoutineEmailTrigger } from "../components/routines/routine-email-trigger";
 import { RoutineEndDate } from "../components/routines/routine-end-date";
 import { RoutineScheduleEditor } from "../components/routines/routine-schedule-editor";
+import { RoutineScript } from "../components/routines/routine-script";
 import {
   SettingsGroup,
   SettingsInputRow,
@@ -278,6 +279,7 @@ function RoutineView({
           {routine.prompt}
         </Text>
       </View>
+      <RoutineScript routineId={routine.id} />
       <SettingsGroup label={t`When to run`}>
         {triggers.map((trigger) => (
           <SettingsRow

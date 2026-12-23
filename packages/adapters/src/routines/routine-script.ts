@@ -1,6 +1,9 @@
 import { createHash } from "node:crypto";
 import type { AgentRunRequest } from "@rakazo/adapter-kit";
-import { containsSecret } from "@rakazo/core";
+import type { RoutineHistory } from "@rakazo/contracts";
+import { ACTIVE_RUN_STATUSES, containsSecret, looksLikeCredential } from "@rakazo/core";
+import type { PrismaClient } from "@rakazo/db";
+import { MEDIA_OPERATION_KINDS } from "@rakazo/db";
 import { z } from "zod";
 import type { RunContext } from "../runs/assembly/run-context.js";
 import { codeModeRuntime } from "../runtime/pi/tools/code-mode/code-mode.js";
@@ -9,7 +12,111 @@ import { routineTimerNonce, routineTimerScheduledFor } from "./routine-coalescin
 const savedScript = z.strictObject({
   key: z.string(),
   code: z.string().min(1).max(16000),
+  // The run that wrote this script; absent on scripts saved before it was recorded.
+  writtenBy: z.string().optional(),
 });
+
+function parseSavedScript(raw: string) {
+  try {
+    return savedScript.safeParse(JSON.parse(raw)).data;
+  } catch {
+    // An unreadable entry is a cache miss.
+    return undefined;
+  }
+}
+
+const RECENT_RUNS = 20;
+
+/** The script of the routine's latest scheduled run and its token comparison, for its owner. */
+export async function readRoutineScript(
+  prisma: PrismaClient,
+  { spaceId, userId }: { spaceId: string; userId: string },
+  { id: routineId, botId }: { id: string; botId: string },
+): Promise<RoutineHistory["script"]> {
+  if (!codeModeRuntime(botId)) return;
+  const runs = await prisma.run.findMany({
+    where: {
+      routineId,
+      botId,
+      spaceId,
+      userId,
+      thread: { userId, groupId: null },
+      trigger: "routine",
+      clientNonce: { startsWith: routineTimerNonce(routineId, "") },
+      // A run in progress has not replaced the script yet.
+      status: { notIn: [...ACTIVE_RUN_STATUSES] },
+    },
+    orderBy: [{ createdAt: "desc" }, { id: "desc" }],
+    take: RECENT_RUNS,
+    select: {
+      id: true,
+      status: true,
+      createdAt: true,
+      startedAt: true,
+      task: { select: { routineScript: true } },
+    },
+  });
+  const scripts = runs.map(({ status, task }) =>
+    status === "completed" && task.routineScript ? parseSavedScript(task.routineScript) : undefined,
+  );
+  const [latest] = scripts;
+  const [latestRun] = runs;
+  if (!latest || !latestRun) return;
+  const { writtenBy } = latest;
+  const replays = writtenBy
+    ? runs.filter((run, i) => run.id !== writtenBy && scripts[i]?.writtenBy === writtenBy)
+    : [];
+  // The writing run can be far older than the recent ones. Its start bounds the usage read.
+  const writer = replays.length
+    ? await prisma.run.findFirst({
+        where: { id: writtenBy, routineId, spaceId, userId },
+        select: { id: true, createdAt: true },
+      })
+    : null;
+  const usage = writer
+    ? await prisma.usageRecord.groupBy({
+        by: ["parentRunId"],
+        where: {
+          spaceId,
+          userId,
+          createdAt: { gte: writer.createdAt },
+          parentRunId: { in: [writer, ...replays].map((run) => run.id) },
+          operationKind: { notIn: MEDIA_OPERATION_KINDS },
+        },
+        _sum: { totalTokens: true },
+        _count: { _all: true, totalTokens: true },
+      })
+    : [];
+  // Null marks a run with any unmeasured call.
+  const totals = new Map(
+    usage.map((row) => [
+      row.parentRunId,
+      row._count.totalTokens === row._count._all ? row._sum.totalTokens : null,
+    ]),
+  );
+  // A replay can finish without any model call.
+  const measured = replays.flatMap((run) => {
+    const total = totals.has(run.id) ? totals.get(run.id) : 0;
+    return total == null ? [] : [total];
+  });
+  const writing = writer && totals.get(writer.id);
+  return {
+    code: looksLikeCredential(latest.code) ? null : latest.code,
+    replayedAt:
+      replays[0] === latestRun
+        ? (latestRun.startedAt ?? latestRun.createdAt).toISOString()
+        : undefined,
+    tokens:
+      writing && measured.length
+        ? {
+            writing,
+            replaying: Math.round(
+              measured.reduce((sum, total) => sum + total, 0) / measured.length,
+            ),
+          }
+        : undefined,
+  };
+}
 
 export async function prepareRoutineScript(
   ctx: RunContext,
@@ -60,19 +167,19 @@ export async function prepareRoutineScript(
   });
   const raw = previous?.status === "completed" && previous.task.routineScript;
   let code: string | undefined;
+  let writtenBy: string | undefined;
   if (raw) {
-    try {
-      const saved = savedScript.safeParse(JSON.parse(raw)).data;
-      if (saved?.key === key && !containsSecret(saved.code, ctx.secrets)) code = saved.code;
-    } catch {
-      // An unreadable entry is a cache miss.
-    }
+    const saved = parseSavedScript(raw);
+    if (saved?.key === key && !containsSecret(saved.code, ctx.secrets))
+      ({ code, writtenBy } = saved);
   }
   return {
     code,
     save(source) {
-      if (!containsSecret(source, ctx.secrets))
-        ctx.state.routineScript = JSON.stringify({ key, code: source });
+      if (containsSecret(source, ctx.secrets)) return;
+      // A replay keeps its writer; any other save is a new script, even with the same text.
+      const writer = source === code ? writtenBy : run.id;
+      ctx.state.routineScript = JSON.stringify({ key, code: source, writtenBy: writer });
     },
   };
 }
