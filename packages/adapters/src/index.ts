@@ -146,6 +146,7 @@ export * from "./mcp/oauth/mcp-oauth-errors.js";
 export * from "./mcp/oauth/mcp-oauth-secrets.js";
 export * from "./mcp/remote-mcp.js";
 export * from "./media/image-markup.js";
+export { detectImageMimeType } from "./media/image-mime-type.js";
 export * from "./media/media-generation-factory.js";
 export * from "./media/media-generation-provider.js";
 export * from "./media/media-model-choices.js";

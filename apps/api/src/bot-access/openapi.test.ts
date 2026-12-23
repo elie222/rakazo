@@ -69,6 +69,29 @@ describe("publicApiOpenApi", () => {
     expect(response.headers.get("cache-control")).toBe("no-store");
   });
 
+  it("reads a large body only for a valid key", async () => {
+    const app = new Hono();
+    const authenticate = vi.fn(async () => ({}));
+    mountPublicApiRoutes(app, { authenticate } as unknown as BotAccess);
+    const pulled = vi.fn();
+    const post = () =>
+      app.request("/api/v1/tasks", {
+        method: "POST",
+        body: new ReadableStream({
+          pull(controller) {
+            pulled();
+            controller.enqueue(new Uint8Array(1024 * 1024));
+          },
+        }),
+        duplex: "half",
+      } as RequestInit);
+    expect((await post()).status).toBe(413);
+    pulled.mockClear();
+    authenticate.mockRejectedValue(new ClientError("UNAUTHORIZED", "Invalid API key"));
+    expect((await post()).status).toBe(401);
+    expect(pulled.mock.calls.length).toBeLessThanOrEqual(1);
+  });
+
   it("keeps bot replies out of caches while the public schema stays cacheable", async () => {
     const app = new Hono();
     await mountBotAccess(

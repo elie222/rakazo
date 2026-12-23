@@ -14,7 +14,7 @@ export function requestBodyLimit(maxSize: number, tooLargeMessage?: string): Mid
 }
 
 /** The 413 response for a body over maxSize; otherwise the body stays readable downstream. */
-async function limitRequestBody(
+export async function limitRequestBody(
   c: Context,
   maxSize: number,
   tooLargeMessage = "Request body is too large.",
