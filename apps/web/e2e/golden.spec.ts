@@ -422,12 +422,11 @@ test("takeover, routine, plugins, and export are reachable", async ({ page }, te
 test("sign-in, spawn, and stop work in the shell", async ({ page }, testInfo) => {
   const browserErrors: string[] = [];
   const failedRequests: string[] = [];
-  const installationsPath = "/rpc/messaging/installations/list";
-  let installationsAborted = false;
+  // Switching chats can unmount the last observer of a shell query and abort its read.
+  const shellReads = new Set(["/rpc/messaging/installations/list", "/rpc/models/credentials"]);
+  const awaitingRecovery = new Set<string>();
   page.on("response", (response) => {
-    if (response.ok() && new URL(response.url()).pathname === installationsPath) {
-      installationsAborted = false;
-    }
+    if (response.ok()) awaitingRecovery.delete(new URL(response.url()).pathname);
   });
   page.on("pageerror", (error) => browserErrors.push(error.message));
   page.on("console", (message) => {
@@ -437,9 +436,8 @@ test("sign-in, spawn, and stop work in the shell", async ({ page }, testInfo) =>
     // Leaving a page closes its live streams and can cancel a voice status read the shell starts again.
     // Refetching can replace in-flight account and skill reads.
     const pathname = new URL(request.url()).pathname;
-    // A replacement shell read must succeed before we accept a cancelled installation lookup.
-    if (pathname === installationsPath && request.failure()?.errorText === "net::ERR_ABORTED") {
-      installationsAborted = true;
+    if (shellReads.has(pathname) && request.failure()?.errorText === "net::ERR_ABORTED") {
+      awaitingRecovery.add(pathname);
       return;
     }
     if (
@@ -516,7 +514,7 @@ test("sign-in, spawn, and stop work in the shell", async ({ page }, testInfo) =>
   await page.setViewportSize({ width: 1280, height: 720 });
   expect(browserErrors).toEqual([]);
   expect(failedRequests).toEqual([]);
-  expect(installationsAborted, "The shell did not recover its installation lookup").toBe(false);
+  expect([...awaitingRecovery], "The shell did not recover canceled reads").toEqual([]);
   let releaseStopRequest: () => void = () => undefined;
   let markStopRequestStarted: () => void = () => undefined;
   const stopRequestStarted = new Promise<void>((resolve) => {
