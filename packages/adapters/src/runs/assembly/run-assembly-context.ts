@@ -172,6 +172,7 @@ export async function createRunContext(
     approval: { pausePending: false, request: undefined },
     effects: {
       ...effects,
+      freshChat: isFreshChat(hold),
       occurrences: [],
       restoredPending: undefined,
       pendingTurnCheckpoints: new Map(),
