@@ -8,10 +8,12 @@ import { afterEach, beforeEach, expect, it, vi } from "vitest";
 const state = vi.hoisted(() => ({
   appState: "active",
   listener: null as ((state: string) => void) | null,
+  dismiss: vi.fn(async () => undefined),
   setOpen: vi.fn(async (_thread: unknown) => undefined),
   focused: true,
 }));
 
+vi.mock("expo-modules-core", () => ({ requireOptionalNativeModule: () => null }));
 vi.mock("react-native", () => ({
   AppState: {
     get currentState() {
@@ -27,8 +29,12 @@ vi.mock("react-native", () => ({
     },
   },
 }));
-vi.mock("./live-notifications", () => ({ setOpenNotificationThread: state.setOpen }));
+vi.mock("./live-notifications", () => ({
+  setOpenNotificationThread: state.setOpen,
+  dismissThreadNotifications: state.dismiss,
+}));
 
+import { useThreadFocus } from "../thread/thread-focus";
 import { useOpenNotificationThread } from "./use-open-notification-thread";
 
 type Props = { botId?: string; threadId?: string; markReadIfVisible: () => void };
@@ -105,4 +111,27 @@ it("does not open a thread while the app is in the background", () => {
   state.appState = "background";
   render({ botId: "bot-1", threadId: "thread-1", markReadIfVisible: vi.fn() });
   expect(state.setOpen).not.toHaveBeenCalled();
+});
+
+it("reports the focused chat once per thread while dismissing notifications", () => {
+  function Chat({ threadId }: { threadId: string }) {
+    useThreadFocus({
+      botId: "bot",
+      readOnly: true,
+      notificationThreadId: threadId,
+      refreshMentionBots: async () => undefined,
+      markReadIfVisible: vi.fn(),
+      speakFinishedReplyRef: { current: vi.fn() },
+    });
+    return null;
+  }
+  for (const threadId of ["first", "second"]) {
+    act(() => root.render(createElement(Chat, { threadId })));
+    expect(state.dismiss).toHaveBeenCalledWith({ threadId });
+  }
+  expect(state.setOpen.mock.calls).toEqual([
+    [{ botId: "bot", threadId: "first" }],
+    [null],
+    [{ botId: "bot", threadId: "second" }],
+  ]);
 });

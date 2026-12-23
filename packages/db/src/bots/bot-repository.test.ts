@@ -524,6 +524,7 @@ describe("createRepos.listSpaceBotsForSpaces", () => {
             runId: null,
             clientNonce: null,
             createdAt: new Date("2026-08-19T12:00:00.000Z"),
+            newestAt: new Date("2026-08-19T12:00:00.000Z"),
           },
         ]),
     } as unknown as PrismaClient);
@@ -537,6 +538,7 @@ describe("createRepos.listSpaceBotsForSpaces", () => {
         color: "#123456",
         avatarSet: "organic",
         notifyOnFinish: false,
+        muted: true,
         pinned: true,
         sectionId: null,
         unread: true,
@@ -547,9 +549,13 @@ describe("createRepos.listSpaceBotsForSpaces", () => {
         threadStatus: "idle",
         runErrorId: "run-failed",
         updatedAt: "2026-08-19T12:00:00.000Z",
+        conversationMode: "shared",
+        access: "space",
+        canEdit: true,
+        canManageAccess: false,
       },
     ]);
-    const query = findMany.mock.calls[0]![0];
+    const query = findMany.mock.calls.at(-1)![0];
     expect(query.select.thread).toEqual(
       expect.objectContaining({
         select: expect.not.objectContaining({
@@ -557,7 +563,12 @@ describe("createRepos.listSpaceBotsForSpaces", () => {
         }),
       }),
     );
-    expect(query.where).toEqual(expect.objectContaining({ spaceId: { in: ["ws-2"] } }));
+    expect(query.where).toEqual(
+      expect.objectContaining({
+        archivedAt: null,
+        OR: [expect.objectContaining({ spaceId: { in: ["ws-2"] } })],
+      }),
+    );
     expect(query.select).not.toHaveProperty("description");
     expect(query.select).not.toHaveProperty("instructions");
     expect(query.select).not.toHaveProperty("computer");

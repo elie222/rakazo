@@ -8,6 +8,7 @@ import {
   browseMcpPresets,
   buildFeaturedConnectorTiles,
   CONNECTION_CATALOG_PAGE_SIZE,
+  canShareWithOrganization,
   catalogItemAccounts,
   catalogItemKey,
   catalogWithOrganizationConnections,
@@ -20,13 +21,13 @@ import {
   matchesWordPrefixes,
   pluginBrands,
   pluginCategories,
+  presetsOutsideCatalog,
 } from "@rakazo/core";
 import { pluginCategoryLabel } from "@rakazo/i18n/plugin-catalog";
 import { useFocusEffect, useIsFocused, useLocalSearchParams, useRouter } from "expo-router";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Pressable, ScrollView, Text, useWindowDimensions, View } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
-import { BotTemplateIcon } from "../../components/bots/bot-template-icon";
 import { AddCustomForm, AddCustomMenu } from "../../components/integrations/add-custom-integration";
 import {
   ConnectedApps,
@@ -41,11 +42,14 @@ import {
   createIntegrationsStyles,
   LOGO_SIZE,
 } from "../../components/integrations/integrations-styles";
+import { PluginIcon } from "../../components/integrations/plugin-icon";
 import { useConnectionActions } from "../../components/integrations/use-connection-actions";
 import { useCustomSourceForm } from "../../components/integrations/use-custom-source-form";
 import { NativeActionButton } from "../../components/native/native-action-button";
 import { NativeMenuPicker } from "../../components/native/native-menu-picker";
-import { Chevron } from "../../components/ui/row-accessories";
+import { SpaceAvailabilityPicker } from "../../components/settings/space-availability";
+import { EmptyState } from "../../components/ui/empty-state";
+import { LoadFailure } from "../../components/ui/load-failure";
 import { selectedSpaceId } from "../../lib/api/api";
 import { useLiveStream } from "../../lib/api/roster-signals";
 import { errorText } from "../../lib/api/user-error";
@@ -105,9 +109,10 @@ export default function Integrations() {
       return listRead.queryFn(context);
     },
   };
-  const organizationName = connectionSharingOrganization(
-    activeOrganization(useOrganizations().data),
-  );
+  const organization = activeOrganization(useOrganizations().data);
+  const organizationName = connectionSharingOrganization(organization);
+  const accessRead = rpcQuery("mcp/servers/spaceAccess");
+  const access = useScreenQuery(accessRead, { enabled: canShareWithOrganization(organization) });
   const serversRead = rpcQuery("mcp/servers/list");
   const installsRead = rpcQuery("capabilities/list");
   const presetsRead = rpcQuery("capabilities/sourcePresets");
@@ -203,7 +208,7 @@ export default function Integrations() {
     pending: sourcePending,
     formProps,
   } = useCustomSourceForm({
-    sourcePresets: sourcePresets.filter(({ url }) => !url || !addedEndpoints.has(url)),
+    sourcePresets: presetsOutsideCatalog(sourcePresets, catalog),
     stale,
     authorizeMcp,
     setOauthServerId,
@@ -258,8 +263,9 @@ export default function Integrations() {
   const directPresets =
     category || !directReady
       ? []
-      : browseMcpPresets(sourcePresets, query).filter(
-          ({ name }) => !catalog.some((item) => item.name.toLowerCase() === name.toLowerCase()),
+      : presetsOutsideCatalog(
+          browseMcpPresets(sourcePresets, query, { catalogEmpty: catalogReady && !catalog.length }),
+          catalog,
         );
   const showFeatured = !query.trim();
   const catalogApps = useMemo(() => filterConnectionCatalogItems(catalog, query), [catalog, query]);
@@ -286,7 +292,11 @@ export default function Integrations() {
   );
   const pluginMatches = filterPlugins(plugins, query, category || null, pluginCategoryLabel);
   const installedSources = new Set(pluginInstalls.map((install) => install.source));
-  const standaloneServers = mcpServers.filter((server) => !server.installId);
+  const serverIds = new Set(mcpServers.map((server) => server.id));
+  // A server's other accounts are listed on its own screen.
+  const standaloneServers = mcpServers.filter(
+    (server) => !server.installId && !(server.accountOfId && serverIds.has(server.accountOfId)),
+  );
   const savedServerMatches =
     query.trim() && !category
       ? standaloneServers.filter((server) =>
@@ -419,9 +429,9 @@ export default function Integrations() {
     placeholder: t`Search apps`,
     shown: !adding,
     onChange: (value) => {
+      setQuery(value);
       if (value === query) return;
       closeDetail();
-      setQuery(value);
       setVisibleCount(CONNECTION_CATALOG_PAGE_SIZE);
       setPluginCount(PLUGIN_PAGE_SIZE);
     },
@@ -494,18 +504,22 @@ export default function Integrations() {
                 onRetry={retry}
               />
             ) : null}
-            {!detailItem && !filtering ? (
-              <Pressable
-                testID="open-bot-templates"
-                accessibilityRole="button"
-                onPress={() => router.push("/bot-templates")}
-                style={({ pressed }) => [styles.row, pressed && styles.pressed]}
-              >
-                <BotTemplateIcon size={LOGO_SIZE} />
-                <Text style={[styles.title, styles.grow]}>{t`Templates`}</Text>
-                <Chevron />
-              </Pressable>
-            ) : null}
+            {!detailItem && !filtering && serversQuery.data
+              ? access.data?.servers
+                  .filter((item) => !serverIds.has(item.id))
+                  .map((item) => (
+                    <View key={item.id} style={styles.catalogStack}>
+                      <Text style={styles.sectionTitle}>{item.name}</Text>
+                      <SpaceAvailabilityPicker
+                        kind="mcpServer"
+                        id={item.id}
+                        availability={item.availability}
+                        options={access.data?.spaces}
+                        stale={[serversRead.queryKey, accessRead.queryKey]}
+                      />
+                    </View>
+                  ))
+              : null}
             {!detailItem && savedServerMatches.length ? (
               <View testID="connected-apps" style={styles.catalogStack}>
                 {savedServerMatches.map((server) => (
@@ -520,17 +534,7 @@ export default function Integrations() {
               </View>
             ) : null}
 
-            {catalogError ? (
-              <View style={styles.catalogStack}>
-                <Text style={styles.error}>{catalogError}</Text>
-                <NativeActionButton
-                  label={t`Retry`}
-                  fill={false}
-                  onPress={retry}
-                  prominence="secondary"
-                />
-              </View>
-            ) : null}
+            {catalogError ? <LoadFailure message={catalogError} onRetry={retry} /> : null}
 
             {detailItem ? (
               <IntegrationDetail
@@ -575,12 +579,6 @@ export default function Integrations() {
                   </View>
                 ) : null}
 
-                {catalogsReady && catalog.length === 0 && plugins.length === 0 && !filtering ? (
-                  <Text
-                    style={styles.secondary}
-                  >{t`Managed apps haven’t been enabled on this server.`}</Text>
-                ) : null}
-
                 {directPresets
                   .filter(
                     ({ url }) =>
@@ -591,10 +589,22 @@ export default function Integrations() {
                   )
                   .map((preset) => (
                     <View key={preset.id} style={styles.row}>
-                      <ConnectorIcon name={preset.name} size={LOGO_SIZE} />
-                      <Text numberOfLines={1} style={[styles.title, styles.grow]}>
-                        {preset.name}
-                      </Text>
+                      <PluginIcon
+                        name={preset.name}
+                        logo={preset.logo}
+                        site={preset.site}
+                        size={LOGO_SIZE}
+                      />
+                      <View style={styles.grow}>
+                        <Text numberOfLines={1} style={styles.title}>
+                          {preset.name}
+                        </Text>
+                        {preset.description ? (
+                          <Text numberOfLines={1} style={styles.secondary}>
+                            {preset.description}
+                          </Text>
+                        ) : null}
+                      </View>
                       {preset.url && addedEndpoints.has(preset.url) ? (
                         <Text style={styles.secondary}>{t`Added`}</Text>
                       ) : (
@@ -653,7 +663,7 @@ export default function Integrations() {
                 ) : null}
 
                 {noMatch && category ? (
-                  <Text style={styles.secondary}>{t`No apps match your search.`}</Text>
+                  <EmptyState message={t`No apps match your search.`} />
                 ) : null}
                 {catalogsReady && directReady ? (
                   <IntegrationCatalogSearch

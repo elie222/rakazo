@@ -4,12 +4,20 @@ import {
   ACCOUNT_EXPORT_PAGE_PATH,
   ACCOUNT_IMPORT_PAGE_PATH,
   attachmentMaxBytes,
+  attachmentMaxCount,
 } from "@rakazo/contracts";
 import { AttachmentValidationError, ClientError } from "@rakazo/core";
-import { IsolationError, LISTED_ARTIFACT } from "@rakazo/db";
+import {
+  IsolationError,
+  knownFigures,
+  LISTED_ARTIFACT,
+  MEDIA_OPERATION_KINDS,
+  memberVisibleWhere,
+  readUsageBreakdown,
+} from "@rakazo/db";
 import { requireIdentityConfirmation } from "../auth/identity-confirmation.js";
-import { MEDIA_OPERATION_KINDS, readUsageBreakdown } from "../billing/usage-breakdown.js";
 import { exportBotManifest } from "../bots/bot-export.js";
+import { markUpArtifact } from "../content/artifact-markup.js";
 import {
   createOwnedArtifact,
   deleteArtifactFamily,
@@ -20,6 +28,7 @@ import {
   listSpaceArtifacts,
 } from "../content/artifacts.js";
 import { querySpaceSearch } from "../content/search.js";
+import { assertShownThread } from "../threads/chat-moved.js";
 import { listSpaceRuns } from "../threads/runs.js";
 import type { RouterContext } from "./context.js";
 
@@ -34,6 +43,7 @@ export function contentRoutes(ctx: RouterContext) {
             botId: input.botId,
             groupId: null,
             spaceId: context.actor.spaceId,
+            AND: [memberVisibleWhere(context.actor.userId)],
             ...LISTED_ARTIFACT,
           },
         });
@@ -58,10 +68,12 @@ export function contentRoutes(ctx: RouterContext) {
         return listArtifactVersions(deps, context.actor, input);
       }),
       create: authed.artifacts.create.handler(async ({ context, input }) => {
-        const botId = input.botId
-          ? (await repos.getBot(context.actor, input.botId)).id
-          : (await groupRepos.getGroupTarget(context.actor, input.groupId!)).members[0]?.bot.id;
+        const target = input.botId
+          ? await repos.getBot(context.actor, input.botId)
+          : await groupRepos.getGroupTarget(context.actor, input.groupId!);
+        const botId = "members" in target ? target.members[0]?.bot.id : target.id;
         if (!botId) throw new IsolationError();
+        assertShownThread({ threadId: target.thread?.id ?? "" }, input.expectedThreadId);
         try {
           return await createOwnedArtifact(
             { ...deps, maxUploadSizeBytes: attachmentMaxBytes(deps.env) },
@@ -97,11 +109,48 @@ export function contentRoutes(ctx: RouterContext) {
           throw error;
         }
       }),
+      markUp: authed.artifacts.markUp.handler(async ({ context, input }) => {
+        const target = input.botId
+          ? await repos.getBot(context.actor, input.botId)
+          : await groupRepos.getGroupTarget(context.actor, input.groupId!);
+        const botId = "members" in target ? target.members[0]?.bot.id : target.id;
+        if (!botId) throw new IsolationError();
+        assertShownThread({ threadId: target.thread?.id ?? "" }, input.expectedThreadId);
+        return markUpArtifact(
+          {
+            ...deps,
+            maxUploadSizeBytes: attachmentMaxBytes(deps.env),
+            maxAttachmentsPerMessage: attachmentMaxCount(deps.env),
+          },
+          context.actor,
+          { ...input, botId },
+          context.signal,
+        );
+      }),
       getById: authed.artifacts.getById.handler(async ({ context, input }) => {
         return getSpaceArtifactById(deps, context.actor, input);
       }),
       remove: authed.artifacts.remove.handler(async ({ context, input }) => {
         return deleteArtifactFamily(deps, context.actor, { familyId: input.artifactId });
+      }),
+      removeMany: authed.artifacts.removeMany.handler(async ({ context, input }) => {
+        const readOnlyIds: string[] = [];
+        for (const familyId of new Set(input.artifactIds)) {
+          try {
+            await deleteArtifactFamily(deps, context.actor, { familyId });
+          } catch (error) {
+            // Missing and inaccessible files must be indistinguishable.
+            if (error instanceof IsolationError) continue;
+            if (error instanceof ClientError && error.kind === "FORBIDDEN") {
+              readOnlyIds.push(familyId);
+              continue;
+            }
+            // Earlier files may already be gone and the success middleware will not run.
+            void deps.events?.publishSpaceChange?.(context.actor.spaceId, "artifacts");
+            throw error;
+          }
+        }
+        return { readOnlyIds };
       }),
     },
     usage: {
@@ -140,13 +189,20 @@ export function contentRoutes(ctx: RouterContext) {
           createdAt: row.createdAt.toISOString(),
         }));
       }),
-      limits: authed.usage.limits.handler(({ context }) =>
+      limits: authed.usage.limits.handler(({ context, input }) =>
         readMemberPlanLimits(
           deps.prisma,
           deps.secrets,
           context.actor.userId,
           deps.planLimits ?? planLimitsReader,
           (secretId, provider) => refreshExpiredCredential(context.actor, secretId, provider),
+          input
+            ? {
+                refresh: input.refresh,
+                credentialId: input.credentialId,
+                includeUnavailable: input.includeUnavailable,
+              }
+            : undefined,
         ),
       ),
       summary: authed.usage.summary.handler(async ({ context }) => {
@@ -192,36 +248,40 @@ export function contentRoutes(ctx: RouterContext) {
             );
         const runs = new Set(runGroups.map((row) => row.parentRunId ?? row.runId).filter(Boolean))
           .size;
-        // A total that skips rows without a count would understate spend, so it reads as unknown.
-        const completeSums = (
+        const knownSums = (
           group: {
             _sum: Record<keyof typeof sums, number | null>;
             _count: Record<keyof typeof counts, number>;
           },
           media: { all: number; unpriced: number },
         ) => {
-          // A measured field with nothing in it is a group of media only, which has no such figure.
-          const complete = (field: keyof typeof sums) =>
-            group._count[field] + (field === "costUsd" ? media.unpriced : media.all) ===
-            group._count._all
-              ? (group._sum[field] ?? (group._count._all ? null : 0))
-              : null;
+          const figure = (field: keyof typeof sums) => ({
+            sum: group._sum[field],
+            complete:
+              group._count[field] + (field === "costUsd" ? media.unpriced : media.all) ===
+              group._count._all,
+          });
           return {
-            inputTokens: complete("inputTokens"),
-            outputTokens: complete("outputTokens"),
-            totalTokens: complete("totalTokens"),
-            costUsd: complete("costUsd"),
+            ...knownFigures(
+              {
+                inputTokens: figure("inputTokens"),
+                outputTokens: figure("outputTokens"),
+                totalTokens: figure("totalTokens"),
+                costUsd: figure("costUsd"),
+              },
+              group._count._all ? null : 0,
+            ),
             modelCalls: group._count._all,
           };
         };
         return {
-          ...completeSums(result, mediaCalls()),
+          ...knownSums(result, mediaCalls()),
           runs,
           models: modelGroups
             .map((group) => ({
               provider: group.provider,
               model: group.model,
-              ...completeSums(group, mediaCalls(group)),
+              ...knownSums(group, mediaCalls(group)),
             }))
             .sort(
               (a, b) => (b.totalTokens ?? 0) - (a.totalTokens ?? 0) || b.modelCalls - a.modelCalls,

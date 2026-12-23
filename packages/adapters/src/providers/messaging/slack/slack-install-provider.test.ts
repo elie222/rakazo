@@ -37,6 +37,9 @@ it("verifies Slack signatures, body and replay window before exposing routing me
   const forged = signed(body);
   forged.headers.set("x-slack-signature", "v0=invalid");
   await expect(provider.parseWebhook(forged)).rejects.toThrow("Invalid webhook");
+  const multibyte = signed(body);
+  multibyte.headers.set("x-slack-signature", `v0=${"a".repeat(63)}\u00e9`);
+  await expect(provider.parseWebhook(multibyte)).rejects.toThrow("Invalid webhook");
   await expect(provider.parseWebhook(signed(body, "1"))).rejects.toThrow("Invalid webhook");
 });
 it("rejects oversized streaming bodies without trusting Content-Length", async () => {

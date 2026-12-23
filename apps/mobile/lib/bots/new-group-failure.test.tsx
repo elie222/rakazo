@@ -216,7 +216,7 @@ const alertText = () => container.querySelector('[role="alert"]')?.textContent;
 
 it("announces a failed creation once, as an alert, with the text the screen shows", async () => {
   await start(refused);
-  await click("Skip");
+  await click("Create without a name");
   await vi.waitFor(() => expect(announce).toHaveBeenCalledOnce());
   expect(announce).toHaveBeenLastCalledWith(ANSWER);
   expect(alertText()).toBe(ANSWER);
@@ -224,9 +224,9 @@ it("announces a failed creation once, as an alert, with the text the screen show
 
 it("announces a retry that fails again, once more, with the same text", async () => {
   await start(refused);
-  await click("Skip");
+  await click("Create without a name");
   await vi.waitFor(() => expect(announce).toHaveBeenCalledOnce());
-  await click("Skip");
+  await click("Create without a name");
   await vi.waitFor(() => expect(announce).toHaveBeenCalledTimes(2));
   expect(creations()).toHaveLength(2);
   expect(announce).toHaveBeenLastCalledWith(ANSWER);
@@ -239,7 +239,7 @@ it("announces nothing when the creation succeeds", async () => {
   await start(async (procedure) =>
     procedure === "bots/list" ? bots : { id: "group-1", name: "Created" },
   );
-  await click("Skip");
+  await click("Create without a name");
   // The success path has finished once it confirms the creation.
   await vi.waitFor(() => expect(haptic).toHaveBeenCalledOnce());
   expect(replace).toHaveBeenCalledOnce();
@@ -253,7 +253,7 @@ it("announces nothing when the sheet closes before the creation fails", async ()
     held = deferred<never>();
     return held.promise;
   });
-  await click("Skip");
+  await click("Create without a name");
   await act(async () => root.unmount());
   root = createRoot(container);
   await act(async () => held.reject(new Error(ANSWER)));

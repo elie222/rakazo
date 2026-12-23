@@ -10,6 +10,7 @@ import { MAX_BROWSER_UPLOAD_FILES } from "@rakazo/adapter-kit";
 import type { PurchaseCardField } from "@rakazo/contracts";
 import { PURCHASE_CARD_FIELDS } from "@rakazo/contracts";
 import { getLogger } from "@rakazo/logging";
+import { internalAgentToolResult } from "../approvals/approval-effect.js";
 import { redactConnectorPayload } from "../integrations/connector-safety.js";
 import type { PurchaseApproval } from "../payments/purchase-gate.js";
 import { MAX_ACTIONS_PER_CALL } from "../runs/turn/tool-loop.js";
@@ -519,7 +520,11 @@ export function browserResultForModel<T>(result: T): T | AgentToolExecutionResul
   if (!Array.isArray(elements) || typeof view.tree !== "string") return result;
   const text = JSON.stringify(view);
   if (text.length > TOOL_RESULT_TEXT_LIMIT) return result;
-  return { kind: "agent_tool_result", content: [{ type: "text", text }], details: result };
+  return internalAgentToolResult({
+    kind: "agent_tool_result",
+    content: [{ type: "text", text }],
+    details: result,
+  });
 }
 
 function withBotPaths<T extends { downloads?: BrowserDownload[] }>(

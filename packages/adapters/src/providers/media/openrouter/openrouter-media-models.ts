@@ -3,7 +3,8 @@ import { z } from "zod";
 import { isMediaModelId } from "../../../media/images-api.js";
 import type { MediaModelOption } from "../../../media/media-models.js";
 import { readBodyCapped } from "../../../web/web-ssrf.js";
-import { VIDEO_SECONDS } from "./openrouter-media.js";
+
+export const VIDEO_SECONDS = 4;
 
 const API = "https://openrouter.ai/api/v1";
 const TIMEOUT_MS = 10_000;
@@ -35,16 +36,14 @@ const makesFromPrompt = {
   },
   video: (entry: unknown) => {
     const parsed = videoEntry.safeParse(entry);
-    return parsed.success && parsed.data.supported_durations?.includes(VIDEO_SECONDS)
-      ? parsed.data
-      : undefined;
+    return parsed.success && parsed.data.supported_durations?.length ? parsed.data : undefined;
   },
 };
 
 const cached = new Map<"images" | "video", { at: number; models: Promise<MediaModelOption[]> }>();
 
 /** The public image or video catalog, kept for an hour; a failed read is not kept. */
-export function openRouterMediaModels(
+export function openRouterMediaCatalog(
   kind: "images" | "video",
   fetcher: typeof fetch = fetch,
 ): Promise<MediaModelOption[]> {
@@ -56,6 +55,17 @@ export function openRouterMediaModels(
     if (cached.get(kind)?.models === models) cached.delete(kind);
   });
   return models;
+}
+
+/** Only offer models that can handle a request without an explicit duration. */
+export async function openRouterMediaModels(
+  kind: "images" | "video",
+  fetcher: typeof fetch = fetch,
+) {
+  const models = await openRouterMediaCatalog(kind, fetcher);
+  return kind === "video"
+    ? models.filter((model) => model.durations?.includes(VIDEO_SECONDS))
+    : models;
 }
 
 async function readCatalog(kind: "images" | "video", fetcher: typeof fetch) {
@@ -73,7 +83,18 @@ async function readCatalog(kind: "images" | "video", fetcher: typeof fetch) {
     .parse(JSON.parse(new TextDecoder().decode(await readBodyCapped(response, MAX_BYTES, signal))));
   return body.data.flatMap((entry) => {
     const model = makesFromPrompt[kind](entry);
-    return model ? [{ id: model.id, label: model.name }] : [];
+    if (!model) return [];
+    const acceptsImages =
+      "architecture" in model && model.architecture.input_modalities.includes("image");
+    return [
+      {
+        id: model.id,
+        label: model.name,
+        ...("architecture" in model
+          ? { acceptsImages }
+          : { durations: model.supported_durations ?? [] }),
+      },
+    ];
   });
 }
 

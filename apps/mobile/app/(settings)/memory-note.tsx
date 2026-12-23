@@ -5,15 +5,16 @@ import { isDeletableMemoryDocument } from "@rakazo/contracts";
 import { fetchFresh } from "@rakazo/core/query";
 import { useLocalSearchParams, usePreventRemove, useRouter } from "expo-router";
 import { useEffect, useState } from "react";
-import { ActivityIndicator, Alert, ScrollView, StyleSheet, Text, TextInput } from "react-native";
-import { SafeAreaView } from "react-native-safe-area-context";
-import { NativeActionButton } from "../../components/native/native-action-button";
+import { Alert, StyleSheet, Text, TextInput } from "react-native";
+import { SettingsGroup, SettingsRow } from "../../components/settings/settings-group";
+import { SettingsScreen } from "../../components/settings/settings-screen";
+import { LoadFailure } from "../../components/ui/load-failure";
+import { LoadingIndicator } from "../../components/ui/loading-indicator";
 import { errorText } from "../../lib/api/user-error";
 import { mobileTokens } from "../../lib/appearance/appearance";
-import { useSideInsets } from "../../lib/layout/side-insets";
 import { native, useThemedStyles } from "../../lib/native/native";
 import { useScreenHeader } from "../../lib/navigation/screen-header";
-import { formRead, queryClient, rpcQuery, useSave } from "../../lib/query/query";
+import { formRead, queryClient, rpcQuery, taggedQueryKey, useSave } from "../../lib/query/query";
 import { useScreenQuery } from "../../lib/query/screen-query";
 
 function errorCode(error: unknown): unknown {
@@ -22,26 +23,45 @@ function errorCode(error: unknown): unknown {
 
 /** One memory note: a bot's when opened with its id, otherwise one shared by the space's bots. */
 export default function MemoryNoteScreen() {
-  const params = useLocalSearchParams<{ id: string; botId?: string }>();
+  const params = useLocalSearchParams<NoteParams>();
+  return (
+    <MemoryNoteEditor key={JSON.stringify([params.botId, params.scope, params.id])} {...params} />
+  );
+}
+
+type NoteParams = {
+  id: string;
+  botId?: string;
+  scope?: string;
+  readOnly?: string;
+};
+
+function MemoryNoteEditor(params: NoteParams) {
   const router = useRouter();
-  const sideInsets = useSideInsets();
   const styles = useThemedStyles(createStyles);
   const { t } = useLingui();
   const [note, setNote] = useState<MemoryDocument | null>(null);
   const [draft, setDraft] = useState("");
   const [gone, setGone] = useState(false);
-  const [closing, setClosing] = useState(false);
+  const [deleted, setDeleted] = useState(false);
+  const [savedDraft, setSavedDraft] = useState<string | null>(null);
+  const closing = deleted || savedDraft === draft;
   const [discarding, setDiscarding] = useState(false);
-  const { id, botId } = params;
+  const { id, botId, scope, readOnly } = params;
+  const queryScope = botId ? (scope === "member" ? "member" : "bot") : "user";
+  const locked = readOnly === "1";
 
-  // There is no single-note read, so find the note in its bot's or the space's list.
+  // There is no single-note read, so find the note in its bot's, member's or the space's list.
   const botList = formRead(
-    rpcQuery("memory/list", botId ? { botId, scope: "bot" } : { scope: "user" }),
+    rpcQuery("memory/list", botId ? { botId, scope: queryScope } : { scope: "user" }),
   );
   // Each note reads the list afresh: another note's read is not this one as it is now.
   const listRead = {
     ...botList,
-    queryKey: [...botList.queryKey, id] as unknown as typeof botList.queryKey,
+    queryKey: taggedQueryKey<Awaited<ReturnType<typeof botList.queryFn>>>([
+      ...botList.queryKey,
+      id,
+    ]),
   };
   const listQuery = useScreenQuery(listRead, { onForeground: false });
   const { refetch } = listQuery;
@@ -49,23 +69,15 @@ export default function MemoryNoteScreen() {
   const listed =
     listQuery.isFetchedAfterMount && listQuery.status === "success" ? listQuery.data : undefined;
 
-  // A different note in the same screen starts from its own content, never the previous one's.
-  const [shown, setShown] = useState<string | null>(null);
-  const key = `${botId ?? ""}:${id}`;
-  if (shown !== null && shown !== key) {
-    setShown(null);
-    setNote(null);
-    setDraft("");
-    setGone(false);
-  }
+  const [loaded, setLoaded] = useState(false);
   useEffect(() => {
-    if (!listed || shown === key) return;
+    if (!listed || loaded) return;
     const found = listed.find((doc) => doc.id === id);
-    setShown(key);
+    setLoaded(true);
     if (!found) return setGone(true);
     setNote(found);
     setDraft(found.content);
-  }, [listed, shown, key, id]);
+  }, [listed, loaded, id]);
 
   const saving = useSave({
     save: async (
@@ -85,10 +97,10 @@ export default function MemoryNoteScreen() {
         return { kind: "changed", latest: latest.find((doc) => doc.id === input.documentId) };
       }
     },
-    onSaved: (outcome) => {
+    onSaved: (outcome, input) => {
       if (outcome.kind === "saved") {
         setNote(outcome.note);
-        setClosing(true);
+        setSavedDraft(input.content);
       } else if (!outcome.latest) setGone(true);
       else offerLatest(outcome.latest);
     },
@@ -100,7 +112,7 @@ export default function MemoryNoteScreen() {
         if (errorCode(reason) !== "NOT_FOUND") throw reason;
       });
     },
-    onSaved: () => setClosing(true),
+    onSaved: () => setDeleted(true),
     closesScreen: true,
   });
   const busy = saving.pending || removal.pending;
@@ -121,7 +133,7 @@ export default function MemoryNoteScreen() {
   const dirty = Boolean(note) && draft !== note?.content;
   // A note deleted elsewhere keeps its draft on screen, read-only, with nothing left to save,
   // and leaving still asks before the draft is lost.
-  const writable = state === "ready" && !busy && !closing;
+  const writable = state === "ready" && !busy && !closing && !locked;
   usePreventRemove(dirty && !closing && !discarding, ({ repeat }) => {
     // A save in flight decides the outcome; discarding now could not stop it.
     if (busy) return;
@@ -181,66 +193,55 @@ export default function MemoryNoteScreen() {
   useScreenHeader({
     title: note?.path ?? "",
     action:
-      !note || state === "gone"
+      !note || state === "gone" || locked
         ? null
         : { label: t`Save`, disabled: !(dirty && writable), onPress: () => save() },
   });
 
   return (
-    <SafeAreaView edges={["bottom"]} style={styles.screen}>
-      <ScrollView
-        style={sideInsets}
-        contentContainerStyle={styles.content}
-        contentInsetAdjustmentBehavior="automatic"
-        keyboardShouldPersistTaps="handled"
-      >
-        {state === "loading" ? (
-          <ActivityIndicator color={native.secondaryLabel} accessibilityLabel={t`Loading…`} />
-        ) : null}
-        {note ? (
-          <TextInput
-            value={draft}
-            onChangeText={setDraft}
-            accessibilityLabel={note.path}
-            editable={writable}
-            multiline
-            textAlignVertical="top"
-            style={styles.editor}
-          />
-        ) : null}
-        {state === "gone" ? (
-          <Text style={styles.secondary}>{t`This note no longer exists`}</Text>
-        ) : null}
-        {error ? (
-          <Text accessibilityRole="alert" style={styles.error}>
-            {error}
-          </Text>
-        ) : null}
-        {state === "failed" ? (
-          <NativeActionButton
-            fill={false}
-            label={t`Retry`}
-            onPress={() => void refetch()}
-            prominence="secondary"
-          />
-        ) : null}
-        {note && state !== "gone" && isDeletableMemoryDocument(note.path) ? (
-          <NativeActionButton
+    <SettingsScreen contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled">
+      {state === "loading" ? <LoadingIndicator accessibilityLabel={t`Loading…`} /> : null}
+      {note ? (
+        <TextInput
+          value={draft}
+          onChangeText={(value) => {
+            setSavedDraft(null);
+            setDraft(value);
+          }}
+          accessibilityLabel={note.path}
+          editable={writable}
+          multiline
+          textAlignVertical="top"
+          style={styles.editor}
+        />
+      ) : null}
+      {state === "gone" ? (
+        <Text style={styles.secondary}>{t`This note no longer exists`}</Text>
+      ) : null}
+      {state === "failed" && error ? (
+        <LoadFailure message={error} onRetry={() => void refetch()} />
+      ) : error ? (
+        <Text accessibilityRole="alert" style={styles.error}>
+          {error}
+        </Text>
+      ) : null}
+      {note && state !== "gone" && !locked && isDeletableMemoryDocument(note.path) ? (
+        <SettingsGroup>
+          <SettingsRow
+            accessibilityRole="button"
+            destructive
             disabled={busy || closing}
-            fill={false}
-            label={t`Delete`}
             onPress={confirmDelete}
-            prominence="destructive"
+            title={t`Delete`}
           />
-        ) : null}
-      </ScrollView>
-    </SafeAreaView>
+        </SettingsGroup>
+      ) : null}
+    </SettingsScreen>
   );
 }
 
 function createStyles() {
   return StyleSheet.create({
-    screen: { flex: 1, backgroundColor: native.page },
     content: { padding: 16, gap: 14 },
     editor: {
       minHeight: 320,

@@ -12,6 +12,7 @@ import {
   CARD_TITLE_ESCAPED_CHARACTERS,
   connectionToolActionLabel,
   instructionUpdateDiff,
+  markHiddenCharacters,
   messagingProviderName,
   redactSecrets,
   SITE_SENDING_TOOLS,
@@ -24,6 +25,7 @@ import {
   USER_COMPUTER_SCREEN_TOOLS,
   userComputerAppName,
 } from "../computers/host/user-computer-tools.js";
+import { unscopedConnectorToolName } from "../integrations/connector-tool-name.js";
 
 export const MAX_APPROVAL_SUMMARY_LENGTH = 500;
 export const MAX_APPROVAL_DETAIL_LENGTH = 4_000;
@@ -66,6 +68,7 @@ function redactReceipt(receipt: AskReceipt, secrets: string[]): AskReceipt {
 }
 
 export type ApprovalCardOptions = {
+  emailPreview?: { blocked: string[]; to: string[]; cc: string[]; subject: string; text: string };
   reviewReason?: string;
   summary?: FleetCardSummary;
   batch?: ToolBatch;
@@ -75,14 +78,48 @@ export type ApprovalCardOptions = {
   allowOutgoingDraft?: boolean;
 };
 
-export function buildApprovalAskBlock(
+// A typed `\u{` shows its backslash as a marker too, so input cannot pass for a marked character.
+const markCardText = (text: string) => markHiddenCharacters(text.replace(/\\(?=u\{)/g, "\\u{5c}"));
+
+/** The card a person reads. Only its title and detail are marked, never the arguments that run. */
+export function buildApprovalAskBlock(...input: Parameters<typeof approvalAskBlock>): MessageBlock {
+  const block = approvalAskBlock(...input);
+  return {
+    ...block,
+    text: markCardText(block.text),
+    detail: block.detail && markCardText(block.detail),
+  };
+}
+
+function approvalAskBlock(
   effectId: string,
   toolName: string,
   args: Record<string, unknown>,
   secrets: string[],
   options?: ApprovalCardOptions,
-): MessageBlock {
+): Extract<MessageBlock, { kind: "ask" }> {
   const onceOnly = !toolAllowsStandingApproval(toolName) || Boolean(options?.onceOnly);
+  if (toolName === "send_email" && options?.emailPreview) {
+    const { blocked, to, cc, subject, text } = options.emailPreview;
+    return {
+      kind: "ask",
+      approvalEffectId: effectId,
+      status: "pending",
+      emailRecipients: blocked,
+      emailEnvelope: { to, cc },
+      text: `Send email to ${to.join(", ")}${cc.length ? ` (Cc: ${cc.join(", ")})` : ""}?`.replace(
+        new RegExp(CARD_TITLE_ESCAPED_CHARACTERS, "g"),
+        "\\$&",
+      ),
+      detailFormat: "text",
+      detail: `${subject}\n\n${text}`,
+      actions: [
+        { id: "allow", label: "Allow once" },
+        ...(onceOnly ? [] : [{ id: "always", label: "Allow recipients for this bot" }]),
+        { id: "deny", label: "Deny" },
+      ],
+    };
+  }
   const draft = options?.allowOutgoingDraft
     ? outgoingDraftForApproval(options, args, secrets)
     : undefined;
@@ -98,7 +135,8 @@ export function buildApprovalAskBlock(
         : undefined,
       status: "pending",
       actions: [
-        { id: "allow", label: "Send" },
+        // The label is what a chat's history and export record as the answer.
+        { id: "allow", label: draft.values.kind === "post" ? "Post" : "Send" },
         { id: "deny", label: "Discard" },
       ],
     };
@@ -140,7 +178,10 @@ export function buildApprovalAskBlock(
               // button names the action instead of a generic allow.
               {
                 id: "allow",
-                label: toolName === "set_child_instructions" ? "Apply now" : "Allow once",
+                label:
+                  toolName === "set_child_instructions" || toolName === "suggest_approval_rule"
+                    ? "Apply now"
+                    : "Allow once",
               },
               { id: "deny", label: "Deny" },
             ]
@@ -262,11 +303,21 @@ export function buildApprovalAskBlock(
     kind: "ask",
     approvalEffectId: effectId,
     text: truncate(
-      redactSecrets(toolName === "create_space" ? `${summary}?` : `Allow ${summary}?`, secrets),
+      redactSecrets(
+        toolName === "create_space" || (SITE_SENDING_TOOLS.has(toolName) && fetchSite)
+          ? `${summary}?`
+          : `Allow ${summary}?`,
+        secrets,
+      ),
       MAX_APPROVAL_SUMMARY_LENGTH,
     ),
     detail: safeDetail,
     ...(fetchSite ? { site: fetchSite } : {}),
+    // Fetches can ask about many sites, so the owner can stop being asked about any of them. A
+    // flag rather than an action, so apps that predate it keep showing the usual card.
+    ...(toolName === "web_fetch" && fetchSite && !onceOnly && fullScopeShown
+      ? { anySite: true as const }
+      : {}),
     status: "pending",
     actions:
       toolName === "create_space"
@@ -352,7 +403,11 @@ function describeApprovalAction(
   if (toolName === "attach_file" && args.screenshot === true) {
     return "sharing a screenshot of the bot's full display in this chat";
   }
-  const target = webFetchSite(toolName, args) ?? pickScopeLabel(args);
+  const fetchSite = webFetchSite(toolName, args);
+  if (fetchSite) {
+    return toolName === "web_fetch" ? `Fetch ${fetchSite}` : `Request ${fetchSite}`;
+  }
+  const target = pickScopeLabel(args);
   const action = readableToolName(redactSecrets(toolName, secrets));
   return target ? `${action} → ${target}` : action;
 }
@@ -382,7 +437,7 @@ function formatApprovalDetail(
       toolName === "attach_file" && args.screenshot === true
         ? ["name", "description"]
         : SITE_SENDING_TOOLS.has(toolName)
-          ? ["url", "method", "body"]
+          ? ["url", "method", "headers", "body"]
           : undefined,
     );
   const value = batch ? args[batch.items] : undefined;
@@ -400,7 +455,12 @@ function formatApprovalDetail(
       const entry = item && typeof item === "object" ? (item as Record<string, unknown>) : {};
       const action = entry[batch.action];
       const raw = typeof action === "string" ? action.trim() : "";
-      const entryArgs = objectArguments(entry[batch.arguments]);
+      // Arguments the card cannot parse may still be read by the provider, so they show as written.
+      const unparsed = unparsedArguments(item, batch);
+      const entryArgs =
+        unparsed === undefined
+          ? objectArguments(entry[batch.arguments])
+          : { "arguments (unreadable)": redactWritten(unparsed, secrets) };
       // The raw entry, as sent: arguments that cannot be shown all read as none.
       const key = JSON.stringify(item) ?? "";
       const previous = entries.at(-1);
@@ -435,6 +495,18 @@ function formatApprovalDetail(
       if (last.length) later.push([heading, ...last].join("\n"));
     }
     if (groups.length) lines.push([...groups, ...later].join("\n\n"));
+  } else if (SITE_SENDING_TOOLS.has(toolName) && typeof args.url === "string" && args.url.trim()) {
+    const redactedUrl = redactSecrets(args.url, secrets);
+    const method =
+      typeof args.method === "string" && args.method.trim()
+        ? redactSecrets(args.method.trim().toUpperCase(), secrets)
+        : undefined;
+    lines.push(method ? `${method} ${redactedUrl}` : redactedUrl);
+    const rest = argumentLines(redactLeaves(args, secrets) as Record<string, unknown>, secrets, [
+      "headers",
+      "body",
+    ]);
+    lines.push(...rest.first, ...rest.last);
   } else {
     const { first, last } = shown(args);
     lines.push(...first, ...last);
@@ -486,9 +558,11 @@ function argumentText(value: unknown): string {
  * `GMAIL_FETCH_EMAILS` reads "Gmail fetch emails" and `createIssue` reads "Create issue".
  */
 export function readableToolName(name: string): string {
-  const words = name
+  const words = unscopedConnectorToolName(name)
     // A connected server's tools carry our `mcp__` namespace, which means nothing to the reader.
     .replace(/^mcp__/, "")
+    // An installed app's tools carry `installed__<installId>__`, whose id is no more readable.
+    .replace(/^installed__.+?__/, "")
     .replace(/([a-z0-9])([A-Z])/g, "$1 $2")
     .split(/[\s_.-]+/)
     .filter(Boolean);
@@ -507,9 +581,17 @@ function readableArgumentName(key: string): string {
     .join(" ");
 }
 
-/** Redacts every string inside a value, since JSON escaping could hide a secret from the card. */
+/** A number written out as text, such as a coordinate, can be a secret the run keeps hidden. */
+export function redactNumber(value: number, secrets: string[]): number | string {
+  const text = String(value);
+  const clean = redactSecrets(text, secrets);
+  return clean === text ? value : clean;
+}
+
+/** Redacts every string and number inside a value, since JSON escaping could hide a secret from the card. */
 function redactLeaves(value: unknown, secrets: string[]): unknown {
   if (typeof value === "string") return redactSecrets(value, secrets);
+  if (typeof value === "number") return redactNumber(value, secrets);
   if (Array.isArray(value)) return value.map((item) => redactLeaves(item, secrets));
   if (value && typeof value === "object")
     return Object.fromEntries(
@@ -531,6 +613,39 @@ function objectArguments(value: unknown): Record<string, unknown> {
   return parsed && typeof parsed === "object" && !Array.isArray(parsed)
     ? (parsed as Record<string, unknown>)
     : {};
+}
+
+/**
+ * A batch entry, or its arguments, when present but not an object even after parsing: what the
+ * provider makes of it is unknown, so the card shows it as written. Undefined when readable or
+ * empty.
+ */
+function unparsedArguments(item: unknown, batch: ToolBatch): unknown {
+  if (item == null) return undefined;
+  if (typeof item !== "object" || Array.isArray(item)) return item;
+  const value = (item as Record<string, unknown>)[batch.arguments];
+  if (value == null || (typeof value === "string" && !value.trim())) return undefined;
+  if (Array.isArray(value)) return value.length ? value : undefined;
+  if (typeof value === "object") return undefined;
+  if (typeof value === "string") {
+    try {
+      const parsed: unknown = JSON.parse(value);
+      if (parsed && typeof parsed === "object" && !Array.isArray(parsed)) return undefined;
+    } catch {
+      // Not JSON: shown as written.
+    }
+  }
+  return value;
+}
+
+/** Unparsed text can hold a secret as written or escaped the way JSON writes it. */
+function redactWritten(value: unknown, secrets: string[]): string {
+  const forms = secrets.flatMap((secret) => {
+    const escaped = JSON.stringify(secret).slice(1, -1);
+    return [secret, escaped, escaped.replaceAll("/", "\\/")];
+  });
+  const text = typeof value === "string" ? value : (JSON.stringify(value) ?? "");
+  return redactSecrets(text, [...new Set(forms)]);
 }
 
 function pickScopeLabel(args: Record<string, unknown>): string | undefined {
@@ -591,30 +706,63 @@ function outgoingDraftForApproval(
   return undefined;
 }
 
+function draftKeys(
+  descriptor: NonNullable<ConnectorTool["outgoingDraft"]>,
+  args: Record<string, unknown>,
+): OutgoingDraft["keys"] {
+  if (descriptor.kind === "post") {
+    // A new post has no reply key at all, so editing it can never add one.
+    const { replyTo, ...keys } = descriptor.keys;
+    return replyTo && Object.hasOwn(args, replyTo) ? { ...keys, replyTo } : keys;
+  }
+  return descriptor.recipientAlias && !Object.hasOwn(args, descriptor.keys.to)
+    ? { ...descriptor.keys, to: descriptor.recipientAlias }
+    : descriptor.keys;
+}
+
+function matchesDefault(expected: string | boolean | readonly [], value: unknown): boolean {
+  if (Array.isArray(expected)) return Array.isArray(value) && value.length === 0;
+  return value === expected;
+}
+
 function previewOutgoingDraft(
   descriptor: NonNullable<ConnectorTool["outgoingDraft"]>,
   args: Record<string, unknown>,
   secrets: string[],
 ) {
-  const { kind, source, defaults = {}, recipientAlias } = descriptor;
-  const keys =
-    recipientAlias && !Object.hasOwn(args, descriptor.keys.to)
-      ? { ...descriptor.keys, to: recipientAlias }
-      : descriptor.keys;
+  const { kind, source, defaults = {} } = descriptor;
+  const keys = draftKeys(descriptor, args);
   const editable = new Set(Object.values(keys));
+  const preserved = new Set(descriptor.preservedKeys ?? []);
   // Attachments, extra recipients, formatting and other options stay on the full approval card.
   if (
-    Object.entries(args).some(
-      ([key, value]) =>
-        !editable.has(key) && (!Object.hasOwn(defaults, key) || value !== defaults[key]),
-    )
+    Object.entries(args).some(([key, value]) => {
+      if (editable.has(key)) return false;
+      if (Object.hasOwn(defaults, key) && matchesDefault(defaults[key]!, value)) return false;
+      if (preserved.has(key)) {
+        if (typeof value === "boolean") return false;
+        if (
+          typeof value === "string" &&
+          value.length > 0 &&
+          value === redactSecrets(value, secrets)
+        )
+          return false;
+      }
+      return true;
+    })
   )
     return undefined;
+  const rawTo = keys.to ? args[keys.to] : undefined;
+  const to =
+    kind === "email" && Array.isArray(rawTo) && rawTo.length === 1 && typeof rawTo[0] === "string"
+      ? rawTo[0]
+      : rawTo;
   const values = {
     kind,
-    to: args[keys.to],
+    ...(keys.to ? { to } : {}),
     body: kind === "email" && !Object.hasOwn(args, keys.body) ? "" : args[keys.body],
     ...(keys.subject ? { subject: args[keys.subject] } : {}),
+    ...(keys.replyTo ? { replyTo: args[keys.replyTo] } : {}),
   };
   // A redacted preview must never stand in for the exact message the person reviews.
   if (
@@ -623,5 +771,10 @@ function previewOutgoingDraft(
     )
   )
     return undefined;
-  return OutgoingDraft.safeParse({ source, keys, values }).data;
+  const replyLink =
+    descriptor.kind === "post" && descriptor.postLink && typeof values.replyTo === "string"
+      ? `${descriptor.postLink}${encodeURIComponent(values.replyTo)}`
+      : undefined;
+  return OutgoingDraft.safeParse({ source, keys, values, ...(replyLink ? { replyLink } : {}) })
+    .data;
 }

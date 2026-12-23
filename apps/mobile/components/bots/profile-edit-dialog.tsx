@@ -14,6 +14,7 @@ import { NativeSymbol } from "../native/native-symbol";
 export function useTextEditDialog(
   label: string,
   maxLength: number,
+  saveLabel?: string,
 ): {
   ask: (value: string, onCommit: (next: string) => void) => void;
   dialog: ReactNode;
@@ -38,6 +39,7 @@ export function useTextEditDialog(
       title: label,
       message,
       value,
+      saveLabel,
       onSave: (next) => commit(next ?? value, onCommit),
     });
   }
@@ -66,7 +68,7 @@ export function useTextEditDialog(
               style={{ minHeight: 44, color: tokens.foreground }}
             />
             <NativeActionButton
-              label={t`Save`}
+              label={saveLabel ?? t`Save`}
               onPress={() => commit(asked.draft, asked.onCommit)}
             />
             <NativeActionButton

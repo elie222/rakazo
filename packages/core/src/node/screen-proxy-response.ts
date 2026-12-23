@@ -30,6 +30,9 @@ export function safeScreenProxyResponseHeaders(headers: IncomingHttpHeaders) {
     if (
       value == null ||
       name.startsWith(":") ||
+      name === "__proto__" ||
+      name === "constructor" ||
+      name === "prototype" ||
       SENSITIVE_RESPONSE_HEADERS.has(name) ||
       HOP_BY_HOP_HEADERS.has(name) ||
       connectionHeaders.has(name)

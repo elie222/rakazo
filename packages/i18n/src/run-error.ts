@@ -1,5 +1,25 @@
 import { i18n } from "@lingui/core";
+import { t } from "@lingui/core/macro";
 import type { RunErrorTranslator } from "@rakazo/core";
+
+export function modelRetryLabel(
+  activity: { modelRetry?: boolean; quotaRetryAt?: number } | undefined,
+) {
+  const retryAt = activity?.quotaRetryAt;
+  if (retryAt === undefined)
+    return activity?.modelRetry ? t`Retrying the model request…` : undefined;
+  const date = new Date(retryAt);
+  const today = new Date();
+  const sameDay =
+    date.getFullYear() === today.getFullYear() &&
+    date.getMonth() === today.getMonth() &&
+    date.getDate() === today.getDate();
+  const time = new Intl.DateTimeFormat(
+    i18n.locale || "en",
+    sameDay ? { timeStyle: "short" } : { dateStyle: "medium", timeStyle: "short" },
+  ).format(date);
+  return t`Usage limit reached. Retrying at ${time}. Switch models to continue now.`;
+}
 
 /** Static descriptors keep shared run-error messages in Lingui extraction. */
 export const translateRunError: RunErrorTranslator = (message, values) => {
@@ -42,10 +62,10 @@ export const translateRunError: RunErrorTranslator = (message, values) => {
         message: "Connect a model in Settings before running bots.",
         values,
       });
-    case "The sign-in token expired or was revoked. Connect that model provider again.":
+    case "Your model provider signed you out. Sign in again to keep using it.":
       return i18n._({
-        id: "The sign-in token expired or was revoked. Connect that model provider again.",
-        message: "The sign-in token expired or was revoked. Connect that model provider again.",
+        id: "Your model provider signed you out. Sign in again to keep using it.",
+        message: "Your model provider signed you out. Sign in again to keep using it.",
         values,
       });
     case "Connect your own API key in Models or choose Rakazo credits in Billing.":
@@ -90,6 +110,12 @@ export const translateRunError: RunErrorTranslator = (message, values) => {
         message: "{provider} denied access to this model.",
         values,
       });
+    case "The model provider blocked this request. Rephrase it or choose another model.":
+      return i18n._({
+        id: "The model provider blocked this request. Rephrase it or choose another model.",
+        message: "The model provider blocked this request. Rephrase it or choose another model.",
+        values,
+      });
     case "The model returned an unusable response. Try again.":
       return i18n._({
         id: "The model returned an unusable response. Try again.",
@@ -106,6 +132,27 @@ export const translateRunError: RunErrorTranslator = (message, values) => {
       return i18n._({
         id: "This model's context window is too small. Choose another model.",
         message: "This model's context window is too small. Choose another model.",
+        values,
+      });
+    case "This request is too large for the model. Send less content or choose a model with a larger context window.":
+      return i18n._({
+        id: "This request is too large for the model. Send less content or choose a model with a larger context window.",
+        message:
+          "This request is too large for the model. Send less content or choose a model with a larger context window.",
+        values,
+      });
+    case "The model provider rejected the request as too large. Send less content or choose another model.":
+      return i18n._({
+        id: "The model provider rejected the request as too large. Send less content or choose another model.",
+        message:
+          "The model provider rejected the request as too large. Send less content or choose another model.",
+        values,
+      });
+    case "The model endpoint is paused. Resume it with your provider or choose another model.":
+      return i18n._({
+        id: "The model endpoint is paused. Resume it with your provider or choose another model.",
+        message:
+          "The model endpoint is paused. Resume it with your provider or choose another model.",
         values,
       });
     case "This server's tool result does not fit the model. Turn off Keep tool results whole for that server, or choose another model.":

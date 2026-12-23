@@ -3,15 +3,20 @@
 Run the API, worker, web app, database and bot computers on a machine you control.
 Other self-hosted AI agents are compared on the [self-hosted AI agent](https://rakazo.com/self-hosted-ai-agent/#other-agents) page.
 
-The signed-in product is a long-running API, a Graphile Worker, Postgres, and a computer provider (Docker supervisor, E2B, Daytona, CreateOS, or Boat). It is not a static site. The marketing site in `apps/www` can be hosted separately.
+The signed-in product is a long-running API, a Graphile Worker, Postgres, and a computer provider (Docker supervisor, DigitalOcean, E2B, Daytona, CreateOS, Boat, or [another provider](./self-host-sandbox-providers.md)). It is not a static site. The marketing site in `apps/www` can be hosted separately.
 
 English | [简体中文](./zh-CN/self-host.md)
 
+Already running Rakazo? [Find setup instructions for optional features](#configure-and-operate).
+
 ## Hosting platforms
 
-Choose a one-click deployment option.
+The quickest way to run Rakazo is a DigitalOcean Droplet with Rakazo preinstalled. It comes with HTTPS and a private sign-up link for the first account.
 
-- [Deploy on DigitalOcean](https://marketplace.digitalocean.com/apps/rakazo?refcode=de7fd0239eb7&action=deploy) (referral link) to create a Droplet with Rakazo preinstalled.
+[![Deploy to DigitalOcean](https://www.deploytodo.com/do-btn-blue.svg)](https://marketplace.digitalocean.com/apps/rakazo?refcode=de7fd0239eb7&action=deploy)
+
+The button is a referral link. Other one-click options:
+
 - [Deploy on Railway](https://railway.com/new/template/rakazo-template) ([setup guide](../infra/railway/README.md))
 - [Deploy on Render](https://render.com/deploy?repo=https://github.com/elie222/rakazo) ([setup guide](../infra/render/README.md))
 
@@ -43,8 +48,9 @@ the installer secret list, non-reuse rules, and recovery, see
 [Self-host secrets checklist](./self-host-secrets.md). To customize the public URL, image tag, or
 optional providers before startup, run `bash install-images.sh --prepare-only`, edit `.env`, then
 run `bash install-images.sh`. Flags may be combined in either order: `--prepare-only`, `--local`.
-When `RAKAZO_IMAGE_TAG` is a release such as `v0.8.0`, the installer downloads the Compose files
-from that release instead of `main`.
+The installer downloads the Compose files from the release the images run: the pinned release
+when `RAKAZO_IMAGE_TAG` is one such as `v0.8.0`, the same commit for a `sha-<full-commit>` tag, or
+the newest stable release for `latest`. Other tags, such as `edge`, use `main`.
 
 `SANDBOX_PROVIDER` defaults to `docker`. The images Compose file runs a sandbox supervisor
 (from the app image, on the internal network only) and pulls `ghcr.io/elie222/rakazo/computer`.
@@ -62,7 +68,7 @@ The example defaults to `latest`, which follows stable releases only. Every publ
 falls back to a main build. Automatic updates are disabled by default; opt in to
 [scheduled stable updates](./self-host-upgrading.md#scheduled-stable-updates) if desired.
 
-Open [http://127.0.0.1:5173](http://127.0.0.1:5173). Signup never grants server-administration permissions. Put TLS in front of `:5173` for a public host and set the three public origins to
+Open [http://127.0.0.1:5173](http://127.0.0.1:5173). Signup never grants server-administration permissions. Open **Settings → General** for [server admin setup](./self-host-accounts.md#server-admin-setup). Put TLS in front of `:5173` for a public host and set the three public origins to
 that HTTPS URL.
 
 Images Compose binds web to loopback (`127.0.0.1:5173`). Terminate TLS on the host and proxy
@@ -158,8 +164,9 @@ The script is safe to rerun, and the login message repeats the next step.
 1. Copy `.env.example` to `.env` and set `POSTGRES_PASSWORD` and `POSTGRES_APP_PASSWORD` (`openssl rand -hex 16` each), plus `BETTER_AUTH_SECRET`, `ENCRYPTION_KEY`, and `SCREEN_PROXY_SECRET` to independent long random strings (32+ characters; 64 hex for `ENCRYPTION_KEY`). Docker sandboxes also need a dedicated `SANDBOX_SUPERVISOR_TOKEN`. Keep existing `ENCRYPTION_KEY` values so stored credentials stay decryptable.
 2. Optional: set `OPENROUTER_API_KEY` for a deployment-wide model connection, or add a model connection in the app after signup. Set `COMPOSIO_API_KEY` only if you want Plugins.
 3. Build the computer image: `pnpm sandbox:build` (Compose also builds it via the `computer` service).
-4. `docker compose --env-file .env -f infra/compose/docker-compose.yml up --build`
-5. Open the web origin (`http://127.0.0.1:5173` by default). Signup never grants server-administration permissions.
+4. `docker compose --env-file .env -f infra/compose/docker-compose.yml up --build -d`. The services
+   then come back after a crash or reboot; follow them with `logs -f` in place of `up --build -d`.
+5. Open the web origin (`http://127.0.0.1:5173` by default). Signup never grants server-administration permissions. Open **Settings → General** for [server admin setup](./self-host-accounts.md#server-admin-setup).
 
 On Windows, if an older clone with `core.autocrlf=true` leaves the computer pane hung on boot (`bash\r` in sandbox logs): from a clean worktree, set `git config core.autocrlf false`, run `git add --renormalize . && git checkout -- .`, then rebuild with `pnpm sandbox:build`.
 
@@ -192,6 +199,57 @@ For source development in WSL, keep the checkout and `data` directory in the Lin
 
 Compose bot homes mount only their own subdirectory of the application volume using Docker volume semantics. Docker's internal volume paths are never used as host bind mounts.
 
+## Everything on DigitalOcean
+
+One DigitalOcean API token can run bot computers, app integrations and models, with no other
+vendor. A [server admin](./self-host-accounts.md#server-admin-setup) pastes it once in
+**Admin → Server defaults → DigitalOcean → Connect**. Rakazo checks the token and saves it as:
+
+- the computer provider: bot computers run as
+  [DigitalOcean sandboxes](./self-host-sandbox-providers.md#digitalocean-computers);
+- the default model for everyone, on
+  [DigitalOcean serverless inference](./self-host-models.md#digitalocean-models) (Kimi K2.6, or
+  the DigitalOcean model already chosen);
+- the [Action Gateway](./self-host-integrations.md#apps-and-connectors) provider for apps.
+
+If another computer provider or default model was chosen before, Rakazo asks before replacing it.
+**Disconnect** puts all three back to the server's own defaults. The row shows when the server
+can choose computers in Admin (`COMPUTER_SETTINGS_ENABLED=true`, which the DigitalOcean
+Marketplace image sets) and the default model is not set by model credits.
+
+The token needs access to Harness Runtime, Action Gateway and serverless inference. Without the
+admin step, the same setup works from `.env`:
+
+```bash
+DIGITALOCEAN_TOKEN=dop_v1_...
+SANDBOX_PROVIDER=digitalocean
+PI_DEFAULT_PROVIDER=digitalocean
+```
+
+The token alone turns on Action Gateway and lets people connect DigitalOcean models; computers and
+the deployment model switch to DigitalOcean only through the two settings above, so an existing
+`SANDBOX_PROVIDER` or `PI_DEFAULT_PROVIDER` is never overridden. Set
+`DIGITALOCEAN_ACTION_GATEWAY_TOKEN` only to use a different token for apps.
+
+### What it costs
+
+Rakazo is free; DigitalOcean bills your team. An example for one person running their own server,
+at December 2026 prices:
+
+|                                | Light use               | Daily use                 |
+| ------------------------------ | ----------------------- | ------------------------- |
+| Droplet (Basic, 2 vCPUs, 4 GB) | $24                     | $24                       |
+| Bot computer (Medium sandbox)  | 10 hours, under $1.30   | 40 hours, about $5        |
+| Model (Kimi K2.6)              | 5 tasks a day, about $8 | 20 tasks a day, about $33 |
+| **Total a month**              | **about $33**           | **about $62**             |
+
+A task here is about 50,000 input and 2,000 output tokens. Cached input costs a fifth as much, so
+long conversations often cost less. Most tasks never open the computer, and Rakazo pauses it when
+idle. Sandboxes bill per second, at most $0.126 an hour; a running computer that is waiting pays
+only for memory, about $0.04 an hour, and a paused one only for storage. Action Gateway costs $0.10
+per 1,000 app actions. Check [DigitalOcean's pricing](https://www.digitalocean.com/pricing) for
+current rates.
+
 ## Configure and operate
 
 - [Configuration](./self-host-configuration.md): how settings reach each service, run limits, the
@@ -200,7 +258,12 @@ Compose bot homes mount only their own subdirectory of the application volume us
 - [Sign-in and accounts](./self-host-accounts.md): who can sign up, [setting up a team](./self-host-accounts.md#set-up-a-team),
   email, SSO, passkeys and passwords.
 - [Models](./self-host-models.md): model providers, local models, approvals, media generation and
-  voice.
+  [voice / live calls](./self-host-models.md#voice).
+- [Deployment speech](./deployment-voice.md): supply a shared server-wide default voice provider
+  (`DEPLOYMENT_VOICE`) for users without their own voice key.
+- [Meeting links](./self-host-meetings.md#configure-a-deployment) and [calendar auto-join](./self-host-meetings.md#schedule-calendar-meetings) let bots attend online meetings. [In-person recording](./meetings.md#transcribe-an-in-person-meeting) uses your microphone and a voice provider for captions.
+- [Phone calls](./self-host-phone-calls.md): outbound PSTN business phone calls via Twilio
+  (`TELEPHONY_*`).
 - [Tools and integrations](./self-host-integrations.md): web search, memory, MCP servers,
   messaging apps, cloud coding agents and payments.
 - [Bot email addresses](./self-host-inbound-email.md): an address for each bot, so mail you
@@ -283,6 +346,8 @@ The highest unexpired named tier applies while the organization uses its own API
 active subscription or subscription awaiting billing recovery. Omitting the tier uses the original
 Standard access grant.
 
+Reset an account's password (without needing email delivery) with `node dist/cli/admin.js account password-reset <email|userId> [--stdin | --generate] [--json]`. It prompts privately on a terminal by default, reads a piped password with `--stdin`, or creates and prints a random password with `--generate`. It revokes active sessions, paired devices and page apps, and records an operator `auth.password.changed` event. See [Reset a password without email](./self-host-accounts.md#reset-a-password-without-email).
+
 Run these from the API container. Omit `--confirm` to preview the target and action.
 
 ```sh
@@ -302,6 +367,18 @@ node dist/cli/admin.js billing refund person@example.test EXAMPLE-0001 --confirm
   end a recurring plan.
 
 ## Reporting a problem
+
+For a slow or failed reply, type `/diagnose` in the chat and select **Diagnose reply**.
+To inspect an older message, choose **Reply** on it first. This reads your own run in that
+chat without calling a model. Review the report, choose **Copy report**, then paste it into a
+[GitHub issue](https://github.com/elie222/rakazo/issues/new) with what you expected to happen.
+Nothing is posted automatically.
+
+First response measures when the server produced the first visible output. Total includes
+later work and waits for input. Tool calls can overlap, so their durations do not add up to
+the total. Custom tool names, arguments, results and raw error text are excluded.
+
+For installation problems or when you cannot open chat, use the server report below.
 
 Attach a diagnostics report to a [self-host issue](https://github.com/elie222/rakazo/issues/new?template=self-host.yml):
 

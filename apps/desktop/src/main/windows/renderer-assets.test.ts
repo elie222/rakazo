@@ -103,6 +103,18 @@ describe("bundled desktop renderer", () => {
     expect(isRendererAssetMiss(null)).toBe(false);
   });
 
+  it("keeps desktop sign-in reports anonymous even with a session cookie", () => {
+    const options = forwardedRendererRequestInit(
+      new Request(`${origin}/api/monitoring/desktop-sso`, {
+        method: "POST",
+        headers: { origin, cookie: "session=test" },
+      }),
+      origin,
+    );
+    expect(options.credentials).toBe("omit");
+    expect(new Headers(options.headers).has("cookie")).toBe(false);
+  });
+
   it("forwards cookies for both app and cross-origin requests", () => {
     const appOptions = forwardedRendererRequestInit(
       new Request(`${origin}/rpc/bots`, { method: "POST", referrer: `${origin}/app` }),

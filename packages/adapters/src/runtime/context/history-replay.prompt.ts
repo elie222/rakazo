@@ -1,3 +1,5 @@
+export const CODE_MODE_ACTIVITY = "[Code Mode ran tools. Source and intermediate results omitted.]";
+
 /** Frames the message a reply or reaction points at as quoted data. */
 export function replyTargetNote(emoji: string | null, quote: string, commented = false): string {
   const kind = emoji ? "reaction_target" : "reply_target";
@@ -13,6 +15,11 @@ export function imageNotKeptNote(ended: string, quote: string): string {
   return quote
     ? `[${ended} You looked at this image then; it is not kept. What you wrote next: "${quote}"]`
     : `[${ended} You looked at this image then; it is not kept.]`;
+}
+
+/** An older result left out so the reply's newer ones fit; without it, "Done." reads as empty. */
+export function resultNotKeptNote(ended: string): string {
+  return `[${ended} This earlier result is left out to save space. Call the tool again if you need it.]`;
 }
 
 /**

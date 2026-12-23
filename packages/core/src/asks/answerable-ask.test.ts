@@ -7,6 +7,25 @@ import {
 } from "./answerable-ask.js";
 
 describe("answerableAskMessageIds", () => {
+  it("offers a computer request only to its waiting run's member", () => {
+    const snapshot = {
+      activeRuns: [
+        { id: "mine", status: "waiting_takeover", userId: "me" },
+        { id: "theirs", status: "waiting_takeover", userId: "them" },
+        { id: "unknown", status: "waiting_takeover" },
+        { id: "working", status: "running", userId: "me" },
+      ],
+      messages: ["mine", "theirs", "unknown", "working"].map((runId) => ({
+        id: `${runId}-card`,
+        runId,
+        blocks: [{ kind: "computer" }],
+      })),
+    };
+    expect(answerableAskMessageIds(snapshot, "me")).toEqual(new Set(["mine-card"]));
+    expect(answerableAskMessageIds(snapshot, "them")).toEqual(new Set(["theirs-card"]));
+    expect(answerableAskMessageIds(snapshot)).toEqual(new Set());
+  });
+
   it("offers a tool's open question only to the user of its running run", () => {
     const snapshot = {
       activeRuns: [

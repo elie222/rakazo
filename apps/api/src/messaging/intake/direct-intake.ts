@@ -7,17 +7,19 @@ import {
 import {
   filesNotReceivedReply,
   inboundArrivalTime,
+  isLinkedChat,
+  linkedChatThread,
   MESSAGING_DM_OUTBOUND_CAP,
   messagingAttachmentClientNonce,
   messagingMessageClientNonce,
+  OwnerChatMovedError,
   sealSettleText,
   stoppedSince,
   wakeRun,
 } from "@rakazo/adapters";
-import { ATTACHMENT_MAX_COUNT, isAttachmentAudioMimeType } from "@rakazo/contracts";
+import { ATTACHMENT_MAX_COUNT } from "@rakazo/contracts";
 import {
   messageBlockForArtifact,
-  normalizeVoiceTranscript,
   parseMessagingCommand,
   promptTextForAttachments,
 } from "@rakazo/core";
@@ -29,8 +31,8 @@ import {
   spacePaused,
 } from "@rakazo/db";
 import { bestEffort, getLogger } from "@rakazo/logging";
-import { storeInboundAttachments } from "../inbound-attachments.js";
-import type { MessagingInboundDeps, StoredAttachment } from "../messaging-inbound.js";
+import { storeInboundAttachments, transcribeStoredAttachments } from "../inbound-attachments.js";
+import type { MessagingInboundDeps } from "../messaging-inbound.js";
 import {
   applyOwnerCommand,
   latestPrompt,
@@ -211,6 +213,10 @@ function arrivalAfter(sender: string, previous: Arrival | undefined): Arrival {
   };
 }
 
+export function allowsDirectSignup(deps: MessagingInboundDeps, event: MessagingInboundMessage) {
+  return deps.openSignup && !event.installationSpaceId;
+}
+
 /**
  * Everything a direct message needs before its webhook is answered: the identity, owner
  * commands and link codes, and for a message that settles later, its backup job. Returns null
@@ -231,6 +237,8 @@ async function prepareDirectEvent(
   const where = { provider_address: { provider: event.provider, address: event.from } } as const;
   const existing = await deps.prisma.messagingIdentity.findUnique({ where });
   if (existing && event.installationSpaceId && existing.spaceId !== event.installationSpaceId)
+    return null;
+  if (existing && event.installationUserId && existing.userId !== event.installationUserId)
     return null;
   // A deactivated person's chat apps act for nobody: no commands, messages or links. A paused
   // Space drops what reaches it, so nothing waits to replay when it resumes.
@@ -288,14 +296,14 @@ async function prepareDirectEvent(
     // account and bot; otherwise the line is silent unless the deployment
     // explicitly runs as an open Poke-style signup line.
     if (await tryRedeemLinkCode(deps, event)) return null;
-    if (!deps.openSignup || event.installationSpaceId) return null;
+    if (!allowsDirectSignup(deps, event)) return null;
     // Media-only delivery is for linked identities; retain text-based signup.
     if (!text) return null;
   }
 
   let ids: ProvisionedMessagingIdentity;
   if (existing) {
-    const thread = await deps.prisma.thread.findFirst({ where: { botId: existing.botId } });
+    const thread = await linkedChatThread(deps.prisma, existing);
     if (!thread) throw new Error(`messaging identity ${existing.id} has no thread`);
     ids = {
       provider: existing.provider,
@@ -667,21 +675,37 @@ async function deliverDirectMessage(
   )
     return stored.unavailable;
   const body = [text, ...stored.unavailable].filter(Boolean).join("\n");
-  const sent = await deps.events.sendUserMessage({
-    spaceId: ids.spaceId,
-    threadId: ids.threadId,
-    botId: ids.botId,
-    userId: ids.userId,
-    // The address is verified as this person\'s, so the line is theirs.
-    authorUserId: ids.userId,
-    blocks: [
-      ...(body ? [{ kind: "text" as const, text: body }] : []),
-      ...stored.artifacts.map((artifact) => messageBlockForArtifact(artifact)),
-    ],
-    prompt: promptTextForAttachments(body, stored.artifacts),
-    trigger: "messaging",
-    clientNonce: messagingMessageClientNonce(event.provider, event.handle),
-    ...(quiet ? { createRun: false } : {}),
+  const owner = { spaceId: ids.spaceId, userId: ids.userId, botId: ids.botId };
+  const send = (threadId: string) =>
+    deps.events.sendUserMessage({
+      spaceId: ids.spaceId,
+      threadId,
+      botId: ids.botId,
+      userId: ids.userId,
+      // The address is verified as this person\'s, so the line is theirs.
+      authorUserId: ids.userId,
+      blocks: [
+        ...(body ? [{ kind: "text" as const, text: body }] : []),
+        ...stored.artifacts.map((artifact) => messageBlockForArtifact(artifact)),
+      ],
+      prompt: promptTextForAttachments(body, stored.artifacts),
+      trigger: "messaging",
+      clientNonce: messagingMessageClientNonce(event.provider, event.handle),
+      ...(quiet ? { createRun: false } : {}),
+      claim: async (tx) => {
+        if (!(await isLinkedChat(tx, { ...owner, threadId }))) throw new OwnerChatMovedError();
+        return true;
+      },
+    });
+  // Recheck inside the send transaction: if the bot switched between shared and private chats
+  // after prepareDirectEvent resolved ids.threadId, never write into the stale chat.
+  const sent = await send(ids.threadId).catch(async (error: unknown) => {
+    if (!(error instanceof OwnerChatMovedError)) throw error;
+    // Artifacts were stored for the old chat's visibility; let retry/settlement handle media safely.
+    if (stored.artifacts.length > 0) throw error;
+    const moved = await linkedChatThread(deps.prisma, owner);
+    if (!moved || moved.id === ids.threadId) throw error;
+    return send(moved.id);
   });
   if (sent.runId) {
     const runId = sent.runId;
@@ -715,9 +739,6 @@ async function deliverDirectMessage(
   return stored.unavailable;
 }
 
-/** Time for all voice note transcripts of one inbound message; files are delivered without them after it. */
-const VOICE_TRANSCRIBE_BUDGET_MS = 20_000;
-
 /** Download provider-held files into thread artifacts, then transcribe voice notes. */
 async function storeInboundMedia(
   deps: MessagingInboundDeps,
@@ -741,56 +762,6 @@ async function storeInboundMedia(
   // Transcribe only after every download, so a slow transcription cannot use up the
   // download deadline of the attachments that follow it. One short budget covers all
   // transcripts, which the message's backup job leaves time for.
-  const transcribeDeadline = Date.now() + VOICE_TRANSCRIBE_BUDGET_MS;
-  const artifacts: StoredAttachment[] = [];
-  for (const { artifact, bytes } of stored) {
-    artifacts.push(await withVoiceTranscript(deps, ids, artifact, bytes, transcribeDeadline));
-  }
+  const artifacts = await transcribeStoredAttachments(deps.transcribe, ids, stored);
   return { artifacts, unavailable };
-}
-
-/**
- * Best-effort transcript for a stored audio attachment. No provider, oversize
- * audio or a failed call leaves the artifact unchanged, so the message is
- * still delivered with the file reference.
- */
-async function withVoiceTranscript(
-  deps: MessagingInboundDeps,
-  ids: Pick<ProvisionedMessagingIdentity, "spaceId" | "userId">,
-  artifact: StoredAttachment,
-  bytes: Uint8Array | undefined,
-  deadline: number,
-): Promise<StoredAttachment> {
-  if (!deps.transcribe || !bytes || !isAttachmentAudioMimeType(artifact.mimeType)) return artifact;
-  const remaining = deadline - Date.now();
-  if (remaining <= 0) return artifact;
-  // The timer both stops waiting and cancels the provider call, so a stalled
-  // request does not keep running after the message is delivered without it.
-  const cancel = new AbortController();
-  let timer: ReturnType<typeof setTimeout> | undefined;
-  const timedOut = new Promise<null>((resolve) => {
-    timer = setTimeout(() => {
-      cancel.abort();
-      resolve(null);
-    }, remaining);
-  });
-  const call = deps
-    .transcribe({
-      spaceId: ids.spaceId,
-      userId: ids.userId,
-      audio: bytes,
-      mimeType: artifact.mimeType,
-      signal: cancel.signal,
-    })
-    .catch((error) => {
-      // Reason only: the audio and the transcript never reach the log.
-      getLogger().warn("messaging attachment transcription failed", {
-        reason: error instanceof Error ? error.message : String(error),
-      });
-      return null;
-    });
-  const transcript = await Promise.race([call, timedOut]).finally(() => clearTimeout(timer));
-  // Normalized once here, so the direct prompt and the routine payload carry the same bounded text.
-  const normalized = normalizeVoiceTranscript(transcript);
-  return normalized ? { ...artifact, transcript: normalized } : artifact;
 }

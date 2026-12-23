@@ -1,8 +1,20 @@
 import { Trans, useLingui } from "@lingui/react/macro";
 import type { ComputerUpdate } from "@rakazo/contracts";
-import { COMPUTER_UPDATE_STAGES } from "@rakazo/contracts";
 import { computerUpdateNeedsAttention, computerUpdateStages } from "@rakazo/core";
-import { Button, cn, Dialog, DialogContent, DialogTitle, Spinner } from "@rakazo/ui-web";
+import {
+  computerRecoveryMessage,
+  computerUpdateLabels,
+  computerUpdateTitle,
+} from "@rakazo/i18n/computer-usage";
+import {
+  Button,
+  cn,
+  Dialog,
+  DialogContent,
+  DialogFooter,
+  DialogTitle,
+  Spinner,
+} from "@rakazo/ui-web";
 import { CheckCircle2, Circle, CircleAlert } from "lucide-react";
 import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { computerUpdates } from "../../lib/computers/computer-updates";
@@ -35,25 +47,7 @@ export function ComputerUpdateProgress({ onCompleted }: { onCompleted: () => voi
       completed.current();
     previous.current = updates;
   }, [updates]);
-  const labels = [
-    t`Getting ready`,
-    t`Saving your workspace`,
-    t`Recreating the computer`,
-    t`Restoring your workspace`,
-    t`Reconnecting`,
-  ];
-  const title = (update: ComputerUpdate) =>
-    computerUpdateNeedsAttention(update)
-      ? update.action === "recover"
-        ? t`Recovery failed`
-        : t`Update failed`
-      : update.action === "recover"
-        ? update.mode === "team"
-          ? t`Recovering Team Computer`
-          : t`Recovering ${update.name}’s Computer`
-        : update.mode === "team"
-          ? t`Updating Team Computer`
-          : t`Updating ${update.name}’s Computer`;
+  const labels = computerUpdateLabels();
   const selected = updates.find((update) => update.id === openId);
   return (
     <>
@@ -72,15 +66,13 @@ export function ComputerUpdateProgress({ onCompleted }: { onCompleted: () => voi
               <CircleAlert className="text-destructive" />
             ) : (
               <LoadingState
-                label={title(update)}
+                label={computerUpdateTitle(update)}
                 indicator={<Spinner aria-hidden className="size-5 motion-reduce:animate-none" />}
               />
             )}
             <span className="text-center">
-              <span className="block">{title(update)}</span>
-              <span className="block text-label text-muted-foreground">
-                {labels[COMPUTER_UPDATE_STAGES.indexOf(update.stage)]}
-              </span>
+              <span className="block">{computerUpdateTitle(update)}</span>
+              <span className="block text-label text-muted-foreground">{labels[update.stage]}</span>
             </span>
           </Button>
         ))}
@@ -99,7 +91,9 @@ export function ComputerUpdateProgress({ onCompleted }: { onCompleted: () => voi
             data-testid="computer-update-dialog"
           >
             <div className="border-b border-border px-6 py-5">
-              <DialogTitle className="text-heading3 font-semibold">{title(selected)}</DialogTitle>
+              <DialogTitle className="text-heading3 font-semibold">
+                {computerUpdateTitle(selected)}
+              </DialogTitle>
             </div>
             {!computerUpdateNeedsAttention(selected) ? (
               <ol className="space-y-4 px-6 py-6" aria-label={t`Update progress`}>
@@ -124,7 +118,7 @@ export function ComputerUpdateProgress({ onCompleted }: { onCompleted: () => voi
                       ) : (
                         <Icon aria-hidden className="size-5 shrink-0" />
                       )}
-                      {labels[COMPUTER_UPDATE_STAGES.indexOf(stage)]}
+                      {labels[stage]}
                     </li>
                   );
                 })}
@@ -132,17 +126,11 @@ export function ComputerUpdateProgress({ onCompleted }: { onCompleted: () => voi
             ) : null}
             {computerUpdateNeedsAttention(selected) ? (
               <p className="mx-6 my-6 rounded-xl bg-muted px-4 py-4 text-body text-muted-foreground">
-                {selected.status === "interrupted" ? (
-                  <Trans>Recovery is unavailable until the previous operation has stopped.</Trans>
-                ) : (
-                  <Trans>
-                    Recovery restores the last saved workspace. Unsaved work may be lost.
-                  </Trans>
-                )}
+                {computerRecoveryMessage(selected)}
               </p>
             ) : (
               <span role="status" className="sr-only">
-                {labels[COMPUTER_UPDATE_STAGES.indexOf(selected.stage)]}
+                {labels[selected.stage]}
               </span>
             )}
             {error?.id === selected.id ? (
@@ -150,7 +138,7 @@ export function ComputerUpdateProgress({ onCompleted }: { onCompleted: () => voi
                 {errorText(error.cause, t`Could not complete action`)}
               </Notice>
             ) : null}
-            <div className="flex justify-end gap-2 border-t border-border px-6 py-4">
+            <DialogFooter className="mx-0 mb-0 rounded-none bg-transparent">
               {selected.status === "failed" ? (
                 <Button
                   variant="secondary"
@@ -182,7 +170,7 @@ export function ComputerUpdateProgress({ onCompleted }: { onCompleted: () => voi
                   <Trans>Restore last save</Trans>
                 </Button>
               ) : null}
-            </div>
+            </DialogFooter>
           </DialogContent>
         ) : null}
       </Dialog>

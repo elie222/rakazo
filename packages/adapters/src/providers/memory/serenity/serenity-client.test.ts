@@ -603,6 +603,21 @@ describe("serenity verbs", () => {
     });
   });
 
+  it("returns recalled facts and provenance whole for the shared recall path to cut", async () => {
+    const fact = "f".repeat(20_000);
+    const provenance = "p".repeat(1_000);
+    const server = fakeSerenityFetch(() => ({
+      content: [
+        {
+          type: "text",
+          text: JSON.stringify({ facts: [{ fact_id: "fact-1", fact, provenance }] }),
+        },
+      ],
+    }));
+    const result = await recallSerenity(LOOPBACK, { network: { fetch: server.fetch } });
+    expect(result).toMatchObject({ ok: true, value: [{ fact, provenance }] });
+  });
+
   it("never surfaces its own token from server errors or results", async () => {
     const echoing = fakeSerenityFetch(() => ({
       isError: true,

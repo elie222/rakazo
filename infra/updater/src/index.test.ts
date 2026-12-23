@@ -2,6 +2,7 @@ import { chmod, lstat, mkdir, mkdtemp, readFile, rm, symlink, writeFile } from "
 import os from "node:os";
 import path from "node:path";
 import type { ServerUpdateRun } from "@rakazo/contracts";
+import { pollUntil } from "@rakazo/core";
 import { deferred } from "@rakazo/core/test-async";
 import { afterEach, describe, expect, it } from "vitest";
 import type { UpdaterCommandRunner } from "./index.js";
@@ -546,6 +547,7 @@ describe("updater orchestration", () => {
       calls.push({ command, args, env: options.env });
       if (command === "git") return ok(`${targetCommit}\trefs/tags/v1.1.0\n`);
       if (args.includes("pull")) return ok("pulled");
+      if (!args.includes("up")) return ok();
       upCalls += 1;
       return upCalls === 1 ? failed("api did not become healthy") : ok("restored");
     };
@@ -576,6 +578,40 @@ describe("updater orchestration", () => {
       lastRun: { ok: false, fromTag: "v1.0.0", toTag: `sha-${targetCommit}` },
     });
   });
+
+  it.each([
+    {
+      listed: ok("20260101000000_init,20260201000000_drop_column"),
+      expected: "20260101000000_init,20260201000000_drop_column",
+    },
+    { listed: failed("No such image: ghcr.io/elie222/rakazo/app:v1.0.0"), expected: undefined },
+  ])(
+    "passes the running release's migrations to the migration run: $expected",
+    async ({ listed, expected }) => {
+      const fixture = await deployment();
+      const listings: string[][] = [];
+      const composeEnv: Array<Record<string, string> | undefined> = [];
+      const run: UpdaterCommandRunner = async (command, args, options) => {
+        if (command === "git") return ok(`${targetCommit}\trefs/tags/v1.1.0\n`);
+        if (args[0] === "run") {
+          listings.push(args);
+          return listed;
+        }
+        if (args.includes("up")) composeEnv.push(options.env);
+        return ok();
+      };
+      const response = await request(createUpdaterApp(fixture.config, { run }), "/apply", {
+        repoUrl: "https://github.com/elie222/rakazo",
+        branch: "main",
+      });
+      expect(((await response.json()) as ServerUpdateRun).ok).toBe(true);
+      expect(listings).toEqual([
+        expect.arrayContaining(["--pull", "never", "ghcr.io/elie222/rakazo/app:v1.0.0"]),
+      ]);
+      expect(composeEnv).toHaveLength(1);
+      expect(composeEnv[0]?.RAKAZO_DEPLOYED_MIGRATIONS).toBe(expected);
+    },
+  );
 
   it("resets a fork checkout when recreate fails after the fast-forward", async () => {
     const fixture = await deployment("RAKAZO_IMAGE_TAG=local\n");
@@ -745,6 +781,119 @@ describe("updater orchestration", () => {
     expect(response.status).toBe(400);
     await expect(response.json()).resolves.toMatchObject({
       error: expect.stringMatching(/verified/),
+    });
+  });
+
+  it.each([
+    [
+      `failed to resolve reference "ghcr.io/elie222/rakazo/computer:sha-${targetCommit}": not found`,
+      true,
+    ],
+    ["manifest unknown", true],
+    ['failed to resolve reference "example.test/image:latest": proxy host not found', false],
+  ] as const)(
+    "reports a failed main image pull without recreating services: %s",
+    async (output, missing) => {
+      const fixture = await deployment("RAKAZO_IMAGE_TAG=latest\n");
+      const run: UpdaterCommandRunner = async (command, args) => {
+        if (command === "docker" && args.includes("imagetools")) return ok(targetCommit);
+        if (args.includes("pull")) return failed(output);
+        return ok();
+      };
+      const app = createUpdaterApp(fixture.config, { run });
+      const response = await request(app, "/apply?async=1", {
+        repoUrl: "https://github.com/elie222/rakazo",
+        branch: "main",
+        channel: "main",
+      });
+      expect(response.status).toBe(202);
+      await app.waitForActiveRun();
+      const state = await app.request("/state", { headers: authorized });
+      const { lastRun } = (await state.json()) as { lastRun: ServerUpdateRun };
+      expect(lastRun.steps).toMatchObject([{ id: "pull", ok: false, output }]);
+      expect(lastRun.restartAdvice).toContain("No service was recreated");
+      expect(lastRun.restartAdvice.includes("main")).toBe(missing);
+      expect(lastRun.restartAdvice.includes("Try again in a few minutes")).toBe(missing);
+      expect(await readFile(fixture.config.envFile, "utf8")).toContain("RAKAZO_IMAGE_TAG=latest");
+    },
+  );
+
+  it.each(["", "missing", `${targetCommit}\n${currentCommit}`])(
+    "refuses an unverifiable main snapshot before changing the pin: %s",
+    async (output) => {
+      const fixture = await deployment("RAKAZO_IMAGE_TAG=latest\n");
+      const run: UpdaterCommandRunner = async () => ok(output);
+      const response = await request(createUpdaterApp(fixture.config, { run }), "/apply", {
+        repoUrl: "https://github.com/elie222/rakazo",
+        branch: "main",
+        channel: "main",
+      });
+      expect(response.status).toBe(400);
+      await expect(response.json()).resolves.toMatchObject({
+        error: expect.stringMatching(/snapshot/),
+      });
+      expect(await readFile(fixture.config.envFile, "utf8")).toBe("RAKAZO_IMAGE_TAG=latest\n");
+    },
+  );
+
+  it("plans and applies the published main snapshot even when Git has advanced", async () => {
+    const fixture = await deployment("RAKAZO_IMAGE_TAG=v1.0.0\n");
+    const run: UpdaterCommandRunner = async (command, args) => {
+      if (command === "git" && args.includes("--heads"))
+        return ok(`${"3".repeat(40)}\trefs/heads/main\n`);
+      if (command === "docker" && args.includes("ghcr.io/elie222/rakazo/app:edge")) {
+        return ok(`${targetCommit}\n${targetCommit}\n`);
+      }
+      return ok();
+    };
+    const app = createUpdaterApp(fixture.config, { run });
+
+    const plan = await request(app, "/plan", {
+      repoUrl: "https://github.com/elie222/rakazo",
+      branch: "main",
+      channel: "main",
+    });
+    expect(plan.status).toBe(200);
+    await expect(plan.json()).resolves.toMatchObject({
+      strategy: "pull",
+      targetTag: `sha-${targetCommit}`,
+      targetCommit,
+      upToDate: false,
+    });
+
+    const applied = await request(app, "/apply?async=1", {
+      repoUrl: "https://github.com/elie222/rakazo",
+      branch: "main",
+      channel: "main",
+    });
+    expect(applied.status).toBe(202);
+    await expect(applied.json()).resolves.toEqual({ started: true });
+
+    const state = await pollUntil(
+      async () => {
+        const response = await app.request("/state", {
+          headers: { authorization: `Bearer ${token}` },
+        });
+        const body = (await response.json()) as {
+          running: boolean;
+          currentTag: string;
+          lastRun: ServerUpdateRun | null;
+        };
+        return body.running || body.lastRun === null ? undefined : body;
+      },
+      {
+        timeoutMs: 2_000,
+        intervalMs: 10,
+        onTimeout: () => {
+          throw new Error("background update did not finish");
+        },
+      },
+    );
+    expect(state.currentTag).toBe(`sha-${targetCommit}`);
+    expect(state.lastRun).toMatchObject({
+      ok: true,
+      toCommit: targetCommit,
+      toTag: `sha-${targetCommit}`,
     });
   });
 });

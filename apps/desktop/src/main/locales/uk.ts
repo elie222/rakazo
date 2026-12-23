@@ -5,6 +5,7 @@ export const UK_MESSAGES: Record<string, string> = {
   "Revoke Local Computer Access": "Відкликати доступ до локального комп'ютера",
   "Change Rakazo Server…": "Змінити сервер Rakazo…",
   "Switch Server": "Перемкнути сервер",
+  "Open Server in New Window": "Відкрити сервер у новому вікні",
   "Add Server…": "Додати сервер…",
   "Hide {name}": "Сховати {name}",
   "Hide Others": "Сховати інші",
@@ -47,6 +48,7 @@ export const UK_MESSAGES: Record<string, string> = {
   "Checking for Updates…": "Перевіряємо оновлення…",
   "Downloading Update…": "Завантажуємо оновлення…",
   "Restart to Update…": "Перезапустити для оновлення…",
+  "Installing Update…": "Встановлення оновлення…",
   "Downloading Rakazo {version}…": "Завантажуємо Rakazo {version}…",
   "Rakazo {version} is ready to install.": "Rakazo {version} готовий до встановлення.",
   Restart: "Перезапустити",
@@ -69,14 +71,40 @@ export const UK_MESSAGES: Record<string, string> = {
   "The update could not be completed. Try again later.":
     "Не вдалося завершити оновлення. Спробуйте пізніше.",
   "Could not reach the update server.": "Не вдалося зв'язатися із сервером оновлень.",
+  "Let your voice provider read and control {app} while you talk?":
+    "Дозволити постачальнику голосових послуг читати вміст застосунку {app} і керувати ним під час розмови?",
+  "It will receive your audio and window text, and may see images of the whole app window.":
+    "Постачальник отримає ваше аудіо й текст із вікна та зможе бачити зображення всього вікна застосунку.",
+  "Allow hands-free Live on this device": "Дозволити керування Live без рук на цьому пристрої",
+  "Hands-free Live can switch apps, click and fill empty fields without asking. Nearby voices or misleading screens could trigger actions.":
+    "У режимі без рук Live може перемикати програми, натискати елементи й заповнювати порожні поля без підтвердження. Голоси поблизу або оманливий вміст на екрані можуть спричинити небажані дії.",
+  "Allow and start Live": "Дозволити й запустити Live",
+  "Allow {provider} to control apps when you start Live?":
+    "Дозволити сервісу {provider} керувати програмами під час запуску Live?",
+  "Live starts with {app} and can switch apps. {provider} receives your audio, window text and images of app windows. This applies to future Live sessions on this device. You can forget this approval in Live control settings.":
+    "Live починає роботу з {app} і може перемикатися між програмами. Сервіс {provider} отримує ваш звук, текст із вікон і знімки вікон програм. Цей дозвіл діятиме й під час наступних сеансів Live на цьому пристрої. Дозвіл можна відкликати в налаштуваннях керування в реальному часі.",
+  "your voice provider": "ваш постачальник голосових послуг",
+  "{provider} receives your audio and can read and control apps you ask Live to open, including seeing images of their windows. You can forget this approval in Live control settings.":
+    "Сервіс {provider} отримує ваш звук, може читати вміст програм, які ви просите Live відкрити, керувати ними й бачити знімки їхніх вікон. Дозвіл можна відкликати в налаштуваннях керування в реальному часі.",
+  "{provider} receives your commands as text and can read and control apps, including seeing images of their windows. Audio stays on this Mac unless you turn off local transcription. You can forget this approval in Live control settings.":
+    "Сервіс {provider} отримує ваші команди у вигляді тексту, може читати вміст програм, керувати ними й бачити знімки їхніх вікон. Звук залишається на цьому Mac, доки ви не вимкнете локальне розпізнавання мовлення. Дозвіл можна відкликати в налаштуваннях керування в реальному часі.",
+  "Allow your voice provider to read and control apps you switch to during this session, starting with {app}?":
+    "Дозволити постачальнику голосових послуг читати вміст програм, на які ви перемикаєтеся в цьому сеансі, і керувати ними, починаючи з {app}?",
+  "Live control": "Керування в реальному часі",
+  "Click the app you want to control by voice.":
+    "Натисніть на програму, якою хочете керувати голосом.",
+  "Start live control": "Почати керування в реальному часі",
   "Allow local computer access?": "Дозволити доступ до локального комп'ютера?",
   "Allow bots to use this computer?": "Дозволити ботам використовувати цей комп'ютер?",
+  "Let a bot browse through this computer?":
+    "Дозволити боту переглядати вебсайти через цей комп’ютер?",
+  "Approved sites": "Дозволені сайти",
   Cancel: "Скасувати",
   Allow: "Дозволити",
   "Bots on {host} can run commands, read and change files, and launch apps with your account’s permissions. You can revoke access in Settings.":
     "Боти на {host} можуть виконувати команди, читати й змінювати файли та запускати програми з правами вашого облікового запису. Доступ можна відкликати в налаштуваннях.",
-  "Bots on this local instance can run commands, read and change files, and launch apps with your account’s permissions. You can revoke access from the app menu.":
-    "Боти на цьому локальному сервері можуть виконувати команди, читати й змінювати файли та запускати програми з правами вашого облікового запису. Доступ можна відкликати в меню застосунку.",
+  "Bots on this local instance can run commands, read and change files, and launch apps with your account’s permissions. You can turn it off in Settings.":
+    "Боти на цьому локальному сервері можуть виконувати команди, читати й змінювати файли та запускати програми з правами вашого облікового запису. Вимкнути це можна в налаштуваннях.",
   "Local computer access requires an app-managed local instance.":
     "Доступ до локального комп'ютера потребує локального сервера, яким керує застосунок.",
   "Local server is unavailable": "Локальний сервер недоступний",
@@ -141,8 +169,6 @@ export const UK_MESSAGES: Record<string, string> = {
   "Could not reach that address.": "Не вдалося зв'язатися з цією адресою.",
   "A connection attempt is already running.": "Уже триває спроба з'єднання.",
   "Could not open that server. {detail}": "Не вдалося відкрити цей сервер. {detail}",
-  "Could not reconnect to the saved server. {detail}":
-    "Не вдалося повторно з'єднатися зі збереженим сервером. {detail}",
   "The server page did not become ready.": "Сторінка сервера не стала готовою.",
   "Page failed to load.": "Не вдалося завантажити сторінку.",
   "Renderer stopped ({reason}).": "Рендерер зупинився ({reason}).",
@@ -184,6 +210,8 @@ export const UK_MESSAGES: Record<string, string> = {
     "Служби Rakazo не запустилися. Перегляньте вивід нижче й повторіть.",
   "The stack started but the web app did not answer. Retry, and check the output below.":
     "Стек запустився, але вебзастосунок не відповів. Повторіть і перегляньте вивід нижче.",
+  "Check that the desktop stack’s .env file is readable and no larger than 4 MiB, then retry.":
+    "Перевірте, чи можна прочитати файл .env локального стека настільної програми та чи не перевищує його розмір 4 МіБ. Потім повторіть спробу.",
   "Could not prepare the local stack. Retry.": "Не вдалося підготувати локальний стек. Повторіть.",
   "Could not stop the local stack. Check that Docker is running, then try again.":
     "Не вдалося зупинити локальний стек. Перевірте, що Docker працює, і спробуйте ще раз.",
@@ -254,4 +282,32 @@ export const UK_MESSAGES: Record<string, string> = {
   "Allow {name} to show notifications?": "Дозволити {name} показувати сповіщення?",
   "{name} was removed.": "{name} видалено.",
   "Move to Trash": "Перемістити в кошик",
+  "Can't read this part of the screen.": "Не вдається прочитати цю частину екрана.",
+  "Click something to ask about it, or drag to select an area.":
+    "Натисніть на об’єкт, щоб запитати про нього, або перетягніть вказівник, щоб виділити область.",
+  "Drag the app into the list and turn it on.": "Перетягніть програму до списку й увімкніть її.",
+  "Return to Rakazo": "Повернутися до Rakazo",
+  "Point and Ask works in other apps. Move Rakazo out of the way.":
+    "Функція «Вказати й запитати» працює в інших програмах. Посуньте вікно Rakazo вбік.",
+  "Can't tell which window is on top here.": "Не вдається визначити, яке вікно тут зверху.",
+  "Password fields can't be picked.": "Поля паролів вибрати не можна.",
+  "Picking isn't available on this desktop. Press Enter to ask without picking.":
+    "Вибір недоступний на цьому робочому столі. Натисніть Enter, щоб запитати без вибору.",
+  "Point and Ask": "Вказати й запитати",
+  "Region of {app}": "Область {app}",
+  Screen: "Екран",
+  "Screen region": "Область екрана",
+  "This looks like a password or key, so it can't be picked.":
+    "Схоже на пароль або ключ, тому це не можна вибрати.",
+  "This window is private, so it can't be picked.":
+    "Це вікно приватне, тому його не можна вибрати.",
+  "To pick a region, allow Rakazo in System Settings > Privacy & Security > Screen Recording.":
+    "Щоб вибрати область, дозвольте Rakazo в Системні параметри > Приватність і безпека > Запис екрана.",
+  "To pick, allow Rakazo in System Settings > Privacy & Security > Accessibility.":
+    "Щоб вибирати, дозвольте Rakazo в Системні параметри > Приватність і безпека > Доступність.",
+  "Turn on accessibility support to pick.": "Увімкніть підтримку доступності, щоб вибирати.",
+  "Can’t reach Rakazo Cloud": "Не вдається підключитися до Rakazo Cloud",
+  "Can’t reach {host}": "Не вдається підключитися до {host}",
+  "Reconnecting…": "Повторне підключення…",
+  "Switch server": "Змінити сервер",
 };

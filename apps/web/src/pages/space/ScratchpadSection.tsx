@@ -1,5 +1,6 @@
 import { Trans, useLingui } from "@lingui/react/macro";
-import type { ScratchpadItem } from "@rakazo/contracts";
+import { useDraft } from "@rakazo/chat-ui/hooks";
+import type { ConversationMode, ScratchpadItem } from "@rakazo/contracts";
 import { shownOpenWork } from "@rakazo/core";
 import { writeSaved } from "@rakazo/core/query";
 import {
@@ -8,6 +9,7 @@ import {
   Collapsible,
   CollapsibleContent,
   CollapsibleTrigger,
+  Disclosure,
   Input,
   SectionHeading,
 } from "@rakazo/ui-web";
@@ -24,7 +26,13 @@ type Change =
   | { item: ScratchpadItem; status: ScratchpadItem["status"] }
   | { remove: true; item: ScratchpadItem };
 
-export function ScratchpadSection({ botId }: { botId: string }) {
+export function ScratchpadSection({
+  botId,
+  conversationMode,
+}: {
+  botId: string;
+  conversationMode: ConversationMode;
+}) {
   const { t } = useLingui();
   const queries = useSpaceQueries();
   const queryClient = useQueryClient();
@@ -35,7 +43,7 @@ export function ScratchpadSection({ botId }: { botId: string }) {
   const [adding, setAdding] = useState(false);
   // Long open work pushes Settings down the page, so it can be folded; the choice is kept on this device.
   const folded = openWorkFoldedPreference.use();
-  const [draft, setDraft] = useState("");
+  const draft = useDraft("", botId);
 
   function setItems(update: (current: ScratchpadItem[]) => ScratchpadItem[]) {
     return writeSaved(queryClient, list.queryKey, (current) => update(current ?? []));
@@ -45,9 +53,16 @@ export function ScratchpadSection({ botId }: { botId: string }) {
     stale: [list.queryKey],
     save: async (input: Change, rpc) => {
       if ("title" in input) {
-        const created = await rpc.scratchpad.create({ botId, title: input.title });
-        setDraft("");
-        setAdding(false);
+        const unchanged = draft.beginSave();
+        const created = await rpc.scratchpad.create({
+          botId,
+          title: input.title,
+          conversationMode,
+        });
+        if (unchanged()) {
+          draft.reset("");
+          setAdding(false);
+        }
         await setItems((current) => [created, ...current.filter((item) => item.id !== created.id)]);
       } else if ("status" in input) {
         const updated = await rpc.scratchpad.update({
@@ -84,12 +99,12 @@ export function ScratchpadSection({ botId }: { botId: string }) {
   }
 
   function addItem() {
-    const title = draft.trim();
+    const title = draft.value.trim();
     if (!title) return;
     run({ title });
   }
 
-  if (!items.length && !error && !adding) return null;
+  if (!items.length && !error && !adding && !draft.value.trim()) return null;
 
   return (
     <Collapsible
@@ -142,17 +157,33 @@ export function ScratchpadSection({ botId }: { botId: string }) {
                 className="mt-[3px]"
               />
               <div className="min-w-0 flex-1 break-words">
-                <div
-                  className={`text-start text-body-lg ${item.status === "done" ? "text-muted-foreground/80 line-through" : item.status === "parked" ? "text-muted-foreground" : "text-foreground"}`}
-                  dir="auto"
-                >
-                  {item.title}
-                </div>
                 {item.notes ? (
-                  <div className="mt-0.5 text-body-sm text-muted-foreground/80" dir="auto">
-                    {item.notes}
+                  <Disclosure
+                    summaryClassName={`w-full items-start text-body-lg [&>svg]:mt-1 ${item.status === "parked" ? "text-muted-foreground" : "text-foreground"}`}
+                    summary={
+                      <span
+                        dir="auto"
+                        className="min-w-0 flex-1 line-clamp-2 group-data-open/disclosure:line-clamp-none"
+                      >
+                        {item.title}
+                      </span>
+                    }
+                  >
+                    <div
+                      className="mt-1 whitespace-pre-wrap text-body-sm text-muted-foreground"
+                      dir="auto"
+                    >
+                      {item.notes}
+                    </div>
+                  </Disclosure>
+                ) : (
+                  <div
+                    className={`text-start text-body-lg ${item.status === "parked" ? "text-muted-foreground" : "text-foreground"}`}
+                    dir="auto"
+                  >
+                    {item.title}
                   </div>
-                ) : null}
+                )}
               </div>
               {item.status === "parked" ? (
                 <Button
@@ -199,14 +230,14 @@ export function ScratchpadSection({ botId }: { botId: string }) {
             >
               <Input
                 autoFocus
-                value={draft}
-                onChange={(event) => setDraft(event.target.value)}
+                value={draft.value}
+                onChange={(event) => draft.set(event.target.value)}
                 placeholder={t`Add item`}
                 aria-label={t`New open-work item`}
                 maxLength={200}
                 className="min-w-0 flex-1"
               />
-              <Button variant="secondary" disabled={busy || !draft.trim()} onClick={addItem}>
+              <Button variant="secondary" disabled={busy || !draft.value.trim()} onClick={addItem}>
                 <Trans>Add</Trans>
               </Button>
             </form>

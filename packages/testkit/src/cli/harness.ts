@@ -8,6 +8,7 @@ import type { runAsSystem as RunAsSystem } from "@rakazo/db";
 import { createModelConnectionFixtureFetch } from "../model-connection-fixture.js";
 import { pinLocalSecretStore } from "../pin-secret-store.js";
 import { PluginMarketplaceFixture } from "../plugin-marketplace-fixture.js";
+import { selectBalancedE2eShard } from "./e2e-shards.js";
 import { startPostgres } from "./postgres.js";
 import { runProcess } from "./process.js";
 
@@ -18,12 +19,14 @@ if (!process.env.VERIFY_PROVIDERS) pinLocalSecretStore();
 const integration = process.argv.includes("--integration");
 const e2e = process.argv.includes("--e2e");
 const sandboxArg = process.argv.find((arg) => arg.startsWith("--sandbox="));
-const specArg = process.argv.find((arg) => arg.startsWith("--spec="));
+const specs = process.argv
+  .filter((arg) => arg.startsWith("--spec="))
+  .map((arg) => arg.slice("--spec=".length));
 const grepArg = process.argv.find((arg) => arg.startsWith("--grep="));
 const shardArg = process.argv.find((arg) => arg.startsWith("--shard="));
 const runtimeArg = process.argv.find((arg) => arg.startsWith("--runtime="));
 const sandboxProvider = sandboxArg?.slice("--sandbox=".length) ?? "fake";
-const e2eSpec = specArg?.slice("--spec=".length);
+const [e2eSpec] = specs;
 const e2eGrep = grepArg?.slice("--grep=".length);
 const shard = shardArg?.slice("--shard=".length);
 const agentRuntime = runtimeArg?.slice("--runtime=".length) ?? "scripted";
@@ -145,9 +148,13 @@ async function main() {
         "packages/testkit/src/product/connections.test.ts",
         "packages/testkit/src/product/bot-secrets.test.ts",
       ];
-      // --spec=<part of a path> runs only the matching suites.
-      const selected = e2eSpec ? suites.filter((suite) => suite.includes(e2eSpec)) : suites;
-      if (!selected.length) throw new Error(`No integration suite matches ${e2eSpec}`);
+      // Share one database migration across filters, but never silently skip a missing suite.
+      const selected = new Set(specs.length ? [] : suites);
+      for (const spec of specs) {
+        const matches = suites.filter((suite) => suite.includes(spec));
+        if (!matches.length) throw new Error(`No integration suite matches ${spec}`);
+        for (const suite of matches) selected.add(suite);
+      }
       // Files run in parallel, each on its own copy of the migrated database (pin-test-env.ts).
       await runProcess(
         "pnpm",
@@ -251,6 +258,15 @@ async function main() {
 
     try {
       try {
+        const playwrightEnv = {
+          ...process.env,
+          CI: "1",
+          DATABASE_URL: migrationUrl,
+          // Pin English so e2e selectors match source messages regardless of runner locale.
+          VITE_DEFAULT_UI_LOCALE: "en",
+        };
+        const balancedSpecs =
+          shard && !e2eSpec && !e2eGrep ? await selectBalancedE2eShard(shard, playwrightEnv) : null;
         await runProcess(
           "pnpm",
           [
@@ -261,14 +277,11 @@ async function main() {
             "test",
             ...(e2eSpec ? [e2eSpec] : []),
             ...(e2eGrep ? ["--grep", e2eGrep] : []),
-            ...(shard ? ["--shard", shard] : []),
+            ...(balancedSpecs ? balancedSpecs : shard ? ["--shard", shard] : []),
           ],
           {
-            ...process.env,
-            CI: "1",
-            DATABASE_URL: migrationUrl,
-            // Pin English so e2e selectors match source messages regardless of runner locale.
-            VITE_DEFAULT_UI_LOCALE: "en",
+            ...playwrightEnv,
+            ...(balancedSpecs && shard ? { E2E_SHARD_NAME: shard.replace("/", "-of-") } : {}),
           },
         );
       } catch (error) {

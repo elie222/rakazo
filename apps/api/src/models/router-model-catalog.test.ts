@@ -87,7 +87,7 @@ describe("codex catalog auth", () => {
     );
     expect(prisma.userModelCredential.findMany).toHaveBeenCalledWith(
       expect.objectContaining({
-        where: { userId: actor.userId },
+        where: expect.objectContaining({ userId: actor.userId }),
       }),
     );
     expect(load).toHaveBeenCalledWith("cipher-oauth", "secret-oauth");

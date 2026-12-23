@@ -1,6 +1,6 @@
 import type { IncomingBotCall } from "@rakazo/contracts";
+import { followStream } from "@rakazo/core";
 import { useEffect, useState } from "react";
-import { followStream } from "../../lib/query/follow-stream";
 import { rpc } from "../../lib/query/rpc";
 
 const NO_CALLS: IncomingBotCall[] = [];
@@ -23,5 +23,5 @@ export function useIncomingCalls(spaceId: string | undefined): IncomingBotCall[]
       setCalls(NO_CALLS);
     };
   }, [spaceId]);
-  return calls;
+  return calls[0]?.spaceId === spaceId ? calls : NO_CALLS;
 }

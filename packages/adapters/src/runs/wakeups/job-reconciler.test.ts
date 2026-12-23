@@ -16,13 +16,17 @@ function publisher() {
   const enqueue = vi.fn(async (_job: BackgroundJob): Promise<void> => undefined);
   const jobs: JobPublisher = {
     enqueue,
-    enqueueIn: async () => undefined,
+    enqueueIn: async (_, job) => enqueue(job),
     enqueueManyIn: async () => undefined,
     cancelIn: async () => undefined,
     cancel: async () => undefined,
     close: async () => undefined,
   };
   return { jobs, enqueue };
+}
+
+function withCurrentRoutine(read: (tx: unknown) => Promise<void>) {
+  return read({ $queryRaw: async () => [{ id: "current" }] });
 }
 
 function fakePrisma(
@@ -47,6 +51,7 @@ function fakePrisma(
     computerExecutionLease: { findMany: vi.fn(async () => []) },
     message: { findMany: vi.fn(async () => []) },
     run: { findMany: vi.fn(async () => runs) },
+    $transaction: withCurrentRoutine,
     routine: { findMany: vi.fn(async () => routines) },
     computer: { findMany: vi.fn(async () => controls) },
   } as unknown as PrismaClient;
@@ -100,6 +105,26 @@ describe("createJobReconciler", () => {
     expect(stopped).toBe(false);
     storage.resolve();
     await stopping;
+  });
+
+  it("bounds the wait for a stalled local cache move during shutdown", async () => {
+    const cache = deferred();
+    const { jobs } = publisher();
+    const reconciler = createJobReconciler({
+      prisma: fakePrisma(),
+      jobs,
+      reconcileHomeCache: () => cache.promise,
+    });
+    await reconciler.reconcileOnce();
+    vi.useFakeTimers();
+    try {
+      const stopped = reconciler.stop();
+      await vi.advanceTimersByTimeAsync(5000);
+      await stopped;
+    } finally {
+      cache.resolve();
+      vi.useRealTimers();
+    }
   });
 
   it("waits for housekeeping a pass starts after stop was called", async () => {
@@ -184,6 +209,8 @@ describe("createJobReconciler", () => {
       payload: { routineId: "routine-1", scheduledFor: scheduledFor.toISOString() },
       availableAt: scheduledFor,
       replaceKey: "routine:routine-1",
+      keepExisting: true,
+      replaceLockedBefore: expect.any(Date),
     });
     expect(enqueue).toHaveBeenCalledWith({
       name: "computer.control-expire",
@@ -477,6 +504,7 @@ describe("createJobReconciler", () => {
     const prisma = {
       computerExecutionLease: { findMany: vi.fn(async () => []) },
       run: { findMany: runFindMany },
+      $transaction: withCurrentRoutine,
       routine: { findMany: routineFindMany },
       computer: { findMany: vi.fn(async () => []) },
     } as unknown as PrismaClient;
@@ -606,7 +634,8 @@ describe("createJobReconciler", () => {
     await reconciler.reconcileOnce();
     expect(prisma.routine.findMany).toHaveBeenCalledTimes(2);
     expect(vi.mocked(prisma.routine.findMany).mock.calls[1]?.[0]?.where?.AND).toHaveLength(1);
-    expect(enqueue.mock.calls.slice(0, 2)).toEqual(enqueue.mock.calls.slice(2));
+    const published = enqueue.mock.calls.map(([job]) => job.payload);
+    expect(published.slice(0, 2)).toEqual(published.slice(2));
   });
 
   it("stops between pages after in-flight publication and then releases leadership", async () => {
@@ -650,10 +679,20 @@ describe("createJobReconciler", () => {
       release: vi.fn(async () => undefined),
     };
     const { jobs, enqueue } = publisher();
-    const reconciler = createJobReconciler({ prisma, jobs, leadership });
+    const reconcileHomeCache = vi.fn(async () => undefined);
+    const reconcileHomeStorage = vi.fn(async () => undefined);
+    const reconciler = createJobReconciler({
+      prisma,
+      jobs,
+      leadership,
+      reconcileHomeCache,
+      reconcileHomeStorage,
+    });
 
     await reconciler.reconcileOnce();
     await reconciler.stop();
+    expect(reconcileHomeCache).toHaveBeenCalledOnce();
+    expect(reconcileHomeStorage).not.toHaveBeenCalled();
 
     expect(prisma.run.findMany).not.toHaveBeenCalled();
     expect(prisma.routine.findMany).not.toHaveBeenCalled();

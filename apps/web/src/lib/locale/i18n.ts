@@ -105,12 +105,7 @@ export async function bootstrapI18n(preferred: UiLocale = resolveUiLocale()): Pr
 
 export async function setUiLocale(locale: UiLocale): Promise<UiLocale> {
   persistUiLocale(locale);
-  const activation = activateUiLocale(locale);
-  const generation = activationGeneration;
-  const activated = await activation;
-  // Only rewrite storage on fallback when this call is still the latest selection.
-  if (generation === activationGeneration && activated !== locale) {
-    persistUiLocale(activated);
-  }
-  return activated;
+  // The chosen language stays stored even when its catalog cannot load right now: a failed chunk
+  // is transient, and rewriting storage to the fallback would lose the choice for good.
+  return activateUiLocale(locale);
 }

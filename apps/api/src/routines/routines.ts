@@ -2,10 +2,12 @@ import { ORPCError } from "@orpc/server";
 import { routineWakeupJob } from "@rakazo/adapter-kit";
 import type { OwnerComputerRefusal } from "@rakazo/adapters";
 import {
-  botEventRoutines,
+  advisoryLock,
+  botsWithEventRoutines,
   firstWatchCheck,
   listAgentSkillRecords,
   ownerComputerRefusal,
+  parsePlaybook,
   parseRoutineWatch,
   parseRoutineWatchState,
   routineComputerFingerprint,
@@ -15,19 +17,34 @@ import {
 import type { Actor, CreateRoutineInput, Routine } from "@rakazo/contracts";
 import {
   canonicalPiProviderId,
+  legacyRoutineFromSubscriptions,
+  mergeSubscriptionsWithLegacy,
   RoutineEmailSendersSchema,
   RoutineEventFiltersSchema,
+  RoutineSubscriptionsSchema,
+  subscriptionsFromLegacyRoutine,
 } from "@rakazo/contracts";
+import type { SkillRecord } from "@rakazo/core";
 import {
   ClientError,
   displayName,
+  formatSkillRunPrompt,
   hasMixedOneShotSchedule,
   isOneShotRoutineCrons,
   nextCronDateAcrossStrict,
+  promptInvokesSkill,
   routineScheduleDelayed,
+  routineSkillSnapshot,
+  WORKING_RUN_STATUSES,
 } from "@rakazo/core";
 import type { Prisma, PrismaClient } from "@rakazo/db";
-import { IsolationError, readJsonColumn } from "@rakazo/db";
+import {
+  assertBotChatOpen,
+  IsolationError,
+  isPrivateBot,
+  readJsonColumn,
+  routineActorVisibleWhere,
+} from "@rakazo/db";
 import type { RouterDeps } from "../router.js";
 import type { RouterContext } from "../routes/context.js";
 
@@ -56,11 +73,36 @@ export function routineNextRunAt(input: CreateRoutineInput): Date | null {
   return nextRunAt;
 }
 
-export function routineRowData(actor: Actor, input: CreateRoutineInput, nextRunAt: Date | null) {
+export function resolveCreateRoutineEvents(input: CreateRoutineInput) {
+  if (input.subscriptions !== undefined) {
+    const legacy = legacyRoutineFromSubscriptions(input.subscriptions, input.eventFilters.watch);
+    return {
+      subscriptions: input.subscriptions,
+      ...legacy,
+    };
+  }
+  return {
+    subscriptions: subscriptionsFromLegacyRoutine(input),
+    webhookEnabled: input.webhookEnabled,
+    githubEnabled: input.githubEnabled,
+    messageProvider: input.messageProvider,
+    emailSenders: input.emailSenders,
+    eventFilters: input.eventFilters,
+  };
+}
+
+export function routineRowData(
+  actor: Actor,
+  input: CreateRoutineInput,
+  nextRunAt: Date | null,
+  privateBot = false,
+) {
+  const events = resolveCreateRoutineEvents(input);
   return {
     spaceId: actor.spaceId,
     botId: input.botId,
     userId: actor.userId,
+    ...(privateBot ? { memberUserId: actor.userId } : {}),
     name: input.name,
     prompt: input.prompt,
     crons: input.crons,
@@ -68,13 +110,16 @@ export function routineRowData(actor: Actor, input: CreateRoutineInput, nextRunA
     notify: input.notify,
     // What a watch read is not the owner's words, so it never runs as a turn in the chat.
     inChat: input.inChat && !input.watch,
+    sendToMessagingApp: input.sendToMessagingApp,
     rememberItems: input.rememberItems,
     active: input.active,
-    webhookEnabled: input.webhookEnabled,
-    githubEnabled: input.githubEnabled,
-    messageProvider: input.messageProvider,
-    emailSenders: input.emailSenders,
-    eventFilters: input.eventFilters as Prisma.InputJsonValue,
+    // compat-shim(after v0.41.0): dual-write canonical subscriptions alongside legacy columns.
+    subscriptions: events.subscriptions as Prisma.InputJsonValue,
+    webhookEnabled: events.webhookEnabled,
+    githubEnabled: events.githubEnabled,
+    messageProvider: events.messageProvider,
+    emailSenders: events.emailSenders,
+    eventFilters: events.eventFilters as Prisma.InputJsonValue,
     modelProvider: input.modelProvider,
     modelId: input.modelId,
     thinkingLevel: input.thinkingLevel,
@@ -106,12 +151,14 @@ export function mapRoutine(row: {
   active: boolean;
   notify: boolean;
   inChat: boolean;
+  sendToMessagingApp?: boolean;
   rememberItems?: boolean;
   webhookEnabled: boolean;
   githubEnabled: boolean;
   messageProvider: string | null;
   emailSenders: string | null;
   eventFilters: unknown;
+  subscriptions?: unknown;
   modelProvider: string | null;
   modelId: string | null;
   thinkingLevel: string | null;
@@ -122,6 +169,26 @@ export function mapRoutine(row: {
   endsAt: Date | null;
   createdAt: Date;
 }): Routine {
+  const emailSenders = RoutineEmailSendersSchema.safeParse(row.emailSenders).data ?? null;
+  const eventFilters = readJsonColumn(
+    RoutineEventFiltersSchema,
+    row.eventFilters,
+    { table: "routines", column: "eventFilters", id: row.id },
+    { fallback: {} },
+  );
+  const storedSubscriptions =
+    row.subscriptions !== undefined
+      ? (RoutineSubscriptionsSchema.safeParse(row.subscriptions).data ?? [])
+      : [];
+  // compat-shim(after v0.41.0): derive legacy kinds from legacy columns during mixed deploys while
+  // preserving canonical `kind: "event"` subscriptions from `row.subscriptions`.
+  const subscriptions = mergeSubscriptionsWithLegacy(storedSubscriptions, {
+    webhookEnabled: row.webhookEnabled,
+    githubEnabled: row.githubEnabled,
+    messageProvider: row.messageProvider,
+    emailSenders,
+    eventFilters,
+  });
   return {
     id: row.id,
     botId: row.botId,
@@ -132,17 +199,14 @@ export function mapRoutine(row: {
     active: row.active,
     notify: row.notify,
     inChat: row.inChat,
+    sendToMessagingApp: row.sendToMessagingApp ?? false,
     rememberItems: row.rememberItems ?? false,
     webhookEnabled: row.webhookEnabled,
     githubEnabled: row.githubEnabled,
     messageProvider: row.messageProvider,
-    emailSenders: RoutineEmailSendersSchema.safeParse(row.emailSenders).data ?? null,
-    eventFilters: readJsonColumn(
-      RoutineEventFiltersSchema,
-      row.eventFilters,
-      { table: "routines", column: "eventFilters", id: row.id },
-      { fallback: {} },
-    ),
+    emailSenders,
+    eventFilters,
+    subscriptions,
     modelProvider: row.modelProvider ? canonicalPiProviderId(row.modelProvider) : null,
     modelId: row.modelId ?? null,
     thinkingLevel: (row.thinkingLevel as Routine["thinkingLevel"]) ?? null,
@@ -189,14 +253,14 @@ async function computerSwitches(
   const botIds = [...new Set(own.map((row) => row.botId))];
   const missingBotIds = botIds.filter((id) => !knownBotOwners.has(id));
   const threadIds = [...new Set(own.flatMap((row) => (row.threadId ? [row.threadId] : [])))];
-  const [bots, eventRoutines, groupThreads, pairedSince] = await Promise.all([
+  const [bots, eventBots, groupThreads, pairedSince] = await Promise.all([
     missingBotIds.length > 0
       ? deps.prisma.bot.findMany({
           where: { id: { in: missingBotIds } },
           select: { id: true, userId: true },
         })
       : Promise.resolve([]),
-    deps.prisma.routine.findMany({ where: botEventRoutines(botIds), select: { botId: true } }),
+    botsWithEventRoutines(deps.prisma, botIds),
     deps.prisma.thread.findMany({
       where: { id: { in: threadIds }, groupId: { not: null } },
       select: { id: true },
@@ -206,7 +270,6 @@ async function computerSwitches(
   if (!pairedSince) return new Map();
   const botOwners = new Map(knownBotOwners);
   for (const bot of bots) botOwners.set(bot.id, bot.userId);
-  const eventBots = new Set(eventRoutines.map((routine) => routine.botId));
   const groups = new Set(groupThreads.map((thread) => thread.id));
   const skills = own.some((row) => row.computerPromptHash)
     ? await listAgentSkillRecords(deps.prisma, actor)
@@ -311,7 +374,7 @@ export async function listRoutinesDto(
   knownBotOwners?: ReadonlyMap<string, string>,
 ) {
   const rows = await deps.prisma.routine.findMany({
-    where: { botId, spaceId: actor.spaceId },
+    where: { botId, spaceId: actor.spaceId, AND: [routineActorVisibleWhere(actor.userId)] },
   });
   return routineViews(deps, actor, rows, knownBotOwners);
 }
@@ -346,12 +409,14 @@ export async function routineTestTarget(
   routineId: string,
 ) {
   const routine = await prisma.routine.findFirst({
-    where: { id: routineId, spaceId: actor.spaceId },
+    where: { id: routineId, spaceId: actor.spaceId, AND: [routineActorVisibleWhere(actor.userId)] },
   });
   if (!routine) throw new IsolationError();
   const bot = await repos.getBot(actor, routine.botId);
+  // A private routine runs only in its member's own chat with a private bot.
+  if (routine.memberUserId && !isPrivateBot(bot)) throw new IsolationError();
   if (!bot.thread) throw new IsolationError();
-  return { routine, botId: bot.id, threadId: bot.thread.id };
+  return { routine, botId: bot.id, threadId: bot.thread.id, privateBot: isPrivateBot(bot) };
 }
 
 /**
@@ -365,7 +430,12 @@ export async function routineRunNowTarget(
   routineId: string,
 ) {
   const target = await routineTestTarget(prisma, repos, actor, routineId);
-  const groupThreadId = await routineGroupThreadId(prisma, target.routine, target.botId);
+  const groupThreadId = await routineGroupThreadId(
+    prisma,
+    target.routine,
+    target.botId,
+    target.privateBot,
+  );
   return groupThreadId ? { ...target, threadId: groupThreadId } : target;
 }
 
@@ -403,12 +473,87 @@ export async function findRoutineTestRun(
   });
 }
 
+/**
+ * The run this person's earlier Run now is still working on, so pressing again returns it. Edited
+ * instructions or another model set on the routine itself make it a new run. The lock makes
+ * presses at once wait their turn.
+ */
+export async function findWorkingTestRun(
+  tx: Prisma.TransactionClient,
+  actor: Actor,
+  target: Awaited<ReturnType<typeof routineTestTarget>>,
+  prompt: string,
+) {
+  const { routine, threadId } = target;
+  await advisoryLock(tx, "routine-run-now", `${routine.id}:${actor.userId}`);
+  const { modelProvider, modelId, ...pin } = routineRunModelPin(routine);
+  const runs = await tx.run.findMany({
+    where: {
+      spaceId: actor.spaceId,
+      userId: actor.userId,
+      routineId: routine.id,
+      threadId,
+      status: { in: [...WORKING_RUN_STATUSES] },
+      modelPinned: false,
+      ...pin,
+      // A backup model that takes over replaces the run's model, but the routine stays unedited.
+      ...(pin.modelPinned && {
+        OR: [{ modelProvider, modelId }, { createdAt: { gte: routine.updatedAt } }],
+      }),
+      // Only a run started by hand saves this; a scheduled one never stands in for a press.
+      task: { routinePromptSnapshot: true },
+    },
+    orderBy: { createdAt: "desc" },
+    select: { ...testRunSelect, task: { select: { prompt: true } } },
+  });
+  // Prompts are encrypted at rest, so they can only be compared once read.
+  return runs.find((run) => run.task.prompt === prompt);
+}
+
+/** Resolve both kinds of skills before computing a Page revision or queuing a manual run. */
+export async function manualRoutineInstructions(
+  prisma: PrismaClient,
+  actor: Actor,
+  target: Awaited<ReturnType<typeof routineTestTarget>>,
+  skills: readonly SkillRecord[],
+) {
+  const { routine, botId, threadId } = target;
+  const snapshot = routineSkillSnapshot(routine.prompt, skills);
+  if (routine.computerPromptHash) return snapshot;
+  const taught = await prisma.taughtSkill.findMany({
+    where: {
+      spaceId: actor.spaceId,
+      botId,
+      userId: actor.userId,
+      status: "saved",
+      OR: [
+        { memberUserId: null },
+        {
+          memberUserId: actor.userId,
+          space: { threads: { some: { id: threadId, memberUserId: actor.userId } } },
+        },
+      ],
+    },
+    select: { name: true, goal: true, playbook: true },
+    orderBy: { id: "asc" },
+  });
+  const match = taught.find((skill) =>
+    promptInvokesSkill(routine.prompt, skill.name || skill.goal),
+  );
+  if (!match) return snapshot;
+  const instructions = formatSkillRunPrompt(
+    match.name || match.goal.slice(0, 80),
+    parsePlaybook(match.playbook),
+  );
+  return { ...snapshot, prompt: `${instructions}\n\n${snapshot.prompt}` };
+}
+
 /** Task + run commit together; a run already saved under the nonce fails the insert. */
 export async function createRoutineTestRun(
   tx: Prisma.TransactionClient,
   actor: Actor,
   target: Awaited<ReturnType<typeof routineTestTarget>>,
-  prompt: string,
+  instructions: ReturnType<typeof routineSkillSnapshot>,
   nonce: string | undefined,
 ) {
   const { routine, botId, threadId } = target;
@@ -418,10 +563,13 @@ export async function createRoutineTestRun(
       botId,
       threadId,
       userId: actor.userId,
-      prompt,
+      ...instructions,
+      routinePromptSnapshot: true,
       status: "queued",
     },
   });
+  // The bot may have switched chats since the target was read.
+  await assertBotChatOpen(tx, threadId);
   const currentModel = await tx.routine.findUnique({
     where: { id: routine.id },
     select: { modelProvider: true, modelId: true, thinkingLevel: true },

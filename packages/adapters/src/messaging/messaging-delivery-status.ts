@@ -1,7 +1,6 @@
 import type { MessagingOutboundStatus } from "@rakazo/adapter-kit";
 import type { Prisma, PrismaClient } from "@rakazo/db";
 import { isUniqueViolation } from "@rakazo/db";
-import { providerOfThreadId } from "./chat-sdk-surface.js";
 
 /**
  * Distinct delivery lifecycle states stored separately from outbox queue status:
@@ -110,7 +109,6 @@ export async function applyMessagingOutboundStatus(
           await tx.messagingOutbound.update({
             where: { id: row.id },
             data: {
-              provider: row.provider ?? event.provider,
               status: nextStatus,
               deliveryStatus: nextDelivery,
               ...(acceptedIncoming && event.transport
@@ -245,47 +243,9 @@ export async function pruneStaleDeliveryReceipts(
   });
 }
 
-async function findProviderOutboundRows(
-  tx: Prisma.TransactionClient,
-  provider: string,
-  handle: string,
-) {
-  // compat-shim(after v0.20.0): match outbox rows written before `provider` was recorded.
-  const candidates = await tx.messagingOutbound.findMany({
-    where: {
-      providerHandle: handle,
-      OR: [{ provider }, { provider: null }],
-    },
-    select: {
-      id: true,
-      provider: true,
-      identityId: true,
-      threadId: true,
-      status: true,
-      deliveryStatus: true,
-      deliveredAt: true,
-    },
-  });
-  if (candidates.length === 0) return [];
-  const legacyIdentityIds = candidates
-    .filter((row) => row.provider === null && row.identityId !== null)
-    .map((row) => row.identityId!);
-  const identities = legacyIdentityIds.length
-    ? new Map(
-        (
-          await tx.messagingIdentity.findMany({
-            where: { id: { in: legacyIdentityIds } },
-            select: { id: true, provider: true },
-          })
-        ).map((identity) => [identity.id, identity.provider]),
-      )
-    : new Map<string, string>();
-  return candidates.filter((row) => {
-    if (row.provider !== null) return row.provider === provider;
-    if (row.identityId) return identities.get(row.identityId) === provider;
-    if (row.threadId) {
-      return providerOfThreadId(row.threadId) === provider;
-    }
-    return false;
+function findProviderOutboundRows(tx: Prisma.TransactionClient, provider: string, handle: string) {
+  return tx.messagingOutbound.findMany({
+    where: { provider, providerHandle: handle },
+    select: { id: true, deliveryStatus: true, deliveredAt: true },
   });
 }

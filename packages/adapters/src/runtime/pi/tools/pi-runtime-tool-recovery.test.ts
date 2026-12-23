@@ -1,6 +1,7 @@
 import type { Model } from "@earendil-works/pi-ai";
 import type { AgentRunRequest, ConnectorTool } from "@rakazo/adapter-kit";
 import { describe, expect, it, vi } from "vitest";
+import { internalAgentToolResult } from "../../../approvals/approval-effect.js";
 import { selectContext, shortenToolResultText } from "../../context/context-selection.js";
 import { READ_TOOL_RESULT } from "../../context/tool-result-recovery.tool-definition.js";
 import { TOOL_RESULT_TEXT_LIMIT } from "../pi-runtime-limits.js";
@@ -59,17 +60,46 @@ function firstText(content: unknown): string {
 }
 
 describe("recovering shortened connector results", () => {
+  it.each(["read_note", "read_mac_mail", "read_mac_messages"])(
+    "pages through a long %s without a second device read",
+    async (name) => {
+      const text = `${"a".repeat(15_000)}final paragraph`;
+      const data =
+        name === "read_mac_messages"
+          ? { messages: text.match(/.{1,3000}/g)!.map((part) => ({ text: part })) }
+          : { text };
+      const execute = vi.fn(async () => ({ untrusted: true, data }));
+      const host = hostFor(execute);
+      host.request.tools = [
+        { name, description: "Read", inputSchema: { type: "object", properties: {} } },
+      ];
+      const tools = toAgentTools(host.request.tools, host);
+      const result = await tools
+        .find((tool) => tool.name === "use_tool")!
+        .execute("original", { name, arguments: {} });
+      const id = /read_tool_result, id "([^"]+)"/.exec(firstText(result.content))?.[1];
+      expect(id).toBeDefined();
+      const page = await tools
+        .find((tool) => tool.name === READ_TOOL_RESULT)!
+        .execute("read", { id, offset: 14_950 });
+      expect(JSON.parse(firstText(page.content)).text).toContain("final paragraph");
+      expect(execute).toHaveBeenCalledTimes(1);
+    },
+  );
+
   it("retains formatted connector text removed by the aggregate display limit", async () => {
     const first = "Start of the comment. ".repeat(700);
     const second = "The invoice was already sent.";
-    const executeTool = vi.fn(async () => ({
-      kind: "agent_tool_result",
-      details: { ok: true },
-      content: [
-        { type: "text", text: first },
-        { type: "text", text: second },
-      ],
-    }));
+    const executeTool = vi.fn(async () =>
+      internalAgentToolResult({
+        kind: "agent_tool_result",
+        details: { ok: true },
+        content: [
+          { type: "text", text: first },
+          { type: "text", text: second },
+        ],
+      }),
+    );
     const tools = toAgentTools([connector], hostFor(executeTool));
     const result = await tools
       .find((tool) => tool.name === connector.name)!

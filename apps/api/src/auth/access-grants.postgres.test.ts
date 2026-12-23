@@ -4,7 +4,8 @@ import type { PrismaClient } from "@rakazo/db";
 import { asSystem, createDb } from "@rakazo/db";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { createBillingService } from "../billing/billing.js";
-import { createAccessGrant, revokeAccessGrant } from "./access-grants.js";
+import type { CreditCode } from "../billing/credit-codes.js";
+import { createAccessGrant, listCreditCodes, revokeAccessGrant } from "./access-grants.js";
 
 const DAY_MS = 86_400_000;
 
@@ -86,6 +87,36 @@ dbTests("access grants", () => {
       code: "CREDIT_CODE_REDEEMED",
     });
     await expect(service.status(first)).resolves.toMatchObject({ balanceUsd: 10 });
+    const unused = {
+      code: `UNUSED-${process.pid}-${Date.now()}`,
+      creditCents: 2500,
+      maxClaims: null,
+    };
+    await expect(
+      listCreditCodes(
+        prisma,
+        new Map<string, CreditCode>([
+          [code.code, code],
+          [unused.code, unused],
+        ]),
+        "https://app.example.test",
+      ),
+    ).resolves.toEqual([
+      {
+        code: code.code,
+        url: `https://app.example.test/redeem/${code.code}`,
+        creditCents: 1000,
+        claims: 2,
+        maxClaims: 2,
+      },
+      {
+        code: unused.code,
+        url: `https://app.example.test/redeem/${unused.code}`,
+        creditCents: 2500,
+        claims: 0,
+        maxClaims: null,
+      },
+    ]);
   });
 
   it("asks an unverified account to verify before it redeems a code", async () => {

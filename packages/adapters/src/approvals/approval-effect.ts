@@ -8,10 +8,20 @@ import { argumentGiven } from "../bots/update-bot-patch.js";
 export type ApprovalPausedToolResult = AgentToolExecutionResult & { terminate: true };
 
 const internalTermination = Symbol("internalTermination");
+const internalAgentToolResultMark = Symbol("internalAgentToolResult");
+
+/** Mark a tool result as produced internally so external connectors cannot spoof `agent_tool_result`. */
+export function internalAgentToolResult<T extends AgentToolExecutionResult>(result: T): T {
+  return Object.assign(result, { [internalAgentToolResultMark]: true });
+}
+
+export function isInternalAgentToolResult(result: unknown): boolean {
+  return !!result && typeof result === "object" && internalAgentToolResultMark in result;
+}
 
 /** Preserve trusted control provenance across result copies without exposing it in JSON. */
 export function internalTerminatingResult<T extends AgentToolExecutionResult>(result: T): T {
-  return Object.assign(result, { [internalTermination]: true });
+  return internalAgentToolResult(Object.assign(result, { [internalTermination]: true }));
 }
 
 export function isInternalTermination(result: unknown): boolean {

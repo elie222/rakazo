@@ -1,7 +1,6 @@
 import * as z from "zod";
 
 /** The MCP Apps extension (SEP-1865): a tool names a `ui://` resource that shows its result. */
-export const MCP_APP_EXTENSION = "io.modelcontextprotocol/ui";
 export const MCP_APP_MIME_TYPE = "text/html;profile=mcp-app";
 /** The stable revision of the view-to-host protocol this host speaks. */
 export const MCP_APP_PROTOCOL_VERSION = "2026-01-26";

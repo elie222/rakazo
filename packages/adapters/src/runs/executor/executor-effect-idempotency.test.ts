@@ -10,6 +10,7 @@ import {
   ModelOutputError,
   TransientModelError,
 } from "@rakazo/adapter-kit";
+import { MODEL_SIGN_IN_EXPIRED_ERROR } from "@rakazo/core";
 import {
   legacyScopedToolEffectIdempotencyKey,
   toolEffectIdempotencyKey,
@@ -104,14 +105,20 @@ function fixture(runId = "run-1") {
       async ({
         where,
       }: {
-        where?: { id?: string; spaceId?: string; runId?: string; status?: string; kind?: string };
+        where?: {
+          id?: { in: string[] };
+          spaceId?: string;
+          runId?: string;
+          status?: string;
+          kind?: string;
+        };
       } = {}) =>
         effects.filter((effect) => {
           if (where?.status && effect.status !== where.status) return false;
           if (where?.kind && effect.kind !== where.kind) return false;
           if (where?.spaceId && effect.spaceId !== where.spaceId) return false;
           if (where?.runId && effect.runId && effect.runId !== where.runId) return false;
-          if (where?.id && effect.id !== where.id) return false;
+          if (where?.id && !where.id.in.includes(effect.id)) return false;
           return true;
         }),
     ),
@@ -353,6 +360,13 @@ describe("retrying a failed typed reply", () => {
     );
   });
 
+  it("offers a fresh reply when the model sign-in expired, for once it is renewed", async () => {
+    const finalize = await fixture().failFromModel(new Error(MODEL_SIGN_IN_EXPIRED_ERROR));
+    expect(finalize).toHaveBeenCalledWith(
+      expect.objectContaining({ outcome: "failed", retryable: true }),
+    );
+  });
+
   it.each([
     "The model refused to complete the request",
     '400: {"code":"data_inspection_failed","param":null,"message":"Input text data may contain inappropriate content.","type":"data_inspection_failed"}',
@@ -438,7 +452,7 @@ describe("mutating tool effect idempotency keys", () => {
       expect(f.results[0]).toEqual(
         name === "generate_video"
           ? { jobId: "saved-media", status: "queued" }
-          : { status: "completed", artifactId: "saved-image" },
+          : { status: "completed", artifactId: "saved-image", path: "attachments/saved-image.png" },
       );
       expect(f.effects[0]?.status).toBe("completed");
       f.setCalls([{ name, args, executionId: "another-call-after-restart" }]);
@@ -879,6 +893,18 @@ describe("mutating tool effect idempotency keys", () => {
 });
 
 describe("add_mcp_server", () => {
+  it("routes a connection URL through the server approval path", async () => {
+    const f = fixture();
+    f.setCalls([
+      {
+        name: "connect_app",
+        args: { app: "https://mcp.example.test/mcp", transport: "stdio" },
+        executionId: "call_0",
+      },
+    ]);
+    await f.run();
+    expect(f.results[0]).toMatchObject({ error: expect.stringContaining("stdio") });
+  });
   it("never adds a local (stdio) server", async () => {
     const f = fixture();
     f.setCalls([

@@ -22,6 +22,50 @@ Ticks and notes you add on a page stay there for you, on every device. Each pers
 shared with keeps their own, and the bot can read yours when you ask about them. On a page opened
 from a link, they last until it reloads.
 
+## Live data
+
+A table, chart or card can show data from your connected apps and refresh it. The bot saves the
+page with the figures it read as a snapshot, and says which read-only tool each source uses and
+how often it refreshes. The snapshot shows first and stays on screen if a refresh fails.
+
+Live data is read for whoever is looking at the page, with their own connected apps and
+permissions, never the page owner's or someone else's. A person who has not connected the app, or
+who cannot open the page, sees the snapshot and a prompt to connect. Each reader can refresh by
+hand. On web, desktop and mobile the page also refreshes at the interval it declares: while the
+page is open, the server sends that reader, and only that reader, a signal with no data in it, and
+the app then reads the source again as that reader. The app ignores signals while it is hidden and after errors, so
+a source is never read more often than it declares, and a page you return to catches up at once.
+The page itself runs no timer. A failed refresh keeps the last value. Each app uses the signal
+stream of the person using it: desktop through the installed app's own sign-in, mobile through the
+signed-in session, and mobile also pauses it while the app is in the background.
+
+- Only read-only tools run, and the tool and its arguments are fixed when the page is saved. A
+  page cannot choose them while it is open. A page declares at most 8 live sources, refreshing
+  every 15 seconds to 24 hours.
+- Readings are not saved on the page, its revisions, share links, reviews, PDFs or exports. Each
+  reading is limited to 256 KB and a reader's refreshes are rate limited.
+- Pages opened from a shared link, previews, reviews and PDFs show the snapshot.
+- Live data is read, and refreshed automatically, on web, desktop and mobile. Rakazo Exact shows
+  the snapshot.
+
+## Apps built on your lists
+
+Ask a bot for something you will keep using and it can build a small app: an expense tracker, a CRM
+or a trip planner. Turn on **Lists** in **Settings → Labs** first.
+
+- "Make me an app to log what I spend each day."
+- "Build a board for our deals, with contacts linked to each one."
+
+The records are kept in a list, not in the page, so your bots and your other pages work with the
+same ones. On web, desktop and mobile you can add, edit and delete records on the page, move cards
+between the columns of a board, and undo a delete. A change shows up on every open copy of the page.
+
+- The bot declares which lists and fields a page uses, and whether people may add, change or delete
+  records there. The server checks this on every read and change.
+- A page shows up to 8 lists, and up to 5,000 records of each.
+- A page changes nothing until someone taps or clicks in it.
+- Rakazo Exact does not show the records.
+
 ## Find your pages
 
 On web and desktop, select the bot or group name at the top of the chat to open its panel.
@@ -51,6 +95,20 @@ read the page from the revision you shared onward and join its review. Remove a 
 **Share** to revoke their access. Switching away from **Specific people** removes those grants. If someone verifies their
 account after you add their address, add it again to give them access. If their account was deleted,
 adding their new verified account starts access at the current revision.
+
+### Share with everyone in your Space
+
+Choose **Everyone in this Space** to share a page with all its members, including people who join
+later. It appears in **Pages shared with you**, and stops being available to anyone who leaves.
+
+### Let people change a page's lists
+
+People you share with see the lists on the page, whoever owns them. **Share** names those lists.
+Each person, or everyone in the Space, starts with **Can view**; pick **Can edit** to let them
+change records too. Their changes are made to your list.
+
+A page that shows lists can't be opened to anyone with the link. Sharing a list that belongs to the
+whole Space with someone outside it takes a Space owner.
 
 ### Review a page
 

@@ -1,4 +1,5 @@
 import type { MiddlewareHandler } from "hono";
+import { matchedRoutes } from "hono/route";
 import { enrichLogContext, getLogContext } from "./context.js";
 import { correlationBindings, establishRequestCorrelation } from "./correlation.js";
 import { formatTraceparent } from "./ids.js";
@@ -39,7 +40,7 @@ export function requestLogging(logger?: Logger): MiddlewareHandler {
           // Completion records stay searchable without creating a second collector issue.
           "error.report": !failure && !context["error.reported"],
           "http.method": c.req.method,
-          "http.route": matchedRoute(c.req.path, c.req.routePath),
+          "http.route": matchedRoute(c.req.routePath),
           "http.status": status,
           "http.duration_ms": Math.round(performance.now() - started),
         });
@@ -64,7 +65,16 @@ export function markRequestFailure(error: unknown): void {
   enrichLogContext({ error });
 }
 
-function matchedRoute(path: string, routePath: string): string {
-  if (routePath && routePath !== "/*") return routePath;
-  return path;
+function matchedRoute(routePath: string): string {
+  // A path without a route template can contain arbitrary credentials or personal data.
+  return routePath && routePath !== "/*" && routePath !== "*" ? routePath : "unmatched";
 }
+
+/** Mount last so explicit c.notFound() calls retain the endpoint's own template. */
+export const logRouteMiss: MiddlewareHandler = async (c, next) => {
+  const index = c.req.routeIndex;
+  await next();
+  if (c.req.routeIndex !== index) return;
+  const prefix = matchedRoutes(c).findLast(({ path }) => matchedRoute(path) !== "unmatched");
+  if (prefix) enrichLogContext({ "http.route_prefix": prefix.path });
+};

@@ -7,6 +7,7 @@ import {
   managedLocalOpenUrl,
   maySendDesktopStackToken,
   normalizeServerUrl,
+  openCheckout,
   PROBE_RESPONSE_LIMIT_BYTES,
   parseSetupInput,
   parseStoredServers,
@@ -315,9 +316,27 @@ describe("remote-content isolation", () => {
     expect(sessionPartitionForServerUrl("data:text/html,fixture")).toBeNull();
   });
 
-  it("opens only web URLs outside Electron", () => {
+  it("rejects non-web checkout links and reports OS launch failures", async () => {
+    const launched: string[] = [];
+    const launch = async (url: string) => {
+      launched.push(url);
+      throw new Error("No browser");
+    };
+    expect(await openCheckout("file:///local", launch)).toBe(false);
+    expect(await openCheckout("sms:+15550001111", launch)).toBe(false);
+    expect(await openCheckout("https://checkout.example/session", launch)).toBe(false);
+    expect(launched).toEqual(["https://checkout.example/session"]);
+    expect(await openCheckout("https://checkout.example/session", async () => {})).toBe(true);
+  });
+
+  it("opens only web URLs and strict E.164 SMS drafts outside Electron", () => {
     expect(safeExternalUrl("https://example.com/docs")).toBe("https://example.com/docs");
     expect(safeExternalUrl("http://192.168.1.20:3100/docs")).toBe("http://192.168.1.20:3100/docs");
+    expect(safeExternalUrl("sms:+15550001111?&body=ABCD-2345")).toBe(
+      "sms:+15550001111?&body=ABCD-2345",
+    );
+    expect(safeExternalUrl("sms:+15550001111?&body=bad;arg")).toBeNull();
+    expect(safeExternalUrl("sms://evil.example.com")).toBeNull();
     expect(safeExternalUrl("mailto:person@example.com")).toBeNull();
     expect(safeExternalUrl("file:///etc/passwd")).toBeNull();
   });

@@ -1,11 +1,20 @@
 import type { ModelRoleChoice } from "@rakazo/contracts";
+import type { ChatModelChoice, ModelProviderAuth } from "@rakazo/core";
+import {
+  connectableCliChoices,
+  connectableCliProviderId,
+  isFirstModelConnection,
+} from "@rakazo/core";
 import type { Href } from "expo-router";
 import type { SettingsTarget } from "../query/settings-target";
+import { ACCOUNT_SETTINGS } from "../query/settings-target";
 
 export type ModelConnectionRequest = {
   provider: string;
   /** The connection to manage, or null to add another one for the provider. */
   credentialId: string | null;
+  /** Which auth mode to open directly when a provider supports both subscription sign-in and an API key. */
+  auth?: ModelProviderAuth;
   /** Prefills an OpenAI-compatible endpoint, such as a hosted preset. */
   baseUrl?: string;
   /** Only the main model's empty first slot takes the new connection's model on connect. */
@@ -43,4 +52,24 @@ export function modelConnectionRequest(id: string): ModelConnectionRequest | und
 
 export function closeModelConnection(id: string): void {
   requests.delete(id);
+}
+
+export { connectableCliChoices };
+
+/** Returns the connection screen href when `choice` is an unconnected local CLI provider row. */
+export function connectableCliHref(
+  choice: Pick<ChatModelChoice, "key" | "provider">,
+  options: { needsModel?: boolean; credentialCount: number },
+): Href | null {
+  const provider = connectableCliProviderId(choice);
+  if (!provider) return null;
+  const requestId = openModelConnection({
+    provider,
+    credentialId: null,
+    makeDefault: isFirstModelConnection("account", options.needsModel, options.credentialCount),
+    target: ACCOUNT_SETTINGS,
+    // Return to the picker once connected so the user can choose the newly available model.
+    onSaved: () => undefined,
+  });
+  return { pathname: "/model-connection", params: { requestId } };
 }

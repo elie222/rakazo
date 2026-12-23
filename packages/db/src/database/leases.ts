@@ -107,10 +107,12 @@ export async function withLease<T>(
 export async function assertLeaseHeld(
   tx: Prisma.TransactionClient,
   lease: Pick<HeldLease, "key" | "fence">,
+  minimumRemainingMs = 0,
 ): Promise<void> {
   const rows = await tx.$queryRaw<unknown[]>`
     SELECT 1 FROM "leases"
-    WHERE "key" = ${lease.key} AND "fence" = ${lease.fence} AND "expiresAt" > clock_timestamp()
+    WHERE "key" = ${lease.key} AND "fence" = ${lease.fence}
+      AND "expiresAt" > clock_timestamp() + ${minimumRemainingMs}::float8 * interval '1 millisecond'
     FOR SHARE`;
   if (rows.length === 0) throw new LeaseLostError(lease.key);
 }
@@ -210,4 +212,16 @@ async function keepRenewed(
       deadline.dispose();
     }
   }
+}
+
+/**
+ * Which of `keys` some process holds now, without taking any, with when each lapses unless its
+ * holder renews it.
+ */
+export async function heldLeases(prisma: LeaseQueries, keys: string[]): Promise<Map<string, Date>> {
+  if (keys.length === 0) return new Map();
+  const rows = await prisma.$queryRaw<Array<{ key: string; expiresAt: Date }>>`
+    SELECT "key", "expiresAt" FROM "leases"
+    WHERE "key" = ANY(${keys}::text[]) AND "expiresAt" > clock_timestamp()`;
+  return new Map(rows.map((row) => [row.key, row.expiresAt]));
 }

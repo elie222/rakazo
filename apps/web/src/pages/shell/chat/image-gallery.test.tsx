@@ -3,12 +3,15 @@ import { act, StrictMode } from "react";
 import type { Root } from "react-dom/client";
 import { createRoot } from "react-dom/client";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
-import { fetchArtifactBlob } from "../../../lib/pages/artifact-open";
+import { downloadArtifactUrl, fetchArtifactBlob } from "../../../lib/pages/artifact-open";
 import { useArtifactImage } from "../../../lib/pages/use-artifact-image";
 import type { GalleryImage } from "./image-gallery";
 import { ImageGalleryProvider, MessageImageRow, useOpenImage } from "./image-gallery";
 
-vi.mock("../../../lib/pages/artifact-open", () => ({ fetchArtifactBlob: vi.fn() }));
+vi.mock("../../../lib/pages/artifact-open", () => ({
+  fetchArtifactBlob: vi.fn(),
+  downloadArtifactUrl: vi.fn(),
+}));
 
 const images: GalleryImage[] = ["one", "two", "three"].map((name) => ({
   artifactId: name,
@@ -73,6 +76,9 @@ it("moves through the chat's images with the arrow keys and the carousel", async
 
   await press("ArrowRight");
   expect(previewName()).toBe("three");
+  document.querySelector<HTMLButtonElement>('[aria-label="Download three"]')?.click();
+  expect(downloadArtifactUrl).toHaveBeenCalledWith("three", "blob:image");
+  expect(previewName()).toBe("three");
   await press("ArrowRight");
   expect(previewName()).toBe("one");
   await press("ArrowLeft");
@@ -104,6 +110,29 @@ it("opens a lone image without navigation", async () => {
   expect(previewName()).toBe("one");
   expect(document.querySelector('[aria-label="Next image"]')).toBeNull();
   expect(document.querySelector('[aria-label="Show one"]')).toBeNull();
+});
+
+it("offers to mark up a chat picture, but not a GIF or one shown outside a chat", async () => {
+  const open = async (image: GalleryImage) => {
+    await act(async () => {
+      root.render(
+        <ImageGalleryProvider images={[image]}>
+          <Opener image={image} />
+        </ImageGalleryProvider>,
+      );
+    });
+    await act(async () => {
+      container.querySelector("button")?.click();
+    });
+  };
+  await open({ ...images[0]!, mimeType: "image/png" });
+  expect(document.querySelector('[aria-label="Mark up"]')).not.toBeNull();
+  await open({ ...images[0]!, mimeType: "image/gif" });
+  expect(document.querySelector('[aria-label="Mark up"]')).toBeNull();
+  await open(images[0]!);
+  expect(document.querySelector('[aria-label="Mark up"]')).toBeNull();
+  await open({ ...images[0]!, mimeType: "image/png", messageId: "progress:run" });
+  expect(document.querySelector('[aria-label="Mark up"]')).toBeNull();
 });
 
 it("closes when the empty surface beside the picture is clicked", async () => {

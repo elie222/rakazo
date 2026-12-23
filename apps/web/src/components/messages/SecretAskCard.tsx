@@ -4,17 +4,21 @@ import type { LoginFieldInput } from "@rakazo/contracts";
 import { loginCardFields, normalizeOneTimeCode, vaultKind } from "@rakazo/contracts";
 import { siteHost } from "@rakazo/core";
 import { secretAnswerErrorText } from "@rakazo/i18n/vault";
-import { Button, Input } from "@rakazo/ui-web";
-import { Check } from "lucide-react";
-import { useState } from "react";
+import { Button, FormActions, Input } from "@rakazo/ui-web";
+import { Suspense, useState } from "react";
 import { useEventListener } from "../../lib/use-event-listener";
 import { BuiCard } from "../ai/primitives";
+import { lazyOverlay } from "../ErrorBoundary";
 import { VaultTile } from "../vault/kinds";
 import { passwordManagerIgnore } from "../vault/password-manager-ignore";
 import { useVaultContacts } from "../vault/use-vault-contacts";
 import type { VaultEditorResult } from "../vault/VaultItemEditor";
-import { VaultItemEditor } from "../vault/VaultItemEditor";
 import type { AskBlock, AskCardProps } from "./AskCard";
+import { ChatCardStatus } from "./ChatCardStatus";
+
+const VaultItemEditor = lazyOverlay(() =>
+  import("../vault/VaultItemEditor").then((mod) => mod.VaultItemEditor),
+);
 
 type FormKind = "login" | "card" | "contact";
 
@@ -139,8 +143,7 @@ export function SecretAskCard({ block, canAnswer, canDismiss, onAnswer, onDismis
         : block.credential?.origin;
   const editorProps = form
     ? {
-        open: editorOpen,
-        onOpenChange: setEditorOpen,
+        onClose: () => setEditorOpen(false),
         kind: form,
         mode: "ask" as const,
         heading: block.text,
@@ -160,7 +163,7 @@ export function SecretAskCard({ block, canAnswer, canDismiss, onAnswer, onDismis
     : undefined;
 
   return (
-    <BuiCard data-testid="secret-ask-card" className="w-full min-w-0 max-w-xl px-4 py-3">
+    <BuiCard data-testid="secret-ask-card" className="w-xl min-w-0 max-w-full px-4 py-3">
       <div className={form ? "flex items-start gap-2.5" : "flex items-center gap-3"}>
         {commandInput ? null : (
           <VaultTile
@@ -195,10 +198,9 @@ export function SecretAskCard({ block, canAnswer, canDismiss, onAnswer, onDismis
         </div>
       </div>
       {answered ? (
-        <div className="mt-2 flex items-center justify-end gap-1.5 text-body font-medium text-muted-foreground">
-          {shownDismissed ? null : <Check aria-hidden className="size-4" />}
+        <ChatCardStatus checked={!shownDismissed} className="mt-2 justify-end">
           {status}
-        </div>
+        </ChatCardStatus>
       ) : form && canAnswer && !ownerOnly ? (
         <div className="mt-2 flex justify-end">
           <Button
@@ -217,9 +219,9 @@ export function SecretAskCard({ block, canAnswer, canDismiss, onAnswer, onDismis
         <div className="mt-2 break-words text-body-sm text-muted-foreground">{block.detail}</div>
       ) : null}
       {!answered && !canAnswer ? (
-        <div className="mt-2.5 text-body font-medium text-muted-foreground">
+        <ChatCardStatus className="mt-2.5">
           <Trans>No longer active</Trans>
-        </div>
+        </ChatCardStatus>
       ) : null}
       {!answered && canAnswer && !ownerOnly && !form ? (
         <form
@@ -258,7 +260,7 @@ export function SecretAskCard({ block, canAnswer, canDismiss, onAnswer, onDismis
               <Trans>Clear</Trans>
             </Button>
           ) : null}
-          <div className="flex flex-wrap justify-end gap-2">
+          <FormActions>
             {canDismiss ? (
               <Button
                 type="button"
@@ -287,7 +289,7 @@ export function SecretAskCard({ block, canAnswer, canDismiss, onAnswer, onDismis
                 <Trans>Save</Trans>
               )}
             </Button>
-          </div>
+          </FormActions>
         </form>
       ) : null}
       {/* Always mounted so a screen reader announces the text when a failure fills it in; it is unstyled, so takes no space, while empty. */}
@@ -295,11 +297,9 @@ export function SecretAskCard({ block, canAnswer, canDismiss, onAnswer, onDismis
         {error}
       </p>
       {editorProps && editorOpen ? (
-        form === "card" ? (
-          <CardEditor {...editorProps} />
-        ) : (
-          <VaultItemEditor {...editorProps} />
-        )
+        <Suspense fallback={null}>
+          {form === "card" ? <CardEditor {...editorProps} /> : <VaultItemEditor {...editorProps} />}
+        </Suspense>
       ) : null}
     </BuiCard>
   );

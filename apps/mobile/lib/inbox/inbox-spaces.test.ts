@@ -8,15 +8,18 @@ import { mobileLogoAvatarActivity } from "../bots/logo-avatar-activity";
 import { activateUiLocale } from "../i18n/i18n";
 import type { InboxSpace } from "./inbox-spaces";
 import {
+  buildInboxListData,
   canDeleteInboxSpace,
   deleteSpaceTitle,
   inboxHasNoChats,
   inboxNeedsCreateHint,
   inboxSignal,
+  parkedInboxChats,
   removeInboxSpace,
   retryInboxSpaceFallback,
   selectInboxSpace,
   snoozedHeadingKey,
+  spaceHeadingKey,
   spaceInboxItems,
 } from "./inbox-spaces";
 import { offscreenUnreads } from "./offscreen-unreads";
@@ -27,6 +30,9 @@ vi.mock("../api/api-server", () => ({
 }));
 vi.mock("../api/api", () => ({
   rpc: vi.fn(),
+  captureApiRequestContext: async (spaceId: string) => ({
+    headers: { "x-rakazo-space-id": spaceId },
+  }),
   selectedSpaceId: vi.fn(),
 }));
 
@@ -65,7 +71,83 @@ const bot: MobileBot = {
   fleetManagement: false,
 };
 
+it("orders parked chats by pins then recency, leaving snoozed chats out until they wake", () => {
+  const inbox = space({
+    bots: [
+      bot,
+      { ...bot, id: "new", updatedAt: "2026-01-03T00:00:00Z" },
+      { ...bot, id: "pinned", pinned: true },
+      { ...bot, id: "later", snoozedUntil: "2026-01-05T00:00:00Z" },
+    ],
+  });
+  expect(parkedInboxChats(inbox, Date.parse("2026-01-04T00:00:00Z"))).toMatchObject([
+    { bot: { id: "pinned" } },
+    { bot: { id: "new" } },
+    { bot: { id: bot.id } },
+  ]);
+  expect(parkedInboxChats(inbox, Date.parse("2026-01-06T00:00:00Z"))).toHaveLength(4);
+});
+
 describe("spaceInboxItems", () => {
+  it("keeps origins for pins and guest chats and offers empty Spaces in the combined list", () => {
+    const spaces = [
+      space({ id: "first", hasContent: true, bots: [{ ...bot, pinned: true }] }),
+      space({ id: "other", hasGuests: true, bots: [{ ...bot, id: "guest" }] }),
+      space({ id: "empty" }),
+    ];
+    const labels = new Map([
+      ["first", "Home"],
+      ["other", "Work / Shared"],
+      ["empty", "Work / New"],
+    ]);
+    expect(buildInboxListData({ spaces, labels }, new Set(), "first", 0, false)).toMatchObject([
+      { type: "pinned", chats: [{ origin: "Home" }] },
+      { type: "heading", space: { hasGuests: true } },
+      { type: "bot", origin: "Work / Shared" },
+      { type: "heading", title: "Work / New", space: { id: "empty" } },
+    ]);
+  });
+  it("keeps guest pins above a folded Space while snoozed pins stay inside it", () => {
+    const guest = space({
+      id: "shared",
+      hasGuests: true,
+      bots: [
+        { ...bot, pinned: true },
+        { ...bot, id: "later", pinned: true, snoozedUntil: "2026-01-04T00:00:00Z" },
+      ],
+    });
+    const inbox = { spaces: [guest], labels: new Map([[guest.id, "Work / Shared"]]) };
+    expect(
+      buildInboxListData(inbox, new Set([spaceHeadingKey(guest.id)]), undefined, 0, false),
+    ).toMatchObject([
+      { type: "pinned", chats: [{ origin: "Work / Shared", bot: { id: bot.id } }] },
+      { type: "heading", collapsed: true, count: 1, space: { hasGuests: true } },
+    ]);
+  });
+
+  it("interleaves chats across organizations by activity while keeping snoozed chats folded", () => {
+    const now = Date.parse("2026-01-03T00:00:00Z");
+    const spaces = [
+      space({
+        id: "one",
+        bots: [bot, { ...bot, id: "later", snoozedUntil: "2026-01-04T00:00:00Z" }],
+      }),
+      space({
+        id: "two",
+        groups: [{ ...bot, id: "group", members: [], updatedAt: "2026-01-02T00:00:00Z" }],
+      }),
+    ];
+    const labels = new Map([
+      ["one", "Home"],
+      ["two", "Work"],
+    ]);
+    expect(buildInboxListData({ spaces, labels }, new Set(), undefined, now, false)).toMatchObject([
+      { type: "group", origin: "Work", group: { id: "group" } },
+      { type: "bot", origin: "Home", bot: { id: bot.id } },
+      { type: "heading", collapsed: true, count: 1 },
+    ]);
+  });
+
   it("keeps the heading that marks guests on a lone default Space", () => {
     const lone = space({ isDefault: true, bots: [bot] });
     expect(spaceInboxItems([lone]).some((item) => item.type === "heading")).toBe(false);
@@ -152,11 +234,87 @@ describe("spaceInboxItems", () => {
       "asking",
     ]);
   });
-  it("keeps an empty space visible and selectable by its own id", () => {
+  it("keeps an empty space visible and selectable by its own id without a fold toggle", () => {
     const empty = space();
     expect(spaceInboxItems([empty])).toEqual([
       { type: "heading", key: empty.id, title: empty.name, space: empty },
     ]);
+    // A Space with no rows beneath it (empty, or only top-row pins) ignores any saved fold key.
+    expect(spaceInboxItems([empty], new Set([spaceHeadingKey(empty.id)]))).toEqual([
+      { type: "heading", key: empty.id, title: empty.name, space: empty },
+    ]);
+    // Saved sections still sit under the Space heading, so they remain foldable.
+    const sectioned = space({
+      botSections: [
+        {
+          id: "ideas",
+          name: "Ideas",
+          position: 0,
+          createdAt: "2026-01-01T00:00:00.000Z",
+          updatedAt: "2026-01-01T00:00:00.000Z",
+        },
+      ],
+    });
+    const folded = spaceInboxItems([sectioned], new Set([spaceHeadingKey(sectioned.id)]));
+    expect(folded).toEqual([
+      {
+        type: "heading",
+        key: sectioned.id,
+        title: sectioned.name,
+        space: sectioned,
+        collapsed: true,
+        count: 0,
+      },
+    ]);
+    expect(inboxHasNoChats(folded)).toBe(true);
+  });
+
+  it("folds a Space's chats, sections and snoozed chats under its heading", () => {
+    const now = Date.parse("2026-11-07T12:00:00.000Z");
+    const work = space({
+      botSections: [
+        {
+          id: "ideas",
+          name: "Ideas",
+          position: 0,
+          createdAt: "2026-01-01T00:00:00.000Z",
+          updatedAt: "2026-01-01T00:00:00.000Z",
+        },
+      ],
+      bots: [
+        { ...bot, id: "filed", sectionId: "ideas" },
+        { ...bot, id: "loose" },
+        { ...bot, id: "asleep", snoozedUntil: "2026-11-08T09:00:00.000Z" },
+      ],
+    });
+    const home = space({ id: "space-home", name: "Home", isDefault: true, bots: [bot] });
+    const ids = (items: ReturnType<typeof spaceInboxItems>) =>
+      items.map((item) =>
+        item.type === "bot" ? item.bot.id : item.type === "heading" ? `#${item.title}` : "?",
+      );
+    expect(ids(spaceInboxItems([work, home], new Set(), undefined, now))).toEqual([
+      "#Work",
+      "#Ideas",
+      "filed",
+      "#Unassigned",
+      "loose",
+      "#Snoozed",
+      "#Home",
+      "bot-1",
+    ]);
+    const folded = spaceInboxItems(
+      [work, home],
+      new Set([spaceHeadingKey(work.id)]),
+      undefined,
+      now,
+    );
+    expect(spaceHeadingKey(work.id)).toBe("space:space-work");
+    expect(ids(folded)).toEqual(["#Work", "#Home", "bot-1"]);
+    // The folded heading counts every chat it hides, so the list doesn't read as empty.
+    expect(folded[0]).toMatchObject({ collapsed: true, count: 3 });
+    expect(inboxHasNoChats(spaceInboxItems([work], new Set([spaceHeadingKey(work.id)])))).toBe(
+      false,
+    );
   });
 
   it("keeps the only empty default space visible without offering deletion", () => {
@@ -194,7 +352,14 @@ describe("spaceInboxItems", () => {
     const headings = spaceInboxItems([work]).filter((item) => item.type === "heading");
     expect(headings.map((item) => item.title)).toEqual(["Work", "Pinned", "Research"]);
     expect(headings.filter((item) => item.space)).toEqual([
-      { type: "heading", key: work.id, title: work.name, space: work },
+      {
+        type: "heading",
+        key: work.id,
+        title: work.name,
+        space: work,
+        collapsed: false,
+        count: 2,
+      },
     ]);
   });
 
@@ -297,7 +462,7 @@ describe("spaceInboxItems", () => {
             : item.type,
       );
     expect(rows(new Set())).toEqual([
-      ["Work", undefined, undefined],
+      ["Work", false, 4],
       ["Pinned", false, 1],
       "pinned",
       ["Research", false, 2],
@@ -306,18 +471,18 @@ describe("spaceInboxItems", () => {
       ["Unassigned", false, 1],
       "loose",
     ]);
-    // The space heading switches spaces, so its own key never collapses it.
+    // A section key, or the bare Space id, never folds the whole Space.
     expect(
       rows(new Set([work.id, `${work.id}:section:section-1`, `${work.id}:unassigned`])),
     ).toEqual([
-      ["Work", undefined, undefined],
+      ["Work", false, 4],
       ["Pinned", false, 1],
       "pinned",
       ["Research", true, 2],
       ["Unassigned", true, 1],
     ]);
     expect(rows(new Set([`${work.id}:pinned`]))).toEqual([
-      ["Work", undefined, undefined],
+      ["Work", false, 4],
       ["Pinned", true, 1],
       ["Research", false, 2],
       "parent",
@@ -398,7 +563,11 @@ describe("removeInboxSpace", () => {
     expect(refresh).not.toHaveBeenCalled();
     finishSelection.resolve(true);
     await expect(removing).resolves.toBeNull();
-    expect(rpc).toHaveBeenCalledWith("spaces/remove", { spaceId: "space-work" });
+    expect(rpc).toHaveBeenCalledWith(
+      "spaces/remove",
+      { spaceId: "space-work" },
+      { requestContext: { headers: { "x-rakazo-space-id": "space-work" } } },
+    );
     expect(refresh).toHaveBeenCalledOnce();
   });
 
@@ -445,7 +614,7 @@ describe("removeInboxSpace", () => {
 
   it("selects an empty inbox without creating a bot or starting onboarding", async () => {
     const refresh = vi.fn(async () => undefined);
-    await expect(selectInboxSpace("space-work", refresh)).resolves.toBe(true);
+    await expect(selectInboxSpace("space-work", refresh, selectSpace)).resolves.toBe(true);
     expect(selectSpace).toHaveBeenCalledWith("space-work");
     expect(refresh).toHaveBeenCalledOnce();
     expect(rpc).not.toHaveBeenCalled();
@@ -454,7 +623,7 @@ describe("removeInboxSpace", () => {
   it("does not refresh when selecting an empty space fails", async () => {
     vi.mocked(selectSpace).mockResolvedValue(false);
     const refresh = vi.fn(async () => undefined);
-    await expect(selectInboxSpace("space-work", refresh)).resolves.toBe(false);
+    await expect(selectInboxSpace("space-work", refresh, selectSpace)).resolves.toBe(false);
     expect(refresh).not.toHaveBeenCalled();
     expect(rpc).not.toHaveBeenCalled();
   });

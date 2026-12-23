@@ -1,7 +1,7 @@
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { describe, expect, it, vi } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { ModelEmulatorRequest, ModelEmulatorStep } from "../../model-emulator.js";
 import { startModelEmulator } from "../../model-emulator.js";
 import type { Evidence } from "../cases.js";
@@ -115,6 +115,11 @@ function fullMemory(consolidate: boolean): ModelEmulatorStep[] {
 }
 
 describe.skipIf(!databaseAvailable)("memory eval through the product", () => {
+  // The fixed seeds exercise refusal and consolidation at the original storage limit.
+  beforeEach(() => {
+    vi.stubEnv("RAKAZO_BOT_MEMORY_MAX_KB", "4");
+  });
+
   it.each([
     { id: "memory-moved-city", steps: () => movedCity(true), pass: true },
     { id: "memory-moved-city", steps: () => movedCity(false), pass: false },

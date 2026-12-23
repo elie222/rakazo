@@ -3,6 +3,7 @@ import type { Actor } from "@rakazo/contracts";
 import type { PrismaClient } from "@rakazo/db";
 import {
   asSystem,
+  ChatMovedError,
   createDb,
   createThreadEvents,
   createThreadMessage,
@@ -60,12 +61,13 @@ describe.skipIf(!enabled)("asking a page's bot (PostgreSQL)", () => {
     await close?.();
   });
 
-  const savePage = (abilities: string[]) =>
+  const savePage = (abilities: string[], memberUserId?: string) =>
     system.page.create({
       data: {
         spaceId: actor.spaceId,
         userId: actor.userId,
         botId,
+        memberUserId,
         title: "Plan",
         versions: { create: { version: 1, title: "Plan", source: "", code: "", abilities } },
       },
@@ -87,7 +89,9 @@ describe.skipIf(!enabled)("asking a page's bot (PostgreSQL)", () => {
       where: { threadId: thread.id, role: "user" },
       select: { blocks: true, runId: true },
     });
-    expect(asked.blocks).toEqual([{ kind: "text", text: `[Plan](page:${page.id})\nNext step?` }]);
+    expect(asked.blocks).toEqual([
+      { kind: "text", text: `> [Plan](page:${page.id})\n\nNext step?` },
+    ]);
 
     const answer = next();
     const reply = await createThreadMessage(system, {
@@ -127,6 +131,18 @@ describe.skipIf(!enabled)("asking a page's bot (PostgreSQL)", () => {
     await expect(runAsTenant(actor, () => events.next())).rejects.toBeInstanceOf(
       PageAskNotAllowedError,
     );
+    expect(await system.message.count({ where: { thread: { botId }, role: "user" } })).toBe(0);
+  });
+
+  it("refuses a private chat's page once its bot shares one chat again, sending nothing", async () => {
+    const page = await savePage(["ask"], actor.userId);
+    const events = askFromPage(deps, actor, {
+      pageId: page.id,
+      text: "Next step?",
+      clientNonce: "nonce-0003",
+    });
+
+    await expect(runAsTenant(actor, () => events.next())).rejects.toBeInstanceOf(ChatMovedError);
     expect(await system.message.count({ where: { thread: { botId }, role: "user" } })).toBe(0);
   });
 });

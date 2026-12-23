@@ -243,6 +243,24 @@ describe("Infisical lifecycle and REST", () => {
     );
     await store.close();
   });
+  it("retries ComposedSecretStore.start after a transient startup failure", async () => {
+    const realtime = new InMemoryRealtimeFanout();
+    const subscribe = vi
+      .spyOn(realtime, "subscribe")
+      .mockRejectedValueOnce(new Error("realtime unavailable"));
+    const store = new ComposedSecretStore(
+      new EncryptedSecretStore("test-key"),
+      undefined,
+      realtime,
+    );
+    try {
+      await expect(store.start()).rejects.toThrow("realtime unavailable");
+      await expect(store.start()).resolves.toBeUndefined();
+      expect(subscribe).toHaveBeenCalledTimes(2);
+    } finally {
+      await store.close();
+    }
+  });
   it.each([
     { name: "folder", options: { folder: "/missing" } },
     { name: "environment", options: { environment: "missing" } },

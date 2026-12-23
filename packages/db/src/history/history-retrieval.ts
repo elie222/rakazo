@@ -13,6 +13,7 @@ import {
   textBoundary,
 } from "@rakazo/core";
 import { LISTED_ARTIFACT } from "../artifacts/artifact-versions.js";
+import { safeIsSpaceOwner, visibleBotSql } from "../bots/bot-access.js";
 import type { PrismaClient } from "../database/client.js";
 import { Prisma } from "../database/client.js";
 import { searchTerms } from "../encryption/content-crypto.js";
@@ -48,6 +49,10 @@ export interface HistoryScope {
    * words, so it reads only their messages and this bot's replies in turns they started.
    */
   ownerOnly?: string;
+  /** Whose bot access applies to cross-chat history. */
+  requesterUserId?: string;
+  /** Only a private chat may reach this member's other private chats. */
+  privateMemberUserId?: string;
 }
 interface HistoryRow {
   id: string;
@@ -167,34 +172,47 @@ const columns = Prisma.sql`m.id, m.seq, m.role, m."runId", m."replyToMessageId",
 
 /** Replies that used tools; matches the predicate of messages_tool_work_idx exactly. */
 const TOOL_WORK = Prisma.sql`m.role = 'bot' AND jsonb_path_exists(m.blocks, '$[*] ? (@.kind == "steps")')`;
-function visible(scope: HistoryScope, myChats = false, targetThreadId?: string): Prisma.Sql {
+async function visible(
+  prisma: PrismaClient,
+  scope: HistoryScope,
+  myChats: boolean,
+  targetThreadId?: string,
+): Promise<Prisma.Sql> {
   // Match loadRunHistoryMessages: only an unassigned row for this bot means waiting.
   // Cross-chat direct threads use their owning bot; groups retain the reading bot.
   const historyBot = myChats
-    ? Prisma.sql`COALESCE(t."botId", ${scope.botId})`
+    ? Prisma.sql`COALESCE(t."botId", t."memberBotId", ${scope.botId})`
     : Prisma.sql`${scope.botId}`;
   const notWaiting = Prisma.sql`NOT EXISTS (
     SELECT 1 FROM steering_messages pending
     WHERE pending."messageId" = m.id AND pending."botId" = ${historyBot}
       AND pending."runId" IS NULL
   )`;
-  if (myChats)
+  if (myChats) {
+    const userId = scope.requesterUserId ?? null;
+    const spaceOwner =
+      userId !== null && (await safeIsSpaceOwner(prisma, { spaceId: scope.spaceId, userId }));
+    const botVisibility = visibleBotSql(userId, spaceOwner);
     return Prisma.sql`
     t."spaceId" = ${scope.spaceId}
     AND ${notWaiting}
     ${targetThreadId ? Prisma.sql`AND t.id = ${targetThreadId}` : Prisma.empty}
     AND ((t."groupId" IS NULL AND EXISTS (
       SELECT 1 FROM bots b WHERE b.id = t."botId" AND b."spaceId" = ${scope.spaceId}
-        AND b."archivedAt" IS NULL
-    )) OR (t."botId" IS NULL AND EXISTS (
+        AND b."archivedAt" IS NULL AND b."conversationMode" = 'shared' AND ${botVisibility}
+    )) OR (t."memberUserId" = ${scope.privateMemberUserId ?? null} AND EXISTS (
+      SELECT 1 FROM bots b WHERE b.id = t."memberBotId" AND b."spaceId" = ${scope.spaceId}
+        AND b."archivedAt" IS NULL AND b."conversationMode" = 'private' AND ${botVisibility}
+    )) OR (t."botId" IS NULL AND t."memberBotId" IS NULL AND EXISTS (
       SELECT 1 FROM chat_groups g WHERE g.id = t."groupId" AND g."spaceId" = ${scope.spaceId}
         AND g."archivedAt" IS NULL
     )))`;
+  }
   const channel = scope.channelId;
   return Prisma.sql`
     t.id = ${scope.threadId} AND t."spaceId" = ${scope.spaceId}
     AND ${notWaiting}
-    AND (t."botId" = ${scope.botId} OR (t."botId" IS NULL AND EXISTS (
+    AND (t."botId" = ${scope.botId} OR t."memberBotId" = ${scope.botId} OR (t."botId" IS NULL AND EXISTS (
       SELECT 1 FROM chat_groups g JOIN chat_group_members member ON member."groupId" = g.id
       WHERE g.id = t."groupId" AND g."spaceId" = ${scope.spaceId}
         AND g."archivedAt" IS NULL AND member."botId" = ${scope.botId}
@@ -393,10 +411,15 @@ function withAttachments<T extends { messageId: string }>(
 }
 
 /** Whether any reply the search could reach used tools; messages_tool_work_idx keeps this cheap. */
-async function hasToolWork(prisma: PrismaClient, scope: HistoryScope, myChats: boolean) {
+async function hasToolWork(
+  prisma: PrismaClient,
+  scope: HistoryScope,
+  myChats: boolean,
+  authorized: Prisma.Sql,
+) {
   const rows = await prisma.$queryRaw<unknown[]>(Prisma.sql`
     SELECT 1 FROM messages m JOIN threads t ON t.id = m."threadId"
-    WHERE ${visible(scope, myChats)} AND ${TOOL_WORK}
+    WHERE ${authorized} AND ${TOOL_WORK}
       ${scope.searchBeforeSeq !== undefined ? Prisma.sql`AND (t.id <> ${scope.threadId} OR m.seq < ${scope.searchBeforeSeq})` : Prisma.empty}
       ${myChats && scope.searchAt ? Prisma.sql`AND m."createdAt" < ${scope.searchAt}` : Prisma.empty}
     LIMIT 1`);
@@ -471,12 +494,13 @@ export async function searchHistory(
         " OR ",
       )})`
     : Prisma.empty;
+  const authorized = await visible(prisma, scope, myChats);
   const filters = Prisma.sql`
-    ${visible(scope, myChats)}
+    ${authorized}
     ${matches.length ? Prisma.sql`AND (${Prisma.join(matches, " OR ")})` : Prisma.empty}
     ${
       input.botId
-        ? Prisma.sql`AND (t."botId" = ${input.botId} OR EXISTS (
+        ? Prisma.sql`AND (t."botId" = ${input.botId} OR t."memberBotId" = ${input.botId} OR EXISTS (
       SELECT 1 FROM chat_group_members member JOIN bots b ON b.id = member."botId"
       WHERE member."groupId" = t."groupId" AND b.id = ${input.botId}
         AND b."spaceId" = ${scope.spaceId} AND b."archivedAt" IS NULL
@@ -509,7 +533,8 @@ export async function searchHistory(
         ? Prisma.sql`
     SELECT ${columns}, ${indexed} AS indexed, COALESCE(b.name, g.name) AS "chatName"
     FROM messages m JOIN threads t ON t.id = m."threadId"
-    LEFT JOIN bots b ON b.id = t."botId" LEFT JOIN chat_groups g ON g.id = t."groupId"
+    LEFT JOIN bots b ON b.id = COALESCE(t."botId", t."memberBotId")
+    LEFT JOIN chat_groups g ON g.id = t."groupId"
     WHERE ${filters}
     ORDER BY m."createdAt" DESC, m.id DESC LIMIT ${limit + 1} OFFSET ${scanned}`
         : Prisma.sql`
@@ -540,7 +565,7 @@ export async function searchHistory(
     !input.botId &&
     input.beforeSeq === undefined &&
     !offset &&
-    (await hasToolWork(prisma, scope, myChats));
+    (await hasToolWork(prisma, scope, myChats, authorized));
   const response = (size: number) => {
     const page = rows.slice(0, size);
     const hasMore = rows.length > size || unscanned;
@@ -566,6 +591,23 @@ export async function searchHistory(
           : coverageNote;
     const nextBeforeSeq =
       byOffset || !hasMore ? null : rows.length > size ? page.at(-1)!.seq : (cursor as number);
+    const searched = {
+      ...(input.queries ? { queries } : browsing ? {} : { query }),
+      ...(input.botId ? { botId: input.botId } : {}),
+      ...(input.kinds ? { kinds: input.kinds } : {}),
+      limit,
+      ...(input.after !== undefined ? { after: input.after } : {}),
+      ...(input.before !== undefined ? { before: input.before } : {}),
+    };
+    // Nothing here does not mean nothing anywhere: a message the bot sent or received in
+    // another chat, such as a teammate's direct message, is found by the same search there.
+    const otherChats =
+      !page.length &&
+      !hasMore &&
+      !continued &&
+      !myChats &&
+      scope.allowMyChats === true &&
+      !scope.channelId;
     return {
       untrusted: true as const,
       query: byOffset ? undefined : query,
@@ -596,19 +638,15 @@ export async function searchHistory(
           : {}),
       })),
       nextBeforeSeq,
-      nextSearch:
-        !hasMore || capped
+      nextSearch: otherChats
+        ? { ...searched, scope: "my_chats" as const }
+        : !hasMore || capped
           ? null
           : {
-              ...(input.queries ? { queries } : browsing ? {} : { query }),
+              ...searched,
               ...(byOffset ? { offset: nextOffset } : { beforeSeq: nextBeforeSeq! }),
               ...(byOffset && input.beforeSeq !== undefined ? { beforeSeq: input.beforeSeq } : {}),
               ...(input.scope ? { scope: input.scope } : {}),
-              ...(input.botId ? { botId: input.botId } : {}),
-              ...(input.kinds ? { kinds: input.kinds } : {}),
-              limit,
-              ...(input.after !== undefined ? { after: input.after } : {}),
-              ...(input.before !== undefined ? { before: input.before } : {}),
             },
     };
   };
@@ -629,7 +667,9 @@ export async function readHistory(
   const crossThread = input.threadId !== undefined && input.threadId !== scope.threadId;
   const permitted = !crossThread || (scope.allowMyChats === true && !scope.channelId);
   const targetThreadId = input.threadId ?? scope.threadId;
-  const authorized = permitted ? visible(scope, crossThread, targetThreadId) : Prisma.sql`FALSE`;
+  const authorized = permitted
+    ? await visible(prisma, scope, crossThread, targetThreadId)
+    : Prisma.sql`FALSE`;
   const limit = Math.min(pageSize(input.limit), 5);
   const direction = input.direction ?? "around";
   if (
@@ -647,7 +687,8 @@ export async function readHistory(
   const anchors = await messageRows(
     prisma,
     Prisma.sql`
-    SELECT ${columns}, t."botId" FROM messages m JOIN threads t ON t.id = m."threadId"
+    SELECT ${columns}, COALESCE(t."botId", t."memberBotId") AS "botId"
+    FROM messages m JOIN threads t ON t.id = m."threadId"
     WHERE ${authorized} AND m.id = ${input.messageId} LIMIT 1
   `,
   );

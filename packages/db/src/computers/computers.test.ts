@@ -16,7 +16,7 @@ function fakePrisma(count = 0, existing = false) {
     // Looks like a TransactionClient: $queryRaw present, no $transaction.
     $queryRaw: vi.fn(async () => [{ lock: "1" }]),
     computer: {
-      findUnique: vi.fn(async () => (existing ? { id: "existing" } : null)),
+      findUnique: vi.fn(async () => (existing ? { id: "existing", _count: { bots: 1 } } : null)),
       count: vi.fn(async () => count),
       upsert: vi.fn(async (args) => args.update as object),
     },
@@ -101,20 +101,26 @@ function fakeSerializingPrisma(initialInUse = 0) {
         computer: {
           findUnique: vi.fn(async (args: { where: { scopeKey: string } }) => {
             const row = rows.get(args.where.scopeKey);
-            return row ? { id: row.id } : null;
+            return row
+              ? { id: row.id, _count: { bots: refs.get(args.where.scopeKey)!.size } }
+              : null;
           }),
-          count: vi.fn(async (args: { where: { bots?: { some?: { id?: { not?: string } } } } }) => {
-            const excludeBot = args.where.bots?.some?.id?.not;
-            let used = 0;
-            for (const bots of refs.values()) {
-              if (excludeBot) {
-                if ([...bots].some((bot) => bot !== excludeBot)) used += 1;
-              } else if (bots.size > 0) {
-                used += 1;
+          count: vi.fn(
+            async (args: {
+              where: { OR: [{ bots: { some: { id?: { not?: string } } } }, unknown] };
+            }) => {
+              const excludeBot = args.where.OR[0].bots.some.id?.not;
+              let used = 0;
+              for (const bots of refs.values()) {
+                if (excludeBot) {
+                  if ([...bots].some((bot) => bot !== excludeBot)) used += 1;
+                } else if (bots.size > 0) {
+                  used += 1;
+                }
               }
-            }
-            return used;
-          }),
+              return used;
+            },
+          ),
           upsert: vi.fn(async (args: { where: { scopeKey: string } }) => {
             const existing = rows.get(args.where.scopeKey);
             if (existing) return existing;
@@ -408,6 +414,10 @@ describe("ensureComputerRecord", () => {
     await prisma.bot.update({ where: { id: "bot-1" }, data: { computerId: dedicated.id } });
     expect(state.inUse).toBe(1);
     expect(refs.get("team:space-1:user-1")?.size).toBe(0);
+    // A second bot would bring the idle team computer back into use.
+    await expect(
+      ensureComputerRecord(prisma, { ...baseInput, mode: "team", botId: undefined }),
+    ).rejects.toThrow(ComputerLimitError);
   });
 });
 

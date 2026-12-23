@@ -44,6 +44,8 @@ function createDeps(
     connectionRevokedAfterReadInsideTx?: boolean;
     /** A newer claim of the sending run holds this lease. */
     runLease?: { leaseOwner: string; leaseFence: number };
+    /** The target bot's mode as the delivery transaction reads it. */
+    targetModeInsideTx?: "shared" | "private";
   } = {},
 ) {
   const policyRows = () =>
@@ -90,6 +92,8 @@ function createDeps(
     // What a `SELECT ... FOR UPDATE` on the connection row would see.
     $executeRaw: vi.fn(async () => 0),
     $queryRaw: vi.fn(async (query: TemplateStringsArray) => {
+      if (query.join("").includes('"conversationMode" FROM bots'))
+        return [{ conversationMode: overrides.targetModeInsideTx ?? "shared" }];
       if (query.join("").includes("FROM bots"))
         return policyRows().map((bot) => ({
           ...bot,
@@ -112,7 +116,7 @@ function createDeps(
           where,
         }: {
           where: {
-            botId?: string;
+            botId_userId?: { botId: string };
             id?: string;
             provider_address?: { provider: string; address: string };
           };
@@ -125,8 +129,9 @@ function createDeps(
             if (where.provider_address.address === "+15551111111") return requesterIdentity;
             return null;
           }
-          if (where.botId === "bot-2" || where.id === "mi-2") return targetIdentity;
-          if (where.botId === "bot-1" || where.id === "mi-1") return requesterIdentity;
+          const botId = where.botId_userId?.botId;
+          if (botId === "bot-2" || where.id === "mi-2") return targetIdentity;
+          if (botId === "bot-1" || where.id === "mi-1") return requesterIdentity;
           return null;
         },
       ),
@@ -404,6 +409,33 @@ describe("messageConnectedAgent", () => {
     expect(deps.prisma.$transaction).toHaveBeenCalledWith(expect.any(Function), {
       timeout: 20_000,
     });
+  });
+
+  it("refuses a private target bot, whose shared chat no member sees", async () => {
+    const connection = {
+      id: "ac-1",
+      requesterBotId: "bot-1",
+      targetBotId: "bot-2",
+      status: "approved",
+    };
+    const input = { address: "+15552222222", message: "results are in" };
+    const refused = { ok: false, error: "that agent is not available" };
+
+    const already = createDeps({ connection });
+    const findBot = already.prisma.bot.findUnique.getMockImplementation()!;
+    already.prisma.bot.findUnique.mockImplementation((async (args: { where: { id: string } }) => {
+      const bot = await findBot(args as never);
+      return args.where.id === "bot-2" ? { ...bot!, conversationMode: "private" } : bot;
+    }) as never);
+    // An already private target is refused before anything is read about the connection.
+    expect(await messageConnectedAgent(already, run, sender, input)).toEqual({
+      ok: false,
+      error: "no agent can be reached at that address",
+    });
+
+    const switched = createDeps({ connection, targetModeInsideTx: "private" });
+    expect(await messageConnectedAgent(switched, run, sender, input)).toEqual(refused);
+    expect(switched.txCalls.messageCreate).toEqual([]);
   });
 
   it("does not deliver from an attempt a newer claim superseded", async () => {

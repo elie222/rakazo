@@ -4,6 +4,7 @@ import type {
   ComputerObservation,
 } from "@rakazo/adapter-kit";
 import { scrollDirection } from "@rakazo/core";
+import { internalAgentToolResult } from "../../approvals/approval-effect.js";
 import { computerActionCount, MAX_ACTIONS_PER_CALL } from "../../runs/turn/tool-loop.js";
 
 /** Identical visual actions that leave the frame unchanged before computer_act stops repeating them. */
@@ -125,7 +126,7 @@ export function observationToolResult(
       ? ` (screen unchanged). ${PREVIOUS_SCREENSHOT_VALID} ${visualLoopGuidance(unchangedVisualCount)}`
       : ` (screen unchanged). ${PREVIOUS_SCREENSHOT_VALID}`
     : "";
-  return {
+  return internalAgentToolResult({
     kind: "agent_tool_result",
     content: [
       {
@@ -143,7 +144,7 @@ export function observationToolResult(
           ]),
     ],
     details,
-  };
+  });
 }
 
 /** Stable identity for scroll, pointer, and key actions. Typing and waiting are not visual loops. */
@@ -223,11 +224,11 @@ export function unchangedVisualLoopToolResult(
 ): AgentToolExecutionResult {
   const details = unchangedScreenDetails(streak.frameId, streak.count);
   const text = `The same visual action left the screen unchanged ${streak.count} times and was not run again. The previous screenshot remains valid. Use browser_snapshot or a different action.`;
-  return {
+  return internalAgentToolResult({
     kind: "agent_tool_result",
     content: [{ type: "text", text: `${text}\n${JSON.stringify(details)}` }],
     details,
-  };
+  });
 }
 
 function unchangedScreenDetails(frameId: string | undefined, unchangedVisualCount: number) {

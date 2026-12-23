@@ -92,6 +92,8 @@ function setup(
     botEmailMessage: {
       findUnique: vi.fn(findSaved),
       findUniqueOrThrow: vi.fn(findSaved),
+      findFirst: vi.fn(async () => null),
+      findMany: vi.fn(async () => []),
       update: vi.fn(
         async (args: { where: { botId_key: { key: string } }; data: { attachments: unknown } }) => {
           const row = inbox.get(args.where.botId_key.key);
@@ -115,6 +117,7 @@ function setup(
       ),
     },
     space: { findUnique: vi.fn(async () => bot?.space ?? null) },
+    message: { findFirst: vi.fn(async () => null) },
   };
   prisma.$transaction = (run: (tx: unknown) => unknown) => run(prisma);
   const deps: EmailInboundDeps = {

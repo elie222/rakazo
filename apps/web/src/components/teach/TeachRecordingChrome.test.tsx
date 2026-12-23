@@ -118,7 +118,6 @@ it("shows protected input in the recording chrome", async () => {
     const form = view.container.querySelector('[data-testid="teach-protected-input"]');
     expect(form).toBeTruthy();
     expect(view.container.querySelector('[data-testid="teach-recording-overlay"] form')).toBe(form);
-    expect(form?.className).not.toContain("absolute");
     expect(view.container.textContent).toContain("Use Protected input for passwords.");
     expect(field(view.container).getAttribute("aria-label")).toBe("Protected input");
     expect(submit(view.container).getAttribute("aria-label")).toBe("Type without recording");

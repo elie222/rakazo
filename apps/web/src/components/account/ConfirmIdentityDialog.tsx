@@ -19,7 +19,7 @@ import {
   requestIdentityCode,
 } from "../../lib/auth/account-security";
 import { authClient } from "../../lib/auth/auth";
-import { runSsoFlow } from "../../lib/auth/sso-flow";
+import { runSessionSsoFlow } from "../../lib/auth/sso-flow";
 import { authErrorText } from "../../lib/query/user-error";
 
 /**
@@ -130,7 +130,7 @@ export function ConfirmIdentityDialog({
                   disabled={pending}
                   onClick={() =>
                     void action(async () => {
-                      const result = await runSsoFlow(
+                      const result = await runSessionSsoFlow(
                         (disableRedirect, callbackURL) =>
                           authClient.signIn.social({
                             disableRedirect,

@@ -279,6 +279,9 @@ export const tokens = darkTokens;
 
 export const RADIUS = "0.75rem";
 
+/** Mobile corner radii shared across inputs, grouped lists, thread cards, and pills. */
+export const mobileRadius = { input: 12, group: 16, card: 18, pill: 999 } as const;
+
 export const fontWeight = { regular: "400", medium: "500", semibold: "600" } as const;
 
 /**
@@ -404,6 +407,20 @@ export const pageKitPalette = {
     tipShadow: "rgba(0,0,0,.18)",
     dotShadow: "#00000059",
   },
+} as const;
+
+/** Default chart marks for Pages, chat and exported plots. */
+export const chartStyle = {
+  series: [
+    pageKitPalette.light.c1,
+    pageKitPalette.light.c2,
+    pageKitPalette.light.c3,
+    pageKitPalette.light.c4,
+    pageKitPalette.light.c5,
+  ],
+  lineWidth: 2,
+  columnRadius: 6,
+  tickSize: 12,
 } as const;
 
 /** The ink of a drawn bot's eyes, the same on every body colour and in both themes. */

@@ -568,7 +568,7 @@ describe("matchesRunChart", () => {
         explicitName: false,
         title: "daily sessions (14 days)",
         dataKey,
-        plottedFields: "x:day|y:sessions",
+        plottedFields: JSON.stringify(["x:day", "y:sessions"]),
       }),
     ).toBe(true);
     expect(
@@ -577,7 +577,7 @@ describe("matchesRunChart", () => {
         explicitName: false,
         title: "daily revenue",
         dataKey,
-        plottedFields: "x:day|y:revenue",
+        plottedFields: JSON.stringify(["x:day", "y:revenue"]),
       }),
     ).toBe(false);
     expect(
@@ -627,7 +627,7 @@ describe("matchesRunChart", () => {
         explicitName: false,
         title: "revenue by product",
         dataKey: seriesDataKey,
-        plottedFields: "stroke:product|x:day|y:revenue",
+        plottedFields: JSON.stringify(["stroke:product", "x:day", "y:revenue"]),
       }),
     ).toBe(false);
     const staticColored = {
@@ -645,7 +645,7 @@ describe("matchesRunChart", () => {
         explicitName: false,
         title: "daily revenue",
         dataKey: seriesDataKey,
-        plottedFields: "x:day|y:revenue",
+        plottedFields: JSON.stringify(["x:day", "y:revenue"]),
       }),
     ).toBe(true);
   });
@@ -781,6 +781,21 @@ describe("renderPlotFromTool chart deduplication", () => {
     ];
     return { deps, workspace, run, messages, events, barSpec, rows };
   }
+
+  it("keeps distinct axes separate when column names contain channel separators", async () => {
+    const { deps, workspace, run, messages } = plotHarness();
+    const data = [{ day: "Mon", "day|y:net": "Tue", "net|y:total": 4, total: 8 }];
+    for (const [x, y] of [
+      ["day", "net|y:total"],
+      ["day|y:net", "total"],
+    ] as const) {
+      const spec = { title: y, marks: [{ type: "barY", options: { x, y } }] };
+      expect(
+        await renderPlotFromTool(deps, run, { spec, data }, y, workspace, async (result) => result),
+      ).toMatchObject({ ok: true, attached: true });
+    }
+    expect(messages).toHaveLength(2);
+  });
 
   it("replaces an earlier chart in the same run when redrawn with the same title or path, while keeping distinct charts and replies separate", async () => {
     const { deps, workspace, run, messages, events, barSpec, rows } = plotHarness();

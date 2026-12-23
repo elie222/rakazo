@@ -4,8 +4,22 @@ import { useEffect, useLayoutEffect } from "react";
 import { Platform } from "react-native";
 import { openFromSettingsSheet } from "./settings-sheet";
 
+const SETTINGS_RETURN_PATHS = [
+  "/artifacts",
+  "/board",
+  "/mail",
+  "/calendar",
+  "/collections",
+] as const;
+
+type SettingsReturnPath = (typeof SETTINGS_RETURN_PATHS)[number];
+
+export function isSettingsReturnPath(href: unknown): href is SettingsReturnPath {
+  return typeof href === "string" && (SETTINGS_RETURN_PATHS as readonly string[]).includes(href);
+}
+
 type SettingsDestination =
-  | { pathname: "/artifacts" | "/board"; params?: never }
+  | { pathname: SettingsReturnPath; params?: never }
   | { pathname: "/space-members"; params: { spaceId: string } };
 
 type SettingsPage = "/account" | "/spaces";

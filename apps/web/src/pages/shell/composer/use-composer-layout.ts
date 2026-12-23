@@ -63,7 +63,7 @@ export function useComposerLayout(draft: string, hasChips: boolean) {
   const textareaRef = useRef<HTMLTextAreaElement>(null);
   const mirrorRef = useRef<HTMLDivElement>(null);
   const [composerExpanded, setComposerExpanded] = useState(false);
-  const attachButtonRef = useRef<HTMLButtonElement>(null);
+  const attachButtonRef = useRef<HTMLElement>(null);
   const composerActionsRef = useRef<HTMLDivElement>(null);
   const composerBarRef = useRef<HTMLDivElement>(null);
   const composerFieldRef = useRef<HTMLDivElement>(null);
@@ -102,13 +102,16 @@ export function useComposerLayout(draft: string, hasChips: boolean) {
       const besideControls =
         spaceBetween(attach.getBoundingClientRect(), actions.getBoundingClientRect()) -
         2 * COMPOSER_ONE_LINE_GAP_PX;
-      const heightBeside = measureTextareaHeight(
-        textarea,
-        besideControls - COMPOSER_COLLAPSE_SLACK_PX,
-      );
-      textarea.style.height = `${contentHeight}px`;
-      syncMirror(textarea, mirrorRef.current);
-      if (heightBeside <= COMPOSER_SINGLE_LINE_MAX_PX) setComposerExpanded(false);
+      // A long model label can leave no room beside the controls. A negative
+      // width is ignored, so the textarea keeps its full expanded width and
+      // looks like one line; collapsing then wraps it again and the bar flips.
+      const collapseWidth = besideControls - COMPOSER_COLLAPSE_SLACK_PX;
+      if (collapseWidth > 0) {
+        const heightBeside = measureTextareaHeight(textarea, collapseWidth);
+        textarea.style.height = `${contentHeight}px`;
+        syncMirror(textarea, mirrorRef.current);
+        if (heightBeside <= COMPOSER_SINGLE_LINE_MAX_PX) setComposerExpanded(false);
+      }
     }
 
     syncHeight();

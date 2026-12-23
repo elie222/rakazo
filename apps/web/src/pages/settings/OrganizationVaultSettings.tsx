@@ -5,13 +5,14 @@ import {
   Field,
   FieldGroup,
   FieldLabel,
+  FormActions,
   Input,
-  SectionHeading,
   Spinner,
 } from "@rakazo/ui-web";
 import { useQuery } from "@tanstack/react-query";
 import { useId, useRef, useState } from "react";
 import { Notice } from "../../components/Notice";
+import { SettingsPageHeader } from "../../components/settings/SettingsPageHeader";
 import { SettingsGroup } from "../../components/settings/SettingsRows";
 import { passwordManagerIgnore } from "../../components/vault/password-manager-ignore";
 import { useSave, useSpaceQueries } from "../../lib/query/query";
@@ -37,12 +38,7 @@ export function OrganizationVaultSettings({ onBack }: { onBack: () => void }) {
 
   return (
     <div className="space-y-4">
-      <Button variant="ghost" onClick={onBack}>
-        <Trans>Back</Trans>
-      </Button>
-      <SectionHeading variant="heading">
-        <Trans>Shared logins</Trans>
-      </SectionHeading>
+      <SettingsPageHeader title={t`Shared logins`} onBack={onBack} />
       {settings.isError && <Notice tone="error">{errorText(settings.error)}</Notice>}
       {settings.isPending && <Spinner aria-label={t`Loading…`} />}
       {settings.data?.logins.length ? (
@@ -94,14 +90,14 @@ export function OrganizationVaultSettings({ onBack }: { onBack: () => void }) {
               </FieldLabel>
               <Input id={`${id}-site`} name="origin" type="url" maxLength={2048} required />
             </Field>
-            <div className="flex gap-2">
-              <Button type="submit" disabled={create.pending}>
-                <Trans>Add login</Trans>
-              </Button>
+            <FormActions>
               <Button variant="ghost" disabled={create.pending} onClick={() => setAdding(false)}>
                 <Trans>Cancel</Trans>
               </Button>
-            </div>
+              <Button type="submit" disabled={create.pending}>
+                <Trans>Add login</Trans>
+              </Button>
+            </FormActions>
           </FieldGroup>
         </form>
       ) : settings.data?.signInAvailable ? (
@@ -241,7 +237,10 @@ function LoginActions({
                 <Trans>Delete this shared login and its session?</Trans>
               </p>
             )}
-            <div className="flex gap-2">
+            <FormActions>
+              <Button variant="ghost" disabled={save.pending} onClick={() => edit(null)}>
+                <Trans>Cancel</Trans>
+              </Button>
               <Button
                 type="submit"
                 disabled={save.pending}
@@ -257,31 +256,33 @@ function LoginActions({
                   <Trans>Delete login</Trans>
                 )}
               </Button>
-              <Button variant="ghost" disabled={save.pending} onClick={() => edit(null)}>
-                <Trans>Cancel</Trans>
-              </Button>
-            </div>
+            </FormActions>
           </FieldGroup>
         </form>
       ) : (
-        <div className="flex flex-wrap gap-2">
+        <FormActions
+          destructive={
+            <>
+              {login.hasSession && (
+                <Button variant="ghost" onClick={() => edit("revoke")}>
+                  <Trans>Revoke session</Trans>
+                </Button>
+              )}
+              <Button variant="ghost" onClick={() => edit("remove")}>
+                <Trans>Delete login</Trans>
+              </Button>
+            </>
+          }
+        >
+          <Button variant="ghost" onClick={() => edit("agents")}>
+            <Trans>Manage access</Trans>
+          </Button>
           {signInAvailable && (
             <Button variant="secondary" onClick={() => edit("signIn")}>
               <Trans>Sign in</Trans>
             </Button>
           )}
-          <Button variant="ghost" onClick={() => edit("agents")}>
-            <Trans>Manage access</Trans>
-          </Button>
-          {login.hasSession && (
-            <Button variant="ghost" onClick={() => edit("revoke")}>
-              <Trans>Revoke session</Trans>
-            </Button>
-          )}
-          <Button variant="ghost" onClick={() => edit("remove")}>
-            <Trans>Delete login</Trans>
-          </Button>
-        </div>
+        </FormActions>
       )}
     </div>
   );

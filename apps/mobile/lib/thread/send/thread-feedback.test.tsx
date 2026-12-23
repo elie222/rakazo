@@ -9,18 +9,22 @@ import {
 } from "@rakazo/core";
 import type { Deferred } from "@rakazo/core/test-async";
 import { deferred } from "@rakazo/core/test-async";
+import { sendRaces } from "@rakazo/core/test-send";
 import { router } from "expo-router";
 import type { ReactNode } from "react";
-import { act, createElement, useMemo } from "react";
+import { act, createElement } from "react";
 import type { Root } from "react-dom/client";
 import { createRoot } from "react-dom/client";
 import { Alert, Platform } from "react-native";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { FailedSendBubble } from "../../../components/thread/failed-send-bubble";
-import type { rpc } from "../../api/api";
+import { isServerReachable, noteServerReachable, rpc } from "../../api/api";
+import { jsonResponse } from "../../api/api-test-helpers";
 import type { MobileSnapshot } from "../../api/mobile-types";
 import { filterPickedAttachments } from "../../composer/pick-attachments-filter";
 import { showIOSActionSheet } from "../../native/ios-action-sheet";
+import type { ThreadJumpAnchor } from "../thread-jump";
+import { useThreadLiveSubscription } from "../thread-live";
 import type { ComposerSnapshot, SendAttempt, SendPayload } from "./thread-feedback";
 import {
   clearFailedSends,
@@ -39,6 +43,8 @@ vi.mock("react-native", () => ({
   View: ({ children }: { children?: ReactNode }) => createElement("div", null, children),
   Text: ({ children }: { children?: ReactNode }) => createElement("span", null, children),
   Image: () => null,
+  AccessibilityInfo: { announceForAccessibility: vi.fn() },
+  ActivityIndicator: () => createElement("progress"),
   Pressable: ({
     children,
     onPress,
@@ -69,6 +75,13 @@ vi.mock("react-native", () => ({
   Platform: { OS: "ios" },
   Alert: { alert: vi.fn() },
 }));
+vi.mock("../../native/haptics", () => ({ getHapticsEnabled: () => true, hapticSuccess: vi.fn() }));
+vi.mock("../../api/api-live", () => ({
+  subscribeThread: async () => {
+    throw Object.assign(new Error("Subscription closed"), { status: 404 });
+  },
+}));
+vi.mock("../../platform/store-review", () => ({ noteRunCompleted: vi.fn() }));
 vi.mock("../../native/ios-action-sheet", () => ({ showIOSActionSheet: vi.fn() }));
 vi.mock("../../notifications/live-notifications", () => ({ resumeLiveNotifications: vi.fn() }));
 vi.mock("../../api/network-cache", () => ({ clearNetworkCache: vi.fn() }));
@@ -113,7 +126,7 @@ describe("composer settlement", () => {
   const submitted: ComposerSnapshot = {
     promptText: "Hello",
     mentions: [{ kind: "bot", id: "bot-1", name: "Bot" }],
-    skill: null,
+    skills: [],
     replyTargetId: "reply-1",
     replyQuotes: [{ messageId: "reply-1", text: "Quoted message" }],
     attachmentIds: ["attachment-1"],
@@ -125,7 +138,9 @@ describe("composer settlement", () => {
   it.each<Partial<ComposerSnapshot>>([
     { promptText: "Edited" },
     { mentions: [{ kind: "bot", id: "bot-2", name: "Bot" }] },
-    { skill: { id: "skill-1", name: "Skill", description: "", source: "user", readOnly: false } },
+    {
+      skills: [{ id: "skill-1", name: "Skill", description: "", source: "user", readOnly: false }],
+    },
     { replyTargetId: "reply-2" },
     { replyQuotes: [{ messageId: "reply-1", text: "Edited quote" }] },
     { attachmentIds: ["attachment-1", "attachment-2"] },
@@ -183,9 +198,91 @@ describe("scoped mobile outbox", () => {
   });
   afterEach(() => {
     act(() => root.unmount());
+    noteServerReachable(true);
     clearFailedSends();
     vi.unstubAllGlobals();
   });
+  it("sends immediately after the haptics baseline exceeds its deadline", async () => {
+    vi.useFakeTimers();
+    noteServerReachable(true);
+    configureUnsentSends({
+      request: request.mockImplementation(rpc),
+      scope: () => scope,
+      serverReachable: isServerReachable,
+      passwordChanging: () => false,
+      disk,
+      errorText: String,
+      notDelivered,
+    });
+    const sent = vi.fn();
+    const headCanceled = vi.fn();
+    vi.stubGlobal("fetch", async (url: string, init: RequestInit) => {
+      if (url.endsWith("/threads/head")) {
+        return new Promise<Response>((resolve, reject) => {
+          const timer = setTimeout(() => resolve(jsonResponse({ json: { cursor: 10 } })), 500);
+          init.signal?.addEventListener(
+            "abort",
+            () => {
+              clearTimeout(timer);
+              headCanceled();
+              reject(init.signal?.reason);
+            },
+            { once: true },
+          );
+        });
+      }
+      if (url.endsWith("/aiConsent/status")) {
+        return jsonResponse({ json: { scope: "account-space", version: "test", recipients: [] } });
+      }
+      if (url.endsWith("/threads/send")) {
+        sent(JSON.parse(String(init.body)).json);
+        return jsonResponse({ json: { seq: 42, runId: "run-1", taskId: "task-1" } });
+      }
+      throw new Error(`Unexpected request: ${url}`);
+    });
+    function Chat() {
+      useThreadLiveSubscription({
+        botId: "bot-1",
+        foreground: true,
+        focused: true,
+        readOnly: false,
+        sessionEpoch: 1,
+        userId: "user-a",
+        historyEpoch: { current: 0 },
+        expandedHistoryThread: { current: null },
+        pinnedAroundRef: { current: null },
+        jumpScrollTarget: { current: null },
+        jumpAnchor: { current: { release: vi.fn() } as unknown as ThreadJumpAnchor },
+        snapRef: { current: null },
+        terminalRunIds: { current: new Set() },
+        readVisibleTarget: { current: null },
+        showSavedThread: vi.fn(),
+        refresh: async () => undefined,
+        commitSnap: vi.fn(),
+        setError: vi.fn(),
+        refreshMentionBots: async () => {},
+        markReadIfVisible: vi.fn(),
+      });
+      return <Probe threadKey="bot-1" />;
+    }
+    try {
+      await act(async () => root.render(<Chat />));
+      await act(async () => vi.advanceTimersByTimeAsync(250));
+      expect(headCanceled).toHaveBeenCalledOnce();
+
+      const attempt = feedback.sendAttempt({ ...payload(), attachments: [] });
+      await act(async () => {
+        await feedback.send(attempt);
+      });
+      expect(sent).toHaveBeenCalledExactlyOnceWith(
+        expect.objectContaining({ clientNonce: attempt.clientNonce, text: "Hello" }),
+      );
+    } finally {
+      noteServerReachable(true);
+      vi.useRealTimers();
+    }
+  });
+
   it("shows the optimistic payload before confirmation, then replaces it with the echo", async () => {
     let reply: Deferred<{ seq: number }> | undefined;
     request.mockImplementation(async (proc) => {
@@ -199,7 +296,7 @@ describe("scoped mobile outbox", () => {
       sending = feedback.send(attempt);
     });
     expect(container.textContent).toContain("Hello");
-    expect(container.textContent).toContain("Sending…");
+    expect(container.textContent).not.toContain("Sending…");
     await vi.waitFor(() => expect(reply).toBeDefined());
     const writes = disk.save.mock.calls.length;
     act(() => confirmEchoes("bot-1", []));
@@ -698,8 +795,53 @@ describe("scoped mobile outbox", () => {
     const saved = feedback.sendAttempt(payload());
     expect(disk.save).toHaveBeenLastCalledWith([saved]);
   });
+  it("updates both a pending photo and the text behind it when the connection drops", async () => {
+    const upload = deferred<{ id: string }>();
+    request.mockImplementationOnce(() => upload.promise);
+    const photo = feedback.sendAttempt(payload("Photo"));
+    const text = feedback.sendAttempt({ ...payload("Next"), attachments: [] });
+    let sending!: Promise<boolean>;
+    act(() => {
+      sending = feedback.send(photo);
+      void feedback.send(text);
+    });
+    await vi.waitFor(() => expect(request).toHaveBeenCalledOnce());
+    const captions = () => Array.from(container.querySelectorAll("button"), (b) => b.textContent);
+    expect(captions()).toEqual([
+      expect.stringContaining("Photo"),
+      expect.stringContaining("Queued"),
+    ]);
+    expect(container.textContent).not.toContain("Sending…");
+    act(() => noteServerReachable(false));
+    expect(captions()).toEqual(
+      Array(2).fill(expect.stringContaining("Saved on device. Will retry when connected")),
+    );
+    expect(container.textContent).not.toContain("Tap to retry");
+    await act(async () => {
+      reachable = false;
+      upload.reject(new TypeError("Network request failed"));
+      await sending;
+    });
+    expect(photo.state).toBe("queued");
+    expect(text.state).toBe("queued");
+  });
+  it("warns when an offline message only exists in memory", async () => {
+    reachable = false;
+    noteServerReachable(false);
+    disk.save.mockImplementation(() => {
+      throw new Error("OUTBOX_STORAGE_UNAVAILABLE");
+    });
+    const attempt = feedback.sendAttempt(payload());
+    await act(async () => {
+      await feedback.send(attempt);
+    });
+    expect(container.textContent).toContain("Not saved");
+    expect(container.textContent).not.toContain("Saved on device");
+    disk.save.mockReset();
+  });
   it("keeps sends ordered, persisted and scoped while offline, and retries on reconnect", async () => {
     reachable = false;
+    noteServerReachable(false);
     const first = feedback.sendAttempt(payload("First"));
     const second = feedback.sendAttempt(payload("Second"));
     await act(async () => {
@@ -707,7 +849,7 @@ describe("scoped mobile outbox", () => {
       await feedback.send(second);
     });
     expect(request).not.toHaveBeenCalled();
-    expect(container.textContent).toContain("Not sent. Tap to retry");
+    expect(container.textContent).toContain("Saved on device. Will retry when connected");
     expect(disk.save).toHaveBeenLastCalledWith([first, second]);
     reachable = true;
     await act(async () => {
@@ -1097,6 +1239,7 @@ describe("scoped mobile outbox", () => {
       ...saved,
       session: saved.session + 1,
       state: "refused" as const,
+      acceptedSeq: undefined,
       error: MODEL_REQUIRED_SEND_ERROR,
     };
     disk.load.mockReturnValueOnce([attempt]);
@@ -1206,8 +1349,12 @@ describe("scoped mobile outbox", () => {
         Object.assign(new Error("Slow down"), { status: 429, retryAfterMs: 2_000 }),
       );
       const attempt = feedback.sendAttempt({ ...payload("First"), attachments: [] });
-      await act(async () => void (await feedback.send(attempt)));
       reachable = false;
+      await act(async () => {
+        await feedback.send(attempt);
+        await feedback.send(attempt, true);
+      });
+      expect(container.textContent).toContain("Queued");
       await sendWaitingMessages(true);
       expect(request).toHaveBeenCalledOnce();
 
@@ -1386,16 +1533,7 @@ describe("a send and its echo", () => {
 
   // Mirrors the thread screen: the server's messages, then the unsent sends below them.
   function Chat({ snapshot }: { snapshot: MobileSnapshot }) {
-    const seqs = useMemo(
-      () =>
-        new Set(
-          snapshot.messages.flatMap((message) =>
-            message.role === "user" && message.seq !== undefined ? [message.seq] : [],
-          ),
-        ),
-      [snapshot],
-    );
-    feedback = useThreadFeedback("bot-1", () => `nonce-${++nonces}`, seqs);
+    feedback = useThreadFeedback("bot-1", () => `nonce-${++nonces}`, snapshot.messages);
     const echoed = snapshot.messages.filter((message) => message.role === "user");
     frames.push({ echoed: echoed.length, bubbles: feedback.unsentSends.length });
     return (
@@ -1485,55 +1623,134 @@ describe("a send and its echo", () => {
   });
   afterEach(() => {
     act(() => root.unmount());
+    noteServerReachable(true);
     clearFailedSends();
     vi.unstubAllGlobals();
   });
 
-  it("swaps the sending bubble for the live echo in one render", async () => {
+  it.each(sendRaces)("keeps one visible message with $name", async ({ events }) => {
     const accept = heldSend();
     const attempt = feedback.sendAttempt(textPayload());
     let sending!: Promise<boolean>;
+    frames = [];
     act(() => {
       sending = feedback.send(attempt);
     });
-    expect(container.textContent).toContain("Sending…");
-    await act(async () => {
-      await accept({ seq: 42 });
-      await sending;
-    });
-    expect(frames.at(-1)).toEqual({ echoed: 0, bubbles: 1 });
-    frames = [];
-    echo();
+    expect(container.textContent).toBe(attempt.payload.displayText);
+    let eventSeq = 9;
+    for (const event of events) {
+      if (event === "echo") echo(eventSeq++);
+      else
+        await act(async () => {
+          await accept({ seq: 42 });
+          await sending;
+        });
+      expect(container.textContent).toBe(attempt.payload.displayText);
+    }
     expect(frames.every((frame) => frame.echoed + frame.bubbles === 1)).toBe(true);
     expect(frames.at(-1)).toEqual({ echoed: 1, bubbles: 0 });
-    expect(container.textContent).not.toContain("Sending…");
+    expect(hasUnsentSends()).toBe(false);
   });
 
-  it("shows the message once when the echo arrives before threads/send resolves", async () => {
+  it("keeps the next identical queued send visible across a chat remount", async () => {
     const accept = heldSend();
-    const attempt = feedback.sendAttempt(textPayload());
+    const first = feedback.sendAttempt(textPayload());
+    const second = feedback.sendAttempt(textPayload());
     let sending!: Promise<boolean>;
     act(() => {
-      sending = feedback.send(attempt);
+      sending = feedback.send(first);
+      void feedback.send(second);
     });
-    echo();
-    frames = [];
+    reachable = false;
     await act(async () => {
       await accept({ seq: 42 });
       await sending;
     });
-    expect(frames.every((frame) => frame.echoed + frame.bubbles === 1)).toBe(true);
+    expect(second.state).toBe("queued");
+    act(() => root.render(null));
+    show(chat);
+    const finish = heldSend();
+    reachable = true;
+    let reconnect!: Promise<void>;
+    act(() => {
+      reconnect = sendWaitingMessages();
+    });
+    echo();
+    const visible = copies();
+    await act(async () => {
+      await finish({ seq: 43 });
+      await reconnect;
+    });
+    expect(visible).toBe(2);
+  });
+
+  it("distinguishes a retry waiting behind another send from a server rejection", async () => {
+    reachable = false;
+    const first = feedback.sendAttempt(textPayload("First"));
+    const second = feedback.sendAttempt(textPayload("Second"));
+    await act(async () => {
+      await feedback.send(first);
+      await feedback.send(second);
+    });
+    request.mockRejectedValueOnce(new TypeError("Network request failed"));
+    const button = container.querySelectorAll("button")[1]!;
+    await act(async () => button.click());
+    expect(button.textContent).toContain("Queued");
+    expect(request).toHaveBeenCalledOnce();
+    expect(request.mock.calls[0]?.[1].text).toBe("First");
+    reachable = true;
+    request
+      .mockResolvedValueOnce({ seq: 42 })
+      .mockRejectedValueOnce(Object.assign(new Error("Server error"), { status: 500 }));
+    await act(async () => sendWaitingMessages());
+    expect(button.textContent).toContain("Retry 1 failed. Tap to retry");
+    expect(button.disabled).toBe(false);
+  });
+
+  it("reports each immediate retry failure and sends once on a slow reconnect", async () => {
+    reachable = false;
+    noteServerReachable(false);
+    const attempt = feedback.sendAttempt(textPayload());
+    await act(async () => void (await feedback.send(attempt)));
+    const button = container.querySelector("button")!;
+    for (let i = 0; i < 2; i++) {
+      request.mockRejectedValueOnce(new TypeError("Network request failed"));
+      await act(async () => button.click());
+      expect(button.getAttribute("aria-label")).toContain("Will retry when connected");
+      expect(button.disabled).toBe(false);
+      expect(container.querySelector("progress")).toBeNull();
+    }
+    act(() => noteServerReachable(true));
+    const accept = heldSend();
+    await act(async () => {
+      button.click();
+      button.click();
+    });
+    expect(button.disabled).toBe(true);
+    expect(button.textContent).toContain("Retrying…");
+    expect(container.querySelector("progress")).not.toBeNull();
+    reachable = true;
+    await act(async () => {
+      await accept({ seq: 42 });
+      await sendWaitingMessages();
+    });
+    expect(request).toHaveBeenCalledTimes(3);
+    expect(request.mock.calls[2]).toEqual(request.mock.calls[0]);
+    expect(container.querySelector("progress")).toBeNull();
+    expect(container.textContent).not.toContain("Retrying…");
+    echo();
     expect(copies()).toBe(1);
-    expect(container.textContent).not.toContain("Sending…");
+    expect(container.querySelector("button")).toBeNull();
   });
 
   it("shows a send held offline once when the reconnect replays its echo", async () => {
     reachable = false;
+    noteServerReachable(false);
     const attempt = feedback.sendAttempt(textPayload());
     await act(async () => {
       await feedback.send(attempt);
     });
-    expect(container.textContent).toContain("Not sent. Tap to retry");
+    expect(container.textContent).toContain("Saved on device. Will retry when connected");
     reachable = true;
     await act(async () => {
       await sendWaitingMessages();

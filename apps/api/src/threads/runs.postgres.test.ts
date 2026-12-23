@@ -55,6 +55,17 @@ describe.skipIf(!enabled)("run activity (PostgreSQL)", () => {
           groups: [],
         });
         expect(recent.map((run) => run.runId)).toEqual([eligible.runId]);
+
+        // A bot that switched to private chats hides its former shared chat's runs.
+        await prisma.bot.update({
+          where: { id: eligible.botId },
+          data: { conversationMode: "private" },
+        });
+        const afterSwitch = await listSpaceRuns(prisma, actor, "recent", undefined, {
+          bots: [eligible.botId],
+          groups: [],
+        });
+        expect(afterSwitch).toEqual([]);
       });
     } finally {
       await runAsSystem("clean test fixture", async () => {

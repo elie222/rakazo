@@ -98,6 +98,11 @@
       "development": "./src/devices/user-devices.ts",
       "default": "./src/devices/user-devices.ts"
     },
+    "./voice-live": {
+      "types": "./src/models/voice-live.ts",
+      "development": "./src/models/voice-live.ts",
+      "default": "./src/models/voice-live.ts"
+    },
     "./test-timing": {
       "types": "./src/testing/timing.test-support.ts",
       "development": "./src/testing/timing.test-support.ts",
@@ -144,11 +149,11 @@
     "test": "vitest run --root ../.. packages/contracts/src"
   },
   "dependencies": {
-    "@orpc/contract": "1.16.2",
+    "@orpc/contract": "1.17.4",
     "zod": "4.6.7"
   },
   "devDependencies": {
     "typescript": "7.0.2",
-    "vitest": "5.1.0"
+    "vitest": "5.1.2"
   }
 }

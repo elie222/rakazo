@@ -10,7 +10,7 @@ import {
   COMPUTER_RECOVERY_REQUIRED_ERROR,
   COMPUTER_START_FAILED_ERROR,
 } from "@rakazo/contracts";
-import { normalizeRunError } from "@rakazo/core";
+import { MODEL_SIGN_IN_EXPIRED_ERROR, normalizeRunError } from "@rakazo/core";
 import { databaseOutage } from "@rakazo/db";
 import type { TestSink } from "@rakazo/logging";
 import { createLogger, createTestSink, installLogger } from "@rakazo/logging";
@@ -166,6 +166,29 @@ describe("failing a run before its turn", () => {
   });
 });
 
+it("offers a reply again only when an expired sign-in stopped its first start", async () => {
+  const finalizeRun = vi.fn(async () => null);
+  const deps = { events: { finalizeRun } } as unknown as ExecutorDeps;
+  const run = {
+    id: "run",
+    spaceId: "space",
+    userId: "user",
+    botId: "bot",
+    threadId: "thread",
+    taskId: "task",
+    trigger: "user",
+  };
+  const retryable = async (message: string, fence: number) => {
+    await failRunBeforeTurn(deps, run, "Chief", { attemptId: "a", workerId: "w", fence }, message);
+    return finalizeRun.mock.lastCall;
+  };
+  const offers = (value: boolean) => [expect.objectContaining({ retryable: value })];
+  expect(await retryable(MODEL_SIGN_IN_EXPIRED_ERROR, 1)).toEqual(offers(true));
+  // A later attempt may follow one that already used tools.
+  expect(await retryable(MODEL_SIGN_IN_EXPIRED_ERROR, 2)).toEqual(offers(false));
+  expect(await retryable("model not connected", 1)).toEqual(offers(false));
+});
+
 describe("retrying a run whose setup failed", () => {
   const SECRET = "hunter2-setup-secret";
   const RETRYING = "Run setup failed; retrying";
@@ -193,13 +216,19 @@ describe("retrying a run whose setup failed", () => {
 
   async function retry(
     setupError: unknown,
-    options: { leaseValid?: boolean; findBot?: () => Promise<{ name: string }> } = {},
+    options: {
+      leaseValid?: boolean;
+      findBot?: () => Promise<{ name: string }>;
+      run?: Partial<typeof run> & { routineId?: string };
+      findRoutine?: () => Promise<unknown>;
+    } = {},
   ) {
     const requeueRun = vi.fn(async (_: { data: { error: string | null } }) => ({ count: 1 }));
     const recordAttempt = vi.fn(async (_: { data: { status: string; error: string | null } }) => ({
       id: "attempt-1",
     }));
     const priorAttempts = vi.fn(async () => []);
+    const findRoutine = vi.fn(options.findRoutine ?? (async () => null));
     const finalizeRun = vi.fn(async (_: { outcome: string; error: string }) => ({
       continuationRunId: null,
     }));
@@ -208,13 +237,14 @@ describe("retrying a run whose setup failed", () => {
         run: { updateMany: requeueRun },
         attempt: { update: recordAttempt, findMany: priorAttempts },
         bot: { findUnique: vi.fn(options.findBot ?? (async () => ({ name: "Chief" }))) },
+        routine: { findUnique: findRoutine },
       },
       jobs: { enqueue: vi.fn(async () => undefined) },
       events: { finalizeRun },
     } as unknown as ExecutorDeps;
     await retryRunSetup(
       deps,
-      run,
+      { ...run, ...options.run },
       { id: "attempt-1", workerId: "worker", fence: 2 },
       {
         resumeCheckpoint: null,
@@ -231,6 +261,7 @@ describe("retrying a run whose setup failed", () => {
       failedWith: finalizeRun.mock.calls[0]?.[0].error,
       requeueRun,
       priorAttempts,
+      findRoutine,
       ended: finalizeRun.mock.calls[0]?.[0],
       logged: sink.events.filter((event) => event.message === "run.setup_failed"),
     };
@@ -323,6 +354,18 @@ describe("retrying a run whose setup failed", () => {
     expect(ended.ended).toMatchObject({ outcome: "failed", error: failure.message });
     expect(ended.runError).toBeUndefined();
     expect(ended.logged).toEqual([expect.objectContaining({ level: "warn" })]);
+    expect(ended.findRoutine).not.toHaveBeenCalled();
+  });
+
+  it("checks the routine failure streak when a routine run fails setup with an oversized disk", async () => {
+    const ended = await retry(new SandboxDiskTooLargeError(), {
+      run: { trigger: "routine", routineId: "routine-1" },
+    });
+
+    expect(ended.ended).toMatchObject({ outcome: "failed" });
+    expect(ended.findRoutine).toHaveBeenCalledWith(
+      expect.objectContaining({ where: { id: "routine-1" } }),
+    );
   });
 
   it("waits out a database outage while ending the run", async () => {

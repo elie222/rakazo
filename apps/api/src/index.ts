@@ -21,7 +21,13 @@ const stopStallWatch = watchEventLoopStalls("api.event_loop_stalled");
 
 try {
   const env = loadEnv();
-  const { app, stop, handleUpgrade, handleInboundUpgrade } = await createApp({ ...env, logger });
+  const { app, stop, handleUpgrade, handleInboundUpgrade, warmPluginMarketplace } = await createApp(
+    {
+      ...env,
+      logger,
+    },
+  );
+  void bestEffort("warm plugin marketplace", warmPluginMarketplace());
   const server = serve({ fetch: app.fetch, port: env.port, hostname: env.apiHost }, () => {
     logger.info("api listening", { "http.host": env.apiHost, "http.port": env.port });
   });
@@ -49,21 +55,28 @@ try {
     void bestEffort("publish inbound routes", ingress.publish(upstream, deadlineSignal(30_000)));
   }
 
+  const deployDrain = new AbortController();
   let stopped: Promise<void> | undefined;
   const shutdown = (letRunsFinish: boolean) => {
     // Stopping at once claims no new run, even while ordinary requests finish. One without
     // letRunsFinish that arrives while the runs are draining ends the drain at once.
     if (stopped) {
-      if (!letRunsFinish) void stop();
+      if (!letRunsFinish) {
+        deployDrain.abort();
+        void stop();
+      }
       return stopped;
     }
     stopStallWatch();
     stopped = (async () => {
-      const connectionsClosed = Promise.all([drain(20_000), drainIngress?.(20_000)]).then(
-        () => undefined,
-      );
+      const connectionsClosed = Promise.all([
+        drain(20_000, letRunsFinish ? deployDrain.signal : undefined),
+        drainIngress?.(20_000),
+      ]).then(() => undefined);
       await stop({ letRunsFinish, connectionsClosed });
       await logger.flush({ timeoutMs: 2_000 });
+      // A stalled cache operation can still own a pool socket after the shutdown deadline.
+      process.exit();
     })();
     return stopped;
   };

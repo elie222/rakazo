@@ -1,4 +1,4 @@
-import { mkdtempSync, readdirSync, rmSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { dispatcherFetch, PiAgentRuntime } from "@rakazo/adapters";
@@ -12,6 +12,7 @@ import {
   caseKey,
   firstRequestFetch,
   runFingerprint,
+  runtimeSourceVersion,
 } from "./fingerprint.js";
 import { judgeInputHash, regradeTrial } from "./grading.js";
 import type { EvalJudge } from "./judge.js";
@@ -60,6 +61,7 @@ const request = (bot: string, now: string, ask = "What notice does the lease nee
 const fingerprint = (overrides: Partial<Parameters<typeof caseFingerprint>[0]> = {}) =>
   caseFingerprint({
     request: request("cmwefwegzhl1v9sliefxpnyu2", "2026-11-13T03:51:18Z"),
+    runtimeSource: "runtime-v1",
     connection,
     caseVersion: "recall-v1",
     scenario,
@@ -89,6 +91,7 @@ describe("run fingerprint", () => {
     ).toBe(base);
     for (const changed of [
       fingerprint({ request: request("cmwefwegzhl1v9sliefxpnyu2", "2026-11-13T03:51:18Z", "Hi") }),
+      fingerprint({ runtimeSource: "runtime-v2" }),
       fingerprint({ connection: { ...connection, modelId: "other-model" } }),
       fingerprint({ connection: { ...connection, maxTokens: 1024 } }),
       fingerprint({ caseVersion: "recall-v2" }),
@@ -108,6 +111,47 @@ describe("run fingerprint", () => {
       fingerprint({ maxToolCalls: 8 }),
     ])
       expect(changed).not.toBe(base);
+  });
+
+  it("hashes the source that runs tools and builds history, not apps or tests", () => {
+    const root = mkdtempSync(path.join(tmpdir(), "runtime-source-"));
+    const write = (file: string, text: string) => {
+      mkdirSync(path.dirname(path.join(root, file)), { recursive: true });
+      writeFileSync(path.join(root, file), text);
+    };
+    try {
+      write("packages/adapters/src/runs/tools/run-tools-files.ts", "return head;");
+      write("packages/adapters/src/runs/tools/run-tools-files.prompt.ts", "Attach a file.");
+      write("packages/core/src/runs/action-approval.ts", "approve();");
+      const base = runtimeSourceVersion(root);
+      for (const file of [
+        "apps/web/src/chat.tsx",
+        "apps/mobile/app/chat.tsx",
+        "packages/ui-web/src/button.tsx",
+        "packages/adapters/src/runs/tools/run-tools-files.test.ts",
+        "packages/adapters/src/runs/tools/run-tools-files.postgres.test.ts",
+        "packages/core/src/primitives/async.test-support.ts",
+        "packages/adapters/src/computers/sandbox/sandbox-test-support.ts",
+        "packages/db/src/generated/client.ts",
+      ])
+        write(file, "changed");
+      expect(runtimeSourceVersion(root)).toBe(base);
+      for (const [file, text] of [
+        ["packages/adapters/src/runs/tools/run-tools-files.ts", "return head + tail;"],
+        ["packages/adapters/src/runs/tools/run-tools-files.prompt.ts", "Attach any file."],
+        ["packages/core/src/runs/action-approval.ts", "deny();"],
+        ["packages/memory/src/index.ts", "remember();"],
+        ["packages/contracts/src/files.ts", "maxBytes: 10;"],
+        ["packages/db/src/history/search.ts", "orderBy: 'asc';"],
+        ["packages/db/prisma/migrations/1_learning/migration.sql", "ALTER TABLE x;"],
+      ] as const) {
+        const before = runtimeSourceVersion(root);
+        write(file, text);
+        expect(runtimeSourceVersion(root)).not.toBe(before);
+      }
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
   });
 
   it("combines case fingerprints in any order and leaves out cases without one", () => {

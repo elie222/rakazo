@@ -3,6 +3,7 @@
 import type { Bot, Routine } from "@rakazo/contracts";
 import type { Deferred } from "@rakazo/core/test-async";
 import { deferred } from "@rakazo/core/test-async";
+import { toast } from "@rakazo/ui-web";
 import { act } from "react";
 import type { Root } from "react-dom/client";
 import { createRoot } from "react-dom/client";
@@ -58,7 +59,8 @@ function Harness() {
     active: activeBot,
     activeBotId,
     timezone: "UTC",
-    messageProviders: [],
+    chatConnections: [],
+    messagingProviders: [],
     setBots: () => {},
     refreshThread,
     openGroup,
@@ -83,6 +85,37 @@ afterEach(() => {
   act(() => root.unmount());
   vi.unstubAllGlobals();
   vi.clearAllMocks();
+});
+
+it("does not supersede the new chat's refresh when a switch update finishes", async () => {
+  act(() => editor.editRoutine(routine));
+  let saving!: Promise<void>;
+  act(() => {
+    saving = editor.editorProps!.onSetActive(false) as unknown as Promise<void>;
+  });
+  activeBotId.current = "bot-2";
+  await act(async () => {
+    finishUpdate.resolve({ ...routine, active: false });
+    await saving;
+  });
+  expect(refreshThread).not.toHaveBeenCalled();
+  expect(editor.editorProps!.saving).toBe(false);
+});
+
+it("skips the former chat's refresh when a routine run is accepted after switching", async () => {
+  const accepted = deferred<{ groupId: null }>();
+  testRun.mockReturnValueOnce(accepted.promise);
+  let running!: Promise<void>;
+  act(() => {
+    running = editor.runFromList!(routine);
+  });
+  activeBotId.current = "bot-2";
+  await act(async () => {
+    accepted.resolve({ groupId: null });
+    await running;
+  });
+  expect(refreshThread).not.toHaveBeenCalled();
+  expect(editor.editorProps!.running).toBe(false);
 });
 
 it("keeps edits made while a save is in flight", async () => {
@@ -298,6 +331,38 @@ it("drops a key failure that arrives after switching to another bot", async () =
   expect(editor.editorProps!.error).toBeNull();
 });
 
+it("shares a pending Run now request between the list and the editor", async () => {
+  const started = deferred<{ groupId: string }>();
+  testRun.mockReturnValueOnce(started.promise);
+  act(() => editor.editRoutine({ ...routine, id: "other" }));
+  act(() => {
+    void editor.runFromList!(routine);
+    void editor.editorProps!.onTestRun();
+  });
+  expect(testRun).toHaveBeenCalledExactlyOnceWith({ routineId: routine.id });
+  expect(editor.runFromList).toBeUndefined();
+  await act(async () => started.resolve({ groupId: "group-1" }));
+  expect(openGroup).toHaveBeenCalledWith("group-1");
+  expect(editor.runFromList).toBeDefined();
+});
+
+it("reports a failed list run even after switching chats and allows a retry", async () => {
+  const notify = vi.spyOn(toast, "error");
+  try {
+    testRun.mockRejectedValueOnce(new Error("Routine unavailable"));
+    await act(async () => {
+      const pending = editor.runFromList!(routine);
+      activeBotId.current = "bot-2";
+      await pending;
+    });
+    expect(notify).toHaveBeenCalledOnce();
+    expect(editor.editingRoutine).toBeNull();
+    expect(editor.runFromList).toBeDefined();
+  } finally {
+    notify.mockRestore();
+  }
+});
+
 it("opens the group a group routine's Run now went to", async () => {
   testRun.mockResolvedValue({ runId: "run-1", groupId: "group-1" });
   act(() => editor.editRoutine(routine));
@@ -395,4 +460,42 @@ it("keeps whole the words set in chat when another field is saved or the routine
     await editor.editorProps!.onSave();
   });
   expect(create).toHaveBeenCalledWith(expect.objectContaining({ eventFilters }));
+});
+
+it.each(["success", "failure"])("drops %s after a new link", async (outcome) => {
+  act(() => editor.editRoutine(routine));
+  let saving!: Promise<void>;
+  act(() => {
+    saving = editor.editorProps!.onSave() as unknown as Promise<void>;
+  });
+  const other = { ...routine, id: "routine-2", name: "Weekly" };
+  act(() => editor.editRoutine(other));
+  await act(async () => {
+    if (outcome === "success") finishUpdate.resolve({ ...routine, prompt: "Check in." });
+    else finishUpdate.reject(new Error("Save failed"));
+    await saving;
+  });
+  expect(editor.editingRoutine).toEqual(other);
+  expect(editor.editorProps!.draft.prompt).toBe(other.prompt);
+  expect(editor.editorProps!.error).toBeNull();
+  expect(editor.editorProps!.saving).toBe(false);
+});
+
+it("keeps a delayed one-shot validation error off a replacement draft", async () => {
+  const pending = deferred<{ secret: null }>();
+  ensureWebhookSecret.mockReturnValueOnce(pending.promise);
+  act(() => editor.editRoutine({ ...routine, crons: ["@once"], webhookEnabled: true }));
+  act(() => editor.editorProps!.onChange({ ...editor.editorProps!.draft, runAtLocal: "" }));
+  let saving!: Promise<void>;
+  act(() => {
+    saving = editor.editorProps!.onSave() as unknown as Promise<void>;
+  });
+  expect(ensureWebhookSecret).toHaveBeenCalledOnce();
+  act(() => editor.editRoutine({ ...routine, id: "routine-2" }));
+  await act(async () => {
+    pending.resolve({ secret: null });
+    await saving;
+  });
+  expect(editor.editorProps!.error).toBeNull();
+  expect(editor.editorProps!.saving).toBe(false);
 });

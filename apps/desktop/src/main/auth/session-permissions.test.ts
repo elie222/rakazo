@@ -21,12 +21,23 @@ function policyFixture(url = appUrl) {
     getURL: vi.fn(() => url),
   } as unknown as WebContents;
   let app: { webContents: WebContents; url: string } | null = { webContents: contents, url };
-  installSessionPermissions(session, () => app);
+  const panel = { ...contents } as WebContents;
+  let shown = false;
+  installSessionPermissions(
+    session,
+    () => app,
+    undefined,
+    () => (shown ? { webContents: panel, url } : null),
+  );
   const requestHandler = setPermissionRequestHandler.mock.calls[0]?.[0] as RequestHandler;
   const checkHandler = setPermissionCheckHandler.mock.calls[0]?.[0] as CheckHandler;
   return {
     contents,
     session,
+    panel,
+    showPanel: () => {
+      shown = true;
+    },
     setApp: (next: typeof app) => {
       app = next;
     },
@@ -64,6 +75,22 @@ function policyFixture(url = appUrl) {
 }
 
 describe("desktop session permissions", () => {
+  it("lets only the shown Point and Ask panel use the microphone, and nothing else", () => {
+    const policy = policyFixture();
+    const { panel } = policy;
+    expect(policy.request("media", {}, panel)).toBe(false);
+    expect(policy.check("media", {}, panel)).toBe(false);
+    policy.showPanel();
+    expect(policy.request("media", {}, panel)).toBe(true);
+    expect(policy.check("media", {}, panel)).toBe(true);
+    expect(policy.request("media", { mediaTypes: ["audio", "video"] }, panel)).toBe(false);
+    expect(policy.check("media", { mediaType: "video" }, panel)).toBe(false);
+    expect(policy.request("media", { isMainFrame: false }, panel)).toBe(false);
+    expect(policy.request("notifications", {}, panel)).toBe(false);
+    expect(policy.check("clipboard-sanitized-write", {}, panel)).toBe(false);
+    expect(policy.request("media")).toBe(true);
+  });
+
   it.each([
     appUrl,
     "http://127.0.0.1:5173/chat",
@@ -93,23 +120,21 @@ describe("desktop session permissions", () => {
     expect(policy.check("notifications", { embeddingOrigin: url }, null)).toBe(false);
   });
 
-  it.each([
-    "rakazo-model-oauth",
-    "rakazo-mcp-oauth",
-    "rakazo-app-connect",
-    "rakazo-plugin-connect",
-  ])("allows %s navigation without granting permissions to its popup", (name) => {
-    const policy = policyFixture();
-    expect(shouldOpenInAppPopup(new URL(appUrl).origin, providerUrl, name)).toBe(true);
-    const popup = { ...policy.contents, getURL: () => providerUrl } as WebContents;
-    for (const permission of ["media", "notifications", "clipboard-sanitized-write"] as const) {
-      expect(policy.request(permission, { requestingUrl: providerUrl }, popup)).toBe(false);
-      expect(policy.check(permission, { requestingUrl: providerUrl }, popup)).toBe(false);
-      // A same-origin callback or forged first-party URL does not turn a popup into the app.
-      expect(policy.request(permission, {}, popup)).toBe(false);
-      expect(policy.check(permission, {}, popup)).toBe(false);
-    }
-  });
+  it.each(["rakazo-model-oauth", "rakazo-mcp-oauth"])(
+    "allows %s navigation without granting permissions to its popup",
+    (name) => {
+      const policy = policyFixture();
+      expect(shouldOpenInAppPopup(new URL(appUrl).origin, providerUrl, name)).toBe(true);
+      const popup = { ...policy.contents, getURL: () => providerUrl } as WebContents;
+      for (const permission of ["media", "notifications", "clipboard-sanitized-write"] as const) {
+        expect(policy.request(permission, { requestingUrl: providerUrl }, popup)).toBe(false);
+        expect(policy.check(permission, { requestingUrl: providerUrl }, popup)).toBe(false);
+        // A same-origin callback or forged first-party URL does not turn a popup into the app.
+        expect(policy.request(permission, {}, popup)).toBe(false);
+        expect(policy.check(permission, {}, popup)).toBe(false);
+      }
+    },
+  );
 
   it("denies both same-origin and third-party subframes", () => {
     const policy = policyFixture();
@@ -182,7 +207,6 @@ describe("desktop session permissions", () => {
     "clipboard-read",
     "display-capture",
     "geolocation",
-    "fullscreen",
     "fileSystem",
     "openExternal",
     "storage-access",
@@ -192,6 +216,15 @@ describe("desktop session permissions", () => {
     expect(policy.request(permission)).toBe(false);
     // Electron's request/check permission unions differ; unknown strings must also fail closed.
     expect(policy.check(permission as Parameters<CheckHandler>[1])).toBe(false);
+  });
+
+  it("lets only the app main frame request fullscreen", () => {
+    const policy = policyFixture();
+    expect(policy.request("fullscreen")).toBe(true);
+    expect(policy.request("fullscreen", { requestingUrl: providerUrl })).toBe(false);
+    expect(policy.request("fullscreen", { isMainFrame: false })).toBe(false);
+    const popup = { ...policy.contents, getURL: () => providerUrl } as WebContents;
+    expect(policy.request("fullscreen", { requestingUrl: providerUrl }, popup)).toBe(false);
   });
 
   it("handles origin-only notification checks without allowing other capabilities", () => {

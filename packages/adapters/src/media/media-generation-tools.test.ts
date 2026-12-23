@@ -3,9 +3,10 @@ import { ATTACHMENT_MAX_BYTES } from "@rakazo/contracts";
 import { toolRequiresApproval } from "@rakazo/core";
 import type { PrismaClient } from "@rakazo/db";
 import { describe, expect, it, vi } from "vitest";
+import { OpenRouterMediaGenerationProvider } from "../providers/media/openrouter/openrouter-media.js";
 import { selectBuiltinToolsForRun } from "../runs/tools/run-tool-selection.js";
 import { FakeMediaGenerationProvider } from "./media-generation-provider.js";
-import { generateMediaFromTool } from "./media-generation-tools.js";
+import { generateMediaFromTool, IMAGE_EDITS_UNAVAILABLE } from "./media-generation-tools.js";
 
 const run = { id: "run", threadId: "thread", botId: "bot", spaceId: "space", userId: "owner" };
 const context: AdapterContext = {
@@ -81,6 +82,102 @@ describe("bot media tools", () => {
     expect(
       names({ mediaVideoEnabled: true, disabledBuiltinTools: ["generate_video"] }),
     ).not.toContain("generate_video");
+  });
+  it("checks the model's lengths before reserving a slot and prices and submits the requested clip", async () => {
+    const { options, externalEffect } = setup();
+    const fetch = vi
+      .fn<typeof globalThis.fetch>()
+      .mockResolvedValueOnce(
+        Response.json({
+          data: [{ id: "lab/clip", name: "Clip", supported_durations: [30, 60] }],
+        }),
+      )
+      .mockResolvedValueOnce(Response.json({ id: "job", status: "pending" }));
+    const provider = new OpenRouterMediaGenerationProvider({
+      apiKey: "fake",
+      videoModel: "lab/clip",
+      fetch,
+    });
+    const price = vi.fn(async () => ({ charge: null }));
+    const submit = (durationSeconds?: number) =>
+      generateMediaFromTool({
+        ...options,
+        provider,
+        price,
+        name: "generate_video",
+        args: { prompt: "move", durationSeconds },
+      });
+    for (const seconds of [undefined, 0, 4, 4.5, 31, 12])
+      expect(await submit(seconds)).toHaveProperty("error");
+    expect(externalEffect.create).not.toHaveBeenCalled();
+    expect(await submit(60)).toMatchObject({ status: "queued" });
+    expect(price).toHaveBeenCalledWith(
+      "video",
+      undefined,
+      0,
+      (provider.prices.videoMicros * 60) / 4,
+    );
+    expect(JSON.parse(fetch.mock.calls[1]![1]!.body as string)).toMatchObject({
+      prompt: "move",
+      duration: 60,
+    });
+  });
+  it.each([400, 422, 502])(
+    "releases a video hold only on definite rejection (HTTP %i)",
+    async (status) => {
+      const { options, externalEffect } = setup();
+      const provider = new OpenRouterMediaGenerationProvider({
+        apiKey: "fake",
+        videoModel: "lab/clip",
+        baseUrl: "https://media.example.test/v1",
+        fetch: async () => new Response(null, { status }),
+      });
+      const result = await generateMediaFromTool({
+        ...options,
+        provider,
+        name: "generate_video",
+        args: { prompt: "move", durationSeconds: 5 },
+        price: async () => ({ charge: { organizationId: "org", micros: 1_000_000 } }),
+      });
+      expect(result).toHaveProperty("error");
+      expect(externalEffect.create).toHaveBeenCalledOnce();
+      if (status === 502) expect(externalEffect.updateMany).not.toHaveBeenCalled();
+      else
+        expect(externalEffect.updateMany).toHaveBeenCalledWith({
+          where: { id: "local-job", status: "media_submitting" },
+          data: {
+            status: "media_failed",
+            result: {
+              provider: "openrouter",
+              failure: { stage: "provider", code: "invalid_input", diagnostic: `http_${status}` },
+            },
+          },
+        });
+    },
+  );
+  it("passes pictures to edit to the provider, and refuses them where it cannot edit", async () => {
+    const { options, provider } = setup();
+    const generate = vi.spyOn(provider, "generateImage");
+    const images = [{ bytes: new Uint8Array([1]), mimeType: "image/png" }];
+    expect(await generateMediaFromTool({ ...options, images })).toMatchObject({
+      status: "completed",
+    });
+    expect(generate).toHaveBeenCalledWith({ prompt: "draw", images }, context);
+    const plain = setup();
+    Object.assign(plain.provider.capabilities, { imageEdits: false });
+    expect(await generateMediaFromTool({ ...plain.options, images })).toEqual({
+      error: IMAGE_EDITS_UNAVAILABLE,
+    });
+    expect(plain.options.prisma.externalEffect.create).not.toHaveBeenCalled();
+  });
+  it("takes no submission slot for an edit the model cannot take", async () => {
+    const { options, provider } = setup();
+    Object.assign(provider, { acceptsImageEdits: async () => false });
+    const images = [{ bytes: new Uint8Array([1]), mimeType: "image/png" }];
+    expect(await generateMediaFromTool({ ...options, images })).toEqual({
+      error: IMAGE_EDITS_UNAVAILABLE,
+    });
+    expect(options.prisma.externalEffect.create).not.toHaveBeenCalled();
   });
   it("reserves before generation and posts stored attachments", async () => {
     const { options, provider, attach, publish, externalEffect } = setup();
@@ -177,6 +274,23 @@ describe("bot media tools", () => {
     });
     expect(attach.mock.calls[0]![2].spend).toMatchObject({ costMicros: 52_000, estimated: true });
   });
+  it("counts an own-key edit's listed estimate with each picture sent in, as hosted pricing does", async () => {
+    const { options, provider, attach } = setup();
+    Object.assign(provider, {
+      prices: { imageMicros: 52_000, videoMicros: 0 },
+      pricesListed: { image: true, video: false },
+    });
+    const images = [
+      { bytes: new Uint8Array([1]), mimeType: "image/png" },
+      { bytes: new Uint8Array([2]), mimeType: "image/png" },
+    ];
+    await generateMediaFromTool({
+      ...options,
+      images,
+      source: { kind: "connection", connectionId: "connection", model: "lab/draw" },
+    });
+    expect(attach.mock.calls[0]![2].spend).toMatchObject({ costMicros: 156_000, estimated: true });
+  });
   it("leaves an own-key image's cost unknown when neither the response nor a listed price says", async () => {
     const { options, provider, attach } = setup();
     Object.assign(provider, { prices: { imageMicros: 200_000, videoMicros: 0 } });
@@ -271,8 +385,21 @@ describe("bot media tools", () => {
   });
   it("resumes a saved job and posts completed video once", async () => {
     const { options, externalEffect, row, provider, publish, attach } = setup();
+    row.request = {
+      durationSeconds: 60,
+      videoMicros: 600_000,
+      charge: { organizationId: "org", micros: 600_000 },
+    };
     externalEffect.findFirst.mockResolvedValue(row);
-    const poll = vi.spyOn(provider, "pollVideo");
+    const poll = vi.spyOn(provider, "pollVideo").mockResolvedValue({
+      id: "remote-job",
+      status: "completed",
+      output: {
+        mimeType: "video/mp4",
+        bytes: new TextEncoder().encode("fake mp4"),
+        costMicros: 450_000,
+      },
+    });
     expect(
       await generateMediaFromTool({ ...options, name: "generate_video", args: { jobId: row.id } }),
     ).toMatchObject({ status: "completed", artifactId: "artifact" });
@@ -280,7 +407,10 @@ describe("bot media tools", () => {
     expect(attach).toHaveBeenCalledWith(
       expect.objectContaining({ mimeType: "video/mp4" }),
       "generated-local-job.mp4",
-      expect.objectContaining({ id: "local-job" }),
+      expect.objectContaining({
+        id: "local-job",
+        charge: { organizationId: "org", kind: "video", amountMicros: 450_000 },
+      }),
     );
     expect(publish).toHaveBeenCalledTimes(1);
     externalEffect.findFirst.mockResolvedValue({
@@ -377,20 +507,28 @@ describe("bot media tools", () => {
       data: { status: "media_pending" },
     });
   });
-  it("backs out an image whose hold leaves the balance short once images started together count", async () => {
-    const { options, provider, externalEffect } = setup();
-    const generate = vi.spyOn(provider, "generateImage");
-    const charge = { organizationId: "org", micros: 40_000 };
-    const price = vi.fn(async (_kind: string, heldBy?: unknown) =>
-      heldBy ? { error: "No balance left." } : { charge },
-    );
-    expect(await generateMediaFromTool({ ...options, price })).toEqual({
-      error: "No balance left.",
-    });
-    expect(price).toHaveBeenLastCalledWith("image", expect.objectContaining({ id: "local-job" }));
-    expect(externalEffect.delete).toHaveBeenCalledWith({ where: { id: "local-job" } });
-    expect(generate).not.toHaveBeenCalled();
-  });
+  it.each(["image", "video"] as const)(
+    "backs out a %s submission when the holds exceed the balance",
+    async (kind) => {
+      const { options, provider, externalEffect } = setup();
+      const generate = vi.spyOn(provider, kind === "video" ? "generateVideo" : "generateImage");
+      const charge = { organizationId: "org", micros: 40_000 };
+      const price = vi.fn(async (_kind: string, heldBy?: unknown) =>
+        heldBy ? { error: "No balance left." } : { charge },
+      );
+      expect(await generateMediaFromTool({ ...options, name: `generate_${kind}`, price })).toEqual({
+        error: "No balance left.",
+      });
+      expect(price).toHaveBeenLastCalledWith(
+        kind,
+        expect.objectContaining({ id: "local-job" }),
+        0,
+        undefined,
+      );
+      expect(externalEffect.delete).toHaveBeenCalledWith({ where: { id: "local-job" } });
+      expect(generate).not.toHaveBeenCalled();
+    },
+  );
   it("backs out an image whose second balance check fails", async () => {
     const { options, provider, externalEffect } = setup();
     const generate = vi.spyOn(provider, "generateImage");
@@ -410,11 +548,14 @@ describe("bot media tools", () => {
     expect(await generateMediaFromTool(options)).toHaveProperty("error");
     expect(externalEffect.updateMany).toHaveBeenCalledWith({
       where: { id: "local-job", status: "media_submitting" },
-      data: { status: "media_failed" },
+      data: {
+        status: "media_failed",
+        result: { provider: "fake", failure: { stage: "provider", code: "unknown" } },
+      },
     });
   });
   it("rejects oversized or wrong-MIME adapter output before storage", async () => {
-    const { options, provider, attach } = setup();
+    const { options, provider, attach, externalEffect } = setup();
     vi.spyOn(provider, "generateImage")
       .mockResolvedValueOnce({
         bytes: new Uint8Array(ATTACHMENT_MAX_BYTES + 1),
@@ -424,5 +565,11 @@ describe("bot media tools", () => {
     expect(await generateMediaFromTool(options)).toHaveProperty("error");
     expect(await generateMediaFromTool(options)).toHaveProperty("error");
     expect(attach).not.toHaveBeenCalled();
+    expect(
+      externalEffect.updateMany.mock.calls.map(([update]) => update.data.result.failure),
+    ).toEqual([
+      { stage: "validation", code: "output_limit" },
+      { stage: "validation", code: "provider_failure" },
+    ]);
   });
 });

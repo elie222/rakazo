@@ -1,4 +1,5 @@
 import { ORPCError } from "@orpc/server";
+import { SecretStoreUnavailableError } from "@rakazo/adapter-kit";
 import {
   changeUserTimezone,
   createReleaseFreshness,
@@ -7,27 +8,21 @@ import {
   effectiveModelRole,
   hasHostedModelCredits,
   isAutoReviewCheckerConfigured,
-  loadUserIncomingCalls,
+  mainProviderReviewModel,
   meetingCalendarScope,
   nativeCalendarScope,
   PushSessionEndedError,
-  settleCallRequest,
   validateCreditOfferingChoice,
 } from "@rakazo/adapters";
-import type {
-  ActionApprovalRule,
-  Actor,
-  Me,
-  SettingsScope,
-  SpaceChangeKind,
-} from "@rakazo/contracts";
-import { parseLabs } from "@rakazo/contracts";
+import type { ActionApprovalRule, Actor, Me, SettingsScope } from "@rakazo/contracts";
+import { SpaceChangeKind, toggleStoredLab } from "@rakazo/contracts";
 import {
   abortableDelay,
   approvalModeFromPreference,
   approvalPreferenceFromMode,
   ClientError,
-  callRequestClientNonce,
+  mergeDismissedChangelogIds,
+  PRODUCT_CHANGELOG,
 } from "@rakazo/core";
 import { urlSite } from "@rakazo/core/egress";
 import {
@@ -37,33 +32,40 @@ import {
   commitBotUpdate,
   deploymentModelChangesScope,
   findAutoReviewPreference,
-  findDefaultVoiceCredential,
   findModelCredential,
   findModelCredentialById,
+  integrationInventoryScope,
   isRecordNotFound,
   listApprovalRules,
   listAuditEvents,
   listVoicePreferences,
-  lockSpaceSettings,
   newestVoiceCredentialOrder,
-  Prisma,
   pageChangesScope,
+  personalModelIn,
   readEffectiveApprovalRules,
   removeApprovalRule,
   runAsSystem,
   runAsTenant,
   saveApprovalRule,
   saveAutoReviewPreference,
-  selectVoicePreference,
   vaultChangesScope,
   voicePreferenceTarget,
-  withTransactionRetry,
 } from "@rakazo/db";
-import { bestEffort, getLogger } from "@rakazo/logging";
+import { getLogger } from "@rakazo/logging";
 import { aiConsentStatus, allowAiConsent, declineAiConsent } from "../account/ai-consent.js";
-import { createAccessGrant, listAccessGrants, revokeAccessGrant } from "../auth/access-grants.js";
+import { desktopPresence, registerDesktopPush } from "../account/desktop-push.js";
+import { submitFeedback } from "../account/feedback.js";
+import { analyticsRoutes } from "../analytics/analytics-routes.js";
+import {
+  createAccessGrant,
+  listAccessGrants,
+  listCreditCodes,
+  revokeAccessGrant,
+} from "../auth/access-grants.js";
 import { requireAdmin } from "../auth/admins.js";
 import type { BillingService } from "../billing/billing.js";
+import { declineIncomingCall, incomingCallStream } from "../calls/incoming-call-stream.js";
+import { selectVoice } from "../calls/select-voice.js";
 import {
   disconnectVoiceCredential,
   effectiveVoiceStatus,
@@ -72,32 +74,52 @@ import {
   persistVoiceCredential,
   prepareVoice,
   toVoiceCredential,
-  toVoiceStatus,
-  updateVoiceSpeechModel,
   voiceContext,
-  voiceCredentialServer,
   voiceProviderFor,
   withVoiceConnection,
 } from "../calls/voice.js";
-import { accountVoiceCatalog, voiceCredentialLink } from "../calls/voice-model-connection.js";
+import { createVoiceCatalogCache } from "../calls/voice-catalog-cache.js";
+import { accountVoiceCatalog, voiceCredentialDetails } from "../calls/voice-model-connection.js";
 import {
-  recordCreditsChoice,
-  recordSignInStep,
-  startModelConnect,
-} from "../models/model-connect-analytics.js";
+  listConnectionVoices,
+  lookupConnectionVoice,
+  updateVoiceRealtimeModel,
+  updateVoiceSpeechModel,
+} from "../calls/voice-models.js";
+import { recordCreditsChoice, startModelConnect } from "../models/model-connect-analytics.js";
 import type { RouterDeps } from "../router.js";
+import { updaterRoutes } from "../updater/updater-routes.js";
 import type { RouterContext } from "./context.js";
-import { HEARTBEAT, meDto, mergeStreams, withHeartbeats } from "./shared.js";
+import type { ChangeScopes } from "./notification-resume.js";
+import { resumeChanges } from "./notification-resume.js";
+import {
+  HEARTBEAT,
+  meDto,
+  mergeStreams,
+  SIGNAL_FAILURE_HOLD_MS,
+  userChanges,
+  withHeartbeats,
+} from "./shared.js";
 
-const ROSTER_CHANGED = Symbol("roster changed");
-const ORGANIZATIONS_CHANGED = Symbol("organizations changed");
-
-const SIGNAL_FAILURE_HOLD_MS = 30_000;
 const defaultAutoReviewPreference = { enabled: true, skipApprovals: false };
+
+// Saving a voice key creates a new secret ID. A linked model can rotate independently.
+function catalogKey(
+  row: NonNullable<Awaited<ReturnType<typeof loadVoiceCredential>>>,
+  kind: "voices" | "models",
+  ...options: (string | undefined)[]
+) {
+  if (row.linked) return null;
+  const { cred } = row;
+  return [kind, cred.provider, "secretId" in cred ? cred.secretId : undefined, ...options];
+}
 
 export function accountRoutes(ctx: RouterContext) {
   const { deps, os, authed } = ctx;
-  const releaseFreshness = createReleaseFreshness({ revision: deps.env?.gitSha });
+  const releaseFreshness = createReleaseFreshness({
+    revision: deps.env?.releaseCheckEnabled ? deps.env.gitSha : undefined,
+  });
+  const voiceCatalogCache = createVoiceCatalogCache();
   const preferencesChanged = (userId: string) =>
     deps.events.publishSpaceChange?.(accountPreferencesChangesScope(userId), "preferences");
 
@@ -130,22 +152,20 @@ export function accountRoutes(ctx: RouterContext) {
         return aiConsentStatus(deps, context.actor);
       }),
     },
-    analytics: {
-      screen: authed.analytics.screen.handler(async ({ context, input }) => {
-        deps.analytics?.capture(context.actor.userId, { name: "screen_viewed", ...input });
-        return { ok: true as const };
-      }),
-      modelSignInStep: authed.analytics.modelSignInStep.handler(async ({ context, input }) => {
-        const signIn = await bestEffort(
-          "model sign-in step",
-          deps.oauthLogins.pendingSignIn(input.loginId, context.actor),
-        );
-        if (signIn) recordSignInStep(deps.analytics, signIn, input.step);
-        return { ok: true as const };
-      }),
-    },
+    analytics: analyticsRoutes(ctx),
     health: os.health.handler(async () => ({ ok: true as const, version: "0.1.0" })),
     me: authed.me.handler(async ({ context }): Promise<Me> => meDto(deps, context.actor)),
+    feedback: {
+      submit: authed.feedback.submit.handler(({ context, input }) => {
+        if (!deps.billing) {
+          throw new ClientError(
+            "FORBIDDEN",
+            "In-app feedback is only available on hosted deployments.",
+          );
+        }
+        return submitFeedback(deps.prisma, context.actor, input);
+      }),
+    },
     cloudComputers: {
       size: {
         get: authed.cloudComputers.size.get.handler(
@@ -206,6 +226,24 @@ export function accountRoutes(ctx: RouterContext) {
       checkout: authed.billing.checkout.handler(async ({ context, input }) =>
         requireBilling(deps).checkout(context.actor, input?.client, input?.interval, input?.tier),
       ),
+      startStorePurchase: authed.billing.startStorePurchase.handler(({ context }) =>
+        requireBilling(deps).startStorePurchase(context.actor),
+      ),
+      accountDeletion: authed.billing.accountDeletion.handler(async ({ context }) => ({
+        storeCancelRequired:
+          (await deps.billing?.deletionNeedsStoreCancel(context.actor.userId)) ?? false,
+      })),
+      abandonStorePurchase: authed.billing.abandonStorePurchase.handler(async ({ context }) => {
+        await requireBilling(deps).abandonStorePurchase(context.actor);
+        return { ok: true as const };
+      }),
+      verifyStorePurchase: authed.billing.verifyStorePurchase.handler(
+        async ({ context, input }) => {
+          const billing = requireBilling(deps);
+          await billing.verifyStorePurchase(context.actor, input.purchaseToken);
+          return billing.status(context.actor);
+        },
+      ),
       portal: authed.billing.portal.handler(async ({ context, input }) =>
         requireBilling(deps).portal(context.actor, input?.client),
       ),
@@ -249,6 +287,10 @@ export function accountRoutes(ctx: RouterContext) {
         await requireGrantAdmin(deps, context.actor);
         return listAccessGrants(deps.prisma);
       }),
+      codes: authed.accessGrants.codes.handler(async ({ context }) => {
+        await requireGrantAdmin(deps, context.actor);
+        return listCreditCodes(deps.prisma, deps.env.creditCodes, deps.env.webOrigin);
+      }),
       create: authed.accessGrants.create.handler(async ({ context, input }) => {
         await requireGrantAdmin(deps, context.actor);
         return createAccessGrant(deps.prisma, context.actor.userId, input);
@@ -264,29 +306,69 @@ export function accountRoutes(ctx: RouterContext) {
         const botAvatarSet = input.botAvatarSet;
         // A feature the deployment turns on is not the account's choice, so it is not saved with it.
         const deploymentLabs = deps.env?.deploymentLabs ?? [];
-        const labs =
-          input.labs === undefined
-            ? undefined
-            : parseLabs(input.labs).filter((feature) => !deploymentLabs.includes(feature));
-        const data = {
+        const computeNextLabs = (currentLabs: readonly string[]) => {
+          if (input.labToggle !== undefined) {
+            const { feature, enabled } = input.labToggle;
+            return toggleStoredLab(
+              currentLabs,
+              feature,
+              enabled && !deploymentLabs.includes(feature),
+            );
+          }
+          return undefined;
+        };
+        const updatingLabs = input.labToggle !== undefined;
+        const dismissChangelogIds = input.dismissChangelogIds;
+        const baseData = {
           ...(input.locale === undefined ? {} : { locale: input.locale }),
           ...(botAvatarSet === undefined ? {} : { botAvatarSet }),
-          ...(labs === undefined ? {} : { labs }),
           ...input.chatPreferences,
         };
+        const updateUserLockedArrays = (includeBaseData: boolean) =>
+          deps.prisma.$transaction(async (tx) => {
+            const [row] = await tx.$queryRaw<
+              Array<{ labs: string[]; dismissedChangelogIds: string[] }>
+            >`SELECT "labs", "dismissedChangelogIds" FROM "user" WHERE "id" = ${userId} FOR UPDATE`;
+            const nextLabs =
+              includeBaseData && updatingLabs ? computeNextLabs(row?.labs ?? []) : undefined;
+            const nextDismissed = dismissChangelogIds
+              ? mergeDismissedChangelogIds(
+                  row?.dismissedChangelogIds ?? [],
+                  dismissChangelogIds,
+                  new Set(PRODUCT_CHANGELOG.map((entry) => entry.id)),
+                )
+              : undefined;
+            await tx.user.update({
+              where: { id: userId },
+              // An avatar style from an older app is accepted and ignored: there is only one.
+              data: {
+                ...(includeBaseData ? baseData : {}),
+                ...(nextLabs === undefined ? {} : { labs: nextLabs }),
+                ...(nextDismissed === undefined ? {} : { dismissedChangelogIds: nextDismissed }),
+              },
+            });
+          });
         if (input.timezone !== undefined) {
           // The routines that took the account zone keep their local schedule in the new
-          // one, and the other fields commit in the same save. The move's row lock still
-          // waits for any bot creation holding the user row, so no new bot is missed below.
-          await changeUserTimezone(deps, userId, input.timezone, data);
+          // one, and the other fields (including labs) commit in the same save. The move's
+          // row lock still waits for any bot creation holding the user row, so no new bot is missed below.
+          await changeUserTimezone(
+            deps,
+            userId,
+            input.timezone,
+            baseData,
+            updatingLabs ? computeNextLabs : undefined,
+          );
+          if (dismissChangelogIds) await updateUserLockedArrays(false);
+        } else if (updatingLabs || dismissChangelogIds) {
+          await updateUserLockedArrays(true);
         } else {
-          await deps.prisma.user.update({
-            where: { id: userId },
-            // An avatar style from an older app is accepted and ignored: there is only one.
-            data,
-          });
+          await deps.prisma.user.update({ where: { id: userId }, data: baseData });
         }
         await preferencesChanged(userId);
+        if (input.chatPreferences?.unifiedInbox !== undefined) {
+          await deps.events.publishRosterChange?.({ userIds: [userId] });
+        }
         if (botAvatarSet !== undefined) {
           // Every bot of this user not pinned to another set follows the new default, in every
           // space they own bots in, announced like any edit so other devices redraw it.
@@ -363,17 +445,7 @@ export function accountRoutes(ctx: RouterContext) {
         );
       }),
     },
-    updater: {
-      status: authed.updater.status.handler(() => {
-        throw new ORPCError("FORBIDDEN");
-      }),
-      check: authed.updater.check.handler(() => {
-        throw new ORPCError("FORBIDDEN");
-      }),
-      apply: authed.updater.apply.handler(() => {
-        throw new ORPCError("FORBIDDEN");
-      }),
-    },
+    updater: updaterRoutes(ctx),
     approvalRules: {
       effective: authed.approvalRules.effective.handler(async ({ context }) => {
         const { target, rules, preference } = await readEffectiveApprovalRules(
@@ -455,7 +527,7 @@ export function accountRoutes(ctx: RouterContext) {
       }),
     },
     notifications: {
-      subscribe: authed.notifications.subscribe.handler(async function* ({ context }) {
+      subscribe: authed.notifications.subscribe.handler(async function* ({ context, input }) {
         const {
           followChatAlerts,
           followOrganizationChanges,
@@ -464,156 +536,92 @@ export function accountRoutes(ctx: RouterContext) {
         } = deps.events;
         if (!followChatAlerts) throw new ORPCError("NOT_FOUND");
         const { spaceId, userId } = context.actor;
-        const rosterChanges = async function* (
-          signal: AbortSignal,
-        ): AsyncGenerator<typeof ROSTER_CHANGED> {
-          if (!followRosterChanges) return;
-          // The app re-reads the roster only on these signals, so a failure ends the stream the
-          // same way Space changes do below.
-          try {
-            for await (const _ of followRosterChanges(userId, signal)) yield ROSTER_CHANGED;
-          } catch (error) {
-            await abortableDelay(SIGNAL_FAILURE_HOLD_MS, signal);
-            throw error;
-          }
-        };
-        const spaceChanges = async function* (
-          signal: AbortSignal,
-          special?:
-            | "meetingCalendar"
-            | "nativeCalendar"
-            | "deviceWork"
-            | "pages"
-            | "deploymentModel"
-            | "preferences"
-            | "vault",
-        ): AsyncGenerator<{ spaceChange: SpaceChangeKind }> {
-          if (!followSpaceChanges) return;
-          let scope = spaceId;
-          if (special === "meetingCalendar") {
-            if (!deps.meetingCalendar) return;
-            scope = meetingCalendarScope(spaceId, userId);
-          } else if (special === "nativeCalendar") {
-            if (!context.nativeSessionId) return;
-            scope = nativeCalendarScope({ spaceId, userId, sessionId: context.nativeSessionId });
-          } else if (special === "deviceWork") {
-            scope = deviceWorkScope(userId);
-          } else if (special === "pages") {
-            scope = pageChangesScope(userId);
-          } else if (special === "deploymentModel") {
-            scope = deploymentModelChangesScope;
-          } else if (special === "preferences") {
-            scope = accountPreferencesChangesScope(userId);
-          } else if (special === "vault") {
-            scope = vaultChangesScope(userId);
-          }
-          // The app re-reads what these cover only on signals, so a failure ends the stream and
-          // the app reconnects and re-reads. Alerts keep flowing for a while first, so a lasting
-          // failure costs one reconnect every half minute rather than a tight loop.
-          try {
-            for await (const spaceChange of followSpaceChanges(scope, signal)) {
-              if (
-                special
-                  ? spaceChange === special ||
-                    (special === "preferences" && spaceChange === "memory")
-                  : spaceChange !== "meetingCalendar" &&
-                    spaceChange !== "nativeCalendar" &&
-                    spaceChange !== "deviceWork" &&
-                    spaceChange !== "pages" &&
-                    spaceChange !== "deploymentModel" &&
-                    spaceChange !== "preferences" &&
-                    spaceChange !== "vault"
-              )
-                yield { spaceChange };
+        const scopes: ChangeScopes = new Map([
+          [integrationInventoryScope(userId), new Set(["integrationInventory"])],
+        ]);
+        if (!context.spacePaused) {
+          const local = new Set(SpaceChangeKind.options);
+          scopes.set(spaceId, local);
+          const separate = (kind: SpaceChangeKind, scope?: string) => {
+            local.delete(kind);
+            if (scope) scopes.set(scope, new Set([kind]));
+          };
+          separate("integrationInventory");
+          separate("pages", pageChangesScope(userId));
+          separate(
+            "meetingCalendar",
+            deps.meetingCalendar ? meetingCalendarScope(spaceId, userId) : undefined,
+          );
+          separate(
+            "nativeCalendar",
+            context.nativeSessionId
+              ? nativeCalendarScope({ spaceId, userId, sessionId: context.nativeSessionId })
+              : undefined,
+          );
+          separate(
+            "deviceWork",
+            context.nativeSessionId && !context.desktopDevice ? deviceWorkScope(userId) : undefined,
+          );
+          separate(
+            "vault",
+            credentialProviderOriginsFor(userId).length ? vaultChangesScope(userId) : undefined,
+          );
+          separate("preferences", accountPreferencesChangesScope(userId));
+          scopes.get(accountPreferencesChangesScope(userId))?.add("memory");
+          local.delete("deploymentModel");
+          local.delete("botTemplates");
+          scopes.set(deploymentModelChangesScope, new Set(["deploymentModel", "botTemplates"]));
+        }
+
+        const changes = async function* (signal: AbortSignal) {
+          async function* guarded<T>(source: AsyncGenerator<T>) {
+            try {
+              yield* source;
+            } catch (error) {
+              // Keep alerts flowing during a brief outage and avoid a tight reconnect loop.
+              await abortableDelay(SIGNAL_FAILURE_HOLD_MS, signal);
+              throw error;
             }
-          } catch (error) {
-            await abortableDelay(SIGNAL_FAILURE_HOLD_MS, signal);
-            throw error;
           }
-        };
-        const organizationChanges = async function* (
-          signal: AbortSignal,
-        ): AsyncGenerator<typeof ORGANIZATIONS_CHANGED> {
-          if (!followOrganizationChanges) return;
-          try {
-            for await (const _ of followOrganizationChanges(userId, signal))
-              yield ORGANIZATIONS_CHANGED;
-          } catch (error) {
-            await abortableDelay(SIGNAL_FAILURE_HOLD_MS, signal);
-            throw error;
+          if (input?.cursor !== undefined && deps.realtime?.changesSince) {
+            yield* guarded(resumeChanges(deps.realtime, scopes, userId, input.cursor, signal));
+            return;
           }
+          async function* follow(scope: string, kinds: Set<SpaceChangeKind>) {
+            if (!followSpaceChanges) return;
+            for await (const spaceChange of followSpaceChanges(scope, signal)) {
+              if (kinds.has(spaceChange)) yield { spaceChange };
+            }
+          }
+          yield* mergeStreams(
+            ...Array.from(scopes, ([scope, kinds]) => guarded(follow(scope, kinds))),
+            userChanges(userId, followOrganizationChanges, "organizations", signal),
+          );
         };
+        const alerts = !context.spacePaused && input?.desktopAlerts;
+        const desktop = desktopPresence(deps, context, alerts);
         const frames = withHeartbeats(context, (signal) =>
           mergeStreams(
-            followChatAlerts(userId, spaceId, signal),
-            rosterChanges(signal),
-            spaceChanges(signal),
-            spaceChanges(signal, "meetingCalendar"),
-            spaceChanges(signal, "nativeCalendar"),
-            // Only a paired phone acts on it; it reads its work with its own credential.
-            ...(context.nativeSessionId ? [spaceChanges(signal, "deviceWork")] : []),
-            spaceChanges(signal, "pages"),
-            spaceChanges(signal, "deploymentModel"),
-            spaceChanges(signal, "preferences"),
-            // Only provider logins change the vault behind the person's back.
-            ...(credentialProviderOriginsFor(userId).length ? [spaceChanges(signal, "vault")] : []),
-            organizationChanges(signal),
+            ...(!context.spacePaused
+              ? [followChatAlerts(userId, spaceId, signal, desktop.onListening)]
+              : []),
+            userChanges(userId, followRosterChanges, "roster", signal),
+            changes(signal),
           ),
         );
-        for await (const next of frames) {
+        for await (const next of desktop.follow(frames)) {
           if (next === HEARTBEAT) yield { type: "heartbeat" as const };
-          else if (next === ROSTER_CHANGED) yield { type: "roster" as const };
-          else if (next === ORGANIZATIONS_CHANGED) yield { type: "organizations" as const };
+          else if (next === "chat") yield { type: "roster" as const, chatOnly: true as const };
+          else if (next === "own") yield { type: "roster" as const, own: true };
+          else if (typeof next === "string") yield { type: next };
+          else if ("checkpoint" in next)
+            yield { type: "heartbeat" as const, cursor: next.checkpoint };
           else if ("spaceChange" in next) yield { type: next.spaceChange };
           else if (next.spaceId === spaceId) yield { type: "alert" as const, alert: next };
         }
       }),
-      subscribeCalls: authed.notifications.subscribeCalls.handler(async function* ({ context }) {
-        const { followIncomingCalls } = deps.events;
-        if (!deps.env?.phoneCallsEnabled || !followIncomingCalls) throw new ORPCError("NOT_FOUND");
-        const { userId } = context.actor;
-        const signals = withHeartbeats(context, (signal) => followIncomingCalls(userId, signal));
-        for await (const next of signals) {
-          yield next === HEARTBEAT
-            ? { type: "heartbeat" as const }
-            : {
-                type: "incoming.calls" as const,
-                payload: { calls: await loadUserIncomingCalls(deps.prisma, userId) },
-              };
-        }
-      }),
-      declineIncomingCall: authed.notifications.declineIncomingCall.handler(
-        async ({ context, input }) => {
-          if (!deps.env?.phoneCallsEnabled) throw new ORPCError("NOT_FOUND");
-          // A locked device has only the call id, and may be viewing a different Space.
-          const settled = await runAsSystem(
-            "decline the signed-in call owner's incoming call",
-            async () => {
-              const message = await deps.prisma.message.findFirst({
-                where: {
-                  clientNonce: callRequestClientNonce(input.callId),
-                  role: "bot",
-                  thread: {
-                    userId: context.actor.userId,
-                    groupId: null,
-                    bot: { userId: context.actor.userId },
-                  },
-                },
-                select: { threadId: true },
-              });
-              if (!message) throw new ORPCError("NOT_FOUND");
-              return settleCallRequest(deps, {
-                threadId: message.threadId,
-                callId: input.callId,
-                from: ["ringing"],
-                status: "declined",
-              });
-            },
-          );
-          if (settled?.status !== "declined") throw new ORPCError("CONFLICT");
-          return { ok: true as const };
-        },
-      ),
+      subscribeCalls: incomingCallStream(ctx),
+      declineIncomingCall: declineIncomingCall(ctx),
       registerCallPush: authed.notifications.registerCallPush.handler(
         async ({ context, input }) => {
           if (!context.sessionId) throw new ORPCError("UNAUTHORIZED");
@@ -644,6 +652,9 @@ export function accountRoutes(ctx: RouterContext) {
         }
         return { ok: true as const };
       }),
+      registerDesktopPush: authed.notifications.registerDesktopPush.handler(({ context, input }) =>
+        registerDesktopPush(deps, context, input.token),
+      ),
       unregisterPush: authed.notifications.unregisterPush.handler(async ({ context }) => {
         if (context.sessionId) {
           // Only the calling session's registration: another device of this account,
@@ -699,19 +710,19 @@ export function accountRoutes(ctx: RouterContext) {
           }),
           listVoicePreferences(deps.prisma, target),
         ]);
-        return Promise.all(
-          rows.map(async (row) => {
-            const preference = preferences.find((saved) => saved.credentialId === row.id);
-            return toVoiceCredential({
-              ...row,
-              isDefault: preference?.isDefault ?? false,
-              voiceId: preference?.voiceId ?? "",
-              speechModel: preference?.speechModel ?? "",
-              server: await voiceCredentialServer(deps, context.actor, row),
-              ...(await voiceCredentialLink(deps, context.actor, row)),
-            });
-          }),
-        );
+        const byCredential = new Map(preferences.map((saved) => [saved.credentialId, saved]));
+        const details = await voiceCredentialDetails(deps, context.actor, rows);
+        return rows.map((row, index) => {
+          const preference = byCredential.get(row.id);
+          return toVoiceCredential({
+            ...row,
+            isDefault: preference?.isDefault ?? false,
+            voiceId: preference?.voiceId ?? "",
+            speechModel: preference?.speechModel ?? "",
+            realtimeModel: preference?.realtimeModel,
+            ...details[index],
+          });
+        });
       }),
       connect: authed.voice.connect.handler(async ({ context, input }) => {
         const credential = await persistVoiceCredential(deps, context.actor, {
@@ -740,32 +751,21 @@ export function accountRoutes(ctx: RouterContext) {
         return result;
       }),
       setVoice: authed.voice.setVoice.handler(async ({ context, input }) => {
-        const cred = await withTransactionRetry(() =>
-          deps.prisma.$transaction(
-            async (tx) => {
-              await lockSpaceSettings(tx, context.actor);
-              const target = await voicePreferenceTarget(tx, context.actor, input.scope);
-              const found = input.provider
-                ? await tx.userVoiceCredential.findFirst({
-                    where: { userId: context.actor.userId, provider: input.provider },
-                    orderBy: newestVoiceCredentialOrder,
-                  })
-                : await findDefaultVoiceCredential(tx, context.actor, target.scope);
-              if (!found) {
-                throw new ORPCError("BAD_REQUEST", { message: "Connect a voice provider first." });
-              }
-              // Picking a voice also makes its provider the one speak/transcribe use.
-              await selectVoicePreference(tx, target, found.id, input.voiceId);
-              return { ...found, voiceId: input.voiceId, isDefault: true };
-            },
-            { isolationLevel: Prisma.TransactionIsolationLevel.Serializable },
-          ),
-        );
+        const status = await selectVoice(deps, context.actor, input);
         await preferencesChanged(context.actor.userId);
-        return toVoiceStatus(cred);
+        return status;
       }),
       setSpeechModel: authed.voice.setSpeechModel.handler(async ({ context, input }) => {
         const credential = await updateVoiceSpeechModel(deps, context.actor, {
+          ...input,
+          signal: context.signal,
+        });
+        voiceCatalogCache.clear();
+        await preferencesChanged(context.actor.userId);
+        return credential;
+      }),
+      setRealtimeModel: authed.voice.setRealtimeModel.handler(async ({ context, input }) => {
+        const credential = await updateVoiceRealtimeModel(deps, context.actor, {
           ...input,
           signal: context.signal,
         });
@@ -784,14 +784,22 @@ export function accountRoutes(ctx: RouterContext) {
             )
           : await loadDefaultVoiceCredential(deps, context.actor, input.scope, context.signal);
         if (!row) return [];
-        const provider = await voiceProviderFor(deps, row.cred.provider);
-        return withVoiceConnection(row.cred.provider, row.linked, () =>
-          provider.listVoices(row.apiKey, voiceContext(context.actor, context.signal), {
-            language: input.language,
-            model: row.cred.speechModel || undefined,
-          }),
+        const { provider, speechModel, realtimeModel } = row.cred;
+        const language = input.language?.trim().toLowerCase() || undefined;
+        return withVoiceConnection(provider, row.linked, () =>
+          voiceCatalogCache.get(
+            catalogKey(row, "voices", speechModel, realtimeModel, language),
+            () =>
+              listConnectionVoices(deps, context.actor, row, {
+                language: input.language,
+                signal: AbortSignal.timeout(20_000),
+              }),
+          ),
         );
       }),
+      lookupVoice: authed.voice.lookupVoice.handler(({ context, input }) =>
+        lookupConnectionVoice(deps, context.actor, { ...input, signal: context.signal }),
+      ),
       models: authed.voice.models.handler(async ({ context, input }) => {
         const row = await loadVoiceCredential(
           deps,
@@ -804,7 +812,12 @@ export function accountRoutes(ctx: RouterContext) {
         const provider = await voiceProviderFor(deps, row.cred.provider);
         if (!provider.listModels) return [];
         return withVoiceConnection(row.cred.provider, row.linked, () =>
-          provider.listModels!(row.apiKey, voiceContext(context.actor, context.signal)),
+          voiceCatalogCache.get(catalogKey(row, "models"), () =>
+            provider.listModels!(
+              row.apiKey,
+              voiceContext(context.actor, AbortSignal.timeout(20_000)),
+            ),
+          ),
         );
       }),
       prepare: authed.voice.prepare.handler(async ({ context, input }) =>
@@ -855,6 +868,19 @@ async function loadAutoReviewSettings(deps: RouterDeps, actor: Actor, scope?: Se
       ? { provider: deploymentChecker.provider, model: deploymentChecker.modelId }
       : undefined,
   });
+  // Without a member's own reviewer, runs check with the small model of their main provider.
+  const mainProviderReviewerAvailable = async () =>
+    role.primarySource !== "member" &&
+    Boolean(
+      await mainProviderReviewModel(
+        { prisma: deps.prisma, secretStore: deps.secrets },
+        actor,
+        scope === "account" ? "account" : undefined,
+      ).catch((error: unknown) => {
+        if (error instanceof SecretStoreUnavailableError) return null;
+        throw error;
+      }),
+    );
   if (memberChoices.length === 0) {
     // The deployment's checker runs on its own configuration or on the member's key for it.
     const requiredUserProvider =
@@ -863,11 +889,18 @@ async function loadAutoReviewSettings(deps: RouterDeps, actor: Actor, scope?: Se
         : deploymentChecker?.provider;
     const credential = requiredUserProvider
       ? await deps.prisma.userModelCredential.findFirst({
-          where: { userId: actor.userId, provider: requiredUserProvider },
+          where: {
+            ...personalModelIn(actor),
+            provider: requiredUserProvider,
+          },
           select: { id: true },
         })
       : null;
-    return { ...settings, checkerAvailable: environmentAvailable || Boolean(credential) };
+    return {
+      ...settings,
+      checkerAvailable:
+        environmentAvailable || Boolean(credential) || (await mainProviderReviewerAvailable()),
+    };
   }
   const connections = await Promise.all(
     memberChoices.map((choice) =>
@@ -901,7 +934,8 @@ async function loadAutoReviewSettings(deps: RouterDeps, actor: Actor, scope?: Se
           hasHostedModelCredits(deps.prisma, actor, provider),
         ),
       )
-    ).some(Boolean);
+    ).some(Boolean) ||
+    (await mainProviderReviewerAvailable());
   return { ...settings, checkerAvailable };
 }
 

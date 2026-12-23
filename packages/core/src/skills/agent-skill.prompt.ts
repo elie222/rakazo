@@ -8,12 +8,11 @@ export function formatSkillsCatalogInstruction(entries: SkillCatalogEntry[]): st
   if (entries.length === 0) return undefined;
   const lines = entries.map(skillCatalogLine).join("\n");
   return [
-    "Available skills (reusable how-to recipes, not account-specific routines):",
+    "Available skills (reusable how-to recipes):",
     lines,
-    "When a skill matches the user's request, call skill_read for that name and follow it immediately. Prefer matching skills over improvising multi-step recipes.",
-    "Users can force a skill with /Name in the composer. Routines may mention a skill as @Name — that loads the skill at fire time.",
-    "Create a skill with skill_create when a multi-step task is worth repeating (or when asked). After creating one, mention /Name so the user can open it.",
-    "Only skill_update / skill_delete user-created skills (not builtin or plugin).",
+    "When a skill matches the user's request, call skill_read for that name and follow it immediately instead of improvising.",
+    "Users run a skill with /Name; a routine prompt that mentions @Name loads it at fire time.",
+    "Create, patch, or update user-created skills (and their supporting files) with skill_manage when a verified multi-step task is worth repeating, steps are outdated, or when asked, then mention /Name. skill_manage and skill_delete only change user-created skills.",
   ].join("\n");
 }
 

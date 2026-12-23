@@ -13,7 +13,7 @@ import { queryClient } from "../query/query";
 type AlertButton = { text: string; style?: string; onPress?: () => void };
 
 const mocks = vi.hoisted(() => ({
-  params: {} as { id?: string; botId?: string },
+  params: {} as { id?: string; botId?: string; scope?: string; readOnly?: string },
   options: {} as { title?: string; headerRight?: () => ReactNode },
   back: vi.fn(),
   rpc: vi.fn(),
@@ -29,6 +29,7 @@ vi.mock("../appearance/appearance", () => ({
 }));
 vi.mock("../native/native", () => ({
   native: {},
+  useMobileTokens: () => ({ primary: "#000", destructive: "#f00" }),
   useThemedStyles: (create: () => unknown) => create(),
 }));
 vi.mock("../api/api", () => ({
@@ -59,6 +60,24 @@ vi.mock("expo-router", () => ({
 }));
 vi.mock("react-native-safe-area-context", () => ({
   SafeAreaView: ({ children }: { children?: ReactNode }) => <div>{children}</div>,
+}));
+vi.mock("../../components/native/native-symbol", () => ({ NativeSymbol: () => null }));
+vi.mock("../../components/settings/settings-group", () => ({
+  useStackedSettings: () => false,
+  SettingsGroup: ({ children }: { children?: ReactNode }) => <div>{children}</div>,
+  SettingsRow: ({
+    title,
+    onPress,
+    disabled,
+  }: {
+    title: string;
+    onPress?: () => void;
+    disabled?: boolean;
+  }) => (
+    <button type="button" disabled={disabled} onClick={onPress}>
+      {title}
+    </button>
+  ),
 }));
 vi.mock("../../components/native/native-action-button", () => ({
   NativeActionButton: ({
@@ -100,7 +119,14 @@ vi.mock("react-native", () => {
       />
     ),
     Alert: { alert: mocks.alert },
+    Platform: {
+      OS: "ios",
+      select: <T,>(values: { ios?: T; default?: T }) => values.ios ?? values.default,
+    },
+    Pressable: View,
     StyleSheet: { create: (styles: unknown) => styles },
+    useWindowDimensions: () => ({ width: 390, height: 844, scale: 2, fontScale: 1 }),
+    View,
   };
 });
 
@@ -320,6 +346,31 @@ it("opens a shared note from the space's notes and never offers to delete MEMORY
   expect(button("Delete")).toBeUndefined();
 });
 
+it("loads member-scoped notes when opened with scope member and locks read-only bot notes", async () => {
+  mocks.params = { id: "member-1", botId: "bot-1", scope: "member" };
+  mocks.rpc.mockResolvedValue([
+    { ...note, id: "member-1", scope: "member", botId: "bot-1", path: "mine.md" },
+  ]);
+  await render();
+  expect(mocks.rpc).toHaveBeenCalledWith(
+    "memory/list",
+    { botId: "bot-1", scope: "member" },
+    expect.anything(),
+  );
+  expect(editor()?.readOnly).toBe(false);
+  expect(mocks.options.headerRight).toBeDefined();
+
+  await act(async () => root.unmount());
+  root = createRoot(container);
+  mocks.options = {};
+  mocks.params = { id: note.id, botId: "bot-1", scope: "bot", readOnly: "1" };
+  mocks.rpc.mockResolvedValue([note]);
+  await render();
+  expect(editor()?.readOnly).toBe(true);
+  expect(mocks.options.headerRight).toBeUndefined();
+  expect(button("Delete")).toBeUndefined();
+});
+
 it("says when the note is gone and retries a failed load", async () => {
   mocks.rpc.mockResolvedValueOnce([]);
   await render();
@@ -395,13 +446,22 @@ it("does not offer to discard an edit while its save is in flight", async () => 
 
 it("loads the new note when the screen is reused for another one", async () => {
   const other = { ...note, id: "note-2", path: "sources.md", content: "Cite primary sources.\n" };
-  mocks.rpc.mockResolvedValue([note, other]);
+  const pending = deferred<typeof note>();
+  mocks.rpc.mockImplementation((proc: string) =>
+    proc === "memory/list" ? Promise.resolve([note, other]) : pending.promise,
+  );
   await render();
   expect(editor()?.value).toBe(note.content);
+  await type("Updated");
+  await headerSave();
   mocks.params = { id: other.id, botId: note.botId };
   await render();
   expect(editor()?.value).toBe(other.content);
   expect(mocks.options.title).toBe("sources.md");
+  await act(async () => pending.resolve({ ...note, content: "Updated", revision: 4 }));
+  expect(mocks.back).not.toHaveBeenCalled();
+  expect(editor()?.value).toBe(other.content);
+  expect(editor()?.readOnly).toBe(false);
 });
 
 it("saves once when Save is tapped twice before the first answer", async () => {
@@ -479,4 +539,27 @@ it("keeps the controls disabled after a delete until the screen has closed", asy
   expect(mocks.back).toHaveBeenCalledTimes(1);
   expect(button("Delete")?.disabled).toBe(true);
   expect((await headerSave()).disabled).toBe(true);
+});
+
+it("keeps trailing input and retries against the saved revision", async () => {
+  const pending = deferred<typeof note>();
+  mocks.rpc.mockImplementation((proc: string) =>
+    proc === "memory/list" ? Promise.resolve([note]) : pending.promise,
+  );
+  await render();
+  await type("First");
+  await headerSave();
+  await type("First draft");
+  await act(async () => pending.resolve({ ...note, content: "First", revision: 4 }));
+  expect(mocks.back).not.toHaveBeenCalled();
+  expect(editor()?.value).toBe("First draft");
+  expect(mocks.preventRemove.active).toBe(true);
+  mocks.rpc.mockResolvedValue({ ...note, content: "First draft", revision: 5 });
+  await headerSave();
+  expect(mocks.rpc).toHaveBeenLastCalledWith(
+    "memory/update",
+    { documentId: note.id, content: "First draft", expectedRevision: 4 },
+    expect.anything(),
+  );
+  expect(mocks.back).toHaveBeenCalledOnce();
 });

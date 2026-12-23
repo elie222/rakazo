@@ -12,6 +12,12 @@ import { AccountChatPreferencesSchema, AvatarStyleSchema } from "./preferences.j
 
 export * from "./signup-survey.js";
 
+// Older servers may still advertise the retired short-texts lab.
+const AccountLabsSchema = z
+  .array(LabFeatureSchema.or(z.literal("brief_updates")))
+  .default([])
+  .transform((labs) => labs.filter((lab) => lab !== "brief_updates"));
+
 export const MeSchema = z.object({
   meetingsEnabled: z.boolean().optional(),
   /** The public origin outside services post webhooks to, when the deployment publishes one. */
@@ -19,9 +25,9 @@ export const MeSchema = z.object({
   maxUploadSizeBytes: z.number().int().positive().optional(),
   maxAttachmentsPerMessage: z.number().int().positive().optional(),
   /** Labs features this account turned on. Absent from servers that predate Labs. */
-  labs: z.array(LabFeatureSchema).default([]),
+  labs: AccountLabsSchema,
   /** Labs features this account can switch; the deployment turns the rest on for everyone. */
-  labsAvailable: z.array(LabFeatureSchema).default([]),
+  labsAvailable: AccountLabsSchema,
   /** Deprecated: whether `labs` includes "board", kept for apps that predate Labs. */
   ticketBoardEnabled: z.boolean(),
   phoneCallsEnabled: z.boolean().default(false),
@@ -33,9 +39,22 @@ export const MeSchema = z.object({
   spaceId: Id,
   /** Deprecated: app accounts never have server administrator privileges. Always false. */
   isDeploymentOwner: z.boolean(),
-  /** Listed in RAKAZO_ADMIN_EMAILS with a verified email: reviews plugins, adds stdio MCP servers, grants access. */
+  /** Self-hosted server access for the current account only. */
+  serverAdminSetup: z
+    .discriminatedUnion("role", [
+      z.object({ role: z.literal("admin") }),
+      z.object({ role: z.literal("verify") }),
+      z.object({
+        role: z.enum(["member", "unconfigured"]),
+        needsVerification: z.boolean(),
+        standalone: z.boolean(),
+      }),
+    ])
+    .optional(),
   isAdmin: z.boolean().default(false),
   needsModel: z.boolean(),
+  classicModelPicker: z.boolean().optional(),
+  starterCredits: z.boolean().optional(),
   defaultProvider: z.string().nullable(),
   defaultModel: z.string().nullable(),
   /** The member's own connection the default model runs on. Absent from older servers. */
@@ -49,6 +68,8 @@ export const MeSchema = z.object({
   sandboxProvider: z.string(),
   /** Whether Settings may choose where computers run. Absent from older servers. */
   computerSettingsEnabled: z.boolean().optional(),
+  /** Whether a bot can be shared as a template: this server has admins to review it. */
+  templateSharingEnabled: z.boolean().optional(),
   /** Whether this account can add stdio MCP servers here. Absent from older servers. */
   mcpStdioEnabled: z.boolean().default(false),
   avatarStyle: AvatarStyleSchema,
@@ -69,9 +90,14 @@ export const MeSchema = z.object({
   billingEnabled: z.boolean(),
   /** True until a user of a billing deployment answers or skips the signup survey. Absent from older servers. */
   needsSignupSurvey: z.boolean().optional(),
-  signupSurveyBeforePayment: z.boolean().optional(),
+  /** True when the user is in the walkthrough variant of the onboarding-walkthrough A/B test. */
+  onboardingWalkthrough: z.boolean().optional(),
   /** The wallet bots can spend from, when this deployment offers one. Absent from older servers. */
   paymentWalletProvider: z.object({ id: z.string(), name: z.string() }).nullable().optional(),
+  /** When this account was created; used to skip product changelog items older than signup. */
+  accountCreatedAt: z.string().optional(),
+  /** Product changelog entry ids this user has dismissed. Absent from older servers. */
+  dismissedChangelogIds: z.array(z.string()).optional(),
 });
 export type Me = z.infer<typeof MeSchema>;
 

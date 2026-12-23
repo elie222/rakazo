@@ -355,6 +355,7 @@ describe("team chat engagement judge", () => {
           JSON.stringify({
             kind: "openai_compatible",
             baseUrl: "https://models.example.test/v1",
+            apiProtocol: "responses",
             headers: {
               "x-route": "route-value-fixture",
               "x-boundary": "12345678",
@@ -385,13 +386,20 @@ describe("team chat engagement judge", () => {
       expect(run).toHaveBeenCalledOnce();
       expect(run.mock.calls[0]?.[0]).toMatchObject({
         model: {
+          apiProtocol: "responses",
           headers: { "x-route": "route-value-fixture", "x-boundary": "12345678", "x-region": "us" },
           reasoning: true,
           thinkingLevel: "high",
         },
       });
-      expect(sink.events).toHaveLength(1);
+      expect(sink.events).toHaveLength(2);
       expect(sink.events[0]).toMatchObject({
+        message: "model.credential.read",
+        "model.record_id": "secret-fixture",
+        "model.read_purpose": "team_chat",
+        "model.read_success": true,
+      });
+      expect(sink.events[1]).toMatchObject({
         level: "error",
         message: "team chat engagement judge failed",
         error: { message: "upstream echoed [redacted] [redacted] us" },

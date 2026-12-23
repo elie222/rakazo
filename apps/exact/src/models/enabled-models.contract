@@ -1,3 +1,4 @@
+use Choice from "../shapes.contract"
 use SettingsSection, SwitchRow from "../ui/settings.contract"
 use SearchBox from "../ui/fields.contract"
 use NextIcon from "../ui/icons.contract"
@@ -7,16 +8,16 @@ component CompatibleModels
     native: bool
     busy: bool
     defaultId: string
-    saved: string[]
     enabled: string[]
-    discovered: string[]
+    models: Choice[]
     limit: number
     edit: action
   state open = false
   state query = ""
-  resource rows = compatibleModels(saved, enabled, discovered, defaultId) as shape string[] else empty()
+  derive rows = models.filter(m => m.key != defaultId)
   derive term = query.trim().toLowerCase()
-  derive visible = rows.filter(id => id.toLowerCase().includes(term))
+  derive titleTerm = term.split(" ").filter(word => word != "").join(" ")
+  derive visible = rows.filter(m => m.key.toLowerCase().includes(term) or m.title.toLowerCase().includes(titleTerm))
   derive full = enabled.filter(id => id != defaultId).length >= limit
   action toggle
     open = not open
@@ -41,6 +42,6 @@ component CompatibleModels
                 testId="connection-enabled-models-search")
           if visible.length == 0
             text "No matching models" color="muted-foreground" role="status" padding="8px 16px"
-          for id, i in visible key=id
-            SwitchRow(label=id, first=false, checked=enabled.includes(id), enabled=(not busy and (not full or enabled.includes(id))),
-              native=native, toggle=edit(id), testId=`connection-enabled-model-${i}`)
+          for m, i in visible key=m.key
+            SwitchRow(label=m.title, first=false, checked=enabled.includes(m.key), enabled=(not busy and (not full or enabled.includes(m.key))),
+              native=native, toggle=edit(m.key), testId=`connection-enabled-model-${i}`)

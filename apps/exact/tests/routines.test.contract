@@ -425,7 +425,7 @@ test "another member's routine is read only and copies as a new paused one" on w
 test "a routine picks its own model and thinking under Advanced" on web, macos
   answer fetch "https://rakazo.test/rpc/me" with 200 {"json": {"userId": "u1", "name": "Ada", "email": "ada@rakazo.test", "spaceId": "s1", "timezone": "UTC"}}
   answer fetch "https://rakazo.test/rpc/routines/list" with 200 {"json": []}
-  answer fetch "https://rakazo.test/rpc/models/list" with 200 {"json": [{"provider": "acme", "id": "acme-swift", "label": "Acme: Swift"}, {"provider": "acme", "id": "acme-deep", "label": "Acme: Deep", "thinkingLevels": ["low", "medium", "high"]}]}
+  answer fetch "https://rakazo.test/rpc/models/list" with 200 {"json": [{"provider": "hosted", "id": "only", "label": "Hosted only", "managed": true}, {"provider": "acme", "id": "acme-swift", "label": "Acme: Swift"}, {"provider": "acme", "id": "acme-deep", "label": "Acme: Deep", "thinkingLevels": ["low", "medium", "high"]}]}
   answer fetch "https://rakazo.test/rpc/models/credentials" with 200 {"json": [{"id": "k1", "provider": "acme", "label": "Acme", "modelId": null}]}
   type "server" "rakazo.test"
   type "email" "ada@rakazo.test"
@@ -443,6 +443,7 @@ test "a routine picks its own model and thinking under Advanced" on web, macos
   expect text "routine-model-name" == "Bot's model"
   expect tree missing "routine-thinking"
   tap "routine-model"
+  expect tree missing "model-hosted::only"
   tap "model-acme::acme-deep"
   clock data
   expect text "routine-model-name" == "Deep"

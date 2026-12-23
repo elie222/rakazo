@@ -11,6 +11,7 @@ export function promptText(
     title: string;
     message?: string;
     value: string;
+    saveLabel?: string;
     onSave: (value?: string) => void;
   },
 ) {
@@ -20,7 +21,7 @@ export function promptText(
     [
       { text: t`Cancel`, style: "cancel" },
       {
-        text: t`Save`,
+        text: input.saveLabel ?? t`Save`,
         isPreferred: true,
         onPress: input.onSave,
       },

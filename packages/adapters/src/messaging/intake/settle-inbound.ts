@@ -26,6 +26,11 @@ import {
 import { getLogger } from "@rakazo/logging";
 import { wakeRun } from "../../runs/wakeups/wake-run.js";
 import {
+  isLinkedChat,
+  linkedChatThread,
+  OwnerChatMovedError,
+} from "../../threads/linked-chat-thread.js";
+import {
   inboundDeliveryClientNonce,
   messagingWakeIdempotencyKey,
 } from "../../webhooks/inbound-delivery.js";
@@ -225,85 +230,132 @@ async function settleMessage(deps: SettleDeps, payload: Payload): Promise<void> 
     getLogger().info("messaging inbound dropped", { reason: "sender re-linked" });
     return;
   }
-  const thread = await deps.prisma.thread.findFirst({
-    where: { botId: identity.botId },
-    select: { id: true },
-  });
-  if (!thread) return;
+  const initialThread = await linkedChatThread(deps.prisma, identity);
+  if (!initialThread) return;
   const text = await openSettleText(deps.prisma, identity.spaceId, payload);
 
   // Files past the cap were never downloaded, so only those before it can have been stored.
   const nonces = payload.attachments
     .slice(0, ATTACHMENT_MAX_COUNT)
     .map((_, index) => messagingAttachmentClientNonce(provider, handle, index));
-  const stored = await deps.prisma.artifact.findMany({
-    where: {
-      spaceId: identity.spaceId,
-      userId: identity.userId,
-      botId: identity.botId,
-      groupId: null,
-      clientNonce: { in: nonces },
-    },
-    select: { id: true, name: true, mimeType: true, size: true, clientNonce: true },
-  });
-  const byNonce = new Map(stored.map((artifact) => [artifact.clientNonce, artifact]));
-  const artifacts = nonces.flatMap((nonce) => {
-    const artifact = byNonce.get(nonce);
-    return artifact ? [artifact] : [];
-  });
   const maxBytes = deps.maxUploadSizeBytes ?? ATTACHMENT_MAX_BYTES;
-  const missing = payload.attachments.flatMap((attachment, index) => {
-    const nonce = nonces[index];
-    if (nonce && byNonce.has(nonce)) return [];
-    const reason = (nonce && inboundAttachmentRefusal(attachment, maxBytes)) || "not received";
-    return [unavailableFileLine(attachment.name, reason)];
-  });
-
-  // A message routine that took the message delivered it under its own nonce.
-  const routed = await deps.prisma.message.findUnique({
-    where: {
-      threadId_clientNonce: {
-        threadId: thread.id,
-        clientNonce: inboundDeliveryClientNonce(
-          "messaging",
-          identity.botId,
-          messagingWakeIdempotencyKey(provider, handle),
-        ),
-      },
-    },
-    select: { id: true },
-  });
-  if (!routed) {
-    const quiet = await stoppedSince(deps.prisma, identity.id, payload.receivedAt);
-    const body = [text, ...missing].filter(Boolean).join("\n");
-    try {
-      const sent = await deps.events.sendUserMessage({
+  const deliver = async (
+    thread: { id: string; memberUserId: string | null },
+    allowRetry: boolean,
+  ): Promise<void> => {
+    const stored = await deps.prisma.artifact.findMany({
+      where: {
         spaceId: identity.spaceId,
-        threadId: thread.id,
-        botId: identity.botId,
         userId: identity.userId,
-        authorUserId: identity.userId,
-        blocks: [
-          ...(body ? [{ kind: "text" as const, text: body }] : []),
-          ...artifacts.map((artifact) => messageBlockForArtifact(artifact)),
-        ],
-        prompt: promptTextForAttachments(body, artifacts),
-        trigger: "messaging",
-        clientNonce: messagingMessageClientNonce(provider, handle),
-        // A stop sent after it: the message joins the chat and starts no turn.
-        ...(quiet ? { createRun: false } : {}),
-      });
-      if (sent.runId && !quiet) await wakeRun(deps.jobs, sent.runId);
-    } catch (error) {
-      // A Space being deleted takes no messages; retrying would only fail again.
-      if (!(error instanceof SpaceDeletionInProgressError)) throw error;
-      getLogger().info("messaging inbound dropped", { reason: "space being deleted" });
-      return;
+        botId: identity.botId,
+        groupId: null,
+        clientNonce: { in: nonces },
+      },
+      select: {
+        id: true,
+        name: true,
+        mimeType: true,
+        size: true,
+        clientNonce: true,
+        memberUserId: true,
+      },
+    });
+    const byNonce = new Map(stored.map((artifact) => [artifact.clientNonce, artifact]));
+    // A file stored before the bot switched chats keeps its first audience, as an upload does.
+    const fits = (artifact: { memberUserId: string | null } | undefined) =>
+      artifact !== undefined && artifact.memberUserId === thread.memberUserId;
+    const artifacts = nonces.flatMap((nonce) => {
+      const artifact = byNonce.get(nonce);
+      return artifact && fits(artifact) ? [artifact] : [];
+    });
+    const missing = payload.attachments.flatMap((attachment, index) => {
+      const nonce = nonces[index];
+      const artifact = nonce ? byNonce.get(nonce) : undefined;
+      if (fits(artifact)) return [];
+      const reason = artifact
+        ? "chat changed"
+        : (nonce && inboundAttachmentRefusal(attachment, maxBytes)) || "not received";
+      return [unavailableFileLine(attachment.name, reason)];
+    });
+
+    // Already landed, from a message routine under its own nonce or from an earlier delivery in
+    // the chat that was current then: a mode switch since moves the chat, not the message. A
+    // delivery here under the message's nonce is the send's own replay.
+    const messageNonce = messagingMessageClientNonce(provider, handle);
+    const landed = await deps.prisma.message.findFirst({
+      where: {
+        clientNonce: {
+          in: [
+            messageNonce,
+            inboundDeliveryClientNonce(
+              "messaging",
+              identity.botId,
+              messagingWakeIdempotencyKey(provider, handle),
+            ),
+          ],
+        },
+        thread: {
+          OR: [
+            { botId: identity.botId },
+            { memberBotId: identity.botId, memberUserId: identity.userId },
+          ],
+        },
+        NOT: { threadId: thread.id, clientNonce: messageNonce },
+      },
+      select: { id: true },
+    });
+    if (!landed) {
+      const quiet = await stoppedSince(deps.prisma, identity.id, payload.receivedAt);
+      const body = [text, ...missing].filter(Boolean).join("\n");
+      try {
+        const sent = await deps.events.sendUserMessage({
+          spaceId: identity.spaceId,
+          threadId: thread.id,
+          botId: identity.botId,
+          userId: identity.userId,
+          authorUserId: identity.userId,
+          blocks: [
+            ...(body ? [{ kind: "text" as const, text: body }] : []),
+            ...artifacts.map((artifact) => messageBlockForArtifact(artifact)),
+          ],
+          prompt: promptTextForAttachments(body, artifacts),
+          trigger: "messaging",
+          clientNonce: messageNonce,
+          // A stop sent after it: the message joins the chat and starts no turn.
+          ...(quiet ? { createRun: false } : {}),
+          claim: async (tx) => {
+            if (
+              !(await isLinkedChat(tx, {
+                threadId: thread.id,
+                botId: identity.botId,
+                userId: identity.userId,
+                spaceId: identity.spaceId,
+              }))
+            )
+              throw new OwnerChatMovedError();
+            return true;
+          },
+        });
+        if (sent.runId && !quiet) await wakeRun(deps.jobs, sent.runId);
+      } catch (error) {
+        if (error instanceof OwnerChatMovedError && allowRetry) {
+          const moved = await linkedChatThread(deps.prisma, identity);
+          if (moved && moved.id !== thread.id) {
+            await deliver(moved, false);
+            return;
+          }
+        }
+        // A Space being deleted takes no messages; retrying would only fail again.
+        if (!(error instanceof SpaceDeletionInProgressError)) throw error;
+        getLogger().info("messaging inbound dropped", { reason: "space being deleted" });
+        return;
+      }
     }
-  }
-  if (missing.length > 0) {
-    await deps.delivery.record({ identityId: identity.id }, [
-      filesNotReceivedReply(identity.id, provider, handle),
-    ]);
-  }
+    if (missing.length > 0) {
+      await deps.delivery.record({ identityId: identity.id }, [
+        filesNotReceivedReply(identity.id, provider, handle),
+      ]);
+    }
+  };
+  await deliver(initialThread, true);
 }

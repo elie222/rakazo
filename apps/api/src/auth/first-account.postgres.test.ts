@@ -182,6 +182,19 @@ describe.skipIf(!databaseUrl)("first-account setup", () => {
     }
   });
 
+  it("makes the first account, and no later claim, a server admin", async () => {
+    const token = await issueToken();
+    expect((await claim(token)).status).toBe(204);
+    expect((await claim(token, { email: otherEmail, password })).status).toBe(409);
+    const users = await runAsSystem("read first-account admin grants", () =>
+      handles.prisma.user.findMany({
+        where: { email: { in: [account.email, otherEmail] } },
+        select: { email: true, serverAdmin: true },
+      }),
+    );
+    expect(users).toEqual([{ email: account.email, serverAdmin: true }]);
+  });
+
   it("creates credentials the first account can sign in with", async () => {
     expect((await claim(await issueToken())).status).toBe(204);
     expect((await post("sign-in/email", account)).status).toBe(200);
@@ -198,7 +211,7 @@ describe.skipIf(!databaseUrl)("first-account setup", () => {
         select: { metadata: true },
       });
     });
-    expect(signups).toEqual([{ metadata: { via: "/first-account" } }]);
+    expect(signups).toEqual([{ metadata: { via: "/first-account", serverAdmin: true } }]);
   });
 
   it("keeps setup closed after deleting the first account", async () => {

@@ -69,6 +69,7 @@ describe("listSpaceGroupsForSpaces", () => {
         preview: "Escalation pending",
         unread: true,
         snoozedUntil: "2026-08-21T09:00:00.000Z",
+        muted: false,
         updatedAt: "2026-08-20T00:00:00.000Z",
       },
     ]);
@@ -406,7 +407,17 @@ describe("createGroup", () => {
       ],
     };
     const tx = {
-      $queryRaw: vi.fn(),
+      $queryRaw: vi.fn(async (sql: unknown) => {
+        const text = Array.isArray(sql)
+          ? sql.join("?")
+          : String((sql as { sql?: string })?.sql ?? "");
+        return text.includes("FROM bots")
+          ? [
+              { id: "build", access: "space" },
+              { id: "lead", access: "space" },
+            ]
+          : [];
+      }),
       spaceMember: {
         findUnique: vi.fn(async () => ({
           organizationId: "org-1",

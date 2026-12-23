@@ -1,5 +1,6 @@
 import type { AdapterContext, ComputerRef, ProcessEvent } from "@rakazo/adapter-kit";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
+import { ImageComputerSandbox } from "../../../computers/sandbox/image-computer-sandbox.js";
 import {
   MachineRecords,
   settleMachineCleanup,
@@ -403,6 +404,36 @@ describe("ExeSandboxProvider", () => {
     const expiresAt = Number(session.headers!["X-Exedev-Authorization"]!.split(":").at(-1));
     // It outlives the hour the screen capability that carries it lasts.
     expect(expiresAt * 1000).toBeGreaterThan(Date.now() + 60 * 60_000);
+  });
+
+  it("does not open screen or terminal sessions if minting the VM proxy token fails", async () => {
+    const fake = new FakeExe();
+    fake.vms.set("rakazo-box", vm("rakazo-box"));
+    fake.vmToken = async () => {
+      throw new Error("token service unavailable");
+    };
+    const provider = providerFor(fake);
+
+    const screenSpy = vi.spyOn(ImageComputerSandbox.prototype, "connectScreen");
+    const terminalSpy = vi.spyOn(ImageComputerSandbox.prototype, "connectTerminal");
+    try {
+      await expect(
+        provider.connectScreen(computer, { view: "stream", interactive: false }, context),
+      ).rejects.toThrow("token service unavailable");
+      expect(screenSpy).not.toHaveBeenCalled();
+
+      await expect(
+        provider.connectTerminal(computer, { controlToken: "ctrl-token" }, context),
+      ).rejects.toThrow("token service unavailable");
+      expect(terminalSpy).not.toHaveBeenCalled();
+      fake.vms.clear();
+      await expect(
+        provider.connectScreen(computer, { view: "stream", interactive: false }, context),
+      ).rejects.toMatchObject({ name: "SandboxNotFoundError" });
+    } finally {
+      screenSpy.mockRestore();
+      terminalSpy.mockRestore();
+    }
   });
 
   it("counts as billing while it runs", () => {

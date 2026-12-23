@@ -5,6 +5,7 @@ export const FR_MESSAGES: Record<string, string> = {
   "Revoke Local Computer Access": "Révoquer l’accès à l’ordinateur local",
   "Change Rakazo Server…": "Changer de serveur Rakazo…",
   "Switch Server": "Changer de serveur",
+  "Open Server in New Window": "Ouvrir le serveur dans une nouvelle fenêtre",
   "Add Server…": "Ajouter un serveur…",
   "Hide {name}": "Masquer {name}",
   "Hide Others": "Masquer les autres",
@@ -47,6 +48,7 @@ export const FR_MESSAGES: Record<string, string> = {
   "Checking for Updates…": "Recherche de mises à jour…",
   "Downloading Update…": "Téléchargement de la mise à jour…",
   "Restart to Update…": "Redémarrer pour mettre à jour…",
+  "Installing Update…": "Installation de la mise à jour…",
   "Downloading Rakazo {version}…": "Téléchargement de Rakazo {version}…",
   "Rakazo {version} is ready to install.": "Rakazo {version} est prêt à être installé.",
   Restart: "Redémarrer",
@@ -70,14 +72,41 @@ export const FR_MESSAGES: Record<string, string> = {
   "The update could not be completed. Try again later.":
     "Impossible de terminer la mise à jour. Réessayez plus tard.",
   "Could not reach the update server.": "Impossible de joindre le serveur de mises à jour.",
+  "your voice provider": "votre fournisseur vocal",
+  "Allow {provider} to control apps when you start Live?":
+    "Autoriser {provider} à contrôler les applications au démarrage du contrôle en direct ?",
+  "{provider} receives your commands as text and can read and control apps, including seeing images of their windows. Audio stays on this Mac unless you turn off local transcription. You can forget this approval in Live control settings.":
+    "{provider} reçoit vos commandes sous forme de texte, peut lire le contenu des applications, les contrôler et voir des images de leurs fenêtres. Votre audio reste sur ce Mac, sauf si vous désactivez la transcription locale. Vous pouvez révoquer cette autorisation dans les paramètres du contrôle en direct.",
+  "{provider} receives your audio and can read and control apps you ask Live to open, including seeing images of their windows. You can forget this approval in Live control settings.":
+    "{provider} reçoit votre audio et peut lire le contenu des applications que vous demandez au contrôle en direct d’ouvrir, les contrôler et voir des images de leurs fenêtres. Vous pouvez révoquer cette autorisation dans les paramètres du contrôle en direct.",
+  "Live starts with {app} and can switch apps. {provider} receives your audio, window text and images of app windows. This applies to future Live sessions on this device. You can forget this approval in Live control settings.":
+    "Le contrôle en direct démarre dans {app} et peut passer d’une application à une autre. {provider} reçoit votre audio, le texte des fenêtres et des images des fenêtres des applications. Cette autorisation s’applique aussi aux futures sessions de contrôle en direct sur cet appareil. Vous pouvez révoquer cette autorisation dans les paramètres du contrôle en direct.",
+  "Allow hands-free Live on this device":
+    "Autoriser le contrôle en direct mains libres sur cet appareil",
+  "Hands-free Live can switch apps, click and fill empty fields without asking. Nearby voices or misleading screens could trigger actions.":
+    "En mode mains libres, le contrôle en direct peut changer d’application, cliquer et remplir des champs vides sans demander votre accord. Des voix à proximité ou du contenu trompeur à l’écran pourraient déclencher des actions.",
+  "Allow and start Live": "Autoriser et démarrer le contrôle en direct",
+  "Let your voice provider read and control {app} while you talk?":
+    "Autoriser votre fournisseur de services vocaux à lire le contenu de {app} et à contrôler l’application pendant que vous parlez ?",
+  "It will receive your audio and window text, and may see images of the whole app window.":
+    "Il recevra votre audio et le texte de la fenêtre et pourra voir des images de toute la fenêtre de l’application.",
+  "Allow your voice provider to read and control apps you switch to during this session, starting with {app}?":
+    "Autoriser votre fournisseur vocal à lire et contrôler les applications que vous sélectionnez pendant cette session, à commencer par {app} ?",
+  "Live control": "Contrôle en direct",
+  "Click the app you want to control by voice.":
+    "Cliquez sur l’application que vous souhaitez contrôler à la voix.",
+  "Start live control": "Démarrer le contrôle en direct",
   "Allow local computer access?": "Autoriser l’accès à l’ordinateur local ?",
   "Allow bots to use this computer?": "Autoriser les bots à utiliser cet ordinateur ?",
+  "Let a bot browse through this computer?":
+    "Autoriser un bot à naviguer sur le Web via cet ordinateur ?",
+  "Approved sites": "Sites autorisés",
   Cancel: "Annuler",
   Allow: "Autoriser",
   "Bots on {host} can run commands, read and change files, and launch apps with your account’s permissions. You can revoke access in Settings.":
     "Les bots de {host} peuvent exécuter des commandes, lire et modifier des fichiers et lancer des apps avec les autorisations de votre compte. Vous pouvez révoquer l’accès dans les Réglages.",
-  "Bots on this local instance can run commands, read and change files, and launch apps with your account’s permissions. You can revoke access from the app menu.":
-    "Les bots de cette instance locale peuvent exécuter des commandes, lire et modifier des fichiers et lancer des apps avec les autorisations de votre compte. Vous pouvez révoquer l’accès depuis le menu de l’app.",
+  "Bots on this local instance can run commands, read and change files, and launch apps with your account’s permissions. You can turn it off in Settings.":
+    "Les bots de cette instance locale peuvent exécuter des commandes, lire et modifier des fichiers et lancer des apps avec les autorisations de votre compte. Vous pouvez le désactiver dans les Réglages.",
   "Local computer access requires an app-managed local instance.":
     "L’accès à l’ordinateur local nécessite une instance locale gérée par l’app.",
   "Local server is unavailable": "Le serveur local n’est pas disponible",
@@ -142,8 +171,6 @@ export const FR_MESSAGES: Record<string, string> = {
   "Could not reach that address.": "Impossible de joindre cette adresse.",
   "A connection attempt is already running.": "Une tentative de connexion est déjà en cours.",
   "Could not open that server. {detail}": "Impossible d’ouvrir ce serveur. {detail}",
-  "Could not reconnect to the saved server. {detail}":
-    "Impossible de se reconnecter au serveur enregistré. {detail}",
   "The server page did not become ready.": "La page du serveur n’a pas été prête.",
   "Page failed to load.": "Impossible de charger la page.",
   "Renderer stopped ({reason}).": "Le moteur de rendu s’est arrêté ({reason}).",
@@ -186,6 +213,8 @@ export const FR_MESSAGES: Record<string, string> = {
     "Les services Rakazo n’ont pas démarré. Consultez la sortie ci-dessous, puis réessayez.",
   "The stack started but the web app did not answer. Retry, and check the output below.":
     "La stack a démarré, mais l’app web n’a pas répondu. Réessayez et consultez la sortie ci-dessous.",
+  "Check that the desktop stack’s .env file is readable and no larger than 4 MiB, then retry.":
+    "Vérifiez que le fichier .env de la stack locale de l’application de bureau est lisible et ne dépasse pas 4 Mio, puis réessayez.",
   "Could not prepare the local stack. Retry.": "Impossible de préparer la stack locale. Réessayez.",
   "Could not stop the local stack. Check that Docker is running, then try again.":
     "Impossible d’arrêter la stack locale. Vérifiez que Docker est en cours d’exécution, puis réessayez.",
@@ -258,4 +287,35 @@ export const FR_MESSAGES: Record<string, string> = {
   "Allow {name} to show notifications?": "Autoriser {name} à afficher des notifications ?",
   "{name} was removed.": "{name} a été supprimé.",
   "Move to Trash": "Placer dans la corbeille",
+  "Can't read this part of the screen.": "Impossible de lire cette partie de l'écran.",
+  "Click something to ask about it, or drag to select an area.":
+    "Cliquez sur un élément pour poser une question à son sujet ou faites glisser le pointeur pour sélectionner une zone.",
+  "Drag the app into the list and turn it on.": "Faites glisser l’app dans la liste et activez-la.",
+  "Return to Rakazo": "Revenir à Rakazo",
+  "Point and Ask works in other apps. Move Rakazo out of the way.":
+    "« Pointer et demander » fonctionne dans les autres applications. Déplacez la fenêtre de Rakazo sur le côté.",
+  "Can't tell which window is on top here.":
+    "Impossible de savoir quelle fenêtre est au premier plan ici.",
+  "Password fields can't be picked.":
+    "Les champs de mot de passe ne peuvent pas être sélectionnés.",
+  "Picking isn't available on this desktop. Press Enter to ask without picking.":
+    "La sélection n'est pas disponible sur ce bureau. Appuyez sur Entrée pour demander sans sélection.",
+  "Point and Ask": "Pointer et demander",
+  "Region of {app}": "Zone de {app}",
+  Screen: "Écran",
+  "Screen region": "Zone de l'écran",
+  "This looks like a password or key, so it can't be picked.":
+    "Cela ressemble à un mot de passe ou une clé, donc impossible de le sélectionner.",
+  "This window is private, so it can't be picked.":
+    "Cette fenêtre est privée, donc impossible de la sélectionner.",
+  "To pick a region, allow Rakazo in System Settings > Privacy & Security > Screen Recording.":
+    "Pour sélectionner une zone, autorisez Rakazo dans Réglages Système > Confidentialité et sécurité > Enregistrement de l'écran.",
+  "To pick, allow Rakazo in System Settings > Privacy & Security > Accessibility.":
+    "Pour sélectionner, autorisez Rakazo dans Réglages Système > Confidentialité et sécurité > Accessibilité.",
+  "Turn on accessibility support to pick.":
+    "Activez la prise en charge de l'accessibilité pour sélectionner.",
+  "Can’t reach Rakazo Cloud": "Impossible de joindre Rakazo Cloud",
+  "Can’t reach {host}": "Impossible de joindre {host}",
+  "Reconnecting…": "Reconnexion…",
+  "Switch server": "Changer de serveur",
 };

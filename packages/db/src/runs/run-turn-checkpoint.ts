@@ -2,6 +2,7 @@ import { z } from "zod";
 import type { PrismaClient } from "../database/client.js";
 import type { JsonColumnRow } from "../database/json-column.js";
 import { readJsonColumn } from "../database/json-column.js";
+import { THREAD_LOCK_TRANSACTION_OPTIONS } from "../database/transaction-retry.js";
 import { ciphertextKeyId, decryptText, encryptText } from "../encryption/content-crypto.js";
 import { contentEncryptionOf } from "../encryption/content-encryption.js";
 import { Prisma } from "../generated/prisma/client.js";
@@ -31,6 +32,8 @@ const checkpointWhere = (run: { id: string; spaceId: string }) => ({
   idempotencyKey: keyOf(run.id),
 });
 
+const workspaceOnly = z.object({ pendingWorkspaceSave: z.string() });
+
 const checkpointRequest = z.object({
   introEffects: z
     .array(z.object({ id: z.string(), kind: z.string(), idempotencyKey: z.string() }))
@@ -58,6 +61,11 @@ export async function loadRunTurnState(prisma: PrismaClient, run: { id: string; 
   const blob = rows[0]?.result;
   return {
     turnCheckpoint: typeof blob === "string" ? await openCheckpoint(prisma, run, blob) : undefined,
+    pendingWorkspaceSave:
+      blob && typeof blob === "object" && "pendingWorkspaceSave" in blob
+        ? readJsonColumn(workspaceOnly, blob, runTurnCheckpointRow(run.id), "reject")
+            .pendingWorkspaceSave
+        : undefined,
     introEffects,
   };
 }
@@ -81,12 +89,13 @@ export async function saveRunTurnCheckpoint(
   run: { id: string; spaceId: string },
   leaseOwner: string,
   leaseFence: number,
-  blob: string,
+  blob: string | z.infer<typeof workspaceOnly>,
 ): Promise<void> {
   const encryption = contentEncryptionOf(prisma);
-  const result = encryption?.ring.encryptWrites
-    ? encryptText(await encryption.ring.current(run.spaceId), locationOf(run.id), blob)
-    : blob;
+  const result =
+    typeof blob === "string" && encryption?.ring.encryptWrites
+      ? encryptText(await encryption.ring.current(run.spaceId), locationOf(run.id), blob)
+      : blob;
   await prisma.$transaction(async (tx) => {
     // Lock and fence the run before writing: cancellation/finalization must either
     // follow this write and remove it, or win first and reject it.
@@ -104,11 +113,16 @@ export async function saveRunTurnCheckpoint(
         status: RUN_TURN_CHECKPOINT_KIND,
         idempotencyKey: keyOf(run.id),
         request: {},
-        result,
       },
-      update: { result },
+      update: {},
     });
-  });
+    // Prisma keeps the text of its last 1,000 distinct queries, and a string written to a JSON
+    // column is part of that text, so each saved transcript would stay in memory. Raw SQL sends
+    // it as a parameter.
+    await tx.$executeRaw`
+      UPDATE external_effects SET result = ${JSON.stringify(result)}::jsonb, "updatedAt" = now()
+      WHERE "idempotencyKey" = ${keyOf(run.id)}`;
+  }, THREAD_LOCK_TRANSACTION_OPTIONS);
 }
 
 /** Drop a running run's saved turn, only while this worker still holds its lease. */
@@ -132,7 +146,7 @@ export async function dropRunTurnCheckpoint(
     if (removed.count === 0) {
       await tx.externalEffect.updateMany({ where, data: { result: Prisma.DbNull } });
     }
-  });
+  }, THREAD_LOCK_TRANSACTION_OPTIONS);
 }
 
 /** Snapshot the receipt identities before the run can start executing the user's task. */

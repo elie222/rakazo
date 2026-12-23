@@ -67,6 +67,8 @@ A command variable is redacted from command output in its plain, base64 and URL-
 
 Command variables are managed in the same Vault as other reusable credentials. Open the saved variable in the Vault to see its exact environment variable name.
 
+On a deployment with a [credential proxy](./self-host-credential-proxy.md), a bot can keep its API keys there instead: its shell commands then reach APIs through the proxy, which adds the keys, and the vault holds only the proxy's agent credential.
+
 Each variable a command is sent with is recorded as a use of it (`credential.used` in the [audit log](./self-host-audit-log.md#what-is-recorded)) and listed in its item's activity: once per variable each time a run starts or resumes, however many commands that run then runs, and once per variable for each check of a [routine](./routines.md#when-something-changes) that watches a command. The record never holds the value, and has no site, since a shell is not one. A command that is refused, or that never reaches the computer, is not a use, and neither is a run reading the variables when it starts in order to hide them from its output. A variable a bot may not use (see Managing the vault) is neither exported to its commands nor recorded.
 
 ## Saved website logins

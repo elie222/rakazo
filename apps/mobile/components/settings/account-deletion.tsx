@@ -24,6 +24,8 @@ import {
 import { replaceWithSignIn } from "../../lib/auth/auth-routing";
 import { forgetSignedIn } from "../../lib/auth/returning-user";
 import { continueWithSso } from "../../lib/auth/sso";
+import { storeCancelRequired } from "../../lib/billing/store-cancel";
+import { useSideInsets } from "../../lib/layout/side-insets";
 import { native, useThemedStyles } from "../../lib/native/native";
 import { NativeActionButton } from "../native/native-action-button";
 
@@ -40,14 +42,18 @@ export function useAccountDeletion({
   const { t } = useLingui();
   const styles = useThemedStyles(createStyles);
   const insets = useSafeAreaInsets();
+  const sideInsets = useSideInsets();
   const [open, setOpen] = useState(false);
   const [security, setSecurityState] = useState<AccountSecurity | null>(null);
+  const [storeBills, setStoreBills] = useState(false);
   const [codeSent, setCodeSent] = useState(false);
   const [ssoReauthenticated, setSsoReauthenticated] = useState(false);
   const [password, setPassword] = useState("");
   const [pending, setPending] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const busy = useRef(false);
+  const consequences = t`This permanently deletes your account, bots, conversations, memories, files, and saved connections. This cannot be undone.`;
+  const storeNotice = t`Your App Store subscription keeps billing until you cancel it in the App Store.`;
   const disabled =
     pending ||
     (security?.hasPassword ? !password : !ssoReauthenticated && (!codeSent || !password.trim()));
@@ -86,8 +92,11 @@ export function useAccountDeletion({
     busy.current = true;
     setPending(true);
     setError(null);
+    let keepsBilling = false;
     try {
-      const value = await fetchAccountSecurity();
+      const [value, required] = await Promise.all([fetchAccountSecurity(), storeCancelRequired()]);
+      keepsBilling = required;
+      setStoreBills(required);
       setSecurity(value);
       if (!value.hasPassword) {
         setPassword("");
@@ -106,7 +115,7 @@ export function useAccountDeletion({
 
     const prompted = promptAccountDeletion({
       title: t`Delete your account?`,
-      message: t`This permanently deletes your account, bots, conversations, memories, files, and saved connections. This cannot be undone.`,
+      message: keepsBilling ? `${consequences}\n\n${storeNotice}` : consequences,
       cancelLabel: t`Cancel`,
       deleteLabel: t`Delete`,
       onSubmit: (value) => void submit(value, true),
@@ -161,7 +170,9 @@ export function useAccountDeletion({
       allowSwipeDismissal={!pending}
       onRequestClose={close}
     >
-      <View style={Platform.OS === "ios" ? styles.sheet : styles.dialogOverlay}>
+      <View
+        style={Platform.OS === "ios" ? { ...styles.sheet, ...sideInsets } : styles.dialogOverlay}
+      >
         {Platform.OS !== "ios" ? (
           <Pressable
             accessibilityLabel={t`Cancel`}
@@ -183,9 +194,8 @@ export function useAccountDeletion({
           style={Platform.OS === "ios" ? styles.sheetScroll : styles.dialogScroll}
         >
           <Text style={styles.dialogTitle}>{t`Delete your account?`}</Text>
-          <Text style={styles.dialogBody}>
-            {t`This permanently deletes your account, bots, conversations, memories, files, and saved connections. This cannot be undone.`}
-          </Text>
+          <Text style={styles.dialogBody}>{consequences}</Text>
+          {storeBills ? <Text style={styles.dialogBody}>{storeNotice}</Text> : null}
           {!security?.hasPassword ? (
             <>
               {(security ? identityConfirmationProviders(security) : []).map((provider) => (

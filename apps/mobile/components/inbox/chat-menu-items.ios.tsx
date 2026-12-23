@@ -50,6 +50,7 @@ export function ChatMenuItems({
   onEditSection,
   snoozed,
   onSnooze,
+  onReorder,
 }: ChatMenuProps) {
   const { t, i18n } = useLingui();
   const { leading } = inboxRowActions({ unread, pinned });
@@ -63,6 +64,9 @@ export function ChatMenuItems({
     <>
       {button(leading)}
       {button(pinned ? "unpin" : "pin")}
+      {onReorder ? (
+        <Button label={t`Reorder`} systemImage="arrow.up.arrow.down" onPress={onReorder} />
+      ) : null}
       {notifyOnFinish === undefined ? null : (
         <Button
           label={notifyOnFinish ? t`Silence notifications` : t`Resume notifications`}

@@ -11,14 +11,19 @@ import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import SpaceMembersScreen from "../../app/space-members";
 import { queryClient } from "../query/query";
 
-const { rpc, selectSpace, selectedSpaceId, alert, share, router } = vi.hoisted(() => ({
-  rpc: vi.fn(),
-  selectSpace: vi.fn(async () => true),
-  selectedSpaceId: vi.fn(() => "space-shared"),
-  alert: vi.fn(),
-  share: vi.fn(async () => ({ action: "sharedAction" })),
-  router: { back: vi.fn(), dismissAll: vi.fn(), replace: vi.fn() },
-}));
+const { rpc, adoptDeletedSpaceFallback, selectSpace, selectedSpaceId, alert, share, router } =
+  vi.hoisted(() => ({
+    rpc: vi.fn(),
+    adoptDeletedSpaceFallback: vi.fn(async (id: string) => {
+      selectedSpaceId.mockReturnValue(id);
+      return false;
+    }),
+    selectSpace: vi.fn(async () => true),
+    selectedSpaceId: vi.fn(() => "space-shared"),
+    alert: vi.fn(),
+    share: vi.fn(async () => ({ action: "sharedAction" })),
+    router: { back: vi.fn(), dismissAll: vi.fn(), replace: vi.fn() },
+  }));
 
 vi.mock("../api/api", () => ({
   rpc,
@@ -31,9 +36,11 @@ vi.mock("../api/api", () => ({
   }),
 }));
 vi.mock("../api/session", () => ({ currentSessionGeneration: () => 1 }));
+vi.mock("../layout/side-insets", () => ({ useSideInsets: () => ({}) }));
 vi.mock("../platform/app-foreground", () => ({ useAppForeground: () => true }));
 vi.mock("../api/api-server", () => ({
   selectSpace,
+  adoptDeletedSpaceFallback,
 }));
 vi.mock("../../components/native/native-action-button", () => ({
   NativeActionButton: ({ label, onPress }: { label: string; onPress: () => void }) =>
@@ -49,6 +56,7 @@ vi.mock("expo-router", () => ({
   Stack: { Screen: () => null },
 }));
 vi.mock("react-native", () => ({
+  useWindowDimensions: () => ({ fontScale: 1 }),
   Appearance: { getColorScheme: () => "dark", addChangeListener: () => ({ remove() {} }) },
   Alert: { alert },
   Share: { share },
@@ -87,7 +95,21 @@ vi.mock("@expo/ui/community/menu", () => ({
       ),
     ),
 }));
-vi.mock("../../components/settings/settings-group", () => ({
+vi.mock("../../components/native/native-switch", () => ({
+  NativeSwitch: ({
+    accessibilityLabel,
+    value,
+    disabled,
+    onValueChange,
+  }: import("../native/native-controls").NativeSwitchProps) =>
+    createElement(
+      "button",
+      { type: "button", disabled, onClick: () => onValueChange(!value) },
+      accessibilityLabel,
+    ),
+}));
+vi.mock("../../components/settings/settings-group", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../../components/settings/settings-group")>()),
   SettingsGroup: ({ children, footer }: { children?: ReactNode; footer?: string }) =>
     createElement("ul", null, children, footer ? createElement("p", null, footer) : null),
   SettingsInputRow: ({
@@ -158,6 +180,11 @@ notifyManager.setScheduler((callback) => callback());
 
 beforeEach(() => {
   vi.clearAllMocks();
+  selectedSpaceId.mockReturnValue("space-shared");
+  selectSpace.mockReset().mockImplementation(async () => {
+    selectedSpaceId.mockReturnValue("space-own");
+    return true;
+  });
   queryClient.clear();
   host = document.createElement("div");
   document.body.append(host);
@@ -173,9 +200,11 @@ function buttonNamed(label: string) {
   return [...host.querySelectorAll("button")].find((button) => button.textContent === label);
 }
 
-function pressAlertButton(text: string) {
+function pressAlertButton(text?: string) {
   const buttons = alert.mock.calls.at(-1)?.[2] as { text: string; onPress?: () => void }[];
-  buttons.find((button) => button.text === text)?.onPress?.();
+  buttons
+    .find((button) => (text === undefined ? button.onPress : button.text === text))
+    ?.onPress?.();
 }
 
 /** What the server holds, so a read after a change sees it. */
@@ -192,13 +221,15 @@ const pinned = {
 };
 const reads = () => rpc.mock.calls.filter(([procedure]) => procedure === "spaces/members/list");
 
-async function render(canManage: boolean) {
+async function render(canManage: boolean, enrollOrganizationMembers?: boolean) {
   server.members = [owner, member];
   server.openInvites = 0;
   rpc.mockImplementation(async (procedure: string, input?: { userId?: string }) => {
     if (procedure === "spaces/members/list")
       return {
         spaceName: "Home",
+        organizationName: "Example",
+        enrollOrganizationMembers,
         members: server.members,
         openInvites: server.openInvites,
         canManage,
@@ -216,6 +247,51 @@ async function render(canManage: boolean) {
   await act(async () => root.render(createElement(SpaceMembersScreen)));
   await act(flush);
 }
+
+it("waits for confirmation before sharing the displayed Space with the organization", async () => {
+  await render(true, false);
+  await act(async () => buttonNamed("Automatically add organization members")?.click());
+  expect(alert.mock.calls.at(-1)?.[0]).toContain("Home");
+  expect(alert.mock.calls.at(-1)?.[0]).toContain("Example");
+  expect(rpc.mock.calls.every(([path]) => path === "spaces/members/list")).toBe(true);
+  await act(async () => pressAlertButton());
+  await act(flush);
+  expect(rpc).toHaveBeenCalledWith(
+    "spaces/members/setEnrollment",
+    {
+      spaceId: "space-shared",
+      spaceName: "Home",
+      enabled: true,
+    },
+    pinned,
+  );
+  expect(reads()).toHaveLength(2);
+});
+
+it("asks again with the current name after a sharing conflict", async () => {
+  await render(true, false);
+  const open = () => buttonNamed("Automatically add organization members")?.click();
+  await act(async () => open());
+  rpc.mockRejectedValueOnce(new Error("Space changed")).mockResolvedValueOnce({
+    spaceName: "Renamed",
+    organizationName: "Example",
+    enrollOrganizationMembers: false,
+    members: server.members,
+    canManage: true,
+  });
+  await act(async () => pressAlertButton());
+  await act(flush);
+  alert.mockClear();
+  await act(async () => open());
+  expect(alert.mock.calls.at(-1)?.[0]).toContain("Renamed");
+  await act(async () => pressAlertButton());
+  await act(flush);
+  expect(rpc).toHaveBeenCalledWith(
+    "spaces/members/setEnrollment",
+    { spaceId: "space-shared", spaceName: "Renamed", enabled: true },
+    pinned,
+  );
+});
 
 it("lets the owner share an invite link and remove a member after confirming", async () => {
   await render(true);
@@ -436,4 +512,55 @@ it("tags guests, and says before inviting someone by email that they are outside
     { spaceId: "space-shared", userId: "user-colleague" },
     pinned,
   );
+});
+
+it("returns home after a late leave of a nonselected Space without switching", async () => {
+  selectedSpaceId.mockReturnValue("space-other");
+  await render(false);
+  const leave = deferred<{ activeSpaceId: string }>();
+  rpc.mockImplementationOnce(() => leave.promise);
+  await act(async () => buttonNamed("Leave space")?.click());
+  await act(async () => pressAlertButton("Leave"));
+  await act(async () => leave.resolve({ activeSpaceId: "space-own" }));
+  await act(flush);
+  expect(selectSpace).not.toHaveBeenCalled();
+  expect(router.replace).toHaveBeenCalledWith("/");
+});
+
+it.each(["unmount", "switch", "unmount during selection", "switch during selection"] as const)(
+  "keeps a late leave from navigating after %s",
+  async (event) => {
+    await render(false);
+    const leave = deferred<{ activeSpaceId: string }>();
+    const selection = deferred<boolean>();
+    rpc.mockImplementationOnce(() => leave.promise);
+    selectSpace.mockImplementationOnce(() => selection.promise);
+    await act(async () => buttonNamed("Leave space")?.click());
+    await act(async () => pressAlertButton("Leave"));
+    expect(rpc).toHaveBeenCalledWith("spaces/members/leave", { spaceId: "space-shared" }, pinned);
+    const finish = () => leave.resolve({ activeSpaceId: "space-own" });
+    if (event.endsWith("during selection")) {
+      await act(async () => finish());
+      expect(selectSpace).toHaveBeenCalledWith("space-own");
+    }
+    if (event.startsWith("unmount")) await act(async () => root.render(null));
+    else selectedSpaceId.mockReturnValue("space-new");
+    if (!event.endsWith("during selection")) await act(async () => finish());
+    if (event.startsWith("unmount")) selectedSpaceId.mockReturnValue("space-own");
+    await act(async () => selection.resolve(true));
+    await act(flush);
+    expect(router.dismissAll).not.toHaveBeenCalled();
+    if (event.startsWith("switch")) expect(buttonNamed("Leave space")?.disabled).toBe(false);
+    expect(router.replace).not.toHaveBeenCalled();
+  },
+);
+
+it("returns home in the fallback space when storage fails after leaving", async () => {
+  await render(false);
+  selectSpace.mockResolvedValueOnce(false);
+  await act(async () => buttonNamed("Leave space")?.click());
+  await act(async () => pressAlertButton("Leave"));
+  await act(flush);
+  expect(adoptDeletedSpaceFallback).toHaveBeenCalledWith("space-own");
+  expect(router.replace).toHaveBeenCalledWith("/");
 });

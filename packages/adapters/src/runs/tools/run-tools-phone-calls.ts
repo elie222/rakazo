@@ -52,7 +52,7 @@ export const phoneCallTools: ToolHandlers = {
     if (!phoneCalls) return call.finish({ error: "Phone calls are not available." });
     return call.finish(
       await phoneCalls.readForBot(
-        { userId: ctx.run.userId, botId: ctx.bot.id },
+        { userId: ctx.run.userId, botId: ctx.bot.id, threadId: ctx.thread.id },
         String(call.args.call_id ?? ""),
       ),
     );

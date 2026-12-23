@@ -5,6 +5,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { CartesiaVoiceProvider } from "../providers/voice/cartesia/cartesia-voice.js";
 import { ElevenLabsVoiceProvider } from "../providers/voice/elevenlabs/elevenlabs-voice.js";
 import { FishAudioVoiceProvider } from "../providers/voice/fish-audio/fish-audio-voice.js";
+import { GoogleVoiceProvider } from "../providers/voice/google/google-voice.js";
 import type { SayRunner } from "../providers/voice/macos/macos-voice.js";
 import { MacOsVoiceProvider } from "../providers/voice/macos/macos-voice.js";
 import { OpenAIVoiceProvider } from "../providers/voice/openai/openai-voice.js";
@@ -150,6 +151,44 @@ const fixtures: Record<VoiceProviderId, VoiceConformanceFixture> = {
         answer: transcript,
         form: ["model", "file"],
       },
+    },
+  },
+  google: {
+    provider: () => new GoogleVoiceProvider(),
+    apiKey: TEST_KEY,
+    auth: { "x-goog-api-key": TEST_KEY },
+    routes: {
+      "GET https://generativelanguage.googleapis.com/v1beta/models": () =>
+        Response.json({ models: [] }),
+      "POST https://generativelanguage.googleapis.com/v1beta/models/gemini-3.1-flash-tts-preview:generateContent":
+        {
+          answer: () =>
+            Response.json({
+              candidates: [
+                {
+                  content: {
+                    parts: [
+                      {
+                        inlineData: {
+                          mimeType: "audio/pcm;rate=24000",
+                          data: Buffer.from([0, 0, 1, 0]).toString("base64"),
+                        },
+                      },
+                    ],
+                  },
+                },
+              ],
+            }),
+          json: ["contents", "generationConfig"],
+        },
+      "POST https://generativelanguage.googleapis.com/v1beta/models/gemini-3.5-flash-lite:generateContent":
+        {
+          answer: () =>
+            Response.json({
+              candidates: [{ content: { parts: [{ text: TRANSCRIPT }] } }],
+            }),
+          json: ["contents"],
+        },
     },
   },
   cartesia: {
@@ -305,6 +344,23 @@ function setUp(kind: VoiceProviderId, routes = fixtures[kind].routes) {
 
 afterEach(() => {
   vi.unstubAllGlobals();
+});
+
+it("keeps a Google speech quota rejection separate from a billing failure", async () => {
+  vi.stubGlobal("fetch", async () =>
+    Response.json(
+      {
+        error: { status: "RESOURCE_EXHAUSTED", message: "Check billing for quota details" },
+      },
+      { status: 429 },
+    ),
+  );
+  await expect(
+    new GoogleVoiceProvider().synthesize(
+      { apiKey: TEST_KEY, voiceId: "Aoede", text: "Hello" },
+      ctx,
+    ),
+  ).rejects.toMatchObject({ status: 429, reason: "RESOURCE_EXHAUSTED" });
 });
 
 const kinds = Object.keys(fixtures) as VoiceProviderId[];

@@ -19,6 +19,13 @@ its connection.
 
 Introduced in #2703.
 
+## `expo-audio@58.0.12.patch`
+
+On iOS, switching to playback with mixing enabled preserves the previous
+call’s voice chat mode. Reset that mode when entering playback and keep the
+requested options. Drop once expo-audio restores default mode itself. Verify
+by switching from voice chat to mixed playback and checking the session mode.
+
 ## `expo-speech@58.0.4.patch`
 
 Mobile speech: `Speech.speak` started the native call and dropped its promise,
@@ -28,6 +35,25 @@ for `onDone` or `onError` never finished. The patch passes that rejection to the
 utterance's `onError` and clears its callbacks. Drop once expo-speech reports a
 rejected `speak` through `onError` itself — check a speak with an unknown voice
 identifier calls `onError`.
+
+On Android, the voice list includes voices whose data was never downloaded and
+does not say which. The patch adds `installed` to each voice. It changes Kotlin,
+so `apps/mobile/package.json` builds expo-speech from source instead of using
+its prebuilt AAR. Drop both once expo-speech reports whether a voice is installed.
+
+## `expo-sharing@58.0.23.patch`
+
+Mobile share picker: dismissing the sheet cleared every staged file in the app
+group, including ones Rakazo had already imported or was still reading. The app
+releases each staged file itself once it has imported or discarded it, so the
+blanket `removeAll()` deleted files another share still needed — the next share
+opened empty or with a half-spent payload. The patch leaves the individual
+cleanup in place and stops the module from clearing the whole payload on
+dismiss. Drop when expo-sharing offers the per-file cleanup the app already does,
+or stops clearing the app group when its sheet closes — re-verify by sharing a
+file, dismissing the sheet, then sharing a second file.
+
+Introduced in #6635.
 
 ## `fflate@0.8.3.patch`
 
@@ -43,23 +69,34 @@ Introduced in #3694, which also carries the regression test.
 
 ## `react-native-enriched-markdown@1.2.0.patch`
 
+On iOS and Android, tables size each column independently, so even two
+columns can overflow a message. Spread spare width across compact tables.
+For wider tables, keep narrow columns at their content width
+and split the remaining space between wider ones, allowing scrolling
+when wrapping would leave less than 76 points per wide column. Drop when both
+native measurement and drawing fit columns to the available width upstream.
+
 On Android, wide code blocks and tables reserve the first motion events to
-distinguish sideways drags from vertical chat scrolling. Their viewports
+distinguish sideways drags from vertical chat scrolling. Once a block takes
+a horizontal drag, it cancels the chat’s swipe-to-reply gesture. The viewports
 start at the physical left, and table layout preserves the user's scroll
-position where it still fits. Drop when an upstream release handles both
-behaviors in a vertical chat list (#6368, #6369).
+position where it still fits. A code block's header buttons (copy, wrap) claim
+their touch as checkboxes do, so the chat message's Pressable can't cancel the
+tap. Drop when an upstream release handles these behaviors in a vertical chat
+list inside a Pressable (#6368, #6369, #8404, #9167).
 
-## `react-native-screens@4.30.1.patch`
+On iOS, text is measured at the unrounded width Yoga offers, but the frame it
+lands in is rounded to whole pixels and can be a pixel narrower. A line that
+only just fit then wraps once more, and the reply loses its last line (#7319).
+The patch wraps measured text at the width rounded down to the pixel grid.
+Drop on an upgrade whose shadow node takes the size the view laid out (1.3.0
+does): check a long mixed CJK reply at several text sizes keeps its last line.
 
-Native stack sheets request horizontal bars on iOS 27.1 so UIKit positions
-them clear of the camera and status bar on the iPhone Duo outer display.
-Drop when the native stack supports setting the sheet's vertical bar behavior.
+## `@expo__ui@58.1.1.patch`
 
-## `@expo__ui@58.0.29.patch`
-
-SwiftUI bottom sheets request the same horizontal bars on the iPhone Duo
-outer display. Drop when Expo UI exposes the vertical bar behavior on the
-presented sheet content.
+SwiftUI bottom sheets request horizontal bars on the iPhone Duo outer display.
+Drop when Expo UI exposes the vertical bar behavior on the presented sheet
+content.
 
 ## `@daytona__sdk@0.231.0.patch`
 
@@ -71,3 +108,13 @@ for object-storage uploads. Drop when the SDK version supports tar 8.
 Tar 8 extracts from an input or a file. Save the downloaded headers to a temporary
 file while calculating their checksum, extract the file, and remove it before
 installing the headers. Drop when node-gyp supports tar 8.
+
+## `zod@4.6.7.patch`
+
+MCP tool arguments: `z.fromJSONSchema` compiled `pattern` and `patternProperties`
+without the `u` flag, so `\p{L}` or an emoji class meant literal characters and
+valid arguments for a Zod-based server's tool were refused. The patch compiles
+each pattern with `u`, as JSON Schema specifies, and falls back to no flags for
+sources only valid without it (`[\w-.]`). Upstream colinhacks/zod#6751. Drop once
+Zod compiles Unicode patterns itself — check that a `^\p{L}+$` pattern accepts
+`José`.

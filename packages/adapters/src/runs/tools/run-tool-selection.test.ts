@@ -3,6 +3,7 @@ import { agentConnectionTools } from "../../tools/builtin.tool-definition.js";
 import {
   BUILTIN_AGENT_TOOL_NAMES,
   COMPUTER_TOOL_NAMES,
+  devSandboxAvailability,
   selectBuiltinToolsForRun,
   unavailableBuiltinToolReasons,
 } from "./run-tool-selection.js";
@@ -13,18 +14,43 @@ const knownBuiltins = new Set([
   ...agentConnectionTools.map((tool) => tool.name),
 ]);
 
+describe("devSandboxAvailability", () => {
+  it("distinguishes missing connections from lookup failures and account overrides", async () => {
+    const check = (
+      resolveDevSandboxConnection: Parameters<
+        typeof devSandboxAvailability
+      >[0]["resolveDevSandboxConnection"],
+    ) => devSandboxAvailability({ resolveDevSandboxConnection }, "user", "docker");
+    expect(await check(async () => null)).toEqual({ available: false, missingProvider: "docker" });
+    expect(
+      await check(async () => {
+        throw new Error("lookup failed");
+      }),
+    ).toEqual({
+      available: false,
+      missingProvider: undefined,
+    });
+    expect(
+      await check(async () => ({ kind: "boat", ownConnection: true, connectionUserId: "user" })),
+    ).toEqual({
+      available: true,
+      missingProvider: undefined,
+    });
+  });
+});
+
 describe("unavailableBuiltinToolReasons", () => {
-  it("explains a group thread's missing message_bot and points to handoff_to_bot", () => {
+  it("explains a group thread's missing message_bot and points to message_group", () => {
     const reasons = unavailableBuiltinToolReasons({ groupId: "g", trigger: "user" }, [
-      { name: "handoff_to_bot" },
+      { name: "message_group" },
     ]);
 
     expect(reasons.message_bot).toBe(
-      "message_bot is not available in group threads. Use handoff_to_bot with the group_id and the member's bot_id instead.",
+      "message_bot is not available in group threads. Use message_group with the member's bot_id instead.",
     );
   });
 
-  it("does not point to handoff_to_bot when the run was not offered it", () => {
+  it("does not point to message_group when the run was not offered it", () => {
     const reasons = unavailableBuiltinToolReasons({ groupId: "g", trigger: "user" }, none);
 
     expect(reasons.message_bot).toBe("message_bot is not available in group threads.");
@@ -131,6 +157,24 @@ describe("unavailableBuiltinToolReasons", () => {
     );
     expect(reasons.read_file).toBe("read_file is turned off for this bot.");
     expect(reasons).not.toHaveProperty("web_search");
+  });
+
+  it("explains a missing sandbox connection only when confirmed and preserves bot settings", () => {
+    const options = { groupId: null, trigger: "user", sandboxProviderWithoutConnection: "docker" };
+    const reason = unavailableBuiltinToolReasons(options, none).sandbox;
+    expect(reason).toContain("docker");
+    expect(reason).toContain("Boat");
+    expect(reason).not.toContain("fake");
+    expect(unavailableBuiltinToolReasons(options, [{ name: "sandbox" }])).not.toHaveProperty(
+      "sandbox",
+    );
+    expect(
+      unavailableBuiltinToolReasons({ ...options, disabledBuiltinTools: ["sandbox"] }, none)
+        .sandbox,
+    ).toContain("turned off");
+    expect(
+      unavailableBuiltinToolReasons({ groupId: null, trigger: "user" }, none),
+    ).not.toHaveProperty("sandbox");
   });
 
   it("gives no reason to a tool that was offered", () => {

@@ -7,7 +7,7 @@ use ActionRow, SettingsPage, SettingsSection, SettingsRow, SettingsValue, Settin
 use PersonRow, RowMenuButton from "../ui/person.contract"
 use TextField from "../ui/fields.contract"
 
-fn roleBadges(role: string): string[] = role == "owner" ? ["Owner"] : role == "admin" ? ["Admin"] : []
+fn roleBadges(role: string): string[] = role == "owner" ? ["Owner"] : role == "admin" ? ["Admin"] : role == "guest" ? ["Guest"] : []
 
 fn memberNamed(members: OrgMember[], id: string): OrgMember = match first(members.filter(m => m.id == id)) { case some(m) => m, case none => OrgMember(id=id, name="", email="", initial="", role="member", manageable=false, roleChangeable=false) }
 
@@ -185,7 +185,7 @@ component OrganizationPane
         testId="org-invitation-cancel"
         text "Cancel invitation"
     dialog id="remove-org-member" role="alertdialog" aria-label=`Remove ${member.name}?`
-      text "Spaces only they use pass to you."
+      text "They lose access to all spaces in this organization. Any spaces they own pass to another member or to you."
       button press=remove destructive=true commandfor="remove-org-member" command="close"
         testId="org-member-remove-confirm"
         text "Remove"

@@ -10,6 +10,11 @@ describe("teachCaptureKey", () => {
     expect(teachCaptureKey("ArrowLeft")).toBe("ArrowLeft");
   });
 
+  it("captures and types a single character outside the basic multilingual plane", () => {
+    expect(teachCaptureKey("𠮷")).toBe("𠮷");
+    expect(computerInputForDomKey("𠮷")).toEqual({ kind: "clipboard", text: "𠮷" });
+  });
+
   it("ignores modifiers and unmapped keys", () => {
     expect(teachCaptureKey("a", { metaKey: true })).toBeNull();
     expect(teachCaptureKey("Shift")).toBeNull();

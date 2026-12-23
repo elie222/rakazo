@@ -4,6 +4,7 @@ import { Pressable, StyleSheet, Text } from "react-native";
 import { mobileTokens } from "../../lib/appearance/appearance";
 import { useThemedStyles } from "../../lib/native/native";
 import { iosAtLeast } from "../../lib/native/native-controls";
+import type { VoicePlaybackState } from "../../lib/voice/voice";
 import {
   getVoicePlaybackState,
   pauseVoicePlayback,
@@ -13,6 +14,12 @@ import {
 } from "../../lib/voice/voice";
 import { GlassSurface } from "../native/glass-surface";
 import { NativeSymbol } from "../native/native-symbol";
+import { SpeechRateButton } from "../voice/speech-rate-button";
+
+/** True when the mini-player should show: active read-aloud not already owned by CallCard. */
+export function showsVoicePlayerBar(playback: VoicePlaybackState): boolean {
+  return playback.status !== "idle" && !playback.callId;
+}
 
 /**
  * Pause / Resume / Stop for a reply that is being spoken. Rendered only while
@@ -29,7 +36,7 @@ export function VoicePlayerBar({
   const styles = useThemedStyles(createStyles);
   const tokens = mobileTokens();
   const playback = useSyncExternalStore(subscribeVoicePlayback, getVoicePlaybackState);
-  if (playback.status === "idle") return null;
+  if (!showsVoicePlayerBar(playback)) return null;
 
   const speakerColor = playback.speaker?.color ?? tokens.foreground;
   const paused = playback.status === "paused";
@@ -40,6 +47,7 @@ export function VoicePlayerBar({
       <Text numberOfLines={1} style={[styles.name, { color: speakerColor }]}>
         {playback.speaker?.name || t`Bot`}
       </Text>
+      <SpeechRateButton color={tokens.foreground} />
       {paused ? (
         <VoiceControlButton
           accessibilityLabel={t`Play`}

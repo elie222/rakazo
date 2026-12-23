@@ -12,6 +12,7 @@ import { ComposerReplyPreview } from "./composer-reply-preview";
 
 vi.mock("../../lib/artifacts/artifact-open", () => ({ imageArtifactUri: vi.fn() }));
 vi.mock("../../lib/appearance/appearance", () => ({ mobileTokens: () => lightTokens }));
+vi.mock("../../lib/native/native", () => ({ useMobileTokens: () => lightTokens }));
 vi.mock("../native/native-symbol", () => ({
   NativeSymbol: ({ ios, color, size }: { ios: string; color: string; size: number }) =>
     createElement("i", { "data-symbol": ios, "data-color": color, "data-size": size }),

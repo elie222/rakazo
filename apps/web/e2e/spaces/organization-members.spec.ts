@@ -62,7 +62,7 @@ test("an owner invites someone to the organization, who joins with a private Spa
   await expect(members.getByTestId("settings-page-title")).toHaveText("Members");
   await members.getByRole("textbox", { name: "Email" }).fill(inviteeEmail);
   await members.getByRole("button", { name: "Invite", exact: true }).click();
-  await expect(ownerPage.getByText("Invitation sent")).toBeVisible();
+  await expect(ownerPage.getByText("Invitations sent")).toBeVisible();
   const invitation = await lastEmailTo(inviteeEmail, /invited you/);
   const joinUrl = invitation.text.match(/https?:\/\/\S+\/join\/\S+/)?.[0];
   expect(joinUrl).toBeTruthy();
@@ -103,9 +103,32 @@ test("an owner invites someone to the organization, who joins with a private Spa
   settings = await openUserSettings(ownerPage, "organization");
   await expect(settings.getByRole("button", { name: /^Members/ })).toContainText("2");
   await settings.getByRole("button", { name: /^Members/ }).click();
-  await expect(settings.getByText("Bob Invitee")).toBeVisible();
+  await expect(
+    settings.getByRole("list", { name: "Members" }).getByText("Bob Invitee"),
+  ).toBeVisible();
   await expect(settings.getByText("Invited", { exact: true })).toHaveCount(0);
   await captureScreenshot(ownerPage, testInfo, "org-members");
+
+  await test.step("the owner limits who can join to an allowed domain", async () => {
+    const membersPage = settings.getByTestId("organization-members");
+    await membersPage.getByRole("textbox", { name: "Allowed domain" }).fill("rakazo.test");
+    await membersPage.getByRole("button", { name: "Add", exact: true }).click();
+    const remove = membersPage.getByRole("button", { name: "Remove rakazo.test" });
+    await expect(remove).toBeVisible();
+    await expect(
+      membersPage.getByText("Only email addresses on these domains can join."),
+    ).toBeVisible();
+    await membersPage.getByRole("textbox", { name: "Email" }).fill(`outside-${stamp}@example.test`);
+    await membersPage.getByRole("button", { name: "Invite", exact: true }).click();
+    await expect(
+      membersPage.getByText(
+        "Only email addresses on this organization's allowed domains can be invited",
+      ),
+    ).toBeVisible();
+    await captureScreenshot(ownerPage, testInfo, "org-allowed-domains");
+    await remove.click();
+    await expect(remove).toHaveCount(0);
+  });
 
   await test.step("the owner can connect an app for Acme and the member sees it read-only", async () => {
     await ownerPage.keyboard.press("Escape");
@@ -116,11 +139,11 @@ test("an owner invites someone to the organization, who joins with a private Spa
     const ownerDetail = ownerIntegrations.getByTestId("connection-detail");
     const availableTo = ownerDetail.getByRole("combobox", { name: "Available to" });
     await expect(availableTo).toHaveText("Just me");
-    await chooseOption(availableTo, "Acme");
+    await chooseOption(availableTo, "Everyone in Acme Organization");
     await captureScreenshot(ownerPage, testInfo, "organization-app-owner-picker");
     await ownerDetail.getByRole("button", { name: "Connect", exact: true }).click();
     await expect(ownerDetail.getByText("Organization", { exact: true })).toBeVisible();
-    await expect(availableTo).toHaveText("Acme");
+    await expect(availableTo).toHaveText("Everyone in Acme Organization");
     await expect(ownerDetail.getByRole("button", { name: "Add another" })).toBeVisible();
     await captureScreenshot(ownerPage, testInfo, "organization-app-owner-account");
     await ownerIntegrations.getByRole("button", { name: "Close integrations" }).click();
@@ -129,7 +152,7 @@ test("an owner invites someone to the organization, who joins with a private Spa
     const memberIntegrations = inviteePage.getByRole("dialog", { name: "Integrations" });
     const shared = memberIntegrations.getByTestId("connection-tile-gmail");
     await expect(shared.getByText("Organization", { exact: true })).toBeVisible();
-    await shared.getByRole("button", { name: "Added", exact: true }).click();
+    await shared.getByRole("button", { name: "Added: Gmail", exact: true }).click();
     const memberDetail = memberIntegrations.getByTestId("connection-detail");
     await expect(memberDetail.getByText("Organization", { exact: true })).toBeVisible();
     await expect(memberDetail.getByRole("textbox", { name: "Account label" })).toHaveCount(0);

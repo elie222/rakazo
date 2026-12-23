@@ -98,13 +98,16 @@ export async function lockRoutineItemScope(tx: Prisma.TransactionClient, runId: 
       spaceId: true,
       userId: true,
       botId: true,
-      thread: { select: { botId: true, groupId: true, externalConversationId: true } },
+      thread: {
+        select: { botId: true, memberBotId: true, groupId: true, externalConversationId: true },
+      },
     },
   });
   if (
     !run?.routineId ||
     run.trigger !== "routine" ||
-    run.thread.botId !== run.botId ||
+    // The bot's own chat: its shared one or a member's private one.
+    (run.thread.botId ?? run.thread.memberBotId) !== run.botId ||
     run.thread.groupId ||
     run.thread.externalConversationId
   )

@@ -45,7 +45,10 @@ describe("routineRunUsesOwnerComputer", () => {
   };
   const prisma = (row: object | null, taskPrompt = prompt, eventRoutines = 0) =>
     ({
-      routine: { findUnique: async () => row, count: async () => eventRoutines },
+      routine: {
+        findUnique: async () => row,
+        findMany: async () => Array.from({ length: eventRoutines }, () => ({ botId: "bot-1" })),
+      },
       task: { findUnique: async () => ({ prompt: taskPrompt }) },
       thread: {
         findUnique: async ({ where }: { where: { id: string } }) => ({
@@ -58,7 +61,7 @@ describe("routineRunUsesOwnerComputer", () => {
     expect(await routineRunUsesOwnerComputer(prisma(routine), run)).toBe(true);
   });
 
-  it("refuses once a skill newly matches, as the run's text then differs", async () => {
+  it("refuses a previously expanded task whose text differs from the approved prompt", async () => {
     const fired = expandSkillReferencesInPrompt("Send the @report", [skill("report", "Upload.")]);
     const approved = {
       ...routine,

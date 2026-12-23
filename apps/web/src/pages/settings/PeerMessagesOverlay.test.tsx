@@ -66,6 +66,7 @@ import { PeerMessagesOverlay } from "./PeerMessagesOverlay";
 let scrollHeight: MockInstance<() => number>;
 let clientHeight: MockInstance<() => number>;
 beforeEach(() => {
+  document.documentElement.dataset.theme = "light";
   scrollHeight = vi.spyOn(HTMLElement.prototype, "scrollHeight", "get");
   clientHeight = vi.spyOn(HTMLElement.prototype, "clientHeight", "get");
 });
@@ -76,6 +77,7 @@ let queryClient: QueryClient | undefined;
 afterEach(() => {
   act(() => root?.unmount());
   queryClient?.clear();
+  delete document.documentElement.dataset.theme;
   document.body.innerHTML = "";
   api.messages.mockReset();
 });
@@ -113,10 +115,10 @@ async function open(onClose = () => undefined, cachedHistory?: ReturnType<typeof
         <PeerMessagesOverlay
           botId="chief"
           botName="Chief"
-          botColor="blue"
+          botColor="#123456::wear_mail.none.pilot"
           peerBotId="peer"
           peerBotName="Researcher"
-          peerBotColor="green"
+          peerBotColor="#345678::shape_3"
           onClose={onClose}
         />
       </QueryClientProvider>,
@@ -154,6 +156,12 @@ it("opens a long exchange at its latest message", async () => {
   const { transcript } = await open();
 
   expect(transcript.textContent).toContain("note 39");
+  const names = Array.from(document.querySelectorAll<HTMLElement>("span")).filter(
+    (node) => node.textContent === "Chief" || node.textContent === "Researcher",
+  );
+  expect(names.map((node) => node.style.color)).toEqual(
+    expect.arrayContaining(["rgb(18, 52, 86)", "rgb(52, 86, 120)"]),
+  );
   expect(transcript.scrollTop).toBe(5_000);
 });
 

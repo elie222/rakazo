@@ -1,12 +1,15 @@
 import type { RunErrorKind } from "@rakazo/contracts";
 import {
   COMPUTER_DAMAGED_ERROR,
+  COMPUTER_DISK_TOO_LARGE_ERROR,
+  COMPUTER_OWN_ACCOUNT_ERROR,
   COMPUTER_PROVIDER_UNAVAILABLE_ERROR,
   COMPUTER_RATE_LIMIT_ERROR,
   COMPUTER_RECOVERY_REQUIRED_ERROR,
   COMPUTER_START_FAILED_ERROR,
   COMPUTER_UNRESPONSIVE_ERROR,
   isComputerAllowanceUsed,
+  isDrainingModelInstance,
   providerQuotaResetAt,
 } from "@rakazo/contracts";
 import { stuckWorkStatusMessages } from "./stuck-work.js";
@@ -27,6 +30,9 @@ export const MODEL_OUTPUT_CUT_ERROR = "The model hit its output limit before fin
 export const MODEL_CONTEXT_TOO_SMALL_ERROR =
   "This model's context window is too small. Choose another model.";
 
+export const MODEL_REQUIRED_CONTEXT_ERROR =
+  "This request is too large for the model. Send less content or choose a model with a larger context window.";
+
 /** An MCP server asked to keep tool results whole, and one result still does not fit. */
 export const VERBATIM_TOOL_RESULT_TOO_LARGE_ERROR =
   "This server's tool result does not fit the model. Turn off Keep tool results whole for that server, or choose another model.";
@@ -40,6 +46,8 @@ export const MISSING_MODEL_RUN_ERROR = "Connect a model in Settings before runni
 /** A sign-in that cannot be renewed. Worded so `isModelCredentialRejected` moves a run to its backup model. */
 export const MODEL_SIGN_IN_EXPIRED_ERROR =
   "The sign-in token expired or was revoked. Connect that model provider again.";
+const MODEL_SIGN_IN_EXPIRED_SUMMARY =
+  "Your model provider signed you out. Sign in again to keep using it.";
 
 /** A deployment model run while the organization has not chosen Rakazo credits. */
 export const HOSTED_MODEL_CREDITS_REQUIRED_ERROR =
@@ -142,7 +150,6 @@ const MODEL_OUTPUT_RUN_ERRORS = new Set([
 /** App advice whose fix is connecting a model. */
 const MODEL_CONNECTION_RUN_ERRORS = new Set([
   MISSING_MODEL_RUN_ERROR,
-  MODEL_SIGN_IN_EXPIRED_ERROR,
   HOSTED_MODEL_CREDITS_REQUIRED_ERROR,
   MODEL_CREDITS_EXHAUSTED_ERROR,
   MODEL_UNPRICED_FOR_CREDITS_ERROR,
@@ -154,9 +161,11 @@ const APP_RUN_ERRORS = new Set([
   MODEL_CREDIT_CAP_REACHED_ERROR,
   COMPUTER_RATE_LIMIT_ERROR,
   COMPUTER_PROVIDER_UNAVAILABLE_ERROR,
+  COMPUTER_OWN_ACCOUNT_ERROR,
   COMPUTER_UNRESPONSIVE_ERROR,
   COMPUTER_START_FAILED_ERROR,
   COMPUTER_DAMAGED_ERROR,
+  COMPUTER_DISK_TOO_LARGE_ERROR,
   COMPUTER_RECOVERY_REQUIRED_ERROR,
   RUN_ORIGIN_UNAUTHORIZED_ERROR,
   ...stuckWorkStatusMessages(),
@@ -226,20 +235,23 @@ export function parseModelFallbackFailure(
     record.modelFallbackVersion !== 1 ||
     typeof record.primaryError !== "string" ||
     !Array.isArray(record.backups) ||
-    record.backups.length === 0 ||
-    !record.backups.every((item: unknown) => {
-      const outcome = asRecord(item);
-      return (
-        typeof outcome.provider === "string" &&
-        typeof outcome.modelId === "string" &&
-        typeof outcome.reason === "string" &&
-        (outcome.status === "failed" || outcome.status === "skipped")
-      );
-    })
+    record.backups.length === 0
   ) {
     return undefined;
   }
-  return { primaryError: record.primaryError, backups: record.backups as ModelBackupOutcome[] };
+  const backups: ModelBackupOutcome[] = [];
+  for (const item of record.backups) {
+    const { provider, modelId, reason, status } = asRecord(item);
+    if (
+      typeof provider !== "string" ||
+      typeof modelId !== "string" ||
+      typeof reason !== "string" ||
+      (status !== "failed" && status !== "skipped")
+    )
+      return undefined;
+    backups.push({ provider, modelId, status, reason });
+  }
+  return { primaryError: record.primaryError, backups };
 }
 
 /**
@@ -279,6 +291,9 @@ export function isMalformedToolCallArguments(details: string): boolean {
 const MODEL_GARBLED_OUTPUT =
   /^(?:(?:Provider (?:finish_reason|stopped with)|Unhandled stop reason): (?:MALFORMED_(?:RESPONSE|FUNCTION_CALL)|(?:network_)?error)$|Provider returned an empty response\b|[Tt]ool call validation failed\b|Parsing failed\. The model generated output that could not be parsed\b|Upstream request failed: \[api_error\] Upstream response was not valid JSON\b|(?:[\w.]+Error: )?unexpected tokens remaining in message header:)/;
 
+/** The provider's own rules refused this request; the same one is refused again. */
+const MODEL_REQUEST_BLOCKED = /^(?:Codex error: )?Request blocked\.?$/i;
+
 /** The provider cut off the model's reply, such as a half-written tool call, at its output limit. */
 const MODEL_OUTPUT_LIMIT_REACHED = /\bcut ?off by max_(?:completion_|output_)?tokens\b/i;
 
@@ -294,21 +309,48 @@ const MALFORMED_KEY_HEADER =
 const MODEL_UNAVAILABLE =
   /^(?:unsupported|unknown|unrecognized)[ _-]model\b(?![ :]+(?:parameters?|fields?|options?|settings?)\b)|\bmodel\b(?:(?!\.\s)[\s\S]){0,80}?\b(?:not found|does not exist|unavailable|not available|not supported|isn['\u2019]t supported|(?:is|has been) deprecated|does(?: not|n['\u2019]t) support|requires the use of|requires [\w -]{1,30}\bregions?|is hosted outside\b|is not a chat model|only supports (?:the )?(?:\/|[\w ./-]{1,40}\b(?:endpoint|API)\b))|\bnot supported (?:with|by|for) (?:this|the) model\b|^feature 'tool calls' is not (?:currently )?supported\b|^Invalid inference request\. Check the model's supported parameters\b|\bDEGRADED function cannot be invoked\b/i;
 
-export type RunErrorRecovery = "connection" | "model" | "plan";
+const PROVIDER_CONTEXT_OVERFLOW =
+  /context[_ -](?:length|size|window)|maximum context|exceeds the model context|prompt is too long|too many (?:tokens|images)|request too large/i;
+
+const EXPLICIT_SIZE_REFUSAL =
+  /^(?:context_(?:length|size|window)_(?:exceeded|overflow)|exceed_context_size_error|(?:input|prompt)_too_long|request_too_large|too_many_images)$/i;
+const STATUSLESS_CONTEXT_REFUSAL = /^(?:the )?prompt is too long\b/i;
+const PROVIDER_RATE_LIMIT =
+  /rate[_ -]limit|too many requests|tokens? per (?:minute|second)|resource[_ ]?exhausted|request limit reached/i;
+const PROVIDER_QUOTA_SIGNAL = /\b(?:quota|credits?|billing)\b|insufficient[_ ](?:quota|balance)/i;
+
+const PROVIDER_LIMIT_SUMMARIES = {
+  request:
+    "The model provider rejected the request as too large. Send less content or choose another model.",
+  context:
+    "This conversation is too long for the model. Retrying won't help. Start a new chat or shorten your message.",
+  output: MODEL_CONTEXT_TOO_SMALL_ERROR,
+} as const;
+
+function isOutputLimitParam(value: unknown): boolean {
+  return typeof value === "string" && /^max_(?:completion_|output_)?tokens$/.test(value);
+}
+
+export type RunErrorRecovery = "connection" | "signIn" | "model" | "plan";
 
 /**
  * Whether a failed reply the server allows to run again should offer that. A failure with a fix
- * offers only the fix, since the same reply would fail the same way. A garbled or empty answer
- * is the exception and offers both.
+ * offers only the fix, since the same reply would fail the same way. An unusable answer or an overloaded
+ * provider can recover on retry or with another model.
  */
 export function runErrorOffersRetry(error: { recovery?: RunErrorRecovery; retryMayHelp?: true }) {
   return !error.recovery || error.retryMayHelp === true;
 }
 
+export function isPausedModelEndpoint(status: number | undefined, message: string | undefined) {
+  return status === 409 && /\bendpoint is paused\b/i.test(message ?? "");
+}
+
 /**
  * Keep provider diagnostics available without exposing them in the visible summary. `recovery`
  * is the one action that fixes the failure: "connection" opens the model connections (a
- * rejected or capped key, or no model at all) and "model" picks another model (a provider out
+ * rejected or capped key, or no model at all), "signIn" renews the connection whose sign-in
+ * expired, "model" picks another model (a provider out
  * of quota or credits, refusing the model to the account, or unable to serve it), and "plan"
  * opens billing (computer hours spent). Transient failures carry none: their summary already
  * says to try again.
@@ -322,7 +364,7 @@ export function normalizeRunError(
   summary: string;
   details: string;
   recovery?: RunErrorRecovery;
-  /** The answer was garbled or empty, which the same model often gets right the second time. */
+  /** Retrying the same model may work even when another recovery action is offered. */
   retryMayHelp?: true;
   resetAt?: number;
   kind?: RunErrorKind;
@@ -350,12 +392,6 @@ export function normalizeRunError(
       kind: "context",
     };
   }
-  // "429: {...}", "429 {...}", or the model runtime's "<provider> API error (429): {...}".
-  const prefix = trimmed.match(
-    /^(?:[^\n():]{1,60} API error \((\d{3})\):\s*|(\d{3})(?:\s*:\s*|\s+))/,
-  );
-  const body = trimmed.slice(prefix?.[0].length ?? 0);
-  const record = asRecord(parseJson(body));
   const fallback = parseModelFallbackFailure(trimmed);
   if (fallback) {
     // The details below list every model's failure, so the primary's message alone would hide them.
@@ -383,6 +419,9 @@ export function normalizeRunError(
     };
   }
   if (isComputerAllowanceUsed(trimmed)) return { summary: details, details, recovery: "plan" };
+  if (trimmed === MODEL_SIGN_IN_EXPIRED_ERROR) {
+    return { summary: translate(MODEL_SIGN_IN_EXPIRED_SUMMARY), details, recovery: "signIn" };
+  }
   // Preserve only known recovery advice: provider diagnostics can also be plain text.
   if (APP_RUN_ERRORS.has(trimmed)) {
     return MODEL_OUTPUT_RUN_ERRORS.has(trimmed)
@@ -414,6 +453,17 @@ export function normalizeRunError(
       kind: "context",
     };
   }
+  if (
+    trimmed === MODEL_REQUIRED_CONTEXT_ERROR ||
+    trimmed === "Required context exceeds the model context budget"
+  ) {
+    return {
+      summary: translate(MODEL_REQUIRED_CONTEXT_ERROR),
+      details,
+      recovery: "model",
+      kind: "context",
+    };
+  }
   if (MALFORMED_KEY_HEADER.test(trimmed)) {
     return {
       summary: translate("{provider} rejected the API key. Check your connection settings.", {
@@ -424,22 +474,34 @@ export function normalizeRunError(
       kind: "auth",
     };
   }
-  const error = asRecord(record.error);
-  let payload = Object.keys(error).length ? error : record;
-  // Gateways in front of Google pass Google's own error envelope as a JSON string message.
-  const wrapped =
-    typeof payload.message === "string" ? asRecord(asRecord(parseJson(payload.message)).error) : {};
-  if (Object.keys(wrapped).length) payload = wrapped;
-  const message = typeof payload.message === "string" ? payload.message : body;
+  const parsed = readProviderError(trimmed);
+  const { record, payload, message, status } = parsed;
+  const limit = providerRequestLimit(parsed);
+  if (limit !== undefined) {
+    return {
+      summary: translate(PROVIDER_LIMIT_SUMMARIES[limit]),
+      details,
+      recovery: "model",
+      kind: "context",
+      status,
+      providerMessage: message,
+    };
+  }
+  if (MODEL_REQUEST_BLOCKED.test(message)) {
+    return {
+      summary: translate(
+        "The model provider blocked this request. Rephrase it or choose another model.",
+      ),
+      details,
+      recovery: "model",
+      kind: "output",
+      ...(status !== undefined ? { status } : {}),
+      providerMessage: message,
+    };
+  }
   const malformedToolCall =
     isMalformedToolCallArguments(message) ||
     (message !== trimmed && isMalformedToolCallArguments(trimmed));
-  const status =
-    [prefix?.[1], prefix?.[2], record.status, record.code, payload.code, payload.httpCode]
-      .map(Number)
-      .find((value) => Number.isInteger(value) && value >= 100 && value <= 599) ??
-    // Bedrock names its modeled exception instead of reporting the HTTP status.
-    (/^AccessDeniedException\b/.test(trimmed) ? 403 : undefined);
   // Output diagnostics can quote generated text that mentions a timeout or a quota.
   if (
     trimmed === MODEL_OUTPUT_LIMIT_ERROR ||
@@ -467,10 +529,10 @@ export function normalizeRunError(
   const metadata = asRecord(payload.metadata ?? record.metadata);
   const signals = [
     message,
-    JSON.stringify(metadata),
-    JSON.stringify(payload.details ?? ""),
-    ...[payload.type, payload.code, payload.status, payload.param].map((value) =>
-      String(value ?? ""),
+    diagnosticSignal(metadata),
+    diagnosticSignal(payload.details),
+    ...[payload.type, payload.code, payload.status, payload.param].filter(
+      (value) => typeof value === "string" || typeof value === "number",
     ),
   ].join(" ");
   const provider = /\bopenrouter\b|openrouter_/i.test(signals)
@@ -485,6 +547,7 @@ export function normalizeRunError(
   let kind: RunErrorKind | undefined;
   let period: "none" | "daily" | "weekly" | "monthly" | undefined;
   let recovery: RunErrorRecovery | undefined;
+  let retryMayHelp = false;
   let summary = translate("The model provider returned an error.");
   const financialQuota =
     /insufficient[_ ](?:quota|balance)|(?<![a-z])current[_ ]quota|credits?|funds|spend|budget|billing|openrouter_key_limit/i.test(
@@ -492,13 +555,15 @@ export function normalizeRunError(
     );
   // A 429 that resets hours from now is a quota to wait out, not a short rate window.
   const quotaResetAt = status === 429 ? providerQuotaResetAt(trimmed, now) : undefined;
-  if (
-    status !== 413 &&
+  if (isPausedModelEndpoint(status, message)) {
+    recovery = "model";
+    kind = "model";
+    summary = translate(
+      "The model endpoint is paused. Resume it with your provider or choose another model.",
+    );
+  } else if (
     quotaResetAt === undefined &&
-    (status === 429 ||
-      /rate[_ -]limit|too many requests|resource[_ ]?exhausted|request limit reached/i.test(
-        signals,
-      )) &&
+    (status === 429 || PROVIDER_RATE_LIMIT.test(signals)) &&
     // OpenAI's per-minute limits link to billing as a way to raise them.
     (!financialQuota || /\b(?:rpm|tpm)\b/i.test(signals))
   ) {
@@ -516,9 +581,9 @@ export function normalizeRunError(
       /\b(daily|weekly|monthly)\b(?:\s+\w+){0,2}\s+(?:limit|quota|cap|budget)|\b(?:limit|quota)\b[^.]{0,20}?\b(daily|weekly|monthly)\b|\bper[ -](day)\b/i,
     );
     // Some envelopes name the period in a top-level or metadata `limit` field instead.
-    const namedPeriod = /^(daily|weekly|monthly)$/i.exec(
-      String(payload.limit ?? metadata.limit),
-    )?.[1];
+    const limit = payload.limit ?? metadata.limit;
+    const namedPeriod =
+      typeof limit === "string" ? /^(daily|weekly|monthly)$/i.exec(limit)?.[1] : undefined;
     period = limitPeriod?.[3]
       ? "daily"
       : (((limitPeriod?.[1] ?? limitPeriod?.[2] ?? namedPeriod)?.toLowerCase() as
@@ -572,24 +637,15 @@ export function normalizeRunError(
         }).format(resetAt),
       });
     }
-  } else if (
-    typeof payload.param === "string" &&
-    /^max_(?:completion_|output_)?tokens$/.test(payload.param)
-  ) {
+  } else if (isOutputLimitParam(payload.param)) {
     // The model's own output cap is below what every run asks for, so retrying cannot help.
     recovery = "model";
     kind = "context";
-    summary = translate(MODEL_CONTEXT_TOO_SMALL_ERROR);
-  } else if (
-    status === 413 ||
-    /context[_ -](?:length|size|window)|maximum context|exceeds the model context|prompt is too long|too many (?:tokens|images)|request too large/i.test(
-      signals,
-    )
-  ) {
+    summary = translate(PROVIDER_LIMIT_SUMMARIES.output);
+  } else if (PROVIDER_CONTEXT_OVERFLOW.test(signals)) {
+    recovery = "model";
     kind = "context";
-    summary = translate(
-      "This conversation is too long for the model. Retrying won't help. Start a new chat or shorten your message.",
-    );
+    summary = translate(PROVIDER_LIMIT_SUMMARIES.context);
   } else if (status === 429) {
     kind = "rate";
     summary = translate("{provider} is rate limiting requests. Try again shortly.", { provider });
@@ -612,6 +668,7 @@ export function normalizeRunError(
   } else if (
     status === 403 ||
     payload.code === "model_terms_required" ||
+    (status === 400 && /^Model \S+ (?:is not|isn['’]t) included in /i.test(message)) ||
     (!(status !== undefined && status >= 500) &&
       /\b(?:trains?|training) on (?:request|prompt|user|your) data\b/i.test(message))
   ) {
@@ -635,8 +692,11 @@ export function normalizeRunError(
     status === 502 ||
     status === 503 ||
     status === 529 ||
+    (status === undefined && isDrainingModelInstance(signals)) ||
     /overload|over capacity|temporarily unavailable|service unavailable/i.test(signals)
   ) {
+    recovery = "model";
+    retryMayHelp = true;
     summary = translate("{provider} is overloaded right now. Try again in a moment.", { provider });
   } else if (
     // The provider SDKs report a refused or unresolvable host as a bare "Connection error.".
@@ -680,6 +740,7 @@ export function normalizeRunError(
     ...(kind ? { kind } : {}),
     ...(period ? { period } : {}),
     ...(recovery ? { recovery } : {}),
+    ...(retryMayHelp ? { retryMayHelp: true as const } : {}),
     ...(resetAt ? { resetAt } : {}),
     ...(status !== undefined ? { status } : {}),
     providerMessage: message,
@@ -694,6 +755,109 @@ const CONNECT_TIMEOUT = /\bUND_ERR_CONNECT_TIMEOUT\b/;
 /** The error names a transport code for a connection the model server never accepted. */
 export function isUnreachableModelServerError(message: string): boolean {
   return UNREACHABLE_MODEL_SERVER.test(message) || CONNECT_TIMEOUT.test(message);
+}
+
+/** Read request rejection signals without formatting provider metadata or user guidance. */
+export function providerRejection(details: string) {
+  const parsed = readProviderError(details.trim());
+  return {
+    status: parsed.status,
+    requestLimit: providerRequestLimit(parsed),
+    pausedEndpoint: isPausedModelEndpoint(parsed.status, parsed.message),
+  };
+}
+
+/** A skipped backup never received the request. */
+export function modelBillingFailure(
+  error: string | null | undefined,
+): "primary" | "backup" | undefined {
+  if (error) {
+    const fallback = parseModelFallbackFailure(error);
+    if (providerRejection(fallback?.primaryError ?? error).status === 402) return "primary";
+    if (
+      fallback?.backups.some(
+        (b) => b.status === "failed" && providerRejection(b.reason).status === 402,
+      )
+    )
+      return "backup";
+  }
+  return undefined;
+}
+
+function providerRequestLimit({
+  status,
+  message,
+  payload,
+  record,
+}: ReturnType<typeof readProviderError>): keyof typeof PROVIDER_LIMIT_SUMMARIES | undefined {
+  if (status === 413) return "request";
+  if (status !== undefined && status !== 400 && status !== 422) return undefined;
+
+  const raw = asRecord(payload.metadata ?? record.metadata).raw;
+  const upstream = asRecord(raw);
+  const diagnostics = [payload, upstream, asRecord(upstream.error)];
+  if (diagnostics.some(({ param }) => isOutputLimitParam(param))) return "output";
+
+  const codes = diagnostics
+    .flatMap(({ code, type }) => [code, type])
+    .filter((value): value is string => typeof value === "string");
+  if (codes.some((value) => EXPLICIT_SIZE_REFUSAL.test(value))) return "context";
+
+  const messages = [message, raw, ...diagnostics.map((item) => item.message)].filter(
+    (value): value is string => typeof value === "string",
+  );
+  if (
+    messages.some((value) => MALFORMED_TOOL_CALL_ARGUMENTS.test(value)) ||
+    [...codes, ...messages].some(
+      (value) => PROVIDER_RATE_LIMIT.test(value) || PROVIDER_QUOTA_SIGNAL.test(value),
+    )
+  )
+    return undefined;
+  const pattern = status === undefined ? STATUSLESS_CONTEXT_REFUSAL : PROVIDER_CONTEXT_OVERFLOW;
+  if (messages.some((value) => pattern.test(value))) return "context";
+}
+
+function readProviderError(trimmed: string) {
+  // "429: {...}", "HTTP 503 unavailable", or the model runtime's "<provider> API error (429): {...}".
+  const prefix = trimmed.match(
+    /^(?:[^\n():]{1,60} API error \((\d{3})\):\s*|(?:HTTP\s+)?(\d{3})(?:\s*:\s*|\s+|$))/i,
+  );
+  const body = trimmed.slice(prefix?.[0].length ?? 0);
+  const record = asRecord(parseJson(body));
+  const error = asRecord(record.error);
+  let payload = Object.keys(error).length ? error : record;
+  // Gateways in front of Google pass Google's own error envelope as a JSON string message.
+  const wrapped =
+    typeof payload.message === "string" ? asRecord(asRecord(parseJson(payload.message)).error) : {};
+  if (Object.keys(wrapped).length) payload = wrapped;
+  const message = typeof payload.message === "string" ? payload.message : body;
+  const status =
+    [
+      prefix?.[1],
+      prefix?.[2],
+      record.status,
+      record.code,
+      error.status,
+      payload.status,
+      payload.code,
+      payload.httpCode,
+    ]
+      .filter((value) => typeof value === "string" || typeof value === "number")
+      .map(Number)
+      .find((value) => Number.isInteger(value) && value >= 100 && value <= 599) ??
+    // Bedrock names its modeled exception instead of reporting the HTTP status.
+    (/^AccessDeniedException\b/.test(trimmed) ? 403 : undefined);
+  return { record, payload, message, status };
+}
+
+/** Provider JSON can be deeper than the serializer's stack. Keep the rest of the diagnosis. */
+function diagnosticSignal(value: unknown): string {
+  try {
+    return JSON.stringify(value) ?? "";
+  } catch (error) {
+    if (error instanceof RangeError) return "";
+    throw error;
+  }
 }
 
 function parseJson(text: string): unknown {

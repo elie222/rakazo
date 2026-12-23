@@ -145,4 +145,20 @@ describe("composio toolkit directory cache", () => {
     const items = [{ slug: "gmail", name: "Gmail", logo: null, noAuth: false }];
     expect(await cache.get(async () => items)).toBe(items);
   });
+
+  it("ignores stale inflight loads that resolve after invalidate", async () => {
+    const cache = createToolkitDirectoryCache();
+    const stale = deferred<[{ slug: string; name: string; logo: null; noAuth: false }]>();
+    const firstLoad = cache.get(() => stale.promise);
+    cache.invalidate();
+
+    const fresh = [{ slug: "linear", name: "Linear", logo: null, noAuth: false }];
+    const secondLoader = vi.fn(async () => fresh);
+    expect(await cache.get(secondLoader)).toBe(fresh);
+    expect(secondLoader).toHaveBeenCalledOnce();
+
+    stale.resolve([{ slug: "gmail", name: "Gmail", logo: null, noAuth: false }]);
+    await firstLoad;
+    expect(cache.peek()).toBe(fresh);
+  });
 });

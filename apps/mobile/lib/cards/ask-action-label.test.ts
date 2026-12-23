@@ -17,7 +17,7 @@ describe("askActionLabel", () => {
   });
 
   it.each([
-    ["always", "example.test", "Always allow example.test"],
+    ["always", "example.test", "Always allow"],
     ["always", undefined, "Always allow this tool"],
     ["always", "", "Always allow this tool"],
     ["allow", undefined, "Allow once"],
@@ -56,13 +56,13 @@ describe("askActionLabel", () => {
     },
   );
 
-  it("uses the real mobile translator with site interpolation", () => {
+  it("uses the real mobile translator", () => {
     resetI18nForTests("de");
     expect(
       askActionLabel(
         { id: "always", label: "Server label" },
         { approval: true, site: "example.test" },
       ),
-    ).toBe("example.test immer erlauben");
+    ).toBe("Immer erlauben");
   });
 });

@@ -56,7 +56,7 @@ export function retryDelayMs(
 }
 
 /** Longest a client waits to reopen a live stream that ended after it was open. */
-export const RECONNECT_SPREAD_MS = 5_000;
+export const RECONNECT_SPREAD_MS = 15_000;
 
 /**
  * Wait before reopening a live stream that ended after it was open. A deploy ends every client's

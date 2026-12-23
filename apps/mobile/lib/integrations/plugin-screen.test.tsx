@@ -58,6 +58,7 @@ vi.mock("../appearance/appearance", () => ({
 }));
 vi.mock("../native/native", () => ({
   native: {},
+  useMobileTokens: () => ({ destructive: "red", success: "green" }),
   useThemedStyles: (create: () => unknown) => create(),
 }));
 vi.mock("../native/native-controls", () => ({ iosAtLeast: () => false }));
@@ -152,6 +153,10 @@ vi.mock("react-native", () => {
     StyleSheet: { create: (styles: unknown) => styles },
     Alert: { alert: vi.fn() },
     Linking: { openURL: vi.fn() },
+    Platform: {
+      OS: "ios",
+      select: <T,>(values: { ios?: T; default?: T }) => values.ios ?? values.default,
+    },
   };
 });
 
@@ -418,7 +423,14 @@ it("shows inline OAuth client setup when a manageable server needs a client, cop
     }),
     pinned,
   );
-  expect(state.signIn).toHaveBeenCalledWith(expect.any(Function), "server-1");
+  expect(state.signIn).toHaveBeenCalledWith(
+    expect.any(Function),
+    "server-1",
+    needsClient.endpoint,
+    expect.any(AbortSignal),
+    undefined,
+    undefined,
+  );
 });
 
 it("hides inline OAuth setup when the server is not manageable and opens it on MCP_OAUTH_CLIENT_REQUIRED", async () => {

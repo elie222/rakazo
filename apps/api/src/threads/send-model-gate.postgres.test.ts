@@ -1,5 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { RPCHandler } from "@orpc/server/fetch";
+import { serializeModelSecret } from "@rakazo/adapters";
 import type { Actor } from "@rakazo/contracts";
 import { MODEL_REQUIRED_SEND_ERROR } from "@rakazo/core";
 import type { PrismaClient } from "@rakazo/db";
@@ -10,10 +11,12 @@ import {
   createThreadMessage,
   provisionMessagingIdentity,
   runAsSystem,
+  runAsTenant,
 } from "@rakazo/db";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import type { RouterDeps } from "../router.js";
 import { createRouter } from "../router.js";
+import { botsRunOwnModels } from "../routes/shared.js";
 
 const databaseUrl = process.env.DATABASE_URL;
 const enabled = process.env.VERIFY_DATABASE === "1" && Boolean(databaseUrl);
@@ -24,6 +27,7 @@ describe.skipIf(!enabled)("send model gate with a bot's own model (PostgreSQL)",
   let close: () => Promise<void>;
   let actor: Actor;
   let botId: string;
+  let deps: RouterDeps;
   let call: (path: string, input: Record<string, unknown>) => Promise<Response>;
   const enqueue = vi.fn().mockResolvedValue(undefined);
 
@@ -50,7 +54,7 @@ describe.skipIf(!enabled)("send model gate with a bot's own model (PostgreSQL)",
     await system.userModelCredential.create({
       data: { userId: actor.userId, provider: "openrouter", label: "Key", secretId: "fixture" },
     });
-    const deps = {
+    deps = {
       prisma,
       events: createThreadEvents(prisma),
       jobs: { enqueue, cancel: vi.fn(), close: async () => undefined },
@@ -115,6 +119,29 @@ describe.skipIf(!enabled)("send model gate with a bot's own model (PostgreSQL)",
     return ((await response.json()) as { json: { runIds: string[] } }).json.runIds;
   };
 
+  it("queues one task and receipt for a retried chat with a deployment model", async () => {
+    deps.env.deploymentModelConfigured = true;
+    const input = { botId, text: "check delivery dates", clientNonce: randomUUID() };
+    const first = await send(input);
+    expect(first.status).toBe(200);
+    const replay = await send(input);
+    expect(await replay.json()).toEqual(await first.json());
+    const message = await system.message.findFirstOrThrow({
+      where: { clientNonce: input.clientNonce },
+    });
+    const runs = await system.run.findMany({
+      where: { sourceMessageId: message.id },
+      include: { task: true },
+    });
+    expect(runs).toMatchObject([
+      { id: message.runId, status: "queued", task: { prompt: input.text } },
+    ]);
+    const events = await system.event.findMany({
+      where: { runId: message.runId, type: "thread.message.created" },
+    });
+    expect(events).toMatchObject([{ payload: { messageId: message.id, runIds: [message.runId] } }]);
+  });
+
   it("starts a bot's turn on its own connected model, and refuses one without it", async () => {
     const thread = await system.thread.findFirstOrThrow({ where: { botId } });
     // A bot that follows the main model is still refused.
@@ -158,6 +185,72 @@ describe.skipIf(!enabled)("send model gate with a bot's own model (PostgreSQL)",
     );
     expect(enqueue).not.toHaveBeenCalled();
     expect(await userMessages(thread.id)).toBe(1);
+  });
+
+  it("shares credential reads only for matching choices within one send", async () => {
+    const beta = await system.bot.create({
+      data: { spaceId: actor.spaceId, userId: actor.userId, name: "Beta", color: "primary" },
+    });
+    await useModel(botId, "openrouter");
+    await useModel(beta.id, "openrouter");
+    let reads = 0;
+    const reader = prisma.$extends({
+      query: {
+        userModelCredential: {
+          async findMany({ args, query }) {
+            reads++;
+            return query(args);
+          },
+        },
+      },
+    }) as PrismaClient;
+    const check = () =>
+      runAsTenant(actor, () =>
+        botsRunOwnModels({ ...deps, prisma: reader }, actor, [botId, beta.id]),
+      );
+    expect(await check()).toBe(true);
+    expect(reads).toBe(1);
+    await useModel(beta.id, "anthropic");
+    expect(await check()).toBe(false);
+    expect(reads).toBe(3);
+  });
+
+  it("opens a shared connection once for different models and reads it again on the next send", async () => {
+    const { userId, spaceId } = actor;
+    const provider = "openai-compatible";
+    const secret = await system.secret.create({
+      data: { userId, kind: "model", ciphertext: "fixture" },
+    });
+    await system.userModelCredential.create({
+      data: { userId, provider, label: "Shared", secretId: secret.id },
+    });
+    await system.bot.update({
+      where: { id: botId },
+      data: { modelProvider: provider, modelId: "first" },
+    });
+    const beta = await system.bot.create({
+      data: {
+        spaceId,
+        userId,
+        name: "Beta",
+        color: "primary",
+        modelProvider: provider,
+        modelId: "second",
+      },
+    });
+    const load = vi.mocked(deps.secrets.load).mockResolvedValue(
+      serializeModelSecret({
+        kind: "openai_compatible",
+        baseUrl: "https://models.example.test/v1",
+        apiKey: "fixture",
+        enabledModelIds: ["first", "second"],
+      }),
+    );
+    const check = () => runAsTenant(actor, () => botsRunOwnModels(deps, actor, [botId, beta.id]));
+    expect(await check()).toBe(true);
+    expect(load).toHaveBeenCalledTimes(1);
+    expect(await check()).toBe(true);
+    expect(load).toHaveBeenCalledTimes(2);
   });
 
   it("lets a group send through only when every bot it wakes runs its own model", async () => {

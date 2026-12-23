@@ -503,9 +503,11 @@ describe("E2B computer backend", () => {
       if (value.includes("ln -s")) profilesConfigured = true;
       return { stdout: "", stderr: "", exitCode: 0 };
     });
+    const writeFile = vi.fn(async () => []);
     const desktop = {
       sandboxId: "reused-e2b-box",
       commands: { run: command },
+      files: { write: writeFile },
       launch: vi.fn(async () => undefined),
       open: vi.fn(async () => undefined),
     } as unknown as Sandbox;
@@ -529,7 +531,11 @@ describe("E2B computer backend", () => {
     await provider.prepare(computer, context);
     await provider.prepare(computer, context);
 
-    expect(command.mock.calls.every(([value]) => value.includes("apt-get"))).toBe(true);
+    const setup = command.mock.calls.filter(([value]) => !value.includes("rakazo-page-browser"));
+    expect(setup).toHaveLength(2);
+    expect(setup.every(([value]) => value.includes("apt-get"))).toBe(true);
+    // Each start installs the page tools, so a computer that predates them gets them too.
+    expect(writeFile).toHaveBeenCalledTimes(2);
     expect(desktop.launch).not.toHaveBeenCalled();
   });
 

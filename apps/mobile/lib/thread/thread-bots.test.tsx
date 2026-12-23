@@ -77,12 +77,12 @@ describe("thread roster refresh", () => {
     await act(async () => root.render(createElement(Thread, { botId: "bot-2" })));
     const shown = state.mentionBots;
     expect(shown).toEqual(bots);
-    expect(state.rosterLoaded).toBe(false);
+    expect(state.rosterSource).toBeNull();
     await act(async () => {
       await state.refreshMentionBots();
     });
     expect(state.mentionBots).toBe(shown);
-    expect(state.rosterLoaded).toBe(true);
+    expect(state.rosterSource).toBe("live");
   });
 
   it("keeps the newest roster in the cache when an older refresh answers last", async () => {
@@ -122,6 +122,7 @@ describe("thread roster refresh", () => {
       await state.refreshMentionBots();
     });
     expect(state.mentionBots).toEqual(saved);
+    expect(state.rosterSource).toBe("saved");
   });
 
   it("refreshes the group title and mention roster when returning from settings", async () => {

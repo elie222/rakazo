@@ -1,7 +1,12 @@
 import type { ConnectionCatalogItem } from "@rakazo/contracts";
+import type { AdapterContext, AdapterDescriptor } from "./types.js";
 
 export interface ConnectorTool {
   name: string;
+  /** Offer this built-in through find_tool even when normally listed up front. */
+  deferred?: boolean;
+  /** Name before the registry qualified a collision between providers. */
+  providerName?: string;
   /** Former name retained for matching saved approval rules. */
   previousName?: string;
   description: string;
@@ -10,6 +15,8 @@ export interface ConnectorTool {
   outgoingDraft?: OutgoingDraftDescriptor;
   /** Declared effect. `false` forces approval; `true` never relaxes the name-based gate. */
   readOnly?: boolean;
+  /** Set only by the registry for providers that vet tool effects. */
+  readOnlyVetted?: boolean;
   /** Set for adapter-owned tool-discovery / schema-lookup helpers that neither read nor change user data. */
   toolDiscovery?: boolean;
   /** Set when each call confirms a distinct underlying action and cannot be auto-reviewed or always allowed. */
@@ -24,13 +31,24 @@ export interface ConnectorTool {
   appResourceUri?: string;
 }
 
-export interface OutgoingDraftDescriptor {
-  kind: "email" | "message";
+export type OutgoingDraftDescriptor = {
   source: string;
-  keys: { to: string; body: string; subject?: string };
-  defaults?: Record<string, string | boolean>;
-  recipientAlias?: string;
-}
+  defaults?: Record<string, string | boolean | readonly []>;
+  /** Non-editable context arguments (such as a reply thread id) kept untouched when approved. */
+  preservedKeys?: readonly string[];
+} & (
+  | {
+      kind: "email" | "message";
+      keys: { to: string; body: string; subject?: string };
+      recipientAlias?: string;
+    }
+  | {
+      kind: "post";
+      keys: { body: string; replyTo?: string };
+      /** A post's https page before its id, so a reply's card can open the post it answers. */
+      postLink?: string;
+    }
+);
 
 /**
  * Where a batch tool's arguments name the actions it runs: `args[items][i][action]`, each with
@@ -62,6 +80,8 @@ export interface ConnectorRoute {
   connectionId?: string;
   /** Source label for lazy catalog name indexes. Never exposed as a model schema field. */
   catalogGroup?: string;
+  /** Return small argument schemas with search hits when discovery was deferred. */
+  inlineCatalogSchemas?: boolean;
   /** The `ui://` resource that shows this tool's result; see ConnectorApp. */
   appResourceUri?: string;
 }
@@ -102,6 +122,30 @@ export interface ConnectorCapabilities {
   discover: boolean;
   oauth: boolean;
   secretsBrokered: boolean;
+  vetsToolEffects?: boolean;
 }
 
 export type ConnectorCatalogItem = ConnectionCatalogItem;
+
+export interface ConnectorProvider {
+  describe(): AdapterDescriptor<ConnectorCapabilities>;
+  discoverTools(context: AdapterContext): Promise<ConnectorTool[]>;
+  /** Resolve a lazy catalog call to its authoritative authorized tool before approval. */
+  resolveCall?(
+    call: ConnectorCall,
+    context: AdapterContext,
+  ): Promise<{ call: ConnectorCall; tool: ConnectorTool } | undefined>;
+  execute(call: ConnectorCall, context: AdapterContext): AsyncIterable<ConnectorEvent>;
+  /**
+   * The actions a batch call names (see ToolBatch) that this provider declares read-only. Read
+   * only from a provider whose descriptor sets `vetsToolEffects`.
+   */
+  declaredReads?(
+    call: ConnectorCall,
+    actions: readonly string[],
+    context: AdapterContext,
+  ): Promise<ReadonlySet<string>>;
+  /** Release run-scoped state (open sessions) of a run that ended for good on
+   * this worker. A run that ended elsewhere is bounded by the provider itself. */
+  endRun?(runId: string): void;
+}

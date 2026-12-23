@@ -5,6 +5,7 @@ for (const reducedMotion of ["no-preference", "reduce"] as const) {
   test(`reconnect loading follows the motion preference: ${reducedMotion}`, async ({
     page,
   }, testInfo) => {
+    await page.clock.install();
     await page.emulateMedia({ reducedMotion });
     await page.route("**/api/auth/get-session**", (route) =>
       route.fulfill({ status: 503, json: { message: "Simulated outage" } }),
@@ -29,7 +30,10 @@ for (const reducedMotion of ["no-preference", "reduce"] as const) {
     } else {
       await expect(label).toHaveCSS("background-image", /linear-gradient/);
     }
-    await expect(page.getByText("Can't reach the server.")).toBeVisible();
+    const error = page.getByText("Can't reach the server.");
+    await expect(error).toBeHidden();
+    await page.clock.fastForward(45_000);
+    await expect(error).toBeVisible();
     await expect(page.getByRole("button", { name: "Retry now" })).toBeEnabled();
     await captureScreenshot(page, testInfo, `reconnect-loading-${reducedMotion}`);
   });

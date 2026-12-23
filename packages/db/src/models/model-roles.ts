@@ -19,6 +19,7 @@ import { Prisma } from "../database/client.js";
 import { runAsSystemInTransaction } from "../database/row-security.js";
 import { withTransactionRetry } from "../database/transaction-retry.js";
 import { lockSpaceSettings, settingsTarget } from "../spaces/space-settings.js";
+import { personalModelIn } from "./model-credentials.js";
 
 type Scope = { userId: string; spaceId: string };
 /** A model role, or a media one, which keeps only a primary. */
@@ -44,7 +45,7 @@ type RoleOwner = { userId: string; spaceId?: string };
 /** The columns both copies share; the Space's rows are also keyed by its id. */
 type RoleRows = {
   findMany(args: {
-    where: RoleOwner & { role?: string };
+    where: RoleOwner & { role?: string | { in: string[] } };
     orderBy: Array<{ role: "asc" } | { position: "asc" }>;
     select: Record<keyof StoredChoice, true>;
   }): Promise<StoredChoice[]>;
@@ -107,7 +108,39 @@ export async function appliedModelRole(
   role: StoredRole,
   requested?: SettingsScope,
 ): Promise<ModelRoleSettings> {
-  return getModelRole(prisma, await modelRoleTarget(prisma, scope, requested), role);
+  const target = await modelRoleTarget(prisma, scope, requested);
+  return visibleModelRole(prisma, target, role);
+}
+
+function visibleChoices(target: ModelRoleTarget) {
+  // Keep account settings intact for other organizations. Managed choices have no personal key.
+  return { OR: [{ credentialId: null }, { credential: personalModelIn(target) }] };
+}
+
+function visibleModelRole(prisma: RoleClient, target: ModelRoleTarget, role: StoredRole) {
+  const { table, owner } = roleRows(prisma, target);
+  return readModelRole(table, { ...owner, role, ...visibleChoices(target) });
+}
+
+/** Read the three possible media sources together, with the same visibility as appliedModelRole. */
+export async function mediaModelPrimaries(
+  prisma: RoleClient & Pick<PrismaClient, "spaceSettingOverride">,
+  scope: Scope,
+) {
+  const target = await modelRoleTarget(prisma, scope);
+  const { table, owner } = roleRows(prisma, target);
+  const where = {
+    ...owner,
+    ...visibleChoices(target),
+    position: 0,
+    role: { in: ["main", "image", "video"] },
+  };
+  const rows = await table.findMany({ where, orderBy: [{ role: "asc" }], select: storedChoice });
+  const primary = (role: string) => {
+    const row = rows.find((choice) => choice.role === role);
+    return row ? roleChoice(row) : null;
+  };
+  return { main: primary("main"), image: primary("image"), video: primary("video") };
 }
 
 /** The member's own ordered models for a purpose; empty when the deployment's defaults apply. */
@@ -117,8 +150,15 @@ export async function getModelRole(
   role: StoredRole,
 ): Promise<ModelRoleSettings> {
   const { table, owner } = roleRows(prisma, target);
+  return readModelRole(table, { ...owner, role });
+}
+
+async function readModelRole(
+  table: RoleRows,
+  where: RoleOwner & { role: StoredRole },
+): Promise<ModelRoleSettings> {
   const rows = await table.findMany({
-    where: { ...owner, role },
+    where,
     orderBy: [{ position: "asc" }],
     select: storedChoice,
   });
@@ -219,7 +259,11 @@ export async function writeModelRole(
   patch: ModelRoleUpdate,
 ): Promise<ModelRoleSettings> {
   const { table, owner } = roleRows(tx, target);
-  const current = await getModelRole(tx, target, role);
+  const stored = await getModelRole(tx, target, role);
+  const current =
+    stored.primary?.credentialId || stored.backups.some((item) => item.credentialId)
+      ? await visibleModelRole(tx, target, role)
+      : stored;
   const saved = [...(current.primary ? [current.primary] : []), ...current.backups];
   let requestedBackups = patch.backups ?? current.backups;
   let replacementIndex = -1;
@@ -274,10 +318,19 @@ export async function writeModelRole(
         (!primary || modelRoleChoiceKey(backup) !== modelRoleChoiceKey(primary)) &&
         list.findIndex((item) => modelRoleChoiceKey(item) === modelRoleChoiceKey(backup)) === index,
     );
+  // Editing visible fallbacks must leave other Spaces' hidden connections intact.
+  for (const [index, item] of stored.backups.entries()) {
+    if (
+      item.credentialId &&
+      !current.backups.some((row) => modelRoleChoiceKey(row) === modelRoleChoiceKey(item))
+    )
+      backups.splice(index, 0, item);
+  }
+  const storedPrimary = patch.primary === undefined ? stored.primary : primary;
   await table.deleteMany({ where: { ...owner, role } });
   await table.createMany({
     data: [
-      ...(primary ? [{ ...primary, position: 0 }] : []),
+      ...(storedPrimary ? [{ ...storedPrimary, position: 0 }] : []),
       ...backups.map((backup, index) => ({ ...backup, position: index + 1 })),
     ].map((row) => ({
       ...owner,
@@ -290,5 +343,5 @@ export async function writeModelRole(
       creditOfferingId: row.creditOfferingId ?? null,
     })),
   });
-  return getModelRole(tx, target, role);
+  return visibleModelRole(tx, target, role);
 }

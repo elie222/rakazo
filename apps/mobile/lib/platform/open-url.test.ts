@@ -1,11 +1,22 @@
 import { beforeEach, expect, it, vi } from "vitest";
-import { openExternalUrl } from "./open-url";
+import { openExternalUrl, openProviderPage } from "./open-url";
 
-const mocks = vi.hoisted(() => ({ openURL: vi.fn(), openBrowserAsync: vi.fn() }));
-vi.mock("react-native", () => ({ Linking: { openURL: mocks.openURL } }));
+const mocks = vi.hoisted(() => ({
+  openURL: vi.fn(),
+  openBrowserAsync: vi.fn(),
+  platform: { OS: "ios" },
+  sheet: null as null | {
+    open: ReturnType<typeof vi.fn>;
+    addListener: ReturnType<typeof vi.fn>;
+  },
+}));
+vi.mock("react-native", () => ({ Linking: { openURL: mocks.openURL }, Platform: mocks.platform }));
 vi.mock("expo-web-browser", () => ({ openBrowserAsync: mocks.openBrowserAsync }));
+vi.mock("expo-modules-core", () => ({ requireOptionalNativeModule: () => mocks.sheet }));
 
 beforeEach(() => {
+  mocks.platform.OS = "ios";
+  mocks.sheet = null;
   mocks.openURL.mockReset().mockResolvedValue(true);
   mocks.openBrowserAsync.mockReset().mockResolvedValue({ type: "opened" });
 });
@@ -44,4 +55,39 @@ it("settles without a browser fallback when nothing can open the link", async ()
   expect(mocks.openBrowserAsync).not.toHaveBeenCalled();
   mocks.openBrowserAsync.mockRejectedValue(new Error("no browser"));
   await expect(openExternalUrl("https://example.test/")).resolves.toBeUndefined();
+});
+
+it("opens provider pages in a browser tab on Android, where the provider's app would take them", async () => {
+  await openProviderPage("https://chatgpt.com/#settings/Security");
+  expect(mocks.openURL).toHaveBeenCalledWith("https://chatgpt.com/#settings/Security");
+  mocks.platform.OS = "android";
+  mocks.openURL.mockClear();
+  await openProviderPage("https://chatgpt.com/#settings/Security");
+  expect(mocks.openURL).not.toHaveBeenCalled();
+  expect(mocks.openBrowserAsync).toHaveBeenCalledWith("https://chatgpt.com/#settings/Security");
+});
+
+it("keeps Rakazo visible above an Android sheet and reports when it closes", async () => {
+  mocks.platform.OS = "android";
+  let close = () => {};
+  const remove = vi.fn();
+  mocks.sheet = {
+    open: vi.fn().mockResolvedValue(true),
+    addListener: vi.fn((_event: string, listener: () => void) => {
+      close = listener;
+      return { remove };
+    }),
+  };
+  const onClose = vi.fn();
+  await expect(openProviderPage("https://auth.openai.com/codex/device", onClose)).resolves.toBe(
+    true,
+  );
+  expect(mocks.openBrowserAsync).not.toHaveBeenCalled();
+  close();
+  expect(onClose).toHaveBeenCalledOnce();
+  expect(remove).toHaveBeenCalledOnce();
+
+  mocks.sheet.open.mockResolvedValue(false);
+  await expect(openProviderPage("https://auth.openai.com/codex/device")).resolves.toBe(false);
+  expect(mocks.openBrowserAsync).toHaveBeenCalledWith("https://auth.openai.com/codex/device");
 });

@@ -2,6 +2,7 @@ import {
   ModelAccountError,
   ModelOutputError,
   SandboxAllowanceUsedError,
+  SandboxDiskTooLargeError,
   SandboxProviderAccountError,
   SandboxRateLimitError,
   TransientModelError,
@@ -11,7 +12,9 @@ import {
   containsSecret,
   displayName,
   MISSING_TOOL_FINAL_RESPONSE_ERROR,
+  MODEL_SIGN_IN_EXPIRED_ERROR,
   normalizeRunError,
+  parseModelFallbackFailure,
   redactSecrets,
   userRunError,
 } from "@rakazo/core";
@@ -28,6 +31,7 @@ import { pauseRoutineAfterRepeatedFailures } from "../../routines/routine-failur
 import { isStrategicInitiativeRun } from "../../routines/strategic-initiative.js";
 import { rejectedRequestsOf } from "../../runtime/provider-request-shape.js";
 import { returnHelperOutcome } from "../../tasks/background-helpers.js";
+import { BrowserEgressUnavailableError } from "../assembly/run-browser-routing.js";
 import {
   computerNeedsRecovery,
   computerRunError,
@@ -54,15 +58,6 @@ export function handoffEndedTurn(state: Pick<RunState, "handedOff">, error: unkn
   );
 }
 
-/**
- * Groups failures by provider and the kind and status the provider reported, never by message
- * text, which quotes ids and user content.
- */
-function runFailureFingerprint(provider: string, message: string): string[] {
-  const { kind, status } = normalizeRunError(message);
-  return ["run.failed", provider || "unknown", kind ?? "unclassified", String(status ?? "none")];
-}
-
 /** The shape of a request the provider rejected for a reason nothing classified. */
 function requestDetails(error: unknown): { "error.details"?: string } {
   const rejected = rejectedRequestsOf(error);
@@ -77,9 +72,6 @@ function requestDetails(error: unknown): { "error.details"?: string } {
  */
 export async function requeueRunAfterDatabaseOutage(ctx: RunContext): Promise<void> {
   const { deps, runId, workerId, fence } = ctx;
-  if (!ctx.state.terminalCheckpointComplete) {
-    await ctx.computer.checkpoint.flush().catch(() => undefined);
-  }
   const wakeAt = new Date(Date.now() + computerRetryDelay(fence));
   try {
     ctx.state.lease.handedBack = await retryWhileDatabaseUnavailable(
@@ -119,6 +111,7 @@ export async function failRun(
       ...(computerError instanceof AggregateError ? computerError.errors : []),
     ].find(
       (cause) =>
+        cause instanceof BrowserEgressUnavailableError ||
         cause instanceof SandboxRateLimitError ||
         cause instanceof SandboxAllowanceUsedError ||
         cause instanceof SandboxProviderAccountError,
@@ -127,10 +120,7 @@ export async function failRun(
       throw new RunComputerFailedError(computerError);
     error = refusal ?? computerError;
     if (refusal && refusal !== computerError) startFailure = computerError;
-    computerFailed = true;
-  }
-  if (!ctx.state.terminalCheckpointComplete) {
-    await ctx.computer.checkpoint.flush().catch(() => undefined);
+    computerFailed = !(error instanceof BrowserEgressUnavailableError);
   }
   const message = redactSecrets(
     computerFailed ? computerRunError(error) : userRunError(error),
@@ -167,19 +157,40 @@ export async function failRun(
     error: message,
     // A fresh run has fresh tool effect keys. Only offer it when this was the first
     // attempt and its model failed, or answered with nothing usable, before any tool
-    // could have done work. A refused request or a reply cut at its limit would fail again.
+    // could have done work. A refused request or a reply cut at its limit would fail again;
+    // an expired sign-in works once renewed.
     retryable:
       run.trigger === "user" &&
       ctx.fence === 1 &&
       !ctx.state.toolStarted &&
       partialReply.length === 0 &&
       (error instanceof TransientModelError ||
+        message === MODEL_SIGN_IN_EXPIRED_ERROR ||
         (error instanceof ModelOutputError && normalizeRunError(message).retryMayHelp === true)),
     ...(partialReply.length > 0 ? { partialReply } : {}),
   });
   if (!failed) return;
+  const active = model.active;
+  const fallback = parseModelFallbackFailure(message);
+  const activeFailure = fallback?.backups.findLast(
+    (item) =>
+      item.status === "failed" &&
+      item.provider === active["model.provider"] &&
+      item.modelId === active["model.id"],
+  );
+  const { kind, status } = normalizeRunError(activeFailure?.reason ?? message);
+  const failureFields = {
+    "run.outcome": "failed",
+    "run.failure": error instanceof Error ? error.name : "UnknownFailure",
+    ...(kind ? { "run.failureKind": kind } : {}),
+    ...(status !== undefined ? { "run.failureStatus": status } : {}),
+    "run.toolStarted": ctx.state.toolStarted === true,
+    ...active,
+  };
+
   if (
-    (computerFailed && !(error instanceof SandboxProviderAccountError)) ||
+    (error instanceof SandboxProviderAccountError ? error.ownAccount : computerFailed) ||
+    (error instanceof BrowserEgressUnavailableError && error.cause === undefined) ||
     error instanceof TransientModelError ||
     error instanceof ModelAccountError ||
     error instanceof ModelOutputError ||
@@ -191,10 +202,8 @@ export async function failRun(
     // a spent computer allowance and a computer awaiting Recover are not server faults; the
     // run error tells the user.
     getLogger().warn("run.failed", {
-      "run.outcome": "failed",
-      "run.failure": error instanceof Error ? error.name : "UnknownFailure",
+      ...failureFields,
       reason: message,
-      ...model.active,
       ...(startFailure
         ? { error: sanitizedError(startFailure, (text) => redactSecrets(text, ctx.secrets)) }
         : {}),
@@ -204,9 +213,13 @@ export async function failRun(
       "run.failed",
       sanitizedError(error, (text) => redactSecrets(text, ctx.secrets)),
       {
-        "run.outcome": "failed",
-        ...model.active,
-        "error.fingerprint": runFailureFingerprint(model.active["model.provider"], message),
+        ...failureFields,
+        "error.fingerprint": [
+          "run.failed",
+          active["model.provider"] || "unknown",
+          kind ?? "unclassified",
+          String(status ?? "none"),
+        ],
         ...requestDetails(error),
       },
     );
@@ -248,9 +261,7 @@ export async function failRun(
   }
   // A chat continuation answers steering; it does not rerun the scheduled task.
   const retrying = await scheduleRoutineRetry(deps, run, error);
-  if (run.trigger === "routine" && !failed.continuationRunId && !retrying) {
-    await deleteEndedRoutine(deps, run);
-  }
+  if (!failed.continuationRunId && !retrying) await finishFailedRun(ctx, message);
   // The user's own model connection failing, or a spent allowance, is theirs to fix; a retry
   // still due gets its chance first.
   if (
@@ -261,7 +272,9 @@ export async function failRun(
       (error instanceof TransientModelError ||
         error instanceof ModelAccountError ||
         error instanceof ModelOutputError)) ||
-      error instanceof SandboxAllowanceUsedError)
+      error instanceof SandboxAllowanceUsedError ||
+      error instanceof SandboxDiskTooLargeError ||
+      computerNeedsRecovery(error))
   ) {
     await pauseRoutineAfterRepeatedFailures(deps, {
       routineId: run.routineId,
@@ -270,13 +283,12 @@ export async function failRun(
       botId: bot.id,
     });
   }
+}
+
+export async function finishFailedRun(ctx: RunContext, message: string) {
+  const { deps, run, bot, thread } = ctx;
   // Nobody asked for a check-in, so its failure is not news to the user.
-  if (
-    runSendsFinishNotification(run.trigger) &&
-    !isStrategicInitiativeRun(run) &&
-    !failed.continuationRunId &&
-    !retrying
-  ) {
+  if (runSendsFinishNotification(run.trigger) && !isStrategicInitiativeRun(run)) {
     await notifyRun(deps, run, {
       kind: "failure",
       title: `${displayName(bot.name, "Bot")} failed`,
@@ -285,4 +297,6 @@ export async function failRun(
       threadId: thread.id,
     });
   }
+  // The failure notification reads the routine's own preference, even on its last run.
+  if (run.trigger === "routine") await deleteEndedRoutine(deps, run);
 }

@@ -46,8 +46,14 @@ function sanitizeValue(value: unknown, key?: string): unknown {
   }
   if (!isPlainObject(value)) return value;
   const keys = Object.keys(value);
-  // Only JSON can carry such a key (Prisma field names cannot); keep colliding keys apart.
-  if (keys.some((key) => sanitizeUtf16ForJson(key) !== key)) return sanitizeJsonValue(value);
+  // Only JSON can carry such a key (Prisma field names cannot); keep colliding keys apart,
+  // then still sanitize entries so sibling name fields do not skip directional-control stripping.
+  if (keys.some((entryKey) => sanitizeUtf16ForJson(entryKey) !== entryKey)) {
+    const repaired = sanitizeJsonValue(value);
+    return isPlainObject(repaired)
+      ? sanitizeEntries(repaired, Object.keys(repaired), key)
+      : repaired;
+  }
   return sanitizeEntries(value, keys, key);
 }
 
@@ -61,7 +67,16 @@ function sanitizeEntries(value: Record<string, unknown>, keys: readonly string[]
     const next = sanitizeValue(value[key], FIELD_OPERATIONS.has(key) && field ? field : key);
     if (next === value[key]) continue;
     out ??= { ...value };
-    out[key] = next;
+    if (key === "__proto__") {
+      Object.defineProperty(out, key, {
+        value: next,
+        enumerable: true,
+        writable: true,
+        configurable: true,
+      });
+    } else {
+      out[key] = next;
+    }
   }
   return out ?? value;
 }

@@ -1,4 +1,4 @@
-import { displayIdentityResult, identitySource } from "@rakazo/core";
+import { displayIdentityResult, identitySource, readWhenSpaceAvailable } from "@rakazo/core";
 import { identityLabels } from "@rakazo/i18n/identity-display";
 import { Directory, File, Paths } from "expo-file-system";
 import { currentApiBase, selectedSpaceId } from "../api/api";
@@ -34,7 +34,7 @@ export type SavedInbox = {
 };
 
 export const SAVED_CHAT_MESSAGES = 100;
-export const SAVED_CHATS = 40;
+export const SAVED_CHATS = 200;
 export const SAVED_INBOXES = 10;
 const LEGACY_ROOT = "saved-chats-v1";
 const ROOT = "saved-chats-v2";
@@ -45,6 +45,13 @@ const folder = cacheFolder(ROOT);
 
 export function savedChatTarget(target: { botId?: string; groupId?: string }): string {
   return target.groupId ? `group:${target.groupId}` : `bot:${target.botId}`;
+}
+
+export function matchesSavedChat(snapshot: MobileSnapshot, target: string, threadId?: string) {
+  return (
+    savedChatTarget(snapshot) === target &&
+    (threadId === undefined || snapshot.threadId === threadId)
+  );
 }
 
 function spaceFile(scope: SavedChatsScope, name: string): File {
@@ -124,6 +131,7 @@ export function writeSavedInbox(
           parentBotId,
           notifyOnFinish,
           threadId,
+          conversationMode,
           updatedAt,
         }) =>
           ({
@@ -140,6 +148,7 @@ export function writeSavedInbox(
             parentBotId,
             notifyOnFinish,
             threadId,
+            conversationMode,
             updatedAt,
           }) as MobileBot,
       ),
@@ -220,10 +229,12 @@ async function withSessionNamespace(scope: VerifiedScope): Promise<SavedChatsSco
   }
 }
 
-export async function liveSavedChatsScope(): Promise<SavedChatsScope | null> {
+export async function liveSavedChatsScope(signal?: AbortSignal): Promise<SavedChatsScope | null> {
+  const session = currentSessionGeneration();
   const saved = await savedChatsScope();
   if (saved) return saved;
-  const verified = await verifiedScope().catch(() => null);
+  const read = async () => (session === currentSessionGeneration() ? verifiedScope() : null);
+  const verified = await (signal ? readWhenSpaceAvailable(read, signal) : read()).catch(() => null);
   return verified ? withSessionNamespace(verified) : null;
 }
 
@@ -247,7 +258,10 @@ export function saveInbox(
 
 export function savedThreadSnapshot(snapshot: MobileSnapshot): MobileSnapshot {
   snapshot = identitySource(snapshot);
-  const { cursor: _cursor, activeRuns: _activeRuns, computer: _computer, ...rest } = snapshot;
+  // Keep the event `cursor` so a reopening that cannot reach threads/get can resume the
+  // subscription from the saved watermark instead of replaying events from -1 (#8448). Replay
+  // from a slightly old cursor is idempotent; runs/computer are live-only and stay stripped.
+  const { activeRuns: _activeRuns, computer: _computer, ...rest } = snapshot;
   return {
     ...rest,
     messages: snapshot.messages.slice(-SAVED_CHAT_MESSAGES).map((message) => ({
@@ -265,14 +279,18 @@ export function savedThreadSnapshot(snapshot: MobileSnapshot): MobileSnapshot {
   };
 }
 
-export function readSavedThread(scope: SavedChatsScope, target: string): MobileSnapshot | null {
+export function readSavedThread(
+  scope: SavedChatsScope,
+  target: string,
+  threadId?: string,
+): MobileSnapshot | null {
   if (!isVerifiedScopeCurrent(scope)) return null;
   try {
     const data = readJson(spaceFile(scope, target), scopeKey(scope, target));
     const snapshot = data?.snapshot as MobileSnapshot | undefined;
     if (
       !snapshot ||
-      savedChatTarget(snapshot) !== target ||
+      !matchesSavedChat(snapshot, target, threadId) ||
       typeof snapshot.threadId !== "string" ||
       !isRows(snapshot.messages) ||
       !snapshot.messages.every(
@@ -303,6 +321,7 @@ function writeSavedFile(
   // An inbox makes room among inboxes and a chat among chats; only chats give way to bytes.
   folder.write(spaceFile(scope, target), text, {
     totalBytes: SAVED_CHATS_MAX_BYTES,
+    bytes,
     evictable: (name) => !isInbox(name),
     counts: [
       { matches: isInbox, max: SAVED_INBOXES },

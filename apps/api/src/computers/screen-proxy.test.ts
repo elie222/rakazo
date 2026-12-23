@@ -34,15 +34,22 @@ function fixture(
     computerId: "computer",
     archivedAt: null as Date | null,
     screenGeneration: 0,
+    conversationMode: "shared",
     computer,
   };
-  const findFirst = vi.fn(async ({ where }) =>
-    Object.entries(where).every(([key, value]) => bot[key as keyof typeof bot] === value)
-      ? bot
-      : null,
-  );
+  // The computer the capability names, while its bot is still the one the capability was for
+  // and its chats are not private.
+  const findFirst = vi.fn(async ({ where }) => {
+    const linked = where.AND[0].OR[0].bots.some;
+    const shared = where.AND[1].OR[1].bots.some;
+    return where.id === bot.computerId &&
+      bot.conversationMode !== shared.conversationMode.not &&
+      Object.entries(linked).every(([key, value]) => bot[key as keyof typeof bot] === value)
+      ? computer
+      : null;
+  });
   const app = new Hono();
-  mountScreenTarget(app, { bot: { findFirst } } as unknown as PrismaClient, secret);
+  mountScreenTarget(app, { computer: { findFirst } } as unknown as PrismaClient, secret);
   const url = addScreenProxyCapability(
     upstream,
     secret,
@@ -115,6 +122,12 @@ describe("screen capability lifecycle authorization", () => {
     else computer.controlLeaseExpiresAt = new Date(0);
     expect((await request()).status).toBe(403);
   });
+  it("stops a link from the bot's shared days once its chats turn private", async () => {
+    const { request, bot } = fixture();
+    expect((await request()).status).toBe(200);
+    bot.conversationMode = "private";
+    expect((await request()).status).toBe(403);
+  });
   it("revokes archived, reassigned, and restored bots", async () => {
     const { request, bot } = fixture();
     bot.archivedAt = new Date();
@@ -166,7 +179,7 @@ describe("screen capability lifecycle authorization", () => {
   });
   it("refuses a body that isn't a path with 403", async () => {
     const app = new Hono();
-    mountScreenTarget(app, { bot: { findFirst: vi.fn() } } as unknown as PrismaClient, secret);
+    mountScreenTarget(app, { computer: { findFirst: vi.fn() } } as unknown as PrismaClient, secret);
     for (const body of ["not json", "null", "{}", '{"path":1}', '{"path":["/novnc"]}']) {
       const response = await app.request(SCREEN_TARGET_ENDPOINT, {
         method: "POST",

@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { pageReply } from "../messages/page-links.js";
 import {
   hasMentionToken,
@@ -6,7 +6,8 @@ import {
   inferHandoffTargetName,
   memberName,
   mentionedGroupBotIds,
-  resolveGroupTargetBotIds,
+  mentionSpans,
+  resolveGroupTargets,
 } from "./group-mentions.js";
 
 const members = [
@@ -37,7 +38,66 @@ describe("hasMentionToken", () => {
   });
 });
 
-describe("resolveGroupTargetBotIds", () => {
+describe("mentionSpans", () => {
+  afterEach(() => vi.unstubAllGlobals());
+
+  it("compiles the pattern for a set of names once", () => {
+    const RealRegExp = globalThis.RegExp;
+    const compiled: string[] = [];
+    vi.stubGlobal("RegExp", function CountingRegExp(...args: unknown[]) {
+      compiled.push(String(args[0]));
+      return new RealRegExp(args[0] as string, args[1] as string);
+    });
+    const names = ["BotA", "Writer"];
+    expect(mentionSpans("Ask @BotA", names).map((span) => span.name)).toEqual(["BotA"]);
+    expect(mentionSpans("Ask @Writer, then @BotA", names).map((span) => span.name)).toEqual([
+      "Writer",
+      "BotA",
+    ]);
+    expect(compiled).toHaveLength(1);
+    expect(compiled[0]).toContain("BotA");
+  });
+});
+
+describe("resolveGroupTargets", () => {
+  const resolveGroupTargetBotIds = (input: Parameters<typeof resolveGroupTargets>[0]) =>
+    resolveGroupTargets(input).botIds;
+  it("allows silence only on broadcasts without a named member or member reply", () => {
+    expect(resolveGroupTargets({ text: "hi", members }, "outsider")).toEqual({
+      botIds: ["a", "b", "c"],
+      namesNobody: true,
+    });
+    expect(resolveGroupTargets({ text: "hi", members }, "a")).toEqual({
+      botIds: ["a"],
+      namesNobody: false,
+    });
+    expect(resolveGroupTargets({ text: "@BotB", members }, "a")).toEqual({
+      botIds: ["b"],
+      alertUserIds: [],
+      namesNobody: false,
+    });
+  });
+  it("respects a person chip even when a bot shares the name and another is a prefix", () => {
+    const roster = {
+      text: "@Sam Lee",
+      members: [
+        { id: "sam", name: "Sam" },
+        { id: "bot", name: "Sam Lee" },
+      ],
+      people: [{ id: "person", name: "Sam Lee" }],
+    };
+    expect(resolveGroupTargets({ ...roster, explicitPeople: ["person"] })).toEqual({
+      botIds: [],
+      alertUserIds: ["person"],
+      namesNobody: false,
+    });
+    expect(resolveGroupTargets({ ...roster, explicitMentions: ["bot"] })).toEqual({
+      botIds: ["bot"],
+      alertUserIds: [],
+      namesNobody: false,
+    });
+  });
+
   it("returns mentioned bots from text", () => {
     expect(
       resolveGroupTargetBotIds({

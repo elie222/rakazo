@@ -8,11 +8,11 @@ export function createSenderQueue() {
   return {
     run<T>(key: string, task: () => Promise<T>): Promise<T> {
       const result = (tails.get(key) ?? Promise.resolve()).then(task);
-      const tail = Promise.allSettled([result]);
-      tails.set(key, tail);
-      void tail.then(() => {
+      const cleanup = () => {
         if (tails.get(key) === tail) tails.delete(key);
-      });
+      };
+      const tail = result.then(cleanup, cleanup);
+      tails.set(key, tail);
       return result;
     },
     /** Whether this sender has work queued or running here. */

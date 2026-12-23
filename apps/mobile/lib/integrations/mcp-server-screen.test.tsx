@@ -58,6 +58,9 @@ vi.mock("expo-router", () => ({
   useLocalSearchParams: () => ({ id: "srv-1" }),
   useRouter: () => ({ back }),
 }));
+vi.mock("react-native-safe-area-context", () => ({
+  SafeAreaView: ({ children }: { children?: ReactNode }) => <div>{children}</div>,
+}));
 vi.mock("../../components/bots/bot-avatar", () => ({ BotAvatar: () => null }));
 vi.mock("@expo/ui/community/menu", () => ({
   MenuView: ({ children }: { children: ReactNode }) => <div>{children}</div>,
@@ -96,6 +99,7 @@ vi.mock("../../components/native/native-segmented-control", () => ({
   ),
 }));
 vi.mock("../../components/settings/settings-group", () => ({
+  useStackedSettings: () => false,
   SettingsFooter: ({ children }: { children: string }) => <p>{children}</p>,
   SettingsGroup: ({ children }: { children?: ReactNode }) => <section>{children}</section>,
   SettingsInputRow: ({
@@ -213,6 +217,7 @@ beforeEach(() => {
         { id: "bot-2", name: "Scout", archivedAt: null },
         { id: "bot-old", name: "Retired", archivedAt: "2026-10-01T00:00:00.000Z" },
       ];
+    if (path === "mcp/servers/spaceAccess") return { spaces: [], servers: [] };
     if (path === "mcp/assignments/all") return [];
     if (path === "mcp/servers/tools")
       return [
@@ -275,6 +280,7 @@ const writes = () =>
         ![
           "mcp/servers/list",
           "bots/list",
+          "mcp/servers/spaceAccess",
           "mcp/assignments/all",
           "approvalRules/effective",
         ].includes(path),
@@ -351,6 +357,73 @@ it("lists the server's tools for their approvals only once they are opened", asy
   expect(container.textContent).toContain("Default");
 });
 
+it("saves an explicit organization selection without changing personal approvals", async () => {
+  server = { ...remote, organization: true, manageable: true, organizationTools: null };
+  await render();
+  await tap("Tool permissions");
+  await act(flush);
+  await tap("Edit organization access");
+  for (const label of ["Allow all current and future tools", "Create issue"]) {
+    await act(async () =>
+      container.querySelector<HTMLInputElement>(`input[aria-label="${label}"]`)!.click(),
+    );
+  }
+  await tap("Save organization access");
+  await act(flush);
+  expect(writes()).toEqual([
+    ["mcp/servers/tools", { id: "srv-1" }],
+    [
+      "mcp/servers/organizationTools",
+      { id: "srv-1", expectedRevision: 1, tools: ["create_issue"] },
+    ],
+  ]);
+});
+
+it("retains unsaved choices after a server refresh without overwriting newer grants", async () => {
+  server = { ...remote, organization: true, manageable: true, organizationTools: [] };
+  await render();
+  await tap("Tool permissions");
+  await act(flush);
+  await tap("Edit organization access");
+  const choice = () =>
+    container.querySelector<HTMLInputElement>('input[aria-label="Create issue"]');
+  await act(async () => choice()!.click());
+  server = { ...server, revision: 2, organizationTools: ["other"] };
+  await act(async () => {
+    await queryClient.invalidateQueries({ queryKey: rpcQuery("mcp/servers/list").queryKey });
+    await flush();
+  });
+  expect(choice()?.checked).toBe(true);
+  await tap("Save organization access");
+  expect(writes().some(([path]) => path === "mcp/servers/organizationTools")).toBe(false);
+  await tap("Cancel");
+  await tap("Edit organization access");
+  expect(choice()?.checked).toBe(false);
+});
+
+it("blocks future tools without probing a shared server with no tools", async () => {
+  server = {
+    ...remote,
+    organization: true,
+    manageable: true,
+    organizationTools: null,
+    health: { ...remote.health, toolCount: 0 },
+  };
+  await render();
+  await tap("Tool permissions");
+  await tap("Edit organization access");
+  await act(async () =>
+    container
+      .querySelector<HTMLInputElement>('input[aria-label="Allow all current and future tools"]')!
+      .click(),
+  );
+  await tap("Save organization access");
+  await act(flush);
+  expect(writes()).toEqual([
+    ["mcp/servers/organizationTools", { id: "srv-1", expectedRevision: 1, tools: [] }],
+  ]);
+});
+
 it("lets the server's startup deadline govern the tools request", async () => {
   await render();
   await tap("Tool permissions");
@@ -412,6 +485,41 @@ it("asks for the OAuth client secret only once a client ID is typed", async () =
       oauthClient: { clientId: "client-placeholder", clientSecret: "secret-placeholder" },
     }),
   ]);
+});
+
+it("offers the OAuth client fields instead of a sign-in the server would refuse", async () => {
+  server = {
+    ...remote,
+    accountOfId: "srv-parent",
+    oauthStatus: "none",
+    health: { ...remote.health, status: "error", code: "MCP_OAUTH_CLIENT_REQUIRED", toolCount: 0 },
+  };
+  await render();
+  expect(container.textContent).toContain("Needs an OAuth client ID");
+  expect(container.textContent).not.toContain("Connect");
+  // The screen opens Advanced itself for a server that needs a client.
+  expect(container.querySelector('input[aria-label="OAuth client ID (optional)"]')).not.toBeNull();
+});
+
+it("lists a server's accounts in another Space but adds them only where it was added", async () => {
+  const account = { ...remote, id: "srv-1-team", name: "Tracker (Team)", accountOfId: "srv-1" };
+  const read = vi.mocked(rpc).getMockImplementation()!;
+  vi.mocked(rpc).mockImplementation((async (path: string, ...rest: unknown[]) =>
+    path === "mcp/servers/list"
+      ? [server, account]
+      : read(path as never, ...(rest as []))) as never);
+
+  server = { ...remote, spaceId: "space-2" };
+  await render();
+  expect(container.textContent).toContain("Tracker (Team)");
+  expect(container.textContent).not.toContain("Add account");
+
+  await act(async () => root.unmount());
+  root = createRoot(container);
+  queryClient.clear();
+  server = remote;
+  await render();
+  expect(container.textContent).toContain("Add account");
 });
 
 it("goes back when the server was deleted elsewhere", async () => {

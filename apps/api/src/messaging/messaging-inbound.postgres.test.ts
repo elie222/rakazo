@@ -3,8 +3,10 @@ import type { MessagingInboundMessage, MessagingSurface } from "@rakazo/adapter-
 import { messagingInboundSettleJob, messagingInboundSettleJobKey } from "@rakazo/adapter-kit";
 import {
   GraphileJobPublisher,
+  inboundDeliveryClientNonce,
   MessagingDelivery,
   messagingAttachmentClientNonce,
+  messagingWakeIdempotencyKey,
   ownerStopKey,
   sealSettleText,
   settleInboundMessage,
@@ -15,6 +17,8 @@ import {
   asSystem,
   createDb,
   createThreadEvents,
+  createThreadMessageInTransaction,
+  ensureMemberThread,
   provisionMessagingIdentity,
   runAsSystem,
   runAsTenant,
@@ -319,7 +323,7 @@ describe.skipIf(!enabled)("connection requests whose send failed (PostgreSQL)", 
     provisioned.push(bot);
     await system.bot.update({ where: { id: bot.botId }, data: { crossSpaceCommunication: true } });
     const identity = await system.messagingIdentity.update({
-      where: { botId: bot.botId },
+      where: { botId_userId: { botId: bot.botId, userId: bot.userId } },
       data: { dmThreadId: `telegram:${address}` },
     });
     return { ...identity, threadId: bot.threadId };
@@ -504,7 +508,7 @@ describe.skipIf(!enabled)("settling a direct message after a restart (PostgreSQL
       provisionMessagingIdentity(db.prisma, { provider: "test", address }),
     );
     const row = await system.messagingIdentity.update({
-      where: { botId: provisioned.botId },
+      where: { botId_userId: { botId: provisioned.botId, userId: provisioned.userId } },
       data: { dmThreadId: `test:${address}` },
       select: { id: true },
     });
@@ -751,6 +755,94 @@ describe.skipIf(!enabled)("settling a direct message after a restart (PostgreSQL
     ).toEqual([{ blocks: [{ kind: "text", text: "here is the clip" }], runId: null }]);
     expect(await system.run.count({ where: { botId: identity.botId } })).toBe(runsBefore);
     expect(jobs.enqueue).not.toHaveBeenCalled();
+  });
+
+  it("settle job does not repeat a message a routine delivered before the bot switched chats", async () => {
+    const handle = `in-${randomUUID()}`;
+    const record = vi.fn();
+    await system.bot.update({
+      where: { id: identity.botId },
+      data: { conversationMode: "private" },
+    });
+    try {
+      const privateChat = await ensureMemberThread(system, identity);
+      await system.$transaction((tx) =>
+        createThreadMessageInTransaction(tx, {
+          threadId: privateChat,
+          role: "user",
+          blocks: [{ kind: "text", text: "routed privately" }],
+          clientNonce: inboundDeliveryClientNonce(
+            "messaging",
+            identity.botId,
+            messagingWakeIdempotencyKey("test", handle),
+          ),
+        }),
+      );
+    } finally {
+      await system.bot.update({
+        where: { id: identity.botId },
+        data: { conversationMode: "shared" },
+      });
+    }
+    await runAsTenant(identity, () =>
+      settleInboundMessage(
+        { prisma: db.prisma, events: createThreadEvents(db.prisma), jobs, delivery: { record } },
+        {
+          provider: "test",
+          handle,
+          identityId: identity.id,
+          ...sentTo(identity),
+          text: "hi",
+          attachments: [],
+        },
+      ),
+    );
+
+    expect(await system.message.count({ where: { clientNonce: `messaging:test:${handle}` } })).toBe(
+      0,
+    );
+  });
+
+  it("settle job keeps a file stored for the private chat out of the shared one it moved to", async () => {
+    const record = vi.fn();
+    const handle = `in-${randomUUID()}`;
+    await system.artifact.create({
+      data: {
+        spaceId: identity.spaceId,
+        userId: identity.userId,
+        botId: identity.botId,
+        memberUserId: identity.userId,
+        name: "private.jpg",
+        mimeType: "image/jpeg",
+        size: 3,
+        hash: "hash-private",
+        storageKey: `storage-${randomUUID()}`,
+        clientNonce: messagingAttachmentClientNonce("test", handle, 0),
+      },
+    });
+    await runAsTenant(identity, () =>
+      settleInboundMessage(
+        { prisma: db.prisma, events: createThreadEvents(db.prisma), jobs, delivery: { record } },
+        {
+          provider: "test",
+          handle,
+          identityId: identity.id,
+          ...sentTo(identity),
+          text: "",
+          attachments: [{ name: "private.jpg", mimeType: "image/jpeg" }],
+        },
+      ),
+    );
+
+    expect(
+      await system.message.findMany({
+        where: { threadId: identity.threadId, clientNonce: `messaging:test:${handle}` },
+        select: { blocks: true },
+      }),
+    ).toEqual([
+      { blocks: [{ kind: "text", text: "[file: private.jpg (unavailable: chat changed)]" }] },
+    ]);
+    expect(record).toHaveBeenCalledOnce();
   });
 
   it("settle job drops a message whose sender re-linked to another bot since", async () => {

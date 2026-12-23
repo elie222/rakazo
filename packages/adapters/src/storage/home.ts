@@ -1,7 +1,9 @@
-import { randomUUID } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import { constants, createWriteStream } from "node:fs";
 import {
   access,
+  chmod,
+  chown,
   lstat,
   mkdir,
   mkdtemp,
@@ -28,7 +30,13 @@ import type {
   WorkspaceExportLimits,
 } from "@rakazo/adapter-kit";
 import { SandboxFileTooLargeError } from "@rakazo/adapter-kit";
-import { fileHandlePath } from "./file-handle-path.js";
+import { bestEffort } from "@rakazo/logging";
+import {
+  fileHandlePath,
+  InvalidHomeFileError,
+  mkdirInDirectory,
+  renameIntoDirectory,
+} from "./file-handle-path.js";
 import {
   isTaggedCacheDirectory,
   shouldSkipPortableWorkspaceFile,
@@ -97,7 +105,12 @@ export class LocalAgentHomeStore implements AgentHomeStore {
    * Fills a staging directory beside the home, then swaps it in. An interruption leaves the
    * previous copy, which the next access restores. Callers hold the bot's write lock.
    */
-  protected async replaceHome(botId: string, fill: (staging: string) => Promise<void>) {
+  protected async replaceHome(
+    botId: string,
+    fill: (staging: string) => Promise<void>,
+    publish: (install: (keepRejected?: boolean) => Promise<void>) => Promise<void> = (install) =>
+      install(),
+  ) {
     await this.recoverInterruptedCommit(botId);
     const dest = this.botDir(botId);
     const parent = path.dirname(dest);
@@ -108,20 +121,31 @@ export class LocalAgentHomeStore implements AgentHomeStore {
     const stopHeartbeat = keepFresh(staging);
     try {
       await fill(staging);
-      await removeTree(previous);
-      if (await pathExists(dest)) await rename(dest, previous);
-      try {
-        await rename(staging, dest);
-      } catch (error) {
-        if (!(await pathExists(dest)) && (await pathExists(previous))) {
-          await rename(previous, dest).catch(() => undefined);
+      await publish(async (keepRejected) => {
+        await removeTree(previous);
+        const backup = keepRejected ? await rejectedHomePath(parent, botId) : previous;
+        if (await pathExists(dest)) await rename(dest, backup);
+        // Once a rejected home is set aside, its marker must never describe
+        // the incoming checkpoint, even if writing the new metadata fails.
+        let setAside = false;
+        try {
+          if (keepRejected) {
+            await rm(this.revisionFile(botId), { force: true });
+            setAside = true;
+          }
+          await rename(staging, dest);
+        } catch (error) {
+          if (!setAside && !(await pathExists(dest)) && (await pathExists(backup))) {
+            await rename(backup, dest).catch(() => undefined);
+          }
+          throw error;
         }
-        throw error;
-      }
-      await removeTree(previous);
+        // Delete the old tree outside the shared lock. The staging name is now free.
+        if (!keepRejected) await moveIfPresent(previous, staging);
+      });
     } finally {
       stopHeartbeat();
-      await rm(staging, { recursive: true, force: true });
+      await removeTree(staging);
     }
   }
 
@@ -129,7 +153,9 @@ export class LocalAgentHomeStore implements AgentHomeStore {
    * A new directory on the data volume for a computer's files on their way into the store.
    * It is touched while in use; call `remove` when done.
    */
-  async createStaging(): Promise<StagingDirectory> {
+  async createStaging(purpose: "export" | "edit" = "export"): Promise<StagingDirectory> {
+    if (purpose === "edit")
+      return createStagingDirectory(path.join(this.root, "homes"), ".staging-");
     return createStagingDirectory(path.join(this.root, "staging"));
   }
 
@@ -138,20 +164,32 @@ export class LocalAgentHomeStore implements AgentHomeStore {
    * has touched them for a while (another process may still be using them), and in the
    * system temp directory, which older releases used, once they also predate this process.
    */
-  async removeStaleStaging(now = Date.now()): Promise<number> {
+  async removeStaleStaging(now = Date.now(), signal?: AbortSignal): Promise<number> {
     const stale = now - STALE_STAGING_MS;
-    const [staged, homes, temporary] = await Promise.all([
-      staleEntries(path.join(this.root, "staging"), isStagingName, stale),
+    const groups = [
+      staleEntries(path.join(this.root, "staging"), isStagingName, stale, signal),
       staleEntries(
         path.join(this.root, "homes"),
         (name) => name.startsWith(".") && name.includes(".staging-"),
         stale,
+        signal,
       ),
-      staleEntries(tmpdir(), isStagingName, Math.min(stale, performance.timeOrigin)),
-    ]);
-    const doomed = [...staged, ...homes, ...temporary];
-    await Promise.all(doomed.map((entry) => rm(entry, { recursive: true, force: true })));
-    return doomed.length;
+      staleEntries(tmpdir(), isStagingName, Math.min(stale, performance.timeOrigin), signal),
+    ];
+    let removed = 0;
+    for (const group of groups) {
+      for await (const entry of group) {
+        if (signal?.aborted) return removed;
+        if (
+          await bestEffort(
+            "remove stale home staging",
+            removeTree(entry).then(() => true),
+          )
+        )
+          removed++;
+      }
+    }
+    return removed;
   }
 
   async revise(botId: string): Promise<string> {
@@ -179,21 +217,27 @@ export class LocalAgentHomeStore implements AgentHomeStore {
 
   async *exportHome(
     botId: string,
-    _context: AdapterContext,
-    { directory = "", ...options }: HomeExportOptions = {},
-  ): AsyncIterable<PortableFile> {
+    { signal }: AdapterContext,
+    options: HomeExportOptions = {},
+  ): AsyncGenerator<PortableFile> {
+    for await (const home of this.exportRoot(botId, signal)) {
+      const expected = safeJoin(home, options.directory ?? "");
+      if ((await resolveExportPath(expected)) !== expected) return;
+      yield* walkFiles(expected, expected, options, signal);
+    }
+  }
+
+  async *exportRoot(botId: string, signal: AbortSignal, _cachedOnly = false) {
+    signal.throwIfAborted();
     await this.waitForBotWrite(botId);
+    signal.throwIfAborted();
     await this.recoverInterruptedCommit(botId);
-    const dir = this.botDir(botId);
     // Resolve the configured store first so a linked home cannot redefine containment.
     const storeRoot = await resolveExportPath(this.root);
     if (!storeRoot) return;
-    const home = await resolveExportPath(dir);
+    const home = await resolveExportPath(this.botDir(botId));
     if (home !== safeJoin(storeRoot, `homes/${botId}`)) return;
-    const expected = safeJoin(home, directory);
-    const root = await resolveExportPath(expected);
-    if (root !== expected) return;
-    yield* walkFiles(root, root, options);
+    yield home;
   }
 
   async readFile(
@@ -242,6 +286,68 @@ export class LocalAgentHomeStore implements AgentHomeStore {
     });
   }
 
+  /** Stage outside the home so a failed write cannot truncate a file or enter another save. */
+  protected async stageHomeEdit(
+    botId: string,
+    edit: { filePath: string; content: string },
+    publish: (install: () => Promise<void>) => Promise<void>,
+  ) {
+    const staging = await this.createStaging("edit");
+    const staged = path.join(staging.path, "edit");
+    try {
+      await writeFile(staged, edit.content, { flag: "wx" });
+      await publish(async () => {
+        await this.recoverInterruptedCommit(botId);
+        const root = this.botDir(botId);
+        if (
+          !edit.filePath ||
+          edit.filePath.includes("\0") ||
+          path.resolve(root, edit.filePath) === path.resolve(root)
+        )
+          throw new InvalidHomeFileError();
+        const full = await containedWritePath(root, edit.filePath);
+        const target = await lstat(full).catch((error: unknown) => {
+          if (!isMissing(error)) throw error;
+          return undefined;
+        });
+        if (target && !target.isFile()) throw new InvalidHomeFileError();
+        const parent = await open(
+          path.dirname(full),
+          constants.O_RDONLY | (constants.O_DIRECTORY ?? 0) | (constants.O_NOFOLLOW ?? 0),
+        );
+        try {
+          const resolvedRoot = await realpath(root);
+          assertContained(resolvedRoot, await fileHandlePath(parent.fd));
+          const existing = await open(
+            full,
+            constants.O_WRONLY | constants.O_NOFOLLOW | (constants.O_NONBLOCK ?? 0),
+          ).catch((error: unknown) => {
+            if (!isMissing(error)) throw error;
+            return undefined;
+          });
+          if (existing) {
+            try {
+              assertContained(resolvedRoot, await fileHandlePath(existing.fd));
+              const info = await existing.stat();
+              if (!info.isFile()) throw new InvalidHomeFileError();
+              const { uid, gid, mode } = info;
+              const replacement = await stat(staged);
+              if (uid !== replacement.uid || gid !== replacement.gid) await chown(staged, uid, gid);
+              await chmod(staged, mode & 0o777);
+            } finally {
+              await existing.close();
+            }
+          }
+          await renameIntoDirectory(staged, parent.fd, path.basename(full));
+        } finally {
+          await parent.close();
+        }
+      });
+    } finally {
+      await staging.remove();
+    }
+  }
+
   async list(botId: string, dirPath: string, _context: AdapterContext) {
     await this.waitForBotWrite(botId);
     await this.recoverInterruptedCommit(botId);
@@ -282,7 +388,16 @@ export class LocalAgentHomeStore implements AgentHomeStore {
 
   /** Deletes this host's copy of a home, an interrupted save's previous copy and its revision. */
   async remove(botId: string): Promise<void> {
-    await this.withBotWrite(botId, () => this.removeCopy(botId));
+    await this.withBotWrite(botId, async () => {
+      await this.removeCopy(botId);
+      const prefix = recoveryPrefix(botId);
+      for await (const entry of staleEntries(
+        path.join(this.root, "homes"),
+        (name) => name.startsWith(prefix),
+        Infinity,
+      ))
+        await removeTree(entry);
+    });
   }
 
   /** `remove` for callers that already hold the bot's write lock. */
@@ -291,6 +406,28 @@ export class LocalAgentHomeStore implements AgentHomeStore {
     // The previous copy first, or a read in between would restore it as the home.
     await removeTree(`${dir}.previous`);
     await removeTree(dir);
+    await this.clearCacheMarkers(botId);
+  }
+
+  /** Rename under the cache lock. Remove the detached trees only after releasing it. */
+  protected async detachIdleCache(botId: string, signal?: AbortSignal, keepRejected = false) {
+    const home = this.botDir(botId);
+    const detached = keepRejected
+      ? await rejectedHomePath(path.dirname(home), botId)
+      : path.join(path.dirname(home), `.staging-${randomUUID()}`);
+    const previous = `${detached}.previous`;
+    // Move the backup first so recovery cannot resurrect it after the current copy goes.
+    if (!(await pathExists(home)) || signal?.aborted) return;
+    const hadPrevious = await moveIfPresent(`${home}.previous`, previous);
+    if (signal?.aborted || !(await moveIfPresent(home, detached))) return;
+    await this.clearCacheMarkers(botId);
+    return async () => {
+      if (hadPrevious) await removeTree(previous);
+      if (!keepRejected) await removeTree(detached);
+    };
+  }
+
+  private async clearCacheMarkers(botId: string) {
     await rm(this.revisionFile(botId), { force: true });
     await rm(this.downloadedFile(botId), { force: true });
   }
@@ -313,7 +450,9 @@ export class LocalAgentHomeStore implements AgentHomeStore {
 
   protected async touchRevision(botId: string) {
     const now = new Date();
-    await utimes(this.revisionFile(botId), now, now).catch(() => undefined);
+    await utimes(this.revisionFile(botId), now, now).catch((error: unknown) => {
+      if (!isMissing(error)) throw error;
+    });
   }
 
   /** When the local copy was last saved, downloaded or used, if it has a revision. */
@@ -324,13 +463,19 @@ export class LocalAgentHomeStore implements AgentHomeStore {
     );
   }
 
-  protected async writeRevision(botId: string, revision = newRevision()) {
+  protected async writeRevision(botId: string, revision = newRevision(), preserveUsage = false) {
     const directory = path.join(this.root, "home-revisions");
     await mkdir(directory, { recursive: true });
     const file = this.revisionFile(botId);
     const temporary = `${file}.${randomUUID()}.tmp`;
     try {
       await writeFile(temporary, revision, "utf8");
+      // Recovery changes bookkeeping, not the last time someone used the home.
+      // Carry the latest reader heartbeat onto the replacement before publishing it.
+      if (preserveUsage) {
+        const { atime, mtime } = await stat(file);
+        await utimes(temporary, atime, mtime);
+      }
       await rename(temporary, file);
     } finally {
       await rm(temporary, { force: true });
@@ -353,10 +498,45 @@ export class LocalAgentHomeStore implements AgentHomeStore {
     return path.join(this.root, "home-revisions", `${path.basename(this.botDir(botId))}.txt`);
   }
 
+  /** Bound the local lifetime of rejected imports and unpublished checkpoints. */
+  async removeRejectedHomes(before: number, signal?: AbortSignal) {
+    const rejected = staleEntries(
+      path.join(this.root, "homes"),
+      (name) => /^\.recovery-[a-f0-9]{64}-[a-zA-Z0-9]{6}$/.test(name),
+      before,
+      signal,
+    );
+    for await (const entry of rejected) {
+      if (signal?.aborted) return;
+      await bestEffort("remove expired rejected home", removeTree(entry));
+    }
+  }
+
+  /** Home keys with a directory in the local cache, for cleanup and migration. */
+  async localHomes(): Promise<string[]> {
+    const entries = await readdir(path.join(this.root, "homes"), { withFileTypes: true }).catch(
+      (error: unknown) => {
+        if (!isMissing(error)) throw error;
+        return [];
+      },
+    );
+    return entries
+      .filter(
+        (entry) =>
+          entry.isDirectory() && !entry.name.startsWith(".") && !entry.name.endsWith(".previous"),
+      )
+      .map((entry) => entry.name)
+      .sort();
+  }
+
   protected async recoverInterruptedCommit(botId: string) {
     const dest = this.botDir(botId);
     const previous = `${dest}.previous`;
     if (!(await pathExists(dest)) && (await pathExists(previous))) await rename(previous, dest);
+  }
+
+  protected isWriting(botId: string) {
+    return this.botWrites.has(botId);
   }
 
   protected async withBotWrite<T>(botId: string, work: () => Promise<T>): Promise<T> {
@@ -459,12 +639,25 @@ async function ensureContainedDirectory(root: string, candidate: string) {
     } catch (error) {
       if (!isMissing(error)) throw error;
       // A concurrent request can make the folder first; a dangling link still fails realpath.
-      await mkdir(next).catch((failure: unknown) => {
-        if (!(failure instanceof Error && "code" in failure && failure.code === "EEXIST")) {
-          throw failure;
-        }
-      });
-      current = await realpath(next);
+      const parent = await open(
+        current,
+        constants.O_RDONLY | (constants.O_DIRECTORY ?? 0) | (constants.O_NOFOLLOW ?? 0),
+      );
+      try {
+        assertContained(resolvedRoot, await fileHandlePath(parent.fd));
+        await mkdirInDirectory(parent.fd, segment).catch((failure: unknown) => {
+          if (!(failure instanceof Error && "code" in failure && failure.code === "EEXIST"))
+            throw failure;
+        });
+        // A concurrent rename may have moved the held directory. Follow that
+        // directory inside the workspace, never a replacement at its old name.
+        const held = await fileHandlePath(parent.fd);
+        assertContained(resolvedRoot, held);
+        current = await realpath(path.join(held, segment));
+        if ((await fileHandlePath(parent.fd)) !== held) throw new InvalidHomeFileError();
+      } finally {
+        await parent.close();
+      }
     }
     assertContained(resolvedRoot, current);
     if (!(await stat(current)).isDirectory()) throw new Error("Path component is not a directory");
@@ -568,6 +761,16 @@ function isMissing(error: unknown): error is NodeJS.ErrnoException {
   return error instanceof Error && "code" in error && error.code === "ENOENT";
 }
 
+async function moveIfPresent(source: string, target: string) {
+  try {
+    await rename(source, target);
+    return true;
+  } catch (error) {
+    if (isMissing(error)) return false;
+    throw error;
+  }
+}
+
 async function pathExists(target: string) {
   try {
     await access(target);
@@ -601,6 +804,7 @@ async function readTraversalFile(
   root: string,
   full: string,
   { skipHidden, maxFileBytes }: HomeExportOptions,
+  signal: AbortSignal,
 ) {
   const handle = await open(
     full,
@@ -615,10 +819,14 @@ async function readTraversalFile(
     const opened = await fileHandlePath(handle.fd);
     assertContained(root, opened);
     if (skipHidden && isHiddenTopEntry(root, opened)) throw new Error("Home entry is hidden");
-    if (maxFileBytes === undefined) return { content: await handle.readFile(), mode: info.mode };
+    signal.throwIfAborted();
+    if (maxFileBytes === undefined)
+      return { content: await handle.readFile({ signal }), mode: info.mode };
     if (info.size > maxFileBytes) return { exceededBytes: info.size };
     // The end offset is inclusive. Read at most one byte beyond the limit to detect growth.
-    const content = await buffer(handle.createReadStream({ end: maxFileBytes, autoClose: false }));
+    const content = await buffer(
+      handle.createReadStream({ end: maxFileBytes, autoClose: false, signal }),
+    );
     return content.length > maxFileBytes
       ? { exceededBytes: content.length }
       : { content, mode: info.mode };
@@ -652,9 +860,12 @@ export interface StagingDirectory {
 }
 
 /** A private directory under `parent` that stays fresh until removed. */
-export async function createStagingDirectory(parent = tmpdir()): Promise<StagingDirectory> {
+export async function createStagingDirectory(
+  parent = tmpdir(),
+  prefix: typeof STAGING_PREFIX | ".staging-" = STAGING_PREFIX,
+): Promise<StagingDirectory> {
   await mkdir(parent, { recursive: true, mode: 0o700 });
-  const directory = await mkdtemp(path.join(parent, STAGING_PREFIX));
+  const directory = await mkdtemp(path.join(parent, prefix));
   const stopHeartbeat = keepFresh(directory);
   return {
     path: directory,
@@ -674,20 +885,34 @@ function keepFresh(directory: string) {
   return () => clearInterval(timer);
 }
 
-function isStagingName(name: string) {
+async function rejectedHomePath(parent: string, botId: string) {
+  return path.join(await mkdtemp(path.join(parent, recoveryPrefix(botId))), botId);
+}
+
+function recoveryPrefix(botId: string) {
+  return `.recovery-${createHash("sha256").update(botId).digest("hex")}-`;
+}
+
+export function isStagingName(name: string) {
   return name.startsWith(STAGING_PREFIX);
 }
 
-async function staleEntries(parent: string, matches: (name: string) => boolean, before: number) {
+// Check freshness after each preceding removal so a resumed writer can refresh its heartbeat.
+async function* staleEntries(
+  parent: string,
+  matches: (name: string) => boolean,
+  before: number,
+  signal?: AbortSignal,
+) {
+  if (signal?.aborted) return;
   const names = await readdir(parent).catch(() => [] as string[]);
-  const found = await Promise.all(
-    names.filter(matches).map(async (name) => {
-      const entry = path.join(parent, name);
-      const info = await lstat(entry).catch(() => undefined);
-      return info?.isDirectory() && info.mtimeMs < before ? entry : undefined;
-    }),
-  );
-  return found.filter((entry): entry is string => entry !== undefined);
+  for (const name of names) {
+    if (signal?.aborted) return;
+    if (!matches(name)) continue;
+    const entry = path.join(parent, name);
+    const info = await lstat(entry).catch(() => undefined);
+    if (info?.isDirectory() && info.mtimeMs < before) yield entry;
+  }
 }
 
 async function copyDir(
@@ -724,15 +949,18 @@ async function* walkFiles(
   root: string,
   current: string,
   options: HomeExportOptions,
+  signal: AbortSignal,
   outputPath = "",
   visited = new Set<string>(),
 ): AsyncGenerator<PortableFile> {
+  signal.throwIfAborted();
   const { skipHidden = false } = options;
   const resolvedCurrent = await exportTarget(root, current, skipHidden);
   if (!resolvedCurrent || visited.has(resolvedCurrent)) return;
   visited.add(resolvedCurrent);
   const entries = await readdir(resolvedCurrent, { withFileTypes: true });
   for (const entry of entries) {
+    signal.throwIfAborted();
     const portablePath = path.posix.join(outputPath, entry.name);
     if (skipHidden && portablePath.startsWith(".")) continue;
     const full = await exportTarget(root, path.join(resolvedCurrent, entry.name), skipHidden);
@@ -741,9 +969,10 @@ async function* walkFiles(
     if (shouldSkipPortableWorkspaceFile(portablePath, info.isDirectory())) continue;
     if (info.isDirectory()) {
       if (await isTaggedCacheDirectory(full)) continue;
-      yield* walkFiles(root, full, options, portablePath, visited);
+      yield* walkFiles(root, full, options, signal, portablePath, visited);
     } else if (info.isFile()) {
-      const file = await readTraversalFile(root, full, options);
+      const file = await readTraversalFile(root, full, options, signal);
+      signal.throwIfAborted();
       if (file.exceededBytes !== undefined) {
         options.onOversizedFile?.(file.exceededBytes);
         continue;

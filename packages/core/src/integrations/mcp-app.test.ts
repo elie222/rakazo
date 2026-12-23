@@ -130,6 +130,24 @@ describe("MCP app host", () => {
     return { session, sent, openLink, offerMessage, onHeight, allowAction };
   }
 
+  it("keeps the host theme and dimensions across partial updates before the view is ready", () => {
+    const { session, sent } = host();
+    const containerDimensions = { maxHeight: 600 };
+    session.updateContext({ containerDimensions });
+    session.receive({ jsonrpc: "2.0", id: 1, method: "ui/initialize" });
+    expect(sent[0]).toMatchObject({
+      result: { hostContext: { theme: "dark", containerDimensions } },
+    });
+
+    session.updateContext({ theme: "light" });
+    session.updateContext({ locale: "en" });
+    session.receive({ jsonrpc: "2.0", method: "ui/notifications/initialized" });
+    expect(sent.at(-1)).toMatchObject({
+      method: "ui/notifications/host-context-changed",
+      params: { theme: "light", locale: "en", containerDimensions },
+    });
+  });
+
   it("answers initialize, then sends the call's input and result only once the view is ready", () => {
     const { session, sent } = host();
     session.receive({

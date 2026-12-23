@@ -136,10 +136,15 @@ export const TABLE_PLANS: Readonly<Record<string, TablePlan>> = {
 
   // Bots, chats and work
   bots: bySpace,
+  bot_members: bySpace,
   bot_sections: bySpace,
   bot_deletions: bySpace,
   bot_email_addresses: { space: `"botId" IN (${SPACE_BOTS})` },
   bot_email_messages: bySpace,
+  email_labels: bySpace,
+  bot_email_message_labels: {
+    space: `"messageId" IN (SELECT m.id FROM bot_email_messages m WHERE m."spaceId" = ANY($1))`,
+  },
   bot_email_sends: { space: `"botId" IN (${SPACE_BOTS})` },
   bot_mcp_servers: bySpace,
   bot_secrets: { space: IN_SPACES, secrets: [{ column: "ciphertext", recordId: rowId }] },
@@ -193,8 +198,19 @@ export const TABLE_PLANS: Readonly<Record<string, TablePlan>> = {
   memory_revisions: {
     space: `"documentId" IN (SELECT d.id FROM memory_documents d WHERE d."spaceId" = ANY($1))`,
   },
+  member_memory_documents: bySpace,
+  member_memory_revisions: {
+    space: `"documentId" IN (SELECT d.id FROM member_memory_documents d WHERE d."spaceId" = ANY($1))`,
+  },
+  memory_suggestions: bySpace,
   artifacts: bySpace,
   pages: bySpace,
+  sidebar_pins: bySpace,
+  collections: bySpace,
+  collection_records: bySpace,
+  collection_record_keys: bySpace,
+  collection_record_relations: bySpace,
+  collection_record_activities: bySpace,
   page_versions: { space: `"pageId" IN (${SPACE_PAGES})` },
   page_images: { space: `"pageId" IN (${SPACE_PAGES})` },
   page_grants: { space: `"pageId" IN (${SPACE_PAGES})` },
@@ -224,6 +240,7 @@ export const TABLE_PLANS: Readonly<Record<string, TablePlan>> = {
   mcp_server_spaces: {
     space: `${IN_SPACES} AND "serverId" IN (${sharedItemIds("mcp_servers")})`,
   },
+  organization_mcp_server_spaces: bySpace,
   agent_skills: SHARED_ITEM,
   agent_skill_spaces: {
     space: `${IN_SPACES} AND "skillId" IN (${sharedItemIds("agent_skills")})`,
@@ -249,7 +266,10 @@ export const TABLE_PLANS: Readonly<Record<string, TablePlan>> = {
   },
   meeting_sessions: bySpace,
   meeting_allowance_uses: bySpace,
-  meeting_calendar_connections: bySpace,
+  meeting_calendar_connections: {
+    ...bySpace,
+    secrets: [{ column: "accountCiphertext", recordId: (row) => `meeting-calendar:${row.id}` }],
+  },
   meeting_calendar_rules: {
     space: `"connectionId" IN (SELECT mcc.id FROM meeting_calendar_connections mcc WHERE mcc."spaceId" = ANY($1))`,
   },
@@ -258,6 +278,14 @@ export const TABLE_PLANS: Readonly<Record<string, TablePlan>> = {
   },
 
   // Left behind
+  dev_sandboxes: {
+    skip: "ephemeral dev sandboxes are bound to the source install's provider",
+    ...leftWith(IN_SPACES),
+  },
+  dev_sandbox_templates: {
+    skip: "dev sandbox template snapshots are bound to the source install's provider",
+    ...leftWith(IN_SPACES),
+  },
   session: { skip: SIGN_IN, count: OWN },
   passkey: { skip: "a passkey is bound to the source's domain", count: OWN },
   verification: { skip: SIGN_IN },
@@ -276,10 +304,13 @@ export const TABLE_PLANS: Readonly<Record<string, TablePlan>> = {
   rateLimit: { skip: TRANSIENT },
   push_registrations: { skip: DEVICE, count: OWN },
   call_push_devices: { skip: DEVICE, count: OWN },
+  desktop_push_devices: { skip: DEVICE, count: OWN },
   work_activity_tokens: { skip: DEVICE, count: OWN },
   work_activity_start_tokens: { skip: DEVICE, count: OWN },
   user_devices: { skip: DEVICE, count: OWN },
   user_device_connections: { skip: DEVICE },
+  browser_sync_connections: { skip: DEVICE, ...leftWith(IN_SPACES) },
+  browser_sync_sites: { skip: DEVICE, ...leftWith(IN_SPACES) },
   device_grants: { skip: DEVICE },
   device_invocations: { skip: QUEUED, ...leftWith(IN_SPACES) },
   scim_connection_bindings: { skip: INSTALL },
@@ -336,6 +367,10 @@ export const TABLE_PLANS: Readonly<Record<string, TablePlan>> = {
   deployment_settings: { skip: INSTALL },
   integration_provider_configs: { skip: INSTALL },
   plugin_submissions: { skip: INSTALL },
+  bot_template_shares: {
+    skip: "a shared template is listed by the admins who reviewed it; share again on the destination",
+    ...leftWith(`"botId" IN (${SPACE_BOTS})`),
+  },
   _prisma_migrations: { skip: INSTALL },
   // Made by the migration runner only once it holds back a deferred migration.
   _deferred_migrations: { skip: INSTALL, optional: true },

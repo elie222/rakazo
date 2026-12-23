@@ -6,29 +6,31 @@ import type {
   MediaVideoJob,
 } from "@rakazo/adapter-kit";
 import { MediaGenerationError } from "@rakazo/adapter-kit";
-import { ATTACHMENT_MAX_BYTES } from "@rakazo/contracts";
 import { deadlineSignal, ResponseTooLargeError } from "@rakazo/core";
 import { bestEffort } from "@rakazo/logging";
 import { z } from "zod";
 import {
   checkMediaModelId,
+  imageDataUrl,
   mediaBaseUrl,
-  mediaHttpError,
   requestImagesApiImage,
 } from "../../../media/images-api.js";
 import {
+  GENERATED_VIDEO_MAX_BYTES,
+  mediaHttpError,
   mediaPromptSchema,
   UNKNOWN_MODEL_PRICES,
   validateGeneratedMedia,
+  videoDurationSchema,
 } from "../../../media/media-generation-provider.js";
 import type { ResolveHostname } from "../../../web/web-ssrf.js";
 import { readBodyCapped } from "../../../web/web-ssrf.js";
+import { openRouterMediaCatalog, VIDEO_SECONDS } from "./openrouter-media-models.js";
 
 const API = "https://openrouter.ai/api/v1";
 const REQUEST_TIMEOUT_MS = 30_000;
 const DOWNLOAD_TIMEOUT_MS = 120_000;
 const MAX_JSON_BYTES = 100_000;
-export const VIDEO_SECONDS = 4;
 /**
  * Per model, the most one image (auto size and quality) or one four-second video with its default
  * audio costs, from OpenRouter's published prices, in micro-dollars. Each response reports what
@@ -41,6 +43,7 @@ const IMAGE_MICROS = new Map([
   ["google/gemini-2.5-flash-image", 40_000],
 ]);
 const VIDEO_MICROS = new Map([
+  ["meta/muse-video-2", 320_000],
   ["google/veo-3.1-lite", 320_000],
   ["google/veo-3.1-fast", 480_000],
   ["google/veo-3.1", 1_600_000],
@@ -57,7 +60,8 @@ const videoJob = z.object({
 type PendingJob = Exclude<MediaVideoJob, { status: "completed" }>;
 
 /**
- * Images through `POST /images` (the Images API shape) and four-second videos through the
+ * Images through `POST /images` (the Images API shape, with any pictures to edit as its input
+ * references) and videos through the
  * asynchronous `POST /videos` job API, downloaded from the job's own content endpoint.
  */
 export class OpenRouterMediaGenerationProvider implements MediaGenerationProvider {
@@ -85,6 +89,7 @@ export class OpenRouterMediaGenerationProvider implements MediaGenerationProvide
       images: Boolean(options.imageModel),
       video: Boolean(options.videoModel),
       offline: false,
+      imageEdits: Boolean(options.imageModel),
     };
     this.prices = {
       imageMicros: IMAGE_MICROS.get(options.imageModel ?? "") ?? UNKNOWN_MODEL_PRICES.imageMicros,
@@ -95,6 +100,20 @@ export class OpenRouterMediaGenerationProvider implements MediaGenerationProvide
       video: VIDEO_MICROS.has(options.videoModel ?? ""),
     };
   }
+  /**
+   * A model whose public listing says it takes no picture in cannot edit one; an unlisted one is
+   * tried, and so is any model on a custom server, which the public listing does not describe.
+   */
+  async acceptsImageEdits(): Promise<boolean> {
+    const model = this.options.imageModel;
+    if (!model) return false;
+    if (this.options.baseUrl) return true;
+    const listed = await bestEffort(
+      "read the image model catalog",
+      openRouterMediaCatalog("images", this.options.fetch),
+    );
+    return listed?.find((entry) => entry.id === model)?.acceptsImages !== false;
+  }
   generateImage(input: MediaGenerationInput, context: AdapterContext): Promise<GeneratedMedia> {
     const model = this.options.imageModel;
     if (!model) return Promise.reject(new MediaGenerationError("unsupported"));
@@ -103,12 +122,33 @@ export class OpenRouterMediaGenerationProvider implements MediaGenerationProvide
         ...this.options,
         endpoint: `${this.baseUrl}/images`,
         model,
-        ...input,
-        extraBody: this.routing(),
+        prompt: input.prompt,
+        extraBody: {
+          ...this.routing(),
+          ...(input.images?.length
+            ? {
+                input_references: input.images.map((image) => ({
+                  type: "image_url",
+                  image_url: { url: imageDataUrl(image) },
+                })),
+              }
+            : {}),
+        },
         costMicros: (usage) => (usage.cost === undefined ? undefined : costMicros(usage.cost)),
       },
       context,
     );
+  }
+  async quoteVideo(seconds = VIDEO_SECONDS) {
+    if (!this.options.baseUrl) {
+      const listed = await bestEffort(
+        "read the video model catalog",
+        openRouterMediaCatalog("video", this.options.fetch),
+      );
+      const model = listed?.find((entry) => entry.id === this.options.videoModel);
+      if (model?.durations && !model.durations.includes(seconds)) return undefined;
+    }
+    return Math.ceil((this.prices.videoMicros * seconds) / VIDEO_SECONDS);
   }
   async generateVideo(
     input: MediaGenerationInput,
@@ -116,14 +156,16 @@ export class OpenRouterMediaGenerationProvider implements MediaGenerationProvide
   ): Promise<MediaVideoJob> {
     const model = this.options.videoModel;
     if (!model) throw new MediaGenerationError("unsupported");
-    const parsed = mediaPromptSchema.safeParse(input);
+    const parsed = mediaPromptSchema
+      .extend({ durationSeconds: videoDurationSchema.optional() })
+      .safeParse(input);
     if (!parsed.success) throw new MediaGenerationError("invalid_input");
     const job = this.job(
       await this.request("/videos", context, {
         ...this.routing(),
         model,
         prompt: parsed.data.prompt,
-        duration: VIDEO_SECONDS,
+        duration: parsed.data.durationSeconds ?? VIDEO_SECONDS,
       }),
     );
     // A job finished at submit is downloaded by the first poll.
@@ -178,7 +220,7 @@ export class OpenRouterMediaGenerationProvider implements MediaGenerationProvide
       void bestEffort("cancel media response", response.body?.cancel());
       throw new MediaGenerationError("provider_failure");
     }
-    return this.read(context, () => readBodyCapped(response, ATTACHMENT_MAX_BYTES, signal));
+    return this.read(context, () => readBodyCapped(response, GENERATED_VIDEO_MAX_BYTES, signal));
   }
   private async fetch(
     path: string,
@@ -201,7 +243,7 @@ export class OpenRouterMediaGenerationProvider implements MediaGenerationProvide
       if (!response.ok) {
         // Not awaited: a cancel that never settles must not hold the error back.
         void bestEffort("cancel media response", response.body?.cancel());
-        throw mediaHttpError(response.status);
+        throw mediaHttpError(response.status, body !== undefined);
       }
       return response;
     });

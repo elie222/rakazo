@@ -7,6 +7,7 @@ import {
 import { OPENAI_COMPATIBLE_PROVIDER_ID } from "@rakazo/contracts";
 import {
   MODEL_OUTPUT_LIMIT_ERROR,
+  modelFallbackFailure,
   normalizeRunError,
   parseModelFallbackFailure,
 } from "@rakazo/core";
@@ -102,6 +103,18 @@ export function sanitizeSensitiveText(message: string) {
 }
 
 export function sanitizeError(message: string) {
+  const fallback = parseModelFallbackFailure(message);
+  if (fallback) {
+    return modelFallbackFailure(
+      sanitizeSensitiveText(fallback.primaryError),
+      fallback.backups.map((backup) => ({
+        ...backup,
+        provider: sanitizeSensitiveText(backup.provider),
+        modelId: sanitizeSensitiveText(backup.modelId),
+        reason: sanitizeSensitiveText(backup.reason),
+      })),
+    );
+  }
   return sanitizeSensitiveText(message);
 }
 
@@ -165,7 +178,7 @@ function modelFailureClass(
   // Output diagnostics can quote generated text that looks like a timeout.
   if (kind === "output") return MODEL_FAILURE_RANK.indexOf(ModelOutputError);
   // OpenCode drops chat sessions on its side; the next send opens a new one.
-  if (isTransientModelError(error) || message === OPENCODE_SESSION_ERROR)
+  if (isTransientModelError({ message: error, status }) || message === OPENCODE_SESSION_ERROR)
     return MODEL_FAILURE_RANK.indexOf(TransientModelError);
   // A refresh token the provider no longer accepts; the credential is already retired.
   if (terminalOAuthRefreshErrorMarker(message))

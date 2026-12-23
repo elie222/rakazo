@@ -1,4 +1,4 @@
-import { pageKitPalette } from "@rakazo/ui-tokens";
+import { chartStyle, pageKitPalette } from "@rakazo/ui-tokens";
 // Charts and data display. Kept apart from the base kit styles so each family reads on its own.
 export const DATAVIZ_CSS = `
 :root{--rk-axis:color-mix(in srgb,var(--foreground) 58%,transparent);--rk-hover:color-mix(in srgb,var(--foreground) 4%,transparent);--rk-hover-strong:color-mix(in srgb,var(--foreground) 12%,transparent);--rk-line-strong:color-mix(in srgb,var(--foreground) 30%,transparent);--rk-hairline-soft:color-mix(in srgb,var(--foreground) 6%,transparent);--rk-fill-strong:${pageKitPalette.dark.fillStrong};--rk-surface:color-mix(in srgb,var(--foreground) 7%,var(--background))}
@@ -19,9 +19,14 @@ export const DATAVIZ_CSS = `
 .rk-tone-accent.rk-tone-accent{color:var(--rk-accent)}
 .rk-rows[data-leads]{display:grid;grid-template-columns:auto minmax(0,1fr) auto}
 .rk-rows[data-leads] .rk-row{grid-column:1/-1;grid-template-columns:subgrid}
+.rk-embedded-plot{overflow:hidden;contain:paint;min-width:0;overflow-wrap:anywhere}
+.rk-embedded-plot>div>div:first-child{margin-bottom:6px;font-weight:600}
+.rk-embedded-plot>div>ul:not([hidden]){display:flex;flex-wrap:wrap;gap:4px 12px;margin:0 0 6px;padding:0;list-style:none;font-size:12px}
+.rk-embedded-plot li{display:inline-flex;align-items:center;gap:6px}
+.rk-embedded-plot li span{flex:none;width:.75em;height:.75em;border-radius:25%}
 .rk-plot{position:relative}
 .rk-chart svg text{font-family:var(--rk-font)}
-.rk-tick{fill:var(--rk-axis);font-size:12px;letter-spacing:.01em;font-variant-numeric:tabular-nums}
+.rk-tick{fill:var(--rk-axis);font-size:${chartStyle.tickSize}px;letter-spacing:.01em;font-variant-numeric:tabular-nums}
 .rk-grid-line{stroke:var(--rk-hairline-soft);shape-rendering:crispEdges}
 .rk-key{margin:0;padding:0;list-style:none;display:flex;flex-wrap:wrap;gap:.25rem 1rem;font-size:.75rem;line-height:1rem;letter-spacing:.01em;color:var(--rk-secondary)}
 .rk-key-item{display:inline-flex;align-items:center;gap:.375rem;min-width:0}
@@ -35,6 +40,7 @@ export const DATAVIZ_CSS = `
 .rk-reference-label{fill:var(--rk-secondary);font-size:12px;font-weight:500;paint-order:stroke;stroke:var(--background);stroke-width:4px;stroke-linejoin:round}
 .rk-trend{stroke:var(--rk-tertiary);stroke-width:1.5;stroke-dasharray:4 3}
 .rk-dot{stroke:var(--background);stroke-width:1}
+.rk-dot circle[data-active]{transform-box:fill-box;transform-origin:center;transform:scale(1.25)}
 .rk-outlier{fill:var(--rk-secondary);font-size:11.5px;paint-order:stroke;stroke:var(--background);stroke-width:3px;stroke-linejoin:round}
 .rk-stacked{display:grid;grid-template-columns:fit-content(min(12rem,40%)) minmax(0,1fr);gap:.75rem .75rem;align-items:center;font-size:.8125rem;line-height:1.125rem;letter-spacing:.015em}
 .rk-stacked-row{display:contents}
@@ -84,6 +90,10 @@ export const DATAVIZ_CSS = `
 .rk-stamp{display:inline-flex;flex-wrap:wrap;align-items:center;gap:.25rem .5rem;font-size:.75rem;line-height:1rem;letter-spacing:.01em;color:var(--rk-axis);font-variant-numeric:tabular-nums}
 .rk-stamp-pill{padding:.0625rem .5rem;border-radius:999px;background:var(--rk-fill-strong);color:var(--rk-secondary)}
 .rk-stamp-pill[data-error]{background:color-mix(in srgb,var(--rk-warning) 17%,transparent);color:var(--rk-warning)}
+.rk-stamp-refresh{display:inline-grid;place-items:center;width:1.25rem;height:1.25rem;padding:0;border:0;border-radius:999px;background:transparent;color:inherit;font:inherit;cursor:pointer}
+.rk-stamp-refresh:hover:not(:disabled){background:var(--rk-fill-strong)}
+.rk-stamp-refresh:focus-visible{outline:2px solid var(--rk-secondary);outline-offset:1px}
+.rk-stamp-refresh:disabled{opacity:.5;cursor:default}
 .rk-chart-empty{display:grid;place-items:center;min-height:5rem;border:1px dashed var(--rk-line);border-radius:12px;font-size:.8125rem;color:var(--rk-axis)}
 .rk-tip{position:absolute;z-index:3;pointer-events:none;min-width:7rem;max-width:16rem;padding:.5rem .625rem;border-radius:10px;background:var(--rk-surface);border:1px solid var(--rk-line);box-shadow:0 6px 24px ${pageKitPalette.shared.tipShadow};font-size:.75rem;line-height:1.05rem;color:var(--foreground);font-variant-numeric:tabular-nums;transform:translate(-50%,calc(-100% - 10px));white-space:nowrap}
 .rk-tip-title{margin-bottom:.2rem;color:var(--rk-secondary)}

@@ -141,13 +141,17 @@ describePostgres("a helper's widgets and cards in its parent chat (PostgreSQL)",
     toolArguments: {},
     toolResult: {},
   });
-  const page = (me: Identity, data: { groupId?: string; botId?: string } = {}) =>
+  const page = (
+    me: Identity,
+    data: { groupId?: string; botId?: string; memberUserId?: string } = {},
+  ) =>
     system.page.create({
       data: {
         spaceId: me.spaceId,
         userId: me.userId,
         botId: data.botId ?? me.botId,
         groupId: data.groupId,
+        memberUserId: data.memberUserId,
         title: "Plan",
       },
     });
@@ -156,6 +160,27 @@ describePostgres("a helper's widgets and cards in its parent chat (PostgreSQL)",
     items: [{ title: "Kettle", images: ["https://images.example.test/kettle.png"] }],
   };
   const chart: MessageBlock = { kind: "chart", name: "Results", spec: {}, data: [] };
+
+  it("hands a reply arriving after the last helper turn to that helper's result", async () => {
+    const me = await provision("late-reply");
+    const h = await helper(me, me.threadId);
+    const message = await createThreadMessage(system, {
+      threadId: me.threadId,
+      authorUserId: me.userId,
+      role: "user",
+      replyToMessageId: h.run.sourceMessageId!,
+      blocks: [{ kind: "text", text: "For twelve" }],
+    });
+    const steering = await system.steeringMessage.create({
+      data: { botId: me.botId, userId: me.userId, runId: h.run.id, messageId: message.id },
+    });
+    await finish(h);
+    const pending = await system.steeringMessage.findUniqueOrThrow({
+      where: { id: steering.id },
+      include: { run: true },
+    });
+    expect(pending.run).toMatchObject({ trigger: "helper_result", delegatedFromRunId: h.run.id });
+  });
 
   it("shows the parent chat its widgets, cards and latest page, never its private text", async () => {
     const me = await provision("helper-widgets");
@@ -169,11 +194,17 @@ describePostgres("a helper's widgets and cards in its parent chat (PostgreSQL)",
     await post(me, first, [
       v1,
       products,
-      { kind: "steps", steps: [{ label: "Searched", count: 1 }] },
+      { kind: "steps", steps: [{ label: "Searched", count: 1, note: "private details" }] },
     ]);
     await post(me, first, [chart, v2]);
 
     expect(await finish(first)).toEqual([app(artifactId), products, chart, v2]);
+
+    const card = await system.message.findUniqueOrThrow({
+      where: { id: first.run.sourceMessageId! },
+    });
+    const [block] = storedMessageBlocks(card);
+    expect(block?.kind === "subagent" && block.activity).toEqual([{ label: "Searched", count: 1 }]);
 
     // Identical widget HTML is stored once, so a later helper shows the earlier run's artifact.
     const second = await helper(me, me.threadId);
@@ -192,6 +223,26 @@ describePostgres("a helper's widgets and cards in its parent chat (PostgreSQL)",
     await post(me, h, [v1]);
 
     expect(await finish(h)).toEqual([v2]);
+  });
+
+  it("links a helper to the file message in its parent chat", async () => {
+    const me = await provision("helper-file-link");
+    const h = await helper(me, me.threadId);
+    const file: MessageBlock = {
+      kind: "file",
+      artifactId: "file-1",
+      name: "notes.txt",
+      mimeType: "text/plain",
+      size: 12,
+    };
+    await post(me, h, [file]);
+    await finish(h);
+    const card = await system.message.findUniqueOrThrow({ where: { id: h.run.sourceMessageId! } });
+    const [block] = storedMessageBlocks(card);
+    if (block?.kind !== "subagent" || !block.filesMessageId) throw new Error("Missing file link");
+    const linked = await system.message.findUniqueOrThrow({ where: { id: block.filesMessageId } });
+    expect(linked.threadId).toBe(me.threadId);
+    expect(storedMessageBlocks(linked)).toEqual([file]);
   });
 
   it("shows a group chat the widget a helper filed under that group", async () => {
@@ -255,6 +306,55 @@ describePostgres("a helper's widgets and cards in its parent chat (PostgreSQL)",
     ]);
 
     expect(await finish(h)).toEqual([products]);
+  });
+
+  it("keeps a page made in a member's private chat out of the shared chat", async () => {
+    const me = await provision("helper-widgets-private-page");
+    const h = await helper(me, me.threadId);
+    const privatePage = await page(me, { memberUserId: me.userId });
+    await post(me, h, [
+      { kind: "page", pageId: privatePage.id, version: 1, title: "Plan" },
+      products,
+    ]);
+
+    expect(await finish(h)).toEqual([products]);
+  });
+
+  it("shows a page made in a member's private chat in that private chat", async () => {
+    const me = await provision("helper-widgets-own-private-page");
+    const privateChat = await system.thread.create({
+      data: {
+        spaceId: me.spaceId,
+        userId: me.userId,
+        memberBotId: me.botId,
+        memberUserId: me.userId,
+      },
+    });
+    const h = await helper(me, privateChat.id);
+    const privatePage = await page(me, { memberUserId: me.userId });
+    const card: MessageBlock = { kind: "page", pageId: privatePage.id, version: 1, title: "Plan" };
+    await post(me, h, [card]);
+
+    expect(await finish(h)).toEqual([card]);
+  });
+
+  it("forwards a member's widget only into its private parent chat", async () => {
+    const me = await provision("helper-private-widget");
+    const chat = await system.thread.create({
+      data: {
+        spaceId: me.spaceId,
+        userId: me.userId,
+        memberBotId: me.botId,
+        memberUserId: me.userId,
+      },
+    });
+    const privateHelper = await helper(me, chat.id);
+    const block = app(await widget(me, privateHelper.run.id, "<html>Personal</html>"));
+    await post(me, privateHelper, [block]);
+    expect(await finish(privateHelper)).toEqual([block]);
+    const shared = await helper(me, me.threadId);
+    await post(me, shared, [block]);
+    expect(await finish(shared)).toEqual([]);
   });
 
   it("shows nothing for a helper that was stopped", async () => {

@@ -15,6 +15,7 @@ import {
   materializeCurrentTurnFiles,
   materializeEarlierFiles,
   materializeRecentThreadFiles,
+  turnMediaLoader,
 } from "./thread-artifacts.js";
 import {
   currentTurnFilesInstruction,
@@ -22,6 +23,60 @@ import {
 } from "./thread-artifacts.prompt.js";
 
 describe("current-turn thread files", () => {
+  it("reads only matching originals in this space, bounded by the stored size and the turn limit", async () => {
+    const audio = {
+      kind: "file",
+      name: "note.mp3",
+      artifactId: "a",
+      mimeType: "audio/mpeg",
+      size: 1,
+    } as const;
+    const video = { ...audio, name: "clip.mp4", artifactId: "b", mimeType: "video/mp4" };
+    const findMany = vi.fn().mockResolvedValue([
+      { id: "a", userId: "user", storageKey: "original", size: 3, mimeType: audio.mimeType },
+      { id: "b", userId: "user", storageKey: "clip", size: 2, mimeType: video.mimeType },
+    ]);
+    const data = new Uint8Array([1, 2, 3]);
+    const getBounded = vi.fn().mockResolvedValue(data);
+    const context = {
+      spaceId: "space",
+      userId: "user",
+      operationId: "op",
+      traceId: "trace",
+      signal: new AbortController().signal,
+    };
+    const load = turnMediaLoader(
+      {
+        prisma: { artifact: { findMany } } as unknown as PrismaClient,
+        artifacts: { getBounded } as unknown as ArtifactStore,
+        maxUploadSizeBytes: 4,
+      },
+      [audio, video],
+      context,
+    );
+    expect(findMany).not.toHaveBeenCalled();
+    expect(await load?.([audio.mimeType])).toEqual([{ mimeType: audio.mimeType, data }]);
+    expect(findMany).toHaveBeenCalledWith({ where: { spaceId: "space", id: { in: ["a"] } } });
+    expect(getBounded).toHaveBeenCalledWith("original", context, 3);
+    expect(await load?.([audio.mimeType, video.mimeType])).toEqual([]);
+    expect(getBounded).not.toHaveBeenCalledWith("clip", context, expect.anything());
+    findMany.mockResolvedValue([
+      { id: "a", userId: "user", storageKey: "wrong", size: 3, mimeType: "text/plain" },
+    ]);
+    getBounded.mockResolvedValueOnce(data.subarray(0, 1));
+    findMany.mockResolvedValueOnce([
+      { id: "a", userId: "user", storageKey: "truncated", size: 3, mimeType: audio.mimeType },
+    ]);
+    expect(await load?.([audio.mimeType])).toEqual([]);
+    getBounded.mockClear();
+    findMany.mockResolvedValueOnce([
+      { id: "a", userId: "other", storageKey: "private", size: 3, mimeType: audio.mimeType },
+    ]);
+    expect(await load?.([audio.mimeType])).toEqual([]);
+    expect(await load?.([audio.mimeType])).toEqual([]);
+    expect(getBounded).not.toHaveBeenCalled();
+  });
+
   it.each([
     ["reports\\draft.pdf", undefined, "draft.pdf"],
     ["reports/nested\\draft.pdf", undefined, "draft.pdf"],
@@ -40,6 +95,7 @@ describe("current-turn thread files", () => {
     const result = await attachWorkspaceFileToThread(
       {
         prisma: {
+          run: { findUnique: vi.fn(async () => null) },
           artifact,
           $transaction: async (work: (client: typeof tx) => Promise<unknown>) => work(tx),
         } as unknown as PrismaClient,
@@ -79,6 +135,7 @@ describe("current-turn thread files", () => {
     await attachWorkspaceFileToThread(
       {
         prisma: {
+          run: { findUnique: vi.fn(async () => null) },
           artifact,
           $transaction: async (work: (client: typeof tx) => Promise<unknown>) => work(tx),
         } as unknown as PrismaClient,
@@ -149,6 +206,7 @@ describe("current-turn thread files", () => {
     const writeFile = vi.fn().mockResolvedValue(undefined);
     const deps = {
       prisma: {
+        run: { findUnique: vi.fn(async () => null) },
         artifact: {
           findMany: vi.fn().mockResolvedValue([
             {
@@ -196,7 +254,7 @@ describe("current-turn thread files", () => {
     expect(writeFile).not.toHaveBeenCalled();
   });
 
-  it.each([false, true])(
+  it.each(["none", "checkpoint", "commit"])(
     "checkpoints attachment creation in its transaction (failure: %s)",
     async (fail) => {
       const row = {
@@ -215,13 +273,18 @@ describe("current-turn thread files", () => {
       const onAttached = vi.fn(async (client, attached) => {
         expect(client).toBe(tx);
         expect(attached).toBe(row);
-        if (fail) throw new Error("checkpoint failed");
+        if (fail === "checkpoint") throw new Error("checkpoint failed");
       });
       const result = attachWorkspaceFileToThread(
         {
           prisma: {
+            run: { findUnique: vi.fn(async () => null) },
             artifact,
-            $transaction: async (work: (client: typeof tx) => Promise<unknown>) => work(tx),
+            $transaction: async (work: (client: typeof tx) => Promise<unknown>) => {
+              const result = await work(tx);
+              if (fail === "commit") throw new Error("lost commit response");
+              return result;
+            },
           } as unknown as PrismaClient,
           artifacts: {
             put: vi.fn().mockResolvedValue({ id: "stored" }),
@@ -239,7 +302,10 @@ describe("current-turn thread files", () => {
           onAttached,
         },
       );
-      if (fail) {
+      if (fail === "commit") {
+        await expect(result).rejects.toThrow("lost commit response");
+        expect(remove).not.toHaveBeenCalled();
+      } else if (fail === "checkpoint") {
         await expect(result).rejects.toThrow("checkpoint failed");
         expect(remove).toHaveBeenCalledWith("stored", expect.anything());
       } else {
@@ -265,6 +331,7 @@ describe("current-turn thread files", () => {
       attachWorkspaceFileToThread(
         {
           prisma: {
+            run: { findUnique: vi.fn(async () => null) },
             artifact,
             $transaction: async (run: (client: typeof tx) => Promise<unknown>) => run(tx),
           } as unknown as PrismaClient,
@@ -455,6 +522,7 @@ describe("recent thread files", () => {
       const files = await materializeRecentThreadFiles(
         {
           prisma: {
+            run: { findUnique: vi.fn(async () => null) },
             artifact: {
               findMany: vi
                 .fn()
@@ -509,6 +577,7 @@ describe("recent thread files", () => {
       const deps = {
         maxAttachmentsPerMessage,
         prisma: {
+          run: { findUnique: vi.fn(async () => null) },
           artifact: {
             findMany: vi.fn(async ({ where }: { where: { id: { in: string[] } } }) =>
               blocks
@@ -650,6 +719,7 @@ describe("recent thread files", () => {
       const files = await materializeRecentThreadFiles(
         {
           prisma: {
+            run: { findUnique: vi.fn(async () => null) },
             artifact: {
               findMany: vi.fn().mockResolvedValue([
                 {
@@ -788,6 +858,7 @@ describe("files listed by history tools", () => {
     const markWorkspaceDirty = vi.fn();
     const deps = {
       prisma: {
+        run: { findUnique: vi.fn(async () => null) },
         artifact: {
           findMany: vi.fn().mockResolvedValue([{ ...block, id: "lease", storageKey: "stored" }]),
         },

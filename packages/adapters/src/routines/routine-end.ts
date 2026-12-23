@@ -8,7 +8,7 @@ import {
 } from "@rakazo/core";
 import type { PrismaClient, ThreadEvents } from "@rakazo/db";
 import { bestEffort } from "@rakazo/logging";
-import { postRoutineNotice } from "./routine-notice.js";
+import { postRoutineNotice, routineNoticeTarget } from "./routine-notice.js";
 
 type RoutineTiming = { crons: string[]; watch: unknown };
 
@@ -81,7 +81,14 @@ type SpentRoutineDeps = {
   events: Pick<ThreadEvents, "notify" | "publishSpaceChange">;
 };
 
-type EndedRoutine = { spaceId: string; botId: string; threadId: string | null; name: string };
+type EndedRoutine = {
+  userId: string;
+  memberUserId: string | null;
+  spaceId: string;
+  botId: string;
+  threadId: string | null;
+  name: string;
+};
 
 async function announceEnded(deps: SpentRoutineDeps, routine: EndedRoutine) {
   await bestEffort(
@@ -89,9 +96,7 @@ async function announceEnded(deps: SpentRoutineDeps, routine: EndedRoutine) {
     deps.events.publishSpaceChange?.(routine.spaceId, "routines"),
   );
   await postRoutineNotice(deps, {
-    spaceId: routine.spaceId,
-    threadId: routine.threadId,
-    botId: routine.botId,
+    ...routineNoticeTarget(routine),
     change: "ended",
     name: routine.name,
   });
@@ -115,11 +120,18 @@ async function deleteIfSpent(
 ): Promise<boolean> {
   const routine = await deps.prisma.routine.findUnique({ where: { id: input.routineId } });
   if (!routine || routine.userId !== input.userId || routine.nextRunAt) return false;
+  const hasSpaceEvents =
+    Array.isArray(routine.subscriptions) &&
+    routine.subscriptions.some(
+      (sub) =>
+        typeof sub === "object" && sub !== null && (sub as { kind?: unknown }).kind === "event",
+    );
   const oneShot =
     oneShots &&
     !routine.active &&
     isOneShotRoutineCrons(routine.crons) &&
     routine.lastRunAt !== null &&
+    !hasSpaceEvents &&
     !routine.webhookEnabled &&
     !routine.githubEnabled &&
     !routine.messageProvider &&
@@ -137,6 +149,7 @@ async function deleteIfSpent(
       ...(oneShot
         ? {
             lastRunAt: { not: null },
+            NOT: { subscriptions: { array_contains: [{ kind: "event" }] } },
             webhookEnabled: false,
             githubEnabled: false,
             messageProvider: null,
@@ -159,7 +172,7 @@ async function deleteIfSpent(
 
 export async function endRoutinePastItsEnd(
   deps: SpentRoutineDeps,
-  routine: EndedRoutine & { id: string; userId: string; endsAt: Date | null },
+  routine: EndedRoutine & { id: string; endsAt: Date | null },
   scheduledAt: Date,
 ): Promise<boolean> {
   const due = {
@@ -192,9 +205,9 @@ export async function endRoutinePastItsEnd(
 /** Ends a watch whose next check falls after its end, instead of claiming that check. */
 export async function endWatchPastItsEnd(
   deps: SpentRoutineDeps,
-  routine: Omit<EndedRoutine, "threadId"> & {
+  routine: Omit<EndedRoutine, "threadId" | "memberUserId"> & {
     id: string;
-    userId: string;
+    memberUserId?: string | null;
     threadId?: string | null;
     endsAt?: Date | null;
   },
@@ -205,7 +218,12 @@ export async function endWatchPastItsEnd(
   if (!endsAt || runBeforeEnd(nextRunAt, endsAt)) return false;
   return endRoutinePastItsEnd(
     deps,
-    { ...routine, threadId: routine.threadId ?? null, endsAt },
+    {
+      ...routine,
+      memberUserId: routine.memberUserId ?? null,
+      threadId: routine.threadId ?? null,
+      endsAt,
+    },
     scheduledAt,
   );
 }

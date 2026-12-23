@@ -13,10 +13,21 @@ import {
   botMessageContext,
   displayName,
   HELPER_RESULT_TRIGGER,
+  isRunWaitingOnUser,
+  plainTextFromMarkdown,
   truncatePlainText,
 } from "@rakazo/core";
 import type { PrismaClient } from "@rakazo/db";
-import { Prisma } from "@rakazo/db";
+import {
+  chatMutedByDefault,
+  memberVisibleWhere,
+  Prisma,
+  runAttentionHears,
+  safeIsSpaceOwner,
+  visibleBotSql,
+  visibleBotWhere,
+  waitingCardMessages,
+} from "@rakazo/db";
 
 const RECENT_LIMIT = 20;
 // Background ticket work belongs on the board, not in the activity list. A background helper and
@@ -61,21 +72,64 @@ export function activityPreview(
       ? "update"
       : "request";
   const label = kind === "update" ? `Update from ${name}` : `${name} asked`;
+  // A peer bot writes Markdown. Its preview is one plain line, like the chat list's preview of it.
+  const text = plainTextFromMarkdown(message.text);
   return {
-    promptSnippet: promptSnippet(message.text.trim() ? `${label}: ${message.text}` : label, max),
+    promptSnippet: promptSnippet(text.trim() ? `${label}: ${text}` : label, max),
     agentMessage: {
       fromBotName: displayName(message.fromBotName, ""),
       kind,
-      text: promptSnippet(message.text, max),
+      text: promptSnippet(text, max),
     },
   };
 }
 
-export function activityNotificationsEnabled(
-  groupId: string | null,
-  notifyOnFinish: boolean,
+/** The run states the server alerts only the owner about. */
+function needsAttention(status: string): boolean {
+  return isRunWaitingOnUser(status) || status === "failed";
+}
+
+/**
+ * Whether open apps should alert for this run, as the server pushes: only the owner hears a
+ * question, takeover or failure, a routine that opted out stays quiet about its failures, and a
+ * mute of the bot covers its connected conversations while a snooze does not.
+ */
+export function activityAlertsEnabled(
+  row: {
+    userId: string;
+    status: string;
+    thread: {
+      groupId: string | null;
+      externalConversationId: string | null;
+      reads: Array<{ muted: boolean | null }>;
+    };
+    bot: {
+      notifyOnFinish: boolean;
+      conversationMode: string;
+      thread: { reads: Array<{ muted: boolean | null }> } | null;
+      memberThreads: Array<{ reads: Array<{ muted: boolean | null }> }>;
+    };
+    routine: { notify: boolean } | null;
+  },
+  viewerId: string,
 ): boolean {
-  return groupId !== null || notifyOnFinish;
+  // Only a connected conversation inherits the bot chat's mute; a group keeps its own.
+  // A private bot keeps each member's mute on their own chat.
+  const botChatChoice = row.thread.externalConversationId
+    ? row.bot.conversationMode === "private"
+      ? row.bot.memberThreads[0]?.reads[0]?.muted
+      : row.bot.thread?.reads[0]?.muted
+    : undefined;
+  const mutedChoice = row.thread.reads[0]?.muted ?? botChatChoice ?? null;
+  const mutedByDefault = chatMutedByDefault(row.bot, row.thread.groupId);
+  if (!needsAttention(row.status)) return !(mutedChoice ?? mutedByDefault);
+  if (row.userId !== viewerId) return false;
+  // A routine's own switch decides its failures alone, as it does for the push.
+  return runAttentionHears({
+    muted: mutedChoice,
+    mutedByDefault,
+    routineNotify: row.status === "failed" ? (row.routine?.notify ?? null) : null,
+  });
 }
 
 export async function listSpaceRuns(
@@ -89,14 +143,27 @@ export async function listSpaceRuns(
     filter === "active" ? ACTIVE_RUN_STATUSES : TERMINAL_STATUSES;
   if (status && !sectionStatuses.includes(status)) return [];
   const statuses = status ? [status] : [...sectionStatuses];
+  const spaceOwner = await safeIsSpaceOwner(prisma, actor);
   const rows = await prisma.run.findMany({
     where: {
       spaceId: actor.spaceId,
-      bot: { archivedAt: null },
+      bot: { archivedAt: null, AND: [visibleBotWhere(actor.userId, spaceOwner)] },
+      // Another member's private chat never shows up in anyone else's activity, nor a direct
+      // chat the bot's current mode hides.
+      thread: memberVisibleWhere(actor.userId),
+      AND: [
+        {
+          OR: [
+            { thread: { groupId: { not: null } } },
+            { thread: { memberUserId: null }, bot: { conversationMode: { not: "private" } } },
+            { thread: { memberUserId: actor.userId }, bot: { conversationMode: "private" } },
+          ],
+        },
+      ],
       trigger: { notIn: [...ACTIVITY_HIDDEN_TRIGGERS] },
       status: { in: statuses },
       ...(filter === "recent"
-        ? { id: { in: await latestFinishedRunPerChat(prisma, actor, statuses, chats) } }
+        ? { id: { in: await latestFinishedRunPerChat(prisma, actor, statuses, spaceOwner, chats) } }
         : chats
           ? {
               OR: [
@@ -107,11 +174,35 @@ export async function listSpaceRuns(
           : {}),
     },
     include: {
-      bot: { select: { name: true, archivedAt: true, notifyOnFinish: true } },
+      bot: {
+        select: {
+          name: true,
+          archivedAt: true,
+          notifyOnFinish: true,
+          conversationMode: true,
+          // A member's mute of the bot covers its connected conversations too.
+          thread: {
+            select: { reads: { where: { userId: actor.userId }, select: { muted: true } } },
+          },
+          memberThreads: {
+            where: { memberUserId: actor.userId },
+            select: {
+              reads: { where: { userId: actor.userId }, select: { muted: true } },
+            },
+          },
+        },
+      },
       task: { select: { prompt: true } },
+      // Scalars come back with an include; only relations go here.
+      routine: { select: { notify: true } },
       sourceMessage: { select: { blocks: true } },
       thread: {
         select: {
+          externalConversationId: true,
+          reads: {
+            where: { userId: actor.userId },
+            select: { lastReadSeq: true, unread: true, muted: true },
+          },
           groupId: true,
           group: { select: { name: true } },
         },
@@ -123,7 +214,19 @@ export async function listSpaceRuns(
         : [{ completedAt: "desc" }, { updatedAt: "desc" }, { id: "desc" }],
   });
 
-  return rows.map((row) => ({
+  const cards = await waitingCardMessages(
+    prisma,
+    rows.filter((row) => !row.thread.externalConversationId && row.thread.reads[0]?.unread),
+  );
+  // Later unread replies must not bring a question the member already read back to the top.
+  const actionable = rows.filter((row) => {
+    if (!isRunWaitingOnUser(row.status)) return true;
+    const card = cards.get(row.id);
+    const read = row.thread.reads[0];
+    return card && read && card.seq > read.lastReadSeq;
+  });
+  return actionable.map((row) => ({
+    waitingMessageId: cards.get(row.id)?.id,
     runId: row.id,
     botId: row.botId,
     botName: row.bot.name,
@@ -132,7 +235,12 @@ export async function listSpaceRuns(
     threadId: row.threadId,
     status: row.status as RunActivityRow["status"],
     trigger: row.trigger as RunActivityRow["trigger"],
-    notificationsEnabled: activityNotificationsEnabled(row.thread.groupId, row.bot.notifyOnFinish),
+    browserEgressRoute:
+      row.userId === actor.userId &&
+      (row.browserEgressRoute === "desktop" || row.browserEgressRoute === "cloud")
+        ? row.browserEgressRoute
+        : undefined,
+    notificationsEnabled: activityAlertsEnabled(row, actor.userId),
     ...activityPreview({
       trigger: row.trigger,
       prompt: row.task.prompt,
@@ -150,6 +258,7 @@ async function latestFinishedRunPerChat(
   prisma: PrismaClient,
   actor: Actor,
   statuses: RunStatus[],
+  spaceOwner: boolean,
   chats?: RunActivityChatFilter,
 ): Promise<string[]> {
   const rows = await prisma.$queryRaw<Array<{ id: string }>>`
@@ -160,6 +269,12 @@ async function latestFinishedRunPerChat(
       JOIN bots b ON b.id = r."botId"
       WHERE r."spaceId" = ${actor.spaceId}
         AND b."archivedAt" IS NULL
+        AND ${visibleBotSql(actor.userId, spaceOwner, "b")}
+        AND (
+          t."groupId" IS NOT NULL
+          OR (t."memberUserId" IS NULL AND b."conversationMode" <> 'private')
+          OR (t."memberUserId" = ${actor.userId} AND b."conversationMode" = 'private')
+        )
         AND r.trigger NOT IN (${Prisma.join([...ACTIVITY_HIDDEN_TRIGGERS])})
         AND r.status IN (${Prisma.join(statuses)})
         ${chats ? Prisma.sql`AND ((t."groupId" IS NULL AND r."botId" = ANY(${chats.bots}::text[])) OR t."groupId" = ANY(${chats.groups}::text[]))` : Prisma.empty}

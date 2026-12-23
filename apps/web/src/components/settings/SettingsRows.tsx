@@ -30,7 +30,7 @@ export function SettingsGroup({
       {title || action ? (
         <div className="mb-2.5 flex min-h-7 items-center justify-end gap-3">
           {title ? (
-            <SectionHeading variant="heading" className="me-auto">
+            <SectionHeading data-setting-label variant="heading" className="me-auto">
               {title}
             </SectionHeading>
           ) : null}
@@ -85,6 +85,7 @@ export function SettingsRow({
         <div className="min-w-0 flex-1 basis-32">
           {labelFor ? (
             <Label
+              data-setting-label
               id={`${labelFor}-label`}
               htmlFor={labelFor}
               className="text-body font-normal text-foreground"
@@ -92,7 +93,9 @@ export function SettingsRow({
               {label}
             </Label>
           ) : (
-            <div className="text-body text-foreground">{label}</div>
+            <div data-setting-label className="text-body text-foreground">
+              {label}
+            </div>
           )}
           {description ? (
             <div
@@ -156,6 +159,7 @@ export function SettingsSwitchRow({
 
 /** A row that opens a page of its own, inside a `SettingsGroup` list. */
 export function SettingsListRow({
+  leading,
   label,
   labelTestId,
   disabled,
@@ -163,6 +167,7 @@ export function SettingsListRow({
   className,
   children,
 }: {
+  leading?: ReactNode;
   label: ReactNode;
   labelTestId?: string;
   disabled?: boolean;
@@ -180,6 +185,7 @@ export function SettingsListRow({
         className,
       )}
     >
+      {leading}
       <span
         data-testid={labelTestId}
         className="min-w-0 flex-1 truncate text-body-lg text-foreground"

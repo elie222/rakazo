@@ -26,7 +26,10 @@ describe("model setup gate", () => {
   }) {
     const prisma = {
       spacePolicy: { findUnique: async () => null },
+      taughtSkill: { findFirst: async () => null },
       user: {
+        findMany: async () => [],
+        findFirst: async () => null,
         findUniqueOrThrow: vi.fn().mockResolvedValue({
           email: "user@rakazo.test",
           name: "Test User",
@@ -336,6 +339,9 @@ describe("model settings", () => {
       };
       const deps = {
         prisma: {
+          space: {
+            findUniqueOrThrow: async () => ({ organization: { allowPersonalModels: true } }),
+          },
           spacePolicy: { findUnique: async () => null },
           userModelCredential: { findFirst: vi.fn(async () => connection()) },
           secret: { findFirst: readSecret },
@@ -400,7 +406,7 @@ describe("model settings", () => {
         load: vi.fn(async () => plaintext),
         put: vi.fn(async (next: string) => {
           plaintext = next;
-          return { id: "secret-1", ciphertext: "sealed-again" };
+          return { id: "secret-1", ciphertext: "v2:sealed-again" };
         }),
       },
       env: {
@@ -470,7 +476,15 @@ describe("model settings", () => {
     });
     expect(tx.secret.update).toHaveBeenCalledWith({
       where: { id: "secret-1" },
-      data: { ciphertext: "sealed-again" },
+      data: {
+        ciphertext: "v2:sealed-again",
+        modelDisplay: {
+          version: expect.any(String),
+          kind: "api_key",
+          hasKey: true,
+          models: { "glm-5.3-flashx": { images: true, maxTokens: 8000 } },
+        },
+      },
     });
   });
 
@@ -1132,12 +1146,15 @@ describe("bot model auth on save", () => {
     }));
     const tx = {
       spacePolicy: { findUnique: async () => null },
-      $queryRaw: vi.fn(async () => []),
+      $queryRaw: vi.fn(async (sql: TemplateStringsArray) =>
+        sql[0]?.includes("FROM bots") ? [{ userId: bot.userId, conversationMode: "shared" }] : [],
+      ),
       bot: { update: botUpdate },
       thread: { update: vi.fn(async () => ({ nextEventSeq: 2 })) },
       event: { create: vi.fn(async () => ({ seq: 1 })) },
     };
     const prisma = {
+      run: { updateManyAndReturn: vi.fn(async () => []) },
       spacePolicy: { findUnique: async () => null },
       $queryRaw: vi.fn(async () => []),
       bot: {

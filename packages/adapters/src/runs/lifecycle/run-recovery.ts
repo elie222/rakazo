@@ -1,14 +1,21 @@
 import { BACKGROUND_HELPER_TRIGGER, isTerminal } from "@rakazo/core";
 import type { PrismaClient } from "@rakazo/db";
-import { expireComputerExecutionLeases } from "@rakazo/db";
+import { expireComputerExecutionLeases, isPrivateBot, memberComputerScopeKey } from "@rakazo/db";
 import { EXECUTION_LEASE_MS } from "../../computers/computer-lifecycle.js";
 
 type RecoveryRun = {
   id: string;
   botId: string;
   trigger: string;
-  bot: { computerId: string | null };
+  bot: { computerId: string | null; conversationMode?: string };
+  thread?: { memberUserId: string | null } | null;
 };
+
+/** A member's private chat with a private bot runs on their own computer, not the bot's. */
+function memberComputerKey(run: RecoveryRun) {
+  const member = run.thread?.memberUserId;
+  return member && isPrivateBot(run.bot) ? memberComputerScopeKey(run.botId, member) : null;
+}
 
 /**
  * Leave resource waits untouched so recovery preserves their age and execution history.
@@ -26,6 +33,21 @@ export async function findRunRecoveryBlockers(
         select: { computerId: true, botId: true, runId: true, expiresAt: true },
       })
     : [];
+  const memberKeys = runs.flatMap((run) => memberComputerKey(run) ?? []);
+  const memberComputers = new Map(
+    memberKeys.length
+      ? (
+          await prisma.computer.findMany({
+            where: { scopeKey: { in: memberKeys } },
+            select: { id: true, scopeKey: true },
+          })
+        ).map((computer) => [computer.scopeKey, computer.id])
+      : [],
+  );
+  const computerOf = (run: RecoveryRun) => {
+    const key = memberComputerKey(run);
+    return key ? memberComputers.get(key) : run.bot.computerId;
+  };
   const abandoned = await findAbandonedTakeoverHolds(prisma, leases, now);
   if (abandoned.size) {
     // Expire as a tombstone, like a release, so the next run's lease fence still rises.
@@ -42,7 +64,7 @@ export async function findRunRecoveryBlockers(
     const lease = leases.find(
       (lease) =>
         lease.botId === run.botId &&
-        lease.computerId === run.bot.computerId &&
+        lease.computerId === computerOf(run) &&
         lease.runId !== run.id &&
         lease.expiresAt.getTime() > now.getTime() + 2 * EXECUTION_LEASE_MS &&
         !abandoned.has(lease.runId),

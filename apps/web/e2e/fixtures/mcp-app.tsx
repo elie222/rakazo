@@ -1,9 +1,10 @@
 import { I18nProvider } from "@lingui/react";
 import type { ThreadMessage } from "@rakazo/contracts";
+import { composerDraftKey } from "@rakazo/core";
 import { QueryClientProvider } from "@tanstack/react-query";
 import { useEffect, useState } from "react";
 import { createRoot } from "react-dom/client";
-import { composerDraftKey, subscribeComposerOffer } from "../../src/lib/composer/composer-draft";
+import { subscribeComposerOffer } from "../../src/lib/composer/composer-draft";
 import { bootstrapI18n, i18n } from "../../src/lib/locale/i18n";
 import { applyResolvedAppearance } from "../../src/lib/preferences/ui-appearance";
 import { queryClient } from "../../src/lib/query/query";

@@ -3,10 +3,12 @@ import { useLingui } from "@lingui/react/macro";
 import type { Routine } from "@rakazo/contracts";
 import { Stack, useLocalSearchParams, useRouter } from "expo-router";
 import { useState } from "react";
-import { ActivityIndicator, Alert, StyleSheet, Text, View } from "react-native";
+import { Alert, StyleSheet, View } from "react-native";
 import { GlassIconButton } from "../components/native/glass-icon-button";
-import { NativeActionButton } from "../components/native/native-action-button";
 import { RoutineList } from "../components/routines/routine-list";
+import { EmptyState } from "../components/ui/empty-state";
+import { LoadFailure } from "../components/ui/load-failure";
+import { LoadingIndicator } from "../components/ui/loading-indicator";
 import { errorText } from "../lib/api/user-error";
 import { useSideInsets } from "../lib/layout/side-insets";
 import { native, useThemedStyles } from "../lib/native/native";
@@ -109,29 +111,24 @@ export default function Routines() {
     <View style={[styles.empty, sideInsets]}>
       {header}
       {routines ? (
-        <>
-          <Text style={styles.message}>{t`Ask this Bot in chat to set up a routine.`}</Text>
-          <NativeActionButton
-            label={t`New routine`}
-            variant="text"
-            prominence="secondary"
-            style={styles.centered}
-            onPress={create}
-          />
-        </>
+        <EmptyState
+          message={t`Ask this Bot in chat to set up a routine.`}
+          action={{
+            label: t`New routine`,
+            variant: "text",
+            prominence: "secondary",
+            onPress: create,
+          }}
+        />
       ) : error ? (
-        <>
-          <Text style={styles.message}>{t`Could not load routines`}</Text>
-          <NativeActionButton
-            label={t`Try again`}
-            variant="text"
-            prominence="secondary"
-            style={styles.centered}
-            onPress={() => void loadBotRoutines(botId)}
-          />
-        </>
+        <LoadFailure
+          message={t`Could not load routines`}
+          actionLabel={t`Try again`}
+          centered
+          onRetry={() => void loadBotRoutines(botId)}
+        />
       ) : (
-        <ActivityIndicator color={native.secondaryLabel} />
+        <LoadingIndicator />
       )}
     </View>
   );
@@ -144,11 +141,7 @@ function createStyles() {
       alignItems: "center",
       justifyContent: "center",
       paddingHorizontal: 32,
-      gap: 8,
       backgroundColor: native.groupedPage,
     },
-    message: { color: native.secondaryLabel, fontSize: 17, textAlign: "center" },
-    // The button aligns itself to the start by default.
-    centered: { alignSelf: "center" },
   });
 }

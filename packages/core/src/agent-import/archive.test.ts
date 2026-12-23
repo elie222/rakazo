@@ -22,6 +22,7 @@ type ZipFile = {
   declaredSize?: number;
   crc?: number;
   localName?: string;
+  rawBody?: Uint8Array;
 };
 
 /** A minimal zip writer, so tests can craft entries real tools would never produce. */
@@ -36,7 +37,7 @@ function zip(
     const name = text(file.name);
     const localName = text(file.localName ?? file.name);
     const raw = text(file.content ?? "");
-    const body = file.deflate ? deflateSync(raw) : raw;
+    const body = file.rawBody ?? (file.deflate ? deflateSync(raw) : raw);
     const local = new Uint8Array(30 + localName.length + body.length);
     const lv = new DataView(local.buffer);
     lv.setUint32(0, 0x04034b50, true);
@@ -517,6 +518,18 @@ describe("malformed archives", () => {
       async () => openAgentImportArchive(join([zip([entry]), text("extra")])),
       "unreadable",
     );
+  });
+
+  it("reports a corrupt ZIP deflate stream as unreadable", async () => {
+    const corrupt = zip([
+      {
+        name: ".hermes/SOUL.md",
+        deflate: true,
+        rawBody: new Uint8Array([0xff, 0xff, 0xff, 0xff]),
+        declaredSize: 8,
+      },
+    ]);
+    await fails(async () => openAgentImportArchive(corrupt).read(".hermes/SOUL.md"), "unreadable");
   });
 });
 
