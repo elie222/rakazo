@@ -735,9 +735,8 @@ describe("permanent send errors", () => {
       code: "slack_webapi_platform_error",
       data: { ok: false, error },
     });
-  const permissionError = Object.assign(new Error("telegram sendMessage"), {
-    name: "PermissionError",
-  });
+  const telegramError = (name: string) =>
+    Object.assign(new Error("telegram sendMessage"), { name });
   const whatsappError = (code: number) =>
     new WhatsAppApiError(
       "WhatsApp API error",
@@ -760,7 +759,12 @@ describe("permanent send errors", () => {
     ["slack", slackError("missing_scope"), true],
     ["slack", slackError("internal_error"), false],
     ["slack", new Error("socket hang up"), false],
-    ["telegram", permissionError, true],
+    ["telegram", telegramError("PermissionError"), true],
+    ["telegram", telegramError("ValidationError"), true],
+    ["telegram", telegramError("AuthenticationError"), true],
+    ["telegram", telegramError("ResourceNotFoundError"), true],
+    ["telegram", telegramError("AdapterRateLimitError"), false],
+    ["telegram", telegramError("NetworkError"), false],
     ["telegram", new Error("Network error calling Telegram sendMessage"), false],
     ["whatsapp", whatsappError(131047), true],
     ["whatsapp", whatsappError(130429), false],
