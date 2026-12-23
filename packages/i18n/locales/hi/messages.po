@@ -3354,6 +3354,7 @@ msgstr "कॉल विफल"
 msgid "Call greeting"
 msgstr "कॉल अभिवादन"
 
+#: apps/mobile/app/(settings)/voice.tsx
 #: apps/web/src/pages/settings/voice-call-model-row.tsx
 msgid "Call model"
 msgstr "कॉल मॉडल"
@@ -3674,7 +3675,7 @@ msgstr "कार्ट ({count})"
 msgid "Category"
 msgstr "श्रेणी"
 
-#: apps/mobile/components/thread/message-bubble.tsx
+#: apps/mobile/components/thread/email-approval-detail.tsx
 #: apps/web/src/components/messages/AskCard.tsx
 #: apps/web/src/pages/space/mail/MailViewers.tsx
 msgid "Cc"
@@ -6429,6 +6430,7 @@ msgstr "स्किल सहेजी नहीं जा सकी"
 msgid "Could not save spending limit"
 msgstr "खर्च सीमा सहेजी नहीं जा सकी"
 
+#: apps/mobile/app/(settings)/voice.tsx
 #: apps/web/src/pages/settings/VoiceSettingsOverlay.tsx
 msgid "Could not save that call model"
 msgstr "वह कॉल मॉडल सेव नहीं किया जा सका"
@@ -7449,9 +7451,9 @@ msgstr "अस्वीकार करें"
 msgid "Declined"
 msgstr "अस्वीकार किया गया"
 
-#: apps/mobile/app/(settings)/voice.tsx
 #: apps/mobile/app/bot-settings.tsx
 #: apps/mobile/components/bots/bot-look-picker.tsx
+#: apps/mobile/components/models/voice-speech-model-field.tsx
 #: apps/web/src/components/computers/ComputerProviderSettings.tsx
 #: apps/web/src/pages/model-settings/deployment-model-settings.tsx
 #: apps/web/src/pages/model-settings/models-in-use.tsx
@@ -7467,13 +7469,10 @@ msgstr "डिफ़ॉल्ट"
 msgid "Default ({0})"
 msgstr "डिफ़ॉल्ट ({0})"
 
+#: apps/mobile/components/models/voice-speech-model-field.tsx
 #: apps/web/src/pages/settings/VoiceSpeechModelRow.tsx
 msgid "Default ({defaultLabel})"
 msgstr "डिफ़ॉल्ट ({defaultLabel})"
-
-#: apps/mobile/app/(settings)/voice.tsx
-msgid "Default ({defaultSpeechModelLabel})"
-msgstr "डिफ़ॉल्ट ({defaultSpeechModelLabel})"
 
 #: packages/i18n/src/import-need.ts
 msgid "Default from Hermes"
@@ -11675,7 +11674,7 @@ msgstr "कभी न पूछें"
 msgid "Never used"
 msgstr "कभी उपयोग नहीं हुई"
 
-#: apps/mobile/components/thread/message-bubble.tsx
+#: apps/mobile/components/thread/email-approval-detail.tsx
 #: apps/mobile/components/thread/unread-divider.tsx
 #: apps/web/src/components/messages/AskCard.tsx
 #: apps/web/src/components/vault/VaultSettings.tsx
@@ -12930,6 +12929,7 @@ msgstr "आपके ब्राउज़र का प्रिंट डा�
 #: apps/mobile/app/(settings)/model-connection.tsx
 #: apps/mobile/app/(settings)/signup-survey.tsx
 #: apps/mobile/app/(settings)/voice.tsx
+#: apps/mobile/components/models/voice-speech-model-field.tsx
 #: apps/web/src/components/account/SignupSurvey.tsx
 #: apps/web/src/pages/model-settings/connection-controls.tsx
 #: apps/web/src/pages/model-settings/deployment-model-settings.tsx
@@ -16386,7 +16386,7 @@ msgstr "कुंजी दिखाएँ"
 msgid "Show keyboard"
 msgstr "कीबोर्ड दिखाएँ"
 
-#: apps/mobile/components/thread/message-bubble.tsx
+#: apps/mobile/components/thread/email-approval-detail.tsx
 #: apps/web/src/components/messages/AskCard.tsx
 msgid "Show less"
 msgstr "कम दिखाएँ"
@@ -16401,7 +16401,7 @@ msgstr "सूची दिखाएँ"
 #: apps/mobile/components/bots/bot-context-cards.tsx
 #: apps/mobile/components/integrations/integration-plugins.tsx
 #: apps/mobile/components/models/model-picker-list.tsx
-#: apps/mobile/components/thread/message-bubble.tsx
+#: apps/mobile/components/thread/email-approval-detail.tsx
 #: apps/web/src/components/messages/AskCard.tsx
 #: apps/web/src/components/pages/PageReviewHost.tsx
 #: apps/web/src/components/pages/PagesList.tsx
@@ -16931,6 +16931,7 @@ msgid "Specific sender"
 msgstr "विशिष्ट प्रेषक"
 
 #: apps/mobile/app/(settings)/voice.tsx
+#: apps/mobile/components/models/voice-speech-model-field.tsx
 #: apps/web/src/pages/settings/settings-search.ts
 #: apps/web/src/pages/settings/VoiceSettingsOverlay.tsx
 #: apps/web/src/pages/settings/VoiceSpeechModelRow.tsx
@@ -18298,7 +18299,7 @@ msgid "Title"
 msgstr "शीर्षक"
 
 #: apps/mobile/components/cards/OutgoingDraftCard.tsx
-#: apps/mobile/components/thread/message-bubble.tsx
+#: apps/mobile/components/thread/email-approval-detail.tsx
 #: apps/web/src/components/messages/AskCard.tsx
 #: apps/web/src/components/messages/OutgoingDraftCard.tsx
 #: apps/web/src/pages/space/ActivityList.tsx
@@ -19929,6 +19930,7 @@ msgstr "आपके खाते की आवाज़ सहेज ली ग
 msgid "Your account was created."
 msgstr "आपका खाता बन गया।"
 
+#: apps/mobile/components/cards/AskActions.tsx
 #: apps/web/src/components/messages/AskCard.tsx
 msgid "Your answer"
 msgstr "आपका उत्तर"
