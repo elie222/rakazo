@@ -214,6 +214,19 @@ it("closes a multiline bracket equation when \\] ends the final content line", a
   });
 });
 
+it("strips blockquote markers from multiline bracket equations for rendering and copy", async () => {
+  await withMarkdown(async ({ container, render }) => {
+    await render("> \\[\n> x^2\n> \\]");
+    await vi.waitFor(() =>
+      expect(container.querySelector("blockquote math[display=block]")).not.toBeNull(),
+    );
+    const mathEl = container.querySelector("blockquote math[display=block]");
+    const wrapper = container.querySelector("blockquote [data-math-source]");
+    expect(mathEl?.textContent).not.toContain(">");
+    expect(wrapper?.getAttribute("data-math-source")).toBe("\\[\nx^2\n\\]");
+  });
+});
+
 it("normalizes common LaTeX display environments for KaTeX", async () => {
   await withMarkdown(async ({ container, render }) => {
     await render(

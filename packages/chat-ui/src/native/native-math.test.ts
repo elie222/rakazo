@@ -54,3 +54,12 @@ it("handles nested blockquote fences and long repeated quote prefixes in linear 
   const pathological = `${">\t".repeat(10_000)}not a fence`;
   expect(formatNativeMathMarkdown(pathological)).toBe(pathological);
 });
+
+it("formats math in indented list continuation paragraphs while keeping indented list code raw", () => {
+  expect(formatNativeMathMarkdown("- Item\n\n    $x^2$")).toBe("- Item\n\n    x²");
+  expect(formatNativeMathMarkdown("1. Item\n\n    $x^2$")).toBe("1. Item\n\n    x²");
+  expect(formatNativeMathMarkdown("- Item\n\n      $x^2$")).toBe("- Item\n\n      $x^2$");
+  expect(formatNativeMathMarkdown("- Item\n\nParagraph\n\n    $x^2$")).toBe(
+    "- Item\n\nParagraph\n\n    $x^2$",
+  );
+});

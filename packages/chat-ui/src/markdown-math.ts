@@ -68,9 +68,9 @@ const nonLazyContinuation: Construct = {
   tokenize(effects, ok, nok) {
     return (code) => {
       if (code === null) return ok(code);
-      effects.enter("lineEnding");
+      effects.enter("chatMathLineEnding");
       effects.consume(code);
-      effects.exit("lineEnding");
+      effects.exit("chatMathLineEnding");
       return (next) => (this.parser.lazy[this.now().line] ? nok(next) : ok(next));
     };
   },
@@ -350,23 +350,33 @@ const tokenizer: Extension = {
 };
 
 const CLOSED_BRACKET_FLOW = /^\\\[[ \t]*\n([\s\S]*?)\\\]([.,;:!?)。，；：！？）]?)[ \t]*$/;
+const flowChunks = new WeakMap<CompileContext, string[]>();
 
 const fromMarkdown: MarkdownExtension = {
   enter: {
     chatBracketMathFlow(token) {
       this.enter({ type: "paragraph", children: [] }, token);
+      flowChunks.set(this, []);
     },
   },
   exit: {
     chatInlineMath: writeMath,
     chatDisplayMath: writeMath,
+    chatMathData(token) {
+      flowChunks.get(this)?.push(this.sliceSerialize(token));
+    },
+    chatMathLineEnding() {
+      flowChunks.get(this)?.push("\n");
+    },
     chatBracketMathFlow(token) {
+      const chunks = flowChunks.get(this);
+      flowChunks.delete(this);
       const node = this.stack.at(-1);
       this.exit(token);
       if (node?.type !== "paragraph") return;
 
-      const raw = this.sliceSerialize(token);
-      const closeMatch = CLOSED_BRACKET_FLOW.exec(raw.replace(/\r\n?/g, "\n"));
+      const raw = chunks ? chunks.join("") : this.sliceSerialize(token).replace(/\r\n?/g, "\n");
+      const closeMatch = CLOSED_BRACKET_FLOW.exec(raw);
       const body = closeMatch?.[1] ?? "";
       if (!closeMatch || !body.trim()) {
         node.children = [{ type: "text", value: raw }];

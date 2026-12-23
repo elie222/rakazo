@@ -23,22 +23,93 @@ function isEscaped(str: string, index: number): boolean {
   return bs % 2 === 1;
 }
 
-function matchFenceLine(rawLine: string): { marker: string; len: number; info: string } | null {
+function leadingIndent(rawLine: string): { col: number; index: number } {
+  let col = 0;
+  let index = 0;
+  while (index < rawLine.length) {
+    const ch = rawLine[index];
+    if (ch === " ") col += 1;
+    else if (ch === "\t") col += 4 - (col % 4);
+    else break;
+    index++;
+  }
+  return { col, index };
+}
+
+function listItemContentCol(rawLine: string, col: number, index: number): number | null {
+  const ch = rawLine[index];
+  if (!ch) return null;
+  let markerEnd = index;
+  if (ch === "-" || ch === "+" || ch === "*") {
+    if (ch === "-" || ch === "*") {
+      let count = 0;
+      let onlyMarker = true;
+      for (let k = index; k < rawLine.length; k++) {
+        const c = rawLine[k];
+        if (c === ch) count++;
+        else if (c !== " " && c !== "\t") {
+          onlyMarker = false;
+          break;
+        }
+      }
+      if (onlyMarker && count >= 3) return null;
+    }
+    markerEnd = index + 1;
+  } else if (ch >= "0" && ch <= "9") {
+    let digits = 0;
+    while (markerEnd < rawLine.length && rawLine[markerEnd]! >= "0" && rawLine[markerEnd]! <= "9") {
+      markerEnd++;
+      digits++;
+      if (digits > 9) return null;
+    }
+    const delim = rawLine[markerEnd];
+    if (delim !== "." && delim !== ")") return null;
+    markerEnd++;
+  } else {
+    return null;
+  }
+  const markerEndCol = col + (markerEnd - index);
+  if (markerEnd === rawLine.length) return markerEndCol + 1;
+  if (rawLine[markerEnd] !== " " && rawLine[markerEnd] !== "\t") return null;
+
+  let afterCol = markerEndCol;
+  let j = markerEnd;
+  while (j < rawLine.length) {
+    if (rawLine[j] === " ") afterCol += 1;
+    else if (rawLine[j] === "\t") afterCol += 4 - (afterCol % 4);
+    else break;
+    j++;
+  }
+  const spaceCols = afterCol - markerEndCol;
+  if (j === rawLine.length || spaceCols >= 5) return markerEndCol + 1;
+  return afterCol;
+}
+
+function matchFenceLine(
+  rawLine: string,
+  baseCol = 0,
+): { marker: string; len: number; info: string } | null {
   let i = 0;
+  let quoted = false;
   // Strip nested blockquote prefixes linearly without nested regex quantifiers.
   while (i < rawLine.length) {
     let j = i;
     while (j < rawLine.length && (rawLine[j] === " " || rawLine[j] === "\t")) j++;
     if (rawLine[j] !== ">") break;
+    quoted = true;
     j++;
     if (j < rawLine.length && (rawLine[j] === " " || rawLine[j] === "\t")) j++;
     i = j;
   }
+  const maxIndent = quoted ? 3 : baseCol + 3;
   let indent = 0;
-  while (i < rawLine.length && indent < 3 && (rawLine[i] === " " || rawLine[i] === "\t")) {
+  while (i < rawLine.length && indent < maxIndent) {
+    if (rawLine[i] === " ") indent += 1;
+    else if (rawLine[i] === "\t") indent += 4 - (indent % 4);
+    else break;
     i++;
-    indent++;
   }
+  if (indent > maxIndent) return null;
   const marker = rawLine[i];
   if (marker !== "`" && marker !== "~") return null;
   let end = i;
@@ -53,9 +124,11 @@ function splitCodeAndProse(text: string): Segment[] {
   const blocks: Segment[] = [];
   let proseBuf = "";
   let codeBuf = "";
-  let openFence: { marker: string; len: number } | null = null;
+  let openFence: { marker: string; len: number; baseCol: number } | null = null;
   let inIndentedCode = false;
+  let indentedCodeMinCol = 4;
   let prevBlankOrCode = true;
+  const listStack: number[] = [];
 
   const flushProse = () => {
     if (proseBuf) {
@@ -72,36 +145,9 @@ function splitCodeAndProse(text: string): Segment[] {
 
   for (const line of lines) {
     const rawLine = line.replace(/\r?\n$/, "");
-    const fence = matchFenceLine(rawLine);
-    const isBlank = /^[ \t]*$/.test(rawLine);
-    if (!openFence) {
-      if (inIndentedCode) {
-        if (isBlank || /^(?: {4}|\t)/.test(rawLine)) {
-          codeBuf += line;
-          continue;
-        }
-        flushCode();
-        inIndentedCode = false;
-        prevBlankOrCode = false;
-      }
-      if (!isBlank && prevBlankOrCode && /^(?: {4}|\t)/.test(rawLine)) {
-        flushProse();
-        inIndentedCode = true;
-        codeBuf = line;
-        continue;
-      }
-      if (fence) {
-        if (!(fence.marker === "`" && fence.info.includes("`"))) {
-          flushProse();
-          openFence = { marker: fence.marker, len: fence.len };
-          codeBuf = line;
-          continue;
-        }
-      }
-      proseBuf += line;
-      prevBlankOrCode = isBlank;
-    } else {
+    if (openFence) {
       codeBuf += line;
+      const fence = matchFenceLine(rawLine, openFence.baseCol);
       if (
         fence &&
         fence.marker === openFence.marker &&
@@ -112,7 +158,54 @@ function splitCodeAndProse(text: string): Segment[] {
         openFence = null;
         prevBlankOrCode = true;
       }
+      continue;
     }
+
+    const { col, index } = leadingIndent(rawLine);
+    const isBlank = index === rawLine.length;
+
+    if (inIndentedCode) {
+      if (isBlank || col >= indentedCodeMinCol) {
+        codeBuf += line;
+        continue;
+      }
+      flushCode();
+      inIndentedCode = false;
+      prevBlankOrCode = false;
+    }
+
+    if (isBlank) {
+      proseBuf += line;
+      prevBlankOrCode = true;
+      continue;
+    }
+
+    while (listStack.length > 0 && col < listStack.at(-1)!) listStack.pop();
+    const baseCol = listStack.at(-1) ?? 0;
+
+    if (prevBlankOrCode && col >= baseCol + 4) {
+      flushProse();
+      inIndentedCode = true;
+      indentedCodeMinCol = baseCol + 4;
+      codeBuf = line;
+      continue;
+    }
+
+    const fence = matchFenceLine(rawLine, baseCol);
+    if (fence && !(fence.marker === "`" && fence.info.includes("`"))) {
+      flushProse();
+      openFence = { marker: fence.marker, len: fence.len, baseCol };
+      codeBuf = line;
+      continue;
+    }
+
+    if (col - baseCol <= 3) {
+      const nextContentCol = listItemContentCol(rawLine, col, index);
+      if (nextContentCol !== null) listStack.push(nextContentCol);
+    }
+
+    proseBuf += line;
+    prevBlankOrCode = false;
   }
   if (openFence || inIndentedCode) flushCode();
   flushProse();
