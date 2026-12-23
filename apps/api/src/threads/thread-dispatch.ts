@@ -19,7 +19,11 @@ import type {
   ReplyPreview,
   ReplyQuoteInput,
 } from "@rakazo/contracts";
-import { MessageBlock as MessageBlockSchema, messageTextFits } from "@rakazo/contracts";
+import {
+  FIRST_BOT_SPAWN_KEY,
+  MessageBlock as MessageBlockSchema,
+  messageTextFits,
+} from "@rakazo/contracts";
 import {
   ACTIVE_RUN_STATUSES,
   BACKGROUND_HELPER_TRIGGER,
@@ -66,6 +70,7 @@ import { assertPointChat, PointSourcesNeedPrivateChatError } from "./point-chat.
 import { pickReplyQuotes, verifiedQuote } from "./reply-quotes.js";
 import {
   cancelSupersededQueuedRuns,
+  captureSend,
   enqueueRunsNeedingContinue,
   replayExistingSend,
   sendResult,
@@ -204,6 +209,7 @@ export async function sendThreadMessage(
     imageAdmission?: Parameters<typeof assertThreadImageInput>[5];
     maxAttachmentsPerMessage?: number;
     analytics?: ProductAnalytics;
+    sender?: { author: Awaited<ReturnType<typeof loadMessageAuthor>> };
     sandbox: SandboxProvider;
     notifications?: NotificationProvider;
   },
@@ -262,7 +268,7 @@ export async function sendThreadMessage(
     deps.prisma.$transaction(async (tx) => {
       // A Space being deleted takes no new turns; its lock comes before the group and thread rows.
       if (!(await spaceTakesWork(tx, actor.spaceId))) throw new SpaceDeletionInProgressError();
-      const author = await loadMessageAuthor(tx, actor.userId);
+      const author = deps.sender ? deps.sender.author : await loadMessageAuthor(tx, actor.userId);
       let routineRuns: Array<{ id: string; status: string }> = [];
       const picked = input.replyQuotes
         ? await pickReplyQuotes(
@@ -436,18 +442,23 @@ export async function sendThreadMessage(
             sendAttachmentBlocks(attachmentBlocks, artifacts, input.imageHandling),
           ),
         ];
-        const message = await createThreadMessageInTransaction(tx, {
-          threadId: target.threadId,
-          role: "user",
-          authorUserId: actor.userId,
-          blocks,
-          replyToMessageId,
-          replyQuote,
-          replyQuotes,
-          clientNonce: input.clientNonce,
-          nativeCalendarSessionId: input.nativeCalendarSessionId,
-          nativeCalendarDeviceDigest: input.nativeCalendarDeviceDigest,
-        });
+        const reserveSourceRun = wakeBot && activeRuns.length === 0;
+        const message = await createThreadMessageInTransaction(
+          tx,
+          {
+            threadId: target.threadId,
+            role: "user",
+            authorUserId: actor.userId,
+            blocks,
+            replyToMessageId,
+            replyQuote,
+            replyQuotes,
+            clientNonce: input.clientNonce,
+            nativeCalendarSessionId: input.nativeCalendarSessionId,
+            nativeCalendarDeviceDigest: input.nativeCalendarDeviceDigest,
+          },
+          { reserveSourceRun },
+        );
         const messagePayload = {
           messageId: message.id,
           seq: message.seq,
@@ -530,7 +541,16 @@ export async function sendThreadMessage(
             runId: primary.id,
             payload: { ...messagePayload, runIds: answered.map((run) => run.id) },
           });
-          return { message, alertUserIds, runs: answered, routineRuns, eventSeq: event.seq };
+          return {
+            message,
+            alertUserIds,
+            runs: answered,
+            routineRuns,
+            eventSeq: event.seq,
+            answeredIntro:
+              target.bot.spawnKey === FIRST_BOT_SPAWN_KEY &&
+              answered.some((run) => run.trigger === "created"),
+          };
         }
         const holdingRuns = stopping
           ? activeRuns
@@ -598,6 +618,7 @@ export async function sendThreadMessage(
         });
         const run = await tx.run.create({
           data: {
+            id: reserveSourceRun ? (message.runId ?? undefined) : undefined,
             spaceId: actor.spaceId,
             botId: target.botId,
             threadId: target.threadId,
@@ -609,7 +630,8 @@ export async function sendThreadMessage(
             sourceMessageId: message.id,
           },
         });
-        await tx.message.update({ where: { id: message.id }, data: { runId: run.id } });
+        if (message.runId !== run.id)
+          await tx.message.update({ where: { id: message.id }, data: { runId: run.id } });
         await cancelSupersededQueuedRuns(tx, {
           threadId: target.threadId,
           botIds: [target.botId],
@@ -934,10 +956,11 @@ export async function sendThreadMessage(
     throw error;
   });
   if ("replay" in committed) return committed.replay;
-  deps.analytics?.capture(
+  captureSend(
+    deps.analytics,
     actor.userId,
-    { name: "message_sent", trigger: "user" },
-    { id: committed.message.id, at: committed.message.createdAt },
+    committed.message,
+    "answeredIntro" in committed && committed.answeredIntro === true,
   );
   if ("stop" in committed && committed.stop) {
     await finishThreadStop(deps, actor, target, committed.stop);

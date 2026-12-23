@@ -1,4 +1,4 @@
-import type { JobPublisher } from "@rakazo/adapter-kit";
+import type { JobPublisher, ProductAnalytics } from "@rakazo/adapter-kit";
 import { wakeRun } from "@rakazo/adapters";
 import type { Prisma, PrismaClient, ThreadEvents } from "@rakazo/db";
 import { clearEndedRunState } from "@rakazo/db";
@@ -142,4 +142,24 @@ export async function cancelSupersededQueuedRuns(
     where: { id: { in: cancelled.map((run) => run.taskId) } },
     data: { status: "cancelled" },
   });
+}
+
+export function captureSend(
+  analytics: ProductAnalytics | undefined,
+  userId: string,
+  message: { id: string; createdAt: Date },
+  answeredIntro: boolean,
+) {
+  analytics?.capture(
+    userId,
+    { name: "message_sent", trigger: "user" },
+    { id: message.id, at: message.createdAt },
+  );
+  if (answeredIntro) {
+    analytics?.capture(userId, {
+      name: "onboarding_opener_answered",
+      opener: "intro_ask",
+      method: "freeform",
+    });
+  }
 }

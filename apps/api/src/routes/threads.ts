@@ -139,43 +139,7 @@ export function threadsRoutes(ctx: RouterContext) {
     startRoutines?: Parameters<typeof sendAsUser>[3],
     nativeSessionId?: string,
   ) => {
-    const trimmedText = "text" in input ? input.text?.trim().toLowerCase() : undefined;
-    const waitingIntroRun =
-      deps.analytics &&
-      !input.meetingTranscript &&
-      "botId" in input &&
-      input.botId &&
-      trimmedText !== "stop"
-        ? await bestEffort(
-            "check first-bot intro run before send",
-            deps.prisma.run.findFirst({
-              where: {
-                spaceId: actor.spaceId,
-                botId: input.botId,
-                userId: actor.userId,
-                trigger: "created",
-                status: "waiting_input",
-                bot: { spawnKey: FIRST_BOT_SPAWN_KEY },
-              },
-              select: { id: true },
-            }),
-          )
-        : null;
-    const result = await sendAsUser(
-      { ...deps, codexCatalog },
-      actor,
-      input,
-      startRoutines,
-      nativeSessionId,
-    );
-    if (waitingIntroRun) {
-      deps.analytics?.capture(actor.userId, {
-        name: "onboarding_opener_answered",
-        opener: "intro_ask",
-        method: "freeform",
-      });
-    }
-    return result;
+    return sendAsUser({ ...deps, codexCatalog }, actor, input, startRoutines, nativeSessionId);
   };
   const answerCard = async (actor: Actor, threadId: string, input: CardAnswer) => {
     const firstBotIntroMethod = deps.analytics
