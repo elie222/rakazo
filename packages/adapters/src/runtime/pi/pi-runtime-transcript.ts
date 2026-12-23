@@ -124,6 +124,7 @@ export function captureTurnTranscript(
     const record = JSON.stringify({
       version: 2,
       promptId,
+      afterReply,
       cache:
         cache.count === count
           ? cache
@@ -229,19 +230,20 @@ const StoredTurnSchema = z.object({
     .optional(),
 });
 
-const ImagePrefix = z.object({
+const HistoryPrefix = z.object({
   version: z.literal(2),
   promptId: z.string(),
+  afterReply: z.string().optional(),
   cache: TurnCacheSchema,
 });
-const RecordSchema = z.discriminatedUnion("version", [StoredTurnSchema, ImagePrefix]);
+const RecordSchema = z.discriminatedUnion("version", [StoredTurnSchema, HistoryPrefix]);
 
 export type StoredTurn = Pick<TurnTranscript, "represents" | "messages" | "prompt" | "cache">;
 
 /** A stored turn's messages and the history it stands for, or none when it cannot be read. */
 export function readTurnTranscript(
   serialized: string | undefined,
-): StoredTurn | z.infer<typeof ImagePrefix> | undefined {
+): StoredTurn | z.infer<typeof HistoryPrefix> | undefined {
   if (!serialized) return undefined;
   let parsed: ReturnType<typeof RecordSchema.safeParse> | undefined;
   try {
