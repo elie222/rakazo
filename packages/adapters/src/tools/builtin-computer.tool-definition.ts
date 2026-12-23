@@ -315,7 +315,7 @@ export const computerTools: ConnectorTool[] = [
   {
     name: "user_computer_observe",
     description:
-      "Look at one app on the user's own computer without disturbing them: opens it in the background if needed and returns its window as numbered accessibility rows ([N]) and a screenshot. query narrows the rows. Use only when the task needs an app on their computer.",
+      "Prefer an authorized MCP tool, API or CLI. Otherwise look at one app on the user's own computer without disturbing them: opens it in the background if needed and returns its window as numbered accessibility rows ([N]) and a screenshot. query narrows the rows. Use only when the task needs an app on their computer.",
     inputSchema: {
       type: "object",
       properties: {
@@ -334,7 +334,7 @@ export const computerTools: ConnectorTool[] = [
   {
     name: "user_computer_act",
     description:
-      'Act in one app on the user\'s own computer, in the background, and return its window afterwards. Observe it first. Up to 24 ordered actions: click (element, or x,y in screenshot pixels; button, double), type (text, into element or the focused field), set (value of element: a pop-up\'s choice, a field\'s whole text), key (key such as return, tab, escape, up, a; modifiers cmd, shift, option, ctrl), scroll (direction, amount, at element or x,y), menu (path from the menu bar, like ["File","New"]; use it instead of shortcuts), wait (ms). Element numbers come from the latest observation of that app.',
+      'Act in one app on the user\'s own computer, in the background, and return its window afterwards. Observe it first. On Mac send one action per observation, preferably a numbered control. Foreground actions need one-time consent. Stop on takeover or denial. Verify uncertain results without replaying. Other platforms accept up to 24 ordered actions. Actions: click (element, or x,y in screenshot pixels; button, double), type (text, into element or the focused field), set (value of element: a pop-up\'s choice, a field\'s whole text), key (key such as return, tab, escape, up, a; modifiers cmd, shift, option, ctrl), scroll (direction, amount, at element or x,y), menu (path from the menu bar, like ["File","New"]; use it instead of shortcuts), wait (ms). Element numbers come from the latest observation of that app.',
     inputSchema: {
       type: "object",
       properties: {
