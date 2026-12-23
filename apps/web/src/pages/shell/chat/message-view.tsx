@@ -32,8 +32,8 @@ import { ArtifactFileCard } from "../../../components/messages/ArtifactFileCard"
 import { AskCard } from "../../../components/messages/AskCard";
 import { ChatBubble } from "../../../components/messages/ChatBubble";
 import { CloudAgentCard } from "../../../components/messages/CloudAgentCard";
+import { LazyOutgoingDraftCard } from "../../../components/messages/LazyOutgoingDraftCard";
 import { McpAppFrame } from "../../../components/messages/McpAppFrame";
-import { OutgoingDraftCard } from "../../../components/messages/OutgoingDraftCard";
 import { SubagentCard } from "../../../components/messages/SubagentCard";
 import {
   LIVE_TOOL_STEP_WINDOW,
@@ -832,7 +832,7 @@ export const MessageView = memo(function MessageView({
                 className="relative w-fit min-w-0 max-w-full [@media(hover:none)]:w-full"
               >
                 {block.outgoingDraft ? (
-                  <OutgoingDraftCard
+                  <LazyOutgoingDraftCard
                     block={block}
                     canAnswer={canAnswer && Boolean(message.runId)}
                     onAnswer={(answer, client) =>

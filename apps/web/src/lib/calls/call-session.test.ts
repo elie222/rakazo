@@ -1397,6 +1397,23 @@ describe("call session", () => {
     expect(send).not.toHaveBeenCalled();
   });
 
+  it("reports a failed follow-up even though its receipt has no run id", async () => {
+    await answeredCall({ botId: "call-bot", botName: "Ada", transcribe: false });
+    const feed = vi.mocked(runThreadSubscription).mock.calls.at(-1)![0];
+    getThread.mockResolvedValue(snapshot([], runningRun) as never);
+    await feed.refresh();
+    followUp.mockResolvedValueOnce({ ok: true });
+    await heard("also check tomorrow");
+    feed.applyEvent({
+      ...userMessageEvent("call-1"),
+      seq: 10,
+      type: "run.failed",
+      runId: "run-1",
+      payload: { error: "402" },
+    } as ProductEvent);
+    expect(speak).toHaveBeenCalledWith(expect.stringContaining("credits"), expect.anything());
+  });
+
   it("keeps a turn taken mid-run in the call's card", async () => {
     await answeredCall({ botId: "call-bot", botName: "Ada", transcribe: false });
     getThread.mockResolvedValue(snapshot([], runningRun) as never);

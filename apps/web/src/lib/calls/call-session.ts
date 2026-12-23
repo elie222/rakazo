@@ -10,6 +10,7 @@ import {
   createCallThreadGuard,
   createInterimBargeIn,
   errorStatus,
+  failedCallTurn,
   isApprovalAskBlock,
   isCallBargeIn,
   isChatMovedError,
@@ -132,6 +133,7 @@ let awaitingReply = false;
 /** The run whose approval card the caller was sent to answer on screen. */
 let approvalRunId: string | null = null;
 let awaitedRunId: string | null = null;
+let followUpRunId: string | undefined;
 const finishedRunIds = new Set<string>();
 /** Counting down an interim phrase heard over the reply, before it counts as cutting in. */
 const interim = createInterimBargeIn(() => {
@@ -819,6 +821,7 @@ async function handleTranscript(text: string) {
     return;
   }
   approvalRunId = null;
+  followUpRunId = turn.kind === "follow_up" ? thread?.run?.id : undefined;
   awaitedRunId = turn.kind === "answer" ? turn.runId : null;
   awaitingReply = true;
   set({ heard: text, phase: "thinking", exchanges: [...exchanges, { role: "user", text }] });
@@ -930,20 +933,20 @@ function reactToThread() {
       finishTurnWithoutReply();
     }
   }
-  if (awaitingReply && replyRunId && finishedRunIds.has(replyRunId)) {
+  const failed = failedCallTurn(thread, callId, replyRunId, followUpRunId);
+  if (awaitingReply && (failed || (replyRunId && finishedRunIds.has(replyRunId)))) {
     awaitingReply = false;
     approvalRunId = null;
     awaitedRunId = null;
-    const run = thread?.run?.id === replyRunId ? thread.run : undefined;
-    if (run?.status === "failed") {
-      const text = callFailureSpeech(run.error);
+    if (failed) {
+      const text = callFailureSpeech(failed.error);
       streamRunId = null;
       spokenMemory.remember(text);
       set({ heard: "", caption: text, exchanges: withBotSpeech(state.exchanges, text, false) });
       void speaker.speak(text, { botId, callId, spaceId: callSpaceId, deviceVoice });
       return;
     }
-    set({ caption: errorText(run?.error) });
+    set({ caption: errorText(undefined) });
     finishTurnWithoutReply();
   }
 }

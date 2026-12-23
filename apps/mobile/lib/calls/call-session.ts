@@ -8,6 +8,7 @@ import {
   createCallEnding,
   createCallReplySpeech,
   createCallSendTracker,
+  failedCallTurn,
   isFarewell,
   isModelRequiredSendError,
   isRunWorking,
@@ -46,6 +47,8 @@ let callId = "";
 const callSends = createCallSendTracker();
 /** The run this call's last turn started: replies to anything else are not spoken. */
 let callRunId: string | null = null;
+// A follow-up can be answered by a continuation, but the run it steers can still fail.
+let followUpRunId: string | undefined;
 let deps: CallDeps = ownDeps();
 let unwatch: (() => void) | null = null;
 const ending = createCallEnding(() => endCall());
@@ -612,6 +615,7 @@ async function handleTranscript(raw: string): Promise<void> {
   // A reply can reach the feed before the request returns, so set the expected run first: an
   // answer resumes the question's run, and a follow-up may be answered by a continuation run,
   // so any reply in the call counts. A failed request restores the previous expectation.
+  followUpRunId = next.kind === "follow_up" ? thread?.run?.id : undefined;
   const previousCallRunId = callRunId;
   if (next.kind === "answer") callRunId = next.runId;
   else callRunId = null;
@@ -793,13 +797,13 @@ function onThread(next: MobileSnapshot, nextReply?: MobileMessage): void {
     mic = CLOSED;
     if (state.phase === "listening") void listen();
   }
-  if (nextReply?.runId !== callRunId) speakFailedTurn();
+  if (!nextReply) speakFailedTurn();
   speakAsWritten(nextReply);
 }
 
 function speakFailedTurn() {
-  const run = thread?.run;
-  if (!callRunId || run?.id !== callRunId || run.status !== "failed") return;
+  const run = failedCallTurn(thread, callId, callRunId, followUpRunId);
+  if (!run) return;
   if (state?.phase !== "thinking" || liveMode || ending.current.kind !== "live") return;
   streamRunId = null;
   speakAndListen(callFailureSpeech(run.error));

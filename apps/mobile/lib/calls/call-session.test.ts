@@ -726,7 +726,7 @@ describe("mobile call session", () => {
 
     it("steers a run that is still working", async () => {
       const fake = fakes();
-      startCall({ botId: "bot-1", botName: "Ada" }, fake.deps);
+      const callId = startCall({ botId: "bot-1", botName: "Ada" }, fake.deps);
       await flush();
       fake.thread(waitingOn([], "running"));
       fake.say("also check the tests");
@@ -737,6 +737,20 @@ describe("mobile call session", () => {
         "also check the tests",
         expect.stringMatching(/^call:/),
       );
+      fake.thread({
+        ...idleThread("bot-1"),
+        messages: [
+          { id: "turn", role: "user", callId, blocks: [], createdAt: "2026-01-01T00:00:00Z" },
+        ],
+        run: {
+          id: "run-2",
+          trigger: "follow_up",
+          status: "failed",
+          error: "402",
+          createdAt: "2026-01-01T00:00:01Z",
+        },
+      });
+      expect(fake.spoken).toEqual([expect.stringContaining("credits")]);
     });
 
     it("sends an approval to the screen and keeps listening", async () => {
