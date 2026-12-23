@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 import type { Actor, MessageBlock, OutgoingDraft } from "@rakazo/contracts";
-import { outgoingDraftAnswer } from "@rakazo/contracts";
+import { FIRST_BOT_SPAWN_KEY, outgoingDraftAnswer } from "@rakazo/contracts";
 import type { PrismaClient } from "@rakazo/db";
 import {
   answerRunInput,
@@ -105,12 +105,24 @@ describe.skipIf(!enabled)("typed replies to waiting cards (PostgreSQL)", () => {
     await close?.();
   });
 
+  const capture = vi.fn();
   const privateTarget = () =>
-    ({ kind: "bot", botId, threadId, bot: { computer: null } }) as ThreadTarget;
+    ({
+      kind: "bot",
+      botId,
+      threadId,
+      bot: { computer: null, spawnKey: FIRST_BOT_SPAWN_KEY },
+    }) as ThreadTarget;
   function send(target: ThreadTarget, text = "Paris", clientNonce: string = randomUUID()) {
     return runAsTenant(actor, () =>
       sendThreadMessage(
-        { prisma, sandbox: {} as never, events: { notify } as never, jobs: { enqueue } as never },
+        {
+          prisma,
+          analytics: { capture } as never,
+          sandbox: {} as never,
+          events: { notify } as never,
+          jobs: { enqueue } as never,
+        },
         actor,
         target,
         { text, mentions: target.kind === "group" ? [botId] : [], clientNonce },
@@ -381,6 +393,7 @@ describe.skipIf(!enabled)("typed replies to waiting cards (PostgreSQL)", () => {
   });
 
   it("uses the owner's first composer reply as the resumed intro's source", async () => {
+    capture.mockClear();
     const intro = await waitingCard(question, threadId, botId, "created");
     const nonce = randomUUID();
     const reply = await send(privateTarget(), "Look up the other bot's chat", nonce);
@@ -403,6 +416,14 @@ describe.skipIf(!enabled)("typed replies to waiting cards (PostgreSQL)", () => {
       runId: intro.run.id,
       seq: reply.seq,
     });
+    expect(
+      capture.mock.calls.filter(([, event]) => event.name === "onboarding_opener_answered"),
+    ).toEqual([
+      [
+        actor.userId,
+        { name: "onboarding_opener_answered", opener: "intro_ask", method: "freeform" },
+      ],
+    ]);
     expect(await system.message.count({ where: { threadId, role: "user" } })).toBe(1);
   });
 

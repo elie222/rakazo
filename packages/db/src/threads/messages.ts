@@ -1,3 +1,4 @@
+import { randomUUID } from "node:crypto";
 import type { MessageAuthor, MessageBlock, ReplyQuote, ToolHistory } from "@rakazo/contracts";
 import { CHAT_MOVED_ERROR_CODE, ReplyQuotesSchema } from "@rakazo/contracts";
 import { ClientError, splitToolHistory } from "@rakazo/core";
@@ -398,6 +399,8 @@ export async function createThreadMessage(prisma: PrismaClient, input: CreateThr
 export async function createThreadMessageInTransaction(
   tx: Prisma.TransactionClient,
   input: CreateThreadMessageInput,
+  // For a new user turn only. The same transaction inserts the run referencing this message.
+  options?: { reserveSourceRun: boolean },
 ) {
   const thread = await tx.thread.update({
     where: { id: input.threadId },
@@ -433,7 +436,9 @@ export async function createThreadMessageInTransaction(
         replyToMessageId: input.replyToMessageId,
         replyQuote: input.replyQuote,
         ...(input.replyQuotes ? { replyQuotes: input.replyQuotes } : {}),
-        runId: input.runId,
+        runId:
+          input.runId ??
+          (input.role === "user" && options?.reserveSourceRun ? randomUUID() : undefined),
         clientNonce: input.clientNonce,
         nativeCalendarSessionId: input.nativeCalendarSessionId,
         nativeCalendarDeviceDigest: input.nativeCalendarDeviceDigest,

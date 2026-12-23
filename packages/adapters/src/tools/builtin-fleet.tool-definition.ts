@@ -54,7 +54,7 @@ export const fleetTools: ConnectorTool[] = [
   {
     name: "skill_create",
     description:
-      "Create a skill: a reusable, generic how-to recipe. Use when a multi-step task is worth repeating or the user asks to save a skill. Do not include account names, channels, or inboxes — those belong in a routine.",
+      "Create a skill: a reusable how-to recipe. Use when a verified multi-step task is worth repeating or the user asks to save a skill. Keep standing account details in memory, not hardcoded in a generic skill.",
     inputSchema: {
       type: "object",
       properties: {
@@ -78,7 +78,7 @@ export const fleetTools: ConnectorTool[] = [
   {
     name: "skill_update",
     description:
-      "Update a user-created skill by name or id. Builtin and plugin skills are read-only.",
+      "Update a user-created skill by name or id when its steps are outdated or improved, or when asked. Builtin and plugin skills are read-only.",
     inputSchema: {
       type: "object",
       properties: {
