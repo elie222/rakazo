@@ -498,6 +498,26 @@ describe("posting into a group from outside it", () => {
       expect.objectContaining({ bot_id: "bot-servo", message: "Take over" }),
     );
   });
+
+  it("refuses a same-group handoff on an unaddressed group turn while still allowing other groups", async () => {
+    const { ctx } = context("computer-team");
+    (ctx as { groupReplyOptional?: boolean }).groupReplyOptional = true;
+    await expect(
+      messagingTools.message_group!(ctx, callWith("message_group", { message: "Take over" })),
+    ).resolves.toEqual({
+      error:
+        "every member of this group already received that message, so handing it off here is unnecessary. Nothing was sent.",
+    });
+    expect(mocks.handoffToGroupBot).not.toHaveBeenCalled();
+
+    await expect(
+      messagingTools.message_group!(
+        ctx,
+        callWith("message_group", { bot_id: undefined, group_name: "Launch", message: "FYI" }),
+      ),
+    ).resolves.toMatchObject({ ok: true, group: "Launch" });
+    expect(mocks.postToGroup).toHaveBeenCalledTimes(1);
+  });
 });
 
 describe("a member's private chat", () => {

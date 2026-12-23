@@ -498,6 +498,12 @@ export const messagingTools: ToolHandlers = {
       if (!groupId) {
         return call.finish({ error: "group_id or group_name is required outside a group chat" });
       }
+      if (ctx.groupReplyOptional && groupId === thread.groupId) {
+        return call.finish({
+          error:
+            "every member of this group already received that message, so handing it off here is unnecessary. Nothing was sent.",
+        });
+      }
       const invalid = messageError(ctx, args.message);
       if (invalid) return call.finish({ error: invalid });
       const stored = await prepareSentFiles(ctx, call, {

@@ -158,6 +158,8 @@ const RETIRED_TOOL_ALIASES: ReadonlyMap<string, string> = new Map([
   ["service_search", "service_call"],
   ["skill_create", "skill_manage"],
   ["skill_update", "skill_manage"],
+  ["handoff_to_bot", "message_group"],
+  ["post_to_group", "message_group"],
 ]);
 
 /** Canonical current name for a retired tool name; current or unknown names pass through. */

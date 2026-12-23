@@ -779,10 +779,12 @@ export async function selectRunTools(
       paymentWalletEnabled,
       messagingChannelRun: nonOwnerChatRun,
       voiceCall,
-      // Every member already got a message that names nobody, so a handoff only repeats it.
-      disabledBuiltinTools: groupReplyOptional
-        ? [...(bot.disabledBuiltinTools ?? []), "message_group"]
-        : bot.disabledBuiltinTools,
+      // Every member already got a message that names nobody, so a handoff in this group only
+      // repeats it. Keep message_group available when the bot also belongs to other groups.
+      disabledBuiltinTools:
+        groupReplyOptional && otherGroups.length === 0
+          ? [...(bot.disabledBuiltinTools ?? []), "message_group"]
+          : bot.disabledBuiltinTools,
       fleetManagement: bot.fleetManagement,
       createBotsAllowed,
       hasTeammates: teammates.length > 0,
