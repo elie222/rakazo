@@ -7,6 +7,7 @@ import {
   openIntegrationsAdd,
   signup,
 } from "../helpers/helpers";
+import { searchConsoleServer } from "./mcp-server-fixture";
 
 const credentialsTemplate = `{
   "installed": {
@@ -180,4 +181,38 @@ test("adds a stdio MCP server with encrypted environment variables", async ({ pa
   await expect(values.nth(0)).toHaveJSProperty("tagName", "INPUT");
   await expect(page.getByLabel("OAuth client ID (optional)")).toHaveValue("");
   await expect(page.getByLabel("Authorization server")).toHaveCount(0);
+});
+
+test("an MCP server lists every saved header and takes another", async ({ page }, testInfo) => {
+  await page.context().route("**/rpc/me", (route) => asAdmin(route, "me"));
+  await page.context().route("**/rpc/bootstrap", (route) => asAdmin(route, "bootstrap"));
+  await signup(page, `mcp-headers-${Date.now()}@rakazo.test`, "password12", "MCP headers");
+  await completeOnboarding(page);
+  const server = {
+    ...searchConsoleServer,
+    headerKeys: ["CF-Access-Client-Id", "CF-Access-Client-Secret"],
+  };
+  await page
+    .context()
+    .route("**/rpc/mcp/servers/list", (route) => route.fulfill({ json: { json: [server] } }));
+  await page.getByRole("button", { name: "Connect apps", exact: true }).click();
+  await openIntegrationsAdd(page, "Manage MCP servers");
+  await page.getByRole("button", { name: "Actions for Search Console" }).click();
+  await page.getByRole("menuitem", { name: "Edit" }).click();
+  await page.getByRole("button", { name: "Advanced", exact: true }).click();
+  const names = page.getByRole("textbox", { name: "Header name" });
+  await expect(names).toHaveCount(2);
+  await expect(names.nth(1)).toHaveValue("CF-Access-Client-Secret");
+  await page.getByRole("button", { name: "Add header", exact: true }).click();
+  await names.nth(2).fill("X-Team");
+  const save = page.getByRole("button", { name: "Save", exact: true });
+  await expect(save).toBeDisabled();
+  // A local command sends no headers, so the unfinished one does not hold it back.
+  await page.getByRole("tab", { name: "STDIO", exact: true }).click();
+  await expect(save).toBeEnabled();
+  await page.getByRole("tab", { name: "HTTP", exact: true }).click();
+  await expect(save).toBeDisabled();
+  await page.getByLabel("Header value").nth(2).fill("not-a-real-value");
+  await expect(save).toBeEnabled();
+  await captureScreenshot(page, testInfo, "mcp-server-headers");
 });

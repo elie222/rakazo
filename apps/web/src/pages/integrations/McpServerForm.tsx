@@ -586,7 +586,8 @@ export function McpServerForm({
               (draft.auth === "header" &&
                 Object.keys(mcpServerHeaders(draft.headers)).length === 0))) ||
           (draft.transport === "stdio" && duplicateNames.size > 0) ||
-          !mcpHeaderRowsValid(draft.headers, editing?.headerKeys ?? [])
+          (draft.transport !== "stdio" &&
+            !mcpHeaderRowsValid(draft.headers, editing?.headerKeys ?? []))
         }
         onClick={onSave}
       >
