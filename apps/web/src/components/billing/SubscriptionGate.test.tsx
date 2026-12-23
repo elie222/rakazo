@@ -30,11 +30,14 @@ vi.mock("../../pages/auth/Paywall", () => ({
     onDesktopCheckout,
   }: {
     client?: { spaceId?: string | null };
-    onDesktopCheckout: () => void;
+    onDesktopCheckout: (monthlyAmountCents?: number) => void;
   }) => (
-    <button type="button" onClick={onDesktopCheckout}>
-      {client?.spaceId ? `paywall ${client.spaceId}` : "paywall"}
-    </button>
+    <>
+      <button type="button" onClick={() => onDesktopCheckout()}>
+        {client?.spaceId ? `paywall ${client.spaceId}` : "paywall"}
+      </button>
+      <button type="button" aria-label="Credits" onClick={() => onDesktopCheckout(2000)} />
+    </>
   ),
 }));
 
@@ -152,6 +155,46 @@ it("keeps checking the provider after an early return until checkout grants acce
   expect(container.textContent).toBe("paywall");
   act(() => root.unmount());
 });
+
+it.each([
+  {
+    name: "free access",
+    selector: '[role="dialog"] button',
+    existing: { access: true, state: "none" },
+    purchased: { access: true, state: "trialing" },
+  },
+  {
+    name: "an existing own-key subscription",
+    selector: 'button[aria-label="Credits"]',
+    existing: { access: true, state: "active", funding: "byok" },
+    purchased: { access: true, state: "active", funding: "credits", monthlyAmountCents: 2000 },
+  },
+  {
+    name: "a different monthly credit amount",
+    selector: 'button[aria-label="Credits"]',
+    existing: { access: true, state: "active", funding: "credits", monthlyAmountCents: 1000 },
+    purchased: { access: true, state: "active", funding: "credits", monthlyAmountCents: 2000 },
+  },
+])(
+  "keeps checkout open when returning to $name until the new plan is confirmed",
+  async ({ selector, existing, purchased }) => {
+    api.me.mockResolvedValue({ billingEnabled: true });
+    api.status.mockResolvedValue(existing);
+    api.refresh.mockResolvedValueOnce(existing).mockResolvedValueOnce(purchased);
+    const { root } = await renderGate(true, ["/?plans"]);
+    const focus = () =>
+      act(async () => {
+        window.dispatchEvent(new Event("focus"));
+        await flush();
+      });
+    document.querySelector<HTMLButtonElement>(selector)!.click();
+    await focus();
+    expect(document.body.textContent).toContain("paywall");
+    await focus();
+    expect(document.body.textContent).not.toContain("paywall");
+    act(() => root.unmount());
+  },
+);
 
 it("reloads billing for a newly selected Space", async () => {
   api.me.mockResolvedValue({ billingEnabled: true });

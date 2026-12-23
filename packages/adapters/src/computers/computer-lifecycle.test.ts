@@ -456,6 +456,30 @@ describe("computer provisioning", () => {
     expectMemoryUpdate(harness, "last", "running", 4);
   });
 
+  it.each([
+    { state: "running", localMemoryGb: 8 },
+    { state: "error", localMemoryGb: null },
+  ])(
+    "reserves the memory a restarted guest was created with (from $state)",
+    async ({ state, localMemoryGb }) => {
+      const harness = localComputerHarness({
+        deployment: { memoryGb: 2, cpus: 2, screenTimeoutSeconds: 30, autoRecovery: true },
+        row: { state, localMemoryGb },
+        provision: vi.fn(async () => ({
+          id: "computer-1",
+          botId: "bot-1",
+          kind: "local-vm" as const,
+          providerRef: "rakazo-new",
+          fresh: false,
+          started: true,
+          memoryGb: 8,
+        })),
+      });
+      await runLocalProvision(harness);
+      expectMemoryUpdate(harness, "last", "running", 8);
+    },
+  );
+
   it("refuses a reconnect replacement when the new allocation does not fit", async () => {
     const harness = localComputerHarness({
       deployment: { memoryGb: 8, cpus: 2, screenTimeoutSeconds: 30, autoRecovery: true },
@@ -902,6 +926,35 @@ describe("computer provisioning", () => {
       expect(harness.stop).not.toHaveBeenCalled();
       expect(harness.destroy).not.toHaveBeenCalled();
       expectMemoryUpdate(harness, "last", state, 4);
+    },
+  );
+
+  it.each([
+    { cause: new SandboxDamagedError(), stopFails: false },
+    { cause: new ComputerBusyError(), stopFails: true },
+  ])(
+    "stops a local VM it restarted, keeping the only copy (stop fails: $stopFails)",
+    async ({ cause, stopFails }) => {
+      const harness = localComputerHarness({
+        row: { state: "error", localMemoryGb: 4, homeRevision: "empty" },
+        provision: vi.fn(async () => ({
+          id: "computer-1",
+          botId: "bot-1",
+          kind: "local-vm" as const,
+          providerRef: "rakazo-new",
+          fresh: false,
+          started: true,
+          memoryGb: 4,
+        })),
+        prepare: vi.fn().mockRejectedValue(cause),
+      });
+      if (stopFails) harness.stop.mockRejectedValue(new Error("still running"));
+      await expect(runLocalProvision(harness)).rejects.toThrow();
+      expect(harness.stop).toHaveBeenCalledExactlyOnceWith(expect.anything(), expect.anything(), {
+        keepUnsaved: true,
+      });
+      expect(harness.destroy).not.toHaveBeenCalled();
+      expectMemoryUpdate(harness, "last", "error", stopFails ? 4 : null);
     },
   );
 
@@ -2852,7 +2905,8 @@ describe("computer provisioning", () => {
       ).rejects.toThrow("provider preparation failed");
       expect(prepare).toHaveBeenCalledWith(ref, context);
       expect(releaseScreen).toHaveBeenCalledWith(ref, rollbackContext);
-      expect(cleanup === "destroy" ? destroy : stop).toHaveBeenCalledWith(ref, rollbackContext);
+      if (cleanup === "destroy") expect(destroy).toHaveBeenCalledWith(ref, rollbackContext);
+      else expect(stop).toHaveBeenCalledWith(ref, rollbackContext, { keepUnsaved: true });
       expect(cleanup === "destroy" ? stop : destroy).not.toHaveBeenCalled();
     } finally {
       await rm(dataDir, { recursive: true, force: true });
@@ -2980,7 +3034,7 @@ describe("computer provisioning", () => {
       ).rejects.toThrow("Computer is busy");
       expect(sandbox.execute).toHaveBeenCalled();
       expect(releaseScreen).toHaveBeenCalledWith(ref, rollbackContext);
-      expect(stop).toHaveBeenCalledWith(ref, rollbackContext);
+      expect(stop).toHaveBeenCalledWith(ref, rollbackContext, { keepUnsaved: true });
     } finally {
       await rm(dataDir, { recursive: true, force: true });
     }
@@ -3690,7 +3744,9 @@ describe("Team Computer wake", () => {
     await expect(boot(harness)).rejects.toMatchObject({
       cause: expect.objectContaining({ message: expect.stringContaining("timeout") }),
     });
-    expect(stop).toHaveBeenCalledOnce();
+    expect(stop).toHaveBeenCalledExactlyOnceWith(harness.ref, expect.anything(), {
+      keepUnsaved: true,
+    });
     expect(vi.mocked(harness.prisma.computer.updateMany).mock.calls.at(-1)?.[0].data.state).toBe(
       "error",
     );

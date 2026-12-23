@@ -40,6 +40,7 @@ import {
   managedLocalOpenUrl,
   maySendDesktopStackToken,
   normalizeServerUrl,
+  openCheckout,
   probeFailureMessage,
   readProbeJson,
   serverHeadersFor,
@@ -894,6 +895,7 @@ app.whenReady().then(async () => {
     handleIpc("desktop.speech.abort", (event, session) => speech.abort(event, session));
     registerMacApps();
   }
+  handleIpc("desktop.checkout.open", (_event, url) => openCheckout(url, shell.openExternal));
   handleIpc(
     "desktop.clipboard.write",
     createClipboardHandler(permissionTarget, (text) => clipboard.writeText(text)),

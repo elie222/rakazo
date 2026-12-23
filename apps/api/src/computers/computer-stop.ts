@@ -105,10 +105,10 @@ export async function stopComputer(
       const ref = toComputerRef(bot.computer);
       try {
         if (paused) {
-          // It was saved when it went down and its provider keeps the disk, so a save would
-          // only wake it.
+          // It was saved when it went down or its provider kept the disk, so a save would only
+          // wake it.
           stopping = true;
-          await deps.sandbox.stop(ref, ctx);
+          await deps.sandbox.stop(ref, ctx, { keepUnsaved: true });
         } else {
           paused =
             (await checkpointAndStopComputer(deps, bot.computer, ref, ctx, () => {

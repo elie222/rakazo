@@ -1,5 +1,7 @@
 import type { AgentRunRequest } from "@rakazo/adapter-kit";
 import { SecretStoreUnavailableError } from "@rakazo/adapter-kit";
+import { deferred } from "@rakazo/core/test-async";
+import { createLogger, createTestSink, getLogger, installLogger } from "@rakazo/logging";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { withModelRoles } from "../../models/model-roles.test-support.js";
 import { serializeModelSecret } from "../../models/model-secret.js";
@@ -66,10 +68,12 @@ async function runTurn({
   primaryConnected,
   backupConnected = true,
   creditPrimary = false,
+  delayVersion = false,
 }: {
   primaryConnected: boolean;
   backupConnected?: boolean;
   creditPrimary?: boolean;
+  delayVersion?: boolean;
 }) {
   if (creditPrimary)
     vi.stubEnv(
@@ -95,6 +99,7 @@ async function runTurn({
     spaceId: "space-1",
     userId: USER_ID,
     status: "queued",
+    createdAt: new Date(),
     trigger: "user",
     leaseFence: 0,
   };
@@ -145,9 +150,12 @@ async function runTurn({
       update: vi.fn(async () => null),
     },
   };
+  const gate = deferred();
   let request: AgentRunRequest | undefined;
   const runtimeRun = vi.fn(async function* (next: AgentRunRequest) {
     request = next;
+    next.onResponseStage?.("model_request");
+    gate.resolve();
     yield { type: "done" as const, text: "Done" };
   });
   const prisma = withModelRoles(
@@ -174,6 +182,7 @@ async function runTurn({
           thread: { groupId: null },
         })),
         updateMany: vi.fn(async ({ data }: { data: Record<string, unknown> }) => {
+          if (delayVersion && data.promptVersion) await gate.promise;
           Object.assign(run, data);
           return { count: 1 };
         }),
@@ -273,7 +282,7 @@ async function runTurn({
       taughtSkill: { findMany: vi.fn(async () => []) },
       vaultCredential: { findMany: vi.fn(async () => []) },
       agentSkill: { findMany: vi.fn(async () => []) },
-      scratchpadItem: { findMany: vi.fn(async () => []), count: vi.fn(async () => 0) },
+      $queryRaw: vi.fn(async () => []),
       externalEffect: { findMany: vi.fn(async () => []) },
       userActionApprovalRule: { findMany: vi.fn(async () => []) },
       userActionAutoReviewPreference: { findUnique: vi.fn(async () => null) },
@@ -339,6 +348,39 @@ describe("a main model that cannot start runs on the member's backup", () => {
   afterEach(() => {
     vi.unstubAllGlobals();
     vi.unstubAllEnvs();
+  });
+
+  it("starts inference before the optional version write finishes", async () => {
+    const { run, request } = await runTurn({ primaryConnected: false, delayVersion: true });
+    expect(request).toBeDefined();
+    expect(run).toMatchObject({ promptVersion: promptVersion() });
+  });
+
+  it("correlates setup and the initial model request on the same attempt", async () => {
+    const original = getLogger();
+    const sink = createTestSink();
+    vi.stubEnv("GIT_SHA", "test-revision");
+    installLogger(createLogger({ service: "test", sinks: [sink] }));
+    try {
+      await runTurn({ primaryConnected: false });
+      const identity = {
+        "run.id": "run-1",
+        "run.attempt_id": "attempt-1",
+        "run.revision": "test-revision",
+        "run.process_age_ms": expect.any(Number),
+        "run.resumed": false,
+      };
+      expect(sink.events.find((e) => e.message === "run.assembly_timing")).toMatchObject(identity);
+      expect(sink.events.find((e) => e.message === "run.response_timing")).toMatchObject({
+        ...identity,
+        "model.provider": BACKUP.provider,
+        "model.id": BACKUP.modelId,
+        "run.send_to_model_ms": expect.any(Number),
+        "run.attempt_to_model_ms": expect.any(Number),
+      });
+    } finally {
+      installLogger(original);
+    }
   });
 
   it("starts on the explicit personal backup when its credit primary's operator key is missing", async () => {

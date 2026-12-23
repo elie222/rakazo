@@ -19,7 +19,8 @@ import {
   previewFromBlocks,
   primaryActiveRun,
 } from "../threads/thread-listing.js";
-import { readStateFor, snoozedUntilFor, unreadFor } from "../threads/thread-reads.js";
+import type { ThreadReadState } from "../threads/thread-reads.js";
+import { mutedFor, readStateFor, snoozedUntilFor, unreadFor } from "../threads/thread-reads.js";
 import { lockSpaceForContentCreation } from "./spaces.js";
 
 type GroupRecord = {
@@ -34,7 +35,7 @@ type GroupRecord = {
   updatedAt: Date;
   thread: {
     id: string;
-    reads: Array<{ unread: boolean; snoozedUntil: Date | null }>;
+    reads: ThreadReadState[];
     messages: Array<{ blocks: unknown }>;
   } | null;
   members: Array<{
@@ -53,7 +54,7 @@ type SpaceGroupRecord = Pick<
   "id" | "spaceId" | "name" | "pinned" | "sectionId" | "updatedAt" | "members"
 > & {
   thread: {
-    reads: Array<{ unread: boolean; snoozedUntil: Date | null }>;
+    reads: ThreadReadState[];
     messages: Array<{ blocks: unknown }>;
   } | null;
 };
@@ -88,6 +89,7 @@ function mapGroup(group: GroupRecord): Group {
     preview,
     unread: unreadFor(group.thread),
     snoozedUntil: snoozedUntilFor(group.thread),
+    muted: mutedFor(group.thread),
     updatedAt: group.updatedAt.toISOString(),
     createdAt: group.createdAt.toISOString(),
   };
@@ -105,6 +107,7 @@ function mapSpaceGroup(group: SpaceGroupRecord): SpaceGroup {
     preview: previewFromBlocks(group.thread.messages[0]?.blocks),
     unread: unreadFor(group.thread),
     snoozedUntil: snoozedUntilFor(group.thread),
+    muted: mutedFor(group.thread),
     updatedAt: group.updatedAt.toISOString(),
   };
 }

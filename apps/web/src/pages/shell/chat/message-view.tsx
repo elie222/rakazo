@@ -1,8 +1,10 @@
 import { plural } from "@lingui/core/macro";
 import { Trans, useLingui } from "@lingui/react/macro";
+import { useUserMarkdown } from "@rakazo/chat-ui/user-markdown";
 import { ChatMarkdown, LinkifiedText, withBlockMentions } from "@rakazo/chat-ui/web";
 import type {
   BotAvatarSet,
+  CardAnswer,
   ComputerReleaseReason,
   LoginFieldInput,
   MessageBlock,
@@ -26,7 +28,7 @@ import {
 import { skippedImageLabel } from "@rakazo/i18n/image-skip";
 import { webTokensForAppearance } from "@rakazo/ui-tokens";
 import { BotAvatar, cn, resolvePersonaColorDef } from "@rakazo/ui-web";
-import { UserRound, Users } from "lucide-react";
+import { Users } from "lucide-react";
 import { memo, Suspense, use, useCallback, useEffect, useMemo } from "react";
 import { CollaborationMarker } from "../../../components/ai/CollaborationMarker";
 import { BuiCard } from "../../../components/ai/primitives";
@@ -36,8 +38,8 @@ import { ArtifactFileCard } from "../../../components/messages/ArtifactFileCard"
 import { AskCard } from "../../../components/messages/AskCard";
 import { ChatBubble } from "../../../components/messages/ChatBubble";
 import { CloudAgentCard } from "../../../components/messages/CloudAgentCard";
+import { LazyOutgoingDraftCard } from "../../../components/messages/LazyOutgoingDraftCard";
 import { McpAppFrame } from "../../../components/messages/McpAppFrame";
-import { OutgoingDraftCard } from "../../../components/messages/OutgoingDraftCard";
 import { SubagentCard } from "../../../components/messages/SubagentCard";
 import {
   LIVE_TOOL_STEP_WINDOW,
@@ -75,6 +77,7 @@ import { MessageImageRow } from "./image-gallery";
 import {
   AppConnectCard,
   ArtifactImage,
+  BotMention,
   ChartBlockView,
   ChoiceCard,
   McpApprovalCard,
@@ -157,7 +160,7 @@ export const MessageView = memo(function MessageView({
   isPageSuperseded?: (messageId: string, block: PageBlock) => boolean;
   onAnswer: (
     message: ThreadMessage,
-    text: string,
+    text: CardAnswer["answer"],
     fields?: LoginFieldInput[],
     dismiss?: boolean,
     remember?: false,
@@ -275,16 +278,17 @@ export const MessageView = memo(function MessageView({
   );
   // Anchored below the speaker and reply line so the rail centers on the bubble itself.
   // A message with text and attachments anchors it on its first text bubble.
-  const textAnchorIndex = firstTextIndex;
   const canReadAloud =
-    textAnchorIndex !== -1 ||
+    firstTextIndex !== -1 ||
     message.blocks.some((block) => block.kind === "feedback_receipt" || block.kind === "products");
   const hoverAnchorIndex =
-    textAnchorIndex === -1 ? blocks.findIndex((block) => block.kind === "ask") : textAnchorIndex;
+    firstTextIndex === -1 ? blocks.findIndex((block) => block.kind === "ask") : firstTextIndex;
   const peerReceipt = isPeerReceiptBlocks(message.blocks);
+  const markdown = useUserMarkdown(message.role === "user" && !pointPanel ? blocks : undefined);
   const hoverActions =
     peerReceipt || pointPanel ? null : (
       <MessageHoverActions
+        markdown={markdown}
         message={message}
         side={own ? "start" : "end"}
         speakerName={speakerName ?? author?.name}
@@ -773,6 +777,7 @@ export const MessageView = memo(function MessageView({
                 >
                   {i === firstTextIndex ? quoteWells : null}
                   <LinkifiedText
+                    parts={markdown?.parts(block.text)}
                     onOpenPage={openPage}
                     renderText={
                       targets?.length
@@ -838,7 +843,7 @@ export const MessageView = memo(function MessageView({
                 className="relative w-fit min-w-0 max-w-full [@media(hover:none)]:w-full"
               >
                 {block.outgoingDraft ? (
-                  <OutgoingDraftCard
+                  <LazyOutgoingDraftCard
                     block={block}
                     canAnswer={canAnswer && Boolean(message.runId)}
                     onAnswer={(answer, client) =>
@@ -948,50 +953,5 @@ function UserMention({
       <Users aria-hidden="true" className={cn(icon, "size-4")} />
       {label}
     </span>
-  );
-}
-
-/** A bot named inline in its color. A deleted, archived, or missing bot keeps only its name. */
-function BotMention({
-  block,
-  color,
-  avatarSet,
-  onOpenBot,
-}: {
-  block: ChildBotBlock;
-  color: string | undefined;
-  avatarSet?: BotAvatarSet;
-  onOpenBot: (botId: string) => void;
-}) {
-  const live = block.status === "created" && color;
-  const name = (
-    <span
-      dir="auto"
-      className="font-medium"
-      style={live ? { color: resolvePersonaColorDef(block.botId, color).hex } : undefined}
-    >
-      {block.name}
-    </span>
-  );
-  if (!live) {
-    return (
-      <span data-testid="bot-mention" className="inline-flex items-baseline gap-1.5">
-        <UserRound className="size-4 self-center text-muted-foreground" aria-hidden="true" />
-        {name}
-      </span>
-    );
-  }
-  return (
-    <button
-      type="button"
-      data-testid="bot-mention"
-      onClick={() => onOpenBot(block.botId)}
-      className="-mx-1 inline-flex items-baseline gap-1.5 rounded-md px-1 transition-colors hover:bg-accent"
-    >
-      <span className="self-center">
-        <BotAvatar avatarSet={avatarSet} color={color} identity={block.botId} size={18} />
-      </span>
-      {name}
-    </button>
   );
 }

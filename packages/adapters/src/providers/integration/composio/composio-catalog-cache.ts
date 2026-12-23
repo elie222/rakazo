@@ -34,14 +34,14 @@ export function mergeCatalogWithConnected(
  * Coalesces directory loads and serves stale entries during refreshes. Failed
  * refreshes preserve stale entries for later retries; cold-load errors propagate.
  */
-export function createToolkitDirectoryCache(opts?: { ttlMs?: number; now?: () => number }) {
+export function createCatalogCache<T>(opts?: { ttlMs?: number; now?: () => number }) {
   const ttlMs = opts?.ttlMs ?? COMPOSIO_DIRECTORY_TTL_MS;
   const now = opts?.now ?? Date.now;
-  let entry: { items: ToolkitDirectoryEntry[]; fetchedAt: number } | undefined;
-  let inflight: Promise<ToolkitDirectoryEntry[]> | undefined;
+  let entry: { items: T[]; fetchedAt: number } | undefined;
+  let inflight: Promise<T[]> | undefined;
   let generation = 0;
 
-  async function load(loader: () => Promise<ToolkitDirectoryEntry[]>) {
+  async function load(loader: () => Promise<T[]>) {
     if (!inflight) {
       const gen = generation;
       const pending = loader()
@@ -58,10 +58,10 @@ export function createToolkitDirectoryCache(opts?: { ttlMs?: number; now?: () =>
   }
 
   return {
-    peek(): ToolkitDirectoryEntry[] | undefined {
+    peek(): T[] | undefined {
       return entry?.items;
     },
-    async get(loader: () => Promise<ToolkitDirectoryEntry[]>): Promise<ToolkitDirectoryEntry[]> {
+    async get(loader: () => Promise<T[]>): Promise<T[]> {
       if (!entry) return load(loader);
       if (now() - entry.fetchedAt < ttlMs) return entry.items;
       if (!inflight) {
@@ -77,5 +77,7 @@ export function createToolkitDirectoryCache(opts?: { ttlMs?: number; now?: () =>
     },
   };
 }
+
+export const createToolkitDirectoryCache = createCatalogCache<ToolkitDirectoryEntry>;
 
 export const composioToolkitDirectory = createToolkitDirectoryCache();

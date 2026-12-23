@@ -7,13 +7,11 @@ import {
   deviceWorkScope,
   effectiveModelRole,
   hasHostedModelCredits,
-  incomingCallThreadWhere,
   isAutoReviewCheckerConfigured,
   mainProviderReviewModel,
   meetingCalendarScope,
   nativeCalendarScope,
   PushSessionEndedError,
-  settleCallRequest,
   validateCreditOfferingChoice,
 } from "@rakazo/adapters";
 import type {
@@ -29,7 +27,6 @@ import {
   approvalModeFromPreference,
   approvalPreferenceFromMode,
   ClientError,
-  callRequestClientNonce,
   mergeDismissedChangelogIds,
   PRODUCT_CHANGELOG,
 } from "@rakazo/core";
@@ -75,7 +72,7 @@ import {
 } from "../auth/access-grants.js";
 import { requireAdmin } from "../auth/admins.js";
 import type { BillingService } from "../billing/billing.js";
-import { incomingCallStream } from "../calls/incoming-call-stream.js";
+import { declineIncomingCall, incomingCallStream } from "../calls/incoming-call-stream.js";
 import { selectVoice } from "../calls/select-voice.js";
 import {
   disconnectVoiceCredential,
@@ -615,41 +612,14 @@ export function accountRoutes(ctx: RouterContext) {
         for await (const next of desktop.follow(frames)) {
           if (next === HEARTBEAT) yield { type: "heartbeat" as const };
           else if (next === "chat") yield { type: "roster" as const, chatOnly: true as const };
+          else if (next === "own") yield { type: "roster" as const, own: true };
           else if (typeof next === "string") yield { type: next };
           else if ("spaceChange" in next) yield { type: next.spaceChange };
           else if (next.spaceId === spaceId) yield { type: "alert" as const, alert: next };
         }
       }),
       subscribeCalls: incomingCallStream(ctx),
-      declineIncomingCall: authed.notifications.declineIncomingCall.handler(
-        async ({ context, input }) => {
-          if (!deps.env?.phoneCallsEnabled) throw new ORPCError("NOT_FOUND");
-          // A locked device has only the call id, and may be viewing a different Space.
-          const settled = await runAsSystem(
-            "decline the signed-in call owner's incoming call",
-            async () => {
-              const message = await deps.prisma.message.findFirst({
-                where: {
-                  clientNonce: callRequestClientNonce(input.callId),
-                  role: "bot",
-                  thread: incomingCallThreadWhere(context.actor.userId),
-                },
-                select: { threadId: true },
-              });
-              if (!message) throw new ORPCError("NOT_FOUND");
-              return settleCallRequest(deps, {
-                threadId: message.threadId,
-                userId: context.actor.userId,
-                callId: input.callId,
-                from: ["ringing"],
-                status: "declined",
-              });
-            },
-          );
-          if (settled?.status !== "declined") throw new ORPCError("CONFLICT");
-          return { ok: true as const };
-        },
-      ),
+      declineIncomingCall: declineIncomingCall(ctx),
       registerCallPush: authed.notifications.registerCallPush.handler(
         async ({ context, input }) => {
           if (!context.sessionId) throw new ORPCError("UNAUTHORIZED");

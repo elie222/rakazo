@@ -371,14 +371,17 @@ export async function provisionComputer(
       : existing.state === "error" || existing.state === "suspending"
         ? previousLocalMemoryGb
         : null;
-  const guestMemoryGb = (ref: ComputerRef) =>
-    heldMemoryGb !== null &&
-    !ref.fresh &&
-    !ref.started &&
-    ref.providerRef === existing.providerRef &&
-    ref.kind === existing.kind
+  const guestMemoryGb = (ref: ComputerRef) => {
+    // A machine keeps the memory it was created with, even one that was stopped and started again.
+    if (ref.memoryGb !== undefined) return Math.ceil(ref.memoryGb);
+    return heldMemoryGb !== null &&
+      !ref.fresh &&
+      !ref.started &&
+      ref.providerRef === existing.providerRef &&
+      ref.kind === existing.kind
       ? heldMemoryGb
       : (local?.requestedMemoryGb ?? null);
+  };
   // Reconnect can allocate a replacement too. Claim it before any provider call,
   // and compare the observed reference so a delayed caller cannot replace a winner.
   // An abandoned "booting" row is claimed only when no other live execution lease remains,
@@ -861,7 +864,9 @@ export async function provisionComputer(
       !isSandboxDamagedError(error);
     const retained = holdsOnlyLocalCopy(existing, provisioned) ? provisioned : undefined;
     const rollback =
-      cleanup || retained ? undefined : provisionRollback(provisioned, keepLive, quarantine);
+      cleanup || (retained && !retained.started)
+        ? undefined
+        : provisionRollback(provisioned, keepLive, quarantine);
     // Fence the provider side effects too. A stale failure must never stop the new owner's
     // guest, and a claim near expiry needs time to finish cleanup before another boot.
     if (rollback) {
@@ -882,9 +887,11 @@ export async function provisionComputer(
           error,
           retainForRetry,
           renewBootClaim,
+          retained !== undefined,
         )
       : undefined;
-    const survivingGuest = cleanup?.ref ?? retained ?? (rollbackError ? rollback : undefined);
+    const survivingGuest =
+      cleanup?.ref ?? (rollback ? (rollbackError ? rollback : undefined) : retained);
     // A replacement local VM has no deferred cleanup job. The row must own its reference.
     const stillReconnecting =
       keepLive && !oldGuestGone && !cleanup && !(local && provisioned?.fresh);

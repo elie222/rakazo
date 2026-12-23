@@ -183,7 +183,7 @@ describe("NativeStackController.restartLocalRuntime", () => {
     );
     await vi.waitFor(() => {
       expect(api.signals).toContain("SIGTERM");
-      expect(worker.signals).toContain("SIGTERM");
+      expect(worker.signals).toEqual(["SIGTERM"]);
     });
     expect(api.exitCode).toBeNull();
     expect(worker.exitCode).toBeNull();

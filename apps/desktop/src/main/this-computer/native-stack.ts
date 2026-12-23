@@ -50,7 +50,7 @@ import {
   runtimeRootNames,
 } from "./mac-runtime.js";
 import type { ServiceSpec, SpawnProcess } from "./native-stack-processes.js";
-import { Service, spawnProcess, stopAllServices } from "./native-stack-processes.js";
+import { Service, STOP_GRACE_MS, spawnProcess, stopAllServices } from "./native-stack-processes.js";
 import { nativePhoneAccessMatches, resolveNativePhoneAccessEnv } from "./phone-access.js";
 import { desktopServerEnv } from "./stack-config.js";
 
@@ -81,7 +81,6 @@ const SSL_REQUEST = Buffer.from([0, 0, 0, 8, 4, 210, 22, 47]);
 const MIGRATE_TIMEOUT_MS = 10 * 60_000;
 const CLI_TIMEOUT_MS = 60_000;
 const IMAGE_PULL_TIMEOUT_MS = 60 * 60_000;
-const STOP_GRACE_MS = 10_000;
 
 /** Resolves once Postgres itself answers on the loopback port; a forwarder that only accepts is not enough. */
 export function postgresAnswers(port: number, signal: AbortSignal): Promise<void> {
@@ -353,7 +352,7 @@ export class NativeStackController extends StackLifecycle {
 
   /** Stops every process; the database, data and downloads stay for the next start. */
   protected async shutdown() {
-    await this.stopServices();
+    await this.stopServices({ withComputers: true });
     if (this.reclaimed) {
       await this.stopOrphans(new AbortController().signal);
       this.reclaimed = false;
@@ -364,7 +363,8 @@ export class NativeStackController extends StackLifecycle {
   }
 
   protected async attemptFailed(error: unknown, signal: AbortSignal) {
-    await this.stopServices();
+    // Only a stop or a quit aborts a start.
+    await this.stopServices({ withComputers: signal.aborted });
     if (signal.aborted) {
       this.push({ type: "failed", message: startInterrupted() });
     } else if (error instanceof StartFailure) {
@@ -851,10 +851,10 @@ export class NativeStackController extends StackLifecycle {
     return service;
   }
 
-  private async stopServices() {
+  private async stopServices({ withComputers = false } = {}) {
     this.background?.abort();
     this.background = null;
-    const { live, failure } = await stopAllServices(this.services);
+    const { live, failure } = await stopAllServices(this.services, withComputers);
     // A quit during shutdown must still see the database until it stops.
     this.services = live;
     if (failure !== undefined) throw failure.reason;

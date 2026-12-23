@@ -38,7 +38,7 @@
   "apps/mobile/app/(settings)/plugin.tsx": 1,
   "apps/mobile/app/(settings)/profile.tsx": 3,
   "apps/mobile/app/(settings)/vault.tsx": 4,
-  "apps/mobile/app/(settings)/voice.tsx": 2,
+  "apps/mobile/app/(settings)/voice.tsx": 1,
   "apps/mobile/app/_layout.tsx": 7,
   "apps/mobile/app/computer.tsx": 7,
   "apps/mobile/app/index.tsx": 4,

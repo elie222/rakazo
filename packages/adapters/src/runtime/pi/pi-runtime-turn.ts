@@ -48,10 +48,11 @@ export async function preparePiTurn(
   host: ToolHost,
   allTools: AgentTool[],
   sessionRecorder?: PiSessionRecorder,
+  toolsByAgentName = agentToolDefinitions(host.request.tools, host.request.botId),
 ) {
   const { request, signal, context } = host;
   const toolDefs = request.tools;
-  const toolsByAgentName = agentToolDefinitions(toolDefs, request.botId);
+
   // Replayed calls to tools the model no longer has say so in their results.
   const offeredToolNames = new Set(allTools.map((tool) => tool.name));
   // Tools the run can call but does not list are reached through use_tool, and replay so.
@@ -59,7 +60,9 @@ export async function preparePiTurn(
     [...toolsByAgentName.keys()].filter((name) => !offeredToolNames.has(name)),
   );
   const seenSteeringIds: string[] = [];
+  request.onResponseStage?.("steering_start");
   const initialSteering = request.claimSteering ? await request.claimSteering([]) : [];
+  request.onResponseStage?.("steering_done");
   let hasCurrentImages = Boolean(
     request.currentRunRequiresImageInput ||
       (request.currentTurnImages?.length && !request.currentTurnImageFileFallback) ||

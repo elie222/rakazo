@@ -51,6 +51,7 @@ import {
   InMemoryJobQueue,
   InMemoryRealtimeFanout,
   machineCleanupRecords,
+  notifyExpiringModelSignIns,
   PiAgentRuntime,
   PiOAuthLogins,
   PostgresRealtimeFanout,
@@ -646,6 +647,10 @@ async function buildApp(overrides: CreateAppOverrides): Promise<AppHandles> {
     }),
     (error) => getLogger().error("stalled organization deletion failed", error),
   );
+  const stopExpiringSignInNotices = startPeriodicSweep(
+    notifyExpiringModelSignIns({ prisma, secretStore: secrets, events, notifications }),
+    (error) => getLogger().error("expiring model sign-in notice sweep failed", error),
+  );
   const meetingRuntime = new PiAgentRuntime();
   const meetingMedia =
     meetingMediaConfig &&
@@ -969,7 +974,7 @@ async function buildApp(overrides: CreateAppOverrides): Promise<AppHandles> {
         await oauthLogins.abortAll();
         await stopReferralEmails?.();
         const cacheCleanup = await stoppingHomeCleanup;
-        await stopOrganizationDeletions();
+        await Promise.all([stopOrganizationDeletions(), stopExpiringSignInNotices()]);
         await reconciler?.stop();
         await oauthTokenUpgrade;
         await mcpArgsMove;

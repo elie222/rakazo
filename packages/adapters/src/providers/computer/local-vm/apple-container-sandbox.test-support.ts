@@ -48,8 +48,16 @@ if (command === "exec") {
       process.exit(13);
     }
     if (program === "nft") {
+      if (state.nftHangs) { setInterval(() => {}, 1000); return; }
       if (state.nftMissing) { process.stderr.write("exec failed: nft: not found"); process.exit(127); }
       if (rest[0] === "list") process.stdout.write("table inet rakazo {}\\n");
+      process.exit(0);
+    }
+    if (program === "mkdir") { state.vms[name].marker = rest.at(-1); save(); process.exit(0); }
+    if (rest.at(-1).endsWith("|| echo waiting")) {
+      if (state.probeError) { process.stderr.write(state.probeError); process.exit(1); }
+      const ready = state.vms[name].marker && rest.at(-1).includes("[ -e " + state.vms[name].marker + " ]");
+      process.stdout.write(ready ? "ready\\n" : "waiting\\n");
       process.exit(0);
     }
     // The tool follows setpriv's "--" and the four words of the timeout wrapper.
@@ -84,7 +92,11 @@ if (command === "exec") {
   if (command === "run") {
     const name = option("--name");
     state.vms[name] = {
-      configuration: { id: name, labels: { "rakazo.bot-id": option("--label").split("=")[1] } },
+      configuration: {
+        id: name,
+        labels: { "rakazo.bot-id": option("--label").split("=")[1] },
+        initProcess: { arguments: argv.slice(argv.indexOf("--no-new-privs")) },
+      },
       status: { state: "running", networks: [{ ipv4Address: "192.168.70.2/24", ipv4Gateway: "192.168.70.1" }] },
     };
     save();
@@ -99,6 +111,12 @@ if (command === "exec") {
       process.exit(1);
     }
     process.stdout.write(JSON.stringify(Object.values(state.vms)));
+  } else if (command === "start" || command === "stop") {
+    const failure = command === "start" ? state.startError : state.stopError;
+    if (failure) { process.stderr.write(failure); process.exit(1); }
+    delete state.vms[sub].marker;
+    state.vms[sub].status.state = command === "start" ? "running" : "stopped";
+    save();
   } else if (command === "rm") {
     const name = argv[2];
     const failure = state.rmFailure;
@@ -108,6 +126,10 @@ if (command === "exec") {
         save();
       }
       process.stderr.write(failure.stderr);
+      process.exit(1);
+    }
+    if (!state.vms[name]) {
+      process.stderr.write('Error: notFound: "container with ID ' + name + ' not found"');
       process.exit(1);
     }
     delete state.vms[name];
@@ -137,6 +159,14 @@ interface FakeContainerOptions {
   rmFailure?: { stderr: string; inspectError?: string };
   /** Make `ls --all --format json` fail. */
   lsFailure?: string;
+  /** Stderr `start` writes before it exits 1. */
+  startError?: string;
+  /** Stderr `stop` writes before it exits 1, leaving the VM running. */
+  stopError?: string;
+  /** Stderr the check for a loaded firewall writes before it exits 1. */
+  probeError?: string;
+  /** Loading the firewall never finishes. */
+  nftHangs?: boolean;
 }
 
 export function removeFakeClis() {
@@ -144,7 +174,10 @@ export function removeFakeClis() {
 }
 
 export function fakeCli(
-  vms: Record<string, { botId: string; state?: string }> = {},
+  vms: Record<
+    string,
+    { botId: string; state?: string; command?: string[]; memoryGb?: number }
+  > = {},
   nftMissing = false,
   files: Record<string, Uint8Array> = {},
   options: FakeContainerOptions = {},
@@ -158,7 +191,12 @@ export function fakeCli(
     Object.entries(vms).map(([name, vm]) => [
       name,
       {
-        configuration: { id: name, labels: { "rakazo.bot-id": vm.botId } },
+        configuration: {
+          id: name,
+          labels: { "rakazo.bot-id": vm.botId },
+          initProcess: { arguments: vm.command ?? [] },
+          ...(vm.memoryGb ? { resources: { memoryInBytes: vm.memoryGb * 1024 ** 3 } } : {}),
+        },
         status: {
           state: vm.state ?? "running",
           networks: [{ ipv4Address: "192.168.70.2/24", ipv4Gateway: "192.168.70.1" }],
@@ -177,6 +215,10 @@ export function fakeCli(
       rmFailure: options.rmFailure,
       lsFailure: options.lsFailure,
       unreadable: {},
+      startError: options.startError,
+      stopError: options.stopError,
+      probeError: options.probeError,
+      nftHangs: options.nftHangs,
       files: Object.fromEntries(
         Object.entries(files).map(([name, content]) => [
           name,

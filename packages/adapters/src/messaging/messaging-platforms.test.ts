@@ -448,7 +448,12 @@ describe("messagingPlatformsFromEnv", () => {
       files: true,
     });
     expect(capabilities.lark).toEqual({ direct: true, groups: false, receipt: null });
-    expect(capabilities.photon).toEqual({ direct: true, groups: false, receipt: "typing" });
+    expect(capabilities.photon).toEqual({
+      direct: true,
+      groups: true,
+      receipt: "typing",
+      files: true,
+    });
   });
 });
 
@@ -735,9 +740,8 @@ describe("permanent send errors", () => {
       code: "slack_webapi_platform_error",
       data: { ok: false, error },
     });
-  const permissionError = Object.assign(new Error("telegram sendMessage"), {
-    name: "PermissionError",
-  });
+  const telegramError = (name: string) =>
+    Object.assign(new Error("telegram sendMessage"), { name });
   const whatsappError = (code: number) =>
     new WhatsAppApiError(
       "WhatsApp API error",
@@ -760,7 +764,12 @@ describe("permanent send errors", () => {
     ["slack", slackError("missing_scope"), true],
     ["slack", slackError("internal_error"), false],
     ["slack", new Error("socket hang up"), false],
-    ["telegram", permissionError, true],
+    ["telegram", telegramError("PermissionError"), true],
+    ["telegram", telegramError("ValidationError"), true],
+    ["telegram", telegramError("AuthenticationError"), true],
+    ["telegram", telegramError("ResourceNotFoundError"), true],
+    ["telegram", telegramError("AdapterRateLimitError"), false],
+    ["telegram", telegramError("NetworkError"), false],
     ["telegram", new Error("Network error calling Telegram sendMessage"), false],
     ["whatsapp", whatsappError(131047), true],
     ["whatsapp", whatsappError(130429), false],
@@ -768,10 +777,6 @@ describe("permanent send errors", () => {
     ["whatsapp", new Error("fetch failed"), false],
   ] as const)("%s: %s is permanent=%s", (provider, error, permanent) => {
     expect(platforms[provider]!.isPermanentSendError!(error)).toBe(permanent);
-  });
-
-  it("treats no Sendblue error as permanent", () => {
-    expect(platforms.sendblue!.isPermanentSendError).toBeUndefined();
   });
 });
 
@@ -784,13 +789,13 @@ describe("sendblue client", () => {
     signal: new AbortController().signal,
   };
 
-  function sendThrough(apiUrl: string | undefined, status: number) {
+  function sendThrough(apiUrl: string | undefined, status: number, headers?: HeadersInit) {
     const requests: Array<Record<string, unknown>> = [];
     const fetch: typeof globalThis.fetch = async (_input, init) => {
       requests.push(JSON.parse(String(init?.body)) as Record<string, unknown>);
       return status === 200
         ? Response.json({ message_handle: "handle-1", status: "QUEUED" })
-        : Response.json({ status: "ERROR" }, { status });
+        : Response.json({ status: "ERROR" }, { status, ...(headers ? { headers } : {}) });
     };
     const surface = new ChatSdkMessagingSurface(
       messagingPlatformsFromEnv(
@@ -830,6 +835,16 @@ describe("sendblue client", () => {
     const { requests, sent } = sendThrough(undefined, status);
     await expect(sent).rejects.toMatchObject({ name: "MessagingSendError", permanent: false });
     expect(requests).toHaveLength(1);
+  });
+
+  it("waits as long as a rate limit's Retry-After asks", async () => {
+    const { sent } = sendThrough(undefined, 429, { "retry-after": "17" });
+    await expect(sent).rejects.toMatchObject({ permanent: false, retryAfterMs: 17_000 });
+  });
+
+  it.each([400, 401, 404, 422])("stops retrying a send refused with HTTP %s", async (status) => {
+    const { sent } = sendThrough(undefined, status);
+    await expect(sent).rejects.toMatchObject({ name: "MessagingSendError", permanent: true });
   });
 });
 

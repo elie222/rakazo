@@ -471,3 +471,79 @@ it("lists This device after voice providers and warns about quality only when se
   await render();
   expect(container.textContent).toContain("System voice quality varies by device");
 });
+
+it("picks the call model and offers the voices it speaks", async () => {
+  const catalog = [
+    {
+      id: "openai",
+      name: "OpenAI",
+      description: "",
+      realtime: true,
+      realtimeModels: [
+        { id: "gpt-realtime", label: "GPT Realtime" },
+        { id: "gpt-live", label: "GPT Live 1.2" },
+        { id: "gpt-live-1.1", label: "GPT Live 1.1" },
+      ],
+    },
+  ];
+  let newest = false;
+  let offline = false;
+  const calls: Array<[string, unknown]> = [];
+  const credential = () => ({
+    id: "cred",
+    provider: "openai",
+    voiceId: newest ? "senda" : "marin",
+    ...(newest ? { realtimeModel: "gpt-live" } : {}),
+  });
+  mocks.rpc = async (method, input) => {
+    calls.push([method, input]);
+    if (method === "voice/catalog") return catalog;
+    if (method === "voice/credentials") return [credential()];
+    if (method === "voice/status")
+      return { configured: true, ready: true, provider: "openai", voiceId: "marin" };
+    if (method === "voice/voices" && offline) throw new Error("connection lost");
+    if (method === "voice/voices")
+      return newest ? [{ id: "senda", label: "Senda" }] : [{ id: "marin", label: "Marin" }];
+    if (method === "voice/setRealtimeModel") {
+      newest = (input as { realtimeModel: string }).realtimeModel === "gpt-live";
+      return credential();
+    }
+    return [];
+  };
+  await render();
+  const pressed = (label: string) =>
+    [...container.querySelectorAll("button")]
+      .find((node) => node.textContent?.startsWith(label))
+      ?.getAttribute("aria-pressed");
+  const pick = (label: string) =>
+    act(async () =>
+      [...container.querySelectorAll("button")]
+        .find((node) => node.textContent?.startsWith(label))!
+        .click(),
+    );
+  expect(pressed("GPT Realtime")).toBe("true");
+
+  await pick("GPT Live 1.2");
+
+  expect(calls).toContainEqual([
+    "voice/setRealtimeModel",
+    { provider: "openai", scope: "account", realtimeModel: "gpt-live" },
+  ]);
+  expect(pressed("GPT Live 1.2")).toBe("true");
+  expect(pressed("Senda")).toBe("true");
+  expect(pressed("Marin")).toBeUndefined();
+
+  await pick("GPT Realtime");
+  expect(pressed("GPT Realtime")).toBe("true");
+  expect(pressed("Marin")).toBe("true");
+
+  offline = true;
+  await pick("GPT Live 1.2");
+  expect(pressed("Marin")).toBeUndefined();
+  expect(container.textContent).toContain("connection lost");
+
+  // Reopening paints from the cache, which must not hold the old model's voices either.
+  await act(async () => root.render(null));
+  await render();
+  expect(pressed("Marin")).toBeUndefined();
+});

@@ -4,9 +4,12 @@ import type { WriteStream } from "node:fs";
 import { createWriteStream } from "node:fs";
 import { rm, writeFile } from "node:fs/promises";
 import path from "node:path";
+import { STOP_WITH_COMPUTERS_SIGNAL } from "@rakazo/core/node/shutdown-signals";
 import { bestEffort } from "@rakazo/logging";
 
-const STOP_GRACE_MS = 10_000;
+export const STOP_GRACE_MS = 10_000;
+/** Longer than the worker's own limits: a minute for its jobs, then three for its computers. */
+const WORKER_SHUTDOWN_GRACE_MS = 5 * 60_000;
 const STABLE_RUN_MS = 60_000;
 const LOG_TAIL_LINES = 12;
 
@@ -136,7 +139,7 @@ export class Service {
     });
   }
 
-  async stop(graceMs = STOP_GRACE_MS) {
+  async stop(graceMs = STOP_GRACE_MS, stopSignal = this.spec.stopSignal) {
     this.stopping = true;
     clearTimeout(this.restartTimer);
     const child = this.child;
@@ -144,7 +147,7 @@ export class Service {
       this.settle(child, 0);
     else if (child) {
       const exited = new Promise<void>((resolve) => this.exitListeners.add(resolve));
-      child.kill(this.spec.stopSignal);
+      child.kill(stopSignal);
       const timer = setTimeout(() => child.kill("SIGKILL"), graceMs);
       await exited;
       clearTimeout(timer);
@@ -169,22 +172,33 @@ export class Service {
   }
 }
 
-/** Stops every other service together, then Postgres, and reports the first failure after all settle. */
-export async function stopAllServices(services: Service[]): Promise<{
+/**
+ * Stops the services, Postgres last, and reports the first failure after all settle. The worker
+ * saves and stops the bot computers first when asked to.
+ */
+export async function stopAllServices(
+  services: Service[],
+  withComputers: boolean,
+): Promise<{
   live: Service[];
   failure: PromiseRejectedResult | undefined;
 }> {
-  const stop = async (group: Service[], graceMs?: number) => {
-    const results = await Promise.allSettled(group.map((service) => service.stop(graceMs)));
+  const stop = async (names: string[], ...how: Parameters<Service["stop"]>) => {
+    const group = services.filter(({ spec }) => names.includes(spec.name));
+    const results = await Promise.allSettled(group.map((service) => service.stop(...how)));
     return results.find((result): result is PromiseRejectedResult => result.status === "rejected");
   };
-  const firstFailure = await stop(services.filter((service) => service.spec.name !== "postgres"));
-  const databaseFailure = await stop(
-    services.filter((service) => service.spec.name === "postgres"),
-    30_000,
-  );
+  const failures = [await stop(withComputers ? ["api", "web"] : ["api", "worker", "web"])];
+  // The API runs chat turns too, and one still going could start a stopped computer again.
+  if (withComputers)
+    failures.push(
+      failures[0] === undefined
+        ? await stop(["worker"], WORKER_SHUTDOWN_GRACE_MS, STOP_WITH_COMPUTERS_SIGNAL)
+        : await stop(["worker"]),
+    );
+  failures.push(await stop(["postgres"], 30_000));
   return {
     live: services.filter((service) => service.alive),
-    failure: firstFailure ?? databaseFailure,
+    failure: failures.find((failure) => failure !== undefined),
   };
 }

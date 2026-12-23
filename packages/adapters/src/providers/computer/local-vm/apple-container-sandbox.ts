@@ -9,6 +9,7 @@ import type {
   LocalVmProvisionOptions,
   PageBrowserCommand,
   PageBrowserResult,
+  SandboxStopOptions,
 } from "@rakazo/adapter-kit";
 import {
   SandboxDamagedError,
@@ -26,7 +27,10 @@ import {
   ImageComputerSandbox,
   READY_PORT,
 } from "../../../computers/sandbox/image-computer-sandbox.js";
-import { sandboxNotFoundError } from "../../../computers/sandbox/sandbox-errors.js";
+import {
+  computerGoneError,
+  sandboxNotFoundError,
+} from "../../../computers/sandbox/sandbox-errors.js";
 import { localVmMemoryArgument, localVmSizing } from "./local-vm-sizing.js";
 
 const DEFAULT_COMPUTER_IMAGE = "ghcr.io/elie222/rakazo/computer:edge";
@@ -40,7 +44,17 @@ const WORKSPACE_PROBE_TIMEOUT_MS = 10_000;
 // The first computer downloads the image (about 600 MB compressed).
 const CREATE_TIMEOUT_MS = 15 * 60_000;
 const IMAGE_USER = "1000";
-const IMAGE_COMMAND = ["/usr/bin/env", "-u", "LD_PRELOAD", "/usr/local/bin/rakazo-computer"];
+// Root creates this once the firewall is loaded. The bot's files are on the disk when a stopped VM
+// starts again, so nothing of theirs may run before that. /dev/shm is empty at every boot.
+const FIREWALL_READY = "/dev/shm/rakazo-firewall-ready";
+const IMAGE_COMMAND = [
+  "/usr/bin/env",
+  "-u",
+  "LD_PRELOAD",
+  "/bin/sh",
+  "-c",
+  `until [ -e ${FIREWALL_READY} ]; do /bin/sleep 0.1; done; exec /usr/local/bin/rakazo-computer`,
+];
 const BOT_ID_LABEL = "rakazo.bot-id";
 const KIND = "local-vm";
 
@@ -54,7 +68,12 @@ export interface AppleContainerSandboxOptions {
 }
 
 interface ContainerRecord {
-  configuration?: { id?: string; labels?: Record<string, string> };
+  configuration?: {
+    id?: string;
+    labels?: Record<string, string>;
+    initProcess?: { arguments?: string[] };
+    resources?: { memoryInBytes?: number };
+  };
   status?: {
     state?: string;
     networks?: { ipv4Address?: string; ipv4Gateway?: string; network?: string }[];
@@ -176,27 +195,27 @@ export class AppleContainerSandboxProvider extends ImageComputerSandbox {
       const name = request.providerRef;
       const existing = await this.inspect(name, signal);
       if (existing) this.assertOwner(existing, name, request.botId);
-      if (existing?.status?.state === "running") {
-        const reused: ComputerRef = {
+      const running = existing?.status?.state === "running";
+      if (existing && (running || waitsForFirewall(existing))) {
+        const memoryBytes = existing.configuration?.resources?.memoryInBytes;
+        const kept: ComputerRef = {
           id: name,
           botId: request.botId,
           kind: KIND,
           providerRef: name,
           fresh: false,
+          started: !running,
+          ...(memoryBytes ? { memoryGb: memoryBytes / 1024 ** 3 } : {}),
         };
-        try {
-          await this.lockDown(name, signal);
-        } catch (error) {
-          return this.rollbackProvision(reused, error);
-        }
-        await this.waitForReady(name, request.botId, context);
-        return reused;
+        await this.reconnect(kept, running, context);
+        return kept;
       }
       if (existing && !request.resumeOnly) await this.remove(name);
     }
-    await this.removeOrphans(request.botId, request.providerRef, signal);
-    if (request.resumeOnly)
-      throw sandboxNotFoundError(`VM computer ${request.providerRef} is no longer running`);
+    // Without a reference, any of the bot's VMs could hold the only copy.
+    if (!request.resumeOnly || request.providerRef)
+      await this.removeOrphans(request.botId, request.providerRef, signal);
+    if (request.resumeOnly) throw computerGoneError("VM", request.providerRef ?? request.botId);
     await request.beforeLocalVmCreate?.();
     const name = `rakazo-${randomUUID()}`;
     const fresh: ComputerRef = {
@@ -226,6 +245,33 @@ export class AppleContainerSandboxProvider extends ImageComputerSandbox {
       throw new SandboxProvisionCleanupError(ref, error, cleanupError);
     }
     throw error;
+  }
+
+  /**
+   * Starts the VM if it is stopped and loads its firewall. Its disk may hold files that were never
+   * saved, so a failure stops the VM instead of removing it. One that was already running is only
+   * stopped when its firewall could not be loaded; cancelling leaves it the rules it had. A VM that
+   * will not stop is reported, since it still uses its memory.
+   */
+  private async reconnect(computer: ComputerRef, running: boolean, context: AdapterContext) {
+    const { signal } = context;
+    const name = computer.providerRef;
+    let lockedDown = false;
+    try {
+      if (!running) await this.cliRun(["start", name], signal);
+      await this.lockDown(name, signal);
+      lockedDown = true;
+      await this.waitForReady(name, computer.botId, context);
+    } catch (error) {
+      if (!running || !(lockedDown || signal.aborted)) {
+        try {
+          await this.stopOwned(name, computer.botId);
+        } catch (cleanupError) {
+          throw new SandboxProvisionCleanupError(computer, error, cleanupError);
+        }
+      }
+      throw error;
+    }
   }
 
   /** The `container run` argv: a VM of its own on its own network, running as the image user. */
@@ -267,21 +313,41 @@ export class AppleContainerSandboxProvider extends ImageComputerSandbox {
 
   async isRunning(computer: ComputerRef, context: AdapterContext): Promise<boolean> {
     if (computer.kind !== KIND) return false;
-    return (
-      (await this.inspect(containerName(computer), context.signal))?.status?.state === "running"
+    const name = containerName(computer);
+    const record = await this.inspect(name, context.signal);
+    if (record?.status?.state !== "running") return false;
+    if (!waitsForFirewall(record)) return true;
+    // One started outside Rakazo, or by a start that was cut short, has no firewall yet.
+    const probe = `[ -e ${FIREWALL_READY} ] && echo ready || echo waiting`;
+    const { stdout } = await this.cliRun(
+      ["exec", "--workdir", "/", name, "/bin/sh", "-c", probe],
+      context.signal,
     );
+    return stdout.trim() === "ready";
   }
 
-  /** Computers are removed when they stop; the saved workspace is the persistence. */
-  async stop(computer: ComputerRef): Promise<void> {
-    await this.removeOwned(containerName(computer), computer.botId);
+  async isStopped(computer: ComputerRef, context: AdapterContext): Promise<boolean> {
+    if (computer.kind !== KIND) return false;
+    const record = await this.inspect(containerName(computer), context.signal);
+    return record?.status?.state === "stopped" && waitsForFirewall(record);
+  }
+
+  /** Computers are removed when they stop, once saved; the saved workspace is the persistence. */
+  async stop(
+    computer: ComputerRef,
+    _context?: AdapterContext,
+    options?: SandboxStopOptions,
+  ): Promise<void> {
+    const name = containerName(computer);
+    if (options?.keepUnsaved) await this.stopOwned(name, computer.botId);
+    else await this.removeOwned(name, computer.botId);
     // An interrupted boot can leave the previous VM's name on the row. Never remove a
     // different guest here: a concurrent Reset may already have created its replacement.
     const remaining = await this.ownedContainerIds(
       computer.botId,
       AbortSignal.timeout(CLI_TIMEOUT_MS),
     );
-    if (remaining.length > 0) {
+    if (remaining.some((id) => !options?.keepUnsaved || id !== name)) {
       throw new Error("A local VM still exists for this computer.");
     }
   }
@@ -296,6 +362,15 @@ export class AppleContainerSandboxProvider extends ImageComputerSandbox {
     context: AdapterContext,
   ): Promise<PageBrowserResult> {
     return this.desktops.pageBrowser(computer, request, context);
+  }
+
+  /** Stops the VM and keeps its disk. */
+  private async stopOwned(name: string, botId: string) {
+    const signal = AbortSignal.timeout(CLI_TIMEOUT_MS);
+    const existing = await this.inspect(name, signal);
+    if (!existing) return;
+    this.assertOwner(existing, name, botId);
+    await this.cliRun(["stop", name], signal);
   }
 
   private async removeOwned(name: string, botId: string) {
@@ -320,20 +395,12 @@ export class AppleContainerSandboxProvider extends ImageComputerSandbox {
     });
   }
 
-  /** Removes the VM and its network; either may already be gone. */
+  /** Removes the VM and its network; either may already be gone. Throws if the VM is still there. */
   private async remove(name: string) {
     try {
-      const result = await this.cliRun(
-        ["rm", "--force", name],
-        AbortSignal.timeout(CLI_TIMEOUT_MS),
-        { allowFailure: true },
-      );
-      if (result.code !== 0) {
-        const existing = await this.inspect(name, AbortSignal.timeout(CLI_TIMEOUT_MS));
-        if (existing) {
-          throw new Error(`container rm failed: ${result.stderr.trim() || `exit ${result.code}`}`);
-        }
-      }
+      await this.cliRun(["rm", "--force", name], AbortSignal.timeout(CLI_TIMEOUT_MS));
+    } catch (error) {
+      if (await this.inspect(name, AbortSignal.timeout(CLI_TIMEOUT_MS))) throw error;
     } finally {
       await this.cliRun(["network", "rm", name], AbortSignal.timeout(CLI_TIMEOUT_MS), {
         allowFailure: true,
@@ -341,7 +408,7 @@ export class AppleContainerSandboxProvider extends ImageComputerSandbox {
     }
   }
 
-  /** Loads the firewall as root and checks it is in place; the caller removes the VM on failure. */
+  /** Loads the firewall as root, checks it is in place, then lets the VM's own command start. */
   private async lockDown(name: string, signal: AbortSignal) {
     const gateway = (await this.inspect(name, signal))?.status?.networks?.[0]?.ipv4Gateway;
     if (!gateway) throw new Error(`VM computer ${name} has no network gateway`);
@@ -364,6 +431,7 @@ export class AppleContainerSandboxProvider extends ImageComputerSandbox {
     };
     await asRoot(["--interactive", name, "nft", "-f", "-"], localVmFirewall(gateway));
     await asRoot([name, "nft", "list", "table", "inet", "rakazo"]);
+    await asRoot([name, "mkdir", "-p", FIREWALL_READY]);
   }
 
   private assertOwner(record: ContainerRecord, name: string, botId: string) {
@@ -496,6 +564,13 @@ export class AppleContainerSandboxProvider extends ImageComputerSandbox {
       if (child.exitCode === null) child.kill("SIGTERM");
     }
   }
+}
+
+/** VMs made by older releases start their command at once, so a stopped one is not started again. */
+function waitsForFirewall(record: ContainerRecord): boolean {
+  return !!record.configuration?.initProcess?.arguments?.some((argument) =>
+    argument.includes(FIREWALL_READY),
+  );
 }
 
 function containerName(computer: ComputerRef): string {

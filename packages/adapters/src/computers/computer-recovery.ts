@@ -42,7 +42,7 @@ export function needsOriginalDisk(computer: DiskState) {
   );
 }
 
-/** Stopping a local VM deletes its disk, so one that holds the only copy must be left alone. */
+/** Recovering a damaged local VM deletes its disk, so one with the only copy must be left alone. */
 export function holdsOnlyLocalCopy(existing: DiskState, ref: ComputerRef | undefined) {
   return Boolean(
     ref &&
@@ -199,6 +199,7 @@ export async function rollbackProvisionedComputer(
   cause: unknown,
   retainForRetry: boolean,
   renew: () => Promise<boolean>,
+  holdsOnlyCopy: boolean,
 ): Promise<unknown | undefined> {
   // Cancellation during provision must still allow cleanup.
   const finished = new AbortController();
@@ -214,7 +215,9 @@ export async function rollbackProvisionedComputer(
       sandbox.releaseScreen?.(computer, cleanupContext),
     );
     signal.throwIfAborted();
-    if (computer.fresh && !retainForRetry) {
+    if (holdsOnlyCopy) {
+      await sandbox.stop(computer, cleanupContext, { keepUnsaved: true });
+    } else if (computer.fresh && !retainForRetry) {
       if (isSandboxDamagedError(cause)) {
         await sandbox.destroy(computer, cleanupContext, { discardUnsaved: true });
       } else {
@@ -222,7 +225,7 @@ export async function rollbackProvisionedComputer(
       }
     } else if (cause instanceof ComputerBusyError) {
       try {
-        await sandbox.stop(computer, cleanupContext);
+        await sandbox.stop(computer, cleanupContext, { keepUnsaved: true });
       } catch {
         signal.throwIfAborted();
         await sandbox.destroy(computer, cleanupContext);
@@ -232,7 +235,7 @@ export async function rollbackProvisionedComputer(
       if (isSandboxDamagedError(cause)) {
         await sandbox.stop(computer, cleanupContext, { discardUnsaved: true });
       } else {
-        await sandbox.stop(computer, cleanupContext);
+        await sandbox.stop(computer, cleanupContext, { keepUnsaved: true });
       }
     }
     return undefined;

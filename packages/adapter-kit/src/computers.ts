@@ -35,6 +35,12 @@ export interface UnreferencedMachine {
 // biome-ignore lint/suspicious/noConfusingVoidType: providers that complete teardown return Promise<void>.
 export type SandboxStopResult = void | "paused";
 
+export type SandboxStopOptions = {
+  discardUnsaved?: boolean;
+  /** The workspace was not saved: a provider that removes stopped computers keeps this one. */
+  keepUnsaved?: boolean;
+};
+
 export type SandboxDestroyOptions = {
   discardUnsaved?: boolean;
   /** Keep the computer's reference if the provider refuses removal. */
@@ -102,6 +108,8 @@ export interface ComputerRef {
   started?: boolean;
   /** Size the provider confirmed for this running machine. */
   size?: ComputerSize;
+  /** Memory a machine that already existed was created with, when its provider can tell. */
+  memoryGb?: number;
   /**
    * Size to start the machine at when a call finds it stopped and wakes it. A running machine
    * keeps the size it has, and without one a woken machine keeps it too.
