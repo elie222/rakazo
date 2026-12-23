@@ -95,6 +95,19 @@ test("agent-attached files appear as cards with previews and downloads", async (
   // The preview's opaque origin keeps it away from the app's storage and DOM.
   expect(await preview.locator("body").evaluate(() => window.origin)).toBe("null");
   await captureScreenshot(page, testInfo, "html-preview-open");
+
+  // Maximizing only resizes the dialog: what the reader did on the page stays.
+  await preview.locator("#ran").evaluate((node) => (node.textContent = "changed by the reader"));
+  const compact = (await htmlDialog.boundingBox())!;
+  const viewport = page.viewportSize()!;
+  expect(compact.width).toBeLessThan(viewport.width - 200);
+  await htmlDialog.getByRole("button", { name: "Maximize" }).click();
+  await expect.poll(async () => (await htmlDialog.boundingBox())!.width).toBe(viewport.width - 32);
+  await expect(preview.getByText("changed by the reader")).toBeVisible();
+  await captureScreenshot(page, testInfo, "html-preview-maximized");
+  await htmlDialog.getByRole("button", { name: "Restore" }).click();
+  await expect.poll(async () => (await htmlDialog.boundingBox())!.width).toBe(compact.width);
+  await expect(preview.getByText("changed by the reader")).toBeVisible();
 });
 
 test("audio attachments can retry a failed preview without leaving the card", async ({

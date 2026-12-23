@@ -8,13 +8,24 @@ import { bestEffort } from "@rakazo/logging/best-effort";
 import {
   Button,
   CopyTextFallback,
+  cn,
   Dialog,
   DialogClose,
   DialogContent,
   DialogTitle,
   Spinner,
 } from "@rakazo/ui-web";
-import { Check, Code2, Copy, Download, FileText, Play, X } from "lucide-react";
+import {
+  Check,
+  Code2,
+  Copy,
+  Download,
+  FileText,
+  Maximize2,
+  Minimize2,
+  Play,
+  X,
+} from "lucide-react";
 import type { RefObject } from "react";
 import { Suspense, useContext, useEffect, useEffectEvent, useRef, useState } from "react";
 import { speechRate } from "../../lib/calls/speech-rate-preference";
@@ -65,6 +76,7 @@ export function ArtifactFileCard(props: ArtifactFileCardProps) {
   const previewButton = useRef<HTMLButtonElement>(null);
   const closeButton = useRef<HTMLButtonElement>(null);
   const [previewOpen, setPreviewOpen] = useState(false);
+  const [maximized, setMaximized] = useState(false);
   const [downloadError, setDownloadError] = useState<string | null>(null);
 
   async function startDownload(src?: string) {
@@ -134,7 +146,10 @@ export function ArtifactFileCard(props: ArtifactFileCardProps) {
             ref={previewButton}
             type="button"
             aria-label={t`Preview ${props.name}`}
-            onClick={() => setPreviewOpen(true)}
+            onClick={() => {
+              setMaximized(false);
+              setPreviewOpen(true);
+            }}
             className="flex min-w-0 flex-1 items-center gap-3 px-4 py-3 text-start hover:bg-accent"
           >
             <span className="grid h-10 w-10 shrink-0 place-items-center rounded-md bg-muted text-foreground">
@@ -175,12 +190,20 @@ export function ArtifactFileCard(props: ArtifactFileCardProps) {
           showCloseButton={false}
           initialFocus={closeButton}
           finalFocus={previewButton}
-          className="flex h-[min(88vh,900px)] w-[min(960px,94vw)] flex-col gap-0 overflow-hidden p-0 sm:max-w-none"
+          className={cn(
+            "flex flex-col gap-0 overflow-hidden p-0 sm:max-w-none",
+            // With a mouse or trackpad the height stays below the macOS app's window controls.
+            maximized
+              ? "h-[calc(100%-2rem)] w-[calc(100%-2rem)] pointer-fine:h-[calc(100%-5rem)]"
+              : "h-[min(88vh,900px)] w-[min(960px,94vw)]",
+          )}
         >
           <FilePreview
             {...props}
             closeButtonRef={closeButton}
             onClose={() => setPreviewOpen(false)}
+            maximized={maximized}
+            onToggleMaximize={() => setMaximized((value) => !value)}
           />
         </DialogContent>
       </Dialog>
@@ -195,9 +218,13 @@ function FilePreview({
   mimeType,
   closeButtonRef,
   onClose,
+  maximized,
+  onToggleMaximize,
 }: ArtifactFileCardProps & {
   closeButtonRef: RefObject<HTMLButtonElement | null>;
   onClose: () => void;
+  maximized: boolean;
+  onToggleMaximize: () => void;
 }) {
   const { t } = useLingui();
   const [downloadError, setDownloadError] = useState<string | null>(null);
@@ -294,6 +321,19 @@ function FilePreview({
             <Download />
           </Button>
         </IconTooltip>
+        {kind === "html" ? (
+          <IconTooltip label={maximized ? t`Restore` : t`Maximize`}>
+            <Button
+              variant="ghost"
+              size="icon-lg"
+              className="rounded-full text-muted-foreground"
+              aria-label={maximized ? t`Restore` : t`Maximize`}
+              onClick={onToggleMaximize}
+            >
+              {maximized ? <Minimize2 /> : <Maximize2 />}
+            </Button>
+          </IconTooltip>
+        ) : null}
         <DialogClose
           ref={closeButtonRef}
           aria-label={t`Close preview`}
