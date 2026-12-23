@@ -3,7 +3,7 @@ import type { StoredFileExport } from "../../../computers/stored-file-export.js"
 import { ByteReader, MAX_PART_BYTES, OWN_PARTS_FILE_BYTES } from "../../../storage/home-archive.js";
 import { PackedFiles, readPackedEntries, teamFolder } from "../../../storage/packed-files.js";
 import type { BoatCommandResult } from "./boat-command-result.js";
-import { USE_MEMORY } from "./boat-export-parts.js";
+import { memoryArchive, USE_MEMORY } from "./boat-export-parts.js";
 import type { Position } from "./boat-large-files.js";
 import {
   BUNDLE_BYTES,
@@ -42,7 +42,7 @@ export function packCommand(
     shellQuote(`${listed}.list`),
     sentParts ? shellQuote(knownPartsPath(archive)) : "''",
     shellQuote(bundlePath(archive, memory)),
-    shellQuote(largeListPath(archive)),
+    shellQuote(largeListPath(listed)),
     index,
     maxBytes,
     memory ? 0 : MIN_DISK_BUNDLE_BYTES,
@@ -221,13 +221,21 @@ export async function* readPackedWorkspace(
   },
 ) {
   const { archive, listed, workspace, sentParts, run, download } = guest;
+  const inMemory = listed.startsWith("/dev/shm/");
   const small = (index: number, memory: boolean) =>
     packCommand(archive, listed, workspace, index, { memory, sentParts });
-  yield* readSmallFiles(stored, openBundles(archive, small, run, download));
+  yield* readSmallFiles(stored, openBundles(archive, small, run, download, inMemory));
   // Read now, since a small file that grew has joined the list.
-  const paths = parseLargeList(await guest.readList(largeListPath(archive)));
+  const listPath = largeListPath(listed);
+  const paths = parseLargeList(
+    listPath.startsWith("/dev/shm/")
+      ? new Uint8Array(
+          await (await memoryArchive(listPath, (command) => run(command, false))).arrayBuffer(),
+        )
+      : await guest.readList(listPath),
+  );
   if (!paths.length) return;
   const large = (position: Position, memory: boolean) =>
-    bundleCommand(archive, workspace, position, { memory, sentParts });
-  yield* readLargeFiles(paths, stored, openBundles(archive, large, run, download));
+    bundleCommand(archive, workspace, position, { memory, sentParts, listed });
+  yield* readLargeFiles(paths, stored, openBundles(archive, large, run, download, inMemory));
 }

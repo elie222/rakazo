@@ -1048,13 +1048,14 @@ it("clears leftovers before the first command that needs disk space", async () =
   expect(requests[cleanup]?.detached).toBeUndefined();
 });
 
-it("transfers in-memory archive slices without detached command logs", async () => {
+it("runs the whole shared-memory backup without detached commands when disk is full up front", async () => {
   const api = new FakeBoatApi();
   const baseCommand = FakeBoatApi.prototype.command;
-  const sliceRequests: { detached?: boolean }[] = [];
+  const detachedCalls: string[] = [];
   vi.spyOn(api, "command").mockImplementation(async function (this: FakeBoatApi, request) {
     const cmd = request.commandRequest.command;
-    if (cmd.includes("exit 88") && !cmd.includes("/dev/shm/")) {
+    if (request.commandRequest.detached) detachedCalls.push(cmd);
+    if (cmd.startsWith("own=")) {
       return {
         ok: true,
         type: "command.finished",
@@ -1066,7 +1067,6 @@ it("transfers in-memory archive slices without detached command logs", async () 
       };
     }
     if (cmd.includes("dd if=") && cmd.includes("/dev/shm/")) {
-      sliceRequests.push({ detached: request.commandRequest.detached });
       const data =
         [...this.files(request.sandboxId).entries()].find(([filePath]) =>
           filePath.startsWith("/dev/shm/"),
@@ -1104,7 +1104,7 @@ it("transfers in-memory archive slices without detached command logs", async () 
     exported.push(file.path);
   }
   expect(exported).toEqual(["note.txt"]);
-  expect(sliceRequests).toEqual([{ detached: undefined }]);
+  expect(detachedCalls).toEqual([]);
 });
 
 it("falls back to shared memory when writing the inventory fills /tmp", async () => {
@@ -1113,7 +1113,7 @@ it("falls back to shared memory when writing the inventory fills /tmp", async ()
   const archiveAttempts: string[] = [];
   vi.spyOn(api, "command").mockImplementation(async function (this: FakeBoatApi, request) {
     const cmd = request.commandRequest.command;
-    if (cmd.includes("exit 88") && !cmd.includes("/dev/shm/")) {
+    if (cmd.includes("archive=") && cmd.includes("exit 88") && !cmd.includes("/dev/shm/")) {
       archiveAttempts.push("disk");
       return {
         ok: true,
