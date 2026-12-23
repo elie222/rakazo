@@ -639,8 +639,7 @@ with automatic tool handoff back to the bot when actions or lookups are needed. 
 and mobile calls use turn-based speech recognition and text-to-speech.
 
 OpenRouter live calls require a connection with realtime access. OpenRouter has no built-in live
-rate, so deployment-funded OpenRouter speech stays turn-based unless the deployment sets
-`pricing.live` and a matching `connection.realtimeModel`.
+rate, so deployment-funded OpenRouter speech stays turn-based.
 
 - To supply a shared server-wide default voice provider for users without their own key, see
   [Deployment speech](./deployment-voice.md) (`DEPLOYMENT_VOICE`).
