@@ -61,7 +61,7 @@ function constrainedClient(key: string) {
     const input = request.commandRequest;
     const script = input.command.replace(
       "archive=",
-      "ulimit -f 49152 || exit 2; df() { echo 50331648; }; archive=",
+      'ulimit -f 49152 || exit 2; df() { if [ "$3" = /tmp ]; then echo 0; else echo 50331648; fi; }; archive=',
     );
     return command({ ...request, commandRequest: { ...input, command: script } }, init);
   };
@@ -96,11 +96,14 @@ try {
     );
   }
   const extra = lowSpace ? randomBytes(32 * 1024 ** 2) : undefined;
-  if (extra) await writeFile(path.join(homePath, "extra"), extra);
+  if (extra) {
+    await writeFile(path.join(homePath, "extra"), extra);
+    await writeFile(path.join(homePath, "chunked"), extra.subarray(0, 16 * 1024 ** 2));
+  }
   const payload = await open(path.join(homePath, "payload.tar"), "wx");
   const expected = createHash("sha256");
   try {
-    const randomChunks = large ? 132 : 2;
+    const randomChunks = large ? 132 : lowSpace ? 4 : 2;
     const zeros = Buffer.alloc(16 * 1024 ** 2);
     for (let i = 0; i < randomChunks + (aboveLimit ? 320 : 0); i++) {
       const chunk = i < randomChunks ? randomBytes(zeros.length) : zeros;
@@ -173,14 +176,19 @@ try {
       for await (const chunk of createReadStream(path.join(saved, "payload.tar")))
         actual.update(chunk);
       assert.equal(actual.digest("hex"), payloadDigest);
-      if (extra) assert.ok((await readFile(path.join(saved, "extra"))).equals(extra));
+      if (extra) {
+        assert.ok((await readFile(path.join(saved, "extra"))).equals(extra));
+        assert.ok(
+          (await readFile(path.join(saved, "chunked"))).equals(extra.subarray(0, 16 * 1024 ** 2)),
+        );
+      }
       assert.equal(await readFile(path.join(saved, "marker"), "utf8"), marker);
     };
     let marker = "incremental";
     await verifyCheckpoint(marker);
     if (lowSpace) {
-      assert.equal(batches[0], 2);
-      process.stdout.write("two archive batches verified under a 48 MiB file limit\n");
+      assert.ok(batches[0]! >= 2);
+      process.stdout.write("direct file and archive batches verified under a 48 MiB file limit\n");
     }
     if (aboveLimit || lowSpace) {
       for (let i = 0; i < 100; i++) {
@@ -209,7 +217,7 @@ try {
         for (const name of ["new-a", "new-b"])
           await provider.writeFile(resumed, { path: name, content: extra }, context);
         await verifyCheckpoint(marker);
-        assert.equal(batches.at(-1), 2);
+        assert.ok(batches.at(-1)! >= 2);
         assert.ok(downloads.at(-1)! < 66 * 1024 ** 2);
         for (const name of ["new-a", "new-b"])
           assert.ok((await readFile(path.join(saved, name))).equals(extra));

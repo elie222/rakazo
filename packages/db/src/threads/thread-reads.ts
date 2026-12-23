@@ -1,4 +1,5 @@
-import type { Prisma, PrismaClient } from "../database/client.js";
+import type { PrismaClient } from "../database/client.js";
+import { Prisma } from "../database/client.js";
 import { runAsSystem, runAsSystemInTransaction } from "../database/row-security.js";
 import {
   THREAD_LOCK_TRANSACTION_OPTIONS,
@@ -29,47 +30,42 @@ export function snoozedUntilFor(thread: {
   return thread.reads[0]?.snoozedUntil?.toISOString() ?? null;
 }
 
-/**
- * Marks a chat unread for every member of its Space except whoever wrote the message at `seq`;
- * a member's private chat only for that member.
- * Someone with no read state yet had read everything before it.
- */
-export async function markThreadUnreadForMembers(
+/** Both updates belong to the same message and share one transaction-local permission scope. */
+export async function updateMessageReads(
   tx: Prisma.TransactionClient,
-  input: { threadId: string; spaceId: string; seq: number; exceptUserId?: string },
-): Promise<void> {
-  await runAsSystemInTransaction(
-    tx,
-    "mark a chat unread for the members of its Space",
-    () =>
-      tx.$executeRaw`
-      INSERT INTO thread_reads ("threadId", "userId", "spaceId", unread, "lastReadSeq")
+  input: {
+    threadId: string;
+    spaceId: string;
+    seq: number;
+    authorUserId?: string;
+    markUnread: boolean;
+    markAuthorRead: boolean;
+  },
+) {
+  if (!input.markUnread && !input.markAuthorRead) return;
+  await runAsSystemInTransaction(tx, "update read positions for a new message", async () => {
+    // The two writes touch disjoint users. Existing author rows advance but are never created.
+    const author =
+      input.markAuthorRead && input.authorUserId !== undefined
+        ? Prisma.sql`UPDATE thread_reads
+      SET unread = false, "lastReadSeq" = GREATEST("lastReadSeq", ${input.seq}::int)
+      WHERE "threadId" = ${input.threadId} AND "userId" = ${input.authorUserId}`
+        : undefined;
+    if (!input.markUnread) {
+      if (author) await tx.$executeRaw(author);
+      return;
+    }
+    const recipients = Prisma.sql`INSERT INTO thread_reads ("threadId", "userId", "spaceId", unread, "lastReadSeq")
       SELECT ${input.threadId}, m."userId", m."spaceId", true, ${input.seq - 1}::int
       FROM space_members m
       LEFT JOIN threads t ON t.id = ${input.threadId}
-      WHERE m."spaceId" = ${input.spaceId} AND m."userId" <> ${input.exceptUserId ?? ""}
+      WHERE m."spaceId" = ${input.spaceId} AND m."userId" <> ${input.authorUserId ?? ""}
         AND (t."memberUserId" IS NULL OR t."memberUserId" = m."userId")
-      ON CONFLICT ("threadId", "userId") DO UPDATE SET unread = true`,
-  );
-}
-
-/**
- * Sending a message counts as reading the chat up to it: moves the writer's read position to
- * `seq` and clears their unread flag. Someone with no read state is already caught up.
- */
-export async function markThreadReadForAuthor(
-  tx: Prisma.TransactionClient,
-  input: { threadId: string; userId: string; seq: number },
-): Promise<void> {
-  await runAsSystemInTransaction(
-    tx,
-    "mark a chat read for the person who just wrote in it",
-    () =>
-      tx.$executeRaw`
-      UPDATE thread_reads
-      SET unread = false, "lastReadSeq" = GREATEST("lastReadSeq", ${input.seq}::int)
-      WHERE "threadId" = ${input.threadId} AND "userId" = ${input.userId}`,
-  );
+      ON CONFLICT ("threadId", "userId") DO UPDATE SET unread = true`;
+    await tx.$executeRaw(
+      author ? Prisma.sql`WITH writer AS (${author}) ${recipients}` : recipients,
+    );
+  });
 }
 
 /** A cleared chat has nothing left to read, for anyone. Snoozes stay. */

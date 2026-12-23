@@ -1,12 +1,8 @@
 import type { ThreadMessage } from "@rakazo/contracts";
+import { isPendingSendMessage } from "@rakazo/core";
 import { describe, expect, it } from "vitest";
 import type { PendingSend } from "./pending-send";
-import {
-  isPendingSendMessage,
-  newestMessageSeq,
-  withoutDeliveredSends,
-  withPendingSends,
-} from "./pending-send";
+import { sendBaseline, withoutDeliveredSends, withPendingSends } from "./pending-send";
 
 const stored = (seq: number, text: string, authorId?: string): ThreadMessage => ({
   id: `m${seq}`,
@@ -26,6 +22,7 @@ const shownTexts = (messages: ThreadMessage[]) =>
 describe("withPendingSends", () => {
   const messages = [stored(1, "hi"), stored(2, "hello")];
   const pending: PendingSend = {
+    state: "pending",
     threadKey: "bot1",
     clientNonce: "n1",
     text: "new words",
@@ -49,8 +46,15 @@ describe("withPendingSends", () => {
     });
   });
 
+  it("shows a quote-only reply once when its live update beats the receipt", () => {
+    const replyQuotes = [{ messageId: "m1", quote: "hi" }];
+    const reply = { ...pending, text: "", replyQuotes };
+    const arrived = [...messages, { ...stored(3, "", "me"), blocks: [], replyQuotes }];
+    expect(withPendingSends(arrived, [reply], "bot1", "t1", "me")).toEqual(arrived);
+  });
+
   it("keeps a confirmed send until its stored message arrives", () => {
-    const confirmed = { ...pending, acceptedSeq: 3 };
+    const confirmed = { ...pending, state: "accepted" as const, acceptedSeq: 3 };
     expect(withPendingSends(messages, [confirmed], "bot1", "t1", "me")).toHaveLength(3);
     const arrived = [...messages, stored(3, "new words")];
     expect(withPendingSends(arrived, [confirmed], "bot1", "t1", "me")).toBe(arrived);
@@ -63,10 +67,12 @@ describe("withPendingSends", () => {
     const earlier = [stored(1, "new words"), stored(2, "hello")];
     expect(withPendingSends(earlier, [pending], "bot1", "t1", "me")).toHaveLength(3);
     // A new chat's first message is seq 0.
-    const first = { ...pending, afterSeq: newestMessageSeq([]) };
+    const first = { ...pending, afterSeq: sendBaseline([]) };
     const firstArrived = [stored(0, "new words")];
     expect(withPendingSends(firstArrived, [first], "bot1", "t1", "me")).toBe(firstArrived);
-    expect(withoutDeliveredSends([{ ...first, acceptedSeq: 0 }], [], "bot1")).toHaveLength(1);
+    expect(
+      withoutDeliveredSends([{ ...first, state: "accepted", acceptedSeq: 0 }], [], "bot1"),
+    ).toHaveLength(1);
   });
 
   it("shows every send of a quick run, each until its own stored message", () => {
@@ -101,7 +107,7 @@ describe("withPendingSends", () => {
     const progress = { ...stored(3, "working"), id: "progress:run", role: "bot" as const };
     const shown = withPendingSends(
       [progress],
-      [{ ...pending, acceptedSeq: 3 }],
+      [{ ...pending, state: "accepted" as const, acceptedSeq: 3 }],
       "bot1",
       "t1",
       "me",
@@ -123,6 +129,7 @@ describe("withPendingSends", () => {
 
 describe("withoutDeliveredSends", () => {
   const accepted: PendingSend = {
+    state: "accepted",
     threadKey: "bot1",
     clientNonce: "n1",
     text: "new words",
@@ -139,7 +146,10 @@ describe("withoutDeliveredSends", () => {
   });
 
   it("drops a send once the chat holds its stored message, and only then", () => {
-    const waiting = [accepted, { ...accepted, clientNonce: "n2", acceptedSeq: undefined }];
+    const waiting = [
+      accepted,
+      { ...accepted, clientNonce: "n2", state: "pending" as const, acceptedSeq: undefined },
+    ];
     expect(withoutDeliveredSends(waiting, [stored(2, "hello")], "bot1")).toBe(waiting);
     expect(withoutDeliveredSends(waiting, [stored(3, "new words")], "bot1")).toEqual([waiting[1]]);
     // Newer messages mean the stored one is in older history the chat has not loaded.
@@ -149,15 +159,15 @@ describe("withoutDeliveredSends", () => {
   });
 });
 
-describe("newestMessageSeq", () => {
+describe("sendBaseline", () => {
   it("ignores live rows that carry no seq", () => {
     const live = {
       ...stored(0, "typing"),
       id: "progress:run-1",
       seq: undefined,
     } as unknown as ThreadMessage;
-    expect(newestMessageSeq([stored(4, "hi"), live])).toBe(4);
+    expect(sendBaseline([stored(4, "hi"), live])).toBe(4);
     const streaming = { ...stored(40, "working"), id: "progress:run-2" };
-    expect(newestMessageSeq([stored(4, "hi"), streaming])).toBe(4);
+    expect(sendBaseline([stored(4, "hi"), streaming])).toBe(4);
   });
 });

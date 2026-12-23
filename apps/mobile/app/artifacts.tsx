@@ -120,8 +120,6 @@ export default function ArtifactsScreen() {
 
   const load = useCallback(
     async (botId: string | null, madeByBots: boolean, mode: "replace" | "refresh" | "live") => {
-      // A read that starts during a pull-to-refresh supersedes it, so it reports its failure.
-      const forPull = pullingRef.current;
       const pageCount = mode === "live" ? loadedPagesRef.current : 1;
       const generation = ++generationRef.current;
       loadingPageRef.current = true;
@@ -131,7 +129,10 @@ export default function ArtifactsScreen() {
       autoFetchedCursorRef.current = null;
       setSearchPageFailed(false);
       setLoadError(null);
+      // Only reads for the same filters inherit a pending pull.
       if (mode === "replace") {
+        pullingRef.current = false;
+        setRefreshing(false);
         setRefreshError(null);
         loadedPagesRef.current = 1;
         setItems(null);
@@ -160,9 +161,11 @@ export default function ArtifactsScreen() {
         if (generation !== generationRef.current) return;
         const message = errorText(error, t`Could not load artifacts.`);
         setLoadError(message);
-        if (forPull) setRefreshError(message);
+        if (pullingRef.current) setRefreshError(message);
       } finally {
         if (generation === generationRef.current) {
+          pullingRef.current = false;
+          setRefreshing(false);
           loadingPageRef.current = false;
           setLoadingPage(false);
         }
@@ -213,16 +216,11 @@ export default function ArtifactsScreen() {
     }
   }, [activeBotId, madeByBots, nextCursor]);
 
-  async function refresh() {
+  function refresh() {
     if (pullingRef.current) return;
     setRefreshing(true);
     pullingRef.current = true;
-    try {
-      await load(activeBotId, madeByBots, "refresh");
-    } finally {
-      pullingRef.current = false;
-      setRefreshing(false);
-    }
+    void load(activeBotId, madeByBots, "refresh");
   }
 
   function confirmDelete(item: MobileArtifactSummary) {
@@ -384,7 +382,7 @@ export default function ArtifactsScreen() {
         refreshControl={
           <RefreshControl
             refreshing={refreshing}
-            onRefresh={() => void refresh()}
+            onRefresh={refresh}
             tintColor={native.secondaryLabel}
           />
         }

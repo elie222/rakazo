@@ -28,6 +28,7 @@ import { assertLeaseHeld, LeaseHeldError, withLease } from "@rakazo/db";
 import { bestEffort, getLogger } from "@rakazo/logging";
 import { createStagingDirectory, LocalAgentHomeStore } from "../storage/home.js";
 import { DEFAULT_HOME_ARCHIVE_LIMITS, packHome } from "../storage/home-archive.js";
+import type { StoredParts } from "../storage/home-incremental.js";
 import { HomeSaveConflictError, ObjectAgentHomeStore } from "../storage/home-object-store.js";
 import type { ExportClaim } from "../storage/home-records.js";
 import { RemoteDiskAgentHomeStore } from "../storage/home-remote-disk.js";
@@ -35,7 +36,7 @@ import {
   shouldSkipPortableWorkspaceFile,
   WORKSPACE_SAVE_LIMITS,
 } from "../storage/workspace-save-policy.js";
-import { writeStagedChunk } from "../storage/workspace-staging.js";
+import { stagingPeers, workspaceStaging, writeStagedChunk } from "../storage/workspace-staging.js";
 import type { ComputerDisk } from "./computer-disk.js";
 import {
   checkSaveBackoff,
@@ -53,7 +54,9 @@ import {
 import { sandboxKindCapabilities } from "./sandbox/sandbox-kind-capabilities.js";
 import { BrowserStillRunningError } from "./screens/computer-screens.js";
 import { normalizeWorkspacePath, teamBotWorkspaceDirectory } from "./screens/computer-support.js";
-import { ExportCacheMiss, exportStaging, WorkspaceExport } from "./workspace-export.js";
+import type { StreamAttempt } from "./stored-file-export.js";
+import { keepExported, nextStreamAttempt, StoredFileExport } from "./stored-file-export.js";
+import { ExportCacheMiss, WorkspaceExport } from "./workspace-export.js";
 
 export {
   shouldSkipPortableWorkspaceFile,
@@ -483,6 +486,7 @@ export async function checkpointComputerWorkspace(
     ? Math.min(WORKSPACE_SAVE_LIMITS.maxBytes, saveLimits.maxBytes)
     : saveLimits.maxBytes;
   let stagingDirectory: Awaited<ReturnType<typeof createStagingDirectory>> | undefined;
+  let superseded = false;
   const started = performance.now();
   const copied = { bytes: 0, files: 0 };
   let exportedAt: number | undefined;
@@ -493,7 +497,53 @@ export async function checkpointComputerWorkspace(
   let reason: string | undefined;
   let stage: "staging" | "export" | "prepare_commit" | "commit" = "staging";
   let selected: WorkspaceTooLargeError["selected"];
+  // Straight from the computer to encrypted blocks, without staging.
+  const stream = async (store: ObjectAgentHomeStore, fresh: boolean) => {
+    const deleted = async () => record && deletedTeamBotFolders(record.prisma, record.computer);
+    const excluded = await deleted();
+    async function* files(stock?: StoredParts) {
+      new StoredFileExport(limits, stock);
+      for await (const file of sandbox.exportWorkspace(computer, context, limits)) {
+        const kept = keepExported(file, excluded, copied, limits);
+        if (kept) yield kept;
+      }
+      exportedAt = performance.now();
+      record?.onExported?.();
+      stage = "commit";
+      commitStarted = exportedAt;
+    }
+    const beforePublish = async () => {
+      superseded = (await lifecycle())?.screenGeneration !== before?.screenGeneration;
+      const current = await deleted();
+      if (superseded || (current && [...current].some((folder) => !excluded?.has(folder))))
+        throw new HomeSaveConflictError();
+    };
+    stage = "export";
+    return getLogger().withContext(
+      { "computer.id": record?.computer.id, "run.id": context.runId },
+      () =>
+        store.commit(homeKey, { files, beforePublish, fresh }, context, undefined, record?.claim),
+    );
+  };
   try {
+    // Try the smaller budget first. It bounds how long a stuck computer can hold up a save.
+    let attempt: StreamAttempt | undefined = streaming && { maxBytes: stageBytes, fresh: false };
+    while (streaming && attempt) {
+      limits = { ...saveLimits, maxBytes: attempt.maxBytes };
+      try {
+        const revision = await stream(streaming, attempt.fresh);
+        outcome = "committed";
+        return revision;
+      } catch (error) {
+        if (superseded) {
+          outcome = "superseded";
+          return undefined;
+        }
+        attempt = nextStreamAttempt(error, attempt, saveLimits, copied.files);
+        if (!attempt) throw error;
+        copied.bytes = copied.files = 0;
+      }
+    }
     for (const reuse of [true, false]) {
       try {
         // On the data volume, never a container's own disk, and removed later if this process dies.
@@ -502,12 +552,9 @@ export async function checkpointComputerWorkspace(
             ? await home.createStaging()
             : await createStagingDirectory();
         const staging = stagingDirectory;
-        const disk = await exportStaging(home, staging.path, stageBytes);
+        const disk = await workspaceStaging(staging.path, undefined, stagingPeers(staging.path));
         limits = { ...saveLimits, maxBytes: Math.min(stageBytes, disk.available) };
-        if (
-          home instanceof LocalAgentHomeStore &&
-          (!(home instanceof ObjectAgentHomeStore) || home.incremental(homeKey))
-        )
+        if (home instanceof LocalAgentHomeStore && !(home instanceof ObjectAgentHomeStore))
           new WorkspaceExport(limits, home, homeKey, computer.providerRef, reuse);
         const use = async (bytes?: number) => {
           if (!(await disk.fits(bytes))) {
@@ -534,61 +581,8 @@ export async function checkpointComputerWorkspace(
         );
         break;
       } catch (error) {
-        // A measured refusal precedes the first byte. Retry without local cache references
-        // so the complete archive can go straight to the encrypted block writer.
-        if (
-          streaming &&
-          error instanceof WorkspaceTooLargeError &&
-          error.limit === "bytes" &&
-          !copied.files &&
-          error.selected &&
-          error.selected.bytes > limits.maxBytes &&
-          error.selected.bytes <= saveLimits.maxBytes &&
-          error.selected.files <= saveLimits.maxFiles
-        ) {
-          limits = { ...saveLimits };
-          const deleted = async () =>
-            record && deletedTeamBotFolders(record.prisma, record.computer);
-          const excluded = await deleted();
-          async function* files() {
-            for await (const file of sandbox.exportWorkspace(computer, context, limits)) {
-              const relative = normalizeWorkspacePath(file.path);
-              if (
-                shouldSkipPortableWorkspaceFile(relative) ||
-                excluded?.has(relative.split("/", 2).join("/"))
-              )
-                continue;
-              copied.files++;
-              copied.bytes += "body" in file ? (file.size ?? 0) : file.content.length;
-              if (copied.files > limits.maxFiles) throw new WorkspaceTooLargeError("files");
-              if (copied.bytes > limits.maxBytes) throw new WorkspaceTooLargeError("bytes");
-              yield { ...file, path: relative };
-            }
-            exportedAt = performance.now();
-            record?.onExported?.();
-            stage = "commit";
-            commitStarted = exportedAt;
-          }
-          const beforePublish = async () => {
-            const current = await deleted();
-            if (
-              (await lifecycle())?.screenGeneration !== before?.screenGeneration ||
-              (current && [...current].some((folder) => !excluded?.has(folder)))
-            )
-              throw new HomeSaveConflictError();
-          };
-          const revision = await streaming.commit(
-            homeKey,
-            { files: files(), beforePublish },
-            context,
-            undefined,
-            record?.claim,
-          );
-          outcome = "committed";
-          return revision;
-        }
         if (!reuse || !(error instanceof ExportCacheMiss)) throw error;
-        await WorkspaceExport.plans.get(limits)?.invalidate();
+        WorkspaceExport.plans.get(limits)?.invalidate();
         context.signal.throwIfAborted();
         await stagingDirectory?.remove();
         stagingDirectory = undefined;
@@ -619,9 +613,9 @@ export async function checkpointComputerWorkspace(
     commitStarted = performance.now();
     const plan = WorkspaceExport.plans.get(limits);
     const counts = filtered ? undefined : (plan?.summary(copied) ?? copied);
-    const objectStore = home instanceof ObjectAgentHomeStore;
-    const revision = objectStore
-      ? await home.commit(homeKey, staging.path, context, counts, record?.claim)
+    const objects = home instanceof ObjectAgentHomeStore ? home : undefined;
+    const revision = objects
+      ? await objects.commit(homeKey, staging.path, context, counts, record?.claim)
       : await home.commit(homeKey, staging.path, context);
     if (
       home instanceof RemoteDiskAgentHomeStore &&
@@ -629,7 +623,7 @@ export async function checkpointComputerWorkspace(
     ) {
       await home.markHostCacheRevision(homeKey, revision);
     }
-    if (counts) await plan?.remember(objectStore ? staging.path : undefined);
+    if (counts) plan?.remember();
     outcome = "committed";
     return revision;
   } catch (error) {
@@ -867,11 +861,10 @@ export async function checkpointAndRecordComputerWorkspace(
   computerRecord: { id: string; homeKey: string; scope: string; spaceId: string },
   computer: ComputerRef,
   context: AdapterContext,
-  options: SaveOptions = {},
+  { claim, ...options }: SaveOptions = {},
 ): Promise<string | undefined> {
   const checkpointedAt = new Date();
-  const { claim } = options;
-  const heartbeat = claim && keepExportClaim(deps.prisma, computerRecord.id, claim, context.signal);
+  const heartbeat = claim && keepExportClaim(deps, computerRecord.id, claim, context);
   let revision: string | undefined;
   try {
     revision = await checkpointComputerWorkspace(
@@ -880,8 +873,10 @@ export async function checkpointAndRecordComputerWorkspace(
       computerRecord.homeKey,
       computer,
       heartbeat ? { ...context, signal: heartbeat.signal } : context,
-      { prisma: deps.prisma, computer: computerRecord, ...options },
+      { prisma: deps.prisma, computer: computerRecord, ...heartbeat?.record, ...options },
     );
+  } catch (error) {
+    if (!heartbeat?.yielded()) throw error;
   } finally {
     await heartbeat?.stop();
     if (claim || revision !== undefined) {

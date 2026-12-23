@@ -724,6 +724,41 @@ describe("web external link confirmation", () => {
   });
 });
 
+describe("web markdown footnotes", () => {
+  it("moves to a footnote within its own reply instead of opening the app in a new tab", async () => {
+    const open = vi.spyOn(window, "open").mockReturnValue(null);
+    const scrolled: Element[] = [];
+    const scrollIntoView = Element.prototype.scrollIntoView;
+    Element.prototype.scrollIntoView = function (this: Element) {
+      scrolled.push(this);
+    };
+    const reply = (note: string) => `Prices rose.[^1]\n\n[^1]: ${note}`;
+    const view = await render(
+      <>
+        <ChatMarkdown>{reply("First source")}</ChatMarkdown>
+        <ChatMarkdown>{reply("Second source")}</ChatMarkdown>
+      </>,
+    );
+    const second = view.container.querySelectorAll(".rk-chat-markdown")[1]!;
+    const ref = second.querySelector<HTMLAnchorElement>("a[data-footnote-ref]")!;
+    expect(ref.target).toBe("");
+
+    const click = new MouseEvent("click", { bubbles: true, cancelable: true });
+    await act(async () => {
+      ref.dispatchEvent(click);
+    });
+    expect(click.defaultPrevented).toBe(true);
+    expect(scrolled.map((element) => element.textContent?.trim())).toEqual([
+      expect.stringContaining("Second source"),
+    ]);
+    expect(document.activeElement).toBe(second.querySelector("li[id]"));
+    expect(open).not.toHaveBeenCalled();
+    open.mockRestore();
+    Element.prototype.scrollIntoView = scrollIntoView;
+    await view.cleanup();
+  });
+});
+
 describe("web markdown code copy", () => {
   it("copies a fence's code exactly as written, then reads Copied", async () => {
     vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);

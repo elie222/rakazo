@@ -1,4 +1,4 @@
-import type { RealtimeFanout } from "@rakazo/adapter-kit";
+import type { AdapterContext, AgentHomeStore, RealtimeFanout } from "@rakazo/adapter-kit";
 import { COMPUTER_BUSY_ERROR } from "@rakazo/contracts";
 import {
   ACTIVE_RUN_STATUSES,
@@ -11,7 +11,7 @@ import {
   pollUntil,
   WakeLatch,
 } from "@rakazo/core";
-import { screenLeaseId } from "@rakazo/core/node/screen-lease";
+import { parseScreenLeaseId, screenLeaseId } from "@rakazo/core/node/screen-lease";
 import type { Prisma, PrismaClient } from "@rakazo/db";
 import {
   computerLeaseTopic,
@@ -21,7 +21,7 @@ import {
   runsOnComputer,
   withTransactionRetry,
 } from "@rakazo/db";
-import { bestEffort } from "@rakazo/logging";
+import { bestEffort, getLogger } from "@rakazo/logging";
 import type { ExportClaim } from "../storage/home-records.js";
 export const EXECUTION_LEASE_MS = 5 * 60_000;
 /**
@@ -597,15 +597,63 @@ export function exportClaim(providerRef: string, start: Date): ExportClaim {
   return { state: "suspending", providerRef, updatedAt: suspensionWindow(start) };
 }
 
-/** A completed run no longer renews its lease. Keep the export fenced independently. */
-export function keepExportClaim(
+/** Waiting runs give up after BOOT_CLAIM_STALE_MS; most saves finish within this grace. */
+const SAVE_YIELD_GRACE_MS = 30_000;
+const SAVE_WAITER_LOOK_MS = 5_000;
+
+/** Aborts `yielding` once another run has waited out the grace for the computer being saved. */
+async function yieldToWaitingRun(
   prisma: PrismaClient,
+  computerId: string,
+  own: { ownerId: string; fence: number } | null | undefined,
+  finished: AbortSignal,
+  yielding: AbortController,
+) {
+  let waitingSince: number | undefined;
+  while (!finished.aborted) {
+    await abortableDelay(SAVE_WAITER_LOOK_MS, finished);
+    if (finished.aborted) return;
+    const waiting = await bestEffort(
+      "look for a run waiting on a computer save",
+      prisma.computerExecutionLease.findFirst({
+        where: {
+          computerId,
+          expiresAt: { gt: new Date() },
+          ...(own ? { NOT: { runId: own.ownerId, fence: own.fence } } : {}),
+        },
+        select: { id: true },
+      }),
+    );
+    if (finished.aborted) return;
+    waitingSince = waiting ? (waitingSince ?? Date.now()) : undefined;
+    if (waitingSince === undefined || Date.now() - waitingSince < SAVE_YIELD_GRACE_MS) continue;
+    getLogger().info("computer.checkpoint_yielded", { "computer.id": computerId });
+    yielding.abort(new ComputerBusyError());
+  }
+}
+
+/**
+ * A completed run no longer renews its lease. Keep the export fenced independently, but give the
+ * computer up to a run that needs it: the files stay on it for the next save.
+ */
+export function keepExportClaim(
+  { prisma, home }: { prisma: PrismaClient; home: AgentHomeStore },
   id: string,
   claim: ExportClaim,
-  signal: AbortSignal,
+  context: Pick<AdapterContext, "signal" | "screenLeaseId">,
 ) {
   const finished = new AbortController();
   const lost = new AbortController();
+  const yielding = new AbortController();
+  const storing = new AbortController();
+  const own = context.screenLeaseId ? parseScreenLeaseId(context.screenLeaseId) : undefined;
+  const watching = yieldToWaitingRun(
+    prisma,
+    id,
+    own,
+    anySignal([finished.signal, yielding.signal, storing.signal]),
+    yielding,
+  );
   const renewing = keepBootClaim(
     async () => {
       const updatedAt = new Date();
@@ -623,11 +671,55 @@ export function keepExportClaim(
     lost,
   );
   return {
-    signal: anySignal([signal, lost.signal]),
+    record: {
+      claim,
+      // Object storage publishes a save in one step. Other stores replace files one by one, so
+      // stopping there would leave a mix of old and new files.
+      onExported: () => {
+        if (home.describe?.().id !== "object-storage") storing.abort();
+      },
+    },
+    signal: anySignal([context.signal, lost.signal, yielding.signal]),
+    yielded: () => yielding.signal.aborted && !context.signal.aborted && !lost.signal.aborted,
     async stop() {
       finished.abort();
-      await renewing;
+      await Promise.all([renewing, watching]);
       lost.signal.throwIfAborted();
+    },
+  };
+}
+
+export function liveComputerExecutionLeases(prisma: PrismaClient, computerId: string, now: Date) {
+  return prisma.computerExecutionLease.findMany({
+    where: { computerId, expiresAt: { gt: now } },
+    select: { runId: true, fence: true },
+  });
+}
+
+/**
+ * A live execution lease means a run is using the computer, except the one a run waiting for
+ * takeover keeps for up to a day so no other bot takes its screen. Once the idle check has
+ * found that the waiting run no longer holds the computer, that lease must not hold it either.
+ * The fence lets a run that resumes in the meantime block the claim again.
+ */
+export async function noBlockingExecutionLease(
+  prisma: PrismaClient,
+  computerId: string,
+  now: Date,
+) {
+  const leases = await liveComputerExecutionLeases(prisma, computerId, now);
+  const waiting =
+    leases.length === 0
+      ? []
+      : await prisma.run.findMany({
+          where: { id: { in: leases.map((lease) => lease.runId) }, status: "waiting_takeover" },
+          select: { id: true },
+        });
+  const heldForTakeover = leases.filter((lease) => waiting.some((run) => run.id === lease.runId));
+  return {
+    none: {
+      expiresAt: { gt: now },
+      ...(heldForTakeover.length > 0 ? { NOT: heldForTakeover } : {}),
     },
   };
 }

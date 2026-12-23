@@ -321,13 +321,15 @@ it("keeps each selected bot's icon set in the name-step group preview", async ()
   );
 });
 
-it("adds and removes chips, hides picked and archived bots, and clears filters on pick", async () => {
+it("adds and removes chips, hides picked, restricted and archived bots, and clears filters on pick", async () => {
   rpc.mockResolvedValue([
     ...bots,
+    { ...bots[0], id: "restricted", name: "Restricted", access: "selected" },
     { ...bots[0], id: "archived", name: "Archived", archivedAt: "date" },
   ]);
   await start();
   expect(button("Archived")).toBeUndefined();
+  expect(button("Restricted")).toBeUndefined();
   await type("  WRIT ");
   expect(button("Researcher")).toBeUndefined();
   await click("Writer");
@@ -419,6 +421,23 @@ it("reads members, creates and opens a group in the filtered Space", async () =>
     pathname: "/group-thread",
     params: { groupId: "group-1", name: "Created", spaceId: "work" },
   });
+});
+
+it("returns to member selection when a picked bot leaves the roster", async () => {
+  await start();
+  await pickPair();
+  await type("Project");
+  rpc.mockResolvedValueOnce(bots.slice(1));
+  await act(async () => queryClient.refetchQueries({ type: "active" }));
+  expect(button("Next")?.disabled).toBe(true);
+  await click("Support");
+  await click("Next");
+  await click("Create");
+  expect(rpc).toHaveBeenCalledWith(
+    "groups/create",
+    { name: "Project", botIds: ["bot-2", "bot-3"] },
+    sentFor("space-1"),
+  );
 });
 
 it("Skip posts the default name in pick order and routes to the group", async () => {

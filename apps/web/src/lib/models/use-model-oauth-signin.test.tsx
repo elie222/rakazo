@@ -4,9 +4,14 @@ import { act } from "react";
 import type { Root } from "react-dom/client";
 import { createRoot } from "react-dom/client";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import { onDesktopOAuthCallback } from "../platform/desktop";
 import { useModelOAuthSignIn } from "./use-model-oauth-signin";
 
-const models = vi.hoisted(() => ({ beginOAuth: vi.fn(), cancelOAuth: vi.fn() }));
+const models = vi.hoisted(() => ({
+  beginOAuth: vi.fn(),
+  cancelOAuth: vi.fn(),
+  submitOAuthCode: vi.fn(),
+}));
 const analytics = vi.hoisted(() => ({ modelSignInStep: vi.fn() }));
 const desktop = vi.hoisted(() => ({ bridge: undefined as unknown }));
 vi.mock("../query/space-rpc", () => ({ useSpaceRpc: () => ({ models, analytics }) }));
@@ -192,4 +197,25 @@ it("aborts a prior in-flight sign-in attempt when a new sign-in starts", async (
     void latest.startSubscriptionSignIn({ provider: "subscription" });
   });
   expect(firstSignal?.aborted).toBe(true);
+});
+
+it("ignores a captured code arriving after another sign-in took over", async () => {
+  for (const loginId of ["first", "second"]) {
+    models.beginOAuth.mockResolvedValueOnce({
+      mode: "auth-url",
+      loginId,
+      verificationUri,
+      expiresInSeconds: 300,
+    });
+    await act(async () => latest.startSubscriptionSignIn({ provider: "subscription" }));
+  }
+  const callbacks = vi.mocked(onDesktopOAuthCallback).mock.calls;
+  await act(async () => {
+    callbacks[0]![0]("stale");
+    callbacks[1]![0]("current");
+  });
+  expect(models.submitOAuthCode).toHaveBeenCalledExactlyOnceWith(
+    { loginId: "second", code: "current" },
+    expect.objectContaining({ signal: expect.any(AbortSignal) }),
+  );
 });

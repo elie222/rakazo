@@ -400,6 +400,43 @@ describe("Hermes settings", () => {
     ]);
   });
 
+  it("keeps each job on the time zone Hermes runs it in", () => {
+    const upload = agentImportUpload(
+      [
+        { path: ".hermes/SOUL.md", home: "SOUL.md", content: "Direct.\n" },
+        { path: ".hermes/config.yaml", home: "config.yaml", content: 'timezone: "Asia/Tokyo"\n' },
+        {
+          path: ".hermes/cron/jobs.json",
+          home: "cron/jobs.json",
+          content: JSON.stringify({
+            jobs: [
+              {
+                id: "a1",
+                name: "morning",
+                prompt: "Summarise my day",
+                schedule: { kind: "cron", expr: "0 9 * * *" },
+                timezone: "America/New_York",
+              },
+              {
+                id: "b2",
+                name: "evening",
+                prompt: "Plan tomorrow",
+                schedule: { kind: "cron", expr: "0 18 * * *" },
+              },
+            ],
+          }),
+        },
+      ],
+      { includeSecrets: false },
+    );
+    const folder = readAgentImportFolder(upload, { includeSecrets: false })!;
+    const settings = readAgentImportSettings(folder, { includeSecrets: false });
+    expect(settings.routines.map((routine) => [routine.name, routine.timezone])).toEqual([
+      ["morning", "America/New_York"],
+      ["evening", "Asia/Tokyo"],
+    ]);
+  });
+
   it("reads manual pool keys, config keys and .env keys, but never OAuth grants", () => {
     const settings = hermes(true);
     expect(Object.fromEntries(settings.keyValues)).toEqual({

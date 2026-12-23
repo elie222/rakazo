@@ -768,7 +768,7 @@ describe("BoatSandboxProvider", () => {
     await readExport(provider.exportWorkspace(computer, context));
     const archive = command.mock.calls
       .map(([request]) => request.commandRequest)
-      .find((request) => request.command.includes("rakazo-workspace-archive-"));
+      .find((request) => request.command.includes("--create"));
     expect(archive).toMatchObject({ detached: true });
     expect(archive).not.toHaveProperty("timeoutSeconds");
   });
@@ -2913,8 +2913,8 @@ describe("BoatSandboxProvider", () => {
     const [, init] = fetchMock.mock.calls[0]!;
     expect(init).toMatchObject({ method: "GET", credentials: "omit", redirect: "manual" });
     expect(new Headers(init?.headers).get("Authorization")).toBeNull();
-    // Stopping the browsers, archiving, and removing the archive.
-    expect(command).toHaveBeenCalledTimes(3);
+    // Stopping the browsers, clearing leftovers, archiving, and removing the archive.
+    expect(command).toHaveBeenCalledTimes(4);
     expect(command.mock.calls.at(-1)?.[0].commandRequest.command).toMatch(
       /^rm -f -- '\/tmp\/rakazo-workspace-archive-/,
     );
@@ -3281,6 +3281,40 @@ describe("BoatSandboxProvider", () => {
     expect(archivesLeft(api, computer)).toEqual([]);
   });
 
+  it("retries on disk once when shared memory cannot fit the part lists", async () => {
+    const run = FakeBoatApi.prototype.command;
+    const attempts: string[] = [];
+    vi.spyOn(FakeBoatApi.prototype, "command").mockImplementation(async function (
+      this: FakeBoatApi,
+      request,
+    ) {
+      const command = request.commandRequest.command;
+      if (!command.includes("archive=")) return run.call(this, request);
+      const memory = command.includes("/dev/shm/rakazo-workspace-archive-");
+      const probe = command.includes("exit 88");
+      attempts.push(memory ? "memory" : probe ? "probe" : "disk");
+      if (!memory && !probe) return run.call(this, request);
+      return {
+        ok: true,
+        type: "command.finished",
+        success: false,
+        exitCode: memory ? 1 : 88,
+        stdout: "",
+        stderr: memory ? "No space left on device" : "",
+        timedOut: false,
+      };
+    });
+    const { api, provider, computer } = await boat();
+    api
+      .files(computer.id)
+      .set("/home/user/rakazo-home/notes", { content: Buffer.from("kept"), executable: false });
+    const files = await readExport(
+      provider.exportWorkspace(computer, context, { maxFiles: 2, maxBytes: 100 }),
+    );
+    expect(files.map((file) => Buffer.from(file.content).toString())).toEqual(["kept"]);
+    expect(attempts).toEqual(["probe", "memory", "disk"]);
+  });
+
   it("lets large batches share unused transfer time but still stops at the export deadline", async () => {
     const gib = 1024 ** 3;
     const token = `1:${16 * gib}:${"a".repeat(64)}`;
@@ -3301,7 +3335,7 @@ describe("BoatSandboxProvider", () => {
           type: "command.finished",
           success: false,
           exitCode: 87,
-          stdout: `RKZPARTS 1000000 ${token} ${token} END`,
+          stdout: `RKZPARTS ${24 * gib} ${token} ${token} END`,
           stderr: "",
           timedOut: false,
         };
@@ -3344,7 +3378,7 @@ describe("BoatSandboxProvider", () => {
           type: "command.finished",
           success: false,
           exitCode: 87,
-          stdout: `RKZPARTS 1000000 ${token} ${token} END`,
+          stdout: `RKZPARTS 1500000 ${token} ${token} END`,
           stderr: "",
           timedOut: false,
         };

@@ -889,14 +889,12 @@ async function waitForComputerReady(
   context: AdapterContext,
 ) {
   for (let attempt = 0; attempt < BOOT_WAIT_ATTEMPTS; attempt += 1) {
-    if (context.signal.aborted) {
-      throw context.signal.reason ?? new Error("computer boot aborted");
-    }
+    context.signal.throwIfAborted();
     const current = await prisma.computer.findUniqueOrThrow({ where: { id: computerId } });
-    if (current.state === "running" && current.providerRef) return current;
     if (current.state !== "booting" && current.state !== "suspending") return current;
-    await new Promise((resolve) => setTimeout(resolve, BOOT_WAIT_MS));
+    await abortableDelay(BOOT_WAIT_MS, context.signal);
   }
+  context.signal.throwIfAborted();
   return prisma.computer.findUniqueOrThrow({ where: { id: computerId } });
 }
 

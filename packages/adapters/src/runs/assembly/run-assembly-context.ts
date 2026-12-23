@@ -39,8 +39,9 @@ import { buildApprovalContinuation } from "../lifecycle/run-effects.js";
 import { createReplyState } from "../lifecycle/run-progress.js";
 import { approvalRuleCallArgs, SUGGEST_APPROVAL_RULE } from "../tools/run-tools-approval-rules.js";
 import { offlineUserComputerCalls } from "../tools/run-tools-user-computer.js";
-import { withLatestStepScreenshot, withRecentTurnImages } from "../turn/run-turn-images.js";
+import { withPromptImages } from "../turn/run-turn-images.js";
 import { missingTurnImagesInstruction } from "../turn/run-turn-images.prompt.js";
+import type { AssemblyTiming } from "./assembly-timing.js";
 import { checkpointAnswerHistory } from "./checkpoint-answer-history.js";
 import { formatCurrentTimeInstruction, unknownTimeZoneInstruction } from "./current-time.prompt.js";
 import { loadReplyContext } from "./reply-context.js";
@@ -52,6 +53,7 @@ import type {
 } from "./run-assembly-capabilities.js";
 import type { ThreadHistory, TurnContext } from "./run-assembly-history.js";
 import type { ConnectedRun, RunRecords, SavedTurn } from "./run-assembly-records.js";
+import { isFreshChat } from "./run-assembly-records.js";
 import type { ComputerInstructions } from "./run-computer-instructions.js";
 import type { RunContext, RunState } from "./run-context.js";
 import {
@@ -160,7 +162,7 @@ export async function createRunContext(
     trustLoaders,
   } = parts.tools;
   const { hostEnvironment } = parts.computerInstructions;
-  const reply = await createReplyState(deps, run, runSecrets);
+  const reply = await createReplyState(deps, run, runSecrets, isFreshChat(hold));
   const script = scripted ? inferScript(task.prompt, takeoverResume?.checkpoint) : undefined;
   const state: RunState = {
     lease,
@@ -282,6 +284,7 @@ export async function createRunContext(
         : undefined,
     },
     trust: { ...trustLoaders, searchResultUrls },
+    collectionsEnabled: parts.records.collectionsEnabled,
     memory: {
       native: parts.turnContext.nativeMemoryEnabled,
       semantic: parts.turnContext.semanticMemoryEnabled ? semanticMemory : null,
@@ -304,6 +307,7 @@ export async function createRunContext(
 export async function buildTurnPrompt(
   hold: RunHold,
   parts: {
+    timing: AssemblyTiming;
     saved: SavedTurn;
     records: RunRecords;
     connected: ConnectedRun;
@@ -456,51 +460,114 @@ export async function buildTurnPrompt(
           }),
         )
       : undefined;
-  const [replyContextRow, userTimeZone, routine, sharedSpaceNote, subagents] = await Promise.all([
-    loadReplyContext(deps.prisma, thread.id, run.sourceMessageId),
-    deps.prisma.user
-      .findUnique({
-        where: { id: run.userId },
-        select: { timezone: true },
-      })
-      .then(
-        (row) => row?.timezone,
-        () => undefined,
-      ),
-    // Daily check-ins share the routine trigger but belong to no routine.
-    run.trigger === "routine" && run.routineId
-      ? bestEffort(
-          "load the routine for its run's prompt",
-          deps.prisma.routine.findUnique({
-            where: { id: run.routineId },
-            select: {
-              name: true,
-              timezone: true,
-              crons: true,
-              watch: true,
-              endsAt: true,
-              active: true,
-              nextRunAt: true,
-            },
-          }),
+  const { timing } = parts;
+  const loadHistory = async () => {
+    const resumeHistory = turnCheckpoint
+      ? await timing.measure("prompt_checkpoint", () =>
+          checkpointAnswerHistory(
+            deps.prisma,
+            run,
+            history,
+            parts.records.messages,
+            Boolean(speakers),
+          ),
         )
-      : Promise.resolve(undefined),
-    // Other members' account names are text the owner of a routine with their computer never approved.
-    (people || parts.records.privateMemberUserId) && !ownerComputerRoutine
-      ? loadSharedSpaceNote(
+      : undefined;
+    const replayHistory = resumeHistory?.history ?? history;
+    // Keep markers in text-only prompts so the provider can accept the follow-up.
+    const historyWithImages = modelSeesImages
+      ? await withPromptImages(
+          deps,
+          replayHistory,
+          historyMessages,
+          context,
+          {
+            skipMessageId: currentTurnMessage?.id,
+            maxImages:
+              resolved.maxImagesPerPrompt === undefined
+                ? undefined
+                : Math.max(0, resolved.maxImagesPerPrompt - (currentTurnImages?.length ?? 0)),
+          },
+          timing,
+        )
+      : replayHistory;
+    return { resumeHistory, historyWithImages };
+  };
+  const [
+    { resumeHistory, historyWithImages },
+    groupDirectory,
+    [replyContextRow, userTimeZone, routine, sharedSpaceNote, subagents, items, offer],
+  ] = await Promise.all([
+    loadHistory(),
+    conversationThread.groupId || ownerComputerRoutine || !parts.tools.hasOtherGroups
+      ? undefined
+      : timing.measure("prompt_directory", () => loadBotGroupDirectory(deps.prisma, run)),
+    timing.measure("prompt_metadata", () =>
+      Promise.all([
+        loadReplyContext(
           deps.prisma,
-          run.spaceId,
-          parts.records.privateMemberUserId ?? run.userId,
-          Boolean(parts.records.privateMemberUserId),
-          !parts.records.computerOff,
-        )
-      : Promise.resolve(undefined),
-    tools.some((tool) => tool.name === "stop_subagent")
-      ? bestEffort(
-          "load running subagents",
-          runningHelpers(deps.prisma, { threadId: thread.id, botId: run.botId }),
-        )
-      : Promise.resolve(undefined),
+          thread.id,
+          run.sourceMessageId,
+          run.trigger === "user" ? parts.records.messages : undefined,
+        ),
+        parts.records.bot.userId === run.userId
+          ? parts.records.ownerTimeZone
+          : deps.prisma.user
+              .findUnique({
+                where: { id: run.userId },
+                select: { timezone: true },
+              })
+              .then(
+                (row) => row?.timezone,
+                () => undefined,
+              ),
+        // Daily check-ins share the routine trigger but belong to no routine.
+        run.trigger === "routine" && run.routineId
+          ? bestEffort(
+              "load the routine for its run's prompt",
+              deps.prisma.routine.findUnique({
+                where: { id: run.routineId },
+                select: {
+                  name: true,
+                  timezone: true,
+                  crons: true,
+                  watch: true,
+                  endsAt: true,
+                  active: true,
+                  nextRunAt: true,
+                },
+              }),
+            )
+          : Promise.resolve(undefined),
+        // Other members' account names are text the owner of a routine with their computer never approved.
+        (people || parts.records.privateMemberUserId) && !ownerComputerRoutine
+          ? loadSharedSpaceNote(
+              deps.prisma,
+              run.spaceId,
+              parts.records.privateMemberUserId ?? run.userId,
+              Boolean(parts.records.privateMemberUserId),
+              !parts.records.computerOff,
+            )
+          : Promise.resolve(undefined),
+        tools.some((tool) => tool.name === "stop_subagent")
+          ? bestEffort(
+              "load running subagents",
+              runningHelpers(deps.prisma, { threadId: thread.id, botId: run.botId }),
+            )
+          : Promise.resolve(undefined),
+        parts.ctx.tools.routineItems
+          ? bestEffort(
+              "load routine item preview",
+              readRoutineItems(
+                deps.prisma,
+                parts.ctx.tools.routineItems,
+                deps.now?.() ?? new Date(),
+              ),
+            )
+          : undefined,
+        routineOffer,
+      ]),
+    ),
   ]);
   const runningSubagents = runningHelpersPrompt(subagents ?? []);
   const replyContext = replyContextRow?.note;
@@ -563,15 +630,8 @@ export async function buildTurnPrompt(
       : `<user_computer>\n${userComputerTurnInstruction(userComputerConnected)}\n</user_computer>`,
     lateRoutineNote,
     sharedSpaceNote,
-    (await routineOffer) ? FIRST_ROUTINE_OFFER_NOTE : undefined,
-    parts.ctx.tools.routineItems
-      ? routineItemsPrompt(
-          (await bestEffort(
-            "load routine item preview",
-            readRoutineItems(deps.prisma, parts.ctx.tools.routineItems, deps.now?.() ?? new Date()),
-          )) ?? [],
-        )
-      : undefined,
+    offer ? FIRST_ROUTINE_OFFER_NOTE : undefined,
+    parts.ctx.tools.routineItems ? routineItemsPrompt(items ?? []) : undefined,
   ]
     .filter(Boolean)
     .join("\n\n");
@@ -601,37 +661,7 @@ export async function buildTurnPrompt(
         },
       ]
     : [];
-  const resumeHistory = turnCheckpoint
-    ? await checkpointAnswerHistory(
-        deps.prisma,
-        run,
-        history,
-        parts.records.messages,
-        Boolean(speakers),
-      )
-    : undefined;
-  const replayHistory = resumeHistory?.history ?? history;
-  const modelImageBudget =
-    resolved.maxImagesPerPrompt === undefined
-      ? undefined
-      : Math.max(0, resolved.maxImagesPerPrompt - (currentTurnImages?.length ?? 0));
-  // A text-only model keeps the [image:] marker. Putting image parts in
-  // history makes the provider reject a follow-up that used to be text.
-  const historyWithImages = modelSeesImages
-    ? await withLatestStepScreenshot(
-        deps,
-        await withRecentTurnImages(deps, replayHistory, historyMessages, context, {
-          skipMessageId: currentTurnMessage?.id,
-          maxImages: modelImageBudget,
-        }),
-        context,
-      )
-    : replayHistory;
   const runtimeHistory = [...historicalContext, ...historyWithImages, ...recalledContext];
-  const groupDirectory =
-    conversationThread.groupId || ownerComputerRoutine
-      ? undefined
-      : await loadBotGroupDirectory(deps.prisma, run);
   const botDirectory =
     [renderBotDirectory(parts.tools.teammates, parts.tools.strategicBuiltins), groupDirectory]
       .filter(Boolean)

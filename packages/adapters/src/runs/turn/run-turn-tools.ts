@@ -67,6 +67,7 @@ function showToolStep(ctx: RunContext, event: RuntimeEvent<"tool">) {
     ...callSteps.map((name) => ({
       label: humanizeToolName(name),
       executionId: event.executionId,
+      ...(event.viaCodeMode ? { viaCodeMode: true as const } : {}),
       ...(ownStep ? { tool: event.name } : {}),
     })),
   );

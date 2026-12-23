@@ -1,4 +1,5 @@
 import { i18n } from "@lingui/core";
+import { ph } from "@lingui/core/macro";
 import { useLingui } from "@lingui/react/macro";
 import { computerHoursOut } from "@rakazo/contracts";
 import { isModelRequiredSendError, normalizeRunError, runErrorOffersRetry } from "@rakazo/core";
@@ -9,12 +10,46 @@ import type { RefObject } from "react";
 import { useEffect, useId, useRef } from "react";
 import { useBilling } from "../../../components/billing/SubscriptionGate";
 
+export type ModelSignInRecovery = {
+  name: string | null;
+  /** Signed in again since the failure, so the reply can run. */
+  renewed: boolean;
+  onSignIn: () => void;
+  /** Active subscription sign-in nearing expiry, shown calmly when no error is active. */
+  expiring?: {
+    name: string;
+    days: number;
+    onSignIn: () => void;
+    onDismiss: () => void;
+  } | null;
+};
+
+export type ComposerErrorProps = {
+  sendError: string | null;
+  /** A recoverable image/model mismatch: a warning with its two ways forward. */
+  imageConfirmation?: boolean;
+  onSendAsFile?: () => void;
+  runError: string | null;
+  runErrorId: string | null;
+  /** The viewer's connection behind an expired sign-in, once known. */
+  modelSignIn?: ModelSignInRecovery | null;
+  onRunErrorPresented: (runId: string) => void;
+  onOpenModels: () => void;
+  onOpenConnections: () => void;
+  onOpenBilling: () => void;
+  onDismissError: () => void;
+  /** Present while the failed reply on screen can run again. */
+  onRetryRun?: () => void;
+  textareaRef: RefObject<HTMLTextAreaElement | null>;
+};
+
 export function ComposerError({
   sendError,
   imageConfirmation = false,
   onSendAsFile,
   runError,
   runErrorId,
+  modelSignIn,
   onRunErrorPresented,
   onOpenModels,
   onOpenConnections,
@@ -22,21 +57,7 @@ export function ComposerError({
   onDismissError,
   onRetryRun,
   textareaRef,
-}: {
-  sendError: string | null;
-  /** A recoverable image/model mismatch: a warning with its two ways forward. */
-  imageConfirmation?: boolean;
-  onSendAsFile?: () => void;
-  runError: string | null;
-  runErrorId: string | null;
-  onRunErrorPresented: (runId: string) => void;
-  onOpenModels: () => void;
-  onOpenConnections: () => void;
-  onOpenBilling: () => void;
-  onDismissError: () => void;
-  onRetryRun?: () => void;
-  textareaRef: RefObject<HTMLTextAreaElement | null>;
-}) {
+}: ComposerErrorProps) {
   const { t } = useLingui();
   const billing = useBilling().status;
   const runErrorRef = useRef<HTMLDivElement>(null);
@@ -123,6 +144,12 @@ export function ComposerError({
     : null;
   // The one action that fixes the failure; a transient one already says to try again.
   const recovery = sendError ? undefined : normalizedRunError?.recovery;
+  const signIn = recovery === "signIn" ? modelSignIn : null;
+  const signInSummary = signIn?.renewed
+    ? t`You're signed in again.`
+    : signIn?.name
+      ? t`Your ${ph({ name: signIn.name })} sign-in expired.`
+      : null;
   const hoursOut = recovery === "plan" && billing ? computerHoursOut(billing) : null;
   const hoursOutSummary =
     hoursOut === "trial"
@@ -140,24 +167,39 @@ export function ComposerError({
             label: normalizedRunError?.kind === "auth" ? t`Replace key` : t`Connect a model`,
             onClick: onOpenConnections,
           }
-        : hoursOut && billing?.canManage
-          ? {
-              label:
-                hoursOut === "trial"
-                  ? t`Start plan now`
-                  : hoursOut === "cancelled_trial"
-                    ? t`Renew plan`
-                    : t`Upgrade`,
-              onClick: onOpenBilling,
-            }
-          : null;
+        : recovery === "signIn"
+          ? signIn?.renewed
+            ? null
+            : { label: t`Sign in again`, onClick: signIn?.onSignIn ?? onOpenConnections }
+          : hoursOut && billing?.canManage
+            ? {
+                label:
+                  hoursOut === "trial"
+                    ? t`Start plan now`
+                    : hoursOut === "cancelled_trial"
+                      ? t`Renew plan`
+                      : t`Upgrade`,
+                onClick: onOpenBilling,
+              }
+            : null;
 
-  const warning = Boolean(sendError) && imageConfirmation;
-  return sendError || runError ? (
+  const expiring = !sendError && !runError ? modelSignIn?.expiring : null;
+  const expiringSummary = expiring
+    ? expiring.days <= 0
+      ? t`Your ${ph({ name: expiring.name })} sign-in ends today.`
+      : expiring.days === 1
+        ? t`Your ${ph({ name: expiring.name })} sign-in ends tomorrow.`
+        : t`Your ${ph({ name: expiring.name })} sign-in ends in ${ph({ days: expiring.days })} days.`
+    : null;
+  const action = expiring
+    ? { label: t`Sign in again`, onClick: expiring.onSignIn }
+    : recoveryAction;
+  const warning = Boolean(expiring) || (Boolean(sendError) && imageConfirmation);
+  return sendError || runError || expiring ? (
     <div
       ref={runErrorRef}
-      role="alert"
-      data-testid="composer-error"
+      role={expiring ? "status" : "alert"}
+      data-testid={expiring ? "composer-sign-in-expiring" : "composer-error"}
       className={`mb-3 flex items-center gap-2 rounded-[14px] border px-4 py-2 text-body-sm animate-in fade-in-0 slide-in-from-bottom-1 duration-150 motion-reduce:animate-none ${warning ? "border-warning/40 bg-warning/10 text-warning" : "border-destructive/40 bg-destructive/10 text-destructive"}`}
     >
       <div className="min-w-0 flex-1">
@@ -172,7 +214,12 @@ export function ComposerError({
             {sendError}
           </Button>
         ) : (
-          (sendError ?? hoursOutSummary ?? normalizedRunError?.summary ?? null)
+          (sendError ??
+          signInSummary ??
+          expiringSummary ??
+          hoursOutSummary ??
+          normalizedRunError?.summary ??
+          null)
         )}
         {warning && onSendAsFile ? (
           <div className="mt-2 flex flex-wrap gap-2">
@@ -194,17 +241,17 @@ export function ComposerError({
             </p>
           </div>
         ) : null}
-        {recoveryAction ? (
+        {action ? (
           <>
             {" "}
             <Button
               type="button"
               variant="link"
-              data-testid="composer-error-action"
-              onClick={recoveryAction.onClick}
+              data-testid={expiring ? "composer-sign-in-expiring-action" : "composer-error-action"}
+              onClick={action.onClick}
               className="h-auto p-0 font-medium text-inherit underline underline-offset-2 hover:text-foreground"
             >
-              {recoveryAction.label}
+              {action.label}
             </Button>
           </>
         ) : null}
@@ -216,7 +263,10 @@ export function ComposerError({
           </Disclosure>
         ) : null}
       </div>
-      {!sendError && normalizedRunError && runErrorOffersRetry(normalizedRunError) && onRetryRun ? (
+      {!sendError &&
+      normalizedRunError &&
+      (signIn?.renewed || runErrorOffersRetry(normalizedRunError)) &&
+      onRetryRun ? (
         <Button
           type="button"
           variant="outline"
@@ -232,9 +282,13 @@ export function ComposerError({
         type="button"
         variant="ghost"
         size="icon-xs"
-        aria-label={t`Dismiss error`}
-        data-testid="composer-error-dismiss"
+        aria-label={expiring ? t`Dismiss notice` : t`Dismiss error`}
+        data-testid={expiring ? "composer-sign-in-expiring-dismiss" : "composer-error-dismiss"}
         onClick={() => {
+          if (expiring) {
+            expiring.onDismiss();
+            return;
+          }
           onDismissError();
           window.requestAnimationFrame(() => textareaRef.current?.focus());
         }}
