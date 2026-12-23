@@ -141,3 +141,9 @@ it("keeps previously shown replies quiet after a jump back through history", asy
   await render([latest, message(11, "Fresh.")]);
   expect(live().textContent).toBe("Sample Bot: Fresh.");
 });
+
+it("announces the first stored bot message in an initially empty thread", async () => {
+  await render([]);
+  await render([message(0, "Welcome.")]);
+  expect(live().textContent).toBe("Sample Bot: Welcome.");
+});
