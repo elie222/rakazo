@@ -60,6 +60,7 @@ export async function runModelTurn(
   services: RunExecutorServices,
   hold: RunHold,
   turn: AssembledTurn,
+  dispatch: { dispatchedAt: number; lookupDone: number; claimedAt: number },
 ) {
   const { deps, runId, workerId, fence } = hold;
   const { checkpointLoadError } = turn.saved;
@@ -79,7 +80,21 @@ export async function runModelTurn(
       bindRunShutdown(hold, deps.checkpointShutdownSignal);
     }
   };
-  const timing = responseTiming(ctx.run.startedAt);
+  // The pre-claim run snapshot can still have a null startedAt on the first attempt.
+  const source = turn.turnContext.currentTurnMessage;
+  const timing = responseTiming(hold.executionStartedAt, {
+    ...dispatch,
+    sentAt:
+      (source && source.id === hold.run.sourceMessageId
+        ? source.createdAt?.getTime()
+        : undefined) ?? hold.run.createdAt?.getTime(),
+  });
+  const identity = {
+    "run.id": runId,
+    "run.attempt_id": hold.attempt.id,
+    "run.resumed": hold.current.startedAt != null,
+    ...activeModel,
+  };
   const finish = () => {
     allowFinalSave();
     return completeRun(ctx, timing.mark);
@@ -149,9 +164,9 @@ export async function runModelTurn(
     });
   } finally {
     getLogger().info("run.response_timing", {
-      "run.id": runId,
+      ...identity,
       ...timing.finish((fields) =>
-        getLogger().info("run.late_checkpoint_timing", { "run.id": runId, ...fields }),
+        getLogger().info("run.late_checkpoint_timing", { ...identity, ...fields }),
       ),
     });
   }

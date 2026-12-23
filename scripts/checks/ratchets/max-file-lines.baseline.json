@@ -5,7 +5,7 @@
   "infra/sandboxes/supervisor/src/routes.ts": 155,
   "packages/adapters/src/bots/child-bots.ts": 56,
   "packages/adapters/src/computers/computer-idle.ts": 7,
-  "packages/adapters/src/integrations/installed-connectors.ts": 220,
+  "packages/adapters/src/integrations/installed-connectors.ts": 216,
   "packages/adapters/src/models/model-selection.ts": 373,
   "packages/adapters/src/providers/billing/stripe/stripe-billing.ts": 260,
   "packages/adapters/src/providers/computer/desktop/desktop-sandbox.ts": 13,

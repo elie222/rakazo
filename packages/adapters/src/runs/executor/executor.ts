@@ -1,7 +1,7 @@
 import { DEFAULT_CONTEXT_STRATEGY } from "@rakazo/adapter-kit";
 import type { ThreadEvents } from "@rakazo/db";
 import { retryWhileDatabaseUnavailable } from "@rakazo/db";
-import { bestEffort } from "@rakazo/logging";
+import { bestEffort, enrichLogContext, runWithLogContext } from "@rakazo/logging";
 import { createBrowserProvider } from "../../browser/browser-provider-factory.js";
 import { createCredentialProxyProvider } from "../../credential-proxy/credential-proxy-factory.js";
 import { createMediaGenerationProvider } from "../../media/media-generation-factory.js";
@@ -87,42 +87,60 @@ export function createRunExecutor(executorDeps: ExecutorDeps) {
     retryRoutineRun: retryRoutineRun.bind(undefined, baseDeps),
 
     async continueRun(runId: string, workerId: string, onRunStarted?: () => void) {
-      const run = await findContinuableRun(baseDeps, endRunConnectorState, runId);
-      if (!run) return;
-      const claim = await claimRunAttempt(baseDeps, run, workerId);
-      if (!claim) {
-        await holdRunForChat(baseDeps, run);
-        return;
-      }
-      const hold = holdRun(baseDeps, claim);
-      // The attempt can switch deadlines while saving its workspace.
-      hold.deps.events.finalizeRun = finalizeFor(hold.deps);
-      try {
-        // Durable run ownership and its heartbeat now carry recovery. Model,
-        // integration and computer setup must not occupy a queue dispatch slot.
-        onRunStarted?.();
-        hold.dispatchHandedOff = Boolean(onRunStarted);
-        if (hold.setupFailure) throw hold.setupFailure.error;
-        const turn = await assembleRunTurn(services, hold);
-        if (!turn) return;
-        await runModelTurn(services, hold, turn);
-      } catch (setupError) {
-        await retryRunSetup(
-          hold.deps,
-          run,
-          { id: hold.attempt.id, workerId, fence: hold.fence },
-          {
-            resumeCheckpoint: hold.takeover.resumeCheckpoint,
-            heldForTakeover: hold.takeover.heldForTakeover,
-            dispatchHandedOff: hold.dispatchHandedOff,
-            leaseValid: hold.lease.valid,
-            secrets: hold.secrets,
-          },
-          setupError,
-        );
-      } finally {
-        await releaseRunHold(hold, endRunConnectorState);
-      }
+      return runWithLogContext(
+        {
+          "run.id": runId,
+          "run.revision": process.env.GIT_SHA,
+          "run.process_age_ms": Math.round(process.uptime() * 1000),
+        },
+        () => execute(runId, workerId, onRunStarted),
+      );
     },
   };
+
+  async function execute(runId: string, workerId: string, onRunStarted?: () => void) {
+    const dispatchedAt = Date.now();
+    const run = await findContinuableRun(baseDeps, endRunConnectorState, runId);
+    if (!run) return;
+    const lookupDone = Date.now();
+    const claim = await claimRunAttempt(baseDeps, run, workerId);
+    if (!claim) {
+      await holdRunForChat(baseDeps, run);
+      return;
+    }
+    const claimedAt = Date.now();
+    enrichLogContext({
+      "run.attempt_id": claim.attempt.id,
+      "run.resumed": claim.current.startedAt != null,
+    });
+    const hold = holdRun(baseDeps, claim);
+    // The attempt can switch deadlines while saving its workspace.
+    hold.deps.events.finalizeRun = finalizeFor(hold.deps);
+    try {
+      // Durable run ownership and its heartbeat now carry recovery. Model,
+      // integration and computer setup must not occupy a queue dispatch slot.
+      onRunStarted?.();
+      hold.dispatchHandedOff = Boolean(onRunStarted);
+      if (hold.setupFailure) throw hold.setupFailure.error;
+      const turn = await assembleRunTurn(services, hold);
+      if (!turn) return;
+      await runModelTurn(services, hold, turn, { dispatchedAt, lookupDone, claimedAt });
+    } catch (setupError) {
+      await retryRunSetup(
+        hold.deps,
+        run,
+        { id: hold.attempt.id, workerId, fence: hold.fence },
+        {
+          resumeCheckpoint: hold.takeover.resumeCheckpoint,
+          heldForTakeover: hold.takeover.heldForTakeover,
+          dispatchHandedOff: hold.dispatchHandedOff,
+          leaseValid: hold.lease.valid,
+          secrets: hold.secrets,
+        },
+        setupError,
+      );
+    } finally {
+      await releaseRunHold(hold, endRunConnectorState);
+    }
+  }
 }

@@ -36,6 +36,7 @@ import { loadAgentTicketContext } from "../../tasks/ticket-context.js";
 import type { RunHold } from "../lifecycle/run-attempt.js";
 import { isUserProgressClientNonce } from "../lifecycle/user-progress.js";
 import { loadCurrentTurnImages } from "../turn/run-turn-images.js";
+import type { AssemblyTiming } from "./assembly-timing.js";
 import {
   messageToAgentHistorySegments,
   messageToAgentHistoryText,
@@ -308,7 +309,12 @@ async function teamChatRequest(
 
 export async function loadTurnContext(
   hold: RunHold,
-  parts: { records: RunRecords; connected: ConnectedRun; thread: ThreadHistory },
+  parts: {
+    records: RunRecords;
+    connected: ConnectedRun;
+    thread: ThreadHistory;
+    timing: AssemblyTiming;
+  },
 ) {
   const { deps, run, runId } = hold;
   const {
@@ -413,52 +419,61 @@ export async function loadTurnContext(
     memoryScope &&
     capabilities?.recallOnRequestOnly !== true &&
     (compacted || recallsEachRun)
-      ? semanticMemory.recall(
-          {
-            query: runRecallQuery({
-              trigger: run.trigger,
-              taskPrompt: task.prompt,
-              peerMessageText: peerMessage?.text,
-            }),
-            includeExternal: false,
-            scope: memoryScope,
-            botId: bot.id,
-            ...(compacted ? { historyGeneration: thread.historyCompactionGeneration } : {}),
-            limit: MAX_RECALLED_MEMORIES,
-          },
-          context,
+      ? parts.timing.measure("recall", () =>
+          semanticMemory.recall(
+            {
+              query: runRecallQuery({
+                trigger: run.trigger,
+                taskPrompt: task.prompt,
+                peerMessageText: peerMessage?.text,
+              }),
+              includeExternal: false,
+              scope: memoryScope,
+              botId: bot.id,
+              ...(compacted ? { historyGeneration: thread.historyCompactionGeneration } : {}),
+              limit: MAX_RECALLED_MEMORIES,
+            },
+            context,
+          ),
         )
       : Promise.resolve(null);
   const [discovered, currentTurnImages, memoryResult, scratchpadContext, ticketContext, recalled] =
     await Promise.all([
       discoveredPromise,
-      loadCurrentTurnImages(deps, turnBlocks, context),
+      parts.timing.measure("images", () => loadCurrentTurnImages(deps, turnBlocks, context)),
       savedContextHidden
         ? Promise.resolve({ documents: [] })
-        : loadAgentMemory(deps.memory, bot.id, context, {
-            today: latestEndedDate(deps.now?.() ?? new Date()),
-            memberUserId: parts.records.privateMemberUserId,
-          }),
+        : parts.timing.measure("memory", () =>
+            loadAgentMemory(deps.memory, bot.id, context, {
+              today: latestEndedDate(deps.now?.() ?? new Date()),
+              memberUserId: parts.records.privateMemberUserId,
+            }),
+          ),
       savedContextHidden
         ? Promise.resolve("")
-        : loadAgentScratchpadContext(deps, {
-            userTurnAt:
-              run.trigger === "user" ||
-              (run.trigger === "follow_up" && parts.records.sourceMessage?.role === "user")
-                ? run.createdAt
-                : undefined,
-            spaceId: run.spaceId,
-            botId: bot.id,
-            memberUserId: parts.records.privateMemberUserId,
-          }),
+        : parts.timing.measure("scratchpad", () =>
+            loadAgentScratchpadContext(deps, {
+              userTurnAt:
+                run.trigger === "user" ||
+                (run.trigger === "follow_up" && parts.records.sourceMessage?.role === "user")
+                  ? run.createdAt
+                  : undefined,
+              spaceId: run.spaceId,
+              botId: bot.id,
+              memberUserId: parts.records.privateMemberUserId,
+            }),
+          ),
       savedContextHidden || !ticketBoardEnabled
         ? Promise.resolve(undefined)
-        : loadAgentTicketContext(deps, {
-            spaceId: run.spaceId,
-            text: routinePrompt ?? task.prompt,
-          }),
+        : parts.timing.measure("tickets", () =>
+            loadAgentTicketContext(deps, {
+              spaceId: run.spaceId,
+              text: routinePrompt ?? task.prompt,
+            }),
+          ),
       recallPromise,
     ]);
+  parts.timing.contextJoined();
   const semanticMemoryEnabled = Boolean(semanticMemory) && !savedContextHidden;
   let recalledMemories: SemanticMemoryResult[] = [];
   let recallSucceeded = false;
