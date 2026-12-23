@@ -88,6 +88,7 @@ export * from "./composer/composer-slash.js";
 export * from "./composer/group-mentions.js";
 export * from "./composer/send-reply.js";
 export * from "./composer/send-state.js";
+export * from "./composer/user-mentions.js";
 export * from "./computers/artifact-sandbox.js";
 export * from "./computers/computer-browsers.js";
 export * from "./computers/computer-state.js";

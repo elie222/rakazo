@@ -31,7 +31,6 @@ import {
   confirmUnchanged,
   downloadHome,
   exportsDiffer,
-  isFresh,
   objectKey,
   packCheckpoint,
   planHomeBlocks,
@@ -731,7 +730,7 @@ export class ObjectAgentHomeStore extends LocalAgentHomeStore {
     }
     const blocks =
       this.incremental(botId) && options.source && !options.full
-        ? await planHomeBlocks(this.storage, stored, isFresh(options.source) ? null : base, signal)
+        ? await planHomeBlocks(this.storage, stored, base, options.source, signal)
         : undefined;
     const revision = blocks?.revision ?? newRevision();
     const save = {
@@ -788,7 +787,8 @@ export class ObjectAgentHomeStore extends LocalAgentHomeStore {
     if (!base && !options.source && !options.recovery) await mkdir(home, { recursive: true });
     if ((base || options.recovery) && !options.source && !(await this.hasCache(botId)))
       throw new StaleHomeCacheError();
-    const discard = () => this.storage.delete([key]).catch(() => undefined);
+    const discard = () =>
+      Promise.all([this.storage.delete([key]).catch(() => {}), blocks?.progress?.record()]);
     signal?.throwIfAborted();
     const started = performance.now();
     const saved = await uploadHome(
@@ -833,6 +833,7 @@ export class ObjectAgentHomeStore extends LocalAgentHomeStore {
       "home.archive.bytes": archive.bytes(),
       "home.object.bytes": bytes,
       "home.reused.bytes": reused,
+      "home.resumed": blocks?.resumed,
       "home.upload.ms": Math.round(uploaded - started),
       "home.verify.full": verify && saved.full,
       "home.verify.ms": verify ? Math.round(performance.now() - uploaded) : undefined,
@@ -918,6 +919,7 @@ export class ObjectAgentHomeStore extends LocalAgentHomeStore {
     }
     if (advanced) {
       this.lastTeamEntries = index;
+      await blocks?.progress?.clear();
       await bestEffort("home version pruning", this.pruneVersions(botId, stored.storageId));
     }
     return { revision: published };

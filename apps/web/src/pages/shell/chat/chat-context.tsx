@@ -2,13 +2,14 @@ import { useLingui } from "@lingui/react/macro";
 import type { ReplyPreview, ReplyQuote, ThreadMessage } from "@rakazo/contracts";
 import {
   formatTimeSeparator,
+  isOwnMessage,
   isPageOriginReply,
   isPeerReceiptBlocks,
   replyLabel,
   replyLineLabel,
 } from "@rakazo/core";
 import { cn, SectionHeading } from "@rakazo/ui-web";
-import { ArrowUpLeft, ChevronDown, Quote, X } from "lucide-react";
+import { ArrowUpLeft, ChevronDown, Quote, Reply, X } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import type { ArtifactTarget } from "../../../lib/pages/artifact-open";
 import { useArtifactImage } from "../../../lib/pages/use-artifact-image";
@@ -143,9 +144,11 @@ export function ReplyLine({
   fallbackText,
   target,
   author,
+  meId,
   onJump,
 }: {
   message: ThreadMessage;
+  meId?: string;
   fallbackText?: string;
   target?: ArtifactTarget;
   author: string;
@@ -157,15 +160,13 @@ export function ReplyLine({
   if (!message.replyToMessageId && message.replyQuote == null) return null;
   // Picked quotes show inside the bubble.
   if (message.replyQuotes?.length) return null;
+  const own = isOwnMessage(message, meId);
   const unavailable = message.replyPreview === null || !message.replyToMessageId;
   if (unavailable)
     return (
       <div
         data-testid="reply-parent-preview"
-        className={cn(
-          "mb-1 truncate text-label text-muted-foreground",
-          message.role === "user" && "text-end",
-        )}
+        className={cn("mb-1 truncate text-label text-muted-foreground", own && "text-end")}
       >{t`Original message unavailable`}</div>
     );
   const attachment = message.replyPreview?.attachment;
@@ -176,7 +177,7 @@ export function ReplyLine({
   const excerpt = text.replace(/\s+/gu, " ").slice(0, 120);
   // The wrapper aligns in the frame's direction; the quote keeps its own text direction.
   return (
-    <div className={cn("flex", message.role === "user" && "justify-end")}>
+    <div className={cn("flex", own && "justify-end")}>
       <button
         type="button"
         data-testid="reply-parent-preview"
@@ -187,7 +188,7 @@ export function ReplyLine({
         className="mb-1 flex min-w-0 max-w-full items-center gap-1 text-start text-label text-muted-foreground hover:text-foreground"
         dir="auto"
       >
-        <span aria-hidden="true">↩ </span>
+        <Reply aria-hidden size={14} strokeWidth={1.7} className="shrink-0 rtl:-scale-x-100" />
         {attachment?.kind === "image" && target ? (
           <ReplyThumbnail attachment={attachment} target={target} lazy />
         ) : null}

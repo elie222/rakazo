@@ -36,6 +36,11 @@ utterance's `onError` and clears its callbacks. Drop once expo-speech reports a
 rejected `speak` through `onError` itself — check a speak with an unknown voice
 identifier calls `onError`.
 
+On Android, the voice list includes voices whose data was never downloaded and
+does not say which. The patch adds `installed` to each voice. It changes Kotlin,
+so `apps/mobile/package.json` builds expo-speech from source instead of using
+its prebuilt AAR. Drop both once expo-speech reports whether a voice is installed.
+
 ## `expo-sharing@58.0.23.patch`
 
 Mobile share picker: dismissing the sheet cleared every staged file in the app

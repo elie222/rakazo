@@ -632,7 +632,7 @@ describe("messaging another bot", () => {
     expect(prompt(unasked)).toContain("you did not ask for, so it ends quietly");
     const fresh = deps();
     await messageBot(fresh.deps, run, sender, { bot_id: "bot-target", message: "check this" });
-    expect(prompt(fresh)).toContain("The user may not see your written reply.");
+    expect(prompt(fresh)).toContain("who tells the user");
   });
 
   it("has the requester relay a result a later run sends for its open request", async () => {
@@ -1350,7 +1350,7 @@ describe("messaging another bot", () => {
       message: "Now do round two.",
       intent: "request",
     });
-    expect(prompt(harness)).toContain("The user may not see your written reply.");
+    expect(prompt(harness)).toContain("who tells the user");
   });
 
   it("does not inherit a request reply link when messaging another bot", async () => {

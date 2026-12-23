@@ -395,7 +395,6 @@ function SpaceShell({ inbox }: { inbox: ReturnType<typeof useInboxNavigation> })
     openSpaceChatRef.current = openSpaceChat;
   }, [openSpaceChat]);
   useRailSpaceSwitch(openSpaceChat);
-
   const view = useTranscriptView({
     snapshot,
     inGroup,
@@ -409,6 +408,7 @@ function SpaceShell({ inbox }: { inbox: ReturnType<typeof useInboxNavigation> })
   const { activeSnapshot, transcript, composerRunning } = view;
   const sideChats = useSideChats(rpc, userId, view, setPanel);
   const { composerMentionTargets, footerLogos, setFooterLogos } = useComposerMentions({
+    activeBot: active ?? undefined,
     spaceId: openSpaceId,
     userId,
     rpc,

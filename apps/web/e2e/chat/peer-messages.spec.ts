@@ -324,7 +324,7 @@ test(
       researcherTranscript
         .getByTestId("peer-receipt-chip")
         .filter({ hasText: /Message from Chief|messages with Chief/ }),
-    ).toHaveCount(2);
+    ).toHaveCount(1);
     await expect(
       researcherTranscript.getByText("i need a decision before i continue."),
     ).toHaveCount(0);
