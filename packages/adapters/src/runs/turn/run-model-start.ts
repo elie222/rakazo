@@ -1,6 +1,6 @@
 import type { AgentRunModel, AgentRunRequest } from "@rakazo/adapter-kit";
 import { isModelCredentialRejected } from "@rakazo/adapter-kit";
-import type { ModelRoleChoice } from "@rakazo/contracts";
+import type { ModelRoleChoice, ModelRoleSettings } from "@rakazo/contracts";
 import { creditOfferingFromConnectionId, modelRoleConnectionId } from "@rakazo/contracts";
 import { MISSING_MODEL_RUN_ERROR, MODEL_ACCESS_REQUIRED_RUN_ERROR } from "@rakazo/core";
 import { memberHasModelAccess } from "@rakazo/db";
@@ -13,6 +13,7 @@ import type { DeploymentModelDefaults } from "../../models/model-roles.js";
 import {
   effectiveModelRole,
   ORGANIZATION_MODEL_CONNECTION_PREFIX,
+  withModelDefaults,
 } from "../../models/model-roles.js";
 import { isRetiredModelCredentialError } from "../../runtime/pi/models/pi-oauth.js";
 import type { ExecutorDeps } from "../executor/executor-deps.js";
@@ -38,6 +39,7 @@ export function runModelBackups(
   scripted: boolean,
   registerSecrets: (values: string[]) => void,
   fixedPrimaryConnection = false,
+  mainRole?: ModelRoleSettings,
 ) {
   let backupChoices: Promise<ModelRoleChoice[]> | undefined;
   // Keep model and connection pins through both startup and mid-turn fallback.
@@ -45,7 +47,10 @@ export function runModelBackups(
     (backupChoices ??=
       scripted || run.modelPinned || fixedPrimaryConnection
         ? Promise.resolve([])
-        : effectiveModelRole(deps.prisma, run, "main", defaults)
+        : (mainRole
+            ? Promise.resolve(withModelDefaults(mainRole, "main", defaults))
+            : effectiveModelRole(deps.prisma, run, "main", defaults)
+          )
             .then(({ backups }) => {
               // Startup and mid-turn fallback must agree before resolving a login.
               const external =

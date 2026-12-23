@@ -93,6 +93,7 @@ export async function runModelTurn(
     "run.id": runId,
     "run.attempt_id": hold.attempt.id,
     "run.resumed": hold.current.startedAt != null,
+    "run.dispatch_unix_ms": dispatch.dispatchedAt,
     ...activeModel,
   };
   const finish = () => {
@@ -111,18 +112,20 @@ export async function runModelTurn(
       await bestEffort("run.save_interrupted_workspace", saveInterruptedWorkspace(ctx));
     return true;
   };
+  let versionWrite: Promise<unknown> | undefined;
   try {
     if (checkpointLoadError) throw checkpointLoadError;
     // Recorded only once setup is done, so a setup failure is not charged to the prompt.
     // A label for comparing releases: failing to record it never fails the run.
-    await Promise.resolve()
+    versionWrite = Promise.resolve()
       .then(() =>
         deps.prisma.run.updateMany({
           where: { id: runId, status: "running", leaseOwner: workerId, leaseFence: fence },
           data: { promptVersion: promptVersion() },
         }),
       )
-      .catch((error: unknown) => getLogger().warn("run.prompt_version_failed", { error }));
+      .catch((error: unknown) => getLogger().warn("run.prompt_version_failed", { error }))
+      .finally(() => timing.mark("prompt_version_ready"));
     const request = modelTurnRequest(services, hold, turn);
     request.routineScript = await prepareRoutineScript(ctx, request, turn.prompt.basePrompt);
     request.recordCodeMode = codeModeRecorder(deps.prisma, ctx.run, workerId, fence);
@@ -163,6 +166,7 @@ export async function runModelTurn(
       active: activeModel,
     });
   } finally {
+    await versionWrite;
     getLogger().info("run.response_timing", {
       ...identity,
       ...timing.finish((fields) =>

@@ -129,6 +129,14 @@ export async function effectiveModelRole(
   requested?: SettingsScope,
 ): Promise<EffectiveModelRole> {
   const own = await appliedModelRole(prisma, scope, role, requested);
+  return withModelDefaults(own, role, defaults);
+}
+
+export function withModelDefaults(
+  own: ModelRoleSettings,
+  role: ModelRole,
+  defaults: DeploymentModelDefaults,
+): EffectiveModelRole {
   if (own.primary) return { ...own, primarySource: "member" };
   const deployment = deploymentModelRole(role, defaults);
   return {
@@ -696,12 +704,23 @@ export async function resolveMemberMainModel(
   requested?: SettingsScope,
   displayDetails?: ConnectedModelResolution["displayDetails"],
 ): Promise<MemberMainModel | null> {
+  return (await resolveMainModelSettings(deps, scope, requested, displayDetails)).main;
+}
+
+/** Keep the ordered backups from the same read that selected this turn's primary. */
+export async function resolveMainModelSettings(
+  deps: { prisma: PrismaClient; secretStore: Pick<SecretStore, "load"> },
+  scope: { userId: string; spaceId: string },
+  requested?: SettingsScope,
+  displayDetails?: ConnectedModelResolution["displayDetails"],
+): Promise<{ main: MemberMainModel | null; mainRole?: ModelRoleSettings }> {
   // An organization connection is chosen per Space.
   const organization =
     requested === "account" ? null : await memberOrganizationMainModel(deps.prisma, scope);
-  if (organization) return organization;
-  const { primary } = await appliedModelRole(deps.prisma, scope, "main", requested);
-  if (!primary) return null;
+  if (organization) return { main: organization };
+  const mainRole = await appliedModelRole(deps.prisma, scope, "main", requested);
+  const { primary } = mainRole;
+  if (!primary) return { main: null, mainRole };
   const credential = primary.creditOfferingId
     ? null
     : await findConnectedModelCredential(
@@ -712,7 +731,7 @@ export async function resolveMemberMainModel(
         primary.modelId,
         { credentialId: primary.credentialId, displayDetails },
       );
-  return { ...primary, credential };
+  return { main: { ...primary, credential }, mainRole };
 }
 
 // A personal CLI choice still wins when disconnected. It cannot fall through to another model.

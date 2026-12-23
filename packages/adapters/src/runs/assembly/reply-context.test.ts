@@ -27,6 +27,24 @@ const target = {
 };
 
 describe("reply context", () => {
+  it("reuses the loaded reply only when the thread and source match", async () => {
+    const { prisma, findFirst } = harness();
+    const source = {
+      id: "user-reply",
+      threadId: "thread-1",
+      role: "user",
+      blocks: [],
+      replyTo: target,
+      replyQuote: null,
+      replyQuotes: null,
+    };
+    expect((await loadReplyContext(prisma, "thread-1", source.id, [source]))?.note).toContain(
+      "Hello!",
+    );
+    expect(findFirst).not.toHaveBeenCalled();
+    expect(await loadReplyContext(prisma, "another-thread", source.id, [source])).toBeUndefined();
+    expect(findFirst).toHaveBeenCalledTimes(1);
+  });
   it("loads the selected message independently of recent conversation history", async () => {
     const { prisma, findFirst } = harness(target);
     const context = (await loadReplyContext(prisma, "thread-1", "user-reply"))?.note;

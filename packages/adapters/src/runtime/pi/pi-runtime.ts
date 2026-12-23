@@ -288,6 +288,7 @@ export class PiAgentRuntime implements AgentRuntime {
         host.hasNarrated = output.hasNarrated;
         const allTools = toAgentTools(toolDefs, host);
         const prepared = await preparePiTurn(host, allTools, this.sessionRecorder);
+        request.onResponseStage?.("pi_prepared");
         const {
           toolsByAgentName,
           history,
@@ -458,6 +459,7 @@ export class PiAgentRuntime implements AgentRuntime {
                   );
                 },
                 target.config.cacheCapabilities?.retentionMode,
+                () => request.onResponseStage?.("model_fetch"),
               ),
               setThinking,
             );

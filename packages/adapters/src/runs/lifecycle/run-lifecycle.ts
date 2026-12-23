@@ -528,6 +528,7 @@ export async function claimRun(
     checkpoint: string | null;
     leaseFence: number;
     startedAt: Date | null;
+    lateSince: Date | null;
     createdAt: Date;
   },
   workerId: string,
@@ -586,11 +587,16 @@ export async function claimRun(
   const leased = await withTransactionRetry(leaseRun);
   if (leased.count !== 1) return undefined;
 
-  const current = await deps.prisma.run.findUniqueOrThrow({
-    where: { id: run.id },
-  });
-  if (current.status !== "leased") return undefined;
-  assertTransition(current.status as RunStatus, "running");
+  // A first user turn cannot start without advancing the lease fence checked above.
+  // Re-read on retries and takeovers to preserve the original start and lateness.
+  const current =
+    run.status === "queued" && run.trigger === "user" && run.leaseFence === 0
+      ? { startedAt: run.startedAt, lateSince: run.lateSince }
+      : await deps.prisma.run.findUniqueOrThrow({
+          where: { id: run.id },
+          select: { startedAt: true, lateSince: true },
+        });
+  assertTransition("leased", "running");
   const started = await deps.prisma.run.updateMany({
     where: {
       id: run.id,

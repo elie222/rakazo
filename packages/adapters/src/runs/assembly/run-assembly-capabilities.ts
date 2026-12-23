@@ -100,11 +100,7 @@ import {
   USER_COMPUTER_SHELL_TOOL,
   userComputerOwner,
 } from "../tools/run-tools-user-computer.js";
-import {
-  modelCreditBillingEnabled,
-  resolvedModelRunFields,
-  runtimeFallbackModel,
-} from "../turn/run-model.js";
+import { resolvedModelRunFields, runtimeFallbackModel } from "../turn/run-model.js";
 import { restoredModelSelection, runModelBackups, startRunModel } from "../turn/run-model-start.js";
 import { RECENT_TURN_IMAGE_TURNS } from "../turn/run-turn-images.js";
 import { refreshTakeoverContinuePlan } from "../turn/takeover-resume.js";
@@ -132,18 +128,18 @@ export async function startTurnModel(
   const { bot, main, modelChoice, modelLocked, lockedTurnError, overrideCredential, settings } =
     parts.records;
   const runDeployment = deps.deploymentModelConfigured ? resolveDeploymentModel() : null;
-  const billing = await modelCreditBillingEnabled(deps);
+  const billingEnabled = deps.billingEnabled ?? settings?.modelCreditsEnabled === true;
   const defaults = {
     settings,
     deployment: runDeployment,
-    unspentCreditGrant: billing && (await memberHoldsUnspentCreditGrant(deps.prisma, run)),
+    unspentCreditGrant: billingEnabled && (await memberHoldsUnspentCreditGrant(deps.prisma, run)),
   };
   const runtimeFallback = runtimeFallbackModel(deps.runtime);
   const pinError =
     !pinnedTurnModels &&
     (run.modelPinned || modelLocked) &&
     !(
-      billing &&
+      billingEnabled &&
       (modelChoice.modelProvider === runDeployment?.provider ||
         (modelChoice.modelProvider &&
           modelChoice.modelId &&
@@ -179,7 +175,7 @@ export async function startTurnModel(
           override: modelChoice,
           overrideCredential,
           main,
-          hostedProvider: billing ? resolveDeploymentModel().provider : undefined,
+          hostedProvider: billingEnabled ? resolveDeploymentModel().provider : undefined,
           defaults,
         });
   } catch (error) {
@@ -213,9 +209,10 @@ export async function startTurnModel(
     modelLocked ||
       selected.fixedPersonalConnection ||
       selected.connectionId?.startsWith(ORGANIZATION_MODEL_CONNECTION_PREFIX),
+    parts.records.mainRole,
   );
   const started = await startRunModel(
-    deps,
+    { ...deps, billingEnabled },
     run,
     {
       provider: selectedProvider,

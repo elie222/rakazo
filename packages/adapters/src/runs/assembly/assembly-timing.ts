@@ -1,6 +1,16 @@
-type ContextTask = "recall" | "images" | "memory" | "scratchpad" | "tickets";
+import { queryTimingSnapshot } from "@rakazo/db";
+
+type ContextTask = "image_messages" | "recall" | "images" | "memory" | "scratchpad" | "tickets";
 type ParallelTask =
   | ContextTask
+  | "capability_resolution"
+  | "prompt_build"
+  | "fallbacks"
+  | "prompt_directory"
+  | "prompt_recent_images"
+  | "prompt_screenshot"
+  | "prompt_checkpoint"
+  | "prompt_metadata"
   | "history_load"
   | "connector_discovery"
   | "cloud_agents"
@@ -13,12 +23,19 @@ export function assemblyTiming(now = () => performance.now()) {
   const start = now();
   const fields: Record<string, number> = {};
   let stageStart = start;
+  let driver = queryTimingSnapshot();
   let stage = "saved_turn";
   let discoveryEnd: number | undefined;
   let contextEnd = start;
 
   function endStage(end: number) {
     fields[`run.assembly_${stage}_ms`] = Math.round(end - stageStart);
+    const next = queryTimingSnapshot();
+    if (driver && next) {
+      fields[`run.assembly_${stage}_driver_ms`] = Math.round(next.busy - driver.busy);
+      fields[`run.assembly_${stage}_driver_calls`] = next.count - driver.count;
+    }
+    driver = next;
   }
 
   return {
@@ -36,7 +53,9 @@ export function assemblyTiming(now = () => performance.now()) {
         const end = now();
         fields[`run.assembly_${name}_ms`] = Math.round(end - started);
         if (name === "connector_discovery") discoveryEnd = end;
-        if (["recall", "images", "memory", "scratchpad", "tickets"].includes(name)) {
+        if (
+          ["image_messages", "recall", "images", "memory", "scratchpad", "tickets"].includes(name)
+        ) {
           contextEnd = Math.max(contextEnd, end);
         }
       }
