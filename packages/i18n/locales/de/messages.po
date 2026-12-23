@@ -12193,6 +12193,10 @@ msgstr "Keine Sprache erkannt. Audio gespeichert."
 msgid "No submissions"
 msgstr "Keine Einreichungen"
 
+#: apps/mobile/app/paywall.tsx
+msgid "No subscription found"
+msgstr "Kein Abonnement gefunden"
+
 #: apps/web/src/pages/space/Board.tsx
 msgid "No tasks yet"
 msgstr "Noch keine Aufgaben"
@@ -14894,6 +14898,10 @@ msgstr "Letzten Speicherstand wiederherstellen"
 msgid "Restore last save?"
 msgstr "Letzten Speicherstand wiederherstellen?"
 
+#: apps/mobile/app/paywall.tsx
+msgid "Restore purchases"
+msgstr "Käufe wiederherstellen"
+
 #: apps/mobile/lib/board/board-list.ios.tsx
 #: apps/mobile/lib/board/board-list.tsx
 #: apps/web/src/pages/space/board-views.tsx
@@ -17145,6 +17153,10 @@ msgstr "Für {price} / Monat abonnieren"
 msgid "Subscribe to AI included"
 msgstr "KI inklusive abonnieren"
 
+#: apps/mobile/app/paywall.tsx
+msgid "Subscribe with the App Store"
+msgstr "Über den App Store abonnieren"
+
 #: apps/web/src/components/billing/CreditChoice.tsx
 msgid "Subscribe with your own AI"
 msgstr "Mit eigener KI abonnieren"
@@ -18486,6 +18498,7 @@ msgstr "Erneut versuchen"
 #: apps/mobile/app/space-members.tsx
 #: apps/mobile/components/bots/bot-profile-menu.tsx
 #: apps/mobile/components/inbox/account-switching.ts
+#: apps/mobile/components/inbox/inbox-list-header.tsx
 #: apps/mobile/components/inbox/organization-menu.tsx
 #: apps/mobile/components/inbox/pinned-pages-section.tsx
 #: apps/mobile/components/media/attachment-file.tsx
@@ -19816,6 +19829,12 @@ msgstr "Deine Antwort"
 #: packages/i18n/src/run-error.ts
 msgid "Your Anthropic"
 msgstr "Dein Anthropic"
+
+#: apps/mobile/app/(settings)/organization/index.tsx
+#: apps/mobile/components/settings/account-deletion.tsx
+#: apps/web/src/components/billing/StoreCancelNotice.tsx
+msgid "Your App Store subscription keeps billing until you cancel it in the App Store."
+msgstr "Dein App-Store-Abonnement wird weiter abgerechnet, bis du es im App Store kündigst."
 
 #: apps/web/src/pages/plugins/manage-view.tsx
 msgid "Your apps"
