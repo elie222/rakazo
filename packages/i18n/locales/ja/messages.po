@@ -875,6 +875,10 @@ msgstr "年額 {price} の支払いを開始"
 msgid "{price} / year. Cancel anytime."
 msgstr "年額 {price}。いつでも解約できます。"
 
+#: apps/mobile/app/paywall.tsx
+msgid "{price} in AI credits each month"
+msgstr "毎月{price}分のAIクレジット"
+
 #: apps/mobile/app/(settings)/billing.tsx
 msgid "{price}, {usage}"
 msgstr "{price}、{usage}"
@@ -12202,10 +12206,6 @@ msgstr "利用可能なスクリプトがありません。"
 #: apps/web/src/components/views/board-view.tsx
 msgid "No select field for board view"
 msgstr "ボードの表示に必要な選択フィールドがありません"
-
-#: apps/mobile/app/paywall.tsx
-msgid "No separate AI plan needed."
-msgstr "AI用の別プランは不要です。"
 
 #: packages/i18n/src/account/server-admin.ts
 msgid "No server admin configured"

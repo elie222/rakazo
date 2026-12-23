@@ -875,6 +875,10 @@ msgstr "Od tego dnia {price} / rok"
 msgid "{price} / year. Cancel anytime."
 msgstr "{price} / rok. Anuluj w dowolnym momencie."
 
+#: apps/mobile/app/paywall.tsx
+msgid "{price} in AI credits each month"
+msgstr "{price} w kredytach AI co miesiąc"
+
 #: apps/mobile/app/(settings)/billing.tsx
 msgid "{price}, {usage}"
 msgstr "{price}, {usage}"
@@ -12202,10 +12206,6 @@ msgstr "Brak dostępnego skryptu."
 #: apps/web/src/components/views/board-view.tsx
 msgid "No select field for board view"
 msgstr "Brak pola wyboru do widoku tablicy"
-
-#: apps/mobile/app/paywall.tsx
-msgid "No separate AI plan needed."
-msgstr "Nie potrzebujesz osobnego planu AI."
 
 #: packages/i18n/src/account/server-admin.ts
 msgid "No server admin configured"

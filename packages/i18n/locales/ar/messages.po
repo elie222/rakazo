@@ -875,6 +875,10 @@ msgstr "يبدأ {price} / سنة"
 msgid "{price} / year. Cancel anytime."
 msgstr "{price} / سنة. يمكنك الإلغاء في أي وقت."
 
+#: apps/mobile/app/paywall.tsx
+msgid "{price} in AI credits each month"
+msgstr "رصيد ذكاء اصطناعي بقيمة {price} كل شهر"
+
 #: apps/mobile/app/(settings)/billing.tsx
 msgid "{price}, {usage}"
 msgstr "{price}، {usage}"
@@ -12202,10 +12206,6 @@ msgstr "لا يوجد سكربت متاح."
 #: apps/web/src/components/views/board-view.tsx
 msgid "No select field for board view"
 msgstr "لا يوجد حقل اختيار لعرض اللوحة"
-
-#: apps/mobile/app/paywall.tsx
-msgid "No separate AI plan needed."
-msgstr "لا حاجة إلى خطة ذكاء اصطناعي منفصلة."
 
 #: packages/i18n/src/account/server-admin.ts
 msgid "No server admin configured"

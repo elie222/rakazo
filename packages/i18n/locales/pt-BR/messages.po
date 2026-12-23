@@ -875,6 +875,10 @@ msgstr "Começa {price} / ano"
 msgid "{price} / year. Cancel anytime."
 msgstr "{price} / ano. Cancele quando quiser."
 
+#: apps/mobile/app/paywall.tsx
+msgid "{price} in AI credits each month"
+msgstr "{price} em créditos de IA por mês"
+
 #: apps/mobile/app/(settings)/billing.tsx
 msgid "{price}, {usage}"
 msgstr "{price}, {usage}"
@@ -12202,10 +12206,6 @@ msgstr "Nenhum script disponível."
 #: apps/web/src/components/views/board-view.tsx
 msgid "No select field for board view"
 msgstr "Nenhum campo de seleção para a visualização do quadro"
-
-#: apps/mobile/app/paywall.tsx
-msgid "No separate AI plan needed."
-msgstr "Não precisa de um plano de IA à parte."
 
 #: packages/i18n/src/account/server-admin.ts
 msgid "No server admin configured"

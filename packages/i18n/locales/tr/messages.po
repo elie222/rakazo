@@ -875,6 +875,10 @@ msgstr "Yılda {price} başlar"
 msgid "{price} / year. Cancel anytime."
 msgstr "Yılda {price}. İstediğin zaman iptal et."
 
+#: apps/mobile/app/paywall.tsx
+msgid "{price} in AI credits each month"
+msgstr "Her ay {price} değerinde yapay zeka kredisi"
+
 #: apps/mobile/app/(settings)/billing.tsx
 msgid "{price}, {usage}"
 msgstr "{price}, {usage}"
@@ -12202,10 +12206,6 @@ msgstr "Kullanılabilir betik yok."
 #: apps/web/src/components/views/board-view.tsx
 msgid "No select field for board view"
 msgstr "Pano görünümü için seçim alanı yok"
-
-#: apps/mobile/app/paywall.tsx
-msgid "No separate AI plan needed."
-msgstr "Ayrı bir yapay zekâ planına gerek yok."
 
 #: packages/i18n/src/account/server-admin.ts
 msgid "No server admin configured"
