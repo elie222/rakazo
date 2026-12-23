@@ -3,7 +3,7 @@ import type { AppIcon } from "@rakazo/contracts";
 import { APP_ICONS, isAppIcon } from "@rakazo/contracts";
 import { appIconLabel } from "@rakazo/i18n/app-icon";
 import { ToggleGroup, ToggleGroupItem, toast } from "@rakazo/ui-web";
-import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { useQuery } from "@tanstack/react-query";
 import { useId } from "react";
 import { SettingsRow } from "../../components/settings/SettingsRows";
 import type { RakazoDesktop } from "../../lib/platform/desktop";
@@ -22,14 +22,12 @@ export function AppIconPicker() {
 function DesktopAppIconPicker({ bridge }: { bridge: NonNullable<RakazoDesktop["appIcon"]> }) {
   const { t } = useLingui();
   const labelId = useId();
-  const queryClient = useQueryClient();
   const { data: saved } = useQuery({ queryKey: APP_ICON_KEY, queryFn: () => bridge.get() });
   const change = useSave({
     save: async (icon: AppIcon) => {
       if (!(await bridge.set(icon))) throw new Error("The desktop app kept its icon.");
-      await queryClient.cancelQueries({ queryKey: APP_ICON_KEY });
-      queryClient.setQueryData(APP_ICON_KEY, icon);
     },
+    write: (_saved, icon, set) => set(APP_ICON_KEY, () => icon),
     // The bridge's reason is for logs, not the screen.
     onFailed: () => toast.error(t`Couldn't change the app icon`),
   });

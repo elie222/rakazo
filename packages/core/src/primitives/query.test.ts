@@ -2,7 +2,7 @@ import type { DataTag, QueryKey } from "@tanstack/query-core";
 import { isCancelledError, QueryClient } from "@tanstack/query-core";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { deferred } from "./async.test-support.js";
-import { fetchFresh, writeSaved } from "./query.js";
+import { applySaveWrites, fetchFresh, writeSaved } from "./query.js";
 
 const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
 
@@ -96,5 +96,29 @@ describe("saves", () => {
     const errorA = await refreshA.catch((caught: unknown) => caught);
     expect(isCancelledError(errorA)).toBe(true);
     await expect(refreshB).resolves.toBe("from-client-b");
+  });
+
+  it("applySaveWrites cancels older reads and waits for unawaited set calls", async () => {
+    const older = deferred<string>();
+    const keyA = key("save-a");
+    const keyB = key("save-b");
+    const queryFn = vi.fn(() => older.promise);
+    void client.fetchQuery({ queryKey: keyA, queryFn }).catch(() => undefined);
+    await vi.waitFor(() => expect(queryFn).toHaveBeenCalledTimes(1));
+
+    await applySaveWrites(
+      client,
+      (saved, input, set) => {
+        void set(keyA, () => saved);
+        void set(keyB, () => input);
+      },
+      "saved-a",
+      "input-b",
+    );
+    older.resolve("stale-a");
+    await older.promise;
+    await Promise.resolve();
+    expect(client.getQueryData(keyA)).toBe("saved-a");
+    expect(client.getQueryData(keyB)).toBe("input-b");
   });
 });
