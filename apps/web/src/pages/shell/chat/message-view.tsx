@@ -1,5 +1,6 @@
 import { plural } from "@lingui/core/macro";
 import { Trans, useLingui } from "@lingui/react/macro";
+import { useUserMarkdown } from "@rakazo/chat-ui/user-markdown";
 import { ChatMarkdown, LinkifiedText, withBlockMentions } from "@rakazo/chat-ui/web";
 import type {
   BotAvatarSet,
@@ -36,8 +37,8 @@ import { ArtifactFileCard } from "../../../components/messages/ArtifactFileCard"
 import { AskCard } from "../../../components/messages/AskCard";
 import { ChatBubble } from "../../../components/messages/ChatBubble";
 import { CloudAgentCard } from "../../../components/messages/CloudAgentCard";
+import { LazyOutgoingDraftCard } from "../../../components/messages/LazyOutgoingDraftCard";
 import { McpAppFrame } from "../../../components/messages/McpAppFrame";
-import { OutgoingDraftCard } from "../../../components/messages/OutgoingDraftCard";
 import { SubagentCard } from "../../../components/messages/SubagentCard";
 import {
   LIVE_TOOL_STEP_WINDOW,
@@ -275,16 +276,17 @@ export const MessageView = memo(function MessageView({
   );
   // Anchored below the speaker and reply line so the rail centers on the bubble itself.
   // A message with text and attachments anchors it on its first text bubble.
-  const textAnchorIndex = firstTextIndex;
   const canReadAloud =
-    textAnchorIndex !== -1 ||
+    firstTextIndex !== -1 ||
     message.blocks.some((block) => block.kind === "feedback_receipt" || block.kind === "products");
   const hoverAnchorIndex =
-    textAnchorIndex === -1 ? blocks.findIndex((block) => block.kind === "ask") : textAnchorIndex;
+    firstTextIndex === -1 ? blocks.findIndex((block) => block.kind === "ask") : firstTextIndex;
   const peerReceipt = isPeerReceiptBlocks(message.blocks);
+  const markdown = useUserMarkdown(message.role === "user" && !pointPanel ? blocks : undefined);
   const hoverActions =
     peerReceipt || pointPanel ? null : (
       <MessageHoverActions
+        markdown={markdown}
         message={message}
         side={own ? "start" : "end"}
         speakerName={speakerName ?? author?.name}
@@ -773,6 +775,7 @@ export const MessageView = memo(function MessageView({
                 >
                   {i === firstTextIndex ? quoteWells : null}
                   <LinkifiedText
+                    parts={markdown?.parts(block.text)}
                     onOpenPage={openPage}
                     renderText={
                       targets?.length
@@ -838,7 +841,7 @@ export const MessageView = memo(function MessageView({
                 className="relative w-fit min-w-0 max-w-full [@media(hover:none)]:w-full"
               >
                 {block.outgoingDraft ? (
-                  <OutgoingDraftCard
+                  <LazyOutgoingDraftCard
                     block={block}
                     canAnswer={canAnswer && Boolean(message.runId)}
                     onAnswer={(answer, client) =>

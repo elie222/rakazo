@@ -37,19 +37,25 @@ import {
   DropdownMenuItem,
   DropdownMenuTrigger,
   Input,
+  Spinner,
   Textarea,
 } from "@rakazo/ui-web";
 import { ArrowUp, Check, ChevronRight, MoreHorizontal, X } from "lucide-react";
-import { useState } from "react";
+import { Suspense, useState } from "react";
+import { lazyComponent } from "../../lib/platform/preload-recovery";
 import type { RpcClient } from "../../lib/query/rpc";
 import { rpc as selectedSpaceRpc } from "../../lib/query/rpc";
 import { errorText } from "../../lib/query/user-error";
 import { BuiCard } from "../ai/primitives";
+import { ErrorBoundary, SectionLoadFailed } from "../ErrorBoundary";
 import { ChatCard } from "./ChatCard";
 import { ChatCardStatus } from "./ChatCardStatus";
 import { OptionRow } from "./OptionRow";
 import { RoutineApprovalDetail } from "./RoutineApprovalDetail";
-import { SecretAskCard } from "./SecretAskCard";
+
+const SecretAskCard = lazyComponent(() =>
+  import("./SecretAskCard").then((module) => module.SecretAskCard),
+);
 
 export type AskBlock = Extract<ThreadMessage["blocks"][number], { kind: "ask" }>;
 
@@ -176,7 +182,11 @@ export type AskCardProps = {
 /** A question, approval or protected-input request from the bot. */
 export function AskCard(props: AskCardProps) {
   return isSecretAskBlock(props.block) ? (
-    <SecretAskCard {...props} />
+    <ErrorBoundary fallback={<SectionLoadFailed />}>
+      <Suspense fallback={<Spinner />}>
+        <SecretAskCard {...props} />
+      </Suspense>
+    </ErrorBoundary>
   ) : (
     <PromptAskCard {...props} />
   );
