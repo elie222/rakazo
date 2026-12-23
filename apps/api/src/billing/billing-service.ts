@@ -43,6 +43,9 @@ export interface BillingService extends ComputerSizes {
     tier?: ByokTier,
   ): Promise<{ url: string }>;
   startStorePurchase(actor: Actor): Promise<{ accountId: string }>;
+  /** Whether an organization deleted with this user has a store plan only they can cancel. */
+  deletionNeedsStoreCancel(userId: string): Promise<boolean>;
+  abandonStorePurchase(actor: Actor): Promise<void>;
   verifyStorePurchase(actor: Actor, token: string): Promise<void>;
   syncStorePurchase(token: string): Promise<void>;
   portal(actor: Actor, client?: BillingClient): Promise<{ url: string }>;

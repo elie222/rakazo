@@ -1,4 +1,5 @@
 import { useLingui } from "@lingui/react/macro";
+import { isServerUnreachable } from "@rakazo/core";
 import { useQuery } from "@tanstack/react-query";
 import { useFocusEffect, useRouter } from "expo-router";
 import type { ReactNode } from "react";
@@ -12,26 +13,42 @@ import {
   settledSessionSnapshot,
   subscribeSessionGeneration,
 } from "../api/session";
+import { loadFailureKind } from "../api/user-error";
 import { explicitSignInRoute } from "../auth/auth-routing";
 import { hasSignedInBefore } from "../auth/returning-user";
 import { useAppForeground } from "../platform/app-foreground";
+import { reportMobileError } from "../platform/monitoring";
 import { formRead, queryClient, rpcQuery } from "../query/query";
 import { forgetReferrals, rememberReferral } from "./referral";
+
+// Split the usual eight-second RPC budget across two attempts on a lost connection.
+const accessRequest = { timeoutMs: 4_000 };
+const accessRetry = {
+  retry: (failures: number, error: Error) => failures === 0 && isServerUnreachable(error),
+  retryDelay: 250,
+};
 
 export function useAppAccess() {
   useSyncExternalStore(subscribeSessionGeneration, currentSessionGeneration);
   const space = useSyncExternalStore(subscribeSpaceSelection, selectedSpaceId);
   const foreground = useAppForeground();
-  const me = rpcQuery("me");
+  const me = rpcQuery("me", undefined, undefined, accessRequest);
   const session = useQuery(
     {
       queryKey: [...me.queryKey, "access"],
       gcTime: 0,
+      ...accessRetry,
       queryFn: async (context) => {
         const token = await settledSessionSnapshot();
         if (!token.ok) throw new Error("Session unavailable");
         if (!token.value) return (await hasSignedInBefore()) ? "sign-in" : "sign-up";
-        return (await me.queryFn(context)).billingEnabled ? "billing" : "self-hosted";
+        try {
+          return (await me.queryFn(context)).billingEnabled ? "billing" : "self-hosted";
+        } catch (error) {
+          // Replace any prior approval so an offline retry cannot undo a rejection.
+          if (isServerUnreachable(error)) throw error;
+          return { error };
+        }
       },
     },
     queryClient,
@@ -39,7 +56,8 @@ export function useAppAccess() {
   // Share the paywall's live read so a confirmed purchase unlocks the original route.
   const billing = useQuery(
     {
-      ...formRead(rpcQuery("billing/status")),
+      ...formRead(rpcQuery("billing/status", undefined, undefined, accessRequest)),
+      ...accessRetry,
       enabled: session.data === "billing",
     },
     queryClient,
@@ -52,12 +70,32 @@ export function useAppAccess() {
     if (session.data === "self-hosted") forgetReferrals();
     if (session.data === "billing" && billing.data) rememberReferral(space, billing.data.referral);
   }, [space, session.data, billing.data]);
-  if (session.isError) return { state: "error", retry: session.refetch } as const;
+  const rejection = typeof session.data === "object" ? session.data : null;
+  const failed =
+    rejection || (session.isError && (!session.data || !isServerUnreachable(session.error)))
+      ? "session"
+      : session.data === "billing" && billing.isError && !billing.data
+        ? "billing"
+        : null;
+  const error = failed === "session" ? (session.error ?? rejection?.error) : billing.error;
+  useEffect(() => {
+    if (failed)
+      reportMobileError(
+        new Error(`Access check failed: ${failed} (${loadFailureKind(error)})`),
+        "mobile.startup",
+      );
+  }, [failed, error]);
+  if (failed)
+    return {
+      state: "error",
+      failed,
+      offline: isServerUnreachable(error),
+      retry: failed === "session" ? session.refetch : billing.refetch,
+    } as const;
   if (!session.data) return { state: "loading" } as const;
   if (session.data === "sign-in" || session.data === "sign-up")
     return { state: session.data } as const;
   if (session.data === "self-hosted") return { state: "allowed" } as const;
-  if (billing.isError && !billing.data) return { state: "error", retry: billing.refetch } as const;
   if (!billing.data) return { state: "loading" } as const;
   return {
     state: billing.data.access || billing.data.funding === undefined ? "allowed" : "blocked",
@@ -93,7 +131,13 @@ export function AccessGate({ children, route }: { children: ReactNode; route: st
       {access.state === "error" ? (
         <LoadFailure
           centered
-          message={t`Could not load billing`}
+          message={
+            access.offline
+              ? t`Could not reach the server`
+              : access.failed === "session"
+                ? t`Could not load access`
+                : t`Could not load billing`
+          }
           actionLabel={t`Try again`}
           onRetry={() => void access.retry()}
         />

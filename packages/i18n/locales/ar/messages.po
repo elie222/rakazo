@@ -5686,6 +5686,7 @@ msgid "Could not load"
 msgstr "تعذّر التحميل"
 
 #: apps/mobile/components/bots/bot-sharing.tsx
+#: apps/mobile/lib/billing/access-gate.tsx
 msgid "Could not load access"
 msgstr "تعذّر تحميل صلاحيات الوصول"
 
@@ -6099,6 +6100,7 @@ msgstr "تعذّر الوصول إلى ذلك الخادم"
 
 #: apps/mobile/components/inbox/inbox-error-state.tsx
 #: apps/mobile/lib/api/user-error.ts
+#: apps/mobile/lib/billing/access-gate.tsx
 #: apps/mobile/lib/pages/page-load-failure.tsx
 #: apps/web/src/components/account/PasskeyOffer.tsx
 #: apps/web/src/components/account/PasskeySettings.tsx
