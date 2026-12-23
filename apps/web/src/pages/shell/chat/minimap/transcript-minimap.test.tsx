@@ -302,3 +302,63 @@ it("reveals the outline when an existing child expands and makes the transcript 
   });
   expect(host.querySelector('[data-testid="transcript-minimap"]')).not.toBeNull();
 });
+
+it("refreshes the cached rows when a collapsed card expands and mounts nested prompt rows", () => {
+  const callbacks: ResizeObserverCallback[] = [];
+  vi.stubGlobal(
+    "ResizeObserver",
+    class {
+      constructor(cb: ResizeObserverCallback) {
+        callbacks.push(cb);
+      }
+      observe() {}
+      unobserve() {}
+      disconnect() {}
+    },
+  );
+  vi.stubGlobal("requestAnimationFrame", (cb: FrameRequestCallback) => {
+    cb(0);
+    return 1;
+  });
+
+  const scrollRef: RefObject<HTMLDivElement | null> = { current: scroller };
+  setMetrics(scroller, {
+    clientWidth: 1024,
+    clientHeight: 600,
+    scrollHeight: 1800,
+    scrollTop: 300,
+  });
+  const voiceCardShell = document.createElement("div");
+  scroller.append(voiceCardShell);
+  addRow("u1", -300);
+  addRow("u3", 600);
+
+  act(() =>
+    root.render(
+      <TranscriptMinimap
+        scrollRef={scrollRef}
+        messages={conversation}
+        preview={previewMessageText}
+        useTimer={useTimeout}
+        onBeforeJump={vi.fn()}
+        onJumpFallback={vi.fn()}
+      />,
+    ),
+  );
+  expect(host.querySelector('[data-minimap-item="u1"]')?.getAttribute("aria-current")).toBe(
+    "location",
+  );
+
+  // Expanding a collapsed VoiceChatCard mounts `u2` inside `voiceCardShell` and resizes the card.
+  const nestedRow = document.createElement("div");
+  nestedRow.dataset.messageId = "u2";
+  nestedRow.getBoundingClientRect = () => ({ top: 80, bottom: 140, height: 60 }) as DOMRect;
+  voiceCardShell.append(nestedRow);
+  act(() => {
+    for (const cb of callbacks) cb([], {} as ResizeObserver);
+  });
+
+  expect(host.querySelector('[data-minimap-item="u2"]')?.getAttribute("aria-current")).toBe(
+    "location",
+  );
+});

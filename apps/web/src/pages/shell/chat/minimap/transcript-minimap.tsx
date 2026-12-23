@@ -139,7 +139,12 @@ export const TranscriptMinimap = memo(function TranscriptMinimap({
     if (!scrollEl) return;
     const observed = new Set<Element>();
     const resizeObserver =
-      typeof ResizeObserver !== "undefined" ? new ResizeObserver(scheduleSpy) : null;
+      typeof ResizeObserver !== "undefined"
+        ? new ResizeObserver(() => {
+            refreshRowCache();
+            scheduleSpy();
+          })
+        : null;
 
     const syncObservedChildren = () => {
       if (!resizeObserver) return;
