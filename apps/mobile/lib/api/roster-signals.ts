@@ -39,13 +39,17 @@ function followIdentity(listener: () => void): () => void {
 
 async function follow(signal: AbortSignal) {
   let retry = 1_000;
+  const resume = { cursor: "" };
   while (!signal.aborted) {
     let failure: unknown;
     let opened = false;
     const connection = new AbortController();
     const abort = () => connection.abort();
     signal.addEventListener("abort", abort);
-    const unfollowIdentity = followIdentity(abort);
+    const unfollowIdentity = followIdentity(() => {
+      resume.cursor = "";
+      abort();
+    });
     try {
       await subscribeRosterSignals(
         (chatOnly) => {
@@ -136,6 +140,7 @@ async function follow(signal: AbortSignal) {
           void refreshRpcQueriesAfterInFlight("spaces/members/list");
           refreshCapabilities();
         },
+        resume,
       );
     } catch (error) {
       failure = error;

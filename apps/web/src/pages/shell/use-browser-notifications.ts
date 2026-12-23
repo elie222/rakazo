@@ -235,18 +235,23 @@ export function useBrowserNotifications(
     };
     showAlertRef.current = show;
     const desktop = desktopBridge();
+    let cursor = "";
     const stop = followStream(
       (signal) =>
         rpc.notifications.subscribe(
-          desktop?.push &&
+          {
+            cursor,
+            ...(desktop?.push &&
             !desktop.pointAsk &&
             typeof Notification !== "undefined" &&
             Notification.permission === "granted"
-            ? { desktopAlerts: true }
-            : undefined,
+              ? { desktopAlerts: true }
+              : {}),
+          },
           { signal },
         ),
       (frame) => {
+        if (frame.cursor) cursor = frame.cursor;
         if (frame.type === "roster") {
           rosterRef.current?.changed(frame.own === true);
           if (!frame.chatOnly) void refreshSpaceMembers();

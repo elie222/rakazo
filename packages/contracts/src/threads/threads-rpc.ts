@@ -318,26 +318,36 @@ export const threadsRpc = {
      * says `spaces.list` may have changed, `computerUpdates` that `computer.updates` may have,
      * `runs` that `runs.list` and `routines.history` may have, `routines` that `routines.list`
      * may have, and `organizations` that `organizations.list` and `organizations.members.list`
-     * may have; each is sent once when the stream opens.
+     * may have; each is sent on open unless a cursor covers it.
      */
-    subscribe: oc.input(z.object({ desktopAlerts: z.literal(true).optional() }).optional()).output(
-      eventIterator(
-        z.object({
-          type: z.enum([
-            "alert",
-            "roster",
-            ...SpaceChangeKind.options,
-            "organizations",
-            "heartbeat",
-          ]),
-          /** On a roster signal: the member's own state may have changed, not just shared data. */
-          own: z.boolean().optional(),
-          alert: ChatAlertSchema.optional(),
-          /** Only chat events contributed to this roster signal. */
-          chatOnly: z.literal(true).optional(),
-        }),
+    subscribe: oc
+      .input(
+        z
+          .object({
+            desktopAlerts: z.literal(true).optional(),
+            cursor: z.string().max(128).optional(),
+          })
+          .optional(),
+      )
+      .output(
+        eventIterator(
+          z.object({
+            type: z.enum([
+              "alert",
+              "roster",
+              ...SpaceChangeKind.options,
+              "organizations",
+              "heartbeat",
+            ]),
+            cursor: z.string().optional(),
+            /** On a roster signal: the member's own state may have changed, not just shared data. */
+            own: z.boolean().optional(),
+            alert: ChatAlertSchema.optional(),
+            /** Only chat events contributed to this roster signal. */
+            chatOnly: z.literal(true).optional(),
+          }),
+        ),
       ),
-    ),
     subscribeCalls: oc.output(
       eventIterator(
         z.object({

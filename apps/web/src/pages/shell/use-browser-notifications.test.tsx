@@ -17,6 +17,7 @@ type Frame = {
   type: "alert" | "roster" | "organizations" | "heartbeat";
   alert?: ChatAlert;
   chatOnly?: boolean;
+  cursor?: string;
 };
 
 class FakeNotification {
@@ -318,10 +319,12 @@ describe("useBrowserNotifications chat alerts", () => {
   it("reconnects after the stream drops", async () => {
     vi.useFakeTimers();
     await open({ botId: "bot-a" });
+    streams[0]!.push({ type: "heartbeat", cursor: "checkpoint" });
     streams[0]!.fail(new Error("network"));
     await flush();
     await act(() => vi.advanceTimersByTimeAsync(60_000));
     expect(streams).toHaveLength(2);
+    expect(subscribe).toHaveBeenLastCalledWith({ cursor: "checkpoint" }, expect.anything());
     await send({});
     expect(shown()).toHaveLength(1);
   });
@@ -721,7 +724,10 @@ describe("useBrowserNotifications desktop push", () => {
       },
     });
     await open({ botId: "bot-a" });
-    expect(subscribe).toHaveBeenLastCalledWith({ desktopAlerts: true }, expect.anything());
+    expect(subscribe).toHaveBeenLastCalledWith(
+      { desktopAlerts: true, cursor: "" },
+      expect.anything(),
+    );
     expect(registerDesktopPush).toHaveBeenCalledWith({ token: "d".repeat(64) });
     // The Space travels with it: the shell switches Space when it is not its own.
     expect(openChat).toHaveBeenCalledWith({
