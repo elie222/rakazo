@@ -31,7 +31,11 @@ export function useReplyAnnouncement(
     const previous = shown.current;
     shown.current = {
       ids: new Set(finished.map((message) => message.id)),
-      lastSeq: finished.reduce((last, message) => Math.max(last, message.seq), 0),
+      // Jumping to older history can temporarily hide the latest page.
+      lastSeq: finished.reduce(
+        (last, message) => Math.max(last, message.seq),
+        previous?.lastSeq ?? 0,
+      ),
     };
     if (!previous) return;
     const reply = finished.findLast(

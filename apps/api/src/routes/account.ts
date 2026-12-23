@@ -123,7 +123,9 @@ function catalogKey(
 
 export function accountRoutes(ctx: RouterContext) {
   const { deps, os, authed } = ctx;
-  const releaseFreshness = createReleaseFreshness({ revision: deps.env?.gitSha });
+  const releaseFreshness = createReleaseFreshness({
+    revision: deps.env?.releaseCheckEnabled ? deps.env.gitSha : undefined,
+  });
   const voiceCatalogCache = createVoiceCatalogCache();
   const preferencesChanged = (userId: string) =>
     deps.events.publishSpaceChange?.(accountPreferencesChangesScope(userId), "preferences");
@@ -234,6 +236,14 @@ export function accountRoutes(ctx: RouterContext) {
       startStorePurchase: authed.billing.startStorePurchase.handler(({ context }) =>
         requireBilling(deps).startStorePurchase(context.actor),
       ),
+      accountDeletion: authed.billing.accountDeletion.handler(async ({ context }) => ({
+        storeCancelRequired:
+          (await deps.billing?.deletionNeedsStoreCancel(context.actor.userId)) ?? false,
+      })),
+      abandonStorePurchase: authed.billing.abandonStorePurchase.handler(async ({ context }) => {
+        await requireBilling(deps).abandonStorePurchase(context.actor);
+        return { ok: true as const };
+      }),
       verifyStorePurchase: authed.billing.verifyStorePurchase.handler(
         async ({ context, input }) => {
           const billing = requireBilling(deps);
