@@ -217,16 +217,12 @@ describePostgres("caller and tenant scoping (PostgreSQL)", () => {
     const sendUserMessage = vi.fn(async () => ({ messageId: "message", runId: null, seq: 1 }));
     const app = new Hono();
     app.use("/api/v1/bots/*", (_c, next) => runAsSystem("bot webhook", next));
-    mountWebhookHttpRoutes(
-      app,
-      {
-        prisma: runtime.prisma,
-        secrets: { load: async () => WEBHOOK_TOKEN } as unknown as SecretStore,
-        events: { sendUserMessage } as unknown as WebhookDeps["events"],
-        jobs: { enqueue: vi.fn() },
-      },
-      () => "127.0.0.1",
-    );
+    mountWebhookHttpRoutes(app, {
+      prisma: runtime.prisma,
+      secrets: { load: async () => WEBHOOK_TOKEN } as unknown as SecretStore,
+      events: { sendUserMessage } as unknown as WebhookDeps["events"],
+      jobs: { enqueue: vi.fn() },
+    });
 
     const response = await app.request(`/api/v1/bots/${target.id}/webhook`, {
       method: "POST",

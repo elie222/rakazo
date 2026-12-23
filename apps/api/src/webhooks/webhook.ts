@@ -3,9 +3,8 @@ import { storedRoutinesStartedBy } from "@rakazo/adapters";
 import { INBOUND_ROUTINE_MAX } from "@rakazo/core";
 import { hasValidBearerToken } from "@rakazo/core/node/secrets-guard";
 import { spacePaused } from "@rakazo/db";
-import type { Context, Hono } from "hono";
+import type { Hono } from "hono";
 import { readBoundedBytes } from "../http/http-body.js";
-import { throttleKey, windowCounter } from "../http/window-counter.js";
 import { formatWebhookPrompt } from "../messaging/inbound-delivery.prompt.js";
 import { mountGithubWebhookRoute } from "./github-webhook.js";
 import type { WebhookDeps, WebhookSecretCache } from "./webhook-inbound.js";
@@ -18,7 +17,7 @@ import {
   webhookDeliveryResponse,
   webhookRoutineEvent,
 } from "./webhook-inbound.js";
-import { hasValidWebhookSignature } from "./webhook-signature.js";
+import { hasValidWebhookSignature, hasWebhookSignature } from "./webhook-signature.js";
 
 export {
   formatUntrustedDeliveryPayload,
@@ -37,27 +36,28 @@ export {
   type WebhookTarget,
 } from "./webhook-inbound.js";
 
-const MINUTE_MS = 60_000;
-/**
- * A sender's own retries and bursts are normal; a loop pointed at the decrypt path is not. The
- * per-bot secret cache already bounds one bot's decrypt, so this bounds the requests themselves.
- */
-const WEBHOOK_REQUESTS_PER_ADDRESS_PER_MINUTE = 600;
-
-export function mountWebhookHttpRoutes(
-  app: Hono,
-  deps: WebhookDeps,
-  clientIp: (c: Context) => string | undefined,
-) {
+export function mountWebhookHttpRoutes(app: Hono, deps: WebhookDeps) {
   const secretCache: WebhookSecretCache = new Map();
-  const requests = windowCounter(MINUTE_MS);
-  const throttled = (c: Context) =>
-    requests(throttleKey(clientIp(c))) > WEBHOOK_REQUESTS_PER_ADDRESS_PER_MINUTE;
 
   app.post("/api/v1/bots/:botId/webhook", async (c) => {
     const unauthorized = () => c.json({ error: "Unauthorized" }, 401);
-    // Counted before the body is read, so an unauthenticated caller cannot force work per request.
-    if (throttled(c)) return c.json({ error: "Too many requests" }, 429, { "retry-after": "60" });
+
+    // A sender that cannot set a header signs the delivery with the key instead of sending it.
+    const signed =
+      c.req.header("webhook-signature") !== undefined
+        ? {
+            id: c.req.header("webhook-id"),
+            timestamp: c.req.header("webhook-timestamp"),
+            signature: c.req.header("webhook-signature"),
+          }
+        : {
+            id: c.req.header("svix-id"),
+            timestamp: c.req.header("svix-timestamp"),
+            signature: c.req.header("svix-signature"),
+          };
+    const authorization = c.req.header("authorization");
+    if (!/^Bearer .+/i.test(authorization ?? "") && !hasWebhookSignature(signed))
+      return unauthorized();
 
     // Reject oversized bodies before target lookup so size limits do not reveal active bots.
     const bytes = await readBoundedBytes(c.req.raw, WEBHOOK_MAX_BODY_BYTES, undefined, {
@@ -79,20 +79,7 @@ export function mountWebhookHttpRoutes(
 
     // Same 401 for missing bot, missing secret, and a bad key or signature so bot ids are not enumerable.
     if (!target) return unauthorized();
-    // A sender that cannot set a header signs the delivery with the key instead of sending it.
-    const signed =
-      c.req.header("webhook-signature") !== undefined
-        ? {
-            id: c.req.header("webhook-id"),
-            timestamp: c.req.header("webhook-timestamp"),
-            signature: c.req.header("webhook-signature"),
-          }
-        : {
-            id: c.req.header("svix-id"),
-            timestamp: c.req.header("svix-timestamp"),
-            signature: c.req.header("svix-signature"),
-          };
-    const hasKey = hasValidBearerToken(c.req.header("authorization"), target.expected);
+    const hasKey = hasValidBearerToken(authorization, target.expected);
     if (!hasKey && !hasValidWebhookSignature(signed, target.expected, bytes)) {
       return unauthorized();
     }
@@ -144,5 +131,5 @@ export function mountWebhookHttpRoutes(
     );
   });
 
-  mountGithubWebhookRoute(app, deps, secretCache, throttled);
+  mountGithubWebhookRoute(app, deps, secretCache);
 }
