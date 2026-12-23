@@ -50,8 +50,9 @@ members App
   state dictationText = ""
   state dictationRevision = 0
   derive activeThreadKey = top(nav).name == "chat" ? `${top(nav).params.kind}:${top(nav).params.id}` : (top(nav).name == "inbox" and not nativeBar and pickedChat.id != "" ? `${pickedChat.kind}:${pickedChat.id}` : "")
-  derive currentDictation = session.signedIn and dictationChat != "" and activeThreadKey == dictationChat and inbox.spaceId == dictationSpace and page.visibilityState != "hidden"
-  derive acceptingDictationMic = currentDictation and not dictationCanceled and (not dictationRequiresFocus or page.hasFocus)
+  derive systemDictation = appleCall and callRecording == callId
+  derive currentDictation = session.signedIn and dictationChat != "" and activeThreadKey == dictationChat and inbox.spaceId == dictationSpace and (page.visibilityState != "hidden" or systemDictation)
+  derive acceptingDictationMic = currentDictation and not dictationCanceled and (systemDictation ? appleCallAudio : (not dictationRequiresFocus or page.hasFocus))
   derive dictationWaiting = deviceDictationWaiting or pending(dictationAccess) or pending(dictationMic) or pending(dictationStarted) or pending(dictationFinished) or pending(dictationReleased) or pending(dictationCleaned) or pending(dictationTranscript) or callClipPath != ""
   derive canDictateWithKeyboard = not deviceDictationEnabled or deviceDictationAvailable
   derive recordingDictation = dictationRecorder != "" or recognitionId != ""
@@ -92,9 +93,9 @@ members App
         dictationSend = true
       stopDictation()
     else if command == "start" or (command == "keyboard" and canDictateWithKeyboard and dictationText == "")
-      startDictation(deviceDictationEnabled, "", false, command == "keyboard")
-  action startDictation(onDevice: bool, recordingCall: string, requiresFocus: bool, keyboard: bool)
-    if not dictation.busy and activeThreadKey != "" and readAloud.message == "" and inbox.spaceId != "" and page.visibilityState != "hidden"
+      startDictation(deviceDictationEnabled, "", false, command == "keyboard", false)
+  action startDictation(onDevice: bool, recordingCall: string, requiresFocus: bool, keyboard: bool, systemAudio: bool)
+    if not dictation.busy and activeThreadKey != "" and readAloud.message == "" and inbox.spaceId != "" and (page.visibilityState != "hidden" or systemAudio)
       dictationChat = activeThreadKey
       dictationSpace = inbox.spaceId
       dictationCanceled = false

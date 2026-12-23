@@ -20,6 +20,7 @@ vi.mock("../../components/settings/settings-group", () => ({
       Share with organization
     </button>
   ),
+  useStackedSettings: () => false,
 }));
 vi.mock("../native/announce", () => ({ announceToScreenReader: vi.fn() }));
 
@@ -40,6 +41,7 @@ vi.mock("../appearance/appearance", () => ({
 }));
 vi.mock("../native/native", () => ({
   native: {},
+  useMobileTokens: () => ({ primary: "#000", destructive: "#f00" }),
   useThemedStyles: (create: () => unknown) => create(),
 }));
 vi.mock("../api/api", () => ({
@@ -102,7 +104,10 @@ vi.mock("react-native", () => {
       />
     ),
     Alert: { alert: mocks.alert },
-    Platform: { OS: "ios" },
+    Platform: {
+      OS: "ios",
+      select: <T,>(values: { ios?: T; default?: T }) => values.ios ?? values.default,
+    },
     StyleSheet: { create: (styles: unknown) => styles },
   };
 });
@@ -466,4 +471,32 @@ it.each([
   await act(async () => root.render(null));
   await pending.finish();
   expect(mocks.back).not.toHaveBeenCalled();
+});
+
+it("keeps Save disabled when a refresh started before the update returns old text", async () => {
+  mocks.params = { id: own.id };
+  const update = hold("agentSkills/update");
+  const initial = { ...own, content: "alpha" };
+  mocks.rpc.mockResolvedValueOnce(initial);
+  await render();
+  const refresh = deferred<typeof own>();
+  mocks.rpc.mockReturnValueOnce(refresh.promise);
+  const reading = queryClient.refetchQueries({ type: "active" });
+  await settle();
+  expect(mocks.rpc).toHaveBeenCalledTimes(2);
+
+  await type("beta");
+  await pressSave();
+  expect(update.calls()).toHaveLength(1);
+  await update.finish();
+  await settle();
+  expect(headerSave().save?.disabled).toBe(true);
+
+  await act(async () => {
+    refresh.resolve(initial);
+    await reading;
+  });
+  await settle();
+  expect(editor().value).toBe("beta");
+  expect(headerSave().save?.disabled).toBe(true);
 });

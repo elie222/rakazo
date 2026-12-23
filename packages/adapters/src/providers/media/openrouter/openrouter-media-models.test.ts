@@ -25,7 +25,7 @@ describe("OpenRouter media model catalogs", () => {
       { id: "lab/malformed", name: "Lab: Broken" },
     ]);
     expect(await openRouterMediaModels("images", fetcher)).toEqual([
-      { id: "lab/draw", label: "Lab: Draw" },
+      { id: "lab/draw", label: "Lab: Draw", acceptsImages: true },
     ]);
     expect(fetcher.mock.calls[0]![0]).toBe("https://openrouter.ai/api/v1/images/models");
   });
@@ -37,7 +37,7 @@ describe("OpenRouter media model catalogs", () => {
       { id: "lab/upscale", name: "Lab: Upscale", supported_durations: null },
     ]);
     expect(await openRouterMediaModels("video", fetcher)).toEqual([
-      { id: "lab/clip", label: "Lab: Clip" },
+      { id: "lab/clip", label: "Lab: Clip", durations: [4, 6, 8] },
     ]);
   });
 

@@ -1,5 +1,5 @@
 import { i18n } from "@lingui/core";
-import { t as translate } from "@lingui/core/macro";
+import { ph, t as translate } from "@lingui/core/macro";
 import { useLingui } from "@lingui/react/macro";
 import { ChatMarkdown } from "@rakazo/chat-ui/web";
 import { artifactPreviewKind, isAttachmentAudioMimeType } from "@rakazo/contracts";
@@ -16,7 +16,8 @@ import {
 } from "@rakazo/ui-web";
 import { Check, Code2, Copy, Download, FileText, Play, X } from "lucide-react";
 import type { RefObject } from "react";
-import { useContext, useEffect, useEffectEvent, useRef, useState } from "react";
+import { Suspense, useContext, useEffect, useEffectEvent, useRef, useState } from "react";
+import { speechRate } from "../../lib/calls/speech-rate-preference";
 import { useCopyText } from "../../lib/copy-text";
 import type { ArtifactTarget } from "../../lib/pages/artifact-open";
 import {
@@ -27,13 +28,19 @@ import {
 } from "../../lib/pages/artifact-open";
 import { AttachmentPlaybackPausedContext } from "../../lib/pages/attachment-playback-context";
 import { selectFilePreviewContents } from "../../lib/pages/file-preview-selection";
+import { lazyComponent } from "../../lib/platform/preload-recovery";
 import { errorText } from "../../lib/query/user-error";
 import { useNearViewport } from "../../lib/use-near-viewport";
 import { BuiCard } from "../ai/primitives";
+import { SpeechRateButton } from "../call/SpeechRateButton";
 import { IconTooltip } from "../IconTooltip";
 import { Notice } from "../Notice";
 import { PdfViewer } from "./PdfViewer";
 import { SandboxedHtmlViewer } from "./SandboxedHtmlViewer";
+
+const TextArtifactPreview = lazyComponent(() =>
+  import("./TextArtifactPreview").then((module) => module.TextArtifactPreview),
+);
 
 type ArtifactFileCardProps = {
   target: ArtifactTarget;
@@ -99,17 +106,20 @@ export function ArtifactFileCard(props: ArtifactFileCardProps) {
   if (!previewable) {
     return (
       <div>
-        <button
-          type="button"
-          onClick={() => void startDownload()}
-          className="rounded-2xl bg-card px-4 py-3 text-start text-body text-foreground hover:bg-accent"
-        >
-          <div className="font-medium">{props.name}</div>
-          <div className="mt-1 flex gap-2 text-muted-foreground">
-            <span>{props.mimeType}</span>
-            <span>{formatSize(props.size)}</span>
-          </div>
-        </button>
+        <BuiCard className="overflow-hidden">
+          <button
+            type="button"
+            data-message-attachment
+            onClick={() => void startDownload()}
+            className="w-full px-4 py-3 text-start text-body text-foreground hover:bg-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring/60"
+          >
+            <div className="font-medium">{props.name}</div>
+            <div className="mt-1 flex gap-2 text-muted-foreground">
+              <span>{props.mimeType}</span>
+              <span>{formatSize(props.size)}</span>
+            </div>
+          </button>
+        </BuiCard>
         {downloadError ? <DownloadError message={downloadError} /> : null}
       </div>
     );
@@ -120,6 +130,7 @@ export function ArtifactFileCard(props: ArtifactFileCardProps) {
       <div>
         <BuiCard className="flex min-w-[280px] overflow-hidden text-start text-foreground">
           <button
+            data-message-attachment
             ref={previewButton}
             type="button"
             aria-label={t`Preview ${props.name}`}
@@ -229,6 +240,11 @@ function FilePreview({
     };
   }, [artifactId, targetBotId, targetGroupId, mimeType, t]);
   const kind = artifactPreviewKind(mimeType);
+  const loadingPreview = (
+    <div className="absolute inset-0 grid place-items-center text-muted-foreground">
+      <Spinner aria-label={t`Loading preview…`} />
+    </div>
+  );
 
   return (
     <>
@@ -295,9 +311,7 @@ function FilePreview({
       ) : null}
       <div className="relative min-h-0 flex-1 overflow-y-auto">
         {state.status === "loading" ? (
-          <div className="absolute inset-0 grid place-items-center text-muted-foreground">
-            <Spinner aria-label={t`Loading preview…`} />
-          </div>
+          loadingPreview
         ) : state.status === "error" ? (
           <Notice tone="error" className="m-5">
             {state.message}
@@ -307,12 +321,9 @@ function FilePreview({
         ) : kind === "pdf" ? (
           <PdfViewer bytes={state.bytes} title={name} />
         ) : state.text !== undefined && kind === "text" ? (
-          <pre
-            data-file-preview-body
-            className="px-8 py-10 font-mono text-body-sm leading-6 whitespace-pre-wrap break-words text-foreground sm:px-12 sm:py-12"
-          >
-            {state.text}
-          </pre>
+          <Suspense fallback={loadingPreview}>
+            <TextArtifactPreview text={state.text} name={name} />
+          </Suspense>
         ) : state.text !== undefined ? (
           <article
             data-file-preview-body
@@ -375,18 +386,26 @@ type PlayableArtifactProps = ArtifactFileCardProps & {
 function AudioArtifactPreview({ onDownload, ...props }: PlayableArtifactProps) {
   const { t } = useLingui();
   const { name } = props;
-  const { state, loadMedia } = useArtifactPlayback(props);
+  const { state, loadMedia, playbackFailed } = useArtifactPlayback(props);
   const audio = useRef<HTMLAudioElement>(null);
+  function applyRate() {
+    if (audio.current) audio.current.playbackRate = speechRate.get();
+  }
   useEffect(() => {
     if (state.status !== "ready") return;
     const player = audio.current;
+    applyRate();
+    const unsubscribe = speechRate.subscribe(applyRate);
     void bestEffort("Start attachment audio", player?.play());
-    return () => player?.pause();
+    return () => {
+      unsubscribe();
+      player?.pause();
+    };
   }, [state]);
 
   return (
     <>
-      <div className="flex items-center gap-3">
+      <div className="flex items-center gap-1.5">
         {state.status !== "ready" ? (
           <Button
             variant="ghost"
@@ -400,6 +419,7 @@ function AudioArtifactPreview({ onDownload, ...props }: PlayableArtifactProps) {
           </Button>
         ) : null}
         <span className="min-w-0 flex-1 truncate text-body font-medium">{name}</span>
+        <SpeechRateButton />
         <Button
           variant="ghost"
           size="icon-lg"
@@ -420,8 +440,12 @@ function AudioArtifactPreview({ onDownload, ...props }: PlayableArtifactProps) {
         // biome-ignore lint/a11y/useMediaCaption: Attachment playback has no caption track supplied by the author.
         <audio
           ref={audio}
+          onError={playbackFailed}
+          onLoadedMetadata={applyRate}
+          onPlay={applyRate}
           src={state.src}
           controls
+          controlsList="noplaybackrate"
           preload="metadata"
           aria-label={name}
           className="mt-3 w-full"
@@ -565,7 +589,7 @@ function formatSize(bytes: number): string {
   const size = parts.amount;
   switch (parts.unit) {
     case "B":
-      return translate`${size} B`;
+      return translate`${ph({ size })} B`;
     case "KB":
       return translate`${parts.amount} KB`;
     case "MB":

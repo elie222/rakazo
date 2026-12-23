@@ -19,6 +19,7 @@ vi.mock("../native/native-controls", () => ({ iosAtLeast: () => false }));
 vi.mock("../appearance/appearance", () => ({ mobileTokens: () => ({}) }));
 vi.mock("../native/native", () => ({
   native: {},
+  useMobileTokens: () => ({}),
   useThemedStyles: (create: () => unknown) => create(),
 }));
 vi.mock("../platform/app-foreground", () => ({ useAppForeground: () => true }));
@@ -36,11 +37,17 @@ vi.mock("../../components/bots/bot-template-icon", () => ({ BotTemplateIcon: () 
 vi.mock("../../components/integrations/plugin-icon", () => ({ PluginIcon: () => null }));
 vi.mock("../../components/ui/row-accessories", () => ({ Chevron: () => null }));
 vi.mock("../../components/integrations/skill-symbol", () => ({ SkillSymbol: () => null }));
+vi.mock("../../components/native/native-symbol", () => ({ NativeSymbol: () => null }));
 vi.mock("../../components/ui/load-failure", () => ({
   LoadFailure: ({ message, onRetry }: { message: string; onRetry: () => void }) => (
-    <button type="button" onClick={onRetry}>
-      {message}
-    </button>
+    <div>
+      <button type="button" onClick={onRetry}>
+        {message}
+      </button>
+      <button type="button" onClick={onRetry}>
+        Retry
+      </button>
+    </div>
   ),
 }));
 vi.mock("../../components/native/native-action-button", () => ({
@@ -59,7 +66,12 @@ vi.mock("react-native", () => {
     Pressable: ({ children }: { children?: ReactNode }) => <div>{children}</div>,
     ActivityIndicator: () => <span role="status" />,
     TextInput: () => null,
+    Platform: {
+      OS: "ios",
+      select: <T,>(values: { ios?: T; default?: T }) => values.ios ?? values.default,
+    },
     StyleSheet: { create: (styles: unknown) => styles },
+    useWindowDimensions: () => ({ width: 390, height: 844, scale: 2, fontScale: 1 }),
   };
 });
 

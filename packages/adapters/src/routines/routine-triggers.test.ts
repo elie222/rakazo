@@ -57,7 +57,7 @@ describe("toolEventsFromArg", () => {
 
   it("refuses unknown fields and senders the editor does not offer", () => {
     expect(toolEventsFromArg({ cron: "0 9 * * *" })).toEqual({
-      error: "on takes webhook, git, chat or email, not cron.",
+      error: "on takes webhook, git, chat, email or event, not cron.",
     });
     expect(toolEventsFromArg({ email: "anyone" })).toEqual({
       error: 'on.email is "owner" or "domain".',
@@ -290,6 +290,21 @@ describe("eventFiltersAfterUpdate", () => {
     expect(replaced(null)).toEqual({ webhook: { contains: ["deploy"] } });
     expect(replaced({ kind: "files" } as never)).toEqual({ webhook: { contains: ["deploy"] } });
     expect(replaced(tracked)).toBeUndefined();
+  });
+
+  it("drops a chat condition when the routine switches chat apps, unless one is sent", () => {
+    const chatted = {
+      ...broken,
+      webhookEnabled: false,
+      messageProvider: "slack",
+      eventFilters: { chat: { where: { from: ["U123"] } } },
+      watch: null,
+    };
+    const switched = { ...chatted, messageProvider: "teams" };
+    expect(eventFiltersAfterUpdate(chatted, undefined, switched)).toEqual({});
+    expect(eventFiltersAfterUpdate(chatted, undefined, chatted)).toBeUndefined();
+    const requested = { chat: { contains: ["standup"] } };
+    expect(eventFiltersAfterUpdate(chatted, requested, switched)).toEqual(requested);
   });
 
   it("saves the conditions sent with a watch that replaces an unreadable one", () => {

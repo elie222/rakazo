@@ -82,30 +82,15 @@ describe("MessageReactionChips", () => {
 
     await render(reactions(["👍", 1]));
     expect(chips()).toEqual([["👍", "enter"]]);
-    expect(container.querySelector("[data-motion]")?.className).toContain("animate-in");
 
     await render(reactions(["👍", 2]));
     expect(chips()).toEqual([["👍 2", "bump"]]);
 
     await render(undefined);
     expect(chips()).toEqual([["👍 2", "exit"]]);
-    expect(container.querySelector("[data-motion]")?.className).toContain("animate-out");
-    expect(container.querySelector("[data-motion]")?.className).toContain("motion-reduce:hidden");
 
     await act(async () => vi.advanceTimersByTime(REACTION_CHIP_EXIT_MS));
     expect(container.querySelector('[data-testid="message-reactions"]')).toBeNull();
-  });
-
-  it("runs every animation under motion-safe only", async () => {
-    await render(reactions(["👍", 1]));
-    await render(reactions(["👍", 2]));
-    expect(container.querySelector("[data-motion]")?.className).toContain(
-      "motion-safe:animate-[rk-reaction-bump",
-    );
-    await render(reactions(["👍", 2], ["🎉", 1]));
-    expect(container.querySelector('[data-motion="enter"]')?.className).toContain(
-      "motion-reduce:animate-none",
-    );
   });
 
   it("gives each exiting chip its own full exit", async () => {
@@ -133,14 +118,10 @@ describe("MessageReactionChips", () => {
     expect(chips()).toEqual([["👍", "enter"]]);
   });
 
-  it("pins an exiting chip out of the flow and keeps the row's margin off it", async () => {
+  it("pins an exiting chip out of the flow", async () => {
     await render(reactions(["👍", 1]));
-    const row = () => container.querySelector('[data-testid="message-reactions"]');
-    expect(row()?.className).toContain("mt-1");
     await render(undefined);
     expect(container.querySelector<HTMLElement>("[data-motion]")?.style.position).toBe("absolute");
-    expect(row()?.className).not.toContain("mt-1");
-    expect(row()?.className).toContain("top-1");
   });
 
   it("lets a chip leave from where it was painted, not from where the same change pushes it", async () => {

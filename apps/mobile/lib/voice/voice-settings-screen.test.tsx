@@ -66,6 +66,7 @@ vi.mock("./voice", () => ({ speakText: vi.fn() }));
 vi.mock("../appearance/appearance", () => ({ mobileTokens: () => ({ destructive: "red" }) }));
 vi.mock("../native/native", () => ({
   native: {},
+  useMobileTokens: () => ({ destructive: "red" }),
   useThemedStyles: (factory: () => unknown) => factory(),
 }));
 vi.mock("../../components/ui/row-accessories", () => ({
@@ -153,6 +154,10 @@ vi.mock("react-native", () => {
         {children}
       </button>
     ),
+    Platform: {
+      OS: "ios",
+      select: <T,>(values: { ios?: T; default?: T }) => values.ios ?? values.default,
+    },
     StyleSheet: { create: (styles: unknown) => styles },
     useWindowDimensions: () => ({ fontScale: 1 }),
   };
@@ -451,4 +456,94 @@ it("picks a listed speech model and moves to a voice the new model has", async (
   expect(calls.some(([method]) => method === "voice/setVoice")).toBe(false);
   expect(button("Voxtral")?.getAttribute("aria-pressed")).toBe("true");
   expect(button("en_paul")?.getAttribute("aria-pressed")).toBe("true");
+});
+
+it("lists This device after voice providers and warns about quality only when selected", async () => {
+  await render();
+  const labels = [...container.querySelectorAll("button")].map((node) => node.textContent);
+  expect(labels.indexOf("ElevenLabs")).toBeLessThan(labels.indexOf("This device"));
+  expect(container.textContent).not.toContain("System voice quality varies by device");
+
+  mocks.loadDevice.mockResolvedValue(true);
+  mocks.focused = false;
+  await render();
+  mocks.focused = true;
+  await render();
+  expect(container.textContent).toContain("System voice quality varies by device");
+});
+
+it("picks the call model and offers the voices it speaks", async () => {
+  const catalog = [
+    {
+      id: "openai",
+      name: "OpenAI",
+      description: "",
+      realtime: true,
+      realtimeModels: [
+        { id: "gpt-realtime", label: "GPT Realtime" },
+        { id: "gpt-live", label: "GPT Live 1.2" },
+        { id: "gpt-live-1.1", label: "GPT Live 1.1" },
+      ],
+    },
+  ];
+  let newest = false;
+  let offline = false;
+  const calls: Array<[string, unknown]> = [];
+  const credential = () => ({
+    id: "cred",
+    provider: "openai",
+    voiceId: newest ? "senda" : "marin",
+    ...(newest ? { realtimeModel: "gpt-live" } : {}),
+  });
+  mocks.rpc = async (method, input) => {
+    calls.push([method, input]);
+    if (method === "voice/catalog") return catalog;
+    if (method === "voice/credentials") return [credential()];
+    if (method === "voice/status")
+      return { configured: true, ready: true, provider: "openai", voiceId: "marin" };
+    if (method === "voice/voices" && offline) throw new Error("connection lost");
+    if (method === "voice/voices")
+      return newest ? [{ id: "senda", label: "Senda" }] : [{ id: "marin", label: "Marin" }];
+    if (method === "voice/setRealtimeModel") {
+      newest = (input as { realtimeModel: string }).realtimeModel === "gpt-live";
+      return credential();
+    }
+    return [];
+  };
+  await render();
+  const pressed = (label: string) =>
+    [...container.querySelectorAll("button")]
+      .find((node) => node.textContent?.startsWith(label))
+      ?.getAttribute("aria-pressed");
+  const pick = (label: string) =>
+    act(async () =>
+      [...container.querySelectorAll("button")]
+        .find((node) => node.textContent?.startsWith(label))!
+        .click(),
+    );
+  expect(pressed("GPT Realtime")).toBe("true");
+
+  await pick("GPT Live 1.2");
+
+  expect(calls).toContainEqual([
+    "voice/setRealtimeModel",
+    { provider: "openai", scope: "account", realtimeModel: "gpt-live" },
+  ]);
+  expect(pressed("GPT Live 1.2")).toBe("true");
+  expect(pressed("Senda")).toBe("true");
+  expect(pressed("Marin")).toBeUndefined();
+
+  await pick("GPT Realtime");
+  expect(pressed("GPT Realtime")).toBe("true");
+  expect(pressed("Marin")).toBe("true");
+
+  offline = true;
+  await pick("GPT Live 1.2");
+  expect(pressed("Marin")).toBeUndefined();
+  expect(container.textContent).toContain("connection lost");
+
+  // Reopening paints from the cache, which must not hold the old model's voices either.
+  await act(async () => root.render(null));
+  await render();
+  expect(pressed("Marin")).toBeUndefined();
 });

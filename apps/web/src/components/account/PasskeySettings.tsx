@@ -1,5 +1,5 @@
 import { Trans, useLingui } from "@lingui/react/macro";
-import { Button, Input, toast } from "@rakazo/ui-web";
+import { Button, FormActions, Input, toast } from "@rakazo/ui-web";
 import { Pencil, Trash2 } from "lucide-react";
 import { useEffect, useState } from "react";
 import { authClient } from "../../lib/auth/auth";
@@ -141,12 +141,19 @@ function PasskeyList({ onRetry }: { onRetry: () => void }) {
                     }}
                     className="flex-1"
                   />
-                  <Button type="submit" size="sm" disabled={pending || !renaming.name.trim()}>
-                    <Trans>Save</Trans>
-                  </Button>
-                  <Button type="button" variant="ghost" size="sm" onClick={() => setRenaming(null)}>
-                    <Trans>Cancel</Trans>
-                  </Button>
+                  <FormActions className="shrink-0">
+                    <Button
+                      type="button"
+                      variant="ghost"
+                      size="sm"
+                      onClick={() => setRenaming(null)}
+                    >
+                      <Trans>Cancel</Trans>
+                    </Button>
+                    <Button type="submit" size="sm" disabled={pending || !renaming.name.trim()}>
+                      <Trans>Save</Trans>
+                    </Button>
+                  </FormActions>
                 </form>
               ) : (
                 <>
@@ -166,11 +173,10 @@ function PasskeyList({ onRetry }: { onRetry: () => void }) {
                     <Pencil />
                   </Button>
                   <Button
-                    variant="ghost"
+                    variant="destructive-ghost"
                     size="icon"
                     aria-label={t`Delete`}
                     disabled={pending}
-                    className="text-muted-foreground hover:bg-destructive/10 hover:text-destructive active:bg-destructive/20 dark:hover:bg-destructive/20 dark:active:bg-destructive/30"
                     onClick={() => setDeleting(passkey)}
                   >
                     <Trash2 />

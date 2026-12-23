@@ -1,5 +1,5 @@
 import type { Routine, RpcInput } from "@rakazo/contracts";
-import { errorCode } from "@rakazo/core";
+import { abortableDelay, errorCode } from "@rakazo/core";
 import { fetchFresh, writeSaved } from "@rakazo/core/query";
 import type { QueryFunction } from "@tanstack/react-query";
 import { hashKey, useQuery } from "@tanstack/react-query";
@@ -35,7 +35,8 @@ function routinesQuery(botId: string) {
       return await read.queryFn(context);
     } catch (error) {
       if (context.signal.aborted) throw error;
-      await new Promise((resolve) => setTimeout(resolve, ROUTINES_RETRY_MS));
+      await abortableDelay(ROUTINES_RETRY_MS, context.signal);
+      if (context.signal.aborted) throw error;
       return read.queryFn(context);
     }
   };
@@ -47,6 +48,10 @@ function oldestFirst(rows: Routine[]): Routine[] {
   return [...rows].sort(
     (a, b) => Date.parse(a.createdAt) - Date.parse(b.createdAt) || a.id.localeCompare(b.id),
   );
+}
+
+function rememberPendingRead(botId: string, queryKey: readonly unknown[]) {
+  if (queryClient.isFetching({ queryKey, exact: true })) skippedReads.set(hashKey(queryKey), botId);
 }
 
 function countWrite(scope: string, change: 1 | -1) {
@@ -98,6 +103,7 @@ export function setRoutineActive(
   toggleErrors.set(id, onError);
   let toggle = saving.has(id) ? toggles.get(id) : undefined;
   if (!toggle) {
+    rememberPendingRead(botId, queryKey);
     // The server, account and space of the tap, not of whenever the save gets to run.
     const requestContext = captureApiRequestContext();
     requestContext.catch(() => undefined);
@@ -107,7 +113,7 @@ export function setRoutineActive(
         (rows ?? []).map((row) => (row.id === routine.id ? change(row) : row)),
       );
     toggle = createQueuedSave(routine.active, {
-      onChange: (value) => void patch((row) => ({ ...row, active: value, scheduleDelayed: false })),
+      onChange: (value) => void patch((row) => ({ ...row, active: value })),
       save: async (value) => {
         const context = await requestContext;
         // Signed out or switched since the tap: that list is gone, so nothing is sent.
@@ -153,6 +159,7 @@ export async function saveBotRoutine(
   const scope = hashKey(queryKey);
   const requestContext = captureApiRequestContext();
   requestContext.catch(() => undefined);
+  rememberPendingRead(botId, queryKey);
   countWrite(scope, 1);
   try {
     await queryClient.cancelQueries({ queryKey, exact: true });
@@ -191,6 +198,7 @@ export async function removeBotRoutine(botId: string, routineId: string): Promis
   // The server, account and space of the confirmation, as for a switch save.
   const requestContext = captureApiRequestContext();
   requestContext.catch(() => undefined);
+  rememberPendingRead(botId, queryKey);
   countWrite(scope, 1);
   try {
     await queryClient.cancelQueries({ queryKey, exact: true });

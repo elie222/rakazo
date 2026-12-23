@@ -37,6 +37,8 @@ export function createByokPlanChanger({
         throw new ClientError("FORBIDDEN", "This Space changed organizations. Open billing again.");
       const stored = await billingAccountForOrganization(prisma, organizationId);
       if (!stored) throw new ClientError("NOT_FOUND", "No billing account");
+      if (stored.storePurchaseToken)
+        throw new ClientError("CONFLICT", "Manage your subscription in the app store.");
       // Decide from the provider, in case a webhook has yet to reach the app.
       await sync(stored.customerId);
       const account = await billingAccountForOrganization(prisma, organizationId);

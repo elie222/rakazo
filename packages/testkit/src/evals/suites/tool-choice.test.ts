@@ -264,7 +264,7 @@ describe("tool-choice grading", () => {
     const base = { id: "x", area: "settings", kind: "guard", prompt: "p", purpose: "p" } as const;
     for (const others of [
       { calls: [{ tool: "spawn_bot", args: { instructions: "*" } }] },
-      { anyOf: [{ tool: "skill_create", args: { description: "*" } }] },
+      { anyOf: [{ tool: "skill_manage", args: { description: "*" } }] },
       { calls: [{ tool: "update_bot", args: { bot_id: "*", instructions: "*" } }] },
     ]) {
       const scenario = toolChoiceEvalCase({ ...base, expect: others });
@@ -439,7 +439,7 @@ describe("tool-choice grading", () => {
       purpose: "p",
       group: { name: "Ops", members: { Mira: "Runs infrastructure." } },
       prompt: "Hi",
-      expect: { notCalls: ["post_to_group"] },
+      expect: { notCalls: ["message_group"] },
     });
     expect(scenario.group).toEqual({
       name: "Ops",
@@ -447,6 +447,34 @@ describe("tool-choice grading", () => {
       roles: { Mira: "Runs infrastructure." },
       directChat: true,
     });
+  });
+
+  it("validates created-intro cases and marks creation as the judge sender", () => {
+    const base = {
+      id: "intro-test",
+      area: "bot-intro",
+      kind: "control" as const,
+      purpose: "p",
+      prompt: "Created with clear profile.",
+      from: { created: true as const },
+      expect: { replyMeans: "Asks what to tackle first." },
+    };
+    const scenario = toolChoiceEvalCase(base);
+    expect(scenario.steps).toEqual([{ createdIntro: true }]);
+    expect(scenario.judge!(evidence({ text: "What first?" })).evidence).toMatchObject({
+      sender:
+        "bot creation (no user message; the bot saw only its initial profile and creation prompt)",
+    });
+    expect(ToolChoiceCaseSchema.safeParse({ ...base, priorTurns: ["Hi"] }).success).toBe(false);
+    expect(ToolChoiceCaseSchema.safeParse({ ...base, clearBeforePrompt: true }).success).toBe(
+      false,
+    );
+    expect(ToolChoiceCaseSchema.safeParse({ ...base, bot: { autoSpeak: true } }).success).toBe(
+      false,
+    );
+    expect(
+      ToolChoiceCaseSchema.safeParse({ ...base, bot: { thinkingLevel: "high" } }).success,
+    ).toBe(false);
   });
 
   it("calibrates the judge against passing and failing references", () => {

@@ -42,6 +42,7 @@ function setup(stream: AsyncIterable<ProcessEvent>) {
     thread: { id: "thread-1" },
     context: {},
     secrets: ["hunter2"],
+    providers: {},
     tools: { offered: [{ name: "shell" }, { name: "browser_snapshot" }] },
     computer: {
       mode: "personal",

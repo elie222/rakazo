@@ -1,8 +1,14 @@
-import { readdirSync, readFileSync } from "node:fs";
+import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
-import { applyTranslations, findMismatches, listGaps, translationsOf } from "./catalog-gaps.ts";
+import {
+  applyTranslations,
+  catalogLocales,
+  findMismatches,
+  listGaps,
+  translationsOf,
+} from "./catalog-gaps.ts";
 
 const LOCALES = fileURLToPath(new URL("../../../packages/i18n/locales", import.meta.url));
 
@@ -97,7 +103,7 @@ describe("catalog gaps", () => {
   });
 
   it("writes every real translation back exactly as Lingui formats it", () => {
-    for (const locale of readdirSync(LOCALES)) {
+    for (const locale of catalogLocales(LOCALES)) {
       const catalog = readFileSync(join(LOCALES, locale, "messages.po"), "utf8");
       const blanked = catalog
         .split("\n\n")
@@ -124,6 +130,28 @@ describe("catalog gaps", () => {
       "{0, plural, one {# file} other {# files}}": "{0, plural, one {# Datei} other {# Dateien}}",
     });
     expect(findMismatches(good, sourceTranslations)).toEqual([]);
+  });
+
+  it("given the English catalog, skips translations that break a placeholder", () => {
+    const {
+      po: filled,
+      filled: count,
+      rejected,
+    } = applyTranslations(
+      po,
+      {
+        "Open <0>{name}</0>": "{name} öffnen",
+        "verb\u0004Run": "Ausführen",
+      },
+      sourceTranslations,
+    );
+    expect([count, rejected]).toEqual([1, 1]);
+    expect(filled).toContain('msgid "Open <0>{name}</0>"\nmsgstr ""');
+  });
+
+  it("lists an explicit id's English text from the English catalog", () => {
+    const blank = explicitSource.replace("Trial ends {day}", "");
+    expect(listGaps(blank, translationsOf(explicitSource))[0]?.english).toBe("Trial ends {day}");
   });
 
   it("checks an explicit id against the English source text", () => {

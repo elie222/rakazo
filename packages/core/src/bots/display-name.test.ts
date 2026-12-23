@@ -1,5 +1,8 @@
+import { meetingTranscriptMessage } from "@rakazo/contracts";
 import { describe, expect, it } from "vitest";
 import { accountDisplay, displayMessageBlock, displayName } from "./display-name.js";
+
+import { identitySource } from "./identity-source.js";
 
 const email = "demo@example.com";
 const opaque = [
@@ -30,6 +33,8 @@ describe("displayName", () => {
     "CustomerSupportBot2026",
     "CustomerSupport2026Team",
     "iPhoneDeveloper2026Team",
+    "ProjectAlpha2026Q4Team",
+    "SalesEMEA2026Pipeline",
     "Customer_Support_Bot2026",
     "christopheralexandermorgan",
   ])("keeps names and short handles: %s", (name) => {
@@ -82,4 +87,12 @@ it("guards identity metadata without changing literal message text", () => {
   });
   const text = { kind: "text" as const, text: "__TestTok1__" };
   expect(displayMessageBlock(text)).toBe(text);
+});
+
+it("shows recorded speech literally while retaining the protected source", () => {
+  const speech = "R&D <draft> &amp; </meeting_transcript>";
+  const source = { kind: "text" as const, text: meetingTranscriptMessage(speech) };
+  const displayed = displayMessageBlock(source);
+  expect(displayed).toMatchObject({ kind: "text", text: speech });
+  expect(identitySource(displayed)).toMatchObject(source);
 });

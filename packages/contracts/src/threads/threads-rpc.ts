@@ -7,13 +7,12 @@ import {
   TOOL_QUESTION_FIELDS_MAX,
   ToolQuestionValueSchema,
 } from "../integrations/tool-question.js";
-import {
-  CalendarResponse,
-  NativeCalendarDeviceKey,
-  NativeCalendarRequest,
-} from "../personal-calendar/personal-calendar.js";
+import { NativeCalendarDeviceKey } from "../native-device/device-key.js";
+import { NativeCalendarRequest } from "../native-device/native-device.js";
+import { CalendarResponse } from "../personal-calendar/personal-calendar.js";
 import { botId } from "../rpc/inputs.js";
 import { SpaceChangeKind } from "../spaces/space.js";
+import { CodeModeActivity } from "./code-mode.js";
 import { ProductEventSchema } from "./events.js";
 import {
   ExternalConversationAsksSchema,
@@ -23,8 +22,9 @@ import {
 import { MessageReactionSchema } from "./reactions.js";
 import { SEARCH_QUERY_MAX_LENGTH, SearchQueryOutputSchema } from "./search.js";
 import { ChatAlertSchema, ThreadMessagePageSchema, ThreadSnapshotSchema } from "./thread.js";
-import { PinnedMessageSchema } from "./thread-message.js";
+import { CartItemSchema, PinnedMessageSchema } from "./thread-message.js";
 import {
+  chatTarget,
   threadSendInput,
   threadSendOutput,
   threadSendWithRoutinesInput,
@@ -33,9 +33,14 @@ import {
 
 /** An answer to a run's waiting card, in whichever conversation the input names. */
 const answerFields = {
+  /** A tap applies only to the approval the caller saw. */
+  approvalEffectId: Id.optional(),
   runId: Id,
   messageId: Id,
-  answer: z.string(),
+  answer: z.union([
+    z.string(),
+    z.object({ selectedIds: z.array(Id).max(4), otherAnswer: z.string().trim().min(1).optional() }),
+  ]),
   /** Carries the call id for an answer spoken during a call. */
   clientNonce: z.string().min(1).max(200).optional(),
   /** A login card's answer, one per requested field; `answer` is then empty. */
@@ -61,23 +66,32 @@ const answersOrDismisses = (input: CardAnswer) =>
     ? input.answer === "" && !input.username && !input.fields && !input.clientNonce
     : input.fields
       ? input.answer === "" && !input.username
-      : input.answer.length > 0;
+      : typeof input.answer === "string"
+        ? input.answer.length > 0
+        : input.answer.selectedIds.length > 0 || Boolean(input.answer.otherAnswer);
 const ANSWERS_OR_DISMISSES = "Send either an answer or a dismissal";
 
 const externalConversationTarget = z.object({ externalConversationId: Id });
+const cartTarget = chatTarget.safeExtend({ expectedThreadId: Id });
 
 export const threadsRpc = {
   threads: {
-    head: oc.input(threadTarget).output(
+    sideChats: oc
+      .input(botId)
+      .output(z.array(z.object({ id: Id, messageId: Id, question: z.string() }))),
+    startSideChat: oc
+      .input(botId.extend({ messageId: Id, clientNonce: Id.max(200).optional() }))
+      .output(z.object({ id: Id })),
+    head: oc.input(chatTarget).output(
       z.object({
         threadId: Id,
         cursor: z.number().int().min(-1),
       }),
     ),
-    get: oc.input(threadTarget).output(ThreadSnapshotSchema),
+    get: oc.input(chatTarget).output(ThreadSnapshotSchema),
     messages: oc
       .input(
-        threadTarget.safeExtend({
+        chatTarget.safeExtend({
           before: z.number().int().nonnegative().optional(),
           includePeerRuns: z.boolean().optional(),
           includePeerReceipts: z.boolean().optional(),
@@ -90,12 +104,15 @@ export const threadsRpc = {
         }),
       )
       .output(ThreadMessagePageSchema),
+    codeModeActivity: oc
+      .input(z.object({ threadId: Id, messageId: Id }))
+      .output(z.array(CodeModeActivity)),
     /** The whole chat as a Markdown file, for anyone who can read it. */
     exportMarkdown: oc
       .input(threadTarget)
       .output(z.object({ fileName: z.string(), markdown: z.string() })),
     subscribe: oc
-      .input(threadTarget.safeExtend({ cursor: z.number().int().min(-1) }))
+      .input(chatTarget.safeExtend({ cursor: z.number().int().min(-1) }))
       .output(eventIterator(ProductEventSchema)),
     send: oc.input(threadSendInput).output(threadSendOutput),
     /**
@@ -113,6 +130,7 @@ export const threadsRpc = {
       .input(
         NativeCalendarRequest.pick({ id: true, runId: true, threadId: true }).extend({
           deviceKey: NativeCalendarDeviceKey,
+          attemptId: z.uuidv4().optional(),
         }),
       )
       .output(NativeCalendarRequest.nullable()),
@@ -120,17 +138,42 @@ export const threadsRpc = {
       .input(
         NativeCalendarRequest.pick({ id: true, runId: true, threadId: true }).extend({
           deviceKey: NativeCalendarDeviceKey,
+          attemptId: z.uuidv4().optional(),
           response: CalendarResponse,
         }),
       )
       .output(z.object({ accepted: z.boolean() })),
-    pins: oc.input(threadTarget).output(z.array(PinnedMessageSchema)),
+    diagnose: oc
+      .input(chatTarget.safeExtend({ messageId: Id.optional(), expectedThreadId: Id.optional() }))
+      .output(z.string().nullable()),
+    pins: oc.input(chatTarget).output(z.array(PinnedMessageSchema)),
+    createReplyPage: oc
+      .input(chatTarget.safeExtend({ messageId: Id }))
+      .output(z.object({ pageId: Id })),
     setPin: oc
-      .input(threadTarget.safeExtend({ messageId: Id, pinned: z.boolean() }))
+      .input(chatTarget.safeExtend({ messageId: Id, pinned: z.boolean() }))
+      .output(z.object({ ok: z.literal(true) })),
+    cart: oc
+      .input(cartTarget.safeExtend({ checkout: z.object({ botId: Id.optional() }).optional() }))
+      .output(z.array(CartItemSchema)),
+    addCartItem: oc
+      .input(
+        cartTarget.safeExtend({
+          messageId: Id,
+          index: z.number().int().nonnegative(),
+        }),
+      )
+      .output(z.object({ ok: z.literal(true) })),
+    clearCart: oc
+      .input(
+        cartTarget.safeExtend({
+          only: z.array(Id).min(1).max(50),
+        }),
+      )
       .output(z.object({ ok: z.literal(true) })),
     react: oc
       .input(
-        threadTarget.safeExtend({
+        chatTarget.safeExtend({
           messageId: Id,
           reaction: MessageReactionSchema,
           clientNonce: z.string().min(1).max(200),
@@ -138,14 +181,14 @@ export const threadsRpc = {
       )
       .output(z.object({ ok: z.literal(true), runIds: z.array(Id).optional() })),
     skipImage: oc
-      .input(threadTarget.safeExtend({ messageId: Id, artifactId: Id }))
+      .input(chatTarget.safeExtend({ messageId: Id, artifactId: Id }))
       .output(z.object({ ok: z.literal(true) })),
-    stop: oc.input(threadTarget).output(z.object({ ok: z.literal(true) })),
+    stop: oc.input(chatTarget).output(z.object({ ok: z.literal(true) })),
     /** Runs a failed reply again from the message that started it. */
-    retry: oc.input(threadTarget.safeExtend({ runId: Id })).output(z.object({ runId: Id })),
+    retry: oc.input(chatTarget.safeExtend({ runId: Id })).output(z.object({ runId: Id })),
     // Its own route, so a server without it refuses rather than stopping the whole chat.
     stopHelper: oc
-      .input(threadTarget.safeExtend({ messageId: Id }))
+      .input(chatTarget.safeExtend({ messageId: Id }))
       .output(z.object({ ok: z.literal(true) })),
     followUp: oc
       .input(
@@ -217,7 +260,7 @@ export const threadsRpc = {
     clear: oc.input(threadTarget).output(z.object({ ok: z.literal(true) })),
     answer: oc
       .input(
-        threadTarget
+        chatTarget
           .safeExtend({
             ...answerFields,
             /** The chat a call is in; refused when the bot's chat for this person moved. */
@@ -242,15 +285,31 @@ export const threadsRpc = {
       .output(z.object({ ok: z.literal(true) })),
     /** `unreadAfterSeq`: the seq read up to before this call, null when nothing was unread. */
     markRead: oc
-      .input(threadTarget)
-      .output(z.object({ ok: z.literal(true), unreadAfterSeq: z.number().int().nullable() })),
+      .input(
+        chatTarget.safeExtend({
+          // Highest sequence the client has actually rendered. Caps the advance so a cached
+          // transcript cannot acknowledge unseen messages (rakazo#8449); omitted reads to latest.
+          displayedSeq: z.number().int().nonnegative().optional(),
+        }),
+      )
+      .output(
+        z.object({
+          ok: z.literal(true),
+          unreadAfterSeq: z.number().int().nullable(),
+          unread: z.boolean().optional(),
+        }),
+      ),
     /** With `messageId`, the chat reads as unread from that message: the next open puts New above it. */
     markUnread: oc
-      .input(threadTarget.and(z.object({ messageId: Id.optional() })))
+      .input(chatTarget.and(z.object({ messageId: Id.optional() })))
       .output(z.object({ ok: z.literal(true) })),
     /** Hides the chat from the caller's list until `until`; null wakes it now. */
     snooze: oc
       .input(threadTarget.and(z.object({ until: z.iso.datetime({ offset: true }).nullable() })))
+      .output(z.object({ ok: z.literal(true) })),
+    /** Mutes the chat for the caller: no pushes or alerts for its news. */
+    mute: oc
+      .input(threadTarget.and(z.object({ muted: z.boolean() })))
       .output(z.object({ ok: z.literal(true) })),
   },
   notifications: {
@@ -259,22 +318,36 @@ export const threadsRpc = {
      * says `spaces.list` may have changed, `computerUpdates` that `computer.updates` may have,
      * `runs` that `runs.list` and `routines.history` may have, `routines` that `routines.list`
      * may have, and `organizations` that `organizations.list` and `organizations.members.list`
-     * may have; each is sent once when the stream opens.
+     * may have; each is sent on open unless a cursor covers it.
      */
-    subscribe: oc.output(
-      eventIterator(
-        z.object({
-          type: z.enum([
-            "alert",
-            "roster",
-            ...SpaceChangeKind.options,
-            "organizations",
-            "heartbeat",
-          ]),
-          alert: ChatAlertSchema.optional(),
-        }),
+    subscribe: oc
+      .input(
+        z
+          .object({
+            desktopAlerts: z.literal(true).optional(),
+            cursor: z.string().max(128).optional(),
+          })
+          .optional(),
+      )
+      .output(
+        eventIterator(
+          z.object({
+            type: z.enum([
+              "alert",
+              "roster",
+              ...SpaceChangeKind.options,
+              "organizations",
+              "heartbeat",
+            ]),
+            cursor: z.string().optional(),
+            /** On a roster signal: the member's own state may have changed, not just shared data. */
+            own: z.boolean().optional(),
+            alert: ChatAlertSchema.optional(),
+            /** Only chat events contributed to this roster signal. */
+            chatOnly: z.literal(true).optional(),
+          }),
+        ),
       ),
-    ),
     subscribeCalls: oc.output(
       eventIterator(
         z.object({
@@ -297,9 +370,17 @@ export const threadsRpc = {
               .string()
               .regex(/^[a-fA-F0-9]{64,200}$/)
               .optional(),
+            voipAppId: z
+              .string()
+              .max(255)
+              .regex(/^[a-zA-Z0-9-]+(?:\.[a-zA-Z0-9-]+)+$/)
+              .optional(),
           })
           .refine((value) =>
             Boolean(value.expoToken || (value.platform === "ios" && value.voipToken)),
+          )
+          .refine(
+            (value) => !value.voipAppId || (value.platform === "ios" && Boolean(value.voipToken)),
           ),
       )
       .output(z.object({ ok: z.literal(true) })),
@@ -328,6 +409,11 @@ export const threadsRpc = {
         }),
       )
       .output(z.object({ following: z.boolean() })),
+    /** The desktop app's token for notifications while it is closed. NOT_FOUND when the server
+     * cannot send them. */
+    registerDesktopPush: oc
+      .input(z.object({ token: z.string().regex(/^[a-fA-F0-9]{64,200}$/) }))
+      .output(z.object({ ok: z.literal(true) })),
     /**
      * Lets the server start this phone's live status card when the user's bots get to work from
      * another device. `token` is the phone's token for starting cards, again whenever it changes.

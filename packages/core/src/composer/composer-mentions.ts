@@ -1,10 +1,22 @@
-import type { BotAvatarSet, Connection, ConnectionCatalogItem } from "@rakazo/contracts";
+import type {
+  BotAvatarSet,
+  Connection,
+  ConnectionCatalogItem,
+  MentionTargetInput,
+} from "@rakazo/contracts";
 import { displayName } from "../bots/display-name.js";
 import type { CronLabels } from "../routines/schedule.js";
 import { ENGLISH_CRON_LABELS, formatCron } from "../routines/schedule.js";
-import { CJK_CHAR, everyoneWords, mentionSpans } from "./group-mentions.js";
+import { CJK_CHAR, everyoneWords, mentionSpans, mentionStandsAlone } from "./group-mentions.js";
 
-export const COMPOSER_MENTION_KINDS = ["bot", "group", "routine", "connector", "everyone"] as const;
+export const COMPOSER_MENTION_KINDS = [
+  "bot",
+  "group",
+  "routine",
+  "connector",
+  "person",
+  "everyone",
+] as const;
 
 export type ComposerMentionKind = (typeof COMPOSER_MENTION_KINDS)[number];
 
@@ -25,11 +37,17 @@ export type ComposerMention = {
   /** Connected connection row id when kind is connector + connected. */
   connectionId?: string;
   authStatus?: "connected" | "needs_auth";
+  /** App logo URL for connector mentions when available. */
+  logo?: string | null;
   /** On `everyone`: the words that name it in this group (see everyoneWords). */
   aliases?: readonly string[];
   /** Catalog position before promoting group members for the empty picker. */
   searchOrder?: number;
 };
+
+export function canMentionTeammates(bot?: { conversationMode?: string; access?: string }) {
+  return bot?.conversationMode === "shared" && bot.access !== "selected";
+}
 
 export type MentionPickerBot = {
   id: string;
@@ -50,48 +68,70 @@ export type MentionPickerConnector = {
   name: string;
   authStatus: "connected" | "needs_auth";
   connectionId?: string;
+  logo?: string | null;
 };
 
+function catalogLogoFor(
+  row: Pick<Connection, "displayName" | "provider"> & { connectorId?: string },
+  catalog: readonly (Pick<ConnectionCatalogItem, "slug" | "name"> & {
+    connectorId?: string;
+    logo?: string | null;
+  })[],
+): string | null | undefined {
+  const provider = row.provider.toLowerCase();
+  const display = row.displayName.toLowerCase();
+  const exact = row.connectorId
+    ? catalog.find(
+        (item) =>
+          item.connectorId === row.connectorId && item.slug.toLowerCase() === provider && item.logo,
+      )
+    : undefined;
+  if (exact?.logo) return exact.logo;
+  const fallback = catalog.find(
+    (item) =>
+      item.logo && (item.slug.toLowerCase() === provider || item.name.toLowerCase() === display),
+  );
+  return fallback?.logo;
+}
+
 /**
- * Connected apps first, then catalog apps the user could still connect. A catalog
- * entry already covered by a connected row (same provider or name) is skipped.
+ * Real user connections only (never unconnected catalog apps), connected first then connections
+ * needing auth. The catalog is used only to attach app logos when available.
  */
 export function mentionConnectorsFrom(
-  connections: readonly Pick<Connection, "id" | "displayName" | "provider" | "status">[],
-  catalog: readonly Pick<
-    ConnectionCatalogItem,
-    "connectorId" | "slug" | "name" | "connected" | "noAuth"
-  >[],
+  connections: readonly (Pick<Connection, "id" | "displayName" | "provider" | "status"> & {
+    connectorId?: string;
+  })[],
+  catalog: readonly (Pick<ConnectionCatalogItem, "slug" | "name"> & {
+    connectorId?: string;
+    logo?: string | null;
+    connected?: boolean;
+    noAuth?: boolean;
+  })[] = [],
 ): MentionPickerConnector[] {
-  const connected = connections.filter((row) => row.status === "connected");
-  const options: MentionPickerConnector[] = connected.map((row) => ({
-    id: row.id,
-    name: row.displayName,
-    authStatus: "connected",
-    connectionId: row.id,
-  }));
-  for (const item of catalog) {
-    if (item.connected || item.noAuth) continue;
-    const covered = connected.some(
-      (row) =>
-        row.provider.toLowerCase() === item.slug.toLowerCase() ||
-        row.displayName.toLowerCase() === item.name.toLowerCase(),
-    );
-    if (covered) continue;
-    options.push({
-      id: `catalog:${item.connectorId}:${item.slug}`,
-      name: item.name,
-      authStatus: "needs_auth",
-    });
+  const connected: MentionPickerConnector[] = [];
+  const needsAuth: MentionPickerConnector[] = [];
+  for (const row of connections) {
+    const logo = catalogLogoFor(row, catalog);
+    const isConnected = row.status === "connected";
+    const entry: MentionPickerConnector = {
+      id: row.id,
+      name: row.displayName,
+      authStatus: isConnected ? "connected" : "needs_auth",
+      ...(isConnected ? { connectionId: row.id } : {}),
+      ...(logo ? { logo } : {}),
+    };
+    if (isConnected) connected.push(entry);
+    else needsAuth.push(entry);
   }
-  return options;
+  return [...connected, ...needsAuth];
 }
 
 export function mentionChipKey(mention: Pick<ComposerMention, "kind" | "id">): string {
   return `${mention.kind}:${mention.id}`;
 }
 
-type MentionName = { name: string; kind?: string };
+type MentionName = { name: string; kind?: string; ambiguous?: boolean };
 
 /** Recognize each full mention once, so a name is not also its shorter prefix. */
 function composerMentionSpans(text: string, mentions: readonly MentionName[]) {
@@ -210,7 +250,8 @@ export function splitMentionText<T extends MentionName>(
   let index = 0;
   for (const span of spans) {
     const target = targets.find((candidate) => candidate.name.trim().toLowerCase() === span.name);
-    if (!target) continue;
+    // Match the full name before discarding ambiguity so a shorter prefix cannot win.
+    if (!target || target.ambiguous) continue;
     if (span.start > index) parts.push({ text: text.slice(index, span.start) });
     parts.push({ text: text.slice(span.start, span.end), target });
     index = span.end;
@@ -226,7 +267,7 @@ export function completeComposerMention(
 ): { text: string; caret: number } {
   const suffix = text.slice(query.end);
   const token = `@${mention.name}`;
-  const separator = suffix.length === 0 ? " " : "";
+  const separator = !suffix || !mentionStandsAlone(token + suffix, 0, token.length) ? " " : "";
   return {
     text: `${text.slice(0, query.start)}${token}${separator}${suffix}`,
     caret: query.start + token.length + (separator || suffix.startsWith(" ") ? 1 : 0),
@@ -332,31 +373,18 @@ export function partitionComposerMentions(mentions: readonly ComposerMention[]) 
 }
 
 /** Payload entries for `threads/send` mentions (legacy bare bot ids still accepted). */
-export function toThreadMentionPayload(
-  mentions: readonly ComposerMention[],
-): Array<string | { kind: "bot" | "group" | "routine" | "connector"; id: string }> {
-  const payload: Array<string | { kind: "bot" | "group" | "routine" | "connector"; id: string }> =
-    [];
+export function toThreadMentionPayload(mentions: readonly ComposerMention[]): MentionTargetInput[] {
+  const payload: MentionTargetInput[] = [];
   for (const mention of mentions) {
     if (mention.kind === "everyone") continue;
-    if (mention.kind === "bot") {
-      payload.push({ kind: "bot", id: mention.id });
+    if (mention.kind !== "connector") {
+      payload.push({ kind: mention.kind, id: mention.id });
       continue;
     }
-    if (mention.kind === "group") {
-      payload.push({ kind: "group", id: mention.id });
-      continue;
-    }
-    if (mention.kind === "routine") {
-      payload.push({ kind: "routine", id: mention.id });
-      continue;
-    }
-    if (mention.kind === "connector") {
-      const connectionId = mention.connectionId ?? mention.id;
-      if (mention.authStatus === "needs_auth" && !mention.connectionId) continue;
-      if (!connectionId || connectionId.startsWith("catalog:")) continue;
-      payload.push({ kind: "connector", id: connectionId });
-    }
+    if (mention.authStatus === "needs_auth") continue;
+    const connectionId = mention.connectionId ?? mention.id;
+    if (!connectionId || connectionId.startsWith("catalog:")) continue;
+    payload.push({ kind: "connector", id: connectionId });
   }
   return payload;
 }
@@ -392,6 +420,18 @@ export function routineScheduleSubtitle(
   return schedule;
 }
 
+export function composerMentionGroup(
+  currentGroupId: string | null | undefined,
+  members?: readonly { botId: string; name: string }[],
+) {
+  return {
+    currentGroupId,
+    includeEveryone: Boolean(currentGroupId),
+    groupMemberNames: members?.map((member) => member.name),
+    groupMemberBotIds: members?.map((member) => member.botId),
+  };
+}
+
 export function buildComposerMentionOptions(input: {
   query: string;
   bots: readonly MentionPickerBot[];
@@ -400,6 +440,8 @@ export function buildComposerMentionOptions(input: {
   connectors: readonly MentionPickerConnector[];
   currentGroupId?: string | null;
   includeEveryone?: boolean;
+  people?: readonly { userId: string; name: string; email: string }[];
+  myUserId?: string;
   /**
    * The group's members. A member named "all" or "所有人" takes that word from `everyone`, as when
    * the message is routed (see everyoneWords); bots outside the group do not.
@@ -423,10 +465,28 @@ export function buildComposerMentionOptions(input: {
       name: "everyone",
       subtitle: "Everyone in this group",
       color: "#85858A",
-      aliases: everyoneWords(input.groupMemberNames ?? []),
+      aliases: everyoneWords([
+        ...(input.groupMemberNames ?? []),
+        ...(input.people ?? []).map((person) => person.name),
+      ]),
     });
   }
 
+  if (input.people) {
+    for (const person of input.people) {
+      const name = person.name.trim();
+      if (!name || person.userId === input.myUserId || !matches(name)) continue;
+      const duplicate = input.people?.some(
+        (other) => other.userId !== person.userId && other.name.trim() === name,
+      );
+      options.push({
+        kind: "person",
+        id: person.userId,
+        name,
+        subtitle: duplicate ? person.email : undefined,
+      });
+    }
+  }
   const memberIds = new Set(!query && input.currentGroupId ? input.groupMemberBotIds : undefined);
   const otherBots: ComposerMention[] = [];
   const botOffset = options.length;
@@ -445,6 +505,19 @@ export function buildComposerMentionOptions(input: {
     });
   }
   for (const bot of otherBots) options.push(bot);
+
+  for (const connector of input.connectors) {
+    if (!matches(connector.name)) continue;
+    options.push({
+      kind: "connector",
+      id: connector.id,
+      name: connector.name,
+      connectionId: connector.connectionId,
+      authStatus: connector.authStatus,
+      ...(connector.logo ? { logo: connector.logo } : {}),
+      subtitle: connector.authStatus === "connected" ? "Connected" : "Needs auth",
+    });
+  }
 
   for (const group of input.groups) {
     if (input.currentGroupId && group.id === input.currentGroupId) continue;
@@ -477,18 +550,6 @@ export function buildComposerMentionOptions(input: {
         duplicate ? routine.botName : undefined,
         input.cronLabels,
       ),
-    });
-  }
-
-  for (const connector of input.connectors) {
-    if (!matches(connector.name)) continue;
-    options.push({
-      kind: "connector",
-      id: connector.id,
-      name: connector.name,
-      connectionId: connector.connectionId,
-      authStatus: connector.authStatus,
-      subtitle: connector.authStatus === "connected" ? "Connected" : "Needs auth",
     });
   }
 

@@ -17,6 +17,7 @@ export type RoutineDraft = {
   /** Whose mail starts the routine; null without an email trigger. */
   emailSenders: RoutineEmailSenders | null;
   active: boolean;
+  sendToMessagingApp?: boolean;
   rememberItems?: boolean;
   /** The zone its schedules run in, kept by a copy; null for a new routine, which takes its creator's. */
   timezone: string | null;
@@ -46,12 +47,19 @@ export function emptyRoutineDraft(): RoutineDraft {
   };
 }
 
-export function routineItemTrackingUpdate(
+export function routinePreferenceUpdate(
   draft: RoutineDraft,
-  routine: Pick<Routine, "rememberItems">,
+  routine: Pick<Routine, "rememberItems" | "sendToMessagingApp">,
 ) {
   const rememberItems = draft.rememberItems ?? false;
-  return rememberItems === (routine.rememberItems ?? false) ? {} : { rememberItems };
+  const { sendToMessagingApp } = draft;
+  return {
+    ...(rememberItems === (routine.rememberItems ?? false) ? {} : { rememberItems }),
+    ...(sendToMessagingApp !== undefined &&
+    sendToMessagingApp !== (routine.sendToMessagingApp ?? false)
+      ? { sendToMessagingApp }
+      : {}),
+  };
 }
 
 function endsOnDay(routine: Pick<Routine, "endsAt" | "timezone">): string {
@@ -68,6 +76,7 @@ export function draftFromRoutine(
     | "active"
     | "endsAt"
     | "timezone"
+    | "sendToMessagingApp"
     | "rememberItems"
   >,
 ): RoutineDraft {
@@ -77,6 +86,7 @@ export function draftFromRoutine(
     schedules: routine.crons.map(presetFromCron),
     emailSenders: routine.emailSenders,
     active: routine.active,
+    sendToMessagingApp: routine.sendToMessagingApp ?? false,
     rememberItems: routine.rememberItems ?? false,
     timezone: routine.timezone,
     endsOn: endsOnDay(routine),
@@ -152,6 +162,7 @@ export function routineCopy<
     webhookEnabled?: boolean;
     githubEnabled?: boolean;
     emailSenders?: Routine["emailSenders"];
+    subscriptions?: Routine["subscriptions"];
   },
 >(routine: T, name: string, now = Date.now()): T | null {
   if (isOneShotRoutineCrons(routine.crons)) return null;
@@ -168,21 +179,30 @@ export function routineCopy<
           ...(routine.webhookEnabled !== undefined ? { webhookEnabled: false } : {}),
           ...(routine.githubEnabled !== undefined ? { githubEnabled: false } : {}),
           ...(routine.emailSenders !== undefined ? { emailSenders: null } : {}),
+          ...(routine.subscriptions !== undefined
+            ? {
+                subscriptions: routine.subscriptions.filter((sub) => sub.kind === "chat"),
+              }
+            : {}),
         }),
   };
 }
 
-/** Whether outside events start it (webhook, Git, chat app or email), so it can't use the computer. */
+/** Whether outside events start it (webhook, Git, chat app, email, or Space event), so it can't use the computer. */
 export function routineEventTriggered(
   triggers: Partial<
-    Pick<Routine, "webhookEnabled" | "githubEnabled" | "messageProvider" | "emailSenders">
+    Pick<
+      Routine,
+      "webhookEnabled" | "githubEnabled" | "messageProvider" | "emailSenders" | "subscriptions"
+    >
   >,
 ): boolean {
   return Boolean(
     triggers.webhookEnabled ||
       triggers.githubEnabled ||
       triggers.messageProvider ||
-      triggers.emailSenders,
+      triggers.emailSenders ||
+      (triggers.subscriptions && triggers.subscriptions.length > 0),
   );
 }
 

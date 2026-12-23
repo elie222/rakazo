@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 
 import { i18n } from "@lingui/core";
+import { ORPCError } from "@orpc/client";
 import type { BillingStatus } from "@rakazo/contracts";
 import { deferred, flush } from "@rakazo/core/test-async";
 import { toast } from "@rakazo/ui-web";
@@ -11,6 +12,7 @@ import { afterEach, beforeEach, expect, it, vi } from "vitest";
 
 const billing = vi.hoisted(() => ({
   checkout: vi.fn(),
+  refresh: vi.fn(),
   portal: vi.fn(),
   selectFunding: vi.fn(),
   purchaseCredits: vi.fn(),
@@ -134,7 +136,7 @@ it.each([
   },
   {
     name: "credits",
-    label: "Subscribe to credits",
+    label: "Subscribe to AI included",
     open: () =>
       billing.purchaseCredits.mockResolvedValue({ url: "https://checkout.example/credits" }),
     url: "https://checkout.example/credits",
@@ -153,9 +155,26 @@ it.each([
 
     expect(assign).toHaveBeenCalledWith(url);
     expect(buttonByLabel(container, label).disabled).toBe(false);
-    expect(buttonByLabel(container, "Subscribe to credits").disabled).toBe(false);
+    expect(buttonByLabel(container, "Subscribe to AI included").disabled).toBe(false);
     expect(buttonByLabel(container, "Subscribe with your own AI").disabled).toBe(false);
     expect(accountMenuDisabled.at(-1)).toBe(false);
+    act(() => root.unmount());
+    container.remove();
+  },
+);
+
+it.each([true, false])(
+  "checks access before leaving a conflicting checkout (access %s)",
+  async (access) => {
+    billing.selectFunding.mockRejectedValueOnce(new ORPCError("CONFLICT"));
+    billing.refresh.mockResolvedValueOnce({ access });
+    const { container, root } = await renderChoice({ ...status, byokFreeUntil: null });
+    await settle(() => buttonByLabel(container, "Subscribe with your own AI").click());
+    if (access) expect(assign).toHaveBeenCalledWith("/onboarding");
+    else {
+      expect(assign).not.toHaveBeenCalled();
+      expect(toast.error).toHaveBeenCalledOnce();
+    }
     act(() => root.unmount());
     container.remove();
   },
@@ -205,14 +224,14 @@ it("disables billing actions while opening the portal and re-enables them on fai
 
   await settle(() => manage?.click());
   expect(manage?.disabled).toBe(true);
-  expect(buttonByLabel(container, "Subscribe to credits").disabled).toBe(true);
+  expect(buttonByLabel(container, "Subscribe to AI included").disabled).toBe(true);
   expect(buttonByLabel(container, "Subscribe with your own AI").disabled).toBe(true);
 
   await settle(() => portal.reject(new Error("Portal unavailable")));
   expect(toast.error).toHaveBeenCalledWith("Could not open billing");
   expect(assign).not.toHaveBeenCalled();
   expect(manage?.disabled).toBe(false);
-  expect(buttonByLabel(container, "Subscribe to credits").disabled).toBe(false);
+  expect(buttonByLabel(container, "Subscribe to AI included").disabled).toBe(false);
   expect(buttonByLabel(container, "Subscribe with your own AI").disabled).toBe(false);
 
   act(() => root.unmount());

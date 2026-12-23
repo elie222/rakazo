@@ -29,7 +29,9 @@ the worker, which holds the pairing keys.
 
 To try it without a password manager, run the example provider in
 [`examples/credential-provider-gateway`](../examples/credential-provider-gateway/README.md), which
-serves practice logins from a file.
+serves practice logins from a file. To connect self-hosted Vaultwarden or Bitwarden accounts with
+per-bot read-only or read-write rules, see
+[`examples/vaultwarden-credential-provider`](../examples/vaultwarden-credential-provider/README.md).
 
 ## Settings
 

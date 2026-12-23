@@ -26,10 +26,23 @@ e2e=false
 www=false
 native=false
 compose=false
+computer_lifecycle=false
 all_packages=false
 unit_packages=false
 unit_site=false
 while IFS= read -r file; do
+  # Include the database suite itself before the unit-test shortcut below.
+  case "$file" in
+    apps/api/src/app.ts | apps/api/src/index.ts | apps/api/src/http/run-drain.postgres.test.ts | apps/worker/src/index.ts | \
+      packages/adapters/src/runs/wakeups/run-wakeup.ts | packages/adapters/src/runs/turn/run-model-turn.ts | \
+      packages/adapters/src/runs/lifecycle/run-drain.postgres.test.ts | packages/adapters/src/runs/lifecycle/run-attempt.ts | \
+      packages/adapters/src/runs/lifecycle/run-lifecycle.ts | packages/adapters/src/runs/assembly/run-assembly-capabilities.ts | \
+      packages/adapters/src/computers/computer-* | packages/adapters/src/providers/computer/boat/* | \
+      packages/adapters/src/storage/home* | packages/adapters/src/storage/workspace-save-policy* | \
+      packages/db/src/computers/* | packages/db/prisma/schema.prisma | packages/db/prisma/migrations/* | \
+      apps/api/src/computers/* | apps/api/src/routes/computer.ts | packages/testkit/src/computers/computer-*.postgres.test.ts)
+      computer_lifecycle=true ;;
+  esac
   case "$file" in
     */Dockerfile*) all_packages=true ;;
     apps/*/package.json | packages/*/package.json | infra/*/package.json) all_packages=true ;;
@@ -39,8 +52,14 @@ while IFS= read -r file; do
       packages/chat-ui/src/native-test-stubs.tsx | \
       packages/chat-ui/src/enriched-markdown-test-stub.tsx | \
       packages/testkit/src/expo-secure-store.ts | \
+      apps/desktop/src/electron-test-stub.ts | \
       apps/mobile/lib/navigation/expo-router-test-stub.tsx) all_packages=true ;;
-    apps/www/* | docs/*) unit_site=true ;;
+    docs/* | apps/www/*) unit_site=true ;;
+    # Packaged CLI README and checked-in example skills are real build/test inputs, not prose-only.
+    apps/cli/README.md) unit_packages=true ;;
+    examples/*) all_packages=true ;;
+    # Markdown outside docs/, apps/www/, examples/, and apps/cli/README.md affects no code.
+    *.md) continue ;;
     apps/*/* | packages/*/* | infra/sandboxes/supervisor/* | infra/updater/*) unit_packages=true ;;
     .agents/skills/pr-watch/* | .agents/skills/translate/*) all_packages=true ;;
     .agents/* | .claude/*) ;;
@@ -48,21 +67,43 @@ while IFS= read -r file; do
     # read the release and publish workflows directly.
     scripts/checks/*) ;;
     */*) all_packages=true ;;
-    *.md) ;;
     *) all_packages=true ;;
+  esac
+  # Unit tests in workspace packages never change production bundles, E2E flows, or the marketing
+  # site. Only the specific tests run by the macOS/Windows native-computer job still trigger native.
+  case "$file" in
+    packages/adapters/src/computers/host/host-computer.test.ts | \
+      packages/adapters/src/storage/file-handle-path.test.ts | \
+      packages/adapters/src/providers/computer/desktop/desktop-sandbox-command.test.ts | \
+      packages/adapters/src/computers/screens/desktop-sandbox-paths.test.ts | \
+      packages/adapters/src/providers/computer/desktop/desktop-workspace-cleanup.test.ts | \
+      packages/adapters/src/computers/screens/computer-support.test.ts | \
+      apps/desktop/src/main/this-computer/host-computer.test.ts | \
+      apps/desktop/src/main/this-computer/host-screen.windows.test.ts)
+      native=true
+      continue
+      ;;
+    apps/*/*.test.ts | apps/*/*.test.tsx | apps/*/*.test.js | \
+      packages/*/*.test.ts | packages/*/*.test.tsx | packages/*/*.test.js | \
+      infra/*/*.test.ts | infra/*/*.test.tsx | infra/*/*.test.js)
+      continue
+      ;;
   esac
   case "$file" in
     .github/workflows/ci.yml | .github/workflows/test-suites.yml | .github/workflows/playwright.yml | .depot/workflows/* | .github/actions/setup-workspace/* | .github/actions/start-postgres/* | .github/scripts/changed-areas.sh | .github/scripts/restore-postgres-image.sh | pnpm-lock.yaml | package.json)
       native=true
       compose=true
+      computer_lifecycle=true
       www=true
       all_packages=true
       ;;
     apps/desktop/* | scripts/pnpm*.mjs | scripts/setup-worktree*.mjs | \
       packages/adapter-kit/* | packages/core/src/node/* | \
-      packages/adapters/src/*computer* | packages/adapters/src/*desktop* | \
-      packages/adapters/src/*sandbox* | packages/adapters/src/*host-* | \
-      packages/adapters/src/storage/home* | packages/adapters/src/computers/host/native-shell* | \
+      packages/adapters/src/computers/* | \
+      packages/adapters/src/providers/computer/desktop/* | \
+      packages/adapters/src/providers/computer/local-vm/* | \
+      packages/adapters/src/providers/computer/wuying/wuying-screen-policy.ts | \
+      packages/adapters/src/storage/home* | \
       packages/adapters/src/browser/page-browser* | packages/adapters/src/storage/file-handle-path* | \
       packages/adapters/src/storage/workspace-save-*)
       native=true
@@ -89,12 +130,13 @@ while IFS= read -r file; do
     .github/workflows/ci.yml | .github/workflows/test-suites.yml | .github/workflows/playwright.yml) ;;
     .github/workflows/*) continue ;;
     apps/www/* | docs/*) continue ;;
-    apps/web/* | apps/desktop/* | packages/ui-web/* | packages/chat-ui/*)
+    apps/web/* | packages/ui-web/* | packages/chat-ui/* | packages/i18n/locales/en/*)
       web=true
       e2e=true
       continue
       ;;
-    apps/exact/* | apps/worker/* | infra/compose/* | packages/testkit/src/infra/*.test.ts | scripts/feature-map/*)
+    # Electron-only code, CLI packaging, and non-English catalogs still run builds but skip English browser smoke.
+    apps/desktop/* | apps/cli/* | packages/i18n/locales/* | apps/exact/* | apps/worker/* | infra/compose/* | scripts/feature-map/*)
       web=true
       continue
       ;;
@@ -117,5 +159,6 @@ echo "e2e=$e2e"
 echo "www=$www"
 echo "native=$native"
 echo "compose=$compose"
+echo "computer_lifecycle=$computer_lifecycle"
 echo "all_packages=$all_packages"
 echo "unit_shards=$unit_shards"

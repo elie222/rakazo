@@ -151,13 +151,14 @@ function stripHash(url: string): string {
 }
 
 function ensureTitle(html: string, title: string): string {
+  const markup = `<title>${escapeHtml(title)}</title>`;
   if (/<title[\s>]/i.test(html)) {
-    return html.replace(/<title[^>]*>[\s\S]*?<\/title>/i, `<title>${escapeHtml(title)}</title>`);
+    return html.replace(/<title[^>]*>[\s\S]*?<\/title>/i, () => markup);
   }
   if (/<head[\s>]/i.test(html)) {
-    return html.replace(/<head([^>]*)>/i, `<head$1><title>${escapeHtml(title)}</title>`);
+    return html.replace(/<head[^>]*>/i, (head) => head + markup);
   }
-  return `<!doctype html><html><head><title>${escapeHtml(title)}</title></head><body>${html}</body></html>`;
+  return `<!doctype html><html><head>${markup}</head><body>${html}</body></html>`;
 }
 
 function escapeHtml(value: string): string {

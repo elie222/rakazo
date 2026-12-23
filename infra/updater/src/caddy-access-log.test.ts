@@ -16,12 +16,13 @@ describe.each(caddyfiles)("%s access log", (filename) => {
     expect(config).toContain("wrap json");
   });
 
-  it("drops credential headers", () => {
+  it("drops sensitive headers", () => {
     for (const field of [
       "request>headers>Authorization delete",
       "request>headers>Proxy-Authorization delete",
       "request>headers>Cookie delete",
       "request>headers>Referer delete",
+      "request>headers>X-Rakazo-Egress-Host delete",
       "resp_headers>Set-Cookie delete",
       "resp_headers>Location delete",
     ]) {

@@ -47,8 +47,8 @@ vi.mock("../../../lib/calls/dictation", () => ({
   },
 }));
 
-function Harness({ onText }: { onText: (text: string) => void }) {
-  const talk = useHoldToTalk({ transcribe: false, onText });
+function Harness({ onText, hasDraft }: { hasDraft?: boolean; onText: (text: string) => void }) {
+  const talk = useHoldToTalk({ draftKey: "bot:one", transcribe: false, hasDraft, onText });
   return (
     <div>
       <HoldToTalkStrip talk={talk} />
@@ -86,9 +86,11 @@ describe("hold to talk", () => {
     return found;
   }
 
-  function pointer(target: Element, type: string, clientY = 400) {
+  function pointer(target: Element, type: string, clientY = 400, pointerId = 1) {
     act(() => {
-      target.dispatchEvent(new MouseEvent(type, { bubbles: true, button: 0, clientY }));
+      const event = new MouseEvent(type, { bubbles: true, button: 0, clientY });
+      Object.defineProperty(event, "pointerId", { value: pointerId });
+      target.dispatchEvent(event);
     });
   }
 
@@ -96,6 +98,21 @@ describe("hold to talk", () => {
     transcript = text;
     act(() => emit({ status: "listening", transcript: text }));
   }
+
+  it.each(["pointerup", "pointercancel", "pointermove"])(
+    "ignores %s from a second finger during a hold",
+    (type) => {
+      const mic = button("Hold to talk");
+      pointer(mic, "pointerdown");
+      heard("first recording");
+      act(() => vi.advanceTimersByTime(TAP_MS));
+      pointer(mic, "pointerdown", 400, 2);
+      pointer(mic, type, 400 - LOCK_DISTANCE_PX, 2);
+      expect(onText).not.toHaveBeenCalled();
+      pointer(mic, "pointerup");
+      expect(onText).toHaveBeenCalledExactlyOnceWith("first recording", false);
+    },
+  );
 
   it("sends what was said when the hold is released", () => {
     const mic = button("Hold to talk");
@@ -108,7 +125,7 @@ describe("hold to talk", () => {
     pointer(mic, "pointerup");
 
     expect(dictation.submitHold).toHaveBeenCalledOnce();
-    expect(onText).toHaveBeenCalledWith("buy milk tomorrow");
+    expect(onText).toHaveBeenCalledWith("buy milk tomorrow", false);
     expect(container?.querySelector('[data-testid="hold-to-talk-strip"]')).toBeNull();
   });
 
@@ -135,7 +152,57 @@ describe("hold to talk", () => {
     expect(container?.textContent).toContain("call the plumber");
 
     act(() => button("Send recording").click());
-    expect(onText).toHaveBeenCalledWith("call the plumber");
+    expect(onText).toHaveBeenCalledWith("call the plumber", false);
+  });
+
+  it("still offers draft review after the initial attachment is removed", () => {
+    act(() => root?.render(<Harness onText={onText} hasDraft />));
+    const mic = button("Hold to talk");
+    pointer(mic, "pointerdown");
+    pointer(mic, "pointermove", 400 - LOCK_DISTANCE_PX - 1);
+    heard("review this");
+    act(() => root?.render(<Harness onText={onText} />));
+    act(() => button("Add to draft").click());
+    expect(onText).toHaveBeenCalledWith("review this", true);
+  });
+
+  it("keeps Add to draft after an attachment is removed during transcription", () => {
+    const mic = button("Hold to talk");
+    pointer(mic, "pointerdown");
+    pointer(mic, "pointermove", 400 - LOCK_DISTANCE_PX - 1);
+    act(() => root?.render(<Harness onText={onText} hasDraft />));
+    vi.mocked(dictation.submitHold).mockImplementationOnce(() =>
+      emit({ status: "transcribing", transcript: "" }),
+    );
+    act(() => button("Add to draft").click());
+    act(() => root?.render(<Harness onText={onText} />));
+    act(() => onFinal?.("review this"));
+    expect(onText).toHaveBeenCalledWith("review this", true);
+  });
+
+  it("puts interrupted words in an empty draft even after the user releases the mic", () => {
+    const mic = button("Hold to talk");
+    pointer(mic, "pointerdown");
+    act(() =>
+      emit({
+        status: "idle",
+        transcript: "unfinished words",
+        permissionDenied: true,
+        error: "Denied",
+      }),
+    );
+    pointer(mic, "pointerup");
+    expect(onText).toHaveBeenCalledExactlyOnceWith("unfinished words", true);
+    expect(dictation.submitHold).not.toHaveBeenCalled();
+  });
+
+  it("does not cancel a replacement session when the old pointer is cancelled", () => {
+    const mic = button("Hold to talk");
+    pointer(mic, "pointerdown");
+    act(() => emit({ status: "idle", transcript: "" }));
+    act(() => emit({ status: "listening", transcript: "another session" }));
+    pointer(mic, "pointercancel");
+    expect(dictation.stop).not.toHaveBeenCalled();
   });
 
   it("discards a locked recording", () => {

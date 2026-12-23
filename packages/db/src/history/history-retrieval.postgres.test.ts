@@ -35,7 +35,9 @@ postgres("history retrieval (PostgreSQL)", () => {
     prisma = new PrismaClient({ adapter: new PrismaPg(pool, { schema: "pg_temp" }) });
     await pool.query(`
       CREATE TEMP TABLE bots (id text PRIMARY KEY, "spaceId" text, "userId" text, "archivedAt" timestamptz,
-        "conversationMode" text NOT NULL DEFAULT 'shared');
+        "conversationMode" text NOT NULL DEFAULT 'shared', access text NOT NULL DEFAULT 'space');
+      CREATE TEMP TABLE space_members (id text PRIMARY KEY, "spaceId" text, "userId" text, role text, UNIQUE ("spaceId", "userId"));
+      CREATE TEMP TABLE bot_members ("botId" text, "spaceId" text, "userId" text);
       CREATE TEMP TABLE threads (id text PRIMARY KEY, "spaceId" text, "userId" text, "botId" text, "groupId" text,
         "memberBotId" text, "memberUserId" text);
       CREATE TEMP TABLE chat_groups (id text PRIMARY KEY, "spaceId" text, "userId" text, "archivedAt" timestamptz);
@@ -1051,6 +1053,49 @@ postgres("history retrieval (PostgreSQL)", () => {
     ).toEqual(missing);
   });
 
+  it("only searches and reads shared bot chats the requester can open", async () => {
+    await pool.query(`
+      INSERT INTO space_members VALUES
+        ('membership-selected-member','synthetic-space','selected-member','member'),
+        ('membership-unselected-member','synthetic-space','unselected-member','member'),
+        ('membership-synthetic-user','synthetic-space','synthetic-user','member'),
+        ('membership-space-owner','synthetic-space','space-owner','owner');
+      INSERT INTO bots (id, "spaceId", "userId", access) VALUES
+        ('selected-bot','synthetic-space','synthetic-user','selected'),
+        ('open-bot','synthetic-space','synthetic-user','space');
+      INSERT INTO bot_members VALUES ('selected-bot','synthetic-space','selected-member');
+      INSERT INTO threads (id, "spaceId", "userId", "botId") VALUES
+        ('selected-thread','synthetic-space','synthetic-user','selected-bot'),
+        ('open-thread','synthetic-space','synthetic-user','open-bot');
+      INSERT INTO messages VALUES
+        ('selected-message','selected-thread',1,'user',NULL,NULL,'2026-02-01',
+          '[{"kind":"text","text":"magnetar schedule"}]'),
+        ('open-message','open-thread',1,'user',NULL,NULL,'2026-02-02',
+          '[{"kind":"text","text":"magnetar schedule"}]');
+    `);
+    for (const [requesterUserId, canOpenSelected] of [
+      ["unselected-member", false],
+      ["selected-member", true],
+      ["synthetic-user", true],
+      ["space-owner", true],
+    ] as const) {
+      const grant = { ...scope, allowMyChats: true, requesterUserId };
+      const search = await searchHistory(prisma, grant, { scope: "my_chats", query: "magnetar" });
+      expect
+        .soft(search.messages.map((message) => message.messageId))
+        .toEqual(canOpenSelected ? ["open-message", "selected-message"] : ["open-message"]);
+      for (const [threadId, messageId, allowed] of [
+        ["open-thread", "open-message", true],
+        ["selected-thread", "selected-message", canOpenSelected],
+      ] as const) {
+        const read = await readHistory(prisma, grant, { threadId, messageId });
+        expect
+          .soft(read.messages.map((message) => message.messageId))
+          .toEqual(allowed ? [messageId] : []);
+      }
+    }
+  });
+
   it("reaches a member's private chats only from their own private chat", async () => {
     await pool.query(`
       INSERT INTO bots (id, "spaceId", "userId", "archivedAt", "conversationMode") VALUES
@@ -1065,7 +1110,7 @@ postgres("history retrieval (PostgreSQL)", () => {
         '[{"kind":"text","text":"nebula ledger"}]'::jsonb
         FROM threads WHERE id LIKE 'member-b-%';
     `);
-    const fromChat = (requesterUserId?: string) =>
+    const fromChat = (privateMemberUserId?: string) =>
       searchHistory(
         prisma,
         {
@@ -1074,7 +1119,8 @@ postgres("history retrieval (PostgreSQL)", () => {
           botId: "member-a",
           allowMyChats: true,
           searchAt: new Date("2026-03-01"),
-          ...(requesterUserId ? { requesterUserId } : {}),
+          requesterUserId: scope.userId,
+          privateMemberUserId,
         },
         { scope: "my_chats", query: "nebula" },
       );

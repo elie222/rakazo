@@ -116,7 +116,12 @@ export async function recordSecurityEvent(input: SecurityEventInput): Promise<vo
                   by === "operator"
                     ? { type: "system", label: "operator" }
                     : { type: "user", id: userId },
-                target: typeof kind === "string" ? { type: kind } : undefined,
+                target:
+                  typeof kind === "string"
+                    ? { type: kind }
+                    : by === "operator"
+                      ? { type: "user", id: userId }
+                      : undefined,
               }),
           spaceId: event.spaceId,
           // Every vault item is its person's own; see the vault rule in audit-events.ts.

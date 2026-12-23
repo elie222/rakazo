@@ -1,6 +1,7 @@
 import { Trans, useLingui } from "@lingui/react/macro";
+import { useProviderLoginDraft } from "@rakazo/chat-ui/settings";
 import type { BotSecretMetadata, ProviderLogin, SettingsScope } from "@rakazo/contracts";
-import { itemHttpsSites, neverAnswered } from "@rakazo/contracts";
+import { neverAnswered } from "@rakazo/contracts";
 import { siteHost } from "@rakazo/core";
 import {
   Button,
@@ -8,9 +9,11 @@ import {
   Field,
   FieldGroup,
   FieldLabel,
+  FormActions,
   Input,
   OptionSelect,
 } from "@rakazo/ui-web";
+import { Trash2 } from "lucide-react";
 import type { ReactNode } from "react";
 import { useId, useState } from "react";
 import { useSave } from "../../lib/query/query";
@@ -268,16 +271,12 @@ function ProviderLoginPage({
               />
             </Field>
           </FieldGroup>
-          <div className="flex justify-end gap-2">
+          <FormActions>
             <Button
               type="button"
               variant="ghost"
               disabled={locked}
-              onClick={() => {
-                setTitle(login.title);
-                setNote(login.note);
-                setEditing(false);
-              }}
+              onClick={() => setEditing(false)}
             >
               <Trans>Cancel</Trans>
             </Button>
@@ -288,7 +287,7 @@ function ProviderLoginPage({
             >
               {saving ? <Trans>Saving…</Trans> : <Trans>Save</Trans>}
             </Button>
-          </div>
+          </FormActions>
         </form>
       ) : (
         <div>
@@ -317,7 +316,15 @@ function ProviderLoginPage({
           <p className="text-body-sm text-foreground">
             <Trans>Remove {secretName}? Bots will no longer be able to use it.</Trans>
           </p>
-          <div className="flex gap-2">
+          <FormActions>
+            <Button
+              type="button"
+              variant="ghost"
+              disabled={locked}
+              onClick={() => setConfirmingRemove(false)}
+            >
+              <Trans>Cancel</Trans>
+            </Button>
             <Button
               type="button"
               variant="destructive"
@@ -331,39 +338,37 @@ function ProviderLoginPage({
             >
               <Trans>Remove</Trans>
             </Button>
-            <Button
-              type="button"
-              variant="ghost"
-              disabled={locked}
-              onClick={() => setConfirmingRemove(false)}
-            >
-              <Trans>Cancel</Trans>
-            </Button>
-          </div>
+          </FormActions>
         </div>
       ) : editing ? null : (
-        <div className="flex gap-2">
+        <FormActions
+          destructive={
+            <Button
+              type="button"
+              variant="destructive-secondary"
+              data-testid="vault-item-remove"
+              disabled={locked}
+              onClick={() => setConfirmingRemove(true)}
+            >
+              <Trash2 data-icon="inline-start" />
+              <Trans>Remove</Trans>
+            </Button>
+          }
+        >
           <Button
             type="button"
             variant="secondary"
             data-testid="vault-item-edit"
             disabled={locked}
-            onClick={() => setEditing(true)}
+            onClick={() => {
+              setTitle(login.title);
+              setNote(login.note);
+              setEditing(true);
+            }}
           >
             <Trans>Edit</Trans>
           </Button>
-          <span className="flex-1" />
-          <Button
-            type="button"
-            variant="ghost"
-            className="text-destructive hover:text-destructive"
-            data-testid="vault-item-remove"
-            disabled={locked}
-            onClick={() => setConfirmingRemove(true)}
-          >
-            <Trans>Remove</Trans>
-          </Button>
-        </div>
+        </FormActions>
       )}
     </div>
   );
@@ -388,14 +393,8 @@ function ProviderLoginNewPage({
   const connection = useCredentialProviders().data?.connections.find(
     (entry) => entry.id === connectionId,
   );
-  const items = (connection?.items ?? []).filter((item) => itemHttpsSites(item.urls).length > 0);
-  const [itemId, setItemId] = useState("");
-  const item = items.find((entry) => entry.id === itemId) ?? items[0];
-  const sites = item ? itemHttpsSites(item.urls) : [];
-  const [site, setSite] = useState("");
-  const chosenSite = sites.includes(site) ? site : sites[0];
-  const [title, setTitle] = useState("");
-  const [note, setNote] = useState("");
+  const { items, item, sites, chosenSite, setItemId, setSite, title, setTitle, note, setNote } =
+    useProviderLoginDraft(connection);
   const [noteShown, setNoteShown] = useState(false);
   const label = connection?.label ?? "";
   const create = useSave({
@@ -549,7 +548,7 @@ function ProviderLoginNewPage({
           {error}
         </p>
       ) : null}
-      <div className="mt-1 flex justify-end">
+      <FormActions className="mt-1">
         <Button
           type="submit"
           data-testid="vault-provider-login-create"
@@ -557,7 +556,7 @@ function ProviderLoginNewPage({
         >
           {busy ? <Trans>Saving…</Trans> : <Trans>Save</Trans>}
         </Button>
-      </div>
+      </FormActions>
     </form>
   );
 }

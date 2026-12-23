@@ -36,6 +36,7 @@ export async function retry<T>(operation: () => Promise<T>, options: RetryOption
       return await operation();
     } catch (error) {
       if (attempt + 1 >= attempts || !(await retryable(error))) throw error;
+      signal?.throwIfAborted();
       const ms = retryWaitMs(options, attempt, error);
       options.onRetry?.(error, attempt, ms);
       if (ms > 0) await delay(ms, signal);

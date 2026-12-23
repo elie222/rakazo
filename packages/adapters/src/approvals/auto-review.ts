@@ -19,6 +19,7 @@ import { parseModelJson } from "../models/model-json.js";
 import { secretValuesToRedact } from "../models/model-secret.js";
 import { LOCAL_PROVIDER_ID } from "../runtime/pi/models/pi-local-provider.js";
 import { localModelIds } from "../runtime/pi/models/pi-local-provider-id.js";
+import { redactNumber } from "./approval-ask.js";
 import {
   autoReviewInstructions,
   buildAutoReviewPrompt,
@@ -192,7 +193,12 @@ export function isAutoReviewCheckerConfigured(input: {
   if (checker.provider === LOCAL_PROVIDER_ID) return localModelIds(env).length > 0;
 
   const decision = decisionModel(checker.provider, checker.model);
-  if (decision?.deploymentApiKey(env)) return true;
+  if (decision) {
+    return (
+      Boolean(decision.deploymentApiKey(env)) ||
+      Boolean(input.hasUserCredentialForProvider?.(checker.provider))
+    );
+  }
   const deployment = resolveDeploymentModel(env);
   if (checker.provider === deployment.provider && deployment.configured) return true;
   if (env.OPENROUTER_API_KEY?.trim() && checker.provider === "openrouter") return true;
@@ -215,7 +221,11 @@ export function redactToolArgsForReview(
       redacted[redactedKey] = redactSecrets(value, secrets);
       continue;
     }
-    if (value == null || typeof value === "number" || typeof value === "boolean") {
+    if (typeof value === "number") {
+      redacted[redactedKey] = redactNumber(value, secrets);
+      continue;
+    }
+    if (value == null || typeof value === "boolean") {
       redacted[redactedKey] = value;
       continue;
     }
@@ -237,11 +247,16 @@ function redactNestedReviewValue(value: unknown, secrets: string[]): unknown {
   if (Array.isArray(value)) {
     return value.map((item) => redactNestedReviewValue(item, secrets));
   }
+  if (typeof value === "number") return redactNumber(value, secrets);
   if (value == null || typeof value !== "object") return value;
+  // These browser_act steps name a saved login in `secret`. Later turns replay the kept arguments,
+  // so hiding the name would teach the model to ask for a login called "[redacted]".
+  const namesLogin =
+    "kind" in value && (value.kind === "fill_secret" || value.kind === "fill_code");
   return Object.fromEntries(
     Object.entries(value).map(([key, nestedValue]) => [
       redactSecrets(key, secrets),
-      SENSITIVE_REVIEW_ARG_KEY.test(key)
+      SENSITIVE_REVIEW_ARG_KEY.test(key) && !(namesLogin && key === "secret")
         ? "[redacted]"
         : redactNestedReviewValue(nestedValue, secrets),
     ]),
@@ -465,6 +480,18 @@ function hasRepeatedTopLevelKey(json: string): boolean {
   return false;
 }
 
+/** Runtimes report a failed model run as a reply starting with one of these. */
+const CHECKER_ERROR_REPLY = /^(?:I hit a problem:|Unknown model )/i;
+
+function checkerSecrets(input: LlmAutoReviewOptions) {
+  return secretValuesToRedact({
+    kind: "openai_compatible",
+    baseUrl: input.baseUrl ?? "",
+    apiKey: input.apiKey,
+    headers: input.headers,
+  });
+}
+
 export async function runAutoReviewJudge(
   input: LlmAutoReviewOptions & {
     prompt: string;
@@ -477,7 +504,7 @@ export async function runAutoReviewJudge(
   const signal = input.signal ? AbortSignal.any([input.signal, timeoutSignal]) : timeoutSignal;
   for (let attempt = 0; ; attempt++) {
     let text = "";
-    let failed = false;
+    let failure = "";
     try {
       for await (const event of input.runtime.run(
         {
@@ -502,6 +529,7 @@ export async function runAutoReviewJudge(
             region: input.region,
             zeroDataRetention: input.zeroDataRetention,
             baseUrl: input.baseUrl,
+            apiProtocol: input.apiProtocol,
             headers: input.headers,
             allowPrivateEndpoint: input.allowPrivateEndpoint,
             cacheCapabilities: input.cacheCapabilities,
@@ -523,15 +551,12 @@ export async function runAutoReviewJudge(
         },
       )) {
         if (event.type === "usage" && !event.accounted) await input.onUsage?.(event);
-        if (
-          event.type === "text" &&
-          /^(?:I hit a problem:|Unknown model )/i.test(event.text.trim())
-        ) {
-          failed = true;
+        if (event.type === "text" && CHECKER_ERROR_REPLY.test(event.text.trim())) {
+          failure ||= event.text.trim();
         }
         if (event.type === "done" && event.text) {
           const body = event.text.trim();
-          if (/^(?:I hit a problem:|Unknown model )/i.test(body)) failed = true;
+          if (CHECKER_ERROR_REPLY.test(body)) failure = body;
           else text = body;
         }
       }
@@ -539,12 +564,7 @@ export async function runAutoReviewJudge(
       const timedOut =
         timeoutSignal.aborted ||
         (input.signal?.aborted === true && isTimeoutError(input.signal.reason));
-      const secrets = secretValuesToRedact({
-        kind: "openai_compatible",
-        baseUrl: input.baseUrl ?? "",
-        apiKey: input.apiKey,
-        headers: input.headers,
-      });
+      const secrets = checkerSecrets(input);
       const detail = timedOut
         ? timeoutSignal.aborted
           ? `timed out after ${timeoutMs}ms`
@@ -565,7 +585,17 @@ export async function runAutoReviewJudge(
       };
     }
 
-    if (failed || !text) {
+    if (failure) {
+      const secrets = checkerSecrets(input);
+      // biome-ignore lint/suspicious/noConsole: Emit one sanitized checker diagnostic.
+      console.warn(
+        `[auto-review] checker ${redactSecrets(modelLabel, secrets)} replied with an error: ${truncateReviewText(
+          redactSecrets(failure, secrets),
+          200,
+        )}`,
+      );
+    }
+    if (failure || !text) {
       return { decision: "error", model: modelLabel, reason: "Checker returned no decision." };
     }
     const parsed = parseAutoReviewJudgeText(text);
@@ -590,6 +620,7 @@ export type LlmAutoReviewOptions = {
   region?: string;
   zeroDataRetention?: boolean;
   baseUrl?: string;
+  apiProtocol?: AgentRunModel["apiProtocol"];
   headers?: Record<string, string>;
   allowPrivateEndpoint?: boolean;
   cacheCapabilities?: CacheCapabilities;

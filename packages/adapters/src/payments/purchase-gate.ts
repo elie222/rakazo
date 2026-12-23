@@ -2,7 +2,7 @@ import { getLogger } from "@rakazo/logging";
 import type { FleetCardSummary } from "../approvals/approval-ask.js";
 import { redactConnectorPayload } from "../integrations/connector-safety.js";
 import type { RunContext } from "../runs/assembly/run-context.js";
-import { cardName } from "../tools/fleet-tools.js";
+import { cardName } from "../tools/fleet/fleet-fields.js";
 
 /** The page tools a click that pays can go through. */
 export const PURCHASE_CHECKED_TOOLS: ReadonlySet<string> = new Set(["browser_act", "computer_act"]);

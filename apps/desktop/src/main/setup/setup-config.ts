@@ -229,8 +229,24 @@ export function sessionPartitionForServerUrl(targetUrl: string): string | null {
   }
 }
 
-/** External pages are opened by the OS, never in a privileged Electron child window. */
+/** Never include a checkout URL in errors or logs. */
+export async function openCheckout(target: unknown, launch: (url: string) => Promise<void>) {
+  if (typeof target !== "string") return false;
+  try {
+    const url = new URL(target);
+    if (url.protocol !== "https:" && url.protocol !== "http:") return false;
+    await launch(url.href);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+const SAFE_SMS_URL = /^sms:\+[1-9]\d{6,14}(?:\?&?body=[A-Za-z0-9%._-]+)?$/;
+
+/** External pages and strict E.164 SMS drafts open via the OS, never in a privileged Electron window. */
 export function safeExternalUrl(targetUrl: string): string | null {
+  if (SAFE_SMS_URL.test(targetUrl)) return targetUrl;
   try {
     const url = new URL(targetUrl);
     if (url.protocol !== "http:" && url.protocol !== "https:") return null;

@@ -5,10 +5,11 @@ import {
   appToolRules,
   groupAppPermissionTools,
 } from "@rakazo/core/action-approval";
-import { appToolLabel } from "@rakazo/core/app-catalog";
+import { appToolLabel, mcpToolAccess } from "@rakazo/core/app-catalog";
 import type { Result, Sources, Store } from "../../app.contract.d.ts";
 import { ApiError, Refusal, reply, rethrowBake, rpc } from "../api/client.ts";
 import { itemOf, readCatalog } from "./apps.ts";
+import { serverOf } from "./mcp-servers.ts";
 
 const PERMISSION_TITLES: Record<AppToolPermission, string> = {
   default: "Default",
@@ -43,6 +44,17 @@ async function connectedAppTools(store: Store, spaceId: string, key: string) {
   return { tools, slug: item.slug };
 }
 
+async function serverTools(store: Store, spaceId: string, id: string) {
+  const tools = await rpc(
+    store,
+    "mcp/servers/tools",
+    { id },
+    { space: spaceId, timeout: MCP_DISCOVERY_TIMEOUT_MS },
+  );
+  const server = await serverOf(store, spaceId, id);
+  return mcpToolAccess(server, tools).personal;
+}
+
 export const toolPermissionSources: Pick<
   Sources,
   "discoverAppTools" | "appTools" | "setToolPermission"
@@ -51,15 +63,7 @@ export const toolPermissionSources: Pick<
     if (!spaceId || !sourceId) return NO_CATALOG;
     try {
       const { tools, slug } = server
-        ? {
-            tools: await rpc(
-              store,
-              "mcp/servers/tools",
-              { id: sourceId },
-              { space: spaceId, timeout: MCP_DISCOVERY_TIMEOUT_MS },
-            ),
-            slug: serverSlug,
-          }
+        ? { tools: await serverTools(store, spaceId, sourceId), slug: serverSlug }
         : await connectedAppTools(store, spaceId, sourceId);
       const shown = (list: AppPermissionTool[]) =>
         list.map((tool) => ({

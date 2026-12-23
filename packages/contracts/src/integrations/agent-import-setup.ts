@@ -78,6 +78,9 @@ export const AGENT_IMPORT_ERROR_REASONS = [
   "key_unverified",
   "key_check_failed",
   "name_required",
+  "workspace_file_blocked",
+  "group_too_few_members",
+  "group_too_many_members",
 ] as const;
 export type AgentImportErrorReason = (typeof AGENT_IMPORT_ERROR_REASONS)[number];
 

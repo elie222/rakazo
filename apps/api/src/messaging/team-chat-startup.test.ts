@@ -1,7 +1,8 @@
 import type { MessagingInboundMessage } from "@rakazo/adapter-kit";
+import { settleWithTimeout } from "@rakazo/core";
 import { deferred } from "@rakazo/core/test-async";
 import { describe, expect, it, vi } from "vitest";
-import { prefersTeamChatSurface, settleWithTimeout } from "./team-chat-startup.js";
+import { prefersTeamChatSurface } from "./team-chat-startup.js";
 
 function message(overrides: Partial<MessagingInboundMessage> = {}): MessagingInboundMessage {
   return {

@@ -317,7 +317,7 @@ describe("explicit computer targeting", () => {
     },
   );
 
-  it.each(["", null, 42])(
+  it.each(["", " device-1 ", null, 42])(
     "rejects malformed ids (%s) instead of using the default",
     async (computerId) => {
       const { ctx, call, requests } = setup(async function* () {});

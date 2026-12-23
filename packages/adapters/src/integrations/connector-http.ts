@@ -111,19 +111,30 @@ export async function readBoundedText(
   const decoder = new TextDecoder();
   let bytes = 0;
   let text = "";
-  while (true) {
-    const { done, value } = await reader.read();
-    if (done) return { text: text + decoder.decode(), truncated: false };
-    const remaining = maximumBytes - bytes;
-    if (value.byteLength > remaining) {
-      if (remaining > 0) text += decoder.decode(value.subarray(0, remaining), { stream: true });
-      await reader.cancel().catch(() => undefined);
-      // Do not flush an incomplete sequence at the byte boundary: TextDecoder
-      // would turn it into U+FFFD instead of returning the valid UTF-8 prefix.
-      return { text, truncated: true };
+  try {
+    while (true) {
+      const { done, value } = await reader.read();
+      if (done) return { text: text + decoder.decode(), truncated: false };
+      const remaining = maximumBytes - bytes;
+      if (value.byteLength > remaining) {
+        if (remaining > 0) text += decoder.decode(value.subarray(0, remaining), { stream: true });
+        await reader.cancel().catch(() => undefined);
+        // Do not flush an incomplete sequence at the byte boundary: TextDecoder
+        // would turn it into U+FFFD instead of returning the valid UTF-8 prefix.
+        return { text, truncated: true };
+      }
+      bytes += value.byteLength;
+      text += decoder.decode(value, { stream: true });
     }
-    bytes += value.byteLength;
-    text += decoder.decode(value, { stream: true });
+  } catch (error) {
+    try {
+      await reader.cancel();
+    } catch {
+      // Preserve the original stream read error.
+    }
+    throw error;
+  } finally {
+    reader.releaseLock();
   }
 }
 

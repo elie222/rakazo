@@ -218,7 +218,7 @@ describeBreakdown("usage.breakdown", () => {
       costUsd: 0,
     });
 
-    // A call without a price makes the cost unknown rather than zero.
+    // A call without a price leaves the cost as the sum of the others, marked partial.
     await prisma.usageRecord.create({
       data: {
         ...owner,
@@ -233,7 +233,13 @@ describeBreakdown("usage.breakdown", () => {
       },
     });
     const mixed = await get({ range: "30d", botId: alpha.id });
-    expect(mixed.totals).toMatchObject({ runs: 2, modelCalls: 5, totalTokens: 207, costUsd: null });
+    expect(mixed.totals).toMatchObject({
+      runs: 2,
+      modelCalls: 5,
+      totalTokens: 207,
+      partial: ["costUsd"],
+    });
+    expect(mixed.totals.costUsd).toBeCloseTo(0.0165);
     expect(mixed.models.find((m) => m.model === "unpriced")?.costUsd).toBeNull();
     expect(mixed.models.find((m) => m.model === "m1")?.costUsd).toBeCloseTo(0.0115);
 
@@ -250,8 +256,27 @@ describeBreakdown("usage.breakdown", () => {
       },
     });
     const partial = await get({ range: "30d", botId: alpha.id });
-    expect(partial.totals).toMatchObject({ modelCalls: 6, totalTokens: 207, tokensPartial: true });
-    expect(mixed.totals.tokensPartial).toBe(false);
+    expect(partial.totals).toMatchObject({ modelCalls: 6, totalTokens: 207 });
+    expect(partial.totals.partial).toContain("totalTokens");
+    expect(mixed.totals.partial ?? []).not.toContain("totalTokens");
+    // The only known price is a free call's, which says nothing about the rest.
+    await prisma.usageRecord.create({
+      data: {
+        ...owner,
+        botId: alpha.id,
+        runId: runA1,
+        parentRunId: runA1,
+        provider: "p",
+        model: "unpriced",
+        inputTokens: 0,
+        outputTokens: 0,
+        totalTokens: 0,
+        costUsd: 0,
+      },
+    });
+    const free = await get({ range: "30d", botId: alpha.id, provider: "p", model: "unpriced" });
+    expect(free.models[0]).toMatchObject({ modelCalls: 2, totalTokens: 2, costUsd: null });
+    expect(free.models[0]?.partial).toBeUndefined();
 
     // Input read from the cache is its own figure, unknown where a call did not measure it.
     await prisma.usageRecord.createMany({
@@ -272,7 +297,7 @@ describeBreakdown("usage.breakdown", () => {
     const cached = await get({ range: "30d", botId: alpha.id });
     expect(cached.models.find((m) => m.model === "caching")?.cachedTokens).toBe(42);
     expect(cached.models.find((m) => m.model === "m1")?.cachedTokens).toBeNull();
-    // One call without the figure makes the model's sum unknown, even beside measured ones.
+    // One call without the figure leaves the sum of the measured ones, marked partial.
     await prisma.usageRecord.createMany({
       data: [5, null].map((cacheReadTokens) => ({
         ...owner,
@@ -288,8 +313,11 @@ describeBreakdown("usage.breakdown", () => {
       })),
     });
     const mixedCache = await get({ range: "30d", botId: alpha.id });
-    expect(mixedCache.models.find((m) => m.model === "mixed-cache")?.cachedTokens).toBeNull();
-    // A row from before cache reads were measured holds a zero and no total: still unknown.
+    expect(mixedCache.models.find((m) => m.model === "mixed-cache")).toMatchObject({
+      cachedTokens: 5,
+      partial: ["cachedTokens"],
+    });
+    // A row from before cache reads were measured holds a zero and no total: not measured.
     await prisma.usageRecord.create({
       data: {
         ...owner,
@@ -304,7 +332,10 @@ describeBreakdown("usage.breakdown", () => {
       },
     });
     const older = await get({ range: "30d", botId: alpha.id });
-    expect(older.models.find((m) => m.model === "caching")?.cachedTokens).toBeNull();
+    expect(older.models.find((m) => m.model === "caching")).toMatchObject({
+      cachedTokens: 42,
+      partial: ["totalTokens", "cachedTokens"],
+    });
 
     const elsewhere = await rpc<UsageBreakdown>(app, other, "usage/breakdown", { range: "all" });
     expect(summary(elsewhere)).toEqual({ runs: 1, calls: 1, tokens: 1_000_000 });
@@ -504,7 +535,7 @@ describeBreakdown("usage.breakdown", () => {
     );
   });
 
-  it("keeps a month's known totals when one of its days had only unpriced media", async () => {
+  it("keeps a month's known totals when one of its days had only unpriced media or failed calls", async () => {
     vi.setSystemTime(new Date("2026-05-15T12:00:00.000Z"));
     const cookie = await signup(app, `usage-media-month-${stamp}@rakazo.test`, "Monthly");
     const bot = await rpc<{ id: string }>(app, cookie, "bots/create", {
@@ -535,14 +566,25 @@ describeBreakdown("usage.breakdown", () => {
         row("answer", "2026-01-05T12:00:00.000Z", true),
         row("answer", "2026-05-10T12:00:00.000Z", true),
         row("image", "2026-05-11T12:00:00.000Z", false),
+        // The same gap in a model call leaves its month a lower bound.
+        row("answer", "2026-03-10T12:00:00.000Z", true),
+        row("answer", "2026-03-11T12:00:00.000Z", false),
       ],
     });
     const all = await rpc<UsageBreakdown>(app, cookie, "usage/breakdown", { range: "all" });
     expect(all.overTimeUnit).toBe("month");
-    expect(all.overTime.find((point) => point.date === "2026-05-01")).toMatchObject({
-      modelCalls: 2,
-      totalTokens: 1000,
-      costUsd: 1,
+    const month = (date: string) => all.overTime.find((point) => point.date === date);
+    const known = { modelCalls: 2, totalTokens: 1000, costUsd: 1 };
+    const figures = ["inputTokens", "outputTokens", "totalTokens", "costUsd"];
+    expect(month("2026-05-01")).toMatchObject(known);
+    expect(month("2026-05-01")?.partial).toBeUndefined();
+    expect(month("2026-03-01")).toMatchObject({ ...known, partial: figures });
+    const summary = await rpc<UsageSummary>(app, cookie, "usage/summary");
+    expect(summary).toMatchObject({ totalTokens: 3000, costUsd: 3, partial: figures });
+    expect(summary.models?.find((model) => model.model === "lab/chat")).toMatchObject({
+      totalTokens: 3000,
+      costUsd: 3,
+      partial: figures,
     });
   });
 

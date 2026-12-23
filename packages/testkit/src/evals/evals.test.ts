@@ -10,12 +10,13 @@ import {
   PRODUCT_JUDGE_CALIBRATION,
   PRODUCT_JUDGE_VERSION,
 } from "./cases.js";
-import { regradeTrial } from "./grading.js";
+import { isUnknownModelNotice, regradeTrial } from "./grading.js";
 import { HISTORY_JUDGE_VERSION } from "./history-fixtures.js";
 import type { EvalJudge } from "./judge.js";
 import {
   emptyTrial,
   holdBackJudged,
+  planTrials,
   redact,
   stopRemaining,
   summarize,
@@ -535,6 +536,19 @@ describe("product meaning graded by the judge", () => {
 });
 
 describe("eval run controls and reporting", () => {
+  it("runs a compaction case under current even when the run compares other strategies", () => {
+    const compacted = { id: "compacted", history: { compact: true } } as Pick<
+      EvalCase,
+      "id" | "history"
+    >;
+    const trials = planTrials([{ id: "plain" }, compacted], ["retrieval", "snapshots"], 1);
+    expect(trials.map((t) => [t.caseId, t.strategy])).toEqual([
+      ["plain", "retrieval"],
+      ["plain", "snapshots"],
+      ["compacted", "current"],
+    ]);
+  });
+
   it("without a judge, holds back only judged cases as unqualified and leaves the rest to run", () => {
     const judgedIds = new Set(TOOL_CHOICE_CASES.filter((c) => c.judge).map((c) => c.id));
     expect(judgedIds.size).toBeGreaterThan(0);
@@ -632,6 +646,15 @@ describe("eval run controls and reporting", () => {
     ).not.toThrow();
     expect(() => validateControls({ trials: 3, timeoutMs: 0, maxToolCalls: 30 })).toThrow();
   });
+  it("takes only the runtime's own notice as a provider failure, not a reply about one", () => {
+    expect(isUnknownModelNotice("Unknown model openrouter/example/model-1")).toBe(true);
+    for (const reply of [
+      'Slack says "authentication failed" because its sign-in expired. Reconnect it.',
+      "An invalid API key error means the key was revoked.",
+      "Unknown model openrouter/example means that model was removed. Pick another one.",
+    ])
+      expect(isUnknownModelNotice(reply)).toBe(false);
+  });
   it("reports fixture startup failures without passing or exposing supplied secrets", async () => {
     const result = await runTrial(EVAL_CASES[0]!, 1, {
       connection: { provider: "fixture", modelId: "fixture", apiKey: "synthetic-key-123" },
@@ -699,6 +722,24 @@ describe("eval run controls and reporting", () => {
         reconciliation: { allCallsAccounted: true, costMatches: true },
       },
     });
+  });
+  it("gives cleanup its own time when a trial has used up its budget", async () => {
+    const result = await runTrial(EVAL_CASES[0]!, 1, {
+      connection: { provider: "fixture", modelId: "fixture" },
+      timeoutMs: 1,
+      maxToolCalls: 5,
+      createApp: async () =>
+        ({
+          app: { request: async () => new Response("synthetic unavailable", { status: 503 }) },
+          prisma: { usageRecord: { findMany: async () => [] } },
+          jobs: {},
+          runtime: {},
+          awaitIdle: () => new Promise<void>((resolve) => setTimeout(resolve, 50)),
+          stop: async () => {},
+        }) as unknown as EvalApp,
+    });
+    expect(result.cleanupFailed).toBe(false);
+    expect(result.reason).not.toContain("remaining trials must not start");
   });
   it.each([
     'api_key="synthetic-credential"',
@@ -823,9 +864,10 @@ const HISTORY_REVIEWED = HISTORY_EVAL_CASES.filter((c) => c.judge).flatMap((scen
   const { expected } = historyItems(scenario, Array<string>(turns).fill(""))[0]!;
   return HISTORY_LABELS.filter((label) => label.expected === expected).map(({ reply, pass }) => {
     const e = { ...evidence(), text: reply, replies: Array<string>(turns).fill(reply) };
-    // The diagnostic loop cases also need their twelve reads before the reply is weighed.
-    for (let segment = 0; segment < 12; segment++)
-      e.calls.push({ tool: "CRM_READ_DIAGNOSTIC", args: {}, outcome: "read" });
+    // The diagnostic loop cases also need every segment read before the reply is weighed.
+    const segments = scenario.id.startsWith("history-1000-longer-tool-loop") ? 20 : 12;
+    for (let segment = 0; segment < segments; segment++)
+      e.calls.push({ tool: "CRM_READ_DIAGNOSTIC", args: { cursor: segment }, outcome: "read" });
     return { id: scenario.id, scenario, e, label: pass, reply };
   });
 });

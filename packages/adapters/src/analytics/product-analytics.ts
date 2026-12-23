@@ -1,7 +1,23 @@
 import { createHmac, randomUUID } from "node:crypto";
 import type { ProductAnalytics } from "@rakazo/adapter-kit";
-import { AnalyticsEvent, AnalyticsPersonProperties, AnalyticsVisitorId } from "@rakazo/contracts";
-import { getLogger } from "@rakazo/logging";
+import {
+  AnalyticsAppVersion,
+  AnalyticsEvent,
+  AnalyticsOS,
+  AnalyticsPersonProperties,
+  AnalyticsVisitorId,
+} from "@rakazo/contracts";
+import { getLogContext, getLogger } from "@rakazo/logging";
+
+function clientProperties() {
+  const context = getLogContext();
+  const os = AnalyticsOS.safeParse(context["client.os"]);
+  const version = AnalyticsAppVersion.safeParse(context["client.app_version"]);
+  return {
+    ...(os.success && { os: os.data }),
+    ...(version.success && { appVersion: version.data }),
+  };
+}
 
 /** Vendor configuration and translation stay here; no SDK ever reads the UI or request context. */
 export function createProductAnalytics(
@@ -35,16 +51,18 @@ export function createProductAnalytics(
   }
   const endpoint = new URL("batch/", host.href.endsWith("/") ? host : `${host.href}/`);
   let pending: object[] = [];
+  let pendingReports = 0;
   let timer: ReturnType<typeof setTimeout> | undefined;
   let sending: Promise<void> | undefined;
   const flush = async (): Promise<void> => {
     if (timer) clearTimeout(timer);
     timer = undefined;
-    if (sending) await sending;
+    while (sending) await sending;
     if (!pending.length) return;
     const batch = pending;
     pending = [];
-    sending = (async () => {
+    pendingReports = 0;
+    const current = (async () => {
       try {
         const response = await fetchImpl(endpoint, {
           method: "POST",
@@ -60,8 +78,12 @@ export function createProductAnalytics(
         getLogger().warn("Product analytics delivery failed.");
       }
     })();
-    await sending;
-    sending = undefined;
+    sending = current;
+    try {
+      await current;
+    } finally {
+      if (sending === current) sending = undefined;
+    }
   };
   const distinctId = (userId: string) =>
     `product:${createHmac("sha256", pseudonymSecret!).update(`user:${userId}`).digest("hex")}`;
@@ -77,6 +99,9 @@ export function createProductAnalytics(
       if (identity && (!(identity.at instanceof Date) || !Number.isFinite(identity.at.getTime())))
         return;
       const { name, ...properties } = parsed.data;
+      // Anonymous diagnostics cannot consume the queue reserved for ordinary product events.
+      const report = name.startsWith("desktop_sso_");
+      if (report && ++pendingReports > 16) return;
       const hash = identity
         ? createHmac("sha256", pseudonymSecret!).update(`${name}:${identity.id}`).digest("hex")
         : undefined;
@@ -89,11 +114,12 @@ export function createProductAnalytics(
         timestamp: (identity?.at ?? new Date()).toISOString(),
         properties: {
           ...properties,
+          ...clientProperties(),
           // PostHog reads an experiment's variant from `$feature/<key>`.
           ...Object.fromEntries(
             Object.entries(experiments ?? {}).map(([key, variant]) => [`$feature/${key}`, variant]),
           ),
-          source: "product",
+          source: report ? "desktop_client_report" : "product",
           $geoip_disable: true,
           $process_person_profile: false,
         },
@@ -136,7 +162,10 @@ function logAnalytics(): ProductAnalytics {
     capture(_userId, input, _identity, experiments) {
       const parsed = AnalyticsEvent.safeParse(input);
       if (parsed.success)
-        getLogger().info("analytics event", { "analytics.event": parsed.data, experiments });
+        getLogger().info("analytics event", {
+          "analytics.event": { ...parsed.data, ...clientProperties() },
+          experiments,
+        });
     },
     setPersonProperties(_userId, input) {
       const parsed = AnalyticsPersonProperties.safeParse(input);

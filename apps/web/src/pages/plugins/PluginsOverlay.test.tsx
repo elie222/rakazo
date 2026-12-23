@@ -8,16 +8,19 @@ import { createRoot } from "react-dom/client";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { PluginsOverlay } from "./PluginsOverlay";
 import { SourceFormView, useSourceForm } from "./source-form";
+import { usePluginConnections } from "./use-plugin-connections";
 
 const api = vi.hoisted(() => ({
   connections: {
     catalog: vi.fn(),
     list: vi.fn(),
     tools: vi.fn(),
+    rename: vi.fn(),
   },
   capabilities: { list: vi.fn(), catalogSearch: vi.fn(), sourcePresets: vi.fn() },
   mcp: { servers: { list: vi.fn() }, assignments: { list: vi.fn() } },
   marketplace: { catalog: vi.fn() },
+  me: vi.fn(),
 }));
 
 vi.mock("../../lib/query/rpc", () => ({
@@ -51,10 +54,10 @@ vi.mock("@rakazo/ui-web", async () => {
       "DropdownMenu",
       "DropdownMenuContent",
       "DropdownMenuSeparator",
-      "DropdownMenuTrigger",
       "Field",
       "FieldDescription",
       "FieldLabel",
+      "FormActions",
       "OptionSelect",
       "SectionHeading",
       "Spinner",
@@ -64,6 +67,11 @@ vi.mock("@rakazo/ui-web", async () => {
       "DropdownMenuItem",
       ({ children, onClick }: { children?: ReactNode; onClick?: () => void }) =>
         createElement("div", { role: "menuitem", onClick }, children),
+    ],
+    [
+      "DropdownMenuTrigger",
+      ({ children, render }: { children?: ReactNode; render?: ReactElement }) =>
+        render ? cloneElement(render, undefined, children) : createElement("div", null, children),
     ],
     [
       "DialogClose",
@@ -189,11 +197,14 @@ function publicSearches() {
     .filter((input) => input.usePublicCatalog);
 }
 
-it("shows public catalog results inline and sends nothing there until asked", async () => {
+it("auto-searches the public catalog when local catalogs have no match, and waits for a click when they do", async () => {
   await act(async () =>
     root.render(
       <QueryClientProvider client={client}>
-        <PluginsOverlay onClose={() => {}} />
+        <PluginsOverlay
+          onClose={() => {}}
+          renderMcpForm={(catalog) => <output>{catalog?.source}</output>}
+        />
       </QueryClientProvider>,
     ),
   );
@@ -207,11 +218,6 @@ it("shows public catalog results inline and sends nothing there until asked", as
   expect(publicCatalogRow()).toBeUndefined();
 
   await type(searchBox(), " canva ");
-  expect(host.textContent).toContain("No matches in your current catalogs.");
-  expect(publicCatalogRow()?.textContent).toBe("Search public MCP directory for “canva”");
-  expect(publicSearches()).toHaveLength(0);
-
-  await act(async () => publicCatalogRow()?.click());
   await vi.waitFor(() => expect(host.textContent).toContain("Canva"));
   expect(host.textContent).not.toContain("No matches in your current catalogs.");
   expect(searchBox().value).toBe(" canva ");
@@ -220,8 +226,7 @@ it("shows public catalog results inline and sends nothing there until asked", as
   const add = host.querySelector<HTMLButtonElement>('button[aria-label="Add Canva"]');
   expect(add).not.toBeNull();
   await act(async () => add?.click());
-  expect(host.textContent).toContain("Verify and add");
-  expect(host.textContent).not.toContain("Save and sign in");
+  expect(host.querySelector("output")?.textContent).toBe("https://mcp.canva.example.test/mcp");
 });
 
 it("shows progress while retrying a failed public directory search", async () => {
@@ -360,13 +365,18 @@ it("opens both Unicode fallback screenshot targets through browse and manage", a
   expect(
     [...apps.querySelectorAll(".place-items-center")].some((el) => el.textContent === "𠮷"),
   ).toBe(true);
-  const added = [...apps.querySelectorAll("button")].find(
-    (button) => button.textContent === "Added",
+  const appRow = [...apps.querySelectorAll("button")].find((button) =>
+    button.textContent?.includes("𠮷野"),
   )!;
-  await act(async () => added.click());
+  await act(async () => appRow.click());
   expect(
     host.querySelector('[data-testid="connection-detail"] .place-items-center')?.textContent,
   ).toBe("𠮷");
+  const back = host.querySelector<HTMLButtonElement>(
+    '[data-testid="connection-detail"] button[aria-label="Back"]',
+  )!;
+  await act(async () => back.click());
+  expect(host.querySelector('[data-testid="connection-detail"]')).toBeNull();
 });
 
 it("opens a sign-in preset with its address filled in and no token to paste", async () => {
@@ -435,18 +445,16 @@ it("keeps Close outside the wrapping action group so narrow screens still reach 
   await act(async () =>
     root.render(
       <QueryClientProvider client={client}>
-        <PluginsOverlay onClose={() => {}} onOpenTemplates={() => {}} />
+        <PluginsOverlay onClose={() => {}} />
       </QueryClientProvider>,
     ),
   );
   await vi.waitFor(() => expect(searchBox().disabled).toBe(false));
   const close = host.querySelector('button[aria-label="Close integrations"]');
   expect(close).not.toBeNull();
-  const templates = Array.from(host.querySelectorAll("button")).find((button) =>
-    button.textContent?.includes("Templates"),
-  )!;
-  expect(templates.parentElement!.contains(close!)).toBe(false);
-  expect(close!.compareDocumentPosition(templates) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  const addCustom = host.querySelector('button[aria-label="Add custom"]')!;
+  expect(addCustom.parentElement!.contains(close!)).toBe(false);
+  expect(close!.compareDocumentPosition(addCustom) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
 });
 
 it("leaves no empty action row above a form that has no header actions", async () => {
@@ -465,4 +473,28 @@ it("leaves no empty action row above a form that has no header actions", async (
   const close = host.querySelector('button[aria-label="Close integrations"]')!;
   expect(close.parentElement!.querySelector(":scope > div:empty")).toBeNull();
   expect(host.querySelector('button[aria-label="Add custom"]')).toBeNull();
+});
+
+it("keeps edits made while an earlier account rename is saving", async () => {
+  const saved = deferred<{ id: string }>();
+  api.connections.rename.mockReturnValueOnce(saved.promise);
+  let state!: ReturnType<typeof usePluginConnections>;
+  function Harness() {
+    state = usePluginConnections({ detailKey: null, closeDetail: () => {} });
+    return null;
+  }
+  await act(async () =>
+    root.render(
+      <QueryClientProvider client={client}>
+        <Harness />
+      </QueryClientProvider>,
+    ),
+  );
+  const row = { id: "row", displayName: "Original" } as Parameters<typeof state.renameAccount>[0];
+  await act(async () => state.setLabelDrafts({ row: "First" }));
+  await act(async () => state.renameAccount(row));
+  await act(async () => state.setLabelDrafts({ row: "Second" }));
+  await act(async () => saved.resolve({ id: row.id }));
+  await vi.waitFor(() => expect(state.pending).toBeNull());
+  expect(state.labelDrafts.row).toBe("Second");
 });

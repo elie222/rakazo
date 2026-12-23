@@ -42,6 +42,7 @@ import {
 import type { createRepos, PrismaClient, ThreadEvents } from "@rakazo/db";
 import {
   assertCanChangeBot,
+  canViewBot,
   changeMessageBlocks,
   clearEndedRunState,
   ensureMemberThread,
@@ -85,6 +86,7 @@ async function getOwnedSkill(
     },
   });
   if (!skill) throw new IsolationError();
+  if (!(await canViewBot(deps.prisma, actor, skill.botId))) throw new IsolationError();
   return skill;
 }
 
@@ -100,7 +102,7 @@ async function assertCanChangeSkill(
   if (skill.memberUserId === actor.userId) return;
   const bot = await deps.prisma.bot.findFirst({
     where: { id: skill.botId, spaceId: actor.spaceId },
-    select: { userId: true, conversationMode: true },
+    select: { id: true, userId: true, conversationMode: true, access: true, spaceRole: true },
   });
   if (!bot) throw new IsolationError();
   await assertCanChangeBot(deps.prisma, actor, bot);
@@ -408,7 +410,7 @@ export function createTaughtSkillsService(deps: TaughtSkillsDeps) {
           if (existing) {
             throw new ORPCError("CONFLICT", { message: "A teaching session is already active" });
           }
-          return tx.taughtSkill.create({
+          const created = await tx.taughtSkill.create({
             data: {
               spaceId: actor.spaceId,
               botId,
@@ -422,6 +424,8 @@ export function createTaughtSkillsService(deps: TaughtSkillsDeps) {
               playbook: buildPlaybookFromRecording(goal, []) as never,
             },
           });
+          await deps.jobs.enqueueIn(tx, skillTeachingExpireJob(created.id, expiresAt));
+          return created;
         });
       } catch (error) {
         if (isUniqueViolation(error)) {
@@ -429,7 +433,6 @@ export function createTaughtSkillsService(deps: TaughtSkillsDeps) {
         }
         throw error;
       }
-      await deps.jobs.enqueue(skillTeachingExpireJob(row.id, expiresAt));
       const withSnapshot = await captureTeachingSnapshot(deps, actor, bot, row);
       if (bot.thread) {
         await deps.events.append({

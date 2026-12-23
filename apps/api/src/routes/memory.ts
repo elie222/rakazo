@@ -16,14 +16,17 @@ import { ClientError } from "@rakazo/core";
 import type { Prisma } from "@rakazo/db";
 import {
   accountPreferencesChangesScope,
+  assertCanChangeBot,
   assertCanChangeLockedBot,
   ChatMovedError,
-  canManageBotConversationMode,
+  canViewBot,
   conversationModeOf,
   IsolationError,
   isPrivateBot,
   listMemorySuggestions,
   lockBotForSettings,
+  safeIsSpaceOwner,
+  visibleBotWhere,
 } from "@rakazo/db";
 import {
   disconnectMemoryProvider,
@@ -41,6 +44,11 @@ export function memoryRoutes(ctx: RouterContext) {
       deps.events.publishSpaceChange?.(accountPreferencesChangesScope(actor.userId), "memory"),
       scope === "account" ? undefined : deps.events.publishSpaceChange?.(actor.spaceId, "memory"),
     ]);
+  const memoryDocumentChanged = (actor: Actor, scope: "bot" | "user" | "member") =>
+    deps.events?.publishSpaceChange?.(
+      scope === "member" ? accountPreferencesChangesScope(actor.userId) : actor.spaceId,
+      "memory",
+    );
   const memoryContext = (actor: Actor, botId?: string, signal?: AbortSignal) => ({
     operationId: "mem",
     traceId: "mem",
@@ -106,28 +114,42 @@ export function memoryRoutes(ctx: RouterContext) {
   ): Promise<{ id: string; scope: "bot" | "user" | "member"; botId: string | null; path: string }> {
     const doc = await deps.prisma.memoryDocument.findFirst({
       where: { id: documentId, spaceId: actor.spaceId },
-      include: { bot: { select: { userId: true, conversationMode: true } } },
+      include: {
+        bot: {
+          select: { id: true, userId: true, conversationMode: true, access: true, spaceRole: true },
+        },
+      },
     });
     if (!doc) {
       const member = await deps.prisma.memberMemoryDocument.findFirst({
         where: { id: documentId, spaceId: actor.spaceId, memberUserId: actor.userId },
       });
       if (!member) throw new IsolationError();
+      if (!(await canViewBot(deps.prisma, actor, member.botId))) throw new IsolationError();
       return { ...member, scope: "member" };
     }
     if (doc.scope === "bot" && doc.botId) {
-      const bot = doc.bot;
-      if (
-        bot &&
-        isPrivateBot(bot) &&
-        !(await canManageBotConversationMode(deps.prisma, actor, bot))
-      )
-        throw new ClientError(
-          "FORBIDDEN",
-          "Only this bot's creator or a Space owner can edit its memory.",
-        );
+      if (!doc.bot) throw new IsolationError();
+      await assertCanChangeBot(deps.prisma, actor, doc.bot);
     }
     return { ...doc, scope: doc.scope === "bot" ? "bot" : "user" };
+  }
+
+  async function visibleMemoryDocumentWhere(
+    actor: Actor,
+    botId?: string,
+    scope?: string,
+  ): Promise<Prisma.MemoryDocumentWhereInput> {
+    const spaceOwner = await safeIsSpaceOwner(deps.prisma, actor);
+    const botVisibility: Prisma.MemoryDocumentWhereInput = spaceOwner
+      ? {}
+      : { OR: [{ botId: null }, { bot: visibleBotWhere(actor.userId, false) }] };
+    return {
+      spaceId: actor.spaceId,
+      ...(botId ? { botId } : {}),
+      ...(scope ? { scope } : {}),
+      AND: [botVisibility],
+    };
   }
 
   return {
@@ -138,11 +160,7 @@ export function memoryRoutes(ctx: RouterContext) {
           return listMemberMemory(context.actor, input.botId);
         }
         const docs = await deps.prisma.memoryDocument.findMany({
-          where: {
-            spaceId: context.actor.spaceId,
-            ...(input.botId ? { botId: input.botId } : {}),
-            ...(input.scope ? { scope: input.scope } : {}),
-          },
+          where: await visibleMemoryDocumentWhere(context.actor, input.botId, input.scope),
         });
         return docs.map((doc) => ({
           id: doc.id,
@@ -196,6 +214,7 @@ export function memoryRoutes(ctx: RouterContext) {
             }
             throw error;
           });
+        await memoryDocumentChanged(context.actor, doc.scope);
         return {
           id: updated.id,
           scope: doc.scope,
@@ -226,9 +245,11 @@ export function memoryRoutes(ctx: RouterContext) {
             manualEdit: true,
           },
         );
+        await memoryDocumentChanged(context.actor, doc.scope);
         return { ok: true as const };
       }),
       suggestions: authed.memory.suggestions.handler(async ({ context, input }) => {
+        if (input.botId) await repos.getBot(context.actor, input.botId);
         const { canReview, suggestions } = await listMemorySuggestions(
           deps.prisma,
           context.actor,
@@ -257,10 +278,7 @@ export function memoryRoutes(ctx: RouterContext) {
       }),
       exportMarkdown: authed.memory.exportMarkdown.handler(async ({ context, input }) => {
         const docs = await deps.prisma.memoryDocument.findMany({
-          where: {
-            spaceId: context.actor.spaceId,
-            ...(input.botId ? { botId: input.botId } : {}),
-          },
+          where: await visibleMemoryDocumentWhere(context.actor, input.botId),
         });
         return docs.map((d) => `# ${d.path}\n\n${d.content}`).join("\n\n");
       }),
@@ -338,7 +356,12 @@ export function memoryRoutes(ctx: RouterContext) {
             where: { id: existing.id },
             data: {
               ...(input.title !== undefined ? { title: input.title.trim() } : {}),
-              ...(input.status !== undefined ? { status: input.status } : {}),
+              ...(input.status !== undefined && input.status !== existing.status
+                ? {
+                    status: input.status,
+                    userCompletedAt: input.status === "done" ? new Date() : null,
+                  }
+                : {}),
               ...(input.notes !== undefined ? { notes: input.notes.trim() } : {}),
             },
           });

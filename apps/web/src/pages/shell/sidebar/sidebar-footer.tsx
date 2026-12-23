@@ -1,6 +1,12 @@
 import { Trans, useLingui } from "@lingui/react/macro";
-import type { NavLink, SwitchableAccount } from "@rakazo/contracts";
-import { ANDROID_APP_STORE_URL, IOS_APP_STORE_URL } from "@rakazo/contracts";
+import type {
+  NavLink,
+  SwitchableAccount,
+  WorkspaceAppDescriptor,
+  WorkspaceAppId,
+} from "@rakazo/contracts";
+import { ANDROID_APP_STORE_URL, CHANGELOG_URL, IOS_APP_STORE_URL } from "@rakazo/contracts";
+import { workspaceAppLabel } from "@rakazo/i18n/workspace-apps";
 import {
   AppMarkStack,
   Button,
@@ -12,20 +18,28 @@ import {
 import {
   BookOpen,
   Building2,
+  Calendar,
   Check,
   ChevronRight,
   Download,
+  ExternalLink,
   FolderOpen,
   Gauge,
+  History,
+  LayoutTemplate,
   Link2,
   LogOut,
+  Mail,
+  MessageSquare,
   Plug,
   Plus,
+  Power,
   ScrollText,
   Server,
   Settings,
   Smartphone,
   SquareKanban,
+  Table2,
   UserPlus,
   UserRound,
 } from "lucide-react";
@@ -45,7 +59,9 @@ type Props = {
   onOpenChange: (open: boolean) => void;
   onIntegrations: () => void;
   onSkills: () => void;
-  onBoard?: () => void;
+  onTemplates?: () => void;
+  workspaceApps?: readonly WorkspaceAppDescriptor[];
+  onWorkspaceApp?: (app: WorkspaceAppDescriptor) => void;
   links?: NavLink[];
   onLink?: (link: NavLink) => void;
   onArtifacts: () => void;
@@ -55,6 +71,7 @@ type Props = {
   usage?: string | null;
   onUsage?: () => void;
   onInvite?: () => void;
+  onFeedback?: () => void;
   onLogOut: () => void;
   signingOut: boolean;
   logOutError: string | null;
@@ -69,12 +86,18 @@ type Props = {
   /** Origins of the other servers the desktop app has used; empty outside the desktop app. */
   servers?: string[];
   onSwitchServer?: (serverUrl: string) => void;
+  onOpenServerWindow?: (serverUrl: string) => void;
+  /** The desktop app's Quit and Stop Bots, where its menu bar is hidden. */
+  onQuitAndStopBots?: () => void;
 };
 
-// Marks are 24px wide, overlap by 2px, and need 2px for the outer ring.
+// Marks are 20px wide, overlap by 2px, and need 2px for the outer ring.
 export function sidebarMarkCount(availableWidth: number) {
-  return Math.max(0, Math.min(3, Math.floor((availableWidth - 26) / 22) + 1));
+  return Math.max(0, Math.min(3, Math.floor((availableWidth - 22) / 18) + 1));
 }
+
+const UPDATE_RING_RADIUS = 16.5;
+const UPDATE_RING_CIRCUMFERENCE = 2 * Math.PI * UPDATE_RING_RADIUS;
 
 export function SidebarFooter({
   mini = false,
@@ -87,7 +110,9 @@ export function SidebarFooter({
   onOpenChange,
   onIntegrations,
   onSkills,
-  onBoard,
+  onTemplates,
+  workspaceApps = [],
+  onWorkspaceApp,
   links = [],
   onLink,
   onArtifacts,
@@ -96,6 +121,7 @@ export function SidebarFooter({
   usage,
   onUsage,
   onInvite,
+  onFeedback,
   onLogOut,
   signingOut,
   logOutError,
@@ -108,6 +134,8 @@ export function SidebarFooter({
   onAddAccount,
   servers = [],
   onSwitchServer,
+  onOpenServerWindow,
+  onQuitAndStopBots,
 }: Props) {
   const { t } = useLingui();
   const update = useSidebarUpdate();
@@ -138,13 +166,13 @@ export function SidebarFooter({
   return (
     <div
       data-testid="sidebar-footer"
-      className={`flex shrink-0 items-center bg-transparent ${mini ? "flex-col gap-2 px-1 py-2" : "gap-3 ps-5 pe-2.5 py-3"}`}
+      className={`flex shrink-0 items-center bg-transparent ${mini ? "flex-col gap-2 px-1 py-2" : "gap-3 px-2.5 py-3"}`}
     >
       <Popover open={open} onOpenChange={onOpenChange}>
         <PopoverTrigger
           data-testid="user-menu-trigger"
           aria-label={t`Account menu for ${name}`}
-          className="grid size-9.5 shrink-0 place-items-center overflow-hidden rounded-full bg-secondary text-body font-semibold text-secondary-foreground outline-none hover:ring-2 hover:ring-foreground/15 focus-visible:ring-2 focus-visible:ring-ring"
+          className="grid size-9 shrink-0 place-items-center overflow-hidden rounded-full border border-border bg-secondary bg-clip-padding text-body font-semibold text-secondary-foreground outline-none hover:ring-2 hover:ring-foreground/15 focus-visible:ring-2 focus-visible:ring-ring"
         >
           {image && failedImage !== image ? (
             <img
@@ -174,6 +202,7 @@ export function SidebarFooter({
               onAdd={onAddAccount}
               servers={servers}
               onSwitchServer={onSwitchServer}
+              onOpenServerWindow={onOpenServerWindow}
             />
             <OrganizationRow
               organizations={organizations}
@@ -225,6 +254,17 @@ export function SidebarFooter({
               <ScrollText className="text-muted-foreground" strokeWidth={1.75} />
               <Trans>Skills</Trans>
             </Button>
+            {onTemplates ? (
+              <Button
+                variant="ghost"
+                size="lg"
+                className="w-full justify-start gap-2.5 font-normal"
+                onClick={onTemplates}
+              >
+                <LayoutTemplate className="text-muted-foreground" strokeWidth={1.75} />
+                <Trans>Bot templates</Trans>
+              </Button>
+            ) : null}
             <Button
               variant="ghost"
               size="lg"
@@ -245,18 +285,32 @@ export function SidebarFooter({
                 <Trans>Pages shared with you</Trans>
               </Button>
             ) : null}
-            {/* From md up the rail opens the Board, so only the phone drawer lists it here. */}
-            {onBoard ? (
-              <Button
-                variant="ghost"
-                size="lg"
-                className="w-full justify-start gap-2.5 font-normal md:hidden"
-                onClick={onBoard}
-              >
-                <SquareKanban className="text-muted-foreground" strokeWidth={1.75} />
-                <Trans>Board</Trans>
-              </Button>
-            ) : null}
+            {/* From md up the rail opens workspace apps, so only the phone drawer lists them here. */}
+            {onWorkspaceApp
+              ? workspaceApps.map((app) => {
+                  const id = app.id as WorkspaceAppId;
+                  return (
+                    <Button
+                      key={app.id}
+                      variant="ghost"
+                      size="lg"
+                      className="w-full justify-start gap-2.5 font-normal md:hidden"
+                      onClick={() => onWorkspaceApp(app)}
+                    >
+                      {id === "mail" ? (
+                        <Mail className="text-muted-foreground" strokeWidth={1.75} />
+                      ) : id === "calendar" ? (
+                        <Calendar className="text-muted-foreground" strokeWidth={1.75} />
+                      ) : id === "board" ? (
+                        <SquareKanban className="text-muted-foreground" strokeWidth={1.75} />
+                      ) : (
+                        <Table2 className="text-muted-foreground" strokeWidth={1.75} />
+                      )}
+                      {workspaceAppLabel(id)}
+                    </Button>
+                  );
+                })
+              : null}
             {links.map((link) => (
               <Button
                 key={link.id}
@@ -301,6 +355,26 @@ export function SidebarFooter({
               <BookOpen className="text-muted-foreground" strokeWidth={1.75} />
               <Trans>Docs</Trans>
             </a>
+            <a
+              className={`${buttonVariants({ variant: "ghost", size: "lg" })} w-full justify-start gap-2.5 font-normal`}
+              href={CHANGELOG_URL}
+              target="_blank"
+              rel="noreferrer"
+            >
+              <History className="text-muted-foreground" strokeWidth={1.75} />
+              <Trans>Changelog</Trans>
+            </a>
+            {onFeedback ? (
+              <Button
+                variant="ghost"
+                size="lg"
+                className="w-full justify-start gap-2.5 font-normal"
+                onClick={onFeedback}
+              >
+                <MessageSquare className="text-muted-foreground" strokeWidth={1.75} />
+                <Trans>Send feedback</Trans>
+              </Button>
+            ) : null}
             <div className="my-1 border-t border-border" />
             <Button
               variant="ghost"
@@ -317,6 +391,20 @@ export function SidebarFooter({
                 {logOutError}
               </p>
             ) : null}
+            {onQuitAndStopBots ? (
+              <>
+                <div className="my-1 border-t border-border" />
+                <Button
+                  variant="ghost"
+                  size="lg"
+                  className="w-full justify-start gap-2.5 font-normal"
+                  onClick={onQuitAndStopBots}
+                >
+                  <Power className="text-muted-foreground" strokeWidth={1.75} />
+                  <Trans>Quit and stop bots</Trans>
+                </Button>
+              </>
+            ) : null}
           </PopoverContent>
         ) : null}
       </Popover>
@@ -326,7 +414,7 @@ export function SidebarFooter({
           ref={pillRef}
           onClick={onIntegrations}
           size="lg"
-          className="min-w-0 flex-1 justify-between"
+          className="min-w-0 flex-1 justify-between border-border"
         >
           <span ref={labelRef} className="flex min-w-0 items-center gap-2">
             <Plug className="text-muted-foreground" strokeWidth={1.75} aria-hidden="true" />
@@ -336,25 +424,92 @@ export function SidebarFooter({
           </span>
           <AppMarkStack
             marks={logos.slice(0, markCount)}
+            size={20}
             // The secondary button's surface, at rest and on hover.
             ringClassName="ring-secondary group-hover/button:ring-[color-mix(in_oklch,var(--secondary),var(--foreground)_5%)]"
           />
         </Button>
       ) : null}
-      {update.available ? (
-        <IconTooltip label={t`Install update`}>
-          <Button
-            size="icon-lg"
-            className="rounded-full"
-            aria-label={t`Install update`}
-            disabled={update.busy}
-            onClick={update.install}
-          >
-            <Download aria-hidden="true" />
-          </Button>
-        </IconTooltip>
-      ) : null}
+      {update.available ? <SidebarUpdateButton update={update} /> : null}
     </div>
+  );
+}
+
+function SidebarUpdateButton({ update }: { update: ReturnType<typeof useSidebarUpdate> }) {
+  const { t } = useLingui();
+  const inProgress = update.downloading || update.installing;
+  const percent = update.percent ?? 0;
+  const label = update.downloading
+    ? t`Downloading update… ${percent}%`
+    : update.installing
+      ? t`Restarting to update…`
+      : t`Install update`;
+  const dashOffset = UPDATE_RING_CIRCUMFERENCE * (1 - percent / 100);
+  return (
+    <IconTooltip label={label}>
+      <Button
+        size="icon-lg"
+        variant={inProgress ? "secondary" : "default"}
+        className={
+          inProgress
+            ? "relative cursor-default rounded-full hover:bg-secondary active:translate-y-0"
+            : "rounded-full"
+        }
+        aria-label={label}
+        aria-busy={inProgress || undefined}
+        aria-disabled={inProgress || undefined}
+        disabled={update.busy}
+        onClick={inProgress ? undefined : update.install}
+      >
+        {inProgress ? (
+          <svg
+            viewBox="0 0 36 36"
+            className={
+              update.downloading
+                ? "pointer-events-none absolute inset-0 size-full -rotate-90"
+                : "pointer-events-none absolute inset-0 size-full motion-safe:animate-spin"
+            }
+            aria-hidden="true"
+          >
+            <circle
+              cx="18"
+              cy="18"
+              r={UPDATE_RING_RADIUS}
+              fill="none"
+              stroke="currentColor"
+              strokeOpacity="0.15"
+              strokeWidth="2.5"
+            />
+            {update.downloading ? (
+              <circle
+                cx="18"
+                cy="18"
+                r={UPDATE_RING_RADIUS}
+                fill="none"
+                stroke="currentColor"
+                strokeWidth="2.5"
+                strokeLinecap={percent > 0 ? "round" : "butt"}
+                strokeDasharray={UPDATE_RING_CIRCUMFERENCE}
+                strokeDashoffset={dashOffset}
+                className="transition-[stroke-dashoffset] duration-300 ease-out"
+              />
+            ) : (
+              <circle
+                cx="18"
+                cy="18"
+                r={UPDATE_RING_RADIUS}
+                fill="none"
+                stroke="currentColor"
+                strokeWidth="2.5"
+                strokeLinecap="round"
+                strokeDasharray="34 70"
+              />
+            )}
+          </svg>
+        ) : null}
+        <Download aria-hidden="true" />
+      </Button>
+    </IconTooltip>
   );
 }
 
@@ -371,6 +526,7 @@ function AccountRow({
   onAdd,
   servers,
   onSwitchServer,
+  onOpenServerWindow,
 }: {
   name: string;
   email?: string;
@@ -379,6 +535,7 @@ function AccountRow({
   onAdd?: () => void;
   servers: string[];
   onSwitchServer?: (serverUrl: string) => void;
+  onOpenServerWindow?: (serverUrl: string) => void;
 }) {
   const { t } = useLingui();
   const switchesAccounts = accounts !== null && onAdd !== undefined;
@@ -455,16 +612,33 @@ function AccountRow({
           ))}
           {servers.length > 0 ? <div className="my-1 border-t border-border" /> : null}
           {servers.map((server) => (
-            <Button
-              key={server}
-              variant="ghost"
-              size="lg"
-              className="w-full justify-start gap-2.5 font-normal"
-              onClick={() => onSwitchServer?.(server)}
-            >
-              <Server className="text-muted-foreground" strokeWidth={1.75} />
-              <span className="min-w-0 truncate">{new URL(server).host}</span>
-            </Button>
+            <div key={server} className="flex items-center">
+              <Button
+                variant="ghost"
+                size="lg"
+                className="min-w-0 flex-1 justify-start gap-2.5 font-normal"
+                onClick={() => onSwitchServer?.(server)}
+              >
+                <Server className="text-muted-foreground" strokeWidth={1.75} />
+                <span className="min-w-0 truncate">{new URL(server).host}</span>
+              </Button>
+              {onOpenServerWindow ? (
+                <IconTooltip label={t`Open in new window`}>
+                  <Button
+                    variant="ghost"
+                    size="icon-lg"
+                    aria-label={t`Open ${new URL(server).host} in a new window`}
+                    onClick={() => onOpenServerWindow(server)}
+                  >
+                    <ExternalLink
+                      aria-hidden="true"
+                      className="text-muted-foreground"
+                      strokeWidth={1.75}
+                    />
+                  </Button>
+                </IconTooltip>
+              ) : null}
+            </div>
           ))}
           {switchesAccounts ? (
             <>

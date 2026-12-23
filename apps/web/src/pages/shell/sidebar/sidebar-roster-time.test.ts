@@ -27,3 +27,11 @@ it("shows the clock time for today and Yesterday for the day before", () => {
   const yesterday = new Date(2026, 10, 30, 22, 0);
   expect(formatRosterTime(yesterday.toISOString(), now)).toBe("Yesterday");
 });
+
+it("shows the year for a chat from an earlier year", () => {
+  // Without the year, 3 Dec 2025 would read like a day later this month.
+  const lastYear = new Date(2025, 11, 3, 10, 0);
+  expect(formatRosterTime(lastYear.toISOString(), now)).toBe(
+    lastYear.toLocaleDateString(locale, { month: "short", day: "numeric", year: "numeric" }),
+  );
+});

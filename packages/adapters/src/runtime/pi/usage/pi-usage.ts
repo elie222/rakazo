@@ -16,6 +16,7 @@ import type {
   ModelCallObserver,
   UsageOperationKind,
 } from "@rakazo/adapter-kit";
+import { providerRejection } from "@rakazo/core";
 import { getLogger } from "@rakazo/logging";
 import { withDataRetentionPayload } from "../../../models/endpoints/data-retention.js";
 import { withGoogleToolHistory } from "../../../models/endpoints/google-tool-history.js";
@@ -28,11 +29,20 @@ import { estimateTextTokens, lowTextTokens } from "../../context/context-selecti
 import type { RejectedProviderRequest } from "../../provider-request-shape.js";
 import { withRejectedRequestCapture } from "../../provider-request-shape.js";
 import { LOCAL_PROVIDER_ID } from "../models/pi-local-provider-id.js";
-import { requestedPiCacheWriteRetention, resolvePiCacheRetention } from "./pi-cache-retention.js";
+import type { Upstream } from "./pi-cache-observation.js";
+import { cacheGateway, reportedUpstream } from "./pi-cache-observation.js";
+import {
+  markBeforePrompt,
+  requestedPiCacheWriteRetention,
+  resolvePiCacheRetention,
+} from "./pi-cache-retention.js";
 import { recordPiTelemetryContent, withPiTelemetrySpan } from "./pi-telemetry.js";
 
 /** Pi initializes absent usage to zero. Only raw numeric fields can prove reported zero. */
-export type ReportedUsageFields = Set<keyof AgentUsage>;
+export type ReportedUsageFields = Set<keyof AgentUsage> & {
+  gateway?: ReturnType<typeof cacheGateway>;
+  upstream?: Upstream;
+};
 const reportedRequestIds = new WeakMap<ReportedUsageFields, string>();
 const rejectedRequests = new WeakSet<ReportedUsageFields>();
 const sseObserved = new WeakSet<ReportedUsageFields>();
@@ -133,11 +143,23 @@ type RawUsage = Record<string, unknown> & {
   cost_details?: Record<string, unknown>;
 };
 
+type RawCost = { total?: unknown; byok?: unknown };
+
 type RawUsageEvent = {
+  provider?: unknown;
+  model?: unknown;
   id?: unknown;
   usage?: RawUsage;
-  response?: { id?: unknown; usage?: RawUsage };
-  message?: { id?: unknown; usage?: RawUsage };
+  usageMetadata?: { cachedContentTokenCount?: unknown };
+  cost?: RawCost;
+  response?: {
+    model?: unknown;
+    provider?: unknown;
+    id?: unknown;
+    usage?: RawUsage;
+    cost?: RawCost;
+  };
+  message?: { id?: unknown; usage?: RawUsage; cost?: RawCost };
 };
 
 async function observeRequestId(
@@ -160,15 +182,19 @@ async function observeUsageEvent(
   raw: unknown,
   reported: ReportedUsageFields,
   onRequestId?: (id: string) => void | Promise<void>,
+  googleUsage = false,
 ): Promise<void> {
   if (!raw || typeof raw !== "object") return;
   const event = raw as RawUsageEvent;
+  if (googleUsage) observeGoogleCacheRead(event, reported);
   await observeRequestId(
     event.response?.id ?? event.message?.id ?? event.id,
     reported,
     onRequestId,
   );
   try {
+    if (reported.gateway && !reported.upstream)
+      reported.upstream = reportedUpstream(reported.gateway, event);
     const usage = event.usage ?? event.response?.usage ?? event.message?.usage;
     if (!usage || typeof usage !== "object") return;
     const mark = (value: unknown, key: keyof AgentUsage) => {
@@ -218,6 +244,19 @@ async function observeUsageEvent(
       upstream >= 0
     )
       reportedCosts.set(reported, usage.cost + upstream);
+    else {
+      // Responses-API gateways (e.g. Concentrate) report exact USD cost on response.cost.total.
+      const cost = event.cost ?? event.response?.cost ?? event.message?.cost;
+      if (
+        cost &&
+        typeof cost === "object" &&
+        cost.byok !== true &&
+        typeof cost.total === "number" &&
+        Number.isFinite(cost.total) &&
+        cost.total >= 0
+      )
+        reportedCosts.set(reported, cost.total);
+    }
     mark(rawRead ?? usage.cache_read_input_tokens, "cacheReadTokens");
     mark(rawWrite ?? usage.cache_creation_input_tokens, "cacheWriteTokens");
     mark(usage.cache_creation?.ephemeral_1h_input_tokens, "cacheWrite1hTokens");
@@ -231,6 +270,17 @@ async function observeUsageEvent(
   }
 }
 
+/** Pi turns a Google cache count the response leaves out into zero, so only an explicit,
+ * valid cachedContentTokenCount in the raw chunk proves a reported zero. */
+function observeGoogleCacheRead(event: RawUsageEvent, reported: ReportedUsageFields) {
+  const cached = event.usageMetadata?.cachedContentTokenCount;
+  if (typeof cached !== "number" || !Number.isSafeInteger(cached) || cached < 0) return;
+  reported.add("cacheReadTokens");
+  const values = reportedValues.get(reported) ?? new Map();
+  values.set("cacheReadTokens", cached);
+  reportedValues.set(reported, values);
+}
+
 /** Read only bounded SSE frames, retaining field presence, never provider text or payloads. */
 export function usageReportingFetch(
   fetcher: typeof fetch,
@@ -240,6 +290,7 @@ export function usageReportingFetch(
   return async (input, init) => {
     const transport = fetchForRequest(fetcher, init);
     reported.clear();
+    delete reported.upstream;
     reportedValues.delete(reported);
     reportedCosts.delete(reported);
     reportedRequestIds.delete(reported);
@@ -368,7 +419,7 @@ export function observedPiStream(
   hooks?: {
     prepareContext?: (context: Context, model: Model<Api>) => Context;
     imageTokens?: ContextBudget["imageTokens"];
-    onUsage?: (usage: AgentUsage) => void;
+    onUsage?: (usage: AgentUsage, upstream?: Upstream) => void;
     recordUsage?: (event: Extract<AgentRuntimeEvent, { type: "usage" }>) => void | Promise<void>;
     /** Provider failures only; excludes context, reservations and usage settlement. */
     onProviderError?: (message: AssistantMessage) => void;
@@ -377,8 +428,14 @@ export function observedPiStream(
 ) {
   const stream = createAssistantMessageEventStream();
   const reported: ReportedUsageFields = new Set();
-  // Pi's Google adapters count every prompt token the response does not report as cached as input.
-  if (model.api === "google-generative-ai" || model.api === "google-vertex")
+  reported.gateway = cacheGateway(model);
+  // Pi's Google and Mistral adapters count every prompt token the response does not report as
+  // cached as input, and raw usage is not collected for them.
+  if (
+    model.api === "google-generative-ai" ||
+    model.api === "google-vertex" ||
+    model.api === "mistral-conversations"
+  )
     cacheInclusivePrompts.add(reported);
   const callId = randomUUID();
   const emitUsage = async (usage: AgentUsage, operationKind = attribution.operationKind) => {
@@ -445,6 +502,20 @@ export function observedPiStream(
           },
         };
       };
+      let responseStatus: number | undefined;
+      const withRejectionStatus = (message: string) => {
+        if (
+          responseStatus !== 400 &&
+          responseStatus !== 409 &&
+          responseStatus !== 413 &&
+          responseStatus !== 422
+        )
+          return message;
+        if (providerRejection(message).status === responseStatus) return message;
+        const diagnostic = `${responseStatus}: ${message}`.trimEnd();
+        const { pausedEndpoint, requestLimit } = providerRejection(diagnostic);
+        return pausedEndpoint || requestLimit !== undefined ? diagnostic : message;
+      };
       try {
         // A tool-budget or cancellation stop can reach Pi's next-turn hook after
         // aborting. It is not a model invocation and must not create unknown usage.
@@ -480,6 +551,9 @@ export function observedPiStream(
         // Some Pi adapters reject custom fetch outright. Only audited SSE families opt in.
         collectRawUsage =
           /^(openai-|anthropic-)/.test(model.api) && !model.provider.startsWith("google");
+        // Google's SDK streams hand each raw chunk, usage metadata included, to this hook.
+        const observeGoogleUsage =
+          model.api === "google-generative-ai" || model.api === "google-vertex";
         // Each guarded reservation covers one HTTP attempt, not hidden SDK retries.
         const historyOptions = withGoogleToolHistory(
           model,
@@ -488,17 +562,28 @@ export function observedPiStream(
             withChatCompletionsCompatibility(model, {
               ...options,
               ...(cacheRetention ? { cacheRetention } : {}),
+              ...(model.api === "anthropic-messages" && cacheRetention !== "none"
+                ? {
+                    onPayload: async (payload: unknown, target: Model<Api>) =>
+                      markBeforePrompt((await options?.onPayload?.(payload, target)) ?? payload),
+                  }
+                : {}),
               ...(observer ? { maxRetries: 0 } : {}),
+              onResponse: (response, responseModel) => {
+                responseStatus = response.status;
+                return options?.onResponse?.(response, responseModel);
+              },
             }),
           ),
         );
         // Innermost on the fetch chain, so a rejection records the body exactly as it was sent.
-        const streamOptions = hooks?.onRejectedRequest
+        const onRejectedRequest = hooks?.onRejectedRequest;
+        const streamOptions = onRejectedRequest
           ? withRejectedRequestCapture(
               collectRawUsage
                 ? { ...historyOptions, fetch: historyOptions?.fetch ?? globalThis.fetch }
                 : historyOptions,
-              hooks.onRejectedRequest,
+              onRejectedRequest,
             )
           : historyOptions;
         let upstream: ReturnType<Models["streamSimple"]>;
@@ -509,22 +594,26 @@ export function observedPiStream(
           upstream = models.streamSimple(
             model,
             preparedContext,
-            collectRawUsage
+            collectRawUsage || observeGoogleUsage
               ? {
                   ...streamOptions,
-                  fetch: usageReportingFetch(
-                    model.provider === "openrouter"
-                      ? openRouterInferenceFetch(
-                          streamOptions?.fetch ?? globalThis.fetch,
-                          attribution.userId,
-                        )
-                      : (streamOptions?.fetch ?? globalThis.fetch),
-                    reported,
-                    reportRequestId,
-                  ),
+                  ...(collectRawUsage
+                    ? {
+                        fetch: usageReportingFetch(
+                          model.provider === "openrouter"
+                            ? openRouterInferenceFetch(
+                                streamOptions?.fetch ?? globalThis.fetch,
+                                attribution.userId,
+                              )
+                            : (streamOptions?.fetch ?? globalThis.fetch),
+                          reported,
+                          reportRequestId,
+                        ),
+                      }
+                    : {}),
                   onProviderStreamEvent: async (event, eventModel) => {
                     if (!sseObserved.has(reported)) {
-                      await observeUsageEvent(event, reported, reportRequestId);
+                      await observeUsageEvent(event, reported, reportRequestId, observeGoogleUsage);
                     }
                     await callerOnProviderStreamEvent?.(event, eventModel);
                   },
@@ -549,7 +638,16 @@ export function observedPiStream(
               }
             })()
           : upstream;
-        for await (const event of events) {
+        let rejectedMessage: AssistantMessage | undefined;
+        for await (const upstreamEvent of events) {
+          let event = upstreamEvent;
+          if (event.type === "error" && event.reason === "error") {
+            const errorMessage = withRejectionStatus(event.error.errorMessage ?? "");
+            if (errorMessage && errorMessage !== event.error.errorMessage) {
+              rejectedMessage = { ...event.error, errorMessage };
+              event = { ...event, error: rejectedMessage };
+            }
+          }
           // A terminal error can arrive with empty content after a partial answer streamed.
           const received = partialMessage;
           partialMessage =
@@ -591,7 +689,7 @@ export function observedPiStream(
             }
             await emitUsage(normalized, operationKind);
             try {
-              hooks?.onUsage?.(normalized);
+              hooks?.onUsage?.(normalized, reported.upstream);
             } catch {
               /* Cache telemetry cannot discard accounted spend. */
             }
@@ -599,7 +697,8 @@ export function observedPiStream(
           if (event.type === "error") hooks?.onProviderError?.(event.error);
           stream.push(event);
         }
-        stream.end(await upstream.result());
+        const result = await upstream.result();
+        stream.end(rejectedMessage ?? result);
       } catch (error) {
         span?.setStatus({ status: "error" });
         let terminalError = error;
@@ -633,6 +732,8 @@ export function observedPiStream(
           }
         }
         // Preserve a proper Pi terminal message so Agent and cancellation both settle.
+        const terminalText =
+          terminalError instanceof Error ? terminalError.message : String(terminalError);
         const message = {
           role: "assistant" as const,
           content: hooks?.onProviderError ? (partialMessage?.content ?? []) : [],
@@ -649,7 +750,9 @@ export function observedPiStream(
           },
           stopReason: "error" as const,
           errorMessage:
-            terminalError instanceof Error ? terminalError.message : String(terminalError),
+            providerThrew && terminalError === providerError
+              ? withRejectionStatus(terminalText)
+              : terminalText,
           timestamp: Date.now(),
         };
         if (providerThrew) {

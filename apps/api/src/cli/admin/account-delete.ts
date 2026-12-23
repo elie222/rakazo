@@ -8,6 +8,7 @@ import {
   GraphileJobPublisher,
   machineCleanupRecords,
   PostgresRealtimeFanout,
+  RemoteDiskAgentHomeStore,
   RunJobPublisher,
   RunStarter,
   SpaceMemoryProviderResolver,
@@ -78,6 +79,10 @@ async function deleteAccount(
   const jobs = new RunJobPublisher(prisma, new GraphileJobPublisher(pool, prisma), starter);
   useJobs?.(jobs);
   try {
+    const home = createAgentHomeStore(env.dataDir, prisma, process.env, {
+      saveLimits: env.workspaceSaveLimits,
+      pool: pool,
+    });
     const sandbox = await createRunSandbox(env.sandboxProvider, {
       ...env.sandboxOptions,
       supervisorUrl: env.sandboxSupervisorUrl,
@@ -86,6 +91,7 @@ async function deleteAccount(
       prisma,
       secrets,
       unreferencedMachines: machineCleanupRecords(jobs),
+      remoteDiskHome: home instanceof RemoteDiskAgentHomeStore ? home : undefined,
     });
     const events = createThreadEvents(prisma, realtime);
     const { installations: messagingInstallations } = configuredMessaging({
@@ -101,7 +107,7 @@ async function deleteAccount(
       prisma,
       jobs,
       events,
-      webOrigin: env.webOrigin,
+      env,
     });
     const { pushTokens, workActivities } = await createPushDelivery({
       prisma,
@@ -121,7 +127,7 @@ async function deleteAccount(
         sandbox,
         jobs,
         dataDir: env.dataDir,
-        home: createAgentHomeStore(env.dataDir, prisma, process.env, env.workspaceSaveLimits),
+        home,
         artifacts: createArtifactStore(env.dataDir, prisma),
         memoryProviders: new SpaceMemoryProviderResolver(prisma, secrets),
         messagingInstallations,

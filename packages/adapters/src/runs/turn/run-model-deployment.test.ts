@@ -29,6 +29,38 @@ function setup(billingEnabled: boolean) {
 afterEach(() => vi.unstubAllEnvs());
 
 describe("the model an admin set for everyone", () => {
+  it.each([undefined, "fake-gateway-key"])(
+    "runs a shared custom endpoint with key %s",
+    async (apiKey) => {
+      const { deps, load } = setup(false);
+      const baseUrl = "https://gateway.example.com/v1";
+      load.mockResolvedValue(JSON.stringify({ kind: "openai_compatible", baseUrl, apiKey }));
+      const provider = "openai-compatible";
+      const adminSettings = {
+        ...saved,
+        deploymentModelProvider: provider,
+        deploymentModelId: "custom",
+      };
+      const resolved = await resolveModelKey(
+        deps,
+        scope.userId,
+        scope.spaceId,
+        null,
+        provider,
+        "custom",
+        undefined,
+        { adminSettings },
+      );
+      expect(resolved).toMatchObject({
+        baseUrl,
+        apiKey,
+        allowPrivateEndpoint: false,
+        billing: "deployment",
+      });
+      if (apiKey) expect(resolved.redact).toContain(apiKey);
+    },
+  );
+
   it("runs on the admin's key and redacts it", async () => {
     const { deps } = setup(false);
     vi.mocked(deps.prisma.deploymentSettings.findUnique).mockResolvedValue(null);

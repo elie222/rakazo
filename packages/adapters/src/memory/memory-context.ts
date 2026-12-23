@@ -7,15 +7,15 @@ import { splitEndedEntries } from "./memory-expiry.js";
 import { appendMemoryFact } from "./memory-tools.js";
 
 /**
- * Renders the bot's and the Space's memory for a run, first moving entries whose end date has
+ * Reads the bot's and the Space's memory for a run's prompt, first moving entries whose end date has
  * passed to each one's archive. In a member's private chat their private memory comes first.
  */
-export async function loadAgentMemoryContext(
+export async function loadAgentMemory(
   memory: MemoryStore,
   botId: string,
   context: AdapterContext,
   options: { today?: string; maxBytes?: number; memberUserId?: string | null } = {},
-): Promise<string | undefined> {
+): Promise<{ documents: MemoryPromptDocument[] }> {
   const memberUserId = options.memberUserId ?? undefined;
   const stored = await readStoredMemory(memory, botId, context, memberUserId);
   const { today } = options;
@@ -45,7 +45,17 @@ export async function loadAgentMemoryContext(
       ),
     ]);
   }
-  return buildAgentMemoryPrompt(promptDocuments(stored, options.today), options.maxBytes).text;
+  return { documents: promptDocuments(stored, options.today) };
+}
+
+export async function loadAgentMemoryContext(
+  memory: MemoryStore,
+  botId: string,
+  context: AdapterContext,
+  options: { today?: string; maxBytes?: number; memberUserId?: string | null } = {},
+): Promise<string | undefined> {
+  const { documents } = await loadAgentMemory(memory, botId, context, options);
+  return buildAgentMemoryPrompt(documents, options.maxBytes).text;
 }
 
 /**
@@ -72,12 +82,15 @@ async function readStoredMemory(
   context: AdapterContext,
   memberUserId?: string,
 ): Promise<StoredMemory> {
-  const [member, bot, user] = await Promise.all([
+  const [member, { bot, user }] = await Promise.all([
     memberUserId
       ? memory.read({ scope: "member", botId, memberUserId }, context)
       : { documents: [] },
-    memory.read({ scope: "bot", botId }, context),
-    memory.read({ scope: "user" }, context),
+    memory.readSharedContext?.(botId, context) ??
+      Promise.all([
+        memory.read({ scope: "bot", botId }, context),
+        memory.read({ scope: "user" }, context),
+      ]).then(([bot, user]) => ({ bot, user })),
   ]);
   return { member: member.documents, bot: bot.documents, user: user.documents };
 }

@@ -169,6 +169,7 @@ describe("readJsonObjectWithin", () => {
     });
     await expect(readJsonObjectWithin(new Response("<html>"), within)).resolves.toEqual({});
     await expect(readJsonObjectWithin(new Response("3"), within)).resolves.toEqual({});
+    await expect(readJsonObjectWithin(new Response('["a"]'), within)).resolves.toEqual({});
   });
 
   it("still fails an oversized body", async () => {

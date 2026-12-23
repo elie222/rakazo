@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { interactivePlotSpec, parsePlotData } from "./plot-spec.js";
+import { buildPlotParts, interactivePlotSpec, parsePlotData } from "./plot-spec.js";
 
 describe("interactivePlotSpec", () => {
   it("adds a default tooltip to the first mark of a chart without a tooltip policy", () => {
@@ -52,5 +52,39 @@ describe("parsePlotData blank lines", () => {
 
   it("keeps the empty row for a single-column CSV, where a blank line is ambiguous", () => {
     expect(parsePlotData("data.csv", "a\n1\n\n2\n")).toEqual([{ a: 1 }, { a: null }, { a: 2 }]);
+  });
+});
+
+describe("buildPlotParts prototype key handling", () => {
+  const doc = {} as Document;
+
+  it("rejects prototype property names as unsupported mark types", () => {
+    for (const type of ["toString", "constructor"]) {
+      expect(() => buildPlotParts({ marks: [{ type }] }, [{ x: 1, y: 2 }], doc)).toThrow(
+        `Unsupported mark type "${type}"`,
+      );
+    }
+  });
+
+  it("rejects prototype property names as unsupported transforms", () => {
+    for (const name of ["toString", "constructor"]) {
+      expect(() =>
+        buildPlotParts(
+          { marks: [{ type: "dot", options: { x: "x", y: "y" }, transform: { name } }] },
+          [{ x: 1, y: 2 }],
+          doc,
+        ),
+      ).toThrow(`Unsupported transform "${name}"`);
+    }
+  });
+
+  it("does not treat prototype properties on MINIMUM_OPTIONS as numeric minimums", () => {
+    expect(() =>
+      buildPlotParts(
+        { marks: [{ type: "unknown", options: { toString: 1, constructor: 0 } }] },
+        [{ x: 1 }],
+        doc,
+      ),
+    ).toThrow('Unsupported mark type "unknown"');
   });
 });

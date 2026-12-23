@@ -37,6 +37,15 @@ describe("createDb", () => {
     expect(() => pool.emit("error", new Error("idle client lost"))).not.toThrow();
   });
 
+  it("closes idle clients only when the deployment asks for it", () => {
+    const { pool } = createDb("postgres://rakazo:rakazo@127.0.0.1:9/rakazo", {
+      idleTimeoutMillis: 30_000,
+    });
+    pools.push(pool);
+
+    expect(pool.options.idleTimeoutMillis).toBe(30_000);
+  });
+
   it("defaults to a four-connection pool", () => {
     const { pool } = createDb("postgres://rakazo:rakazo@127.0.0.1:9/rakazo");
     pools.push(pool);
@@ -105,6 +114,35 @@ describe("createDb", () => {
       ]);
       expect(warnings[0]).not.toHaveProperty("db.pool.failure");
       expect(warnings[2]).not.toHaveProperty("db.pool.session_ms");
+    } finally {
+      await pool.end();
+      vi.restoreAllMocks();
+    }
+  });
+
+  it("retries 53300 connect errors on the key pool", async () => {
+    let attempts = 0;
+    vi.spyOn(Client.prototype, "connect").mockImplementation(function (this: Client, callback) {
+      attempts += 1;
+      const done = callback as (error: Error | null, client: Client) => void;
+      if (attempts === 1) {
+        done(Object.assign(new Error("sorry, too many clients already"), { code: "53300" }), this);
+        return;
+      }
+      done(null, this);
+    });
+    vi.spyOn(Client.prototype, "query").mockImplementation(((...args: unknown[]) => {
+      const callback = args.at(-1);
+      if (typeof callback === "function") return callback(null, { rows: [] });
+      return Promise.resolve({ rows: [] });
+    }) as Client["query"]);
+    vi.spyOn(Client.prototype, "end").mockImplementation((callback) => (callback as () => void)());
+    const { contentKeys, pool } = createDb("postgres://rakazo:rakazo@127.0.0.1:9/rakazo", {
+      applicationName: "rakazo-api",
+    });
+    try {
+      await expect(contentKeys.all("retry-space")).resolves.toEqual([]);
+      expect(attempts).toBe(2);
     } finally {
       await pool.end();
       vi.restoreAllMocks();

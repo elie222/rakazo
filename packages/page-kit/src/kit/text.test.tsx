@@ -28,7 +28,7 @@ import {
   slugify,
   TableOfContents,
 } from "./text.js";
-import { computeDAGLayout, useSource, useTheme } from "./theme.js";
+import { computeDAGLayout, useTheme } from "./theme.js";
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
@@ -462,26 +462,6 @@ describe("helpers", () => {
     });
     expect(probe.dataset.kind).toBe("dark");
     vi.unstubAllGlobals();
-  });
-
-  it("returns declared source snapshots as not fresh and rejects unknown ids", () => {
-    (globalThis as { __rakazoPageSources?: unknown }).__rakazoPageSources = {
-      sales: { snapshot: { total: 4 }, asOf: "2026-10-30T00:00:00Z" },
-    };
-    function Uses({ id }: { id: string }) {
-      const source = useSource(id);
-      return <i>{JSON.stringify(source)}</i>;
-    }
-    expect(html(<Uses id="sales" />)).toContain(
-      JSON.stringify({
-        value: { total: 4 },
-        asOf: "2026-10-30T00:00:00Z",
-        fresh: false,
-        updating: false,
-      }).replace(/"/g, "&quot;"),
-    );
-    expect(() => html(<Uses id="other" />)).toThrow(/no source with that id/);
-    delete (globalThis as { __rakazoPageSources?: unknown }).__rakazoPageSources;
   });
 
   it("lays out a diagram for custom drawing", () => {

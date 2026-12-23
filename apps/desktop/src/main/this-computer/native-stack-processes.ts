@@ -113,6 +113,7 @@ export class Service {
     timeoutMs: number,
     signal: AbortSignal,
   ): Promise<void> {
+    if (signal.aborted) return Promise.reject(new Error("aborted"));
     return new Promise((resolve, reject) => {
       const done = (error?: Error) => {
         clearTimeout(timer);
@@ -135,7 +136,7 @@ export class Service {
     });
   }
 
-  async stop(graceMs = STOP_GRACE_MS) {
+  async stop(graceMs = STOP_GRACE_MS, stopSignal = this.spec.stopSignal) {
     this.stopping = true;
     clearTimeout(this.restartTimer);
     const child = this.child;
@@ -143,7 +144,7 @@ export class Service {
       this.settle(child, 0);
     else if (child) {
       const exited = new Promise<void>((resolve) => this.exitListeners.add(resolve));
-      child.kill(this.spec.stopSignal);
+      child.kill(stopSignal);
       const timer = setTimeout(() => child.kill("SIGKILL"), graceMs);
       await exited;
       clearTimeout(timer);

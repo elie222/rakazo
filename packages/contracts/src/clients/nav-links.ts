@@ -13,14 +13,18 @@ const BASE = "http://rakazo.invalid";
 /**
  * The ways a proxy may route the path: as written (lower-cased), and percent-decoded and
  * resolved again, so `/API`, `/%61pi`, `/x/..%2fapi` and `/api/%2f..` each count as `/api`.
- * Undefined when the encoding is malformed.
+ * Undefined when the encoding is malformed or decodes to a protocol-relative or backslash path.
  */
 function routedPathnames(pathname: string): string[] | undefined {
   try {
-    return [
-      pathname.toLowerCase(),
-      new URL(decodeURIComponent(pathname).toLowerCase(), BASE).pathname,
-    ];
+    // Re-encode ordinary spaces so valid `%20` segments stay path data while other whitespace remains rejected.
+    const decodedRaw = decodeURIComponent(pathname).toLowerCase().replaceAll(" ", "%20");
+    if (!decodedRaw.startsWith("/") || decodedRaw.startsWith("//") || /[\\\s]/.test(decodedRaw)) {
+      return undefined;
+    }
+    const decoded = new URL(decodedRaw, BASE);
+    if (decoded.origin !== BASE) return undefined;
+    return [pathname.toLowerCase(), decoded.pathname, decoded.pathname.replace(/\/{2,}/g, "/")];
   } catch {
     return undefined;
   }

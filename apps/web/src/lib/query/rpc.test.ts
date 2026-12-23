@@ -100,19 +100,28 @@ describe("unavailable space", () => {
     expect(reload).toHaveBeenCalledOnce();
   });
 
-  it("recovers from a 401 on the shell's space-bound client", async () => {
-    const { items, reload } = browser("space-gone", ["home"]);
-    const fetch = vi.mocked(globalThis.fetch);
-    const list = fetch.getMockImplementation()!;
-    fetch.mockImplementation(async (request, init) =>
-      new Headers(init?.headers).get("x-rakazo-space-id") === "space-gone"
-        ? Response.json({ json: { code: "UNAUTHORIZED", status: 401 } }, { status: 401 })
-        : list(request, init),
-    );
-    await expect(createSpaceRpc("space-gone").me()).rejects.toMatchObject({ status: 401 });
-    await vi.waitFor(() => expect(reload).toHaveBeenCalledOnce());
-    expect(items.has("rakazo:space-id")).toBe(false);
-  });
+  it.each(["selected", "implicit"])(
+    "recovers from a 401 on the shell's %s roster",
+    async (mode) => {
+      const { items, reload } = browser("space-gone", ["home"]);
+      if (mode === "implicit") items.delete("rakazo:space-id");
+      const fetch = vi.mocked(globalThis.fetch);
+      const list = fetch.getMockImplementation()!;
+      fetch.mockImplementation(async (request, init) =>
+        new Headers(init?.headers).get("x-rakazo-space-id") === "space-gone"
+          ? Response.json({ json: { code: "UNAUTHORIZED", status: 401 } }, { status: 401 })
+          : list(request, init),
+      );
+      await expect(
+        createSpaceRpc(mode === "implicit" ? null : "space-gone").spaces.list(
+          {},
+          { context: { spaceId: "space-gone" } },
+        ),
+      ).rejects.toMatchObject({ status: 401 });
+      await vi.waitFor(() => expect(reload).toHaveBeenCalledOnce());
+      expect(items.has("rakazo:space-id")).toBe(false);
+    },
+  );
 
   it("keeps a space the user still has, and keeps it when signed out", async () => {
     for (const spaces of [["home", "space-a"], null]) {
@@ -233,7 +242,7 @@ describe("shell RPC space isolation", () => {
         Response.json({ json: {} }),
       );
       vi.stubGlobal("fetch", fetch);
-      const shellRpc = createSpaceRpc(selectedSpaceId());
+      const shellRpc = createSpaceRpc(selectedSpaceId(), "original-owner");
       await shellRpc.me();
       selected = "space-b";
       // For example, an upload continues after reading a file or awaiting another RPC.
@@ -249,6 +258,11 @@ describe("shell RPC space isolation", () => {
         return new Headers(init.headers).get("x-rakazo-space-id");
       });
       expect(headers).toEqual([originalSpace, originalSpace, "space-b"]);
+      expect(
+        fetch.mock.calls.map(([, init]) =>
+          new Headers(init.headers).get("x-rakazo-expected-user-id"),
+        ),
+      ).toEqual(["original-owner", "original-owner", null]);
     },
   );
 

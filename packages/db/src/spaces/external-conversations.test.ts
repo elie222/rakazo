@@ -73,7 +73,9 @@ describe("createExternalConversationRepos", () => {
     ]);
     expect(findMany).toHaveBeenCalledWith(
       expect.objectContaining({
-        where: expect.objectContaining({ spaceId: { in: ["space-1"] } }),
+        where: expect.objectContaining({
+          OR: [expect.objectContaining({ spaceId: { in: ["space-1"] } })],
+        }),
       }),
     );
   });

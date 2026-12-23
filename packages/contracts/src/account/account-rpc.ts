@@ -2,15 +2,25 @@ import { oc } from "@orpc/contract";
 import * as z from "zod";
 import { ApiKeyNameSchema, ApiKeySchema, CreatedApiKeySchema } from "../bot-access/bot-access.js";
 import { BotAvatarSetSchema } from "../bots/bot-avatar.js";
+import { FEEDBACK_DESCRIPTION_MAX_LENGTH, FEEDBACK_KINDS } from "../bots/builtin-tools.js";
 import { Id } from "../ids.js";
 import { LabFeatureSchema } from "../labs.js";
 import { botId } from "../rpc/inputs.js";
 import { SettingsScopeSchema } from "../settings-scope.js";
 import { ExportManifestSchema } from "./account-export.js";
 import { AiConsentQuerySchema, AiConsentStatusSchema } from "./ai-consent.js";
-import { AnalyticsModelSignInStepInput, AnalyticsScreenInput } from "./analytics.js";
+import {
+  AnalyticsChangelogInput,
+  AnalyticsModelSignInStepInput,
+  AnalyticsOnboardingChecklistInput,
+  AnalyticsScreenInput,
+  AnalyticsVoiceTimingInput,
+  DesktopCheckoutInput,
+  StarterCreditRecoveryInput,
+} from "./analytics.js";
 import { AuditEventListInputSchema, AuditEventPageSchema } from "./audit-events.js";
 import { AppBootstrapSchema, MeSchema, SignupSurveySchema } from "./me.js";
+import { OnboardingChecklistSchema } from "./onboarding-checklist.js";
 import {
   AccountChatPreferencesPatchSchema,
   AppLocaleSchema,
@@ -40,7 +50,16 @@ export const accountRpc = {
     revoke: oc.input(z.object({ id: Id })).output(z.object({ ok: z.literal(true) })),
   },
   analytics: {
+    starterCreditRecovery: oc
+      .input(StarterCreditRecoveryInput)
+      .output(z.object({ attempt: z.number().int().positive().nullable() })),
+    desktopCheckout: oc.input(DesktopCheckoutInput).output(z.object({ ok: z.literal(true) })),
+    voiceTiming: oc.input(AnalyticsVoiceTimingInput).output(z.object({ ok: z.literal(true) })),
     screen: oc.input(AnalyticsScreenInput).output(z.object({ ok: z.literal(true) })),
+    changelog: oc.input(AnalyticsChangelogInput).output(z.object({ ok: z.literal(true) })),
+    onboardingChecklist: oc
+      .input(AnalyticsOnboardingChecklistInput)
+      .output(z.object({ ok: z.literal(true) })),
     /** A step of a subscription sign-in only the app can see. */
     modelSignInStep: oc
       .input(AnalyticsModelSignInStepInput)
@@ -55,6 +74,7 @@ export const accountRpc = {
           version: z.string(),
           keys: z.array(z.string()).min(1).max(200),
           pageId: z.string().optional(),
+          routineId: z.string().optional(),
           /** The settings copy the reviewed recipients came from, as in `status`. */
           settingsScope: SettingsScopeSchema.optional(),
         }),
@@ -77,6 +97,16 @@ export const accountRpc = {
   },
   health: oc.output(z.object({ ok: z.literal(true), version: z.string() })),
   me: oc.output(MeSchema),
+  feedback: {
+    submit: oc
+      .input(
+        z.object({
+          kind: z.enum(FEEDBACK_KINDS),
+          description: z.string().trim().min(1).max(FEEDBACK_DESCRIPTION_MAX_LENGTH),
+        }),
+      )
+      .output(z.object({ id: Id })),
+  },
   preferences: {
     update: oc
       .input(
@@ -92,8 +122,10 @@ export const accountRpc = {
             timezone: TimeZoneSchema.nullable().optional(),
             /** The language the app runs in, so emails can be written in it. */
             locale: AppLocaleSchema.optional(),
-            /** Replaces the account's Labs list. */
-            labs: z.array(LabFeatureSchema).optional(),
+            /** Toggles one Labs feature without disturbing other stored lab keys. */
+            labToggle: z.object({ feature: LabFeatureSchema, enabled: z.boolean() }).optional(),
+            /** Marks one or more product changelog entries dismissed for this account. */
+            dismissChangelogIds: z.array(z.string().min(1).max(120)).min(1).max(50).optional(),
           })
           .refine(
             (input) =>
@@ -102,7 +134,8 @@ export const accountRpc = {
               input.chatPreferences !== undefined ||
               input.timezone !== undefined ||
               input.locale !== undefined ||
-              input.labs !== undefined,
+              input.labToggle !== undefined ||
+              input.dismissChangelogIds !== undefined,
             { message: "Nothing to update" },
           ),
       )
@@ -111,7 +144,9 @@ export const accountRpc = {
     adoptTimezone: oc.input(z.object({ timezone: TimeZoneSchema })).output(MeSchema),
   },
   bootstrap: oc
-    .input(z.object({ botId: Id.optional(), groupId: Id.optional() }))
+    .input(
+      z.object({ inbox: z.boolean().optional(), botId: Id.optional(), groupId: Id.optional() }),
+    )
     .output(AppBootstrapSchema),
   /** Deployment-owner view of the append-only security event log, newest first. */
   security: {
@@ -124,6 +159,8 @@ export const accountRpc = {
   onboarding: {
     /** Record the optional signup survey; an empty submission marks it skipped. */
     signupSurvey: oc.input(SignupSurveySchema).output(z.object({ ok: z.literal(true) })),
+    /** Getting-started checklist progress and Cloud credit rewards for new accounts. */
+    checklist: oc.output(OnboardingChecklistSchema),
     /**
      * The Space's first-run bot, created and greeted when the Space has never held a chat; null
      * once it has (or had) other bots, so deleting them never brings it back.

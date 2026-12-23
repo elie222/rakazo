@@ -68,6 +68,7 @@ vi.mock("../appearance/appearance", () => ({
 }));
 vi.mock("../native/native", () => ({
   native: {},
+  useMobileTokens: () => ({ destructive: "red", success: "green", warning: "orange" }),
   useResolvedAppearance: () => "light",
   useThemedStyles: (factory: () => unknown) => factory(),
 }));
@@ -223,6 +224,10 @@ vi.mock("react-native", () => {
     useWindowDimensions: () => ({ width: 390 }),
     Alert: { alert: vi.fn() },
     Linking: { openURL: vi.fn() },
+    Platform: {
+      OS: "ios",
+      select: <T,>(values: { ios?: T; default?: T }) => values.ios ?? values.default,
+    },
   };
 });
 
@@ -285,7 +290,11 @@ beforeEach(() => {
     .mockImplementation((proc: string) =>
       proc === "connections/catalog"
         ? catalog.promise
-        : Promise.resolve(proc === "connections/list" ? [account] : []),
+        : proc === "capabilities/catalogSearch"
+          ? Promise.resolve({ enabled: true, results: [] })
+          : proc === "mcp/servers/spaceAccess"
+            ? Promise.resolve({ servers: [], spaces: [] })
+            : Promise.resolve(proc === "connections/list" ? [account] : []),
     );
   container = document.createElement("div");
   document.body.append(container);
@@ -403,7 +412,9 @@ it("offers Retry on a cold failure without leaving a loading placeholder", async
 it("never shows an answer for a Space that is no longer selected", async () => {
   await render();
   state.space = "space-b";
-  state.rpc.mockResolvedValue([]);
+  state.rpc.mockImplementation((proc: string) =>
+    Promise.resolve(proc === "capabilities/catalogSearch" ? { enabled: true, results: [] } : []),
+  );
   await act(async () => catalog.resolve([item]));
   await settle();
   expect(container.textContent).not.toContain("Example app");
@@ -716,27 +727,29 @@ it("keeps loaded plugins showing while the screen reads them again", async () =>
 });
 
 it("waits for the new Space's plugins after a switch with a cached empty catalog", async () => {
-  const guidance = "Managed apps haven’t been enabled on this server.";
   await render();
   await act(async () => catalog.resolve([]));
   await settle();
-  expect(container.textContent).toContain(guidance);
+  await searchFor("missing");
+  await vi.waitFor(() => expect(container.textContent).toContain("No apps match your search."));
   state.focused = false;
   await render();
   state.space = "space-b";
   cached([], []);
   const finishPlugins = deferred<unknown>();
   state.marketplace.mockReturnValue(finishPlugins.promise);
-  state.rpc.mockResolvedValue([]);
+  state.rpc.mockImplementation((proc: string) =>
+    Promise.resolve(proc === "capabilities/catalogSearch" ? { enabled: true, results: [] } : []),
+  );
   state.focused = true;
   await render();
   expect(container.querySelector('[data-testid="integrations-loading"]')).toBeNull();
-  expect(container.textContent).not.toContain(guidance);
+  expect(container.textContent).not.toContain("No apps match your search.");
   await act(async () =>
     finishPlugins.resolve({ entries: [], unavailableRegistries: [], skippedEntries: 0 }),
   );
   await settle();
-  expect(container.textContent).toContain(guidance);
+  await vi.waitFor(() => expect(container.textContent).toContain("No apps match your search."));
 });
 
 it.each(["rename", "revoke", "uninstall", "connect"])(
@@ -1109,7 +1122,7 @@ it("adds an MCP server for the organization when its admin chooses it", async ()
       : fallback?.(proc, args),
   );
   await openMcpSource();
-  await press("Acme");
+  await press("Everyone in Acme Organization");
   await press("Bearer");
   const input = (placeholder: string) =>
     container.querySelector(`input[placeholder="${placeholder}"]`) as HTMLInputElement;
@@ -1171,7 +1184,7 @@ it("marks an organization's server and offers its sign-in only to who can manage
 it("saves native MCP API key auth as a named encrypted header", async () => {
   const fallback = state.rpc.getMockImplementation();
   state.rpc.mockImplementation((proc: string, args: unknown) =>
-    proc === "capabilities/install"
+    proc === "mcp/servers/create"
       ? Promise.resolve({ id: "source-key", kind: "mcp", name: "Custom connector" })
       : fallback?.(proc, args),
   );
@@ -1195,14 +1208,33 @@ it("saves native MCP API key auth as a named encrypted header", async () => {
       ?.click();
   });
   expect(state.rpc).toHaveBeenCalledWith(
-    "capabilities/install",
+    "mcp/servers/create",
     expect.objectContaining({
-      kind: "mcp",
-      credential: "demo-secret-not-real",
-      config: { preset: "custom", auth: { type: "header", name: "x-api-key" } },
+      headers: { "x-api-key": "demo-secret-not-real" },
     }),
     expect.anything(),
   );
+});
+
+it("opens the saved server for client setup when registration is restricted", async () => {
+  const fallback = state.rpc.getMockImplementation();
+  state.rpc.mockImplementation((proc: string, args: unknown) => {
+    if (proc === "mcp/servers/create") return Promise.resolve({ id: "restricted" });
+    if (proc === "mcp/oauth/begin")
+      return Promise.reject(
+        Object.assign(new Error("missing client"), { code: MCP_OAUTH_CLIENT_REQUIRED }),
+      );
+    return fallback?.(proc, args);
+  });
+  await openMcpSource();
+  await press("OAuth");
+  await press("Verify and add");
+  await settle();
+  expect(state.push).toHaveBeenCalledWith({
+    pathname: "/mcp-server",
+    params: { id: "restricted" },
+  });
+  expect(state.authSession).not.toHaveBeenCalled();
 });
 
 it("registers an OAuth MCP server and starts the existing browser callback flow", async () => {
@@ -1420,7 +1452,7 @@ it("starts the browser sign-in for a new OAuth server when the following refresh
 it("keeps the form open and reports a source that could not be added", async () => {
   const fallback = state.rpc.getMockImplementation();
   state.rpc.mockImplementation((proc: string, args: unknown) =>
-    proc === "capabilities/install" ? Promise.reject(new Error()) : fallback?.(proc, args),
+    proc === "mcp/servers/create" ? Promise.reject(new Error()) : fallback?.(proc, args),
   );
   await openMcpSource();
   await press("Verify and add");
@@ -1455,7 +1487,7 @@ it.each(["Space", "form"])(
     const fallback = state.rpc.getMockImplementation();
     const installed = deferred<unknown>();
     state.rpc.mockImplementation((proc: string, args: unknown) =>
-      proc === "capabilities/install" ? installed.promise : fallback?.(proc, args),
+      proc === "mcp/servers/create" ? installed.promise : fallback?.(proc, args),
     );
     await openMcpSource();
     await press("Verify and add");
@@ -1478,7 +1510,7 @@ it("adds a source once when tapped again while a sign-in is still starting", asy
   const unanswered = new Promise(() => undefined);
   state.rpc.mockImplementation((proc: string, args: unknown) => {
     if (proc === "mcp/servers/list") return Promise.resolve([expiredServer]);
-    if (proc === "mcp/oauth/begin" || proc === "capabilities/install") return unanswered;
+    if (proc === "mcp/oauth/begin" || proc === "mcp/servers/create") return unanswered;
     return fallback?.(proc, args);
   });
   await render();
@@ -1488,7 +1520,7 @@ it("adds a source once when tapped again while a sign-in is still starting", asy
   await press("MCP server");
   await press("Verify and add");
   await press("Verify and add");
-  expect(state.rpc.mock.calls.filter(([proc]) => proc === "capabilities/install")).toHaveLength(1);
+  expect(state.rpc.mock.calls.filter(([proc]) => proc === "mcp/servers/create")).toHaveLength(1);
 });
 
 it("keeps a failed MCP sign-in through a refresh until Retry", async () => {
@@ -1648,6 +1680,17 @@ it("closes an open app for good when another Space is selected", async () => {
   expect(button("Back")).toBeUndefined();
 });
 
+it("restores connected apps when search text is cleared before the next render", async () => {
+  cached([item], [account]);
+  await render();
+  const search = state.search!;
+  await act(async () => {
+    search.onChangeText({ nativeEvent: { text: "example" } });
+    search.onChangeText({ nativeEvent: { text: "" } });
+  });
+  expect(container.querySelector('[data-testid="connected-apps"]')).not.toBeNull();
+});
+
 it("keeps the search over an open app and returns to the results on a new search", async () => {
   cached([item], [account]);
   await render();
@@ -1664,7 +1707,7 @@ it("clears a failed add when another type is picked from the header menu", async
   state.headerMenu = true;
   const fallback = state.rpc.getMockImplementation();
   state.rpc.mockImplementation((proc: string, args: unknown) =>
-    proc === "capabilities/install" ? Promise.reject(new Error()) : fallback?.(proc, args),
+    proc === "mcp/servers/create" ? Promise.reject(new Error()) : fallback?.(proc, args),
   );
   const pick = (label: string) =>
     act(async () =>
@@ -1744,23 +1787,21 @@ function mockCatalogConnect() {
   });
 }
 
-it("looks a search up in the public catalog only when asked, and signs in from there", async () => {
+it("auto-searches the public catalog when nothing matches locally, and signs in from there", async () => {
   mockCatalogConnect();
   await render();
   await act(async () => catalog.resolve([]));
   await settle();
   await searchFor("tracker");
-  expect(container.textContent).toContain("No apps match your search.");
-  expect(state.rpc).not.toHaveBeenCalledWith("capabilities/catalogSearch", expect.anything());
-
-  await press("Search public MCP directory");
-  expect(state.rpc).toHaveBeenCalledWith(
-    "capabilities/catalogSearch",
-    { query: "tracker", usePublicCatalog: true },
-    expect.anything(),
+  await vi.waitFor(() =>
+    expect(state.rpc).toHaveBeenCalledWith(
+      "capabilities/catalogSearch",
+      { query: "tracker", usePublicCatalog: true },
+      expect.anything(),
+    ),
   );
   const rows = () => container.querySelector('[data-testid="integration-catalog-search"]');
-  expect(rows()?.textContent).toBe("TTrackerConnect");
+  await vi.waitFor(() => expect(rows()?.textContent).toBe("TTrackerConnect"));
   expect(container.textContent).not.toContain("No apps match your search.");
 
   await press("Connect");

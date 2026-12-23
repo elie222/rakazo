@@ -1,6 +1,14 @@
-import { chmodSync, mkdirSync, mkdtempSync, readdirSync, rmSync, symlinkSync } from "node:fs";
+import {
+  chmodSync,
+  mkdirSync,
+  mkdtempSync,
+  readdirSync,
+  readFileSync,
+  rmSync,
+  symlinkSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { delimiter, join } from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { hostCredentialSource, resolveDeploymentModel } from "../../../models/deployment-model.js";
 import { antigravityAgent } from "./antigravity-agent.js";
@@ -21,7 +29,7 @@ afterEach(() => {
 });
 
 describe("antigravityAgent", () => {
-  it("turns off every built-in tool and adds Rakazo's instructions to each session", () => {
+  it("adds Rakazo's instructions to each session", () => {
     expect(
       antigravityAgent.sessionMeta?.({ instructions: "You are Pip.", toolServer: "rakazo" }),
     ).toEqual({
@@ -48,21 +56,26 @@ describe("antigravityAgent", () => {
     expect(reported("run_command")).toBe("run_command");
   });
 
-  it("starts the CLI with a separate profile and HTTP MCP support", async () => {
+  it("starts a workspace agent with no built-in tools and a separate profile", async () => {
     const operatorHome = useTestHome();
     const env = { PATH: "/usr/bin", HOME: operatorHome };
 
+    const cwd = join(operatorHome, "workspace");
     const launch = await antigravityAgent.launch({
+      cwd,
       files: operatorHome,
       instructions: "You are Pip.",
       toolServer: "rakazo",
       env,
     });
     const profile = join(operatorHome, ".rakazo-antigravity");
+    const cliBinDir = join(operatorHome, ".antigravity", "antigravity", "bin");
     expect(launch).toEqual({
-      args: ["acp", "--gemini-dir", profile, "--process-per-session"],
-      env,
+      args: ["acp", "--gemini-dir", profile, "--process-per-session", "--agent", "rakazo"],
+      env: { PATH: `/usr/bin${delimiter}${cliBinDir}`, HOME: operatorHome },
     });
+    const agent = join(cwd, ".agents", "agents", "rakazo.md");
+    expect(readFileSync(agent, "utf8")).toContain("tools: []");
     expect(readdirSync(profile)).toEqual([]);
   });
 
@@ -75,7 +88,13 @@ describe("antigravityAgent", () => {
       chmodSync(profile, 0o755);
 
       await expect(
-        antigravityAgent.launch({ files: home, instructions: "", toolServer: "", env: {} }),
+        antigravityAgent.launch({
+          cwd: home,
+          files: home,
+          instructions: "",
+          toolServer: "",
+          env: {},
+        }),
       ).rejects.toThrow("private directory before using Antigravity");
     },
   );
@@ -87,7 +106,13 @@ describe("antigravityAgent", () => {
     symlinkSync(target, join(home, ".rakazo-antigravity"), "junction");
 
     await expect(
-      antigravityAgent.launch({ files: home, instructions: "", toolServer: "", env: {} }),
+      antigravityAgent.launch({
+        cwd: home,
+        files: home,
+        instructions: "",
+        toolServer: "",
+        env: {},
+      }),
     ).rejects.toThrow("private directory before using Antigravity");
   });
 

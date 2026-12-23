@@ -72,6 +72,7 @@ ${home.cta.copy}
 - [OpenClaw comparison](https://rakazo.com/openclaw-alternative/)
 - [Alternatives](https://rakazo.com/alternatives/)
 - [Docs](https://rakazo.com/docs/)
+- [Changelog](https://rakazo.com/changelog/)
 - [Integrations](https://rakazo.com/integrations/)
 - [Sandboxes for AI agents](https://rakazo.com/sandboxes/)
 - [Integration platforms for AI agents](https://rakazo.com/integration-platforms/)

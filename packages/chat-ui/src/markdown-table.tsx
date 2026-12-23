@@ -26,7 +26,6 @@ import {
   extractTable,
   nextSort,
   sortRows,
-  TABLE_PAGE_SIZE,
   tableToCsv,
   tableToTsv,
 } from "./table-utils";
@@ -76,12 +75,20 @@ export const TableCard = memo(function TableCard({
   renderedHeaders?: ReactNode[];
   renderedRows?: ReactNode[][];
 }) {
-  const { columns, aligns, rows, schemaKey, dataSignature, numericColumns, minWidths, rowKeys } =
-    table;
+  const {
+    columns,
+    aligns,
+    rows,
+    schemaKey,
+    dataSignature,
+    numericColumns,
+    minWidths,
+    rowKeys,
+    direction,
+  } = table;
   const copy = useMarkdownCopy();
   const [copiedNow, copyText, copyFailed, resetCopy, copyFailedText] = useCopyText();
   const [sort, setSort] = useState<SortState>(null);
-  const [page, setPage] = useState(0);
   const [expanded, setExpanded] = useState(false);
   // The data the copy was taken from: the check mark drops once the rows change.
   const [copiedSignature, setCopiedSignature] = useState<string | null>(null);
@@ -89,7 +96,6 @@ export const TableCard = memo(function TableCard({
   const announceTimer = useRef<number | undefined>(undefined);
   const expandButtonRef = useRef<HTMLButtonElement>(null);
   const closeButtonRef = useRef<HTMLButtonElement>(null);
-  const dialogScrollRef = useRef<HTMLElement>(null);
 
   const copied = copiedNow && copiedSignature === dataSignature;
 
@@ -102,19 +108,8 @@ export const TableCard = memo(function TableCard({
     [copy.locale, rows, sort],
   );
 
-  const pageCount = Math.max(1, Math.ceil(sortedRows.length / TABLE_PAGE_SIZE));
-  const showPagination = sortedRows.length > TABLE_PAGE_SIZE;
-  const safePage = Math.min(page, pageCount - 1);
-  const pageRows = showPagination
-    ? sortedRows.slice(safePage * TABLE_PAGE_SIZE, (safePage + 1) * TABLE_PAGE_SIZE)
-    : sortedRows;
-
-  // Data and sort changes only clamp the page; an explicit sort click resets
-  // to page 0 in the handler so the two coalesce into one commit.
-  useEffect(() => setPage((p) => Math.min(p, pageCount - 1)), [pageCount]);
   useEffect(() => {
     setSort(null);
-    setPage(0);
     setExpanded(false);
   }, [schemaKey]);
   useEffect(() => () => window.clearTimeout(announceTimer.current), []);
@@ -129,7 +124,6 @@ export const TableCard = memo(function TableCard({
   const toggleSort = (column: number) => {
     const next = nextSort(sort, column);
     setSort(next);
-    setPage(0);
     announce(
       next
         ? copy.sortedBy(columnSortLabel(columns, column, copy), next.direction)
@@ -159,48 +153,24 @@ export const TableCard = memo(function TableCard({
     window.setTimeout(() => URL.revokeObjectURL(url), 1_000);
   };
 
-  const tableView = (mode: "card" | "dialog") => (
+  const tableView = (
     <TableView
       columns={columns}
       aligns={aligns}
-      rows={pageRows}
-      rowOffset={safePage * TABLE_PAGE_SIZE}
+      rows={sortedRows}
       numericColumns={numericColumns}
       minWidths={minWidths}
       renderedHeaders={renderedHeaders}
       renderedRows={renderedRowsBySource}
       rowKeys={rowKeys}
-      expanded={mode === "dialog"}
+      direction={direction}
       sort={sort}
       onToggleSort={toggleSort}
     />
   );
 
-  const goToPage = (next: number) => {
-    setPage(next);
-    if (expanded && dialogScrollRef.current) dialogScrollRef.current.scrollTop = 0;
-    announce(copy.pageOf(next + 1, pageCount));
-  };
-
-  const pager = showPagination ? (
-    <TablePager
-      range={copy.rowRange(
-        safePage * TABLE_PAGE_SIZE + 1,
-        Math.min((safePage + 1) * TABLE_PAGE_SIZE, sortedRows.length),
-        sortedRows.length,
-      )}
-      page={safePage}
-      pageCount={pageCount}
-      onPage={goToPage}
-    />
-  ) : (
-    <div className="rk-table-footer">
-      <span className="rk-table-range">{copy.rowCount(sortedRows.length)}</span>
-    </div>
-  );
-
   const tools = (mode: "card" | "dialog") => (
-    <div className="rk-table-head">
+    <div className="rk-table-tools">
       <button
         type="button"
         className="rk-table-tool"
@@ -209,14 +179,16 @@ export const TableCard = memo(function TableCard({
       >
         {copied ? <CheckIcon /> : <CopyIcon />}
       </button>
-      <button
-        type="button"
-        className="rk-table-tool"
-        onClick={downloadCsv}
-        aria-label={copy.downloadCsv}
-      >
-        <DownloadIcon />
-      </button>
+      {mode === "dialog" ? (
+        <button
+          type="button"
+          className="rk-table-tool"
+          onClick={downloadCsv}
+          aria-label={copy.downloadCsv}
+        >
+          <DownloadIcon />
+        </button>
+      ) : null}
       {mode === "card" ? (
         <button
           type="button"
@@ -260,9 +232,8 @@ export const TableCard = memo(function TableCard({
         {/* biome-ignore lint/a11y/noNoninteractiveTabindex: a scrollable region must
             be keyboard-focusable (WCAG 2.1.1 / axe scrollable-region-focusable). */}
         <section className="rk-table-scroll" aria-label={copy.table} tabIndex={0}>
-          {tableView("card")}
+          {tableView}
         </section>
-        {pager}
       </div>
       <DialogContent
         showCloseButton={false}
@@ -272,124 +243,65 @@ export const TableCard = memo(function TableCard({
       >
         <DialogTitle className="rk-table-dialog-title">{copy.table}</DialogTitle>
         {expanded ? status : null}
-        {tools("dialog")}
+        <div className="rk-table-head">{tools("dialog")}</div>
         {/* biome-ignore-start lint/a11y/noNoninteractiveTabindex: a scrollable region must
             be keyboard-focusable (WCAG 2.1.1 / axe scrollable-region-focusable). */}
         <section
-          ref={dialogScrollRef}
           className="rk-table-scroll rk-table-dialog-scroll"
           aria-label={copy.table}
           tabIndex={0}
         >
-          {tableView("dialog")}
+          {tableView}
         </section>
         {/* biome-ignore-end lint/a11y/noNoninteractiveTabindex: end of scrollable region. */}
-        {pager}
       </DialogContent>
     </Dialog>
   );
 });
 
-/**
- * Previous and Next disable at the ends of the table. The pressed button can disable on the page it
- * turns to, and the other one may only enable then, so focus moves after that page renders.
- */
-function TablePager({
-  range,
-  page,
-  pageCount,
-  onPage,
-}: {
-  range: string;
-  page: number;
-  pageCount: number;
-  onPage: (page: number) => void;
-}) {
-  const copy = useMarkdownCopy();
-  const previousRef = useRef<HTMLButtonElement>(null);
-  const nextRef = useRef<HTMLButtonElement>(null);
-  const pressed = useRef<"previous" | "next" | null>(null);
-  useEffect(() => {
-    if (pressed.current === "previous" && previousRef.current?.disabled) {
-      nextRef.current?.focus();
-    }
-    if (pressed.current === "next" && nextRef.current?.disabled) {
-      previousRef.current?.focus();
-    }
-    pressed.current = null;
-  });
-  const turnTo = (next: number, which: "previous" | "next") => {
-    pressed.current = which;
-    onPage(next);
-  };
-  return (
-    <div className="rk-table-footer">
-      <span className="rk-table-range">{range}</span>
-      <button
-        ref={previousRef}
-        type="button"
-        className="rk-table-tool"
-        aria-label={copy.previousPage}
-        disabled={page === 0}
-        onClick={() => turnTo(page - 1, "previous")}
-      >
-        <ChevronLeftIcon />
-      </button>
-      <button
-        ref={nextRef}
-        type="button"
-        className="rk-table-tool"
-        aria-label={copy.nextPage}
-        disabled={page >= pageCount - 1}
-        onClick={() => turnTo(page + 1, "next")}
-      >
-        <ChevronRightIcon />
-      </button>
-    </div>
-  );
-}
-
 function TableView({
   columns,
   aligns,
   rows,
-  rowOffset,
   numericColumns,
   minWidths,
   renderedHeaders,
   renderedRows,
   rowKeys,
-  expanded,
+  direction,
   sort,
   onToggleSort,
 }: {
   columns: string[];
   aligns: TableAlign[];
   rows: string[][];
-  rowOffset: number;
   numericColumns: ReadonlySet<number>;
   minWidths: Record<number, string>;
   renderedHeaders?: ReactNode[];
   renderedRows: Map<string[], ReactNode[] | undefined>;
   rowKeys: Map<string[], string>;
-  expanded: boolean;
+  direction: "rtl" | "ltr";
   sort: SortState;
   onToggleSort: (column: number) => void;
 }) {
   const copy = useMarkdownCopy();
   // Numeric columns right-align unless the author declared an alignment.
+  // Unspecified non-numeric columns inherit text-align: start (left in LTR, right in RTL).
   const alignClass = (index: number) => {
-    const align = aligns[index] ?? (numericColumns.has(index) ? "right" : "left");
-    return align && align !== "left" ? `rk-align-${align}` : undefined;
+    const align = aligns[index] ?? (numericColumns.has(index) ? "right" : null);
+    return align ? `rk-align-${align}` : undefined;
   };
   // Sort labels need disambiguation: empty headers and duplicate names would
   // otherwise produce identical or blank "Sort by" announcements.
   const sortLabel = (index: number) => columnSortLabel(columns, index, copy);
   return (
-    <table className="rk-table" aria-label={copy.markdownTable}>
+    <table
+      className="rk-table"
+      dir={direction === "rtl" ? "rtl" : undefined}
+      aria-label={copy.markdownTable}
+    >
       <thead>
         <tr>
-          <th className="rk-table-gutter" scope="col" aria-label={copy.row} />
           {columns.map((column, i) => (
             <SortableColumnHeader
               key={i}
@@ -405,28 +317,22 @@ function TableView({
       <tbody>
         {rows.length === 0 ? (
           <tr>
-            <td colSpan={columns.length + 1} className="rk-table-empty">
+            <td colSpan={columns.length} className="rk-table-empty">
               {copy.noRows}
             </td>
           </tr>
         ) : (
-          rows.map((row, rowIndex) => (
+          rows.map((row) => (
             <tr key={rowKeys.get(row)}>
-              <td className="rk-table-gutter">{rowOffset + rowIndex + 1}</td>
               {columns.map((_, columnIndex) => {
                 const value = row[columnIndex] ?? "";
                 return (
                   <td
                     key={columnIndex}
-                    style={{ minWidth: expanded ? undefined : minWidths[columnIndex] }}
+                    style={{ minWidth: minWidths[columnIndex] }}
                     className={alignClass(columnIndex)}
                   >
-                    <span
-                      className="rk-table-cell-text"
-                      title={!expanded && value ? value : undefined}
-                    >
-                      {renderedRows.get(row)?.[columnIndex] ?? value}
-                    </span>
+                    {renderedRows.get(row)?.[columnIndex] ?? value}
                   </td>
                 );
               })}
@@ -613,34 +519,6 @@ function ChevronDownIcon({ active = false }: { active?: boolean }) {
         d="m6 9 6 6 6-6"
         stroke="currentColor"
         strokeWidth="2.5"
-        strokeLinecap="round"
-        strokeLinejoin="round"
-      />
-    </svg>
-  );
-}
-
-function ChevronLeftIcon() {
-  return (
-    <svg width="14" height="14" viewBox="0 0 24 24" fill="none" aria-hidden="true">
-      <path
-        d="m14 7-5 5 5 5"
-        stroke="currentColor"
-        strokeWidth="2"
-        strokeLinecap="round"
-        strokeLinejoin="round"
-      />
-    </svg>
-  );
-}
-
-function ChevronRightIcon() {
-  return (
-    <svg width="14" height="14" viewBox="0 0 24 24" fill="none" aria-hidden="true">
-      <path
-        d="m10 7 5 5-5 5"
-        stroke="currentColor"
-        strokeWidth="2"
         strokeLinecap="round"
         strokeLinejoin="round"
       />

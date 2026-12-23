@@ -3,7 +3,7 @@ import * as DocumentPicker from "expo-document-picker";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const file = vi.hoisted(() => ({
-  size: 11 * 1024 * 1024,
+  size: (11 * 1024 * 1024) as number | undefined,
   sizes: {} as Record<string, number>,
   info: vi.fn(),
   base64: vi.fn().mockResolvedValue("aGVsbG8="),
@@ -54,6 +54,12 @@ function document(name: string, mimeType = "text/plain") {
 }
 
 describe("native attachment reads", () => {
+  it("accepts a file at the byte limit when metadata omits its size", async () => {
+    file.size = undefined;
+    const result = await pickDocuments(0, 5);
+    expect(result.attachments).toHaveLength(1);
+  });
+
   it.each([1, 8])("reads only the configured number of documents (%s)", async (limit) => {
     file.size = 1;
     vi.mocked(DocumentPicker.getDocumentAsync).mockResolvedValue({

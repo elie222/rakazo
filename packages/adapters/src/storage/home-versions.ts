@@ -1,3 +1,4 @@
+import { randomUUID } from "node:crypto";
 import { COMPUTER_RECOVERY_REQUIRED_ERROR, COMPUTER_RUNNING_ERROR } from "@rakazo/contracts";
 import { ClientError } from "@rakazo/core";
 import type { PrismaClient } from "@rakazo/db";
@@ -11,7 +12,10 @@ const RECENT_HOME_VERSIONS = 2;
  * first save is from before anything that went wrong later that day.
  */
 const HOME_VERSION_DAYS = 7;
-const DAY_MS = 24 * 60 * 60_000;
+export function homeVersionDay(date: Date) {
+  return Math.floor(date.getTime() / (24 * 60 * 60_000));
+}
+
 /** Only a computer that is not running can have its home replaced. */
 const IDLE_STATES = ["stopped", "suspended", "error"];
 
@@ -25,6 +29,51 @@ export interface HomeVersions {
   storageId: string;
   current: string | null;
   versions: HomeVersion[];
+}
+
+export class HomeSaveConflictError extends Error {
+  constructor() {
+    super("Agent home was saved elsewhere at the same time");
+    this.name = "HomeSaveConflictError";
+  }
+}
+
+export function cacheProposal(local: string | undefined) {
+  if (!local?.startsWith("{")) return;
+  const pending = JSON.parse(local) as Record<string, unknown>;
+  if (
+    pending.version !== 1 ||
+    !(pending.restoreId == null || typeof pending.restoreId === "string") ||
+    typeof pending.storageId !== "string" ||
+    typeof pending.revision !== "string" ||
+    !(pending.base === null || typeof pending.base === "string")
+  )
+    throw new HomeSaveConflictError();
+  return {
+    edit: pending.edit === true,
+    checkpoint: pending.checkpoint === true,
+    restoreId: pending.restoreId,
+    storageId: pending.storageId,
+    revision: pending.revision,
+    base: pending.base,
+  };
+}
+
+export async function proposalSuperseded(
+  records: { versions(key: string): Promise<HomeVersions | undefined> },
+  botId: string,
+  proposal: NonNullable<ReturnType<typeof cacheProposal>>,
+  restoreId: string | null,
+) {
+  if ((proposal.restoreId ?? null) !== restoreId) return true;
+  // A lost reply may leave an edit unconfirmed. Kept versions can prove it was
+  // saved, just as they can for old markers that predate restore IDs.
+  if (proposal.restoreId !== undefined && !proposal.edit) return false;
+  const history = await records.versions(botId);
+  return (
+    history?.storageId === proposal.storageId &&
+    history.versions.some((v) => v.revision === proposal.revision)
+  );
 }
 
 export class HomeVersionNotFoundError extends ClientError {
@@ -67,11 +116,11 @@ export function keptHomeRevisions(
   const kept = new Set<string>(current ? [current] : []);
   const newest = [...versions].sort((a, b) => b.savedAt.getTime() - a.savedAt.getTime());
   for (const version of newest.slice(0, RECENT_HOME_VERSIONS)) kept.add(version.revision);
-  const firstDay = Math.floor(now.getTime() / DAY_MS) - (HOME_VERSION_DAYS - 1);
+  const firstDay = homeVersionDay(now) - (HOME_VERSION_DAYS - 1);
   const firstOfDay = new Map<number, HomeVersion>();
   // Newest first, so the last one seen for a day is its first save.
   for (const version of newest) {
-    const day = Math.floor(version.savedAt.getTime() / DAY_MS);
+    const day = homeVersionDay(version.savedAt);
     if (day >= firstDay) firstOfDay.set(day, version);
   }
   for (const version of firstOfDay.values()) kept.add(version.revision);
@@ -236,6 +285,7 @@ export function restoreHomeVersion(
         },
         data: {
           homeStorageRevision: revision,
+          homeRestoreId: randomUUID(),
           homeRevision: revision,
           // A machine that kept its disk gets the restored files on its next start.
           restorePending: computer.restorePending || computer.providerRef !== null,
@@ -255,4 +305,35 @@ export function restoreHomeVersion(
       throw new HomeRestoreChangedError();
     }),
   );
+}
+
+export async function storedHomeRevisions(
+  prisma: Pick<PrismaClient, "computer">,
+  storageIds: readonly string[],
+) {
+  const kept = new Map<string, Set<string>>();
+  for (let start = 0; start < storageIds.length; start += 1000) {
+    const batch = storageIds.slice(start, start + 1000);
+    const rows = await runAsSystem("find which stored agent homes still exist", () =>
+      prisma.computer.findMany({
+        where: { homeStorageId: { in: batch } },
+        select: {
+          homeStorageId: true,
+          homeStorageRevision: true,
+          homeVersions: {
+            where: { storageId: { in: batch } },
+            select: { storageId: true, revision: true },
+          },
+        },
+      }),
+    );
+    for (const row of rows) {
+      if (!row.homeStorageId) continue;
+      const revisions = new Set(row.homeStorageRevision ? [row.homeStorageRevision] : []);
+      for (const version of row.homeVersions)
+        if (version.storageId === row.homeStorageId) revisions.add(version.revision);
+      kept.set(row.homeStorageId, revisions);
+    }
+  }
+  return kept;
 }

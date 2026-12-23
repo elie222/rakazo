@@ -167,11 +167,3 @@ export const CommentTicketInput = z.object({
   body: z.string().trim().min(1).max(TICKET_COMMENT_MAX_LENGTH),
 });
 export type CommentTicketInput = z.infer<typeof CommentTicketInput>;
-
-export const BoardEventSchema = z.object({
-  spaceId: Id,
-  boardId: Id.optional(),
-  ticketId: Id.optional(),
-  createdAt: z.string(),
-});
-export type BoardEvent = z.infer<typeof BoardEventSchema>;

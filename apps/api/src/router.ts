@@ -8,6 +8,7 @@ import type {
   NotificationProvider,
   PaymentWalletProvider,
   ProductAnalytics,
+  RealtimeFanout,
   SandboxProvider,
   SecretStore,
   TransactionalEmailProvider,
@@ -18,6 +19,7 @@ import type {
   ComputerSignInClient,
   ConnectorRegistry,
   createPageRevisions,
+  DeploymentMessagingSettings,
   EncryptedSecretStore,
   Experiments,
   FaviconResolver,
@@ -31,9 +33,13 @@ import type {
   MemoryProviderResolver,
   MessagingDelivery,
   MessagingInstallations,
+  PersonalCliHostCheck,
+  PersonalCliProber,
+  PersonalLinqInstallations,
   PhoneCallService,
   PiOAuthLogins,
   PlanLimitsReader,
+  PluginMarketplace,
   PluginRepoFetcher,
   PluginTextReader,
   ProtectedBrowserLauncher,
@@ -64,7 +70,11 @@ import { availabilityRoutes } from "./routes/availability.js";
 import { boardsRoutes } from "./routes/boards.js";
 import { botAvatarRoutes } from "./routes/bot-avatars.js";
 import { botsRoutes } from "./routes/bots.js";
+import { browserSyncRoutes } from "./routes/browser-sync.js";
+import { calendarRoutes } from "./routes/calendar.js";
 import { capabilitiesRoutes } from "./routes/capabilities.js";
+import { cloudAccountRoutes } from "./routes/cloud-accounts.js";
+import { collectionsRoutes } from "./routes/collections.js";
 import { computerRoutes } from "./routes/computer.js";
 import { computerProviderRoutes } from "./routes/computer-provider.js";
 import { connectionsRoutes } from "./routes/connections.js";
@@ -72,6 +82,7 @@ import { contentRoutes } from "./routes/content.js";
 import { createRouterContext } from "./routes/context.js";
 import { credentialProviderRoutes } from "./routes/credential-providers.js";
 import { devicesRoutes } from "./routes/devices.js";
+import { mailRoutes } from "./routes/mail.js";
 import { mcpRoutes } from "./routes/mcp.js";
 import { memoryRoutes } from "./routes/memory.js";
 import { messagingRoutes } from "./routes/messaging.js";
@@ -80,6 +91,7 @@ import { onboardingRoutes } from "./routes/onboarding.js";
 import { organizationsRoutes } from "./routes/organizations.js";
 import { pagesRoutes } from "./routes/pages.js";
 import { paymentWalletRoutes } from "./routes/payment-wallet.js";
+import { pinsRoutes } from "./routes/pins.js";
 import { routinesRoutes } from "./routes/routines.js";
 import { spacesRoutes } from "./routes/spaces.js";
 import { spendingLimitRoutes } from "./routes/spending-limit.js";
@@ -110,8 +122,10 @@ export interface RouterDeps {
   paymentWallet?: PaymentWalletProvider | null;
   /** The computers people paired, never this server's own screen; absent when none can be. */
   userDevices?: Pick<UserDeviceGateway, "pairedSince">;
+  browserEgressEnabled?: boolean;
   prisma: PrismaClient;
   events: ThreadEvents;
+  realtime?: RealtimeFanout;
   boardEvents: BoardEvents;
   ticketChanges: TicketChangeNotifier;
   auth: Auth;
@@ -122,6 +136,11 @@ export interface RouterDeps {
   memoryProviders: MemoryProviderResolver;
   home: AgentHomeStore;
   secrets: SecretStore;
+  /** Optional overrides for personal local CLI availability and model probing in tests. */
+  personalCli?: {
+    hostEligible?: PersonalCliHostCheck;
+    probe?: PersonalCliProber;
+  };
   /** The deployment's image and video provider, when one is configured. */
   mediaGeneration?: MediaGenerationProvider;
   organizationLoginBrowser?: {
@@ -156,10 +175,14 @@ export interface RouterDeps {
   connectors: ConnectorRegistry;
   remoteConnectors?: RemoteConnectorDependencies;
   pluginRepoFetcher?: PluginRepoFetcher;
+  pluginMarketplace?: PluginMarketplace;
   pluginMarketplaceRead?: PluginTextReader;
   artifacts: ArtifactStore;
   dataDir: string;
   messagingInstallations?: MessagingInstallations;
+  deploymentMessagingSettings?: DeploymentMessagingSettings;
+  personalLinq?: PersonalLinqInstallations;
+  messagingWebhookOrigin?: string;
   /** Sends replies to the chat apps people message from; absent without one. */
   messagingDelivery?: MessagingDelivery;
   messaging?: {
@@ -169,10 +192,14 @@ export interface RouterDeps {
     addresses: Record<string, string>;
     resolveAddresses?: (signal?: AbortSignal) => Promise<Record<string, string>>;
     openSignup: boolean;
+    /** The bot this server answers workspace channels as, without a workspace installation. */
+    channelBot?: { botId: string; carries: (provider: string) => boolean };
   };
   /** Present only when the deployment bills; self-hosted installs leave it unset. */
   billing?: BillingService;
   email?: TransactionalEmailProvider;
+  /** Sends mail from bots' own addresses; unset when this server has no bot email delivery. */
+  botEmail?: TransactionalEmailProvider;
   onEmailError?: (error: unknown) => void;
   speechSummary?: VoiceDeps["speechSummary"];
   env: {
@@ -187,6 +214,8 @@ export interface RouterDeps {
     /** Labs features this deployment turns on for every account. */
     deploymentLabs?: LabFeature[];
     phoneCallsEnabled?: boolean;
+    /** Desktop apps can get notifications while closed. */
+    desktopPushEnabled?: boolean;
     phoneCallRingSeconds?: number;
     maxUploadSizeBytes?: number;
     maxAttachmentsPerMessage?: number;
@@ -200,18 +229,26 @@ export interface RouterDeps {
     deploymentModelConfigured?: boolean;
     deploymentModelHostCredentials?: boolean;
     webOrigin: string;
+    apiUrl?: string;
     privacyPolicyUrl?: string;
     screenProxySecret: string;
     /** Keys the hash that names an invited address in the security log, so it can't be guessed. */
     invitationRecipientKey: string;
     sandboxProvider: string;
     gitSha?: string;
+    releaseCheckEnabled?: boolean;
+    updaterUrl?: string;
+    updaterToken?: string;
     integrationsCatalogUrl?: string;
+    pluginShareCardsUrl?: string;
     mcpAllowPrivateEndpoint?: boolean;
     desktopHostChoiceEnabled?: boolean;
     computerSettingsEnabled?: boolean;
+    browserSyncEnabled?: boolean;
     /** The apps this deployment registered with computer providers, so accounts sign in to them. */
     computerSignInClients?: ComputerSignInClient[];
+    /** Derived key for sealing short-lived OAuth device-flow sessions across replicas. */
+    deviceFlowKey?: string;
     /** Signs computer sign-in state, so only the person who started one can finish it. */
     computerSignInKey?: string;
     mcpStdioEnabled?: boolean;
@@ -235,8 +272,10 @@ export function createRouter(deps: RouterDeps) {
     ...botsRoutes(ctx),
     ...botAvatarRoutes(ctx),
     ...threadsRoutes(ctx),
+    ...browserSyncRoutes(ctx),
     ...computerRoutes(ctx),
     ...computerProviderRoutes(ctx),
+    ...cloudAccountRoutes(ctx),
     ...memoryRoutes(ctx),
     ...routinesRoutes(ctx),
     ...boardsRoutes(ctx),
@@ -249,6 +288,10 @@ export function createRouter(deps: RouterDeps) {
     ...messagingRoutes(ctx),
     ...contentRoutes(ctx),
     ...pagesRoutes(ctx),
+    ...pinsRoutes(ctx),
+    ...collectionsRoutes(ctx),
+    ...calendarRoutes(ctx),
+    ...mailRoutes(ctx),
     ...paymentWalletRoutes(ctx),
     ...spendingLimitRoutes(ctx),
     ...credentialProviderRoutes(ctx),
@@ -263,6 +306,7 @@ export function routerEnv(env: AppEnv): RouterDeps["env"] {
     deploymentLabs: env.deploymentLabs,
     deploymentVoice: env.deploymentVoice,
     phoneCallsEnabled: env.phoneCallsEnabled,
+    desktopPushEnabled: Boolean(env.apnsVoip),
     phoneCallRingSeconds: env.phoneCallRingSeconds,
     navLinks: env.navLinks,
     adminEmails: env.adminEmails,
@@ -279,6 +323,7 @@ export function routerEnv(env: AppEnv): RouterDeps["env"] {
     deploymentModelConfigured: env.deploymentModelConfigured,
     deploymentModelHostCredentials: env.deploymentModelHostCredentials,
     webOrigin: env.webOrigin,
+    apiUrl: env.apiUrl,
     privacyPolicyUrl: env.privacyPolicyUrl,
     screenProxySecret: env.screenProxySecret,
     invitationRecipientKey: createHmac("sha256", env.authSecret)
@@ -286,16 +331,22 @@ export function routerEnv(env: AppEnv): RouterDeps["env"] {
       .digest("hex"),
     sandboxProvider: env.sandboxProvider,
     gitSha: env.gitSha,
+    releaseCheckEnabled: env.releaseCheckEnabled,
+    updaterUrl: env.updaterUrl,
+    updaterToken: env.updaterToken,
     integrationsCatalogUrl: env.integrationsCatalogUrl,
+    pluginShareCardsUrl: env.pluginShareCardsUrl,
     mcpAllowPrivateEndpoint: env.mcpAllowPrivateEndpoint,
     desktopHostChoiceEnabled: Boolean(env.desktopStackToken),
     computerSettingsEnabled: env.computerSettingsEnabled,
+    browserSyncEnabled: env.browserSyncEnabled,
     computerSignInClients: computerProviderRegistry.flatMap(
       (provider) => computerSignInClient(provider.id, env.sandboxOptions) ?? [],
     ),
     computerSignInKey: createHmac("sha256", env.authSecret)
       .update("computer-sign-in-state")
       .digest("hex"),
+    deviceFlowKey: createHmac("sha256", env.authSecret).update("mcp-device-flow").digest("hex"),
     mcpStdioEnabled: env.mcpStdioEnabled,
     mcpStdioAllowedCommands: env.mcpStdioAllowedCommands,
   };

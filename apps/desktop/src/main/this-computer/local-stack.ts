@@ -1,8 +1,7 @@
-import { createHash } from "node:crypto";
 import { copyFile, lstat, mkdir, readFile } from "node:fs/promises";
 import { createServer } from "node:net";
 import path from "node:path";
-import type { DesktopLocalStackState } from "@rakazo/contracts";
+import type { DesktopLocalStackState, DesktopPhoneAccessConfig } from "@rakazo/contracts";
 import { t } from "../i18n.js";
 import { readPrivateFile, writePrivateFile } from "../setup/setup-store.js";
 import type { DockerFailureKind, RunDocker, RunDockerResult } from "./docker-cli.js";
@@ -12,14 +11,25 @@ import {
   dockerSpawnEnv,
   resolveDockerBinary,
 } from "./docker-cli.js";
+import {
+  DEFAULT_PHONE_ACCESS,
+  detectLanIpv4,
+  mergeCommaList,
+  phoneAccessStackEnv,
+  phoneAccessStackIdentity,
+  readPhoneAccessConfig,
+  recordAppliedLanBind,
+} from "./phone-access.js";
+import { desktopServerEnv, hostConfigIdentity, STACK_HOST_CONFIG_FILE } from "./stack-config.js";
 
 export const STACK_DIR_NAME = "stack";
 export const STACK_PROJECT_NAME = "rakazo-desktop";
 export const STACK_COMPOSE_FILE = "docker-compose.images.yml";
 export const STACK_ENV_TEMPLATE = ".env.images.example";
 export const STACK_ENV_FILE = ".env";
+const MAX_STACK_ENV_BYTES = 4 * 1024 * 1024;
 export const STACK_WEB_URL_FILE = ".desktop-web-url";
-export const STACK_HOST_CONFIG_FILE = ".desktop-host-config";
+const STACK_PHONE_ACCESS_APPLIED_FILE = ".desktop-phone-access-applied";
 export const STACK_TOKEN_FILE = ".desktop-stack-token";
 export const STACK_OUTPUT_LINES = 20;
 export const STACK_HEALTH_TIMEOUT_MS = 120_000;
@@ -140,14 +150,15 @@ export function renderStackEnv(template: string, randomHex: (bytes: number) => s
 // so an update keeps starting (Compose requires them) without touching other lines.
 const ADDED_SECRETS = ["POSTGRES_APP_PASSWORD"];
 
-/** Lines to append so an existing `.env` has every added secret, or "" when it already does. */
 /** The `.env` assignments as Compose reads them: the last assignment of a name wins. */
 export function parseStackEnv(env: string): Map<string, string> {
   const values = new Map<string, string>();
   // Consume quoted values across lines so their contents cannot become assignments.
-  const assignments = env.matchAll(
-    /^[\t ]*(?:export[\t ]+)?([^\s=#]+)[\t ]*=([\t ]*)(?:"((?:\\[\s\S]|[^"\\])*)"(?=[\t ]*(?:#.*)?\r?$)|'((?:\\[\s\S]|[^'\\])*)'(?=[\t ]*(?:#.*)?\r?$)|([^\r\n]*))/gm,
-  );
+  const assignments = env
+    .replace(/^\uFEFF/, "")
+    .matchAll(
+      /^[\t ]*(?:export[\t ]+)?([^\s=:#]+)[\t ]*[:=]([\t ]*)(?:"((?:\\[\s\S]|[^"\\])*)"(?=[\t ]*(?:#.*)?\r?$)|'((?:\\[\s\S]|[^'\\])*)'(?=[\t ]*(?:#.*)?\r?$)|([^\r\n]*))/gm,
+    );
   for (const [, name, gap = "", double, single, bare = ""] of assignments) {
     // An unquoted ` #…` is a comment, but a `#` with no whitespace before it is part of the value.
     const value = double ?? single ?? (gap + bare).replace(/\s+#.*$/, "").trim();
@@ -156,12 +167,35 @@ export function parseStackEnv(env: string): Map<string, string> {
   return values;
 }
 
-export function missingStackSecrets(env: string, randomHex: (bytes: number) => string): string {
-  const values = parseStackEnv(env);
+function missingStackSecrets(
+  values: ReadonlyMap<string, string>,
+  randomHex: (bytes: number) => string,
+): string {
   // Compose uses the last assignment; empty quotes still fail its required-value check.
   return ADDED_SECRETS.filter((name) => (values.get(name) ?? "") === "")
     .map((name) => `${name}=${randomHex(GENERATED_SECRETS[name]!)}\n`)
     .join("");
+}
+
+export class StartFailure extends Error {
+  constructor(
+    readonly userMessage: string,
+    readonly output: string[] = [],
+  ) {
+    super(userMessage);
+  }
+}
+
+function stackEnvFailure() {
+  return new StartFailure(
+    t("Check that the desktop stack’s .env file is readable and no larger than 4 MiB, then retry."),
+  );
+}
+
+async function readStackEnvFile(file: string) {
+  const source = await readPrivateFile(file, MAX_STACK_ENV_BYTES);
+  if (source === null) throw stackEnvFailure();
+  return { values: parseStackEnv(source), source };
 }
 
 /**
@@ -172,21 +206,22 @@ export async function ensureStackEnv(
   dir: string,
   template: string,
   randomHex: (bytes: number) => string,
-): Promise<"kept" | "created"> {
+) {
   const destination = path.join(dir, STACK_ENV_FILE);
   const info = await lstat(destination).catch(() => undefined);
+  let contents: string;
   if (info && !info.isSymbolicLink()) {
-    const current = await readFile(destination, "utf8");
-    const missing = missingStackSecrets(current, randomHex);
-    if (missing) {
-      const separator = current === "" || current.endsWith("\n") ? "" : "\n";
-      await writePrivateFile(destination, `${current}${separator}${missing}`);
-    }
-    return "kept";
+    const { source: current, values } = await readStackEnvFile(destination);
+    const missing = missingStackSecrets(values, randomHex);
+    if (!missing) return values;
+    const separator = current === "" || current.endsWith("\n") ? "" : "\n";
+    contents = current + separator + missing;
+  } else {
+    contents = renderStackEnv(template, randomHex);
   }
-  // Missing files (and a final symlink) are created below.
-  await writePrivateFile(destination, renderStackEnv(template, randomHex));
-  return "created";
+  if (Buffer.byteLength(contents) > MAX_STACK_ENV_BYTES) throw stackEnvFailure();
+  await writePrivateFile(destination, contents);
+  return parseStackEnv(contents);
 }
 
 const STACK_TOKEN = /^[a-f0-9]{64}$/;
@@ -385,6 +420,7 @@ export interface LocalStackDeps extends StackAliasDeps {
   randomHex: (bytes: number) => string;
   /** Called on every state change so the setup window is pushed progress instead of polling for it. */
   onState?: (state: DesktopLocalStackState) => void;
+  detectLanIp?: () => string | null;
   sleep?: (ms: number, signal: AbortSignal) => Promise<void>;
   healthTimeoutMs?: number;
 }
@@ -393,7 +429,7 @@ export interface LocalStackDeps extends StackAliasDeps {
 export interface StackController {
   webUrl(): string;
   state(): DesktopLocalStackState;
-  matchesDesiredStack(): Promise<boolean>;
+  matchesDesiredStack(options?: { forComputerAccess?: boolean }): Promise<boolean>;
   servesAddress(url: string): Promise<boolean>;
   /** True while a stack this app manages may still be running, so the menu offers its off-switch. */
   managedStackRunning(): boolean;
@@ -442,7 +478,7 @@ export abstract class StackLifecycle implements StackController {
     this.currentWebUrl = webUrl;
   }
 
-  abstract matchesDesiredStack(): Promise<boolean>;
+  abstract matchesDesiredStack(options?: { forComputerAccess?: boolean }): Promise<boolean>;
   abstract managedStackRunning(): boolean;
   protected abstract attempt(signal: AbortSignal): Promise<void>;
   protected abstract attemptFailed(error: unknown, signal: AbortSignal): Promise<void>;
@@ -547,6 +583,10 @@ export abstract class StackLifecycle implements StackController {
  */
 export class LocalStackController extends StackLifecycle {
   private currentStackToken: string | null = null;
+  private currentPhoneAccess: DesktopPhoneAccessConfig = DEFAULT_PHONE_ACCESS;
+  private currentLanIp: string | null = null;
+  private appliedHostConfig?: string;
+  private currentStackEnv = new Map<string, string>();
   /** Set once setup has tried to start the Docker app, so a re-check never reopens it on top of the person's work. */
   private dockerAppLaunch: { app: string | null; at: number } | undefined;
   /** True once `compose up` may have left containers running, or a launch probe confirmed
@@ -575,14 +615,39 @@ export class LocalStackController extends StackLifecycle {
   }
 
   /** Fast path for launch: only a stack with our private token and desired image may be reused. */
-  async matchesDesiredStack(url = this.currentWebUrl): Promise<boolean> {
+  async matchesDesiredStack({
+    url = this.currentWebUrl,
+    forComputerAccess = false,
+  }: {
+    url?: string;
+    forComputerAccess?: boolean;
+  } = {}): Promise<boolean> {
     // A successful stop during either file read invalidates the probe result.
     const stopGeneration = this.stopGeneration;
     if (this.stopInFlight()) return false;
+    // Edits to .env apply on restart. Access checks verify the configuration we already launched.
+    let expected = forComputerAccess ? this.appliedHostConfig : undefined;
+    if (!expected) {
+      const env = await readPrivateFile(
+        path.join(this.deps.stackDir, STACK_ENV_FILE),
+        MAX_STACK_ENV_BYTES,
+      );
+      if (env === null) return false;
+      expected = hostConfigIdentity(this.deps.hostComputer, parseStackEnv(env), env);
+    }
     if (
-      this.deps.hostComputer &&
       (await readPrivateFile(path.join(this.deps.stackDir, STACK_HOST_CONFIG_FILE), 256)) !==
-        this.hostConfigIdentity()
+      expected
+    )
+      return false;
+    const phoneAccess = await readPhoneAccessConfig(this.deps.stackDir);
+    const appliedPhoneAccess = await readPrivateFile(
+      path.join(this.deps.stackDir, STACK_PHONE_ACCESS_APPLIED_FILE),
+      256,
+    );
+    if (
+      (phoneAccess.mode !== "off" || appliedPhoneAccess !== null) &&
+      appliedPhoneAccess !== phoneAccessStackIdentity(phoneAccess)
     )
       return false;
     const token = await readStackToken(this.deps.stackDir);
@@ -596,12 +661,14 @@ export class LocalStackController extends StackLifecycle {
       );
       const matched = probed === this.deps.imageTag;
       // A stop that succeeded while the probe was pending may have stopped the stack it saw.
-      if (matched && stopGeneration === this.stopGeneration && !this.managedStackMayRun) {
+      if (!matched || stopGeneration !== this.stopGeneration || this.stopInFlight()) return false;
+      this.appliedHostConfig = expected;
+      if (!this.managedStackMayRun) {
         this.managedStackMayRun = true;
         // The phase stays idle, so no lifecycle event follows; announce the flip itself.
         this.deps.onReuseConfirmed?.();
       }
-      return matched && stopGeneration === this.stopGeneration && !this.stopInFlight();
+      return true;
     } catch {
       return false;
     }
@@ -613,6 +680,7 @@ export class LocalStackController extends StackLifecycle {
     const stopped = binary === null ? null : await this.compose(binary, ["stop"], STOP_TIMEOUT_MS);
     if (stopped?.code === 0) {
       this.stopGeneration += 1;
+      this.appliedHostConfig = undefined;
       this.managedStackMayRun = false;
     }
     this.setState(
@@ -628,7 +696,9 @@ export class LocalStackController extends StackLifecycle {
     );
   }
 
-  protected async attemptFailed() {
+  protected async attemptFailed(error: unknown) {
+    if (error instanceof StartFailure)
+      return this.push({ type: "failed", message: error.userMessage });
     // Copying the bundled compose files failed; the path would not help the person.
     this.push({ type: "failed", message: t("Could not prepare the local stack. Retry.") });
   }
@@ -717,9 +787,11 @@ export class LocalStackController extends StackLifecycle {
       path.join(this.deps.stackDir, STACK_COMPOSE_FILE),
     );
     const template = await readFile(path.join(this.deps.resourceDir, STACK_ENV_TEMPLATE), "utf8");
-    await ensureStackEnv(this.deps.stackDir, template, this.deps.randomHex);
+    this.currentStackEnv = await ensureStackEnv(this.deps.stackDir, template, this.deps.randomHex);
     const stackToken = await ensureStackToken(this.deps.stackDir, this.deps.randomHex);
     this.currentStackToken = stackToken;
+    this.currentPhoneAccess = await readPhoneAccessConfig(this.deps.stackDir);
+    this.currentLanIp = (this.deps.detectLanIp ?? detectLanIpv4)();
 
     const imagesCached = await this.hasLocalReleaseImages(binary, signal);
     if (signal.aborted) return this.push({ type: "failed", message: startInterrupted() });
@@ -741,11 +813,20 @@ export class LocalStackController extends StackLifecycle {
       ? ["up", "-d", "--wait", "--wait-timeout", String(COMPOSE_WAIT_TIMEOUT_S)]
       : ["up", "-d"];
     await writePrivateFile(path.join(this.deps.stackDir, STACK_WEB_URL_FILE), this.currentWebUrl);
-    // `compose up` may leave containers running even when it fails or is aborted midway;
-    // set before the up-start push so the menu that push rebuilds already sees it.
-    this.managedStackMayRun = true;
-    this.push({ type: "up-start" });
-    let up = await this.compose(binary, upArgs, UP_TIMEOUT_MS, signal);
+    // Pulling images can take minutes. Match the settings Compose sees at each launch.
+    const startContainers = async (firstAttempt: boolean) => {
+      const env = await readStackEnvFile(path.join(this.deps.stackDir, STACK_ENV_FILE));
+      this.currentStackEnv = env.values;
+      const identity = hostConfigIdentity(this.deps.hostComputer, env.values, env.source);
+      if (firstAttempt) {
+        // Compose may leave containers running even if it fails. Update the menu before launch.
+        this.managedStackMayRun = true;
+        this.push({ type: "up-start" });
+      }
+      const up = await this.compose(binary, upArgs, UP_TIMEOUT_MS, signal);
+      return { up, identity };
+    };
+    let { up, identity } = await startContainers(true);
     for (
       let retry = 0;
       retry < 2 && !interrupted(signal, up) && up.code !== 0 && failureKind(up) === "port-in-use";
@@ -755,7 +836,7 @@ export class LocalStackController extends StackLifecycle {
       if (signal.aborted) break;
       this.currentWebUrl = `http://127.0.0.1:${port}`;
       await writePrivateFile(path.join(this.deps.stackDir, STACK_WEB_URL_FILE), this.currentWebUrl);
-      up = await this.compose(binary, upArgs, UP_TIMEOUT_MS, signal);
+      ({ up, identity } = await startContainers(false));
     }
     if (interrupted(signal, up)) return this.push({ type: "failed", message: startInterrupted() });
     if (up.code !== 0) {
@@ -773,11 +854,17 @@ export class LocalStackController extends StackLifecycle {
     const deadline = Date.now() + (this.deps.healthTimeoutMs ?? STACK_HEALTH_TIMEOUT_MS);
     while (!signal.aborted) {
       if ((await this.deps.probe(this.currentWebUrl, signal, stackToken)) === this.deps.imageTag) {
-        if (this.deps.hostComputer)
-          await writePrivateFile(
-            path.join(this.deps.stackDir, STACK_HOST_CONFIG_FILE),
-            this.hostConfigIdentity(),
-          );
+        await writePrivateFile(path.join(this.deps.stackDir, STACK_HOST_CONFIG_FILE), identity);
+        this.appliedHostConfig = identity;
+        recordAppliedLanBind(
+          this.deps.stackDir,
+          phoneAccessStackEnv(this.currentPhoneAccess, this.currentWebUrl, this.currentLanIp)
+            .webBind === "0.0.0.0",
+        );
+        await writePrivateFile(
+          path.join(this.deps.stackDir, STACK_PHONE_ACCESS_APPLIED_FILE),
+          phoneAccessStackIdentity(this.currentPhoneAccess),
+        );
         this.push({ type: "ready" });
         return;
       }
@@ -814,11 +901,20 @@ export class LocalStackController extends StackLifecycle {
     return !interrupted(signal, inspected) && inspected.code === 0;
   }
 
-  private hostConfigIdentity() {
-    return createHash("sha256").update(JSON.stringify(this.deps.hostComputer)).digest("hex");
-  }
-
   private docker(binary: string, args: string[], timeoutMs: number, signal?: AbortSignal) {
+    const phoneNet = phoneAccessStackEnv(
+      this.currentPhoneAccess,
+      this.currentWebUrl,
+      this.currentLanIp,
+    );
+    const extraAuthOrigins = mergeCommaList(
+      this.currentStackEnv.get("RAKAZO_EXTRA_AUTH_ORIGINS"),
+      phoneNet.extraAuthOrigins,
+    );
+    const allowedHosts = mergeCommaList(
+      this.currentStackEnv.get("RAKAZO_ALLOWED_HOSTS"),
+      phoneNet.allowedHosts,
+    );
     return this.deps.run(binary, args, {
       cwd: this.deps.stackDir,
       env: dockerSpawnEnv(this.deps.platform, this.deps.env, binary, {
@@ -831,14 +927,14 @@ export class LocalStackController extends StackLifecycle {
         // install root firewall rules on Linux either, so the stack would refuse
         // every computer. This computer is the person's own machine.
         SANDBOX_COMPUTER_EGRESS: "open",
-        // Content stays on this computer, under its own disk encryption; a lost key
-        // would otherwise lose every conversation. Existing ciphertext still reads.
-        CONTENT_ENCRYPTION: "off",
-        // Only this computer can reach the stack, so its own model and tool servers are fair game.
-        MCP_ALLOW_PRIVATE_ENDPOINT: "true",
+        ...desktopServerEnv(this.currentStackEnv, "docker"),
         ...(this.currentStackToken === null
           ? {}
           : { RAKAZO_DESKTOP_STACK_TOKEN: this.currentStackToken }),
+        RAKAZO_WEB_BIND: phoneNet.webBind,
+        RAKAZO_DESKTOP_PHONE_PAIRING: phoneNet.pairingEnabled ? "true" : "false",
+        ...(extraAuthOrigins ? { RAKAZO_EXTRA_AUTH_ORIGINS: extraAuthOrigins } : {}),
+        ...(allowedHosts ? { RAKAZO_ALLOWED_HOSTS: allowedHosts } : {}),
         RAKAZO_WEB_PORT: new URL(this.currentWebUrl).port || "80",
         // Only web needs a stable host address. Docker allocates the API host port.
         RAKAZO_API_PORT: "0",

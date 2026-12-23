@@ -1,0 +1,1 @@
+ALTER TABLE "user" ADD COLUMN "shortReplies" BOOLEAN NOT NULL DEFAULT true;

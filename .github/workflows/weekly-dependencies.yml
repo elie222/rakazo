@@ -47,6 +47,7 @@ jobs:
         if: steps.existing.outputs.count == '0'
         with:
           node-version: 24
+          check-latest: true
       - name: Prepare isolated Codex user
         id: prepare
         if: steps.existing.outputs.count == '0'

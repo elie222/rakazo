@@ -2,14 +2,15 @@ import { useLingui } from "@lingui/react/macro";
 import type { ReplyPreview, ReplyQuote, ThreadMessage } from "@rakazo/contracts";
 import {
   formatTimeSeparator,
+  isOwnMessage,
   isPageOriginReply,
   isPeerReceiptBlocks,
   replyLabel,
   replyLineLabel,
 } from "@rakazo/core";
-import { cn } from "@rakazo/ui-web";
-import { X } from "lucide-react";
-import { useEffect, useRef } from "react";
+import { cn, SectionHeading } from "@rakazo/ui-web";
+import { ArrowUpLeft, ChevronDown, Quote, Reply, X } from "lucide-react";
+import { useEffect, useRef, useState } from "react";
 import type { ArtifactTarget } from "../../../lib/pages/artifact-open";
 import { useArtifactImage } from "../../../lib/pages/use-artifact-image";
 import { useNearViewport } from "../../../lib/use-near-viewport";
@@ -49,12 +50,13 @@ function ReplyThumbnail({
 export function TimeSeparator({ createdAt, locale }: { createdAt: string; locale: string }) {
   const { t } = useLingui();
   return (
-    <h3
+    <SectionHeading
+      variant="label"
       data-testid="time-separator"
-      className="mt-5 select-none text-center text-label font-normal text-muted-foreground"
+      className="mt-5 select-none text-center font-normal"
     >
       {formatTimeSeparator(createdAt, locale, { today: t`Today`, yesterday: t`Yesterday` })}
-    </h3>
+    </SectionHeading>
   );
 }
 
@@ -142,9 +144,11 @@ export function ReplyLine({
   fallbackText,
   target,
   author,
+  meId,
   onJump,
 }: {
   message: ThreadMessage;
+  meId?: string;
   fallbackText?: string;
   target?: ArtifactTarget;
   author: string;
@@ -156,15 +160,13 @@ export function ReplyLine({
   if (!message.replyToMessageId && message.replyQuote == null) return null;
   // Picked quotes show inside the bubble.
   if (message.replyQuotes?.length) return null;
+  const own = isOwnMessage(message, meId);
   const unavailable = message.replyPreview === null || !message.replyToMessageId;
   if (unavailable)
     return (
       <div
         data-testid="reply-parent-preview"
-        className={cn(
-          "mb-1 truncate text-label text-muted-foreground",
-          message.role === "user" && "text-end",
-        )}
+        className={cn("mb-1 truncate text-label text-muted-foreground", own && "text-end")}
       >{t`Original message unavailable`}</div>
     );
   const attachment = message.replyPreview?.attachment;
@@ -175,7 +177,7 @@ export function ReplyLine({
   const excerpt = text.replace(/\s+/gu, " ").slice(0, 120);
   // The wrapper aligns in the frame's direction; the quote keeps its own text direction.
   return (
-    <div className={cn("flex", message.role === "user" && "justify-end")}>
+    <div className={cn("flex", own && "justify-end")}>
       <button
         type="button"
         data-testid="reply-parent-preview"
@@ -186,7 +188,7 @@ export function ReplyLine({
         className="mb-1 flex min-w-0 max-w-full items-center gap-1 text-start text-label text-muted-foreground hover:text-foreground"
         dir="auto"
       >
-        <span aria-hidden="true">↩ </span>
+        <Reply aria-hidden size={14} strokeWidth={1.7} className="shrink-0 rtl:-scale-x-100" />
         {attachment?.kind === "image" && target ? (
           <ReplyThumbnail attachment={attachment} target={target} lazy />
         ) : null}
@@ -198,50 +200,71 @@ export function ReplyLine({
   );
 }
 
-/** A reply's picked quotes, each with its comment, inside the reply's bubble. */
 export function QuoteWells({
   quotes,
-  own,
   onJump,
 }: {
   quotes: readonly ReplyQuote[];
-  /** In your own bubble, which wears the chat's colour. */
-  own: boolean;
   onJump?: (id: string) => void;
 }) {
   const { t } = useLingui();
   return (
-    <ul aria-label={t`Quotes`} className="m-0 mb-2 flex list-none flex-col gap-1.5 p-0 last:mb-0">
-      {quotes.map((quote, index) => {
-        const excerpt = quote.quote.replace(/\s+/gu, " ");
-        return (
-          <li
-            // The same words can be quoted twice from different messages.
-            key={`${quote.messageId}:${index}`}
-            className={cn(
-              "rounded-xl px-3 py-2",
-              own ? "bg-chat-user-foreground/15" : "bg-foreground/5",
-            )}
-          >
-            <button
-              type="button"
-              data-testid="reply-quote"
-              aria-label={t`Jump to quoted message: ${excerpt.slice(0, 120)}`}
-              onClick={() => onJump?.(quote.messageId)}
-              // The excerpt is not this reply's own text, so it cannot be quoted from here.
-              className="block w-full truncate text-start text-body-sm opacity-80 select-none hover:underline"
-              dir="auto"
-            >
-              {excerpt}
-            </button>
-            {quote.comment ? (
-              <p className="m-0 mt-1 whitespace-pre-wrap wrap-anywhere" dir="auto">
-                {quote.comment}
-              </p>
-            ) : null}
-          </li>
-        );
-      })}
+    <ul
+      aria-label={t`Quotes`}
+      className="m-0 mb-3 flex min-w-0 list-none flex-col gap-5 p-0 last:mb-0"
+    >
+      {quotes.map((quote, index) => (
+        <QuotedPassage key={`${quote.messageId}:${index}`} quote={quote} onJump={onJump} />
+      ))}
     </ul>
+  );
+}
+
+function QuotedPassage({ quote, onJump }: { quote: ReplyQuote; onJump?: (id: string) => void }) {
+  const { t } = useLingui();
+  const [expanded, setExpanded] = useState(false);
+  const excerpt = quote.quote.replace(/\s+/gu, " ");
+  return (
+    <li className="min-w-0">
+      <div className="flex items-start gap-2 text-body-sm opacity-90">
+        <button
+          type="button"
+          data-testid="reply-quote"
+          aria-expanded={expanded}
+          onClick={() => setExpanded((value) => !value)}
+          className="flex min-w-0 flex-1 items-start gap-1.5 text-start select-none hover:underline"
+        >
+          <Quote aria-hidden className="mt-0.5 size-3.5 shrink-0" />
+          <span
+            className={cn(
+              "min-w-0 flex-1",
+              expanded ? "whitespace-pre-wrap wrap-anywhere" : "truncate",
+            )}
+            dir="auto"
+          >
+            {expanded ? quote.quote : excerpt}
+          </span>
+          <ChevronDown
+            aria-hidden
+            className={cn("mt-0.5 size-3.5 shrink-0", expanded && "rotate-180")}
+          />
+        </button>
+        {expanded && onJump ? (
+          <button
+            type="button"
+            aria-label={t`Jump to quoted message: ${excerpt.slice(0, 120)}`}
+            onClick={() => onJump(quote.messageId)}
+            className="rounded hover:bg-current/10"
+          >
+            <ArrowUpLeft className="size-4" />
+          </button>
+        ) : null}
+      </div>
+      {quote.comment ? (
+        <p className="m-0 mt-1 whitespace-pre-wrap wrap-anywhere" dir="auto">
+          {quote.comment}
+        </p>
+      ) : null}
+    </li>
   );
 }

@@ -39,6 +39,9 @@ const TOKEN_BUDGET_KEYS = new Set([
   "configuredmaxtokens",
   "requestedmaxtokens",
   "effectivemaxtokens",
+  "fixedtokens",
+  "protectedtokens",
+  "protectedtoolsteptokens",
 ]);
 
 function redactValue(value: unknown, seen = new WeakSet<object>()): unknown {
@@ -47,31 +50,35 @@ function redactValue(value: unknown, seen = new WeakSet<object>()): unknown {
   if (typeof value !== "object") return value;
   if (seen.has(value)) return "[Circular]";
   seen.add(value);
-  if (Array.isArray(value)) {
-    return value.map((item) => redactValue(item, seen));
-  }
-  if (value instanceof Error) {
-    const output: Record<string, unknown> = {
-      name: value.name || "Error",
-      message: redactSensitiveText(value.message),
-    };
-    if (typeof value.stack === "string" && value.stack.length > 0) {
-      output.stack = redactSensitiveText(value.stack);
+  try {
+    if (Array.isArray(value)) {
+      return value.map((item) => redactValue(item, seen));
     }
-    if (value.cause !== undefined) {
-      output.cause =
-        typeof value.cause === "string"
-          ? redactSensitiveText(value.cause)
-          : redactValue(value.cause, seen);
+    if (value instanceof Error) {
+      const output: Record<string, unknown> = {
+        name: redactSensitiveText(value.name || "Error"),
+        message: redactSensitiveText(value.message),
+      };
+      if (typeof value.stack === "string" && value.stack.length > 0) {
+        output.stack = redactSensitiveText(value.stack);
+      }
+      if (value.cause !== undefined) {
+        output.cause =
+          typeof value.cause === "string"
+            ? redactSensitiveText(value.cause)
+            : redactValue(value.cause, seen);
+      }
+      return output;
+    }
+    if (value instanceof Date) return value;
+    const output: Record<string, unknown> = {};
+    for (const [key, nested] of Object.entries(value)) {
+      output[key] = shouldRedactKey(key, nested) ? REDACTED : redactValue(nested, seen);
     }
     return output;
+  } finally {
+    seen.delete(value);
   }
-  if (value instanceof Date) return value;
-  const output: Record<string, unknown> = {};
-  for (const [key, nested] of Object.entries(value)) {
-    output[key] = shouldRedactKey(key, nested) ? REDACTED : redactValue(nested, seen);
-  }
-  return output;
 }
 
 export function redactBindings(bindings: Record<string, unknown>): Record<string, unknown> {

@@ -38,13 +38,19 @@ export const GROK_BOT_EXPORT_PROMPT = `I am moving my Bots to another assistant 
          "skills": ["names of skills this routine uses"],
          "trigger_details": "for other triggers: channel, repository, phrase, senders and so on"}
       ],
-      "apps": [{"name": "connected app or MCP server", "mcp_url": "its remote MCP URL, or empty"}]
+      "apps": [{"name": "connected app or MCP server", "mcp_url": "its remote MCP URL, or empty"}],
+      "workspace_files": [{"path": "relative/path.md", "archive_path": "workspace/<bot>/relative/path.md"}]
     }
+  ],
+  "groups": [
+    {"export_id": "the group's ID if you can read it, otherwise a unique identifier", "name": "group name", "members": ["export_id of each member Bot"]}
   ]
 }
 
 Rules:
 - Include every routine a Bot owns, paused ones too, and every skill enabled for it, with full text rather than summaries. Leave out built-in skills.
+- Include "groups" only for real group chats with their exact member Bots; omit "groups" if there are none.
+- Include non-sensitive workspace text files under workspace/<bot>/ in the .zip and list them in "workspace_files" only when asked or useful; never include credentials, .env files, keys, tokens, cookies or binaries.
 - If you cannot read something, leave it out and tell me what you left out. Never guess or fill it in from memory.
 - Never include passwords, API keys, tokens, webhook secrets, cookies or card numbers.
 - Output valid JSON only, with no comments.

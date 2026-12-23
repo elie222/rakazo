@@ -27,6 +27,7 @@ import {
   routineDraftDirty,
   routineDraftEventTriggered,
   routineNeedsOneShotArm,
+  withoutMessageTrigger,
 } from "../../lib/routines/routine-draft";
 import { PanelHeader } from "../shell/panel-header";
 import { RoutineRunHistory } from "./RoutineRunHistory";
@@ -40,6 +41,7 @@ import {
   EventWhereList,
   InboundTriggerCard,
   MessageTriggerCard,
+  SpaceEventTriggerCard,
   WatchTriggerCard,
 } from "./routine-editor/trigger-cards";
 
@@ -51,6 +53,7 @@ export function RoutineEditor({
   timezone,
   webhook,
   githubPath,
+  messagingApp,
   messageProviders,
   saving,
   running,
@@ -74,6 +77,7 @@ export function RoutineEditor({
   timezone: string;
   webhook: { path: string; secret: string | null; configured: boolean };
   githubPath: string;
+  messagingApp?: string;
   messageProviders: string[];
   saving: boolean;
   running: boolean;
@@ -125,6 +129,7 @@ export function RoutineEditor({
     draft.schedules.length > 0 ||
     draft.webhookEnabled ||
     draft.githubEnabled ||
+    draft.spaceEvents.length > 0 ||
     Boolean(draft.messageProvider) ||
     Boolean(draft.emailSenders) ||
     Boolean(draft.watch);
@@ -199,10 +204,7 @@ export function RoutineEditor({
       <RoutineOwnerNote routine={editing} />
 
       <div className="mb-5 flex items-center justify-between gap-3">
-        <label
-          htmlFor={`${fieldId}-active`}
-          className="flex items-center gap-2.5 text-body text-foreground/75"
-        >
+        <Field orientation="horizontal" className="w-fit">
           <Switch
             id={`${fieldId}-active`}
             checked={draft.active}
@@ -212,8 +214,10 @@ export function RoutineEditor({
               readOnly ? onSetActive(active) : onChange({ ...draft, active })
             }
           />
-          <Trans>Active</Trans>
-        </label>
+          <FieldLabel htmlFor={`${fieldId}-active`} className="font-normal text-foreground/75">
+            <Trans>Active</Trans>
+          </FieldLabel>
+        </Field>
         <div className="flex items-center gap-2">
           {/* A draft is discarded by going back; only a saved routine can be deleted. */}
           {editing ? (
@@ -234,20 +238,23 @@ export function RoutineEditor({
       ) : null}
 
       <fieldset disabled={readOnly} className="min-w-0">
-        <label htmlFor={`${fieldId}-name`} className="block text-body text-muted-foreground">
-          <Trans>Name</Trans>
+        <Field>
+          <FieldLabel htmlFor={`${fieldId}-name`} className="font-normal text-muted-foreground">
+            <Trans>Name</Trans>
+          </FieldLabel>
           <Input
             id={`${fieldId}-name`}
             value={draft.name}
             maxLength={ROUTINE_NAME_MAX_LENGTH}
             placeholder={t`Name this routine`}
             onChange={(e) => onChange({ ...draft, name: e.target.value })}
-            className="mt-2"
           />
-        </label>
+        </Field>
 
-        <label htmlFor={`${fieldId}-prompt`} className="mt-5 block text-body text-muted-foreground">
-          <Trans>Instruction</Trans>
+        <Field className="mt-5">
+          <FieldLabel htmlFor={`${fieldId}-prompt`} className="font-normal text-muted-foreground">
+            <Trans>Instruction</Trans>
+          </FieldLabel>
           <Textarea
             id={`${fieldId}-prompt`}
             value={draft.prompt}
@@ -257,15 +264,15 @@ export function RoutineEditor({
             // under the panel header.
             onFocus={(e) => e.currentTarget.scrollIntoView({ block: "nearest" })}
             rows={4}
-            className="mt-2"
           />
-        </label>
+        </Field>
 
         <div className="mt-5 text-body text-muted-foreground">
           <div className="flex items-center gap-2">
             <Trans>When to run</Trans>
             <span className="text-label text-muted-foreground/70">{timezone}</span>
             <RoutineModelSettings
+              messagingApp={messagingApp}
               draft={draft}
               onChange={onChange}
               fieldId={fieldId}
@@ -339,7 +346,7 @@ export function RoutineEditor({
             {draft.messageProvider ? (
               <MessageTriggerCard
                 provider={draft.messageProvider}
-                onRemove={() => onChange({ ...draft, messageProvider: null })}
+                onRemove={() => onChange(withoutMessageTrigger(draft))}
               >
                 {condition("chat")}
               </MessageTriggerCard>
@@ -359,6 +366,27 @@ export function RoutineEditor({
                 {condition("email")}
               </EmailTriggerCard>
             ) : null}
+
+            {draft.spaceEvents.map((eventSub, index) => (
+              <SpaceEventTriggerCard
+                key={index}
+                topic={eventSub.topic}
+                onChange={(topic) =>
+                  onChange({
+                    ...draft,
+                    spaceEvents: draft.spaceEvents.map((item, at) =>
+                      at === index ? { ...item, topic } : item,
+                    ),
+                  })
+                }
+                onRemove={() =>
+                  onChange({
+                    ...draft,
+                    spaceEvents: draft.spaceEvents.filter((_, at) => at !== index),
+                  })
+                }
+              />
+            ))}
 
             {repeats ? (
               <Field>
@@ -389,20 +417,21 @@ export function RoutineEditor({
             ) : null}
 
             {needsOneShotArm ? (
-              <label
-                htmlFor={`${fieldId}-run-at`}
-                className="block text-body text-muted-foreground"
-              >
-                <Trans>Run at</Trans>
+              <Field>
+                <FieldLabel
+                  htmlFor={`${fieldId}-run-at`}
+                  className="font-normal text-muted-foreground"
+                >
+                  <Trans>Run at</Trans>
+                </FieldLabel>
                 <Input
                   id={`${fieldId}-run-at`}
                   type="datetime-local"
                   value={draft.runAtLocal}
                   onChange={(e) => onChange({ ...draft, runAtLocal: e.target.value })}
                   aria-label={t`Run at`}
-                  className="mt-2"
                 />
-              </label>
+              </Field>
             ) : null}
           </div>
 

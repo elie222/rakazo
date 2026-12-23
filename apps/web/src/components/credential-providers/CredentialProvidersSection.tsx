@@ -16,6 +16,7 @@ import {
   DropdownMenuContent,
   DropdownMenuItem,
   DropdownMenuTrigger,
+  FormActions,
   Input,
   OptionSelect,
   SectionHeading,
@@ -216,7 +217,7 @@ function ConnectForm({
       ) : (
         <p className="break-all font-mono text-label text-muted-foreground">{origin}</p>
       )}
-      <div className="flex justify-end gap-2">
+      <FormActions>
         <Button type="button" variant="ghost" size="sm" disabled={busy} onClick={onCancel}>
           <Trans>Cancel</Trans>
         </Button>
@@ -228,7 +229,7 @@ function ConnectForm({
         >
           <Trans>Connect</Trans>
         </Button>
-      </div>
+      </FormActions>
     </form>
   );
 }
@@ -318,7 +319,7 @@ function ConnectionCard({
             ) : null}
             <DropdownMenuItem
               data-testid="credential-provider-disconnect"
-              className="text-destructive"
+              variant="destructive"
               onClick={onDisconnect}
             >
               <Trans>Disconnect</Trans>
@@ -382,9 +383,11 @@ function PairingString({ text, onDone }: { text: string; onDone: () => void }) {
           <Trans>Done clears what you copied from the clipboard.</Trans>
         </p>
       ) : null}
-      <Button type="button" variant="secondary" size="sm" className="self-end" onClick={onDone}>
-        <Trans>Done</Trans>
-      </Button>
+      <FormActions>
+        <Button type="button" variant="secondary" size="sm" onClick={onDone}>
+          <Trans>Done</Trans>
+        </Button>
+      </FormActions>
     </div>
   );
 }

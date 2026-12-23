@@ -1,5 +1,10 @@
+import { area, dot, line } from "@observablehq/plot";
+import type { PlotSpec } from "@rakazo/core/plot";
+import { drawFramedPlot } from "@rakazo/core/plot";
+import { chartStyle } from "@rakazo/ui-tokens";
 import type { CSSProperties, ReactNode } from "react";
-import { Fragment } from "react";
+import { useLayoutEffect, useMemo, useRef, useState } from "react";
+import { PlotLayer } from "./dataviz/plot-layer.js";
 import type { Formatter, LegendItem } from "./dataviz.js";
 import {
   axisGutter,
@@ -18,6 +23,43 @@ import {
 } from "./dataviz.js";
 import { objectItems } from "./items.js";
 import { useWords } from "./labels.js";
+
+/** Render an existing chat plot without translating its axes, layers or transforms. */
+export function Plot({ spec, data }: { spec: PlotSpec; data?: unknown[] }) {
+  const { ref, width } = useWidth(520);
+  const element = useRef<HTMLDivElement>(null);
+  const [failed, setFailed] = useState(false);
+  const title = useRef<HTMLDivElement>(null);
+  const legend = useRef<HTMLUListElement>(null);
+  useLayoutEffect(() => {
+    try {
+      // Page JSX can carry functions and DOM refs. Only chat's JSON format reaches Plot.
+      const input = JSON.parse(JSON.stringify({ spec, data })) as {
+        spec: PlotSpec;
+        data?: unknown[];
+      };
+      drawFramedPlot(
+        { element: element.current!, title: title.current!, legend: legend.current! },
+        input.spec,
+        input.data,
+        width,
+      );
+      setFailed(false);
+    } catch {
+      setFailed(true);
+    }
+  }, [spec, data, width]);
+  return (
+    <div ref={ref} className="rk-frame rk-embedded-plot">
+      {failed ? <EmptyChart /> : null}
+      <div hidden={failed}>
+        <div ref={title} hidden />
+        <ul ref={legend} hidden />
+        <div ref={element} />
+      </div>
+    </div>
+  );
+}
 
 const PLOT = { top: 10, bottom: 22, right: 4 };
 
@@ -62,25 +104,6 @@ type Annotation = {
 
 const text = (node: unknown) =>
   typeof node === "string" || typeof node === "number" ? String(node) : "";
-
-/** Path through the finite values; a missing value breaks the line instead of bridging it. */
-function linePath(
-  values: (number | undefined)[],
-  x: (i: number) => number,
-  y: (v: number) => number,
-) {
-  let path = "";
-  let pen = false;
-  values.forEach((value, index) => {
-    if (!finite(value)) {
-      pen = false;
-      return;
-    }
-    path += `${pen ? "L" : "M"}${x(index).toFixed(1)} ${y(value).toFixed(1)}`;
-    pen = true;
-  });
-  return path;
-}
 
 /** A value with no finite neighbour draws no line segment, so it needs a dot to show. */
 const isolated = (values: (number | undefined)[], index: number) =>
@@ -162,18 +185,48 @@ export function LineChart({
           Math.max(0, Math.round(((px - left) / Math.max(1, right - left)) * (count - 1))),
         ),
   );
-  if (all.length === 0) return <EmptyChart />;
+
   const multi = series.length > 1;
   const zero = y(Math.max(scale.low, Math.min(scale.high, 0)));
   const primary = series[0]!.values;
-  const firstIndex = primary.findIndex(finite);
-  const lastIndex = primary.length - 1 - [...primary].reverse().findIndex(finite);
-  const area =
-    !multi &&
-    firstIndex >= 0 &&
-    primary.every((v, i) => i < firstIndex || i > lastIndex || finite(v))
-      ? `${linePath(primary, x, y)}L${x(lastIndex)} ${zero}L${x(firstIndex)} ${zero}Z`
-      : "";
+  const only = !multi && primary.filter(finite).length === 1 ? primary.findIndex(finite) : -1;
+  const layers = useMemo(() => {
+    const traces = comparison ? [comparison, ...series] : series;
+    return traces.flatMap((trace, index) => {
+      const values = trace.values;
+      const comparisonLine = trace === comparison;
+      const color = comparisonLine ? "var(--rk-other)" : seriesColor(index - (comparison ? 1 : 0));
+      const coords = values.map((v, i) => ({
+        x: x(i),
+        y: finite(v) ? y(v) : NaN,
+        r: isolated(values, i) ? 3.5 : multi && !comparisonLine ? 2.5 : 0,
+      }));
+      const first = values.findIndex(finite);
+      const fill =
+        !multi &&
+        !comparisonLine &&
+        first >= 0 &&
+        values.slice(first, values.findLastIndex(finite) + 1).every(finite);
+      return [
+        fill
+          ? area(coords, { x1: "x", y1: zero, y2: "y", fill: color, className: "rk-line-area" })
+          : null,
+        line(coords, {
+          x: "x",
+          y: "y",
+          stroke: color,
+          strokeWidth: comparisonLine ? 1.25 : chartStyle.lineWidth,
+          strokeDasharray: comparisonLine ? "3 3" : undefined,
+          className: comparisonLine ? "rk-line-secondary" : "rk-line",
+        }),
+        dot(
+          coords.filter((p) => p.r > 0 && finite(p.y)),
+          { x: "x", y: "y", r: "r", fill: color, className: "rk-line-dot" },
+        ),
+      ];
+    });
+  }, [points, lines, secondary, width, left, scale.low, scale.high]);
+  if (all.length === 0) return <EmptyChart />;
   const tickLabels = base.map((point) => text(point.label));
   const shownLabels = lineLabels(tickLabels, x);
   const keyItems: LegendItem[] = [
@@ -236,46 +289,17 @@ export function LineChart({
               </text>
             ) : null,
           )}
-          {area ? <path className="rk-line-area" d={area} /> : null}
-          {comparison ? (
-            <g style={{ "--rk-series": "var(--rk-other)" } as CSSProperties}>
-              <path className="rk-line-secondary" d={linePath(comparison.values, x, y)} />
-              {comparison.values.map((value, index) => {
-                if (!finite(value) || !isolated(comparison.values, index)) return null;
-                return (
-                  <circle key={index} className="rk-line-dot" cx={x(index)} cy={y(value)} r={3.5} />
-                );
-              })}
-            </g>
+          <PlotLayer width={width} height={height} marks={layers} />
+          {only >= 0 ? (
+            <text
+              className="rk-line-value"
+              x={x(only)}
+              y={y(primary[only]!) - 10}
+              textAnchor={x(only) > right - 40 ? "end" : x(only) < left + 40 ? "start" : "middle"}
+            >
+              {label(primary[only]!)}
+            </text>
           ) : null}
-          {series.map((s, index) => (
-            <g key={index} style={{ "--rk-series": seriesColor(index) } as CSSProperties}>
-              <path className="rk-line rk-draw" pathLength={1} d={linePath(s.values, x, y)} />
-              {s.values.map((v, i) => {
-                // An isolated point gets a dot; the only point also gets its value.
-                const alone = isolated(s.values, i);
-                if (!finite(v) || !(multi || alone)) return null;
-                const only = alone && series.length === 1 && s.values.filter(finite).length === 1;
-                return (
-                  <Fragment key={i}>
-                    <circle className="rk-line-dot" cx={x(i)} cy={y(v)} r={alone ? 3.5 : 2.5} />
-                    {only ? (
-                      <text
-                        className="rk-line-value"
-                        x={x(i)}
-                        y={y(v) - 10}
-                        textAnchor={
-                          x(i) > right - 40 ? "end" : x(i) < left + 40 ? "start" : "middle"
-                        }
-                      >
-                        {label(v)}
-                      </text>
-                    ) : null}
-                  </Fragment>
-                );
-              })}
-            </g>
-          ))}
           {marks.map((note, index) => {
             if (note.at === "zero") {
               return (

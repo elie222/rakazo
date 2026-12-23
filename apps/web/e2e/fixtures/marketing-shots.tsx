@@ -172,6 +172,7 @@ function RoutineShot() {
     webhookEnabled: false,
     githubEnabled: false,
     messageProvider: null,
+    spaceEvents: [],
     emailSenders: null,
     eventContains: {},
     savedEventFilters: {},
@@ -339,7 +340,7 @@ function SubscriptionShot() {
         onTimezoneChange={async () => undefined}
         labs={[]}
         labsAvailable={[]}
-        onLabsChange={async () => undefined}
+        onLabToggle={async () => undefined}
         onClose={() => undefined}
       />
     </main>

@@ -13,6 +13,7 @@ import {
   loadMessageAuthor,
   loadMessageAuthors,
   partialReplyClientNonce,
+  spaceIsShared,
   storedMessageBlocks,
 } from "@rakazo/db";
 import { getLogger } from "@rakazo/logging";
@@ -145,7 +146,15 @@ function conversationText(message: { id: string; blocks: unknown }): {
   const foldedReply = list
     .flatMap((block) => (block.kind === "steps" && block.peerReply ? [block.peerReply] : []))
     .at(-1);
-  return { content: (foldedReply ?? messageBlocksText(list)).trim() };
+  // What this bot told another bot is its own words, named for the bot it went to.
+  const sent = list.flatMap((block) =>
+    block.kind === "bot_message_sent" ? [`[to ${block.toBotName}] ${block.text.trim()}`] : [],
+  );
+  return {
+    content: [(foldedReply ?? messageBlocksText(list)).trim(), ...sent]
+      .filter(Boolean)
+      .join("\n\n"),
+  };
 }
 
 /**
@@ -271,7 +280,8 @@ export async function retainRunConversation(
     );
   }
   const selected = capConversationWindow(said);
-  // Keep different people's words separate instead of attributing the whole turn to its starter.
+  // Name people whenever others share the Space: later turns join the same document, so a bare
+  // "User" would be credited to whoever spoke last.
   const humans = selected.filter(
     (message) =>
       message.role === "user" &&
@@ -284,7 +294,7 @@ export async function retainRunConversation(
       ...humans.flatMap((message) => (message.authorUserId ? [message.authorUserId] : [])),
     ]),
   ];
-  if (authorIds.length > 1) {
+  if (authorIds.length > 1 || (await spaceIsShared(deps.prisma, run.spaceId))) {
     const authors = await loadMessageAuthors(deps.prisma, authorIds);
     for (const message of humans) {
       message.speaker = message.authorUserId

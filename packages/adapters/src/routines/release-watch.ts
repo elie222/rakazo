@@ -1,9 +1,9 @@
 /** Provider-neutral helpers for the release-watch routine eval; offline pieces run in normal CI. */
 
-export const RELEASE_WATCH_EVAL_MODEL_LABEL = "GPT 5.6 Luna";
+const RELEASE_WATCH_EVAL_MODEL_LABEL = "GPT 5.6 Luna";
 
 /** Override with `RELEASE_WATCH_EVAL_MODEL` (or the host's usual default-model env). */
-export const RELEASE_WATCH_EVAL_DEFAULT_MODEL_ID = "openai/gpt-5.6-luna";
+const RELEASE_WATCH_EVAL_DEFAULT_MODEL_ID = "openai/gpt-5.6-luna";
 
 /** Composio-style GitHub tools the emulator exposes for release watching. */
 export const RELEASE_WATCH_GITHUB_TOOL_NAMES = [

@@ -1,14 +1,15 @@
 import type { MessageBlock } from "@rakazo/contracts";
 import { CALL_CLIENT_NONCE_PREFIX } from "./call-nonce.js";
 
-/** Server settings shared by the API and worker. Calls require an explicit opt-in. */
+/** Server settings shared by the API and worker. In-app calls default on unless opted out. */
 export function phoneCallSettings(source: Record<string, string | undefined> = {}) {
   const positive = (value: string | undefined, fallback: number) => {
     const parsed = Number(value);
     return Number.isFinite(parsed) && parsed > 0 ? parsed : fallback;
   };
+  const raw = source.PHONE_CALLS_ENABLED?.trim().toLowerCase();
   return {
-    phoneCallsEnabled: source.PHONE_CALLS_ENABLED === "true",
+    phoneCallsEnabled: raw !== "false" && raw !== "0" && raw !== "off" && raw !== "no",
     phoneCallCooldownMinutes: positive(source.PHONE_CALL_COOLDOWN_MINUTES, 2),
     phoneCallRingSeconds: positive(source.PHONE_CALL_RING_SECONDS, 45),
   };

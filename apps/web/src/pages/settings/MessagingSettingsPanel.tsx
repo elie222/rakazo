@@ -1,5 +1,6 @@
+import { ph } from "@lingui/core/macro";
 import { Trans, useLingui } from "@lingui/react/macro";
-import { useTimeout } from "@rakazo/chat-ui/hooks";
+import { useMessagingLink } from "@rakazo/chat-ui/settings";
 import type {
   ExternalConversation,
   MessagingAgentConnection,
@@ -7,14 +8,17 @@ import type {
   MessagingInstallationSummary,
   MessagingInstallationsStatus,
   MessagingStatus,
+  PersonalLinqConnection,
+  PersonalLinqProvider,
 } from "@rakazo/contracts";
 import {
   abortableDelay,
-  createMessagingLinkGuard,
   isRetryableError,
-  messagingChatApps,
+  isTelegramProvider,
+  messagingChannelLabels,
   messagingLinkUrl,
   messagingRequests,
+  messagingSettingsApps,
 } from "@rakazo/core";
 import { fetchFresh, writeSaved } from "@rakazo/core/query";
 import {
@@ -36,18 +40,22 @@ import {
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { CheckIcon, EllipsisIcon, PlusIcon } from "lucide-react";
 import type { ReactElement, ReactNode } from "react";
-import { cloneElement, useEffect, useId, useMemo, useState, useSyncExternalStore } from "react";
+import { cloneElement, useEffect, useId, useState } from "react";
 
 import { Notice } from "../../components/Notice";
+import { QrCode } from "../../components/QrCode";
 import { SettingsCard, SettingsGroup, SettingsRow } from "../../components/settings/SettingsRows";
 import { providerLabel } from "../../lib/integrations/messaging";
 import { useQueryUserId, useSpaceQueries } from "../../lib/query/query";
 import { SpaceRpcProvider, useSpaceRpc } from "../../lib/query/space-rpc";
 import { useEventListener } from "../../lib/use-event-listener";
 import { ExternalConversationSettings } from "./ExternalConversationSettings";
+import { DeploymentMessagingSection } from "./messaging/DeploymentMessagingSection";
+import { PersonalLinqDialog } from "./messaging/PersonalLinqDialog";
 
 const LINK_POLL_MS = 3_000;
 const NO_INSTALLATIONS: MessagingInstallationsStatus = { available: false, installations: [] };
+const PERSONAL_LINQ_PROVIDERS: readonly PersonalLinqProvider[] = ["linq-whatsapp", "linq"];
 
 function Row({ children, actions }: { children: ReactNode; actions: ReactNode }) {
   return (
@@ -141,45 +149,44 @@ function AppLabel({ provider, detail }: { provider: string; detail?: string }) {
   );
 }
 
-export function MessagingSettingsPanel() {
+export function MessagingSettingsPanel({
+  onAdminSetup,
+}: {
+  onAdminSetup?: (() => void) | undefined;
+}) {
   const { t } = useLingui();
   const rpc = useSpaceRpc();
   const [settingsConversationId, setSettingsConversationId] = useState<string | null>(null);
+  const [linqDialog, setLinqDialog] = useState<{
+    provider: PersonalLinqProvider;
+    existing?: PersonalLinqConnection | null;
+  } | null>(null);
   const queryClient = useQueryClient();
   const userId = useQueryUserId();
-  const linkGuard = useMemo(
-    () => createMessagingLinkGuard(queryClient, userId ?? ""),
-    [queryClient, userId],
-  );
-  const issuingLink = useSyncExternalStore(
-    linkGuard.subscribe,
-    linkGuard.isPending,
-    linkGuard.isPending,
-  );
-  const [linkRequest, setLinkRequest] = useState<{
-    code: string;
-    expiresAt: string;
-    shared?: boolean;
-    botId: string;
-    provider: string;
-    /** The row whose action issued the code, where it is shown. */
-    row: string;
-  } | null>(null);
-
+  const {
+    link: linkRequest,
+    setLink: setLinkRequest,
+    linkGuard,
+    issuingLink,
+  } = useMessagingLink(queryClient, userId ?? "");
   const queries = useSpaceQueries();
   const statusOptions = queries.messaging.status.queryOptions();
   const channelsOptions = queries.messaging.channels.list.queryOptions();
   const connectionsOptions = queries.messaging.connections.list.queryOptions();
   const spacesOptions = queries.spaces.list.queryOptions();
   const installationsOptions = queries.messaging.installations.list.queryOptions();
+  const personalOptions = queries.messaging.personal.list.queryOptions();
   const statusQuery = useQuery(statusOptions);
   const channelsQuery = useQuery(channelsOptions);
   const connectionsQuery = useQuery(connectionsOptions);
   const spacesQuery = useQuery(spacesOptions);
   const installationsQuery = useQuery(installationsOptions);
+  const personalQuery = useQuery(personalOptions);
   const status = statusQuery.data ?? null;
   const channels = channelsQuery.data ?? [];
   const connections = connectionsQuery.data ?? [];
+  const personalLinqAvailable = Boolean(personalQuery.data?.available);
+  const personalLinqConnections = personalQuery.data?.connections ?? [];
   // A chat app links to any of the member's bots, in any of their Spaces.
   const spaces = spacesQuery.data?.spaces ?? [];
   const accountBots = spaces.flatMap((space) =>
@@ -191,7 +198,7 @@ export function MessagingSettingsPanel() {
   );
   const externalConversations = spaces.flatMap((space) => space.externalConversations);
   const installationStatus = installationsQuery.data ?? NO_INSTALLATIONS;
-  // A workspace answers as one of the user's own bots in the Space it is connected from.
+  // A workspace answers as one of the user's own bots, from any of their Spaces.
   const workspaceBots = installationStatus.bots ?? [];
   // A failed refresh is shown even over cached settings.
   const loadFailed = [
@@ -200,6 +207,7 @@ export function MessagingSettingsPanel() {
     connectionsQuery,
     spacesQuery,
     installationsQuery,
+    personalQuery,
   ].some((query) => query.isError);
 
   /** Reads everything again with requests sent after a change. */
@@ -210,14 +218,10 @@ export function MessagingSettingsPanel() {
       fetchFresh(queryClient, connectionsOptions),
       fetchFresh(queryClient, spacesOptions),
       fetchFresh(queryClient, installationsOptions),
+      fetchFresh(queryClient, personalOptions),
     ]);
   }
 
-  const untilLinkExpiry = useMemo(
-    () => (linkRequest ? Math.max(0, Date.parse(linkRequest.expiresAt) - Date.now()) : null),
-    [linkRequest],
-  );
-  useTimeout(() => setLinkRequest(null), untilLinkExpiry, linkRequest);
   // Linking completes in the chat app: watch for a new or reassigned identity.
   useEffect(() => {
     if (!linkRequest) return;
@@ -268,57 +272,41 @@ export function MessagingSettingsPanel() {
   // A failed read shows through the queries' error.
   useEventListener(window, "focus", () => void refresh().catch(() => undefined));
 
-  useEffect(
-    () => () => {
-      linkGuard.invalidate();
-    },
-    [linkGuard],
-  );
+  const channelLabel = messagingChannelLabels(status);
   const botName = (botId: string) => accountBots.find((bot) => bot.id === botId)?.name;
-  // A joined group names its agent only once a second chat app is linked: the
-  // same group can then hold two of the caller's memberships, one per agent.
-  const agentByIdentity = new Map(status?.identities.map((i) => [i.id, i.botName]) ?? []);
-  function channelMeta(channel: MessagingChannelMembership): string {
-    return [
-      providerLabel(channel.provider),
-      agentByIdentity.size > 1 ? agentByIdentity.get(channel.identityId) : undefined,
-    ]
-      .filter(Boolean)
-      .join(", ");
-  }
-
-  const identities = status?.identities ?? [];
-  const slackInstallations = installationStatus.installations.filter(
-    (installation) => installation.provider === "slack",
-  );
-  const { installable, installProviders, linkProviders, otherIdentities } = messagingChatApps({
-    providers: (status?.providers ?? []).filter(
+  const { invites, connectionRequests, joinedChannels, otherConnections } = messagingRequests({
+    status,
+    channels,
+    connections,
+  });
+  const {
+    slackInstallations,
+    linkProviders,
+    otherIdentities,
+    slackInstall,
+    showSlack,
+    linkedBots,
+    identitiesOf,
+    memberLink,
+  } = messagingSettingsApps(
+    status,
+    installationsQuery.isSuccess ? installationStatus : { ...installationStatus, available: false },
+    (status?.providers ?? []).filter(
       (provider) => provider !== "slack" || installationsQuery.isSuccess,
     ),
-    installAvailable: installationsQuery.isSuccess && installationStatus.available,
-    installations: slackInstallations,
-    identities,
-  });
-  const slackInstall = installable.includes("slack");
-  const showSlack = installProviders.includes("slack");
-  // A bot answers one chat app at a time: the server refuses a second link.
-  const linkedBots = new Map(identities.map((identity) => [identity.botId, identity.provider]));
-  const identitiesOf = (provider: string) =>
-    identities.filter((identity) => identity.provider === provider);
-  // A teammate's workspace: DMs link to a bot of the member's own choosing.
-  const memberLink =
-    Boolean(installationStatus.personalLinkAvailable) &&
-    Boolean(status?.providers.includes("slack"));
-  const { invites, connectionRequests } = messagingRequests({ status, channels, connections });
-  const joinedChannels = channels.filter((channel) => channel.status === "approved");
-  const otherConnections = connections.filter(
-    (connection) =>
-      connection.status === "approved" || (connection.status === "pending" && !connection.incoming),
   );
   const hasRequests = invites.length > 0 || connectionRequests.length > 0;
   const hasConversations =
     joinedChannels.length > 0 || otherConnections.length > 0 || externalConversations.length > 0;
-  const hasChatApps = showSlack || linkProviders.length > 0 || otherIdentities.length > 0;
+  const personalLinqProviders = personalLinqAvailable
+    ? PERSONAL_LINQ_PROVIDERS.filter((provider) => !linkProviders.includes(provider))
+    : [];
+  const hasChatApps =
+    showSlack ||
+    linkProviders.length > 0 ||
+    otherIdentities.length > 0 ||
+    personalLinqProviders.length > 0 ||
+    personalLinqConnections.length > 0;
 
   async function startLink(row: string, provider: string, botId: string) {
     const request = linkGuard.begin();
@@ -415,6 +403,9 @@ export function MessagingSettingsPanel() {
             {workspaceBots.map((bot) => (
               <DropdownMenuItem key={bot.id} onClick={() => installSlack(bot.id)}>
                 {bot.name}
+                {bot.spaceName ? (
+                  <span className="text-muted-foreground">{bot.spaceName}</span>
+                ) : null}
               </DropdownMenuItem>
             ))}
           </DropdownMenuGroup>
@@ -539,43 +530,60 @@ export function MessagingSettingsPanel() {
   }
 
   /** The code to send, under the row that asked for it. */
-  function linkCodeFor(row: string) {
+  function linkCodeFor(row: string, addressOverride?: string) {
     if (!linkRequest || linkRequest.row !== row) return null;
     const code = linkRequest.code;
     const app = providerLabel(linkRequest.provider);
-    const address = status?.addresses?.[linkRequest.provider];
+    const address = addressOverride ?? status?.addresses?.[linkRequest.provider];
     const url = address ? messagingLinkUrl(linkRequest.provider, address, code) : null;
+    const isTelegram = isTelegramProvider(linkRequest.provider);
+    const openInNewTab = url ? url.startsWith("http://") || url.startsWith("https://") : false;
     return (
       <>
         {url ? (
-          <a
-            className={buttonVariants({ variant: "secondary", className: "mt-2" })}
-            href={url}
-            target="_blank"
-            rel="noreferrer"
-          >
-            <Trans>Open {app}</Trans>
-          </a>
-        ) : null}
-        <p className="mt-2 text-body text-foreground/75" data-testid="messaging-link-code">
-          {url ? (
-            <Trans>
-              Tap Start within 10 minutes, or send{" "}
-              <span className="font-mono text-foreground">{code}</span> to{" "}
-              <span className="text-foreground">{address}</span>.
-            </Trans>
-          ) : address ? (
-            <Trans>
-              Send <span className="font-mono text-foreground">{code}</span> to{" "}
-              <span className="text-foreground">{address}</span> from {app} within 10 minutes.
-            </Trans>
-          ) : (
-            <Trans>
-              Send <span className="font-mono text-foreground">{code}</span> from {app} within 10
-              minutes.
-            </Trans>
-          )}
-        </p>
+          <div className="mt-3 flex flex-wrap items-center gap-4">
+            <QrCode value={url} label={t`QR code to open ${app}`} />
+            <div className="min-w-0 flex-1">
+              <a
+                className={buttonVariants({ variant: "secondary" })}
+                href={url}
+                target={openInNewTab ? "_blank" : undefined}
+                rel={openInNewTab ? "noreferrer" : undefined}
+              >
+                <Trans>Open {app}</Trans>
+              </a>
+              <p className="mt-2 text-body text-foreground/75" data-testid="messaging-link-code">
+                {isTelegram ? (
+                  <Trans>
+                    Tap Start within 10 minutes, or send{" "}
+                    <span className="font-mono text-foreground">{code}</span> to{" "}
+                    <span className="text-foreground">{address}</span>.
+                  </Trans>
+                ) : (
+                  <Trans>
+                    Scan or open {app} to send{" "}
+                    <span className="font-mono text-foreground">{code}</span> to{" "}
+                    <span className="text-foreground">{address}</span> within 10 minutes.
+                  </Trans>
+                )}
+              </p>
+            </div>
+          </div>
+        ) : (
+          <p className="mt-2 text-body text-foreground/75" data-testid="messaging-link-code">
+            {address ? (
+              <Trans>
+                Send <span className="font-mono text-foreground">{code}</span> to{" "}
+                <span className="text-foreground">{address}</span> from {app} within 10 minutes.
+              </Trans>
+            ) : (
+              <Trans>
+                Send <span className="font-mono text-foreground">{code}</span> from {app} within 10
+                minutes.
+              </Trans>
+            )}
+          </p>
+        )}
         {linkRequest.shared ? (
           <p className="mt-1 text-body-sm text-muted-foreground">
             <Trans>Everyone in this bot's space can read the chats it gets from {app}.</Trans>
@@ -733,9 +741,92 @@ export function MessagingSettingsPanel() {
               </SettingsRow>
             );
           })}
+          {personalLinqConnections.map((connection) => (
+            <SettingsRow
+              key={connection.id}
+              label={
+                <AppLabel
+                  provider={connection.provider}
+                  detail={[connection.phoneNumber, connection.botName ?? botName(connection.botId)]
+                    .filter(Boolean)
+                    .join(", ")}
+                />
+              }
+              control={rowMenu(
+                connection.provider,
+                <>
+                  <DropdownMenuItem
+                    disabled={issuingLink}
+                    onClick={() =>
+                      void startLink(
+                        `personal:${connection.id}`,
+                        connection.provider,
+                        connection.botId,
+                      )
+                    }
+                  >
+                    <Trans>Link phone</Trans>
+                  </DropdownMenuItem>
+                  <DropdownMenuItem
+                    onClick={() =>
+                      setLinqDialog({ provider: connection.provider, existing: connection })
+                    }
+                  >
+                    <Trans>Edit</Trans>
+                  </DropdownMenuItem>
+                </>,
+                {
+                  label: <Trans>Disconnect</Trans>,
+                  run: () => rpc.messaging.personal.remove({ id: connection.id }),
+                },
+              )}
+            >
+              {linkCodeFor(`personal:${connection.id}`, connection.phoneNumber)}
+            </SettingsRow>
+          ))}
+          {personalLinqProviders
+            .filter(
+              (provider) => !personalLinqConnections.some((item) => item.provider === provider),
+            )
+            .map((provider) => (
+              <SettingsRow
+                key={`personal:${provider}`}
+                label={<AppLabel provider={provider} detail={t`Bring your own Linq account`} />}
+                control={
+                  <Button
+                    size="sm"
+                    variant="secondary"
+                    aria-label={connectLabel(provider)}
+                    disabled={accountBots.length === 0}
+                    onClick={() => setLinqDialog({ provider })}
+                  >
+                    <Trans>Connect</Trans>
+                  </Button>
+                }
+              />
+            ))}
           {otherIdentities.map((identity) => identityRow(identity))}
         </SettingsGroup>
       ) : null}
+
+      {status ? (
+        <DeploymentMessagingSection
+          status={status}
+          onChanged={refresh}
+          onAdminSetup={onAdminSetup}
+        />
+      ) : null}
+
+      <PersonalLinqDialog
+        provider={linqDialog?.provider ?? null}
+        existing={linqDialog?.existing}
+        bots={accountBots}
+        onClose={() => setLinqDialog(null)}
+        onSaved={async (saved) => {
+          await refresh();
+          void startLink(`personal:${saved.id}`, saved.provider, saved.botId);
+        }}
+      />
 
       {hasConversations ? (
         <section>
@@ -759,7 +850,7 @@ export function MessagingSettingsPanel() {
                 }
               >
                 {channel.name ?? t`Group`}
-                <Meta>{channelMeta(channel)}</Meta>
+                <Meta>{channelLabel(channel)}</Meta>
               </Row>
             ))}
             {otherConnections.map((connection) => (
@@ -785,9 +876,7 @@ export function MessagingSettingsPanel() {
                   )
                 }
               >
-                {connection.peerOwnerLabel}
-                {"'s "}
-                {connection.peerBotName}
+                {t`${ph({ owner: connection.peerOwnerLabel })}'s ${ph({ peer: connection.peerBotName })}`}
               </Row>
             ))}
             {externalConversations.map((conversation) => {

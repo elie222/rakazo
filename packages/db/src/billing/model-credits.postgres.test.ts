@@ -8,6 +8,7 @@ import { asSystem } from "../database/row-security.js";
 import {
   creditAccount,
   expireModelCredits,
+  monthlyCreditUsage,
   reconcileCreditPurchase,
   reserveModelCredits,
   settleModelCredits,
@@ -59,6 +60,20 @@ dbTests("model credits ledger", () => {
       ),
     );
     expect(await balance()).toBe(10_000_000n);
+  });
+  it("keeps an unchanged purchase ahead of a stale dispute while sync is incomplete", async () => {
+    const purchase = { id: `${organizationId}-unchanged`, amountCents: 2 };
+    const now = new Date();
+    await reconcileCreditPurchase(prisma, organizationId, purchase, now);
+    await reconcileCreditPurchase(prisma, organizationId, purchase, now, 2n);
+    await reconcileCreditPurchase(
+      prisma,
+      organizationId,
+      { ...purchase, disputedCents: 2 },
+      now,
+      1n,
+    );
+    expect(await balance()).toBe(20_000n);
   });
   it("reconciles refunds without allowing an older read to restore refunded credits", async () => {
     const id = `${organizationId}-refund`;
@@ -261,6 +276,27 @@ dbTests("model credits ledger", () => {
       where: { organizationId, expiresAt: null },
     });
     expect(topup.availableMicros).toBe(20_000_000n);
+  });
+  it("meters only the monthly allowance, leaving top-ups out", async () => {
+    await grant("topup", 2000);
+    await grant("monthly", 1000, renewal);
+    await settleModelCredits(prisma, await reserve(5), 3, beforeRenewal);
+    expect(await monthlyCreditUsage(prisma, organizationId, beforeRenewal)).toEqual({
+      usedPercent: 30,
+      resetsAt: renewal,
+      extraMicros: 20_000_000n,
+    });
+    expect(await monthlyCreditUsage(prisma, organizationId, renewal)).toBeNull();
+  });
+  it("meters the current period when an earlier period's allowance is still live", async () => {
+    await grant("earlier", 1000, renewal);
+    await grant("current", 2000, nextRenewal);
+    await settleModelCredits(prisma, await reserve(12), 12, beforeRenewal);
+    expect(await monthlyCreditUsage(prisma, organizationId, beforeRenewal)).toEqual({
+      usedPercent: 10,
+      resetsAt: nextRenewal,
+      extraMicros: 0n,
+    });
   });
   it("expires a won dispute's monthly credits whose period already ended", async () => {
     const dispute = (disputedCents: number, now: Date) =>

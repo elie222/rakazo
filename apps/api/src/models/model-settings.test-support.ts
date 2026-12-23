@@ -54,7 +54,7 @@ export function setupModelSettings(
   const roleTable = (copy: "account" | "space") => {
     const owns = (row: Record<string, unknown>, where: Record<string, string>) =>
       (copy === "space") === (row.spaceId !== undefined) &&
-      Object.entries(where).every(([key, value]) => row[key] === value);
+      Object.entries(where).every(([key, value]) => key === "OR" || row[key] === value);
     return {
       findMany: vi.fn(async ({ where }: { where: Record<string, string> }) =>
         roleRows
@@ -99,7 +99,10 @@ export function setupModelSettings(
       return where.spaceId_userId_setting;
     }),
   };
-  const spaceMember = { updateMany: vi.fn(async () => ({ count: 0 })) };
+  const spaceMember = {
+    updateMany: vi.fn(async () => ({ count: 0 })),
+    findUnique: vi.fn(async () => null),
+  };
   const tx = {
     userModelRoleChoice,
     spaceModelRoleChoice,

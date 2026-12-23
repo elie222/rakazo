@@ -12,11 +12,12 @@ describe("unread inbox chat query", () => {
         reason: "count unread inbox chats across the member's Spaces",
       });
       expect(parameters).toContain(tenant.userId);
-      expect(parameters).toContain("org-1");
+      expect(parameters).toContainEqual(["org-1"]);
       return [{ count: 4 }];
     });
     const prisma = {
       $queryRaw: query,
+      member: { findMany: async () => [] },
       spaceMember: {
         findUnique: async () => ({ organizationId: "org-1", member: { role: "member" } }),
       },

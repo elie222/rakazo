@@ -4,6 +4,7 @@ import { getLogger } from "@rakazo/logging";
 import type { Pool, PoolClient } from "pg";
 import type { PrismaClient } from "../generated/prisma/client.js";
 import { Prisma } from "../generated/prisma/client.js";
+import { checkoutTimer } from "./query-timing.js";
 import { withTransactionRetry } from "./transaction-retry.js";
 
 /**
@@ -64,6 +65,9 @@ export function asSystem<T extends object>(client: T, reason = "test fixture"): 
 
 type SqlClient = Pick<PrismaClient, "$queryRaw">;
 
+// Transactions whose connection already has `app.rls_bypass` turned on by an outer call.
+const activeSystemTransactions = new WeakSet<object>();
+
 /**
  * runAsSystem for a step inside an interactive transaction a tenant opened: the
  * transaction's connection keeps the settings it was checked out with, so this
@@ -74,6 +78,9 @@ export async function runAsSystemInTransaction<T>(
   reason: string,
   fn: () => Promise<T>,
 ): Promise<T> {
+  if (activeSystemTransactions.has(tx)) {
+    return within({ kind: "system", reason }, fn);
+  }
   const [previous] = await tx.$queryRaw<
     Array<{ bypass: string | null; key: string | null; login: string }>
   >`SELECT current_setting('app.rls_bypass', true) AS bypass,
@@ -83,14 +90,17 @@ export async function runAsSystemInTransaction<T>(
       set_config('app.rls_bypass_key', ${previous?.key ?? ""}, true)`;
   await tx.$queryRaw`SELECT set_config('app.rls_bypass', 'on', true),
     set_config('app.rls_bypass_key', ${bypassKeys.get(previous?.login ?? "") ?? ""}, true)`;
+  activeSystemTransactions.add(tx);
   let result: T;
   try {
     result = await within({ kind: "system", reason }, fn);
   } catch (error) {
+    activeSystemTransactions.delete(tx);
     // A failed statement aborts the transaction, which drops the local setting anyway.
     await restore().catch(() => undefined);
     throw error;
   }
+  activeSystemTransactions.delete(tx);
   await restore();
   return result;
 }
@@ -102,12 +112,15 @@ function within<T>(context: DbContext, fn: () => T | PromiseLike<T>): Promise<T>
 }
 
 export const ROW_SECURITY_MODELS: ReadonlySet<string> = new Set([
+  "BrowserSyncConnection",
+  "BrowserSyncSite",
   "BillingAuditEvent",
   "ComputerAllowanceGrant",
   "MediaCharge",
   "PushRegistration",
   "CallPushDevice",
   "WorkActivityToken",
+  "DesktopPushDevice",
   "WorkActivityStartToken",
   "EmailSend",
   "Thread",
@@ -155,6 +168,7 @@ export const ROW_SECURITY_MODELS: ReadonlySet<string> = new Set([
   "CapabilityInstallSpace",
   "AgentImport",
   "Bot",
+  "BotMember",
   "Run",
   "Task",
   "TaskCallback",
@@ -163,6 +177,7 @@ export const ROW_SECURITY_MODELS: ReadonlySet<string> = new Set([
   "Connection",
   "McpServer",
   "McpServerSpace",
+  "OrganizationMcpServerSpace",
   "McpOAuthSession",
   "ModelOAuthSession",
   "BotMcpServer",
@@ -170,6 +185,8 @@ export const ROW_SECURITY_MODELS: ReadonlySet<string> = new Set([
   "ComputerRun",
   "ComputerHomeVersion",
   "HomeDeletionNotice",
+  "DevSandbox",
+  "DevSandboxTemplate",
   "Board",
   "Ticket",
   "TicketComment",
@@ -177,6 +194,7 @@ export const ROW_SECURITY_MODELS: ReadonlySet<string> = new Set([
   "MessagingInstallation",
   "MessagingInstallSession",
   "MessagingOutbound",
+  "MessagingDeliveryReceipt",
   "ExternalConversation",
   "ExternalMessage",
   "SteeringMessage",
@@ -184,6 +202,8 @@ export const ROW_SECURITY_MODELS: ReadonlySet<string> = new Set([
   "SpeechCost",
   "ScratchpadItem",
   "BotEmailMessage",
+  "EmailLabel",
+  "BotEmailMessageLabel",
   "BotEmailSend",
   "ActionApprovalRule",
   "SpaceModelRoleChoice",
@@ -204,6 +224,12 @@ export const ROW_SECURITY_MODELS: ReadonlySet<string> = new Set([
   "PageReaderState",
   "PageApp",
   "PageRevisionRequest",
+  "SidebarPin",
+  "Collection",
+  "CollectionRecord",
+  "CollectionRecordKey",
+  "CollectionRecordRelation",
+  "CollectionRecordActivity",
 ]);
 
 /**
@@ -292,14 +318,23 @@ export function installDbContext(
   function connect(callback: ConnectCallback): void;
   function connect(callback?: ConnectCallback): Promise<PoolClient> | undefined {
     const settings = settingsFor(storage.getStore(), bypassKey);
-    const startedAt = onCheckout ? performance.now() : 0;
+    const timer = onCheckout ? undefined : checkoutTimer();
+    const report: typeof onCheckout =
+      onCheckout ??
+      (timer
+        ? (start, result) => {
+            if ("acquireError" in result) timer(start, undefined, true);
+            else timer(start, result.acquiredAt, result.sessionFailed);
+          }
+        : undefined);
+    const startedAt = report ? performance.now() : 0;
     const applyContext = (client: PoolClient) => {
-      if (!onCheckout) return applySettings(client, settings);
+      if (!report) return applySettings(client, settings);
       const acquiredAt = performance.now();
       return applySettings(client, settings).then(
-        () => onCheckout(startedAt, { acquiredAt, client, sessionFailed: false }),
+        () => report(startedAt, { acquiredAt, client, sessionFailed: false }),
         (error: unknown) => {
-          onCheckout(startedAt, { acquiredAt, client, sessionFailed: true });
+          report(startedAt, { acquiredAt, client, sessionFailed: true });
           throw error;
         },
       );
@@ -316,14 +351,14 @@ export function installDbContext(
           }
         },
         (error: unknown) => {
-          onCheckout?.(startedAt, { acquireError: error });
+          report?.(startedAt, { acquireError: error });
           throw error;
         },
       );
     }
     originalConnect((err, client, done) => {
       if (err || !client) {
-        onCheckout?.(startedAt, { acquireError: err });
+        report?.(startedAt, { acquireError: err });
         return callback(err, client, done);
       }
       applyContext(client).then(

@@ -115,7 +115,7 @@ it("keeps instruction history out of the roster and returns it on the single-bot
     ).length,
   ).toBe(0);
   expect(findMany).toHaveBeenLastCalledWith(
-    expect.objectContaining({ omit: { instructionHistory: true } }),
+    expect.objectContaining({ omit: { instructionHistory: true, instructions: true } }),
   );
 
   const bot = await call<Bot>("bots/get", { botId: bots[0]!.id });
@@ -140,6 +140,8 @@ it("replaces inline photos with versioned files for roster clients that request 
 it("keeps photos inline for a paused Space when the roster client requests avatar files", async () => {
   const { call, color } = spaceWithPhotoAvatars(new Date("2026-08-20T00:00:00Z"));
   const roster = await call<SpaceNavigation>("spaces/list", { avatarFiles: true });
+  expect(roster.current.paused).toBe(true);
+  expect(roster.spaces[0]?.paused).toBe(true);
   expect(roster.current.bots[0]?.color).toBe(color);
   expect(roster.spaces[0]?.bots[0]?.color).toBe(color);
 });

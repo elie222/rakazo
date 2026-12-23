@@ -56,11 +56,32 @@ describe("redaction", () => {
     });
   });
 
+  it("preserves non-circular shared object references while still catching true cycles", () => {
+    const shared = { id: "item-1", token: "secret-value" };
+    expect(redactBindings({ before: shared, after: shared, list: [shared, shared] })).toEqual({
+      before: { id: "item-1", token: "[Redacted]" },
+      after: { id: "item-1", token: "[Redacted]" },
+      list: [
+        { id: "item-1", token: "[Redacted]" },
+        { id: "item-1", token: "[Redacted]" },
+      ],
+    });
+
+    const cycle: Record<string, unknown> = { id: "loop" };
+    cycle.self = cycle;
+    expect(redactBindings({ cycle })).toEqual({
+      cycle: { id: "loop", self: "[Circular]" },
+    });
+  });
+
   it("preserves numeric request budgets without exposing token values or content", () => {
     expect(
       redactBindings({
         requestedMaxTokens: 2048,
         configuredMaxTokens: 32768,
+        fixedTokens: 5000,
+        protectedTokens: 2000,
+        protectedToolStepTokens: 1000,
         nested: { effective_max_tokens: 512 },
         items: [{ effectiveMaxTokens: 0, accessToken: 1234 }],
         token: 1234,
@@ -69,6 +90,9 @@ describe("redaction", () => {
     ).toEqual({
       requestedMaxTokens: 2048,
       configuredMaxTokens: 32768,
+      fixedTokens: 5000,
+      protectedTokens: 2000,
+      protectedToolStepTokens: 1000,
       nested: { effective_max_tokens: 512 },
       items: [{ effectiveMaxTokens: 0, accessToken: "[Redacted]" }],
       token: "[Redacted]",

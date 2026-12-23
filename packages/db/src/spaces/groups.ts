@@ -1,6 +1,6 @@
 import type { Actor, Group, GroupMember, SpaceGroup } from "@rakazo/contracts";
 import { GROUP_MEMBER_MAX, GROUP_MEMBER_MIN, resolveBotAvatarSet } from "@rakazo/contracts";
-import { displayName } from "@rakazo/core";
+import { ClientError, displayName } from "@rakazo/core";
 import { deletePageShareSecrets } from "../artifacts/page-shares.js";
 import {
   expireComputerExecutionLeases,
@@ -19,7 +19,8 @@ import {
   previewFromBlocks,
   primaryActiveRun,
 } from "../threads/thread-listing.js";
-import { readStateFor, snoozedUntilFor, unreadFor } from "../threads/thread-reads.js";
+import type { ThreadReadState } from "../threads/thread-reads.js";
+import { mutedFor, readStateFor, snoozedUntilFor, unreadFor } from "../threads/thread-reads.js";
 import { lockSpaceForContentCreation } from "./spaces.js";
 
 type GroupRecord = {
@@ -34,7 +35,7 @@ type GroupRecord = {
   updatedAt: Date;
   thread: {
     id: string;
-    reads: Array<{ unread: boolean; snoozedUntil: Date | null }>;
+    reads: ThreadReadState[];
     messages: Array<{ blocks: unknown }>;
   } | null;
   members: Array<{
@@ -53,7 +54,7 @@ type SpaceGroupRecord = Pick<
   "id" | "spaceId" | "name" | "pinned" | "sectionId" | "updatedAt" | "members"
 > & {
   thread: {
-    reads: Array<{ unread: boolean; snoozedUntil: Date | null }>;
+    reads: ThreadReadState[];
     messages: Array<{ blocks: unknown }>;
   } | null;
 };
@@ -88,6 +89,7 @@ function mapGroup(group: GroupRecord): Group {
     preview,
     unread: unreadFor(group.thread),
     snoozedUntil: snoozedUntilFor(group.thread),
+    muted: mutedFor(group.thread),
     updatedAt: group.updatedAt.toISOString(),
     createdAt: group.createdAt.toISOString(),
   };
@@ -105,6 +107,7 @@ function mapSpaceGroup(group: SpaceGroupRecord): SpaceGroup {
     preview: previewFromBlocks(group.thread.messages[0]?.blocks),
     unread: unreadFor(group.thread),
     snoozedUntil: snoozedUntilFor(group.thread),
+    muted: mutedFor(group.thread),
     updatedAt: group.updatedAt.toISOString(),
   };
 }
@@ -112,6 +115,8 @@ function mapSpaceGroup(group: SpaceGroupRecord): SpaceGroup {
 function hasMinimumActiveMembers(members: Array<{ bot: object | null }>) {
   return presentMembers(members).length >= GROUP_MEMBER_MIN;
 }
+
+const RESTRICTED_BOT_GROUP_ERROR = "Bots with restricted access cannot be added to group chats.";
 
 async function assertSpaceBots(
   prisma: PrismaClient,
@@ -124,15 +129,35 @@ async function assertSpaceBots(
       `Groups require ${GROUP_MEMBER_MIN} to ${GROUP_MEMBER_MAX} distinct bots`,
     );
   }
+  const spaceOwner =
+    typeof prisma.spaceMember?.findFirst === "function" &&
+    Boolean(
+      await prisma.spaceMember.findFirst({
+        where: { spaceId: actor.spaceId, userId: actor.userId, role: { contains: "owner" } },
+        select: { id: true },
+      }),
+    );
   const bots = await prisma.bot.findMany({
     where: {
       id: { in: unique },
       spaceId: actor.spaceId,
       archivedAt: null,
+      ...(spaceOwner
+        ? {}
+        : {
+            OR: [
+              { access: "space" },
+              { userId: actor.userId },
+              { members: { some: { userId: actor.userId } } },
+            ],
+          }),
     },
-    select: { id: true, name: true, color: true, avatarSet: true },
+    select: { id: true, name: true, color: true, avatarSet: true, access: true },
   });
   if (bots.length !== unique.length) throw new IsolationError();
+  if (bots.some((bot) => bot.access === "selected")) {
+    throw new ClientError("CONFLICT", RESTRICTED_BOT_GROUP_ERROR);
+  }
   const botsById = new Map(bots.map((bot) => [bot.id, bot]));
   return unique.map((botId) => {
     const bot = botsById.get(botId);
@@ -144,6 +169,31 @@ async function assertSpaceBots(
       avatarSet: resolveBotAvatarSet(bot.avatarSet),
     };
   });
+}
+
+/**
+ * Locks every candidate bot row in stable id order inside the group mutation transaction
+ * so concurrent `setBotAccess(..., { access: "selected" })` and group edits cannot race.
+ */
+async function lockAndRevalidateGroupBots(
+  tx: Prisma.TransactionClient,
+  actor: Actor,
+  botIds: string[],
+): Promise<void> {
+  const sorted = [...new Set(botIds)].sort();
+  if (sorted.length === 0) return;
+  const rows = await tx.$queryRaw<Array<{ id: string; access: string }>>`
+    SELECT id, "access" FROM bots
+    WHERE id = ANY(${sorted}::text[])
+      AND "spaceId" = ${actor.spaceId}
+      AND "archivedAt" IS NULL
+    ORDER BY id ASC
+    FOR UPDATE
+  `;
+  if (rows.length !== sorted.length) throw new IsolationError();
+  if (rows.some((row) => row.access === "selected")) {
+    throw new ClientError("CONFLICT", RESTRICTED_BOT_GROUP_ERROR);
+  }
 }
 
 /**
@@ -377,6 +427,14 @@ export function createGroupRepos(prisma: PrismaClient) {
 
     listSpaceGroupsForSpaces,
 
+    async groupExists(actor: Actor, groupId: string) {
+      const group = await prisma.chatGroup.findFirst({
+        where: { id: groupId, spaceId: actor.spaceId },
+        select: { id: true },
+      });
+      return group !== null;
+    },
+
     async getGroup(actor: Actor, groupId: string, options: { includeArchived?: boolean } = {}) {
       const group = await prisma.chatGroup.findFirst({
         where: {
@@ -410,6 +468,11 @@ export function createGroupRepos(prisma: PrismaClient) {
           spaceId: actor.spaceId,
           userId: actor.userId,
         });
+        await lockAndRevalidateGroupBots(
+          tx,
+          actor,
+          members.map((member) => member.botId),
+        );
         const group = await tx.chatGroup.create({
           data: {
             spaceId: actor.spaceId,
@@ -466,6 +529,13 @@ export function createGroupRepos(prisma: PrismaClient) {
         });
         if (!current?.thread) throw new IsolationError();
         await tx.$queryRaw`SELECT id FROM threads WHERE id = ${current.thread.id} FOR UPDATE`;
+        if (members) {
+          await lockAndRevalidateGroupBots(
+            tx,
+            actor,
+            members.map((member) => member.botId),
+          );
+        }
         if (input.expectedBotIds) {
           const expected = new Set(input.expectedBotIds);
           const active = current.members.filter((member) => member.bot.archivedAt === null);

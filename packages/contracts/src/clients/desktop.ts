@@ -1,5 +1,20 @@
 import type { PageAbility } from "../artifacts/page-abilities.js";
+import type { MacMessagesOperation } from "../mac-messages/mac-messages.js";
+import type {
+  CalendarOperation,
+  CalendarResponse,
+} from "../personal-calendar/personal-calendar.js";
+import type { ContactsOperation } from "../personal-contacts/personal-contacts.js";
+import type { LocationOperation } from "../personal-location/personal-location.js";
+import type { MailOperation } from "../personal-mail/personal-mail.js";
+import type { NotesOperation } from "../personal-notes/personal-notes.js";
 import type { AppIcon } from "./app-icons.js";
+import type {
+  RakazoDesktopPointAsk,
+  RakazoDesktopPointAskPrefs,
+  RakazoDesktopPointAskSettings,
+} from "./desktop-point-ask.js";
+import type { RakazoDesktopPhoneAccess } from "./phone-pairing.js";
 
 /**
  * `unsupported` covers an unpackaged build and a repository with no published releases, which is
@@ -12,6 +27,7 @@ export type DesktopUpdatePhase =
   | "available"
   | "downloading"
   | "ready"
+  | "installing"
   | "unsupported"
   | "error";
 
@@ -32,11 +48,29 @@ export interface RakazoDesktopUpdate {
   download: () => Promise<DesktopUpdateState>;
   /** Quits and relaunches into the downloaded release; only useful once `phase` is `ready`. */
   install: () => Promise<DesktopUpdateState>;
+  /** Content-free signal fired whenever the updater state changes; absent on older desktop shells. */
+  onChange?: (listener: () => void) => () => void;
 }
 
 export interface RakazoDesktopOAuthCallback {
   code: string;
   state?: string;
+}
+
+/** A single sign-on attempt the desktop app started: the nonce names it, the challenge rides on its return link. */
+export interface RakazoDesktopSsoAttempt {
+  nonce: string;
+  /** Hash of the verifier the app keeps, which alone can swap the code the return carries. */
+  challenge: string;
+}
+
+/** Where a single sign-in the app started in the browser ended: an app page, `error` included. */
+export interface RakazoDesktopSsoResult {
+  /** Older shells return only the URL, whose destination may have its own error parameter. */
+  signedIn?: boolean;
+  nonce: string;
+  /** Same origin as the page that started the sign-in. */
+  url: string;
 }
 
 /**
@@ -69,6 +103,33 @@ export type RakazoDesktopSpeechEvent =
   | { session: number; type: "result"; text: string }
   | { session: number; type: "error"; error: string }
   | { session: number; type: "end" };
+
+/**
+ * Electron sets this on Mac app RPCs. The reserved Sec- prefix prevents browser scripts from
+ * setting it. It identifies a transport, not a credential or a substitute for device consent.
+ */
+export const NATIVE_DEVICE_HEADER = "sec-rakazo-native-device";
+
+/**
+ * One server request for an app on this Mac. `kind` picks the handler in the desktop main
+ * process; `operation` is that kind's own server contract, which the handler validates again.
+ */
+export type RakazoDesktopMacAppRequest =
+  | { kind: "calendar"; operation: CalendarOperation }
+  | { kind: "reminders"; operation: CalendarOperation }
+  | { kind: "notes"; operation: NotesOperation }
+  | { kind: "messages"; operation: MacMessagesOperation }
+  | { kind: "contacts"; operation: ContactsOperation }
+  | { kind: "mail"; operation: MailOperation }
+  | { kind: "location"; operation: LocationOperation };
+
+/** Every kind answers in the device request shape the server already checks. */
+export type RakazoDesktopMacAppResponse = CalendarResponse;
+
+/** Only the server decides that a request expired. */
+export type RakazoDesktopMacAppFailure = {
+  status: Exclude<CalendarResponse["status"], "ok" | "expired">;
+};
 
 /** App menu items the page carries out; each matches a shortcut the page also handles itself. */
 export const DESKTOP_MENU_COMMANDS = [
@@ -118,6 +179,8 @@ export interface DesktopRecentBot {
 }
 
 export interface RakazoDesktop {
+  /** Older releases intercept browser navigation without reporting launch failures. */
+  openCheckout?: (url: string) => Promise<boolean>;
   /** Optional for older desktop releases. Returns false when the native write is refused. */
   clipboard?: {
     writeText: (text: string) => Promise<boolean>;
@@ -128,9 +191,20 @@ export interface RakazoDesktop {
     /** False when the icon could not be applied or saved. */
     set: (icon: AppIcon) => Promise<boolean>;
   };
+  /** Absent on older desktop releases, whose native frame ignores in-app light/dark switches. */
+  appearance?: {
+    set: (preference: "system" | "light" | "dark") => Promise<void>;
+  };
   /** Optional for compatibility with older desktop releases. */
   badge?: {
     set: (count: number) => Promise<boolean>;
+  };
+  /** Absent on older desktop releases. */
+  bots?: {
+    /** True where the page offers Quit and Stop Bots: off on macOS, whose app menu has it. */
+    quitAndStopAvailable: () => Promise<boolean>;
+    /** Stops the bots this app runs, then quits; a failed stop leaves the app open. */
+    quitAndStop: () => Promise<void>;
   };
   computer?: {
     /** Native main persists host choice through its local capability, never a user session. */
@@ -145,6 +219,8 @@ export interface RakazoDesktop {
     state: () => Promise<RakazoDesktopDevice | null>;
     /** Turning it on asks with a native prompt the page cannot answer. */
     setAllowed: (allowed: boolean) => Promise<RakazoDesktopDevice | null>;
+    /** The native app confirms approved sites before granting the bot a browser route. */
+    setBrowserEgress?: (botId: string, hosts: string[]) => Promise<string | null>;
   };
   /** Absent on older desktop releases, whose menus carry no app commands. */
   menu?: {
@@ -171,10 +247,65 @@ export interface RakazoDesktop {
     /** Removes the app and revokes its token. */
     uninstall: (appId: string) => Promise<boolean>;
   };
+  /**
+   * Private Mac requests. Absent on other platforms and older releases.
+   */
+  macApps?: {
+    /**
+     * Asks macOS for access and the person for confirmation. A ticket lets `perform` run the
+     * request once, from this page only; anything else is the answer to report.
+     */
+    prepare: (
+      request: RakazoDesktopMacAppRequest & {
+        botId: string;
+        remainingMs: number;
+        id: string;
+        runId: string;
+        threadId: string;
+        deviceKey: string;
+        spaceId: string | null;
+      },
+    ) => Promise<{ ticket: string } | RakazoDesktopMacAppFailure>;
+    cancel: (id: string) => Promise<void>;
+    perform: (ticket: string) => Promise<RakazoDesktopMacAppResponse>;
+  };
   /** Optional for compatibility with older desktop releases. */
   passkeys?: {
     /** Relying parties this build is associated with for system passkeys (macOS); others fail. */
     rpIds: () => Promise<string[]>;
+  };
+  pointAsk?: RakazoDesktopPointAsk;
+  pointAskSettings?: {
+    onSetup?: (listener: () => void) => () => void;
+    setup?: (
+      action:
+        | "try"
+        | "dismiss"
+        | "continue"
+        | "accessibility"
+        | "screen"
+        | "finish"
+        | "close"
+        | "forgetLive",
+      accelerator?: string,
+    ) => Promise<RakazoDesktopPointAskSettings | null>;
+    get: () => Promise<RakazoDesktopPointAskSettings>;
+    set: (prefs: RakazoDesktopPointAskPrefs) => Promise<RakazoDesktopPointAskSettings | null>;
+  };
+  /** Absent on older desktop releases or remote servers; manages explicit phone access for This computer. */
+  phoneAccess?: RakazoDesktopPhoneAccess;
+  /** macOS builds that can get notifications while closed. Absent elsewhere and on older releases. */
+  push?: {
+    /** The token for this app's server to push to; null when this build cannot get one. */
+    token: () => Promise<string | null>;
+    /** The chat a notification click opened the app for, once. */
+    takeOpened: () => Promise<{
+      botId: string;
+      threadId: string;
+      spaceId?: string;
+      groupId?: string;
+      externalConversationId?: string;
+    } | null>;
   };
   /** Absent on older desktop releases. */
   server?: {
@@ -184,9 +315,12 @@ export interface RakazoDesktop {
     saved?: () => Promise<string[]>;
     /** Opens one of `saved`; any other address is refused. Absent on older releases. */
     switch?: (serverUrl: string) => Promise<void>;
+    /** Opens or focuses a saved server without replacing the current window. */
+    openWindow?: (serverUrl: string) => Promise<void>;
   };
   /** Absent on older desktop releases, which have no Settings… menu item. */
   settings?: {
+    onComputer?: (listener: () => void) => () => void;
     /** The app menu's Settings… item; the OS claims Cmd+, before any page keydown can. */
     onOpen: (listener: () => void) => () => void;
   };
@@ -211,8 +345,16 @@ export interface RakazoDesktop {
     /** Empties that jar, cache included, so the next sign-in looks like a first visit. */
     clear: (serverId: string) => Promise<void>;
     /**
-     * Codes captured from that browser's redirect to the app callback, which has
-     * no app session of its own. Returns an unsubscribe function.
+     * Opens the MCP sign-in in the user's default browser, returning via `rakazo://mcp-oauth`
+     * or a temporary loopback listener. Absent where `rakazo://` links do not return to this
+     * app or on older desktop releases, which sign in through an in-app popup.
+     */
+    open?: (serverId: string, authorizationUrl: string, sessionId: string) => Promise<void>;
+    /** Ends an in-flight system-browser MCP sign-in attempt. */
+    cancel?: (sessionId: string) => Promise<void>;
+    /**
+     * Codes captured from the system browser or a legacy per-server popup.
+     * Returns an unsubscribe function.
      */
     onOAuthCallback: (listener: (callback: RakazoDesktopMcpOAuthCallback) => void) => () => void;
   };
@@ -243,6 +385,26 @@ export interface RakazoDesktop {
      * Returns an unsubscribe function.
      */
     onCallback: (listener: (callback: RakazoDesktopOAuthCallback) => void) => () => void;
+  };
+  /**
+   * Single sign-on through the user's browser, where an identity provider's passkey prompt can
+   * complete: the in-app popup cannot serve a passkey for a domain other than Rakazo's own.
+   * Absent when the app is not the default handler for rakazo:// links.
+   */
+  sso?: {
+    /**
+     * Starts a sign-in attempt. The app keeps the verifier that answers the challenge, so this page
+     * cannot swap the one-time code the return carries for a session.
+     */
+    prepare: () => Promise<RakazoDesktopSsoAttempt>;
+    /** Older desktop builds only signal completion after the session exchange. */
+    onCallback?: (listener: (nonce: string) => void) => () => void;
+    /** Opens the provider's sign-in in the default browser for a prepared attempt. The result arrives through `onComplete`. */
+    open: (authorizationUrl: string, nonce: string) => Promise<void>;
+    /** Ends this attempt (all in the calling window if omitted) and waits for cookie cleanup. */
+    cancel: (nonce?: string) => Promise<void>;
+    /** The browser returned to the app with the finished sign-in. Returns an unsubscribe function. */
+    onComplete: (listener: (result: RakazoDesktopSsoResult) => void) => () => void;
   };
 }
 

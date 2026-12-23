@@ -1,11 +1,7 @@
 {
   "apps/web/src/components/account/SignupSurvey.tsx": 1,
   "apps/web/src/components/billing/CreditChoice.tsx": 1,
-  "apps/web/src/components/bot-templates/bot-templates-dialog.tsx": 1,
   "apps/web/src/components/integrations/IntegrationSetup.tsx": 1,
-  "apps/web/src/components/integrations/plugin-marketplace.tsx": 3,
-  "apps/web/src/components/integrations/skills-dialog.tsx": 3,
-  "apps/web/src/components/pages/PageNotice.tsx": 1,
   "apps/web/src/components/pages/PublicPageShell.tsx": 1,
   "apps/web/src/pages/ConversationAsksPage.tsx": 1,
   "apps/web/src/pages/NavLinkPage.tsx": 1,
@@ -17,11 +13,6 @@
   "apps/web/src/pages/auth/Auth.tsx": 1,
   "apps/web/src/pages/onboarding/model-step.tsx": 1,
   "apps/web/src/pages/plugins/AdminPluginsPage.tsx": 1,
-  "apps/web/src/pages/plugins/PluginSubmissionsPanel.tsx": 1,
-  "apps/web/src/pages/shell/bots/agent-import-plan.tsx": 3,
-  "apps/web/src/pages/shell/bots/agent-import.tsx": 1,
-  "apps/web/src/pages/shell/chat/chat-context.tsx": 1,
-  "apps/web/src/pages/space/Artifacts.tsx": 2,
-  "apps/web/src/pages/space/Board.tsx": 1,
-  "apps/web/src/pages/space/board-views.tsx": 1
+  "apps/web/src/pages/space/Artifacts.tsx": 1,
+  "apps/web/src/pages/space/Board.tsx": 1
 }

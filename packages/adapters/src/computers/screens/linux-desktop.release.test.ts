@@ -83,6 +83,23 @@ describe("LinuxDesktop.releaseScreen", () => {
     },
   );
 
+  it("retires the route without tearing down a completed run's viewer", async () => {
+    const commands: string[] = [];
+    const desktop = new LinuxDesktop(host({ code: 0, stdout: "" }, commands));
+
+    await desktop.releaseScreen(computer, {
+      ...context,
+      keepScreenWarm: true,
+      browserEgressActive: true,
+    });
+
+    expect(commands).toHaveLength(1);
+    expect(commands[0]).toContain("browser-egress-");
+    expect(commands[0]).toContain("control-token-");
+    expect(commands[0]).not.toContain("view-target");
+    expect(commands[0]).not.toContain("RAKAZO_DESKTOP_RELEASED");
+  });
+
   it("tears the screen down when control revocation fails", async () => {
     const commands: string[] = [];
     const desktop = new LinuxDesktop(

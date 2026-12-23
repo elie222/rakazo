@@ -1,4 +1,4 @@
-import type { AdapterContext, GeneratedMedia } from "@rakazo/adapter-kit";
+import type { AdapterContext, GeneratedMedia, MediaSourceImage } from "@rakazo/adapter-kit";
 import { MediaGenerationError } from "@rakazo/adapter-kit";
 import { ATTACHMENT_MAX_BASE64_LENGTH, ATTACHMENT_MAX_BYTES } from "@rakazo/contracts";
 import { deadlineSignal, ResponseTooLargeError } from "@rakazo/core";
@@ -9,6 +9,7 @@ import { fetchSafeWebBytes, readBodyCapped } from "../web/web-ssrf.js";
 import { detectImageMimeType } from "./image-mime-type.js";
 import {
   GENERATED_IMAGE_MIME_TYPES,
+  mediaHttpError,
   mediaPromptSchema,
   validateGeneratedMedia,
 } from "./media-generation-provider.js";
@@ -32,6 +33,9 @@ const imagesResponse = z.object({
     .object({
       cost: z.number().nonnegative().optional(),
       input_tokens: z.number().int().nonnegative().optional(),
+      input_tokens_details: z
+        .object({ image_tokens: z.number().int().nonnegative().optional() })
+        .optional(),
       output_tokens: z.number().int().nonnegative().optional(),
     })
     .optional()
@@ -53,20 +57,15 @@ export function mediaBaseUrl(raw: string): string {
   return url.href.replace(/\/$/, "");
 }
 
+/** A picture to edit as the data URL Images API style endpoints take. */
+export function imageDataUrl(image: MediaSourceImage): string {
+  return `data:${image.mimeType};base64,${Buffer.from(image.bytes).toString("base64")}`;
+}
+
 export const isMediaModelId = (model: string) => MODEL_ID_PATTERN.test(model);
 
 export function checkMediaModelId(model: string) {
   if (!isMediaModelId(model)) throw new Error("Invalid media model id");
-}
-
-export function mediaHttpError(status: number): MediaGenerationError {
-  return new MediaGenerationError(
-    status === 429
-      ? "rate_limit"
-      : [401, 403].includes(status)
-        ? "authentication"
-        : "provider_failure",
-  );
 }
 
 /**
@@ -120,12 +119,14 @@ export async function requestImagesApiImage(
   } catch (error) {
     context.signal.throwIfAborted();
     if (error instanceof MediaGenerationError) throw error;
+    if (error instanceof ResponseTooLargeError) throw new MediaGenerationError("output_limit");
     throw new MediaGenerationError(
-      error instanceof ResponseTooLargeError ? "output_limit" : "provider_failure",
+      "provider_failure",
+      signal.aborted ? "timeout" : error instanceof SyntaxError ? "invalid_json" : "network",
     );
   }
   const result = imagesResponse.safeParse(body);
-  if (!result.success) throw new MediaGenerationError("provider_failure");
+  if (!result.success) throw new MediaGenerationError("provider_failure", "invalid_response");
   const item = result.data.data[0]!;
   const bytes =
     "b64_json" in item
@@ -134,7 +135,7 @@ export async function requestImagesApiImage(
   // The format is read from the bytes: servers differ in what they return and how they label it.
   const mimeType = detectImageMimeType(bytes);
   if (!mimeType || !GENERATED_IMAGE_MIME_TYPES.has(mimeType))
-    throw new MediaGenerationError("provider_failure");
+    throw new MediaGenerationError("provider_failure", "invalid_image");
   const usage = result.data.usage;
   const costMicros = usage && options.costMicros?.(usage);
   const output = {
@@ -168,8 +169,25 @@ async function download(
     context.signal.throwIfAborted();
     throw new MediaGenerationError(
       error instanceof ResponseTooLargeError ? "output_limit" : "provider_failure",
+      "download",
     );
   }
+}
+
+/** Decodes a base64 image string, checks its bytes and format, and validates attachment limits. */
+export function decodeGeneratedImage(raw: string, costMicros?: number): GeneratedMedia {
+  const bytes = decodeImage(raw);
+  // The format is read from the bytes: servers differ in what they return and how they label it.
+  const mimeType = detectImageMimeType(bytes);
+  if (!mimeType || !GENERATED_IMAGE_MIME_TYPES.has(mimeType))
+    throw new MediaGenerationError("provider_failure", "invalid_image");
+  const output = {
+    bytes,
+    mimeType,
+    ...(costMicros === undefined ? {} : { costMicros }),
+  } as GeneratedMedia;
+  validateGeneratedMedia(output, "image");
+  return output;
 }
 
 function decodeImage(raw: string): Uint8Array {
@@ -178,6 +196,6 @@ function decodeImage(raw: string): Uint8Array {
   if (encoded.length > ATTACHMENT_MAX_BASE64_LENGTH) throw new MediaGenerationError("output_limit");
   // Buffer.from skips characters that are not base64, so damaged data would decode short.
   if (!encoded || encoded.length % 4 || !BASE64_PATTERN.test(encoded))
-    throw new MediaGenerationError("provider_failure");
+    throw new MediaGenerationError("provider_failure", "invalid_base64");
   return new Uint8Array(Buffer.from(encoded, "base64"));
 }

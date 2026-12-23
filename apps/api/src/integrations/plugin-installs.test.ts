@@ -83,7 +83,12 @@ const unreachable = {
 function setup() {
   const prisma = {
     spacePolicy: { findUnique: async () => null, findMany: async () => [] },
-    space: { findUnique: vi.fn(async () => null) },
+    space: {
+      findUnique: vi.fn(async () => null),
+      findUniqueOrThrow: async () => ({
+        organization: { allowPersonalPlugins: true, allowPersonalMcp: true },
+      }),
+    },
     $executeRaw: vi.fn(),
     $queryRaw: vi.fn().mockResolvedValue([{ bypass: null }]),
     capabilityInstall: {
@@ -235,13 +240,14 @@ describe("confirmed plugin installation", () => {
       installPlugin({ ...deps, fetcher: unreadable }, actor, await input()),
     ).rejects.toMatchObject({
       code: "BAD_REQUEST",
-      message: "Could not load a supported plugin from this repository",
+      message:
+        "No plugin.json or SKILL.md found in this repository. Point to a folder that contains one.",
     });
     expect(prisma.$transaction).not.toHaveBeenCalled();
   });
   it.each(Object.entries(unreachable))(
     "tells the user when %s, without an error report",
-    async (_case, error) => {
+    async (label, error) => {
       const { deps, prisma } = setup();
       const sink = createTestSink();
       installLogger(createLogger({ service: "rakazo-api", sinks: [sink] }));
@@ -249,7 +255,10 @@ describe("confirmed plugin installation", () => {
         installPlugin({ ...deps, fetcher: failingFetcher(error) }, actor, await input()),
       ).rejects.toMatchObject({
         code: "BAD_REQUEST",
-        message: "Could not load a supported plugin from this repository",
+        message:
+          label === "the host times out"
+            ? "Timed out while reading from GitHub. Try again."
+            : "Could not load a supported plugin from this repository",
       });
       expect(prisma.$transaction).not.toHaveBeenCalled();
       expect(sink.events).toMatchObject([{ level: "warn", message: "plugin source not loaded" }]);
@@ -414,11 +423,20 @@ describe("plugin RPC boundary", () => {
     expect(prisma.capabilityInstall.create).not.toHaveBeenCalled();
   });
   it("previews an unreadable plugin or an unreachable host as a bad request", async () => {
-    for (const error of [new Error("No plugin manifest found"), ...Object.values(unreachable)]) {
+    const missingManifest = client(actor, failingFetcher(new Error("No plugin manifest found")));
+    await expect(missingManifest.rpc.capabilities.pluginPreview({ source })).rejects.toMatchObject({
+      code: "BAD_REQUEST",
+      message:
+        "No plugin.json or SKILL.md found in this repository. Point to a folder that contains one.",
+    });
+    for (const [label, error] of Object.entries(unreachable)) {
       const failing = client(actor, failingFetcher(error));
       await expect(failing.rpc.capabilities.pluginPreview({ source })).rejects.toMatchObject({
         code: "BAD_REQUEST",
-        message: "Could not preview a supported plugin from this repository",
+        message:
+          label === "the host times out"
+            ? "Timed out while reading from GitHub. Try again."
+            : "Could not preview a supported plugin from this repository",
       });
     }
   });
@@ -456,8 +474,8 @@ describe("plugin RPC boundary", () => {
     };
     prisma.capabilityInstall.findFirst.mockResolvedValue(installed as never);
     const fetchPinned = vi.fn(fetcher);
-    const removeServer = vi.fn();
-    const both = await setPluginParts({ ...deps, fetcher: fetchPinned, removeServer }, actor, {
+    const removeServers = vi.fn();
+    const both = await setPluginParts({ ...deps, fetcher: fetchPinned, removeServers }, actor, {
       id: installed.id,
       parts: ["skills", "connector"],
     });
@@ -474,14 +492,14 @@ describe("plugin RPC boundary", () => {
       config: { parts: ["skills", "connector"] },
     } as never);
     prisma.mcpServer.findMany.mockResolvedValue([{ id: "server-1", secretId: null }] as never);
-    const skillsOnly = await setPluginParts({ ...deps, removeServer }, actor, {
+    const skillsOnly = await setPluginParts({ ...deps, removeServers }, actor, {
       id: installed.id,
       parts: ["skills"],
     });
-    expect(removeServer).toHaveBeenCalledWith(prisma, { id: "server-1", secretId: null });
+    expect(removeServers).toHaveBeenCalledWith(prisma, [{ id: "server-1", secretId: null }]);
     expect(skillsOnly?.config).toMatchObject({ parts: ["skills"] });
     expect(
-      await setPluginParts({ ...deps, removeServer }, actor, { id: installed.id, parts: [] }),
+      await setPluginParts({ ...deps, removeServers }, actor, { id: installed.id, parts: [] }),
     ).toBeNull();
   });
   it("lists only the skills that installed when skills are added later", async () => {
@@ -508,7 +526,7 @@ describe("plugin RPC boundary", () => {
       digest,
       config: { parts: ["connector"], skills: stalePreview },
     } as never);
-    const result = await setPluginParts({ ...deps, removeServer: vi.fn() }, actor, {
+    const result = await setPluginParts({ ...deps, removeServers: vi.fn() }, actor, {
       id: "install-test",
       parts: ["connector", "skills"],
     });
@@ -526,7 +544,7 @@ describe("plugin RPC boundary", () => {
       config: { parts: ["skills"] },
     } as never);
     await expect(
-      setPluginParts({ ...deps, removeServer: vi.fn() }, actor, {
+      setPluginParts({ ...deps, removeServers: vi.fn() }, actor, {
         id: "install-test",
         parts: ["skills", "connector"],
       }),
@@ -544,7 +562,7 @@ describe("plugin RPC boundary", () => {
       config: ["skills"],
     } as never);
     await expect(
-      setPluginParts({ ...deps, removeServer: vi.fn() }, actor, {
+      setPluginParts({ ...deps, removeServers: vi.fn() }, actor, {
         id: "install-test",
         parts: ["skills"],
       }),
@@ -615,7 +633,7 @@ describe("plugin RPC boundary", () => {
       config: { parts: ["skills"] },
     } as never);
     const updated = await setPluginParts(
-      { ...deps, inspectOAuth: inspectOAuthRequirements, removeServer: vi.fn() },
+      { ...deps, inspectOAuth: inspectOAuthRequirements, removeServers: vi.fn() },
       actor,
       { id: "install-test", parts: ["skills", "connector"] },
     );
@@ -647,8 +665,11 @@ describe("plugin RPC boundary", () => {
       digest,
       config: { parts: ["connector"], mcpServers: updated?.config.mcpServers },
     } as never);
+    prisma.space.findUniqueOrThrow = async () => ({
+      organization: { allowPersonalPlugins: true, allowPersonalMcp: false },
+    });
     const withSkills = await setPluginParts(
-      { ...deps, inspectOAuth: inspectOAuthRequirements, removeServer: vi.fn() },
+      { ...deps, inspectOAuth: inspectOAuthRequirements, removeServers: vi.fn() },
       actor,
       { id: "install-test", parts: ["connector", "skills"] },
     );

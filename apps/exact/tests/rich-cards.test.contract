@@ -75,6 +75,28 @@ test "a draft is edited and sent, then shows what went out"
   expect tree missing "draft-send-m2#0"
   expect tree missing "answer-error"
 
+test "a public reply shows what it answers and posts without a recipient"
+  answer fetch "https://rakazo.test/rpc/threads/get" with 200 {"json": {"threadId": "t1", "botId": "b1", "cursor": 3, "olderCursor": null, "run": {"id": "r1", "userId": "u1", "botId": "b1", "threadId": "t1", "taskId": "k1", "status": "waiting_input", "trigger": "user", "routineId": null, "modelProvider": null, "modelId": null, "error": null, "startedAt": null, "completedAt": null, "createdAt": "2026-01-01T09:00:00.000Z"}, "activeRuns": [{"id": "r1", "userId": "u1", "botId": "b1", "threadId": "t1", "taskId": "k1", "status": "waiting_input", "trigger": "user", "routineId": null, "modelProvider": null, "modelId": null, "error": null, "startedAt": null, "completedAt": null, "createdAt": "2026-01-01T09:00:00.000Z"}], "messages": [{"id": "m1", "threadId": "t1", "seq": 1, "role": "user", "runId": "r1", "createdAt": "2026-01-01T08:59:00.000Z", "blocks": [{"kind": "text", "text": "Go ahead"}]}, {"id": "m2", "threadId": "t1", "seq": 2, "role": "bot", "runId": "r1", "botId": "b1", "createdAt": "2026-01-01T09:00:00.000Z", "blocks": [{"kind": "ask", "text": "Post this reply?", "status": "pending", "actions": [{"id": "allow", "label": "Post"}, {"id": "deny", "label": "Discard"}], "outgoingDraft": {"source": "X", "values": {"kind": "post", "replyTo": "1900000000000000000", "body": "Thanks for trying the beta."}, "keys": {"body": "text", "replyTo": "reply_in_reply_to_tweet_id"}, "replyLink": "https://x.com/i/web/status/1900000000000000000"}}]}]}}
+  type "server" "rakazo.test"
+  type "email" "ada@rakazo.test"
+  type "password" "correct-password"
+  tap "sign-in-submit"
+  clock data
+  tap "chat-b1"
+  clock data
+  expect text "draft-title-m2#0" == "X reply"
+  expect enabled "draft-link-m2#0"
+  expect text "draft-send-m2#0" == "Post"
+  expect tree missing "draft-to-m2#0"
+  type "draft-body-m2#0" "Thanks for trying the beta — updated."
+  answer fetch "https://rakazo.test/rpc/threads/answer" with 200 {"json": {"ok": true}}
+  answer fetch "https://rakazo.test/rpc/threads/get" with 200 {"json": {"threadId": "t1", "botId": "b1", "cursor": 3, "olderCursor": null, "run": null, "activeRuns": [], "messages": [{"id": "m1", "threadId": "t1", "seq": 1, "role": "user", "runId": "r1", "createdAt": "2026-01-01T08:59:00.000Z", "blocks": [{"kind": "text", "text": "Go ahead"}]}, {"id": "m2", "threadId": "t1", "seq": 2, "role": "bot", "runId": "r1", "botId": "b1", "createdAt": "2026-01-01T09:00:00.000Z", "blocks": [{"kind": "ask", "text": "Post this reply?", "status": "answered", "answer": "{\"outgoingDraft\": {\"kind\": \"post\", \"body\": \"Thanks for trying the beta — updated.\"}}", "actions": [{"id": "allow", "label": "Post"}, {"id": "deny", "label": "Discard"}], "outgoingDraft": {"source": "X", "values": {"kind": "post", "replyTo": "1900000000000000000", "body": "Thanks for trying the beta — updated."}, "keys": {"body": "text", "replyTo": "reply_in_reply_to_tweet_id"}, "replyLink": "https://x.com/i/web/status/1900000000000000000"}}]}]}}
+  tap "draft-send-m2#0"
+  clock data
+  expect text "draft-note-m2#0" == "Approved"
+  expect tree missing "draft-send-m2#0"
+  expect tree missing "answer-error"
+
 test "a discarded draft says so"
   answer fetch "https://rakazo.test/rpc/threads/get" with 200 {"json": {"threadId": "t1", "botId": "b1", "cursor": 3, "olderCursor": null, "run": {"id": "r1", "userId": "u1", "botId": "b1", "threadId": "t1", "taskId": "k1", "status": "waiting_input", "trigger": "user", "routineId": null, "modelProvider": null, "modelId": null, "error": null, "startedAt": null, "completedAt": null, "createdAt": "2026-01-01T09:00:00.000Z"}, "activeRuns": [{"id": "r1", "userId": "u1", "botId": "b1", "threadId": "t1", "taskId": "k1", "status": "waiting_input", "trigger": "user", "routineId": null, "modelProvider": null, "modelId": null, "error": null, "startedAt": null, "completedAt": null, "createdAt": "2026-01-01T09:00:00.000Z"}], "messages": [{"id": "m1", "threadId": "t1", "seq": 1, "role": "user", "runId": "r1", "createdAt": "2026-01-01T08:59:00.000Z", "blocks": [{"kind": "text", "text": "Go ahead"}]}, {"id": "m2", "threadId": "t1", "seq": 2, "role": "bot", "runId": "r1", "botId": "b1", "createdAt": "2026-01-01T09:00:00.000Z", "blocks": [{"kind": "ask", "text": "Send this email?", "detail": "Sam asked yesterday.", "status": "pending", "actions": [{"id": "allow", "label": "Send"}, {"id": "deny", "label": "Discard"}], "outgoingDraft": {"source": "Mail", "values": {"kind": "email", "to": "sam@example.com", "subject": "Lunch", "body": "Noon at the usual place?"}, "keys": {"to": "to", "subject": "subject", "body": "body"}}}]}]}}
   type "server" "rakazo.test"

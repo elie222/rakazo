@@ -1,9 +1,11 @@
 import { Trans, useLingui } from "@lingui/react/macro";
+import { useNewBotLook } from "@rakazo/chat-ui/settings";
 import type { BotAvatarSet, Space } from "@rakazo/contracts";
 import { BOT_NAME_MAX_LENGTH } from "@rakazo/contracts";
+import type { ExistingBotLook } from "@rakazo/core";
 import {
   chooseSpaceId,
-  newBotLook,
+  existingBotsForSpace,
   newBotLookInput,
   newBotPreviewIdentity,
   ORGANIC_PREVIEW_IDENTITIES,
@@ -26,6 +28,7 @@ import { useSave } from "../../../lib/query/query";
 import type { RpcClient } from "../../../lib/query/rpc";
 import { errorText } from "../../../lib/query/user-error";
 import { useMemberLimits } from "../../../lib/spaces/space-policy";
+import { AvatarDownloadMenu } from "./avatar-download-menu";
 import { BotLookPicker } from "./avatar-studio-popover";
 
 export interface CreateBotDialogInput {
@@ -42,6 +45,7 @@ export interface CreateBotDialogInput {
 /** Mounted only while open; the parent unmounts it from `onCancel` or after `onCreate`. */
 export function CreateBotDialog({
   avatarSet,
+  bots = [],
   spaces,
   currentSpaceId,
   onCancel,
@@ -49,6 +53,7 @@ export function CreateBotDialog({
 }: {
   /** The account's set: the server gives it to the new bot, so the preview draws it too. */
   avatarSet: BotAvatarSet;
+  bots?: readonly ExistingBotLook[];
   spaces: readonly Space[];
   currentSpaceId: string | null;
   onCancel: () => void;
@@ -63,8 +68,14 @@ export function CreateBotDialog({
     if (spaces.length === 0) return;
     setSpaceId((current) => chooseSpaceId(current, spaces, currentSpaceId));
   }, [spaces, currentSpaceId]);
-  const [look, setLook] = useState(newBotLook);
+  const targetBots = existingBotsForSpace(
+    spaceId,
+    spaces,
+    !spaceId || spaceId === currentSpaceId ? bots : undefined,
+  );
+  const { look, pickLook } = useNewBotLook(spaceId, targetBots);
   const identity = newBotPreviewIdentity(avatarSet, look);
+  const appearance = newBotLookInput(avatarSet, look);
   // Creating the bot closes this dialog, so a success keeps it held.
   const save = useSave({ save: onCreate, closesScreen: true });
   const submitting = save.pending;
@@ -76,7 +87,7 @@ export function CreateBotDialog({
     if (!trimmed || submitting || botsLocked) return;
     save.run({
       name: trimmed,
-      ...newBotLookInput(avatarSet, look),
+      ...appearance,
       ...(spaceId && spaceId !== currentSpaceId ? { spaceId } : {}),
     });
   }
@@ -92,7 +103,7 @@ export function CreateBotDialog({
         showCloseButton={false}
         aria-describedby={undefined}
         initialFocus={nameRef}
-        className="max-h-[calc(100dvh-2rem)] overflow-y-auto sm:max-w-md"
+        className="max-h-[calc(100dvh-2rem)] overflow-y-auto pointer-fine:max-h-[calc(100%-5rem)] sm:max-w-md"
         data-testid="create-bot-dialog"
       >
         <form
@@ -108,7 +119,14 @@ export function CreateBotDialog({
             </DialogTitle>
           </DialogHeader>
           <div className="flex justify-center py-2">
-            <BotAvatar color={look.color} identity={identity} size={96} avatarSet={avatarSet} />
+            <AvatarDownloadMenu name={name}>
+              <BotAvatar
+                color={appearance.color}
+                identity={identity}
+                size={96}
+                avatarSet={avatarSet}
+              />
+            </AvatarDownloadMenu>
           </div>
           {spaces.length > 1 ? (
             <Field>
@@ -117,6 +135,7 @@ export function CreateBotDialog({
               </FieldLabel>
               <OptionSelect
                 id={spaceSelectId}
+                disabled={submitting}
                 value={spaceId}
                 onValueChange={setSpaceId}
                 options={spaces.map((space) => ({ value: space.id, label: space.name }))}
@@ -128,6 +147,7 @@ export function CreateBotDialog({
             ref={nameRef}
             aria-label={t`Name`}
             placeholder={t`Name your Bot`}
+            disabled={submitting}
             value={name}
             maxLength={BOT_NAME_MAX_LENGTH}
             onChange={(event) => setName(event.target.value)}
@@ -142,15 +162,15 @@ export function CreateBotDialog({
               {error}
             </p>
           ) : null}
-          <BotLookPicker
-            value={look.color}
-            identity={identity}
-            organicIdentities={ORGANIC_PREVIEW_IDENTITIES}
-            avatarSet={avatarSet}
-            onChange={(color, picked) => {
-              setLook((current) => ({ ...current, color, identity: picked ?? current.identity }));
-            }}
-          />
+          <fieldset disabled={submitting} className="contents">
+            <BotLookPicker
+              value={appearance.color}
+              identity={identity}
+              organicIdentities={ORGANIC_PREVIEW_IDENTITIES}
+              avatarSet={avatarSet}
+              onChange={pickLook}
+            />
+          </fieldset>
           <DialogFooter>
             <Button type="button" variant="outline" disabled={submitting} onClick={onCancel}>
               <Trans>Cancel</Trans>

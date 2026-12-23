@@ -98,12 +98,21 @@ export function installServiceWorker(
     }
   });
 
+  function remember(event: FetchEvent, response: Response) {
+    const copy = response.clone();
+    event.waitUntil(
+      scope.caches
+        .open(cacheName)
+        .then((cache) => cache.put(event.request, copy))
+        .catch(() => undefined),
+    );
+  }
+
   async function networkFirst(event: FetchEvent): Promise<Response> {
-    const cache = await scope.caches.open(cacheName);
     try {
       const response = await scope.fetch(event.request);
       if (response.ok) {
-        event.waitUntil(cache.put(event.request, response.clone()).catch(() => undefined));
+        remember(event, response);
       }
       return response;
     } catch (error) {
@@ -114,7 +123,7 @@ export function installServiceWorker(
   }
 
   /** The current shell cache first, then the previous one activation keeps for open tabs. */
-  async function cachedAnywhere(request: Request): Promise<Response | undefined> {
+  async function cachedAnywhere(request: RequestInfo | URL): Promise<Response | undefined> {
     const cached = await (await scope.caches.open(cacheName)).match(request);
     if (cached) return cached;
     for (const name of await scope.caches.keys()) {
@@ -132,7 +141,7 @@ export function installServiceWorker(
     try {
       return await scope.fetch(request);
     } catch (error) {
-      const shell = await (await scope.caches.open(cacheName)).match("/");
+      const shell = await cachedAnywhere("/");
       if (shell) return shell;
       throw error;
     }
@@ -156,15 +165,20 @@ export function installServiceWorker(
     });
   }
 
+  function isHtml(response: Response) {
+    return (
+      response.headers.get("content-type")?.split(";", 1)[0]?.trim().toLowerCase() === "text/html"
+    );
+  }
+
   async function cacheFirst(event: FetchEvent, pathname: string): Promise<Response> {
-    const cached = await cachedAnywhere(event.request);
-    if (cached) return cached;
-    const cache = await scope.caches.open(cacheName);
+    const cached = await cachedAnywhere(event.request).catch(() => undefined);
+    const asset = pathname.startsWith("/assets/");
+    if (cached && !(asset && isHtml(cached))) return cached;
     const response = await scope.fetch(event.request);
     // A missing chunk can come back as the SPA's HTML; never store that as an asset.
-    const html = response.headers.get("content-type")?.includes("text/html") ?? false;
-    if (response.ok && !html && pathname.startsWith("/assets/")) {
-      event.waitUntil(cache.put(event.request, response.clone()).catch(() => undefined));
+    if (response.ok && asset && !isHtml(response)) {
+      remember(event, response);
     }
     return response;
   }

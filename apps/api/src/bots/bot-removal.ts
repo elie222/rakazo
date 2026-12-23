@@ -36,6 +36,7 @@ export function createBotRemoval(deps: RouterDeps, repos: ReturnType<typeof crea
         secretStore: deps.secrets,
         dataDir: deps.dataDir,
         messagingInstallations: deps.messagingInstallations,
+        meetingCalendar: deps.meetingCalendar,
         ...(deps.meetings && { meetings: deps.meetings }),
       },
       bot,

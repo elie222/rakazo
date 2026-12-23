@@ -1,10 +1,10 @@
-import { builtinModels } from "@earendil-works/pi-ai/providers/all";
 import { ConnectionSetupError } from "@rakazo/contracts";
 import { describe, expect, it } from "vitest";
 import { ANTIGRAVITY_CLI_PROVIDER_ID } from "../providers/agent-cli/antigravity/provider-id.js";
 import { KIMI_CODE_CLI_PROVIDER_ID } from "../providers/agent-cli/kimi-code/provider-id.js";
 import { OPENCODE_CLI_PROVIDER_ID } from "../providers/agent-cli/opencode/provider-id.js";
 import { CLAUDE_CODE_PROVIDER_ID } from "../providers/cli-model/claude-code/provider-id.js";
+import { piBuiltinModels } from "../runtime/pi/models/pi-builtin-models.js";
 import { LOCAL_PROVIDER_ID } from "../runtime/pi/models/pi-local-provider-id.js";
 import {
   catalogModelServesAgents,
@@ -35,6 +35,7 @@ const outsideCatalog: readonly string[] = [
 const rejections = {
   openrouter: () => new Response("{}", { status: 401 }),
   deepseek: () => new Response("{}", { status: 403 }),
+  digitalocean: () => new Response("{}", { status: 401 }),
   google: () =>
     new Response(JSON.stringify({ error: { details: [{ reason: "API_KEY_INVALID" }] } }), {
       status: 400,
@@ -50,7 +51,7 @@ function catalogIds(provider: string) {
 
 /** Hosts the bundled model registry sends this provider's requests to, read apart from Rakazo's own entry. */
 function catalogHosts(provider: string) {
-  const models = builtinModels()
+  const models = piBuiltinModels()
     .getProviders()
     .find((entry) => entry.id === provider)
     ?.getModels();

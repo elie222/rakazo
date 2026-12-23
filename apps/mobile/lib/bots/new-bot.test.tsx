@@ -1,5 +1,7 @@
 // @vitest-environment jsdom
 
+import type { Bot } from "@rakazo/contracts";
+import { BOT_COLORS } from "@rakazo/contracts";
 import type { Deferred } from "@rakazo/core/test-async";
 import { deferred } from "@rakazo/core/test-async";
 import { notifyManager } from "@tanstack/react-query";
@@ -10,7 +12,7 @@ import { createRoot } from "react-dom/client";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import NewBot from "../../app/new-bot";
 import type { SaveSend } from "../query/query";
-import { queryClient } from "../query/query";
+import { queryClient, rpcQuery } from "../query/query";
 
 const {
   rpc,
@@ -193,8 +195,25 @@ it("offers the account's spaces and creates in the chosen one", async () => {
   expect(createInboxBot.mock.calls[0]?.[0]).toMatchObject({ spaceId: "space-b" });
 });
 
+it("does not substitute the active Space when an explicit creation target disappears", async () => {
+  params.current = { spaceId: "removed" };
+  rpc.mockImplementation(async (path) =>
+    path === "spaces/list"
+      ? { current: { id: "space-1" }, spaces: [{ id: "space-1", name: "Home" }] }
+      : answer(path),
+  );
+  await start();
+  expect(button("Create")?.disabled).toBe(true);
+  expect(askForModelBeforeFirstBot).not.toHaveBeenCalled();
+});
+
 it("creates once on a double tap, through the save's send, and holds the form meanwhile", async () => {
   params.current = { spaceId: "space-work" };
+  rpc.mockImplementation(async (path, _input, options) => {
+    if (path !== "spaces/list") return answer(path);
+    const id = options.requestContext.headers["x-rakazo-space-id"];
+    return { current: { id }, spaces: [{ id, name: "Work" }] };
+  });
   await start();
   await act(async () => {
     button("Create")!.click();
@@ -315,6 +334,47 @@ it("lets Cancel close the screen after a create fails once another Space is sele
   expect(router.back).toHaveBeenCalledOnce();
 });
 
+it("starts with a least-used color from the space's cached bots", async () => {
+  const unused = BOT_COLORS.at(-1)!;
+  queryClient.setQueryData(
+    rpcQuery("bots/list", undefined, "space-1").queryKey,
+    BOT_COLORS.slice(0, -1).map((color, index) => ({ id: `bot-${index}`, color })) as Bot[],
+  );
+  await start();
+  await act(async () => button("Create")!.click());
+  const [{ input }] = createInboxBot.mock.calls[0] as [{ input: { color: string } }];
+  expect(input.color).toBe(unused);
+});
+
+it("uses the chosen space's bots from spaces/list when switching spaces", async () => {
+  const unusedInBeta = BOT_COLORS[0]!;
+  rpc.mockImplementation(async (path: string) =>
+    path === "spaces/list"
+      ? {
+          current: { id: "space-1", name: "Home" },
+          spaces: [
+            { id: "space-1", name: "Home", bots: [{ id: "h-1", color: unusedInBeta }] },
+            {
+              id: "space-b",
+              name: "Beta",
+              bots: BOT_COLORS.slice(1).map((color, index) => ({ id: `b-${index}`, color })),
+            },
+          ],
+        }
+      : answer(path),
+  );
+  await start();
+  const picker = container.querySelector('[aria-label="Space"]')!;
+  const beta = [...picker.querySelectorAll("button")].find((item) => item.textContent === "Beta")!;
+  await act(async () => beta.click());
+  await act(async () => button("Create")!.click());
+  const [{ input, spaceId }] = createInboxBot.mock.calls[0] as [
+    { input: { color: string }; spaceId: string },
+  ];
+  expect(spaceId).toBe("space-b");
+  expect(input.color).toBe(unusedInBeta);
+});
+
 it("closes when the Space changed during the create", async () => {
   await start();
   await act(async () => button("Create")!.click());
@@ -323,3 +383,50 @@ it("closes when the Space changed during the create", async () => {
   await act(async () => creating.resolve("stale"));
   expect(router.back).toHaveBeenCalledOnce();
 });
+
+it("keeps a picked destination when a refresh removes it from an untargeted form", async () => {
+  const home = { id: "space-1", name: "Home" };
+  const beta = { id: "space-b", name: "Beta" };
+  const refresh = deferred<{ current: typeof home; spaces: (typeof home)[] }>();
+  let refreshing = false;
+  rpc.mockImplementation(async (path) => {
+    if (path !== "spaces/list") return answer(path);
+    return refreshing ? refresh.promise : { current: home, spaces: [home, beta] };
+  });
+  await start();
+  refreshing = true;
+  const queryKey = rpcQuery("spaces/list", undefined).queryKey;
+  const reading = queryClient.refetchQueries({ queryKey });
+  await act(async () => button("Beta")!.click());
+  expect(button("Create")?.disabled).toBe(false);
+  await act(async () => {
+    refresh.resolve({ current: home, spaces: [home] });
+    await reading;
+  });
+  expect(button("Create")?.disabled).toBe(true);
+  await act(async () => button("Home")!.click());
+  expect(button("Create")?.disabled).toBe(false);
+});
+
+it.each([undefined, "space-1"])(
+  "requires another choice when a refresh pauses the destination (%s)",
+  async (target) => {
+    if (target) params.current = { spaceId: target };
+    const other = { id: "space-2", name: "Other" };
+    let paused = false;
+    rpc.mockImplementation(async (path) => {
+      if (path !== "spaces/list") return answer(path);
+      const home = { id: "space-1", name: "Home", paused };
+      return { current: home, spaces: [home, other] };
+    });
+    await start();
+    expect(button("Create")?.disabled).toBe(false);
+    paused = true;
+    const queryKey = rpcQuery("spaces/list", undefined, target).queryKey;
+    await act(async () => queryClient.refetchQueries({ queryKey }));
+    expect(button("Create")?.disabled).toBe(true);
+    expect(button("Home")).toBeUndefined();
+    await act(async () => button("Other")!.click());
+    expect(button("Create")?.disabled).toBe(false);
+  },
+);

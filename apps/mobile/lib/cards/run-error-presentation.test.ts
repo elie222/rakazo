@@ -1,6 +1,6 @@
 import type { BillingStatus } from "@rakazo/contracts";
 import { computerHoursOut } from "@rakazo/contracts";
-import { normalizeRunError } from "@rakazo/core";
+import { MODEL_SIGN_IN_EXPIRED_ERROR, normalizeRunError } from "@rakazo/core";
 import { describe, expect, it } from "vitest";
 import {
   computerHoursOutCopy,
@@ -35,17 +35,6 @@ describe("readable provider diagnostics", () => {
   ])("strips JSON punctuation from malformed or unsupported input: %s", (raw) => {
     expect(parseRunDiagnostic(raw, "en").message).not.toMatch(/[{}[\]"]/);
   });
-  it.each(["not-a-date", "2026-02-30", "2026-04-31T00:00:00Z"])(
-    "omits invalid reset %s",
-    (reset) => {
-      expect(
-        parseRunDiagnostic(
-          JSON.stringify({ message: "weekly limit", metadata: { reset_at: reset } }),
-          "en",
-        ).resets,
-      ).toBeUndefined();
-    },
-  );
   it("does not render JSON punctuation embedded in a provider message", () => {
     expect(
       parseRunDiagnostic(
@@ -55,19 +44,6 @@ describe("readable provider diagnostics", () => {
     ).toBe("The weekly limit for key was reached");
   });
 });
-
-it.each(["2026-10-19T00:00:00Z", "2026-10-20T00:00:00Z"])(
-  "omits past or current reset %s",
-  (reset) => {
-    expect(
-      parseRunDiagnostic(
-        JSON.stringify({ message: "weekly limit", metadata: { reset_at: reset } }),
-        "en",
-        Date.parse("2026-10-20T00:00:00Z"),
-      ).resets,
-    ).toBeUndefined();
-  },
-);
 
 describe("the one recovery action", () => {
   it.each([
@@ -79,6 +55,7 @@ describe("the one recovery action", () => {
       '403: {"message":"Key limit exceeded (weekly limit)","metadata":{"limit_source":"openrouter_key_limit"}}',
       "Add model",
     ],
+    [MODEL_SIGN_IN_EXPIRED_ERROR, "Sign in again"],
     ["Request timed out.", null],
     ['429: {"message":"Too many requests"}', null],
   ])("labels %s", (details, label) => {

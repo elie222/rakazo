@@ -88,7 +88,8 @@ internal object SenderPush {
     // Like the app's foreground handler, a push that arrives while the app is open stays quiet.
     val channel = when {
       foreground && Build.VERSION.SDK_INT < 31 -> Channels.LIVE
-      data.optString("kind") in setOf("help", "takeover", "failure") -> Channels.ATTENTION
+      data.optString("kind") in setOf("help", "takeover", "failure") &&
+        data.optBoolean("attention", true) -> Channels.ATTENTION
       else -> Channels.MESSAGES
     }
     createRakazoChannels(context)
@@ -109,6 +110,9 @@ internal object SenderPush {
       .addExtras(Bundle().apply {
         putString("rakazo.botId", botId)
         putString("rakazo.threadId", threadId)
+        // Muting keeps a question, takeover or failure; the app reads this to tell them apart.
+        data.optString("kind").takeIf(String::isNotBlank)?.let { putString("kind", it) }
+        if (data.has("attention")) putBoolean("attention", data.optBoolean("attention"))
         data.optString("runId").takeIf(String::isNotBlank)?.let { putString(RakazoNotificationService.EXTRA_RUN_ID, it) }
         data.optString("groupId").takeIf(String::isNotBlank)?.let { putString("rakazo.groupId", it) }
       })
@@ -147,7 +151,9 @@ internal object SenderPush {
   private fun openThread(context: Context, data: JSONObject, botId: String, threadId: String): PendingIntent {
     val groupId = data.optString("groupId")
     val owner = if (groupId.isNotBlank()) "group-thread?groupId=${Uri.encode(groupId)}" else "thread?botId=${Uri.encode(botId)}"
-    val link = "rakazo://$owner&spaceId=${Uri.encode(data.optString("spaceId"))}&threadId=${Uri.encode(threadId)}"
+    val messageId = data.optString("messageId")
+    val messageParam = if (messageId.isNotBlank()) "&messageId=${Uri.encode(messageId)}" else ""
+    val link = "rakazo://$owner&spaceId=${Uri.encode(data.optString("spaceId"))}&threadId=${Uri.encode(threadId)}$messageParam"
     val intent = Intent(Intent.ACTION_VIEW, Uri.parse(link)).setPackage(context.packageName).apply {
       flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP
     }
